@@ -77,7 +77,7 @@ uses io, link:
         if which == 3:
             bin.raw("func bad(listener: borrow owned.Listener) -> owned.Listener:\n")
             bin.raw("    return listener\n")
-            expected = "cannot move borrowed"
+            expected = "out of borrowed"
         bin.raw("func main() -> Int\nuses io, link:\n")
         bin.raw("    let listener = owned.listen(net.loopback4(0), 8)\n")
         if which == 0:

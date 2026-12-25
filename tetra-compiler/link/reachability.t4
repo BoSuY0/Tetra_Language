@@ -5,6 +5,7 @@ module link.reachability
 
 import frontend.actor as actors
 import frontend.attributes as attrs
+import frontend.catalog as catalog
 import frontend.constants as constants
 import ir.code as ir
 import link.mesh as mesh
@@ -25,13 +26,19 @@ uses io:
     pending = i
     return i
 
-// Only a unique fallthrough from a boolean literal may replace a branch.
+// Only a unique fallthrough from a boolean literal may replace a branch. The words `true` and
+// `false` carry no type, and a named constant carries its own.
 // Any other predecessor could supply a different value at the join.
 func simplify(i: Int, op: Int) -> Int:
-    if i == 0 || stack.targeted(i) || ir.op(i - 1) != ir.IMM || ir.aux(i - 1) != 2:
+    var source = i - 1
+    let inverted = i > 1 && ir.op(source) == ir.NOT && !stack.targeted(source)
+    if inverted:
+        source -= 1
+    if i == 0 || stack.targeted(i) || ir.op(source) != ir.IMM || ir.aux(source) > 2:
         return op
-    let truth = ir.arg(i - 1) != 0
-    ir.erase(i - 1)
+    let truth = (ir.arg(source) != 0) != inverted
+    stack.remove(source, i)
+    stack.set_height(i, stack.height(source))
     if truth == (op == ir.TRUE):
         ir.unconditional(i)
         return ir.JUMP
@@ -67,7 +74,10 @@ uses io:
 pub func select() -> Int
 uses io:
     if !host.mesh():
-        if !host.optimize() || host.debug() || host.check_only() || host.tsir():
+        // A program without the TLS libraries leaves out the calls behind that constant even
+        // without optimization. Otherwise they would need the libraries.
+        let wanted = host.optimize() || catalog.without_tls()
+        if !wanted || host.debug() || host.check_only() || host.tsir():
             return 0
         if host.object() || host.native_object() || host.kernel() || host.system_link():
             return 0

@@ -1,0 +1,262 @@
+# A program without C code needs no system library, and a silent HTTP client needs no buffer.
+( absent WORD FILE
+$ /usr/bin/grep -c -a {WORD} {FILE}
+? 1
+)
+= a program without the TLS libraries is static and reports that TLS is missing
+: main.t4
++ module main
++
++ import lib.core.http.session as http
++ import lib.core.net.socket as net
++ import lib.core.tls as tls
++
++ func main() -> Int uses io, link:
++     var context = tls.client_context("")
++     let stream = tls.connect(context, 0, "example.com\x00")
++     var session = http.connect(net.loopback4(1), http.default_limits())
++     http.close(session)
++     tls.close_context(context)
++     if context.status == tls.UNAVAILABLE && stream.status == tls.UNAVAILABLE:
++         return 7
++     return 0
+% LEVEL O0 O1 O2 O3
+$ tetra build -{LEVEL} -I @/. -o run main.t4
+$ run
+? 7
+. absent ld-linux run
+%
+$ tetra build -O2 -I @/. -l ssl -l crypto -o linked main.t4
+$ linked
+$ /usr/bin/grep -c -a libssl linked
+> 1
+= a child of a static program inherits the environment
+: main.t4
++ module main
++
++ import lib.core.process as process
++
++ func main() -> Int uses io, link:
++     var command = process.command("/usr/bin/env")
++     process.env(command, "SECOND", "changed")
++     var child = process.spawn(command, 0)
++     let end = process.wait(child)
++     process.close_command(command)
++     return end.code
+% LEVEL O0 O2
+$ tetra build -{LEVEL} -I @/. -o run main.t4
+. absent ld-linux run
+$ /usr/bin/env -i FIRST=one SECOND=two THIRD=three ./run
+" FIRST=one\nTHIRD=three\nSECOND=changed\n
+$ /usr/bin/env -i ./run
+" SECOND=changed\n
+%
+= a program that changes its environment through the C library passes the change on
+: main.t4
++ module main
++
++ import lib.core.os.environment as environment
++ import lib.core.process as process
++
++ func main() -> Int uses io, link:
++     if environment.set_env("FIRST", "new") != 0:
++         return 9
++     var command = process.command("/usr/bin/env")
++     var child = process.spawn(command, 0)
++     return process.wait(child).code
+$ tetra build -O2 -I @/. -l c -o run main.t4
+$ /usr/bin/env -i FIRST=one ./run
+" FIRST=new\n
+= constant conditions leave the calls behind them out of the program
+: main.t4
++ extern "C":
++     func missing_symbol() -> c_int
++
++ const ON: Bool = VALUE
++
++ func main() -> Int uses link:
++     if CONDITION:
++         unsafe:
++             return missing_symbol()
++     return 5
+( gate VALUE CONDITION
+~ main.t4|VALUE|{VALUE}
+~ main.t4|CONDITION|{CONDITION}
+)
+. gate false ON
+$ tetra build -O1 -o run main.t4
+$ run
+? 5
+~ main.t4|if ON|if !ON
+$ tetra build -O1 -o run main.t4
+? any
+_ unresolved\sC\ssymbol
+~ main.t4|Bool = false|Bool = true
+$ tetra build -O1 -o run main.t4
+$ run
+? 5
+= SHA-1 agrees with the published examples
+: main.t4
++ module main
++
++ import lib.core.crypto.sha1 as sha1
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ func main() -> Int uses io:
++     var data = wire.allocate(4096)
++     var work = wire.allocate(sha1.WORK_BYTES)
++     let size = linux.read(0i64, wire.write_ptr(data, 0, 4000), 4000usize) as Int
++     // The output may overlap the input.
++     let output = wire.write_ptr(data, 0, sha1.DIGEST_BYTES)
++     if !sha1.digest(wire.read_ptr(data, 0, 4000), size, output, work):
++         return 1
++     for i in 0..<sha1.WORK_BYTES:
++         if wire.byte_at(work, i) != 0:
++             return 2
++     if sha1.digest(wire.read_ptr(work, 0, 1), 1, output, work):
++         return 3
++     let digits = "0123456789abcdef"
++     for i in 0..<sha1.DIGEST_BYTES:
++         let byte = wire.byte_at(data, i)
++         wire.put_byte(work, i * 2, digits[byte / 16])
++         wire.put_byte(work, i * 2 + 1, digits[byte % 16])
++     linux.write(1i64, wire.read_ptr(work, 0, 40), 40usize)
++     return 0
+% LEVEL O0 O3
+$ tetra build -{LEVEL} -I @/. -o run main.t4
+$ run
+> da39a3ee5e6b4b0d3255bfef95601890afd80709
+< abc
+$ run
+> a9993e364706816aba3e25717850c26c9cd0d89d
+< abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq
+$ run
+> 84983e441c3bd26ebaae4aa1f95129e5e54670f1
+%
+= silent clients of an HTTP server hold no buffers
+: main.t4
++ module main
++
++ import lib.core.http.session as http
++ import lib.core.net.socket as net
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ const CLIENTS: Int = 40
++
++ // Pages of address space, the first number of /proc/self/statm.
++ func pages(data: inout wire.Buffer) -> Int
++ uses io:
++     let path = "/proc/self/statm\x00"
++     unsafe:
++         let fd = linux.syscall3(2u64, path.ptr as u64, 0u64, 0u64)
++         let count = linux.read(fd, wire.write_ptr(data, 0, 200), 200usize) as Int
++         linux.close(fd)
++         var total = 0
++         for i in 0..<count:
++             let digit = wire.byte_at(data, i) - 48
++             if digit < 0:
++                 break
++             total = total * 10 + digit
++         return total
++
++ func say(peer: borrow net.TcpStream, data: inout wire.Buffer, text: borrow String) -> Bool
++ uses io:
++     wire.put_text(data, 0, text)
++     return net.write(peer, data, 0, text.len) == text.len
++
++ func answer(session: inout http.Session, body: borrow wire.Buffer) -> Int
++ uses io, link:
++     if !http.path_is(session, "/a") || http.begin_response(session, 200, 2, true) != 0:
++         return 20
++     if http.queue_response(session, body, 2) != 2:
++         return 21
++     let sent = http.finish_step(session)
++     if sent != 0:
++         return 22
++     http.rest(session)
++     return 0
++
++ struct Pair:
++     peer: net.TcpStream
++     session: http.Session
++
++ func main() -> Int uses io, link:
++     let limits = http.Limits(head_bytes: 8192, body_bytes: 4096, timeout_ms: 2000)
++     var data = wire.allocate(4096)
++     var body = wire.allocate(2)
++     wire.put_text(body, 0, "ok")
++     var listener = net.tcp_listen(net.loopback4(0), 64, 2000)
++     let bytes = CLIENTS * sizeof(Pair) as Int
++     var hold = wire.allocate(bytes)
++     unsafe:
++         let pairs = wire.write_ptr(hold, 0, bytes) as *mut Pair
++         return clients(listener, limits, pairs, data, body)
++
++ func pair(pairs: *mut Pair, i: Int) -> Pair:
++     unsafe:
++         return pairs.offset(i as isize).read()
++
++ func clients(
++     listener: borrow net.TcpListener,
++     limits: http.Limits,
++     pairs: *mut Pair,
++     data: inout wire.Buffer,
++     body: borrow wire.Buffer
++ ) -> Int
++ uses io, link:
++     let address = net.loopback4(net.local_port(listener))
++     let before = pages(data)
++     for i in 0..<CLIENTS:
++         let peer = net.tcp_connect(address, 2000)
++         let socket = net.accept(listener)
++         net.nonblocking(socket)
++         unsafe:
++             let place = pairs.offset(i as isize)
++             place.write(Pair(peer: peer, session: http.from_accepted(socket, limits)))
++     for i in 0..<CLIENTS:
++         var one = pair(pairs, i)
++         // A silent client, a request in three parts, and two requests at once.
++         if http.receive_step(one.session) != http.PENDING:
++             return 1
++         say(one.peer, data, "GET /a HT")
++         if http.receive_step(one.session) != http.AGAIN || !http.has_unread(one.session):
++             return 2
++         http.rest(one.session)
++         if http.receive_step(one.session) != http.PENDING:
++             return 3
++         say(one.peer, data, "TP/1.1\r\nHost: x\r\n")
++         if http.receive_step(one.session) != http.AGAIN:
++             return 4
++         say(one.peer, data, "\r\nGET /a HTTP/1.1\r\nHost: x\r\n\r\n")
++         for round in 0..<2:
++             var status = http.receive_step(one.session)
++             if status == http.AGAIN:
++                 status = http.receive_step(one.session)
++             if status != 0:
++                 return 5
++             let done = answer(one.session, body)
++             if done != 0:
++                 return done
++             if http.has_unread(one.session) != (round == 0):
++                 return 6
++         if http.path_is(one.session, "/a") || !http.reusable(one.session):
++             return 7
++         unsafe:
++             let place = pairs.offset(i as isize)
++             place.write(one)
++     // Each connection held two buffers of 24 KiB and 8 KiB before.
++     let grown = pages(data) - before
++     if grown > 100:
++         print("pages: ${grown}\n")
++         return 8
++     for i in 0..<CLIENTS:
++         var one = pair(pairs, i)
++         http.close(one.session)
++         net.close(one.peer)
++     return 0
+% LEVEL O0 O2
+$ tetra build -{LEVEL} -I @/. -o run main.t4
+$ run
+%

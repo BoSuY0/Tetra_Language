@@ -4,6 +4,7 @@ module opt.aggregates
 
 // The base address of an assignment, while the proof runs.
 const STORE_BASE: Int = 71
+const SETTLED_CELL: Int = 72
 var image_text: Bool
 var writers: ptr
 
@@ -90,6 +91,8 @@ uses io:
     while last + 1 < limit && ir.op(last + 1) == 0 && ir.arg(last + 1) != ir.ENCLOSE &&
        !stack.targeted(last + 1):
         last += 1
+        if ir.aux(last) == -OWN_COPY:
+            return true
     if last + 1 >= limit || stack.targeted(last + 1):
         return false
     if ir.op(last + 1) == ir.TAG:
@@ -101,7 +104,7 @@ uses io:
         if !placement.observed(head, limit, ir.arg(next), 0):
             return false
         // All reads of the slot follow this store, in the same scope.
-        for k in next + 1..<limit:
+        for k in next + 1..<use_end(head, limit, next, 0) + 1:
             if assigns(k) || writes(k):
                 return false
         return true
@@ -116,6 +119,34 @@ uses io:
             return false
     return at > 0 || ir.op(stop) == ir.CALL &&
         (placement.temporary_loan(last, stop) || read_call(last, stop))
+
+// The last operation that can use the value in the slot of this store, or in a slot that
+// gets a part of it.
+func use_end(head: Int, limit: Int, save: Int, depth: Int) -> Int:
+    if depth > 12:
+        return limit - 1
+    let slot = ir.arg(save)
+    var last = save
+    for i in save + 1..<limit:
+        if ir.arg(i) != slot || ir.op(i) != ir.LOCAL && ir.op(i) != ir.REF ||
+           members.site(i + 2) || members.local_site(i + 1):
+            continue
+        var stop = i
+        while stop + 1 < limit && stack.height(stop + 1) > stack.height(i):
+            stop += 1
+        if ir.op(stop) == ir.SAVE && ir.arg(stop) != slot:
+            stop = use_end(head, limit, stop, depth + 1)
+        if stop > last:
+            last = stop
+    // A loop can come back to a use.
+    var again = true
+    while again:
+        again = false
+        for i in last + 1..<limit:
+            if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE && ir.arg(i) <= last && ir.arg(i) > save:
+                last = i
+                again = true
+    return last
 
 // The assignment of a plain field leaves every owner in place.
 func plain_store(head: Int, i: Int, ty: Int) -> Bool
@@ -201,20 +232,17 @@ func ends_before(first: Int, marker: Int, height: Int) -> Bool:
             return false
     return true
 
-func owned_global(id: Int) -> Bool
+// Whether each assignment stores a value without another owner. The addresses of the
+// assignments get a mark. Only the thread of main can reach a global: the compiler refuses
+// it in the entries of threads, tasks and actors.
+func stores_fit(id: Int) -> Bool
 uses io:
     let ty = sym.typ(id)
     let first = sym.value(id)
-    var words = 1
-    if sym.record(ty):
-        words = sym.returned(ty)
     var head = 0
-    var fine = true
     for i in 0..<ir.pc():
         if ir.op(i) == ir.ENTER:
             head = i
-        if ir.op(i) == ir.THREAD || ir.op(i) == ir.C_ENTRY:
-            return false
         if marked(i) && ir.arg(i) == id && sym.callable(ty):
             // Its share belongs to the closure, so there is nothing to prove here.
             if ir.op(ir.arg(i + 1)) != ir.STORE || ir.arg(ir.arg(i + 1)) != first:
@@ -240,29 +268,80 @@ uses io:
                    !given_word(head, new_value(head, i), word, 0):
                     return false
             ir.detail(base, STORE_BASE)
-    head = 0
+    return true
+
+// Whether this operation does not read the global, or is done before an assignment.
+func read_fits(head: Int, i: Int, id: Int) -> Bool
+uses io:
+    let ty = sym.typ(id)
+    let first = sym.value(id)
+    var words = 1
+    if sym.record(ty):
+        words = sym.returned(ty)
+    if !covers(i, first, words) || ir.op(i) == ir.ARRAY && ir.aux(i) == STORE_BASE:
+        return true
+    // The release itself, or the destructors of the parts.
+    if i > 1 && marked(i - 2) || ir.op(i) == ir.ARRAY && ir.aux(i) == ir.PART_END:
+        return true
+    if sym.callable(ty):
+        // The first value is the address of a function.
+        return ir.op(i) == ir.GLOBAL && taken_at_once(i + 1) ||
+            ir.op(i) == ir.ARRAY && changed_closures(i, end(head), stack.height(i) + 1, ty) ||
+            ir.op(i) == ir.STORE && (ir.op(i - 1) == ir.FUNCTION && !stack.targeted(i) ||
+            i > 5 && marked(i - 5) && ir.arg(i - 5) == id)
+    return ir.op(i) == ir.ARRAY && ir.arg(i) == first &&
+        (brief(head, i, ty) || plain_store(head, i, ty) || held(head, i, id, 0, 0))
+
+// Leave out the shares that a use of a global takes if nothing replaces the value meanwhile.
+func settle_holds(replaced: Bool) -> Int
+uses io:
+    var limit = 0
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.ENTER:
+            limit = end(i)
+        if ir.op(i) != ir.IMM || ir.aux(i) != ir.HOLD_PART:
+            continue
+        let stop = ir.arg(i + 1)
+        let raw = ir.arg(i + 2)
+        var last = stop
+        for k in stop..<limit:
+            if ir.op(k) == ir.IMM && ir.aux(k) == ir.HOLD_END && ir.arg(k) == raw:
+                last = k
+        var needed = ir.arg(i) == ir.HELD_FIRMLY
+        if replaced && ir.arg(i) == ir.HELD_LOOSELY:
+            for k in stop..<last:
+                if !needed && (writes(k) || marked(k)):
+                    needed = true
+        for k in stop..<last + 1:
+            if ir.op(k) == ir.IMM && ir.aux(k) == ir.HOLD_END && ir.arg(k) == raw:
+                if needed:
+                    stack.remove(k, k + 2)
+                else:
+                    stack.remove(k, ir.arg(k + 1))
+        if needed:
+            stack.remove(i, i + 2)
+        else:
+            stack.remove(i, stop)
+    return 0
+
+func forget_bases() -> Int:
+    for k in 0..<ir.pc():
+        if ir.op(k) == ir.ARRAY && ir.aux(k) == STORE_BASE:
+            ir.detail(k, 0)
+    return 0
+
+func owned_global(id: Int) -> Bool
+uses io:
+    // Every name of a part has a share of it.
+    if members.counts(sym.typ(id)):
+        return true
+    var fine = stores_fit(id)
+    var head = 0
     for i in 0..<ir.pc():
         if ir.op(i) == ir.ENTER:
             head = i
-        if !covers(i, first, words):
-            continue
-        if ir.op(i) == ir.ARRAY && ir.aux(i) == STORE_BASE:
-            ir.detail(i, 0)
-        else if i > 1 && marked(i - 2):
-            // This is the release itself.
-            continue
-        else if ir.op(i) == ir.ARRAY && ir.aux(i) == ir.PART_END:
-            // The destructors of the parts run here.
-            continue
-        else if sym.callable(ty):
-            // The first value is the address of a function.
-            fine = fine && (ir.op(i) == ir.GLOBAL && taken_at_once(i + 1) ||
-                ir.op(i) == ir.ARRAY && changed_closures(i, end(head), stack.height(i) + 1, ty) ||
-                ir.op(i) == ir.STORE && (ir.op(i - 1) == ir.FUNCTION && !stack.targeted(i) ||
-                i > 5 && marked(i - 5) && ir.arg(i - 5) == id))
-        else if ir.op(i) != ir.ARRAY || ir.arg(i) != first ||
-           !brief(head, i, ty) && !plain_store(head, i, ty) && !held(head, i, id, 0, 0):
-            fine = false
+        fine = fine && read_fits(head, i, id)
+    forget_bases()
     return fine
 
 // Decide every assignment before the first one changes.
@@ -274,9 +353,11 @@ uses io:
             found = true
             break
     if !found:
+        settle_holds(false)
         return end_holds()
     writers = column.reserve(65536)
     find_writers()
+    settle_holds(true)
     find_lenders()
     // Program text needs no owner here. The release skips it.
     image_text = true
@@ -290,8 +371,6 @@ uses io:
             decision = ir.GLOBAL_OWNED
             remember_owned(id)
         for k in 0..<ir.pc():
-            if ir.op(k) == ir.ARRAY && ir.aux(k) == STORE_BASE:
-                ir.detail(k, 0)
             if marked(k) && ir.arg(k) == id:
                 ir.detail(k, decision)
     for i in 0..<ir.pc():

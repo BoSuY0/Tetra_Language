@@ -21,6 +21,9 @@ func arena_unlink(data: usize, total: usize) -> Bool:
 func arena_lookup(span: usize, data: usize) -> usize:
     return 0usize
 
+func arena_near(span: usize, at: usize) -> usize:
+    return 0usize
+
 func arena_covers(span: usize, probe0: usize, start: usize, bytes: usize) -> Bool:
     return false
 

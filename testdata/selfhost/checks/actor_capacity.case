@@ -277,7 +277,9 @@ $ tetra run -O3 --actor-mailbox-depth 2 --actor-mailbox-bytes 4096 bounds.t4
 +         if next == first || core.actor_wait(next).reason != 1:
 +             return 2
 +         i += 1
-+     if core.send(core.spawn("child"), 9) != -3:
++     // The generation of a slot has more than 16 bits. An old name never comes back.
++     let last = core.spawn("child")
++     if last == first || core.send(first, 9) != -3 || core.actor_wait(last).reason != 1:
 +         return 3
 +     return 0
 )
@@ -486,7 +488,7 @@ $ tetra run -I @/. --actor-mailbox-bytes=4095 @/testdata/selfhost/actors.t4
 $ tetra run -I @/. --actor-mailbox-depth=699051 @/testdata/selfhost/actors.t4
 ? 1
 ! mailbox depth
-$ tetra run -I @/. --actor-limit=65537 @/testdata/selfhost/actors.t4
+$ tetra run -I @/. --actor-limit=-1 @/testdata/selfhost/actors.t4
 ? 1
 ! actor limit
 $ tetra run -I @/. --actor-workers=2 --deterministic-clock @/testdata/selfhost/actors.t4
@@ -507,3 +509,28 @@ $ tetra run -I @/. --actor-workers=2 --deterministic-clock @/testdata/selfhost/a
 $ tetra run -I @/. bounds.t4
 ? 1
 ! cannot cross actor boundary
+= more living actors than 16 bits can count
+: chain.t4
++ module chain
++
++ // Each actor waits for the next one, so all of them live together.
++ func link() -> Int
++ uses actors, runtime:
++     let left = core.recv()
++     if left == 1:
++         return 7
++     let next = core.spawn("link")
++     if core.send(next, left - 1) != left - 1:
++         return 1
++     return core.actor_wait(next).reason
++
++ func main() -> Int
++ uses actors, runtime:
++     let first = core.spawn("link")
++     if core.send(first, 70000) != 70000:
++         return 1
++     if core.actor_wait(first).reason != 7:
++         return 2
++     return 0
+$ tetra run -O3 chain.t4
+"

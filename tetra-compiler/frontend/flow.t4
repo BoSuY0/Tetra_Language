@@ -71,6 +71,7 @@ uses io:
     let t = lex.need("catch")
     let outer = views.loans_of()
     let ty = expr.checked_call()
+    let lent = expr.lent_result()
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
     ir.emit(ir.LOCAL, slot, 0)
@@ -104,7 +105,15 @@ uses io:
     sym.scope(locals)
     let done = ir.emit(ir.JUMP, 0, 0)
     ir.patch(success, ir.pc())
-    outcome.project(slot, ty, 1)
+    let payload = outcome.project(slot, ty, 1)
+    if lent && members.counting():
+        // The handler gives a value away, so the loan needs a share of its own here.
+        let caught_leases = leases.value()
+        leases.set(handles)
+        members.own_branch(payload, 0)
+        leases.set(caught_leases)
+    else:
+        members.payload_taken(ty, payload)
     ir.patch(done, ir.pc())
     members.join()
     leases.set(leases.combine(handles, t))
@@ -155,6 +164,7 @@ uses io:
     if sym.callable(ty) && start + 1 == lex.at() && sym.local_name(start):
         if views.environment(sym.lookup(sym.owner(sym.current()), start)):
             return lex.ownership(start, "managed callback requires an explicit consuming boundary")
+    members.name_part(start, ty, mutable)
     // An implicit optional wraps the slice in a record. The source still
     // has the slice's move semantics, including the old cleanup guard.
     if sym.slice(actual) && variants.optional(ty) && members.supported():
@@ -162,6 +172,7 @@ uses io:
     else:
         views.transfer(start, ty, 0)
         destruction.binding(start, ty, mutable)
+        members.leave_name(ty)
     if sym.record(ty) && !sensitive.opaque(ty) && !expr.copied():
         let words = sym.returned(ty)
         ir.emit(ir.COPY, sym.reserve(words * 8), words)
@@ -217,6 +228,11 @@ uses io:
         return lex.ownership(t,
             "collection put requires a named owned element with transfer authority")
     destruction.transfer(input, record, 0)
+    if members.counts(record) && leases.region() == 0:
+        // The element has its own share of all that it names.
+        members.own_callbacks(record, 0)
+        views.distinct_fields(input)
+        views.transferred()
     sensitive.escape(t, mark, record)
     if !views.private_result():
         views.claim_record(input)
@@ -305,14 +321,21 @@ uses io:
     let filled = ir.pc()
     if cell != 0 && sym.slice(item):
         slots.transfer(t, source, item)
+        members.keep_named(item)
     destruction.transfer(source, item, 0)
     if cell != 0:
+        members.keep_text(item, source)
         members.own_callbacks(item, 0)
     sensitive.escape(t, origin, item)
     if cell != 0:
         if sym.record(item) && leases.region() == 0:
             views.given(0, item, source)
-            views.claim_record(source)
+            if members.counts(item):
+                // The record has its own share of all that it names.
+                views.distinct_fields(source)
+                views.transferred()
+            else:
+                views.claim_record(source)
         loans.release(mark0)
         slots.publish(t)
         views.ended(sym.local_id(t), t, t)
@@ -371,7 +394,8 @@ uses io:
             return id
     if lex.at() == start + 1 && sym.local_name(start):
         let source = sym.lookup(sym.owner(sym.current()), start)
-        if places.movable(source) && sym.view(source) == 0 && sym.origin(source) == 0:
+        if (places.movable(source) || members.shared_name(source)) && sym.view(source) == 0 &&
+           sym.origin(source) == 0:
             return id
     return lex.ownership(start, "use after move: reinitialization requires an owned local")
 
@@ -505,20 +529,24 @@ uses io:
             destruction.transfer(from, target, id)
         if target == 3 && places.guard_slot(id) != 0 && destruction.move_text(from):
             views.extract(target)
-        let text = target == 3 && members.keeps_text(owner + 32)
+        let text = target == 3 && members.keeps_text(owner + 32) &&
+            !members.shares_parts(owner + 32)
         if text:
             members.own_text(from)
         views.destination(id, target, t)
-        if sym.slice(target) && views.destroys(owner, field):
+        if sym.slice(target) && !members.shares_parts(owner + 32) && views.destroys(owner, field):
             views.given(0, target, from)
         views.renewed(id, t, text || slots.contains(target, 0) ||
             sym.inout_binding(id) && views.callable(target, 0) && !views.retains(id) ||
             places.guard_slot(id) != 0 && members.leaves(target, 0) != 0)
-        members.own_stored(id, target)
+        members.own_stored(id, target, owner + 32)
         // A destructor can still read the global with its old value.
         if id <= 65536:
             members.replace_destructors(id, target, offset, t)
-        members.replace(id, target, offset)
+        members.replace_part(id, target, offset, owner + 32)
+        // The new value can also come from a move of the whole record, on some of its ways.
+        if repairing || id > 65536 && places.gone(id - 65536):
+            members.revive(id)
         members.begin_value(depth)
         members.save_lists(id, target, offset, t)
         if id > 65536:
@@ -566,7 +594,10 @@ uses io:
         views.renewed(id, t, places.guard_slot(id) != 0 || gen.destructor(ty) != 0 ||
             sym.inout_binding(id) && views.callable(ty, 0) && !views.retains(id) ||
             slots.contains(ty, 0))
-        members.own_stored(id, ty)
+        members.own_stored(id, ty, sym.typ(id))
+        if id <= 65536 && members.counts(ty):
+            // The global has a share of each closure and gives it back.
+            views.settle_callbacks()
         destruction.replace(id)
         members.begin_value(depth)
         members.save_lists(id, ty, 0, t)
@@ -611,7 +642,15 @@ uses io:
             roots.producer(assigned, ty)
         if table:
             slots.take(assigned, ty)
+        members.moves(false)
         views.transfer(assigned, ty, id)
+        if sym.inout_binding(id) && views.borrowed_input():
+            // A share would hand on what the parameter only borrows.
+            views.destination(id, ty, t)
+        if id > 65536:
+            members.keep_named(ty)
+            members.assign_window(id, ty)
+            members.assign_part(id, assigned, ty)
         views.destination(id, ty, t)
         regions.bind(id, ty)
         leases.bind(id, ty)
@@ -671,7 +710,7 @@ uses io:
         sym.compatible(t, ty, actual)
     if sym.callable(ty):
         members.moves(false)
-        members.own_stored(id, ty)
+        members.own_stored(id, ty, sym.typ(id))
     if sym.callable(ty) && sym.kind(id) == 2 && id <= 65536:
         members.replace(id, ty, 0)
     if sym.callable(ty) && places.guard_slot(id) != 0:
@@ -694,6 +733,7 @@ uses io:
             roots.producer(start, ty)
         if sym.ordinal(id) == 0 || !views.private_result():
             destruction.transfer(start, ty, id)
+        members.assign_part(id, start, ty)
         if places.guard_slot(id) != 0:
             views.renewed(id, t, true)
         if places.guard_slot(id) != 0 || sym.ordinal(id) != 0:
@@ -750,6 +790,7 @@ uses io:
     let owner = hold(t - 1, t, ty)
     let copies = views.copies_so_far()
     if owner == 0:
+        members.keep_parts(t, lex.at(), ty)
         members.copy_global(t, lex.at(), ty, false)
     let result = cases(indent, expected, t, ty, subject(t, ty), owner)
     if owner != 0:
@@ -900,7 +941,7 @@ uses io:
             constraints.check_alias(result, 0, start, lex.at())
             views.transfer(start, actual, 0)
             destruction.transfer(start, actual, 0)
-            members.own_callbacks(result, prior)
+            members.own_branch(result, prior)
             views.unexplained(merged_loans, actual, views.ownerless(prior))
             views.keep_loans(merged_loans, actual)
             // Nor can the value outlive the hidden owners of this arm.
@@ -939,6 +980,11 @@ uses io:
         if !both:
             ways += 1
     places.join_paths(incoming, ways)
+    if expected >= 0 && !fallback && members.leaves(result, 0) > 0:
+        // One arm always matches. Without this store the value of an earlier match would
+        // seem to be in use here.
+        ir.emit(ir.IMM, 0, 0)
+        ir.emit(ir.SAVE, output, 0)
     while done != 0:
         let previous = ir.arg(done)
         ir.patch(done, ir.pc())
@@ -974,6 +1020,7 @@ uses io:
     if !variants.tagged(ty):
         return lex.syntax(first, "if let requires optional value or enum case")
     if owner == 0:
+        members.keep_parts(input, lex.at(), ty)
         members.copy_global(input, lex.at(), ty, false)
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
@@ -1037,6 +1084,7 @@ uses io:
     else:
         lex.open_block()
     if owner == 0:
+        members.keep_parts(source, stop, ty)
         members.copy_global(source, stop, ty, false)
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
@@ -1281,6 +1329,8 @@ uses io:
                 return lex.syntax(name,
                     "for collection requires array, slice, or string; use a range for integers")
             views.whole_items(name)
+        if owner == 0 && !records:
+            members.keep_items(first, stop, source)
         collection = sym.reserve(8)
         element = expr.element_type(source)
         ir.emit(ir.SAVE, collection, 0)
@@ -1543,7 +1593,7 @@ uses io:
         raw.lifetime(t, 0, failure)
         regions.escape(t, failure)
         destruction.throwing(error_start, failure)
-        members.own_callbacks(failure, 0)
+        members.own_result(error_start, failure, 0)
         views.leaving(t, failure)
         sensitive.escape(t, error_source, failure)
         return outcome.propagate(t, failure)
@@ -1575,8 +1625,8 @@ uses io:
             if !expr.implicit_integer(start, ty, actual):
                 expr.convert(t, ty, actual)
             destruction.returning(start, ty)
-            if !sym.borrowed_result(sym.current()) && !left:
-                members.own_callbacks(ty, 0)
+            if !members.lends(sym.current()) && !left:
+                members.own_result(start, ty, 0)
             views.leaving(t, ty)
             views.lending(ty)
             sensitive.escape(t, source, ty)
@@ -1625,7 +1675,7 @@ uses io:
         return 0
     let next = t + 1
     var tail = next
-    while lex.eq(tail, ".") && lex.kind(tail + 1) == 1:
+    while lex.member(tail):
         tail += 2
     let field = tail != next && (lex.eq(tail, "=") || lex.assignment(tail) || lex.eq(tail, "["))
     if field || lex.assignment(next) || lex.eq(next, "=") || lex.eq(next, "["):
@@ -1673,7 +1723,9 @@ uses io:
             return lex.syntax(at, "inconsistent indentation")
         if lex.kind(at) != 1 || lex.eq(at, "true") || lex.eq(at, "false") || lex.eq(at, "none"):
             return lex.syntax(at, "expected statement")
+        let held = cleanup.watched()
         let ends = statement(lex.col(at))
+        cleanup.unwatch(held)
         regions.finish_statement()
         views.surrender(at, ends != 1)
         if stops != 1 && ends == 1:
@@ -1979,8 +2031,8 @@ uses io:
             views.returning(first, result)
             raw.lifetime(first, 0, result)
             destruction.returning(first, result)
-            if !sym.borrowed_result(id) && !left:
-                members.own_callbacks(result, 0)
+            if !members.lends(id) && !left:
+                members.own_result(first, result, 0)
             views.leaving(first, result)
             views.lending(result)
             if trailing:

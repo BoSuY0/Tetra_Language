@@ -6,8 +6,10 @@
 //   WORK is a private directory, LEVEL an option like -O2 and JOBS a digit.
 //   KIND is one kind, like text or record.slice.text, "short" for all bases
 //   and all pairs with a wrapper, or "all" for chains of two wrappers too.
+//   "short.0" and "short.1" are the two halves of "short".
 //   Marks in kinds.txt: "=" a base, "+" a wrapper, "-" a base that belongs to
 //   no group. Such a base runs only by its name and has its own limits.
+//   Each story in stories.txt has the mark "=".
 // Status 1 means that a story stops or reads a wrong value. Status 2 means
 // that more than GROWING stories lose memory, that the compiler refuses more
 // than REFUSED stories or that the test itself failed. With these two numbers
@@ -25,7 +27,7 @@ const LINE: Int = 10
 // Milliseconds for one compiler and for one story.
 const COMPILER_LIMIT: Int = 20000
 const STORY_LIMIT: Int = 5000
-const BLOCKS: Int = 256
+const BLOCKS: Int = 384
 const DEPTH: Int = 4
 
 struct Block:
@@ -40,11 +42,11 @@ var size: Int
 var stdout: w.Buffer
 var stderr: w.Buffer
 // The kinds come first, then the stories.
-var blocks: [256]Block
+var blocks: [384]Block
 var kind_count: Int
 var story_count: Int
-var starts: [256]Int
-var dropped: [256]Bool
+var starts: [384]Int
+var dropped: [384]Bool
 var frame_from: Int
 var frame_end: Int
 var chosen: [4]Int
@@ -62,6 +64,8 @@ var compiler: w.View
 var level: w.View
 var wanted: w.View
 var grouped: Bool
+// The half of the group that runs, or -1 for both.
+var half: Int
 var turn: Int
 var part: w.View
 var jobs: Int
@@ -489,7 +493,7 @@ func visit(layers: Int) -> Int
 uses io, link:
     depth = layers
     if grouped:
-        if turn % jobs == digit(part):
+        if turn % jobs == digit(part) && (half < 0 || turn / jobs % 2 == half):
             examine()
         turn += 1
         return turn
@@ -503,7 +507,12 @@ uses io, link:
 func enumerate() -> Int
 uses io, link:
     let complete = same(wanted, w.text_view("all"))
-    grouped = complete || same(wanted, w.text_view("short"))
+    half = -1
+    if same(wanted, w.text_view("short.0")):
+        half = 0
+    if same(wanted, w.text_view("short.1")):
+        half = 1
+    grouped = complete || half >= 0 || same(wanted, w.text_view("short"))
     for a in 0..<kind_count:
         chosen[0] = a
         if grouped && blocks[a].kind == 45:

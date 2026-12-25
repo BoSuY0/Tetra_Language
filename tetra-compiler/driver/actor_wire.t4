@@ -12,8 +12,10 @@ var frame: [15]Int
 var message: [14]Int
 var vector: [4]Int
 
+// The upper eight bits of a slot stand above the kind for the sender and above the number of
+// words for the target.
 pub func kind() -> Int:
-    return frame[1] >> 16 & MASK
+    return frame[1] >> 16 & 255
 
 pub func source() -> Int:
     return frame[2] & MASK
@@ -27,8 +29,12 @@ pub func tag() -> Int:
 pub func epoch() -> Int:
     return frame[6] >> 16 & MASK
 
+// The 24 bits that name the target actor.
+pub func subject() -> Int:
+    return (frame[4] >> 24 & 255) << 16 | frame[4] & MASK
+
 pub func slots() -> Int:
-    return frame[4] >> 16 & MASK
+    return frame[4] >> 16 & 255
 
 pub func monitor() -> Bool:
     return kind() >= 12 && kind() <= 14
@@ -42,8 +48,13 @@ pub func bound() -> Bool:
 pub func peer() -> Bool:
     return kind() == 3 || kind() == 4 || bound()
 
+func upper_slots() -> Bool:
+    if frame[1] >> 24 & 255 != 0 && !is_send():
+        return false
+    return frame[4] >> 24 & 255 == 0 || bound() || kind() == 4 || kind() == 8
+
 func valid_monitor() -> Bool:
-    if source() == target() || frame[4] & MASK >= 128 || frame[3] <= 0 ||
+    if source() == target() || frame[3] <= 0 ||
        epoch() == 0 || frame[6] & MASK == 0:
         return false
     if kind() != 14:

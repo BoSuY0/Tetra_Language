@@ -6,7 +6,11 @@ var argument_base: Int
 var counting: Bool
 var set_names: [16384]Int
 var set_births: [16384]Int
-var set_looped: [16384]u8
+// LOOPED: the values repeat. DOUBLED: the function can take one more share of a value that a
+// cell of this set already has, or a callee can return the same program text again.
+var set_pace: [16384]u8
+const LOOPED: u8 = 1u8
+const DOUBLED: u8 = 2u8
 var known_words: Int
 var paused: Bool
 
@@ -20,6 +24,10 @@ uses io:
         let head = column.read(kept_heads, n)
         if ir.pc() < 900000 && trace(head):
             rebuild(head)
+    // The marks of new owners have done their work.
+    for i in 0..<ir.pc():
+        if ir.given(i):
+            stack.remove(i, i + 1)
     lives = column.release(lives)
     moved = column.release(moved)
     moved_from = column.release(moved_from)
@@ -38,6 +46,7 @@ uses io:
     slot_kind = column.release(slot_kind)
     slot_state = column.release(slot_state)
     slot_bit = column.release(slot_bit)
+    reached_words = column.release(reached_words)
     changed_at = column.release(changed_at)
     traced_at = column.release(traced_at)
     captured_flags = column.release(captured_flags)
@@ -48,6 +57,8 @@ uses io:
     left_slot = column.release(left_slot)
     kept_heads = column.release(kept_heads)
     address_taken = column.release(address_taken)
+    open_next = column.release(open_next)
+    open_root = column.release(open_root)
     call_sites = column.release(call_sites)
     left_count = 0
     let rebuilt = kept_count
@@ -64,7 +75,7 @@ uses io:
         set_cell[s] = 0
         set_names[s] = 0
         set_births[s] = 0
-        set_looped[s] = 0u8
+        set_pace[s] = 0u8
     var any = false
     for s in 1..<sets + 1:
         if root(s) == s && helped(s) && manageable(s):
@@ -81,21 +92,34 @@ uses io:
         let r = managed(frame_set[n])
         if r != 0 && words_of(frame_type[n]):
             set_names[r] += word_count
+            if word_count > 1:
+                // The values of a new record wait for each other.
+                set_cells[r] = 2
     count_births()
+    var long = false
     for s in 1..<sets + 1:
         if set_cells[s] != 0:
             var wanted = set_births[s]
-            if set_looped[s] != 0u8:
+            if set_pace[s] & LOOPED != 0u8:
                 wanted = max_of(wanted, set_names[s])
+                if set_pace[s] & DOUBLED != 0u8 || set_flags[s] & WRITTEN != 0:
+                    // The old value of a place can wait there beside the new one.
+                    wanted = max_of(wanted, set_names[s] + 1)
+                if set_cells[s] == 2:
+                    wanted += 8
             var most = CELLS
-            if set_cells[s] == 2:
+            if set_cells[s] == 2 || set_pace[s] & LOOPED != 0u8 && set_names[s] >= CELLS:
                 most = RECORD_CELLS
             if wanted > most:
                 wanted = most
-                set_looped[s] = 1u8
+                set_pace[s] = set_pace[s] | LOOPED
             set_cells[s] = max_of(wanted, 1)
             set_cell[s] = cell_words
             cell_words += set_cells[s]
+            long = long || stepped(s)
+    plan_entries()
+    if long:
+        cell_words += 3
     return cell_words < 4096
 
 // How many values can wait in the cells of a set, and whether they repeat.
@@ -122,7 +146,10 @@ uses io:
         // Its words live at the same time.
         set_cells[r] = 2
     if repeats(i):
-        set_looped[r] = 1u8
+        set_pace[r] = set_pace[r] | LOOPED
+    if ir.op(i) == ir.COLLECTION || ir.op(i) == ir.DYNAMIC && sym.typ(ir.arg(i)) == 3 ||
+       ir.op(i) == ir.CALL && sym.typ(ir.arg(i)) == 3 && proven[ir.arg(i)] == 0u8:
+        set_pace[r] = set_pace[r] | DOUBLED
     return r
 
 // Whether a later branch leads back to this instruction or before it.
@@ -198,19 +225,22 @@ uses io:
     measure_lives()
     base_frame = ir.arg(head)
     filled = 0
+    swept_set = 0
     let first = ir.pc()
     copy_step(head)
-    for n in 0..<cell_words:
-        put(ir.IMM, 0, 0)
-        put(ir.SAVE, -(base_frame + (n + 1) * 8), 0)
+    for s in 1..<sets + 1:
+        if set_cells[s] != 0:
+            disown(s)
     own_parameters()
+    save_entries()
     var reached = true
     top = 0
     var i = head + 1
     while i < subject_limit:
         if stack.targeted(i):
             arrive(i, reached)
-            reached = true
+            // The jumps to an erased instruction are gone as well.
+            reached = reached || ir.op(i) != 0 || column.read(join_at, i) != 0
         else if !reached:
             top = 0
             while top < stack.height(i):
@@ -242,7 +272,7 @@ uses io:
             i += 1
             continue
         surround(i)
-        reached = op != ir.JUMP && op != ir.RET
+        reached = op != ir.JUMP && op != ir.RET && (reached || op != 0)
         i += 1
     column.write(moved, subject_limit, ir.pc())
     ir.patch(first, base_frame + (cell_words + spare_words) * 8)
@@ -311,7 +341,8 @@ uses io:
     return top
 
 // The words of the last call of words_of, below a value or an address.
-func add_words(kind: Int, offset: Int) -> Bool:
+func add_words(kind: Int, offset: Int) -> Bool
+uses io:
     if kind & PLACE == 0:
         return add_root(0, offset, 0)
     for w in 0..<word_count:
@@ -344,7 +375,8 @@ uses io:
         next += max_of(release_length(next), 1)
     if ir.op(next) == ir.RET:
         return 0
-    sweep(r, column.load(lives, i), 0)
+    if !still_swept(r, i, column.load(lives, i)):
+        sweep_at(r, i, column.load(lives, i), 0)
     return r
 
 func finish_return() -> Int
@@ -368,8 +400,7 @@ uses io:
     for s in 1..<sets + 1:
         if root(s) == s && set_cells[s] != 0 && (s != r || safe):
             if settle_loans_of(s):
-                for n in 0..<set_cells[s]:
-                    release_cell(cell_slot(s, n))
+                release_cells(s)
     if r != 0 && safe:
         put(ir.LOCAL, held, 0)
     return r
@@ -391,8 +422,67 @@ uses io:
             return false
         let count = root_count
         for n in 0..<count:
+            // The caller sees no new value there, so an additional share of it ends here.
+            var known = 0
+            if entry_word[p & 63] != 0 && count == 1:
+                known = known_before(r, n)
             give_away(r, n)
+            for w in 0..<known:
+                land(root_at(AT_KNOWN, w))
     return true
+
+// The first word of an inout argument, before this function replaces it.
+var entry_word: [64]Int
+
+func entry_slot(p: Int) -> Int:
+    return -(base_frame + entry_word[p & 63] * 8)
+
+// Whether the new value is one that the caller compares it with.
+func known_before(r: Int, n: Int) -> Int
+uses io:
+    var count = 0
+    for q in 0..<sym.size(subject):
+        let ty = sym.argtype(subject, q)
+        if q >= 30 || set_params[r] & 1 << q == 0 || ty != 3 && !sym.flat_slice(ty):
+            continue
+        var slot = parameter_slot(subject, q)
+        if sym.mode(subject, q) == 2:
+            slot = entry_slot(q)
+            if entry_word[q] == 0:
+                continue
+        else if entry(subject, q) & RELEASED != 0:
+            continue
+        column.write(reached_words, AT_KNOWN + count, when_equal(n, slot))
+        count += 1
+    return count
+
+func plan_entries() -> Int
+uses io:
+    for p in 0..<64:
+        entry_word[p] = 0
+    for p in 0..<sym.size(subject):
+        let key = place_key(parameter_slot(subject, p))
+        if p > 63 || sym.mode(subject, p) != 2 || column.read(slot_epoch, key) != visit ||
+           holder(key) == 0 || names_of(key) & PLACE == 0:
+            continue
+        let r = root(holder(key))
+        if set_cells[r] != 0 && set_flags[r] & WRITTEN != 0 &&
+           set_flags[r] & (DERIVED | PARTED | RENEWED) == 0 &&
+           words_of(column.read(slot_type, key)) && word_count == 1:
+            cell_words += 1
+            entry_word[p] = cell_words
+    return cell_words
+
+func save_entries() -> Int
+uses io:
+    for p in 0..<sym.size(subject):
+        if p < 64 && entry_word[p] != 0:
+            words_of(column.read(slot_type, place_key(parameter_slot(subject, p))))
+            root_count = 0
+            add_words(PLACE, parameter_slot(subject, p))
+            load_root(0)
+            put(ir.SAVE, entry_slot(p), 0)
+    return top
 
 // Copy one instruction together with its effects on the cells.
 func surround(i: Int) -> Int
@@ -435,12 +525,12 @@ uses io:
         paused = false
     copy_step(i)
     filled = top
-    if lends0 && repeats(i):
+    if lends0:
         replaced_loans(i)
     if known_words >= 0:
         for n in 0..<lent_count:
             if managed(lent_set[n]) != 0:
-                collect_loan(n)
+                collect_loan(n, ir.arg(i))
     if r != 0 && (known_words >= 0 || !arrival_checked):
         welcome(i, r)
     return i
@@ -501,6 +591,7 @@ uses io:
         for w in 0..<words:
             load_root(w)
             put(ir.SAVE, spare(argument_base + ir.aux(i) + count), 0)
+            known_param[count] = p
             count += 1
     return count
 
@@ -509,29 +600,39 @@ func kind_of_argument(id: Int, p: Int) -> Int:
         return PLACE
     return OBJECT
 
-func add_known(i: Int) -> Int:
+// The words of the arguments that can be the new value without a share of its own.
+func add_known(sources: Int) -> Int
+uses io:
     root_count = 0
     for w in 0..<known_words:
+        if known_param[w] < 30 && sources & 1 << known_param[w] == 0:
+            continue
         add_root(0, spare(argument_base + argument_count + w), 0)
     return root_count
 
 var argument_count: Int
+var known_param: [64]Int
 
 // The callee can have put a new value into an inout argument. End the old one
 // before the new one needs its cell.
 func replaced_loans(i: Int) -> Int
 uses io:
+    let repeated = repeats(i)
     for n in 0..<lent_count:
         let r = managed(lent_set[n])
-        var first = r != 0
+        // Old values can also wait behind a loop that has made them.
+        var first = r != 0 && (repeated || set_pace[r] & LOOPED != 0u8)
         for k in 0..<n:
             first = first && managed(lent_set[k]) != r
         if first:
+            exact = set_pace[r] & DOUBLED != 0u8
             sweep(r, column.load(lives, i + 1), 0)
+            exact = false
     return lent_count
 
-func collect_loan(n: Int) -> Int
+func collect_loan(n: Int, id: Int) -> Int
 uses io:
+    let sources = column.read(entry_params, sym.key(id, argument_count - 1 - loaned[n]))
     let r = managed(lent_set[n])
     let slot = spare(argument_base + loaned[n])
     if !words_of(lent_type[n]):
@@ -542,8 +643,8 @@ uses io:
         add_root(2, slot, word_list[w])
         load_root(0)
         put(ir.SAVE, spare(1), 0)
-        add_known(n)
-        keep_unknown(r, spare(1), 0, root_count)
+        add_known(sources)
+        keep_unknown(r, spare(1), 0, root_count, true)
     return words
 
 // A new value of this function enters a cell.
@@ -556,11 +657,16 @@ uses io:
     let held = spare(2)
     put(ir.SAVE, held, 0)
     top -= 1
-    if set_looped[r] != 0u8 && i + 1 < subject_limit:
+    if set_pace[r] & LOOPED != 0u8 && i + 1 < subject_limit:
         var checked = 0
         if arrival_checked:
             checked = held
-        sweep(r, column.load(lives, i + 1), checked)
+        // Enough cells are empty if few values came since the last sweep.
+        if r != swept_set || swept_left + swept_births + words > set_cells[r] ||
+           !follows_sweep(i):
+            exact = set_pace[r] & DOUBLED != 0u8
+            sweep_at(r, i, column.load(lives, i + 1), checked)
+            exact = false
     top += 1
     words_of(arrival_type)
     for w in 0..<words:
@@ -572,8 +678,11 @@ uses io:
         load_root(0)
         put(ir.SAVE, spare(1), 0)
         if arrival_checked:
-            add_known(i)
-            keep_unknown(r, spare(1), 0, root_count)
+            var sources = -1
+            if ir.op(i) == ir.CALL || ir.op(i) == ir.DYNAMIC:
+                sources = column.read(result_params, ir.arg(i))
+            add_known(sources)
+            keep_unknown(r, spare(1), 0, root_count, sources != -1 && words == 1)
         else:
             keep_part(r, spare(1), words)
         words_of(arrival_type)

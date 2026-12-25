@@ -6,6 +6,7 @@ module ir.members
 
 var wrapped: Int
 var wrapped_from: Int
+var wrapped_plain: Bool
 var moving: Bool
 var joined: Int
 
@@ -14,6 +15,13 @@ pub func wrap(record: Int, value: Int) -> Int:
     wrapped = record
     wrapped_from = value
     return record
+
+// The value of this type inside of an optional that has just been made.
+pub func wrapped_value(i: Int, ty: Int) -> Int:
+    if i > 0 && i == wrapped:
+        return wrapped_from
+    wrapped_plain = bare(ty)
+    return i
 
 // Every way to the value on the stack has made it an owner of its closures.
 pub func join() -> Int:
@@ -24,15 +32,36 @@ pub func moves(value: Bool) -> Bool:
     moving = value
     return value
 
+pub func has_moved() -> Bool:
+    return moving
+
 // Whether each closure of the value that this operation makes belongs to it.
 func settled(i: Int, depth: Int) -> Bool:
     if i < 0 || depth > 8:
         return false
-    if i == joined && i != 0:
+    if i == joined && i != 0 || depth > 0 && new_value(i):
         return true
     let op = ir.op(i)
+    if op == ir.POP && i > 1 && ir.op(i - 1) == ir.IMM && ir.aux(i - 1) == ir.REQUIRE_TEXT:
+        return settled(i - 2, depth + 1)
+    if op == ir.SAVE && (ir.aux(i) == ir.DISARM || ir.aux(i) == ir.HANDOFF) &&
+       ir.op(i - 1) == ir.IMM && ir.arg(i - 1) == 0 || ir.given(i):
+        return true
+    if op == ir.POP && ir.aux(i) == ir.HANDOFF:
+        // A record has left its list.
+        return true
+    if op == ir.SETFIELD && i > 3 && ir.op(i - 1) == ir.IMM && ir.op(i - 3) == ir.DEREF:
+        // An element has left its list.
+        return ir.arg(i - 1) == 0 && ir.aux(i - 3) == ir.HANDOFF
+    if op == ir.SETFIELD && i > 2 && ir.op(i - 1) == ir.IMM && ir.op(i - 2) == ir.LOCAL &&
+       ir.arg(i - 1) == 0 && ir.aux(i - 2) == ir.HANDOFF:
+        // A payload or a field has left its value.
+        return true
     if op == ir.CALL || op == ir.DYNAMIC:
-        return ir.arg(i) > 0 && !sym.borrowed_result(ir.arg(i))
+        return ir.arg(i) > 0 && !lent_by(ir.arg(i))
+    if op == ir.LOCAL && ir.aux(i) == ir.COPIED_MAIL:
+        // A received message has texts of its own.
+        return true
     if op == ir.RECORD:
         return i != wrapped || settled(wrapped_from, depth + 1)
     if op == ir.COPY:
@@ -81,6 +110,8 @@ uses io:
 // The value on the stack goes to a place that owns its closures.
 pub func own_callbacks(ty: Int, before: u64) -> Int
 uses io:
+    if counts(ty):
+        return own_counted(ty, before)
     if kept_elsewhere(ty, before):
         return share(ty, ir.SHARE)
     return 0
@@ -89,6 +120,8 @@ uses io:
 // record that keeps its own ones passes a copy.
 pub func own_argument(ty: Int, before: u64) -> Int
 uses io:
+    if counts(ty):
+        return own_counted(ty, before)
     if !kept_elsewhere(ty, before):
         return 0
     if sym.record(ty):
@@ -112,12 +145,29 @@ uses io:
 func holds_closures(at: Int) -> Bool:
     if ir.op(at) == ir.POP && ir.op(at - 1) == ir.COLLECTION && ir.arg(at - 1) == ir.SHARE:
         return true
-    return views.holds_closures() || at > 1 && ir.op(at) == ir.SAVE && at - 1 == joined
+    return views.holds_closures() || at > 1 && ir.op(at) == ir.SAVE && at - 1 == joined ||
+        shares_in_record(at - 1)
+
+// A new record takes a share of a closure that another name holds.
+func shares_in_record(last: Int) -> Bool:
+    var i = last
+    if i > 0 && ir.op(i) == ir.COPY:
+        i -= 1
+    if i <= 0 || ir.op(i) != ir.RECORD:
+        return false
+    let from = i - 256
+    while i > 0 && i > from && ir.op(i) != ir.ENTER:
+        if ir.op(i) == ir.COLLECTION && ir.arg(i) == ir.SHARE:
+            return true
+        i -= 1
+    return ir.op(i) != ir.ENTER
 
 // A new binding with a guard owns its closures, too. So does an immutable one
 // without a guard if its value has no other owner. Its other names are loans.
 pub func own_binding(id: Int) -> Int
 uses io:
+    if counts(sym.typ(id)):
+        return bind_counted(id)
     let taken = moving
     moving = false
     let ty = sym.typ(id)
@@ -125,6 +175,8 @@ uses io:
     if !supported() || !views.callable(ty, 0) || sym.value(id) >= 0 || last < 0 ||
        ir.op(last + 1) != ir.SAVE || ir.arg(last + 1) != sym.value(id):
         return 0
+    let named = fleeting
+    fleeting = false
     let owned = taken || settled(last, 0) || views.fresh_callbacks(0)
     if direct_owner(id, ty):
         if views.callbacks_only(ty):
@@ -139,9 +191,9 @@ uses io:
         return 0
     // Without a guard each other record has its own share as well: a variable can change,
     // and so can the variable behind another name of its value.
-    // Nor can a name rely on a global.
+    // Nor can a name rely on a global or on an inout argument.
     if id > 65536 && (sharing(ty) || sym.record(ty) && (sym.kind(id) != 4 || !owned) ||
-       global_closure(ty, last)):
+       global_closure(ty, last) || named || sym.callable(ty) && ir.op(last) == ir.DEREF):
         places.own_share(id)
         if !owned:
             share_slot(sym.value(id), ty)
@@ -189,8 +241,15 @@ uses io:
 
 // The same for a value that replaces another one. A closure in a global stays for the
 // whole process, unless opt.aggregates proves that the next assignment can release it.
-pub func own_stored(id: Int, ty: Int) -> Int
+// The value on the stack goes to a binding, or to a field of the value of this type in it.
+pub func own_stored(id: Int, ty: Int, holder: Int) -> Int
 uses io:
+    if counts(sym.typ(id)) || shares_parts(holder):
+        if counts(ty):
+            return own_counted(ty, 0)
+        if sym.callable(ty):
+            return own_callbacks(ty, 0)
+        return own_part_of(holder, ty, 0)
     if id <= 65536:
         return pin(id, ty)
     if places.guard_slot(id) != 0 || sym.inout_binding(id) || places.owns_share(id):
@@ -225,10 +284,49 @@ uses io:
         return ir.emit(ir.POP, 0, 0)
     if !sym.record(ty) || depth > 32:
         return offset
-    // The destructor ends the only share of a closure in its value.
-    if (mode == ir.PIN || mode == ir.PIN_MOVED) && gen.destructor(ty) != 0:
+    // The destructor ends the only share of a closure in its value, which moves as a whole.
+    if gen.destructor(ty) != 0:
         return offset
     for i in 0..<sym.size(ty - 32):
         let part = offset + sym.offset(ty - 32, i)
         share_fields(base, sym.argtype(ty - 32, i), part, mode, depth + 1)
     return offset
+
+// A record gets a field back after a move. Its other fields name nothing any more, and
+// its guard releases the new one.
+pub func revive(id: Int) -> Int
+uses io:
+    let ty = sym.typ(id)
+    if places.guard_slot(id) == 0 || !counts(ty) && !views.callable(ty, 0):
+        return id
+    ir.emit(ir.LOCAL, places.guard_slot(id), 0)
+    let live = ir.emit(ir.TRUE, 0, 0)
+    if counts(ty):
+        cleanup.empty(sym.value(id), ty, 0)
+    clear_callbacks(sym.value(id), ty, 0, 0)
+    cleanup.arm(id, 1)
+    return ir.patch(live, ir.pc())
+
+func clear_callbacks(base: Int, ty: Int, offset: Int, depth: Int) -> Int
+uses io:
+    if sym.callable(ty):
+        ir.emit(ir.LOCAL, base, ir.HANDOFF)
+        ir.emit(ir.IMM, 0, 0)
+        return ir.emit(ir.SETFIELD, offset, 0)
+    if sym.record(ty) && depth < 32:
+        for i in 0..<sym.size(ty - 32):
+            let part = offset + sym.offset(ty - 32, i)
+            clear_callbacks(base, sym.argtype(ty - 32, i), part, depth + 1)
+    return offset
+
+// Whether a value of this type has a flat slice outside of all elements.
+func buffers_in(ty: Int, depth: Int) -> Bool
+uses io:
+    if sym.flat_slice(ty):
+        return true
+    if !sym.record(ty) || sym.fixed(ty) || sym.overlay(ty - 32) || depth > 32:
+        return false
+    for i in 0..<sym.size(ty - 32):
+        if buffers_in(sym.argtype(ty - 32, i), depth + 1):
+            return true
+    return false

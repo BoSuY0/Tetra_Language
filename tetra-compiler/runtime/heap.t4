@@ -421,6 +421,121 @@ uses mem:
         return 0usize
     return descriptor
 
+// One more owner of a String or a slice that also goes into a new owner. A String has its
+// bytes behind the count. One that is no block of its own gets a copy. A window gets a
+// descriptor with a share of its elements. The number one reports a failure.
+pub func keep_value(descriptor: usize, text: usize) -> usize
+uses io, mem:
+    if descriptor == 0usize:
+        return 0usize
+    let at = lookup(descriptor + 8usize)
+    if at != 0usize && word(at, 0isize) >= 16usize &&
+       (text != 0usize || word(descriptor, 0isize) == descriptor + 8usize ||
+       has(state_of(at), WINDOWED)):
+        while true:
+            let state = state_of(at)
+            if has(state, LENT) || has(state, EXPORTED):
+                break
+            if state & SHARES == SHARES || change_state(at, state, state + 1usize):
+                return descriptor
+    if text == 0usize:
+        if at != 0usize:
+            return 1usize
+        if word(descriptor, 0isize) == descriptor + 8usize:
+            return descriptor
+        return keep_window(descriptor)
+    unsafe:
+        let count = ((descriptor - 8usize) as *mut u32).read() as usize
+        let block = owned(count + 16usize)
+        if block == 0usize:
+            return 1usize
+        set(block, 0isize, count)
+        let from = descriptor as *mut u8
+        let to = (block + 8usize) as *mut u8
+        var i = 0isize
+        while i < count as isize:
+            to.offset(i).write(from.offset(i).read())
+            i += 1isize
+        return block + 8usize
+
+// A window lies in a frame. Its new owner can live longer than the frame and than the
+// name of the whole slice.
+func keep_window(descriptor: usize) -> usize
+uses io, mem:
+    let block = owned(24usize)
+    if block == 0usize:
+        return 1usize
+    let start = word(descriptor, 0isize)
+    unsafe:
+        let count = ((descriptor - 8usize) as *mut u32).read() as usize
+        set(block, 0isize, count)
+        set(block, 1isize, start)
+        if count != 0usize:
+            let base = around(start)
+            while base != 0usize:
+                let shares = state_of(base)
+                if has(shares, LENT) || has(shares, EXPORTED):
+                    break
+                if shares & SHARES == SHARES || change_state(base, shares, shares + 1usize):
+                    set(block, 2isize, base)
+                    break
+    let at = block - 16usize
+    var state = state_of(at)
+    while !change_state(at, state, state | flag(WINDOWED)):
+        state = state_of(at)
+    return block + 8usize
+
+// One owner of a window leaves. The last one leaves its share of the whole slice in the
+// cell, or nothing if the elements have no owner.
+func leave_window(cell: usize, at: usize) -> usize
+uses io, mem:
+    let base = word(at + BLOCK, 0isize)
+    while true:
+        let state = state_of(at)
+        if state & SHARES == 0usize:
+            break
+        if state & SHARES == SHARES || change_state(at, state, state - 1usize):
+            set(cell, 0isize, 0usize)
+            return 0usize
+    release(at + BLOCK, 8usize)
+    var whole = 0usize
+    if base != 0usize:
+        whole = base + BLOCK - 8usize
+    set(cell, 0isize, whole)
+    return whole
+
+// The slice in this cell, if this is its last owner. Any other owner leaves its share
+// here and empties the cell. The number one reports a failure.
+pub func last_owner(cell: usize) -> usize
+uses io, mem:
+    var value = word(cell, 0isize)
+    if value == 0usize:
+        return 0usize
+    var at = lookup(value + 8usize)
+    if at != 0usize && has(state_of(at), WINDOWED):
+        value = leave_window(cell, at)
+        if value == 0usize:
+            return 0usize
+        at = lookup(value + 8usize)
+    if at != 0usize && state_of(at) & SHARES == 0usize:
+        return value
+    if retire_part(cell) == 0:
+        return 1usize
+    return 0usize
+
+// Retire a part of a record. It can also name a window of a slice of somebody else, or a
+// slice of an island or of a frame, which no block of this heap holds.
+pub func retire_part(cell: usize) -> Int
+uses io, mem:
+    let value = word(cell, 0isize)
+    if value == 0usize:
+        return 1
+    if span_of(value + 8usize) == 0usize ||
+       word(value, 0isize) != value + 8usize && lookup(value + 8usize) == 0usize:
+        set(cell, 0isize, 0usize)
+        return 1
+    return retire(cell)
+
 // The compiler supplies an exclusive local, record field or collection cell.
 // Empty the field before releasing the payload: a later lexical cleanup
 // may follow an explicit drop on only one of the incoming paths.
@@ -428,13 +543,20 @@ pub func retire(cell: usize) -> Int
 uses io, mem:
     unsafe:
         let field = cell as *mut usize
-        let descriptor = field.read()
+        var descriptor = field.read()
         if descriptor == 0usize:
             return 1
-        let data = descriptor + 8usize
-        let address = lookup(data)
+        var address = lookup(descriptor + 8usize)
         if address == 0usize:
             return 0
+        if has(state_of(address), WINDOWED):
+            descriptor = leave_window(cell, address)
+            if descriptor == 0usize:
+                return 1
+            address = lookup(descriptor + 8usize)
+            if address == 0usize:
+                return 0
+        let data = descriptor + 8usize
         let bytes = word(address, 0isize)
         if bytes < 16usize:
             return 0
@@ -468,8 +590,11 @@ uses io, mem:
         let value = (cell as *mut usize).read()
         if value == 0usize:
             return 1
-        if lookup(value + 8usize) == 0usize:
+        let at0 = lookup(value + 8usize)
+        if at0 == 0usize:
             return 0
+        if state_of(at0) & SHARES != 0usize:
+            return retire(cell)
         let n = ((value - 8usize) as *mut u32).read() as usize
         var i = 0usize
         while i < n:
@@ -545,11 +670,11 @@ uses mem:
 
 func retire_buffer(cell: usize) -> Int
 uses io, mem:
-    unsafe:
-        let field = cell as *mut usize
-        if field.read() - image[0] < image[1]:
-            field.write(0usize)
-        return retire(cell)
+    let value = word(cell, 0isize)
+    // Program text, or a window of a slice of somebody else.
+    if value - image[0] < image[1] || value != 0usize && lookup(value + 8usize) == 0usize:
+        set(cell, 0isize, 0usize)
+    return retire(cell)
 
 // Only a managed closure carries both high bits. A scalar snapshot
 // contains a code address, captured words and a zero-length trailer.

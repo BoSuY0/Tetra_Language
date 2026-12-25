@@ -34,6 +34,7 @@ var held_inputs: Int
 var ending_site: Int
 var renewing: Int
 var renewing_at: Int
+var nested_steps: Int
 
 pub func open_loans(id: Int) -> Int
 uses io:
@@ -185,6 +186,10 @@ uses io:
 
 func keep(loan: Int, condition: Int) -> Int
 uses io:
+    let owner = writeback.lender(loan)
+    if places.lends_shares(owner) ||
+       writeback.lent_path(loan) != SLICES && places.shares_out(owner):
+        return loan
     if writeback.lent_path(loan) == SLICES:
         if departing != 0 && take_field(writeback.lender(loan), writeback.lender_name(loan)):
             return loan
@@ -213,6 +218,59 @@ uses io:
     return writeback.claim(condition, places.gate_of(owner), writeback.lender_name(loan),
         writeback.KEPT)
 
+// Whether the value names one of the lists that a gate protects.
+pub func names_gated() -> Bool
+uses io:
+    var i = carried
+    while softened && i != 0:
+        if gated(column.read(lists, i)):
+            return true
+        i = after(i)
+    return false
+
+// Whether a value of this type has storage outside of its lists.
+func beside_lists(ty: Int, depth: Int) -> Bool
+uses io:
+    if sym.managed_collection(ty):
+        return false
+    if !sym.record(ty) || depth > 32:
+        return ty == 3 || stores(ty)
+    for i in 0..<sym.size(ty - 32):
+        if beside_lists(sym.argtype(ty - 32, i), depth + 1):
+            return true
+    return false
+
+// Whether the holder can name storage inside of an element of a list in this type.
+func reaches_inside(ty: Int, holder: Int, inside: Bool, depth: Int) -> Bool
+uses io:
+    if depth == 0:
+        nested_steps = 0
+    nested_steps += 1
+    if nested_steps > 256:
+        return true
+    let list = sym.managed_collection(ty)
+    if inside && (list && lists_of(holder, ty, 0) ||
+       !list && !sym.record(ty) && (ty == 3 || stores(ty)) && beside_lists(holder, 0)):
+        return true
+    if sym.slice(ty):
+        return reaches_inside(sym.item(ty), holder, true, depth + 1)
+    if sym.record(ty):
+        for i in 0..<sym.size(ty - 32):
+            if reaches_inside(sym.argtype(ty - 32, i), holder, inside, depth + 1):
+                return true
+    return false
+
+// The flags of a binding can take the lists over that this loan names. Then the end of
+// the lender hands them on at run time.
+func takes_over(id: Int, loan: Int) -> Bool
+uses io:
+    let path = writeback.lent_path(loan)
+    if places.list_flags(id) == 0 || path == WINDOW || writeback.lent_under(loan) != 0 &&
+       reaches_inside(sym.typ(writeback.lender(loan)), sym.typ(id), false, 0):
+        return false
+    let end = places.end(path)
+    return path <= 0 || !lex.eq(end, ".") && !lex.eq(end, "[") && !lex.eq(end, "(")
+
 // The next value of this place ends lists that other bindings can still name.
 pub func let_go_of(id: Int, t: Int) -> Int
 uses io:
@@ -220,7 +278,9 @@ uses io:
         var i = places.next_loan(slot, 0)
         while softened && i != 0 && slot != id - 65536:
             let loan = places.loan_at(i)
-            if gated(loan) && places.lent_by(loan, id, sym.token(id), t):
+            let window = writeback.lent_path(loan) == WINDOW && writeback.lender(loan) == id
+            if gated(loan) && !takes_over(65536 + slot, loan) &&
+               (window || places.lent_by(loan, id, sym.token(id), t)):
                 let_go(loan, writeback.lent_under(loan))
             i = places.next_loan(slot, i)
     return id
@@ -301,6 +361,24 @@ uses io:
     while i != 0 && i != last:
         if !sheltered(column.read(lists, i)):
             push(column.read(lists, i), column.read(lists, STAMPS + i))
+        i = after(i)
+    return carried
+
+// The value has a share of all its storage. Only a window of something that is no slice
+// still needs its source.
+pub func own(before: u64) -> Int
+uses io:
+    let last = list(before)
+    var i = carried
+    if i == last:
+        return carried
+    carried = last
+    while i != 0 && i != last:
+        let loan = column.read(lists, i)
+        let owner = writeback.lender(loan)
+        if writeback.lent_path(loan) == WINDOW && (owner <= 65536 ||
+           !sym.slice(sym.typ(owner)) || sym.island_fields(sym.typ(owner)) != 0):
+            push(loan, column.read(lists, STAMPS + i))
         i = after(i)
     return carried
 
@@ -454,7 +532,7 @@ uses io:
 // The value has storage of its own. It is no loan of this binding.
 pub func independent_of(id: Int) -> Int
 uses io:
-    let parent = places.parent(id)
+    let parent = places.subject_of(id)
     var i = carried
     carried = 0
     while i != 0:
@@ -666,7 +744,8 @@ uses io:
         var i = carried
         while i != 0:
             let loan = column.read(lists, i)
-            if gated(loan) && (exposed || writeback.lender(loan) > id):
+            let shared = writeback.lender(loan) < id && takes_over(id, loan)
+            if gated(loan) && !shared && (exposed || writeback.lender(loan) > id):
                 if writeback.lender(loan) != id:
                     let_go(loan, writeback.lent_under(loan))
             if sheltering && sheltered(loan):

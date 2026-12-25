@@ -39,6 +39,14 @@ $ tetra run -O2 main.t4
 $ tetra run -O3 main.t4
 "
 )
+( gives STATUS
+$ tetra run -O0 main.t4
+? {STATUS}
+$ tetra run -O2 main.t4
+? {STATUS}
+$ tetra run -O3 main.t4
+? {STATUS}
+)
 ( refuse TEXT
 $ tetra check main.t4
 ? 1
@@ -540,7 +548,7 @@ $ tetra check main.t4
 +         return 3
 +     return 0
 . run
-= a borrowed view of a value with a destructor
+= a text of a value with a destructor outlives it
 . common
 +
 + struct Guard:
@@ -590,7 +598,7 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse use after the storage of 'g' ended; use .copy()
+. gives 0
 = a release that meets program text
 : main.t4
 + module main
@@ -1456,7 +1464,7 @@ $ tetra check main.t4
 +     return 0
 +
 )
-= a record with a list of an argument is not stored in a list
+= a record with a list of an argument is stored in a list
 . lent_list
 + func user(v: inout []String) -> Int
 + uses alloc, mem:
@@ -1468,8 +1476,8 @@ $ tetra check main.t4
 + uses alloc, mem:
 +     var v = names(0)
 +     return user(v)
-. refuse cannot move the value: it has storage of 'v', which belongs to the caller
-= a record with a list of an argument is not stored by its name
+. gives 120
+= a record with a list of an argument is stored by its name
 . lent_list
 + func user(v: inout []String) -> Int
 + uses alloc, mem:
@@ -1482,8 +1490,8 @@ $ tetra check main.t4
 + uses alloc, mem:
 +     var v = names(0)
 +     return user(v)
-. refuse cannot move the value: it has storage of 'v', which belongs to the caller
-= a closure does not take a list of an argument
+. gives 120
+= a closure takes a list of an argument
 . lent_list
 + func user(v: inout []String) -> Int
 + uses alloc, mem:
@@ -1496,8 +1504,8 @@ $ tetra check main.t4
 + uses alloc, mem:
 +     var v = names(0)
 +     return user(v)
-. refuse cannot move the value: it has storage of 'v', which belongs to the caller
-= a record with a list of an argument is not consumed
+. gives 120
+= a record with a list of an argument is consumed
 . lent_list
 + func user(v: inout []String) -> Int
 + uses alloc, mem:
@@ -1508,8 +1516,8 @@ $ tetra check main.t4
 + uses alloc, mem:
 +     var v = names(0)
 +     return user(v)
-. refuse cannot move the value: it has storage of 'v', which belongs to the caller
-= the result of a call with a list of an argument is not consumed
+. gives 40
+= the result of a call with a list of an argument is consumed
 . lent_list
 + func user(v: inout []String) -> Int
 + uses alloc, mem:
@@ -1519,8 +1527,8 @@ $ tetra check main.t4
 + uses alloc, mem:
 +     var v = names(0)
 +     return user(v)
-. refuse cannot move the value: it has storage of 'v', which belongs to the caller
-= one list of an argument is not consumed
+. gives 40
+= one list of an argument is consumed
 . lent_list
 + func eat_list(l: consume []String) -> Int
 + uses mem:
@@ -1535,8 +1543,8 @@ $ tetra check main.t4
 + uses alloc, mem:
 +     var v = names(0)
 +     return user(v)
-. refuse cannot move the value: it has storage of 'v', which belongs to the caller
-= a global does not take a list of an argument
+. gives 18
+= a global takes a list of an argument
 . lent_list
 + func user(v: inout []String) -> Int
 + uses alloc, mem:
@@ -1547,8 +1555,8 @@ $ tetra check main.t4
 + uses alloc, mem:
 +     var v = names(0)
 +     return user(v)
-. refuse cannot move the value: it has storage of 'v', which belongs to the caller
-= a record with a list of an argument is not dropped early
+. gives 0
+= a record with a list of an argument is dropped early
 . lent_list
 + func user(v: inout []String) -> Int
 + uses alloc, mem:
@@ -1560,8 +1568,8 @@ $ tetra check main.t4
 + uses alloc, mem:
 +     var v = names(0)
 +     return user(v)
-. refuse cannot move the value: it has storage of 'v', which belongs to the caller
-= a list has one owner in its own function
+. gives 0
+= a list has two owners in its own function
 . lent_list
 + func main() -> Int
 + uses alloc, mem:
@@ -1569,8 +1577,8 @@ $ tetra check main.t4
 +     var all = core.collection_new<Lists>(1)
 +     all[0] = wrap(v, 1)
 +     return weigh(all[0])
-. refuse cannot move the value: it has storage of 'v', which still owns it
-= a list that a callee replaces ends for every name
+. gives 120
+= a list that a callee replaces stays for its other names
 . lent_list
 + func user(v: inout []String) -> Int
 + uses alloc, mem:
@@ -1582,7 +1590,7 @@ $ tetra check main.t4
 + uses alloc, mem:
 +     var v = names(0)
 +     return user(v)
-. refuse use after the storage of 'v' ended
+. gives 120
 = a record names a list of an argument while the elements change
 . lent_list
 + func bind(v: inout []String, n: Int) -> Lists

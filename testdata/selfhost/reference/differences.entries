@@ -7993,6 +7993,10 @@
 &native_obligations Datagram and Unix sockets keep existing names
 @TestNativeTCPSockets
 &native_obligations Loopback sockets of both address families
+:compiler/tests/stdlib/owned_hash_test.go
+@TestOwnedHashSetRejectsRemovalWithBorrowedKey
+!run
+=a borrowed String result has its own share of the key; the reference refuses the removal
 :compiler/tests/stdlib/postgres_test.go
 @TestNativePostgresPool
 &native_services examples

@@ -47,10 +47,13 @@ pub func extended(i: Int) -> Bool:
         if tag == ir.ENTER || tag == ir.RET || tag == ir.JUMP || tag == ir.FALSE ||
            tag == ir.TRUE || tag == ir.SAVE && ir.arg(at) == slot:
             break
+        // Another owner can keep the value after this release.
+        if ir.keeping(at) || ir.given(at):
+            return true
         if tag == ir.REF && ir.arg(at) == slot && ir.op(at + 1) == ir.COLLECTION:
             let drop = ir.arg(at + 1)
-            if drop == ir.RETIRE || drop == ir.RETIRE_TEXT || drop == ir.PRIVATE_RELEASE ||
-               drop == members.LEAVE:
+            if drop == ir.RETIRE || drop == ir.RETIRE_TEXT || drop == ir.RETIRE_PART ||
+               drop == ir.PRIVATE_RELEASE || drop == members.LEAVE:
                 return false
         at += 1
     return true

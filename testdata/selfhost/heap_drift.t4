@@ -1,0 +1,53 @@
+// The heap keeps some freed memory and gives the rest back. New spans must go into the highest
+// gap: always the next lower place would lead through new addresses, whose page map stays.
+module heap_drift
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+var page: wire.Buffer
+
+func pages() -> Int
+uses io:
+    unsafe:
+        let name = wire.text_view("/proc/self/statm\x00")
+        let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
+        let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
+        linux.close(fd)
+        var total = 0
+        var field = 0
+        for k in 0..<n:
+            let c = wire.byte_at(page, k)
+            if c == 32:
+                field += 1
+            else if field == 1:
+                total = total * 10 + c - 48
+        return total
+
+func fill(n: Int) -> [][]u8
+uses alloc, mem:
+    var l = core.collection_new<[]u8>(n)
+    for k in 0..<n:
+        l[k] = core.make_u8(5000)
+
+    return l
+
+func round(i: Int) -> Int
+uses alloc, mem:
+    let a = fill(108)
+    let b = fill(108)
+    return a[0].len - b[0].len
+
+func main() -> Int
+uses alloc, io, mem:
+    page = wire.allocate(4096)
+    for i in 0..<500:
+        round(i)
+    let before = pages()
+    for i in 0..<3000:
+        round(i)
+    let grown = pages() - before
+    if grown > 6:
+        print("\(grown) more pages\n")
+        return 1
+    return 0

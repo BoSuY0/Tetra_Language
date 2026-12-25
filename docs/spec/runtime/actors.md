@@ -162,11 +162,11 @@ monitor/demonitor
 cleanup, and trap-exit toggling. These wrappers do not provide remote lifecycle
 or OTP compatibility. The sealed local supervisor runtime below owns restart
 semantics.
-The event pool of the native scheduler has 4096 rows. Each active monitor keeps
-one of them free for its last event. If no row is left, `monitor` returns
-`MonitorResult.resource_exhausted` and creates no monitor. Receiving an event
-gives its row back. `demonitor(reference, true)` also removes the event
-that the monitor has already queued.
+An active monitor holds one message row, and its last event uses the same row.
+The number of monitors of one actor and of the whole program has no limit. If no
+memory is left, `monitor` returns `MonitorResult.resource_exhausted` and creates
+no monitor. Receiving an event gives its row back. `demonitor(reference, true)`
+also removes the event that the monitor has already queued.
 In one line: local lifecycle wrappers now exist, and local restart ownership is
 defined by the separate sealed supervisor contract.
 
@@ -425,20 +425,23 @@ beyond the enum message type used at each `send_typed`/`recv_typed` call site.
 These limits apply to the local runtime. They do not guarantee distributed delivery
 or resource isolation.
 
-- The Linux x64 builtin runtime starts with up to 128 actor slots and grows on demand.
-  The default limit is 65,536 slots, including the main actor. Use `--actor-limit` to
-  set a smaller limit. The legacy `maxActors = 128` limit leaves capacity for 127 child actors.
-  Linux commits slot pages on use. The scheduler uses base pages for metadata so one active slot
-  does not commit a huge page for unused slots. Each normal stack has two inaccessible guard pages.
+- The Linux x64 builtin runtime has no limit on the number of actors. Only the memory of the
+  computer bounds them. The state of actors lives in blocks of 64 actors. The first block is part
+  of the image, and the runtime maps another one when all slots are in use. A living actor needs
+  about 4 KiB. `--actor-limit` sets a limit, including the main actor, for a program that wants
+  one.
+  Each normal stack has two inaccessible guard pages. Linux 6.13 and later keep them inside one
+  mapping. On an earlier Linux each stack needs two mappings, and the setting
+  `vm.max_map_count` then bounds the actors, to about 32,000 with its default value.
   The standalone scheduler reserves 128 KiB per stack. The scheduler for dynamically linked
   Linux executables reserves 2 MiB per stack for calls into native libraries. If a stack
-  reservation fails or the actor limit is reached,
+  reservation fails or a limit that the program set is reached,
   `__tetra_actor_spawn` returns the raw handle value `-1` without issuing a slot.
   A completed actor remains `done` until
   `__tetra_actor_wait` or `__tetra_actor_wait_until` observes its result; only then does the runtime
   mark that slot reclaimable for future spawn reuse. Waited reclaimable actor slots reset stored
   initial stack frames when a stack is retained; raw unobserved `done` slots are not reused.
-  A Linux x64 native test reserves 10,240 actor slots. The current builtin runtime also tests
+  A Linux x64 native test keeps 70,000 actors alive at once. The current builtin runtime also tests
   more than 10,000 lifetime spawns under the concurrent actor cap. Successful consuming task joins
   have matching smoke evidence for more than 10,000 sequential task lifetimes under the same
   concurrent cap. Group close treats joined reclaimable task actors as terminal for completion.
@@ -462,10 +465,9 @@ or resource isolation.
   local mailbox policy, not a generic
   unbounded mailbox, automatic retry, or distributed delivery guarantee.
   In short: a failed typed send does not enqueue a partial typed payload.
-- The Linux x64 builtin runtime defaults to a 16 MiB message pool budget. Use
-  `--actor-mailbox-bytes` to set the budget from 4 KiB to 64 MiB.
-  The pool reserves address space and needs physical pages only as messages use them.
-  The allocator uses a bump pointer and reuses drained nodes from a free list.
+- The Linux x64 builtin runtime has no total budget for messages. Use
+  `--actor-mailbox-bytes` to set one from 4 KiB to 64 MiB.
+  The runtime maps message nodes in groups of 1,024 and reuses drained nodes from a free list.
   The message node size is 96 bytes because typed mailbox payload slots are
   stored as local 64-bit slots and the node carries a runtime-only system-message kind; this gives
   room for pointer-like local slice fields while keeping typed payloads capped at 8 value slots by
@@ -563,10 +565,11 @@ epochs are local to the broker process; if a reconnect does not advance the epoc
 node. This also invalidates its old actor references. Send success reports local queue admission.
 The receiving node checks the epoch and actor generation and enforces its mailbox limits.
 
-The current wire supports node IDs and actor slots up to 127, up to eight 32-bit scalar payload
-slots, and one in-flight remote spawn per node. Typed messages with references, owned data, or
-other local payloads stay in the local mailbox. Remote links and monitors observe node departure;
-they do not subscribe to the exit of an individual remote actor on a live node.
+The current wire supports node IDs up to 127, actor slots of 24 bits, up to eight
+32-bit scalar payload slots, and one in-flight remote spawn per node. Typed messages with
+references, owned data, or other local payloads stay in the local mailbox. Remote links and
+monitors observe node departure; they do not subscribe to the exit of an individual remote actor
+on a live node.
 
 ### Local supervision
 

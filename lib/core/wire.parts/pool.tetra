@@ -217,3 +217,52 @@ uses io:
         if old & ~bit == reserved(kind, group):
             rest(word as u64, kind)
     return 0
+
+// Like `allocate`, for a large buffer that is needed often and for a short time. It takes one
+// that `retire` kept, so a loop of requests does not map and unmap memory each time.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func lend(size: Int) -> Buffer
+uses io:
+    let nil: ptr = 0
+    if POOL == nil || size <= POOLED || size > PAGE * (PAGE - 1):
+        return allocate(size)
+    let pages = ((size + PAGE - 1) / PAGE) as u64
+    unsafe:
+        for i in 0..<SPARE_COUNT:
+            let place = word_of(POOL, SPARES + i)
+            let found = __method.read(place)
+            if found & (PAGE - 1) as u64 == pages && swap(place, found, 0u64) == found:
+                let base = found as usize & ~((PAGE - 1) as usize)
+                note(base, size)
+                return Buffer(base: base as ptr, size: size, status: 0)
+    return allocate(size)
+
+// Close a large buffer and keep its memory for `lend`. The bytes from `used` on must still be
+// zero, as `lend` returned them. The bytes before are cleared here.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func retire(buffer: inout Buffer, used: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    let size = buffer.size
+    let kept = POOL != nil && size > POOLED && size <= PAGE * (PAGE - 1)
+    if !kept || used < 0 || used > size || used > SPARE_BYTES:
+        return close(buffer)
+    unsafe:
+        let base = buffer.base as usize
+        let lines = base as *mut Line
+        let zero = 0usize
+        let blank = Line(words: [zero, zero, zero, zero, zero, zero, zero, zero])
+        var i: Int = 0
+        while i << SMALLEST < used:
+            let next = lines.offset(i as isize)
+            next.write(blank)
+            i = i + 1
+        let value = base as u64 | ((size + PAGE - 1) / PAGE) as u64
+        note(base, 0)
+        for slot in 0..<SPARE_COUNT:
+            let place = word_of(POOL, SPARES + slot)
+            if __method.read(place) == 0u64 && swap(place, 0u64, value) == 0u64:
+                buffer = empty()
+                return 0
+        note(base, size)
+    return close(buffer)

@@ -35,13 +35,12 @@ var helping: Bool
 var scope_serial: u64
 var live_scopes: Int
 var scope_ids: [128]u64
-var scope_owners: [128]Int
+var scope_owners: [128]u64
 var scope_parents: [128]Int
 var scope_stops: [128]Int
 var scope_deadlines: [128]i64
 var scope_tails: [128]Int
 var outstanding: [128]Int
-var active_job: [SLOTS]Int
 var runners: [4]Int
 var runner_count: Int
 var pending_first: Int
@@ -158,13 +157,13 @@ func interrupt(slot: Int, reason: Int) -> Int:
             head = job.previous
         var actor_slot = 0
         while actor_slot < extent:
-            let running = active_job[actor_slot]
+            let running = get(actor_slot, JOB)
             if running > 0:
                 let active = job_slot(running - 1)
                 let target = active.read()
                 if target.scope == scope_ids[slot]:
-                    canceled[actor_slot] = 1
-                    let state = states[actor_slot]
+                    put(actor_slot, CANCELED, 1)
+                    let state = get(actor_slot, STATE)
                     let receiver = state == MESSAGE || state == SYSTEM || state == DESCRIPTOR_WAIT
                     if receiver || state == TIMER || state == CHILD:
                         runnable(actor_slot)
@@ -219,7 +218,7 @@ uses io:
 @cfg(futures = "enabled")
 func finish_scopes() -> Int
 uses io, runtime:
-    while !drain_scopes(current, active_job[current]):
+    while !drain_scopes(current, get(current, JOB)):
         progress()
     return 0
 
@@ -232,19 +231,19 @@ uses io, runtime:
         job.status = EXECUTING
         address0.write(job)
         let slot = job.scope as Int & 127
-        let previous = active_job[current]
-        let saved = canceled[current]
-        active_job[current] = index + 1
-        canceled[current] = 0
+        let previous = get(current, JOB)
+        let saved = get(current, CANCELED)
+        put(current, JOB, index + 1)
+        put(current, CANCELED, 0)
         let answer = execute_job(job)
         // This job keeps its own scope live until publication. A nested
         // scope can exist only if at least one other scope is live.
         if live_scopes > 1:
             finish_scopes()
-        active_job[current] = previous
-        canceled[current] = saved
+        put(current, JOB, previous)
+        put(current, CANCELED, saved)
         if previous != 0 && scope_stops[parent_scope(previous)] != 0:
-            canceled[current] = 1
+            put(current, CANCELED, 1)
         if scope_deadlines[slot] != -1i64:
             next_expiration(scheduler_time())
         if job.arity != 5:
@@ -258,9 +257,9 @@ uses io, runtime:
         address0.write(job)
         outstanding[slot] -= 1
         if outstanding[slot] == 0:
-            let owner = scope_owners[slot] >> 16 & MASK
-            if draining[owner] != 0u8:
-                draining[owner] = 0u8
+            let owner = slot_of(scope_owners[slot])
+            if get(owner, DRAINING) != 0:
+                put(owner, DRAINING, 0)
                 publish_turn(owner)
     return notify_consumers()
 
@@ -285,7 +284,7 @@ uses io, runtime:
 pub func open_futures(deadline: Int) -> u64
 uses io, runtime:
     init()
-    if deadline < -1 || deadline == 2147483647 || canceled[current] != 0:
+    if deadline < -1 || deadline == 2147483647 || get(current, CANCELED) != 0:
         return 0u64
     var end = -1i64
     if deadline >= 0:
@@ -308,7 +307,7 @@ uses io, runtime:
     let slot = scope_serial as Int & 127
     scope_ids[slot] = scope_serial
     scope_owners[slot] = identity(current)
-    scope_parents[slot] = active_job[current]
+    scope_parents[slot] = get(current, JOB)
     scope_deadlines[slot] = end
     scope_stops[slot] = 0
     if deadline != -1:
@@ -384,7 +383,7 @@ uses io, runtime:
 
 func progress() -> Int
 uses io, runtime:
-    if fifo_head != 0 && (runner_count == 0 || active_job[current] != 0):
+    if fifo_head != 0 && (runner_count == 0 || get(current, JOB) != 0):
         return run_next()
     if pending_end == 0 || current < pending_first:
         pending_first = current
@@ -396,7 +395,7 @@ uses io, runtime:
 // turn before a direct await. Bound the extra stack to one such handoff.
 pub func before_await() -> Int
 uses io, runtime:
-    if runner_count == 0 && !helping && active_job[current] != 0 && fifo_head != 0:
+    if runner_count == 0 && !helping && get(current, JOB) != 0 && fifo_head != 0:
         helping = true
         run_next()
         helping = false
@@ -474,7 +473,7 @@ uses io, runtime:
 func owned_scope(scope: u64) -> Bool:
     let slot = scope as Int & 127
     return scope > 0u64 && scope_ids[slot] == scope && scope_owners[slot] == identity(current) &&
-           scope_parents[slot] == active_job[current]
+           scope_parents[slot] == get(current, JOB)
 
 pub func cancel_futures(scope: u64) -> Int
 uses runtime:

@@ -123,6 +123,13 @@ uses io:
     ir.emit(ir.IMM, 0, 0)
     return ir.emit(ir.SAVE, sym.value(id), 0)
 
+// A drop has ended the value. Nothing of it waits on the stack.
+func clear_dropped(id: Int, t: Int) -> Int
+uses io:
+    cleanup.drops(1)
+    clear(id, t)
+    return cleanup.drops(0)
+
 pub func transfer(t: Int, ty: Int, target: Int) -> Int
 uses io:
     return move_value(t, ty, target, false)
@@ -176,7 +183,8 @@ uses io:
     let parted = gen.destroys(ty)
     if parted:
         leave_part(id, root, stop, offset, ty)
-    if !places.retired(id) || members.leaves(ty, 0) <= 0:
+    if !(moved && places.retired(id) || !moved && members.releases(id)) ||
+       members.leaves(ty, 0) <= 0:
         if parted && !moved:
             leave_place(id, root)
         return 0
@@ -184,6 +192,8 @@ uses io:
         places.complete(id, root)
         sym.consume_field(id, root)
     views.moved_out(id, root)
+    if parted && !moved:
+        views.transferred()
     members.moves(true)
     return members.vacate(id, offset, ty)
 
@@ -203,7 +213,9 @@ uses io:
     else:
         sym.consume_field(id, root)
     views.moved_out(id, root)
-    members.moves(true)
+    // Without a guard, a matched value keeps its share of the other storage. So does the
+    // value behind a second name.
+    members.moves(sym.inout_binding(id) || !places.pattern_binding(id) && !members.on_loan_only(id))
     places.leave_subject(id, sym.depth(), root)
     return id
 
@@ -235,7 +247,7 @@ uses io:
     if !sym.local_name(root) || !loans.path_to(root, stop):
         return false
     let id = sym.local_id(root)
-    if root + 1 < stop && places.retired(id):
+    if root + 1 < stop && members.releases(id):
         return vacate(root, stop, false) != 0
     if !views.sole_text(id) || places.guard_slot(id) != 0:
         return false
@@ -280,7 +292,7 @@ uses io:
     if sym.view(id) != 0 || sym.origin(id) != 0 || views.parameter(id):
         return false
     kept_part(root, stop)
-    if root + 1 < stop && places.retired(id):
+    if root + 1 < stop && members.releases(id):
         return vacate(root, stop, false) != 0
     places.complete(id, root)
     if root + 1 < stop:
@@ -310,13 +322,15 @@ uses io:
             return id
         if !guard && (views.sole_text(id) || views.constant_text(id)):
             return members.require_text(root)
+        if root + 1 < stop && members.counts(sym.typ(id)) && !gen.destroys(ty):
+            // The callee gets a share of this part.
+            return 0
         return lex.named_owner(root, root, root, "cannot consume '",
             "': its storage belongs to another owner; use .copy()")
-    // A part of a tuple has no name that a move could end.
-    let part = sym.slice(ty) && sym.local_name(root) && lex.eq(root + 1, ".") &&
-        lex.kind(root + 2) == 2 && sym.view(sym.local_id(root)) == 0 &&
-        views.parameter(sym.local_id(root))
-    if part || (ty == 3 || sym.record(ty)) && !views.unowned_text(before):
+    if members.counts(ty) && (ir.op(ir.pc() - 1) == ir.RECORD || members.produced(ir.pc() - 1)):
+        // Each part of a new record or of a result has a share of its own.
+        return 0
+    if (ty == 3 || sym.record(ty)) && !views.unowned_text(before):
         return lex.ownership(root, "cannot consume borrowed storage; use .copy()")
     if text:
         return members.require_text(root)
@@ -380,12 +394,16 @@ uses io:
                 return lex.named_owner(name, name, name, "cannot move '",
                     "': its String can belong to another owner; use .copy()")
             sym.share_text(sym.current())
+        // The payload of a matched field has no guard. Only its parts with a destructor
+        // move, and the field keeps the others.
+        let whole = places.guard_slot(id) != 0 || places.payload_base(id) != 0
         places.complete(id, name)
         cleanup.transfer(id)
         sym.consume(id, name)
         places.leave_subject(id, sym.depth(), name)
         views.moved_out(id, 0)
-        members.moves(true)
+        members.moves(whole)
+        members.keep_payloads(id, target, result)
         return views.transferred()
     if target == id:
         return lex.error(name, "cannot move a resource over itself")
@@ -461,16 +479,21 @@ uses io:
     let method = gen.destructor(sym.typ(id))
     if id > 65536:
         views.dropping(id, t)
-    views.ending(id, t, t, method != 0 || places.guard_slot(id) != 0 || !sym.record(sym.typ(id)))
+    let ty = sym.typ(id)
+    let late = !gen.destroys(ty) && members.counts(ty) && members.lends_parts(id)
+    views.ending(id, t, t, method != 0 || places.guard_slot(id) != 0 && !late || !sym.record(ty))
+    places.expire(id, t, sym.depth(), t)
+    if lex.eq(t + 1, ")") && !members.shares_parts(ty):
+        places.end_names(id, sym.depth(), t)
     if method == 0:
-        if gen.destroys(sym.typ(id)):
+        if gen.destroys(ty):
             return release_parts(id, t)
         let done = members.drop(id, t)
         views.released()
         return done
     movable(id, t, t + 1)
     invoke(id, method)
-    clear(id, t)
+    clear_dropped(id, t)
     ir.emit(ir.IMM, 0, 0)
     return true
 
@@ -496,7 +519,7 @@ uses io:
     if members.leaves(ty, 0) > 0:
         members.drop(id, t)
     else if stop == t + 1:
-        clear(id, t)
+        clear_dropped(id, t)
         ir.emit(ir.IMM, 0, 0)
     else:
         lex.seek(stop)

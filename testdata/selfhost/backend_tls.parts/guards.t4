@@ -9,39 +9,61 @@ func address(start: Int, end: Int) -> i64:
         n = 16i64 * n + d as i64
     return n
 
+// The size of the readable memory that begins after an inaccessible page and ends before the
+// next one, from this address on. The kernel can keep such pages inside a mapping, so another
+// process has to read each page.
+func fenced(pid: Int, low: i64, high: i64) -> Int
+uses io:
+    var found = 0
+    var fence = 0i64
+    var page = low
+    while page < high && high - low <= 268435456i64:
+        unsafe:
+            fences[0] = w.write_ptr(scratch, 0, 1) as u64
+            fences[1] = 1u64
+            fences[2] = page as u64
+            fences[3] = 1u64
+            let own = fences.ptr as u64
+            if linux.syscall6(310u64, pid as u64, own, 1u64, own + 16u64, 1u64, 0u64) != 1i64:
+                let size = page - fence - 4096i64
+                if fence != 0i64 && size == 65536i64:
+                    found = found | 1
+                if fence != 0i64 && size == 131072i64:
+                    found = found | 2
+                fence = page
+        page += 4096i64
+    return found
+
+// Does the process have a small and a large stack between two inaccessible pages each?
 func guarded(child: borrow proc.Child) -> Bool
 uses io:
     let n = files.read(-100, str.text(t.proc_file(child, "maps")), buf)
     var at = 0
-    var before = false
-    var last = -1i64
-    var size = 0i64
-    var small = false
-    var large = false
+    var low = 0i64
+    var last = 0i64
+    var found = 0
     while at < n:
         let begin = at
         while at < n && w.byte_at(buf, at) != 45:
             at += 1
-        let low = address(begin, at)
+        let start = address(begin, at)
         at += 1
         let middle = at
         while at < n && w.byte_at(buf, at) != 32:
             at += 1
-        let high = address(middle, at)
+        let end = address(middle, at)
         at += 1
-        let guard = w.equals_text(buf, at, "---p")
-        if guard && last == low:
-            small = small || size == 65536i64
-            large = large || size == 131072i64
-        size = 0i64
-        if before && low == last && w.equals_text(buf, at, "rw-p"):
-            size = high - low
-        before = guard
-        last = high
+        let ours = w.equals_text(buf, at, "rw-p") || w.equals_text(buf, at, "---p")
+        if !ours || start != last:
+            found = found | fenced(proc.pid(child), low, last)
+            low = start
+        last = end
+        if !ours:
+            low = end
         while at < n && w.byte_at(buf, at) != 10:
             at += 1
         at += 1
-    return small && large
+    return (found | fenced(proc.pid(child), low, last)) == 3
 
 func guards() -> Int
 uses io, link:

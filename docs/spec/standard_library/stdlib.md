@@ -1240,6 +1240,8 @@ sockets.
 `lib.core.crypto.sha256` and `lib.core.crypto.sha512` provide native digests and
 HMAC. Allocate each module's `WORK_BYTES` for its scratch buffer, separate from
 the input and output. The helpers zero that buffer after a successful call.
+`lib.core.crypto.sha1` has only a digest, for protocols such as the WebSocket
+handshake. It protects nothing, because its collisions are known.
 
 `lib.core.crypto.hkdf` provides HKDF-SHA-256 extract, expand, and derive
 operations. Use an empty salt when no salt is available. Expand accepts the
@@ -1315,7 +1317,12 @@ Header names are case-insensitive. Query lookup percent-decodes one value and
 rejects duplicate keys.
 
 On Linux x86-64, `lib.core.http.session` provides HTTP/1.1 client and origin
-server connections over TCP or TLS 1.3. Build with `--linker=cc -l ssl -l crypto`.
+server connections over TCP or TLS 1.3. TLS uses the system OpenSSL: build with
+`-l ssl -l crypto`. A program without these options has no C code from this module and needs no
+system library. There every TLS context has the status `lib.core.tls.UNAVAILABLE`.
+
+A server session takes its two buffers when bytes of a request arrive. Call `rest` between two
+requests, after the last look at the head. The connection of a silent client then holds no buffer.
 
 For mutual TLS, `lib.core.tls.mutual_context` takes NUL-terminated PEM paths for
 the local certificate chain, its private key, a trust root, and a revocation list.

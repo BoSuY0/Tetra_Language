@@ -162,6 +162,11 @@ generated docs run.
   - **Example:** `examples/cli/stdlib/module_contracts.tetra`
   - **Effects:** `none`
 
+- **Need:** SHA-1 (FIPS 180-4), only for old protocols that name it as a checksum
+  - **Import:** `import lib.core.crypto.sha1 as sha1`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
 - **Need:** SHA-256 (FIPS 180-4), HMAC-SHA-256, and single-block PBKDF2-HMAC-SHA-256
   - **Import:** `import lib.core.crypto.sha256 as sha256`
   - **Example:** `examples/cli/stdlib/crypto_digests.tetra`

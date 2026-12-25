@@ -253,13 +253,18 @@ uses io:
     views.extract(3)
     return sure()
 
-// Release the Strings that a destructor has left in its value.
+// Release the storage that a destructor has left in its value.
 pub func end_texts(id: Int) -> Int
 uses io:
     let ty = sym.argtype(id, 0)
+    let first = ir.pc()
+    if ends_parts(ty):
+        fields(sym.value(65537), ty, 0, ir.RETIRE_PART, 0)
+        if ir.pc() == first:
+            return 0
+        return cleanup.capture(first)
     if !keeps_text(ty):
         return 0
-    let first = ir.pc()
     for i in 0..<sym.size(ty - 32):
         if sym.argtype(ty - 32, i) == 3:
             release_text(sym.value(65537), sym.offset(ty - 32, i))
@@ -293,7 +298,8 @@ func taken_field(id: Int) -> Bool
 uses io:
     let here = sym.current()
     let t = sym.token(id)
-    return sym.size(here) == 1 && gen.destructor(sym.argtype(here, 0)) == here &&
+    return sym.size(here) == 1 && !ends_parts(sym.argtype(here, 0)) &&
+        gen.destructor(sym.argtype(here, 0)) == here &&
         lex.eq(t - 1, "let") && lex.eq(t + 1, "=") && lex.same(t + 2, sym.argname(here, 0)) &&
         lex.eq(t + 3, ".") && lex.kind(t + 4) == 1 && lex.line(t + 5) != lex.line(t)
 

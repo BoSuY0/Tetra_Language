@@ -32,6 +32,8 @@ const SITE_LAST: Int = 819200
 // parameters have later keys.
 const FACTS: Int = 950272
 const REPLACED: Int = 524288
+// A fact that holds only while a release is tried.
+const TRIED: Int = 2
 const INSTALLED: Int = 1048576
 const CONDITION_CHAIN: Int = 2064384
 const CONDITION_HEADS: Int = 2129920
@@ -45,7 +47,8 @@ pub const LIST: Int = -3
 // The flags of the lists of each binding, and the gate of the flags.
 pub const LISTS: Int = 2203648
 pub const GATES: Int = 2207744
-const TABLE: Int = 2211840
+pub const RESTS: Int = 2211840
+const TABLE: Int = 2215936
 var table: ptr
 var loans: Int
 var conditions: Int
@@ -297,6 +300,10 @@ uses io:
         set_note(FACTS - site_cursor - 1, 1)
     return pc
 
+pub func restart_releases() -> Int:
+    site_cursor = 0
+    return site_cursor
+
 // The loan as it ends if this fact holds.
 pub func ended_at(i: Int, fact: Int) -> Int
 uses io:
@@ -331,16 +338,51 @@ uses io:
 // Spread the facts through nested calls.
 pub func spread() -> Int
 uses io:
+    return spread_as(1)
+
+func spread_as(mark: Int) -> Int
+uses io:
     var again = true
     while again:
         again = false
         var i = results
         while i > 0:
             if !holds(note(RESULT_KEY + i)) && exists(note(RESULT_CONDITION + i)):
-                set_note(FACTS + note(RESULT_KEY + i), 1)
+                set_note(FACTS + note(RESULT_KEY + i), mark)
                 again = true
             i -= 1
     return results
+
+func try_ended(fact: Int, stays: Bool) -> Int
+uses io:
+    if note(fact) == TRIED:
+        if stays:
+            set_note(fact, 1)
+        else:
+            set_note(fact, 0)
+    return fact
+
+// Whether the release at this instruction can stay without a use of the old storage.
+pub func released_unread(pc: Int) -> Bool
+uses io:
+    if claims == 0:
+        return true
+    spread()
+    for site in 1..<sites + 1:
+        if note(SITE_FIRST + site) <= pc && pc <= note(SITE_LAST + site):
+            set_note(FACTS - site, TRIED)
+    spread_as(TRIED)
+    var unread = true
+    for k in 1..<claims + 1:
+        let moves = note(CLAIM_UNLESS + k)
+        if exists(note(CLAIM_CONDITION + k)) && (moves == 0 || !holds(moves)):
+            unread = false
+    // Keep what follows from the release, or forget it.
+    for i in 1..<results + 1:
+        try_ended(FACTS + note(RESULT_KEY + i), unread)
+    for site in 1..<sites + 1:
+        try_ended(FACTS - site, unread)
+    return unread
 
 // All bodies are known. Judge the uses that depend on them.
 pub func settle_loans() -> Int

@@ -29,6 +29,8 @@ pub struct Session:
     phase: Int
     consumed: Int
     available: Int
+    used: Int
+    written: Int
     read_until: i64
     write_until: i64
     remaining: Int
@@ -91,6 +93,8 @@ func empty(limits: Limits, server: Bool) -> Session:
         phase: ENDED,
         consumed: 0,
         available: 0,
+        used: 0,
+        written: 0,
         read_until: 0i64,
         write_until: 0i64,
         remaining: 0,
@@ -118,8 +122,7 @@ func empty(limits: Limits, server: Bool) -> Session:
 pub func close(session: inout Session) -> Int
 uses io, link:
     transport.close(session.io)
-    wire.close(session.input)
-    wire.close(session.output)
+    give_back(session)
     session.phase = ENDED
     session.status = END
     session.head = msg.failed(END)
@@ -134,6 +137,42 @@ uses io, link:
     close(session)
     return done
 
+// A connection of a server holds its buffers only from the first byte of a request until `rest`.
+func hold(session: inout Session) -> Bool
+uses io:
+    if session.input.status != 0:
+        session.input = wire.lend(session.limits.head_bytes + 16384)
+        session.used = 0
+    if session.output.status != 0:
+        session.output = wire.lend(session.limits.head_bytes)
+        session.written = 0
+    return session.input.status == 0 && session.output.status == 0
+
+// Remember how much of the output buffer is in use. A refused field can leave bytes anywhere.
+func wrote(session: inout Session, status: Int, size: Int) -> Int:
+    if status < 0:
+        session.written = wire.capacity(session.output)
+    else if size > session.written:
+        session.written = size
+    return status
+
+func give_back(session: inout Session) -> void
+uses io:
+    wire.retire(session.input, session.used)
+    wire.retire(session.output, session.written)
+
+// Call this between two requests, after the last look at the head of the finished one. The
+// connection of a silent client then needs no buffer. Unread input stays.
+pub func rest(session: inout Session) -> void
+uses io:
+    if !session.server || session.phase != IDLE || has_unread(session) || session.queued != 0:
+        return
+    give_back(session)
+    session.available = 0
+    session.consumed = 0
+    session.scan = 0
+    session.head = msg.failed(END)
+
 func initialize(connection: transport.Connection, limits: Limits, server: Bool) -> Session
 uses io, link:
     var result = empty(limits, server)
@@ -141,9 +180,7 @@ uses io, link:
     if connection.status != 0:
         result.status = connection.status
         return result
-    result.input = wire.allocate(limits.head_bytes + 16384)
-    result.output = wire.allocate(limits.head_bytes)
-    if result.input.status != 0 || result.output.status != 0:
+    if !server && !hold(result):
         close(result)
         result.status = msg.LIMIT
         return result
@@ -261,10 +298,14 @@ uses io, link:
         )
     if received > 0:
         session.available = session.available + received
+        if session.available > session.used:
+            session.used = session.available
     return received
 
 func next_head(session: inout Session) -> msg.Head
 uses io, link:
+    if !hold(session):
+        return msg.failed(msg.LIMIT)
     let unread = session.available - session.consumed
     if unread != 0 && session.consumed != 0:
         wire.move_within(session.input, 0, session.consumed, unread)
@@ -427,9 +468,11 @@ uses io, link:
     if session.stepping:
         if session.queued == 0:
             wire.put_text(session.output, 0, text)
+            wrote(session, 0, text.len)
             session.queued = text.len
         return flush_step(session)
     wire.put_text(session.output, 0, text)
+    wrote(session, 0, text.len)
     return transport.write_all(session.io, session.output, 0, text.len, session.read_until)
 
 func need_bytes(session: inout Session, count: Int) -> Int
@@ -594,7 +637,7 @@ pub func begin_request(
     if session.server || !reusable(session):
         return STATE
     let builder = enc.request(session.output, method, target, host, length, keep_alive)
-    if builder.status != 0:
+    if wrote(session, builder.status, builder.used) != 0:
         return builder.status
     let verb = msg.Span(start: 0, size: method.len)
     if msg.equals(session.output, verb, "CONNECT"):
@@ -613,7 +656,7 @@ pub func begin_response(session: inout Session, code: Int, length: Int, keep_ali
         return STATE
     let keep = keep_alive && session.keep && session.body_done
     let builder = enc.response(session.output, code, length, keep)
-    if builder.status != 0:
+    if wrote(session, builder.status, builder.used) != 0:
         return builder.status
     session.outgoing = builder
     session.send_remaining = length
@@ -626,7 +669,8 @@ pub func begin_response(session: inout Session, code: Int, length: Int, keep_ali
 pub func add_header(session: inout Session, name: borrow String, value: borrow String) -> Int:
     if session.phase != BUILDING:
         return STATE
-    return enc.add(session.output, session.outgoing, name, value)
+    let status = enc.add(session.output, session.outgoing, name, value)
+    return wrote(session, status, 0)
 
 pub func add_header_bytes(
     session: inout Session,
@@ -637,7 +681,8 @@ pub func add_header_bytes(
 ) -> Int:
     if session.phase != BUILDING:
         return STATE
-    return enc.add_bytes(session.output, session.outgoing, name, value, start, size)
+    let status = enc.add_bytes(session.output, session.outgoing, name, value, start, size)
+    return wrote(session, status, 0)
 
 pub func send_head(session: inout Session) -> Int
 uses io, link:
@@ -647,6 +692,7 @@ uses io, link:
     if !session.server && !silent(session):
         return fail(session, END)
     let length = enc.seal(session.output, session.outgoing)
+    wrote(session, length, length)
     if length <= 0:
         return fail(session, length)
     session.write_until = transport.deadline(session.io, session.limits.timeout_ms)

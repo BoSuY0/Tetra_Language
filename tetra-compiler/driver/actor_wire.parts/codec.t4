@@ -32,7 +32,7 @@ func check_record(width: Int) -> Int:
         return BAD_WIDTH
     if version != 1:
         return BAD_VERSION
-    if slots() > 8:
+    if slots() > 8 || !upper_slots():
         return BAD_COUNT
     if kind() < 1 || kind() > 14:
         return BAD_KIND
@@ -67,7 +67,7 @@ pub func decode(data: wire.View, width: Int) -> Int:
 
 pub func header() -> Header:
     return Header(code: kind(), from: source(), dest: target(), sequence: frame[3],
-        subject: frame[4] & MASK,
+        subject: subject(),
         count: slots(),
         label: tag(),
         status: frame[6])
@@ -86,12 +86,12 @@ pub func encode(h: Header, payload: wire.View) -> Int:
         return BAD_NODE
     if h.count < 0 || h.count > 8:
         return BAD_COUNT
-    if h.subject < 0 || h.subject > MASK:
+    if h.subject < 0 || h.subject > 16777215:
         return BAD_SUBJECT
     if !wire.valid_view(payload) || payload.len < h.count * 4:
         return SHORT
     assign(h.code, h.from, h.dest, h.sequence, h.subject, h.status)
-    frame[4] = h.count << 16 | h.subject
+    frame[4] = h.subject >> 16 << 24 | h.count << 16 | h.subject & MASK
     frame[5] = h.label
     for i in 0..<h.count:
         frame[7 + i] = little(payload, i * 4)

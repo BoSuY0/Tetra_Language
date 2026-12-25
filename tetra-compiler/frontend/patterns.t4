@@ -58,7 +58,7 @@ uses io:
     if lex.kind(t) != 1 || lex.eq(t, "catch") || lex.eq(t + 1, "("):
         return t
     var last = t + 1
-    while last + 1 < stop && lex.eq(last, ".") && lex.kind(last + 1) == 1:
+    while last + 1 < stop && lex.member(last):
         last += 2
     if last != stop && !lex.eq(last, "["):
         return t
@@ -236,9 +236,16 @@ uses io:
             places.refer(local, holder, path)
             places.leaves_subject(local)
     views.bind(local, ty)
+    let lent = views.loans_of()
+    if places.part_flag(local) != 0 && (gen.destructor(ty) != 0 || members.leaves(ty, 0) == 0):
+        // The flag of this part tells who ends it, whatever ends the rest of the subject.
+        views.shed(0u64)
     views.attach(local, ty)
+    views.set_loans(lent)
     ir.emit(ir.LOCAL, slot, 0)
     ir.emit(ir.FIELD, sym.offset(id, i), sym.returned(ty))
+    if root > 65536 && (sym.slice(ty) || sym.callable(ty)):
+        places.refer(local, root, places.NAMED)
     if shared && sym.record(ty):
         // A payload is a value. Copy plain fields now; a binding of owned
         // fields stays in place and ends when the subject is replaced.
@@ -247,6 +254,8 @@ uses io:
             ir.emit(ir.COPY, sym.reserve(words * 8), words)
         else if root > 65536 && !(part_subject && gen.destroys(ty)):
             places.refer(local, root, path)
+    else if root > 65536 && sym.record(ty) && !(part_subject && gen.destroys(ty)):
+        places.refer(local, root, places.NAMED)
     return ir.emit(ir.SAVE, sym.value(local), 0)
 
 // Test the parent tag before loading a field: an inactive case may have

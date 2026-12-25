@@ -1,5 +1,5 @@
-# A monitor needs a free row of the event pool. A demonitor with flush gives the row back.
-= flushed events, a full event pool and monitors of an ended actor
+# A demonitor with flush takes the event back. Nothing but memory bounds the events.
+= flushed events, many monitors and monitors of an ended actor
 : main.t4
 + module main
 +
@@ -7,6 +7,10 @@
 +
 + func child() -> Int:
 +     return 0
++
++ func held() -> Int
++ uses actors:
++     return core.recv()
 +
 + func ended() -> actor
 + uses runtime, actors:
@@ -46,36 +50,38 @@
 +             return 5
 +         if actors.demonitor(m, true):
 +             return 6
-+     // Unread events fill the pool. The next monitor is refused.
-+     var refused = 0
-+     var i = 0
-+     while i < 4200:
++     // Any number of unread events and of monitors of one actor.
++     for k in 0..<5000:
 +         let c = core.spawn("child")
 +         core.actor_wait(c)
 +         match actors.monitor(c):
 +         case actors.MonitorResult.target_already_exited(m):
-+             i += 1
-+         case actors.MonitorResult.resource_exhausted:
-+             refused = i
-+             i = 5000
++             continue
 +         case _:
 +             return 7
-+     if refused != 4096:
-+         return 8
-+     let live = core.spawn("child")
-+     match actors.monitor(live):
-+     case actors.MonitorResult.resource_exhausted:
-+         i = 0
-+     case _:
++     let live = core.spawn("held")
++     let one = core.actor_monitor(live)
++     for k in 1..<5000:
++         let m = core.actor_monitor(live)
++         if k % 2 == 1 && !actors.demonitor(m, true):
++             return 8
++     core.send(live, 3)
++     if core.actor_wait(live).reason != 3:
 +         return 9
-+     core.actor_wait(live)
-+     if core.actor_recv_system_poll().status != 0:
-+         return 10
-+     match actors.monitor(live):
-+     case actors.MonitorResult.target_already_exited(m):
-+         return 0
-+     case _:
-+         return 11
++     for k in 0..<5000:
++         let e = core.actor_recv_system_poll()
++         if e.status != 0 || e.reason_code != 0:
++             return 10
++     // The events of one end arrive in the order of their monitors.
++     for k in 0..<2500:
++         let e = core.actor_recv_system_poll()
++         if e.status != 0 || e.reason_code != 3 || e.subject != live:
++             return 11
++         if (e.monitor == one) != (k == 0):
++             return 13
++     if core.actor_recv_system_poll().status != 1:
++         return 12
++     return 0
 $ tetra run -O0 main.t4
 "
 $ tetra run -O3 main.t4

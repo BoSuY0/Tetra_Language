@@ -119,7 +119,7 @@ func confined(head: Int, depth: Int) -> Bool:
             if depth == 0 && ir.arg(pc) <= pc:
                 return false
         else if op == ir.COLLECTION:
-            if ir.arg(pc) != ir.SHARE &&
+            if ir.arg(pc) != ir.SHARE && (ir.arg(pc) < ir.KEEP || ir.arg(pc) > ir.KEEP_LIST) &&
                (ir.arg(pc) < members.LEAVE || ir.arg(pc) > members.ENVIRONMENT):
                 return false
         else if !local(op):

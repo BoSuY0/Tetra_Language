@@ -8,7 +8,6 @@ const ACTOR_BYTES: usize = 131072usize
 var initial_top: usize
 var initial_bytes: usize
 var actor_tops: usize
-var actor_count: usize
 var worker_tops: usize
 var worker_count: usize
 
@@ -62,7 +61,6 @@ func install_signals(
 ) -> void
 uses io, link:
     actor_tops = actors
-    actor_count = slots
     worker_tops = workers
     worker_count = pool
     install_alt(scratch, 0usize)
@@ -97,12 +95,16 @@ func classify(address: usize, context: usize) -> usize
 uses link:
     if hit(initial_top, initial_bytes, address):
         return 4usize
-    var i = 1usize
-    while i < actor_count:
-        let saved = load_word(actor_tops + i * 8usize)
-        if saved != 0usize && hit(saved + 8usize, ACTOR_BYTES, address):
-            return 4usize
-        i = i + 1usize
+    var i = 0usize
+    // Each block of the scheduler starts with the stack tops of 64 actors.
+    if actor_tops != 0usize:
+        let blocks = load_word(actor_tops)
+        while i < load_word(actor_tops + 8usize) * 64usize:
+            let block = load_word(blocks + i / 64usize * 8usize)
+            let saved = load_word(block + i % 64usize * 8usize)
+            if saved != 0usize && hit(saved + 8usize, ACTOR_BYTES, address):
+                return 4usize
+            i = i + 1usize
     i = 0usize
     while i < worker_count:
         if hit(load_word(worker_tops + i * 8usize), ACTOR_BYTES, address):

@@ -11,7 +11,6 @@ var contexts: [WORKERS]u64
 var ends: [WORKERS]u64
 var selected: [WORKERS]Int
 var sleeps: [WORKERS * 2]u64
-var claimed: [SLOTS]u8
 var mutex: [1]Int
 var epoch: [WORKERS]Int
 var sleeping: [WORKERS]u8
@@ -24,9 +23,6 @@ var ready_tail: [WORKERS * 2]Int
 var prefer_fresh: [WORKERS]Bool
 var residents: [WORKERS]Int
 var occupied: Int
-var listed: [SLOTS]u8
-var predecessor: [SLOTS]Int
-var successor: [SLOTS]Int
 var fresh: Int
 var queued: Int
 var executing: Int
@@ -86,7 +82,7 @@ func accepts_new(worker: Int) -> Bool:
 
 func signal_work() -> Int
 uses io:
-    let primary = states[0] == RUNNING && claimed[0] == 0u8
+    let primary = get(0, STATE) == RUNNING && get(0, CLAIMED) == 0
     var spare = fresh
     if check_waits:
         spare += 1
@@ -134,7 +130,7 @@ uses io:
     if top == 0u64:
         return abort()
     tids[0] = tid
-    claimed[0] = 1u8
+    put(0, CLAIMED, 1)
     residents[0] = 1
     occupied = 1
     executing = 1
@@ -188,8 +184,8 @@ uses io, runtime:
         return abort()
     owner_index = i
     current = selected[i]
-    if current > 0 && states[current] == STOPPING:
-        terminate(current, reasons[current])
+    if current > 0 && get(current, STATE) == STOPPING:
+        terminate(current, get(current, REASON))
         schedule()
         return abort()
     return 0
@@ -276,28 +272,28 @@ uses io:
 // worker's local queue. An idle peer can steal from that end only until the
 // first switch; saved stacks and worker-local state never migrate.
 func publish_turn(slot: Int) -> Int:
-    if slot == 0 || claimed[slot] != 0u8 || listed[slot] != 0u8:
+    if slot == 0 || get(slot, CLAIMED) != 0 || get(slot, LISTED) != 0:
         return slot
     var list = slot % pool_size
-    if started[slot] == 0u8:
+    if get(slot, STARTED) == 0:
         fresh += 1
     else:
-        list = WORKERS + started[slot] as Int - 1
+        list = WORKERS + get(slot, STARTED) - 1
     let last = ready_tail[list]
     if last == 0:
         ready_head[list] = slot
     else:
-        successor[last] = slot
-    predecessor[slot] = last
+        put(last, AFTER, slot)
+    put(slot, BEFORE, last)
     ready_tail[list] = slot
-    listed[slot] = 1u8
+    put(slot, LISTED, 1)
     queued += 1
     return slot
 
 func finished(slot: Int) -> Int
 uses io:
-    if started[slot] != 0u8:
-        let worker = started[slot] as Int - 1
+    if get(slot, STARTED) != 0:
+        let worker = get(slot, STARTED) - 1
         residents[worker] -= 1
         if residents[worker] == 0:
             occupied -= 1
@@ -309,26 +305,26 @@ uses io:
         var slot = ready_head[list]
         if steal:
             slot = ready_tail[list]
-        let before = predecessor[slot]
-        let after = successor[slot]
+        let before = get(slot, BEFORE)
+        let after = get(slot, AFTER)
         if before == 0:
             ready_head[list] = after
         else:
-            successor[before] = after
+            put(before, AFTER, after)
         if after == 0:
             ready_tail[list] = before
         else:
-            predecessor[after] = before
-        successor[slot] = 0
-        listed[slot] = 0u8
+            put(after, BEFORE, before)
+        put(slot, AFTER, 0)
+        put(slot, LISTED, 0)
         queued -= 1
         if list < WORKERS:
             fresh -= 1
-        if states[slot] == RUNNING:
+        if get(slot, STATE) == RUNNING:
             return slot
-        if states[slot] == STOPPING && draining[slot] == 0u8:
-            terminate(slot, reasons[slot])
-            if states[slot] == EXITED:
+        if get(slot, STATE) == STOPPING && get(slot, DRAINING) == 0:
+            terminate(slot, get(slot, REASON))
+            if get(slot, STATE) == EXITED:
                 finished(slot)
     return -1
 
@@ -365,15 +361,14 @@ uses runtime:
         return -1
     let now = scheduler_time()
     var timeout = next_expiration(now)
-    var slot = 0
-    while timers > 0 && slot < extent:
-        if timed[slot] != 0:
-            let left = until_ms(deadlines[slot], now)
-            if left <= 0:
-                runnable(slot)
-            else if timeout < 0 || left < timeout:
+    while timers > 0:
+        let slot = get(0, HEAP)
+        let left = until_ms(load(slot, DEADLINE) as i64, now)
+        if left > 0:
+            if timeout < 0 || left < timeout:
                 timeout = left
-        slot += 1
+            break
+        runnable(slot)
     return timeout
 
 func choose(last: Int) -> Int
@@ -381,7 +376,7 @@ uses io, runtime:
     if connected != 0 || io_waits != 0:
         pump(0)
     let timeout = expiration()
-    if owner_index == 0 && last != 0 && states[0] == RUNNING:
+    if owner_index == 0 && last != 0 && get(0, STATE) == RUNNING:
         return 0
     let next = take_turn()
     if next > 0:
@@ -389,12 +384,12 @@ uses io, runtime:
     // Retiring a canceled actor can wake a waiter on a list already visited.
     if fresh != 0 && accepts_new(owner_index) || ready_head[WORKERS + owner_index] != 0:
         return -2
-    if states[0] == RUNNING:
+    if get(0, STATE) == RUNNING:
         if owner_index == 0:
             return 0
     else if executing == 0 && queued == 0 && timeout < 0:
-        if states[0] == DRAIN:
-            states[0] = RUNNING
+        if get(0, STATE) == DRAIN:
+            put(0, STATE, RUNNING)
             signal_work()
             return -2
         if connected == 0 && io_waits == 0:
@@ -409,30 +404,32 @@ uses io, runtime:
     while !closing:
         let last = current
         if last >= 0:
-            claimed[last] = 0u8
+            put(last, CLAIMED, 0)
             executing -= 1
             selected[owner_index] = -1
             current = -1
-            if states[last] == EXITED:
+            let state = get(last, STATE)
+            let timed = get(last, TIMED) != 0 || bounded_scopes > 0
+            if state == EXITED:
                 finished(last)
-            else if states[last] == RUNNING || states[last] == STOPPING && draining[last] == 0u8:
+            else if state == RUNNING || state == STOPPING && get(last, DRAINING) == 0:
                 publish_turn(last)
-            else if timed[last] != 0 || states[last] == DESCRIPTOR_WAIT || bounded_scopes > 0:
+            else if timed || state == DESCRIPTOR_WAIT:
                 check_waits = true
         let next = choose(last)
         if next >= 0:
-            claimed[next] = 1u8
-            if started[next] == 0u8:
+            put(next, CLAIMED, 1)
+            if get(next, STARTED) == 0:
                 if residents[owner_index] == 0:
                     occupied += 1
                 residents[owner_index] += 1
-            started[next] = (owner_index + 1) as u8
+            put(next, STARTED, owner_index + 1)
             current = next
             selected[owner_index] = next
             executing += 1
             unsafe:
                 let src = __method.offset(contexts.ptr as *mut u64, owner_index as isize)
-                let dst = __method.offset(stacks.ptr as *mut u64, next as isize)
+                let dst = place(next, STACK)
                 core.fiber_switch(src, dst)
         else if next == -1:
             idle(delay_ms)
@@ -446,7 +443,7 @@ uses io, runtime:
 
 func schedule() -> Int:
     unsafe:
-        let src = __method.offset(stacks.ptr as *mut u64, current as isize)
+        let src = place(current, STACK)
         let dst = __method.offset(contexts.ptr as *mut u64, owner_index as isize)
         core.fiber_switch(src, dst)
     return 0
@@ -454,8 +451,8 @@ func schedule() -> Int:
 func run_entry() -> Int
 uses io, runtime:
     let slot = current
-    let entry = entries[slot]
-    let width = typed_width[slot]
+    let entry = load(slot, ENTRY)
+    let width = get(slot, WIDTH)
     leave_scheduler()
     let code = invoke_entry(entry, slot, width)
     enter_scheduler()

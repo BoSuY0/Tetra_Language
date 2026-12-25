@@ -5,9 +5,13 @@ module opt.aggregates
 
 const CELLS: Int = 6
 // The limit for a set that gets whole records.
-const RECORD_CELLS: Int = 16
-const ROOTS: Int = 24
-const COMPARED: Int = 32
+const RECORD_CELLS: Int = 256
+const ROOTS: Int = 256
+// A sweep without a loop compares each cell with each root in code of its own.
+const SWEPT: Int = 3200
+// From this number of cells on, the code goes through the cells in a loop.
+const STEPPED: Int = 8
+const COMPARED: Int = 64
 
 var left_pc: ptr
 var left_slot: ptr
@@ -26,13 +30,17 @@ var filled: Int
 var base_frame: Int
 var cell_words: Int
 var spare_words: Int
-var root_way: [64]Int
-var root_offset: [64]Int
-var root_word: [64]Int
+// Five columns of MOST_ROOTS rows: how to load each root, its slot and its word, then the
+// branches of a sweep and those of a comparison.
+const MOST_ROOTS: Int = 320
+const AT_WAY: Int = 0
+const AT_OFFSET: Int = 320
+const AT_WORD: Int = 640
+const AT_EQUAL: Int = 960
+const AT_KNOWN: Int = 1280
+var reached_words: ptr
 var root_count: Int
-var equal_jumps: [128]Int
-var skip_jumps: [16]Int
-var value_jumps: [128]Int
+var skip_jumps: [8]Int
 
 // Tell the later passes which releases this function has lost.
 func recall(head: Int, limit: Int) -> Int
@@ -86,6 +94,7 @@ uses io:
     slot_kind = column.reserve(132096)
     slot_state = column.reserve(132096)
     slot_bit = column.reserve(132096)
+    reached_words = column.reserve(5 * MOST_ROOTS)
     gathered = column.reserve(65536)
     roster = column.reserve(65536)
     result_flags = column.reserve(65536)
@@ -156,9 +165,29 @@ uses io:
     return mark_holders()
 
 // Can this instruction make a value that needs a release?
-func birth(i: Int, op: Int) -> Bool:
+func birth(i: Int, op: Int) -> Bool
+uses io:
     return op == ir.SLICE_COPY || op == ir.TEXT_WINDOW ||
-        op == ir.STRING_COPY && (ir.arg(i) == ir.CONCAT || ir.arg(i) == 3 || ir.arg(i) == 14)
+        op == ir.COLLECTION && (ir.arg(i) == ir.RETAIN || ir.arg(i) == ir.GIVEN ||
+        (ir.arg(i) == ir.KEEP || ir.arg(i) == ir.KEEP_TEXT) && ir.op(i + 1) != ir.SETFIELD) ||
+        op == ir.STRING_COPY && (ir.arg(i) == ir.CONCAT || ir.arg(i) == 3 ||
+        ir.arg(i) == 14 && !mail_part(i))
+
+// Is this a text of a received message, which releases its parts itself?
+func mail_part(i: Int) -> Bool
+uses io:
+    if !members.counting() || i < 3 || ir.op(i + 1) != ir.SETFIELD || ir.op(i - 1) != ir.FIELD ||
+       ir.op(i - 2) != ir.LOCAL || ir.op(i - 3) != ir.LOCAL:
+        return false
+    let record = ir.arg(i - 3)
+    var k = i + 2
+    while k < ir.pc() && ir.op(k) != ir.ENTER:
+        if ir.op(k) == ir.LOCAL && ir.arg(k) == record && ir.aux(k) == ir.COPIED_MAIL:
+            return true
+        if ir.op(k) == ir.SAVE && ir.arg(k) == record:
+            return false
+        k += 1
+    return false
 
 // Does this function take an owned value from its callers?
 func consumer(id: Int) -> Bool
@@ -200,7 +229,7 @@ uses io:
     if conclude():
         column.write(changed_at, id, clock + 1)
     watched[id] = 1u8
-    if !refused && wanted_cells():
+    if !refused && (wanted_cells() || opens(id)):
         watched[id] = 2u8
         cells_wanted = true
     return id
@@ -297,7 +326,9 @@ uses io:
                 continue
             let key = slot_at(ir.arg(i))
             let s = holder(key)
-            if s != 0 && state_of(key) & CLOSED_SLOT == 0 && helped(s) &&
+            let open0 = ir.arg(i) > 0 && opened(subject, parameter_of(subject, ir.arg(i))) &&
+                s != 0 && set_flags[root(s)] & OPAQUE == 0
+            if s != 0 && state_of(key) & CLOSED_SLOT == 0 && (helped(s) || open0) &&
                (lost || holdable(i, n, key)):
                 column.write(left_pc, left_count, i)
                 column.write(left_slot, left_count, ir.arg(i))
@@ -321,9 +352,11 @@ uses io:
     stack.set_height(n, filled)
     if tag == ir.IMM || tag == ir.LOCAL || tag == ir.REF:
         filled += 1
-    else if tag == ir.SAVE || tag == ir.POP || tag == ir.LESS || tag == ir.TRUE ||
-       tag == ir.FALSE:
+    else if tag == ir.SAVE || tag == ir.POP || tag == ir.BINARY || tag == ir.TRUE ||
+       tag == ir.FALSE || tag == ir.OFFSET:
         filled -= 1
+    else if tag == ir.SETFIELD:
+        filled -= 2
     return n
 
 func land(branch: Int) -> Int:
@@ -335,38 +368,37 @@ func spare(n: Int) -> Int:
         spare_words = n + 1
     return -(base_frame + (cell_words + n + 1) * 8)
 
-func add_root(way: Int, offset: Int, word: Int) -> Bool:
-    if root_count >= 64:
+func root_at(part: Int, n: Int) -> Int
+uses io:
+    return column.read(reached_words, part + n)
+
+func add_root(way: Int, offset: Int, word: Int) -> Bool
+uses io:
+    if root_count >= MOST_ROOTS:
         return false
-    root_way[root_count] = way
-    root_offset[root_count] = offset
-    root_word[root_count] = word
+    column.write(reached_words, AT_WAY + root_count, way)
+    column.write(reached_words, AT_OFFSET + root_count, offset)
+    column.write(reached_words, AT_WORD + root_count, word)
     root_count += 1
     return true
 
 func load_root(n: Int) -> Int
 uses io:
-    if root_way[n] == 0:
-        return put(ir.LOCAL, root_offset[n], 0)
-    if root_way[n] == 1:
-        put(ir.REF, root_offset[n] + root_word[n] * 8, 0)
+    if root_at(AT_WAY, n) == 0:
+        return put(ir.LOCAL, root_at(AT_OFFSET, n), 0)
+    if root_at(AT_WAY, n) == 1:
+        put(ir.REF, root_at(AT_OFFSET, n) + root_at(AT_WORD, n) * 8, 0)
         return put(ir.FIELD, 0, 0)
-    put(ir.LOCAL, root_offset[n], 0)
-    return put(ir.FIELD, root_word[n], 0)
+    put(ir.LOCAL, root_at(AT_OFFSET, n), 0)
+    return put(ir.FIELD, root_at(AT_WORD, n), 0)
 
 // Continue after this code if the two words differ.
 func when_equal(n: Int, slot: Int) -> Int
 uses io:
     load_root(n)
     put(ir.LOCAL, slot, 0)
-    put(ir.LESS, 0, 0)
-    let less = put(ir.TRUE, 0, 0)
-    put(ir.LOCAL, slot, 0)
-    load_root(n)
-    put(ir.LESS, 0, 0)
-    let equal = put(ir.FALSE, 0, 0)
-    land(less)
-    return equal
+    put(ir.BINARY, members.equal_token(), 5)
+    return put(ir.TRUE, 0, 0)
 
 func cell_slot(r: Int, n: Int) -> Int:
     return -(base_frame + (set_cell[r] + n + 1) * 8)
@@ -374,8 +406,68 @@ func cell_slot(r: Int, n: Int) -> Int:
 func release_cell(slot: Int) -> Int
 uses io:
     put(ir.REF, slot, 0)
+    return release_named()
+
+func release_named() -> Int
+uses io:
     put(ir.COLLECTION, ir.RETIRE_TEXT, 1)
     return put(ir.POP, 0, 0)
+
+// Does the code go through the cells of this set in a loop? Such code reaches every cell only
+// through the address in the slot of the cursor.
+func stepped(r: Int) -> Bool:
+    return set_cells[r] >= STEPPED
+
+// Three words after the cells of a function with such a set: an empty cell, the address of the
+// present cell and its value.
+func vacancy() -> Int:
+    return -(base_frame + (cell_words - 2) * 8)
+
+func cursor() -> Int:
+    return -(base_frame + (cell_words - 1) * 8)
+
+func present() -> Int:
+    return -(base_frame + cell_words * 8)
+
+func first_cell(r: Int) -> Int
+uses io:
+    put(ir.REF, cell_slot(r, set_cells[r] - 1), 0)
+    put(ir.SAVE, cursor(), 0)
+    let start = ir.pc()
+    stack.mark_target(start)
+    return start
+
+func load_present() -> Int
+uses io:
+    put(ir.LOCAL, cursor(), 0)
+    put(ir.FIELD, 0, 0)
+    put(ir.SAVE, present(), 0)
+    return put(ir.LOCAL, present(), 0)
+
+// Go on after this code when the last cell is done.
+func next_cell(r: Int, start: Int) -> Int
+uses io:
+    put(ir.LOCAL, cursor(), 0)
+    put(ir.REF, cell_slot(r, 0), 0)
+    put(ir.BINARY, members.equal_token(), 5)
+    let done = put(ir.TRUE, 0, 0)
+    put(ir.LOCAL, cursor(), 0)
+    put(ir.IMM, 8, 0)
+    put(ir.OFFSET, 4, 0)
+    put(ir.SAVE, cursor(), 0)
+    put(ir.JUMP, start, 0)
+    return land(done)
+
+func release_cells(r: Int) -> Int
+uses io:
+    if stepped(r):
+        let start = first_cell(r)
+        put(ir.LOCAL, cursor(), 0)
+        release_named()
+        return next_cell(r, start)
+    for n in 0..<set_cells[r]:
+        release_cell(cell_slot(r, n))
+    return r
 
 func clear_cell(slot: Int) -> Int
 uses io:
@@ -428,8 +520,12 @@ uses io:
         let shared = param >= 0 && sym.mode(subject, param) == 2
         if !shared && waiting == 0 && !alive(key, mask):
             continue
-        if kind & VIEW != 0 || kind & PLACE != 0 && set_flags[r] & DERIVED != 0:
+        if kind & VIEW != 0 && kind & ENCLOSED == 0 ||
+           kind & PLACE != 0 && set_flags[r] & DERIVED != 0:
             return false
+        if kind & ENCLOSED != 0:
+            // The record of the closure names what it has captured.
+            frames = true
         if kind & PLACE != 0:
             frames = true
             if offset > 0:
@@ -445,7 +541,7 @@ uses io:
         for n in 0..<frame_count:
             if root(frame_set[n]) == r && !frame_roots(n):
                 return false
-    return root_count <= ROOTS
+    return root_count <= ROOTS && (stepped(r) || root_count * set_cells[r] <= SWEPT)
 
 func frame_roots(n: Int) -> Bool
 uses io:
@@ -463,26 +559,189 @@ uses io:
             return false
     return true
 
+// The last sweep: its set, its place, the names and the values that it left at most.
+var swept_set: Int
+var swept_at: Int
+var swept_names: Int
+var swept_left: Int
+var swept_births: Int
+
+// A number for the words that find_roots has collected.
+func root_names() -> Int
+uses io:
+    var names = 0
+    for n in 0..<root_count:
+        let word = root_at(AT_WORD, n) * 8 + root_at(AT_WAY, n)
+        names = (names * 31 + root_at(AT_OFFSET, n) + word) & 1073741823
+    return names
+
+func sweep_at(r: Int, i: Int, mask: i64, held: Int) -> Bool
+uses io:
+    if !sweep(r, mask, held):
+        return false
+    swept_set = r
+    swept_at = i
+    swept_names = root_names()
+    swept_left = root_count
+    swept_births = 0
+    return true
+
+// Whether every way to this instruction comes from the last sweep.
+func follows_sweep(i: Int) -> Bool:
+    if i <= swept_at:
+        return false
+    for j in subject_head + 1..<subject_limit:
+        if ir.op(j) >= ir.JUMP && ir.op(j) <= ir.TRUE && ir.arg(j) > swept_at &&
+           ir.arg(j) <= i && (j < swept_at || j > i):
+            return false
+    return true
+
+func reads_only(op: Int) -> Bool:
+    return op == ir.LOCAL || op == ir.FIELD || op == ir.IMM || op == ir.REF || op == ir.DEREF ||
+        op == ir.LENGTH || op == ir.INDEX || op == ir.INC || op == ir.LESS || op == ir.WIDE ||
+        op == ir.BINARY || op == ir.POP || op >= ir.JUMP && op <= ir.TRUE
+
+// Whether the names of the set can have lost a value since the last sweep.
+func still_swept(r: Int, i: Int, mask: i64) -> Bool
+uses io:
+    if r != swept_set || swept_births != 0 || !find_roots(r, mask, 0) ||
+       root_names() != swept_names:
+        return false
+    for j in swept_at..<i:
+        let op = ir.op(j)
+        if op == ir.SAVE:
+            let s = holder(place_key(ir.arg(j)))
+            if s != 0 && root(s) == r:
+                return false
+        else if op == ir.SETFIELD:
+            // A list links the elements that it gives back.
+            if ir.op(j - 1) != ir.FIELD || ir.arg(j - 1) != -1:
+                return false
+        else if op != 0 && op != ir.COLLECTION && !reads_only(op):
+            return false
+    return follows_sweep(i)
+
 // Release the values that no live name can reach any more.
 func sweep(r: Int, mask: i64, held: Int) -> Bool
 uses io:
     if !find_roots(r, mask, held):
         return false
+    if exact && root_count > 0:
+        return sweep_doubles(r)
+    if stepped(r):
+        let start = first_cell(r)
+        load_present()
+        let vacant = put(ir.FALSE, 0, 0)
+        for w in 0..<root_count:
+            column.write(reached_words, AT_EQUAL + w, when_equal(w, present()))
+        put(ir.LOCAL, cursor(), 0)
+        release_named()
+        for w in 0..<root_count:
+            land(root_at(AT_EQUAL, w))
+        land(vacant)
+        next_cell(r, start)
+        return true
     for n in 0..<set_cells[r]:
         let slot = cell_slot(r, n)
         put(ir.LOCAL, slot, 0)
         let empty = put(ir.FALSE, 0, 0)
         for w in 0..<root_count:
-            equal_jumps[w] = when_equal(w, slot)
+            column.write(reached_words, AT_EQUAL + w, when_equal(w, slot))
         release_cell(slot)
         for w in 0..<root_count:
-            land(equal_jumps[w])
+            land(root_at(AT_EQUAL, w))
+        land(empty)
+    return true
+
+// Whether a sweep also ends the shares of a reached value that no name needs.
+var exact: Bool
+
+func count_equal(counter: Int) -> Int
+uses io:
+    put(ir.BINARY, members.equal_token(), 5)
+    let other = put(ir.FALSE, 0, 0)
+    put(ir.INC, counter, 0)
+    return land(other)
+
+// A value needs as many cells as there are live names for it. Release the present cell if the
+// cells before it are enough.
+func release_double(slot: Int, address: Bool) -> Int
+uses io:
+    for w in 0..<root_count:
+        load_root(w)
+        put(ir.LOCAL, slot, 0)
+        count_equal(spare(3))
+    put(ir.LOCAL, spare(0), 0)
+    put(ir.LOCAL, spare(3), 0)
+    put(ir.LESS, 0, 0)
+    let needed = put(ir.TRUE, 0, 0)
+    if address:
+        put(ir.LOCAL, cursor(), 0)
+        release_named()
+    else:
+        release_cell(slot)
+    return land(needed)
+
+func sweep_doubles(r: Int) -> Bool
+uses io:
+    if stepped(r):
+        let start = first_cell(r)
+        load_present()
+        let vacant = put(ir.FALSE, 0, 0)
+        clear_cell(spare(0))
+        clear_cell(spare(3))
+        put(ir.REF, cell_slot(r, set_cells[r] - 1), 0)
+        put(ir.SAVE, vacancy(), 0)
+        let before = ir.pc()
+        stack.mark_target(before)
+        put(ir.LOCAL, vacancy(), 0)
+        put(ir.LOCAL, cursor(), 0)
+        put(ir.BINARY, members.equal_token(), 5)
+        let here = put(ir.TRUE, 0, 0)
+        put(ir.LOCAL, vacancy(), 0)
+        put(ir.FIELD, 0, 0)
+        put(ir.LOCAL, present(), 0)
+        count_equal(spare(0))
+        put(ir.LOCAL, vacancy(), 0)
+        put(ir.IMM, 8, 0)
+        put(ir.OFFSET, 4, 0)
+        put(ir.SAVE, vacancy(), 0)
+        put(ir.JUMP, before, 0)
+        land(here)
+        release_double(present(), true)
+        land(vacant)
+        next_cell(r, start)
+        return true
+    for n in 0..<set_cells[r]:
+        let slot = cell_slot(r, n)
+        put(ir.LOCAL, slot, 0)
+        let empty = put(ir.FALSE, 0, 0)
+        clear_cell(spare(0))
+        clear_cell(spare(3))
+        for m in 0..<n:
+            put(ir.LOCAL, cell_slot(r, m), 0)
+            put(ir.LOCAL, slot, 0)
+            count_equal(spare(0))
+        release_double(slot, false)
         land(empty)
     return true
 
 // Move a new value to an empty cell. Without one the value stays alive.
 func keep_value(r: Int, slot: Int) -> Int
 uses io:
+    if r == swept_set:
+        swept_births += 1
+    if stepped(r):
+        let start = first_cell(r)
+        load_present()
+        let full = put(ir.TRUE, 0, 0)
+        put(ir.LOCAL, cursor(), 0)
+        put(ir.LOCAL, slot, 0)
+        put(ir.SETFIELD, 0, 0)
+        let kept = put(ir.JUMP, 0, 0)
+        land(full)
+        next_cell(r, start)
+        return land(kept)
     for n in 0..<set_cells[r]:
         let cell = cell_slot(r, n)
         put(ir.LOCAL, cell, 0)
@@ -495,34 +754,78 @@ uses io:
         land(skip_jumps[n])
     return r
 
+// Look for the value and for an empty cell in one loop.
+func keep_once(r: Int, slot: Int) -> Int
+uses io:
+    if r == swept_set:
+        swept_births += 1
+    clear_cell(vacancy())
+    let start = first_cell(r)
+    load_present()
+    let full = put(ir.TRUE, 0, 0)
+    put(ir.LOCAL, cursor(), 0)
+    put(ir.SAVE, vacancy(), 0)
+    land(full)
+    put(ir.LOCAL, present(), 0)
+    put(ir.LOCAL, slot, 0)
+    put(ir.BINARY, members.equal_token(), 5)
+    let known = put(ir.TRUE, 0, 0)
+    next_cell(r, start)
+    put(ir.LOCAL, vacancy(), 0)
+    let crowded = put(ir.FALSE, 0, 0)
+    put(ir.LOCAL, vacancy(), 0)
+    put(ir.LOCAL, slot, 0)
+    put(ir.SETFIELD, 0, 0)
+    land(crowded)
+    return known
+
 // Keep the value only if no cell has it and the callee did not merely hand
 // back one of the words that the caller had before.
-func keep_unknown(r: Int, slot: Int, first: Int, last: Int) -> Int
+// With a share of its own, a value that already has a cell loses the additional share.
+func keep_unknown(r: Int, slot: Int, first: Int, last: Int, owned: Bool) -> Int
 uses io:
     var n = 0
     for w in first..<last:
-        value_jumps[n] = when_equal(w, slot)
+        column.write(reached_words, AT_KNOWN + n, when_equal(w, slot))
         n += 1
-    root_count = last
-    for c in 0..<set_cells[r]:
-        add_root(0, cell_slot(r, c), 0)
-        value_jumps[n] = when_equal(root_count - 1, slot)
+    let foreign_words = n
+    if stepped(r):
+        column.write(reached_words, AT_KNOWN + n, keep_once(r, slot))
         n += 1
+    else:
+        for c in 0..<set_cells[r]:
+            add_root(0, cell_slot(r, c), 0)
+            column.write(reached_words, AT_KNOWN + n, when_equal(root_count - 1, slot))
+            n += 1
+        root_count = last
+        keep_value(r, slot)
     root_count = last
-    keep_value(r, slot)
+    if owned && n > foreign_words:
+        let kept = put(ir.JUMP, 0, 0)
+        for w in foreign_words..<n:
+            land(root_at(AT_KNOWN, w))
+        release_cell(slot)
+        land(kept)
+        n = foreign_words
     for w in 0..<n:
-        land(value_jumps[w])
+        land(root_at(AT_KNOWN, w))
     return n
 
 // Two fields of one record can name the same block.
 func keep_part(r: Int, slot: Int, words: Int) -> Int
 uses io:
     if words > 1:
-        return keep_unknown(r, slot, root_count, root_count)
+        return keep_unknown(r, slot, root_count, root_count, false)
     return keep_value(r, slot)
 
 func disown(r: Int) -> Int
 uses io:
+    if stepped(r):
+        let start = first_cell(r)
+        put(ir.LOCAL, cursor(), 0)
+        put(ir.IMM, 0, 0)
+        put(ir.SETFIELD, 0, 0)
+        return next_cell(r, start)
     for n in 0..<set_cells[r]:
         clear_cell(cell_slot(r, n))
     return r
@@ -530,6 +833,20 @@ uses io:
 // The value at root n leaves the function. One cell at most has it.
 func give_away(r: Int, n: Int) -> Int
 uses io:
+    if stepped(r):
+        let start = first_cell(r)
+        load_root(n)
+        put(ir.LOCAL, cursor(), 0)
+        put(ir.FIELD, 0, 0)
+        put(ir.BINARY, members.equal_token(), 5)
+        let other = put(ir.FALSE, 0, 0)
+        put(ir.LOCAL, cursor(), 0)
+        put(ir.IMM, 0, 0)
+        put(ir.SETFIELD, 0, 0)
+        let given0 = put(ir.JUMP, 0, 0)
+        land(other)
+        next_cell(r, start)
+        return land(given0)
     for c in 0..<set_cells[r]:
         let cell = cell_slot(r, c)
         let equal = when_equal(n, cell)

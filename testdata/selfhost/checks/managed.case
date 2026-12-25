@@ -1233,7 +1233,9 @@ $ tetra build main.t4 -o run
 . refuse3 stable index
 . base5
 ~ main.t4|return xs[0x0].len|xs[0] = first\n    return first.len
-. refuse3 use after move
+$ tetra build main.t4 -o run
+$ run
+? 4
 : main.t4
 + func take(xs: consume []u8) -> Int:
 +     return xs.len

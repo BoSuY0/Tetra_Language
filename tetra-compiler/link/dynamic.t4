@@ -23,6 +23,8 @@ var direct: [4096]Int
 var needed: [18]Int
 var count: Int
 var bss: Int
+// The cell of the start code for `environ` in a program without the C library.
+var environment: Int
 
 pub func active() -> Bool:
     return count != 0 || host.sharedlib()
@@ -50,8 +52,36 @@ func segment(index: Int, kind: Int, flags: Int, at: Int, base: Int, size: Int, a
     bin.patch(p + 40, size)
     return bin.patch(p + 48, align)
 
+// A program whose only C name is the variable `environ` needs no C library: nothing else can
+// change the variable, and the kernel hands its value to the first instruction. Return the
+// storage with a cell for it.
+pub func inherit(memory: Int) -> Int
+uses io:
+    if host.sharedlib() || host.x32() || host.windows() || host.macos():
+        return memory
+    var found = 0
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.FOREIGN && !rel.export_defines(ir.arg(i)):
+            let id = ir.arg(i)
+            if sym.kind(id) != sym.C_STATIC || !lex.eq(sym.body(id), "environ"):
+                return memory
+            found = id
+    if found == 0:
+        return memory
+    environment = (memory + 7) / 8 * 8
+    return environment + 8
+
+// Whether the program reads its environment from the start code. Then `cell` is the storage.
+pub func inherits() -> Bool:
+    return environment != 0
+
+pub func cell() -> Int:
+    return environment
+
 pub func prepare(memory: Int) -> Bool
 uses io:
+    if environment != 0:
+        return false
     var i: Int = 0
     while i < ir.pc():
         if ir.op(i) == ir.FOREIGN && !rel.export_defines(ir.arg(i)):

@@ -9,7 +9,7 @@ func retirement(i: Int) -> Bool:
     if ir.op(i) != ir.COLLECTION || ir.aux(i) != 1:
         return false
     let kind = ir.arg(i) & ~members.OMIT
-    return kind >= members.LEAVE && kind <= ir.RETIRE_TEXT ||
+    return kind >= members.LEAVE && kind <= ir.RETIRE_TEXT || kind == ir.RETIRE_PART ||
         kind >= members.OPERAND && kind <= members.OPERAND_FIELD
 
 // The length of a release that names one slot, or zero.
@@ -75,15 +75,16 @@ uses io:
             return 0
         release_at[release_count] = i
         release_count += 1
+        let param = parameter_of(subject, ir.arg(i))
         var state = state_of(key)
-        if ir.arg(action) & members.OMIT != 0:
+        if ir.arg(action) & members.OMIT != 0 || param >= 0 && opened(subject, param):
             state = state | LEFT_OUT
         else if ir.arg(action) == ir.RETIRE || ir.arg(action) == ir.RETIRE_TEXT ||
+           ir.arg(action) == ir.RETIRE_PART ||
            ir.arg(action) == members.ENVIRONMENT:
             state = state | ARMED
         else:
             state = state | PROVEN
-        let param = parameter_of(subject, ir.arg(i))
         if column.read(notes, action) == CLOSED_NOTE ||
            n == 3 && ir.arg(action) & ~members.OMIT == members.ENVIRONMENT ||
            param >= 0 && sym.mode(subject, param) == 2 && state & (PROVEN | ARMED) != 0:
@@ -203,6 +204,14 @@ uses io:
 var ending: Int
 var whole_ends: Bool
 
+// Whether the callee ends the old String or slice of this variable and leaves a new one there.
+func ends_and_renews(id: Int, p: Int, kind: Int) -> Bool
+uses io:
+    let made = WRITTEN | BORN
+    let ty = sym.argtype(id, p)
+    return kind & SLOT != 0 && sym.mode(id, p) == 2 && (ty == 3 || sym.flat_slice(ty)) &&
+        entry(id, p) & (made | FOREIGN | PUBLISHED) == made
+
 func pass_argument(id: Int, p: Int, depth: Int) -> Int
 uses io:
     let flags = entry(id, p)
@@ -232,7 +241,10 @@ uses io:
             pass_on(depth, HANDED)
         given_type[given_count - 1] = sym.argtype(id, p)
         return s
-    if flags & RELEASED != 0:
+    if flags & RELEASED != 0 && ends_and_renews(id, p, kind):
+        // The cell of the old value is empty before the call. The new one gets a cell after it.
+        give_slot(depth, s)
+    else if flags & RELEASED != 0:
         if mode == 2 && (kind & SLOT != 0 || flags & WRITTEN != 0):
             return mark_set(s, OPAQUE)
         if p < 30 && (kind & ALIEN != 0 || set_flags[root(s)] & FOREIGN != 0):
@@ -367,6 +379,11 @@ uses io:
     if dynamic:
         lend_captures(id, n)
     let ty = sym.typ(id)
+    if members.counts(ty):
+        take_off(n)
+        if dynamic:
+            take_off(1)
+        return push(0, 0, 0)
     let flags = column.read(result_flags, id)
     let sources = column.read(result_params, id)
     var s = 0
@@ -405,6 +422,8 @@ uses io:
                     kind = VIEW
                 meet(s, from)
             if kind_at(depth) & ALIEN != 0:
+                // The callee can hand back what somebody else owns.
+                tracked = true
                 mark_set(s, FOREIGN)
             if kind_at(depth) & (VIEW | SLOT) != 0 || flags & RESULT_VIEW != 0:
                 if kind == PLACE:
@@ -473,6 +492,11 @@ uses io:
             return push(VIEW | kind & ALIEN, s, UNKNOWN)
         return push(ALIEN, 0, UNKNOWN)
     let part = part_type(ty, word, width)
+    if ty > 0 && members.shares_parts(ty):
+        // The record keeps its share. Another owner takes one of its own.
+        if part != UNKNOWN && !carrier(part):
+            return push(0, 0, part)
+        return push(ALIEN, 0, part)
     if private_text(ty, word):
         return push(ALIEN, 0, part)
     if inline:
@@ -532,6 +556,16 @@ uses io:
         publish(0)
     return take_off(2)
 
+// Whether the name of this new record takes a share of each part right after it.
+func shared_later(i: Int) -> Bool:
+    var at = i
+    while ir.op(at) == ir.RECORD && !stack.targeted(at + 1):
+        at += 1
+    return at + 6 < subject_limit && ir.op(at) == ir.COPY && ir.op(at + 1) == ir.SAVE &&
+        ir.op(at + 2) == ir.LOCAL && ir.op(at + 3) == ir.LOCAL && ir.op(at + 4) == ir.FIELD &&
+        ir.keeping(at + 5) && ir.op(at + 6) == ir.SETFIELD &&
+        ir.arg(at + 2) == ir.arg(at + 1) && ir.arg(at + 3) == ir.arg(at + 1)
+
 func build_record(i: Int) -> Int
 uses io:
     let shape = ir.aux(i)
@@ -539,6 +573,15 @@ uses io:
     if n > top:
         refused = true
         return 0
+    if members.shares_parts(shape + 32) && shared_later(i):
+        // The parts stay with their owners.
+        take_off(n)
+        return push(0, 0, 0)
+    if members.shares_parts(shape + 32) && ir.op(i + 1) != ir.ENCLOSE:
+        for p in 0..<n:
+            pass_on(n - 1 - p, HANDED)
+        take_off(n)
+        return push(0, 0, 0)
     let place0 = frame_at(ir.arg(i), sym.returned(shape + 32), shape + 32)
     if refused:
         return 0
@@ -562,6 +605,15 @@ uses io:
         publish(0)
         take_off(1)
         return push(ALIEN, 0, UNKNOWN)
+    let own = own_copy(i)
+    if own != 0:
+        // The Strings of a global get replaced by copies before anybody reads them.
+        let place = frame_at(ir.arg(i), ir.aux(i), own)
+        take_off(1)
+        return push(PLACE, frame_set[place], own)
+    if kind == 0:
+        take_off(1)
+        return push(0, 0, 0)
     if kind & (SLOT | VIEW | OBJECT) != 0 && kind & PLACE == 0:
         if kind & SLOT != 0:
             publish(0)
@@ -574,6 +626,9 @@ uses io:
         meet(copied, s)
     if kind & PLACE == 0 || kind & ALIEN != 0:
         mark_set(copied, FOREIGN)
+        take_off(1)
+        // Somebody else owns what the copy names.
+        return push(PLACE | ALIEN, copied, frame_type[place0])
     take_off(1)
     return push(PLACE, copied, frame_type[place0])
 
@@ -581,6 +636,24 @@ func collection_step(i: Int) -> Int
 uses io:
     let detail = ir.arg(i)
     let n = ir.aux(i)
+    if detail == ir.GIVEN && kind_at(0) == OBJECT && set_at(0) != 0:
+        // The names of this set own the value already.
+        mark_set(set_at(0), USED)
+        return top
+    if ir.keeping(i) && set_at(0) != 0:
+        // The first share still needs an end of its own.
+        mark_set(set_at(0), USED)
+    if detail == ir.GIVEN || ir.keeping(i) && detail != ir.KEEP_LIST &&
+       ir.op(i + 1) != ir.SETFIELD && ir.op(i + 1) != ir.POP &&
+       (detail == ir.KEEP_TEXT || ir.aux(i + 1) == 0 || ir.op(i + 1) == ir.CALL):
+        make_object(i, 1, true)
+        if detail == ir.GIVEN:
+            mark_set(set_at(0), USED)
+        return top
+    if ir.keeping(i):
+        // Every place with such a value has a share and a release of its own.
+        take_off(1)
+        return push(0, 0, 0)
     if detail == ir.RETAIN:
         // One more share of the same block, with a release of its own.
         if kind_at(0) & OBJECT != 0 && set_at(0) != 0:
@@ -837,7 +910,7 @@ uses io:
             if ir.aux(i) & 2 != 0:
                 publish(0)
             return make_object(i, 2, true)
-        return make_object(i, 1, ir.arg(i) == 3 || ir.arg(i) == 14)
+        return make_object(i, 1, ir.arg(i) == 3 || ir.arg(i) == 14 && !mail_part(i))
     if op == ir.FRAME_SLICE:
         return make_object(i, 1, false)
     if op == ir.WINDOW:
@@ -864,7 +937,7 @@ uses io:
         if kind_at(0) & PLACE != 0 && set_at(0) != 0:
             let s = set_at(0)
             take_off(1)
-            return push(VIEW, s, UNKNOWN)
+            return push(VIEW | ENCLOSED, s, UNKNOWN)
         return view_of(i, 1)
     if op == ir.SYSTEM || op == ir.FOREIGN || op == ir.DESCRIPTOR:
         return forget_call(i, ir.aux(i))

@@ -5,9 +5,9 @@ module runtime.actors
 @cfg(target_os = "windows")
 extern "C":
     func os_allocate(base: usize, size: usize, flags: u32, access: u32) -> usize as VirtualAlloc
-        uses io, link
+    uses io, link
     func os_protect(base: usize, size: usize, access: u32, old: ptr) -> Int as VirtualProtect
-        uses io, link
+    uses io, link
     func os_release(base: usize, size: usize, flags: u32) -> Int as VirtualFree uses io, link
     func os_quit(code: Int) -> void as ExitProcess uses io, link
     func os_milliseconds() -> u64 as GetTickCount64 uses io, link
@@ -16,7 +16,7 @@ extern "C":
 @cfg(target_os = "macos")
 extern "C":
     func os_allocate(base: usize, size: usize, access: Int, flags: Int, fd: Int, at: i64)
-        -> usize as mmap uses io, link
+    -> usize as mmap uses io, link
     func os_protect(base: usize, size: usize, access: Int) -> Int as mprotect uses io, link
     func os_release(base: usize, size: usize) -> Int as munmap uses io, link
     func os_quit(code: Int) -> void as exit uses io, link
@@ -27,12 +27,12 @@ extern "C":
     func errno_address() -> usize as __error uses link
     func kqueue_open() -> Int as kqueue uses io, link
     func kevent_call(q: Int, change: usize, n: Int, out: usize, size: Int, delay: usize)
-        -> Int as kevent uses io, link
+    -> Int as kevent uses io, link
 
 // The scheduler requests private anonymous pages. Its stack mappings
 // start inaccessible. Only the pages above the guard become writable.
 func desktop_map(base: usize, bytes: usize, mode: Int, flags: Int, fd: Int, offset: usize)
-    -> i64 uses io, link:
+-> i64 uses io, link:
     if base != 0usize || bytes == 0usize || flags != 34 || fd != -1 || offset != 0usize:
         return -1i64
     if mode != 0 && mode != 3:
@@ -40,7 +40,8 @@ func desktop_map(base: usize, bytes: usize, mode: Int, flags: Int, fd: Int, offs
     return map_pages(bytes, mode)
 
 @cfg(target_os = "windows")
-func map_pages(size: usize, mode: Int) -> i64 uses io, link:
+func map_pages(size: usize, mode: Int) -> i64
+uses io, link:
     var access = 1u32
     if mode == 3:
         access = 4u32
@@ -51,7 +52,8 @@ func map_pages(size: usize, mode: Int) -> i64 uses io, link:
     return -1i64
 
 @cfg(target_os = "macos")
-func map_pages(size: usize, mode: Int) -> i64 uses io, link:
+func map_pages(size: usize, mode: Int) -> i64
+uses io, link:
     unsafe:
         return os_allocate(0usize, size, mode, 0x1002, -1, 0i64) as i64
 
@@ -59,30 +61,35 @@ func map_pages(size: usize, mode: Int) -> i64 uses io, link:
 var old_protection: [1]u32
 
 @cfg(target_os = "windows")
-func desktop_protect(base: usize, bytes: usize, mode: Int) -> i64 uses io, link:
+func desktop_protect(base: usize, bytes: usize, mode: Int) -> i64
+uses io, link:
     unsafe:
         if mode == 3 && os_protect(base, bytes, 4u32, old_protection.ptr) != 0:
             return 0i64
     return -1i64
 
 @cfg(target_os = "macos")
-func desktop_protect(base: usize, bytes: usize, mode: Int) -> i64 uses io, link:
+func desktop_protect(base: usize, bytes: usize, mode: Int) -> i64
+uses io, link:
     unsafe:
         return os_protect(base, bytes, mode) as i64
 
 @cfg(target_os = "windows")
-func desktop_unmap(base: usize, bytes: usize) -> i64 uses io, link:
+func desktop_unmap(base: usize, bytes: usize) -> i64
+uses io, link:
     unsafe:
         if bytes != 0usize && os_release(base, 0usize, 0x8000u32) != 0:
             return 0i64
     return -1i64
 
 @cfg(target_os = "macos")
-func desktop_unmap(base: usize, bytes: usize) -> i64 uses io, link:
+func desktop_unmap(base: usize, bytes: usize) -> i64
+uses io, link:
     unsafe:
         return os_release(base, bytes) as i64
 
-func desktop_exit(code: Int) -> i64 uses io, link:
+func desktop_exit(code: Int) -> i64
+uses io, link:
     unsafe:
         os_quit(code)
     return -1i64
@@ -92,7 +99,8 @@ func desktop_exit(code: Int) -> i64 uses io, link:
 var desktop_started: Bool
 var desktop_epoch: u64
 
-func elapsed_ms(sample: u64, delta: Int) -> Int uses io:
+func elapsed_ms(sample: u64, delta: Int) -> Int
+uses io:
     if !desktop_started:
         desktop_epoch = sample
         desktop_started = true
@@ -107,23 +115,27 @@ func elapsed_ms(sample: u64, delta: Int) -> Int uses io:
     return now + delta + 1
 
 @cfg(target_os = "windows")
-func desktop_deadline(delta: Int) -> Int uses io, link:
+func desktop_deadline(delta: Int) -> Int
+uses io, link:
     unsafe:
         return elapsed_ms(os_milliseconds() * 1000000u64, delta)
 
 @cfg(target_os = "macos")
-func desktop_deadline(delta: Int) -> Int uses io, link:
+func desktop_deadline(delta: Int) -> Int
+uses io, link:
     unsafe:
         return elapsed_ms(os_nanoseconds(4), delta)
 
 @cfg(target_os = "windows")
-func desktop_wait(ms: Int) -> Int uses io, link:
+func desktop_wait(ms: Int) -> Int
+uses io, link:
     unsafe:
         os_delay(ms as u32)
     return 0
 
 @cfg(target_os = "macos", reactor = "off")
-func desktop_wait(ms: Int) -> Int uses io, link:
+func desktop_wait(ms: Int) -> Int
+uses io, link:
     unsafe:
         return os_poll_events(0usize, 0u32, ms)
 
@@ -133,22 +145,26 @@ var event_words: [4]u64
 var event_delay: [2]u64
 
 @cfg(reactor = "kqueue")
-func os_error() -> Int uses link:
+func os_error() -> Int
+uses link:
     unsafe:
         let address = errno_address() as *const i32
         return -address.read()
 
 @cfg(reactor = "kqueue")
-func desktop_close(fd: Int) -> i64 uses io, link:
+func desktop_close(fd: Int) -> i64
+uses io, link:
     unsafe:
         return os_close(fd) as i64
 
 @cfg(reactor = "kqueue")
-func close_watch(fd: Int) -> Int uses io:
+func close_watch(fd: Int) -> Int
+uses io:
     return core.fiber_syscall(3, fd) as Int
 
 @cfg(reactor = "kqueue")
-func add_filter(fd: Int, filter: Int, slot: Int, stamp: Int) -> Int uses io, link:
+func add_filter(fd: Int, filter: Int, slot: Int, stamp: Int) -> Int
+uses io, link:
     // Darwin x64 struct kevent: ident, filter/flags/fflags, data, udata.
     event_words[0] = fd as u64
     event_words[1] = ((filter & 65535) | 0x110000) as u64
@@ -160,7 +176,8 @@ func add_filter(fd: Int, filter: Int, slot: Int, stamp: Int) -> Int uses io, lin
     return 0
 
 @cfg(reactor = "kqueue")
-func open_watch(fd: Int, interests: Int, slot: Int, stamp: Int) -> Int uses io, link:
+func open_watch(fd: Int, interests: Int, slot: Int, stamp: Int) -> Int
+uses io, link:
     unsafe:
         if !reactor_running:
             io_queue = kqueue_open()
@@ -189,7 +206,8 @@ func open_watch(fd: Int, interests: Int, slot: Int, stamp: Int) -> Int uses io, 
         return duplicate
 
 @cfg(reactor = "kqueue")
-func desktop_wait(ms: Int) -> Int uses io, link:
+func desktop_wait(ms: Int) -> Int
+uses io, link:
     unsafe:
         if io_waits == 0:
             return os_poll_events(0usize, 0u32, ms)
@@ -215,7 +233,8 @@ func desktop_wait(ms: Int) -> Int uses io, link:
             publish_io(tag as Int, (tag >> 32) as Int, ready)
     return 0
 
-func pump(timeout: Int) -> Int uses io:
+func pump(timeout: Int) -> Int
+uses io:
     if connected != 0 || timeout < 0 && io_waits == 0:
         return abort()
     // A signal may interrupt a wait. The scheduler rechecks all deadlines.
@@ -223,13 +242,19 @@ func pump(timeout: Int) -> Int uses io:
 
 // Only snapshots can enter a desktop mailbox. A negative marker would
 // describe a transferred Linux island, not a desktop allocation.
-func release_payload(row: Int, marker: Int) -> Int uses io:
+func release_payload(row: Int, marker: Int) -> Int
+uses io:
     if marker < 0:
         return abort()
     return release_snapshot(snapshot_base(row))
 
 // No inherited relay on a local-only host. Remote operations are rejected
 // during compilation. Never write a frame if scheduler state is corrupt.
-func transmit() -> Bool uses io:
+func transmit() -> Bool
+uses io:
     abort()
     return false
+
+func guarded_stack(bytes: Int) -> u64
+uses io:
+    return split_stack(bytes)

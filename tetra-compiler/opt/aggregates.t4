@@ -40,6 +40,8 @@ const PRIVATE: Int = 3
 const SHARED: Int = 4
 const MUTABLE_TEXT: Int = 5
 const ADOPTED: Int = 6
+// The callee can put a new String into this argument and leave the old one to its owner.
+const KEPT: Int = 3
 
 func end(head: Int) -> Int:
     var i = head + 1
@@ -107,11 +109,8 @@ func argument(i: Int, limit: Int) -> Int:
         if at != 0 || saved == 0 || saved + 4 >= limit:
             return at
         if ir.op(saved + 3) != ir.TRUE:
-            // A later temporary stays in its own cell until the call.
-            if ir.op(saved + 1) != ir.LOCAL || ir.arg(saved + 1) != ir.arg(saved) ||
-               stack.targeted(saved + 1):
-                return 0
-            from = saved + 1
+            // Later operands do not reach the value below them.
+            from = saved
             continue
         let resume = ir.arg(saved + 3)
         if resume <= saved || resume >= limit || before_try(from, resume) != saved - 1:
@@ -133,11 +132,9 @@ func input(call: Int, base: Int, ordinal: Int, head: Int) -> Int:
                 return head
         i -= 1
         // A zeroed payload (BUFFER, POP, REF) and an argument saved
-        // for an unwind both expose, but do not produce, a prior value.
-        if ir.op(i) == 0 || ir.op(i) == ir.POP && stack.height(i + 1) == depth:
-            continue
-        if ir.op(i) == ir.SAVE && ir.op(i + 1) == ir.LOCAL && ir.aux(i + 1) == ir.PENDING &&
-           ir.arg(i + 1) == ir.arg(i) && stack.height(i + 1) == depth:
+        // in a cell both expose, but do not produce, a prior value.
+        if ir.op(i) == 0 ||
+           (ir.op(i) == ir.POP || ir.op(i) == ir.SAVE) && stack.height(i + 1) == depth:
             continue
         if stack.height(i + 1) == depth:
             return i
@@ -290,6 +287,8 @@ uses io:
         return false
     if sym.borrowed_result(id) && placement.borrowed(i, call, depth):
         return true
+    if ty == 3 && sym.mode(id, param) == 2 && column.read(forwarding, sym.key(id, param)) == KEPT:
+        return false
     // A synchronous explicit borrow with a scalar result is already
     // confined, even if its body inspects nested records and sum cases.
     if placement.temporary_loan(i, call):
@@ -572,7 +571,8 @@ uses io:
         if ir.arg(i) == slot:
             if tag == ir.REF && i + 2 < limit && (members.local_site(i + 1) ||
                guarded && ir.op(i + 1) == ir.COLLECTION &&
-               (ir.arg(i + 1) == ir.RETIRE || ir.arg(i + 1) == ir.RETIRE_TEXT) &&
+               (ir.arg(i + 1) == ir.RETIRE || ir.arg(i + 1) == ir.RETIRE_TEXT ||
+               ir.arg(i + 1) == ir.RETIRE_PART) &&
                ir.op(i + 2) == ir.POP):
                 if i > stop:
                     cleanup = true
@@ -584,7 +584,7 @@ uses io:
             if tag == ir.REF:
                 if in_island || exposed:
                     return 0
-                let call = placement.terminal(i, limit, stack.height(i) + 1)
+                let call = argument(i, limit)
                 if !initialized || call >= 0 || !loan(i, -call, depth):
                     return 0
                 lent = true
@@ -659,8 +659,13 @@ uses io:
                 if slot > 0 && i + 1 < limit && ir.op(i + 1) == ir.DEREF &&
                    !stack.targeted(i + 1):
                     receiver += 1
+                if initialized && ir.op(receiver + 1) == ir.POP && ir.aux(receiver + 1) == 0 &&
+                   !stack.targeted(receiver + 1):
+                    // A value that nobody uses.
+                    i = receiver + 2
+                    continue
                 var at = placement.terminal(receiver, limit, stack.height(i) + 1)
-                if at == 0 && initialized && slot < 0 && receiver == i:
+                if at == 0 && initialized && receiver == i:
                     at = argument(i, limit)
                 if initialized && slot < 0 && at == 0 && field_loan(head, limit, i, depth):
                     named = true
@@ -1022,6 +1027,8 @@ func maker(id: Int, depth: Int) -> Bool
 uses io:
     if depth > 32 || sym.borrowed_result(id) && sym.typ(id) != 3 || sym.shares_text(id):
         return false
+    if members.counts(sym.typ(id)):
+        return !sym.borrowed_result(id)
     if results[id] != 0:
         return results[id] == 2u8
     results[id] = 1u8
@@ -1057,6 +1064,8 @@ uses io:
     let id = ir.arg(i)
     if ir.op(i) == ir.CALL:
         return maker(id, depth)
+    if ir.op(i) == ir.DYNAMIC && id > 0 && members.counts(sym.typ(id)):
+        return !sym.borrowed_result(id)
     if ir.op(i) != ir.DYNAMIC || id <= 0 || depth > 32 ||
        sym.typ(id) != 3 && (!sym.slice(sym.typ(id)) || sym.borrowed_result(id)):
         return false
@@ -1087,7 +1096,8 @@ func owned_text(i: Int, depth: Int) -> Bool
 uses io:
     if ir.op(i) == ir.POP && ir.aux(i) == ir.HANDOFF:
         return members.text(i)
-    if ir.op(i) == ir.TEXT_WINDOW || ir.op(i) == ir.TEXT && image_text:
+    if ir.op(i) == ir.TEXT_WINDOW || ir.op(i) == ir.TEXT && image_text || ir.given(i) ||
+       ir.keeping(i):
         return true
     if ir.op(i) == ir.STRING_COPY:
         return ir.arg(i) == 3 || ir.arg(i) == 14 || strings.concat(i)
@@ -1162,6 +1172,9 @@ func private_payload(id: Int, column: Int, depth: Int) -> Bool
 uses io:
     if depth > 32 || column == 1 && sym.borrowed_result(id):
         return false
+    if members.counts(sym.typ(id)):
+        // Even a function that lends its result gives its error away.
+        return true
     let key = id * 2 + column - 1
     if payloads[key] != 0:
         return payloads[key] == 2u8
@@ -1300,7 +1313,7 @@ uses io:
     if op == ir.NEW || op == ir.SLICE_COPY || members.literal(i) || op == ir.TEXT_WINDOW ||
        op == ir.STRING_COPY && owned_text(i, depth):
         return true
-    if op == ir.ENCLOSE && ir.aux(i) == 2:
+    if op == ir.ENCLOSE && ir.aux(i) == 2 || ir.keeping(i) || ir.given(i):
         return true
     if op == ir.POP && ir.aux(i) == ir.HANDOFF:
         return !stack.targeted(i)
@@ -1313,12 +1326,13 @@ uses io:
     // it. Do not confuse an arbitrary flag update with this handoff.
     if op == ir.SAVE && ir.aux(i) == ir.DISARM && ir.op(i - 1) == ir.IMM &&
        ir.arg(i - 1) == 0 && wrapped_move(head, i):
-        return true
+        return !lent_under(head, ir.arg(i), true, depth + 1)
     if op == ir.SAVE && ir.aux(i) == ir.DISARM && i > head + 2 &&
        ir.op(i - 1) == ir.IMM && ir.arg(i - 1) == 0 && ir.op(i - 2) == ir.LOCAL &&
        !stack.targeted(i - 1) && !stack.targeted(i):
         let owner = ir.arg(i - 2)
-        return owner < 0 || owner > 0 && incoming(head, owner, depth, false)
+        return owner < 0 && !lent_under(head, ir.arg(i), true, depth + 1) ||
+            owner > 0 && incoming(head, owner, depth, false)
     if op == ir.SETFIELD:
         return vacated(head, i, depth)
     if op == ir.COPY && !stack.targeted(i):
@@ -1342,6 +1356,8 @@ uses io:
     if op != ir.RECORD:
         return false
     let id = ir.aux(i)
+    if members.counts(id + 32):
+        return true
     let base = stack.height(i) - sym.size(id)
     var field = 0
     while field < sym.size(id):
@@ -1425,7 +1441,7 @@ uses io:
         return payload(at, column, depth + 1)
     if ir.op(at) == ir.LOCAL && ir.aux(at) == ir.COPIED_MAIL:
         return !stack.targeted(at)
-    if ir.op(at) != ir.RECORD:
+    if ir.op(at) != ir.RECORD || members.counts(ir.aux(at) + 32):
         return fresh(head, at, depth + 1)
     let id = ir.aux(at)
     let base = stack.height(at) - sym.size(id)
@@ -1857,8 +1873,41 @@ func static_result(id: Int) -> Bool:
 
 // An assignment may retire the previous text of a global that starts in
 // the program image. Require private values in every store, and loads that
-// finish before any call, callback or thread could replace the cell.
+// finish before any call or callback could replace the cell. A thread cannot reach it.
+// Decide for each String global whether an assignment ends the old value. That release skips
+// program text, so such a text is as good as a new one here.
+func settle_cells() -> Int
+uses io:
+    image_text = true
+    for i in 0..<ir.pc():
+        if !cell_store(i) || ir.aux(i) == SETTLED_CELL:
+            continue
+        let cell = ir.arg(i)
+        let owned = image_cell(cell)
+        for k in i..<ir.pc():
+            if cell_store(k) && ir.arg(k) == cell:
+                ir.detail(k, SETTLED_CELL)
+                if !owned:
+                    ir.patch(k + 1, members.TEXT_REPLACE | members.OMIT)
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.ARRAY && ir.aux(i) == SETTLED_CELL:
+            ir.detail(i, 0)
+    image_text = false
+    return forget()
+
 func image_cell(cell: Int) -> Bool
+uses io:
+    if !cell_stores_fit(cell):
+        return false
+    var head = 0
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.ENTER:
+            head = i
+        if ir.arg(i) == cell && ir.op(i) == ir.GLOBAL && !brief_text(head, i):
+            return false
+    return true
+
+func cell_stores_fit(cell: Int) -> Bool
 uses io:
     var head = 0
     var i = 0
@@ -1866,8 +1915,6 @@ uses io:
         let op = ir.op(i)
         if op == ir.ENTER:
             head = i
-        if op == ir.THREAD || op == ir.C_ENTRY:
-            return false
         if ir.arg(i) == cell && op == ir.ARRAY && (ir.op(i + 1) != ir.COLLECTION ||
            ir.arg(i + 1) & ~members.OMIT != members.TEXT_REPLACE):
             return false
@@ -1882,9 +1929,6 @@ uses io:
                     return false
                 k += 1
             if ir.op(i - 4) != ir.TEXT && !fresh(head, i - 4, 0):
-                return false
-        if ir.arg(i) == cell && op == ir.GLOBAL:
-            if !brief_text(head, i):
                 return false
         i += 1
     return true
@@ -1913,6 +1957,32 @@ func disarmed(last: Int) -> Bool:
         i -= 2
     return ir.op(i) == ir.SAVE && ir.aux(i) == ir.DISARM && ir.op(i - 2) == ir.LOCAL
 
+// The guard of the local that gave its value away here, or zero.
+func given_guard(last: Int) -> Int:
+    var i = last
+    while ir.op(i) == ir.COPY:
+        i -= 1
+    while ir.op(i) == ir.SAVE && ir.aux(i) == ir.PART_FLAG:
+        i -= 2
+    if ir.op(i) != ir.SAVE || ir.aux(i) != ir.DISARM:
+        return 0
+    return ir.arg(i)
+
+// Whether this gives the guard a number for a new value.
+func installs(j: Int, flag: Int) -> Bool:
+    return ir.op(j) == ir.SAVE && ir.arg(j) == flag && ir.aux(j) != ir.DISARM &&
+        ir.op(j - 1) == ir.IMM
+
+// Whether some value under this guard is a lent one, or has left a part to the cells.
+func lent_under(head: Int, flag: Int, slices: Bool, depth: Int) -> Bool
+uses io:
+    for j in head + 2..<end(head):
+        if lent_part(j) && ir.arg(j + 1) == flag || installs(j, flag) &&
+           (ir.arg(j - 1) == 0 || ir.aux(j - 1) == ir.ADOPT &&
+           foreign(head, adopted_value(head, j - 1), slices, depth)):
+            return true
+    return false
+
 // Whether this function returns a local that gave its value away. The proof of
 // a new value does not see that the guard of such a local can be zero.
 func hands_on(id: Int) -> Bool:
@@ -1934,6 +2004,8 @@ uses io:
     if made != 0 && ir.op(made) == ir.CALL && lends(ir.arg(made), slices) &&
        hands_on(ir.arg(made)):
         return true
+    if given_guard(last) != 0 && lent_under(head, given_guard(last), slices, depth + 1):
+        return true
     if !disarmed(last) && fresh(head, last, 0):
         return false
     var i = value_start(head, last)
@@ -1943,6 +2015,9 @@ uses io:
                 return true
             if ir.op(i) == ir.DYNAMIC && !factory(i, 0) && lending_target(ir.arg(i), slices):
                 return true
+        if ir.op(i) == ir.SAVE && ir.aux(i) == ir.DISARM &&
+           lent_under(head, ir.arg(i), slices, depth + 1):
+            return true
         if ir.op(i) == ir.LOCAL && ir.arg(i) < 0:
             var saved = i - 1
             while saved > head:
@@ -1951,6 +2026,21 @@ uses io:
                     return true
                 saved -= 1
         i += 1
+    return false
+
+// Whether this value is another name for a String of an inout argument or of a global.
+func names_outer(head: Int, last: Int, depth: Int) -> Bool:
+    if depth > 8 || last <= head:
+        return false
+    if ir.op(last) == ir.GLOBAL:
+        return true
+    if ir.op(last) == ir.DEREF:
+        return ir.op(last - 1) == ir.LOCAL && ir.arg(last - 1) > 0
+    if ir.op(last) != ir.LOCAL || ir.arg(last) >= 0 || ir.aux(last) != 0:
+        return false
+    for i in head + 2..<end(head):
+        if ir.op(i) == ir.SAVE && ir.arg(i) == ir.arg(last) && names_outer(head, i - 1, depth + 1):
+            return true
     return false
 
 func lending_target(id: Int, slices: Bool) -> Bool:
@@ -2022,6 +2112,24 @@ uses io:
             i += 1
     return forget()
 
+// The last operation of the value whose owner gets its flag here. The releases of the old
+// value can stand in between.
+func adopted_value(head: Int, i: Int) -> Int:
+    if ir.op(i - 1) == ir.SAVE:
+        return i - 2
+    let first = guard_before(head, i)
+    if ir.op(i + 2) != ir.IMM || ir.aux(i + 3) != ir.PART_FLAG || first < head + 3 ||
+       ir.op(first - 1) != ir.SAVE || ir.arg(first - 1) != ir.arg(i + 3):
+        return first - 1
+    return guard_before(head, first - 2) - 1
+
+// The read of the flag whose test skips to this operation.
+func guard_before(head: Int, i: Int) -> Int:
+    var at = i - 1
+    while at > head && !(ir.op(at) == ir.FALSE && ir.arg(at) == i):
+        at -= 1
+    return at - 1
+
 // A function can return its own String parameter, or the result of a
 // function that does. The new owner of such a value must not release it.
 func adoptions() -> Int
@@ -2029,7 +2137,8 @@ uses io:
     var needed = false
     var i = 0
     while i < ir.pc():
-        if ir.op(i) == ir.IMM && ir.aux(i) >= ir.ADOPT && ir.aux(i) <= ir.LENDING:
+        if ir.op(i) == ir.IMM && ir.aux(i) >= ir.ADOPT && ir.aux(i) <= ir.LENDING ||
+           lent_part(i):
             needed = true
             break
         i += 1
@@ -2041,24 +2150,37 @@ uses io:
     while i < ir.pc():
         if ir.op(i) == ir.ENTER:
             head = i
+        else if lent_part(i):
+            leave_part(head, i)
         else if ir.op(i) == ir.IMM && ir.aux(i) == ir.REQUIRE_TEXT:
             let kept = foreign(head, i - 1, false, 0)
             if kept && ir.arg(i) != 0:
                 return lex.ownership(ir.arg(i),
                     "the String can belong to an argument of the call; use .copy()")
+            let shared = !kept && names_outer(head, i - 1, 0)
             stack.remove(i, i + 2)
-            if kept:
+            if shared && members.counting():
+                ir.rewrite(i, ir.COLLECTION, ir.KEEP_TEXT, 1)
+            else if kept || shared:
                 ir.rewrite(i, ir.STRING_COPY, 3, 0)
         else if ir.op(i) == ir.IMM && ir.aux(i) == ir.ADOPT:
-            var last = i - 2
-            if ir.op(i - 1) != ir.SAVE:
-                last = i - 1
-                while last > head && !(ir.op(last) == ir.FALSE && ir.arg(last) == i):
-                    last -= 1
-                last -= 2
+            let last = adopted_value(head, i)
             ir.detail(i, 2)
-            if foreign(head, last, true, 0) && !own_part(head, i, last):
+            let lent = foreign(head, last, true, 0)
+            if ir.op(i + 2) == ir.IMM && ir.aux(i + 2) == ir.ADOPT_REST:
+                ir.detail(i + 2, 2)
+                let part = lent && own_part(head, i, i + 2, last)
+                if !part:
+                    ir.patch(i + 2, 0)
+                if lent:
+                    ir.patch(i, 0)
+                if part:
+                    drop_idle(head, ir.arg(i + 1))
+            else if lent && (ir.op(i + 3) == ir.SAVE && ir.aux(i + 3) == ir.PART_FLAG ||
+               !own_part(head, i, i, last)):
+                // The flags of the lists tell more than the proof of a part.
                 ir.patch(i, 0)
+                leave_whole(head, i, last)
         else if ir.op(i) == ir.IMM && ir.aux(i) == ir.LENDING:
             ir.detail(i, 2)
             var live = 1
@@ -2067,6 +2189,45 @@ uses io:
             ir.patch(i, live)
         i += 1
     // The later passes know more places that install a value.
+    return forget()
+
+// A callee that replaces the String of its caller ends the old one only if each caller has
+// a private one. If it does not, no caller may count on it, and that can change the answer
+// for other callees.
+func settle_inout_texts() -> Int
+uses io:
+    var again = true
+    while again:
+        again = false
+        var head = 0
+        for i in 0..<ir.pc():
+            if ir.op(i) == ir.ENTER:
+                head = i
+            if ir.op(i) != ir.COLLECTION || ir.arg(i) != members.TEXT_REPLACE ||
+               ir.op(i - 1) != ir.LOCAL || ir.arg(i - 1) <= 0:
+                continue
+            let id = ir.aux(head)
+            let param = sym.parameter_base(id) - ir.arg(i - 1) / 8
+            if param < 0 || param >= sym.size(id):
+                continue
+            let key = sym.key(id, param)
+            if column.read(forwarding, key) == KEPT ||
+               incoming(head, ir.arg(i - 1), 0, true):
+                continue
+            column.write(forwarding, key, KEPT)
+            again = true
+        if again:
+            forget_proofs()
+    return 0
+
+// These proofs counted on a callee that keeps the old String.
+func forget_proofs() -> Int
+uses io:
+    for key in 0..<524288:
+        if column.read(forwarding, key) != KEPT:
+            column.write(forwarding, key, 0)
+    for key in 0..<131072:
+        payloads[key] = 0u8
     return forget()
 
 pub func plan() -> Int
@@ -2079,6 +2240,8 @@ uses io:
         pc += 1
     forwarding = column.reserve(524288)
     epochs = column.reserve(132096)
+    copy_global_names()
+    notes = column.reserve(ir.pc() + 2)
     adoptions()
     global_owners()
     if roots.needs_proof():
@@ -2096,9 +2259,9 @@ uses io:
             site0 += 1
         roots.checked()
     if !members.requested():
+        notes = column.release(notes)
         return 0
     installations()
-    notes = column.reserve(ir.pc() + 2)
     // A window can be confined even if a borrower returns an aggregate.
     // Publish a result proof only for direct calls whose every exit has
     // independently owned leaves. Then place the remaining descriptors.
@@ -2119,6 +2282,8 @@ uses io:
         scan += 1
     if learned:
         placement.descriptors()
+    settle_cells()
+    settle_inout_texts()
     var head = 0
     while head < ir.pc():
         let limit = end(head)
@@ -2134,8 +2299,7 @@ uses io:
             else if ir.op(i) == ir.STRING_COPY && ir.arg(i) == 14:
                 copy_view(head, limit, i)
             else if ir.op(i) == ir.COLLECTION && ir.arg(i) == members.TEXT_REPLACE:
-                if ir.op(i - 1) == ir.ARRAY && !image_cell(ir.arg(i - 1)) ||
-                   ir.op(i - 1) != ir.ARRAY && !incoming(head, ir.arg(i - 1), 0, true):
+                if ir.op(i - 1) != ir.ARRAY && !incoming(head, ir.arg(i - 1), 0, true):
                     ir.patch(i, members.TEXT_REPLACE | members.OMIT)
             else if ir.op(i) == ir.COLLECTION && ir.arg(i) == members.RESULT:
                 if i < head + 6 || !factory(i - 5, 0):
@@ -2193,8 +2357,9 @@ uses io:
                 if members.local_site(i) && allowed[key] == ADOPTED as u8:
                     let prior = stored_at(head, i + 1, offset)
                     external = prior > head && ir.op(prior - 1) == ir.ISLAND_TAKE
-                if external || allowed[key] == 0 && !unwind && !field || allowed[key] == 2u8 &&
-                   ir.arg(i) != members.REPLACE:
+                let text = allowed[key] == 0 && members.site(i) && replaced_text(head, offset, i)
+                if external || allowed[key] == 0 && !unwind && !field && !text ||
+                   allowed[key] == 2u8 && ir.arg(i) != members.REPLACE:
                     ir.patch(i, ir.arg(i) | members.OMIT)
                 else if allowed[key] == PRIVATE as u8 && members.local_site(i):
                     ir.patch(i, ir.PRIVATE_RELEASE)
@@ -2223,6 +2388,8 @@ uses io:
                         k += 1
             i += 1
         head = limit
+    settle_replaced()
+    open_arguments()
     find_holders()
     var pos = 0
     while pos < ir.pc():

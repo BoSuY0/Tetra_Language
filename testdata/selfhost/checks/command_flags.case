@@ -107,7 +107,7 @@ $ {COMPILER} build --interface-only {ENTRY}
 . source sample.t4
 % COMMAND build run
 . refused tetra 1 {COMMAND} --actor-workers=100 sample.t4
-. refused tetra 1 {COMMAND} --actor-limit=65537 sample.t4
+. refused tetra 1 {COMMAND} --actor-limit=-1 sample.t4
 . refused tetra 1 {COMMAND} --actor-workers=-1 sample.t4
 . refused tetra 1 {COMMAND} --actor-mailbox-bytes=1 sample.t4
 . refused tetra 1 {COMMAND} --actor-workers=2 --actor-limit=1 sample.t4

@@ -81,6 +81,7 @@ var thread_heaps: Bool
 var regional_heap: Bool
 var counter_unit: Int
 var buffer_pool: Int
+var tls_missing: Bool
 var fault_unit: Int
 var signal_part: Bool
 var presenters: [512]u8
@@ -177,7 +178,7 @@ pub func telemetry_unit() -> Int:
     return counter_unit
 
 // The null pointer that lib.core.wire declares for the state of its buffer pool. In a Linux
-// x64 image it is the address of 16 zeroed words that change only through atomic exchanges.
+// x64 image it is the address of 24 zeroed words that change only through atomic exchanges.
 pub func pool() -> Int:
     return buffer_pool
 
@@ -1372,6 +1373,22 @@ uses io:
         return host.actor_workers()
     return lex.error(field, "unknown scheduler configuration")
 
+// The library of TLS leaves out its calls of OpenSSL in a program that does not link it.
+func tls_linked() -> Int
+uses io:
+    lex.need("core")
+    lex.need(".")
+    lex.need("tls_linked")
+    lex.need("(")
+    lex.need(")")
+    tls_missing = !host.tls_linked()
+    if tls_missing:
+        return 0
+    return 1
+
+pub func without_tls() -> Bool:
+    return tls_missing
+
 func global_decl(exported: Bool) -> Int
 uses io:
     let word = lex.take()
@@ -1436,6 +1453,8 @@ uses io:
             return constant_table(id, sym.item(ty), -1)
         if unit == actors && ty == 1 && lex.eq(lex.at(), "core"):
             n = actor_dimension()
+        else if ty == 2 && lex.eq(lex.at(), "core") && imported(unit, "lib.core.tls"):
+            n = tls_linked()
         else:
             n = constants.read(unit, ty)
     else if sym.callable(ty) && n == 0:
@@ -1583,7 +1602,7 @@ uses io:
     else if tokens0 == 0:
         interfaces.source(unit, offset, host.length() - 1)
     if unit == actors:
-        let actor_pin = "50124c2df7fb83ec0d7e7426ac7fa18e19876d262d0f86f5f1f6ffabcadca3e9"
+        let actor_pin = "82b0c75cc931836fdb283eb25c8beeb10aef3503018f28821c05632ff40088a7"
         if !pin_source(offset, actor_pin):
             return host.fail("unverified actor runtime")
         // The scheduler and its verified parts have their own internal I/O.
@@ -1714,13 +1733,13 @@ uses io:
                 let arena_pin = "14d21dbf0f15bf7c104cb22f903003a264866607683b2aec90f74f7888aa375a"
                 source = host.verified("tetra-compiler/runtime/heap.parts/arena.t4", arena_pin)
             else if last_block:
-                let plain_pin = "460a0fc6ea5eaf2b3dac4b897aea394162ba4c31d89d6d5147101c059f6bff2d"
+                let plain_pin = "f7a2c5be2b8d6334a7e23f086084565797a47902561019c677e041b59392d2a0"
                 source = host.verified("tetra-compiler/runtime/heap.parts/plain.t4", plain_pin)
             else if blocks && more == 1:
-                let units_pin = "5b05fa9936de27116ca31b1134d6e4b73671b7d70dd0d1e982b6b773fb795c6a"
+                let units_pin = "7ba38190311060c5325458cefc1e3ae7c2273238e5960cb652fdbe1332ea1bb1"
                 source = host.verified("tetra-compiler/runtime/heap.parts/spans.t4", units_pin)
             else if blocks && more == 2:
-                let rows_pin = "3920a3630b0d6d72ae49da6600725f942968688627cac09dc280d5c12b6b8019"
+                let rows_pin = "db2dbc3f8e31f8b0fc3473b04bea27fc9d79e081908313a074917cf9bd53f54c"
                 source = host.verified("tetra-compiler/runtime/heap.parts/blocks.t4", rows_pin)
             else if blocks && more == 3 && thread_heaps:
                 let each_pin = "8c1fdb02b1db9cf79f14c307932650386cb46ca4c8fb0ab8b0d11dee092efdba"
@@ -1732,7 +1751,7 @@ uses io:
                 let sums_pin = "83c2bcc5239383957d376805f3ef70b1babc3a6a21df4975a5025784d46cf00a"
                 source = host.verified("tetra-compiler/runtime/heap.parts/ledger.t4", sums_pin)
             else if process && more == 4:
-                let v2_pin = "d5d0c15b5fb8cc02c0b40526aa94b80bcc257516fbb17fe59760c32d99956b25"
+                let v2_pin = "b6f56809626c2d6d7f975e9e186153979289bdbabba32fdaf6fc8a206339bd7c"
                 source = host.verified("tetra-compiler/runtime/heap.parts/process.t4", v2_pin)
             else if process && more == 5:
                 let tls_pin = "43a1b83cb36ca3697f42662b0b5ba546e33f91eefbc65926e58581a1681c9a90"
@@ -1779,26 +1798,26 @@ uses io:
                 let post_part = "tetra-compiler/runtime/heap.parts/evidence.t4"
                 source = host.verified(post_part, post_pin)
             else if handler:
-                let signal_pin = "f2cde5c7f18f3dcaf198beba91d8cff998bcad14a1aab28b87b750796f105496"
+                let signal_pin = "cc55bf3eacb2ca3201f99adb8223a0f7d44862205dabaabb084de0dd48a07abf"
                 let handler_path = "tetra-compiler/runtime/fault_signals.t4"
                 source = host.verified(handler_path, signal_pin)
             else if unit == actors && more == 1:
-                let future_pin = "73a7df16a4cb308ef901238e848d9b8535c18fba7344a26a45e0ce256a526569"
+                let future_pin = "2081c37f75fd3ec276b047d20c5bdac002c7070c7a45a99b2353fa7eaac73353"
                 let path0 = "tetra-compiler/runtime/actors.parts/futures.t4"
                 source = host.verified(path0, future_pin)
             else if more == wait_part:
-                let waits_pin = "36cd2c625351a8b35158136fb2c3302778c7cc8860010fe50c09a256d9e87fc0"
+                let waits_pin = "95b0be1a39ebf879840eb572f257bfc09c0194eda81ec7630f041ef2fa330987"
                 let waits = "tetra-compiler/runtime/actors.parts/descriptors.t4"
                 source = host.verified(waits, waits_pin)
             else if more == reactor_part:
-                let reactor_pin = "5c7a63804ea97595260fd9fb786dc1390b43bceda8fb1a381cb30a1757c2caf0"
+                let reactor_pin = "1f1818e9b50ff8bf6687ea1a142be20e22cf0a86277cd65e1d6387fae0611099"
                 let listener = "tetra-compiler/runtime/actors.parts/reactor.t4"
                 source = host.verified(listener, reactor_pin)
             else if unit == actors && host.desktop_scheduler():
-                let os_pin = "2839c4613ec5a30c8e16ceac4018899bb5f47de8725c1b9643347cdc150b4cdc"
+                let os_pin = "a2aa0dc3515d1c814e537e5a9569d9d2735ca1528ee39e272a43e2eb32268e58"
                 source = host.verified("tetra-compiler/runtime/actors.parts/desktop.t4", os_pin)
             else if unit == actors:
-                let pool_pin = "464966c600ee915c2ff197f212853516e89360acd2d7db700dec2698b0116ac5"
+                let pool_pin = "c7556847f1a0f7df68a5fb50160857353b8307639a40253c75aa215194b1d412"
                 source = host.verified("tetra-compiler/runtime/actors.parts/workers.t4", pool_pin)
             else if pack == 0:
                 source = parts.read()
@@ -1864,7 +1883,7 @@ uses io:
     sym.enter(0)
     unit = total
     var path = "tetra-compiler/runtime/telemetry.t4"
-    var stats_pin = "bda5d70e2515252c43ccd38feeb9aa5998f6a13889996de7ccae3049bdb8b2ae"
+    var stats_pin = "bbc71f6669ebdb5c449576f85f9559cb877900d43ca50666513f11dfda324b8a"
     if host.memory_holders():
         counter_unit = runtime_module("tetra-compiler/runtime/holders", "holders", 7)
         path = "tetra-compiler/runtime/holders.t4"
@@ -1889,7 +1908,7 @@ uses io:
     heap_unit = runtime_module("tetra-compiler/runtime/heap", "heap", 7)
     let fd = host.open_source(first[heap_unit], last[heap_unit], 7)
     let start0 = host.read_source(fd)
-    let heap_pin = "ee5bb3f4dc302842455e82bbe87c29df2d53b1e3e8fa2058ac053623ad8a43c6"
+    let heap_pin = "ca62a45915dc89557ca3769e21b8aa96e9f3d18a6c7e3da55c2a4ad6e0304be5"
     if !pin_source(start0, heap_pin):
         return host.fail("unverified heap runtime")
     manifest.generated(heap_unit)

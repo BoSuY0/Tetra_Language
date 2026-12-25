@@ -72,6 +72,8 @@ var checking_unused: Bool
 var lane_start: Int
 var awaiting: Int
 var handling: Int
+// Whether the last call hands on a loan instead of a value of its own.
+var result_lent: Bool
 var selected_fields: [65536]u8
 var selected_count: Int
 
@@ -125,11 +127,15 @@ uses io:
         ir.emit(ir.SAVE, sym.value(id), 0)
     return id
 
+pub func lent_result() -> Bool:
+    return result_lent
+
 pub func in_island() -> Bool:
     return level != 0
 
 pub func check_store(t: Int, id: Int, ty: Int) -> Int
 uses io:
+    cleanup.disturb(id)
     raw.lifetime(t, id, ty)
     if level != 0 && id < regions[level] && sym.carries_view(ty, 0):
         return lex.lifetime(t, "cannot store an island view in an outer binding")
@@ -152,7 +158,7 @@ uses io:
     if kind == 1:
         if id == catalog.pool():
             if address == 0:
-                sym.bind(id, sym.place_snapshot(16) + 1)
+                sym.bind(id, sym.place_snapshot(24) + 1)
             // The mark says that every thread may reach this storage.
             ir.emit(ir.ARRAY, sym.value(id) - 1, 1)
         else if sym.typ(id) == 3:
@@ -458,12 +464,16 @@ uses io:
     else:
         convert(t, inner, actual)
         leases.optional(t, inner)
+        if actual == inner:
+            members.wrap_name(expected, inner)
         let slot = sym.reserve(8)
-        let saved = ir.emit(ir.SAVE, slot, 0)
+        members.wrap_result(expected, actual)
+        let value = members.wrapped_value(ir.pc() - 1, actual)
+        ir.emit(ir.SAVE, slot, 0)
         ir.emit(ir.IMM, 1, 0)
         ir.emit(ir.LOCAL, slot, 0)
         construct(expected)
-        members.wrap(ir.pc() - 1, saved - 1)
+        members.wrap(ir.pc() - 1, value)
         return expected
     return construct(expected)
 
@@ -475,6 +485,22 @@ uses io:
     if sym.callable(ty):
         return ir.pc() > 0 && ir.op(ir.pc() - 1) != ir.FUNCTION
     return sym.record(ty) && members.leaves(ty, 0) > 0
+
+// The type of the value on the stack after its conversion. An implicit optional has a tag
+// in front of the value.
+func converted(expected: Int, ty: Int) -> Int:
+    if expected != ty && variants.optional(expected) && sym.argtype(expected - 32, 1) == ty:
+        return expected
+    return ty
+
+// The new enum value takes the value on the stack.
+func own_payload(t: Int, start: Int, id: Int, ty: Int, placed: Int, prior: u64) -> Int
+uses io:
+    if sym.slice(ty) && members.supported():
+        slots.observe(t, start)
+        members.into_bundle(start, ty)
+    destruction.transfer(start, ty, 0)
+    return members.own_part(id + 32, placed, prior)
 
 func variant(id: Int) -> Int
 uses io:
@@ -503,25 +529,32 @@ uses io:
             callback_type(expected)
             let ty = parse(1)
             islands.argument(start, lex.at(), ty, 0)
+            // The optional around a value takes the value with its shares.
+            let inside = converted(expected, ty) != ty && (sym.record(ty) || members.counts(ty))
+            if inside:
+                if sym.slice(ty) && leases.value() == 0:
+                    leases.payload_loan(start, views.argument_source(prior, 0, ty))
+                own_payload(t, start, id, ty, ty, prior)
             if !implicit_integer(start, expected, ty):
                 convert(t, expected, ty)
-            if sym.slice(ty) && leases.value() == 0:
+            if !inside && sym.slice(ty) && leases.value() == 0:
                 leases.payload_loan(start, views.argument_source(prior, 0, ty))
             tree = leases.variant(tree, tag, field, start)
-            if sym.slice(ty) && members.supported():
-                slots.observe(t, start)
-                members.into_bundle(start, ty)
-            destruction.transfer(start, ty, 0)
-            members.own_callbacks(ty, prior)
+            var placed = ty
+            if inside || members.wrapped_now(expected, ty):
+                placed = expected
+            if !inside:
+                own_payload(t, start, id, ty, placed, prior)
             if i < n && outcome.checked(sym.typ(sym.current())) &&
-               (sym.slice(ty) || owned_operand(ty)) && leases.region() == 0 &&
-               views.private_result():
-                members.pending(ty)
+               (members.counts(placed) || members.shares_parts(id + 32) && owned_operand(ty) ||
+               leases.region() == 0 && (sym.slice(ty) || owned_operand(ty)) &&
+               views.private_result()):
+                members.pending(placed)
             views.unexplained(views.loans_at(prior), ty, views.ownerless(prior))
             views.keep_loans(views.loans_at(prior), ty)
             views.combine(prior)
             if i < n && outcome.checked(sym.typ(sym.current())):
-                destruction.pending(start, ty)
+                destruction.pending(start, converted(expected, ty))
             column += 1
             i += 1
         lex.need(")")
@@ -761,6 +794,8 @@ uses io:
     let first_arg = lex.at()
     islands.begin_call(t)
     let pending = cleanup.mark()
+    let watched = cleanup.watched()
+    let globals = members.lent_globals()
     var first_stop = first_arg
     var second_arg = first_arg
     var second_stop = first_arg
@@ -814,7 +849,8 @@ uses io:
         if mode0 == 3:
             members.own_windows(self_start, self_type)
         else if mode0 < 2:
-            members.copy_global(self_start, self_stop, self_type, mode0 == 1)
+            if !members.lend_parts(self_start, self_stop, self_type, provenance):
+                members.copy_global(self_start, self_stop, self_type, mode0 == 1)
         if mode0 == 3 && sym.size(id) > 1 && outcome.checked(sym.typ(sym.current())):
             destruction.pending(receiver, self_type)
         i = 1
@@ -883,6 +919,8 @@ uses io:
         var copied = false
         leases.set(0)
         let parent_view = views.argument()
+        var lent = false
+        var parted = false
         var ty: Int = 0
         let single = lex.kind(start) == 1 && (lex.eq(start + 1, ",") || lex.eq(start + 1, ")"))
         if single && dynamic && mode == 1 && index > 0:
@@ -960,15 +998,17 @@ uses io:
             if mode == 0 && (sym.kind(id) == 6 || sym.affine_editor(ty)):
                 destruction.transfer(start, ty, 0)
                 if sym.kind(id) == 6:
-                    members.own_callbacks(ty, parent_view)
-            let kept = sym.kind(id) == 6 && sym.slice(ty) && views.destroys(id, index)
-            if adopting != 0 && sym.kind(id) == 6 &&
+                    members.own_part(id + 32, ty, parent_view)
+            let kept = sym.kind(id) == 6 && sym.slice(ty) && !members.shares_parts(id + 32) &&
+                views.destroys(id, index)
+            // A value that already has a share leaves its old place as it is.
+            if adopting != 0 && sym.kind(id) == 6 && !ir.keeping(ir.pc() - 1) &&
                (ty == 3 && destruction.move_text(start) ||
                adopting == views.OWNERS && destruction.move_slice(start, ty)) ||
                kept && destruction.move_slice(start, ty):
                 views.extract(ty)
             if sym.kind(id) == 6 && ty == 3 && sym.argtype(id, index) == 3 &&
-               members.keeps_text(id + 32):
+               members.keeps_text(id + 32) && !members.shares_parts(id + 32):
                 members.own_text(start)
             if mode == 3 && sym.callable(ty):
                 views.check_argument(start, ty, id)
@@ -999,14 +1039,26 @@ uses io:
                     loans.project_to(local, root, mode, mark, stop)
                     if mode == 3:
                         views.ended(local, root, start)
+                        if gen.destroys(ty) && root + 1 < stop:
+                            // A payload of this part ends with it.
+                            places.expire(local, root, sym.depth(), root)
                         places.leave_subject(local, sym.depth(), root)
-                        destruction.vacate(root, stop, true)
+                        parted = root + 1 < stop && members.keeps_payload(local, ty)
+                        if !parted:
+                            destruction.vacate(root, stop, true)
+                        members.part_argument(local, ty, parent_view)
                     if mode == 3 && sym.slice(ty) && !views.carries(sym.typ(id)) &&
                        root + 1 == stop && members.supported():
                         members.handoff(local)
             if mode == 3 && members.supported():
-                destruction.take_argument(ty, root, stop, parent_view)
+                if local_path || !members.element_argument(root, ty, parent_view):
+                    destruction.take_argument(ty, root, stop, parent_view)
+                members.text_argument(ty)
                 members.moves(local_path && members.moved(sym.local_id(root)))
+                if parted:
+                    members.moves(false)
+                if local_path && root + 1 == stop:
+                    members.keep_payloads(sym.local_id(root), members.CALLEE, false)
                 if !members.only_lent(ty, mode):
                     members.own_argument(ty, parent_view)
                     copied = members.own_windows(start, ty)
@@ -1018,21 +1070,30 @@ uses io:
                sym.carries_view(ty, 0) && views.ownerless(parent_view):
                 return lex.lifetime(start, "borrowed result would outlive temporary owner")
             if mode < 2 && (sym.kind(id) != 6 || i + 1 < sym.size(id)):
-                members.copy_global(root, stop, ty, mode == 1)
+                if !members.lend_parts(root, stop, ty, parent_view):
+                    members.copy_global(root, stop, ty, mode == 1)
             // A by-value slice may still be stored by the callee. The
             // release remains only if every body proves the opposite.
             var use = mode
             if members.only_lent(ty, mode):
                 use = 0
-            if use > 1 || members.lend_value(lex.at(), id, ty, use, parent_view) == 0:
+            // The caller ends the optional that goes around a plain value.
+            lent = mode < 2 && (dynamic || sym.kind(id) == 3 && !sym.asynchronous(id)) &&
+                members.lends_optional(sym.argtype(id, index), ty)
+            if !lent && (use > 1 || members.lend_value(lex.at(), id, ty, use, parent_view) == 0):
                 if mode == 1 || mode == 0 && (views.callbacks_only(ty) ||
                    sym.slice(ty) && members.produced(ir.pc() - 1)):
                     members.lend(t, id, ty)
         // An unsafe call into the C ABI passes an opaque pointer by value,
         // without transferring its owner to another Tetra routine.
         let foreign = (sym.kind(id) == 18 || c_callback) && ty == 19 && mode == 0
-        if i + 1 < sym.size(id) && outcome.checked(sym.typ(sym.current())):
-            if mode == 3 && (sym.island_fields(ty) != 0 || sym.record(ty) &&
+        let wraps = mode == 3 && sym.kind(id) != 7 || sym.kind(id) == 6
+        if i + 1 < sym.size(id) && outcome.checked(sym.typ(sym.current())) &&
+           !(wraps && members.wraps(sym.argtype(id, index), ty)):
+            if mode == 3 && (members.counts(ty) || leases.region() == 0 &&
+               sym.callable(ty) && !members.only_lent(ty, mode) && owned_operand(ty)):
+                members.pending(ty)
+            else if mode == 3 && (sym.island_fields(ty) != 0 || sym.record(ty) &&
                sym.carries_view(ty, 0) && (copied || leases.region() == 0) &&
                !members.only_lent(ty, mode)):
                 members.pending(ty)
@@ -1041,14 +1102,16 @@ uses io:
                (members.produced(ir.pc() - 1) || ir.op(ir.pc() - 1) == ir.SAVE &&
                ir.aux(ir.pc() - 1) == ir.HANDOFF)):
                 members.pending(ty)
-            else if sym.kind(id) == 6 && leases.region() == 0 && views.private_result() &&
-               (owned_operand(ty) || sym.slice(ty) && members.bundle(id + 32)):
+            else if sym.kind(id) == 6 && (members.counts(ty) ||
+               members.shares_parts(id + 32) && owned_operand(ty) ||
+               leases.region() == 0 && views.private_result() &&
+               (owned_operand(ty) || sym.slice(ty) && members.bundle(id + 32))):
                 members.pending(ty)
         views.callback_argument(id, start, ty, mode, dynamic)
         if !dynamic:
             views.passed_function(id, index)
         let literal = sym.kind(id) == 6 || foreign
-        if sym.kind(id) == 6 && index < 62 && members.owned_part(ty, parent_view):
+        if sym.kind(id) == 6 && index < 62 && members.owned_part(id + 32, ty, parent_view):
             fresh_parts = fresh_parts | 1 << index
         if !literal && mode != 1:
             let owner = views.argument_source(parent_view, 0, ty)
@@ -1076,14 +1139,20 @@ uses io:
         if expected == 19 && mode == 0 && sym.kind(id) == 3 && lex.eq(start, "fn") &&
            sym.callable(ty) && !closures.captured(ty - 65568) && !sym.asynchronous(ty - 65568):
             ty = 19
+        let lends = lent && members.lend_name(expected, ty, parent_view)
         convert(t, expected, ty)
+        if lends:
+            members.hold(expected, parent_view)
+        if wraps && i + 1 < sym.size(id) && outcome.checked(sym.typ(sym.current())) &&
+           members.wraps(expected, ty):
+            members.pending_wrapped(expected, ty)
         if (mode == 1 || mode == 0) && sym.slice(ty) && sym.kind(id) != 6:
             loans.hold(leases.value(), mode - 2, start)
         propagated = leases.flow(propagated, id, index, mode, start)
         handles = leases.argument(handles, id, index, mode, start)
         if (mode == 0 || mode == 3) && i + 1 < sym.size(id) &&
            outcome.checked(sym.typ(sym.current())):
-            destruction.pending(start, ty)
+            destruction.pending(start, converted(expected, ty))
         if sensitive.opaque(ty) && (dynamic || sym.kind(id) != 3 && sym.kind(id) != 6):
             return lex.confidential(t, "privacy values require a statically checked call")
         if sym.kind(id) == 6 && sym.owner(id) == 0 && id + 32 == raw.layout_type():
@@ -1189,10 +1258,17 @@ uses io:
     else if !islands.budget_check(id):
         ir.emit(ir.CALL, id, i)
     islands.finish_call(t, id, false)
+    result_lent = members.lends(id)
     if !sym.borrowed_result(id):
         views.end_copies(copies)
     if sym.view_result(id):
         ir.emit(ir.FIELD, 1, 1)
+    if sym.borrowed_result(id) && !result_lent:
+        members.take_result(sym.typ(id))
+    else if cleanup.watched() != watched:
+        members.own_handed(sym.typ(id), provenance)
+    else if members.lent_globals() != globals && sym.borrowed_result(id):
+        members.own_global(sym.typ(id), provenance)
     members.finish(pending, sym.typ(id))
     return constraints.remember(sym.typ(id))
 
@@ -2930,7 +3006,10 @@ uses io:
         sym.compatible(t, 1, parse(1))
         lex.need(")")
         views.allocation()
-        ir.emit(ir.RAW_SLICE, element, catalog.view_slot(3))
+        let slot = catalog.view_slot(3)
+        if slot < 0:
+            members.frame_views()
+        ir.emit(ir.RAW_SLICE, element, slot)
         return sym.collection(element)
     if lex.eq(t, "read"):
         lex.need(")")
@@ -3182,6 +3261,7 @@ uses io:
         return lex.error(t, "cannot propagate errors from defer")
     let first = lex.at()
     let ty = checked_call()
+    let lent = result_lent
     islands.thrown(first, ty)
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
@@ -3192,7 +3272,10 @@ uses io:
     let failure = outcome.project(slot, ty, 2)
     outcome.propagate(t, failure)
     ir.patch(success, ir.pc())
-    return outcome.project(slot, ty, 1)
+    let payload = outcome.project(slot, ty, 1)
+    if lent:
+        return payload
+    return members.payload_taken(ty, payload)
 
 // A direct allocation needs an ownership target. A function's alloc effect
 // alone says nothing about whether it returns a new or an existing slice.
@@ -3218,9 +3301,12 @@ uses io:
         let private_fields = views.private_result()
         views.restore(before)
         return islands.release_record(t, ty, private_fields)
-    let last = ir.op(ir.pc() - 1)
+    var at = ir.pc() - 1
+    if ir.given(at):
+        at -= 1
+    let last = ir.op(at)
     let call = last == ir.CALL || last == ir.DYNAMIC
-    let checked = lex.eq(first, "try") && last == ir.FIELD && ir.arg(ir.pc() - 1) == 1
+    let checked = lex.eq(first, "try") && last == ir.FIELD && ir.arg(at) == 1
     let created = last == ir.NEW || members.slice_copy(ir.pc() - 1)
     if !host.native_scalars() || !sym.slice(ty) || !created && !call && !checked:
         return lex.ownership(t, "drop requires a fresh collection result")
@@ -3274,14 +3360,28 @@ uses io:
 func tuple_item(t: Int, expected: Int, position: Int, actual: Int) -> Int
 uses io:
     members.moves(false)
-    members.own_callbacks(actual, 0)
+    if gen.destroys(actual):
+        destruction.transfer(t, actual, 0)
+    members.own_item(actual, 0)
     if sym.record(expected) && sym.kind(expected - 32) == sym.TUPLE &&
        position < sym.size(expected - 32):
         let item = sym.argtype(expected - 32, position)
         if !implicit_integer(t, item, actual):
             convert(t, item, actual)
+        hold_item(t, converted(item, actual))
         return tuples.add(t, item)
+    hold_item(t, actual)
     return tuples.add(t, actual)
+
+// A later item can leave this function. Then this one ends.
+func hold_item(t: Int, ty: Int) -> Int
+uses io:
+    if !lex.eq(lex.at(), ",") || lex.eq(lex.at() + 1, ")") ||
+       !outcome.checked(sym.typ(sym.current())):
+        return 0
+    if members.counts(ty) || owned_operand(ty):
+        members.pending(ty)
+    return destruction.pending(t, ty)
 
 func primary(negative: Bool) -> Int
 uses io:
@@ -3360,6 +3460,7 @@ uses io:
         let inner = operators(1, true, 0, no_block)
         if lex.eq(lex.at(), ","):
             let mark = tuples.mark()
+            let held = cleanup.mark()
             islands.begin_call(t)
             islands.argument(t + 1, lex.at(), inner, 0)
             tuple_item(t + 1, expected, 0, numbers.resolved(t, inner))
@@ -3377,6 +3478,7 @@ uses io:
                 views.combine(prior)
                 position += 1
             lex.need(")")
+            cleanup.commit(held)
             leases.set(tree)
             islands.finish_call(t, 0, true)
             return construct(tuples.finish(mark, t))
@@ -3553,8 +3655,17 @@ uses io:
         leases.read(owner)
         leases.verify(binding)
         leases.finalize(binding, places.TRANSFER)
+        let left = members.leaves_payload(owner)
+        var how = 1
+        if left:
+            how = 2
+        cleanup.drops(how)
         loans.take(owner, binding, 3, loans.mark())
+        cleanup.drops(0)
         lex.need(")")
+        if left:
+            ir.emit(ir.IMM, 0, 0)
+            return 0
         place(owner)
         place(owner)
         ir.emit(ir.LENGTH, 0, 0)
@@ -3651,6 +3762,7 @@ uses io:
     let start = lex.at()
     leases.set(0)
     handling = 1
+    result_lent = false
     let ty = postfix(false, false)
     if handling != 0 || !outcome.checked(ty):
         return lex.syntax(start, "expected a throwing call")
@@ -3768,6 +3880,7 @@ uses io:
     let held = sym.record(ty) &&
         members.hold_field(ty, sym.field_index(ty - 32, lex.at()), view_mark)
     let result = project_member(t, ty, receiver, view_mark)
+    members.field_taken(result, view_mark)
     if held:
         cleanup.commit(mark)
     return result
@@ -3813,13 +3926,14 @@ uses io:
     if !variants.optional(value):
         result = variants.option(value, t)
         convert(t, result, value)
+    members.own_callbacks(result, view_mark)
     places.next_path(incoming, sym.depth(), true)
     places.join_paths(incoming, 2)
     let done = ir.emit(ir.JUMP, 0, 0)
     ir.patch(absent, ir.pc())
     outcome.zero(result)
     ir.patch(done, ir.pc())
-    if gen.destroys(result):
+    if gen.destroys(result) || members.counts(result):
         members.join()
     return result
 
@@ -3860,7 +3974,8 @@ uses io:
             return lex.lifetime(t - 1, "explicit type arguments cannot specialize a function value")
         if sym.callable(ty) && (lex.eq(t, "(") || closures.trailing(t)):
             let pending = cleanup.mark()
-            members.lend_callback(ty - 65568, ty)
+            if !members.lend_parts(receiver, t, ty, view_mark):
+                members.lend_callback(ty - 65568, ty)
             islands.calls(receiver, ty)
             views.enclosed(view_mark, ty - 65568)
             ty = call(t, ty - 65568, true)
@@ -3878,6 +3993,11 @@ uses io:
             let element_mark = cleanup.mark()
             let held = (ty == 3 || sym.inline_items(ty) || sym.slice(ty) &&
                 sym.scalar(sym.item(ty)) && sym.item(ty) != 3) && members.hold(ty, view_mark)
+            // A value with a destructor has one owner. Its list can have more of them.
+            let ends = !held && slots.managed(ty) && members.counts(ty) &&
+                !gen.destroys(element_type(ty)) && members.hold(ty, view_mark)
+            if !held && !ends && (ty == 3 || sym.slice(ty)):
+                members.lend_base(receiver, t, ty)
             if inline_record(ty):
                 ty = record_address(t, ty)
                 continue
@@ -3905,6 +4025,11 @@ uses io:
                 return lex.error(t, "index needs an array, slice or string")
             sym.compatible(t, 1, parse(1))
             lex.need("]")
+            if ends:
+                ty = element_type(ty)
+                slots.read_last(ty)
+                members.leave_list(element_mark, ty)
+                continue
             if slots.managed(ty) && members.supported():
                 slots.read(receiver, element_type(ty))
             else:
@@ -4107,6 +4232,7 @@ uses io:
                 destruction.transfer(resource_start, left, 0)
             lex.take()
             lex.take()
+            let given = parted && members.has_moved() || members.unnamed(left, source_view)
             let slot = sym.reserve(8)
             ir.emit(ir.SAVE, slot, 0)
             ir.emit(ir.LOCAL, slot, 0)
@@ -4131,6 +4257,8 @@ uses io:
                 left = item
             if !implicit_integer(argument, left, other):
                 convert(t, left, other)
+            if !parted || members.counts(left):
+                members.own_branch(left, 0)
             places.next_path(incoming, sym.depth(), true)
             places.join_paths(incoming, 2)
             let done = ir.emit(ir.JUMP, 0, 0)
@@ -4142,9 +4270,11 @@ uses io:
                 leases.project(original, 1, t)
                 ir.emit(ir.FIELD, sym.offset(owner, 1), sym.returned(item))
             leases.set(leases.combine(fallback, t))
+            if !parted || members.counts(left):
+                members.moves(given)
+                members.own_branch(left, 0)
             ir.patch(done, ir.pc())
-            if parted:
-                members.join()
+            members.join()
             views.projected(source_view, left)
             leases.finish(resource_start, left)
             return left
@@ -4187,7 +4317,8 @@ uses io:
                 operand = strings.operand(resource_start, t)
                 loans.take(operand, resource_start, 1, loan)
             let comparison = cleanup.mark()
-            if left == 3 && rank == 3:
+            if left == 3 && !members.lend_parts(resource_start, t, left, source_view) &&
+               rank == 3:
                 members.hold_text(source_view)
             let right_view = views.mark()
             let right = operators(rank + 1, true, indent, recover)

@@ -1,0 +1,345 @@
+// A name can still hold a String of a global when the program replaces it. Then no
+// release of the old value is safe, and every old value would stay for good. Where that
+// is the only reason, the name gets copies of its own. The hidden cells release them.
+module opt.aggregates
+
+const OWN_COPY: Int = 1073741830
+// The type of the value that gets a copy after this operation, and where such a read ends.
+var copy_types: ptr
+var copy_ends: ptr
+var asked_copies: Int
+var finding: Bool
+
+// How many operands this operation takes off the stack. Minus one: unknown.
+func operands_of(k: Int) -> Int
+uses io:
+    let op = ir.op(k)
+    if op == 0 || op == ir.IMM || op == ir.LOCAL || op == ir.GLOBAL || op == ir.REF ||
+       op == ir.ARRAY || op == ir.TEXT || op == ir.FUNCTION || op == ir.JUMP || op == ir.INC ||
+       op == ir.WIDE:
+        return 0
+    if op == ir.FIELD || op == ir.DEREF || op == ir.COPY || op == ir.SAVE || op == ir.STORE ||
+       op == ir.POP || op == ir.TAG || op == ir.RET || op == ir.TRUE || op == ir.FALSE:
+        return 1
+    if op == ir.SETFIELD || op == ir.BINARY || op == ir.LESS:
+        return 2
+    if op == ir.CALL || op == ir.DYNAMIC || op == ir.COLLECTION:
+        return ir.aux(k)
+    if op == ir.RECORD:
+        return sym.size(ir.aux(k))
+    return -1
+
+// The address of a record is on the stack behind this operation. Whether nobody can write
+// through it, so that the address of a copy can take its place.
+func only_read(head: Int, at: Int, place: Int, limit: Int, depth: Int) -> Bool
+uses io:
+    for k in at + 1..<limit:
+        let height = stack.height(k)
+        let taken = operands_of(k)
+        // No unknown operation takes more than five operands.
+        if height - taken > place && taken >= 0 || height > place + 5 && taken < 0:
+            continue
+        let op = ir.op(k)
+        if op == ir.FIELD:
+            if ir.aux(k) == 0:
+                return true
+            continue
+        if op == ir.SETFIELD:
+            return height == place + 1
+        if op == ir.CALL || op == ir.DYNAMIC:
+            let id = ir.arg(k)
+            let index = place - height + ir.aux(k)
+            return id > 0 && index >= 0 && index < sym.size(id) && sym.mode(id, index) != 2
+        if op == ir.SAVE:
+            return only_read_slot(head, ir.arg(k), limit, depth + 1)
+        return op == ir.RET || op == ir.RECORD || op == ir.COPY || op == ir.POP || op == ir.TAG
+    return false
+
+func only_read_slot(head: Int, slot: Int, limit: Int, depth: Int) -> Bool
+uses io:
+    if slot >= 0 || depth > 8:
+        return false
+    for j in head + 1..<limit:
+        if ir.arg(j) != slot:
+            continue
+        if ir.op(j) == ir.REF && !members.local_site(j + 1):
+            return false
+        if ir.op(j) == ir.LOCAL && !members.site(j + 2) &&
+           !only_read(head, j, stack.height(j), limit, depth):
+            return false
+    return true
+
+// Whether Strings and flat slices are the only storage in this record.
+func only_flat(ty: Int) -> Bool
+uses io:
+    if !sym.record(ty) || members.leaves(ty, 0) <= 0 || gen.destroys(ty):
+        return false
+    for word in 0..<sym.returned(ty):
+        let item = leaf(ty, word, 0)
+        if !flat(item) && members.leaves(item, 0) != 0:
+            return false
+    return true
+
+// Ask for a copy of the value that this read takes out of the global.
+func ask_copy(head: Int, i: Int, ty: Int) -> Bool
+uses io:
+    let limit = end(head)
+    var last = i
+    var word = 0
+    var item = ty
+    var loaded = !sym.record(ty)
+    while !loaded && last + 1 < limit && ir.op(last + 1) == ir.FIELD &&
+       !stack.targeted(last + 1):
+        last += 1
+        word += ir.arg(last)
+        loaded = ir.aux(last) == 0
+        if loaded:
+            item = part(ty, word)
+        else:
+            item = part_type(ty, word, ir.aux(last))
+            while sym.record(item) && sym.returned(item) != ir.aux(last):
+                item = part(item, 0)
+    if loaded:
+        if item == 3:
+            note_copy(last, last, 3)
+        return item == 3
+    var next = last + 1
+    while next < limit && ir.op(next) == 0 && !stack.targeted(next):
+        next += 1
+    if next >= limit || stack.targeted(next) || !only_flat(item):
+        return false
+    if ir.op(next) == ir.COPY:
+        return note_copy(last, next, item)
+    return only_read(head, last, stack.height(i), limit, 0) && note_copy(last, last, item)
+
+func note_copy(last: Int, at: Int, ty: Int) -> Bool
+uses io:
+    if finding:
+        return true
+    if column.read(copy_types, at) != 0:
+        return true
+    column.write(copy_types, at, ty)
+    column.write(copy_ends, last, 1)
+    asked_copies += 1
+    return true
+
+// The program assigns fresh Strings to this cell. Give a copy to each name of an old one.
+func copy_cell_names(cell: Int) -> Int
+uses io:
+    var head = 0
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.ENTER:
+            head = i
+        if ir.arg(i) == cell && ir.op(i) == ir.GLOBAL && !brief_text(head, i):
+            ask_copy(head, i, 3)
+    return cell
+
+// The same for a record. All its other reads must fit already.
+func copy_record_names(id: Int) -> Int
+uses io:
+    let ty = sym.typ(id)
+    if sym.record(ty) && !members.counts(ty) && stores_fit(id):
+        var fine = true
+        for writing in 0..<2:
+            finding = writing == 0
+            var head = 0
+            for i in 0..<ir.pc():
+                if ir.op(i) == ir.ENTER:
+                    head = i
+                if fine && !read_fits(head, i, id):
+                    fine = ir.op(i) == ir.ARRAY && ir.arg(i) == sym.value(id) &&
+                        ask_copy(head, i, ty)
+        finding = false
+    return forget_bases()
+
+// Add the copies that the names of all globals need. A value that moves from one global to
+// another belongs to the second one only after such a copy, so look again.
+func copy_global_names() -> Int
+uses io:
+    var rounds = 0
+    var before = -1
+    asked_copies = 0
+    while asked_copies != before && rounds < 3:
+        before = asked_copies
+        rounds += 1
+        var found = false
+        for i in 0..<ir.pc():
+            if ir.op(i) == ir.IMM && ir.aux(i) == ir.GLOBAL_OWNER || cell_store(i):
+                found = true
+                break
+        if !found:
+            return 0
+        if rounds == 1:
+            spare_shares()
+        writers = column.reserve(65536)
+        find_writers()
+        let nil: ptr = 0
+        if text_writers == nil:
+            text_writers = column.reserve(65536)
+            let records = writers
+            writers = text_writers
+            find_writers()
+            writers = records
+        let record_writers = writers
+        find_lenders()
+        image_text = true
+        copy_types = column.reserve(ir.pc() + 2)
+        copy_ends = column.reserve(ir.pc() + 2)
+        for i in 0..<ir.pc():
+            if ir.op(i) == ir.IMM && ir.aux(i) == ir.GLOBAL_OWNER:
+                if first_mention(i):
+                    writers = record_writers
+                    copy_record_names(ir.arg(i))
+            else if cell_store(i) && first_mention(i) && cell_stores_fit(ir.arg(i)):
+                copy_cell_names(ir.arg(i))
+        image_text = false
+        forget()
+        writers = column.release(record_writers)
+        if asked_copies != before:
+            write_copies()
+        copy_types = column.release(copy_types)
+        copy_ends = column.release(copy_ends)
+    return asked_copies
+
+func cell_store(i: Int) -> Bool:
+    return ir.op(i) == ir.ARRAY && ir.op(i + 1) == ir.COLLECTION &&
+        ir.arg(i + 1) == members.TEXT_REPLACE
+
+// A new text needs no second owner on its way to a global.
+func spare_shares() -> Int
+uses io:
+    image_text = true
+    var head = 0
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.ENTER:
+            head = i
+        if cell_store(i) && i > head + 2 && ir.op(i - 1) == ir.COLLECTION &&
+           ir.arg(i - 1) == ir.KEEP_TEXT && !stack.targeted(i - 1) && !stack.targeted(i) &&
+           fresh(head, i - 2, 0):
+            stack.remove(i - 1, i)
+    image_text = false
+    return forget()
+
+func first_mention(i: Int) -> Bool:
+    for k in 0..<i:
+        if ir.op(k) == ir.op(i) && ir.arg(k) == ir.arg(i) && ir.aux(k) == ir.aux(i) &&
+           (ir.op(i) == ir.IMM || cell_store(k)):
+            return false
+    return true
+
+// Write a new body for each function that gets copies.
+func write_copies() -> Int
+uses io:
+    let stop = ir.pc()
+    moved = column.reserve(stop + 2)
+    moved_from = column.reserve(1048577)
+    var head = 0
+    var wanted = false
+    for i in 0..<stop + 1:
+        if i == stop || ir.op(i) == ir.ENTER:
+            if wanted && ir.pc() < 900000:
+                write_body(head, i)
+            head = i
+            wanted = false
+        if i < stop && column.read(copy_types, i) != 0:
+            wanted = true
+    moved = column.release(moved)
+    moved_from = column.release(moved_from)
+    return stop
+
+func write_body(head: Int, stop: Int) -> Int
+uses io:
+    subject = ir.aux(head)
+    subject_head = head
+    subject_limit = stop
+    // The holes of a deleted function can follow this one.
+    while ir.op(subject_limit - 1) == 0:
+        subject_limit -= 1
+    base_frame = ir.arg(head)
+    let first = ir.pc()
+    for i in head..<subject_limit:
+        column.write(moved, i, ir.pc())
+        copy_step(i)
+        if stack.targeted(i):
+            stack.mark_target(ir.pc() - 1)
+        let ty = column.read(copy_types, i)
+        if column.read(copy_ends, i) != 0 && ty != 3:
+            filled = stack.height(i + 1)
+            put(0, copy_type_after(i), -OWN_COPY)
+        if ty == 3:
+            filled = stack.height(i + 1)
+            put(ir.STRING_COPY, 3, 0)
+        else if ty != 0:
+            filled = stack.height(i + 1)
+            own_texts(i, ty)
+    column.write(moved, subject_limit, ir.pc())
+    ir.patch(first, base_frame)
+    if base_frame > 1048576:
+        return host.fail("stack arena limit")
+    relocate(first)
+    for i in head..<subject_limit:
+        ir.rewrite(i, 0, 0, 0)
+        stack.copy_height(i, i)
+    sym.bind(subject, first)
+    return first
+
+func copy_type_after(i: Int) -> Int
+uses io:
+    var at = i
+    while column.read(copy_types, at) == 0:
+        at += 1
+    return column.read(copy_types, at)
+
+// The type of a record that this operation copies out of a global together with its
+// Strings, or zero.
+func own_copy(copy: Int) -> Int:
+    var i = copy - 1
+    while ir.op(i) == 0 && ir.aux(i) != -OWN_COPY:
+        i -= 1
+    if ir.op(i) == 0:
+        return ir.arg(i)
+    return 0
+
+// The address of the record is on the stack. An empty payload has no String.
+func own_texts(i: Int, ty: Int) -> Int
+uses io:
+    let words = sym.returned(ty)
+    if ir.op(i) != ir.COPY:
+        base_frame += words * 8
+        put(ir.COPY, -base_frame, words)
+    base_frame += 8
+    let base = -base_frame
+    put(ir.SAVE, base, 0)
+    for word in 0..<words:
+        if !flat(leaf(ty, word, 0)):
+            continue
+        put(ir.LOCAL, base, 0)
+        put(ir.FIELD, word, 0)
+        let empty = put(ir.FALSE, 0, 0)
+        if leaf(ty, word, 0) == 3:
+            put(ir.LOCAL, base, 0)
+            put(ir.LOCAL, base, 0)
+            put(ir.FIELD, word, 0)
+            put(ir.STRING_COPY, 3, 0)
+            put(ir.SETFIELD, word, 0)
+        else:
+            share_slice(base, word)
+        land(empty)
+    return put(ir.LOCAL, base, 0)
+
+// Everybody sees the changes of a slice, so the name gets a share of the same block. A
+// block that cannot have one is not on the heap and has no release.
+func share_slice(base: Int, word: Int) -> Int
+uses io:
+    base_frame += 8
+    let shared = -base_frame
+    put(ir.LOCAL, base, 0)
+    put(ir.FIELD, word, 0)
+    put(ir.COLLECTION, ir.RETAIN, 1)
+    put(ir.SAVE, shared, 0)
+    put(ir.LOCAL, shared, 0)
+    let missing = put(ir.FALSE, 0, 0)
+    put(ir.LOCAL, base, 0)
+    put(ir.LOCAL, shared, 0)
+    put(ir.SETFIELD, word, 0)
+    return land(missing)

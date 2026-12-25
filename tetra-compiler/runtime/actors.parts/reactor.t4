@@ -78,7 +78,7 @@ uses io, runtime:
     init()
     var live = 0
     for i in 0..<extent:
-        if states[i] != 0 && states[i] != EXITED:
+        if get(i, STATE) != 0 && get(i, STATE) != EXITED:
             live += 1
     return live
 

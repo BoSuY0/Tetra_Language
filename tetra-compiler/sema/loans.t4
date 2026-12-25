@@ -200,7 +200,7 @@ pub func path_to(t: Int, stop: Int) -> Bool:
     if lex.kind(t) != 1 || lex.eq(t, "true") || lex.eq(t, "false"):
         return false
     var p = t + 1
-    while p + 1 < stop && lex.eq(p, ".") && lex.kind(p + 1) == 1:
+    while p + 1 < stop && lex.member(p):
         p += 2
     return p == stop
 
@@ -231,6 +231,8 @@ func region(id: Int, t: Int, mode: Int, first: Int, begin: Int, end: Int) -> Int
 uses io:
     if id == 0 || mode == 0:
         return id
+    if mode > 1:
+        cleanup.disturb(id)
     var i: Int = 0
     while i < depth:
         if entries[i] == id && starts[i] < end && begin < ends[i]:

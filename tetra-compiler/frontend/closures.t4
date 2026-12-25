@@ -7,6 +7,7 @@ import frontend.catalog as catalog
 import frontend.contextual as contextual
 import frontend.lexer as lex
 import frontend.quoted as quoted
+import ir.cleanup as cleanup
 import ir.code as ir
 import ir.members as members
 import ir.outcome as outcome
@@ -263,7 +264,11 @@ uses io:
                 "' cannot escape via function capture")
         sym.pass(record, field, 1)
         views.borrow_capture(outer)
-        return ir.emit(ir.LOCAL, sym.value(outer), 0)
+        ir.emit(ir.LOCAL, sym.value(outer), 0)
+        if sym.inout_binding(outer) && (ty == 3 || members.by_cell(ty)):
+            // The parameter has the address of the variable of the caller.
+            ir.emit(ir.DEREF, 0, 0)
+        return ir.pc() - 1
     let resource = sym.slice(ty) || views.owns_text(outer) || views.environment(outer) ||
         sym.record(ty) && sym.carries_view(ty, 0)
     if resource && gen.destroys(ty):
@@ -284,6 +289,19 @@ uses io:
         moved = true
         sym.pass(record, field, 3)
         ir.emit(ir.LOCAL, sym.value(outer), 0)
+        if members.counts(ty):
+            members.moves(members.moved(outer))
+            let kept = members.keep_payloads(outer, members.CALLEE, false) ||
+                members.keep_lent_parts(outer)
+            members.own_callbacks(ty, 0)
+            if kept:
+                // Names for its parts live on, so the value keeps its own shares.
+                loans.take(outer, sym.token(outer), 3, loans.mark())
+                return cleanup.arm(outer, 1)
+        else if members.capture_payload(outer, ty) != 0 && places.guard_slot(outer) != 0:
+            // The closure has its own share, so the guard keeps the one of the name.
+            loans.take(outer, sym.token(outer), 3, loans.mark())
+            return cleanup.arm(outer, 1)
         // Reading a projection in the body transfers the complete binding.
         return loans.take(outer, sym.token(outer), 3, loans.mark())
     views.lend(outer, 0)

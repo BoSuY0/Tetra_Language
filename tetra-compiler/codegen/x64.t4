@@ -52,6 +52,7 @@ import codegen.collections as collections
 import link.fixups as links
 import link.actor_provider as provider
 import link.dwarf as dwarf
+import link.dynamic as dynamic
 import link.image as bin
 import link.objects as objects
 import link.tobj as tobj
@@ -1377,7 +1378,9 @@ uses io:
             rel.export_reject_imports()
             elf32.header(memory)
         else:
+            memory = dynamic.inherit(memory)
             elf.header(memory)
+            sysv.keep_environment()
             sparse_storage()
             if provider.active():
                 shadow.enable()

@@ -1,5 +1,5 @@
-# A String or a record names storage of its owner until it is copied. The compiler refuses a
-# use after the owner has ended, and accepts moves, program text and views that end before it.
+# A name of a String or of a part of a value has a share of its storage, which lasts until the
+# last owner ends. The compiler refuses only a use of the value that has moved or ended itself.
 ( common
 : main.t4
 + struct User:
@@ -39,12 +39,20 @@ $ tetra run -O2 main.t4
 $ tetra run -O3 main.t4
 "
 )
+( ends STATUS
+$ tetra run -O0 main.t4
+? {STATUS}
+$ tetra run -O2 main.t4
+? {STATUS}
+$ tetra run -O3 main.t4
+? {STATUS}
+)
 ( refuse TEXT
 $ tetra check main.t4
 ? 1
 ! {TEXT}
 )
-= a field, a result and a record end with their owner
+= a field, a result and a record outlive their first owner
 . common
 +
 + func nm(u: User) -> String:
@@ -58,7 +66,7 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse use after the storage of 'u' ended; use .copy()
+. run
 . common
 +
 + func wrap(s: String) -> User:
@@ -72,7 +80,7 @@ $ tetra check main.t4
 +     if bad(n.name):
 +         return 3
 +     return 0
-. refuse use after the storage of 't' ended; use .copy()
+. run
 . common
 +
 + extension User:
@@ -87,7 +95,7 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse use after the storage of 'u' ended; use .copy()
+. run
 . common
 +
 + func id<T>(v: T) -> T:
@@ -147,7 +155,7 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse use after the storage of 'w' ended; use .copy()
+. run
 . common
 +
 + struct Deep:
@@ -161,7 +169,7 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse use after the storage of 'd' ended; use .copy()
+. run
 . common
 +
 + func main() -> Int
@@ -173,8 +181,8 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse use after the storage of 'u' ended; use .copy()
-= a new value ends the views of the old one
+. run
+= a new value leaves the names of the old one alone
 . common
 +
 + func main() -> Int
@@ -185,7 +193,7 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse use after the storage of 'u' ended; use .copy()
+. run
 . common
 +
 + func main() -> Int
@@ -196,7 +204,7 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse use after the storage of 'u' ended; use .copy()
+. run
 . common
 +
 + func user() -> User
@@ -212,7 +220,7 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse use after the storage of 'w' ended; use .copy()
+. run
 . common
 +
 + func main() -> Int
@@ -285,7 +293,7 @@ $ tetra check main.t4
 +     if bad(a.name):
 +         return 3
 +     return 0
-. refuse use after the storage of 'a' ended; use .copy()
+. run
 = an owner that ends with its block
 . common
 +
@@ -298,7 +306,7 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse use after the storage of 'u' ended; use .copy()
+. run
 . common
 +
 + func main() -> Int
@@ -341,7 +349,7 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse the result names storage of 'u', which ends here; use .copy()
+. run
 . common
 +
 + func main() -> Int
@@ -354,7 +362,7 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse use after the storage of 'u' ended; use .copy()
+. run
 = elements of a collection and turns of a loop
 . common
 +
@@ -370,7 +378,7 @@ $ tetra check main.t4
 +     if bad(last):
 +         return 3
 +     return 0
-. refuse use after the storage of 'a' ended; use .copy()
+. run
 . common
 +
 + func get() -> String
@@ -387,7 +395,7 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse the result names storage of 'a', which ends here; use .copy()
+. run
 . common
 +
 + func main() -> Int
@@ -400,7 +408,7 @@ $ tetra check main.t4
 +         last = u.name
 +         u.name = "AAAAAAAAAAAAAAAAAAAA".copy()
 +     return 0
-. refuse use after the storage of 'u' ended; use .copy()
+. run
 . common
 +
 + func main() -> Int
@@ -413,7 +421,7 @@ $ tetra check main.t4
 +             return 3
 +         last = u.name
 +     return 0
-. refuse use after the storage of 'u' ended; use .copy()
+. run
 . common
 +
 + func main() -> Int
@@ -426,7 +434,7 @@ $ tetra check main.t4
 +             return 3
 +         last = u.name
 +     return 0
-. refuse use after the storage of 'u' ended; use .copy()
+. run
 = a closure and a defer that keep a view
 . common
 +
@@ -485,7 +493,7 @@ $ tetra check main.t4
 +         bad(n)
 +     drop(u)
 +     return 0
-. refuse use after the storage of 'u' ended; use .copy()
+. run
 = a call that stores a view in another argument
 . common
 +
@@ -501,7 +509,7 @@ $ tetra check main.t4
 +     if bad(u.name) || bad(t):
 +         return 3
 +     return 0
-. refuse the call stores the storage of 't' in an inout argument; use .copy()
+. run
 . common
 +
 + func set(u: inout String, s: String) -> Int
@@ -517,7 +525,7 @@ $ tetra check main.t4
 +     if bad(u):
 +         return 3
 +     return 0
-. refuse the call stores the storage of 't' in an inout argument; use .copy()
+. run
 . common
 +
 + func set(u: inout User, s: String) -> Int:
@@ -535,7 +543,7 @@ $ tetra check main.t4
 +     if bad(u.name) || bad(t):
 +         return 3
 +     return 0
-. refuse the call stores the storage of 't' in an inout argument; use .copy()
+. run
 . common
 +
 + func set(u: inout User, s: String) -> Int:
@@ -554,7 +562,7 @@ $ tetra check main.t4
 +     if bad(u.name):
 +         return 3
 +     return 0
-. refuse the call stores the storage of 't' in an inout argument; use .copy()
+. run
 . common
 +
 + extension User:
@@ -570,7 +578,7 @@ $ tetra check main.t4
 +     if bad(u.name) || bad(t):
 +         return 3
 +     return 0
-. refuse the call stores the storage of 't' in an inout argument; use .copy()
+. run
 . common
 +
 + func turn(a: inout User, b: inout User) -> Int
@@ -586,7 +594,7 @@ $ tetra check main.t4
 +     if bad(a.name):
 +         return 3
 +     return 0
-. refuse the call stores the storage of 'b' in an inout argument; use .copy()
+. run
 . common
 +
 + typealias Turn = fn(inout User, String) -> Int
@@ -604,7 +612,7 @@ $ tetra check main.t4
 +     if bad(a.name):
 +         return 3
 +     return 0
-. refuse the call stores the storage of 'b' in an inout argument; use .copy()
+. run
 . common
 +
 + func main() -> Int
@@ -1092,7 +1100,7 @@ $ tetra check main.t4
 +     if bad(w.name):
 +         return 3
 +     return n - 20
-. refuse use after the storage of 'v' ended; use .copy()
+. run
 . common
 +
 + func eat(s: consume String) -> Int:
@@ -1170,7 +1178,7 @@ $ tetra check main.t4
 +     let v = mk()
 +     last = v
 +     return eat(Kept(name: v, data: core.make_u8(4)))
-. refuse cannot consume borrowed storage; use .copy()
+. ends 24
 . common
 +
 + struct Kept:
@@ -1192,7 +1200,7 @@ $ tetra check main.t4
 +     let w = v
 +     last = w
 +     return eat(Kept(name: v, data: core.make_u8(4)))
-. refuse cannot consume borrowed storage; use .copy()
+. ends 24
 . common
 +
 + struct Kept:
@@ -1213,7 +1221,7 @@ $ tetra check main.t4
 +     let v = mk()
 +     record = User(name: v, age: v.len)
 +     return finish(v)
-. refuse cannot consume 'v': its storage belongs to another owner; use .copy()
+. ends 20
 . common
 +
 + struct Kept:
@@ -1239,7 +1247,7 @@ $ tetra check main.t4
 + uses alloc, mem:
 +     var k = mk()
 +     return put(k) + k.len
-. refuse cannot consume borrowed storage; use .copy()
+. ends 44
 . common
 +
 + struct Kept:
@@ -1338,7 +1346,7 @@ $ tetra check main.t4
 +     var list = core.collection_new<User>(2)
 +     list[0] = pass(User(name: mk(), age: 1))
 +     return list[0].name.len - 20
-. refuse the String can belong to an argument of the call; use .copy()
+. run
 . common
 +
 + func eat(u: consume User) -> Int:
@@ -1352,7 +1360,7 @@ $ tetra check main.t4
 +     let v = User(name: mk(), age: 1)
 +     let n = eat(pass(v))
 +     return n + v.name.len
-. refuse the String can belong to an argument of the call; use .copy()
+. ends 40
 = an array literal copies text that a callee hands back
 . common
 +

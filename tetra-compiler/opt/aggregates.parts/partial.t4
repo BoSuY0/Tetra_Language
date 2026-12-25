@@ -9,27 +9,42 @@ var results_by_word: ptr
 
 // The binding whose guard is written at this marker owns only a part of its
 // value. Take its releases of the other parts out of the program.
-func own_part(head: Int, marker: Int, last: Int) -> Bool
+func own_part(head: Int, first: Int, marker: Int, last: Int) -> Bool
 uses io:
     if members.taken_part(last):
         let origin = waited(head, last - 1)
-        return origin > head && owned_word(head, origin, ir.arg(last), 0)
-    if ir.op(marker - 1) != ir.SAVE || last != marker - 2 || ir.op(marker + 1) != ir.SAVE ||
-       stack.targeted(marker) || stack.targeted(marker + 1):
+        // A result has a share of its own of each closure.
+        let from = value_type(head, origin, 0)
+        return origin > head && (from != 0 && sym.callable(leaf(from, ir.arg(last), 0)) ||
+            owned_word(head, origin, ir.arg(last), 0))
+    let bound = ir.op(first - 1) == ir.SAVE && last == first - 2
+    if !bound && first == marker || ir.op(marker + 1) != ir.SAVE ||
+       stack.targeted(marker) && first == marker || stack.targeted(marker + 1):
         return false
-    let slot = ir.arg(marker - 1)
+    // The value gets a name, or takes the place of an old one that ends in between.
+    var slot = ir.arg(first - 1)
+    if !bound:
+        slot = ir.arg(last + 3)
+        if ir.op(last + 1) != ir.LOCAL || ir.arg(last + 1) != ir.arg(marker + 1) ||
+           ir.op(last + 2) != ir.FALSE || ir.op(last + 3) != ir.LOCAL:
+            return false
+    var names = 0
     let flag = ir.arg(marker + 1)
     let limit = end(head)
     for i in head + 1..<limit:
-        if ir.op(i) == ir.SAVE && i != marker - 1 && ir.arg(i) == slot:
-            return false
+        if ir.op(i) == ir.SAVE && ir.arg(i) == slot:
+            names += 1
+            if names > 1:
+                return false
         if ir.op(i) == ir.SAVE && i != marker + 1 && ir.arg(i) == flag &&
-           ir.aux(i) != ir.DISARM:
+           ir.aux(i) != ir.DISARM && !(ir.op(i - 1) == ir.IMM && ir.arg(i - 1) == 0) &&
+           ir.aux(i - 1) != ir.ADOPT_REST:
             return false
     let ty = value_type(head, last, 0)
     if ty == 0 || sym.returned(ty) > WORDS:
         return false
     var any = false
+    var closures0 = false
     for word in 0..<sym.returned(ty):
         word_owned[word] = true
         let item = leaf(ty, word, 0)
@@ -37,8 +52,122 @@ uses io:
             // A result has a share of its own of each closure.
             word_owned[word] = sym.callable(item) || owned_word(head, last, word, 0)
             any = any || word_owned[word]
-    return any && part_releases(head, limit, slot, flag, false) &&
+            closures0 = closures0 || sym.callable(item)
+    if first == marker && variants.tagged(ty) && !closures0:
+        // The hidden cells can hold every word of it.
+        return false
+    // Without any proof the hidden cells can still take the words over.
+    return (any || first != marker) && part_releases(head, limit, slot, flag, false) &&
         part_releases(head, limit, slot, flag, true)
+
+// A guard that is never up covers nothing. Without its releases the hidden cells see which
+// words of the record have no owner here.
+func drop_idle(head: Int, flag: Int) -> Int
+uses io:
+    for i in head + 1..<end(head):
+        if ir.op(i) == ir.SAVE && ir.arg(i) == flag &&
+           (ir.op(i - 1) != ir.IMM || ir.arg(i - 1) != 0 || ir.aux(i - 1) >= ir.ADOPT) ||
+           ir.op(i) == ir.REF && ir.arg(i) == flag:
+            return 0
+    for i in head + 1..<end(head):
+        if ir.op(i) != ir.LOCAL || ir.arg(i) != flag || ir.op(i + 1) != ir.FALSE:
+            continue
+        for k in i + 2..<ir.arg(i + 1) - 3:
+            if ir.op(k) == ir.LOCAL && ir.op(k + 1) == ir.FIELD && ir.arg(k + 1) >= 0 &&
+               ir.arg(k + 1) < WORDS && !word_owned[ir.arg(k + 1)] &&
+               release_end(k, ir.arg(i + 1)) == k + 4:
+                stack.remove(k, k + 4)
+    return flag
+
+func lent_part(i: Int) -> Bool:
+    return ir.op(i) == 0 && ir.aux(i) == -ir.LENT_PART
+
+// A field of a guarded record gets a flat slice that somebody else can own. The hidden
+// cells take such a word over from the guard.
+func leave_part(head: Int, i: Int) -> Int
+uses io:
+    let flag = ir.arg(i + 1)
+    let slot = ir.arg(i + 3)
+    var at = head + 1
+    while at < end(head):
+        if ir.op(at) == ir.LOCAL && ir.arg(at) == flag && ir.op(at + 1) == ir.FALSE:
+            for k in at + 2..<ir.arg(at + 1) - 3:
+                if ir.op(k) == ir.LOCAL && ir.arg(k) == slot && ir.op(k + 1) == ir.FIELD &&
+                   ir.op(k + 2) == ir.COLLECTION && ir.arg(k + 2) == ir.RETIRE &&
+                   in_part(i, ir.arg(k + 1)):
+                    leave_word(k, ir.arg(k + 1))
+        at += 1
+    return i
+
+// Without lists and closures the hidden cells can hold every word of the local that gets
+// its value here.
+func leave_whole(head: Int, i: Int, last: Int) -> Int
+uses io:
+    let ty = value_type(head, last, 0)
+    if ty == 0 || sym.returned(ty) > WORDS || !only_flat_words(ty):
+        return 0
+    var slot = ir.arg(i - 1)
+    if ir.op(i - 1) != ir.SAVE:
+        slot = ir.arg(last + 3)
+        if ir.op(last + 1) != ir.LOCAL || ir.arg(last + 1) != ir.arg(i + 1) ||
+           ir.op(last + 2) != ir.FALSE || ir.op(last + 3) != ir.LOCAL:
+            return 0
+    for word in 0..<sym.returned(ty):
+        word_owned[word] = false
+    if part_releases(head, end(head), slot, ir.arg(i + 1), false):
+        part_releases(head, end(head), slot, ir.arg(i + 1), true)
+    return slot
+
+func only_flat_words(ty: Int) -> Bool
+uses io:
+    for word in 0..<sym.returned(ty):
+        let item = leaf(ty, word, 0)
+        if members.leaves(item, 0) != 0 && item != 3 && !sym.flat_slice(item):
+            return false
+    return true
+
+func in_part(i: Int, word: Int) -> Bool:
+    let first = ir.arg(i) / 4096
+    return word >= first && word < first + (ir.arg(i) & 4095)
+
+// A hidden cell can take the place of this release.
+func leave_word(i: Int, word: Int) -> Int
+uses io:
+    stack.remove(i, i + 4)
+    ir.patch(i + 1, members.RESULT)
+    ir.patch(i + 2, -1 - word)
+    column.write(notes, i + 1, LOST)
+    return word
+
+// Whether the guard of this local does not cover the word.
+func left_word(head: Int, slot: Int, word: Int) -> Bool
+uses io:
+    for i in head + 1..<end(head):
+        if ir.op(i) == 0 && (lent_part(i) && ir.arg(i + 3) == slot && in_part(i, word) ||
+           ir.arg(i) == members.RESULT && column.read(notes, i) == LOST &&
+           ir.arg(i - 1) == slot && ir.arg(i + 1) == -1 - word):
+            return true
+    return false
+
+// Whether the local with this guard owns the word whenever its guard covers it.
+func guarded_word(head: Int, slot: Int, flag: Int, word: Int, depth: Int) -> Bool
+uses io:
+    if left_word(head, slot, word):
+        return false
+    var seen = false
+    for j in head + 2..<end(head):
+        if ir.op(j) != ir.SAVE || ir.arg(j) != flag || ir.aux(j) == ir.DISARM:
+            continue
+        if !installs(j, flag):
+            return false
+        seen = true
+        if ir.arg(j - 1) == 1 && ir.aux(j - 1) != ir.ADOPT:
+            continue
+        let from = adopted_value(head, j - 1)
+        if (ir.arg(j - 1) == 0 || foreign(head, from, true, depth + 1)) &&
+           !owned_word(head, from, word, depth + 1):
+            return false
+    return seen
 
 // The type of this word of a record, without any record around it.
 func leaf(ty: Int, word: Int, depth: Int) -> Int
@@ -55,7 +184,8 @@ uses io:
     return ty
 
 // Visit the releases under this guard. The first pass only looks at them.
-func part_releases(head: Int, limit: Int, slot: Int, flag: Int, erase: Bool) -> Bool:
+func part_releases(head: Int, limit: Int, slot: Int, flag: Int, erase: Bool) -> Bool
+uses io:
     var i = head + 1
     while i + 1 < limit:
         if ir.op(i) != ir.LOCAL || ir.arg(i) != flag || ir.op(i + 1) != ir.FALSE:
@@ -74,7 +204,10 @@ func part_releases(head: Int, limit: Int, slot: Int, flag: Int, erase: Bool) -> 
             if next == 0 || word < 0 || word >= WORDS:
                 return false
             if erase && !word_owned[word]:
-                stack.remove(i, next)
+                if next == i + 4:
+                    leave_word(i, word)
+                else:
+                    stack.remove(i, next)
             i = next
     return true
 
@@ -96,11 +229,13 @@ func read_slot(head: Int, last: Int) -> Int:
         return 0
     if ir.op(i) == ir.COPY:
         i -= 1
-    if ir.op(i) == ir.SAVE && ir.aux(i) == ir.DISARM && ir.op(i - 1) == ir.IMM &&
-       ir.arg(i - 1) == 0 && !stack.targeted(i) && !stack.targeted(i - 1):
+    let from = i
+    while ir.op(i) == ir.SAVE && (ir.aux(i) == ir.DISARM || ir.aux(i) == ir.PART_FLAG) &&
+       ir.op(i - 1) == ir.IMM && ir.arg(i - 1) == 0 && !stack.targeted(i) &&
+       !stack.targeted(i - 1):
         i -= 2
-        if ir.op(i) == ir.COPY:
-            i -= 1
+    if i != from && ir.op(i) == ir.COPY:
+        i -= 1
     if i <= head || ir.op(i) != ir.LOCAL || ir.arg(i) >= 0:
         return 0
     return ir.arg(i)
@@ -113,8 +248,46 @@ func made_record(head: Int, last: Int) -> Int:
         return 0
     return i
 
+// A record that is taken out of an unnamed one.
+func taken_record(last: Int) -> Bool:
+    return ir.op(last) == ir.FIELD && ir.aux(last) > 0 && members.waiting(last - 1)
+
+// The type of the part of a record that this field reads, or zero.
+func part_at(ty: Int, last: Int, offset: Int, depth: Int) -> Int
+uses io:
+    if !sym.record(ty) || depth > 32:
+        return 0
+    if depth > 0 && offset == ir.arg(last) && sym.returned(ty) == ir.aux(last):
+        return ty
+    if sym.fixed(ty) || sym.overlay(ty - 32):
+        return 0
+    for i in 0..<sym.size(ty - 32):
+        let next = offset + sym.offset(ty - 32, i)
+        let found = part_at(sym.argtype(ty - 32, i), last, next, depth + 1)
+        if found != 0:
+            return found
+    return 0
+
+// The optional record that takes the value of a local on the way to a new owner, or zero.
+func wrapped_record(last: Int) -> Int
+uses io:
+    if given_guard(last) == 0:
+        return 0
+    var i = last
+    while ir.op(i) == ir.COPY || ir.op(i) == ir.SAVE && ir.op(i - 1) == ir.IMM:
+        if ir.op(i) == ir.SAVE:
+            i -= 1
+        i -= 1
+    if ir.op(i) != ir.RECORD || !variants.optional(ir.aux(i) + 32) || ir.op(i - 1) != ir.LOCAL:
+        return 0
+    return i
+
 func value_type(head: Int, last: Int, depth: Int) -> Int
 uses io:
+    if wrapped_record(last) != 0:
+        return ir.aux(wrapped_record(last)) + 32
+    if taken_record(last):
+        return part_at(value_type(head, waited(head, last - 1), depth + 1), last, 0, 0)
     let made = made_record(head, last)
     var ty = 0
     if made != 0 && ir.op(made) == ir.CALL:
@@ -126,7 +299,7 @@ uses io:
         for i in head + 1..<end(head):
             if ir.op(i) == ir.SAVE && ir.arg(i) == slot:
                 return value_type(head, i - 1, depth + 1)
-    if ty < 32 || !sym.record(ty) || variants.tagged(ty):
+    if ty < 32 || !sym.record(ty):
         return 0
     return ty
 
@@ -136,14 +309,26 @@ func owned_word(head: Int, last: Int, word: Int, depth: Int) -> Bool
 uses io:
     if depth > 8:
         return false
+    let wrapped = wrapped_record(last)
+    if wrapped != 0:
+        let origin = waited(head, wrapped - 1)
+        let first = word - sym.offset(ir.aux(wrapped), 1)
+        return origin > head && ir.op(origin) == ir.LOCAL && first >= 0 &&
+            guarded_word(head, ir.arg(origin), given_guard(last), first, depth)
+    if taken_record(last):
+        return owned_word(head, waited(head, last - 1), ir.arg(last) + word, depth + 1)
     let made = made_record(head, last)
     if made != 0 && ir.op(made) == ir.CALL:
         // The result of the function itself comes from its other returns.
         return ir.arg(made) == ir.aux(head) || !lends(ir.arg(made), true) ||
             result_word(ir.arg(made), word, depth)
+    if made != 0:
+        return built_word(head, made, word, depth)
     let slot = read_slot(head, last)
     if slot == 0:
         return false
+    if given_guard(last) != 0:
+        return guarded_word(head, slot, given_guard(last), word, depth)
     var seen = false
     for i in head + 1..<end(head):
         if ir.op(i) == ir.SAVE && ir.arg(i) == slot:
@@ -151,6 +336,20 @@ uses io:
                 return false
             seen = true
     return seen
+
+// The same for a new record. A field of it can be a local that gave its value away.
+func built_word(head: Int, made: Int, word: Int, depth: Int) -> Bool
+uses io:
+    let id = ir.aux(made)
+    let base = stack.height(made) - sym.size(id)
+    for field in 0..<sym.size(id):
+        let ty = sym.argtype(id, field)
+        let first = word - sym.offset(id, field)
+        if sym.record(ty) && first >= 0 && first < sym.returned(ty):
+            let from = input(made, base, field, head)
+            if from > head && given_guard(from) != 0:
+                return owned_word(head, from, first, depth + 1)
+    return fresh_word(head, made, word, 0)
 
 // Whether every result of this function owns the word.
 func result_word(id: Int, word: Int, depth: Int) -> Bool
@@ -264,7 +463,11 @@ uses io:
         return ir.aux(i + 3) == 2 && ir.arg(i + 3) == 0
     if projection(i, limit):
         return true
-    for k in i + 1..<limit:
+    var next = i + 1
+    if ir.op(next) == ir.RECORD && variants.tagged(ir.aux(next) + 32):
+        // The result is optional.
+        next += 1
+    for k in next..<limit:
         if ir.op(k) == ir.RET:
-            return ir.aux(k) == i + 1
+            return ir.aux(k) == next
     return false

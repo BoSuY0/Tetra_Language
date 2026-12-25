@@ -90,19 +90,23 @@ uses io:
     if !value && !lex.eq(t, "error"):
         return lex.error(t, "unknown task field")
     let saved = sym.reserve(8)
-    ir.emit(ir.CAST, 6, 0)
+    ir.emit(ir.CAST, 8, 0)
     ir.emit(ir.SAVE, saved, 0)
     ir.emit(ir.LOCAL, saved, 0)
-    ir.emit(ir.WIDE, -2, 0)
-    ir.emit(ir.BINARY, lex.span(host.append(">="), 2, 0), 6)
+    ir.emit(ir.WIDE, -2, -1)
+    ir.emit(ir.BINARY, lex.span(host.append(">="), 2, 0), 8)
     if value:
         let ok = ir.emit(ir.FALSE, 0, 0)
         ir.emit(ir.IMM, 0, 1)
         let done = ir.emit(ir.JUMP, 0, 0)
         ir.patch(ok, ir.pc())
         ir.emit(ir.LOCAL, saved, 0)
-        ir.emit(ir.IMM, 16, 1)
-        ir.emit(ir.BINARY, lex.span(host.append(">>"), 2, 0), 6)
+        // An external scheduler keeps its own counter in the upper half.
+        if host.has_provider():
+            ir.emit(ir.CAST, 6, 0)
+        ir.emit(ir.WIDE, 16, 0)
+        ir.emit(ir.BINARY, lex.span(host.append(">>"), 2, 0), 8)
+        ir.emit(ir.CAST, 1, 0)
         ir.patch(done, ir.pc())
     return 1
 

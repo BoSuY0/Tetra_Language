@@ -310,10 +310,14 @@ pub func callable(ty: Int) -> Bool:
 pub func typed_ticket(ty: Int) -> Bool:
     return ty > TICKET && ty < TICKET + 65568
 
+// The name of a task has 64 bits, also with 32-bit pointers.
+pub func task_ticket(ty: Int) -> Bool:
+    return ty == LEGACY_TASK || typed_ticket(ty)
+
 // An actor, a task or a code address. The runtime owns what it names.
 pub func identity(ty: Int) -> Bool:
-    return ty == ACTOR || ty == 327618 || ty == 327626 || ty == LEGACY_TASK ||
-        ty == TASK_GROUP || ty == FNPTR || typed_ticket(ty)
+    return ty == ACTOR || ty == 327618 || ty == 327626 || ty == TASK_GROUP ||
+        ty == FNPTR || task_ticket(ty)
 
 pub func pointer(ty: Int) -> Bool:
     if widths.address(ty):
@@ -408,7 +412,7 @@ pub func same_signature(a: Int, b: Int) -> Bool:
     return effect(a) & effect(b) == effect(b) && same_abi(a, b)
 
 pub func same_abi(a: Int, b: Int) -> Bool:
-    if size(a) != size(b) || typ(a) != typ(b) || returns_view[a] != returns_view[b]:
+    if size(a) != size(b) || typ(a) != typ(b) || borrowed_result(a) != borrowed_result(b):
         return false
     var i: Int = 0
     while i < size(a):
@@ -859,6 +863,15 @@ uses io:
         return lex.error(t, "imported mutable global requires a local wrapper")
     return id
 
+// The local or the declaration of this module with this name, or zero.
+pub func known(t: Int) -> Int:
+    var id = local_id(t)
+    if id == 0:
+        id = table[bucket(owners[active], t)]
+        if kind(id) == SELECTED:
+            id = values[id]
+    return id
+
 pub func lookup_from(caller: Int, unit: Int, t: Int) -> Int
 uses io:
     if lex.completing(t):
@@ -1057,7 +1070,8 @@ uses io:
     kinds[id] = category as u8
     visible[id] = visible[source]
     actions[id] = actions[source]
-    returns_view[id] = returns_view[source]
+    if borrowed_result(source):
+        returns_view[id] = 1u8
     margins[id] = margins[source]
     suspension[id] = suspension[source]
     budgets[id] = budgets[source]
@@ -1423,6 +1437,14 @@ uses io:
     dependents[slot0] = loans as u16
     return slot0
 
+pub func depends_on(id: Int, owner: Int) -> Bool:
+    var p = dependents[id - 65536] as Int
+    while p != 0:
+        if borrowed_slot[p] as Int == owner - 65536:
+            return true
+        p = next_loan[p] as Int
+    return false
+
 pub func aliases_storage(id: Int) -> Bool:
     return id > 65536 && dependents[id - 65536] != 0
 
@@ -1479,6 +1501,19 @@ pub func argname(id: Int, i: Int) -> Int:
 
 pub func field_index(id: Int, t: Int) -> Int:
     if kind(id) == OPAQUE:
+        return -1
+    if kind(id) == TUPLE:
+        // The elements have numbers for names.
+        var index = -1
+        for at in lex.begin(t)..<lex.end(t):
+            let digit = host.byte_at(at)
+            if digit < 48 || digit > 57 || index >= lengths[id]:
+                return -1
+            if index < 0:
+                index = 0
+            index = index * 10 + digit - 48
+        if index < lengths[id]:
+            return index
         return -1
     if vector(id + 32):
         if lex.eq(t, "x"):
@@ -1647,6 +1682,14 @@ pub func borrow_result(id: Int) -> Int:
 pub func borrowed_result(id: Int) -> Bool:
     return returns_view[id] != 0u8
 
+// What the ownership rules have found out about a borrowed result: 1 is nothing yet.
+pub func result_rule(id: Int) -> Int:
+    return returns_view[id] as Int
+
+pub func set_result_rule(id: Int, rule: Int) -> Int:
+    returns_view[id] = rule as u8
+    return rule
+
 // Borrowing the backing does not extend the life of a callee's local
 // descriptor. Give its length and data pointer a home in the caller.
 pub func view_result(id: Int) -> Bool:
@@ -1778,6 +1821,18 @@ uses io:
     frame += bytes + 7 & -8
     return -frame
 
+var exit_cell: Int
+var exit_bytes: Int
+
+// A function leaves only once, so all its results of one size can use the same bytes. Else a
+// function with many returns of a large record would need a large frame.
+pub func reserve_exit(bytes: Int) -> Int
+uses io:
+    if exit_cell == 0 || exit_bytes != bytes:
+        exit_cell = reserve(bytes)
+        exit_bytes = bytes
+    return exit_cell
+
 // Alternatives sharing a payload column need just one caller-owned header.
 // Saturate above the frame limit, including during a recursive lookup.
 pub func island_fields(ty: Int) -> Int:
@@ -1836,6 +1891,7 @@ uses io:
     loans = 0
     places.enter()
     frame = 0
+    exit_cell = 0
     active = id
     if host.debug():
         widths.local_enter(id)
@@ -1871,7 +1927,7 @@ uses io:
                 if mode(a, i) != mode(b, i):
                     return lex.ownership(t, "function signature mismatch: parameter ownership")
                 i += 1
-            if returns_view[a] != returns_view[b]:
+            if borrowed_result(a) != borrowed_result(b):
                 return lex.lifetime(t, "function signature mismatch: borrowed return")
             if same_abi(a, b) && effect(a) & effect(b) != effect(b):
                 return lex.effects(t, "function signature mismatch: incompatible effects")

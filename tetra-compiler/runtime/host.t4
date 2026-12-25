@@ -251,6 +251,12 @@ uses io:
 pub func linked(bit: Int) -> Bool:
     return libraries & bit != 0
 
+// Whether the calls of OpenSSL can stay in the program. An object, a library or a check does not
+// know what another link step adds.
+pub func tls_linked() -> Bool:
+    let partial = object() || native_object() || system_link() || sharedlib() || check_only()
+    return partial || custom_libraries || tsir() || libraries & 3 == 3
+
 pub func mesh() -> Bool:
     return topology != 0
 
@@ -484,9 +490,10 @@ pub func external_clock() -> Bool:
 pub func initial_elapsed_ns() -> i64:
     return clock_offset * 1000000i64
 
+// Without a build option only memory bounds the number of actors.
 pub func actor_slots() -> Int:
     if slot_limit == 0:
-        return 65536
+        return 2147483647
     return slot_limit
 
 pub func parallel_actors() -> Bool:
@@ -518,15 +525,10 @@ pub func actor_depth() -> Int:
     return mailbox_depth
 
 // Each message has 32 bytes of control data and eight 64-bit payload words.
-// Bound virtual capacity by what all receivers together can actually use.
 pub func actor_messages() -> Int:
-    var budget = mailbox_bytes
-    if budget == 0:
-        budget = 16777216
-    let count = budget / 96
-    if actor_slots() <= count / actor_depth():
-        return actor_slots() * actor_depth()
-    return count
+    if mailbox_bytes == 0:
+        return 2147483647
+    return mailbox_bytes / 96
 
 pub func file_total() -> Int:
     return file_count
@@ -2143,8 +2145,8 @@ uses io:
                     return fail("actor worker count must be 0 to 64")
                 worker_limit = bound
             else if limit_arg != 0:
-                if bound < 0 || bound > 65536:
-                    return fail("actor limit must be 1 to 65536 slots")
+                if bound < 0:
+                    return fail("actor limit must be a positive number of slots")
                 slot_limit = bound
             else if bytes_arg != 0:
                 if bound != 0 && (bound < 4096 || bound > 67108864):

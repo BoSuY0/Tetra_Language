@@ -13,6 +13,7 @@ import lib.core.crypto.poly1305 as poly
 import lib.core.crypto.random as random
 import lib.core.crypto.scalar25519 as scalar
 import lib.core.crypto.scratch as scratch
+import lib.core.crypto.sha1 as sha1
 import lib.core.econet.channel as channel
 import lib.core.econet.mesh as mesh
 import lib.core.http.client as pooled
@@ -249,7 +250,7 @@ uses alloc, capability, io, link, mem, runtime:
     if base64.encoded_length(32) != 44 || aes.BLOCK_BYTES != 16:
         return 1
     let word = ghash.Word(high: 0u64, low: 1u64)
-    if word.low != 1u64 || !scratch.valid(0usize, 0):
+    if word.low != 1u64 || !scratch.valid(0usize, 0) || sha1.DIGEST_BYTES != 20:
         return 2
     if point.WORK_BYTES < field.ELEMENT_BYTES:
         return 3

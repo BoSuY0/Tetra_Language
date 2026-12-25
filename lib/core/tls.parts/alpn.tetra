@@ -44,6 +44,8 @@ func select_h2(
 // handshake: a client which omits ALPN altogether does not invoke the selector.
 pub func enable_h2(ctx: inout Context) -> Bool
 uses link:
+    if !LINKED:
+        return false
     if ctx.status != 0:
         return false
     unsafe:
@@ -58,6 +60,8 @@ uses link:
 // OpenSSL copies the vector into the context. Its setter returns zero on success.
 pub func offer_protocols(ctx: inout Context, protocols: wire.View) -> Bool
 uses link:
+    if !LINKED:
+        return false
     if ctx.server || ctx.status != 0 || !wire.valid_view(protocols) ||
        protocols.len < 2 || protocols.len > 65533:
         return false
@@ -72,6 +76,8 @@ uses link:
 
 pub func negotiated_h2(stream: borrow Stream) -> Bool
 uses io, link:
+    if !LINKED:
+        return false
     if stream.status != 0 || stream.pending != 0:
         return false
     var data = wire.allocate(16)

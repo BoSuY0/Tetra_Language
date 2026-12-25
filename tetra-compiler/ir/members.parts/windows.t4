@@ -13,13 +13,14 @@ uses io:
     ir.emit(ir.COPY, sym.reserve(words * 8), words)
     let base = sym.reserve(8)
     ir.emit(ir.SAVE, base, 0)
-    copy_windows(base, ty, 0, t, false)
+    copy_windows(base, ty, 0, t, false, shares_parts(ty))
     ir.emit(ir.LOCAL, base, 0)
     leases.set(tree)
     return true
 
 // The columns of a sum carry the case. Such a value counts as a whole.
-func copy_windows(base: Int, ty: Int, offset: Int, t: Int, summed: Bool) -> Int
+func copy_windows(base: Int, ty: Int, offset: Int, t: Int, summed: Bool,
+    owned: Bool) -> Int
 uses io:
     let tree = leases.value()
     if sym.flat_slice(ty):
@@ -32,6 +33,9 @@ uses io:
         ir.emit(ir.LOCAL, base, 0)
         ir.emit(ir.FIELD, offset, 0)
         ir.emit(ir.SLICE_COPY, sym.stride(ty), 0)
+        if owned:
+            // The record already has a share of the slice that the copy replaces.
+            leave_fields(base, ty, offset, false)
         ir.emit(ir.SETFIELD, offset, 0)
         return ir.patch(empty, ir.pc())
     if !sym.record(ty) || sym.fixed(ty):
@@ -40,6 +44,7 @@ uses io:
     for i in 0..<sym.size(ty - 32):
         if !whole:
             leases.project(tree, i, t)
-        copy_windows(base, sym.argtype(ty - 32, i), offset + sym.offset(ty - 32, i), t, whole)
+        copy_windows(base, sym.argtype(ty - 32, i), offset + sym.offset(ty - 32, i), t, whole,
+            owned)
         leases.set(tree)
     return offset

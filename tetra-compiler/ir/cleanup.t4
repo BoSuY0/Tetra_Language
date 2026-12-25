@@ -15,6 +15,36 @@ var operands: [65536]Int
 var details: [65536]Int
 var depth: Int
 
+// The uses of the present expression that name a part of a local value. A later operand can
+// replace or end that value.
+var used_owner: [256]Int
+var used_at: [256]Int
+var uses_count: Int
+
+pub func watched() -> Int:
+    return uses_count
+
+pub func unwatch(before: Int) -> Int:
+    uses_count = before
+    return before
+
+pub func watch(id: Int, at: Int) -> Bool:
+    if uses_count >= 256:
+        return false
+    used_owner[uses_count] = id
+    used_at[uses_count] = at
+    uses_count += 1
+    return true
+
+// The value of this binding changes or goes away.
+pub func disturb(id: Int) -> Int:
+    for i in 0..<uses_count:
+        let at = used_at[i]
+        if used_owner[i] == id && at < ir.pc() && ir.op(at) == ir.IMM &&
+           ir.aux(at) == ir.HOLD_PART:
+            ir.patch(used_at[i], ir.HELD_FIRMLY)
+    return id
+
 // A transfer can be conditional. Keep the release decision on the
 // executing path, separate from the descriptor being passed to a callee.
 pub func arm(id: Int, live: Int) -> Int
@@ -47,30 +77,46 @@ uses io:
 // The lists of this binding belong to somebody else from now on.
 pub func forget_lists(id: Int) -> Int
 uses io:
+    if places.rest_flag(id) != 0:
+        arm_parts(places.rest_flag(id), 1, 0)
     return arm_parts(places.list_flags(id), places.flagged_lists(id), 0)
+
+// A drop ends the value in its place, so no value waits on the stack. A matched value
+// still has a payload without a share (2) and ends it later.
+var dropping: Int
+
+pub func drops(how: Int) -> Int:
+    dropping = how
+    return how
 
 pub func transfer(id: Int) -> Int
 uses io:
+    disturb(id)
     let base = places.payload_base(id)
-    if base != 0:
+    if base != 0 && dropping != 2:
         // The new owner takes every column. The matched value keeps none,
         // or its cleanup would release the payload once more.
         var words = 1
+        // An optional made from the value has columns of its own already.
+        let wrapped = ir.op(ir.pc() - 1) == ir.RECORD
         if sym.record(sym.typ(id)):
             words = sym.returned(sym.typ(id))
-            // An optional made from the value has columns of its own already.
-            if ir.op(ir.pc() - 1) != ir.RECORD:
+            if !wrapped && dropping == 0:
                 ir.emit(ir.COPY, sym.reserve(words * 8), words)
         for i in 0..<words:
             ir.emit(ir.LOCAL, base, ir.HANDOFF)
             ir.emit(ir.IMM, 0, 0)
             ir.emit(ir.SETFIELD, places.payload_field(id) + i, 0)
+        let ty = sym.typ(id)
+        if (ty == 3 || sym.flat_slice(ty)) && !wrapped && dropping == 0 &&
+           host.managed_memory() && !host.ilp32() && !host.tsir():
+            // Nobody owns the value until its next place takes it.
+            ir.emit(ir.COLLECTION, ir.GIVEN, 1)
     arm(id, 0)
     forget_lists(id)
     return arm_parts(places.part_flag(id), places.part_count(id), 0)
 
-// Clear the descriptors of slices and text at this place of a record. Its
-// closures have a share of their own on each side.
+// Clear the storage of a record at this place.
 pub func empty(base: Int, ty: Int, offset: Int) -> Int
 uses io:
     if sym.slice(ty) || ty == 3:

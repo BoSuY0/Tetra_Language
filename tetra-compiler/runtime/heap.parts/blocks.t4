@@ -9,7 +9,8 @@
 module runtime.heap
 
 const BLOCK: usize = 32usize
-const SHARES: usize = 4095usize
+// The highest count stays, and so does its block.
+const SHARES: usize = 4194303usize
 // Slots of kind one and all payloads above 3584 bytes have room for region links.
 const LINKS: usize = 64usize
 
@@ -19,9 +20,12 @@ const WIDE: usize = 2usize
 const OCCUPIED: usize = 3usize
 const EXPORTED: usize = 4usize
 const LENT: usize = 5usize
-// The program counts the owners of a closure while it runs. A count that is left
-// at the end of the process belongs to a global.
+// The program counts the owners of a value while it runs. A count that is left at the end
+// of the process belongs to a global. This flag marks a closure.
 const CLOSURE: usize = 8usize
+// The block holds the descriptor of a window. Its payload names the block that has the
+// elements, and the descriptor owns one share of it.
+const WINDOWED: usize = 9usize
 
 func flag(index: usize) -> usize:
     return ~(~0usize >> 1usize) >> index
@@ -240,6 +244,16 @@ uses mem:
     let extent = total - 16usize
     return bytes <= extent && start - data <= extent - bytes
 
+// The private words of the live block that has this byte, or zero.
+func around(at: usize) -> usize
+uses mem:
+    if !covers(at, at, 1usize):
+        return 0usize
+    let span = span_of(at)
+    if arena_span(span):
+        return arena_near(span, at) - BLOCK
+    return slot_data(span, slot_index(span, at - word(span, BASE))) - BLOCK
+
 // A shared pointer may refer to an interior word. Verify the whole range
 // against one live payload, excluding the allocator and descriptor headers.
 // An empty range can end one past a payload that fills its slot.
@@ -281,7 +295,7 @@ uses io, mem:
     if total != bytes + 16usize || has(state, LENT) || has(state, EXPORTED):
         return 0
     if state & SHARES != 0usize:
-        if change_state(at, state, state - 1usize):
+        if state & SHARES == SHARES || change_state(at, state, state - 1usize):
             return 1
         return 0
     let span = span_of(data)
@@ -373,6 +387,13 @@ uses io, mem:
             break
         if mark == 0usize:
             forget_owners(head)
+        else if state_of(head - BLOCK) & SHARES != 0usize:
+            // Something that outlives this scope has a share of the block.
+            unlink_member(head)
+            set(head - LINKS, 2isize, 0usize)
+            if dismiss(head, word(head - BLOCK, 0isize) - 16usize) == 0:
+                return 0
+            continue
         if !release_member(head) || region_head == head:
             return 0
     return 1
@@ -380,9 +401,9 @@ uses io, mem:
 func forget_owners(data: usize) -> Int
 uses mem:
     let state = state_of(data - BLOCK)
-    if has(state, CLOSURE):
-        return mark_state(data - BLOCK, state & ~SHARES)
-    return 0
+    if has(state, EXPORTED):
+        return 0
+    return mark_state(data - BLOCK, state & ~SHARES)
 
 // A thread that still runs at the end keeps its blocks and frees them without the
 // lock. None of them may be an owner outside of a region, shared, lent or exported.
@@ -390,8 +411,7 @@ func harmless(state: usize) -> Bool:
     if !has(state, OCCUPIED):
         return true
     if has(state, REGION) || has(state, INSIDE):
-        return (state & SHARES == 0usize || has(state, CLOSURE)) && !has(state, LENT) &&
-            !has(state, EXPORTED)
+        return !has(state, LENT) && !has(state, EXPORTED)
     return !has(state, CLAIMED)
 
 // Without nested scopes the process scope owns every region block. Such a block

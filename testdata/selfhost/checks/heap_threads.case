@@ -12,6 +12,10 @@ $ {FILE}
 . program heap_threads -O0
 . program heap_threads -O2
 . program heap_threads -O3
+= several threads end shares of the same blocks
+. program shared_parcels -O0
+. program shared_parcels -O2
+. program shared_parcels -O3
 = threads with blocks of their own do not wait for each other
 . program heap_scale -O2
 . program heap_scale -O3

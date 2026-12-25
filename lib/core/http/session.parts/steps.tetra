@@ -42,6 +42,8 @@ uses io, link:
 func advance_head(session: inout Session) -> Int
 uses io, link:
     let head = next_head(session)
+    if head.status == PENDING:
+        rest(session)
     if head.status == PENDING || head.status == AGAIN:
         return head.status
     if session.server || head.status != 0:
@@ -109,6 +111,7 @@ pub func queue_head(session: inout Session) -> Int:
     if session.phase != BUILDING || session.queued != 0:
         return STATE
     let length = enc.seal(session.output, session.outgoing)
+    wrote(session, length, length)
     if length <= 0:
         return fail(session, length)
     session.queued = length
@@ -130,6 +133,7 @@ pub func queue_response(session: inout Session, body: borrow wire.Buffer, size: 
         if !wire.copy(session.output, session.queued, body, 0, count):
             return msg.LIMIT
         session.queued += count
+        wrote(session, 0, session.queued)
         session.send_remaining -= count
     return count
 
@@ -169,6 +173,7 @@ pub func queue_body(session: inout Session, data: borrow wire.Buffer, at: Int, s
     else:
         session.send_remaining -= size
     session.queued = offset + size + trailer
+    wrote(session, 0, session.queued)
     return 0
 
 pub func flush_step(session: inout Session) -> Int

@@ -1,0 +1,101 @@
+// Two threads send parcels to two others. The sender keeps the storage of each parcel for the
+// next ones, so that several threads end shares of the same blocks.
+module shared_parcels
+
+import lib.core.sync.mpsc.scoped as mpsc
+
+struct Parcel:
+    mark: Int
+    words: []UInt8
+    name: String
+    more: String
+
+struct Exchange:
+    each: Int
+
+func word(n: Int) -> String
+uses alloc, mem:
+    if n & 1 == 0:
+        return "an even word " + "of the parcel"
+    return "an odd word " + "of the parcel"
+
+func words(n: Int) -> []UInt8
+uses alloc, mem:
+    var l = core.collection_new<UInt8>(3000)
+    for q in 0..<3000:
+        l[q] = 3u8
+    l[0] = (n & 1) as u8
+    return l
+
+func good(p: borrow Parcel) -> Bool:
+    return p.words.len == 3000 && p.words[0] as Int == p.mark & 1 && p.more.len == 25 &&
+        p.name.len == 26 - (p.mark & 1)
+
+func produce(sender: mpsc.Sender<Parcel>, count: Int) -> Int
+uses alloc, capability, io, mem:
+    var source = mpsc.staging<Parcel>()
+    var base = Parcel(mark: 0, words: words(0), name: word(0), more: word(1))
+    for i in 0..<count:
+        if i % 10 == 0:
+            base = Parcel(mark: i, words: words(i), name: word(i), more: word(1))
+        source[0] = Parcel(mark: base.mark, words: base.words, name: base.name, more: base.more)
+        if mpsc.send<Parcel>(sender, source) != 0:
+            return 2
+        if !good(base):
+            return 3
+    return 0
+
+func take(slot: inout []Parcel) -> Parcel
+uses alloc, mem:
+    let own = slot[0]
+    slot[0] = Parcel(mark: own.mark, words: own.words, name: own.name, more: own.more)
+    return own
+
+func collect(receiver: mpsc.Receiver<Parcel>) -> Int
+uses alloc, capability, io, mem:
+    var slot = mpsc.staging<Parcel>()
+    var n = 0
+    var last: Parcel? = none
+    while true:
+        let status = mpsc.receive<Parcel>(receiver, slot)
+        if status == mpsc.END:
+            return n
+        if status != 0 || !good(slot[0]):
+            return -1000000
+        let part = words(1)
+        last = take(slot)
+        core.__collection_drop_span_internal(slot, 0, 1)
+        if let x = last:
+            if !good(x) || part.len != 3000 || part[1] != 3u8:
+                return -2000000
+        n += 1
+    return n
+
+extension Exchange:
+    func run(self: borrow Exchange, scope: TaskScope, channel: mpsc.Channel<Parcel>) -> Int
+    uses alloc, capability, io, mem, tasks:
+        let c1 = core.start_thread(scope, collect(channel.receiver))
+        let c2 = core.start_thread(scope, collect(channel.receiver))
+        let p1 = core.start_thread(scope, produce(channel.sender, self.each))
+        let p2 = core.start_thread(scope, produce(channel.sender, self.each))
+        let r1 = core.join_thread(scope, p1)
+        let r2 = core.join_thread(scope, p2)
+        if r1.error + r2.error != 0:
+            return 20
+        if r1.value + r2.value != 0:
+            return 21
+        if mpsc.close_send<Parcel>(channel.receiver) != 0:
+            return 22
+        let a = core.join_thread(scope, c1)
+        let b = core.join_thread(scope, c2)
+        if a.value + b.value != self.each * 2:
+            return 23
+        return 0
+
+impl Exchange: mpsc.Runner:
+    type Channel = mpsc.Channel<Parcel>
+
+func main() -> Int
+uses alloc, capability, io, mem, tasks:
+    let job = Exchange(each: 40000)
+    return mpsc.with_channel<Parcel, Exchange>(16, job)

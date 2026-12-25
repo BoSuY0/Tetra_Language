@@ -1,0 +1,86 @@
+// A function with a borrowed result can give a copy of its parameter a part of its own. The
+// caller would only borrow that part, so nobody would end it. Each function that lends a
+// String or a counted value therefore gives its caller a share of it, like any other result.
+// The rule depends on the type alone, so it also holds for a call through a function value.
+module ir.members
+
+const UNKNOWN: Int = 1
+const LENDS: Int = 2
+const GIVES: Int = 3
+
+// Whether the caller of this function only borrows the result.
+pub func lends(id: Int) -> Bool
+uses io:
+    return sym.borrowed_result(id) && !gives(id)
+
+// The same for a function that has been called already.
+pub func lent_by(id: Int) -> Bool:
+    return sym.borrowed_result(id) && sym.result_rule(id) != GIVES
+
+func gives(id: Int) -> Bool
+uses io:
+    if id <= 0 || !sym.borrowed_result(id) || !counting():
+        return false
+    var rule = sym.result_rule(id)
+    if rule == UNKNOWN:
+        rule = LENDS
+        if shares_result(id):
+            rule = GIVES
+        sym.set_result_rule(id, rule)
+    return rule == GIVES
+
+func shares_result(id: Int) -> Bool
+uses io:
+    if sym.kind(id) == 18 || sym.kind(id) == sym.C_CALLBACK || sym.asynchronous(id):
+        return false
+    var ty = sym.typ(id)
+    if sym.record(ty) && sym.kind(ty - 32) == sym.OUTCOME:
+        ty = sym.argtype(ty - 32, 1)
+    return (ty == 3 || counts(ty)) && !gen.destroys(ty) && !sym.view_result(id)
+
+// Whether this function lends a slice that can be its own. The caller gets only the length and
+// the address of a slice, not the block to release, so nobody may end that block.
+func lends_new(id: Int) -> Bool
+uses io:
+    return id > 0 && sym.view_result(id) && renames(id)
+
+// Whether the body returns anything but a path that starts at a parameter.
+func renames(id: Int) -> Bool
+uses io:
+    var t = sym.body(id)
+    if t == 0:
+        return false
+    if lex.eq(t - 1, "="):
+        return !names_parameter(id, t)
+    while lex.kind(t) != 0 && lex.col(t) > sym.margin(id):
+        if lex.eq(t, "return") && !names_parameter(id, t + 1):
+            return true
+        t += 1
+    return false
+
+func names_parameter(id: Int, first: Int) -> Bool
+uses io:
+    var found = false
+    for i in 0..<sym.size(id):
+        found = found || lex.same(first, sym.argname(id, i))
+    var t = first + 1
+    while lex.kind(t) != 0 && lex.line(t) == lex.line(first) && !lex.eq(t, "}"):
+        if lex.eq(t, "(") && !lex.eq(t - 1, "borrow"):
+            return false
+        t += 1
+    return found
+
+// The caller owns the result of such a call. An island owns what it has made itself.
+pub func take_result(ty: Int) -> Int
+uses io:
+    if leases.region() != 0:
+        let cell = sym.reserve(8)
+        ir.emit(ir.SAVE, cell, 0)
+        ir.emit(ir.LOCAL, cell, 0)
+        return ty
+    if bare(ty):
+        // A borrowed result still needs to know its parameter.
+        if !sym.borrowed_result(sym.current()):
+            views.extract(ty)
+        give()
+    return ty

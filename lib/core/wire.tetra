@@ -46,8 +46,13 @@ const SEARCH: Int = 32
 // size that became free last and keeps its pages.
 const RINGS: Int = 0
 const RESTING: Int = 8
+// Free mappings for `lend`, one per word: the address, and the number of pages in its low bits.
+const SPARES: Int = 16
+const SPARE_COUNT: Int = 8
+// A free mapping keeps its pages. One with more used bytes goes back to Linux.
+const SPARE_BYTES: Int = 16384
 
-// The compiler replaces this null pointer by the address of 16 zeroed words. All threads
+// The compiler replaces this null pointer by the address of 24 zeroed words. All threads
 // share them, so they change only through swap or by a store that may get lost. If a compiler
 // leaves the pointer null, every buffer has a mapping of its own.
 const POOL: ptr = 0

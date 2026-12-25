@@ -27,6 +27,14 @@ $ tetra run -O2 main.t4
 $ tetra run -O3 main.t4
 "
 )
+( gives STATUS
+$ tetra run -O0 main.t4
+? {STATUS}
+$ tetra run -O2 main.t4
+? {STATUS}
+$ tetra run -O3 main.t4
+? {STATUS}
+)
 ( refuse TEXT
 $ tetra check main.t4
 ? 1
@@ -157,7 +165,7 @@ $ tetra check main.t4
 +     let n = renew(h)
 +     return n + h.call(0) - 4
 . run
-= a closure that the binding does not own
+= a call replaces a closure that another name has too
 . common
 +
 + func renew(f: inout Call, i: Int) -> Int
@@ -194,7 +202,7 @@ $ tetra check main.t4
 +     let f = bind(1)
 +     let n = work(f)
 +     return n + f(0) - 83
-. refuse the call can replace the closure of 'g', which this binding does not own
+. gives 0
 = a second owner of a closure
 . common
 +

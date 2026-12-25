@@ -1,0 +1,178 @@
+// A function can give a variable the old value of an inout slice and then a new one. Its own
+// releases cannot tell the two apart, but hidden cells can. In such a function the caller ends
+// the old value of the argument, as it does for a String. All functions that hand the argument
+// on to each other follow the same rule.
+module opt.aggregates
+
+// A union of parameters: the next member of the class plus one, or 0 for its root.
+var open_next: ptr
+var open_root: ptr
+const INDIRECT: Int = 524288
+// Three words for each slot: the last function that saved a value there, the number of
+// these values, and the last function that saved an old value there.
+var gained: ptr
+
+func open_class(key: Int) -> Int
+uses io:
+    var at = key
+    while column.read(open_next, at) != 0:
+        at = column.read(open_next, at) - 1
+    return at
+
+func link_arguments(a: Int, b: Int) -> Int
+uses io:
+    let from = open_class(a)
+    let to = open_class(b)
+    if from != to:
+        // The class of the indirect calls stays a root.
+        if from == INDIRECT:
+            column.write(open_next, to, from + 1)
+            return from
+        column.write(open_next, from, to + 1)
+    return to
+
+func lends_slice(id: Int, p: Int) -> Bool
+uses io:
+    return p >= 0 && p < sym.size(id) && sym.mode(id, p) == 2 &&
+        sym.flat_slice(sym.argtype(id, p))
+
+func lends_slices(id: Int) -> Bool
+uses io:
+    for p in 0..<sym.size(id):
+        if lends_slice(id, p):
+            return true
+    return false
+
+// Does the caller end the old value of this argument?
+func opened(id: Int, p: Int) -> Bool
+uses io:
+    let nil: ptr = 0
+    return open_root != nil && lends_slice(id, p) &&
+        column.read(open_root, open_class(sym.key(id, p))) != 0
+
+func opens(id: Int) -> Bool
+uses io:
+    for p in 0..<sym.size(id):
+        if opened(id, p):
+            return true
+    return false
+
+func inner_parameter(id: Int, offset: Int) -> Int:
+    let param = sym.parameter_base(id) - offset / 8
+    if offset <= 0 || param < 0 || param >= sym.size(id):
+        return -1
+    return param
+
+// The operation that puts this argument on the stack. The arguments after it can have loops
+// and branches, but they never take it off.
+func argument_source(head: Int, call: Int, depth: Int) -> Int:
+    var i = call - 1
+    while i > head:
+        if ir.op(i) != 0 && stack.height(i) < depth:
+            return i
+        i -= 1
+    return head
+
+// An argument that is the address of an inout slice of the caller.
+func link_call(head: Int, i: Int) -> Int
+uses io:
+    let from = ir.aux(head)
+    let id = ir.arg(i)
+    if id <= 0 || ir.aux(i) != sym.parameter_base(id) - 1 || !lends_slices(id):
+        return 0
+    let dynamic = ir.op(i) == ir.DYNAMIC
+    let base = stack.height(i) - ir.aux(i)
+    for p in 0..<sym.size(id):
+        if !lends_slice(id, p):
+            continue
+        var to = INDIRECT
+        if !dynamic:
+            to = sym.key(id, p)
+        let source = argument_source(head, i, base + p + 1)
+        if ir.op(source) == ir.LOCAL:
+            let q = inner_parameter(from, ir.arg(source))
+            if lends_slice(from, q):
+                link_arguments(sym.key(from, q), to)
+    return id
+
+// Whether the value that this instruction leaves can be the old value of an argument.
+func old_value(head: Int, last: Int) -> Bool
+uses io:
+    var i = last
+    while i > head && (ir.op(i) == 0 || ir.keeping(i) || ir.given(i)):
+        i -= 1
+    let id = ir.aux(head)
+    if ir.op(i) == ir.DEREF && ir.op(i - 1) == ir.LOCAL:
+        return lends_slice(id, inner_parameter(id, ir.arg(i - 1)))
+    if ir.op(i) == ir.LOCAL && ir.arg(i) < 0:
+        return column.read(gained, 2 - ir.arg(i) / 8 * 3) == head
+    if ir.op(i) != ir.CALL || ir.arg(i) <= 0 || !sym.flat_slice(sym.typ(ir.arg(i))):
+        return false
+    for p in 0..<sym.size(ir.arg(i)):
+        if sym.flat_slice(sym.argtype(ir.arg(i), p)):
+            return true
+    return false
+
+func gains_value(i: Int) -> Bool:
+    return ir.op(i) == ir.SAVE && ir.arg(i) < 0 && ir.arg(i) > -524288 &&
+        ir.aux(i) != ir.HANDOFF && ir.aux(i) != ir.DISARM
+
+// Whether a variable of this function has the old value of an argument and a new one.
+func renames_argument(head: Int, limit: Int) -> Bool
+uses io:
+    for i in head + 1..<limit:
+        if gains_value(i):
+            let row = 0 - ir.arg(i) / 8 * 3
+            if column.read(gained, row) != head:
+                column.write(gained, row, head)
+                column.write(gained, row + 1, 0)
+            column.write(gained, row + 1, column.read(gained, row + 1) + 1)
+    var again = true
+    while again:
+        again = false
+        for i in head + 1..<limit:
+            if !gains_value(i):
+                continue
+            let row = 0 - ir.arg(i) / 8 * 3
+            if column.read(gained, row + 2) == head || !old_value(head, i - 1):
+                continue
+            if column.read(gained, row + 1) > 1:
+                return true
+            column.write(gained, row + 2, head)
+            again = true
+    return false
+
+func open_arguments() -> Int
+uses io:
+    if !members.counting():
+        return 0
+    open_next = column.reserve(INDIRECT + 1)
+    gained = column.reserve(3 * 65536 + 3)
+    let marks = column.reserve(INDIRECT + 1)
+    var head = 0
+    var limit = 0
+    var count = 0
+    for i in 0..<ir.pc():
+        if i == limit:
+            limit = end(i)
+            head = i
+            let id = ir.aux(i)
+            if ir.op(i) == ir.ENTER && lends_slices(id) && renames_argument(head, limit):
+                for p in 0..<sym.size(id):
+                    if lends_slice(id, p):
+                        column.write(marks, sym.key(id, p), 1)
+                        count += 1
+        else if ir.op(i) == ir.CALL || ir.op(i) == ir.DYNAMIC:
+            link_call(head, i)
+        else if ir.op(i) == ir.FUNCTION && ir.arg(i) > 0:
+            for p in 0..<sym.size(ir.arg(i)):
+                if lends_slice(ir.arg(i), p):
+                    link_arguments(sym.key(ir.arg(i), p), INDIRECT)
+    gained = column.release(gained)
+    if count > 0:
+        open_root = column.reserve(INDIRECT + 1)
+        for key in 0..<INDIRECT:
+            if column.read(marks, key) != 0:
+                column.write(open_root, open_class(key), 1)
+    column.release(marks)
+    return count

@@ -2283,6 +2283,16 @@ this replay builds them. Both built programs exit with the expected status 42.
 1100 4963 5122
 ```
 
+### Decision tls-without-openssl
+
+These six programs reach lib.core.tls but the replay links no OpenSSL. They were refused for
+an unresolved C symbol. A build without `-l ssl` now leaves out the calls of OpenSSL, and
+every TLS context has the status UNAVAILABLE. The case book small_images checks this.
+
+```cases
+0100 3924 4981 5223 5224 5225 5247
+```
+
 ## Pinned verdicts
 
 These maps preserve the exact reference decisions and starting failures. Keys sort by ascending

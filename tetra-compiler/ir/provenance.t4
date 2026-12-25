@@ -367,8 +367,9 @@ uses io:
     if tag == ir.COLLECTION:
         let combined = pop(b, -1)
         if ir.slot_operation(a) / 16 == 5 || a == ir.CELL || a == ir.LIVE_CELL ||
-           a == ir.RETAIN || a == ir.INTERNAL_BYTES || a == ir.SHARE ||
-           a == ir.PIN || a == ir.PIN_MOVED || a == ir.HOLD:
+           a == ir.RETAIN || a == ir.KEEP || a == ir.KEEP_TEXT || a == ir.KEEP_LIST ||
+           a == ir.GIVEN || a == ir.INTERNAL_BYTES || a == ir.SHARE || a == ir.PIN ||
+           a == ir.PIN_MOVED || a == ir.HOLD:
             return push(combined)
         return push(0)
     if tag == ir.STRING_COPY && a == ir.CONCAT:

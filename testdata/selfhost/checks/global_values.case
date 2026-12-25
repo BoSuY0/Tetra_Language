@@ -8,6 +8,14 @@ $ tetra run -O2 main.t4
 $ tetra run -O3 main.t4
 "
 )
+( gives STATUS
+$ tetra run -O0 main.t4
+? {STATUS}
+$ tetra run -O2 main.t4
+? {STATUS}
+$ tetra run -O3 main.t4
+? {STATUS}
+)
 ( refuse TEXT
 $ tetra check main.t4
 ? 1
@@ -2124,7 +2132,7 @@ $ tetra check main.t4
 +         return r
 +     kept = mg(1)
 +     return story()
-. refuse use after the storage of 'kept' ended; use .copy()
+. gives 0
 = a loop goes over a list that its body replaces
 . globals
 + var kept: []String

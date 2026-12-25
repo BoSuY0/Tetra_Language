@@ -1,0 +1,142 @@
+// A function can put a new String into a record of its caller. The caller can own that
+// String and only borrow the lists beside it, so ask for the one word.
+module opt.aggregates
+
+const RENEWALS: Int = 256
+// These releases stay unless a name still reads the old String.
+var renewed: [256]Int
+var renewed_count: Int
+
+// Whether each record that this parameter names owns the String at this word.
+func incoming_word(head: Int, offset: Int, word: Int, depth: Int) -> Bool
+uses io:
+    let id = ir.aux(head)
+    let param = sym.parameter_base(id) - offset / 8
+    if depth > 8 || checking[id] != 0 || sym.asynchronous(id) ||
+       attrs.exported(id).len != 0 || param < 0 || param >= sym.size(id) ||
+       sym.mode(id, param) != 2 ||
+       leaf(sym.argtype(id, param), word, 0) != 3 ||
+       !record_uses(head, end(head), offset, depth, 0):
+        return false
+    checking[id] = 1u8
+    var seen = false
+    var origin = 0
+    for k in 0..<ir.pc():
+        if ir.op(k) == ir.ENTER:
+            origin = k
+        if ir.arg(k) != id:
+            continue
+        if ir.op(k) == ir.FUNCTION || ir.op(k) == ir.C_ENTRY || ir.op(k) == ir.THREAD:
+            seen = false
+            break
+        if ir.op(k) == ir.CALL:
+            let actual = input(k, stack.height(k) - ir.aux(k), param, origin)
+            seen = actual > origin && ir.op(actual) == ir.LOCAL &&
+                lent_word(origin, ir.arg(actual), word, depth + 1)
+            if !seen:
+                break
+    checking[id] = 0u8
+    return seen
+
+// A field of the local gets a new value. The language has asked for an owned String.
+func written(i: Int, limit: Int) -> Bool:
+    let base = stack.height(i) + 1
+    var at = i + 1
+    var skipped = 0
+    while at + 2 < limit && (at == skipped || !stack.targeted(at)) && stack.height(at) >= base:
+        if ir.op(at) == ir.LOCAL && ir.op(at + 1) == ir.FALSE && ir.arg(at + 1) > at &&
+           ir.op(at + 2) == ir.LOCAL && ir.arg(at + 2) == ir.arg(i):
+            // The guard ends the old value here.
+            at = ir.arg(at + 1)
+            skipped = at
+            continue
+        if ir.op(at) == ir.SETFIELD && stack.height(at) == base + 1:
+            return true
+        if stack.height(at) == base && ir.op(at) != ir.IMM && ir.op(at) != ir.LOCAL &&
+           ir.op(at) != ir.REF && ir.op(at) != ir.TEXT && ir.op(at) != ir.WIDE &&
+           ir.op(at) != ir.GLOBAL:
+            return false
+        at += 1
+    return false
+
+// The local gives its whole value away and is empty from here on.
+func handed_over(i: Int) -> Bool:
+    var at = i + 1
+    if ir.op(at) == ir.COPY:
+        at += 1
+    return ir.op(at) == ir.IMM && ir.arg(at) == 0 && ir.op(at + 1) == ir.SAVE &&
+        ir.aux(at + 1) == ir.DISARM && !stack.targeted(at) && !stack.targeted(at + 1)
+
+// Whether no other owner can come from a use of this local. Its own releases are no uses.
+func only_visited(head: Int, limit: Int, slot: Int, birth: Int, depth: Int) -> Bool
+uses io:
+    let ty = record_type(head, slot, birth)
+    for i in head + 1..<limit - 2:
+        if ir.arg(i) != slot || part_end(i):
+            continue
+        if ir.op(i) == ir.REF:
+            return false
+        if ir.op(i) == ir.LOCAL && !members.site(i + 2) &&
+           (ir.op(i + 1) != ir.FIELD || release_end(i, limit) == 0) &&
+           !independent(ty, i, limit) && !projection(i, limit) &&
+           !projected_loan(i, limit, depth) && !passed(i, limit, depth) &&
+           !written(i, limit) && !handed_over(i):
+            return false
+    return true
+
+func lent_word(head: Int, slot: Int, word: Int, depth: Int) -> Bool
+uses io:
+    if slot > 0:
+        return incoming_word(head, slot, word, depth)
+    let limit = end(head)
+    var birth = 0
+    for i in head + 1..<limit:
+        if ir.op(i) == ir.SAVE && ir.arg(i) == slot:
+            if birth != 0:
+                return false
+            birth = i
+    if birth == 0 || !only_visited(head, limit, slot, birth, depth):
+        return false
+    // Each guard that ends the String must know that the record owns it.
+    var seen = false
+    for i in birth..<limit:
+        if ir.op(i) != ir.LOCAL || ir.op(i + 1) != ir.FALSE || ir.arg(i + 1) <= i:
+            continue
+        for k in i + 2..<ir.arg(i + 1):
+            if ir.op(k) == ir.LOCAL && ir.arg(k) == slot && ir.op(k + 1) == ir.FIELD &&
+               ir.arg(k + 1) == word && ir.op(k + 2) == ir.COLLECTION:
+                if !guarded_word(head, slot, ir.arg(i), word, depth):
+                    return false
+                seen = true
+    return seen
+
+func replaced_text(head: Int, offset: Int, i: Int) -> Bool
+uses io:
+    if offset <= 0 || ir.arg(i) != members.REPLACE || renewed_count == RENEWALS ||
+       !incoming_word(head, offset, ir.arg(i - 1), 0):
+        return false
+    renewed[renewed_count] = i
+    renewed_count += 1
+    return true
+
+// Drop the releases whose old String a name still reads. The hidden cells can hold it.
+func settle_replaced() -> Int
+uses io:
+    if renewed_count == 0:
+        return 0
+    for pos in 0..<ir.pc():
+        if ir.op(pos) != ir.COLLECTION || tried_text(pos) || ir.arg(pos) & members.OMIT != 0:
+            continue
+        if members.site(pos) && ir.arg(pos) != members.CALLBACK_ERROR ||
+           ir.arg(pos) == members.TEXT_REPLACE:
+            writeback.kept_release(pos)
+    for k in 0..<renewed_count:
+        if !writeback.released_unread(renewed[k]):
+            ir.patch(renewed[k], ir.arg(renewed[k]) | members.OMIT)
+    return writeback.restart_releases()
+
+func tried_text(pos: Int) -> Bool:
+    for k in 0..<renewed_count:
+        if renewed[k] == pos:
+            return true
+    return false

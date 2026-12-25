@@ -162,6 +162,7 @@ memory only through the four ownership-bearing Memory source operations above.
 - Unsafe policy: conditional.
 - Required effects: `actors`.
 - Capability argument: actor runtime ownership must already be proven by the caller/runtime path.
+- Result: 0 for a reference that does not fit 32 bits, which can happen above 65,535 actors.
 
 ### `core.load_ptr` / `core.store_ptr`
 

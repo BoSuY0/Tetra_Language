@@ -18,7 +18,8 @@ import sema.symbols as sym
 var startup: Int
 
 func wide(ty: Int) -> Bool:
-    return ty == 5 || ty == 8 || ty == sym.ACTOR || ty == sym.F64
+    return ty == 5 || ty == 8 || ty == sym.ACTOR || ty == sym.F64 ||
+        sym.task_ticket(ty)
 
 func scalar(id: Int, ty: Int) -> Int
 uses io:

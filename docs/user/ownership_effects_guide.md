@@ -67,8 +67,9 @@ uses alloc, mem, io:
     return 0
 ```
 
-- **Strings and plain records.** The name keeps the old value. The program copies the record only if
-  something can replace it while the name is in use. The old Strings are not freed then.
+- **Strings and plain records.** The name keeps the old value. The program copies the record and its
+  Strings only if something can replace them while the name is in use. The old value is freed at the
+  replacement, and the copy when nothing reads it any more.
 - **Lists, buffers, destructors and root records.** Their storage ends with the replacement. The
   compiler refuses a later use of the old name, a call that can replace the global while an argument
   names its storage, and a global that a function gets as `inout` and also replaces by its name.
@@ -76,12 +77,33 @@ uses alloc, mem, io:
 - **Loops.** A loop keeps the list that it started with. Leave the loop with `break` or `return`
   after you replace that list.
 
-## Lists that a record can have on loan
+## Values with several owners
 
-A record can hold a new list on one path and a list of its caller on another. The program knows at
-run time which of its lists are its own, and releases only those. Such a record has no other owner:
-the compiler refuses to consume it, or to pass it as `inout` to a function that replaces the list,
-if the list can belong to somebody else. Use `.copy()` for the list then.
+On Linux x64, the Strings, lists and closures inside of a record, tuple, optional, enum or list can
+have more than one owner. The heap counts the owners of each of them.
+
+- **A new owner.** A name, a field, an element, a result, a capture or a global that gets such a
+  value has a share of every part. It copies nothing. A record can so hold a new list on one path
+  and a list of its caller on another, and still be consumed, stored or replaced.
+- **The end.** A part goes back to the heap with its last owner: at the end of a block, at a
+  replacement, at `drop`, or when an error leaves the function.
+- **A second name.** After `let k = h`, a new value for `h` does not touch the lists that `k` still
+  names. While a name for a part lives, `drop` leaves the value in memory until the end of its
+  block.
+- **A closure.** It takes a share of each String that it uses, so other names of the same String
+  stay valid, also in a loop.
+- **A callee with `inout`.** It can keep the old value of the argument, hand it on, or replace it
+  again. The caller frees the old value when nobody has it any more.
+- **A `borrow` result.** The caller gets a share of the String or of the value, so a function can
+  give a copy of its parameter new parts and lend that. A borrowed slice, like `borrow []u8`, has
+  no share: a slice that the function made itself stays in memory until the process ends. Return
+  such a slice without `borrow`.
+- **Values with a destructor.** They keep their single owner. A payload that you took from such a
+  value, or a String payload, ends with it: the compiler refuses to read the payload after the value
+  was moved or dropped. After `let z = x`, a payload of `x` with a destructor belongs to `z`. You
+  can still read it by its name, but you cannot move it.
+- **Other targets.** The 32-bit targets free a value only if the compiler can prove its owner. A
+  part that two owners could have stays in memory there until the process ends.
 
 ## Arenas
 

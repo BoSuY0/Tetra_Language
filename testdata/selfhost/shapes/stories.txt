@@ -1325,3 +1325,4272 @@ uses alloc, mem:
             held = k
         n += weigh(s.value) - want(held)
     return n
+
+= old_name_kept
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let k = v
+    v = make(i + 1)
+    stir()
+    return weigh(k) + weigh(v) - want(i) - want(i + 1)
+
+= old_record_kept
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Holder(value: make(i), tag: i)
+    let k = h
+    h = $S_Holder(value: make(i + 1), tag: i + 1)
+    stir()
+    return weigh(k.value) + weigh(h.value) - want(k.tag) - want(h.tag)
+
+= old_record_kept_in_a_loop
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Holder(value: make(i), tag: i)
+    var n = 0
+    for j in i + 1..<i + 4:
+        let k = h
+        h = $S_Holder(value: make(j), tag: j)
+        stir()
+        n += weigh(k.value) + weigh(h.value) - want(k.tag) - want(h.tag)
+    return n
+
+= old_field_kept
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Holder(value: make(i), tag: i)
+    let k = h.value
+    h.value = make(i + 1)
+    stir()
+    return weigh(k) + weigh(h.value) - want(i) - want(i + 1)
+
+= old_field_kept_and_record_replaced
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Holder(value: make(i), tag: i)
+    let k = h.value
+    h = $S_Holder(value: make(i + 1), tag: i + 1)
+    stir()
+    return weigh(k) + weigh(h.value) - want(i) - want(i + 1)
+
+= old_record_kept_and_field_replaced
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Holder(value: make(i), tag: i)
+    let k = h
+    h.value = make(i + 1)
+    stir()
+    return weigh(k.value) + weigh(h.value) - want(i) - want(i + 1)
+
+= old_record_kept_on_a_path
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Holder(value: make(i), tag: i)
+    var k = h
+    if i & 1 == 0:
+        k = $S_Holder(value: make(i + 1), tag: i + 1)
+    if i & 2 == 0:
+        h = $S_Holder(value: make(i + 2), tag: i + 2)
+    stir()
+    return weigh(k.value) + weigh(h.value) - want(k.tag) - want(h.tag)
+
+= old_record_kept_and_left_early
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S_part(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Holder(value: make(i), tag: i)
+    for j in 1..<4:
+        let k = h
+        if (i + j) & 3 == 0:
+            return weigh(k.value) - want(k.tag)
+        h = $S_Holder(value: make(i + j), tag: i + j)
+        stir()
+        if weigh(k.value) != want(k.tag):
+            return 100
+        if (i + j) & 3 == 1:
+            continue
+        if (i + j) & 7 == 6:
+            break
+    return weigh(h.value) - want(h.tag)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let n = $S_part(i)
+    stir()
+    return n
+
+= old_record_kept_and_thrown
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S_part(i: Int) -> Int throws Int
+uses alloc, mem:
+    var h = $S_Holder(value: make(i), tag: i)
+    let k = h
+    if i & 3 == 1:
+        throw 1
+    h = $S_Holder(value: make(i + 1), tag: i + 1)
+    stir()
+    if i & 3 == 2:
+        throw 2
+    return weigh(k.value) + weigh(h.value) - want(k.tag) - want(h.tag)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let n = catch $S_part(i):
+    case 1:
+        1 - (i & 3)
+    case _:
+        2 - (i & 3)
+    stir()
+    return n
+
+= old_record_returned
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S_part(i: Int) -> $S_Holder
+uses alloc, mem:
+    var h = $S_Holder(value: make(i), tag: i)
+    let k = h
+    h = $S_Holder(value: make(i + 1), tag: i + 1)
+    stir()
+    if weigh(h.value) != want(h.tag):
+        return h
+    return k
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let k = $S_part(i)
+    stir()
+    return weigh(k.value) - want(i)
+
+= global_replaced_beside_a_name
+var $S_kept: $T?
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_kept = make(i)
+    var n = 9
+    if let v = $S_kept:
+        $S_kept = make(i + 1)
+        stir()
+        n = weigh(v) - want(i)
+    if let w = $S_kept:
+        n += weigh(w) - want(i + 1)
+    return n
+
+= global_emptied_beside_a_name
+var $S_kept: $T?
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_kept = make(i)
+    if let v = $S_kept:
+        if i & 3 != 0:
+            $S_kept = none
+        stir()
+        if i & 1 == 0:
+            return weigh(v) - want(i)
+        stir()
+        return weigh(v) - want(i)
+    return 9
+
+= global_replaced_by_a_call
+var $S_kept: $T?
+
+func $S_next(i: Int) -> Int
+uses alloc, mem:
+    $S_kept = make(i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_next(i)
+    var n = 0
+    for k in 1..<4:
+        if let v = $S_kept:
+            $S_next(i + k)
+            stir()
+            n += weigh(v) - want(i + k - 1)
+        else:
+            return 9
+    return n
+
+= global_record_replaced_beside_a_name
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+var $S_kept: $S_Holder?
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_kept = $S_Holder(value: make(i), tag: i)
+    guard let v = $S_kept else:
+        return 9
+    $S_kept = $S_Holder(value: make(i + 1), tag: i + 1)
+    stir()
+    return weigh(v.value) - want(v.tag)
+
+= text_beside_a_lent_value
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i + 1) + "", value: make(i + 1))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var n = 0
+    for k in 0..<3:
+        let h = $S_name(v, i + k)
+        stir()
+        let mark = i + ((i + k) & 1) * (k + 1)
+        n += weigh(h.value) - want(mark)
+        n += text_mark(h.name) - want(i + k + ((i + k) & 1))
+    return n + weigh(v) - want(i)
+
+= text_beside_a_lent_value_here
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_part(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    let h = $S_Named(name: pick(i).copy(), value: v)
+    stir()
+    return weigh(h.value) - want(i) + text_mark(h.name) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_part(v, i)
+    stir()
+    return n + weigh(v) - want(i)
+
+= text_replaced_beside_a_lent_value
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_part(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Named(name: pick(i).copy(), value: v)
+    h.name = pick(i + 1).copy()
+    if i & 1 == 0:
+        h = $S_Named(name: pick(i + 2).copy(), value: make(i))
+    stir()
+    return weigh(h.value) - want(i) + text_mark(h.name) - want(i + 1 + ((i + 1) & 1))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_part(v, i)
+    stir()
+    return n + weigh(v) - want(i)
+
+= eight_values
+struct $S_Eight:
+    a: $T
+    b: $T
+    c: $T
+    d: $T
+    e: $T
+    f: $T
+    g: $T
+    h: $T
+
+func $S_weigh(v: borrow $S_Eight) -> Int
+uses alloc, mem:
+    return weigh(v.a) + weigh(v.b) + weigh(v.c) + weigh(v.d) +
+        weigh(v.e) + weigh(v.f) + weigh(v.g) + weigh(v.h)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = $S_Eight(a: make(i), b: make(i), c: make(i), d: make(i),
+        e: make(i), f: make(i), g: make(i), h: make(i))
+    v.h = make(i + 1)
+    stir()
+    let n = $S_weigh(v)
+    v = $S_Eight(a: make(i), b: make(i), c: make(i), d: make(i),
+        e: make(i), f: make(i), g: make(i), h: make(i))
+    return n + $S_weigh(v) - 15 * want(i) - want(i + 1)
+
+= eight_values_and_one_lent
+struct $S_Eight:
+    a: $T
+    b: $T
+    c: $T
+    d: $T
+    e: $T
+    f: $T
+    g: $T
+    h: $T
+
+func $S_weigh(v: borrow $S_Eight) -> Int
+uses alloc, mem:
+    return weigh(v.a) + weigh(v.b) + weigh(v.c) + weigh(v.d) +
+        weigh(v.e) + weigh(v.f) + weigh(v.g) + weigh(v.h)
+
+func $S_part(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var w = $S_Eight(a: make(i), b: make(i), c: make(i), d: v,
+        e: make(i), f: make(i), g: make(i), h: make(i))
+    if i & 1 == 0:
+        w = $S_Eight(a: make(i), b: make(i), c: make(i), d: make(i),
+            e: make(i), f: make(i), g: v, h: make(i))
+    stir()
+    if i & 2 == 0:
+        w.h = make(i)
+    return $S_weigh(w) - 8 * want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_part(v, i)
+    stir()
+    return n + weigh(v) - want(i)
+
+= old_record_kept_that_was_lent_or_made
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S_part(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Holder(value: v, tag: i)
+    if i & 1 == 0:
+        h = $S_Holder(value: make(i + 1), tag: i + 1)
+    let k = h
+    h = $S_Holder(value: make(i + 2), tag: i + 2)
+    stir()
+    if i & 6 == 0:
+        return weigh(k.value) - want(k.tag)
+    return weigh(k.value) + weigh(h.value) - want(k.tag) - want(h.tag)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_part(v, i)
+    stir()
+    return n + weigh(v) - want(i)
+
+= old_field_kept_that_was_lent_or_made
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S_part(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Holder(value: v, tag: i)
+    if i & 1 == 0:
+        h = $S_Holder(value: make(i + 1), tag: i + 1)
+    let tag = h.tag
+    let k = h.value
+    h = $S_Holder(value: make(i + 2), tag: i + 2)
+    stir()
+    return weigh(k) + weigh(h.value) - want(tag) - want(h.tag)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_part(v, i)
+    stir()
+    return n + weigh(v) - want(i)
+
+= old_records_kept_in_a_loop_that_were_lent_or_made
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S_part(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Holder(value: v, tag: i)
+    var n = 0
+    for j in i + 1..<i + 5:
+        let k = h
+        if j & 3 == 0:
+            h = $S_Holder(value: v, tag: i)
+        else:
+            h = $S_Holder(value: make(j), tag: j)
+        stir()
+        n += weigh(k.value) + weigh(h.value) - want(k.tag) - want(h.tag)
+        if (i + j) & 7 == 5:
+            break
+    return n
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_part(v, i)
+    stir()
+    return n + weigh(v) - want(i)
+
+= old_record_kept_on_a_path_that_was_lent_or_made
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S_part(v: inout $T, i: Int) -> Int throws Int
+uses alloc, mem:
+    var h = $S_Holder(value: v, tag: i)
+    if i & 1 == 0:
+        h = $S_Holder(value: make(i + 1), tag: i + 1)
+    var k = h
+    if i & 2 == 0:
+        k = $S_Holder(value: make(i + 2), tag: i + 2)
+    if i & 4 == 0:
+        h = $S_Holder(value: make(i + 3), tag: i + 3)
+    stir()
+    if i & 24 == 8:
+        throw weigh(k.value) - want(k.tag)
+    return weigh(k.value) + weigh(h.value) - want(k.tag) - want(h.tag)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = catch $S_part(v, i):
+    case _:
+        0
+    stir()
+    return n + weigh(v) - want(i)
+
+= global_returned_and_replaced
+var $S_kept: $T?
+
+func $S_current() -> $T?
+uses alloc, mem:
+    return $S_kept
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_kept = make(i)
+    let v = $S_current()
+    $S_kept = make(i + 1)
+    stir()
+    if let w = v:
+        return weigh(w) - want(i)
+    return 9
+
+= global_payload_returned
+var $S_kept: $T?
+
+func $S_current(i: Int) -> $T
+uses alloc, mem:
+    if let v = $S_kept:
+        return v
+    return make(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_kept = make(i)
+    let v = $S_current(i)
+    $S_kept = make(i + 1)
+    stir()
+    if i & 3 == 0:
+        $S_kept = none
+    let w = $S_current(i + 1)
+    return weigh(v) + weigh(w) - want(i) - want(i + 1)
+
+= global_name_in_a_record
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+var $S_kept: $T?
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_kept = make(i)
+    if let v = $S_kept:
+        let h = $S_Holder(value: v, tag: i)
+        $S_kept = make(i + 1)
+        stir()
+        return weigh(h.value) - want(h.tag)
+    return 9
+
+= global_name_of_a_variable
+var $S_kept: $T?
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var last: $T? = none
+    var n = 0
+    for j in i..<i + 4:
+        if let w = last:
+            n += weigh(w) - want(j - 1)
+        $S_kept = make(j)
+        last = $S_kept
+        if j & 3 == 2:
+            stir()
+    $S_kept = none
+    stir()
+    if let w = last:
+        return n + weigh(w) - want(i + 3)
+    return 9
+
+= global_read_and_not_replaced
+var $S_kept: $T?
+
+func $S_look(i: Int) -> Int
+uses alloc, mem:
+    if let v = $S_kept:
+        stir()
+        return weigh(v) - want(i)
+    return 9
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_kept = make(i)
+    let n = $S_look(i)
+    $S_kept = make(i + 1)
+    return n + $S_look(i + 1)
+
+= global_passed_to_its_writer
+var $S_kept: $T?
+
+func $S_next(v: borrow $T, i: Int) -> Int
+uses alloc, mem:
+    $S_kept = make(i + 1)
+    stir()
+    return weigh(v) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_kept = make(i)
+    if let v = $S_kept:
+        return $S_next(v, i)
+    return 9
+
+= text_beside_a_lent_value_of_a_variable
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S_part(v: inout $T, i: Int) -> Int throws Int
+uses alloc, mem:
+    var h = $S_name(v, i)
+    for k in 1..<4:
+        if weigh(h.value) != want(i + (k - 1) * ((i + k - 1) & 1)):
+            return 9
+        if (i + k) & 7 == 6:
+            throw 0
+        h = $S_name(v, i + k)
+        stir()
+        if (i + k) & 7 == 5:
+            break
+        if text_mark(h.name) != want(i + k):
+            return 8
+    h.name = pick(i + 2).copy()
+    stir()
+    return text_mark(h.name) - want(i + 2)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = catch $S_part(v, i):
+    case _:
+        0
+    stir()
+    return n + weigh(v) - want(i)
+
+= bytes_beside_a_lent_value
+struct $S_Named:
+    name: []u8
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    var name = core.make_u8(50)
+    name[7] = 7u8
+    if i & 1 == 0:
+        return $S_Named(name: name, value: v)
+    return $S_Named(name: name, value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let h = $S_name(v, i)
+    stir()
+    return weigh(h.value) - want(i) + h.name[7] as Int - 7 + weigh(v) - want(i)
+
+= text_beside_a_lent_value_moved
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let h = $S_name(v, i)
+    let k = h
+    stir()
+    return weigh(k.value) - want(i) + text_mark(k.name) - want(i) + weigh(v) - want(i)
+
+= text_beside_a_lent_value_unnamed
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = weigh($S_name(v, i).value) + text_mark($S_name(v, i + 1).name)
+    stir()
+    return n - want(i) - want(i + 1) + weigh(v) - want(i)
+
+= text_beside_a_lent_value_given_on
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S_next(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    let h = $S_name(v, i)
+    if i & 2 == 0:
+        return h
+    return $S_name(v, i + 1)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let h = $S_next(v, i)
+    stir()
+    return text_mark(h.name) - want(i + ((i & 2) / 2)) + weigh(v) - want(i)
+
+= text_beside_an_optional_lent_value
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named?
+uses alloc, mem:
+    if i & 3 == 3:
+        return none
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var n = 0
+    if let h = $S_name(v, i):
+        stir()
+        n = weigh(h.value) - want(i) + text_mark(h.name) - want(i)
+    let o = $S_name(v, i)
+    stir()
+    if let h = o:
+        n += text_mark(h.name) - want(i)
+    return n + weigh(v) - want(i)
+
+= old_record_kept_by_an_outer_variable
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S_part(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Holder(value: v, tag: i)
+    var k = h
+    var m = h
+    var n = 0
+    for j in i..<i + 6:
+        if j & 3 == 1:
+            m = h
+        k = h
+        h = $S_Holder(value: make(j), tag: j)
+        stir()
+        n += weigh(k.value) - want(k.tag) + weigh(m.value) - want(m.tag)
+        if (i + j) & 15 == 13:
+            return n
+    return n + weigh(h.value) - want(h.tag)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_part(v, i)
+    stir()
+    return n + weigh(v) - want(i)
+
+= old_record_kept_and_named_twice
+struct $S_Holder:
+    value: $T
+    tag: Int
+
+func $S_part(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Holder(value: v, tag: i)
+    if i & 1 == 0:
+        h = $S_Holder(value: make(i + 1), tag: i + 1)
+    let k = h
+    let m = $S_Holder(value: h.value, tag: h.tag)
+    var n = 0
+    for j in 0..<3:
+        let p = k
+        h = $S_Holder(value: make(i + j), tag: i + j)
+        stir()
+        n += weigh(p.value) - want(p.tag)
+    h = m
+    stir()
+    return n + weigh(k.value) - want(k.tag) + weigh(h.value) - want(h.tag)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_part(v, i)
+    stir()
+    return n + weigh(v) - want(i)
+
+= named_and_lent_then_moved
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var h = $S_Named(name: pick(i).copy(), value: make(i))
+    if i & 2 == 0:
+        h = $S_name(v, i)
+    let k = h
+    stir()
+    return weigh(k.value) - want(i) + text_mark(k.name) - want(i) + weigh(v) - want(i)
+
+= named_and_lent_whole
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S_weigh(h: borrow $S_Named) -> Int
+uses alloc, mem:
+    return weigh(h.value) + text_mark(h.name)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var n = 0
+    for k in 0..<3:
+        n += $S_weigh($S_name(v, i + 2 * k * (i & 1))) - 2 * want(i + 2 * k * (i & 1))
+        stir()
+    return n + weigh(v) - want(i)
+
+= named_and_lent_parts
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let p = $S_name(v, i).value
+    let t = $S_name(v, i + 1).name
+    stir()
+    return weigh(p) - want(i) + text_mark(t) - want(i + 1) + weigh(v) - want(i)
+
+= named_and_lent_throws
+struct $S_Named:
+    name: String
+    value: $T
+    more: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named throws Int
+uses alloc, mem:
+    if i & 7 == 6:
+        throw 3
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v, more: make(i))
+    return $S_Named(name: pick(i) + "", value: make(i), more: v)
+
+func $S_part(v: inout $T, i: Int, first: Int) -> Int throws Int
+uses alloc, mem:
+    var h = try $S_name(v, i & ~7)
+    var n = 0
+    for k in 1..<5:
+        stir()
+        let shift = k * 8
+        h = try $S_name(v, (i & 7) + shift)
+        if weigh(h.value) != want(first) && weigh(h.value) != want((i & 7) + shift):
+            return 1
+        if weigh(h.more) != want(first) && weigh(h.more) != want((i & 7) + shift):
+            return 2
+        if (i + k) & 15 == 9:
+            return 0
+        let m = try $S_name(v, (i & 7) + k)
+        n += text_mark(m.name) - want((i & 7) + k)
+        if (i + k) & 15 == 11:
+            throw 4
+    return n
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = catch $S_part(v, i, i):
+    case _:
+        0
+    stir()
+    return n + weigh(v) - want(i)
+
+= optional_and_lent_in_a_loop
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named?
+uses alloc, mem:
+    if i & 3 == 3:
+        return none
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S_part(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    var o = $S_name(v, i)
+    for k in 1..<6:
+        if let h = $S_name(v, i + k):
+            n += text_mark(h.name) - want(i + k)
+            if (i + k) & 7 == 5:
+                return n
+        else:
+            stir()
+        o = $S_name(v, i + k)
+        stir()
+        if let h = o:
+            n += text_mark(h.name) - want(i + k)
+            if (i + k) & 15 == 12:
+                break
+    return n
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_part(v, i)
+    stir()
+    return n + weigh(v) - want(i)
+
+= eight_values_in_a_loop
+struct $S_Eight:
+    a: $T
+    b: $T
+    c: $T
+    d: $T
+    e: $T
+    f: $T
+    g: $T
+    h: $T
+
+func $S_weigh(v: borrow $S_Eight) -> Int
+uses alloc, mem:
+    return weigh(v.a) + weigh(v.b) + weigh(v.c) + weigh(v.d) +
+        weigh(v.e) + weigh(v.f) + weigh(v.g) + weigh(v.h)
+
+func $S_part(v: inout $T, i: Int) -> Int throws Int
+uses alloc, mem:
+    var w = $S_Eight(a: make(i), b: make(i), c: make(i), d: v,
+        e: make(i), f: make(i), g: make(i), h: make(i))
+    for k in 0..<4:
+        let old = w
+        if (i + k) & 1 == 0:
+            w = $S_Eight(a: make(i), b: make(i), c: v, d: make(i),
+                e: make(i), f: make(i), g: v, h: make(i))
+        stir()
+        if $S_weigh(old) != 8 * want(i):
+            return 1
+        if (i + k) & 7 == 5:
+            throw 1
+        if (i + k) & 15 == 7:
+            return 0
+        w.b = make(i)
+    return $S_weigh(w) - 8 * want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = catch $S_part(v, i):
+    case _:
+        0
+    stir()
+    return n + weigh(v) - want(i)
+
+= field_lent_then_moved
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_part(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Named(name: pick(i).copy(), value: make(i))
+    if i & 2 == 0:
+        h.value = v
+    let k = h
+    stir()
+    return weigh(k.value) - want(i) + text_mark(k.name) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_part(v, i)
+    stir()
+    return n + weigh(v) - want(i)
+
+= lent_then_returned
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S_part(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    var h = $S_Named(name: pick(i).copy(), value: make(i))
+    if i & 2 == 0:
+        h = $S_name(v, i)
+    return h
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let k = $S_part(v, i)
+    stir()
+    return weigh(k.value) - want(i) + text_mark(k.name) - want(i) + weigh(v) - want(i)
+
+= lent_then_moved_to_a_variable
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var h = $S_Named(name: pick(i).copy(), value: make(i))
+    var k = $S_Named(name: pick(i).copy(), value: make(i))
+    if i & 2 == 0:
+        h = $S_name(v, i)
+    k = h
+    stir()
+    return weigh(k.value) - want(i) + text_mark(k.name) - want(i) + weigh(v) - want(i)
+
+= lent_value_then_moved
+struct $S_Holder:
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Holder
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Holder(value: v)
+    return $S_Holder(value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var h = $S_Holder(value: make(i))
+    if i & 2 == 0:
+        h = $S_name(v, i)
+    let k = h
+    stir()
+    return weigh(k.value) - want(i) + weigh(v) - want(i)
+
+= field_lent_and_kept
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_part(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Named(name: pick(i).copy(), value: make(i))
+    if i & 2 == 0:
+        h.value = v
+    stir()
+    return weigh(h.value) - want(i) + text_mark(h.name) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_part(v, i)
+    stir()
+    return n + weigh(v) - want(i)
+
+= lent_then_in_a_record
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+struct $S_Outer:
+    inner: $S_Named
+    tag: Int
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var h = $S_Named(name: pick(i).copy(), value: make(i))
+    if i & 2 == 0:
+        h = $S_name(v, i)
+    let k = $S_Outer(inner: h, tag: i)
+    stir()
+    return weigh(k.inner.value) - want(k.tag) + text_mark(k.inner.name) -
+        want(i) + weigh(v) - want(i)
+
+= lent_then_optional
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var h = $S_Named(name: pick(i).copy(), value: make(i))
+    if i & 2 == 0:
+        h = $S_name(v, i)
+    let k: $S_Named? = h
+    stir()
+    if let m = k:
+        return weigh(m.value) - want(i) + text_mark(m.name) - want(i) + weigh(v) - want(i)
+    return 1
+
+= lent_then_moved_twice
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var h = $S_Named(name: pick(i).copy(), value: make(i))
+    if i & 2 == 0:
+        h = $S_name(v, i)
+    let k = h
+    let m = k
+    stir()
+    h = $S_Named(name: pick(i).copy(), value: make(i))
+    return weigh(m.value) - want(i) + text_mark(m.name) -
+        want(i) + weigh(v) + weigh(h.value) - 2 * want(i)
+
+= lent_then_moved_in_a_branch
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var h = $S_Named(name: pick(i).copy(), value: make(i))
+    if i & 2 == 0:
+        h = $S_name(v, i)
+    if i & 4 == 0:
+        let k = h
+        stir()
+        return weigh(k.value) - want(i) + weigh(v) - want(i)
+    stir()
+    return weigh(h.value) - want(i) + text_mark(h.name) - want(i) + weigh(v) - want(i)
+
+= renewed_name
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_lend(v: $T, i: Int) -> $S_Named
+uses alloc, mem:
+    return $S_Named(name: pick(i).copy(), value: v)
+
+func $S_renew(h: inout $S_Named, i: Int) -> Int
+uses alloc, mem:
+    h.name = pick(i).copy()
+    return 0
+
+func $S_run(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var h = $S_lend(v, i)
+    $S_renew(h, i + 1)
+    stir()
+    return weigh(h.value) - want(i) + text_mark(h.name) - want(i + 1)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_run(v, i)
+    return n + weigh(v) - want(i)
+
+= renewed_name_read
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_lend(v: $T, i: Int) -> $S_Named
+uses alloc, mem:
+    return $S_Named(name: pick(i).copy(), value: v)
+
+func $S_renew(h: inout $S_Named, i: Int) -> Int
+uses alloc, mem:
+    h.name = pick(i).copy()
+    return 0
+
+func $S_run(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var h = $S_lend(v, i)
+    let old = h.name
+    $S_renew(h, i + 1)
+    stir()
+    return weigh(h.value) - want(i) + text_mark(old) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_run(v, i)
+    return n + weigh(v) - want(i)
+
+= renewed_name_twice
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_lend(v: $T, i: Int) -> $S_Named
+uses alloc, mem:
+    return $S_Named(name: pick(i).copy(), value: v)
+
+func $S_renew(h: inout $S_Named, i: Int) -> Int
+uses alloc, mem:
+    if i % 3 == 0:
+        return 0
+    h.name = pick(i).copy()
+    return 0
+
+func $S_again(h: inout $S_Named, i: Int) -> Int
+uses alloc, mem:
+    for k in 0..<3:
+        $S_renew(h, i + k)
+    return 0
+
+func $S_run(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var h = $S_lend(v, i)
+    if i % 2 == 0:
+        $S_again(h, i)
+    h.name = pick(i).copy()
+    $S_again(h, i)
+    stir()
+    if i % 5 == 1:
+        return weigh(h.value) - want(i)
+    $S_renew(h, i * 3 + 1)
+    return weigh(h.value) - want(i) + text_mark(h.name) - want(i * 3 + 1)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_run(v, i)
+    return n + weigh(v) - want(i)
+
+= renewed_name_of_two
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_lend(v: $T, i: Int) -> $S_Named
+uses alloc, mem:
+    return $S_Named(name: pick(i).copy(), value: v)
+
+func $S_make(i: Int) -> $S_Named
+uses alloc, mem:
+    return $S_Named(name: pick(i).copy(), value: make(i))
+
+func $S_renew(h: inout $S_Named, i: Int) -> Int
+uses alloc, mem:
+    h.name = pick(i).copy()
+    return 0
+
+func $S_run(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var h = $S_lend(v, i)
+    var g = $S_make(i)
+    $S_renew(h, i + 1)
+    $S_renew(g, i + 2)
+    let k = g
+    stir()
+    let n = weigh(h.value) - want(i) + text_mark(h.name) - want(i + 1)
+    return n + text_mark(k.name) - want(i + 2)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_run(v, i)
+    return n + weigh(v) - want(i)
+
+= argument_and_its_record_replaced
+struct $S_R:
+    value: $T
+    texts: []String
+
+func $S_fresh(i: Int) -> $S_R
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    l[0] = pick(i) + ""
+    return $S_R(value: make(i), texts: l)
+
+func $S_vsame(h: $T) -> $T:
+    return h
+
+func $S_whole(h: inout $S_R, k: Int) -> Int
+uses alloc, mem:
+    h = $S_fresh(k)
+    return 0
+
+func $S_judge(a: $T, z: Int, m: Int) -> Int
+uses alloc, mem:
+    return weigh(a) - want(m)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_fresh(i)
+    return $S_judge($S_vsame(x.value), $S_whole(x, i + 1), i)
+
+= call_result_with_a_share_into_inout
+func $S_p(x: inout $T, v: $T, c: Int) -> Int
+uses alloc, mem:
+    if c & 1 == 0:
+        x = v
+    return 0
+
+func $S_s(x: $T) -> $T
+uses alloc, mem:
+    return x
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    var v = make(i)
+    var w = make(i)
+    $S_p(v, $S_s(v), i)
+    stir()
+    return n + weigh(v) - want(i) + weigh(w) - want(i)
+
+= closure_replaced_in_a_loop
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_bind(i: Int) -> Call
+uses alloc, mem:
+    let h = $S_Named(name: pick(i) + "", value: make(i))
+    return fn(x: Int) -> Int uses alloc, mem:
+        return weigh(h.value) + text_mark(h.name) - 2 * want(i) + x
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var f = $S_bind(i)
+    var n = 0
+    for j in 0..<4:
+        n += f(0)
+        f = $S_bind(i + j)
+        stir()
+        n += f(0)
+        if j & 1 == 0:
+            f = $S_bind(i)
+    return n + f(0)
+
+= consumed_argument_dropped_beside_a_name_of_its_part
+struct $S_P:
+    a: $T
+    b: Int
+
+func $S_e(x: consume ($S_P, Int)) -> Int
+uses alloc, mem:
+    let x2 = x.0
+    drop(x)
+    let g = make(3)
+    return weigh(x2.a)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x1 = ($S_P(a: make(i), b: 1), 1)
+    return $S_e(x1) - want(i)
+
+= destructor_beside_shared_lists
+var $S_n: Int
+
+struct $S_D:
+    tag: Int
+
+extension $S_D:
+    func drop(self: inout $S_D) -> void:
+        $S_n += 1
+
+impl $S_D: Drop
+
+struct $S_R:
+    part: $S_D
+    items: []$T
+    value: $T
+
+func $S_make(i: Int) -> $S_R
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(i)
+    return $S_R(part: $S_D(tag: i), items: l, value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var g = $S_make(i)
+    stir()
+    var n = weigh(g.value) - want(i)
+    g = $S_make(i + 1)
+    let h = g
+    n += weigh(h.items[2]) - want(i + 1)
+    return n
+
+= dropped_in_a_loop_beside_a_name_of_its_part
+struct $S_P:
+    a: $T
+    b: Int
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    for k in 0..<3:
+        let x1 = ($S_P(a: make(i + k), b: 1), 1)
+        let x2 = x1.0
+        if k & 1 == 0:
+            drop(x1)
+        let g = make(i + 9)
+        n += weigh(x2.a) - want(i + k)
+    return n
+
+= dropped_value_beside_a_name_of_its_part
+struct $S_P:
+    a: $T
+    b: Int
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let x1 = ($S_P(a: make(i), b: 1), 1)
+    let x2 = x1.0
+    drop(x1)
+    return weigh(x2.a) - want(i)
+
+= early_return_beside_shared_names
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_find(h: $S_Named, i: Int) -> $S_Named?
+uses alloc, mem:
+    let value = h.value
+    for j in 0..<4:
+        let k = $S_Named(name: h.name, value: value)
+        if j == i & 3:
+            return k
+        if i & 7 == 6:
+            return none
+    return none
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let h = $S_Named(name: pick(i) + "", value: make(i))
+    var n = 0
+    if let k = $S_find(h, i):
+        stir()
+        n = weigh(k.value) + text_mark(k.name) - 2 * want(i)
+    guard let m = $S_find(h, i + 1) else:
+        return n + weigh(h.value) - want(i)
+    return n + weigh(m.value) - want(i) + weigh(h.value) - want(i)
+
+= element_kept_and_replaced
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var l = core.collection_new<$T>(2)
+    l[0] = make(i)
+    l[1] = make(i)
+    let t = l[0]
+    l[0] = make(i + 1)
+    stir()
+    return weigh(t) - want(i) + weigh(l[0]) - want(i + 1)
+
+= element_of_an_unnamed_list_after_an_error
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func $S_thr(k: Int) -> $T throws String
+uses alloc, mem:
+    if k & 1 == 0:
+        throw "x"
+    return make(k)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let y = catch $S_thr(i):
+    case _:
+        $S_list(i)[1]
+    stir()
+    return weigh(y) - want(i)
+
+= element_of_an_unnamed_list_as_a_fallback
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let o: $T? = none
+    let y = o ?? $S_list(i)[1]
+    stir()
+    return weigh(y) - want(i)
+
+= element_of_an_unnamed_list_as_an_option
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let y: $T? = $S_list(i)[1]
+    stir()
+    if let x = y:
+        return weigh(x) - want(i)
+    return 0
+
+= element_of_an_unnamed_list_assigned
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var y = make(i)
+    y = $S_list(i)[1]
+    stir()
+    return weigh(y) - want(i)
+
+= element_of_an_unnamed_list_consumed
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func $S_eat(v: consume $T) -> Int
+uses alloc, mem:
+    return weigh(v)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    return $S_eat($S_list(i)[1]) - want(i)
+
+= element_of_an_unnamed_list_in_a_field
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+struct $S_P:
+    v: $T
+    n: Int
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var y = $S_P(v: make(i), n: 1)
+    y.v = $S_list(i)[1]
+    stir()
+    return weigh(y.v) - want(i)
+
+= element_of_an_unnamed_list_in_a_list
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var y = $S_list(i)
+    y[0] = $S_list(i)[1]
+    stir()
+    return weigh(y[0]) - want(i)
+
+= element_of_an_unnamed_list_in_a_record
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+struct $S_P:
+    v: $T
+    n: Int
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let y = $S_P(v: $S_list(i)[1], n: 1)
+    stir()
+    return weigh(y.v) - want(i)
+
+= element_of_an_unnamed_list_in_an_arm
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let y = match i & 1:
+    case 0:
+        $S_list(i)[1]
+    case _:
+        make(i)
+    stir()
+    return weigh(y) - want(i)
+
+= element_of_an_unnamed_list_returned
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func $S_one(k: Int) -> $T
+uses alloc, mem:
+    return $S_list(k)[1]
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let y = $S_one(i)
+    stir()
+    return weigh(y) - want(i)
+
+= element_passed_by_value
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func $S_eat(v: $T) -> Int
+uses alloc, mem:
+    return weigh(v)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let x = $S_list(i)
+    let m = $S_eat(x[1])
+    stir()
+    return m - want(i)
+
+= element_through_a_generic_call
+struct $S_R:
+    value: $T
+    items: []$T
+
+func $S_gen<U>(v: consume U) -> U:
+    return v
+
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x1 = $S_R(value: make(i), items: $S_list(i))
+    var x2 = x1
+    let t = x2.items[1]
+    x2.items[1] = make(i)
+    x2.value = $S_gen(t)
+    return weigh(x2.value) - want(i)
+
+= fallback_is_a_part_of_a_payload
+struct $S_R:
+    v: $T
+    s: String
+
+func $S_m(i: Int) -> $S_R?
+uses alloc, mem:
+    return $S_R(v: make(i), s: pick(i) + "")
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    if let w = $S_m(i):
+        let z: $T? = none
+        let y = z ?? w.v
+        return weigh(y) - want(i)
+    return 7
+
+= field_passed_by_value
+struct $S_P:
+    v: $T
+    w: $T
+
+func $S_eat(v: $T) -> Int
+uses alloc, mem:
+    return weigh(v)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let x = $S_P(v: make(i), w: make(i))
+    let m = $S_eat(x.v)
+    stir()
+    return m - want(i)
+
+= forty_lists_replaced_beside_a_name
+struct $S_Many:
+    tag: Int
+    f0: []$T
+    f1: []$T
+    f2: []$T
+    f3: []$T
+    f4: []$T
+    f5: []$T
+    f6: []$T
+    f7: []$T
+    f8: []$T
+    f9: []$T
+    f10: []$T
+    f11: []$T
+    f12: []$T
+    f13: []$T
+    f14: []$T
+    f15: []$T
+    f16: []$T
+    f17: []$T
+    f18: []$T
+    f19: []$T
+    f20: []$T
+    f21: []$T
+    f22: []$T
+    f23: []$T
+    f24: []$T
+    f25: []$T
+    f26: []$T
+    f27: []$T
+    f28: []$T
+    f29: []$T
+    f30: []$T
+    f31: []$T
+    f32: []$T
+    f33: []$T
+    f34: []$T
+    f35: []$T
+    f36: []$T
+    f37: []$T
+    f38: []$T
+    f39: []$T
+
+func $S_list(i: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(1)
+    l[0] = make(i)
+    return l
+
+func $S_many(i: Int) -> $S_Many
+uses alloc, mem:
+    return $S_Many(tag: i,
+        f0: $S_list(i), f1: $S_list(i),
+        f2: $S_list(i), f3: $S_list(i),
+        f4: $S_list(i), f5: $S_list(i),
+        f6: $S_list(i), f7: $S_list(i),
+        f8: $S_list(i), f9: $S_list(i),
+        f10: $S_list(i), f11: $S_list(i),
+        f12: $S_list(i), f13: $S_list(i),
+        f14: $S_list(i), f15: $S_list(i),
+        f16: $S_list(i), f17: $S_list(i),
+        f18: $S_list(i), f19: $S_list(i),
+        f20: $S_list(i), f21: $S_list(i),
+        f22: $S_list(i), f23: $S_list(i),
+        f24: $S_list(i), f25: $S_list(i),
+        f26: $S_list(i), f27: $S_list(i),
+        f28: $S_list(i), f29: $S_list(i),
+        f30: $S_list(i), f31: $S_list(i),
+        f32: $S_list(i), f33: $S_list(i),
+        f34: $S_list(i), f35: $S_list(i),
+        f36: $S_list(i), f37: $S_list(i),
+        f38: $S_list(i), f39: $S_list(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_many(i)
+    var n = 0
+    for j in 0..<3:
+        let old = x
+        x = $S_many(i + j + 1)
+        x.f0 = $S_list(i)
+        stir()
+        n += weigh(old.f38[0]) - want(i + j) + weigh(old.f1[0]) - want(i + j)
+        n += weigh(x.f0[0]) - want(i)
+    return n + weigh(x.f39[0]) - want(i + 3) + weigh(x.f38[0]) - want(i + 3)
+
+= forty_values_moved_in_a_loop
+struct $S_Many:
+    tag: Int
+    f0: $T
+    f1: $T
+    f2: $T
+    f3: $T
+    f4: $T
+    f5: $T
+    f6: $T
+    f7: $T
+    f8: $T
+    f9: $T
+    f10: $T
+    f11: $T
+    f12: $T
+    f13: $T
+    f14: $T
+    f15: $T
+    f16: $T
+    f17: $T
+    f18: $T
+    f19: $T
+    f20: $T
+    f21: $T
+    f22: $T
+    f23: $T
+    f24: $T
+    f25: $T
+    f26: $T
+    f27: $T
+    f28: $T
+    f29: $T
+    f30: $T
+    f31: $T
+    f32: $T
+    f33: $T
+    f34: $T
+    f35: $T
+    f36: $T
+    f37: $T
+    f38: $T
+    f39: $T
+
+func $S_many(i: Int) -> $S_Many
+uses alloc, mem:
+    return $S_Many(tag: i,
+        f0: make(i), f1: make(i), f2: make(i), f3: make(i),
+        f4: make(i), f5: make(i), f6: make(i), f7: make(i),
+        f8: make(i), f9: make(i), f10: make(i), f11: make(i),
+        f12: make(i), f13: make(i), f14: make(i), f15: make(i),
+        f16: make(i), f17: make(i), f18: make(i), f19: make(i),
+        f20: make(i), f21: make(i), f22: make(i), f23: make(i),
+        f24: make(i), f25: make(i), f26: make(i), f27: make(i),
+        f28: make(i), f29: make(i), f30: make(i), f31: make(i),
+        f32: make(i), f33: make(i), f34: make(i), f35: make(i),
+        f36: make(i), f37: make(i), f38: make(i), f39: make(i))
+
+func $S_pass(x: consume $S_Many, i: Int) -> $S_Many
+uses alloc, mem:
+    var y = x
+    y.f7 = make(i)
+    return y
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_many(i)
+    for j in 0..<3:
+        x = $S_pass(x, i)
+        let old = x.f9
+        x.f9 = x.f8
+        x.f8 = old
+        stir()
+    return weigh(x.f7) + weigh(x.f8) + weigh(x.f39) - 3 * want(i)
+
+= global_lists_replaced_and_thrown
+struct $S_Held:
+    at: ptr
+    items: []$T
+    value: $T
+
+var $S_kept: $S_Held
+
+func $S_held(i: Int) -> $S_Held
+uses alloc, mem:
+    let nil: ptr = 0
+    var l = core.collection_new<$T>(2)
+    l[0] = make(i)
+    l[1] = make(i + 1)
+    return $S_Held(at: nil, items: l, value: make(i))
+
+func $S_renew(i: Int, k: Int) -> Int throws String
+uses alloc, mem:
+    let fresh = $S_held(i)
+    if k == 1:
+        throw pick(i) + ""
+    $S_kept = fresh
+    $S_kept.items = $S_held(i).items
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_kept = $S_held(i)
+    var n = 0
+    for j in 0..<3:
+        n += catch $S_renew(i + j, j):
+        case _:
+            0
+    return n + weigh($S_kept.items[0]) - want(i + 2)
+
+= global_record_with_a_pointer_replaced_in_a_loop
+struct $S_Held:
+    at: ptr
+    items: []$T
+    value: $T
+
+var $S_kept: $S_Held
+
+func $S_held(i: Int) -> $S_Held
+uses alloc, mem:
+    let nil: ptr = 0
+    var l = core.collection_new<$T>(2)
+    l[0] = make(i)
+    l[1] = make(i + 1)
+    return $S_Held(at: nil, items: l, value: make(i))
+
+func $S_take() -> $T:
+    return $S_kept.value
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_kept = $S_held(i)
+    var n = 0
+    for j in 0..<3:
+        let value = $S_take()
+        $S_kept = $S_held(i + j + 1)
+        stir()
+        n += weigh(value) - want(i + j) + weigh($S_kept.items[1]) - want(i + j + 2)
+    return n
+
+= inner_records_with_closures
+struct $S_H:
+    call: fn(Int) -> Int uses alloc, mem
+    n: Int
+
+struct $S_M:
+    v: $T
+    call: fn(Int) -> Int uses alloc, mem
+
+struct $S_O:
+    a: $S_H
+    b: $S_M
+    n: Int
+
+func $S_bind(i: Int) -> fn(Int) -> Int uses alloc, mem
+uses alloc, mem:
+    let k = make(i)
+    return fn(x: Int) -> Int uses alloc, mem:
+        return x + weigh(k)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let o = $S_O(a: $S_H(call: $S_bind(i), n: 1), b: $S_M(v: make(i), call: $S_bind(i)), n: 1)
+    let h = o.a
+    let m = o.b
+    var q = o.b
+    q = o.b
+    let both = (h, m)
+    stir()
+    let n = h.call(0) + m.call(0) + o.a.call(0) + weigh(m.v) + q.call(0) + weigh(q.v)
+    return n + both.0.call(0) + weigh(both.1.v) - 8 * want(i)
+
+= lent_record_of_a_generic_moved_in_a_loop
+struct $S_Named<U>:
+    value: U
+    inner: Box<U>
+
+func $S_name<U>(v: inout U, w: consume U, i: Int) -> $S_Named<U>
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named<U>(value: v, inner: Box<U>(tag: i, value: w))
+    return $S_Named<U>(value: w, inner: Box<U>(tag: i, value: v))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var h = $S_name<$T>(v, make(i), i)
+    var n = 0
+    for j in 0..<4:
+        let k = h
+        h = $S_name<$T>(v, make(i), i + j)
+        stir()
+        n += weigh(k.value) + weigh(k.inner.value) - 2 * want(i)
+    return n + weigh(h.value) + weigh(h.inner.value) - 2 * want(i)
+
+= lent_then_moved_in_a_loop
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var n = 0
+    var h = $S_Named(name: pick(i).copy(), value: make(i))
+    for j in 0..<4:
+        let k = h
+        stir()
+        n += weigh(k.value) - want(i) + text_mark(k.name) - want(i)
+        h = $S_name(v, i)
+    return n + weigh(h.value) - want(i) + weigh(v) - want(i)
+
+= lent_then_moved_in_a_loop_and_thrown
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int, k: Int) -> $S_Named throws String
+uses alloc, mem:
+    if k == 3:
+        throw pick(i) + ""
+    if k & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S_run(v: inout $T, i: Int) -> Int throws String
+uses alloc, mem:
+    var n = 0
+    var h = $S_Named(name: pick(i).copy(), value: make(i))
+    for j in 0..<6:
+        let k = h
+        h = try $S_name(v, i, j)
+        stir()
+        n += weigh(k.value) - want(i) + text_mark(h.name) - want(i)
+        if n != 0:
+            return n
+    return 1
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = catch $S_run(v, i):
+    case _:
+        0
+    return n + weigh(v) - want(i)
+
+= lent_then_moved_in_a_loop_with_exits
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_name(v: inout $T, i: Int) -> $S_Named
+uses alloc, mem:
+    if i & 1 == 0:
+        return $S_Named(name: pick(i).copy(), value: v)
+    return $S_Named(name: pick(i) + "", value: make(i))
+
+func $S_eat(h: consume $S_Named) -> Int
+uses alloc, mem:
+    return weigh(h.value) + text_mark(h.name)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var n = 0
+    var h = $S_Named(name: pick(i).copy(), value: make(i))
+    for j in 0..<6:
+        if j == 1:
+            h = $S_name(v, i)
+            continue
+        let k = h
+        h = $S_name(v, i)
+        n += $S_eat(k) - 2 * want(i)
+        if j == (i & 3) + 2:
+            break
+        if n < 0:
+            return n
+    return n + $S_eat(h) - 2 * want(i) + weigh(v) - want(i)
+
+= list_of_a_destructor_record_replaced
+var $S_n: Int
+
+struct $S_R:
+    value: $T
+    items: []$T
+
+extension $S_R:
+    func drop(self: inout $S_R) -> void:
+        $S_n += 1
+
+impl $S_R: Drop
+
+func $S_list(i: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(i)
+    return l
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var g = $S_R(value: make(i), items: $S_list(i))
+    g.items = $S_list(i + 1)
+    stir()
+    return weigh(g.items[1]) - want(i + 1)
+
+= matched_part_moved_out
+struct $S_R:
+    more: $T?
+    texts: []String
+
+func $S_fresh(i: Int) -> $S_R
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    return $S_R(more: make(i), texts: l)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_fresh(i)
+    var y = make(i + 1)
+    if let w = x.more:
+        y = w
+    return weigh(y) - want(i)
+
+= matched_part_moved_out_in_a_loop
+struct $S_R:
+    more: $T?
+    texts: []String
+
+func $S_fresh(i: Int) -> $S_R
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    return $S_R(more: make(i), texts: l)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var y = make(i + 1)
+    for j in 0..<3:
+        var x = $S_fresh(i)
+        if let w = x.more:
+            if j == 1:
+                y = w
+    return weigh(y) - want(i)
+
+= matched_record_dropped
+struct $S_R:
+    value: $T
+    more: $T?
+
+struct $S_Q:
+    r: $S_R?
+    texts: []String
+
+func $S_fresh(i: Int) -> $S_R
+uses alloc, mem:
+    return $S_R(value: make(i), more: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var q = $S_Q(r: $S_fresh(i), texts: core.collection_new<String>(2))
+    if let w = q.r:
+        drop(w)
+    return 0
+
+= matched_value_dropped_beside_its_payload
+struct $S_P:
+    a: $T?
+    b: Int
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let x1 = ($S_P(a: make(i), b: 1), 1)
+    if let y = x1.0.a:
+        drop(x1)
+        let g = make(i + 1)
+        return weigh(y) - want(i)
+    return 7
+
+= matched_value_in_a_tuple
+func $S_t(i: Int) -> ($T, Int)
+uses alloc, mem:
+    let r: $T? = make(i)
+    if let x = r:
+        return (x, 1)
+    return (make(i), 2)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let p = $S_t(i)
+    stir()
+    return weigh(p.0) - want(i)
+
+= name_in_an_optional_of_an_optional
+func $S_l(x: $T??, i: Int) -> Int
+uses alloc, mem:
+    if let y = x:
+        if let z = y:
+            return weigh(z) - want(i)
+    return 5
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let v = make(i)
+    let w: $T?? = v
+    stir()
+    return $S_l(w, i) + $S_l(v, i) + $S_l(make(i), i) + weigh(v) - want(i)
+
+= name_of_an_inout_value_that_was_replaced
+struct $S_G:
+    a: $T
+    c: []$T
+
+func $S_m(i: Int) -> $S_G
+uses alloc, mem:
+    var l = core.collection_new<$T>(2)
+    l[0] = make(i)
+    l[1] = make(i)
+    return $S_G(a: make(i), c: l)
+
+func $S_r(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    let old = v
+    let g = $S_m(i)
+    v = g.a
+    stir()
+    return weigh(old) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    return $S_r(v, i) + weigh(v) - want(i)
+
+= old_field_read_after_inout_was_replaced
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S_rename(h: inout $S_Named, v: $T, i: Int) -> $S_Named
+uses alloc, mem:
+    let old = h.name
+    let value = h.value
+    h.name = pick(i + 1) + ""
+    h.value = v
+    stir()
+    if i & 1 == 0:
+        return $S_Named(name: old, value: value)
+    h = $S_Named(name: pick(i + 1) + "", value: v)
+    return $S_Named(name: old, value: value)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_Named(name: pick(i) + "", value: make(i))
+    let v = make(i + 1)
+    let k = $S_rename(h, v, i)
+    stir()
+    var n = text_mark(k.name) - want(i) + weigh(k.value) - want(i)
+    n += text_mark(h.name) - want(i + 1) + weigh(h.value) - want(i + 1)
+    return n + weigh(v) - want(i + 1)
+
+= old_value_ended_by_a_call_of_itself
+func $S_q(x: inout $T, c: Int) -> Int
+uses alloc, mem:
+    x = make(c)
+    return 0
+
+func $S_h(x: inout $T, c: Int) -> Int
+uses alloc, mem:
+    if c == 0:
+        return 0
+    $S_h(x, c - 1)
+    if c & 1 == 1:
+        x = make(c)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    $S_q(v, i)
+    $S_h(v, 3)
+    var w = v
+    $S_q(w, i)
+    $S_h(w, 2)
+    return weigh(v) - want(3)
+
+= old_value_kept_by_the_callee_of_a_callee
+func $S_p(x: inout $T, v: $T, c: Int) -> Int
+uses alloc, mem:
+    if c & 1 == 0:
+        x = v
+    return 0
+
+func $S_r(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    let g = make(i + 1)
+    $S_p(v, g, i)
+    if i & 2 == 2:
+        return 0
+    v = make(i)
+    return 1
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_r(v, i)
+    return 0
+
+= one_callee_keeps_and_one_ends_the_old_value
+func $S_p(x: inout $T, v: $T, c: Int) -> Int
+uses alloc, mem:
+    if c & 1 == 0:
+        x = v
+    return 0
+
+func $S_q(x: inout $T, c: Int) -> Int
+uses alloc, mem:
+    x = make(c)
+    return 0
+
+func $S_r(v: inout $T, i: Int, k: $T) -> Int
+uses alloc, mem:
+    $S_q(v, i)
+    $S_p(v, k, i)
+    $S_q(v, i + 1)
+    return 1
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let k = make(i + 2)
+    let n = $S_r(v, i, k)
+    let m = weigh(v)
+    $S_q(v, i + 1)
+    return weigh(v) - m
+
+= one_of_two_arguments_returned
+func $S_c(x: $T, y: $T, c: Int) -> $T
+uses alloc, mem:
+    if c & 1 == 0:
+        return x
+    return y
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    var v = make(i)
+    var w = make(i)
+    v = $S_c(v, w, i)
+    stir()
+    return n + weigh(v) - want(i) + weigh(w) - want(i)
+
+= one_value_in_a_tuple_twice
+func $S_same(v: borrow $T) -> borrow $T:
+    return v
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let v = make(i)
+    let p = ($S_same(v), $S_same(v), 3)
+    let q = (3, $S_same(make(i)))
+    let o = (v, v)
+    stir()
+    return weigh(p.0) + weigh(p.1) + weigh(q.1) + weigh(o.0) + weigh(o.1) - 5 * want(i)
+
+= optional_argument_from_a_name
+func $S_lO(x: $T?, m: Int) -> Int
+uses alloc, mem:
+    if let y = x:
+        return weigh(y) - want(m)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var n = $S_lO(v, i)
+    v = make(i + 1)
+    return n
+
+= optional_argument_from_a_name_in_a_closure
+func $S_lO(x: $T?, m: Int) -> Int
+uses alloc, mem:
+    if let y = x:
+        return weigh(y) - want(m)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let f = fn(q: Int) -> Int uses alloc, mem:
+        return $S_lO(v, q)
+    return f(i)
+
+= optional_of_an_optional_in_places
+struct $S_P:
+    a: $T??
+    b: Int
+
+func $S_l(x: $T??, i: Int) -> Int
+uses alloc, mem:
+    if let y = x:
+        if let z = y:
+            return weigh(z) - want(i)
+    return 5
+
+func $S_m(x: $T, y: inout $T) -> $T??
+uses alloc, mem:
+    if weigh(x) == 0:
+        return y
+    return x
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let k = $S_P(a: v, b: 1)
+    var q: $T?? = none
+    q = v
+    let r = $S_m(v, v)
+    stir()
+    return $S_l(k.a, i) + $S_l(q, i) + $S_l(r, i) + weigh(v) - want(i)
+
+= optional_payload_or_a_new_value
+struct $S_B:
+    a: $T
+    n: Int
+
+func $S_o(i: Int) -> $T?
+uses alloc, mem:
+    if i & 1 == 0:
+        return make(i)
+    return none
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let x = $S_o(i)
+    let y = $S_B(a: x ?? make(i), n: 1)
+    stir()
+    if let z = x:
+        return weigh(z) - weigh(y.a)
+    return weigh(y.a) - want(i)
+
+= part_lent_or_made_and_assigned
+struct $S_R:
+    value: $T
+    texts: []String
+
+func $S_vsame(h: $T, k: Int) -> $T
+uses alloc, mem:
+    if k & 1 == 0:
+        return h
+    return make(k)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    var x1 = $S_R(value: make(i), texts: l)
+    var y = $S_R(value: $S_vsame(x1.value, i), texts: core.collection_new<String>(2))
+    x1.value = $S_vsame(y.value, i)
+    return weigh(x1.value) - want(i)
+
+= part_name_given_to_inout
+struct $S_R:
+    name: String
+    value: $T
+
+func $S_f(s: inout $T, i: Int) -> Int
+uses alloc, mem:
+    let x = $S_R(name: pick(i) + "", value: make(i))
+    let u = x.value
+    s = u
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var s = make(i + 1)
+    $S_f(s, i)
+    stir()
+    return weigh(s) - want(i)
+
+= part_name_moved_into_a_record
+struct $S_R:
+    name: String
+    value: $T
+
+func $S_f(i: Int) -> $S_R
+uses alloc, mem:
+    let x = $S_R(name: pick(i) + "", value: make(i))
+    let u = x.value
+    return $S_R(name: x.name, value: u)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let y = $S_f(i)
+    stir()
+    return weigh(y.value) - want(i) + text_mark(y.name) - want(i)
+
+= part_name_moved_to_a_global
+struct $S_R:
+    name: String
+    value: $T
+
+var $S_g: $T?
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    if i & 1 == 0:
+        let x = $S_R(name: pick(i) + "", value: make(i))
+        let u = x.value
+        $S_g = u
+    stir()
+    if i & 1 == 0:
+        if let g = $S_g:
+            return weigh(g) - want(i)
+    return 0
+
+= part_name_moved_to_an_outer_variable
+struct $S_R:
+    name: String
+    value: $T
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var t = make(i + 1)
+    if i & 1 == 0:
+        let x = $S_R(name: pick(i) + "", value: make(i + 1))
+        let u = x.value
+        t = u
+    stir()
+    return weigh(t) - want(i + 1)
+
+= part_of_a_payload_in_a_tuple
+struct $S_R:
+    v: $T
+    n: Int
+    s: String
+
+struct $S_Q:
+    w: $T
+    k: Int
+
+func $S_m(i: Int) -> $S_R?
+uses alloc, mem:
+    return $S_R(v: make(i), n: 1, s: pick(i) + "")
+
+func $S_e(x: consume $T) -> Int
+uses alloc, mem:
+    return weigh(x)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    guard let x = $S_m(i) else:
+        return 0
+    let y = (x.v, 1)
+    return weigh(y.0) - want(i)
+
+= part_of_a_payload_returned
+struct $S_R:
+    v: $T
+    n: Int
+    s: String
+
+struct $S_Q:
+    w: $T
+    k: Int
+
+func $S_m(i: Int) -> $S_R?
+uses alloc, mem:
+    return $S_R(v: make(i), n: 1, s: pick(i) + "")
+
+func $S_e(x: consume $T) -> Int
+uses alloc, mem:
+    return weigh(x)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    guard let x = $S_m(i) else:
+        return 0
+    return $S_e($S_Q(w: x.v, k: 1).w) - want(i)
+
+= part_of_a_record_through_a_call
+struct $S_R:
+    value: $T
+    texts: []String
+
+func $S_same(h: $S_R) -> $S_R:
+    return h
+
+func $S_fresh(i: Int) -> $S_R
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    return $S_R(value: make(i), texts: l)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_fresh(i)
+    var t = $S_same(x).value
+    return weigh(t) - want(i)
+
+= part_of_an_argument_in_a_tuple_consumed
+struct $S_P:
+    a: $T
+    b: $T
+
+func $S_e(x: consume $T) -> Int
+uses alloc, mem:
+    return weigh(x)
+
+func $S_t(v: (Int, $S_P)) -> Int
+uses alloc, mem:
+    return $S_e(v.1.a)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let g = (1, $S_P(a: make(i), b: make(i + 1)))
+    let n = $S_t(g) - want(i)
+    stir()
+    return n + $S_t((1, $S_P(a: make(i), b: make(i + 1)))) - want(i) + weigh(g.1.a) - want(i)
+
+= part_of_an_argument_returned
+struct $S_R:
+    name: String
+    value: $T
+
+func $S_f(x: $S_R) -> $T
+uses alloc, mem:
+    let t = x.value
+    return t
+
+func $S_g(x: $S_R) -> $T
+uses alloc, mem:
+    return x.value
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let x = $S_R(name: pick(i) + "", value: make(i))
+    let t = $S_f(x)
+    let u = $S_g(x)
+    stir()
+    return weigh(t) - want(i) + weigh(u) - want(i)
+
+= part_of_an_element_consumed
+struct $S_P:
+    a: $T
+    b: $T
+
+func $S_e(x: consume $T) -> Int
+uses alloc, mem:
+    return weigh(x)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var l = core.collection_new<$S_P>(1)
+    l[0] = $S_P(a: make(i), b: make(i + 1))
+    let n = $S_e(l[0].a) - want(i)
+    stir()
+    return n + weigh(l[0].a) - want(i)
+
+= part_of_inout_returned_and_replaced
+struct $S_R:
+    name: String
+    value: $T
+
+func $S_f(x: inout $S_R, i: Int) -> $T
+uses alloc, mem:
+    let t = x.value
+    x.value = make(i)
+    return t
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_R(name: pick(i) + "", value: make(i))
+    let t = $S_f(x, i + 1)
+    let u = $S_f(x, i + 2)
+    stir()
+    return weigh(t) - want(i) + weigh(u) - want(i + 1) + weigh(x.value) - want(i + 2)
+
+= part_returned_as_an_option
+struct $S_R:
+    value: $T
+    texts: []String
+
+func $S_vsame(h: $T) -> $T:
+    return h
+
+func $S_run(i: Int) -> $T?
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    var x1 = $S_R(value: make(i), texts: l)
+    return $S_vsame(x1.value)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    if let w = $S_run(i):
+        stir()
+        return weigh(w) - want(i)
+    return 1
+
+= part_returned_by_a_call_that_replaces_its_record
+struct $S_R:
+    value: $T
+    texts: []String
+
+func $S_fresh(i: Int) -> $S_R
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    l[0] = pick(i) + ""
+    return $S_R(value: make(i), texts: l)
+
+func $S_vsame(h: $T, n: Int) -> $T:
+    return h
+
+func $S_whole(h: inout $S_R, k: Int) -> Int
+uses alloc, mem:
+    h = $S_fresh(k)
+    return 0
+
+func $S_get(x: inout $S_R, i: Int) -> $T
+uses alloc, mem:
+    return $S_vsame(x.value, $S_whole(x, i + 1))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_fresh(i)
+    let t = $S_get(x, i)
+    return weigh(t) - want(i) + weigh(x.value) - want(i + 1)
+
+= part_through_a_call_and_replaced
+struct $S_R:
+    value: $T
+    items: []$T
+
+func $S_vsame(h: $T) -> $T:
+    return h
+
+func $S_fresh(i: Int) -> $S_R
+uses alloc, mem:
+    var l = core.collection_new<$T>(2)
+    return $S_R(value: make(i), items: l)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_fresh(i)
+    let t = $S_vsame(x.value)
+    x.value = $S_fresh(i).value
+    return weigh(x.value) - want(i) + weigh(t) - want(i)
+
+= part_through_a_call_that_replaces_its_record
+struct $S_R:
+    value: $T
+    texts: []String
+
+func $S_fresh(i: Int) -> $S_R
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    l[0] = pick(i) + ""
+    return $S_R(value: make(i), texts: l)
+
+func $S_vsame(h: $T, n: Int) -> $T:
+    return h
+
+func $S_whole(h: inout $S_R, k: Int) -> Int
+uses alloc, mem:
+    h = $S_fresh(k)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_fresh(i)
+    let t = $S_vsame(x.value, $S_whole(x, i + 1))
+    stir()
+    var u = make(i)
+    u = $S_vsame(x.value, $S_whole(x, i + 2))
+    var o: $T? = $S_vsame(x.value, $S_whole(x, i + 3))
+    x.value = $S_vsame(x.value, $S_whole(x, i + 4))
+    let r = $S_R(value: $S_vsame(x.value, $S_whole(x, i + 5)), texts: x.texts)
+    stir()
+    var n = 0
+    if let w = o:
+        n = weigh(w) - want(i + 2)
+    return n + weigh(t) - want(i) + weigh(u) - want(i + 1) + weigh(r.value) - want(i + 3)
+
+= part_through_a_call_to_a_global
+struct $S_R:
+    value: $T
+    texts: []String
+
+var $S_g: $T?
+
+func $S_vsame(h: $T) -> $T:
+    return h
+
+func $S_run(i: Int) -> Int
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    var x1 = $S_R(value: make(i), texts: l)
+    $S_g = $S_vsame(x1.value)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let n = $S_run(i)
+    stir()
+    if let w = $S_g:
+        return n + weigh(w) - want(i)
+    return 1
+
+= part_through_a_call_to_an_optional_field
+struct $S_R:
+    value: $T
+    texts: []String
+
+struct $S_Q:
+    a: $T?
+    texts: []String
+
+func $S_vsame(h: $T) -> $T:
+    return h
+
+func $S_run(q: inout $S_Q, i: Int) -> Int
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    var x1 = $S_R(value: make(i), texts: l)
+    q.a = $S_vsame(x1.value)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    var q = $S_Q(a: none, texts: l)
+    let n = $S_run(q, i)
+    stir()
+    if let w = q.a:
+        return n + weigh(w) - want(i)
+    return 1
+
+= parts_dropped
+struct $S_R:
+    value: $T
+    more: $T?
+
+struct $S_Q:
+    r: $S_R
+    texts: []String
+
+func $S_fresh(i: Int) -> $S_R
+uses alloc, mem:
+    return $S_R(value: make(i), more: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var q = $S_Q(r: $S_fresh(i), texts: core.collection_new<String>(2))
+    drop(q.r)
+    let z = $S_fresh(i)
+    drop(z.more)
+    var c = $S_fresh(i)
+    drop(c)
+    return 0
+
+= parts_of_a_destructor_record_replaced
+var $S_n: Int
+
+struct $S_P:
+    items: []$T
+    value: $T
+
+struct $S_R:
+    part: $S_P
+    more: $S_P?
+
+extension $S_R:
+    func drop(self: inout $S_R) -> void:
+        $S_n += 1
+
+impl $S_R: Drop
+
+func $S_part(i: Int) -> $S_P
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(i)
+    return $S_P(items: l, value: make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var g = $S_R(part: $S_part(i), more: $S_part(i))
+    stir()
+    var n = weigh(g.part.value) - want(i)
+    g.part = $S_part(i + 1)
+    stir()
+    n += weigh(g.part.items[1]) - want(i + 1)
+    g.more = none
+    return n
+
+= payload_in_an_optional_of_an_optional
+func $S_l(x: $T??, i: Int) -> Int
+uses alloc, mem:
+    if let y = x:
+        if let z = y:
+            return weigh(z) - want(i)
+    return 5
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let v: $T? = make(i)
+    let w: $T?? = v
+    guard let u = v else:
+        return 9
+    let k: $T?? = u
+    stir()
+    return $S_l(w, i) + $S_l(v, i) + $S_l(k, i) + $S_l(u, i) + weigh(u) - want(i)
+
+= payload_is_the_result_of_a_match
+enum $S_K:
+    case one($T)
+    case two($T, String)
+    case nothing
+
+struct $S_R:
+    state: $S_K
+    n: Int
+
+func $S_f(k: Int) -> $S_R
+uses alloc, mem:
+    if k & 1 == 0:
+        return $S_R(state: $S_K.one(make(k)), n: 1)
+    return $S_R(state: $S_K.two(make(k), pick(k) + ""), n: 1)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_f(i)
+    let y = match x.state:
+    case $S_K.one(a):
+        a
+    case $S_K.two(a, b):
+        a
+    case $S_K.nothing:
+        make(i)
+    stir()
+    return weigh(y) - want(i)
+
+= payload_moved_into_a_record
+enum $S_Ev:
+    case none3
+    case own($T)
+
+struct $S_H:
+    v: $T
+    n: Int
+
+func $S_g(i: Int) -> $S_H
+uses alloc, mem:
+    let e = $S_Ev.own(make(i))
+    match e:
+    case $S_Ev.own(l):
+        return $S_H(v: l, n: 1)
+    case _:
+        return $S_H(v: make(i), n: 1)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let p = $S_g(i)
+    stir()
+    return weigh(p.v) - want(i)
+
+= payload_used_after_its_value_got_a_name
+func $S_f(i: Int, c: Int) -> $T?
+uses alloc, mem:
+    let x: $T? = make(i)
+    guard let y = x else:
+        return none
+    if c & 1 == 0:
+        return x
+    if weigh(y) > 9:
+        return none
+    return x
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    guard let y = $S_f(i, i) else:
+        return 0
+    return weigh(y) - want(i)
+
+= payload_used_after_its_value_was_consumed
+func $S_e(x: consume $T?) -> Int
+uses alloc, mem:
+    if let y = x:
+        return weigh(y)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let x: $T? = make(i)
+    guard let y = x else:
+        return 0
+    let n = $S_e(x)
+    stir()
+    return n + weigh(y) - want(i) - want(i)
+
+= payload_used_after_its_value_was_replaced
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x: $T? = make(i)
+    guard let y = x else:
+        return 0
+    x = make(i + 1)
+    stir()
+    return weigh(y) - want(i)
+
+= payloads_in_a_list_replaced
+enum $S_Shape:
+    case none
+    case one($T, []$T)
+    case two(String, Box<$T>)
+
+func $S_shape(i: Int, k: Int) -> $S_Shape
+uses alloc, mem:
+    if k & 1 == 0:
+        var l = core.collection_new<$T>(2)
+        l[0] = make(i)
+        l[1] = make(i)
+        return $S_Shape.one(make(i), l)
+    return $S_Shape.two(pick(i) + "", Box<$T>(tag: i, value: make(i)))
+
+func $S_mark(v: borrow $S_Shape) -> Int
+uses alloc, mem:
+    match v:
+    case $S_Shape.none:
+        return -100
+    case $S_Shape.one(a, l):
+        return weigh(a) + weigh(l[1])
+    case $S_Shape.two(s, b):
+        return text_mark(s) + weigh(b.value)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var l = core.collection_new<$S_Shape>(3)
+    l[0] = $S_shape(i, 0)
+    l[1] = $S_shape(i, 1)
+    l[2] = $S_shape(i, 2)
+    var n = 0
+    for j in 0..<3:
+        n += $S_mark(l[j]) - 2 * want(i)
+        l[j] = $S_shape(i + 1, j + 1)
+        n += $S_mark(l[j]) - 2 * want(i + 1)
+        if j == 1:
+            l[j] = $S_Shape.none
+    return n
+
+= payloads_with_lists_replaced_in_a_loop
+enum $S_Shape:
+    case none
+    case one($T, []$T)
+    case two(String, Box<$T>)
+
+func $S_shape(i: Int, k: Int) -> $S_Shape
+uses alloc, mem:
+    if k & 1 == 0:
+        var l = core.collection_new<$T>(2)
+        l[0] = make(i)
+        l[1] = make(i)
+        return $S_Shape.one(make(i), l)
+    return $S_Shape.two(pick(i) + "", Box<$T>(tag: i, value: make(i)))
+
+func $S_mark(v: borrow $S_Shape) -> Int
+uses alloc, mem:
+    match v:
+    case $S_Shape.none:
+        return -100
+    case $S_Shape.one(a, l):
+        return weigh(a) + weigh(l[1])
+    case $S_Shape.two(s, b):
+        return text_mark(s) + weigh(b.value)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_shape(i, 0)
+    var n = 0
+    for j in 0..<4:
+        let old = x
+        x = $S_shape(i + j + 1, j)
+        stir()
+        n += $S_mark(old) - 2 * want(i + j)
+    return n + $S_mark(x) - 2 * want(i + 4)
+
+= record_in_an_argument_consumed
+struct $S_P:
+    a: $T
+    b: $T
+
+struct $S_Q:
+    p: $S_P
+    n: Int
+
+func $S_e(x: consume $S_P) -> Int
+uses alloc, mem:
+    return weigh(x.a)
+
+func $S_t(v: $S_Q) -> Int
+uses alloc, mem:
+    return $S_e(v.p)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let g = $S_Q(p: $S_P(a: make(i), b: make(i + 1)), n: 1)
+    return $S_t(g) + weigh(g.p.a) - want(i) * 2
+
+= records_in_a_list_replaced
+struct $S_R:
+    value: $T
+    items: []$T
+
+func $S_make(i: Int) -> $S_R
+uses alloc, mem:
+    var l = core.collection_new<$T>(2)
+    l[0] = make(i)
+    l[1] = make(i)
+    return $S_R(value: make(i), items: l)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var l = core.collection_new<$S_R>(2)
+    l[0] = $S_make(i)
+    l[1] = $S_make(i + 1)
+    var n = 0
+    for w in l:
+        let v = w.value
+        n += weigh(v)
+    l[0] = $S_make(i + 2)
+    n += weigh(l[0].value) + weigh(l[1].items[0])
+    return n - want(i) - 2 * want(i + 1) - want(i + 2)
+
+= replaced_by_a_part_of_an_unnamed_record
+struct $S_R:
+    value: $T
+    items: []$T
+
+func $S_fresh(i: Int) -> $S_R
+uses alloc, mem:
+    var l = core.collection_new<$T>(2)
+    return $S_R(value: make(i), items: l)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_fresh(i)
+    x.value = $S_fresh(i).value
+    return weigh(x.value) - want(i)
+
+= shared_record_consumed_and_dropped
+struct $S_R:
+    value: $T
+    more: $T?
+
+func $S_fresh(i: Int) -> $S_R
+uses alloc, mem:
+    return $S_R(value: make(i), more: make(i))
+
+func $S_eat(q: consume $S_R) -> Int
+uses alloc, mem:
+    let n = weigh(q.value)
+    drop(q)
+    return n
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let x = $S_fresh(i)
+    let y = x
+    return $S_eat(y) - want(i)
+
+= shared_values_exchanged_in_a_list
+struct $S_Named:
+    name: String
+    value: $T
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var l = core.collection_new<$S_Named>(3)
+    l[0] = $S_Named(name: pick(i + 0) + "", value: make(i + 0))
+    l[1] = $S_Named(name: pick(i + 1) + "", value: make(i + 1))
+    l[2] = $S_Named(name: pick(i + 2) + "", value: make(i + 2))
+    for j in 0..<4:
+        let a = l[0]
+        l[0] = $S_Named(name: l[1].name, value: a.value)
+        l[1] = $S_Named(name: a.name, value: l[2].value)
+        l[2] = $S_Named(name: a.name, value: make(i + 2))
+    stir()
+    var n = weigh(l[0].value) - want(i) + weigh(l[2].value) - want(i + 2)
+    n += weigh(l[1].value) - want(i + 2) + text_mark(l[2].name) - text_mark(l[1].name)
+    return n
+
+= thrown_beside_a_consumed_part
+struct $S_R:
+    value: $T
+    texts: []String
+
+func $S_take(a: consume $T, c: $T) -> $T
+uses alloc, mem:
+    return a
+
+func $S_fail(k: Int) -> $T throws String
+uses alloc, mem:
+    if k & 1 == 0:
+        throw pick(k) + ""
+    return make(k)
+
+func $S_run(i: Int) -> Int throws String
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    var x = $S_R(value: make(i), texts: l)
+    let y = $S_take(x.value, try $S_fail(i))
+    return weigh(y) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    return catch $S_run(i):
+    case _:
+        0
+
+= thrown_beside_an_optional_argument
+struct $S_R:
+    value: $T
+    texts: []String
+
+func $S_take(a: consume $T?, b: $T) -> $T
+uses alloc, mem:
+    if let w = a:
+        return w
+    return b
+
+func $S_look(a: $T?, b: $T) -> Int
+uses alloc, mem:
+    if let w = a:
+        return weigh(w)
+    return 0
+
+func $S_fail(k: Int) -> $T throws String
+uses alloc, mem:
+    if k & 1 == 0:
+        throw pick(k) + ""
+    return make(k)
+
+func $S_run(i: Int) -> Int throws String
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    var x = $S_R(value: make(i), texts: l)
+    var n = $S_look(make(i), try $S_fail(i)) - want(i)
+    n += $S_look(x.value, try $S_fail(i)) - want(i)
+    let t = $S_take(make(i), try $S_fail(i))
+    let u = $S_take(x.value, try $S_fail(i + 1))
+    return n + weigh(t) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    return catch $S_run(i):
+    case _:
+        0
+
+= thrown_beside_moved_parts_and_replaced
+struct $S_R:
+    a: $T
+    value: $T
+    texts: []String
+
+func $S_fail(k: Int) -> $T throws String
+uses alloc, mem:
+    if k & 1 == 0:
+        throw pick(k) + ""
+    return make(k)
+
+func $S_run(i: Int) -> Int throws String
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    var u = make(i)
+    var x2 = $S_R(a: u, value: try $S_fail(i), texts: l)
+    var w = make(i)
+    let x3 = $S_R(a: x2.value, value: try $S_fail(i), texts: x2.texts)
+    return weigh(x3.a) - want(i) + weigh(w) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    return catch $S_run(i):
+    case _:
+        0
+
+= thrown_beside_shared_parts
+struct $S_B:
+    v: $T
+
+struct $S_R:
+    inner: $S_B
+    more: $T?
+    name: String
+    value: $T
+    act: Call
+
+func $S_c(i: Int) -> Call
+uses alloc, mem:
+    let v = make(i)
+    return fn(q: Int) -> Int uses alloc, mem:
+        return weigh(v) + q
+
+func $S_fail(k: Int) -> $T throws String
+uses alloc, mem:
+    throw pick(k) + ""
+
+func $S_run(i: Int) -> Int throws String
+uses alloc, mem:
+    var x1 = $S_R(inner: $S_B(v: make(i)), more: make(i), name: pick(i) + "",
+        value: make(i), act: $S_c(i))
+    var x2 = $S_R(inner: x1.inner, more: make(i), name: x1.name,
+        value: try $S_fail(i), act: x1.act)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    return catch $S_run(i):
+    case _:
+        0
+
+= thrown_between_consumed_arguments
+struct $S_R:
+    value: $T
+    texts: []String
+
+func $S_take(a: consume $T, b: consume $S_R, c: $T) -> $S_R
+uses alloc, mem:
+    return $S_R(value: a, texts: b.texts)
+
+func $S_fail(k: Int) -> $T throws String
+uses alloc, mem:
+    if k & 1 == 0:
+        throw pick(k) + ""
+    return make(k)
+
+func $S_run(i: Int) -> Int throws String
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    var u = make(i)
+    var x = $S_R(value: make(i), texts: l)
+    let y = $S_take(u, x, try $S_fail(i))
+    let z = $S_take(make(i), $S_R(value: make(i), texts: core.collection_new<String>(2)),
+        try $S_fail(i))
+    return weigh(y.value) - want(i) + weigh(z.value) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    return catch $S_run(i):
+    case _:
+        0
+
+= thrown_inside_a_payload
+enum $S_K:
+    case two($T, $T, []String)
+    case none
+
+func $S_fail(k: Int) -> $T throws String
+uses alloc, mem:
+    if k & 1 == 0:
+        throw pick(k) + ""
+    return make(k)
+
+func $S_run(i: Int) -> Int throws String
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    var u = make(i)
+    let x2 = $S_K.two(u, try $S_fail(i), l)
+    match x2:
+    case $S_K.two(a, b, c):
+        return weigh(a) - want(i) + weigh(b) - want(i)
+    case $S_K.none:
+        return 1
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    return catch $S_run(i):
+    case _:
+        0
+
+= thrown_inside_an_optional_payload
+enum $S_K:
+    case two($T?, $T, []String)
+    case none
+
+struct $S_R:
+    value: $T
+    texts: []String
+
+func $S_vsame(h: $T) -> $T:
+    return h
+
+func $S_fail(k: Int) -> $T throws String
+uses alloc, mem:
+    if k & 1 == 0:
+        throw pick(k) + ""
+    return make(k)
+
+func $S_l() -> []String
+uses alloc, mem:
+    return core.collection_new<String>(2)
+
+func $S_mark(k: borrow $S_K, i: Int) -> Int
+uses alloc, mem:
+    match k:
+    case $S_K.two(a, b, c):
+        if let w = a:
+            return weigh(w) - want(i) + weigh(b) - want(i)
+        return 1
+    case $S_K.none:
+        return 1
+
+func $S_run(i: Int) -> Int throws String
+uses alloc, mem:
+    var l = core.collection_new<String>(2)
+    var x = $S_R(value: make(i), texts: l)
+    var a = $S_K.two($S_vsame(x.value), make(i), $S_l())
+    stir()
+    var b = $S_K.two(make(i), try $S_fail(i), $S_l())
+    var c = $S_K.two(x.value, try $S_fail(i + 1), $S_l())
+    return $S_mark(a, i) + $S_mark(b, i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    return catch $S_run(i):
+    case _:
+        0
+
+= tuple_item_before_a_thrown_one
+func $S_f(i: Int) -> $T throws String
+uses alloc, mem:
+    if i & 1 == 1:
+        throw "x"
+    return make(i)
+
+func $S_t(i: Int) -> Int throws String
+uses alloc, mem:
+    let w = make(i)
+    let v = (w, ((make(i), 1), try $S_f(i)))
+    return weigh(v.0) + weigh(v.1.1) + weigh(v.1.0.0)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let v = catch $S_t(i):
+    case _:
+        want(i) * 3
+    return v - want(i) * 3
+
+= tuple_items_consumed_and_named
+func $S_e(x: consume $T) -> Int
+uses alloc, mem:
+    return weigh(x)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let g = (make(i), (make(i + 1), make(i + 2)))
+    if i & 1 == 0:
+        let n = $S_e(g.1.0) - want(i + 1)
+        stir()
+        return n + weigh(g.1.1) - want(i + 2)
+    let a = g.1.0
+    let b = g.0
+    stir()
+    return weigh(a) + weigh(b) - want(i) - want(i + 1)
+
+= tuple_parts_replaced_in_a_loop
+func $S_t(i: Int) -> (Int, $T, $T?)
+uses alloc, mem:
+    let v = make(i)
+    let w = make(i)
+    return (1, v, w)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var p = $S_t(i)
+    p = $S_t(i)
+    for q in 0..<3:
+        let a = $S_t(i)
+        p = (q, a.1, a.2)
+        stir()
+    return weigh(p.1) - want(i)
+
+= two_values_replaced_by_each_other
+func $S_p(x: inout $T, v: $T, c: Int) -> Int
+uses alloc, mem:
+    if c & 1 == 0:
+        x = v
+    return 0
+
+func $S_r(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var w = make(i)
+    $S_p(v, w, i)
+    $S_p(w, v, i)
+    $S_p(v, w, i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    return $S_r(v, i) + weigh(v) - want(i)
+
+= two_variables_assigned_by_calls_in_turn
+func $S_p(x: inout $T, v: $T, c: Int) -> Int
+uses alloc, mem:
+    if c & 1 == 0:
+        x = v
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    var v = make(i)
+    var w = make(i)
+    for k in 0..<5:
+        $S_p(v, w, 0)
+        $S_p(w, v, 0)
+    stir()
+    return n + weigh(v) - want(i) + weigh(w) - want(i)
+
+= values_exchanged_by_a_call
+func $S_x(x: inout $T, y: inout $T) -> Int
+uses alloc, mem:
+    let t = x
+    x = y
+    y = t
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    var v = make(i)
+    var w = make(i)
+    if i & 1 == 0:
+        v = w
+    $S_x(v, w)
+    stir()
+    return n + weigh(v) - want(i) + weigh(w) - want(i)
+
+= variable_assigned_to_itself_by_a_call
+func $S_p(x: inout $T, v: $T, c: Int) -> Int
+uses alloc, mem:
+    if c & 1 == 0:
+        x = v
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    var v = make(i)
+    var w = make(i)
+    for k in 0..<5:
+        $S_p(v, v, 0)
+    stir()
+    return n + weigh(v) - want(i) + weigh(w) - want(i)
+
+= variable_replaced_in_a_loop_beside_its_closure
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    for k in 0..<4:
+        var v = make(i + k)
+        let f = fn(q: Int) -> Int uses alloc, mem:
+            return weigh(v) + q
+        n += f(0) - want(i + k)
+        v = make(i + k + 1)
+        stir()
+        n += weigh(v) - want(i + k + 1)
+    return n
+
+= variables_replaced_by_calls_beside_closures
+func $S_i(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    x = make(i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    for k in 0..<4:
+        var v = make(i + k)
+        var w = make(i + k + 1)
+        let f = fn(q: Int) -> Int uses alloc, mem:
+            return weigh(v) + weigh(w) + q
+        n += f(0) - want(i + k) - want(i + k + 1)
+        $S_i(v, i + k + 2)
+        $S_i(w, i + k + 3)
+        stir()
+        n += weigh(v) + weigh(w) - want(i + k + 2) - want(i + k + 3)
+    return n
+
+= window_in_a_record
+struct $S_W:
+    a: []$T
+    n: Int
+
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let l = $S_list(i)
+    let y = $S_W(a: l.window(1, 2), n: 1)
+    stir()
+    return weigh(y.a[1]) - want(i) + weigh(l[1]) - want(i)
+
+= window_in_a_record_of_a_call
+struct $S_W:
+    a: []$T
+    n: Int
+
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func $S_cut(l: []$T, k: Int) -> $S_W
+uses alloc, mem:
+    return $S_W(a: l.window(1, 2), n: k)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let l = $S_list(i)
+    let y = $S_cut(l, i)
+    stir()
+    return weigh(y.a[1]) - want(i) + weigh(l[1]) - want(i)
+
+= window_of_a_field_in_a_record
+struct $S_W:
+    a: []$T
+    n: Int
+
+struct $S_R:
+    items: []$T
+    n: Int
+
+func $S_list(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func $S_cut(l: []$T, k: Int) -> $S_W
+uses alloc, mem:
+    return $S_W(a: l.window(1, 2), n: k)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let x = $S_R(items: $S_list(i), n: 1)
+    let y = $S_cut(x.items, i)
+    stir()
+    return weigh(y.a[1]) - want(i) + weigh(x.items[1]) - want(i)
+
+= old_text_beside_a_lent_list_replaced
+struct $S_Lines:
+    name: String
+    lines: []$T
+
+func $S_look(h: borrow $S_Lines, i: Int) -> Int
+uses alloc, mem:
+    return weigh(h.lines[1]) + text_mark(h.name) - want(i) * 2
+
+func $S_same(x: String) -> String:
+    return x
+
+func $S_renew(x: inout String, h: $S_Lines, i: Int) -> Int
+uses alloc, mem:
+    for k in 0..<2:
+        x = pick(i + 1 + k) + ""
+        stir()
+    return $S_look(h, i)
+
+func $S_put(name: inout String, lines: inout []$T, i: Int) -> Int
+uses alloc, mem:
+    let old = $S_same(name)
+    let h = $S_Lines(name: name, lines: lines)
+    let n = $S_look(h, i)
+    name = pick(i + 1) + ""
+    stir()
+    if i & 7 == 5:
+        return n + text_mark(old) - want(i)
+    name = pick(i + 2) + ""
+    return n + text_mark(old) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var name = pick(i) + ""
+    var lines = core.collection_new<$T>(2)
+    lines[0] = make(i)
+    lines[1] = make(i)
+    var n = $S_put(name, lines, i)
+    stir()
+    if i & 7 == 5:
+        n += text_mark(name) - want(i + 1)
+    else:
+        n += text_mark(name) - want(i + 2)
+    name = pick(i) + ""
+    return n + $S_renew(name, $S_Lines(name: name, lines: lines), i)
+
+= names_of_a_name_for_a_part
+func $S_put(b: inout Box<$T>, i: Int) -> Int
+uses alloc, mem:
+    b.value = make(i)
+    return 0
+
+func $S_run(b: inout Box<$T>, i: Int) -> Int
+uses alloc, mem:
+    let x = b.value
+    let y = x
+    var w = y
+    $S_put(b, i)
+    stir()
+    let n = weigh(x) + weigh(y) + weigh(w)
+    if i & 1 == 0:
+        w = x
+    return n + weigh(w) - want(i) * 4
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var b = Box<$T>(tag: 1, value: make(i))
+    let n = $S_run(b, i)
+    stir()
+    return n + weigh(b.value) - want(i)
+
+= names_of_a_variable_for_a_part
+func $S_put(b: inout Box<$T>, i: Int) -> Int
+uses alloc, mem:
+    b.value = make(i)
+    return 0
+
+func $S_run(b: inout Box<$T>, i: Int) -> Int
+uses alloc, mem:
+    var x = b.value
+    let y = x
+    let z = Box<$T>(tag: 2, value: x)
+    if i & 1 == 0:
+        x = make(i)
+    b.value = make(i)
+    stir()
+    let u = x
+    let n = weigh(x) + weigh(y) + weigh(z.value) + weigh(u)
+    x = b.value
+    return n + weigh(x) - want(i) * 5
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var b = Box<$T>(tag: 1, value: make(i))
+    let n = $S_run(b, i)
+    stir()
+    return n + weigh(b.value) - want(i)
+
+= new_value_beside_names_of_the_old_part
+func $S_put(b: inout Box<$T>, i: Int) -> Int
+uses alloc, mem:
+    b.value = make(i)
+    return 0
+
+func $S_run(b: inout Box<$T>, i: Int) -> Int
+uses alloc, mem:
+    var x = b.value
+    for k in 0..<3:
+        let y = x
+        if k == i % 3:
+            x = make(i)
+        else if k == 1:
+            x = b.value
+        stir()
+        if weigh(y) != want(i):
+            return 1
+        b.value = make(i)
+    let z = (x, 1)
+    return weigh(z.0) + weigh(x) - want(i) * 2
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var b = Box<$T>(tag: 1, value: make(i))
+    let n = $S_run(b, i)
+    stir()
+    return n + weigh(b.value) - want(i)
+
+= made_record_with_a_part_is_consumed
+struct $S_Two:
+    a: $T
+    b: $T
+
+func $S_end(v: consume $S_Two, i: Int) -> Int
+uses alloc, mem:
+    return weigh(v.a) + weigh(v.b) - want(i) * 2
+
+func $S_same(v: consume $S_Two) -> $S_Two:
+    return v
+
+func $S_put(b: inout Box<$T>, i: Int) -> Int
+uses alloc, mem:
+    b.value = make(i)
+    return 0
+
+func $S_run(b: inout Box<$T>, i: Int) -> Int
+uses alloc, mem:
+    let n = $S_end($S_Two(a: b.value, b: make(i)), i)
+    stir()
+    let x = $S_same($S_Two(a: make(i), b: b.value))
+    $S_put(b, i)
+    return n + weigh(x.a) + weigh(x.b) - want(i) * 2
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var b = Box<$T>(tag: 1, value: make(i))
+    let n = $S_run(b, i)
+    stir()
+    return n + weigh(b.value) - want(i)
+
+= same_part_assigned_many_times_in_a_loop
+func $S_fill(v: inout $T, b: Box<$T>, i: Int) -> Int
+uses alloc, mem:
+    for k in 0..<20:
+        v = b.value
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let b = Box<$T>(tag: 1, value: make(i))
+    var v = make(i)
+    $S_fill(v, b, i)
+    stir()
+    var n = weigh(v)
+    for k in 0..<20:
+        v = b.value
+        let w = b.value
+        if weigh(w) != want(i):
+            return 1
+    stir()
+    return n + weigh(v) - want(i) * 2
+
+= replaced_after_a_loop_of_shared_values
+func $S_put(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    x = make(i)
+    return 0
+
+func $S_some(i: Int) -> $T?
+uses alloc, mem:
+    if i & 4 == 4:
+        return none
+    return make(i)
+
+func $S_run(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    v = make(i)
+    v = make(i)
+    if let x = $S_some(i):
+        for k in 0..<9:
+            v = x
+    $S_put(v, i + 3)
+    v = make(i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    $S_run(v, i)
+    stir()
+    return weigh(v) - want(i)
+
+= owner_moved_to_itself_and_wrapped
+func $S_two(x: Box<$T?>, y: Box<$T?>) -> Int
+uses alloc, mem:
+    return x.tag + y.tag - 2
+
+func $S_run(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    let x: $T? = v
+    return $S_two(Box<$T?>(tag: 1, value: x), Box<$T?>(tag: 1, value: x))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = $S_run(v, i)
+    stir()
+    return n + weigh(v) - want(i)
+
+= element_taken_and_moved_to_other_places
+func $S_list(i: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for k in 0..<3:
+        l[k] = make(i)
+    return l
+
+func $S_box(v: consume $T, i: Int) -> Box<$T>
+uses alloc, mem:
+    if i & 1 == 0:
+        return Box<$T>(tag: 1, value: v)
+    return Box<$T>(tag: 1, value: make(i))
+
+func $S_mark(v: consume $T, i: Int) -> String
+uses alloc, mem:
+    if weigh(v) != want(i):
+        return "x"
+    return pick(i).copy()
+
+func $S_one(i: Int) -> $T
+uses alloc, mem:
+    var l = $S_list(i)
+    let t = l[1]
+    if i & 1 == 1:
+        return t
+    return make(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var l = $S_list(i)
+    var t = l[1]
+    t = make(i)
+    let u = l[2]
+    let b = $S_box(u, i)
+    stir()
+    var n = text_mark($S_mark(l[0], i)) - want(i)
+    return n + weigh(t) + weigh(b.value) + weigh($S_one(i)) - want(i) * 3
+
+= element_of_a_list_stored_in_another_list
+func $S_list(i: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for k in 0..<3:
+        l[k] = make(i)
+    return l
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let o: $T? = make(i)
+    guard let t = o else:
+        return 0
+    var l = $S_list(i + 1)
+    l[2] = t
+    let u = l[0]
+    l[0] = l[2]
+    l[2] = u
+    stir()
+    return weigh(l[0]) + weigh(l[2]) - want(i) - want(i + 1)
+
+= joined_value_in_an_optional
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let o: $T? = make(i)
+    let u: $T? = o ?? make(i)
+    var w: $T? = none
+    w = (u ?? make(i))
+    stir()
+    if let x = w:
+        return weigh(x) - want(i)
+    return 1
+
+= captured_value_replaced_in_a_loop
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let f = fn(q: Int) -> Int uses alloc, mem:
+        return weigh(v) + q
+    for k in 0..<4:
+        v = make(i + k)
+    stir()
+    return f(0) + weigh(v) - want(i) - want(i + 3)
+
+= returned_name_of_a_payload_assigned
+enum $S_K:
+    case one($T)
+    case none
+
+func $S_same<U>(v: U) -> U:
+    return v
+
+func $S_some(i: Int) -> $T?
+uses alloc, mem:
+    if i & 4 == 4:
+        return none
+    return make(i)
+
+func $S_kind(i: Int) -> $S_K
+uses alloc, mem:
+    return $S_K.one(make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = make(i)
+    if let y = $S_some(i):
+        x = $S_same<$T>(y)
+    var z = make(i + 1)
+    match $S_kind(i):
+    case $S_K.one(y):
+        z = $S_same<$T>(y)
+    case _:
+        z = make(i)
+    stir()
+    return weigh(x) + weigh(z) - want(i) * 2
+
+= part_of_a_global_named
+struct $S_Item:
+    part: $T
+    n: Int
+
+struct $S_All:
+    part: $T
+    other: $T?
+    items: []$S_Item
+
+var $S_all: $S_All
+
+func $S_new(i: Int) -> $S_All
+uses alloc, mem:
+    var items = core.collection_new<$S_Item>(2)
+    for k in 0..<2:
+        items[k] = $S_Item(part: make(i), n: k)
+    return $S_All(part: make(i), other: make(i), items: items)
+
+func $S_renew(i: Int) -> Int
+uses alloc, mem:
+    $S_all = $S_new(i)
+    return stir()
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_renew(i)
+    let a = $S_all.part
+    var b = make(i + 1)
+    for k in 0..<3:
+        b = $S_all.items[1].part
+    let c = ($S_all.part)
+    $S_renew(i + 1)
+    return weigh(a) + weigh(b) + weigh(c) - want(i) * 3
+
+= part_of_a_global_stored
+struct $S_Item:
+    part: $T
+    n: Int
+
+struct $S_All:
+    part: $T
+    other: $T?
+    items: []$S_Item
+
+var $S_all: $S_All
+
+func $S_new(i: Int) -> $S_All
+uses alloc, mem:
+    var items = core.collection_new<$S_Item>(2)
+    for k in 0..<2:
+        items[k] = $S_Item(part: make(i), n: k)
+    return $S_All(part: make(i), other: make(i), items: items)
+
+func $S_renew(i: Int) -> Int
+uses alloc, mem:
+    $S_all = $S_new(i)
+    return stir()
+
+struct $S_Box:
+    value: $T
+    more: $T?
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_renew(i)
+    var x = $S_Box(value: $S_all.part, more: $S_all.items[0].part)
+    var l = core.collection_new<$T>(2)
+    l[0] = $S_all.items[1].part
+    l[1] = make(i)
+    $S_renew(i + 1)
+    let n = weigh(x.value) + weigh(l[0]) - want(i) * 2
+    x.value = $S_all.items[1].part
+    $S_renew(i)
+    return n + weigh(x.value) - want(i + 1)
+
+= part_of_a_global_from_a_call
+struct $S_Item:
+    part: $T
+    n: Int
+
+struct $S_All:
+    part: $T
+    other: $T?
+    items: []$S_Item
+
+var $S_all: $S_All
+
+func $S_new(i: Int) -> $S_All
+uses alloc, mem:
+    var items = core.collection_new<$S_Item>(2)
+    for k in 0..<2:
+        items[k] = $S_Item(part: make(i), n: k)
+    return $S_All(part: make(i), other: make(i), items: items)
+
+func $S_renew(i: Int) -> Int
+uses alloc, mem:
+    $S_all = $S_new(i)
+    return stir()
+
+func $S_same(v: borrow $T) -> borrow $T:
+    return v
+
+func $S_item() -> $T
+uses alloc, mem:
+    return $S_all.items[1].part
+
+func $S_read(v: borrow $T, i: Int) -> Int
+uses alloc, mem:
+    $S_renew(i + 1)
+    return weigh(v) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_renew(i)
+    let a = $S_same($S_all.part)
+    let b = $S_item()
+    var n = $S_read($S_same($S_all.part), i)
+    n += $S_read($S_all.items[0].part, i + 1)
+    return n + weigh(a) + weigh(b) - want(i) * 2
+
+= loop_over_a_global_that_a_call_replaces
+struct $S_Item:
+    part: $T
+    n: Int
+
+struct $S_All:
+    part: $T
+    other: $T?
+    items: []$S_Item
+
+var $S_all: $S_All
+
+func $S_new(i: Int) -> $S_All
+uses alloc, mem:
+    var items = core.collection_new<$S_Item>(2)
+    for k in 0..<2:
+        items[k] = $S_Item(part: make(i), n: k)
+    return $S_All(part: make(i), other: make(i), items: items)
+
+func $S_renew(i: Int) -> Int
+uses alloc, mem:
+    $S_all = $S_new(i)
+    return stir()
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    $S_renew(i)
+    for item in $S_all.items:
+        $S_renew(i + 1)
+        n += weigh(item.part) - want(i)
+        break
+    if let x = $S_all.other:
+        $S_renew(i)
+        n += weigh(x) - want(i + 1)
+    return n
+
+= owners_beside_a_list_replaced_through_inout
+struct $S_Box<U>:
+    first: U
+    inner: (U, Int)
+    list: []U
+
+func $S_new(i: Int) -> $S_Box<$T>
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for k in 0..<3:
+        l[k] = make(i)
+    return $S_Box<$T>(first: make(i), inner: (make(i), 1), list: l)
+
+func $S_renew(x: inout $S_Box<$T>, i: Int) -> Int
+uses alloc, mem:
+    x = $S_new(i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_new(i)
+    $S_renew(x, i + 1)
+    stir()
+    return weigh(x.first) + weigh(x.list[2]) - want(i + 1) * 2
+
+= inout_value_replaced_beside_a_variable_with_an_element
+func $S_list(i: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for k in 0..<3:
+        l[k] = make(i)
+    return l
+
+func $S_run(v: inout $T, i: Int) -> Int throws String
+uses alloc, mem:
+    let l = $S_list(i)
+    var x = v
+    x = l[1]
+    if i & 3 == 3:
+        x = make(i)
+    v = make(i + 1)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let n = catch $S_run(v, i):
+    case _:
+        1
+    stir()
+    return n + weigh(v) - want(i + 1)
+
+= payload_leaves_a_captured_value
+func $S_some(i: Int) -> $T?
+uses alloc, mem:
+    return make(i)
+
+func $S_look(x: borrow $T?) -> Int
+uses alloc, mem:
+    if let y = x:
+        return weigh(y)
+    return 0
+
+func $S_run(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    let x = $S_some(i)
+    guard let y = x else:
+        return 1
+    let f = fn(q: Int) -> Int uses alloc, mem:
+        return $S_look(x) + q
+    v = y
+    stir()
+    return f(0) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i + 1)
+    let n = $S_run(v, i)
+    return n + weigh(v) - want(i)

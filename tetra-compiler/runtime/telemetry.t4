@@ -39,7 +39,11 @@ pub func heap_event(kind: Int, bytes: usize, address: usize) -> Int:
 
 // One row per slot, preserving cumulative traffic through generation changes:
 // state, stack, mailbox, peak, copies, bytes copied, stack released, mailbox peak.
-pub func actor_event(slot: Int, kind: Int, bytes: Int) -> Int:
+// The last row counts all slots that have no row of their own.
+pub func actor_event(slot0: Int, kind: Int, bytes: Int) -> Int:
+    var slot = slot0
+    if slot > 65535:
+        slot = 65535
     let row = slot * STRIDE
     let n = bytes as usize
     if kind == 1:

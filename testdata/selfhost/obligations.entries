@@ -10850,8 +10850,7 @@ x app
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o joined joined.t4
 $ ./joined @/docs/spec/runtime/actors.md
 > ## Runtime Capacity Limits
-> `maxActors = 128`
-> 127 child actors
+> no limit on the number of actors
 > `--actor-limit`
 > 4,096 messages per actor
 > `--actor-mailbox-depth`
@@ -13585,10 +13584,8 @@ $ tetra check m_box_call.t4
 +             return 1
 +         return y[0]
 +     return 3
-$ tetra check m_opt_drop.t4
-? 1
-! m_opt_drop.t4:44:16: 
-! 'y': use after move: local 'y' has no disjoint-owner proof
+$ tetra run m_opt_drop.t4
+? 42
 : n_boxf_param.t4
 + struct Holder:
 +     payload: []u8?
@@ -14821,10 +14818,8 @@ $ tetra check s_iofield_field.t4
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra check s_alias_outerw.t4
-? 1
-! s_alias_outerw.t4:18:31: 
-! String field replacement requires an owned String; use .copy()
+$ tetra run s_alias_outerw.t4
+? 42
 : p_optg_field.t4
 + struct Bag:
 +     items: String
@@ -14874,10 +14869,8 @@ $ tetra check p_optg_field.t4
 +             return 99
 +         i = i + 1
 +     return bad / 50
-$ tetra check p_pass_field.t4
-? 1
-! p_pass_field.t4:14:22: 
-! the String can belong to an argument of the call; use .copy()
+$ tetra run p_pass_field.t4
+? 42
 : p_chool_field.t4
 + struct Bag:
 +     items: String
@@ -14909,10 +14902,8 @@ $ tetra check p_pass_field.t4
 +             return 99
 +         i = i + 1
 +     return bad / 50
-$ tetra check p_chool_field.t4
-? 1
-! p_chool_field.t4:18:15: 
-! the String can belong to an argument of the call; use .copy()
+$ tetra run p_chool_field.t4
+? 42
 : p_retf_field.t4
 + struct Bag:
 +     items: String
@@ -14944,10 +14935,8 @@ $ tetra check p_chool_field.t4
 +             return 99
 +         i = i + 1
 +     return bad / 50
-$ tetra check p_retf_field.t4
-? 1
-! p_retf_field.t4:18:24: 
-! the String can belong to an argument of the call; use .copy()
+$ tetra run p_retf_field.t4
+? 42
 : p_pass_iodst.t4
 + struct Bag:
 +     items: String
@@ -15326,10 +15315,8 @@ $ tetra check s_param_eat.t4
 +             return 99
 +         i = i + 1
 +     return bad / 50
-$ tetra check s_pfield_eat.t4
-? 1
-! s_pfield_eat.t4:13:18: 
-! cannot consume 'b2': its storage belongs to another owner; use .copy()
+$ tetra run s_pfield_eat.t4
+? 42
 : u_param_eatb.t4
 + struct Bag:
 +     items: []u8
@@ -15356,10 +15343,8 @@ $ tetra check s_pfield_eat.t4
 +             return 99
 +         i = i + 1
 +     return bad / 50
-$ tetra check u_param_eatb.t4
-? 1
-! u_param_eatb.t4:13:19: 
-! cannot consume borrowed storage; use .copy()
+$ tetra run u_param_eatb.t4
+? 42
 : u_pfield_eat.t4
 + struct Bag:
 +     items: []u8
@@ -15386,10 +15371,8 @@ $ tetra check u_param_eatb.t4
 +             return 99
 +         i = i + 1
 +     return bad / 50
-$ tetra check u_pfield_eat.t4
-? 1
-! u_pfield_eat.t4:13:18: 
-! cannot consume 'b2': its storage belongs to another owner; use .copy()
+$ tetra run u_pfield_eat.t4
+? 42
 
 = A field without pub stays inside its module
 : lib/values.t4
@@ -19712,7 +19695,7 @@ $ tetra run --islands-debug --target wasm32-web @/testdata/selfhost/islands.t4
 +         return 2
 +     return 0
 : reuse.t4
-+ // A slot has a new identity for each of its actors and retires after the last one.
++ // A slot has a new identity for each of its actors, also after 65,535 of them.
 + func child() -> Int:
 +     return 1
 +
@@ -19727,7 +19710,8 @@ $ tetra run --islands-debug --target wasm32-web @/testdata/selfhost/islands.t4
 +         if next == first || core.actor_wait(next).reason != 1:
 +             return 2
 +         i += 1
-+     if core.send(core.spawn("child"), 9) != -3:
++     let later = core.spawn("child")
++     if later == first || core.actor_wait(later).reason != 1 || core.send(first, 9) != -3:
 +         return 3
 +     return 0
 : affinity.t4

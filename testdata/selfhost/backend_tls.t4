@@ -21,6 +21,7 @@ import runtime.process as os
 
 var scratch: w.Buffer
 var buf: w.Buffer
+var fences: [4]u64
 var timeout: [2]i64
 
 func compile(system: Bool, opt: Int, workers: Int) -> Int

@@ -68,9 +68,15 @@ func consumer(i: Int, end: Int) -> Int:
 
 pub func use(i: Int, end: Int, base: Int) -> Int:
     let at = terminal(i, end, base)
-    if at < 0:
+    if at < 0 || shared(at):
         return 0
     return at
+
+// Another owner can keep the slice longer than this frame. A window gets a descriptor of
+// its own there, so only the elements must live as long.
+func shared(at: Int) -> Bool:
+    return ir.op(at) == ir.COLLECTION && (ir.arg(at) == ir.KEEP ||
+        ir.arg(at) == ir.KEEP_LIST || ir.arg(at) == ir.GIVEN)
 
 // A value above the operand was stored before any use of the operand. The
 // ownership pass can continue if that store belongs to a try expression.
@@ -84,10 +90,14 @@ func ranged(detail: Int) -> Bool:
     return operation >= 1 && operation <= 6 || ir.slot_width(detail) > 8 &&
         (operation == ir.OWNED_SWAP / 16 || operation == ir.OWNED_TRANSFER / 16)
 
+// The last use made a window for another owner, which needs the elements but not the old name.
+var kept: Int
+
 // Negative results are potential loans, not proof of locality. The
 // ownership pass must check the specific callee and parameter.
 pub func terminal(i: Int, end: Int, base: Int) -> Int:
     crossing = 0
+    kept = 0
     var k = i + 1
     while k < end && !stack.targeted(k):
         let op = ir.op(k)
@@ -102,7 +112,7 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
         else if op == ir.COPY_INTO:
             if above == 0 || above == 1:
                 return k
-        else if op == ir.COLLECTION && ir.arg(k) == ir.SHARE:
+        else if op == ir.COLLECTION && (ir.arg(k) == ir.SHARE || ir.keeping(k) || ir.given(k)):
             // From here on another owner has a share.
             if above == 0:
                 return k
@@ -112,6 +122,10 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
                 if above == ir.aux(k) - 1 || ir.aux(k) == 5 && above == 2:
                     return k
                 return 0
+        else if op == ir.COLLECTION && ir.aux(k) > 0 && above >= ir.aux(k):
+            // A release beside the value.
+            k += 1
+            continue
         else if op == ir.STRING_COPY:
             if above == 0 || above == 1 && ir.arg(k) == ir.CONCAT:
                 return k
@@ -142,6 +156,9 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
                 if above == 2:
                     if op == ir.TEXT_WINDOW:
                         return k
+                    if k + 1 < end && shared(k + 1):
+                        kept = k
+                        return 0
                     return -k
                 return 0
         else if op == ir.CALL || op == ir.DYNAMIC:
@@ -208,10 +225,15 @@ func bounds(site: Int, end: Int, count: Int) -> Int:
 // The hidden result cell contains two words. The FIELD after the call
 // recovers the descriptor pointer from its length-prefixed storage.
 pub func borrowed(i: Int, call: Int, depth: Int) -> Bool:
+    chain[0] = i
+    single = false
+    return lent_on(i, call, depth)
+
+func lent_on(i: Int, call: Int, depth: Int) -> Bool:
     if depth > 32 || ir.op(i) != ir.LOCAL || ir.op(call) != ir.CALL && ir.op(call) != ir.DYNAMIC:
         return false
     let id = ir.arg(call)
-    if id <= 0 || !sym.borrowed_result(id) || ir.aux(call) != sym.parameter_base(id) - 1:
+    if id <= 0 || !members.lent_by(id) || ir.aux(call) != sym.parameter_base(id) - 1:
         return false
     let param = stack.height(i) + ir.aux(call) - stack.height(call)
     if param < 0 || param >= sym.size(id) || sym.mode(id, param) != 1:
@@ -308,13 +330,35 @@ func local_argument(site: Int, call: Int) -> Bool:
         return sym.mode(id, arg) == 2 && sym.slice(sym.argtype(id, arg))
     return sym.mode(id, arg) == 1
 
+// Whether each owner of a flat slice has a share of its own.
+var counted: Bool
+
+// Such an owner gets another descriptor for a window. A callee that only names its argument
+// therefore never keeps this one, whatever its body does.
+func lends_window(site: Int, call: Int) -> Bool:
+    if !counted || ir.op(call) != ir.CALL && ir.op(call) != ir.DYNAMIC:
+        return false
+    let id = ir.arg(call)
+    if id <= 0 || sym.asynchronous(id) || sym.kind(id) == 18 || sym.kind(id) == sym.C_CALLBACK ||
+       ir.aux(call) != sym.parameter_base(id) - 1:
+        return false
+    let ty = sym.typ(id)
+    if !views.detached(ty) && (views.callable(ty, 0) || members.lent_by(id) &&
+       !sym.view_result(id)):
+        return false
+    let index = stack.height(site + 1) - 1 + ir.aux(call) - stack.height(call)
+    return index >= 0 && index < sym.size(id) && sym.mode(id, index) <= 1 &&
+        sym.flat_slice(sym.argtype(id, index))
+
 func immediate(site: Int, end: Int) -> Bool:
     if site + 1 >= end || stack.targeted(site + 1):
         return false
     let at = terminal(site, end, stack.height(site + 1))
     if at < 0:
-        return temporary_loan(site, -at)
-    return at > 0 && ir.op(at) != ir.RECORD
+        // A window of a window only reads its descriptor.
+        return temporary_loan(site, -at) ||
+            descriptive(site) && (ir.op(-at) == ir.WINDOW || lends_window(site, -at))
+    return at > 0 && ir.op(at) != ir.RECORD && (!shared(at) || descriptive(site))
 
 pub func cleanup(i: Int, end: Int) -> Bool:
     return i + 2 < end && ir.op(i) == ir.REF && ir.op(i + 1) == ir.COLLECTION &&
@@ -404,6 +448,10 @@ func confined(i: Int, call: Int, descriptor: Bool) -> Bool:
                     if at == 0 && embedded(first, stop, receiver):
                         pc += 1
                         continue
+                    // Another owner of a window gets a descriptor of its own.
+                    if at > 0 && ir.keeping(at) && descriptive(chain[0]):
+                        pc += 1
+                        continue
                 if at == 0 && flat && !alias && receiver + 1 < ir.pc() &&
                    ir.op(receiver + 1) == ir.SAVE && ir.aux(receiver + 1) == 0:
                     // A collection loop gives its descriptor a private temporary.
@@ -475,7 +523,7 @@ func frame_loan(head: Int, end: Int, i: Int, call: Int) -> Bool:
         let at = terminal(call, end, stack.height(call + 1))
         if at < 0 && temporary_loan(call, -at):
             return true
-        if at > 0 && ir.op(at) != ir.RECORD:
+        if at > 0 && ir.op(at) != ir.RECORD && !shared(at):
             return true
         return local_alias(head, end, call, false)
     return confined(i, call, false)
@@ -499,6 +547,53 @@ func reused(site: Int, read: Int, end: Int) -> Bool:
             return true
     return false
 
+// These make a descriptor for elements that lie elsewhere.
+func descriptive(site: Int) -> Bool:
+    return ir.op(site) == ir.WINDOW || ir.op(site) == ir.RAW_SLICE
+
+// Whether the first site of the chain makes its descriptor once in a call. No later pass can
+// then change the words that another name still reads.
+var single: Bool
+
+func repeats(site: Int, end: Int) -> Bool:
+    for i in site + 1..<end:
+        if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE && ir.arg(i) <= site:
+            return true
+    return false
+
+// The window that is the only reader of the word in which this value waits for the bounds.
+func next_window(i: Int, end: Int) -> Int:
+    let k = i + 1
+    if k >= end || stack.targeted(k) || ir.op(k) != ir.SAVE || ir.aux(k) >= 0 ||
+       ir.aux(k) == ir.BORROW_SPAN || k - ir.aux(k) >= end ||
+       ir.op(k - ir.aux(k)) != ir.WINDOW:
+        return 0
+    return k - ir.aux(k)
+
+// Whether the value becomes the last part of a new record that takes a share of it at
+// once. The share is another descriptor, so the record forgets this one.
+func replaced(site: Int, end: Int) -> Bool:
+    var at = site + 1
+    var tagged = false
+    while at < end && ir.op(at) == ir.RECORD && !stack.targeted(at):
+        if sym.size(ir.aux(at)) == 0:
+            return false
+        tagged = tagged || sym.overlay(ir.aux(at))
+        at += 1
+    if at == site + 1 || at + 1 >= end || ir.op(at) != ir.COPY || ir.op(at + 1) != ir.SAVE ||
+       stack.targeted(at) || stack.targeted(at + 1) || tagged && ir.aux(at) != 2:
+        return false
+    let part = ir.aux(at) - 1
+    let home = ir.arg(at + 1)
+    at += 2
+    while at + 4 < end && ir.op(at) == ir.LOCAL && ir.arg(at) == home &&
+       ir.op(at + 1) == ir.LOCAL && ir.arg(at + 1) == home && ir.op(at + 2) == ir.FIELD &&
+       ir.keeping(at + 3) && ir.op(at + 4) == ir.SETFIELD:
+        if ir.arg(at + 4) == part:
+            return counted && ir.arg(at + 2) == part && ir.arg(at + 3) == ir.KEEP
+        at += 5
+    return false
+
 func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
     if depth > 32:
         return false
@@ -508,6 +603,9 @@ func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
     let offset = ir.arg(site + 1)
     if offset >= 0:
         return false
+    if depth == 0:
+        single = descriptive(site) && !repeats(site, end)
+    let steady = descriptive(site) || single
     // A loop may revisit this allocation after every use has consumed its
     // descriptor. A branch around the allocation must never reach a use.
     var skipped = end
@@ -519,7 +617,7 @@ func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
             if target > site && target < skipped:
                 skipped = target
         if op >= ir.JUMP && op <= ir.TRUE && i >= skipped:
-            if ir.arg(i) > site && ir.arg(i) < skipped && ir.op(site) != ir.WINDOW:
+            if ir.arg(i) > site && ir.arg(i) < skipped && !steady:
                 return false
         if ir.arg(i) == offset:
             // A provisional cleanup observes the result locally and
@@ -530,10 +628,10 @@ func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
             if owner_release(site, i, end):
                 i += 3
                 continue
-            if ir.op(site) == ir.WINDOW:
-                // All descriptors of this binding stay in the frame.
-                // Check every use, including uses of its earlier value.
-                if op == ir.SAVE && ir.op(i - 1) == ir.WINDOW && !stack.targeted(i):
+            if steady:
+                // Check every use of this binding, including uses of other values.
+                // Then another value may take the place of this descriptor.
+                if op == ir.SAVE && ir.aux(i) == 0 && (i != site + 1 || !stack.targeted(i)):
                     i += 1
                     continue
                 if op == ir.REF:
@@ -549,19 +647,26 @@ func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
             if op == ir.REF || op == ir.INC || op == ir.SAVE && i != site + 1:
                 return false
             if op == ir.LOCAL:
-                if (i <= site || i >= skipped) && ir.op(site) != ir.WINDOW:
+                if (i <= site || i >= skipped) && !steady:
                     return false
-                let at = terminal(i, end, stack.height(i) + 1)
-                if at == 0 && ir.op(site) == ir.RAW_SLICE && embedded(head, end, i):
+                var at = terminal(i, end, stack.height(i) + 1)
+                if at == 0 && descriptive(chain[0]):
+                    at = -next_window(i, end)
+                if at > 0 && shared(at) && !descriptive(chain[0]):
+                    return false
+                if at == 0 && kept != 0 && descriptive(chain[0]):
+                    i += 1
+                    continue
+                if at == 0 && descriptive(chain[0]) && !reused(site, i, end) &&
+                   (replaced(i, end) || embedded(head, end, i)):
                     i += 1
                     continue
                 if at < 0 && ir.op(site) == ir.NEW && frame_loan(head, end, i, -at):
                     i += 1
                     continue
-                if at < 0 && ir.op(site) == ir.WINDOW && (local_argument(i, -at) ||
+                if at < 0 && descriptive(chain[0]) && (local_argument(i, -at) ||
                    confined(i, -at, true) ||
-                   ir.op(-at) == ir.WINDOW && (waiting(-at, depth) ||
-                   bound(head, end, -at, depth + 1))):
+                   lends_window(i, -at) || ir.op(-at) == ir.WINDOW):
                     i += 1
                     continue
                 if at == 0 && ir.op(site) == ir.SLICE_COPY:
@@ -570,10 +675,10 @@ func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
                     i += 1
                     continue
                 if at == 0 && ir.op(site) != ir.NEW && !reused(site, i, end) &&
-                   bound(head, end, i, depth + 1):
+                   (single && waiting(i, depth) || bound(head, end, i, depth + 1)):
                     i += 1
                     continue
-                if at == 0 || at < 0 && (ir.op(site) == ir.NEW || !borrowed(i, -at, depth)):
+                if at == 0 || at < 0 && (ir.op(site) == ir.NEW || !lent_on(i, -at, depth)):
                     return false
         i += 1
     return true
@@ -674,9 +779,11 @@ func embedded(head: Int, end: Int, site: Int) -> Bool:
 // Slice descriptors are two words, including at -O0. A borrowed value
 // confined to one binding needs no heap allocation. Run before the owner
 // pass so it can follow this loan while proving the backing's last use.
-pub func descriptors() -> Int:
+pub func descriptors() -> Int
+uses io:
     if !host.managed_memory():
         return 0
+    counted = members.counting()
     var head = 0
     while head < ir.pc():
         var end = head + 1
@@ -687,7 +794,7 @@ pub func descriptors() -> Int:
         var i = head + 1
         while i < end && sites < MAX_SITES && frame + 16 <= 32768:
             if ir.op(i) == ir.WINDOW && ir.aux(i) == 0 ||
-               ir.op(i) == ir.RAW_SLICE && ir.aux(i) == 2:
+               ir.op(i) == ir.RAW_SLICE && ir.aux(i) >= 2:
                 sites += 1
                 if immediate(i, end) || local(head, end, i) || embedded(head, end, i):
                     frame += 16

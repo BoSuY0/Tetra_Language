@@ -650,7 +650,7 @@ uses io, mem:
     for i in 0..<4095:
         if retain(data - 8usize) != data - 8usize:
             return 111
-    if retain(data - 8usize) != 0usize || retain(descriptor) != 0usize:
+    if retain(descriptor) != 0usize:
         return 112
     for i in 0..<4095:
         if release(data, 40usize) != 1:
@@ -662,6 +662,12 @@ uses io, mem:
     mark_state(at, state | flag(LENT))
     if release(data, 40usize) != 0 || retain(data - 8usize) != 0usize:
         return 115
+    mark_state(at, state)
+    // The highest count stays, and so does the block.
+    mark_state(at, state | SHARES)
+    if retain(data - 8usize) != 0usize || release(data, 40usize) != 1 ||
+       state_of(at) & SHARES != SHARES:
+        return 111
     mark_state(at, state)
     if release(data, 40usize) != 1 || release(data, 40usize) != 0:
         return 116

@@ -1,6 +1,6 @@
-# A slice has one owner. Another name of its storage ends when a callee, an element, a global, a
-# closure or a value with a destructor takes that storage over. Programs that ran into freed
-# memory or into a second release stay refused, and the legal ones run without growth.
+# A bare slice has one owner. Another name of its storage ends when a callee takes that storage
+# over. A record has a share of each slice in it, so a callee, an element, a global, a closure or
+# a value with a destructor can take a record while its other names stay in use.
 ( common
 : main.t4
 + module main
@@ -56,6 +56,14 @@ $ tetra run -O2 main.t4
 $ tetra run -O3 main.t4
 "
 )
+( gives STATUS
+$ tetra run -O0 main.t4
+? {STATUS}
+$ tetra run -O2 main.t4
+? {STATUS}
+$ tetra run -O3 main.t4
+? {STATUS}
+)
 ( refuse TEXT
 $ tetra check main.t4
 ? 1
@@ -70,7 +78,7 @@ $ tetra check main.t4
 +     let w = v
 +     eat(w)
 +     return sum(v)
-. refuse use after the storage of 'v' ended; use .copy()
+. gives 3
 . common
 +
 + func main() -> Int
@@ -80,7 +88,7 @@ $ tetra check main.t4
 +     if v.a.len == 100:
 +         eat(w)
 +     return sum(v)
-. refuse use after the storage of 'v' ended; use .copy()
+. gives 3
 . common
 +
 + func main() -> Int
@@ -90,7 +98,7 @@ $ tetra check main.t4
 +         let w = v
 +         eat(w)
 +     return 0
-. refuse use after the storage of 'v' ended; use .copy()
+. gives 0
 . common
 +
 + func main() -> Int
@@ -99,7 +107,7 @@ $ tetra check main.t4
 +     let w = v.pair
 +     eat(w)
 +     return sum(v.pair)
-. refuse use after the storage of 'v' ended; use .copy()
+. gives 3
 . common
 +
 + func main() -> Int
@@ -108,7 +116,7 @@ $ tetra check main.t4
 +     let w = v.1
 +     eat(w)
 +     return sum(v.1)
-. refuse use after the storage of 'v' ended; use .copy()
+. gives 3
 . common
 +
 + func main() -> Int
@@ -120,7 +128,7 @@ $ tetra check main.t4
 +         n = sum(v)
 +     eat(w)
 +     return n
-. refuse use after the storage of 'v' ended; use .copy()
+. gives 0
 . common
 +
 + func keep(v: Pair) -> Pair:
@@ -135,7 +143,7 @@ $ tetra check main.t4
 +     let w = pass(v)
 +     eat(w)
 +     return sum(v)
-. refuse use after the storage of 'v' ended; use .copy()
+. gives 3
 . common
 +
 + var last: Pair?
@@ -149,7 +157,7 @@ $ tetra check main.t4
 +     let v = bytes(1)
 +     last = join(v)
 +     return v[0] as Int
-. refuse use after the storage of 'v' ended; use .copy()
+. gives 1
 . common
 +
 + func join(v: []u8) -> Pair
@@ -162,7 +170,7 @@ $ tetra check main.t4
 +     let v = bytes(1)
 +     list[0] = join(v)
 +     return v[0] as Int
-. refuse use after the storage of 'v' ended; use .copy()
+. gives 1
 . common
 +
 + func join(v: []u8) -> Pair
@@ -176,7 +184,7 @@ $ tetra check main.t4
 +     let f = fn(x: Int) -> Int uses alloc, mem:
 +         return sum(r) + x
 +     return f(1) + v[0] as Int
-. refuse use after the storage of 'v' ended; use .copy()
+. gives 5
 = a value of the caller, an element, a window and one call
 . common
 +
@@ -195,7 +203,7 @@ $ tetra check main.t4
 + func main() -> Int
 + uses alloc, mem:
 +     return take((1, pair(1)))
-. refuse cannot consume borrowed storage; use .copy()
+. gives 1
 . common
 +
 + func hold(v: Pair) -> Call
@@ -241,15 +249,15 @@ $ tetra check main.t4
 +     let v = bytes(1)
 +     let w = front(v)
 +     return eat(w)
-. refuse cannot move the value: it has a window into 'v'; use .copy()
+. gives 3
 . common
 +
 + func main() -> Int
 + uses alloc, mem:
 +     var list = core.collection_new<Pair>(1)
 +     list[0] = pair(1)
-+     return eat_bytes(list[0].a)
-. refuse cannot move the value: it has storage of an element of 'list'; use .copy()
++     return eat_bytes(list[0].a) + sum(list[0])
+. gives 4
 . common
 +
 + func last(i: Int) -> []u8
@@ -261,7 +269,7 @@ $ tetra check main.t4
 + func main() -> Int
 + uses alloc, mem:
 +     return last(1)[0] as Int
-. refuse the result names storage of 'list', which ends here; use .copy()
+. gives 2
 = the variable of a loop
 . common
 +
@@ -287,7 +295,7 @@ $ tetra check main.t4
 +     for v in list:
 +         n += eat(v)
 +     return n
-. refuse cannot move the value: it has storage of an element of 'list'; use .copy()
+. refuse borrowed value cannot be consumed; use .copy()
 . common
 +
 + func loops(i: Int) -> Int
@@ -330,7 +338,7 @@ $ tetra check main.t4
 + uses alloc, mem:
 +     let v = Guard(data: bytes(1), tag: 1)
 +     return eat(Pair(a: v.data, b: bytes(2)))
-. refuse cannot move 'v.data' out of a value with a destructor; use .copy()
+. gives 3
 . common
 +
 + func main() -> Int
@@ -339,7 +347,7 @@ $ tetra check main.t4
 +     var w = Guard(data: bytes(2), tag: 2)
 +     w.data = v.data
 +     return 0
-. refuse cannot move the value: it has storage of 'v', which its destructor ends; use .copy()
+. gives 0
 . common
 +
 + func main() -> Int
@@ -347,7 +355,7 @@ $ tetra check main.t4
 +     let v = bytes(1)
 +     let w = Guard(data: v, tag: 2)
 +     return v[0] as Int
-. refuse use after move: cannot use consumed value 'v'
+. gives 1
 . common
 +
 + func wrap(v: Pair) -> Int:
@@ -358,7 +366,7 @@ $ tetra check main.t4
 + uses alloc, mem:
 +     let v = pair(1)
 +     return wrap(v)
-. refuse cannot move the value: it has storage of 'v', which belongs to the caller; use .copy()
+. gives 2
 = programs that stay
 . common
 +
@@ -485,7 +493,7 @@ $ tetra check main.t4
 +     let v = bytes(1)
 +     let w = Pair(a: v, b: v)
 +     return eat(w)
-. refuse cannot consume 'w': two of its fields have the same slice; use .copy()
+. gives 2
 . common
 +
 + func main() -> Int
@@ -495,7 +503,7 @@ $ tetra check main.t4
 +     if let x = w:
 +         return eat(x)
 +     return 0
-. refuse cannot consume 'x': two of its fields have the same slice; use .copy()
+. gives 2
 . common
 +
 + func twice(v: consume Pair) -> Pair:
@@ -504,7 +512,7 @@ $ tetra check main.t4
 + func main() -> Int
 + uses alloc, mem:
 +     return sum(twice(pair(1)))
-. refuse aggregate result contains aliased fields
+. gives 2
 . common
 +
 + func turn(v: consume Pair) -> Pair:

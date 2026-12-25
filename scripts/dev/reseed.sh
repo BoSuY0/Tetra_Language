@@ -95,6 +95,7 @@ while read -r at file; do
 done < "$work/verified"
 put "$work/catalog" "$catalog"
 repin "$catalog" 'let heap_pin = ' "$(digest $runtime/heap.t4)"
+repin "$catalog" 'let actor_pin = ' "$(digest $runtime/actors.t4)"
 repin "$catalog" 'var stats_pin = ' "$(digest $runtime/telemetry.t4)"
 repin "$catalog" '        stats_pin = ' "$(digest $runtime/holders.t4)"
 index library

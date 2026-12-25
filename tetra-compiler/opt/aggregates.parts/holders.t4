@@ -9,6 +9,7 @@ const VIEW: Int = 2 // an address that needs an object of the set
 const PLACE: Int = 4 // the address of an inline record of the set
 const SLOT: Int = 8 // the address of a frame slot
 const ALIEN: Int = 16 // a value that somebody else owns
+const ENCLOSED: Int = 32 // beside VIEW: only a closure over a record in this frame
 
 // What a set can hold, and what happened to its values.
 const BORN: Int = 1
@@ -243,9 +244,15 @@ func kind_at(depth: Int) -> Int:
     return pile_kind[top - 1 - depth] as Int
 
 func set_at(depth: Int) -> Int:
+    if depth >= top:
+        refused = true
+        return 0
     return pile_set[top - 1 - depth]
 
 func type_at(depth: Int) -> Int:
+    if depth >= top:
+        refused = true
+        return 0
     return pile_type[top - 1 - depth]
 
 func joined_type(a: Int, b: Int) -> Int:
@@ -254,6 +261,13 @@ func joined_type(a: Int, b: Int) -> Int:
     if a == 0:
         return b
     return UNKNOWN
+
+// A place can hold both of these values.
+func either(a: Int, b: Int) -> Int:
+    let loose = a & VIEW != 0 && a & ENCLOSED == 0 || b & VIEW != 0 && b & ENCLOSED == 0
+    if loose:
+        return (a | b) & ~ENCLOSED
+    return a | b
 
 // The set of a mixed value also knows that a part of it is not its own.
 func blend(kind: Int, s: Int) -> Int:
@@ -286,7 +300,7 @@ uses io:
     let first = column.read(join_at, to) - 1
     for i in 0..<height:
         let at = first + i
-        let kind = join_kind[at] as Int | pile_kind[i] as Int
+        let kind = either(join_kind[at] as Int, pile_kind[i] as Int)
         let s = meet(join_set[at], pile_set[i])
         let ty = joined_type(join_type[at], pile_type[i])
         if kind != join_kind[at] as Int || s != join_set[at] || ty != join_type[at]:
@@ -353,6 +367,9 @@ var parts_only: Int
 
 func collect_words(ty: Int, base: Int, level: Int) -> Bool
 uses io:
+    // Such a value has its own share of each part.
+    if ty >= 32 && members.ends_parts(ty):
+        return true
     if level > 0 && parts_only != 0 && sym.record(ty) && gen.destructor(ty) != 0:
         if parts_only < 0:
             return true
@@ -400,6 +417,9 @@ uses io:
         return false
     if !sym.record(ty):
         return !views.detached(ty)
+    // The heap counts the owners of its parts.
+    if members.shares_parts(ty):
+        return false
     if sym.fixed(ty):
         return carrier(sym.argtype(ty - 32, 0))
     let texts = members.keeps_text(ty)
@@ -454,17 +474,26 @@ uses io:
     if kind & SLOT != 0:
         return mark_set(holder(slot_at(type_at(depth))), OPAQUE)
     let s = set_at(depth)
-    if s == 0:
+    if s == 0 || !give(depth, s, kind, type_at(depth)):
         return 0
+    given_parts[given_count - 1] = how == PARTED
+    return mark_set(s, how)
+
+func give(depth: Int, s: Int, kind: Int, ty: Int) -> Bool:
     if given_count >= 64:
-        return mark_set(s, OPAQUE)
+        mark_set(s, OPAQUE)
+        return false
     given[given_count] = depth
     given_kind[given_count] = kind
     given_set[given_count] = s
-    given_type[given_count] = type_at(depth)
-    given_parts[given_count] = how == PARTED
+    given_type[given_count] = ty
+    given_parts[given_count] = false
     given_count += 1
-    return mark_set(s, how)
+    return true
+
+// The value of the variable that this address names.
+func give_slot(depth: Int, s: Int) -> Bool:
+    return give(depth, s, PLACE, WORD)
 
 func arrive_owned(s: Int, kind: Int, ty: Int, checked: Bool) -> Int:
     arrival = s
@@ -532,7 +561,7 @@ uses io:
             altered = true
         blend(ALIEN, holder(key))
         return 0
-    let merged = names_of(key) | kind
+    let merged = either(names_of(key), kind)
     let together = meet(holder(key), s)
     if merged != names_of(key) || holder(key) == 0 && together != 0:
         altered = true

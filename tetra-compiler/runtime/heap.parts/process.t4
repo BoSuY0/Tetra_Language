@@ -78,6 +78,10 @@ uses io:
     if commit_v1(base, n) != 0i64:
         release_v1(base - PAGE, n + PAGE + PAGE)
         return 0usize
+    // A large table touches only a few of its pages. One huge page (2 MiB) would cost more than a
+    // whole small program. MADV_NOHUGEPAGE is a hint, so its result does not matter.
+    if n >= 2097152usize:
+        core.heap_syscall(28, base, n, 15)
     return base
 
 func valid_process() -> Bool

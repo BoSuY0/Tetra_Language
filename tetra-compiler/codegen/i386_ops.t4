@@ -113,7 +113,8 @@ pub func function(id: Int) -> Int:
 
 pub func narrow(ty: Int) -> Int:
     // A remote actor's upper word carries the node and the epoch even on ILP32.
-    if ty == 5 || ty == 8 || ty == sym.F64 || ty == sym.ACTOR || sym.callable(ty):
+    if ty == 5 || ty == 8 || ty == sym.F64 || ty == sym.ACTOR || sym.task_ticket(ty) ||
+       sym.callable(ty):
         return push()
     if ty == sym.I8:
         bin.triple(0xf, 0xbe, 0xc0)

@@ -1,18 +1,14 @@
 // Only the current generation of a descriptor wait can wake its owner.
 module runtime.actors
 
-var io_id: [SLOTS]Int
-var io_descriptor: [SLOTS]Int
-var io_result: [SLOTS]Int
-
 func unwatch(slot: Int) -> Int
 uses io:
-    let fd = io_descriptor[slot]
+    let fd = get(slot, IO_FD)
     if fd != 0:
         // Linux epoll tracks the open file description even while an alias
         // remains open. Darwin drops both filters on closing the duplicate.
         close_watch(fd)
-        io_descriptor[slot] = 0
+        put(slot, IO_FD, 0)
         io_waits -= 1
     return 0
 
@@ -24,8 +20,8 @@ uses io:
     return 0
 
 func publish_io(slot: Int, stamp: Int, mask: Int) -> Int:
-    if states[slot] == DESCRIPTOR_WAIT && io_id[slot] == stamp:
-        io_result[slot] = mask
+    if get(slot, STATE) == DESCRIPTOR_WAIT && get(slot, IO_ID) == stamp:
+        put(slot, IO_RESULT, mask)
         runnable(slot)
     return 0
 
@@ -36,7 +32,7 @@ uses io, link, runtime:
     if deadline < -1 || interests != 1 && interests != 4 && interests != 5:
         return -22
     let slot = init()
-    if canceled[slot] != 0:
+    if get(slot, CANCELED) != 0:
         return -125
     var end = -1i64
     if deadline >= 0:
@@ -46,17 +42,17 @@ uses io, link, runtime:
             return -110
     // The prior watch has been deleted and no event batch survives the
     // scheduler lock. No simultaneous registration can use this slot.
-    if io_id[slot] == 2147483647:
-        io_id[slot] = 0
-    io_id[slot] = io_id[slot] + 1
-    let watch = open_watch(fd, interests, slot, io_id[slot])
+    if get(slot, IO_ID) == 2147483647:
+        put(slot, IO_ID, 0)
+    put(slot, IO_ID, get(slot, IO_ID) + 1)
+    let watch = open_watch(fd, interests, slot, get(slot, IO_ID))
     if watch < 0:
         return watch
-    io_descriptor[slot] = watch
+    put(slot, IO_FD, watch)
     io_waits += 1
-    io_result[slot] = -110
+    put(slot, IO_RESULT, -110)
     park_at(DESCRIPTOR_WAIT, end, deadline >= 0)
     unwatch(slot)
-    if canceled[slot] != 0:
+    if get(slot, CANCELED) != 0:
         return -125
-    return io_result[slot]
+    return get(slot, IO_RESULT)

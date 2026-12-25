@@ -36,6 +36,11 @@ pub const ADOPT: Int = 1073741824
 pub const REQUIRE_TEXT: Int = 1073741825
 // The flag of a lent argument. It holds the callee, which can hand it out.
 pub const LENDING: Int = 1073741826
+// The flag for the parts of a value without lists, next to the flag of the whole value.
+pub const ADOPT_REST: Int = 1073741831
+// The new value of a field in front of the guarded release of the old one can belong to
+// somebody else.
+pub const LENT_PART: Int = 1073741832
 // An assignment to a global record holds its symbol. The ownership pass
 // decides whether the old value can be released: not at all, or always.
 pub const GLOBAL_OWNER: Int = 1073741827
@@ -142,6 +147,28 @@ pub const PIN: Int = 147
 pub const PIN_MOVED: Int = 148
 // SHARE for a value that a global can lose while the program still uses it.
 pub const HOLD: Int = 149
+// One more owner of the String or the slice on the stack. A String that is no block of
+// its own becomes a copy, and such a slice stays on loan.
+pub const KEEP: Int = 150
+pub const KEEP_TEXT: Int = 151
+// The slice in this cell if this is its last owner, or zero and an empty cell.
+pub const LAST_OWNER: Int = 152
+// RETIRE for a slice that KEEP can have left on loan.
+pub const RETIRE_PART: Int = 153
+// Nobody owns the String or the slice on the stack yet. The next place becomes its owner.
+pub const GIVEN: Int = 154
+// KEEP for a list. Only the heap counts its owners.
+pub const KEEP_LIST: Int = 155
+// The detail of DEREF for a cell whose slice can have more owners.
+pub const COUNTED: Int = 1073741833
+// The use of a part of a global and its end hold shares of it. They stay only if the program
+// can store another value in between.
+pub const HOLD_PART: Int = 1073741834
+pub const HOLD_END: Int = 1073741835
+// How sure it is that something replaces the held value: a global asks opt.aggregates.
+pub const HELD_LOOSELY: Int = 1
+pub const HELD_LOCALLY: Int = 2
+pub const HELD_FIRMLY: Int = 3
 // This owner has no aliases. Frame placement or a function scratch scope
 // can still take over its storage before the allocator is selected.
 pub const PRIVATE_RELEASE: Int = 135
@@ -500,6 +527,13 @@ uses io:
 pub func share_candidate() -> Int
 uses io:
     return emit(0, COLLECTION, -RETAIN)
+
+pub func given(i: Int) -> Bool:
+    return op(i) == COLLECTION && arg(i) == GIVEN
+
+pub func keeping(i: Int) -> Bool:
+    return op(i) == COLLECTION &&
+        (arg(i) == KEEP || arg(i) == KEEP_TEXT || arg(i) == KEEP_LIST)
 
 pub func share_site(i: Int) -> Bool:
     return i < count && op(i) == 0 && aux(i) == -RETAIN &&

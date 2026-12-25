@@ -47,7 +47,13 @@ var boxes: Bool
 var release_id: Int
 var retire_id: Int
 var retain_id: Int
+var keep_id: Int
+var last_id: Int
+var part_id: Int
 var retained: Bool
+// Some value can get more owners than one, or stay on loan in a record.
+var kept: Bool
+var parted: Bool
 var closure_id: Int
 var share_id: Int
 var shared_closures: Bool
@@ -327,6 +333,15 @@ pub func retire() -> Int:
 pub func retain() -> Int:
     return retain_id
 
+pub func keep() -> Int:
+    return keep_id
+
+pub func last_owner() -> Int:
+    return last_id
+
+pub func retire_part() -> Int:
+    return part_id
+
 pub func retire_closure() -> Int:
     return closure_id
 
@@ -456,13 +471,20 @@ uses io:
             pooled = true
         if tag == ir.COLLECTION && ir.arg(i) == ir.RETAIN:
             retained = true
+        if tag == ir.COLLECTION && ir.keeping(i):
+            kept = true
+            aggregates = true
+            released = true
+            pooled = true
+        parted = parted || tag == ir.COLLECTION && ir.arg(i) == ir.RETIRE_PART
         shared_closures = shared_closures ||
             tag == ir.COLLECTION && (ir.arg(i) == ir.SHARE || ir.arg(i) == ir.PIN)
         if tag == ir.NEW && ir.aux(i) == ir.CELL_BOX:
             boxes = true
         let retiring = tag == ir.STRING_COPY && ir.arg(i) == ir.CONCAT && ir.aux(i) != 0
         if retiring || tag == ir.COLLECTION &&
-           (ir.arg(i) == members.LEAVE || ir.arg(i) == ir.RETIRE || ir.arg(i) == ir.RETIRE_TEXT):
+           (ir.arg(i) == members.LEAVE || ir.arg(i) == ir.RETIRE ||
+           ir.arg(i) == ir.RETIRE_TEXT || ir.arg(i) == ir.RETIRE_PART):
             aggregates = true
             released = true
             pooled = true
@@ -488,6 +510,11 @@ uses io:
             else:
                 dynamic = true
         i += 1
+    for at in 0..<ir.pc():
+        if kept && ir.op(at) == ir.DEREF && ir.aux(at) == ir.COUNTED:
+            ir.rewrite(at, ir.COLLECTION, ir.LAST_OWNER, 1)
+        else if ir.op(at) == ir.DEREF && ir.aux(at) == ir.COUNTED:
+            ir.detail(at, 0)
     // Execution records require aligned payloads even without an explicit
     // drop. The generic bump allocator guarantees only word alignment.
     extended = extended || closures || captures && arena_used
@@ -580,6 +607,11 @@ uses io:
         retire_id = root(unit, "retire")
     if retained:
         retain_id = root(unit, "retain")
+    if kept:
+        keep_id = root(unit, "keep_value")
+        last_id = root(unit, "last_owner")
+    if parted:
+        part_id = root(unit, "retire_part")
     if handles:
         handle_id = root(unit, "handle_open")
         scope_id = root(unit, "scope_find")

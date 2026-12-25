@@ -92,6 +92,8 @@ $ narrow
 . program heap_pace -O2
 = large blocks keep their alignment and their mappings merge
 . program heap_maps -O2
+= a heap that gives memory back does not move through new addresses
+. program heap_drift -O2
 = a program that locks its memory can release every block
 . program heap_locked -O0
 . program heap_locked -O2

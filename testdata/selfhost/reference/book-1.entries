@@ -56329,7 +56329,7 @@ NTestActorTransferScalarSendExplainReportIncludesCopyEvidence
 !r $53 i0
 ?0 (not (eq o4.0 i0))
 ?0 (not (json_valid o4.1))
-?1 (eq (json_length o4.1 $54) i100)
+?1 (eq (json_length o4.1 $54) i141)
 ?0 (not (eq (json_text o4.1 $55) $56))
 ?0 (not (eq (json_text o4.1 $57) $58))
 ?1 (not (eq (json_text o4.1 $59) $60))
@@ -90441,7 +90441,7 @@ NTestBuildReportsShowInoutNoAliasProofFact
 !r $37 i0
 ?0 (not (eq o4.0 i0))
 ?0 (not (json_valid o4.1))
-?1 (eq (json_length o4.1 $38) i7)
+?1 (eq (json_length o4.1 $38) i9)
 ?0 (starts (json_text o4.1 $39) $40)
 ?0 (starts (json_text o4.1 $41) $40)
 ?0 (starts (json_text o4.1 $42) $40)

@@ -426,6 +426,10 @@ pub func same(a: Int, b: Int) -> Bool:
         i += 1
     return true
 
+// The dot here selects a field or an element of a tuple.
+pub func member(t: Int) -> Bool:
+    return eq(t, ".") && (kind(t + 1) == 1 || kind(t + 1) == 2)
+
 pub func before(a: Int, b: Int) -> Bool:
     var i: Int = 0
     let left = tape.begin(a)

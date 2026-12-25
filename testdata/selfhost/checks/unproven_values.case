@@ -782,7 +782,7 @@ $ tetra build -O2 -o {dir}/mail main.t4
 $ /usr/bin/prlimit --as=268435456 {dir}/mail
 $ tetra build -O3 -o {dir}/mail main.t4
 $ /usr/bin/prlimit --as=268435456 {dir}/mail
-= a record with a window has no owner for all of its parts
+= a record with a window ends with all of its parts
 : main.t4
 + struct Pair:
 +     a: []u8

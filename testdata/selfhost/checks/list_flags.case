@@ -8,6 +8,14 @@ $ tetra run -O2 main.t4
 $ tetra run -O3 main.t4
 "
 )
+( gives STATUS
+$ tetra run -O0 main.t4
+? {STATUS}
+$ tetra run -O2 main.t4
+? {STATUS}
+$ tetra run -O3 main.t4
+? {STATUS}
+)
 ( refuse TEXT
 $ tetra check main.t4
 ? 1
@@ -673,6 +681,47 @@ $ tetra check main.t4
 +     junk()
 +     return n
 +
++ func c_unnamed(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     let n = named_text_call(v, i).name.len + named_text_call(v, i + 1).name.len
++     junk()
++     if n < 50 || !good_list(named_text_call(v, i).list):
++         return -1
++     return 25
++
++ func moved(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = named_text_call(v, i + 1)
++     if i & 2 == 0:
++         h = named_text_call(v, i)
++     let k = h
++     junk()
++     if k.name.len < 5:
++         return -1
++     return look(H(list: k.list, n: 1))
++
++ func moved_element(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: fresh(i), n: 1)
++     if i & 2 == 0:
++         h = H(list: fresh(i), n: 2)
++     var all = core.collection_new<H>(1)
++     all[0] = h
++     junk()
++     return look(all[0])
++
++ // The first record moves before its variable can hold a list on loan.
++ func moved_loop(v: inout []String, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: fresh(i), n: 1)
++     var n = 0
++     for k in 0..<4:
++         let g = h
++         junk()
++         n += look(g)
++         h = either(v, i + k)
++     return n + look(h) - 100
++
 + func k_ifvar(v: inout []String, i: Int) -> Int
 + uses alloc, io, mem:
 +     var h = H(list: v, n: 1)
@@ -855,7 +904,7 @@ $ tetra check main.t4
 + uses alloc, io, mem:
 +     page = wire.allocate(4096)
 +     var bad = 0
-+     bad += check("record_var", record_var, false)
++     bad += check("record_var", record_var, true)
 +     bad += check("self", self, true)
 +     bad += check("self_var", self_var, true)
 +     bad += check("swap", swap, true)
@@ -876,13 +925,13 @@ $ tetra check main.t4
 +     bad += check("element", element, true)
 +     bad += check("thrown_mid", thrown_mid, true)
 +     bad += check("text_beside", text_beside, true)
-+     bad += check("text_call", text_call, false)
++     bad += check("text_call", text_call, true)
 +     bad += check("coalesce", coalesce, true)
 +     bad += check("if_let_call", if_let_call, true)
 +     bad += check("match_call", match_call, true)
 +     bad += check("c_number", c_number, true)
 +     bad += check("c_never", c_never, true)
-+     bad += check("c_named", c_named, false)
++     bad += check("c_named", c_named, true)
 +     bad += check("c_text", c_text, true)
 +     bad += check("c_twice", c_twice, true)
 +     bad += check("e_fresh", e_fresh, true)
@@ -891,6 +940,10 @@ $ tetra check main.t4
 +     bad += check("g_list", g_list, true)
 +     bad += check("g_nested", g_nested, true)
 +     bad += check("g_unnamed", g_unnamed, true)
++     bad += check("c_unnamed", c_unnamed, true)
++     bad += check("moved", moved, true)
++     bad += check("moved_element", moved_element, true)
++     bad += check("moved_loop", moved_loop, false)
 +     bad += check("k_ifvar", k_ifvar, true)
 +     bad += check("k_ifvar2", k_ifvar2, true)
 +     bad += check("k_ifnew", k_ifnew, true)
@@ -1574,6 +1627,47 @@ $ tetra check main.t4
 +     junk()
 +     return n
 +
++ func c_unnamed(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     let n = named_text_call(v, i).name.len + named_text_call(v, i + 1).name.len
++     junk()
++     if n < 50 || !good_list(named_text_call(v, i).list):
++         return -1
++     return 25
++
++ func moved(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = named_text_call(v, i + 1)
++     if i & 2 == 0:
++         h = named_text_call(v, i)
++     let k = h
++     junk()
++     if k.name.len < 5:
++         return -1
++     return look(H(list: k.list, n: 1))
++
++ func moved_element(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: fresh(i), n: 1)
++     if i & 2 == 0:
++         h = H(list: fresh(i), n: 2)
++     var all = core.collection_new<H>(1)
++     all[0] = h
++     junk()
++     return look(all[0])
++
++ // The first record moves before its variable can hold a list on loan.
++ func moved_loop(v: inout []Row, i: Int) -> Int
++ uses alloc, io, mem:
++     var h = H(list: fresh(i), n: 1)
++     var n = 0
++     for k in 0..<4:
++         let g = h
++         junk()
++         n += look(g)
++         h = either(v, i + k)
++     return n + look(h) - 100
++
 + func k_ifvar(v: inout []Row, i: Int) -> Int
 + uses alloc, io, mem:
 +     var h = H(list: v, n: 1)
@@ -1756,7 +1850,7 @@ $ tetra check main.t4
 + uses alloc, io, mem:
 +     page = wire.allocate(4096)
 +     var bad = 0
-+     bad += check("record_var", record_var, false)
++     bad += check("record_var", record_var, true)
 +     bad += check("self", self, true)
 +     bad += check("self_var", self_var, true)
 +     bad += check("swap", swap, true)
@@ -1777,13 +1871,13 @@ $ tetra check main.t4
 +     bad += check("element", element, true)
 +     bad += check("thrown_mid", thrown_mid, true)
 +     bad += check("text_beside", text_beside, true)
-+     bad += check("text_call", text_call, false)
++     bad += check("text_call", text_call, true)
 +     bad += check("coalesce", coalesce, true)
 +     bad += check("if_let_call", if_let_call, true)
 +     bad += check("match_call", match_call, true)
 +     bad += check("c_number", c_number, true)
 +     bad += check("c_never", c_never, true)
-+     bad += check("c_named", c_named, false)
++     bad += check("c_named", c_named, true)
 +     bad += check("c_text", c_text, true)
 +     bad += check("c_twice", c_twice, true)
 +     bad += check("e_fresh", e_fresh, true)
@@ -1792,6 +1886,10 @@ $ tetra check main.t4
 +     bad += check("g_list", g_list, true)
 +     bad += check("g_nested", g_nested, true)
 +     bad += check("g_unnamed", g_unnamed, true)
++     bad += check("c_unnamed", c_unnamed, true)
++     bad += check("moved", moved, true)
++     bad += check("moved_element", moved_element, true)
++     bad += check("moved_loop", moved_loop, false)
 +     bad += check("k_ifvar", k_ifvar, true)
 +     bad += check("k_ifvar2", k_ifvar2, true)
 +     bad += check("k_ifnew", k_ifnew, true)
@@ -1872,7 +1970,7 @@ $ tetra check main.t4
 +     return 0
 +
 )
-= a function replaces a list that its argument can have on loan
+= a function replaces a list that its argument shares
 . lists
 + func change(h: inout H, i: Int) -> Int
 + uses alloc, mem:
@@ -1891,7 +1989,7 @@ $ tetra check main.t4
 + uses alloc, mem, io:
 +     var v = fresh(0)
 +     return story(v, 1)
-. refuse the call can replace the list of 'v', which this binding does not own; use .copy()
+. gives 25
 = a function replaces a list that a local owner still has
 . lists
 + func change(h: inout H, i: Int) -> Int
@@ -1920,8 +2018,8 @@ $ tetra check main.t4
 + uses alloc, mem, io:
 +     var v = fresh(0)
 +     return story(v, 1)
-. refuse the call can replace the list of 'w', which this binding does not own; use .copy()
-= a method replaces a list that its receiver can have on loan
+. gives 25
+= a method replaces a list that its receiver shares
 . lists
 + func plain(v: []String, i: Int) -> H
 + uses alloc, mem:
@@ -1946,7 +2044,7 @@ $ tetra check main.t4
 + uses alloc, mem, io:
 +     var v = fresh(0)
 +     return story(v, 1)
-. refuse the call can replace the list of 'v', which this binding does not own; use .copy()
+. gives 25
 = a function forwards a list to one that replaces it
 . lists
 + func change(h: inout H, i: Int) -> Int
@@ -1976,8 +2074,8 @@ $ tetra check main.t4
 + uses alloc, mem, io:
 +     var v = fresh(0)
 +     return story(v, 1)
-. refuse the call can replace the list of 'v', which this binding does not own; use .copy()
-= a list of an argument is not consumed through a field
+. gives 25
+= a list of an argument is consumed through a field
 . lists
 + func eat(h: consume []String) -> Int
 + uses mem:
@@ -1998,8 +2096,8 @@ $ tetra check main.t4
 + uses alloc, mem, io:
 +     var v = fresh(0)
 +     return story(v, 1)
-. refuse cannot move the value: it has storage of 'v', which belongs to the caller; use .copy()
-= one of two lists of a record is on loan
+. gives 25
+= one of two lists of a record has another owner
 . lists
 + func eat(h: consume []String) -> Int
 + uses mem:
@@ -2018,8 +2116,8 @@ $ tetra check main.t4
 + uses alloc, mem, io:
 +     var v = fresh(0)
 +     return story(v, 1)
-. refuse cannot move the value: it has storage of 'v', which belongs to the caller; use .copy()
-= a record that can have a list on loan is not consumed
+. gives 25
+= a record that shares a list is consumed
 . lists
 + func eat(h: consume H) -> Int
 + uses mem:
@@ -2038,8 +2136,8 @@ $ tetra check main.t4
 + uses alloc, mem, io:
 +     var v = fresh(0)
 +     return story(v, 1)
-. refuse cannot move the value: it has storage of 'v', which belongs to the caller; use .copy()
-= a list out of an enum can still be on loan
+. gives 25
+= a list out of an enum has another owner
 . lists
 + func give(v: inout []String, i: Int) -> H
 + uses alloc, mem:
@@ -2065,4 +2163,122 @@ $ tetra check main.t4
 + uses alloc, mem, io:
 +     var v = fresh(0)
 +     return story(v, 1)
-. refuse cannot move the value: it has storage of 'v', which belongs to the caller; use .copy()
+. gives 25
+= three names of a record with 24 texts release every text with little code
+: main.t4
++ module main
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ var page: wire.Buffer
++
++ struct Wide:
++     t00: String
++     t01: String
++     t02: String
++     t03: String
++     t04: String
++     t05: String
++     t06: String
++     t07: String
++     t08: String
++     t09: String
++     t10: String
++     t11: String
++     t12: String
++     t13: String
++     t14: String
++     t15: String
++     t16: String
++     t17: String
++     t18: String
++     t19: String
++     t20: String
++     t21: String
++     t22: String
++     t23: String
++
++ func word(n: Int) -> String uses alloc, mem:
++     if n % 2 == 0:
++         return "an even text " + "of the record"
++     return "an odd text " + "of the record"
++
++ func wide(n: Int) -> Wide uses alloc, mem:
++     return Wide(
++         t00: word(n + 0),
++         t01: word(n + 1),
++         t02: word(n + 2),
++         t03: word(n + 3),
++         t04: word(n + 4),
++         t05: word(n + 5),
++         t06: word(n + 6),
++         t07: word(n + 7),
++         t08: word(n + 8),
++         t09: word(n + 9),
++         t10: word(n + 10),
++         t11: word(n + 11),
++         t12: word(n + 12),
++         t13: word(n + 13),
++         t14: word(n + 14),
++         t15: word(n + 15),
++         t16: word(n + 16),
++         t17: word(n + 17),
++         t18: word(n + 18),
++         t19: word(n + 19),
++         t20: word(n + 20),
++         t21: word(n + 21),
++         t22: word(n + 22),
++         t23: word(n + 23))
++
++ func size(row: borrow Wide) -> Int:
++     return row.t00.len + row.t01.len + row.t02.len + row.t03.len + row.t04.len + row.t05.len +
++         row.t06.len + row.t07.len + row.t08.len + row.t09.len + row.t10.len + row.t11.len +
++         row.t12.len + row.t13.len + row.t14.len + row.t15.len + row.t16.len + row.t17.len +
++         row.t18.len + row.t19.len + row.t20.len + row.t21.len + row.t22.len + row.t23.len
++
++ func swap(row: inout Wide, n: Int) -> Int uses alloc, mem:
++     if n % 3 == 0:
++         row = wide(n)
++         return 1
++     row.t07 = word(n)
++     return 0
++
++ func main() -> Int uses alloc, io, mem:
++     page = wire.allocate(256)
++     var kept = wide(0)
++     var early = 0
++     var total = 0
++     for n in 0..<20000:
++         if n == 2000:
++             early = pages()
++         var next = wide(n)
++         swap(next, n)
++         if n % 5 == 0:
++             kept = next
++         else if n % 7 == 0:
++             next = kept
++         total = (total + size(kept) + size(next)) % 1000003
++     if pages() - early > 16:
++         return 1
++     return total % 200 + 2
++
++ func pages() -> Int uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 return total
++             total = total * 10 + c - 48
++         return total
+% LEVEL O0 O2 O3
+$ tetra build -{LEVEL} -I @/. -o run main.t4
+$ run
+? 130
+z run < 260000
+%

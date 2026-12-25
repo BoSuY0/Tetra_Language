@@ -53,7 +53,7 @@ uses io:
 func key(t: Int) -> Int
 uses io:
     var i = t + 1
-    while lex.eq(i, ".") && lex.kind(i + 1) == 1:
+    while lex.member(i):
         i += 2
     if !lex.eq(i, "["):
         return 0
@@ -131,6 +131,17 @@ uses io:
         take(t, item)
     return value
 
+// The same for a list without a name, which ends right after this read.
+pub func read_last(item: Int) -> Int
+uses io:
+    ir.emit(ir.COLLECTION, ir.LIVE_CELL, 2)
+    ir.emit(ir.DEREF, 0, 0)
+    leases.set(0)
+    // A borrowed result still needs to know its parameter.
+    if sym.borrowed_result(sym.current()):
+        return item
+    return views.extract(item)
+
 // The public element pointer addresses the first word of an owned box.
 // Its private slice descriptor is one word earlier. Retire only the
 // backing here: the fields have already been moved or released.
@@ -158,8 +169,13 @@ uses io:
     let id = access(t, true, false)
     if id > 65536:
         views.moved_out(id, t)
-    let slot = sym.reserve(8)
     ir.rewind(last)
+    return leave(t, ty)
+
+// The element of the cell on the stack leaves its list.
+func leave(t: Int, ty: Int) -> Bool
+uses io:
+    let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
     ir.emit(ir.LOCAL, slot, 0)
     ir.emit(ir.DEREF, 0, ir.HANDOFF)
@@ -269,7 +285,14 @@ uses io:
     let id = sym.lookup(sym.owner(sym.current()), source)
     if target <= 65536 + sym.size(sym.current()) || sym.view(id) != 0 || sym.origin(id) != 0:
         return views.transfer(source, ty, 0)
+    let last = ir.pc() - 1
+    let named = ir.op(last) == ir.LOCAL && ir.arg(last) == sym.value(id)
+    if named:
+        // The value stays the last operation, which the transfer looks at.
+        ir.rewind(last)
     let size = size_of(id)
+    if named:
+        ir.emit(ir.LOCAL, sym.value(id), 0)
     views.transfer(source, ty, 0)
     return places.remember(id, target, size)
 

@@ -16,6 +16,7 @@ var argv: [2]u64
 var status: [1]Int
 var limits: [4]u64
 var single: [1]u8
+var fences: [4]u64
 var text: w.Buffer
 var program: Int
 var output: Int
@@ -165,8 +166,33 @@ func digit(c: Int) -> Int:
         return c - 87
     return -1
 
-// A writable mapping of exactly n bytes between two inaccessible ones.
-func guarded(maps: w.View, n: u64) -> Bool:
+// The kernel can keep inaccessible pages inside a mapping. A read from the other process
+// fails there. Find n readable bytes between two such pages.
+func fenced(pid: Int, low: u64, high: u64, n: u64) -> Bool
+uses io:
+    if high - low < n + 8192u64 || high - low > 268435456u64:
+        return false
+    var fence = 0u64
+    var page = low
+    while page < high:
+        unsafe:
+            fences[0] = single.ptr as u64
+            fences[1] = 1u64
+            fences[2] = page
+            fences[3] = 1u64
+            let own = fences.ptr as u64
+            let got = linux.syscall6(310u64, pid as u64, own, 1u64, own + 16u64, 1u64, 0u64)
+            if got != 1i64:
+                if fence != 0u64 && page - fence == n + 4096u64:
+                    return true
+                fence = page
+        page += 4096u64
+    return false
+
+// A writable mapping of exactly n bytes between two inaccessible ones, or the same inside
+// one mapping.
+func guarded(pid: Int, maps: w.View, n: u64) -> Bool
+uses io:
     var at = 0
     var before_end = 0u64
     var before_closed = false
@@ -183,6 +209,8 @@ func guarded(maps: w.View, n: u64) -> Bool:
             at += 1
         let closed = w.view_byte(maps, at + 1) == 45 && w.view_byte(maps, at + 2) == 45
         let writable = w.view_byte(maps, at + 1) == 114 && w.view_byte(maps, at + 2) == 119
+        if writable && fenced(pid, low, high, n):
+            return true
         if closed && stack_end != 0u64 && stack_end == low:
             return true
         stack_end = 0u64
@@ -246,8 +274,8 @@ uses io:
     line(output, "ready\n")
     steady(pid)
     let maps = w.view(text, 0, read(path(pid, "/maps")))
-    require(guarded(maps, 131072u64), "no actor stack between guard pages")
-    require(guarded(maps, 65536u64), "no reactor stack between guard pages")
+    require(guarded(pid, maps, 131072u64), "no actor stack between guard pages")
+    require(guarded(pid, maps, 65536u64), "no reactor stack between guard pages")
     require(threads(pid) >= 2, "no reactor thread")
     require(finish(pid) == 0, "unexpected exit status")
     bin.raw("actor and reactor stacks lie between guard pages\n")

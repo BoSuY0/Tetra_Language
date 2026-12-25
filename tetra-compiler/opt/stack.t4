@@ -86,6 +86,8 @@ func fold(i: Int) -> Int:
         ir.patch(i - 2, a ^ b)
     else:
         return 0
+    // Only the sum is on the stack now.
+    heights[i] = heights[i - 1]
     ir.erase(i - 1)
     ir.erase(i)
     return 1

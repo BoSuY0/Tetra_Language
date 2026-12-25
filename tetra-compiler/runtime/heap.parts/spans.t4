@@ -187,7 +187,7 @@ uses io, mem:
     return true
 
 // Whole units let the kernel merge neighbours. Ask for the place below the last
-// span or in the last gap: usually one call gives an aligned mapping.
+// span or in the highest gap: usually one call gives an aligned mapping.
 func map_units(bytes: usize) -> usize
 uses io:
     var place = 0usize
@@ -268,7 +268,10 @@ uses io, mem:
         if span_of(at) == span:
             bind_units(at, UNIT, 0usize)
         at += UNIT
-    ceiling = base + bytes
+    // The highest gap comes first. A heap that always went on below the last closed span
+    // would move down through new addresses, and the page map would grow with them.
+    if base + bytes > ceiling:
+        ceiling = base + bytes
     return drop_record(span) != 0
 
 // Four classes for each doubling after 16, as in the telemetry. Class 45 holds

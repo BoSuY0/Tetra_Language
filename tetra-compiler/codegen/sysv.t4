@@ -157,7 +157,22 @@ func registers(index: Int, base: Int, load: Bool) -> Int:
         i += 1
     return i
 
+// The stack of a new process holds the number of arguments, the arguments, an empty word and
+// then the environment. This is the first code of the image.
+pub func keep_environment() -> Int:
+    if !dynamic.inherits():
+        return 0
+    bin.word(0x24048b48)
+    bin.word(0xc4448d48u32 as Int)
+    bin.byte0(16)
+    bin.triple(0x48, 0x89, 5)
+    return links.data(dynamic.cell())
+
 pub func variable(id: Int) -> Int:
+    if dynamic.inherits():
+        bin.triple(0x48, 0x8d, 5)
+        links.data(dynamic.cell())
+        return bin.byte0(0x50)
     // Load the location from the GOT. A separate typed instruction determines
     // whether to read, write, or keep the address. COFF uses a direct LEA.
     if host.large_model():

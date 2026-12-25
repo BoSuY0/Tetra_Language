@@ -239,9 +239,46 @@ uses io, link:
         return 12
     return 0
 
+// A kept large buffer comes back blank, for one owner at a time, and only in its own size.
+func lent() -> Int
+uses io:
+    let size = 24576
+    let bytes = 12 * sizeof(wire.Buffer) as Int
+    var hold = wire.allocate(bytes)
+    unsafe:
+        let table = wire.write_ptr(hold, 0, bytes) as *mut wire.Buffer
+        for turn in 0..<3:
+            for i in 0..<12:
+                var one = wire.lend(size)
+                if one.status != 0 || wire.capacity(one) != size || !blank(one):
+                    return 17
+                wire.put_byte(one, i, 7u8)
+                wire.put_byte(one, 9000 + i, 9u8)
+                table.offset(i as isize).write(one)
+            for i in 0..<12:
+                var one = table.offset(i as isize).read()
+                if wire.byte_at(one, i) != 7 || wire.byte_at(one, 9000 + i) != 9:
+                    return 18
+                // The last buffers have no place left and go back to Linux.
+                if wire.retire(one, 9001 + i) != 0 || wire.retire(one, 0) != 0:
+                    return 19
+                if wire.capacity(one) != 0 || wire.byte_at(one, 0) != -1:
+                    return 20
+        var other = wire.lend(8192)
+        if wire.capacity(other) != 8192 || !blank(other) || wire.retire(other, 8193) != 0:
+            return 21
+        var small = wire.lend(100)
+        if wire.capacity(small) != 100 || wire.retire(small, 100) != 0:
+            return 22
+    if wire.close(hold) != 0:
+        return 23
+    return 0
+
 func main() -> Int
 uses io, link:
     var result = every_size()
+    if result == 0:
+        result = lent()
     if result == 0:
         result = closed_twice()
     if result == 0:

@@ -154,6 +154,7 @@ uses io:
     writeback.set_note(writeback.PARTS + slot, 0)
     writeback.set_note(writeback.LISTS + slot, 0)
     writeback.set_note(writeback.GATES + slot, 0)
+    writeback.set_note(writeback.RESTS + slot, 0)
     owners[slot] = 0u8
     bases[slot] = 0
     matched[slot] = 0u16
@@ -191,7 +192,8 @@ pub func protect(id: Int, flag: Int) -> Int:
     return flag
 
 pub func owner(id: Int) -> Int:
-    owners[id - 65536] = 1u8
+    if owners[id - 65536] != 3u8:
+        owners[id - 65536] = 1u8
     return id
 
 // The hidden binding of an unnamed value. Its flag is armed at this place in
@@ -204,7 +206,25 @@ pub func shelter(id: Int, arm: Int) -> Int:
 pub func arm_of(id: Int) -> Int:
     if id <= 65536 || owners[id - 65536] != 2u8:
         return 0
+    if columns[id - 65536] < 0:
+        return 0 - columns[id - 65536]
     return columns[id - 65536]
+
+// Each new place takes a share of what this hidden binding holds, so that it keeps its own.
+pub func share_out(id: Int) -> Int:
+    columns[id - 65536] = 0 - columns[id - 65536]
+    return id
+
+pub func shares_out(id: Int) -> Bool:
+    return id > 65536 && owners[id - 65536] == 2u8 && columns[id - 65536] < 0
+
+// The same for a binding with a name.
+pub func lend_shares(id: Int) -> Int:
+    owners[id - 65536] = 3u8
+    return id
+
+pub func lends_shares(id: Int) -> Bool:
+    return id > 65536 && owners[id - 65536] == 3u8
 
 pub func movable(id: Int) -> Bool:
     return id > 65536 && owners[id - 65536] != 0
@@ -223,6 +243,11 @@ pub func guard_slot(id: Int) -> Int:
 pub func own_parts(id: Int, flags: Int, count: Int) -> Int
 uses io:
     return writeback.set_note(writeback.PARTS + id - 65536, -flags * 512 + count + 1)
+
+// The matched value has a new owner. A name of its payload stays readable but cannot move.
+pub func disown(slot: Int) -> Int
+uses io:
+    return writeback.set_note(writeback.PARTS + slot, 0)
 
 pub func owns_parts(id: Int) -> Bool
 uses io:
@@ -259,6 +284,17 @@ uses io:
         return 0
     return writeback.note(writeback.LISTS + id - 65536) & 127
 
+// The flag for everything in this binding beside its lists.
+pub func flag_rest(id: Int, flag: Int) -> Int
+uses io:
+    return writeback.set_note(writeback.RESTS + id - 65536, flag)
+
+pub func rest_flag(id: Int) -> Int
+uses io:
+    if id <= 65536:
+        return 0
+    return writeback.note(writeback.RESTS + id - 65536)
+
 pub func gate_of(id: Int) -> Int
 uses io:
     if id <= 65536:
@@ -269,6 +305,9 @@ pub func capture(id: Int, base: Int, field: Int) -> Int:
     bases[id - 65536] = base
     columns[id - 65536] = field
     return id
+
+// Such a binding only tells whose payload it names.
+pub const NAMED: Int = 1073741824
 
 pub func refer(id: Int, root: Int, path: Int) -> Int:
     matched[id - 65536] = (root - 65536) as u16
@@ -292,7 +331,8 @@ uses io:
         var at = matched_at[i]
         if at < 0:
             at = -at
-        if matched[i] as Int == owner && at != path && overlaps(at, path) && !gone(i):
+        if matched[i] as Int == owner && at != path && at != NAMED && overlaps(at, path) &&
+           !gone(i):
             invalidate(i, t)
     return consume (owner, path, t)
 
@@ -306,10 +346,24 @@ uses io:
         var at = matched_at[i]
         if at < 0:
             at = -at
-        if matched[i] as Int == id - 65536 && overlaps(at, path) && !gone(i):
+        if matched[i] as Int == id - 65536 && at != NAMED && overlaps(at, path) && !gone(i):
             invalidate(i, t)
         i -= 1
     return id
+
+// The value ends with its payloads. A name with its own share can still be read.
+pub func end_names(id: Int, live: Int, t: Int) -> Int
+uses io:
+    var i = live
+    while id > 65536 && i > id - 65536:
+        if matched[i] as Int == id - 65536 && matched_at[i] == NAMED &&
+           !owns_share(65536 + i) && !gone(i):
+            invalidate(i, t)
+        i -= 1
+    return id
+
+pub func refers(id: Int, owner: Int) -> Bool:
+    return matched[id - 65536] as Int == owner - 65536
 
 pub func pattern_binding(id: Int) -> Bool:
     return id > 65536 && bases[id - 65536] != 0
@@ -356,7 +410,7 @@ pub func loop_scope(limit: Int) -> Int:
 
 pub func end(path: Int) -> Int:
     var i = path + 1
-    while lex.eq(i, ".") && lex.kind(i + 1) == 1 && !lex.eq(i + 2, "("):
+    while lex.member(i) && !lex.eq(i + 2, "("):
         i += 2
     return i
 
@@ -373,7 +427,7 @@ pub func covers(a: Int, b: Int) -> Bool:
     var j = b + 1
     let stop = end(a)
     while i < stop:
-        if b == 0 || !lex.eq(j, ".") || lex.name(i + 1) != lex.name(j + 1):
+        if b == 0 || !lex.eq(j, ".") || !lex.same(i + 1, j + 1):
             return false
         i += 2
         j += 2
@@ -1141,6 +1195,13 @@ pub func parent(id: Int) -> Int:
         return 0
     return 65536 + parents[id - 65536] as Int
 
+// The subject of a match that this payload can leave with its own destructor.
+pub func subject_of(id: Int) -> Int
+uses io:
+    if part_flag(id) == 0 || parents[id - 65536] == 0u16:
+        return parent(id)
+    return 65536 + parents[id - 65536] as Int
+
 // The value of this binding names storage of another one until the binding
 // gets a new value on this path.
 pub func lend(slot: Int, loan: Int, t: Int) -> Int
@@ -1159,7 +1220,7 @@ uses io:
         var arm = 0
         if owner > 65536:
             arm = arm_of(owner)
-        if arm != 0:
+        if arm != 0 && !shares_out(owner):
             writeback.claim(writeback.lent_under(loan), arm, writeback.lender_name(loan),
                 writeback.KEPT)
         if gate_of(owner) != 0:
@@ -1380,6 +1441,9 @@ uses io:
     if reasons[i] == JOINED as u8:
         return lex.named_owner(t, name, name, "cannot use joined resource '",
             "': it may have been joined after control-flow merge")
+    if reasons[i] == TRANSFER as u8:
+        return lex.named_owner(t, name, name, "cannot use consumed value '",
+            "' on the next iteration: cannot consume an outer owner in a repeated block")
     return lex.named_owner(t, name, name, "cannot use dropped resource '",
         "': it may have been dropped after control-flow merge")
 
@@ -1388,6 +1452,9 @@ pub func source_token(i: Int) -> Int:
 
 pub func loop_mark() -> Int:
     return loop_base
+
+pub func looping() -> Bool:
+    return loop_depth != 0
 
 pub func outer_slots() -> Int:
     return repeated

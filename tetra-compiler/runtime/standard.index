@@ -122,6 +122,9 @@ lib.core.crypto.scalar25519
 lib.core.crypto.scratch
 +lib/core/crypto/scratch.tetra
 5621657d7f710c95dc24dfbd8b2cb18cc3727088430d6a37f7900d5008293c77
+lib.core.crypto.sha1
++lib/core/crypto/sha1.tetra
+aab13520f173b7784da7103e05e37413330b65d766ce7a460d49caf508cdad17
 lib.core.crypto.sha256
 +lib/core/crypto/sha256.tetra
 fefa40a0cfc9c1d4442a27f671d73bbcfb1d5a931f99a671f6d3f289b538905e
@@ -182,11 +185,11 @@ ac48c767a0fcdf38397775cc01a3535e1051d68ef58a72eb930972f049c1067a
 fe9137c818f4a09928635b8d5495c45ff2ccfadd338c8ab05857ac36a5b2be34
 lib.core.http.session
 +lib/core/http/session.tetra
-4b348adc76a9d12739fedc3e821a703d4cd698ccbadfc24b7e3fa722dc148f78
+7f7942ee64a1598476dc5f8ca60c5d0973f3d037f93f175d2ef8ae15b9a5d839
 +lib/core/http/session.parts/decoded.tetra
 f64b6b4ea023dce57ee1390b5060406d3278e6cfab62a34fd8e7220d2b6f8d77
 +lib/core/http/session.parts/steps.tetra
-af08e09c7bcd5289df4ced7f341b4e69ea480f6e31f72e10bd642394884df771
+8f0e1b4921d44878c272ffc902e9b85b48a850f30a29d9b35a54f156ba4e1ec5
 lib.core.http.transport
 +lib/core/http/transport.tetra
 4bcb5d723df14410686fec117f05624a2c73ef22c1f224841ea1c6b0d304f59d
@@ -433,9 +436,9 @@ lib.core.time.calendar
 793c9451a5538199a2b52bf37f57642f061f88578efab0386cd6d35094af22f2
 lib.core.tls
 +lib/core/tls.tetra
-c0a3fd6f861f859cc8678da0a587534f2ef6637b489ae6936def724d6cea1a02
+cd04bfeb485c2690c1b098e24ec050611690a6ed5e9f42999a64fa82662ff741
 +lib/core/tls.parts/alpn.tetra
-88b0ad745ecc6c3eb0a1b144301fffeb08a02ec60b496cc0580a9c1aa0cee465
+fccbd85a87b6c4bc51e76317eddf3358ec0af5c31a4f5708def1af2aceae60f2
 lib.core.widgets
 +packages/tetra-surface/lib/core/widgets/widgets.tetra
 97931ffc715483abc4af2f0bd75b26c53c27e14a212fcefa2cf4f3c98fe512a6
@@ -444,9 +447,9 @@ lib.core.widgets.text_editor
 c5f31586f9dea2488fd814585849aa674cc1274e89ce7ec01c6f72aa60d7166a
 lib.core.wire
 +lib/core/wire.tetra
-67e7d1b35c692176de690f0d3504774b826527dfe6d23968f3c6b8753b7abcb5
+73f0b86d7cdea46dce42c9cf36ede06cdac1ba452bd702598ad79427d28b726a
 +lib/core/wire.parts/pool.tetra
-50933ea5e715661e1a14aa7242d38869a074a4a74b8ee5402e0e313909dba004
+2c0759c6e82299c61f1b48b3e0cfbfd7f7687f71e4c3c143e6b946637cd94351
 lib.experimental.async
 +lib/experimental/async/async.tetra
 c11a27b06ed0b67b873464102d905d70984d62552f4faff12840d294f7e92486
