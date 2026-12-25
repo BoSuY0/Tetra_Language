@@ -659,7 +659,9 @@ uses io:
         descriptor.generate(a)
         return narrow(1)
     if host.windows() || host.macos():
-        if tag == ir.SYSTEM || tag >= ir.SCOPE && tag <= ir.WAIT_FD && tag != ir.FOREIGN:
+        if tag == ir.SYSTEM:
+            return desktop_system(a)
+        if tag >= ir.SCOPE && tag <= ir.WAIT_FD && tag != ir.FOREIGN:
             return host.fail("operation requires the Linux runtime")
     if tag == ir.ENTER:
         if host.compact() && !host.windows() && a >= 0 && a < 4096:

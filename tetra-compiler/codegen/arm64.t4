@@ -22,6 +22,7 @@ var bounds: Int
 var scalar_fail: Int
 var exhausted_fail: Int
 var scoped: Bool
+var byte_scope: Bool
 
 func emit(word: u32) -> Int:
     return bin.word(word as Int)
@@ -214,9 +215,9 @@ func count_bits(ty: Int, t: Int) -> Int:
         emit(0xd3400000u32 | ((width - 1) << 10) as u32)
     if lex.eq(t, "popcnt"):
         emit(0x9e670000u32)
-        emit(0x0e205800u32)
-        emit(0x0e31b800u32)
-        emit(0x0e013c00u32)
+        emit(0xe205800u32)
+        emit(0xe31b800u32)
+        emit(0xe013c00u32)
         return push(0)
     if lex.eq(t, "ctz"):
         if width < 64:
@@ -413,6 +414,8 @@ uses io:
 // x6 receives the aligned start of the allocation. No allocation touches pages
 // outside the checked extent, including after a nested call restores the cursor.
 func reserve(header: Int) -> Int:
+    if plan.enabled():
+        return heap_reserve(header, false)
     writable(sym.storage())
     emit(0xf9400045u32)
     emit(0x91000067u32 | ((header + 7) << 10) as u32)
@@ -438,7 +441,10 @@ func transfer(copy0: Bool) -> Int:
     return emit(0x54ffffc1u32)
 
 func make_bytes(shift: Int) -> Int:
-    integer(5, storage.LIMIT >> shift)
+    var limit = storage.LIMIT
+    if plan.enabled():
+        limit = 2147483647 - 16
+    integer(5, limit >> shift)
     emit(0xeb05003fu32)
     guard(9)
     if shift == 0:
@@ -491,7 +497,11 @@ func typed_view(shift: Int) -> Int:
     emit(0xab01009fu32 | (shift << 10) as u32) // adds xzr, x4, x1, lsl #shift
     return guard(3)
 
-func allocate(tag: Int, item: Int) -> Int:
+func allocate(tag: Int, item: Int, mode: Int) -> Int:
+    if tag == ir.STRING_COPY && item == ir.CONCAT:
+        return append_text(mode)
+    if tag == ir.SLICE_COPY && mode < 0:
+        return frame_copy(mode, item)
     var shift = storage.scale(item)
     let view = tag == ir.WINDOW || tag == ir.TEXT_WINDOW || tag == ir.RAW_SLICE
     let text = tag == ir.TEXT_WINDOW || tag == ir.STRING_COPY
@@ -532,7 +542,7 @@ func allocate(tag: Int, item: Int) -> Int:
         return push(6)
     if text:
         make_bytes(0)
-        reserve(8)
+        text_reserve()
         emit(0xf90000c1u32)
         emit(0x910020c0u32)
         transfer(true)
@@ -541,14 +551,22 @@ func allocate(tag: Int, item: Int) -> Int:
             integer(3, 0)
         else:
             make_bytes(shift)
-        reserve(16)
+        if view && mode < 0:
+            slot(ir.view_slot(mode))
+            emit(0xaa0203e6u32)
+        else if plan.enabled() && !view:
+            heap_reserve(16, true)
+        else:
+            reserve(16)
         emit(0xf90000c1u32)
         if view:
             emit(0xf90004c4u32)
         else:
             emit(0x910040c0u32)
             emit(0xf90004c0u32)
-            transfer(tag == ir.SLICE_COPY)
+            // The heap and a private scope hand out zeros.
+            if tag == ir.SLICE_COPY || !plan.enabled():
+                transfer(tag == ir.SLICE_COPY)
     emit(0x910020c6u32)
     return push(6)
 
@@ -598,17 +616,13 @@ uses io:
         if a > 0:
             integer(1, a + 15 & -16)
             emit(0xcb2163ffu32)
-        if scoped:
-            writable(sym.storage())
-            emit(0xf9400043u32)
-            push(3)
+        if scoped || byte_scope:
+            checkpoint(byte_scope)
         return 0
     if tag == ir.RET:
+        if scoped || byte_scope:
+            restore(true, byte_scope)
         pop(0)
-        if scoped:
-            pop(3)
-            writable(sym.storage())
-            emit(0xf9000043u32)
         if a > 0:
             emit(0xf9400ba2u32)
             copy(a)
@@ -616,17 +630,7 @@ uses io:
         emit(0xa8c17bfdu32)
         return emit(0xd65f03c0u32)
     if tag == ir.ENCLOSE:
-        if b != 0:
-            pop(4)
-            integer(3, a * 8)
-            reserve(0)
-            emit(0xaa0603e0u32)
-            transfer(true)
-            emit(0xaa0603e0u32)
-        else:
-            pop(0)
-        emit(0xb2410000u32) // orr x0, x0, #1 << 63
-        return push(0)
+        return enclose(a, b)
     if tag == ir.FUNCTION:
         links.function_pair(sym.value(a))
         return push(0)
@@ -640,7 +644,7 @@ uses io:
             emit(0xf9400020u32)
             if storage.closures():
                 emit(0xb6f80080u32) // tbz x0, #63, plain
-                emit(0x9240f800u32)
+                emit(0x9240f400u32)
                 emit(0xf9000020u32) // hidden environment before regular arguments
                 emit(0xf9400000u32)
             emit(0xd63f0000u32)
@@ -794,8 +798,12 @@ uses io:
         return emit(0xf9000040u32)
     if !host.bare() && (tag == ir.NEW || tag == ir.WINDOW || tag == ir.TEXT_WINDOW ||
        tag == ir.SLICE_COPY || tag == ir.STRING_COPY || tag == ir.ACQUIRE ||
-       tag == ir.RAW_SLICE && b == 3):
-        return allocate(tag, a)
+       tag == ir.RAW_SLICE && (b == 3 || b < 0 && !ir.checked_view(b))):
+        return allocate(tag, a, b)
+    if tag == ir.COLLECTION && !host.bare():
+        return collection(a)
+    if tag == ir.SYSTEM && !host.bare():
+        return system(a, b)
     if tag == ir.LESS:
         pop(1)
         pop(0)
@@ -909,19 +917,22 @@ uses io:
             scalar_fail = scalar_message(scalar.diagnostic())
         if scalar.exhausted():
             exhausted_fail = scalar_message(scalar.mismatch())
-    let sequential = lifetime.sequential()
+        if plan.enabled():
+            image_test()
+    var sequential = lifetime.sequential()
+    if plan.enabled():
+        sequential = plan.sequential()
     var restart = -1
     var i: Int = 0
     while i < ir.pc():
         links.label(i)
         if ir.op(i) == ir.ENTER:
             scoped = !host.bare() && sequential && lifetime.scoped(i)
-            if scoped:
+            byte_scope = plan.enabled() && sequential && lifetime.byte_scope(i)
+            if scoped || byte_scope:
                 restart = lifetime.restart(i)
-        if scoped && i == restart:
-            writable(sym.storage())
-            emit(0xf9400be3u32) // ldr x3, [sp, #16] under the new length
-            emit(0xf9000043u32)
+        if (scoped || byte_scope) && i == restart:
+            restore(byte_scope, byte_scope)
         if ir.op(i) == ir.LOCAL && ir.aux(i) < 0:
             let count = lanes.group(i, false)
             if count != 0:

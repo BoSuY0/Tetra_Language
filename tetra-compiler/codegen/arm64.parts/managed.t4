@@ -1,0 +1,401 @@
+// Owned values on ARM64. The routines of runtime.heap take their arguments on the operand
+// stack like any other function, and leave the result in x0.
+module codegen.arm64
+
+import ir.allocator as plan
+
+const EQUAL: Int = 0
+const UNEQUAL: Int = 1
+const NOT_BELOW: Int = 2
+const NOT_ABOVE: Int = 9
+const BELOW: Int = 3
+var in_image: Int
+
+func call_heap(id: Int, args: Int) -> Int:
+    links.call_link(sym.value(id))
+    if args != 0:
+        emit(0x910003ffu32 | (args << 14) as u32) // add sp, sp, #args * 16
+    return id
+
+func invoke_heap(id: Int, args: Int) -> Int:
+    call_heap(id, args)
+    emit(0xb5000040u32) // cbnz x0, +8
+    return failed(bounds)
+
+// Skip over code. The caller patches the branch at the end of it.
+func ahead(op: u32) -> Int:
+    return emit(op)
+
+func here(at: Int, op: u32) -> Int:
+    return bin.patch(at, (op | (((bin.pos() - at) / 4) << 5) as u32) as Int)
+
+func top(reg: Int) -> Int:
+    return emit(0xf94003e0u32 | reg as u32) // ldr reg, [sp]
+
+// Reserve x3 bytes behind a header. Return the address in x6 and keep x1, x3 and x4.
+func heap_reserve(header: Int, owned: Bool) -> Int:
+    push(1)
+    push(3)
+    push(4)
+    emit(0x91000060u32 | (header << 10) as u32)
+    push(0)
+    invoke_heap(plan.allocate(owned, scoped), 1)
+    emit(0xaa0003e6u32)
+    pop(4)
+    pop(3)
+    return pop(1)
+
+// One copy of this test serves the whole program: whether x0 lies in the image. Program
+// text has no owner. The answer is in the flags: lower means inside.
+func image_test() -> Int:
+    let size = links.image_size()
+    in_image = bin.pos()
+    emit(0x18fffff1u32) // ldr w17, [pc, #-4]
+    if host.macos():
+        let at = bin.word(0)
+        bin.word(0)
+        links.arm_pair(at, 0, 16, false)
+    else:
+        integer(16, elf.start())
+    emit(0xcb100010u32) // sub x16, x0, x16
+    emit(0xeb11021fu32) // cmp x16, x17
+    emit(0xd65f03c0u32)
+    return size
+
+func test_image() -> Int:
+    return emit(0x94000000u32 | (((in_image - bin.pos()) / 4) & 0x3ffffff) as u32)
+
+// The cell on the stack can name program text. Empty such a cell.
+func forget_literal() -> Int:
+    top(1)
+    emit(0xf9400020u32)
+    test_image()
+    emit(0x54000042u32) // b.hs, +8
+    return emit(0xf900003fu32)
+
+// The number one in x0 is no address.
+func address_result() -> Int:
+    emit(0xf100041fu32)
+    guard(UNEQUAL)
+    return push(0)
+
+func keep(text: Int) -> Int:
+    top(0)
+    test_image()
+    let inside = ahead(0x54000003u32)
+    push(integer(0, text))
+    call_heap(plan.keep(), 2)
+    address_result()
+    return here(inside, 0x54000003u32)
+
+// x0: descriptor, x1: start, x2: count. Return the address in x0.
+func extent(width: Int) -> Int:
+    emit(0xf85f8003u32)
+    emit(0xeb010063u32)
+    guard(NOT_BELOW)
+    emit(0xeb02007fu32)
+    guard(NOT_BELOW)
+    emit(0xf9400000u32)
+    integer(3, width)
+    return emit(0x9b030020u32) // madd x0, x1, x3, x0
+
+func occupied(set: Bool) -> Int:
+    if set:
+        emit(0xb5000049u32)
+    else:
+        emit(0xb4000049u32)
+    return failed(bounds)
+
+// x5 and x6 are the checked source and destination, x3 is the byte count. A swap needs two
+// occupied slots. A move needs vacant destinations.
+func owners(move: Bool, width: Int) -> Int:
+    emit(0xaa0303e7u32)
+    integer(8, width)
+    let again = bin.pos()
+    emit(0xeb0800e7u32) // subs x7, x7, x8
+    let end = ahead(0x54000003u32)
+    emit(0xf86768a9u32)
+    occupied(true)
+    emit(0xf86768c9u32)
+    occupied(!move)
+    emit(0x14000000u32 | (((again - bin.pos()) / 4) & 0x3ffffff) as u32)
+    return here(end, 0x54000003u32)
+
+func single(width: Int, checked: Bool, move: Bool) -> Int:
+    pop(1)
+    pop(11)
+    pop(10)
+    integer(2, 1)
+    emit(0xaa0a03e0u32)
+    extent(width)
+    emit(0xaa0003e5u32)
+    emit(0xaa0a03e0u32)
+    emit(0xaa0b03e1u32)
+    extent(width)
+    emit(0xaa0003e6u32)
+    integer(3, width)
+    if checked:
+        owners(move, width)
+    emit(0x394000a9u32)
+    emit(0x394000cau32)
+    emit(0x380014aau32)
+    emit(0x380014c9u32)
+    emit(0xf1000463u32)
+    emit(0x54ffff61u32)
+    return push(31)
+
+func collection(encoded: Int) -> Int:
+    let detail = ir.slot_operation(encoded)
+    var op = detail / 16
+    let width = ir.slot_width(encoded)
+    if detail == ir.SHARE || detail == ir.PIN:
+        // The value stays on the stack. Without closures on the heap nothing counts owners.
+        if plan.share_closure() == 0:
+            return bin.pos()
+        top(0)
+        push(0)
+        push(integer(0, detail - ir.SHARE))
+        return invoke_heap(plan.share_closure(), 2)
+    if detail == ir.KEEP_LIST:
+        return keep(0)
+    if detail == ir.KEEP || detail == ir.KEEP_TEXT:
+        return keep(detail - ir.KEEP)
+    if detail == ir.LAST_OWNER:
+        call_heap(plan.last_owner(), 1)
+        return address_result()
+    if detail == ir.RETIRE_PART:
+        invoke_heap(plan.retire_part(), 1)
+        return push(31)
+    if op == 9:
+        return retire_environment()
+    if op == 8:
+        if detail == ir.INTERNAL_BYTES || detail == ir.RETAIN:
+            var id = plan.retain()
+            if detail == ir.INTERNAL_BYTES:
+                id = plan.byte_owner()
+            invoke_heap(id, 1)
+            return push(0)
+        if detail != ir.RETIRE:
+            forget_literal()
+        invoke_heap(plan.retire(), 1)
+        return push(31)
+    if op == 7 && plan.release() != 0:
+        pop(1)
+        pop(0)
+        integer(3, width)
+        emit(0x9b037c21u32) // mul x1, x1, x3
+        emit(0xf9400000u32)
+        push(0)
+        push(1)
+        invoke_heap(plan.release(), 2)
+        return push(31)
+    if op == 1 || op == 6 || detail == ir.OWNED_SWAP:
+        return single(width, op != 1, op == 6)
+    if detail == ir.OWNED_TRANSFER:
+        op = 2
+    let cell = detail == ir.CELL || detail == ir.LIVE_CELL
+    if op == 5 || cell:
+        integer(2, 1)
+    else:
+        pop(2)
+    if op == 3 || op == 7:
+        integer(1, 0)
+    else:
+        pop(1)
+    pop(0)
+    extent(width)
+    if detail == ir.LIVE_CELL:
+        emit(0xf9400009u32)
+        occupied(true)
+    if cell:
+        return push(0)
+    if op == 5:
+        emit(0xf9400000u32)
+        emit(0xf100001fu32)
+        return predicate(UNEQUAL)
+    if op != 2:
+        integer(3, width)
+        emit(0x9b037c43u32) // mul x3, x2, x3
+        transfer(false)
+        return push(31)
+    emit(0xaa0003e5u32)
+    pop(1)
+    pop(0)
+    extent(width)
+    emit(0xaa0003e6u32)
+    integer(3, width)
+    emit(0x9b037c43u32)
+    // Overlapping windows cannot transfer ownership to each other.
+    emit(0xeb0500c7u32) // subs x7, x6, x5
+    emit(0xda8724e7u32) // cneg x7, x7, lo
+    emit(0xeb0300ffu32)
+    guard(NOT_BELOW)
+    if detail == ir.OWNED_TRANSFER:
+        owners(true, width)
+    emit(0xaa0503e4u32)
+    emit(0xaa0503eau32)
+    emit(0xaa0303ebu32)
+    transfer(true)
+    emit(0xaa0a03e0u32)
+    emit(0xaa0b03e3u32)
+    transfer(false)
+    return push(31)
+
+func retire_environment() -> Int:
+    if host.macos():
+        let at = bin.word(0)
+        bin.word(0)
+        links.arm_pair(at, 0, 0, false)
+    else:
+        integer(0, elf.start())
+    push(0)
+    emit(0x18000040u32 | 1u32) // ldr w1, +8
+    emit(0x14000002u32)
+    links.image_size()
+    push(1)
+    invoke_heap(plan.retire_closure(), 3)
+    return push(31)
+
+// Both inputs stay on the operand stack while the new text gets its bytes. Only verified
+// temporaries go back to the heap. Named operands stay live.
+func append_text(mask: Int) -> Int:
+    emit(0xf9400be4u32) // ldr x4, [sp, #16]
+    emit(0xf85f8081u32)
+    top(0)
+    emit(0xf85f8000u32)
+    emit(0x8b000021u32)
+    make_bytes(0)
+    text_reserve()
+    emit(0xf90000c1u32)
+    emit(0x910020c0u32)
+    push(0)
+    emit(0xf94013e4u32) // ldr x4, [sp, #32]
+    emit(0xf85f8083u32)
+    transfer(true)
+    emit(0xf9400be4u32)
+    emit(0xf85f8083u32)
+    transfer(true)
+    for side in 0..<2:
+        if mask & (1 << side) != 0:
+            emit(0x910003e0u32 | ((32 - side * 16) << 10) as u32)
+            push(0)
+            forget_literal()
+            invoke_heap(plan.retire(), 1)
+    pop(0)
+    emit(0x910083ffu32) // add sp, sp, #32
+    return push(0)
+
+// The heap needs room for a trailer behind a text that it can take back.
+func text_reserve() -> Int:
+    if plan.owned_text():
+        return heap_reserve(16, true)
+    return reserve(8)
+
+func frame_copy(offset: Int, detail: Int) -> Int:
+    pop(4)
+    emit(0xf85f8081u32)
+    integer(5, detail / 16)
+    emit(0xeb05003fu32)
+    guard(EQUAL)
+    emit(0xf9400084u32)
+    buffer(offset, detail / 16, 0)
+    emit(0x91002040u32) // add x0, x2, #8
+    integer(3, ir.copy_bytes(detail))
+    return transfer(true)
+
+// An environment with an owner starts behind the private descriptor of its block. Bit 62
+// tells it from a capture in a frame.
+func enclose(words: Int, copy0: Int) -> Int:
+    if copy0 == 0:
+        pop(0)
+    else if copy0 < 0:
+        pop(0)
+        writable(-copy0 - 1)
+        copy(words)
+    else:
+        pop(4)
+        integer(3, words * 8)
+        if copy0 == 2:
+            heap_reserve(16, true)
+            emit(0x910040c6u32)
+        else:
+            reserve(0)
+        emit(0xaa0603e0u32)
+        transfer(true)
+        emit(0xaa0603e0u32)
+    if copy0 == 2:
+        emit(0xb2420400u32) // orr x0, x0, #3 << 62
+    else:
+        emit(0xb2410000u32) // orr x0, x0, #1 << 63
+    return push(0)
+
+func checkpoint(bytes: Bool) -> Int:
+    if plan.enabled():
+        call_heap(plan.checkpoint(bytes), 0)
+        return push(0)
+    writable(sym.storage())
+    emit(0xf9400043u32)
+    return push(3)
+
+// The saved cursor lies under the result or under the length of the next value.
+func restore(returning: Bool, bytes: Bool) -> Int:
+    if plan.enabled():
+        if returning:
+            emit(0xf9400be0u32)
+            push(0)
+        else:
+            push(31)
+        return invoke_heap(plan.reset(bytes), 1)
+    writable(sym.storage())
+    emit(0xf9400be3u32) // ldr x3, [sp, #16]
+    return emit(0xf9000043u32)
+
+// The operations of the verified heap provider, by their numbers on Linux x64. Darwin has a
+// flag of its own for private pages. Fresh pages in place of old ones give these back.
+func system(number: Int, count: Int) -> Int
+uses io:
+    var reg = count
+    while reg > 0:
+        reg -= 1
+        pop(reg)
+    if number == plan.FILL:
+        // x0 is aligned and x1 is a multiple of 16.
+        emit(0xb4000081u32)
+        emit(0xa8817c1fu32) // stp xzr, xzr, [x0], #16
+        emit(0xf1004021u32)
+        emit(0x54ffffc1u32)
+        return push(31)
+    if number == 1:
+        service(macho.WRITE, 64)
+    else if number == 231:
+        service(macho.EXIT, 94)
+    else if number == 11:
+        service(macho.UNMAP, 215)
+    else if number == 9:
+        if host.macos():
+            integer(3, 0x1002)
+        service(macho.MAP, 222)
+    else if number == 28 && host.macos():
+        return renew()
+    else if number == 28:
+        service(0, 233)
+    else:
+        return host.fail("unsupported ARM64 system operation")
+    return push(0)
+
+// Darwin accepts only whole pages of 16 KiB. A part of a page stays as it is.
+func renew() -> Int:
+    emit(0x8b010001u32)
+    emit(0x9272c421u32) // and x1, x1, #~16383
+    integer(2, 16383)
+    emit(0x8b020000u32)
+    emit(0x9272c400u32)
+    emit(0xeb000021u32) // subs x1, x1, x0
+    let empty = ahead(0x54000009u32)
+    integer(2, 3)
+    integer(3, 0x1012)
+    integer(4, -1)
+    integer(5, 0)
+    service(macho.MAP, 0)
+    here(empty, 0x54000009u32)
+    return push(31)

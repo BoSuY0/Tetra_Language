@@ -1,0 +1,48 @@
+// The system operations of the heap on Windows and macOS. The heap names them by their
+// Linux numbers. Each takes its arguments from the operand stack and leaves its result there.
+module codegen.x64
+
+const MAP_PAGES: Int = 9
+const UNMAP_PAGES: Int = 11
+const RENEW_PAGES: Int = 28
+
+func desktop_system(number: Int) -> Int
+uses io:
+    if number == plan.FILL:
+        return fill_words()
+    if number != MAP_PAGES && number != UNMAP_PAGES && number != RENEW_PAGES:
+        return host.fail("operation requires the Linux runtime")
+    if host.windows():
+        return win.pages(number)
+    if number == MAP_PAGES:
+        // Offset, descriptor, flags, access, size and place.
+        bin.pair(0x41, 0x59)
+        bin.pair(0x41, 0x58)
+        bin.triple(0x58, 0x5a, 0x5e)
+        bin.pair(0x5f, 0xb9)
+        bin.word(0x1002)
+        return darwin(macho.MAP)
+    if number == UNMAP_PAGES:
+        bin.pair(0x5e, 0x5f)
+        darwin(macho.UNMAP)
+        // The function gives an int.
+        bin.triple(0x58, 0x48, 0x98)
+        return bin.byte0(0x50)
+    // A new private mapping in the same place reads as zero and holds no memory.
+    bin.triple(0x58, 0x5e, 0x5f)
+    bin.byte0(0xba)
+    bin.word(3)
+    bin.byte0(0xb9)
+    bin.word(0x1012)
+    bin.triple(0x49, 0xc7, 0xc0)
+    bin.word(-1)
+    bin.triple(0x45, 0x31, 0xc9)
+    return darwin(macho.MAP)
+
+func fill_words() -> Int:
+    bin.triple(0x59, 0x5f, 0x31)
+    bin.byte0(0xc0)
+    bin.triple(0x48, 0xc1, 0xe9)
+    bin.byte0(3)
+    bin.triple(0xf3, 0x48, 0xab)
+    return bin.pair(0x6a, 0)

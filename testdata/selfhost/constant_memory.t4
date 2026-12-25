@@ -1,0 +1,191 @@
+// Build and drop values of each owned kind many times. The sums are the same on
+// every target, and the memory of the program must not grow.
+module main
+
+// Bytes. One lost block of 16 bytes in each round is more on every target.
+const LIMIT: Int = 2000000
+
+@cfg(target_arch = "x64", target_abi = "sysv")
+func rounds() -> Int:
+    return 1000000
+
+@cfg(target_abi = "win64")
+func rounds() -> Int:
+    return 1000000
+
+@cfg(target_arch = "x86")
+func rounds() -> Int:
+    return 1000000
+
+@cfg(target_arch = "wasm32")
+func rounds() -> Int:
+    return 1000000
+
+// The emulator is slow.
+@cfg(target_arch = "arm64")
+func rounds() -> Int:
+    return 200000
+
+struct Record:
+    name: String
+    bytes: []u8
+    words: []String
+    count: Int
+
+struct Action:
+    run: fn(Int) -> Int
+
+enum Item:
+    case word(String)
+    case data([]u8)
+    case none
+
+func text(i: Int) -> String
+uses alloc, mem:
+    if i % 2 == 0:
+        return "A" + " and more words"
+    return "B!" + " and more words"
+
+func bytes(i: Int, size: Int) -> []u8
+uses alloc, mem:
+    var list = core.make_u8(size)
+    list[0] = (i % 200) as u8
+    return list
+
+func numbers(i: Int) -> []i32
+uses alloc, mem:
+    var list = core.make_i32(10)
+    list[3] = i % 100
+    return list
+
+func texts(i: Int) -> Int
+uses alloc, mem:
+    let a = text(i)
+    var b = a.copy()
+    b = a + b
+    let c = b.window(1, i % 7 + 1).copy()
+    return a.len + b.len + c.len
+
+func lists(i: Int) -> Int
+uses alloc, mem:
+    let a = bytes(i, 100)
+    var b = numbers(i)
+    b = numbers(i + 1)
+    let c = a.copy()
+    return a[0] as Int + b[3] + c[0] as Int
+
+func record(i: Int) -> Record
+uses alloc, mem:
+    let words: []String = [text(i), "two", text(i + 1)]
+    return Record(name: text(i), bytes: bytes(i, 100), words: words, count: i % 10)
+
+func records(i: Int) -> Int
+uses alloc, mem:
+    var a = record(i)
+    let b = a
+    a = record(i + 1)
+    a.name = text(i)
+    a.words[1] = text(i)
+    return a.bytes[0] as Int + b.bytes[0] as Int + a.words[1].len + b.words[2].len + b.count
+
+func item(i: Int) -> Item
+uses alloc, mem:
+    if i % 3 == 0:
+        return Item.word(text(i))
+    if i % 3 == 1:
+        return Item.data(bytes(i, 60))
+    return Item.none
+
+func maybe(i: Int) -> String?
+uses alloc, mem:
+    if i % 2 == 0:
+        return text(i)
+    return none
+
+func choices(i: Int) -> Int
+uses alloc, mem:
+    let a = item(i)
+    var sum = 0
+    match a:
+    case Item.word(word):
+        sum += word.len
+    case Item.data(data):
+        sum += data[0] as Int
+    case Item.none:
+        sum += 1
+    let b = maybe(i)
+    if let found = b:
+        sum += found.len
+    return sum
+
+func adder(n: Int) -> fn(Int) -> Int:
+    return fn(x: Int) -> Int:
+        return x + n
+
+func closures(i: Int) -> Int
+uses alloc, mem:
+    let first = adder(i % 10)
+    let action = Action(run: adder(i % 7))
+    let second = action.run
+    let size = text(i).len
+    let third = fn(x: Int) -> Int:
+        return x + size
+    return first(1) + second(2) + third(3)
+
+func renewed(list: borrow []u8, i: Int) -> borrow []u8
+uses alloc, mem:
+    var other = list
+    if i & 1 == 1:
+        other = bytes(i, 40)
+    return other
+
+func borrowed(i: Int) -> Int
+uses alloc, mem:
+    let base = bytes(7, 40)
+    let list = renewed(base, i)
+    return list[0] as Int + base[0] as Int
+
+func put_number(n: Int) -> Int
+uses io:
+    if n > 9:
+        put_number(n / 10)
+    let digits = "0123456789"
+    print(digits.window(n % 10, 1))
+    return 0
+
+// Where the heap finds room for a large block. Lost blocks push it away.
+func room() -> Int
+uses alloc, mem:
+    unsafe:
+        let block = core.make_u8(1000000)
+        return block.ptr as usize as Int
+
+func measure(name: borrow String, step: fn(Int) -> Int uses alloc, mem) -> Int
+uses alloc, io, mem:
+    var sum = 0
+    for i in 0..<1000:
+        sum = (sum + step(i)) % 1000003
+    let before = room()
+    for i in 1000..<rounds():
+        sum = (sum + step(i)) % 1000003
+    var moved = room() - before
+    if moved < 0:
+        moved = 0 - moved
+    print(name)
+    print(" ")
+    put_number(sum)
+    if moved > LIMIT:
+        print(" grows")
+        print("\n")
+        return 1
+    print("\n")
+    return 0
+
+func main() -> Int
+uses alloc, io, mem:
+    var bad = measure("texts", texts)
+    bad += measure("lists", lists)
+    bad += measure("records", records)
+    bad += measure("choices", choices)
+    bad += measure("closures", closures)
+    return bad + measure("borrowed", borrowed)

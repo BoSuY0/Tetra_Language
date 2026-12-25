@@ -131,5 +131,22 @@ $ {READER} build --target windows-x64 --link-object math.tobj --link-object prin
 . linked tetra {seed}
 . linked {seed} tetra
 . linked tetra tetra
+# The same memory after a million builds and drops of each kind of value.
+. build memory.exe @/testdata/selfhost/constant_memory.t4 -O2
+. wine memory
+" texts 499838\nlists 499256\nrecords 499292\nchoices 999873\nclosures 999910\nborrowed 499820\n
+. build workers.exe @/testdata/selfhost/windows_workers.t4 -O2
+. says workers the workers passed
+# Combinations of owned values and stories.
+: run.sh
++ cd "${0%/*}" && /usr/bin/mv "$1" story.exe && . wine.sh wine ./story.exe
+( shapes KIND REFUSED
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes --target=windows-x64 1 {KIND} 0 {REFUSED}
+> 0 growing
+> 0 broken
+)
+. shapes text 17
+. shapes option.function 99
+. shapes record.slice.text 62
 $ /usr/bin/bash wine.sh wineserver -k
 ? any

@@ -189,7 +189,7 @@ x adapter.surface-v2-text.wasm
 + say('state', app.web_adapter_backend(), app.web_adapter_frames(), app.memory.buffer.byteLength);
 + adapter.surfaceWeb.dispose();
 $ {page} @/testdata/selfhost/web_probe.html "script adapter.js"
-" main 0\nframes 0 0 0 []\nstate 3 3 65536\n
+" main 0\nframes 0 0 0 []\nstate 3 3 393216\n
 = exported functions
 : exported.t4
 + module exported
@@ -306,3 +306,18 @@ x refused.wasm
 +     unsafe:
 +         return tetra_surface_web_poll_frame(0i64)
 . refused C calls require
+= the same memory after a million builds and drops of each kind, in each call
+$ tetra build -O2 --target wasm32-web -o values.wasm @/testdata/selfhost/constant_memory.t4
+: values.js
++ const { instantiateTetra } = await load('values.mjs');
++ const sizes = [];
++ const adapter = await instantiateTetra(undefined, null, null, null, await bytes('values.wasm'),
++   { stdout() {} });
++ const app = adapter.instance.exports;
++ for (let i = 0; i < 2; i++) {
++   say('status', app.tetra_main());
++   sizes.push(app.memory.buffer.byteLength);
++ }
++ say('same', sizes[0] === sizes[1], sizes[0] < 4194304);
+$ {page} @/testdata/selfhost/web_probe.html "script values.js"
+" status 0\nstatus 0\nsame true true\n

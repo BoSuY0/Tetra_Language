@@ -41,3 +41,16 @@ $ /usr/bin/qemu-aarch64 ./program
 ^ ^Tetra cross-platform CLI OK\s*$
 . build examples/cli/numerics/scalar_arithmetic.tetra -O3
 . build examples/cli/stdlib/math_real.tetra -O3
+= the same memory after many builds and drops of each kind
+. build testdata/selfhost/constant_memory.t4 -O2
+" texts 699964\nlists 699853\nrecords 299859\nchoices 400044\nclosures 999979\nborrowed 99964\n
+= combinations of owned values and stories
+: run.sh
++ exec /usr/bin/qemu-aarch64 "$1"
+( shapes KIND REFUSED
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes --target=linux-arm64 1 {KIND} 0 {REFUSED}
+> 0 growing
+> 0 broken
+)
+. shapes text 21
+. shapes option.function 107

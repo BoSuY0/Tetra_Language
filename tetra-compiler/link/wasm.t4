@@ -5,6 +5,7 @@ import frontend.catalog as catalog
 import frontend.closures as closures
 import frontend.constants as constants
 import frontend.lexer as lex
+import ir.allocator as plan
 import ir.code as ir
 import ir.device as d
 import ir.kernel as sig
@@ -62,6 +63,10 @@ pub func browser_import(id: Int) -> Int:
 
 pub func heap_base() -> Int:
     return cursor + stack_bytes
+
+// Everything below this address is data of the module.
+pub func image_end() -> Int:
+    return cursor
 
 pub func preview_base() -> Int:
     return scratch
@@ -195,7 +200,7 @@ pub func parameters(id: Int) -> Int:
     var n = sym.size(id)
     if closures.captured(id):
         n += 1
-    if sym.record(sym.typ(id)):
+    if sym.record(sym.typ(id)) || sym.view_result(id):
         n += 1
     return n
 
@@ -228,14 +233,20 @@ func stack_path(id: Int, depth: Int) -> Int:
 
 func stack_bound() -> Int:
     var size = 0
+    var provider = 0
     var i = 0
     while i < count:
         let n = stack_path(functions[i], 0)
         if n >= STACK_LIMIT:
             return STACK_LIMIT
-        if n > size:
+        if plan.provider() != 0 && sym.owner(functions[i]) == plan.provider():
+            if n > provider:
+                provider = n
+        else if n > size:
             size = n
         i += 1
+    // Any function can call the heap, and the heap takes its pages from a second routine.
+    size += provider * 2
     if size >= STACK_LIMIT - api.maximum_frame():
         return STACK_LIMIT
     return (size + api.maximum_frame() + 15) & -16
@@ -534,6 +545,24 @@ func initialize() -> Int:
     bin.byte0(0xb)
     return finish(size)
 
+// No value of the program outlives this call. The next one starts with an empty heap, and
+// the heap expects zeros in new pages.
+func start_over() -> Int:
+    if plan.enabled():
+        if plan.forget_all() == 0:
+            return 0
+        bin.byte0(0x10)
+        u(index(plan.forget_all()))
+        bin.byte0(0x1a)
+        i32(heap_base())
+        i32(0)
+        bin.pair(0x23, 0)
+        i32(heap_base())
+        bin.byte0(0x6b)
+        bin.triple(0xfc, 11, 0)
+    i32(heap_base())
+    return bin.pair(0x24, 0)
+
 func entry() -> Int:
     let size = reserve()
     bin.byte0(0)
@@ -541,8 +570,7 @@ func entry() -> Int:
     u(index(sym.entry()))
     bin.byte0(0xa7)
     if !persistent:
-        i32(heap_base())
-        bin.pair(0x24, 0)
+        start_over()
     if host.wasi():
         bin.byte0(0x10)
         u(writes)

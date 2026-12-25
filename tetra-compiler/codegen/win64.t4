@@ -64,6 +64,56 @@ pub func output(slice: Bool, diagnostic: Bool) -> Int:
     bin.triple(0x4c, 0x89, 0xe4)
     return bin.pair(0x6a, 0)
 
+// Map, unmap or renew pages of the heap. VirtualAlloc picks the place: it is a multiple of
+// 64 KiB, so the heap never cuts a mapping. Renewed pages read as zero and hold no memory.
+pub func pages(number: Int) -> Int:
+    if number == 28:
+        bin.triple(0x58, 0x5e, 0x5b)
+        frame_call()
+        bin.triple(0x48, 0x89, 0xd9)
+        bin.triple(0x48, 0x89, 0xf2)
+        third(0x4000)
+        pe.call(pe.VIRTUAL_FREE)
+        bin.triple(0x48, 0x89, 0xd9)
+        bin.triple(0x48, 0x89, 0xf2)
+        third(0x1000)
+        writable()
+        pe.call(pe.VIRTUAL_ALLOC)
+        bin.triple(0x48, 0x85, 0xc0)
+        bin.pair(0x75, 2)
+        bin.pair(0xf, 0xb)
+    else if number == 11:
+        bin.pair(0x5a, 0x59)
+        frame_call()
+        bin.pair(0x31, 0xd2)
+        third(0x8000)
+        pe.call(pe.VIRTUAL_FREE)
+        // One means success. The heap expects zero.
+        bin.triple(0x83, 0xf8, 1)
+        bin.triple(0x48, 0x19, 0xc0)
+    else:
+        bin.triple(0x48, 0x83, 0xc4)
+        bin.triple(32, 0x5a, 0x59)
+        frame_call()
+        bin.pair(0x31, 0xc9)
+        third(0x3000)
+        writable()
+        pe.call(pe.VIRTUAL_ALLOC)
+    bin.triple(0x4c, 0x89, 0xe4)
+    return bin.byte0(0x50)
+
+func frame_call() -> Int:
+    bin.triple(0x49, 0x89, 0xe4)
+    return shadow(32)
+
+func third(value: Int) -> Int:
+    bin.pair(0x41, 0xb8)
+    return bin.word(value)
+
+func writable() -> Int:
+    bin.pair(0x41, 0xb9)
+    return bin.word(4)
+
 // The four Windows argument positions are shared between general and XMM
 // registers. A larger aggregate travels by pointer to a private aligned copy.
 func indirect_record(ty: Int) -> Bool

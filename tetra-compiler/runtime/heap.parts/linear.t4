@@ -1,0 +1,75 @@
+// The pages of a WebAssembly memory. The memory can only grow, so memory that the heap
+// gives back waits here for its next use. The free runs are ordered by their addresses
+// and never touch each other. A run holds the address of the next one and its size.
+module runtime.heap
+
+var runs: usize
+
+func whole(bytes: usize) -> usize:
+    return (bytes + UNIT - 1usize) & ~(UNIT - 1usize)
+
+// Zero without memory. A run gives its last units and reads as zero, like new pages.
+pub func take_pages(bytes: usize) -> usize
+uses io, mem:
+    let size = whole(bytes)
+    var prior = 0usize
+    var at = runs
+    while at != 0usize:
+        let extent = word(at, 1isize)
+        if extent >= size:
+            let base = at + extent - size
+            if extent != size:
+                set(at, 1isize, extent - size)
+            else:
+                follow_run(prior, word(at, 0isize))
+            core.heap_syscall(4096, base, size)
+            return base
+        prior = at
+        at = word(at, 0isize)
+    return core.heap_syscall(4097, size) as usize
+
+func follow_run(prior: usize, next: usize) -> Int
+uses mem:
+    if prior == 0usize:
+        runs = next
+        return 1
+    return set(prior, 0isize, next)
+
+pub func give_pages(base: usize, bytes: usize) -> usize
+uses mem:
+    var size = whole(bytes)
+    var prior = 0usize
+    var next = runs
+    while next != 0usize && next < base:
+        prior = next
+        next = word(next, 0isize)
+    if next != 0usize && base + size == next:
+        size += word(next, 1isize)
+        next = word(next, 0isize)
+    if prior != 0usize && prior + word(prior, 1isize) == base:
+        set(prior, 1isize, word(prior, 1isize) + size)
+        follow_run(prior, next)
+        return 0usize
+    set(base, 0isize, next)
+    set(base, 1isize, size)
+    follow_run(prior, base)
+    return 0usize
+
+// The module clears the memory after this and starts with an empty heap.
+pub func forget_all() -> Int:
+    runs = 0usize
+    map = 0usize
+    book = 0usize
+    leaves = 0usize
+    chunks = 0usize
+    next_record = 0usize
+    ceiling = 0usize
+    cursor = 0usize
+    remaining = 0usize
+    scratch = 0usize
+    idle_scratch = 0usize
+    byte_head = 0usize
+    region_head = 0usize
+    region_ticket = 0usize
+    issued = 0usize
+    return 1

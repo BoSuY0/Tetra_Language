@@ -4,6 +4,8 @@
 // stories. A story that the compiler refuses is counted and left out.
 // Usage: shapes COMPILER WORK SOURCES LEVEL JOBS KIND [GROWING REFUSED]
 //   WORK is a private directory, LEVEL an option like -O2 and JOBS a digit.
+//   With --target=NAME for a target that this computer cannot run itself,
+//   "bash WORK/run.sh PROGRAM" must start a program.
 //   KIND is one kind, like text or record.slice.text, "short" for all bases
 //   and all pairs with a wrapper, or "all" for chains of two wrappers too.
 //   "short.0" and "short.1" are the two halves of "short".
@@ -24,9 +26,10 @@ import lib.core.wire as w
 import lib.sys.linux as linux
 
 const LINE: Int = 10
-// Milliseconds for one compiler and for one story.
+// Milliseconds for one compiler, one story and one foreign program.
 const COMPILER_LIMIT: Int = 20000
 const STORY_LIMIT: Int = 5000
+const PROGRAM_LIMIT: Int = 300000
 const BLOCKS: Int = 384
 const DEPTH: Int = 4
 
@@ -62,6 +65,8 @@ var growing: Int
 var bounded: Bool
 var compiler: w.View
 var level: w.View
+// Whether run.sh in WORK starts the programs.
+var foreign: Bool
 var wanted: w.View
 var grouped: Bool
 // The half of the group that runs, or -1 for both.
@@ -260,6 +265,8 @@ uses io:
             counted += 1
         starts[k] = line
         expand(body(story(k)), story(k).end, 0, k)
+    if foreign:
+        return sequence()
     text("\nfunc main() -> Int\nuses alloc, io, mem:\n")
     text("    page = wire.allocate(4096)\n    line = wire.allocate(4096)\n")
     text("    let index = selected()\n")
@@ -268,6 +275,18 @@ uses io:
             text("    if index == ")
             number(k)
             text(":\n        measure(")
+            append(name(story(k)))
+            text(")\n")
+    return text("    return 0\n")
+
+func sequence() -> Int
+uses io:
+    text("\nfunc main() -> Int\nuses alloc, io, mem:\n")
+    for k in 0..<limit:
+        if !dropped[k]:
+            text("    measure(\"")
+            append(name(story(k)))
+            text("\", ")
             append(name(story(k)))
             text(")\n")
     return text("    return 0\n")
@@ -430,6 +449,62 @@ func remaining() -> Bool:
             return true
     return false
 
+func ending(result: borrow capture.Output) -> Int
+uses io:
+    if result.status != 0:
+        text("no end")
+    else if result.exit.signal != 0:
+        text("signal ")
+        number(result.exit.signal)
+    else if result.exit.code != 0:
+        text("status ")
+        number(result.exit.code)
+    if result.stderr_len > 0:
+        put(32)
+        append(w.view(stderr, 0, find_line(stderr, result.stderr_len, 0)))
+    return size
+
+// Programs of a foreign target run all their stories in one process. Each line
+// of the output belongs to one story: its name and what went wrong.
+func follow() -> Int
+uses io, link:
+    size = 0
+    append(work)
+    text("/run.sh\x00")
+    let script = w.view(program, 0, size - 1)
+    var command = proc.command("/usr/bin/bash")
+    proc.arg_view(command, script)
+    proc.arg_view(command, path("program"))
+    let result = execute(command, PROGRAM_LIMIT)
+    var at = 0
+    for k in 0..<story_count:
+        if dropped[k]:
+            continue
+        let end = find_line(stdout, result.stdout_len, at)
+        ran += 1
+        if end == result.stdout_len:
+            found += 1
+            size = 0
+            ending(result)
+            return report(k, "FOUND", w.view(program, 0, size), false)
+        at += name(story(k)).len
+        if at < end:
+            let detail = w.view(stdout, at + 1, end - at - 1)
+            let growth = w.view_byte(detail, 0) == 103
+            if growth:
+                growing += 1
+            else:
+                found += 1
+            size = 0
+            report(k, "FOUND", detail, growth)
+        at = end + 1
+    if passed(result):
+        return 0
+    found += 1
+    size = 0
+    ending(result)
+    return report(-1, "FOUND", w.view(program, 0, size), false)
+
 // Each story runs in a process of its own. A stop or a leak cannot disturb
 // the next one, and the checks at the end of a program see each story.
 func observe(index: Int) -> Int
@@ -445,17 +520,7 @@ uses io, link:
         return 0
     size = 0
     append(w.view(stdout, 0, result.stdout_len))
-    if result.status != 0:
-        text("no end")
-    else if result.exit.signal != 0:
-        text("signal ")
-        number(result.exit.signal)
-    else if result.exit.code != 0:
-        text("status ")
-        number(result.exit.code)
-    if result.stderr_len > 0:
-        put(32)
-        append(w.view(stderr, 0, find_line(stderr, result.stderr_len, 0)))
+    ending(result)
     // The story is over when it reports growth. A closure that nobody released
     // can still stop the program in the last check of its memory.
     let growth =
@@ -472,6 +537,8 @@ uses io, link:
         dropped[k] = false
     if !compile():
         return 0
+    if foreign:
+        return follow()
     for k in 0..<story_count:
         if !dropped[k]:
             observe(k)
@@ -661,7 +728,12 @@ uses io, link:
     let kinds_end = load(folder, "kinds.txt", 0)
     let stories_end = load(folder, "stories.txt", kinds_end)
     frame_from = stories_end
-    frame_end = load(folder, "frame.txt", stories_end)
+    foreign = level.len > 9 && w.view_byte(level, 2) == 116 &&
+        !same(level, w.text_view("--target=linux-x86"))
+    if foreign:
+        frame_end = load(folder, "targets.txt", stories_end)
+    else:
+        frame_end = load(folder, "frame.txt", stories_end)
     kind_count = split(0, kinds_end, 0)
     story_count = split(kinds_end, stories_end, kind_count)
     enumerate()

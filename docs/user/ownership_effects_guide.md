@@ -79,8 +79,8 @@ uses alloc, mem, io:
 
 ## Values with several owners
 
-On Linux x64, the Strings, lists and closures inside of a record, tuple, optional, enum or list can
-have more than one owner. The heap counts the owners of each of them.
+The Strings, lists and closures inside of a record, tuple, optional, enum or list can have more
+than one owner. The heap counts the owners of each of them.
 
 - **A new owner.** A name, a field, an element, a result, a capture or a global that gets such a
   value has a share of every part. It copies nothing. A record can so hold a new list on one path
@@ -102,8 +102,12 @@ have more than one owner. The heap counts the owners of each of them.
   value, or a String payload, ends with it: the compiler refuses to read the payload after the value
   was moved or dropped. After `let z = x`, a payload of `x` with a destructor belongs to `z`. You
   can still read it by its name, but you cannot move it.
-- **Other targets.** These rules hold on Linux x64 and x86. Programs for Windows, macOS,
-  ARM and WebAssembly keep their memory until the process ends.
+- **Other targets.** These rules hold in programs for Linux x64, x86 and ARM64, for Windows, for
+  macOS and for WebAssembly under WASI and in the browser. WebAssembly cannot give memory back to
+  its host, so the size of a module stays at its highest point and new values use the freed pages.
+  Programs for Linux on RISC-V, kernels, object files, C libraries and programs without an
+  operating system keep their memory until they end. The heap for macOS was tested without a
+  real Mac.
 
 ## Arenas
 

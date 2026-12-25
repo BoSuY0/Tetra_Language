@@ -55,7 +55,9 @@ uses mem:
     return 1
 
 // Clear whole words. Machine code replaces this body on x64. A target with small
-// words asks the system for zero pages, which costs less than its long loop.
+// words asks the system for zero pages, which costs less than its long loop. The other
+// hosts have an instruction or a short loop for it.
+@cfg(target_os = "linux", target_arch = "x64 | x86")
 func wipe(start: usize, stop: usize) -> Int
 uses io, mem:
     let first = (start + PAGE - 1usize) & ~(PAGE - 1usize)
@@ -65,6 +67,18 @@ uses io, mem:
         clear_words(start, first)
         return clear_words(last, stop)
     return clear_words(start, stop)
+
+@cfg(target_os = "linux", target_arch = "arm64")
+func wipe(start: usize, stop: usize) -> Int
+uses io:
+    core.heap_syscall(4096, start, stop - start)
+    return 1
+
+@cfg(target_os = "windows | macos | wasi | web")
+func wipe(start: usize, stop: usize) -> Int
+uses io:
+    core.heap_syscall(4096, start, stop - start)
+    return 1
 
 // Exported physical blocks honor the v2 usable-size promise. Keep the
 // logical size separate so a native slice never exposes class slack.

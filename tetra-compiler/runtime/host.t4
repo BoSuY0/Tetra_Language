@@ -924,7 +924,7 @@ pub func native_scalars() -> Bool:
     return !wasm() && !arm64() && !riscv() && !bare() && (!tsir() || unit_grants != 0)
 
 pub func managed_memory() -> Bool:
-    return native_scalars() && !windows() && !macos() && !kernel() &&
+    return (native_scalars() || wasm() || arm64() && !bare()) && !kernel() &&
         !object() && !native_object() && !legacy() && !tsir()
 
 pub func native_abi() -> Bool:

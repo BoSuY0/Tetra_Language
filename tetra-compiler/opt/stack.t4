@@ -11,6 +11,7 @@ import sema.threads as threads
 var targets: [1048577]u8
 // Zero marks an unseen instruction. Store the depth plus one in a checked halfword.
 var heights: [1048577]u16
+var settled: Bool
 
 pub func height(i: Int) -> Int:
     return heights[i] as Int - 1
@@ -107,6 +108,14 @@ pub func preview() -> Int
 uses io:
     return inspect(0, false)
 
+// The late passes insert branches and values between verified code. A backend that names
+// each operand by its depth needs a new map of the final program.
+pub func renew() -> Int
+uses io:
+    clear()
+    settled = true
+    return inspect(0, false)
+
 pub func clear() -> Int:
     var i = 0
     while i <= ir.pc():
@@ -125,7 +134,8 @@ uses io:
         let index = kind == ir.INDEX || kind == ir.PUT
         let checked = index && ir.aux(i) == ir.FIXED_CHECK && ir.arg(i) == 700005 &&
             host.standalone_linux()
-        if kind == ir.FRAME_SLICE || ir.local_copy(i) || index && ir.aux(i) != 0 && !checked:
+        if !settled && (kind == ir.FRAME_SLICE || ir.local_copy(i) ||
+           index && ir.aux(i) != 0 && !checked):
             return host.fail("unexpected allocation or bounds metadata before verification")
         if optimize && kind == ir.CALL && ir.aux(i) == 0 && attrs.inline_hint(ir.arg(i)):
             let start = sym.value(ir.arg(i))
@@ -215,7 +225,7 @@ uses io:
                 return host.fail("IR binary stack underflow")
             depth -= 1
         if tag == ir.STRING_COPY && ir.arg(i) == ir.CONCAT:
-            if ir.aux(i) != 0 || depth < 2:
+            if ir.aux(i) != 0 && !settled || depth < 2:
                 return host.fail("invalid String operands before verification")
             depth -= 1
         if tag == ir.FALSE || tag == ir.TRUE:

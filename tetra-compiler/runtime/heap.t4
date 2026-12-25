@@ -1,4 +1,4 @@
-// Compiler-injected Linux heap. The calling convention serializes the
+// Compiler-injected heap of a program. The calling convention serializes the
 // mutable lists if the program can start threads. None of these functions
 // allocate through the language heap or call back into user code. The blocks
 // that a program can free live in heap.parts/spans.t4 and heap.parts/blocks.t4.

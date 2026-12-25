@@ -29,3 +29,9 @@ $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 pointer.slice.text 
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes --target=linux-x86 8 record.slice.text 0 99
 > 0 growing
 > 0 broken
+= the same memory after a million builds and drops of each kind
+% TARGET linux-x64 linux-x86
+$ tetra build -O2 --target {TARGET} @/testdata/selfhost/constant_memory.t4 -o program
+$ ./program
+" texts 499838\nlists 499256\nrecords 499292\nchoices 999873\nclosures 999910\nborrowed 499820\n
+%

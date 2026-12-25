@@ -16,9 +16,13 @@ import sema.symbols as sym
 var page: Int
 pub const WRITE: Int = 0
 pub const EXIT: Int = 1
+// Only a program with a heap binds these two.
+pub const MAP: Int = 2
+pub const UNMAP: Int = 3
 var cursor: Int
 var count: Int
 var slots_used: Int
+var fixed_slots: Int
 var ids: [64]Int
 
 func imported(t: Int) -> Int
@@ -27,6 +31,10 @@ uses io:
         return WRITE
     if lex.eq(t, "exit"):
         return EXIT
+    if fixed_slots > MAP && lex.eq(t, "mmap"):
+        return MAP
+    if fixed_slots > MAP && lex.eq(t, "munmap"):
+        return UNMAP
     let file = lex.eq(t, "read") || lex.eq(t, "close") || lex.eq(t, "puts")
     let process = lex.eq(t, "getpid") || lex.eq(t, "clock_gettime") || lex.eq(t, "_exit") ||
         lex.eq(t, "clock_gettime_nsec_np") || lex.eq(t, "poll")
@@ -38,7 +46,7 @@ uses io:
         lex.eq(t, "__error")
     if !file && !process && !heap && !memory && !descriptor:
         return lex.error(t, "unresolved libSystem import")
-    var i: Int = 2
+    var i: Int = fixed_slots
     while i < slots_used:
         if lex.name(ids[i]) == lex.name(t):
             return i
@@ -49,7 +57,7 @@ uses io:
 
 func name_at(i: Int) -> Int:
     bin.byte0(95)
-    if i == WRITE || i == EXIT:
+    if i < fixed_slots:
         bin.raw(rel.system_name(i))
     else:
         let t = ids[i]
@@ -62,8 +70,14 @@ uses io:
     page = 4096
     if host.arm64():
         page = 16384
-    slots_used = 2
+    fixed_slots = 2
     var i: Int = 0
+    while i < ir.pc():
+        if ir.op(i) == ir.SYSTEM:
+            fixed_slots = 4
+        i += 1
+    slots_used = fixed_slots
+    i = 0
     while i < ir.pc():
         if ir.op(i) == ir.FOREIGN && !rel.export_defines(ir.arg(i)):
             let id = ir.arg(i)

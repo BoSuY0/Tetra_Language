@@ -1,4 +1,4 @@
-// Select the Linux allocator from the reachable IR, before adding its own
+// Select the allocator of a program from the reachable IR, before adding its own
 // syscalls. Enabling the heap cannot disqualify a proven private scope.
 module ir.allocator
 
@@ -14,6 +14,10 @@ import runtime.host as host
 import runtime.memory_symbols as api
 import sema.symbols as sym
 
+// The number of a system operation that only the provider has: it clears an aligned range.
+pub const FILL: Int = 4096
+// WebAssembly only: more pages at the end of the memory.
+pub const EXTEND: Int = 4097
 var pooled: Bool
 var private_pages: Bool
 var dynamic: Bool
@@ -76,6 +80,10 @@ var byte_scopes: Bool
 var byte_id: Int
 var mark_id: Int
 var leave_id: Int
+var take_id: Int
+var give_id: Int
+var forget_id: Int
+var home: Int
 var reporter: Int
 var opener: Int
 var waiter: Int
@@ -357,6 +365,19 @@ pub func validate() -> Int:
 pub func locate() -> Int:
     return locate_id
 
+pub func take_pages() -> Int:
+    return take_id
+
+pub func give_pages() -> Int:
+    return give_id
+
+// Zero under WASI, where the process ends after one call.
+pub func forget_all() -> Int:
+    return forget_id
+
+pub func provider() -> Int:
+    return home
+
 pub func byte_owner() -> Int:
     return byte_id
 
@@ -418,13 +439,13 @@ uses io:
     if !host.check_only() && !host.tsir():
         snapshots.place()
         callback_cells.place()
-        serial = lifetime.sequential()
+        // WebAssembly has no threads. A host that calls back leaves its scopes in order.
+        serial = host.wasm() || lifetime.sequential()
         byte_scopes = lifetime.analyze(serial && host.managed_memory())
-    if !host.native_scalars() || host.object():
+    if host.check_only() || host.tsir() || host.object():
         return false
-    if host.check_only() || host.tsir():
-        return false
-    if host.legacy() && !host.standalone_linux() || host.windows() || host.macos():
+    let linux = host.native_scalars() && !host.windows() && !host.macos()
+    if !linux && !host.managed_memory() || host.legacy() && !host.standalone_linux():
         return false
     if host.materializing() && host.structured() == 0:
         return false
@@ -558,6 +579,12 @@ uses io:
 
 pub func bind(unit: Int) -> Int
 uses io:
+    home = unit
+    if host.wasm():
+        take_id = root(unit, "take_pages")
+        give_id = root(unit, "give_pages")
+        if !host.wasi():
+            forget_id = root(unit, "forget_all")
     if arena_used:
         arena_ids[ARENA_OPEN] = root(unit, "arena_open")
         arena_ids[ARENA_CLOSE] = root(unit, "arena_close")

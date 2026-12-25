@@ -1,0 +1,448 @@
+// Owned values on WebAssembly. The routines of runtime.heap are functions of the module.
+// They take their arguments as values of 64 bits and answer with one.
+module codegen.wasm
+
+import ir.allocator as plan
+
+// A cell for the operand of a joined text that goes back to the heap.
+const LOOSE: Int = 32
+const LIMIT: Int = 2147483631
+var bytes_scoped: Bool
+
+func call_heap(id: Int) -> Int:
+    bin.byte0(0x10)
+    return out.u(out.index(id))
+
+// Zero from a routine means that a check failed.
+func invoke_heap(id: Int) -> Int:
+    call_heap(id)
+    bin.byte0(0x50)
+    return trap_if()
+
+func room_limit() -> Int:
+    if plan.enabled():
+        return LIMIT
+    return 67108864
+
+// Leave the address of a new block of zeros on the stack and in the dispatch local.
+func reserved(size: Int, shift: Int, header: Int, owned: Bool) -> Int:
+    out.i64(header)
+    if shift >= 0:
+        value(size)
+        out.i64(shift)
+        bin.pair(0x86, 0x7c)
+    call_heap(plan.allocate(owned, scoped))
+    bin.pair(0xa7, 0x22)
+    out.u(frame + 1)
+    bin.byte0(0x45)
+    trap_if()
+    get(frame + 1)
+    return bin.byte0(0xad)
+
+func open_scope() -> Int:
+    get(frame)
+    if plan.enabled():
+        call_heap(plan.checkpoint(bytes_scoped))
+        return bin.triple(0x37, 3, 0)
+    bin.pair(0x23, 0)
+    return bin.triple(0x36, 2, 0)
+
+func close_scope(returning: Bool) -> Int:
+    if !plan.enabled():
+        return restore_cursor()
+    if returning || bytes_scoped:
+        get(frame)
+        bin.triple(0x29, 3, 0)
+    else:
+        out.i64(0)
+    return invoke_heap(plan.reset(bytes_scoped))
+
+// Whether the value names something outside the data of the program.
+func outside(i: Int) -> Int:
+    value(i)
+    out.i64(out.image_end())
+    return bin.byte0(0x5a)
+
+func deliver(i: Int) -> Int:
+    return put(frame + 2 + i)
+
+// The number one is no address.
+func address_result(i: Int) -> Int:
+    deliver(i)
+    value(i)
+    out.i64(1)
+    bin.byte0(0x51)
+    return trap_if()
+
+func keep(i: Int, text: Int) -> Int:
+    outside(i)
+    bin.pair(4, 0x40)
+    value(i)
+    out.i64(text)
+    call_heap(plan.keep())
+    address_result(i)
+    return bin.byte0(0xb)
+
+// The cell can name program text, which has no owner. Empty such a cell.
+func forget_literal(i: Int) -> Int:
+    address(i)
+    bin.triple(0x29, 3, 0)
+    out.i64(out.image_end())
+    bin.triple(0x54, 4, 0x40)
+    address(i)
+    out.i64(0)
+    bin.triple(0x37, 3, 0)
+    return bin.byte0(0xb)
+
+// The address of element START of the slice in DESC, after a check of COUNT elements.
+// A negative START means the first element, a negative COUNT means one.
+func extent(desc: Int, start: Int, count: Int, width: Int) -> Int:
+    if start >= 0:
+        value(start)
+        length(desc)
+        bin.byte0(0x56)
+        trap_if()
+    if count >= 0:
+        value(count)
+    else:
+        out.i64(1)
+    length(desc)
+    if start >= 0:
+        value(start)
+        bin.byte0(0x7d)
+    bin.byte0(0x56)
+    trap_if()
+    address(desc)
+    bin.triple(0x28, 2, 0)
+    if start >= 0:
+        address(start)
+        out.i32(width)
+        bin.pair(0x6c, 0x6a)
+    return bin.byte0(0xad)
+
+// Trap unless the slot at the address in I is occupied, or vacant.
+func occupied(i: Int, offset: Int, full: Bool) -> Int:
+    address(i)
+    if offset >= 0:
+        address(offset)
+        bin.byte0(0x6a)
+    bin.triple(0x29, 3, 0)
+    bin.byte0(0x50)
+    if !full:
+        bin.byte0(0x45)
+    return trap_if()
+
+func piece(width: Int, store0: Bool, at: Int) -> Int:
+    var op = 0x31
+    var align = 0
+    if width == 2:
+        op = 0x33
+        align = 1
+    else if width == 4:
+        op = 0x35
+        align = 2
+    else if width >= 8:
+        op = 0x29
+        align = 3
+    if store0:
+        op = 0x3c + align
+        if align == 3:
+            op = 0x37
+    bin.pair(op, align)
+    return out.u(at)
+
+// Exchange two elements of one slice. A swap of owners needs two occupied slots, and a
+// move needs a vacant destination.
+func exchange(i: Int, width: Int, checked: Bool, move: Bool) -> Int:
+    extent(i, i + 2, -1, width)
+    deliver(scratch)
+    extent(i, i + 1, -1, width)
+    deliver(i + 1)
+    if checked:
+        occupied(scratch, -1, true)
+        occupied(i + 1, -1, !move)
+    var at = 0
+    while at < width:
+        address(scratch)
+        address(i + 1)
+        piece(width, false, at)
+        address(i + 1)
+        address(scratch)
+        piece(width, false, at)
+        piece(width, true, at)
+        piece(width, true, at)
+        at += 8
+    return at
+
+func clear_range(i: Int, count: Int, width: Int) -> Int:
+    address(i)
+    out.i32(0)
+    address(count)
+    out.i32(width)
+    bin.byte0(0x6c)
+    return bin.triple(0xfc, 11, 0)
+
+// Move elements between two slices and empty their old slots. The operands are the
+// destination with its start, the source with its start, and the count.
+func relocate(i: Int, width: Int, owned: Bool) -> Int:
+    extent(i + 2, i + 3, i + 4, width)
+    deliver(i + 3)
+    extent(i, i + 1, i + 4, width)
+    deliver(i + 1)
+    // Overlapping windows cannot transfer ownership to each other.
+    for side in 0..<2:
+        value(i + 1 + side * 2)
+        value(i + 3 - side * 2)
+        bin.byte0(0x7d)
+        value(i + 4)
+        out.i64(width)
+        bin.pair(0x7e, 0x53)
+    bin.byte0(0x71)
+    trap_if()
+    if owned:
+        value(i + 4)
+        out.i64(width)
+        bin.byte0(0x7e)
+        deliver(scratch)
+        bin.pair(2, 0x40)
+        bin.pair(3, 0x40)
+        value(scratch)
+        bin.pair(0x50, 0xd)
+        out.u(1)
+        value(scratch)
+        out.i64(width)
+        bin.byte0(0x7d)
+        deliver(scratch)
+        occupied(i + 3, scratch, true)
+        occupied(i + 1, scratch, false)
+        bin.byte0(0xc)
+        out.u(0)
+        bin.pair(0xb, 0xb)
+    address(i + 1)
+    address(i + 3)
+    address(i + 4)
+    out.i32(width)
+    bin.byte0(0x6c)
+    bin.pair(0xfc, 10)
+    bin.pair(0, 0)
+    return clear_range(i + 3, i + 4, width)
+
+// The result of the operation goes to slot I.
+func collection(encoded: Int, i: Int) -> Int
+uses io:
+    let detail = ir.slot_operation(encoded)
+    let op = detail / 16
+    let width = ir.slot_width(encoded)
+    if detail == ir.SHARE || detail == ir.PIN:
+        // The value stays. Without closures on the heap nothing counts owners.
+        if plan.share_closure() == 0:
+            return i
+        value(i)
+        out.i64(detail - ir.SHARE)
+        return invoke_heap(plan.share_closure())
+    if detail == ir.KEEP_LIST:
+        return keep(i, 0)
+    if detail == ir.KEEP || detail == ir.KEEP_TEXT:
+        return keep(i, detail - ir.KEEP)
+    if detail == ir.LAST_OWNER:
+        value(i)
+        call_heap(plan.last_owner())
+        return address_result(i)
+    if detail == ir.INTERNAL_BYTES || detail == ir.RETAIN:
+        value(i)
+        if detail == ir.RETAIN:
+            call_heap(plan.retain())
+        else:
+            call_heap(plan.byte_owner())
+        deliver(i)
+        value(i)
+        bin.byte0(0x50)
+        return trap_if()
+    if detail == ir.CELL || detail == ir.LIVE_CELL || op == 5:
+        extent(i, i + 1, -1, width)
+        if op == 5:
+            bin.byte0(0xa7)
+            bin.triple(0x29, 3, 0)
+            out.i64(0)
+            bin.pair(0x52, 0xad)
+        deliver(i)
+        if detail == ir.LIVE_CELL:
+            occupied(i, -1, true)
+        return i
+    if detail == ir.RETIRE_PART:
+        value(i)
+        invoke_heap(plan.retire_part())
+    else if op == 9:
+        value(i)
+        out.i64(0)
+        out.i64(out.image_end())
+        invoke_heap(plan.retire_closure())
+    else if op == 8:
+        if detail != ir.RETIRE:
+            forget_literal(i)
+        value(i)
+        invoke_heap(plan.retire())
+    else if op == 7 && plan.release() != 0:
+        address(i)
+        bin.triple(0x29, 3, 0)
+        value(i + 1)
+        out.i64(width)
+        bin.byte0(0x7e)
+        invoke_heap(plan.release())
+    else if op == 1 || op == 6 || detail == ir.OWNED_SWAP:
+        exchange(i, width, op != 1, op == 6)
+    else if op == 2 || detail == ir.OWNED_TRANSFER:
+        relocate(i, width, op != 2)
+    else if op == 3 || op == 7:
+        extent(i, -1, i + 1, width)
+        deliver(i)
+        clear_range(i, i + 1, width)
+    else:
+        extent(i, i + 1, i + 2, width)
+        deliver(i)
+        clear_range(i, i + 2, width)
+    out.i64(0)
+    return deliver(i)
+
+// The operands of a text stay alive until it has its bytes. Only verified temporaries go
+// back to the heap.
+func append_text(i: Int, mask: Int) -> Int:
+    length(i)
+    length(i + 1)
+    bin.byte0(0x7c)
+    deliver(scratch)
+    value(scratch)
+    out.i64(room_limit())
+    bin.byte0(0x56)
+    trap_if()
+    if plan.enabled():
+        reserved(scratch, 0, text_header(), plan.owned_text())
+        bin.byte0(0x1a)
+    else:
+        acquire(scratch, 0, 8, false)
+        bin.byte0(0xa7)
+        put(frame + 1)
+    get(frame + 1)
+    value(scratch)
+    bin.triple(0x37, 3, 0)
+    for side in 0..<2:
+        get(frame + 1)
+        out.i32(8)
+        bin.byte0(0x6a)
+        if side == 1:
+            length(i)
+            bin.pair(0xa7, 0x6a)
+        address(i + side)
+        length(i + side)
+        bin.byte0(0xa7)
+        bin.pair(0xfc, 10)
+        bin.pair(0, 0)
+    for side in 0..<2:
+        if mask & (1 << side) != 0:
+            outside(i + side)
+            bin.pair(4, 0x40)
+            out.i32(LOOSE)
+            value(i + side)
+            bin.triple(0x37, 3, 0)
+            out.i64(LOOSE)
+            invoke_heap(plan.retire())
+            bin.byte0(0xb)
+    get(frame + 1)
+    out.i32(8)
+    return bin.pair(0x6a, 0xad)
+
+// The heap needs room for a trailer behind a text that it can take back.
+func text_header() -> Int:
+    if plan.owned_text():
+        return 16
+    return 8
+
+func frame_copy(i: Int, offset: Int, detail: Int) -> Int:
+    length(i)
+    out.i64(detail / 16)
+    bin.byte0(0x52)
+    trap_if()
+    local(offset)
+    out.i64(detail / 16)
+    bin.triple(0x37, 3, 0)
+    local(offset + 8)
+    local(offset + 16)
+    bin.byte0(0xad)
+    bin.triple(0x37, 3, 0)
+    local(offset + 16)
+    address(i)
+    bin.triple(0x28, 2, 0)
+    out.i32(ir.copy_bytes(detail))
+    bin.pair(0xfc, 10)
+    bin.pair(0, 0)
+    local(offset + 8)
+    return bin.byte0(0xad)
+
+// Add whole pages of 64 KiB behind the cursor of the module. The host can also move this
+// cursor. The answer is the address, or zero without memory.
+func extend(i: Int) -> Int:
+    bin.triple(0x23, 0, 0xad)
+    out.i64(65535)
+    bin.byte0(0x7c)
+    out.i64(-65536)
+    bin.byte0(0x83)
+    deliver(scratch)
+    value(scratch)
+    value(i)
+    bin.byte0(0x7c)
+    deliver(i)
+    value(i)
+    out.i64(16)
+    bin.byte0(0x88)
+    out.i64(65535)
+    bin.triple(0x56, 4, 0x40)
+    out.i64(0)
+    deliver(scratch)
+    bin.byte0(5)
+    more_pages(i)
+    out.i32(0)
+    bin.triple(0x4a, 4, 0x40)
+    more_pages(i)
+    bin.pair(0x40, 0)
+    out.i32(-1)
+    bin.triple(0x46, 4, 0x40)
+    out.i64(0)
+    deliver(scratch)
+    bin.pair(0xb, 0xb)
+    value(scratch)
+    out.i64(0)
+    bin.triple(0x52, 4, 0x40)
+    address(i)
+    bin.triple(0x24, 0, 0xb)
+    bin.byte0(0xb)
+    return value(scratch)
+
+// The pages that the memory lacks up to the address in slot I.
+func more_pages(i: Int) -> Int:
+    value(i)
+    out.i64(16)
+    bin.triple(0x88, 0xa7, 0x3f)
+    return bin.pair(0, 0x6b)
+
+// The operations of the verified heap provider, by their numbers on Linux x64. WebAssembly
+// has no system: a list of free pages in the provider takes the place of its page tables.
+func system(number: Int, i: Int) -> Int
+uses io:
+    if number == plan.FILL:
+        address(i)
+        out.i32(0)
+        address(i + 1)
+        bin.triple(0xfc, 11, 0)
+        return out.i64(0)
+    if number == plan.EXTEND:
+        return extend(i)
+    if number == 9:
+        value(i + 1)
+        return call_heap(plan.take_pages())
+    if number == 11:
+        value(i)
+        value(i + 1)
+        return call_heap(plan.give_pages())
+    if number == 28:
+        return out.i64(0)
+    return host.fail("operation unavailable for wasm32")

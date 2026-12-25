@@ -184,8 +184,8 @@ func restore_cursor() -> Int:
     return bin.pair(0x24, 0)
 
 func result(i: Int, words: Int) -> Int:
-    if scoped:
-        restore_cursor()
+    if scoped || bytes_scoped:
+        close_scope(true)
     get(frame)
     out.i32(slots)
     bin.triple(0x6b, 0x24, 1)
@@ -214,6 +214,8 @@ func missing_pages() -> Int:
 // A validated TSIR count cannot exceed 16 MiB after scaling. The dispatch
 // local is free between block entry and the next branch.
 func acquire(i: Int, shift: Int, header: Int, clear: Bool) -> Int:
+    if plan.enabled():
+        return reserved(i, shift, header, false)
     bin.pair(0x23, 0)
     out.i32(out.heap_base() + 67108864)
     bin.byte0(0x4b)
@@ -254,11 +256,22 @@ func acquire(i: Int, shift: Int, header: Int, clear: Bool) -> Int:
     get(frame + 1)
     return bin.pair(0x24, 0)
 
+// Put the address of a new descriptor into the dispatch local. One that stays in this
+// function lies in the frame.
+func descriptor(i: Int, mode: Int) -> Int:
+    if mode < 0:
+        local(ir.view_slot(mode))
+    else:
+        acquire(i, -1, 16, false)
+        bin.byte0(0xa7)
+    return put(frame + 1)
+
 // Only a verified presenter can borrow a host framebuffer. Check the whole
 // byte range before growing memory for a descriptor. The mapping is not owned.
 func frame_view(i: Int, item: Int, mode: Int) -> Int
 uses io:
-    if mode != 3 && (mode != 0 || host.wasi()):
+    let placed = mode < 0 && !ir.checked_view(mode)
+    if mode != 3 && !placed && (mode != 0 || host.wasi()):
         return host.fail("WebAssembly raw views require a Surface frame lease")
     let stride = sym.stride(sym.collection(item))
     value(i)
@@ -286,9 +299,7 @@ uses io:
     out.i64(16)
     bin.pair(0x86, 0x56)
     trap_if()
-    acquire(i, -1, 16, false)
-    bin.byte0(0xa7)
-    put(frame + 1)
+    descriptor(i, mode)
     get(frame + 1)
     value(i + 1)
     bin.triple(0x37, 3, 0)
@@ -301,8 +312,12 @@ uses io:
 
 // A descriptor can outlive its creator. Keep guest allocations off the call stack.
 // String values point directly at bytes; other views carry a backing pointer.
-func slice_value(op: Int, ty: Int, i: Int) -> Int
+func slice_value(op: Int, ty: Int, i: Int, mode: Int) -> Int
 uses io:
+    if op == ir.STRING_COPY && ty == ir.CONCAT:
+        return append_text(i, mode)
+    if op == ir.SLICE_COPY && mode < 0:
+        return frame_copy(i, mode, ty)
     let view = op == ir.WINDOW || op == ir.TEXT_WINDOW
     let text = op == ir.TEXT_WINDOW || op == ir.STRING_COPY
     var shift: Int = 0
@@ -332,15 +347,20 @@ uses io:
         length(i)
         put(frame + 2 + size)
     if op == ir.WINDOW:
-        acquire(i, -1, header, false)
+        descriptor(i, mode)
     else:
         value(size)
-        out.i64(67108864 >> shift)
+        out.i64(room_limit() >> shift)
         bin.byte0(0x56)
         trap_if()
-        acquire(size, shift, header, op == ir.NEW)
-    bin.byte0(0xa7)
-    put(frame + 1)
+        if plan.enabled() && text:
+            reserved(size, shift, text_header(), plan.owned_text())
+        else if plan.enabled():
+            reserved(size, shift, header, true)
+        else:
+            acquire(size, shift, header, op == ir.NEW)
+        bin.byte0(0xa7)
+        put(frame + 1)
     get(frame + 1)
     value(size)
     bin.triple(0x37, 3, 0)
@@ -377,8 +397,27 @@ uses io:
 
 // A direct function value is an index into the function table. A tagged value
 // names a non-executable environment whose first slot contains that same index.
-func enclose(i: Int, words: Int, escape: Bool) -> Int:
-    if escape:
+// The mode is 0 for an environment in this frame, 1 for the heap, 2 for a block with an
+// owner, and below 0 for a place among the globals. Bit 62 marks an owner.
+func enclose(i: Int, words: Int, mode: Int) -> Int:
+    if mode < 0:
+        out.i32(1023 - mode)
+        address(i)
+        copy_words(words)
+        out.i64(1023 - mode)
+    else if mode == 2:
+        out.i64(words)
+        put(frame + 2 + scratch)
+        reserved(scratch, 3, 16, true)
+        bin.byte0(0xa7)
+        out.i32(16)
+        bin.pair(0x6a, 0x22)
+        out.u(frame + 1)
+        address(i)
+        copy_words(words)
+        get(frame + 1)
+        bin.byte0(0xad)
+    else if mode != 0:
         out.i64(words)
         put(frame + 2 + scratch)
         acquire(scratch, 3, 0, false)
@@ -391,8 +430,12 @@ func enclose(i: Int, words: Int, escape: Bool) -> Int:
         bin.byte0(0xad)
     else:
         value(i)
-    out.i64(1)
-    out.i64(63)
+    if mode == 2:
+        out.i64(3)
+        out.i64(62)
+    else:
+        out.i64(1)
+        out.i64(63)
     return bin.pair(0x86, 0x84)
 
 func arguments(first: Int, end: Int) -> Int:
@@ -423,6 +466,10 @@ func invoke(i: Int, n: Int) -> Int:
     if out.tagged():
         bin.byte0(0xb)
     return n
+
+// A closure in a slice keeps its marks above the 32 bits of an address.
+func whole_word(ty: Int) -> Bool:
+    return ty == 13 || ty != 3 && (sym.record(sym.item(ty)) || sym.stride(ty) == 8)
 
 func operation(i: Int) -> Int
 uses io:
@@ -471,7 +518,14 @@ uses io:
         dest -= 1
         if op == ir.WINDOW || op == ir.TEXT_WINDOW:
             dest -= 2
-        slice_value(op, a, dest)
+        if op == ir.STRING_COPY && a == ir.CONCAT:
+            dest -= 1
+        slice_value(op, a, dest, b)
+    else if op == ir.COLLECTION:
+        return collection(a, h - b)
+    else if op == ir.SYSTEM:
+        dest -= b
+        system(a, dest)
     else if op == ir.WIDE:
         out.i64(b)
         out.i64(32)
@@ -531,7 +585,8 @@ uses io:
     else if op == ir.DEREF || op == ir.FIELD || op == ir.DATA:
         dest -= 1
         address(dest)
-        if b != 0:
+        // Only a field has parts. The ownership passes leave marks on the other two.
+        if b != 0 && op == ir.FIELD:
             out.i32(a * 8)
             bin.pair(0x6a, 0xad)
         else:
@@ -552,14 +607,14 @@ uses io:
         element(a, dest, b >= 0)
         if a == 3:
             load(4)
-        else if a == 13 || sym.record(sym.item(a)):
+        else if whole_word(a):
             load(8)
         else:
             load(sym.item(a))
     else if op == ir.PUT:
         element(a, h - 3, b >= 0)
         value(h - 1)
-        if a == 13 || sym.record(sym.item(a)):
+        if whole_word(a):
             return store(8)
         return store(sym.item(a))
     else if op == ir.REPLACE_SLICE:
@@ -625,13 +680,13 @@ uses io:
         dest -= 2
         value(dest + 1)
         out.i64(-1)
-        bin.triple(0x51, 0x04, 0x7e)
+        bin.triple(0x51, 0x4, 0x7e)
         out.i64(0)
         value(dest)
-        bin.pair(0x7d, 0x05)
+        bin.pair(0x7d, 0x5)
         value(dest)
         value(dest + 1)
-        bin.pair(0x7f, 0x0b)
+        bin.pair(0x7f, 0xb)
     else if op == ir.BINARY || op == ir.LESS || op == ir.OFFSET:
         dest -= 2
         value(dest)
@@ -726,7 +781,7 @@ uses io:
         out.i64(out.index(a))
     else if op == ir.ENCLOSE:
         dest -= 1
-        enclose(dest, a, b != 0)
+        enclose(dest, a, b)
     else if op == ir.CALL:
         dest -= b
         arguments(dest, h)
@@ -824,10 +879,8 @@ func prologue(maximum: Int) -> Int:
     trap_if()
     local(16 + frame * 8)
     bin.pair(0x24, 1)
-    if scoped:
-        get(frame)
-        bin.pair(0x23, 0)
-        bin.triple(0x36, 2, 0)
+    if scoped || bytes_scoped:
+        open_scope()
     var i: Int = 0
     while i < frame:
         local(8 + 8 * (frame - i))
@@ -840,6 +893,7 @@ func body(head: Int, end: Int) -> Int
 uses io:
     let id = ir.aux(head)
     scoped = lifetime.scoped(head)
+    bytes_scoped = plan.enabled() && lifetime.byte_scope(head)
     let restart = lifetime.restart(head)
     slots = ir.arg(head)
     frame = out.parameters(id)
@@ -879,7 +933,7 @@ uses io:
             branch(i, current, blocks)
         else:
             if i == restart:
-                restore_cursor()
+                close_scope(false)
             operation(i)
         i += 1
     bin.triple(0xb, 0, 0xb)
@@ -888,6 +942,8 @@ uses io:
 pub func generate() -> Int
 uses io:
     out.begin()
+    if plan.enabled():
+        stack.renew()
     var i: Int = ir.first_function()
     while i < ir.pc():
         let head = i

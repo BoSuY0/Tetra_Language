@@ -1,0 +1,106 @@
+// The common part for other targets than Linux on x86. All stories run in one
+// process. A line with only a name is a story that ended well.
+import lib.core.wire as wire
+
+typealias Call = fn(Int) -> Int uses alloc, mem
+
+struct Box<T>:
+    tag: Int
+    value: T
+
+enum Outcome<T>:
+    case bad(Int)
+    case good(T)
+
+const REPEATS: Int = 2048
+
+var dropped: Int
+
+func want(i: Int) -> Int:
+    return (i & 3) + 1
+
+func pick(i: Int) -> String:
+    let n = i & 3
+    if n == 0:
+        return "a text of the first kinda"
+    if n == 1:
+        return "b text of the second kinb"
+    if n == 2:
+        return "c text of the third kindc"
+    return "d text of the last kinded"
+
+func text_mark(v: borrow String) -> Int:
+    if v.len < 25 || v[0] != v[v.len - 1]:
+        return -1
+    return v[0] as Int - 96
+
+// Take the place of memory that is free too early.
+func stir() -> Int
+uses alloc, mem:
+    var a = core.make_u8(40)
+    var b = core.make_u8(100)
+    for k in 0..<40:
+        a[k] = 238u8
+        b[k] = 238u8
+    return a[7] as Int + b[9] as Int - 476
+
+func identity<T>(v: consume T) -> T:
+    return v
+
+func put_number(n: Int) -> Int
+uses io:
+    if n < 0:
+        print("-")
+        return put_number(0 - n)
+    if n > 9:
+        put_number(n / 10)
+    let digits = "0123456789"
+    print(digits.window(n % 10, 1))
+    return 0
+
+func repeat(story: Call, from: Int, count: Int) -> Int
+uses alloc, mem:
+    for i in from..<from + count:
+        let result = story(i)
+        if result != 0:
+            return result
+    return 0
+
+// The heap keeps its blocks together. A large block moves away from the place
+// that it had before when other blocks fill the memory next to it.
+func pages() -> Int
+uses alloc, mem:
+    unsafe:
+        let block = core.make_u8(1000000)
+        return block.ptr as usize as Int / 4096
+
+// Growth counts only if several long runs in a row show it in one direction.
+func grows(story: Call) -> Int
+uses alloc, io, mem:
+    var least = 0
+    for round in 0..<3:
+        let before = pages()
+        repeat(story, 1024, REPEATS)
+        let more = pages() - before
+        if more == 0 || round > 0 && (more > 0) != (least > 0):
+            return 0
+        if round == 0 || (more > 0) == (more < least):
+            least = more
+    if least < 0:
+        least = 0 - least
+    return least * 4096 / REPEATS
+
+func measure(name: borrow String, story: Call) -> Int
+uses alloc, io, mem:
+    let result = repeat(story, 0, 272)
+    print(name)
+    if result != 0:
+        print(" wrong ")
+        put_number(result)
+    else:
+        let more = grows(story)
+        if more > 15:
+            print(" grows ")
+            put_number(more)
+    print("\n")
+    return result

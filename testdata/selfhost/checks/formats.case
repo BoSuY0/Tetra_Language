@@ -81,6 +81,17 @@ i program.arm macos-arm64
 e {FILE}
 %
 . formats materialize @/examples/cli/todex_portable/app.tdx -O1
+= pages for the heap from the system and back
+. formats build @/testdata/selfhost/constant_memory.t4 -O2
+$ /usr/bin/llvm-readobj --coff-imports program.exe
+% NAME VirtualAlloc VirtualFree
+^ Symbol: {NAME} 
+%
+% FILE program.macho program.arm
+$ /usr/bin/llvm-objdump --macho --dyld-info {FILE}
+> libSystem _mmap
+> libSystem _munmap
+%
 = damage of a macOS program
 $ tetra build @/testdata/selfhost/target.t4 --target macos-arm64 -o program
 . mac program 16777228 16384

@@ -8,8 +8,24 @@ const PAGE: usize = 4096usize
 const UNIT: usize = 65536usize
 // The first mapping holds the map root, one leaf, the book, the first records and
 // the ring of kept memory. A small program touches one page of each table.
+@cfg(target_arch = "x64 | x86 | arm64")
 const ROOT_WORDS: usize = 32768usize
+@cfg(target_arch = "x64 | x86 | arm64")
 const LEAF_WORDS: usize = 65536usize
+// The second shift of an address leads to its leaf, and the mask to the word in it.
+@cfg(target_arch = "x64 | x86 | arm64")
+const LEAF_SHIFT: usize = 16usize
+@cfg(target_arch = "x64 | x86 | arm64")
+const LEAF_MASK: usize = 65535usize
+// A module of WebAssembly pays for each page of its memory, also for an unused one.
+@cfg(target_arch = "wasm32")
+const ROOT_WORDS: usize = 256usize
+@cfg(target_arch = "wasm32")
+const LEAF_WORDS: usize = 256usize
+@cfg(target_arch = "wasm32")
+const LEAF_SHIFT: usize = 8usize
+@cfg(target_arch = "wasm32")
+const LEAF_MASK: usize = 255usize
 const BOOK_WORDS: usize = 1024usize
 const CHUNK_WORDS: usize = 8192usize
 
@@ -147,17 +163,17 @@ uses io, mem:
 // work for a word of 32 bits. No user address of Linux x64 has bit 47 set.
 func span_of(at: usize) -> usize
 uses mem:
-    let high_part = at >> 16usize >> 16usize
+    let high_part = at >> 16usize >> LEAF_SHIFT
     if map == 0usize || high_part >= ROOT_WORDS:
         return 0usize
     let leaf = word(map, high_part as isize)
     if leaf == 0usize:
         return 0usize
-    return word(leaf, (at >> 16usize & 65535usize) as isize)
+    return word(leaf, (at >> 16usize & LEAF_MASK) as isize)
 
 func leaf_for(at: usize) -> usize
 uses io, mem:
-    let index = (at >> 16usize >> 16usize) as isize
+    let index = (at >> 16usize >> LEAF_SHIFT) as isize
     var leaf = word(map, index)
     if leaf == 0usize:
         if leaves == 0usize:
@@ -182,7 +198,7 @@ uses io, mem:
         let leaf = leaf_for(at)
         if leaf == 0usize:
             return false
-        set(leaf, (at >> 16usize & 65535usize) as isize, span)
+        set(leaf, (at >> 16usize & LEAF_MASK) as isize, span)
         at += UNIT
     return true
 

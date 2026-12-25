@@ -29,17 +29,25 @@ var linux_thunk: Int
 // calls relocation IDs outside the source symbol table. The slots are the
 // same ones used by the PE and Mach-O image writers.
 const SYSTEM: Int = 65536
-var system_ids: [3]Int
+var system_ids: [5]Int
 
 pub func system_name(slot: Int) -> String:
     if host.macos():
         if slot == 0:
             return "write"
+        if slot == 2:
+            return "mmap"
+        if slot == 3:
+            return "munmap"
         return "exit"
     if slot == 0:
         return "GetStdHandle"
     if slot == 1:
         return "WriteFile"
+    if slot == 3:
+        return "VirtualAlloc"
+    if slot == 4:
+        return "VirtualFree"
     return "ExitProcess"
 
 pub func system_call(slot: Int) -> Int:

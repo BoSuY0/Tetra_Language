@@ -30,6 +30,11 @@ var adapted: Int
 pub const GET_STD_HANDLE: Int = 0
 pub const WRITE_FILE: Int = 1
 pub const EXIT_PROCESS: Int = 2
+// Only a program with a heap binds these two.
+pub const VIRTUAL_ALLOC: Int = 3
+pub const VIRTUAL_FREE: Int = 4
+// The first import that a program names itself.
+var fixed: Int
 
 pub func require_import(index: Int) -> Int:
     libraries[index] = 1
@@ -74,7 +79,11 @@ uses io:
         return WRITE_FILE
     if lex.eq(t, "ExitProcess"):
         return EXIT_PROCESS
-    var k: Int = 3
+    if fixed > VIRTUAL_ALLOC && lex.eq(t, "VirtualAlloc"):
+        return VIRTUAL_ALLOC
+    if fixed > VIRTUAL_ALLOC && lex.eq(t, "VirtualFree"):
+        return VIRTUAL_FREE
+    var k: Int = fixed
     while k < count:
         if lex.name(tokens[k]) == lex.name(t):
             return k
@@ -88,7 +97,7 @@ uses io:
 
 func import_name(k: Int) -> Int:
     bin.pair(0, 0)
-    if k <= EXIT_PROCESS:
+    if k < fixed:
         bin.raw(rel.system_name(k))
     else:
         let t = tokens[k]
@@ -97,7 +106,15 @@ func import_name(k: Int) -> Int:
 
 func imports() -> Int
 uses io:
-    count = 3
+    fixed = VIRTUAL_ALLOC
+    var scan: Int = 0
+    while scan < ir.pc():
+        if ir.op(scan) == ir.SYSTEM:
+            fixed = VIRTUAL_FREE + 1
+            libraries[VIRTUAL_ALLOC] = 1
+            libraries[VIRTUAL_FREE] = 1
+        scan += 1
+    count = fixed
     libraries[EXIT_PROCESS] = 1
     var pc: Int = 0
     while pc < ir.pc():
@@ -107,7 +124,7 @@ uses io:
         if ir.op(pc) == ir.FOREIGN && !rel.export_defines(ir.arg(pc)):
             let id = ir.arg(pc)
             let k = select_import(sym.body(id))
-            if k < 3:
+            if k < fixed:
                 libraries[k] = 1
             sym.bind(id, k)
         pc += 1

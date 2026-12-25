@@ -614,7 +614,7 @@ tetra-compiler/runtime/fault_signals.t4
 tetra-compiler/runtime/heap.parts/arena.t4
 00006069 0884ce1d549b875748e7112fe25370698117930826a856faf0581d64057be97b
 tetra-compiler/runtime/heap.parts/authority.t4
-00015960 db2dbc3f8e31f8b0fc3473b04bea27fc9d79e081908313a074917cf9bd53f54c
+00016406 a8f02bd50944f23dc5bbd00f544fb1800110f7b653b797a165d7f2754c5206ed
 tetra-compiler/runtime/heap.parts/blocks.t4
 00004796 f795e199594cc6129cc3a3d5385db5551dac9c94b2bae939101b2d6316422861
 tetra-compiler/runtime/heap.parts/contract.t4
@@ -628,6 +628,8 @@ tetra-compiler/runtime/heap.parts/freeze.t4
 tetra-compiler/runtime/heap.parts/heaps.t4
 00003651 83c2bcc5239383957d376805f3ef70b1babc3a6a21df4975a5025784d46cf00a
 tetra-compiler/runtime/heap.parts/ledger.t4
+00002274 77b7a1a63163afbf16bb642a44faed3d233345ec672c2ed301bf855c66bac562
+tetra-compiler/runtime/heap.parts/linear.t4
 00018099 a753f958b278e60149e796fede6f30f2949382e3b46567e43385d7cf05090a8d
 tetra-compiler/runtime/heap.parts/ownership.t4
 00000755 f7a2c5be2b8d6334a7e23f086084565797a47902561019c677e041b59392d2a0
@@ -642,13 +644,13 @@ tetra-compiler/runtime/heap.parts/shutdown.t4
 tetra-compiler/runtime/heap.parts/single.t4
 00005876 b0a5d560d5f91d4ba5280aa1cb0360cea17d6e18e2aab0bb6ec5339bac88b30e
 tetra-compiler/runtime/heap.parts/snapshot.t4
-00019103 7ba38190311060c5325458cefc1e3ae7c2273238e5960cb652fdbe1332ea1bb1
+00019760 73bb6ddefa9daa6b1903d37119d9d1a17778ed8a5fcd9ad61a43de3a4240a221
 tetra-compiler/runtime/heap.parts/spans.t4
 00004630 ae5c5774be14a6f33f63004e738e136b2ffd673c4c1fb8e7eb9b36025f8a3c70
 tetra-compiler/runtime/heap.parts/system.t4
 00005328 43a1b83cb36ca3697f42662b0b5ba546e33f91eefbc65926e58581a1681c9a90
 tetra-compiler/runtime/heap.parts/workers.t4
-00026393 d476ddaf13581f5abe62708200e6fd6538bdd943cbe7aeea7e88eeba5f75d105
+00026400 a903ff447f2e206511be3645e72a7a873170f3254a93026b6b826ffd44f72047
 tetra-compiler/runtime/heap.t4
 00015428 53f9dedb2cfe10547ab8443e6580293f9369f5f34d834388565b93b6924cc1f2
 tetra-compiler/runtime/holders.t4

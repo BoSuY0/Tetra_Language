@@ -1706,6 +1706,8 @@ uses io:
             more = 17
         else if blocks:
             more = 4
+            if host.wasm():
+                more = 5
         else if handler:
             more = 1
         else if unit == actors:
@@ -1735,11 +1737,14 @@ uses io:
             else if last_block:
                 let plain_pin = "f7a2c5be2b8d6334a7e23f086084565797a47902561019c677e041b59392d2a0"
                 source = host.verified("tetra-compiler/runtime/heap.parts/plain.t4", plain_pin)
+            else if blocks && more == 5 && !process:
+                let linear_pin = "77b7a1a63163afbf16bb642a44faed3d233345ec672c2ed301bf855c66bac562"
+                source = host.verified("tetra-compiler/runtime/heap.parts/linear.t4", linear_pin)
             else if blocks && more == 1:
-                let units_pin = "7ba38190311060c5325458cefc1e3ae7c2273238e5960cb652fdbe1332ea1bb1"
+                let units_pin = "73bb6ddefa9daa6b1903d37119d9d1a17778ed8a5fcd9ad61a43de3a4240a221"
                 source = host.verified("tetra-compiler/runtime/heap.parts/spans.t4", units_pin)
             else if blocks && more == 2:
-                let rows_pin = "db2dbc3f8e31f8b0fc3473b04bea27fc9d79e081908313a074917cf9bd53f54c"
+                let rows_pin = "a8f02bd50944f23dc5bbd00f544fb1800110f7b653b797a165d7f2754c5206ed"
                 source = host.verified("tetra-compiler/runtime/heap.parts/blocks.t4", rows_pin)
             else if blocks && more == 3 && thread_heaps:
                 let each_pin = "8c1fdb02b1db9cf79f14c307932650386cb46ca4c8fb0ab8b0d11dee092efdba"
@@ -1908,7 +1913,7 @@ uses io:
     heap_unit = runtime_module("tetra-compiler/runtime/heap", "heap", 7)
     let fd = host.open_source(first[heap_unit], last[heap_unit], 7)
     let start0 = host.read_source(fd)
-    let heap_pin = "d476ddaf13581f5abe62708200e6fd6538bdd943cbe7aeea7e88eeba5f75d105"
+    let heap_pin = "a903ff447f2e206511be3645e72a7a873170f3254a93026b6b826ffd44f72047"
     if !pin_source(start0, heap_pin):
         return host.fail("unverified heap runtime")
     manifest.generated(heap_unit)

@@ -1,0 +1,98 @@
+// Four threads of Windows build and drop values at the same time. They share
+// one heap, and its memory must not grow.
+module windows_workers
+
+import lib.sys.windows as win
+
+const WORKERS: Int = 4
+const ROUNDS: Int = 30000
+
+struct Record:
+    name: String
+    words: []String
+    bytes: []u8
+
+func text(i: Int) -> String
+uses alloc, mem:
+    if i % 2 == 0:
+        return "A" + " and more words"
+    return "B!" + " and more words"
+
+func record(i: Int, seed: Int) -> Record
+uses alloc, mem:
+    let words: []String = [text(i), "two", text(i + 1)]
+    var bytes = core.make_u8(20 + i % 200)
+    bytes[i % 20] = seed as u8
+    return Record(name: text(i), words: words, bytes: bytes)
+
+func step(i: Int, seed: Int) -> Int
+uses alloc, mem:
+    var a = record(i, seed)
+    let old = a
+    a = record(i + 1, seed)
+    a.words[1] = text(i) + text(i + 1)
+    let same = old.bytes[i % 20] as Int == seed && old.bytes[(i + 1) % 20] == 0u8
+    if !same || a.words[1].len != 33 || a.words[2].copy() != old.words[0]:
+        return 1
+    return 0
+
+func worker(state: ptr) -> u32
+uses alloc, io, link, mem:
+    var bad = 0
+    unsafe:
+        let seed = (state as *mut u32).read() as Int
+        for i in 0..<ROUNDS:
+            bad += step(i, seed)
+    return bad as u32
+
+// Where the heap finds room for a large block. Lost blocks push it away.
+func room() -> Int
+uses alloc, mem:
+    unsafe:
+        let block = core.make_u8(1000000)
+        return block.ptr as usize as Int
+
+func round() -> Int
+uses alloc, io, link, mem:
+    var bad = 0
+    unsafe:
+        let memory = core.make_u8(256)
+        let base = memory.ptr as usize
+        let null_address = 0usize as ptr
+        for k in 0..<WORKERS:
+            let state = (base + (k * 16) as usize) as *mut u32
+            state.write((k + 1) as u32)
+            let entry = worker as extern "C" fn(ptr) -> u32
+            let id = (base + (k * 16 + 4) as usize) as *mut u32
+            let place = (base + (k * 16 + 8) as usize) as *mut usize
+            place.write(win.create_thread(null_address, 0usize, entry, state as ptr, 0u32, id))
+        for i in 0..<ROUNDS:
+            bad += step(i, 9)
+        for k in 0..<WORKERS:
+            let result = (base + (k * 16 + 4) as usize) as *mut u32
+            let thread = ((base + (k * 16 + 8) as usize) as *mut usize).read()
+            if win.wait_handle(thread, 60000u32) != 0u32 || win.thread_result(thread, result) == 0:
+                return -1
+            bad += result.read() as Int
+            win.close_handle(thread)
+    return bad
+
+// The stacks of the threads can push a large block away too, but not in each
+// round and always in the same direction.
+func main() -> Int
+uses alloc, io, link, mem:
+    var up = 0
+    var down = 0
+    for i in 0..<4:
+        let before = room()
+        if round() != 0:
+            return 3
+        let moved = room() - before
+        if moved > 1000000:
+            up += 1
+        if moved < -1000000:
+            down += 1
+    if up == 4 || down == 4:
+        return 4
+    print("the workers passed\n")
+    return 0

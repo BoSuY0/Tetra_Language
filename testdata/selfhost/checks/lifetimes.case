@@ -850,9 +850,10 @@ $ tetra build -O3 --target=wasm32-web -o callbacks.wasm main.t4
 $ {page} @/testdata/selfhost/web_probe.html "module callbacks.wasm" \
   "call tetra_main"
 " tetra_main = 0\n
+# The environment of the callback has a place in the data of the module.
 = a stored callback survives the first call
 . base4
 $ tetra build -O3 --target=wasm32-web -o callbacks.wasm @/testdata/selfhost/callable_globals.t4
 $ {page} @/testdata/selfhost/web_probe.html "module callbacks.wasm" heap "call tetra_main" \
   heap "call tetra_main" heap
-" heap 0\ntetra_main = 0\nheap 16\ntetra_main = 0\nheap 0\n
+" heap 0\ntetra_main = 0\nheap 0\ntetra_main = 0\nheap 0\n

@@ -713,6 +713,7 @@ book record_slices
 book value_shapes
     groups self-check language
     limit 300
+    parts 2
     arg shapes={program:testdata/selfhost/shapes/shapes.t4}
 
 book bounds
@@ -1179,6 +1180,7 @@ book wasi
     groups self-check web
     limit 180
     arg seed={seed}
+    arg shapes={program:testdata/selfhost/shapes/shapes.t4}
     needs /usr/bin/node
 
 book formats
@@ -1215,13 +1217,15 @@ book linux_riscv64
 
 book linux_arm64
     groups self-check native
-    limit 180
+    limit 300
     arg seed={seed}
+    arg shapes={program:testdata/selfhost/shapes/shapes.t4}
     needs qemu-aarch64 readelf
 
 book wine
     groups self-check native
     arg seed={seed}
+    arg shapes={program:testdata/selfhost/shapes/shapes.t4}
     needs wine clang lld-link llvm-dlltool
     limit 600
 
