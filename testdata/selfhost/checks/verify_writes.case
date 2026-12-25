@@ -69,7 +69,7 @@
 +
 + command wants
 +     as bash
-+     run /usr/bin/bash wants.sh {work} {home}/go 300M
++     run /usr/bin/bash asks.sh {work} {home}/go 300
 +
 + command demands
 +     as bash
@@ -120,6 +120,10 @@
 + echo x >$1/file
 + while ! [ -e $2 ]; do sleep 0.05; done
 + fallocate -l $3 $1/big || { rm -f $1/big; exit 1; }
+: repo/asks.sh
++ echo x >$1/file
++ while ! [ -e $2 ]; do sleep 0.05; done
++ (( $(stat -f -c '%a * %S' $1) >> 20 >= $3 ))
 : repo/reads.sh
 + cat input.txt
 : repo/damages.sh
@@ -299,12 +303,24 @@ T hidden evidence
 T size 1099511627776
 T blocks 1
 T left 0
+= a limit judges the tests and not the work of the core around them
+. checkout
+: session
++ . ./setup.sh
++ head -c 3000000 /dev/urandom >repo/noise
++ cp -r repo $ram/repo
++ echo 'from memory the core must copy the bytes into its store'
++ $1 $2/store $ram/repo run group:small
++ $1 $2/store $ram/repo show last | sed -n 's/, .*wrote / wrote /p'
+$ /usr/bin/bash session {verify} {dir}
+T ok      where
+^ : 1 passed in [0-9.]+ s, wrote ([3-9]|[1-9][0-9]+)\.[0-9] MB
+^ pass  where  [^\n]* wrote 0\.[0-9] MB
 = the written bytes are recorded and limited
 . checkout
 : session
 + . ./setup.sh
 + $verify run group:small
-+ $verify run group:small --fresh | sed -n 's/.*, wrote /second run: /p'
 + $verify run heavy --jsonl
 + $verify show last | grep '^pass'
 + $verify run limited
@@ -313,27 +329,26 @@ T left 0
 + $verify show last --failures
 + $verify rank | sed -n "/^written/,\$p"
 $ /usr/bin/bash session {verify} {dir}
-^ 1 passed in [0-9.]+ s, wrote [0-2]\.[0-9] MB
-^ second run: 0\.[01] MB
-^ "written_kib":29[0-9][0-9],
+^ : 1 passed in [0-9.]+ s, wrote [0-9]+\.[0-9] MB
+^ "written_kib":(29|30|31)[0-9][0-9],
 ^ pass  heavy .*, wrote 3\.[0-9] MB
 ^ FAIL    limited .*wrote [2-9] MiB to the disk; its limit is 1 MiB
 ^ FAIL    group:heavy .*[2-9] MiB written to the disk; the limit is 1 MiB
 T status 1
 T fail  group:heavy
 T written per run
-^ 3\.0 MB  0 MiB  (heavy|limited)
+^ 3\.[01] MB  0 MiB  (heavy|limited)
 = a limit of written data applies to each repeat
 . checkout
 : session
 + . ./setup.sh
-+ $verify run within --repeat=3
-+ $verify run group:within --fresh --repeat=3
++ $verify run within --repeat=3 --jsonl
++ $verify run group:within --fresh --repeat=3 --jsonl
 $ /usr/bin/bash session {verify} {dir}
-^ ok      within .*
-^ 1 passed in [0-9.]+ s, wrote [2-4]\.[0-9] MB
-^ ok      within .*
-^ 1 passed in [0-9.]+ s, wrote [2-4]\.[0-9] MB
+^ "test":"within","verdict":"pass","ms":[0-9]+,"written_kib":(1[7-9]|20)[0-9][0-9],
+T "exit":0
+^ "test":"within","verdict":"pass","ms":[0-9]+,"written_kib":(1[7-9]|20)[0-9][0-9],
+T "exit":0
 = a damaged or abandoned copy is repaired without a new one
 . checkout
 : session

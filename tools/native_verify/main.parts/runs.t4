@@ -284,7 +284,7 @@ uses io:
             col.put(rank_runs, name, col.at(rank_runs, name) + 1)
             col.put64(rank_time, name, col.at64(rank_time, name) + row_ms as i64)
             let place = col.at(chain_of, name)
-            col.put64(rank_disk, place, col.at64(rank_disk, place) + row_disk - row_copies)
+            col.put64(rank_disk, place, col.at64(rank_disk, place) + row_disk - row_around)
             col.put(rank_held, place, most(col.at(rank_held, place), row_held))
             let pair = s.join(name, " ", row_key)
             if s.is(row_tag, "fail"):
@@ -320,9 +320,8 @@ uses io:
     flush(1, at)
     return rank_writes()
 
-// The tests that cost the disk most in an average run, without the changed files in copies
-// of the checkout, which no test decides. The largest amount of files in
-// memory shows what a test would write without it.
+// The tests that write most to the disk in an average run, without the work of the core. The
+// largest amount of files in memory shows what a test would write without it.
 func rank_writes() -> Int
 uses io:
     let at = bin.pos()

@@ -203,7 +203,7 @@ var row_cpu: Int
 var row_memory: Int
 var row_swap: Int
 var row_disk: i64
-var row_copies: i64
+var row_around: i64
 var row_held: Int
 
 func read_row(line: w.View) -> Int
@@ -219,14 +219,14 @@ uses io:
     row_key = s.intern(column(line, i))
     row_job = -1
     row_disk = 0i64
-    row_copies = 0i64
+    row_around = 0i64
     row_held = 0
     if i <= line.len:
         row_job = signed(column(line, i)) as Int
     if i <= line.len:
         row_disk = signed(column(line, i))
         row_held = signed(column(line, i)) as Int
-        row_copies = signed(column(line, i))
+        row_around = signed(column(line, i))
     return i
 
 // Is this failure new, known or unstable? The answer names the run that shows it.

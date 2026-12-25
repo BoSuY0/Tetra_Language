@@ -136,14 +136,20 @@ uses io:
         refuse("too little memory is available; close other programs", 0)
     return 0
 
-// Bytes that this process and its finished children handed to a disk, less than a block
-// each time rounded up. Files in memory do not count.
+// Bytes that the kernel bills to this process (0), or to all children that it reaped with
+// their children (-1). Files in memory do not count. The bill comes when a process changes a
+// page or a block of metadata in memory. An fsync may commit the whole file system. Then its
+// caller also pays for the metadata that other processes left open: once 44 MB for one row.
+func billed(who: i64) -> i64
+uses io:
+    unsafe:
+        linux.syscall2(98u64, who as u64, totals.ptr as u64)
+        return totals[12] * 512i64
+
 func disk_bytes() -> i64
 uses io:
-    var sum = 0i64
-    unsafe:
-        for who in 0..<2:
-            // The caller itself, then all children that it reaped with their children.
-            linux.syscall2(98u64, (0i64 - who as i64) as u64, totals.ptr as u64)
-            sum += totals[12] * 512i64
-    return sum
+    return billed(0i64) + billed(-1i64)
+
+// The part of disk_bytes() that the programs of the tests wrote. Only this part can break a
+// limit: the rest depends on the core, on earlier runs and on the state of the file system.
+var test_bytes: i64

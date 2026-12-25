@@ -135,7 +135,7 @@ follow with four spaces. Fields can repeat. `family NAME` holds shared fields fo
 | `book NAME` | a book of cases, `testdata/selfhost/checks/NAME.case` |
 | `command NAME` | any other program: its exit status and its evidence decide |
 | `aside PATH REASON` | a file that looks like a test but is none |
-| `writes SELECTOR MIB` | a run of exactly this selector fails above this amount of written data |
+| `writes SELECTOR MIB` | a run of exactly this selector fails if its tests write more to the disk |
 
 A suite starts as `PROGRAM COMPILER PRIVATE_DIRECTORY [ARGUMENTS]` with an empty environment and an
 empty `PATH`. It must print exactly its `pass` records as `PASS TEXT` lines in the listed order.
@@ -250,11 +250,19 @@ disk. The private directory of a test is therefore `/dev/shm/tetra-verify-UID/N/
 lowers the common budget. If the store itself lies in memory, tests work in the store, unless
 `TETRA_VERIFY_RAM` names a directory.
 
-The written bytes are those that the processes handed to a disk, before compression. A short-lived
-file may count although it never arrives. The kernel does not bill the metadata of btrfs to a
-process, so the core adds 16 KiB for each file that it changes in a copy of the checkout. The
-limits of `writes` ignore this part and what the core wrote before the test began, for example a
-new compiler, because both depend on earlier runs. They also do not apply when a test had to use
+The written bytes are those that the kernel bills to the processes of a run, before compression. A
+short-lived file may count although it never arrives. The bill includes metadata of the file system,
+and there it is not exact. Who changes a block first after a commit of btrfs pays for it. Most
+metadata follows only at the commit, which usually no process pays. The core therefore adds 16 KiB
+for each file that it changes in a copy of the checkout. An `fsync` can also commit the whole file
+system, and then its caller pays for what all other processes left open: in 400 equal runs, one
+row of results cost up to 44 MB. So the total of a run is honest but not repeatable.
+
+A limit of `writes` therefore judges only what the programs of the tests wrote between their start
+and their end, in each repeat. The work of the core, for example a new compiler or its results, and
+the estimate for the copies never count. A test program that calls `fsync` on a disk can still get
+the bill for a commit, because the kernel has one counter for data and metadata. Leave room for
+that in the limit, or let the test work in memory. The limits do not apply when a test had to use
 the disk for lack of memory.
 
 Below 8 GiB of free disk space or 2 GiB of available memory no run starts.

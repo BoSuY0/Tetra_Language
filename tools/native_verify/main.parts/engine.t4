@@ -545,6 +545,8 @@ uses io:
         column(line, i)
         used_disk = signed(column(line, i))
         held_most = signed(column(line, i)) as Int
+        used_around = signed(column(line, i))
+        run_tests += used_disk - used_around
         used_copies = signed(column(line, i))
         run_copies += used_copies
         left_memory = left_memory || held_most < 0
@@ -559,6 +561,7 @@ uses io:
         index += 1
     used_disk = 0i64
     held_most = 0
+    used_around = 0i64
     used_copies = 0i64
     while index < col.at(job_to, job):
         finish_test(index, INCOMPLETE, 0, lit("the worker ended without a result"), job)

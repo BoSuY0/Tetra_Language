@@ -32,8 +32,8 @@ func verdict_name(code: Int) -> String:
 
 // Rows of a result file: verdict, test, milliseconds, reason, processor time in
 // milliseconds, peak memory and swap in MiB, the identity of all inputs, the job, KiB
-// written to the disk, MiB of files in memory (-1: it had to use the disk), and the KiB
-// for changed files in copies of the checkout.
+// written to the disk, MiB of files in memory (-1: it had to use the disk), the KiB that
+// the core and not the test wrote, and the estimate for changed files in copies.
 func result(code: Int, row: Int, ms: Int, why: Int) -> Int
 uses io:
     return result_row(code, col.at(names, row), ms, why)
@@ -62,27 +62,29 @@ uses io:
     tab()
     s.emit(decimal(held_most as i64))
     tab()
+    s.emit(decimal(used_around))
+    tab()
     s.emit(decimal(used_copies))
     return bin.byte0(10)
 
-// KiB that the test cost the disk, and the estimated part for changed files in the
-// copies of the checkout.
+// KiB that the test cost the disk. The core and not the test caused the second part, for
+// example with a new program. The third part, which is in the second, is an estimate for
+// changed files in the copies of the checkout.
 var used_disk: i64
+var used_around: i64
 var used_copies: i64
 
-// The metadata of one changed file in a copy. No process gets the bill for it.
+// The metadata of one changed file in a copy that the kernel writes later at a commit. The
+// core does not get the bill for it.
 const COPY_KIB: i64 = 16i64
-
-// What the core wrote for a worker before its test began: the changed files of the copy,
-// a compiler or a program. It depends on earlier runs, so no limit applies to it.
-var prepared: i64
 
 // The rows of one source file share a process, so each shows an equal part.
 func count_disk(rows: Int) -> Int
 uses io:
     let changed = copied as i64 * COPY_KIB
-    used_copies = (changed + prepared) / rows as i64
+    used_copies = changed / rows as i64
     used_disk = (disk_bytes() / 1024i64 + changed) / rows as i64
+    used_around = used_disk - test_bytes / 1024i64 / rows as i64
     return copied
 
 var input_key: Int
@@ -439,6 +441,7 @@ uses io:
     forget_trace()
     watch_memory()
     open_group(job_number)
+    let before = billed(-1i64)
     if traced(row):
         build_filter()
         let signals = signal_file(CHILD)
@@ -468,6 +471,7 @@ uses io:
         save_weight(row, held_most)
     if close_group() != 0:
         broken("a process of the test cannot be stopped", col.at(names, row))
+    test_bytes += billed(-1i64) - before
     return state
 
 var leftover: Int
@@ -782,12 +786,12 @@ uses io:
     var why = 0
     if !prepare(row):
         return result(FAILED, row, 0, reason)
-    // The limit of a row applies to each repeat. The core wrote some data before.
+    // The limit of a row applies to each repeat.
     var written = 0i64
     for i in 0..<options.repeat:
-        let before = disk_bytes()
+        let before = test_bytes
         let now = run_once(row, job_number)
-        written = larger(written, (disk_bytes() - before) / 1024i64)
+        written = larger(written, (test_bytes - before) / 1024i64)
         if restarted != 0i64:
             // The discarded attempt is no part of the time.
             first = restarted
@@ -922,7 +926,6 @@ uses io:
 // a test that still waits for its turn would keep others out of the memory.
 func settle_place(row: Int) -> Int
 uses io:
-    prepared = disk_bytes() / 1024i64
     if claim_dir == 0:
         // This value marks a test that could not have memory.
         if !has_field(row, "disk") && !in_memory(root):

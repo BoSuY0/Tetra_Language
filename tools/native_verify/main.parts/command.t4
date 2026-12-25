@@ -530,6 +530,8 @@ uses io:
 // What the front process wrote before it started the engine.
 var front_kib: i64
 var run_copies: i64
+// KiB that the programs of the tests wrote.
+var run_tests: i64
 // A test had to use the disk, because the memory did not suffice.
 var left_memory: Bool
 
@@ -539,8 +541,8 @@ func run_kib() -> i64
 uses io:
     return front_kib + disk_bytes() / 1024i64 + run_copies + copied as i64 * COPY_KIB
 
-// `writes SELECTOR MIB` in the table limits a run of exactly this selector. Changed files
-// in the copies of the checkout do not count: their number depends on the last edits.
+// `writes SELECTOR MIB` in the table limits a run of exactly this selector. It judges the
+// tests. The total of the run also has the work of the core and of the file system.
 func check_writes(total: i64) -> Int
 uses io:
     if selector_count != 1 || options.image != 0 || options.commit != 0:
@@ -548,7 +550,7 @@ uses io:
     for i in 0..<limit_count:
         if limit_name[i] != col.at(selectors, 0):
             continue
-        let used = (total - run_copies - copied as i64 * COPY_KIB) / 1024i64
+        let used = run_tests / 1024i64
         // Every repeat may write that much.
         let allowed = limit_mib[i] as i64 * options.repeat as i64
         if used <= allowed:
@@ -568,6 +570,8 @@ uses io:
         input_key = 0
         held_most = 0
         used_disk = total
+        used_around = total - run_tests
+        used_copies = 0i64
         job_number = -1
         standing = lit("show RUN and rank name the tests that write most")
         tally[FAILED] += 1
