@@ -8,7 +8,7 @@ var compiler_hash: Int
 var compiler_key: Int
 var code_digest: Int
 var build_failure: Int
-var bundled: [65536]Int
+var bundled: col.Table
 
 func is_code(path: Int) -> Bool
 uses io:
@@ -21,7 +21,7 @@ uses io:
 func mark_assets(name: borrow String) -> Int
 uses io:
     let path = lit(name)
-    if row_of[path] == 0:
+    if col.at(row_of, path) == 0:
         return 0
     var data = load(s.join(base, "/", path))
     defer:
@@ -35,15 +35,15 @@ uses io:
         if w.view_byte(line, 0) == 43:
             line = paths.slice(line, 1, line.len)
         if line.len > 0 && line.len < 4096:
-            let row = row_of[s.intern(line)] - 1
+            let row = col.at(row_of, s.intern(line)) - 1
             if row >= 0:
-                bundled[row] = 1
+                col.put(bundled, row, 1)
     return 0
 
 func part_of_compiler(i: Int) -> Bool
 uses io:
-    return bundled[i] != 0 || starts(item_path[i], "tetra-compiler/") &&
-        !ends(item_path[i], ".md") || starts(item_path[i], "lib/")
+    return col.at(bundled, i) != 0 || starts(col.at(item_path, i), "tetra-compiler/") &&
+        !ends(col.at(item_path, i), ".md") || starts(col.at(item_path, i), "lib/")
 
 func source_digests() -> Int
 uses io:
@@ -52,21 +52,21 @@ uses io:
     mark_assets("tetra-compiler/runtime/toolchain.index")
     var at = bin.pos()
     for k in 0..<item_count:
-        let i = order[k]
+        let i = col.at(order, k)
         if part_of_compiler(i):
-            s.emit(item_path[i])
+            s.emit(col.at(item_path, i))
             tab()
-            s.emit(item_hash[i])
+            s.emit(col.at(item_hash, i))
             bin.byte0(10)
     compiler_key = hash(bin.tail(at))
     bin.rewind(at)
     at = bin.pos()
     for k in 0..<item_count:
-        let i = order[k]
-        if is_code(item_path[i]):
-            s.emit(item_path[i])
+        let i = col.at(order, k)
+        if is_code(col.at(item_path, i)):
+            s.emit(col.at(item_path, i))
             tab()
-            s.emit(item_hash[i])
+            s.emit(col.at(item_hash, i))
             bin.byte0(10)
     code_digest = hash(bin.tail(at))
     return bin.rewind(at)

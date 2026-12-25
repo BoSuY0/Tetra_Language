@@ -38,9 +38,9 @@ pub const WRITES: Int = 10
 var nodes: ptr
 var edges: ptr
 var diagnostics: ptr
-var by_id: ptr
-var by_name: ptr
-var by_short: ptr
+var by_id: table.Table
+var by_name: table.Table
+var by_short: table.Table
 var effects: ptr
 var effect_count: Int
 var node_count: Int
@@ -55,9 +55,9 @@ uses io:
     nodes = table.reserve(16 * 262144)
     edges = table.reserve(8 * 2097152)
     diagnostics = table.reserve(4 * 32768)
-    by_id = table.reserve(1048577)
-    by_name = table.reserve(1048577)
-    by_short = table.reserve(1048577)
+    by_id.handle = table.reserve(1048577)
+    by_name.handle = table.reserve(1048577)
+    by_short.handle = table.reserve(1048577)
     effects = table.reserve(1048576)
     return 0
 
@@ -185,7 +185,7 @@ uses io:
     if tag >= CAPSULE && tag <= TEST:
         qualified = names.qualified(unit, local)
     let key = identity(tag, qualified)
-    let existing = table.read(by_id, key)
+    let existing = table.at(by_id, key)
     if existing != 0:
         if owner != 0:
             connect(owner, CONTAINS, existing, at, 0)
@@ -195,7 +195,7 @@ uses io:
     node_count += 1
     let id = node_count
     let first = id * 16
-    table.write(by_id, key, id)
+    table.put(by_id, key, id)
     table.write(nodes, first, key)
     table.write(nodes, first + 1, tag)
     table.write(nodes, first + 2, name)
@@ -209,10 +209,10 @@ uses io:
         table.write(nodes, first + 7, lex.col(at) + number(at == 0))
         table.write(nodes, first + 8, flags)
     if tag >= MODULE && tag <= FUNCTION:
-        table.write(nodes, first + 12, table.read(by_name, qualified))
-        table.write(by_name, qualified, id)
-        table.write(nodes, first + 13, table.read(by_short, name))
-        table.write(by_short, name, id)
+        table.write(nodes, first + 12, table.at(by_name, qualified))
+        table.put(by_name, qualified, id)
+        table.write(nodes, first + 13, table.at(by_short, name))
+        table.put(by_short, name, id)
     if owner != 0:
         connect(owner, CONTAINS, id, at, 0)
     return id
@@ -272,10 +272,10 @@ func accepts(rel: Int, tag: Int) -> Bool:
 
 func resolve(rel: Int, target: Int, short_name: Bool) -> Int
 uses io:
-    var candidate = table.read(by_name, target)
+    var candidate = table.at(by_name, target)
     var next: Int = 12
     if short_name:
-        candidate = table.read(by_short, target)
+        candidate = table.at(by_short, target)
         next = 13
     var result: Int = 0
     while candidate != 0:

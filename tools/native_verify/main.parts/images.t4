@@ -67,12 +67,12 @@ func audited(row: Int) -> Bool
 uses io:
     if !options.everything || options.cold || estimate(row) > 10000:
         return false
-    let draw = s.text(hash(s.text(s.join(run_name, " ", names[row]))))
+    let draw = s.text(hash(s.text(s.join(run_name, " ", col.at(names, row)))))
     return w.view_byte(draw, 0) == 48
 
 const IMAGES: Int = 24
 
-var protected: [1048577]u8
+var protected: col.Table
 var owners: [4]Int
 var green_of: [4]Int
 var red_of: [4]Int
@@ -86,13 +86,13 @@ uses io:
     var i = run_count
     while i > 0:
         i -= 1
-        let id = run_ids[i]
+        let id = col.at(run_ids, i)
         let who = run_field(id, "owner ")
         let image0 = run_field(id, "image ")
         if who == 0 || image0 == 0:
             continue
         if starts(run_field(id, "kind "), "full") || run_field(id, "keep ") != 0:
-            protected[image0] = 1u8
+            col.put(protected, image0, 1)
         var k = 0
         while k < count && owners[k] != who:
             k += 1
@@ -104,10 +104,10 @@ uses io:
         let code = run_status(id)
         if code == 0 && green_of[k] == 0:
             green_of[k] = image0
-            protected[image0] = 1u8
+            col.put(protected, image0, 1)
         if code == 1 && red_of[k] == 0:
             red_of[k] = image0
-            protected[image0] = 1u8
+            col.put(protected, image0, 1)
     return count
 
 func show_images() -> Int
@@ -118,19 +118,19 @@ uses io:
     sort_ages()
     let at = bin.pos()
     for i in 0..<stale_count:
-        let id = paths.leaf(stale_path[i])
+        let id = paths.leaf(col.at(stale_path, i))
         s.emit(short_hash(id, 16))
         bin.raw("  ")
-        bin.number(file_age(stale_path[i]))
+        bin.number(file_age(col.at(stale_path, i)))
         bin.raw(" h")
-        if protected[id] != 0u8:
+        if col.at(protected, id) != 0:
             bin.raw("  protected")
         for k in 0..<run_count:
-            if run_field(run_ids[k], "image ") == id:
+            if run_field(col.at(run_ids, k), "image ") == id:
                 bin.raw("  ")
-                s.emit(run_ids[k])
+                s.emit(col.at(run_ids, k))
                 bin.raw(" ")
-                bin.raw(status_text(run_status(run_ids[k])))
+                bin.raw(status_text(run_status(col.at(run_ids, k))))
         bin.byte0(10)
     bin.number(stale_count)
     bin.raw(" images, ")
@@ -158,16 +158,16 @@ uses io:
     if free_mib(root) < 61440 && !in_memory(root):
         limit = 1
     for i in 0..<stale_count:
-        let id = paths.leaf(stale_path[i])
-        if i >= limit && protected[id] == 0u8:
-            unlink_at(-100, stale_path[i], false)
+        let id = paths.leaf(col.at(stale_path, i))
+        if i >= limit && col.at(protected, id) == 0:
+            unlink_at(-100, col.at(stale_path, i), false)
     sweep_blobs()
     list_runs()
     for k in 0..<(run_count - 200):
         if k < run_count - 600:
-            remove_tree(-100, s.join(root, "/runs/", run_ids[k]), 0)
-        else if exists(run_file(run_ids[k], "alive")):
-            thin_run(run_ids[k])
+            remove_tree(-100, s.join(root, "/runs/", col.at(run_ids, k)), 0)
+        else if exists(run_file(col.at(run_ids, k), "alive")):
+            thin_run(col.at(run_ids, k))
     keep_newest("/cc", 8, 30i64)
     keep_newest("/active", 256, 7i64)
     // Each program has a checksum beside it.
@@ -186,15 +186,15 @@ uses io:
         return 0
     var count = 0
     entries.start(0)
-    while entries.advance(dir, 0) && count < 65536:
+    while entries.advance(dir, 0):
         let name = s.intern(entries.name(0))
         if !s.is(name, "results") && !s.is(name, "plan") && !s.is(name, "end") &&
            !s.is(name, "written") && !s.is(name, "alive"):
-            queue[count] = name
+            col.put(queue, count, name)
             count += 1
     files.close(dir)
     for i in 0..<count:
-        remove_tree(-100, s.join(home, "/", queue[i]), 0)
+        remove_tree(-100, s.join(home, "/", col.at(queue, i)), 0)
     // Its absence marks a finished work.
     unlink_at(-100, cat(home, "/alive"), false)
     return count
@@ -208,12 +208,12 @@ uses io:
     let oldest = clock.wall() - 2592000000000000i64
     var removed = 0
     for i in 0..<stale_count:
-        if !ends(stale_path[i], ".index") || stale_age[i] >= oldest:
+        if !ends(col.at(stale_path, i), ".index") || col.at64(stale_age, i) >= oldest:
             continue
-        let v = s.text(stale_path[i])
+        let v = s.text(col.at(stale_path, i))
         let copy = s.intern(paths.slice(v, 0, v.len - 6))
         // Without its index the copy counts as new, even if this stops half-way.
-        unlink_at(-100, stale_path[i], false)
+        unlink_at(-100, col.at(stale_path, i), false)
         remove_tree(-100, copy, 0)
         unlink_at(-100, cat(copy, ".user"), false)
         unlink_at(-100, cat(copy, ".image"), false)
@@ -231,7 +231,7 @@ uses io:
     var removed = 0
     for i in 0..<places:
         for n in 0..<64:
-            let place = s.join(stale_path[i], "/", decimal(n as i64))
+            let place = s.join(col.at(stale_path, i), "/", decimal(n as i64))
             let mark = cat(place, "/base.index")
             if !exists(mark):
                 continue
@@ -270,7 +270,7 @@ uses io:
             let line = paths.slice(all, 0, end)
             column(line, i)
             if i < end:
-                protected[s.intern(column(line, i))] = 1u8
+                col.put(protected, s.intern(column(line, i)), 1)
             at = end + 1
         w.close(data)
     files.close(dir)
@@ -287,7 +287,7 @@ uses io:
         entries.start(0)
         while entries.advance(fd, 0):
             let id = s.intern(entries.name(0))
-            if protected[id] == 0u8 && unlink_at(fd, id, false):
+            if col.at(protected, id) == 0 && unlink_at(fd, id, false):
                 removed += 1
         files.close(fd)
     return removed
@@ -309,15 +309,15 @@ uses io:
     var ref = 0
     var at = first
     while at < end:
-        let id = s.intern(host.argument_view(at))
-        at = host.next_arg(at)
+        let id = argument(at)
+        at = next_argument(at)
         if s.is(id, "--release"):
             release = true
         else if starts(id, "--tree="):
             ref = rest(id, 7)
         else if s.is(id, "--tree") && at < end:
-            ref = s.intern(host.argument_view(at))
-            at = host.next_arg(at)
+            ref = argument(at)
+            at = next_argument(at)
         else if starts(id, "--") || run0 != 0:
             refuse("usage: accept-commit RUN [--tree REF] [--release]", id)
         else:
@@ -342,9 +342,9 @@ uses io:
         print("accepted: the run tested exactly these files\n")
         return 0
     for k0 in 0..<old_count:
-        old_row[old_path[k0]] = 0
+        col.put(old_row, col.at(old_path, k0), 0)
     for i in 0..<item_count:
-        old_row[item_path[i]] = i + 1
+        col.put(old_row, col.at(item_path, i), i + 1)
     var differences = 0
     var data = load(image_file(wanted))
     let all = w.view(data, 0, loaded)
@@ -360,9 +360,9 @@ uses io:
         let path = s.intern(paths.slice(line, i, line.len))
         if path == 0:
             continue
-        let now = old_row[path] - 1
-        old_row[path] = 0
-        if now >= 0 && item_hash[now] == content:
+        let now = col.at(old_row, path) - 1
+        col.put(old_row, path, 0)
+        if now >= 0 && col.at(item_hash, now) == content:
             continue
         differences += 1
         if differences <= 8:
@@ -370,11 +370,11 @@ uses io:
             s.emit(path)
             bin.byte0(10)
     for k in 0..<item_count:
-        if old_row[item_path[k]] != 0:
+        if col.at(old_row, col.at(item_path, k)) != 0:
             differences += 1
             if differences <= 8:
                 bin.raw("  ")
-                s.emit(item_path[k])
+                s.emit(col.at(item_path, k))
                 bin.byte0(10)
     let list = s.capture(mark)
     bin.raw("refused: ")
@@ -420,13 +420,13 @@ uses io:
         refuse("this commit has no test registry", ref)
     for row in 0..<tests:
         if runnable(row):
-            roster_now[names[row]] = definition(row)
+            col.put(roster_now, col.at(names, row), definition(row))
     var current: Int = tests
     for i in 0..<current:
-        kept_names[i] = 0
+        col.put(kept_names, i, 0)
         if runnable(i):
-            kept_names[i] = names[i]
-        by_name[names[i]] = 0
+            col.put(kept_names, i, col.at(names, i))
+        col.put(by_name, col.at(names, i), 0)
     tests = 0
     family_count = 0
     load_registry(out)
@@ -435,26 +435,26 @@ uses io:
     for k in 0..<tests:
         if !runnable(k):
             continue
-        roster_then[names[k]] = 1u8
-        if roster_now[names[k]] == 0:
+        col.put(roster_then, col.at(names, k), 1)
+        if col.at(roster_now, col.at(names, k)) == 0:
             bin.raw("removed  ")
-        else if roster_now[names[k]] != definition(k):
+        else if col.at(roster_now, col.at(names, k)) != definition(k):
             bin.raw("changed  ")
         else:
             same += 1
             continue
-        s.emit(names[k])
+        s.emit(col.at(names, k))
         bin.byte0(10)
     for m in 0..<current:
-        if kept_names[m] != 0 && roster_then[kept_names[m]] == 0u8:
+        if col.at(kept_names, m) != 0 && col.at(roster_then, col.at(kept_names, m)) == 0:
             bin.raw("added    ")
-            s.emit(kept_names[m])
+            s.emit(col.at(kept_names, m))
             bin.byte0(10)
     bin.number(same)
     bin.raw(" tests unchanged\n")
     flush(1, at)
     return 0
 
-var kept_names: [8192]Int
-var roster_now: [1048577]Int
-var roster_then: [1048577]u8
+var kept_names: col.Table
+var roster_now: col.Table
+var roster_then: col.Table

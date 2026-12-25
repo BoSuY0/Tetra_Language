@@ -11,6 +11,7 @@ import lib.core.wire as w
 import lib.sys.linux as linux
 import link.image as bin
 import runtime.clock as clock
+import runtime.column as col
 import runtime.digest as digest
 import runtime.entries as entries
 import runtime.files as files
@@ -58,63 +59,63 @@ func main() -> Int
 uses io, link:
     files.standard()
     s.start()
-    let end = host.read_args()
-    let home = host.next_arg(0)
-    let place = host.next_arg(home)
-    root = s.intern(host.argument_view(home))
-    checkout = s.intern(host.argument_view(place))
+    let end = read_arguments()
+    let home = next_argument(0)
+    let place = next_argument(home)
+    root = argument(home)
+    checkout = argument(place)
     files.close(folder(root))
-    let action = host.next_arg(place)
-    let first = host.next_arg(action)
-    if action >= end || host.argument(action, "help") || host.argument(action, "--help"):
+    let action = next_argument(place)
+    let first = next_argument(action)
+    if action >= end || s.is(argument(action), "help") || s.is(argument(action), "--help"):
         usage()
         if action >= end:
             return 4
         return 0
-    if host.argument(action, "self-test"):
+    if s.is(argument(action), "self-test"):
         return self_test()
-    if host.argument(action, "show"):
+    if s.is(argument(action), "show"):
         return show_command(first, end)
-    if host.argument(action, "list"):
+    if s.is(argument(action), "list"):
         return list_command(first, end)
-    if host.argument(action, "accept-commit"):
+    if s.is(argument(action), "accept-commit"):
         return accept_commit(first, end)
     parse_options(first, end)
-    if host.argument(action, "run"):
+    if s.is(argument(action), "run"):
         return run_command(false)
-    if host.argument(action, "full"):
+    if s.is(argument(action), "full"):
         if !options.approved && !options.plan_only:
             return refuse("a complete run needs the owner's permission: full --approved", 0)
         return run_command(true)
-    if host.argument(action, "history"):
+    if s.is(argument(action), "history"):
         if selector_count == 0:
             return history(30)
-        return test_history(selectors[0])
-    if host.argument(action, "rank"):
+        return test_history(col.at(selectors, 0))
+    if s.is(argument(action), "rank"):
         return rank()
-    if host.argument(action, "reuse"):
+    if s.is(argument(action), "reuse"):
         return reuse()
-    if host.argument(action, "images"):
+    if s.is(argument(action), "images"):
         return show_images()
-    if host.argument(action, "clean"):
+    if s.is(argument(action), "clean"):
         return clean_store(true) * 0
-    if host.argument(action, "repro"):
+    if s.is(argument(action), "repro"):
         return repro_command()
-    if host.argument(action, "bisect"):
+    if s.is(argument(action), "bisect"):
         return bisect_command()
-    if host.argument(action, "watch"):
+    if s.is(argument(action), "watch"):
         return watch_command(first, end)
-    if host.argument(action, "explain") && selector_count == 1:
-        return explain(selectors[0])
-    if host.argument(action, "coverage"):
+    if s.is(argument(action), "explain") && selector_count == 1:
+        return explain(col.at(selectors, 0))
+    if s.is(argument(action), "coverage"):
         return coverage_command()
-    if host.argument(action, "mutate"):
+    if s.is(argument(action), "mutate"):
         return mutate_command()
-    if host.argument(action, "property"):
+    if s.is(argument(action), "property"):
         return property_command()
-    if host.argument(action, "search"):
+    if s.is(argument(action), "search"):
         return search_command()
-    if host.argument(action, "restamp"):
+    if s.is(argument(action), "restamp"):
         return restamp()
     return refuse("unknown command; see scripts/dev/verify help",
-        s.intern(host.argument_view(action)))
+        argument(action))

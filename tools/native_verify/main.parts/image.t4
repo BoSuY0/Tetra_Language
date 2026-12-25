@@ -3,30 +3,29 @@ module main
 // The private copy. An image is a table of paths, kinds and content hashes. The
 // bytes are in the shared blob store, so one image costs only its changed files.
 // `base` is a tree with exactly the files of the image; tests run in lanes, never in it.
-const FILES: Int = 65536
 
 var item_count: Int
-var item_path: [65536]Int
-var item_hash: [65536]Int
-var item_kind: [65536]Int
-var item_size: [65536]i64
-var item_modified: [65536]i64
-var item_changed: [65536]i64
-var item_inode: [65536]i64
+var item_path: col.Table
+var item_hash: col.Table
+var item_kind: col.Table
+var item_size: col.Table
+var item_modified: col.Table
+var item_changed: col.Table
+var item_inode: col.Table
 
 var old_count: Int
-var old_path: [65536]Int
-var old_hash: [65536]Int
-var old_kind: [65536]Int
-var old_size: [65536]i64
-var old_modified: [65536]i64
-var old_changed: [65536]i64
-var old_inode: [65536]i64
+var old_path: col.Table
+var old_hash: col.Table
+var old_kind: col.Table
+var old_size: col.Table
+var old_modified: col.Table
+var old_changed: col.Table
+var old_inode: col.Table
 // The old row of a path, plus one.
-var old_row: [1048577]Int
+var old_row: col.Table
 // The current row of a path, plus one.
-var row_of: [1048577]Int
-var order: [65536]Int
+var row_of: col.Table
+var order: col.Table
 
 var checkout: Int
 var slot: Int
@@ -40,20 +39,21 @@ const PLAIN: Int = 420
 const RUNNABLE: Int = 493
 const LINK: Int = 10
 
-func remember(i: Int, path: Int, hash0: Int, kind: Int) -> Int:
-    item_path[i] = path
-    item_hash[i] = hash0
-    item_kind[i] = kind
-    item_size[i] = file_bytes()
-    item_modified[i] = modified()
-    item_changed[i] = changed_at()
-    item_inode[i] = inode()
+func remember(i: Int, path: Int, hash0: Int, kind: Int) -> Int
+uses io:
+    col.put(item_path, i, path)
+    col.put(item_hash, i, hash0)
+    col.put(item_kind, i, kind)
+    col.put64(item_size, i, file_bytes())
+    col.put64(item_modified, i, modified())
+    col.put64(item_changed, i, changed_at())
+    col.put64(item_inode, i, inode())
     return i
 
 // Rows that this process changed since it read an index, and paths that left it.
-var fresh_rows: [65536]Int
+var fresh_rows: col.Table
 var fresh_count: Int
-var gone_paths: [65536]Int
+var gone_paths: col.Table
 var gone_count: Int
 // Rows of the index file, also replaced ones. Zero: there was no usable index.
 var index_rows: Int
@@ -65,7 +65,7 @@ var index_torn: Bool
 func load_index(path: Int) -> Int
 uses io:
     for i in 0..<old_count:
-        old_row[old_path[i]] = 0
+        col.put(old_row, col.at(old_path, i), 0)
     old_count = 0
     fresh_count = 0
     gone_count = 0
@@ -95,48 +95,49 @@ uses io:
         let inode0 = parsed_wide(column(line, i))
         let content = s.intern(column(line, i))
         let name = s.intern(paths.slice(line, i, line.len))
-        var n = old_row[name] - 1
+        var n = col.at(old_row, name) - 1
         if kind == 0:
             if n >= 0:
                 drop_row(n)
             continue
         if n < 0:
-            if old_count == FILES:
-                return broken("too many files in the index", path)
             n = old_count
             old_count += 1
-        old_kind[n] = kind
-        old_size[n] = bytes
-        old_modified[n] = modified0
-        old_changed[n] = changed0
-        old_inode[n] = inode0
-        old_hash[n] = content
-        old_path[n] = name
-        old_row[name] = n + 1
+        col.put(old_kind, n, kind)
+        col.put64(old_size, n, bytes)
+        col.put64(old_modified, n, modified0)
+        col.put64(old_changed, n, changed0)
+        col.put64(old_inode, n, inode0)
+        col.put(old_hash, n, content)
+        col.put(old_path, n, name)
+        col.put(old_row, name, n + 1)
     return old_count
 
-func drop_row(n: Int) -> Int:
+func drop_row(n: Int) -> Int
+uses io:
     old_count -= 1
     let last = old_count
-    old_row[old_path[n]] = 0
+    col.put(old_row, col.at(old_path, n), 0)
     if n != last:
-        old_kind[n] = old_kind[last]
-        old_size[n] = old_size[last]
-        old_modified[n] = old_modified[last]
-        old_changed[n] = old_changed[last]
-        old_inode[n] = old_inode[last]
-        old_hash[n] = old_hash[last]
-        old_path[n] = old_path[last]
-        old_row[old_path[n]] = n + 1
+        col.put(old_kind, n, col.at(old_kind, last))
+        col.put64(old_size, n, col.at64(old_size, last))
+        col.put64(old_modified, n, col.at64(old_modified, last))
+        col.put64(old_changed, n, col.at64(old_changed, last))
+        col.put64(old_inode, n, col.at64(old_inode, last))
+        col.put(old_hash, n, col.at(old_hash, last))
+        col.put(old_path, n, col.at(old_path, last))
+        col.put(old_row, col.at(old_path, n), n + 1)
     return last
 
-func note_fresh(i: Int) -> Int:
-    fresh_rows[fresh_count] = i
+func note_fresh(i: Int) -> Int
+uses io:
+    col.put(fresh_rows, fresh_count, i)
     fresh_count += 1
     return fresh_count
 
-func note_gone(path: Int) -> Int:
-    gone_paths[gone_count] = path
+func note_gone(path: Int) -> Int
+uses io:
+    col.put(gone_paths, gone_count, path)
     gone_count += 1
     return gone_count
 
@@ -148,19 +149,19 @@ func parsed_wide(v: w.View) -> i64:
 
 func index_row(i: Int) -> Int
 uses io:
-    bin.number(item_kind[i])
+    bin.number(col.at(item_kind, i))
     tab()
-    bin.decimal64(item_size[i] as u64)
+    bin.decimal64(col.at64(item_size, i) as u64)
     tab()
-    bin.decimal64(item_modified[i] as u64)
+    bin.decimal64(col.at64(item_modified, i) as u64)
     tab()
-    bin.decimal64(item_changed[i] as u64)
+    bin.decimal64(col.at64(item_changed, i) as u64)
     tab()
-    bin.decimal64(item_inode[i] as u64)
+    bin.decimal64(col.at64(item_inode, i) as u64)
     tab()
-    s.emit(item_hash[i])
+    s.emit(col.at(item_hash, i))
     tab()
-    s.emit(item_path[i])
+    s.emit(col.at(item_path, i))
     return bin.byte0(10)
 
 // Append the changes, or write a new file if most of it would be out of date.
@@ -169,31 +170,37 @@ func save_index(path: Int, whole: Bool) -> Int
 uses io:
     let at = bin.pos()
     let added = fresh_count + gone_count
+    var fd = -1
     if whole || index_torn || index_rows == 0 || index_rows + added > 2 * item_count + 100:
+        fd = begin_file(path)
         for i in 0..<item_count:
-            if item_size[i] >= 0i64:
+            if col.at64(item_size, i) >= 0i64:
                 index_row(i)
+                pour(fd, at, path)
         bin.raw("end\n")
-        publish(path, bin.tail(at))
-        return bin.rewind(at)
+        return end_file(fd, at, path)
     if added == 0:
         return 0
+    fd = files.open_mode(-100, s.text(path), 1025, 420)
+    if fd < 0:
+        broken("cannot write", path)
     for k in 0..<gone_count:
         bin.raw("0\t0\t0\t0\t0\t\t")
-        s.emit(gone_paths[k])
+        s.emit(col.at(gone_paths, k))
         bin.byte0(10)
+        pour(fd, at, path)
     for k in 0..<fresh_count:
-        index_row(fresh_rows[k])
+        index_row(col.at(fresh_rows, k))
+        pour(fd, at, path)
     bin.raw("end\n")
-    let fd = files.open_mode(-100, s.text(path), 1025, 420)
-    if fd < 0 || !stream.send(fd, bin.tail(at)):
-        broken("cannot write", path)
-    files.close(fd)
-    return bin.rewind(at)
+    drain(fd, at, path)
+    return files.close(fd)
 
-func same_entry(i: Int, kind: Int) -> Bool:
-    return old_kind[i] == kind && old_size[i] == file_bytes() && old_modified[i] == modified() &&
-        old_changed[i] == changed_at() && old_inode[i] == inode()
+func same_entry(i: Int, kind: Int) -> Bool
+uses io:
+    return col.at(old_kind, i) == kind && col.at64(old_size, i) == file_bytes() &&
+        col.at64(old_modified, i) == modified() &&
+        col.at64(old_changed, i) == changed_at() && col.at64(old_inode, i) == inode()
 
 // The kind of the last inspected entry, or zero for a special file or directory.
 func entry_kind() -> Int:
@@ -330,41 +337,44 @@ uses io:
         if !stat_at(live, path):
             continue
         let kind = entry_kind()
-        if kind == 0 || row_of[path] != 0:
+        if kind == 0 || col.at(row_of, path) != 0:
             continue
-        if item_count == FILES:
-            broken("too many files in the checkout", 0)
         let row = remember(item_count, path, 0, kind)
         item_count += 1
-        row_of[path] = row + 1
-        let prior = old_row[path] - 1
-        if prior >= 0 && same_entry(prior, kind) && (trusted || exists(blob(old_hash[prior]))):
-            item_hash[row] = old_hash[prior]
+        col.put(row_of, path, row + 1)
+        let prior = col.at(old_row, path) - 1
+        if prior >= 0 && same_entry(prior, kind) &&
+           (trusted || exists(blob(col.at(old_hash, prior)))):
+            col.put(item_hash, row, col.at(old_hash, prior))
         else:
-            item_hash[row] = capture_file(live, path, kind)
+            col.put(item_hash, row, capture_file(live, path, kind))
             note_fresh(row)
     w.close(data)
     for i in 0..<old_count:
-        if row_of[old_path[i]] == 0:
-            note_gone(old_path[i])
+        if col.at(row_of, col.at(old_path, i)) == 0:
+            note_gone(col.at(old_path, i))
     sort_items()
     save_index(index, !known || !trusted)
     files.close(live)
     image_digest = view_digest(0)
     return fresh_count + gone_count
 
+func compare_items(a: Int, b: Int) -> Int
+uses io:
+    return s.compare(col.at(item_path, col.at(order, a)), col.at(item_path, col.at(order, b)))
+
 func sift(root: Int, n: Int) -> Int
 uses io:
     var i = root
     while 2 * i + 1 < n:
         var child = 2 * i + 1
-        if child + 1 < n && s.compare(item_path[order[child]], item_path[order[child + 1]]) < 0:
+        if child + 1 < n && compare_items(child, child + 1) < 0:
             child += 1
-        if s.compare(item_path[order[i]], item_path[order[child]]) >= 0:
+        if compare_items(i, child) >= 0:
             return i
-        let kept = order[i]
-        order[i] = order[child]
-        order[child] = kept
+        let kept = col.at(order, i)
+        col.put(order, i, col.at(order, child))
+        col.put(order, child, kept)
         i = child
     return i
 
@@ -373,7 +383,7 @@ func sort_items() -> Int
 uses io:
     let n = item_count
     for k in 0..<n:
-        order[k] = k
+        col.put(order, k, k)
     var i = n / 2
     while i > 0:
         i -= 1
@@ -381,9 +391,9 @@ uses io:
     i = n
     while i > 1:
         i -= 1
-        let kept = order[0]
-        order[0] = order[i]
-        order[i] = kept
+        let kept = col.at(order, 0)
+        col.put(order, 0, col.at(order, i))
+        col.put(order, i, kept)
         sift(0, i)
     return n
 
@@ -403,15 +413,28 @@ uses io:
 func view_digest(view: Int) -> Int
 uses io:
     let at = bin.pos()
+    // Only a list that does not fit into the output buffer needs a file.
+    let long = cat(scratch, "/view")
+    var fd = -1
     for k in 0..<item_count:
-        let i = order[k]
-        if in_view(item_path[i], view):
-            s.emit(item_path[i])
+        let i = col.at(order, k)
+        if in_view(col.at(item_path, i), view):
+            s.emit(col.at(item_path, i))
             tab()
-            bin.number(item_kind[i])
+            bin.number(col.at(item_kind, i))
             tab()
-            s.emit(item_hash[i])
+            s.emit(col.at(item_hash, i))
             bin.byte0(10)
+            if bin.pos() - at >= PIECE:
+                if fd < 0:
+                    fd = opened(long, 0x241u64)
+                drain(fd, at, long)
+    if fd >= 0:
+        drain(fd, at, long)
+        files.close(fd)
+        let id0 = measured(-100, long)
+        unlink_at(-100, long, false)
+        return id0
     let id = hash(bin.tail(at))
     bin.rewind(at)
     return id
@@ -420,6 +443,6 @@ func view_size(view: Int) -> Int
 uses io:
     var n = 0
     for i in 0..<item_count:
-        if in_view(item_path[i], view):
+        if in_view(col.at(item_path, i), view):
             n += 1
     return n

@@ -1264,6 +1264,13 @@ book wine
     needs wine clang lld-link llvm-dlltool
     limit 600
 
+command many_names
+    groups quick
+    limit 60
+    run {program:testdata/selfhost/many_names.t4}
+    covers tetra-compiler/driver/spelling.t4 tetra-compiler/runtime/column.t4
+    evidence names and tables grew
+
 # The test core checks itself in small checkouts of its own.
 family core
     groups self-check core

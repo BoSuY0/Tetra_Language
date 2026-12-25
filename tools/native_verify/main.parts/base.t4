@@ -171,3 +171,14 @@ uses io:
 func short_hash(id: Int, n: Int) -> Int
 uses io:
     return s.intern(paths.slice(s.text(id), 0, n))
+
+// Flags in a table that grows.
+func on(table: col.Table, i: Int) -> Bool
+uses io:
+    return col.at(table, i) != 0
+
+func put_on(table: inout col.Table, i: Int, flag: Bool) -> Int
+uses io:
+    if flag:
+        return col.put(table, i, 1)
+    return col.put(table, i, 0)

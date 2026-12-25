@@ -2,7 +2,7 @@
 // validator accepts LF headers and up to four MiB per JSON message.
 module main
 
-var owners: [1048577]Int
+var owners: tables.Table
 var object_id: Int
 var method_names: [11]Int
 var response_names: [11]Int
@@ -78,8 +78,8 @@ uses io:
             var n = 0
             while j < next(i):
                 let key = decoded(reply, j)
-                require(owners[key] != object_id, "duplicate LSP object key")
-                owners[key] = object_id
+                require(tables.at(owners, key) != object_id, "duplicate LSP object key")
+                tables.put(owners, key, object_id)
                 values -= 1
                 n += 1
                 require(n <= 100000, "LSP object too large")

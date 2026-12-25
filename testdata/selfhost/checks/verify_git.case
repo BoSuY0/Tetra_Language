@@ -221,4 +221,24 @@ $ /usr/bin/bash session {verify} {dir}
 T reads  read the file in its last pass
 T others  uses the file as a source
 T status 4
+= a change of seventy thousand files keeps every name
+. checkout
+. table
+a repo/tools/native_verify/tests.entries \ncommand last\n    bare\n
+a repo/tools/native_verify/tests.entries     covers old/70000\n    run ./probe intact\n
+: session
++ . ./git.sh
++ blob=$(git -C $2/repo rev-parse HEAD:other.txt)
++ for i in {1..70000}; do printf '100644 blob %s\t%s\n' $blob $i; done >names
++ tree=$(git -C $2/repo mktree <names)
++ tree=$({ git -C $2/repo ls-tree HEAD; printf '040000 tree %s\told\n' $tree; } |
++     git -C $2/repo mktree)
++ many=$($git commit-tree -m many $tree)
++ $verify run --affected --plan --base=$many
++ echo "status $?"
+$ /usr/bin/bash session {verify} {dir}
+T s  last
+T plan: 1 tests
+T this plan does not check 69999 of 70000 changed file(s):
+T status 0
 %

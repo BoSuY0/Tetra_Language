@@ -4,30 +4,29 @@ module main
 const SUITE: Int = 1
 const COMMAND: Int = 2
 const SOURCE: Int = 3
-const MOST: Int = 8192
 
 var registry: Int
 var aside_list: Int
 var registry_name: Int
 var tests: Int
-var kinds: [8192]Int
-var names: [8192]Int
+var kinds: col.Table
+var names: col.Table
 // The program, source file or first word of the command.
-var programs: [8192]Int
-var labels: [8192]Int
-var first_line: [8192]Int
-var last_line: [8192]Int
+var programs: col.Table
+var labels: col.Table
+var first_line: col.Table
+var last_line: col.Table
 // The row that holds the shared fields of this row, or -1.
-var families: [8192]Int
-var by_name: [1048577]Int
+var families: col.Table
+var by_name: col.Table
 // `parts N` splits a suite into N tests NAME#1 to NAME#N. Part I runs every N-th entry.
-var part_of: [8192]Int
-var parts_in: [8192]Int
+var part_of: col.Table
+var parts_in: col.Table
 // The case book of a row, or zero. Its titles are the expected records.
-var books: [8192]Int
-var family_name: [256]Int
-var family_first: [256]Int
-var family_last: [256]Int
+var books: col.Table
+var family_name: col.Table
+var family_first: col.Table
+var family_last: col.Table
 var family_count: Int
 var limit_name: [16]Int
 var limit_mib: [16]Int
@@ -44,20 +43,18 @@ uses io:
 
 func add_test(kind: Int, name: Int, first: Int, at: Int) -> Int
 uses io:
-    if tests == MOST:
-        return row_error("too many registry rows", at)
-    if name == 0 || by_name[name] != 0:
+    if name == 0 || col.at(by_name, name) != 0:
         return row_error("missing or repeated test name", at)
-    by_name[name] = tests + 1
-    kinds[tests] = kind
-    names[tests] = name
-    programs[tests] = 0
-    labels[tests] = 0
-    books[tests] = 0
-    families[tests] = -1
-    part_of[tests] = 0
-    parts_in[tests] = 0
-    first_line[tests] = first
+    col.put(by_name, name, tests + 1)
+    col.put(kinds, tests, kind)
+    col.put(names, tests, name)
+    col.put(programs, tests, 0)
+    col.put(labels, tests, 0)
+    col.put(books, tests, 0)
+    col.put(families, tests, -1)
+    col.put(part_of, tests, 0)
+    col.put(parts_in, tests, 0)
+    col.put(first_line, tests, first)
     tests += 1
     return tests - 1
 
@@ -85,18 +82,19 @@ uses io:
             row = -1
             family = -1
             if s.is(key, "family"):
-                if family_count == 256 || value == 0:
+                if value == 0:
                     row_error("invalid family", at)
                 family = family_count
-                family_name[family] = value
-                family_first[family] = end + 1
+                col.put(family_name, family, value)
+                col.put(family_first, family, end + 1)
                 family_count += 1
             else if s.is(key, "suite"):
                 row = add_test(SUITE, value, end + 1, at)
             else if s.is(key, "book"):
                 row = add_test(SUITE, value, end + 1, at)
-                programs[row] = lit("testdata/selfhost/check_book.t4")
-                books[row] = s.join(lit("testdata/selfhost/checks/"), "", cat(value, ".case"))
+                col.put(programs, row, lit("testdata/selfhost/check_book.t4"))
+                col.put(books, row, s.join(lit("testdata/selfhost/checks/"), "",
+                    cat(value, ".case")))
             else if s.is(key, "command"):
                 row = add_test(COMMAND, value, end + 1, at)
             else if s.is(key, "aside"):
@@ -119,7 +117,7 @@ uses io:
                 limit_count += 1
             else if s.is(key, "source"):
                 row = add_test(SOURCE, value, end + 1, at)
-                programs[row] = value
+                col.put(programs, row, value)
             else:
                 row_error("unknown registry row", at)
         else:
@@ -137,8 +135,8 @@ uses io:
         if row < 0:
             return row_error("a family cannot name a family", at)
         for f in 0..<family_count:
-            if family_name[f] == value:
-                families[row] = f
+            if col.at(family_name, f) == value:
+                col.put(families, row, f)
                 return f
         return row_error("unknown family", at)
     if value == 0 && (s.is(key, "exclusive") || s.is(key, "outside") || s.is(key, "bare") ||
@@ -148,7 +146,7 @@ uses io:
     if value == 0:
         return row_error("missing field value", at)
     if s.is(key, "program") && row >= 0:
-        programs[row] = value
+        col.put(programs, row, value)
         return 0
     if s.is(key, "limit") || s.is(key, "cost") || s.is(key, "exit") ||
        s.is(key, "writes") || s.is(key, "parts"):
@@ -168,24 +166,25 @@ uses io:
 func finish_row(row: Int, family: Int, at: Int) -> Int
 uses io:
     if family >= 0:
-        family_last[family] = at
+        col.put(family_last, family, at)
     if row < 0:
         return 0
-    last_line[row] = at
-    if kinds[row] == SUITE && programs[row] == 0:
-        programs[row] = s.join(lit("testdata/selfhost/"), "", cat(names[row], ".t4"))
-    if kinds[row] == COMMAND && next_field(row, "run", 0) == 0:
+    col.put(last_line, row, at)
+    if col.at(kinds, row) == SUITE && col.at(programs, row) == 0:
+        col.put(programs, row, s.join(lit("testdata/selfhost/"), "",
+            cat(col.at(names, row), ".t4")))
+    if col.at(kinds, row) == COMMAND && next_field(row, "run", 0) == 0:
         row_error("a command needs a run field", at - 1)
-    if kinds[row] == COMMAND:
+    if col.at(kinds, row) == COMMAND:
         let head = s.text(field(row, "run"))
         if lines.prefix(head, "{program:"):
             var i = 9
             let source = word(head, i)
-            programs[row] = s.intern(paths.slice(head, 9, i - 1))
-        else if contains(names[row], "/"):
+            col.put(programs, row, s.intern(paths.slice(head, 9, i - 1)))
+        else if contains(col.at(names, row), "/"):
             // A command may have the name of the script that it runs.
-            programs[row] = names[row]
-    if kinds[row] == SUITE && books[row] == 0 && !has_field(row, "pass") &&
+            col.put(programs, row, col.at(names, row))
+    if col.at(kinds, row) == SUITE && col.at(books, row) == 0 && !has_field(row, "pass") &&
        !has_field(row, "evidence"):
         row_error("a suite needs its expected records", at - 1)
     return row
@@ -200,17 +199,17 @@ uses io:
     let data = s.text(registry)
     var at = cursor
     if at == 0:
-        at = first_line[row]
-    let f = families[row]
+        at = col.at(first_line, row)
+    let f = col.at(families, row)
     while true:
-        let own = at >= first_line[row] && at < last_line[row]
-        var end = last_line[row]
+        let own = at >= col.at(first_line, row) && at < col.at(last_line, row)
+        var end = col.at(last_line, row)
         if !own:
             if at == end && f >= 0:
-                at = family_first[f]
-            if f < 0 || at < family_first[f] || at >= family_last[f]:
+                at = col.at(family_first, f)
+            if f < 0 || at < col.at(family_first, f) || at >= col.at(family_last, f):
                 return 0
-            end = family_last[f]
+            end = col.at(family_last, f)
         while at < end:
             let stop = lines.end(data, at)
             let line = paths.slice(data, at, stop)
@@ -222,7 +221,7 @@ uses io:
                     if line.len > 5 + key.len:
                         field_value = s.intern(paths.slice(line, 5 + key.len, line.len))
                     if own && at == end && f >= 0:
-                        return family_first[f]
+                        return col.at(family_first, f)
                     return at
         if !own:
             return 0
@@ -254,19 +253,20 @@ uses io:
         let count = field_number(row, "parts", 0)
         if count == 0:
             continue
-        if kinds[row] == SOURCE || count < 2 || count > 64:
-            refuse("a suite, book or command has 2 to 64 parts", names[row])
-        by_name[names[row]] = 0
+        if col.at(kinds, row) == SOURCE || count < 2 || count > 64:
+            refuse("a suite, book or command has 2 to 64 parts", col.at(names, row))
+        col.put(by_name, col.at(names, row), 0)
         for k in 0..<count:
-            let i = add_test(kinds[row], part_name(names[row], k + 1), first_line[row], 0)
-            programs[i] = programs[row]
-            books[i] = books[row]
-            labels[i] = names[row]
-            last_line[i] = last_line[row]
-            families[i] = families[row]
-            part_of[i] = k + 1
-            parts_in[i] = count
-        kinds[row] = 0
+            let i = add_test(col.at(kinds, row), part_name(col.at(names, row), k + 1),
+                col.at(first_line, row), 0)
+            col.put(programs, i, col.at(programs, row))
+            col.put(books, i, col.at(books, row))
+            col.put(labels, i, col.at(names, row))
+            col.put(last_line, i, col.at(last_line, row))
+            col.put(families, i, col.at(families, row))
+            col.put(part_of, i, k + 1)
+            col.put(parts_in, i, count)
+        col.put(kinds, row, 0)
     return tests
 
 func part_name(name: Int, part: Int) -> Int
@@ -278,22 +278,23 @@ func expand_sources() -> Int
 uses io:
     let rows = tests
     for row in 0..<rows:
-        if kinds[row] != SOURCE:
+        if col.at(kinds, row) != SOURCE:
             continue
-        by_name[names[row]] = 0
+        col.put(by_name, col.at(names, row), 0)
         var at = next_field(row, "test", 0)
         if at == 0:
-            refuse("a source row needs its test names", names[row])
+            refuse("a source row needs its test names", col.at(names, row))
         while at != 0:
             let label = field_value
-            let i = add_test(SOURCE, s.join(programs[row], "#", label), first_line[row], 0)
-            programs[i] = programs[row]
-            labels[i] = label
-            last_line[i] = last_line[row]
-            families[i] = families[row]
+            let i = add_test(SOURCE, s.join(col.at(programs, row), "#", label),
+                col.at(first_line, row), 0)
+            col.put(programs, i, col.at(programs, row))
+            col.put(labels, i, label)
+            col.put(last_line, i, col.at(last_line, row))
+            col.put(families, i, col.at(families, row))
             at = next_field(row, "test", at)
         // The file row itself is only a container.
-        kinds[row] = 0
+        col.put(kinds, row, 0)
     return tests
 
 func in_group(row: Int, group: Int) -> Bool
@@ -313,9 +314,10 @@ func definition(row: Int) -> Int
 uses io:
     let data = s.text(registry)
     let at = bin.pos()
-    bin.append(paths.slice(data, first_line[row], last_line[row]))
-    if families[row] >= 0:
-        bin.append(paths.slice(data, family_first[families[row]], family_last[families[row]]))
+    bin.append(paths.slice(data, col.at(first_line, row), col.at(last_line, row)))
+    if col.at(families, row) >= 0:
+        let family = col.at(families, row)
+        bin.append(paths.slice(data, col.at(family_first, family), col.at(family_last, family)))
     let id = hash(bin.tail(at))
     bin.rewind(at)
     return id

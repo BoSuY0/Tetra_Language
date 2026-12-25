@@ -1,22 +1,24 @@
 module main
 
 // The caller names the tests. A selector expands to concrete tests, or the run is refused.
-var chosen: [8192]u8
+var chosen: col.Table
 var picked: Int
 // The caller named this test itself, not only a group or a file.
-var by_id: [8192]Bool
+var by_id: col.Table
 var distance: [512]Int
 var near: [3]Int
 var near_cost: [3]Int
 
-func choose(row: Int) -> Int:
-    if chosen[row] == 0u8:
-        chosen[row] = 1u8
+func choose(row: Int) -> Int
+uses io:
+    if col.at(chosen, row) == 0:
+        col.put(chosen, row, 1)
         picked += 1
     return picked
 
-func runnable(row: Int) -> Bool:
-    return kinds[row] != 0
+func runnable(row: Int) -> Bool
+uses io:
+    return col.at(kinds, row) != 0
 
 func in_folder(path: Int, folder: Int) -> Bool
 uses io:
@@ -53,18 +55,19 @@ uses io:
         if picked == before && !already(value, group):
             suggest(value, true)
         return picked
-    if by_name[value] != 0:
-        by_id[by_name[value] - 1] = true
-        return choose(by_name[value] - 1)
+    if col.at(by_name, value) != 0:
+        put_on(by_id, col.at(by_name, value) - 1, true)
+        return choose(col.at(by_name, value) - 1)
     var path = paths.clean(s.text(value))
     if starts(path, "/"):
         path = paths.relative(checkout, path)
     var hit = false
     for row in 0..<tests:
-        if runnable(row) && (programs[row] == path || books[row] == path || labels[row] == value ||
-           in_folder(programs[row], path) || covers(row, path, true)):
-            if part_of[row] != 0 && labels[row] == value:
-                by_id[row] = true
+        if runnable(row) && (col.at(programs, row) == path || col.at(books, row) == path ||
+           col.at(labels, row) == value ||
+           in_folder(col.at(programs, row), path) || covers(row, path, true)):
+            if col.at(part_of, row) != 0 && col.at(labels, row) == value:
+                put_on(by_id, row, true)
             choose(row)
             hit = true
     if !hit:
@@ -140,10 +143,10 @@ uses io:
                     offer(s.join(lit("group:"), "", word(v, i)), value)
                 at = next_field(row, "groups", at)
             continue
-        offer(names[row], value)
-        offer(programs[row], value)
-        if labels[row] != 0:
-            offer(labels[row], value)
+        offer(col.at(names, row), value)
+        offer(col.at(programs, row), value)
+        if col.at(labels, row) != 0:
+            offer(col.at(labels, row), value)
     let mark = bin.pos()
     bin.raw("verify: no test matches '")
     s.emit(value)

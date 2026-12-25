@@ -172,23 +172,23 @@ uses io:
 
 func save_coverage(row: Int) -> Int
 uses io:
-    let path = coverage_file(names[row])
+    let path = coverage_file(col.at(names, row))
     files.close(folder(paths.parent(path)))
     let at = bin.pos()
-    s.emit(names[row])
+    s.emit(col.at(names, row))
     bin.byte0(10)
     var count = 0
     for i in 0..<symbol_count:
         // Programs share modules. Write each name once.
-        if symbol_hit[i] != 0u8 && checked_mark[symbol_name[i]] == 0u8:
-            checked_mark[symbol_name[i]] = 1u8
+        if symbol_hit[i] != 0u8 && col.at(checked_mark, symbol_name[i]) == 0:
+            col.put(checked_mark, symbol_name[i], 1)
             s.emit(symbol_name[i])
             bin.byte0(10)
             count += 1
     publish(path, bin.tail(at))
     bin.rewind(at)
     let mark = bin.pos()
-    s.emit(names[row])
+    s.emit(col.at(names, row))
     bin.raw(": ")
     bin.number(count)
     bin.raw(" of ")
@@ -204,13 +204,13 @@ uses io, link:
         refuse("usage: coverage TEST", 0)
     let begin = clock.now()
     open_image()
-    select(selectors[0])
+    select(col.at(selectors, 0))
     if picked != 1:
-        refuse("coverage needs exactly one test", selectors[0])
+        refuse("coverage needs exactly one test", col.at(selectors, 0))
     make_plan()
-    let row = plan[0]
+    let row = col.at(plan, 0)
     if has_field(row, "exclusive") || has_field(row, "untraced"):
-        refuse("this test cannot be observed", names[row])
+        refuse("this test cannot be observed", col.at(names, row))
     covering = true
     if !prepare_compiler():
         broken("the compiler does not build", 0)
@@ -222,7 +222,7 @@ uses io, link:
     work = s.join(slot, "/w", lit("0"))
     if claim_dir != 0:
         work = cat(claim_dir, "/w")
-    names_only = names[row]
+    names_only = col.at(names, row)
     part_row = row
     tools(row)
     lane_view = view_of(row)

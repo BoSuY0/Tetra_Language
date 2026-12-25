@@ -394,7 +394,7 @@ uses io:
 
 func weight_file(row: Int) -> Int
 uses io:
-    return s.join(root, "/weight/", hash(s.text(names[row])))
+    return s.join(root, "/weight/", hash(s.text(col.at(names, row))))
 
 func known_weight(row: Int) -> Int
 uses io:

@@ -437,14 +437,15 @@ var unit_link: [4097]Int
 var unit_seen: [4096]Int
 var unit_line: [4096]Int
 var unit_count: Int
-var unit_first: [1048577]Int
+var unit_first: col.Table
 var unit_links: [65536]Int
 var link_count: Int
 var visit_mark: Int
 
-func forget_units() -> Int:
+func forget_units() -> Int
+uses io:
     for u in 1..<unit_count:
-        unit_first[unit_label[u]] = 0
+        col.put(unit_first, unit_label[u], 0)
     unit_count = 1
     link_count = 0
     return 0
@@ -484,8 +485,8 @@ uses io:
     unit_label[u] = s.intern(paths.slice(head, from, name_end(head, from)))
     unit_code[u] = s.intern(code)
     unit_helps[u] = helps
-    unit_next[u] = unit_first[unit_label[u]]
-    unit_first[unit_label[u]] = u
+    unit_next[u] = col.at(unit_first, unit_label[u])
+    col.put(unit_first, unit_label[u], u)
     return u
 
 // Cut a text into units. Lines before the first unit and comments are dropped.
@@ -563,7 +564,7 @@ uses io:
     at = name_end(v, at)
     if from == at:
         return 0
-    return unit_first[s.intern(paths.slice(v, from, at))]
+    return col.at(unit_first, s.intern(paths.slice(v, from, at)))
 
 func reach_unit(first: Int) -> Int:
     var u = first
@@ -700,7 +701,7 @@ uses io:
     bin.append(paths.slice(v, from, open))
     s.emit(piece_name[t])
     let whole = s.capture(mark)
-    return unit_first[whole] != 0
+    return col.at(unit_first, whole) != 0
 
 func value_possible(p: Int, t: Int, mark: Int, depth: Int, mode: Int) -> Bool
 uses io:
@@ -904,7 +905,7 @@ uses io:
         from -= 1
     bin.append(paths.slice(v, from, open))
     put_part_number(part)
-    return unit_first[s.capture(mark)] != 0
+    return col.at(unit_first, s.capture(mark)) != 0
 
 func put_simple(t: Int, mark: Int) -> Int
 uses io:

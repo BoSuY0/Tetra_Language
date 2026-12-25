@@ -6,7 +6,7 @@ const PREFIX: String = "assets/templates/"
 
 func include(id: Int) -> wire.View
 uses io:
-    included[id] = true
+    col.put(included, id, 1)
     return read(id)
 
 func asset(path: borrow String) -> Int
@@ -98,8 +98,8 @@ uses io:
 func index_file(name: borrow String, generated: Int, clean: Bool) -> Int
 uses io:
     let path = str.literal(name)
-    derived[path] = true
-    included[path] = true
+    col.put(derived, path, 1)
+    col.put(included, path, 1)
     if clean:
         remember(path, str.text(generated))
     else:
@@ -108,7 +108,7 @@ uses io:
 
 func installed(clean: Bool) -> Int
 uses io:
-    derived[str.literal(TOOL)] = true
+    col.put(derived, str.literal(TOOL), 1)
     index_file(LIB, library, clean)
     index_file(STD, standard, clean)
     asset("assets/compiler/smoke.list")
@@ -141,13 +141,13 @@ uses io:
     let mark = bin.pos()
     for i in 0..<count:
         let id = roster[i]
-        if included[id]:
+        if col.at(included, id) != 0:
             var scale = 10000000
             while scale > 0:
-                bin.byte0(48 + sizes[id] / scale % 10)
+                bin.byte0(48 + col.at(sizes, id) / scale % 10)
                 scale = scale / 10
             bin.byte0(32)
-            str.emit(hashes[id])
+            str.emit(col.at(hashes, id))
             bin.byte0(10)
             str.emit(id)
             bin.byte0(10)
@@ -155,7 +155,7 @@ uses io:
 
 func owner_pin(owner: Int, file: Int) -> Int
 uses io:
-    let pin = hashes[file]
+    let pin = col.at(hashes, file)
     if pin == 0 || find(str.text(owner), str.text(pin)) < 0:
         let path = str.text(file)
         failure(str.intern(paths.slice(path, RUNTIME.len, path.len - 3)))

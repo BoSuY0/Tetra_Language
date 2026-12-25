@@ -61,13 +61,13 @@ uses io:
         sources.add(str.text(flags.at(i)))
         i += 1
     let size = sources.finish()
-    let counts = table.reserve(1048577)
+    var counts = table.Table(handle: table.reserve(1048577))
     i = 0
     while i < size:
         let name = str.intern(sources.path(i))
         let key = outline.read(name)
         titles[i] = key
-        table.write(counts, key, table.read(counts, key) + 1)
+        table.put(counts, key, table.at(counts, key) + 1)
         bodies[i] = outline.render(name)
         i += 1
     i = 0
@@ -75,7 +75,7 @@ uses io:
         let id = titles[i]
         let mark = bin.pos()
         str.emit(id)
-        if table.read(counts, id) > 1:
+        if table.at(counts, id) > 1:
             bin.raw(" (")
             bin.append(sources.path(i))
             bin.byte0(41)
@@ -85,7 +85,7 @@ uses io:
             bodies[i] = str.join(str.literal(note), "", bodies[i])
         titles[i] = str.capture(mark)
         i += 1
-    table.release(counts)
+    table.release(counts.handle)
     return size
 
 func markdown(n: Int) -> Int

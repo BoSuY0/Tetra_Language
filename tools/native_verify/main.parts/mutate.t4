@@ -89,7 +89,7 @@ func begin_nested(action: borrow String) -> Int
 uses io:
     begin_command()
     option("/proc/self/exe")
-    arg_list[0] = link_target(-100, lit("/proc/self/exe"))
+    col.put(arg_list, 0, link_target(-100, lit("/proc/self/exe")))
     arg(root)
     arg(checkout)
     return option(action)
@@ -159,8 +159,8 @@ uses io:
 // Try up to `most` faults in one file. The order depends only on the contents.
 func mutate_file(file: Int, tests0: Int, prior: Int, most: Int, until: i64) -> Int
 uses io:
-    let row = row_of[file] - 1
-    let kept = item_hash[row]
+    let row = col.at(row_of, file) - 1
+    let kept = col.at(item_hash, row)
     let whole = image_digest
     let text = paths.read(blob(kept))
     find_sites(text, prior)
@@ -178,14 +178,14 @@ uses io:
         bin.append(paths.slice(v, 0, site_at[i]))
         s.emit(site_new[i])
         bin.append(paths.slice(v, site_at[i] + site_size[i], v.len))
-        item_hash[row] = store_text(bin.tail(mark))
+        col.put(item_hash, row, store_text(bin.tail(mark)))
         bin.rewind(mark)
         image_digest = view_digest(0)
         retain_image()
         let log = cat(scratch, "/trial")
         let grade = trial(tests0, log, row)
         unlink_at(-100, image_file(image_digest), false)
-        item_hash[row] = kept
+        col.put(item_hash, row, kept)
         if grade == INVALID:
             continue
         tried += 1
@@ -218,7 +218,7 @@ uses io:
     return missed0
 
 var mutants_tried: Int
-var catches_alone: [1048577]u8
+var catches_alone: col.Table
 
 // Only one test failed for this fault, so no other test replaces it.
 func note_catch(found: Int) -> Int
@@ -230,7 +230,7 @@ uses io:
             spaces += 1
     // Every name follows a space.
     if spaces == 1:
-        catches_alone[s.intern(lines.trim(v))] = 1u8
+        col.put(catches_alone, s.intern(lines.trim(v)), 1)
     return spaces
 
 // With a matrix: which tests caught no fault that another test did not catch too?
@@ -242,7 +242,7 @@ uses io:
     while i < v.len:
         let end = lines.end(v, i)
         let id = s.intern(paths.slice(v, i, end))
-        if id != 0 && catches_alone[id] == 0u8:
+        if id != 0 && col.at(catches_alone, id) == 0:
             bin.raw("no fault of its own: ")
             s.emit(id)
             bin.byte0(10)
@@ -267,12 +267,12 @@ uses io, link:
     if selector_count < 2:
         refuse("usage: mutate FILE TEST... [--max-mutants=N] [--detection-matrix]", 0)
     open_image()
-    let file = paths.clean(s.text(selectors[0]))
-    if row_of[file] == 0 || item_kind[row_of[file] - 1] == LINK:
+    let file = paths.clean(s.text(col.at(selectors, 0)))
+    if col.at(row_of, file) == 0 || col.at(item_kind, col.at(row_of, file) - 1) == LINK:
         refuse("no such file in the checkout", file)
     let at = bin.pos()
     for i in 1..<selector_count:
-        s.emit(selectors[i])
+        s.emit(col.at(selectors, i))
         bin.byte0(10)
     let tests0 = s.capture(at)
     retain_image()
@@ -292,12 +292,12 @@ func reaching_tests(file: Int) -> Int
 uses io:
     let at = bin.pos()
     for i in 0..<planned:
-        let row = plan[i]
-        if settled[row] == 0u8:
+        let row = col.at(plan, i)
+        if col.at(settled, row) == 0:
             continue
         let level = reaches(row, file)
         if level >= READ || level == COMPILER && in_group(row, lit("quick")):
-            s.emit(names[row])
+            s.emit(col.at(names, row))
             bin.byte0(10)
     return s.capture(at)
 
@@ -315,7 +315,7 @@ uses io:
         var n = 0
         for i in 0..<6:
             n = n * 16 + w.view_byte(v, i) % 16
-        let file = item_path[n % item_count]
+        let file = col.at(item_path, n % item_count)
         if !ends(file, ".t4") || starts(file, "testdata/") || starts(file, "docs/"):
             continue
         let tests0 = reaching_tests(file)
@@ -339,15 +339,15 @@ uses io:
         let end = lines.end(all, from)
         read_row(paths.slice(all, from, end))
         from = end + 1
-        roster_then[row_name] = 1u8
+        col.put(roster_then, row_name, 1)
     w.close(data)
     load_costs()
     var count = 0
     var sum = 0
     for i in 0..<planned:
-        if roster_then[names[plan[i]]] == 0u8:
+        if col.at(roster_then, col.at(names, col.at(plan, i))) == 0u8:
             count += 1
-            sum += estimate(plan[i])
+            sum += estimate(col.at(plan, i))
     bin.raw("new tests: ")
     bin.number(count)
     bin.raw(", ")
@@ -365,14 +365,14 @@ func mutate_changes() -> Int
 uses io:
     let at = bin.pos()
     for i in 0..<planned:
-        s.emit(names[plan[i]])
+        s.emit(col.at(names, col.at(plan, i)))
         bin.byte0(10)
     let tests0 = s.capture(at)
     let until = clock.now() + options.mutation_time as i64 * 1000000000i64
     var missed0 = 0
     for k in 0..<touched_count:
-        let file = touched[k]
-        if row_of[file] == 0 || !is_code(file) || ends(file, ".entries") ||
+        let file = col.at(touched, k)
+        if col.at(row_of, file) == 0 || !is_code(file) || ends(file, ".entries") ||
            mutants_tried >= options.max_mutants:
             continue
         git()

@@ -6,19 +6,20 @@ uses io:
     var run0 = lit("last")
     var at = first
     while at < end:
-        if host.argument(at, "--failures"):
+        if s.is(argument(at), "--failures"):
             only = true
-        else if host.argument(at, "--jsonl"):
+        else if s.is(argument(at), "--jsonl"):
             options.jsonl = true
         else:
-            run0 = s.intern(host.argument_view(at))
-        at = host.next_arg(at)
+            run0 = argument(at)
+        at = next_argument(at)
     return show_run(run0, only)
 
-func kind_name(row: Int) -> String:
-    if kinds[row] == SUITE:
+func kind_name(row: Int) -> String
+uses io:
+    if col.at(kinds, row) == SUITE:
         return "suite"
-    if kinds[row] == COMMAND:
+    if col.at(kinds, row) == COMMAND:
         return "command"
     return "source"
 
@@ -29,7 +30,7 @@ uses io:
     var against = 0
     var at = first
     while at < end:
-        let id = s.intern(host.argument_view(at))
+        let id = argument(at)
         if s.is(id, "--check"):
             check = true
         else if starts(id, "--base="):
@@ -37,9 +38,9 @@ uses io:
         else if starts(id, "--"):
             refuse("unknown option", id)
         else:
-            selectors[selector_count] = id
+            col.put(selectors, selector_count, id)
             selector_count += 1
-        at = host.next_arg(at)
+        at = next_argument(at)
     open_image()
     if against != 0:
         return roster(against)
@@ -47,12 +48,12 @@ uses io:
         return audit()
     load_costs()
     for i in 0..<selector_count:
-        select(selectors[i])
+        select(col.at(selectors, i))
     let mark = bin.pos()
     for row in 0..<tests:
-        if !runnable(row) || selector_count != 0 && chosen[row] == 0u8:
+        if !runnable(row) || selector_count != 0 && col.at(chosen, row) == 0:
             continue
-        s.emit(names[row])
+        s.emit(col.at(names, row))
         bin.raw("  ")
         bin.raw(kind_name(row))
         bin.raw("  ")
@@ -88,7 +89,7 @@ uses io:
         return false
     return find(v, w.text_view("/tests/"), 0) >= 0 || find(leaf, w.text_view("smoke"), 0) >= 0 ||
         find(leaf, w.text_view("gate"), 0) >= 0
-var named_in: [1048577]Int
+var named_in: col.Table
 
 // Count the files of the self-check directory that mention each word.
 func index_words(path: Int, source: Int) -> Int
@@ -109,7 +110,7 @@ uses io:
         if i - first < 64:
             let id = s.intern(paths.slice(v, first, i))
             if id != own:
-                named_in[id] = source
+                col.put(named_in, id, source)
     return i
 
 func stem_of(path: Int) -> Int
@@ -141,7 +142,7 @@ uses io:
     if in_view(path, aside_list) && aside_list != 0:
         return true
     for row in 0..<tests:
-        if runnable(row) && (programs[row] == path || books[row] == path ||
+        if runnable(row) && (col.at(programs, row) == path || col.at(books, row) == path ||
            covers(row, path, false)):
             return true
     return false
@@ -154,19 +155,19 @@ uses io:
     var problems = 0
     var kept = 0
     for k in 0..<item_count:
-        let path = item_path[order[k]]
+        let path = col.at(item_path, col.at(order, k))
         if starts(path, "testdata/selfhost/") && !ends(path, ".golden"):
             index_words(path, 1)
     for i in 0..<item_count:
-        let path0 = item_path[order[i]]
+        let path0 = col.at(item_path, col.at(order, i))
         let native = ends(path0, ".t4") || ends(path0, ".tetra")
         var wanted = test_like(path0) || starts(path0, "testdata/selfhost/checks/")
         if native && !wanted && !starts(path0, "docs/"):
             wanted = declares_test(path0)
         if native && !wanted && starts(path0, "testdata/selfhost/"):
             // A program there is a suite, a module or a named fixture.
-            wanted = named_in[stem_of(owner_of(path0))] == 0
-        if !wanted || owner_of(path0) != path0 && row_of[owner_of(path0)] != 0:
+            wanted = col.at(named_in, stem_of(owner_of(path0))) == 0
+        if !wanted || owner_of(path0) != path0 && col.at(row_of, owner_of(path0)) != 0:
             continue
         kept += 1
         if connected(path0):
@@ -175,13 +176,14 @@ uses io:
         s.emit(path0)
         bin.raw("  has no row in tests.entries\n")
     for row in 0..<tests:
-        if !runnable(row) || programs[row] == 0:
+        if !runnable(row) || col.at(programs, row) == 0:
             continue
-        if row_of[programs[row]] == 0 || books[row] != 0 && row_of[books[row]] == 0:
+        if col.at(row_of, col.at(programs, row)) == 0 ||
+           col.at(books, row) != 0 && col.at(row_of, col.at(books, row)) == 0:
             problems += 1
-            s.emit(names[row])
+            s.emit(col.at(names, row))
             bin.raw("  has no program ")
-            s.emit(programs[row])
+            s.emit(col.at(programs, row))
             bin.byte0(10)
     bin.number(tests)
     bin.raw(" rows, ")

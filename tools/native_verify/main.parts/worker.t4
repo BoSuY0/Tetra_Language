@@ -36,7 +36,7 @@ func verdict_name(code: Int) -> String:
 // for changed files in copies of the checkout.
 func result(code: Int, row: Int, ms: Int, why: Int) -> Int
 uses io:
-    return result_row(code, names[row], ms, why)
+    return result_row(code, col.at(names, row), ms, why)
 
 func result_row(code: Int, name: Int, ms: Int, why: Int) -> Int
 uses io:
@@ -233,10 +233,10 @@ uses io:
             s.emit(names_only)
             i += 6
         else if lines.prefix(part, "{part}"):
-            bin.number(part_of[part_row])
+            bin.number(col.at(part_of, part_row))
             i += 6
         else if lines.prefix(part, "{parts}"):
-            bin.number(parts_in[part_row])
+            bin.number(col.at(parts_in, part_row))
             i += 7
         else if lines.prefix(part, "{home}"):
             s.emit(setting("HOME"))
@@ -294,7 +294,7 @@ uses io:
 func environment(row: Int) -> Int
 uses io:
     let deep = s.is(options.tier, "deep") || s.is(options.tier, "exact")
-    if kinds[row] == SUITE || starts(field(row, "run"), "{program:"):
+    if col.at(kinds, row) == SUITE || starts(field(row, "run"), "{program:"):
         env("PATH", 0)
         if deep:
             env("TETRA_VERIFY_TIER", options.tier)
@@ -326,7 +326,7 @@ uses io:
             let name = word(v, i)
             let value = setting_view(s.text(name))
             if value != 0:
-                env_list[env_count] = s.join(name, "=", value)
+                col.put(env_list, env_count, s.join(name, "=", value))
                 env_count += 1
         at = next_field(row, "inherit", at)
     let usual = env_count
@@ -336,9 +336,9 @@ uses io:
         let entry = expand(field_value)
         let same = env_index(entry)
         if same < usual:
-            env_list[same] = entry
+            col.put(env_list, same, entry)
         else if same == env_count:
-            env_list[env_count] = entry
+            col.put(env_list, env_count, entry)
             env_count += 1
         at = next_field(row, "env", at)
     return env_count
@@ -348,7 +348,7 @@ func env_index(entry: Int) -> Int
 uses io:
     let name = env_name(entry)
     for i in 0..<env_count:
-        if env_name(env_list[i]) == name:
+        if env_name(col.at(env_list, i)) == name:
             return i
     return env_count
 
@@ -393,14 +393,14 @@ uses io:
         at = next_field(row, "place", at)
     let placed = used_programs
     begin_command()
-    if kinds[row] == SOURCE:
+    if col.at(kinds, row) == SOURCE:
         return true
-    if kinds[row] != SUITE:
+    if col.at(kinds, row) != SUITE:
         if !command_line(row):
             reason = build_problem()
             return false
         return true
-    let exe = program(programs[row], row)
+    let exe = program(col.at(programs, row), row)
     if exe == 0:
         reason = build_problem()
         return false
@@ -416,11 +416,11 @@ uses io:
         else:
             arg(cat(lane, "/t"))
         arg(work)
-        if books[row] != 0:
-            arg(books[row])
-            if part_of[row] != 0:
-                let place = s.join(lit("part="), "", decimal(part_of[row] as i64))
-                arg(s.join(place, "/", decimal(parts_in[row] as i64)))
+        if col.at(books, row) != 0:
+            arg(col.at(books, row))
+            if col.at(part_of, row) != 0:
+                let place = s.join(lit("part="), "", decimal(col.at(part_of, row) as i64))
+                arg(s.join(place, "/", decimal(col.at(parts_in, row) as i64)))
         if !more_arguments(row):
             reason = build_problem()
             return false
@@ -467,7 +467,7 @@ uses io:
         measure_work()
         save_weight(row, held_most)
     if close_group() != 0:
-        broken("a process of the test cannot be stopped", names[row])
+        broken("a process of the test cannot be stopped", col.at(names, row))
     return state
 
 var leftover: Int
@@ -517,14 +517,14 @@ var record_number: Int
 func open_records(row: Int) -> Int
 uses io:
     book_text = 0
-    if books[row] != 0:
-        book_text = paths.read(s.join(lane, "/", books[row]))
+    if col.at(books, row) != 0:
+        book_text = paths.read(s.join(lane, "/", col.at(books, row)))
     return 0
 
 // The records of a book are its titles, the lines that start with "= ".
 func next_record(row: Int, cursor: Int) -> Int
 uses io:
-    if books[row] == 0:
+    if col.at(books, row) == 0:
         return next_field(row, "pass", cursor)
     let v = s.text(book_text)
     var at = cursor
@@ -536,7 +536,8 @@ uses io:
         at = end + 1
         if lines.prefix(line, "= "):
             record_number += 1
-            if part_of[row] != 0 && (record_number - 1) % parts_in[row] != part_of[row] - 1:
+            if col.at(part_of, row) != 0 &&
+               (record_number - 1) % col.at(parts_in, row) != col.at(part_of, row) - 1:
                 continue
             field_value = s.intern(paths.slice(line, 2, line.len))
             return at
@@ -549,7 +550,7 @@ uses io:
     defer:
         w.close(data)
     let v = w.view(data, 0, loaded)
-    if books[row] == 0 && !has_field(row, "pass"):
+    if col.at(books, row) == 0 && !has_field(row, "pass"):
         return judge_evidence(row, v)
     open_records(row)
     var expected = next_record(row, 0)
@@ -616,7 +617,7 @@ uses io:
         let line = paths.slice(v, line0, end)
         if lines.prefix(line, "SKIP ") && has_field(row, "skip"):
             return judge_skip(row, s.intern(paths.slice(line, 5, line.len)))
-        if kinds[row] == SUITE && lines.prefix(line, "FAIL "):
+        if col.at(kinds, row) == SUITE && lines.prefix(line, "FAIL "):
             reason = s.intern(line)
             return FAILED
         line0 = end + 1
@@ -665,7 +666,7 @@ uses io:
         else:
             var found = 0
             for k in 0..<item_count:
-                let path = item_path[k]
+                let path = col.at(item_path, k)
                 if path != from && !in_folder(path, from) || !in_view(path, lane_view):
                     continue
                 found += 1
@@ -674,7 +675,7 @@ uses io:
                     continue
                 let name = s.join(target, "", rest(path, s.text(from).len))
                 if !clone_file(-100, s.join(lane, "/", path), -100,
-                   s.join(work, "/", name), item_kind[k]):
+                   s.join(work, "/", name), col.at(item_kind, k)):
                     broken("cannot copy into the private directory", path)
             if found == 0:
                 broken("a placed input does not exist", from)
@@ -692,7 +693,7 @@ uses io:
         bin.raw("note: stopped ")
         bin.number(leftover)
         bin.raw(" process(es) that ")
-        s.emit(names[row])
+        s.emit(col.at(names, row))
         bin.raw(" left behind\n")
         flush(2, at)
         leftover = 0
@@ -711,10 +712,11 @@ uses io:
     load_index(cat(slot, "/files.index"))
     let live = files.directory(-100, s.text(checkout), false)
     for i in 0..<old_count:
-        if !covers(row, old_path[i], false):
+        if !covers(row, col.at(old_path, i), false):
             continue
-        if !stat_at(live, old_path[i]) || !same_entry(i, old_kind[i]):
-            reason = s.join(lit("the checkout changed during a live test: "), "", old_path[i])
+        if !stat_at(live, col.at(old_path, i)) || !same_entry(i, col.at(old_kind, i)):
+            reason = s.join(lit("the checkout changed during a live test: "), "",
+                col.at(old_path, i))
             files.close(live)
             return INCOMPLETE
     files.close(live)
@@ -723,7 +725,7 @@ uses io:
 // The tests of one source file run together, so they need their job.
 func attempt_kind(row: Int, job: Int) -> Int
 uses io:
-    if kinds[row] == SOURCE:
+    if col.at(kinds, row) == SOURCE:
         return attempt_source(row, job)
     return attempt(row)
 
@@ -739,7 +741,7 @@ uses io:
         return settle(row, code)
     let at = bin.pos()
     bin.raw("note: ")
-    s.emit(names[row])
+    s.emit(col.at(names, row))
     if short:
         bin.raw(" failed while the memory for files was short")
     else:
@@ -880,7 +882,7 @@ uses io:
 func above_tier(row: Int) -> Bool
 uses io:
     let level = field(row, "tier")
-    return level != 0 && !by_id[row] && tier_rank(level) > tier_rank(options.tier)
+    return level != 0 && !on(by_id, row) && tier_rank(level) > tier_rank(options.tier)
 
 func tier_rank(id: Int) -> Int
 uses io:
@@ -897,14 +899,14 @@ uses io:
 // All tests of the job have a proof. Report them without a lane or a lock.
 func proven_job(job: Int) -> Bool
 uses io:
-    doubted = doubts[plan[job_from[job]]]
-    doubted_run = doubt_runs[plan[job_from[job]]]
-    auditing = audited(plan[job_from[job]])
+    doubted = col.at(doubts, col.at(plan, col.at(job_from, job)))
+    doubted_run = col.at(doubt_runs, col.at(plan, col.at(job_from, job)))
+    auditing = audited(col.at(plan, col.at(job_from, job)))
     if options.fresh || options.repeat != 1:
         return false
     let at = bin.pos()
-    for i in job_from[job]..<job_to[job]:
-        let row = plan[i]
+    for i in col.at(job_from, job)..<col.at(job_to, job):
+        let row = col.at(plan, i)
         if has_field(row, "always") || has_field(row, "live"):
             bin.rewind(at)
             return false
@@ -936,7 +938,7 @@ uses io:
 // The entry point after the fork.
 func work_on(job: Int, number: Int) -> Int
 uses io, link:
-    let row = plan[job_from[job]]
+    let row = col.at(plan, col.at(job_from, job))
     worker_note = row + 1
     job_number = job
     worker_number = number
@@ -949,14 +951,14 @@ uses io, link:
     // The builds of the worker come first. They need little memory.
     claim_memory(48, group_path(job))
     work = s.join(slot, "/w", decimal(number as i64))
-    names_only = names[row]
+    names_only = col.at(names, row)
     part_row = row
     let at = bin.pos()
     let refusal = unavailable(row)
     open_lane(view_of(row), 0)
     if refusal != 0:
-        for i in job_from[job]..<job_to[job]:
-            result(NOT_RUN, plan[i], 0, refusal)
+        for i in col.at(job_from, job)..<col.at(job_to, job):
+            result(NOT_RUN, col.at(plan, i), 0, refusal)
     else:
         // Work out proofs first: they need no lane, no lock and no running test.
         let built = prepare(row)
@@ -970,7 +972,7 @@ uses io, link:
                     open_lane(lane_view, own_slot)
                     sync_lane(compiler_hash != 0, group_path(job))
                 settle_place(row)
-                if kinds[row] == SOURCE:
+                if col.at(kinds, row) == SOURCE:
                     run_source(job)
                 else:
                     run_single(row)

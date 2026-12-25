@@ -28,7 +28,7 @@ uses io:
     return n as Int * unit
 
 var selector_count: Int
-var selectors: [4096]Int
+var selectors: col.Table
 var request: Int
 
 func set_flag(id: Int) -> Bool
@@ -88,6 +88,33 @@ uses io:
         options.own = s.join(options.own, " ", path)
     return path
 
+// The command line of this process. Every argument ends with a zero byte.
+var command_text: w.Buffer
+var command_size: Int
+
+func read_arguments() -> Int
+uses io:
+    command_text = load_virtual(lit("/proc/self/cmdline"))
+    command_size = loaded
+    return loaded
+
+func argument_stop(at: Int) -> Int
+uses io:
+    var i = at
+    while i < command_size && w.byte_at(command_text, i) != 0:
+        i += 1
+    return i
+
+func next_argument(at: Int) -> Int
+uses io:
+    return argument_stop(at) + 1
+
+func argument(at: Int) -> Int
+uses io:
+    if at >= command_size:
+        return 0
+    return s.intern(w.view(command_text, at, argument_stop(at) - at))
+
 func parse_options(first: Int, end: Int) -> Int
 uses io:
     options.jobs = 8
@@ -100,8 +127,8 @@ uses io:
     let at0 = bin.pos()
     var at = first
     while at < end:
-        let id = s.intern(host.argument_view(at))
-        at = host.next_arg(at)
+        let id = argument(at)
+        at = next_argument(at)
         bin.byte0(32)
         s.emit(id)
         if set_flag(id):
@@ -133,17 +160,15 @@ uses io:
         else if starts(id, "--own="):
             add_own(rest(id, 6))
         else if s.is(id, "--own") && at < end:
-            let value = s.intern(host.argument_view(at))
-            at = host.next_arg(at)
+            let value = argument(at)
+            at = next_argument(at)
             bin.byte0(32)
             s.emit(value)
             add_own(value)
         else if starts(id, "--"):
             refuse("unknown option", id)
         else:
-            if selector_count == 4096:
-                refuse("too many selectors", 0)
-            selectors[selector_count] = id
+            col.put(selectors, selector_count, id)
             selector_count += 1
     request = s.capture(at0)
     return selector_count
@@ -207,9 +232,9 @@ uses io:
 // A compiler is built only when a chosen test needs one.
 func needs_compiler(row: Int) -> Bool
 uses io:
-    if kinds[row] == SUITE || kinds[row] == SOURCE:
+    if col.at(kinds, row) == SUITE || col.at(kinds, row) == SOURCE:
         return true
-    return kinds[row] == COMMAND && !has_field(row, "bare") && !has_field(row, "live")
+    return col.at(kinds, row) == COMMAND && !has_field(row, "bare") && !has_field(row, "live")
 
 func run_command(everything: Bool) -> Int
 uses io, link:
@@ -228,7 +253,7 @@ uses io, link:
             if runnable(row):
                 choose(row)
     for i in 0..<selector_count:
-        select(selectors[i])
+        select(col.at(selectors, i))
     if picked == 0 && !options.affected:
         refuse("name at least one test, file, directory or group", 0)
     load_changes()
@@ -272,10 +297,10 @@ func show_plan() -> Int
 uses io:
     let at = bin.pos()
     for i in 0..<planned:
-        settled[plan[i]] = 1u8
-        milliseconds(estimate(plan[i]))
+        col.put(settled, col.at(plan, i), 1)
+        milliseconds(estimate(col.at(plan, i)))
         bin.raw("  ")
-        s.emit(names[plan[i]])
+        s.emit(col.at(names, col.at(plan, i)))
         bin.byte0(10)
     bin.raw("plan: ")
     bin.number(planned)
@@ -312,7 +337,7 @@ uses io:
     bin.byte0(10)
     for i in 0..<planned:
         bin.raw("test ")
-        s.emit(names[plan[i]])
+        s.emit(col.at(names, col.at(plan, i)))
         bin.byte0(10)
     publish(cat(run_dir, "/plan"), bin.tail(at))
     return bin.rewind(at)
@@ -394,7 +419,7 @@ uses io, link:
     let signals = signal_file(CHILD | 16384i64)
     var need_compiler = false
     for i in 0..<planned:
-        need_compiler = need_compiler || needs_compiler(plan[i])
+        need_compiler = need_compiler || needs_compiler(col.at(plan, i))
     if need_compiler && !prepare_compiler():
         let at = bin.pos()
         bin.raw("FAIL    the compiler does not build from the copied sources\n")
@@ -417,9 +442,9 @@ uses io, link:
     if stopping != INCOMPLETE && tally[FAILED] != 0:
         open = lit(STOPPED)
     for i in 0..<jobs:
-        if job_done[i] == 0u8 || stopping != 0:
-            for k in job_from[i]..<job_to[i]:
-                if verdicts[k] as Int == INCOMPLETE:
+        if col.at(job_done, i) == 0 || stopping != 0:
+            for k in col.at(job_from, i)..<col.at(job_to, i):
+                if col.at(verdicts, k) == INCOMPLETE:
                     finish_test(k, INCOMPLETE, 0, open, i)
     save_costs()
     let code = conclude(begin, asked)
@@ -521,7 +546,7 @@ uses io:
     if selector_count != 1 || options.image != 0 || options.commit != 0:
         return 0
     for i in 0..<limit_count:
-        if limit_name[i] != selectors[0]:
+        if limit_name[i] != col.at(selectors, 0):
             continue
         let used = (total - run_copies - copied as i64 * COPY_KIB) / 1024i64
         // Every repeat may write that much.
@@ -546,7 +571,7 @@ uses io:
         job_number = -1
         standing = lit("show RUN and rank name the tests that write most")
         tally[FAILED] += 1
-        return hold_result(FAILED, selectors[0], 0, why, standing) + 1
+        return hold_result(FAILED, col.at(selectors, 0), 0, why, standing) + 1
     return 0
 
 func megabytes(kib: i64) -> Int

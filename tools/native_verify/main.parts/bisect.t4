@@ -64,21 +64,21 @@ func bisect_command() -> Int
 uses io:
     if selector_count < 2:
         refuse("usage: bisect TEST GOOD [... BAD]; points are commits or runs", 0)
-    let name = selectors[0]
+    let name = col.at(selectors, 0)
     open_slot()
-    if is_run(selectors[1]):
+    if is_run(col.at(selectors, 1)):
         for i in 1..<selector_count:
-            points[i - 1] = resolve_run(selectors[i])
+            points[i - 1] = resolve_run(col.at(selectors, i))
         if selector_count < 3:
             refuse("a search in runs needs a passing and a failing run", 0)
         boundary("--image=", name, selector_count - 1)
         return 0
     if selector_count > 3:
         refuse("a search in commits needs one good and at most one bad commit", 0)
-    let good = commit_id(selectors[1])
+    let good = commit_id(col.at(selectors, 1))
     var bad = lit("HEAD")
     if selector_count == 3:
-        bad = selectors[2]
+        bad = col.at(selectors, 2)
     bad = commit_id(bad)
     git()
     option("rev-list")
@@ -108,11 +108,11 @@ func repro_command() -> Int
 uses io, link:
     if selector_count < 1 || selector_count > 2:
         refuse("usage: repro RUN [TEST]", 0)
-    let id = resolve_run(selectors[0])
+    let id = resolve_run(col.at(selectors, 0))
     options.image = id
     options.fresh = true
     if selector_count == 2:
-        selectors[0] = selectors[1]
+        col.put(selectors, 0, col.at(selectors, 1))
         selector_count = 1
         return run_command(false)
     selector_count = 0
@@ -124,7 +124,7 @@ uses io, link:
         read_row(paths.slice(all, from, end))
         from = end + 1
         if s.is(row_tag, "fail"):
-            selectors[selector_count] = row_name
+            col.put(selectors, selector_count, row_name)
             selector_count += 1
     w.close(data)
     if selector_count == 0:
@@ -167,8 +167,8 @@ uses io:
             begin_nested("run")
             var at = first
             while at < end:
-                arg(s.intern(host.argument_view(at)))
-                at = host.next_arg(at)
+                arg(argument(at))
+                at = next_argument(at)
             env("PATH", setting("PATH"))
             env("HOME", setting("HOME"))
             env("USER", setting("USER"))

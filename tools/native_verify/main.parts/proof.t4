@@ -111,13 +111,13 @@ uses io:
 
 func common_key(row: Int, view: Int) -> Int
 uses io:
-    s.emit(names[row])
+    s.emit(col.at(names, row))
     bin.byte0(10)
     s.emit(definition(row))
     s.emit(digest_of(view))
     s.emit(tool_note)
     s.emit(options.tier)
-    if kinds[row] != SUITE:
+    if col.at(kinds, row) != SUITE:
         s.emit(setting("PATH"))
     inherited(row)
     return s.emit(host_key)
@@ -166,7 +166,7 @@ uses io:
     let run0 = s.intern(column(v, at))
     let name = s.intern(column(v, at))
     let map = s.intern(column(v, at))
-    if !s.is(tag, "pass") || name != names[row] || !files.ends(v, "\tend\n"):
+    if !s.is(tag, "pass") || name != col.at(names, row) || !files.ends(v, "\tend\n"):
         return 0
     if map != 0 && !host_unchanged(map):
         return 0
@@ -180,7 +180,7 @@ uses io:
     bin.raw("pass\t")
     s.emit(run_name)
     tab()
-    s.emit(names[row])
+    s.emit(col.at(names, row))
     tab()
     s.emit(map)
     bin.raw("\tend\n")
@@ -198,8 +198,8 @@ var rule_mode: [4]Int
 var doubted: Int
 var doubted_run: Int
 // The same for each row, from the check before the workers start.
-var doubts: [8192]Int
-var doubt_runs: [8192]Int
+var doubts: col.Table
+var doubt_runs: col.Table
 // The first run of the current complete run from scratch, or zero.
 var campaign: Int
 var auditing: Bool
@@ -276,7 +276,7 @@ uses io:
     let path = disabled_mark(doubted)
     files.close(folder(paths.parent(path)))
     let at = bin.pos()
-    s.emit(names[row])
+    s.emit(col.at(names, row))
     bin.raw(" fails in run ")
     s.emit(run_name)
     bin.raw(", but the rule trusted run ")

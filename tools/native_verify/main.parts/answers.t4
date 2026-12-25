@@ -44,8 +44,8 @@ uses io:
     var i = run_count
     while i > 0:
         i -= 1
-        if run_status(run_ids[i]) == 0 && run_checkout(run_ids[i]) == checkout:
-            let id = run_field(run_ids[i], "image ")
+        if run_status(col.at(run_ids, i)) == 0 && run_checkout(col.at(run_ids, i)) == checkout:
+            let id = run_field(col.at(run_ids, i), "image ")
             if id != 0 && exists(image_file(id)):
                 return id
     return refuse("--own needs an earlier passing run of this checkout", 0)
@@ -122,7 +122,7 @@ uses io:
     s.emit(options.tier)
     for i in 0..<planned:
         bin.byte0(10)
-        s.emit(names[plan[i]])
+        s.emit(col.at(names, col.at(plan, i)))
     let key = short_hash(hash(bin.tail(at)), 24)
     bin.rewind(at)
     let path = s.join(root, "/active/", key)
@@ -241,9 +241,9 @@ uses io:
     let oldest = run_count - 100
     while i > 0 && i > oldest:
         i -= 1
-        if run_ids[i] == run_name:
+        if col.at(run_ids, i) == run_name:
             continue
-        var data = load(run_file(run_ids[i], "results"))
+        var data = load(run_file(col.at(run_ids, i), "results"))
         let all = w.view(data, 0, loaded)
         var from = 0
         while from < all.len:
@@ -254,11 +254,11 @@ uses io:
                 continue
             let good = s.is(row_tag, "pass")
             if good && row_key == key && key != 0 && unstable == 0:
-                unstable = run_ids[i]
+                unstable = col.at(run_ids, i)
             if good && last_pass == 0:
-                last_pass = run_ids[i]
+                last_pass = col.at(run_ids, i)
             if s.is(row_tag, "fail") && last_pass == 0:
-                failing = run_ids[i]
+                failing = col.at(run_ids, i)
         w.close(data)
     if unstable != 0:
         standing = s.join(lit("unstable: equal inputs passed in run "), "", unstable)

@@ -7,7 +7,7 @@ var map_view: Int
 func is_folder(rel: Int) -> Bool
 uses io:
     let first = lower_bound(cat(rel, "/"))
-    return first < item_count && in_folder(item_path[order[first]], rel)
+    return first < item_count && in_folder(col.at(item_path, col.at(order, first)), rel)
 
 // The first position in the sorted table that is not smaller than the text.
 func lower_bound(id: Int) -> Int
@@ -16,7 +16,7 @@ uses io:
     var high = item_count
     while low < high:
         let mid = (low + high) / 2
-        if s.compare(item_path[order[mid]], id) < 0:
+        if s.compare(col.at(item_path, col.at(order, mid)), id) < 0:
             low = mid + 1
         else:
             high = mid
@@ -33,7 +33,7 @@ uses io:
     let at = bin.pos()
     var last = 0
     while k < item_count:
-        let path = item_path[order[k]]
+        let path = col.at(item_path, col.at(order, k))
         k += 1
         if rel != 0 && !in_folder(path, rel):
             break
@@ -54,7 +54,7 @@ uses io:
 
 func present(rel: Int) -> Int
 uses io:
-    let row = row_of[rel] - 1
+    let row = col.at(row_of, rel) - 1
     if row >= 0 && in_view(rel, map_view):
         return row
     return -1
@@ -83,16 +83,16 @@ uses io:
             continue
         let part = s.intern(paths.slice(v, 0, i))
         let row = present(part)
-        if row >= 0 && item_kind[row] == LINK && depth < 8:
-            map_row("F", item_hash[row], part)
-            let target = paths.bounded(blob(item_hash[row]), 4096)
+        if row >= 0 && col.at(item_kind, row) == LINK && depth < 8:
+            map_row("F", col.at(item_hash, row), part)
+            let target = paths.bounded(blob(col.at(item_hash, row)), 4096)
             var next = paths.join(paths.parent(part), target)
             if i < v.len:
                 next = paths.join(next, s.intern(paths.slice(v, i + 1, v.len)))
             return note_input(next, bits, depth + 1)
     let row0 = present(rel)
     if row0 >= 0:
-        return map_row("F", item_hash[row0], rel)
+        return map_row("F", col.at(item_hash, row0), rel)
     if is_folder(rel):
         if bits & 2 != 0:
             return map_row("D", listing_hash(rel), rel)
@@ -133,7 +133,7 @@ uses io:
     let at = bin.pos()
     bin.raw(RULES)
     bin.raw("\nmap\n")
-    s.emit(names[row])
+    s.emit(col.at(names, row))
     bin.byte0(10)
     s.emit(definition(row))
     inherited(row)
@@ -184,24 +184,25 @@ uses io:
     let path = map_path(row, programs0)
     files.close(folder(paths.parent(path)))
     let at = bin.pos()
+    let fd = begin_file(path)
     bin.raw("map\t")
     s.emit(run_name)
     tab()
-    s.emit(names[row])
+    s.emit(col.at(names, row))
     bin.byte0(10)
     for i in 0..<trace_count:
-        let id = paths.clean(s.text(trace_list[i]))
-        let bits = seen_path[trace_list[i]] as Int
+        let id = paths.clean(s.text(col.at(trace_list, i)))
+        let bits = col.at(seen_path, col.at(trace_list, i))
         if id == lane:
             note_input(0, bits, 0)
         else if in_folder(id, lane):
             note_input(paths.relative(lane, id), bits, 0)
         else:
             note_host(id, bits)
+        pour(fd, at, path)
     place_inputs(row, true)
     bin.raw("end\n")
-    publish(path, bin.tail(at))
-    bin.rewind(at)
+    end_file(fd, at, path)
     let mark = last_map(row)
     files.close(folder(paths.parent(mark)))
     publish(mark, s.text(path))
@@ -229,7 +230,7 @@ uses io:
     let head = paths.slice(all, 0, at - 1)
     column(head, i)
     let run0 = s.intern(column(head, i))
-    if s.intern(column(head, i)) != names[row]:
+    if s.intern(column(head, i)) != col.at(names, row):
         return 0
     while at < all.len:
         let end = lines.end(all, at)
@@ -250,7 +251,7 @@ func map_holds(tag: Int, value: Int, name: Int) -> Bool
 uses io:
     if tag == 70:
         let row = present(name)
-        return row >= 0 && item_hash[row] == value
+        return row >= 0 && col.at(item_hash, row) == value
     if tag == 65:
         return present(name) < 0 && !is_folder(name)
     if tag == 69:

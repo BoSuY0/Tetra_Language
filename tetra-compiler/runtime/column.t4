@@ -5,6 +5,9 @@ module runtime.column
 import lib.sys.linux as linux
 import runtime.host as host
 
+// The size of a mapping is an Int.
+const MOST: Int = 536870910
+
 pub func reserve(n: Int) -> ptr
 uses io:
     return allocate(n, linux.MAP_PRIVATE as u64)
@@ -15,8 +18,8 @@ uses io:
 
 func allocate(n: Int, mode: u64) -> ptr
 uses io:
-    if n < 1 || n > 16777216:
-        host.fail("invalid compiler column size")
+    if n < 1 || n > MOST:
+        host.fail("a table holds 1 to 536870910 entries")
     let bytes = ((n + 1) * 4) as usize
     let flags = mode | linux.MAP_ANONYMOUS as u64
     let access = (linux.PROT_READ | linux.PROT_WRITE) as u64
@@ -87,3 +90,53 @@ uses io:
             if linux.munmap(handle as usize, bytes) != 0i64:
                 host.fail("cannot release compiler column")
     return nil
+
+// Tables that grow with their entries. An entry that was never put is zero, also in a table
+// without a mapping. Growth can move the mapping, so only the table holds its handle.
+pub struct Table:
+    pub handle: ptr
+
+pub func at(table: Table, i: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if table.handle == nil || i >= count(table.handle):
+        return 0
+    return read(table.handle, i)
+
+pub func put(table: inout Table, i: Int, value: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if table.handle == nil || i >= count(table.handle):
+        table.handle = grown(table.handle, i)
+    return write(table.handle, i, value)
+
+pub func at64(table: Table, i: Int) -> i64
+uses io:
+    return at(table, i * 2) as u32 as i64 | at(table, i * 2 + 1) as i64 << 32
+
+pub func put64(table: inout Table, i: Int, value: i64) -> i64
+uses io:
+    put(table, i * 2 + 1, (value >> 32) as Int)
+    put(table, i * 2, value as Int)
+    return value
+
+// A larger copy that has room for entry i and keeps every earlier entry.
+pub func grown(handle: ptr, i: Int) -> ptr
+uses io:
+    let nil: ptr = 0
+    var n = 0
+    if handle != nil:
+        n = count(handle)
+    var room = 1024
+    while room <= i || room <= n:
+        if room > MOST / 2:
+            room = MOST
+            break
+        room *= 2
+    if room <= i || room <= n:
+        host.fail("a table needs more than 536870910 entries")
+    let next = reserve(room)
+    for k in 0..<n:
+        write(next, k, read(handle, k))
+    release(handle)
+    return next

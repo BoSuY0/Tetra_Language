@@ -71,10 +71,10 @@ uses io:
 
 func read_search() -> Int
 uses io:
-    if selector_count == 0 || !s.is(selectors[0], "memory"):
+    if selector_count == 0 || !s.is(col.at(selectors, 0), "memory"):
         search_usage(0)
     for i in 1..<selector_count:
-        let id = selectors[i]
+        let id = col.at(selectors, i)
         if starts(id, "seed="):
             search_seed = number_option(id, 5, 1, 1000000000)
         else if starts(id, "cases="):
@@ -488,10 +488,10 @@ uses io:
         bin.raw(" kinds=")
         bin.append(drawn)
     for i in 1..<selector_count:
-        if starts(selectors[i], "compiler=") || starts(selectors[i], "checking=") ||
-           starts(selectors[i], "target="):
+        if starts(col.at(selectors, i), "compiler=") || starts(col.at(selectors, i), "checking=") ||
+           starts(col.at(selectors, i), "target="):
             bin.byte0(32)
-            s.emit(selectors[i])
+            s.emit(col.at(selectors, i))
     bin.byte0(10)
     put_program(text)
     return flush(1, mark)

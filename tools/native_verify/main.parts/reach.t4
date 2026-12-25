@@ -2,11 +2,11 @@ module main
 
 // Which files does a test use? Follow the imports of its program, and note the
 // repository files that those sources name.
-var module_file: [1048577]Int
+var module_file: col.Table
 var catalog_read: Bool
-var queue: [65536]Int
+var queue: col.Table
 var queued: Int
-var visit: [1048577]Int
+var visit: col.Table
 var stamp: Int
 var tree: Int
 
@@ -33,8 +33,8 @@ uses io:
         if lines.prefix(line, "lib."):
             var i = 0
             owner = word(line, i)
-        else if w.view_byte(line, 0) == 43 && owner != 0 && module_file[owner] == 0:
-            module_file[owner] = s.intern(paths.slice(line, 1, line.len))
+        else if w.view_byte(line, 0) == 43 && owner != 0 && col.at(module_file, owner) == 0:
+            col.put(module_file, owner, s.intern(paths.slice(line, 1, line.len)))
     return at
 
 func module_path(name: Int, base0: Int) -> Int
@@ -61,8 +61,8 @@ uses io:
 
 func resolve(name: Int, importer: Int) -> Int
 uses io:
-    if module_file[name] != 0:
-        return module_file[name]
+    if col.at(module_file, name) != 0:
+        return col.at(module_file, name)
     var file = module_path(name, 0)
     if file == 0:
         file = module_path(name, lit("tetra-compiler"))
@@ -78,10 +78,11 @@ uses io:
         file = module_path(name, lit("packages/tetra-ui"))
     return file
 
-func enqueue(path: Int) -> Int:
-    if path != 0 && visit[path] != stamp && queued < 65536:
-        visit[path] = stamp
-        queue[queued] = path
+func enqueue(path: Int) -> Int
+uses io:
+    if path != 0 && col.at(visit, path) != stamp:
+        col.put(visit, path, stamp)
+        col.put(queue, queued, path)
         queued += 1
     return queued
 
@@ -140,7 +141,7 @@ func expand_queue(from: Int) -> Int
 uses io:
     var i = from
     while i < queued:
-        let file = queue[i]
+        let file = col.at(queue, i)
         i += 1
         if ends(file, ".t4") || ends(file, ".tetra"):
             if exists(in_tree(file)):
@@ -160,7 +161,7 @@ uses io:
     let count = closure(lit("tools/native_verify/main.t4"))
     let at = bin.pos()
     for i in 0..<count:
-        s.emit(queue[i])
+        s.emit(col.at(queue, i))
         bin.byte0(10)
     flush(1, at)
     return 0

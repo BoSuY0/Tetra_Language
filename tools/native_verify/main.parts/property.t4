@@ -83,18 +83,18 @@ uses io, link:
     var cases = 200
     var source = 0
     for i in 0..<selector_count:
-        if starts(selectors[i], "seed="):
-            seed0 = number_option(selectors[i], 5, 0, 1000000000)
-        else if starts(selectors[i], "cases="):
-            cases = number_option(selectors[i], 6, 1, 100000)
+        if starts(col.at(selectors, i), "seed="):
+            seed0 = number_option(col.at(selectors, i), 5, 0, 1000000000)
+        else if starts(col.at(selectors, i), "cases="):
+            cases = number_option(col.at(selectors, i), 6, 1, 100000)
         else if source == 0:
-            source = selectors[i]
+            source = col.at(selectors, i)
         else:
-            refuse("usage: property PROGRAM [seed=N] [cases=N]", selectors[i])
+            refuse("usage: property PROGRAM [seed=N] [cases=N]", col.at(selectors, i))
     if source == 0:
         refuse("usage: property PROGRAM [seed=N] [cases=N]", 0)
     open_image()
-    if row_of[source] == 0:
+    if col.at(row_of, source) == 0:
         refuse("no such program in the checkout", source)
     if !prepare_compiler():
         broken("the compiler does not build", 0)

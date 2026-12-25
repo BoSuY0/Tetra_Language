@@ -1,7 +1,7 @@
 module main
 
 // The change under test, and which tests reach it.
-var touched: [65536]Int
+var touched: col.Table
 var touched_count: Int
 var changes_known: Bool
 
@@ -53,9 +53,8 @@ uses io:
         var end = at
         while w.byte_at(data, end) != 0:
             end += 1
-        if touched_count < 65536:
-            touched[touched_count] = s.intern(w.view(data, at, end - at))
-            touched_count += 1
+        col.put(touched, touched_count, s.intern(w.view(data, at, end - at)))
+        touched_count += 1
         at = end + 1
     return touched_count
 
@@ -94,19 +93,19 @@ uses io:
             note_changes(fresh)
     return touched_count
 
-var saved_args: [16]Int
+var saved_args: col.Table
 
 // Resolve a commit while another command is being prepared.
 func commit_id_kept(ref: Int) -> Int
 uses io:
     let count = arg_count
     for i in 0..<count:
-        saved_args[i] = arg_list[i]
+        col.put(saved_args, i, col.at(arg_list, i))
     let id = commit_id(ref)
     git()
     arg_count = 0
     for k in 0..<count:
-        arg(saved_args[k])
+        arg(col.at(saved_args, k))
     return id
 
 // The files of a commit, in a private work tree with its own Git index. The tree stays,
@@ -142,11 +141,14 @@ uses io:
 var reach_row: Int = -1
 var reach_known: Bool
 var reach_stamp: Int
-var read_mark: [1048577]Int
+// The words of the covers fields of this test.
+var cover_words: col.Table
+var cover_count: Int
+var read_mark: col.Table
 
 func last_map(row: Int) -> Int
 uses io:
-    return s.join(root, "/last/", hash(s.text(names[row])))
+    return s.join(root, "/last/", hash(s.text(col.at(names, row))))
 
 // Mark the files that the last passing run of a test read.
 func load_reach(row: Int) -> Int
@@ -157,9 +159,19 @@ uses io:
     reach_stamp += 1
     reach_known = false
     tree = base
-    if programs[row] != 0 && (kinds[row] != COMMAND || ends(programs[row], ".t4")):
-        closure(programs[row])
-        reach_known = kinds[row] == SOURCE
+    cover_count = 0
+    var place = next_field(row, "covers", 0)
+    while place != 0:
+        let words = s.text(field_value)
+        var from0 = 0
+        while from0 < words.len:
+            col.put(cover_words, cover_count, word(words, from0))
+            cover_count += 1
+        place = next_field(row, "covers", place)
+    if col.at(programs, row) != 0 && (col.at(kinds, row) != COMMAND ||
+       ends(col.at(programs, row), ".t4")):
+        closure(col.at(programs, row))
+        reach_known = col.at(kinds, row) == SOURCE
     else:
         stamp += 1
     var at = next_field(row, "arg", 0)
@@ -192,19 +204,27 @@ uses io:
             continue
         var i = 2
         column(line, i)
-        read_mark[s.intern(paths.slice(line, i, line.len))] = reach_stamp
+        col.put(read_mark, s.intern(paths.slice(line, i, line.len)), reach_stamp)
     return 0
+
+func named(file: Int) -> Bool
+uses io:
+    for i in 0..<cover_count:
+        let part = col.at(cover_words, i)
+        if part == file || in_folder(file, part):
+            return true
+    return false
 
 func reaches(row: Int, file: Int) -> Int
 uses io:
     load_reach(row)
-    if visit[file] == stamp || covers(row, file, false) || programs[row] == file ||
-       books[row] == file:
+    if col.at(visit, file) == stamp || named(file) || col.at(programs, row) == file ||
+       col.at(books, row) == file:
         return DIRECT
     // A read directory matters when the change adds or removes a file in it.
-    if read_mark[file] == reach_stamp:
+    if col.at(read_mark, file) == reach_stamp:
         return READ
-    if row_of[file] == 0 && read_mark[paths.parent(file)] == reach_stamp:
+    if col.at(row_of, file) == 0 && col.at(read_mark, paths.parent(file)) == reach_stamp:
         return READ
     if starts(file, "tetra-compiler/") && needs_compiler(row) && !ends(file, ".md"):
         return COMPILER
@@ -212,21 +232,45 @@ uses io:
         return NONE
     return UNKNOWN
 
+// Files that an earlier selection wrongly left out, as one chain for each test name.
+var misses_read: Bool
+var miss_count: Int
+var miss_first: col.Table
+var miss_next: col.Table
+var miss_file: col.Table
+
+func load_misses() -> Int
+uses io:
+    misses_read = true
+    var data = load(cat(root, "/misses"))
+    defer:
+        w.close(data)
+    let all = w.view(data, 0, loaded)
+    var at = 0
+    while at < all.len:
+        let end = lines.end(all, at)
+        let line = paths.slice(all, at, end)
+        at = end + 1
+        var i = 0
+        let head = column(line, i)
+        if head.len == 0 || i >= line.len:
+            continue
+        let name = s.intern(head)
+        miss_count += 1
+        col.put(miss_file, miss_count, s.intern(paths.slice(line, i, line.len)))
+        col.put(miss_next, miss_count, col.at(miss_first, name))
+        col.put(miss_first, name, miss_count)
+    return miss_count
+
 func missed(row: Int, file: Int) -> Bool
 uses io:
-    return contains_line(cat(root, "/misses"), s.join(names[row], "\t", file))
-
-func contains_line(path: Int, line: Int) -> Bool
-uses io:
-    if !exists(path):
-        return false
-    let v = s.text(paths.bounded(path, 16777216))
-    var at = 0
-    while at < v.len:
-        let end = lines.end(v, at)
-        if s.intern(paths.slice(v, at, end)) == line:
+    if !misses_read:
+        load_misses()
+    var k = col.at(miss_first, col.at(names, row))
+    while k != 0:
+        if col.at(miss_file, k) == file:
             return true
-        at = end + 1
+        k = col.at(miss_next, k)
     return false
 
 // Choose every test that reads, imports or covers a changed file. A change of the
@@ -243,12 +287,12 @@ uses io:
         var level = NONE
         var through = false
         for i in 0..<touched_count:
-            let now = reaches(row, touched[i])
+            let now = reaches(row, col.at(touched, i))
             if now == COMPILER:
-                through = through || compiler_change_reached(row, touched[i])
+                through = through || compiler_change_reached(row, col.at(touched, i))
             else if now > level || now == UNKNOWN && level == NONE:
                 level = now
-            if missed(row, touched[i]):
+            if missed(row, col.at(touched, i)):
                 level = DIRECT
         if level >= READ || through:
             choose(row)
@@ -271,7 +315,7 @@ uses io:
 func compiler_change_reached(row: Int, file: Int) -> Bool
 uses io:
     let v = s.text(file)
-    if fell[row] || suspect[row] && estimate(row) <= 30000:
+    if on(fell, row) || on(suspect, row) && estimate(row) <= 30000:
         return true
     if !ends(file, ".t4"):
         return in_group(row, lit("quick"))
@@ -288,7 +332,7 @@ uses io:
             bin.byte0(c)
     bin.byte0(46)
     let module0 = s.capture(at)
-    let path = coverage_file(names[row])
+    let path = coverage_file(col.at(names, row))
     if !exists(path):
         return in_group(row, lit("quick"))
     let record = s.text(paths.bounded(path, 16777216))
@@ -306,12 +350,12 @@ uses io:
     let at = bin.pos()
     var open = 0
     for i in 0..<touched_count:
-        if checked(touched[i]):
+        if checked(col.at(touched, i)):
             continue
         open += 1
         if open <= 8:
             bin.raw("  ")
-            s.emit(touched[i])
+            s.emit(col.at(touched, i))
             bin.byte0(10)
     let list = s.capture(at)
     if open == 0:
@@ -331,9 +375,9 @@ uses io:
     return open
 
 // Tests with a pass or a proof in this run.
-var settled: [8192]u8
+var settled: col.Table
 
-var checked_mark: [1048577]u8
+var checked_mark: col.Table
 var checked_filled: Bool
 
 // `reaches` loads one test at a time, so visit all files of a test together.
@@ -342,12 +386,12 @@ uses io:
     if !checked_filled:
         checked_filled = true
         for row in 0..<tests:
-            if settled[row] == 0u8:
+            if col.at(settled, row) == 0:
                 continue
             for i in 0..<touched_count:
-                if reaches(row, touched[i]) > NONE:
-                    checked_mark[touched[i]] = 1u8
-    return checked_mark[file] != 0u8
+                if reaches(row, col.at(touched, i)) > NONE:
+                    col.put(checked_mark, col.at(touched, i), 1)
+    return col.at(checked_mark, file) != 0
 
 // A complete run found failures. Remember changed files that no rule connected
 // with the failed test, so --affected chooses it next time.
@@ -357,15 +401,18 @@ uses io:
         return 0
     let at = bin.pos()
     for i in 0..<planned:
-        if verdicts[i] as Int != FAILED:
+        if col.at(verdicts, i) != FAILED:
             continue
-        let row = plan[i]
+        let row = col.at(plan, i)
         for k in 0..<least(touched_count, 50):
-            if reaches(row, touched[k]) <= NONE && !missed(row, touched[k]):
-                s.emit(names[row])
+            if reaches(row, col.at(touched, k)) <= NONE && !missed(row, col.at(touched, k)):
+                s.emit(col.at(names, row))
                 tab()
-                s.emit(touched[k])
+                s.emit(col.at(touched, k))
                 bin.byte0(10)
+        if bin.pos() - at >= PIECE:
+            append_file(cat(root, "/misses"), bin.tail(at))
+            bin.rewind(at)
     if bin.pos() != at:
         append_file(cat(root, "/misses"), bin.tail(at))
     return bin.rewind(at)
@@ -386,7 +433,7 @@ uses io:
     file = paths.clean(s.text(file))
     if starts(file, "/"):
         file = paths.relative(checkout, file)
-    if row_of[file] == 0:
+    if col.at(row_of, file) == 0:
         refuse("this file is not part of the checkout", file)
     let at = bin.pos()
     var known = 0
@@ -412,7 +459,7 @@ uses io:
         known += 1
         milliseconds(estimate(row))
         bin.raw("  ")
-        s.emit(names[row])
+        s.emit(col.at(names, row))
         if function != 0:
             bin.raw("  executed the function\n")
         else if level == READ:
@@ -435,7 +482,7 @@ uses io:
 
 func function_covered(row: Int, function: Int) -> Bool
 uses io:
-    let path = coverage_file(names[row])
+    let path = coverage_file(col.at(names, row))
     if !exists(path):
         return false
     let v = s.text(paths.bounded(path, 16777216))

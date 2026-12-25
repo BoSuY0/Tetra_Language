@@ -10,8 +10,8 @@ uses io:
         if end < 0 || cost_count == 65536 || cost_bytes + end - at > COST_LIMIT:
             return false
         let id = str.intern(log.detached(list, at))
-        if table.read(cost_known, id) == 0:
-            table.write(cost_known, id, 1)
+        if table.at(cost_known, id) == 0:
+            table.put(cost_known, id, 1)
             table.write(cost_entries, cost_count, id)
             cost_count += 1
             cost_bytes += end - at

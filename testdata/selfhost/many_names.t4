@@ -1,0 +1,50 @@
+// The tools keep every name in memory that grows. More names than the first table holds
+// and more text than the first block holds must leave the earlier names in place.
+module many_names
+
+import driver.spelling as s
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.column as col
+import runtime.files as files
+
+const NAMES: Int = 1100000
+
+var ids: col.Table
+var wide: col.Table
+
+func name(i: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("directory/with/a/long/name/file.")
+    bin.number(i)
+    return s.capture(at)
+
+func check(good: Bool, text: borrow String) -> Int
+uses io:
+    if !good:
+        print("FAIL ")
+        print(text)
+        print("\n")
+        linux.syscall1(231u64, 1u64)
+    return 0
+
+func main() -> Int
+uses io:
+    s.start()
+    let first = name(0)
+    let early = s.text(first)
+    for i in 0..<NAMES:
+        col.put(ids, i, name(i))
+    check(col.at(ids, NAMES - 1) - first == NAMES - 1, "every name has its own number")
+    check(files.equal(early, "directory/with/a/long/name/file.0"), "an early view stays valid")
+    for i in 0..<(NAMES / 32):
+        check(name(i * 32) == col.at(ids, i * 32), "a repeated name keeps its number")
+    check(s.is(col.at(ids, 1048580), "directory/with/a/long/name/file.1048580"), "late text")
+    check(col.at(ids, NAMES * 2) == 0, "an entry that was never written is zero")
+    col.put64(wide, 3, -5i64)
+    col.put64(wide, 3000000, 5000000000i64)
+    check(col.at64(wide, 3) == -5i64, "a table keeps its entries when it grows")
+    check(col.at64(wide, 3000000) == 5000000000i64, "a wide entry")
+    print("names and tables grew\n")
+    return 0

@@ -3,7 +3,7 @@ module main
 var units: [8192]Int
 var names: [8192]Int
 var used: Int
-var portable: [1048577]Bool
+var portable: col.Table
 var chosen: [8192]Int
 var selected: Int
 
@@ -31,7 +31,7 @@ uses io:
 func source(path: Int, first: Bool) -> Int
 uses io:
     let name = module_name(path, str.text(normalized(path)))
-    if !first && portable[name]:
+    if !first && col.at(portable, name) != 0:
         return 0
     require(used < 8192, "provider file limit")
     var i = used
@@ -44,7 +44,10 @@ uses io:
         i -= 1
     units[i] = path
     names[i] = name
-    portable[name] = first
+    if first:
+        col.put(portable, name, 1)
+    else:
+        col.put(portable, name, 0)
     used += 1
     return 0
 
@@ -132,11 +135,11 @@ uses io:
         for i in 0..<selected:
             let id = chosen[i]
             require(str.text(id).len < 100, "provider index line longer than 100 columns")
-            included[id] = true
+            col.put(included, id, 1)
             bin.byte0(43)
             str.emit(id)
             bin.byte0(10)
-            str.emit(hashes[id])
+            str.emit(col.at(hashes, id))
             bin.byte0(10)
         start = end
     return str.capture(mark)

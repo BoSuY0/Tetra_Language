@@ -98,24 +98,25 @@ uses io:
         inspect_lane(to)
     var changes = 0
     for i in 0..<old_count:
-        let now = row_of[old_path[i]] - 1
-        if now < 0 || !in_view(old_path[i], lane_view):
-            unlink_at(to, old_path[i], false)
-            note_gone(old_path[i])
+        let now = col.at(row_of, col.at(old_path, i)) - 1
+        if now < 0 || !in_view(col.at(old_path, i), lane_view):
+            unlink_at(to, col.at(old_path, i), false)
+            note_gone(col.at(old_path, i))
             changes += 1
     if changes != 0:
         tidy_lane(to)
     for i in 0..<item_count:
-        let path = item_path[i]
-        let prior = old_row[path] - 1
+        let path = col.at(item_path, i)
+        let prior = col.at(old_row, path) - 1
         if !in_view(path, lane_view):
-            item_size[i] = -1i64
+            col.put64(item_size, i, -1i64)
             continue
-        if prior >= 0 && old_hash[prior] == item_hash[i] && old_kind[prior] == item_kind[i]:
-            item_size[i] = old_size[prior]
-            item_modified[i] = old_modified[prior]
-            item_changed[i] = old_changed[prior]
-            item_inode[i] = old_inode[prior]
+        if prior >= 0 && col.at(old_hash, prior) == col.at(item_hash, i) &&
+           col.at(old_kind, prior) == col.at(item_kind, i):
+            col.put64(item_size, i, col.at64(old_size, prior))
+            col.put64(item_modified, i, col.at64(old_modified, prior))
+            col.put64(item_changed, i, col.at64(old_changed, prior))
+            col.put64(item_inode, i, col.at64(old_inode, prior))
             continue
         changes += 1
         restore(to, i)
@@ -141,23 +142,23 @@ func inspect_lane(to: Int) -> Int
 uses io:
     var changed = 0
     for i in 0..<old_count:
-        if !stat_at(to, old_path[i]) || !same_entry(i, old_kind[i]):
-            old_hash[i] = 0
+        if !stat_at(to, col.at(old_path, i)) || !same_entry(i, col.at(old_kind, i)):
+            col.put(old_hash, i, 0)
             if changed == 0:
-                changed = old_path[i]
+                changed = col.at(old_path, i)
     tidy_lane(to)
     return changed
 
 // Not even a directory listing may differ for the next test.
 func tidy_lane(to: Int) -> Int
 uses io:
-    let short = old_row[lit("t")]
-    let long = old_row[lit("tetra")]
-    old_row[lit("t")] = 1
-    old_row[lit("tetra")] = 1
+    let short = col.at(old_row, lit("t"))
+    let long = col.at(old_row, lit("tetra"))
+    col.put(old_row, lit("t"), 1)
+    col.put(old_row, lit("tetra"), 1)
     remove_extras(to, 0, 0, false)
-    old_row[lit("t")] = short
-    old_row[lit("tetra")] = long
+    col.put(old_row, lit("t"), short)
+    col.put(old_row, lit("tetra"), long)
     return 0
 
 func first_entry(dir: Int) -> Bool
@@ -167,21 +168,21 @@ uses io:
 
 func restore(to: Int, i: Int) -> Int
 uses io:
-    let path = item_path[i]
+    let path = col.at(item_path, i)
     let source = stored(i)
     // A directory can stand where the image has a file.
     remove_tree(to, path, 1)
-    if item_kind[i] == LINK:
+    if col.at(item_kind, i) == LINK:
         make_parents(to, path)
         if !make_link(paths.bounded(source, 4096), to, path):
             broken("cannot copy link into the lane", path)
-    else if !clone_file(-100, source, to, path, item_kind[i]):
+    else if !clone_file(-100, source, to, path, col.at(item_kind, i)):
         broken("cannot copy into the lane", path)
-    if item_kind[i] != LINK:
+    if col.at(item_kind, i) != LINK:
         // The process mask must not decide about the modes in the lane.
-        change_mode(s.join(lane, "/", path), item_kind[i])
+        change_mode(s.join(lane, "/", path), col.at(item_kind, i))
     stat_at(to, path)
-    return remember(i, path, item_hash[i], item_kind[i])
+    return remember(i, path, col.at(item_hash, i), col.at(item_kind, i))
 
 // Commands in scripts call ./tetra or ./t. Give them the compiler under test.
 func compiler_mark(to: Int, name: Int) -> Int
@@ -246,7 +247,7 @@ uses io:
         if prefix != 0:
             path = s.join(prefix, "/", name)
         if entries.kind(level) != 4:
-            if all || old_row[path] == 0:
+            if all || col.at(old_row, path) == 0:
                 unlink_at(dir, name, false)
             else:
                 kept += 1

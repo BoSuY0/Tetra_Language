@@ -8,13 +8,13 @@ const PAST: Int = 300
 const SUSPECTS: Int = 30
 
 // The newest result of the test in this checkout is a failure.
-var fell: [8192]Bool
-var judged: [8192]Bool
+var fell: col.Table
+var judged: col.Table
 // The test failed in one of the runs, in any checkout.
-var suspect: [8192]Bool
+var suspect: col.Table
 var suspects: Int
 // The longest pass in milliseconds.
-var slowest: [8192]Int
+var slowest: col.Table
 var past_known: Bool
 
 func load_past() -> Int
@@ -26,8 +26,8 @@ uses io:
     var i = run_count
     while i > 0 && i > run_count - PAST:
         i -= 1
-        let own = run_checkout(run_ids[i]) == checkout
-        var data = load(run_file(run_ids[i], "results"))
+        let own = run_checkout(col.at(run_ids, i)) == checkout
+        var data = load(run_file(col.at(run_ids, i), "results"))
         let all = w.view(data, 0, loaded)
         var from = 0
         while from < all.len:
@@ -43,33 +43,35 @@ uses io:
     if !good && !lines.prefix(line, "fail\t"):
         return 0
     var i = 5
-    let row = by_name[s.intern(column(line, i))] - 1
+    let row = col.at(by_name, s.intern(column(line, i))) - 1
     if row < 0:
         return 0
     if good:
-        slowest[row] = most(slowest[row], parsed(column(line, i)) as Int)
-    else if !suspect[row] && suspects < SUSPECTS:
-        suspect[row] = true
+        col.put(slowest, row, most(col.at(slowest, row), parsed(column(line, i)) as Int))
+    else if !on(suspect, row) && suspects < SUSPECTS:
+        put_on(suspect, row, true)
         suspects += 1
-    if own && !judged[row]:
-        judged[row] = true
-        fell[row] = !good
+    if own && !on(judged, row):
+        put_on(judged, row, true)
+        put_on(fell, row, !good)
     return row
 
 // Does the change touch the program or the book of this test itself?
-func own_file_changed(row: Int) -> Bool:
-    var own = programs[row]
-    if books[row] != 0:
-        own = books[row]
+func own_file_changed(row: Int) -> Bool
+uses io:
+    var own = col.at(programs, row)
+    if col.at(books, row) != 0:
+        own = col.at(books, row)
     for i in 0..<touched_count:
-        if touched[i] == own:
+        if col.at(touched, i) == own:
             return true
     return false
 
 // Outside of complete runs a test ends early if it needs far more time than ever before.
 // The change probably made it hang, and nobody should wait for its full limit.
-func patience_for(row: Int, limit: Int) -> Int:
-    if slowest[row] == 0 || options.everything || options.keep_going || options.fault ||
+func patience_for(row: Int, limit: Int) -> Int
+uses io:
+    if col.at(slowest, row) == 0 || options.everything || options.keep_going || options.fault ||
        options.repeat != 1:
         return limit
-    return least(limit, most(30, slowest[row] / 200))
+    return least(limit, most(30, col.at(slowest, row) / 200))

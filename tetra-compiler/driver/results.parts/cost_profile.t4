@@ -14,7 +14,7 @@ var cost_complete: Bool
 var cost_rows: ptr
 var cost_cases: Bool
 // The distinct entries of all workers: a mark for each text, and the texts in order.
-var cost_known: ptr
+var cost_known: table.Table
 var cost_entries: ptr
 var cost_count: Int
 var cost_bytes: Int
@@ -136,7 +136,7 @@ uses io:
     profile_key()
     cost_complete = true
     if !single:
-        cost_known = table.reserve(1048577)
+        cost_known.handle = table.reserve(1048577)
         cost_entries = table.reserve(65536)
     let fd = files.own(cost_directory, str.text(cost_leaf), 2048)
     if fd == -2:

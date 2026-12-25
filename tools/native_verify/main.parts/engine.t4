@@ -43,14 +43,14 @@ struct Options:
 
 var options: Options
 var machine_slots: Int = 8
-var plan: [8192]Int
+var plan: col.Table
 var planned: Int
 var jobs: Int
-var job_from: [8192]Int
-var job_to: [8192]Int
-var job_done: [8192]u8
-var job_cost: [8192]Int
-var verdicts: [8192]u8
+var job_from: col.Table
+var job_to: col.Table
+var job_done: col.Table
+var job_cost: col.Table
+var verdicts: col.Table
 var tally: [5]Int
 // Tests without a run that the caller named, or that miss a tool. The others have
 // an approved reason, such as a tier or an optional host program.
@@ -58,19 +58,19 @@ var blocked: Int
 var worker_pid: [64]Int
 var worker_job: [64]Int
 // Jobs that failed, in the order of their results. The answer ends with their reasons.
-var fallen: [8192]Int
-var fallen_name: [8192]Int
-var fallen_why: [8192]Int
+var fallen: col.Table
+var fallen_name: col.Table
+var fallen_why: col.Table
 var fallen_count: Int
 // After a failure the run goes on until this time, or until nothing more fits into it.
 var began: i64
 var stop_at: i64
-var urgent: [8192]Bool
+var urgent: col.Table
 var results_file: Int
 var guard: Int
 var deadline: i64
 var stopping: Int
-var cost_of: [1048577]Int
+var cost_of: col.Table
 
 // Measured times of earlier runs, in milliseconds. The last row of a test counts.
 func load_costs() -> Int
@@ -87,7 +87,7 @@ uses io:
         let ms = parsed(column(line, i))
         let name = s.intern(paths.slice(line, i, end))
         if ms >= 0i64 && i <= end:
-            cost_of[name] = ms as Int + 1
+            col.put(cost_of, name, ms as Int + 1)
         at = end + 1
     return at
 
@@ -98,9 +98,9 @@ uses io:
     load_costs()
     let at = bin.pos()
     for i in 0..<planned:
-        let row = plan[i]
-        if fresh_cost[row] != 0:
-            cost_of[names[row]] = fresh_cost[row]
+        let row = col.at(plan, i)
+        if col.at(fresh_cost, row) != 0:
+            col.put(cost_of, col.at(names, row), col.at(fresh_cost, row))
     var data = load(path)
     let all = w.view(data, 0, loaded)
     var line_at = 0
@@ -109,34 +109,34 @@ uses io:
         var i = line_at
         column(paths.slice(all, 0, end), i)
         let name = s.intern(paths.slice(all, i, end))
-        if name != 0 && cost_of[name] > 0:
+        if name != 0 && col.at(cost_of, name) > 0:
             cost_row(name)
         line_at = end + 1
     w.close(data)
     for i in 0..<planned:
-        if cost_of[names[plan[i]]] > 0:
-            cost_row(names[plan[i]])
+        if col.at(cost_of, col.at(names, col.at(plan, i))) > 0:
+            cost_row(col.at(names, col.at(plan, i)))
     publish(path, bin.tail(at))
     bin.rewind(at)
     return files.close(held)
 
 func cost_row(name: Int) -> Int
 uses io:
-    bin.number(cost_of[name] - 1)
+    bin.number(col.at(cost_of, name) - 1)
     tab()
     s.emit(name)
     // Each name is written once.
-    cost_of[name] = 0 - cost_of[name]
+    col.put(cost_of, name, 0 - col.at(cost_of, name))
     return bin.byte0(10)
 
-var fresh_cost: [8192]Int
+var fresh_cost: col.Table
 
 // An unknown test counts as thirty seconds, or its time limit if that is shorter.
 func estimate(row: Int) -> Int
 uses io:
     if has_field(row, "forbidden") || above_tier(row):
         return 0
-    let known = cost_of[names[row]]
+    let known = col.at(cost_of, col.at(names, row))
     if known > 0:
         return known - 1
     let written = field_number(row, "cost", -1)
@@ -150,21 +150,22 @@ uses io:
     planned = 0
     jobs = 0
     for row in 0..<tests:
-        if chosen[row] == 0u8:
+        if col.at(chosen, row) == 0:
             continue
-        plan[planned] = row
-        verdicts[planned] = INCOMPLETE as u8
-        let joined = kinds[row] == SOURCE && planned > 0 &&
-            kinds[plan[planned - 1]] == SOURCE && programs[plan[planned - 1]] == programs[row]
+        col.put(plan, planned, row)
+        col.put(verdicts, planned, INCOMPLETE)
+        let joined = col.at(kinds, row) == SOURCE && planned > 0 &&
+            col.at(kinds, col.at(plan, planned - 1)) == SOURCE &&
+            col.at(programs, col.at(plan, planned - 1)) == col.at(programs, row)
         planned += 1
         if joined:
-            job_to[jobs - 1] = planned
-            job_cost[jobs - 1] += estimate(row) / 4
+            col.put(job_to, jobs - 1, planned)
+            col.put(job_cost, jobs - 1, col.at(job_cost, jobs - 1) + estimate(row) / 4)
         else:
-            job_from[jobs] = planned - 1
-            job_to[jobs] = planned
-            job_done[jobs] = 0u8
-            job_cost[jobs] = estimate(row)
+            col.put(job_from, jobs, planned - 1)
+            col.put(job_to, jobs, planned)
+            col.put(job_done, jobs, 0)
+            col.put(job_cost, jobs, estimate(row))
             jobs += 1
     return planned
 
@@ -175,22 +176,22 @@ uses io:
         return 0
     var skipped = 0
     for i in 0..<planned:
-        let row = plan[i]
+        let row = col.at(plan, i)
         var known = 0
         if !has_field(row, "always") && !has_field(row, "live") && !audited(row):
             doubted = 0
             known = apply_rule(1, recorded(source_key(row, view_of(row)), row))
-            doubts[row] = doubted
-            doubt_runs[row] = doubted_run
+            col.put(doubts, row, doubted)
+            col.put(doubt_runs, row, doubted_run)
         if known != 0:
             skipped += 1
-            chosen[row] = 0u8
+            col.put(chosen, row, 0)
             used_cpu = 0
             used_memory = 0
             job_number = -1
-            hold_result(SKIPPED, names[row], 0, known, 0)
+            hold_result(SKIPPED, col.at(names, row), 0, known, 0)
             tally[SKIPPED] += 1
-            settled[row] = 1u8
+            col.put(settled, row, 1)
     flush_results()
     return skipped
 
@@ -199,28 +200,28 @@ uses io:
 var held_count: Int
 var held_since: i64
 var held_failure: Bool
-var held_text: [8192]Int
-var held_code: [8192]Int
-var held_name: [8192]Int
-var held_ms: [8192]Int
-var held_why: [8192]Int
-var held_job: [8192]Int
-var held_standing: [8192]Int
-var held_disk: [8192]i64
+var held_text: col.Table
+var held_code: col.Table
+var held_name: col.Table
+var held_ms: col.Table
+var held_why: col.Table
+var held_job: col.Table
+var held_standing: col.Table
+var held_disk: col.Table
 
 func hold_result(code: Int, name: Int, ms: Int, why: Int, standing0: Int) -> Int
 uses io:
     let n = held_count
     let at = bin.pos()
     result_row(code, name, ms, why)
-    held_text[n] = s.capture(at)
-    held_code[n] = code
-    held_name[n] = name
-    held_ms[n] = ms
-    held_why[n] = why
-    held_job[n] = job_number
-    held_standing[n] = standing0
-    held_disk[n] = used_disk
+    col.put(held_text, n, s.capture(at))
+    col.put(held_code, n, code)
+    col.put(held_name, n, name)
+    col.put(held_ms, n, ms)
+    col.put(held_why, n, why)
+    col.put(held_job, n, job_number)
+    col.put(held_standing, n, standing0)
+    col.put64(held_disk, n, used_disk)
     if n == 0:
         held_since = clock.now()
         held_failure = false
@@ -237,7 +238,7 @@ uses io:
         return 0
     let at = bin.pos()
     for i in 0..<held_count:
-        s.emit(held_text[i])
+        s.emit(col.at(held_text, i))
     let written = stream.send(results_file, bin.tail(at))
     if !written || linux.syscall1(75u64, results_file as u64) != 0i64:
         broken("cannot write the results of", run_name)
@@ -245,10 +246,11 @@ uses io:
     let count = held_count
     held_count = 0
     for i0 in 0..<count:
-        used_disk = held_disk[i0]
-        show_result(held_code[i0], held_name[i0], held_ms[i0], held_why[i0])
-        if held_code[i0] == FAILED && !options.jsonl:
-            explain_failure(held_standing[i0], held_job[i0])
+        used_disk = col.at64(held_disk, i0)
+        show_result(col.at(held_code, i0), col.at(held_name, i0), col.at(held_ms, i0),
+            col.at(held_why, i0))
+        if col.at(held_code, i0) == FAILED && !options.jsonl:
+            explain_failure(col.at(held_standing, i0), col.at(held_job, i0))
     return count
 
 func explain_failure(standing0: Int, job: Int) -> Int
@@ -266,12 +268,12 @@ uses io:
     for i in 0..<least(fallen_count, 3):
         let at = bin.pos()
         bin.raw("why ")
-        s.emit(fallen_name[i])
+        s.emit(col.at(fallen_name, i))
         bin.raw(" failed: ")
-        s.emit(fallen_why[i])
+        s.emit(col.at(fallen_why, i))
         bin.byte0(10)
         flush(1, at)
-        show_log(run_dir, fallen[i])
+        show_log(run_dir, col.at(fallen, i))
     return fallen_count
 
 // Tests without a result because of an earlier failure.
@@ -282,14 +284,14 @@ uses io:
     let at = bin.pos()
     var count = 0
     for i in 0..<planned:
-        if verdicts[i] as Int != INCOMPLETE:
+        if col.at(verdicts, i) != INCOMPLETE:
             continue
         count += 1
         if count > 8:
             continue
         if count > 1:
             bin.raw(", ")
-        s.emit(names[plan[i]])
+        s.emit(col.at(names, col.at(plan, i)))
     let list = s.capture(at)
     if count == 0:
         return 0
@@ -314,23 +316,23 @@ uses io:
     var alone = 0
     var longest = 0
     for i in 0..<jobs:
-        let row = plan[job_from[i]]
+        let row = col.at(plan, col.at(job_from, i))
         if has_field(row, "exclusive"):
-            alone += job_cost[i]
+            alone += col.at(job_cost, i)
             continue
-        sum += job_cost[i] as i64
+        sum += col.at(job_cost, i) as i64
         let shared = field(row, "uses")
-        var chain = job_cost[i]
+        var chain = col.at(job_cost, i)
         if shared != 0:
             // Tests that hold the same resource run one after another.
-            chain += chain_of[shared]
-            chain_of[shared] = chain
+            chain += col.at(chain_of, shared)
+            col.put(chain_of, shared, chain)
         longest = most(longest, chain)
     for i in 0..<jobs:
-        chain_of[field(plan[job_from[i]], "uses")] = 0
+        col.put(chain_of, field(col.at(plan, col.at(job_from, i)), "uses"), 0)
     return alone + most(longest, (sum / options.jobs as i64) as Int)
 
-var chain_of: [1048577]Int
+var chain_of: col.Table
 
 func check_budget() -> Int
 uses io:
@@ -348,15 +350,15 @@ uses io:
     for k in 0..<12:
         var top = -1
         for i in 0..<jobs:
-            if job_done[i] == 0u8 && (top < 0 || job_cost[i] > job_cost[top]):
+            if col.at(job_done, i) == 0 && (top < 0 || col.at(job_cost, i) > col.at(job_cost, top)):
                 top = i
         if top < 0:
             break
-        job_done[top] = 1u8
+        col.put(job_done, top, 1)
         bin.raw("  ")
-        milliseconds(job_cost[top])
+        milliseconds(col.at(job_cost, top))
         bin.raw("  ")
-        s.emit(names[plan[job_from[top]]])
+        s.emit(col.at(names, col.at(plan, col.at(job_from, top))))
         bin.byte0(10)
     bin.raw("  name fewer tests or raise the limit with --budget=")
     bin.number(need / 1000 + 30)
@@ -525,9 +527,9 @@ uses io:
     defer:
         w.close(data)
     let all = w.view(data, 0, loaded)
-    var index = job_from[job]
+    var index = col.at(job_from, job)
     var at = 0
-    while at < all.len && index < job_to[job]:
+    while at < all.len && index < col.at(job_to, job):
         let end = lines.end(all, at)
         let line = paths.slice(all, at, end)
         at = end + 1
@@ -546,19 +548,19 @@ uses io:
         used_copies = signed(column(line, i))
         run_copies += used_copies
         left_memory = left_memory || held_most < 0
-        let row = plan[index]
-        if name != names[row]:
+        let row = col.at(plan, index)
+        if name != col.at(names, row):
             break
         let code = verdict_code(tag)
         finish_test(index, code, ms, why, job)
         // A failure may end early, so it only raises the estimate.
         if code == PASSED || code == FAILED && ms > estimate(row):
-            fresh_cost[row] = ms + 1
+            col.put(fresh_cost, row, ms + 1)
         index += 1
     used_disk = 0i64
     held_most = 0
     used_copies = 0i64
-    while index < job_to[job]:
+    while index < col.at(job_to, job):
         finish_test(index, INCOMPLETE, 0, lit("the worker ended without a result"), job)
         index += 1
     unlink_at(-100, path, false)
@@ -573,23 +575,23 @@ uses io:
 
 func finish_test(index: Int, code: Int, ms: Int, why: Int, job: Int) -> Int
 uses io:
-    let row = plan[index]
-    verdicts[index] = code as u8
+    let row = col.at(plan, index)
+    col.put(verdicts, index, code)
     tally[code] += 1
-    if code == NOT_RUN && (by_id[row] || contains(why, "has no ")):
+    if code == NOT_RUN && (on(by_id, row) || contains(why, "has no ")):
         blocked += 1
     if code == PASSED || code == SKIPPED:
-        settled[row] = 1u8
+        col.put(settled, row, 1)
     if code == FAILED:
         // Compare with earlier runs before this result joins them.
-        classify(names[row], input_key)
+        classify(col.at(names, row), input_key)
     job_number = job
-    hold_result(code, names[row], ms, why, standing)
+    hold_result(code, col.at(names, row), ms, why, standing)
     if code == FAILED:
-        if job >= 0 && (fallen_count == 0 || fallen[fallen_count - 1] != job):
-            fallen[fallen_count] = job
-            fallen_name[fallen_count] = names[row]
-            fallen_why[fallen_count] = why
+        if job >= 0 && (fallen_count == 0 || col.at(fallen, fallen_count - 1) != job):
+            col.put(fallen, fallen_count, job)
+            col.put(fallen_name, fallen_count, col.at(names, row))
+            col.put(fallen_why, fallen_count, why)
             fallen_count += 1
         if options.fail_fast:
             stopping = FAILED
@@ -616,19 +618,20 @@ func mark_urgent() -> Int
 uses io:
     var count = 0
     for i in 0..<jobs:
-        urgent[i] = false
-        for k in job_from[i]..<job_to[i]:
-            if fell[plan[k]] || own_file_changed(plan[k]):
-                urgent[i] = true
-        if urgent[i]:
+        put_on(urgent, i, false)
+        for k in col.at(job_from, i)..<col.at(job_to, i):
+            if on(fell, col.at(plan, k)) || own_file_changed(col.at(plan, k)):
+                put_on(urgent, i, true)
+        if on(urgent, i):
             count += 1
     return count
 
 // A test without any known time may start, since the run stops on time anyway.
 func fits(job: Int, space: Int) -> Bool
 uses io:
-    let row = plan[job_from[job]]
-    return job_cost[job] <= space || cost_of[names[row]] <= 0 && !has_field(row, "cost")
+    let row = col.at(plan, col.at(job_from, job))
+    return col.at(job_cost, job) <= space ||
+        col.at(cost_of, col.at(names, row)) <= 0 && !has_field(row, "cost")
 
 // Exclusive tests come last, and urgent ones first, the shortest at the front. Of the others,
 // half of the workers take the longest, which keeps the run short, and half the shortest,
@@ -638,18 +641,19 @@ uses io:
     var best = -1
     var best_class = 0
     for i in 0..<jobs:
-        if job_done[i] != 0u8 || space >= 0 && !fits(i, space):
+        if col.at(job_done, i) != 0 || space >= 0 && !fits(i, space):
             continue
         var class0 = 1
-        if has_field(plan[job_from[i]], "exclusive"):
+        if has_field(col.at(plan, col.at(job_from, i)), "exclusive"):
             class0 = 2
-        else if urgent[i]:
+        else if on(urgent, i):
             class0 = 0
         if best >= 0 && class0 > best_class:
             continue
         let long = class0 == 2 || class0 == 1 && k * 2 < options.jobs
-        if best < 0 || class0 < best_class || long && job_cost[i] > job_cost[best] ||
-           !long && job_cost[i] < job_cost[best]:
+        if best < 0 || class0 < best_class ||
+           long && col.at(job_cost, i) > col.at(job_cost, best) ||
+           !long && col.at(job_cost, i) < col.at(job_cost, best):
             best = i
             best_class = class0
     return best
@@ -675,9 +679,9 @@ uses io, link:
             // Never start a second test while the machine is short of memory.
             if busy() != 0 && available_mib() < 2048:
                 break
-            if has_field(plan[job_from[job]], "exclusive") && busy() != 0:
+            if has_field(col.at(plan, col.at(job_from, job)), "exclusive") && busy() != 0:
                 break
-            job_done[job] = 1u8
+            col.put(job_done, job, 1)
             let parent = linux.syscall0(39u64)
             let pid = fork()
             if pid == 0:

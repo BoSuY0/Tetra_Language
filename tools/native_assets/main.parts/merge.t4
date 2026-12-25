@@ -87,7 +87,7 @@ uses io:
 func merged(name: Int) -> Int
 uses io:
     if selected == 1:
-        return hashes[chosen[0]]
+        return col.at(hashes, chosen[0])
     let mark = bin.pos()
     imports = 0
     bin.raw("module ")

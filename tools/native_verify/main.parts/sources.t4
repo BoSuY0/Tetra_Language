@@ -5,10 +5,10 @@ func pattern(job: Int) -> Int
 uses io:
     let at = bin.pos()
     bin.raw("--run=^(")
-    for i in job_from[job]..<job_to[job]:
-        if i != job_from[job]:
+    for i in col.at(job_from, job)..<col.at(job_to, job):
+        if i != col.at(job_from, job):
             bin.byte0(124)
-        let v = s.text(labels[plan[i]])
+        let v = s.text(col.at(labels, col.at(plan, i)))
         for k in 0..<v.len:
             let c = w.view_byte(v, k)
             let plain = c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 ||
@@ -19,25 +19,26 @@ uses io:
     bin.raw(")$")
     return s.capture(at)
 
-func file_tests(path: Int) -> Int:
+func file_tests(path: Int) -> Int
+uses io:
     var n = 0
     for row in 0..<tests:
-        if kinds[row] == SOURCE && programs[row] == path:
+        if col.at(kinds, row) == SOURCE && col.at(programs, row) == path:
             n += 1
     return n
 
 func source_failed(job: Int, code: Int, why: Int, ms: Int) -> Int
 uses io:
-    count_disk(job_to[job] - job_from[job])
-    for i in job_from[job]..<job_to[job]:
-        result(code, plan[i], ms, why)
+    count_disk(col.at(job_to, job) - col.at(job_from, job))
+    for i in col.at(job_from, job)..<col.at(job_to, job):
+        result(code, col.at(plan, i), ms, why)
     return code
 
 func source_command(job: Int) -> Int
 uses io:
-    let first = plan[job_from[job]]
-    let count = job_to[job] - job_from[job]
-    let path = programs[first]
+    let first = col.at(plan, col.at(job_from, job))
+    let count = col.at(job_to, job) - col.at(job_from, job)
+    let path = col.at(programs, first)
     begin_command()
     arg(cat(lane, "/t"))
     option("test")
@@ -69,8 +70,8 @@ uses io:
 
 func run_source(job: Int) -> Int
 uses io:
-    let first = plan[job_from[job]]
-    let count = job_to[job] - job_from[job]
+    let first = col.at(plan, col.at(job_from, job))
+    let count = col.at(job_to, job) - col.at(job_from, job)
     log_out = job_file(".out")
     log_err = job_file(".err")
     disk_place = 0
@@ -104,8 +105,8 @@ uses io:
         reason = lit("the registry does not match the tests of this file")
         return source_failed(job, FAILED, reason, ms)
     count_disk(count)
-    for i in job_from[job]..<job_to[job]:
-        report_case(d, list, plan[i])
+    for i in col.at(job_from, job)..<col.at(job_to, job):
+        report_case(d, list, col.at(plan, i))
     remove_tree(-100, work, 0)
     return seen
 
@@ -118,8 +119,8 @@ uses io:
     var at = list + 1
     var hit = -1
     while at < doc.token(d, list).next:
-        if structured.required(d, at, "name") == labels[row] &&
-           structured.required(d, at, "filename") == programs[row]:
+        if structured.required(d, at, "name") == col.at(labels, row) &&
+           structured.required(d, at, "filename") == col.at(programs, row):
             if hit >= 0:
                 return result(FAILED, row, 0, lit("the report repeats this test"))
             hit = at

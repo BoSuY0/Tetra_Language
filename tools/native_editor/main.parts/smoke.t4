@@ -2,9 +2,9 @@
 // checks from reportverify. This is not a general JSON Schema evaluator.
 module main
 
-var symbol_seen: [1048577]Bool
-var position_seen: [1048577]Bool
-var hover_seen: [1048577]Bool
+var symbol_seen: tables.Table
+var position_seen: tables.Table
+var hover_seen: tables.Table
 
 func smoke_args(start: Int, end: Int) -> Int
 uses io:
@@ -147,8 +147,9 @@ uses io:
     bin.byte0(58)
     bin.number(kind)
     let symbol = str.capture(at)
-    let duplicate = hover && hover_seen[point] || !hover && symbol_seen[symbol]
-    if duplicate || hover && !position_seen[point]:
+    let duplicate = hover && tables.at(hover_seen, point) != 0 ||
+        !hover && tables.at(symbol_seen, symbol) != 0
+    if duplicate || hover && tables.at(position_seen, point) == 0:
         if duplicate:
             bin.raw("duplicate ")
         str.emit(category)
@@ -162,10 +163,10 @@ uses io:
             bin.raw(" has no matching symbol")
         return reject(str.capture(at))
     if hover:
-        hover_seen[point] = true
+        tables.put(hover_seen, point, 1)
     else:
-        position_seen[point] = true
-        symbol_seen[symbol] = true
+        tables.put(position_seen, point, 1)
+        tables.put(symbol_seen, symbol, 1)
     return 0
 
 func collection(key: borrow String) -> Int

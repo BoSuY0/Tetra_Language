@@ -2,7 +2,7 @@ module main
 
 // Run records. A directory without the file `end` is an incomplete run.
 var run_count: Int
-var run_ids: [4096]Int
+var run_ids: col.Table
 
 func two(n: i64) -> Int
 uses io:
@@ -52,17 +52,17 @@ uses io:
     run_count = 0
     let dir = folder(cat(root, "/runs"))
     entries.start(0)
-    while entries.advance(dir, 0) && run_count < 4096:
-        run_ids[run_count] = s.intern(entries.name(0))
+    while entries.advance(dir, 0):
+        col.put(run_ids, run_count, s.intern(entries.name(0)))
         run_count += 1
     files.close(dir)
     for i in 1..<run_count:
-        let id = run_ids[i]
+        let id = col.at(run_ids, i)
         var j = i
-        while j > 0 && s.compare(run_ids[j - 1], id) > 0:
-            run_ids[j] = run_ids[j - 1]
+        while j > 0 && s.compare(col.at(run_ids, j - 1), id) > 0:
+            col.put(run_ids, j, col.at(run_ids, j - 1))
             j -= 1
-        run_ids[j] = id
+        col.put(run_ids, j, id)
     return run_count
 
 func run_file(id: Int, name: borrow String) -> Int
@@ -81,9 +81,9 @@ func resolve_run(value: Int) -> Int
 uses io:
     list_runs()
     if s.is(value, "last") && run_count > 0:
-        return run_ids[run_count - 1]
+        return col.at(run_ids, run_count - 1)
     for i in 0..<run_count:
-        if run_ids[i] == value:
+        if col.at(run_ids, i) == value:
             return value
     return refuse("no such run; scripts/dev/verify history shows them", value)
 
@@ -179,11 +179,11 @@ uses io:
     while i > 0 && shown < count:
         i -= 1
         shown += 1
-        s.emit(run_ids[i])
+        s.emit(col.at(run_ids, i))
         bin.raw("  ")
-        bin.raw(status_text(run_status(run_ids[i])))
+        bin.raw(status_text(run_status(col.at(run_ids, i))))
         bin.raw("  ")
-        let plan0 = run_file(run_ids[i], "plan")
+        let plan0 = run_file(col.at(run_ids, i), "plan")
         if exists(plan0):
             let v = s.text(paths.bounded(plan0, 16777216))
             bin.append(paths.slice(v, 0, lines.end(v, 0)))
@@ -208,7 +208,7 @@ uses io:
     var failures = 0
     var last_key = 0
     for k in 0..<run_count:
-        var data = load(run_file(run_ids[k], "results"))
+        var data = load(run_file(col.at(run_ids, k), "results"))
         let all = w.view(data, 0, loaded)
         var from = 0
         while from < all.len:
@@ -225,7 +225,7 @@ uses io:
                 passes += 1
             if s.is(row_tag, "fail"):
                 failures += 1
-            s.emit(run_ids[k])
+            s.emit(col.at(run_ids, k))
             bin.raw("  ")
             if row_name != name:
                 s.emit(row_name)
@@ -248,16 +248,16 @@ uses io:
     flush(1, at)
     return 0
 
-var rank_runs: [1048577]Int
-var rank_failures: [1048577]Int
-var rank_time: [1048577]i64
-var rank_repeats: [1048577]Int
-var rank_seen: [1048577]u8
+var rank_runs: col.Table
+var rank_failures: col.Table
+var rank_time: col.Table
+var rank_repeats: col.Table
+var rank_seen: col.Table
 // These follow the order in which the tests appear. The array of the scheduler, which has
 // no work here, names the place of a test.
-var ranked: [65536]Int
-var rank_disk: [65536]i64
-var rank_held: [65536]Int
+var ranked: col.Table
+var rank_disk: col.Table
+var rank_held: col.Table
 
 // Tests in the order of failures found per minute, then of time spent. A repeat
 // is a run whose inputs had already passed.
@@ -266,7 +266,7 @@ uses io:
     list_runs()
     queued = 0
     for k in 0..<run_count:
-        var data = load(run_file(run_ids[k], "results"))
+        var data = load(run_file(col.at(run_ids, k), "results"))
         let all = w.view(data, 0, loaded)
         var from = 0
         while from < all.len:
@@ -276,44 +276,44 @@ uses io:
             let name = row_name
             if !s.is(row_tag, "pass") && !s.is(row_tag, "fail"):
                 continue
-            if rank_runs[name] == 0 && queued < 65536:
-                queue[queued] = name
-                ranked[queued] = name
-                chain_of[name] = queued
+            if col.at(rank_runs, name) == 0:
+                col.put(queue, queued, name)
+                col.put(ranked, queued, name)
+                col.put(chain_of, name, queued)
                 queued += 1
-            rank_runs[name] += 1
-            rank_time[name] += row_ms as i64
-            let place = chain_of[name]
-            rank_disk[place] += row_disk - row_copies
-            rank_held[place] = most(rank_held[place], row_held)
+            col.put(rank_runs, name, col.at(rank_runs, name) + 1)
+            col.put64(rank_time, name, col.at64(rank_time, name) + row_ms as i64)
+            let place = col.at(chain_of, name)
+            col.put64(rank_disk, place, col.at64(rank_disk, place) + row_disk - row_copies)
+            col.put(rank_held, place, most(col.at(rank_held, place), row_held))
             let pair = s.join(name, " ", row_key)
             if s.is(row_tag, "fail"):
-                rank_failures[name] += 1
+                col.put(rank_failures, name, col.at(rank_failures, name) + 1)
             else:
-                if rank_seen[pair] != 0u8:
-                    rank_repeats[name] += 1
-                rank_seen[pair] = 1u8
+                if col.at(rank_seen, pair) != 0:
+                    col.put(rank_repeats, name, col.at(rank_repeats, name) + 1)
+                col.put(rank_seen, pair, 1)
         w.close(data)
     let at = bin.pos()
     bin.raw("failures  runs  repeats  time  test\n")
     for shown in 0..<40:
         var best = -1
         for i in 0..<queued:
-            if queue[i] == 0:
+            if col.at(queue, i) == 0:
                 continue
-            if best < 0 || better(queue[i], queue[best]):
+            if best < 0 || better(col.at(queue, i), col.at(queue, best)):
                 best = i
         if best < 0:
             break
-        let name0 = queue[best]
-        queue[best] = 0
-        bin.number(rank_failures[name0])
+        let name0 = col.at(queue, best)
+        col.put(queue, best, 0)
+        bin.number(col.at(rank_failures, name0))
         bin.raw("  ")
-        bin.number(rank_runs[name0])
+        bin.number(col.at(rank_runs, name0))
         bin.raw("  ")
-        bin.number(rank_repeats[name0])
+        bin.number(col.at(rank_repeats, name0))
         bin.raw("  ")
-        milliseconds(rank_time[name0] as Int)
+        milliseconds(col.at64(rank_time, name0) as Int)
         bin.raw("  ")
         s.emit(name0)
         bin.byte0(10)
@@ -330,28 +330,30 @@ uses io:
     for shown in 0..<15:
         var top = -1
         for i in 0..<queued:
-            if rank_disk[i] > 0i64 && (top < 0 || average_disk(i) > average_disk(top)):
+            if col.at64(rank_disk, i) > 0i64 && (top < 0 || average_disk(i) > average_disk(top)):
                 top = i
         if top < 0:
             break
         megabytes(average_disk(top))
         bin.raw("  ")
-        bin.number(rank_held[top])
+        bin.number(col.at(rank_held, top))
         bin.raw(" MiB  ")
-        s.emit(ranked[top])
+        s.emit(col.at(ranked, top))
         bin.byte0(10)
-        rank_disk[top] = 0i64
+        col.put64(rank_disk, top, 0i64)
     return flush(1, at)
 
-func average_disk(i: Int) -> i64:
-    return rank_disk[i] / rank_runs[ranked[i]] as i64
+func average_disk(i: Int) -> i64
+uses io:
+    return col.at64(rank_disk, i) / col.at(rank_runs, col.at(ranked, i)) as i64
 
-func better(a: Int, b: Int) -> Bool:
-    let left = rank_failures[a] as i64 * (rank_time[b] + 1i64)
-    let right = rank_failures[b] as i64 * (rank_time[a] + 1i64)
+func better(a: Int, b: Int) -> Bool
+uses io:
+    let left = col.at(rank_failures, a) as i64 * (col.at64(rank_time, b) + 1i64)
+    let right = col.at(rank_failures, b) as i64 * (col.at64(rank_time, a) + 1i64)
     if left != right:
         return left > right
-    return rank_time[a] > rank_time[b]
+    return col.at64(rank_time, a) > col.at64(rank_time, b)
 
 var skips: [4]Int
 var saved: [4]i64
@@ -362,7 +364,7 @@ uses io:
     list_runs()
     load_costs()
     for k in 0..<run_count:
-        var data = load(run_file(run_ids[k], "results"))
+        var data = load(run_file(col.at(run_ids, k), "results"))
         let all = w.view(data, 0, loaded)
         var from = 0
         while from < all.len:
@@ -375,8 +377,8 @@ uses io:
             if number < 1 || number > 3:
                 continue
             skips[number] += 1
-            if cost_of[row_name] > 0:
-                saved[number] += (cost_of[row_name] - 1) as i64
+            if col.at(cost_of, row_name) > 0:
+                saved[number] += (col.at(cost_of, row_name) - 1) as i64
         w.close(data)
     let at = bin.pos()
     for n in 1..<4:

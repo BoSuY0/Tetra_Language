@@ -5,11 +5,9 @@ var facts: [18]i64
 var info: [32]i64
 var clone: [2]i64
 var link_text: [4096]u8
-var argv: [600]u64
-var envp: [200]u64
-var arg_list: [600]Int
+var arg_list: col.Table
 var arg_count: Int
-var env_list: [200]Int
+var env_list: col.Table
 var env_count: Int
 var poll_set: [8]Int
 var child_text: [4096]u8
@@ -179,12 +177,42 @@ uses io:
         return broken("cannot write", path)
     return files.close(fd)
 
+// The output buffer holds 16 MiB. A long text goes to its file in pieces of this size.
+const PIECE: Int = 4194304
+
+func pour(fd: Int, at: Int, path: Int) -> Int
+uses io:
+    if bin.pos() - at < PIECE:
+        return 0
+    return drain(fd, at, path)
+
+func drain(fd: Int, at: Int, path: Int) -> Int
+uses io:
+    if fd < 0 || !stream.send(fd, bin.tail(at)):
+        broken("cannot write", path)
+    return bin.rewind(at)
+
+func begin_file(path: Int) -> Int
+uses io:
+    return files.open_mode(-100, s.text(temporary(path)), 577, 420)
+
+func end_file(fd: Int, at: Int, path: Int) -> Int
+uses io:
+    drain(fd, at, path)
+    files.close(fd)
+    if !rename_to(temporary(path), path):
+        return broken("cannot publish", path)
+    return at
+
+func temporary(path: Int) -> Int
+uses io:
+    return s.join(path, ".", decimal(linux.syscall0(39u64)))
+
 // Readers see the old or the complete new file.
 func publish(path: Int, data: w.View) -> Int
 uses io:
-    let temporary = s.join(path, ".", decimal(linux.syscall0(39u64)))
-    create_file(temporary, data)
-    if !rename_to(temporary, path):
+    create_file(temporary(path), data)
+    if !rename_to(temporary(path), path):
         return broken("cannot publish", path)
     return 0
 
@@ -208,6 +236,22 @@ uses io:
     return data
 
 var loaded: Int
+
+// Read a file of the kernel, which does not tell its size.
+func load_virtual(path: Int) -> w.Buffer
+uses io:
+    var size = 65536
+    while true:
+        var data = w.allocate(size)
+        let n = files.read(-100, s.text(path), data)
+        if n >= 0:
+            loaded = n
+            return data
+        w.close(data)
+        if size == 1073741824:
+            broken("cannot read, or it is larger than 1 GiB", path)
+        size *= 2
+    return w.empty()
 
 const STOPS: i64 = 16387i64
 const CHILD: i64 = 65536i64
@@ -330,9 +374,7 @@ func begin_command() -> Int:
 
 func arg(id: Int) -> Int
 uses io:
-    if arg_count == 598:
-        broken("too many arguments", 0)
-    arg_list[arg_count] = id
+    col.put(arg_list, arg_count, id)
     arg_count += 1
     return arg_count
 
@@ -342,9 +384,9 @@ uses io:
 
 func env(text: borrow String, value: Int) -> Int
 uses io:
-    env_list[env_count] = cat(lit(text), "=")
+    col.put(env_list, env_count, cat(lit(text), "="))
     if value != 0:
-        env_list[env_count] = s.join(env_list[env_count], "", value)
+        col.put(env_list, env_count, s.join(col.at(env_list, env_count), "", value))
     env_count += 1
     return env_count
 
@@ -359,6 +401,12 @@ uses io:
 
 var id_empty: Int
 
+// One entry of a list of addresses for the kernel.
+func pointer(list: inout w.Buffer, i: Int, value: u64) -> Int:
+    unsafe:
+        __method.write(w.write_ptr(list, i * 8, 8) as *mut u64, value)
+    return i
+
 func opened(path: Int, flags: u64) -> Int
 uses io:
     let name = s.terminated(path)
@@ -369,12 +417,18 @@ uses io:
 // descendant cannot hold a pipe. The kernel stops it if this process dies.
 func start(cwd: Int, input: Int, output: Int, errors: Int) -> Int
 uses io:
+    var argv = w.allocate((arg_count + 1) * 8)
+    var envp = w.allocate((env_count + 1) * 8)
+    defer:
+        w.close(argv)
+        w.close(envp)
     for i in 0..<arg_count:
-        argv[i] = address(arg_list[i])
-    argv[arg_count] = 0u64
+        pointer(argv, i, address(col.at(arg_list, i)))
+    pointer(argv, arg_count, 0u64)
     for i in 0..<env_count:
-        envp[i] = address(env_list[i])
-    envp[env_count] = 0u64
+        pointer(envp, i, address(col.at(env_list, i)))
+    pointer(envp, env_count, 0u64)
+    let program0 = address(col.at(arg_list, 0))
     let folder0 = address(cwd)
     let parent = linux.syscall0(39u64)
     let members = cat(test_group, "/cgroup.procs")
@@ -405,7 +459,10 @@ uses io:
         linux.syscall3(436u64, 3u64, 0xffffffffu64, 0u64)
         linux.syscall1(95u64, 18u64)
         if linux.syscall1(80u64, folder0) == 0i64:
-            linux.syscall3(59u64, argv[0], argv.ptr as u64, envp.ptr as u64)
+            let rc = linux.syscall3(59u64, program0, w.write_ptr(argv, 0, 8) as u64,
+                w.write_ptr(envp, 0, 8) as u64)
+            if rc == -7i64:
+                print("verify: the arguments and variables exceed the kernel limit of execve\n")
     print("verify: cannot start the program\n")
     linux.syscall1(231u64, 126u64)
     return 0
@@ -483,10 +540,10 @@ uses io:
 
 func setting_view(name: w.View) -> Int
 uses io:
-    var data = w.allocate(262144)
+    var data = load_virtual(lit("/proc/self/environ"))
     defer:
         w.close(data)
-    let n = files.read(-100, w.text_view("/proc/self/environ"), data)
+    let n = loaded
     var i = 0
     while i < n:
         var end = i

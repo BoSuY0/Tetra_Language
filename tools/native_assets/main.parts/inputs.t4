@@ -2,10 +2,10 @@ module main
 
 var roster: [8192]Int
 var count: Int
-var hashes: [1048577]Int
-var sizes: [1048577]Int
-var included: [1048577]Bool
-var derived: [1048577]Bool
+var hashes: col.Table
+var sizes: col.Table
+var included: col.Table
+var derived: col.Table
 
 // Open every component relative to the preceding descriptor. Asset paths
 // must not escape through a symlink in an otherwise ordinary directory.
@@ -37,8 +37,8 @@ uses io:
 func remember(id: Int, data: wire.View) -> Int
 uses io:
     let pin = hash(data)
-    if hashes[id] != 0:
-        if hashes[id] != pin || sizes[id] != data.len:
+    if col.at(hashes, id) != 0:
+        if col.at(hashes, id) != pin || col.at(sizes, id) != data.len:
             return host.failure("asset changed during generation: ", str.text(id))
         return id
     require(count < 8192, "asset file limit")
@@ -48,8 +48,8 @@ uses io:
         i -= 1
     roster[i] = id
     count += 1
-    hashes[id] = pin
-    sizes[id] = data.len
+    col.put(hashes, id, pin)
+    col.put(sizes, id, data.len)
     return id
 
 func read(id: Int) -> wire.View
@@ -117,12 +117,12 @@ uses io:
     let mark = bin.pos()
     for i in 0..<count:
         let id = roster[i]
-        if derived[id]:
+        if col.at(derived, id) != 0:
             continue
         let bytes = read(id)
         if snapshot:
             store_file(fd, id, bytes)
-        row(id, hashes[id])
+        row(id, col.at(hashes, id))
     let inputs = str.capture(mark)
     output(fd, "inputs.sha256", inputs, verify)
     output(fd, "pins.txt", summary, verify)

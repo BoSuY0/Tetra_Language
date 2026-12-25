@@ -11,8 +11,8 @@ var path_bytes: [8704]u8
 var status_word: [2]i64
 var totals: [18]i64
 // Bit 1: the path was named. Bit 2: its directory listing was read.
-var seen_path: [1048577]u8
-var trace_list: [262144]Int
+var seen_path: col.Table
+var trace_list: col.Table
 var trace_count: Int
 // A reason that makes the record unusable, or zero.
 var trace_gap: Int
@@ -115,17 +115,15 @@ func resume(pid: Int, signal: Int) -> Int
 uses io:
     return linux.syscall4(101u64, 7u64, pid as u64, 0u64, signal as u64) as Int
 
-func note_path(id: Int, bit: Int) -> Int:
-    let known = seen_path[id] as Int
+func note_path(id: Int, bit: Int) -> Int
+uses io:
+    let known = col.at(seen_path, id)
     if known & bit != 0:
         return known
     if known == 0:
-        if trace_count == 262144:
-            trace_gap = 1
-            return known
-        trace_list[trace_count] = id
+        col.put(trace_list, trace_count, id)
         trace_count += 1
-    seen_path[id] = (known | bit) as u8
+    col.put(seen_path, id, (known | bit))
     return known | bit
 
 func process_link(pid: Int, leaf: Int) -> Int
@@ -257,9 +255,10 @@ uses io:
         kill_process(pid, 9)
     return state
 
-func forget_trace() -> Int:
+func forget_trace() -> Int
+uses io:
     for i in 0..<trace_count:
-        seen_path[trace_list[i]] = 0u8
+        col.put(seen_path, col.at(trace_list, i), 0)
     trace_count = 0
     trace_gap = 0
     return 0
