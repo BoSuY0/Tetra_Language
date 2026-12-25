@@ -85,6 +85,11 @@ var name: [64]Int
 var kept: [64]Int
 var names: Int
 var cases: Int
+// Only every `shares`-th case runs, starting with case `share`.
+var share: Int
+var shares: Int
+var listed: Int
+var outside: Bool
 var checks: Int
 var failures: Int
 var label: Int
@@ -727,6 +732,14 @@ uses io, link:
         return 0
     let kind = w.view_byte(v, 0)
     t.require(v.len == 1 || w.view_byte(v, 1) == 32, "malformed obligation row")
+    if kind == 61:
+        outside = shares > 1 && listed % shares != share
+        listed += 1
+        if outside:
+            save()
+            settle()
+    if outside:
+        return 0
     var rest = paths.slice(v, 1, v.len)
     if v.len > 1:
         rest = paths.slice(v, 2, v.len)
@@ -1167,6 +1180,18 @@ uses io:
     given_value[givens] = s.intern(paths.slice(v, i + 1, v.len))
     givens += 1
     return givens
+
+// Run only part `part` of `parts`, counted from one. Every case belongs to exactly one part.
+pub func divide(part: Int, parts: Int) -> Int
+uses io:
+    t.require(parts > 0 && part > 0 && part <= parts, "invalid part of a book")
+    share = part - 1
+    shares = parts
+    return shares
+
+// All cases of the book, also those of other parts.
+pub func count_listed() -> Int:
+    return listed
 
 pub func count_cases() -> Int:
     return cases

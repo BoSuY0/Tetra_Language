@@ -1,0 +1,75 @@
+module main
+
+// What earlier runs say about the tests of the table.
+
+// Runs that are read, the newest ones first.
+const PAST: Int = 300
+// Tests that failed lately and that a compiler change runs again.
+const SUSPECTS: Int = 30
+
+// The newest result of the test in this checkout is a failure.
+var fell: [8192]Bool
+var judged: [8192]Bool
+// The test failed in one of the runs, in any checkout.
+var suspect: [8192]Bool
+var suspects: Int
+// The longest pass in milliseconds.
+var slowest: [8192]Int
+var past_known: Bool
+
+func load_past() -> Int
+uses io:
+    if past_known:
+        return suspects
+    past_known = true
+    list_runs()
+    var i = run_count
+    while i > 0 && i > run_count - PAST:
+        i -= 1
+        let own = run_checkout(run_ids[i]) == checkout
+        var data = load(run_file(run_ids[i], "results"))
+        let all = w.view(data, 0, loaded)
+        var from = 0
+        while from < all.len:
+            let end = lines.end(all, from)
+            note_past(paths.slice(all, from, end), own)
+            from = end + 1
+        w.close(data)
+    return suspects
+
+func note_past(line: w.View, own: Bool) -> Int
+uses io:
+    let good = lines.prefix(line, "pass\t")
+    if !good && !lines.prefix(line, "fail\t"):
+        return 0
+    var i = 5
+    let row = by_name[s.intern(column(line, i))] - 1
+    if row < 0:
+        return 0
+    if good:
+        slowest[row] = most(slowest[row], parsed(column(line, i)) as Int)
+    else if !suspect[row] && suspects < SUSPECTS:
+        suspect[row] = true
+        suspects += 1
+    if own && !judged[row]:
+        judged[row] = true
+        fell[row] = !good
+    return row
+
+// Does the change touch the program or the book of this test itself?
+func own_file_changed(row: Int) -> Bool:
+    var own = programs[row]
+    if books[row] != 0:
+        own = books[row]
+    for i in 0..<touched_count:
+        if touched[i] == own:
+            return true
+    return false
+
+// Outside of complete runs a test ends early if it needs far more time than ever before.
+// The change probably made it hang, and nobody should wait for its full limit.
+func patience_for(row: Int, limit: Int) -> Int:
+    if slowest[row] == 0 || options.everything || options.keep_going || options.fault ||
+       options.repeat != 1:
+        return limit
+    return least(limit, most(30, slowest[row] / 200))

@@ -213,6 +213,10 @@ suite native_toon
 suite native_obligations
     groups native-ci
     limit 1800
+    parts 4
+    cost 50
+    arg {part}
+    arg {parts}
     pass public obligations with exact inputs, commands and observations
 
 suite native_actor_net
@@ -232,12 +236,20 @@ suite native_services
 suite native_reference
     groups native-ci
     limit 1800
+    parts 16
+    cost 50
     arg {disk}
+    arg {part}
+    arg {parts}
     pass recorded reference observations
 
 suite native_corpus
     groups native-ci
     limit 1800
+    parts 8
+    cost 50
+    arg {part}
+    arg {parts}
     pass 6093 clean, bare and project checks, 183 additional JSON cases
     pass 6093 checks and 6093 builds against reviewed outcomes
 
@@ -1241,6 +1253,13 @@ book verify_faults
     limit 300
     untraced
     arg verify={program:tools/native_verify/main.t4}
+
+book verify_search
+    groups self-check core
+    limit 300
+    untraced
+    arg verify={program:tools/native_verify/main.t4}
+    covers testdata/selfhost/shapes/pieces.txt
 
 # It needs no compiler under test: the scripts start with the checked seed.
 book bootstrap

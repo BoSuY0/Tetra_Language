@@ -1,5 +1,5 @@
-// Replay every fourth chunk of the reference books in bounded processes.
-// Usage: reference_lane COMPILER PRIVATE_DIR WORKER INDEX LANE DISK_DIR
+// Replay every LANES-th chunk of the reference books in bounded processes.
+// Usage: reference_lane COMPILER PRIVATE_DIR WORKER INDEX LANE DISK_DIR LANES
 module reference_lane
 
 import backend_tool as t
@@ -14,8 +14,8 @@ import runtime.children as children
 import runtime.files as files
 import runtime.stream as stream
 
-const LANES: Int = 4
-const CHUNK: Int = 24
+// Some tests take 20 seconds, so a small chunk spreads them over the lanes.
+const CHUNK: Int = 8
 const PATIENCE: Int = 600000
 
 var data: w.Buffer
@@ -91,15 +91,16 @@ uses io, link:
 
 func main() -> Int
 uses io, link:
-    t.open("lane", 6)
+    t.open("lane", 7)
     defer:
         t.close()
     data = w.allocate(65536)
     notes = w.allocate(1048576)
     let lane = rec.decimal(paths.leaf(t.parameter(4)))
+    let lanes = rec.decimal(paths.leaf(t.parameter(6)))
     let index = paths.read(t.parameter(3))
     let home = paths.parent(t.parameter(3))
-    t.require(lane >= 0 && lane < LANES, "replay lane range")
+    t.require(lane >= 0 && lane < lanes, "replay lane range")
     rec.open(index)
     while rec.tag() != 0:
         let book = paths.join(home, rec.take(58))
@@ -112,7 +113,7 @@ uses io, link:
             var size = CHUNK
             if size > total - first:
                 size = total - first
-            if turn % LANES == lane:
+            if turn % lanes == lane:
                 var place = t.root()
                 if special >= first && special < first + size:
                     place = t.parameter(5)

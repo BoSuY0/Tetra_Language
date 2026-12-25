@@ -20,6 +20,9 @@ var last_line: [8192]Int
 // The row that holds the shared fields of this row, or -1.
 var families: [8192]Int
 var by_name: [1048577]Int
+// `parts N` splits a suite into N tests NAME#1 to NAME#N. Part I runs every N-th entry.
+var part_of: [8192]Int
+var parts_in: [8192]Int
 // The case book of a row, or zero. Its titles are the expected records.
 var books: [8192]Int
 var family_name: [256]Int
@@ -52,6 +55,8 @@ uses io:
     labels[tests] = 0
     books[tests] = 0
     families[tests] = -1
+    part_of[tests] = 0
+    parts_in[tests] = 0
     first_line[tests] = first
     tests += 1
     return tests - 1
@@ -123,6 +128,7 @@ uses io:
             check_field(key, value, row, at)
         at = end + 1
     finish_row(row, family, data.len)
+    expand_parts()
     return expand_sources()
 
 func check_field(key: Int, value: Int, row: Int, at: Int) -> Int
@@ -145,7 +151,7 @@ uses io:
         programs[row] = value
         return 0
     if s.is(key, "limit") || s.is(key, "cost") || s.is(key, "exit") ||
-       s.is(key, "writes"):
+       s.is(key, "writes") || s.is(key, "parts"):
         if natural(value) < 0:
             return row_error("expected a number", at)
         return 0
@@ -239,6 +245,33 @@ uses io:
     if id == 0:
         return other
     return natural(id)
+
+// The row itself is only a container. Its name still selects all parts.
+func expand_parts() -> Int
+uses io:
+    let rows = tests
+    for row in 0..<rows:
+        let count = field_number(row, "parts", 0)
+        if count == 0:
+            continue
+        if kinds[row] == SOURCE || count < 2 || count > 64:
+            refuse("a suite, book or command has 2 to 64 parts", names[row])
+        by_name[names[row]] = 0
+        for k in 0..<count:
+            let i = add_test(kinds[row], part_name(names[row], k + 1), first_line[row], 0)
+            programs[i] = programs[row]
+            books[i] = books[row]
+            labels[i] = names[row]
+            last_line[i] = last_line[row]
+            families[i] = families[row]
+            part_of[i] = k + 1
+            parts_in[i] = count
+        kinds[row] = 0
+    return tests
+
+func part_name(name: Int, part: Int) -> Int
+uses io:
+    return s.join(name, "#", decimal(part as i64))
 
 // One test per named declaration. The ID is FILE#NAME.
 func expand_sources() -> Int

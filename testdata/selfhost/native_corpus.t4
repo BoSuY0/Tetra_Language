@@ -1,8 +1,10 @@
 // Replay the pinned cutover entries. Never execute a product of a captured literal.
 // Neither the corpus nor its expected answers come from the compiler under test.
+// Usage: native_corpus COMPILER PRIVATE_DIR PART PARTS. Part I runs every PARTS-th entry.
 module native_corpus
 
 import backend_tool as t
+import case_records as rec
 import driver.content as content
 import driver.document as json
 import driver.paths as paths
@@ -408,7 +410,10 @@ uses io, link:
 
 func main() -> Int
 uses io, link:
-    t.open("corpus", 2)
+    t.open("corpus", 4)
+    let part = rec.decimal(paths.leaf(t.parameter(2)))
+    let parts = rec.decimal(paths.leaf(t.parameter(3)))
+    t.require(part > 0 && part <= parts, "invalid part of the corpus")
     load_ledger()
     var doc = corpus()
     input = w.allocate(2097152)
@@ -419,6 +424,8 @@ uses io, link:
     var literals = 0
     var skipped = 0
     var structured = 0
+    var ran = 0
+    // Every part walks over all entries, so it can check the totals.
     for row in 0..<ROWS:
         let key = s.intern(json.string(doc, at))
         let obj = at + 1
@@ -427,6 +434,16 @@ uses io, link:
             skipped += 1
             at = json.token(doc, obj).next
             continue
+        let text_pair = source >= 0 && t.occurrences(fields.required(doc, obj, "path"),
+            "cli/internal/cmd/check_diagnostics_") == 1
+        if source >= 0:
+            literals += 1
+        if text_pair:
+            structured += 1
+        if row % parts != part - 1:
+            at = json.token(doc, obj).next
+            continue
+        ran += 1
         let dir = paths.join(t.root(), t.numeric(row))
         files.close(paths.directories(dir, true))
         var src = key
@@ -435,18 +452,15 @@ uses io, link:
             t.require(n > 0, "cannot decode literal")
             src = paths.join(dir, module_path(n))
             paths.install(src, -1, w.view(input, 0, n))
-            literals += 1
         else:
             t.require(paths.kind(src) != 0, "missing repository fixture")
         invoke(row, src, dir, key, 0)
-        if source >= 0:
-            let path = fields.required(doc, obj, "path")
-            if t.occurrences(path, "cli/internal/cmd/check_diagnostics_") == 1:
-                structured += diagnostic_pair(src, dir, table[row * 2])
+        if text_pair:
+            diagnostic_pair(src, dir, table[row * 2])
         invoke(row, src, dir, key, 1)
         at = json.token(doc, obj).next
     t.require(at == doc.count && literals == 5234 && skipped == GONE &&
-        accepted + refused == (ROWS - GONE) * 2,
+        accepted + refused == ran * 2 && ran >= (ROWS - GONE) / parts - GONE,
         "incomplete replay")
     t.require(structured == 183, "incomplete structured diagnostic replay")
     t.log("structured pairs", structured)

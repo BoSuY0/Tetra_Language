@@ -1,0 +1,783 @@
+module main
+
+// Search for unknown memory errors with random programs. The front process hands out jobs:
+// first it repeats the failures that it kept, then it makes new failures smaller, and
+// otherwise it tries new programs.
+const RETRY: Int = 1
+const REDUCE: Int = 2
+const BATCH: Int = 3
+// One failure must not use up the time of the others.
+const REDUCE_SECONDS: Int = 20
+const FAILURES: Int = 4096
+
+var search_seed: Int
+var search_case: Int = -1
+var search_cases: Int
+var search_kinds: Int
+var search_failures: Int = 3
+var search_levels: [3]Int
+var level_count: Int
+var show_refused: Bool
+var search_frame: Int
+var kept_dir: Int
+var kept_path: [4096]Int
+var kept_count: Int
+var fail_case: [4096]Int
+var fail_fault: [4096]Int
+var fail_level: [4096]Int
+var fail_state: [4096]Int
+var fail_count: Int
+var job_role: [64]Int
+var job_value: [64]Int
+var found_shape: [4096]Int
+var found_more: [4096]Int
+var found_count: Int
+var tried_count: Int
+var refused_count: Int
+var next_batch: Int
+var next_kept: Int
+var dropped_kept: Int
+var unclear_kept: Int
+// Programs that grew beside others, but not alone. The heap settles later in such a run.
+var settled_count: Int
+var refusal_text: [4096]Int
+var refusal_name: [4096]Int
+var refusal_count: [4096]Int
+var refusals: Int
+var seen_kind: [256]Int
+var kind_tried: [256]Int
+var kind_refused: [256]Int
+var seen_kinds: Int
+
+func search_usage(detail: Int) -> Int
+uses io:
+    return refuse("usage: search memory [seed=N]; help names the other words", detail)
+
+func own_path(id: Int) -> Int
+uses io:
+    let path = paths.absolute(id)
+    if !exists(path):
+        refuse("no such compiler", id)
+    return path
+
+func read_search() -> Int
+uses io:
+    if selector_count == 0 || !s.is(selectors[0], "memory"):
+        search_usage(0)
+    for i in 1..<selector_count:
+        let id = selectors[i]
+        if starts(id, "seed="):
+            search_seed = number_option(id, 5, 1, 1000000000)
+        else if starts(id, "cases="):
+            search_cases = number_option(id, 6, 1, 1000000000)
+        else if starts(id, "case="):
+            search_case = number_option(id, 5, 0, 1000000000)
+        else if starts(id, "failures="):
+            search_failures = number_option(id, 9, 1, 1000)
+        else if starts(id, "kinds="):
+            search_kinds = rest(id, 6)
+        else if starts(id, "compiler="):
+            compiler = own_path(rest(id, 9))
+        else if starts(id, "checking="):
+            checker = own_path(rest(id, 9))
+        else if s.is(id, "refused"):
+            show_refused = true
+        else if (s.is(id, "-O0") || s.is(id, "-O2") || s.is(id, "-O3")) && level_count < 3:
+            search_levels[level_count] = id
+            level_count += 1
+        else:
+            search_usage(id)
+    if search_case >= 0 && search_seed == 0:
+        refuse("case=N needs the seed=N of its search", 0)
+    if search_seed == 0:
+        // Every search without a seed tries other programs. The answer names the seed.
+        search_seed = (clock.now() / 1000000i64 % 899999999i64) as Int + 100000000
+    if level_count == 0:
+        search_levels[0] = lit("-O0")
+        search_levels[1] = lit("-O2")
+        search_levels[2] = lit("-O3")
+        level_count = 3
+    return level_count
+
+func case_key(text: borrow String, n: Int) -> Int
+uses io:
+    return s.join(numbered(text, search_seed, "/"), "", decimal(n as i64))
+
+// Programs of one batch have the same kind of value. The levels take turns: most errors
+// show at every level, so another program is worth more than another level.
+func open_batch(b: Int) -> Int
+uses io:
+    program_kind = draw_kind(case_key("kind ", b), search_kinds)
+    if !set_kind(program_kind):
+        refuse("unknown kind of value", program_kind)
+    tale_level = search_levels[b % level_count]
+    return build_units(search_frame)
+
+func case_story(n: Int) -> Int
+uses io:
+    return draw_story(case_key("case ", n))
+
+// ----- Jobs -----
+
+func run_job(role: Int, value: Int) -> Int
+uses io:
+    let begin = clock.now()
+    let at = bin.pos()
+    if role == RETRY:
+        take_slot(false, begin, 5000)
+        retry_kept(kept_path[value])
+        bin.rewind(at)
+    else if role == REDUCE:
+        let n = fail_case[value]
+        open_batch(n / TALES)
+        tale_level = fail_level[value]
+        tale = case_story(n)
+        keep_header = s.join(decimal(search_seed as i64), "\t", decimal(n as i64))
+        wanted_fault = fail_fault[value]
+        tale_strict = starts(wanted_fault, "the checking heap")
+        take_slot(false, begin, 5000)
+        reduce_until = least_time(deadline, clock.now() + REDUCE_SECONDS as i64 * 1000000000i64)
+        if search_case >= 0:
+            // Nothing else waits for the time.
+            reduce_until = deadline
+        if !reduce_tale(search_frame):
+            bin.raw("vanished\n")
+    else:
+        try_batch(value, begin)
+    publish(cat(job_home, ".res"), bin.tail(at))
+    return bin.rewind(at)
+
+func least_time(a: i64, b: i64) -> i64:
+    if a < b:
+        return a
+    return b
+
+func batch_end(b: Int) -> Int:
+    if search_case >= 0:
+        return search_case + 1
+    let end = (b + 1) * TALES
+    if search_cases != 0 && end > search_cases:
+        return search_cases
+    return end
+
+func batch_start(b: Int) -> Int:
+    // One named case has a batch of its own for each level.
+    if search_case >= 0:
+        return search_case
+    return b * TALES
+
+func level_of(b: Int) -> Int:
+    return search_levels[b % level_count]
+
+func try_batch(b: Int, begin: i64) -> Int
+uses io:
+    let first = batch_start(b)
+    open_batch(first / TALES)
+    tale_level = level_of(b)
+    begin_tales()
+    for n in first..<batch_end(b):
+        add_tale(case_story(n))
+    take_slot(false, begin, 5000)
+    examine_tales(compiler, tale_level, false)
+    examine_strictly(tale_level)
+    s.emit(program_kind)
+    bin.byte0(10)
+    for k in 0..<tale_count:
+        if tale_fault[k] != 0:
+            bin.number(first + k)
+            tab()
+            s.emit(tale_fault[k])
+            tab()
+            s.emit(tale_note[k])
+            bin.byte0(10)
+    return tale_count
+
+// Read a kept file: a comment with facts, the frame, the marker, the helpers, the program.
+func load_kept(path: Int) -> Bool
+uses io:
+    let text = paths.read(path)
+    let v = s.text(text)
+    let end = lines.end(v, 0)
+    if end < 3 || !lines.prefix(v, "// "):
+        return false
+    let head = paths.slice(v, 3, end)
+    var at = 0
+    wanted_fault = s.intern(column(head, at))
+    tale_said = s.intern(column(head, at))
+    failing_levels = s.intern(column(head, at))
+    program_kind = s.intern(column(head, at))
+    let seed0 = s.intern(column(head, at))
+    keep_header = s.join(seed0, "\t", s.intern(column(head, at)))
+    column(head, at)
+    search_kinds = s.intern(column(head, at))
+    let marker = find(v, w.text_view(MARKER), end)
+    var first = find(v, w.text_view("\nfunc s0"), end)
+    let last = find(v, w.text_view("\nfunc main()"), end)
+    if marker < 0 || first < 0 || last < first:
+        return false
+    chain_length = 0
+    forget_units()
+    add_units(s.intern(paths.slice(v, end, marker)), false)
+    add_units(s.intern(paths.slice(v, marker + MARKER.len, first + 1)), true)
+    link_units()
+    let mark = bin.pos()
+    first += 1
+    while first < last:
+        if lines.prefix(paths.slice(v, first, last), "s0") && !word_byte(v, first - 1):
+            bin.raw("$S")
+            first += 2
+        else:
+            bin.byte0(w.view_byte(v, first))
+            first += 1
+    tale = s.capture(mark)
+    var i = 0
+    tale_level = word(s.text(failing_levels), i)
+    tale_strict = starts(wanted_fault, "the checking heap")
+    return true
+
+// Does a kept program still fail? The smallest one alone may pass after half a repair, so
+// the original has to pass too. If only that one fails, make it smaller again.
+func retry_kept(path: Int) -> Int
+uses io:
+    let whole = cat(path, ".whole")
+    if !load_kept(path):
+        return leave_word("unclear")
+    if tale_strict && checker == 0:
+        return leave_word("unclear")
+    index_lines()
+    let refused1 = retry_loaded()
+    if tale_fault[0] != 0 && !refused1:
+        if tale_fault[0] == wanted_fault:
+            return leave_word("fails")
+        wanted_fault = tale_fault[0]
+        tale_said = tale_note[0]
+        keep_progress()
+        publish(cat(job_home, ".whole"), s.text(paths.read(whole)))
+        return leave_word("changed")
+    if !exists(whole) || !load_kept(whole):
+        return leave_word("unclear")
+    index_lines()
+    let refused2 = retry_loaded()
+    if tale_fault[0] == 0 && !refused1:
+        return leave_word("passes")
+    if refused2 || tale_fault[0] == 0:
+        return leave_word("unclear")
+    wanted_fault = tale_fault[0]
+    reduce_until = least_time(deadline, clock.now() + REDUCE_SECONDS as i64 * 1000000000i64)
+    reduce_tale(0)
+    return leave_word("changed")
+
+func retry_loaded() -> Bool
+uses io:
+    begin_tales()
+    add_tale(tale)
+    examine_same()
+    return tale_fault[0] == fault_refused
+
+func leave_word(text: borrow String) -> Int
+uses io:
+    return create_file(cat(job_home, ".word"), w.text_view(text))
+
+func start_search_job(role: Int, value: Int) -> Int
+uses io:
+    var k = 0
+    while worker_pid[k] != 0:
+        k += 1
+    job_role[k] = role
+    job_value[k] = value
+    let home = s.join(scratch, "/", decimal(k as i64))
+    for tail in 0..<4:
+        var path = cat(home, ".res")
+        if tail == 1:
+            path = cat(home, ".small")
+        if tail == 2:
+            path = cat(home, ".whole")
+        if tail == 3:
+            path = cat(home, ".word")
+        unlink_at(-100, path, false)
+    let parent = linux.syscall0(39u64)
+    let pid = fork()
+    if pid == 0:
+        linux.syscall0(112u64)
+        linux.syscall5(157u64, 1u64, 9u64, 0u64, 0u64, 0u64)
+        if linux.syscall0(110u64) != parent:
+            linux.syscall1(231u64, 1u64)
+        subreaper()
+        job_home = home
+        make_private(home)
+        run_job(role, value)
+        linux.syscall1(231u64, 0u64)
+    worker_pid[k] = pid
+    return k
+
+// Kept failures come first, then failures without a reduction, then new programs. Among the
+// failures one that differs from all others goes first.
+func start_next() -> Bool
+uses io:
+    if next_kept < kept_count:
+        next_kept += 1
+        start_search_job(RETRY, next_kept - 1)
+        return true
+    var best = -1
+    for i in 0..<fail_count:
+        if fail_state[i] != 0:
+            continue
+        var fresh0 = true
+        for k in 0..<i:
+            if fail_state[k] != 0 && fail_fault[k] == fail_fault[i]:
+                fresh0 = false
+        if fresh0 || best < 0:
+            best = i
+        if fresh0:
+            break
+    if best >= 0:
+        fail_state[best] = 1
+        start_search_job(REDUCE, best)
+        return true
+    if search_case >= 0 && next_batch >= level_count:
+        return false
+    if search_cases != 0 && next_batch * TALES >= search_cases:
+        return false
+    next_batch += 1
+    start_search_job(BATCH, next_batch - 1)
+    return true
+
+// Messages that differ only in quoted names and numbers count together.
+func refusal_sort(note: Int) -> Int
+uses io:
+    let v = s.text(note)
+    let mark = bin.pos()
+    var quoted = false
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i)
+        if c == 124:
+            break
+        if c == 39:
+            quoted = !quoted
+        else if !quoted:
+            bin.byte0(c)
+    return s.capture(mark)
+
+func note_refusal(note: Int) -> Int
+uses io:
+    let sort = refusal_sort(note)
+    for i in 0..<refusals:
+        if refusal_name[i] == sort:
+            refusal_count[i] += 1
+            return i
+    if refusals == FAILURES:
+        return 0
+    refusal_text[refusals] = note
+    refusal_name[refusals] = sort
+    refusal_count[refusals] = 1
+    refusals += 1
+    return refusals
+
+func take_batch(k: Int, b: Int) -> Int
+uses io:
+    let v = s.text(paths.bounded(cat(s.join(scratch, "/", decimal(k as i64)), ".res"), 1048576))
+    let count = batch_end(b) - batch_start(b)
+    let refused_then = refused_count
+    tried_count += count
+    // The first line names the kind.
+    var at = least(lines.end(v, 0) + 1, v.len)
+    while at < v.len:
+        let end = lines.end(v, at)
+        let line = paths.slice(v, at, end)
+        at = end + 1
+        var i = 0
+        let n = parsed(column(line, i)) as Int
+        let fault = s.intern(column(line, i))
+        let note = s.intern(column(line, i))
+        if fault == fault_refused:
+            refused_count += 1
+            if show_refused:
+                note_refusal(s.join(note, " | case ", decimal(n as i64)))
+        else if fail_count < FAILURES:
+            fail_case[fail_count] = n
+            fail_fault[fail_count] = fault
+            fail_level[fail_count] = level_of(b)
+            fail_state[fail_count] = 0
+            fail_count += 1
+    if show_refused:
+        note_kind(s.intern(paths.slice(v, 0, lines.end(v, 0))), count, refused_count - refused_then)
+    return fail_count
+
+func note_kind(kind: Int, count: Int, lost: Int) -> Int:
+    var i = 0
+    while i < seen_kinds && seen_kind[i] != kind:
+        i += 1
+    if i == 256:
+        return i
+    if i == seen_kinds:
+        seen_kinds += 1
+        seen_kind[i] = kind
+        kind_tried[i] = 0
+        kind_refused[i] = 0
+    kind_tried[i] += count
+    kind_refused[i] += lost
+    return i
+
+// ----- Failures -----
+
+// Lines of a file from the program marker to the main function.
+func put_program(text: Int) -> Int
+uses io:
+    let v = s.text(text)
+    var at = find(v, w.text_view(MARKER), 0)
+    if at < 0:
+        return 0
+    at += MARKER.len
+    let end = find(v, w.text_view("\nfunc main()"), at)
+    var blank = false
+    while at < end:
+        let stop = lines.end(v, at)
+        if stop > at:
+            if blank:
+                bin.raw("  |\n")
+            bin.raw("  |   ")
+            bin.append(paths.slice(v, at, stop))
+            bin.byte0(10)
+        blank = stop == at
+        at = stop + 1
+    return 0
+
+func show_failure(path: Int, kept: Bool) -> Int
+uses io:
+    let text = paths.read(path)
+    let v = s.text(text)
+    let head = paths.slice(v, 3, lines.end(v, 0))
+    var at = 0
+    let mark = bin.pos()
+    bin.raw("FAIL    ")
+    bin.append(column(head, at))
+    let said = column(head, at)
+    if said.len > 0:
+        bin.raw(": ")
+        bin.append(lines.trim(said))
+    if kept:
+        bin.raw("  (kept from an earlier search)")
+    let levels = column(head, at)
+    bin.raw("\n  | $T is a ")
+    bin.append(column(head, at))
+    bin.raw("; it fails with ")
+    bin.append(levels)
+    bin.raw("\n  | ")
+    s.emit(path)
+    bin.raw("\n  | scripts/dev/verify search memory seed=")
+    bin.append(column(head, at))
+    bin.raw(" case=")
+    bin.append(column(head, at))
+    bin.byte0(32)
+    var first = 0
+    s.emit(word(levels, first))
+    column(head, at)
+    let drawn = column(head, at)
+    if drawn.len > 0:
+        bin.raw(" kinds=")
+        bin.append(drawn)
+    for i in 1..<selector_count:
+        if starts(selectors[i], "compiler=") || starts(selectors[i], "checking="):
+            bin.byte0(32)
+            s.emit(selectors[i])
+    bin.byte0(10)
+    put_program(text)
+    return flush(1, mark)
+
+func shape_of(path: Int) -> Int
+uses io:
+    let v = s.text(paths.read(path))
+    var at = 0
+    let head = paths.slice(v, 3, lines.end(v, 0))
+    for n in 0..<6:
+        column(head, at)
+    return s.intern(column(head, at))
+
+func kept_file(shape: Int) -> Int
+uses io:
+    return s.join(kept_dir, "/", cat(shape, ".t4"))
+
+// Report a failure unless an equal one is known. Keep both files for the next search.
+func add_failure(home: Int, kept: Bool) -> Bool
+uses io:
+    let small = cat(home, ".small")
+    if !exists(small):
+        return false
+    let shape = shape_of(small)
+    for i in 0..<found_count:
+        if found_shape[i] == shape:
+            found_more[i] += 1
+            return false
+    found_shape[found_count] = shape
+    found_more[found_count] = 0
+    found_count += 1
+    let place = kept_file(shape)
+    let whole = cat(home, ".whole")
+    files.close(folder(kept_dir))
+    if exists(whole):
+        publish(cat(place, ".whole"), s.text(paths.read(whole)))
+    publish(place, s.text(paths.read(small)))
+    show_failure(place, kept)
+    return true
+
+func take_reduction(k: Int, value: Int) -> Int
+uses io:
+    fail_state[value] = 2
+    let home = s.join(scratch, "/", decimal(k as i64))
+    if exists(cat(home, ".small")):
+        add_failure(home, false)
+        return 0
+    // The reducer saw it pass. Growth is then no failure, but a crash needs a look.
+    if s.is(fail_fault[value], "memory grows"):
+        settled_count += 1
+    let at = bin.pos()
+    bin.raw("unclear  case=")
+    bin.number(fail_case[value])
+    bin.raw(" failed once and then passed alone: ")
+    s.emit(fail_fault[value])
+    bin.byte0(10)
+    return flush(1, at)
+
+func take_retry(k: Int, value: Int) -> Int
+uses io:
+    let home = s.join(scratch, "/", decimal(k as i64))
+    let path = kept_path[value]
+    let word0 = paths.bounded(cat(home, ".word"), 64)
+    if s.is(word0, "passes"):
+        unlink_at(-100, path, false)
+        unlink_at(-100, cat(path, ".whole"), false)
+        dropped_kept += 1
+        let at = bin.pos()
+        bin.raw("passes  a kept failure; it leaves the list: ")
+        s.emit(path)
+        bin.byte0(10)
+        return flush(1, at)
+    if s.is(word0, "fails"):
+        let shape = shape_of(path)
+        for i in 0..<found_count:
+            if found_shape[i] == shape:
+                return 0
+        found_shape[found_count] = shape
+        found_count += 1
+        return show_failure(path, true)
+    if s.is(word0, "changed"):
+        // It fails in another way, or the smallest program is another one now.
+        unlink_at(-100, path, false)
+        unlink_at(-100, cat(path, ".whole"), false)
+        add_failure(home, true)
+        return 0
+    unclear_kept += 1
+    return 0
+
+func list_kept() -> Int
+uses io:
+    kept_count = 0
+    let dir = files.directory(-100, s.text(kept_dir), false)
+    if dir < 0:
+        return 0
+    entries.start(0)
+    while entries.advance(dir, 0) && kept_count < FAILURES:
+        let name = s.intern(entries.name(0))
+        if ends(name, ".t4"):
+            kept_path[kept_count] = s.join(kept_dir, "/", name)
+            kept_count += 1
+    files.close(dir)
+    return kept_count
+
+// ----- The front process -----
+
+func search_ended(k: Int) -> Int
+uses io:
+    let value = job_value[k]
+    if job_role[k] == BATCH:
+        return take_batch(k, value)
+    if job_role[k] == RETRY:
+        return take_retry(k, value)
+    return take_reduction(k, value)
+
+// The time is over or enough failures are known. Reductions have left their best result.
+func stop_search() -> Int
+uses io:
+    stop_children()
+    for k in 0..<options.jobs:
+        if worker_pid[k] != 0:
+            worker_pid[k] = 0
+            if job_role[k] == REDUCE && found_count < search_failures:
+                take_reduction(k, job_value[k])
+    return found_count
+
+func run_search(signals: Int) -> Bool
+uses io:
+    while true:
+        var started = true
+        while started && busy() < options.jobs && found_count < search_failures:
+            if busy() != 0 && available_mib() < 2048:
+                break
+            started = start_next()
+        if busy() == 0:
+            return true
+        if found_count >= search_failures || clock.now() > deadline:
+            let whole = found_count >= search_failures
+            stop_search()
+            return whole
+        let done = ended_worker()
+        if done >= 0:
+            search_ended(done)
+        if done != -2:
+            continue
+        let left = ((deadline - clock.now()) / 1000000i64) as Int + 1
+        ready(signals, -1, -1, most(1, least(left, 1000)))
+        var signal = 17
+        while signal == 17:
+            signal = next_signal(signals)
+        if signal != 0:
+            stop_children()
+            release_memory()
+            linux.syscall1(231u64, 2u64)
+    return true
+
+// Does the compiler know the option for a heap that stops at a second release?
+func find_checker() -> Int
+uses io:
+    if checker != 0:
+        return checker
+    job_home = scratch
+    create_file(cat(scratch, "/p.t4"), w.text_view("func main() -> Int:\n    return 0\n"))
+    begin_command()
+    arg(compiler)
+    option("build")
+    option("--checking-heap")
+    option("-o")
+    option("p")
+    option("p.t4")
+    env("PATH", 0)
+    let log = cat(scratch, "/build")
+    if finish(start(scratch, lit("/dev/null"), log, cat(log, ".err")), BUILD_LIMIT, 0) == 0:
+        checker = compiler
+        checker_option = lit("--checking-heap")
+    return checker
+
+func search_answer(begin: i64, complete: Bool) -> Int
+uses io:
+    let at = bin.pos()
+    if show_refused:
+        for n in 0..<refusals:
+            var top = 0
+            for i in 1..<refusals:
+                if refusal_count[i] > refusal_count[top]:
+                    top = i
+            bin.raw("refused ")
+            bin.number(refusal_count[top])
+            bin.raw("  ")
+            s.emit(refusal_text[top])
+            bin.byte0(10)
+            refusal_count[top] = 0
+        for i in 0..<seen_kinds:
+            bin.raw("refused ")
+            bin.number(kind_refused[i])
+            bin.raw(" of ")
+            bin.number(kind_tried[i])
+            bin.raw("  ")
+            s.emit(seen_kind[i])
+            bin.byte0(10)
+    var open = 0
+    for i in 0..<fail_count:
+        if fail_state[i] != 2:
+            open += 1
+    var equal = 0
+    for i in 0..<found_count:
+        equal += found_more[i]
+    let spent = most(1, elapsed(begin))
+    bin.raw("search memory: ")
+    if found_count == 0:
+        bin.raw("no failure")
+    else:
+        bin.number(found_count)
+        bin.raw(" different failure(s)")
+    if equal > 0:
+        bin.raw(" and ")
+        bin.number(equal)
+        bin.raw(" equal to them")
+    if open > 0:
+        bin.raw(", ")
+        bin.number(open)
+        bin.raw(" more failing programs without a reduction")
+    bin.raw("; ")
+    bin.number(tried_count)
+    bin.raw(" programs tried in ")
+    milliseconds(spent)
+    bin.raw(", ")
+    bin.number(refused_count)
+    bin.raw(" refused by the compiler, seed ")
+    bin.number(search_seed)
+    bin.byte0(10)
+    if found_count >= search_failures:
+        bin.raw("stopped early; failures=N asks for more than ")
+        bin.number(search_failures)
+        bin.byte0(10)
+    else if !complete:
+        bin.raw("the time limit of ")
+        bin.number(options.budget)
+        bin.raw(" s ended the search; --budget=10m searches longer\n")
+    if unclear_kept > 0:
+        bin.number(unclear_kept)
+        bin.raw(" kept failure(s) cannot be tried with this compiler: ")
+        s.emit(kept_dir)
+        bin.byte0(10)
+    if checker == 0:
+        bin.raw("second releases were not checked: this compiler has no checking heap\n")
+    flush(1, at)
+    if found_count > 0 || fail_count > settled_count:
+        return 1
+    if !complete && search_cases != 0:
+        // The caller asked for a number of programs that were not all tried.
+        return 2
+    return 0
+
+func search_command() -> Int
+uses io, link:
+    let begin = clock.now()
+    if !options.budget_given:
+        options.budget = 60
+    read_search()
+    preflight()
+    let given = compiler
+    open_image()
+    fault_refused = lit("refused")
+    let place = cat(base, "/testdata/selfhost/shapes")
+    load_pieces(cat(place, "/pieces.txt"))
+    load_kinds(cat(place, "/kinds.txt"))
+    search_frame = paths.read(cat(place, "/frame.txt"))
+    if options.plan_only:
+        return show_case()
+    kept_dir = s.join(cat(root, "/kept/"), "", place_name())
+    if given != 0:
+        compiler = given
+        kept_dir = s.join(kept_dir, ".", short_hash(hash(s.text(given)), 8))
+    else if !prepare_compiler():
+        show_tail(cat(build_failure, ".err"))
+        broken("the compiler does not build", 0)
+    run_dir = scratch
+    find_checker()
+    deadline = begin + options.budget as i64 * 1000000000i64
+    if search_case < 0:
+        list_kept()
+    let hidden = worker_signals()
+    let signals = signal_file(CHILD | STOPS)
+    let complete = run_search(signals)
+    files.close(hidden)
+    release_memory()
+    return search_answer(begin, complete)
+
+// Print one program and run nothing.
+func show_case() -> Int
+uses io:
+    let n = most(0, search_case)
+    open_batch(n / TALES)
+    begin_tales()
+    add_tale(case_story(n))
+    let at = bin.pos()
+    s.emit(compose_tales(false))
+    flush(1, at)
+    release_memory()
+    return 0

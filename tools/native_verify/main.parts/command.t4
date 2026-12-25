@@ -35,6 +35,8 @@ func set_flag(id: Int) -> Bool
 uses io:
     if s.is(id, "--fail-fast"):
         options.fail_fast = true
+    else if s.is(id, "--keep-going"):
+        options.keep_going = true
     else if s.is(id, "--fresh"):
         options.fresh = true
     else if s.is(id, "--affected"):
@@ -108,6 +110,7 @@ uses io:
             options.jobs = number_option(id, 7, 1, 32)
         else if starts(id, "--budget="):
             options.budget = seconds_option(id, 9)
+            options.budget_given = true
         else if starts(id, "--repeat="):
             options.repeat = number_option(id, 9, 1, 20)
         else if starts(id, "--max-mutants="):
@@ -229,6 +232,7 @@ uses io, link:
     if picked == 0 && !options.affected:
         refuse("name at least one test, file, directory or group", 0)
     load_changes()
+    load_past()
     if options.affected:
         keep_affected()
     load_costs()
@@ -406,12 +410,17 @@ uses io, link:
         allowed = 4500
         options.budget = allowed
     deadline = begin + allowed as i64 * 1000000000i64
+    began = clock.now()
+    mark_urgent()
     run_jobs(signals)
+    var open = lit("not finished")
+    if stopping != INCOMPLETE && tally[FAILED] != 0:
+        open = lit(STOPPED)
     for i in 0..<jobs:
         if job_done[i] == 0u8 || stopping != 0:
             for k in job_from[i]..<job_to[i]:
                 if verdicts[k] as Int == INCOMPLETE:
-                    finish_test(k, INCOMPLETE, 0, lit("not finished"), i)
+                    finish_test(k, INCOMPLETE, 0, open, i)
     save_costs()
     let code = conclude(begin, asked)
     if (code == 0 || options.everything && tally[FAILED] == 0) && options.mutate:
@@ -555,13 +564,16 @@ uses io:
     flush_results()
     publish(cat(run_dir, "/written"), s.text(decimal(total)))
     let code = verdict_of_run()
+    if !options.jsonl:
+        show_reasons()
+        show_unfinished()
     summary(run_name, elapsed(begin))
     if code == 0 && options.drop_pass && new_image:
         unlink_at(-100, image_file(image_digest), false)
     if options.everything:
         close_campaign(code)
         learn_misses()
-    if !options.jsonl:
+    if !options.jsonl && code != 1:
         report_unchecked()
     return finish_run(code)
 

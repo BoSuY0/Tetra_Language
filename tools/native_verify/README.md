@@ -12,8 +12,9 @@ bash scripts/dev/verify run lib/core/json            # all tests of a file or di
 bash scripts/dev/verify show last --failures         # the complete output of the failures
 ```
 
-A run prints one line per test, then the count, the time, what it wrote to the disk and the changed
-files that no test of the run reached. A failure appears at once with the end of its output. The
+A run prints one line per test, then the reasons of the first three failures, the
+count, the time, what it wrote to the disk and, after a pass, the changed files that no test of the
+run reached. A failure appears at once with the end of its output. The
 complete logs stay on disk. A test is skipped only if a recorded pass has equal inputs, and the
 answer says so.
 
@@ -33,9 +34,14 @@ answer says so.
   `group:NAME`. An unknown name is refused with the nearest names. `--plan` shows the
   selection and its estimated time. If the estimate exceeds `--budget` (120 s), the run does not
   start. The budget is also the time limit of the run.
+- After the first failure a run goes on for ten seconds, or for a quarter of its time until then
+  if that is longer. In this time it starts only tests that should end within it. Then it stops,
+  names the tests without a result and exits with 1. `--keep-going` runs all tests, and
+  `--fail-fast` stops at once. Complete runs and runs with `--repeat` always try every test.
 - `--affected` compares the checkout with the last commit, or with `--base=REF`. It chooses tests
   whose last pass read a changed file, tests that import it, and tests with recorded coverage of
-  a changed compiler module. A changed compiler module without records selects `group:quick`.
+  a changed compiler module. A changed compiler module without records selects `group:quick`
+  and up to 30 tests that failed lately.
   `--commit=REF` tests the files of a commit instead of the checkout.
 - `--fresh` uses no earlier pass and joins no equal run. `--repeat=N` needs N passes in a row.
 - `--own PATH` takes the last green image and replaces only the named paths. Use it when somebody
@@ -58,6 +64,7 @@ answer says so.
   `run --mutate` tries faults in the changed lines after a pass.
 - `property PROGRAM [seed=N] [cases=N]` draws lists of integers for a program that exits with 0
   or 1. It shrinks the first failing list.
+- `search memory` tries random programs for one minute. See [below](#search-for-memory-errors).
 - `restamp --plan` lists stale library indexes, pins and seed digests. It changes nothing.
 - `list --check` fails for a test file without a row and for a row without a file.
   `list --base=REF` shows rows that were added, removed or changed since a commit.
@@ -77,6 +84,42 @@ only a cold run in which every test ran.
 `--tier` is `light`, `normal`, `deep` or `exact`. A row above the chosen tier runs only by name.
 The default is `light`. `--release` refuses a run that left out a row of a higher tier. The present
 table has no such row.
+
+### Search for memory errors
+
+```sh
+bash scripts/dev/verify search memory                 # one minute, new programs every time
+bash scripts/dev/verify search memory --budget=10m    # the long search at the end of the work
+```
+
+The command draws programs from the pieces in
+[pieces.txt](../../testdata/selfhost/shapes/pieces.txt), builds them with the compiler of the
+checkout and runs them. It finds memory that grows steadily, crashes, programs and compilers that
+do not end, wrong values, and with a checking heap also a second release. The pieces contain no
+operation that may fail by definition, so every trap is an error of the compiler.
+
+- A failure is printed as the smallest program that still fails, with its seed and the command that
+  repeats it. The search ends after 3 different failures; `failures=N` changes that. Failures whose
+  smallest programs differ only in names and numbers count once.
+- Failures stay in `kept/` of the store. The next search tries them first and drops one only after
+  both its smallest and its original program passed.
+- `seed=N` gives the same programs again, as long as the pieces stay the same. `case=N` takes one
+  of them, and `--plan` prints it without a run. `cases=N` limits the number of programs.
+- `kinds=slice.text,bytes` chooses the owned values; the names stand in
+  [kinds.txt](../../testdata/selfhost/shapes/kinds.txt). `-O0`, `-O2` and `-O3` choose levels.
+- `compiler=PATH` takes another compiler. `refused` lists why the compiler refused programs, which
+  helps after a change of the pieces.
+- A normal heap does not notice every second release. If the compiler accepts the hidden option
+  `build --checking-heap`, the search also runs each program with that heap. `checking=PATH` names
+  another compiler whose heap always checks. Without both, the answer says that this check is
+  missing.
+
+A line `unclear` names a program that failed among others and then passed alone. Growth of this
+kind is no failure; a crash or a wrong value is.
+
+It exits with 0 without a failure, with 1 after a failure, and with 2 if `cases=N` programs did not
+fit into the time. To cover another feature of the language, add a piece: the head of `pieces.txt`
+describes the format. The search uses the same slots as the tests of all checkouts.
 
 ## The table of tests
 
@@ -120,9 +163,15 @@ and private temporary directories, never a display.
 | `forbidden REASON` | never run here, for example because it publishes |
 | `live` | run in the checkout itself; never a proof |
 | `bare` | a command that needs no compiler |
+| `parts N` | run as N tests at the same time, see below |
 | `untraced`, `always`, `keep` | do not record reads, never skip, keep the private directory |
 | `covers` | files that belong to the test although nothing imports them |
 | `link`, `opt`, `outside` | libraries, build flags, and a compiler path outside the copy |
+
+`parts N` splits a suite, book or command into the tests `NAME#1` to `NAME#N`, which run at the same
+time and have their own proofs. `NAME` still selects all of them. A book gets `part=I/N` by itself
+and runs every N-th case. Another program takes its share from the arguments `{part}` and `{parts}`
+and must check that all parts together cover everything exactly once.
 
 `{tetra}`, `{seed}`, `{work}`, `{disk}`, `{checkout}`, `{home}`, `{name}` and `{program:FILE.t4}`
 stand for the compiler under test, the trusted seed, the private directory, the checkout, the home
@@ -160,10 +209,14 @@ says so first.
    inputs. An unknown answer means that the test runs. `rules.entries` enables the rules. An audit
    that finds a failure behind a proof switches that rule off until a person deletes the mark.
 4. **Run.** Every worker owns a copy with the declared inputs only. At most 8 tests run at once on
-   the machine, over all checkouts. The private directory of a test lies in memory, see below. The
-   longest test starts first. The core records which files a
-   test opened, listed or missed. A test that changes its own input does not pass. A timeout stops
-   the whole process group, and processes that a test leaves behind are stopped and reported.
+   the machine, over all checkouts. The private directory of a test lies in memory, see below. Tests
+   that failed last time in this checkout, or whose own file changed, start first. Of the rest, half
+   of the workers take the longest test and half the shortest. An `exclusive` test comes last. It
+   holds other runs back only if all running tests should end within half a minute. The core records
+   which files a test opened, listed or missed. A test that changes its own input does not pass. A
+   timeout stops the whole process group, and processes that a test leaves behind are stopped and
+   reported. A test that needs more than five times its longest pass, and at least 30 seconds, ends
+   as `incomplete`; `--keep-going` and complete runs give it its full `limit`.
 5. **Record.** Results are on disk before they are printed. Tests that end within one second share
    one write. Locks belong to the kernel, so a
    killed core leaves nothing to repair: its run is `incomplete` and never counts as a pass.
@@ -171,6 +224,7 @@ says so first.
 A failure is reported as new, known or unstable, with the run that shows it and the changed files
 that the test read. Images of the newest pass and failure of the last four users stay for `repro`,
 `--own` and `bisect`. Other images leave after 24 newer ones, or when less than 60 GiB are free.
+Runs keep their logs for 200 newer runs and their results for 600.
 
 ### Memory instead of the disk
 

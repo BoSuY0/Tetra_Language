@@ -54,7 +54,7 @@ jobs:
           bash scripts/dev/verify list --check
           # Without earlier runs the core guesses the time, so the budget is generous.
           TETRA_VERIFY_FREE_DISK_GIB=3 bash scripts/dev/verify run group:source \
-            --jobs=4 --budget=600s
+            --keep-going --jobs=4 --budget=600s
           bash scripts/ci/standalone-cli.sh ./tetra
   desktop-build:
     if: github.event_name != 'schedule'
@@ -148,7 +148,7 @@ jobs:
           # group:source is a part of group:quick. Naming both lifts the write limit of
           # group:quick, which protects the disk of a developer. A new runner always has to
           # write its first copies and programs.
-          bash scripts/dev/verify run group:source group:quick --jobs=4 --budget=2000s
+          bash scripts/dev/verify run group:source group:quick --jobs=4 --budget=2000s --keep-going
   nightly-full-linux:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
@@ -164,7 +164,7 @@ jobs:
         run: |
           bash scripts/dev/bootstrap.sh
           bash scripts/dev/verify run group:source group:quick group:core group:native-ci \
-            --fresh --jobs=4 --budget=9000s
+            --keep-going --fresh --jobs=4 --budget=9000s
   container-build-linux:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -232,7 +232,7 @@ jobs:
         shell: bash
         run: |
           bash scripts/dev/verify run group:source group:quick group:core group:native-ci \
-            --fresh --jobs=4 --budget=6000s
+            --keep-going --fresh --jobs=4 --budget=6000s
       - name: Smoke
         shell: bash
         run: |

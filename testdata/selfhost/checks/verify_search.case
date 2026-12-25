@@ -1,0 +1,210 @@
+# The search for memory errors. The script "cc" is a compiler with planted errors: it changes
+# three harmless functions of the pieces before it calls the real compiler.
+( faulty
+: cc
++ #!/usr/bin/bash
++ here=${0%/*}
++ checking=no
++ words=()
++ for word in "$@"; do
++     if [ "$word" = --checking-heap ]; then checking=yes; else words+=("$word"); fi
++ done
++ [ $checking = yes ] && [ ! -e "$here/checks" ] && exit 1
++ if [ ! -e "$here/repaired" ]; then
++     map='linux.mmap(0usize, 4096usize, 3u64, 34u64, -1i64, 0u64)'
++     /usr/bin/sed -i -e 's|uses alloc, mem|uses alloc, io, mem|' \
++         -e "s|return m - m\$|return ($map \& 0i64) as Int|" \
++         -e 's|return m \* 0$|return 1 / (m - m)|' p.t4
++ fi
++ [ $checking = yes ] && /usr/bin/sed -i 's|return m / m$|return 1 / (m - m)|' p.t4
++ exec "$(/usr/bin/cat "$here/real")" "${words[@]}"
+: pieces
++ // A few pieces that the compiler translates without an error.
++ kinds text
++
++ type Own 100 $T
++ func make_Own(k: Int) -> $T
++ uses alloc, mem:
++     return make(k)
++
++ func look_Own(x: borrow $T, m: Int) -> Int
++ uses alloc, mem:
++     return weigh(x) - want(m)
++
++ value any 1 make_{same.name}({mark})
++
++ step 20 t=any x=let:t
++     let {x.mark} = {mark}
++     let {x} = {new x}
++
++ step 20 a=old
++     stir()
++     n += look_{a.name}({a}, {a.mark})
++
++ step 10
++     if ({index}) & {1|2} == 0:
++         {block 3}
++
++ step 10 j=count
++     for {j} in 0..<3:
++         {block 2 +j}
++
++ last a=old
++     n += look_{a.name}({a}, {a.mark})
++
++ stop 1 return n
++
++ story 1 v=given:Own
++     func $S_run(v: inout $T, i: Int) -> Int
++     uses alloc, mem:
++         var n = 0
++         var vm = i
++         {steps 9}
++         {last}
++         return n
++
++     func $S(i: Int) -> Int
++     uses alloc, mem:
++         var v = make(i)
++         return $S_run(v, i)
+: planted
++
++ functions
++ func spill(m: Int) -> Int
++ uses alloc, mem:
++     return m - m
++
++ func burst(m: Int) -> Int:
++     return m * 0
++
++ step 60
++     n += spill({mark})
++
++ step 8
++     n += burst({mark})
+: twice
++
++ functions
++ func twice(m: Int) -> Int:
++     if m == 0:
++         return 1
++     return m / m
++
++ step 60
++     n += twice({mark}) - 1
+: setup.sh
++ export PATH=/usr/bin HOME=$2
++ search="$1 $2/store $2/repo search memory"
++ echo "$4" > real
++ chmod +x cc
++ mkdir -p repo/testdata/selfhost repo/tools/native_verify
++ touch repo/tools/native_verify/{tests,rules}.entries
++ cp -r $3/testdata/selfhost/shapes repo/testdata/selfhost
++ [ "$5" = all ] || cp pieces repo/testdata/selfhost/shapes/pieces.txt
++ # The program of a failure without its helpers.
++ story() { sed -n '/func s0_run/,/|   func s0(/p' "$1"; }
+)
+= a seed gives the same programs again
+. faulty
+: session
++ . ./setup.sh
++ for n in 0 5 40; do $search seed=7 case=$n --plan; done > first
++ for n in 0 5 40; do $search seed=7 case=$n --plan; done | cmp - first && echo "the same again"
++ $search seed=8 case=5 --plan > other
++ $search seed=7 case=5 --plan | cmp -s - other || echo "another seed differs"
++ $search case=5
++ echo "status $?"
+$ /usr/bin/bash session {verify} {dir} @/. {compiler} all
+> the same again
+> another seed differs
+> status 4
+= a planted leak and a planted crash are found and made small
+. faulty
+: session
++ . ./setup.sh
++ cat planted >> repo/testdata/selfhost/shapes/pieces.txt
++ $search seed=7 -O0 compiler=$PWD/cc failures=2 --budget=60s > out
++ echo "status $?"
++ grep '^FAIL' out
++ grep -c 'spill(' out
++ story out
++ again=$(sed -n '/^FAIL    mem/,$s/^  | scripts.dev.verify search memory //p' out | head -1)
++ mv store first
++ $search $again > again
++ echo "status $?"
++ grep '^FAIL' again
+$ /usr/bin/bash session {verify} {dir} @/. {compiler}
+T status 1
+T FAIL    memory grows: grows
+T FAIL    a check of the runtime stops it
+T   |       n += spill(
+T   |       n += burst(
+T status 1
+T FAIL    memory grows: grows
+- var x
+- let x
+- if (
+- for j
+= a kept failure is tried first and leaves after it passed
+. faulty
+: session
++ . ./setup.sh
++ cat planted >> repo/testdata/selfhost/shapes/pieces.txt
++ options="-O0 compiler=$PWD/cc failures=2"
++ $search seed=7 $options > out
++ ls store/kept/* | wc -l
++ $search seed=8 $options > again
++ echo "status $?"
++ grep '^FAIL\|^search' again
++ touch repaired
++ $search seed=8 $options cases=16 > repaired
++ echo "status $?"
++ sed 's/list: .*/list/' repaired
++ find store/kept -type f | wc -l
+$ /usr/bin/bash session {verify} {dir} @/. {compiler}
+T status 1
+T (kept from an earlier search)
+T search memory: 2 different failure(s); 0 programs tried in
+T status 0
+T passes  a kept failure; it leaves the list
+T search memory: no failure; 16 programs tried in
+T 0
+= the time limit holds
+. faulty
+: session
++ . ./setup.sh
++ touch repaired
++ begin=$(date +%s)
++ $search seed=7 compiler=$PWD/cc --budget=2s
++ echo "status $?"
++ $search seed=7 compiler=$PWD/cc --budget=2s cases=1000000 > out
++ echo "status $?"
++ [ $(($(date +%s) - begin)) -lt 20 ] && echo "in time"
+$ /usr/bin/bash session {verify} {dir} @/. {compiler}
+T search memory: no failure;
+T programs tried in 2.
+T the time limit of 2 s ended the search
+T second releases were not checked
+T status 0
+T status 2
+T in time
+= a compiler with a checking heap finds more
+. faulty
+: session
++ . ./setup.sh
++ cat twice >> repo/testdata/selfhost/shapes/pieces.txt
++ touch repaired
++ $search seed=7 -O0 compiler=$PWD/cc cases=32 --budget=60s | grep '^search\|^second'
++ touch checks
++ $search seed=7 -O0 compiler=$PWD/cc failures=1 --budget=60s > out
++ echo "status $?"
++ grep -c 'second releases were not' out
++ grep '^FAIL' out
++ story out
+$ /usr/bin/bash session {verify} {dir} @/. {compiler}
+T search memory: no failure; 32 programs tried
+T second releases were not checked
+T status 1
+T 0
+T FAIL    the checking heap stops it, a check of the runtime
+T n += twice(

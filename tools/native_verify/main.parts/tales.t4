@@ -1,0 +1,337 @@
+module main
+
+// Build and run several random programs as one: they share the compiler's fixed work of
+// about 60 ms, and each one more costs about 5 ms. Every program runs in a process of its own.
+const TALES: Int = 16
+// Added to the number of a program, it asks for a few repetitions without a measurement.
+const BRIEF: Int = 100
+const BUILD_LIMIT: Int = 20000
+
+var tale_text: [16]Int
+var tale_on: [16]Bool
+var tale_line: [16]Int
+// What went wrong, or zero, and what the program or the compiler said about it.
+var tale_fault: [16]Int
+var tale_note: [16]Int
+var tale_count: Int
+var job_home: Int
+// The compiler whose heap stops at a second release, or zero. It can be the usual
+// compiler with an option.
+var checker: Int
+var checker_option: Int
+var builds: Int
+var run_limit: Int = 10000
+var fault_refused: Int
+
+const MARKER: String = "// ----- The program -----\n"
+
+func here(from: Int) -> Int
+uses io:
+    let v = bin.tail(from)
+    var count = 1
+    for i in 0..<v.len:
+        if w.view_byte(v, i) == 10:
+            count += 1
+    return count
+
+func put_units(helps: Bool, from: Int) -> Int
+uses io:
+    for u in 1..<unit_count:
+        if unit_seen[u] == visit_mark && unit_helps[u] == helps:
+            unit_line[u] = here(from)
+            s.emit(unit_code[u])
+            if keyword(s.text(unit_code[u]), "import"):
+                continue
+            bin.byte0(10)
+    return 0
+
+// Write the chosen programs with exactly the declarations that they need. The checking heap
+// needs few repetitions and no measurement: its memory always grows.
+func compose_tales(strict: Bool) -> Int
+uses io:
+    visit_mark += 1
+    for k in 0..<tale_count:
+        if tale_on[k]:
+            reach_text(s.text(tale_text[k]))
+    reach_text(w.text_view("wire page line selected measure repeat note"))
+    let at = bin.pos()
+    bin.raw("module main\n\n")
+    put_units(false, at)
+    bin.raw(MARKER)
+    put_units(true, at)
+    for k in 0..<tale_count:
+        if tale_on[k]:
+            tale_line[k] = here(at)
+            put_expanded(s.text(tale_text[k]), 0, 0, 0, numbered("s", k, ""))
+            bin.byte0(10)
+    bin.raw("func main() -> Int\nuses alloc, io, mem:\n    page = wire.allocate(4096)\n")
+    bin.raw("    line = wire.allocate(4096)\n    let index = selected()\n")
+    if strict:
+        bin.raw("    var wrong = 0\n")
+    for k in 0..<tale_count:
+        if tale_on[k]:
+            bin.raw("    if index == ")
+            bin.number(k)
+            if strict:
+                bin.raw(":\n        wrong = repeat(s")
+                bin.number(k)
+                bin.raw(", 0, 64)\n")
+            else:
+                bin.raw(":\n        measure(s")
+                bin.number(k)
+                bin.raw(")\n    if index == ")
+                bin.number(k + BRIEF)
+                bin.raw(":\n        repeat(s")
+                bin.number(k)
+                bin.raw(", 0, 64)\n")
+    if strict:
+        bin.raw("    if wrong != 0:\n        note(\"wrong \", wrong)\n")
+    bin.raw("    return 0\n")
+    return s.capture(at)
+
+func build_tales(cc: Int, level: Int, strict: Bool) -> Int
+uses io:
+    let text = compose_tales(strict)
+    create_file(cat(job_home, "/p.t4"), s.text(text))
+    builds += 1
+    begin_command()
+    arg(cc)
+    option("build")
+    option("--no-incremental")
+    if strict && checker_option != 0:
+        arg(checker_option)
+    arg(level)
+    option("-o")
+    option("p")
+    option("p.t4")
+    env("PATH", 0)
+    let log = cat(job_home, "/build")
+    return finish(start(job_home, lit("/dev/null"), log, cat(log, ".err")), BUILD_LIMIT, 0)
+
+func tales_left() -> Int:
+    var count = 0
+    for k in 0..<tale_count:
+        if tale_on[k]:
+            count += 1
+    return count
+
+// The end of FILE:LINE:COLUMN: at the start of a message, or -1. It sets `said_line`,
+// or zero for a line of another file.
+var said_line: Int
+
+func diagnostic(v: w.View) -> Int
+uses io:
+    said_line = 0
+    let end = lines.end(v, 0)
+    var at = 0
+    while at < end && w.view_byte(v, at) != 58:
+        at += 1
+    let own = bin.compare(paths.slice(v, 0, at), w.text_view("p.t4")) == 0
+    var numbers = 0
+    var n = 0
+    while at < end && numbers < 2:
+        at += 1
+        n = 0
+        let from = at
+        while at < end && w.view_byte(v, at) >= 48 && w.view_byte(v, at) <= 57:
+            n = n * 10 + w.view_byte(v, at) - 48
+            at += 1
+        if from == at || at == end || w.view_byte(v, at) != 58:
+            return -1
+        numbers += 1
+        if numbers == 1 && own:
+            said_line = n
+    if numbers < 2:
+        return -1
+    return at + 1
+
+func set_fault(k: Int, fault: Int, note: Int) -> Int:
+    tale_fault[k] = fault
+    tale_note[k] = note
+    tale_on[k] = false
+    return k
+
+// Drop the programs that the compiler refuses. False: the message names none of them.
+func drop_refused(v: w.View, from: Int) -> Bool
+uses io:
+    let at = bin.pos()
+    bin.append(lines.trim(paths.slice(v, from, lines.end(v, from))))
+    bin.raw(" | ")
+    if said_line > 0:
+        bin.append(lines.trim(line_number(s.text(paths.read(cat(job_home, "/p.t4"))), said_line)))
+    bin.raw(" | ")
+    s.emit(program_kind)
+    let note = s.capture(at)
+    var owner0 = -1
+    var helper = 0
+    for k in 0..<tale_count:
+        if tale_on[k] && said_line >= tale_line[k]:
+            owner0 = k
+    if owner0 >= 0:
+        set_fault(owner0, fault_refused, note)
+        return true
+    if said_line == 0:
+        return false
+    for u in 1..<unit_count:
+        if unit_seen[u] == visit_mark && unit_line[u] <= said_line &&
+           (helper == 0 || unit_line[u] > unit_line[helper]):
+            helper = u
+    var hit = false
+    for k in 0..<tale_count:
+        if tale_on[k]:
+            visit_mark += 1
+            reach_text(s.text(tale_text[k]))
+            if unit_seen[helper] == visit_mark:
+                set_fault(k, fault_refused, note)
+                hit = true
+    return hit
+
+func line_number(v: w.View, number: Int) -> w.View
+uses io:
+    var at = 0
+    for n in 1..<number:
+        at = least(lines.end(v, at) + 1, v.len)
+    return paths.slice(v, at, lines.end(v, at))
+
+func first_words(path: Int) -> Int
+uses io:
+    let v = s.text(paths.bounded(path, 65536))
+    return s.intern(paths.slice(v, 0, least(lines.end(v, 0), 160)))
+
+// Texts of one sort say the same way of failing. Numbers belong to the note.
+func judge_tale(k: Int, status: Int, strict: Bool) -> Int
+uses io:
+    let said = first_words(cat(job_home, "/run"))
+    let wrong = first_words(cat(job_home, "/run.err"))
+    let at = bin.pos()
+    if strict:
+        bin.raw("the checking heap stops it, ")
+    if status == TIMED_OUT:
+        bin.raw("the program does not end")
+    else if status == TOO_LONG:
+        bin.raw("the program writes without end")
+    else if status >= 256:
+        bin.raw("stopped by signal ")
+        bin.number(status - 256)
+    else if status == 70:
+        bin.raw("a check of the runtime stops it, status 70")
+    else if status != 0:
+        bin.raw("exit status ")
+        bin.number(status)
+        if s.text(wrong).len > 0:
+            bin.raw(", ")
+            put_without_numbers(s.text(wrong))
+    else if starts(said, "grows "):
+        bin.raw("memory grows")
+    else if starts(said, "wrong "):
+        bin.raw("wrong value")
+    else:
+        bin.rewind(at)
+        return 0
+    let fault = s.capture(at)
+    return set_fault(k, fault, s.intern(lines.trim(s.text(s.join(said, " ", wrong)))))
+
+func put_without_numbers(v: w.View) -> Int
+uses io:
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i)
+        if c < 48 || c > 57:
+            bin.byte0(c)
+    return 0
+
+func run_tale(k: Int, strict: Bool) -> Int
+uses io:
+    var status = run_part(k)
+    if status == TIMED_OUT && !strict:
+        // A slow program is no failure: a twentieth of its work must also have no end.
+        status = run_part(k + BRIEF)
+    return judge_tale(k, status, strict)
+
+func run_part(number: Int) -> Int
+uses io:
+    begin_command()
+    arg(cat(job_home, "/p"))
+    arg(decimal(number as i64))
+    env("PATH", 0)
+    let log = cat(job_home, "/run")
+    let pid = start(job_home, lit("/dev/null"), log, cat(log, ".err"))
+    return finish(pid, run_limit, log)
+
+// Build the present programs without those that the compiler refuses, and run each one.
+func examine_tales(cc: Int, level: Int, strict: Bool) -> Int
+uses io:
+    while tales_left() > 0:
+        let status = build_tales(cc, level, strict)
+        if status == 0:
+            for k in 0..<tale_count:
+                if tale_on[k]:
+                    run_tale(k, strict)
+            return 0
+        let v = s.text(paths.bounded(cat(job_home, "/build.err"), 65536))
+        let end = diagnostic(v)
+        if status < 256 && end >= 0 && drop_refused(v, end):
+            continue
+        if tales_left() > 1:
+            return examine_alone(cc, level, strict)
+        for k in 0..<tale_count:
+            if tale_on[k]:
+                let said = s.intern(paths.slice(v, 0, least(lines.end(v, 0), 160)))
+                if status < 256 && end >= 0:
+                    set_fault(k, fault_refused, said)
+                else:
+                    set_fault(k, compiler_fault(status, said), said)
+    return 0
+
+func compiler_fault(status: Int, said: Int) -> Int
+uses io:
+    let at = bin.pos()
+    if status == TIMED_OUT:
+        bin.raw("the compiler does not end")
+    else if status >= 256:
+        bin.raw("the compiler is stopped by signal ")
+        bin.number(status - 256)
+    else:
+        bin.raw("the compiler fails with status ")
+        bin.number(status)
+        if s.text(said).len > 0:
+            bin.raw(": ")
+            put_without_numbers(s.text(said))
+    return s.capture(at)
+
+var tale_wanted: [16]Bool
+
+// The message names none of the programs, or the compiler failed: take them one by one.
+func examine_alone(cc: Int, level: Int, strict: Bool) -> Int
+uses io:
+    // This runs once for a batch: a single program does not come here.
+    for k in 0..<tale_count:
+        tale_wanted[k] = tale_on[k]
+        tale_on[k] = false
+    for k in 0..<tale_count:
+        if tale_wanted[k]:
+            tale_on[k] = true
+            examine_tales(cc, level, strict)
+            tale_on[k] = false
+    return 0
+
+func begin_tales() -> Int:
+    tale_count = 0
+    return 0
+
+func add_tale(text: Int) -> Int:
+    let k = tale_count
+    tale_text[k] = text
+    tale_on[k] = true
+    tale_fault[k] = 0
+    tale_note[k] = 0
+    tale_count += 1
+    return k
+
+// Without a fault so far, let the checking heap look for a second release.
+func examine_strictly(level: Int) -> Int
+uses io:
+    if checker == 0:
+        return 0
+    for k in 0..<tale_count:
+        tale_on[k] = tale_fault[k] == 0
+    return examine_tales(checker, level, true)

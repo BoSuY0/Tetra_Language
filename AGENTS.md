@@ -65,5 +65,9 @@
 - Before a complete suite, run `bash scripts/ci/preflight-fast.sh` so formatting, line-length, and
   fast contract checks fail in seconds. Refresh indexes (`scripts/tools/knowledge_graph.sh`) once
   after edits stabilize and commit before the run.
+- Search for unknown memory errors only with `scripts/dev/verify search memory`, and write no
+  scripts of your own for it. Use the short search (one minute) after an edit and one long search
+  (`--budget=10m`) at the end of the work. If it lacks a case, add a piece to
+  `testdata/selfhost/shapes/pieces.txt`.
 - For a repeat or stress check use `--fresh` with the test name, at most 20 times. Report failing
   output instead of chasing flakes.

@@ -16,6 +16,7 @@ struct Options:
     since: Int
     wait_for: Int
     fail_fast: Bool
+    keep_going: Bool
     fresh: Bool
     affected: Bool
     approved: Bool
@@ -37,6 +38,8 @@ struct Options:
     cold: Bool
     restart: Bool
     allow_long: Bool
+    // The caller named a budget.
+    budget_given: Bool
 
 var options: Options
 var machine_slots: Int = 8
@@ -54,7 +57,15 @@ var tally: [5]Int
 var blocked: Int
 var worker_pid: [64]Int
 var worker_job: [64]Int
-var first_failure: Bool
+// Jobs that failed, in the order of their results. The answer ends with their reasons.
+var fallen: [8192]Int
+var fallen_name: [8192]Int
+var fallen_why: [8192]Int
+var fallen_count: Int
+// After a failure the run goes on until this time, or until nothing more fits into it.
+var began: i64
+var stop_at: i64
+var urgent: [8192]Bool
 var results_file: Int
 var guard: Int
 var deadline: i64
@@ -247,10 +258,50 @@ uses io:
     s.emit(standing0)
     bin.byte0(10)
     flush(1, mark)
-    if job >= 0 && !first_failure:
-        first_failure = true
-        show_log(run_dir, job)
     return job
+
+// Agents often read only the end of an answer, so the reasons stand there.
+func show_reasons() -> Int
+uses io:
+    for i in 0..<least(fallen_count, 3):
+        let at = bin.pos()
+        bin.raw("why ")
+        s.emit(fallen_name[i])
+        bin.raw(" failed: ")
+        s.emit(fallen_why[i])
+        bin.byte0(10)
+        flush(1, at)
+        show_log(run_dir, fallen[i])
+    return fallen_count
+
+// Tests without a result because of an earlier failure.
+func show_unfinished() -> Int
+uses io:
+    if stop_at == 0i64 && !options.fail_fast || tally[FAILED] == 0:
+        return 0
+    let at = bin.pos()
+    var count = 0
+    for i in 0..<planned:
+        if verdicts[i] as Int != INCOMPLETE:
+            continue
+        count += 1
+        if count > 8:
+            continue
+        if count > 1:
+            bin.raw(", ")
+        s.emit(names[plan[i]])
+    let list = s.capture(at)
+    if count == 0:
+        return 0
+    bin.raw("stopped soon after the first failure; ")
+    bin.number(count)
+    bin.raw(" test(s) did not finish: ")
+    s.emit(list)
+    if count > 8:
+        bin.raw(", ...")
+    bin.raw("\n--keep-going runs all tests\n")
+    flush(1, at)
+    return count
 
 func results_due() -> Bool
 uses io:
@@ -353,6 +404,9 @@ uses io:
         return show_json(code, name, ms, why)
     if options.quiet && (code == PASSED || code == SKIPPED):
         return 0
+    if code == INCOMPLETE && s.is(why, STOPPED):
+        // One line at the end names these tests.
+        return 0
     let at = bin.pos()
     if code == PASSED:
         bin.raw("ok      ")
@@ -384,13 +438,53 @@ uses io:
     flush(1, at)
     return code
 
-// The end of both logs of one job, and where the rest is.
+// The first FAIL record of a job, or the end of both logs, and where the rest is.
 func show_log(dir: Int, job: Int) -> Int
 uses io:
     let prefix = s.join(dir, "/", decimal(job as i64))
+    if show_record(cat(prefix, ".err")) || show_record(cat(prefix, ".out")):
+        return 0
     show_tail(cat(prefix, ".err"))
     show_tail(cat(prefix, ".out"))
     return 0
+
+// A FAIL record begins with its line and goes on until the next record.
+func show_record(path: Int) -> Bool
+uses io:
+    var data = load(path)
+    defer:
+        w.close(data)
+    let v = w.view(data, 0, loaded)
+    var count = 0
+    var shown = 0
+    var inside = false
+    var i = 0
+    let at = bin.pos()
+    while i < v.len:
+        let end = lines.end(v, i)
+        let line = paths.slice(v, i, end)
+        i = end + 1
+        if lines.prefix(line, "FAIL "):
+            count += 1
+            inside = count == 1
+            if inside:
+                bin.raw("  | ")
+                s.emit(path)
+                bin.byte0(10)
+        else if lines.prefix(line, "PASS "):
+            inside = false
+        if !inside || shown == 14:
+            continue
+        shown += 1
+        bin.raw("  | ")
+        bin.append(paths.slice(line, 0, least(line.len, 300)))
+        bin.byte0(10)
+    if count > 1:
+        bin.raw("  | and ")
+        bin.number(count - 1)
+        bin.raw(" more FAIL record(s)\n")
+    flush(1, at)
+    return count != 0
 
 func show_tail(path: Int) -> Int
 uses io:
@@ -492,21 +586,72 @@ uses io:
     job_number = job
     hold_result(code, names[row], ms, why, standing)
     if code == FAILED:
+        if job >= 0 && (fallen_count == 0 || fallen[fallen_count - 1] != job):
+            fallen[fallen_count] = job
+            fallen_name[fallen_count] = names[row]
+            fallen_why[fallen_count] = why
+            fallen_count += 1
         if options.fail_fast:
             stopping = FAILED
+        else if stop_at == 0i64 && !patient():
+            let now = clock.now()
+            stop_at = now + larger(10000000000i64, (now - began) / 4i64)
     return code
 
-// Exclusive tests come last. Otherwise the longest job starts first.
-func next_job() -> Int
+// These runs always try every test.
+func patient() -> Bool:
+    return options.keep_going || options.everything || options.repeat != 1
+
+const STOPPED: String = "stopped after a failure"
+
+// Milliseconds in which a new test must fit, or -1 without such a limit.
+func room() -> Int
+uses io:
+    if stop_at == 0i64:
+        return -1
+    return most(0, ((stop_at - clock.now()) / 1000000i64) as Int)
+
+// Tests that will probably fail come first, so that the answer comes early.
+func mark_urgent() -> Int
+uses io:
+    var count = 0
+    for i in 0..<jobs:
+        urgent[i] = false
+        for k in job_from[i]..<job_to[i]:
+            if fell[plan[k]] || own_file_changed(plan[k]):
+                urgent[i] = true
+        if urgent[i]:
+            count += 1
+    return count
+
+// A test without any known time may start, since the run stops on time anyway.
+func fits(job: Int, space: Int) -> Bool
+uses io:
+    let row = plan[job_from[job]]
+    return job_cost[job] <= space || cost_of[names[row]] <= 0 && !has_field(row, "cost")
+
+// Exclusive tests come last, and urgent ones first, the shortest at the front. Of the others,
+// half of the workers take the longest, which keeps the run short, and half the shortest,
+// which finds failures early.
+func next_job(k: Int, space: Int) -> Int
 uses io:
     var best = -1
-    var alone = false
+    var best_class = 0
     for i in 0..<jobs:
-        if job_done[i] == 0u8:
-            let single = has_field(plan[job_from[i]], "exclusive")
-            if best < 0 || alone && !single || alone == single && job_cost[i] > job_cost[best]:
-                best = i
-                alone = single
+        if job_done[i] != 0u8 || space >= 0 && !fits(i, space):
+            continue
+        var class0 = 1
+        if has_field(plan[job_from[i]], "exclusive"):
+            class0 = 2
+        else if urgent[i]:
+            class0 = 0
+        if best >= 0 && class0 > best_class:
+            continue
+        let long = class0 == 2 || class0 == 1 && k * 2 < options.jobs
+        if best < 0 || class0 < best_class || long && job_cost[i] > job_cost[best] ||
+           !long && job_cost[i] < job_cost[best]:
+            best = i
+            best_class = class0
     return best
 
 func busy() -> Int:
@@ -521,7 +666,10 @@ func run_jobs(signals: Int) -> Int
 uses io, link:
     while true:
         while stopping == 0 && busy() < options.jobs:
-            let job = next_job()
+            var k = 0
+            while worker_pid[k] != 0:
+                k += 1
+            let job = next_job(k, room())
             if job < 0:
                 break
             // Never start a second test while the machine is short of memory.
@@ -529,9 +677,6 @@ uses io, link:
                 break
             if has_field(plan[job_from[job]], "exclusive") && busy() != 0:
                 break
-            var k = 0
-            while worker_pid[k] != 0:
-                k += 1
             job_done[job] = 1u8
             let parent = linux.syscall0(39u64)
             let pid = fork()
@@ -544,6 +689,10 @@ uses io, link:
             worker_pid[k] = pid
             worker_job[k] = job
         if busy() == 0 || stopping != 0:
+            // Results of workers that have already ended still count.
+            var more = stopping != 0
+            while more:
+                more = collect_ended() != -2
             flush_results()
             stop_children()
             return stopping
@@ -552,21 +701,38 @@ uses io, link:
         wait_worker(signals)
     return 0
 
-func wait_worker(signals: Int) -> Int
+// The number of a worker that ended, -1 for another child, or -2.
+func ended_worker() -> Int
 uses io:
     unsafe:
         // Any child, without waiting and without reaping it.
         info[2] = 0i64
         let rc = linux.syscall5(247u64, 0u64, 0u64, info.ptr as u64, 0x1000005u64, 0u64)
-        if rc == 0i64 && (info[2] as Int) > 0:
-            let pid = info[2] as Int
-            reap(pid)
-            for k in 0..<options.jobs:
-                if worker_pid[k] == pid:
-                    worker_pid[k] = 0
-                    collect(worker_job[k])
-                    return k
-            return -1
+        if rc != 0i64 || (info[2] as Int) <= 0:
+            return -2
+    let pid = info[2] as Int
+    reap(pid)
+    for k in 0..<options.jobs:
+        if worker_pid[k] == pid:
+            worker_pid[k] = 0
+            return k
+    return -1
+
+func collect_ended() -> Int
+uses io:
+    let done = ended_worker()
+    if done >= 0:
+        collect(worker_job[done])
+    return done
+
+func wait_worker(signals: Int) -> Int
+uses io:
+    let done = collect_ended()
+    if done != -2:
+        return done
+    if stop_at != 0i64 && clock.now() > stop_at:
+        stopping = FAILED
+        return -1
     if clock.now() > deadline:
         stopping = INCOMPLETE
         let at = bin.pos()
@@ -578,6 +744,8 @@ uses io:
     var patience = 1000
     if held_count != 0:
         patience = 100
+    if stop_at != 0i64:
+        patience = least(patience, room() + 1)
     let bits = ready(guard, signals, -1, patience)
     var signal = 17
     while bits & 2 != 0 && signal == 17:

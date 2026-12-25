@@ -1,0 +1,897 @@
+module main
+
+// Make a failing program smaller while it fails in the same way. The text has one statement
+// per line, so an edit removes, unwraps or replaces lines. Each round builds up to 16
+// smaller programs as one, and then as many of the good edits together as possible.
+const LINES: Int = 2048
+const EDITS: Int = 1024
+
+const REMOVE: Int = 1
+const UNWRAP: Int = 2
+const REPLACE: Int = 3
+// Remove all statements with a name. `edit_text` is the name.
+const FORGET: Int = 4
+const INDEXES: Int = 5
+// Write the value of a mark in place of its name.
+const INLINE: Int = 6
+// Without an error for the caller.
+const CALM: Int = 7
+
+var tale_line_at: [2048]Int
+var tale_line_stop: [2048]Int
+var tale_line_blanks: [2048]Int
+// The first line behind the statement that begins here.
+var tale_line_next: [2048]Int
+var tale_line_gone: [2048]Bool
+var tale_line_shift: [2048]Int
+var tale_line_new: [2048]Int
+var tale_line_count: Int
+var edit_kind: [1024]Int
+var edit_from: [1024]Int
+var edit_to: [1024]Int
+var edit_text: [1024]Int
+var edit_count: Int
+var tale: Int
+var wanted_fault: Int
+var tale_level: Int
+var tale_strict: Bool
+var reduce_until: i64
+var text_tried: [8192]Int
+var tried_texts: Int
+var name_known: [1048577]Int
+var name_mark: Int
+
+func tale_line_text(i: Int) -> w.View
+uses io:
+    return paths.slice(s.text(tale), tale_line_at[i] + tale_line_blanks[i], tale_line_stop[i])
+
+func index_lines() -> Int
+uses io:
+    let v = s.text(tale)
+    tale_line_count = 0
+    var at = 0
+    while at < v.len && tale_line_count < LINES:
+        let end = lines.end(v, at)
+        var from = at
+        while from < end && w.view_byte(v, from) == 32:
+            from += 1
+        tale_line_at[tale_line_count] = at
+        tale_line_stop[tale_line_count] = end
+        tale_line_blanks[tale_line_count] = from - at
+        tale_line_count += 1
+        at = end + 1
+    for i in 0..<tale_line_count:
+        tale_line_next[i] = statement_end(i)
+    return tale_line_count
+
+func empty_line(i: Int) -> Bool:
+    return tale_line_at[i] + tale_line_blanks[i] == tale_line_stop[i]
+
+// A statement ends before the next line that is not deeper. The arms of a match and an
+// else block belong to it.
+func statement_end(i: Int) -> Int
+uses io:
+    var next = i + 1
+    let first = tale_line_text(i)
+    let arms = lines.prefix(first, "match ") || find(first, w.text_view("= catch "), 0) >= 0
+    let choice0 = lines.prefix(first, "if ")
+    while next < tale_line_count:
+        let line = tale_line_text(next)
+        let same = tale_line_blanks[next] == tale_line_blanks[i]
+        let arm = arms && lines.prefix(line, "case ") || choice0 && keyword(line, "else:")
+        if tale_line_blanks[next] <= tale_line_blanks[i] && !(same && arm):
+            break
+        next += 1
+    if next < tale_line_count && marks_line(next) && tale_line_blanks[next] == tale_line_blanks[i]:
+        next += 1
+    return next
+
+// x3m = x3m
+func says_nothing(v: w.View, end: Int) -> Bool
+uses io:
+    return bin.compare(paths.slice(v, 0, end), paths.slice(v, end + 3, v.len)) == 0
+
+// A line such as "x3m = vm" says which value the statement before it wrote. Without it the
+// program would read a wrong value, so both stay or go together.
+func marks_line(i: Int) -> Bool
+uses io:
+    let v = tale_line_text(i)
+    let end = name_end(v, 0)
+    if end < 2 || !lines.prefix(paths.slice(v, end, v.len), " = ") || says_nothing(v, end):
+        return false
+    return w.view_byte(v, end - 1) == 109 || lines.prefix(v, "kept_") &&
+        find(v, w.text_view("_mark = "), 0) >= 0
+
+func add_edit(kind: Int, from: Int, to: Int, text: Int) -> Int:
+    if edit_count < EDITS:
+        edit_kind[edit_count] = kind
+        edit_from[edit_count] = from
+        edit_to[edit_count] = to
+        edit_text[edit_count] = text
+        edit_count += 1
+    return edit_count
+
+func clear_edits() -> Int:
+    for i in 0..<tale_line_count:
+        tale_line_gone[i] = false
+        tale_line_shift[i] = 0
+        tale_line_new[i] = 0
+    return 0
+
+func apply_edit(e: Int) -> Int
+uses io:
+    let kind = edit_kind[e]
+    if kind == REMOVE:
+        for i in edit_from[e]..<edit_to[e]:
+            tale_line_gone[i] = true
+    else if kind == UNWRAP:
+        for i in edit_from[e]..<edit_to[e]:
+            tale_line_shift[i] += 4
+        tale_line_gone[edit_from[e]] = true
+    else if kind == REPLACE:
+        if tale_line_new[edit_from[e]] == 0:
+            tale_line_new[edit_from[e]] = edit_text[e]
+    else if kind == CALM:
+        for i in 0..<tale_line_count:
+            make_calm(i)
+    else if kind == INLINE:
+        let line = tale_line_text(edit_from[e])
+        let value = paths.slice(line, find(line, w.text_view(" = "), 0) + 3, line.len)
+        for i in 0..<tale_line_count:
+            put_inline(i, edit_text[e], value)
+        tale_line_gone[edit_from[e]] = true
+    else if kind == FORGET:
+        for i in edit_from[e]..<edit_to[e]:
+            if !statement_line(i) || !has_word(tale_line_text(i), edit_text[e]):
+                continue
+            for k in i..<tale_line_next[i]:
+                tale_line_gone[k] = true
+    return kind
+
+func make_calm(i: Int) -> Int
+uses io:
+    let v = tale_line_text(i)
+    let error = find(v, w.text_view(" throws String"), 0)
+    if error >= 0:
+        tale_line_new[i] = s.intern(paths.slice(v, 0, error))
+    let call0 = find(v, w.text_view("= catch "), 0)
+    if call0 >= 0:
+        // The colon and the arms go too.
+        let start0 = s.intern(paths.slice(v, 0, call0 + 2))
+        let call1 = s.intern(paths.slice(v, call0 + 8, v.len - 1))
+        tale_line_new[i] = s.join(start0, "", call1)
+        for k in i + 1..<tale_line_next[i]:
+            tale_line_gone[k] = true
+    return i
+
+func put_inline(i: Int, name: Int, value: w.View) -> Int
+uses io:
+    var v = tale_line_text(i)
+    if tale_line_new[i] != 0:
+        v = s.text(tale_line_new[i])
+    let mark = bin.pos()
+    var hit = false
+    var at = 0
+    while at < v.len:
+        let from = at
+        let word0 = next_word(v, at)
+        if word0 == name:
+            hit = true
+            bin.append(paths.slice(v, from, at - s.text(name).len))
+            bin.append(value)
+        else:
+            bin.append(paths.slice(v, from, at))
+    let text = s.capture(mark)
+    if hit:
+        tale_line_new[i] = text
+    return i
+
+func has_word(v: w.View, name: Int) -> Bool
+uses io:
+    var at = 0
+    while at < v.len:
+        let word0 = next_word(v, at)
+        if word0 == name || word0 != 0 && word0 == marked_name && marked_of == name:
+            return true
+    return false
+
+// The mark of the variable that a FORGET edit removes.
+var marked_name: Int
+var marked_of: Int
+
+func next_word(v: w.View, at: inout Int) -> Int
+uses io:
+    while at < v.len && !word_byte(v, at):
+        at += 1
+    let from = at
+    at = name_end(v, at)
+    return s.intern(paths.slice(v, from, at))
+
+func edited_text(shorten: Bool) -> Int
+uses io:
+    let v = s.text(tale)
+    let at = bin.pos()
+    for i in 0..<tale_line_count:
+        if tale_line_gone[i]:
+            continue
+        put_blanks(tale_line_blanks[i] - tale_line_shift[i])
+        if tale_line_new[i] != 0:
+            s.emit(tale_line_new[i])
+        else if shorten:
+            put_short_indexes(tale_line_text(i))
+        else:
+            bin.append(tale_line_text(i))
+        bin.byte0(10)
+    return s.capture(at)
+
+// Write "i" for every "i + j3 + 5" and for "(i + j3)".
+func put_short_indexes(v: w.View) -> Int
+uses io:
+    var at = 0
+    while at < v.len:
+        let inner = w.view_byte(v, at) == 40 && !word_byte(v, at - 1)
+        let end = index_end(v, at + 1)
+        if inner && end > 0 && end < v.len && w.view_byte(v, end) == 41:
+            bin.byte0(105)
+            at = end + 1
+            continue
+        let alone = index_end(v, at)
+        bin.byte0(w.view_byte(v, at))
+        at += 1
+        if alone > 0 && !word_byte(v, at - 2):
+            at = alone
+    return 0
+
+// The end of an index "i + ..." that begins here, or zero.
+func index_end(v: w.View, from: Int) -> Int
+uses io:
+    if from >= v.len || w.view_byte(v, from) != 105 || word_byte(v, from + 1):
+        return 0
+    var at = from + 1
+    while lines.prefix(paths.slice(v, at, v.len), " + ") && word_byte(v, at + 3):
+        at = name_end(v, at + 3)
+    return at
+
+// Mark the variables that a line declares. With `check`, return false for a variable of the
+// present text that no earlier line of the candidate declares.
+func names_fit(v: w.View, check: Bool) -> Bool
+uses io:
+    let heading = lines.prefix(v, "func ") || find(v, w.text_view(" fn("), 0) >= 0
+    let arm = lines.prefix(v, "case ")
+    var at = 0
+    var last = 0
+    while at < v.len:
+        let name = next_word(v, at)
+        if name == 0:
+            break
+        // In "case Sum.two(x3, x4):" only the two variables are new.
+        let from = at - s.text(name).len
+        let c = w.view_byte(v, from)
+        let new0 = arm && from > 5 && c >= 97 && c <= 122 && w.view_byte(v, from - 1) != 46
+        let typed = heading && at + 1 < v.len && w.view_byte(v, at) == 58
+        if new0 || typed || s.is(last, "let") || s.is(last, "var") || s.is(last, "for"):
+            name_known[name] = name_mark
+            if check:
+                name_known[name] = name_mark + 1
+        else if check && name_known[name] == name_mark:
+            return false
+        last = name
+    return true
+
+// Every variable must still be declared before its use. The compiler would say so too, but
+// each refusal costs a build.
+func names_declared(text: Int) -> Bool
+uses io:
+    // The present text gives a name this number, and the candidate the next one.
+    name_mark += 2
+    for i in 0..<tale_line_count:
+        names_fit(tale_line_text(i), false)
+    let v = s.text(text)
+    var at = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        if !names_fit(lines.trim(paths.slice(v, at, end)), true):
+            return false
+        at = end + 1
+    return true
+
+// Damaged memory shows itself as a wrong value in one program and as a crash in the next,
+// so a smaller program may break in another way than the present one. Other failures must stay
+// equal.
+func same_fault(k: Int) -> Bool
+uses io:
+    let fault = tale_fault[k]
+    return fault == wanted_fault || !tale_strict && breaks(fault) && breaks(wanted_fault)
+
+func breaks(fault: Int) -> Bool
+uses io:
+    return starts(fault, "wrong value") || starts(fault, "stopped by signal") ||
+        starts(fault, "a check of the runtime") || starts(fault, "exit status")
+
+func examine_same() -> Int
+uses io:
+    var cc = compiler
+    if tale_strict:
+        cc = checker
+    return examine_tales(cc, tale_level, tale_strict)
+
+func adopt(text: Int) -> Bool
+uses io:
+    tale = text
+    index_lines()
+    keep_progress()
+    return true
+
+func offer_text(text: Int) -> Int
+uses io:
+    if text == tale || !names_declared(text):
+        return -1
+    for i in 0..<tried_texts:
+        if text_tried[i] == text:
+            return -1
+    if tried_texts < 8192:
+        text_tried[tried_texts] = text
+        tried_texts += 1
+    return add_tale(text)
+
+var edit_of: [16]Int
+var good_edit: [16]Int
+
+// Try each edit alone, then the good ones together.
+func try_edits(from: Int, to: Int) -> Bool
+uses io:
+    var count = 0
+    begin_tales()
+    for e in from..<to:
+        clear_edits()
+        marked_of = 0
+        apply_with_mark(e)
+        let k = offer_text(edited_text(edit_kind[e] == INDEXES))
+        if k >= 0:
+            edit_of[k] = e
+    if tale_count == 0:
+        return false
+    examine_same()
+    var best = 0
+    for k in 0..<tale_count:
+        if same_fault(k):
+            good_edit[count] = edit_of[k]
+            count += 1
+            if best == 0 || s.text(tale_text[k]).len < s.text(best).len:
+                best = tale_text[k]
+    if count == 0:
+        return false
+    if count > 1:
+        begin_tales()
+        clear_edits()
+        var shorten = false
+        for g in 0..<count:
+            apply_with_mark(good_edit[g])
+            shorten = shorten || edit_kind[good_edit[g]] == INDEXES
+            if g > 0:
+                offer_text(edited_text(shorten))
+        examine_same()
+        for k in 0..<tale_count:
+            if same_fault(k) && s.text(tale_text[k]).len < s.text(best).len:
+                best = tale_text[k]
+    return adopt(best)
+
+func apply_with_mark(e: Int) -> Int
+uses io:
+    if edit_kind[e] == FORGET:
+        marked_of = edit_text[e]
+        if starts(marked_of, "kept_"):
+            marked_name = cat(marked_of, "_mark")
+        else:
+            marked_name = cat(marked_of, "m")
+    return apply_edit(e)
+
+func reduce_over() -> Bool
+uses io:
+    return clock.now() > reduce_until
+
+// Run all collected edits in rounds. After a change the line numbers are void, so the
+// caller collects again.
+func try_all() -> Bool
+uses io:
+    var at = 0
+    while at < edit_count && !reduce_over():
+        let next = least(at + TALES, edit_count)
+        if try_edits(at, next):
+            return true
+        at = next
+    return false
+
+// Declarations of functions and what a function needs in any case.
+func removable(i: Int) -> Bool
+uses io:
+    // A global has no value before its first statement.
+    return statement_line(i) && !marks_line(i) && !lines.prefix(tale_line_text(i), "kept_")
+
+func statement_line(i: Int) -> Bool
+uses io:
+    let v = tale_line_text(i)
+    if v.len == 0 || tale_line_blanks[i] == 0:
+        return false
+    if s.is(s.intern(v), "return n") && i + 1 < tale_line_count &&
+       tale_line_blanks[i + 1] == tale_line_blanks[i]:
+        // Another one follows, because nothing else can.
+        return true
+    return !lines.prefix(v, "case ") && !lines.prefix(v, "return n") && !keyword(v, "else:") &&
+        !s.is(s.intern(v), "var n = 0") && find(v, w.text_view("$S"), 0) < 0 &&
+        !s.is(s.intern(v), "var v = make(i)")
+
+// Neighbours with the same depth go together: first halves, then smaller parts.
+func collect_chunks(size: Int) -> Int
+uses io:
+    edit_count = 0
+    var i = 0
+    while i < tale_line_count:
+        if tale_line_blanks[i] != 4 || !removable(i):
+            i += 1
+            continue
+        var end = i
+        var n = 0
+        while end < tale_line_count && n < size && tale_line_blanks[end] == 4 && removable(end):
+            end = tale_line_next[end]
+            n += 1
+        add_edit(REMOVE, i, end, 0)
+        i = end
+    return edit_count
+
+// Later statements first: they use the earlier ones.
+func collect_statements() -> Int
+uses io:
+    edit_count = 0
+    var i = tale_line_count
+    while i > 0:
+        i -= 1
+        if !removable(i):
+            if keyword(tale_line_text(i), "else:"):
+                add_edit(REMOVE, i, tale_line_next[i], 0)
+            continue
+        add_edit(REMOVE, i, tale_line_next[i], 0)
+    return edit_count
+
+func collect_names() -> Int
+uses io:
+    edit_count = 0
+    var i = tale_line_count
+    while i > 0:
+        i -= 1
+        let v = tale_line_text(i)
+        var at = 0
+        let first = next_word(v, at)
+        if (s.is(first, "let") || s.is(first, "var")) && removable(i):
+            add_edit(FORGET, 0, tale_line_count, next_word(v, at))
+        else if starts(first, "kept_") && !marks_line(i):
+            add_edit(FORGET, 0, tale_line_count, first)
+    return edit_count
+
+// Marks that never change: let x3m = vm.
+func collect_marks() -> Int
+uses io:
+    edit_count = 0
+    for i in 0..<tale_line_count:
+        let v = tale_line_text(i)
+        var at = 0
+        let first = next_word(v, at)
+        if !s.is(first, "let") && !s.is(first, "var"):
+            continue
+        let name = next_word(v, at)
+        if w.view_byte(v, at - 1) != 109 || at < 6:
+            continue
+        var fixed = true
+        for k in 0..<tale_line_count:
+            var from = 0
+            if marks_line(k) && next_word(tale_line_text(k), from) == name:
+                fixed = false
+        if fixed:
+            add_edit(INLINE, i, i + 1, name)
+    return edit_count
+
+func collect_wraps() -> Int
+uses io:
+    edit_count = 0
+    for i in 0..<tale_line_count:
+        let v = tale_line_text(i)
+        if tale_line_next[i] > i + 1 && (lines.prefix(v, "if ") || lines.prefix(v, "for ")):
+            var end = i + 1
+            while end < tale_line_next[i] && tale_line_blanks[end] > tale_line_blanks[i]:
+                end += 1
+            // An else block keeps the statement whole. "return 9" reports a wrong value.
+            let first = tale_line_text(i + 1)
+            let reports = lines.prefix(first, "return ") && !s.is(s.intern(first), "return n")
+            if end == tale_line_next[i] && !reports:
+                add_edit(UNWRAP, i, end, 0)
+    return edit_count
+
+// ----- Simpler values -----
+
+func closing(v: w.View, open: Int) -> Int:
+    var depth = 0
+    for i in open..<v.len:
+        let c = w.view_byte(v, i)
+        if c == 40 || c == 91:
+            depth += 1
+        else if c == 41 || c == 93:
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+// The end of an argument: the next comma or closing bracket on this level.
+func argument_end(v: w.View, from: Int) -> Int:
+    var depth = 0
+    var quoted = false
+    for i in from..<v.len:
+        let c = w.view_byte(v, i)
+        if c == 34:
+            quoted = !quoted
+        if quoted:
+            continue
+        if c == 40 || c == 91 || c == 60:
+            depth += 1
+        else if c == 41 || c == 93 || c == 62:
+            if depth == 0:
+                return i
+            depth -= 1
+        else if c == 44 && depth == 0:
+            return i
+    return v.len
+
+// The type of parameter `number` of a function, without its mode, or its result for -1.
+func signature(unit: Int, number: Int) -> Int
+uses io:
+    let code = s.text(unit_code[unit])
+    let head = paths.slice(code, 0, lines.end(code, 0))
+    var at = 0
+    while at < head.len && w.view_byte(head, at) != 40:
+        at += 1
+    if number < 0:
+        let mark = find(head, w.text_view(" -> "), closing(head, at))
+        if mark < 0:
+            return 0
+        var end = head.len
+        let extra = find(head, w.text_view(" throws "), mark)
+        if extra >= 0:
+            end = extra
+        else if w.view_byte(head, end - 1) == 58:
+            end -= 1
+        return s.intern(paths.slice(head, mark + 4, end))
+    var from = at + 1
+    for n in 0..<number:
+        from = argument_end(head, from) + 1
+        if from >= head.len:
+            return 0
+    var text = lines.trim(paths.slice(head, from, argument_end(head, from)))
+    let colon = find(text, w.text_view(": "), 0)
+    if colon < 0:
+        return 0
+    text = paths.slice(text, colon + 2, text.len)
+    for k in 0..<3:
+        var mode = w.text_view("consume ")
+        if k == 1:
+            mode = w.text_view("borrow ")
+        if k == 2:
+            mode = w.text_view("inout ")
+        if find(text, mode, 0) == 0:
+            text = paths.slice(text, mode.len, text.len)
+    return s.intern(text)
+
+func edit_piece(i: Int, from: Int, to: Int, value: w.View) -> Int
+uses io:
+    let v = tale_line_text(i)
+    let at = bin.pos()
+    bin.append(paths.slice(v, 0, from))
+    bin.append(value)
+    bin.append(paths.slice(v, to, v.len))
+    return add_edit(REPLACE, i, i + 1, s.capture(at))
+
+// make_TYPE(mark) for a call with this result. The mark comes from a call or a variable
+// inside the old value.
+func simplest(result0: Int, old: w.View) -> Int
+uses io:
+    var maker = 0
+    for u in 1..<unit_count:
+        if starts(unit_label[u], "make_") && signature(u, -1) == result0:
+            maker = u
+    if maker == 0:
+        return 0
+    let made = find(old, w.text_view("make_"), 0)
+    var mark = 0
+    if made >= 0:
+        var open = made
+        while w.view_byte(old, open) != 40:
+            open += 1
+        mark = s.intern(paths.slice(old, open + 1, closing(old, open)))
+    else:
+        var at = 0
+        while at < old.len && mark == 0:
+            let name = next_word(old, at)
+            let known = cat(name, "m")
+            if name != 0 && has_word(s.text(tale), known):
+                mark = known
+    if mark == 0:
+        return 0
+    return s.join(cat(unit_label[maker], "("), "", cat(mark, ")"))
+
+func collect_calls(i: Int) -> Int
+uses io:
+    let v = tale_line_text(i)
+    if lines.prefix(v, "func ") || find(v, w.text_view("$S"), 0) >= 0:
+        return 0
+    for open in 0..<v.len:
+        if w.view_byte(v, open) != 40:
+            continue
+        let end = closing(v, open)
+        if end < 0:
+            continue
+        // The name before the bracket, perhaps with <TYPE> between them.
+        var stop = open
+        if stop > 0 && w.view_byte(v, stop - 1) == 62:
+            while stop > 0 && w.view_byte(v, stop) != 60:
+                stop -= 1
+        var from = stop
+        while from > 0 && word_byte(v, from - 1):
+            from -= 1
+        if from == stop:
+            let other = find(paths.slice(v, 0, end), w.text_view(" ?? "), open)
+            if other >= 0 && argument_end(v, other + 4) == end:
+                edit_piece(i, open, end + 1, paths.slice(v, other + 4, end))
+            continue
+        let unit = unit_first[s.intern(paths.slice(v, from, stop))]
+        var begin = from
+        if from >= 4 && lines.prefix(paths.slice(v, from - 4, v.len), "try "):
+            begin = from - 4
+        if unit == 0:
+            continue
+        if starts(unit_label[unit], "make_"):
+            collect_part(i, from, open, end)
+            continue
+        var result0 = 0
+        if keyword(s.text(unit_code[unit]), "func"):
+            result0 = signature(unit, -1)
+            // A program adds numbers and lengths up. Another one would be a wrong value.
+            if s.is(result0, "Int") || find(v, w.text_view(".len"), end) == end + 1:
+                continue
+            var at = open + 1
+            var number = 0
+            while at < end:
+                let next = argument_end(v, at)
+                if signature(unit, number) == result0:
+                    edit_piece(i, begin, end + 1, lines.trim(paths.slice(v, at, next)))
+                at = next + 1
+                number += 1
+        else:
+            result0 = s.intern(paths.slice(v, from, open))
+        let plain = simplest(result0, paths.slice(v, begin, end + 1))
+        if plain != 0:
+            edit_piece(i, begin, end + 1, s.text(plain))
+    return edit_count
+
+// make_U(mark) for a part of a new value, such as make_Rec(mark).v.
+func collect_part(i: Int, from: Int, open: Int, end: Int) -> Int
+uses io:
+    let v = tale_line_text(i)
+    let of = type_named(s.intern(paths.slice(v, from + 5, open)))
+    let tail = paths.slice(v, end + 1, v.len)
+    for p in 1..<piece_count:
+        if of == 0 || piece_role[p] != PART || piece_of[p] != of:
+            continue
+        let part = s.text(piece_name[p])
+        if find(tail, part, 0) != 0 || word_byte(tail, part.len):
+            continue
+        let simple = s.join(cat(lit("make_"), ""), "", piece_name[piece_to[p]])
+        if unit_first[simple] != 0:
+            let made = s.join(simple, "", s.intern(paths.slice(v, open, end + 1)))
+            edit_piece(i, from, end + 1 + part.len, s.text(made))
+    return edit_count
+
+func collect_values() -> Int
+uses io:
+    edit_count = 0
+    add_edit(INDEXES, 0, 0, 0)
+    add_edit(CALM, 0, 0, 0)
+    for i in 0..<tale_line_count:
+        collect_calls(i)
+        let v = tale_line_text(i)
+        let colon = find(v, w.text_view(": "), 0)
+        let equal = find(v, w.text_view(" = "), 0)
+        if (keyword(v, "let") || keyword(v, "var")) && colon > 0 && colon < equal:
+            // The compiler can find the type itself.
+            edit_piece(i, colon, equal, w.text_view(""))
+    return edit_count
+
+// ----- The whole reduction -----
+
+// Files of a job: the program at the start, and the smallest one so far.
+var keep_header: Int
+var program_kind: Int
+
+func write_program(path: Int) -> Int
+uses io:
+    let count = tale_count
+    let text0 = tale_text[0]
+    let on0 = tale_on[0]
+    tale_count = 1
+    tale_text[0] = tale
+    tale_on[0] = true
+    let text = compose_tales(tale_strict)
+    tale_count = count
+    tale_text[0] = text0
+    tale_on[0] = on0
+    return publish(path, s.text(s.join(program_header(), "\n", text)))
+
+func program_header() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("// ")
+    s.emit(wanted_fault)
+    tab()
+    s.emit(tale_said)
+    tab()
+    s.emit(failing_levels)
+    tab()
+    s.emit(program_kind)
+    tab()
+    s.emit(keep_header)
+    tab()
+    s.emit(tale_shape())
+    tab()
+    s.emit(search_kinds)
+    return s.capture(at)
+
+var tale_said: Int
+var failing_levels: Int
+
+func keep_progress() -> Int
+uses io:
+    return write_program(cat(job_home, ".small"))
+
+// Programs with an equal shape fail for the same reason, as far as anybody can tell: names
+// have numbers in the order of their appearance, and other numbers do not count.
+func tale_shape() -> Int
+uses io:
+    let v = s.text(tale)
+    let mark = bin.pos()
+    s.emit(wanted_fault)
+    var names0 = 0
+    var at = 0
+    while at < v.len:
+        if !word_byte(v, at):
+            bin.byte0(w.view_byte(v, at))
+            at += 1
+            continue
+        let from = at
+        at = name_end(v, at)
+        let c = w.view_byte(v, from)
+        if c >= 48 && c <= 57:
+            bin.byte0(48)
+            continue
+        let name = s.intern(paths.slice(v, from, at))
+        let last = w.view_byte(v, from + 1)
+        if at - from > 1 && (c == 106 || c == 120 || c == 121) && last >= 48 && last <= 57:
+            var k = 0
+            while k < names0 && shape_names[k] != name:
+                k += 1
+            if k == names0 && names0 < 1024:
+                shape_names[k] = name
+                names0 += 1
+            bin.byte0(c)
+            bin.number(k)
+        else:
+            s.emit(name)
+    let id = s.capture(mark)
+    return short_hash(hash(s.text(id)), 16)
+
+var shape_names: [1024]Int
+
+func reduce_rounds() -> Int
+uses io:
+    var size = tale_line_count / 2
+    while size > 1 && !reduce_over():
+        collect_chunks(size)
+        if !try_all():
+            size = size / 2
+    var progress = true
+    while progress && !reduce_over():
+        progress = false
+        collect_names()
+        progress = try_all()
+        collect_statements()
+        progress = try_all() || progress
+        collect_wraps()
+        progress = try_all() || progress
+        if !progress:
+            collect_values()
+            progress = try_all()
+    collect_marks()
+    while try_all() && !reduce_over():
+        collect_marks()
+    collect_statements()
+    try_all()
+    return tale_line_count
+
+var simpler: [6]Int
+
+// The kind that the failing one contains is simpler, and so are two of the bases.
+func reduce_kind(frame: Int) -> Int
+uses io:
+    var count = 0
+    let v = s.text(program_kind)
+    for i in 0..<v.len:
+        if w.view_byte(v, i) == 46 && count < 4:
+            simpler[count] = s.intern(paths.slice(v, i + 1, v.len))
+            count += 1
+    simpler[count] = lit("text")
+    simpler[count + 1] = lit("bytes")
+    for k in 0..<count + 2:
+        let other = simpler[count + 1 - k]
+        if other == program_kind || reduce_over():
+            continue
+        set_kind(other)
+        build_units(frame)
+        begin_tales()
+        add_tale(tale)
+        examine_same()
+        if same_fault(0):
+            program_kind = other
+            keep_progress()
+            return other
+    set_kind(program_kind)
+    build_units(frame)
+    return program_kind
+
+// At which levels does the smallest program fail? The first one is where it was found.
+func find_levels() -> Int
+uses io:
+    let found = tale_level
+    let at = bin.pos()
+    s.emit(found)
+    for k in 0..<3:
+        var level = lit("-O0")
+        if k == 1:
+            level = lit("-O2")
+        if k == 2:
+            level = lit("-O3")
+        if level == found:
+            continue
+        tale_level = level
+        begin_tales()
+        add_tale(tale)
+        examine_same()
+        if tale_fault[0] != 0 && tale_fault[0] != fault_refused:
+            bin.byte0(32)
+            s.emit(level)
+    tale_level = found
+    failing_levels = s.capture(at)
+    return failing_levels
+
+// Reduce the present program. False: it does not fail in this way.
+func reduce_tale(frame: Int) -> Bool
+uses io:
+    begin_tales()
+    add_tale(tale)
+    examine_same()
+    if !same_fault(0):
+        return false
+    tale_said = tale_note[0]
+    failing_levels = tale_level
+    index_lines()
+    write_program(cat(job_home, ".whole"))
+    keep_progress()
+    run_limit = 2000
+    reduce_rounds()
+    if frame != 0:
+        reduce_kind(frame)
+        reduce_rounds()
+    find_levels()
+    begin_tales()
+    add_tale(tale)
+    examine_same()
+    if same_fault(0):
+        wanted_fault = tale_fault[0]
+        tale_said = tale_note[0]
+    keep_progress()
+    return true

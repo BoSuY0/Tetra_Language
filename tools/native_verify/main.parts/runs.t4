@@ -191,6 +191,13 @@ uses io:
     flush(1, at)
     return 0
 
+// NAME#3 is a part of the test NAME.
+func is_part(id: Int, name: Int) -> Bool
+uses io:
+    let size = s.text(name).len
+    let v = s.text(id)
+    return v.len > size && w.view_byte(v, size) == 35 && s.intern(paths.slice(v, 0, size)) == name
+
 // Every recorded outcome of one test, oldest first, and the outcomes on the
 // inputs of the newest result.
 func test_history(name: Int) -> Int
@@ -208,7 +215,7 @@ uses io:
             let end = lines.end(all, from)
             read_row(paths.slice(all, from, end))
             from = end + 1
-            if row_name != name || s.is(row_tag, "skip"):
+            if s.is(row_tag, "skip") || row_name != name && !is_part(row_name, name):
                 continue
             if row_key != last_key:
                 passes = 0
@@ -220,6 +227,9 @@ uses io:
                 failures += 1
             s.emit(run_ids[k])
             bin.raw("  ")
+            if row_name != name:
+                s.emit(row_name)
+                bin.raw("  ")
             s.emit(row_tag)
             bin.raw("  ")
             milliseconds(row_ms)

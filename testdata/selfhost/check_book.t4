@@ -1,11 +1,27 @@
 // Run one book of cases and report each case under its name.
-// Usage: check_book COMPILER PRIVATE_DIR BOOK [NAME=VALUE...]
+// Usage: check_book COMPILER PRIVATE_DIR BOOK [part=I/N] [NAME=VALUE...]
 module check_book
 
 import backend_tool as t
 import case_book as book
+import case_records as rec
+import driver.paths as paths
 import driver.spelling as s
+import lib.core.wire as w
+import runtime.files as files
 import runtime.host as host
+
+func divided(given: Int) -> Bool
+uses io:
+    let v = s.text(given)
+    if v.len < 8 || !files.equal(paths.slice(v, 0, 5), "part="):
+        return false
+    var i = 5
+    while i < v.len && w.view_byte(v, i) != 47:
+        i += 1
+    let part = rec.decimal(s.intern(paths.slice(v, 5, i)))
+    book.divide(part, rec.decimal(s.intern(paths.slice(v, i + 1, v.len))))
+    return true
 
 func main() -> Int
 uses io, link:
@@ -20,7 +36,9 @@ uses io, link:
     let path = s.intern(host.argument_view(at))
     at = host.next_arg(at)
     while at < end:
-        book.define(s.intern(host.argument_view(at)))
+        let given = s.intern(host.argument_view(at))
+        if !divided(given):
+            book.define(given)
         at = host.next_arg(at)
     let failures = book.run(path, true)
     t.require(failures == 0 && book.count_cases() > 0, "failed cases")

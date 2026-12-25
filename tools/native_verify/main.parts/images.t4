@@ -164,7 +164,10 @@ uses io:
     sweep_blobs()
     list_runs()
     for k in 0..<(run_count - 200):
-        remove_tree(-100, s.join(root, "/runs/", run_ids[k]), 0)
+        if k < run_count - 600:
+            remove_tree(-100, s.join(root, "/runs/", run_ids[k]), 0)
+        else if exists(run_file(run_ids[k], "alive")):
+            thin_run(run_ids[k])
     keep_newest("/cc", 8, 30i64)
     keep_newest("/active", 256, 7i64)
     // Each program has a checksum beside it.
@@ -173,6 +176,28 @@ uses io:
     expire_old_slots()
     expire("/proof", 30i64)
     return expire("/map", 30i64)
+
+// Keep the outcomes of an older run and remove its logs and kept directories.
+func thin_run(id: Int) -> Int
+uses io:
+    let home = s.join(root, "/runs/", id)
+    let dir = files.directory(-100, s.text(home), false)
+    if dir < 0:
+        return 0
+    var count = 0
+    entries.start(0)
+    while entries.advance(dir, 0) && count < 65536:
+        let name = s.intern(entries.name(0))
+        if !s.is(name, "results") && !s.is(name, "plan") && !s.is(name, "end") &&
+           !s.is(name, "written") && !s.is(name, "alive"):
+            queue[count] = name
+            count += 1
+    files.close(dir)
+    for i in 0..<count:
+        remove_tree(-100, s.join(home, "/", queue[i]), 0)
+    // Its absence marks a finished work.
+    unlink_at(-100, cat(home, "/alive"), false)
+    return count
 
 // Remove copies of the checkout that no run changed for a month. The index of a copy
 // changes with every edit that reaches it. The caller is alone with the store.

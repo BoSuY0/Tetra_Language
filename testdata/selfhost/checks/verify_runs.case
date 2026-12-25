@@ -66,6 +66,23 @@ $ tetra build -O2 -I @/. -I @/tetra-compiler -o repo/probe @/testdata/selfhost/v
 + command large
 +     bare
 +     run ./probe memory
++
++ command distant
++     bare
++     limit 100
++     cost 60
++     run ./probe sleep 20000
++
++ command split
++     bare
++     parts 3
++     run ./probe say {part}/{parts}
++     evidence /3
++
++ command noisy
++     bare
++     limit 2
++     run /usr/bin/bash noise
 )
 % v "{verify} {dir}/store {dir}/repo"
 = parallel tests take the time of the longest one and exclusive tests run alone
@@ -266,6 +283,53 @@ $ {v} run broken quick --jobs=1
 > known: it fails since run
 > ok      quick
 > 1 failed, 1 passed
+= after a failure only tests that end soon still run
+. checkout
+. table
+$ {v} run broken
+? 1
+> why broken failed:
+$ {v} run distant quick broken --jobs=1
+? 1
+^ FAIL +broken[^`]*ok +quick
+> stopped soon after the first failure; 1 test(s) did not finish: distant
+> --keep-going runs all tests
+> 1 failed, 1 passed, 1 without a result
+$ {v} run distant quick broken --jobs=1 --keep-going --budget=2s --fresh
+? 4
+! this selection needs about
+= a test that failed last time or whose own file changed runs first
+. checkout
+. table
+$ {v} run broken
+? 1
+$ {v} run nap quick broken --jobs=1 --fresh
+? 1
+^ FAIL +broken[^`]*ok +quick
+= a suite in parts runs every part and each has its own proof
+. checkout
+. table
+$ {v} run split
+> ok      split#1
+> ok      split#2
+> ok      split#3
+$ {v} run split#2 --fresh
+> ok      split#2
+> 1 passed
+$ {v} history split
+n 2 split#2  pass
+> split#3  pass
+= the time limit also stops processes that open files without a pause
+. checkout
+. table
+: repo/noise
++ for i in {1..64}; do
++     while :; do : <input.txt; done &
++ done
++ wait
+$ {v} run noisy
+? 1
+> timed out after 2 s
 = a repeated test must pass every time
 . checkout
 . table

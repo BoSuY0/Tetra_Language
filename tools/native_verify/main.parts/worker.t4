@@ -115,14 +115,52 @@ uses io:
         while i < v.len:
             lock(s.join(dir, "/use.", word(v, i)), false, true)
         at = next_field(row, "uses", at)
+    return take_slot(has_field(row, "exclusive"), begin, estimate(row))
+
+// A holder of a slot writes the time at which it expects to end into the lock file.
+func announce_end(fd: Int, cost: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.decimal64(((clock.wall() / 1000000i64) + cost as i64) as u64)
+    linux.syscall2(77u64, fd as u64, 0u64)
+    stream.send(fd, bin.tail(at))
+    return bin.rewind(at)
+
+// Will all running tests of this machine end within half a minute? A test that is long
+// overdue says nothing about its end.
+func soon_quiet() -> Bool
+uses io:
+    let now = clock.wall() / 1000000i64
+    for i in 0..<machine_slots:
+        let path = s.join(root, "/slots/", decimal(i as i64))
+        let unused = lock(path, true, false)
+        if unused >= 0:
+            files.close(unused)
+            continue
+        let end = parsed(s.text(paths.bounded(path, 64)))
+        if end < now - 30000i64 || end > now + 30000i64:
+            return false
+    return true
+
+// Wait for one of the slots of this machine and hold it until the process ends.
+func take_slot(alone: Bool, begin: i64, cost: Int) -> Int
+uses io:
+    let dir = s.join(root, "/", lit("slots"))
+    files.close(folder(dir))
     let gate = cat(dir, "/gate")
-    let alone = has_field(row, "exclusive")
     // For two minutes an exclusive test only waits for a moment without other tests.
-    // Then the turn lock keeps new tests back until the running ones have ended.
+    // Then the turn lock keeps new tests back until the running ones have ended, but only
+    // if that will not take long. A complete run waits for such a moment for ten minutes.
     var held = -1
-    while alone && held < 0 && clock.now() - begin < 120000000000i64:
+    var step = 0
+    while alone && held < 0:
         held = lock(gate, false, false)
         if held < 0:
+            let waited = clock.now() - begin
+            step += 1
+            if waited > 120000000000i64 && step % 20 == 0 && soon_quiet() ||
+               options.everything && waited > 600000000000i64:
+                break
             pause_ms(50)
     if held < 0:
         let turn = lock(cat(dir, "/turn"), false, true)
@@ -135,7 +173,9 @@ uses io:
             let own_slot = i % machine_slots
             if i < machine_slots && !familiar(lane_path(lane_view, own_slot)):
                 continue
-            if lock(s.join(dir, "/", decimal(own_slot as i64)), false, false) >= 0:
+            let fd = lock(s.join(dir, "/", decimal(own_slot as i64)), false, false)
+            if fd >= 0:
+                announce_end(fd, cost)
                 lock_wait = clock.now() - begin
                 return own_slot
         if !told && clock.now() - begin > 2000000000i64:
@@ -192,6 +232,12 @@ uses io:
         else if lines.prefix(part, "{name}"):
             s.emit(names_only)
             i += 6
+        else if lines.prefix(part, "{part}"):
+            bin.number(part_of[part_row])
+            i += 6
+        else if lines.prefix(part, "{parts}"):
+            bin.number(parts_in[part_row])
+            i += 7
         else if lines.prefix(part, "{home}"):
             s.emit(setting("HOME"))
             i += 6
@@ -204,6 +250,8 @@ uses io:
     return s.capture(at)
 
 var names_only: Int
+// The row whose number {part} and {parts} give.
+var part_row: Int
 var disk_place: Int
 
 func command_line(row: Int) -> Bool
@@ -370,6 +418,9 @@ uses io:
         arg(work)
         if books[row] != 0:
             arg(books[row])
+            if part_of[row] != 0:
+                let place = s.join(lit("part="), "", decimal(part_of[row] as i64))
+                arg(s.join(place, "/", decimal(parts_in[row] as i64)))
         if !more_arguments(row):
             reason = build_problem()
             return false
@@ -436,10 +487,15 @@ uses io:
         files.close(folder(cwd))
     else if has_field(row, "place"):
         cwd = work
-    let limit = field_number(row, "limit", 60)
+    let full = field_number(row, "limit", 60)
+    let limit = patience_for(row, full)
     let status = execute(row, cwd, limit)
     if status == MOVED:
         return MOVED
+    if status == TIMED_OUT && limit < full:
+        reason = numbered("still running after ", limit, " s, five times its longest pass; ")
+        reason = s.join(reason, "", numbered("--keep-going gives it ", full, " s"))
+        return INCOMPLETE
     if status == TIMED_OUT:
         reason = numbered("timed out after ", limit, " s")
         return FAILED
@@ -456,6 +512,7 @@ uses io:
     return judge(row)
 
 var book_text: Int
+var record_number: Int
 
 func open_records(row: Int) -> Int
 uses io:
@@ -471,11 +528,16 @@ uses io:
         return next_field(row, "pass", cursor)
     let v = s.text(book_text)
     var at = cursor
+    if cursor == 0:
+        record_number = 0
     while at < v.len:
         let end = lines.end(v, at)
         let line = paths.slice(v, at, end)
         at = end + 1
         if lines.prefix(line, "= "):
+            record_number += 1
+            if part_of[row] != 0 && (record_number - 1) % parts_in[row] != part_of[row] - 1:
+                continue
             field_value = s.intern(paths.slice(line, 2, line.len))
             return at
     return 0
@@ -888,6 +950,7 @@ uses io, link:
     claim_memory(48, group_path(job))
     work = s.join(slot, "/w", decimal(number as i64))
     names_only = names[row]
+    part_row = row
     let at = bin.pos()
     let refusal = unavailable(row)
     open_lane(view_of(row), 0)

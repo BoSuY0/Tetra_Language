@@ -173,7 +173,7 @@ check restart-tree restart_tree
 check native-soak python3 benchmarks/native/run_actor_soak.py "$work/tetra" "$report/native-soak"
 check parity-fixtures fixture_parity
 check native-tests bash scripts/dev/verify run native_reference native_examples native_actor_net \
-    native_obligations native_studio --fresh --budget=1800s
+    native_obligations native_studio --keep-going --fresh --budget=1800s
 check broker-unit-tests broker_units
 check claims claim_state
 check manifest validate_manifest

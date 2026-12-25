@@ -63,6 +63,8 @@ uses io:
     for row in 0..<tests:
         if runnable(row) && (programs[row] == path || books[row] == path || labels[row] == value ||
            in_folder(programs[row], path) || covers(row, path, true)):
+            if part_of[row] != 0 && labels[row] == value:
+                by_id[row] = true
             choose(row)
             hit = true
     if !hit:

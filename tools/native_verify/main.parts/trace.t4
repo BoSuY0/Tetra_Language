@@ -198,7 +198,13 @@ func finish_traced(pid: Int, limit_ms: Int, output: Int, signals: Int) -> Int
 uses io:
     let due = clock.now() + limit_ms as i64 * 1000000i64
     var state = -1
+    var events = 0
     while true:
+        // A process that never pauses gives no quiet moment, so look at the time here too.
+        events += 1
+        if events % 256 == 0 && state < 0 && clock.now() > due:
+            state = TIMED_OUT
+            break
         var got = 0
         unsafe:
             got = linux.syscall4(61u64, -1i64 as u64, status_word.ptr as u64, 0x40000001u64,

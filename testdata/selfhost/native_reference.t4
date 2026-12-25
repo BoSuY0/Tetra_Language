@@ -1,6 +1,6 @@
 // Replay recorded public observations of the reference test sources. Books
 // hold inputs, actions and assertions as data; no reference source is read.
-// Usage: native_reference COMPILER PRIVATE_DIR DISK_DIR
+// Usage: native_reference COMPILER PRIVATE_DIR DISK_DIR PART PARTS
 module native_reference
 
 import backend_tool as t
@@ -42,7 +42,7 @@ uses io, link:
     t.path(cmd, s.join(s.literal("testdata/selfhost/"), "", s.join(s.literal(name), ".t4", 0)))
     return t.run(cmd, 0)
 
-func launch(index: Int, lane: Int) -> proc.Child
+func launch(index: Int, lane: Int, lanes: Int) -> proc.Child
 uses io, link:
     let folder = paths.join(t.root(), s.join(s.literal("lane"), "", t.numeric(lane)))
     files.close(paths.directories(folder, true))
@@ -55,6 +55,7 @@ uses io, link:
     t.path(cmd, index)
     t.path(cmd, t.numeric(lane))
     t.path(cmd, t.parameter(2))
+    t.path(cmd, t.numeric(lanes))
     return proc.spawn_group(cmd, proc.PIPE_STDOUT)
 
 func number(text: Int, label: borrow String) -> Int
@@ -109,11 +110,59 @@ uses io:
         books += 1
     return t.require(books > 0 && tests > 0 && checks > 0, "empty reference books")
 
+// The checks of parts 1 to 15. Part 16 holds the rest of the total in the index, so all parts
+// together hold exactly the recorded checks.
+const PINNED: String = "9241 14688 4654 3818 8480 3406 4634 4263 5054 4008 5734 6279 3915 2942 4094"
+
+func pinned(part: Int) -> Int
+uses io:
+    let v = w.text_view(PINNED)
+    var rest = checks
+    var i = 0
+    for k in 1..<16:
+        var end = i
+        while end < v.len && w.view_byte(v, end) != 32:
+            end += 1
+        let count = rec.decimal(s.intern(paths.slice(v, i, end)))
+        if k == part:
+            return count
+        rest -= count
+        i = end + 1
+    return rest
+
+// The same number as in reference_lane.
+const CHUNK: Int = 8
+
+// Every chunk belongs to one part.
+func expected_tests(index: Int, part: Int, parts: Int) -> Int
+uses io:
+    var turn = 0
+    var sum = 0
+    rec.open(paths.read(index))
+    while rec.tag() != 0:
+        rec.take(58)
+        let total = rec.decimal(rec.take(35))
+        rec.take(33)
+        rec.take(61)
+        var first = 0
+        while first < total:
+            var size = CHUNK
+            if size > total - first:
+                size = total - first
+            if turn % parts == part - 1:
+                sum += size
+            turn += 1
+            first += size
+    return sum
+
 func main() -> Int
 uses io, link:
-    t.open("reference", 3)
+    t.open("reference", 5)
     defer:
         t.close()
+    let part = rec.decimal(paths.leaf(t.parameter(3)))
+    let parts = rec.decimal(paths.leaf(t.parameter(4)))
+    t.require(parts == 16 && part > 0 && part <= parts, "the checks are pinned for 16 parts")
     let index = paths.absolute(s.literal("testdata/selfhost/reference/index.entries"))
     roster(index)
     tool("reference_replay")
@@ -121,17 +170,12 @@ uses io, link:
     clock = w.allocate(4096)
     page = w.allocate(8192)
     due = poll.now_ms(clock) + PATIENCE
-    var a = launch(index, 0)
-    var b = launch(index, 1)
-    var c = launch(index, 2)
-    var d = launch(index, 3)
-    collect(a)
-    collect(b)
-    collect(c)
-    collect(d)
+    var child = launch(index, part - 1, parts)
+    collect(child)
     t.log("reference books", books)
     t.log("reference tests", ran)
     t.log("reference checks", held)
-    t.require(ran == tests && held == checks, "partial reference replay")
+    t.require(ran == expected_tests(index, part, parts), "partial reference replay")
+    t.require(held == pinned(part), "the checks of this part are not the pinned ones")
     print("PASS recorded reference observations\n")
     return 0

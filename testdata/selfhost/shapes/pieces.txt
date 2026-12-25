@@ -1,0 +1,748 @@
+// The pieces of random programs for "scripts/dev/verify search memory". A new piece needs no
+// change of the test core. kinds.txt makes the owned value $T, frame.txt measures the memory.
+//
+// Every value has a mark: a number m with look_TYPE(value, m) == 0. A variable x keeps its
+// mark in the variable xm. All parts of a value have the mark of the value. So a program knows
+// what it must read, whatever the pieces do in between.
+//
+//   kinds NAME...               values for $T; a repeated name is drawn more often
+//   type NAME CHANCE TYPE       a type, and how often in percent a program chooses it. Its
+//                               functions make_NAME(k) and look_NAME(x, m) follow
+//   part TYPE PART WEIGHT CODE  a part of a value: CODE follows the value
+//   value TYPE WEIGHT CODE      a way to write a value; "any" stands for every type
+//   each                        functions for every type: $y is its name, $Y the type
+//   each part                   functions for every part: $n is TYPE_NUMBER, $p the code, $Y the
+//                               type of the whole and $U of the part
+//   functions                   functions that exist once
+//   step WEIGHT NAMES...        statements in a function, indented by four blanks
+//   last NAMES...               statements for every variable at the end of a program
+//   stop WEIGHT CODE            a way to leave a block early
+//   story WEIGHT NAMES...       the frame of one program; $S is its name
+//   moves, unique, stuck WORD... what happens to a variable of these kinds and types that the
+//                               program uses as a value: a copy ends it; every use ends it, even
+//                               one that only reads; it cannot be copied
+//   unless WORD...              the next piece does not suit these kinds and types
+//   group NAME WORD...          a name for several words. A word can also be the beginning of the
+//                               written type, such as [] or :String
+//   needs WORD...               the next piece suits only them; for a step the type is that of
+//                               its first name. Other words: "loop" inside a
+//                               loop, "throws" in a program that can throw, "top" for a value
+//                               that is no argument of another one
+//
+// A piece that calls a function PREFIX_TYPE is left out where "unless" removed the function.
+// In a value, {TYPE} is a value of that type with the same mark, {same} one of the own type,
+// {same.name} and {same.type} are the name and the type, {variable} is a variable of this
+// type that may change, {mark} is the mark, {index} a new number and {a|b} one of the texts.
+// A sign before a type or name says how the place takes its value: {!TYPE} ends a variable,
+// {&TYPE} only reads it, {*TYPE} wants no parameter of the program, and {=TYPE} forbids pieces
+// that only change the type, such as {Own} for an optional.
+// "value part" takes a part of a new value: {whole} is that value, {whole.name} the name of its
+// type, {part} the code of the part and {part.number} its TYPE_NUMBER.
+//
+// The names of a step are NAME=WHAT or NAME=WHAT:TYPE. TYPE is a type or an earlier name.
+//   any       one of the types of this program    part      a part of this type or variable
+//   old       a variable that exists              open      ... and may change
+//   own       ... that a step may end: no parameter, and not from outside of the present loop
+//   mine      ... own and open
+//   let, var  a new variable for later steps      new       one of the two; {x.let} says which
+//   inner     a variable for the named blocks     count     a loop variable
+//   name      only a new name
+// {a} is the name of a variable, {a.mark} its mark, {a.name} and {a.type} describe its type.
+// {new T} writes a value with the mark of the step, {like T a} one with the mark of a. {end a}
+// says that nobody uses a after the step. A line {block N x +j} becomes 1 to N steps that know x
+// and count with j. {stop} leaves the block. A story
+// has {steps N} for its own steps and {last} for the end.
+
+kinds slice.text text text text bytes bytes joined joined mixed page words builder
+kinds pair.option.text record.option.bytes payload.option.text guard.text guard.bytes
+kinds guard.function guard.page record.guard.bytes tuple.text pair.text pair.function
+kinds record.text record.bytes record.slice.text slice.bytes slice.words vector.text
+kinds named.text hash.text tree.text box.slice.text outcome.text payload.text
+kinds payload.slice.text pointer.text wire.slice.text capture.text capture.bytes function
+kinds record.option.points handled pointed
+
+// Values with a destructor, and callbacks.
+group owner guard handled
+group callback function capture
+// Owned lists of bytes and numbers, and collections of other values.
+group buffer bytes page words builder
+group holder slice vector named hash tree wire
+// Types that contain a list.
+group listed Sum MaybeSum List Nest Recs Many Wide
+group pointers pointer pointed wire
+
+// A variable ends when it becomes a part of something else, or when a function only reads it.
+moves holder callback guard handled listed Fun
+unless Couple Rec Boxed BoxMaybe Deep
+moves buffer
+unless List Recs
+unique owner
+stuck :Call
+
+type Own 100 $T
+func make_Own(k: Int) -> $T
+uses alloc, mem:
+    return make(k)
+
+func look_Own(x: borrow $T, m: Int) -> Int
+uses alloc, mem:
+    return weigh(x) - want(m)
+
+type Maybe 100 $T?
+func make_Maybe(k: Int) -> $T?
+uses alloc, mem:
+    if k & 4 == 4:
+        return none
+    return make(k)
+
+func look_Maybe(x: borrow $T?, m: Int) -> Int
+uses alloc, mem:
+    if let y = x:
+        return weigh(y) - want(m)
+    return 0
+
+type Text 100 String
+func make_Text(k: Int) -> String
+uses alloc, mem:
+    return pick(k) + ""
+
+func look_Text(x: borrow String, m: Int) -> Int
+uses alloc, mem:
+    return text_mark(x) - want(m)
+
+type Couple 45 (Int, $T)
+func make_Couple(k: Int) -> (Int, $T)
+uses alloc, mem:
+    return (k, make(k))
+
+func look_Couple(x: borrow (Int, $T), m: Int) -> Int
+uses alloc, mem:
+    return weigh(x.1) - want(m)
+
+type Rec 45 Rec
+struct Rec:
+    v: $T
+    n: Int
+    o: $T?
+    s: String
+
+func make_Rec(k: Int) -> Rec
+uses alloc, mem:
+    return Rec(v: make(k), n: k, o: make_Maybe(k), s: make_Text(k))
+
+func look_Rec(x: borrow Rec, m: Int) -> Int
+uses alloc, mem:
+    return weigh(x.v) - want(m) + look_Text(x.s, m) + look_Maybe(x.o, m)
+
+type Sum 45 Sum
+enum Sum:
+    case one($T)
+    case two($T?, []$T)
+    case nothing
+
+func make_Sum(k: Int) -> Sum
+uses alloc, mem:
+    if k & 1 == 0:
+        return Sum.one(make(k))
+    if k & 2 == 0:
+        return Sum.two(none, make_List(k))
+    return Sum.two(make(k), make_List(k))
+
+func look_Sum(x: borrow Sum, m: Int) -> Int
+uses alloc, mem:
+    match x:
+    case Sum.one(y):
+        return weigh(y) - want(m)
+    case Sum.two(w, z):
+        return look_List(z, m)
+    case Sum.nothing:
+        return 0
+
+type List 45 []$T
+func make_List(k: Int) -> []$T
+uses alloc, mem:
+    var l = core.collection_new<$T>(3)
+    for q in 0..<3:
+        l[q] = make(k)
+    return l
+
+func look_List(x: borrow []$T, m: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    for q in 0..<3:
+        n += weigh(x[q]) - want(m)
+    return n
+
+type Boxed 45 Box<$T>
+func make_Boxed(k: Int) -> Box<$T>
+uses alloc, mem:
+    return Box<$T>(tag: 1, value: make(k))
+
+func look_Boxed(x: borrow Box<$T>, m: Int) -> Int
+uses alloc, mem:
+    return weigh(x.value) - want(m)
+
+type MaybeRec 45 Rec?
+func make_MaybeRec(k: Int) -> Rec?
+uses alloc, mem:
+    if k & 2 == 2:
+        return none
+    return make_Rec(k)
+
+func look_MaybeRec(x: borrow Rec?, m: Int) -> Int
+uses alloc, mem:
+    if let y = x:
+        return look_Rec(y, m)
+    return 0
+
+type MaybeSum 45 Sum?
+func make_MaybeSum(k: Int) -> Sum?
+uses alloc, mem:
+    if k & 4 == 0:
+        return none
+    return make_Sum(k)
+
+func look_MaybeSum(x: borrow Sum?, m: Int) -> Int
+uses alloc, mem:
+    if let y = x:
+        return look_Sum(y, m)
+    return 0
+
+type Nest 45 Nest
+struct Nest:
+    k: Sum
+    r: Rec
+    b: Box<$T>
+
+func make_Nest(k: Int) -> Nest
+uses alloc, mem:
+    return Nest(k: make_Sum(k), r: make_Rec(k), b: make_Boxed(k))
+
+func look_Nest(x: borrow Nest, m: Int) -> Int
+uses alloc, mem:
+    return look_Sum(x.k, m) + look_Rec(x.r, m) + look_Boxed(x.b, m)
+
+type Recs 45 []Rec
+func make_Recs(k: Int) -> []Rec
+uses alloc, mem:
+    var l = core.collection_new<Rec>(2)
+    for q in 0..<2:
+        l[q] = make_Rec(k)
+    return l
+
+func look_Recs(x: borrow []Rec, m: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    for q in 0..<2:
+        n += look_Rec(x[q], m)
+    return n
+
+type BoxMaybe 45 Box<$T?>
+func make_BoxMaybe(k: Int) -> Box<$T?>
+uses alloc, mem:
+    return Box<$T?>(tag: 1, value: make_Maybe(k))
+
+func look_BoxMaybe(x: borrow Box<$T?>, m: Int) -> Int
+uses alloc, mem:
+    return look_Maybe(x.value, m)
+
+type Deep 45 (($T, Int), Rec)
+func make_Deep(k: Int) -> (($T, Int), Rec)
+uses alloc, mem:
+    return ((make(k), k), make_Rec(k))
+
+func look_Deep(x: borrow (($T, Int), Rec), m: Int) -> Int
+uses alloc, mem:
+    return weigh(x.0.0) - want(m) + look_Rec(x.1, m)
+
+type Many 45 Many<$T>
+struct Many<U>:
+    a: U
+    b: Box<U>
+    c: []U
+
+func make_Many(k: Int) -> Many<$T>
+uses alloc, mem:
+    return Many<$T>(a: make(k), b: make_Boxed(k), c: make_List(k))
+
+func look_Many(x: borrow Many<$T>, m: Int) -> Int
+uses alloc, mem:
+    return weigh(x.a) - want(m) + look_Boxed(x.b, m) + look_List(x.c, m)
+
+type Wide 8 Wide
+struct Wide:
+    t: $T
+    a: Many<$T>
+    b: Many<$T>
+    c: Many<$T>
+    d: Many<$T>
+    e: Many<$T>
+    f: Many<$T>
+    g: Many<$T>
+    h: Many<$T>
+    r: Rec
+
+func make_Wide(k: Int) -> Wide
+uses alloc, mem:
+    return Wide(t: make(k), a: make_Many(k), b: make_Many(k), c: make_Many(k), d: make_Many(k),
+        e: make_Many(k), f: make_Many(k), g: make_Many(k), h: make_Many(k), r: make_Rec(k))
+
+func look_Wide(x: borrow Wide, m: Int) -> Int
+uses alloc, mem:
+    return weigh(x.t) - want(m) + look_Many(x.a, m) + look_Many(x.h, m) + look_Rec(x.r, m)
+
+unless owner pointers
+type Fun 30 Call
+func make_Fun(k: Int) -> Call
+uses alloc, mem:
+    let held = make(k)
+    return fn(x: Int) -> Int uses alloc, mem:
+        return weigh(held) + x
+
+func look_Fun(x: Call, m: Int) -> Int
+uses alloc, mem:
+    return x(0) - want(m)
+
+part Couple Own 16 .1
+part Rec Own 16 .v
+part Rec Maybe 16 .o
+part Rec Text 16 .s
+part Boxed Own 16 .value
+part BoxMaybe Maybe 16 .value
+part Nest Rec 16 .r
+part Nest Boxed 16 .b
+part Nest Sum 16 .k
+part Nest Own 16 .r.v
+part Nest Maybe 16 .r.o
+part Deep Rec 16 .1
+part Deep Own 16 .0.0
+part Deep Own 16 .1.v
+part Deep Text 16 .1.s
+part Many Own 16 .a
+part Many Boxed 16 .b
+part Many List 16 .c
+part Wide Own 16 .t
+part Wide Many 16 .a
+part Wide List 16 .h.c
+part Wide Rec 16 .r
+
+value any 12 make_{same.name}({mark})
+unless callback
+value any 1 keep_{same.name}({!same})
+unless callback
+value any 1 through<{same.type}>({!same})
+needs top
+unless callback [] :String
+value any 1 lend_{same.name}({&same})
+needs top
+unless callback [] :String
+value any 1 either_{same.name}({&same}, {!same}, {index})
+needs top
+unless callback [] :String
+value any 1 copied<{same.type}>({&same})
+needs top
+unless callback [] :String
+value any 1 one_of<{same.type}>({&same}, {!same}, {index})
+value any 1 exchange_{same.name}({variable}, {!same})
+needs throws
+unless callback
+value any 1 try risky_{same.name}({!same}, {index})
+value Own 2 ({=Maybe} ?? {Own})
+value Rec 2 ({=MaybeRec} ?? {Rec})
+value Sum 2 ({=MaybeSum} ?? {Sum})
+value Text 1 ({&Text} + "")
+value Text 1 {&Text}.copy()
+value Text 1 pick({mark})
+needs top
+value Text 1 lend_Text({&Text})
+needs top
+value Text 1 either_Text({&Text}, {!Text}, {index})
+value Maybe 3 {Own}
+unless callback
+value Maybe 1 maybe<$T>({!Own}, {index})
+value MaybeRec 3 {Rec}
+unless callback
+value MaybeRec 1 maybe<Rec>({!Rec}, {index})
+value MaybeSum 3 {Sum}
+value Couple 3 ({mark}, {Own})
+value Rec 3 Rec(v: {Own}, n: 1, o: {Maybe}, s: {Text})
+value Sum 2 Sum.one({Own})
+value Sum 2 Sum.two({Maybe}, {List})
+value Boxed 3 Box<$T>(tag: 2, value: {Own})
+value BoxMaybe 3 Box<$T?>(tag: 2, value: {Maybe})
+value Nest 3 Nest(k: {Sum}, r: {Rec}, b: {Boxed})
+value Deep 3 (({Own}, 1), {Rec})
+value Many 3 Many<$T>(a: {Own}, b: {Boxed}, c: {List})
+unless owner
+value Own 1 make_List({mark})[{0|1|2}]
+unless callback
+value part 2 take_{part.number}({!whole})
+unless callback owner buffer holder
+value part 2 show_{part.number}({&whole})
+unless callback
+value part 2 keep_{whole.name}({!whole}){part}
+
+each
+func seen_$y(x: consume $Y, m: Int) -> Int
+uses alloc, mem:
+    return look_$y(x, m)
+
+func shown_$y(x: $Y, m: Int) -> Int
+uses alloc, mem:
+    return look_$y(x, m)
+
+func keep_$y(x: consume $Y) -> $Y
+uses alloc, mem:
+    return x
+
+func renew_$y(x: inout $Y, m: Int) -> Int
+uses alloc, mem:
+    x = make_$y(m)
+    return 0
+
+func risky_$y(x: consume $Y, c: Int) -> $Y throws String
+uses alloc, mem:
+    if c & 3 == 3:
+        throw pick(c) + ""
+    return x
+
+unless []
+each
+func lend_$y(x: $Y) -> $Y
+uses alloc, mem:
+    return x
+
+func either_$y(x: $Y, y: consume $Y, c: Int) -> $Y
+uses alloc, mem:
+    if c & 1 == 0:
+        return x
+    return y
+
+unless [] :String owner callback
+each
+func exchange_$y(x: inout $Y, v: consume $Y) -> $Y
+uses alloc, mem:
+    let old = x
+    x = v
+    return old
+
+unless holder callback listed
+each
+func replace_$y(x: inout $Y, v: $Y, c: Int) -> Int
+uses alloc, mem:
+    if c & 1 == 0:
+        x = v
+    return 0
+
+// With a destructor, a type that contains a list can replace another one too.
+needs owner listed
+unless holder callback
+each
+func replace_$y(x: inout $Y, v: $Y, c: Int) -> Int
+uses alloc, mem:
+    if c & 1 == 0:
+        x = v
+    return 0
+
+unless holder buffer owner callback listed Fun
+each
+var kept_$y: $Y
+var kept_$y_mark: Int
+
+each part
+func take_$n(x: consume $Y) -> $U
+uses alloc, mem:
+    return x$p
+
+func show_$n(x: $Y) -> $U
+uses alloc, mem:
+    return x$p
+
+// Functions for the generic values above.
+functions
+func through<U>(v: consume U) -> U:
+    return v
+
+func copied<U>(v: U) -> U:
+    return v
+
+func one_of<U>(v: U, w: consume U, c: Int) -> U:
+    if c & 1 == 0:
+        return v
+    return w
+
+func maybe<U>(v: consume U, c: Int) -> U?:
+    if c & 4 == 4:
+        return none
+    return v
+
+func wrap(v: consume $T, m: Int, k: Int) -> Box<$T>
+uses alloc, mem:
+    if k & 1 == 0:
+        return Box<$T>(tag: 1, value: v)
+    return Box<$T>(tag: 1, value: make(m))
+
+func spoken(v: consume $T, m: Int, k: Int) -> String
+uses alloc, mem:
+    if k & 1 == 0:
+        return pick(k).copy()
+    if weigh(v) != want(m):
+        return "x"
+    return pick(k)
+
+step 20 t=any x=new:t
+    {x.let} {x.mark} = {mark}
+    {x.let} {x}: {x.type} = {new x}
+
+unless Maybe MaybeRec MaybeSum
+step 40 t=any x=new:t
+    {x.let} {x.mark} = {mark}
+    {x.let} {x} = {new x}
+
+step 14 a=old
+    stir()
+    n += look_{a.name}({a}, {a.mark})
+
+step 26 a=open
+    {a} = {new *a}
+    {a.mark} = {mark}
+
+unless holder buffer callback owner listed Fun
+step 8 a=mine
+    {a} = {new a}
+    {a.mark} = {mark}
+
+unless callback Couple Deep
+step 18 a=open p=part:a
+    {a}{p} = {like *p a}
+
+step 10 t=any
+    n += look_{t.name}({new t}, {mark})
+
+unless callback
+step 10 t=any
+    n += seen_{t.name}({new !t}, {mark})
+
+unless callback
+step 10 t=any
+    n += shown_{t.name}({new &t}, {mark})
+
+step 6 a=open
+    renew_{a.name}({a}, {mark})
+    {a.mark} = {mark}
+
+step 6 a=open
+    replace_{a.name}({a}, {like &a a}, {index})
+
+step 6 t=any x=let:t
+    kept_{t.name} = {new t}
+    kept_{t.name}_mark = {mark}
+    stir()
+    n += look_{t.name}(kept_{t.name}, kept_{t.name}_mark)
+    let {x.mark} = kept_{t.name}_mark
+    let {x} = kept_{t.name}
+
+step 4 t=any
+    kept_{t.name} = {new t}
+    kept_{t.name}_mark = {mark}
+
+// A function that captures a variable. The capture ends some variables.
+unless holder buffer callback owner pointers listed Fun
+step 5 a=own f=name
+    let {f}m = {a.mark}
+    let {f} = fn(q: Int) -> Int uses alloc, mem:
+        return look_{a.name}({a}, {f}m) + q
+    stir()
+    n += {f}(0)
+
+unless owner pointers
+step 4 a=own f=name
+    let {f}m = {a.mark}
+    let {f} = fn(q: Int) -> Int uses alloc, mem:
+        return look_{a.name}({a}, {f}m) + q
+    stir()
+    n += {f}(0){end a}
+
+needs :String
+step 2 a=old f=name
+    let {f}m = {a.mark}
+    let {f} = fn(q: Int) -> Int uses alloc, mem:
+        return look_{a.name}({a}, {f}m) + q
+    n += {f}(0)
+
+step 4 a=own
+    drop({a}){end a}
+
+step 8 x=inner:Own
+    let {x.mark} = {mark}
+    if let {x} = {new =Maybe}:
+        {block 3 x}
+
+step 4 x=inner:Own
+    let {x.mark} = {mark}
+    if let {x} = {new =Maybe}:
+        {block 3 x}
+    else:
+        {block 1}
+
+step 4 x=inner:Rec
+    let {x.mark} = {mark}
+    if let {x} = {new =MaybeRec}:
+        {block 3 x}
+
+step 4 x=inner:Sum
+    let {x.mark} = {mark}
+    if let {x} = {new =MaybeSum}:
+        {block 3 x}
+
+step 8 x=let:Own
+    let {x.mark} = {mark}
+    guard let {x} = {new =Maybe} else:
+        {stop}
+
+step 4 x=let:Rec
+    let {x.mark} = {mark}
+    guard let {x} = {new =MaybeRec} else:
+        {stop}
+
+step 8 x=inner:Own y=inner:Maybe z=inner:List
+    let {x.mark} = {mark}
+    let {y.mark} = {mark}
+    let {z.mark} = {mark}
+    match {new =Sum}:
+    case Sum.one({x}):
+        {block 2 x}
+    case Sum.two({y}, {z}):
+        {block 2 y z}
+    case _:
+        n += 0
+
+step 10
+    if ({index}) & {1|2|3} == 0:
+        {block 3}
+
+step 5
+    if ({index}) & {1|2|3} == 0:
+        {block 2}
+        {stop}
+
+step 5
+    if ({index}) & {1|2|3} == 0:
+        {block 2}
+    else:
+        {block 2}
+
+step 10 j=count
+    for {j} in 0..<{2|3|9}:
+        {block 4 +j}
+
+step 4 l=name
+    var {l} = make_List({mark})
+    {l}[{0|1|2}] = {new !Own}
+    n += look_List({l}, {mark})
+
+step 5 l=name x=new:Own
+    var {l} = make_List({mark})
+    {x.let} {x.mark} = {mark}
+    {x.let} {x} = {l}[{0|1|2}]
+
+step 5 l=name x=new:Own
+    var {l} = make_List({mark})
+    {x.let} {x.mark} = {mark}
+    {x.let} {x} = {l}[1]
+    {l}[1] = {new !Own}
+    {l}[{0|2}] = {l}[1]
+
+step 4 l=name x=let:Own
+    var {l} = make_List({mark})
+    let {x}s = {l}[0]
+    {l}[0] = {l}[1]
+    {l}[1] = {x}s
+    let {x.mark} = {mark}
+    let {x} = {l}[{0|1}]
+
+needs buffer
+step 1 a=open:Own l=name j=count
+    var {l} = make_List({mark})
+    for {j} in 0..<3:
+        {a} = {l}[{j}]
+        {a.mark} = {mark}
+
+unless []
+step 3 a=open:Own l=name j=count
+    var {l} = make_List({mark})
+    for {j} in 0..<3:
+        {a} = {l}[{j}]
+        {a.mark} = {mark}
+        {l}[{j}] = make_Own({mark})
+
+unless []
+step 3 a=open:Own l=name j=count
+    var {l} = make_List({mark})
+    for {j} in 0..<3:
+        {a} = {l}[{j}]
+        {a.mark} = {mark}
+        {l}[{j}] = make_Own({mark})
+        if {j} == ({index}) & 1:
+            break
+
+unless callback
+step 4 x=let:Own
+    let {x.mark} = {mark}
+    let {x} = wrap({new !Own}, {mark}, {index}).value
+
+unless callback
+step 4
+    n += spoken({new !Own}, {mark}, {index}).len - 25
+
+last a=old
+    n += look_{a.name}({a}, {a.mark})
+
+stop 3 return n
+needs loop
+stop 3 break
+needs loop
+stop 3 continue
+needs throws
+stop 2 throw "x"
+needs throws
+stop 2 throw pick(i) + ""
+
+story 65 v=given:Own
+    func $S_run(v: inout $T, i: Int) -> Int
+    uses alloc, mem:
+        var n = 0
+        var vm = i
+        {steps 12}
+        {last}
+        v = make(i)
+        return n
+
+    func $S(i: Int) -> Int
+    uses alloc, mem:
+        var v = make(i)
+        let n = $S_run(v, i)
+        stir()
+        let w = weigh(v)
+        if w < 1 || w > 4:
+            return 9
+        return n
+
+story 35 v=given:Own throws
+    func $S_run(v: inout $T, i: Int) -> Int throws String
+    uses alloc, mem:
+        var n = 0
+        var vm = i
+        {steps 12}
+        {last}
+        v = make(i)
+        return n
+
+    func $S(i: Int) -> Int
+    uses alloc, mem:
+        var v = make(i)
+        let n = catch $S_run(v, i):
+        case _:
+            0
+        drop(v)
+        return n

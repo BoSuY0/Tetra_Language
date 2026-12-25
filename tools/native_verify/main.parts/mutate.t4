@@ -111,7 +111,9 @@ uses io:
     option("--jsonl")
     option("--no-retain-pass")
     option("--budget=24h")
-    if !options.matrix:
+    if options.matrix:
+        option("--keep-going")
+    else:
         option("--fail-fast")
     arg(s.join(lit("--image="), "", image_digest))
     let v = s.text(tests0)

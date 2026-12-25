@@ -24,7 +24,8 @@ uses io:
     print("  run SELECTOR... [options]     run exactly these tests\n")
     print("      --affected [--base=REF]   the tests that the change reaches\n")
     print("      --plan                    only show the selection and its time\n")
-    print("      --budget=120s --jobs=8 --repeat=N --fail-fast --quiet --jsonl\n")
+    print("      --budget=120s --jobs=8 --repeat=N --quiet --jsonl\n")
+    print("      --keep-going | --fail-fast   after a failure run all, or stop at once\n")
     print("      --fresh                   use no recorded pass and join no equal run\n")
     print("      --tier=light|normal|deep|exact\n")
     print("      --own PATH                the last green image plus only these paths\n")
@@ -41,6 +42,10 @@ uses io:
     print("  coverage TEST                 record the functions that a test executes\n")
     print("  mutate FILE TEST... [--max-mutants=N] [--detection-matrix]\n")
     print("  property PROGRAM [seed=N] [cases=N]\n")
+    print("  search memory [seed=N]        random programs against unknown memory errors\n")
+    print("      --budget=60s cases=N kinds=NAME,NAME -O0|-O2|-O3 failures=3\n")
+    print("      case=N                    repeat one program; --plan only prints it\n")
+    print("      compiler=PATH checking=PATH refused\n")
     print("  restamp --plan                stale indexes, pins and seed digests\n")
     print("  full --approved [--cold [--restart] [--allow-long]] [--mutants]\n")
     print("  accept-commit RUN [--tree REF] [--release]\n")
@@ -107,6 +112,8 @@ uses io, link:
         return mutate_command()
     if host.argument(action, "property"):
         return property_command()
+    if host.argument(action, "search"):
+        return search_command()
     if host.argument(action, "restamp"):
         return restamp()
     return refuse("unknown command; see scripts/dev/verify help",

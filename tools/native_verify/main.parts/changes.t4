@@ -230,8 +230,8 @@ uses io:
     return false
 
 // Choose every test that reads, imports or covers a changed file. A change of the
-// compiler reaches nearly all tests, so there the recorded coverage decides, and
-// without a record the quick tests that use the compiler.
+// compiler reaches nearly all tests, so there the recorded coverage decides. Without a
+// record the quick tests that use the compiler run, and those that failed lately.
 func keep_affected() -> Int
 uses io:
     if !changes_known:
@@ -271,6 +271,8 @@ uses io:
 func compiler_change_reached(row: Int, file: Int) -> Bool
 uses io:
     let v = s.text(file)
+    if fell[row] || suspect[row] && estimate(row) <= 30000:
+        return true
     if !ends(file, ".t4"):
         return in_group(row, lit("quick"))
     // tetra-compiler/driver/x.t4 and its fragments are the module driver.x.

@@ -175,7 +175,7 @@ jobs:
           report_dir="$PWD/${{ steps.meta.outputs.out_dir }}/release-tests"
           mkdir -p "$report_dir"
           bash scripts/dev/verify run group:source group:quick group:core group:native-ci \
-            --fresh --jobs=4 --budget=6000s 2>&1 | tee "$report_dir/verify.log"
+            --keep-going --fresh --jobs=4 --budget=6000s 2>&1 | tee "$report_dir/verify.log"
 
       - name: Upload package artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

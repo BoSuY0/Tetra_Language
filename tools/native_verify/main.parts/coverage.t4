@@ -223,6 +223,7 @@ uses io, link:
     if claim_dir != 0:
         work = cat(claim_dir, "/w")
     names_only = names[row]
+    part_row = row
     tools(row)
     lane_view = view_of(row)
     open_lane(lane_view, acquire(row))

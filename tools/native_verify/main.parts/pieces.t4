@@ -1,0 +1,1387 @@
+module main
+
+// Draw random programs from the pieces of testdata/selfhost/shapes/pieces.txt. The file
+// describes its own language. The same seed and case always give the same program.
+const TYPE: Int = 1
+const PART: Int = 2
+const VALUE: Int = 3
+const EACH: Int = 4
+const EACH_PART: Int = 5
+const FUNCTIONS: Int = 6
+const STEP: Int = 7
+const LAST: Int = 8
+const STOP: Int = 9
+const STORY: Int = 10
+const KINDS: Int = 11
+const NEEDS: Int = 12
+const UNLESS: Int = 13
+const GROUP: Int = 14
+// What happens to a variable that a program uses as a value.
+const MOVES: Int = 15
+const UNIQUE: Int = 16
+const STUCK: Int = 17
+// A value piece for every type, or for the parts of a new value.
+const EVERY: Int = -1
+const PARTS: Int = -2
+const PIECES: Int = 1024
+// How deep blocks and values may contain others.
+const BLOCK_DEPTH: Int = 3
+const VALUE_DEPTH: Int = 3
+// The weight of a variable that is the wanted value itself.
+const VARIABLE: Int = 24
+// How a place takes its value. A copy can end a variable of some types.
+const COPIED: Int = 0
+const LOAN: Int = 1
+const ENDED: Int = 2
+const OWNED: Int = 3
+
+// A type is known by the number of its piece.
+var piece_role: [1024]Int
+var piece_name: [1024]Int
+var piece_of: [1024]Int
+var piece_to: [1024]Int
+var piece_weight: [1024]Int
+var piece_body: [1024]Int
+var piece_needs: [1024]Int
+var piece_unless: [1024]Int
+// It contains no other value, or no block.
+var piece_leaf: [1024]Bool
+var piece_count: Int
+var word_loop: Int
+var word_throws: Int
+var word_top: Int
+// The value piece under test stands directly in a step.
+var at_top: Bool
+
+func keyword(line: w.View, text: borrow String) -> Bool
+uses io:
+    return lines.prefix(line, text) &&
+        (line.len == text.len || w.view_byte(line, text.len) == 32)
+
+func role_of(line: w.View) -> Int
+uses io:
+    if keyword(line, "type"):
+        return TYPE
+    if keyword(line, "part"):
+        return PART
+    if keyword(line, "value"):
+        return VALUE
+    if keyword(line, "each part"):
+        return EACH_PART
+    if keyword(line, "each"):
+        return EACH
+    if keyword(line, "functions"):
+        return FUNCTIONS
+    if keyword(line, "step"):
+        return STEP
+    if keyword(line, "last"):
+        return LAST
+    if keyword(line, "stop"):
+        return STOP
+    if keyword(line, "story"):
+        return STORY
+    if keyword(line, "kinds"):
+        return KINDS
+    if keyword(line, "group"):
+        return GROUP
+    if keyword(line, "moves"):
+        return MOVES
+    if keyword(line, "unique"):
+        return UNIQUE
+    if keyword(line, "stuck"):
+        return STUCK
+    if keyword(line, "needs"):
+        return NEEDS
+    if keyword(line, "unless"):
+        return UNLESS
+    return 0
+
+func remaining_text(v: w.View, at: Int) -> Int
+uses io:
+    return s.intern(paths.slice(v, least(at + 1, v.len), v.len))
+
+func type_named(id: Int) -> Int:
+    for p in 1..<piece_count:
+        if piece_role[p] == TYPE && piece_name[p] == id:
+            return p
+    return 0
+
+func known_type(id: Int) -> Int
+uses io:
+    let t = type_named(id)
+    if t == 0:
+        refuse("the pieces name an unknown type", id)
+    return t
+
+// The header of a piece: its fields depend on the role.
+func read_piece(p: Int, line: w.View) -> Int
+uses io:
+    let role = piece_role[p]
+    var at = 0
+    word(line, at)
+    if role == TYPE:
+        piece_name[p] = word(line, at)
+        piece_weight[p] = natural(word(line, at))
+        piece_to[p] = remaining_text(line, at)
+    else if role == PART:
+        piece_of[p] = known_type(word(line, at))
+        piece_to[p] = known_type(word(line, at))
+        piece_weight[p] = natural(word(line, at))
+        piece_name[p] = remaining_text(line, at)
+    else if role == VALUE:
+        let of = word(line, at)
+        if s.is(of, "any"):
+            piece_of[p] = EVERY
+        else if s.is(of, "part"):
+            piece_of[p] = PARTS
+        else:
+            piece_of[p] = known_type(of)
+        piece_weight[p] = natural(word(line, at))
+        piece_name[p] = remaining_text(line, at)
+        piece_leaf[p] = simple_value(piece_name[p])
+    else if role == GROUP:
+        piece_of[p] = word(line, at)
+        piece_name[p] = remaining_text(line, at)
+    else if role == STEP || role == STOP || role == STORY:
+        piece_weight[p] = natural(word(line, at))
+        piece_name[p] = remaining_text(line, at)
+        piece_leaf[p] = !contains(piece_body[p], "{block ")
+    else:
+        piece_name[p] = remaining_text(line, at)
+    if piece_weight[p] < 0:
+        refuse("a piece has no weight", s.intern(line))
+    return p
+
+// Holes that begin with a small letter ask for no other value, except these two.
+func simple_value(code: Int) -> Bool
+uses io:
+    let v = s.text(code)
+    for i in 0..<v.len - 1:
+        if w.view_byte(v, i) == 123:
+            let c = w.view_byte(v, i + 1)
+            if c >= 65 && c <= 90 || sign_mode(c) != COPIED || c == 61:
+                return false
+    return !contains(code, "{same}") && !contains(code, "{whole}")
+
+// The sign in front of a type: & only reads, ! ends a variable, * wants no parameter.
+func sign_mode(c: Int) -> Int:
+    if c == 38:
+        return LOAN
+    if c == 33:
+        return ENDED
+    if c == 42:
+        return OWNED
+    return COPIED
+
+// A sign = forbids the pieces that only change the type, such as {Own} for an optional.
+func signed_name(v: w.View, mode: inout Int, exact: inout Bool) -> Int
+uses io:
+    var at = 0
+    while at < v.len && !word_byte(v, at):
+        let c = w.view_byte(v, at)
+        if c == 61:
+            exact = true
+        else:
+            mode = sign_mode(c)
+        at += 1
+    return s.intern(paths.slice(v, at, v.len))
+
+func load_pieces(file: Int) -> Int
+uses io:
+    if !exists(file):
+        refuse("this tree has no pieces of programs", file)
+    word_loop = lit("loop")
+    word_throws = lit("throws")
+    word_top = lit("top")
+    let v = s.text(paths.read(file))
+    // Zero is no piece and no type.
+    piece_count = 1
+    var need = 0
+    var except = 0
+    var at = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        let line = paths.slice(v, at, end)
+        at = least(end + 1, v.len)
+        let role = role_of(line)
+        if role == 0:
+            continue
+        let begin = at
+        while at < v.len && role_of(paths.slice(v, at, lines.end(v, at))) == 0:
+            at = least(lines.end(v, at) + 1, v.len)
+        if role == NEEDS:
+            need = remaining_text(line, 5)
+            continue
+        if role == UNLESS:
+            except = remaining_text(line, 6)
+            continue
+        if piece_count == PIECES:
+            refuse("too many pieces of programs", 0)
+        let p = piece_count
+        piece_count += 1
+        piece_role[p] = role
+        piece_body[p] = s.intern(paths.slice(v, begin, at))
+        piece_needs[p] = need
+        piece_unless[p] = except
+        need = 0
+        except = 0
+        read_piece(p, line)
+    return piece_count
+
+// ----- The kind of the owned value -----
+
+const KIND_LIMIT: Int = 128
+
+var kind_label: [128]Int
+var kind_type: [128]Int
+var kind_code: [128]Int
+var kind_rows: Int
+// A kind_chain such as slice.text. Number 0 is the whole value.
+var kind_chain: [4]Int
+var chain_length: Int
+
+// A block of kinds.txt starts with a mark in the first column.
+func load_kinds(file: Int) -> Int
+uses io:
+    let v = s.text(paths.read(file))
+    kind_rows = 0
+    var at = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        let line = paths.slice(v, at, end)
+        at = least(end + 1, v.len)
+        if !kind_line(line):
+            continue
+        let begin = at
+        while at < v.len && !kind_line(paths.slice(v, at, lines.end(v, at))):
+            at = least(lines.end(v, at) + 1, v.len)
+        if kind_rows == KIND_LIMIT:
+            refuse("too many kinds of values", 0)
+        var i = 2
+        kind_label[kind_rows] = word(line, i)
+        kind_type[kind_rows] = remaining_text(line, i)
+        kind_code[kind_rows] = s.intern(paths.slice(v, begin, at))
+        kind_rows += 1
+    return kind_rows
+
+func kind_line(line: w.View) -> Bool:
+    if line.len < 3 || w.view_byte(line, 1) != 32:
+        return false
+    let c = w.view_byte(line, 0)
+    return c == 61 || c == 43 || c == 45
+
+// Read a name such as slice.text. False: a part of it does not exist.
+func set_kind(name: Int) -> Bool
+uses io:
+    let v = s.text(name)
+    chain_length = 0
+    var at = 0
+    while at < v.len:
+        var end = at
+        while end < v.len && w.view_byte(v, end) != 46:
+            end += 1
+        let id = s.intern(paths.slice(v, at, end))
+        var row = -1
+        for k in 0..<kind_rows:
+            if kind_label[k] == id:
+                row = k
+        if row < 0 || chain_length == 4:
+            return false
+        kind_chain[chain_length] = row
+        chain_length += 1
+        at = end + 1
+    // Only a wrapper names the kind that it contains.
+    for k in 0..<chain_length:
+        if contains(kind_type[kind_chain[k]], "$I") || contains(kind_code[kind_chain[k]], "$J"):
+            if k + 1 == chain_length:
+                return false
+        else if k + 1 < chain_length:
+            return false
+    return chain_length > 0
+
+func put_suffix(at: Int) -> Int
+uses io:
+    if at == 0:
+        return 0
+    bin.byte0(95)
+    s.emit(kind_label[kind_chain[at]])
+    return bin.number(at)
+
+// ----- Expansion of $ names -----
+
+var part_number: [1024]Int
+
+// $N, $T, $J and $I belong to number `at` of the kind_chain, $y and $Y to a type, $n, $p and $U
+// to a part, and $S is the name of the program.
+func put_expanded(v: w.View, at: Int, t: Int, part: Int, label: Int) -> Int
+uses io:
+    var i = 0
+    var from = 0
+    while i < v.len:
+        if w.view_byte(v, i) != 36 || i + 1 == v.len:
+            i += 1
+            continue
+        bin.append(paths.slice(v, from, i))
+        let key = w.view_byte(v, i + 1)
+        i += 2
+        from = i
+        if key == 84:
+            put_expanded(s.text(kind_type[kind_chain[at]]), at, 0, 0, 0)
+        else if key == 73:
+            put_expanded(s.text(kind_type[kind_chain[at + 1]]), at + 1, 0, 0, 0)
+        else if key == 78:
+            put_suffix(at)
+        else if key == 74:
+            put_suffix(at + 1)
+        else if key == 121 && t != 0:
+            s.emit(piece_name[t])
+        else if key == 89 && t != 0:
+            put_expanded(s.text(piece_to[t]), at, 0, 0, 0)
+        else if key == 85 && part != 0:
+            put_expanded(s.text(piece_to[piece_to[part]]), at, 0, 0, 0)
+        else if key == 112 && part != 0:
+            s.emit(piece_name[part])
+        else if key == 110 && part != 0:
+            put_part_number(part)
+        else if key == 83 && label != 0:
+            s.emit(label)
+        else:
+            refuse("unknown name after $ in a piece", s.intern(v))
+    return bin.append(paths.slice(v, from, v.len))
+
+func put_part_number(part: Int) -> Int
+uses io:
+    s.emit(piece_name[piece_of[part]])
+    bin.byte0(95)
+    var n = 0
+    for p in 1..<part:
+        if piece_role[p] == PART && piece_of[p] == piece_of[part]:
+            n += 1
+    return bin.number(n)
+
+// ----- Conditions -----
+
+// A word is a name, a group of words, or the beginning of the written type such as [].
+func word_holds(id: Int, t: Int) -> Bool
+uses io:
+    if id == word_loop:
+        return loop_count > 0
+    if id == word_throws:
+        return can_throw
+    if id == word_top:
+        return at_top
+    if t > 0 && piece_name[t] == id:
+        return true
+    for k in 0..<chain_length:
+        if kind_label[kind_chain[k]] == id:
+            return true
+    if !word_byte(s.text(id), 0):
+        return t > 0 && find(written_type(t), rest_of_sign(id), 0) == 0
+    for p in 1..<piece_count:
+        if piece_role[p] == GROUP && piece_of[p] == id:
+            return any_holds(piece_name[p], t)
+    return false
+
+// A colon marks a type that begins with a letter, such as :String.
+func rest_of_sign(id: Int) -> w.View
+uses io:
+    let v = s.text(id)
+    if w.view_byte(v, 0) == 58:
+        return paths.slice(v, 1, v.len)
+    return v
+
+// Does a piece MOVES, UNIQUE or STUCK name this type?
+func use_rule(role: Int, t: Int) -> Bool
+uses io:
+    for p in 1..<piece_count:
+        if piece_role[p] == role && suits(p, t) && any_holds(piece_name[p], t):
+            return true
+    return false
+
+func written_type(t: Int) -> w.View
+uses io:
+    if s.is(piece_to[t], "$T"):
+        return s.text(kind_type[kind_chain[0]])
+    return s.text(piece_to[t])
+
+func any_holds(words0: Int, t: Int) -> Bool
+uses io:
+    let v = s.text(words0)
+    var i = 0
+    while i < v.len:
+        if word_holds(word(v, i), t):
+            return true
+    return false
+
+func suits(p: Int, t: Int) -> Bool
+uses io:
+    if piece_needs[p] != 0:
+        let v = s.text(piece_needs[p])
+        var i = 0
+        while i < v.len:
+            if !word_holds(word(v, i), t):
+                return false
+    return piece_unless[p] == 0 || !any_holds(piece_unless[p], t)
+
+// ----- Units: the declarations that a program can use -----
+
+const UNITS: Int = 4096
+
+var unit_label: [4096]Int
+var unit_code: [4096]Int
+// The next unit with the same name, for example an extension of a structure.
+var unit_next: [4096]Int
+// It comes from the pieces, not from the frame or the kind.
+var unit_helps: [4096]Bool
+var unit_link: [4097]Int
+var unit_seen: [4096]Int
+var unit_line: [4096]Int
+var unit_count: Int
+var unit_first: [1048577]Int
+var unit_links: [65536]Int
+var link_count: Int
+var visit_mark: Int
+
+func forget_units() -> Int:
+    for u in 1..<unit_count:
+        unit_first[unit_label[u]] = 0
+    unit_count = 1
+    link_count = 0
+    return 0
+
+func unit_start(line: w.View) -> Bool
+uses io:
+    return keyword(line, "func") || keyword(line, "struct") || keyword(line, "enum") ||
+        keyword(line, "var") || keyword(line, "const") || keyword(line, "import") ||
+        keyword(line, "typealias") || keyword(line, "extension") || keyword(line, "impl")
+
+func name_end(v: w.View, from: Int) -> Int:
+    var at = from
+    while word_byte(v, at):
+        at += 1
+    return at
+
+func add_unit(text: w.View, helps: Bool) -> Int
+uses io:
+    var size = text.len
+    while size > 1 && w.view_byte(text, size - 1) == 10 && w.view_byte(text, size - 2) == 10:
+        size -= 1
+    let code = paths.slice(text, 0, size)
+    if unit_count == UNITS:
+        refuse("too many declarations in the pieces", 0)
+    let head = paths.slice(code, 0, lines.end(code, 0))
+    var from = 0
+    while w.view_byte(head, from) != 32:
+        from += 1
+    from += 1
+    if lines.prefix(head, "import "):
+        // An import is known by its last word.
+        from = head.len
+        while w.view_byte(head, from - 1) != 32:
+            from -= 1
+    let u = unit_count
+    unit_count += 1
+    unit_label[u] = s.intern(paths.slice(head, from, name_end(head, from)))
+    unit_code[u] = s.intern(code)
+    unit_helps[u] = helps
+    unit_next[u] = unit_first[unit_label[u]]
+    unit_first[unit_label[u]] = u
+    return u
+
+// Cut a text into units. Lines before the first unit and comments are dropped.
+func add_units(text: Int, helps: Bool) -> Int
+uses io:
+    let v = s.text(text)
+    var begin = -1
+    var at = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        let line = paths.slice(v, at, end)
+        if lines.prefix(line, "//") || unit_start(line):
+            if begin >= 0:
+                add_unit(paths.slice(v, begin, at), helps)
+            begin = -1
+            if unit_start(line):
+                begin = at
+        at = least(end + 1, v.len)
+    if begin >= 0:
+        add_unit(paths.slice(v, begin, at), helps)
+    return unit_count
+
+func add_expanded(body: Int, at: Int, t: Int, part: Int, helps: Bool) -> Int
+uses io:
+    let mark = bin.pos()
+    put_expanded(s.text(body), at, t, part, 0)
+    return add_units(s.capture(mark), helps)
+
+// All units for the present kind, and the names that each one uses.
+func build_units(frame: Int) -> Int
+uses io:
+    forget_units()
+    add_units(frame, false)
+    for k in 0..<chain_length:
+        let at = chain_length - 1 - k
+        add_expanded(kind_code[kind_chain[at]], at, 0, 0, false)
+    for p in 1..<piece_count:
+        let role = piece_role[p]
+        if role == TYPE || role == FUNCTIONS && suits(p, 0):
+            add_expanded(piece_body[p], 0, 0, 0, true)
+        if role != EACH && role != EACH_PART:
+            continue
+        for t in 1..<piece_count:
+            if role == EACH && piece_role[t] == TYPE && suits(p, t):
+                add_expanded(piece_body[p], 0, t, 0, true)
+            if role == EACH_PART && piece_role[t] == PART && suits(t, 0) &&
+               suits(p, piece_of[t]) && (piece_unless[p] == 0 || suits(p, piece_to[t])):
+                add_expanded(piece_body[p], 0, piece_of[t], t, true)
+    return link_units()
+
+func link_units() -> Int
+uses io:
+    link_count = 0
+    for u in 1..<unit_count:
+        unit_link[u] = link_count
+        let v = s.text(unit_code[u])
+        var at = 0
+        while at < v.len:
+            let target = next_unit(v, at)
+            if target == 0 || unit_label[target] == unit_label[u]:
+                continue
+            if link_count == 65536:
+                refuse("the pieces use too many names", 0)
+            unit_links[link_count] = target
+            link_count += 1
+    unit_link[unit_count] = link_count
+    return unit_count
+
+// The next word of a text. Return the unit of this name, or zero.
+func next_unit(v: w.View, at: inout Int) -> Int
+uses io:
+    while at < v.len && !word_byte(v, at):
+        at += 1
+    let from = at
+    at = name_end(v, at)
+    if from == at:
+        return 0
+    return unit_first[s.intern(paths.slice(v, from, at))]
+
+func reach_unit(first: Int) -> Int:
+    var u = first
+    while u != 0 && unit_seen[u] != visit_mark:
+        unit_seen[u] = visit_mark
+        for k in unit_link[u]..<unit_link[u + 1]:
+            reach_unit(unit_links[k])
+        u = unit_next[u]
+    return 0
+
+// Mark every unit that a text needs.
+func reach_text(v: w.View) -> Int
+uses io:
+    var at = 0
+    while at < v.len:
+        reach_unit(next_unit(v, at))
+    return 0
+
+// ----- Drawing -----
+
+const VARIABLES: Int = 256
+
+var var_label: [256]Int
+var var_mark: [256]Int
+var var_type: [256]Int
+var var_open: [256]Bool
+var var_gone: [256]Bool
+// The caller owns it.
+var var_given: [256]Bool
+// How many loops surround its declaration, and the last statement that used it.
+var var_loop: [256]Int
+var var_used: [256]Int
+var type_moves: [1024]Bool
+var type_unique: [1024]Bool
+var type_stuck: [1024]Bool
+var statement: Int
+// The statement gives this variable a new value, so it may end the old one.
+var assigned: Int
+var var_count: Int
+var loop_label: [16]Int
+var loop_count: Int
+var can_throw: Bool
+var block_level: Int
+var names_used: Int
+var picks: [64]Int
+var pick_count: Int
+// The mark of the present step, drawn at its first use.
+var step_mark: Int
+
+// The seed and the number of a program fix all its draws.
+func seed_draws(text: Int) -> Int
+uses io:
+    let v = digest.hex(s.text(text))
+    state0 = 1i64
+    for i in 0..<15:
+        var c = w.view_byte(v, i) - 48
+        if c > 9:
+            c -= 39
+        state0 = state0 * 16i64 + c as i64
+    return 0
+
+func put_index() -> Int
+uses io:
+    bin.byte0(105)
+    for k in 0..<loop_count:
+        if draw(10) < 7:
+            bin.raw(" + ")
+            s.emit(loop_label[k])
+    bin.raw(" + ")
+    return bin.number(draw(8))
+
+func draw_mark() -> Int
+uses io:
+    var live = 0
+    for i in 0..<var_count:
+        if !var_gone[i]:
+            live += 1
+    if live > 0 && draw(100) < 72:
+        var k = draw(live)
+        for i in 0..<var_count:
+            if !var_gone[i]:
+                if k == 0:
+                    return var_mark[i]
+                k -= 1
+    let at = bin.pos()
+    bin.byte0(40)
+    put_index()
+    bin.byte0(41)
+    return s.capture(at)
+
+func present_mark() -> Int
+uses io:
+    if step_mark == 0:
+        step_mark = draw_mark()
+    return step_mark
+
+// One of the texts of {a|b|c}.
+func put_choice(hole: w.View) -> Int
+uses io:
+    var count = 1
+    for i in 0..<hole.len:
+        if w.view_byte(hole, i) == 124:
+            count += 1
+    var k = draw(count)
+    var at = 0
+    while true:
+        var end = at
+        while end < hole.len && w.view_byte(hole, end) != 124:
+            end += 1
+        if k == 0:
+            return bin.append(paths.slice(hole, at, end))
+        k -= 1
+        at = end + 1
+    return 0
+
+func hole_end(v: w.View, at: Int) -> Int
+uses io:
+    var end = at
+    while end < v.len && w.view_byte(v, end) != 125:
+        end += 1
+    if end == v.len:
+        refuse("a hole without an end in a piece", s.intern(v))
+    return end
+
+// Does PREFIX_TYPE exist for a call like PREFIX_{same.name}? Conditions can remove it.
+func function_exists(v: w.View, open: Int, t: Int) -> Bool
+uses io:
+    var from = open
+    while from > 0 && word_byte(v, from - 1):
+        from -= 1
+    if from == open:
+        return true
+    let mark = bin.pos()
+    bin.append(paths.slice(v, from, open))
+    s.emit(piece_name[t])
+    let whole = s.capture(mark)
+    return unit_first[whole] != 0
+
+func value_possible(p: Int, t: Int, mark: Int, depth: Int, mode: Int) -> Bool
+uses io:
+    at_top = depth == 0 && mode != ENDED && mode != OWNED
+    if !piece_leaf[p] && depth >= VALUE_DEPTH || !suits(p, t):
+        return false
+    let v = s.text(piece_name[p])
+    let hole = find(v, w.text_view("{same.name}"), 0)
+    if hole >= 0 && !function_exists(v, hole, t):
+        return false
+    if piece_of[p] == PARTS:
+        return pick_part(0, t) != 0
+    return find(v, w.text_view("{variable}"), 0) < 0 || open_variable(t, mark) >= 0
+
+func open_variable(t: Int, mark: Int) -> Int:
+    for i in 0..<var_count:
+        if var_type[i] == t && var_mark[i] == mark && var_open[i] && !var_gone[i] &&
+           var_used[i] != statement && !held(i):
+            return i
+    return -1
+
+// Another place of the present step names the variable.
+func held(i: Int) -> Bool:
+    for k in bind_from..<bind_to:
+        if bind_role[k] == OLD && bind_row[k] == i:
+            return i != assigned
+    return false
+
+// May the present statement end the variable?
+func can_end(i: Int) -> Bool:
+    if var_given[i] || var_used[i] == statement:
+        return false
+    if i == assigned:
+        return true
+    if held(i):
+        return false
+    return var_loop[i] == loop_count
+
+func variable_ends(i: Int, mode: Int, part: Bool) -> Bool:
+    let t = var_type[i]
+    return mode == ENDED || type_unique[t] || mode != LOAN && !part && type_moves[t]
+
+func variable_possible(i: Int, mode: Int, part: Bool) -> Bool:
+    if (var_given[i] || held(i)) && mode == OWNED:
+        return false
+    if !part && mode != ENDED && type_stuck[var_type[i]]:
+        return false
+    return !variable_ends(i, mode, part) || can_end(i)
+
+// A random part of a type, or one that has a type, or zero.
+func pick_part(of: Int, to: Int) -> Int
+uses io:
+    var count = 0
+    for p in 1..<piece_count:
+        if part_fits(p, of, to):
+            count += 1
+    if count == 0:
+        return 0
+    var k = draw(count)
+    for p in 1..<piece_count:
+        if part_fits(p, of, to):
+            if k == 0:
+                return p
+            k -= 1
+    return 0
+
+func part_fits(p: Int, of: Int, to: Int) -> Bool
+uses io:
+    return piece_role[p] == PART && (of == 0 || piece_of[p] == of) &&
+        (to == 0 || piece_to[p] == to) && suits(p, 0)
+
+// Walk over all ways to write a value. Stop behind the weight `target`; without a target
+// return the sum of all weights.
+var way_variable: Int
+var way_piece: Int
+
+func walk_ways(t: Int, mark: Int, depth: Int, mode: Int, exact: Bool, target: Int) -> Int
+uses io:
+    var sum = 0
+    for i in 0..<var_count:
+        if var_gone[i] || var_mark[i] != mark:
+            continue
+        way_variable = i
+        way_piece = 0
+        // x = x would not change anything.
+        let itself = depth == 0 && i == assigned
+        if var_type[i] == t && !itself && variable_possible(i, mode, false):
+            sum += VARIABLE
+            if target >= 0 && sum > target:
+                return sum
+        // A collection or a buffer replaces another one only as a whole.
+        if !variable_possible(i, mode, true) || mode == OWNED && type_moves[t]:
+            continue
+        for p in 1..<piece_count:
+            if part_fits(p, var_type[i], t):
+                sum += piece_weight[p]
+                if target >= 0 && sum > target:
+                    way_piece = p
+                    return sum
+    way_variable = -1
+    for p in 1..<piece_count:
+        if piece_role[p] != VALUE || piece_of[p] > 0 && piece_of[p] != t:
+            continue
+        if exact && only_a_hole(piece_name[p]):
+            continue
+        if value_possible(p, t, mark, depth, mode):
+            sum += piece_weight[p]
+            if target >= 0 && sum > target:
+                way_piece = p
+                return sum
+    return sum
+
+func only_a_hole(code: Int) -> Bool
+uses io:
+    let v = s.text(code)
+    return w.view_byte(v, 0) == 123 && find(v, w.text_view("}"), 0) == v.len - 1
+
+func put_value(t: Int, mark: Int, depth: Int, mode: Int, exact: Bool) -> Int
+uses io:
+    // value_possible may draw, so both walks must start from the same state.
+    let state = state0
+    let sum = walk_ways(t, mark, depth, mode, exact, -1)
+    if sum == 0:
+        refuse("the pieces give no value of the type", piece_name[t])
+    let after = state0
+    let target = draw(sum)
+    let next = state0
+    state0 = state
+    walk_ways(t, mark, depth, mode, exact, target)
+    state0 = next
+    if way_variable >= 0:
+        if variable_ends(way_variable, mode, way_piece != 0):
+            var_gone[way_variable] = true
+        var_used[way_variable] = statement
+        s.emit(var_label[way_variable])
+        if way_piece != 0:
+            s.emit(piece_name[way_piece])
+        return 0
+    return put_value_piece(way_piece, t, mark, depth, mode)
+
+func put_value_piece(p: Int, t: Int, mark: Int, depth: Int, outer: Int) -> Int
+uses io:
+    var part = 0
+    if piece_of[p] == PARTS:
+        part = pick_part(0, t)
+    let begin = bin.pos()
+    let v = s.text(piece_name[p])
+    var at = 0
+    while at < v.len:
+        if w.view_byte(v, at) != 123:
+            bin.byte0(w.view_byte(v, at))
+            at += 1
+            continue
+        let end = hole_end(v, at)
+        let hole = paths.slice(v, at + 1, end)
+        var mode = COPIED
+        var exact = false
+        let id = signed_name(hole, mode, exact)
+        // What a function keeps must belong to it entirely.
+        if mode == COPIED && (outer == ENDED || outer == OWNED):
+            mode = OWNED
+        if s.is(id, "whole.name") && !function_exists(v, at, piece_of[part]) ||
+           s.is(id, "part.number") && !function_exists_part(v, at, part):
+            // This part has no such function. The simplest value always exists.
+            bin.rewind(begin)
+            return put_simple(t, mark)
+        at = end + 1
+        if find(hole, w.text_view("|"), 0) >= 0:
+            put_choice(hole)
+        else if s.is(id, "mark"):
+            s.emit(mark)
+        else if s.is(id, "index"):
+            put_index()
+        else if s.is(id, "same"):
+            put_value(t, mark, depth + 1, mode, exact)
+        else if s.is(id, "same.name"):
+            s.emit(piece_name[t])
+        else if s.is(id, "same.type"):
+            s.emit(piece_to[t])
+        else if s.is(id, "variable"):
+            let i = open_variable(t, mark)
+            var_used[i] = statement
+            s.emit(var_label[i])
+        else if s.is(id, "whole"):
+            put_value(piece_of[part], mark, depth + 1, mode, exact)
+        else if s.is(id, "whole.name"):
+            s.emit(piece_name[piece_of[part]])
+        else if s.is(id, "part"):
+            s.emit(piece_name[part])
+        else if s.is(id, "part.number"):
+            put_part_number(part)
+        else:
+            put_value(known_type(id), mark, depth + 1, mode, exact)
+    return 0
+
+func function_exists_part(v: w.View, open: Int, part: Int) -> Bool
+uses io:
+    let mark = bin.pos()
+    var from = open
+    while from > 0 && word_byte(v, from - 1):
+        from -= 1
+    bin.append(paths.slice(v, from, open))
+    put_part_number(part)
+    return unit_first[s.capture(mark)] != 0
+
+func put_simple(t: Int, mark: Int) -> Int
+uses io:
+    bin.raw("make_")
+    s.emit(piece_name[t])
+    bin.byte0(40)
+    s.emit(mark)
+    return bin.byte0(41)
+
+// ----- The names of a step -----
+
+const OLD: Int = 1
+const NEW: Int = 2
+const INNER: Int = 3
+const PLAIN_NAME: Int = 4
+const COUNT: Int = 5
+const ANY: Int = 6
+const A_PART: Int = 7
+const GIVEN: Int = 8
+
+var bind_label: [512]Int
+var bind_role: [512]Int
+var bind_type: [512]Int
+var bind_text: [512]Int
+var bind_open: [512]Bool
+var bind_row: [512]Int
+var bind_from: Int
+var bind_to: Int
+
+func bound(id: Int) -> Int:
+    for k in bind_from..<bind_to:
+        if bind_label[k] == id:
+            return k
+    return -1
+
+func bound_type(id: Int) -> Int
+uses io:
+    let k = bound(id)
+    if k >= 0:
+        return bind_type[k]
+    return known_type(id)
+
+func new_name(letter: borrow String) -> Int
+uses io:
+    names_used += 1
+    return numbered(letter, names_used, "")
+
+func pick_variable(t: Int, open: Bool, own: Bool) -> Int
+uses io:
+    var count = 0
+    for i in 0..<var_count:
+        if variable_fits(i, t, open, own):
+            count += 1
+    if count == 0:
+        return -1
+    var k = draw(count)
+    for i in 0..<var_count:
+        if variable_fits(i, t, open, own):
+            if k == 0:
+                return i
+            k -= 1
+    return -1
+
+func variable_fits(i: Int, t: Int, open: Bool, own: Bool) -> Bool:
+    return !var_gone[i] && !(own && (var_given[i] || var_loop[i] != loop_count)) &&
+        (t == 0 || var_type[i] == t) && (var_open[i] || !open)
+
+// NAME=WHAT[:TYPE]. False: this program has nothing that fits.
+func bind_name(name: Int) -> Bool
+uses io:
+    let v = s.text(name)
+    let equal = find(v, w.text_view("="), 0)
+    if equal < 0:
+        return true
+    var colon = find(v, w.text_view(":"), 0)
+    var t = 0
+    if colon < 0:
+        colon = v.len
+    else:
+        t = bound_type(s.intern(paths.slice(v, colon + 1, v.len)))
+    let label = s.intern(paths.slice(v, 0, equal))
+    let what = s.intern(paths.slice(v, equal + 1, colon))
+    let k = bind_to
+    if k == 512:
+        refuse("the steps of a piece lie too deep", 0)
+    bind_label[k] = label
+    bind_type[k] = t
+    bind_open[k] = false
+    if s.is(what, "any"):
+        bind_role[k] = ANY
+        bind_type[k] = picks[draw(pick_count)]
+    else if s.is(what, "old") || s.is(what, "open") || s.is(what, "own") ||
+       s.is(what, "mine"):
+        bind_role[k] = OLD
+        let mine = s.is(what, "mine")
+        let i = pick_variable(t, mine || s.is(what, "open"), mine || s.is(what, "own"))
+        if i < 0:
+            return false
+        bind_row[k] = i
+        bind_type[k] = var_type[i]
+        bind_text[k] = var_label[i]
+    else if s.is(what, "part"):
+        bind_role[k] = A_PART
+        let p = pick_part(t, 0)
+        if p == 0:
+            return false
+        bind_type[k] = piece_to[p]
+        bind_text[k] = piece_name[p]
+    else if s.is(what, "count"):
+        bind_role[k] = COUNT
+        bind_text[k] = new_name("j")
+    else if s.is(what, "name"):
+        bind_role[k] = PLAIN_NAME
+        bind_text[k] = new_name("y")
+    else if s.is(what, "given"):
+        bind_role[k] = GIVEN
+        bind_text[k] = label
+        bind_open[k] = true
+    else:
+        bind_role[k] = NEW
+        bind_text[k] = new_name("x")
+        if s.is(what, "inner"):
+            bind_role[k] = INNER
+        else if s.is(what, "new"):
+            bind_open[k] = draw(3) == 0
+        else if s.is(what, "var"):
+            bind_open[k] = true
+        else if !s.is(what, "let"):
+            refuse("unknown word in the names of a piece", name)
+    bind_to += 1
+    return true
+
+func bind_names(names0: Int) -> Bool
+uses io:
+    let v = s.text(names0)
+    var i = 0
+    while i < v.len:
+        if !bind_name(word(v, i)):
+            return false
+    return true
+
+func add_variable(k: Int) -> Int
+uses io:
+    if var_count == VARIABLES:
+        refuse("a program has too many variables", 0)
+    var_label[var_count] = bind_text[k]
+    var_mark[var_count] = cat(bind_text[k], "m")
+    var_type[var_count] = bind_type[k]
+    var_open[var_count] = bind_open[k]
+    var_gone[var_count] = false
+    var_given[var_count] = bind_role[k] == GIVEN
+    var_loop[var_count] = loop_count
+    var_used[var_count] = 0
+    var_count += 1
+    return var_count
+
+// All functions PREFIX_{a.name} of a body must exist for the bound types.
+func functions_exist(body: Int) -> Bool
+uses io:
+    let v = s.text(body)
+    var at = find(v, w.text_view(".name}"), 0)
+    while at >= 0:
+        var open = at
+        while w.view_byte(v, open) != 123:
+            open -= 1
+        let k = bound(s.intern(paths.slice(v, open + 1, at)))
+        if k >= 0 && !function_exists(v, open, bind_type[k]):
+            return false
+        at = find(v, w.text_view(".name}"), at + 1)
+    return true
+
+// ----- Statements -----
+
+func put_blanks(n: Int) -> Int:
+    for i in 0..<n:
+        bin.byte0(32)
+    return n
+
+// A hole in a line of a step.
+func put_hole(hole: w.View) -> Int
+uses io:
+    let id = s.intern(hole)
+    if find(hole, w.text_view("|"), 0) >= 0:
+        return put_choice(hole)
+    if s.is(id, "mark"):
+        return s.emit(present_mark())
+    if s.is(id, "index"):
+        return put_index()
+    var at = 0
+    let first = word(hole, at)
+    var mode = COPIED
+    var exact = false
+    if s.is(first, "new"):
+        let t = bound_type(signed_name(s.text(word(hole, at)), mode, exact))
+        return put_value(t, present_mark(), 0, mode, exact)
+    if s.is(first, "like"):
+        let t0 = bound_type(signed_name(s.text(word(hole, at)), mode, exact))
+        let k0 = bound(word(hole, at))
+        if k0 < 0:
+            return refuse("unknown name in a piece", id)
+        return put_value(t0, cat(bind_text[k0], "m"), 0, mode, exact)
+    if s.is(first, "end"):
+        let k1 = bound(word(hole, at))
+        if k1 >= 0 && bind_role[k1] == OLD:
+            var_gone[bind_row[k1]] = true
+        return 0
+    let dot = find(hole, w.text_view("."), 0)
+    var name = id
+    if dot >= 0:
+        name = s.intern(paths.slice(hole, 0, dot))
+    let k = bound(name)
+    if k < 0:
+        return refuse("unknown name in a piece", id)
+    if dot < 0:
+        return s.emit(bind_text[k])
+    let what = s.intern(paths.slice(hole, dot + 1, hole.len))
+    if s.is(what, "mark"):
+        s.emit(bind_text[k])
+        return bin.byte0(109)
+    if s.is(what, "name"):
+        return s.emit(piece_name[bind_type[k]])
+    if s.is(what, "type"):
+        return s.emit(piece_to[bind_type[k]])
+    if s.is(what, "let"):
+        if bind_open[k]:
+            return bin.raw("var")
+        return bin.raw("let")
+    return refuse("unknown name in a piece", id)
+
+// {block N NAME... +NAME}: up to N steps that also know these variables.
+func put_block(line: w.View, blanks: Int) -> Int
+uses io:
+    let known = var_count
+    let loops = loop_count
+    let mark = step_mark
+    var at = 7
+    let most0 = natural(word(line, at))
+    if most0 < 1:
+        refuse("a block needs a number of steps", s.intern(line))
+    while at < line.len:
+        let name = word(line, at)
+        if name == 0:
+            break
+        if starts(name, "+"):
+            if loop_count == 16:
+                refuse("loops lie too deep", 0)
+            loop_label[loop_count] = bind_text[bound(rest(name, 1))]
+            loop_count += 1
+        else:
+            add_variable(bound(name))
+    block_level += 1
+    let begin = bin.pos()
+    for n in 0..<(draw(most0) + 1):
+        put_step(blanks)
+    if bin.pos() == begin:
+        put_blanks(blanks)
+        bin.raw("stir()\n")
+    block_level -= 1
+    var_count = known
+    loop_count = loops
+    step_mark = mark
+    return 0
+
+func put_stop(blanks: Int) -> Int
+uses io:
+    let p = choose_piece(STOP)
+    put_blanks(blanks)
+    s.emit(piece_name[p])
+    return bin.byte0(10)
+
+func put_last(blanks: Int) -> Int
+uses io:
+    let from = bind_from
+    let mark = step_mark
+    for p in 1..<piece_count:
+        if piece_role[p] != LAST:
+            continue
+        for i in 0..<var_count:
+            if var_gone[i] || !suits(p, var_type[i]):
+                continue
+            // The last piece names one variable: LABEL=old.
+            bind_from = bind_to
+            let v = s.text(piece_name[p])
+            bind_label[bind_to] = s.intern(paths.slice(v, 0, name_end(v, 0)))
+            bind_role[bind_to] = OLD
+            bind_type[bind_to] = var_type[i]
+            bind_text[bind_to] = var_label[i]
+            bind_row[bind_to] = i
+            bind_to += 1
+            put_lines(piece_body[p], blanks)
+            bind_to = bind_from
+    bind_from = from
+    step_mark = mark
+    return 0
+
+// The body of a piece is indented by four blanks in the file.
+func put_lines(body: Int, blanks: Int) -> Int
+uses io:
+    let v = s.text(body)
+    var at = 0
+    while at < v.len:
+        let end = lines.end(v, at)
+        var from = at
+        while from < end && w.view_byte(v, from) == 32:
+            from += 1
+        let line = paths.slice(v, from, end)
+        let own = blanks + from - at - 4
+        at = end + 1
+        if from == end:
+            // A blank line separates functions. The last one belongs to the file.
+            if at < v.len && blanks == 0:
+                bin.byte0(10)
+        else if !lines.prefix(line, "//"):
+            put_line(line, own)
+    return 0
+
+func put_line(line: w.View, blanks: Int) -> Int
+uses io:
+    if lines.prefix(line, "{block "):
+        return put_block(paths.slice(line, 0, line.len - 1), blanks)
+    if lines.prefix(line, "{steps "):
+        var i = 7
+        let count = natural(word(paths.slice(line, 0, line.len - 1), i))
+        for n in 0..<(draw(count) + 1):
+            put_step(blanks)
+        return 0
+    if s.is(s.intern(line), "{stop}"):
+        return put_stop(blanks)
+    if s.is(s.intern(line), "{last}"):
+        return put_last(blanks)
+    put_blanks(blanks)
+    statement += 1
+    let target = assigned_variable(line)
+    assigned = target
+    var at = 0
+    while at < line.len:
+        if w.view_byte(line, at) != 123:
+            bin.byte0(w.view_byte(line, at))
+            at += 1
+            continue
+        let end = hole_end(line, at)
+        put_hole(paths.slice(line, at + 1, end))
+        at = end + 1
+    if target >= 0:
+        var_gone[target] = false
+    assigned = -1
+    return bin.byte0(10)
+
+// The variable of a line {a} = ..., or -1.
+func assigned_variable(line: w.View) -> Int
+uses io:
+    let end = find(line, w.text_view("} = "), 0)
+    if end < 1 || w.view_byte(line, 0) != 123:
+        return -1
+    let k = bound(s.intern(paths.slice(line, 1, end)))
+    if k < 0 || bind_role[k] != OLD:
+        return -1
+    return bind_row[k]
+
+func piece_possible(p: Int, role: Int) -> Bool
+uses io:
+    if piece_role[p] != role || !piece_leaf[p] && role == STEP && block_level >= BLOCK_DEPTH:
+        return false
+    // The conditions of a step can name its type, which is not known yet.
+    return role == STEP || suits(p, 0)
+
+func choose_piece(role: Int) -> Int
+uses io:
+    var sum = 0
+    for p in 1..<piece_count:
+        if piece_possible(p, role):
+            sum += piece_weight[p]
+    if sum == 0:
+        refuse("the pieces lack steps, stops or stories", 0)
+    var k = draw(sum)
+    for p in 1..<piece_count:
+        if piece_possible(p, role):
+            k -= piece_weight[p]
+            if k < 0:
+                return p
+    return 0
+
+// Write one step. A piece that finds no variable gives way to another one.
+func put_step(blanks: Int) -> Int
+uses io:
+    let from = bind_from
+    let to = bind_to
+    let mark = step_mark
+    var placed0 = 0
+    for tries in 0..<24:
+        let p = choose_piece(STEP)
+        bind_from = to
+        bind_to = to
+        step_mark = 0
+        if !bind_names(piece_name[p]) || !functions_exist(piece_body[p]):
+            continue
+        var t = 0
+        if bind_to > bind_from:
+            t = bind_type[bind_from]
+        if !suits(p, t):
+            continue
+        put_lines(piece_body[p], blanks)
+        for k in bind_from..<bind_to:
+            if bind_role[k] == NEW:
+                add_variable(k)
+        placed0 = p
+        break
+    bind_from = from
+    bind_to = to
+    step_mark = mark
+    return placed0
+
+// The text of one program. $S and $T are still open.
+func draw_story(key: Int) -> Int
+uses io:
+    seed_draws(key)
+    var_count = 0
+    loop_count = 0
+    block_level = 0
+    names_used = 0
+    step_mark = 0
+    bind_from = 0
+    bind_to = 0
+    can_throw = false
+    pick_count = 0
+    statement = 0
+    assigned = -1
+    for t in 1..<piece_count:
+        if piece_role[t] == TYPE:
+            type_moves[t] = use_rule(MOVES, t)
+            type_unique[t] = use_rule(UNIQUE, t)
+            type_stuck[t] = use_rule(STUCK, t)
+        if piece_role[t] == TYPE && suits(t, 0) && draw(100) < piece_weight[t]:
+            picks[pick_count] = t
+            pick_count += 1
+    let p = choose_piece(STORY)
+    can_throw = contains(piece_name[p], " throws")
+    bind_names(piece_name[p])
+    for k in 0..<bind_to:
+        add_variable(k)
+    let at = bin.pos()
+    put_lines(piece_body[p], 0)
+    return s.capture(at)
+
+// One of the kinds of the pieces, or of those that the caller names with commas.
+func draw_kind(key: Int, wanted: Int) -> Int
+uses io:
+    seed_draws(key)
+    let at = bin.pos()
+    let list = s.text(wanted)
+    for i in 0..<list.len:
+        let c = w.view_byte(list, i)
+        if c == 44:
+            bin.byte0(32)
+        else:
+            bin.byte0(c)
+    for p in 1..<piece_count:
+        if piece_role[p] == KINDS && wanted == 0:
+            s.emit(piece_name[p])
+            bin.byte0(32)
+    let kind = random_word(s.text(s.capture(at)))
+    if kind == 0:
+        refuse("the pieces name no kinds", 0)
+    return kind
+
+func random_word(v: w.View) -> Int
+uses io:
+    var count = 0
+    var i = 0
+    while i < v.len:
+        if word(v, i) != 0:
+            count += 1
+    if count == 0:
+        return 0
+    var k = draw(count)
+    i = 0
+    while k > 0:
+        word(v, i)
+        k -= 1
+    return word(v, i)
