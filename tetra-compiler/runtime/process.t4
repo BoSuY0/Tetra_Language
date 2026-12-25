@@ -130,21 +130,10 @@ uses io:
 
 func fork_child() -> Int
 uses io:
-    let pid = try_child()
-    if pid < 0:
-        return host.fail("cannot start service worker")
-    return pid
-
-pub func try_fork() -> Int
-uses io:
-    if nested() || session >= 0 || worker != 0:
-        return -1
-    return try_child()
-
-func try_child() -> Int
-uses io:
     let parent = linux.syscall0(39u64)
     let child = linux.syscall0(57u64)
+    if child < 0i64:
+        return host.fail("cannot start service worker")
     if child == 0i64:
         // PR_SET_PDEATHSIG, then close the fork/prctl race.
         if linux.syscall5(157u64, 1u64, 9u64, 0u64, 0u64, 0u64) != 0i64:

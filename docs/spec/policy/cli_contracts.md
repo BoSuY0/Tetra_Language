@@ -18,9 +18,10 @@ artifacts. The remaining commands are release-covered tooling around that workfl
 safety levels.
 
 On native Linux x64, `check`, `build` and `lsp --stdio` accept `--incremental DIR`.
-This opts into a private local cache. A check can write cache entries and counters
-but does not emit the program. Only validated bodies are eligible for reuse.
-See [incremental units](../../../tools/backend_workspace/README.md#incremental-units)
+This opts into a private local cache of complete results. A check can write a cache entry
+but does not emit the program. A result counts only if no input changed; the language
+server accepts the option and does not use the cache.
+See [incremental builds](../../../tools/backend_workspace/README.md#incremental-builds)
 for limits and clean comparison commands.
 
 Command records:

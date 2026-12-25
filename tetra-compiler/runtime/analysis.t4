@@ -78,10 +78,6 @@ pub func formatting() -> Bool:
 pub func active() -> Bool:
     return output != 0
 
-// Symbol requests and rename validation need the complete reference tape.
-pub func diagnostics_only() -> Bool:
-    return active() && mode == 0 && selected < 0
-
 pub func location(start: Int, end: Int, row: Int, col: Int, code: Int) -> Int:
     let at = relative(start)
     if at >= 0 && at <= limit:

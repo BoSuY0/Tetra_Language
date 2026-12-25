@@ -1,0 +1,81 @@
+module link.fixups
+
+// Read and write the finished x64 code of one function, so that another program can link it at
+// another address. Nothing uses this yet: it is kept for the finished code of the heap runtime.
+// A unit holds the number of references, the size of the code, a site and a destination for each
+// reference, and the unlinked bytes. A negative destination is an offset inside of the code. A
+// positive one is the number of a function that the code calls directly.
+const UNIT_REFERENCES: Int = 2048
+const UNIT_BYTES: Int = 65536
+
+pub func code_unit_size(references: Int, bytes: Int) -> Int:
+    return 8 + references * 8 + bytes
+
+// Write the code from `start` to the end of the image, with all references since number `first`.
+// `head` is the entry of the function and `stop` the instruction after it. The result is the
+// position after the unit, or -1 for code that cannot move. The caller vouches that the code has
+// no address outside of this table and leaves only at its end: a trap that `relative` links to a
+// fixed address is invisible here.
+pub func save_code(unit: inout wire.Buffer, at: Int, head: Int, stop: Int, start: Int,
+    first: Int) -> Int:
+    let data = bin.tail(start)
+    let count = pending - first
+    if data.len < 2 || data.len > UNIT_BYTES || count < 0 || count > UNIT_REFERENCES ||
+       pending > 524288 || wire.view_byte(data, data.len - 2) != 0xc9 ||
+       wire.view_byte(data, data.len - 1) != 0xc3:
+        return -1
+    var row = at + 8
+    for i in first..<pending:
+        let site = fixes[i] - start
+        let pc = destinations[i]
+        if site < 1 || site > data.len - 4 || pc < 0 || pc >= ir.pc():
+            return -1
+        var destination = 0
+        if ir.op(pc) == ir.ENTER:
+            destination = ir.aux(pc)
+            if destination <= 0 || wire.view_byte(data, site - 1) != 0xe8:
+                return -1
+        else:
+            let local = labels[pc] - start
+            if pc <= head || pc >= stop || local < 0 || local >= data.len:
+                return -1
+            destination = -1 - local
+        if !wire.put_u32be(unit, row, site as u32) ||
+           !wire.put_u32be(unit, row + 4, destination as u32):
+            return -1
+        row += 8
+    if !wire.put_u32be(unit, at, count as u32) || !wire.put_u32be(unit, at + 4, data.len as u32) ||
+       !wire.put_view(unit, row, data):
+        return -1
+    return row + data.len
+
+// Append the code to the image. `heads` holds the entry of each live function by its number in
+// the unit, or 0. The result is the position after the unit, or -1 without any effect. Damaged
+// units are refused; the caller checks the digest and the compiler that wrote them. A program
+// that reports faults also needs `fault_abi.restored_return` after the call.
+pub func restore_code(unit: borrow wire.Buffer, at: Int, heads: borrow []Int) -> Int:
+    let count = wire.u32be_at(unit, at) as Int
+    let bytes = wire.u32be_at(unit, at + 4) as Int
+    if count < 0 || count > UNIT_REFERENCES || bytes < 2 || bytes > UNIT_BYTES:
+        return -1
+    let data = wire.view(unit, at + 8 + count * 8, bytes)
+    if data.len != bytes:
+        return -1
+    for i in 0..<count:
+        let site = wire.u32be_at(unit, at + 8 + i * 8) as Int
+        let destination = wire.u32be_at(unit, at + 12 + i * 8) as Int
+        if site < 1 || site > bytes - 4 || destination < -bytes || destination == 0:
+            return -1
+        if destination > 0 && (destination >= heads.len || heads[destination] <= 0 ||
+           wire.view_byte(data, site - 1) != 0xe8):
+            return -1
+    let base = bin.pos()
+    bin.append(data)
+    for i in 0..<count:
+        let site = base + wire.u32be_at(unit, at + 8 + i * 8) as Int
+        let destination = wire.u32be_at(unit, at + 12 + i * 8) as Int
+        if destination > 0:
+            record(site, heads[destination])
+        else:
+            bin.patch(site, base - 1 - destination - site - 4)
+    return at + code_unit_size(count, bytes)

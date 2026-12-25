@@ -19,6 +19,75 @@ $ tetra build -O3 --soft-float @/testdata/selfhost/products.t4 -o app5
 $ app5
 "
 q app5 \\x66\\x0f\\xf4\\xda
+= operand chains have the results of the plain stack code
+( chains OUT FLAGS
+$ tetra build --no-incremental {FLAGS} @/testdata/selfhost/scalar_chains.t4 -o {OUT}
+$ {OUT}
+" 1221679840 2290484796452766450 18014263215914849\n73 70 16 433278\n\
+  1221679532 2305843009409870575 -126100790212350615\n65401 71 94 496420\n\
+  1221679868 13639901 7516537315\n105 75 107 224\n1221679868 458767311981 963316348395\n\
+  105 70 16 -513932060\n1225679852 -6833894709502781303 -854236811442929931\n\
+  34137 71 82 2008299644\n-2147483600\n137\n2147483547\n-2147483194\n
+)
+. chains plain -O0
+. chains usual -O1
+. chains bare --cpu=baseline
+. chains second -O2
+. chains third -O3
+. chains small -Os
+. chains trained -O2 --pgo-gen chains.profile
+. chains guided -O2 --pgo-use chains.profile
+m bare usual
+# The cast, the sum and the sign of a chain stay in one register at each optimized level.
+( joined OUT
+i {OUT} \x48\x63\xc0\x05\x78\x56\x34\x12\x48\x98
+)
+q plain \x48\x63\xc0\x05\x78\x56\x34\x12\x48\x98
+. joined usual
+. joined second
+. joined third
+. joined small
+= a chain stops at the first bad index
+( trap LEVEL VALUE
+: trap.t4
++ func pick(xs: inout []Int, ys: inout []Int, name: borrow String, i: Int) -> Int
++ uses io:
++     xs[1] = 5
++     print("start")
++     {VALUE}
++     print("missed")
++     return xs[0]
++ func main() -> Int
++ uses alloc, io, mem:
++     var xs: []Int = core.make_i32(4)
++     var ys: []Int = core.make_i32(4)
++     return pick(xs, ys, "chain", 4)
+$ tetra build {LEVEL} trap.t4 -o trap
+$ trap
+? 70
+" start
+)
+. trap -O0 xs[0] = xs[i]
+. trap -O0 xs[0] = xs[i - 5] * 2
+. trap -O0 xs[i] = 3
+. trap -O0 xs[i] = ys[0]
+. trap -O0 xs[0] = ys[i]
+. trap -O0 xs[0] = name[i + 1] as Int
+. trap -O0 xs[0] = (xs[1] + ys[i]) * 3
+. trap -O1 xs[0] = xs[i]
+. trap -O1 xs[0] = xs[i - 5] * 2
+. trap -O1 xs[i] = 3
+. trap -O1 xs[i] = ys[0]
+. trap -O1 xs[0] = ys[i]
+. trap -O1 xs[0] = name[i + 1] as Int
+. trap -O1 xs[0] = (xs[1] + ys[i]) * 3
+. trap -O3 xs[0] = xs[i]
+. trap -O3 xs[0] = xs[i - 5] * 2
+. trap -O3 xs[i] = 3
+. trap -O3 xs[i] = ys[0]
+. trap -O3 xs[0] = ys[i]
+. trap -O3 xs[0] = name[i + 1] as Int
+. trap -O3 xs[0] = (xs[1] + ys[i]) * 3
 = instructions of every processor tier
 # tier.sh TIER PRODUCT MULTIPLY FEATURE...: build three programs for a tier, run them and
 # look for its instructions. An older tier missing on the host also refuses the newer ones.

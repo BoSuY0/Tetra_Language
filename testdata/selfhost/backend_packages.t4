@@ -234,13 +234,10 @@ uses io, link:
     t.run(run, expected)
     return content.file(file).hash
 
-func compare(expected: Int, reuse: Bool) -> Int
+func compare(expected: Int) -> Int
 uses io, link:
     let warm = image(true, expected)
     t.require(warm == image(false, expected), "changed package executable")
-    let stats = paths.read(t.nth(t.path_in("units"), ".stats", 0))
-    let hits = t.occurrences(stats, " checked=") - t.occurrences(stats, "ir_reused=0 ")
-    t.require((hits > 0) == reuse, "package lock invalidation")
     return t.log("offline package revision", expected)
 
 func check(rc: Int, label: borrow String) -> Int
@@ -314,12 +311,12 @@ uses io, link:
     let path = "Client/src/main.t4"
     let source = t.read(path)
     t.write(path, t.replace(source, "return 0", str.literal("return wire.revision()")))
-    compare(10, false)
-    compare(10, true)
+    compare(10)
+    compare(10)
     t.write("Client/Tetra.lock", selected_lock)
-    compare(11, false)
+    compare(11)
     t.write("Client/Tetra.lock", first)
-    compare(10, false)
+    compare(10)
     t.write(path, source)
     print("PASS four offline clean/incremental pairs with observable patch and rollback\n")
     return t.require(first == t.read("Client/Tetra.lock"), "offline execution changed lock")

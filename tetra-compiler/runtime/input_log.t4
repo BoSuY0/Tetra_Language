@@ -10,6 +10,7 @@ import runtime.stream as stream
 
 var enabled: Bool
 var optional: Bool
+var hashing: Bool
 var incomplete: Bool
 var journal_fd: Int
 var location: [4096]u8
@@ -29,6 +30,7 @@ pub func active() -> Bool:
 
 pub func begin() -> Int:
     enabled = true
+    hashing = true
     return 0
 
 // A cache is optional. If a path cannot be recorded, compile without reuse
@@ -36,6 +38,26 @@ pub func begin() -> Int:
 pub func for_cache() -> Int:
     optional = !enabled
     return begin()
+
+// The compiler cache compares the sources themselves, so it needs no digest of them.
+pub func for_result() -> Int:
+    let full = hashing
+    for_cache()
+    hashing = full
+    return 0
+
+// The frontend reads these files into the source arena. A Capsule is an input of its own kind.
+pub func source(name: wire.View) -> Bool:
+    return !ends(name, "Capsule.t4") && (ends(name, ".t4") || ends(name, ".tetra"))
+
+func ends(name: wire.View, suffix: borrow String) -> Bool:
+    let start = name.len - suffix.len
+    if start < 0:
+        return false
+    for i in 0..<suffix.len:
+        if wire.view_byte(name, start + i) != suffix[i] as Int:
+            return false
+    return true
 
 pub func cache_ready() -> Bool:
     return enabled && !incomplete
@@ -135,7 +157,7 @@ pub func origin(source: wire.View) -> wire.View:
                 return value(i)
     return wire.text_view("")
 
-pub func observe(fd: Int, source: wire.View) -> Int
+pub func observe(fd: Int, data: wire.View) -> Int
 uses io:
     let name = resolved(fd)
     if optional && (name.len == 0 || used > 1048576 - name.len - 64 || count > 4107):
@@ -146,10 +168,13 @@ uses io:
         return stream.fail("cannot resolve compiler input")
     let index = store(name)
     unsafe:
-        addresses[index] = source.data as u64
-    let start = sha.now()
-    store(sha.hex(source))
-    sha.elapsed(1, start)
+        addresses[index] = data.data as u64
+    if hashing || !source(name):
+        let start = sha.now()
+        store(sha.hex(data))
+        sha.elapsed(1, start)
+    else:
+        store(wire.text_view(""))
     if journal_fd > 0:
         // A path cannot contain NUL. Digests are exactly 64 ASCII bytes.
         stream.write(journal_fd, value(count - 2))

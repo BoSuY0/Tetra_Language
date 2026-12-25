@@ -53,24 +53,16 @@ import runtime.reports as reports
 import sema.constraints as constraints
 import sema.symbols as sym
 
-pub func cache_available() -> Bool
+pub func unchanged_sources() -> Bool
 uses io:
-    return flow.cache_available()
+    return flow.unchanged_sources()
 
-pub func probe_link() -> Bool
+pub func publish_unchanged() -> Int
 uses io:
-    return flow.probe_link()
-
-pub func reuse_declarations() -> Bool
-uses io:
-    return flow.reuse_declarations()
-
-pub func publish_link() -> Int
-uses io:
-    let publishing = host.tick()
-    x64.compile_guards()
-    generated.save(host.destination(), flow.linked_image(), host.mode(), false)
-    host.took(9, publishing)
+    if !host.check_program():
+        let publishing = host.tick()
+        generated.save(host.destination(), flow.linked_image(), host.mode(), false)
+        host.took(9, publishing)
     return flow.finish_incremental()
 
 pub func compile() -> Int
@@ -109,8 +101,8 @@ uses io:
         if !host.mesh():
             contract.verify()
             app.validate()
-        if flow.begin_incremental() == 1:
-            return publish_link()
+        if flow.begin_incremental():
+            return publish_unchanged()
         started = host.tick()
         flow.check()
         if host.check_program() && sym.entry() == 0:

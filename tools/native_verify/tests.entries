@@ -107,10 +107,14 @@ suite backend_incremental
     groups quick
     groups native-ci
     limit 1800
-    pass same graph: 14 identical builds, 3 refused edits, layout, recovery, live LSP
-    pass qualified consumers, changed ordinals and five refused edits
-    pass layout, field errors, nested await, generated adapters and cancellation
-    pass declaration moves, calls, branch fixups, transitive generic, async and move
+    pass edits, repeated runs, flags, damage and forced builds keep the clean bytes
+    pass the editor accepts a cache directory and answers the same
+    pass refused edits, imports, layouts, tasks and heap keep the clean result
+
+suite code_units
+    groups quick
+    groups native-ci
+    pass a finished function moves with its calls, damaged and fixed code is refused
 
 suite backend_default_cache
     groups quick

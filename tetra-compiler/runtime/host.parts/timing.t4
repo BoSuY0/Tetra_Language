@@ -1,161 +1,37 @@
 module runtime.host
 
-var identity_page: i64
-var identity_ready: Bool
-var identity_start: i64
-var worker_cpu: i64
-var worker_queue: i64
-var worker_start: i64
 var trace_start: i64
-var image_view: wire.View
-var tickets: i64
-var assisted: Int
-var assist_time: i64
-var ticket: [1]i64
-const PIECES: Int = 32
 
-// Explicit cache modes enable the input log before project setup.
-// A bare check must not start a hash worker or open a project cache.
-func ordinary_check() -> Bool:
-    return check_program() && target_id() == 1 && representation == 0 &&
-        !system_link() && !has_provider() && !sandboxed() && !multiple() &&
-        !check_inputs && !watching() && !force_units() && !automatic() &&
-        !mesh() && !kernel() && !debug() && !profiling() && !reports.requested()
+func ordinary() -> Bool:
+    return target_id() == 1 && representation == 0 && !system_link() && !has_provider() &&
+        !sandboxed() && !bundling() && !multiple() && !project_paths && external_count == 0 &&
+        !mesh() && !kernel() && !debug() && !memory_holders() && !profiling() &&
+        !reports.requested()
 
-// Hash every byte of the actual running image, including the trailer. A
-// single supervised worker overlaps this read with source discovery. There
-// is no persistent metadata hint or path-based shortcut to authenticate.
-pub func start_identity() -> Bool
-uses io:
-    let checking = incremental_at != 0 && ordinary_check()
-    if uncached || !link_cache() && !checking || mesh() || analysis.active() || kernel() ||
-       debug() || profiling() || reports.requested():
-        return false
-    if incremental_at == 0:
+// Only these commands have a result that depends on nothing but the logged inputs.
+pub func result_cache() -> Bool:
+    if check_program():
+        return ordinary()
+    return command == 1 && saving() && standalone_linux() && ordinary() && !cpu_receipt() &&
+        build_manifest() == 0 && !evidence()
+
+// Builds cache in the project by default. The log has to start before the first source is
+// read. A bare check does not open a cache.
+pub func select_cache() -> Int:
+    if incremental_at == 0 && !uncached && command == 1 && result_cache():
         incremental_at = -1
-        log.for_cache()
-    identity_page = linux.mmap(0usize, 4096usize, 3u64, 33u64, -1i64, 0u64)
-    if identity_page <= 0i64:
-        return false
-    image_view = bundle.mapped_image()
-    tickets = -1i64
-    if image_view.len >= 1048576:
-        // EFD_SEMAPHORE | EFD_NONBLOCK | EFD_CLOEXEC. Both sides inherit
-        // the same counter. Fall back to a single full digest on failure.
-        tickets = linux.syscall2(290u64, PIECES as u64, 526337u64)
-    identity_start = sha.now()
-    return true
+        log.for_result()
+    return incremental_at
 
-// After parsing, take unclaimed chunks from the end while the worker
-// continues from the start. Neither side waits on the counter or writes
-// the same slot. Only a successful join permits reading the full vector.
-func chunks(reverse: Bool) -> Int
+// Name the running compiler by its file: device, inode, size and both times. Every new or
+// changed compiler has another change time, which programs cannot set. A copy with the same
+// bytes only loses the old results.
+pub func image_identity() -> wire.View
 uses io:
-    var done = 0
-    unsafe:
-        let page = identity_page as *mut u8
-        while done < PIECES:
-            let n = linux.read(tickets, ticket.ptr as *mut u8, 8usize)
-            if n == -4i64:
-                continue
-            if n == -11i64:
-                break
-            if n != 8i64 || ticket[0] != 1i64:
-                return fail("cannot allocate compiler hash work")
-            var i = done
-            if reverse:
-                i = PIECES - 1 - done
-            let begin = i * image_view.len / PIECES
-            let end = (i + 1) * image_view.len / PIECES
-            let base = image_view.data.offset(begin as isize)
-            let key = sha.bytes(wire.View(data: base, len: end - begin))
-            let dest = page.offset((136 + i * 32) as isize)
-            for j in 0..<32:
-                dest.offset(j as isize).write(wire.view_byte(key, j) as u8)
-            done += 1
-    return done
-
-pub func assist_identity() -> Int
-uses io:
-    if tickets >= 0i64:
-        let start = sha.now()
-        assisted = chunks(true)
-        assist_time = sha.now() - start
-        linux.close(tickets)
-    return assisted
-
-pub func hash_image() -> Int
-uses io:
-    let start = sha.now()
-    unsafe:
-        let words = identity_page as *mut i64
-        if tickets >= 0i64:
-            words.offset(13isize).write(chunks(false) as i64)
-            words.write(image_view.len as i64)
-        else:
-            let file = bundle.identity()
-            words.write(file.bytes)
-            let p = identity_page as *mut u8
-            for i in 0..<64:
-                p.offset((16 + i) as isize).write(wire.view_byte(file.hash, i) as u8)
-        words.offset(1isize).write(sha.now() - start)
-        words.offset(10isize).write(sha.cpu())
-        words.offset(11isize).write(start - identity_start)
-        words.offset(12isize).write(sha.runnable())
-        linux.syscall1(231u64, 0u64)
-    return 0
-
-pub func finish_identity(status: Int) -> Int
-uses io:
-    unsafe:
-        let words = identity_page as *const i64
-        if status != 0 || words.read() <= 0i64:
-            return fail("cannot hash incremental compiler")
-        sha.count(11, words.read() as Int)
-        var remaining = words.read() as Int
-        if tickets >= 0i64:
-            let done = words.offset(13isize).read() as Int
-            if done + assisted != PIECES || remaining != image_view.len:
-                return fail("incomplete compiler hash")
-            // The cache key covers length and all 32 ordered SHA-256
-            // digests. The split point does not affect the result.
-            let page = identity_page as *mut i64
-            page.offset(16isize).write(words.read())
-            let base = page.offset(16isize) as *const u8
-            let hash = sha.hex(wire.View(data: base, len: 8 + PIECES * 32))
-            let p = identity_page as *mut u8
-            for i in 0..<64:
-                p.offset((16 + i) as isize).write(wire.view_byte(hash, i) as u8)
-            remaining = done * image_view.len / PIECES
-        sha.count(12, remaining)
-        sha.worker_time(words.offset(1isize).read())
-        worker_cpu = words.offset(10isize).read()
-        worker_start = words.offset(11isize).read()
-        worker_queue = words.offset(12isize).read()
-        identity_ready = true
-    return 0
-
-pub func image_digest() -> wire.View
-uses io:
-    if session_image.len == 64:
-        return session_image
-    // Allocation alone does not imply a worker started or finished.
-    if !identity_ready:
-        let start = sha.now()
-        let exe = bundle.identity()
-        sha.elapsed(0, start)
-        return exe.hash
-    unsafe:
-        let p = identity_page as *const u8
-        return wire.View(data: p.offset(16isize), len: 64)
+    return bundle.identity()
 
 pub func force_units() -> Bool:
     return incremental_force
-
-pub func link_cache() -> Bool:
-    return command == 1 && saving() && standalone_linux() && !bundling() &&
-        !multiple() && !project_paths && !force_units() && external_count == 0 &&
-        !cpu_receipt() && build_manifest() == 0 && !evidence() && !training()
 
 pub func bypass() -> Int
 uses io:
@@ -183,8 +59,7 @@ uses io:
     number(value as Int)
     return 0
 
-// Inclusive times: parsing includes source reads and input hashes, analysis
-// includes body replay. Compiler hashing can run concurrently with parsing.
+// Inclusive times: parsing includes source reads and input hashes.
 pub func timings() -> Int
 uses io:
     if !incremental_profile:
@@ -192,26 +67,17 @@ uses io:
     let interval = sha.now() - trace_start
     let cpu_time = sha.cpu()
     let queue = sha.runnable()
-    metric("incremental us compiler_hash=", sha.total(0) / 1000i64)
-    metric(" input_hash=", sha.total(1) / 1000i64)
+    metric("incremental us input_hash=", sha.total(1) / 1000i64)
     metric(" parse=", sha.total(2) / 1000i64)
     metric(" tokens=", sha.total(23) / 1000i64)
     metric(" discover=", sha.total(24) / 1000i64)
-    metric(" invalidate=", sha.total(3) / 1000i64)
     metric(" cache_read=", sha.total(4) / 1000i64)
     metric(" validate=", sha.total(5) / 1000i64)
-    metric(" ir_replay=", sha.total(6) / 1000i64)
     metric(" analysis=", sha.total(7) / 1000i64)
     metric(" x64=", sha.total(8) / 1000i64)
     metric(" link_output=", sha.total(9) / 1000i64)
     metric(" cache_write=", sha.total(10) / 1000i64)
-    metric(" worker_start=", worker_start / 1000i64)
-    metric(" worker_cpu=", worker_cpu / 1000i64)
-    metric(" worker_queue=", worker_queue / 1000i64)
     metric(" main_queue=", queue / 1000i64)
-    metric(" worker_wait=", sha.total(14) / 1000i64)
-    metric(" assist=", assist_time / 1000i64)
-    metric(" chunks=", assisted as i64)
     metric(" lock=", sha.total(15) / 1000i64)
     metric(" output=", sha.total(16) / 1000i64)
     metric(" sync=", sha.total(17) / 1000i64)

@@ -3,7 +3,6 @@ module codegen.x64
 import frontend.attributes as attrs
 import frontend.actor as actors
 import frontend.lexer as lex
-import frontend.flow as incremental
 import codegen.x86_test as compare
 import codegen.x86_atomic as atomic
 import codegen.x64_fast as fast
@@ -1341,24 +1340,6 @@ uses io:
             i += 1
     return next
 
-pub func compile_guards() -> Int
-uses io:
-    let start = ir.pc()
-    let count = incremental.guard_blocks()
-    for i in 0..<count:
-        let op = start + i * 4 + 2
-        if incremental.restore_guard(i, op):
-            continue
-        let site = ir.aux(op + 1)
-        let mark = bin.pos()
-        bin.byte0(0x48)
-        fast.immediate(7, ir.arg(op - 1))
-        bin.pair(0xf, (compare.condition(ir.arg(op)) ^ 1) - 16)
-        bin.word(ir.arg(op + 1) - site - (bin.pos() - mark) - 4)
-        incremental.place_guard(site, bin.tail(mark))
-        bin.rewind(mark)
-    return ir.rewind(start)
-
 pub func generate() -> Int
 uses io:
     let started = host.tick()
@@ -1469,7 +1450,6 @@ uses io:
             library.raw_entry(routine, start)
             continue
         if ir.op(i) == ir.ENTER:
-            incremental.end_machine(i, links.count())
             caller = ir.aux(i)
             heap.shorten(caller)
             if provider.replaces(caller):
@@ -1484,13 +1464,6 @@ uses io:
             paused = plan.keeps(caller)
             if allocate:
                 linear.plan(i, !scoped && !byte_scope && !paused)
-            let plain = !scoped && !byte_scope && !paused && !host.thunk() && !host.profiling()
-            let skip = incremental.machine(caller, i, stop, links.count(), plain, fault.active())
-            if skip != i:
-                if fault.active():
-                    fault.restored_return()
-                i = skip
-                continue
         plan.site(i)
         if (scoped || byte_scope) && (ir.op(i) == ir.RET || i == restart):
             storage.restore(bounds, byte_scope || i != restart, byte_scope)
@@ -1541,8 +1514,6 @@ uses io:
             instruction(ir.op(i), ir.arg(i), ir.aux(i))
             fast.transfer(true, i)
         else:
-            if ir.op(i) == ir.IMM || ir.op(i) == ir.TEXT:
-                incremental.operand(caller, i, bin.pos())
             instruction(ir.op(i), ir.arg(i), ir.aux(i))
         if (scoped || byte_scope) && ir.op(i) == ir.ENTER:
             storage.checkpoint(byte_scope)
@@ -1552,7 +1523,6 @@ uses io:
             i = specialize(i, stop)
             continue
         i += 1
-    incremental.end_machine(stop, links.count())
     ir.rewind(stop)
     rel.place_enter(0)
     links.label(ir.pc())

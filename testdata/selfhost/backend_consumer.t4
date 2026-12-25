@@ -193,10 +193,6 @@ uses io, link:
     t.require(hash(file) == first, "refused command rewrote lock")
     analyze(dir, app, false)
     t.require(rebuild(dir, app, true, false) == image, "warm incremental mismatch")
-    let stats = paths.read(t.nth(paths.child(dir, "objects"), ".stats", 0))
-    t.require(t.occurrences(stats, "ir_reused=0 ") < t.occurrences(stats, " checked="),
-        "no checked bodies reused in application")
-    stream.write(1, str.text(stats))
     t.require(hash(file) == first, "offline build rewrote lock")
     replay(app, false)
     t.require(hash(file) == first, "offline test rewrote lock")

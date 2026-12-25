@@ -1996,12 +1996,8 @@ uses io:
             continue
         let worker = futures.packet_worker(id)
         if worker != 0:
-            let cacheable = bind_adapter(id, worker)
-            if !cacheable || !replay(id, head):
-                futures.adapter(id)
-                ir.patch(head, sym.stack())
-                if cacheable:
-                    retain(id, head)
+            futures.adapter(id)
+            ir.patch(head, sym.stack())
             id = ir.next_function()
             continue
         let deferred = cleanup.mark()
@@ -2012,10 +2008,6 @@ uses io:
         actors.initialize(id)
         closures.enter(id)
         partial_match = 0
-        if replay(id, head):
-            cleanup.leave(deferred)
-            id = ir.next_function()
-            continue
         let counter = outcome.budget_enter(id)
         var stop: Int = 1
         let trailing = lex.eq(sym.token(id), "{")
@@ -2062,7 +2054,6 @@ uses io:
         leases.verify_returns()
         cleanup.leave(deferred)
         ir.patch(head, sym.stack())
-        retain(id, head)
         id = ir.next_function()
     sym.finish_locals()
     return id

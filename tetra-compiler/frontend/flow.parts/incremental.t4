@@ -1,69 +1,32 @@
-// Cache checked bodies, not compiler heaps. Rebuild the symbol tables from the
-// actual resolved sources. Only replay IR with no escaping loans, generated types,
-// capability actions or global flow facts. Outside a validated link, re-run
-// all whole-program passes.
+// Keep the complete result of a successful build or check. It counts only for the same compiler,
+// command, resolved paths and source bytes. After any change the compiler works as without a
+// cache: it never reuses a part of a result, so no pass has to know about the cache.
 module frontend.flow
 
 const LIMIT: Int = 16777216
-const HEADER: Int = 48
-const MAX_OPS: Int = 2048
+// Checksum of the rest, digest of the context, digest of the layout, then the four sizes.
+const LAYOUT: Int = 64
+const SIZES: Int = 96
+const HEADER: Int = 112
 var directory: Int = -1
 var generation: Int
 var stats: Int
-var context: Int
-var old_units: wire.Buffer
-var fresh: wire.Buffer
-var used: Int
-var declarations_end: Int
-var signatures: [512]Int
-var start_fn: [512]Int
-var last_fn: [512]Int
-// These columns are only needed by an active cache. Keep them out of the
-// compiler's static storage and fault in only pages for actual declarations.
-const following: Int = 0
-const keys: Int = 1
-const locations: Int = 2
-const machines: Int = 3
-const published: Int = 4
-const old_id: Int = 5
-const current_id: Int = 6
-const reused_body: Int = 7
-const guard_rows: Int = 8
-const shapes: Int = 9
-const first_record: Int = 10
-const tail_record: Int = 11
-const adapter_ids: Int = 12
-const async_hits: Int = 13
-const packet_hits: Int = 14
-const layout_change: Int = 15
-const layout_queries: Int = 16
-const forward_target: Int = 17
-const COLUMN_COUNT: Int = 18
-var columns: wire.Buffer
-var cells: *mut Int
-var checked: [512]Int
-var edited: [512]Int
-var reused: [512]Int
-var restored: [512]Int
-var emitted: [512]Int
+var old_result: wire.Buffer
 var old_size: Int
-var verified_digest: Bool
-var plan_at: Int
+var context: Int
+var layout_key: Int
+var sources: Int
+var modules: Int
+var image_size: Int
 var cache_state: Int
-var tried_link: Bool
-var directories: [512]Int
-
-func entry_at(field: Int, id: Int) -> Int:
-    if id < 0 || id >= 65536:
-        return 0
-    unsafe:
-        return __method.read(cells.offset((field * 65536 + id) as isize))
-
-func remember(field: Int, id: Int, data: Int) -> Int:
-    if id >= 0 && id < 65536:
-        unsafe:
-            cells.offset((field * 65536 + id) as isize).write(data)
-    return data
+var unavailable: Bool
+var memory_generation: Bool
+const EMPTY: Int = 1
+const DAMAGED: Int = 2
+const CONTEXT: Int = 3
+const SOURCE: Int = 4
+const FORCED: Int = 5
+const UNCHANGED: Int = 6
 
 func snapshot(start: Int) -> Int
 uses io:
@@ -75,196 +38,32 @@ func key_field(data: wire.View) -> Int:
     bin.word(data.len)
     return bin.append(data)
 
-func scalar(id: Int) -> Bool:
-    if id <= 0 || id > declarations_end || sym.kind(id) != 3 || catalog.function_end(id) == 0 ||
-       sym.arity(id) != 0 || sym.budget_limit(id) != 0 ||
-       sym.borrowed_result(id) || attrs.inline_hint(id) || sym.typ(id) < 1 || sym.typ(id) > 3:
-        return false
-    if sym.effect(id) != 0 && (!sym.asynchronous(id) || sym.effect(id) != 256):
-        return false
-    for j in 0..<sym.size(id):
-        let ty = sym.argtype(id, j)
-        if (ty != 1 && ty != 2) || sym.mode(id, j) != 0:
-            return false
-    return true
+func size_at(i: Int) -> Int:
+    return wire.u32be_at(old_result, SIZES + i * 4) as Int
 
-func index_functions() -> Int:
-    for id in 1..<(declarations_end + 1):
-        if catalog.actor_unit() != 0 && sym.owner(id) == catalog.actor_unit() &&
-           sym.kind(id) == 3 && catalog.runtime_provider(sym.owner(id)):
-            let token = sym.token(id)
-            if sym.size(id) == 1 && lex.eq(token, "finish_node"):
-                finish_scheduler = id
-            else if sym.size(id) == 0 && lex.eq(token, "enter_scheduler"):
-                enter_scheduler = id
-            else if sym.size(id) == 0 && lex.eq(token, "leave_scheduler"):
-                leave_scheduler = id
-            else if sym.size(id) == 0 && (catalog.futures() && lex.eq(token, "before_await") ||
-               !catalog.futures() && lex.eq(token, "cooperate")):
-                scheduler = id
-        if catalog.fields_end(id) > 0:
-            let owner = sym.owner(id)
-            if owner > 0 && owner <= catalog.module_count() && !catalog.runtime_provider(owner) &&
-               !interfaces.imported(owner):
-                insert_record(owner, id)
-            continue
-        if !scalar(id) && direct_target(id) == 0:
-            continue
-        let m = sym.owner(id)
-        if m < 1 || m > catalog.module_count() || catalog.runtime_provider(m) ||
-           interfaces.imported(m):
-            continue
-        if start_fn[m] == 0:
-            start_fn[m] = id
-        else:
-            remember(following, last_fn[m], id)
-        last_fn[m] = id
-    return 0
-
-// Length framing separates declarations and parts, including negative lookups
-// which now resolve to a different file. Keep generic, inline, effectful and
-// ownership-bearing implementations in the dependency identity.
-func interface_key(m: Int) -> Int
-uses io:
-    if signatures[m] != 0:
-        return signatures[m]
-    var layouts = entry_at(first_record, m) != 0
-    var edge = sym.first_import(m)
-    while edge != 0:
-        let dep = sym.import_target(edge)
-        if interface_key(dep) != entry_at(shapes, dep):
-            layouts = true
-        edge = sym.next_import(edge)
-    if m == 1 && forwarding != 0:
-        signatures[m] = forwarding
-        remember(shapes, m, forwarding)
-        return forwarding
-    signatures[m] = declaration_key(m, false)
-    var shape = signatures[m]
-    if layouts:
-        shape = declaration_key(m, true)
-    remember(shapes, m, shape)
-    return signatures[m]
-
-// The second digest is for matching ordinals only. A changed field list
-// still invalidates all code except independently proven local arithmetic.
-func declaration_key(m: Int, reduced: Bool) -> Int
-uses io:
-    let begin = bin.pos()
-    bin.append(str.text(context))
-    key_field(catalog.module_request(m))
-    if catalog.futures():
-        bin.word(1)
-    if catalog.mixed_scopes():
-        bin.word(2)
-    if catalog.actor_unit() != 0:
-        bin.word(3)
-    if actors.linked_turn() != 0:
-        bin.word(4)
-    if host.parallel_actors():
-        bin.word(5)
-    var edge = sym.first_import(m)
-    while edge != 0:
-        let dep = sym.import_target(edge)
-        var digest = signatures[dep]
-        if reduced:
-            digest = entry_at(shapes, dep)
-        bin.append(str.text(digest))
-        edge = sym.next_import(edge)
-    bin.word(catalog.files(m))
-    var id = start_fn[m]
-    var item = 0
-    if reduced:
-        item = entry_at(first_record, m)
-    for j in 0..<catalog.files(m):
-        let source = catalog.unit_source(m, j)
-        key_field(inputs.origin(source))
-        var at = catalog.unit_offset(m, j)
-        let end = at + source.len
-        while id != 0 || item != 0:
-            let field_list = item != 0 && (id == 0 ||
-                lex.begin(sym.token(item)) < lex.begin(sym.body(id)))
-            var first = 0
-            var last = 0
-            if field_list:
-                first = lex.end(sym.token(item))
-                last = lex.end(catalog.fields_end(item) - 1)
-            else:
-                first = lex.end(sym.body(id) - 1)
-                last = lex.end(catalog.function_end(id) - 1)
-            if first >= end:
-                break
-            if first < at || last <= first || last > end:
-                bin.rewind(begin)
-                if reduced:
-                    return signatures[m]
-                return host.fail("invalid incremental function boundary")
-            key_field(host.view(at, first - at))
-            at = last
-            if field_list:
-                bin.word(-1)
-                item = entry_at(following, item)
-            else:
-                id = entry_at(following, id)
-        key_field(host.view(at, end - at))
-    return snapshot(begin)
-
-// The generation already authenticates the entire payload. Compare each
-// implementation directly instead of hashing thousands of tiny bodies again.
-func implementation(id: Int) -> wire.View:
-    let first = lex.end(sym.body(id) - 1)
-    return host.view(first, lex.end(catalog.function_end(id) - 1) - first)
-
-func identical(id: Int) -> Bool:
-    let at = entry_at(keys, entry_at(old_id, id))
-    if at == 0 || (read_word(at + 12) & 0x7fffffff) != lex.col(sym.body(id) - 1) ||
-       read_word(at + HEADER) != catalog.function_end(id) - sym.body(id):
-        return false
-    let source = implementation(id)
-    return source.len == read_word(at + 4) - 4 &&
-        equal_bytes(source, wire.view(old_units, at + HEADER + 4, source.len))
-
-func save_source(id: Int, head: Int) -> Bool
-uses io:
-    let source = implementation(id)
-    let at = unit_record(id, 4 + source.len, 4, lex.col(sym.body(id) - 1), 0)
-    if at == 0:
-        return false
-    let m = sym.owner(id)
-    write_word(at - HEADER + 16, 0)
-    if entry_at(shapes, m) != signatures[m]:
-        if independent(id):
-            write_word(at - HEADER + 16, 1)
-        else:
-            let digest = query_key(id)
-            if digest != 0:
-                write_word(at - HEADER + 12, lex.col(sym.body(id) - 1) | (1 << 31))
-                wire.put_view(fresh, at - HEADER + 16, str.text(digest))
-            else:
-                let query = layout_operand(id, head)
-                if query > 0:
-                    write_word(at - HEADER + 16, query - sym.body(id) + 2)
-    write_word(at, catalog.function_end(id) - sym.body(id))
-    return store_bytes(at + 4, source)
-
-func read_word(offset: Int) -> Int:
-    if offset < 0 || offset > LIMIT - 4:
-        return -1
-    unsafe:
-        let p = read_base.offset(offset as isize) as *const Int
-        return p.read()
-
-var read_base: *const u8
-var write_base: *mut u8
-
-// The new generation never aliases the previous one, the source arena
-// or the link image. On x64 copy unaligned words, without reading padding.
-func store_bytes(at: Int, data: wire.View) -> Bool:
-    if at < 0 || !wire.valid_view(data) || data.len > LIMIT - at:
+// Unaligned word reads are valid on this native x64 cache path. Never
+// inspect the padding after either slice, even for the last partial word.
+func equal_bytes(a: wire.View, b: wire.View) -> Bool:
+    if a.len != b.len || a.len < 0:
         return false
     var i = 0
     unsafe:
-        let target = write_base.offset(at as isize)
+        while i + 8 <= a.len:
+            let left = a.data.offset(i as isize) as *const i64
+            let right = b.data.offset(i as isize) as *const i64
+            if left.read() != right.read():
+                return false
+            i += 8
+    while i < a.len:
+        if wire.view_byte(a, i) != wire.view_byte(b, i):
+            return false
+        i += 1
+    return true
+
+// Copy words, without reading padding. The new result never overlaps the image or the sources.
+func store_bytes(target: *mut u8, data: wire.View) -> Int:
+    var i = 0
+    unsafe:
         while i + 8 <= data.len:
             let src = data.data.offset(i as isize) as *const i64
             let dst = target.offset(i as isize) as *mut i64
@@ -273,41 +72,31 @@ func store_bytes(at: Int, data: wire.View) -> Bool:
         while i < data.len:
             target.offset(i as isize).write(__method.read(data.data.offset(i as isize)))
             i += 1
-    return true
+    return i
 
-func write_word(offset: Int, value: Int) -> Bool:
-    if offset < 0 || offset > LIMIT - 4:
-        return false
-    unsafe:
-        let p = write_base.offset(offset as isize) as *mut Int
-        p.write(value)
-    return true
-
-// Never trust lengths from disk. Verify the complete generation first; an
-// incomplete tail, duplicate, unknown record or bad digest invalidates it all.
 func disk_generation() -> Int
 uses io:
     let fd = files.open(directory, str.text(generation), 2048)
     if fd < 0:
         return -1
-    cache_state = 1
+    cache_state = DAMAGED
     defer:
         files.close(fd)
     if !files.owned_file(fd):
         return -1
-    return files.contents(fd, old_units)
+    return files.contents(fd, old_result)
 
-var memory_generation: Bool
-
+// Never trust lengths from disk. A short file, an impossible size or an old format is damage.
 func load() -> Bool
 uses io:
+    cache_state = EMPTY
     let reading = sha.now()
     var n = -1
     if host.session_cache():
-        n = session.load(old_units)
+        n = session.load(old_result)
         memory_generation = n >= 0
         if n > 0:
-            cache_state = 1
+            cache_state = DAMAGED
         if n < 0:
             host.profile_counters(wire.text_view("daemon=unavailable fallback=project\n"))
     if n < 0:
@@ -315,102 +104,43 @@ uses io:
     sha.elapsed(4, reading)
     if n > 0:
         sha.count(11, n)
-    let validating = sha.now()
-    defer:
-        sha.elapsed(5, validating)
-    if n < 64:
+    if n < HEADER:
         return false
-    if bin.compare(wire.view(old_units, 0, 32), sha.bytes(wire.view(old_units, 32, n - 32))) != 0:
-        return false
-    verified_digest = true
-    var at = 64
-    while at < n:
-        if n - at < HEADER:
-            return false
-        let id = read_word(at)
-        let length = read_word(at + 4)
-        let kind = read_word(at + 8)
-        let frame = read_word(at + 12)
-        if id < 1 || id >= 65536 || length <= 0 || length > n - at - HEADER:
-            return false
-        if kind == 1 && entry_at(locations, id) == 0 && length % 16 == 0 &&
-           length <= 16 * MAX_OPS && frame >= 0 && frame <= 1048576:
-            remember(locations, id, at)
-        else if kind == 2 && entry_at(machines, id) == 0 && length > 4 && length <= 98304:
-            remember(machines, id, at)
-        else if kind == 3 && length == n - at - HEADER:
-            plan_at = at
-        else if kind == 4 && length > 4 && entry_at(keys, id) == 0:
-            remember(keys, id, at)
-        else if kind == 5 && id < 512 && directories[id] == 0 && length > 32 && length % 4 == 0:
-            directories[id] = at
-        else if kind == 7 && length == 4 && entry_at(adapter_ids, id) == 0:
-            let adapter = read_word(at + HEADER)
-            if adapter <= 0 || adapter >= 65536:
-                return false
-            remember(adapter_ids, id, adapter)
-        else if kind == 6 && guard_table == 0 && length % GUARD_ROW == 0:
-            if length > 4096 * GUARD_ROW:
-                return false
-            guard_table = at
-        else:
-            return false
-        at += HEADER + length
-    cache_state = 3
     old_size = n
-    return true
-
-func unit_record(id: Int, bytes: Int, kind: Int, frame: Int, key: Int) -> Int
-uses io:
-    if bytes <= 0 || bytes > LIMIT - used - HEADER:
-        return 0
-    let at = used
-    used += HEADER + bytes
-    write_word(at, id)
-    write_word(at + 4, bytes)
-    write_word(at + 8, kind)
-    write_word(at + 12, frame)
-    if key != 0:
-        store_bytes(at + 16, str.text(key))
-    return at + HEADER
-
-func matches(at: Int, key: Int) -> Bool
-uses io:
-    return at != 0 && equal_bytes(wire.view(old_units, at + 16, 32), str.text(key))
+    let old = size_at(0)
+    image_size = size_at(1)
+    return old >= 0 && image_size >= 0 && old <= n && image_size <= n &&
+        HEADER + old + image_size == n
 
 func names() -> Int
 uses io:
     let at = bin.pos()
     key_field(files.current_dir())
     bin.word(host.kind())
-    if analysis.workspace():
-        key_field(analysis.sheet_uri(analysis.sheet_entry()))
-    else:
-        key_field(host.input_path())
-    let name = str.intern(sha.hex(bin.tail(at)))
+    key_field(host.input_path())
+    let slot = str.text(str.intern(sha.hex(bin.tail(at))))
     bin.rewind(at)
     // Direct mapping evicts only the selected slot. The complete identity
     // still guards the payload, even if two entries share a slot.
-    let slot = str.text(name)
-    if host.project_cache():
-        bin.byte0(sha.project_slot(slot, host.check_program()))
-    else:
-        bin.append(slot)
-    bin.raw(".units")
-    generation = str.capture(at)
-    if host.project_cache():
-        bin.byte0(sha.project_slot(slot, host.check_program()))
-    else:
-        bin.append(slot)
-    bin.raw(".stats")
-    stats = str.capture(at)
-    return name
+    for i in 0..<2:
+        if host.project_cache():
+            bin.byte0(sha.project_slot(slot, host.check_program()))
+        else:
+            bin.append(slot)
+        if i == 0:
+            bin.raw(".units")
+            generation = str.capture(at)
+        else:
+            bin.raw(".stats")
+            stats = str.capture(at)
+    return stats
 
-func compiler_key() -> Int
+// The sources and their paths are compared separately. This digest covers the other inputs.
+func context_key() -> Int
 uses io:
     let at = bin.pos()
-    bin.raw("tetra-bodies-v9")
-    bin.append(host.image_digest())
+    bin.raw("tetra-result-v10")
+    key_field(host.image_identity())
     key_field(files.executable())
     key_field(files.current_dir())
     bin.word(host.target_id())
@@ -428,40 +158,25 @@ uses io:
     var i = inputs.first()
     while i < inputs.end():
         let name = inputs.value(i)
-        if !files.ends(name, ".t4") && !files.ends(name, ".tetra") ||
-           files.equal(files.basename(name), "Capsule.t4"):
+        if !inputs.source(name):
             key_field(name)
             key_field(inputs.value(i + 1))
         i += 2
-    for m in 1..<(catalog.module_count() + 1):
-        if catalog.runtime_provider(m):
-            for j in 0..<catalog.files(m):
-                bin.append(sha.bytes(catalog.unit_source(m, j)))
     return snapshot(at)
 
-var unavailable: Bool
-
-// Do not start an image hash worker for an unusable project cache.
-// No creation here. Check permissions again when opening the generation.
-pub func cache_available() -> Bool
+func layout() -> Int
 uses io:
-    if !host.project_cache():
-        return true
-    let parent = files.directory(-100, wire.text_view("."), false)
-    if parent >= 0:
-        defer:
-            files.close(parent)
-        if files.project_access(parent, false):
-            let fd = files.directory(parent, host.incremental(), false)
-            if fd == -2:
-                return true
-            if fd >= 0:
-                let ok = files.project_access(fd, true)
-                files.close(fd)
-                if ok:
-                    return true
-    decline_cache()
-    return false
+    let start = bin.pos()
+    bin.word(modules)
+    for m in 1..<(modules + 1):
+        key_field(catalog.module_request(m))
+        bin.word(catalog.files(m))
+        for i in 0..<catalog.files(m):
+            let data = catalog.unit_source(m, i)
+            bin.word(catalog.unit_offset(m, i))
+            bin.word(data.len)
+            key_field(inputs.origin(data))
+    return snapshot(start)
 
 func decline_cache() -> Int
 uses io:
@@ -472,20 +187,15 @@ uses io:
 
 func open_cache() -> Int
 uses io:
-    if unavailable:
-        return 0
     let path = host.incremental()
     if path.len == 0:
         if host.force_units():
             return host.fail("--incremental-force requires --incremental")
         return 0
-    if host.target_id() != 1 || host.mesh() || host.kernel() ||
-       host.native_object() || host.object() || host.tsir() || host.materializing() ||
-       host.debug() || host.memory_holders() || host.profiling() || reports.requested() ||
-       host.length() > 12000000 ||
-       analysis.active() && !analysis.diagnostics_only() || !inputs.cache_ready():
+    if !host.result_cache() || analysis.active() || !inputs.cache_ready() || ui.present() ||
+       bin.pos() != 0:
         if host.force_units():
-            return host.fail("incremental units unavailable for this configuration")
+            return host.fail("incremental cache unavailable for this configuration")
         return host.bypass()
     if host.project_cache():
         let parent = files.directory(-100, wire.text_view("."), false)
@@ -505,85 +215,75 @@ uses io:
             return decline_cache()
         return host.fail("expected an owner-only incremental cache directory")
     str.start()
-    old_units = wire.allocate(LIMIT + 1)
-    fresh = wire.allocate(LIMIT)
-    columns = wire.allocate(COLUMN_COUNT * 65536 * 4)
-    if old_units.status != 0 || fresh.status != 0 || columns.status != 0:
+    old_result = wire.allocate(LIMIT + 1)
+    if old_result.status != 0:
+        files.close(directory)
+        directory = -1
         if host.project_cache():
-            wire.close(old_units)
-            wire.close(fresh)
-            wire.close(columns)
-            files.close(directory)
-            directory = -1
             return decline_cache()
         return host.fail("cannot allocate incremental storage")
-    unsafe:
-        cells = wire.write_ptr(columns, 0, COLUMN_COUNT * 65536 * 4) as *mut Int
-    read_base = wire.view(old_units, 0, LIMIT).data
-    write_base = wire.write_ptr(fresh, 0, LIMIT)
     names()
-    if !load():
-        plan_at = 0
     return 0
 
-// Reading and framing the generation can overlap compiler hashing. Nothing
-// from that generation can be bound or replayed until the worker has exited
-// and the full compiler and input identity has been checked.
-func authenticate() -> Int
+// Every comparison reads the live inputs. The checksum comes last, because only a result that
+// is about to be used needs it.
+func matches() -> Bool
 uses io:
-    if context == 0:
-        context = compiler_key()
-        if verified_digest && !equal_bytes(wire.view(old_units, 32, 32), str.text(context)):
-            cache_state = 2
-            plan_at = 0
-            old_size = 0
-    return context
-
-// A change of source length without a relocatable guard rules out a
-// link hit. Start binding declarations without waiting for the worker.
-pub func probe_link() -> Bool
-uses io:
-    if !host.link_cache() || host.length() > 12000000 || !inputs.cache_ready():
+    if !load():
         return false
+    cache_state = CONTEXT
+    if !equal_bytes(wire.view(old_result, 32, 32), str.text(context)):
+        return false
+    cache_state = SOURCE
+    if size_at(0) != sources || size_at(2) != modules ||
+       !equal_bytes(wire.view(old_result, LAYOUT, 32), str.text(layout_key)) ||
+       !equal_bytes(wire.view(old_result, HEADER, sources), host.view(0, sources)):
+        return false
+    cache_state = DAMAGED
+    let sum = sha.bytes(wire.view(old_result, 32, old_size - 32))
+    if bin.compare(wire.view(old_result, 0, 32), sum) != 0:
+        return false
+    if host.force_units():
+        cache_state = FORCED
+        return false
+    // A build reads and authenticates the runtime modules that its analysis selected late.
+    catalog.revalidate(size_at(3))
+    cache_state = UNCHANGED
+    return true
+
+func lookup() -> Bool
+uses io:
+    if unavailable || cache_state != 0:
+        return cache_state == UNCHANGED
+    open_cache()
+    if directory < 0:
+        unavailable = true
+        return false
+    let checking = sha.now()
+    sources = host.length()
+    modules = catalog.module_count()
+    context = context_key()
+    layout_key = layout()
+    let same = matches()
+    sha.elapsed(5, checking)
+    return same
+
+// All sources have been opened through the ordinary resolver. A closed graph without modules
+// of the runtime can prove that nothing changed before the declarations are read.
+pub func unchanged_sources() -> Bool
+uses io:
     for m in 1..<(catalog.module_count() + 1):
         if catalog.runtime_provider(m) || interfaces.imported(m):
             return false
-    open_cache()
-    if directory < 0 || plan_at == 0 || read_word(plan_at + 12) != 0 ||
-       read_word(plan_at + 4) < 16:
-        return false
-    return guard_table != 0 || read_word(plan_at + HEADER) == host.length()
+    return lookup()
 
-pub func reuse_declarations() -> Bool
+pub func begin_incremental() -> Bool
 uses io:
-    authenticate()
-    if plan_at == 0:
-        return false
-    tried_link = true
-    return prepare_link()
+    return !roots.pending_storage_error() && lookup()
 
-pub func begin_incremental() -> Int
-uses io:
-    if roots.pending_storage_error():
-        return 0
-    if directory < 0:
-        open_cache()
-    if directory < 0:
-        return 0
-    authenticate()
-    declarations_end = sym.count()
-    if !tried_link && prepare_link():
-        return 1
-    let indexing = sha.now()
-    forwarding = forward_key()
-    index_functions()
-    for m in 1..<(catalog.module_count() + 1):
-        interface_key(m)
-    sha.elapsed(3, indexing)
-    used = 64
-    wire.put_view(fresh, 32, str.text(context))
-    bind_units()
-    return 0
+// Borrow the verified tail until finish_incremental closes the generation.
+pub func linked_image() -> wire.View:
+    return wire.view(old_result, old_size - image_size, image_size)
 
 func publish(leaf: Int, data: wire.View) -> Bool
 uses io:
@@ -591,27 +291,42 @@ uses io:
     defer:
         sha.elapsed(18, start)
     sha.count(13, data.len)
-    if data.len <= LIMIT && files.publish_generation(directory, str.terminated(leaf), data):
+    if files.publish_generation(directory, str.terminated(leaf), data):
         return true
     if !host.project_cache():
         return false
     host.profile_counters(wire.text_view("incremental: skipped project cache write\n"))
     return true
 
-func write_generation() -> Int
+func save_result() -> Int
 uses io:
-    save_link()
-    let checksum = sha.bytes(wire.view(fresh, 32, used - 32))
-    if used == old_size && bin.compare(checksum, wire.view(old_units, 0, 32)) == 0:
+    var image = wire.text_view("")
+    if !host.check_program():
+        image = bin.view()
+    let n = HEADER + sources + image.len
+    if n > LIMIT || ui.present() || catalog.telemetry_unit() != 0:
         return 0
-    wire.put_view(fresh, 0, checksum)
-    if memory_generation && session.save(wire.view(fresh, 0, used)):
+    var fresh = wire.allocate(n)
+    if fresh.status != 0:
         return 0
-    if !publish(generation, wire.view(fresh, 0, used)):
-        return host.fail("cannot publish incremental units")
+    defer:
+        wire.close(fresh)
+    wire.put_view(fresh, 32, str.text(context))
+    wire.put_view(fresh, LAYOUT, str.text(layout_key))
+    wire.put_u32be(fresh, SIZES, sources as u32)
+    wire.put_u32be(fresh, SIZES + 4, image.len as u32)
+    wire.put_u32be(fresh, SIZES + 8, modules as u32)
+    wire.put_u32be(fresh, SIZES + 12, catalog.late_modules() as u32)
+    store_bytes(wire.write_ptr(fresh, HEADER, sources), host.view(0, sources))
+    store_bytes(wire.write_ptr(fresh, HEADER + sources, image.len), image)
+    wire.put_view(fresh, 0, sha.bytes(wire.view(fresh, 32, n - 32)))
+    if memory_generation && session.save(wire.view(fresh, 0, n)):
+        return 0
+    if !publish(generation, wire.view(fresh, 0, n)):
+        return host.fail("cannot publish incremental result")
     return 0
 
-func counters_changed(data: wire.View) -> Bool
+func stats_changed(data: wire.View) -> Bool
 uses io:
     let fd = files.open(directory, str.text(stats), 2048)
     if fd < 0:
@@ -620,102 +335,52 @@ uses io:
         files.close(fd)
     if !files.owned_file(fd):
         return true
-    let n = files.contents(fd, old_units)
+    let n = files.contents(fd, old_result)
     if n > 0:
         sha.count(11, n)
-    return n != data.len || bin.compare(wire.view(old_units, 0, n), data) != 0
+    return n != data.len || bin.compare(wire.view(old_result, 0, n), data) != 0
 
 pub func finish_incremental() -> Int
 uses io:
     if directory < 0:
         return host.timings()
     let writing = sha.now()
-    if cache_state < 4:
-        write_generation()
+    if cache_state != UNCHANGED:
+        save_result()
     let at = bin.pos()
-    if cache_state == 0:
+    if cache_state == EMPTY:
         bin.raw("miss=empty")
-    else if cache_state == 1:
+    else if cache_state == DAMAGED:
         bin.raw("miss=damaged")
-    else if cache_state == 2:
+    else if cache_state == CONTEXT:
         bin.raw("miss=context")
-    else if cache_state == 3:
-        bin.raw("path=units")
-        if host.force_units():
-            bin.raw(" forced")
-        else if plan_at != 0:
-            bin.raw(" miss=source")
-        else:
-            bin.raw(" miss=no-link")
-        if full_invalidation:
-            bin.raw(" rebuild=all-layout")
-    else if cache_state == 4:
-        bin.raw("path=unchanged")
-    else if cache_state == 6:
-        bin.raw("path=guards units=blocks")
+    else if cache_state == SOURCE:
+        bin.raw("miss=source")
+    else if cache_state == FORCED:
+        bin.raw("miss=forced")
     else:
-        bin.raw("path=relink")
-    if tried_link && cache_state >= 4 && cache_state != 6:
-        bin.raw(" declarations=reused")
+        bin.raw("path=unchanged")
     if memory_generation:
         bin.raw(" storage=daemon")
     if host.check_program():
         bin.raw(" operation=check")
     bin.byte0(10)
-    for m in 1..<(catalog.module_count() + 1):
-        bin.append(catalog.module_request(m))
-        bin.raw(" checked=")
-        bin.number(checked[m])
-        bin.raw(" ir_reused=")
-        bin.number(reused[m])
-        bin.raw(" codegen=")
-        bin.number(emitted[m])
-        bin.raw(" code_reused=")
-        bin.number(restored[m])
-        bin.byte0(10)
-        if memory_generation:
+    if memory_generation:
+        for m in 1..<(catalog.module_count() + 1):
             bin.append(catalog.module_request(m))
             bin.raw(" sources_reused=")
             bin.number(resident.documents(m))
             bin.raw(" imports_reused=")
             bin.number(resident.edges(m))
-            bin.byte0(10)
             if resident.names(m) != 0:
-                bin.append(catalog.module_request(m))
                 bin.raw(" repeated_names=")
                 bin.number(resident.names(m))
-                bin.byte0(10)
-        if entry_at(layout_queries, m) != 0:
-            bin.append(catalog.module_request(m))
-            bin.raw(" layout_rechecked=")
-            bin.number(entry_at(layout_queries, m))
-            bin.byte0(10)
-        if entry_at(async_hits, m) != 0 || entry_at(packet_hits, m) != 0:
-            bin.append(catalog.module_request(m))
-            bin.raw(" async_reused=")
-            bin.number(entry_at(async_hits, m))
-            bin.raw(" adapters_reused=")
-            bin.number(entry_at(packet_hits, m))
-            bin.byte0(10)
-        if cache_state == 3 && checked[m] != 0:
-            bin.raw("recheck ")
-            bin.append(catalog.module_request(m))
-            let prior = entry_at(old_id, start_fn[m])
-            if start_fn[m] != 0 && (prior == 0 || entry_at(layout_change, m) != 0):
-                bin.raw(" interface-or-new-module")
-            else:
-                bin.raw(" changed=")
-                bin.number(edited[m])
-                bin.raw(" uncached=")
-                bin.number(checked[m] - edited[m])
             bin.byte0(10)
     host.profile_counters(bin.tail(at))
-    if counters_changed(bin.tail(at)) && !publish(stats, bin.tail(at)):
+    if stats_changed(bin.tail(at)) && !publish(stats, bin.tail(at)):
         return host.fail("cannot publish incremental counters")
     bin.rewind(at)
-    wire.close(fresh)
-    wire.close(old_units)
-    wire.close(columns)
+    wire.close(old_result)
     files.close(directory)
     directory = -1
     sha.elapsed(10, writing)

@@ -5,7 +5,6 @@ module codegen.x64_fast
 import codegen.x86_test as compare
 import codegen.abi as abi
 import codegen.profile as profile
-import frontend.flow as incremental
 import frontend.lexer as lex
 import ir.code as ir
 import link.image as bin
@@ -750,7 +749,7 @@ uses io:
             return first + 2
         bin.byte0(0x50)
         return first + 1
-    if tag == ir.LOCAL && ir.aux(first) >= 0 && host.level_three() && host.target_id() == 1:
+    if tag == ir.LOCAL && ir.aux(first) >= 0 && host.target_id() == 1:
         if displacement(first):
             return first + 5
         let end = chain(first, bounds)
@@ -791,8 +790,6 @@ uses io:
                 load(ir.arg(first))
             else:
                 bin.byte0(0x58)
-            if op - first == 2 && ty == 1 && ir.op(op - 1) == ir.IMM:
-                incremental.guard_site(op, bin.pos())
             alu(op - 1, 7, true, -1)
         profile.branch(next, condition - 0x10)
         return next + 1
@@ -805,8 +802,6 @@ uses io:
         load(ir.arg(first))
     else:
         bin.byte0(0x58)
-    if op - first == 2 && first > 0 && ir.op(first - 1) == ir.ENTER:
-        incremental.operand(ir.aux(first - 1), op - 1, bin.pos())
     immediate(group, ir.arg(op - 1))
     bin.pair(0x48, 0x98)
     if available(next) && ir.op(next) == ir.SAVE:

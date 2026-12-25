@@ -170,7 +170,7 @@ native "$stage2" build --bundle-toolchain -I . tetra-compiler -o "$stage3"
 cmp "$stage2" "$stage3"
 sha256sum "$stage1" "$stage2" "$stage3"
 native "$stage3" check -I . tetra-compiler
-# A plain build of a file would keep its units in the checkout.
+# A plain build of a file would keep its cache in the checkout.
 native "$stage2" build --incremental "$work/units" testdata/selfhost/recursive.t4 \
   -o "$work/recursive"
 native "$work/recursive" > "$work/result"

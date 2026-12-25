@@ -23,7 +23,6 @@ var until: i64
 func setup() -> Bool
 uses io:
     // Clients can submit the entire bounded command in one stream write.
-    // In the listener the bytes after the header hold its image identity.
     header = wire.allocate(16384 + 8)
     work = wire.allocate(poll.WORK_BYTES)
     return header.status == 0 && work.status == 0
@@ -330,7 +329,6 @@ uses io:
         if !streams(fd, false) || !peer(fd):
             linux.syscall1(231u64, 1u64)
         linux.syscall1(95u64, (op - 1i64) as u64)
-        host.resident(wire.view(header, 8, 64))
         resident.startup(launch - accepted, started - launch, clock.now() - started)
         resident.enter(fd)
         return -2
@@ -380,9 +378,6 @@ uses io:
     args0 = wire.allocate(16384)
     if args0.status != 0 || !resident.allocate():
         return host.fail("cannot allocate session storage")
-    let image = host.image_digest()
-    if image.len != 64 || !wire.put_view(header, 8, image):
-        return host.fail("cannot identify session compiler")
     linux.syscall1(95u64, 63u64)
     var listener = net.unix_listen(".tetra-incremental/session/units.sock\x00", 8, 500)
     if listener.status != 0:

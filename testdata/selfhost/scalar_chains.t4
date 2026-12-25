@@ -1,0 +1,98 @@
+// Every operand form that the Linux x64 emitter keeps in one register. A list holds the inputs,
+// so no value is known during the build. The program prints one line for each group.
+module scalar_chains
+
+// Keep a sum below a cast, as a counter of a hash or a cipher does.
+func sums(x: u32, n: Int) -> i64:
+    let a = x as Int + 305419896
+    let b = n as u32 - (7 as u32)
+    let c = b as Int - 128
+    let d = a as u32 + (128 as u32)
+    return (a as i64) * (3 as i64) + (b as i64) - (c as i64) + (d as i64)
+
+// Both sides of an operator are chains; the left one waits on the stack.
+func trees(a: Int, b: Int, x: u64, y: u64) -> i64:
+    let left = (a * 3 + b) - (b * 5 - a)
+    let mixed = (left ^ (a & 255)) | (b + left * 2)
+    let wide = (x * y - (x >> (3 as u64))) ^ (y + (x << (5 as u64)))
+    return (mixed as i64) + (wide as i64)
+
+func shifts(a: Int, n: Int, x: u32, y: u64) -> i64:
+    let k = n as u32
+    let signed = (a >> n) + (a << n) + a / 8 + a / 1
+    let short = (x >> k) + (x << k) + x / (16 as u32)
+    let wide = (y >> (k as u64)) ^ (y << (k as u64)) ^ (y / (1024 as u64))
+    return (signed as i64) + (short as i64) + (wide as i64)
+
+func narrow(a: Int) -> Int:
+    return ((a + 1) as i8) as Int + ((a * 3) as u8) as Int + ((a - 5) as i16) as Int +
+        ((a ^ 77) as u16) as Int
+
+// Branches end inside an expression, and both sides of a test share its flags.
+func tests(a: Int, b: Int, x: u64, y: u64) -> Int:
+    var bits = 0
+    if a < b && x > y || a == b:
+        bits += 1
+    if a <= b || !(x >= y) && a != 7:
+        bits += 2
+    if a < b:
+        bits += 4
+    else if a == b:
+        bits += 8
+    else:
+        bits += 16
+    if a + 1 > b - 1 && (x + (1 as u64) < y || x == y) || a & 3 == 2:
+        bits += 32
+    let both = a > b && x < y
+    if both || a - b < b && !both:
+        bits += 64
+    while bits > 100 && a != b:
+        bits -= 9
+    return bits
+
+// More live values than registers, with a new owner for each register in every round.
+func pressure(a: Int, b: Int) -> Int:
+    let c = a + b
+    let d = a - b
+    let e = c * d
+    let f = c ^ d
+    let g = e + f
+    let h = e & f
+    let i = g - h + c
+    let j = g * h + d
+    return (c + d * e) ^ (f - g * h) ^ (i + j) + c * f - e
+
+func views(xs: inout []Int, ys: inout []Int, bytes: inout []u8, name: borrow String, i: Int) -> Int
+uses mem:
+    xs[i] = ys[i]
+    ys[i] = xs[i + 1] * 2 - xs[i]
+    xs[i + 2] = xs[i]
+    bytes[i] = (xs[i] + bytes[i + 1] as Int) as u8
+    let kept = ys[i] + xs[i + 1]
+    ys[i + 1] = kept
+    return kept + xs.len - name.len + name[i] as Int + bytes[i] as Int
+
+func main() -> Int
+uses alloc, io, mem:
+    var ints: []Int = core.make_i32(6)
+    ints[0] = -2147483648
+    ints[1] = -77
+    ints[2] = 7
+    ints[3] = 7
+    ints[4] = 1000003
+    ints[5] = 2147483647
+    var copy: []Int = core.make_i32(6)
+    var bytes: []u8 = core.make_u8(6)
+    for i in 0..<5:
+        let a = ints[i]
+        let b = ints[i + 1]
+        let x = (a as i64) as u64 * (65537 as u64)
+        let y = (b as i64) as u64
+        copy[i] = a ^ b
+        bytes[i] = a as u8
+        print("\(sums(a as u32, b)) \(trees(a, b, x, y)) \(shifts(a, i * 7, b as u32, x))\n")
+        print("\(narrow(a)) \(tests(a, b, x, y)) \(tests(b, a, y, x)) \(pressure(a, b))\n")
+    for i in 0..<4:
+        let sum = views(ints, copy, bytes, "chain", i)
+        print("\(sum)\n")
+    return 0

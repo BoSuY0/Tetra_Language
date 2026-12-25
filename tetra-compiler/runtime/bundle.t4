@@ -25,6 +25,7 @@ var count: Int
 var records: [512]Int
 var positions: [512]Int
 var tried: Bool
+var stamp: [18]i64
 
 pub func magic() -> String:
     return "T4ASSET1"
@@ -103,28 +104,19 @@ uses io:
     file_size = length as Int
     return true
 
-// Return only an immutable view of this process's actual executable.
-pub func mapped_image() -> wire.View
+// The words of struct stat that name one state of a file: device, inode, size, change time and
+// modification time. The access time and the link count say nothing about the bytes.
+pub func identity() -> wire.View
 uses io:
-    if map_image():
-        return image()
-    return wire.text_view("")
-
-// Hash the running image in place, including any trailer. Do not require a
-// bundle, or use its index as a substitute for the compiler's identity.
-pub func identity() -> digest.File
-uses io:
-    if map_image():
-        digest.count(11, file_size)
-        return digest.File(hash: digest.hex(image()), bytes: file_size as i64)
+    let exe = "/proc/self/exe\x00"
     unsafe:
-        let exe = "/proc/self/exe\x00"
-        let fd = linux.openat(-100i64, exe.ptr as *const u8, 524288u64, 0u32)
-        if fd < 0i64:
+        let p = stamp.ptr as *mut i64
+        if linux.syscall2(4u64, exe.ptr as u64, p as u64) != 0i64:
             stream.fail("cannot identify incremental compiler")
-        let file = digest.measure(fd as Int)
-        linux.close(fd)
-        return file
+        stamp[2] = stamp[6]
+        for i in 0..<4:
+            stamp[3 + i] = stamp[11 + i]
+        return wire.View(data: p as *const u8, len: 56)
 
 func load() -> Bool
 uses io:

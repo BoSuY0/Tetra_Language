@@ -478,13 +478,7 @@ uses io:
             t.occurrences(log, " imports_reused=0\n"), "server lost the import graph")
     if i == 0:
         stream.write(1, str.text(log))
-    if global_edit:
-        return t.require(t.occurrences(log, "rebuild=all-layout") == 1, "not a full rebuild")
-    t.require(t.occurrences(log, "path=unchanged") == 0 &&
-        t.occurrences(log, " code_reused=") > t.occurrences(log, " code_reused=0\n") &&
-        t.occurrences(log, " ir_reused=") > t.occurrences(log, " ir_reused=0 "),
-        "no structural state reuse")
-    return 0
+    return t.require(t.occurrences(log, "miss=source") == 1, "an edit kept the old result")
 
 func repeated() -> Int
 uses io, link:
@@ -556,60 +550,12 @@ uses io, link:
         flush()
     return 0
 
-func proof(i: Int, groups: Int) -> Int
+func proof(i: Int) -> Int
 uses io:
     let hit = paths.read(t.nth(key(1, 3, i), ".stats", 0))
-    if checking:
-        let edited0 = paths.read(t.nth(key(1, 6, i), ".stats", 0))
-        let group = "checked=0 ir_reused=129 codegen=0 code_reused=0"
-        t.require(groups > 0 && t.occurrences(hit, group) == groups &&
-            t.occurrences(edited0, group) == groups, "missing reused check bodies")
-        t.require(t.occurrences(edited0, "path=units") == 1 &&
-            t.occurrences(edited0, "delta checked=1 ") == 1, "edited check bypass")
-        return 0
-    t.require(t.occurrences(hit, "path=unchanged") == 1, "missing unchanged link")
-    let cache = key(1, 6, i)
-    let path = paths.read(t.nth(cache, ".stats", 0))
-    if structural:
-        t.require(t.occurrences(path, "path=unchanged") == 0, "unexpected graph hit")
-        if !measuring && !global_edit:
-            if service:
-                t.require(t.occurrences(path, "path=guards units=blocks") == 1 &&
-                    t.occurrences(path, "@root checked=1 ir_reused=") == 1,
-                    "missing edited handler block")
-            else:
-                t.require(t.occurrences(path, "path=units miss=source") == 1,
-                    "missing structural unit replay")
-            t.require(t.occurrences(path, " code_reused=") >
-                t.occurrences(path, " code_reused=0\n") &&
-                t.occurrences(path, " ir_reused=") > t.occurrences(path, " ir_reused=0 "),
-                "missing structural reuse")
-    else:
-        t.require(t.occurrences(path, "path=relink") == 1 &&
-            t.occurrences(path, "ir_reused=1 ") == 1 &&
-            t.occurrences(path, " code_reused=") > t.occurrences(path, " code_reused=0\n"),
-            "no edited unit or machine-code reuse")
-    if groups != 0 && !measuring && !broad:
-        t.require(t.occurrences(path, "code_reused=129\n") == groups,
-            "expected all reachable transform and sum functions")
-    if suspends && !measuring:
-        t.require(t.occurrences(path, "async_reused=129 ") == groups, "async group miss")
-    if broad && !measuring:
-        if global_edit:
-            t.require(t.occurrences(path, "rebuild=all-layout") == 1, "expected global miss")
-            t.require(t.occurrences(path, "ir_reused=0 ") ==
-                t.occurrences(path, "ir_reused="), "stale layout")
-            let rebuilt = "checked=129 ir_reused=0 codegen=129 code_reused=0"
-            t.require(t.occurrences(path, rebuilt) == groups, "missing layout consumers")
-        else:
-            let proof = "checked=1 ir_reused=128 codegen=1 code_reused=128"
-            t.require(t.occurrences(path, proof) == groups, "invalid layout fan-out")
-            t.require(t.occurrences(path, "layout_rechecked=1") == groups,
-                "missing layout revalidation")
-    if str.is(scenario, "client"):
-        let rates = "rates checked=0 ir_reused=1 codegen=0 code_reused=2"
-        t.require(t.occurrences(path, rates) == 1, "expected quote and exactly one rate")
-    return 0
+    t.require(t.occurrences(hit, "path=unchanged") == 1, "missing unchanged result")
+    let next = paths.read(t.nth(key(1, 6, i), ".stats", 0))
+    return t.require(t.occurrences(next, "miss=source") == 1, "an edit kept the old result")
 
 var trial: Int
 var control: Bool
@@ -675,7 +621,7 @@ uses io, link:
         t.log("empty us", empty)
     return 0
 
-func trial_run(groups: Int) -> Int
+func trial_run() -> Int
 uses io, link:
     var key0 = batch
     for i in 0..<str.text(scenario).len:
@@ -722,7 +668,7 @@ uses io, link:
         one_pair(i, 0)
         one_pair(i, 1)
         if !control:
-            proof(i, groups)
+            proof(i)
             if i == 0:
                 stream.write(1, str.text(paths.read(t.nth(key(1, 6, i), ".stats", 0))))
     if smoke:
@@ -762,8 +708,7 @@ uses io, link:
 func benchmark(
     label: borrow String,
     main_file: borrow String,
-    source: borrow String,
-    groups: Int
+    source: borrow String
 ) -> Int
 uses io, link:
     scenario = str.literal(label)
@@ -775,7 +720,7 @@ uses io, link:
     service = str.is(scenario, "api") || str.is(scenario, "handler")
     edit(30)
     if trial != 0:
-        return trial_run(groups)
+        return trial_run()
     if resident:
         return session_case()
     if tracing:
@@ -804,7 +749,7 @@ uses io, link:
         pair(i, false)
         pair(i, true)
         record(i)
-        proof(i, groups)
+        proof(i)
         if i == 0:
             for c in 0..<2:
                 let folder = key(c, 6, i)
@@ -866,7 +811,7 @@ uses io:
     let data = str.text(paths.read(str.literal(from)))
     return paths.install(paths.child(str.literal("service"), to), -1, data)
 
-// The sample application without its Capsules. Capsule builds never relink.
+// The sample application without its Capsules. Capsule builds bypass the cache.
 func prepare() -> Int
 uses io:
     workspace.generate()
@@ -933,8 +878,8 @@ uses io, link:
         paths.install(str.literal("delta.t4"), -1, str.text(source))
     if broad:
         paths.install(str.literal("shared.t4"), -1, str.text(logic(30)))
-        return benchmark(label, "main.t4", "shared.t4", count)
-    return benchmark(label, "main.t4", "delta.t4", count)
+        return benchmark(label, "main.t4", "shared.t4")
+    return benchmark(label, "main.t4", "delta.t4")
 
 pub func changes(baseline: Bool) -> Int
 uses io, link:
@@ -955,8 +900,8 @@ uses io, link:
         let rates = str.literal("client0/rates.t4")
         let next = str.join(paths.read(rates), "\nfunc adjust(x: Int) -> Int:\n    return x\n", 0)
         paths.install(rates, paths.prior(rates), str.text(next))
-        benchmark("body", "client0/main.t4", "client0/rates.t4", 0)
-        benchmark("handler", "service/main.t4", "service/main.parts/orders.t4", 0)
+        benchmark("body", "client0/main.t4", "client0/rates.t4")
+        benchmark("handler", "service/main.t4", "service/main.parts/orders.t4")
     if section == 0 || str.is(section, "branches"):
         scalable("branch512", 4)
         scalable("branch1536", 12)
@@ -986,8 +931,8 @@ uses io, link:
     compiler[1] = t.parameter(2)
     roots = t.parameter(3)
     prepare()
-    benchmark("client", "client0/main.t4", "client0/rates.t4", 0)
-    benchmark("api", "service/main.t4", "service/main.parts/orders.t4", 0)
+    benchmark("client", "client0/main.t4", "client0/rates.t4")
+    benchmark("api", "service/main.t4", "service/main.parts/orders.t4")
     scalable("small", 4)
     scalable("medium", 12)
     scalable("large", 32)
@@ -1041,7 +986,7 @@ uses io, link:
         structural = true
         if str.is(suite, "service"):
             prepare()
-            return benchmark("handler", "service/main.t4", "service/main.parts/orders.t4", 0)
+            return benchmark("handler", "service/main.t4", "service/main.parts/orders.t4")
         t.require(str.is(suite, "changes"), "session requires service or changes")
     else:
         t.require(project || tracing || str.is(mode, "explicit"),

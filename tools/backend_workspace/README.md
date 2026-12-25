@@ -1,7 +1,6 @@
 # Native service workspace (Linux x64)
 
-Use a private bundled compiler. Start `"$cc" lsp --stdio --incremental "$work/editor"`
-and send full document changes
+Use a private bundled compiler. Start `"$cc" lsp --stdio` and send full document changes
 with increasing versions. To select an entry and declare its OpenSSL dependencies, include
 this field in the initialize parameters (replace the URI with your absolute file URI):
 
@@ -24,7 +23,7 @@ The server checks queued cancellations before replying. A worker can still finis
 bounded check before the cancellation reply. Fixes cover missing `uses io`, assignment to
 a local `let`, and unresolved sibling module qualifiers when the new import checks.
 
-## Incremental units
+## Incremental builds
 
 Use a separate, trusted local directory. The compiler creates its final component
 with owner-only permissions. Run these commands from the checkout, with an absolute
@@ -42,7 +41,7 @@ Single-file checks on this target require opt-in. The automatic check experiment
 missed its latency gate. Use `check --incremental-auto` for the project cache
 or `check --incremental DIR` for a separate, trusted private directory. A bare
 check uses neither. Input reports, multi-input checks and unsupported targets
-do not opt in. The editor still uses its own directory.
+do not opt in. The editor accepts `--incremental DIR`, but it does not use the cache.
 The default excludes debug and report builds, cross targets, bundled toolchains
 and projects with unsupported inputs. Use a clean build for untrusted sources.
 Do not share the cache or accept one from another checkout.
@@ -85,121 +84,59 @@ the client's output streams and creation mask. It reads the live inputs, checks
 locks, resolves imports and validates the current generation. The listener does
 not retain request descriptors or symbol pointers between calls.
 
-One build and one check generation survive client exit. Each has up to 16 MiB of
-validated unit and link data and 16 MiB of source, token and import data. A spare
-pair stages the next generation. Successful workers replace the previous slot of
-that kind. Failed workers cannot promote partial state. Oversize documents are
-scanned normally. An exact source match permits restoring a parsed token stream;
-the first occurrence of each name is interned against the new graph. A repeated
-identifier can refer back to that occurrence in the same exact document. The
-`repeated_names` counter records those references. A different document always
-rebuilds its own identifiers. Import hints must match the current path. The ordinary
-transitive interface and body rules still apply to semantic, IR and code reuse.
+One build and one check generation survive client exit. Each has up to 16 MiB for its
+result and 16 MiB of source, token and import data. A spare pair stages the next
+generation. Successful workers replace the previous slot of that kind. Failed workers
+cannot promote partial state. Oversize documents are scanned normally. An exact source
+match permits restoring a parsed token stream; the first occurrence of each name is
+interned against the new graph. A repeated identifier can refer back to that occurrence
+in the same exact document. The `repeated_names` counter records those references. A
+different document always rebuilds its own identifiers. Import hints must match the
+current path. Checks, generated code and links are never taken from an older source.
 `storage=daemon` identifies the generation source, including an empty slot.
 `sources_reused` and `imports_reused` count restored documents and import paths.
-Look for separate IR and code counters on edited builds.
 
 If the server refuses the request or is unavailable before admission, the client
 tries the ordinary project cache. Once it passes its streams, a lost connection
 is an error. Check the output before retrying. A worker checks for cancellation
 between modules and before publication. Publication already in progress can finish.
-Choose only one cache mode. LSP clients can continue using their own directory.
+Choose only one cache mode.
 
-The compiler resolves imports,
-validates locks and scans the selected sources. It stores validated scalar bodies and
-typed IR by module in a checksummed `.units` generation per entry and command.
-Standalone clients hash the running compiler on every incremental invocation.
-The daemon hashes its running image once and checks each client's live image. On eligible
-builds and checks a supervised worker overlaps this read with parsing. For large mapped files,
-the worker takes successive chunks from the start. Once the parser finishes, it
-can take remaining chunks from the end. The two processes use a shared Linux
-event counter. They must account for all 32 chunks before hashing the image length
-and ordered SHA-256 digests together. Without the counter the compiler uses a
-single full-image digest. The bundled x64 compiler
-uses its existing hardware SHA-256 implementation for the pinned standard module
-when supported. A different module or unsupported CPU uses the portable implementation.
+The cache holds complete results. After a successful build it stores the sources and the
+linked image in one checksummed `.units` file per entry and command. A check stores the
+sources only. The next run resolves imports, validates locks and reads all sources as usual.
+It returns the stored result if nothing changed: every source byte, path and module part,
+the command, the compiler, the target, the libraries and the selected runtime modules. For
+a closed source graph the compiler decides this before it reads the declarations. After any
+change it works as with `--no-incremental` and stores the new result. It never reuses single
+functions, so an edit costs the same as a clean build plus one write of the cache file.
 
-The current eligibility rules cover concrete pure functions with Int or Bool arguments,
-scalar locals, arithmetic, branches, scalar calls and direct string literal returns.
-The compiler remaps branch and join targets, return producers, literal and operator
-tokens and local declarations. It rebuilds call edges. The module directory matches
-functions by ordinal within an identical interface. A new declaration or import in
-another branch can move a symbol without invalidating this module. The x64 cache
-keeps unlinked scalar fragments and their local branches and direct calls. It
-resolves the calls against current labels and rebuilds single-exit unwind records.
-A changed body excludes its old code. Dependent interface keys include imported declarations,
-generic and explicit inline bodies, layouts, effects, parameter modes, ordered parts
-and resolved paths. A second key identifies changes confined to plain record
-fields. A matching key alone never authorizes replay. Local integer expressions
-without external lookups can survive such edits. Direct size, alignment and
-offset queries on scalar records must also match the exact selected record and
-field types. For one such operand in otherwise local scalar arithmetic, the
-compiler can recheck the query against the new declarations, including access
-permissions, then regenerate the function's code. `layout_rechecked` counts
-these functions within `checked`, never as fully reused bodies. More complex
-uses require the full transitive layout and ABI.
-When a layout invalidates every candidate, the compiler emits all the code
-again (`rebuild=all-layout`). It can recheck a folded operand even after several
-local bindings. It retains the checked expression for later edits, skips saving
-machine fragments on that path and can still publish the new link.
-
-Stackful async functions can reuse checked scalar bodies, including tasks-only
-workers and direct awaits. The compiler rebinds scheduler calls and restores the
-exit hook. It can also reuse generated packet adapters for scalar workers with
-more than four arguments. The counters `async_reused` and `adapters_reused` are
-subsets of `ir_reused`. The frame, await sequence, callee signatures and scheduler
-mode must match. Transfers, borrowed captures, scoped cancellation and cleanup
-outside this subset still go through normal checks and lowering.
-Unit replay runs whole-program analysis. Pass `--incremental-force` together with
-`--incremental DIR` to require this path for tests. It rejects unsupported configurations.
-Debug and report builds, symbol searches and rename checks do not use the link cache.
-
-Standalone Linux x64 builds can also save the linked image with its resolved source
-layout and the offsets of eligible operands. The compiler checks all source bytes,
-the command, the compiler and the selected runtime providers. For a closed source
-graph with no external contracts or late providers, it can reuse the declaration checks
-after tokenization (`declarations=reused`). It can return the image
-unchanged or rebind operands of checked, concrete, pure functions. Eligible edits are
-same-width decimal Int literals in simple returns or arithmetic and unescaped printable
-ASCII in direct string returns. The token boundaries, IR producer and encoding must
-agree. The compiler changes the in-memory copy only. It verifies that the entire
-updated source matches before using the result.
-
-For a single early return of the form `if local >= 30:` with a literal return arm,
-the compiler can change the signed Int comparison and its decimal operand together.
-It validates the surrounding source and module layout, rebuilds that typed predicate
-and links the checked branches at their recorded targets. Loops, indexing, changed
-instruction widths and multiple edits fall back to ordinary units. Capsule builds
-and live editor diagnostics still use unit checks.
+The compiler is identified by the device, inode, size and times of its executable. A copy
+or a rebuilt compiler starts with a miss. The daemon also checks each client's live image.
 An existing executable must pass the usual ownership and full content checks before reuse.
+Capsule builds, debug and report builds, symbol searches, rename checks and live editor
+diagnostics do not use the cache. Pass `--incremental-force` together with
+`--incremental DIR` to compile again even if nothing changed. It rejects unsupported
+configurations instead of bypassing the cache.
 
-Inspect `.stats` after a successful build. The first line reports a miss (empty, damaged
-or changed context), unit replay, an unchanged link or a relink. `checked` counts checked
-bodies; `ir_reused` counts replayed bodies on the unit path and typed bodies with rebound
-operands on a relink. `codegen` and `code_reused` count emitted and restored reachable
-functions. A rebound function is excluded from the latter. On `path=guards units=blocks`,
-these counters count only predicate blocks. They exclude surrounding image bytes.
-On unit replay, `recheck` reports a new or invalidated transitive interface, changed
-bodies or bindings, and uncached bodies. This last category includes unsupported
-types, effects and storage limits. An unchanged entry receipt in the workspace tool
-does not update these counters.
+Inspect `.stats` after a successful build. The first line reports `path=unchanged` or the
+reason for a new compilation: `miss=empty`, `miss=damaged`, `miss=context`, `miss=source` or
+`miss=forced`. An unchanged entry receipt in the workspace tool does not update this file.
 
 For a separate instrumented run, add `--incremental-profile` to `build` or `check`.
-Standard error reports counters, bypasses, microseconds and byte totals. Parsing includes
-input hashing; analysis includes unit replay. Parallel compiler hashing can overlap parsing.
+Standard error reports the result, bypasses, microseconds and byte totals. Parsing includes
+input hashing.
 Link time includes output validation and publication. Byte totals cover compiler, source,
 cache and output payloads, including repeated digest inputs. They exclude filesystem
 metadata and loader traffic. Omit this flag for performance measurements.
 
 `interval` runs from profile option processing to the final report. Compare
 it with the parent process's wall time to see startup, reporting and exit overhead.
-`main_cpu` and `worker_cpu` are process CPU times. `worker_start` measures launch
-to entry. `assist` measures time spent by the caller hashing `chunks` blocks.
-`worker_wait` measures the remaining wait for the identity worker.
+`main_cpu` is the CPU time of the process.
 `output` includes file checks and publication within `link_output`. `sync` counts
 file and directory sync time. `file_sync`, `write`, `rename` and `dir_sync`
 separate publication costs. `publish` includes `lock` within `cache_write`.
-`main_queue` and `worker_queue` use Linux scheduler accounting for runnable delay.
+`main_queue` uses Linux scheduler accounting for runnable delay.
 `tokens` and `discover` measure module tokenization and runtime dependency scanning.
 For a server request, `admission` runs through descriptor transfer. `service_wait`
 includes compilation and the final reply. The server records request validation
@@ -225,16 +162,15 @@ cache directory. For example:
     "$work/check-cache" api/src/main.t4 api/src/front.t4
 ```
 
-Each changed entry runs a native incremental check. Its `check --check-inputs` receipt
+Each changed entry runs an ordinary native check. Its `check --check-inputs` receipt
 starts with `tetra-inputs-v1`, followed by absolute source names and hex SHA-256 values
 in compiler read order. NUL terminates each field; an empty name ends the list. No receipt
 on a failed check. The driver also verifies compiler and checker contents, target, flags,
 workspace membership, modes, interfaces, locks, package store and runtime
 files. Source hashes cover private implementations, exported signatures, effects and
 generic bodies. New files and metadata changes conservatively recheck every entry. An edit
-to an existing source rechecks every entry that read it. The driver passes the inventory identity
-through `--incremental-context`. That option can invalidate units but cannot grant
-permissions. No cached executable or test result substitutes for an execution.
+to an existing source rechecks every entry that read it. No cached executable
+or test result substitutes for an execution.
 
 Use an owner-only cache on a trusted local filesystem. Never import proofs from other
 machines. A checksum detects accidental changes; a same-user writer is inside the trust
@@ -264,9 +200,8 @@ env -i PATH='' "$work/workspace-test" "$cc" "$work" "$work/check"
 env -i PATH='' "$work/packages-test" "$cc" "$work" "$work/check"
 ```
 
-The interactive test uses three live stdio sessions with a private incremental
-directory. It applies the returned edits, checks cancellation and diagnostics, runs
-the renamed graph and serves /health from the rebuilt
+The interactive test uses three live stdio sessions. It applies the returned edits, checks
+cancellation and diagnostics, runs the renamed graph and serves /health from the rebuilt
 [sample service](../../testdata/selfhost/sample_api/README.md). It requires OpenSSL.
 
 The workspace fixture creates eight synthetic clients plus the sample API and front. Cold means an
@@ -276,7 +211,7 @@ signed versions of two example packages on a temporary GET-only
 loopback endpoint. It signs only test archives with a disposable key, closes the endpoint,
 then executes both locks offline. A test-only revision function distinguishes the two
 package versions. The clean and incremental programs must both return 10, 10, 11 and 10
-across selection, replay, update and rollback. Numeric loopback downloads use native
+across selection, repetition, update and rollback. Numeric loopback downloads use native
 Tetra sockets. This does not change unrelated remote HTTPS publishing or Git commands.
 Fetched native build steps are prohibited. Dependencies
 such as OpenSSL belong in the host's explicit `-l ssl -l crypto` link command.
@@ -301,7 +236,7 @@ env -i PATH='' "$work/service-test" "$cc" "$work/builds"
 
 The benchmark's last argument fixes the API's library inputs for both compilers. Its `api`
 and `handler` cases build the sample service without its Capsules, because Capsule builds
-never relink. To check
+bypass the cache. To check
 the application against the new standard library, also run the workspace and editor
 tests above. The benchmark uses the ordinary compiler optimization default for every
 timed build. It prints each sample before computing the gate. See
@@ -325,8 +260,7 @@ The driver alternates calls, local bindings and branches. The service case chang
 a guard on the size of an event. The separate handler test runs the images of both
 revisions and requires their different responses.
 The suspend case changes code around direct awaits.
-The layout case must preserve 128 siblings per group. Only the final fanout
-case measures a full layout rebuild outside the localized gates.
+The layout and fanout cases change a shared record.
 
 Keep sources, work directories, outputs and TMPDIR on the same SSD. Run the drivers
 once idle and once with `testdata/selfhost/backend_contention.t4` built like the
@@ -364,7 +298,7 @@ For checks, use `small` and `large`. Use `null` for two uncached copies and
 `check` for bare checks versus `--no-incremental` only with a default-on candidate.
 `check-opt` measures explicit caching on an opt-in compiler. `smoke-check` and
 `check-phases` are separate non-scoring probes.
-The driver compares stdout and diagnostics and requires edited module counters.
+The driver compares stdout and diagnostics and requires a hit before the edit and a miss after it.
 A missing generation or a clean fallback cannot produce a passing pair.
 
 Compile `backend_matrix.t4` with the same roots as the SSD driver. To run both

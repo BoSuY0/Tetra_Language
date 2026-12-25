@@ -241,10 +241,6 @@ uses io, link:
         proc.env(cmd, "LC_ALL", "C") == 0, "invalid compiler environment")
     arg(cmd, "check")
     arg(cmd, "--check-inputs")
-    arg(cmd, "--incremental")
-    require(proc.arg_view(cmd, str.text(cache)) == 0, "invalid cache path")
-    arg(cmd, "--incremental-context")
-    require(proc.arg_view(cmd, str.text(shape)) == 0, "invalid workspace digest")
     arg(cmd, "--target")
     require(proc.arg_view(cmd, str.text(target)) == 0, "invalid target")
     if interface_only:

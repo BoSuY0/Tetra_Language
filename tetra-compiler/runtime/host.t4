@@ -50,7 +50,6 @@ var check_inputs: Bool
 var incremental_at: Int
 var uncached: Bool
 var session_requested: Bool
-var session_image: wire.View
 var incremental_context: Int
 var incremental_profile: Bool
 var incremental_force: Bool
@@ -820,10 +819,6 @@ pub func project_cache() -> Bool:
 pub func session_cache() -> Bool:
     return session_requested
 
-pub func resident(hash: wire.View) -> Int:
-    session_image = hash
-    return hash.len
-
 pub func incremental() -> wire.View:
     if project_cache():
         return wire.text_view(".tetra-incremental")
@@ -836,7 +831,7 @@ uses io:
     if uncached || incremental_at != 0 || argument_view(index).len == 0:
         return fail("expected one incremental directory")
     incremental_at = index
-    return log.for_cache()
+    return log.for_result()
 
 // A complete receipt is emitted only after the normal check succeeds. The last
 // empty path terminates the NUL-delimited path/digest pairs.
@@ -1799,7 +1794,7 @@ uses io:
             session_requested = argument(index, "--incremental-daemon")
             if !uncached:
                 incremental_at = -1
-                log.for_cache()
+                log.for_result()
             index = next_arg(index)
             continue
         if argument(index, "--incremental-profile") || argument(index, "--incremental-force"):

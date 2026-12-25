@@ -163,7 +163,7 @@ uses io, link:
     t.require(diagnostic != 0 && diagnostic == clean(2, 1), "different clean diagnostic")
     return stream.write(1, str.text(diagnostic))
 
-func build(i: Int, cached: Bool, forced: Bool) -> Int
+func build(i: Int, cached: Bool) -> Int
 uses io, link:
     var cmd = t.command(t.cc())
     t.arg(cmd, "build")
@@ -171,11 +171,7 @@ uses io, link:
     t.arg(cmd, "linux-x64")
     if cached:
         t.arg(cmd, "--incremental")
-        if forced:
-            t.path(cmd, t.path_in("replay"))
-            t.arg(cmd, "--incremental-force")
-        else:
-            t.path(cmd, objects)
+        t.path(cmd, objects)
     else:
         t.arg(cmd, "--no-incremental")
     if i == 0:
@@ -184,9 +180,7 @@ uses io, link:
         t.arg(cmd, "-l")
         t.arg(cmd, "crypto")
     t.arg(cmd, "-o")
-    if forced:
-        t.path(cmd, t.path_in("forced"))
-    else if cached:
+    if cached:
         t.path(cmd, t.path_in("incremental"))
     else:
         t.path(cmd, t.path_in("clean"))
@@ -202,8 +196,8 @@ uses io, link:
 
 func matched(i: Int) -> Int
 uses io, link:
-    let elapsed = build(i, true, false)
-    let plain = build(i, false, false)
+    let elapsed = build(i, true)
+    let plain = build(i, false)
     let start = clock.now()
     let a = t.path_in("incremental")
     let b = t.path_in("clean")
@@ -266,30 +260,16 @@ uses io:
         tests[j] = n
     return n
 
-func counters() -> Int
-uses io, link:
-    // Independently exercise full unit replay, even when the timed build
-    // could relink an operand without running the whole analysis pipeline.
-    t.log("forced replay us", build(2, true, true))
-    t.require(content.file(t.path_in("forced")).hash == content.file(t.path_in("clean")).hash,
-        "forced replay changed the image")
-    let stats = paths.read(t.nth(t.path_in("replay"), ".stats", 0))
-    stream.write(1, str.text(stats))
-    t.require(t.occurrences(stats, "rates checked=2 ir_reused=1600") == 1,
-        "expected all 1600 unchanged rate bodies to be reused")
-    return 0
-
 func measure(saved: Int) -> Int
 uses io, link:
     checked("cold 10 checks us", 10, false)
     for i in 0..<10:
         clean(i, 0)
-    t.log("clean client build us", build(2, false, false))
+    t.log("clean client build us", build(2, false))
     t.log("cold incremental client build us", behavior(30))
     t.log("cold focused test us", focused())
     checked("warm 10 checks us", 0, false)
     t.log("warm incremental client build us", behavior(30))
-    t.log("forced replay prime us", build(2, true, true))
     for i in 0..<20:
         let revision = i + 31
         let next = t.replace(saved, "return 30", str.join(str.literal("return "), "",
@@ -300,7 +280,6 @@ uses io, link:
         insert(i, "write to checked", t.since(start), 0)
         clean(2, 0)
         insert(i, "incremental build", behavior(revision), 1)
-        counters()
         insert(i, "focused test", focused(), 2)
     t.log("write to checked p50 us", edits[9])
     t.log("write to checked p95 us", edits[18])

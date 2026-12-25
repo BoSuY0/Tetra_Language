@@ -148,7 +148,7 @@ uses io:
             bin.raw("  --incremental-daemon compile through the local cache-server if eligible\n")
             bin.raw("                       otherwise use the project cache when available\n")
             bin.raw("  --no-incremental     compile without reading or writing this cache\n")
-            bin.raw("  --incremental-profile  report hits, worker time, output and cache I/O\n")
+            bin.raw("  --incremental-profile  report time, output and cache I/O\n")
         if host.argument(op, commands.build_name()) || host.argument(op, commands.run_name()):
             bin.raw("  --islands-debug  protect released Linux island pages\n")
         if host.argument(op, commands.run_name()):

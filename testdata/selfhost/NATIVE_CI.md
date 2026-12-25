@@ -79,7 +79,8 @@ insufficient.
 | native_examples | Kernels, bounded actor tasks, islands, services and runtime traps |
 | native_sources | Flow grammar, formatting, Surface migration, interfaces and linked objects |
 | backend_blocks | Clustered known effects and paired identity |
-| backend_incremental | Body, import, layout, async, cancellation and language-server edits |
+| backend_incremental | Same bytes as a clean build after edits, repeats, damage and refusals |
+| code_units | Finished machine code at another address, damaged and fixed code |
 | backend_default_cache | Bare builds, isolation, slot collisions and fallback |
 | backend_project_cache | Explicit automatic builds and independent clean output |
 | backend_check_cache | Check identity, transitive edits, recovery, permissions and writers |
@@ -213,12 +214,11 @@ Read the individual FAIL lines even if the cache parity counter is zero. Table-d
 multi-file reference cases need separate fixtures; there is no implicit
 pass for those tests.
 
-The consumer cases in `backend_incremental` cover reuse after an unused export,
-a sibling signature edit, a transitive signature edit and an allocating producer
-change. Force unit replay and require both IR and machine-code counters in the
-unchanged caller. Compare clean and warm executable bytes and exit codes. A
-shifted ordinal must still call the correct function. Private targets, arity,
-effect, result type and producer errors must keep the same diagnostics.
+`backend_incremental` builds after each edit once with the kept cache and once without a
+cache. It compares the executable bytes, the exit codes and the complete diagnostics.
+A repeated build must report `path=unchanged`; an edit, a damaged file and
+`--incremental-force` must compile again. A shifted ordinal must still call the correct
+function.
 
 The native tests use public compiler behavior. They do not cover other browsers, other GPU
 drivers or a remote deployment. The current Island specification contains no executable example

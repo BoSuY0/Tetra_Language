@@ -1,4 +1,4 @@
-// Exercise the public build path independently of forced body replay.
+// Replace the compiler, its flags, its runtime and its cache below a kept executable.
 module backend_relink
 
 import backend_tool as t
@@ -80,7 +80,7 @@ uses io, link:
     var b = t.command(clean)
     t.require(t.run(a, code) == t.run(b, code), "different output")
     if profile:
-        contains(detail, "compiler_hash=")
+        contains(detail, "incremental us input_hash=")
         contains(detail, "bytes_read=")
     let data = paths.read(t.nth(t.path_in("cache"), ".stats", 0))
     if path.len > 0:
@@ -131,27 +131,6 @@ uses io, link:
     t.put("tetra-compiler/runtime/heap.t4", "module heap\n")
     return rejected("unverified heap runtime")
 
-func predicates() -> Int
-uses io, link:
-    bin.raw("module main\nfunc classify(x: Int) -> Int:\n")
-    bin.raw("    if x > 30:\n        return 7\n    if x == 11:\n        return 9\n")
-    bin.raw("    return 12\nfunc main() -> Int:\n    return classify(31)\n")
-    let initial = str.capture(0)
-    t.write("main.t4", initial)
-    pair(7, "path=units")
-    let changed = t.replace(initial, "> 30", str.literal("!= 31"))
-    t.write("main.t4", changed)
-    let stats = pair(12, "path=guards units=blocks")
-    contains(stats, "@root checked=1 ir_reused=1 codegen=1 code_reused=1")
-    t.write("main.t4", t.replace(changed, "== 11", str.literal("== 31")))
-    pair(9, "path=units")
-    t.write("main.t4", t.replace(changed, "== 11", str.literal("<= 128")))
-    pair(9, "path=units")
-    t.write("main.t4", t.replace(changed, "== 11", str.literal("<= true")))
-    let cached = build(true, 1)
-    t.require(cached != 0 && cached == build(false, 1), "accepted invalid guard")
-    return 0
-
 func main() -> Int
 uses io, link:
     t.enter(t.open("relink", 3))
@@ -173,14 +152,13 @@ uses io, link:
     pair(30, "path=unchanged")
     t.replace_image()
     pair(30, "miss=context")
-    pair(30, "path=unchanged declarations=reused")
+    pair(30, "path=unchanged")
     t.write("lib0.t4", edit)
-    let linked = pair(31, "path=relink declarations=reused")
-    contains(linked, "lib0 checked=0 ir_reused=1 codegen=0 code_reused=1")
+    pair(31, "miss=source")
     optimized = true
     pair(31, "miss=context")
     t.write("lib0.t4", initial)
-    pair(30, "path=relink")
+    pair(30, "miss=source")
     t.write("lib0.t4", edit)
     optimized = false
     pair(31, "miss=context")
@@ -190,21 +168,11 @@ uses io, link:
     cross = false
     profile = false
     recovery()
-    t.write("lib0.t4", t.replace(edit, "return 31", str.literal("return 32 + 1")))
-    pair(33, "path=units")
-    t.write("lib0.t4", t.replace(edit, "31", str.literal("127")))
-    pair(127, "path=units")
-    t.write("lib0.t4", t.replace(edit, "31", str.literal("128")))
-    pair(128, "path=units")
-    t.write("lib0.t4", t.replace(edit, "31", str.literal("129")))
-    pair(129, "path=relink")
     t.write("main.t4", paths.read(paths.child(t.repo(), "testdata/selfhost/invalid_borrow.t4")))
     rejected("overlapping mutable borrow")
     t.put("main.t4", main0)
     t.write("lib0.t4", t.replace(edit, "price()", str.literal("other()")))
     rejected("price")
-    predicates()
-    t.put("main.t4", main0)
     runtime_asset()
     interner()
     t.log("matched build pairs", compared)

@@ -1,6 +1,8 @@
 // Machine code and data use image-relative positions. File formats choose the data RVA.
 module link.fixups
 
+import ir.code as ir
+import lib.core.wire as wire
 import link.image as bin
 import link.product as product
 import runtime.host as host
@@ -207,9 +209,6 @@ uses io:
 pub func fix(id: Int) -> Int:
     record(bin.pos(), id)
     return bin.word(0)
-
-pub func call_at(at: Int, label_id: Int) -> Int:
-    return record(at, label_id)
 
 pub func call_link(id: Int) -> Int:
     return fix(-id - 1)

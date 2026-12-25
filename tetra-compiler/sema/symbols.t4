@@ -766,14 +766,6 @@ func bucket(unit: Int, t: Int) -> Int:
 pub func defined(unit: Int, t: Int) -> Bool:
     return table[bucket(unit, t)] != 0
 
-// Inspect an explicit export without emitting a diagnostic or recording
-// a reference. Selected names and implicit exports need normal resolution.
-pub func direct_export(unit: Int, t: Int) -> Int:
-    let id = table[bucket(unit, t)]
-    if id != 0 && kind(id) == 3 && exported(id):
-        return id
-    return 0
-
 pub func selected(unit: Int, t: Int) -> Bool:
     return kind(table[bucket(unit, t)]) == SELECTED
 

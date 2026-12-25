@@ -81,7 +81,6 @@ uses io, link:
                 access(cwd, 504)
         let report = build(entry, "../outside", false)
         t.require(t.occurrences(report, "project cache unavailable") == 1, "expected fallback")
-        t.require(t.occurrences(report, "compiler_hash=0 ") == 1, "unnecessary hash worker")
         t.require(content.file(t.path_in("../outside")).hash ==
             content.file(t.path_in("plain")).hash, "wrong fallback executable")
     return 0

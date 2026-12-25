@@ -1,0 +1,93 @@
+// Write the finished code of a function, then link it at another address with other numbers of
+// instructions. No part of the compiler uses these units yet.
+module code_units
+
+import backend_tool as t
+import ir.code as ir
+import lib.core.wire as wire
+import link.fixups as links
+import link.image as bin
+
+const HELPER: Int = 7
+const WORKER: Int = 9
+
+// push rbp; mov rbp, rsp; call helper; jmp to the leave; leave; ret
+func emit(helper: Int, exit: Int) -> Int:
+    let start = bin.pos()
+    bin.pair(0x55, 0x48)
+    bin.pair(0x89, 0xe5)
+    bin.byte0(0xe8)
+    links.fix(helper)
+    bin.byte0(0xe9)
+    links.fix(exit)
+    bin.byte0(0x90)
+    links.label(exit)
+    bin.pair(0xc9, 0xc3)
+    return start
+
+func refuse(unit: borrow wire.Buffer, heads: borrow []Int, reason: borrow String) -> Int
+uses io:
+    let count = links.count()
+    let at = bin.pos()
+    t.require(links.restore_code(unit, 0, heads) == -1, reason)
+    return t.require(links.count() == count && bin.pos() == at, "a refused unit left code behind")
+
+func main() -> Int
+uses alloc, io, mem:
+    var unit = wire.allocate(256)
+    defer:
+        wire.close(unit)
+    t.require(unit.status == 0, "no memory")
+    let helper = ir.emit(ir.ENTER, 0, HELPER)
+    ir.emit(ir.RET, 0, 0)
+    let worker = ir.emit(ir.ENTER, 0, WORKER)
+    ir.emit(ir.CALL, HELPER, 0)
+    let exit = ir.emit(ir.RET, 0, 0)
+    let stop = ir.pc()
+    let first = links.count()
+    let start = emit(helper, exit)
+    let end = links.save_code(unit, 0, worker, stop, start, first)
+    t.require(end == links.code_unit_size(2, 17) && end == 41, "wrong size of a unit")
+
+    // Another program: one filler function, so every address and instruction differs.
+    bin.raw("filler")
+    ir.emit(ir.ENTER, 0, 1)
+    let moved = ir.emit(ir.ENTER, 0, HELPER)
+    var heads: []Int = core.make_i32(WORKER + 1)
+    heads[HELPER] = moved
+    let count = links.count()
+    let base = bin.pos()
+    t.require(links.restore_code(unit, 0, heads) == end, "a good unit was refused")
+    t.require(bin.pos() == base + 17 && links.count() == count + 1, "wrong references")
+    t.require(links.site(count) == base + 5 && -1 - links.target_at(count) == moved, "wrong call")
+    let code = bin.tail(base)
+    t.require(wire.view_byte(code, 10) == 1 && wire.view_byte(code, 11) == 0, "wrong jump")
+    t.require(wire.view_byte(code, 9) == 0xe9 && wire.view_byte(code, 16) == 0xc3, "wrong code")
+
+    heads[HELPER] = 0
+    refuse(unit, heads, "a call without its function was linked")
+    heads[HELPER] = moved
+    wire.put_u32be(unit, 8, 14u32)
+    refuse(unit, heads, "a reference behind the code was linked")
+    wire.put_u32be(unit, 8, 6u32)
+    refuse(unit, heads, "a call of a changed instruction was linked")
+    wire.put_u32be(unit, 8, 5u32)
+    wire.put_u32be(unit, 4, 65537u32)
+    refuse(unit, heads, "code of an impossible size was linked")
+    wire.put_u32be(unit, 4, 250u32)
+    refuse(unit, heads, "a short file was linked")
+
+    // Writable data and jumps to another function cannot move with the code.
+    var from = links.count()
+    var at = bin.pos()
+    links.data(8)
+    bin.pair(0xc9, 0xc3)
+    t.require(links.save_code(unit, 0, worker, stop, at, from) == -1, "saved a data address")
+    from = links.count()
+    at = bin.pos()
+    bin.byte0(0xe9)
+    links.fix(moved)
+    bin.pair(0xc9, 0xc3)
+    t.require(links.save_code(unit, 0, worker, stop, at, from) == -1, "saved a foreign jump")
+    print("PASS a finished function moves with its calls, damaged and fixed code is refused\n")
+    return 0

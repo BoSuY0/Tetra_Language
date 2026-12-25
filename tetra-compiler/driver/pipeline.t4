@@ -57,24 +57,11 @@ uses io:
             host.fail("target build failed")
     return false
 
-func join_hash(pid: Int) -> Int
-uses io:
-    host.assist_identity()
-    let start = host.tick()
-    let status = process.wait(pid, true)
-    host.took(14, start)
-    return host.finish_identity(status)
-
 pub func compile(initial: Int) -> Int
 uses io:
-    var started = host.tick()
-    var hashing = 0
-    let local_session = initial < 0 && resident.active()
-    if !local_session && initial < 0 && host.start_identity() && driver.cache_available():
-        // Without a worker image_digest computes a complete local digest.
-        hashing = process.try_fork()
-        if hashing == 0:
-            return host.hash_image()
+    let started = host.tick()
+    if initial < 0:
+        host.select_cache()
     var capsule = initial
     var injected = false
     var source: Int = -1
@@ -92,14 +79,9 @@ uses io:
                     continue
             // All sources have been opened through the ordinary resolver.
             // A closed graph can now prove its declarations are unchanged.
-            if (hashing > 0 || local_session) && !turns && local_graph() && driver.probe_link():
+            if initial < 0 && !turns && local_graph() && driver.unchanged_sources():
                 host.took(2, started)
-                if hashing > 0:
-                    join_hash(hashing)
-                hashing = 0
-                if driver.reuse_declarations():
-                    return driver.publish_link()
-                started = host.tick()
+                return driver.publish_unchanged()
             if context.test_count() != 0:
                 catalog.package_root(context.test_id(0))
                 var member = 1
@@ -163,6 +145,4 @@ uses io:
         else:
             catalog.register(start)
     host.took(2, started)
-    if hashing > 0:
-        join_hash(hashing)
     return driver.compile()

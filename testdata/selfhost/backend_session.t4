@@ -137,7 +137,7 @@ uses io, link:
     server_check()
     let warm = server_check()
     t.require(t.occurrences(warm, " sources_reused=1 imports_reused=1") == 2 &&
-        t.occurrences(warm, " ir_reused=1 ") > 0, "lost parsed dependency graph")
+        t.occurrences(warm, "path=unchanged ") == 1, "lost parsed dependency graph")
     // Shift the first token of an unchanged document, and introduce a
     // spelling in the entry that was previously unique to the dependency.
     let original = t.read("main.t4")
@@ -149,8 +149,8 @@ uses io, link:
     t.write("main.t4", t.replace(original, "return v.number()", modified))
     compare(9, false)
     let shifted = server_check()
-    t.require(t.occurrences(shifted, "leaf repeated_names=") == 1 &&
-        t.occurrences(shifted, "leaf checked=0 ir_reused=1") == 1, "lost local word bindings")
+    t.require(t.occurrences(shifted, "leaf sources_reused=1 ") == 1 &&
+        t.occurrences(shifted, " repeated_names=") > 0, "lost local word bindings")
     t.write("main.t4", original)
     compare(7, false)
     // Aa and BB share an initial probe. The root introduces them in a
@@ -164,7 +164,8 @@ uses io, link:
     t.write("main.t4", t.replace(original, "return v.number()", shadow))
     compare(14, false)
     let rebound = server_check()
-    t.require(t.occurrences(rebound, "leaf repeated_names=") == 1, "no collision replay")
+    t.require(t.occurrences(rebound, "leaf sources_reused=1 ") == 1 &&
+        t.occurrences(rebound, " repeated_names=") > 0, "no collision replay")
     t.write("main.t4", original)
     // Equal-size source substitution, then an interface and path change.
     t.put("leaf.t4", "module leaf\npub func answer() -> Int:\n    return 9\n")

@@ -101,7 +101,6 @@ uses io, link:
         t.require(t.run(cmd, 0) == expected && content.file(units).hash == hash,
             "check fallback result")
         expect_log(t.err(), "project cache unavailable")
-        expect_log(t.err(), "compiler_hash=0 ")
     return 0
 
 func build(clean: Bool) -> Int
@@ -137,11 +136,10 @@ uses io, link:
         "bare check must remain clean")
     mode = 1
     expect_log(pair(0), "miss=empty")
-    expect_log(pair(0), "right checked=0 ir_reused=1")
+    expect_log(pair(0), "path=unchanged")
     t.write("leaf.t4", t.replace(leaf, "return 4", s.literal("return 5")))
-    let edit = pair(0)
-    expect_log(edit, "leaf checked=1")
-    expect_log(edit, "right checked=0 ir_reused=1")
+    expect_log(pair(0), "miss=source")
+    expect_log(pair(0), "path=unchanged")
     let units = t.nth(folder, ".units", 0)
     fallback(units)
     let prior = content.file(units).hash
@@ -156,7 +154,7 @@ uses io, link:
     pair(1)
     t.require(content.file(units).hash == prior, "failed checks published")
     t.write("leaf.t4", leaf)
-    expect_log(pair(0), "right checked=0 ir_reused=1")
+    expect_log(pair(0), "miss=source")
     paths.install(units, paths.read(units), w.text_view("damaged"))
     run(true, 0)
     t.require(s.is(paths.read(units), "damaged"), "clean check repaired units")
@@ -175,10 +173,10 @@ uses io, link:
     t.require(content.file(units).hash == before, "unsupported check replaced units")
     mode = 1
     race()
-    expect_log(pair(0), "right checked=0 ir_reused=1")
+    expect_log(pair(0), "path=unchanged")
     mode = 2
     expect_log(pair(0), "miss=empty")
-    expect_log(pair(0), "right checked=0 ir_reused=1")
+    expect_log(pair(0), "path=unchanged")
     let hash = content.file(units).hash
     t.require(build(true) == build(false) && content.file(units).hash == hash &&
         t.nth(folder, ".units", 1) != 0, "build/check collision")

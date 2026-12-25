@@ -80,10 +80,6 @@ pub func count(slot: Int, n: Int) -> Int:
 pub func total(slot: Int) -> i64:
     return totals[slot]
 
-pub func worker_time(n: i64) -> Int:
-    totals[0] += n
-    return 0
-
 pub func bytes(input: wire.View) -> wire.View
 uses io:
     count(12, input.len)
