@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V43 V1-041P R2-cap successor
-
-V43 preserves immutable V42 and every completed predecessor through V1-040. A reduced C5 fixture with every required source row, unique callsite and exact post-RIP emits 1,562 instructions, exceeding the V42 1,536-instruction R2 cap. V43 binds the V1-100-owned versioned decision successor, raises only R2 to 2,048, preserves the active W2 successor, recomputes every dependent authority and proof digest, and invalidates the exact closure from V1-041P#implementation. No row deletion, semantic weakening, compatibility fallback, stale restamp, final production-count claim, or evidence promotion is admitted.

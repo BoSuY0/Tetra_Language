@@ -103,5 +103,4 @@ bash scripts/dev/bootstrap.sh
 ./tetra version
 ```
 
-Patch branches must regenerate the full release evidence archive and update
-`docs/generated/v1_0/known_issues.md` only after reviewer approval.
+Patch branches must regenerate the full release evidence archive.

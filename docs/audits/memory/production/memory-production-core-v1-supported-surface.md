@@ -19,8 +19,7 @@ Memory Core v2 keeps the current supported surface narrow and evidence-bound:
 
 It carries explicit boundaries: no universal memory safety claim, no universal
 performance claim, no zero heap for all programs claim, and no all-target memory
-or backend runtime claim. See `docs/spec/memory/memory_core_v2.md` and
-`docs/audits/memory/README.md`.
+or backend runtime claim. See `docs/spec/memory/memory_core_v2.md`.
 
 ## Supported Safe Surface
 

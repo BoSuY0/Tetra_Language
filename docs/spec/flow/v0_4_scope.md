@@ -16,8 +16,6 @@ EcoNet explicitly excluded.
 feature and runtime decision has implementation, tests, documentation, release-gate evidence, and
 security review where applicable.
 
-The machine-readable decision source is `docs/release/v0_4/data/v0_4_0_scope_decisions.json`.
-
 ## Required Feature Promotions
 
 - **Feature ID:** `language.callable-level1`
@@ -76,9 +74,7 @@ promotes it.
 Before `v0.4.0` can be marked current, these artifacts must exist and point at the same intended
 release commit:
 
-- `docs/checklists/v0_4_0_release_gate.md`
 - `docs/release-notes/v0_4_0.md`
-- `docs/release/v0_4/v0_4_0_final_handoff.md`
 - `scripts/release/v0_4_0/gate.sh`
 - `scripts/release/v0_4_0/security-review.sh`
 - `reports/v0.4.0/features.json`

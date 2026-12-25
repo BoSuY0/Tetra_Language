@@ -1,5 +1,8 @@
 # Linux x64 default memory runtime selection successor v1
 
+> Some documents that this record names left the repository.
+> See [how to read them](../spec/policy/reference_names.md#removed-documents).
+
 ## Authority and predecessors
 
 This successor records the approved Wave 8 default selection decision. Memory

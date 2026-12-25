@@ -17,15 +17,6 @@ report directory.
   `bash scripts/dev/verify run manifest` checks it, see `tools/manifest/README.md`.
 - Notes: must match the current compiler metadata.
 
-### v1.0 Generated Snapshots
-
-- Artifact: `docs/generated/v1_0/*`.
-- Tracked: yes, only for reviewed release-prep snapshots.
-- Regenerate command: future v1 gate with a fresh `<dir>` after version
-  promotion.
-- Notes: historical directory name retained for compatibility; do not refresh
-  casually during feature work.
-
 ### API Diff Baseline
 
 - Artifact: `docs/baselines/api-diff-baseline.v1alpha1.json`.
@@ -105,8 +96,6 @@ report directory.
 - Regenerate command: `bash scripts/release/v0_4_0/gate.sh --report-dir <dir>`.
 - Future command: future v1 gate after promotion.
 - Notes: gate writes `<dir>/artifacts/known_issues.md`.
-- Notes: reviewed snapshots may be copied to
-  `docs/generated/v1_0/known_issues.md` only for v1 release prep.
 
 ### Artifact Hash Manifest
 
@@ -169,18 +158,9 @@ release proof.
 ## Archive Location
 
 Release candidate artifacts belong under a dedicated report directory first,
-for example `/tmp/tetra-v0_4_0-release-gate`. Only reviewed snapshots should
-be copied into `docs/generated/v1_0/`.
+for example `/tmp/tetra-v0_4_0-release-gate`. Do not commit them.
 
 ## Checklist Link
 
-`docs/checklists/v0_4_0_release_gate.md` is the authoritative checklist for
-which artifact evidence is mandatory before the current `v0.4.0` release tag.
-`docs/checklists/v0_3_0_release_gate.md` remains the archived checklist for the
-older `v0.3.0` tag.
-`docs/checklists/v0_2_0_release_gate.md` remains the archived checklist for the
-older `v0.2.0` tag.
-`docs/checklists/v0_1_3_release_gate.md` remains the archived checklist for the
-older `v0.1.3` tag.
-`docs/checklists/v1_0_release_gate.md` is only a future placeholder until the
-project intentionally promotes the version line to `v1.0.x`.
+`docs/checklists/v1_0_release_gate.md` lists the evidence for `v1.0.x`. The checklists of
+older versions are in the Git tags of these versions.

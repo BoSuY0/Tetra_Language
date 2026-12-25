@@ -30,9 +30,8 @@
 
 ## Search and navigation
 
-- Never pass `.cache` (>100 GB) or the whole `docs` tree (`docs/contracts/release` is ~12 GB) to
-  `rg`, `grep -r`, or `find`. Name the narrowest directory (for example, `docs/spec`); for
-  versioned snapshots, list with `ls` and read only the target file.
+- Never pass `.cache` (>100 GB) to `rg`, `grep -r`, or `find`. Name the narrowest directory (for
+  example, `docs/spec`).
 - Default to `rg` in the narrowest directory for local lookups. Use Graphify and CodeGraph
   optionally for broad project navigation (see
   `docs/tooling/knowledge_graph_workflow.md`), and `./tetra inspect symbols [PATH...] --format=json`

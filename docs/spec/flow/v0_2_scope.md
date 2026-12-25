@@ -12,7 +12,7 @@ The archived `v0.2.0` release truth was valid only when:
 
 1. version metadata is intentionally promoted;
 2. `scripts/release/v0_2_0/gate.sh` is run with fresh evidence;
-3. `docs/checklists/release/legacy/v0_2_0_release_gate.md` is fully satisfied.
+3. the release checklist of `v0.2.0` is fully satisfied.
 
 ## Scope Goals
 
@@ -56,8 +56,7 @@ The archived `v0.2.0` release truth was valid only when:
 
 ## Final Closure Matrix
 
-The final `v0.2.0` closure matrix is
-`docs/checklists/release/legacy/v0_2_0_release_gate.md#final-verification-matrix`. It covers
+The final `v0.2.0` closure matrix covers
 workspace tests, quick/full wrappers, formatter and Flow scans, CLI JSON reports, smoke reports,
 docs/API validation, release-state and hash validation, security/reproducible-build/performance
 evidence, and the final release gate.

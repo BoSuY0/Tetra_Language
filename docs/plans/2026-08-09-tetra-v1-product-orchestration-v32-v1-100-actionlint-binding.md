@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V32 V1-100 actionlint binding repair
-
-V32 preserves immutable V31, the acquire-validated bootstrap trust boundary, and every completed implementation through V1-101. V31 invoked ambient `actionlint` during V1-100 implementation even though the executable is a pinned evidence-toolchain member and is unavailable on the implementation PATH. V32 moves only that command to evidence and binds it through the existing required absolute `TETRA_ACTIONLINT` parameter. The repository-local Go validators remain implementation gates. Every dependent authority digest is recomputed and only the exact descendant closure from `V1-100#implementation` is invalidated. No product evidence is reused.

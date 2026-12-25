@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V149 Wayland SigV4 redirect recovery
-
-V149 preserves immutable V148 and all thirty-one consumed HOST_I attempts. The V148 attempt reached the network and rejected Wayland redirect ordinal 1 although its visible tuple equals the frozen tuple. V149 advances Native V39 to V40, recipe V25 to V26, registry V24 to V25, and the output roots. It preserves every acquisition row and visible tuple. The producer accepts only the exact Wayland tuple plus a strict AWS SigV4 V1 query and reports safe query shape data without values when a mismatch remains. A future capture needs separate Product V149 authority and one fresh receipt. AMD waits for Intel success. No publication is authorized.

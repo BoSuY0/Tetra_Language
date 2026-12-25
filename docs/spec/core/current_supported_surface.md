@@ -78,8 +78,7 @@ final release audit proves that separate checkout state.
   Review the resulting diff before accepting a public API rename.
 - Native build/smoke coverage for `linux-x64`, plus build-only coverage for `macos-x64` and
   `windows-x64`.
-- Linux native target-family promotion is tracked by
-  `docs/plans/2026-05/web-targets/linux_x86_x64_x32_full_support_plan.md`. The current strict matrix
+- The current strict matrix of the Linux native target family
   is: `linux-x64` is the supported production Linux baseline; `linux-x86` is build-only/host-probed
   i386 SysV; `linux-x32` is build-only/host-probed x32 SysV with x86_64 registers and 32-bit
   pointer/native-int facts. The current stdlib/runtime capability matrix lives in

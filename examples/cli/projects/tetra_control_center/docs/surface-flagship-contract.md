@@ -1,7 +1,6 @@
 # Tetra Studio Shell Surface Flagship Contract
 
-Status: product-slice contract for
-`docs/plans/2026-06/product-memory-toon/2026-06-13-surface-electron-competitor-product-slice.md`.
+Status: product-slice contract.
 
 ## Product Name And Scope
 

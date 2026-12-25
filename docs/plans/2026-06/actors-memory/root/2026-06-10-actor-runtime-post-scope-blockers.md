@@ -113,5 +113,5 @@ runtime foundation to a full production actor runtime.
 - `docs/spec/actors.md`
 - `docs/user/async_actors_guide.md`
 - `docs/design/actor_region_transfer.md`
-- `docs/audits/actor-runtime-production-boundary-v1.md`
-- `docs/audits/actor-runtime-production-foundation-final.md`
+- `docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md`
+- `docs/audits/runtime/actors/actor-runtime-production-foundation-final.md`

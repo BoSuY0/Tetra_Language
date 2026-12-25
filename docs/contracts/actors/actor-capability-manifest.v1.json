@@ -60,7 +60,7 @@
         "linux-x64 scoped actor/task runtime foundation evidence"
       ],
       "docs_refs": [
-        "docs/audits/actor-runtime-production-boundary-v1.md",
+        "docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md",
         "docs/spec/runtime/actors.md"
       ],
       "evidence_refs": [
@@ -137,11 +137,11 @@
         "per-core scheduler prototype/model evidence exists for bounded validation rows"
       ],
       "docs_refs": [
-        "docs/audits/actor-runtime-production-boundary-v1.md",
+        "docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md",
         "docs/user/async_actors_guide.md"
       ],
       "evidence_refs": [
-        "docs/audits/actor-runtime-production-boundary-v1.md",
+        "docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md",
         "testdata/selfhost/actors.t4"
       ],
       "id": "scheduler_prototype",
@@ -507,7 +507,7 @@
   "docs_refs": [
     "docs/spec/runtime/actors.md",
     "docs/user/async_actors_guide.md",
-    "docs/audits/actor-runtime-production-boundary-v1.md",
+    "docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md",
     "docs/design/actor_region_transfer.md"
   ],
   "final_verdict_vocabulary": [

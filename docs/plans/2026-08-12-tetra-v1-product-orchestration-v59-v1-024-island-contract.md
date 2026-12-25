@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V59 V1-024 Island contract
-
-V59 preserves immutable V58 and every completed implementation. The V58 V1-024 row still names the superseded 64-byte IslandOwnerSlotV1 and a runtime live-borrow counter. V59 binds the task to TD-004-I, the 128-byte IslandOwnerSlotV2 and exact layout digest `aaa5757729f33dcdf1d33a88e735364d91da88e4239d9e0564fd629b393cf993`. It adds the canonical Island architecture as a read input, refreshes all dependent proof authority and invalidates exactly from `V1-024#implementation`. It adds no compatibility row, fabricated evidence or publication.

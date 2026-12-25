@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V68 seccomp finalization repair
-
-V68 preserves immutable V67 and completed work outside the V1-042S descendant closure. Symbolic compilation writes a symbolic-only receipt. Final-ELF resolution writes three exact policies. A separate finalizer consumes those artifacts, the call-site manifest, template, object tree, and independent oracle. It must install and verify all 32 programs in fresh children and bind the negative campaign before it writes the production receipt. The final verifier then consumes that receipt. Receipt overwrites, hidden inputs, simulated kernel evidence, producer-verdict reuse, and partial repair remain forbidden.

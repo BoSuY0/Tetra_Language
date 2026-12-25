@@ -387,8 +387,8 @@ To measure the old compiler before making changes, build
 `backend_before.t4` instead and supply two distinct paths to the same baseline bytes.
 That driver checks parity and reports timing misses without requiring the new counters.
 
-On the [recorded Linux host](../../docs/plans/2026-12-19-tetra-backend.md#native-acceptance),
-the 52,097-line fixture had 51,424 synthetic lines. Over 20 leaf edits, p95 was 1155.125 ms
+On a Linux host with an Intel Core i9-14900HX, the 52,097-line fixture had 51,424 synthetic
+lines. Over 20 leaf edits, p95 was 1155.125 ms
 to a checked result and 29.156 ms for the focused test alone. That compiler still reused
 single functions, so these times are history. The driver also runs both
 versions of a record decoder before and after changing the allowed copies from four to five.

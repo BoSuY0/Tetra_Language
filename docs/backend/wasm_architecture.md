@@ -4,9 +4,6 @@ Status: accepted for TODO 660 (2026-04-26), with bounded post-v0.4
 WASI/Web runtime and Web UI production promotion evidence tracked by
 `scripts/release/post_v0_4/wasm-ui-gui-production-gate.sh`.
 
-Related v1 scope-freeze decisions for unresolved backend/UI rollout items:
-`../plans/v1_scope_freeze_backend_stdlib_ui.md`.
-
 This document defines the concrete WASM backend architecture that must be used before changing
 target metadata in `tetra-compiler/link/target.t4`.
 

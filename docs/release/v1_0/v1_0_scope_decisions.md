@@ -10,8 +10,7 @@ tooling, target, security, packaging or release requirement is deferred.
 Decision authority: `user-delegated autonomous technical adjudication by
 GPT-5.6 Sol Ultra`.
 
-Independent swarm-review evidence is recorded in
-`docs/release/v1_0/technical_decision_ledger.md`. Agent reviews are not human
+Agent reviews are not human
 signatures or external publication authorizations.
 
 Owner: architecture council under the delegated authority above

@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V38 V1-032R runner-binding repair
-
-V38 preserves immutable V37, the acquire-validated bootstrap trust boundary, and every completed predecessor implementation through V1-032. V37's two RTM evidence producers reference standalone and kernel-combined product paths that are absent from the typed environment-binding map, while V1-032R.generated_outputs still names two removed V36 artifacts. V38 adds the two exact absolute-path typed bindings, projects only the four current generated-role outputs, recomputes every dependent authority and proof digest, and invalidates only descendants of V1-032R#implementation. No compatibility fallback, stale restamp, simulated capability, or evidence promotion is admitted.

@@ -6,7 +6,7 @@ or change the active release authority.
 
 ## Predecessor and design choice
 
-[Dispatch v1](actor_task_program_dispatch_v1.md) requires step 11 to authenticate
+Dispatch v1 requires step 11 to authenticate
 the ActorSlot Memory pair against the exact typed owner. Its sealed locator
 contains no Memory lookup capability, and its permit allows only the four
 trampoline calls. Nonzero pair checks cannot establish the required ownership.

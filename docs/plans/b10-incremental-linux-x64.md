@@ -236,8 +236,7 @@ The first native gate on `a0471e12b` failed in `text_literals.mjs`. The original
 unbundled seed still pinned the old standard library catalog. It independently
 reproduced `unexpected compiler asset digest` on the greeting program. The next gate on
 `b6d3f479a` passed that check but hit `MEMRT2011` in a forked Surface golden
-command with the stage-one memory setting. This reproduces the failure and fix
-in [Gate repairs](2026-12-19-tetra-backend.md#gate-repairs-on-7c2cd1612).
+command with the stage-one memory setting.
 
 Use the original verified seed for `build --memory-runtime-v2 -I . -o NEW tetra-compiler`.
 Then use each successive compiler for `build -I . -o NEW tetra-compiler` without
@@ -269,8 +268,7 @@ candidate edited. Columns 24–30 are paired differences between compilers. The
 For CI, run preflight before heavy checks. Once sources are stable, refresh the
 indexes, commit the task locally, then run the gates separately in each checkout.
 Use different private `scratch` directories and the matching absolute `cc` path.
-The existing graph and manifest may seed an incremental refresh as described in
-[Native acceptance](2026-12-19-tetra-backend.md#native-acceptance). Do not copy a
+The existing graph and manifest may seed an incremental refresh. Do not copy a
 receipt or CodeGraph database.
 
 ```sh

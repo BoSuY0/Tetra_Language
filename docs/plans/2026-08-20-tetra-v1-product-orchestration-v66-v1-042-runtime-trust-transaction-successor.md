@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V66 RTM transaction repair
-
-V66 preserves immutable V65 and completed work outside the V1-042 descendant closure. It makes V1-042 regenerate the embedded Linux runtime-trust Go declaration and its JSON inventory as one official implementation transaction. The inventory keeps V1-032R as its baseline producer and becomes one exact V1-042 implementation output with matching task-I/O, producer, catalog, proof, evidence, mutation and invalidation closure. Partial generation, stale copying, manual editing, overlays, evidence restamps and external publication remain forbidden.

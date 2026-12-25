@@ -275,9 +275,9 @@ P24.0 adds `tetra.security.review_gate.v1` as a security review gate for the
 current evidence surface. It records rows for unsafe APIs, capabilities, memory
 allocator, network runtime, actor runtime, DB protocol, package/Eco system,
 build scripts, supply chain, and the required artifacts
-`docs/audits/security-review.md`, `docs/audits/threat-model.md`,
-`docs/audits/unsafe-surface-map.md`, and
-`docs/audits/capability-surface-map.md`. The report reuses current validators
+`docs/audits/security/security-review.md`, `docs/audits/security/threat-model.md`,
+`docs/audits/security/unsafe-surface-map.md`, and
+`docs/audits/security/capability-surface-map.md`. The report reuses current validators
 for allocation contracts, raw-pointer bounds metadata, IO reactor coverage,
 actor production boundaries, PostgreSQL protocol coverage, Eco validator paths,
 release security-review scripts, and artifact presence. It is not a security

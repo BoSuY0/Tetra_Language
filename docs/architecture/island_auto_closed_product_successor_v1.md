@@ -1,5 +1,8 @@
 # Closed-Island Auto source admission successor v1
 
+> Some documents that this record names left the repository.
+> See [how to read them](../spec/policy/reference_names.md#removed-documents).
+
 ## Authority and predecessors
 
 This successor records the Wave 4 turn 2 D1 decision and the turn 3 fatal-path

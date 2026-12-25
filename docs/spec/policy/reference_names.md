@@ -27,3 +27,9 @@ bash scripts/release/gate.sh               # the release gate
 
 See [the test core](../../../tools/native_verify/README.md) and
 [the release checks](../../../scripts/release/README.md).
+
+## Removed documents
+
+On 2026-12-25 the old audits, plans, contracts and release records left `docs`. The last revision
+with them is `456663311`. A frozen record, such as an architecture decision or a contract in
+JSON, can still name one of them as its source. Read it with `git show 456663311:PATH`.

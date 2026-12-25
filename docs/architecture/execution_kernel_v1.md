@@ -1,5 +1,8 @@
 # Tetra Execution Kernel v1
 
+> Some documents that this record names left the repository.
+> See [how to read them](../spec/policy/reference_names.md#removed-documents).
+
 Status: `DECIDED`
 
 Canonical digest status: `PENDING_SHARED_DIGEST_CASCADE`

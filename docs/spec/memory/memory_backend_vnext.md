@@ -1,7 +1,6 @@
 # Memory Backend vNext
 
-Status: vNext contract for
-`docs/plans/2026-06/actors-memory/2026-06-13-tetra-memory-model-vnext.md`.
+Status: vNext contract of the Tetra memory model.
 
 This document extends the existing Tetra Memory Model. It does not replace ownership, islands,
 allocation planning, runtime allocation contracts, or RAM contract reports.

@@ -28,10 +28,8 @@ reduction from mmap-per-allocation to 64 KiB chunk refills.
 - `tools/validators/memoryprod/report_test.go`
 - `tools/validators/postv04prod/report_test.go`
 - `docs/design/runtime_allocation_contract.md`
-- `docs/design/memory/storage_classes.md`
 - `docs/design/explainable_one_build.md`
 - `docs/design/truthful_intent_architecture.md`
-- `docs/design/memory/allocation_planner_lowering.md`
 - `tools/validators/memoryprod/README.md`
 - `reports/thread-per-core-allocator-v1/memory-production-linux-x64.json`
 

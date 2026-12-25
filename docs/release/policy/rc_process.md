@@ -4,8 +4,7 @@ Status: future release process policy. The current public release is `v0.4.0`;
 no `v1.0.0` release candidate may be created while mandatory scope remains
 blocked.
 
-For the current minor line, use `docs/release/v0_4_0_final_handoff.md` and
-`docs/checklists/v0_4_0_release_gate.md`.
+For the present checks, use `docs/checklists/v1_0_release_gate.md`.
 Keep the same evidence discipline: no release-candidate checkbox is valid
 without artifacts from the exact branch state under review.
 

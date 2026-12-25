@@ -81,8 +81,7 @@ bash scripts/dev/fuzz-nightly.sh --short --out-dir <report-dir>/fuzz-short
 git diff --check
 ```
 
-Release candidates use `docs/checklists/release/legacy/v0_3_0_release_gate.md` and
-`scripts/release/v0_3_0/gate.sh` before tagging.
+Release candidates use `scripts/release/v0_3_0/gate.sh` before tagging.
 
 ## Remaining Preview Boundaries
 

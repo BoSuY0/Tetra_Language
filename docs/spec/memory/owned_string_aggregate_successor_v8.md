@@ -5,7 +5,7 @@
 This version extends `docs/spec/memory/owned_string_aggregate_successor_v7.md`,
 `docs/spec/runtime/ownership_v1.md`, `docs/spec/memory/memory_core_v2.md`, and
 `docs/contracts/memory/memrt-lifecycle-binding.v1.json`. It retains the D2 view
-rule recorded in `docs/plans/2026-09-26-linux-x64-memory-completion.md`.
+rule of v7.
 
 Admission requires explicit `--memory-runtime-v2` on linux-x64. The default
 lane must keep its predecessor outcomes. This extension changes no public value

@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V56 V1-023I domain proof scope
-
-V56 preserves immutable V55, bootstrap trust and every verified implementation receipt. V55 passes the 58,181,088-byte complete proof-case registry to a domain validator with a frozen 16,777,216-byte default canonical JSON ceiling, so the exact evidence command rejects before selecting V1-023I. V56 generates one exact bounded V1-023I proof-case registry for domain validation and retains the complete registry for all mutation cases. It refreshes every selector and dependent proof digest and invalidates exactly the descendants of `V1-023I#evidence`. It does not weaken a parser limit, omit mutation authority, restamp evidence, simulate validation or publish anything.

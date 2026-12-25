@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V46 V1-076A producer repair
-
-V46 preserves immutable V45, bootstrap trust, and completed product implementations through V1-041T. V45 binds nine evidence-phase files and two generator-owned evidence trees to the V1-076A implementation producer, which the live controller rejects before staging. V46 keeps the eight source locators under the implementation producer and binds all eleven generated ABI/data/oracle outputs to the exact evidence generator command. It refreshes selector identities, recomputes every dependent authority and proof digest, and invalidates exactly 110 descendants from V1-076A#implementation. No generated-byte restamp, compatibility fallback, simulated source, or stale evidence is admitted.

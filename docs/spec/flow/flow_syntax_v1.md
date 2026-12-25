@@ -4,8 +4,7 @@ This is the single canonical grammar/source-surface reference for Tetra Flow v1.
 canonical frontend paths are defined by this document.
 
 Normalization is retained only as migration tooling (for example,
-`compiler.NormalizeFlowForMigration`) and is not part of the canonical frontend path. See
-`docs/frontend/flow_parser_plan.md`.
+`compiler.NormalizeFlowForMigration`) and is not part of the canonical frontend path.
 
 ## Supported v1 Surface
 

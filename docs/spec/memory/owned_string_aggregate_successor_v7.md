@@ -5,8 +5,8 @@
 This successor extends `docs/spec/runtime/ownership_v1.md`,
 `docs/spec/memory/memory_core_v2.md`, and the release authority contract in
 `docs/contracts/memory/memrt-lifecycle-binding.v1.json`. It preserves their
-fail-closed authority and provenance rules. The D2 payload view rule recorded
-in `docs/plans/2026-09-26-linux-x64-memory-completion.md` also applies.
+fail-closed authority and provenance rules. The D2 payload view rule
+below also applies.
 
 The extension is opt-in on linux-x64 with `--memory-runtime-v2`. It does not
 change the default lane or the public String value layout. It does not approve

@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V40 V1-041P output-phase repair
-
-V40 preserves immutable V39 and every completed implementation through V1-040. V39 binds four V1-041P schemas to the implementation producer while marking their writable task-I/O and local-catalog rows as evidence-only, so the controller rejects the ready implementation before staging. V40 makes those four schemas exact implementation outputs, recomputes every dependent authority and proof digest, and invalidates the exact closure from V1-041P#implementation. No compatibility fallback, stale restamp, simulated capability, or evidence promotion is admitted.

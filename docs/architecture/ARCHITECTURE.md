@@ -22,21 +22,11 @@ bundles the libraries, templates and providers in the
 [toolchain index](../../tetra-compiler/runtime/toolchain.index). See the
 [compiler guide](../../tetra-compiler/README.md) for the native test and rebuild commands.
 
-## Reference compiler and repository checks
+## Repository checks
 
-The [Go CLI](../../cli/cmd/tetra/) and [Go compiler](../../compiler/) remain available for
-comparison and recovery. The native build, test runner and rebuild do not call them.
-The Go API delegates to the [reference driver](../../compiler/driver/). Go embeds the
-Tetra runtime from [runtime/selfhost](../../runtime/selfhost/).
+The compiler has no dependency on Go. The [core library](../../lib/core/) has no dependency on
+[tetra-surface](../../packages/tetra-surface/).
 
-The Go frontend has no dependency on code generation. Its semantic checks have no dependency
-on linking. The [core library](../../lib/core/) has no dependency on
-[tetra-surface](../../packages/tetra-surface/). The Go check `go run ./tools/cmd/dep-lint`
-verifies these rules.
-
-Run `bash scripts/ci/preflight-fast.sh` before broader repository checks. This step needs Go.
-To run the native smoke tests, use `./tetra smoke --target linux-x64 --run=true`. The
-[portfolio](../../examples/README.md) builds and runs the six Phase 9 reference projects.
-
-The `v1.0.0` Git tag retains the retired roadmap files and release snapshots. Check out an
-individual file from that tag if you need to compare earlier evidence.
+Run `bash scripts/ci/preflight-fast.sh` before broader repository checks. To run the native
+smoke tests, use `./tetra smoke --target linux-x64 --run=true`. The
+[portfolio](../../examples/README.md) builds and runs the reference projects.

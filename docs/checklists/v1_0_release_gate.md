@@ -71,7 +71,7 @@ The original evidence checklist below applies to that wider signoff. Keep each c
 `docs/spec/flow/v1_scope.md` and the post-v1 promotion policy. Do not cite local Actor results
 as `TETRA_V1_NATIVE_ACTOR_PLATFORM_LINUX_X64_PROD_STABLE`.
 
-[actor-closure]: ../plans/2026-07-13-tetra-v1-release-state-master-roadmap.md
+[actor-closure]: ../contracts/actors/actor-claim-guard.v1.json
 
 ### External evidence commands
 

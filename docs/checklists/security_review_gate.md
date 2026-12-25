@@ -92,7 +92,7 @@ with a concrete owner decision from the release report.
 - **Surface:** Performance
   - **Known residual risk:** Plan250 benchmark snapshot used `-count=1`, not the release-candidate
     `-count=5` threshold run.
-  - **Current evidence:** `docs/performance/v1_0_thresholds.md`
+  - **Current evidence:** none in the repository
   - **Release decision field:** owner/date plus accepted/blocking decision
 
 - **Surface:** Fuzz/stress

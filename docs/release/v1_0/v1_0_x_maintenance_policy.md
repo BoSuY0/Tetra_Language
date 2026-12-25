@@ -48,6 +48,6 @@ Patch release candidates will run the future v1.0 gate after
 
 ## Known Issues
 
-Use `docs/release/known_issues_template.md` for every patch-cycle known issue
+Use `docs/release/policy/known_issues_template.md` for every patch-cycle known issue
 list. A `v1.1` roadmap should not start until the current known issues list is
 triaged.

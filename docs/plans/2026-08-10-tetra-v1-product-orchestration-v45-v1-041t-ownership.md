@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V45 V1-041T ownership repair
-
-V45 preserves immutable V44, bootstrap trust, and completed product implementations through V1-041P. V44 binds six evidence-phase outputs to the V1-041T implementation producer and omits the required P113 authority bytes. V45 restores the exact 8,827-byte P113 member, moves the four normative N outputs to implementation, binds the bzImage and initramfs claims to the real network-denied double-clean integration build, refreshes versioned selector identities, recomputes every dependent authority and proof digest, and invalidates exactly 204 descendants from V1-041T#implementation. No mock Linux source, stale image, compatibility fallback, evidence restamp, or output deletion is admitted.

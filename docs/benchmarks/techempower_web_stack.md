@@ -180,7 +180,7 @@ Only local no-database smoke reports may use the explicit allowance:
 
 ```sh
 go run ./tools/cmd/repo validate-techempower-report \
-  --report docs/benchmarks/techempower_local_smoke_skip_db_report.json \
+  --report reports/techempower/tetra-db-unavailable-benchmark.json \
   --allow-skip-db
 ```
 
@@ -210,23 +210,18 @@ Current local evidence:
 
 - generated smoke artifact:
   `reports/techempower/tetra-db-unavailable-benchmark.json`
-- durable checked-in copy: `docs/benchmarks/techempower_local_smoke_skip_db_report.json`
 - DB-backed SCRAM-SHA-256 local run:
   `docs/benchmarks/techempower_scram_single_query_local_report.json`
 - DB-backed SCRAM-SHA-256 `/db` matrix:
   `docs/benchmarks/techempower_scram_single_query_matrix_local_report.json`
 - DB-backed SCRAM-SHA-256 `/queries`, `/updates`, `/fortunes` matrix:
   `docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json`
-- DB-backed SCRAM-SHA-256 run notes:
-  `docs/benchmarks/techempower_scram_single_query_local_2026-05-21.md`
 - P19.3 PostgreSQL source-first dry-run gate:
   `reports/production-postgres-v1/benchmarks/postgres-source-first-report.json`
 - P19.3 PostgreSQL live local benchmark honesty closure:
   `docs/benchmarks/techempower_scram_single_query_local_report.json`,
   `docs/benchmarks/techempower_scram_single_query_matrix_local_report.json`,
   and `docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json`
-- full DB-backed local attempt log:
-  `docs/benchmarks/techempower_full_local_attempt_2026-05-20.md`
 
 The no-database smoke artifact intentionally uses `--skip-db`, so it covers only
 `/plaintext` and `/json`. The SCRAM local run used PostgreSQL 16.9.0 with
@@ -274,7 +269,7 @@ go test ./compiler/cmd/tetra-techempower -count=1
 go test ./compiler/cmd/tetra-techempower-bench -count=1
 go test ./tools/validators/techempower ./tools/internal/repocmd/validate-techempower-report -count=1
 go run ./tools/cmd/repo validate-techempower-report --report \
-  docs/benchmarks/techempower_local_smoke_skip_db_report.json --allow-skip-db
+  reports/techempower/tetra-db-unavailable-benchmark.json --allow-skip-db
 go run ./tools/cmd/repo validate-techempower-report --report \
   docs/benchmarks/techempower_scram_single_query_local_report.json
 go run ./tools/cmd/repo validate-techempower-report --report \

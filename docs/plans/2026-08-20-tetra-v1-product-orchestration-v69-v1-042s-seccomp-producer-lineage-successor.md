@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V69 seccomp producer-lineage repair
-
-V69 preserves immutable V68 and completed work outside the V1-042S descendant closure. It removes only the superseded sentence that still assigned a production receipt to tdd.4 and the final receipt to tdd.6. The sole normative lineage now assigns symbolic compilation to tdd.4, final-ELF resolution to tdd.5, pinned-kernel production finalization to tdd.6, and independent final verification to tdd.7. Commands, outputs, negative contracts, and completed predecessor work remain unchanged. Reintroducing the obsolete prose or projecting only part of this successor remains forbidden.

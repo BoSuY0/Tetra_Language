@@ -1,5 +1,8 @@
 # Tetra Scalar Semantics and ABI v1
 
+> Some documents that this record names left the repository.
+> See [how to read them](../spec/policy/reference_names.md#removed-documents).
+
 Status: `DECIDED`
 
 Decision ID: `TD-003-S`

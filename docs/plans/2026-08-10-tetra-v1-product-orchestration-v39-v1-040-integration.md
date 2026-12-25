@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V39 V1-040 integration repair
-
-V39 preserves immutable V38 and every completed implementation through V1-040. V38's V1-040 evidence integration filter selects zero tests, and its task-I/O row declares the Surface validator directory as a file. V39 runs the complete planner and Surface validator suites, binds the validator tree as a recursive read-only directory, recomputes every dependent authority and proof digest, and invalidates only descendants of V1-040#evidence. No compatibility fallback, stale restamp, simulated capability, or evidence promotion is admitted.

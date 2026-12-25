@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V148 listed redirect diagnostic recovery
-
-V148 preserves immutable V147 and all thirty consumed HOST_I attempts. The V147 attempt reached the network and rejected a listed redirect identity, but the producer omitted the mismatch context. V148 advances Native V38 to V39, recipe V24 to V25, registry V23 to V24, and the output roots. It changes no acquisition row or redirect acceptance. The producer now binds sanitized expected and observed redirect context. A future capture needs separate Product V148 authority and one fresh receipt. AMD waits for Intel success. No publication is authorized.

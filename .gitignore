@@ -56,7 +56,7 @@ reports/
 /app.ui.shell.txt
 /app.ui.web.mjs
 /app.ui.html
-/docs/generated/v1_0/security-review.md
+/docs/generated/v1_0/
 *.exe
 *.dll
 *.so

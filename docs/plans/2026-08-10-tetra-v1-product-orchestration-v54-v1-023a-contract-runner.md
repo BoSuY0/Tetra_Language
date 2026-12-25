@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V54 V1-023A contract-runner repair
-
-V54 preserves immutable V53, bootstrap trust and every completed predecessor implementation. It replaces the stale monolithic lifecycle wording with the V37 split extents, identifies the old domain-move ABI as six slots with 24-byte entries, and assigns the exact existing validator entry point plus one new RED/negative test to V1-023A. The later V1-025 owner consumes that successor through an explicit producer closure. Every selector and dependent proof digest is refreshed, and exactly the descendants of `V1-023A#implementation` are invalidated. No compatibility fallback, stale restamp, simulated capability, runtime execution claim or evidence promotion is added.

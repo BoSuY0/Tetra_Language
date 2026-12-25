@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V67 control-seal repair
-
-V67 preserves immutable V66 and completed work outside the V1-042S descendant closure. It keeps the V1-041P evidence envelope read-only and gives V1-042S a distinct raw seccomp compiler receipt. Each seccomp evidence output belongs to its exact evidence command. Static policy inputs belong to implementation. Go package and fixture outputs are recursive trees. The semantic selector executes all 14 named tests, and the verifier uses its supported root option. Partial repair, receipt aliasing, evidence restamps, zero-test selectors and external publication remain forbidden.

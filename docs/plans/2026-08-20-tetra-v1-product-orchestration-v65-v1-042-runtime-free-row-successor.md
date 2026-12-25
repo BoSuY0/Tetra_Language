@@ -1,3 +1,0 @@
-# Tetra v1 Product Orchestration V65 Runtime owner repair
-
-V65 preserves immutable V64 and completed work outside the V1-042 descendant closure. It defines canonical state-dependent FREE rows for unselected Runtime handles, keeps absent handles out of the exact final TD-003-O union, and requires each later owner to activate only its exact canonical row. It also names the existing exact 192-byte post-Kernel-shutdown handoff as the handle-one terminal proof preimage. All affected task, input, negative, proof, evidence and invalidation contracts are regenerated. No compatibility row, fabricated digest, evidence restamp, or external publication is admitted.
