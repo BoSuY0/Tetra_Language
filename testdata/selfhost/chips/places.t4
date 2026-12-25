@@ -1,0 +1,155 @@
+// Every kind of place for a value: tables, arrays, records, unions, islands, texts and frames.
+module places
+
+import board
+
+const PRIMES: [5]Int = [2, 3, 5, 7, 11]
+const MASKS: [3]u8 = [1, 2, 128]
+const WIDE: [3]u16 = [1000, 2000, 65535]
+
+struct Point:
+    x: Int
+    y: Int
+
+struct Shape:
+    from: Point
+    to: Point
+    filled: Bool
+
+struct Sample:
+    kind: u8
+    level: u16
+    value: Int
+
+union Word:
+    whole: u32
+    half: u16
+    low: u8
+
+var unused: [1000]Int
+var numbers: [3]Int
+var bytes: [5]u8
+var halves: [3]u16
+var flags: [2]Bool
+var shape: Shape
+var samples: [4]Sample
+var last: Int
+var failures: Int
+
+func check(place: Int, actual: Int, expected: Int) -> Int:
+    if actual != expected:
+        failures = failures * 100 + place
+    return actual
+
+func flag(value: Bool) -> Int:
+    if value:
+        return 1
+    return 0
+
+func box(a: Int, b: Int) -> Shape:
+    return Shape(from: Point(x: a, y: b), to: Point(x: a * 10, y: b * 10), filled: a > b)
+
+func area(value: Shape) -> Int:
+    return (value.to.x - value.from.x) * (value.to.y - value.from.y)
+
+func grow(value: inout Shape, by: Int) -> Int:
+    value.to.y += by
+    return value.to.y
+
+func fill(values: inout []u8, first: Int) -> Int:
+    var i = 0
+    while i < values.len:
+        values[i] = (first + i) as u8
+        i += 1
+    return i
+
+func total(values: []u8) -> Int:
+    var sum = 0
+    for value in values:
+        sum += value as Int
+    return sum
+
+func tables() -> void:
+    var sum = 0
+    for prime in PRIMES:
+        sum = sum * 3 + prime
+    check(1, sum, 320)
+    check(2, MASKS[0] as Int + MASKS[1] as Int * 2 + MASKS[2] as Int, 133)
+    check(3, WIDE[0] as Int + WIDE[2] as Int, 66535)
+    check(4, PRIMES.len + MASKS.len, 8)
+
+func variables() -> void:
+    for i in 0..<3:
+        numbers[i] = i * 100000 + 7
+        halves[i] = (i * 1000 + 9) as u16
+    for i in 0..<5:
+        bytes[i] = (250 + i) as u8
+    flags[1] = true
+    last = 77
+    check(5, numbers[0] + numbers[1] + numbers[2], 300021)
+    check(6, halves[0] as Int + halves[1] as Int + halves[2] as Int, 3027)
+    check(7, bytes[0] as Int + bytes[4] as Int + bytes.len, 509)
+    check(8, flag(flags[0]), 0)
+    check(9, flag(flags[1]), 1)
+    shape = box(3, 2)
+    shape.from.y = 5
+    check(10, area(shape), 405)
+    check(11, grow(shape, 4), 24)
+    check(12, shape.to.y + shape.from.x, 27)
+    for i in 0..<4:
+        samples[i] = Sample(kind: i as u8, level: (i * 500) as u16, value: -i)
+    samples[2] = Sample(kind: 2u8, level: 1000u16, value: 40)
+    let third: Sample = samples[3]
+    check(13, third.value + third.level as Int + samples[2].value, 1537)
+    check(14, last, 77)
+
+func frames(seed: Int) -> Int
+uses alloc, islands, mem:
+    let before = seed + 1
+    var result = 0
+    island(24) as small:
+        var first: []u8 = core.island_make_u8(small, 3)
+        let middle = box(before, seed)
+        var second: []u8 = core.island_make_u8(small, 5)
+        fill(first, 1)
+        fill(second, 10)
+        result = total(first) * 1000 + total(second) + middle.to.x
+    let after = before + 1
+    island(40) as large:
+        var words: []i32 = core.island_make_i32(large, 4)
+        for i in 0..<4:
+            words[i] = after + i
+        var halves0: []u16 = core.island_make_u16(large, 2)
+        halves0[1] = 300u16
+        result += words[0] + words[3] + halves0[1] as Int + halves0[0] as Int
+    return result + before * 100000
+
+func overlays() -> void:
+    unsafe:
+        var word = Word(whole: 0x12345678u32)
+        check(15, word.half as Int, 0x5678)
+        check(16, word.low as Int, 0x78)
+        word.low = 1u8
+        check(17, word.whole as Int, 0x12345601)
+
+func texts() -> void:
+    var sum = 0
+    for word in "abc":
+        sum += word as Int
+    check(18, sum, 294)
+    check(19, "same".len + "same".len + "".len, 8)
+
+func main() -> Int
+uses alloc, islands, mem, mmio:
+    tables()
+    variables()
+    check(20, frames(4), 506425)
+    overlays()
+    texts()
+    if failures == 0:
+        board.put(75u8)
+    else:
+        board.put((48 + failures % 100 / 10) as u8)
+        board.put((48 + failures % 10) as u8)
+    board.put(10u8)
+    return failures

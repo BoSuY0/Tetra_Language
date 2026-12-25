@@ -18,6 +18,7 @@ import driver.program_environment as application
 import driver.render_bundle as render_bundle
 import codegen.i386 as i386
 import codegen.arm64 as arm64
+import codegen.chip as chip
 import codegen.embedded as embedded
 import codegen.wasm as wasm
 import codegen.spirv as spv
@@ -223,6 +224,8 @@ uses io:
         return i386.generate()
     if host.arm64():
         return arm64.generate()
-    if host.riscv() || host.thumb():
+    if host.small():
+        return chip.generate()
+    if host.riscv():
         return embedded.generate()
     return x64.generate()

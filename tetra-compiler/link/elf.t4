@@ -11,6 +11,13 @@ import runtime.host as host
 var origin: Int
 var first: Int
 
+// The address of the first variable of a 32-bit chip.
+var variables: Int
+
+pub func place_variables(at: Int) -> Int:
+    variables = at
+    return at
+
 pub func start_at(offset: Int) -> Int:
     origin = offset
     return origin
@@ -25,8 +32,8 @@ func base() -> Int:
     return dynamic.base()
 
 pub func writable() -> Int:
-    if host.thumb():
-        return 0x20000000
+    if host.small():
+        return variables
     if host.riscv() && host.bare():
         return 0x82000000u32 as Int
     if host.bare():

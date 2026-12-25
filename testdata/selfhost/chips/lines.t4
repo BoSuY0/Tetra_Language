@@ -1,0 +1,42 @@
+// External interrupts that the program asks for itself, on a Cortex-M4.
+module lines
+
+import board
+
+var order: Int
+
+@interrupt(3)
+func third() -> void:
+    order = order * 10 + 3
+
+@interrupt(30)
+func thirtieth() -> void:
+    order = order * 10 + 4
+
+func ask(line: Int) -> Int
+uses mmio:
+    let word = (line / 32 * 4) as usize
+    unsafe:
+        core.mmio_write_u32(0xe000e100usize + word, 1u32 << (line % 32) as u32)
+        core.mmio_write_u32(0xe000e200usize + word, 1u32 << (line % 32) as u32)
+        asm("dsb sy")
+        asm("isb sy")
+    return line
+
+func main() -> Int
+uses mmio:
+    ask(30)
+    ask(3)
+    unsafe:
+        asm("cpsid i")
+    ask(30)
+    if order != 43:
+        return 1
+    unsafe:
+        asm("cpsie i")
+        asm("isb sy", options(nostack, volatile))
+    if order != 434:
+        return 2
+    board.put(75u8)
+    board.put(10u8)
+    return 0

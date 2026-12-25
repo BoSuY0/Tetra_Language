@@ -1,4 +1,4 @@
-// RV32IM and RV64IM share instruction fields. a0-a5 carry temporary values,
+// RV64IM. The fields of the instructions are the same on RV32. a0-a5 carry temporary values,
 // s0 anchors the frame, t0-t2 are scratch, and t3 is reserved for long branches.
 module codegen.riscv
 
@@ -7,38 +7,32 @@ import link.fixups as links
 import link.image as bin
 import runtime.host as host
 
-func imm(op: Int, dst: Int, src: Int, n: Int) -> Int:
+// The size of a register for a load or a store.
+const XLEN: Int = 3
+
+pub func imm(op: Int, dst: Int, src: Int, n: Int) -> Int:
     return bin.word(n << 20 | src << 15 | dst << 7 | op)
 
-func reg(op: Int, dst: Int, a: Int, b: Int) -> Int:
+pub func reg(op: Int, dst: Int, a: Int, b: Int) -> Int:
     return bin.word(b << 20 | a << 15 | dst << 7 | op)
 
-func store(width: Int, src: Int, base: Int, n: Int) -> Int:
+pub func store(width: Int, src: Int, base: Int, n: Int) -> Int:
     let parts = (n & 4064) << 20 | (n & 31) << 7
     return bin.word(parts | src << 20 | base << 15 | width << 12 | 35)
 
-func branch(cond: Int, a: Int, b: Int, distance: Int) -> Int:
+pub func branch(cond: Int, a: Int, b: Int, distance: Int) -> Int:
     let hi = (distance & 4096) << 19 | (distance & 2016) << 20
     let lo = (distance & 2048) >> 4 | (distance & 30) << 7
     return reg(hi | lo | cond << 12 | 99, 0, a, b)
-
-func xlen() -> Int:
-    if host.small():
-        return 2
-    return 3
 
 func integer(rd: Int, n: Int) -> Int:
     if n >= -2048 && n < 2048:
         return imm(19, rd, 0, n)
     bin.word(n + 2048 & -4096 | rd << 7 | 55)
-    if !host.small():
-        return imm(27, rd, rd, n)
-    return imm(19, rd, rd, n)
+    return imm(27, rd, rd, n)
 
 func extend(rd: Int, bits: Int, signed: Bool) -> Int:
     var shift = 64 - bits
-    if host.small():
-        shift = 32 - bits
     if shift > 0:
         imm(0x1013, rd, rd, shift)
         if signed:
@@ -66,24 +60,24 @@ pub func wide(lo: Int, hi: Int) -> Int:
 
 pub func push(src: Int) -> Int:
     imm(19, 2, 2, -16)
-    return store(xlen(), src + 10, 2, 0)
+    return store(XLEN, src + 10, 2, 0)
 
 pub func pop(dst: Int) -> Int:
-    imm(3 | xlen() << 12, dst + 10, 2, 0)
+    imm(3 | XLEN << 12, dst + 10, 2, 0)
     return imm(19, 2, 2, 16)
 
 pub func enter(n: Int) -> Int:
     imm(19, 2, 2, -16)
-    store(xlen(), 1, 2, 8)
-    store(xlen(), 8, 2, 0)
+    store(XLEN, 1, 2, 8)
+    store(XLEN, 8, 2, 0)
     imm(19, 8, 2, 0)
     integer(5, -(n + 15 & -16))
     return reg(51, 2, 2, 5)
 
 pub func leave() -> Int:
     imm(19, 2, 8, 0)
-    imm(3 | xlen() << 12, 8, 2, 0)
-    imm(3 | xlen() << 12, 1, 2, 8)
+    imm(3 | XLEN << 12, 8, 2, 0)
+    imm(3 | XLEN << 12, 1, 2, 8)
     imm(19, 2, 2, 16)
     return imm(103, 0, 1, 0)
 
@@ -97,13 +91,13 @@ pub func slot(n: Int) -> Int:
 pub func read(dst: Int, base: Int, offset: Int, size: Int) -> Int:
     var width = size
     if width < 0:
-        width = xlen()
+        width = XLEN
     return imm(3 | width << 12, 10 + dst, 10 + base, offset)
 
 pub func write(src: Int, base: Int, offset: Int, size: Int) -> Int:
     var width = size
     if width < 0:
-        width = xlen()
+        width = XLEN
     return store(width, 10 + src, 10 + base, offset)
 
 pub func advance(dst: Int, src: Int, n: Int) -> Int:
@@ -123,6 +117,12 @@ pub func bounds(inclusive: Bool) -> Int:
     else:
         branch(6, 11, 12, 8)
     return bin.word(0x100073)
+
+// Write the address of the vector table to mtvec. The size does not depend on the address.
+pub func place_vectors(at: Int) -> Int:
+    bin.word(at + 2048 & -4096 | 0x537)
+    imm(19, 10, 10, at)
+    return bin.word(0x30551073)
 
 pub func fence() -> Int:
     return bin.word(0xff0000f)
@@ -144,7 +144,7 @@ pub func condition(id: Int, when: Bool) -> Int:
 pub func invoke(count: Int) -> Int:
     integer(5, count * 16)
     reg(51, 5, 2, 5)
-    imm(3 | xlen() << 12, 10, 5, 0)
+    imm(3 | XLEN << 12, 10, 5, 0)
     imm(103, 1, 10, 0)
     return finish_call(count + 1)
 
@@ -155,7 +155,7 @@ pub func finish_call(count: Int) -> Int:
     return push(0)
 
 pub func narrow(ty: Int) -> Int:
-    if ty == 1 && !host.small():
+    if ty == 1:
         imm(27, 10, 10, 0)
     if ty == 6:
         extend(10, 32, false)
@@ -182,7 +182,7 @@ pub func binary(t: Int, ty: Int) -> Int
 uses io:
     let unsigned = ty == 4 || ty == 6 || ty == 7 || ty == 8
     var op = 0x33
-    if !host.small() && ty != 5 && ty != 8:
+    if ty != 5 && ty != 8:
         op = 0x3b
     if lex.eq(t, "==") || lex.eq(t, "!="):
         reg(0x4033, 10, 10, 11)
@@ -257,7 +257,7 @@ pub func align_frame() -> Int:
     return imm(19, 2, 10, 0)
 
 // The three instructions are the RISC-V semihosting marker, not a Linux syscall.
-func debug_call() -> Int:
+pub func debug_call() -> Int:
     bin.word(0x1f01013)
     bin.word(0x100073)
     return bin.word(0x40705013)
@@ -290,12 +290,9 @@ pub func finish() -> Int:
         return bin.word(0x73)
     if host.semihosting():
         imm(19, 2, 2, -16)
-        if host.small():
-            store(2, 10, 2, 4)
-        else:
-            store(3, 10, 2, 8)
+        store(3, 10, 2, 8)
         integer(10, 0x20026)
-        store(xlen(), 10, 2, 0)
+        store(XLEN, 10, 2, 0)
         imm(19, 11, 2, 0)
         integer(10, 32)
         debug_call()

@@ -1,0 +1,58 @@
+// Calls whose stack the compiler can only bound with a limit or through a function value.
+module calls
+
+import board
+
+@recursion(12)
+func gcd(a: Int, b: Int) -> Int:
+    if b == 0:
+        return a
+    return gcd(b, a % b)
+
+// Only one function of a cycle needs a limit.
+@recursion(6)
+func even(n: Int) -> Bool:
+    if n == 0:
+        return true
+    return odd(n - 1)
+
+func odd(n: Int) -> Bool:
+    if n == 0:
+        return false
+    let below = n - 1
+    return even(below)
+
+// This limit is one call too high.
+@recursion(7)
+func total(n: Int) -> Int:
+    if n == 0:
+        return 0
+    return n + total(n - 1)
+
+func twice(n: Int) -> Int:
+    return n * 2
+
+func deep(n: Int) -> Int:
+    let small = twice(n + 1)
+    let large = twice(small + n)
+    return large - small
+
+func apply(action: fn(Int) -> Int, n: Int) -> Int:
+    return action(n) + 1
+
+func sum(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) -> Int:
+    return a + b * 10 + c * 100 + d * 1000 + e * 10000 + f * 100000
+
+func main() -> Int
+uses mmio:
+    if gcd(144, 89) != 1 || !even(10) || even(7):
+        return 1
+    if apply(twice, 4) != 9 || apply(deep, 3) != 15:
+        return 2
+    if sum(1, 2, 3, 4, 5, apply(twice, 2)) != 554321:
+        return 3
+    if total(5) != 15:
+        return 4
+    board.put(75u8)
+    board.put(10u8)
+    return 0

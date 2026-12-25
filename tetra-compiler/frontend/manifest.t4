@@ -502,6 +502,16 @@ uses io:
             if entry != 0:
                 return lex.error(t, "duplicate capsule entry")
             entry = text()
+        else if lex.accept("chip"):
+            lex.need(":")
+            while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > lex.col(t):
+                let name = lex.ident()
+                let value = text()
+                let part = host.view(lex.begin(name), lex.end(name) - lex.begin(name))
+                let first = lex.begin(value) + 1
+                let setting = host.view(first, lex.end(value) - first - 1)
+                if id == 1 && !host.chip_setting(part, setting):
+                    return lex.error(name, "a chip has flash, ram and interrupts")
         else if lex.accept("services"):
             explicit_policy = true
             lex.need(":")

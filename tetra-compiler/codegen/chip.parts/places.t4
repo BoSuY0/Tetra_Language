@@ -1,0 +1,198 @@
+// Where a program for a chip keeps its data. The frontend counts every value as eight bytes. A
+// chip has no value with more than four, so a frame and the variables take half of that. Only
+// the variables that the program uses get RAM. Constants, texts and the length and the address
+// of every fixed array are in the flash.
+module codegen.chip
+
+import lib.core.wire as wire
+
+// The symbol that starts at this word of the frontend.
+var starts: ptr
+// The offset in RAM of a word of a used variable, plus one.
+var homes: ptr
+// The addresses in the flash of descriptors, of the elements of tables and of the text of an
+// instruction, and which of them the program needs.
+var flash_at: ptr
+var elements_at: ptr
+var text_at: ptr
+var array_needs: ptr
+var text_needs: ptr
+
+func is_array(id: Int) -> Bool:
+    return id != 0 && sym.kind(id) == 2 && sym.size(id) > 0
+
+func array_bytes(id: Int) -> Int:
+    return sym.size(id) * sym.stride(sym.typ(id))
+
+func rows_bytes(id: Int) -> Int
+uses io:
+    return sym.size(id) * layout.size(sym.element(id))
+
+// The number of words of the frontend that the variable has.
+func extent(id: Int) -> Int
+uses io:
+    if sym.kind(id) == sym.ROWS:
+        return rows_bytes(id) + 7 >> 3
+    if is_array(id):
+        return array_bytes(id) + 23 >> 3
+    if sym.record(sym.typ(id)):
+        return greater(1, sym.returned(sym.typ(id)))
+    return 1
+
+func used_word(at: Int) -> Bool
+uses io:
+    return columns.read(homes, at) != 0
+
+// Give every used variable its bytes. Return the size of all variables.
+func place_variables() -> Int
+uses io:
+    let count = (sym.storage() >> 3) + 1
+    starts = columns.reserve(count)
+    homes = columns.reserve(count)
+    flash_at = columns.reserve(sym.count() + 1)
+    elements_at = columns.reserve(sym.count() + 1)
+    array_needs = columns.reserve(sym.count() + 1)
+    text_at = columns.reserve(ir.pc() + 1)
+    text_needs = columns.reserve(ir.pc() + 1)
+    for id in 1..<(sym.count() + 1):
+        if sym.global_storage(id):
+            columns.write(starts, sym.value(id) >> 3, id)
+    for i in 0..<ir.pc():
+        let tag = ir.op(i)
+        if tag == ir.GLOBAL || tag == ir.STORE || tag == ir.ARRAY:
+            columns.write(homes, ir.arg(i) >> 3, 1)
+        if tag == ir.ROW_BASE:
+            columns.write(homes, sym.value(ir.arg(i)) >> 3, 1)
+    var size = 0
+    var at = 0
+    while at < count - 1:
+        let id = columns.read(starts, at)
+        var end = at + 1
+        if id != 0:
+            end = at + extent(id)
+        else:
+            while end < count - 1 && columns.read(starts, end) == 0:
+                end += 1
+        var used = false
+        for i in at..<end:
+            used = used || used_word(i)
+        if used:
+            for i in at..<end:
+                columns.write(homes, i, size + (i - at) * 4 + 1)
+            if is_array(id):
+                size += array_bytes(id) + 3 & -4
+            else if id != 0 && sym.kind(id) == sym.ROWS:
+                size += rows_bytes(id) + 3 & -4
+            else:
+                size += (end - at) * 4
+        at = end
+    return size
+
+// The address of a variable that is no array.
+func variable_address(offset: Int) -> Int
+uses io:
+    return elf.writable() + columns.read(homes, offset >> 3) - 1
+
+// An array whose length and address the program knows only when it runs needs its descriptor in
+// the flash. The elements of a constant table can be needed alone.
+const ELEMENTS: Int = 1
+const DESCRIPTOR: Int = 2
+
+func need(list: ptr, at: Int, what: Int) -> Int
+uses io:
+    let old = columns.read(list, at)
+    if old & what == 0:
+        changed = true
+        columns.write(list, at, old | what)
+    return at
+
+func elements_address(id: Int) -> Int
+uses io:
+    if is_array(id):
+        return elf.writable() + columns.read(homes, sym.value(id) >> 3) - 1
+    need(array_needs, id, ELEMENTS)
+    return columns.read(elements_at, id)
+
+// The address that stands for an array, a table or a text when it is a value.
+func data_address(n: Int) -> Int
+uses io:
+    if n < 0:
+        need(text_needs, -1 - n, DESCRIPTOR)
+        return columns.read(text_at, -1 - n)
+    need(array_needs, n, DESCRIPTOR)
+    return columns.read(flash_at, n) + 4
+
+func text_length(i: Int) -> Int
+uses io:
+    let start = bin.pos()
+    let size = product.string_data(ir.arg(i))
+    bin.rewind(start)
+    return size
+
+func place_array(id: Int) -> Int
+uses io:
+    let needs = columns.read(array_needs, id)
+    if !is_array(id) && needs != 0:
+        // The elements follow the descriptor.
+        bin.align(4)
+        var start = elf32.address()
+        if needs & DESCRIPTOR != 0:
+            start += 8
+            columns.write(flash_at, id, elf32.address())
+            bin.word(sym.size(id))
+            bin.word(start)
+        columns.write(elements_at, id, start)
+        return tables.values(id)
+    if needs & DESCRIPTOR == 0:
+        return 0
+    bin.align(4)
+    columns.write(flash_at, id, elf32.address())
+    bin.word(sym.size(id))
+    return bin.word(elements_address(id))
+
+func same_bytes(a: Int, b: Int, count: Int) -> Bool:
+    for i in 0..<count:
+        if wire.view_byte(bin.view(), a + i) != wire.view_byte(bin.view(), b + i):
+            return false
+    return true
+
+// Equal texts share their bytes, with or without the length in front of them.
+func place_text(i: Int, first: Int) -> Int
+uses io:
+    let with_length = columns.read(text_needs, i) & DESCRIPTOR != 0
+    if with_length:
+        bin.align(4)
+    let start = bin.pos()
+    if with_length:
+        bin.word(0)
+    let size = product.string_data(ir.arg(i))
+    var front = 0
+    if with_length:
+        bin.patch(start, size)
+        front = 4
+    let total = size + front
+    var step = 1
+    if with_length:
+        step = 4
+    var old = first
+    while old + total <= start:
+        if same_bytes(old, start, total):
+            bin.rewind(start)
+            return columns.write(text_at, i, elf32.location(old + front))
+        old += step
+    return columns.write(text_at, i, elf32.location(start + front))
+
+// Constants lie between the start and the functions of the program.
+func place_constants() -> Int
+uses io:
+    for id in 1..<(sym.count() + 1):
+        if columns.read(array_needs, id) != 0:
+            place_array(id)
+    bin.align(4)
+    let first = bin.pos()
+    for with_length in 0..<2:
+        for i in 0..<ir.pc():
+            let needs = columns.read(text_needs, i)
+            if needs != 0 && (needs & DESCRIPTOR != 0) == (with_length == 0):
+                place_text(i, first)
+    return bin.pos()

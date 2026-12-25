@@ -1,0 +1,16 @@
+// A lamp and the serial port of the virtual RISC-V board.
+module board
+
+pub func lamp(level: u32) -> Int
+uses mmio:
+    unsafe:
+        core.mmio_write_u32(0x10000004usize, level)
+    return 0
+
+pub func put(byte: u8) -> Int
+uses mmio:
+    unsafe:
+        while core.mmio_read_u8(0x10000005usize) & 32u8 == 0u8:
+            core.cpu_relax()
+        core.mmio_write_u8(0x10000000usize, byte)
+    return 0

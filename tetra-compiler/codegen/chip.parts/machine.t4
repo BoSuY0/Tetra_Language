@@ -1,0 +1,402 @@
+// The instructions that both kinds of chips have. Every function here writes one operation and
+// keeps the notes about the registers: which ones the function changes, which ones hold a known
+// constant or a copy of a word in the memory, and whose value the flags describe.
+module codegen.chip
+
+const ADD: Int = 0
+const SUB: Int = 1
+const MUL: Int = 2
+const AND: Int = 3
+const OR: Int = 4
+const XOR: Int = 5
+const SHL: Int = 6
+const SHR: Int = 7
+const SAR: Int = 8
+const SDIV: Int = 9
+const UDIV: Int = 10
+const SREM: Int = 11
+const UREM: Int = 12
+// Conditions have the numbers of the Cortex-M. The last bit turns one into its opposite.
+const EQ: Int = 0
+const NE: Int = 1
+const HS: Int = 2
+const LO: Int = 3
+const HI: Int = 8
+const LS: Int = 9
+const GE: Int = 10
+const LT: Int = 11
+const GT: Int = 12
+const LE: Int = 13
+
+var function: Int
+// The number of this pass. The first one knows no addresses.
+var passes: Int
+var changed: Bool
+// After many passes, a constant no longer has a form that depends on its value.
+var rigid: Bool
+var literals: Int
+var literal_value: ptr
+var constant_known: [32]Bool
+var constant_value: [32]Int
+// The word at the base plus the offset is also in the register.
+var word_known: [32]Bool
+var word_base: [32]Int
+var word_offset: [32]Int
+var flags_of: Int
+
+// Notes about a function that stay from one pass to the next.
+const WRITTEN: Int = 0
+const SPILLS: Int = 1
+const POOL: Int = 2
+const FAR_POOL: Int = 3
+const TRAP: Int = 4
+const TRAPS: Int = 5
+const LEAVE: Int = 6
+const FRAME: Int = 7
+const FRAMED: Int = 8
+const ROOMY: Int = 9
+const NOTES: Int = 10
+var notes: ptr
+// Three branches of each instruction can need a longer form.
+var reaches: ptr
+var labels: ptr
+
+func state(id: Int, column: Int) -> Int
+uses io:
+    return columns.read(notes, id * NOTES + column)
+
+func set_state(id: Int, column: Int, value: Int) -> Int
+uses io:
+    if state(id, column) != value:
+        columns.write(notes, id * NOTES + column, value)
+        changed = true
+    return value
+
+func raise_state(id: Int, column: Int, value: Int) -> Int
+uses io:
+    if value > state(id, column):
+        return set_state(id, column, value)
+    return value
+
+func stack_register() -> Int:
+    if host.thumb():
+        return 13
+    return 2
+
+func variables_register() -> Int:
+    if host.thumb():
+        return 7
+    return 3
+
+func flagged(r: Int) -> Int:
+    flags_of = r
+    return r
+
+func write_register(r: Int) -> Int
+uses io:
+    flags_of = -1
+    constant_known[r] = false
+    word_known[r] = false
+    for other in 0..<32:
+        if word_base[other] == r:
+            word_known[other] = false
+    let mask = state(function, WRITTEN)
+    if mask >> r & 1 == 0:
+        set_state(function, WRITTEN, mask | 1 << r)
+    return r
+
+func forget_constants() -> Int:
+    flags_of = -1
+    for r in 0..<32:
+        constant_known[r] = false
+    return forget_words()
+
+func forget_words() -> Int:
+    for r in 0..<32:
+        word_known[r] = false
+    return 0
+
+func remember(r: Int, base: Int, offset: Int) -> Int:
+    if r != base:
+        word_known[r] = true
+        word_base[r] = base
+        word_offset[r] = offset
+    return r
+
+// The register with a copy of the word, or -1. An interrupt can change a variable at any time,
+// so the copy counts only up to the next label, call, barrier or instruction of the program.
+func copy_of(base: Int, offset: Int) -> Int:
+    for r in 0..<32:
+        if word_known[r] && word_base[r] == base && word_offset[r] == offset:
+            return r
+    return -1
+
+// Only the frame and the variables are surely different places.
+func fixed_base(r: Int) -> Bool:
+    return r == stack_register() || r == variables_register()
+
+func overwrite(size: Int, base: Int, offset: Int) -> Int:
+    for r in 0..<32:
+        if word_base[r] == base:
+            if offset < word_offset[r] + 4 && word_offset[r] < offset + (1 << size):
+                word_known[r] = false
+        else if !fixed_base(base) || !fixed_base(word_base[r]):
+            word_known[r] = false
+    return offset
+
+func near_variables(n: Int) -> Bool
+uses io:
+    let distance = n - elf.writable()
+    if host.thumb():
+        return distance >= 0 && distance < 4096
+    return distance >= 0 && distance < 2048
+
+func use_variables() -> Int:
+    if !uses_variables:
+        uses_variables = true
+        changed = true
+    return 0
+
+func set_constant(r: Int, n: Int) -> Int
+uses io:
+    if constant_known[r] && constant_value[r] == n:
+        return r
+    if n < 0 || n > 255:
+        let old = holder(n)
+        if old >= 0:
+            return add_constant(r, old, n - constant_value[old])
+        if near_variables(n):
+            use_variables()
+            return add_constant(r, variables_register(), n - elf.writable())
+    write_register(r)
+    if host.thumb():
+        thumb_constant(r, n)
+    else:
+        rv_constant(r, n)
+    constant_known[r] = true
+    constant_value[r] = n
+    return r
+
+// A register whose known constant needs only a short addition to become n.
+func holder(n: Int) -> Int:
+    for r in 0..<32:
+        if constant_known[r]:
+            let distance = n - constant_value[r]
+            if distance == 0:
+                return r
+            if host.thumb() && distance > -256 && distance < 256:
+                return r
+            if host.riscv() && distance >= -2048 && distance < 2048:
+                return r
+    return -1
+
+func add_constant(dst: Int, src: Int, n: Int) -> Int
+uses io:
+    if dst == src && n == 0:
+        return dst
+    let known0 = src < 32 && constant_known[src]
+    var value = 0
+    if known0:
+        value = constant_value[src] + n
+    write_register(dst)
+    if host.thumb():
+        thumb_add(dst, src, n)
+    else:
+        rv_add(dst, src, n)
+    if known0:
+        constant_known[dst] = true
+        constant_value[dst] = value
+    return dst
+
+func load(size: Int, dst: Int, base: Int, offset: Int) -> Int
+uses io:
+    if size == 2 && copy_of(base, offset) >= 0:
+        return add_constant(dst, copy_of(base, offset), 0)
+    write_register(dst)
+    if host.thumb():
+        thumb_memory(true, size, dst, base, offset)
+    else:
+        rv_memory(true, size, dst, base, offset)
+    if size == 2:
+        remember(dst, base, offset)
+    return dst
+
+func store(size: Int, src: Int, base: Int, offset: Int) -> Int
+uses io:
+    flags_of = -1
+    overwrite(size, base, offset)
+    if size == 2:
+        remember(src, base, offset)
+    if host.thumb():
+        return thumb_memory(false, size, src, base, offset)
+    return rv_memory(false, size, src, base, offset)
+
+func load_indexed(size: Int, dst: Int, base: Int, index: Int) -> Int
+uses io:
+    write_register(dst)
+    if host.thumb():
+        return thumb_indexed(true, size, dst, base, index)
+    return rv_indexed(true, size, dst, base, index)
+
+func store_indexed(size: Int, src: Int, base: Int, index: Int) -> Int
+uses io:
+    flags_of = -1
+    forget_words()
+    if host.thumb():
+        return thumb_indexed(false, size, src, base, index)
+    return rv_indexed(false, size, src, base, index)
+
+func operate(op: Int, dst: Int, a: Int, b: Int) -> Int
+uses io:
+    write_register(dst)
+    if host.thumb():
+        return thumb_operation(op, dst, a, b)
+    return rv_operation(op, dst, a, b)
+
+func operate_constant(op: Int, dst: Int, a: Int, n: Int) -> Bool
+uses io:
+    let known0 = constant_known[dst]
+    write_register(dst)
+    var done = false
+    if host.thumb():
+        done = thumb_with_constant(op, dst, a, n)
+    else:
+        done = rv_with_constant(op, dst, a, n)
+    if !done:
+        constant_known[dst] = known0
+    return done
+
+// dst = base + (index << shift)
+func add_scaled(dst: Int, base: Int, index: Int, shift: Int) -> Int
+uses io:
+    if shift == 0:
+        return operate(ADD, dst, base, index)
+    write_register(dst)
+    if host.thumb():
+        return wide(0xeb00 | base, dst << 8 | (shift & 3) << 6 | index)
+    rv.imm(0x1013, 5, index, shift)
+    return rv.reg(51, dst, base, 5)
+
+func negate(dst: Int, src: Int) -> Int
+uses io:
+    write_register(dst)
+    if host.thumb():
+        return thumb_negate(dst, src)
+    return rv.reg(0x40000033, dst, 0, src)
+
+func narrow(dst: Int, src: Int, ty: Int) -> Int
+uses io:
+    write_register(dst)
+    if host.thumb():
+        return thumb_narrow(dst, src, ty)
+    return rv_narrow(dst, src, ty)
+
+func reach(i: Int, which: Int) -> Int
+uses io:
+    return columns.read(reaches, i * 3 + which)
+
+// The branch at this place has a target that its form cannot reach.
+func lengthen(i: Int, which: Int) -> Int
+uses io:
+    changed = true
+    return columns.write(reaches, i * 3 + which, reach(i, which) + 1)
+
+func label_of(i: Int) -> Int
+uses io:
+    return columns.read(labels, i)
+
+func inside(distance: Int, limit: Int) -> Bool:
+    return passes == 1 || distance >= -limit && distance < limit
+
+// Go on at a position of the image. `which` names the branch of the instruction.
+func jump_to(i: Int, which: Int, target: Int) -> Int
+uses io:
+    flags_of = -1
+    let distance = target - bin.pos() - 4
+    if host.thumb():
+        if reach(i, which) == 0:
+            if inside(distance, 2048):
+                return half(0xe000 | distance >> 1 & 2047)
+            lengthen(i, which)
+        return thumb_long_jump(0x9000, target)
+    if reach(i, which) == 0 && !inside(target - bin.pos(), 1048576):
+        lengthen(i, which)
+    return rv_jump(0, target, reach(i, which))
+
+func call_to(i: Int, target: Int) -> Int
+uses io:
+    if host.thumb():
+        return thumb_long_jump(0xd000, target)
+    if reach(i, 0) == 0 && !inside(target - bin.pos(), 1048576):
+        lengthen(i, 0)
+    return rv_jump(1, target, reach(i, 0))
+
+// Compare two registers and branch. On a Cortex-M the comparison is already done, or `zero`
+// asks to compare the register a with zero.
+func branch_to(i: Int, which: Int, cc: Int, a: Int, b: Int, zero: Bool, target: Int) -> Int
+uses io:
+    if host.riscv():
+        if reach(i, which) == 0:
+            if inside(target - bin.pos(), 4096):
+                return rv_branch(cc, a, b, target - bin.pos())
+            lengthen(i, which)
+        var skip = 8
+        if reach(i, which) > 1 || !inside(target - bin.pos() - 4, 1048576):
+            skip = 12
+            if reach(i, which) == 1:
+                lengthen(i, which)
+        rv_branch(cc ^ 1, a, b, skip)
+        return rv_jump(0, target, reach(i, which) - 1)
+    if zero && flags_of != a:
+        let ahead = target - bin.pos() - 4
+        if reach(i, which) == 0 && (passes == 1 || ahead >= 0 && ahead < 128):
+            // cbz, cbnz
+            return half(0xb100 | (cc & 1) << 11 | (ahead >> 6 & 1) << 9 |
+                (ahead >> 1 & 31) << 3 | a)
+        if reach(i, which) == 0:
+            lengthen(i, which)
+        thumb_compare_constant(a, 0)
+    let distance = target - bin.pos() - 4
+    if reach(i, which) < 2:
+        if inside(distance, 256):
+            return thumb_branch(cc, target, 1)
+        while reach(i, which) < 2:
+            lengthen(i, which)
+    if reach(i, which) == 2:
+        if inside(distance, 1048576):
+            return thumb_branch(cc, target, 2)
+        lengthen(i, which)
+    // Over the long jump.
+    half(0xd001 | (cc ^ 1) << 8)
+    return thumb_long_jump(0x9000, target)
+
+// Stop the program if the condition is true.
+func trap_if(i: Int, cc: Int, a: Int, b: Int) -> Int
+uses io:
+    let target = state(function, TRAP)
+    if host.riscv():
+        if reach(i, 2) == 0:
+            if inside(target - bin.pos(), 4096):
+                raise_state(function, TRAPS, 1)
+                return rv_branch(cc, a, b, target - bin.pos())
+            lengthen(i, 2)
+        rv_branch(cc ^ 1, a, b, 8)
+        return bin.word(0x100073)
+    if reach(i, 2) == 0:
+        if inside(target - bin.pos() - 4, 256):
+            raise_state(function, TRAPS, 1)
+            return thumb_branch(cc, target, 1)
+        lengthen(i, 2)
+    half(0xd000 | (cc ^ 1) << 8)
+    return half(0xde00)
+
+func trap() -> Int:
+    if host.thumb():
+        return half(0xde00)
+    return bin.word(0x100073)
+
+func fence() -> Int:
+    forget_words()
+    if host.thumb():
+        return wide(0xf3bf, 0x8f5f)
+    return rv.fence()

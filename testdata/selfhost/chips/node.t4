@@ -1,0 +1,120 @@
+// A small sensor node: samples, a filter, an event ring, commands with a checksum, text output.
+module node
+
+import board
+
+const COMMANDS: String = "T?\nS 1200\nT?\nX\nS 77\nQ?\n"
+
+struct Event:
+    at: u32
+    kind: u8
+    value: u16
+
+var samples: [16]u16
+var events: [16]Event
+var line: [40]u8
+var head: Int
+var tail: Int
+var used: Int
+var limit: Int
+var noise: u32
+var clock: u32
+
+func send(byte: Int) -> Int
+uses mmio:
+    board.put(byte as u8)
+    return byte
+
+func say(text: borrow String) -> Int
+uses mmio:
+    for byte in text:
+        send(byte as Int)
+    return text.len
+
+// A 32-bit number has at most ten digits.
+@recursion(10)
+func number(value: Int) -> Int
+uses mmio:
+    if value > 9:
+        number(value / 10)
+    return send(48 + value % 10)
+
+func sample() -> Int:
+    noise = noise ^ noise << 13u32
+    noise = noise ^ noise >> 17u32
+    noise = noise ^ noise << 5u32
+    return 1000 + (noise & 255u32) as Int
+
+func average() -> Int:
+    var sum = 0
+    for i in 0..<16:
+        sum += samples[i] as Int
+    return sum / 16
+
+func check(text: borrow []u8, size: Int) -> Int:
+    var sum = 65535
+    for i in 0..<size:
+        sum = sum ^ (text[i] as Int) << 8
+        for bit in 0..<8:
+            if sum & 32768 != 0:
+                sum = (sum << 1 ^ 4129) & 65535
+            else:
+                sum = sum << 1 & 65535
+    return sum
+
+func post(kind: Int, value: Int) -> Bool:
+    let next = head + 1 & 15
+    if next == tail:
+        return false
+    events[head] = Event(at: clock, kind: kind as u8, value: value as u16)
+    head = next
+    return true
+
+func report(event: Event) -> Int
+uses mmio:
+    if event.kind == 1u8:
+        say("temp ")
+    else if event.kind == 2u8:
+        say("limit ")
+    else:
+        say("error ")
+    number(event.value as Int)
+    say(" at ")
+    number(event.at as Int)
+    return say("\n")
+
+func command() -> Int:
+    if line[0] == 84u8:
+        post(1, average())
+    else if line[0] == 83u8:
+        var n = 0
+        for i in 2..<used:
+            if line[i] < 48u8 || line[i] > 57u8:
+                break
+            n = n * 10 + line[i] as Int - 48
+        limit = n
+        post(2, n)
+    else:
+        post(3, check(line, used))
+    used = 0
+    return head
+
+func main() -> Int
+uses mmio:
+    noise = 2463534242u32
+    limit = 1100
+    for byte in COMMANDS:
+        clock += 1u32
+        let value = sample()
+        samples[(clock & 15u32) as Int] = value as u16
+        if value > limit:
+            post(1, value)
+        if byte == 10u8:
+            command()
+        else if used < line.len:
+            line[used] = byte
+            used += 1
+        while tail != head:
+            report(events[tail])
+            tail = tail + 1 & 15
+    return 0

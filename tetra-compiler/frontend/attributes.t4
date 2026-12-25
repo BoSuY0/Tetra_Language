@@ -5,6 +5,7 @@ import frontend.lexer as lex
 import ir.outcome as outcome
 import lib.core.wire as wire
 import link.image as bin
+import runtime.column as column
 import runtime.host as host
 import sema.symbols as sym
 import sema.sensitive as sensitive
@@ -22,7 +23,13 @@ const USED: Int = 32
 const COLD: Int = 64
 const OUTLINE: Int = 128
 const EXPORT: Int = 256
+const NESTED: Int = 512
 var first_export: Int
+// The token that names the exception or the line of a handler on a 32-bit chip. Allocated for
+// the first such handler. Entry zero belongs to the declaration that follows.
+var vectors: ptr
+// The greatest number of calls of a function that can be active at the same time.
+var nestings: ptr
 var following: [65536]Int
 
 func mark(t: Int, mask: Int) -> Int
@@ -41,11 +48,33 @@ uses io:
     lex.need(")")
     return value
 
+// The attributes that every target has.
+pub func common(t: Int) -> Bool:
+    return lex.eq(t, "inline") || lex.eq(t, "recursion") ||
+        host.small() && lex.eq(t, "interrupt")
+
 pub func read() -> Int
 uses io:
     let t = lex.ident()
     if lex.eq(t, "interrupt"):
+        if lex.accept("("):
+            let nil: ptr = 0
+            if vectors == nil:
+                vectors = column.reserve(65536)
+            column.write(vectors, 0, lex.take())
+            lex.need(")")
         return mark(t, INTERRUPT)
+    if lex.eq(t, "recursion"):
+        lex.need("(")
+        let limit = lex.number(lex.take())
+        lex.need(")")
+        if limit < 1 || limit > 1000000:
+            return lex.syntax(t, "expected the greatest number of nested calls, 1 to 1000000")
+        let nil: ptr = 0
+        if nestings == nil:
+            nestings = column.reserve(65536)
+        column.write(nestings, 0, limit)
+        return mark(t, NESTED)
     if lex.eq(t, "naked"):
         return mark(t, NAKED)
     if lex.eq(t, "weak"):
@@ -101,14 +130,103 @@ func clause(start: Int, word: borrow String) -> Bool:
         t += 1
     return false
 
+// The limit that @recursion states, or zero.
+pub func nesting(id: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if nestings == nil:
+        return 0
+    return column.read(nestings, id)
+
+func vector_token(id: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if vectors == nil:
+        return 0
+    return column.read(vectors, id)
+
+// The handlers of a chip follow the names of its manual: a line has a number, and an
+// exception of the core has a name. A handler has no caller, so it takes and returns nothing.
+func chip_handler(id: Int, t: Int) -> Int
+uses io:
+    let source = vector_token(0)
+    column.write(vectors, 0, 0)
+    column.write(vectors, id, source)
+    if !host.small():
+        return lex.error(source, "a handler with a line or a name needs a 32-bit chip target")
+    if sym.size(id) != 0 || sym.typ(id) != 0 || sym.asynchronous(id):
+        return lex.syntax(t, "an interrupt handler of a chip takes and returns nothing")
+    let place = vector(id)
+    if place < 0:
+        if host.riscv():
+            return lex.error(source,
+                "expected line 16 to 31, \"exception\", \"software\", \"timer\" or \"external\"")
+        return lex.error(source, "expected a line from 0 to 239 or the name of an exception")
+    var other = 1
+    while other <= sym.count():
+        if other != id && interrupt(other) && vector(other) == place:
+            return lex.error(source, "this interrupt already has a handler")
+        other += 1
+    return id
+
+// The place of a handler in the vector table of the chip.
+pub func vector(id: Int) -> Int
+uses io:
+    let t = vector_token(id)
+    if t == 0:
+        return -1
+    if lex.kind(t) == 2:
+        let line = lex.number(t)
+        if host.riscv():
+            if line < 16 || line > 31:
+                return -1
+            return line
+        if line < 0 || line > 239:
+            return -1
+        return line + 16
+    if host.riscv():
+        if lex.eq(t, "\"exception\""):
+            return 0
+        if lex.eq(t, "\"software\""):
+            return 3
+        if lex.eq(t, "\"timer\""):
+            return 7
+        if lex.eq(t, "\"external\""):
+            return 11
+        return -1
+    if lex.eq(t, "\"NMI\""):
+        return 2
+    if lex.eq(t, "\"HardFault\""):
+        return 3
+    if lex.eq(t, "\"MemManage\""):
+        return 4
+    if lex.eq(t, "\"BusFault\""):
+        return 5
+    if lex.eq(t, "\"UsageFault\""):
+        return 6
+    if lex.eq(t, "\"SVCall\""):
+        return 11
+    if lex.eq(t, "\"DebugMonitor\""):
+        return 12
+    if lex.eq(t, "\"PendSV\""):
+        return 14
+    if lex.eq(t, "\"SysTick\""):
+        return 15
+    return -1
+
 pub func attach(id: Int) -> Int
 uses io:
     let bits = flags[0]
     let t = sym.token(id)
     if sym.kind(id) != 3 && (sym.kind(id) != 2 ||
-       bits & (NAKED | INTERRUPT | INLINE | OUTLINE) != 0):
+       bits & (NAKED | INTERRUPT | INLINE | OUTLINE | NESTED) != 0):
         return lex.error(t, "attribute does not apply to this declaration")
-    if bits & INTERRUPT != 0:
+    if bits & INTERRUPT != 0 && host.small() && vector_token(0) == 0:
+        return lex.syntax(t, "expected the line or the name: @interrupt(5), @interrupt(\"...\")")
+    if bits & INTERRUPT != 0 && vector_token(0) != 0:
+        flags[id] = bits
+        chip_handler(id, t)
+    else if bits & INTERRUPT != 0:
         if bits & NAKED != 0 || sym.typ(id) != 0 ||
            sym.size(id) != 1 && (sym.size(id) != 2 || sym.argtype(id, 1) != 8):
             return lex.syntax(t, "expected an interrupt frame parameter and void result")
@@ -131,7 +249,9 @@ uses io:
         sensitive.exported(id)
     if bits & EXPOSED != 0 && host.wasm() && sym.kind(id) != 3:
         return lex.error(t, "WebAssembly exports must be functions")
-    flags[id] = bits
+    if bits & NESTED != 0:
+        column.write(nestings, id, column.read(nestings, 0))
+    flags[id] = bits & ~NESTED
     names[id] = names[0]
     sections[id] = sections[0]
     alignments[id] = alignments[0]

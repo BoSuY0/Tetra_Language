@@ -1,0 +1,85 @@
+# Programs for microcontrollers in the emulators of two boards: a Cortex-M4 and a 32-bit RISC-V.
+# The memory of a stated chip lies at other addresses on the smaller boards below.
+( build ARCH NAME FLAGS
+$ tetra build @/testdata/selfhost/chips/{NAME}.t4 -I @/testdata/selfhost/chips/{ARCH} \
+  --semihosting -o {NAME}.{ARCH} {FLAGS}
+)
+( arm MACHINE NAME
+$ /usr/bin/qemu-system-aarch64 -M {MACHINE} -nodefaults -display none -serial stdio \
+  -semihosting-config enable=on,target=native -kernel {NAME}
+)
+( riscv MACHINE NAME
+$ /usr/bin/qemu-system-riscv32 -M {MACHINE} -bios none -nodefaults -display none \
+  -serial stdio -semihosting-config enable=on,target=native -kernel {NAME}
+)
+( both NAME TEXT
+. build arm {NAME} --target thumbv7em-freestanding
+. arm mps2-an386 {NAME}.arm
+" {TEXT}
+. build riscv {NAME} --target riscv32-freestanding
+. riscv virt {NAME}.riscv
+" {TEXT}
+)
+( table NAME BYTES FLAGS
+$ tetra build --target thumbv7em-freestanding @/testdata/selfhost/chips/{NAME}.t4 \
+  -I @/testdata/selfhost/chips/arm -o image {FLAGS}
+# The second word is the address of the start, two bytes after the table, with the Thumb bit.
+b image 4100 {BYTES}
+)
+= an empty program, variables, a timer interrupt, a state machine, calls and values
+. both empty
+. both counters GBCDEF\n
+. both sensor 0593\n
+. both machine COCOChhhCOOCfff4\n
+. both calls K\n
+. both places K\n
+. both order K\n
+= a function of 20 KiB: branches and constants beyond the reach of the short instructions
+: long.sh
++ # long.sh COUNT: a program that mixes two numbers in COUNT steps and undoes the steps.
++ mix() { echo "            $1 = $1 $3 ($2 ^ $((70001 + $4 * 977)))"; }
++ echo -e 'module long\nimport board\nfunc run(seed: Int, turns: Int) -> Int:'
++ echo -e '    var a = seed\n    var b = seed + 1\n    var back = 0\n    for turn in 0..<turns:'
++ echo -e '        if turn % 3 == 2:\n            back += 1\n        else:'
++ for ((i = 0; i < $1; i += 2)); do mix a b + $i; mix b a - $((i + 1)); done
++ echo -e '        if turn % 3 == 2:\n            a += 1\n        else:'
++ for ((i = $1 - 2; i >= 0; i -= 2)); do mix b a + $((i + 1)); mix a b - $i; done
++ echo -e '    if back * 2 != turns - back || b != seed + 1:\n        return -1'
++ echo -e '    return a - back\nfunc main() -> Int\nuses mmio:\n    if run(5, 6) != 5:'
++ echo -e '        return 1\n    board.put(75u8)\n    board.put(10u8)\n    return 0'
+$ /usr/bin/bash long.sh 800
+o long.t4
+$ tetra build --target thumbv7em-freestanding long.t4 -I @/testdata/selfhost/chips/arm \
+  --semihosting -o long.arm
+^ Flash: [12][0-9]{4} bytes
+$ tetra build --target riscv32-freestanding long.t4 -I @/testdata/selfhost/chips/riscv \
+  --semihosting -o long.riscv
+^ Flash: [12][0-9]{4} bytes
+. arm mps2-an386 long.arm
+" K\n
+. riscv virt long.riscv
+" K\n
+= external interrupt lines of a Cortex-M4
+% FLAGS "" --interrupts=31 --interrupts=240
+. build arm lines --target thumbv7em-freestanding {FLAGS}
+. arm mps2-an386 lines.arm
+" K\n
+%
+. build arm nested --target thumbv7em-freestanding
+. arm mps2-an386 nested.arm
+" K\n
+= the vector table ends after the last entry in use
+. table counters 13000000
+. table sensor 43000000
+. table nested 5b000000
+. table lines 03020000
+. table lines bf000000 --interrupts=31
+= chips with other addresses
+$ tetra build --target thumbv7em-freestanding @/testdata/selfhost/chips/hello.t4 --semihosting \
+  --flash=0x08000000:1M --ram=128K -o small
+. arm netduinoplus2 small
+_ (^|\n)hello from a small chip\s*$
+$ tetra build --target riscv32-freestanding @/testdata/selfhost/chips/hello.t4 --semihosting \
+  --flash=0x20400000:512K --ram=0x80000000:16K -o small
+. riscv sifive_e small
+_ (^|\n)hello from a small chip\s*$

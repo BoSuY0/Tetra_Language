@@ -1,0 +1,183 @@
+// The memory of the chip that runs a freestanding 32-bit image. The defaults describe the
+// boards of the emulator. The command line has priority over the project manifest.
+module runtime.host
+
+pub const FLASH: Int = 0
+pub const RAM: Int = 1
+pub const LINES: Int = 2
+var chip_base: [2]Int
+var chip_size: [2]Int
+// One more than the stated number of external interrupt lines, or zero.
+var chip_lines: Int
+var chip_source: [3]Int
+// The command line has one of the flags. A manifest can also have other targets.
+var chip_flag: Bool
+
+pub func chip_name(kind: Int) -> String:
+    if kind == FLASH:
+        return "--flash"
+    if kind == RAM:
+        return "--ram"
+    return "--interrupts"
+
+// A decimal or hexadecimal number with an optional K or M. Return the position after it,
+// or a negative value. The number itself has 32 bits without a sign.
+func chip_number(text: wire.View, start: Int, scaled: Bool) -> i64:
+    var at = start
+    var base = 10i64
+    if wire.view_byte(text, at) == 48 && wire.view_byte(text, at + 1) | 32 == 120:
+        base = 16i64
+        at += 2
+    let first = at
+    var n = 0i64
+    while at < text.len:
+        var digit = wire.view_byte(text, at) - 48
+        if digit > 9:
+            digit = (digit + 48 | 32) - 87
+            if digit < 10:
+                break
+        if digit < 0 || digit as i64 >= base:
+            break
+        n = n * base + digit as i64
+        if n > 4294967295i64:
+            return -1i64
+        at += 1
+    if at == first:
+        return -1i64
+    let unit = wire.view_byte(text, at) | 32
+    if scaled && at < text.len && (unit == 107 || unit == 109):
+        n = n * 1024i64
+        if unit == 109:
+            n = n * 1024i64
+        if n > 4294967295i64:
+            return -1i64
+        at += 1
+    return n << 8 | at as i64
+
+func chip_error(kind: Int, text: wire.View) -> Int
+uses io:
+    if kind == LINES:
+        return error_status(2, "expected --interrupts=N with N from 0 to 240, not ", text)
+    if kind == RAM:
+        return error_status(2, "expected --ram=SIZE or --ram=ADDRESS:SIZE, not ", text)
+    return error_status(2, "expected --flash=SIZE or --flash=ADDRESS:SIZE, not ", text)
+
+func chip_store(kind: Int, text: wire.View) -> Int
+uses io:
+    var got = chip_number(text, 0, kind != LINES)
+    if text.len > 200 || got < 0i64:
+        return chip_error(kind, text)
+    if kind == LINES:
+        if (got & 255i64) as Int != text.len || got >> 8 > 240i64:
+            return chip_error(kind, text)
+        chip_lines = (got >> 8) as Int + 1
+        return 0
+    var start = 0i64
+    let colon = (got & 255i64) as Int
+    var located = false
+    if wire.view_byte(text, colon) == 58:
+        start = got >> 8
+        located = true
+        got = chip_number(text, colon + 1, true)
+        if got < 0i64:
+            return chip_error(kind, text)
+    let count = got >> 8
+    if (got & 255i64) as Int != text.len || count == 0i64 || (start | count) & 3i64 != 0i64 ||
+       start + count > 4294967296i64 || count > 1073741824i64:
+        return chip_error(kind, text)
+    chip_size[kind] = count as Int
+    if located:
+        chip_base[kind] = start as Int
+        chip_source[kind] = 2
+    else:
+        chip_source[kind] = 1
+    return 0
+
+func chip_argument(at: Int) -> Int
+uses io:
+    for kind in 0..<3:
+        let value = setting(at, chip_name(kind))
+        if value != 0:
+            if value >= argument_end || chip_source[kind] != 0 || kind == LINES && chip_lines != 0:
+                return error_status(2, "expected one value for ", wire.text_view(chip_name(kind)))
+            chip_store(kind, argument_view(value))
+            chip_flag = true
+            return next_arg(value)
+    return 0
+
+pub func chip_setting(name: wire.View, value: wire.View) -> Bool
+uses io:
+    for kind in 0..<3:
+        let flag = chip_name(kind)
+        if name.len == flag.len - 2:
+            var i = 0
+            while i < name.len && wire.view_byte(name, i) == flag[i + 2] as Int:
+                i += 1
+            if i == name.len:
+                if chip_source[kind] == 0 && (kind != LINES || chip_lines == 0):
+                    chip_store(kind, value)
+                return true
+    return false
+
+// A program for a stated chip must prove that it fits.
+pub func chip_stated() -> Bool:
+    return chip_source[FLASH] != 0 || chip_source[RAM] != 0
+
+func chip_configure() -> Int
+uses io:
+    if !small():
+        if chip_flag:
+            return usage_error("--flash, --ram and --interrupts describe a 32-bit chip")
+        return 0
+    if chip_source[FLASH] < 2 && riscv():
+        chip_base[FLASH] = 0x80000000u32 as Int
+    if chip_source[RAM] < 2:
+        chip_base[RAM] = 0x20000000
+        if riscv():
+            chip_base[RAM] = 0x82000000u32 as Int
+    for kind in 0..<2:
+        if chip_size[kind] == 0:
+            chip_size[kind] = 4194304
+            if riscv():
+                chip_size[kind] = 33554432
+    let flash = chip_base[FLASH] as u32
+    let ram = chip_base[RAM] as u32
+    if flash <= ram && ram - flash < chip_size[FLASH] as u32 ||
+       ram < flash && flash - ram < chip_size[RAM] as u32:
+        return usage_error("the flash and the RAM of the chip overlap")
+    if thumb() && flash & 1023u32 != 0u32:
+        return usage_error("the vector table needs a flash address divisible by 1024")
+    return 0
+
+pub func chip_start(kind: Int) -> Int:
+    return chip_base[kind]
+
+pub func chip_bytes(kind: Int) -> Int:
+    return chip_size[kind]
+
+// The stated number of external interrupt lines, or -1.
+pub func interrupt_lines() -> Int:
+    return chip_lines - 1
+
+var chip_needs: [3]Int
+
+// The bytes of flash, variables and stack. A stack without a limit is negative.
+pub func chip_result(flash: Int, variables: Int, stack: Int) -> Int:
+    chip_needs[0] = flash
+    chip_needs[1] = variables
+    chip_needs[2] = stack
+    return flash
+
+// The name of the function that can call itself without a limit.
+var chip_loop: [2]Int
+
+pub func chip_unlimited(start: Int, size: Int) -> Int:
+    chip_loop[0] = start
+    chip_loop[1] = size
+    return size
+
+pub func chip_cycle() -> wire.View:
+    return view(chip_loop[0], chip_loop[1])
+
+pub func chip_need(index: Int) -> Int:
+    return chip_needs[index]

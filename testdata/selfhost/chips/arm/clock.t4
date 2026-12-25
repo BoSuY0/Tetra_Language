@@ -1,0 +1,30 @@
+// The timer of the MPS2 board with a Cortex-M4.
+module clock
+
+var beats: Int
+
+@interrupt("SysTick")
+func beat() -> void:
+    beats += 1
+
+pub func start(period: u32) -> Int
+uses mmio:
+    unsafe:
+        core.mmio_write_u32(0xe000e014usize, period)
+        core.mmio_write_u32(0xe000e018usize, 0u32)
+        core.mmio_write_u32(0xe000e010usize, 7u32)
+    return 0
+
+pub func stop() -> Int
+uses mmio:
+    unsafe:
+        core.mmio_write_u32(0xe000e010usize, 0u32)
+    return 0
+
+pub func rest() -> Int:
+    unsafe:
+        asm("wfi")
+    return 0
+
+pub func count() -> Int:
+    return beats

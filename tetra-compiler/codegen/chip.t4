@@ -1,0 +1,590 @@
+// Programs for 32-bit chips without an operating system: a Cortex-M4 or M7, and RV32IM. The
+// compiler writes the program again and again until every address, every frame and every branch
+// has its final form. The first arguments of a call are in registers.
+module codegen.chip
+
+import codegen.riscv as rv
+import frontend.attributes as attrs
+import frontend.lexer as lex
+import ir.code as ir
+import link.elf as elf
+import link.elf32 as elf32
+import link.fixups as links
+import link.image as bin
+import link.product as product
+import link.tables as tables
+import opt.layout as layout
+import opt.stack as stack
+import runtime.column as columns
+import runtime.host as host
+import sema.symbols as sym
+
+// The instruction of the stack machine that is being written.
+var position: Int
+var reachable: Bool
+var in_handler: Bool
+// The function prints, so the image needs the routine for it.
+var prints: Bool
+var print_at: Int
+var uses_variables: Bool
+
+// The function calls others and returns itself.
+func links_back() -> Bool
+uses io:
+    return calls && (!only_leaves || state(function, FRAMED) != 0)
+
+var only_leaves: Bool
+
+// A call whose result is the result of this function can be a jump, if nothing is in the frame.
+func leaves(i: Int) -> Bool
+uses io:
+    if ir.op(i) != ir.CALL || ir.aux(i) > register_arguments() || in_handler:
+        return false
+    let next = following(i)
+    return next >= 0 && ir.op(next) == ir.RET && ir.arg(next) <= 0 && stack.height(next) == 1
+
+func leaves_here(i: Int) -> Bool
+uses io:
+    return !links_back() && leaves(i)
+
+// A handler can start between any two instructions. A Cortex-M saves the other registers itself.
+func must_save(r: Int) -> Bool
+uses io:
+    let written = state(function, WRITTEN) >> r & 1 != 0
+    if saved_register(r):
+        return written
+    if !in_handler || host.thumb() || r < 5 || r == 7:
+        return false
+    return written || calls || r == 5 || r == 6
+
+func saved_mask() -> Int
+uses io:
+    var mask = 0
+    for r in 0..<32:
+        if must_save(r):
+            mask = mask | 1 << r
+    return mask
+
+func enter(id: Int, start: Int) -> Int
+uses io:
+    let mask = saved_mask()
+    let bytes = frame_bytes()
+    let returns = links_back()
+    set_state(function, FRAME, bytes + saved_bytes())
+    if bytes != 0 || mask != 0:
+        raise_state(function, FRAMED, 1)
+    if host.thumb():
+        thumb_enter(mask, returns, bytes)
+    else:
+        rv_enter(mask, returns, bytes)
+    for at in 0..<smaller(parameters, register_arguments()):
+        let r = arrival(at)
+        let bit = bit_of(at)
+        if addressed(at):
+            store(2, r, stack_register(), object_place((parameters + 1 - at) * 8))
+        else if columns.read(cell_uses, at) > 0 && (bit == 0u64 || bit & live_at(start) != 0u64):
+            let to = columns.read(cell_reg, at) - 1
+            if to < 0:
+                store(2, r, stack_register(), cell_place(at))
+            else if to != r:
+                add_constant(to, r, 0)
+    for at in register_arguments()..<parameters:
+        let to = columns.read(cell_reg, at) - 1
+        if to >= 0 && bit_of(at) & live_at(start) != 0u64:
+            load(2, to, stack_register(),
+                bytes + saved_bytes() + (at - register_arguments()) * 4)
+    return id
+
+func rv_enter(mask: Int, returns: Bool, bytes: Int) -> Int:
+    let list = rv_saved(mask, returns)
+    let saved = saved_count(list) * 4
+    if in_handler || saved + bytes > 2047:
+        // The first instructions must not change a register that they still have to save.
+        if saved != 0:
+            rv.imm(19, 2, 2, -saved)
+        rv_registers(false, list, saved)
+        if bytes != 0:
+            rv_add(2, 2, -bytes)
+        return bytes
+    if saved + bytes != 0:
+        rv.imm(19, 2, 2, -saved - bytes)
+    return rv_registers(false, list, saved + bytes)
+
+func rv_leave(mask: Int, returns: Bool, bytes: Int) -> Int:
+    let list = rv_saved(mask, returns)
+    let saved = saved_count(list) * 4
+    var total = saved + bytes
+    if in_handler || total > 2047:
+        if bytes != 0:
+            rv_add(2, 2, bytes)
+        total = saved
+    rv_registers(true, list, total)
+    if total != 0:
+        rv.imm(19, 2, 2, total)
+    if in_handler:
+        return bin.word(0x30200073)
+    return rv.imm(0x67, 0, 1, 0)
+
+func saved_count(list: Int) -> Int:
+    var count = 0
+    for r in 0..<32:
+        count += list >> r & 1
+    return count
+
+// Several returns of a function share the instructions that end it.
+func leave() -> Int
+uses io:
+    var short = saved_bytes() == 0 && frame_bytes() == 0
+    if host.thumb() && links_back() && frame_bytes() == 0:
+        short = true
+    if !short && left_at > 0:
+        return jump_to(position, 0, left_at)
+    left_at = bin.pos()
+    if host.thumb():
+        return thumb_leave(saved_mask(), links_back(), frame_bytes())
+    return rv_leave(saved_mask(), links_back(), frame_bytes())
+
+var left_at: Int
+
+func begin_function(id: Int, start: Int) -> Int
+uses io:
+    function = id
+    in_handler = attrs.interrupt(id)
+    left_at = 0
+    literals = 0
+    allocate_cells(id, start)
+    only_leaves = true
+    for i in start..<function_end:
+        let tag = ir.op(i)
+        if tag == ir.CALL && !leaves(i) || tag == ir.DYNAMIC || ir.output(tag):
+            only_leaves = false
+    for r in 0..<32:
+        registers[r] = TAKEN_AWAY
+    pool_size = 0
+    if host.thumb():
+        for r in 0..<8:
+            add_to_pool(r)
+    else:
+        for r in 10..<18:
+            add_to_pool(r)
+        for r in 28..<32:
+            add_to_pool(r)
+    operands = 0
+    settled = 0
+    forget_constants()
+    return enter(id, start)
+
+func add_to_pool(r: Int) -> Int
+uses io:
+    if already_used(r):
+        return pool_size
+    pool[pool_size] = r
+    pool_size += 1
+    registers[r] = FREE
+    return pool_size
+
+func function_code(id: Int, start: Int) -> Int
+uses io:
+    function_end = start + 1
+    while function_end < ir.pc() && ir.op(function_end) != ir.ENTER:
+        function_end += 1
+    mark(start)
+    begin_function(id, start)
+    reachable = true
+    var i = start + 1
+    while i < function_end:
+        i = next_instruction(i)
+    if state(function, TRAPS) != 0:
+        set_state(function, TRAP, bin.pos())
+        trap()
+    if literals != 0:
+        while bin.pos() & 3 != 0:
+            bin.byte0(0)
+        set_state(function, POOL, bin.pos())
+        for n in 0..<literals:
+            bin.word(columns.read(literal_value, n))
+    return function_end
+
+func mark(i: Int) -> Int
+uses io:
+    if columns.read(labels, i) != bin.pos():
+        changed = true
+        columns.write(labels, i, bin.pos())
+    return i
+
+func next_instruction(i: Int) -> Int
+uses io:
+    if columns.read(arrivals, i) != 0:
+        if reachable:
+            settle(0)
+        meet(stack.height(i))
+        forget_constants()
+        reachable = true
+        mark(i)
+    let tag = ir.op(i)
+    if tag == 0 || !reachable:
+        return i + 1
+    position = i
+    settled = 0
+    wanted = -1
+    if operands != stack.height(i):
+        return host.fail("an operand is missing in the code for the chip")
+    let next = instruction(i, tag, ir.arg(i), ir.aux(i))
+    if next > i:
+        return next
+    return i + 1
+
+// Zero means that the next instruction follows.
+func instruction(i: Int, tag: Int, a: Int, b: Int) -> Int
+uses io:
+    if tag == ir.IMM || tag == ir.WIDE:
+        if tag == ir.WIDE && b != 0:
+            return host.fail("literal exceeds target word size")
+        push(CONSTANT, a, 0)
+    else if tag == ir.LOCAL || tag == ir.SAVE || tag == ir.INC || tag == ir.REF:
+        local(i, tag, a)
+    else if tag == ir.BINARY:
+        let unsigned = b == 4 || b == 6 || b == 7
+        let cc = comparison(a, unsigned)
+        if cc >= 0:
+            return decide(i, cc)
+        arithmetic(i, operation(a, unsigned), b)
+    else if tag == ir.LESS:
+        return decide(i, LT)
+    else if tag == ir.TRUE || tag == ir.FALSE:
+        return test_value(i)
+    else if tag == ir.JUMP:
+        if threaded(i):
+            return test_value(i)
+        settle(0)
+        go(i, 0, a)
+    else if tag == ir.CALL:
+        call(i, a, b)
+    else if tag == ir.DYNAMIC:
+        call(i, 0, b)
+    else if tag == ir.RET:
+        finish_function(a)
+    else if tag == ir.POP:
+        discard()
+    else if tag == ir.UNWIND:
+        for n in 0..<a:
+            discard()
+    else if tag == ir.CAST:
+        cast(i, a)
+    else if tag == ir.FUNCTION:
+        function_value(a)
+    else if tag == ir.BARRIER:
+        if a != 0:
+            fence()
+    else if tag == ir.ASSEMBLY:
+        assembly(a, b)
+    else if tag == ir.PANIC && a == ir.EXHAUSTED:
+        trap()
+    else if ir.output(tag):
+        output(tag == ir.SLICE_OUTPUT)
+    else:
+        return memory_instruction(i, tag, a, b)
+    return 0
+
+func memory_instruction(i: Int, tag: Int, a: Int, b: Int) -> Int
+uses io:
+    if tag == ir.TEXT:
+        push(DATA, -1 - i, 0)
+    else if tag == ir.TABLE:
+        push(DATA, b, 0)
+    else if tag == ir.ARRAY && is_array(array_at(a)):
+        push(DATA, array_at(a), 0)
+    else if tag == ir.ARRAY:
+        push(CONSTANT, variable_address(a), 0)
+    else if tag == ir.ROW_BASE:
+        push(CONSTANT, variable_address(sym.value(a)), 0)
+    else if tag == ir.GLOBAL:
+        push(CONSTANT, variable_address(a), 0)
+        fetch(i)
+    else if tag == ir.STORE:
+        let source = take()
+        constant_place(variable_address(a))
+        store(2, source, place_base, place_offset)
+        unlock()
+    else if tag == ir.INDEX || tag == ir.PUT:
+        element(i, tag == ir.PUT, a)
+    else if tag == ir.LENGTH:
+        if known_data(operands - 1):
+            let length = data_length
+            discard()
+            push(CONSTANT, length, 0)
+        else:
+            shift(-4)
+            fetch(i)
+    else if tag == ir.DEREF || tag == ir.DATA:
+        fetch(i)
+    else if tag == ir.FIELD:
+        shift(a * 4)
+        if b == 0:
+            fetch(i)
+    else if tag == ir.WRITE || tag == ir.SETFIELD:
+        store_words(a, b)
+    else if tag == ir.COPY:
+        let place = object_place(a)
+        take_place()
+        copy_words(stack_register(), place, place_base, place_offset, b)
+        unlock()
+        push(PLACE, place, 0)
+    else if tag == ir.RECORD:
+        record(a, b)
+    else if tag == ir.BUFFER:
+        buffer(a, b)
+    else if tag == ir.ZERO:
+        clear_object(a)
+    else if tag == ir.READPTR || tag == ir.WRITEPTR:
+        pointer(i, tag == ir.WRITEPTR, a, b != 0)
+    else if tag == ir.OFFSET && !sym.record(a):
+        add_index(i, width(a))
+    else:
+        return other_instruction(i, tag, a, b)
+    return 0
+
+func other_instruction(i: Int, tag: Int, a: Int, b: Int) -> Int
+uses io:
+    if tag == ir.TAG:
+        fetch(i)
+        push(CONSTANT, a, 0)
+        return decide(i, EQ)
+    if tag == ir.EQUAL_TAG:
+        fetch_below(i)
+        return decide(i, comparison(a, false))
+    if tag == ir.BOUND:
+        return check_bound(i, a == 0)
+    if tag == ir.NEG:
+        let source = take()
+        let d = result(i, source, -1)
+        negate(d, source)
+        typed(finish(d), SUB, b, 32)
+        return 0
+    if tag == ir.COMPLEMENT || tag == ir.NOT:
+        push(CONSTANT, if_true(tag == ir.NOT) * 2 - 1, 0)
+        arithmetic(i, XOR, 1)
+        if tag == ir.COMPLEMENT && has_type(a):
+            cast(i, a)
+        return 0
+    return host.fail("unsupported operation for a chip")
+
+func array_at(offset: Int) -> Int
+uses io:
+    if offset < 8:
+        return 0
+    return columns.read(starts, offset - 8 >> 3)
+
+// Two pointers to values with a tag: read both.
+func fetch_below(i: Int) -> Int
+uses io:
+    let b = operands - 1
+    take_place()
+    let y = allocate()
+    load(2, y, place_base, place_offset)
+    take_place()
+    let x = allocate()
+    load(2, x, place_base, place_offset)
+    registers[x] = HELD
+    registers[y] = HELD
+    unlock()
+    push(REGISTER, x, 0)
+    push(REGISTER, y, 0)
+    return b
+
+func add_index(i: Int, scale: Int) -> Int
+uses io:
+    if constant_operand(operands - 1):
+        let n = value(operands - 1) << scale
+        discard()
+        return shift(n)
+    let index = take()
+    let base = take()
+    let d = result(i, base, index)
+    add_scaled(d, base, index, scale)
+    return finish(d)
+
+func check_bound(i: Int, inclusive: Bool) -> Int
+uses io:
+    if constant_operand(operands - 1):
+        var end = value(operands - 1)
+        if inclusive:
+            end += 1
+        if end > 0:
+            discard()
+            check_index(i, end)
+            discard()
+            return 0
+    let limit = take()
+    let x = take()
+    var cc = HS
+    if inclusive:
+        cc = HI
+    if host.thumb():
+        thumb_compare(x, limit)
+        flags_of = -1
+    trap_if(i, cc, x, limit)
+    unlock()
+    return 0
+
+// The first instructions of the program clear the variables, because the RAM holds an arbitrary
+// value after power-on, and call main.
+func start_program(storage: Int) -> Int
+uses io:
+    function = 0
+    literals = 0
+    forget_constants()
+    if host.riscv():
+        let top = elf32.stack()
+        bin.word(top + 2048 & -4096 | 2 << 7 | 55)
+        rv.imm(19, 2, 2, top)
+    if host.riscv() && last_handler >= 0:
+        rv.place_vectors(riscv_table_address())
+    if uses_variables:
+        let r = variables_register()
+        if host.thumb():
+            thumb_half_word(0xf240, r, elf.writable())
+            thumb_half_word(0xf2c0, r, elf.writable() >> 16)
+        else:
+            bin.word(elf.writable() + 2048 & -4096 | r << 7 | 55)
+            rv.imm(19, r, r, elf.writable())
+    clear_variables(storage)
+    call_to(0, label_of(sym.value(sym.entry())))
+    if host.semihosting():
+        report_exit()
+    if host.thumb():
+        half(0xbf30)
+        half(0xe7fd)
+    else:
+        bin.word(0x10500073)
+        bin.word(0xffdff06fu32 as Int)
+    if prints:
+        print_routine()
+    return bin.pos()
+
+func clear_variables(storage: Int) -> Int:
+    if storage == 0:
+        return 0
+    if host.thumb():
+        half(0x2000)
+        thumb_long_constant(1, storage)
+        let top = bin.pos()
+        // subs r1, 4; str r0, [r7, r1]; bne
+        half(0x3904)
+        half(0x5078)
+        return thumb_branch(NE, top, 1)
+    rv_add(10, 3, 0)
+    rv_constant(5, storage)
+    rv.reg(51, 11, 10, 5)
+    let first = bin.pos()
+    rv.store(2, 0, 10, 0)
+    rv.imm(19, 10, 10, 4)
+    return rv_branch(NE, 10, 11, first - bin.pos())
+
+// Tell the emulator the exit status of main.
+func report_exit() -> Int:
+    if host.thumb():
+        thumb_move(1, 0)
+        thumb_long_constant(0, 0x20026)
+        half(0xb403)
+        thumb_move(1, 13)
+        half(0x2020)
+        return half(0xbeab)
+    rv.imm(19, 2, 2, -8)
+    rv.store(2, 10, 2, 4)
+    rv_constant(10, 0x20026)
+    rv.store(2, 10, 2, 0)
+    rv.imm(19, 11, 2, 0)
+    rv.imm(19, 10, 0, 32)
+    return rv.debug_call()
+
+// The text in the second argument and its length in the third one go to the emulator.
+func print_routine() -> Int
+uses io:
+    if print_at != bin.pos():
+        changed = true
+        print_at = bin.pos()
+    if host.thumb():
+        // cbz r2; movs r0; bkpt; adds r1; subs r2; b
+        half(0xb122)
+        half(0x2003)
+        half(0xbeab)
+        half(0x3101)
+        half(0x3a01)
+        half(0xe7f9)
+        return half(0x4770)
+    let top = bin.pos()
+    rv.branch(0, 12, 0, 32)
+    rv.imm(19, 10, 0, 3)
+    rv.debug_call()
+    rv.imm(19, 11, 11, 1)
+    rv.imm(19, 12, 12, -1)
+    bin.word(rv_jump_word(top - bin.pos()))
+    return rv.imm(0x67, 0, 1, 0)
+
+func rv_jump_word(n: Int) -> Int:
+    return (n & 0x100000) << 11 | (n & 0x7fe) << 20 | (n & 0x800) << 9 | n & 0xff000 | 0x6f
+
+func write_program(storage: Int, masked: Bool) -> Int
+uses io:
+    bin.rewind(0)
+    elf32.place(measure_stack())
+    elf32.header(storage)
+    if host.thumb():
+        thumb_vectors(elf32.stack(), masked)
+    elf32.start()
+    start_program(storage)
+    if host.riscv():
+        riscv_vectors()
+    place_constants()
+    bin.align(4)
+    var i = 0
+    while i < ir.pc():
+        if ir.op(i) == ir.ENTER:
+            i = function_code(ir.aux(i), i)
+        else:
+            i += 1
+    return bin.pos()
+
+pub func generate() -> Int
+uses io:
+    let storage = place_variables()
+    collect_handlers()
+    let masked = host.thumb() && thumb_entries() == 0
+    prepare_columns()
+    uses_variables = storage != 0
+    changed = true
+    while changed:
+        passes += 1
+        changed = false
+        rigid = passes > 12
+        write_program(storage, masked)
+        if passes > 60:
+            return host.fail("the code for the chip does not become stable")
+    finish_vectors()
+    check_fit(elf32.size(), storage, stack_bytes)
+    return elf32.save()
+
+func check_fit(flash: Int, variables: Int, stack_need: Int) -> Int
+uses io:
+    let ram = variables + greater(stack_need, 0)
+    var chip = host.chip_bytes(host.RAM)
+    if flash <= host.chip_bytes(host.FLASH) && ram <= chip:
+        return host.chip_result(flash, variables, stack_need)
+    bin.rewind(0)
+    bin.raw("the program does not fit: ")
+    if ram > chip:
+        bin.number(variables)
+        bin.raw(" bytes of variables and ")
+        bin.number(greater(stack_need, 0))
+        bin.raw(" bytes of stack need ")
+        bin.number(ram)
+        bin.raw(" bytes of RAM")
+    else:
+        chip = host.chip_bytes(host.FLASH)
+        bin.raw("it needs ")
+        bin.number(flash)
+        bin.raw(" bytes of flash")
+    bin.raw(", the chip has ")
+    bin.number(chip)
+    return host.failure("", bin.view())

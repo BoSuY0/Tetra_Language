@@ -1,0 +1,351 @@
+// The operands of the stack machine while the code is written. A value goes into a register only
+// when an instruction needs it there. The operands that wait can still be constants, places in
+// the frame or local values.
+module codegen.chip
+
+const CONSTANT: Int = 1
+const REGISTER: Int = 2
+// A local value of the function, by its number.
+const CELL: Int = 3
+// An address in the frame, as an offset from the stack pointer.
+const PLACE: Int = 4
+// The descriptor of an array or of a table, or the text of an instruction: -1 - i.
+const DATA: Int = 5
+// The own word of an operand in the frame.
+const SPILL: Int = 6
+var kinds: ptr
+var values: ptr
+// Every operand is the sum of its value and of a constant.
+var offsets: ptr
+// The number of bits that the value can have, or 32.
+var sizes: ptr
+var operands: Int
+
+const FREE: Int = 0
+const HELD: Int = 1
+const LOCKED: Int = 2
+const TAKEN_AWAY: Int = 3
+var registers: [32]Int
+// The registers for operands in the order of their use.
+var pool: [32]Int
+var pool_size: Int
+var place_base: Int
+var place_offset: Int
+
+func kind(at: Int) -> Int
+uses io:
+    return columns.read(kinds, at)
+
+func value(at: Int) -> Int
+uses io:
+    return columns.read(values, at)
+
+func offset_of(at: Int) -> Int
+uses io:
+    return columns.read(offsets, at)
+
+func set_operand(at: Int, new_kind: Int, new_value: Int, new_offset: Int) -> Int
+uses io:
+    columns.write(kinds, at, new_kind)
+    columns.write(values, at, new_value)
+    columns.write(sizes, at, 32)
+    return columns.write(offsets, at, new_offset)
+
+func push(new_kind: Int, new_value: Int, new_offset: Int) -> Int
+uses io:
+    set_operand(operands, new_kind, new_value, new_offset)
+    operands += 1
+    return operands
+
+func unlock() -> Int:
+    for r in 0..<32:
+        if registers[r] == LOCKED:
+            registers[r] = FREE
+    return 0
+
+func lock(r: Int) -> Int:
+    if registers[r] == FREE:
+        registers[r] = LOCKED
+    return r
+
+func spill(at: Int) -> Int
+uses io:
+    let r = value(at)
+    raise_state(function, SPILLS, at + 1)
+    if offset_of(at) != 0:
+        add_constant(r, r, offset_of(at))
+    store(2, r, stack_register(), spill_place(at))
+    registers[r] = FREE
+    return set_operand(at, SPILL, at, 0)
+
+// Keep an operand in the frame that is in a register which others need. Its register stays as
+// it is, because a local value can be in it.
+func park(at: Int) -> Int
+uses io:
+    raise_state(function, SPILLS, at + 1)
+    store(2, source_register(at), stack_register(), spill_place(at))
+    if kind(at) == REGISTER:
+        registers[value(at)] = FREE
+    return set_operand(at, SPILL, at, offset_of(at))
+
+// The first operands that must stay where they are.
+var settled: Int
+
+// A free register for an operand. The oldest operand gives its register away if none is left.
+func allocate() -> Int
+uses io:
+    for with_known in 0..<2:
+        for i in 0..<pool_size:
+            let r = pool[i]
+            if registers[r] == FREE && (with_known == 1 || is_empty(r)):
+                return lock(r)
+    for at in settled..<operands:
+        if kind(at) == REGISTER && registers[value(at)] == HELD:
+            let r = value(at)
+            spill(at)
+            return lock(r)
+    if pool_size > 3:
+        return host.fail("the program needs too many registers at once")
+    // Leave more registers to the operands in the next pass.
+    raise_state(function, ROOMY, 1)
+    return pool[0]
+
+// Whether nothing is lost if this register changes. The first use of a saved register costs a
+// word of the stack.
+func is_empty(r: Int) -> Bool
+uses io:
+    let used = state(function, WRITTEN) >> r & 1 != 0
+    return !constant_known[r] && !word_known[r] && (used || !saved_register(r))
+
+func cell_register(at: Int) -> Int
+uses io:
+    if kind(at) == CELL:
+        return columns.read(cell_reg, value(at)) - 1
+    return -1
+
+// Write the operand to a register that is free or its own.
+func deliver(at: Int, r: Int) -> Int
+uses io:
+    let what = kind(at)
+    let n = value(at)
+    let extra = offset_of(at)
+    if what == CONSTANT:
+        set_constant(r, n)
+    else if what == REGISTER:
+        add_constant(r, n, extra)
+        if n != r && registers[n] == HELD:
+            registers[n] = FREE
+    else if what == CELL:
+        let from = cell_register(at)
+        if from >= 0:
+            add_constant(r, from, extra)
+        else:
+            load(2, r, stack_register(), cell_place(n))
+            add_constant(r, r, extra)
+    else if what == PLACE:
+        add_constant(r, stack_register(), n)
+    else if what == DATA:
+        set_constant(r, data_address(n) + extra)
+    else:
+        load(2, r, stack_register(), spill_place(at))
+        add_constant(r, r, extra)
+    return r
+
+// The newest operand in any register. Only a locked register may change after that.
+func take() -> Int
+uses io:
+    operands -= 1
+    let at = operands
+    let extra = offset_of(at)
+    if kind(at) == REGISTER:
+        let r = value(at)
+        registers[r] = LOCKED
+        return add_constant(r, r, extra)
+    if extra == 0 && cell_register(at) >= 0:
+        return cell_register(at)
+    if kind(at) == CONSTANT:
+        if value(at) == 0 && host.riscv():
+            return 0
+        for r in 0..<32:
+            if constant_known[r] && constant_value[r] == value(at):
+                return lock(r)
+    return deliver(at, allocate())
+
+// The newest operand as an address: a register and an offset.
+func take_place() -> Int
+uses io:
+    let at = operands - 1
+    let extra = offset_of(at)
+    place_offset = extra
+    if kind(at) == REGISTER:
+        operands -= 1
+        place_base = value(at)
+        registers[place_base] = LOCKED
+        return place_base
+    if cell_register(at) >= 0:
+        operands -= 1
+        place_base = cell_register(at)
+        return place_base
+    if kind(at) == PLACE:
+        operands -= 1
+        place_offset = value(at)
+        place_base = stack_register()
+        return place_base
+    if kind(at) == CONSTANT || kind(at) == DATA:
+        operands -= 1
+        var n = value(at)
+        if kind(at) == DATA:
+            n = data_address(n) + extra
+        return constant_place(n)
+    columns.write(offsets, at, 0)
+    place_base = take()
+    return place_base
+
+func constant_place(n: Int) -> Int
+uses io:
+    if near_variables(n):
+        use_variables()
+        place_base = variables_register()
+        place_offset = n - elf.writable()
+        return place_base
+    var limit = 2048
+    var first = n + 2048 & -4096
+    if host.thumb():
+        limit = 128
+        first = n & -128
+    for r in 0..<32:
+        if constant_known[r]:
+            place_offset = n - constant_value[r]
+            if place_offset >= 0 && place_offset < limit:
+                place_base = lock(r)
+                return r
+    place_offset = n - first
+    if first == 0 && host.riscv():
+        place_base = 0
+        return 0
+    place_base = set_constant(allocate(), first)
+    return place_base
+
+func discard() -> Int
+uses io:
+    operands -= 1
+    if kind(operands) == REGISTER:
+        registers[value(operands)] = FREE
+    return operands
+
+// The operand of a finished operation. Release everything that the operation used.
+func finish(r: Int) -> Int
+uses io:
+    unlock()
+    if r == wanted:
+        return push(CELL, wanted_cell, 0)
+    registers[r] = HELD
+    return push(REGISTER, r, 0)
+
+var wanted: Int
+var wanted_cell: Int
+
+// Where the result of an operation goes: into the local value that the next instruction saves,
+// into a register of its operands or into a free one.
+func result(i: Int, a: Int, b: Int) -> Int
+uses io:
+    wanted = -1
+    let next = following(i)
+    if next >= 0 && ir.op(next) == ir.SAVE:
+        wanted_cell = cell_of(ir.arg(next))
+        let r = columns.read(cell_reg, wanted_cell) - 1
+        if r >= 0 && !awaited(r):
+            wanted = r
+            return r
+    if a >= 0 && registers[a] == LOCKED:
+        return a
+    if b >= 0 && registers[b] == LOCKED:
+        return b
+    return allocate()
+
+// Whether an operand still needs the local value of this register.
+func awaited(r: Int) -> Bool
+uses io:
+    for at in 0..<operands:
+        if cell_register(at) == r || kind(at) == REGISTER && value(at) == r:
+            return true
+    return false
+
+// Copy the operands that still need a local value before it changes.
+func detach(first_end: Int, r: Int, place: Int) -> Int
+uses io:
+    for at in 0..<first_end:
+        // The result of a call can be in the register of a local value.
+        if kind(at) == REGISTER && value(at) == r:
+            vacate(r)
+        if kind(at) == CELL:
+            var same = cell_register(at) == r && r >= 0
+            if r < 0 && cell_register(at) < 0:
+                same = cell_place(value(at)) == place
+            if same:
+                let new = deliver(at, allocate())
+                registers[new] = HELD
+                set_operand(at, REGISTER, new, 0)
+    return first_end
+
+// The first operands have fixed registers where two paths meet, and the others have their
+// words in the frame.
+func meeting_register(at: Int) -> Int:
+    if at < 2 && registers[pool[at]] != TAKEN_AWAY:
+        return pool[at]
+    return -1
+
+func vacate(r: Int) -> Int
+uses io:
+    if registers[r] != HELD:
+        return r
+    for at in 0..<operands:
+        if kind(at) == REGISTER && value(at) == r:
+            for i in 0..<pool_size:
+                if registers[pool[i]] == FREE:
+                    let new = deliver(at, pool[i])
+                    registers[new] = HELD
+                    let bits = columns.read(sizes, at)
+                    set_operand(at, REGISTER, new, 0)
+                    columns.write(sizes, at, bits)
+                    return r
+            spill(at)
+            return r
+    return r
+
+// Bring all operands but the newest ones to the places where two paths meet.
+func settle(keep: Int) -> Int
+uses io:
+    for at in 0..<(operands - keep):
+        settled = at
+        let r = meeting_register(at)
+        if r < 0:
+            if kind(at) != SPILL || offset_of(at) != 0:
+                if kind(at) != REGISTER:
+                    let new = deliver(at, allocate())
+                    set_operand(at, REGISTER, new, 0)
+                spill(at)
+        else if kind(at) != REGISTER || value(at) != r || offset_of(at) != 0:
+            if kind(at) != REGISTER || value(at) != r:
+                vacate(r)
+            deliver(at, r)
+            set_operand(at, REGISTER, r, 0)
+            registers[r] = HELD
+    settled = operands - keep
+    unlock()
+    return operands
+
+func meet(count: Int) -> Int
+uses io:
+    for i in 0..<pool_size:
+        registers[pool[i]] = FREE
+    operands = 0
+    settled = 0
+    while operands < count:
+        let r = meeting_register(operands)
+        if r >= 0:
+            push(REGISTER, r, 0)
+            registers[r] = HELD
+        else:
+            push(SPILL, operands, 0)
+    return operands

@@ -155,11 +155,11 @@ uses io:
         var i: Int = 0
         while i < sym.value(id):
             if reading:
-                address(data, slot * 8 + i)
+                address(data, slot * sym.cell() + i)
                 address(base, at + i)
             else:
                 address(base, at + i)
-                address(data, slot * 8 + i)
+                address(data, slot * sym.cell() + i)
             ir.emit(ir.READPTR, 4, 0)
             ir.emit(ir.WRITEPTR, 4, 0)
             ir.emit(ir.POP, 0, 0)

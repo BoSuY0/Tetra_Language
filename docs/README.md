@@ -10,4 +10,5 @@ Start with the [language tour](user/start/language_tour.md). Use the
 - [Standard library guide](user/platform/standard_library_guide.md)
 - [CLI and server guide](guides/cli-and-servers.md)
 - [Bare-metal and Linux driver guide](guides/baremetal-and-linux-drivers.md)
+- [Microcontroller guide](guides/microcontrollers.md)
 - [Security review](audits/security/security-review.md)

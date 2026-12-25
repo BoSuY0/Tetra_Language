@@ -1,0 +1,42 @@
+// Global variables of several kinds, with and without a first value.
+module counters
+
+import board
+
+struct Range:
+    low: Int
+    high: Int
+
+var ticks: Int
+var total: Int = 7
+var ready: Bool
+var samples: [5]u16
+var letters: [6]u8
+var range: Range
+
+func add(value: Int) -> Int:
+    samples[ticks % 5] = value as u16
+    letters[ticks % 6] = (65 + ticks) as u8
+    ticks += 1
+    total += value
+    if value < range.low:
+        range.low = value
+    if value > range.high:
+        range.high = value
+    return total
+
+func main() -> Int
+uses mmio:
+    if ticks != 0 || ready || samples[4] != 0u16 || range.high != 0:
+        return 1
+    for i in 0..<7:
+        add(i * 1000 - 1500)
+    ready = true
+    if total != 10507 || range.low != -1500 || range.high != 4500 || !ready:
+        return 2
+    if samples[0] != 3500u16 || samples[1] != 4500u16 || samples[2] != 500u16:
+        return 3
+    for i in 0..<letters.len:
+        board.put(letters[i])
+    board.put(10u8)
+    return 0

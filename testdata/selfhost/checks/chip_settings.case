@@ -1,0 +1,89 @@
+# The memory of a chip: flags, the project manifest, and programs that do not fit.
+( build TARGET NAME FLAGS
+$ tetra build --target {TARGET}-freestanding @/testdata/selfhost/chips/{NAME}.t4 \
+  -I @/testdata/selfhost/chips/arm -o image {FLAGS}
+)
+( refused STATUS TEXT
+? {STATUS}
+! {TEXT}
+x image
+)
+( handler LINE TEXT
+: bad.t4
++ module bad
++
++ @interrupt({LINE})
++ func tick() -> void:
++     let rest = 1
++
++ func main() -> Int:
++     return 0
+$ tetra build --target thumbv7em-freestanding bad.t4 -o image
+. refused 1 {TEXT}
+)
+= the project describes the chip and flags have priority
+: Capsule.t4
++ manifest "tetra.capsule.v1"
++
++ capsule Lamp:
++     id "tetra://lamp"
++     version "0.1.0"
++     entry "main.t4"
++     target "thumbv7em-freestanding"
++     target "linux-x64"
++
++     chip:
++         flash "0x08000000:128K"
++         ram "8K"
++         interrupts "43"
+: main.t4
++ module main
++
++ func main() -> Int:
++     return 0
+$ tetra build -o image
+$ /usr/bin/readelf -lW image
+^ LOAD +0x001000 0x08000000 0x08000000 
+$ tetra build --flash=0x08004000:8 -o image2
+? 1
+! bytes of flash, the chip has 8
+x image2
+$ tetra build --target linux-x64 -o host
+$ ./host
+~ Capsule.t4|ram "8K"|rom "8K"
+$ tetra build -o image3
+? 1
+! a chip has flash, ram and interrupts
+= a program without variables needs no segment for them
+. build thumbv7em empty
+$ /usr/bin/readelf -lW image
+n 1 LOAD
+# The stack lies below the variables.
+. build thumbv7em counters --ram=0x20000400:1K
+$ /usr/bin/readelf -lW image
+^ LOAD +0x000000 0x200004[0-9a-f]{2} 0x200004[0-9a-f]{2} 0x00000 0x000[0-9a-f]{2} RW
+= wrong values
+. build thumbv7em empty --ram=6x4
+. refused 2 expected --ram=SIZE or --ram=ADDRESS:SIZE, not 6x4
+. build riscv32 empty --flash=0x2:4G
+. refused 2 expected --flash=SIZE or --flash=ADDRESS:SIZE, not 0x2:4G
+. build thumbv7em empty --ram=0
+. refused 2 expected --ram=SIZE
+. build thumbv7em empty --interrupts=241
+. refused 2 expected --interrupts=N with N from 0 to 240, not 241
+. build thumbv7em empty --flash=0x20000000:1M
+. refused 2 the flash and the RAM of the chip overlap
+. build thumbv7em empty --flash=0x100:1M
+. refused 2 the vector table needs a flash address divisible by 1024
+. build x86_64 empty --ram=8K
+. refused 2 describe a 32-bit chip
+= programs that do not fit
+. build thumbv7em counters --flash=256
+. refused 1 bytes of flash, the chip has 256
+. build riscv32 counters --ram=32
+. refused 1 bytes of RAM, the chip has 32
+. build thumbv7em lines --interrupts=8
+. refused 1 the chip has fewer interrupt lines than a handler expects
+= interrupt handlers that a chip cannot have
+. handler 240 expected a line from 0 to 239
+. handler "Timer" the name of an exception

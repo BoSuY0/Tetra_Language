@@ -2055,7 +2055,7 @@ uses io:
             lex.take()
             editor.bind(id)
             continue
-        let attr = host.kernel() || exposed || lex.eq(lex.at() + 1, "inline")
+        let attr = host.kernel() || exposed || attrs.common(lex.at() + 1)
         if attr && lex.eq(lex.at(), "@") && !lex.eq(lex.at() + 1, "cfg"):
             lex.take()
             attrs.read()
@@ -2071,7 +2071,7 @@ uses io:
         while exported && lex.eq(lex.at(), "@"):
             let key = lex.at() + 1
             let publish = lex.eq(key, "export") && (host.native_scalars() || host.wasm())
-            if !host.kernel() && !publish && !lex.eq(key, "inline"):
+            if !host.kernel() && !publish && !attrs.common(key):
                 return lex.syntax(key, "expected a public declaration attribute")
             lex.take()
             attrs.read()

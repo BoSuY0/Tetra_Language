@@ -1,0 +1,48 @@
+// A door controller as a state machine. Each event is one letter, each state one row.
+module machine
+
+import board
+
+enum Door:
+    case open
+    case closed
+    case locked(Int)
+
+struct Step:
+    door: Door
+    alarms: Int
+
+func advance(step: Step, event: u8) -> Step:
+    match step.door:
+        case Door.open:
+            if event == 99u8:
+                return Step(door: Door.closed, alarms: step.alarms)
+        case Door.closed:
+            if event == 111u8:
+                return Step(door: Door.open, alarms: step.alarms)
+            if event >= 48u8 && event <= 57u8:
+                return Step(door: Door.locked(event as Int - 48), alarms: step.alarms)
+        case Door.locked(code):
+            if event as Int - 48 == code:
+                return Step(door: Door.closed, alarms: step.alarms)
+            return Step(door: step.door, alarms: step.alarms + 1)
+    return step
+
+func letter(step: Step) -> u8:
+    match step.door:
+        case Door.open:
+            return 79u8
+        case Door.closed:
+            return 67u8
+        case Door.locked(code):
+            return (97 + code) as u8
+
+func main() -> Int
+uses mmio:
+    var step = Step(door: Door.open, alarms: 0)
+    for event in "cococ7o17o5c5oc":
+        step = advance(step, event)
+        board.put(letter(step))
+    board.put((48 + step.alarms) as u8)
+    board.put(10u8)
+    return 0

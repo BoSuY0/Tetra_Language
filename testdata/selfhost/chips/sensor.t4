@@ -1,0 +1,43 @@
+// A timer interrupt paces a loop that keeps the last eight readings in a fixed buffer.
+module sensor
+
+import board
+import clock
+
+var readings: [8]u16
+var next: Int
+var seed: Int = 41
+
+// The place of a real converter. The values repeat in every run.
+func reading() -> u16:
+    seed = seed * 109 + 57 & 1023
+    return seed as u16
+
+func average() -> Int:
+    var sum = 0
+    for i in 0..<readings.len:
+        sum += readings[i] as Int
+    return sum / readings.len
+
+func digits(value: Int) -> Int
+uses mmio:
+    var scale = 1000
+    while scale > 0:
+        board.put((48 + value / scale % 10) as u8)
+        scale = scale / 10
+    board.put(10u8)
+    return value
+
+func main() -> Int
+uses mmio:
+    clock.start(20000)
+    var seen = 0
+    while seen < 24:
+        clock.rest()
+        while seen < clock.count() && seen < 24:
+            readings[next] = reading()
+            next = (next + 1) % readings.len
+            seen += 1
+    clock.stop()
+    digits(average())
+    return 0

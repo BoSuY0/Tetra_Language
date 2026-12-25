@@ -1209,6 +1209,24 @@ book riscv_boards
     arg seed={seed}
     needs qemu-system-riscv32 qemu-system-riscv64
 
+book chips
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs qemu-system-aarch64 qemu-system-riscv32
+
+book chip_memory
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs qemu-system-aarch64 qemu-system-riscv32
+
+book chip_settings
+    groups self-check native
+    limit 180
+    arg seed={seed}
+    needs readelf
+
 book linux_riscv64
     groups self-check native
     limit 180

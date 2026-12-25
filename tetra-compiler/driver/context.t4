@@ -112,6 +112,14 @@ uses io:
         after = cap.get(best, 4)
     return 0
 
+func chip(doc: Int) -> Int
+uses io:
+    var row = cap.first(doc, cap.CHIP)
+    while row != 0:
+        host.chip_setting(str.text(cap.key(row)), str.text(cap.get(row, 1)))
+        row = cap.next(row)
+    return doc
+
 func validate(doc: Int) -> Int
 uses io:
     if paths.kind(graph.lock_path(doc)) == 0:
@@ -281,6 +289,7 @@ uses io:
     host.project_input(str.text(source))
     remember_entry()
     platforms(doc)
+    chip(doc)
     bind(doc, 0)
     var n: Int = 0
     var index: Int = 0

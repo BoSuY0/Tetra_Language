@@ -204,7 +204,27 @@ uses io:
         bin.raw("Built: ")
         bin.append(host.destination())
     bin.byte0(10)
+    if host.small() && host.kind() == 1 && !host.check_only():
+        chip_memory()
     return bin.send(1)
+
+func chip_memory() -> Int:
+    let variables = host.chip_need(1)
+    let stack = host.chip_need(2)
+    bin.raw("Flash: ")
+    bin.number(host.chip_need(0))
+    bin.raw(" bytes\nRAM: ")
+    if stack < 0:
+        bin.number(variables)
+        bin.raw(" bytes of variables, and a stack without a limit: ")
+        bin.append(host.chip_cycle())
+        return bin.raw(" calls itself\n")
+    bin.number(variables + stack)
+    bin.raw(" bytes (variables ")
+    bin.number(variables)
+    bin.raw(", stack ")
+    bin.number(stack)
+    return bin.raw(")\n")
 
 // Return -1 for commands that need the compiler driver.
 pub func dispatch() -> Int

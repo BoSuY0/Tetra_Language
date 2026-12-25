@@ -1,0 +1,310 @@
+// Thumb-2 instructions of a Cortex-M4 and M7. The code uses the short registers r0 to r7 for
+// values and r12 inside of one operation. In a program with variables, r7 holds their address,
+// because only the short registers reach a variable with an instruction of two bytes.
+module codegen.chip
+
+const IP: Int = 12
+
+func half(value: Int) -> Int:
+    return bin.pair(value, value >> 8)
+
+func wide(first: Int, second: Int) -> Int:
+    half(first)
+    return half(second)
+
+// The twelve bits that describe a constant inside of an instruction, or -1.
+func thumb_pattern(n: Int) -> Int:
+    if n >= 0 && n < 256:
+        return n
+    let low = n & 255
+    if n == low << 16 | low:
+        return 256 | low
+    let high = n >> 8 & 255
+    if n == high << 24 | high << 8:
+        return 512 | high
+    if n == low << 24 | low << 16 | low << 8 | low:
+        return 768 | low
+    var shift = 1
+    while shift < 25:
+        let above = shift == 24 || n as u32 >> (shift + 8) as u32 == 0u32
+        if n & 128 << shift != 0 && above && n & (1 << shift) - 1 == 0:
+            return (32 - shift) << 7 | n >> shift & 127
+        shift += 1
+    return -1
+
+func thumb_immediate(op: Int, first: Int, dst: Int, bits: Int) -> Int:
+    return wide(op | (bits >> 11 & 1) << 10 | first,
+        (bits >> 8 & 7) << 12 | dst << 8 | bits & 255)
+
+func thumb_half_word(op: Int, dst: Int, value: Int) -> Int:
+    return wide(op | value >> 12 & 15 | value >> 1 & 1024,
+        (value & 1792) << 4 | dst << 8 | value & 255)
+
+func thumb_long_constant(dst: Int, n: Int) -> Int:
+    thumb_half_word(0xf240, dst, n)
+    if n >> 16 != 0:
+        thumb_half_word(0xf2c0, dst, n >> 16)
+    return dst
+
+func thumb_constant(dst: Int, n: Int) -> Int
+uses io:
+    if dst < 8 && n >= 0 && n < 256:
+        flagged(dst)
+        return half(0x2000 | dst << 8 | n)
+    if dst >= 8:
+        return thumb_long_constant(dst, n)
+    let bits = thumb_pattern(n)
+    if bits >= 0:
+        return thumb_immediate(0xf040, 15, dst, bits)
+    let opposite = thumb_pattern(-1 - n)
+    if opposite >= 0:
+        return thumb_immediate(0xf060, 15, dst, opposite)
+    if n > 0 && n < 65536:
+        return thumb_long_constant(dst, n)
+    if thumb_literal(dst, n):
+        return dst
+    return thumb_long_constant(dst, n)
+
+// Read a constant from the words behind the function. All reads of a constant share its word.
+func thumb_literal(dst: Int, n: Int) -> Bool
+uses io:
+    if rigid || state(function, FAR_POOL) != 0:
+        return false
+    var i = 0
+    while i < literals && columns.read(literal_value, i) != n:
+        i += 1
+    if i == 250:
+        return false
+    if i == literals:
+        columns.write(literal_value, i, n)
+        literals += 1
+    let distance = state(function, POOL) + i * 4 - (bin.pos() + 4 & -4)
+    if passes > 1 && (distance < 0 || distance > 1020):
+        raise_state(function, FAR_POOL, 1)
+        return false
+    half(0x4800 | dst << 8 | distance >> 2 & 255)
+    return true
+
+func thumb_move(dst: Int, src: Int) -> Int:
+    return half(0x4600 | (dst & 8) << 4 | src << 3 | dst & 7)
+
+// Only the flags of the last instruction are of interest.
+func thumb_add(dst: Int, src: Int, n: Int) -> Int
+uses io:
+    if n == 0:
+        return thumb_move(dst, src)
+    if src == 13 && dst < 8 && n > 0 && n < 1024 && n & 3 == 0:
+        return half(0xa800 | dst << 8 | n >> 2)
+    if src < 8 && dst < 8:
+        if n > -8 && n < 8 && dst != src:
+            flagged(dst)
+            if n < 0:
+                return half(0x1e00 | -n << 6 | src << 3 | dst)
+            return half(0x1c00 | n << 6 | src << 3 | dst)
+        if dst == src && n > -256 && n < 256:
+            flagged(dst)
+            if n < 0:
+                return half(0x3800 | dst << 8 | -n)
+            return half(0x3000 | dst << 8 | n)
+    if n > 0 && n < 4096:
+        return thumb_half_word(0xf200 | src, dst, n)
+    if n < 0 && n > -4096:
+        return thumb_half_word(0xf2a0 | src, dst, -n)
+    let bits = thumb_pattern(n)
+    if bits >= 0:
+        return thumb_immediate(0xf100, src, dst, bits)
+    thumb_long_constant(IP, n)
+    // add.w dst, src, r12
+    return wide(0xeb00 | src, dst << 8 | IP)
+
+// Sizes: a byte, a half word, a word and a half word with a sign.
+func thumb_memory(load: Bool, size: Int, reg: Int, base: Int, offset: Int) -> Int
+uses io:
+    var step = 1
+    var short = 0x7000
+    var long = 0xf800
+    if size == 1 || size == 3:
+        step = 2
+        short = 0x8000
+        long = 0xf820
+    if size == 2:
+        step = 4
+        short = 0x6000
+        long = 0xf840
+    if load:
+        short = short | 0x800
+        long = long | 16
+    if size == 3:
+        long = long | 256
+    let aligned = offset >= 0 && offset % step == 0
+    if size < 3 && base < 8 && reg < 8 && aligned && offset < 32 * step:
+        return half(short | offset / step << 6 | base << 3 | reg)
+    if size == 2 && base == 13 && reg < 8 && aligned && offset < 1024:
+        if load:
+            return half(0x9800 | reg << 8 | offset >> 2)
+        return half(0x9000 | reg << 8 | offset >> 2)
+    if offset >= 0 && offset < 4096:
+        return wide(long | 128 | base, reg << 12 | offset)
+    if offset < 0 && offset > -256:
+        return wide(long | base, reg << 12 | 0xc00 | -offset)
+    thumb_long_constant(IP, offset)
+    return wide(long | base, reg << 12 | IP)
+
+func thumb_indexed(load: Bool, size: Int, reg: Int, base: Int, index: Int) -> Int:
+    var short = 0x5400
+    var long = 0xf800
+    if size == 1:
+        short = 0x5200
+        long = 0xf820
+    if size == 2:
+        short = 0x5000
+        long = 0xf840
+    if load:
+        short = short | 0x800
+        long = long | 16
+    if size == 0:
+        return half(short | index << 6 | base << 3 | reg)
+    return wide(long | base, reg << 12 | size << 4 | index)
+
+func thumb_operation(op: Int, dst: Int, a: Int, b: Int) -> Int:
+    if op == ADD || op == SUB:
+        flagged(dst)
+        if op == ADD:
+            return half(0x1800 | b << 6 | a << 3 | dst)
+        return half(0x1a00 | b << 6 | a << 3 | dst)
+    if op == AND || op == OR || op == XOR || op == MUL:
+        var short = 0x4000
+        var long = 0xea00
+        if op == OR:
+            short = 0x4300
+            long = 0xea40
+        if op == XOR:
+            short = 0x4040
+            long = 0xea80
+        if op == MUL:
+            short = 0x4340
+        if dst == a || dst == b:
+            var other = a
+            if dst == a:
+                other = b
+            flagged(dst)
+            return half(short | other << 3 | dst)
+        if op == MUL:
+            return wide(0xfb00 | a, 0xf000 | dst << 8 | b)
+        return wide(long | a, dst << 8 | b)
+    if op == SHL || op == SHR || op == SAR:
+        // A shift by more than 31 uses the low bits of the count.
+        thumb_immediate(0xf000, b, IP, 31)
+        return wide(0xfa00 | (op - SHL) << 5 | a, 0xf000 | dst << 8 | IP)
+    var divide = 0xfb90
+    if op == UDIV || op == UREM:
+        divide = 0xfbb0
+    if op == UDIV || op == SDIV:
+        return wide(divide | a, 0xf0f0 | dst << 8 | b)
+    wide(divide | a, 0xf0f0 | IP << 8 | b)
+    return wide(0xfb00 | IP, a << 12 | dst << 8 | 16 | b)
+
+// Whether the operation has the constant in itself.
+func thumb_with_constant(op: Int, dst: Int, a: Int, n: Int) -> Bool:
+    if op == SHL || op == SHR || op == SAR:
+        if n & 31 == 0:
+            thumb_move(dst, a)
+        else:
+            flagged(dst)
+            half((op - SHL) << 11 | (n & 31) << 6 | a << 3 | dst)
+        return true
+    if op == AND && n == 255:
+        half(0xb2c0 | a << 3 | dst)
+        return true
+    if op == AND && n == 65535:
+        half(0xb280 | a << 3 | dst)
+        return true
+    if op == XOR && n == -1:
+        flagged(dst)
+        half(0x43c0 | a << 3 | dst)
+        return true
+    if op != AND && op != OR && op != XOR:
+        return false
+    var bits = thumb_pattern(n)
+    var code = 0xf000
+    if op == OR:
+        code = 0xf040
+    if op == XOR:
+        code = 0xf080
+    if bits < 0 && op == AND:
+        bits = thumb_pattern(-1 - n)
+        code = 0xf020
+    if bits < 0:
+        return false
+    // The form with the flags has the same size.
+    flagged(dst)
+    thumb_immediate(code | 16, a, dst, bits)
+    return true
+
+func thumb_negate(dst: Int, src: Int) -> Int:
+    flagged(dst)
+    return half(0x4240 | src << 3 | dst)
+
+func thumb_narrow(dst: Int, src: Int, ty: Int) -> Int:
+    var op = 0xb2c0
+    if ty == 7:
+        op = 0xb280
+    if ty == 15:
+        op = 0xb200
+    return half(op | src << 3 | dst)
+
+func thumb_compare(a: Int, b: Int) -> Int:
+    return half(0x4280 | b << 3 | a)
+
+func thumb_compare_constant(a: Int, n: Int) -> Bool:
+    if n >= 0 && n < 256:
+        half(0x2800 | a << 8 | n)
+        return true
+    let bits = thumb_pattern(n)
+    if bits >= 0:
+        thumb_immediate(0xf1b0, a, 15, bits)
+        return true
+    return false
+
+func thumb_branch(cc: Int, target: Int, state: Int) -> Int:
+    let distance = target - bin.pos() - 4
+    if state <= 1:
+        return half(0xd000 | cc << 8 | distance >> 1 & 255)
+    let sign = distance >> 20 & 1
+    return wide(0xf000 | sign << 10 | cc << 6 | distance >> 12 & 63,
+        0x8000 | (distance >> 18 & 1) << 13 | (distance >> 19 & 1) << 11 | distance >> 1 & 2047)
+
+func thumb_long_jump(code: Int, target: Int) -> Int:
+    let distance = target - bin.pos() - 4
+    let sign = distance >> 24 & 1
+    let one = (distance >> 23 & 1 ^ sign ^ 1) << 13
+    let two = (distance >> 22 & 1 ^ sign ^ 1) << 11
+    return wide(0xf000 | sign << 10 | distance >> 12 & 1023,
+        code | one | two | distance >> 1 & 2047)
+
+// The registers r4 to r7 of the mask, and the return address.
+func thumb_enter(mask: Int, returns: Bool, bytes: Int) -> Int:
+    var list = mask
+    if returns:
+        list = list | 256
+    if list != 0:
+        half(0xb400 | list)
+    if bytes == 0:
+        return 0
+    if bytes < 512:
+        return half(0xb080 | bytes >> 2)
+    thumb_long_constant(IP, bytes)
+    return wide(0xebad, 0xd00 | IP)
+
+func thumb_leave(mask: Int, returns: Bool, bytes: Int) -> Int:
+    if bytes != 0:
+        if bytes < 512:
+            half(0xb000 | bytes >> 2)
+        else:
+            thumb_long_constant(IP, bytes)
+            half(0x44e5)
+    if returns:
+        return half(0xbd00 | mask)
+    if mask != 0:
+        half(0xbc00 | mask)
+    return half(0x4770)

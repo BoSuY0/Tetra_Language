@@ -1,0 +1,985 @@
+// The instructions of the stack machine. Each one takes its operands from the list, writes the
+// operation and puts the result back. It returns the next instruction to look at.
+module codegen.chip
+
+// Add a constant to the newest operand without an instruction.
+func shift(n: Int) -> Int
+uses io:
+    let at = operands - 1
+    columns.write(sizes, at, 32)
+    if kind(at) == CONSTANT || kind(at) == PLACE:
+        return columns.write(values, at, value(at) + n)
+    return columns.write(offsets, at, offset_of(at) + n)
+
+func constant_operand(at: Int) -> Bool
+uses io:
+    return at >= 0 && kind(at) == CONSTANT
+
+func exchange() -> Int
+uses io:
+    let a = operands - 2
+    let b = operands - 1
+    for column in 0..<4:
+        var list = kinds
+        if column == 1:
+            list = values
+        if column == 2:
+            list = offsets
+        if column == 3:
+            list = sizes
+        let old = columns.read(list, a)
+        columns.write(list, a, columns.read(list, b))
+        columns.write(list, b, old)
+    return a
+
+func can_exchange() -> Bool
+uses io:
+    // The word of a waiting operand belongs to its position.
+    return kind(operands - 2) != SPILL && kind(operands - 1) != SPILL
+
+func operation(op: Int, unsigned: Bool) -> Int
+uses io:
+    if lex.eq(op, "+") || lex.eq(op, "+="):
+        return ADD
+    if lex.eq(op, "-") || lex.eq(op, "-="):
+        return SUB
+    if lex.eq(op, "*") || lex.eq(op, "*="):
+        return MUL
+    if lex.eq(op, "&"):
+        return AND
+    if lex.eq(op, "|"):
+        return OR
+    if lex.eq(op, "^"):
+        return XOR
+    if lex.eq(op, "<<"):
+        return SHL
+    if lex.eq(op, ">>"):
+        if unsigned:
+            return SHR
+        return SAR
+    if lex.eq(op, "/"):
+        if unsigned:
+            return UDIV
+        return SDIV
+    if lex.eq(op, "%"):
+        if unsigned:
+            return UREM
+        return SREM
+    return lex.error(op, "unsupported operation for a chip")
+
+// The condition of a comparison, or -1.
+func comparison(op: Int, unsigned: Bool) -> Int
+uses io:
+    if lex.eq(op, "=="):
+        return EQ
+    if lex.eq(op, "!="):
+        return NE
+    var cc = -1
+    if lex.eq(op, "<"):
+        cc = LT
+        if unsigned:
+            cc = LO
+    if lex.eq(op, ">="):
+        cc = GE
+        if unsigned:
+            cc = HS
+    if lex.eq(op, ">"):
+        cc = GT
+        if unsigned:
+            cc = HI
+    if lex.eq(op, "<="):
+        cc = LE
+        if unsigned:
+            cc = LS
+    return cc
+
+func mirrored(cc: Int) -> Int:
+    if cc == HS:
+        return LS
+    if cc == LO:
+        return HI
+    if cc == HI:
+        return LO
+    if cc == LS:
+        return HS
+    if cc == GE:
+        return LE
+    if cc == LT:
+        return GT
+    if cc == GT:
+        return LT
+    if cc == LE:
+        return GE
+    return cc
+
+func holds(cc: Int, a: Int, b: Int) -> Bool:
+    if cc == EQ:
+        return a == b
+    if cc == NE:
+        return a != b
+    if cc == HS:
+        return a as u32 >= b as u32
+    if cc == LO:
+        return (a as u32) < b as u32
+    if cc == HI:
+        return a as u32 > b as u32
+    if cc == LS:
+        return a as u32 <= b as u32
+    if cc == GE:
+        return a >= b
+    if cc == LT:
+        return a < b
+    if cc == GT:
+        return a > b
+    return a <= b
+
+func multiple_of_two(n: Int) -> Int:
+    var shift0 = 1
+    while shift0 < 31:
+        if n == 1 << shift0:
+            return shift0
+        shift0 += 1
+    return -1
+
+func has_type(ty: Int) -> Bool:
+    return ty == 4 || ty == 7 || ty == 15
+
+func type_bits(ty: Int) -> Int:
+    if ty == 4 || ty == 2:
+        return 8
+    if ty == 7:
+        return 16
+    return 32
+
+func narrow_constant(n: Int, ty: Int) -> Int:
+    if ty == 4:
+        return n & 255
+    if ty == 7:
+        return n & 65535
+    if ty == 15:
+        return n << 16 >> 16
+    return n
+
+func folded(op: Int, a: Int, b: Int) -> Int:
+    if op == ADD:
+        return a + b
+    if op == SUB:
+        return a - b
+    if op == MUL:
+        return a * b
+    if op == AND:
+        return a & b
+    if op == OR:
+        return a | b
+    if op == XOR:
+        return a ^ b
+    if op == SHL:
+        return a << (b & 31)
+    if op == SHR:
+        return (a as u32 >> (b & 31) as u32) as Int
+    return a >> (b & 31)
+
+func arithmetic(i: Int, op: Int, ty: Int) -> Int
+uses io:
+    let b = operands - 1
+    let a = operands - 2
+    if op <= SAR && constant_operand(a) && constant_operand(b):
+        let sum = narrow_constant(folded(op, value(a), value(b)), ty)
+        operands -= 2
+        return push(CONSTANT, sum, 0)
+    let commutes = op == ADD || op == MUL || op == AND || op == OR || op == XOR
+    if commutes && constant_operand(a) && can_exchange():
+        exchange()
+    if (op == ADD || op == SUB) && constant_operand(b) && !has_type(ty):
+        var step = value(b)
+        if op == SUB:
+            step = -step
+        discard()
+        return shift(step)
+    var code = op
+    var n = 0
+    if constant_operand(b):
+        n = value(b)
+        if op == MUL && multiple_of_two(n) > 0:
+            code = SHL
+            n = multiple_of_two(n)
+        else if op == UDIV && multiple_of_two(n) > 0:
+            code = SHR
+            n = multiple_of_two(n)
+        else if op == UREM && multiple_of_two(n) > 0:
+            code = AND
+            n -= 1
+        let left = columns.read(sizes, a)
+        if code >= AND && code <= SAR:
+            operands -= 1
+            let x = take()
+            let d = result(i, x, -1)
+            if operate_constant(code, d, x, n):
+                typed(finish(d), code, ty, left)
+                if code == AND && n >= 0:
+                    limit_bits(n)
+                return d
+            // Leave the constant to the general form.
+            let y = set_constant(allocate(), n)
+            operate(code, d, x, y)
+            return typed(finish(d), code, ty, left)
+    return general(i, op, ty)
+
+func general(i: Int, op: Int, ty: Int) -> Int
+uses io:
+    let y = take()
+    let x = take()
+    if op >= SDIV && (!constant_known[y] || constant_value[y] == 0):
+        divisor(i, y)
+    let d = result(i, x, y)
+    operate(op, d, x, y)
+    return typed(finish(d), op, ty, 32)
+
+// The value is at most n.
+func limit_bits(n: Int) -> Int
+uses io:
+    var bits = 1
+    while bits < 31 && n >> bits != 0:
+        bits += 1
+    if bits < columns.read(sizes, operands - 1):
+        columns.write(sizes, operands - 1, bits)
+    return bits
+
+func divisor(i: Int, y: Int) -> Int
+uses io:
+    if host.thumb():
+        thumb_compare_constant(y, 0)
+    return trap_if(i, EQ, y, 0)
+
+// A result can be larger than its type.
+func typed(at: Int, op: Int, ty: Int, left: Int) -> Int
+uses io:
+    let whole = op == AND || op == OR || op == XOR || op == SHR || op == SAR
+    if !has_type(ty) || whole || op >= UDIV && ty != 15:
+        if op == AND && left < 32:
+            columns.write(sizes, operands - 1, left)
+        return at
+    let r = value(operands - 1)
+    if kind(operands - 1) == CELL:
+        let own = cell_register(operands - 1)
+        return narrow(own, own, ty)
+    narrow(r, r, ty)
+    columns.write(sizes, operands - 1, type_bits(ty))
+    return at
+
+func cast(i: Int, ty: Int) -> Int
+uses io:
+    let at = operands - 1
+    if !has_type(ty):
+        return at
+    if kind(at) == CONSTANT:
+        return set_operand(at, CONSTANT, narrow_constant(value(at), ty), 0)
+    if ty != 15 && offset_of(at) == 0 && columns.read(sizes, at) <= type_bits(ty):
+        return at
+    // A store of a byte or of a half word uses only that part of the register.
+    let next = following(i)
+    if next >= 0 && ty != 15:
+        if ir.op(next) == ir.WRITEPTR && width(ir.arg(next)) == width(ty) ||
+           ir.op(next) == ir.PUT && width(sym.item(ir.arg(next))) == width(ty):
+            return at
+    let x = take()
+    let d = result(i, x, -1)
+    narrow(d, x, ty)
+    finish(d)
+    return columns.write(sizes, operands - 1, type_bits(ty))
+
+func width(ty: Int) -> Int:
+    if ty == 4 || ty == 2:
+        return 0
+    if ty == 7 || ty == 15:
+        return 1
+    return 2
+
+// Whether no code lies between this place and the target. Behind a jump, that includes the
+// instructions that control cannot reach.
+func falls_to(i: Int, target: Int, always: Bool) -> Bool
+uses io:
+    var at = i + 1
+    while at < target && (ir.op(at) == 0 || always && columns.read(arrivals, at) == 0):
+        at += 1
+    return at == target
+
+func go(i: Int, which: Int, target: Int) -> Int
+uses io:
+    if !falls_to(i, target, true):
+        jump_to(i, which, label_of(target))
+    reachable = false
+    return target
+
+// Compare the two newest operands and use the answer: in the branch behind this instruction or
+// as a value.
+func decide(i: Int, first: Int) -> Int
+uses io:
+    var cc = first
+    if constant_operand(operands - 2) && !constant_operand(operands - 1) && can_exchange():
+        exchange()
+        cc = mirrored(cc)
+    var next = following(i)
+    while next >= 0 && ir.op(next) == ir.NOT:
+        cc = cc ^ 1
+        next = following(next)
+    let branch = next >= 0 &&
+        (ir.op(next) == ir.TRUE || ir.op(next) == ir.FALSE || threaded(next))
+    if constant_operand(operands - 1) && constant_operand(operands - 2):
+        let answer = holds(cc, value(operands - 2), value(operands - 1))
+        operands -= 2
+        push(CONSTANT, if_true(answer), 0)
+        return last_not(i)
+    if branch:
+        settle(2)
+    var zero = false
+    var b = 0
+    if constant_operand(operands - 1) && value(operands - 1) == 0 && (cc == EQ || cc == NE):
+        zero = true
+        discard()
+    else if host.thumb() && constant_operand(operands - 1) &&
+       thumb_pattern(value(operands - 1)) >= 0:
+        b = -1
+    else:
+        b = take()
+    var n = 0
+    if b < 0:
+        n = value(operands - 1)
+        discard()
+    let a = take()
+    if host.thumb() && (!zero || !branch) && !(zero && flags_of == a):
+        if b < 0 || zero:
+            thumb_compare_constant(a, n)
+        else:
+            thumb_compare(a, b)
+        flags_of = -1
+        if zero:
+            flags_of = a
+    if branch:
+        unlock()
+        return branch_on(i, next, cc, a, b, zero)
+    let d = result(last_not(i) - 1, a, b)
+    write_register(d)
+    if host.thumb():
+        // ite cc; mov 1; mov 0
+        half(0xbf04 | cc << 4 | (cc & 1 ^ 1) << 3)
+        half(0x2001 | d << 8)
+        half(0x2000 | d << 8)
+    else:
+        rv_set(cc, d, a, b)
+    finish(d)
+    columns.write(sizes, operands - 1, 1)
+    return last_not(i)
+
+func if_true(answer: Bool) -> Int:
+    if answer:
+        return 1
+    return 0
+
+// The instruction behind this one and the negations that belong to it.
+func last_not(i: Int) -> Int
+uses io:
+    var at = i
+    var next = following(i)
+    while next >= 0 && ir.op(next) == ir.NOT:
+        at = next
+        next = following(at)
+    return at + 1
+
+func branch_on(i: Int, at: Int, cc: Int, a: Int, b: Int, zero: Bool) -> Int
+uses io:
+    var tested = at
+    if ir.op(at) == ir.JUMP:
+        tested = ir.arg(at)
+    var sense = cc
+    if ir.op(tested) == ir.FALSE:
+        sense = cc ^ 1
+    let target = ir.arg(tested)
+    if ir.op(at) != ir.JUMP:
+        if !falls_to(at, target, false):
+            branch_to(at, 0, sense, a, b, zero, label_of(target))
+        return at + 1
+    if falls_to(at, target, true):
+        branch_to(at, 0, sense ^ 1, a, b, zero, label_of(tested + 1))
+        reachable = false
+        return at + 1
+    branch_to(at, 0, sense, a, b, zero, label_of(target))
+    go(at, 1, tested + 1)
+    return at + 1
+
+// Branch on a Bool.
+func test_value(i: Int) -> Int
+uses io:
+    if constant_operand(operands - 1):
+        let yes = value(operands - 1) != 0
+        discard()
+        settle(0)
+        var tested = i
+        if ir.op(i) == ir.JUMP:
+            tested = ir.arg(i)
+        if yes == (ir.op(tested) == ir.TRUE):
+            go(i, 0, ir.arg(tested))
+        else if tested != i:
+            go(i, 0, tested + 1)
+        return i + 1
+    settle(1)
+    let a = take()
+    unlock()
+    return branch_on(i, i, NE, a, 0, true)
+
+// A register with exactly this address. The loops of a RISC-V chip change it.
+func pointer_register(base: Int, offset: Int) -> Int
+uses io:
+    if host.thumb() && offset == 0 && base < 8:
+        return base
+    if host.thumb() && registers[base] == LOCKED:
+        return add_constant(base, base, offset)
+    return add_constant(allocate(), base, offset)
+
+func copy_words(to: Int, to_offset: Int, from: Int, from_offset: Int, count: Int) -> Int
+uses io:
+    let word = allocate()
+    if count <= 6:
+        for i in 0..<count:
+            load(2, word, from, from_offset + i * 4)
+            store(2, word, to, to_offset + i * 4)
+        return count
+    let source = pointer_register(from, from_offset)
+    let target = pointer_register(to, to_offset)
+    if host.thumb():
+        let left = set_constant(allocate(), count)
+        let top = bin.pos()
+        thumb_add(left, left, -1)
+        load_indexed(2, word, source, left)
+        store_indexed(2, word, target, left)
+        thumb_branch(NE, top, 1)
+        return forget_constants()
+    let end = add_constant(allocate(), source, count * 4)
+    let first = bin.pos()
+    load(2, word, source, 0)
+    store(2, word, target, 0)
+    add_constant(source, source, 4)
+    add_constant(target, target, 4)
+    rv_branch(NE, source, end, first - bin.pos())
+    return forget_constants()
+
+func clear_words(to: Int, to_offset: Int, count: Int) -> Int
+uses io:
+    if count == 0:
+        return 0
+    var zero = 0
+    if host.thumb():
+        zero = set_constant(allocate(), 0)
+    if count <= 5:
+        for i in 0..<count:
+            store(2, zero, to, to_offset + i * 4)
+        return count
+    var target = to
+    if host.riscv() || to_offset != 0 || to >= 8:
+        target = add_constant(allocate(), to, to_offset)
+    if host.thumb():
+        let left = set_constant(allocate(), count)
+        let top = bin.pos()
+        thumb_add(left, left, -1)
+        store_indexed(2, zero, target, left)
+        thumb_branch(NE, top, 1)
+        return forget_constants()
+    let end = add_constant(allocate(), target, count * 4)
+    let first = bin.pos()
+    store(2, 0, target, 0)
+    add_constant(target, target, 4)
+    rv_branch(NE, target, end, first - bin.pos())
+    return forget_constants()
+
+// The length and the first element of a constant array, or -1 for an unknown one.
+var data_length: Int
+var data_start: Int
+
+func known_data(at: Int) -> Bool
+uses io:
+    if kind(at) != DATA || offset_of(at) != 0:
+        return false
+    let n = value(at)
+    if n < 0:
+        data_length = text_length(-1 - n)
+        data_start = columns.read(text_at, -1 - n)
+        need(text_needs, -1 - n, ELEMENTS)
+        return true
+    data_length = sym.size(n)
+    data_start = elements_address(n)
+    return true
+
+// Stop if the newest operand is not below the limit of the array. Leave it.
+func check_index(i: Int, limit: Int) -> Int
+uses io:
+    let at = operands - 1
+    if constant_operand(at):
+        if value(at) >= 0 && value(at) < limit:
+            return 0
+        return trap()
+    let bits = columns.read(sizes, at)
+    if offset_of(at) == 0 && bits < 31 && 1 << bits <= limit:
+        return 0
+    let x = take()
+    if host.thumb():
+        var y = 0
+        if !thumb_compare_constant(x, limit):
+            y = set_constant(allocate(), limit)
+            thumb_compare(x, y)
+        flags_of = -1
+        trap_if(i, HS, x, y)
+    else:
+        let y = set_constant(allocate(), limit)
+        trap_if(i, HS, x, y)
+    // Put it back as it was.
+    operands += 1
+    if registers[x] == LOCKED:
+        registers[x] = HELD
+        set_operand(at, REGISTER, x, 0)
+        columns.write(sizes, at, bits)
+    return unlock()
+
+func element(i: Int, saving: Bool, ty: Int) -> Int
+uses io:
+    var source = -1
+    if saving:
+        source = take()
+        // Hold it while the index is checked.
+        if registers[source] == LOCKED:
+            registers[source] = TAKEN_AWAY
+    var scale = 0
+    if ty != 3:
+        scale = width(sym.item(ty))
+    let size = scale
+    if known_data(operands - 2):
+        let length = data_length
+        check_index(i, length)
+        known_data(operands - 2)
+        if constant_operand(operands - 1):
+            let at = data_start + (value(operands - 1) << scale)
+            operands -= 2
+            constant_place(at)
+            return element_access(i, saving, source, size)
+        let place = take()
+        operands -= 1
+        let first = set_constant(allocate(), data_start)
+        return element_indexed(i, saving, source, size, first, place)
+    if constant_operand(operands - 1) && value(operands - 1) >= 0 && value(operands - 1) < 256:
+        let n = value(operands - 1)
+        operands -= 1
+        return element_at(i, saving, source, size, take(), n, ty)
+    let index = take()
+    var base = take()
+    var word = allocate()
+    load(2, word, base, -4)
+    if host.thumb():
+        thumb_compare(index, word)
+        flags_of = -1
+    trap_if(i, HS, index, word)
+    if ty != 3:
+        load(2, word, base, 0)
+        base = word
+    return element_indexed(i, saving, source, size, base, index)
+
+// The element with a constant index of an array that only the running program knows.
+func element_at(i: Int, saving: Bool, source: Int, size: Int, base: Int, n: Int, ty: Int) -> Int
+uses io:
+    let word = allocate()
+    load(2, word, base, -4)
+    if host.thumb():
+        thumb_compare_constant(word, n)
+        flags_of = -1
+        trap_if(i, LS, word, 0)
+    else:
+        rv_constant(5, n)
+        trap_if(i, LS, word, 5)
+    place_base = base
+    place_offset = n << size
+    if ty != 3:
+        load(2, word, base, 0)
+        place_base = word
+    return element_access(i, saving, source, size)
+
+func release_source(source: Int) -> Int:
+    if registers[source] == TAKEN_AWAY && in_pool(source):
+        registers[source] = LOCKED
+    return source
+
+func in_pool(r: Int) -> Bool:
+    for i in 0..<pool_size:
+        if pool[i] == r:
+            return true
+    return false
+
+func element_access(i: Int, saving: Bool, source: Int, size: Int) -> Int
+uses io:
+    if saving:
+        store(size, source, place_base, place_offset)
+        release_source(source)
+        return unlock()
+    let d = result(i, place_base, -1)
+    load(size, d, place_base, place_offset)
+    finish(d)
+    return columns.write(sizes, operands - 1, 8 << size)
+
+func element_indexed(i: Int, saving: Bool, source: Int, size: Int, base: Int, index: Int) -> Int
+uses io:
+    if saving:
+        store_indexed(size, source, base, index)
+        release_source(source)
+        return unlock()
+    let d = result(i, base, index)
+    load_indexed(size, d, base, index)
+    finish(d)
+    return columns.write(sizes, operands - 1, 8 << size)
+
+// Read a word through the newest operand.
+func fetch(i: Int) -> Int
+uses io:
+    take_place()
+    let copy = copy_of(place_base, place_offset)
+    let d = result(i, place_base, -1)
+    if d != wanted && copy >= 0 && registers[copy] != TAKEN_AWAY && registers[copy] != HELD:
+        return finish(copy)
+    load(2, d, place_base, place_offset)
+    return finish(d)
+
+func save(at: Int) -> Int
+uses io:
+    let top = operands - 1
+    let r = columns.read(cell_reg, at) - 1
+    if columns.read(cell_flags, at) & READ == 0:
+        return discard()
+    if kind(top) == CELL && value(top) == at && offset_of(top) == 0:
+        operands -= 1
+        return at
+    if r >= 0:
+        detach(top, r, 0)
+        deliver(top, r)
+        operands -= 1
+        return unlock()
+    detach(top, -1, cell_place(at))
+    let source = take()
+    store(2, source, stack_register(), cell_place(at))
+    return unlock()
+
+func local(i: Int, tag: Int, offset: Int) -> Int
+uses io:
+    let at = cell_of(offset)
+    if tag == ir.REF:
+        return push(PLACE, object_place(offset), 0)
+    if addressed(at):
+        let place = object_place(offset)
+        if tag == ir.SAVE:
+            let source = take()
+            store(2, source, stack_register(), place)
+            return unlock()
+        let r = allocate()
+        load(2, r, stack_register(), place)
+        if tag == ir.LOCAL:
+            return finish(r)
+        add_constant(r, r, 1)
+        store(2, r, stack_register(), place)
+        return unlock()
+    if tag == ir.SAVE:
+        return save(at)
+    push(CELL, at, 0)
+    if tag == ir.INC:
+        shift(1)
+        return save(at)
+    return operands
+
+func record(offset: Int, id: Int) -> Int
+uses io:
+    var i = sym.size(id)
+    let first = object_place(offset)
+    while i > 0:
+        i -= 1
+        let place = first + sym.offset(id, i) * 4
+        let words = sym.returned(sym.argtype(id, i))
+        if words == 0:
+            let source = take()
+            store(2, source, stack_register(), place)
+        else:
+            take_place()
+            copy_words(stack_register(), place, place_base, place_offset, words)
+        unlock()
+    return push(PLACE, first, 0)
+
+func buffer(offset: Int, size: Int) -> Int
+uses io:
+    let first = object_place(offset)
+    clear_words(stack_register(), first + 8, size + 3 >> 2)
+    let r = set_constant(allocate(), size)
+    store(2, r, stack_register(), first)
+    add_constant(r, stack_register(), first + 8)
+    store(2, r, stack_register(), first + 4)
+    unlock()
+    return push(PLACE, first + 4, 0)
+
+func clear_object(count: Int) -> Int
+uses io:
+    let at = operands - 1
+    let extra = offset_of(at)
+    take_place()
+    clear_words(place_base, place_offset, count)
+    // The operand waits as before.
+    operands = at + 1
+    columns.write(offsets, at, extra)
+    if kind(at) == REGISTER:
+        registers[value(at)] = HELD
+    return unlock()
+
+func store_words(offset: Int, count: Int) -> Int
+uses io:
+    if count > 0:
+        take_place()
+        let from = place_base
+        let from_offset = place_offset
+        shift(offset * 4)
+        take_place()
+        copy_words(place_base, place_offset, from, from_offset, count)
+        return unlock()
+    let source = take()
+    shift(offset * 4)
+    take_place()
+    store(2, source, place_base, place_offset)
+    return unlock()
+
+func pointer(i: Int, saving: Bool, ty: Int, ordered: Bool) -> Int
+uses io:
+    if sym.record(ty) || ty == 12:
+        return host.fail("expected a scalar pointer operation")
+    var size = width(ty)
+    if saving:
+        let source = take()
+        take_place()
+        if ordered:
+            fence()
+        store(size, source, place_base, place_offset)
+        if ordered:
+            fence()
+        unlock()
+        return push(CONSTANT, 0, 0)
+    take_place()
+    if ordered:
+        fence()
+    if ty == 15:
+        size = 3
+    let d = result(i, place_base, -1)
+    load(size, d, place_base, place_offset)
+    if ordered:
+        fence()
+    finish(d)
+    return columns.write(sizes, operands - 1, type_bits(ty))
+
+// Put the newest operands into the registers of the arguments, and the rest into the frame.
+// `extra` is the register of a function value that lies below them, or -1.
+func arguments_in_place(count: Int, extra: Int) -> Int
+uses io:
+    let first = operands - count
+    let limit = register_arguments()
+    for n in limit..<count:
+        let at = first + n
+        let r = deliver(at, own_or_free(at))
+        store(2, r, stack_register(), (n - limit) * 4)
+        registers[r] = FREE
+        set_operand(at, CONSTANT, 0, 0)
+    var from = 0
+    if extra >= 0:
+        from = -1
+    let end = smaller(count, limit)
+    // Registers first. One of two that exchange their values waits in the frame.
+    var moved = true
+    while moved:
+        moved = false
+        var stuck = -1
+        for n in from..<end:
+            let at = first + n
+            let r = argument_target(n, extra)
+            if !argument_waits(at, r):
+                continue
+            if argument_needed(first, from, end, n, extra):
+                stuck = at
+                continue
+            deliver(at, r)
+            registers[r] = HELD
+            set_operand(at, REGISTER, r, 0)
+            moved = true
+        if !moved && stuck >= 0:
+            park(stuck)
+            moved = true
+    for n in from..<end:
+        if kind(first + n) != REGISTER || value(first + n) != argument_target(n, extra):
+            let r = argument_target(n, extra)
+            deliver(first + n, r)
+            registers[r] = HELD
+            set_operand(first + n, REGISTER, r, 0)
+    return first
+
+// The register that a function call can change and that holds the operand now, or -1.
+func source_register(at: Int) -> Int
+uses io:
+    var r = cell_register(at)
+    if kind(at) == REGISTER:
+        r = value(at)
+    if r >= 0 && saved_register(r):
+        return -1
+    return r
+
+func argument_waits(at: Int, r: Int) -> Bool
+uses io:
+    let source = source_register(at)
+    return source >= 0 && (source != r || offset_of(at) != 0)
+
+// Whether another argument still has to read the register of this one.
+func argument_needed(first: Int, from: Int, end: Int, n: Int, extra: Int) -> Bool
+uses io:
+    let r = argument_target(n, extra)
+    for other in from..<end:
+        if other != n && source_register(first + other) == r &&
+           argument_waits(first + other, argument_target(other, extra)):
+            return true
+    return false
+
+func smaller(a: Int, b: Int) -> Int:
+    if a < b:
+        return a
+    return b
+
+func argument_target(n: Int, extra: Int) -> Int:
+    if n < 0:
+        return extra
+    return first_argument() + n
+
+func own_or_free(at: Int) -> Int
+uses io:
+    if kind(at) == REGISTER:
+        return value(at)
+    return allocate()
+
+func call(i: Int, target: Int, count: Int) -> Int
+uses io:
+    var extra = -1
+    var below = operands - count
+    if target == 0:
+        // The function value goes to lr or to t1.
+        extra = 14
+        if host.riscv():
+            extra = 6
+        below -= 1
+    for at in 0..<below:
+        if source_register(at) >= 0:
+            park(at)
+    arguments_in_place(count, extra)
+    let last = leaves_here(i)
+    if last:
+        jump_to(i, 0, label_of(sym.value(target)))
+    else if target != 0:
+        call_to(i, label_of(sym.value(target)))
+    else if host.thumb():
+        half(0x4780 | extra << 3)
+    else:
+        rv.imm(0x67, 1, extra, 0)
+    return called(below, last)
+
+// All registers of operands have new values after a call.
+func called(below: Int, last: Bool) -> Int
+uses io:
+    forget_words()
+    for r in 0..<32:
+        if !saved_register(r):
+            constant_known[r] = false
+            registers[r] = TAKEN_AWAY
+    for n in 0..<pool_size:
+        if !saved_register(pool[n]):
+            registers[pool[n]] = FREE
+    flags_of = -1
+    operands = below
+    if last:
+        reachable = false
+    registers[first_argument()] = HELD
+    return push(REGISTER, first_argument(), 0)
+
+func output(slice: Bool) -> Int
+uses io:
+    if !host.semihosting():
+        return host.fail("firmware print requires --semihosting")
+    for at in 0..<(operands - 1):
+        if source_register(at) >= 0:
+            park(at)
+    let text = first_argument() + 1
+    let length = first_argument() + 2
+    if known_data(operands - 1):
+        let start = data_start
+        let count = data_length
+        operands -= 1
+        set_constant(text, start)
+        set_constant(length, count)
+    else:
+        vacate(text)
+        deliver(operands - 1, text)
+        discard()
+        load(2, length, text, -4)
+        if slice:
+            load(2, text, text, 0)
+    prints = true
+    call_to(position, print_at)
+    called(operands, false)
+    operands -= 1
+    registers[first_argument()] = FREE
+    return push(CONSTANT, 0, 0)
+
+func assembly(code: Int, operand: Int) -> Int
+uses io:
+    flags_of = -1
+    forget_words()
+    if host.thumb():
+        return half(code)
+    if operand < 0:
+        vacate(10)
+        deliver(operands - 1, 10)
+        discard()
+    if operand > 0:
+        vacate(10)
+        write_register(10)
+    bin.word(code)
+    if operand > 0:
+        registers[10] = HELD
+        return push(REGISTER, 10, 0)
+    return operands
+
+func function_value(id: Int) -> Int
+uses io:
+    let r = allocate()
+    write_register(r)
+    let target = elf32.location(label_of(sym.value(id)))
+    if host.thumb():
+        // The size of the code must not depend on the address.
+        if !thumb_literal(r, target | 1):
+            thumb_half_word(0xf240, r, target | 1)
+            thumb_half_word(0xf2c0, r, target >> 16)
+    else:
+        bin.word(target + 2048 & -4096 | r << 7 | 55)
+        rv.imm(19, r, r, target)
+    return finish(r)
+
+func finish_function(words: Int) -> Int
+uses io:
+    let result_register = first_argument()
+    if words > 0:
+        take_place()
+        let from = place_base
+        let from_offset = place_offset
+        push(CELL, parameters - 1, 0)
+        let to = take()
+        copy_words(to, 0, from, from_offset, words)
+        unlock()
+        add_constant(result_register, to, 0)
+    else:
+        deliver(operands - 1, result_register)
+        discard()
+    unlock()
+    leave()
+    reachable = false
+    return operands

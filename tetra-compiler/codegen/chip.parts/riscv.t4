@@ -1,0 +1,174 @@
+// RV32IM instructions. The code uses a0 to a7, s0 to s11 and t3 to t6 for values, gp for the
+// address of the variables, and t0 and t1 inside of one operation.
+module codegen.chip
+
+func rv_constant(dst: Int, n: Int) -> Int:
+    if n >= -2048 && n < 2048:
+        return rv.imm(19, dst, 0, n)
+    bin.word(n + 2048 & -4096 | dst << 7 | 55)
+    if n << 20 != 0:
+        return rv.imm(19, dst, dst, n)
+    return dst
+
+func rv_add(dst: Int, src: Int, n: Int) -> Int:
+    if n >= -2048 && n < 2048:
+        return rv.imm(19, dst, src, n)
+    rv_constant(5, n)
+    return rv.reg(51, dst, src, 5)
+
+func rv_memory(load: Bool, size: Int, reg: Int, base: Int, offset: Int) -> Int:
+    var from = base
+    var at = offset
+    if at < -2048 || at >= 2048:
+        bin.word(at + 2048 & -4096 | 5 << 7 | 55)
+        rv.reg(51, 5, 5, base)
+        from = 5
+        at = at << 20 >> 20
+    if !load:
+        return rv.store(size, reg, from, at)
+    // A load without a sign has the size plus four.
+    var width = size
+    if size < 2:
+        width += 4
+    if size == 3:
+        width = 1
+    return rv.imm(3 | width << 12, reg, from, at)
+
+func rv_indexed(load: Bool, size: Int, reg: Int, base: Int, index: Int) -> Int:
+    var step = index
+    if size > 0:
+        rv.imm(0x1013, 5, index, size)
+        step = 5
+    rv.reg(51, 5, base, step)
+    return rv_memory(load, size, reg, 5, 0)
+
+func rv_operation(op: Int, dst: Int, a: Int, b: Int) -> Int:
+    var code = 0x33
+    if op == SUB:
+        code = 0x40000033
+    if op == MUL:
+        code = 0x2000033
+    if op == AND:
+        code = 0x7033
+    if op == OR:
+        code = 0x6033
+    if op == XOR:
+        code = 0x4033
+    if op == SHL:
+        code = 0x1033
+    if op == SHR:
+        code = 0x5033
+    if op == SAR:
+        code = 0x40005033
+    if op == SDIV:
+        code = 0x2004033
+    if op == UDIV:
+        code = 0x2005033
+    if op == SREM:
+        code = 0x2006033
+    if op == UREM:
+        code = 0x2007033
+    return rv.reg(code, dst, a, b)
+
+func rv_with_constant(op: Int, dst: Int, a: Int, n: Int) -> Bool:
+    if op == SHL:
+        rv.imm(0x1013, dst, a, n & 31)
+        return true
+    if op == SHR:
+        rv.imm(0x5013, dst, a, n & 31)
+        return true
+    if op == SAR:
+        rv.imm(0x5013, dst, a, n & 31 | 1024)
+        return true
+    if n < -2048 || n >= 2048:
+        return false
+    var code = 0
+    if op == AND:
+        code = 0x7013
+    if op == OR:
+        code = 0x6013
+    if op == XOR:
+        code = 0x4013
+    if code == 0:
+        return false
+    rv.imm(code, dst, a, n)
+    return true
+
+func rv_narrow(dst: Int, src: Int, ty: Int) -> Int:
+    if ty == 4:
+        return rv.imm(0x7013, dst, src, 255)
+    rv.imm(0x1013, dst, src, 16)
+    if ty == 15:
+        return rv.imm(0x5013, dst, dst, 16 | 1024)
+    return rv.imm(0x5013, dst, dst, 16)
+
+// The branch of a condition, with the operands in its order: bit 8 exchanges them.
+func rv_condition(cc: Int) -> Int:
+    if cc == HS:
+        return 7
+    if cc == LO:
+        return 6
+    if cc == HI:
+        return 6 | 256
+    if cc == LS:
+        return 7 | 256
+    if cc == GE:
+        return 5
+    if cc == LT:
+        return 4
+    if cc == GT:
+        return 4 | 256
+    if cc == LE:
+        return 5 | 256
+    return cc
+
+func rv_branch(cc: Int, a: Int, b: Int, distance: Int) -> Int:
+    let code = rv_condition(cc)
+    if code & 256 != 0:
+        return rv.branch(code & 7, b, a, distance)
+    return rv.branch(code, a, b, distance)
+
+// Leave one if the condition is true, else zero.
+func rv_set(cc: Int, dst: Int, a: Int, b: Int) -> Int:
+    if cc == EQ || cc == NE:
+        var from = a
+        if b != 0:
+            rv.reg(0x4033, dst, a, b)
+            from = dst
+        if cc == EQ:
+            return rv.imm(0x3013, dst, from, 1)
+        return rv.reg(0x3033, dst, 0, from)
+    let code = rv_condition(cc)
+    var op = 0x2033
+    if code & 6 == 6:
+        op = 0x3033
+    if code & 256 != 0:
+        rv.reg(op, dst, b, a)
+    else:
+        rv.reg(op, dst, a, b)
+    if code & 1 != 0:
+        return rv.imm(0x4013, dst, dst, 1)
+    return dst
+
+func rv_jump(link: Int, target: Int, state: Int) -> Int:
+    let n = target - bin.pos()
+    if state > 0:
+        // auipc t1; jalr
+        bin.word(n + 2048 & -4096 | 6 << 7 | 0x17)
+        return rv.imm(0x67, link, 6, n)
+    return bin.word((n & 0x100000) << 11 | (n & 0x7fe) << 20 | (n & 0x800) << 9 |
+        n & 0xff000 | link << 7 | 0x6f)
+
+func rv_saved(mask: Int, returns: Bool) -> Int:
+    var list = mask
+    if returns:
+        list = list | 2
+    return list
+
+func rv_registers(load: Bool, list: Int, bytes: Int) -> Int:
+    var at = bytes
+    for r in 1..<32:
+        if list >> r & 1 != 0:
+            at -= 4
+            rv_memory(load, 2, r, 2, at)
+    return at

@@ -2011,6 +2011,10 @@ uses io:
             guard_islands = false
             index = next_arg(index)
             continue
+        let chip_arg = chip_argument(index)
+        if chip_arg != 0:
+            index = chip_arg
+            continue
         let choice = setting(index, "--allocator")
         let modern = argument(index, "--memory-runtime-v2")
         let global_heap = modern || argument(index, "--memory-runtime-v2=true")
@@ -2407,6 +2411,7 @@ uses io:
     if bare():
         // The target names the mode. The flag is not needed again.
         freestanding = 1
+    chip_configure()
     if toolchain_assets && (command != 1 || target_id() != 1 || representation != 0 ||
        interface_only || all_targets || debug() || automatic() || system_link() || mesh()):
         return usage_error("--bundle-toolchain requires a static Linux x64 compiler build")

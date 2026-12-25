@@ -1,0 +1,273 @@
+// The largest stack that a program for a chip can use. Every function has the bytes that it
+// needs itself and the depth at each of its calls. The deepest path through the calls is the
+// answer. A call of a function value can reach every function whose address the program takes
+// and that has as many arguments. A cycle needs the limit that @recursion states.
+module codegen.chip
+
+const PEAK: Int = 0
+const EDGES: Int = 1
+const ORDER: Int = 2
+const LOW: Int = 3
+const GROUP: Int = 4
+// The need of a call plus one.
+const NEED: Int = 5
+const TAKEN: Int = 6
+// The deepest call of the next limited function of the same cycle, plus one.
+const LINK: Int = 7
+const SEEN: Int = 8
+const COLUMNS: Int = 9
+var facts: ptr
+var edge_target: ptr
+var edge_depth: ptr
+var edge_next: ptr
+var edges: Int
+var owner: Int
+var visited: Int
+var waiting: Int
+var chain: ptr
+var unlimited: Int
+var stack_bytes: Int
+var nested_handlers: Bool
+
+func fact(id: Int, column: Int) -> Int
+uses io:
+    return columns.read(facts, id * COLUMNS + column)
+
+func set_fact(id: Int, column: Int, value: Int) -> Int
+uses io:
+    return columns.write(facts, id * COLUMNS + column, value)
+
+func begin_bound() -> Int
+uses io:
+    var call_count = 1
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.CALL || ir.op(i) == ir.DYNAMIC:
+            call_count += 1
+    let functions = sym.count() + 1
+    facts = columns.reserve(functions * COLUMNS)
+    chain = columns.reserve(functions)
+    edge_target = columns.reserve(call_count)
+    edge_depth = columns.reserve(call_count)
+    edge_next = columns.reserve(call_count)
+    edges = 0
+    visited = 0
+    waiting = 0
+    unlimited = 0
+    return call_count
+
+func use_stack(depth: Int) -> Int
+uses io:
+    if depth > fact(owner, PEAK):
+        set_fact(owner, PEAK, depth)
+    return depth
+
+// A negative target is a function value with -target - 1 arguments.
+func use_call(target: Int, depth: Int) -> Int
+uses io:
+    use_stack(depth)
+    edges += 1
+    columns.write(edge_target, edges, target)
+    columns.write(edge_depth, edges, depth)
+    columns.write(edge_next, edges, fact(owner, EDGES))
+    return set_fact(owner, EDGES, edges)
+
+func arguments(id: Int) -> Int:
+    return sym.parameter_base(id) - 1
+
+func greater(a: Int, b: Int) -> Int:
+    if a > b:
+        return a
+    return b
+
+// The functions of a cycle get the same group. Groups are complete in the order of their calls,
+// so every call that leaves a group has its need already.
+func explore(id: Int) -> Int
+uses io:
+    visited += 1
+    set_fact(id, ORDER, visited)
+    set_fact(id, LOW, visited)
+    columns.write(chain, waiting, id)
+    waiting += 1
+    var edge = fact(id, EDGES)
+    while edge != 0:
+        let target = columns.read(edge_target, edge)
+        if target > 0:
+            explore_call(id, target)
+        else:
+            for other in 1..<(sym.count() + 1):
+                if fact(other, TAKEN) != 0 && arguments(other) == -target - 1:
+                    explore_call(id, other)
+        edge = columns.read(edge_next, edge)
+    if fact(id, LOW) != fact(id, ORDER):
+        return id
+    let end = waiting
+    while waiting > 0:
+        waiting -= 1
+        let member = columns.read(chain, waiting)
+        set_fact(member, GROUP, id)
+        if member == id:
+            break
+    return resolve_group(id, waiting, end)
+
+func explore_call(id: Int, target: Int) -> Int
+uses io:
+    if fact(target, ORDER) == 0:
+        explore(target)
+    if fact(target, GROUP) == 0 && fact(target, LOW) < fact(id, LOW):
+        set_fact(id, LOW, fact(target, LOW))
+    return id
+
+// The most bytes from the start of this function to the next limited function of its cycle, or
+// to the end of the path. LINK keeps the first of the two alone.
+func segment(id: Int) -> Int
+uses io:
+    if fact(id, NEED) < 0:
+        if unlimited == 0:
+            unlimited = id
+        return 0
+    if fact(id, NEED) > 0:
+        return fact(id, NEED) - 1
+    set_fact(id, NEED, -1)
+    var most = fact(id, PEAK)
+    var link = 0
+    var edge = fact(id, EDGES)
+    while edge != 0:
+        let target = columns.read(edge_target, edge)
+        let depth = columns.read(edge_depth, edge)
+        var other = target
+        if target < 0:
+            other = 1
+        while other <= sym.count():
+            if target > 0 || fact(other, TAKEN) != 0 && arguments(other) == -target - 1:
+                if fact(other, GROUP) != fact(id, GROUP):
+                    most = greater(most, depth + fact(other, NEED) - 1)
+                else if attrs.nesting(other) != 0:
+                    most = greater(most, depth)
+                    link = greater(link, depth + 1)
+                else:
+                    most = greater(most, depth + segment(other))
+                    if fact(other, LINK) != 0:
+                        link = greater(link, depth + fact(other, LINK))
+            if target > 0:
+                break
+            other += 1
+        edge = columns.read(edge_next, edge)
+    set_fact(id, LINK, link)
+    set_fact(id, NEED, most + 1)
+    return most
+
+// Every limited function of a cycle starts at most as many segments as its limit. All of them
+// but the last one end with a call in the same cycle.
+func resolve_group(id: Int, first: Int, end: Int) -> Int
+uses io:
+    var bound = 0
+    var last = 0
+    for i in first..<end:
+        let member = columns.read(chain, i)
+        let most = segment(member)
+        let limit = attrs.nesting(member)
+        if limit != 0 && fact(member, LINK) != 0:
+            let link = fact(member, LINK) - 1
+            if link > (MOST_STACK - bound) / limit:
+                bound = MOST_STACK
+            else:
+                bound += limit * link
+            last = greater(last, most - link)
+        else if limit != 0:
+            last = greater(last, most)
+    for i in first..<end:
+        let member = columns.read(chain, i)
+        let link = fact(member, LINK)
+        if attrs.nesting(member) != 0 && link != 0:
+            set_fact(member, NEED, bound + last + 1)
+        else if link != 0:
+            set_fact(member, NEED, greater(fact(member, NEED), link + bound + last))
+    return id
+
+const MOST_STACK: Int = 1073741823
+
+func need_of(id: Int) -> Int
+uses io:
+    if fact(id, ORDER) == 0:
+        explore(id)
+    return fact(id, NEED) - 1
+
+// A RISC-V handler can be interrupted only if it turns the interrupts on itself.
+func reaches_enable(id: Int) -> Bool
+uses io:
+    if fact(id, SEEN) != 0:
+        return fact(id, SEEN) == 2
+    set_fact(id, SEEN, 1)
+    var i = sym.value(id)
+    while i < ir.pc() && (ir.op(i) != ir.ENTER || ir.aux(i) == id):
+        if ir.op(i) == ir.DYNAMIC || ir.op(i) == ir.ASSEMBLY && ir.arg(i) == 0x30046073 ||
+           ir.op(i) == ir.CALL && reaches_enable(ir.arg(i)):
+            set_fact(id, SEEN, 2)
+            return true
+        i += 1
+    return false
+
+// What the chip itself saves on the stack before a handler starts. An alignment word can come
+// on top of the eight registers.
+func hardware_frame() -> Int:
+    if host.thumb():
+        return 36
+    return 0
+
+// The stack of the program, which can also report its end to the emulator. Handlers of one
+// priority wait for each other. The fault of a handler does not wait, and neither does a
+// handler of another priority.
+func program_need(exit: Int) -> Int
+uses io:
+    var total = need_of(sym.entry())
+    if host.semihosting():
+        total = greater(total, exit)
+    var most = 0
+    for place in 0..<256:
+        if handlers[place] != 0 && host.riscv() && reaches_enable(handlers[place]):
+            nested_handlers = true
+    for place in 0..<256:
+        if handlers[place] != 0:
+            let bytes = hardware_frame() + need_of(handlers[place])
+            let fault = host.thumb() && place <= 3 || host.riscv() && place == 0
+            if nested_handlers || fault:
+                total += bytes
+            else:
+                most = greater(most, bytes)
+    return total + most
+
+func finish_bound(exit: Int) -> Int
+uses io:
+    stack_bytes = program_need(exit)
+    facts = columns.release(facts)
+    chain = columns.release(chain)
+    edge_target = columns.release(edge_target)
+    edge_depth = columns.release(edge_depth)
+    edge_next = columns.release(edge_next)
+    if unlimited != 0:
+        stack_bytes = -1
+        let name = sym.token(unlimited)
+        host.chip_unlimited(lex.begin(name), lex.end(name) - lex.begin(name))
+        if host.chip_stated():
+            return lex.error(sym.token(unlimited),
+                "calls itself without a limit; state the most nested calls with @recursion(N)")
+    return stack_bytes
+
+// Every function has one frame of a fixed size, and calls others from its end.
+func measure_stack() -> Int
+uses io:
+    begin_bound()
+    var frame = 0
+    for i in 0..<ir.pc():
+        let tag = ir.op(i)
+        if tag == ir.ENTER:
+            owner = ir.aux(i)
+            frame = state(owner, FRAME)
+            use_stack(frame)
+        if tag == ir.CALL:
+            use_call(ir.arg(i), frame)
+        if tag == ir.DYNAMIC:
+            use_call(-1 - ir.aux(i), frame)
+        if tag == ir.FUNCTION:
+            set_fact(ir.arg(i), TAKEN, 1)
+    return finish_bound(8)

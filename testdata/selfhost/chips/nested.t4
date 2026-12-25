@@ -1,0 +1,37 @@
+// A handler of a high priority interrupts another handler, on a Cortex-M4.
+module nested
+
+import board
+
+var order: Int
+
+func ask(line: Int) -> Int
+uses mmio:
+    unsafe:
+        core.mmio_write_u32(0xe000e200usize, 1u32 << line as u32)
+        asm("dsb sy")
+        asm("isb sy")
+    return line
+
+@interrupt(5)
+func urgent() -> void:
+    order = order * 10 + 5
+
+@interrupt(3)
+func slow() -> void
+uses mmio:
+    order = order * 10 + 3
+    ask(5)
+    order = order * 10 + 4
+
+func main() -> Int
+uses mmio:
+    unsafe:
+        core.mmio_write_u32(0xe000e400usize, 0x80000000u32)
+        core.mmio_write_u32(0xe000e100usize, 1u32 << 3u32 | 1u32 << 5u32)
+    ask(3)
+    if order != 354:
+        return 1
+    board.put(75u8)
+    board.put(10u8)
+    return 0

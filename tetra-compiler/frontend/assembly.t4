@@ -208,3 +208,92 @@ uses io:
     template = 0
     ir.emit(ir.IMM, 0, 1)
     return 0
+
+// Instructions for the interrupts of a chip. Every one is complete, so that no operand has to
+// be assembled. The operand is 1 for a result in a0, -1 for an input in a0 and 0 for none.
+var operand: Int
+
+pub func chip_operand() -> Int:
+    return operand
+
+func exactly(t: Int, s: borrow String) -> Bool:
+    let start = lex.begin(t) + 1
+    if lex.end(t) - 1 - start != s.len:
+        return false
+    for i in 0..<s.len:
+        if host.byte_at(start + i) != s[i] as Int:
+            return false
+    return true
+
+func machine_register(t: Int, prefix: borrow String, tail: borrow String) -> Int:
+    let names = "mstatus mie     mip     mcause  mepc    mtval   mhartid misa    "
+    const numbers: [8]Int = [0x300, 0x304, 0x344, 0x342, 0x341, 0x343, 0xf14, 0x301]
+    let start = lex.begin(t) + 1
+    let size = lex.end(t) - 1 - start
+    for i in 0..<8:
+        var width = 0
+        while width < 8 && names[i * 8 + width] != 32u8:
+            width += 1
+        if size == prefix.len + width + tail.len:
+            var same = true
+            for j in 0..<size:
+                let c = host.byte_at(start + j)
+                if j < prefix.len:
+                    same = same && c == prefix[j] as Int
+                else if j < prefix.len + width:
+                    same = same && c == names[i * 8 + j - prefix.len] as Int
+                else:
+                    same = same && c == tail[j - prefix.len - width] as Int
+            if same:
+                return numbers[i]
+    return -1
+
+func thumb_instruction(t: Int) -> Int
+uses io:
+    if exactly(t, "cpsid i"):
+        return 0xb672
+    if exactly(t, "cpsie i"):
+        return 0xb662
+    if exactly(t, "wfi"):
+        return 0xbf30
+    if exactly(t, "wfe"):
+        return 0xbf20
+    if exactly(t, "sev"):
+        return 0xbf40
+    if exactly(t, "nop"):
+        return 0xbf00
+    if exactly(t, "dsb sy"):
+        return 0xf3bf8f4fu32 as Int
+    if exactly(t, "dmb sy"):
+        return 0xf3bf8f5fu32 as Int
+    if exactly(t, "isb sy"):
+        return 0xf3bf8f6fu32 as Int
+    return lex.syntax(t, "expected cpsid i, cpsie i, wfi, wfe, sev, nop, or dsb, dmb or isb sy")
+
+pub func chip_instruction(t: Int) -> Int
+uses io:
+    operand = 0
+    if lex.kind(t) != 3:
+        return lex.syntax(t, "expected a single assembly template")
+    if host.thumb():
+        return thumb_instruction(t)
+    if exactly(t, "wfi"):
+        return 0x10500073
+    if exactly(t, "nop"):
+        return 0x13
+    if exactly(t, "csrsi mstatus, 8"):
+        return 0x30046073
+    if exactly(t, "csrci mstatus, 8"):
+        return 0x30047073
+    operand = 1
+    var id = machine_register(t, "csrr a0, ", "")
+    if id >= 0:
+        return id << 20 | 0x2573
+    operand = -1
+    id = machine_register(t, "csrs ", ", a0")
+    if id >= 0 && id <= 0x344:
+        return id << 20 | 0x52073
+    id = machine_register(t, "csrc ", ", a0")
+    if id >= 0 && id <= 0x344:
+        return id << 20 | 0x53073
+    return lex.syntax(t, "expected wfi, nop, csrsi mstatus, 8 or csrr, csrs, csrc with a0")

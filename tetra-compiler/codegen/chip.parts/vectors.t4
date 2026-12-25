@@ -1,0 +1,184 @@
+// The interrupts of a 32-bit chip. The table in the flash ends after the last entry that the
+// chip can use. An entry without a handler stops the program in an endless loop.
+module codegen.chip
+
+// The registers that control the core of a Cortex-M start at 0xe000e000. A bit in the words
+// from ENABLE to ENABLE_END lets one external line interrupt the program.
+const CONTROL: Int = -536813568
+const CONTROL_SIZE: Int = 4096
+const ENABLE: Int = 256
+const ENABLE_END: Int = 320
+var handlers: [256]Int
+var last_handler: Int
+var table_at: Int
+var table_size: Int
+
+func collect_handlers() -> Int
+uses io:
+    last_handler = -1
+    for i in 0..<256:
+        handlers[i] = 0
+    for id in 1..<(sym.count() + 1):
+        if sym.kind(id) == 3 && attrs.interrupt(id):
+            let place = attrs.vector(id)
+            if place >= 0:
+                handlers[place] = id
+                if place > last_handler:
+                    last_handler = place
+    return last_handler
+
+func previous(i: Int) -> Int:
+    var at = i - 1
+    while at > 0 && ir.op(at) == 0:
+        at -= 1
+    return at
+
+// The instruction that leaves the operand below the top one of instruction i.
+func lower_operand(i: Int) -> Int:
+    let depth = stack.height(i) - 1
+    var at = previous(i)
+    while at > 0 && stack.height(at) > depth:
+        at = previous(at)
+    return previous(at)
+
+var known: Int
+
+// Whether the value that instruction i leaves is a constant. It is in `known` then.
+func constant_at(i: Int, depth: Int) -> Bool
+uses io:
+    if i < 0 || depth > 8:
+        return false
+    let tag = ir.op(i)
+    if tag == ir.IMM || tag == ir.WIDE:
+        known = ir.arg(i)
+        return true
+    if tag == ir.CAST && (ir.arg(i) == 1 || ir.arg(i) == 6):
+        return constant_at(previous(i), depth + 1)
+    if tag != ir.BINARY || !constant_at(previous(i), depth + 1):
+        return false
+    let b = known
+    if !constant_at(lower_operand(i), depth + 1):
+        return false
+    let op = ir.arg(i)
+    if lex.eq(op, "+"):
+        known += b
+    else if lex.eq(op, "-"):
+        known -= b
+    else if lex.eq(op, "*"):
+        known *= b
+    else if lex.eq(op, "<<") && b >= 0 && b < 32:
+        known = known << b
+    else if lex.eq(op, "|"):
+        known = known | b
+    else:
+        return false
+    return true
+
+// The highest entry that a write to a register of the device can put to use. A write to an
+// unknown address can enable any line, so it needs the complete table.
+func enabled_by(i: Int, everything: Int) -> Int
+uses io:
+    if !constant_at(lower_operand(i), 0):
+        nested_handlers = true
+        return everything
+    let register = known - CONTROL
+    if register < 0 || register >= CONTROL_SIZE:
+        return 3
+    // The registers of the priorities.
+    if register >= 0x400 && register < 0x500 || register >= 0xd00 && register < 0xd24:
+        nested_handlers = true
+    if register < ENABLE || register >= ENABLE_END:
+        return 15
+    if !constant_at(previous(i), 0):
+        return everything
+    var line = 31
+    while line > 0 && known >> line & 1 == 0:
+        line -= 1
+    let entry = 16 + (register - ENABLE & -4) * 8 + line
+    if entry > everything:
+        return everything
+    return entry
+
+func thumb_entries() -> Int
+uses io:
+    var everything = 127
+    if host.interrupt_lines() >= 0:
+        everything = host.interrupt_lines() + 15
+    if last_handler > 15 && last_handler > everything && host.interrupt_lines() >= 0:
+        return host.fail("the chip has fewer interrupt lines than a handler expects")
+    if last_handler > everything:
+        everything = last_handler
+    var last = 3
+    if last_handler > last:
+        last = last_handler
+    var unmasked = last_handler >= 0
+    var i = 0
+    while i < ir.pc():
+        // cpsie i
+        if ir.op(i) == ir.ASSEMBLY && ir.arg(i) == 0xb662:
+            unmasked = true
+        if ir.op(i) == ir.WRITEPTR:
+            let used = enabled_by(i, everything)
+            if used > last:
+                last = used
+        i += 1
+    if !unmasked:
+        // Without a handler nothing may interrupt the program: cpsid i.
+        table_size = 4
+        return 0
+    table_size = last + 1
+    return table_size
+
+func thumb_vectors(top: Int, masked: Bool) -> Int
+uses io:
+    table_at = bin.pos()
+    bin.word(top)
+    bin.fill_to(table_at + table_size * 4)
+    let halt = bin.pos()
+    bin.pair(0xfe, 0xe7)
+    for i in 1..<table_size:
+        bin.patch(table_at + i * 4, elf32.location(halt) | 1)
+    bin.patch(table_at + 4, elf32.location(bin.pos()) | 1)
+    if masked:
+        half(0xb672)
+    return bin.pos()
+
+func riscv_vectors() -> Int
+uses io:
+    if last_handler < 0:
+        return 0
+    table_size = 32
+    if host.interrupt_lines() >= 0:
+        table_size = 16 + host.interrupt_lines()
+        if table_size > 32 || last_handler >= table_size:
+            return host.fail("the chip has fewer interrupt lines than a handler expects")
+    bin.align(128)
+    table_at = bin.pos()
+    bin.fill_to(table_at + table_size * 4)
+    return bin.word(0x6f)
+
+// The address of the table is the operand of the first instructions of the program.
+func riscv_table_address() -> Int:
+    if last_handler < 0:
+        return 0
+    return elf32.location(table_at) | 1
+
+func finish_vectors() -> Int
+uses io:
+    if table_size == 0:
+        return 0
+    for i in 0..<table_size:
+        var target = table_at + table_size * 4
+        if handlers[i] != 0:
+            target = label_of(sym.value(handlers[i]))
+        if host.thumb():
+            if handlers[i] != 0:
+                bin.patch(table_at + i * 4, elf32.location(target) | 1)
+        else:
+            let at = table_at + i * 4
+            let n = target - at
+            if n < -1048576 || n >= 1048576:
+                return host.fail("an interrupt handler is too far from the vector table")
+            bin.patch(at, (n & 0x100000) << 11 | (n & 0x7fe) << 20 | (n & 0x800) << 9 |
+                (n & 0xff000) | 0x6f)
+    return table_size

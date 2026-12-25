@@ -1,4 +1,7 @@
-# Freestanding x86 builds
+# Freestanding builds
+
+For microcontrollers see [the guide](../guides/microcontrollers.md). The rest of this page
+describes x86.
 
 Use `--target x86_64-freestanding` for ELF64. Use `--target i386-freestanding`
 for ELF32. On the corresponding Linux target, `--freestanding` and `--no-std`

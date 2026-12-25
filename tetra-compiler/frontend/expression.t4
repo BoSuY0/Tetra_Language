@@ -342,39 +342,48 @@ uses io:
     lex.need(")")
     return arm.lower()
 
-func csr() -> Int
+// One instruction of a chip that controls its interrupts or reads a register of the machine.
+func chip_assembly() -> Int
 uses io:
     lex.need("(")
     let body = lex.take()
-    var address: Int = 0
-    if lex.eq(body, "\"csrr a0, mhartid\""):
-        address = 0xf14
-    else if lex.eq(body, "\"csrr a0, misa\""):
-        address = 0x301
-    else if lex.eq(body, "\"csrr a0, mstatus\""):
-        address = 0x300
+    let code = arm.chip_instruction(body)
+    var result: Int = 0
+    if arm.chip_operand() != 0:
+        lex.need(",")
+        let mode = lex.word()
+        lex.need("(")
+        lex.need("\"a0\"")
+        lex.need(",")
+        if arm.chip_operand() > 0:
+            if !lex.eq(mode, "out"):
+                return lex.syntax(mode, "expected out(\"a0\", name)")
+            let name = lex.ident()
+            result = sym.lookup(sym.owner(sym.current()), name)
+            if sym.kind(result) != 5 || sym.typ(result) != widths.USIZE || sym.indirect(result):
+                return lex.syntax(name, "expected a mutable usize output")
+        else:
+            if !lex.eq(mode, "in"):
+                return lex.syntax(mode, "expected in(\"a0\", value)")
+            let ty = widths.storage(parse(1))
+            if ty != 6 && ty != 8:
+                return lex.syntax(mode, "expected an unsigned machine word")
+        lex.need(")")
+    if lex.accept(","):
+        lex.need("options")
+        lex.need("(")
+        lex.need("nostack")
+        lex.need(",")
+        lex.need("volatile")
+        lex.need(")")
+    lex.need(")")
+    if host.thumb() && code >> 16 != 0:
+        ir.emit(ir.ASSEMBLY, code >> 16 & 65535, 0)
+        ir.emit(ir.ASSEMBLY, code & 65535, 0)
     else:
-        return lex.syntax(body, "expected a supported RISC-V machine CSR read")
-    lex.need(",")
-    lex.need("out")
-    lex.need("(")
-    lex.need("\"a0\"")
-    lex.need(",")
-    let name = lex.ident()
-    let id = sym.lookup(sym.owner(sym.current()), name)
-    if sym.kind(id) != 5 || sym.typ(id) != widths.USIZE || sym.indirect(id):
-        return lex.syntax(name, "expected a mutable usize output")
-    lex.need(")")
-    lex.need(",")
-    lex.need("options")
-    lex.need("(")
-    lex.need("nostack")
-    lex.need(",")
-    lex.need("volatile")
-    lex.need(")")
-    lex.need(")")
-    ir.emit(ir.ASSEMBLY, address << 20 | 0x2573, 1)
-    ir.emit(ir.SAVE, sym.value(id), 0)
+        ir.emit(ir.ASSEMBLY, code, arm.chip_operand())
+    if result != 0:
+        ir.emit(ir.SAVE, sym.value(result), 0)
     ir.emit(ir.IMM, 0, 1)
     return 0
 
@@ -384,9 +393,9 @@ uses io:
         return lex.effects(t, "assembly requires unsafe native code")
     if host.arm64():
         return arm_assembly()
-    if host.riscv() && host.bare():
-        return csr()
-    if host.riscv() || host.thumb():
+    if (host.riscv() || host.thumb()) && host.bare():
+        return chip_assembly()
+    if host.riscv():
         return lex.error(t, "unsupported target assembly")
     lex.need("(")
     let body = lex.take()
@@ -729,7 +738,7 @@ uses io:
     var id = library(source, source, "monitor_refused")
     if dynamic:
         id = witness.entry(id)
-    if host.kernel() && attrs.interrupt(id):
+    if (host.kernel() || host.small()) && attrs.interrupt(id):
         return lex.error(t, "interrupt handlers are not ordinary functions")
     let forward = awaiting == 1 && !sym.asynchronous(id) && sym.future(sym.typ(id))
     let indirect = awaiting == 1 && dynamic && !forward

@@ -1,0 +1,16 @@
+// The text goes to the debug host, so this program runs on every board.
+module hello
+
+var squares: [16]Int
+
+func main() -> Int
+uses io:
+    for i in 0..<squares.len:
+        squares[i] = i * i
+    var sum = 0
+    for square in squares:
+        sum += square
+    if sum != 1240:
+        return 1
+    print("hello from a small chip\n")
+    return 0

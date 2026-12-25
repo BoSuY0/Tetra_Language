@@ -1,0 +1,21 @@
+// One output of a chip changes its level again and again. The tests count the changes.
+module blink
+
+import board
+
+func wait(rounds: Int) -> Int:
+    var i = 0
+    while i < rounds:
+        unsafe:
+            core.cpu_relax()
+        i += 1
+    return i
+
+func main() -> Int
+uses mmio:
+    var level = 0u32
+    while true:
+        board.lamp(level)
+        level = level ^ 1u32
+        wait(1000)
+    return 0

@@ -1,0 +1,41 @@
+// The timer of the virtual RISC-V board.
+module clock
+
+var beats: Int
+var pace: u32
+
+// The timer has 64 bits. A short program only needs the low half.
+func again() -> Int
+uses mmio:
+    unsafe:
+        core.mmio_write_u32(0x2004004usize, 0u32)
+        core.mmio_write_u32(0x2004000usize, core.mmio_read_u32(0x200bff8usize) + pace)
+    return 0
+
+@interrupt("timer")
+func beat() -> void
+uses mmio:
+    again()
+    beats += 1
+
+pub func start(period: u32) -> Int
+uses mmio:
+    pace = period
+    again()
+    unsafe:
+        asm("csrs mie, a0", in("a0", 128u32))
+        asm("csrsi mstatus, 8")
+    return 0
+
+pub func stop() -> Int:
+    unsafe:
+        asm("csrc mie, a0", in("a0", 128u32))
+    return 0
+
+pub func rest() -> Int:
+    unsafe:
+        asm("wfi")
+    return 0
+
+pub func count() -> Int:
+    return beats

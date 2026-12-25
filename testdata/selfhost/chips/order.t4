@@ -1,0 +1,83 @@
+// Values that change their places: arguments beyond the registers, exchanges, large frames.
+module order
+
+import board
+
+struct Pair:
+    left: Int
+    right: Int
+
+func digits(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int, j: Int) -> Int:
+    return ((((((((a * 7 + b) * 7 + c) * 7 + d) * 7 + e) * 7 + f) * 7 + g) * 7 + h) * 7 + i) * 7 + j
+
+func turned(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int, j: Int) -> Int:
+    return digits(j, i, h, g, f, e, d, c, b, a)
+
+func shifted(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int, j: Int) -> Int:
+    return digits(b, c, d, e, f, g, h, i, j, a) - turned(a, b, c, d, e, f, g, h, i, j)
+
+func second(a: Int, b: Int, c: Int) -> Int:
+    return a * 100 + b * 10 + c
+
+// The exchange of arguments in registers has a cycle.
+func cycle(a: Int, b: Int, c: Int) -> Int:
+    return second(b, c, a) * 1000 + second(c, a, b)
+
+func swap(pair: Pair) -> Pair:
+    return Pair(left: pair.right, right: pair.left)
+
+@recursion(6)
+func total(n: Int) -> Int:
+    if n == 0:
+        return 0
+    return n + total(n - 1)
+
+// More live values than registers.
+func crowd(seed: Int) -> Int:
+    let a = seed + 1
+    let b = a * 2
+    let c = b + a
+    let d = c * 2
+    let e = d + b
+    let f = e * 2
+    let g = f + c
+    let h = g * 2
+    let i = h + d
+    let j = i * 2
+    let k = j + e
+    let l = total(5)
+    return a + b * c - d + e * f - g + h * i - j + k + l
+
+// Places far from the stack pointer.
+func far(seed: Int) -> Int
+uses alloc, islands, mem:
+    var result = 0
+    island(5200) as large:
+        var words: []i32 = core.island_make_i32(large, 1200)
+        var small: []u8 = core.island_make_u8(large, 200)
+        for n in 0..<words.len:
+            words[n] = n * seed
+        for n in 0..<small.len:
+            small[n] = n as u8
+        for n in 0..<words.len:
+            result += words[n] % 1000 + small[n % 200] as Int
+    return result
+
+func main() -> Int
+uses alloc, islands, mem, mmio:
+    if digits(1, 2, 3, 4, 5, 6, 0, 1, 2, 3) != 54922941:
+        return 1
+    if shifted(1, 2, 3, 4, 5, 6, 0, 1, 2, 3) != -31543008:
+        return 2
+    if cycle(1, 2, 3) != 231312:
+        return 3
+    let pair = swap(swap(swap(Pair(left: 4, right: 9))))
+    if pair.left != 9 || pair.right != 4:
+        return 4
+    if total(5) != 15 || crowd(2) != 16221:
+        return 5
+    if far(3) != 678600:
+        return 6
+    board.put(75u8)
+    board.put(10u8)
+    return 0

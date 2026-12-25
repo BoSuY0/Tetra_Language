@@ -72,6 +72,7 @@ uses io:
         flags.declare("bundle-toolchain")
         flags.declare("code-model: kernel-return-thunk no-red-zone no-pie no-sse soft-float")
         flags.declare("freestanding no-std semihosting nostdlib linker-script:")
+        flags.declare("flash: ram: interrupts:")
         flags.declare("topology: node: port*")
         flags.declare("shader-entry: shader-pixel-format: shader-memory-limit:")
         flags.declare("shader-gpu shader-simd shader-compute")

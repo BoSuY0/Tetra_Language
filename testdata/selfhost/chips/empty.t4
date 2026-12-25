@@ -1,0 +1,4 @@
+module empty
+
+func main() -> Int:
+    return 0

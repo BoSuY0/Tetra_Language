@@ -276,7 +276,7 @@ pub func stride(ty: Int) -> Int:
         return 2
     if inline_items(ty):
         return words(item(ty), 0) * 8 + 8
-    return 8
+    return cell()
 
 // A slice of plain records keeps its elements in one block. Each element has
 // a word that says whether it is set, and then its fields. Only the compiler
@@ -424,6 +424,15 @@ pub func same_abi(a: Int, b: Int) -> Bool:
 pub func overlay(id: Int) -> Bool:
     return kind(id) == 6 && margin(id) == UNION
 
+// A chip keeps each logical value in four bytes, and every other target in eight.
+pub func cell() -> Int:
+    if host.small():
+        return 4
+    return 8
+
+func overlay_words(id: Int) -> Int:
+    return (values[id] + cell() - 1) / cell()
+
 func layout(id: Int, fields: Int, depth0: Int) -> Int
 uses io:
     if overlay(id):
@@ -431,7 +440,7 @@ uses io:
             return 0
         if values[id] <= 0 || values[id] > 1048576:
             return lex.error(token(id), "invalid union storage size")
-        return (values[id] + 7) / 8
+        return overlay_words(id)
     if depth0 > 32:
         return lex.error(token(id), "recursive record layout")
     if fixed(id + 32):
@@ -461,7 +470,7 @@ func words(ty: Int, depth: Int) -> Int:
         return 1
     let id = ty - 32
     if overlay(id):
-        return (values[id] + 7) / 8
+        return overlay_words(id)
     if fixed(ty):
         return size(id) * words(argtype(id, 0), depth + 1)
     var total = 0
@@ -1788,7 +1797,7 @@ uses io:
     lex.declaration(t, kind(id))
     if at == 0:
         frame += 8
-        values[id] = -frame
+        values[id] = note_place(-frame, 8)
     else:
         values[id] = at
     if host.debug():
@@ -1811,7 +1820,7 @@ uses io:
     if bytes < 0 || bytes > 1048576 - frame:
         return lex.error(ids[active], "stack arena limit")
     frame += bytes + 7 & -8
-    return -frame
+    return note_place(-frame, bytes + 7 & -8)
 
 var exit_cell: Int
 var exit_bytes: Int
@@ -1885,6 +1894,7 @@ uses io:
     frame = 0
     exit_cell = 0
     active = id
+    forget_places(id)
     if host.debug():
         widths.local_enter(id)
     let base = parameter_base(id)

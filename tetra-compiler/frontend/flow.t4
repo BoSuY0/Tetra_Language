@@ -1918,7 +1918,9 @@ uses io:
     var id: Int = 1
     while id <= sym.count():
         let exported = host.native_object() && attrs.exported(id).len != 0
-        if sym.kind(id) == 3 && (sym.owner(id) == 1 || exported) && !host.testing():
+        // The hardware calls the interrupt handlers of every module of a program for a chip.
+        let handler = host.small() && attrs.interrupt(id)
+        if sym.kind(id) == 3 && (sym.owner(id) == 1 || exported || handler) && !host.testing():
             ir.request(id)
         id += 1
     var declaration: Int = 1

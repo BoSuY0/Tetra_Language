@@ -1,0 +1,17 @@
+// A lamp and the serial port of the MPS2 board with a Cortex-M4.
+module board
+
+pub func lamp(level: u32) -> Int
+uses mmio:
+    unsafe:
+        core.mmio_write_u32(0x40028000usize, level)
+    return 0
+
+pub func put(byte: u8) -> Int
+uses mmio:
+    unsafe:
+        core.mmio_write_u32(0x40004008usize, 1u32)
+        while core.mmio_read_u32(0x40004004usize) & 1u32 != 0u32:
+            core.cpu_relax()
+        core.mmio_write_u32(0x40004000usize, byte as u32)
+    return 0

@@ -1,0 +1,119 @@
+# The flash, the variables and the stack that the compiler promises for a chip. The emulator
+# starts with a pattern in the whole stack and saves it after the program. The first changed
+# byte shows how much the program has used. The text of a program ends with a line break, and a
+# program without a text gets half a second. The RISC-V board has memory below the stack too: a
+# pattern there makes the number negative when a program uses more than the compiler promises.
+( tools
+: watch.sh
++ # watch.sh LINES BUILD-LOG BASE EMULATOR...: print the unused bytes, then the text of the program.
++ export PATH=/usr/bin
++ lines=$1 log=$2 base=$3
++ shift 3
++ stack=$(sed -n 's/^RAM: .*stack \([0-9]*\))$/\1/p' "$log")
++ [ -n "$stack" ] || exit 1
++ below=0
++ [ "$base" = 0x82000000 ] && below=64
++ base=$((base - below)) size=$((stack + below))
++ head -c "$size" /dev/zero | tr '\0' U >pattern
++ rm -f saved text
++ (
++   sleep 0.2
++   for _ in $(seq 40); do
++     [ "$lines" != 0 ] && [ "$(wc -l <text)" = "$lines" ] && break
++     if [ "$lines" = 0 ]; then
++       echo "pmemsave $base $size \"saved\""
++       sleep 0.1
++       ! cmp -s pattern saved && sleep 0.3 && break
++     fi
++     sleep 0.1
++   done
++   echo "pmemsave $base $size \"saved\""
++   echo quit
++ ) | "$@" -nodefaults -display none -serial file:text -monitor stdio -kernel image \
++   -device "loader,file=pattern,addr=$base,force-raw=on" >monitor 2>&1 || exit 1
++ [ "$(stat -c %s saved)" = "$size" ] || exit 1
++ first=$(cmp pattern saved | sed -n 's/.*differ: [a-z]* \([0-9]*\),.*/\1/p')
++ echo "unused $((${first:-$size + 1} - 1 - below))"
++ cat text
+)
+( build TARGET ARCH NAME FLAGS
+$ tetra build --target {TARGET}-freestanding @/testdata/selfhost/chips/{NAME}.t4 \
+  -I @/testdata/selfhost/chips/{ARCH} -o image {FLAGS}
+)
+( used ARM RISCV LINES NAME TEXT
+. build thumbv7em arm {NAME}
+o log
+$ /usr/bin/bash watch.sh {LINES} log 0x20000000 /usr/bin/qemu-system-aarch64 -M mps2-an386
+" unused {ARM}\n{TEXT}
+. build riscv32 riscv {NAME}
+o log
+$ /usr/bin/bash watch.sh {LINES} log 0x82000000 /usr/bin/qemu-system-riscv32 -M virt -bios none
+" unused {RISCV}\n{TEXT}
+)
+= the stack of programs without interrupts is exact
+. tools
+. used 0 0 0 blink
+. used 0 0 1 counters GBCDEF\n
+. used 0 0 1 machine COCOChhhCOOCfff4\n
+= a program that needs no RAM
+. tools
+. build thumbv7em arm empty
+^ RAM: 0 bytes \(variables 0, stack 0\)
+. build riscv32 riscv empty
+o log
+$ /usr/bin/bash watch.sh 0 log 0x82000000 /usr/bin/qemu-system-riscv32 -M virt -bios none
+" unused 0\n
+= recursion with a limit that is one call too high, and function values
+. tools
+. build thumbv7em arm calls
+o log
+$ /usr/bin/bash watch.sh 1 log 0x20000000 /usr/bin/qemu-system-aarch64 -M mps2-an386
+^ ^unused (8|12)\nK\n$
+. build riscv32 riscv calls
+o log
+$ /usr/bin/bash watch.sh 1 log 0x82000000 /usr/bin/qemu-system-riscv32 -M virt -bios none
+^ ^unused (8|12)\nK\n$
+= a sensor node with commands
+. tools
+. build thumbv7em arm node
+o log
+$ /usr/bin/bash watch.sh 16 log 0x20000000 /usr/bin/qemu-system-aarch64 -M mps2-an386
+^ ^unused [0-9]+\ntemp 1122 at 2\n(.+\n){14}error 59197 at 23\n$
+. build riscv32 riscv node
+o log
+$ /usr/bin/bash watch.sh 16 log 0x82000000 /usr/bin/qemu-system-riscv32 -M virt -bios none
+^ ^unused [0-9]+\ntemp 1122 at 2\n(.+\n){14}error 59197 at 23\n$
+= values take four bytes, and unused variables and constants take no RAM
+. build thumbv7em arm places
+^ RAM: [0-9]+ bytes \(variables 92, stack [0-9]+\)
+= the bound of a program with an interrupt
+. tools
+. build thumbv7em arm sensor
+o log
+$ /usr/bin/bash watch.sh 1 log 0x20000000 /usr/bin/qemu-system-aarch64 -M mps2-an386
+^ ^unused [0-9]+\n0593\n$
+. build riscv32 riscv sensor
+o log
+$ /usr/bin/bash watch.sh 1 log 0x82000000 /usr/bin/qemu-system-riscv32 -M virt -bios none
+^ ^unused [0-9]+\n0593\n$
+= a handler that interrupts another handler
+. tools
+. build thumbv7em arm nested
+o log
+$ /usr/bin/bash watch.sh 1 log 0x20000000 /usr/bin/qemu-system-aarch64 -M mps2-an386
+^ ^unused [0-9]+\nK\n$
+= a stack without a limit
+$ tetra build --target thumbv7em-freestanding @/testdata/selfhost/recursive.t4 --semihosting \
+  -o image
+^ RAM: 0 bytes of variables, and a stack without a limit: fib calls itself\n$
+$ tetra build --target thumbv7em-freestanding @/testdata/selfhost/recursive.t4 --semihosting \
+  -o small --ram=8K
+? 1
+! recursive.t4:3:6: 'fib': calls itself without a limit;
+! state the most nested calls with @recursion(N)
+x small
+= a stack that does not fit
+. build thumbv7em arm calls --ram=16
+? 1
+! bytes of variables and 
+! bytes of RAM, the chip has 16

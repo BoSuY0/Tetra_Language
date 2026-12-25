@@ -1,0 +1,498 @@
+// The parameters and the local values of a function. A value whose address nobody takes gets a
+// register if one is free for its whole life. The others have a word in the frame, and two of
+// them share it if they never live at the same time.
+module codegen.chip
+
+const MOST_CELLS: Int = 135300
+const ADDRESSED: Int = 1
+const BUFFERED: Int = 2
+const READ: Int = 4
+var parameters: Int
+var cells: Int
+var cell_owner: ptr
+var cell_flags: ptr
+var cell_uses: ptr
+var cell_bit: ptr
+// The register plus one, and the offset inside of the memory of the local values plus one.
+var cell_reg: ptr
+var cell_home: ptr
+var tracked: ptr
+var tracked_count: Int
+// The values that live together with a tracked one, as two halves.
+var conflicts: ptr
+// The values that a function call must leave alone.
+var crossing: u64
+var live_low: ptr
+var live_high: ptr
+var home_bytes: Int
+var function_end: Int
+// The function calls others, and the most arguments that lie in the frame for them.
+var calls: Bool
+var outgoing: Int
+// How often control comes to an instruction by a jump.
+var arrivals: ptr
+
+func prepare_columns() -> Int
+uses io:
+    cell_owner = columns.reserve(MOST_CELLS)
+    cell_flags = columns.reserve(MOST_CELLS)
+    cell_uses = columns.reserve(MOST_CELLS)
+    cell_bit = columns.reserve(MOST_CELLS)
+    cell_reg = columns.reserve(MOST_CELLS)
+    cell_home = columns.reserve(MOST_CELLS)
+    kinds = columns.reserve(65536)
+    values = columns.reserve(65536)
+    offsets = columns.reserve(65536)
+    sizes = columns.reserve(65536)
+    tracked = columns.reserve(64)
+    conflicts = columns.reserve(128)
+    literal_value = columns.reserve(256)
+    let count = ir.pc() + 1
+    live_low = columns.reserve(count)
+    live_high = columns.reserve(count)
+    arrivals = columns.reserve(count)
+    labels = columns.reserve(count)
+    reaches = columns.reserve(count * 3)
+    notes = columns.reserve((sym.count() + 1) * NOTES)
+    for i in 0..<ir.pc():
+        shorten(i)
+    for i in 0..<ir.pc():
+        count_arrivals(i)
+    return count
+
+// The frontend gives the last parameter the offset 16 and the first local value -8.
+func cell_of(offset: Int) -> Int:
+    if offset > 0:
+        return parameters + 1 - offset / 8
+    return parameters - 1 - offset / 8
+
+func register_arguments() -> Int:
+    if host.thumb():
+        return 4
+    return 8
+
+func first_argument() -> Int:
+    if host.thumb():
+        return 0
+    return 10
+
+// The next instruction, if control reaches it only from this one. Else -1.
+func following(i: Int) -> Int
+uses io:
+    var next = i + 1
+    while next < function_end:
+        if columns.read(arrivals, next) != 0:
+            return -1
+        if ir.op(next) != 0:
+            return next
+        next += 1
+    return -1
+
+// Send a jump to the place where control ends after other jumps and tests of constants.
+func shorten(i: Int) -> Int
+uses io:
+    let tag = ir.op(i)
+    if tag != ir.JUMP && tag != ir.TRUE && tag != ir.FALSE:
+        return i
+    for step in 0..<100:
+        let at = ir.arg(i)
+        if at >= ir.pc():
+            break
+        var tested = at + 1
+        while tested < ir.pc() && ir.op(tested) == 0:
+            tested += 1
+        if ir.op(at) == 0:
+            ir.patch(i, at + 1)
+        else if ir.op(at) == ir.JUMP && !threaded(at) && ir.arg(at) != at:
+            ir.patch(i, ir.arg(at))
+        else if ir.op(at) == ir.IMM && condition(tested):
+            if (ir.arg(at) != 0) == (ir.op(tested) == ir.TRUE):
+                ir.patch(i, ir.arg(tested))
+            else:
+                ir.patch(i, tested + 1)
+        else:
+            break
+    return i
+
+// A jump to a test of the value that it brings. It can do the test itself.
+func threaded(i: Int) -> Bool
+uses io:
+    if ir.op(i) != ir.JUMP || stack.height(i) == 0:
+        return false
+    return condition(ir.arg(i))
+
+func condition(i: Int) -> Bool:
+    return i < ir.pc() && (ir.op(i) == ir.TRUE || ir.op(i) == ir.FALSE)
+
+func arrive(at: Int) -> Int
+uses io:
+    return columns.write(arrivals, at, columns.read(arrivals, at) + 1)
+
+func count_arrivals(i: Int) -> Int
+uses io:
+    let tag = ir.op(i)
+    if tag != ir.JUMP && tag != ir.TRUE && tag != ir.FALSE:
+        return 0
+    if threaded(i):
+        arrive(ir.arg(i) + 1)
+        return arrive(ir.arg(ir.arg(i)))
+    return arrive(ir.arg(i))
+
+func memory_object(offset: Int, flag: Int, bytes: Int) -> Int
+uses io:
+    let at = columns.read(cell_owner, cell_of(offset))
+    columns.write(cell_flags, at, columns.read(cell_flags, at) | flag)
+    if columns.read(cell_home, at) == 0:
+        columns.write(cell_home, at, home_bytes + 1)
+        home_bytes += bytes
+    return at
+
+func object_bytes(offset: Int) -> Int
+uses io:
+    let at = columns.read(cell_owner, cell_of(offset))
+    return columns.read(cell_uses, at)
+
+// Read the frame of the function: which places are values and which ones are objects.
+func survey(id: Int, start: Int) -> Int
+uses io:
+    parameters = arguments(id)
+    cells = parameters + (ir.arg(start) + 7 >> 3)
+    for at in 0..<(cells + 1):
+        columns.write(cell_owner, at, at)
+        columns.write(cell_flags, at, 0)
+        columns.write(cell_uses, at, 1)
+        columns.write(cell_bit, at, -1)
+        columns.write(cell_reg, at, 0)
+        columns.write(cell_home, at, 0)
+    var place = sym.newest_place(id)
+    while place != 0:
+        let owner0 = cell_of(sym.place_start(place))
+        let words = sym.place_size(place) >> 3
+        for i in 0..<words:
+            columns.write(cell_owner, owner0 - i, owner0)
+        columns.write(cell_uses, owner0, words)
+        place = sym.earlier_place(place)
+    home_bytes = 0
+    calls = false
+    outgoing = 0
+    for i in start..<function_end:
+        let tag = ir.op(i)
+        if tag == ir.BUFFER:
+            memory_object(ir.arg(i), ADDRESSED | BUFFERED, 8 + (ir.aux(i) + 3 & -4))
+        if tag == ir.REF || tag == ir.RECORD || tag == ir.COPY:
+            let owner0 = columns.read(cell_owner, cell_of(ir.arg(i)))
+            let flags0 = columns.read(cell_flags, owner0)
+            if flags0 & BUFFERED == 0:
+                memory_object(ir.arg(i), ADDRESSED, object_bytes(ir.arg(i)) * 4)
+        if tag == ir.CALL || tag == ir.DYNAMIC || ir.output(tag):
+            calls = true
+        if tag == ir.CALL || tag == ir.DYNAMIC:
+            outgoing = greater(outgoing, ir.aux(i) - register_arguments())
+    count_uses(start)
+    return cells
+
+func addressed(at: Int) -> Bool
+uses io:
+    return columns.read(cell_flags, columns.read(cell_owner, at)) & ADDRESSED != 0
+
+// Find the values with the most uses. A value that nobody reads needs no place at all.
+func count_uses(start: Int) -> Int
+uses io:
+    for at in 0..<(cells + 1):
+        columns.write(cell_uses, at, 0)
+    for i in start..<function_end:
+        let tag = ir.op(i)
+        var at = -1
+        if tag == ir.RET && ir.arg(i) > 0:
+            at = parameters - 1
+        if tag == ir.LOCAL || tag == ir.SAVE || tag == ir.INC:
+            at = cell_of(ir.arg(i))
+        if at >= 0 && !addressed(at):
+            columns.write(cell_uses, at, columns.read(cell_uses, at) + 1)
+            if tag != ir.SAVE:
+                columns.write(cell_flags, at, READ)
+    for at in 0..<cells:
+        if columns.read(cell_flags, at) & (READ | ADDRESSED) == 0:
+            columns.write(cell_uses, at, 0)
+    tracked_count = 0
+    for at in 0..<cells:
+        if columns.read(cell_uses, at) > 0:
+            track(at)
+    for bit in 0..<tracked_count:
+        columns.write(cell_bit, columns.read(tracked, bit), bit)
+        set_conflicts(bit, 0u64)
+    return tracked_count
+
+// Keep the list in the order of the uses.
+func track(at: Int) -> Int
+uses io:
+    let uses0 = columns.read(cell_uses, at)
+    if tracked_count == 64 && columns.read(cell_uses, columns.read(tracked, 63)) >= uses0:
+        return 0
+    if tracked_count < 64:
+        tracked_count += 1
+    var i = tracked_count - 1
+    while i > 0 && columns.read(cell_uses, columns.read(tracked, i - 1)) < uses0:
+        columns.write(tracked, i, columns.read(tracked, i - 1))
+        i -= 1
+    columns.write(tracked, i, at)
+    return i
+
+func conflicts_of(bit: Int) -> u64
+uses io:
+    let low = columns.read(conflicts, bit * 2) as u32 as u64
+    return columns.read(conflicts, bit * 2 + 1) as u32 as u64 << 32u64 | low
+
+func set_conflicts(bit: Int, all: u64) -> Int
+uses io:
+    columns.write(conflicts, bit * 2, all as u32 as Int)
+    return columns.write(conflicts, bit * 2 + 1, (all >> 32u64) as u32 as Int)
+
+func bit_of(at: Int) -> u64
+uses io:
+    let bit = columns.read(cell_bit, at)
+    if bit < 0:
+        return 0u64
+    return 1u64 << bit as u64
+
+func live_at(i: Int) -> u64
+uses io:
+    let low = columns.read(live_low, i) as u32 as u64
+    return columns.read(live_high, i) as u32 as u64 << 32u64 | low
+
+// One walk against the direction of the program. `note` also writes down which values are
+// alive while another one changes.
+func walk(start: Int, note: Bool) -> Bool
+uses io:
+    var different = false
+    var live = 0u64
+    var i = function_end - 1
+    while i >= start:
+        let tag = ir.op(i)
+        if tag == ir.RET:
+            live = 0u64
+            if ir.arg(i) > 0:
+                live = bit_of(parameters - 1)
+        else if threaded(i):
+            live = live_at(ir.arg(i) + 1) | live_at(ir.arg(ir.arg(i)))
+        else if tag == ir.JUMP:
+            live = live_at(ir.arg(i))
+        else if tag == ir.TRUE || tag == ir.FALSE:
+            live = live | live_at(ir.arg(i))
+        else if tag == ir.SAVE || tag == ir.INC:
+            let mine = bit_of(cell_of(ir.arg(i)))
+            if note && mine != 0u64:
+                conflict(columns.read(cell_bit, cell_of(ir.arg(i))), live & ~mine)
+            if tag == ir.SAVE:
+                live = live & ~mine
+            else:
+                live = live | mine
+        else if tag == ir.LOCAL:
+            live = live | bit_of(cell_of(ir.arg(i)))
+        else if tag == ir.CALL || tag == ir.DYNAMIC || ir.output(tag):
+            crossing = crossing | live
+        if columns.read(arrivals, i) != 0 && live != live_at(i):
+            columns.write(live_low, i, live as u32 as Int)
+            columns.write(live_high, i, (live >> 32u64) as u32 as Int)
+            different = true
+        i -= 1
+    // All parameters arrive together.
+    if note:
+        for at in 0..<parameters:
+            if bit_of(at) & live != 0u64:
+                conflict(columns.read(cell_bit, at), live & ~bit_of(at))
+        columns.write(live_low, start, live as u32 as Int)
+        columns.write(live_high, start, (live >> 32u64) as u32 as Int)
+    return different
+
+func conflict(bit: Int, others: u64) -> Int
+uses io:
+    set_conflicts(bit, conflicts_of(bit) | others)
+    for other in 0..<tracked_count:
+        if others >> other as u64 & 1u64 != 0u64:
+            set_conflicts(other, conflicts_of(other) | 1u64 << bit as u64)
+    return bit
+
+// Whether the register already has a value that lives together with this one.
+func occupied(bit: Int, r: Int) -> Bool
+uses io:
+    for other in 0..<tracked_count:
+        if conflicts_of(bit) >> other as u64 & 1u64 != 0u64 &&
+           columns.read(cell_reg, columns.read(tracked, other)) == r + 1:
+            return true
+    return false
+
+// The registers for local values, in the order of their cost: -1 ends the list.
+func cell_candidate(n: Int, crosses: Bool) -> Int:
+    if host.thumb():
+        if !crosses:
+            if n < 2:
+                return 3 - n
+            if n < 6:
+                return n + 2
+            return -1
+        if n < 4:
+            return n + 4
+        return -1
+    var at = n
+    if !crosses:
+        if at < 4:
+            return 17 - at
+        at -= 4
+    if at < 2:
+        return 8 + at
+    if at < 12:
+        return 16 + at
+    return -1
+
+func assign_registers() -> Int
+uses io:
+    for bit in 0..<tracked_count:
+        let at = columns.read(tracked, bit)
+        let crosses = bit_of(at) & crossing != 0u64
+        // A parameter stays where it is if no call changes it and enough registers are left.
+        if !crosses && at < parameters && at < register_arguments() &&
+           kept_arrivals() < register_arguments() / 2 && enough_left(arrival(at)):
+            columns.write(cell_reg, at, arrival(at) + 1)
+            continue
+        var n = 0
+        while cell_candidate(n, crosses) >= 0:
+            let r = cell_candidate(n, crosses)
+            n += 1
+            // Another parameter can still be in this register.
+            let used = r - first_argument() < parameters && !saved_register(r)
+            if used || occupied(bit, r) || uses_variables && r == variables_register():
+                continue
+            if host.riscv() && saved_register(r) && columns.read(cell_uses, at) < 3 &&
+               !already_used(r):
+                continue
+            if !enough_left(r) || !saved_register(r) && kept_arrivals() >= register_arguments() / 2:
+                continue
+            columns.write(cell_reg, at, r + 1)
+            break
+    return tracked_count
+
+func arrival(at: Int) -> Int:
+    return first_argument() + at
+
+func saved_register(r: Int) -> Bool:
+    if host.thumb():
+        return r >= 4 && r < 8
+    return r == 8 || r == 9 || r >= 18 && r < 28
+
+func already_used(r: Int) -> Bool
+uses io:
+    if uses_variables && r == variables_register():
+        return true
+    for bit in 0..<tracked_count:
+        if columns.read(cell_reg, columns.read(tracked, bit)) == r + 1:
+            return true
+    return false
+
+// A Cortex-M has eight short registers. Most operations need three of them, and a few need four.
+func enough_left(r: Int) -> Bool
+uses io:
+    if host.riscv() || already_used(r):
+        return true
+    var count = state(function, ROOMY)
+    for other in 0..<8:
+        if already_used(other):
+            count += 1
+    return count < 5
+
+// The number of argument registers that local values have now.
+func kept_arrivals() -> Int
+uses io:
+    var count = 0
+    for r in first_argument()..<32:
+        if !saved_register(r) && already_used(r):
+            count += 1
+    return count
+
+// Words in the frame for the values without a register. A value of the caller stays there.
+func assign_homes() -> Int
+uses io:
+    for bit in 0..<tracked_count:
+        let at = columns.read(tracked, bit)
+        if columns.read(cell_reg, at) != 0 || at < parameters && at >= register_arguments():
+            continue
+        var home = home_bytes
+        for other in 0..<bit:
+            let there = columns.read(cell_home, columns.read(tracked, other))
+            if there != 0 && home_free(bit, there):
+                home = there - 1
+                break
+        columns.write(cell_home, at, home + 1)
+        if home == home_bytes:
+            home_bytes += 4
+    for at in 0..<cells:
+        let homeless = columns.read(cell_reg, at) == 0 && columns.read(cell_home, at) == 0
+        if columns.read(cell_uses, at) > 0 && homeless &&
+           !(at < parameters && at >= register_arguments()):
+            columns.write(cell_home, at, home_bytes + 1)
+            home_bytes += 4
+    return home_bytes
+
+func home_free(bit: Int, home: Int) -> Bool
+uses io:
+    for other in 0..<tracked_count:
+        if conflicts_of(bit) >> other as u64 & 1u64 != 0u64 &&
+           columns.read(cell_home, columns.read(tracked, other)) == home:
+            return false
+    return true
+
+func allocate_cells(id: Int, start: Int) -> Int
+uses io:
+    survey(id, start)
+    for i in start..<function_end:
+        columns.write(live_low, i, 0)
+        columns.write(live_high, i, 0)
+    crossing = 0u64
+    var more = true
+    while more:
+        more = walk(start, false)
+    walk(start, true)
+    assign_registers()
+    return assign_homes()
+
+func saved_bytes() -> Int
+uses io:
+    var bytes = 0
+    for r in 0..<32:
+        if must_save(r):
+            bytes += 4
+    if links_back():
+        bytes += 4
+    return bytes
+
+// The frame has the arguments for other functions, then waiting operands, then local values.
+func frame_bytes() -> Int
+uses io:
+    return (greater(0, outgoing) + state(function, SPILLS)) * 4 + home_bytes
+
+func spill_place(at: Int) -> Int
+uses io:
+    return (greater(0, outgoing) + at) * 4
+
+func cell_place(at: Int) -> Int
+uses io:
+    if at < parameters && at >= register_arguments() && !addressed(at):
+        return frame_bytes() + saved_bytes() + (at - register_arguments()) * 4
+    if columns.read(cell_home, at) == 0:
+        return host.fail("a local value has no place")
+    let first = (greater(0, outgoing) + state(function, SPILLS)) * 4
+    return first + columns.read(cell_home, at) - 1
+
+// The offset of a place of the frontend from the stack pointer.
+func object_place(offset: Int) -> Int
+uses io:
+    let at = cell_of(offset)
+    let owner0 = columns.read(cell_owner, at)
+    if at < parameters && at >= register_arguments():
+        return frame_bytes() + saved_bytes() + (at - register_arguments()) * 4
+    let inside0 = (owner0 - at) * 8
+    let start = cell_place(owner0)
+    if columns.read(cell_flags, owner0) & BUFFERED != 0:
+        if inside0 >= 16:
+            return start + inside0 - 8
+    return start + inside0 / 2

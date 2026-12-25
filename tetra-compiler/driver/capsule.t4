@@ -28,6 +28,7 @@ pub const DEP: Int = 10
 pub const ARTIFACT: Int = 11
 pub const SERVICE: Int = 12
 pub const NATIVE: Int = 13
+pub const CHIP: Int = 14
 
 var rows: ptr
 var heads: ptr
@@ -208,6 +209,8 @@ uses io:
         return SERVICE
     if str.is(name, "native") || str.is(name, "[native]"):
         return NATIVE
+    if str.is(name, "chip"):
+        return CHIP
     return 0
 
 func symbol(name: Int) -> Bool
@@ -324,6 +327,10 @@ uses io:
         return artifact(doc, a, b, c)
     else if kind == SERVICE && n == 3:
         return service(doc, a, b, c)
+    else if kind == CHIP && n == 2:
+        if !str.is(a, "flash") && !str.is(a, "ram") && !str.is(a, "interrupts"):
+            return line.fail("a chip has flash, ram and interrupts")
+        return insert(doc, kind, a, b, 0)
     else if kind == NATIVE && n >= 2:
         native_fields[doc] = true
         return native(doc, index)
