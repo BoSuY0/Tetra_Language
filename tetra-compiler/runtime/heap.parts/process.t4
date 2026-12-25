@@ -23,7 +23,6 @@ const STRIDE: Int = COUNT * 8
 
 var root: usize
 var phase: Int
-var lifecycle: usize
 var main_tls: usize
 var process_pair: [2]usize
 var attached: [1]usize
@@ -86,8 +85,7 @@ uses io:
 
 func valid_process() -> Bool
 uses mem:
-    return phase == 3 && lifecycle != 0usize && load(lifecycle, 0) == 65539usize &&
-        root != 0usize && load(root, 0) == pair(2, 16384) &&
+    return phase == 3 && root != 0usize && load(root, 0) == pair(2, 16384) &&
         load(root, 8) as u32 == 2u32 && load(root, EPOCH) == 1usize &&
         load(root, HANDLE) == pair(1, 1) && load(root, AUTHORITY) == pair(1, 1) &&
         load(root, RECORD) == pair(2, 1) && load(root, RECORD + 8) == pair(1, 1) &&
@@ -99,34 +97,35 @@ uses io, mem:
         return 6usize
     if phase >= 4:
         return 7usize
-    if !valid_process() || !same_digest(root + 24usize, lifecycle + PROFILE + 48usize) ||
-       !same_digest(root + (RECORD + 32) as usize, root + 24usize):
+    if !valid_process() || !same_digest(root + (RECORD + 32) as usize, root + 24usize):
         fatal()
     return 0usize
 
-func control_word(state: Int) -> usize:
-    if state == 0:
-        return 0usize
-    var writer = 0
-    if state == 1 || state >= 4 && state <= 6 || state == 9 || state == 10:
-        writer = 1
-    if state == 2 || state == 7 || state == 8:
-        writer = 2
-    if state == 11:
-        writer = 3
-    return (65536 + writer * 256 + state) as usize
-
+// The phases are 0 before the start, 2 during it, 3 for a running program, 4 after the end
+// and 13 after a failed start. The native fast path compares with 3.
 func transition(before: Int, after: Int) -> Int
-uses io, mem:
-    if phase != before || lifecycle == 0usize:
-        return fatal()
-    let expected = control_word(before)
-    let desired = control_word(after)
-    let actual = core.heap_cas(lifecycle, expected as i64, desired as i64)
-    if actual as usize != expected:
+uses io:
+    if phase != before:
         return fatal()
     phase = after
     return after
+
+func put_digest(at: usize, a: u64, b: u64, c: u64, d: u64) -> Int
+uses mem:
+    put(at, 0, a as usize)
+    put(at, 8, b as usize)
+    put(at, 16, c as usize)
+    return put(at, 24, d as usize)
+
+// The digest of the provider contract in memory_symbols.t4, for snapshots and authority
+// records, and the digest of the layout of a domain slot.
+func bind_contract() -> Int
+uses mem:
+    put_digest(root + 24usize, 0xc01e718b10e18a02u64, 0xab1cce2b818802feu64,
+        0x44ae790e188b028au64, 0x3d514743e5e02541u64)
+    copy_digest(root + 24usize, root + (RECORD + 32) as usize)
+    return put_digest(root + 11976usize, 0xda052ec501d55c5u64, 0x50e42593a66150c6u64,
+        0x81bd66bd1879b1d9u64, 0x6d39198981b39679u64)
 
 func directory() -> Int
 uses mem:
@@ -151,9 +150,7 @@ uses io, mem:
         fatal()
     root = 0usize
     authority_pages = 0usize
-    transition(2, 1)
-    put(lifecycle, 240, status)
-    transition(1, 13)
+    transition(2, 13)
     return status
 
 // Zero-filled mappings start with no live authority. Publish the process
@@ -163,18 +160,7 @@ uses io, mem:
     let tid = core.heap_syscall(186)
     if tid <= 0i64 || tid != core.heap_syscall(39):
         return 1usize
-    lifecycle = guarded(CONTROL_BYTES)
-    if lifecycle == 0usize:
-        phase = 13
-        return 4usize
-    transition(0, 1)
-    put(lifecycle, 8, lifecycle + 256usize)
-    put(lifecycle, 16, 192usize)
-    put(lifecycle, 24, pair(1, tid as Int))
-    put(lifecycle, 40, 1usize)
-    put(lifecycle, 200, pair(0, 64))
-    put(lifecycle, 216, pair(0, 64))
-    transition(1, 2)
+    transition(0, 2)
     root = guarded(ROOT_BYTES)
     if root == 0usize:
         return abort_init(4usize)
@@ -185,22 +171,17 @@ uses io, mem:
     put(root, 8, 1usize)
     put(root, HANDLE, pair(1, 1))
     put(root, EPOCH, 1usize)
-    put(root, 288, 17825792usize)
     put(root, MAX_OWNERS, 16842752usize)
     put(root, MAX_BYTES, pair(0, 1))
     put(root, AUTH_ARENA, authority_pages)
     put(root, 11744, AUTH_BYTES)
     put(root, 11752, 65536usize)
     put(root, 11760, 1usize)
-    put(root, 11952, 1usize)
     put(root, 12008, 8392704usize)
-    put(root, 12016, lifecycle)
-    put(root, 12024, pair(256, 192))
     put(root, 12200, tid as usize)
     put(root, 13088, pair(0, 1))
     put(root, 13096, 4096usize)
-    if !bind_profile():
-        return abort_init(4usize)
+    bind_contract()
     directory()
     put(root, 8, pair(2, 40))
     transition(2, 3)
@@ -208,7 +189,7 @@ uses io, mem:
 
 pub func init_v2(output: usize) -> usize
 uses io, mem:
-    if phase == 1 || phase == 2:
+    if phase == 2:
         fatal()
     if output == 0usize || output & 7usize != 0usize:
         return 1usize
@@ -221,7 +202,7 @@ uses io, mem:
     let status = admission()
     if status != 0usize:
         return status
-    if !bound_contract() || load(root, 12200) != core.heap_syscall(186) as usize:
+    if load(root, 12200) != core.heap_syscall(186) as usize:
         fatal()
     put(output, 0, load(root, HANDLE))
     put(output, 8, load(root, AUTHORITY))
@@ -393,8 +374,4 @@ uses io, mem:
     if !close_map():
         return 0
     transition(3, 4)
-    let n = freeze_plan()
-    freeze_evidence(n)
-    if shutdown_v2() != 0usize:
-        return fault(2013)
-    return seal_control()
+    return 1

@@ -49,6 +49,15 @@ pub func save(offset: Int) -> Int:
     bin.byte0(0x48)
     return frame(0x89, 0x85, offset)
 
+// An operand at rax + offset in its shortest form.
+pub func field(op: Int, modrm: Int, offset: Int) -> Int:
+    if offset == 0:
+        return bin.pair(op, modrm)
+    if offset >= -128 && offset <= 127:
+        return bin.triple(op, modrm + 0x40, offset)
+    bin.pair(op, modrm + 0x80)
+    return bin.word(offset)
+
 pub func immediate(op: Int, value: Int) -> Int:
     let short = value >= -128 && value <= 127
     if op == 8:

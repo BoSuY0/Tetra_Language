@@ -50,7 +50,7 @@ const BYTE_STEP: usize = 1048576usize
 // All heaps, those without a thread, and the heap of the lock holder.
 var books: usize
 var rested: usize
-// What the ring of every ended thread holds, together at most as much as one ring.
+// What the rings of all ended threads hold, together at most as much as one ring can.
 var warm: usize
 var holder: usize
 
@@ -345,8 +345,8 @@ uses io, mem:
                 let span = note(seat(bin, CHOSEN, kind as usize))
                 if span != 0usize && !unseat(bin, span):
                     return fault(2008)
-    while note(HELD) > KEEP - warm:
-        if !evict():
+    while note(KEPT) != 0usize && (!rests(0usize) || warm + note(HELD) > MOST_KEPT):
+        if !lose():
             return fault(2008)
     read_mail()
     yield_lease(0usize, 0usize)
@@ -364,9 +364,16 @@ uses io, mem:
         enlist(span)
     return !paged(bin) || retire_span(span)
 
-// Let the heap of an ended thread keep some more, unless the bound is reached.
-func warm_up(bytes: usize) -> Bool:
-    if warm + bytes >= KEEP:
+// The heap of an ended thread has no use for a part of its live memory. What the threads
+// before took again and again counts.
+func rests(bytes: usize) -> Bool
+uses mem:
+    return note(HELD) + bytes <= KEEP + note(EARNED)
+
+// Let the heap of an ended thread keep some more, unless a bound is reached.
+func warm_up(bytes: usize) -> Bool
+uses mem:
+    if !rests(bytes) || warm + bytes >= MOST_KEPT:
         return false
     warm += bytes
     return true

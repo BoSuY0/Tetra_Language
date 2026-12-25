@@ -74,12 +74,20 @@ const KEPT: Int = 370
 const HELD: Int = 371
 const SELF: Int = 372
 const SPARE: Int = 373
+// The bytes that hold blocks or held them, what the ring lost of them to the system and
+// the heap did not take again yet, and the part of the bound below that repetition earned.
+const TOUCHED: Int = 374
+const LOST: Int = 375
+const EARNED: Int = 376
 const RING: Int = 384
 const RING_SIZE: Int = 64
 
-// Freed memory that later allocations can use without a system call. Above this
-// bound the oldest item goes back to the system, never the newest one.
-const KEEP: usize = 1048576usize
+// Freed memory that later allocations can use without a system call: this much and an
+// eighth of the memory in use, up to a limit. Above this bound the oldest items go back
+// to the system, never the newest one. So the memory of a burst leaves the process. A
+// program that takes such memory again and again earns a higher bound, step by step.
+const KEEP: usize = 65536usize
+const MOST_KEPT: usize = 1048576usize
 const LARGEST_KEPT: usize = 262144usize
 // A ring entry is the record of an idle span, or a record and a slot number.
 const WHOLE: usize = 127usize
@@ -400,6 +408,7 @@ func carve(span: usize) -> Int
 uses mem:
     let size = word(span, SLOT)
     let base = word(span, BASE)
+    let before = weight(span | WHOLE)
     var index = word(span, CARVED)
     let stop = (base + (index + 1usize) * size + PAGE - 1usize) & ~(PAGE - 1usize)
     set(span, FREE, slot_data(span, index))
@@ -410,7 +419,8 @@ uses mem:
             set(last - BLOCK, 0isize, data)
         last = data
         index += 1usize
-    return set(span, CARVED, index)
+    set(span, CARVED, index)
+    return touch(weight(span | WHOLE) - before)
 
 func roomy(span: usize) -> Bool
 uses mem:
@@ -458,6 +468,7 @@ func discard(item: usize) -> Bool
 uses io, mem:
     let span = item & ~WHOLE
     let index = item & WHOLE
+    record_note(TOUCHED, note(TOUCHED) - weight(item))
     if index == WHOLE:
         if visiting && (!paged(word(span, BIN) as Int) || arena_span(span)):
             return hollow(span)
@@ -488,13 +499,47 @@ uses io, mem:
     if resting:
         if note(KEPT) as Int == RING_SIZE || !warm_up(bytes):
             return discard(item)
-    while note(KEPT) as Int == RING_SIZE || note(HELD) + bytes > KEEP:
-        if !evict():
-            return false
+    if note(KEPT) as Int == RING_SIZE && !evict():
+        return false
     let last = note(KEPT)
     record_note(RING + last as Int, item)
     record_note(KEPT, last + 1usize)
-    return record_note(HELD, note(HELD) + bytes) != 0
+    record_note(HELD, note(HELD) + bytes)
+    return shrink()
+
+func bound() -> usize
+uses mem:
+    let most = KEEP + note(EARNED) + (note(TOUCHED) - note(HELD)) / 8usize
+    if most > MOST_KEPT:
+        return MOST_KEPT
+    return most
+
+func shrink() -> Bool
+uses io, mem:
+    while note(KEPT) > 1usize && note(HELD) > bound():
+        if !lose():
+            return false
+    return true
+
+func lose() -> Bool
+uses io, mem:
+    // One large burst earns no more than one of the size that the ring can hold.
+    if note(LOST) < MOST_KEPT:
+        record_note(LOST, note(LOST) + weight(note(RING)))
+    return evict()
+
+// The heap takes pages from the system. A quarter of what it gave back before this counts
+// for the bound, so a steady cycle soon runs without system calls.
+func touch(bytes: usize) -> Int
+uses mem:
+    record_note(TOUCHED, note(TOUCHED) + bytes)
+    var again = note(LOST)
+    if again > bytes:
+        again = bytes
+    record_note(LOST, note(LOST) - again)
+    if note(EARNED) >= MOST_KEPT:
+        return 0
+    return record_note(EARNED, note(EARNED) + again / 4usize)
 
 // Reuse an idle span, preferably one of the same shape. Any other span first
 // loses its free list. All other bytes of its slots are already zero.
@@ -514,11 +559,14 @@ uses mem:
     if found < 0:
         return 0usize
     let other = forget(found) & ~WHOLE
+    record_note(TOUCHED, note(TOUCHED) - weight(other | WHOLE))
     for index in 0..<(word(other, CARVED) as Int):
         set(slot_data(other, index as usize) - BLOCK, 0isize, 0usize)
     set(other, FREE, 0usize)
     set(other, CARVED, 0usize)
     shape(other, bin, kind)
+    // A chunk counts at once, a span page by page.
+    record_note(TOUCHED, note(TOUCHED) + weight(other | WHOLE))
     return other
 
 // A current span with at least one free slot.
@@ -568,6 +616,8 @@ uses io, mem:
                 let span = note(seat(bin, CHOSEN, kind as usize))
                 if span != 0usize && word(span, USED) == 0usize:
                     choose(bin, word(span, KIND), 0usize)
+                    if !paged(bin):
+                        record_note(TOUCHED, note(TOUCHED) - weight(span | WHOLE))
                     if !close_span(span):
                         return false
     return true

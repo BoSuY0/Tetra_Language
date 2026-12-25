@@ -88,6 +88,44 @@ $ trap
 . trap -O3 xs[0] = ys[i]
 . trap -O3 xs[0] = name[i + 1] as Int
 . trap -O3 xs[0] = (xs[1] + ys[i]) * 3
+= a result in a register does not go over the stack
+: joined.t4
++ module joined
++
++ struct Pair:
++     left: Int
++     right: Int
++
++ func pair(n: Int) -> Pair:
++     return Pair(left: n, right: n * 3)
++
++ func odd(n: Int) -> Bool:
++     return n % 2 != 0
++
++ func second(n: Int) -> Int:
++     return pair(n).right
++
++ func main() -> Int:
++     var sum = 0
++     for i in 0..<10:
++         if !odd(second(i)):
++             sum += pair(second(i)).left
++         else if odd(i):
++             sum -= pair(i).right
++     if sum != -15:
++         return 1
++     return 0
+% LEVEL -O0 -O2 -O3
+$ tetra build {LEVEL} joined.t4 -o joined{LEVEL}
+$ joined{LEVEL}
+%
+: pairs.sh
++ export PATH=/usr/bin LC_ALL=C
++ objdump -D -b binary -m i386:x86-64 --start-address=0xf0 "$1" |
++   awk '/push +%rax$/ { at = NR } /pop +%rax$/ && at == NR - 1 { n++ } END { print n + 0 }'
+$ /usr/bin/bash pairs.sh joined-O2
+" 0\n
+z joined-O2 < joined-O0
 = instructions of every processor tier
 # tier.sh TIER PRODUCT MULTIPLY FEATURE...: build three programs for a tier, run them and
 # look for its instructions. An older tier missing on the host also refuses the newer ones.

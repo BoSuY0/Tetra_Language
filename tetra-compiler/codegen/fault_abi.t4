@@ -7,6 +7,7 @@ import frontend.faults as faults
 import frontend.lexer as lex
 import ir.code as ir
 import link.dynamic as dynamic
+import link.elf as elf
 import link.fixups as links
 import link.image as bin
 import runtime.column as column
@@ -230,7 +231,7 @@ uses io:
         if ir.op(i) == ir.ENTER:
             rows += 1
         i += 1
-    let base = bin.align(8)
+    let base = elf.rare()
     bin.patch(address_slot, base - address_slot - 4)
     bin.word(0x54465254)
     bin.word(rows)

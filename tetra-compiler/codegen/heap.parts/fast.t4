@@ -20,7 +20,7 @@ const R11: Int = 11
 
 const LOAD: Int = 0x8b
 const STORE: Int = 0x89
-const ADD: Int = 0x03
+const ADD: Int = 0x3
 const SUB: Int = 0x2b
 const COMPARE: Int = 0x3b
 const LEA: Int = 0x8d
@@ -141,7 +141,7 @@ func shift(op: Int, reg: Int, n: Int) -> Int:
     return bin.byte0(n)
 
 func ahead(condition: Int) -> Int:
-    bin.pair(0x0f, condition)
+    bin.pair(0xf, condition)
     return bin.word(0)
 
 func here(at: Int) -> Int:
@@ -167,7 +167,7 @@ func finish(value: Bool) -> Int:
     return bin.pos()
 
 func phase() -> Int:
-    bin.pair(0x8b, 0x05)
+    bin.pair(0x8b, 0x5)
     links.data(plan.cell(plan.PHASE))
     bin.triple(0x83, 0xf8, 3)
     return miss(UNEQUAL)
@@ -175,12 +175,8 @@ func phase() -> Int:
 // All comparisons of valid_process. Leaves the root in rsi.
 func process() -> Int:
     phase()
-    global(LOAD, DX, plan.cell(plan.LIFECYCLE))
-    miss_empty(DX)
     global(LOAD, SI, plan.cell(plan.ROOT))
     miss_empty(SI)
-    against(DX, 0, 65539)
-    miss(UNEQUAL)
     wide(AX, 2, 16384)
     memory(COMPARE, AX, SI, 0)
     miss(UNEQUAL)
@@ -201,7 +197,7 @@ func process() -> Int:
     memory(LEA, DX, AX, 1)
     memory(COMPARE, DX, SI, 12992)
     miss(UNEQUAL)
-    registers(0x01, AX, AX)
+    registers(0x1, AX, AX)
     memory(COMPARE, AX, SI, 13008)
     return miss(UNEQUAL)
 
@@ -212,7 +208,7 @@ func class_row() -> Int:
     constant(7, CX, 16)
     let smallest = ahead(BELOW)
     bin.byte0(0x48)
-    bin.triple(0x0f, 0xbd, 0xc1)
+    bin.triple(0xf, 0xbd, 0xc1)
     registers(STORE, CX, DX)
     bin.triple(0x8d, 0x48, 0xfe)
     bin.triple(0x48, 0xd3, 0xea)
@@ -268,7 +264,7 @@ func take(flags: Int, linked: Bool) -> Int:
         global(LOAD, R11, plan.cell(plan.BOOK))
         miss_empty(R11)
     registers(STORE, R11, DI)
-    registers(0x01, AX, DI)
+    registers(0x1, AX, DI)
     var chosen = CHOSEN
     if linked:
         chosen += 8
@@ -303,7 +299,7 @@ func take(flags: Int, linked: Bool) -> Int:
 
 // Count one more owner of r10 bytes in the root, the book in r11 and the row in rdi.
 func charge() -> Int:
-    registers(0x01, R10, R8)
+    registers(0x1, R10, R8)
     if plan.local():
         step(R11, OWNERS, false)
         memory(STORE, R8, R11, BYTES)
@@ -316,7 +312,7 @@ func charge() -> Int:
     here(under)
     step(DI, TAKEN, false)
     memory(LOAD, AX, DI, LEVEL)
-    registers(0x01, R10, AX)
+    registers(0x1, R10, AX)
     memory(STORE, AX, DI, LEVEL)
     memory(COMPARE, AX, DI, CREST)
     let flat = ahead(NOT_GREATER)
@@ -370,13 +366,13 @@ func slot(foreign: Bool, retiring: Bool) -> Int:
     memory(SUB, AX, DX, BASE)
     registers(STORE, AX, DI)
     bin.byte0(0x48)
-    bin.pair(0x0f, 0xaf)
+    bin.pair(0xf, 0xaf)
     operand(DI, DX, SCALE)
     shift(5, DI, 36)
     memory(COMPARE, DI, DX, CARVED)
     miss(ABOVE_EQUAL)
     bin.byte0(0x48)
-    bin.pair(0x0f, 0xaf)
+    bin.pair(0xf, 0xaf)
     operand(DI, DX, SLOT)
     registers(0x39, AX, DI)
     return miss(UNEQUAL)
@@ -396,10 +392,10 @@ func clear(large: Bool) -> Int:
     if !large && !host.no_sse():
         constant(7, CX, 512)
         big = ahead(ABOVE)
-        bin.triple(0x0f, 0x57, 0xc0)
-        registers(0x01, DI, CX)
+        bin.triple(0xf, 0x57, 0xc0)
+        registers(0x1, DI, CX)
         let again = bin.pos()
-        bin.triple(0x0f, 0x29, 0x07)
+        bin.triple(0xf, 0x29, 0x7)
         bin.triple(0x48, 0x83, 0xc7)
         bin.byte0(16)
         registers(0x39, CX, DI)
@@ -508,7 +504,7 @@ func give(retiring: Bool) -> Int:
 // One atomic exchange of the state in rcx from rax to rdi.
 func exchange_state() -> Int:
     bin.byte0(0xf0)
-    bin.triple(0x48, 0x0f, 0xb1)
+    bin.triple(0x48, 0xf, 0xb1)
     return operand(DI, CX, FLAGS)
 
 // The release of a block of this thread. One exchange ends its live state, so a
@@ -550,7 +546,7 @@ func give_own(retiring: Bool) -> Int:
     memory(STORE, R8, R11, BYTES)
     memory(LEA, CX, R10, -1)
     class_row()
-    registers(0x01, R11, AX)
+    registers(0x1, R11, AX)
     step(AX, GIVEN, false)
     memory(0x29, R10, AX, LEVEL)
     here(uncounted)
@@ -633,13 +629,13 @@ func give_other(retiring: Bool) -> Int:
     step(SI, LIVE, true)
     memory(0x29, R10, SI, LOGICAL)
     step(R11, MAIL_OWNERS, false)
-    memory(0x01, R10, R11, MAIL_BYTES)
+    memory(0x1, R10, R11, MAIL_BYTES)
     memory(LEA, CX, R10, -1)
     class_row()
     shift(5, AX, 2)
-    registers(0x01, R11, AX)
+    registers(0x1, R11, AX)
     step(AX, MAIL, false)
-    memory(0x01, R10, AX, MAIL + 8)
+    memory(0x1, R10, AX, MAIL + 8)
     here(uncounted)
     registers(STORE, R8, DI)
     memory(SUB, DI, R9, LEAD)
@@ -723,13 +719,13 @@ func within(offset: Bool, foreign: Bool) -> Int:
     registers(STORE, CX, DI)
     memory(SUB, DI, DX, BASE)
     bin.byte0(0x48)
-    bin.pair(0x0f, 0xaf)
+    bin.pair(0xf, 0xaf)
     operand(DI, DX, SCALE)
     shift(5, DI, 36)
     memory(COMPARE, DI, DX, CARVED)
     miss(ABOVE_EQUAL)
     bin.byte0(0x48)
-    bin.pair(0x0f, 0xaf)
+    bin.pair(0xf, 0xaf)
     operand(DI, DX, SLOT)
     memory(ADD, DI, DX, LEAD)
     memory(ADD, DI, DX, BASE)

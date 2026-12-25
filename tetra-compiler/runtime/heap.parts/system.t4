@@ -24,12 +24,6 @@ func diagnosis(code: Int) -> String:
         return "tetra: fatal memory MEMRT2010 lifecycle_authority_control_violation\n"
     else if code == 2011:
         return "tetra: fatal memory MEMRT2011 lifecycle_freeze_transaction_violation\n"
-    else if code == 2012:
-        return "tetra: fatal memory MEMRT2012 lifecycle_freeze_coordinator_violation\n"
-    else if code == 2013:
-        return "tetra: fatal memory MEMRT2013 lifecycle_teardown_plan_violation\n"
-    else if code == 2014:
-        return "tetra: fatal memory MEMRT2014 lifecycle_control_seal_violation\n"
     else if code == 2015:
         return "tetra: fatal memory MEMRT2015 drop_authority_mismatch\n"
     else if code == 2016:
@@ -38,8 +32,6 @@ func diagnosis(code: Int) -> String:
         return "tetra: fatal memory MEMRT2017 domain_close_accounting_violation\n"
     else if code == 2018:
         return "tetra: fatal memory MEMRT2018 domain_directory_operation_violation\n"
-    else if code == 2019:
-        return "tetra: fatal memory MEMRT2019 lifecycle_exit_coordinator_violation\n"
     return "tetra: fatal memory MEMRT2008 page_map_or_metadata_corruption\n"
 
 func fault(code: Int) -> Int

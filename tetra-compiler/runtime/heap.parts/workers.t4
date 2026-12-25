@@ -76,7 +76,9 @@ uses mem:
 
 // The adapter supplies a private destination for the second return word.
 pub func worker_attach_v2(worker: usize, domain: usize, scheduler: usize,
-                          previous: usize, mode: usize, output: usize) -> usize
+                          previous: usize,
+                          mode: usize,
+                          output: usize) -> usize
 uses io, mem:
     let status = admission()
     put(output, 0, 0usize)
@@ -113,7 +115,6 @@ uses io, mem:
         arena = guarded(TLS_BYTES)
         if arena == 0usize:
             return 4usize
-        tls_pages = arena
         put(root, TLS_ARENA, arena)
     let slot = arena + index * TLS_SLOT
     if load(slot, TLS_CONTROL) != 0usize:

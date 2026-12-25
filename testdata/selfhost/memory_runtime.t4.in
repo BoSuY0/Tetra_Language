@@ -309,36 +309,6 @@ uses io, mem:
         return 76
     return 0
 
-func check_seals(p: usize) -> Int
-uses io, mem:
-    let src = guarded(PAGE)
-    if src == 0usize:
-        return 77
-    for i in 0..<9:
-        if i == 0:
-            hash_record(src, 0, p)
-        if i == 1:
-            hash_record(src, 8, p)
-        if i == 2:
-            hash_record(src, 56, p)
-        if i == 3:
-            hash_record(src, 64, p)
-        if i == 4:
-            hash_record(src, 160, p)
-        if i == 5:
-            hash_record(src, 192, p)
-        if i == 6:
-            hash_record(src, 256, p)
-        if i == 7:
-            hash_record(src, 512, p)
-        if i == 8:
-            hash_record(src, 576, p)
-        if linux.syscall3(1u64, 1u64, p as u64, 32u64) != 32i64:
-            return 78
-    if !unmap_guarded(src, PAGE):
-        return 79
-    return 0
-
 // The block heap: what the program expects of each of 256 places.
 var places: [256]usize
 var lengths: [256]usize
@@ -483,9 +453,16 @@ uses io, mem:
     return live as Int
 
 // All live blocks, or a negative code. The kept bytes stay within their bound.
+func touched(span: usize) -> usize
+uses mem:
+    if word(span, BIN) < 45usize && paged(word(span, BIN) as Int):
+        return (word(span, USED) + bit_count(word(span, HOT))) * word(span, SLOT)
+    return weight(span | WHOLE)
+
 func audit() -> Int
 uses io, mem:
     var total = 0
+    var used = 0usize
     var chunk = chunks
     while map != 0usize && chunk != 0usize:
         var span = chunk + RECORD_BYTES
@@ -495,17 +472,21 @@ uses io, mem:
                 if n < 0:
                     return n
                 total += n
+                if word(span, OWNER) == book:
+                    used += touched(span)
             span += RECORD_BYTES
         chunk = word(chunk, 0isize)
     if map == 0usize:
         return total
+    if used != note(TOUCHED):
+        return -12
     var held = 0usize
     for i in 0..<(note(KEPT) as Int):
         let item = note(RING + i)
         held += weight(item)
         if span_of(word(item & ~WHOLE, BASE)) != item & ~WHOLE:
             return -9
-    if held != note(HELD) || held > 1048576usize:
+    if held != note(HELD) || held > MOST_KEPT:
         return -10
     return total
 
@@ -731,10 +712,12 @@ uses io, mem:
     return footprint_v1(p)
 
 // Freed memory goes back to the system down to the kept bytes, also when a live
-// block stays in every span.
+// block stays in every span. A program that repeats a burst earns more kept bytes.
 func check_return(p: usize) -> Int
 uses io, mem:
     drop_idle()
+    record_note(EARNED, 0usize)
+    record_note(LOST, 0usize)
     let before = resident(p)
     for size in 0..<3:
         var n = 5000usize
@@ -763,19 +746,45 @@ uses io, mem:
             last = next
             i += 1
         let rest = resident(p)
-        // 13 blocks stay; their pages, the kept bytes, records and tables remain.
-        if rest > before + 1048576usize + 13usize * 212992usize ||
-           size < 2 && rest > before + 1572864usize + 262144usize:
+        // 13 blocks stay; their pages, the kept bytes, records and tables remain. The
+        // newest kept item can be larger than the bound.
+        let most = bound() + 262144usize
+        if rest > before + most + 13usize * 212992usize ||
+           size < 2 && rest > before + most + 524288usize:
             return 124
         while held != 0usize:
             let next = load(held, 0)
             if release(held, n) != 1:
                 return 125
             held = next
-        if audit() != 0 || resident(p) > before + 1048576usize + 262144usize:
+        if audit() != 0 || resident(p) > before + bound() + 524288usize ||
+           size == 0 && resident(p) > before + 262144usize:
             return 126
     if !drop_idle() || note(KEPT) != 0usize || resident(p) > before + 131072usize:
         return 127
+    return check_cycle()
+
+// A burst that comes back again and again soon needs no system call.
+func check_cycle() -> Int
+uses io, mem:
+    var last = 0usize
+    for round in 0..<200:
+        let lost = note(LOST)
+        for i in 0..<60:
+            let descriptor = owned(8016usize)
+            if descriptor == 0usize:
+                return 181
+            put(descriptor + 16usize, 0, last)
+            last = descriptor + 16usize
+        while last != 0usize:
+            let next = load(last, 0)
+            if release(last, 8000usize) != 1:
+                return 182
+            last = next
+        if round == 199 && (note(LOST) != lost || note(HELD) > bound()):
+            return 183
+    if !drop_idle() || audit() != 0:
+        return 184
     return 0
 
 func check_heap(p: usize) -> Int
@@ -819,8 +828,7 @@ uses io, mem:
         p = probe.ptr as usize
     let saved = fs_value()
     if allocate_v2(8usize, 16usize, 0usize, 0usize, 8usize) != 6usize ||
-       domain_open_v2(0usize, 0usize, 5usize, 4usize, 1usize, 1usize, 8usize, 8usize) != 6usize ||
-       shutdown_v2() != 6usize:
+       domain_open_v2(0usize, 0usize, 5usize, 4usize, 1usize, 1usize, 8usize, 8usize) != 6usize:
         return 85
     if admission() != 6usize || start_process() == 0 || admission() != 0usize:
         return 1
@@ -850,21 +858,15 @@ uses io, mem:
     let blocks = check_heap(p)
     if blocks != 0:
         return blocks
-    let seals = check_seals(p)
-    if seals != 0:
-        return seals
     if stop_process() != 1 || fs_value() != saved:
         return 4
     if admission() != 7usize || init_v2(p) != 7usize ||
        load(p, 0) != 0usize || load(p, 8) != 0usize:
         return 5
-    if shutdown_v2() != 7usize || !terminal_manifest() || !stable_progress(4, 4) ||
-       load(lifecycle, 0) != 65548usize || load(lifecycle, 352) != 4usize:
-        return 86
     put(p, 40, 93usize)
     if allocate_v2(1usize, 1usize, 0usize, 0usize, p) != 7usize || load(p, 40) != 93usize:
         return 87
-    if !all_zero(p, 40) || telemetry_snapshot_v2(8usize, ~0usize, 0usize, p) != 7usize ||
-       load(p, 0) != 0usize:
+    if !empty_words(p, p + 40usize) || load(p, 0) != 0usize ||
+       telemetry_snapshot_v2(8usize, ~0usize, 0usize, p) != 7usize || load(p, 0) != 0usize:
         return 88
     return 0

@@ -127,6 +127,7 @@ uses io, mem:
         set(span, LIMIT, 1usize)
         set(span, BIN, 45usize)
         set(span, KIND, 1usize)
+        touch(extent)
     set(span, USED, 1usize)
     set(span, STATE, SINGLE)
     return occupy(word(span, BASE) + LINKS, total)
@@ -149,8 +150,10 @@ uses mem:
     else if cold != 0usize:
         index = lowest(cold)
         set(span, COLD, cold & ~(1usize << index))
+        touch(word(span, SLOT))
     else:
         set(span, CARVED, index + 1usize)
+        touch(word(span, SLOT))
     return slot_data(span, index)
 
 // Return the address of the descriptor, never of an unchecked size. Kind one
@@ -198,7 +201,8 @@ uses io, mem:
         set(span, USED, 0usize)
         if resting && !warm_up(0usize) || word(span, EXTENT) > LARGEST_KEPT:
             mark_state(data - BLOCK, 0usize)
-            return close_span(span)
+            record_note(TOUCHED, note(TOUCHED) - word(span, EXTENT))
+            return close_span(span) && shrink()
         wipe(base, (stop + 15usize) & ~15usize)
         set(span, STATE, IDLE)
         return keep(span | WHOLE)
@@ -219,6 +223,16 @@ uses io, mem:
     if live != 0usize || state == CURRENT:
         return true
     delist(span)
+    set(span, STATE, IDLE)
+    return idle_current(bin, word(span, KIND)) && keep(span | WHOLE)
+
+// With a second empty span of its shape, an empty current span counts as kept memory too.
+func idle_current(bin: Int, kind: usize) -> Bool
+uses io, mem:
+    let span = note(seat(bin, CHOSEN, kind))
+    if visiting || span == 0usize || word(span, USED) != 0usize:
+        return true
+    choose(bin, kind, 0usize)
     set(span, STATE, IDLE)
     return keep(span | WHOLE)
 

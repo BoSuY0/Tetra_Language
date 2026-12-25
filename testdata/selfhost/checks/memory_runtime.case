@@ -1,7 +1,7 @@
-# The memory provider in a program of its own: allocations, domains, snapshots, seals, and
-# the faults that end a process whose memory cannot be trusted.
+# The memory provider in a program of its own: allocations, domains, snapshots, and the
+# faults that end a process whose memory cannot be trusted.
 # The compiler accepts the privileged calls of the provider only in its own modules. The
-# program calls Linux through the public library instead, and always runs the portable hash.
+# program calls Linux through the public library instead.
 ( program
 : assemble.sh
 + # assemble.sh CHECKOUT TEST [UNUSED [ARENAS]]: write main.t4 with the provider and the
@@ -34,7 +34,6 @@
 + } >main.t4
 : local.sed
 + /^module runtime\.heap$/d
-+ /^ +at = core\.heap_blocks\(.*\)$/d
 + s/core\.heap_cas\(/compare_control(/g
 + s/core\.heap_event\(/metrics.heap_event(/g
 + s/core\.owner_event\(/owner_event(/g
@@ -44,7 +43,7 @@
 $ /usr/bin/bash -e assemble.sh @/. @/testdata/selfhost/memory_runtime.t4.in
 q main.t4 core.heap_
 : show.sh
-+ # Print the snapshot at the start of the output of a run, and what follows it.
++ # Print the snapshot in the output of a run, and the length of what follows it.
 + export PATH=/usr/bin
 + words() { od -An -v -tu8 -w8 -j "$1" -N $((8 * $2)) snapshot | tr -d ' '; }
 + size=$(words 16 1)
@@ -56,10 +55,7 @@ q main.t4 core.heap_
 + scope 0 11
 + scope 5 5
 + scope 7 3
-+ tail -c +$((size + 1)) snapshot | od -An -v -tx1 -w32 | tr -d ' ' >digests
-+ for n in 0 8 56 64 160 192 256 512 576; do
-+   head -c "$n" /dev/zero | sha256sum
-+ done | cut -d ' ' -f 1 >expected
++ echo "rest $(($(stat -c %s snapshot) - size))"
 % MODE -O0 -O3
 $ tetra build {MODE} -I @/. main.t4 -o run
 $ run
@@ -70,7 +66,7 @@ $ /usr/bin/bash show.sh
 > size 0
 ^ scope 0: 1=17 2=20 3=20 4=[0-9]+ 5=1 6=8 7=7 8=[0-9]+ 9=1 10=1 11=0\n
 ^ scope 5: 1=17 2=20 3=20 4=20 5=1\nscope 7: 1=17 2=20 3=20\n
-m digests expected
+> rest 0
 %
 = the same block checks and the steps of several threads on a heap for each of them
 . program
@@ -122,10 +118,6 @@ _ ^tetra: fatal memory MEMRT{NUMBER} [a-z_]+\n$
 +         return 89
 +     let address = load(p, 0)
 +     let token = load(p, 8)
-: frozen.t4
-+     worker_detach_v2(main_tls, 1usize)
-+     transition(3, 4)
-+     freeze_evidence(freeze_plan())
 . fault 2001 owned drop_begin_v2(8usize, token, d, d)
 . fault 2002 owned drop_begin_v2(address + 1usize, token, d, d)
 . fault 2003 owned drop_begin_v2(address, 0usize, d, d)
@@ -137,8 +129,3 @@ _ ^tetra: fatal memory MEMRT{NUMBER} [a-z_]+\n$
 . fault 2015 owned drop_begin_v2(address, token, d, d + 1usize)
 . fault 2010 none put(root, 24, 0usize)\n    trim_v2()
 . fault 2011 owned stop_process()
-. fault 2011 none put(root, 11864, 0usize)\n    stop_process()
-. fault 2013 none shutdown_v2()
-. fault 2013 frozen put(lifecycle, 272, 2usize)\n    shutdown_v2()
-. fault 2013 frozen put(root, AUTH_ARENA, PAGE)\n    shutdown_v2()
-. fault 2014 frozen shutdown_v2()\n    put(lifecycle, 192, 3usize)\n    seal_control()

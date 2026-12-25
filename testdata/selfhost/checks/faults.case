@@ -152,6 +152,38 @@ a main.t4         let _time = core.time_now_ms()\n    return 1\n
 . guarded actor descend
 %
 %
+# Only an image above 128 KiB starts at a bound of 64 KiB, and so does its table of functions.
+= the place of a small and of a large image
+. limited
+: many.sh
++ # many.sh COUNT: a program with this many functions and one more that fails.
++ echo 'module main'
++ for ((i = 0; i < $1; i++)); do
++   printf '\nfunc step%d(n: Int, items: borrow []Int) -> Int:\n    var sum = n\n' "$i"
++   printf '    for k in 0..<n:\n        sum = sum * 3 + items[(sum & 3) + k / 9] ^ %d\n' "$i"
++   printf '    return sum\n'
++ done
++ printf '\nfunc last(i: Int) -> Int:\n    var items: [3]Int = [0, 1, 2]\n'
++ printf '    items[i] = 1\n    return items[1]\n\n'
++ printf 'func main() -> Int\nuses alloc, mem:\n    var items = core.make_i32(9)\n    var sum = 0\n'
++ for ((i = 0; i < $1; i++)); do printf '    sum += step%d(9, items)\n' "$i"; done
++ printf '    return last(3 + (sum & 1)) + 1\n'
+: place.sh
++ export PATH=/usr/bin LC_ALL=C
++ readelf -lW "$1" | awk '$1 == "LOAD" && $7 == "R" { print $NF }'
++ grep -abo TRFT "$1" | tail -1 | awk -F: '{ print $1 % 65536 == 0 }'
+( image COUNT BOUND PLACED
+$ /usr/bin/bash many.sh {COUNT}
+o main.t4
+$ tetra build -O2 main.t4 -o main
+$ /usr/bin/bash place.sh main
+" {BOUND}\n{PLACED}\n
+$ /usr/bin/bash run.sh ./main
+? 1
+. traced bounds\strap last
+)
+. image 3 0x1000 0
+. image 1500 0x10000 1
 = large frames
 . limited
 : frame.sh

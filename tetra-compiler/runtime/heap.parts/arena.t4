@@ -66,6 +66,7 @@ uses io, mem:
         if span == 0usize:
             return 0usize
         shape(span, CHUNKS as Int, 0usize)
+        touch(UNIT)
     set(span, USED, 1usize)
     set(span, STATE, BUSY)
     let base = word(span, BASE)

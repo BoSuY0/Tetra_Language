@@ -2796,21 +2796,8 @@ uses io:
         ir.emit(ir.WAIT_FD, 0, 0)
         return 1
     let module_id = sym.owner(sym.current())
-    if lex.eq(t, "heap_blocks") && module_id != 0 && module_id == catalog.allocator_unit():
-        lex.need("(")
-        sym.compatible(t, widths.USIZE, parse(1))
-        lex.need(",")
-        sym.compatible(t, 1, parse(1))
-        lex.need(",")
-        sym.compatible(t, widths.USIZE, parse(1))
-        lex.need(",")
-        sym.compatible(t, widths.USIZE, parse(1))
-        lex.need(")")
-        ir.emit(ir.X86_TEMPLATE, ir.HEAP_BLOCKS_TEMPLATE, -3)
-        return 1
     if lex.eq(t, "heap_cas") && module_id != 0 && module_id == catalog.allocator_unit():
-        // The lifecycle page is a private mapping, outside the user heap.
-        // Only the pinned allocator may publish its 64-bit control word.
+        // Only the pinned allocator may exchange the state word of a block or a span.
         lex.need("(")
         sym.compatible(t, widths.USIZE, parse(1))
         lex.need(",")

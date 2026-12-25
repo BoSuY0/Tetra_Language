@@ -98,6 +98,20 @@ uses io:
     bin.patch(224, 16)
     return bin.pos()
 
+// Linux keeps the pages of a file in groups of 64 KiB. A large image starts at such a bound,
+// so its place in memory does not change how many groups the running code touches.
+const WINDOW: Int = 65536
+
+// A small image stays small: its rarely used end shares a group with the code.
+pub func wide() -> Bool:
+    return host.pie() && !dynamic.active() && bin.pos() > 2 * WINDOW
+
+// The start of the tables that only a report of a fault reads.
+pub func rare() -> Int:
+    if wide():
+        return bin.align(WINDOW)
+    return bin.align(8)
+
 // A static image can carry data after its load segments.
 pub func extensible() -> Bool:
     return !dynamic.active() && !host.bare() && !host.kernel()
@@ -119,6 +133,8 @@ uses io:
     // next to the last RX page, including under a small address-space limit.
     if host.pie():
         storage = bin.pos() + 4095 & -4096
+        if wide():
+            bin.patch(112, WINDOW)
         bin.patch(136, storage)
         bin.patch(144, storage)
     links.resolve(storage - base())

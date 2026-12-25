@@ -61,7 +61,7 @@ uses io, mem:
             held += weight(item)
             if word(item & ~WHOLE, OWNER) != book:
                 error = 1
-        if held != note(HELD) || held > 1048576usize || note(OWNERS) > note(OWNER_ROOM) ||
+        if held != note(HELD) || held > MOST_KEPT || note(OWNERS) > note(OWNER_ROOM) ||
            note(BYTES) > note(BYTE_ROOM) || note(MAIL_OWNERS) > note(OWNERS):
             error = 2
         if note(OWNER_ROOM) - note(OWNERS) > 8192usize ||
@@ -74,7 +74,7 @@ uses io, mem:
             error = 4
         book = note(FOLLOWING)
     book = mine
-    if cached != warm || warm > KEEP || owners != load(root, LIVE) || bytes != load(root, LOGICAL):
+    if cached != warm || warm > MOST_KEPT || owners != load(root, LIVE) || bytes != load(root, LOGICAL):
         return 5
     return error
 
@@ -217,8 +217,8 @@ uses io, mem:
             kept = next
         if audit_books() != 0 || audit() != 0:
             return 156
-        // One kept mebibyte, a current span for a class, records and tables.
-        if resident(p) > before + 1048576usize + 524288usize:
+        // The kept memory, a current span for a class, records and tables.
+        if resident(p) > before + bound() + 524288usize:
             return 157
         become(owner)
         if note(QUEUE) != 0usize || audit() != 0 || note(OWNERS) != 0usize:

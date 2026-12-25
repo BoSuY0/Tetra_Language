@@ -235,8 +235,7 @@ pub const ARENA_INSIDE: Int = 71
 // has no source bytes: the backend expands it at the final instruction site.
 // Both forms carry their net change in evaluation stack depth in aux.
 pub const X86_TEMPLATE: Int = 109
-pub const HEAP_BLOCKS_TEMPLATE: Int = -1
-pub const DIGEST_BLOCKS_TEMPLATE: Int = -2
+pub const DIGEST_BLOCKS_TEMPLATE: Int = -1
 // A separately compiled await yields to the consumer's scheduler. Arguments
 // stay on the evaluation stack until the call that follows the handoff.
 pub const AWAIT_TURN: Int = 110

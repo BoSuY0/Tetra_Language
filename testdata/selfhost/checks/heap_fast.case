@@ -94,6 +94,44 @@ $ narrow
 . program heap_maps -O2
 = a heap that gives memory back does not move through new addresses
 . program heap_drift -O2
+= the memory of a burst goes back to the system
+. program heap_burst -O0
+. program heap_burst -O2
+= an owner that is left at the end of the program stops it
+: lost.t4
++ module lost
++
++ // One more owner of the list, outside of every scope, that nobody releases.
++ func lose(more: usize) -> Int
++ uses alloc, mem:
++     var a = core.make_u8(40)
++     a[0] = 1u8
++     unsafe:
++         let state = (a.ptr as *mut usize).offset(-3isize)
++         state.write((state.read() & ~0x4000000000000000usize) + more)
++     drop(a)
++     return 0
++
++ func main() -> Int
++ uses alloc, mem, tasks:
++     let scope = core.task_scope_open(-1)
++     let other = core.start_thread(scope, lose(0usize))
++     let done = core.join_thread(scope, other).value
++     return done + lose(1usize)
+p clean.t4 lost.t4
+~ clean.t4|1usize)|0usize)
+p thread.t4 lost.t4
+~ thread.t4|lose(0usize)|lose(1usize)
+~ thread.t4|+ lose(1usize)|+ 0
+% LEVEL -O0 -O2 -O3
+$ tetra run {LEVEL} clean.t4
+$ tetra run {LEVEL} lost.t4
+? 70
+_ ^tetra: fatal memory MEMRT2011 [a-z_]+\n$
+$ tetra run {LEVEL} thread.t4
+? 70
+_ ^tetra: fatal memory MEMRT2011 [a-z_]+\n$
+%
 = a program that locks its memory can release every block
 . program heap_locked -O0
 . program heap_locked -O2

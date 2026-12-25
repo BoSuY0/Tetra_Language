@@ -87,7 +87,7 @@ var home: Int
 var reporter: Int
 var opener: Int
 var waiter: Int
-var operations: [20]Int
+var operations: [19]Int
 var binding: Int
 
 // Names of the provider that the native fast paths of codegen.heap need: the
@@ -103,16 +103,15 @@ pub const OWNED: Int = 7
 pub const CONTAINS: Int = 8
 pub const LOCATE: Int = 9
 pub const PHASE: Int = 0
-pub const LIFECYCLE: Int = 1
-pub const ROOT: Int = 2
-pub const MAP: Int = 3
-pub const BOOK: Int = 4
-pub const REGION_HEAD: Int = 5
-pub const REGION_TICKET: Int = 6
-// With a heap for each thread the generated code also needs these.
-pub const HOLDER: Int = 7
+pub const ROOT: Int = 1
+pub const MAP: Int = 2
+pub const BOOK: Int = 3
+pub const REGION_HEAD: Int = 4
+pub const REGION_TICKET: Int = 5
+// With a heap for each thread the generated code also needs this.
+pub const HOLDER: Int = 6
 var quick_ids: [10]Int
-var cells: [8]Int
+var cells: [7]Int
 var collect_id: Int
 var first_id: Int
 var thread_id: Int
@@ -153,16 +152,14 @@ func cell_name(i: Int) -> String:
     case 0:
         return "phase"
     case 1:
-        return "lifecycle"
-    case 2:
         return "root"
-    case 3:
+    case 2:
         return "map"
-    case 4:
+    case 3:
         return "book"
-    case 5:
+    case 4:
         return "region_head"
-    case 6:
+    case 5:
         return "region_ticket"
     case _:
         return "holder"
@@ -180,7 +177,7 @@ func bind_quick(unit: Int) -> Int
 uses io:
     for i in 0..<10:
         quick_ids[i] = find(unit, 3, routine_name(i))
-    for i in 0..<7:
+    for i in 0..<HOLDER:
         cells[i] = sym.value(find(unit, 2, cell_name(i)))
     if local_heaps:
         cells[HOLDER] = sym.value(find(unit, 2, cell_name(HOLDER)))
@@ -604,8 +601,8 @@ uses io:
             id -= 1
         if binding == 0:
             return host.fail("allocator process pair missing")
-        operations[18] = root(unit, "issue")
-        operations[19] = root(unit, "receive")
+        operations[api.COUNT] = root(unit, "issue")
+        operations[api.COUNT + 1] = root(unit, "receive")
     if dynamic:
         if host.legacy():
             grow_id = root(unit, "process_grow")

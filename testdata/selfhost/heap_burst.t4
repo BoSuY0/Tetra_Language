@@ -1,0 +1,61 @@
+// The memory of a burst goes back to the system, but for a small rest. The heap keeps some
+// freed memory in proportion to the memory in use.
+module heap_burst
+
+import lib.core.collections.vector as v
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+struct Item:
+    bytes: []u8
+
+var page: wire.Buffer
+
+// The resident pages of this process.
+func pages() -> Int
+uses io:
+    unsafe:
+        let name = wire.text_view("/proc/self/smaps_rollup\x00")
+        let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
+        let n = linux.read(fd, wire.write_ptr(page, 0, 4096), 4096usize) as Int
+        linux.close(fd)
+        var total = 0
+        var k = 0
+        // The first line with a number of kilobytes is the resident set.
+        while k < n && wire.byte_at(page, k) != 10:
+            k += 1
+        while k < n && (wire.byte_at(page, k) < 48 || wire.byte_at(page, k) > 57):
+            k += 1
+        while k < n && wire.byte_at(page, k) >= 48 && wire.byte_at(page, k) <= 57:
+            total = total * 10 + wire.byte_at(page, k) - 48
+            k += 1
+        return total / 4
+
+func burst(count: Int, size: Int) -> Int
+uses alloc, io, mem:
+    var items = v.new<Item>()
+    for i in 0..<count:
+        if !v.push<Item>(items, Item(bytes: core.make_u8(size + i % 40))):
+            return 0
+    return pages()
+
+func main() -> Int
+uses alloc, io, mem:
+    page = wire.allocate(4096)
+    let before = pages()
+    // Small blocks, blocks with pages of their own and large blocks.
+    var full = burst(50000, 20)
+    let small = pages()
+    full += burst(400, 9000)
+    let paged = pages()
+    full += burst(100, 100000)
+    let large = pages()
+    if full < 2500:
+        print("no burst\n")
+        return 1
+    // The kept memory, a page for each class, and the tables of the heap. Every further
+    // burst earns a part of what the one before it lost.
+    if small > before + 96 || paged > before + 192 || large > before + 216:
+        print("\(before) \(small) \(paged) \(large) of \(full)\n")
+        return 2
+    return 0

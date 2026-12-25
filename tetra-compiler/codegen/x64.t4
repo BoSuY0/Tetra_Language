@@ -594,6 +594,33 @@ func context_switch() -> Int:
     bin.patch(resume, bin.pos() - resume - 4)
     return bin.pair(0x6a, 0)
 
+// The operand of the next instruction is still in rax and not on the stack.
+var joined: Bool
+
+func take() -> Int:
+    if joined:
+        joined = false
+        return bin.pos()
+    return bin.byte0(0x58)
+
+// Instructions that end with `push rax`, and instructions that begin with take(). Between
+// two of them, with no jump to the second one, neither the push nor the pop is needed.
+func gives(tag: Int, a: Int, b: Int) -> Bool:
+    if tag == ir.BINARY || tag == ir.CAST || tag == ir.NEG:
+        return !sym.floating(a) && !sym.floating(b)
+    return tag == ir.CALL || tag == ir.REF || tag == ir.LESS || tag == ir.NOT ||
+        tag == ir.COMPLEMENT || tag == ir.OFFSET || tag == ir.TAG || tag == ir.EQUAL_TAG ||
+        tag == ir.FIELD && b != 0 || tag == ir.RECORD
+
+func takes(tag: Int, a: Int, b: Int) -> Bool:
+    if tag == ir.CAST:
+        return !sym.floating(a) && !sym.floating(b)
+    if tag == ir.READPTR:
+        return b != 2 && !sym.record(a)
+    return tag == ir.POP || tag == ir.TRUE || tag == ir.FALSE || tag == ir.FIELD ||
+        tag == ir.NOT || tag == ir.LENGTH || tag == ir.DEREF || tag == ir.DATA ||
+        tag == ir.TAG || tag == ir.COMPLEMENT || tag == ir.RET && a == 0
+
 func instruction(tag: Int, a: Int, b: Int) -> Int
 uses io:
     if tag == 0:
@@ -616,10 +643,6 @@ uses io:
         if a == ir.DIGEST_BLOCKS_TEMPLATE:
             if b != -3 || !host.standalone_linux():
                 return host.fail("invalid digest block template")
-            return compression.blocks()
-        if a == ir.HEAP_BLOCKS_TEMPLATE:
-            if b != -3 || !plan.process_heap():
-                return host.fail("invalid heap block template")
             return compression.blocks()
         return bin.append(assembly_data.load(a))
     if tag == ir.ASSEMBLY && b == 0 && (a == 0xf3 || a == 0x90):
@@ -687,7 +710,7 @@ uses io:
             bin.triple(0x48, 0x89, 0xf8)
             copy_words(a)
         else:
-            bin.byte0(0x58)
+            take()
         fault.leave(1)
         return addressing.finish()
     if tag == ir.REF:
@@ -695,7 +718,8 @@ uses io:
         fast.frame(0x8d, 0x85, a)
         return bin.byte0(0x50)
     if tag == ir.DEREF || tag == ir.DATA:
-        return bin.triple(0x58, 0xff, 0x30)
+        take()
+        return bin.pair(0xff, 0x30)
     if tag == ir.NEW || tag == ir.WINDOW || tag == ir.STRING_COPY:
         return storage.at(tag, a, b, bounds)
     if tag == ir.SLICE_COPY && b < 0:
@@ -762,7 +786,7 @@ uses io:
     if tag > ir.ATOMIC && tag < ir.SHARED_RANGE:
         return channels.generate(tag, a, bounds)
     if tag == ir.TAG:
-        bin.byte0(0x58)
+        take()
         bin.triple(0x48, 0x83, 0x38)
         bin.byte0(a)
         bin.triple(0xf, 0x94, 0xc0)
@@ -777,7 +801,7 @@ uses io:
             return port(a, false)
         if sym.record(a):
             return foreign.load(a - 32, b)
-        bin.byte0(0x58)
+        take()
         if a == 4 || a == sym.I8 || a == 2:
             bin.triple(0xf, 0xb6, 0x0)
         else if a == 7 || a == 15:
@@ -808,12 +832,16 @@ uses io:
     if tag == ir.WRITE || tag == ir.SETFIELD:
         if b > 0:
             bin.pair(0x5e, 0x5f)
-            bin.triple(0x48, 0x81, 0xc7)
-            bin.word(a * 8)
+            if a > 15:
+                bin.triple(0x48, 0x81, 0xc7)
+                bin.word(a * 8)
+            else if a != 0:
+                bin.triple(0x48, 0x83, 0xc7)
+                bin.byte0(a * 8)
             return copy_words(b)
         bin.pair(0x59, 0x58)
-        bin.triple(0x48, 0x89, 0x88)
-        return bin.word(a * 8)
+        bin.byte0(0x48)
+        return fast.field(0x89, 8, a * 8)
     if tag == ir.ARRAY || tag == ir.GLOBAL || tag == ir.STORE:
         return static_value(tag, a)
     if tag == ir.IMM:
@@ -841,14 +869,14 @@ uses io:
     if tag == ir.INDEX || tag == ir.PUT:
         return indexed(tag == ir.PUT, a, b)
     if tag == ir.LENGTH:
-        bin.byte0(0x58)
+        take()
         return bin.triple(0xff, 0x70, 0xf8)
     if tag == ir.TEXT:
         return text(a)
     if tag == ir.CAST:
         if sym.floating(b) || sym.floating(a):
             return floating.cast(b, a)
-        bin.byte0(0x58)
+        take()
         return narrow(a)
     if tag == ir.ENCLOSE:
         // Tag data addresses in the high bit. Code addresses stay untouched.
@@ -921,7 +949,7 @@ uses io:
             bin.word(words * 8)
         return bin.byte0(0x50)
     if tag == ir.POP:
-        return bin.byte0(0x58)
+        return take()
     if tag == ir.UNWIND:
         if a == 0:
             return 0
@@ -931,7 +959,7 @@ uses io:
         bin.byte0(0xe9)
         return links.fix(a)
     if tag == ir.FALSE || tag == ir.TRUE:
-        bin.byte0(0x58)
+        take()
         bin.triple(0x48, 0x85, 0xc0)
         if tag == ir.FALSE:
             bin.pair(0xf, 0x84)
@@ -945,7 +973,7 @@ uses io:
         bin.triple(0x48, 0xf7, 0xd8)
         return narrow(b)
     if tag == ir.COMPLEMENT:
-        bin.byte0(0x58)
+        take()
         bin.triple(0x48, 0xf7, 0xd0)
         return narrow(a)
     if tag == ir.ALIGN_WORD:
@@ -979,7 +1007,7 @@ uses io:
         bin.pair(0xf, 0xc8)
         return bin.byte0(0x50)
     if tag == ir.NOT:
-        bin.byte0(0x58)
+        take()
         bin.triple(0x83, 0xf0, 1)
         return bin.byte0(0x50)
     if tag == ir.BINARY:
@@ -1005,9 +1033,8 @@ uses io:
     if tag == ir.COPY:
         if b < 0:
             return snapshot(a, -b)
-        bin.byte0(0x5e)
-        bin.triple(0x48, 0x8d, 0xbd)
-        bin.word(a)
+        bin.pair(0x5e, 0x48)
+        fast.frame(0x8d, 0xbd, a)
         bin.byte0(0x57)
         return copy_words(b)
     if tag == ir.RECORD:
@@ -1017,24 +1044,22 @@ uses io:
             let at = a + sym.offset(b, i) * 8
             let nested = sym.returned(sym.argtype(b, i))
             if nested == 0:
-                bin.pair(0x8f, 0x85)
-                bin.word(at)
+                fast.frame(0x8f, 0x85, at)
             else:
-                bin.byte0(0x5e)
-                bin.triple(0x48, 0x8d, 0xbd)
-                bin.word(at)
+                bin.pair(0x5e, 0x48)
+                fast.frame(0x8d, 0xbd, at)
                 copy_words(nested)
-        bin.triple(0x48, 0x8d, 0x85)
-        bin.word(a)
+        bin.byte0(0x48)
+        fast.frame(0x8d, 0x85, a)
         return bin.byte0(0x50)
     if tag == ir.FIELD:
-        bin.byte0(0x58)
+        take()
         if b != 0:
-            bin.triple(0x48, 0x8d, 0x80)
-            bin.word(a * 8)
+            if a != 0:
+                bin.byte0(0x48)
+                fast.field(0x8d, 0, a * 8)
             return bin.byte0(0x50)
-        bin.pair(0xff, 0xb0)
-        return bin.word(a * 8)
+        return fast.field(0xff, 0x30, a * 8)
     if tag == ir.SYSTEM:
         return system(a, b)
     if ir.output(tag):
@@ -1431,6 +1456,8 @@ uses io:
     var restart = -1
     // The whole call of such a function runs outside of an active arena.
     var paused = false
+    // The position after a `push rax` that the next instruction can do without.
+    var pushed = -1
     var i: Int = 0
     let stop = ir.pc()
     while i < stop:
@@ -1514,7 +1541,16 @@ uses io:
             instruction(ir.op(i), ir.arg(i), ir.aux(i))
             fast.transfer(true, i)
         else:
+            if allocate && pushed == bin.pos() && !stack.targeted(i) &&
+               takes(ir.op(i), ir.arg(i), ir.aux(i)):
+                bin.rewind(pushed - 1)
+                links.label(i)
+                joined = true
             instruction(ir.op(i), ir.arg(i), ir.aux(i))
+            if joined:
+                return host.fail("an instruction did not take its operand")
+            if gives(ir.op(i), ir.arg(i), ir.aux(i)):
+                pushed = bin.pos()
         if (scoped || byte_scope) && ir.op(i) == ir.ENTER:
             storage.checkpoint(byte_scope)
         if paused && ir.op(i) == ir.ENTER:
