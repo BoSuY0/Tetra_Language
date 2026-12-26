@@ -244,8 +244,9 @@ pub func approach(n: Int) -> Int:
         while span(before, FOLLOWER) != s:
             first = before
             before = span(before, FOLLOWER)
-        // A value that comes to a register only for this node is still at its first place.
-        if span(before, START) == n * 4 && !at_border(n * 4):
+        // A value that comes to a register only for this node is still at its first place. The
+        // ways into a block can bring it there too.
+        if span(before, START) == n * 4 && span(before, NEAR) != 0:
             before = first
         plan_move(span(before, PLACE), span(s, PLACE), v)
         s = span(s, NEAR)
