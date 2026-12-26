@@ -131,7 +131,8 @@ uses io:
     put_text(" ")
     return send()
 
-// A suspicion counts only after many more repetitions show the same growth.
+// Growth counts only if two long runs in a row show it: the heap of a program keeps more freed
+// memory, step by step, when the program takes it again and again.
 func measure(story: Call) -> Int
 uses alloc, io, mem:
     var result = repeat(story, 0, 16)
@@ -140,11 +141,14 @@ uses alloc, io, mem:
         result = repeat(story, 16, 256)
     var after = pages()
     if result == 0 && after > before:
-        before = after
-        result = repeat(story, 1024, REPEATS)
-        after = pages()
-        if after - before >= REPEATS / 256:
-            note("grows ", (after - before) / 2 * 4096 / REPEATS)
+        for round in 0..<2:
+            before = after
+            result = repeat(story, 1024, REPEATS)
+            after = pages()
+            if result != 0 || after - before < REPEATS / 256:
+                break
+            if round == 1:
+                note("grows ", (after - before) / 2 * 4096 / REPEATS)
     if result != 0:
         note("wrong ", result)
     return 0

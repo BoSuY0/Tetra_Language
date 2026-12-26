@@ -115,15 +115,18 @@ uses io:
     bin.number(k)
     return bin.raw(numbers)
 
-// A suspicion counts only after many more repetitions show the same growth.
+// Growth counts only if two long runs in a row show it: the heap of a program keeps more freed
+// memory, step by step, when the program takes it again and again.
 func put_measure(k: Int) -> Int
 uses io:
     put_call("        var result = ", k, "(0, 16)\n        var before = pages()\n")
     put_call("        if result == 0:\n            result = ", k, "(16, 256)\n")
     bin.raw("        var after = pages()\n        if result == 0 && after > before:\n")
-    put_call("            before = after\n            result = ", k, "(1024, REPEATS)\n")
-    bin.raw("            after = pages()\n            if after - before >= REPEATS / 256:\n")
-    bin.raw("                note(\"grows \", (after - before) / 2 * 4096 / REPEATS)\n")
+    bin.raw("            for round in 0..<2:\n                before = after\n")
+    put_call("                result = ", k, "(1024, REPEATS)\n                after = pages()\n")
+    bin.raw("                if result != 0 || after - before < REPEATS / 256:\n")
+    bin.raw("                    break\n                if round == 1:\n")
+    bin.raw("                    note(\"grows \", (after - before) / 2 * 4096 / REPEATS)\n")
     bin.raw("        if result != 0:\n            note(\"wrong \", result)\n    if index == ")
     bin.number(k + BRIEF)
     return put_call(":\n        ", k, "(0, 64)\n")
