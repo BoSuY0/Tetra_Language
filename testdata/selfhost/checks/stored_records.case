@@ -960,3 +960,41 @@ $ program
 +                 return 5
 +     return 0
 . ends 0
+= a function that changes a part of an element gets all words of the part
+: part.t4
++ struct Buffer:
++     at: Int
++     size: Int
++     status: Int
++
++ struct Raw:
++     a: Buffer
++     b: Buffer
++     n: Int
++
++ func close(b: inout Buffer) -> Int:
++     if b.size > 1000:
++         return close(b)
++     let sum = b.at * 100 + b.size
++     b.at = 0
++     b.size = 0
++     return sum
++
++ func finish(c: inout Raw) -> Int:
++     let x = close(c.a)
++     return x + close(c.b)
++
++ func main() -> Int
++ uses alloc, mem:
++     var list = core.collection_new<Raw>(3)
++     for i in 0..<3:
++         let first = Buffer(at: i, size: 7, status: 0)
++         list[i] = Raw(a: first, b: Buffer(at: i, size: 9, status: 0), n: i)
++     var sum = 0
++     for i in 0..<3:
++         var c = list[i]
++         sum += finish(c)
++     if sum != 648:
++         return 1
++     return 0
+$ tetra run part.t4

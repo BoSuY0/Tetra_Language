@@ -332,10 +332,13 @@ uses io:
         loans.member(id, t, 2, mark, offset, item)
         places.expire(id, t, sym.depth(), t)
         check_store(t, id, item)
-        var by_address: Int = 1
+        // The callee gets the address of so many words, or the descriptor itself.
+        var words = sym.returned(item)
+        if words == 0:
+            words = 1
         if sym.slice(item) && !(writeback && members.by_cell(item)):
-            by_address = 0
-        ir.emit(ir.FIELD, offset, by_address)
+            words = 0
+        ir.emit(ir.FIELD, offset, words)
         return item
     loans.take(id, t, 2, mark)
     places.expire(id, t, sym.depth(), t)
