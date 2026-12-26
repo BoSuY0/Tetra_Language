@@ -175,17 +175,32 @@ uses io:
             return false
     return true
 
-// Return the path of the map, or zero if the recording is incomplete.
+// Return the path of the map, or zero if it proves nothing.
 func save_map(row: Int, view: Int, programs0: Int) -> Int
 uses io:
+    let mark = last_map(row)
     if trace_gap != 0:
+        // A list of opened files still tells which changes reach the test. A complete map of
+        // an earlier run tells more.
+        let opened0 = cat(mark, ".opened")
+        if watch_whole && (!exists(mark) || paths.bounded(mark, 4096) == opened0 ||
+           !exists(paths.bounded(mark, 4096))):
+            write_map(row, view, opened0, "opened\t")
+            publish(mark, s.text(opened0))
         return 0
-    map_view = view
     let path = map_path(row, programs0)
+    write_map(row, view, path, "map\t")
+    publish(mark, s.text(path))
+    return path
+
+func write_map(row: Int, view: Int, path: Int, tag: borrow String) -> Int
+uses io:
+    map_view = view
+    files.close(folder(paths.parent(last_map(row))))
     files.close(folder(paths.parent(path)))
     let at = bin.pos()
     let fd = begin_file(path)
-    bin.raw("map\t")
+    bin.raw(tag)
     s.emit(run_name)
     tab()
     s.emit(col.at(names, row))
@@ -202,11 +217,7 @@ uses io:
         pour(fd, at, path)
     place_inputs(row, true)
     bin.raw("end\n")
-    end_file(fd, at, path)
-    let mark = last_map(row)
-    files.close(folder(paths.parent(mark)))
-    publish(mark, s.text(path))
-    return path
+    return end_file(fd, at, path)
 
 var map_reason: Int
 

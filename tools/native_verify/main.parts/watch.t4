@@ -1,0 +1,96 @@
+module main
+
+// Some tests cannot have a tracer: they trace programs themselves, measure time or run
+// alone. For them the kernel reports each file and directory that anybody opens in the
+// copy of the checkout. That is no proof, because questions for a name stay unseen, but
+// it tells which changes reach the test.
+var watcher: Int = -1
+// The directory of each watch, by the number that the kernel gave it.
+var watch_place: col.Table
+var watch_seen: col.Table
+var watch_round: Int
+// Nothing was lost, so a file without a report was not opened.
+var watch_whole: Bool
+
+const OPENED: Int = 32
+const LOST: Int = 16384
+const FOLDER: Int = 1073741824
+
+func watch_copy(row: Int) -> Int
+uses io:
+    watch_whole = false
+    if has_field(row, "live"):
+        return 0
+    watcher = linux.syscall1(294u64, 0x80800u64) as Int
+    if watcher < 0:
+        return 0
+    watch_whole = true
+    watch_round += 1
+    watch_folder(0)
+    for i in 0..<item_count:
+        if !in_view(col.at(item_path, i), lane_view):
+            continue
+        var dir = paths.parent(col.at(item_path, i))
+        while !s.is(dir, ".") && col.at(watch_seen, dir) != watch_round:
+            watch_folder(dir)
+            dir = paths.parent(dir)
+    return watcher
+
+func watch_folder(dir: Int) -> Int
+uses io:
+    var place = lane
+    if dir != 0:
+        place = s.join(lane, "/", dir)
+        col.put(watch_seen, dir, watch_round)
+    let name = s.terminated(place)
+    var number = 0
+    unsafe:
+        // Only opened entries of a directory.
+        number = linux.syscall3(254u64, watcher as u64, name.data as u64, 0x1000020u64) as Int
+    if number < 0:
+        watch_whole = false
+        return 0
+    col.put(watch_place, number, place)
+    return number
+
+// The queue of the kernel is short, so read it while the test runs.
+func read_watch() -> Int
+uses io:
+    if watcher < 0:
+        return 0
+    var data = w.allocate(65536)
+    defer:
+        w.close(data)
+    var count = 0
+    while true:
+        var n = 0
+        unsafe:
+            n = linux.read(watcher as i64, w.write_ptr(data, 0, 65536), 65536usize) as Int
+        if n <= 0:
+            return count
+        var at = 0
+        while at < n:
+            let place = col.at(watch_place, least(little(data, at, 4) & 0x3fffffff, item_count))
+            let mask = little(data, at + 4, 4)
+            let size = little(data, at + 12, 4)
+            if mask & LOST != 0:
+                watch_whole = false
+            else if mask & OPENED != 0 && size == 0:
+                note_path(place, 2)
+            else if mask & OPENED != 0 && mask & FOLDER == 0:
+                var end = at + 16
+                while w.byte_at(data, end) != 0:
+                    end += 1
+                note_path(s.join(place, "/", s.intern(w.view(data, at + 16, end - at - 16))), 1)
+            at += 16 + size
+            count += 1
+    return count
+
+func end_watch() -> Int
+uses io:
+    if watcher < 0:
+        return 0
+    read_watch()
+    files.close(watcher)
+    watcher = -1
+    return 1

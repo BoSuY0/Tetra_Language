@@ -42,6 +42,9 @@ answer says so.
   whose last pass read a changed file, tests that import it, and tests with recorded coverage of
   a changed compiler module. A changed compiler module without records selects `group:quick`
   and up to 30 tests that failed lately.
+  A test of which nobody recorded what it reads always runs, until its first pass records it. If
+  such a test cannot run here, or if a changed compiler reaches tests that no record connects with
+  the change, the end of the answer says so.
   `--commit=REF` tests the files of a commit instead of the checkout.
 - `--fresh` uses no earlier pass and joins no equal run. `--repeat=N` needs N passes in a row.
 - `--own PATH` takes the last green image and replaces only the named paths. Use it when somebody
@@ -222,10 +225,14 @@ says so first.
    that failed last time in this checkout, or whose own file changed, start first. Of the rest, half
    of the workers take the longest test and half the shortest. An `exclusive` test comes last. It
    holds other runs back only if all running tests should end within half a minute. The core records
-   which files a test opened, listed or missed. A test that changes its own input does not pass. A
-   timeout stops the whole process group, and processes that a test leaves behind are stopped and
-   reported. A test that needs more than five times its longest pass, and at least 30 seconds, ends
-   as `incomplete`; `--keep-going` and complete runs give it its full `limit`.
+   which files a test opened, listed or missed. A traced test gets no io_uring, whose reads would
+   stay unseen. A test without a tracer (`untraced`, `exclusive`) gets a shorter record: the kernel
+   names the files that anybody opened in the copy. It serves `--affected` and proves nothing.
+   Every test starts with the usual signal actions, even if a shell ignores SIGINT for the run. A
+   test that changes its own input does not pass. A timeout stops the whole process group, and
+   processes that a test leaves behind are stopped and reported. A test that needs more than
+   five times its longest pass, and at least 30 seconds, ends as `incomplete`; `--keep-going` and
+   complete runs give it its full `limit`.
 5. **Record.** Results are on disk before they are printed. Tests that end within one second share
    one write. Locks belong to the kernel, so a
    killed core leaves nothing to repair: its run is `incomplete` and never counts as a pass.

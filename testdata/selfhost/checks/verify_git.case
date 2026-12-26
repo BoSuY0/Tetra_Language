@@ -19,6 +19,7 @@ $ tetra build -I @/. -I @/tetra-compiler -o repo/probe @/testdata/selfhost/verif
 +
 + command others
 +     bare
++     inputs other.txt probe
 +     covers other.txt
 +     run ./probe intact
 +
@@ -41,7 +42,7 @@ $ tetra build -I @/. -I @/tetra-compiler -o repo/probe @/testdata/selfhost/verif
 : session
 + . ./git.sh
 + $verify run --affected
-+ $verify run reads
++ $verify run reads whole
 + echo good again >$2/repo/input.txt
 + echo new >$2/repo/unknown.txt
 + $verify run --affected --plan
@@ -64,11 +65,116 @@ T status 0
 T ok      others
 T ok      reads
 T did not check 2 of 2
+= a test whose reads nobody recorded is chosen, or named with the reason
+. checkout
+. table
+: ring.t4
++ module main
++
++ import lib.sys.linux as linux
++
++ var room: [32]i64
++
++ func main() -> Int
++ uses io:
++     unsafe:
++         if linux.syscall2(425u64, 1u64, room.ptr as u64) != -38i64:
++             return 1
++     return 0
+$ tetra build -I @/. -I @/tetra-compiler -o repo/ring ring.t4
+: small.t4
++ module main
++
++ import lib.core.fs as fs
++
++ func main() -> Int
++ uses alloc, io, mem:
++     let text = "input.txt\x00"
++     var name = core.make_u8(text.len)
++     for i in 0..<text.len:
++         name[i] = text[i]
++     var data = core.make_u8(64)
++     if fs.read_file(name, data) < 4i64 || data[0] != 103u8:
++         return 1
++     return 0
+$ tetra build -I @/. --target linux-x86 -o repo/small small.t4
+: repo/tools/native_verify/tests.entries
++ command blind
++     bare
++     untraced
++     run ./probe read input.txt
++
++ command alone
++     bare
++     exclusive
++     run ./probe read input.txt
++
++ command small
++     bare
++     run ./small
++
++ command ring
++     bare
++     run ./ring
++
++ command lists
++     bare
++     run /usr/bin/ls list
++     evidence one
++
++ command secret
++     bare
++     forbidden it needs a person
++     run ./probe intact
++
++ command far
++     bare
++     needs no-such-tool
++     run ./probe intact
+: repo/list/one
++ one
+: session
++ . ./git.sh
++ mkdir $2/repo/deep
++ echo new >$2/repo/deep/unknown.txt
++ $verify run --affected 2>&1
++ echo "second run"
++ $verify run --affected 2>&1
++ echo "third run"
++ echo good again >$2/repo/input.txt
++ $verify run --affected 2>&1
++ echo new >$2/repo/beside.txt
++ git -C $2/repo checkout -q input.txt
++ echo "fourth run"
++ $verify run --affected --jsonl
++ echo "fifth run"
++ rm -r $2/repo/beside.txt $2/repo/deep
++ echo more >$2/repo/list/two
++ $verify run --affected
+$ /usr/bin/bash session {verify} {dir}
+T what 5 test(s) read
+T : 5 passed
+T not chosen, although the change can reach them:
+T   secret  it needs a person
+T   far  this host has no no-such-tool
+T second run
+T no registered test reaches the 1 changed file(s)
+T   secret  it needs a person
+T third run
+T : 3 passed
+T fourth run
+T "test":"blind"
+T "event":"left out","test":"secret","reason":"it needs a person"}
+T "event":"end"
+T fifth run
+T ok      lists
+T : 1 passed
 = the changes since a commit and the files of a commit can be tested
 . checkout
 . table
 : session
 + . ./git.sh
++ $verify run whole
 + echo bad >$2/repo/input.txt
 + commit second
 + echo good >$2/repo/input.txt
@@ -153,8 +259,9 @@ a repo/tools/native_verify/tests.entries     run ./probe read {home}/flag\n
 + good
 : session
 + . ./git.sh
-+ $verify run blind
-+ echo surprise >$2/repo/hidden.txt
++ $verify run blind reads whole
++ mkdir $2/repo/deep
++ echo surprise >$2/repo/deep/hidden.txt
 + echo bad >flag
 + $verify run --affected
 + $verify full --cold --approved
@@ -234,6 +341,7 @@ a repo/tools/native_verify/tests.entries     covers old/70000\n    run ./probe i
 + tree=$({ git -C $2/repo ls-tree HEAD; printf '040000 tree %s\told\n' $tree; } |
 +     git -C $2/repo mktree)
 + many=$($git commit-tree -m many $tree)
++ $verify run reads whole >/dev/null
 + $verify run --affected --plan --base=$many
 + echo "status $?"
 $ /usr/bin/bash session {verify} {dir}

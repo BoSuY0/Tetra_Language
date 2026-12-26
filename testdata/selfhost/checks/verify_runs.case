@@ -330,6 +330,25 @@ n 2 split#2  pass
 $ {v} run noisy
 ? 1
 > timed out after 2 s
+= a test starts with the usual signals, whatever its caller ignores
+. checkout
+: repo/tools/native_verify/tests.entries
++ command signals
++     bare
++     always
++     run /usr/bin/grep -E ^Sig(Blk|Ign) /proc/self/status
++     evidence SigBlk:
++     evidence 0000000000000000
++     evidence SigIgn:
++     evidence 0000000000000000
+: session
++ export PATH=/usr/bin
++ trap '' HUP INT QUIT USR1 TERM RTMAX
++ $1 $2/store $2/repo run signals
++ $1 $2/store $2/repo run signals --repeat=2
+$ /usr/bin/bash session {verify} {dir}
+T ok      signals
+T ok      signals
 = a repeated test must pass every time
 . checkout
 . table

@@ -27,75 +27,92 @@ func rule(code: Int, yes: Int, no: Int, k: i64) -> Int:
     filter_size += 1
     return filter_size
 
-// open, stat, lstat, access, execve, readlink and their newer forms.
-func traced_call(n: Int) -> i64:
-    if n == 0:
-        return 2i64
-    if n == 1:
-        return 4i64
-    if n == 2:
-        return 6i64
-    if n == 3:
-        return 21i64
-    if n == 4:
-        return 59i64
-    if n == 5:
-        return 89i64
-    if n == 6:
-        return 257i64
-    if n == 7:
-        return 262i64
-    if n == 8:
-        return 267i64
-    if n == 9:
-        return 269i64
-    if n == 10:
-        return 322i64
-    if n == 11:
-        return 332i64
-    if n == 12:
-        return 437i64
-    if n == 13:
-        return 439i64
-    if n == 14:
-        return 217i64
-    // io_uring and file handles can read files unseen.
-    if n == 15:
-        return 425i64
-    return 304i64
+// The calls that name or list a file, in the order: the meaning, the number for 64-bit
+// programs and the number for 32-bit programs. The meaning is a 64-bit number too. Numbers
+// from 512 belong to programs with 32-bit addresses in 64-bit mode.
+const CALLS: Int = 21
 
-func compat_call(n: Int) -> i64:
-    if n == 0:
-        return 5i64
-    if n == 1:
-        return 11i64
-    if n == 2:
-        return 33i64
-    if n == 3:
-        return 195i64
-    if n == 4:
-        return 295i64
-    return 300i64
+func call_row(k: Int) -> Int:
+    if k < 8:
+        return early_call(k)
+    if k == 8:
+        return 267267305
+    if k == 9:
+        return 269269307
+    if k == 10:
+        return 322322358
+    if k == 11:
+        return 332332383
+    if k == 12:
+        return 437437437
+    if k == 13:
+        return 439439439
+    if k == 14:
+        return 217217220
+    if k == 15:
+        return 217078141
+    if k == 16:
+        return 4004106
+    if k == 17:
+        return 6006107
+    if k == 18:
+        return 59520011
+    if k == 19:
+        return 322545358
+    // File handles can read files unseen.
+    return 304304342
+
+// open, stat, lstat, access, execve, readlink, openat, newfstatat.
+func early_call(k: Int) -> Int:
+    if k == 0:
+        return 2002005
+    if k == 1:
+        return 4004195
+    if k == 2:
+        return 6006196
+    if k == 3:
+        return 21021033
+    if k == 4:
+        return 59059011
+    if k == 5:
+        return 89089085
+    if k == 6:
+        return 257257295
+    return 262262300
+
+func call_number(k: Int, narrow: Bool) -> Int:
+    if narrow:
+        return call_row(k) % 1000
+    return call_row(k) / 1000 % 1000
+
+// The filter for one kind of program. A ring of io_uring would read files unseen. A traced
+// program gets no ring, as on a host where the administrator switched it off.
+func filter_part(narrow: Bool) -> Int:
+    rule(32, 0, 0, 0i64)
+    // Programs with 32-bit addresses set bit 30.
+    rule(84, 0, 0, 0xbfffffffi64)
+    for k in 0..<CALLS:
+        rule(21, CALLS + 1 - k, 0, call_number(k, narrow) as i64)
+    rule(21, 2, 0, 425i64)
+    rule(6, 0, 0, 0x7fff0000i64)
+    rule(6, 0, 0, 0x7ff00001i64)
+    return rule(6, 0, 0, 0x50026i64)
 
 func build_filter() -> Int:
     filter_size = 0
-    // Load the architecture. 64-bit calls continue at the second table.
+    // Load the architecture. Programs in 32-bit mode continue at the second part.
     rule(32, 0, 0, 4i64)
-    rule(21, 9, 0, 0xc000003ei64)
-    rule(32, 0, 0, 0i64)
-    for i in 0..<6:
-        rule(21, 6 - i, 0, compat_call(i))
-    rule(6, 0, 0, 0x7fff0000i64)
-    // A traced 32-bit call carries the value 2.
-    rule(6, 0, 0, 0x7ff00002i64)
-    rule(32, 0, 0, 0i64)
-    for k in 0..<17:
-        rule(21, 18 - k, 0, traced_call(k))
-    // x32 programs use numbers with bit 30.
-    rule(53, 2, 0, 0x40000000i64)
-    rule(6, 0, 0, 0x7fff0000i64)
-    rule(6, 0, 0, 0x7ff00001i64)
-    return rule(6, 0, 0, 0x7ff00002i64)
+    rule(21, 1, 0, 0xc000003ei64)
+    rule(5, 0, 0, (CALLS + 6) as i64)
+    filter_part(false)
+    return filter_part(true)
+
+// Which file call is it, by its 64-bit number? Zero: none.
+func call_meaning(number: Int, narrow: Bool) -> Int:
+    for k in 0..<CALLS:
+        if call_number(k, narrow) == number:
+            return call_row(k) / 1000000
+    return 0
 
 // The started child waits for its tracer, then limits only itself.
 func enter_trace(gate_fd: Int) -> Int
@@ -158,11 +175,11 @@ uses io:
         size = linux.syscall4(101u64, CALL_INFO, pid as u64, 96u64, call_info.ptr as u64) as Int
     if size < 84:
         return 0
-    if (call_info[10] & 0xffffffffi64) == 2i64:
-        trace_gap = lit("a 32-bit program opened files")
+    let narrow = call_info[0] >> 32i64 & 0xffffffffi64 == 0x40000003i64
+    let nr = call_meaning((call_info[3] & 0xbfffffffi64) as Int, narrow)
+    if nr == 0:
         return 0
-    let nr = call_info[3] as Int
-    if nr == 425 || nr == 304:
+    if nr == 304:
         trace_gap = lit("a program used unobserved file calls")
         return 0
     if nr == 217:

@@ -468,9 +468,11 @@ uses io:
         files.close(signals)
     else:
         trace_gap = lit("not recorded")
+        watch_copy(row)
         let pid0 = start(cwd, lit("/dev/null"), log_out, log_err)
         state = finish(pid0, limit * 1000, log_out)
     leftover = stop_children()
+    end_watch()
     if watching:
         let full = memory_was_full()
         if state < TIMED_OUT && full:

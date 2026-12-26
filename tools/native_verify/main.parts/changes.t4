@@ -4,6 +4,8 @@ module main
 var touched: col.Table
 var touched_count: Int
 var changes_known: Bool
+// Files that the change adds.
+var appeared: col.Table
 
 const DIRECT: Int = 3
 const READ: Int = 2
@@ -42,18 +44,25 @@ uses io:
         refuse("no such commit", ref)
     return short_hash(paths.bounded(out, 256), 40)
 
-func note_changes(path: Int) -> Int
+// Names of new files, or of changed files that each follow a letter for the kind of change.
+func note_changes(path: Int, fresh: Bool) -> Int
 uses io:
     var data = load(path)
     defer:
         w.close(data)
     let size = loaded
     var at = 0
+    var kind = 65
     while at < size:
+        if !fresh:
+            kind = w.byte_at(data, at)
+            at += 2
         var end = at
         while w.byte_at(data, end) != 0:
             end += 1
-        col.put(touched, touched_count, s.intern(w.view(data, at, end - at)))
+        let name = s.intern(w.view(data, at, end - at))
+        put_on(appeared, name, kind == 65)
+        col.put(touched, touched_count, name)
         touched_count += 1
         at = end + 1
     return touched_count
@@ -65,7 +74,7 @@ uses io:
         return 0
     let from = options.since
     option("diff")
-    option("--name-only")
+    option("--name-status")
     option("-z")
     option("--no-renames")
     if from == 0:
@@ -81,7 +90,7 @@ uses io:
     if out == 0:
         return 0
     changes_known = true
-    note_changes(out)
+    note_changes(out, false)
     if options.commit == 0:
         git()
         option("ls-files")
@@ -90,7 +99,7 @@ uses io:
         option("--exclude-standard")
         let fresh = git_output("/git.new")
         if fresh != 0:
-            note_changes(fresh)
+            note_changes(fresh, true)
     return touched_count
 
 var saved_args: col.Table
@@ -140,11 +149,20 @@ uses io:
 
 var reach_row: Int = -1
 var reach_known: Bool
+// The record only lists opened files, see watch.t4.
+var reach_opened: Bool
+var reach_view: Int
 var reach_stamp: Int
 // The words of the covers fields of this test.
 var cover_words: col.Table
 var cover_count: Int
 var read_mark: col.Table
+// Directories in which the test opened a file.
+var used_folder: col.Table
+// The names in a directory that the test listed: their digest at that time.
+var listing_mark: col.Table
+var listing_then: col.Table
+var listing_now: col.Table
 
 func last_map(row: Int) -> Int
 uses io:
@@ -158,6 +176,8 @@ uses io:
     reach_row = row
     reach_stamp += 1
     reach_known = false
+    reach_opened = false
+    reach_view = view_of(row)
     tree = base
     cover_count = 0
     var place = next_field(row, "covers", 0)
@@ -194,6 +214,7 @@ uses io:
     defer:
         w.close(data)
     let all = w.view(data, 0, loaded)
+    reach_opened = lines.prefix(all, "opened")
     var line_at = 0
     while line_at < all.len:
         let end = lines.end(all, line_at)
@@ -203,8 +224,14 @@ uses io:
         if tag != 70 && tag != 65 && tag != 68:
             continue
         var i = 2
-        column(line, i)
-        col.put(read_mark, s.intern(paths.slice(line, i, line.len)), reach_stamp)
+        let value = s.intern(column(line, i))
+        let name = s.intern(paths.slice(line, i, line.len))
+        if tag == 68:
+            col.put(listing_mark, name, reach_stamp)
+            col.put(listing_then, name, value)
+        else:
+            col.put(read_mark, name, reach_stamp)
+            col.put(used_folder, paths.parent(name), reach_stamp)
     return 0
 
 func named(file: Int) -> Bool
@@ -215,20 +242,43 @@ uses io:
             return true
     return false
 
+// Has a listing that the test read changed, in the directory of this file or above it?
+func listing_changed(file: Int) -> Bool
+uses io:
+    var dir = paths.parent(file)
+    while true:
+        if s.is(dir, "."):
+            dir = 0
+        if col.at(listing_mark, dir) == reach_stamp:
+            let key = s.join(reach_view, "\n", dir)
+            if col.at(listing_now, key) == 0:
+                map_view = reach_view
+                col.put(listing_now, key, listing_hash(dir))
+            if col.at(listing_now, key) != col.at(listing_then, dir):
+                return true
+        if dir == 0:
+            return false
+        dir = paths.parent(dir)
+    return false
+
 func reaches(row: Int, file: Int) -> Int
 uses io:
     load_reach(row)
     if col.at(visit, file) == stamp || named(file) || col.at(programs, row) == file ||
        col.at(books, row) == file:
         return DIRECT
-    // A read directory matters when the change adds or removes a file in it.
-    if col.at(read_mark, file) == reach_stamp:
+    // A listed directory matters when the change adds or removes a file in it.
+    if col.at(read_mark, file) == reach_stamp || listing_changed(file):
         return READ
-    if col.at(row_of, file) == 0 && col.at(read_mark, paths.parent(file)) == reach_stamp:
+    // This record cannot show that the test asked for a file that did not exist.
+    if reach_opened && on(appeared, file) &&
+       col.at(used_folder, paths.parent(file)) == reach_stamp:
         return READ
     if starts(file, "tetra-compiler/") && needs_compiler(row) && !ends(file, ".md"):
-        return COMPILER
-    if reach_known:
+        if reach_known:
+            return COMPILER
+        return UNKNOWN
+    if reach_known || !in_view(file, reach_view):
         return NONE
     return UNKNOWN
 
@@ -275,20 +325,24 @@ uses io:
 
 // Choose every test that reads, imports or covers a changed file. A change of the
 // compiler reaches nearly all tests, so there the recorded coverage decides. Without a
-// record the quick tests that use the compiler run, and those that failed lately.
+// record the quick tests that use the compiler run, and those that failed lately. A test
+// of which nobody knows what it reads is always chosen, if it can run here.
 func keep_affected() -> Int
 uses io:
     if !changes_known:
         refuse("--affected needs a Git checkout or --base", 0)
+    let at = bin.pos()
     var unknown = 0
     for row in 0..<tests:
         if !runnable(row):
             continue
         var level = NONE
         var through = false
+        var compiled = false
         for i in 0..<touched_count:
             let now = reaches(row, col.at(touched, i))
             if now == COMPILER:
+                compiled = true
                 through = through || compiler_change_reached(row, col.at(touched, i))
             else if now > level || now == UNKNOWN && level == NONE:
                 level = now
@@ -297,13 +351,27 @@ uses io:
         if level >= READ || through:
             choose(row)
         else if level == UNKNOWN:
+            let why = unavailable(row)
+            if why != 0:
+                col.put(kept_away, away_count, row)
+                col.put(away_why, away_count, why)
+                away_count += 1
+                continue
+            choose(row)
             unknown += 1
+            bin.raw("  ")
+            s.emit(col.at(names, row))
+            bin.byte0(10)
+        else if compiled:
+            left_compiled += 1
+    let list = s.capture(at)
     if unknown != 0 && !options.jsonl:
-        let at = bin.pos()
-        bin.raw("note: ")
+        let head = bin.pos()
+        bin.raw("note: nobody recorded what ")
         bin.number(unknown)
-        bin.raw(" tests have no recorded reach yet and were not chosen\n")
-        flush(2, at)
+        bin.raw(" test(s) read, so they run too:\n")
+        s.emit(list)
+        flush(2, head)
     if picked == 0:
         let mark = bin.pos()
         bin.raw("no registered test reaches the ")
@@ -311,6 +379,40 @@ uses io:
         bin.raw(" changed file(s)\n")
         flush(1, mark)
     return picked
+
+// Tests that the change could reach, but that cannot run here, and the reasons.
+var kept_away: col.Table
+var away_why: col.Table
+var away_count: Int
+// Tests that use the changed compiler, but that no rule chose.
+var left_compiled: Int
+
+// The answer names what --affected left out.
+func report_left() -> Int
+uses io:
+    let at = bin.pos()
+    if options.jsonl:
+        for i in 0..<away_count:
+            bin.raw("{\"event\":\"left out\",\"test\":")
+            json_text(col.at(names, col.at(kept_away, i)))
+            bin.raw(",\"reason\":")
+            json_text(col.at(away_why, i))
+            bin.raw("}\n")
+        return flush(1, at)
+    for i0 in 0..<away_count:
+        if i0 == 0:
+            bin.raw("not chosen, although the change can reach them:\n")
+        bin.raw("  ")
+        s.emit(col.at(names, col.at(kept_away, i0)))
+        bin.raw("  ")
+        s.emit(col.at(away_why, i0))
+        bin.byte0(10)
+    if left_compiled != 0:
+        bin.raw("not chosen: ")
+        bin.number(left_compiled)
+        bin.raw(" tests that use the changed compiler, are not in group:quick and have no coverage")
+        bin.raw(" record of the change\n")
+    return flush(1, at)
 
 func compiler_change_reached(row: Int, file: Int) -> Bool
 uses io:

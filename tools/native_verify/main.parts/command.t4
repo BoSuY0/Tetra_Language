@@ -267,6 +267,7 @@ uses io, link:
         return show_plan()
     let joined = join_equal()
     if joined != 0:
+        report_left()
         return joined - 1
     new_run()
     alive_lock()
@@ -310,6 +311,7 @@ uses io:
     bin.number(options.jobs)
     bin.raw(" jobs; nothing was run\n")
     flush(1, at)
+    report_left()
     report_unchecked()
     return 0
 
@@ -607,14 +609,18 @@ uses io:
     if !options.jsonl:
         show_reasons()
         show_unfinished()
+    if options.jsonl:
+        report_left()
     summary(run_name, elapsed(begin))
     if code == 0 && options.drop_pass && new_image:
         unlink_at(-100, image_file(image_digest), false)
     if options.everything:
         close_campaign(code)
         learn_misses()
-    if !options.jsonl && code != 1:
-        report_unchecked()
+    if !options.jsonl:
+        report_left()
+        if code != 1:
+            report_unchecked()
     return finish_run(code)
 
 // Cleanup never delays an answer. A detached process does it at idle priority.
