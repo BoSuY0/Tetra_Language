@@ -337,6 +337,12 @@ value any 1 lend_{same.name}({&same})
 needs top
 unless callback [] :String
 value any 1 either_{same.name}({&same}, {!same}, {index})
+unless callback
+value any 1 last_{same.name}({!same}, {!same})
+unless callback [] :String
+value any 1 mixed_{same.name}({&same}, {index}, {mark})
+unless callback [] :String
+value any 1 choose_{same.name}({&same}, {&same}, {index})
 needs top
 unless callback [] :String
 value any 1 copied<{same.type}>({&same})
@@ -357,6 +363,8 @@ needs top
 value Text 1 lend_Text({&Text})
 needs top
 value Text 1 either_Text({&Text}, {!Text}, {index})
+value Text 1 mixed_Text({&Text}, {index}, {mark})
+value Text 1 choose_Text({&Text}, {&Text}, {index})
 value Maybe 3 {Own}
 unless callback
 value Maybe 1 maybe<$T>({!Own}, {index})
@@ -395,6 +403,11 @@ func keep_$y(x: consume $Y) -> $Y
 uses alloc, mem:
     return x
 
+// The first value ends here, also when the second one throws.
+func last_$y(x: consume $Y, y: consume $Y) -> $Y
+uses alloc, mem:
+    return y
+
 func renew_$y(x: inout $Y, m: Int) -> Int
 uses alloc, mem:
     x = make_$y(m)
@@ -418,6 +431,45 @@ uses alloc, mem:
         return x
     return y
 
+func choose_$y(x: $Y, y: $Y, c: Int) -> $Y
+uses alloc, mem:
+    if c & 1 == 0:
+        return x
+    return y
+
+// The result is the argument or a new value.
+func mixed_$y(x: $Y, c: Int, k: Int) -> $Y
+uses alloc, mem:
+    if c & 1 == 0:
+        return x
+    return make_$y(k)
+
+// The place gives its value up twice, and a variable has the old values.
+unless [] callback
+each
+func rename_$y(x: inout $Y, m: Int, k: Int) -> Int
+uses alloc, mem:
+    var a = lend_$y(x)
+    x = make_$y(k)
+    let n = look_$y(a, m)
+    a = make_$y(k)
+    renew_$y(x, k)
+    stir()
+    return n + look_$y(a, k)
+
+needs :String
+each
+func beside_$y(x: $Y, n: Int, m: Int) -> Int
+uses alloc, mem:
+    stir()
+    return look_$y(x, m) + n
+
+func gone_$y(x: consume $Y) -> Int
+uses alloc, mem:
+    if true:
+        let y = x
+    return stir()
+
 unless [] :String owner callback
 each
 func exchange_$y(x: inout $Y, v: consume $Y) -> $Y
@@ -432,6 +484,16 @@ func replace_$y(x: inout $Y, v: $Y, c: Int) -> Int
 uses alloc, mem:
     if c & 1 == 0:
         x = v
+    return 0
+
+unless holder callback listed
+each
+func replace_both_$y(x: inout $Y, y: inout $Y, v: $Y, w: $Y, c: Int) -> Int
+uses alloc, mem:
+    if c & 1 == 0:
+        x = v
+    if c & 2 == 0:
+        y = w
     return 0
 
 // With a destructor, a type that contains a list can replace another one too.
@@ -531,8 +593,41 @@ step 6 a=open
     renew_{a.name}({a}, {mark})
     {a.mark} = {mark}
 
+step 6 a=open p=part:a
+    renew_{p.name}({a}{p}, {a.mark})
+
+unless [] callback
+step 6 a=open p=part:a
+    n += rename_{p.name}({a}{p}, {a.mark}, {a.mark})
+
+unless [] callback
+step 4 a=open
+    n += rename_{a.name}({a}, {a.mark}, {mark})
+    {a.mark} = {mark}
+
+step 3 t=any
+    renew_{t.name}(kept_{t.name}, {mark})
+    kept_{t.name}_mark = {mark}
+
+// A later operand ends the value of an earlier one.
+needs :String
+step 4 a=open
+    n += beside_{a.name}({a}, renew_{a.name}({a}, {mark}), {a.mark})
+    {a.mark} = {mark}
+
+needs :String
+step 4 a=own
+    n += beside_{a.name}({a}, gone_{a.name}({a}), {a.mark}){end a}
+
 step 6 a=open
     replace_{a.name}({a}, {like &a a}, {index})
+
+step 5 t=any x=new:t y=new:t
+    var {x.mark} = {mark}
+    var {x}: {x.type} = {new x}
+    var {y.mark} = {mark}
+    var {y}: {y.type} = {new y}
+    replace_both_{t.name}({x}, {y}, {like &x x}, {like &y y}, {index})
 
 step 6 t=any x=let:t
     kept_{t.name} = {new t}

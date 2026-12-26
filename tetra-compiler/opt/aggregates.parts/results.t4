@@ -1,0 +1,114 @@
+// A function can return a String that belongs to somebody else. If it can also return a new one,
+// its callers cannot tell them apart, so every result has a share for the caller. A function
+// that only lends gives none, and its callers do not end the result.
+module opt.aggregates
+
+// What a function with a String result does. Without either mark it returns only program text,
+// which needs no owner.
+const GIVES_TEXT: u8 = 3u8
+const LENDS_TEXT: u8 = 4u8
+
+func lent_result(i: Int) -> Bool:
+    return ir.op(i) == ir.IMM && ir.aux(i) == ir.LENT_RESULT
+
+func unerased(last: Int) -> Int:
+    var i = last
+    while ir.op(i) == 0:
+        i -= 1
+    return i
+
+// The mark of the function that made the value under this operation. A function value stands
+// for any function of its type, so each of them gives its result.
+func maker_mark(head: Int, last: Int) -> u8:
+    var i = unerased(last)
+    while members.waiting(i):
+        i = waited(head, i)
+    if ir.keeping(i):
+        return GIVES_TEXT
+    if ir.op(i) == ir.POP && lent_result(i - 1):
+        if ir.arg(i - 1) == 1:
+            return GIVES_TEXT
+        return maker_mark(head, i - 2)
+    if ir.op(i) == ir.DYNAMIC && sym.typ(ir.arg(i)) == 3 && !sym.borrowed_result(ir.arg(i)):
+        return GIVES_TEXT
+    if ir.op(i) != ir.CALL || callee_head(ir.arg(i)) < 0:
+        return LENDS_TEXT
+    return results[ir.arg(i)]
+
+// What one way out of the function shows.
+func result_mark(head: Int, i: Int) -> u8:
+    let last = ir.aux(i) - 1
+    if last <= head || last >= i || ir.op(last) == ir.TEXT:
+        return 0u8
+    if ir.op(last) == ir.POP && lent_result(last - 1):
+        return maker_mark(head, last - 2)
+    return GIVES_TEXT
+
+// One new String decides for the whole function, whatever its other ways out lend.
+func mark_results() -> Int:
+    for i in 0..<ir.pc():
+        let id = ir.arg(i)
+        if (ir.op(i) == ir.FUNCTION || ir.op(i) == ir.C_ENTRY || ir.op(i) == ir.THREAD) &&
+           id > 0 && sym.typ(id) == 3 && !sym.borrowed_result(id):
+            results[id] = GIVES_TEXT
+    var again = true
+    while again:
+        again = false
+        var head = 0
+        for i in 0..<ir.pc():
+            if ir.op(i) == ir.ENTER:
+                head = i
+            let id = ir.aux(head)
+            if ir.op(i) != ir.RET || sym.typ(id) != 3 || sym.borrowed_result(id) ||
+               results[id] == GIVES_TEXT:
+                continue
+            let mark = result_mark(head, i)
+            if mark != 0u8 && mark != results[id]:
+                results[id] = mark
+                again = true
+    return 0
+
+// The value has a share of its own, so the unnamed arguments of its calls end here.
+func end_arguments(head: Int, last: Int) -> Int
+uses io:
+    for i in value_start(head, last)..<last:
+        if ir.op(i) == ir.IMM && ir.aux(i) == ir.LENDING:
+            ir.detail(i, 2)
+            ir.patch(i, 1)
+    return last
+
+func hands_on_text() -> Bool:
+    for i in 0..<ir.pc():
+        if lent_result(i):
+            return true
+    return false
+
+// Decide for every returned String of somebody else whether the caller gets a share of it.
+func settle_results() -> Int
+uses io:
+    if !hands_on_text():
+        return 0
+    forget()
+    mark_results()
+    var head = 0
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.ENTER:
+            head = i
+            if results[ir.aux(i)] == GIVES_TEXT:
+                sym.own_text(ir.aux(i))
+        if lent_result(i):
+            let unnamed = ir.arg(i) == 1
+            let share = maker_mark(head, i - 1) == LENDS_TEXT &&
+                (unnamed || results[ir.aux(head)] == GIVES_TEXT)
+            stack.remove(i, i + 2)
+            if share && unnamed:
+                end_arguments(head, i)
+            if share:
+                ir.rewrite(i, ir.COLLECTION, ir.KEEP_TEXT, 1)
+        else if ir.op(i) == ir.COLLECTION && ir.arg(i) == ir.KEEP_TEXT &&
+           maker_mark(head, i - 1) != LENDS_TEXT:
+            // Nobody else has this result.
+            stack.remove(i, i + 1)
+        else if ir.op(i) == ir.RET && ir.aux(i) > head:
+            ir.detail(i, unerased(ir.aux(i) - 1) + 1)
+    return forget()

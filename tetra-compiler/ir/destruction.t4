@@ -222,6 +222,8 @@ uses io:
 // Moving a value with a destructor out of a borrowed place would end it twice.
 pub func movable(id: Int, root: Int, stop: Int) -> Int
 uses io:
+    if loans.changing(root, stop):
+        return lex.ownership(root, "overlapping mutable borrow: aliases inout argument")
     if sym.affine_editor(sym.typ(id)) || places.owns_parts(id) &&
        (root + 1 == stop || places.part_flag(id) != 0):
         return id
@@ -247,6 +249,8 @@ uses io:
     if !sym.local_name(root) || !loans.path_to(root, stop):
         return false
     let id = sym.local_id(root)
+    if loans.changing(root, stop):
+        return false
     if root + 1 < stop && members.releases(id):
         return vacate(root, stop, false) != 0
     if !views.sole_text(id) || places.guard_slot(id) != 0:
@@ -289,7 +293,8 @@ uses io:
        !loans.path_to(root, stop):
         return false
     let id = sym.local_id(root)
-    if sym.view(id) != 0 || sym.origin(id) != 0 || views.parameter(id):
+    if sym.view(id) != 0 || sym.origin(id) != 0 || views.parameter(id) ||
+       loans.changing(root, stop):
         return false
     kept_part(root, stop)
     if root + 1 < stop && members.releases(id):
@@ -385,7 +390,8 @@ uses io:
             return 0
         if !parted && (sym.view(id) != 0 || sym.origin(id) != 0 && sym.island_fields(ty) == 0):
             return 0
-        if places.guard_slot(id) == 0 && places.payload_base(id) == 0 && !parted:
+        if !parted && (places.guard_slot(id) == 0 && places.payload_base(id) == 0 ||
+           loans.changing(name, end)):
             return 0
         if target == id:
             return lex.ownership(name, "cannot move an owner over itself")

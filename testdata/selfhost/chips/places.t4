@@ -139,6 +139,24 @@ func texts() -> void:
     check(18, sum, 294)
     check(19, "same".len + "same".len + "".len, 8)
 
+func put<T>(place: inout T, value: T) -> Int:
+    place = value
+    return 0
+
+// The caller sees what a function assigns to a pointer of every kind.
+func pointers() -> Int
+uses mem:
+    var held = (3u8, 0u8)
+    unsafe:
+        var plain: ptr = bytes.ptr
+        var typed: *mut u8 = bytes.ptr as *mut u8
+        put<ptr>(plain, numbers.ptr)
+        put<*mut u8>(typed, numbers.ptr as *mut u8)
+        put<u8>(held.1, 200u8)
+        check(21, flag(plain as usize == numbers.ptr as usize), 1)
+        check(22, flag(typed as usize == numbers.ptr as usize), 1)
+    return check(23, held.0 as Int + held.1 as Int, 203)
+
 func main() -> Int
 uses alloc, islands, mem, mmio:
     tables()
@@ -146,6 +164,7 @@ uses alloc, islands, mem, mmio:
     check(20, frames(4), 506425)
     overlays()
     texts()
+    pointers()
     if failures == 0:
         board.put(75u8)
     else:

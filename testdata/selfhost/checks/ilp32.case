@@ -91,6 +91,7 @@ $ /usr/bin/ld.lld -m elf_i386 -static client.o library.a kernel.o -o client
 . ends groups 0
 . runs examples/cli/numerics/scalar_arithmetic.tetra 0
 . runs testdata/selfhost/real_functions.t4 0
+. runs testdata/selfhost/real_arithmetic.t4 0
 . runs examples/cli/stdlib/owned_vector.tetra 0
 . runs examples/cli/memory/raw/mmio_smoke.tetra 123
 . runs examples/cli/core/platform/core_net_smoke.tetra 42

@@ -211,6 +211,26 @@ $ {v} run direct
 + true
 $ {v} list --check
 > 0 problem(s)
+: repo/tools/native_verify/tests.entries
++ command alpha
++     bare
++     run ./probe intact
++
++ aside tests/old_smoke.sh kept only as an example
++
++ book pair
+: repo/testdata/selfhost/check_book.t4
++ module check_book
+: repo/testdata/selfhost/pair.t4
++ module pair
++
++ func main() -> Int:
++     return 0
+: repo/testdata/selfhost/checks/pair.case
++ = a book runs the program that has its name
++ $ tetra run @/testdata/selfhost/pair.t4
+$ {v} list --check
+> 0 problem(s)
 : repo/tests/new_smoke.sh
 + true
 : repo/unit/part.t4

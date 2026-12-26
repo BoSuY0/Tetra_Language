@@ -75,11 +75,15 @@ $ tetra build --memory-runtime-v2 main.t4 -o run
 . base2
 ~ main.t4|make()\n    return 0|var items = core.collection_new<String>(1)\n    \
   var x = Carrier(used: 0, items: items)\n    return grow(x)
-. refuse2 requires a named local owner
+$ tetra build --memory-runtime-v2 main.t4 -o run
+$ run
+? 3
 ~ main.t4|return resize(owner.items)|return resize(owner.items)\n\
   func forward(xs: inout []String) -> Int uses alloc, mem:\n    return resize(xs)
 ~ main.t4|var x = Carrier(used: 0, items: items)\n    return grow(x)|return forward(items)
-. refuse2 requires a named local owner
+$ tetra build --memory-runtime-v2 main.t4 -o run
+$ run
+? 3
 . base2
 ~ main.t4|make()\n    return 0|var items = core.collection_new<String>(1)\n    defer:\n        \
   resize(items)\n    let view = core.slice_prefix<String>(items, 0)\n    return view.len

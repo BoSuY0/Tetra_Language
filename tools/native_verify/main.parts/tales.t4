@@ -14,6 +14,8 @@ var tale_line: [16]Int
 var tale_fault: [16]Int
 var tale_note: [16]Int
 var tale_count: Int
+// The only program that runs, or -1 for all. The others are still built with it.
+var only_tale: Int = -1
 var job_home: Int
 // The compiler whose heap stops at a second release, or zero. It can be the usual
 // compiler with an option.
@@ -84,10 +86,33 @@ uses io:
                 bin.raw(":\n        repeat(s")
                 bin.number(k)
                 bin.raw(", 0, 64)\n")
+            put_partners(k)
     if strict:
         bin.raw("    if wrong != 0:\n        note(\"wrong \", wrong)\n")
     bin.raw("    return 0\n")
     return s.capture(at)
+
+// A program can hold parts of others: the functions $Sp1, $Sp2 and so on. They never run,
+// but the compiler must see them in use.
+func put_partners(k: Int) -> Int
+uses io:
+    let v = s.text(tale_text[k])
+    let sign = w.text_view("func $Sp")
+    var at = find(v, sign, 0)
+    while at >= 0:
+        let from = at + sign.len
+        let end = name_end(v, from)
+        if w.view_byte(v, end) == 40 && find(paths.slice(v, from, end), w.text_view("_"), 0) < 0:
+            bin.raw("    if index == ")
+            bin.number(1000)
+            bin.append(paths.slice(v, from, end))
+            bin.raw(":\n        repeat(s")
+            bin.number(k)
+            bin.byte0(112)
+            bin.append(paths.slice(v, from, end))
+            bin.raw(", 0, 1)\n")
+        at = find(v, sign, end)
+    return at
 
 func build_tales(cc: Int, level: Int, strict: Bool) -> Int
 uses io:
@@ -265,7 +290,7 @@ uses io:
         let status = build_tales(cc, level, strict)
         if status == 0:
             for k in 0..<tale_count:
-                if tale_on[k]:
+                if tale_on[k] && (only_tale < 0 || only_tale == k):
                     run_tale(k, strict)
             return 0
         let v = s.text(paths.bounded(cat(job_home, "/build.err"), 65536))
@@ -273,7 +298,9 @@ uses io:
         if status < 256 && end >= 0 && drop_refused(v, end):
             continue
         if tales_left() > 1:
-            return examine_alone(cc, level, strict)
+            let said = s.intern(paths.slice(v, 0, least(lines.end(v, 0), 160)))
+            examine_alone(cc, level, strict)
+            return blame_together(status, said)
         for k in 0..<tale_count:
             if tale_on[k]:
                 let said = s.intern(paths.slice(v, 0, least(lines.end(v, 0), 160)))
@@ -300,6 +327,17 @@ uses io:
     return s.capture(at)
 
 var tale_wanted: [16]Bool
+
+// The compiler failed for the programs together, but not for one of them alone.
+func blame_together(status: Int, said: Int) -> Int
+uses io:
+    var first = only_tale
+    for k in 0..<tale_count:
+        if tale_wanted[k] && tale_fault[k] != 0:
+            return 0
+        if tale_wanted[k] && first < 0:
+            first = k
+    return set_fault(first, compiler_fault(status, said), said)
 
 // The message names none of the programs, or the compiler failed: take them one by one.
 func examine_alone(cc: Int, level: Int, strict: Bool) -> Int

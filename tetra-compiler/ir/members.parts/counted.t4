@@ -196,12 +196,8 @@ uses io:
         return keep_named(ty)
     if mutable && sym.flat_slice(ty) && counting() && first_window(start):
         return name_share(ty)
-    if bare(ty) && (handed_on(start, lex.at(), 0u64) || mutable && on_loan(0u64)):
-        return name_share(ty)
-    if mutable && ty == 3 && counting() && start + 1 == lex.at() && ir.op(last) == ir.LOCAL &&
-       sym.local_name(start) && !views.constant_text(sym.local_id(start)) &&
-       places.guard_slot(sym.local_id(start)) == 0:
-        // A callee can replace the String of the variable while the old name is in use.
+    if bare(ty) && (handed_on(start, lex.at(), 0u64) || names_place(start) ||
+       mutable && (on_loan(0u64) || names_text(start, ty))):
         return name_share(ty)
     if ir.op(last) != ir.FIELD ||
        !lex.eq(start, "(") && !loans.path_to(start, lex.at()) && !global_part(last):
@@ -219,6 +215,37 @@ uses io:
         fleeting = true
         return ty
     return name_share(ty)
+
+// Whether the value is the whole String or plain slice in a place of the caller. This function
+// can give the place another value and end the old one, so another name needs its own share.
+func names_place(start: Int) -> Bool
+uses io:
+    return counting() && start + 1 == lex.at() && ir.op(ir.pc() - 1) == ir.DEREF &&
+        sym.local_name(start) && sym.inout_binding(sym.local_id(start))
+
+// Whether the value is a String that another name keeps, or that a call can have handed on from
+// one. A callee can replace the String of a variable while the old name is in use. A name with
+// a guard hands its String on.
+func names_text(start: Int, ty: Int) -> Bool
+uses io:
+    let op = ir.op(ir.pc() - 1)
+    if ty != 3 || !counting():
+        return false
+    if op == ir.CALL || op == ir.DYNAMIC || op == ir.LOCAL && !loans.path_to(start, lex.at()):
+        return lent_text()
+    return start + 1 == lex.at() && op == ir.LOCAL && sym.local_name(start) &&
+        !views.constant_text(sym.local_id(start)) && places.guard_slot(sym.local_id(start)) == 0
+
+// Whether a local String lends the value.
+func lent_text() -> Bool
+uses io:
+    var i = views.loans_of()
+    while i != 0:
+        let owner = writeback.lender(views.loan_of(i))
+        if owner > 65536 && sym.typ(owner) == 3:
+            return true
+        i = views.next_of(i)
+    return false
 
 // The name has a share of its own, but it is no owner that a move could empty: other names of
 // the same storage stay as good as this one.

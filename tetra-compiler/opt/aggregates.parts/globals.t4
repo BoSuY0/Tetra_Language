@@ -63,9 +63,9 @@ uses io:
 // The address of the record that the assignment of this marker changes.
 func store_base(head: Int, marker: Int) -> Int:
     let level = stack.height(marker) - 2
-    var i = marker - 1
+    var i = stack.before(marker)
     while i > head && stack.height(i) > level:
-        i -= 1
+        i = stack.before(i)
     return i
 
 func covers(i: Int, first: Int, words: Int) -> Bool:
@@ -132,8 +132,8 @@ func use_end(head: Int, limit: Int, save: Int, depth: Int) -> Int:
            members.site(i + 2) || members.local_site(i + 1):
             continue
         var stop = i
-        while stop + 1 < limit && stack.height(stop + 1) > stack.height(i):
-            stop += 1
+        while stack.after(stop) < limit && stack.height(stack.after(stop)) > stack.height(i):
+            stop = stack.after(stop)
         if ir.op(stop) == ir.SAVE && ir.arg(stop) != slot:
             stop = use_end(head, limit, stop, depth + 1)
         if stop > last:
@@ -296,11 +296,13 @@ uses io:
 func settle_holds(replaced: Bool) -> Int
 uses io:
     var limit = 0
+    var found = false
     for i in 0..<ir.pc():
         if ir.op(i) == ir.ENTER:
             limit = end(i)
         if ir.op(i) != ir.IMM || ir.aux(i) != ir.HOLD_PART:
             continue
+        found = true
         let stop = ir.arg(i + 1)
         let raw = ir.arg(i + 2)
         var last = stop
@@ -322,6 +324,8 @@ uses io:
             stack.remove(i, i + 2)
         else:
             stack.remove(i, stop)
+    if found:
+        stack.renew_targets()
     return 0
 
 func forget_bases() -> Int:

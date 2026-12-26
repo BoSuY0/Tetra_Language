@@ -146,7 +146,8 @@ uses io:
         if source >= 0 && sym.slice(ty) && (sym.carrier(sym.typ(id)) ||
            host.explicit_memory_v2() && sym.managed_collection(ty)):
             let forwarded = sym.inout_binding(id) && sym.carrier(sym.typ(id))
-            if !forwarded && !places.fresh_backing(id):
+            // A record that has a share of each list in it is always an owner.
+            if !forwarded && !places.fresh_backing(id) && !shares:
                 writeback.require_owner(key, t)
             else if !forwarded:
                 own_lists(id, key, t)
@@ -171,8 +172,13 @@ uses io:
         project(id, t, ty, tree, -1, offset, 0, 0)
     return id
 
-pub func mutation(id: Int, t: Int, ty: Int, fn_id: Int, index: Int, indirect: Bool) -> Int
+// Whether the type of the present argument has a share of every list in it.
+var shares: Bool
+
+pub func mutation(id: Int, t: Int, ty: Int, fn_id: Int, index: Int, indirect: Bool,
+                  shared: Bool) -> Int
 uses io:
+    shares = shared
     var key = 0
     if !indirect && sym.body(fn_id) != 0:
         key = formal(fn_id, index)
@@ -211,21 +217,32 @@ uses io:
 pub func project_to(id: Int, t: Int, mode: Int, first: Int, stop: Int) -> Int
 uses io:
     places.complete(id, t)
-    var p = t + 1
-    var ty = sym.typ(id)
-    var offset: Int = 0
-    while p + 1 < stop && lex.eq(p, ".") && sym.record(ty):
-        let field = sym.field_index(ty - 32, p + 1)
-        if field < 0:
-            break
-        offset += sym.offset(ty - 32, field)
-        ty = sym.argtype(ty - 32, field)
-        p += 2
-    if p == stop:
-        if p == t + 1:
-            return take(id, t, mode, first)
-        return member(id, t, mode, first, offset, ty)
+    let offset = part_of(id, t, stop)
+    if offset == 0 && t + 1 == stop:
+        return take(id, t, mode, first)
+    if offset >= 0:
+        return member(id, t, mode, first, offset, part_type)
     return id
+
+var part_type: Int
+
+// The first word of the part that this path names, and its type.
+func part_of(id: Int, t: Int, stop: Int) -> Int
+uses io:
+    var p = t + 1
+    var offset: Int = 0
+    part_type = sym.typ(id)
+    while p + 1 < stop && lex.eq(p, ".") && sym.record(part_type):
+        let whole = part_type - 32
+        let field = sym.field_index(whole, p + 1)
+        if field < 0:
+            return -1
+        offset += sym.offset(whole, field)
+        part_type = sym.argtype(whole, field)
+        p += 2
+    if p != stop:
+        return -1
+    return offset
 
 func region(id: Int, t: Int, mode: Int, first: Int, begin: Int, end: Int) -> Int
 uses io:
@@ -266,6 +283,22 @@ uses io:
     ends[depth] = end
     depth += 1
     return id
+
+// Whether a call that is not complete has this local value, or a part of it, as an inout
+// argument. The callee can end the present value, so a later argument cannot move it away.
+pub func changing(t: Int, stop: Int) -> Bool
+uses io:
+    let id = sym.local_id(t)
+    var begin = -1
+    for i in 0..<depth:
+        if entries[i] != id || modes[i] != 2:
+            continue
+        if begin < 0:
+            begin = part_of(id, t, stop)
+        let words = sym.returned(part_type)
+        if begin < 0 || begin < ends[i] && (starts[i] < begin + words || starts[i] == begin):
+            return true
+    return false
 
 pub func release(mark0: Int) -> Int:
     depth = mark0

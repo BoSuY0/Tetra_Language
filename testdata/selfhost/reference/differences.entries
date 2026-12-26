@@ -6613,6 +6613,10 @@
 >check = <nil>
 !run
 =the native front end proves this program; the reference refuses it
+<borrowed local 'xs' cannot escape via inout assignment to 'xs'
+>check = <nil>
+!run
+=the native front end proves this program; the reference refuses it
 :compiler/tests/memory/island_documentation_test.go
 @TestIslandDocumentationExamplesV2
 <Island source example count = 0, want 3
@@ -7968,6 +7972,12 @@
 >Parse: test.tetra:6:18: expected a throwing call
 !refused
 =native parsing and checking are one step; the check refuses the source
+:compiler/tests/stdlib/collection_transfer_test.go
+@TestManagedCollectionResizeRejectsUnprovenOwners*
+<requires a named local owner
+>check = <nil>
+!run
+=each name has its own share of a list, so the native front end needs no named owner
 :compiler/tests/stdlib/crypto_aead_test.go
 @TestNativeAES256GCM
 &native_obligations AES-256-GCM sealed output

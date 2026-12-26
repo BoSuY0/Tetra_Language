@@ -71,6 +71,7 @@ var region: ptr
 var pile_kind: [1024]u8
 var pile_set: [1024]Int
 var pile_type: [1024]Int
+// The slot that a value on the stack comes from, or zero.
 var pile_from: [1024]Int
 var top: Int
 
@@ -78,6 +79,7 @@ var join_at: ptr
 var join_kind: [8192]u8
 var join_set: [8192]Int
 var join_type: [8192]Int
+var join_from: [8192]Int
 var joins: Int
 var born_set: ptr
 var join_pc: [8192]Int
@@ -294,6 +296,7 @@ uses io:
             join_kind[joins + i] = pile_kind[i]
             join_set[joins + i] = pile_set[i]
             join_type[joins + i] = pile_type[i]
+            join_from[joins + i] = pile_from[i]
         joins += height
         altered = true
         return height
@@ -310,6 +313,9 @@ uses io:
             join_kind[at] = kind as u8
             join_set[at] = s
             join_type[at] = ty
+        if join_from[at] != 0 && join_from[at] != pile_from[i]:
+            join_from[at] = 0
+            altered = true
         blend(kind, s)
     return height
 
@@ -327,6 +333,8 @@ uses io:
     while top < height && !refused:
         let at = first + top
         push(join_kind[at] as Int, join_set[at], join_type[at])
+        if !refused:
+            pile_from[top - 1] = join_from[at]
     return top
 
 func flat(ty: Int) -> Bool:

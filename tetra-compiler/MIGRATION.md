@@ -1725,7 +1725,9 @@ Every accepted program must still build, run and agree at -O0 and -O3.
 
 - constructor-order: record fields initialize in source order, not in declaration order.
 - bool-elements: an element of a Bool collection occupies one byte.
-- trap statuses: a runtime trap exits 70 without output. A WebAssembly trap exits 1.
+- trap statuses: a runtime trap exits 70 without output. A WebAssembly trap exits 1. A program
+  whose heap refuses a release says so with a line `tetra: fatal memory MEMRT2006` and exits 70,
+  on every target. A web module throws an error with that text if it has a host.
 - capsule-scope: a Capsule grants each effect explicitly. A broad grant implies no other.
 - stricter refusal: the native check may refuse an ownership or lifetime form that the
   reference accepts. It never accepts a form with an unproven owner.

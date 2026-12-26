@@ -40,8 +40,6 @@ const PRIVATE: Int = 3
 const SHARED: Int = 4
 const MUTABLE_TEXT: Int = 5
 const ADOPTED: Int = 6
-// The callee can put a new String into this argument and leave the old one to its owner.
-const KEPT: Int = 3
 
 func end(head: Int) -> Int:
     var i = head + 1
@@ -287,8 +285,6 @@ uses io:
         return false
     if sym.borrowed_result(id) && placement.borrowed(i, call, depth):
         return true
-    if ty == 3 && sym.mode(id, param) == 2 && column.read(forwarding, sym.key(id, param)) == KEPT:
-        return false
     // A synchronous explicit borrow with a scalar result is already
     // confined, even if its body inspects nested records and sum cases.
     if placement.temporary_loan(i, call):
@@ -817,6 +813,9 @@ uses io:
     let replaced = mutable && placement.overwritten(head, offset)
     if mode != 3 && !temporary && (!mutable || mode != 2):
         return false
+    // The caller gives the place of a String, and the text there has a share for that place.
+    if mode == 2 && sym.argtype(id, param) == 3:
+        return members.counting()
     checking[id] = 1u8
     var seen = false
     var origin = 0
@@ -832,20 +831,7 @@ uses io:
             if op == ir.CALL:
                 let first = stack.height(k) - ir.aux(k)
                 let actual = input(k, first, param, origin)
-                if mode == 2 && sym.argtype(id, param) == 3:
-                    if actual <= origin:
-                        seen = false
-                        break
-                    let cell = ir.arg(actual)
-                    if ir.op(actual) == ir.LOCAL && cell > 0:
-                        if !incoming(origin, cell, depth + 1, true):
-                            seen = false
-                            break
-                    else if ir.op(actual) != ir.REF || cell >= 0 ||
-                       private_buffer(origin, end(origin), cell, depth + 1, true) == 0:
-                        seen = false
-                        break
-                else if mode == 2:
+                if mode == 2:
                     var parent = actual
                     while parent > origin && ir.op(parent) == ir.FIELD &&
                        ir.aux(parent) != 0 && !stack.targeted(parent):
@@ -1403,7 +1389,7 @@ func waited(head: Int, i: Int) -> Int:
         saved -= 1
     if saved <= head || stack.targeted(saved):
         return head
-    return saved - 1
+    return unerased(saved - 1)
 
 // A field taken out of an unnamed record, with all its descriptors.
 func fresh_part(head: Int, i: Int, depth: Int) -> Bool
@@ -1907,6 +1893,20 @@ uses io:
             return false
     return true
 
+// Whether a call takes this address of a String as an inout argument.
+func lends_cell(head: Int, i: Int) -> Bool
+uses io:
+    let limit = end(head)
+    var k = stack.after(i)
+    while k < limit && (operands_of(k) < 0 || stack.height(k) - operands_of(k) > stack.height(i)):
+        k = stack.after(k)
+    if k >= limit || ir.op(k) != ir.CALL && ir.op(k) != ir.DYNAMIC:
+        return false
+    let id = ir.arg(k)
+    let param = stack.height(i) + ir.aux(k) - stack.height(k)
+    return id > 0 && param >= 0 && param < sym.size(id) && sym.mode(id, param) == 2 &&
+        sym.argtype(id, param) == 3
+
 func cell_stores_fit(cell: Int) -> Bool
 uses io:
     var head = 0
@@ -1916,7 +1916,7 @@ uses io:
         if op == ir.ENTER:
             head = i
         if ir.arg(i) == cell && op == ir.ARRAY && (ir.op(i + 1) != ir.COLLECTION ||
-           ir.arg(i + 1) & ~members.OMIT != members.TEXT_REPLACE):
+           ir.arg(i + 1) & ~members.OMIT != members.TEXT_REPLACE) && !lends_cell(head, i):
             return false
         // The startup store writes program text into the empty cell.
         let initial = op == ir.STORE && ir.op(i - 1) == ir.TEXT && !stack.targeted(i)
@@ -1938,7 +1938,7 @@ func value_start(head: Int, last: Int) -> Int:
     let base = stack.height(last + 1) - 1
     var i = last
     while i > head + 1 && stack.height(i) > base:
-        i -= 1
+        i = stack.before(i)
     return i
 
 func text_call(i: Int) -> Bool:
@@ -2191,45 +2191,6 @@ uses io:
     // The later passes know more places that install a value.
     return forget()
 
-// A callee that replaces the String of its caller ends the old one only if each caller has
-// a private one. If it does not, no caller may count on it, and that can change the answer
-// for other callees.
-func settle_inout_texts() -> Int
-uses io:
-    var again = true
-    while again:
-        again = false
-        var head = 0
-        for i in 0..<ir.pc():
-            if ir.op(i) == ir.ENTER:
-                head = i
-            if ir.op(i) != ir.COLLECTION || ir.arg(i) != members.TEXT_REPLACE ||
-               ir.op(i - 1) != ir.LOCAL || ir.arg(i - 1) <= 0:
-                continue
-            let id = ir.aux(head)
-            let param = sym.parameter_base(id) - ir.arg(i - 1) / 8
-            if param < 0 || param >= sym.size(id):
-                continue
-            let key = sym.key(id, param)
-            if column.read(forwarding, key) == KEPT ||
-               incoming(head, ir.arg(i - 1), 0, true):
-                continue
-            column.write(forwarding, key, KEPT)
-            again = true
-        if again:
-            forget_proofs()
-    return 0
-
-// These proofs counted on a callee that keeps the old String.
-func forget_proofs() -> Int
-uses io:
-    for key in 0..<524288:
-        if column.read(forwarding, key) != KEPT:
-            column.write(forwarding, key, 0)
-    for key in 0..<131072:
-        payloads[key] = 0u8
-    return forget()
-
 pub func plan() -> Int
 uses io:
     var pc = 0
@@ -2242,6 +2203,7 @@ uses io:
     epochs = column.reserve(132096)
     copy_global_names()
     notes = column.reserve(ir.pc() + 2)
+    settle_results()
     adoptions()
     global_owners()
     if roots.needs_proof():
@@ -2283,7 +2245,6 @@ uses io:
     if learned:
         placement.descriptors()
     settle_cells()
-    settle_inout_texts()
     var head = 0
     while head < ir.pc():
         let limit = end(head)
@@ -2389,7 +2350,6 @@ uses io:
             i += 1
         head = limit
     settle_replaced()
-    open_arguments()
     find_holders()
     var pos = 0
     while pos < ir.pc():

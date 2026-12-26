@@ -443,12 +443,14 @@ uses io:
             constant_size += 16 + sym.stride(sym.typ(id)) * sym.size(id)
         id += 1
     cursor = data_start + constant_size + data_size
-    if scalar.required() || scalar.exhausted():
+    // A module without any host cannot name a refused block, and needs no host for it.
+    let hosted = host.wasi() || writes != 0 || web.count() != 0
+    if scalar.required() || scalar.exhausted() || hosted && plan.refuses_blocks():
         if host.wasi():
             writes = 1
             trap_body = 1
             trap_data = cursor
-            cursor += scalar.diagnostic().len + scalar.mismatch().len
+            cursor += trap_bytes(TRAPS)
         else:
             trap_import = 1
     // Pure numeric modules can still be instantiated with no host. Browser
@@ -471,6 +473,38 @@ uses io:
     code_size = section(10)
     return u(body_count())
 
+// The reasons to stop that a program can name. The module holds only the texts that it needs.
+const TRAPS: Int = 3
+
+func trap_code(n: Int) -> Int:
+    if n == 0:
+        return scalar.DIVIDE_BY_ZERO
+    if n == 1:
+        return scalar.ABI_MISMATCH
+    return scalar.REFUSED
+
+func trap_text(n: Int) -> String:
+    if n == 0:
+        return scalar.diagnostic()
+    if n == 1:
+        return scalar.mismatch()
+    return plan.refusal()
+
+func trap_used(n: Int) -> Bool:
+    if n == 0:
+        return scalar.required()
+    if n == 1:
+        return scalar.exhausted()
+    return plan.refuses_blocks()
+
+// The size of the texts in front of this one.
+func trap_bytes(before: Int) -> Int:
+    var size = 0
+    for n in 0..<before:
+        if trap_used(n):
+            size += trap_text(n).len
+    return size
+
 func scalar_index() -> Int:
     if trap_body != 0:
         return imports + body_count() - 1
@@ -485,7 +519,15 @@ pub func zero_guard() -> Int:
     return bin.pair(0, 0xb)
 
 pub func exhausted() -> Int:
-    i32(scalar.ABI_MISMATCH)
+    return stop(scalar.ABI_MISMATCH)
+
+pub func refused() -> Int:
+    if trap_body == 0 && trap_import == 0:
+        return bin.byte0(0)
+    return stop(scalar.REFUSED)
+
+func stop(code: Int) -> Int:
+    i32(code)
     bin.byte0(0x10)
     u(scalar_index())
     return bin.byte0(0)
@@ -508,13 +550,13 @@ func message(at: Int, size: Int) -> Int:
 func wasi_trap() -> Int:
     let size = reserve()
     bin.byte0(0)
-    bin.pair(0x20, 0)
-    i32(scalar.DIVIDE_BY_ZERO)
-    bin.triple(0x46, 4, 0x40)
-    message(trap_data, scalar.diagnostic().len)
-    bin.byte0(5)
-    message(trap_data + scalar.diagnostic().len, scalar.mismatch().len)
-    bin.byte0(0xb)
+    for n in 0..<TRAPS:
+        if trap_used(n):
+            bin.pair(0x20, 0)
+            i32(trap_code(n))
+            bin.triple(0x46, 4, 0x40)
+            message(trap_data + trap_bytes(n), trap_text(n).len)
+            bin.byte0(0xb)
     write_vector(2)
     bin.byte0(0x1a)
     i32(scalar.EXIT)
@@ -658,7 +700,7 @@ uses io:
         initialize()
     if trap_body != 0:
         wasi_trap()
-        data_size += scalar.diagnostic().len + scalar.mismatch().len
+        data_size += trap_bytes(TRAPS)
     finish(code_size)
     if data_size > 0:
         let data = section(11)
@@ -683,8 +725,9 @@ uses io:
                 bin.patch(p, product.string_data(ir.arg(i)))
             i += 1
         if trap_body != 0:
-            bin.raw(scalar.diagnostic())
-            bin.raw(scalar.mismatch())
+            for n in 0..<TRAPS:
+                if trap_used(n):
+                    bin.raw(trap_text(n))
         finish(data)
     debug_names()
     if !host.wasi() && host.embedded_shaders() && sig.size() != 0:

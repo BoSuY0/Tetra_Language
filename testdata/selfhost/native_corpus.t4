@@ -94,7 +94,7 @@ func load_ledger() -> Int
 uses io:
     ledger = w.allocate(500000)
     let n = files.read(-100, w.text_view("tetra-compiler/MIGRATION.md"), ledger)
-    let pin = "c46142bd68cfe1c6eb43dd2d322d244a9636c1a9e801c4c971fa8a79e1b88390"
+    let pin = "c054964698ffbc274c3ad0c3b6368140238d45c95710fb581d9912c986a8bd3f"
     t.require(n > 0 && s.is(content.hash(w.view(ledger, 0, n)), pin), "unreviewed ledger")
     var lane = 0
     var group = false

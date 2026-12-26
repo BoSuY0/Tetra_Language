@@ -19,6 +19,7 @@ import runtime.host as host
 import sema.symbols as sym
 
 var bounds: Int
+var damage_fail: Int
 var scalar_fail: Int
 var exhausted_fail: Int
 var scoped: Bool
@@ -946,6 +947,8 @@ uses io:
             scalar_fail = scalar_message(scalar.diagnostic())
         if scalar.exhausted():
             exhausted_fail = scalar_message(scalar.mismatch())
+        if plan.refuses_blocks():
+            damage_fail = scalar_message(plan.refusal())
         if plan.enabled():
             image_test()
     var sequential = lifetime.sequential()

@@ -5594,3 +5594,276 @@ uses alloc, mem:
     var v = make(i + 1)
     let n = $S_run(v, i)
     return n + weigh(v) - want(i)
+
+= replaced_before_a_later_argument_throws
+func $S_keep(x: consume $T) -> $T
+uses alloc, mem:
+    return x
+
+func $S_risky(x: consume $T, i: Int) -> $T throws String
+uses alloc, mem:
+    if i & 3 == 3:
+        throw pick(i).copy()
+    return x
+
+func $S_swap(x: inout $T, v: $T) -> Int
+uses alloc, mem:
+    x = v
+    return 0
+
+func $S_give(v: inout $T, i: Int) -> Int
+uses alloc, mem:
+    $S_swap(v, $S_keep(make(i)))
+    var x: $T = $S_keep(make(i + 1))
+    x = make(i + 2)
+    stir()
+    return weigh(x) - want(i + 2)
+
+func $S_run(v: inout $T, i: Int) -> Int throws String
+uses alloc, mem:
+    $S_swap(v, try $S_risky(make(i), i))
+    v = make(i + 1)
+    $S_swap(v, try $S_risky($S_keep(make(i + 2)), i + 2))
+    stir()
+    return weigh(v) - want(i + 2)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    let given = $S_give(v, i)
+    let n = catch $S_run(v, i):
+    case _:
+        0
+    return n + given
+
+= consumed_before_a_later_argument_throws
+struct $S_Pair:
+    a: $T
+    b: $T
+
+func $S_risky(x: consume $T, i: Int) -> $T throws String
+uses alloc, mem:
+    if i & 3 == 3:
+        throw pick(i).copy()
+    return x
+
+func $S_last(x: consume $T, y: consume $T, z: consume $T) -> $T
+uses alloc, mem:
+    return z
+
+func $S_run(i: Int) -> Int throws String
+uses alloc, mem:
+    let v = $S_last(make(i), try $S_risky(make(i + 1), i), try $S_risky(make(i + 2), i + 1))
+    let p = $S_Pair(a: make(i), b: try $S_risky(make(i + 1), i + 2))
+    let q = $S_Pair(a: v, b: try $S_risky($S_last(make(i), make(i), make(i)), i / 4))
+    stir()
+    return weigh(q.a) - want(i + 2) + weigh(p.b) - want(i + 1)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let n = catch $S_run(i):
+    case _:
+        0
+    return n + stir()
+
+= two_values_replaced_beside_a_throw
+func $S_risky(x: consume $T, i: Int) -> $T throws String
+uses alloc, mem:
+    if i & 3 == 3:
+        throw pick(i).copy()
+    return x
+
+func $S_both(x: inout $T, y: inout $T, v: $T, w: $T, i: Int) -> Int
+uses alloc, mem:
+    if i & 1 == 0:
+        x = v
+    y = w
+    return 0
+
+func $S_run(v: inout $T, w: inout $T, i: Int) -> Int throws String
+uses alloc, mem:
+    $S_both(v, w, try $S_risky(make(i), i), try $S_risky(try $S_risky(make(i), i + 1), i + 2), i)
+    for k in 0..<3:
+        let x = make(k)
+        $S_both(w, v, x, try $S_risky(make(k), i / 4 + k), k)
+    stir()
+    return weigh(w) - want(2)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var v = make(i)
+    var w = make(i)
+    let n = catch $S_run(v, w, i):
+    case _:
+        0
+    return n + weigh(v) * 0
+
+= every_place_as_inout
+struct $S_In:
+    tag: Int
+    value: $T
+
+struct $S_Out:
+    tag: Int
+    inner: $S_In
+
+func $S_renew(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    if i & 3 == 0:
+        x = make(i)
+    x = make(i + 1)
+    return stir()
+
+func $S_through(x: inout $T, h: inout $S_In, o: inout $S_Out, i: Int) -> Int
+uses alloc, mem:
+    return $S_renew(x, i) + $S_renew(h.value, i) + $S_renew(o.inner.value, i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = make(i)
+    var h = $S_In(tag: 1, value: make(i))
+    var o = $S_Out(tag: 1, inner: $S_In(tag: 1, value: make(i)))
+    var t = (i, make(i))
+    var n = $S_renew(x, i) + $S_renew(h.value, i) + $S_renew(o.inner.value, i)
+    n += $S_renew(t.1, i) + $S_through(x, h, o, i)
+    n += weigh(x) + weigh(h.value) + weigh(o.inner.value) + weigh(t.1)
+    return n - want(i + 1) * 4
+
+= every_global_place_as_inout
+struct $S_In:
+    tag: Int
+    value: $T
+
+var $S_whole: $T
+var $S_part: $S_In
+
+func $S_renew(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    if i & 3 == 0:
+        x = make(i)
+    x = make(i + 1)
+    return stir()
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_whole = make(i)
+    let n = $S_renew($S_whole, i) + weigh($S_whole) - want(i + 1)
+    $S_part = $S_In(tag: 1, value: make(i))
+    return n + $S_renew($S_part.value, i) + weigh($S_part.value) - want(i + 1)
+
+= old_value_of_an_inout_place
+struct $S_In:
+    tag: Int
+    value: $T
+
+func $S_same(x: $T) -> $T
+uses alloc, mem:
+    return x
+
+func $S_swing(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var a = $S_same(x)
+    x = make(i + 1)
+    let n = weigh(a) - want(i)
+    a = make(i + 2)
+    x = make(i + 3)
+    stir()
+    return n + weigh(a) - want(i + 2)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_In(tag: 1, value: make(i))
+    var x = make(i)
+    let n = $S_swing(h.value, i) + $S_swing(x, i)
+    return n + weigh(h.value) + weigh(x) - want(i + 3) * 2
+
+= operand_that_a_later_one_ends
+struct $S_Name:
+    name: String
+
+func $S_same(x: String) -> String:
+    return x
+
+func $S_renew(x: inout String, i: Int) -> Int
+uses alloc, mem:
+    x = pick(i + 1) + ""
+    return stir()
+
+func $S_gone(x: consume String, i: Int) -> Int
+uses alloc, mem:
+    if true:
+        let y = x
+        if text_mark(y) != want(i):
+            return 9
+    return stir()
+
+func $S_look(x: String, n: Int, i: Int) -> Int
+uses alloc, mem:
+    return text_mark(x) - want(i) + n
+
+func $S_beside(x: inout String, h: $S_Name, i: Int) -> Int
+uses alloc, mem:
+    x = pick(i + 1) + ""
+    return stir() + text_mark(h.name) - want(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let a = pick(i) + ""
+    var n = $S_look(a, $S_gone(a, i), i)
+    let b = pick(i) + ""
+    n += $S_look($S_same(b), $S_gone(b, i), i)
+    var c = pick(i) + ""
+    n += $S_look(c, $S_renew(c, i), i) + $S_look($S_same(c), $S_renew(c, i), i + 1)
+    var d = pick(i) + ""
+    n += $S_beside(d, $S_Name(name: d), i)
+    var e = pick(i) + ""
+    return n + e[$S_renew(e, i)] as Int - 96 - want(i)
+
+= result_of_an_argument_or_new
+func $S_new(i: Int) -> String
+uses alloc, mem:
+    return pick(i) + ""
+
+func $S_same(x: String) -> String:
+    return x
+
+func $S_choose(x: String, y: String, c: Int) -> String:
+    if c & 1 == 0:
+        return x
+    return y
+
+func $S_mixed(x: String, i: Int, c: Int) -> String
+uses alloc, mem:
+    if c & 1 == 0:
+        return $S_same(x)
+    return $S_new(i)
+
+func $S_set(x: inout String, i: Int) -> Int
+uses alloc, mem:
+    x = $S_new(i)
+    return stir()
+
+func $S_look(x: String, i: Int) -> Int
+uses alloc, mem:
+    return stir() + text_mark(x) - want(i)
+
+func $S_run(x: String, i: Int) -> Int
+uses alloc, mem:
+    var a = $S_same(x)
+    var n = $S_set(a, i + 1) + $S_look(a, i + 1)
+    a = $S_mixed(x, i, i)
+    n += $S_look(a, i) + $S_set(a, i + 1)
+    var b = $S_choose(x, $S_new(i), i)
+    n += $S_set(b, i + 1)
+    let c = $S_mixed($S_choose(x, $S_new(i), i + 1), i, i)
+    var d = $S_mixed($S_new(i), i, i + 1)
+    n += $S_look(c, i) + $S_look(d, i) + $S_set(d, i + 1)
+    n += $S_look($S_choose($S_new(i), $S_new(i), i), i)
+    return n + $S_look(x, i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x = $S_new(i)
+    let n = $S_run(x, i) + $S_look(x, i)
+    x = $S_same(x)
+    return n + $S_look(x, i)

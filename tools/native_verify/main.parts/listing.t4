@@ -98,7 +98,10 @@ uses io:
     defer:
         w.close(data)
     let v = w.view(data, 0, loaded)
-    let own = stem_of(path)
+    // A program that names itself has no test yet. A case book of the same name runs it.
+    var own = 0
+    if !ends(path, ".case"):
+        own = stem_of(path)
     var i = 0
     while i < v.len:
         if !word_byte(v, i):

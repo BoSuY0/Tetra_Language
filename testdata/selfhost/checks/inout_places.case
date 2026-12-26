@@ -1,0 +1,65 @@
+# What a function assigns to an inout parameter, its caller sees: for every type of the
+# language and every place that can be passed. {shapes} writes one program for each type of
+# shapes/types.txt with the stories of shapes/places.txt. The limit of a row is the number of
+# known refusals: lower it after a repair, never raise it for an old type.
+= every type name of the compiler stands in the list of types
+$ {names} @/testdata/selfhost/shapes/types.txt \
+  @/tetra-compiler/frontend/catalog.t4 value_type \
+  @/tetra-compiler/frontend/catalog.t4 vector_name \
+  @/tetra-compiler/frontend/catalog.t4 reserved_type \
+  @/tetra-compiler/sema/actor_types.t4 schema \
+  @/tetra-compiler/sema/raw.t4 resolve \
+  @/tetra-compiler/sema/variants.t4 actor_result \
+  @/tetra-compiler/frontend/editor.t4 handle
+" every type name is listed\n
+= the caller sees each assignment, on 64 bits
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O0 2 types 0 86
+> 0 growing
+> 0 broken
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 2 types 0 86
+> 0 growing
+> 0 broken
+= the caller sees each assignment, on 32 bits
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes --target=linux-x86 2 types 0 82
+> 0 growing
+> 0 broken
+= a place that a function cannot assign to is refused
+( refused TEXT
+$ tetra build main.t4 -o main
+? 1
+! {TEXT}
+x main
+)
+( element KIND VALUE
+: main.t4
++ func set(x: inout Int) -> Int:
++     x = 5
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var a: KIND = VALUE
++     return set(a[1])
+~ main.t4|KIND|{KIND}
+~ main.t4|VALUE|{VALUE}
+. refused an element cannot be inout, change a variable and store it back
+)
+. element []i32 core.make_i32(3)
+. element [3]Int [1, 2, 3]
+( handle TYPE TEXT
+: main.t4
++ func set(x: inout TYPE, y: TYPE) -> Int:
++     x = y
++     return 0
++
++ func main() -> Int:
++     return 0
+~ main.t4|inout TYPE|inout {TYPE}
+~ main.t4|y: TYPE|y: {TYPE}
+. refused {TEXT}
+)
+% TYPE task.i32 TaskScope Future<Int> actor.monitor cap.mem cap.io
+. handle {TYPE} a handle has one binding for its whole life: 'x' cannot be replaced, bind a new name
+%
+. handle actor cannot replace an actor binding
+. handle island only a local island can be replaced

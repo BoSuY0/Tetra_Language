@@ -1,0 +1,452 @@
+// What a function assigns to an inout parameter, its caller must see: for each type of
+// types.txt, each place that can be passed and each way to call. $S names the story, $T the
+// type. make(i) and make(i + 2) always differ, and weigh tells them apart.
+= values_differ
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let a = weigh(make(i))
+    if a != weigh(make(i)) || a == weigh(make(i + 2)):
+        return 1
+    return 0
+
+= local
+func $S_set(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    x = make(i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x: $T = make(i)
+    $S_set(x, i + 2)
+    return weigh(x) - weigh(make(i + 2))
+
+= local_from_a_parameter
+func $S_set(x: inout $T, y: $T) -> Int
+uses alloc, mem:
+    x = y
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x: $T = make(i)
+    let y: $T = make(i + 2)
+    $S_set(x, y)
+    return weigh(x) - weigh(make(i + 2))
+
+= local_from_a_consumed_parameter
+func $S_set(x: inout $T, y: consume $T) -> Int
+uses alloc, mem:
+    x = y
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x: $T = make(i)
+    let y = make(i + 2)
+    $S_set(x, y)
+    return weigh(x) - weigh(make(i + 2))
+
+= local_only_sometimes
+func $S_set(x: inout $T, i: Int, change: Bool) -> Int
+uses alloc, mem:
+    if change:
+        x = make(i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x: $T = make(i)
+    $S_set(x, i + 2, false)
+    let n = weigh(x) - weigh(make(i))
+    $S_set(x, i + 2, true)
+    return n * 100 + weigh(x) - weigh(make(i + 2))
+
+= local_in_a_loop
+func $S_set(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    for k in 0..<4:
+        x = make(i + k)
+        n += weigh(x) - weigh(make(i + k))
+    return n
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x: $T = make(i)
+    var n = 0
+    for k in 0..<3:
+        n += $S_set(x, i + k)
+        n += weigh(x) - weigh(make(i + k + 3))
+    return n
+
+= field
+struct $S_In:
+    tag: Int
+    value: $T
+    last: u8
+
+func $S_set(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    x = make(i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_In(tag: 7, value: make(i), last: 9u8)
+    $S_set(h.value, i + 2)
+    return weigh(h.value) - weigh(make(i + 2)) + h.tag - 7 + (h.last as Int - 9)
+
+= nested_field
+struct $S_In:
+    tag: Int
+    value: $T
+
+struct $S_Out:
+    tag: u8
+    first: $S_In
+    second: $S_In
+
+func $S_set(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    x = make(i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var o = $S_Out(
+        tag: 3u8,
+        first: $S_In(tag: 1, value: make(i)),
+        second: $S_In(tag: 2, value: make(i))
+    )
+    $S_set(o.second.value, i + 2)
+    let n = weigh(o.first.value) - weigh(make(i)) + o.first.tag - 1 + o.second.tag - 2
+    return n * 100 + weigh(o.second.value) - weigh(make(i + 2))
+
+= tuple_part
+func $S_set(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    x = make(i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var t = (3, make(i), 4)
+    $S_set(t.1, i + 2)
+    return weigh(t.1) - weigh(make(i + 2)) + t.0 + t.2 - 7
+
+= whole_array
+func $S_set(x: inout [2]($T), i: Int) -> Int
+uses alloc, mem:
+    x = [make(i), make(i + 2)]
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var a: [2]($T) = [make(i), make(i)]
+    $S_set(a, i)
+    return weigh(a[0]) - weigh(make(i)) + weigh(a[1]) - weigh(make(i + 2))
+
+= whole_optional
+func $S_set(x: inout ($T)?, i: Int) -> Int
+uses alloc, mem:
+    if i & 1 == 0:
+        x = none
+    x = make(i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var a: ($T)? = none
+    $S_set(a, i + 2)
+    if let v = a:
+        return weigh(v) - weigh(make(i + 2))
+    return 1
+
+= whole_payload
+enum $S_Case:
+    case empty
+    case full($T, Int)
+
+func $S_set(x: inout $S_Case, i: Int) -> Int
+uses alloc, mem:
+    x = $S_Case.full(make(i), 5)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var a = $S_Case.empty
+    $S_set(a, i + 2)
+    match a:
+    case $S_Case.empty:
+        return 1
+    case $S_Case.full(v, n):
+        return weigh(v) - weigh(make(i + 2)) + n - 5
+
+= global
+var $S_whole: $T
+
+func $S_set(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    x = make(i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_whole = make(i)
+    $S_set($S_whole, i + 2)
+    return weigh($S_whole) - weigh(make(i + 2))
+
+= global_field
+struct $S_In:
+    tag: Int
+    value: $T
+    last: u8
+
+var $S_held: $S_In
+
+func $S_set(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    x = make(i)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    $S_held = $S_In(tag: 7, value: make(i), last: 9u8)
+    $S_set($S_held.value, i + 2)
+    let n = $S_held.tag - 7 + ($S_held.last as Int - 9)
+    return n * 100 + weigh($S_held.value) - weigh(make(i + 2))
+
+= parameter_of_the_caller
+func $S_set(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    x = make(i)
+    return 0
+
+func $S_through(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    $S_set(x, i)
+    return weigh(x) - weigh(make(i))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x: $T = make(i)
+    let n = $S_through(x, i + 2)
+    return n * 100 + weigh(x) - weigh(make(i + 2))
+
+= field_of_a_parameter
+struct $S_In:
+    tag: Int
+    value: $T
+    last: u8
+
+func $S_set(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    x = make(i)
+    return 0
+
+func $S_through(h: inout $S_In, i: Int) -> Int
+uses alloc, mem:
+    $S_set(h.value, i)
+    return weigh(h.value) - weigh(make(i))
+
+func $S_direct(h: inout $S_In, i: Int) -> Int
+uses alloc, mem:
+    h.value = make(i)
+    h.last = 8u8
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_In(tag: 7, value: make(i), last: 9u8)
+    var n = $S_through(h, i + 2) + weigh(h.value) - weigh(make(i + 2))
+    $S_direct(h, i)
+    n += weigh(h.value) - weigh(make(i)) + h.tag - 7 + (h.last as Int - 8)
+    return n
+
+= whole_record
+struct $S_In:
+    tag: Int
+    value: $T
+    last: u8
+
+func $S_set(h: inout $S_In, i: Int) -> Int
+uses alloc, mem:
+    h = $S_In(tag: 3, value: make(i), last: 4u8)
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_In(tag: 7, value: make(i), last: 9u8)
+    $S_set(h, i + 2)
+    return weigh(h.value) - weigh(make(i + 2)) + h.tag - 3 + (h.last as Int - 4)
+
+= two_places
+func $S_set(x: inout $T, y: inout $T, i: Int) -> Int
+uses alloc, mem:
+    y = make(i)
+    let n = weigh(x) - weigh(make(i + 2))
+    x = make(i)
+    y = make(i + 2)
+    return n
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x: $T = make(i + 2)
+    var y: $T = make(i)
+    let n = $S_set(x, y, i)
+    return n * 100 + weigh(x) - weigh(make(i)) + weigh(y) - weigh(make(i + 2))
+
+= behind_many_arguments
+struct $S_Sum:
+    a: Int
+    b: f64
+    c: Int
+
+func $S_set(
+    a: Int,
+    x: inout $T,
+    b: f64,
+    c: i64,
+    s: String,
+    d: Int,
+    e: f32,
+    y: inout $T,
+    f: u8,
+    g: f64,
+    h: Int,
+    z: inout $T,
+    i: Int
+) -> $S_Sum
+uses alloc, mem:
+    x = make(i + 1)
+    y = make(i + 2)
+    z = make(i + 3)
+    let whole = (c as Int) + s.len + d + (f as Int) + h
+    return $S_Sum(a: a, b: b + (e as f64) + g, c: whole)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x: $T = make(i + 3)
+    var y: $T = make(i)
+    var z: $T = make(i + 1)
+    let r = $S_set(1, x, 0.5, 2i64, "abc", 4, 0.25f32, y, 5u8, 0.25, 6, z, i)
+    if r.a != 1 || r.b != 1.0 || r.c != 20:
+        return 9999
+    let n = weigh(x) - weigh(make(i + 1)) + weigh(z) - weigh(make(i + 3))
+    return n * 100 + weigh(y) - weigh(make(i + 2))
+
+= through_a_function_value
+func $S_set(x: inout $T, i: Int) -> Int
+uses alloc, mem:
+    x = make(i)
+    return 0
+
+func $S_apply(i: Int, f: fn(inout $T, Int) -> Int uses alloc, mem) -> Int
+uses alloc, mem:
+    var x: $T = make(i)
+    f(x, i + 2)
+    return weigh(x) - weigh(make(i + 2))
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    return $S_apply(i, $S_set)
+
+= through_a_closure
+func $S(i: Int) -> Int
+uses alloc, mem:
+    let f = fn(x: inout $T, k: Int) -> Int uses alloc, mem:
+        x = make(i + k)
+        return 0
+    var x: $T = make(i)
+    f(x, 2)
+    return weigh(x) - weigh(make(i + 2))
+
+= through_a_generic_function
+func $S_set<K>(x: inout K, y: consume K) -> Int
+uses alloc, mem:
+    x = y
+    return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x: $T = make(i)
+    let y = make(i + 2)
+    $S_set<$T>(x, y)
+    return weigh(x) - weigh(make(i + 2))
+
+= through_a_method
+struct $S_In:
+    tag: Int
+    value: $T
+
+extension $S_In:
+    func set(self: inout $S_In, i: Int) -> Int
+    uses alloc, mem:
+        self.value = make(i)
+        self.tag += 1
+        return 0
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_In(tag: 1, value: make(i))
+    h.set(i + 2)
+    return weigh(h.value) - weigh(make(i + 2)) + h.tag - 2
+
+= through_a_protocol
+struct $S_In:
+    tag: Int
+    value: $T
+
+protocol $S_Set:
+    func set(self: inout Self, i: Int) -> Int uses alloc, mem
+
+extension $S_In:
+    func set(self: inout $S_In, i: Int) -> Int
+    uses alloc, mem:
+        self.value = make(i)
+        self.tag += 1
+        return 0
+
+impl $S_In: $S_Set
+
+func $S_apply<K: $S_Set>(h: inout K, i: Int) -> Int
+uses alloc, mem:
+    return h.set(i)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var h = $S_In(tag: 1, value: make(i))
+    $S_apply<$S_In>(h, i + 2)
+    return weigh(h.value) - weigh(make(i + 2)) + h.tag - 2
+
+= before_a_throw
+func $S_set(x: inout $T, i: Int) -> Int throws Int
+uses alloc, mem:
+    x = make(i)
+    if i & 1 == 0:
+        throw 5
+    return 3
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x: $T = make(i)
+    let n = catch $S_set(x, i + 2):
+    case _:
+        3
+    return n - 3 + weigh(x) - weigh(make(i + 2))
+
+= in_a_recursion
+func $S_set(x: inout $T, i: Int, depth: Int) -> Int
+uses alloc, mem:
+    if depth == 0:
+        x = make(i)
+        return 0
+    x = make(depth)
+    return $S_set(x, i, depth - 1)
+
+func $S(i: Int) -> Int
+uses alloc, mem:
+    var x: $T = make(i)
+    $S_set(x, i + 2, 5)
+    return weigh(x) - weigh(make(i + 2))

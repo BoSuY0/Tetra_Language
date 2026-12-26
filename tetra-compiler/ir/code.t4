@@ -41,6 +41,10 @@ pub const ADOPT_REST: Int = 1073741831
 // The new value of a field in front of the guarded release of the old one can belong to
 // somebody else.
 pub const LENT_PART: Int = 1073741832
+// A returned String belongs to somebody else. The ownership pass gives the caller a share of it if
+// the function can also return a new String. With a one, a call can have returned the String of
+// an unnamed argument, and the caller takes the share before that argument ends.
+pub const LENT_RESULT: Int = 1073741836
 // An assignment to a global record holds its symbol. The ownership pass
 // decides whether the old value can be released: not at all, or always.
 pub const GLOBAL_OWNER: Int = 1073741827
@@ -538,6 +542,13 @@ uses io:
 pub func share_candidate() -> Int
 uses io:
     return emit(0, COLLECTION, -RETAIN)
+
+// The operation that made this String. A question to the ownership pass can follow it.
+pub func made(i: Int) -> Int:
+    if i > 2 && op(i) == POP && op(i - 1) == IMM &&
+       (aux(i - 1) == LENT_RESULT || aux(i - 1) == REQUIRE_TEXT):
+        return i - 2
+    return i
 
 pub func given(i: Int) -> Bool:
     return op(i) == COLLECTION && arg(i) == GIVEN

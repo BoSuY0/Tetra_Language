@@ -1,0 +1,644 @@
+// Every type of the language, for the stories of places.txt. A line with "*" starts the
+// types that share one text, with bars between them. $T is the type and $N has no meaning
+// here. $E is the element of a list type.
+// make(i) returns a value, make(i + 2) always another one, and weigh tells them
+// apart. prepare() runs once before the stories. The case "every type name has a kind" of
+// checks/value_shapes.case compares this file with the names that the compiler knows.
+//
+// Names without a kind of their own, and why.
+. void Void unit: no value
+. Self borrow extern: other words for a type of this list
+. fnptr ref FutureResult: no expression makes one
+. actor actor.monitor Future TaskScope cap.mem cap.io: handles, in the record Named
+. actor.node ActorRef ActorEntry Task TaskEntry Instant: records, no expression makes one yet
+. actor.status actor.status_result_raw actor.wait_result actor.system_recv_raw: records like Plain
+. actor.msg actor.recv_msg_result actor.recv_result_i32 task.result_i32: records like Plain
+. actor.exit_reason task.error: other names of Int
+. ActorSpawnFailure SendFailure TaskScopeOpenFailure TaskSpawnFailure: enums like Color
+. TaskTransferFailure TaskCancelCause: enums like Color
+. TaskCancelRequestResult TaskScopeExit: enums like TaskCheckpoint
+. ActorSpawnResult SendResult ReceiveResult TaskScopeOpenResult: enums like Shape
+. TaskPayloadSpawnResult TaskResult TaskJoinResult TaskJoinUntilResult TaskPollResult: the same
+. island: refused, only a local island can be replaced
+. secret SecretInt consent.token: refused, private values stay in their function
+. raw Allocation Allocator Layout FreeResult FreeError AllocateError: raw memory, never inout
+. editor layout_job input_event surface.user_gesture: only for the modules of Surface
+* Int | i32 | u8 | UInt8 | Byte | i8 | char | i16 | u16 | UInt16 | u32 | UInt32 | i64 | Int64
+func make(i: Int) -> $T:
+    return want(i) as $T
+
+func weigh(v: $T) -> Int:
+    return v as Int
+
+* u64 | isize | usize | f32 | f64
+func make(i: Int) -> $T:
+    return want(i) as $T
+
+func weigh(v: $T) -> Int:
+    return v as Int
+
+* c_int | c_uint
+func make(i: Int) -> $T:
+    let some: [4]$T = [1, 2, 3, 4]
+    return some[i & 3]
+
+func weigh(v: $T) -> Int:
+    let some: [4]$T = [1, 2, 3, 4]
+    for k in 0..<4:
+        if some[k] == v:
+            return k + 1
+    return -1
+
+* Bool | bool
+func make(i: Int) -> $T:
+    return want(i) > 2
+
+func weigh(v: $T) -> Int:
+    if v:
+        return 2
+    return 1
+
+* ptr
+func make(i: Int) -> $T
+uses mem:
+    unsafe:
+        return ((want(i) as usize) * 4096usize) as ptr
+
+func weigh(v: $T) -> Int
+uses mem:
+    unsafe:
+        return (v as usize / 4096usize) as Int
+
+* *const u8 | *mut u8 | *const Int | *mut i64 | *mut f64 | *mut usize | *const ptr | *mut Spot
+struct Spot:
+    at: Int
+
+func make(i: Int) -> $T
+uses mem:
+    unsafe:
+        return ((want(i) as usize) * 4096usize) as ptr as $T
+
+func weigh(v: $T) -> Int
+uses mem:
+    unsafe:
+        return (v as usize / 4096usize) as Int
+
+* String | str
+func make(i: Int) -> $T
+uses alloc, mem:
+    return pick(i) + ""
+
+func weigh(v: borrow $T) -> Int:
+    return text_mark(v)
+
+* []u8 | []u16 | []i32 | []u32 | []i64 | []u64 | []usize
+func make(i: Int) -> $T
+uses alloc, mem:
+    var v = core.collection_new<$E>(3)
+    v[1] = want(i) as $E
+    return v
+
+func weigh(v: borrow $T) -> Int:
+    return v[1] as Int
+
+* []bool
+func make(i: Int) -> $T
+uses alloc, mem:
+    var v = core.make_bool(3)
+    v[1] = want(i) > 2
+    return v
+
+func weigh(v: borrow $T) -> Int:
+    if v[1]:
+        return 2
+    return 1
+
+* []String
+func make(i: Int) -> $T
+uses alloc, mem:
+    var v = core.collection_new<String>(2)
+    v[0] = pick(i) + ""
+    v[1] = pick(i + 1)
+    return v
+
+func weigh(v: borrow $T) -> Int:
+    return text_mark(v[0])
+
+* [][]u8
+func make(i: Int) -> $T
+uses alloc, mem:
+    var v = core.collection_new<[]u8>(2)
+    v[0] = core.make_u8(want(i))
+    v[1] = core.make_u8(3)
+    return v
+
+func weigh(v: borrow $T) -> Int:
+    return v[0].len
+
+* []Spot
+struct Spot:
+    at: Int
+    side: f64
+
+func make(i: Int) -> $T
+uses alloc, mem:
+    var v = core.collection_new<Spot>(2)
+    v[1] = Spot(at: want(i), side: 1.5)
+    return v
+
+func weigh(v: borrow $T) -> Int:
+    return v[1].at
+
+* [3]Int
+func make(i: Int) -> $T:
+    return [1, want(i), 3]
+
+func weigh(v: $T) -> Int:
+    return v[1] as Int
+
+* [2]f64
+func make(i: Int) -> $T:
+    return [1.5, want(i) as f64]
+
+func weigh(v: $T) -> Int:
+    return v[1] as Int
+
+* (Int, Int)
+func make(i: Int) -> $T:
+    return (want(i), want(i + 1))
+
+func weigh(v: $T) -> Int:
+    return v.0 * 10 + v.1
+
+* (f32, i64)
+func make(i: Int) -> $T:
+    return (want(i) as f32, want(i + 1) as i64)
+
+func weigh(v: $T) -> Int:
+    return (v.0 as Int) * 10 + v.1 as Int
+
+* (ptr, String)
+func make(i: Int) -> $T
+uses alloc, mem:
+    unsafe:
+        return (((want(i) as usize) * 4096usize) as ptr, pick(i) + "")
+
+func weigh(v: borrow $T) -> Int
+uses mem:
+    unsafe:
+        return (v.0 as usize / 4096usize) as Int * 10 + text_mark(v.1)
+
+* Plain
+struct Plain:
+    a: Int
+    b: u8
+    c: i64
+
+func make(i: Int) -> $T:
+    return Plain(a: want(i), b: 3u8, c: 4i64)
+
+func weigh(v: $T) -> Int:
+    return v.a * 100 + v.b as Int * 10 + v.c as Int
+
+* One
+struct One:
+    at: ptr
+
+func make(i: Int) -> $T
+uses mem:
+    unsafe:
+        return One(at: ((want(i) as usize) * 4096usize) as ptr)
+
+func weigh(v: $T) -> Int
+uses mem:
+    unsafe:
+        return (v.at as usize / 4096usize) as Int
+
+* Owning
+struct Owning:
+    a: Int
+    name: String
+    list: []u8
+
+func make(i: Int) -> $T
+uses alloc, mem:
+    return Owning(a: want(i), name: pick(i) + "", list: core.make_u8(4))
+
+func weigh(v: borrow $T) -> Int:
+    return v.a * 100 + text_mark(v.name) * 10 + v.list.len
+
+* Box<Int>
+func make(i: Int) -> $T:
+    return $T(tag: i, value: want(i))
+
+func weigh(v: $T) -> Int:
+    return v.value
+
+* Box<f64>
+func make(i: Int) -> $T:
+    return $T(tag: i, value: want(i) as f64)
+
+func weigh(v: $T) -> Int:
+    return v.value as Int
+
+* Mixed
+union Mixed:
+    whole: u32
+    small: u8
+
+func make(i: Int) -> $T:
+    unsafe:
+        return Mixed(whole: want(i) as u32)
+
+func weigh(v: $T) -> Int:
+    unsafe:
+        return v.whole as Int
+
+* Color
+enum Color:
+    case red
+    case green
+    case blue
+    case black
+
+func make(i: Int) -> $T:
+    let n = i & 3
+    if n == 0:
+        return Color.red
+    if n == 1:
+        return Color.green
+    if n == 2:
+        return Color.blue
+    return Color.black
+
+func weigh(v: $T) -> Int:
+    match v:
+    case Color.red:
+        return 1
+    case Color.green:
+        return 2
+    case Color.blue:
+        return 3
+    case Color.black:
+        return 4
+
+* Shape
+enum Shape:
+    case point
+    case line(Int)
+    case named(String, f64)
+    case area(u8, i64)
+
+func make(i: Int) -> $T
+uses alloc, mem:
+    let n = i & 3
+    if n == 0:
+        return Shape.point
+    if n == 1:
+        return Shape.line(5)
+    if n == 2:
+        return Shape.named(pick(1) + "", 1.5)
+    return Shape.area(4u8, 9i64)
+
+func weigh(v: borrow $T) -> Int:
+    match v:
+    case Shape.point:
+        return 1
+    case Shape.line(n):
+        return n
+    case Shape.named(s, d):
+        return text_mark(s)
+    case Shape.area(a, b):
+        return a as Int * 10 + b as Int
+
+* Int? | u8?
+func make(i: Int) -> $T:
+    if i & 3 == 1:
+        return none
+    return want(i)
+
+func weigh(v: $T) -> Int:
+    if let n = v:
+        return n as Int
+    return 9
+
+* f64?
+func make(i: Int) -> $T:
+    if i & 3 == 1:
+        return none
+    return want(i) as f64
+
+func weigh(v: $T) -> Int:
+    if let n = v:
+        return n as Int
+    return 9
+
+* Bool?
+func make(i: Int) -> $T:
+    if i & 3 == 1:
+        return none
+    return i & 3 == 0
+
+func weigh(v: $T) -> Int:
+    if let n = v:
+        if n:
+            return 1
+        return 2
+    return 9
+
+* String?
+func make(i: Int) -> $T
+uses alloc, mem:
+    if i & 3 == 1:
+        return none
+    return pick(i) + ""
+
+func weigh(v: borrow $T) -> Int:
+    if let n = v:
+        return text_mark(n)
+    return 9
+
+* ptr?
+func make(i: Int) -> $T
+uses mem:
+    if i & 3 == 1:
+        return none
+    unsafe:
+        return ((want(i) as usize) * 4096usize) as ptr
+
+func weigh(v: $T) -> Int
+uses mem:
+    if let n = v:
+        unsafe:
+            return (n as usize / 4096usize) as Int
+    return 9
+
+* Int??
+func make(i: Int) -> $T:
+    if i & 3 == 1:
+        return none
+    return want(i)
+
+func weigh(v: $T) -> Int:
+    if let n = v:
+        if let k = n:
+            return k
+    return 9
+
+* IntRange
+func make(i: Int) -> $T:
+    return want(i)..<want(i) + 2
+
+func weigh(v: $T) -> Int:
+    var n = 0
+    for k in v:
+        n = n * 10 + k
+    return n
+
+* fn(Int) -> Int | Plus
+typealias Plus = fn(Int) -> Int
+
+func one(n: Int) -> Int:
+    return n + 1
+
+func two(n: Int) -> Int:
+    return n * 2
+
+func make(i: Int) -> $T:
+    if want(i) > 2:
+        return one
+    return two
+
+func weigh(v: $T) -> Int:
+    return v(5)
+
+* Call
+func make(i: Int) -> $T
+uses alloc, mem:
+    let n = want(i)
+    let s = pick(i) + ""
+    return fn(x: Int) -> Int uses alloc, mem:
+        return x + n * 10 + text_mark(s)
+
+func weigh(v: $T) -> Int
+uses alloc, mem:
+    return v(100)
+
+* Score
+typealias Score = Int
+
+func make(i: Int) -> $T:
+    return want(i)
+
+func weigh(v: $T) -> Int:
+    return v
+
+* vec2<f64>
+func make(i: Int) -> $T:
+    return $T(1.5, want(i) as f64)
+
+func weigh(v: $T) -> Int:
+    return v[1] as Int
+
+* vec3<f32>
+func make(i: Int) -> $T:
+    return $T(1.5, want(i) as f32, 2.0)
+
+func weigh(v: $T) -> Int:
+    return v[1] as Int
+
+* vec4<i32> | simd<i32, 4>
+func make(i: Int) -> $T:
+    return $T(1, want(i), 2, 3)
+
+func weigh(v: $T) -> Int:
+    return v[1] as Int
+
+* dyn Speaker
+protocol Speaker:
+    func speak(self: borrow Self) -> Int
+
+struct Loud:
+    n: Int
+
+struct Quiet:
+    n: Int
+
+extension Loud:
+    func speak(self: borrow Loud) -> Int:
+        return 10
+
+extension Quiet:
+    func speak(self: borrow Quiet) -> Int:
+        return 20
+
+impl Loud: Speaker
+
+impl Quiet: Speaker
+
+var backing: [2]i32
+
+func make(i: Int) -> $T
+uses mem:
+    unsafe:
+        if want(i) > 2:
+            return backing.ptr as *mut Loud as dyn Speaker
+        return backing.ptr as *mut Quiet as dyn Speaker
+
+func weigh(v: $T) -> Int:
+    return v.speak()
+
+* text.StringBuf
+func make(i: Int) -> $T
+uses alloc, mem:
+    var v = text.with_capacity(60)
+    text.push_str(v, pick(i))
+    return v
+
+func weigh(v: borrow $T) -> Int
+uses alloc, mem:
+    let copy = text.to_bytes(v)
+    return copy[0] as Int - 96
+
+* wire.Buffer
+func prepare() -> Int
+uses alloc, io, mem:
+    first = wire.allocate(64)
+    second = wire.allocate(64)
+    wire.put_byte(first, 0, 1u8)
+    wire.put_byte(second, 0, 2u8)
+    return 0
+
+var first: wire.Buffer
+var second: wire.Buffer
+
+func make(i: Int) -> $T:
+    if want(i) > 2:
+        return second
+    return first
+
+func weigh(v: borrow $T) -> Int:
+    return wire.byte_at(v, 0)
+
+* c_long | ssize_t | native_int | c_ulong | size_t | native_uint
+func make(i: Int) -> $T:
+    let some: [4]$T = [1, 2, 3, 4]
+    return some[i & 3]
+
+func weigh(v: $T) -> Int:
+    let some: [4]$T = [1, 2, 3, 4]
+    for k in 0..<4:
+        if some[k] == v:
+            return k + 1
+    return -1
+
+* rawptr | nullable_ptr
+func make(i: Int) -> $T
+uses mem:
+    unsafe:
+        return ((want(i) as usize) * 4096usize) as ptr as $T
+
+func weigh(v: $T) -> Int
+uses mem:
+    unsafe:
+        return (v as usize / 4096usize) as Int
+
+* TaskCheckpoint
+func make(i: Int) -> $T:
+    let n = i & 3
+    if n == 0:
+        return TaskCheckpoint.active
+    if n == 1:
+        return TaskCheckpoint.canceled(TaskCancelCause.deadline)
+    if n == 2:
+        return TaskCheckpoint.canceled(TaskCancelCause.requested)
+    return TaskCheckpoint.canceled(TaskCancelCause.parent_exit)
+
+func weigh(v: $T) -> Int:
+    match v:
+    case TaskCheckpoint.active:
+        return 1
+    case TaskCheckpoint.canceled(cause):
+        match cause:
+        case TaskCancelCause.deadline:
+            return 2
+        case TaskCancelCause.requested:
+            return 3
+        case _:
+            return 4
+
+* task.group
+var first: $T
+var second: $T
+
+func prepare() -> Int
+uses runtime:
+    first = core.task_group_open()
+    second = core.task_group_open()
+    return 0
+
+func make(i: Int) -> $T:
+    if want(i) > 2:
+        return second
+    return first
+
+func weigh(v: $T) -> Int:
+    if v == first:
+        return 1
+    if v == second:
+        return 2
+    return -1
+
+* Named
+struct Named:
+    who: actor
+    watch: actor.monitor
+    job: task.i32
+    scope: TaskScope
+    answer: Future<Int>
+    memory: cap.mem
+    port: cap.io
+
+var first: Named
+var second: Named
+
+async func reply() -> Int:
+    return 1
+
+func job() -> Int:
+    return 1
+
+func named(n: Int) -> Named
+uses actors, capability, io, mem, runtime, tasks:
+    let scope = core.task_scope_open(-1)
+    unsafe:
+        let who = core.actor_ref_local(n, 1)
+        return Named(
+            who: who,
+            watch: core.actor_monitor(who),
+            job: core.task_spawn_i32("job"),
+            scope: scope,
+            answer: core.start_async(scope, reply()),
+            memory: core.cap_mem(),
+            port: core.cap_io()
+        )
+
+func prepare() -> Int
+uses actors, capability, io, mem, runtime, tasks:
+    first = named(1)
+    second = named(2)
+    // The two workers must not change the memory during the stories.
+    core.task_scope_close(first.scope)
+    return core.task_scope_close(second.scope)
+
+func make(i: Int) -> $T:
+    if want(i) > 2:
+        return second
+    return first
+
+func weigh(v: $T) -> Int:
+    if v.who == first.who:
+        return 1
+    if v.who == second.who:
+        return 2
+    return -1

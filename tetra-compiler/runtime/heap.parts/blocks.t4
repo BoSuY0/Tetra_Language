@@ -197,13 +197,17 @@ uses io, mem:
     let bin = word(span, BIN) as Int
     var stop = data - lead + word(span, SLOT)
     if bin == 45:
-        stop = data + usable_bytes(total - 16usize)
+        stop = (data + usable_bytes(total - 16usize) + 15usize) & ~15usize
+    if core.heap_checking():
+        // Nobody gets these bytes again, so a second release never meets a new owner.
+        return wipe(data - lead, stop) != 0
+    if bin == 45:
         set(span, USED, 0usize)
         if resting && !warm_up(0usize) || word(span, EXTENT) > LARGEST_KEPT:
             mark_state(data - BLOCK, 0usize)
             record_note(TOUCHED, note(TOUCHED) - word(span, EXTENT))
             return close_span(span) && shrink()
-        wipe(base, (stop + 15usize) & ~15usize)
+        wipe(base, stop)
         set(span, STATE, IDLE)
         return keep(span | WHOLE)
     wipe(data - lead, stop)

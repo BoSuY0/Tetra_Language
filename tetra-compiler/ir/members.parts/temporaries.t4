@@ -246,6 +246,10 @@ pub func finish(mark: Int, ty: Int) -> Int
 uses io:
     if !cleanup.lent(mark) || views.plain_result(ty):
         return cleanup.commit(mark)
+    if ty == 3 && counting() && ir.op(ir.pc() - 1) == ir.CALL:
+        // The result can be the String of an argument that ends here.
+        ir.emit(ir.IMM, 1, ir.LENT_RESULT)
+        ir.emit(ir.POP, 0, 0)
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
     cleanup.commit(mark)

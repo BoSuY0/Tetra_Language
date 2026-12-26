@@ -229,7 +229,7 @@ uses io:
     if conclude():
         column.write(changed_at, id, clock + 1)
     watched[id] = 1u8
-    if !refused && (wanted_cells() || opens(id)):
+    if !refused && wanted_cells():
         watched[id] = 2u8
         cells_wanted = true
     return id
@@ -326,9 +326,7 @@ uses io:
                 continue
             let key = slot_at(ir.arg(i))
             let s = holder(key)
-            let open0 = ir.arg(i) > 0 && opened(subject, parameter_of(subject, ir.arg(i))) &&
-                s != 0 && set_flags[root(s)] & OPAQUE == 0
-            if s != 0 && state_of(key) & CLOSED_SLOT == 0 && (helped(s) || open0) &&
+            if s != 0 && state_of(key) & CLOSED_SLOT == 0 && helped(s) &&
                (lost || holdable(i, n, key)):
                 column.write(left_pc, left_count, i)
                 column.write(left_slot, left_count, ir.arg(i))

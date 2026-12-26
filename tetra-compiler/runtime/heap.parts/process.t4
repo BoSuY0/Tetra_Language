@@ -342,7 +342,7 @@ uses io, mem:
 pub func stop_process() -> Int
 uses io, mem:
     if !valid_process() || load(root, NONPROCESS) != 0usize:
-        return 0
+        return fault(2011)
     if byte_head != 0usize && byte_leave(0usize) == 0:
         return fatal()
     if active_arena() != 0usize || !drop_scratch():
@@ -367,11 +367,11 @@ uses io, mem:
     if load(root, LIVE) != load(data, 32) || load(root, LOGICAL) != load(data, 0) ||
        load(data, 8) != load(data, 16) || load(data, 16) != 0usize ||
        load(data, 144) != load(data, 152) || load(data, 152) != load(data, 48):
-        return 0
+        return fault(2011)
     if worker_detach_v2(main_tls, 1usize) != 0usize || load(root, WORKER_COUNT) != 0usize:
-        return 0
+        return fault(2011)
     main_tls = 0usize
     if !close_map():
-        return 0
+        return fault(2011)
     transition(3, 4)
     return 1

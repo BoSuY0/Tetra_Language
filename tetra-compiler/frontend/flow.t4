@@ -620,6 +620,9 @@ uses io:
         if !table:
             loans.replace(id)
         if sym.inout_slice(id) && !table:
+            if host.riscv() || host.thumb() || host.arm64() && host.bare():
+                return lex.named_owner(t, t, t, "this target cannot replace the list '",
+                    "' of the caller, change its elements")
             expr.place(id)
         let assigned = lex.at()
         let live = places.movable(id) && !places.reinitializing(id)
@@ -688,7 +691,10 @@ uses io:
         if ty == sym.ACTOR:
             return lex.named_owner(t, t, t, "ambiguous resource provenance for '",
                 "': cannot replace an actor binding")
-        return lex.ownership(t, "cannot replace an array or island binding")
+        if sym.rows(ty):
+            return lex.ownership(t, "cannot replace an array binding")
+        return lex.named_owner(t, t, t, "a handle has one binding for its whole life: '",
+            "' cannot be replaced, bind a new name")
     let op = lex.take()
     let text_cell = ty == 3 && sym.indirect(id) && members.supported() && lex.eq(op, "=")
     if external:

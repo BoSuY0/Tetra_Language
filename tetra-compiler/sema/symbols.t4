@@ -412,11 +412,12 @@ pub func same_signature(a: Int, b: Int) -> Bool:
     return effect(a) & effect(b) == effect(b) && same_abi(a, b)
 
 pub func same_abi(a: Int, b: Int) -> Bool:
-    if size(a) != size(b) || typ(a) != typ(b) || borrowed_result(a) != borrowed_result(b):
+    if size(a) != size(b) || !same_type(typ(a), typ(b)) ||
+       borrowed_result(a) != borrowed_result(b):
         return false
     var i: Int = 0
     while i < size(a):
-        if argtype(a, i) != argtype(b, i) || mode(a, i) != mode(b, i):
+        if !same_type(argtype(a, i), argtype(b, i)) || mode(a, i) != mode(b, i):
             return false
         i += 1
     return true
@@ -1223,8 +1224,14 @@ pub func scalar(ty: Int) -> Bool:
 pub func integer(ty: Int) -> Bool:
     return ty == 1 || ty == 15 || ty == I8 || ty >= 4 && ty <= 8 || widths.nominal(ty)
 
+// Whether an inout parameter of this type gets the address of the place. The value of a
+// record is an address already, a list has a rule of its own and an island never changes.
+pub func placed(ty: Int) -> Bool:
+    let base = plain(ty)
+    return !record(base) && !slice(base) && !rows(base) && base != 25
+
 pub func indirect(id: Int) -> Bool:
-    return access[id] == 2 && (scalar(plain(types[id])) || callable(types[id]))
+    return access[id] == 2 && placed(types[id])
 
 pub func inout_slice(id: Int) -> Bool:
     return access[id] == 2 && slice(types[id])
@@ -1901,6 +1908,17 @@ uses io:
 
 pub func int32_like(ty: Int) -> Bool:
     return ty == 1 || ty == 4 || ty == 7 || widths.c_integer(ty)
+
+// The two types are one. Each spelling of a function type makes a type of its own.
+pub func same_type(a: Int, b: Int) -> Bool:
+    if a == b:
+        return true
+    if !callable(a) || !callable(b):
+        return false
+    let left = a - 65568
+    let right = b - 65568
+    return (kind(left) == C_CALLBACK) == (kind(right) == C_CALLBACK) &&
+        same_signature(left, right) && same_signature(right, left)
 
 pub func compatible(t: Int, expected: Int, actual: Int) -> Int
 uses io:

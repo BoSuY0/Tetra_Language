@@ -4,6 +4,7 @@ module codegen.i386_storage
 import codegen.i386_collections as collections
 import codegen.i386_ops as ops
 import codegen.i386_heap as heap
+import codegen.island_faults as faults
 import codegen.owner as owner
 import codegen.storage as storage
 import ir.allocator as plan
@@ -147,7 +148,7 @@ pub func append_text(mask: Int, fail: Int) -> Int:
             bin.byte0(16 - side * 8)
             ops.word(0)
             collections.forget_literal()
-            heap.retire(8, fail)
+            heap.retire(8, faults.damage())
             ops.pop()
     ops.take(0)
     ops.adjust(16)

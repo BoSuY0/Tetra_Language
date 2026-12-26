@@ -1,0 +1,25 @@
+// A program that writes over its heap. The next release finds no live block there, stops the
+// program with status 70 and says why, on every target with an error output.
+module refused_block
+
+func make(n: Int) -> []u8
+uses alloc, mem:
+    var a = core.make_u8(n)
+    a[1] = 7u8
+    return a
+
+// The words in front of the list say that the block is free.
+func spoil(a: borrow []u8) -> Int
+uses mem:
+    unsafe:
+        let start = a.ptr as *mut u8
+        for i in -32..<-16:
+            start.offset(i as isize).write(0u8)
+    return a.len
+
+func main() -> Int
+uses alloc, mem:
+    var a = make(40)
+    let n = spoil(a)
+    a = make(n)
+    return a[1] as Int

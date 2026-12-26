@@ -34,6 +34,7 @@
 + } >main.t4
 : local.sed
 + /^module runtime\.heap$/d
++ s/core\.heap_checking\(\)/false/g
 + s/core\.heap_cas\(/compare_control(/g
 + s/core\.heap_event\(/metrics.heap_event(/g
 + s/core\.owner_event\(/owner_event(/g

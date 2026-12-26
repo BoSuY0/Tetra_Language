@@ -1,0 +1,251 @@
+// `+`, `-`, `*` and `/` on f64 and f32 give the same bits on every target. A calculation with
+// more precision or a larger exponent rounds the rows of the tables twice and gets another
+// number. Exact fractions gave the tables, an x64 processor the sum of the random values. The
+// exit status is the number of the first wrong row, 254 for a long expression and 255 for the
+// sum.
+module testdata.selfhost.real_arithmetic
+
+const ROUNDS: Int = 20000
+
+var rows: Int
+var wrong: Int
+var state: u64
+var sum: u64
+
+func note(same: Bool) -> Int:
+    if !same && wrong == 0:
+        wrong = rows
+    return wrong
+
+func wide(op: Int, a: f64, b: f64) -> f64:
+    if op == 0:
+        return a + b
+    if op == 1:
+        return a - b
+    if op == 2:
+        return a * b
+    return a / b
+
+func thin(op: Int, a: f32, b: f32) -> f32:
+    if op == 0:
+        return a + b
+    if op == 1:
+        return a - b
+    if op == 2:
+        return a * b
+    return a / b
+
+func check(op: Int, a: u64, b: u64, result: u64) -> Int:
+    rows += 1
+    return note(core.f64_bits(wide(op, core.f64_from_bits(a), core.f64_from_bits(b))) == result)
+
+func check32(op: Int, a: u32, b: u32, result: u32) -> Int:
+    rows += 1
+    return note(core.f32_bits(thin(op, core.f32_from_bits(a), core.f32_from_bits(b))) == result)
+
+func table() -> Int:
+    check(0, 0x18b0000000000002u64, 0x164fffbfffffffffu64, 0x18b0000000004001u64)
+    check(0, 0xd2d0010000000000u64, 0x4fb2000000400000u64, 0xd2d000fffffffffbu64)
+    check(0, 0xdd4bffffffffffffu64, 0xdeefffffffffbfffu64, 0xdef00000037fdfffu64)
+    check(0, 0x5670000000001000u64, 0x5320001000000400u64, 0x5670000000001001u64)
+    check(0, 0x554ffff7ffffffffu64, 0x548f7fffffffffffu64, 0x555000f7ffffffffu64)
+    check(0, 0x5f2fffffffffffdfu64, 0x606fffffffffffdfu64, 0x60700000ffffffefu64)
+    check(1, 0xe89cea0e837a5b65u64, 0xe53ffffffffdffffu64, 0xe89cea0e837a5b65u64)
+    check(1, 0x3360000020000080u64, 0x3010000010000000u64, 0x336000002000007fu64)
+    check(1, 0x8a00c0000000000u64, 0x86a0000080000040u64, 0x8a00c0000100001u64)
+    check(1, 0xb060000000001000u64, 0xb3b0000000020010u64, 0x33b000000002000fu64)
+    check(1, 0xdab0000000000800u64, 0xde024d6f9153271cu64, 0x5e024d6f9153271bu64)
+    check(1, 0x597d506bf09ec27au64, 0xd83ffffffff7ffffu64, 0x597d506df09ec279u64)
+    check(2, 0xee8ffffffffdffffu64, 0xc1b0010000004000u64, 0x705000ffffff3fefu64)
+    check(2, 0xf650002000020000u64, 0xbd98000000004000u64, 0x73f8003000034001u64)
+    check(2, 0x44bfffff7fffffffu64, 0xc2e0000100000000u64, 0xc7b00000bffffbffu64)
+    check(2, 0xa210000220000000u64, 0xc3cfffffdfffffffu64, 0x25f000020ffffddfu64)
+    check(2, 0xcb80000000400002u64, 0xba2ffffffffbffffu64, 0x45c00000003e0001u64)
+    check(2, 0xf6bffffffffffffbu64, 0xbac0000080000000u64, 0x719000007ffffffdu64)
+    check(3, 0x69effffffbffffffu64, 0xbdeffffff7ffffffu64, 0xebf0000002000001u64)
+    check(3, 0x54e0000000000008u64, 0xc0dffffffffffffbu64, 0xd3f000000000000bu64)
+    check(3, 0xb0f0000000000020u64, 0x3bafffffdfffffffu64, 0xb530000010000031u64)
+    check(3, 0x7540000000100001u64, 0x4460000040000000u64, 0x70cfffff80200201u64)
+    check(3, 0x3bf0000000010000u64, 0x3d8ffffffffffbffu64, 0x3e50000000010201u64)
+    check(3, 0x5a20002000000000u64, 0xbe4ffffffffdffffu64, 0xdbc0002000010003u64)
+    check(2, 0x3910000000004800u64, 0x8630000000080000u64, 0x8000010000000085u64)
+    check(2, 0x11c0000000100080u64, 0x2dc000000000c000u64, 0x1000000010c1u64)
+    check(2, 0x16bffffffffffffu64, 0xbe90000000101000u64, 0x800e0000000e0dffu64)
+    check(2, 0x1550001000001000u64, 0x2a9ffffffffeffffu64, 0x80007ffffc7ffu64)
+    check(2, 0x8500010100000000u64, 0xbb0ffeffffffffffu64, 0x200080f7f7ffffu64)
+    check(2, 0xb037c9066e655039u64, 0xfbffffffffffffdu64, 0x800be4833732a81bu64)
+    check(2, 0x8640000000000200u64, 0xb960010000000020u64, 0x400400000009u64)
+    check(2, 0xb240000000200000u64, 0x8c60000002800000u64, 0x4000000bu64)
+    check(2, 0x11a0000000000080u64, 0xae5ecc5dd2d52e7bu64, 0x800f662ee96a97b9u64)
+    check(2, 0x8c00000400000040u64, 0xb3db85109fa0641eu64, 0x370a2f01c918fu64)
+    check(2, 0x8c80020000000002u64, 0xb37ffbffffffffffu64, 0xfffffc0000001u64)
+    check(2, 0xa60000000000050u64, 0x359fffffefffffffu64, 0xffffff800004fu64)
+    check(2, 0xf90800000008000u64, 0x306bffffffffffffu64, 0xe700000006fffu64)
+    check(3, 0x1fcfffffffff7fffu64, 0x608fffffffffbfffu64, 0x3fffffffffu64)
+    check(3, 0xa59ffffffffffffbu64, 0xe58ffffff7ffffffu64, 0x8000001ffffffu64)
+    check(3, 0x12b0000002000000u64, 0xd2b0000000000002u64, 0x80040000007fffffu64)
+    check(3, 0x298ffffffffffffdu64, 0xeb1ffffff7ffffffu64, 0x8000000002000001u64)
+    check(3, 0x93b0000000004000u64, 0x538ffffffffffff7u64, 0x8010000000004005u64)
+    check(3, 0x650000020002000u64, 0xc6e0000200002000u64, 0x800001ffffc40007u64)
+    check(3, 0x3cefdfffffffffffu64, 0x7d7ffffffff7ffffu64, 0x1fe0000007fu64)
+    check(3, 0xd9c67c3176be05bu64, 0xcdc1000000004000u64, 0x8000d5e01746ecddu64)
+    check(3, 0x36dfffffffffefffu64, 0x776fff7fffffffffu64, 0x20008001fffu64)
+    check(3, 0x1c87ffffffffffffu64, 0x5c9ffdffffffffffu64, 0x1801801801801u64)
+    check(3, 0x82d0002000000000u64, 0xc2e46687b6f5d1aau64, 0x1919224e94dcdu64)
+    check(3, 0x290000100000000u64, 0xc274b42164be970eu64, 0x800c5d700431fecbu64)
+    check(3, 0x1a1ffffffffff7ffu64, 0xda00000000000003u64, 0x800ffffffffffbfdu64)
+    check(0, 0x7fefffffffffffffu64, 0x7c90000000000000u64, 0x7ff0000000000000u64)
+    check(0, 0x7fefffffffffffffu64, 0x7c8fffffffffffffu64, 0x7fefffffffffffffu64)
+    check(1, 0xffefffffffffffffu64, 0x7c90000000000000u64, 0xfff0000000000000u64)
+    check(2, 0x5fefffffffffffffu64, 0x5ff0000000000000u64, 0x7fefffffffffffffu64)
+    check(2, 0x5fe6a09e667f3bcdu64, 0x5fe6a09e667f3bcdu64, 0x7fe0000000000001u64)
+    check(2, 0x5fe6a09e667f3bccu64, 0x5fe6a09e667f3bcdu64, 0x7fe0000000000000u64)
+    check(3, 0x7fefffffffffffffu64, 0x3fefffffffffffffu64, 0x7ff0000000000000u64)
+    check(3, 0x7fefffffffffffffu64, 0x3ff0000000000001u64, 0x7feffffffffffffdu64)
+    check(2, 0x1u64, 0x3fe0000000000000u64, 0x0u64)
+    check(2, 0x1u64, 0x3fe0000000000001u64, 0x1u64)
+    check(2, 0x3u64, 0xbfe0000000000000u64, 0x8000000000000002u64)
+    check(2, 0x8000000000000001u64, 0x1u64, 0x8000000000000000u64)
+    check(3, 0x1u64, 0x4000000000000000u64, 0x0u64)
+    check(3, 0x1u64, 0x3fffffffffffffffu64, 0x1u64)
+    check(3, 0x1u64, 0x7fefffffffffffffu64, 0x0u64)
+    check(2, 0x10000000000000u64, 0x3fefffffffffffffu64, 0x10000000000000u64)
+    check(3, 0x10000000000001u64, 0x3ff0000000000002u64, 0xfffffffffffffu64)
+    check(0, 0xfffffffffffffu64, 0x1u64, 0x10000000000000u64)
+    check(1, 0x10000000000000u64, 0x1u64, 0xfffffffffffffu64)
+    check(1, 0x3ff0000000000000u64, 0x3ff0000000000000u64, 0x0u64)
+    check(2, 0x1fffffffffffffu64, 0x3fe0000000000000u64, 0x10000000000000u64)
+    check(0, 0x8000000000000000u64, 0x8000000000000000u64, 0x8000000000000000u64)
+    check(0, 0x8000000000000000u64, 0x0u64, 0x0u64)
+    check(2, 0x0u64, 0xbff0000000000000u64, 0x8000000000000000u64)
+    return rows
+
+func table32() -> Int:
+    check32(0, 0x7f7fffffu32, 0x73000000u32, 0x7f800000u32)
+    check32(0, 0x7f7fffffu32, 0x72ffffffu32, 0x7f7fffffu32)
+    check32(2, 0x1u32, 0x3f000000u32, 0x0u32)
+    check32(2, 0x1u32, 0x3f000001u32, 0x1u32)
+    check32(2, 0xffffffu32, 0x3f000000u32, 0x800000u32)
+    check32(2, 0x800000u32, 0x3f7fffffu32, 0x800000u32)
+    check32(3, 0x1u32, 0x40000000u32, 0x0u32)
+    check32(3, 0x1u32, 0x3fffffffu32, 0x1u32)
+    check32(3, 0x800001u32, 0x3f800002u32, 0x7fffffu32)
+    check32(2, 0x5f7fffffu32, 0x5f800000u32, 0x7f7fffffu32)
+    check32(3, 0x7f7fffffu32, 0x3f7fffffu32, 0x7f800000u32)
+    check32(0, 0x3f800000u32, 0x33800000u32, 0x3f800000u32)
+    check32(0, 0x3f800001u32, 0x33800000u32, 0x3f800002u32)
+    check32(0, 0x3f800000u32, 0x33800001u32, 0x3f800001u32)
+    check32(1, 0x800000u32, 0x1u32, 0x7fffffu32)
+    return rows
+
+// An operation without a number, and each operand that is none.
+func special() -> Int:
+    let zero = core.f64_from_bits(0u64)
+    let large = core.f64_from_bits(0x7ff0000000000000u64)
+    let nan = core.f64_from_bits(0x7ff8000000000000u64)
+    let thin0 = core.f32_from_bits(0u32)
+    rows += 1
+    note(zero / zero != zero / zero && large - large != large - large)
+    note(zero * large != zero * large && large / large != large / large)
+    note(nan + 1.0 != nan + 1.0 && 1.0 / nan != 1.0 / nan && nan * zero != zero)
+    note(thin0 / thin0 != thin0 / thin0 && thin0 * (1.0f32 / thin0) != thin0)
+    note(1.0 / zero == large && -1.0 / large == zero && large + 1.0 == large)
+    return rows
+
+func next() -> u64:
+    state = state ^ state << 13u64
+    state = state ^ state >> 7u64
+    state = state ^ state << 17u64
+    return state
+
+// Few bits, or nearly all of them, give the most results in the middle of two numbers.
+func fraction(bits: u64) -> u64:
+    let r = next()
+    let mask = (1u64 << bits) - 1u64
+    let style = r >> 62u64
+    if style == 0u64:
+        return r & mask
+    if style == 1u64:
+        return 1u64 << r % bits
+    if style == 2u64:
+        return 1u64 << r % bits | 1u64 << (r >> 8u64) % bits
+    return mask ^ 1u64 << r % bits
+
+func any64(exponent: u64) -> f64:
+    return core.f64_from_bits(next() & 0x8000000000000000u64 | (exponent & 2047u64) << 52u64 |
+        fraction(52u64))
+
+func any32(exponent: u64) -> f32:
+    return core.f32_from_bits(((next() & 1u64) << 31u64 | (exponent & 255u64) << 23u64 |
+        fraction(23u64)) as u32)
+
+func mix(n: u64) -> u64:
+    sum = (sum ^ n) * 0x100000001b3u64 + (sum >> 29u64)
+    return sum
+
+func add(x: f64) -> u64:
+    if x != x:
+        return mix(1u64)
+    return mix(core.f64_bits(x))
+
+func add32(x: f32) -> u64:
+    if x != x:
+        return mix(1u64)
+    return mix(core.f32_bits(x) as u64)
+
+func random() -> u64:
+    state = 0x9e3779b97f4a7c15u64
+    for round in 0..<ROUNDS:
+        let e = next() % 2048u64
+        let a = any64(e)
+        let near = any64(e + next() % 130u64 - 65u64)
+        // Products and quotients at both ends of the range.
+        let low = any64(1023u64 - e + next() % 120u64 - 60u64)
+        let high = any64(3070u64 - e + next() % 8u64 - 4u64)
+        add(a + near)
+        add(a - near)
+        add(a * low)
+        add(a * high)
+        add(a / any64(e + 1023u64 + next() % 120u64 - 60u64))
+        add(a / any64(e - 1023u64 + next() % 8u64 - 4u64))
+        add((a + near) * low - (a - near) / (low + 1.0) + a * (near - low * a))
+        let f = next() % 256u64
+        let c = any32(f)
+        let d = any32(f + next() % 60u64 - 30u64)
+        add32(c + d)
+        add32(c - d)
+        add32(c * any32(127u64 - f + next() % 60u64 - 30u64))
+        add32(c * any32(382u64 - f + next() % 8u64 - 4u64))
+        add32(c / any32(f + 127u64 + next() % 60u64 - 30u64))
+        add32(c * d + c / d - d * 0.1f32)
+        // Conversions between the two types and from and to integers.
+        add32(any64(870u64 + e % 300u64) as f32)
+        add(c as f64)
+        let n = next() >> next() % 64u64
+        add(n as f64 + n as i64 as f64)
+        add32(n as f32 - n as i64 as f32)
+        let part = any64(1000u64 + e % 100u64)
+        mix(part as u64)
+        mix(part as i64 as u64)
+    return sum
+
+func series(x: f64) -> f64:
+    return 1.0 + x * (1.0 + x / 2.0 * (1.0 + x / 3.0 * (1.0 + x / 4.0 * (1.0 + x / 5.0))))
+
+func main() -> Int:
+    table()
+    table32()
+    special()
+    if wrong != 0:
+        return wrong
+    // Two literals and the same numbers at run time.
+    let tenth = core.f64_from_bits(0x3fb999999999999au64)
+    let small = core.f64_from_bits(0x10000000000000u64)
+    let least = 2.2250738585072014e-308
+    if 0.1 * 3.0 != tenth * 3.0 || least * 0.1 != small * tenth || least / 3.0 != small / 3.0:
+        return 254
+    if core.f64_bits(series(tenth)) != 0x3ff1aec7b2f92dc6u64:
+        return 254
+    if random() != 0x9ed712ef6661122cu64:
+        return 255
+    return 0

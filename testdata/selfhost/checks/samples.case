@@ -213,6 +213,13 @@ $ program
 . rounding linux-x32 -O3
 . listed
 - roundsd
+= sums, products and quotients have the same bits on 32 and 64 bits
+% TARGET linux-x64 linux-x86
+% LEVEL -O0 -O3
+$ tetra build -I @/. --target {TARGET} {LEVEL} @/testdata/selfhost/real_arithmetic.t4 -o program
+$ program
+%
+%
 = format and interfaces
 $ tetra fmt --check @/tetra-compiler/main.t4
 $ tetra fmt --check @/testdata/selfhost/ownership.t4

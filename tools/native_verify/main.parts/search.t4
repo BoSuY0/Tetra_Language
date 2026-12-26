@@ -151,12 +151,90 @@ uses io:
         if search_case >= 0:
             // Nothing else waits for the time.
             reduce_until = deadline
-        if !reduce_tale(search_frame):
+        if !reduce_tale(search_frame) && !reduce_together(n):
             bin.raw("vanished\n")
     else:
         try_batch(value, begin)
     publish(cat(job_home, ".res"), bin.tail(at))
     return bin.rewind(at)
+
+var partner: [16]Bool
+
+// The programs that were built with this one can be a part of the failure. Look for the few
+// that it needs, and make one program of all these parts.
+func reduce_together(n: Int) -> Bool
+uses io:
+    let own = n % TALES
+    add_batch(n)
+    if !builds_fault(own):
+        return false
+    for k in 0..<tale_count:
+        partner[k] = k != own && tale_fault[k] == 0
+    var size = TALES / 2
+    while size > 0:
+        for g in 0..<TALES / size:
+            if reduce_over():
+                break
+            var count = 0
+            for k in 0..<tale_count:
+                let left = k / size == g && partner[k]
+                tale_on[k] = k == own || partner[k] && !left
+                if left:
+                    count += 1
+            tale_fault[own] = 0
+            if count > 0 && builds_fault(own):
+                for k in 0..<tale_count:
+                    partner[k] = partner[k] && k / size != g
+        size = size / 2
+    let at = bin.pos()
+    var number = 0
+    for k in 0..<tale_count:
+        if k != own && !partner[k]:
+            continue
+        if bin.pos() > at:
+            bin.byte0(10)
+        if k == own:
+            s.emit(tale_text[k])
+        else:
+            number += 1
+            put_partner(s.text(tale_text[k]), number)
+    tale = s.capture(at)
+    if number == 0:
+        return false
+    if search_case < 0:
+        reduce_until = least_time(deadline, clock.now() + REDUCE_SECONDS as i64 * 3000000000i64)
+    return reduce_tale(search_frame)
+
+func put_partner(v: w.View, number: Int) -> Int
+uses io:
+    let sign = w.text_view("$S")
+    var from = 0
+    var at = find(v, sign, 0)
+    while at >= 0:
+        bin.append(paths.slice(v, from, at + 2))
+        bin.byte0(112)
+        bin.number(number)
+        from = at + 2
+        at = find(v, sign, from)
+    return bin.append(paths.slice(v, from, v.len))
+
+func builds_fault(own: Int) -> Bool
+uses io:
+    apart = false
+    only_tale = own
+    examine_same()
+    only_tale = -1
+    return same_fault(own)
+
+// All programs of the batch of this one, and its number there.
+func add_batch(n: Int) -> Int
+uses io:
+    let first = n / TALES * TALES
+    begin_tales()
+    for c in first..<first + TALES:
+        if search_cases == 0 || c < search_cases:
+            add_tale(case_story(c))
+    return n - first
 
 func least_time(a: i64, b: i64) -> i64:
     if a < b:
@@ -191,11 +269,17 @@ uses io:
     take_slot(false, begin, 5000)
     examine_tales(compiler, tale_level, false)
     examine_strictly(tale_level)
+    var own = 0
+    if search_case >= 0 && tale_fault[0] == 0:
+        // The failure can need another program of the same batch.
+        only_tale = add_batch(search_case)
+        own = only_tale
+        examine_tales(compiler, tale_level, false)
     s.emit(program_kind)
     bin.byte0(10)
     for k in 0..<tale_count:
-        if tale_fault[k] != 0:
-            bin.number(first + k)
+        if tale_fault[k] != 0 && (search_case < 0 || k == own):
+            bin.number(first + k - own)
             tab()
             s.emit(tale_fault[k])
             tab()

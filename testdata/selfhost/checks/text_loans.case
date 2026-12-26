@@ -283,7 +283,7 @@ $ tetra check main.t4
 +     if bad(a):
 +         return 3
 +     return 0
-. refuse use after the storage of 'a' ended; use .copy()
+. run
 . common
 +
 + func main() -> Int
@@ -318,7 +318,7 @@ $ tetra check main.t4
 +     if bad(n):
 +         return 3
 +     return 0
-. refuse use after the storage of 'u' ended; use .copy()
+. run
 . common
 +
 + func get() -> String
@@ -1116,7 +1116,7 @@ $ tetra check main.t4
 +     if bad(w):
 +         return 3
 +     return n - 20
-. refuse use after the storage of 'v' ended; use .copy()
+. run
 . common
 +
 + func eat(s: consume String) -> Int:
@@ -1270,7 +1270,7 @@ $ tetra check main.t4
 +     if last.len == 3:
 +         v = mk()
 +     return finish(v)
-. refuse cannot consume 'v': its storage belongs to another owner; use .copy()
+. ends 20
 . common
 +
 + struct Kept:

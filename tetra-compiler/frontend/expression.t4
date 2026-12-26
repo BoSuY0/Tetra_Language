@@ -303,7 +303,7 @@ uses io:
         else:
             ir.emit(ir.REF, sym.value(id), 0)
         return ty
-    if sym.indirect(id) || !sym.scalar(sym.plain(ty)) && !sym.callable(ty):
+    if sym.indirect(id) || !sym.placed(ty):
         if sym.kind(id) == 2:
             place(id)
         else:
@@ -845,7 +845,8 @@ uses io:
                 views.ended(local0, self_start, self_start)
                 places.leave_subject(local0, sym.depth(), self_start)
             if mode0 == 2:
-                loans.mutation(local0, self_start, self_type, id, 0, dynamic)
+                loans.mutation(local0, self_start, self_type, id, 0, dynamic,
+                    members.counts(sym.typ(local0)))
                 views.exchanged(local0, id, 0, self_start, self_type, dynamic)
                 views.stored_by(local0, id, 0, self_start, dynamic)
         else if destroyed && destruction.fresh(self_type) && sym.mode(id, 0) < 2:
@@ -963,11 +964,15 @@ uses io:
             if sym.slice(ty) || ty == 3 || sym.record(ty):
                 let cell_id = sym.lookup(sym.owner(sym.current()), start)
                 let unknown = dynamic || interfaces.imported(sym.owner(id))
-                loans.mutation(cell_id, start, ty, id, index, unknown)
+                loans.mutation(cell_id, start, ty, id, index, unknown,
+                    members.counts(sym.typ(cell_id)))
             views.exchanged(sym.local_id(start), id, index, start, ty, dynamic)
             views.stored_by(sym.lookup(sym.owner(sym.current()), start), id, index, start,
                 dynamic)
             if !lex.eq(lex.at(), ",") && !lex.eq(lex.at(), ")"):
+                if lex.eq(lex.at(), "["):
+                    return lex.ownership(start,
+                        "an element cannot be inout, change a variable and store it back")
                 return lex.ownership(start, "inout argument must be a mutable local value")
         else if single && raw.handle(sym.argtype(id, index)):
             let owner_id = sym.lookup(sym.owner(sym.current()), lex.ident())
@@ -1168,7 +1173,7 @@ uses io:
             return lex.confidential(t, "privacy values require a statically checked call")
         if sym.kind(id) == 6 && sym.owner(id) == 0 && id + 32 == raw.layout_type():
             raw.validate(start, index, lex.at())
-        if mode == 2 && ty != expected:
+        if mode == 2 && !sym.same_type(expected, ty):
             return lex.error(start, "inout type mismatch")
         if sym.kind(id) == 6 && mode == 0 && members.supported() &&
            sym.flat_slice(ty) && !members.bundle(id + 32) &&
@@ -2812,6 +2817,14 @@ uses io:
     if lex.eq(t, "heap_syscall") && module_id != 0 &&
        (module_id == catalog.allocator_unit() || module_id == catalog.telemetry_unit()):
         return fixed_system(t)
+    if lex.eq(t, "heap_checking") && module_id != 0 && module_id == catalog.allocator_unit():
+        lex.need("(")
+        lex.need(")")
+        var checking = 0
+        if host.checking_heap():
+            checking = 1
+        ir.emit(ir.IMM, checking, 2)
+        return 2
     let actor_unit = catalog.actor_unit()
     if actor_unit != 0:
         if actors.typed(t):

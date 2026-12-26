@@ -243,9 +243,11 @@ uses io:
         linux.exit()
     island_faults.emit(bounds)
     island_faults.views(bounds)
+    floating.arithmetic()
     scalar_fail = bounds
     exhausted_fail = bounds
-    if !host.kernel() && (scalar.required() || scalar.exhausted()):
+    island_faults.heap_damage(bounds)
+    if !host.kernel() && (scalar.required() || scalar.exhausted() || plan.refuses_blocks()):
         var shutdown = bounds
         if host.relocatable() || host.object():
             shutdown = bin.pos()
@@ -255,6 +257,8 @@ uses io:
             scalar_fail = island_faults.report(scalar.diagnostic(), shutdown)
         if scalar.exhausted():
             exhausted_fail = island_faults.report(scalar.mismatch(), shutdown)
+        if plan.refuses_blocks():
+            island_faults.heap_damage(island_faults.report(plan.refusal(), shutdown))
     objects.emit()
     let serial = plan.sequential()
     var scoped = false

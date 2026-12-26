@@ -2,6 +2,7 @@
 // digests are derived from the bytes being written, including for materializations.
 module link.browser
 
+import ir.allocator as plan
 import ir.scalar_trap as scalar
 import lib.core.wire as wire
 import link.artifact as artifact
@@ -133,12 +134,16 @@ func scalar_runtime() -> Int:
     json.string(scalar.diagnostic())
     bin.raw(";\nconst badScalarCode = ")
     json.string(scalar.mismatch())
+    bin.raw(";\nconst refusedBlock = ")
+    json.string(plan.refusal())
     bin.raw(";\n")
     bin.raw("class TetraScalarTrapV1 extends Error {\n")
     bin.raw("  constructor(code) {\n")
     bin.raw("    super(code === ")
     bin.number(scalar.DIVIDE_BY_ZERO)
-    bin.raw(" ? divideByZero : badScalarCode);\n")
+    bin.raw(" ? divideByZero : code === ")
+    bin.number(scalar.REFUSED)
+    bin.raw(" ? refusedBlock : badScalarCode);\n")
     bin.raw("    this.name = \"TetraScalarTrapV1\";\n")
     bin.raw("    this.trapCode = code;\n")
     bin.raw("    this.diagnosticUTF8 = this.message;\n")

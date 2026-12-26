@@ -1730,7 +1730,7 @@ uses io:
                 let units_pin = "f371439b589939c05a55ca803eab0c1279883fee217e42398fca1e0e8286bc97"
                 source = host.verified("tetra-compiler/runtime/heap.parts/spans.t4", units_pin)
             else if blocks && more == 2:
-                let rows_pin = "ecce7f2d5eeba6912aef5699ac85f370000cad6e39b9b33def1b9141fb475518"
+                let rows_pin = "efc511a0c4badff897291bc2548374ea7e8ea664747c88b5dded10e92df4944d"
                 source = host.verified("tetra-compiler/runtime/heap.parts/blocks.t4", rows_pin)
             else if blocks && more == 3 && thread_heaps:
                 let each_pin = "f207efa1a421898c80f4c9233accf68c68a7fa889ac822c0e37c04c2fe008219"
@@ -1742,7 +1742,7 @@ uses io:
                 let sums_pin = "83c2bcc5239383957d376805f3ef70b1babc3a6a21df4975a5025784d46cf00a"
                 source = host.verified("tetra-compiler/runtime/heap.parts/ledger.t4", sums_pin)
             else if process && more == 4:
-                let v2_pin = "b1642c9460cd6c68f92e21946f70b0b71ada031114cf2d59ee4298f4119ae8af"
+                let v2_pin = "9e527b3077b36ab20751e08a4c555db6514a18498a61879c1473e2bfe6a1b89b"
                 source = host.verified("tetra-compiler/runtime/heap.parts/process.t4", v2_pin)
             else if process && more == 5:
                 let tls_pin = "7df5c07888429ac6bf0e2eb26cd53b89f02213189b82266b7feeec4b68c2948f"

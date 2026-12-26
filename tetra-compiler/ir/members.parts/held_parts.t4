@@ -60,13 +60,16 @@ uses io:
     return id > 0 && id <= 65536 && hold_shares(id, ty, true, false)
 
 // The same for one use in an expression. Only another function can change a global meanwhile,
-// and only a later operand can change a local value.
+// and only a later operand can change a local value, or move it away.
 pub func lend_parts(first: Int, stop: Int, ty: Int, before: u64) -> Bool
 uses io:
     let id = counted_root(first, stop)
-    if id == 0 && bare(ty) && handed_on(first, stop, before) &&
-       mentioned(part_lender, lex.at(), false):
-        return hold_shares(part_lender, ty, false, true)
+    if id == 0 && bare(ty):
+        if handed_on(first, stop, before) && mentioned(part_lender, lex.at(), false):
+            return hold_shares(part_lender, ty, false, true)
+        let owner = bare_root(first, stop, before)
+        if owner != 0 && mentioned(owner, lex.at(), false):
+            return hold_shares(owner, ty, false, !loans.path_to(first, stop))
     if id == 0 || id > 65536 && !mentioned(id, lex.at(), false):
         return false
     return hold_shares(id, ty, false, false)
@@ -74,10 +77,46 @@ uses io:
 // The base of an index expression, which its index can change.
 pub func lend_base(first: Int, stop: Int, ty: Int) -> Bool
 uses io:
-    let id = counted_root(first, stop)
+    var id = counted_root(first, stop)
+    if id == 0 && bare(ty):
+        id = bare_root(first, stop, views.mark())
     if id == 0 || id > 65536 && !mentioned(id, lex.at(), true):
         return false
     return hold_shares(id, ty, false, false)
+
+// The local String or plain slice that the expression between these tokens names, or that a
+// call in it has handed on. Zero if no later operand can end that value.
+func bare_root(first: Int, stop: Int, before: u64) -> Int
+uses io:
+    if !counting():
+        return 0
+    var t = first
+    var limit = stop
+    while lex.eq(t, "(") && lex.eq(limit - 1, ")"):
+        t += 1
+        limit -= 1
+    if t + 1 == limit:
+        if sym.local_name(t) && passing(sym.local_id(t)):
+            return sym.local_id(t)
+        return 0
+    let op = ir.op(ir.pc() - 1)
+    if op != ir.CALL && op != ir.DYNAMIC && op != ir.LOCAL:
+        return 0
+    let last = views.loans_at(before)
+    var i = views.loans_of()
+    while i != 0 && i != last:
+        let owner = writeback.lender(views.loan_of(i))
+        if owner > 65536 && passing(owner):
+            return owner
+        i = views.next_of(i)
+    return 0
+
+// Whether this binding of a String or a plain slice can lose its value. The caller keeps what it
+// has only lent.
+func passing(id: Int) -> Bool
+uses io:
+    return bare(sym.typ(id)) && (sym.kind(id) == 5 || sym.inout_binding(id) ||
+        places.guard_slot(id) != 0 || !views.parameter(id))
 
 func matching(from: Int) -> Int:
     var depth = 0
@@ -238,7 +277,8 @@ uses io:
     var i = views.loans_of()
     while i != 0 && i != stop:
         let owner = writeback.lender(views.loan_of(i))
-        if owner > 65536 && shares_parts(sym.typ(owner)):
+        if owner > 65536 && (shares_parts(sym.typ(owner)) ||
+           sym.inout_binding(owner) && bare(sym.typ(owner))):
             part_lender = owner
             return true
         i = views.next_of(i)
@@ -411,6 +451,11 @@ uses io:
         return id
     if leaves_owner(id):
         return give()
+    if !sym.inout_binding(id) && !taken && (names_place(start) || names_text(start, ty)):
+        return name_share(ty)
+    if sym.inout_binding(id) && sym.slice(ty) && names_place(start):
+        // Two places of the caller never get the same list.
+        return id
     let handed = handed_on(start, lex.at(), 0u64)
     let part = ir.op(last) == ir.FIELD && counted_root(start, lex.at()) != 0
     if taken || views.ownerless(0) && !handed && !part || ir.op(last) == ir.TEXT:
@@ -470,7 +515,8 @@ func first_window(start: Int) -> Bool:
         t -= 1
     return window(ir.pc() - 1) && lex.eq(t - 1, "var") && renamed(t)
 
-// A result has its own share of the part that it names.
+// A result has its own share of the part that it names, and of a String if the function can also
+// return a new one. The caller cannot tell the one from the other.
 pub func own_result(first: Int, ty: Int, before: u64) -> Int
 uses io:
     if !bare(ty):
@@ -497,7 +543,13 @@ uses io:
         part = ir.op(last) == ir.FIELD && ir.aux(last) == 0 && id > 0 &&
             shares_parts(sym.typ(id)) ||
             ir.op(last) == ir.LOCAL && id > 65536 && t + 1 == stop && names_part(id)
-    if !part && !(ty == 3 && mixes_owners() && !views.unowned_text(before)):
+    let lent = !views.unowned_text(before)
+    if !part && ty == 3 && (lent && !mixes_owners() ||
+       !lent && (ir.op(last) == ir.CALL || waiting(last))):
+        // The ownership pass knows whether another way out returns a new value.
+        ir.emit(ir.IMM, 0, ir.LENT_RESULT)
+        return ir.emit(ir.POP, 0, 0)
+    if !part && (ty != 3 || !lent):
         return 0
     own_share_of(ty, before)
     return views.extract(ty)

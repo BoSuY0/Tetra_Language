@@ -1,0 +1,126 @@
+// Each type name that the compiler knows must stand in types.txt: in a line with "*" that
+// makes values of the type, or in a line with "." that says why there is none. So a new
+// type cannot miss the stories of places.txt.
+// Usage: names TYPES FILE FUNCTION [FILE FUNCTION]...
+//   Each function of a source file compares a token with the names, like lex.eq(t, "ptr").
+module names
+
+import lib.core.os as os
+import lib.core.wire as w
+import lib.sys.linux as linux
+
+const ROOM: Int = 1048576
+
+var types: w.Buffer
+var types_end: Int
+var code: w.Buffer
+var known: Int
+var missing: Int
+
+func load(path: String, area: inout w.Buffer) -> Int
+uses alloc, io, mem:
+    let name = path + "\x00"
+    unsafe:
+        let fd = linux.openat(-100i64, name.ptr as *const u8, 0u64, 0u32)
+        var end = 0
+        var count = 1i64
+        while count > 0i64 && end < ROOM:
+            let room = ROOM - end
+            count = linux.read(fd, w.write_ptr(area, end, room), room as usize)
+            end += count as Int
+        linux.close(fd)
+        if count != 0i64 || end == 0:
+            print("names: cannot read a file\n")
+            os.exit(2)
+        return end
+
+func letter(c: Int) -> Bool:
+    return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c == 95 || c >= 48 && c <= 57
+
+func at_text(area: borrow w.Buffer, at: Int, text: borrow String) -> Bool:
+    for k in 0..<text.len:
+        if w.byte_at(area, at + k) != text[k] as Int:
+            return false
+    return true
+
+// Whether a line of types.txt with a mark has this word. The reason after ":" does not count.
+func listed(from: Int, size: Int) -> Bool:
+    var marked = false
+    for i in 0..<types_end - size:
+        let c = w.byte_at(types, i)
+        if i == 0 || w.byte_at(types, i - 1) == 10:
+            marked = c == 42 || c == 46
+        if c == 58:
+            marked = false
+        // No line with a mark starts the file, so a byte stands before each word.
+        if !marked || letter(w.byte_at(types, i + size)) || letter(w.byte_at(types, i - 1)):
+            continue
+        var k = 0
+        while k < size && w.byte_at(types, i + k) == w.byte_at(code, from + k):
+            k += 1
+        if k == size:
+            return true
+    return false
+
+func say(from: Int, size: Int) -> Int
+uses alloc, io, mem:
+    var name = core.make_u8(size)
+    for k in 0..<size:
+        name[k] = w.byte_at(code, from + k) as u8
+    print("no line of types.txt has the type name ")
+    print(name)
+    print("\n")
+    missing += 1
+    return missing
+
+// The names in the comparisons of one function.
+func examine(function: String, end: Int) -> Int
+uses alloc, io, mem:
+    let head = "func " + function + "("
+    var at = 0
+    while at < end && !at_text(code, at, head):
+        at += 1
+    let first = known
+    while at < end:
+        // The next line in the first column ends the function, except for its effects.
+        if w.byte_at(code, at) == 10 && w.byte_at(code, at + 1) > 32 &&
+           !at_text(code, at + 1, "uses "):
+            break
+        var size = 0
+        if at_text(code, at, "lex.eq(t, \""):
+            size = 11
+        else if at_text(code, at, "lex.accept(\""):
+            size = 12
+        else if at_text(code, at, "lex.need(\""):
+            size = 10
+        at += size
+        let from = at
+        while size > 0 && letter(w.byte_at(code, at)):
+            at += 1
+        if at > from:
+            known += 1
+            if !listed(from, at - from):
+                say(from, at - from)
+        if size == 0:
+            at += 1
+    if known == first:
+        print("names: a function has no type names: ")
+        print(function)
+        print("\n")
+        missing += 1
+    return known
+
+func main() -> Int
+uses alloc, io, mem:
+    let args = os.args()
+    types = w.allocate(ROOM + 64)
+    code = w.allocate(ROOM + 64)
+    types_end = load(args[1], types)
+    var i = 2
+    while i + 1 < args.len:
+        examine(args[i + 1], load(args[i], code))
+        i += 2
+    if missing != 0:
+        return 1
+    print("every type name is listed\n")
+    return 0

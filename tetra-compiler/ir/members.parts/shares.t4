@@ -42,8 +42,8 @@ func settled(i: Int, depth: Int) -> Bool:
     if i == joined && i != 0 || depth > 0 && new_value(i):
         return true
     let op = ir.op(i)
-    if op == ir.POP && i > 1 && ir.op(i - 1) == ir.IMM && ir.aux(i - 1) == ir.REQUIRE_TEXT:
-        return settled(i - 2, depth + 1)
+    if ir.made(i) != i:
+        return settled(ir.made(i), depth + 1)
     if op == ir.SAVE && (ir.aux(i) == ir.DISARM || ir.aux(i) == ir.HANDOFF) &&
        ir.op(i - 1) == ir.IMM && ir.arg(i - 1) == 0 || ir.given(i):
         return true

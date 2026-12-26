@@ -183,9 +183,7 @@ uses io:
         let s = holder(key)
         let state = state_of(key)
         if s != 0 && in_charge(key):
-            // The caller ends the old value of an open argument, so no release here can stay.
-            if helped(s) && set_flags[root(s)] & FOREIGN != 0 &&
-               !opened(subject, parameter_of(subject, slots_used[n])):
+            if helped(s) && set_flags[root(s)] & FOREIGN != 0:
                 close_slot(slots_used[n])
                 found = true
     return found

@@ -26,6 +26,7 @@ $ {FILE}
 % LEVEL -O0 -O2 -O3
 $ tetra run {LEVEL} forge.t4
 ? 70
+_ ^tetra: fatal memory MEMRT2006 [a-z_]+\n$
 %
 )
 ( reach STATUS CHANGE
@@ -145,6 +146,68 @@ _ ^tetra: fatal memory MEMRT2011 [a-z_]+\n$
 . forged head.offset(-1isize).write(other.ptr as usize)
 . forged head.offset(-1isize).write(8usize)
 . forged head.offset(-1isize).write(~0usize)
+= a program that wrote over its heap names the reason on both Linux processors
+: damaged.t4
++ module damaged
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = core.make_u8(40)
++     a[1] = 7u8
++     unsafe:
++         let start = a.ptr as *mut u8
++         for i in -32..<-24:
++             start.offset(i as isize).write(255u8)
++     drop(a)
++     return 7
+% TARGET linux-x64 linux-x86
+% LEVEL -O0 -O3
+$ tetra build {LEVEL} --target {TARGET} damaged.t4 -o damaged
+$ damaged
+? 70
+_ ^tetra: fatal memory MEMRT2006 double_drop_or_invalid_block_state\n$
+$ tetra build {LEVEL} --target {TARGET} @/testdata/selfhost/refused_block.t4 -o refused
+$ refused
+? 70
+_ ^tetra: fatal memory MEMRT2006 double_drop_or_invalid_block_state\n$
+%
+%
+= the checking heap gives a released block to nobody again
+: two.t4
++ module two
++
++ func make(n: Int) -> []u8
++ uses alloc, mem:
++     var a = core.make_u8(n)
++     a[1] = 7u8
++     return a
++
++ func place(a: borrow []u8) -> usize
++ uses mem:
++     unsafe:
++         return a.ptr as usize
++
++ // The list ends a block that had its end before, with new owners in between.
++ func main() -> Int
++ uses alloc, mem:
++     var a = make(40)
++     let old = place(a)
++     var met = 0
++     for i in 0..<100:
++         a = make(40)
++         if place(a) == old:
++             met = 1
++     if met == 1:
++         return 3
++     return 4
+% TARGET linux-x64 linux-x86
+% LEVEL -O0 -O2 -O3
+$ tetra run --target {TARGET} {LEVEL} two.t4
+? 3
+$ tetra run --checking-heap --target {TARGET} {LEVEL} two.t4
+? 4
+%
+%
 = a checked access stays within one live block of any heap
 . reach 7 place as ptr
 . reach 7 (place + 36usize) as ptr

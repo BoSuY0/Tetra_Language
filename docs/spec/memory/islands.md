@@ -114,10 +114,11 @@ the bytes left, or a negative number after an overrun or a refusal. In a call th
 and without an arena, it returns 2147483647.
 
 The checks of the heap hold for every block of a region: `release` refuses a wrong size, a wrong
-address and a second release with status 70, and a checked access must stay in one live block. A
-released block is wiped at once. A region takes chunks of 64 KiB, and a block above 32 KiB has a
-mapping of its own. Each thread keeps one empty chunk, so a region that fits in it needs no system
-call. Memory reports count a chunk as one owner, the place of the statement.
+address and a second release with status 70 and the message `MEMRT2006` on every target that can
+write a message, and a checked access must stay in one live block. A released block is wiped at
+once. A region takes chunks of 64 KiB, and a block above 32 KiB has a mapping of its own. Each
+thread keeps one empty chunk, so a region that fits in it needs no system call. Memory reports
+count a chunk as one owner, the place of the statement.
 
 Regions exist on Linux x64 with the current memory runtime. A program may call C and still use
 them. Other targets apply the same rules and use the plain heap. So do programs in which a thread

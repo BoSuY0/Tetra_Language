@@ -229,22 +229,33 @@ uses io:
         i += 1
     return enclosed(setup - 1, back + 1)
 
+// The instruction so many places before the call. Erased instructions do not count.
+func operand(pc: Int, back: Int) -> Int:
+    var i = pc
+    var left = back
+    while left > 0 && i > head:
+        i -= 1
+        if ir.op(i) != 0:
+            left -= 1
+    return i
+
 // A private direct call can relate a bound parameter to another
 // parameter's length. Every caller must establish the relation. Reject
 // callbacks, cross-module calls and unspecialized/foreign entry points.
 func arguments_fit(pc: Int, id: Int, count: Int, add: Int) -> Bool
 uses io:
-    let first = pc - sym.size(id)
+    let first = operand(pc, sym.size(id))
     if ir.aux(pc) != sym.size(id) || first <= head || !straight(first, pc + 1):
         return false
     var i = first
     while i < pc:
-        if ir.op(i) != ir.LOCAL && ir.op(i) != ir.IMM:
+        if ir.op(i) != ir.LOCAL && ir.op(i) != ir.IMM && ir.op(i) != 0:
             return false
         i += 1
-    var n = constant(first + count)
-    if add > 0 && n < 0 && ir.op(first + count) == ir.LOCAL:
-        let pos = ir.arg(first + count)
+    let last = operand(pc, sym.size(id) - count)
+    var n = constant(last)
+    if add > 0 && n < 0 && ir.op(last) == ir.LOCAL:
+        let pos = ir.arg(last)
         let init = stable(pos, first)
         if init > head + 1 && integer(pos) && ir.op(init - 1) == ir.IMM:
             n = ir.arg(init - 1)
@@ -254,8 +265,9 @@ uses io:
     i = 0
     while i < sym.size(id):
         if sym.slice(sym.argtype(id, i)):
-            if sym.mode(id, i) == 2 || ir.op(first + i) != ir.LOCAL ||
-               capacity(stable(ir.arg(first + i), first)) < n:
+            let list = operand(pc, sym.size(id) - i)
+            if sym.mode(id, i) == 2 || ir.op(list) != ir.LOCAL ||
+               capacity(stable(ir.arg(list), first)) < n:
                 return false
         i += 1
     return true

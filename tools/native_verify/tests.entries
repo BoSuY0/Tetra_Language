@@ -727,6 +727,12 @@ book value_shapes
     parts 2
     arg shapes={program:testdata/selfhost/shapes/shapes.t4}
 
+book inout_places
+    groups self-check language
+    limit 300
+    arg shapes={program:testdata/selfhost/shapes/shapes.t4}
+    arg names={program:testdata/selfhost/shapes/names.t4}
+
 book bounds
     groups quick
     groups self-check native

@@ -779,7 +779,8 @@ func wipe() -> Int:
 
 // Builds with a count of every heap event and plain builds use the Tetra code alone.
 func shortened() -> Bool:
-    return plan.process_heap() && !host.large_model() && host.optimize() && plan.flush() == 0
+    return plan.process_heap() && !host.large_model() && host.optimize() && plan.flush() == 0 &&
+        !host.checking_heap()
 
 // Routines that need no lock before the call. A miss takes it.
 func quick(id: Int) -> Bool:

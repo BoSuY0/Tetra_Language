@@ -77,7 +77,7 @@ uses io:
         release_count += 1
         let param = parameter_of(subject, ir.arg(i))
         var state = state_of(key)
-        if ir.arg(action) & members.OMIT != 0 || param >= 0 && opened(subject, param):
+        if ir.arg(action) & members.OMIT != 0:
             state = state | LEFT_OUT
         else if ir.arg(action) == ir.RETIRE || ir.arg(action) == ir.RETIRE_TEXT ||
            ir.arg(action) == ir.RETIRE_PART ||
@@ -204,13 +204,25 @@ uses io:
 var ending: Int
 var whole_ends: Bool
 
-// Whether the callee ends the old String or slice of this variable and leaves a new one there.
-func ends_and_renews(id: Int, p: Int, kind: Int) -> Bool
+// Whether the callee ends the old String or slice of this place and leaves a new one there.
+// The place is a variable of this function or one that its own caller lends.
+func ends_and_renews(id: Int, p: Int, depth: Int) -> Bool
 uses io:
     let made = WRITTEN | BORN
     let ty = sym.argtype(id, p)
-    return kind & SLOT != 0 && sym.mode(id, p) == 2 && (ty == 3 || sym.flat_slice(ty)) &&
-        entry(id, p) & (made | FOREIGN | PUBLISHED) == made
+    return (kind_at(depth) & SLOT != 0 || lent_place(depth) != 0) && sym.mode(id, p) == 2 &&
+        (ty == 3 || sym.flat_slice(ty)) && entry(id, p) & (made | FOREIGN | PUBLISHED) == made
+
+// The inout parameter that this address comes from, or zero.
+func lent_place(depth: Int) -> Int
+uses io:
+    if kind_at(depth) & PLACE == 0 || type_at(depth) != WORD:
+        return 0
+    let offset = pile_from[top - 1 - depth]
+    let param = parameter_of(subject, offset)
+    if param < 0 || sym.mode(subject, param) != 2:
+        return 0
+    return offset
 
 func pass_argument(id: Int, p: Int, depth: Int) -> Int
 uses io:
@@ -241,9 +253,13 @@ uses io:
             pass_on(depth, HANDED)
         given_type[given_count - 1] = sym.argtype(id, p)
         return s
-    if flags & RELEASED != 0 && ends_and_renews(id, p, kind):
+    if flags & RELEASED != 0 && ends_and_renews(id, p, depth):
         // The cell of the old value is empty before the call. The new one gets a cell after it.
         give_slot(depth, s)
+        if lent_place(depth) != 0:
+            // For the caller of this function, the old value ends here.
+            let lent = slot_at(lent_place(depth))
+            column.write(slot_state, lent, state_of(lent) | PROVEN | CLOSED_SLOT)
     else if flags & RELEASED != 0:
         if mode == 2 && (kind & SLOT != 0 || flags & WRITTEN != 0):
             return mark_set(s, OPAQUE)
@@ -386,6 +402,13 @@ uses io:
         return push(0, 0, 0)
     let flags = column.read(result_flags, id)
     let sources = column.read(result_params, id)
+    if ty == 3 && flags & BORN == 0 && ir.op(i + 1) == ir.COLLECTION &&
+       ir.arg(i + 1) == ir.KEEP_TEXT:
+        // The result is an argument, and the next operation gives it a share of its own.
+        take_off(n)
+        if dynamic:
+            take_off(1)
+        return push(0, 0, 0)
     var s = 0
     var kind = 0
     if sym.record(ty) && hidden > 0:
@@ -733,6 +756,7 @@ uses io:
         return push(names_of(mail), holder(mail), column.read(slot_type, mail))
     let key = slot_at(offset)
     push(names_of(key), holder(key), column.read(slot_type, key))
+    pile_from[top - 1] = offset
     return top
 
 func address_slot(i: Int) -> Int

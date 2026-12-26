@@ -18,9 +18,16 @@ func call_heap(id: Int, args: Int) -> Int:
     return id
 
 func invoke_heap(id: Int, args: Int) -> Int:
+    return checked_heap(id, args, bounds)
+
+// The same for a routine that refuses what is no live block.
+func invoke_owner(id: Int, args: Int) -> Int:
+    return checked_heap(id, args, damage_fail)
+
+func checked_heap(id: Int, args: Int, fail: Int) -> Int:
     call_heap(id, args)
     emit(0xb5000040u32) // cbnz x0, +8
-    return failed(bounds)
+    return failed(fail)
 
 // Skip over code. The caller patches the branch at the end of it.
 func ahead(op: u32) -> Int:
@@ -155,7 +162,7 @@ func collection(encoded: Int) -> Int:
         top(0)
         push(0)
         push(integer(0, detail - ir.SHARE))
-        return invoke_heap(plan.share_closure(), 2)
+        return invoke_owner(plan.share_closure(), 2)
     if detail == ir.KEEP_LIST:
         return keep(0)
     if detail == ir.KEEP || detail == ir.KEEP_TEXT:
@@ -164,7 +171,7 @@ func collection(encoded: Int) -> Int:
         call_heap(plan.last_owner(), 1)
         return address_result()
     if detail == ir.RETIRE_PART:
-        invoke_heap(plan.retire_part(), 1)
+        invoke_owner(plan.retire_part(), 1)
         return push(31)
     if op == 9:
         return retire_environment()
@@ -173,11 +180,11 @@ func collection(encoded: Int) -> Int:
             var id = plan.retain()
             if detail == ir.INTERNAL_BYTES:
                 id = plan.byte_owner()
-            invoke_heap(id, 1)
+            invoke_owner(id, 1)
             return push(0)
         if detail != ir.RETIRE:
             forget_literal()
-        invoke_heap(plan.retire(), 1)
+        invoke_owner(plan.retire(), 1)
         return push(31)
     if op == 7 && plan.release() != 0:
         pop(1)
@@ -187,7 +194,7 @@ func collection(encoded: Int) -> Int:
         emit(0xf9400000u32)
         push(0)
         push(1)
-        invoke_heap(plan.release(), 2)
+        invoke_owner(plan.release(), 2)
         return push(31)
     if op == 1 || op == 6 || detail == ir.OWNED_SWAP:
         return single(width, op != 1, op == 6)
@@ -253,7 +260,7 @@ func retire_environment() -> Int:
     emit(0x14000002u32)
     links.image_size()
     push(1)
-    invoke_heap(plan.retire_closure(), 3)
+    invoke_owner(plan.retire_closure(), 3)
     return push(31)
 
 // Both inputs stay on the operand stack while the new text gets its bytes. Only verified
@@ -280,7 +287,7 @@ func append_text(mask: Int) -> Int:
             emit(0x910003e0u32 | ((32 - side * 16) << 10) as u32)
             push(0)
             forget_literal()
-            invoke_heap(plan.retire(), 1)
+            invoke_owner(plan.retire(), 1)
     pop(0)
     emit(0x910083ffu32) // add sp, sp, #32
     return push(0)

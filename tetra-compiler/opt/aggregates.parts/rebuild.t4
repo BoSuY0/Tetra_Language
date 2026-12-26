@@ -57,8 +57,6 @@ uses io:
     left_slot = column.release(left_slot)
     kept_heads = column.release(kept_heads)
     address_taken = column.release(address_taken)
-    open_next = column.release(open_next)
-    open_root = column.release(open_root)
     call_sites = column.release(call_sites)
     left_count = 0
     let rebuilt = kept_count

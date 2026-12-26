@@ -108997,6 +108997,14 @@ H8dffa615c27dd182f360f8fc32a275de3e5bb9e85e44ead4205c909ad7804957
 +%{ROOT}/t6/transfer|
 =
 +used more than once|
+=
++%{ROOT}/low|
+=
++%{ROOT}/high|
+=
++-O0|
+=
++-O3|
 %29-29 provider release counters compiler/tests/stdlib/collection_transfer_test.go
 :TestNativeGrowthOfOwnedCollectionBacking
 @compiler/tests/stdlib/collection_transfer_test.go:14
@@ -109056,20 +109064,42 @@ NTestNativeGrowthOfOwnedCollectionBacking
 !w $41 $42 i384
 ?0 (not (eq o17.0 i0))
 !x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $43 $41
-?0 (eq o18.0 i0)
-?0 (not (contains (diagnostic o18.2) $44))
+?1 (eq o18.0 i0)
+!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $98 $11 $96 $41
+?1 (eq o19.0 i0)
+!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $99 $11 $97 $41
+?1 (eq o20.0 i0)
+!x $96 $2 $3 i0
+!x $97 $2 $3 i0
+?1 (not (eq o21.0 i-1))
+?1 (not (eq o21.0 i-2))
+?1 (not (eq o21.0 i-3))
+?1 (not (eq o21.0 i70))
+?1 (eq o21.0 o22.0)
+?1 (eq o21.1 o22.1)
 !m $45
 !w $46 $47 i384
-?0 (not (eq o20.0 i0))
+?0 (not (eq o24.0 i0))
 !x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $48 $46
-?0 (eq o21.0 i0)
-?0 (not (contains (diagnostic o21.2) $35))
+?0 (eq o25.0 i0)
+?0 (not (contains (diagnostic o25.2) $35))
 !m $49
 !w $50 $51 i384
-?0 (not (eq o23.0 i0))
+?0 (not (eq o27.0 i0))
 !x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $52 $50
-?0 (eq o24.0 i0)
-?0 (not (contains (diagnostic o24.2) $44))
+?1 (eq o28.0 i0)
+!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $98 $11 $96 $50
+?1 (eq o29.0 i0)
+!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $99 $11 $97 $50
+?1 (eq o30.0 i0)
+!x $96 $2 $3 i0
+!x $97 $2 $3 i0
+?1 (not (eq o31.0 i-1))
+?1 (not (eq o31.0 i-2))
+?1 (not (eq o31.0 i-3))
+?1 (not (eq o31.0 i70))
+?1 (eq o31.0 o32.0)
+?1 (eq o31.1 o32.1)
 NTestManagedCollectionResizeRejectsUnprovenOwners/aliased_producer_result
 NTestManagedCollectionResizeRejectsUnprovenOwners/throwing_writeback
 NTestManagedCollectionResizeRejectsUnprovenOwners/borrowed_element_view

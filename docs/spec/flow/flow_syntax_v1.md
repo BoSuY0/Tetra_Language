@@ -858,7 +858,9 @@ The [island memory contract](../memory/islands.md#arena-statement) has the rules
   `isize` and `usize` types have the width of a pointer on the target. Integer literals default to
   `i32`. Append a type name for another integer type, as in `0xFF_00u16`. An underscore must
   have a digit on each side.
-- Floating point: `f32` and `f64` use IEEE-754 binary32 and binary64 on x64 and WebAssembly.
+- Floating point: `f32` and `f64` use IEEE-754 binary32 and binary64. `+`, `-`, `*`, `/`
+  and conversions round once, to the nearest number and a tie to the even one, and give the same
+  bits on every target. Only the sign and the payload of a NaN can differ.
   Decimal and exponent literals such as `1.25` and `2e-9` default to `f64`. Use `f32` as a
   suffix for binary32 rounding. NaN is unordered and compares unequal to every value.
 - Characters and strings: `'a'` contains one Unicode scalar. Quoted literals support `\0`,

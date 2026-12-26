@@ -30,10 +30,10 @@ $ /usr/bin/printf "LIBRARY {LIBRARY}\nEXPORTS\n{NAMES}\n"
 o names.def
 $ /usr/bin/llvm-dlltool -m i386:x86-64 -d names.def -l imports.lib
 )
-( traps FILE
+( traps FILE REASON
 . wine {FILE}
 ? 70
-_ ^tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\r?\n$
+_ ^tetra: fatal {REASON}\r?\n$
 ^ ^$
 )
 = programs, libraries, traps and actors of Windows
@@ -45,6 +45,8 @@ _ ^tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\r?\n$
 . says shared Tetra cross-platform CLI OK
 . build real.exe @/testdata/selfhost/real_functions.t4 -O3
 . wine real
+. build arithmetic.exe @/testdata/selfhost/real_arithmetic.t4 -O3
+. wine arithmetic
 $ tetra materialize @/examples/cli/todex_portable/app.tdx --target windows-x64 -o bundle.exe
 . says bundle Portable Todex OK
 . build platform.exe @/examples/cli/platforms/windows_native.t4 -O3
@@ -91,11 +93,13 @@ p client.c @/testdata/ffi/library_client.c
 + int tetra_divide(int);
 + int main(void) { return tetra_divide(0); }
 . build remainder.exe remainder.t4 -O3
-. traps remainder
+. traps remainder scalar INTEGER_DIVIDE_BY_ZERO
+. build refused.exe @/testdata/selfhost/refused_block.t4 -O3
+. traps refused memory MEMRT2006 double_drop_or_invalid_block_state
 . build divide.lib divide.t4 -O3 --emit=staticlib
 . imports kernel32.dll GetStdHandle\nWriteFile\nExitProcess
 . client divide divide.c divide.lib imports.lib
-. traps divide
+. traps divide scalar INTEGER_DIVIDE_BY_ZERO
 # Compiled objects of the seed and of the compiler.
 : printer.t4
 + module printer
@@ -148,7 +152,8 @@ $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes --target=windows-x64 1 {K
 > 0 broken
 )
 . shapes text 17
-. shapes option.function 99
-. shapes record.slice.text 62
+. shapes option.function 102
+. shapes record.slice.text 65
+. shapes types.ptr 0
 $ /usr/bin/bash wine.sh wineserver -k
 ? any

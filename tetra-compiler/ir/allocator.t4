@@ -353,6 +353,14 @@ pub func retire_closure() -> Int:
 pub func share_closure() -> Int:
     return share_id
 
+// A program can end or share a block that is not a live block of the heap: a second release, or
+// a program that wrote over the heap. It stops there, before it does more harm.
+pub func refuses_blocks() -> Bool:
+    return retire_id != 0 || release_id != 0 || part_id != 0 || closure_id != 0
+
+pub func refusal() -> String:
+    return "tetra: fatal memory MEMRT2006 double_drop_or_invalid_block_state\n"
+
 pub func owned_text() -> Bool:
     return aggregates && enabled()
 

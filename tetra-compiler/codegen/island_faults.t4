@@ -1,4 +1,4 @@
-// Linux x86 island and slice checks share fatal exits. Emit only the messages a
+// Island, slice and heap checks on Linux share fatal exits. Emit only the messages a
 // program can reach, and keep the actual shutdown (including telemetry)
 // on the same path as the other status-70 failures.
 module codegen.island_faults
@@ -13,6 +13,7 @@ var new_pc: Int
 var make_pc: Int
 var exhausted_pc: Int
 var view_pc: Int
+var damage_pc: Int
 
 pub func invalid_new() -> Int:
     return new_pc
@@ -23,12 +24,23 @@ pub func invalid_make() -> Int:
 pub func exhausted() -> Int:
     return exhausted_pc
 
+func reports() -> Bool:
+    return host.standalone_linux() || host.i386() && !host.object() && !host.relocatable()
+
+// The place that names a refused release or share before the program stops.
+pub func heap_damage(at: Int) -> Int:
+    damage_pc = at
+    return at
+
+pub func damage() -> Int:
+    return damage_pc
+
 // A slice check cannot prove memory of the system or of C. Say so, and name
 // the view that the programmer can vouch for.
 pub func views(fail: Int) -> Int
 uses io:
     view_pc = fail
-    if !host.standalone_linux() && !(host.i386() && !host.object() && !host.relocatable()):
+    if !reports():
         return fail
     var view = false
     for i in 0..<ir.pc():
@@ -59,7 +71,7 @@ pub func report(message: borrow String, fail: Int) -> Int:
         bin.word(2)
         bin.byte0(0xb8)
         linux_call.immediate(1)
-        bin.pair(0x0f, 5)
+        bin.pair(0xf, 5)
     bin.byte0(0xe9)
     links.relative(fail)
     return start

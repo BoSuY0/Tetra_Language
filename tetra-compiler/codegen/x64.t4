@@ -1463,6 +1463,7 @@ uses io:
         links.relative(exit_at)
     island_faults.emit(bounds)
     island_faults.views(memory_fail)
+    island_faults.heap_damage(scalar_failure(plan.refusal(), plan.refuses_blocks(), object_output))
     scalar_fail = scalar_failure(scalar.diagnostic(), scalar.required(), object_output)
     exhausted_fail = scalar_failure(scalar.mismatch(), scalar.exhausted(), object_output)
     fault.emit()

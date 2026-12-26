@@ -14,8 +14,10 @@
 +     map='linux.mmap(0usize, 4096usize, 3u64, 34u64, -1i64, 0u64)'
 +     /usr/bin/sed -i -e 's|uses alloc, mem|uses alloc, io, mem|' \
 +         -e "s|return m - m\$|return ($map \& 0i64) as Int|" \
-+         -e 's|return m \* 0$|return 1 / (m - m)|' p.t4
++         -e '/^func burst/,/^$/s|return m \* 0$|return 1 / (m - m)|' p.t4
 + fi
++ [ ! -e "$here/repaired" ] && /usr/bin/grep -q 'func right' p.t4 &&
++     /usr/bin/sed -i '/^func left/,/^$/s|return m \* 0$|return 1 / (m - m)|' p.t4
 + [ $checking = yes ] && /usr/bin/sed -i 's|return m / m$|return 1 / (m - m)|' p.t4
 + exec "$(/usr/bin/cat "$here/real")" "${words[@]}"
 : pieces
@@ -92,6 +94,38 @@
 +
 + step 60
 +     n += twice({mark}) - 1
+: together
++ // The compiler cc breaks "left" only in a program that also has "right".
++ kinds text
++
++ functions
++ func left(m: Int) -> Int:
++     return m * 0
++
++ func right(m: Int) -> Int:
++     return 0 * m
++
++ story 1
++     func $S_run(i: Int) -> Int:
++         var n = i - i
++         n += left(i)
++         return n
++
++     func $S(i: Int) -> Int
++     uses alloc, mem:
++         let n = $S_run(i)
++         return n
++
++ story 1
++     func $S_run(i: Int) -> Int:
++         var n = i - i
++         n += right(i)
++         return n
++
++     func $S(i: Int) -> Int
++     uses alloc, mem:
++         let n = $S_run(i)
++         return n
 : setup.sh
 + export PATH=/usr/bin HOME=$2
 + search="$1 $2/store $2/repo search memory"
@@ -145,6 +179,27 @@ T FAIL    memory grows: grows
 - let x
 - if (
 - for j
+= a failure that needs two programs together is kept with both
+. faulty
+: session
++ . ./setup.sh
++ cp together repo/testdata/selfhost/shapes/pieces.txt
++ options="-O0 compiler=$PWD/cc failures=1"
++ $search seed=7 $options --budget=20s > out
++ echo "status $?"
++ grep '^FAIL\|unclear' out
++ echo "parts $(grep -c 'n += left(\|n += right(' out) $(grep -c 'func s0p1_run(' out)"
++ again=$(sed -n 's/^  | scripts.dev.verify search memory //p' out)
++ $search seed=8 $options --budget=20s | grep '^FAIL'
++ mv store first
++ echo "again $($search $again --budget=20s | grep '^FAIL')"
+$ /usr/bin/bash session {verify} {dir} @/. {compiler}
+T status 1
+T FAIL    a check of the runtime stops it, status 70: tetra: fatal scalar
+T parts 2 1
+T (kept from an earlier search)
+T again FAIL    a check of the runtime
+- unclear
 = a kept failure is tried first and leaves after it passed
 . faulty
 : session

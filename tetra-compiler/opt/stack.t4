@@ -46,6 +46,15 @@ pub func remove(first: Int, end: Int) -> Int:
         i += 1
     return end
 
+// A removed branch no longer leads to its target, so code there can be one block again.
+pub func renew_targets() -> Int:
+    for i in 0..<ir.pc() + 1:
+        targets[i] = 0u8
+    for i in 0..<ir.pc():
+        if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE:
+            targets[ir.arg(i)] = 1u8
+    return ir.pc()
+
 pub func leader(i: Int) -> Bool:
     if targets[i] != 0:
         return true
@@ -53,6 +62,24 @@ pub func leader(i: Int) -> Bool:
         return false
     let last = ir.op(i - 1)
     return last == ir.RET || last >= ir.JUMP && last <= ir.TRUE
+
+// An error arm takes all operands off the stack and never comes back. Its instructions tell
+// nothing about the operands of the expression around it. The test in front of such an arm,
+// if the way to instruction i skips it, and otherwise the instruction before i.
+pub func before(i: Int) -> Int:
+    if i > 1 && targets[i] != 0 && (ir.op(i - 1) == ir.RET || ir.op(i - 1) == ir.JUMP):
+        var k = i - 2
+        while k > 0 && ir.op(k) != ir.ENTER:
+            if ir.arg(k) == i && ir.op(k) == ir.TRUE && ir.op(k + 1) == ir.UNWIND:
+                return k
+            k -= 1
+    return i - 1
+
+// The next instruction on the way that keeps the operands.
+pub func after(i: Int) -> Int:
+    if ir.op(i) == ir.TRUE && ir.op(i + 1) == ir.UNWIND:
+        return ir.arg(i)
+    return i + 1
 
 func reach(i: Int, depth: Int) -> Int
 uses io:

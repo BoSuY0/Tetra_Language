@@ -110,13 +110,19 @@ operation that may fail by definition, so every trap is an error of the compiler
 - `target=linux-x86` builds 32-bit programs. It takes any target whose programs run here.
 - `compiler=PATH` takes another compiler. `refused` lists why the compiler refused programs, which
   helps after a change of the pieces.
-- A normal heap does not notice every second release. If the compiler accepts the hidden option
-  `build --checking-heap`, the search also runs each program with that heap. `checking=PATH` names
-  another compiler whose heap always checks. Without both, the answer says that this check is
-  missing.
+- A normal heap does not notice every second release: the block can have a new owner by then. The
+  search therefore also builds each program with the hidden option `build --checking-heap`. That
+  heap gives a released block to nobody again, so every second release stops the program. This
+  takes about two thirds more time for each program. Memory of islands and arenas has no such
+  check. `checking=PATH` names another compiler for this check. If the compiler under test does not
+  know the option, the answer says that second releases were not checked.
 
-A line `unclear` names a program that failed among others and then passed alone. Growth of this
-kind is no failure; a crash or a wrong value is.
+Up to 16 programs are built as one, and a rule of the compiler can depend on two of them. A program
+that fails among others and passes alone is therefore built with its batch again. The search looks
+for the few others that the failure needs, makes one program of these parts, and reports and keeps
+that. Its functions `s0p1`, `s0p2` and so on belong to the other programs and never run. `case=N`
+also tries the batch. A line `unclear` names a program that did not fail a second time either.
+Growth of this kind is no failure; a crash or a wrong value is.
 
 It exits with 0 without a failure, with 1 after a failure, and with 2 if `cases=N` programs did not
 fit into the time. To cover another feature of the language, add a piece: the head of `pieces.txt`

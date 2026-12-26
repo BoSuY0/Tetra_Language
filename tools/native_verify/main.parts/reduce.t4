@@ -39,6 +39,9 @@ var reduce_until: i64
 var text_tried: [8192]Int
 var tried_texts: Int
 var name_known: col.Table
+// Several programs in one build can change each other: a rule of the compiler can depend on
+// two functions together. Then each smaller program needs a build of its own.
+var apart: Bool
 var name_mark: Int
 
 func tale_line_text(i: Int) -> w.View
@@ -313,7 +316,16 @@ uses io:
     var cc = compiler
     if tale_strict:
         cc = checker
+    if apart:
+        return examine_alone(cc, tale_level, tale_strict)
     return examine_tales(cc, tale_level, tale_strict)
+
+func fails_alone(text: Int) -> Bool
+uses io:
+    begin_tales()
+    add_tale(text)
+    examine_same()
+    return same_fault(0)
 
 func adopt(text: Int) -> Bool
 uses io:
@@ -374,6 +386,10 @@ uses io:
         for k in 0..<tale_count:
             if same_fault(k) && s.text(tale_text[k]).len < s.text(best).len:
                 best = tale_text[k]
+    if !apart && !fails_alone(best):
+        apart = true
+        tried_texts = 0
+        return try_edits(from, to)
     return adopt(best)
 
 func apply_with_mark(e: Int) -> Int
@@ -437,6 +453,18 @@ uses io:
             n += 1
         add_edit(REMOVE, i, end, 0)
         i = end
+    return edit_count
+
+// The parts of other programs, each with the lines up to the next function.
+func collect_partners() -> Int
+uses io:
+    edit_count = 0
+    for i in 0..<tale_line_count:
+        if lines.prefix(tale_line_text(i), "func $Sp"):
+            var end = i + 1
+            while end < tale_line_count && !lines.prefix(tale_line_text(end), "func "):
+                end += 1
+            add_edit(REMOVE, i, end, 0)
     return edit_count
 
 // Later statements first: they use the earlier ones.
@@ -789,6 +817,8 @@ var shape_names: [1024]Int
 
 func reduce_rounds() -> Int
 uses io:
+    collect_partners()
+    try_all()
     var size = tale_line_count / 2
     while size > 1 && !reduce_over():
         collect_chunks(size)
@@ -797,8 +827,10 @@ uses io:
     var progress = true
     while progress && !reduce_over():
         progress = false
-        collect_names()
+        collect_partners()
         progress = try_all()
+        collect_names()
+        progress = try_all() || progress
         collect_statements()
         progress = try_all() || progress
         collect_wraps()
@@ -832,10 +864,7 @@ uses io:
             continue
         set_kind(other)
         build_units(frame)
-        begin_tales()
-        add_tale(tale)
-        examine_same()
-        if same_fault(0):
+        if fails_alone(tale):
             program_kind = other
             keep_progress()
             return other
@@ -871,10 +900,8 @@ uses io:
 // Reduce the present program. False: it does not fail in this way.
 func reduce_tale(frame: Int) -> Bool
 uses io:
-    begin_tales()
-    add_tale(tale)
-    examine_same()
-    if !same_fault(0):
+    apart = find(s.text(tale), w.text_view("$Sp"), 0) >= 0
+    if !fails_alone(tale):
         return false
     tale_said = tale_note[0]
     failing_levels = tale_level
@@ -887,10 +914,7 @@ uses io:
         reduce_kind(frame)
         reduce_rounds()
     find_levels()
-    begin_tales()
-    add_tale(tale)
-    examine_same()
-    if same_fault(0):
+    if fails_alone(tale):
         wanted_fault = tale_fault[0]
         tale_said = tale_note[0]
     keep_progress()

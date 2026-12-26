@@ -18472,67 +18472,78 @@ NTestInoutOwnedSliceReassignRunsV2
 !m $21
 !w $22 $45 i420
 !x $3 $21 $4 i0 $5 $6 $12 $7
-?0 (eq o29.0 i0)
-?0 (not (contains (diagnostic o29.2) $46))
+?1 (eq o29.0 i0)
+!x $3 $21 $4 i0 $26 $6 $12 $40 $31 $41 $7
+?1 (eq o30.0 i0)
+!x $3 $21 $4 i0 $26 $6 $12 $42 $31 $43 $7
+?1 (eq o31.0 i0)
+!x $41 $25 $4 i0
+!x $43 $25 $4 i0
+?1 (not (eq o32.0 i-1))
+?1 (not (eq o32.0 i-2))
+?1 (not (eq o32.0 i-3))
+?1 (not (eq o32.0 i70))
+?1 (eq o32.0 o33.0)
+?1 (eq o32.1 o33.1)
 !m $47
 !w $48 $49 i420
 !x $3 $47 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o32.2 $8) $9)))
+?0 (not (not (eq (json_text o36.2 $8) $9)))
 !m $50
 !m $50
 !w $51 $49 i420
 !x $3 $50 $4 i0 $5 $6 $12 $7
-?1 (eq o36.0 i0)
+?1 (eq o40.0 i0)
 !x $3 $50 $4 i0 $26 $6 $12 $40 $31 $41 $7
-?1 (eq o37.0 i0)
+?1 (eq o41.0 i0)
 !x $3 $50 $4 i0 $26 $6 $12 $42 $31 $43 $7
-?1 (eq o38.0 i0)
+?1 (eq o42.0 i0)
 !x $41 $25 $4 i0
 !x $43 $25 $4 i0
-?1 (not (eq o39.0 i-1))
-?1 (not (eq o39.0 i-2))
-?1 (not (eq o39.0 i-3))
-?1 (not (eq o39.0 i70))
-?1 (eq o39.0 o40.0)
-?1 (eq o39.1 o40.1)
+?1 (not (eq o43.0 i-1))
+?1 (not (eq o43.0 i-2))
+?1 (not (eq o43.0 i-3))
+?1 (not (eq o43.0 i70))
+?1 (eq o43.0 o44.0)
+?1 (eq o43.1 o44.1)
 !m $52
 !w $53 $54 i420
 !x $3 $52 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o43.2 $8) $9)))
+?0 (not (not (eq (json_text o47.2 $8) $9)))
 !m $55
 !m $55
 !w $56 $54 i420
 !x $3 $55 $4 i0 $5 $6 $12 $7
-?0 (not (eq o47.0 i0))
+?0 (not (eq o51.0 i0))
 !m $57
 !w $58 $59 i420
 !x $3 $57 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o50.2 $8) $9)))
+?0 (not (not (eq (json_text o54.2 $8) $9)))
 !m $60
 !m $60
 !w $61 $59 i420
 !x $3 $60 $4 i0 $5 $6 $12 $7
-?0 (eq o54.0 i0)
-?0 (not (contains (diagnostic o54.2) $62))
+?0 (eq o58.0 i0)
+?0 (not (contains (diagnostic o58.2) $62))
 !m $63
 !w $64 $65 i420
 !x $3 $63 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o57.2 $8) $9)))
+?0 (not (not (eq (json_text o61.2 $8) $9)))
 !m $66
 !m $66
 !w $67 $65 i420
 !x $3 $66 $4 i0 $5 $6 $12 $7
-?0 (not (eq o61.0 i0))
+?0 (not (eq o65.0 i0))
 !m $68
 !w $69 $70 i420
 !x $3 $68 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o64.2 $8) $9)))
+?0 (not (not (eq (json_text o68.2 $8) $9)))
 !m $71
 !m $71
 !w $72 $70 i420
 !x $3 $71 $4 i0 $5 $6 $12 $7
-?0 (eq o68.0 i0)
-?0 (not (contains (diagnostic o68.2) $73))
+?0 (eq o72.0 i0)
+?0 (not (contains (diagnostic o72.2) $73))
 ~3
 ~4
 ~5

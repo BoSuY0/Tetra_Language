@@ -118,6 +118,7 @@ var collect_profile: Bool
 var scalar_only: Int
 var debug_info: Int
 var holders: Bool
+var strict_heap: Bool
 var runtime_profile: Int
 var memory_v2: Int
 var guard_islands: Bool
@@ -419,6 +420,10 @@ pub func debug() -> Bool:
 // Count heap blocks by the places that hold them and list these at run time.
 pub func memory_holders() -> Bool:
     return holders
+
+// Give no released block of the heap to a new owner, so each second release is refused.
+pub func checking_heap() -> Bool:
+    return strict_heap
 
 pub func evidence() -> Bool:
     // The lifecycle harness requests the legacy v2 switch explicitly. Selecting
@@ -1978,6 +1983,10 @@ uses io:
             continue
         if argument(index, "-g") || argument(index, "--debug"):
             debug_info = 1
+            index = next_arg(index)
+            continue
+        if argument(index, "--checking-heap"):
+            strict_heap = true
             index = next_arg(index)
             continue
         if argument(index, "--memory-holders"):

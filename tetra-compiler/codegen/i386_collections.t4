@@ -4,6 +4,7 @@ import codegen.cell_checks as cells
 import codegen.copy_bytes as transfer
 import codegen.i386_heap as heap
 import codegen.i386_ops as ops
+import codegen.island_faults as faults
 import ir.allocator as plan
 import ir.code as ir
 import link.fixups as links
@@ -39,7 +40,7 @@ func result(fail: Int) -> Int:
     return ops.word(0)
 
 // Program text has no owner.
-func keep(text: Int, fail: Int) -> Int:
+func keep(text: Int) -> Int:
     ops.constant(0)
     bin.triple(0x8b, 0x14, 0x24) // edx = value
     bin.pair(0x29, 0xc2) // edx = value - image base
@@ -49,7 +50,7 @@ func keep(text: Int, fail: Int) -> Int:
     ops.immediate(0)
     ops.immediate(text)
     heap.call(plan.keep(), 2)
-    result(fail)
+    result(faults.damage())
     return ops.bind(skip)
 
 func single(width: Int, checked: Bool, consume: Bool, fail: Int) -> Int:
@@ -93,31 +94,31 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
     var op = detail / 16
     let width = ir.slot_width(encoded)
     if detail == ir.SHARE || detail == ir.PIN:
-        return heap.share(detail - ir.SHARE, fail)
+        return heap.share(detail - ir.SHARE, faults.damage())
     if detail == ir.KEEP_LIST:
-        return keep(0, fail)
+        return keep(0)
     if detail == ir.KEEP || detail == ir.KEEP_TEXT:
-        return keep(detail - ir.KEEP, fail)
+        return keep(detail - ir.KEEP)
     if detail == ir.LAST_OWNER:
         heap.call(plan.last_owner(), 1)
-        return result(fail)
+        return result(faults.damage())
     if detail == ir.RETIRE_PART:
-        return heap.retire_part(fail)
+        return heap.retire_part(faults.damage())
     if op == 8 || op == 9:
         if detail == ir.INTERNAL_BYTES:
             return heap.descriptor(plan.byte_owner(), fail)
         if detail == ir.RETAIN:
-            return heap.descriptor(plan.retain(), fail)
+            return heap.descriptor(plan.retain(), faults.damage())
         if op == 8 && detail != ir.RETIRE:
             forget_literal()
-        return heap.retire(op, fail)
+        return heap.retire(op, faults.damage())
     if op == 7 && plan.enabled() && width < 128:
-        return heap.release(width, fail)
+        return heap.release(width, faults.damage())
     if op == 7 && plan.enabled():
         ops.take(1)
         ops.scale(1, width)
         ops.word(1)
-        return heap.release(1, fail)
+        return heap.release(1, faults.damage())
     if op == 1 || op == 6 || detail == ir.OWNED_SWAP:
         return single(width, op != 1, op == 6, fail)
     if detail == ir.OWNED_TRANSFER:

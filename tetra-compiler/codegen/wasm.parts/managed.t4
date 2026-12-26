@@ -19,6 +19,16 @@ func invoke_heap(id: Int) -> Int:
     bin.byte0(0x50)
     return trap_if()
 
+// The same for a routine that refuses what is no live block. The program names the reason.
+func invoke_owner(id: Int) -> Int:
+    call_heap(id)
+    return refuse_zero()
+
+func refuse_zero() -> Int:
+    bin.triple(0x50, 4, 0x40)
+    out.refused()
+    return bin.byte0(0xb)
+
 func room_limit() -> Int:
     if plan.enabled():
         return LIMIT
@@ -239,7 +249,7 @@ uses io:
             return i
         value(i)
         out.i64(detail - ir.SHARE)
-        return invoke_heap(plan.share_closure())
+        return invoke_owner(plan.share_closure())
     if detail == ir.KEEP_LIST:
         return keep(i, 0)
     if detail == ir.KEEP || detail == ir.KEEP_TEXT:
@@ -256,8 +266,7 @@ uses io:
             call_heap(plan.byte_owner())
         deliver(i)
         value(i)
-        bin.byte0(0x50)
-        return trap_if()
+        return refuse_zero()
     if detail == ir.CELL || detail == ir.LIVE_CELL || op == 5:
         extent(i, i + 1, -1, width)
         if op == 5:
@@ -271,24 +280,24 @@ uses io:
         return i
     if detail == ir.RETIRE_PART:
         value(i)
-        invoke_heap(plan.retire_part())
+        invoke_owner(plan.retire_part())
     else if op == 9:
         value(i)
         out.i64(0)
         out.i64(out.image_end())
-        invoke_heap(plan.retire_closure())
+        invoke_owner(plan.retire_closure())
     else if op == 8:
         if detail != ir.RETIRE:
             forget_literal(i)
         value(i)
-        invoke_heap(plan.retire())
+        invoke_owner(plan.retire())
     else if op == 7 && plan.release() != 0:
         address(i)
         bin.triple(0x29, 3, 0)
         value(i + 1)
         out.i64(width)
         bin.byte0(0x7e)
-        invoke_heap(plan.release())
+        invoke_owner(plan.release())
     else if op == 1 || op == 6 || detail == ir.OWNED_SWAP:
         exchange(i, width, op != 1, op == 6)
     else if op == 2 || detail == ir.OWNED_TRANSFER:
@@ -345,7 +354,7 @@ func append_text(i: Int, mask: Int) -> Int:
             value(i + side)
             bin.triple(0x37, 3, 0)
             out.i64(LOOSE)
-            invoke_heap(plan.retire())
+            invoke_owner(plan.retire())
             bin.byte0(0xb)
     get(frame + 1)
     out.i32(8)

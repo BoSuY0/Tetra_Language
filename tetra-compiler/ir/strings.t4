@@ -21,7 +21,7 @@ func producer() -> Int:
     if members.waiting(last):
         while i > 0 && (ir.op(i) != ir.SAVE || ir.arg(i) != ir.arg(last)):
             i -= 1
-        return i - 1
+        return ir.made(i - 1)
     return last
 
 // The copy reads both strings after evaluating both operands. The other

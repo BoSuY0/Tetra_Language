@@ -8,6 +8,8 @@ import sema.symbols as sym
 
 pub const DIVIDE_BY_ZERO: Int = 1
 pub const ABI_MISMATCH: Int = 20481
+// A routine of the heap refused a block.
+pub const REFUSED: Int = 2006
 pub const EXIT: Int = 70
 
 pub func diagnostic() -> String:

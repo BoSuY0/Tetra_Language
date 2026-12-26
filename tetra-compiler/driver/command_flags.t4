@@ -54,7 +54,7 @@ uses io:
         flags.declare("actor-mailbox-bytes: actor-mailbox-depth: actor-limit: actor-workers:")
         flags.declare("link-object* link-obj* l* L* linker: islands-debug")
     if build || run:
-        flags.declare("memory-holders")
+        flags.declare("memory-holders checking-heap")
     if testing:
         flags.declare("run: timeout: report: format: nocapture require-tests")
         flags.declare("list timings test-cache test-graph test-bundle")
