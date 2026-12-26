@@ -117,9 +117,27 @@ uses io:
             if lex.is(at + 3, lex.LEFT) || lex.is(at + 4, lex.RIGHT) && lex.is(at + 5, lex.LEFT):
                 return lex.ownership(t, "take the enclosing collection first")
         places.mutate(id)
+        unshare(id, t)
     if !storing:
         places.element(id - 65536, t, key(t), moving, false)
     return id
+
+// The path from this name leads to a list that changes.
+func unshare(id: Int, t: Int) -> Int
+uses io:
+    var ty = sym.typ(id)
+    var offset = 0
+    var i = t + 1
+    while sym.record(ty) && !sym.fixed(ty) && lex.is(i, lex.DOT):
+        let field = sym.field_index(ty - 32, i + 1)
+        if field < 0:
+            return id
+        offset += sym.offset(ty - 32, field)
+        ty = sym.argtype(ty - 32, field)
+        i += 2
+    if !sym.slice(ty) || sym.fixed(ty):
+        return id
+    return leases.unshare(id, offset, ty, t)
 
 // The pass opt.elements finds the type of a record in the instruction that opens its box.
 func observe_cell(item: Int) -> Int

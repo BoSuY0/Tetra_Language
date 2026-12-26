@@ -45,6 +45,9 @@ uses io:
     // that address would write the replacement through a null pointer.
     if sym.kind(id) == 5:
         places.protect(id, sym.reserve(8))
+        if members.ends_parts(sym.typ(id)):
+            // Each new owner of a part takes a share, so the destructor still runs.
+            places.lend_shares(id)
         cleanup.arm(id, 1)
     let first = ir.pc()
     guarded(id, method)

@@ -26,7 +26,8 @@
 //   alone WORD...               such a variable ends when a value that a function ends gets it,
 //                               or gets a part of it
 //   refusal TEXT                the compiler may refuse a program with a message that begins so,
-//                               without the names in quotes. Any other refusal is a failure
+//                               without the names in quotes. Any other refusal is a failure.
+//                               After "needs WORD" only a program with this word may be refused
 //   unless WORD...              the next piece does not suit these kinds and types
 //   group NAME WORD...          a name for several words. A word can also be the beginning of the
 //                               written type, such as [] or :String
@@ -74,6 +75,8 @@ group owner guard handled
 group callback function capture
 // Owned lists of bytes and numbers, and collections of other values.
 group buffer bytes page words builder
+// Lists of numbers with windows.
+group plain :[]u8 :[]i32
 group holder slice vector named hash tree wire points
 // Types that contain a list.
 group listed Sum MaybeSum List Nest Recs Many Wide
@@ -104,6 +107,23 @@ refusal managed callback requires whole-root transfer
 refusal borrow cannot survive an inout replacement
 refusal the String can belong to an argument of the call
 refusal capture requires a unique owner
+// These programs read a value that can have ended. The compiler refuses them or keeps the value.
+needs dare(
+refusal use after move
+needs dare(
+refusal use after the storage
+needs dare(
+refusal unaliased collection ownership required: an earlier turn
+needs dare(
+refusal collection element is already empty
+needs dare(
+refusal collection element must be restored
+needs dare(
+refusal collection replacement requires an owned allocation
+needs dare(
+refusal outer owner must be reinitialized
+needs dare(
+refusal cannot consume a borrowed slice
 
 type Own 100 $T
 func make_Own(k: Int) -> $T
@@ -865,7 +885,58 @@ uses alloc, mem:
     stir()
     return make_Text(m)
 
+// Programs around "dare" use a value that an earlier turn, a call or another name can have ended.
+functions
+func dare(n: Int) -> Int:
+    return n
+
+struct Latch:
+    v: $T
+    s: String
+
+extension Latch:
+    func drop(self: inout Latch):
+        dropped += 1
+
+impl Latch: Drop
+
+struct Locked:
+    latch: Latch
+    n: Int
+
+func locked(m: Int) -> Locked
+uses alloc, mem:
+    return Locked(latch: Latch(v: make(m), s: make_Text(m)), n: m)
+
+func pull(h: inout Many<$T>, k: Int, m: Int) -> Int
+uses alloc, mem:
+    let taken = h.c[k]
+    h.c[k] = make(m + 1)
+    stir()
+    return weigh(taken) - want(m)
+
+func pack(m: Int) -> (Int, Many<$T>)
+uses alloc, mem:
+    return (m, make_Many(m))
+
+each
+func over_$y(v: borrow String, x: inout $Y, m: Int, k: Int) -> Int
+uses alloc, mem:
+    x = make_$y(k)
+    stir()
+    return look_Text(v, m)
+
+unless holder buffer owner callback listed Fun
+each
+func global_$y(v: borrow $Y, m: Int, k: Int) -> Int
+uses alloc, mem:
+    renew_$y(kept_$y, k)
+    kept_$y_mark = k
+    stir()
+    return look_$y(v, m)
+
 // Nobody gives this global a value.
+functions
 var never: Rec
 
 func unset() -> Int:
@@ -1387,6 +1458,140 @@ step 2 l=name
     var {l} = make_Recs({mark})
     {l}[1] = never
     n += {l}[1].s.len + {l}[1].n
+
+// A name keeps a part, a payload or a window for the next turn, where its owner ends first.
+unless callback
+step 2 t=any p=part:t x=name w=name j=count
+    let {x}m = {mark}
+    var {x} = make_{t.name}({x}m)
+    var {w} = make_{p.name}({x}m)
+    for {j} in 0..<4:
+        if {j} == {1|2|3}:
+            {x} = make_{t.name}({x}m)
+            {stir()|continue|break}
+        n += dare(look_{p.name}({w}, {x}m))
+        {w} = {x}{p}
+
+unless callback
+step 2 t=any p=part:t x=name w=name j=count
+    let {x}m = {mark}
+    var {x} = make_{t.name}({x}m)
+    let {w} = {x}{p}
+    for {j} in 0..<4:
+        if {j} == {1|2|3}:
+            n += sent_{t.name}({x}, {x}m)
+            {x} = make_{t.name}({x}m)
+            {stir()|continue|break}
+        n += dare(look_{p.name}({w}, {x}m))
+
+unless callback
+step 2 x=name w=name j=count
+    let {x}m = {mark}
+    var {x} = make_Maybe({x}m)
+    if let {w} = {x}:
+        for {j} in 0..<4:
+            if {j} == {1|2|3}:
+                {x} = make_Maybe({x}m)
+                {stir()|continue|break}
+            n += dare(look_Own({w}, {x}m))
+
+needs plain
+step 2 o=inner:Own x=name w=name j=count
+    let {x}m = {mark}
+    var {x} = make({x}m)
+    var {w} = make({x}m)
+    for {j} in 0..<4:
+        if {j} == {1|2|3|9}:
+            {x} = make({x}m)
+            {stir()|continue|break}
+        n += dare(look_Own({w}, {x}m))
+        {w} = {x}.window(0, {x}.len)
+
+needs plain
+step 2 o=inner:Own x=name w=name j=count
+    let {x}m = {mark}
+    var {x} = make({x}m)
+    var {w} = make({x}m)
+    for {j} in 0..<4:
+        if {j} < {0|1|2}:
+            {w} = {x}.window(0, {x}.len)
+            {stir()|continue|break}
+        {x} = make({x}m)
+    stir()
+    n += dare(look_Own({w}, {x}m))
+
+needs plain
+step 2 o=inner:Own x=name w=name j=count
+    let {x}m = {mark}
+    let {x} = make({x}m)
+    var {w} = make({x}m)
+    for {j} in 0..<3:
+        n += dare({look|seen|shown|sent}_Own({w}, {x}m))
+        {w} = {x}.window(0, {x}.len)
+
+// A value with a destructor lends a part to a name or to a call that changes another value.
+unless callback
+step 2 x=name w=name j=count
+    let {x}m = {mark}
+    let {x} = locked({x}m)
+    var {w} = make_Text({x}m)
+    for {j} in 0..<3:
+        n += dare({look|seen|shown|sent}_Text({w}, {x}m))
+        {w} = {x}.latch.s
+
+unless callback
+step 2 a=open x=name
+    let {x}m = {mark}
+    var {x} = locked({x}m).latch
+    n += dare(over_{a.name}({x}.s, {a}, {x}m, {mark}))
+    {a.mark} = {mark}
+    {x} = locked({x}m).latch
+    n += look_Text({x}.s, {x}m)
+
+// A call changes a global while a payload or an argument is in use.
+unless holder buffer owner callback listed
+step 2 x=name
+    if let {x} = kept_Maybe:
+        let {x}m = kept_Maybe_mark
+        kept_Maybe_mark = {mark}
+        renew_Maybe(kept_Maybe, {mark})
+        stir()
+        n += dare(look_Own({x}, {x}m))
+
+step 2 t=any x=name
+    let {x} = {mark}
+    renew_{t.name}(kept_{t.name}, {x})
+    n += dare(global_{t.name}(kept_{t.name}, {x}, {index}))
+
+// One of two owners of a list gives an element away, or a call does it.
+unless callback
+step 1 x=name
+    let {x}m = {mark}
+    let {x}a = make_Many({x}m)
+    var {x}b = Many<$T>(a: make({x}m), b: make_Boxed({x}m), c: {x}a.c)
+    let {x}e = {x}b.c[1]
+    {x}b.c[1] = make({x}m + 1)
+    stir()
+    n += dare(look_Own({x}{a.a|a.c[1]|b.a|b.a|b.c[0]|b.c[2]}, {x}m)) + look_Own({x}e, {x}m)
+
+unless callback
+step 1 x=name
+    let {x}m = {mark}
+    let {x}a = pack({x}m)
+    var {x}b = {x}a.1
+    n += pull({x}b, 1, {x}m)
+    n += dare(look_Own({x}{a.1.c[1]|b.a|b.c[0]}, {x}m))
+
+unless callback
+step 1 x=name j=count
+    let {x}m = {mark}
+    let {x}a = pack({x}m)
+    var {x}b = make_Many({x}m)
+    for {j} in 0..<3:
+        n += pull({x}b, 1, {x}m)
+        n += dare(look_Own({x}a.1.{a|c[1]}, {x}m))
+        {x}b = {x}a.1
+        {stir()|break|break}
 
 last a=old
     n += look_{a.name}({a}, {a.mark})

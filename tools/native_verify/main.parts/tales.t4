@@ -232,12 +232,23 @@ uses io:
             bin.byte0(c)
     return s.capture(mark)
 
-// A refusal that the pieces declare is no failure. Any other one is.
-func refusal_fault(said: w.View) -> Int
+// Does program k have a word of a declared refusal? Without words it holds for every program.
+func refusal_holds(p: Int, k: Int) -> Bool
+uses io:
+    let v = s.text(piece_needs[p])
+    var i = 0
+    while i < v.len:
+        if find(s.text(tale_text[k]), s.text(word(v, i)), 0) >= 0:
+            return true
+    return piece_needs[p] == 0
+
+// A refusal of program k that the pieces declare is no failure. Any other one is.
+func refusal_fault(said: w.View, k: Int) -> Int
 uses io:
     let sort = refusal_sort(said)
     for p in 1..<piece_count:
-        if piece_role[p] == REFUSAL && find(s.text(sort), s.text(piece_name[p]), 0) == 0:
+        if piece_role[p] == REFUSAL && find(s.text(sort), s.text(piece_name[p]), 0) == 0 &&
+           refusal_holds(p, k):
             return fault_refused
     return s.join(lit(REFUSES), "", sort)
 
@@ -249,7 +260,6 @@ uses io:
 func drop_refused(v: w.View, from: Int) -> Bool
 uses io:
     let said = lines.trim(paths.slice(v, from, lines.end(v, from)))
-    let fault = refusal_fault(said)
     let at = bin.pos()
     bin.append(said)
     bin.raw(" | ")
@@ -264,7 +274,7 @@ uses io:
         if tale_on[k] && said_line >= tale_line[k]:
             owner0 = k
     if owner0 >= 0:
-        set_fault(owner0, fault, note)
+        set_fault(owner0, refusal_fault(said, owner0), note)
         return true
     if said_line == 0:
         return false
@@ -278,7 +288,7 @@ uses io:
             visit_mark += 1
             reach_text(s.text(tale_text[k]))
             if unit_seen[helper] == visit_mark:
-                set_fault(k, fault, note)
+                set_fault(k, refusal_fault(said, k), note)
                 hit = true
     return hit
 
@@ -378,7 +388,7 @@ uses io:
                 let said = s.intern(paths.slice(v, 0, least(lines.end(v, 0), 160)))
                 if refused:
                     let words0 = paths.slice(v, end, lines.end(v, end))
-                    set_fault(k, refusal_fault(lines.trim(words0)), said)
+                    set_fault(k, refusal_fault(lines.trim(words0), k), said)
                 else:
                     set_fault(k, compiler_fault(status, said, strict), said)
     return 0

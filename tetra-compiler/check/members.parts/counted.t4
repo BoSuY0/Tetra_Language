@@ -20,7 +20,23 @@ uses io:
 // Whether a value of this type has a share of all storage in its parts.
 pub func shares_parts(ty: Int) -> Bool
 uses io:
-    return counts(ty) || ends_parts(ty)
+    return counts(ty) || ends_parts(ty) || held_by_guards(ty, 0)
+
+// Whether only values with their own destructors have storage in this record. A path through it
+// leads to a part of one of them.
+func held_by_guards(ty: Int, depth: Int) -> Bool
+uses io:
+    if !supported() || host.tsir() || !sym.record(ty) || sym.fixed(ty) || sym.overlay(ty - 32) ||
+       gen.destructor(ty) != 0 || depth > 32 || leaves(ty, 0) != 0 || sym.island_fields(ty) != 0:
+        return false
+    var held = false
+    for i in 0..<sym.size(ty - 32):
+        let part = sym.argtype(ty - 32, i)
+        if gen.destroys(part):
+            if !ends_parts(part) && !held_by_guards(part, depth + 1):
+                return false
+            held = true
+    return held
 
 // Whether the value on the stack belongs to nobody but its new place already.
 func at_home() -> Bool:

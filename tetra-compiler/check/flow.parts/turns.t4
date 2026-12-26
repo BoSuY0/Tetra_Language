@@ -1,0 +1,136 @@
+// The lenders of the bindings from outside of a loop at each place where a turn ends. At the end
+// of the loop all reads are known that the next turn can do behind the end of such a lender.
+module check.flow
+
+// A binding, its newest lender, the last one of an older value, the state of its value, whether
+// that is borrowed, and the first row for the same end of a turn.
+const TURN_SLOT: Int = 0
+const TURN_FIRST: Int = 1
+const TURN_LAST: Int = 2
+const TURN_VALUE: Int = 3
+const TURN_VIEW: Int = 4
+const TURN_START: Int = 5
+const TURN_ROW: Int = 6
+var turn_count: Int
+var turn_table: column.Table
+// Bindings with a value that can have ended before the loop does, the keys and the tokens.
+var ended_count: Int
+var ended_table: column.Table
+
+func turn_ends(leaves: Bool) -> Int
+uses io:
+    var lent = false
+    for slot in 1..=places.outer_slots():
+        places.hand_on(slot, leaves)
+        lent = lent || sym.depends(65536 + slot)
+    if !lent || leaves:
+        return turn_count
+    let start = turn_count + 1
+    for slot in 1..=places.outer_slots():
+        turn_count += 1
+        let row = turn_count * TURN_ROW
+        column.put(turn_table, row + TURN_SLOT, slot)
+        column.put(turn_table, row + TURN_FIRST, sym.first_lender(slot))
+        column.put(turn_table, row + TURN_LAST, sym.last_lender(slot))
+        column.put(turn_table, row + TURN_VALUE, places.binding(slot))
+        column.put(turn_table, row + TURN_VIEW, sym.view(65536 + slot) & loans.BORROWED)
+        column.put(turn_table, row + TURN_START, start)
+    return turn_count
+
+func late_reads(before: Int) -> Int
+uses io:
+    ended_count = 0
+    for turn in before + 1..<turn_count + 1:
+        let slot = turn_of(turn, TURN_SLOT)
+        if turn_of(turn, TURN_FIRST) <= turn_of(turn, TURN_LAST):
+            continue
+        let outlasts = members.outlasts(65536 + slot)
+        var i = places.next_late(slot, 0)
+        while i != 0:
+            if places.changed_late(i):
+                late_change(turn, slot, i)
+            else if !outlasts:
+                late_read(turn, slot, i)
+            i = places.next_late(slot, i)
+    turn_count = before
+    return before
+
+func turn_of(turn: Int, name: Int) -> Int
+uses io:
+    return column.at(turn_table, turn * TURN_ROW + name)
+
+// The state of another binding at the same end of a turn. The slots stand in their order.
+func state_then(turn: Int, id: Int) -> Int
+uses io:
+    let row = turn_of(turn, TURN_START) + id - 65537
+    if turn_of(row, TURN_SLOT) != id - 65536:
+        return 0
+    return turn_of(row, TURN_VALUE)
+
+// The next turn changes a list of this binding, which can still belong to an owner from outside.
+func late_change(turn: Int, slot: Int, i: Int) -> Int
+uses io:
+    let owner = places.ended_owner(i)
+    let first = turn_of(turn, TURN_FIRST)
+    if !sym.lent_from(first, turn_of(turn, TURN_LAST), owner, places.ended_name(i)):
+        return 0
+    let t = places.late_token(i)
+    let state = state_then(turn, owner)
+    let held = turn_of(turn, TURN_VALUE)
+    let offset = places.ended_offset(i)
+    let part = places.ended_part(i)
+    if !leases.names_part(state, held, sym.typ(65536 + slot), offset, part, t):
+        return 0
+    return lex.named_owner(t, sym.token(owner), sym.token(owner),
+        "unaliased collection ownership required: an earlier turn took the collection from '", "'")
+
+func late_read(turn: Int, slot: Int, i: Int) -> Int
+uses io:
+    let t = places.late_token(i)
+    let shared = turn_of(turn, TURN_VIEW) == 0
+    if places.given_away(i):
+        if shared || !sym.slice(sym.typ(65536 + slot)):
+            return 0
+        return lex.ownership(t, "cannot consume a borrowed slice")
+    let owner = places.ended_owner(i)
+    let last = turn_of(turn, TURN_LAST)
+    if !sym.lent_from(turn_of(turn, TURN_FIRST), last, owner, places.ended_name(i)):
+        return 0
+    var key = places.ended_key(i)
+    if sym.record(sym.typ(owner)):
+        if key == places.REPLACED && shared:
+            // A second name for the whole list keeps it when the record gets another one.
+            return 0
+        let state = state_then(turn, owner)
+        let offset = places.ended_offset(i)
+        let part = places.ended_part(i)
+        if !leases.names_part(turn_of(turn, TURN_VALUE), state, sym.typ(owner), offset, part, t):
+            return 0
+        if key != places.REPLACED && shared:
+            key += writeback.SHARED
+    if key == places.REPLACED:
+        key = 0
+    if places.leaves_loop(i):
+        ended_count += 1
+        column.put(ended_table, ended_count * 3, slot)
+        column.put(ended_table, ended_count * 3 + 1, key)
+        column.put(ended_table, ended_count * 3 + 2, places.ended_at(i))
+    if t == 0:
+        return 0
+    if key == places.AT_ONCE:
+        return lex.disjoint(t, t)
+    return writeback.preserve(key, t)
+
+// The code behind the loop reads the values that a turn has left.
+func end_late() -> Int
+uses io:
+    for i in 1..=ended_count:
+        let slot = column.at(ended_table, i * 3)
+        let key = column.at(ended_table, i * 3 + 1)
+        let t = column.at(ended_table, i * 3 + 2)
+        if key == places.AT_ONCE:
+            places.invalidate(slot, t)
+        else:
+            places.watch(slot, key, t)
+    ended_count = 0
+    return 0

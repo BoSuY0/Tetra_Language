@@ -35,6 +35,7 @@ import check.ir_physical as physical
 import check.slots as slots
 import check.suite as suite
 import check.ui as ui
+import base.column as column
 import base.host as host
 import base.argv as argv
 import base.bundle as bundle
@@ -1246,14 +1247,20 @@ uses io:
     let incoming = places.checkpoint()
     let saved = places.edge_mark()
     let base = places.loop_start(incoming, t)
+    let turns = turn_count
     let falls = block(indent) != 1
     if falls && runs == REPEATS:
         next_item()
         places.loop_ready(lex.at(), false)
         leases.repeats(lex.at())
+        turn_ends(false)
+    if runs == REPEATS:
+        late_reads(turns)
+    turn_count = turns
     places.next_path(incoming, sym.depth(), falls && runs != 0)
     places.join_paths(incoming, 2)
-    places.loop_end(base, saved, lex.at())
+    places.loop_end(base, saved, lex.at(), runs == REPEATS)
+    end_late()
     loop_mark = outer
     ir.emit(ir.JUMP, repeat_at, 0)
     ir.patch(end, ir.pc())
@@ -1701,6 +1708,7 @@ uses io:
         if !lex.is(t, lex.BREAK):
             next_item()
             leases.repeats(t)
+        turn_ends(lex.is(t, lex.BREAK))
         places.settle(0)
         cleanup.emit(loop_mark)
         if lex.is(t, lex.BREAK):

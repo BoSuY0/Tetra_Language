@@ -5,6 +5,7 @@ module check.places
 import check.lexer as lex
 import base.output as bin
 import base.diagnostic as diagnostic
+import base.column as column
 import base.corpus as corpus
 import check.writeback as writeback
 
@@ -32,6 +33,8 @@ const SHARED: Int = 19
 const FREED: Int = 20
 // The path has given its binding a new value for one that was gone before the path.
 const RENEWED: Int = 21
+// The value that an earlier turn has left in the binding can have ended.
+const STALE: Int = 22
 
 // Store bindings, resource state and slot initialization in the same
 // branch journal as moves. Positive facts require all paths to agree.
@@ -88,6 +91,8 @@ var asked: Int
 var loop_slots: [16384]u16
 var loop_values: [16384]Int
 var loop_states: [16384]u8
+// Whether the edge leads to the next turn and not out of the loop.
+var loop_turns: [16384]Bool
 var edge_count: Int
 
 // A read that precedes the replacement of its owner runs again after the
@@ -147,6 +152,7 @@ pub func enter() -> Int:
     end_count = 0
     lends = false
     frees = false
+    forget_turns()
     count = 0
     registering = false
     return 0
@@ -349,6 +355,10 @@ pub func refer(id: Int, root: Int, path: Int) -> Int:
 pub func leaves_subject(id: Int) -> Int:
     matched_at[id - 65536] = -matched_at[id - 65536]
     return id
+
+// Whether this binding is the payload of a value in the other one, or the name of a part of it.
+pub func matched_in(id: Int, slot: Int) -> Bool:
+    return id > 65536 && slot != 0 && matched[id - 65536] as Int == slot
 
 pub func leave_subject(id: Int, live: Int, t: Int) -> Int
 uses io:
@@ -976,6 +986,8 @@ uses io:
         touch(slot, t)
         if text:
             touch_text(slot, t)
+        if storage_count != 0:
+            read_late(slot, t)
     if heads[slot] != 0:
         if !lex.is(t + 1, lex.ASSIGN):
             var i = heads[slot] as Int
@@ -1085,6 +1097,23 @@ pub func invalidate(slot: Int, t: Int) -> Int
 uses io:
     pending(slot, 0, t)
     return record(slot, 0, MOVE, t)
+
+// The same for the part that this loan of the binding names, if it is known.
+pub func invalidate_lent(slot: Int, holder: Int, t: Int) -> Int
+uses io:
+    var path = -1
+    var i = next_loan(holder, 0)
+    while i != 0:
+        let loan = loan_at(i)
+        if writeback.lender(loan) == 65536 + slot && writeback.lent_path(loan) != path:
+            if path != -1 || writeback.lent_path(loan) < 0:
+                return invalidate(slot, t)
+            path = writeback.lent_path(loan)
+        i = next_loan(holder, i)
+    if path <= 0:
+        return invalidate(slot, t)
+    pending(slot, path, t)
+    return record(slot, path, MOVE, t)
 
 // Island aliases are retired by their resource identity. A deferred
 // drop also depends on the slot continuing to name that same resource.
@@ -1582,7 +1611,7 @@ uses io:
             return next_turn(source)
         if slot <= repeated && reasons[i] == EMPTY as u8 && !restored(i):
             return lex.ownership(t, "collection element must be restored on every loop path")
-        if slot <= repeated && owners[slot] != 0 && gone(slot) &&
+        if slot <= repeated && owners[slot] != 0 && gone(slot) && reasons[i] != STALE as u8 &&
            !(paths[i] == 0 && unread(slot)):
             if reasons[i] == CONSUMED as u8 && lex.kind(paths[i]) == 1:
                 return next_turn(paths[i])
@@ -1599,10 +1628,11 @@ uses io:
         i += 1
         let slot = slots[i] as Int
         if slot < ALIASES:
-            let moved = lex.is(t, lex.BREAK) && (reasons[i] == CONSUMED as u8 ||
-                reasons[i] == MOVE as u8 && paths[i] == 0 && owners[slot] == 0)
+            let moved = lex.is(t, lex.BREAK) && reasons[i] == CONSUMED as u8 ||
+                reasons[i] == MOVE as u8 && paths[i] == 0 && owners[slot] == 0
             let kept = reasons[i] == WATCH as u8 || reasons[i] == LEND as u8 ||
-                reasons[i] == ENDED as u8 || reasons[i] == SHARED as u8
+                reasons[i] == ENDED as u8 || reasons[i] == SHARED as u8 ||
+                reasons[i] == STALE as u8
             if slot > repeated || !moved && !kept || restored(i):
                 continue
         else:
@@ -1615,15 +1645,16 @@ uses io:
         loop_slots[edge_count] = slots[i]
         loop_values[edge_count] = paths[i]
         loop_states[edge_count] = reasons[i]
+        loop_turns[edge_count] = !lex.is(t, lex.BREAK)
         if slot >= ALIASES && slot < RESOURCES:
             loop_states[edge_count] = MAYBE as u8
         edge_count += 1
     return edge_count
 
-pub func loop_end(base: Int, saved: Int, t: Int) -> Int
+// The turn after a continue also runs the reads that the text has behind it. All of them are
+// known here.
+pub func loop_end(base: Int, saved: Int, t: Int, repeats: Bool) -> Int
 uses io:
-    loop_base = base
-    loop_depth -= 1
     while edge_count > saved:
         edge_count -= 1
         let slot = loop_slots[edge_count] as Int
@@ -1631,6 +1662,10 @@ uses io:
         record(slot, loop_values[edge_count], reason, t)
         if slot < ALIASES && reason == CONSUMED:
             revoked[changes] = BREAK_MOVE
+        if slot < ALIASES && repeats && loop_turns[edge_count]:
+            carried(changes)
+    loop_base = base
+    loop_depth -= 1
     return edge_count
 
 // Whether this entry gives an incoming binding or resource a new life that lasts to the end of

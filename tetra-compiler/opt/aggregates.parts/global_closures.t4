@@ -115,9 +115,12 @@ func copied_out(at: Int, limit: Int, id: Int) -> Bool:
 func changed_closures(site: Int, limit: Int, base: Int, ty: Int) -> Bool
 uses io:
     let call = -placement.terminal(site, limit, base)
-    if call <= 0 || ir.op(call) != ir.CALL || writes(call) || !members.counted(ty, 0):
+    if call <= 0 || ir.op(call) != ir.CALL || !members.counted(ty, 0):
         return false
     let id = ir.arg(call)
+    // The change by way of this argument is the one that the callee counts.
+    if column.read(writers, id) != 0:
+        return false
     let arg = base - 1 + ir.aux(call) - stack.height(call)
     return arg >= 0 && arg < sym.size(id) && sym.mode(id, arg) == 2 && !sym.asynchronous(id)
 

@@ -156,6 +156,10 @@ uses io:
             else if !forwarded:
                 own_lists(id, key, t)
             places.delayed(id - 65536, key)
+        if source >= 0 && sym.slice(ty):
+            sym.ends_in_loop(id, key, base + offset, ty, t)
+            if id > 65536 && sym.managed_collection(ty):
+                leases.unshare(id, base + offset, ty, t)
         return leaf(id, t, tree, key, base + offset)
     if !sym.record(ty) || sym.kind(ty - 32) != 6 || sym.fixed(ty):
         return id
@@ -172,6 +176,8 @@ uses io:
 
 pub func overwrite(id: Int, t: Int, ty: Int, tree: Int, offset: Int) -> Int
 uses io:
+    if sym.holds_slice(ty, 0):
+        sym.ends_in_loop(id, places.REPLACED, offset, ty, t)
     if id > 65536 && (sym.inout_binding(id) || sym.aliased(id)):
         project(id, t, ty, tree, -1, offset, 0, 0)
     return id
@@ -278,6 +284,8 @@ uses io:
                 return lex.ownership(t, "overlapping mutable borrow: owner used more than once")
         i += 1
     if mode == 3:
+        if id > 65536:
+            places.give_away(id - 65536, t)
         if end != 2147483647:
             return sym.consume_field(id, t)
         if gen.destructor(sym.typ(id)) != 0 && places.guard_slot(id) == 0:

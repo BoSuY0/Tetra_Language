@@ -1,0 +1,200 @@
+// A window has no share of its list. If the list ends in a loop, a window from outside of the
+// loop can be the one that an earlier turn has made of the list. The loan that says so can follow
+// in the text, so the question waits for the end of the loop.
+module check.places
+
+// The storage of an owner that ends in a loop: its slot and its name, the key of the call that
+// can do it, the first word and the type of the part, and the token. Instead of a call, the list
+// itself or a record with it can get another value.
+pub const AT_ONCE: Int = -1
+pub const REPLACED: Int = -2
+// The list at this word of the reader changes in its place while the owner keeps it.
+pub const CHANGED: Int = -3
+const OWNER: Int = 0
+const NAME: Int = 1
+const KEY: Int = 2
+const OFFSET: Int = 3
+const PART: Int = 4
+const TOKEN: Int = 5
+const END_ROW: Int = 6
+var storage_count: Int
+var storage_table: column.Table
+// A read that can see such a value: its binding, the end, the token and the outermost loop with
+// such a turn. Instead of a token, the value can also reach the next turn or the way out of the
+// loop. End zero stands for a value that goes to a new owner.
+const NEXT_TURN: Int = 0
+const WAY_OUT: Int = -1
+const READER: Int = 0
+const READER_NAME: Int = 1
+const LATE_END: Int = 2
+const LATE_TOKEN: Int = 3
+const LATE_LOOP: Int = 4
+const LATE_ROW: Int = 5
+var late_count: Int
+var late_table: column.Table
+
+func forget_turns() -> Int:
+    storage_count = 0
+    late_count = 0
+    return 0
+
+func storage(end: Int, name: Int) -> Int
+uses io:
+    return column.at(storage_table, end * END_ROW + name)
+
+func late(i: Int, name: Int) -> Int
+uses io:
+    return column.at(late_table, i * LATE_ROW + name)
+
+// This part of the owner ends here in a loop. The result is the number of the end.
+pub func storage_ends(id: Int, name: Int, key: Int, offset: Int, part: Int, t: Int) -> Int
+uses io:
+    storage_count += 1
+    let row = storage_count * END_ROW
+    column.put(storage_table, row + OWNER, id - 65536)
+    column.put(storage_table, row + NAME, name)
+    column.put(storage_table, row + KEY, key)
+    column.put(storage_table, row + OFFSET, offset)
+    column.put(storage_table, row + PART, part)
+    column.put(storage_table, row + TOKEN, t)
+    return storage_count
+
+// The value that an earlier turn has left in this binding can have ended here.
+pub func outlive(slot: Int, end: Int, t: Int) -> Int
+uses io:
+    if reached(slot, 0) > loop_depth:
+        return slot
+    var i = heads[slot] as Int
+    while i > loop_base && reasons[i] != RESTORE as u8:
+        if reasons[i] == STALE as u8 && same_end(-16384 - paths[i], end):
+            return slot
+        i = previous[i] as Int
+    return record(slot, -16384 - end, STALE, t)
+
+func same_end(a: Int, b: Int) -> Bool
+uses io:
+    for name in OWNER..<TOKEN:
+        if storage(a, name) != storage(b, name):
+            return false
+    return true
+
+func read_late(slot: Int, t: Int) -> Int
+uses io:
+    let d = reached(slot, t)
+    if d > loop_depth:
+        return slot
+    var i = heads[slot] as Int
+    while i > loop_marks[d] && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
+        if reasons[i] == STALE as u8:
+            note_late(slot, -16384 - paths[i], t, d)
+        i = previous[i] as Int
+    return slot
+
+func note_late(slot: Int, end: Int, t: Int, d: Int) -> Int
+uses io:
+    for i in 1..=late_count:
+        if late(i, READER) == slot && late(i, LATE_END) == end &&
+           late(i, READER_NAME) == tokens[slot] && late(i, LATE_LOOP) <= d:
+            return i
+    late_count += 1
+    let row = late_count * LATE_ROW
+    column.put(late_table, row + READER, slot)
+    column.put(late_table, row + READER_NAME, tokens[slot])
+    column.put(late_table, row + LATE_END, end)
+    column.put(late_table, row + LATE_TOKEN, t)
+    column.put(late_table, row + LATE_LOOP, d)
+    return late_count
+
+// A turn of the present loop ends here, and the next one or the code behind the loop can read
+// this binding.
+pub func hand_on(slot: Int, leaves: Bool) -> Int
+uses io:
+    var way = NEXT_TURN
+    if leaves:
+        way = WAY_OUT
+    var i = heads[slot] as Int
+    while i > loop_base && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
+        if reasons[i] == STALE as u8:
+            note_late(slot, -16384 - paths[i], way, loop_depth)
+        i = previous[i] as Int
+    return slot
+
+// A new owner takes the value that an earlier turn can have left in this binding.
+pub func give_away(slot: Int, t: Int) -> Int
+uses io:
+    if loop_depth == 0 || dead:
+        return slot
+    let d = reached(slot, 0)
+    if d > loop_depth:
+        return slot
+    return note_late(slot, 0, t, d)
+
+// A list in this binding changes here. An earlier turn can have left it the list of the owner.
+pub func change_late(slot: Int, owner: Int, name: Int, offset: Int, part: Int, t: Int) -> Int
+uses io:
+    let d = reached(slot, 0)
+    if d > loop_depth || reached(owner, 0) > loop_depth:
+        return slot
+    return note_late(slot, storage_ends(65536 + owner, name, CHANGED, offset, part, t), t, d)
+
+// The next fact about this binding that belongs to the turns of the present loop.
+pub func next_late(slot: Int, after: Int) -> Int
+uses io:
+    let first = loop_tokens[loop_depth]
+    for i in after + 1..<late_count + 1:
+        let end = late(i, LATE_END)
+        let t = late(i, LATE_TOKEN)
+        if late(i, READER) == slot && late(i, READER_NAME) == tokens[slot] &&
+           late(i, LATE_LOOP) <= loop_depth && (t <= NEXT_TURN || t >= first) &&
+           (end == 0 || storage(end, TOKEN) >= first):
+            return i
+    return 0
+
+// The read behind the end, in the same turn or in the next one. Without a read it is zero.
+pub func late_token(i: Int) -> Int
+uses io:
+    let t = late(i, LATE_TOKEN)
+    let slot = late(i, READER)
+    if t == NEXT_TURN && reach[slot] as Int <= loop_depth &&
+       touched[slot] >= loop_tokens[loop_depth]:
+        return touched[slot]
+    if t == WAY_OUT:
+        return 0
+    return t
+
+// Whether the value reaches the code behind the loop.
+pub func leaves_loop(i: Int) -> Bool
+uses io:
+    return late(i, LATE_TOKEN) <= NEXT_TURN
+
+pub func given_away(i: Int) -> Bool
+uses io:
+    return late(i, LATE_END) == 0
+
+pub func changed_late(i: Int) -> Bool
+uses io:
+    return late(i, LATE_END) != 0 && storage(late(i, LATE_END), KEY) == CHANGED
+
+pub func ended_at(i: Int) -> Int
+uses io:
+    return storage(late(i, LATE_END), TOKEN)
+
+pub func ended_owner(i: Int) -> Int
+uses io:
+    return 65536 + storage(late(i, LATE_END), OWNER)
+
+pub func ended_name(i: Int) -> Int
+uses io:
+    return storage(late(i, LATE_END), NAME)
+
+pub func ended_key(i: Int) -> Int
+uses io:
+    return storage(late(i, LATE_END), KEY)
+
+pub func ended_offset(i: Int) -> Int
+uses io:
+    return storage(late(i, LATE_END), OFFSET)
+
+pub func ended_part(i: Int) -> Int
+uses io:
+    return storage(late(i, LATE_END), PART)

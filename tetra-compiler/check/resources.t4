@@ -612,12 +612,74 @@ pub func intersects(tree: Int, other: Int) -> Bool:
     return false
 
 pub func references(slot: Int, tree: Int) -> Bool:
-    var index = places.binding(slot)
+    return value_references(places.binding(slot), tree)
+
+func value_references(state: Int, tree: Int) -> Bool:
+    var index = state
     while index != 0:
         if intersects(tree, places.source(index)):
             return true
         index = places.alternative(index)
     return false
+
+// The resources of the part with this type at this word of a binding in this state, or zero if
+// there is no record of it.
+func part_tree(state: Int, whole: Int, offset: Int, part: Int, t: Int) -> Int
+uses io:
+    var tree = whole_tree(state, t)
+    var ty = whole
+    var rest = offset
+    while tree != 0 && sym.record(ty) && !sym.fixed(ty) && (rest != 0 || ty != part):
+        var i = sym.size(ty - 32) - 1
+        while i > 0 && sym.offset(ty - 32, i) > rest:
+            i -= 1
+        rest -= sym.offset(ty - 32, i)
+        tree = field(tree, i, t)
+        ty = sym.argtype(ty - 32, i)
+    return tree
+
+func whole_tree(state: Int, t: Int) -> Int
+uses io:
+    var tree = 0
+    var index = state
+    while index != 0:
+        tree = add(t, tree, CHOICE, places.source(index))
+        index = places.alternative(index)
+    return tree
+
+func part_known(state: Int, whole: Int, offset: Int, part: Int, t: Int) -> Bool
+uses io:
+    return part_tree(state, whole, offset, part, t) != 0
+
+// Whether a binding in this state names the part with this type at this word of an owner in its
+// state. Without a record of this part it can name it, unless it names another one.
+pub func names_part(state: Int, owner: Int, whole: Int, offset: Int, part: Int, t: Int) -> Bool
+uses io:
+    let tree = part_tree(owner, whole, offset, part, t)
+    if tree == 0:
+        let parts = whole_tree(owner, t)
+        return state == 0 || parts == 0 || !value_references(state, parts)
+    return state == 0 || value_references(state, tree)
+
+// The list with this type at this word of the binding changes in its place, or loses an element.
+// Each other binding that can name the same list would see that, so none can be read again.
+pub func unshare(id: Int, offset: Int, part: Int, t: Int) -> Int
+uses io:
+    let state = places.binding(id - 65536)
+    for slot in 1..=sym.depth():
+        let ty = sym.typ(65536 + slot)
+        if 65536 + slot == id || places.gone(slot) || !sym.carries_view(ty, 0):
+            continue
+        let held = places.binding(slot)
+        let lender = sym.derived(id, 65536 + slot) || places.matched_in(id, slot) ||
+            sym.cousins(id, 65536 + slot)
+        if (lender || held != 0 && part_known(state, sym.typ(id), offset, part, t)) &&
+           names_part(held, state, sym.typ(id), offset, part, t):
+            places.invalidate_lent(slot, id - 65536, t)
+        else if places.looping() && slot <= places.outer_slots() &&
+           id - 65536 <= places.outer_slots():
+            places.change_late(id - 65536, slot, sym.token(65536 + slot), offset, part, t)
+    return id
 
 // A resource finalized through a wrapper has no journal entry for the
 // variable that owns it. The next iteration would use the same owner again.
@@ -708,6 +770,8 @@ uses io:
     let tagged = variants.tagged(ty)
     if !tagged && !owned:
         return id
+    if owned && sym.slice(ty):
+        sym.ends_in_loop(id, places.AT_ONCE, 0, ty, t)
     var slot = 1
     while slot <= sym.depth():
         if slot + 65536 != id && !places.gone(slot) && sym.carries_view(sym.typ(slot + 65536), 0):

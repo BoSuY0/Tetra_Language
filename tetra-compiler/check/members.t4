@@ -1159,11 +1159,15 @@ func end_names(id: Int, t: Int) -> Int
 uses io:
     var i = sym.dependent(id, 0)
     while i != 0:
-        let name = 65536 + i
-        if !counts(sym.typ(name)) || places.guard_slot(name) == 0 && !places.owns_share(name):
+        if !outlasts(65536 + i):
             places.consume(i, 0, t)
         i = sym.dependent(id, i)
     return id
+
+// Whether this name has a share of its own of all storage in its value.
+pub func outlasts(id: Int) -> Bool
+uses io:
+    return counts(sym.typ(id)) && (places.guard_slot(id) != 0 || places.owns_share(id))
 
 pub func replace(id: Int, ty: Int, offset: Int) -> Int
 uses io:

@@ -690,6 +690,10 @@ book new_values
     groups self-check language
     limit 180
 
+book kept_storage
+    groups self-check language
+    limit 180
+
 book foreign_memory
     groups self-check language
     limit 180

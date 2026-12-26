@@ -114,11 +114,13 @@ operation that may fail by definition, so every trap is an error of the compiler
 - `compiler=PATH` takes another compiler. `refused` lists all refusals of the compiler by message
   and by kind of value.
 - A refused program tests nothing. A message of the compiler that no line `refusal` of the pieces
-  declares is therefore a failure like any other, with its smallest program. Either the compiler
-  is wrong, or the pieces break a rule of the language and need a condition. Declare only a rule
-  that no condition can express. A piece that is in 24 programs and in none that the compiler
-  takes is a failure, too, and so are refusals of more than one in ten programs. Two declarations
-  with the same name stop the search at once.
+  declares is therefore a failure like any other, with its smallest program. Either the compiler is
+  wrong, or the pieces break a rule of the language and need a condition. Declare only a rule that
+  no condition can express. A line `needs WORD` before `refusal` lets the compiler refuse only
+  programs that have the word: such a piece uses a value that can have ended, and every program
+  that the compiler takes must still be right. A piece that is in 24 programs and in none that the
+  compiler takes is a failure, too, and so are refusals of more than one in ten programs. Two
+  declarations with the same name stop the search at once.
 - A normal heap does not notice every second release: the block can have a new owner by then. The
   search therefore builds each program again with the hidden option `build --checking-heap`. That
   heap gives a released block to nobody again, so every second release stops the program. Every

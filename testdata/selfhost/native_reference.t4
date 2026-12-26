@@ -111,7 +111,7 @@ uses io:
 
 // The checks of parts 1 to 15. Part 16 holds the rest of the total in the index, so all parts
 // together hold exactly the recorded checks.
-const PINNED: String = "9163 14554 4558 3796 8397 3327 4529 4156 4936 3914 5575 6071 3862 2864 4038"
+const PINNED: String = "9163 14554 4558 3796 8397 3327 4529 4158 4937 3914 5575 6071 3862 2864 4038"
 
 func pinned(part: Int) -> Int
 uses io:

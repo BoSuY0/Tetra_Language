@@ -1461,10 +1461,28 @@ uses io:
     consume_field(id, t)
     return revoke_views(id, t)
 
+// The storage of this part of the owner ends in a loop, for certain or by the call with the key.
+// Each variable from outside of the loop can name it since an earlier turn.
+pub func ends_in_loop(id: Int, key: Int, offset: Int, part: Int, t: Int) -> Int
+uses io:
+    if !places.looping() || id <= 65536:
+        return id
+    var end = 0
+    for slot in 1..=places.outer_slots():
+        let ty = types[65536 + slot]
+        if kinds[65536 + slot] != 5u8 || 65536 + slot == id || !carries_view(ty, 0):
+            continue
+        if end == 0:
+            end = places.storage_ends(id, ids[id], key, offset, part, t)
+        places.outlive(slot, end, t)
+    return id
+
 // A move or replacement invalidates every outstanding view of the old
 // payload. A view whose last use preceded the mutation remains legal.
 pub func revoke_views(id: Int, t: Int) -> Int
 uses io:
+    if slice(types[id]):
+        ends_in_loop(id, places.AT_ONCE, 0, types[id], t)
     if loans != 0 && (types[id] == 3 || !scalar(plain(types[id]))):
         var i = dependent(id, 0)
         while i != 0:
@@ -1525,10 +1543,33 @@ pub func derived(id: Int, source: Int) -> Bool:
         return true
     if id <= 65536 || source <= 65536:
         return false
+    return lent_from(first_lender(id - 65536), replaced(id - 65536), source, ids[source])
+
+// Whether both bindings have their values from the same owner.
+pub func cousins(id: Int, other: Int) -> Bool:
     var p = dependents[id - 65536] as Int
     let last = replaced(id - 65536)
     while p > last:
-        if borrowed_slot[p] as Int == source - 65536 && borrowed_token[p] == ids[source]:
+        let source = 65536 + borrowed_slot[p] as Int
+        let name = borrowed_token[p]
+        if lent_from(first_lender(other - 65536), replaced(other - 65536), source, name):
+            return true
+        p = next_loan[p] as Int
+    return false
+
+// The newest lender of the value of this binding, or zero, and the last one that lent it an
+// older value.
+pub func first_lender(slot: Int) -> Int:
+    return dependents[slot] as Int
+
+pub func last_lender(slot: Int) -> Int:
+    return replaced(slot)
+
+// Whether the owner with this name is one of these lenders.
+pub func lent_from(first: Int, last: Int, source: Int, name: Int) -> Bool:
+    var p = first
+    while p > last:
+        if borrowed_slot[p] as Int == source - 65536 && borrowed_token[p] == name:
             return true
         p = next_loan[p] as Int
     return false

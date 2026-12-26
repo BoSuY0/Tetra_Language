@@ -1259,6 +1259,9 @@ uses io:
         while n < sources >> INPUT_SHIFT:
             places.reserved(inputs[n], 0, t)
             n += 1
+    if sym.slice(ty) && !sym.borrowed_result(sym.current()) && t + 2 == lex.at() &&
+       sym.local_name(t + 1):
+        places.give_away(sym.lookup(sym.owner(sym.current()), t + 1) - 65536, t + 1)
     if sym.borrowed_result(sym.current()):
         if contains(ty, 0) && !lex.is(t + 1, lex.NONE):
             if leases.region() & leases.PARAMETER != 0:

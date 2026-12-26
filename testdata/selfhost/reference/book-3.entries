@@ -61283,13 +61283,15 @@ NTestOptionalRootReassignmentSlotProofRefusesMutationV2
 !w $109 $107 i420
 !x $3 $108 $4 i0 $5 $6 $12 $87
 ?0 (eq o47.0 i0)
-?0 (not (contains (diagnostic o47.2) $110))
+?1 (not (contains (diagnostic o47.2) $110))
+?0 (not (contains (diagnostic o47.2) $89))
 !m $111
 !w $112 $107 i420
 ?0 (not (eq o49.0 i0))
 !x $3 $42 $4 i0 $43 $6 $44 $45 $12 $46 $47 $48 $113 $112
 ?0 (eq o50.0 i0)
-?0 (not (contains (diagnostic o50.2) $110))
+?1 (not (contains (diagnostic o50.2) $110))
+?0 (not (contains (diagnostic o50.2) $89))
 !m $114
 !w $115 $116 i420
 !x $3 $114 $4 i0 $5 $6 $87
@@ -65225,16 +65227,16 @@ NTestOptionalRootV17KeepsRefusals
 !w $149 $150 i420
 ?0 (not (eq o2.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $151 $149
-?0 (eq o3.0 i0)
-?1 (not (contains (diagnostic o3.2) $152))
-?1 (eq o3.0 i1)
+?1 (eq o3.0 i0)
+!x $151 $4 $5 i0
+?1 (eq o4.0 i0)
 !m $15
 !w $153 $154 i420
-?0 (not (eq o5.0 i0))
+?0 (not (eq o6.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $155 $153
-?0 (eq o6.0 i0)
-?1 (not (contains (diagnostic o6.2) $152))
-?1 (eq o6.0 i1)
+?1 (eq o7.0 i0)
+!x $155 $4 $5 i0
+?1 (eq o8.0 i0)
 ~4
 NTestOptionalRootV17RefusesResetAfterWholeMove/one_arm_move
 NTestOptionalRootV17RefusesResetAfterWholeMove/both_arms_move
@@ -75566,38 +75568,40 @@ NTestReinitAfterMoveV16LegacyEquality
 !w $1 $80 i420
 ?0 (not (eq o2.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $18 $11 $12 $13 $14 $1
-?0 (eq o3.0 i0)
-?0 (not (contains (diagnostic o3.2) $81))
+?1 (eq o3.0 i0)
+!x $14 $4 $5 i0
+?1 (eq o4.0 i3)
 !m $16
 !w $17 $82 i420
-?0 (not (eq o5.0 i0))
+?0 (not (eq o6.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $18 $11 $12 $13 $19 $17
-?0 (eq o6.0 i0)
-?0 (not (contains (diagnostic o6.2) $83))
+?0 (eq o7.0 i0)
+?0 (not (contains (diagnostic o7.2) $83))
 !m $20
 !w $21 $84 i420
-?0 (not (eq o8.0 i0))
+?0 (not (eq o9.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $18 $11 $12 $13 $23 $21
-?0 (eq o9.0 i0)
-?0 (not (contains (diagnostic o9.2) $83))
+?0 (eq o10.0 i0)
+?0 (not (contains (diagnostic o10.2) $83))
 !m $24
 !w $25 $85 i420
-?0 (not (eq o11.0 i0))
+?0 (not (eq o12.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $18 $11 $12 $13 $27 $25
-?0 (eq o12.0 i0)
-?0 (not (contains (diagnostic o12.2) $86))
+?1 (eq o13.0 i0)
+!x $27 $4 $5 i0
+?1 (eq o14.0 i0)
 !m $28
 !w $29 $87 i420
-?0 (not (eq o14.0 i0))
+?0 (not (eq o16.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $18 $11 $12 $13 $30 $29
-?0 (eq o15.0 i0)
-?0 (not (contains (diagnostic o15.2) $88))
+?0 (eq o17.0 i0)
+?0 (not (contains (diagnostic o17.2) $88))
 !m $31
 !w $32 $89 i420
-?0 (not (eq o17.0 i0))
+?0 (not (eq o19.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $18 $11 $12 $13 $34 $32
-?0 (eq o18.0 i0)
-?0 (not (contains (diagnostic o18.2) $90))
+?0 (eq o20.0 i0)
+?0 (not (contains (diagnostic o20.2) $90))
 NTestReinitAfterMoveV16Refusals/maybe_consumed_join
 NTestReinitAfterMoveV16Refusals/param_target
 NTestReinitAfterMoveV16Refusals/const_target

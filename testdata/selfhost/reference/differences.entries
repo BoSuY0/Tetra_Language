@@ -5568,6 +5568,14 @@
 ~copies a private Go map
 :compiler/sema/semantics/reinit_after_move_test.go
 @TestReinitAfterMoveV16Refusals*
+<use after move: reinitialization requires an owned local
+>check = <nil>
+!run
+=the native front end proves that the name and the variable own separate values
+<use after move: cannot use consumed value 'a'
+>check = <nil>
+!run
+=the native front end proves that the name and the variable own separate values
 <cannot use consumed value 'a'
 >check = <nil>
 !run
@@ -6172,6 +6180,10 @@
 !refused
 =the native compiler keeps a stricter refusal (MIGRATION.md)
 @TestAggregateCollectionFieldV1*
+<use after move: reinitialization requires an owned local
+>v2 build error = <nil>
+!run
+=the native front end proves that the name and the variable own separate values
 <collection field must be initialized from a named local coll
 >v2 build error = <nil>
 !run
@@ -6404,6 +6416,10 @@
 =the native compiler keeps a stricter refusal (MIGRATION.md)
 :compiler/tests/memory/collection_forms_test.go
 @TestCollectionFormsKeptRefusalsV15*
+<use after move: cannot use consumed value 'a'
+>: <nil>
+!run
+=the native front end proves that the name and the variable own separate values
 <: <nil>
 >: <nil>
 !run
@@ -6813,12 +6829,20 @@
 !run
 =the native front end proves this program; the reference refuses it
 @TestOptionalRootReassignmentStalePayloadRefusedV2*
+<replacement borrows the old owner
+>use after move: local 'y' has no disjoint-owner proof
+!refused
+=the native check accepts the replacement and refuses the stale payload behind it
 <cannot use consumed value 'y.len'
 >checker error = <nil>
 !run
 =the native front end proves this program; the reference refuses it
 :compiler/tests/memory/optional_root_test.go
 @TestOptionalRootV17RefusesResetAfterWholeMove*
+<optional enum root reset to none after a whole move needs a
+>build error = <nil>
+!run
+=the native front end proves that the name and the variable own separate values
 <use after move: cannot use consumed value 'o'
 >use after move: cannot use consumed value 'o'
 !refused
@@ -6944,6 +6968,16 @@
 >build error = <nil>
 !run
 =the native front end proves this program; the reference refuses it
+:compiler/tests/memory/reinit_after_move_test.go
+@TestReinitAfterMoveV16Refusals*
+<use after move: cannot use consumed value 'a'
+>build error = <nil>
+!run
+=the native front end proves that the name and the variable own separate values
+<use after move: reinitialization requires an owned local
+>build error = <nil>
+!run
+=the native front end proves that the name and the variable own separate values
 :compiler/tests/memory/release_lifecycle_dataflow_test.go
 @TestReleaseLifecycleDataflowV1*
 <owned allocation 'a' is not released on every path

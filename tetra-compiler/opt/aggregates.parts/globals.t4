@@ -13,9 +13,30 @@ func writes(k: Int) -> Bool
 uses io:
     let op = ir.op(k)
     if op == ir.CALL:
-        return column.read(writers, ir.arg(k)) != 0
+        return column.read(writers, ir.arg(k)) != 0 || hands_over(k)
+    if op == ir.DYNAMIC && hands_over(k):
+        return true
     return op == ir.DYNAMIC && column.read(writers, 0) != 0 || op == ir.AWAIT_TURN ||
         op == ir.INVOKE || op == ir.SWITCH || op == ir.FOREIGN || op == ir.C_INDIRECT
+
+// Whether this call gets the place of a global as an inout argument, and with it the right to
+// end the storage there.
+func hands_over(call: Int) -> Bool
+uses io:
+    let id = ir.arg(call)
+    if id <= 0:
+        return false
+    let base = stack.height(call) - ir.aux(call)
+    for param in 0..<sym.size(id):
+        if sym.mode(id, param) != 2 || members.leaves(sym.argtype(id, param), 0) <= 0:
+            continue
+        // Nothing before the first operation of the argument stands as high.
+        var i = call - 1
+        while ir.op(i) == 0 || ir.op(i) != ir.ENTER && stack.height(i) > base + param:
+            i -= 1
+        if ir.op(i) == ir.ARRAY && ir.aux(i) == 0:
+            return true
+    return false
 
 // The functions that assign to a global String have a list of their own.
 var text_writers: ptr
@@ -114,9 +135,12 @@ uses io:
         stop = -at
     if at == 0 || ir.op(stop) == ir.RECORD:
         return false
-    for k in last + 1..<stop + 1:
+    for k in last + 1..<stop:
         if writes(k):
             return false
+    if ir.op(stop) == ir.CALL && column.read(writers, ir.arg(stop)) != 0 ||
+       ir.op(stop) != ir.CALL && writes(stop):
+        return false
     return at > 0 || ir.op(stop) == ir.CALL &&
         (placement.temporary_loan(last, stop) || read_call(last, stop))
 
@@ -385,7 +409,7 @@ func global_owners() -> Int
 uses io:
     var found = false
     for i in 0..<ir.pc():
-        if marked(i):
+        if marked(i) || (ir.op(i) == ir.CALL || ir.op(i) == ir.DYNAMIC) && hands_over(i):
             found = true
             break
     if !found:

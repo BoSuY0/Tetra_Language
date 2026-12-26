@@ -142,8 +142,12 @@ uses io:
         before = asked_copies
         rounds += 1
         var found = false
+        var head = 0
         for i in 0..<ir.pc():
-            if ir.op(i) == ir.IMM && ir.aux(i) == ir.GLOBAL_OWNER || cell_store(i):
+            if ir.op(i) == ir.ENTER:
+                head = i
+            if ir.op(i) == ir.IMM && ir.aux(i) == ir.GLOBAL_OWNER || cell_store(i) ||
+               lent_cell(head, i):
                 found = true
                 break
         if !found:
@@ -165,10 +169,16 @@ uses io:
         copy_types = column.reserve(ir.pc() + 2)
         copy_ends = column.reserve(ir.pc() + 2)
         for i in 0..<ir.pc():
+            if ir.op(i) == ir.ENTER:
+                head = i
             if ir.op(i) == ir.IMM && ir.aux(i) == ir.GLOBAL_OWNER:
                 if first_mention(i):
                     writers = record_writers
                     copy_record_names(ir.arg(i))
+            else if lent_cell(head, i):
+                // The function with the inout argument ends the old text whatever we decide.
+                if first_loan(i):
+                    copy_cell_names(ir.arg(i))
             else if cell_store(i) && first_mention(i) && cell_stores_fit(ir.arg(i)):
                 copy_cell_names(ir.arg(i))
         image_text = false
@@ -203,6 +213,20 @@ func first_mention(i: Int) -> Bool:
     for k in 0..<i:
         if ir.op(k) == ir.op(i) && ir.arg(k) == ir.arg(i) && ir.aux(k) == ir.aux(i) &&
            (ir.op(i) == ir.IMM || cell_store(k)):
+            return false
+    return true
+
+func lent_cell(head: Int, i: Int) -> Bool
+uses io:
+    return ir.op(i) == ir.ARRAY && ir.aux(i) == 0 && lends_cell(head, i)
+
+func first_loan(i: Int) -> Bool
+uses io:
+    var head = 0
+    for k in 0..<i:
+        if ir.op(k) == ir.ENTER:
+            head = k
+        if ir.arg(k) == ir.arg(i) && lent_cell(head, k):
             return false
     return true
 

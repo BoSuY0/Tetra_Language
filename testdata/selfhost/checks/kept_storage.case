@@ -1,0 +1,557 @@
+# A value that a turn of a loop leaves in a variable can lose its storage in the next turn, before
+# somebody reads it there or behind the loop. A list with two owners must not change in place for
+# one of them. A global can lose its value in a call that gets it as an inout argument. The
+# checker refuses such a program or the value has a share of its own. Each accepted program
+# repeats its steps, checks what every name reads, must not grow and runs every destructor once.
+( common
+: main.t4
++ module main
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ struct Row:
++     name: String
++     count: Int
++
++ struct Shelf:
++     name: String
++     rows: []String
++
++ struct House:
++     shelf: Shelf
++     name: String
++
++ struct Guard:
++     name: String
++     rows: []String
++
++ extension Guard:
++     func drop(self: inout Guard):
++         made -= 1
++
++ impl Guard: Drop
++
++ struct Held:
++     guard: Guard
++     count: Int
++
++ var page: wire.Buffer
++ var made: Int
++
++ func text(i: Int) -> String
++ uses alloc, mem:
++     if i % 2 == 0:
++         return "A" + " and some more words"
++     return "B" + " and some more words"
++
++ func bytes(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(30)
++     v[0] = (65 + i % 2) as u8
++     return v
++
++ func texts(i: Int) -> []String
++ uses alloc, mem:
++     var l = core.collection_new<String>(2)
++     l[0] = text(i)
++     l[1] = text(i)
++     return l
++
++ func shelf(i: Int) -> Shelf
++ uses alloc, mem:
++     return Shelf(name: text(i), rows: texts(i))
++
++ func house(i: Int) -> House
++ uses alloc, mem:
++     return House(shelf: shelf(i), name: text(i))
++
++ func guard(i: Int) -> Guard
++ uses alloc, mem:
++     made += 1
++     return Guard(name: text(i), rows: texts(i))
++
++ func look(v: borrow String, i: Int) -> Int:
++     return v[0] as Int - 65 - i % 2
++
++ func seen(v: borrow []u8, i: Int) -> Int:
++     return v[0] as Int - 65 - i % 2
++
++ func stir() -> Int
++ uses alloc, mem:
++     let a = "zzzzzzzzzz" + "zzzzzzzzzzz"
++     let b = "yyyyyyyyyy" + "yyyyyyyyyyyyyyyyyyyy"
++     return a.len + b.len - 51
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 break
++             total = total * 10 + c - 48
++         return total
++
++ func main() -> Int
++ uses alloc, io, mem:
++     page = wire.allocate(4096)
++     var before = 0
++     for i in 0..<30000:
++         if step(i) != 0:
++             return 1
++         if made != 0:
++             return 3
++         if i == 2000:
++             before = pages()
++     if pages() > before + 40:
++         return 2
++     return 0
+)
+( run
+$ tetra run main.t4
+"
+)
+( narrow
+$ tetra build --target linux-x86 -I @/. -o narrow main.t4
+$ narrow
+"
+)
+( refuse TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+= the next turn reads a window of a list that ends before
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var d = bytes(i)
++     var w = bytes(i)
++     var n = 0
++     for q in 0..<4:
++         d = bytes(i)
++         n += stir() + seen(w, i)
++         w = d.window(0, 4)
++     return n
+. refuse has no disjoint-owner proof
+= the next turn reads a window of a list that a call ends before
+. common
++
++ struct Bin:
++     d: []u8
++     n: Int
++
++ func change(h: inout Bin, i: Int) -> Int
++ uses alloc, mem:
++     h = Bin(d: bytes(i), n: 1)
++     return stir()
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var h = Bin(d: bytes(i), n: 1)
++     var w = bytes(i)
++     var n = 0
++     for q in 0..<4:
++         change(h, i)
++         n += seen(w, i)
++         w = h.d.window(0, 4)
++     return n
+. refuse borrow cannot survive an inout replacement
+= the code behind a loop reads a window of a list of an earlier turn
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var d = bytes(i)
++     var w = bytes(i)
++     for q in 0..<4:
++         d = bytes(i)
++         if q < 3:
++             w = d.window(0, 4)
++     stir()
++     return seen(w, i)
+. refuse cannot use consumed value 'w'
+= the next turn gives a window away
+. common
++
++ func use(x: consume []u8) -> Int:
++     return x.len
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let d = bytes(i)
++     var w = bytes(i)
++     var n = 0
++     for q in 0..<4:
++         use(w)
++         w = d.window(0, 4)
++     return seen(d, i) + stir()
+. refuse cannot consume a borrowed slice
+= the next turn returns a window
+. common
++
++ func pick(i: Int) -> []u8
++ uses alloc, mem:
++     let d = bytes(i)
++     var w = bytes(i)
++     for q in 0..<4:
++         if q == i % 4:
++             return w
++         w = d.window(0, 4)
++     return bytes(i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let w = pick(i)
++     return seen(w, i)
+. refuse cannot consume a borrowed slice
+= a list ends before a continue and the text behind it reads its window
+. common
++
++ func next(d: consume []u8, i: Int) -> []u8
++ uses alloc, mem:
++     return bytes(i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var d = bytes(i)
++     let w = d.window(0, 4)
++     var n = 0
++     for q in 0..<4:
++         if q == 1:
++             d = next(d, i)
++             stir()
++             continue
++         n += seen(w, i)
++     return n
+. refuse has no disjoint-owner proof
+= a payload ends before a continue and the text behind it reads the payload
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var o: Shelf? = shelf(i)
++     var n = 0
++     if let x = o:
++         for q in 0..<4:
++             if q == 1:
++                 o = shelf(i)
++                 stir()
++                 continue
++             n += look(x.name, i)
++     return n
+. refuse use after the storage
+= a turn ends another list than the one with the window
+. common
++
++ struct Two:
++     a: []u8
++     b: []u8
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var h = Two(a: bytes(i), b: bytes(i))
++     var w = bytes(i)
++     var n = 0
++     for q in 0..<4:
++         h.b = bytes(i)
++         stir()
++         n += seen(w, i)
++         w = h.a.window(0, 4)
++     return n
+. run
+. narrow
+= a turn ends the list and renews its window before anything reads it
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var d = bytes(i)
++     var w = bytes(i)
++     var n = 0
++     for q in 0..<4:
++         d = bytes(i)
++         w = bytes(i)
++         n += seen(w, i)
++         w = d.window(0, 4)
++     return n
+. run
+. narrow
+= a window of an earlier turn gets another name
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let d = bytes(i)
++     var w = bytes(i)
++     var n = 0
++     for q in 0..<4:
++         let y = w
++         n += seen(y, i)
++         w = d.window(0, 4)
++     return n
+. run
+. narrow
+= nobody reads the window of an earlier turn
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var d = bytes(i)
++     var w = bytes(i)
++     var n = 0
++     for p in 0..<3:
++         for q in 0..<4:
++             d = bytes(i)
++             if q < 3:
++                 w = d.window(0, 4)
++                 n += seen(w, i)
++         w = bytes(i)
++     return n + seen(w, i)
+. run
+. narrow
+= a name takes a part of a value with a destructor and gives it away in the next turn
+. common
++
++ func ends(v: consume String, i: Int) -> Int
++ uses alloc, mem:
++     return look(v, i) + stir()
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = Held(guard: guard(i), count: 1)
++     var x = text(i)
++     var n = 0
++     for q in 0..<4:
++         n += ends(x, i)
++         x = h.guard.name
++     return n + look(h.guard.rows[0], i)
+. run
+. narrow
+= a function returns a part of a value with a destructor
+. common
++
++ func part(i: Int) -> String
++ uses alloc, mem:
++     let h = Held(guard: guard(i), count: 1)
++     var x = text(i + 1)
++     x = h.guard.name
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let x = part(i)
++     return stir() + look(x, i)
+. run
+. narrow
+= a value with a destructor lends a part to a call that changes a record
+. common
++
++ struct Bin:
++     data: []u8
++     rows: []String
++
++ func change(x: borrow String, h: inout Shelf, i: Int) -> Int
++ uses alloc, mem:
++     h = shelf(i)
++     return stir() + look(x, i)
++
++ func put(h: inout Shelf, x: String) -> Int
++ uses alloc, mem:
++     h.name = x
++     return stir()
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var g = guard(i)
++     var h = shelf(i)
++     var n = change(g.name, h, i)
++     n += put(h, g.name)
++     g = guard(i)
++     return n + stir() + look(h.name, i) + look(g.rows[1], i)
+. run
+. narrow
+= a call replaces a global while its payload is in use
+. common
++
++ var top: String?
++
++ var low: Row?
++
++ func change(h: inout String?, i: Int) -> Int
++ uses alloc, mem:
++     h = text(i)
++     return stir()
++
++ func lower(h: inout Row?, i: Int) -> Int
++ uses alloc, mem:
++     h = Row(name: text(i), count: 1)
++     return stir()
++
++ func other(i: Int) -> Int
++ uses alloc, mem:
++     return change(top, i) + lower(low, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     change(top, i)
++     lower(low, i)
++     var n = 0
++     if let x = top:
++         change(top, i + 1)
++         n += look(x, i)
++     if let y = low:
++         lower(low, i)
++         n += look(y.name, i)
++     if let z = top:
++         other(i)
++         n += look(z, i + 1)
++     return n
+. run
+. narrow
+= a function with an inout argument replaces a global while its payload is in use
+. common
++
++ var top: String?
++
++ func change(h: inout String?, i: Int) -> Int
++ uses alloc, mem:
++     h = text(i)
++     return stir()
++
++ func apply(i: Int, f: fn(inout String?, Int) -> Int uses alloc, mem) -> Int
++ uses alloc, mem:
++     return f(top, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     change(top, i)
++     if let x = top:
++         apply(i + 1, change)
++         return look(x, i)
++     return 1
+. run
+. narrow
+= a call reads the text of a global that it replaces
+. common
++
++ var top: String
++
++ func change(h: inout String, i: Int) -> Int
++ uses alloc, mem:
++     h = text(i)
++     return stir()
++
++ func later(v: borrow String, i: Int) -> Int
++ uses alloc, mem:
++     change(top, i + 1)
++     return look(v, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     change(top, i)
++     return later(top, i)
+. run
+. narrow
+= a payload loses an element and its owner is read
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let o: Shelf? = shelf(i)
++     var s = text(i)
++     if let x = o:
++         s = x.rows[1]
++     if let y = o:
++         return look(y.rows[1], i) + look(s, i)
++     return 1
+. refuse use after move
+= the name of a part loses an element and the owner is read
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = house(i)
++     let x = h.shelf
++     let s = x.rows[1]
++     return look(s, i) + look(h.shelf.rows[1], i)
+. refuse use after move
+= one of two names of a part loses an element
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = house(i)
++     let x = h.shelf
++     let y = h.shelf
++     let s = y.rows[1]
++     return look(s, i) + look(x.rows[1], i)
+. refuse use after move
+= a record with a list of another one gets a new element
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = shelf(i)
++     var b = Shelf(name: text(i), rows: a.rows)
++     b.rows[1] = text(i + 1)
++     return look(a.rows[1], i)
+. refuse use after move
+= a call changes a list that belongs to two values
+. common
++
++ func put(h: inout Shelf, i: Int) -> Int
++ uses alloc, mem:
++     let s = h.rows[1]
++     h.rows[1] = text(i + 1)
++     return look(s, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = house(i)
++     var x = h.shelf
++     return put(x, i) + look(h.shelf.rows[1], i)
+. refuse use after move
+= the next turn changes a list that an earlier one took from an owner
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = house(i)
++     var x = shelf(i)
++     var n = 0
++     for q in 0..<4:
++         x.rows[1] = text(i + 1)
++         n += look(h.shelf.rows[1], i)
++         x = h.shelf
++     return n
+. refuse an earlier turn took the collection from
+= a list loses an element when nobody else can read it
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = shelf(i)
++     let b = Shelf(name: a.name, rows: texts(i))
++     let s = b.rows[1]
++     var n = look(s, i) + look(a.rows[1], i)
++     for q in 0..<3:
++         let h = house(i)
++         let x = h.shelf
++         let t = x.rows[1]
++         n += look(t, i) + look(h.name, i)
++     let o: Shelf? = shelf(i)
++     if let y = o:
++         n += look(y.name, i)
++         let u = y.rows[0]
++         n += look(u, i)
++     return n
+. run
+. narrow

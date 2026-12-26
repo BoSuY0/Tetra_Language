@@ -285,16 +285,22 @@ T n += twice(
 + echo "status $?"
 + grep '^FAIL\|^search' out
 + story out
-+ sed -n "s/^FAIL    the compiler refuses it, \([^:]*\): .*/refusal \1/p" out >> $pieces
-+ $search seed=7 $options > out
-+ echo "declared $?"
-+ grep '^FAIL\|^search' out
++ sed -n "s/^FAIL    the compiler refuses it, \([^:]*\): .*/refusal \1/p" out > rule
++ cp $pieces whole
++ for word in "longer(" "short("; do
++   { cat whole; echo "needs $word"; cat rule; } > $pieces
++   $search seed=7 $options > out
++   echo "only programs with $word $?"
++   grep '^FAIL\|^search' out
++ done
 $ /usr/bin/bash session {verify} {dir} @/. {compiler}
 T status 1
 T FAIL    the compiler refuses it,
 T search memory: 1 different failure(s); 64 programs tried in
 T n += short(300)
-T declared 0
+T only programs with longer( 1
+T FAIL    the compiler refuses it,
+T only programs with short( 0
 T search memory: no failure; 64 programs tried in
 - var x
 - let x
