@@ -332,6 +332,10 @@ uses io:
             return 0
         if ty == 3 && root + 1 == stop && members.share_name(id, before):
             return 0
+        if root + 1 == stop && members.counts(ty) && (guard || places.owns_share(id)):
+            // This name has a share of the whole value. A guard hands it on, and without one the
+            // callee gets one more.
+            return 0
         return lex.named_owner(root, root, root, "cannot consume '",
             "': its storage belongs to another owner; use .copy()")
     if members.counts(ty) && (ir.op(ir.pc() - 1) == ir.RECORD || members.produced(ir.pc() - 1)):

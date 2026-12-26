@@ -590,7 +590,15 @@ func takes(tag: Int, a: Int, b: Int) -> Bool:
         tag == ir.NOT || tag == ir.LENGTH || tag == ir.DEREF || tag == ir.DATA ||
         tag == ir.TAG || tag == ir.COMPLEMENT || tag == ir.RET && a == 0
 
-func open_frame(bytes: Int) -> Int:
+// Code of the heap without a frame stands in front of the present function.
+var hurried: Bool
+
+func open_frame(bytes: Int) -> Int
+uses io:
+    if hurried:
+        // The reports expect the frame at the start of a function.
+        fault.mark(bin.pos() + 1, PUSHED)
+        fault.mark(bin.pos() + 4, FRAMED)
     bin.triple(0x55, 0x48, 0x89)
     bin.byte0(0xe5)
     return abi.reserve(bytes)
@@ -1463,7 +1471,10 @@ uses io:
             continue
         if ir.op(i) == ir.ENTER:
             caller = ir.aux(i)
-            heap.shorten(caller)
+            hurried = heap.shortens(caller)
+            if hurried:
+                fault.mark(bin.pos(), NO_FRAME)
+                heap.shorten(caller)
             if provider.replaces(caller):
                 i = scheduler.wrapper(caller, i, bounds)
                 continue

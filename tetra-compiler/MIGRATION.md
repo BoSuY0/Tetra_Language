@@ -1795,7 +1795,7 @@ reinit_after_move_test.go, owned_slice_release_test.go, send_typed_owned_test.go
 selfhost managed, island_guard and actor_capacity tests.
 
 ```cases
-0111 4 464 1392 1639 2026 2234 2310 2691 2752 3652 4141 4776 5787 6067 | use after move
+0111 4 464 1639 2026 2234 2310 2691 2752 3652 5787 6067 | use after move
 0111 5858 | use after the storage of 'box' ended
 0111 614 3615 4386 | cannot use consumed value
 ```
@@ -2314,6 +2314,18 @@ registers of another processor and the calls of WASI there. With the right targe
 ```cases
 0111 5171 6133 | WASI Preview 1 requires unsafe wasm32-wasi code
 0111 5261 6132 | invalid asm register
+```
+
+### Decision variable-gets-a-new-text
+
+A name of a String has a share of it. So a variable can get a new text while another name
+still reads the old one, on one way or on all. Go check accepts the three programs and its
+build refuses them. The decision retired-owner kept them refused, because the name had moved
+the text away from its variable. Now they build and give 0, 3 and 0, also with
+`--checking-heap`. The case book new_values holds more of them.
+
+```cases
+0100 1392 4141 4776
 ```
 
 ## Pinned verdicts

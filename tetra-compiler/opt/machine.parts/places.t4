@@ -50,7 +50,7 @@ func choose_homes() -> Int:
             else if !defined:
                 moved += weight(spot(n, INSIDE)) + returns(start, of(one, END))
             s = of(one, FOLLOWER)
-        if writes < moved:
+        if writes < moved && !hesitant:
             fill(owner, FLAGS, SPILLED | FRESH)
     return value_count
 

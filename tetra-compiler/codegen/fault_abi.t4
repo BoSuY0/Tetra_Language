@@ -27,6 +27,7 @@ var trap: Int
 // can be in front of it, and with a frame rbp has the address of that word. Most functions start
 // with "push rbp; mov rbp, rsp", so this needs no marks. Others have one at their start.
 const NO_FRAME: Int = 0
+const PUSHED: Int = 1
 const FRAMED: Int = 2
 var marks: ptr
 var count: Int
@@ -205,6 +206,19 @@ uses io:
     mark(bin.pos() + width, FRAMED)
     return bin.pos()
 
+// A frame behind the first instruction of a function, and its end.
+pub func open() -> Int
+uses io:
+    bin.byte0(0x55)
+    mark(bin.pos(), PUSHED)
+    bin.triple(0x48, 0x89, 0xe5)
+    return mark(bin.pos(), FRAMED)
+
+pub func close() -> Int
+uses io:
+    bin.byte0(0x5d)
+    return mark(bin.pos(), NO_FRAME)
+
 // The code from this position on has another rule.
 pub func mark(at: Int, rule: Int) -> Int
 uses io:
@@ -373,6 +387,9 @@ uses io:
         i += 1
         while i < ir.pc() && ir.op(i) != ir.ENTER:
             i += 1
+        // The rule behind the return of the last function says nothing about this one.
+        while n < count && marked(n) == start && rule(n) == FRAMED:
+            n += 1
         let begin = n
         bin.patch(row + 24, bin.pos() - base)
         while n < count:

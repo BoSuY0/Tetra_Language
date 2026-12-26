@@ -782,7 +782,8 @@ uses io:
     var i = mark
     while i > 0:
         var p = dependents[i] as Int
-        while p != 0:
+        let last = replaced(i)
+        while p > last:
             let owner0 = borrowed_slot[p] as Int
             if owner0 > mark && owner0 <= live && borrowed_token[p] == ids[65536 + owner0] &&
                places.guard_slot(65536 + owner0) != 0 && !places.gone(i):
@@ -1374,8 +1375,9 @@ uses io:
     if sink != 0 && sink <= live && types[65536 + sink] == types[id] && carrier(types[id]):
         return lex.disjoint(t, ids[65536 + sink])
     var p = dependents[id - 65536] as Int
+    let last = replaced(id - 65536)
     var loan = false
-    while p != 0:
+    while p > last:
         let source = 65536 + borrowed_slot[p] as Int
         let token0 = borrowed_token[p]
         let ty = types[source]
@@ -1470,12 +1472,29 @@ uses io:
             i = dependent(id, i)
     return id
 
+// The lenders up to this number lent the binding a value that it has no more on this path.
+func replaced(slot: Int) -> Int:
+    if dependents[slot] == 0u16:
+        return 0
+    return places.freed(slot)
+
+func lent(slot: Int) -> Bool:
+    return dependents[slot] as Int > replaced(slot)
+
+// The binding gets a value that comes from none of its old lenders.
+pub func vacate(id: Int, t: Int) -> Int
+uses io:
+    if lent(id - 65536):
+        places.vacate(id - 65536, loans, t)
+    return id
+
 func add_loan(slot0: Int, owner0: Int) -> Int
 uses io:
     if slot0 == owner0:
         return slot0
     var p = dependents[slot0] as Int
-    while p != 0:
+    let last = replaced(slot0)
+    while p > last:
         if borrowed_slot[p] as Int == owner0 && borrowed_token[p] == ids[65536 + owner0]:
             return slot0
         p = next_loan[p] as Int
@@ -1491,14 +1510,15 @@ uses io:
 
 pub func depends_on(id: Int, owner: Int) -> Bool:
     var p = dependents[id - 65536] as Int
-    while p != 0:
+    let last = replaced(id - 65536)
+    while p > last:
         if borrowed_slot[p] as Int == owner - 65536:
             return true
         p = next_loan[p] as Int
     return false
 
 pub func aliases_storage(id: Int) -> Bool:
-    return id > 65536 && dependents[id - 65536] != 0
+    return id > 65536 && lent(id - 65536)
 
 pub func derived(id: Int, source: Int) -> Bool:
     if id == source:
@@ -1506,14 +1526,15 @@ pub func derived(id: Int, source: Int) -> Bool:
     if id <= 65536 || source <= 65536:
         return false
     var p = dependents[id - 65536] as Int
-    while p != 0:
+    let last = replaced(id - 65536)
+    while p > last:
         if borrowed_slot[p] as Int == source - 65536 && borrowed_token[p] == ids[source]:
             return true
         p = next_loan[p] as Int
     return false
 
 pub func depends(id: Int) -> Bool:
-    return id > 65536 && dependents[id - 65536] != 0u16
+    return id > 65536 && lent(id - 65536)
 
 pub func aliased(id: Int) -> Bool:
     return dependent(id, 0) != 0
@@ -1538,7 +1559,8 @@ uses io:
     let owner0 = source - 65536
     add_loan(dest, owner0)
     var p = dependents[owner0] as Int
-    while p != 0:
+    let last = replaced(owner0)
+    while p > last:
         let original = borrowed_slot[p] as Int
         if borrowed_token[p] == ids[65536 + original]:
             add_loan(dest, original)

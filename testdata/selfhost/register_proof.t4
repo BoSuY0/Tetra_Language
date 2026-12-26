@@ -2,6 +2,11 @@
 // repository and of random programs. Those have more values than registers and are only built:
 // a proof needs no run and no answer.
 //
+// The compiler places values by cost, and that keeps rare placements out of nearly all programs:
+// a value that visited a register only for the first node of a block lost its home, and none of
+// 7000 functions showed it. So the checker also builds everything with few registers and with
+// values that go to their homes as late as possible. A wrong rule is then wrong in many functions.
+//
 // Arguments: COMPILER DIRECTORY CHECKER [PROGRAMS [SEED]]. The checker is the compiler for all.
 module register_proof
 
@@ -19,14 +24,20 @@ const MANY: Int = 5000
 // Not every test program can be built alone.
 const FEWEST_PROGRAMS: Int = 200
 const WRONG: Int = 3
+// A node with fixed registers can need all of these at once.
+const FEWEST_REGISTERS: Int = 5
 
 var checker: Int
+// How many registers the checker may use, or zero for the usual placement.
+var allowed: Int
 var functions: Int
 
 // Build this file with the checker. The answer is whether it can be built.
 func proved(file: Int, option: borrow String, more: borrow String) -> Bool
 uses io, link:
     var cmd = t.command(checker)
+    if allowed != 0:
+        t.path(cmd, strained(allowed))
     t.arg(cmd, "build")
     if option.len != 0:
         t.arg(cmd, option)
@@ -53,6 +64,15 @@ uses io, link:
         return false
     functions += count_after("register proof: ")
     return true
+
+func strained(registers: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("strained=")
+    bin.number(registers)
+    let text = str.capture(mark)
+    bin.rewind(mark)
+    return text
 
 // The number behind these words in the output.
 func count_after(words: borrow String) -> Int
@@ -104,6 +124,12 @@ uses io, link:
             built = proved(file, "--memory-holders", "")
         t.require(built, "the checker cannot build the compiler")
         t.require(functions > MANY, "the checker does not see the functions of the compiler")
+    for more in 0..<4:
+        allowed = FEWEST_REGISTERS + more
+        functions = 0
+        t.require(proved(file, "", ""), "the checker cannot build the compiler with few registers")
+        t.require(functions > MANY, "few registers hide the functions of the compiler")
+    allowed = 0
     return say("PASS every function of the compiler keeps its values")
 
 // The programs of one directory.
@@ -118,6 +144,9 @@ uses io, link:
         index += 1
         if main_program(file) && proved(file, "", ""):
             programs += 1
+            allowed = FEWEST_REGISTERS + index % 4
+            t.require(proved(file, "", ""), "a program cannot be built with few registers")
+            allowed = 0
     return programs
 
 func main_program(file: Int) -> Bool
@@ -133,10 +162,14 @@ uses io, link:
         invent_program(seed + k)
         t.write("pressure.t4", str.capture(mark))
         bin.rewind(mark)
-        if k % 3 == 1:
-            t.require(proved(t.path_in("pressure.t4"), "-g", ""), "a random program is refused")
-        else:
-            t.require(proved(t.path_in("pressure.t4"), "", ""), "a random program is refused")
+        let file = t.path_in("pressure.t4")
+        for few in 0..<2:
+            allowed = few * (FEWEST_REGISTERS + k % 4)
+            if k % 3 == 1:
+                t.require(proved(file, "-g", ""), "a random program is refused")
+            else:
+                t.require(proved(file, "", ""), "a random program is refused")
+        allowed = 0
     return say("PASS random functions with too many values keep them")
 
 func argument(index: Int, otherwise: Int) -> Int

@@ -14222,10 +14222,9 @@ $ ./app
 +             return 99
 +         i = i + 1
 +     return bad / 50
-$ tetra check s_param_field.t4
-? 1
-! s_param_field.t4:12:15: 
-! String field replacement requires an owned String; use .copy()
+$ tetra build --no-incremental -o app s_param_field.t4
+$ ./app
+? 42
 : s_borrow_field.t4
 + struct Bag:
 +     items: String
@@ -14312,10 +14311,9 @@ $ tetra check s_bfield_outer.t4
 +             return 99
 +         i = i + 1
 +     return bad / 50
-$ tetra check s_iofield_field.t4
-? 1
-! s_iofield_field.t4:12:18: 
-! String field replacement requires an owned String; use .copy()
+$ tetra build --no-incremental -o app s_iofield_field.t4
+$ ./app
+? 42
 : s_alias_outerw.t4
 + struct Bag:
 +     items: String

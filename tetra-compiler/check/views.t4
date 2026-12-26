@@ -40,6 +40,9 @@ const GLOBAL: Int = 8192
 // This is a binding property, separate from expression flags.
 const CAPTURE_INPUT: Int = 16384
 const REPEATED: Int = 32768
+// The expression flag of the same bit. A part of the value has come from another owner, which
+// can have a name for it. The value has a share of its own.
+const SHARED: Int = 32768
 // The binding is another name for a String that has an owner already.
 const ALIASED_TEXT: Int = 8192
 const ELEMENT: Int = 262144
@@ -47,7 +50,7 @@ const ELEMENT: Int = 262144
 const LENT: Int = 16384
 const PAUSED: Int = 65536
 const LOCAL_LOAN: Int = 131072
-const FLAGS: Int = 16383 | LENT | PAUSED | LOCAL_LOAN
+const FLAGS: Int = 16383 | LENT | SHARED | PAUSED | LOCAL_LOAN
 const INPUT_SHIFT: Int = 18
 const NODES: Int = 131071
 var sources: Int
@@ -117,7 +120,9 @@ pub func extract(ty: Int) -> Int:
 
 // The value will have shares of all its texts. It still tells where they come from.
 pub func own_texts() -> Int:
-    let known = sources & (LITERAL | COPIED_TEXT)
+    var known = sources & (LITERAL | COPIED_TEXT | SHARED)
+    if !ownerless(0u64):
+        known = known | SHARED
     detach(3)
     return state(sources | known)
 
@@ -162,6 +167,10 @@ pub func unknown_text(id: Int) -> Bool:
 pub func private_result() -> Bool:
     return sources & (REFERENCES | LITERAL) == 0 && sources >> INPUT_SHIFT == 0
 
+// The same, and no other owner has lent a part of it.
+pub func new_result() -> Bool:
+    return private_result() && sources & SHARED == 0
+
 // Whether the value can name storage of a caller, which the heap may not know.
 pub func from_outside() -> Bool:
     return sources & (PARAMETER | loans.BORROWED | ALLOCATION) != 0
@@ -177,6 +186,9 @@ pub func from_caller() -> Bool:
 // Program text needs no owner, so a literal can take an owned place.
 pub func private_text() -> Bool:
     return sources & REFERENCES == 0 && sources >> INPUT_SHIFT == 0
+
+pub func new_text() -> Bool:
+    return private_text() && sources & SHARED == 0
 
 // The same for one argument,  next to the inputs of the earlier ones.
 pub func unowned_text(before: u64) -> Bool:
@@ -238,6 +250,36 @@ pub func references(id: Int) -> Bool:
         if sym.derived(inputs[i], id):
             return true
         i += 1
+    return false
+
+// Whether the argument from this token on names storage of the binding under another name.
+pub func names(id: Int, path: Int, start: Int, before: u64) -> Bool
+uses io:
+    for k in inputs_at(before)..<inputs_now():
+        if inputs[k] != id && sym.derived(inputs[k], id):
+            return true
+    var i = carried
+    while i != 0 && i != list(before):
+        let loan = loan_of(i)
+        if places.lent_by(loan, id, sym.token(id), path) && reads_name(id, path, start):
+            // The result of a call can turn out to name nothing of its argument.
+            writeback.outlived(writeback.ended_at(loan, 0), start)
+        i = after(i)
+    return false
+
+// Whether the program reads a name of this storage from this token on.
+func reads_name(id: Int, path: Int, start: Int) -> Bool
+uses io:
+    for t in start..<lex.at():
+        var local = 0
+        if lex.kind(t) == 1 && !lex.is(t - 1, lex.DOT):
+            local = sym.local_id(t)
+        if local > 65536 && local != id:
+            var i = places.next_loan(local - 65536, 0)
+            while i != 0:
+                if places.lent_by(places.loan_at(i), id, sym.token(id), path):
+                    return true
+                i = places.next_loan(local - 65536, i)
     return false
 
 // Whether the value names an argument that the caller has marked as borrowed.
@@ -484,7 +526,8 @@ uses io:
         producer = environments.OWNED
     else:
         producer = environments.join(producer, sym.producer(id))
-    sources = sources | (sym.source_flags(id) & FLAGS & ~(CAPTURE_INPUT | ALIASED_TEXT))
+    sources = sources | (sym.source_flags(id) & FLAGS &
+        ~(CAPTURE_INPUT | ALIASED_TEXT | REPEATED))
     if ty == 3 && sym.kind(id) == 1:
         literal()
     let state = sym.view(id)
@@ -964,6 +1007,16 @@ uses io:
     bin.raw("'")
     diagnostic.mark(2102)
     return lex.detail(t, "borrowed ", bin.tail(start))
+
+// The value on the stack replaces the whole value of the binding.
+pub func rebind(id: Int, ty: Int) -> Int
+uses io:
+    for i in 0..<sources >> INPUT_SHIFT:
+        if inputs[i] == id:
+            return bind(id, ty)
+    if id > 65536:
+        sym.vacate(id, lex.at())
+    return bind(id, ty)
 
 pub func bind(id: Int, ty: Int) -> Int
 uses io:

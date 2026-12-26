@@ -41,6 +41,8 @@ uses io:
         return 175
     if n == 28:
         return 219
+    if n == 39:
+        return 20
     if n == 55:
         return 365
     if n == 72:

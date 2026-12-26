@@ -5,17 +5,22 @@
 // what the allocation promises there, and every way into it has to keep these promises. So the
 // proof holds for all inputs and does not trust the live ranges, the places or the moves.
 //
+// `strained=N` in front of the arguments lets the allocation use only N registers and store values
+// as late as it can. Then every program has the rare cases that the rules of cost avoid.
+//
 // It does not judge the nodes themselves, the code of STACKED nodes, and what other functions
 // write into the frame. `--checking-registers` looks for changes by the last two when a program
 // runs. See register_proof.t4, which runs the proof.
 module main
 
+import base.argv as argv
 import base.column as column
 import base.corpus as corpus
 import base.errors as errors
 import base.finder as finder
 import base.host as host
 import base.output as bin
+import base.paths as paths
 import base.process as process
 import base.stream as stream
 import build.context as context
@@ -143,9 +148,22 @@ uses io:
         at = fact(LENGTH)
     return wrong
 
+func read_strain() -> Int
+uses io:
+    argv.read()
+    let at = argv.next_arg(0)
+    if !argv.starts_with(at, "strained="):
+        return 0
+    let most = argv.positive(argv.setting(at, "strained"))
+    let next = argv.next_arg(at)
+    let line = argv.line()
+    argv.replace(at, paths.slice(line, next, line.len))
+    return machine.strain(most)
+
 func main() -> Int
 uses alloc, io, islands, mem:
     process.enter()
+    read_strain()
     options.read()
     if host.kind() != host.BUILD || host.multiple() || host.target_id() != 1:
         return errors.fail("expected a build for linux-x64")

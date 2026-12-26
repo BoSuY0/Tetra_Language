@@ -147,12 +147,15 @@ pub func describe(code: Int, rule: Int, loss: Int, wish: Int) -> Int:
 
 // The scan prefers a register with a small number.
 pub func offer(register: Int) -> Int:
-    usable = usable | 1 << register
+    offers += 1
+    if offers <= allowance:
+        usable = usable | 1 << register
     return register
 
 pub func withdraw() -> Int:
     number_bits()
     usable = 0
+    offers = 0
     return 0
 
 // Start a function. The numbers up to `common` belong to values that can be alive in more than

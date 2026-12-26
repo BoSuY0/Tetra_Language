@@ -75,6 +75,8 @@ $ narrow
 . program heap_pace
 = large blocks keep their alignment and their mappings merge
 . program heap_maps
+= the first span can lie at the address whose number in the map is zero
+. program first_span
 = a large list grows in its place and stays whole where it has to move
 % NAME heap_growth heap_growth_plain
 $ tetra build -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \

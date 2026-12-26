@@ -167,6 +167,12 @@ uses io, link:
     if checker != 0:
         compiler = checker
     var build = t.command(compiler)
+    if checker != 0:
+        // See register_proof.t4 for the reason.
+        let few = ["strained=5", "strained=6", "strained=8", ""]
+        let which = seed / 8 % few.len
+        if few[which].len != 0:
+            t.arg(build, few[which])
     t.arg(build, "build")
     if checker != 0:
         t.arg(build, "-I")

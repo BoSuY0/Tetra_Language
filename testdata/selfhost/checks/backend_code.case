@@ -1,0 +1,1360 @@
+# Programs of the kind that a backend consists of: parsers, tables of records with texts and
+# lists, caches, repeated calls, states, groups. Each one is written the way that comes to mind
+# first, and the compiler has to take it like that.
+( run
+$ tetra run main.t4
+"
+)
+= a request gets its parameters from a query text
+: main.t4
++ module main
++
++ struct Param:
++     name: String
++     value: String
++
++ struct Request:
++     method: String
++     path: String
++     params: []Param
++     count: Int
++
++ enum Bad:
++     case empty
++     case method(String)
++     case line(Int)
++
++ func find(s: borrow String, byte: Int, from: Int) -> Int:
++     var i = from
++     while i < s.len:
++         if s[i] as Int == byte:
++             return i
++         i += 1
++     return -1
++
++ func cut(s: borrow String, from: Int, to: Int) -> String
++ uses alloc, mem:
++     return s.window(from, to - from).copy()
++
++ func parse_params(s: borrow String) -> []Param throws Bad
++ uses alloc, mem:
++     var amount = 1
++     for c in s:
++         if c == 38:
++             amount += 1
++     var list = core.collection_new<Param>(amount)
++     var at = 0
++     for i in 0..<amount:
++         var end = find(s, 38, at)
++         if end < 0:
++             end = s.len
++         let eq = find(s, 61, at)
++         if eq < 0 || eq > end:
++             throw Bad.line(i)
++         list[i] = Param(name: cut(s, at, eq), value: cut(s, eq + 1, end))
++         at = end + 1
++     return list
++
++ func parse(line: borrow String) -> Request throws Bad
++ uses alloc, mem:
++     if line.len == 0:
++         throw Bad.empty
++     let space = find(line, 32, 0)
++     if space < 0:
++         throw Bad.line(0)
++     let method = cut(line, 0, space)
++     if method != "GET" && method != "POST":
++         throw Bad.method(method)
++     let target = cut(line, space + 1, line.len)
++     let mark = find(target, 63, 0)
++     if mark < 0:
++         return Request(method: method, path: target, params: core.collection_new<Param>(0),
++             count: 0)
++     let params = try parse_params(cut(target, mark + 1, target.len))
++     let n = params.len
++     return Request(method: method, path: cut(target, 0, mark), params: params, count: n)
++
++ func param(r: borrow Request, name: borrow String) -> String?
++ uses alloc, mem:
++     for p in r.params:
++         if p.name == name:
++             return p.value.copy()
++     return none
++
++ func handle(line: borrow String) -> String throws Bad
++ uses alloc, mem:
++     let r = try parse(line)
++     let user = param(r, "user") ?? "nobody"
++     return r.method + " " + r.path + " " + user
++
++ func answer(line: borrow String) -> String
++ uses alloc, mem:
++     return catch handle(line):
++     case Bad.empty:
++         "empty".copy()
++     case Bad.method(m):
++         "bad method " + m
++     case Bad.line(n):
++         "bad line".copy()
++
++ func main() -> Int
++ uses alloc, io, mem:
++     if answer("GET /items?user=ann&page=2") != "GET /items ann":
++         return 1
++     if answer("GET /items") != "GET /items nobody":
++         return 2
++     if answer("PUT /items") != "bad method PUT":
++         return 3
++     if answer("POST /a?b") != "bad line":
++         return 4
++     if answer("") != "empty":
++         return 5
++     return 0
+. run
+= a table of users with texts and lists gets new rows
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++
++ struct User:
++     id: Int
++     name: String
++     tags: []String
++
++ struct Table:
++     rows: vec.Vec<User>
++     last: Int
++
++ func tags(a: borrow String, b: borrow String) -> []String
++ uses alloc, mem:
++     var l = core.collection_new<String>(2)
++     l[0] = a.copy()
++     l[1] = b.copy()
++     return l
++
++ func add(t: inout Table, name: borrow String, tag: borrow String) -> Int
++ uses alloc, mem:
++     t.last += 1
++     vec.push<User>(t.rows, User(id: t.last, name: name.copy(), tags: tags(tag, "all")))
++     return t.last
++
++ func rename(t: inout Table, id: Int, name: borrow String) -> Bool
++ uses alloc, mem:
++     for i in 0..<t.rows.len:
++         if let u = vec.get<User>(t.rows, i):
++             if u.id == id:
++                 let next = User(id: id, name: name.copy(), tags: tags(u.tags[0], u.tags[1]))
++                 return vec.set<User>(t.rows, i, next)
++     return false
++
++ func retag(t: inout Table, id: Int, tag: borrow String) -> Bool
++ uses alloc, mem:
++     for i in 0..<t.rows.len:
++         if let u = vec.get<User>(t.rows, i):
++             if u.id == id:
++                 return vec.set<User>(t.rows, i, User(id: id, name: u.name.copy(),
++                     tags: tags(tag, "all")))
++     return false
++
++ func with_tag(t: borrow Table, tag: borrow String) -> Int
++ uses mem:
++     var n = 0
++     for i in 0..<t.rows.len:
++         if let u = vec.get<User>(t.rows, i):
++             for x in u.tags:
++                 if x == tag:
++                     n += 1
++     return n
++
++ func name_of(t: borrow Table, i: Int) -> String
++ uses alloc, mem:
++     if let u = vec.get<User>(t.rows, i):
++         return u.name.copy()
++     return "none".copy()
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var t = Table(rows: vec.new<User>(), last: 0)
++     for i in 0..<9:
++         if i % 2 == 0:
++             add(t, "even", "a")
++         else:
++             add(t, "odd", "b")
++     if t.rows.len != 9 || with_tag(t, "a") != 5 || with_tag(t, "all") != 9:
++         return 1
++     if !rename(t, 3, "third") || rename(t, 30, "none"):
++         return 2
++     if name_of(t, 2) != "third":
++         return 3
++     if !retag(t, 4, "c") || with_tag(t, "b") != 3 || with_tag(t, "c") != 1 || with_tag(t,
++        "all") != 9:
++         return 4
++     return 0
+. run
+= a cache forgets its oldest entry
+: main.t4
++ module main
++
++ import lib.core.collections.owned_hash as hash
++
++ struct Item:
++     body: String
++     hits: Int
++     until: Int
++
++ struct Cache:
++     items: hash.HashMap<String, Item>
++     now: Int
++     misses: Int
++
++ func load(key: borrow String) -> String
++ uses alloc, mem:
++     return "body of " + key
++
++ func read(c: inout Cache, key: borrow String) -> String
++ uses alloc, mem:
++     if let row = hash.get<String, Item>(c.items, key):
++         if row.value.until > c.now:
++             return row.value.body.copy()
++     c.misses += 1
++     let body = load(key)
++     let item = Item(body: body, hits: 0, until: c.now + 10)
++     hash.insert<String, Item>(c.items, hash.entry<String, Item>(key.copy(), item))
++     return body
++
++ func touch(c: inout Cache, key: borrow String) -> Bool
++ uses alloc, mem:
++     let old = hash.remove<String, Item>(c.items, key)
++     if let row = old:
++         let v = row.value
++         let next = Item(body: v.body, hits: v.hits + 1, until: v.until)
++         return hash.insert<String, Item>(c.items, hash.entry<String, Item>(key.copy(), next))
++     return false
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var c = Cache(items: hash.new<String, Item>(), now: 0, misses: 0)
++     for i in 0..<30:
++         c.now = i
++         if read(c, "a") != "body of a" || read(c, "b") != "body of b":
++             return 1
++         if !touch(c, "a"):
++             return 2
++     if c.misses != 6:
++         return 3
++     if touch(c, "c"):
++         return 4
++     c = Cache(items: hash.new<String, Item>(), now: c.now, misses: c.misses)
++     if hash.len<String, Item>(c.items) != 0 || c.misses != 6:
++         return 5
++     return 0
+. run
+= a client tries again and keeps what it has learnt
+: main.t4
++ module main
++
++ enum Fault:
++     case timeout(Int)
++     case refused(String)
++
++ enum Try:
++     case done(String)
++     case again(String)
++     case never(String)
++
++ struct Link:
++     host: String
++     tries: Int
++     log: []String
++
++ struct Reply:
++     status: Int
++     body: String
++
++ func send(link: inout Link, text: borrow String) -> Reply throws Fault
++ uses alloc, mem:
++     link.tries += 1
++     if link.tries % 4 != 0:
++         throw Fault.timeout(link.tries)
++     let host = link.host
++     if text.len == 0:
++         throw Fault.refused("nothing to send to " + host)
++     return Reply(status: 200, body: host + ": " + text)
++
++ func send_body(link: inout Link, text: borrow String) -> Try throws Fault
++ uses alloc, mem:
++     let r = try send(link, text)
++     return Try.done(r.body)
++
++ func attempt(link: inout Link, text: borrow String) -> Try
++ uses alloc, mem:
++     return catch send_body(link, text):
++     case Fault.timeout(n):
++         Try.again("timeout".copy())
++     case Fault.refused(why):
++         Try.never(why)
++
++ func run(link: inout Link, text: borrow String, limit: Int) -> String
++ uses alloc, mem:
++     for i in 0..<limit:
++         match attempt(link, text):
++         case Try.done(body):
++             return body
++         case Try.again(why):
++             link.log[i] = why
++         case Try.never(why):
++             link.log[i] = why
++             return why
++     return link.log[limit - 1].copy()
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var link = Link(host: "db" + "1", tries: 0, log: core.collection_new<String>(5))
++     if run(link, "hello", 5) != "db1: hello":
++         return 1
++     if link.log[2] != "timeout" || link.tries != 4:
++         return 2
++     if run(link, "hello", 2) != "timeout":
++         return 3
++     link.tries = 0
++     if run(link, "", 5) != "nothing to send to db1":
++         return 4
++     link = Link(host: link.host, tries: 0, log: core.collection_new<String>(5))
++     if run(link, "x", 4) != "db1: x":
++         return 5
++     return 0
+. run
+= an order goes through its states
+: main.t4
++ module main
++
++ enum State:
++     case idle
++     case waiting(String, Int)
++     case ready(String, []String)
++     case failed(String)
++
++ enum Event:
++     case start(String)
++     case part(String)
++     case finish
++     case stop(String)
++
++ func grown(l: borrow []String, x: borrow String) -> []String
++ uses alloc, mem:
++     var r = core.collection_new<String>(l.len + 1)
++     for i in 0..<l.len:
++         r[i] = l[i].copy()
++     r[l.len] = x.copy()
++     return r
++
++ func step(s: consume State, e: borrow Event) -> State
++ uses alloc, mem:
++     match s:
++     case State.idle:
++         match e:
++         case Event.start(name):
++             return State.waiting(name.copy(), 0)
++         case _:
++             return State.failed("not started")
++     case State.waiting(name, n):
++         match e:
++         case Event.part(p):
++             var l = core.collection_new<String>(1)
++             l[0] = p.copy()
++             return State.ready(name, l)
++         case Event.stop(why):
++             return State.failed(name + ": " + why)
++         case _:
++             return State.waiting(name, n + 1)
++     case State.ready(name, parts):
++         match e:
++         case Event.part(p):
++             return State.ready(name, grown(parts, p))
++         case Event.stop(why):
++             return State.failed(name + ": " + why)
++         case _:
++             return State.ready(name, parts)
++     case State.failed(why):
++         return State.failed(why)
++
++ func describe(s: borrow State) -> String
++ uses alloc, mem:
++     match s:
++     case State.idle:
++         return "idle".copy()
++     case State.waiting(name, n):
++         return "waiting " + name
++     case State.ready(name, parts):
++         var all = name.copy()
++         for p in parts:
++             all = all + " " + p
++         return all
++     case State.failed(why):
++         return "failed " + why
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var s = State.idle
++     s = step(s, Event.start("job"))
++     s = step(s, Event.finish)
++     if describe(s) != "waiting job":
++         return 1
++     s = step(s, Event.part("one"))
++     s = step(s, Event.part("two"))
++     s = step(s, Event.finish)
++     if describe(s) != "job one two":
++         return 2
++     s = step(s, Event.stop("full"))
++     s = step(s, Event.finish)
++     if describe(s) != "failed job: full":
++         return 3
++     return 0
+. run
+= a loop makes a record out of its old parts
+: main.t4
++ module main
++
++ struct Page:
++     title: String
++     lines: []String
++     next: String?
++
++ func filled(n: Int) -> []String
++ uses alloc, mem:
++     var l = core.collection_new<String>(n)
++     for i in 0..<n:
++         l[i] = "line" + " x"
++     return l
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var page = Page(title: "first" + "!", lines: filled(1), next: none)
++     for i in 2..<8:
++         let seen = page.lines.len
++         page = Page(title: page.title, lines: filled(i), next: page.title)
++         if page.lines.len != seen + 1:
++             return 1
++     if page.title != "first!" || (page.next ?? "") != "first!":
++         return 2
++     page = Page(title: page.title + "?", lines: page.lines, next: none)
++     page = Page(title: "x", lines: page.lines, next: page.title)
++     if (page.next ?? "") != "first!?" || page.lines.len != 7 || page.lines[6] != "line x":
++         return 3
++     return 0
+. run
+= orders are sorted and grouped by customer
+: main.t4
++ module main
++
++ import lib.core.collections.order as order
++ import lib.core.collections.vector as vec
++
++ struct Order:
++     customer: String
++     total: Int
++     lines: []String
++
++ struct Group:
++     customer: String
++     total: Int
++     orders: Int
++
++ func made(customer: borrow String, total: Int) -> Order
++ uses alloc, mem:
++     var l = core.collection_new<String>(1)
++     l[0] = customer + " line"
++     return Order(customer: customer.copy(), total: total, lines: l)
++
++ func cheaper(a: borrow Order, b: borrow Order) -> Bool:
++     return a.total < b.total
++
++ func richer(a: borrow Group, b: borrow Group) -> Bool:
++     return a.total > b.total
++
++ func group(orders: borrow []Order) -> vec.Vec<Group>
++ uses alloc, mem:
++     var groups = vec.new<Group>()
++     for o in orders:
++         var found = false
++         for i in 0..<groups.len:
++             if let g = vec.get<Group>(groups, i):
++                 if g.customer == o.customer:
++                     let next = Group(customer: g.customer.copy(), total: g.total + o.total,
++                         orders: g.orders + 1)
++                     found = vec.set<Group>(groups, i, next)
++         if !found:
++             vec.push<Group>(groups, Group(customer: o.customer.copy(), total: o.total, orders: 1))
++     return groups
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var l = core.collection_new<Order>(5)
++     l[0] = made("ann", 50)
++     l[1] = made("bob", 10)
++     l[2] = made("ann", 30)
++     l[3] = made("cid", 90)
++     l[4] = made("bob", 25)
++     order.sort_by<Order>(l, cheaper)
++     if l[0].total != 10 || l[4].total != 90 || l[4].lines[0] != "cid line":
++         return 1
++     var g = group(l)
++     if g.len != 3:
++         return 2
++     var best = Group(customer: "none".copy(), total: 0, orders: 0)
++     for i in 0..<g.len:
++         if let x = vec.get<Group>(g, i):
++             if richer(x, best):
++                 best = Group(customer: x.customer.copy(), total: x.total, orders: x.orders)
++     if best.customer != "cid" || best.total != 90 || best.orders != 1:
++         return 3
++     return 0
+. run
+= routes with named parts match a path
+: main.t4
++ module main
++
++ struct Route:
++     method: String
++     parts: []String
++
++ struct Match:
++     index: Int
++     names: []String
++     values: []String
++
++ func split(path: borrow String) -> []String
++ uses alloc, mem:
++     var n = 0
++     for c in path:
++         if c == 47:
++             n += 1
++     var l = core.collection_new<String>(n)
++     var from = 1
++     var k = 0
++     for i in 1..<path.len + 1:
++         if i == path.len || path[i] == 47:
++             l[k] = path.window(from, i - from).copy()
++             k += 1
++             from = i + 1
++     return l
++
++ func route(method: borrow String, path: borrow String) -> Route
++ uses alloc, mem:
++     return Route(method: method.copy(), parts: split(path))
++
++ func fits(r: borrow Route, method: borrow String, parts: borrow []String) -> Bool:
++     if r.method != method || r.parts.len != parts.len:
++         return false
++     for i in 0..<parts.len:
++         if r.parts[i][0] != 58 && r.parts[i] != parts[i]:
++             return false
++     return true
++
++ func find(routes: borrow []Route, method: borrow String, path: borrow String) -> Match?
++ uses alloc, mem:
++     let parts = split(path)
++     for i in 0..<routes.len:
++         if fits(routes[i], method, parts):
++             var n = 0
++             for p in routes[i].parts:
++                 if p[0] == 58:
++                     n += 1
++             var names = core.collection_new<String>(n)
++             var values = core.collection_new<String>(n)
++             var k = 0
++             for j in 0..<parts.len:
++                 let p = routes[i].parts[j].copy()
++                 if p[0] == 58:
++                     names[k] = p.window(1, p.len - 1).copy()
++                     values[k] = parts[j].copy()
++                     k += 1
++             return Match(index: i, names: names, values: values)
++     return none
++
++ func value(m: borrow Match, name: borrow String) -> String
++ uses alloc, mem:
++     for i in 0..<m.names.len:
++         if m.names[i] == name:
++             return m.values[i].copy()
++     return "".copy()
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var routes = core.collection_new<Route>(3)
++     routes[0] = route("GET", "/users")
++     routes[1] = route("GET", "/users/:id")
++     routes[2] = route("PUT", "/users/:id/tags/:tag")
++     if let m = find(routes, "GET", "/users/42"):
++         if m.index != 1 || value(m, "id") != "42":
++             return 1
++     else:
++         return 2
++     if let m = find(routes, "PUT", "/users/7/tags/new"):
++         if m.index != 2 || value(m, "tag") != "new" || value(m, "id") != "7" || value(m,
++            "x") != "":
++             return 3
++     else:
++         return 4
++     if let m = find(routes, "GET", "/none"):
++         return 5
++     return 0
+. run
+= a text of settings changes a record of settings
+: main.t4
++ module main
++
++ struct Limits:
++     body: Int
++     rate: Int?
++
++ struct Config:
++     host: String
++     port: Int
++     origins: []String
++     limits: Limits
++     secret: String?
++
++ func defaults() -> Config
++ uses alloc, mem:
++     return Config(host: "localhost".copy(), port: 80, origins: core.collection_new<String>(0),
++         limits: Limits(body: 1024, rate: none),
++         secret: none)
++
++ func number(s: borrow String) -> Int?:
++     var n = 0
++     if s.len == 0:
++         return none
++     for c in s:
++         if c < 48 || c > 57:
++             return none
++         n = n * 10 + c as Int - 48
++     return n
++
++ func with(c: consume Config, key: borrow String, value: borrow String) -> Config
++ uses alloc, mem:
++     if key == "host":
++         return Config(host: value.copy(), port: c.port, origins: c.origins, limits: c.limits,
++             secret: c.secret)
++     if key == "port":
++         return Config(host: c.host, port: number(value) ?? c.port, origins: c.origins,
++             limits: c.limits,
++             secret: c.secret)
++     if key == "rate":
++         let limits = Limits(body: c.limits.body, rate: number(value))
++         return Config(host: c.host, port: c.port, origins: c.origins, limits: limits,
++             secret: c.secret)
++     if key == "secret":
++         return Config(host: c.host, port: c.port, origins: c.origins, limits: c.limits,
++             secret: value.copy())
++     if key == "origin":
++         var l = core.collection_new<String>(c.origins.len + 1)
++         for i in 0..<c.origins.len:
++             l[i] = c.origins[i].copy()
++         l[c.origins.len] = value.copy()
++         return Config(host: c.host, port: c.port, origins: l, limits: c.limits, secret: c.secret)
++     return c
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var c = defaults()
++     c = with(c, "host", "example.org")
++     c = with(c, "port", "8080")
++     c = with(c, "port", "none")
++     c = with(c, "origin", "a.org")
++     c = with(c, "origin", "b.org")
++     c = with(c, "rate", "50")
++     c = with(c, "unknown", "50")
++     if c.host != "example.org" || c.port != 8080 || c.origins.len != 2 || c.origins[1] != "b.org":
++         return 1
++     if (c.limits.rate ?? 0) != 50 || c.limits.body != 1024 || (c.secret ?? "") != "":
++         return 2
++     c = with(c, "secret", "s3")
++     let old = c.secret
++     c.secret = none
++     if (old ?? "") != "s3":
++         return 3
++     if let s = c.secret:
++         return 4
++     return 0
+. run
+= a queue gives jobs out and takes them back
+: main.t4
++ module main
++
++ import lib.core.collections.deque as deque
++
++ struct Job:
++     id: Int
++     kind: String
++     input: []String
++     tries: Int
++
++ struct Worker:
++     jobs: deque.VecDeque<Job>
++     dead: deque.VecDeque<Job>
++     done: Int
++
++ func input(i: Int) -> []String
++ uses alloc, mem:
++     var l = core.collection_new<String>(2)
++     l[0] = "first".copy()
++     l[1] = "second".copy()
++     if i % 3 == 0:
++         l[1] = "bad".copy()
++     return l
++
++ func works(j: borrow Job) -> Bool:
++     for s in j.input:
++         if s == "bad":
++             return false
++     return true
++
++ func turn(w: inout Worker) -> Bool
++ uses alloc, mem:
++     let next = deque.pop_front<Job>(w.jobs)
++     if let j = next:
++         if works(j):
++             w.done += 1
++             return true
++         if j.tries == 2:
++             deque.push_back<Job>(w.dead, j)
++             return true
++         let again = Job(id: j.id, kind: j.kind, input: j.input, tries: j.tries + 1)
++         deque.push_back<Job>(w.jobs, again)
++         return true
++     return false
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var w = Worker(jobs: deque.new<Job>(), dead: deque.new<Job>(), done: 0)
++     for i in 0..<7:
++         deque.push_back<Job>(w.jobs, Job(id: i, kind: "mail".copy(), input: input(i), tries: 0))
++     var turns = 0
++     while turn(w):
++         turns += 1
++     if turns != 13 || w.done != 4 || w.dead.len != 3:
++         return 1
++     if let j = deque.pop_front<Job>(w.dead):
++         if j.id != 0 || j.kind != "mail" || j.input[1] != "bad" || j.tries != 2:
++             return 2
++     else:
++         return 3
++     return 0
+. run
+= a table of sessions renews and ends them
+: main.t4
++ module main
++
++ import lib.core.collections.owned_hash as hash
++
++ struct Session:
++     user: String
++     roles: []String
++     seen: Int
++
++ struct Store:
++     sessions: hash.HashMap<String, Session>
++     next: Int
++
++ enum Login:
++     case unknown
++     case locked(Int)
++     case ok(String)
++
++ func roles(admin: Bool) -> []String
++ uses alloc, mem:
++     var n = 1
++     if admin:
++         n = 2
++     var l = core.collection_new<String>(n)
++     l[0] = "user".copy()
++     if admin:
++         l[1] = "admin".copy()
++     return l
++
++ func token(n: Int) -> String
++ uses alloc, mem:
++     var t = "t".copy()
++     for i in 0..<n:
++         t = t + "x"
++     return t
++
++ func login(s: inout Store, user: borrow String, password: borrow String) -> Login
++ uses alloc, mem:
++     if password.len < 3:
++         return Login.unknown
++     if user == "locked":
++         return Login.locked(s.next)
++     s.next += 1
++     let key = token(s.next)
++     let session = Session(user: user.copy(), roles: roles(user == "root"), seen: s.next)
++     hash.insert<String, Session>(s.sessions, hash.entry<String, Session>(key.copy(), session))
++     return Login.ok(key)
++
++ func may(s: borrow Store, key: borrow String, role: borrow String) -> Bool
++ uses alloc, mem:
++     if let row = hash.get<String, Session>(s.sessions, key):
++         for r in row.value.roles:
++             if r == role:
++                 return true
++     return false
++
++ func demote(s: inout Store, key: borrow String) -> Bool
++ uses alloc, mem:
++     if let row = hash.remove<String, Session>(s.sessions, key):
++         let old = row.value
++         let next = Session(user: old.user, roles: roles(false), seen: old.seen)
++         hash.insert<String, Session>(s.sessions, hash.entry<String, Session>(key.copy(), next))
++         return true
++     return false
++
++ func key_of(l: consume Login) -> String?
++ uses alloc, mem:
++     match l:
++     case Login.ok(key):
++         return key
++     case Login.locked(n):
++         return none
++     case Login.unknown:
++         return none
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var s = Store(sessions: hash.new<String, Session>(), next: 0)
++     let a = key_of(login(s, "root", "secret")) ?? ""
++     let b = key_of(login(s, "ann", "secret")) ?? ""
++     let c = key_of(login(s, "locked", "secret")) ?? "none"
++     if a != "tx" || b != "txx" || c != "none":
++         return 1
++     if !may(s, a, "admin") || may(s, b, "admin") || !may(s, b, "user") || may(s, c, "user"):
++         return 2
++     if !demote(s, a) || demote(s, c) || may(s, a, "admin") || !may(s, a, "user"):
++         return 3
++     return 0
+. run
+= a tree of folders grows from paths
+: main.t4
++ module main
++
++ struct Node:
++     name: String
++     parent: Int
++     children: []i32
++     note: String?
++
++ func child(list: borrow []i32, at: Int) -> []i32
++ uses alloc, mem:
++     var l = core.make_i32(list.len + 1)
++     for i in 0..<list.len:
++         l[i] = list[i]
++     l[list.len] = at as i32
++     return l
++
++ func path(names: borrow []String, parents: borrow []i32, at: Int) -> String
++ uses alloc, mem:
++     var text = names[at].copy()
++     var i = parents[at] as Int
++     while i >= 0:
++         text = names[i].copy() + "/" + text
++         i = parents[i] as Int
++     return text
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var names = core.collection_new<String>(4)
++     names[0] = "root".copy()
++     names[1] = "a".copy()
++     names[2] = "b".copy()
++     names[3] = "c".copy()
++     var parents = core.make_i32(4)
++     parents[0] = -1 as i32
++     parents[1] = 0
++     parents[2] = 1
++     parents[3] = 1
++     if path(names, parents, 3) != "root/a/c":
++         return 1
++     var n = Node(name: "x".copy(), parent: -1, children: core.make_i32(0), note: none)
++     for i in 0..<5:
++         n = Node(name: n.name, parent: n.parent, children: child(n.children, i), note: n.name)
++     if n.children.len != 5 || n.children[4] != 4 || (n.note ?? "") != "x":
++         return 2
++     return 0
+. run
+= a listing goes from page to page with a token
+: main.t4
++ module main
++
++ struct Row:
++     id: Int
++     title: String
++
++ struct Page:
++     rows: []Row
++     next: Int?
++     label: String
++
++ struct Filter:
++     word: String?
++     from: Int
++     size: Int
++
++ func has(text: borrow String, word: borrow String) -> Bool:
++     if word.len > text.len:
++         return false
++     for i in 0..<text.len - word.len + 1:
++         if text.window(i, word.len) == word:
++             return true
++     return false
++
++ func keeps(f: borrow Filter, r: borrow Row) -> Bool:
++     if let w = f.word:
++         return has(r.title, w)
++     return true
++
++ func page(all: borrow []Row, f: borrow Filter) -> Page
++ uses alloc, mem:
++     var hits = 0
++     for r in all:
++         if keeps(f, r):
++             hits += 1
++     var size = hits - f.from
++     if size < 0:
++         size = 0
++     if size > f.size:
++         size = f.size
++     var rows = core.collection_new<Row>(size)
++     var seen = 0
++     for r in all:
++         if keeps(f, r):
++             let at = seen - f.from
++             if at >= 0 && at < size:
++                 rows[at] = Row(id: r.id, title: r.title.copy())
++             seen += 1
++     var next: Int? = none
++     if f.from + size < hits:
++         next = f.from + size
++     let word = f.word ?? "everything"
++     return Page(rows: rows, next: next, label: "rows with " + word)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var all = core.collection_new<Row>(10)
++     for i in 0..<10:
++         if i % 3 == 0:
++             all[i] = Row(id: i, title: "a red box".copy())
++         else:
++             all[i] = Row(id: i, title: "a box".copy())
++     var f = Filter(word: "red", from: 0, size: 3)
++     var p = page(all, f)
++     if p.rows.len != 3 || p.rows[2].id != 6 || p.label != "rows with red":
++         return 1
++     f = Filter(word: f.word, from: p.next ?? 0, size: f.size)
++     p = page(all, f)
++     if p.rows.len != 1 || p.rows[0].id != 9 || p.next != none:
++         return 2
++     f = Filter(word: none, from: 9, size: f.size)
++     p = page(all, f)
++     if p.rows.len != 1 || p.label != "rows with everything":
++         return 3
++     return 0
+. run
+= a template gets its values from a table
+: main.t4
++ module main
++
++ enum Piece:
++     case text(String)
++     case name(String)
++
++ struct Var:
++     name: String
++     value: String
++
++ struct Template:
++     pieces: []Piece
++     source: String
++
++ enum Wrong:
++     case open(Int)
++     case unknown(String)
++
++ func count(s: borrow String) -> Int:
++     var n = 1
++     for c in s:
++         if c == 123 || c == 125:
++             n += 1
++     return n
++
++ func parse(source: borrow String) -> Template throws Wrong
++ uses alloc, mem:
++     var pieces = core.collection_new<Piece>(count(source))
++     var from = 0
++     var k = 0
++     var inside = false
++     for i in 0..<source.len:
++         let c = source[i]
++         if c == 123:
++             if inside:
++                 throw Wrong.open(i)
++             pieces[k] = Piece.text(source.window(from, i - from).copy())
++             k += 1
++             from = i + 1
++             inside = true
++         else if c == 125:
++             if !inside:
++                 throw Wrong.open(i)
++             pieces[k] = Piece.name(source.window(from, i - from).copy())
++             k += 1
++             from = i + 1
++             inside = false
++     if inside:
++         throw Wrong.open(source.len)
++     pieces[k] = Piece.text(source.window(from, source.len - from).copy())
++     return Template(pieces: pieces, source: source.copy())
++
++ func value(vars: borrow []Var, name: borrow String) -> String throws Wrong
++ uses alloc, mem:
++     for v in vars:
++         if v.name == name:
++             return v.value.copy()
++     throw Wrong.unknown(name.copy())
++
++ func fill(t: borrow Template, vars: borrow []Var) -> String throws Wrong
++ uses alloc, mem:
++     var out = "".copy()
++     for p in t.pieces:
++         match p:
++         case Piece.text(s):
++             out = out + s
++         case Piece.name(n):
++             let v = try value(vars, n)
++             out = out + v
++     return out
++
++ func render(source: borrow String, vars: borrow []Var) -> String throws Wrong
++ uses alloc, mem:
++     let t = try parse(source)
++     let text = try fill(t, vars)
++     return text
++
++ func page(source: borrow String, vars: borrow []Var) -> String
++ uses alloc, mem:
++     return catch render(source, vars):
++     case Wrong.open(at):
++         "open".copy()
++     case Wrong.unknown(name):
++         "no " + name
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var vars = core.collection_new<Var>(2)
++     vars[0] = Var(name: "user".copy(), value: "Ann".copy())
++     vars[1] = Var(name: "n".copy(), value: "3".copy())
++     if page("Hi {user}, {n} new", vars) != "Hi Ann, 3 new":
++         return 1
++     if page("Hi {who}", vars) != "no who" || page("Hi {who", vars) != "open" || page("",
++        vars) != "":
++         return 2
++     return 0
+. run
+= a ledger refuses what an account does not have
+: main.t4
++ module main
++
++ struct Entry:
++     account: String
++     amount: Int
++
++ struct Ledger:
++     entries: []Entry
++     used: Int
++     last: String?
++
++ enum Refused:
++     case funds(String, Int)
++     case full
++
++ func balance(l: borrow Ledger, account: borrow String) -> Int:
++     var n = 0
++     for i in 0..<l.used:
++         if l.entries[i].account == account:
++             n += l.entries[i].amount
++     return n
++
++ func post(l: inout Ledger, account: borrow String, amount: Int) -> Int throws Refused
++ uses alloc, mem:
++     if l.used == l.entries.len:
++         throw Refused.full
++     let now = balance(l, account)
++     if now + amount < 0:
++         throw Refused.funds(account.copy(), now)
++     l.entries[l.used] = Entry(account: account.copy(), amount: amount)
++     l.used += 1
++     l.last = account.copy()
++     return now + amount
++
++ func both(l: inout Ledger, from: borrow String, to: borrow String, n: Int) -> Int throws Refused
++ uses alloc, mem:
++     let left = try post(l, from, 0 - n)
++     try post(l, to, n)
++     return left
++
++ func transfer(l: inout Ledger, from: borrow String, to: borrow String, n: Int) -> String
++ uses alloc, mem:
++     let used = l.used
++     let last = l.last
++     let left = catch both(l, from, to, n):
++     case Refused.funds(name, have):
++         0 - have - 1
++     case Refused.full:
++         -1000
++     if left < 0:
++         l.used = used
++         l.last = last
++         return "refused".copy()
++     return "done".copy()
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var l = Ledger(entries: core.collection_new<Entry>(6), used: 0, last: none)
++     let start = catch post(l, "ann", 100):
++     case _:
++         -1
++     if start != 100:
++         return 1
++     if transfer(l, "ann", "bob", 30) != "done" || transfer(l, "bob", "ann", 31) != "refused":
++         return 2
++     if transfer(l, "bob", "ann", 10) != "done" || balance(l, "ann") != 80 || balance(l,
++        "bob") != 20:
++         return 3
++     if transfer(l, "ann", "bob", 1) != "refused" || l.used != 5 || (l.last ?? "") != "ann":
++         return 4
++     return 0
+. run
+= lines of a table with quotes become records
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++
++ struct Person:
++     name: String
++     city: String?
++     age: Int
++
++ struct Report:
++     people: vec.Vec<Person>
++     errors: vec.Vec<String>
++
++ func field(line: borrow String, index: Int) -> String?
++ uses alloc, mem:
++     var from = 0
++     var at = 0
++     for i in 0..<line.len + 1:
++         if i == line.len || line[i] == 44:
++             if at == index:
++                 return line.window(from, i - from).copy()
++             at += 1
++             from = i + 1
++     return none
++
++ func number(s: borrow String) -> Int?:
++     if s.len == 0:
++         return none
++     var n = 0
++     for c in s:
++         if c < 48 || c > 57:
++             return none
++         n = n * 10 + c as Int - 48
++     return n
++
++ func row(line: borrow String) -> Person?
++ uses alloc, mem:
++     let name = field(line, 0) ?? ""
++     let age = number(field(line, 2) ?? "") ?? -1
++     if name.len == 0 || age < 0:
++         return none
++     var city = field(line, 1)
++     if (city ?? "").len == 0:
++         city = none
++     return Person(name: name, city: city, age: age)
++
++ func load(lines: borrow []String) -> Report
++ uses alloc, mem:
++     var r = Report(people: vec.new<Person>(), errors: vec.new<String>())
++     for line in lines:
++         let p = row(line)
++         if let person = p:
++             vec.push<Person>(r.people, person)
++         else:
++             vec.push<String>(r.errors, "bad line: " + line)
++     return r
++
++ func city(r: borrow Report, i: Int) -> String
++ uses alloc, mem:
++     if let p = vec.get<Person>(r.people, i):
++         return (p.city ?? "nowhere").copy()
++     return "nobody".copy()
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var lines = core.collection_new<String>(4)
++     lines[0] = "Ann,Kyiv,31".copy()
++     lines[1] = "Bob,,42".copy()
++     lines[2] = ",Lviv,1".copy()
++     lines[3] = "Cid,Odesa,x".copy()
++     let r = load(lines)
++     if r.people.len != 2 || r.errors.len != 2:
++         return 1
++     if city(r, 0) != "Kyiv" || city(r, 1) != "nowhere" || city(r, 2) != "nobody":
++         return 2
++     if let e = vec.get<String>(r.errors, 1):
++         if e != "bad line: Cid,Odesa,x":
++             return 3
++     return 0
+. run
+= a table of slots drops what nobody has used for the longest time
+: main.t4
++ module main
++
++ struct Slot:
++     key: String
++     value: String
++     used: Int
++
++ struct Lru:
++     slots: []Slot
++     clock: Int
++     hits: Int
++
++ func create(n: Int) -> Lru
++ uses alloc, mem:
++     var l = core.collection_new<Slot>(n)
++     for i in 0..<n:
++         l[i] = Slot(key: "".copy(), value: "".copy(), used: 0)
++     return Lru(slots: l, clock: 0, hits: 0)
++
++ func find(c: borrow Lru, key: borrow String) -> Int:
++     for i in 0..<c.slots.len:
++         if c.slots[i].used != 0 && c.slots[i].key == key:
++             return i
++     return -1
++
++ func get(c: inout Lru, key: borrow String) -> String?
++ uses alloc, mem:
++     let at = find(c, key)
++     if at < 0:
++         return none
++     c.clock += 1
++     c.hits += 1
++     let s = c.slots[at]
++     c.slots[at] = Slot(key: s.key, value: s.value, used: c.clock)
++     return c.slots[at].value
++
++ func put(c: inout Lru, key: borrow String, value: borrow String) -> Int
++ uses alloc, mem:
++     c.clock += 1
++     var at = find(c, key)
++     if at < 0:
++         at = 0
++         for i in 1..<c.slots.len:
++             if c.slots[i].used < c.slots[at].used:
++                 at = i
++     c.slots[at] = Slot(key: key.copy(), value: value.copy(), used: c.clock)
++     return at
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var c = create(2)
++     put(c, "a", "1")
++     put(c, "b", "2")
++     if (get(c, "a") ?? "") != "1":
++         return 1
++     put(c, "c", "3")
++     if (get(c, "b") ?? "none") != "none" || (get(c, "a") ?? "") != "1" || (get(c,
++        "c") ?? "") != "3":
++         return 2
++     put(c, "a", "4")
++     if (get(c, "a") ?? "") != "4" || c.hits != 4:
++         return 3
++     return 0
+. run
+= an upload collects its parts and can end in each of them
+: main.t4
++ module main
++
++ enum Upload:
++     case empty
++     case open(String, []u8, Int)
++     case closed(String, []u8)
++
++ enum Bad:
++     case state(String)
++     case size(Int)
++
++ func begin(u: consume Upload, name: borrow String, size: Int) -> Upload throws Bad
++ uses alloc, mem:
++     match u:
++     case Upload.empty:
++         return Upload.open(name.copy(), core.make_u8(size), 0)
++     case Upload.open(old, data, n):
++         throw Bad.state("still open: " + old)
++     case Upload.closed(old, data):
++         return Upload.open(name.copy(), core.make_u8(size), 0)
++
++ func chunk(u: consume Upload, bytes: borrow []u8) -> Upload throws Bad
++ uses alloc, mem:
++     match u:
++     case Upload.open(name, data, n):
++         if n + bytes.len > data.len:
++             throw Bad.size(n + bytes.len)
++         var all = data
++         for i in 0..<bytes.len:
++             all[n + i] = bytes[i]
++         if n + bytes.len == all.len:
++             return Upload.closed(name, all)
++         return Upload.open(name, all, n + bytes.len)
++     case Upload.closed(name, data):
++         throw Bad.state("closed: " + name)
++     case Upload.empty:
++         throw Bad.state("empty".copy())
++
++ func whole(name: borrow String, parts: Int, size: Int) -> Upload throws Bad
++ uses alloc, mem:
++     var bytes = core.make_u8(4)
++     bytes[0] = 7
++     var u = try begin(Upload.empty, name, size)
++     for i in 0..<parts:
++         u = try chunk(u, bytes)
++     return u
++
++ func size(u: consume Upload) -> Int:
++     match u:
++     case Upload.closed(name, data):
++         return data.len + data[4] as Int
++     case Upload.open(name, data, n):
++         return n
++     case Upload.empty:
++         return 0
++
++ func result(parts: Int, all: Int) -> Int throws Bad
++ uses alloc, mem:
++     let u = try whole("file", parts, all)
++     return size(u)
++
++ func check(parts: Int, all: Int) -> Int
++ uses alloc, mem:
++     return catch result(parts, all):
++     case Bad.size(n):
++         0 - n
++     case Bad.state(why):
++         0 - why.len * 100
++
++ func main() -> Int
++ uses alloc, io, mem:
++     if check(3, 12) != 19 || check(2, 12) != 8 || check(3, 10) != -12 || check(4, 12) != -1200:
++         return 1
++     return 0
+. run

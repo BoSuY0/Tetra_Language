@@ -613,7 +613,7 @@ $ tetra check -I @/. main.t4
 +     if let r = vec.get<Row>(v, 1):
 +         vec.push<Row>(v, r)
 +     return v.len
-. refused 'r': use after move: local 'r' has no disjoint-owner proof
+. refused 'r': cannot consume 'r': its storage belongs to another owner; use .copy()
 . common
 +
 + func main() -> Int

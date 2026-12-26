@@ -389,6 +389,17 @@ uses io:
         i = after(i)
     return carried
 
+// The value has a share of all its storage, and no part of it can change under another name.
+// So it depends on no binding from which it has come.
+pub func stand_alone(before: u64) -> Int
+uses io:
+    if !from_outside():
+        var kept = sources & (CALLABLES | LITERAL | COPIED_TEXT | TAKEN | SHARED)
+        if !ownerless(before):
+            kept = kept | SHARED
+        state(before as Int >> INPUT_SHIFT << INPUT_SHIFT | kept)
+    return own(before)
+
 // A value of this type can name storage, whatever kind it is.
 func stores(ty: Int) -> Bool:
     return carries(ty) && contains(ty, 0) || callable(ty, 0)
@@ -539,7 +550,26 @@ uses io:
 // The value has storage of its own. It is no loan of this binding.
 pub func independent_of(id: Int) -> Int
 uses io:
-    let parent = places.subject_of(id)
+    return apart_from(id, places.subject_of(id))
+
+// The value has shares of all its storage and replaces the value of this binding. The binding
+// lends it nothing any more.
+pub func succeed(id: Int) -> Int
+uses io:
+    let count = sources >> INPUT_SHIFT
+    var kept = 0
+    for i in 0..<count:
+        if inputs[i] != id:
+            inputs[kept] = inputs[i]
+            kept += 1
+    if kept == count:
+        return id
+    state(kept << INPUT_SHIFT | sources & FLAGS | SHARED)
+    return apart_from(id, 0)
+
+// The value depends on neither of these bindings.
+pub func apart_from(id: Int, parent: Int) -> Int
+uses io:
     var i = carried
     carried = 0
     while i != 0:

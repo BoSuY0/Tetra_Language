@@ -256,6 +256,28 @@ $ tetra build -I @/. --target={TARGET} --actor-workers=1 -o drains drains.t4
 $ /usr/bin/bash signal.sh drains INT TERM
 ^ ^stopping 143\s*$
 %
+= a signal of a forked child stops only the child
+: forks.t4
++ module forks
++
++ import lib.sys.linux as linux
++
++ var status: [1]i32
++
++ func main() -> Int
++ uses capability, io, runtime:
++     unsafe:
++         let fd = core.shutdown_fd(core.cap_io())
++         let id = linux.syscall0(57u64)
++         if id == 0i64:
++             linux.syscall2(62u64, linux.syscall0(39u64) as u64, 15u64)
++             linux.syscall1(231u64, 7u64)
++         let ended = linux.syscall4(61u64, id as u64, status.ptr as u64, 0u64, 0u64)
++         if ended != id || status[0] != 143 * 256:
++             return 1
++         return core.wait_fd(fd, 1, core.deadline_ms(20), core.cap_io()) + 110
+$ tetra build -I @/. -o forks forks.t4
+$ forks
 # The program ends when the observer closes descriptor 3.
 : closed.t4
 + func main() -> Int
@@ -265,4 +287,4 @@ $ /usr/bin/bash signal.sh drains INT TERM
 +         return core.wait_fd(3, 1, -1, core.cap_io()) - 16
 $ tetra build -o closed closed.t4
 $ {live} guards ./closed
-" actor and signal stacks lie between guard pages\n
+" actor and reactor stacks lie between guard pages\n

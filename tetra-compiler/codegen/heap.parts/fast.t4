@@ -898,19 +898,26 @@ func quick(id: Int) -> Bool:
         id == plan.quick(plan.RETIRE) || id == plan.quick(plan.CONTAINS) ||
         id == plan.quick(plan.LOCATE) || id == plan.quick(plan.BOXED))
 
-// Take the lock. The routine for that can change every register.
-func gate_words() -> Int:
+// Take the lock. The routine for that can change every register. It can also wait for a long
+// time, so the reports need a frame around the words.
+func gate_words() -> Int
+uses io:
     let some = abi.register_words(given_words)
+    if some != 0:
+        fault.open()
     for k in 0..<some:
         abi.push(HELD[k])
     gate(enter_at)
     for k in 0..<some:
         abi.pop(HELD[some - 1 - k])
+    if some != 0:
+        fault.close()
     return some
 
 // The body that follows runs under the lock. A caller that has it already is a
 // routine of the heap. For any other caller take it and pass the same arguments.
-func fallback(id: Int) -> Int:
+func fallback(id: Int) -> Int
+uses io:
     own(AX)
     global(COMPARE, AX, plan.cell(plan.HOLDER))
     let inside = ahead(EQUAL)
@@ -945,15 +952,17 @@ func common(id: Int) -> Bool:
             return true
     return false
 
-pub func shorten(id: Int) -> Int:
+// Whether such a sequence stands in front of the routine.
+pub func shortens(id: Int) -> Bool:
     if !plan.process_heap() || host.large_model():
-        return 0
-    let wiping = id == plan.quick(plan.WIPE)
-    if !wiping && (!shortened() || !common(id)):
-        return 0
+        return false
+    return id == plan.quick(plan.WIPE) || shortened() && common(id)
+
+pub func shorten(id: Int) -> Int
+uses io:
     missed = 0
     hold_words(id)
-    if wiping:
+    if id == plan.quick(plan.WIPE):
         return wipe()
     shorten_common(id)
     if plan.local() && quick(id):

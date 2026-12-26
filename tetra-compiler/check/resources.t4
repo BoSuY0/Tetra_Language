@@ -662,29 +662,38 @@ uses io:
         slot = sym.dependent(id, slot)
     return id
 
-// The list has left its variable, which gets another one now. On a path around this block the
-// variable still has the old list, and only its other names on this path end.
-func renew(id: Int, t: Int) -> Int
+// The lists of this value have left their variable, which gets another value now. On a path around
+// this block the variable still has the old lists, and only their other names on this path end.
+pub func renew(id: Int, t: Int) -> Int
 uses io:
     var at = places.binding(id - 65536)
     while at != 0:
         let old = places.source(at)
         at = places.alternative(at)
-        if masks[old] as Int != VIEW || children[old] != 0 || !places.transferred(old) ||
-           intersects(current, old):
-            continue
-        for slot in 1..<sym.depth() + 1:
-            if slot + 65536 != id && !places.gone(slot) && references(slot, old):
-                places.invalidate(slot, t)
-        places.revive(old, t)
+        if masks[old] as Int == VIEW:
+            renew_lists(id, old, t)
     return id
+
+func renew_lists(id: Int, tree: Int, t: Int) -> Int
+uses io:
+    var row = tree
+    while row != 0:
+        if children[row] != 0:
+            renew_lists(id, children[row] as Int, t)
+        else if places.transferred(row) && !intersects(current, row):
+            for slot in 1..<sym.depth() + 1:
+                if slot + 65536 != id && !places.gone(slot) && references(slot, row):
+                    places.invalidate(slot, t)
+            places.revive(row, t)
+        row = tails[row] as Int
+    return tree
 
 // Invalidate aliases, not the old resource itself. After a conditional
 // overwrite the original owner still denotes that resource on the other
 // arm, but the old views are no longer safe on every path.
 pub func replace(id: Int, t: Int, ty: Int) -> Int
 uses io:
-    if id > 65536 && sym.slice(ty):
+    if id > 65536:
         renew(id, t)
     if id <= 65536 || sym.inout_binding(id) || places.gone(id - 65536):
         return id

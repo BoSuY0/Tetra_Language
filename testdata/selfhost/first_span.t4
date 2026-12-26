@@ -1,0 +1,55 @@
+// The first span of the heap can lie at any address. This program puts it at 0x7fff00000000,
+// where the bits between an address and its number in the map are all zero. It starts itself
+// again without random addresses and fills all memory above that place.
+module first_span
+
+import lib.core.collections.vector as vector
+import lib.sys.linux as linux
+
+var words: [2]u64
+
+func reserve(bytes: i64) -> i64
+uses io:
+    unsafe:
+        // No access, private, without a file and without a claim on real memory.
+        return linux.syscall6(9u64, 0u64, bytes as u64, 0u64, 0x4022u64, ~0u64, 0u64)
+
+func fill_above() -> Bool
+uses io:
+    var bytes = 0x100000000i64
+    while bytes >= 4096i64:
+        let base = reserve(bytes)
+        if base < 0i64:
+            return false
+        if base as u64 < 0x7fff00010000u64:
+            unsafe:
+                linux.syscall2(11u64, base as u64, bytes as u64)
+            bytes = bytes / 2i64
+    return true
+
+func keep(n: Int) -> Int
+uses alloc, mem:
+    var list = vector.new<Int>()
+    for i in 0..<n:
+        vector.push<Int>(list, i)
+    var below = 0
+    if n > 30:
+        below = keep(n - 7)
+    if list.len != n || vector.as_slice<Int>(list)[n - 1] != n - 1:
+        return -1
+    return below
+
+func main() -> Int
+uses alloc, io, mem:
+    let fixed = 0x40000u64
+    unsafe:
+        let now = linux.syscall1(135u64, 0xffffffffu64) as u64
+        if now & fixed == 0u64:
+            linux.syscall1(135u64, now | fixed)
+            let path = "/proc/self/exe\x00"
+            words[0] = path.ptr as u64
+            linux.syscall3(59u64, words[0], words.ptr as u64, 0u64)
+            return 1
+    if !fill_above():
+        return 2
+    return keep(2000)

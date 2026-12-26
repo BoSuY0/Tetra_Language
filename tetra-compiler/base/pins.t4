@@ -19,7 +19,7 @@ pub func digest(row: borrow String) -> wire.View:
 
 // Lists of files. The toolchain index holds every file that an installed compiler carries.
 pub const TOOLCHAIN = "tetra-compiler/runtime/toolchain.index
-e96197fa6740c6fcefe61bb03a19abc05486f8613f006314a8942df0a6988983"
+0dd7cf45e25d37dea7e1943a931632e0105b972747c6e756f623e8d109a65eff"
 pub const LIBRARY = "tetra-compiler/runtime/library.index
 d4d1c1a7f6935a027877bbffb09e235185323df31d751cc39ee99fecf3e20e62"
 pub const STANDARD = "tetra-compiler/runtime/standard.index
@@ -56,7 +56,7 @@ a2aa0dc3515d1c814e537e5a9569d9d2735ca1528ee39e272a43e2eb32268e58"
 pub const ACTORS_FUTURES = "tetra-compiler/runtime/actors.parts/futures.t4
 2081c37f75fd3ec276b047d20c5bdac002c7070c7a45a99b2353fa7eaac73353"
 pub const ACTORS_REACTOR = "tetra-compiler/runtime/actors.parts/reactor.t4
-ac750ac89adf7c3a90c6580b2674bfbce1a5ce4a97a4141a4b223f8310e567e3"
+7a6c0e98753c16b71ccbe469a5ac322022a9132d5b14a3debcab7ed703eab4de"
 pub const ACTORS_WORKERS = "tetra-compiler/runtime/actors.parts/workers.t4
 b2bf43e27721a4310e32b9f123cb5df5ec509740319a23567f220c6a8ebf8a4b"
 
@@ -89,7 +89,7 @@ b7ad8c5884b6f66f65088637cfb18c54e74fc4903ce27adf89f01d0d65708fd8"
 pub const HEAP_SNAPSHOT = "tetra-compiler/runtime/heap.parts/snapshot.t4
 b0a5d560d5f91d4ba5280aa1cb0360cea17d6e18e2aab0bb6ec5339bac88b30e"
 pub const HEAP_SPANS = "tetra-compiler/runtime/heap.parts/spans.t4
-bdac637aa3b24f50bd5950505fe2ea8110fa66227e402509304c805d7b88405c"
+909fada724123b8ea302f94228692174d6803fdd858671cbafafde5a3c01d586"
 pub const HEAP_SYSTEM = "tetra-compiler/runtime/heap.parts/system.t4
 5bd449d740f79c841291ccdf6a796477fe7ae431bcd02ceca6d3621bef11ccd3"
 pub const HEAP_WORKERS = "tetra-compiler/runtime/heap.parts/workers.t4

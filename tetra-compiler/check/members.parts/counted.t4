@@ -79,7 +79,11 @@ uses io:
     if home:
         views.shed(before)
         return 0
-    views.own(before)
+    if slots.contains(ty, 0):
+        // An element that changes under one name of a list also changes for the other names.
+        views.own(before)
+    else:
+        views.stand_alone(before)
     share_value(ty)
     return join()
 
@@ -164,7 +168,10 @@ uses io:
         // The new owner has this text or a copy of it.
         views.own(before)
         return require_text(0)
-    if ty == 3 || sym.flat_slice(ty) && lent:
+    if ty == 3:
+        take_share(ty)
+        return views.stand_alone(before)
+    if sym.flat_slice(ty) && lent:
         return own_share_of(ty, before)
     if sym.flat_slice(ty):
         return 0

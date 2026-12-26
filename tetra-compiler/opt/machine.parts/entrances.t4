@@ -1,6 +1,19 @@
 // What the allocation promises at the start of a block, for the test that proves it.
 module opt.machine
 
+// How many of the offered registers the scan uses, and whether no home gets its value before that
+// leaves its register.
+var allowance: Int = 16
+var hesitant: Bool
+var offers: Int
+
+// The rules of cost keep rare allocations out of nearly all programs. The places have to be right
+// for every choice, so the test also asks for other ones.
+pub func strain(registers: Int) -> Int:
+    allowance = registers
+    hesitant = true
+    return registers
+
 // Nobody needs the value there.
 pub const ABSENT: Int = -2
 

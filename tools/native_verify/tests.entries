@@ -682,6 +682,14 @@ book kept_names
     groups self-check language
     limit 180
 
+book backend_code
+    groups self-check language
+    limit 180
+
+book new_values
+    groups self-check language
+    limit 180
+
 book foreign_memory
     groups self-check language
     limit 180
@@ -696,6 +704,7 @@ book heap_fast
     groups self-check native
     limit 180
     arg seed={seed}
+    covers testdata/selfhost/first_span.t4
     covers testdata/selfhost/heap_burst.t4 testdata/selfhost/heap_classes.t4
     covers testdata/selfhost/heap_drift.t4 testdata/selfhost/heap_growth.t4
     covers testdata/selfhost/heap_growth_plain.t4
@@ -705,6 +714,7 @@ book working_set
     groups self-check native
     limit 180
     needs qemu-aarch64
+    covers testdata/selfhost/deep_calls.t4 testdata/selfhost/first_list.t4
     covers testdata/selfhost/quiet_buffers.t4 testdata/selfhost/still_arrays.t4
 
 book arena
@@ -870,6 +880,18 @@ suite register_proof
     pass every function of the compiler keeps its values
     pass every function of the test programs and examples keeps its values
     pass random functions with too many values keep them
+
+# Programs run one instruction after the other. In front of each, the table that a report of a
+# fault reads has to know the callers.
+suite frame_steps
+    groups self-check native
+    untraced
+    limit 60
+    arg testdata/selfhost/products.t4
+    arg testdata/selfhost/lanes.t4
+    arg testdata/selfhost/spans.t4
+    arg testdata/selfhost/shared_parcels.t4
+    pass a report names the callers in front of every instruction
 
 book managed
     groups self-check native

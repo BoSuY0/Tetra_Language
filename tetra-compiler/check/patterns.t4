@@ -41,6 +41,8 @@ var column_flags: Int
 // The flags in front of the matched field of the holder.
 var part_flags: Int
 var part_subject: Bool
+// The holder has no name, so nothing can change it while the names of its payloads are in use.
+var hidden: Bool
 var lows: [4096]Int
 var keys: [4096]Int
 var count: Int
@@ -61,11 +63,12 @@ uses io:
     shared = root <= 65536 || last != stop || sym.inout_binding(root) || sym.kind(root) == 5
     return t
 
-pub func owned_by(id: Int) -> Int:
-    holder = id
+pub func owned_by(parent: Int, unnamed: Int) -> Int:
+    holder = parent + unnamed
+    hidden = unnamed != 0
     part_flags = 0
     part_subject = false
-    return id
+    return holder
 
 // The subject can be a field of a value that has a flag for each part. A
 // payload that moves out clears the flag there and ends the field.
@@ -232,9 +235,11 @@ uses io:
             places.leaves_subject(local)
     views.bind(local, ty)
     let lent = views.loans_of()
-    if places.part_flag(local) != 0 && (gen.destructor(ty) != 0 || members.leaves(ty, 0) == 0):
-        // The flag of this part tells who ends it, whatever ends the rest of the subject.
+    if places.part_flag(local) != 0 && members.ends_by_flags(ty, 0):
+        // The flags of this part tell who ends it, whatever ends the rest of the subject.
         views.shed(0u64)
+        if hidden:
+            views.apart_from(holder, 0)
     views.attach(local, ty)
     views.set_loans(lent)
     ir.emit(ir.LOCAL, slot, 0)

@@ -1,0 +1,1244 @@
+# A variable whose value has gone to a function, or has ended, gets a new one and is as good as
+# before, for every kind of value with storage. Its loans end with the value that they belong to
+# and with the part that they name. Each program repeats its steps, checks what every name reads
+# and must not grow.
+( common
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ enum Sum:
++     case one(String)
++     case two(String?, []String)
++
++ struct Row:
++     name: String
++     count: Int
++
++ struct Shelf:
++     name: String
++     rows: []String
++
++ struct House:
++     shelf: Shelf
++     name: String
++
++ struct Pair:
++     both: ((String, Int), String)
++
++ var page: wire.Buffer
++
++ func text(i: Int) -> String
++ uses alloc, mem:
++     if i % 2 == 0:
++         return "A" + " and some more words"
++     return "B" + " and some more words"
++
++ func bytes(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(30)
++     v[0] = (65 + i % 2) as u8
++     return v
++
++ func texts(i: Int) -> []String
++ uses alloc, mem:
++     var l = core.collection_new<String>(2)
++     l[0] = text(i)
++     l[1] = text(i)
++     return l
++
++ func shelf(i: Int) -> Shelf
++ uses alloc, mem:
++     return Shelf(name: text(i), rows: texts(i))
++
++ func house(i: Int) -> House
++ uses alloc, mem:
++     return House(shelf: shelf(i), name: text(i))
++
++ func look(v: borrow String, i: Int) -> Int:
++     return v[0] as Int - 65 - i % 2
++
++ func gone(v: consume String, i: Int) -> Int:
++     return v[0] as Int - 65 - i % 2
++
++ func emptied(h: consume House) -> Int:
++     return h.name.len - 21
++
++ func same(v: consume []u8) -> []u8:
++     return v
++
++ func keep(v: consume []String) -> []String:
++     return v
++
++ func last(a: consume []String, b: consume []String) -> []String:
++     return b
++
++ func stir() -> Int
++ uses alloc, mem:
++     let a = "zzzzzzzzzz" + "zzzzzzzzzzz"
++     let b = "yyyyyyyyyy" + "yyyyyyyyyyyyyyyyyyyy"
++     return a.len + b.len - 51
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 break
++             total = total * 10 + c - 48
++         return total
++
++ func main() -> Int
++ uses alloc, io, mem:
++     page = wire.allocate(4096)
++     var before = 0
++     for i in 0..<30000:
++         if step(i) != 0:
++             return 1
++         if i == 2000:
++             before = pages()
++     if pages() > before + 40:
++         return 2
++     return 0
+)
+( run
+$ tetra run main.t4
+"
+)
+( narrow
+$ tetra build --target linux-x86 -I @/. -o narrow main.t4
+$ narrow
+"
+)
+( refuse TEXT
+$ tetra check main.t4
+? 1
+! {TEXT}
+)
+( functions TYPE
++
++ func size(u: consume {TYPE}) -> Int:
++     return 0
++
++ func half(u: consume {TYPE}) -> {TYPE}:
++     return u
++
+)
+( record
++
++ struct Up:
++     name: String
++     data: []u8
++
++ func make(i: Int) -> Up
++ uses alloc, mem:
++     return Up(name: text(i), data: bytes(i))
++
++ func seen(u: borrow Up, i: Int) -> Int:
++     return look(u.name, i) + u.data[0] as Int - 65 - i % 2
+. functions Up
+)
+( wrapper
++
++ struct Bin:
++     data: []u8
++
++ func make(i: Int) -> Bin
++ uses alloc, mem:
++     return Bin(data: bytes(i))
++
++ func seen(u: borrow Bin, i: Int) -> Int:
++     return u.data[0] as Int - 65 - i % 2
+. functions Bin
+)
+( shelves
++
++ func make(i: Int) -> Shelf
++ uses alloc, mem:
++     return shelf(i)
++
++ func seen(u: borrow Shelf, i: Int) -> Int:
++     return look(u.name, i) + look(u.rows[1], i)
+. functions Shelf
+)
+( lists
++
++ func make(i: Int) -> []String
++ uses alloc, mem:
++     return texts(i)
++
++ func seen(u: borrow []String, i: Int) -> Int:
++     return look(u[1], i)
+. functions []String
+)
+( numbers
++
++ func make(i: Int) -> []u8
++ uses alloc, mem:
++     return bytes(i)
++
++ func seen(u: borrow []u8, i: Int) -> Int:
++     return u[0] as Int - 65 - i % 2
+. functions []u8
+)
+( words
++
++ func make(i: Int) -> String
++ uses alloc, mem:
++     return text(i)
++
++ func seen(u: borrow String, i: Int) -> Int:
++     return look(u, i)
+. functions String
+)
+( steps
++ func turns(i: Int) -> Int
++ uses alloc, mem:
++     var u = make(i)
++     var n = 0
++     for j in 0..<4:
++         size(u)
++         u = make(i)
++         if j == i % 5:
++             continue
++         n += seen(u, i)
++         if j == i % 7:
++             break
++         u = half(u)
++     return n + seen(u, i)
++
++ func one_way(i: Int) -> Int
++ uses alloc, mem:
++     var u = make(i)
++     if i % 3 == 0:
++         size(u)
++     u = make(i)
++     if i % 3 == 1:
++         drop(u)
++         u = make(i + 1)
++         return seen(u, i + 1)
++     return seen(u, i)
++
++ func each_way(i: Int) -> Int
++ uses alloc, mem:
++     var u = make(i)
++     size(u)
++     if i % 4 == 0:
++         u = make(i)
++     else if i % 4 == 1:
++         u = make(i + 1)
++         size(u)
++         u = half(make(i))
++     else if i % 4 == 2:
++         return 0
++     else:
++         match i % 3:
++         case 0:
++             u = make(i)
++         case _:
++             u = make(i + 2)
++     return seen(u, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     return turns(i) + one_way(i) + each_way(i)
+. run
+. narrow
+)
+( not_each_way
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var u = make(i)
++     size(u)
++     if i % 3 == 0:
++         u = make(i)
++     else if i % 3 == 1:
++         u = make(i + 2)
++     return seen(u, i)
+. refuse use after move: cannot use consumed value 'u'
+)
+( not_inside
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var u = make(i)
++     size(u)
++     if i % 3 == 0:
++         if i % 2 == 0:
++             u = make(i)
++     else:
++         u = make(i + 2)
++     return seen(u, i)
+. refuse use after move: cannot use consumed value 'u'
+)
+( given_again
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var u = make(i)
++     size(u)
++     if i % 3 == 0:
++         u = make(i)
++         size(u)
++     else:
++         u = make(i + 2)
++     return seen(u, i)
+. refuse use after move: cannot use consumed value 'u'
+)
+( other_name TEXT
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var u = make(i)
++     let v = u
++     if i % 3 == 0:
++         size(u)
++         u = make(i + 1)
++     return seen(v, i)
+. refuse {TEXT}
+)
+( guards
++
++ struct Guard:
++     tag: Int
++     value: []u8
++
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         let held = self.value
++         dropped += 1
++         drop(held)
++
++ impl Guard: Drop
++
++ var dropped: Int
++
++ func guarded(i: Int) -> Guard
++ uses alloc, mem:
++     return Guard(tag: i, value: bytes(i))
++
++ func guards(i: Int) -> []Guard
++ uses alloc, mem:
++     var l = core.collection_new<Guard>(2)
++     l[0] = guarded(i)
++     l[1] = guarded(i)
++     return l
++
++ enum Both:
++     case one(Guard)
++     case two(Guard?, []Guard)
++
++ func both(i: Int) -> Both
++ uses alloc, mem:
++     if i % 3 == 0:
++         return Both.one(guarded(i))
++     if i % 3 == 1:
++         return Both.two(none, guards(i))
++     return Both.two(guarded(i), guards(i))
++
++ func see(l: borrow []Guard, i: Int) -> Int:
++     return l[1].value[0] as Int - 65 - i % 2
++
++ func seeg(l: borrow Guard, i: Int) -> Int:
++     return l.value[0] as Int - 65 - i % 2
++
++ func sinks(g: consume Guard?) -> Int:
++     return 0
++
++ func sink(g: consume Guard) -> Int:
++     return 0
++
++ func lsink(g: consume []Guard) -> Int:
++     return 0
++
++ func ended(i: Int) -> Int
++ uses io:
++     let n = dropped
++     dropped = 0
++     if i % 3 == 0:
++         return n - 1
++     return n - i % 3 - 1
+)
+= a record with a text and a list that has gone gives its variable to a new one
+. common
+. record
+. steps
+= a record with a text and a list comes back on two ways of three
+. common
+. record
+. not_each_way
+= a record with a text and a list comes back on a part of a way
+. common
+. record
+. not_inside
+= a record with a text and a list comes back and goes again on one way
+. common
+. record
+. given_again
+= a record with one list that has gone gives its variable to a new one
+. common
+. wrapper
+. steps
+= a record with one list comes back on two ways of three
+. common
+. wrapper
+. not_each_way
+= a record with one list comes back on a part of a way
+. common
+. wrapper
+. not_inside
+= a record with one list comes back and goes again on one way
+. common
+. wrapper
+. given_again
+= a record with texts in a list that has gone gives its variable to a new one
+. common
+. shelves
+. steps
+= a record with texts in a list comes back on two ways of three
+. common
+. shelves
+. not_each_way
+= a record with texts in a list comes back on a part of a way
+. common
+. shelves
+. not_inside
+= a record with texts in a list comes back and goes again on one way
+. common
+. shelves
+. given_again
+= a list of texts that has gone gives its variable to a new one
+. common
+. lists
+. steps
+= a list of texts comes back on two ways of three
+. common
+. lists
+. not_each_way
+= a list of texts comes back on a part of a way
+. common
+. lists
+. not_inside
+= a list of texts comes back and goes again on one way
+. common
+. lists
+. given_again
+= a list of numbers that has gone gives its variable to a new one
+. common
+. numbers
+. steps
+= a list of numbers comes back on two ways of three
+. common
+. numbers
+. not_each_way
+= a list of numbers comes back on a part of a way
+. common
+. numbers
+. not_inside
+= a list of numbers comes back and goes again on one way
+. common
+. numbers
+. given_again
+= a text that has gone gives its variable to a new one
+. common
+. words
+. steps
+= a text comes back on two ways of three
+. common
+. words
+. not_each_way
+= a text comes back on a part of a way
+. common
+. words
+. not_inside
+= a text comes back and goes again on one way
+. common
+. words
+. given_again
+= another name of a record does not get the new value
+. common
+. record
+. other_name use after move: local 'v' has no disjoint-owner proof
+= another name of a record with one list does not get the new value
+. common
+. wrapper
+. other_name use after move: local 'v' has no disjoint-owner proof
+= a payload goes to a function and the list next to it stays
+. common
+. guards
++
++ func part(i: Int) -> Int
++ uses alloc, mem, io:
++     match both(i):
++     case Both.one(g):
++         return seeg(g, i)
++     case Both.two(a, l):
++         sinks(a)
++         return see(l, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem, io:
++     let n = part(i)
++     return n + ended(i)
+. run
+. narrow
+= a list goes to a function and the payload next to it stays
+. common
+. guards
++
++ func part(i: Int) -> Int
++ uses alloc, mem, io:
++     match both(i):
++     case Both.one(g):
++         return seeg(g, i)
++     case Both.two(a, l):
++         lsink(l)
++         if let g = a:
++             return seeg(g, i)
++         return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem, io:
++     let n = part(i)
++     return n + ended(i)
+. run
+. narrow
+= a payload has a new name and the list next to it stays
+. common
+. guards
++
++ func part(i: Int) -> Int
++ uses alloc, mem, io:
++     match both(i):
++     case Both.one(g):
++         return seeg(g, i)
++     case Both.two(a, l):
++         let b = a
++         return see(l, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem, io:
++     let n = part(i)
++     return n + ended(i)
+. run
+. narrow
+= a payload that has gone to a function has no value
+. common
+. guards
++
++ func part(i: Int) -> Int
++ uses alloc, mem, io:
++     match both(i):
++     case Both.one(g):
++         return seeg(g, i)
++     case Both.two(a, l):
++         sinks(a)
++         if let g = a:
++             return seeg(g, i)
++         return see(l, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem, io:
++     let n = part(i)
++     return n + ended(i)
+. refuse use after move: cannot use consumed value 'a'
+= a record with lists gets a new value with parts of its old one
+. common
++
++ struct Full:
++     shelf: Shelf
++     row: Row
++
++ struct Named:
++     shelf: Shelf
++     name: String
++
++ struct Opt:
++     shelf: Shelf
++     name: String?
++
++ func full(i: Int) -> Full
++ uses alloc, mem:
++     return Full(shelf: shelf(i), row: Row(name: text(i), count: 1))
++
++ func named(i: Int) -> Named
++ uses alloc, mem:
++     return Named(shelf: shelf(i), name: text(i))
++
++ func of_shelf(i: Int) -> Int
++ uses alloc, mem:
++     var x = full(i)
++     x = Full(shelf: shelf(i), row: Row(name: x.shelf.name, count: 1))
++     return look(x.row.name, i) + look(x.shelf.rows[1], i)
++
++ func own_text(i: Int) -> Int
++ uses alloc, mem:
++     var x = named(i)
++     x = Named(shelf: shelf(i), name: x.name)
++     x = Named(shelf: shelf(i), name: x.shelf.name)
++     return look(x.name, i) + look(x.shelf.rows[1], i)
++
++ func own_row(i: Int) -> Int
++ uses alloc, mem:
++     var x = full(i)
++     x = Full(shelf: shelf(i), row: x.row)
++     return look(x.row.name, i) + look(x.shelf.rows[1], i)
++
++ func optional(i: Int) -> Int
++ uses alloc, mem:
++     var x = Opt(shelf: shelf(i), name: text(i))
++     x = Opt(shelf: shelf(i), name: x.name)
++     x = Opt(shelf: shelf(i), name: x.shelf.name)
++     return look(x.name ?? "", i) + look(x.shelf.rows[1], i)
++
++ func same_list(i: Int) -> Int
++ uses alloc, mem:
++     var x = named(i)
++     x = Named(shelf: x.shelf, name: x.name)
++     return look(x.name, i) + look(x.shelf.rows[1], i)
++
++ func crossed(i: Int) -> Int
++ uses alloc, mem:
++     var x = named(i)
++     x = Named(shelf: Shelf(name: x.name, rows: x.shelf.rows), name: x.shelf.name)
++     return look(x.name, i) + look(x.shelf.rows[1], i)
++
++ func in_loop(i: Int) -> Int
++ uses alloc, mem:
++     var x = named(i)
++     for j in 0..<3:
++         x = Named(shelf: shelf(i), name: x.name)
++     return look(x.name, i) + look(x.shelf.rows[1], i)
++
++ func of_field(i: Int) -> Int
++ uses alloc, mem:
++     var x = named(i)
++     x.shelf = Shelf(name: x.shelf.name, rows: texts(i))
++     x.shelf = Shelf(name: x.name, rows: texts(i))
++     return look(x.shelf.name, i) + look(x.shelf.rows[1], i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     return of_shelf(i) + own_text(i) + own_row(i) + optional(i) + same_list(i) +
++         crossed(i) + in_loop(i) + of_field(i)
+. run
+. narrow
+= a function gives the record of its caller parts of the old one
+. common
++
++ struct Full:
++     shelf: Shelf
++     row: Row
++
++ struct Named:
++     shelf: Shelf
++     name: String
++
++ struct Opt:
++     shelf: Shelf
++     name: String?
++
++ func full(i: Int) -> Full
++ uses alloc, mem:
++     return Full(shelf: shelf(i), row: Row(name: text(i), count: 1))
++
++ func named(i: Int) -> Named
++ uses alloc, mem:
++     return Named(shelf: shelf(i), name: text(i))
++
++ func next(x: inout Named, i: Int) -> Int
++ uses alloc, mem:
++     x = Named(shelf: shelf(i), name: x.name)
++     x.shelf = Shelf(name: x.name, rows: texts(i))
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var x = named(i)
++     next(x, i)
++     return look(x.name, i) + look(x.shelf.rows[1], i)
+. run
+. narrow
+= a variable with a new value does not need its old lender
+. common
++
++ struct Two:
++     a: Shelf
++     b: Int
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(a: shelf(i), b: i)
++
++ func seen(v: borrow Shelf, i: Int) -> Int:
++     return look(v.name, i) + look(v.rows[1], i)
++
++ func at_once(i: Int) -> Int
++ uses alloc, mem:
++     var r = two(i)
++     var x = r.a
++     x = shelf(i)
++     r = two(i)
++     return seen(x, i)
++
++ func in_loop(i: Int) -> Int
++ uses alloc, mem:
++     var r = two(i)
++     var x = r.a
++     var n = 0
++     for j in 0..<3:
++         n += seen(x, i)
++         x = shelf(i)
++         r = two(i)
++     return n + seen(x, i)
++
++ func other_owner(i: Int) -> Int
++ uses alloc, mem:
++     var r = two(i)
++     var s = two(i)
++     var x = r.a
++     x = s.a
++     r = two(i)
++     return seen(x, i)
++
++ func both_ways(i: Int) -> Int
++ uses alloc, mem:
++     var r = two(i)
++     var x = r.a
++     if i % 5 == 0:
++         x = shelf(i)
++     else:
++         x = shelf(i)
++     r = two(i)
++     return seen(x, i)
++
++ func one_way(i: Int) -> Int
++ uses alloc, mem:
++     var r = two(i)
++     var x = r.a
++     if i % 5 == 0:
++         x = shelf(i)
++     r = two(i)
++     return seen(x, i)
++
++ func next_turn(i: Int) -> Int
++ uses alloc, mem:
++     var r = two(i)
++     var x = shelf(i)
++     var n = 0
++     for j in 0..<3:
++         r = two(i)
++         n += seen(x, i)
++         x = r.a
++     return n
++
++ func again(i: Int) -> Int
++ uses alloc, mem:
++     var r = two(i)
++     var x = r.a
++     x = shelf(i)
++     x = r.a
++     r = two(i)
++     return seen(x, i)
++
++ func last_owner(i: Int) -> Int
++ uses alloc, mem:
++     var r = two(i)
++     var s = two(i)
++     var x = r.a
++     x = s.a
++     s = two(i)
++     return seen(x, i)
++
++ func through_name(i: Int) -> Int
++ uses alloc, mem:
++     var r = two(i)
++     var x = r.a
++     let y = x
++     x = shelf(i)
++     r = two(i)
++     return seen(y, i)
++
++ func itself(i: Int) -> Int
++ uses alloc, mem:
++     var r = two(i)
++     var x = r.a
++     x = x
++     r = two(i)
++     return seen(x, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     return at_once(i) + in_loop(i) + other_owner(i) + both_ways(i) + one_way(i) +
++         next_turn(i) + again(i) + last_owner(i) + through_name(i) + itself(i)
+. run
+. narrow
+= a list that a record shares cannot change for the record
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var r = shelf(i)
++     let s = Shelf(name: text(i), rows: r.rows)
++     r.rows[0] = text(i + 1)
++     return look(s.rows[0], i)
+. refuse unaliased collection ownership required: 's' borrows a collection element
+= a call changes a record after its other arguments
+. common
++
++ func change(h: inout House, n: consume Shelf) -> Int
++ uses alloc, mem:
++     h.shelf = n
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var h = house(i)
++     let s = h.shelf
++     change(h, Shelf(name: s.name, rows: texts(i)))
++     return look(h.shelf.name, i)
+. run
+. narrow
+= a call reads a part before it changes the record
+. common
++
++ func with_number(h: inout House, n: Int, i: Int) -> Int
++ uses alloc, mem:
++     h.shelf = shelf(i + 1)
++     return n - 2
++
++ func number(i: Int) -> Int
++ uses alloc, mem:
++     var h = house(i)
++     let s = h.shelf
++     return with_number(h, s.rows.len, i)
++
++ func change(h: inout House, n: String, i: Int) -> Int
++ uses alloc, mem:
++     h.shelf = shelf(i + 1)
++     return look(n, i)
++
++ func words(i: Int) -> Int
++ uses alloc, mem:
++     var h = house(i)
++     let s = h.shelf
++     return change(h, s.name.copy(), i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     return number(i) + words(i)
+. run
+. narrow
+= a call gets a part of the record that it changes
+. common
++
++ func change(h: inout House, n: borrow Shelf, i: Int) -> Int
++ uses alloc, mem:
++     h.shelf = shelf(i + 1)
++     return look(n.name, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var h = house(i)
++     return change(h, h.shelf, i)
+. refuse overlapping mutable borrow: aliases inout argument
+= a call gets the name of an element of the list that it changes
+. common
++
++ func change(l: inout vec.Vec<Row>, n: borrow Row, i: Int) -> Int
++ uses alloc, mem:
++     vec.clear<Row>(l)
++     return look(n.name, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = vec.new<Row>()
++     vec.push<Row>(l, Row(name: text(i), count: 1))
++     if let r = vec.get<Row>(l, 0):
++         return change(l, r, i)
++     return 1
+. refuse 'r': an earlier inout argument can end the storage of this one; use .copy()
+= a new text comes from several parts of one record
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = house(i)
++     let s = h.name + " " + h.shelf.name
++     return look(s, i)
+. run
+. narrow
+= a method changes the record before its text is read
+. common
++
++ extension House:
++     func change(self: inout House, i: Int) -> String
++     uses alloc, mem:
++         self.name = text(i + 1)
++         return text(i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var h = house(i)
++     let s = h.name + h.change(i)
++     return look(s, i)
+. refuse overlapping mutable borrow: owner used more than once
+= each turn of a loop hands the record on
+. common
++
++ struct Up:
++     name: String
++     data: []u8
++     n: Int
++
++ func open(i: Int) -> Up
++ uses alloc, mem:
++     return Up(name: text(i), data: bytes(i), n: 0)
++
++ func chunk(u: consume Up, i: Int) -> Up throws String
++ uses alloc, mem:
++     if i % 7 == 5:
++         throw text(i)
++     return Up(name: u.name, data: u.data, n: u.n + 1)
++
++ func whole(i: Int) -> Int throws String
++ uses alloc, mem:
++     var u = open(i)
++     for j in 0..<3:
++         u = try chunk(u, i)
++     if i % 2 == 0:
++         u = try chunk(u, i)
++     return look(u.name, i) + u.data[0] as Int - 65 - i % 2 + u.n - 4 + i % 2
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     return catch whole(i):
++     case _:
++         0
+. run
+. narrow
+= the other name of a list ends with the record that goes on
+. common
++
++ struct Up:
++     name: String
++     data: []u8
++     n: Int
++
++ func open(i: Int) -> Up
++ uses alloc, mem:
++     return Up(name: text(i), data: bytes(i), n: 0)
++
++ func chunk(u: consume Up) -> Up:
++     return Up(name: u.name, data: u.data, n: u.n + 1)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var u = open(i)
++     let d = u.data
++     if i % 2 == 0:
++         u = chunk(u)
++     return d[0] as Int - 65 - i % 2
+. refuse use after move: local 'd' has no disjoint-owner proof
+= the next turn of a loop reads the other name of a list
+. common
++
++ struct Up:
++     name: String
++     data: []u8
++     n: Int
++
++ func open(i: Int) -> Up
++ uses alloc, mem:
++     return Up(name: text(i), data: bytes(i), n: 0)
++
++ func chunk(u: consume Up) -> Up:
++     return Up(name: u.name, data: u.data, n: u.n + 1)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var u = open(i)
++     let d = u.data
++     var n = 0
++     for j in 0..<3:
++         n += d[0] as Int - 65 - i % 2
++         u = chunk(u)
++     return n
+. refuse use after move: local 'd' has no disjoint-owner proof
+= a case without a payload goes to a function at once
+. common
++
++ enum Upload:
++     case empty
++     case open(String, []u8)
++
++ func opened(u: consume Upload, i: Int) -> Upload
++ uses alloc, mem:
++     match u:
++     case Upload.empty:
++         return Upload.open(text(i), bytes(i))
++     case Upload.open(name, data):
++         return Upload.open(name, bytes(i))
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let u = opened(opened(Upload.empty, i + 1), i)
++     if let Upload.open(name, data) = u:
++         return look(name, i + 1) + data[0] as Int - 65 - i % 2
++     return 1
+. run
+. narrow
+= a tuple of a named list and a text goes to a function, like the same record
+. common
++
++ func sent(p: consume ([]String, String), i: Int) -> Int
++ uses alloc, mem:
++     let n = look(p.0[1], i) + look(p.1, i)
++     return n + stir()
++
++ func swapped(p: consume (String, ([]String, Int)), i: Int) -> Int
++ uses alloc, mem:
++     return look(p.0, i) + look(p.1.0[0], i) + p.1.1
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let l = texts(i)
++     let p = (l, text(i))
++     var n = sent(p, i)
++     var many = core.collection_new<[]String>(2)
++     many[0] = texts(i)
++     many[1] = texts(i + 1)
++     for q in 0..<2:
++         var r = (text(i), (many[q], 0))
++         n += swapped(r, i) - q * (1 - i % 2 * 2)
++         r = (text(i), (texts(i), 0))
++         n += swapped(r, i)
++     return n + look(many[0][1], i) + look(many[1][0], i + 1)
+. run
+. narrow
+= a variable gets a tuple of a named list on one path and goes to a function
+. common
++
++ func sent(p: consume ([]String, String), i: Int) -> Int
++ uses alloc, mem:
++     let n = look(p.0[1], i) + look(p.1, i)
++     return n + stir()
++
++ func maybe(i: Int) -> []String?
++ uses alloc, mem:
++     if i % 3 == 0:
++         return none
++     return texts(i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let found = maybe(i)
++     var p = (texts(i), text(i))
++     if let l = found:
++         p = (l, text(i))
++     var n = sent(p, i)
++     p = (texts(i), text(i))
++     n += sent(p, i)
++     return n
+. run
+. narrow
+= the tuple goes to a function only once
+. common
++
++ func sent(p: consume ([]String, String)) -> Int:
++     return p.1.len
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let l = texts(i)
++     let p = (l, text(i))
++     return sent(p) - sent(p)
+. refuse use after move
+= a tuple of a caller stays with the caller
+. common
++
++ func sent(p: consume ([]String, String)) -> Int:
++     return p.1.len
++
++ func hand(p: borrow ([]String, String)) -> Int:
++     return sent(p)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     return hand((texts(i), text(i))) - 21
+. refuse borrowed value derived from 'p' cannot be consumed by 'main.sent'
+= a loop gives a tuple away and makes a new one, and the first list had a name
+. common
++
++ func sent(p: consume ([]String, String), i: Int) -> Int
++ uses alloc, mem:
++     let n = look(p.0[1], i) + look(p.1, i)
++     return n + stir()
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let l = texts(i)
++     var p = (l, text(i))
++     var n = 0
++     for q in 0..<4:
++         n += sent(p, i)
++         if q == i % 5:
++             break
++         p = (texts(i), text(i))
++     return n
+. run
+. narrow
+= the condition of a loop reads a list again after the body gave it away
+. common
++
++ func sent(p: consume ([]String, String)) -> Int:
++     return p.1.len
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let l = texts(i)
++     var p = (l, text(i))
++     var k = 0
++     while look(l[0], i) == 0 && k < 3:
++         sent(p)
++         p = (texts(i), text(i))
++         k += 1
++     return 0
+. refuse outer owner must be reinitialized on every loop path
+= the condition of a loop reads a window again after its list got another value
+. common
++
++ struct Data:
++     data: []u8
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var d = Data(data: bytes(i))
++     let w = d.data.window(0, 4)
++     var k = 0
++     while w[0] as Int == 65 + i % 2 && k < 3:
++         d = Data(data: bytes(i))
++         k += 1
++     return k - 3
+. refuse borrow cannot survive an inout replacement
+= the condition of a loop reads a list again after a call changed its record
+. common
++
++ func change(s: inout Shelf, i: Int) -> Int
++ uses alloc, mem:
++     s = shelf(i)
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var s = shelf(i)
++     let l = s.rows
++     var k = 0
++     while look(l[1], i) == 0 && k < 3:
++         change(s, i)
++         k += 1
++     return k - 3
+. refuse local 'l' has no disjoint-owner proof
+= the condition of a loop reads texts again after their record got another value
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var s = shelf(i)
++     let name = s.name
++     var k = 0
++     while look(name, i) == 0 && k < 3:
++         s = shelf(i + k)
++         stir()
++         k += 1
++     return k - 3
+. run
+. narrow
+( one_path
++
++ func chosen(i: Int) -> String?
++ uses alloc, mem:
++     if i % 3 == 0:
++         return none
++     return text(i)
++
++ func swap(x: inout String, y: consume String) -> Int
++ uses alloc, mem:
++     x = y
++     return x.len
++
++ func change(x: inout String, y: Bool, i: Int) -> Int
++ uses alloc, mem:
++     x = text(i)
++     if y:
++         return x.len - 21
++     return 0
++
++ func again(s: inout Shelf, y: consume String, i: Int) -> Int
++ uses alloc, mem:
++     s = shelf(i)
++     return look(y, i)
+)
+= an operand on one path keeps its variable only there, and the call changes the variable
+. common
+. one_path
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var x = text(i)
++     var n = swap(x, chosen(i) ?? (x + "")) - 21
++     n += swap(x, chosen(i) ?? (chosen(i + 1) ?? (x + "" + ""))) - 21
++     n += change(x, i % 3 == 0 && x[0] as Int > 0, i)
++     n += change(x, i % 3 == 0 || (x + "more").len > 3, i)
++     n += change(x, i % 3 == 0 && (x == text(i) || (x + "q").len == 3), i)
++     var s = shelf(i)
++     n += again(s, chosen(i) ?? s.rows[1], i)
++     n += again(s, chosen(i) ?? s.rows[s.name.len - 21], i)
++     n += again(s, chosen(i) ?? (s.name + ""), i)
++     return n + look(x, i) + stir()
+. run
+. narrow
+= a list goes to a function and its variable gets a part of the result at once
+. common
++
++ func sorted(l: consume []String, i: Int) -> Shelf
++ uses alloc, mem:
++     return Shelf(name: text(i), rows: l)
++
++ func trimmed(d: consume []u8, i: Int) -> ([]u8, String)
++ uses alloc, mem:
++     return (d, text(i))
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = texts(i)
++     var d = bytes(i)
++     for q in 0..<3:
++         l = sorted(l, i).rows
++         if q == i % 4:
++             d = trimmed(d, i).0
++     l = Shelf(name: text(i), rows: keep(l)).rows
++     d = (i, same(d)).1
++     return look(l[1], i) + d[0] as Int - 65 - i % 2 + stir()
+. run
+. narrow
+= the name of an old list is no list of the new value
+. common
++
++ func sorted(l: consume []String, i: Int) -> Shelf
++ uses alloc, mem:
++     return Shelf(name: text(i), rows: l)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = texts(i)
++     let old = l
++     l = sorted(l, i).rows
++     return old.len - 2
+. refuse use after move

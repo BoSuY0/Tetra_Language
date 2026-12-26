@@ -23,6 +23,7 @@ const STUCK: Int = 17
 // A rule of the language that random programs cannot avoid.
 const REFUSAL: Int = 18
 const SHARES: Int = 19
+const ALONE: Int = 20
 // A value piece for every type, or for the parts of a new value.
 const EVERY: Int = -1
 const PARTS: Int = -2
@@ -99,6 +100,8 @@ uses io:
         return STUCK
     if keyword(line, "shares"):
         return SHARES
+    if keyword(line, "alone"):
+        return ALONE
     if keyword(line, "refusal"):
         return REFUSAL
     if keyword(line, "needs"):
@@ -410,7 +413,7 @@ uses io:
         return paths.slice(v, 1, v.len)
     return v
 
-// Does a piece MOVES, UNIQUE, STUCK or SHARES name this type?
+// Does a piece MOVES, UNIQUE, STUCK, SHARES or ALONE name this type?
 func use_rule(role: Int, t: Int) -> Bool
 uses io:
     for p in 1..<piece_count:
@@ -624,8 +627,8 @@ var var_used: [256]Int
 var var_from: [256]Int
 // Another value of the owner does not end it, only the end of the owner.
 var var_keeps: [256]Bool
-// The names for the parts of one value without a name have the same number, others zero.
-var var_group: [256]Int
+// The variable whose payload it names, or -1. The name ends when a function gets that variable.
+var var_behind: [256]Int
 // A statement has written its value out, part by part.
 var var_built: [256]Bool
 // The value of this statement is of that kind.
@@ -640,6 +643,7 @@ var type_moves: [1024]Bool
 var type_unique: [1024]Bool
 var type_stuck: [1024]Bool
 var type_shares: [1024]Bool
+var type_alone: [1024]Bool
 var statement: Int
 // The statement gives this variable a new value, so it may end the old one.
 var assigned: Int
@@ -786,17 +790,13 @@ func can_end(i: Int) -> Bool:
 // The values that this variable owns end with it.
 func end_variable(i: Int) -> Int:
     var_gone[i] = true
-    if type_unique[var_type[i]] && var_group[i] != 0:
-        // The compiler ends the lists beside a part with a destructor that goes to a function.
-        for k in 0..<var_count:
-            if var_group[k] == var_group[i] && type_moves[var_type[k]] && !var_gone[k]:
-                end_variable(k)
     return end_borrowers(i, true)
 
 // The other names of what this variable owns end when it gets another value.
 func end_borrowers(i: Int, whole: Bool) -> Int:
     for k in 0..<var_count:
-        if var_from[k] == i && !var_gone[k] && (whole || !var_keeps[k]):
+        let named = var_from[k] == i && (whole || !var_keeps[k]) || whole && var_behind[k] == i
+        if named && !var_gone[k]:
             end_variable(k)
     return i
 
@@ -809,6 +809,8 @@ func lent_outside(i: Int) -> Bool:
 
 func variable_ends(i: Int, mode: Int, part: Bool) -> Bool:
     let t = var_type[i]
+    if mode == OWNED && type_alone[t]:
+        return true
     if mode == LOAN || part:
         return mode == ENDED || type_unique[t]
     return mode == ENDED || type_unique[t] || type_moves[t] || type_shares[t] && var_built[i]
@@ -866,10 +868,8 @@ uses io:
             sum += VARIABLE
             if target >= 0 && sum > target:
                 return sum
-        // A new record with lists cannot keep a part of the old one.
-        let old = i == assigned && mode != ENDED && mode != LOAN && type_moves[var_type[i]]
         // A collection or a buffer replaces another one only as a whole.
-        if !variable_possible(i, mode, true) || mode == OWNED && type_moves[t] || old:
+        if !variable_possible(i, mode, true) || mode == OWNED && type_moves[t]:
             continue
         for p in 1..<piece_count:
             if part_fits(p, var_type[i], t):
@@ -913,7 +913,7 @@ uses io:
     if way_variable >= 0:
         if variable_ends(way_variable, mode, way_piece != 0):
             end_variable(way_variable)
-        if way_piece != 0 || depth == 0:
+        if way_piece != 0 || depth == 0 || type_shares[var_type[way_variable]]:
             lender = way_variable
         if depth == 0:
             whole_from = way_variable
@@ -1033,6 +1033,7 @@ var bind_open: [512]Bool
 var bind_lent: [512]Int
 const UNSET: Int = -2
 var bind_keeps: [512]Bool
+var bind_behind: [512]Int
 var bind_built: [512]Bool
 var bind_row: [512]Int
 var bind_from: Int
@@ -1118,6 +1119,7 @@ uses io:
     bind_open[k] = false
     bind_lent[k] = UNSET
     bind_keeps[k] = false
+    bind_behind[k] = -1
     bind_built[k] = false
     if s.is(what, "any"):
         bind_role[k] = ANY
@@ -1179,6 +1181,13 @@ uses io:
 func has_lists(t: Int) -> Bool:
     return type_moves[t] || type_shares[t]
 
+// Whether the new name is that of a text in a variable. It has a share, but only while nobody
+// gives the variable away.
+func names_payload(t: Int, inner: Bool) -> Bool
+uses io:
+    return inner && !has_lists(t) && matched >= 0 && !var_given[matched] &&
+        lines.prefix(written_type(t), "String")
+
 // The variable that the value of a new name depends on, or -1.
 func lent_from(t: Int, inner: Bool, open: Bool) -> Int
 uses io:
@@ -1188,7 +1197,7 @@ uses io:
             return matched
         return lender
     if inner:
-        if matched >= 0 && !var_given[matched] && lines.prefix(written_type(t), "String"):
+        if names_payload(t, inner):
             return -1
         return matched
     if open:
@@ -1209,12 +1218,12 @@ uses io:
     var_used[var_count] = 0
     var_from[var_count] = bind_lent[k]
     var_keeps[var_count] = bind_keeps[k]
+    var_behind[var_count] = bind_behind[k]
     var_built[var_count] = bind_built[k]
     if bind_lent[k] == UNSET:
+        if names_payload(bind_type[k], bind_role[k] == INNER):
+            var_behind[var_count] = matched
         var_from[var_count] = lent_from(bind_type[k], bind_role[k] == INNER, bind_open[k])
-    var_group[var_count] = 0
-    if bind_role[k] == INNER && var_from[var_count] < 0:
-        var_group[var_count] = statement
     var_count += 1
     return var_count
 
@@ -1420,13 +1429,14 @@ uses io:
     if target >= 0:
         var_gone[target] = false
         var_built[target] = var_built[target] || spelled
-        // The compiler keeps the first owner of a variable with lists, whatever the variable gets.
-        if lender >= 0 || var_from[target] < 0 || !has_lists(var_type[target]):
-            var_from[target] = lent_from(var_type[target], false, true)
-            var_keeps[target] = false
+        var_from[target] = lent_from(var_type[target], false, true)
+        var_keeps[target] = false
+        var_behind[target] = -1
     if fresh >= 0:
         let inner = lines.prefix(line, "guard ")
         bind_lent[fresh] = lent_from(bind_type[fresh], inner, bind_open[fresh])
+        if names_payload(bind_type[fresh], inner):
+            bind_behind[fresh] = matched
         bind_built[fresh] = spelled
         bind_keeps[fresh] = !inner && !has_lists(bind_type[fresh])
     assigned = -1
@@ -1543,6 +1553,7 @@ uses io:
             type_unique[t] = use_rule(UNIQUE, t)
             type_stuck[t] = use_rule(STUCK, t)
             type_shares[t] = use_rule(SHARES, t)
+            type_alone[t] = use_rule(ALONE, t)
         if piece_role[t] == TYPE && suits(t, 0) && draw(100) < piece_weight[t]:
             picks[pick_count] = t
             pick_count += 1

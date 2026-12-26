@@ -399,7 +399,7 @@ uses io:
     if sym.record(ty) && sym.island_fields(ty) != 0 && leaves(ty, 0) > 0:
         if parameter:
             return sym.mode(sym.current(), id - 65537) == 3
-        if !views.private_result() || sym.view(id) != 0:
+        if !views.new_result() || sym.view(id) != 0:
             return false
         return leases.independent(sym.token(id), ty)
     if sym.slice(ty) && slots.managed(ty) ||
@@ -407,7 +407,7 @@ uses io:
         if parameter:
             return sym.mode(sym.current(), id - 65537) == 3
         // The release of a record leaves program text in its String fields alone.
-        return (views.private_result() || sym.record(ty) && views.private_text()) &&
+        return (views.new_result() || sym.record(ty) && views.new_text()) &&
             sym.origin(id) == 0 && sym.view(id) == 0
     if views.environment(id) && (sym.callable(ty) ||
        sym.record(ty) && !sym.carries_view(ty, 0) && leaves(ty, 0) > 0):
@@ -433,7 +433,7 @@ uses io:
         if sym.carries_view(result, 0) || result == 3:
             return false
         return sym.flat_slice(ty) || ty == 3 || variants.tagged(ty) && leaves(ty, 0) > 0
-    if !views.private_result() || sym.origin(id) != 0 || sym.view(id) != 0:
+    if !views.new_result() || sym.origin(id) != 0 || sym.view(id) != 0:
         return false
     // A mutable sum can start in an empty arm and acquire an owning
     // closure later. Its initially zero columns need the same cleanup
@@ -883,6 +883,8 @@ uses io:
         return id
     else if ty == 3 && sym.origin(id) == 0 && sym.value(id) < 0:
         candidate(id, ty)
+        if sym.kind(id) == 5 && sym.view(id) == 0 && counting():
+            places.owner(id)
     else if id > 65536 && id <= 65536 + sym.size(sym.current()) &&
        sym.mode(sym.current(), id - 65537) == 3 && sym.origin(id) == 0 &&
        (ty == 3 || sym.flat_slice(ty)):
@@ -1151,6 +1153,18 @@ uses io:
         retire_callbacks(base, sym.argtype(ty - 32, i), part, depth + 1)
     return offset
 
+// The value of this binding, or a part of it, makes place for a new one. A name with a share of
+// its own keeps the old storage.
+func end_names(id: Int, t: Int) -> Int
+uses io:
+    var i = sym.dependent(id, 0)
+    while i != 0:
+        let name = 65536 + i
+        if !counts(sym.typ(name)) || places.guard_slot(name) == 0 && !places.owns_share(name):
+            places.consume(i, 0, t)
+        i = sym.dependent(id, i)
+    return id
+
 pub func replace(id: Int, ty: Int, offset: Int) -> Int
 uses io:
     return replace_part(id, ty, offset, sym.typ(id))
@@ -1179,7 +1193,7 @@ uses io:
         if leaves(ty, 0) > 0:
             if views.references(id):
                 return lex.lifetime(lex.at() - 1, "replacement borrows the old owner")
-            sym.revoke_views(id, lex.at() - 1)
+            end_names(id, lex.at() - 1)
         if ty == sym.typ(id):
             let literal = ty == 3 && ir.pc() != 0 && ir.op(ir.pc() - 1) == ir.TEXT
             release_beside(id, ty, 0)

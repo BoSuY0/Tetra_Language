@@ -23,6 +23,8 @@
 //                               one that only reads; it cannot be copied
 //   shares WORD...              such a variable has its lists together with the variable that it
 //                               got them from, and ends with it
+//   alone WORD...               such a variable ends when a value that a function ends gets it,
+//                               or gets a part of it
 //   refusal TEXT                the compiler may refuse a program with a message that begins so,
 //                               without the names in quotes. Any other refusal is a failure
 //   unless WORD...              the next piece does not suit these kinds and types
@@ -77,6 +79,8 @@ group holder slice vector named hash tree wire points
 group listed Sum MaybeSum List Nest Recs Many Wide
 group lists buffer holder listed
 group pointers pointer pointed wire
+// Nothing counts the owners of a record with a raw address.
+group address pointer pointed
 
 // A variable ends when it becomes a part of something else, or when a function only reads it.
 moves holder callback guard handled listed Fun
@@ -84,8 +88,10 @@ unless Couple Rec Boxed BoxMaybe Deep
 moves buffer
 needs buffer
 shares Couple Rec Boxed BoxMaybe Deep
-needs pointed pointer
+needs address
 shares Own Maybe Couple Rec Boxed BoxMaybe Deep
+needs address
+alone Own Maybe Couple Rec Boxed BoxMaybe Deep listed
 unless List Recs
 unique owner
 stuck :Call
@@ -93,9 +99,11 @@ stuck :Call
 // The compiler gives these messages also where no condition of a piece can avoid them.
 // A record with a closure moves as a whole. A list that a record lends cannot change.
 // Nothing takes a text from a constant that a call may have made of another variable.
+// A closure takes a list away from its name, which therefore has to be the only one.
 refusal managed callback requires whole-root transfer
 refusal borrow cannot survive an inout replacement
 refusal the String can belong to an argument of the call
+refusal capture requires a unique owner
 
 type Own 100 $T
 func make_Own(k: Int) -> $T
@@ -478,7 +486,17 @@ uses alloc, mem:
         return x
     return y
 
+unless callback
+each
+func sent_$y(x: consume $Y, m: Int) -> Int
+uses alloc, mem:
+    let n = look_$y(x, m)
+    stir()
+    return n
+
 // The result is the argument or a new value.
+unless []
+each
 func mixed_$y(x: $Y, c: Int, k: Int) -> $Y
 uses alloc, mem:
     if c & 1 == 0:
@@ -497,6 +515,15 @@ uses alloc, mem:
     renew_$y(x, k)
     stir()
     return n + look_$y(a, k)
+
+needs :String
+each
+func when_$y(x: inout $Y, y: Bool, m: Int) -> Int
+uses alloc, mem:
+    renew_$y(x, m)
+    if y:
+        return stir()
+    return 0
 
 needs :String
 each
@@ -920,6 +947,41 @@ needs :String
 step 4 a=own
     n += beside_{a.name}({a}, gone_{a.name}({a}), {a.mark}){end a}
 
+// Only one path reads the value, and then the call changes it.
+needs :String
+step 3 a=open
+    n += when_{a.name}({a}, {index} & 1 == 0 && {a}[0] as Int > 0, {mark})
+    {a.mark} = {mark}
+
+// The value goes to a function and its variable gets a new one: on every path at once, behind a
+// path without the old value, on two paths or in each turn of a loop.
+step 6 a=mine
+    n += sent_{a.name}({a}, {a.mark}){end a}
+    {a} = {new *a}
+    {a.mark} = {mark}
+
+step 5 a=mine
+    if {index} & 1 == 0:
+        n += sent_{a.name}({a}, {a.mark}){end a}
+    {a} = {new *a}
+    {a.mark} = {mark}
+
+step 5 a=mine
+    n += sent_{a.name}({a}, {a.mark}){end a}
+    if {index} & 1 == 0:
+        {a} = {new *a}
+        stir(){end a}
+    else:
+        {a} = {new *a}
+    {a.mark} = {mark}
+
+step 5 a=mine j=count
+    for {j} in 0..<4:
+        n += sent_{a.name}({a}, {a.mark}){end a}
+        {a} = make_{a.name}({a.mark})
+        if {j} == {index}:
+            {continue|break}
+
 step 6 a=open
     replace_{a.name}({a}, {like &a a}, {index})
 
@@ -1061,6 +1123,13 @@ step 5
 step 10 j=count
     for {j} in 0..<{2|3|5}:
         {block 4 +j}
+
+// The condition reads a value again in front of each turn.
+step 5 a=old j=count
+    var {j} = 0
+    while {j} < {2|3} && look_{a.name}({a}, {a.mark}) == 0:
+        {j} += 1
+        {block 3 +j}
 
 step 4 l=name
     var {l} = make_List({mark})

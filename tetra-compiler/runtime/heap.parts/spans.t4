@@ -249,8 +249,9 @@ uses mem:
 
 func leaf_for(at: usize) -> usize
 uses io, mem:
-    // The first span gets the last word of the root and the first word of its leaf.
-    if origin == 0usize:
+    // The first span gets the last word of the root and the first word of its leaf. Its place can
+    // make this value zero, so the first leaf tells whether it is set.
+    if leaves == 0usize:
         origin = (at & ~(UNIT - 1usize)) ^ ((ROOT_WORDS - 1usize) << 16usize << LEAF_SHIFT)
     let index = ((at ^ origin) >> 16usize >> LEAF_SHIFT) as isize
     var leaf = word(map, index)

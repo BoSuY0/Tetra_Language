@@ -55,6 +55,18 @@ func ended(ty: Int, depth: Int) -> Bool
 uses io:
     return depth > 0 && gen.destructor(ty) != 0
 
+// Whether destructors end all storage in a value of this type.
+pub func ends_by_flags(ty: Int, depth: Int) -> Bool
+uses io:
+    if gen.destructor(ty) != 0 || leaves(ty, 0) == 0:
+        return true
+    if !sym.record(ty) || depth > 32:
+        return false
+    for i in 0..<sym.size(ty - 32):
+        if !ends_by_flags(sym.argtype(ty - 32, i), depth + 1):
+            return false
+    return true
+
 func load_part(base: Int, offset: Int, ty: Int, whole: Bool) -> Int
 uses io:
     ir.emit(ir.LOCAL, base, ir.PART_END)

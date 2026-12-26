@@ -5,6 +5,7 @@ module check.strings
 import check.lexer as lex
 import check.code as ir
 import check.members as members
+import check.places as places
 import base.host as host
 import check.loans as loans
 import check.symbols as sym
@@ -45,15 +46,22 @@ uses io:
         return 0
     return lex.ownership(start, "String addition requires a literal, owner or direct result")
 
-pub func distinct(id: Int, start: Int, stop: Int) -> Int
+// Neither operand can name the text of the other one, or a value with that text. Two parts of
+// one value are different texts.
+pub func distinct(id: Int, first: Int, start: Int, stop: Int) -> Int
 uses io:
-    if id != 0:
-        let key = lex.name(sym.token(id))
-        var i = start
-        while i < stop:
-            if lex.kind(i) == 1 && lex.name(i) == key && !lex.is(i - 1, lex.DOT):
-                return lex.ownership(i, "String addition requires distinct bindings")
-            i += 1
+    if id == 0:
+        return id
+    var path = first
+    while lex.is(path, lex.OPEN):
+        path += 1
+    let key = lex.name(sym.token(id))
+    var i = start
+    while i < stop:
+        if lex.kind(i) == 1 && lex.name(i) == key && !lex.is(i - 1, lex.DOT) &&
+           (lex.is(places.end(i), lex.OPEN) || places.overlaps(i, path)):
+            return lex.ownership(i, "String addition requires distinct bindings")
+        i += 1
     return id
 
 pub func equal() -> Int

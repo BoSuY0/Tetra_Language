@@ -1,0 +1,262 @@
+// The reporter of faults finds the active functions through a table of the program: for each piece
+// of code, where the address of the return is. A signal can arrive in front of every instruction,
+// so this program steps through others. In front of each instruction it compares what the table
+// says with the calls that really happened.
+//
+// Arguments: COMPILER DIRECTORY PROGRAM...
+module frame_steps
+
+import backend_tool as t
+import base.argv as argv
+import base.output as bin
+import base.paths as paths
+import base.process as process
+import base.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+const TRACE: u64 = 101u64
+const LOOK: u64 = 2u64
+const STEP: u64 = 9u64
+const REGISTERS: u64 = 12u64
+// Where the system stores the registers for this program.
+const RBP: Int = 4
+const RIP: Int = 16
+const RSP: Int = 19
+
+// The table, see codegen/fault_abi.t4.
+const MAGIC: Int = 0x54465254
+const HEADER: Int = 136
+const RECORD: Int = 32
+const NO_FRAME: Int = 0
+const PUSHED: Int = 1
+const FRAMED: Int = 2
+
+const MANY: Int = 1048576
+const DEEP: Int = 4096
+// An instruction is often new only the first times, and each comparison needs system calls.
+const VISITS: Int = 4
+const STEPS: Int = 60000
+const LEVELS: Int = 3
+
+var registers: [32]u64
+var word: [1]u64
+var status: [1]i32
+var arguments: [2]u64
+var visits: [1048576]u8
+// Each active call: where its return address stands, and that address.
+var slots: [4096]u64
+var returns: [4096]u64
+var depth: Int
+var image: Int
+var table: Int
+var child: u64
+var checked: Int
+var framed: Int
+
+func ask(request: u64, address: u64, data: u64) -> i64
+uses io:
+    return linux.syscall4(TRACE, request, child, address, data)
+
+func number(at: Int) -> Int
+uses io:
+    var n = 0
+    for k in 0..<4:
+        n = n | wire.view_byte(str.text(image), at + k) << k * 8
+    return n
+
+// The table starts with its own place in the file, and the code stands in front of it.
+func find_table() -> Int
+uses io:
+    let size = str.text(image).len
+    var at = 0
+    while at + HEADER < size:
+        if number(at) == MAGIC && number(at + 16) == at:
+            return at
+        at += 4
+    t.require(false, "the program has no table of its functions")
+    return 0
+
+// The record of the function with this byte, or -1.
+func record_of(offset: Int) -> Int
+uses io:
+    var low = 0
+    var high = number(table + 4)
+    while low < high:
+        let middle = (low + high) / 2
+        let at = table + HEADER + middle * RECORD
+        if offset < number(at):
+            high = middle
+        else if offset - number(at) >= number(at + 4):
+            low = middle + 1
+        else:
+            return at
+    return -1
+
+// What the function does with its frame there, or -1 for the start of the program.
+func rule_at(record: Int, offset: Int) -> Int
+uses io:
+    if number(record + 16) == 0:
+        return -1
+    let place = offset - number(record)
+    var rule = FRAMED
+    if place == 0:
+        rule = NO_FRAME
+    else if place < 4:
+        rule = PUSHED
+    let marks = table + number(record + 24)
+    for k in 0..<number(record + 28):
+        let mark = number(marks + k * 4)
+        if mark >> 2 > place:
+            break
+        rule = mark & 3
+    return rule
+
+// A word of the machine stack. A wrong table can lead anywhere, and there it is zero.
+func stack_word(at: u64) -> u64
+uses io:
+    word[0] = 0u64
+    unsafe:
+        ask(LOOK, at, word.ptr as u64)
+    return word[0]
+
+func name_place(offset: Int) -> Int
+uses io:
+    let record = record_of(offset)
+    if record >= 0:
+        bin.append(paths.slice(str.text(image), table + number(record + 8),
+            table + number(record + 8) + number(record + 12)))
+        bin.raw(" + ")
+        bin.number(offset - number(record))
+    return bin.byte0(10)
+
+// Follow the table through the last calls.
+func compare(code: u64) -> Int
+uses io:
+    var offset = (registers[RIP] - code) as Int
+    var top = registers[RSP]
+    var base0 = registers[RBP]
+    for level in 0..<LEVELS:
+        let k = depth - 1 - level
+        let record = record_of(offset)
+        if k < 0 || record < 0:
+            return level
+        let rule = rule_at(record, offset)
+        if rule < 0:
+            return level
+        if rule != FRAMED && level == 0:
+            framed += 1
+        var at = top
+        if rule == FRAMED:
+            at = base0
+        if rule != NO_FRAME:
+            base0 = stack_word(at)
+            at += 8u64
+        if at != slots[k] || stack_word(at) != returns[k]:
+            let mark = bin.pos()
+            bin.raw("wrong caller in front of ")
+            name_place((registers[RIP] - code) as Int)
+            bin.send_from(2, mark)
+            t.require(false, "the table of the functions is wrong")
+        top = at + 8u64
+        offset = (returns[k] - code) as Int - 1
+    return LEVELS
+
+func is_call(offset: Int) -> Bool
+uses io:
+    var at = offset
+    if wire.view_byte(str.text(image), at) >> 4 == 4:
+        at += 1
+    let first = wire.view_byte(str.text(image), at)
+    return first == 0xe8 || first == 0xff &&
+        wire.view_byte(str.text(image), at + 1) >> 3 & 7 == 2
+
+func start(program: Int) -> Int
+uses io:
+    let name = str.terminated(program)
+    unsafe:
+        arguments[0] = name.data as u64
+        let pid = process.fork_program()
+        if pid == 0:
+            linux.syscall4(TRACE, 0u64, 0u64, 0u64, 0u64)
+            linux.syscall1(3u64, 1u64)
+            linux.syscall3(59u64, name.data as u64, arguments.ptr as u64,
+                (arguments.ptr as u64) + 8u64)
+            linux.syscall1(231u64, 99u64)
+        child = pid as u64
+    return wait()
+
+func wait() -> Int
+uses io:
+    unsafe:
+        t.require(linux.syscall4(61u64, child, status.ptr as u64, 0u64, 0u64) == child as i64,
+            "cannot wait for the program")
+        if status[0] & 127 == 127:
+            ask(REGISTERS, 0u64, registers.ptr as u64)
+    return status[0] as Int
+
+func forget() -> Int:
+    for k in 0..<MANY:
+        visits[k] = 0u8
+    depth = 0
+    checked = 0
+    framed = 0
+    return 0
+
+func step_through(program: Int) -> Int
+uses io:
+    image = paths.read(program)
+    table = find_table()
+    forget()
+    t.require(start(program) & 255 == 127, "cannot start the program")
+    // The program begins at the entry that its file names.
+    let code = registers[RIP] - number(24) as u64
+    let size = number(table + 16)
+    for step in 0..<STEPS:
+        let place = registers[RIP] - code
+        let top = registers[RSP]
+        var calls = false
+        if place < size as u64:
+            let offset = place as Int
+            calls = is_call(offset)
+            if depth > 0 && offset < MANY && (visits[offset] < VISITS as u8 || step % 61 == 0):
+                if visits[offset] < VISITS as u8:
+                    visits[offset] += 1u8
+                checked += 1
+                compare(code)
+        ask(STEP, 0u64, 0u64)
+        if wait() & 127 != 127:
+            break
+        while depth > 0 && slots[depth - 1] < registers[RSP]:
+            depth -= 1
+        if calls && registers[RSP] == top - 8u64:
+            t.require(depth < DEEP, "the program calls too deeply")
+            slots[depth] = registers[RSP]
+            returns[depth] = stack_word(registers[RSP])
+            depth += 1
+    if status[0] & 127 == 127:
+        linux.syscall2(62u64, child, 9u64)
+        wait()
+    return checked
+
+func main() -> Int
+uses io, link:
+    var count = 0
+    let end = argv.read()
+    var at = argv.next_arg(0)
+    while at < end:
+        count += 1
+        at = argv.next_arg(at)
+    t.open("frame_steps", count)
+    for k in 2..<count:
+        var build = t.command(t.cc())
+        t.arg(build, "build")
+        t.arg(build, "-o")
+        t.path(build, t.path_in("stepped"))
+        t.path(build, t.parameter(k))
+        t.run(build, 0)
+        step_through(t.path_in("stepped"))
+        t.require(checked > 1000 && framed > 100, "the program shows too little")
+    bin.raw("PASS a report names the callers in front of every instruction\n")
+    bin.send(1)
+    return t.close()

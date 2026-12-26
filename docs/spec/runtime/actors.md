@@ -251,7 +251,8 @@ reclamation and false readiness are forbidden.
   once to opt into graceful shutdown. The runtime still owns both signals.
   The first SIGINT or SIGTERM makes the returned nonblocking eventfd readable. Its counter
   is the signal number. The caller owns that descriptor. Close it after removing its watch.
-  A second signal exits immediately. A second subscription returns -16. An unrelated program
+  A second signal exits immediately. A second subscription returns -16. The subscription
+  belongs to its process: a signal of a forked child ends the child. An unrelated program
   retains the default behavior. `core.live_tasks(cap)` counts live scheduler slots including
   the primary actor. Both calls require `cap.io` and `uses io, runtime`. System linking and
   logical clocks cannot select this reactor.

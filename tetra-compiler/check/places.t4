@@ -28,6 +28,10 @@ pub const RESET: Int = 16
 const LEND: Int = 17
 const ENDED: Int = 18
 const SHARED: Int = 19
+// The lenders up to a number lent the binding a value that it has no more.
+const FREED: Int = 20
+// The path has given its binding a new value for one that was gone before the path.
+const RENEWED: Int = 21
 
 // Store bindings, resource state and slot initialization in the same
 // branch journal as moves. Positive facts require all paths to agree.
@@ -79,6 +83,8 @@ var repeated_name: Int
 var holes: Int
 var repeated: Int
 var loop_base: Int
+// How many loops begin with the condition that the checker reads now.
+var asked: Int
 var loop_slots: [16384]u16
 var loop_values: [16384]Int
 var loop_states: [16384]u8
@@ -107,6 +113,7 @@ const END_FACT: Int = 49152
 const CARRIES: Int = 57344
 var end_count: Int
 var lends: Bool
+var frees: Bool
 var dead: Bool
 
 // A defer holds each path it reads until that block's cleanup runs.
@@ -133,11 +140,13 @@ pub func enter() -> Int:
     repeated_name = 0
     repeated = 0
     loop_base = 0
+    asked = 0
     edge_count = 0
     loop_depth = 0
     dead = false
     end_count = 0
     lends = false
+    frees = false
     count = 0
     registering = false
     return 0
@@ -766,7 +775,7 @@ pub func verify(node: Int, t: Int, status: Bool, view: Bool) -> Int
 uses io:
     let encoded = RESOURCES + node
     let state = heads[encoded] as Int
-    if state != 0:
+    if state != 0 && reasons[state] != RESTORE as u8:
         if reasons[state] == CLOSED as u8 && status:
             return node
         return unavailable(state, t, view)
@@ -963,7 +972,7 @@ pub func read(slot: Int, t: Int, text: Bool) -> Int
 uses io:
     if dead:
         return slot
-    if loop_depth != 0 && !lex.is(t + 1, lex.ASSIGN):
+    if loop_depth + asked != 0 && !lex.is(t + 1, lex.ASSIGN):
         touch(slot, t)
         if text:
             touch_text(slot, t)
@@ -985,8 +994,9 @@ uses io:
         let cause = blocked(slot, t)
         if cause == SUSPEND:
             return -SUSPEND
-        let replaceable = cause != CONDITIONAL &&
-            (cause != CONSUMED || lex.is(t + 1, lex.DOT) || owners[slot] != 0)
+        let replaceable = (cause != CONDITIONAL || owners[slot] == 1u8 || owners[slot] == 3u8) &&
+            (cause != CONSUMED || lex.is(t + 1, lex.DOT) || owners[slot] != 0 ||
+            renamed[slot] == 2u8)
         let repair = lex.is(end(t), lex.ASSIGN) && replaceable
         if cause != 0 && !repair && observation(slot, t) == 0:
             // The symbol table knows the source of a revoked loan.
@@ -1190,6 +1200,12 @@ func set_note(i: Int, value: Int) -> Int
 uses io:
     return writeback.set_note(writeback.NOTES + i, value)
 
+// Each turn of the next loop reads its condition again, so the condition belongs to the loop.
+pub func asks(value: Int) -> Int:
+    let before = asked
+    asked = value
+    return before
+
 // The outermost loop whose next iteration reaches this read.
 func reached(slot: Int, t: Int) -> Int:
     var i = heads[slot] as Int
@@ -1202,7 +1218,7 @@ func reached(slot: Int, t: Int) -> Int:
 
 func touch(slot: Int, t: Int) -> Int:
     var d = reached(slot, t)
-    if d > loop_depth:
+    if d > loop_depth + asked:
         return slot
     let old = reach[slot] as Int
     if touched[slot] != 0 && old <= loop_depth && touched[slot] >= loop_tokens[old] && old < d:
@@ -1214,7 +1230,7 @@ func touch(slot: Int, t: Int) -> Int:
 func touch_text(slot: Int, t: Int) -> Int
 uses io:
     var d = reached(slot, t)
-    if d > loop_depth:
+    if d > loop_depth + asked:
         return slot
     let old = note(TEXT_REACH + slot)
     let last = note(TEXT_TOUCHED + slot)
@@ -1393,6 +1409,20 @@ uses io:
         return id
     return record(id - 65536, path, RESTORE, path)
 
+// The binding gets a new value on this path. The lenders up to this number lent it the old one.
+pub func vacate(slot: Int, last: Int, t: Int) -> Int
+uses io:
+    frees = true
+    return record(slot, -16384 - last, FREED, t)
+
+pub func freed(slot: Int) -> Int:
+    var i = heads[slot] as Int
+    while frees && i != 0:
+        if reasons[i] == FREED as u8:
+            return loan_at(i)
+        i = previous[i] as Int
+    return 0
+
 // A String that a global or the caller names as well has no single owner. It
 // keeps this state until the variable gets a new value.
 pub func share_text(id: Int, t: Int) -> Int
@@ -1528,6 +1558,11 @@ uses io:
     return lex.named_owner(name, name, end(name) - 1, "cannot use consumed value '",
         "' on the next iteration: cannot consume an outer owner in a repeated block")
 
+// Whether the present loop has not read this binding. Then its next turn does not miss a value
+// that another name has given away.
+func unread(slot: Int) -> Bool:
+    return touched[slot] == 0 || touched[slot] < loop_tokens[loop_depth]
+
 // A loop-local handoff can use an incoming owner only if every back
 // edge restores it. Checking at lookup alone misses a final continue.
 pub func loop_ready(t: Int, explicit: Bool) -> Int
@@ -1547,7 +1582,8 @@ uses io:
             return next_turn(source)
         if slot <= repeated && reasons[i] == EMPTY as u8 && !restored(i):
             return lex.ownership(t, "collection element must be restored on every loop path")
-        if slot <= repeated && owners[slot] != 0 && gone(slot):
+        if slot <= repeated && owners[slot] != 0 && gone(slot) &&
+           !(paths[i] == 0 && unread(slot)):
             if reasons[i] == CONSUMED as u8 && lex.kind(paths[i]) == 1:
                 return next_turn(paths[i])
             return lex.ownership(t, "outer owner must be reinitialized on every loop path")
@@ -1597,6 +1633,29 @@ uses io:
             revoked[changes] = BREAK_MOVE
     return edge_count
 
+// Whether this entry gives an incoming binding or resource a new life that lasts to the end of
+// the path, or is the last one that frees the binding from its lenders.
+func renews(i: Int, locals: Int) -> Int:
+    let slot = slots[i] as Int
+    if reasons[i] == FREED as u8 && slot <= locals && freed(slot) == loan_at(i):
+        return 1
+    if reasons[i] != RESTORE as u8:
+        return 0
+    if slot >= RESOURCES && slot < CELLS:
+        if reasons[heads[slot] as Int] == RESTORE as u8:
+            return 1
+        return 0
+    if slot > locals || paths[i] < 0 || paths[i] > 0 && end(paths[i]) != paths[i] + 1 ||
+       blocked(slot, 0) != 0:
+        return 0
+    return 1
+
+// Whether the path began with notes about this binding or without this resource.
+func lost(slot: Int) -> Bool:
+    if slot < ALIASES:
+        return heads[slot] != 0
+    return reasons[heads[slot] as Int] != RESTORE as u8
+
 // Unlink all local changes before checking a sibling path. Only unrepaired
 // moves of incoming bindings on reachable paths are replayed at the join.
 pub func next_path(mark: Int, locals: Int, reaches: Bool) -> Int:
@@ -1604,9 +1663,13 @@ pub func next_path(mark: Int, locals: Int, reaches: Bool) -> Int:
     while i > mark:
         let slot = slots[i] as Int
         let known = slot < ALIASES && slot <= locals || slot >= RESOURCES && slot < CELLS
-        if known && reasons[i] != 0 && restored(i):
+        if known && reasons[i] != 0 && reasons[i] != FREED as u8 && restored(i):
             reasons[i] = 0u8
         i -= 1
+    i = mark
+    while reaches && i < changes:
+        i += 1
+        branches[i] = renews(i, locals) as u16
     // This takes back every entry of the path, also those of bindings that end with it. The
     // entries of a sibling that wait for the join are no heads.
     i = changes
@@ -1620,6 +1683,10 @@ pub func next_path(mark: Int, locals: Int, reaches: Bool) -> Int:
     while reaches && i < changes:
         i += 1
         let index = slots[i] as Int
+        if reasons[i] == RESTORE as u8 && branches[i] != 0 && lost(index):
+            reasons[i] = RENEWED as u8
+        if reasons[i] == FREED as u8 && branches[i] == 0:
+            reasons[i] = 0u8
         if reasons[i] != 0 && (index <= locals || index >= RESOURCES && index <= CELLS + locals ||
            index >= ALIASES && index - ALIASES <= locals):
             at += 1
@@ -1632,6 +1699,8 @@ pub func next_path(mark: Int, locals: Int, reaches: Bool) -> Int:
             lengths[at] = 0
             if reasons[at] == BIND as u8:
                 reasons[at] = MAYBE as u8
+                // Every way through this path binds the variable again.
+                lengths[at] = 1
             else if index <= locals && reasons[at] == CONSUMED as u8 && owners[index] != 0:
                 reasons[at] = CONDITIONAL as u8
     changes = at
@@ -1644,7 +1713,8 @@ func all_filled(mark: Int, at: Int, ways: Int) -> Bool:
     var last = -1
     var i = mark + 1
     while i <= changes:
-        if slots[i] == slots[at] && reasons[i] == FILLED as u8 && paths[i] == paths[at]:
+        if slots[i] == slots[at] && reasons[i] == reasons[at] && lengths[i] == lengths[at] &&
+           (reasons[i] != FILLED as u8 || paths[i] == paths[at]):
             let arm = branches[i] as Int
             if arm != last:
                 last = arm
@@ -1652,12 +1722,51 @@ func all_filled(mark: Int, at: Int, ways: Int) -> Bool:
         i += 1
     return seen == ways
 
+// Behind the join a binding has only the lenders that no way has freed it from. The first entry
+// for the binding stands for all ways.
+func free_all(mark: Int, at: Int, ways: Int) -> Int
+uses io:
+    let slot = slots[at] as Int
+    let filled = ways == 1 || all_filled(mark, at, ways)
+    for i in at + 1..<changes + 1:
+        if slots[i] as Int == slot && reasons[i] == FREED as u8:
+            if paths[i] > paths[at]:
+                paths[at] = paths[i]
+            slots[i] = 0u16
+            reasons[i] = 0u8
+    if filled:
+        return link(at, slot, lex.at())
+    slots[at] = 0u16
+    reasons[at] = 0u8
+    return 0
+
 pub func join_paths(mark: Int, ways: Int) -> Int
 uses io:
     var i = mark
     while i < changes:
         i += 1
         let slot = slots[i] as Int
+        if slot == 0:
+            // Another entry stands for this one, or it says nothing behind a join.
+            continue
+        if reasons[i] == RENEWED as u8:
+            // One entry for all ways to the join. It hides what was before them.
+            let filled = ways == 1 || all_filled(mark, i, ways)
+            reasons[i] = RESTORE as u8
+            if filled:
+                link(i, slot, lex.at())
+            else:
+                slots[i] = 0u16
+            continue
+        if reasons[i] == FREED as u8:
+            free_all(mark, i, ways)
+            continue
+        if reasons[i] == MAYBE as u8 && lengths[i] != 0 && ways > 1 && all_filled(mark, i, ways):
+            // The old value of the variable reaches the join on no way.
+            for k in i + 1..<changes + 1:
+                if slots[k] == slots[i]:
+                    lengths[k] = 0
+            reasons[i] = BIND as u8
         if slot < ALIASES && ways > 1 && reasons[i] == CONSUMED as u8:
             revoked[i] = MERGED
         if reasons[i] == FILLED as u8 && paths[i] != 0 && ways > 1 && !all_filled(mark, i, ways):

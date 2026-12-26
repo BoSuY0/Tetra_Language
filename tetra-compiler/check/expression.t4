@@ -229,6 +229,63 @@ func reference(t: Int, mark: Int) -> Int
 uses io:
     return mutable_argument(t, mark, false)
 
+// A call changes its inout arguments, but not before it has all arguments. A later one can still
+// read another name of such storage. Each entry has the token of the argument, the callee with
+// the index of the parameter, the type and the lease.
+const INOUT_WORDS: Int = 5
+var changing: [5120]Int
+var changing_count: Int
+
+func change_later(t: Int, callee: Int, index: Int, ty: Int, lease: Int) -> Int
+uses io:
+    if changing_count + INOUT_WORDS > 5120:
+        return lex.error(t, "too many inout arguments")
+    changing[changing_count] = t
+    changing[changing_count + 1] = callee
+    changing[changing_count + 2] = index
+    changing[changing_count + 3] = ty
+    changing[changing_count + 4] = lease
+    changing_count += INOUT_WORDS
+    return changing_count
+
+// The call has all arguments. End the names of what it changes.
+func change_arguments(first: Int, dynamic: Bool) -> Int
+uses io:
+    let lease = leases.value()
+    var at = first
+    while at < changing_count:
+        change_argument(at, dynamic)
+        at += INOUT_WORDS
+    leases.set(lease)
+    changing_count = first
+    return first
+
+func change_argument(at: Int, dynamic: Bool) -> Int
+uses io:
+    let t = changing[at]
+    let callee = changing[at + 1]
+    let id = sym.lookup(sym.owner(sym.current()), t)
+    if members.supported() && slots.contains(sym.typ(id), 0):
+        sym.revoke_views(id, t)
+        views.changed(id, t)
+    leases.set(changing[at + 4])
+    let unknown = dynamic || interfaces.imported(sym.owner(callee))
+    return loans.mutation(id, t, changing[at + 3], callee, changing[at + 2], unknown,
+        members.counts(sym.typ(id)))
+
+// Whether the last argument names a part of a list that an earlier one lets the callee change.
+// The loans of other slices tell whether the callee does so.
+func names_changing(first: Int, last: Int, start: Int, before: u64) -> Bool
+uses io:
+    var at = first
+    while at < last:
+        let id = sym.lookup(sym.owner(sym.current()), changing[at])
+        if id > 65536 && slots.contains(sym.typ(id), 0) &&
+           views.names(id, changing[at], start, before):
+            return true
+        at += INOUT_WORDS
+    return false
+
 // A managed slice can change allocation. Pass the descriptor cell to a
 // Tetra inout callee, but the descriptor itself to a range operation.
 func mutable_argument(t: Int, mark: Int, writeback: Bool) -> Int
@@ -244,8 +301,9 @@ uses io:
         places.complete(id, t)
         places.mutate(id)
         places.forget_cells(id, t)
-        sym.revoke_views(id, t)
-        views.changed(id, t)
+        if !writeback:
+            sym.revoke_views(id, t)
+            views.changed(id, t)
     if sensitive.borrowed(id) || sensitive.contains(ty, 0) != 0:
         return lex.confidential(t, "privacy storage cannot be passed inout")
     if !lex.is(lex.at(), lex.DOT):
@@ -743,6 +801,10 @@ func call(t: Int, source: Int, dynamic: Bool) -> Int
 uses io:
     return call_args(t, source, dynamic, false, 0)
 
+// Whether this path writes a case of an enum of this module: a new value, not a part of a name.
+func case_path(root: Int, stop: Int) -> Bool:
+    return root + 1 < stop && !sym.local_name(root) && variants.tagged(sym.known(root) + 32)
+
 func call_args(t: Int, source: Int, dynamic: Bool, dispatch: Bool, receiver: Int) -> Int
 uses io:
     let receiver_view = views.receiver_mark()
@@ -820,6 +882,7 @@ uses io:
     let mark = loans.mark()
     let transfers = places.checkpoint()
     let first_arg = lex.at()
+    let first_change = changing_count
     islands.begin_call(t)
     let pending = cleanup.mark()
     let watched = cleanup.watched()
@@ -951,6 +1014,7 @@ uses io:
         var copied = false
         leases.set(0)
         let parent_view = views.argument()
+        let change_before = changing_count
         let code = ir.pc()
         var lent = false
         var parted = false
@@ -984,10 +1048,7 @@ uses io:
                         return argument_error(start, owner, mode, id, index, t, dynamic)
             ty = mutable_argument(lex.ident(), mark, true)
             if sym.slice(ty) || ty == 3 || sym.record(ty):
-                let cell_id = sym.lookup(sym.owner(sym.current()), start)
-                let unknown = dynamic || interfaces.imported(sym.owner(id))
-                loans.mutation(cell_id, start, ty, id, index, unknown,
-                    members.counts(sym.typ(cell_id)))
+                change_later(start, id, index, ty, leases.value())
             views.exchanged(sym.local_id(start), id, index, start, ty, dynamic)
             views.stored_by(sym.lookup(sym.owner(sym.current()), start), id, index, start,
                 dynamic)
@@ -1059,7 +1120,7 @@ uses io:
             while lex.is(root, lex.OPEN) && lex.is(stop - 1, lex.CLOSE):
                 root += 1
                 stop -= 1
-            let local_path = loans.path_to(root, stop)
+            let local_path = loans.path_to(root, stop) && !case_path(root, stop)
             if mode == 3 && !local_path:
                 if gen.destroys(ty):
                     destruction.transfer(start, ty, 0)
@@ -1085,7 +1146,7 @@ uses io:
                         if !parted:
                             destruction.vacate(root, stop, true)
                         members.part_argument(local, ty, parent_view)
-                    if mode == 3 && sym.slice(ty) && !views.carries(sym.typ(id)) &&
+                    if mode == 3 && (sym.slice(ty) && !views.carries(sym.typ(id)) || ty == 3) &&
                        root + 1 == stop && members.supported():
                         members.handoff(local)
             if mode == 3 && members.supported():
@@ -1162,8 +1223,12 @@ uses io:
             // The callee leaves the storage of a record without a flag alone.
             if mode == 3 && members.supported() && !members.unflagged(ty):
                 views.consumed_argument(parent_view, ty, start)
+        let late = names_changing(first_change, change_before, start, parent_view)
         views.pass(parent_view, index, ty, mode, id)
         views.finish(parent_view, start, ty, mode, literal, id)
+        if late:
+            return lex.lifetime(start,
+                "an earlier inout argument can end the storage of this one; use .copy()")
         if i == 0:
             first_stop = lex.at()
         if i == 1:
@@ -1219,6 +1284,7 @@ uses io:
             ir.emit(ir.LOCAL, spill, 0)
             spill += 8
             prefix += 1
+    change_arguments(first_change, dynamic)
     loans.check_views(mark, t)
     loans.release(mark)
     while selected_count > seen:
@@ -4442,6 +4508,8 @@ uses io:
                 convert(t, left, other)
             if !parted || members.counts(left):
                 members.own_branch(left, source_view)
+            // Only this path has made the shares for its operands, so they end on it.
+            members.finish(pending, left)
             places.next_path(incoming, sym.depth(), true)
             places.join_paths(incoming, 2)
             let done = ir.emit(ir.JUMP, 0, 0)
@@ -4480,7 +4548,9 @@ uses io:
                 op = ir.TRUE
                 answer = 1
             let branch = ir.emit(op, 0, 0)
+            let only_here = cleanup.mark()
             sym.compatible(t, 2, operand_block(rank + 1, indent, recover))
+            members.finish(only_here, 2)
             let join = ir.emit(ir.JUMP, 0, 0)
             ir.patch(branch, ir.pc())
             ir.emit(ir.IMM, answer, 0)
@@ -4538,8 +4608,8 @@ uses io:
                 left = 2
                 continue
             if adding && right == 3 && members.supported():
-                strings.distinct(operand, start, lex.at())
-                strings.distinct(strings.operand(start, lex.at()), resource_start, t)
+                strings.distinct(operand, resource_start, start, lex.at())
+                strings.distinct(strings.operand(start, lex.at()), start, resource_start, t)
                 if ir.given(ir.pc() - 1) && members.hold_text(right_view):
                     held = true
                 sym.require(t, 10)

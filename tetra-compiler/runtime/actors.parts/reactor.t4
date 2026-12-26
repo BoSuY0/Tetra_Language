@@ -10,7 +10,8 @@ const SIGNAL_BYTES: Int = 65536
 const CALM_MS: Int = 100
 
 var shutdown_target: [1]Int
-var shutdown_claimed: Bool
+// The process that asked for the descriptor. A forked child has its memory and its descriptors.
+var shutdown_owner: Int
 var shutdown_number: [1]u64
 var signal_words: [3]u64
 var io_events: [EVENTS * 3]Int
@@ -39,7 +40,7 @@ pub func shutdown_descriptor(authority: Int) -> Int
 uses io, runtime:
     if authority != 1:
         return abort()
-    if init() != 0 || shutdown_claimed:
+    if init() != 0 || shutdown_owner != 0:
         return -16
     let fd = core.fiber_syscall(290, 0, NONBLOCK_CLOEXEC) as Int
     if fd < 0:
@@ -48,7 +49,7 @@ uses io, runtime:
     if target < 0:
         core.fiber_syscall(3, fd)
         return target
-    shutdown_claimed = true
+    shutdown_owner = core.fiber_syscall(39) as Int
     unsafe:
         core.fiber_swap(shutdown_target.ptr as *mut i32, target)
     return fd
@@ -65,10 +66,12 @@ uses io, runtime:
     return live
 
 // The signal handler can stop the scheduler anywhere. It may only exchange a
-// word and call the system.
+// word and call the system. A signal of another process never stops the owner.
 func notify_shutdown(sig: Int) -> Bool
 uses io:
     unsafe:
+        if core.fiber_syscall(39) as Int != shutdown_owner:
+            return false
         let target = core.fiber_swap(shutdown_target.ptr as *mut i32, 0)
         if target <= 0:
             return false

@@ -411,9 +411,14 @@ uses io:
     // In xs = renew(xs), authority passed to the callee on this very
     // RHS. Only a fresh owned result can re-arm the destination.
     let last = ir.pc() - 1
+    if !live_slice && leases.region() == 0:
+        // The variable lost its value before this statement and takes any new one.
+        return id
     if live_slice && members.owned_join() && !views.from_outside() && leases.region() == 0:
         return id
-    if live_slice && tried(start, last) && views.private_result() && leases.region() == 0:
+    if live_slice && views.private_result() && leases.region() == 0 &&
+       (tried(start, last) || members.unnamed(sym.typ(id), 0u64)):
+        // The value can also be a part of a new record or of a result.
         return id
     if live_slice && ir.op(last) == ir.CALL && views.private_result() && leases.region() == 0:
         let callee = ir.arg(last)
@@ -623,6 +628,8 @@ uses io:
             slots.contains(ty, 0))
         members.own_stored(id, ty, sym.typ(id))
         members.settle_texts(ty)
+        if id > 65536 && members.counts(ty):
+            views.succeed(id)
         if id <= 65536 && members.counts(ty):
             // The global has a share of each closure and gives it back.
             views.settle_callbacks()
@@ -631,7 +638,7 @@ uses io:
         members.save_lists(id, ty, 0, t)
         views.released()
         regions.rebind(id, ty)
-        views.bind(id, ty)
+        views.rebind(id, ty)
         leases.bind(id, ty)
         sensitive.escape(t, previous, ty)
         places.expire(id, t, sym.depth(), t)
@@ -684,6 +691,8 @@ uses io:
             members.assign_part(id, assigned, ty)
         views.destination(id, ty, t)
         regions.bind(id, ty)
+        if id > 65536:
+            leases.renew(id, t)
         leases.bind(id, ty)
         if sym.ordinal(id) != 0:
             members.replace(id, ty, 0)
@@ -692,7 +701,7 @@ uses io:
             members.rebind(id, assigned)
         else:
             members.overwrite(id, ty)
-        views.bind(id, ty)
+        views.rebind(id, ty)
         sensitive.escape(t, previous, ty)
         places.replace(id, t)
         views.attach(id, ty)
@@ -779,7 +788,10 @@ uses io:
         // earlier inout call. Its old loans end on this path too.
         if text_cell || places.guard_slot(id) == 0:
             sym.revoke_views(id, t)
-    views.bind(id, ty)
+    if lex.is(op, lex.ASSIGN):
+        views.rebind(id, ty)
+    else:
+        views.bind(id, ty)
     leases.bind(id, ty)
     sym.remember_callback(id, sym.callback_target(actual, start))
     constraints.check_alias(ty, t, start, lex.at())
@@ -920,7 +932,7 @@ uses io:
             return lex.syntax(token, "expected a wildcard for a record error")
         leases.set(matched_source)
         patterns.subject(t, subject_end)
-        patterns.owned_by(parent + owner)
+        patterns.owned_by(parent, owner)
         patterns.part_of(t, subject_end)
         let earlier = views.mark()
         let earlier_inputs = views.hold_inputs()
@@ -1060,7 +1072,7 @@ uses io:
     ir.emit(ir.SAVE, slot, 0)
     let end = lex.at()
     patterns.subject(input, end)
-    patterns.owned_by(parent + owner)
+    patterns.owned_by(parent, owner)
     patterns.part_of(input, end)
     lex.seek(first)
     var tag: Int = 1
@@ -1134,7 +1146,7 @@ uses io:
     ir.patch(success, ir.pc())
     leases.set(retained)
     patterns.subject(source, stop)
-    patterns.owned_by(parent + owner)
+    patterns.owned_by(parent, owner)
     patterns.part_of(source, stop)
     // The loans tell who owns the payload. Values of the else block must not say more about it.
     views.restore(0)
@@ -1274,7 +1286,9 @@ uses io:
     var runs = REPEATS
     if lex.is(t, lex.FALSE) && (lex.is(t + 1, lex.COLON) || lex.is(t + 1, lex.BEGIN)):
         runs = 0
+    let asked = places.asks(1)
     condition(t)
+    places.asks(asked)
     lex.open_block()
     let end = ir.emit(ir.FALSE, 0, 0)
     finish_loop(indent, end, prior, chain, t, runs)
