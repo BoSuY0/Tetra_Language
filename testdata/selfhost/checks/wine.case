@@ -140,7 +140,9 @@ $ {READER} build --target windows-x64 --link-object math.tobj --link-object prin
 # The same memory after a million builds and drops of each kind of value.
 . build memory.exe @/testdata/selfhost/constant_memory.t4
 . wine memory
-" texts 499838\nlists 499256\nrecords 499292\nchoices 999873\nclosures 999910\nborrowed 499820\n
+" texts 499838\nlists 499256\nrecords 499292\nchoices 999873\nclosures 999910\nborrowed 499820\naddresses 666201\n
+. build lent.exe @/testdata/selfhost/lent_bytes.t4
+. wine lent
 . build workers.exe @/testdata/selfhost/windows_workers.t4
 . says workers the workers passed
 # Combinations of owned values and stories.

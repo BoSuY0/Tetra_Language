@@ -48,7 +48,7 @@ $ /usr/bin/qemu-aarch64 ./program
 . build testdata/selfhost/real_arithmetic.t4
 = the same memory after many builds and drops of each kind
 . build testdata/selfhost/constant_memory.t4
-" texts 699964\nlists 699853\nrecords 299859\nchoices 400044\nclosures 999979\nborrowed 99964\n
+" texts 699964\nlists 699853\nrecords 299859\nchoices 400044\nclosures 999979\nborrowed 99964\naddresses 733189\n
 = combinations of owned values and stories
 : run.sh
 + exec /usr/bin/qemu-aarch64 "$1"

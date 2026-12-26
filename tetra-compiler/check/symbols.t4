@@ -729,7 +729,7 @@ pub func depth() -> Int:
 
 pub func scope(mark: Int) -> Int:
     while live > mark:
-        places.mutate(65536 + live)
+        places.close(live)
         live -= 1
     return live
 

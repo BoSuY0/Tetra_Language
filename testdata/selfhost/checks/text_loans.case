@@ -1376,3 +1376,100 @@ $ tetra check main.t4
 +         n += list[0].len + list[1].len + v.len
 +     return n - 6000
 . run
+= a loan of a value whose scope is over ends the check
+: main.t4
++ module main
++
++ import lib.core.string as text
++
++ struct Box:
++     tag: Int
++     value: text.StringBuf?
++
++ struct Rec:
++     v: text.StringBuf
++     o: text.StringBuf?
++     s: String
++
++ enum Sum:
++     case one(text.StringBuf)
++     case two(text.StringBuf?, []text.StringBuf)
++
++ func make(i: Int) -> text.StringBuf
++ uses alloc, mem:
++     var v = text.with_capacity(60)
++     text.push_str(v, "abc")
++     return v
++
++ func maybe(i: Int) -> text.StringBuf?
++ uses alloc, mem:
++     return make(i)
++
++ func record(i: Int) -> Rec?
++ uses alloc, mem:
++     return Rec(v: make(i), o: maybe(i), s: "ab" + "c")
++
++ func list(i: Int) -> []text.StringBuf
++ uses alloc, mem:
++     var l = core.collection_new<text.StringBuf>(1)
++     l[0] = make(i)
++     return l
++
++ func sum(i: Int) -> Sum
++ uses alloc, mem:
++     if i > 5:
++         return Sum.two(none, list(i))
++     return Sum.one(make(i))
++
++ func some(i: Int) -> Sum?
++ uses alloc, mem:
++     return sum(i)
++
++ func through(x: consume Sum) -> Sum
++ uses alloc, mem:
++     return x
++
++ func choose(x: text.StringBuf, y: text.StringBuf, c: Int) -> text.StringBuf
++ uses alloc, mem:
++     if c & 1 == 0:
++         return x
++     return y
++
++ func boxed(x: Box, y: Box, c: Int) -> Box
++ uses alloc, mem:
++     if c & 1 == 0:
++         return x
++     return y
++
++ func keep(x: consume Box) -> Box
++ uses alloc, mem:
++     return x
++
++ func size(v: consume text.StringBuf) -> Int
++ uses alloc, mem:
++     return text.to_bytes(v).len
++
++ func run(v: inout text.StringBuf, i: Int) -> Int
++ uses alloc, mem:
++     match some(i) ?? through(sum(i)):
++     case Sum.one(first):
++         guard let other = record(i) else:
++             return 1
++         match Sum.two(keep(boxed(Box(tag: 1, value: maybe(i)), Box(tag: 1, value: maybe(i)),
++                                  i)).value, list(i)):
++         case Sum.one(x):
++             v = (maybe(i) ?? choose(x, x, i))
++         case Sum.two(y, z):
++             let last = i
++     case _:
++         return 2
++     let n = size(choose(v, choose(v, make(i), i), i))
++     v = make(i)
++     return n
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = make(1)
++     return run(v, 1)
+$ tetra run main.t4
+? 3

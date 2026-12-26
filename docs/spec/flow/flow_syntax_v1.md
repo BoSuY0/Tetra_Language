@@ -905,6 +905,11 @@ The offset uses the width of a pointer on the target. Use `p.read()` to read a v
 the complete value. The legacy `core.ptr_add` still takes a memory capability and uses byte
 offsets.
 
+The `ptr` of a list or a String does not own the memory. The value ends with the scope of its
+owner on every target. An integer cast of the address does not keep it, and neither does a C
+function or a system call that gets the address. Keep the owner in scope while anything still
+uses the address.
+
 The compiler evaluates `sizeof(T)`, `alignof(T)`, and `offsetof(Record, field)` to `usize` values.
 `repr(C)` uses the target's scalar alignment and source field order. `repr(packed)` reduces
 field alignment to one byte. Combine these with `repr(C, packed)`. Use `repr(align(N))` to

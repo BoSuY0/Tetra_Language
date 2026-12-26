@@ -64,6 +64,12 @@ var lengths: [16384]Int
 var sinks: [16384]u16
 var versions: [16384]Int
 var updates: [4096]Int
+// The token of each binding, and how the life of a slot has ended. A loan can last longer than
+// its owner, and another binding can have the slot by then.
+const ENDS: Int = 1
+const LEAVES: Int = 2
+var tokens: [4096]Int
+var closed: [4096]u8
 // A negative journal path identifies a vacancy in a collection. Keep the
 // receiver path and the canonical index separate from ordinary field moves.
 var receivers: [16384]Int
@@ -139,6 +145,8 @@ pub func enter() -> Int:
 pub func declare(slot: Int, t: Int) -> Int
 uses io:
     updates[slot] += 1
+    tokens[slot] = t
+    closed[slot] = 0u8
     unstable[slot] = 0u8
     touched[slot] = 0
     set_note(TEXT_TOUCHED + slot, 0)
@@ -160,6 +168,19 @@ uses io:
     matched[slot] = 0u16
     inherited[slot] = 0u8
     renamed[slot] = 0u8
+    return slot
+
+// The scope of this binding ends. Its entries belong to a path that is over, so its slot must
+// not lead to them any more. A loan can still ask whether the value had moved out.
+pub func close(slot: Int) -> Int:
+    updates[slot] += 1
+    var end = ENDS
+    if gone(slot):
+        end = LEAVES
+    closed[slot] = end as u8
+    heads[slot] = 0u16
+    heads[slot + ALIASES] = 0u16
+    heads[slot + CELLS] = 0u16
     return slot
 
 // A mutable binding that starts as another name for the same storage has
@@ -447,8 +468,16 @@ uses io:
     revoked[changes] = 0
     lengths[changes] = 0
     sinks[changes] = 0u16
-    previous[changes] = heads[slot]
-    heads[slot] = changes as u16
+    return link(changes, slot, t)
+
+// Every loop over the journal follows such links. It ends because an entry leads only to an
+// older one and no entry has the number zero: the heads never point behind the last entry.
+func link(i: Int, slot: Int, t: Int) -> Int
+uses io:
+    if heads[slot] as Int >= i:
+        return lex.ownership(t, "the ownership paths do not end; simplify this function")
+    previous[i] = heads[slot]
+    heads[slot] = i as u16
     return slot
 
 func restored(at: Int) -> Bool:
@@ -821,7 +850,17 @@ uses io:
                 "use after move: cannot use consumed value '", "'")
     return lex.named_owner(t, name, name, "use after move: cannot use consumed value '", "'")
 
+// No other binding has got the slot of the owner of this loan. A loop has the negative name of
+// its collection.
+pub func known_owner(loan: Int) -> Bool
+uses io:
+    let slot = writeback.lender(loan) - 65536
+    let name = writeback.lender_name(loan)
+    return slot > 0 && (tokens[slot] == name || tokens[slot] == -name)
+
 pub func gone(slot: Int) -> Bool:
+    if closed[slot] != 0:
+        return closed[slot] == LEAVES as u8
     return blocked(slot, 0) != 0
 
 pub func mutate(id: Int) -> Int:
@@ -1246,6 +1285,11 @@ pub func next_loan(slot: Int, after: Int) -> Int:
 pub func loan_at(i: Int) -> Int:
     return -16384 - paths[i]
 
+// Whether this slot holds the owner with this name and its scope is still open.
+func stands(slot: Int, owner: Int, name: Int) -> Bool:
+    return owner == 65536 + slot && closed[slot] == 0 &&
+        (tokens[slot] == name || tokens[slot] == -name)
+
 // Two literal indices select different elements.
 func apart(a: Int, b: Int) -> Bool
 uses io:
@@ -1282,7 +1326,7 @@ uses io:
     var slot = 0
     while lends && slot < limit:
         slot += 1
-        if slot == owner - 65536:
+        if stands(slot, owner, name):
             continue
         var i = next_loan(slot, 0)
         while i != 0:
@@ -1320,6 +1364,9 @@ uses io:
         release(id, writeback.lender_name(loan), 0, limit, t, writeback.fact_of(condition))
     let last = writeback.loan(id, writeback.lender_name(loan), writeback.lent_path(loan),
         condition)
+    // Behind the scope of the owner only the other loans are left.
+    if !stands(id - 65536, id, writeback.lender_name(loan)):
+        return id
     for h in 0..<count:
         if held[h] as Int == id - 65536 && note(TEXT_HELD + h) != 0 &&
            (!registering || h < prior) && shares(last, held_path[h]):
@@ -1375,7 +1422,7 @@ func given_part(slot: Int, at: Int, t: Int) -> Bool
 uses io:
     let loan = loan_at(at)
     let part = writeback.lent_path(loan)
-    if writeback.lender(loan) != 65536 + slot:
+    if !stands(slot, writeback.lender(loan), writeback.lender_name(loan)):
         return true
     if part > 0 && (!overlaps(part, t) || apart(part, t)) || blocked(slot, t) != 0:
         return false
@@ -1540,28 +1587,33 @@ pub func next_path(mark: Int, locals: Int, reaches: Bool) -> Int:
         if slot < ALIASES && slot <= locals && reasons[i] != 0 && restored(i):
             reasons[i] = 0u8
         i -= 1
+    // This takes back every entry of the path, also those of bindings that end with it. The
+    // entries of a sibling that wait for the join are no heads.
+    i = changes
+    while i > mark:
+        let slot = slots[i] as Int
+        if heads[slot] as Int == i:
+            heads[slot] = previous[i]
+        i -= 1
     var at = mark
     i = mark
-    while i < changes:
+    while reaches && i < changes:
         i += 1
         let index = slots[i] as Int
-        if index <= locals || index >= RESOURCES && index <= CELLS + locals ||
-           index >= ALIASES && index - ALIASES <= locals:
-            if heads[index] as Int > mark:
-                heads[index] = previous[i]
-            if reaches && reasons[i] != 0:
-                at += 1
-                slots[at] = slots[i]
-                paths[at] = paths[i]
-                reasons[at] = reasons[i]
-                revoked[at] = revoked[i]
-                branches[at] = mark as u16
-                // The snapshot is not initialized on the sibling path.
-                lengths[at] = 0
-                if reasons[at] == BIND as u8:
-                    reasons[at] = MAYBE as u8
-                else if index <= locals && reasons[at] == CONSUMED as u8 && owners[index] != 0:
-                    reasons[at] = CONDITIONAL as u8
+        if reasons[i] != 0 && (index <= locals || index >= RESOURCES && index <= CELLS + locals ||
+           index >= ALIASES && index - ALIASES <= locals):
+            at += 1
+            slots[at] = slots[i]
+            paths[at] = paths[i]
+            reasons[at] = reasons[i]
+            revoked[at] = revoked[i]
+            branches[at] = mark as u16
+            // The snapshot is not initialized on the sibling path.
+            lengths[at] = 0
+            if reasons[at] == BIND as u8:
+                reasons[at] = MAYBE as u8
+            else if index <= locals && reasons[at] == CONSUMED as u8 && owners[index] != 0:
+                reasons[at] = CONDITIONAL as u8
     changes = at
     return changes
 
@@ -1580,7 +1632,8 @@ func all_filled(mark: Int, at: Int, ways: Int) -> Bool:
         i += 1
     return seen == ways
 
-pub func join_paths(mark: Int, ways: Int) -> Int:
+pub func join_paths(mark: Int, ways: Int) -> Int
+uses io:
     var i = mark
     while i < changes:
         i += 1
@@ -1594,8 +1647,7 @@ pub func join_paths(mark: Int, ways: Int) -> Int:
         // for the diagnostic without scanning sibling arms at every join.
         if slot >= RESOURCES && slot < CELLS && ways > 1:
             paths[i] = -1
-        previous[i] = heads[slot]
-        heads[slot] = i as u16
+        link(i, slot, lex.at())
     return changes
 
 pub func deferred() -> Int:

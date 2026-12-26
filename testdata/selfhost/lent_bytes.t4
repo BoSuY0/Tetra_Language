@@ -1,0 +1,70 @@
+// C code borrows an address for the time of the call. The list or the String behind it
+// still ends with its scope, so the next one gets the same place.
+module main
+
+import lib.sys.windows as windows
+
+const ROUNDS: Int = 50000
+
+@cfg(target_os = "linux")
+extern "C":
+    func put(file: i32, data: *const u8, count: usize) -> isize as write uses io, link
+
+@cfg(target_os = "linux")
+func hand_over(data: *const u8) -> Int
+uses io, link:
+    unsafe:
+        return put(1i32, data, 0usize) as Int
+
+@cfg(target_os = "windows")
+func hand_over(data: *const u8) -> Int
+uses io, link:
+    unsafe:
+        return windows.random_bytes(0usize as ptr, data as ptr, 0u32, 2u32) as Int
+
+var last: usize
+
+func list(i: Int) -> Int
+uses alloc, io, link, mem:
+    var bytes = core.make_u8(100)
+    bytes[0] = (i % 100) as u8
+    var answer = 0
+    unsafe:
+        answer = hand_over(bytes.ptr as *const u8)
+        last = bytes.ptr as usize
+    return answer + bytes[0] as Int
+
+func start(i: Int) -> String:
+    if i % 2 == 0:
+        return "the first word"
+    return "the other word"
+
+func text(i: Int) -> Int
+uses alloc, io, link, mem:
+    let word = start(i) + " and more words\0"
+    var answer = 0
+    unsafe:
+        answer = hand_over(word.ptr as *const u8)
+        last = word.ptr as usize
+    return answer + i % 100
+
+// Every round must find the place of the round before.
+func moves(step: fn(Int) -> Int uses alloc, mem, io, link) -> Int
+uses alloc, io, link, mem:
+    var count = 0
+    step(0)
+    for i in 0..<ROUNDS:
+        let before = last
+        if step(i) != i % 100:
+            return -1
+        if last != before:
+            count += 1
+    return count
+
+func main() -> Int
+uses alloc, io, link, mem:
+    if moves(list) != 0:
+        return 1
+    if moves(text) != 0:
+        return 2
+    return 0

@@ -552,6 +552,12 @@ uses alloc, mem:
         return "x"
     return pick(k)
 
+func byte_at(at: usize) -> Int
+uses mem:
+    unsafe:
+        let place = at as *const u8
+        return place.read() as Int
+
 step 20 t=any x=new:t
     {x.let} {x.mark} = {mark}
     {x.let} {x}: {x.type} = {new x}
@@ -657,6 +663,26 @@ step 4 a=own f=name
         return look_{a.name}({a}, {f}m) + q
     stir()
     n += {f}(0){end a}
+
+// The address of a value as a number does not keep it, and reads it while the value lives.
+needs :String
+unless :String?
+step 4 a=old f=name
+    if {a}.len > 0:
+        unsafe:
+            let {f} = {a}.ptr as usize
+            let {f}b = byte_at({f})
+            stir()
+            n += byte_at({f}) - {f}b
+
+needs buffer Own []
+step 6 a=old f=name
+    if {a}.len > 0:
+        unsafe:
+            let {f} = {a}.ptr as usize
+            let {f}b = byte_at({f})
+            stir()
+            n += byte_at({f}) - {f}b
 
 needs :String
 step 2 a=old f=name

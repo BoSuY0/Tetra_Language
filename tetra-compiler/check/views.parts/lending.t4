@@ -206,9 +206,15 @@ pub func soften() -> Bool:
     softened = true
     return true
 
+// The slot of the lender can belong to another binding by now. A loan of slices has the token
+// of its read as its name, which does not tell.
+func known_owner(loan: Int) -> Bool
+uses io:
+    return writeback.lent_path(loan) == SLICES || places.known_owner(loan)
+
 func gated(loan: Int) -> Bool
 uses io:
-    return softened && places.gate_of(writeback.lender(loan)) != 0
+    return softened && places.gate_of(writeback.lender(loan)) != 0 && known_owner(loan)
 
 func let_go(loan: Int, condition: Int) -> Int
 uses io:
@@ -587,6 +593,9 @@ uses io:
     let owner = writeback.lender(loan)
     if owner <= 65536:
         return t
+    if !known_owner(loan):
+        // The scope of the owner is over, and its slot tells about another binding.
+        return places.give(owner, loan, writeback.lent_under(loan), sym.depth(), t)
     if gated(loan):
         let_go(loan, writeback.lent_under(loan))
     if writeback.lent_path(loan) == WINDOW:

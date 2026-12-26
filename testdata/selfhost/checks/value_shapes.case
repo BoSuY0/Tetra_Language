@@ -33,5 +33,5 @@ $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x86 8 record.slice.
 % TARGET linux-x64 linux-x86
 $ tetra build --target {TARGET} @/testdata/selfhost/constant_memory.t4 -o program
 $ ./program
-" texts 499838\nlists 499256\nrecords 499292\nchoices 999873\nclosures 999910\nborrowed 499820\n
+" texts 499838\nlists 499256\nrecords 499292\nchoices 999873\nclosures 999910\nborrowed 499820\naddresses 666201\n
 %

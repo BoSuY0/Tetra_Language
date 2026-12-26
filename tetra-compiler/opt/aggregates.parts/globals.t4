@@ -104,7 +104,7 @@ uses io:
         if !placement.observed(head, limit, ir.arg(next), 0):
             return false
         // All reads of the slot follow this store, in the same scope.
-        for k in next + 1..<use_end(head, limit, next, 0) + 1:
+        for k in next + 1..<use_end(limit, next) + 1:
             if assigns(k) || writes(k):
                 return false
         return true
@@ -120,31 +120,59 @@ uses io:
     return at > 0 || ir.op(stop) == ir.CALL &&
         (placement.temporary_loan(last, stop) || read_call(last, stop))
 
+// The slots that hold the value or a part of it, and the first operation behind which each of
+// them does.
+const CARRIERS: Int = 64
+var carrier_slot: [64]Int
+var carrier_from: [64]Int
+
 // The last operation that can use the value in the slot of this store, or in a slot that
-// gets a part of it.
-func use_end(head: Int, limit: Int, save: Int, depth: Int) -> Int:
-    if depth > 12:
-        return limit - 1
-    let slot = ir.arg(save)
+// gets a part of it. A round that finds nothing new is the last one: a slot enters the table
+// only once, and its first operation only moves to the start of a loop around it.
+func use_end(limit: Int, save: Int) -> Int:
+    carrier_slot[0] = ir.arg(save)
+    carrier_from[0] = save
+    var count = 1
     var last = save
-    for i in save + 1..<limit:
-        if ir.arg(i) != slot || ir.op(i) != ir.LOCAL && ir.op(i) != ir.REF ||
-           members.site(i + 2) || members.local_site(i + 1):
-            continue
-        var stop = i
-        while stack.after(stop) < limit && stack.height(stack.after(stop)) > stack.height(i):
-            stop = stack.after(stop)
-        if ir.op(stop) == ir.SAVE && ir.arg(stop) != slot:
-            stop = use_end(head, limit, stop, depth + 1)
-        if stop > last:
-            last = stop
-    // A loop can come back to a use.
     var again = true
     while again:
         again = false
-        for i in last + 1..<limit:
-            if ir.branches(ir.op(i)) && ir.arg(i) <= last && ir.arg(i) > save:
-                last = i
+        for i in save + 1..<limit:
+            if ir.branches(ir.op(i)) && ir.arg(i) < i && ir.arg(i) > save:
+                // A later round of the loop sees what this one has stored.
+                for k in 0..<count:
+                    if carrier_from[k] >= ir.arg(i) && carrier_from[k] < i:
+                        carrier_from[k] = ir.arg(i) - 1
+                        again = true
+                if ir.arg(i) <= last && last < i:
+                    last = i
+            if ir.op(i) != ir.LOCAL && ir.op(i) != ir.REF:
+                continue
+            var n = 0
+            while n < count && carrier_slot[n] != ir.arg(i):
+                n += 1
+            if n == count || i <= carrier_from[n] || members.site(i + 2) ||
+               members.local_site(i + 1):
+                continue
+            var stop = i
+            while stack.after(stop) < limit && stack.height(stack.after(stop)) > stack.height(i):
+                stop = stack.after(stop)
+            if stop > last:
+                last = stop
+            if ir.op(stop) != ir.SAVE:
+                continue
+            n = 0
+            while n < count && carrier_slot[n] != ir.arg(stop):
+                n += 1
+            if n == CARRIERS:
+                return limit - 1
+            if n == count:
+                carrier_slot[n] = ir.arg(stop)
+                carrier_from[n] = stop
+                count += 1
+                again = true
+            else if stop < carrier_from[n]:
+                carrier_from[n] = stop
                 again = true
     return last
 

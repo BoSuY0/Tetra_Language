@@ -81,6 +81,9 @@ $ dynamic
 p examples/cli/ffi/io_sample.txt @/examples/cli/ffi/io_sample.txt
 . linked 03 --debug=false
 . linked 02 --no-pie
+# C code only borrows an address.
+. compile lent exe linux-x64 @/testdata/selfhost/lent_bytes.t4
+$ lent
 = objects and libraries with C clients
 ( client EMIT EXT SOURCE CLIENT
 . compile first.{EXT} {EMIT} linux-x64 @/{SOURCE}

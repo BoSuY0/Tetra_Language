@@ -200,6 +200,19 @@ uses io:
     push(ALIEN, 0, UNKNOWN)
     return i
 
+// The system and C code borrow an address for the time of the call. A list or a
+// String behind it stays with its owner in this program.
+func call_outside(i: Int, n: Int) -> Int
+uses io:
+    for d in 0..<n:
+        if kind_at(d) == VIEW:
+            mark_set(set_at(d), USED)
+        else:
+            publish(d)
+    take_off(n)
+    push(ALIEN, 0, UNKNOWN)
+    return i
+
 // The slot of the value whose part ends in this call, or zero.
 var ending: Int
 var whole_ends: Bool
@@ -885,8 +898,8 @@ uses io:
        ir.output(op):
         return scalar_step(i)
     if op == ir.CAST:
-        let width = ir.scalar_width(ir.arg(i))
-        if width != 0 && width != 8 || kind_at(0) == 0:
+        // An address as a number is a number. It names no owner, whatever its width is.
+        if ir.scalar_width(ir.arg(i)) != 0 || kind_at(0) == 0:
             return scalar_step(i)
         return view_of(i)
     if op == ir.DATA:
@@ -957,7 +970,7 @@ uses io:
             return push(VIEW | ENCLOSED, s, UNKNOWN)
         return view_of(i)
     if op == ir.SYSTEM || op == ir.FOREIGN || op == ir.DESCRIPTOR:
-        return forget_call(i, ir.aux(i))
+        return call_outside(i, ir.aux(i))
     // Nothing is known about the effect of any other operation.
     surrender()
     top = 0

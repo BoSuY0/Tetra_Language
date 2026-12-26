@@ -145,6 +145,44 @@ uses alloc, mem:
     let list = renewed(base, i)
     return list[0] as Int + base[0] as Int
 
+struct Mark:
+    at: usize
+    size: Int
+
+var last_mark: usize
+
+// The address of a list as a number does not keep the list.
+func marked(i: Int) -> usize
+uses alloc, mem:
+    let list = bytes(i, 100)
+    unsafe:
+        let mark = Mark(at: list.ptr as usize, size: list.len)
+        last_mark = mark.at
+        return mark.at
+
+func first_byte(at: usize) -> Int
+uses mem:
+    unsafe:
+        let place = at as *const u8
+        return place.read() as Int
+
+// The list ends with its scope, so the next one gets the same place. Until then a read
+// through the number is a read of the list.
+func addresses(i: Int) -> Int
+uses alloc, mem:
+    var at = 0usize
+    var sum = 0
+    if i % 3 != 0:
+        let inner = bytes(i, 100)
+        unsafe:
+            at = inner.ptr as usize
+        let other = bytes(i + 1, 100)
+        sum += first_byte(at) + other[0] as Int
+    let old = marked(i)
+    if marked(i + 1) == old && (at == 0usize || at == old) && last_mark == old:
+        sum += 1
+    return sum
+
 func put_number(n: Int) -> Int
 uses io:
     if n > 9:
@@ -188,4 +226,5 @@ uses alloc, io, mem:
     bad += measure("records", records)
     bad += measure("choices", choices)
     bad += measure("closures", closures)
-    return bad + measure("borrowed", borrowed)
+    bad += measure("borrowed", borrowed)
+    return bad + measure("addresses", addresses)
