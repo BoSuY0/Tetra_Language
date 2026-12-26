@@ -301,6 +301,8 @@ uses io:
     if program:
         telemetry.flush()
     if sym.record(result):
+        // The function can use every register except rbp.
+        abi.mem(0x8d, RBX, RBP, -40 - scratch)
         abi.mem(0x8d, RCX, RBX, locals[RESULT])
         if classes[RESULT] == MEMORY:
             abi.mem(0x8b, RAX, RBX, hidden)

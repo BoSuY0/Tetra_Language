@@ -1,0 +1,169 @@
+// The proof of register_checker.t4 for every function of the compiler, of the programs in this
+// repository and of random programs. Those have more values than registers and are only built:
+// a proof needs no run and no answer.
+//
+// Arguments: COMPILER DIRECTORY CHECKER [PROGRAMS [SEED]]. The checker is the compiler for all.
+module register_proof
+
+import backend_tool as t
+import base.argv as argv
+import base.files as files
+import base.output as bin
+import base.paths as paths
+import base.spelling as str
+import base.stream as stream
+import lib.core.wire as wire
+
+// The compiler has far more functions than this whose values are in registers.
+const MANY: Int = 5000
+// Not every test program can be built alone.
+const FEWEST_PROGRAMS: Int = 200
+const WRONG: Int = 3
+
+var checker: Int
+var functions: Int
+
+// Build this file with the checker. The answer is whether it can be built.
+func proved(file: Int, option: borrow String, more: borrow String) -> Bool
+uses io, link:
+    var cmd = t.command(checker)
+    t.arg(cmd, "build")
+    if option.len != 0:
+        t.arg(cmd, option)
+    if more.len != 0:
+        t.arg(cmd, more)
+    for root in 0..<3:
+        t.arg(cmd, "-I")
+        if root == 0:
+            t.arg(cmd, ".")
+        else if root == 1:
+            t.arg(cmd, "testdata/selfhost")
+        else:
+            t.arg(cmd, "tetra-compiler")
+    t.arg(cmd, "-o")
+    t.path(cmd, t.path_in("built"))
+    t.path(cmd, file)
+    t.run(cmd, t.ANY)
+    if t.status() == WRONG:
+        stream.write(2, str.text(file))
+        stream.write(2, wire.text_view("\n"))
+        stream.write(2, str.text(t.err()))
+        t.require(false, "a function has a wrong value in a register")
+    if t.status() != 0:
+        return false
+    functions += count_after("register proof: ")
+    return true
+
+// The number behind these words in the output.
+func count_after(words: borrow String) -> Int
+uses io:
+    let text = str.text(t.out())
+    let pattern = wire.text_view(words)
+    for at in 0..<(text.len - words.len):
+        if bin.compare(paths.slice(text, at, at + words.len), pattern) == 0:
+            return number_at(text, at + words.len)
+    t.require(false, "the checker counts no functions")
+    return 0
+
+func number_at(text: wire.View, from: Int) -> Int:
+    var n = 0
+    var at = from
+    while at < text.len && wire.view_byte(text, at) >= 48 && wire.view_byte(text, at) < 58:
+        n = n * 10 + wire.view_byte(text, at) - 48
+        at += 1
+    return n
+
+func say(text: borrow String) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw(text)
+    bin.byte0(10)
+    bin.send_from(1, mark)
+    return bin.rewind(mark)
+
+func prove_compiler() -> Int
+uses io, link:
+    let file = str.literal("tetra-compiler/main.t4")
+    for way in 0..<6:
+        functions = 0
+        var built = false
+        if way == 0:
+            built = proved(file, "", "")
+        else if way == 1:
+            // Every value also reaches its place in the frame, and no loop repeats its test.
+            built = proved(file, "-g", "")
+        else if way == 2:
+            // Fewer registers, because an object keeps its heap in some of them.
+            built = proved(file, "--emit", "obj")
+        else if way == 3:
+            built = proved(file, "--checking-heap", "")
+        else if way == 4:
+            built = proved(file, "--memory-runtime-v2", "")
+        else:
+            // The variables stay in the frame.
+            built = proved(file, "--memory-holders", "")
+        t.require(built, "the checker cannot build the compiler")
+        t.require(functions > MANY, "the checker does not see the functions of the compiler")
+    return say("PASS every function of the compiler keeps its values")
+
+// The programs of one directory.
+func prove_programs(folder: borrow String) -> Int
+uses io, link:
+    var programs = 0
+    var index = 0
+    while true:
+        let file = t.nth(str.literal(folder), ".t4", index)
+        if file == 0:
+            break
+        index += 1
+        if main_program(file) && proved(file, "", ""):
+            programs += 1
+    return programs
+
+func main_program(file: Int) -> Bool
+uses io:
+    let text = paths.read(file)
+    return t.occurrences(text, "\nfunc main(") == 1 &&
+        t.occurrences(text, "import build.pipeline") == 0
+
+func prove_random(programs: Int, seed: Int) -> Int
+uses io, link:
+    for k in 0..<programs:
+        let mark = bin.pos()
+        invent_program(seed + k)
+        t.write("pressure.t4", str.capture(mark))
+        bin.rewind(mark)
+        if k % 3 == 1:
+            t.require(proved(t.path_in("pressure.t4"), "-g", ""), "a random program is refused")
+        else:
+            t.require(proved(t.path_in("pressure.t4"), "", ""), "a random program is refused")
+    return say("PASS random functions with too many values keep them")
+
+func argument(index: Int, otherwise: Int) -> Int
+uses io:
+    let end = argv.read()
+    var at = argv.next_arg(0)
+    for _ in 0..<index:
+        if at < end:
+            at = argv.next_arg(at)
+    if at >= end:
+        return otherwise
+    return number_at(argv.view(at), 0)
+
+func main() -> Int
+uses io, link:
+    var arguments = 0
+    let end = argv.read()
+    var at = argv.next_arg(0)
+    while at < end:
+        arguments += 1
+        at = argv.next_arg(at)
+    t.open("register_proof", arguments)
+    checker = t.parameter(2)
+    prove_compiler()
+    let programs = prove_programs("testdata/selfhost") + prove_programs("examples/apps") +
+        prove_programs("examples/cli/platforms")
+    t.require(programs > FEWEST_PROGRAMS, "too few programs of the repository can be built")
+    say("PASS every function of the test programs and examples keeps its values")
+    prove_random(argument(3, 60), argument(4, 1))
+    return t.close()

@@ -7,6 +7,7 @@ import build.context as context
 import build.options as options
 import build.pipeline as pipeline
 import check.catalog as catalog
+import check.code as ir
 import base.output as bin
 import base.json_writer as json
 import base.host as host

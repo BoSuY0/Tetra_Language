@@ -1,0 +1,382 @@
+// The results that the compiled program must have.
+module register_values
+
+const GOES_ON: Int = 0
+const LEAVES: Int = 1
+const REPEATS: Int = 2
+const RETURNS: Int = 3
+
+// The values of the calls that run now. `frame` is the present one.
+var stack: [65536]i64
+var frame: Int
+var answer: i64
+var seen: i64
+var pool: [8]i64
+var pool_before: [8]i64
+var taken: Int
+// The program has read an item that does not exist. What it computes after that does not count.
+var faulted: Bool
+
+func at_counter(k: Int) -> Int:
+    return frame + VARIABLES + k
+
+func at_number(k: Int) -> Int:
+    return frame + VARIABLES + COUNTERS + k
+
+func at_byte(k: Int) -> Int:
+    return at_number(NUMBERS) + k
+
+func at_field(k: Int) -> Int:
+    return at_byte(BYTES) + k
+
+// The first of the numbers behind the fields.
+const REST: Int = 8
+
+// The field of this type in a record of the list, or in the one that stands alone.
+func at_row(row: Int, ty: Int) -> Int:
+    return at_field(FIELDS) + 1 + row * (TYPES + 1) + ty
+
+// A record moves, and one of its fields can change. The numbers behind the fields come along, or
+// a new record gets them from its first field.
+func move_row(to: Int, from: Int, changed: Int, value: i64, again0: Bool) -> Int:
+    for k in 0..<(TYPES + 1):
+        stack[at_row(to, k)] = stack[at_row(from, k)]
+    if changed >= 0:
+        stack[at_row(to, changed)] = value
+    if again0:
+        stack[at_row(to, REST)] = stack[at_row(to, INT)]
+    return GOES_ON
+
+// Exchange two records, or move the first one to the place of the other and each one between
+// them one place towards the old one.
+func turn_rows(from: Int, to: Int, exchanged: Bool) -> Int:
+    var step = 1
+    if to < from:
+        step = -1
+    if exchanged:
+        step = to - from
+    // The place behind the record that stands alone is free.
+    move_row(ROWS + 1, from, -1, 0i64, false)
+    var at = from
+    while at != to:
+        move_row(at, at + step, -1, 0i64, false)
+        at += step
+    return move_row(to, ROWS + 1, -1, 0i64, false)
+
+// How many numbers the list has at first, and with how many it grows no more.
+const LONG: Int = 8200
+const LONGEST: Int = 8230
+
+func at_width() -> Int:
+    return at_row(ROWS + 2, 0)
+
+func row_of(n: i64) -> Int:
+    return n as Int & ROWS - 1
+
+func few_fields(row: Int) -> i64:
+    return shaped(INT, stack[at_row(row, INT)] + stack[at_row(row, I8)] ^ stack[at_row(row, U16)])
+
+// The words start with two letters that follow each other.
+const WORDS: Int = 4
+
+func word_now() -> Int:
+    return stack[at_field(FIELDS)] as Int
+
+func paired(op: Int, a: i64, b: i64) -> i64:
+    if op == 0:
+        return a + b
+    if op == 1:
+        return a - b
+    if op == 2:
+        return a * b
+    if op == 3:
+        return a & b
+    if op == 4:
+        return a | b
+    return a ^ b
+
+func divided(ty: Int, rest: Bool, a: i64, b: i64) -> i64:
+    if signed(ty):
+        if rest:
+            return a % b
+        return a / b
+    if rest:
+        return ((a as u64) % (b as u64)) as i64
+    return ((a as u64) / (b as u64)) as i64
+
+func moved(ty: Int, right: Bool, a: i64, n: i64) -> i64:
+    if !right:
+        return a << n
+    if signed(ty):
+        return a >> n
+    return ((a as u64) >> (n as u64)) as i64
+
+func called(f: Int, list: Int) -> i64
+uses io:
+    let next = frame + FRAME
+    t.require(next + FRAME <= 65536, "random functions call each other too deeply")
+    var at = list
+    var p = 0
+    while at != 0:
+        // The values below belong to this call, and the arguments can contain others.
+        let one = compute(first[at])
+        kept[waiting] = one
+        waiting += 1
+        p += 1
+        at = second[at]
+    for k in 0..<FRAME:
+        stack[next + k] = 0i64
+    for k in 0..<p:
+        stack[next + k] = kept[waiting - p + k]
+    waiting -= p
+    let before = frame
+    frame = next
+    stack[at_field(0)] = 1i64
+    stack[at_field(1)] = 2i64
+    stack[at_field(2)] = 3i64
+    stack[at_width()] = LONG as i64
+    for row in 0..<ROWS:
+        for k in 0..<(TYPES + 1):
+            stack[at_row(row, k)] = row as i64
+    follow(body[f])
+    frame = before
+    if faulted:
+        answer = 0i64
+    return answer
+
+// The arguments that are ready for calls that have not begun.
+var kept: [1024]i64
+var waiting: Int
+
+func compute(n: Int) -> i64
+uses io:
+    let what = kind[n] as Int
+    let ty = typ[n] as Int
+    taken += 1
+    if what == NUMBER:
+        return number[n]
+    if what == VARIABLE:
+        return stack[frame + first[n]]
+    if what == COUNTER:
+        return stack[at_counter(first[n])]
+    if what == SEEN:
+        return seen
+    if what == FIELD:
+        return stack[at_field(third[n])]
+    if what == CALL:
+        return called(third[n], first[n])
+    if what == CHOSEN:
+        let yes = holds(first[n])
+        let one = compute(second[n])
+        let other = compute(third[n])
+        if yes:
+            return one
+        return other
+    if what == LENGTH:
+        let lengths = [5, 2, 9, 4]
+        return lengths[word_now()] as i64
+    if what == WIDTH:
+        return stack[at_width()]
+    if what == ALONE:
+        return stack[at_row(ROWS, ty)]
+    let a = compute(first[n])
+    if what == IN_ROW:
+        return stack[at_row(row_of(a), ty)]
+    if what == TWO_ROWS:
+        return shaped(INT, few_fields(row_of(a)) + 3i64 * few_fields(row_of(compute(second[n]))))
+    if what == ROW_REST:
+        return shaped(INT, stack[at_row(row_of(a), REST)] + third[n] as i64)
+    if what == ROW_NAME:
+        return stack[at_row(row_of(a), U8)] & 3i64
+    if what == ROW_TAIL:
+        return (stack[at_row(row_of(a), U16)] & 3i64) + 1i64
+    if what == ROW_ITEM:
+        return stack[at_row(row_of(a), U16)] & 3i64
+    if what == LETTER:
+        return (65 + word_now() * 8 + (a as Int & 1)) as i64
+    if what == HIGHER:
+        let b = compute(second[n])
+        if less(ty, b, a):
+            return a
+        return b
+    if what == PAIR:
+        return shaped(ty, paired(third[n], a, compute(second[n])))
+    if what == QUOTIENT:
+        return shaped(ty, divided(ty, third[n] != 0, a, compute(second[n])))
+    if what == SHIFTED:
+        return shaped(ty, moved(ty, third[n] != 0, a, compute(second[n])))
+    if what == SMALL:
+        return (a & 7i64) + 1i64
+    if what == LITTLE:
+        return a & 7i64
+    if what == NEGATED:
+        return shaped(ty, 0i64 - a)
+    if what == INVERTED:
+        return shaped(ty, a ^ -1i64)
+    if what == CAST:
+        return shaped(ty, a)
+    if what == ITEM:
+        return stack[at_number(a as Int & 7)]
+    if what == ITEM_BYTE:
+        return stack[at_byte(a as Int & 31)]
+    if what == POOLED:
+        return pool[a as Int & 7]
+    if what == DARING:
+        if a < 0i64 || a >= NUMBERS as i64:
+            faulted = true
+            return 0i64
+        return stack[at_number(a as Int)]
+    t.require(what == REAL, "a random program has an unknown part")
+    return ((a as f64) * 3.0 + (compute(second[n]) as f64)) as i64
+
+func less(ty: Int, a: i64, b: i64) -> Bool:
+    if signed(ty):
+        return a < b
+    return (a as u64) < (b as u64)
+
+func holds(n: Int) -> Bool
+uses io:
+    let what = kind[n] as Int
+    if what == NOT:
+        return !holds(first[n])
+    if what == BOTH:
+        return holds(first[n]) && holds(second[n])
+    if what == EITHER:
+        return holds(first[n]) || holds(second[n])
+    let a = compute(first[n])
+    let b = compute(second[n])
+    let op = third[n]
+    if op == 0:
+        return a == b
+    if op == 1:
+        return a != b
+    let below = less(typ[first[n]] as Int, a, b)
+    if op == 2:
+        return below
+    if op == 3:
+        return below || a == b
+    if op == 4:
+        return !below && a != b
+    return !below
+
+func repeat(n: Int) -> Int
+uses io:
+    let k = first[n]
+    var turn = 0i64
+    var limit = compute(number[n] as Int)
+    while turn < limit:
+        // The counter of the first form grows before the body, the other one after it.
+        stack[at_counter(k)] = turn + 1i64
+        if third[n] != 0:
+            stack[at_counter(k)] = turn
+        let how = follow(second[n])
+        if how == RETURNS:
+            return how
+        if how == LEAVES:
+            break
+        turn += 1i64
+        if third[n] == 0:
+            limit = compute(number[n] as Int)
+    return GOES_ON
+
+func change(v: Int, value: i64) -> Int:
+    stack[frame + v] = value
+    return GOES_ON
+
+func follow_one(n: Int) -> Int
+uses io:
+    let what = kind[n] as Int
+    let ty = typ[n] as Int
+    if what == IF:
+        if holds(first[n]):
+            return follow(second[n])
+        return follow(third[n])
+    if what == LOOP:
+        return repeat(n)
+    if what == BREAK:
+        return LEAVES
+    if what == CONTINUE:
+        return REPEATS
+    if what == TURNED:
+        stack[at_field(0)] = shaped(INT, stack[at_field(0)] + 1i64)
+        stack[at_field(1)] = stack[at_field(1)] ^ 5i64
+        stack[at_field(2)] = shaped(U8, stack[at_field(2)] + 200i64)
+        return GOES_ON
+    if what == SET_WORD:
+        stack[at_field(FIELDS)] = third[n] as i64
+        return GOES_ON
+    if what == SET:
+        let value = compute(second[n])
+        if third[n] == 1:
+            return change(first[n], shaped(ty, stack[frame + first[n]] + value))
+        return change(first[n], value)
+    if what == BUMP:
+        let by = compute(second[n])
+        return change(first[n], shaped(ty, stack[frame + first[n]] * 3i64 + by))
+    if what == GROW:
+        if stack[at_width()] < LONGEST as i64:
+            let more = compute(first[n])
+            stack[at_width()] = stack[at_width()] + more
+        return GOES_ON
+    let seen_before = seen
+    let a = compute(first[n])
+    if what == RETURN:
+        answer = a
+        return RETURNS
+    if what == NOTE:
+        seen = seen_before * 31i64 + a
+        return GOES_ON
+    if what == SET_FIELD:
+        stack[at_field(third[n])] = a
+        return GOES_ON
+    if what == SET_ALONE:
+        stack[at_row(ROWS, ty)] = a
+        return GOES_ON
+    if what == GET_ROW || what == TAKE_ROW:
+        return move_row(ROWS, row_of(a), -1, 0i64, row_named)
+    if what == PUT_ROW:
+        return move_row(row_of(a), ROWS, -1, 0i64, row_named)
+    let b = compute(second[n])
+    if what == SWAP_ROWS || what == TURN_ROWS:
+        return turn_rows(row_of(a), row_of(b), what == SWAP_ROWS)
+    if what == NEW_ROW:
+        return move_row(row_of(a), ROWS, typ[second[n]] as Int, b, true)
+    if what == PUT:
+        stack[at_number(a as Int & 7)] = b
+    else if what == PUT_POOL:
+        pool[a as Int & 7] = b
+    else:
+        stack[at_byte(a as Int & 31)] = b
+    return GOES_ON
+
+func follow(list: Int) -> Int
+uses io:
+    var at = list
+    while at != 0:
+        taken += 1
+        let how = follow_one(at)
+        if faulted:
+            return RETURNS
+        if how != GOES_ON:
+            return how
+        at = after[at]
+    return GOES_ON
+
+// How much work a call is. Functions that call it need to know that.
+func measure(f: Int) -> Int
+uses io:
+    let before = seen
+    for k in 0..<NUMBERS:
+        pool_before[k] = pool[k]
+    frame = 0 - FRAME
+    var list = 0
+    for v in 0..<parameters[f]:
+        list = add(ARGUMENT, INT, constant(variable_type[f * VARIABLES + v]), list, 0, 0i64)
+    taken = 0
+    called(f, list)
+    seen = before
+    for k in 0..<NUMBERS:
+        pool[k] = pool_before[k]
+    faulted = false
+    steps[f] = taken
+    return taken

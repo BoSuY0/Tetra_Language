@@ -1,0 +1,180 @@
+// A short decision that only chooses values becomes a node for each value. Nobody has to guess
+// the way then: the processor computes both sides, and the comparison picks one.
+module codegen.x64_select
+
+// The most work in both ways together. A wrong guess costs as much as about twenty such nodes.
+const CHOICE_SIZE: Int = 4
+const CHOICES: Int = 2
+
+// The variables that the ways write, and the last value of each way.
+var chosen: [2]Int
+var chosen_count: Int
+var first_way: [2]Int
+var second_way: [2]Int
+
+func cost_of(n: Int) -> Int:
+    let tag = machine.node(n, machine.CODE)
+    if tag == MOVE || tag == CONSTANT:
+        return 0
+    if tag == LOAD:
+        if machine.node(n, machine.BASE) == FRAME && machine.node(n, machine.INDEX) == 0:
+            return 1
+        return CHOICE_SIZE + 1
+    if tag == WITH_CONSTANT || tag == COMMUTATIVE:
+        if machine.node(n, machine.KIND) & 15 == MULTIPLY:
+            return 3
+        return 1
+    if tag == SIGN || tag == EXTEND || tag == ADDRESS || tag == ARITHMETIC || tag == SHIFT_BY ||
+       tag == NEGATE || tag == INVERT:
+        return 1
+    return CHOICE_SIZE + 1
+
+// The work of a way that only makes values and goes on to `to`.
+func way_cost(b: Int, to: Int) -> Int:
+    let last = machine.part(b, machine.TO) - 1
+    let from = machine.part(b, machine.FROM)
+    if last < from || machine.node(last, machine.CODE) != JUMP ||
+       machine.node(last, machine.VALUE) != to:
+        return CHOICE_SIZE + 1
+    var cost = 0
+    for n in from..<last:
+        cost += cost_of(n)
+        let v = machine.node(n, machine.RESULT)
+        if cost > CHOICE_SIZE:
+            return cost
+        if v > 0 && machine.common(v):
+            var k = 0
+            while k < chosen_count && chosen[k] != v:
+                k += 1
+            if k == CHOICES:
+                return CHOICE_SIZE + 1
+            if k == chosen_count:
+                chosen[k] = v
+                first_way[k] = 0
+                second_way[k] = 0
+                chosen_count += 1
+    return cost
+
+func way_value(v: Int, second: Bool) -> Int:
+    for k in 0..<chosen_count:
+        if chosen[k] == v:
+            if second && second_way[k] != 0:
+                return second_way[k]
+            if !second && first_way[k] != 0:
+                return first_way[k]
+    return v
+
+func is_chosen(v: Int) -> Bool:
+    for k in 0..<chosen_count:
+        if chosen[k] == v:
+            return true
+    return false
+
+// Add the nodes of a way again. Its variables become values of its own.
+func take_way(from: Int, to: Int, second: Bool) -> Int
+uses io:
+    for n in from..<to:
+        let left = way_value(machine.node(n, machine.LEFT), second)
+        let base0 = way_value(machine.node(n, machine.BASE), second)
+        let index = way_value(machine.node(n, machine.INDEX), second)
+        var v = machine.node(n, machine.RESULT)
+        if v > 0 && machine.common(v):
+            // A copy of a variable that keeps its value needs no node.
+            var own = left
+            if machine.node(n, machine.CODE) != MOVE || is_chosen(left):
+                own = machine.value()
+            for k in 0..<chosen_count:
+                if chosen[k] == v && second:
+                    second_way[k] = own
+                else if chosen[k] == v:
+                    first_way[k] = own
+            if own == left:
+                continue
+            v = own
+        here = machine.node(n, machine.SITE)
+        emit(machine.node(n, machine.CODE), v, left, base0, index, machine.node(n, machine.KIND),
+             machine.node(n, machine.VALUE))
+    return machine.count()
+
+func ends_with(b: Int, code: Int) -> Int:
+    let last = machine.part(b, machine.TO) - 1
+    if last < machine.part(b, machine.FROM) || machine.node(last, machine.CODE) != code:
+        return -1
+    return last
+
+// Blocks stay in order: an empty one has a place between its neighbours.
+func empty_block(b: Int, at: Int) -> Int:
+    machine.assign(b, machine.FROM, at)
+    machine.assign(b, machine.TO, at)
+    return link(b, -1, -1)
+
+// Look at the last block. It can be the only way around a short decision, or the second one of
+// two ways that meet again.
+func choose_values(last: Int, alone: Bool, other_alone: Bool) -> Bool
+uses io:
+    if last < 2 || !alone:
+        return false
+    let end = ends_with(last, JUMP)
+    if end < 0:
+        return false
+    let to = machine.node(end, machine.VALUE)
+    var top = last - 1
+    var test0 = ends_with(top, BRANCH)
+    if test0 < 0 && other_alone && last > 2:
+        top = last - 2
+        test0 = ends_with(top, BRANCH)
+    if to <= last || test0 <= machine.part(top, machine.FROM):
+        return false
+    let taken = machine.node(test0, machine.VALUE)
+    let next = machine.part(top, machine.NEXT) - 1
+    chosen_count = 0
+    var cost = way_cost(last, to)
+    if top == last - 1:
+        if !(taken == last && next == to || taken == to && next == last):
+            return false
+    else:
+        if !(taken == last && next == last - 1 || taken == last - 1 && next == last):
+            return false
+        cost += way_cost(last - 1, to)
+    let code = machine.node(test0 - 1, machine.CODE)
+    if cost > CHOICE_SIZE || code < COMPARE || code > TEST && code != REAL_COMPARE:
+        return false
+    return rewrite_choice(top, last, test0, taken, to)
+
+func rewrite_choice(top: Int, last: Int, test0: Int, taken: Int, to: Int) -> Bool
+uses io:
+    let site = machine.node(test0, machine.SITE)
+    let cc = machine.node(test0, machine.KIND)
+    var compares: [8]Int = [0, 0, 0, 0, 0, 0, 0, 0]
+    for name in 0..<8:
+        compares[name] = machine.node(test0 - 1, name)
+    let begin = machine.count()
+    if top == last - 2:
+        take_way(machine.part(last - 1, machine.FROM), machine.part(last - 1, machine.TO) - 1,
+                 false)
+    take_way(machine.part(last, machine.FROM), machine.part(last, machine.TO) - 1, true)
+    here = compares[7]
+    emit(compares[0], compares[1], compares[2], compares[3], compares[4], compares[5], compares[6])
+    here = site
+    for k in 0..<chosen_count:
+        // The value of the way that the condition takes, and the other one.
+        var yes = way_value(chosen[k], taken == last)
+        var no = way_value(chosen[k], taken != last)
+        if top == last - 1 && taken != last:
+            yes = chosen[k]
+            no = way_value(chosen[k], true)
+        else if top == last - 1:
+            no = chosen[k]
+        var when = cc
+        if yes == chosen[k]:
+            yes = no
+            no = chosen[k]
+            when = cc ^ 1
+        emit(SELECT, chosen[k], no, yes, 0, 0, when)
+    emit(JUMP, 0, 0, 0, 0, 0, to)
+    machine.pull(begin, test0 - 1)
+    machine.assign(top, machine.TO, machine.count())
+    link(top, to, -1)
+    for b in (top + 1)..<(last + 1):
+        empty_block(b, machine.count())
+    return true

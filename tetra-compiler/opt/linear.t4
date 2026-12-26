@@ -218,8 +218,8 @@ func pin(entry: Int, stop: Int) -> Bool:
         reg += 1
     return reg > 0
 
-pub func plan(entry: Int, across: Bool) -> Int
-uses io:
+// No word of the frame has a register any more.
+pub func forget() -> Int:
     view_start = 0
     while count > 0:
         count -= 1
@@ -227,14 +227,17 @@ uses io:
         starts[index] = 0
         regions[index] = 0
         colors[index] = 0
-    var i: Int = 0
-    while i < PINNED:
+    for i in 0..<PINNED:
         if i < REGISTERS:
             active[i] = 0
         homes[i] = 0
-        i += 1
+    return count
+
+pub func plan(entry: Int, across: Bool) -> Int
+uses io:
+    forget()
     var region: Int = 1
-    i = entry + 1
+    var i = entry + 1
     while i < ir.pc() && ir.op(i) != ir.ENTER:
         let tag = ir.op(i)
         if stack.leader(i) || ir.helped(tag) || ir.elements(tag) && elements.calls(i):

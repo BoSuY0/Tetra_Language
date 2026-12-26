@@ -1,0 +1,130 @@
+# The register stage of the x64 compiler: its checks, and frames without a word of their own.
+= --checking-registers stops a program whose code changes a word of the frame
+: main.t4
++ module main
++
++ func spoiled(a: Int, b: Int) -> Int:
++     let kept = a * 7
++     unsafe:
++         asm("mov QWORD PTR [rbp - 8], 0")
++     return kept + b
++
++ func main() -> Int:
++     return spoiled(1, 2)
+$ tetra run main.t4
+? 2
+$ tetra build --checking-registers main.t4 -o checked
+$ ./checked
+? signal
+~ main.t4|asm("mov QWORD PTR [rbp - 8], 0")|asm("nop")
+$ tetra run main.t4
+? 9
+$ tetra run --checking-registers main.t4
+? 9
+= the compiler builds itself with a list of the holders of its memory
+$ tetra build --no-incremental --memory-holders -I @/. @/tetra-compiler/main.t4 -o holders
+= a bridge to C keeps nothing in a register that a function may change
+$ tetra build --no-incremental -I @/. -I @/tetra-compiler @/testdata/selfhost/record_calls.t4 \
+  -o records
+$ ./records source records.t4
+$ ./records client client.c
+$ tetra build --no-incremental --checking-registers --emit=staticlib records.t4 -o records.a
+& PATH=/usr/bin
+$ /usr/bin/cc -Wl,-z,noexecstack -o both client.c {dir}/records.a
+$ both
+= a program with a linked object has the same results with the checks
+$ tetra interface -o score.t4i @/testdata/selfhost/score.t4
+$ tetra interface -o object_math.t4i @/testdata/selfhost/object_math.t4
+$ tetra build --emit=tobj -o score.tobj @/testdata/selfhost/score.t4
+$ tetra build --emit=tobj -o object_math.tobj @/testdata/selfhost/object_math.t4
+p client.t4 @/testdata/selfhost/object_client.t4
+$ tetra build --checking-registers --link-object score.tobj --link-object object_math.tobj \
+  -o linked client.t4
+$ linked
+" Linked Tetra objects passed\n
+= an element that a list got in between is read again
+: again.t4
++ struct Row:
++     x: Int
++     y: u8
++
++ func turn(rows: inout []Row, k: Int, v: Int) -> Int uses mem:
++     let row = Row(x: v, y: 7u8)
++     let a = rows[k].x
++     rows[k] = row
++     let b = rows[k].x
++     return a * 10 + b
++
++ func main() -> Int uses alloc, mem:
++     var rows = core.collection_new<Row>(3)
++     for i in 0..<3:
++         rows[i] = Row(x: i, y: 1u8)
++     return turn(rows, 1, 3) + turn(rows, 1, 4) + rows[1].y as Int
+$ tetra run --checking-registers again.t4
+? 54
+= every element of a global array of records keeps its own list
+: main.t4
++ struct Box:
++     value: []u8
++
++ var storage: [4]Box
++
++ func put(i: Int, n: Int) -> Int
++ uses alloc, mem:
++     var list = core.make_u8(30)
++     list[0] = n as u8
++     let box = Box(value: list)
++     storage[i] = box
++     return 0
++
++ func main() -> Int
++ uses alloc, io, mem:
++     for round in 0..<3:
++         for i in 0..<4:
++             put(i, round * 10 + i)
++         var line = 0
++         for i in 0..<4:
++             line = line * 100 + storage[i].value[0] as Int
++         print("\(line)\n")
++     return 0
+$ tetra run --checking-registers main.t4
+" 10203\n10111213\n20212223\n
+# The code of a function moves when its jumps get short. The entry for C stands in the function
+# that needs it first, and other functions go there too.
+= functions find the entry for C behind short jumps, and the addresses of the system
+: entry.t4
++ module main
++
++ extern "C":
++     func signal(number: i32, handler: extern "C" fn(i32) -> void) -> ptr
++     func raise(number: i32) -> i32
++
++ var heard: Int
++
++ func hear(number: i32) -> void:
++     heard += number as Int
++
++ func listen(number: Int) -> Int
++ uses link:
++     if number > 20 || number < 3 || number == 9:
++         return -1
++     unsafe:
++         signal(number as i32, hear as extern "C" fn(i32) -> void)
++         raise(number as i32)
++     return heard
++
++ func listen_again(number: Int) -> Int
++ uses link:
++     let before = heard
++     if number > 20 || number < 3 || number == 9:
++         return -1
++     unsafe:
++         signal(number as i32, hear as extern "C" fn(i32) -> void)
++         raise(number as i32)
++     return heard - before
++
++ func main() -> Int
++ uses link:
++     return listen(10) * 10 + listen_again(12)
+$ tetra run --checking-registers entry.t4
+? 112

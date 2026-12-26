@@ -17,10 +17,15 @@ var tale_count: Int
 // The only program that runs, or -1 for all. The others are still built with it.
 var only_tale: Int = -1
 var job_home: Int
-// The compiler whose heap stops at a second release, or zero. It can be the usual
-// compiler with an option.
+// The compiler whose programs check their heap and their registers, or zero. It can be the usual
+// compiler with options.
 var checker: Int
-var checker_option: Int
+var checker_heap: Int
+var checker_registers: Int
+// The check of the registers takes more time than all the others together.
+var with_registers: Bool = true
+// How the faults begin that only the checks find.
+const CHECKED: String = "with checks: "
 var builds: Int
 var run_limit: Int = 10000
 var fault_refused: Int
@@ -123,8 +128,10 @@ uses io:
     arg(cc)
     option("build")
     option("--no-incremental")
-    if strict && checker_option != 0:
-        arg(checker_option)
+    if strict && checker_heap != 0:
+        arg(checker_heap)
+    if strict && with_registers && checker_registers != 0:
+        arg(checker_registers)
     target_option()
     option("-o")
     option("p")
@@ -230,7 +237,7 @@ uses io:
     let wrong = first_words(cat(job_home, "/run.err"))
     let at = bin.pos()
     if strict:
-        bin.raw("the checking heap stops it, ")
+        bin.raw(CHECKED)
     if status == TIMED_OUT:
         bin.raw("the program does not end")
     else if status == TOO_LONG:
@@ -282,7 +289,8 @@ uses io:
     let pid = start(job_home, lit("/dev/null"), log, cat(log, ".err"))
     return finish(pid, run_limit, log)
 
-// Build the present programs without those that the compiler refuses, and run each one.
+// Build the present programs without those that the compiler refuses, and run each one. The usual
+// compiler took them all before the strict one, so there a refusal is a fault.
 func examine_tales(cc: Int, strict: Bool) -> Int
 uses io:
     while tales_left() > 0:
@@ -294,24 +302,27 @@ uses io:
             return 0
         let v = s.text(paths.bounded(cat(job_home, "/build.err"), 65536))
         let end = diagnostic(v)
-        if status < 256 && end >= 0 && drop_refused(v, end):
+        let refused = !strict && status < 256 && end >= 0
+        if refused && drop_refused(v, end):
             continue
         if tales_left() > 1:
             let said = s.intern(paths.slice(v, 0, least(lines.end(v, 0), 160)))
             examine_alone(cc, strict)
-            return blame_together(status, said)
+            return blame_together(status, said, strict)
         for k in 0..<tale_count:
             if tale_on[k]:
                 let said = s.intern(paths.slice(v, 0, least(lines.end(v, 0), 160)))
-                if status < 256 && end >= 0:
+                if refused:
                     set_fault(k, fault_refused, said)
                 else:
-                    set_fault(k, compiler_fault(status, said), said)
+                    set_fault(k, compiler_fault(status, said, strict), said)
     return 0
 
-func compiler_fault(status: Int, said: Int) -> Int
+func compiler_fault(status: Int, said: Int, strict: Bool) -> Int
 uses io:
     let at = bin.pos()
+    if strict:
+        bin.raw(CHECKED)
     if status == TIMED_OUT:
         bin.raw("the compiler does not end")
     else if status >= 256:
@@ -328,7 +339,7 @@ uses io:
 var tale_wanted: [16]Bool
 
 // The compiler failed for the programs together, but not for one of them alone.
-func blame_together(status: Int, said: Int) -> Int
+func blame_together(status: Int, said: Int, strict: Bool) -> Int
 uses io:
     var first = only_tale
     for k in 0..<tale_count:
@@ -336,7 +347,7 @@ uses io:
             return 0
         if tale_wanted[k] && first < 0:
             first = k
-    return set_fault(first, compiler_fault(status, said), said)
+    return set_fault(first, compiler_fault(status, said, strict), said)
 
 // The message names none of the programs, or the compiler failed: take them one by one.
 func examine_alone(cc: Int, strict: Bool) -> Int
@@ -365,7 +376,7 @@ func add_tale(text: Int) -> Int:
     tale_count += 1
     return k
 
-// Without a fault so far, let the checking heap look for a second release.
+// Without a fault so far, let the checks look for a second release and for lost registers.
 func examine_strictly() -> Int
 uses io:
     if checker == 0:

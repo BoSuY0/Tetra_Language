@@ -1,0 +1,19 @@
+// What the allocation promises at the start of a block, for the test that proves it.
+module opt.machine
+
+// Nobody needs the value there.
+pub const ABSENT: Int = -2
+
+// The place of a value that enters a block.
+pub func entrance(b: Int, v: Int) -> Int:
+    if v > shared || get(sets, sets_of(b, ENTERS) + (v >> 5)) >> (v & 31) & 1 == 0:
+        return ABSENT
+    let at = part(b, FROM) * 4
+    var s = known(v, FIRST)
+    while s != 0 && span(s, END) <= at:
+        s = span(s, FOLLOWER)
+    if s == 0 || span(s, START) > at:
+        return ABSENT
+    if span(s, START) == at && span(s, NEAR) != 0:
+        return MEMORY
+    return span(s, PLACE)

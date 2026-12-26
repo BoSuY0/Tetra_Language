@@ -1,0 +1,222 @@
+// The second walk over the runs: one block of nodes for each, with the ways between them.
+module codegen.x64_select
+
+// The block that a way out of block `b` leads to. A way into a loop goes through the block in
+// front of it.
+func block_of(b: Int, r: Int) -> Int:
+    if r == run_count:
+        return trap_block
+    let n = run(r, NUMBER)
+    if n > b && loop_count != 0 && loop_at(r) >= 0:
+        return n - 1
+    return n
+
+var trap_block: Int
+
+// Operands that wait behind the block get the values that both ways expect.
+func meet_values() -> Int
+uses io:
+    for p in 0..<depth:
+        if operand(p, FORM) == SUM:
+            // The branch behind it can need the flags of a comparison.
+            shorten(p, add_quietly(p))
+        if operand(p, FORM) != PILED:
+            let v = get(classes, class_of(get(waiting, p)) * CLASS + VALUE)
+            settle_in(p, v)
+    return depth
+
+func link(b: Int, next: Int, other: Int) -> Int:
+    machine.assign(b, machine.NEXT, next + 1)
+    machine.assign(b, machine.OTHER, other + 1)
+    return b
+
+func leave_to(b: Int, to: Int) -> Int
+uses io:
+    let next = block_of(b, to)
+    emit(JUMP, 0, 0, 0, 0, 0, next)
+    return link(b, next, -1)
+
+func divide_ways(b: Int, r: Int) -> Int
+uses io:
+    let next = block_of(b, run(r, TO))
+    let other = block_of(b, run(r, TAKEN))
+    let when = run(r, TURN) == IF_TRUE
+    depth -= 1
+    let p = depth
+    if operand(p, FORM) == FIXED:
+        meet_values()
+        if (operand(p, LOW) != 0 || operand(p, HIGH) != 0) == when:
+            emit(JUMP, 0, 0, 0, 0, 0, other)
+            return link(b, other, -1)
+        emit(JUMP, 0, 0, 0, 0, 0, next)
+        return link(b, next, -1)
+    var cc = 0x95
+    if newest(p, VERDICT):
+        cc = machine.node(machine.count() - 1, machine.VALUE)
+        machine.drop()
+    else:
+        let v = full(p)
+        emit(COMPARE_CONSTANT, 0, v, 0, 0, WIDE, 0)
+    if !when:
+        cc = cc ^ 1
+    meet_values()
+    if next == other:
+        emit(JUMP, 0, 0, 0, 0, 0, next)
+        return link(b, next, -1)
+    emit(BRANCH, 0, 0, 0, 0, cc, other)
+    return link(b, next, other)
+
+func finish_function(i: Int) -> Int
+uses io:
+    let words = ir.arg(i)
+    depth -= 1
+    lift(depth)
+    let v = full(depth)
+    if region != 0:
+        end_region(true)
+    if region_paused:
+        emit(PAUSE, 0, 0, 0, 0, 1, 0)
+    if words > 0:
+        return emit(RETURN_RECORD, 0, v, 0, 0, words, 0)
+    return emit(RETURN, 0, v, 0, 0, 0, 0)
+
+// The end of the function takes all blocks back, and so does a repeated allocation.
+func end_region(returning: Bool) -> Int
+uses io:
+    if returning || region == BYTES || !plan.enabled():
+        emit(PUSH, 0, region_mark, 0, 0, 0, 0)
+    else:
+        emit(PUSH_CONSTANT, 0, 0, 0, 0, 0, 0)
+    return emit(END_REGION, 0, 0, 0, 0, region, 0)
+
+// The arguments of the call become the parameters, and the function starts again.
+func repeat_function(b: Int, i: Int) -> Int
+uses io:
+    let words = ir.aux(i)
+    for n in 0..<words:
+        // The last argument stands at 16. The others still wait for their old values.
+        depth -= 1
+        save_word(16 + n * 8, depth)
+    emit(JUMP, 0, 0, 0, 0, 0, 1)
+    return link(b, 1, -1)
+
+func lower_run(r: Int) -> Int
+uses io:
+    var i = run(r, BEGIN)
+    let end = run(r, TAIL)
+    while i < end:
+        i = lower(i) + 1
+    here = end
+    return i
+
+// The end of a loop goes on with its test, if that is short. Return the run that ends the block.
+func repeated_test(r: Int) -> Int
+uses io:
+    let test0 = loop_test(r)
+    if test0 < 0 || depth != 0 || gone(run(test0, TO)) || gone(run(test0, TAKEN)):
+        return r
+    count_ways(test0)
+    var start = test0
+    if step_run >= 0:
+        start = step_run
+        lower_run(step_run)
+    note(start, COMES, run(start, COMES) - 1)
+    if step_run >= 0 && run(step_run, COMES) == 0:
+        // Nobody goes to the step at the start of the loop any more.
+        note(test0, COMES, run(test0, COMES) - 1)
+        let empty0 = run(step_run, NUMBER)
+        empty_block(empty0, machine.part(empty0, machine.FROM))
+    lower_run(test0)
+    return test0
+
+// The block of this instruction became a choice of values.
+func gone(r: Int) -> Bool:
+    if r == run_count:
+        return false
+    let b = run(r, NUMBER)
+    return b < machine.blocks_count() - 1 && machine.empty(b)
+
+func block_from(r: Int) -> Int
+uses io:
+    let b = machine.block()
+    block_start = machine.count()
+    forget_places()
+    if loop_count != 0:
+        know_words(r)
+    depth = 0
+    let begin = run(r, BEGIN)
+    here = begin
+    for p in 0..<run(r, HEIGHT):
+        let k = class_of(get(lists, run(r, LIST) + p))
+        if get(classes, k * CLASS + TRAITS) & PUSHED != 0:
+            push_form(PILED, 0, 0, 0, 0, 0)
+        else:
+            push_held(get(classes, k * CLASS + VALUE), false)
+        set(waiting, p, k)
+    lower_run(r)
+    var turn = run(r, TURN)
+    var last = r
+    if turn == GOES:
+        last = repeated_test(r)
+        turn = run(last, TURN)
+    if turn == RETURNS:
+        finish_function(run(r, TAIL))
+    else if turn == REPEATS:
+        repeat_function(b, run(r, TAIL))
+    else if turn == GOES:
+        meet_values()
+        leave_to(b, run(r, TO))
+    else:
+        divide_ways(b, last)
+    machine.assign(b, machine.TO, machine.count())
+    return b
+
+func note_waiting(p: Int, k: Int) -> Int
+uses io:
+    if p >= get(waiting, -1):
+        waiting = grown(waiting, p)
+    return set(waiting, p, k)
+
+func build(entry: Int, stop: Int) -> Int
+uses io:
+    var live = 0
+    var falls = false
+    for r in 0..<run_count:
+        if run(r, NUMBER) != 0:
+            live = run(r, NUMBER)
+            falls = falls || run(r, TO) == run_count || run(r, TAKEN) == run_count
+    trap_block = live + 1
+    machine.open(commons, ir.arg(head), host.debug())
+    for k in 0..<touched_count:
+        let word = get(touched, k)
+        if cell(word) == SINGLE | USED:
+            machine.settle(get(numbers, word), offset_of(word))
+    here = head
+    machine.block()
+    block_start = 0
+    emit(START, 0, 0, 0, 0, 0, 0)
+    if region != 0:
+        emit(OPEN_REGION, region_mark, 0, 0, 0, region, 0)
+    if region_paused:
+        emit(PAUSE, 0, 0, 0, 0, 0, 0)
+    emit(JUMP, 0, 0, 0, 0, 0, 1)
+    machine.assign(0, machine.TO, machine.count())
+    link(0, 1, -1)
+    var before = false
+    for r in 0..<run_count:
+        if run(r, NUMBER) != 0:
+            let alone = run(r, COMES) == 1
+            if loop_count != 0 && loop_at(r) >= 0:
+                read_words(loop_at(r))
+            let b = block_from(r)
+            if !host.debug():
+                choose_values(b, alone, before)
+            before = alone
+    if falls:
+        let b = machine.block()
+        here = tail - 1
+        emit(TRAP, 0, 0, 0, 0, 0, 0)
+        machine.assign(b, machine.TO, machine.count())
+        link(b, -1, -1)
+    machine.allocate()
+    return machine.count()

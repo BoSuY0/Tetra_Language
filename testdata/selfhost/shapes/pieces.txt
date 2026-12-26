@@ -329,6 +329,7 @@ part Wide List 16 .h.c
 part Wide Rec 16 .r
 
 value any 12 make_{same.name}({mark})
+value any 3 make_{same.name}(crowded({mark}, {index}))
 unless callback
 value any 1 keep_{same.name}({!same})
 unless callback
@@ -576,6 +577,37 @@ func through<U>(v: consume U) -> U:
 func copied<U>(v: U) -> U:
     return v
 
+// More numbers than there are registers wait for calls, a division, shifts and a loop with two
+// ways out. Together they give m again.
+func same_number(m: Int, k: Int) -> Int:
+    if k < 1:
+        return m
+    return same_number(k, 0) - k + m * (k + 1) / (k + 1)
+
+func crowded(m: Int, index: Int) -> Int:
+    let n = m & 1023
+    let k = index & 15
+    let a = n + k
+    let b = a * 3 - k
+    let c = same_number(b, k)
+    let d = c - a
+    let e = d << (k & 3)
+    let f = (e >> (k & 3)) + 7
+    let g = f - n * 2 - k
+    let h = same_number(k, 1) + g
+    let i = h - k + a
+    var j = 0
+    while j < 9:
+        if j == i % 5:
+            break
+        j += 1
+        if j * k > 40:
+            j = 0 - j
+            break
+    let l = j * j / (j * j + 1) + i
+    let sum = a + b + c + d + (e >> (k & 3)) + f + g + h + i + l
+    return m - n + (sum - 11 * k - 35) / 15
+
 func one_of<U>(v: U, w: consume U, c: Int) -> U:
     if c & 1 == 0:
         return v
@@ -627,13 +659,6 @@ uses alloc, mem:
     for x in l:
         n += weigh(x) - want(m)
     return n
-
-func grown(m: Int, count: Int) -> vec.Vec<$T>
-uses alloc, mem:
-    var l = vec.with_capacity<$T>(1)
-    for q in 0..<count:
-        vec.push<$T>(l, make(m))
-    return l
 
 func changed_beside(l: borrow []$T, other: inout []$T, m: Int, k: Int) -> Int
 uses alloc, mem:

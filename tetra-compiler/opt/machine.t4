@@ -1,0 +1,300 @@
+// Registers for the values of one function: its nodes, their live ranges and a linear scan that
+// can split a range. Nothing here knows an instruction set. The code generator of a target
+// describes its nodes with `describe`, names the registers that it can give away, adds the nodes
+// of a function block by block, and asks for the place of every operand while it writes the code.
+//
+// A value is a number. The first ones can be alive in more than one block: the private words of
+// the frame and the operands that wait at a join. Each has one home in the frame. All others have
+// one definition and end in their block.
+module opt.machine
+
+import base.column.{ beside, fill, fitted, get, grown, of, release, row, set }
+import base.errors as errors
+
+// The fields of a node. What the last three mean depends on its code.
+pub const CODE: Int = 0
+pub const RESULT: Int = 1
+pub const LEFT: Int = 2
+pub const BASE: Int = 3
+pub const INDEX: Int = 4
+pub const KIND: Int = 5
+pub const VALUE: Int = 6
+// The instruction of the IR that the node belongs to.
+pub const SITE: Int = 7
+const NODE: Int = 8
+
+// What a node does with its operands. A late operand is still read when the result or the
+// registers that the node destroys have their new value, so it cannot share a register with them.
+pub const USES_LEFT: Int = 1
+pub const USES_BASE: Int = 2
+pub const USES_INDEX: Int = 4
+const USES: Int = USES_LEFT | USES_BASE | USES_INDEX
+pub const LATE_LEFT: Int = 8
+pub const LATE_BASE: Int = 16
+pub const LATE_INDEX: Int = 32
+// The number of the first of these bits.
+const LATE: Int = 3
+// It cannot read the operand from its home.
+pub const NEEDS_LEFT: Int = 64
+pub const NEEDS_BASE: Int = 128
+pub const GIVES: Int = 256
+// The result comes after everything that the node destroys, or it avoids those registers.
+pub const AFTER: Int = 512
+pub const AVOIDS: Int = 1024
+// Nobody misses the node if nobody uses its result.
+pub const PURE: Int = 2048
+// A call destroys every register.
+pub const CALLS: Int = 4096
+// The result likes the register of the left operand or of the base.
+pub const FOLLOWS: Int = 8192
+// It destroys some registers.
+const DESTROYS: Int = 16384
+
+// A block: its nodes, its loops, and where it goes to.
+pub const FROM: Int = 0
+pub const TO: Int = 1
+pub const NEXT: Int = 2
+pub const OTHER: Int = 3
+pub const WAYS: Int = 4
+pub const DEPTH: Int = 5
+// The number of the last block of the loop that starts here, and the loop around this block.
+const LAST: Int = 6
+const LOOP: Int = 7
+const AROUND: Int = 8
+// Where the places of its values at both ends start. An entry is QUIET if every value stays where
+// it was at the end of the only block that leads there.
+const ENTRY: Int = 9
+const EXIT: Int = 10
+const QUIET: Int = -1
+pub const LABEL: Int = 11
+pub const ARRIVES: Int = 12
+// The first block in front that goes to it, and the next block that something in front of this
+// one goes to as well.
+const EARLY: Int = 13
+const MEET: Int = 14
+const BLOCK: Int = 15
+
+const FIRST: Int = 0
+const CURSOR: Int = 1
+pub const HOME: Int = 2
+const LATEST: Int = 3
+const FLAGS: Int = 4
+// The only place of the value, or MANY.
+const ONLY: Int = 5
+// Another value that waits in its home for some time.
+const ANOTHER: Int = 6
+const RECORD: Int = 8
+const MANY: Int = -3
+
+// What the scan knows about a node: the spans that start there, the block, and the splits in
+// front of it.
+const STARTS: Int = 0
+const INSIDE: Int = 1
+const SPLITS: Int = 2
+const SPOT: Int = 4
+
+const SPILLED: Int = 1
+// The home gets its value at the definitions and not at the splits.
+const FRESH: Int = 2
+
+// The value stays in its home.
+pub const MEMORY: Int = -1
+
+var nodes: ptr
+var blocks: ptr
+var values: ptr
+var spans: ptr
+var reads: ptr
+var spots: ptr
+// The nodes that destroy every register, and those that destroy some.
+var barriers: ptr
+var takers: ptr
+var barrier_count: Int
+var taker_count: Int
+var node_count: Int
+var block_count: Int
+var value_count: Int
+var span_count: Int
+var read_count: Int
+// The values up to this one can be alive in more than one block.
+var shared: Int
+// The bytes that the frame has, and the words that the scan adds.
+var frame: Int
+var extra: Int
+var faithful: Bool
+var rules: [96]Int
+// The registers that a node destroys, one bit each. The registers that it wants for its result,
+// its left operand and its base: five bits each, zero for none.
+var losses: [96]Int
+var wishes: [96]Int
+var usable: Int
+
+pub func describe(code: Int, rule: Int, loss: Int, wish: Int) -> Int:
+    rules[code] = rule
+    if loss != 0:
+        rules[code] = rule | DESTROYS
+    losses[code] = loss
+    wishes[code] = wish
+    return code
+
+// The scan prefers a register with a small number.
+pub func offer(register: Int) -> Int:
+    usable = usable | 1 << register
+    return register
+
+pub func withdraw() -> Int:
+    number_bits()
+    usable = 0
+    return 0
+
+// Start a function. The numbers up to `common` belong to values that can be alive in more than
+// one block. With `exact`, every definition reaches the frame.
+pub func open(common: Int, bytes: Int, exact: Bool) -> Int
+uses io:
+    nodes = fitted(nodes, 4096)
+    blocks = fitted(blocks, 4096)
+    values = fitted(values, 4096)
+    node_count = 0
+    block_count = 0
+    value_count = 0
+    shared = common
+    frame = bytes
+    extra = 0
+    faithful = exact
+    for _ in 0..<common:
+        value()
+    return common
+
+pub func value() -> Int
+uses io:
+    value_count += 1
+    let at = value_count * RECORD
+    if at + RECORD > get(values, -1):
+        values = grown(values, at + RECORD)
+    let one = row(values, at)
+    fill(one, FIRST, 0)
+    fill(one, CURSOR, 0)
+    fill(one, HOME, 0)
+    fill(one, LATEST, MEMORY)
+    fill(one, FLAGS, 0)
+    return value_count
+
+pub func settle(v: Int, home: Int) -> Int:
+    return set(values, v * RECORD + HOME, home)
+
+pub func values_count() -> Int:
+    return value_count
+
+pub func home(v: Int) -> Int:
+    return get(values, v * RECORD + HOME)
+
+pub func common(v: Int) -> Bool:
+    return v <= shared
+
+// The bytes of the frame with the homes of the values that wait there.
+pub func frame_bytes() -> Int:
+    return frame + extra * 8
+
+pub func count() -> Int:
+    return node_count
+
+pub func node(n: Int, name: Int) -> Int:
+    return get(nodes, n * NODE + name)
+
+// All fields of a node, until the next one is added.
+pub func fields(n: Int) -> *mut Int:
+    return row(nodes, n * NODE)
+
+func spot(n: Int, name: Int) -> Int:
+    return get(spots, n * SPOT + name)
+
+func mark(n: Int, name: Int, value0: Int) -> Int:
+    return set(spots, n * SPOT + name, value0)
+
+pub func change(n: Int, name: Int, value0: Int) -> Int:
+    return set(nodes, n * NODE + name, value0)
+
+pub func rule(n: Int) -> Int:
+    return rules[get(nodes, n * NODE)]
+
+// The next node. The caller fills in all fields.
+pub func add() -> *mut Int
+uses io:
+    let at = node_count * NODE
+    if at + NODE > get(nodes, -1):
+        nodes = grown(nodes, at + NODE)
+    node_count += 1
+    return row(nodes, at)
+
+// The last node becomes part of the next one.
+pub func drop() -> Int:
+    node_count -= 1
+    return node_count
+
+// The nodes from `from` on move to `to`, in the place of those that stand there.
+pub func pull(from: Int, to: Int) -> Int:
+    for i in 0..<((node_count - from) * NODE):
+        set(nodes, to * NODE + i, get(nodes, from * NODE + i))
+    node_count -= from - to
+    return node_count
+
+pub func block() -> Int
+uses io:
+    let at = block_count * BLOCK
+    if at + BLOCK > get(blocks, -1):
+        blocks = grown(blocks, at + BLOCK)
+    let one = row(blocks, at)
+    for name in 0..<BLOCK:
+        fill(one, name, 0)
+    fill(one, FROM, node_count)
+    fill(one, LAST, -1)
+    fill(one, LOOP, -1)
+    fill(one, ENTRY, QUIET)
+    block_count += 1
+    return block_count - 1
+
+pub func blocks_count() -> Int:
+    return block_count
+
+pub func part(b: Int, name: Int) -> Int:
+    return get(blocks, b * BLOCK + name)
+
+pub func empty(b: Int) -> Bool:
+    return part(b, FROM) == part(b, TO)
+
+pub func assign(b: Int, name: Int, value0: Int) -> Int:
+    return set(blocks, b * BLOCK + name, value0)
+
+// Give every value its places. The nodes are complete, and every block knows where it goes to.
+pub func allocate() -> Int
+uses io:
+    find_loops()
+    width = (shared >> 5) + 1
+    sets = fitted(sets, ((block_count + 1) * SETS + 1) * width)
+    // The sets of no block.
+    for i in 0..<(SETS * width):
+        set(sets, i, 0)
+    if looping:
+        collect()
+        spread()
+    measure()
+    scan()
+    choose_homes()
+    locate()
+    return node_count
+
+pub func finish() -> Int
+uses io:
+    nodes = release(nodes)
+    spots = release(spots)
+    barriers = release(barriers)
+    takers = release(takers)
+    blocks = release(blocks)
+    values = release(values)
+    spans = release(spans)
+    reads = release(reads)
+    sets = release(sets)
+    ends = release(ends)
+    moves = release(moves)
+    room_ends = release(room_ends)
+    return 0

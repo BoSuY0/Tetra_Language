@@ -1,0 +1,183 @@
+// The state of the machine, and what one node does outside of the registers.
+module main
+
+// The extra words of a node: where the moves in front of it start, where its own code does, the
+// place of its result, and a number.
+const POSITION: Int = 8
+const OWN: Int = 9
+const PLACE: Int = 10
+const MORE: Int = 11
+
+var registers: [16]Int
+var reals: [2]Int
+var flags: Int
+// The machine stack below the frame.
+var pile: ptr
+var pile_room: Int
+var height: Int
+// The words of the frame that are homes, and what is in them. Index zero is the lowest one.
+var homes: ptr
+var cells: ptr
+var lowest: Int
+var highest: Int
+// The changes of the homes on one of two ways: the word, and what it had.
+var undone: ptr
+var undo_count: Int
+
+// What the node did, and what it has to do.
+const DONE: Int = 0
+const WANTED: Int = 1
+const EFFECT: Int = 4
+const MOST_EFFECTS: Int = 2048
+var deeds: [16384]Int
+var deed_counts: [2]Int
+const LOADS: Int = 1
+const STORES: Int = 2
+// A jump to a trap on a condition.
+const GUARDS: Int = 3
+const PUSHES: Int = 4
+const POPS: Int = 5
+const CALLS: Int = 6
+const BLOCK_COPY: Int = 7
+const LEAVES: Int = 8
+const TRAPS: Int = 9
+const REPLACES: Int = 10
+// The next one does not happen on this condition.
+const SKIPS: Int = 11
+
+func no_deeds() -> Int:
+    deed_counts[DONE] = 0
+    deed_counts[WANTED] = 0
+    return 0
+
+func deed(side: Int, what: Int, a: Int, b: Int, c: Int) -> Int
+uses io:
+    let k = deed_counts[side]
+    if k >= MOST_EFFECTS:
+        return errors.fail("a node has too many effects")
+    let at = (side * MOST_EFFECTS + k) * EFFECT
+    deeds[at] = what
+    deeds[at + 1] = a
+    deeds[at + 2] = b
+    deeds[at + 3] = c
+    deed_counts[side] = k + 1
+    return k
+
+// What the node did besides pushes and pops.
+func drop_pushes() -> Int:
+    var kept = 0
+    for k in 0..<deed_counts[DONE]:
+        if deeds[k * EFFECT] != PUSHES && deeds[k * EFFECT] != POPS:
+            for i in 0..<EFFECT:
+                deeds[kept * EFFECT + i] = deeds[k * EFFECT + i]
+            kept += 1
+    deed_counts[DONE] = kept
+    return kept
+
+func same_deeds() -> Bool:
+    if deed_counts[DONE] != deed_counts[WANTED]:
+        return false
+    for k in 0..<(deed_counts[DONE] * EFFECT):
+        if deeds[k] != deeds[MOST_EFFECTS * EFFECT + k]:
+            return false
+    return true
+
+// The code for the elements of a list only changes the first registers.
+func lose_few_registers() -> Int
+uses io:
+    for r in [0, 1, 2, 6, 7]:
+        registers[r] = unknown()
+    flags = unknown()
+    return 0
+
+func lose_registers() -> Int
+uses io:
+    for r in 0..<16:
+        registers[r] = unknown()
+    reals[0] = unknown()
+    reals[1] = unknown()
+    flags = unknown()
+    return 0
+
+func push(t: Int) -> Int
+uses io:
+    if height + 2 >= pile_room:
+        pile = column.grown(pile, pile_room)
+        pile_room *= 2
+    height += 1
+    return column.write(pile, height, t)
+
+func pop() -> Int
+uses io:
+    if height <= 0:
+        complain("the machine stack is empty")
+        return unknown()
+    height -= 1
+    return column.read(pile, height + 1)
+
+// The home at this offset of the frame, or -1.
+func home_at(offset: Int, size: Int) -> Int
+uses io:
+    if offset + size <= lowest || offset >= highest:
+        return -1
+    let first = (offset - lowest) >> 3
+    let last = (offset + size - 1 - lowest) >> 3
+    for k in first..<(last + 1):
+        if k >= 0 && k <= (highest - lowest) >> 3 && column.read(homes, k) != 0:
+            if k * 8 + lowest != offset || size > 8:
+                complain("a part of a home, or more than it")
+            return k
+    return -1
+
+func fill_home(k: Int, t: Int) -> Int
+uses io:
+    let at = undo_count * 2
+    if at + 2 >= undo_room:
+        undone = column.grown(undone, undo_room)
+        undo_room *= 2
+    column.write(undone, at, k)
+    column.write(undone, at + 1, column.read(cells, k))
+    undo_count += 1
+    return column.write(cells, k, t)
+
+var undo_room: Int
+
+func undo(to: Int) -> Int
+uses io:
+    while undo_count > to:
+        undo_count -= 1
+        column.write(cells, column.read(undone, undo_count * 2),
+                     column.read(undone, undo_count * 2 + 1))
+    return to
+
+func home_index(v: Int) -> Int:
+    return (home(v) - lowest) >> 3
+
+// The words of the frame that belong to values.
+func find_homes() -> Int
+uses io:
+    let nil: ptr = 0
+    if pile == nil:
+        pile_room = 1024
+        pile = column.reserve(pile_room)
+        undo_room = 4096
+        undone = column.reserve(undo_room)
+    lowest = 0
+    highest = 0
+    for v in 1..<(values + 1):
+        let at = home(v)
+        if at != 0:
+            if at & 7 != 0 || at < -fact(FRAME) || at >= 0 && at < 16:
+                complain("a home lies outside of the frame")
+            if at < lowest:
+                lowest = at
+            if at + 8 > highest:
+                highest = at + 8
+    homes = column.release(homes)
+    cells = column.release(cells)
+    homes = column.reserve(((highest - lowest) >> 3) + 2)
+    cells = column.reserve(((highest - lowest) >> 3) + 2)
+    for v in 1..<(values + 1):
+        if home(v) != 0:
+            column.write(homes, home_index(v), v)
+    return lowest

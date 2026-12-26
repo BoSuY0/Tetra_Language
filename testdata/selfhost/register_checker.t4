@@ -1,0 +1,173 @@
+// The compiler with a proof of its registers. It takes the arguments of `tetra build`, and after
+// the build it reads the bytes of every function whose values live in registers. For each node it
+// calculates what the instructions leave in the registers, in the homes of the frame, on the
+// machine stack and in the flags, and compares that with what the node says. A block starts with
+// what the allocation promises there, and every way into it has to keep these promises. So the
+// proof holds for all inputs and does not trust the live ranges, the places or the moves.
+//
+// It does not judge the nodes themselves, the code of STACKED nodes, and what other functions
+// write into the frame. `--checking-registers` looks for changes by the last two when a program
+// runs. See register_proof.t4, which runs the proof.
+module main
+
+import base.column as column
+import base.corpus as corpus
+import base.errors as errors
+import base.finder as finder
+import base.host as host
+import base.output as bin
+import base.process as process
+import base.stream as stream
+import build.context as context
+import build.options as options
+import build.pipeline as pipeline
+import check.elements as elements
+import check.lexer as lex
+import check.stored as stored
+import check.symbols as sym
+import codegen.collections as collections
+import codegen.x64 as x64
+import codegen.x64_select as select
+import link.fixups as links
+import opt.machine as machine
+
+// The words in front of each function.
+const LENGTH: Int = 0
+const ROUTINE: Int = 1
+const ENTRY: Int = 2
+const VALUES: Int = 3
+const BLOCKS: Int = 4
+const NODES: Int = 5
+const FRAME: Int = 6
+const BEGIN: Int = 7
+const END: Int = 8
+const FIXES: Int = 9
+const CODE: Int = 10
+const BOUNDS: Int = 11
+const SCALAR: Int = 12
+// The places behind the end of the frame, which a report of a fault needs, and whether it does.
+const NOTES: Int = 14
+const REPORTS: Int = 15
+
+// The function that is proved, and where its tables start.
+var head: Int
+var values: Int
+var blocks: Int
+var nodes: Int
+var value_table: Int
+var block_table: Int
+var node_table: Int
+var begin: Int
+var finish: Int
+// The node whose code runs now.
+var present: Int
+var functions: Int
+var checked: Int
+var wrong: Int
+var last_wrong: Int
+
+func fact(name: Int) -> Int:
+    return x64.journal_at(head + name)
+
+func part(b: Int, name: Int) -> Int:
+    return x64.journal_at(block_table + b * x64.BLOCK_WORDS + name)
+
+func node(n: Int, name: Int) -> Int:
+    return x64.journal_at(node_table + n * x64.NODE_WORDS + name)
+
+func home(v: Int) -> Int:
+    return x64.journal_at(value_table + (v - 1) * x64.VALUE_WORDS)
+
+func always_home(v: Int) -> Bool:
+    return x64.journal_at(value_table + (v - 1) * x64.VALUE_WORDS + 1) != 0
+
+func byte(at: Int) -> Int
+uses io:
+    if at < begin || at >= finish:
+        let one = x64.common_byte(at)
+        if one < 0:
+            complain("the code goes on outside of the function")
+            return 0
+        return one
+    return x64.journal_at(fact(CODE) + at - begin)
+
+// One message for each function.
+func complain(message: borrow String) -> Int
+uses io:
+    if last_wrong == functions:
+        return 0
+    last_wrong = functions
+    wrong += 1
+    if wrong > 20:
+        return 0
+    let mark = bin.pos()
+    bin.raw("register proof: function ")
+    let token = sym.token(fact(ROUTINE))
+    bin.append(corpus.view(lex.begin(token), lex.end(token) - lex.begin(token)))
+    bin.raw(", block ")
+    bin.number(this_block)
+    bin.raw(", node ")
+    bin.number(present)
+    bin.raw(" with code ")
+    bin.number(node(present, machine.CODE))
+    bin.raw(" at byte ")
+    bin.number(node(present, POSITION) - begin)
+    bin.raw(": ")
+    bin.raw(message)
+    bin.byte0(10)
+    list_nodes()
+    bin.send_from(2, mark)
+    bin.rewind(mark)
+    return 0
+
+func broken() -> Bool:
+    return last_wrong == functions
+
+func prove() -> Int
+uses io:
+    var at = 0
+    let end = x64.journal_length()
+    while at < end:
+        head = at
+        functions += 1
+        values = fact(VALUES)
+        blocks = fact(BLOCKS)
+        nodes = fact(NODES)
+        begin = fact(BEGIN)
+        finish = fact(END)
+        value_table = head + x64.HEAD
+        block_table = value_table + values * x64.VALUE_WORDS
+        node_table = block_table + blocks * x64.BLOCK_WORDS
+        prove_function()
+        at = fact(LENGTH)
+    return wrong
+
+func main() -> Int
+uses alloc, io, islands, mem:
+    process.enter()
+    options.read()
+    if host.kind() != host.BUILD || host.multiple() || host.target_id() != 1:
+        return errors.fail("expected a build for linux-x64")
+    x64.keep_journal()
+    var capsule = -1
+    if !context.prepare():
+        capsule = finder.manifest()
+    if capsule < 0 && !pipeline.configure():
+        return errors.fail("expected one compilation")
+    let status = pipeline.compile(capsule)
+    if status != 0:
+        return status
+    prove()
+    let mark = bin.pos()
+    bin.raw("register proof: ")
+    bin.number(functions)
+    bin.raw(" functions, ")
+    bin.number(checked)
+    bin.raw(" nodes, ")
+    bin.number(wrong)
+    bin.raw(" wrong functions\n")
+    bin.send_from(1, mark)
+    bin.rewind(mark)
+    if wrong != 0:
+        return 3
+    return 0

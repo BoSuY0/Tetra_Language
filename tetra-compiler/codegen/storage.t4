@@ -185,13 +185,24 @@ pub func checkpoint(bytes: Bool) -> Int:
     bin.pair(0xff, 0x35)
     return links.data(sym.storage())
 
+// The end of a region for a function with its values in registers. The machine stack holds the
+// result of `checkpoint`, or zero for the heap at a repeated allocation.
+pub func leave(fail: Int, bytes: Bool) -> Int:
+    if plan.enabled():
+        return heap.invoke(plan.reset(bytes), 1, fail)
+    bin.byte0(0x58)
+    return rewind()
+
 // The result is on top of the stack, immediately above the saved cursor.
-// Clear reclaimed bytes before a later unrelated allocation can reuse them.
 pub func restore(fail: Int, returning: Bool, bytes: Bool) -> Int:
     if plan.enabled():
         return heap.reset(fail, returning, bytes)
     bin.triple(0x48, 0x8b, 0x44)
     bin.pair(0x24, 8)
+    return rewind()
+
+// Clear reclaimed bytes before a later unrelated allocation can reuse them.
+func rewind() -> Int:
     bin.triple(0x48, 0x8b, 0xd)
     links.data(sym.storage())
     bin.triple(0x48, 0x29, 0xc1)

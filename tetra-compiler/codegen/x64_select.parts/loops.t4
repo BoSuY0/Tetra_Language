@@ -1,0 +1,350 @@
+// The addresses and the lengths of lists that a loop needs in every turn although nothing in it
+// changes them. A block in front of the loop reads them once.
+//
+// Nobody else may change them while the loop runs, because it owns or borrows the lists. That does
+// not hold for numbers: a handler, another thread or a device can change them behind the back of
+// the loop. So a number in memory is read again in every turn, whatever way leads to it: a lent
+// record, a box, a capture, a global variable, an item or a pointer.
+//
+// Only the first block of a loop names such words. It runs whenever the program comes there, so
+// the block in front reads nothing that the program would not read anyway.
+module codegen.x64_select
+
+const LOOPS: Int = 64
+const AHEAD: Int = 256
+// The words of one loop, and the operands and words of a block that the search can follow.
+const LOOP_WORDS: Int = 6
+const TERMS: Int = 32
+
+// The runs of a loop, and its first word.
+var loop_from: [64]Int
+var loop_to: [64]Int
+var loop_words: [65]Int
+var loop_count: Int
+// Each word: the value of its base, the offset, what can change it, its value, and its node.
+var ahead_base: [256]Int
+var ahead_offset: [256]Int
+var ahead_kind: [256]Int
+var ahead_value: [256]Int
+var ahead_node: [256]Int
+
+// What the operands of the first block are: a variable, or a word at an offset of another term.
+var term_base: [32]Int
+var term_parent: [32]Int
+var term_offset: [32]Int
+var term_kind: [32]Int
+var term_wanted: [32]Bool
+var term_count: Int
+var named: [32]Int
+// The variables that the present loop changes have its number.
+var changed: ptr
+var loop_round: Int
+// The words of elements go to blocks of the frame, and a variable can have the address of one.
+var fills_blocks: Bool
+
+// The end of a loop repeats the short test at its start instead of a jump to it, and also the
+// step to the next number that can stand in front of the test.
+const TEST_SIZE: Int = 12
+var step_run: Int
+
+func short_run(r: Int) -> Bool
+uses io:
+    let begin = run(r, BEGIN)
+    if run(r, TAIL) - begin > TEST_SIZE:
+        return false
+    for i in begin..<run(r, TAIL):
+        if stacked(i, ir.op(i)):
+            return false
+    return true
+
+// The test that this run can repeat, or a negative number. The step goes to `step_run`.
+func loop_test(r: Int) -> Int
+uses io:
+    step_run = -1
+    var next = run(r, TO)
+    if run(r, TURN) != GOES || next > r || host.debug():
+        return -1
+    if run(next, TURN) == GOES:
+        let to = run(next, TO)
+        if to > r || !short_run(next):
+            return -1
+        step_run = next
+        next = to
+    let turn = run(next, TURN)
+    if turn != IF_FALSE && turn != IF_TRUE || !short_run(next):
+        return -1
+    return next
+
+func loops_to(r: Int, first: Int) -> Int:
+    if first >= 0 && first <= r && run(first, LATCH) < r:
+        note(first, LATCH, r)
+    return first
+
+// The runs that a later one or the same one leads back to.
+func find_latches() -> Int
+uses io:
+    for r in 0..<run_count:
+        if run(r, NUMBER) == 0:
+            continue
+        loops_to(r, run(r, TAKEN))
+        loops_to(r, run(r, TO))
+        let test0 = loop_test(r)
+        if test0 >= 0:
+            loops_to(r, run(test0, TO))
+            loops_to(r, run(test0, TAKEN))
+    return run_count
+
+// Nothing here changes memory except the items of an array, which are numbers.
+func calm(i: Int) -> Bool
+uses io:
+    let tag = ir.op(i)
+    if tag == ir.SAVE || tag == ir.INC:
+        set(changed, word_of(ir.arg(i)), loop_round)
+        return variable(ir.arg(i)) != 0
+    if tag == ir.PUT:
+        return !stacked(i, tag) && number_items(ir.arg(i))
+    if tag == ir.STORE_ELEMENT:
+        // No variable has the address of a field in a list.
+        return !stacked(i, tag)
+    if tag == ir.LOAD_ELEMENT || tag == ir.TAKE_ELEMENT:
+        fills_blocks = true
+        return !stacked(i, tag)
+    if tag == ir.READPTR:
+        return !stacked(i, tag)
+    return ir.effect(tag) & ir.WRITES == 0
+
+// The items of the slice are numbers, so none of them is the address of another object.
+func number_items(ty: Int) -> Bool
+uses io:
+    return ir.scalar_width(sym.item(ty)) != 0
+
+func calm_run(r: Int, end: Int) -> Bool
+uses io:
+    for i in run(r, BEGIN)..<end:
+        if !calm(i):
+            return false
+    return true
+
+// Whether nothing in this run changes memory, and nothing in a test that its end repeats.
+func calm_turn(r: Int, first: Int) -> Bool
+uses io:
+    if !calm_run(r, run(r, LIMIT)):
+        return false
+    let test0 = loop_test(r)
+    if test0 < 0 || test0 >= first:
+        return true
+    return calm_run(test0, run(test0, LIMIT)) &&
+        (step_run < 0 || step_run >= first || calm_run(step_run, run(step_run, LIMIT)))
+
+// The last run of the loop that starts here, or a negative number if somebody else comes into
+// the loop or if something in it can change memory.
+func calm_loop(first: Int) -> Int
+uses io:
+    loop_round += 1
+    fills_blocks = false
+    var last = run(first, LATCH)
+    var r = first
+    while r <= last:
+        if run(r, NUMBER) != 0:
+            if r > first && run(r, EARLIEST) < first:
+                return -1
+            // A later run that comes back into the loop belongs to it.
+            last = larger(last, run(r, LATCH))
+        if !calm_turn(r, first):
+            return -1
+        r += 1
+    return last
+
+func term(base0: Int, parent: Int, offset: Int, kind: Int) -> Int:
+    for k in 1..<term_count:
+        if term_base[k] == base0 && term_parent[k] == parent && term_offset[k] == offset:
+            return k
+    if term_count == TERMS:
+        return 0
+    let made = term_count
+    term_base[made] = base0
+    term_parent[made] = parent
+    term_offset[made] = offset
+    term_kind[made] = kind
+    term_wanted[made] = false
+    term_count += 1
+    return made
+
+// The word is the address or the length of a list. A variable, a global variable or a record names
+// the list. If a longer way leads to it, the words on the way belong to somebody else.
+func keep_header(k: Int) -> Int:
+    let owner = term_parent[k]
+    if term_kind[owner] == ANYWHERE || term_kind[owner] == OWNER:
+        if fills_blocks || term_kind[term_parent[owner]] != VARIABLE:
+            return 0
+        // The address of a list: no item of a list can be there.
+        term_kind[owner] = OWNER
+    else if term_kind[owner] == HEADER:
+        return 0
+    term_wanted[owner] = true
+    term_wanted[k] = true
+    return k
+
+func word_behind(parent: Int, offset: Int, kind: Int) -> Int:
+    if parent == 0:
+        return 0
+    return term(0, parent, offset, kind)
+
+func header_word(list: Int, offset: Int) -> Int:
+    let k = word_behind(list, offset, HEADER)
+    if k == 0:
+        return 0
+    return keep_header(k)
+
+// The value of a variable is no word that somebody has to read.
+const VARIABLE: Int = -1
+
+func term_at(p: Int) -> Int:
+    if p < 0 || p >= TERMS:
+        return 0
+    return named[p]
+
+// The operand that this instruction makes.
+func new_term(i: Int, top: Int) -> Int
+uses io:
+    let tag = ir.op(i)
+    let a = ir.arg(i)
+    if tag == ir.LOCAL:
+        let v = variable(a)
+        if v == 0 || get(changed, word_of(a)) == loop_round:
+            return 0
+        return term(v, 0, 0, VARIABLE)
+    if tag == ir.GLOBAL:
+        return term(STATIC, 0, a, GLOBAL)
+    if tag == ir.LENGTH:
+        return header_word(term_at(top), -8)
+    if tag == ir.DATA:
+        return header_word(term_at(top), 0)
+    if tag == ir.DEREF:
+        return word_behind(term_at(top), 0, ANYWHERE)
+    if tag == ir.FIELD && ir.aux(i) == 0:
+        return word_behind(term_at(top), a * 8, ANYWHERE)
+    if elements.accesses(i) && a != 3 && !stacked(i, tag):
+        var slice = top - 1
+        if elements.stores(i):
+            slice = top - 2
+        header_word(term_at(slice), 0)
+    return 0
+
+func forget_terms() -> Int:
+    for p in 0..<named.len:
+        named[p] = 0
+    term_count = 1
+    return named.len
+
+// Find the words that the first block reads.
+func find_terms(r: Int) -> Int
+uses io:
+    forget_terms()
+    var height = run(r, HEIGHT)
+    for i in run(r, BEGIN)..<run(r, TAIL):
+        if ir.op(i) != 0:
+            let made = new_term(i, height - 1)
+            height += stack.gives(i) - stack.takes(i)
+            if height > 0 && height <= TERMS:
+                named[height - 1] = made
+    return term_count
+
+// The value of a word that a loop around this one reads already.
+func read_ahead(first: Int, last: Int, base0: Int, offset: Int) -> Int:
+    for n in 0..<loop_count:
+        if loop_from[n] <= first && loop_to[n] >= last:
+            for k in loop_words[n]..<loop_words[n + 1]:
+                if ahead_base[k] == base0 && ahead_offset[k] == offset:
+                    return ahead_value[k]
+    return 0
+
+// Give numbers to the words of a loop. They live in the whole loop.
+func plan_loop(first: Int, last: Int) -> Int
+uses io:
+    let begin = loop_words[loop_count]
+    var count = begin
+    for k in 1..<term_count:
+        if term_kind[k] >= 0 && term_wanted[k]:
+            var base0 = term_base[k]
+            if term_parent[k] != 0:
+                base0 = term_base[term_parent[k]]
+            var v = read_ahead(first, last, base0, term_offset[k])
+            if v == 0:
+                if count == begin + LOOP_WORDS || count == AHEAD:
+                    // Nobody names the words behind this one either.
+                    break
+                commons += 1
+                v = commons
+                ahead_base[count] = base0
+                ahead_offset[count] = term_offset[k]
+                ahead_kind[count] = term_kind[k]
+                ahead_value[count] = v
+                count += 1
+            // From here on the term is a value.
+            term_base[k] = v
+    if count == begin:
+        return 0
+    loop_from[loop_count] = first
+    loop_to[loop_count] = last
+    loop_count += 1
+    loop_words[loop_count] = count
+    return count - begin
+
+// Look at all loops, the outer ones first, and number the blocks again: each loop with such
+// words has a block in front.
+func find_loop_words() -> Int
+uses io:
+    loop_count = 0
+    loop_words[0] = 0
+    if host.debug() || !backwards:
+        return 0
+    find_latches()
+    changed = fitted(changed, count_words())
+    for r in 0..<run_count:
+        if run(r, LATCH) >= 0 && run(r, NUMBER) != 0 && loop_count < LOOPS:
+            let last = calm_loop(r)
+            if last >= 0:
+                find_terms(r)
+                plan_loop(r, last)
+    if loop_count == 0:
+        return 0
+    var n = 0
+    var next = 0
+    for r in 0..<run_count:
+        if run(r, NUMBER) != 0:
+            n += 1
+            if next < loop_count && loop_from[next] == r:
+                next += 1
+                n += 1
+            note(r, NUMBER, n)
+    return n
+
+// The number of the loop that starts with this run, or a negative number.
+func loop_at(r: Int) -> Int:
+    for n in 0..<loop_count:
+        if loop_from[n] == r:
+            return n
+    return -1
+
+// The block in front of the loop.
+func read_words(n: Int) -> Int
+uses io:
+    let b = machine.block()
+    block_start = machine.count()
+    forget_places()
+    here = run(loop_from[n], BEGIN)
+    for k in loop_words[n]..<loop_words[n + 1]:
+        ahead_node[k] = machine.count()
+        emit(LOAD, ahead_value[k], 0, ahead_base[k], 0, LONG, ahead_offset[k])
+    emit(JUMP, 0, 0, 0, 0, 0, b + 1)
+    machine.assign(b, machine.TO, machine.count())
+    return link(b, b + 1, -1)
+
+// A block of a loop has the words that somebody read in front of it.
+func know_words(r: Int) -> Int:
+    for n in 0..<loop_count:
+        if loop_from[n] <= r && loop_to[n] >= r:
+            for k in loop_words[n]..<loop_words[n + 1]:
+                remember(ahead_node[k], ahead_value[k], ahead_kind[k])
+    return loop_count

@@ -141,6 +141,10 @@ uses io, link, runtime:
         tls.close_context(context)
     if context.status != 0 || pool.status != 0 || data.status != 0:
         return 6
+    // The numbers 0, 1, 2, ... show the server a byte that got lost or came twice.
+    for k in 0..<MAX_BODY / 4:
+        if !wire.put_u32be(data, k * 4, k as u32):
+            return 7
     var phase = 0
     while phase <= 4:
         let result = exchange(q, pool, data, phase, cap)

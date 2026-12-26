@@ -1,0 +1,628 @@
+// The program with the functions and the results that they must have.
+module register_values
+
+func type_name(ty: Int) -> Int:
+    if ty == INT:
+        return bin.raw("Int")
+    if signed(ty):
+        bin.raw("i")
+    else:
+        bin.raw("u")
+    return bin.number(bits(ty))
+
+func number_text(ty: Int, n: i64) -> Int:
+    if signed(ty) && n < 0i64:
+        bin.raw("(-")
+        bin.decimal64(0u64 - (n as u64))
+    else:
+        bin.raw("(")
+        bin.decimal64(n as u64)
+    if ty != INT:
+        type_name(ty)
+    return bin.raw(")")
+
+func named(letter: borrow String, n: Int) -> Int:
+    bin.raw(letter)
+    return bin.number(n)
+
+func variable_text(v: Int) -> Int:
+    if v < parameters[present]:
+        return named("p", v)
+    return named("v", v)
+
+func sign(op: Int) -> Int:
+    let signs = [" + ", " - ", " * ", " & ", " | ", " ^ "]
+    return bin.raw(signs[op])
+
+func arguments_text(list: Int) -> Int:
+    var at = list
+    while at != 0:
+        write_value(first[at])
+        at = second[at]
+        if at != 0:
+            bin.raw(", ")
+    return bin.raw(")")
+
+// Arithmetic with less than 32 bits gives an Int, so its result needs a cast.
+func write_value(n: Int) -> Int:
+    let what = kind[n] as Int
+    let ty = typ[n] as Int
+    if bits(ty) > 16 || what < PAIR || what > INVERTED:
+        return write_part(n, what, ty)
+    bin.raw("(")
+    write_part(n, what, ty)
+    bin.raw(" as ")
+    type_name(ty)
+    return bin.raw(")")
+
+func choice_text(n: Int, what: Int, ty: Int) -> Int:
+    if what == CHOSEN:
+        bin.raw("pick_")
+    else:
+        bin.raw("higher_")
+    type_name(ty)
+    bin.raw("(")
+    if what == CHOSEN:
+        write_test(first[n])
+        bin.raw(", ")
+        write_value(second[n])
+        bin.raw(", ")
+        write_value(third[n])
+    else:
+        write_value(first[n])
+        bin.raw(", ")
+        write_value(second[n])
+    return bin.raw(")")
+
+func word_text(k: Int) -> Int:
+    let words = ["\"AB___\"", "\"IJ\"", "\"QR_______\"", "\"YZ__\""]
+    return bin.raw(words[k])
+
+func write_part(n: Int, what: Int, ty: Int) -> Int:
+    let a = first[n]
+    if what == NUMBER:
+        return number_text(ty, number[n])
+    if what == VARIABLE:
+        return variable_text(a)
+    if what == COUNTER:
+        return named("k", a)
+    if what == SEEN:
+        return bin.raw("seen")
+    if what == FIELD:
+        let fields = ["record.a", "record.b", "record.c"]
+        return bin.raw(fields[third[n]])
+    if what == CALL:
+        named("f", third[n])
+        bin.raw("(")
+        return arguments_text(a)
+    if what == CHOSEN || what == HIGHER:
+        return choice_text(n, what, ty)
+    if what == LENGTH:
+        return bin.raw("word.len")
+    if what == ALONE:
+        return named("row.x", ty)
+    if what == TWO_ROWS:
+        bin.raw("(few_fields(")
+        row_text(a)
+        bin.raw(") + 3 * few_fields(")
+        row_text(second[n])
+        return bin.raw("))")
+    if what == WIDTH:
+        return bin.raw("numbers.len")
+    if what == IN_ROW || what == ROW_REST || what >= ROW_NAME && what <= ROW_ITEM:
+        row_text(a)
+        if what == IN_ROW:
+            return named(".x", ty)
+        if what == ROW_NAME:
+            return bin.raw(".name.len")
+        if what == ROW_TAIL:
+            return bin.raw(".tail.len")
+        if what == ROW_ITEM:
+            return bin.raw(".tail[0]")
+        named(".rest[", third[n])
+        return bin.raw("]")
+    if what == LETTER:
+        bin.raw("(word[")
+    else if what == ITEM || what == DARING:
+        bin.raw("numbers[")
+    else if what == POOLED:
+        bin.raw("pool[")
+    else if what == ITEM_BYTE:
+        bin.raw("bytes[")
+    else if what == NEGATED && signed(ty):
+        bin.raw("(-")
+    else if what == NEGATED:
+        bin.raw("(")
+        number_text(ty, 0i64)
+        bin.raw(" - ")
+    else if what == INVERTED:
+        bin.raw("(~")
+    else if what == REAL:
+        bin.raw("(((")
+    else if what == SMALL:
+        bin.raw("((")
+    else:
+        bin.raw("(")
+    write_value(a)
+    if what == PAIR:
+        sign(third[n])
+        write_value(second[n])
+    else if what == QUOTIENT:
+        let ways = [" / ", " % "]
+        bin.raw(ways[third[n]])
+        write_value(second[n])
+    else if what == SHIFTED:
+        let ways = [" << ", " >> "]
+        bin.raw(ways[third[n]])
+        write_value(second[n])
+    else if what == SMALL:
+        bin.raw(" & 7) + 1")
+    else if what == LITTLE:
+        bin.raw(" & 7")
+    else if what == CAST:
+        bin.raw(" as ")
+        type_name(ty)
+    else if what == ITEM || what == POOLED:
+        return bin.raw(" & 7]")
+    else if what == LETTER:
+        return bin.raw(" & 1] as Int)")
+    else if what == DARING:
+        return bin.raw("]")
+    else if what == ITEM_BYTE:
+        return bin.raw(" & 31]")
+    else if what == REAL:
+        bin.raw(" as f64) * 3.0 + (")
+        write_value(second[n])
+        return bin.raw(" as f64)) as i64)")
+    return bin.raw(")")
+
+func row_text(at: Int) -> Int:
+    bin.raw("rows[")
+    write_value(at)
+    return bin.raw(" & 3]")
+
+// A record with the fields of another place, and one of them can have a new value. Or all have
+// the number `i` or zero.
+const OF_INDEX: Int = -2
+const OF_ZEROS: Int = -1
+
+func new_row(from: Int, changed: Int, value: Int) -> Int:
+    if rest_words == 0 && !row_named:
+        bin.raw("Row(")
+    else:
+        bin.raw("made(")
+    for ty in 0..<TYPES:
+        if ty != 0:
+            bin.raw(", ")
+        if rest_words == 0 && !row_named:
+            named("x", ty)
+            bin.raw(": ")
+        if ty == changed:
+            write_value(value)
+        else if from == OF_INDEX:
+            bin.raw("i as ")
+            type_name(ty)
+        else if from < 0:
+            number_text(ty, 0i64)
+        else if from == 0:
+            named("row.x", ty)
+        else:
+            row_text(from)
+            named(".x", ty)
+    return bin.raw(")")
+
+func row_statement_text(n: Int, what: Int, ty: Int, depth: Int) -> Int:
+    let a = first[n]
+    if what == SWAP_ROWS || what == TURN_ROWS:
+        if what == SWAP_ROWS:
+            bin.raw("core.collection_swap(rows, ")
+        else:
+            bin.raw("core.collection_rotate(rows, ")
+        write_value(a)
+        bin.raw(" & 3, ")
+        write_value(second[n])
+        return bin.raw(" & 3)")
+    if what == TAKE_ROW:
+        // Only an index with a name can take an element from its list.
+        named("let at", n)
+        bin.raw(" = ")
+        write_value(a)
+        bin.raw(" & 3\n")
+        indent(depth)
+        named("row = rows[at", n)
+        bin.raw("]\n")
+        indent(depth)
+        named("rows[at", n)
+        bin.raw("] = ")
+        return new_row(0, -1, 0)
+    if what == SET_ALONE:
+        named("row.x", ty)
+        bin.raw(" = ")
+        return write_value(a)
+    if what == GET_ROW:
+        bin.raw("row = ")
+        if row_named:
+            // A String has one owner, so its record cannot be copied as a whole.
+            return new_row(a, -1, 0)
+        return row_text(a)
+    row_text(a)
+    bin.raw(" = ")
+    if what == PUT_ROW && !row_named:
+        return bin.raw("row")
+    if what == PUT_ROW:
+        return new_row(0, -1, 0)
+    return new_row(0, typ[second[n]] as Int, second[n])
+
+func write_test(n: Int) -> Int:
+    let what = kind[n] as Int
+    if what == NOT:
+        bin.raw("!(")
+        write_test(first[n])
+        return bin.raw(")")
+    if what == BOTH || what == EITHER:
+        bin.raw("(")
+        write_test(first[n])
+        if what == BOTH:
+            bin.raw(" && ")
+        else:
+            bin.raw(" || ")
+        write_test(second[n])
+        return bin.raw(")")
+    let ways = [" == ", " != ", " < ", " <= ", " > ", " >= "]
+    write_value(first[n])
+    bin.raw(ways[third[n]])
+    return write_value(second[n])
+
+func indent(depth: Int) -> Int:
+    for _ in 0..<depth:
+        bin.raw("    ")
+    return depth
+
+func write_loop(n: Int, depth: Int) -> Int:
+    if third[n] != 0:
+        named("for k", first[n])
+        bin.raw(" in 0..<")
+        write_value(number[n] as Int)
+        bin.raw(":\n")
+        return write_block(second[n], depth + 1)
+    named("var k", first[n])
+    bin.raw(" = 0\n")
+    indent(depth)
+    named("while k", first[n])
+    bin.raw(" < ")
+    write_value(number[n] as Int)
+    bin.raw(":\n")
+    indent(depth + 1)
+    named("k", first[n])
+    bin.raw(" += 1\n")
+    return write_block(second[n], depth + 1)
+
+func write_statement(n: Int, depth: Int) -> Int:
+    let what = kind[n] as Int
+    let ty = typ[n] as Int
+    let a = first[n]
+    indent(depth)
+    if what == LOOP:
+        return write_loop(n, depth)
+    if what == IF:
+        bin.raw("if ")
+        write_test(a)
+        bin.raw(":\n")
+        write_block(second[n], depth + 1)
+        if third[n] != 0:
+            indent(depth)
+            bin.raw("else:\n")
+            write_block(third[n], depth + 1)
+        return n
+    if what == BREAK:
+        return bin.raw("break\n")
+    if what == CONTINUE:
+        return bin.raw("continue\n")
+    if what == TURNED:
+        return bin.raw("record = turned(record)\n")
+    if what >= GET_ROW && what <= TAKE_ROW || what == SWAP_ROWS || what == TURN_ROWS:
+        row_statement_text(n, what, ty, depth)
+        return bin.raw("\n")
+    if what == GROW:
+        named("if numbers.len < ", LONGEST)
+        bin.raw(":\n")
+        indent(depth + 1)
+        bin.raw("storage.resize<Int>(numbers, numbers.len, numbers.len + ")
+        write_value(a)
+        return bin.raw(")\n")
+    if what == SET_WORD:
+        bin.raw("word = ")
+        word_text(third[n])
+        return bin.raw("\n")
+    if what == BUMP:
+        bin.raw("bump_")
+        type_name(ty)
+        bin.raw("(")
+        variable_text(a)
+        bin.raw(", ")
+        write_value(second[n])
+        return bin.raw(")\n")
+    if what == SET:
+        if third[n] == 2:
+            bin.raw("var ")
+        variable_text(a)
+        if third[n] == 2:
+            bin.raw(": ")
+            type_name(ty)
+        if third[n] == 1:
+            bin.raw(" +")
+        else:
+            bin.raw(" ")
+        bin.raw("= ")
+        write_value(second[n])
+        return bin.raw("\n")
+    if what == RETURN:
+        bin.raw("return ")
+    else if what == NOTE:
+        bin.raw("seen = seen * 31i64 + ")
+    else if what == SET_FIELD:
+        let fields = ["record.a = ", "record.b = ", "record.c = "]
+        bin.raw(fields[third[n]])
+    else:
+        if what == PUT:
+            bin.raw("numbers[")
+        else if what == PUT_POOL:
+            bin.raw("pool[")
+        else:
+            bin.raw("bytes[")
+        write_value(a)
+        if what != PUT_BYTE:
+            bin.raw(" & 7] = ")
+        else:
+            bin.raw(" & 31] = ")
+        write_value(second[n])
+        return bin.raw("\n")
+    write_value(a)
+    return bin.raw("\n")
+
+func write_block(list: Int, depth: Int) -> Int:
+    var at = list
+    while at != 0:
+        write_statement(at, depth)
+        at = after[at]
+    return depth
+
+func zeros(n: Int, zero: borrow String) -> Int:
+    bin.raw(" = [")
+    for k in 0..<n:
+        if k > 0:
+            bin.raw(", ")
+        bin.raw(zero)
+    return bin.raw("]\n")
+
+func finish_head() -> Int:
+    if simple:
+        return bin.raw(":\n")
+    return bin.raw("\nuses alloc, mem:\n")
+
+// The start of a function. `lent` arrays and records come in front of the parameters.
+func write_head(f: Int, letter: borrow String, lent: Bool) -> Int:
+    named(letter, f)
+    bin.raw("(")
+    if lent:
+        bin.raw("numbers: inout []Int, bytes: inout []u8, record: inout Trio, ")
+        bin.raw("rows: inout []Row")
+    for v in 0..<parameters[f]:
+        if v > 0 || lent:
+            bin.raw(", ")
+        named("p", v)
+        bin.raw(": ")
+        type_name(variable_type[f * VARIABLES + v])
+    bin.raw(") -> ")
+    type_name(result[f])
+    return finish_head()
+
+func write_places(has: Int, lists: Bool) -> Int:
+    if has & GROWS != 0:
+        named("    var numbers = core.make_i32(", LONG)
+        bin.raw(")\n")
+    else if has & HAS_NUMBERS != 0:
+        bin.raw("    var numbers: [")
+        if !lists:
+            bin.number(NUMBERS)
+        bin.raw("]Int")
+        zeros(NUMBERS, "0")
+    if has & HAS_BYTES != 0:
+        bin.raw("    var bytes: [")
+        if !lists:
+            bin.number(BYTES)
+        bin.raw("]u8")
+        zeros(BYTES, "0u8")
+    if has & HAS_RECORD != 0:
+        bin.raw("    var record = Trio(a: 1, b: 2u64, c: 3u8)\n")
+    if has & HAS_ROWS != 0:
+        bin.raw("    var rows = core.collection_new<Row>(4)\n    fill_rows(rows)\n")
+    return has
+
+func write_row(f: Int) -> Int:
+    if extras[f] & HAS_ROWS == 0:
+        return 0
+    bin.raw("    var row = ")
+    new_row(OF_ZEROS, -1, 0)
+    return bin.raw("\n")
+
+// The record for the lists. Its fields do not stand in the order of their widths.
+func write_shape() -> Int:
+    bin.raw("struct Row:\n")
+    for ty in 0..<TYPES:
+        named("    x", ty)
+        bin.raw(": ")
+        type_name(ty)
+        bin.raw("\n")
+    if rest_words > 0:
+        named("    rest: [", rest_words)
+        bin.raw("]Int\n")
+    if row_named:
+        bin.raw("    name: String\n    tail: []Int\n")
+    if rest_words != 0 || row_named:
+        write_made()
+    bin.raw("\nfunc few_fields(row: borrow Row) -> Int:\n    return ")
+    bin.raw("row.x0 + row.x3 as Int ^ row.x6 as Int\n")
+    bin.raw("\nfunc fill_rows(rows: inout []Row) -> Int\nuses alloc, mem:\n")
+    bin.raw("    for i in 0..<rows.len:\n        rows[i] = ")
+    new_row(OF_INDEX, -1, 0)
+    return bin.raw("\n    return rows.len\n\n")
+
+func write_made() -> Int:
+    if row_named:
+        bin.raw("\nfunc name_of(n: Int) -> String\nuses alloc, mem:\n")
+        bin.raw("    let all = \"abc\"\n    return all.window(0, n).copy()\n")
+        bin.raw("\nfunc tail_of(n: Int) -> []Int\nuses alloc, mem:\n")
+        bin.raw("    var list = core.make_i32(n + 1)\n    list[0] = n\n    return list\n")
+    bin.raw("\nfunc made(")
+    for ty in 0..<TYPES:
+        if ty != 0:
+            bin.raw(", ")
+        named("x", ty)
+        bin.raw(": ")
+        type_name(ty)
+    bin.raw(") -> Row\nuses alloc, mem:\n")
+    if rest_words > 0:
+        named("    var rest: [", rest_words)
+        bin.raw("]Int")
+        zeros(rest_words, "0")
+        named("    for k in 0..<", rest_words)
+        bin.raw(":\n        rest[k] = x0 + k\n")
+    bin.raw("    return Row(")
+    for ty in 0..<TYPES:
+        if ty != 0:
+            bin.raw(", ")
+        named("x", ty)
+        named(": x", ty)
+    if rest_words > 0:
+        bin.raw(", rest: rest")
+    if row_named:
+        bin.raw(", name: name_of(x7 as Int & 3), tail: tail_of(x6 as Int & 3)")
+    return bin.raw(")\n")
+
+func write_word(f: Int) -> Int:
+    if extras[f] & HAS_WORD == 0:
+        return 0
+    bin.raw("    var word = ")
+    word_text(0)
+    return bin.raw("\n")
+
+func write_function(f: Int) -> Int:
+    present = f
+    if alone[f]:
+        bin.raw("@inline(never)\n")
+    if styles[f] == LENT:
+        write_head(f, "func g", true)
+    else:
+        write_head(f, "func f", false)
+        write_places(extras[f], styles[f] == LISTS)
+    write_word(f)
+    write_row(f)
+    write_block(body[f], 1)
+    bin.raw("\n")
+    if styles[f] != LENT:
+        return f
+    write_head(f, "func f", false)
+    write_places(HAS_NUMBERS | HAS_BYTES | HAS_RECORD | HAS_ROWS | extras[f] & GROWS, true)
+    named("    return g", f)
+    bin.raw("(numbers, bytes, record, rows")
+    for v in 0..<parameters[f]:
+        bin.raw(", ")
+        named("p", v)
+    return bin.raw(")\n\n")
+
+func write_call(f: Int, code: Int) -> Int
+uses io:
+    present = f
+    var list = 0
+    for k in 0..<parameters[f]:
+        let v = parameters[f] - 1 - k
+        list = add(ARGUMENT, INT, constant(variable_type[f * VARIABLES + v]), list, 0, 0i64)
+    named("    if f", f)
+    bin.raw("(")
+    arguments_text(list)
+    bin.raw(" != ")
+    frame = 0 - FRAME
+    number_text(result[f], called(f, list))
+    named(":\n        return ", code)
+    return bin.raw("\n")
+
+// Call every function twice and compare the results. The last one can end the program.
+func write_calls() -> Int
+uses io:
+    bin.raw("func main() -> Int")
+    finish_head()
+    if !simple:
+        bin.raw("    pool = core.make_i32(8)\n")
+    for round in 0..<2:
+        for f in 0..<LAST:
+            write_call(f, round * FUNCTIONS + f + 2)
+    bin.raw("    if seen != ")
+    number_text(I64, seen)
+    bin.raw(":\n        return 60\n")
+    write_call(LAST, 61)
+    bin.raw("    return ")
+    bin.number(FINISHED)
+    return bin.raw("\n")
+
+// Small functions that the compiler copies into expressions.
+func write_choices(ty: Int) -> Int:
+    for both in 0..<2:
+        if both == 0:
+            bin.raw("func pick_")
+        else:
+            bin.raw("func higher_")
+        type_name(ty)
+        bin.raw("(")
+        if both == 0:
+            bin.raw("yes: Bool, ")
+        bin.raw("a: ")
+        type_name(ty)
+        bin.raw(", b: ")
+        type_name(ty)
+        bin.raw(") -> ")
+        type_name(ty)
+        if both == 0:
+            bin.raw(":\n    if yes:\n")
+        else:
+            bin.raw(":\n    if a > b:\n")
+        bin.raw("        return a\n    return b\n\n")
+    return ty
+
+func write_program(seed: Int) -> Int
+uses io:
+    // "register_values COMPILER DIRECTORY 1 SEED" makes the same program again.
+    named("// Seed ", seed)
+    bin.raw("\nmodule values\n\n")
+    if !simple:
+        bin.raw("import lib.core.collections.storage as storage\n\n")
+    bin.raw("struct Trio:\n    a: Int\n    b: u64\n    c: u8\n\n")
+    if !simple:
+        write_shape()
+    bin.raw("var seen: i64\nvar pool: [")
+    if simple:
+        bin.number(NUMBERS)
+    bin.raw("]Int\n\n")
+    bin.raw("@inline(never)\nfunc turned(r: Trio) -> Trio:\n")
+    bin.raw("    return Trio(a: r.a + 1, b: r.b ^ 5u64, c: (r.c + 200u8) as u8)\n\n")
+    for ty in 0..<TYPES:
+        if ty % 2 == 0:
+            bin.raw("@inline(never)\n")
+        bin.raw("func bump_")
+        type_name(ty)
+        bin.raw("(x: inout ")
+        type_name(ty)
+        bin.raw(", by: ")
+        type_name(ty)
+        bin.raw(") -> Int:\n    x = (x * ")
+        number_text(ty, 3i64)
+        bin.raw(" + by) as ")
+        type_name(ty)
+        bin.raw("\n    return 0\n\n")
+        write_choices(ty)
+    for f in 0..<FUNCTIONS:
+        write_function(f)
+    seen = 0i64
+    for k in 0..<NUMBERS:
+        pool[k] = 0i64
+    return write_calls()

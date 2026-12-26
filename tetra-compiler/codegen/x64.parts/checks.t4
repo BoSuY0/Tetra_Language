@@ -1,0 +1,98 @@
+// The checks of `--checking-registers`: does the code of each node keep what `describe` promises?
+// Every function first destroys all registers that it may use, so a bridge or a routine of the
+// runtime that keeps something there over a call goes wrong at once. Around each node the
+// function compares the registers and the words of its frame that have to stay the same.
+module codegen.x64
+
+const WATCHED: Int = 64
+var watched_homes: [64]Int
+var watched_places: [64]Int
+var watched: Int
+
+func destroy_registers() -> Int:
+    let kept = select.kept_registers()
+    for r in 0..<16:
+        if kept >> r & 1 == 0:
+            constant_register(0x5a5a5a00 + r, 0x5a5a5a5a, r, false)
+    return kept
+
+// Such a function has room for the copies behind its frame.
+func watch_room() -> Int:
+    if host.checking_registers():
+        return (WATCHED + 1) * 8
+    return 0
+
+func use_copy(k: Int) -> Int:
+    return use_memory(select.FRAME, NO_INDEX, 0, -machine.frame_bytes() - (k + 1) * 8)
+
+func across_calls(n: Int) -> Bool:
+    return machine.rule(n) & machine.CALLS != 0
+
+// How many words the node takes from the stack of the machine, without those that it leaves.
+func words_taken(n: Int) -> Int
+uses io:
+    let kind = field(n, machine.KIND)
+    let tag = field(n, machine.CODE)
+    let at = field(n, machine.VALUE)
+    if tag == select.STACKED || tag == select.SPARING:
+        return stack.takes(at) - stack.gives(at)
+    if tag == select.CALL && kind & select.PILES != 0:
+        return field(n, machine.INDEX) - 1
+    // A region ends with the mark that a node before pushed.
+    if tag == select.END_REGION:
+        return 1
+    if tag == select.CALL:
+        return field(n, machine.INDEX)
+    return 0
+
+func watch(n: Int) -> Int
+uses io:
+    watched = 0
+    let calls = across_calls(n)
+    for v in 1..<(machine.values_count() + 1):
+        let place = machine.kept_place(v, n)
+        if watched < WATCHED && (place >= 0 || calls && place == machine.MEMORY):
+            watched_places[watched] = place
+            watched_homes[watched] = v
+            if place < 0:
+                load_home(v, SCRATCH)
+                place_copy(SCRATCH)
+            else:
+                place_copy(place)
+            watched += 1
+    if calls:
+        use_copy(WATCHED)
+        code(true, 0x89, 4)
+    return watched
+
+func place_copy(r: Int) -> Int:
+    use_copy(watched)
+    return code(true, 0x89, r)
+
+// The same again behind the node. A difference ends the program.
+func check_copies(n: Int) -> Int
+uses io:
+    let calls = across_calls(n)
+    if calls:
+        use_memory(4, NO_INDEX, 0, -words_taken(n) * 8)
+        code(true, 0x8d, SCRATCH)
+        use_copy(WATCHED)
+        demand_copy(SCRATCH)
+    else if watched > 0:
+        // The next node can need the flags.
+        bin.byte0(0x9c)
+    for k in 0..<watched:
+        var r = watched_places[k]
+        if r < 0:
+            load_home(watched_homes[k], SCRATCH)
+            r = SCRATCH
+        use_copy(k)
+        demand_copy(r)
+    if !calls && watched > 0:
+        bin.byte0(0x9d)
+    return watched
+
+func demand_copy(r: Int) -> Int:
+    code(true, 0x3b, r)
+    bin.pair(0x74, 2)
+    return bin.pair(0xf, 0xb)

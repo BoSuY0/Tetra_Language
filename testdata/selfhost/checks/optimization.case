@@ -19,8 +19,9 @@ $ {OUT}
 . chains bare --cpu=baseline
 . chains debugged -g
 m bare usual
-# The cast, the sum and the sign of a chain stay in one register.
-i usual \x48\x63\xc0\x05\x78\x56\x34\x12\x48\x98
+# The sum and the sign of a chain stay in one register.
+$ /usr/bin/grep -c -aP "\x81[\xc0-\xc7]\x78\x56\x34\x12\x48\x63" usual
+" 1\n
 = a function that calls itself last reuses its arguments
 $ tetra build @/testdata/selfhost/tail_calls.t4 -o tails
 $ tails deep

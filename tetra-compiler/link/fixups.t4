@@ -106,6 +106,13 @@ pub func define(i: Int, value: Int) -> Int:
 pub func label(i: Int) -> Int:
     return define(i, bin.pos())
 
+// The instructions from `from` up to `to` have their code here. Return the one behind them.
+pub func label_up_to(from: Int, to: Int) -> Int:
+    let at = bin.pos()
+    for i in from..<(to + 1):
+        labels[i] = at
+    return to + 1
+
 pub func offset(i: Int) -> Int:
     return labels[i]
 
@@ -120,18 +127,56 @@ pub func code_at(i: Int) -> Int:
 
 // Displacements to fixed positions need no link step while all code stays
 // together. An object with several code sections keeps a list of them.
-const NEAR: Int = 4194304
+pub const NEAR: Int = 4194304
 var tracked: Bool
 
 pub func track_relative() -> Int:
     tracked = true
     return 0
 
+// The function that is being written can still move, so it needs a list of them for a while. The
+// result is the number of all references before.
+var watching: Bool
+
+pub func watch_relative() -> Int:
+    watching = true
+    return pending
+
+// The position that this displacement leads to, or a negative number for another reference.
+pub func near_target(i: Int) -> Int:
+    if destinations[i] < NEAR:
+        return -1
+    return destinations[i] - NEAR
+
+// The code of a reference is somewhere else now, and perhaps that of its target too.
+pub func move_site(i: Int, at: Int, target: Int) -> Int:
+    fixes[i] = at
+    if target >= 0:
+        destinations[i] = NEAR + target
+        bin.patch(at, target - at - 4)
+    return at
+
+pub func drop_site(i: Int) -> Int:
+    fixes[i] = -1
+    return i
+
+// Forget all references from this one on that nobody needs any more.
+pub func keep_sites(first: Int) -> Int:
+    var kept = first
+    for i in first..<pending:
+        if fixes[i] >= 0 && (tracked || destinations[i] < NEAR):
+            fixes[kept] = fixes[i]
+            destinations[kept] = destinations[i]
+            kept += 1
+    watching = false
+    pending = kept
+    return kept
+
 func stale(i: Int) -> Bool:
     return destinations[i] >= NEAR && fixes[i] >= bin.pos()
 
 pub func relative(target: Int) -> Int:
-    if tracked:
+    if tracked || watching:
         // A rewound sequence leaves later sites behind.
         while pending > 0 && stale(pending - 1):
             pending -= 1

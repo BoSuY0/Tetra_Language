@@ -262,5 +262,5 @@ T search memory: no failure; 32 programs tried
 T second releases were not checked
 T status 1
 T 0
-T FAIL    the checking heap stops it, a check of the runtime
+T FAIL    with checks: a check of the runtime
 T n += twice(

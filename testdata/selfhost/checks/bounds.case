@@ -1,8 +1,10 @@
 # Every removed index check has one proof, and every kept one a guard in the machine code.
-# {report} compares the report with itself and with the arena program, where the heap runtime
-# adds no guards of its own. It fails on any difference and prints one line for each check.
+# {report} compares the report with itself and with the arena programs, where the heap runtime
+# adds no guards of its own. It fails on any difference and prints one line for each check. The
+# program with debug data has no copies of checks.
 ( proved STATUS
 $ tetra build --no-sse --allocator=arena --emit-proof -o arena matrix.t4
+$ tetra build -g --no-sse --allocator=arena -o debug matrix.t4
 $ tetra build --emit-proof --no-sse matrix.t4 -o run
 r run.proof.json
 v left bounds/totals/left
@@ -14,7 +16,7 @@ $ run
 ? {STATUS}
 $ arena
 ? {STATUS}
-$ {report} run.proof.json arena
+$ {report} run.proof.json arena debug
 )
 ( reference
 $ {seed} build -I @/. -o reference matrix.t4

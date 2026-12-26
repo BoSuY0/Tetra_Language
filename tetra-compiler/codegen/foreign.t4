@@ -11,41 +11,58 @@ import check.variants as variants
 
 var invalid: Int
 
+// The end of an instruction for a field at rax or rcx + offset. The byte in front of the distance
+// is given for one of 32 bits. A small one needs less.
+func field(mode: Int, offset: Int) -> Int:
+    if offset == 0:
+        return bin.byte0(mode - 0x80)
+    if offset >= -128 && offset < 128:
+        return bin.pair(mode - 0x40, offset)
+    bin.byte0(mode)
+    return bin.word(offset)
+
 // Load the physical field at rcx + offset into its widened rdx value.
 pub func read_scalar(ty: Int, offset: Int) -> Int
 uses io:
     let width = layout.size(ty)
     if ty == sym.I8:
         bin.triple(0x48, 0xf, 0xbe)
-        bin.byte0(0x91)
     else if width == 1:
-        bin.triple(0xf, 0xb6, 0x91)
+        bin.pair(0xf, 0xb6)
     else if ty == 15:
         bin.triple(0x48, 0xf, 0xbf)
-        bin.byte0(0x91)
     else if width == 2:
-        bin.triple(0xf, 0xb7, 0x91)
+        bin.pair(0xf, 0xb7)
     else if ty == 1:
-        bin.triple(0x48, 0x63, 0x91)
+        bin.pair(0x48, 0x63)
     else:
         if width == 8:
             bin.byte0(0x48)
-        bin.pair(0x8b, 0x91)
-    return bin.word(offset)
+        bin.byte0(0x8b)
+    return field(0x91, offset)
 
 // Store the low field-width bytes of rdx at rax + offset.
 pub func write_scalar(ty: Int, offset: Int) -> Int
 uses io:
     let width = layout.size(ty)
     if width == 1:
-        bin.pair(0x88, 0x90)
+        bin.byte0(0x88)
     else:
         if width == 2:
             bin.byte0(0x66)
         if width == 8:
             bin.byte0(0x48)
-        bin.pair(0x89, 0x90)
-    return bin.word(offset)
+        bin.byte0(0x89)
+    return field(0x90, offset)
+
+// A word of the frame that holds a field as rdx.
+func load_word(offset: Int) -> Int:
+    bin.pair(0x48, 0x8b)
+    return field(0x91, offset)
+
+func store_word(offset: Int) -> Int:
+    bin.pair(0x48, 0x89)
+    return field(0x90, offset)
 
 pub func trap(at: Int) -> Int:
     invalid = at
@@ -80,8 +97,12 @@ uses io:
     return bin.triple(0xf3, 0xa4, 0x59)
 
 func check_range(count: Int) -> Int:
-    bin.triple(0x48, 0x81, 0xfa)
-    bin.word(count)
+    if count < 128:
+        bin.triple(0x48, 0x83, 0xfa)
+        bin.byte0(count)
+    else:
+        bin.triple(0x48, 0x81, 0xfa)
+        bin.word(count)
     bin.pair(0xf, 0x83)
     return links.relative(invalid)
 
@@ -105,8 +126,7 @@ uses io:
         bin.triple(0xf, 0x94, 0xc2)
         bin.triple(0x48, 0x89, 0xb0)
         bin.word(logical)
-        bin.triple(0x48, 0x89, 0x90)
-        return bin.word(logical + 8)
+        return store_word(logical + 8)
     bin.pair(0x8b, 0x91)
     bin.word(logical)
     if encoding == 1:
@@ -133,11 +153,9 @@ uses io:
         clear(logical, sym.returned(id + 32))
         read_scalar(tag, storage)
         check_range(variants.count(id))
-        bin.triple(0x48, 0x89, 0x90)
-        bin.word(logical)
+        store_word(logical)
     else:
-        bin.triple(0x48, 0x8b, 0x91)
-        bin.word(logical)
+        load_word(logical)
         check_range(variants.count(id))
         write_scalar(tag, storage)
     var arm: Int = 0
@@ -174,10 +192,8 @@ uses io:
         read_scalar(ty, offset)
         if ty == 2:
             check_range(2)
-        bin.triple(0x48, 0x89, 0x90)
-        return bin.word(slot)
-    bin.triple(0x48, 0x8b, 0x91)
-    bin.word(slot)
+        return store_word(slot)
+    load_word(slot)
     return write_scalar(ty, offset)
 
 // Both directions transfer rcx -> rax. A logical slot contains one widened scalar.

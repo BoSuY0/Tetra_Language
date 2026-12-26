@@ -40,6 +40,33 @@ pub func byte0(n: Int) -> Int:
     size += 1
     return size
 
+// Up to eight bytes at once, the lowest one first.
+pub func piece(bytes: u64, count: Int) -> Int:
+    if size > image.len - 8:
+        for i in 0..<count:
+            byte0((bytes >> (i * 8) & 255u64) as Int)
+        return size
+    unsafe:
+        __method.write(__method.offset(image.ptr as *mut u8, size as isize) as *mut u64, bytes)
+    size += count
+    return size
+
+// Move bytes to a place in front of theirs. The two can overlap.
+pub func slide(from: Int, to: Int, count: Int) -> Int:
+    var at = 0
+    unsafe:
+        let source = __method.offset(image.ptr as *mut u8, from as isize)
+        let target = __method.offset(image.ptr as *mut u8, to as isize)
+        while at + 8 <= count:
+            let bytes = __method.read(__method.offset(source, at as isize) as *mut u64)
+            __method.write(__method.offset(target, at as isize) as *mut u64, bytes)
+            at += 8
+        while at < count:
+            __method.write(__method.offset(target, at as isize),
+                           __method.read(__method.offset(source, at as isize)))
+            at += 1
+    return to + count
+
 pub func fill_to(end: Int) -> Int:
     while size < end:
         byte0(0)

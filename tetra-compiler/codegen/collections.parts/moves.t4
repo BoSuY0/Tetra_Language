@@ -38,8 +38,16 @@ func wide(op: Int, register: Int, address: Int, offset: Int) -> Int:
 // later place of the same row. The call adds about two cycles to a copy, and the plain moves
 // stay in place for up to three words.
 const SHORT: Int = 3
+// A copy of no words is its return.
 var shared: [STRAIGHT + 1]Int
 var longest: Int
+
+// How many words the common row copies, and where it copies this many.
+pub func shared_words() -> Int:
+    return longest
+
+pub func shared_place(words: Int) -> Int:
+    return shared[words]
 
 // The code for one word: a read and a write, or two of each with registers of 32 bits.
 func move_word(word: Int, is_wide: Bool) -> Int:
@@ -84,6 +92,7 @@ pub func share_copies(is_wide: Bool) -> Int:
         shared[most - k] = bin.pos()
         move_word(most - k - 1, is_wide)
     longest = most
+    shared[0] = bin.pos()
     return bin.byte0(0xc3)
 
 func copy_row(words: Int, is_wide: Bool) -> Int:

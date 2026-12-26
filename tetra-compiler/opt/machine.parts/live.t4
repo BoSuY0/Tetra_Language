@@ -1,0 +1,350 @@
+// Where each value is alive: sets for the borders of the blocks, and ranges of positions.
+//
+// A node has four positions: moves in front of it, its operands, its late operands together with
+// the registers that it destroys, and a result that comes after those. A range holds every
+// position from its start to the one before its end, without a hole. A value that is dead in
+// between has more than one.
+module opt.machine
+
+const NEEDED: Int = 0
+const WRITTEN: Int = 1
+const ENTERS: Int = 2
+const LEAVES: Int = 3
+const SETS: Int = 4
+
+const START: Int = 0
+const END: Int = 1
+const READS: Int = 2
+const OWNER: Int = 3
+const FOLLOWER: Int = 4
+const PLACE: Int = 5
+// The next one that starts at the same node, and the next one that is split there. A span that
+// starts without a split has no such number, and the last one has -1.
+const PEER: Int = 6
+const NEAR: Int = 7
+const SPAN: Int = 8
+
+// A read: its position times two and whether it needs a register, and the read behind it.
+const READ: Int = 2
+
+// The sets of all blocks, and behind them the values that have more than one place.
+var sets: ptr
+var width: Int
+var looping: Bool
+
+// The number of the lowest bit of a set.
+var bit_numbers: [32]u8
+
+func number_bits() -> Int:
+    if bit_numbers[31] != 0u8:
+        return 0
+    for k in 0..<32:
+        bit_numbers[125613361 << k >> 27 & 31] = k as u8
+    return 1
+
+func lowest(bits: Int) -> Int:
+    return bit_numbers[(bits & -bits) * 125613361 >> 27 & 31] as Int
+
+func weight(b: Int) -> Int:
+    let depth = part(b, DEPTH)
+    if depth > 5:
+        return 32768
+    return 1 << (depth * 3)
+
+func span(s: Int, name: Int) -> Int:
+    return get(spans, s * SPAN + name)
+
+func fix(s: Int, name: Int, value0: Int) -> Int:
+    return set(spans, s * SPAN + name, value0)
+
+func known(v: Int, name: Int) -> Int:
+    return get(values, v * RECORD + name)
+
+func learn(v: Int, name: Int, value0: Int) -> Int:
+    return set(values, v * RECORD + name, value0)
+
+func find_loops() -> Int:
+    looping = false
+    var at = row(blocks, 0)
+    for b in 0..<block_count:
+        for name in NEXT..<(OTHER + 1):
+            let to = of(at, name) - 1
+            if to >= 0:
+                let next = row(blocks, to * BLOCK)
+                if of(next, WAYS) == 0:
+                    fill(next, EARLY, b)
+                fill(next, WAYS, of(next, WAYS) + 1)
+                if to <= b:
+                    looping = true
+                    if of(next, LAST) < b:
+                        fill(next, LAST, b)
+        at = beside(at, BLOCK)
+    if looping:
+        nest_loops()
+    for k in 1..<(block_count + 1):
+        let b = block_count - k
+        at = beside(at, -BLOCK)
+        var meet = b + 1
+        while meet < block_count && part(meet, EARLY) >= b:
+            meet = part(meet, MEET)
+        fill(at, MEET, meet)
+    return block_count
+
+func nest_loops() -> Int:
+    var top = -1
+    var at = row(blocks, 0)
+    for b in 0..<block_count:
+        while top >= 0 && part(top, LAST) < b:
+            top = part(top, AROUND)
+        if of(at, LAST) >= b:
+            var depth = 1
+            if top >= 0:
+                depth = part(top, DEPTH) + 1
+            fill(at, AROUND, top)
+            fill(at, DEPTH, depth)
+            top = b
+        else if top >= 0:
+            fill(at, DEPTH, part(top, DEPTH))
+        fill(at, LOOP, top)
+        at = beside(at, BLOCK)
+    return top
+
+// The sets of a block. In front of the first one stand those of no block, which are empty.
+func sets_of(b: Int, which: Int) -> Int:
+    return ((b + 1) * SETS + which) * width
+
+func need(v: Int, at: *mut Int) -> Int:
+    if v <= 0 || v > shared:
+        return 0
+    let word = v >> 5
+    let bit = 1 << (v & 31)
+    if of(at, width + word) & bit == 0:
+        fill(at, word, of(at, word) | bit)
+    return v
+
+// What each block needs from the ones in front of it, and what it gives itself.
+func collect() -> Int:
+    for i in 0..<(sets_of(block_count, NEEDED)):
+        set(sets, i, 0)
+    for b in 0..<block_count:
+        let sets0 = row(sets, sets_of(b, NEEDED))
+        var at = row(nodes, part(b, FROM) * NODE)
+        for _ in part(b, FROM)..<part(b, TO):
+            let rule0 = rules[of(at, CODE)]
+            if rule0 & USES_LEFT != 0:
+                need(of(at, LEFT), sets0)
+            if rule0 & USES_BASE != 0:
+                need(of(at, BASE), sets0)
+            if rule0 & USES_INDEX != 0:
+                need(of(at, INDEX), sets0)
+            if rule0 & GIVES != 0:
+                let v = of(at, RESULT)
+                if v > 0 && v <= shared:
+                    let to = width + (v >> 5)
+                    fill(sets0, to, of(sets0, to) | 1 << (v & 31))
+            at = beside(at, NODE)
+    return block_count
+
+func spread() -> Int:
+    let leaves = width * LEAVES
+    let enters = width * ENTERS
+    var again = true
+    while again:
+        again = false
+        var b = block_count
+        while b > 0:
+            b -= 1
+            // The numbers of the ways count from one.
+            let next = row(sets, (part(b, NEXT) * SETS + ENTERS) * width)
+            let other = row(sets, (part(b, OTHER) * SETS + ENTERS) * width)
+            let at = row(sets, sets_of(b, NEEDED))
+            for word in 0..<width:
+                let out = of(next, word) | of(other, word)
+                let into = of(at, word) | out & ~of(at, width + word)
+                fill(at, leaves + word, out)
+                if into != of(at, enters + word):
+                    fill(at, enters + word, into)
+                    again = true
+    return width
+
+func begin_span(v: Int, start: Int, end: Int) -> Int
+uses io:
+    span_count += 1
+    let entry = span_count * SPAN
+    if entry + SPAN > get(spans, -1):
+        spans = grown(spans, entry + SPAN)
+    let at = row(spans, entry)
+    let owner = row(values, v * RECORD)
+    fill(at, START, start)
+    fill(at, END, end)
+    fill(at, READS, 0)
+    fill(at, OWNER, v)
+    fill(at, FOLLOWER, of(owner, FIRST))
+    fill(at, PLACE, MEMORY)
+    fill(at, NEAR, 0)
+    fill(owner, FIRST, span_count)
+    return span_count
+
+// The value is alive from the start of the block to this operand.
+func touch(v: Int, start: Int, at: Int, needed: Bool) -> Int
+uses io:
+    if v <= 0:
+        return 0
+    var s = known(v, FIRST)
+    if s == 0 || span(s, START) != start:
+        s = begin_span(v, start, at + 1)
+        if v <= shared:
+            let word = entering + (v >> 5)
+            set(sets, word, get(sets, word) | 1 << (v & 31))
+    let one = row(spans, s * SPAN)
+    // The same node can read it twice.
+    if of(one, END) <= at:
+        fill(one, END, at + 1)
+    var how = at * 2
+    if needed:
+        how += 1
+    let entry = read_count * READ
+    let read0 = row(reads, entry)
+    read_count += 1
+    fill(read0, 0, how)
+    fill(read0, 1, of(one, READS))
+    return fill(one, READS, entry)
+
+// The start of the list of spans. Those at the same place keep their order.
+func enlist(s: Int) -> Int:
+    let one = row(spans, s * SPAN)
+    let start = of(one, START)
+    let head = row(spots, (start >> 2) * SPOT)
+    var at = of(head, STARTS)
+    if at == 0 || span(at, START) > start:
+        fill(one, PEER, at)
+        return fill(head, STARTS, s)
+    var before = at
+    at = span(at, PEER)
+    while at != 0 && span(at, START) <= start:
+        before = at
+        at = span(at, PEER)
+    fill(one, PEER, at)
+    return fix(before, PEER, s)
+
+// The ends of a definition: the value is dead if no span of the block waits for it.
+func define(v: Int, n: Int, start: Int, rule0: Int) -> Bool
+uses io:
+    var at = n * 4 + 1
+    if rule0 & (AFTER | AVOIDS) != 0:
+        at += 1
+    let s = known(v, FIRST)
+    if s != 0 && span(s, START) == start:
+        fix(s, START, at)
+        if v <= shared:
+            let word = entering + (v >> 5)
+            set(sets, word, get(sets, word) & ~(1 << (v & 31)))
+    else if faithful && v <= shared:
+        begin_span(v, at, at + 1)
+    else:
+        return false
+    return true
+
+// The values that leave the block are alive in the whole block, until a definition is found.
+func leave_block(b: Int, start: Int, end: Int) -> Int
+uses io:
+    let out = sets_of(b, LEAVES)
+    // The numbers of the ways count from one.
+    let next = (part(b, NEXT) * SETS + ENTERS) * width
+    let other = (part(b, OTHER) * SETS + ENTERS) * width
+    entering = sets_of(b, ENTERS)
+    for word in 0..<width:
+        if !looping:
+            // The blocks behind this one are ready.
+            set(sets, out + word, get(sets, next + word) | get(sets, other + word))
+            set(sets, entering + word, get(sets, out + word))
+        var bits = get(sets, out + word)
+        while bits != 0:
+            let v = word * 32 + lowest(bits)
+            bits = bits & (bits - 1)
+            let s = known(v, FIRST)
+            if s != 0 && span(s, START) == end:
+                fix(s, START, start)
+            else:
+                begin_span(v, start, end)
+    return end
+
+// The set of the values that the present block needs from the ones in front of it.
+var entering: Int
+
+func clear_spot(at: *mut Int, b: Int) -> Int:
+    fill(at, STARTS, 0)
+    fill(at, INSIDE, b)
+    return fill(at, SPLITS, 0)
+
+// Walk backwards over the function. Without a loop, the sets of the blocks behind a block are
+// ready when the walk comes there.
+func measure() -> Int
+uses io:
+    spots = fitted(spots, (node_count + 2) * SPOT)
+    // The lists of the nodes that destroy registers end with their tables.
+    barriers = fitted(barriers, node_count + 2)
+    takers = fitted(takers, node_count + 2)
+    barrier_count = node_count + 1
+    taker_count = node_count + 1
+    barrier_at = barrier_count
+    taker_at = taker_count
+    span_count = 0
+    read_count = 1
+    spans = fitted(spans, (node_count + shared) * SPAN)
+    reads = fitted(reads, (node_count * 3 + 2) * READ)
+    // The span of a value that nobody needs.
+    fix(0, START, FOREVER)
+    fix(0, FOLLOWER, 0)
+    fix(0, PLACE, MEMORY)
+    var b = block_count
+    var here = row(spots, node_count * SPOT)
+    clear_spot(here, b - 1)
+    var done = node_count
+    while b > 0:
+        b -= 1
+        let from = part(b, FROM)
+        var n = part(b, TO)
+        if n > done:
+            return errors.fail("the blocks of a function are not in order")
+        // Nodes that belong to no block any more.
+        while done > n:
+            done -= 1
+            here = beside(here, -SPOT)
+            clear_spot(here, b + 1)
+        done = from
+        let start = from * 4
+        leave_block(b, start, n * 4)
+        while n > from:
+            n -= 1
+            let where = row(nodes, n * NODE)
+            let rule0 = rules[of(where, CODE)]
+            here = beside(here, -SPOT)
+            clear_spot(here, b)
+            if rule0 & GIVES != 0 && of(where, RESULT) > 0 &&
+               !define(of(where, RESULT), n, start, rule0):
+                if rule0 & PURE != 0:
+                    fill(where, CODE, 0)
+                    continue
+                fill(where, RESULT, 0)
+            if rule0 & CALLS != 0:
+                barrier_at -= 1
+                set(barriers, barrier_at, n)
+            else if rule0 & DESTROYS != 0:
+                taker_at -= 1
+                set(takers, taker_at, n)
+            if rule0 & USES == 0:
+                continue
+            let at = n * 4
+            if rule0 & USES_LEFT != 0:
+                touch(of(where, LEFT), start, at + (rule0 >> LATE & 1), rule0 & NEEDS_LEFT != 0)
+            if rule0 & USES_BASE != 0:
+                touch(of(where, BASE), start, at + (rule0 >> (LATE + 1) & 1),
+                      rule0 & NEEDS_BASE != 0)
+            if rule0 & USES_INDEX != 0:
+                touch(of(where, INDEX), start, at + (rule0 >> (LATE + 2) & 1), true)
+    // No node stands in front of the first one.
+    set(barriers, barrier_at - 1, -1)
+    for one in 1..<(span_count + 1):
+        enlist(one)
+    return span_count

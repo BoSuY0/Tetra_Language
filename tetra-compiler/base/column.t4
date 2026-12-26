@@ -61,6 +61,51 @@ uses io:
         __method.write(slot(handle, i), value)
     return value
 
+// Without a check, for a pass that knows the size of its tables.
+pub func get(table: ptr, i: Int) -> Int:
+    unsafe:
+        return __method.read(__method.offset(__method.offset(table as *mut Int, 1isize),
+                                             i as isize))
+
+pub func set(table: ptr, i: Int, value: Int) -> Int:
+    unsafe:
+        __method.write(__method.offset(__method.offset(table as *mut Int, 1isize), i as isize),
+                       value)
+    return value
+
+// The address of an entry, with the fields of a record behind it. It is good until the table
+// grows.
+pub func row(table: ptr, i: Int) -> *mut Int:
+    unsafe:
+        return __method.offset(__method.offset(table as *mut Int, 1isize), i as isize)
+
+pub func beside(record: *mut Int, entries: Int) -> *mut Int:
+    unsafe:
+        return __method.offset(record, entries as isize)
+
+pub func of(record: *mut Int, name: Int) -> Int:
+    unsafe:
+        return __method.read(__method.offset(record, name as isize))
+
+pub func fill(record: *mut Int, name: Int, value: Int) -> Int:
+    unsafe:
+        __method.write(__method.offset(record, name as isize), value)
+    return value
+
+// A table with room for n entries. A larger one does not keep the old entries.
+pub func fitted(table: ptr, n: Int) -> ptr
+uses io:
+    let nil: ptr = 0
+    var room = 4096
+    if table != nil:
+        room = get(table, -1)
+        if room >= n:
+            return table
+        release(table)
+    while room < n:
+        room *= 2
+    return reserve(room)
+
 pub func wide(n: Int) -> ptr
 uses io:
     if n <= 0 || n > 8388608:

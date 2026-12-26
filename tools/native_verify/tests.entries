@@ -634,6 +634,16 @@ book holders
     limit 180
     arg seed={seed}
 
+book registers
+    groups self-check language
+    limit 180
+    arg seed={seed}
+
+book volatile_reads
+    groups self-check language
+    limit 60
+    untraced
+
 book closure_owners
     groups self-check language
     limit 180
@@ -819,6 +829,37 @@ suite index_search_32
     arg 101
     arg 20
     pass the answers of random walks over lists
+
+# Two arguments behind these: how many programs, and the seed of the first one.
+suite register_values
+    groups quick self-check native
+    limit 180
+    arg 200
+    arg 1
+    pass random functions compute what this program computes
+
+# Other programs of the same kind, built by the compiler with a proof of its registers.
+suite register_values_proof
+    program testdata/selfhost/register_values.t4
+    groups self-check native
+    limit 180
+    arg 200
+    arg 100001
+    arg {program:testdata/selfhost/register_checker.t4}
+    pass random functions compute what this program computes
+
+# The compiler itself, the test programs, the examples and random programs. The checker is the
+# compiler with a proof of the places of all values. Two more arguments behind it: how many
+# random programs, and the seed of the first one.
+suite register_proof
+    groups self-check native
+    limit 240
+    arg {program:testdata/selfhost/register_checker.t4}
+    arg 60
+    arg 1
+    pass every function of the compiler keeps its values
+    pass every function of the test programs and examples keeps its values
+    pass random functions with too many values keep them
 
 book managed
     groups self-check native
@@ -1560,7 +1601,7 @@ suite backend_network
     pass A, AAAA, wrong ID, short reply and independent DNS timeout
     pass Unix progress before TLS drain, 1 MiB exact, identity, timeout and reset
     pass 6 TLS requests, cross-origin policy, retry, unknown POST and trace headers
-    pass cancel DNS/connect/handshake/upload/head/body; fresh 200; bytes sent 135168
+    pass cancel DNS/connect/handshake/upload/head/body; fresh 200; upload in order
 
 suite backend_six
     as service
@@ -1856,6 +1897,7 @@ aside testdata/selfhost/backend_ssd.t4 a build of the measuring program backend_
 aside testdata/selfhost/backend_pairs.t4 reads the logs of backend_builds
 aside testdata/selfhost/backend_matrix.t4 measures two compiler builds
 aside testdata/selfhost/backend_contention.t4 keeps one core busy for a measurement
+aside testdata/selfhost/register_checker.t4 the compiler with a proof, which register_proof runs
 aside testdata/selfhost/native_closure.t4 prints the modules that one build loads
 aside testdata/selfhost/native_bootstrap.t4 checks a trial tool against a retained compiler
 aside testdata/selfhost/backend_cases/replay_test.t4 backend_consumer runs it

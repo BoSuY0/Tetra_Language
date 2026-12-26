@@ -1,0 +1,349 @@
+// The operands that wait during the second walk. Constants, addresses and variables wait as what
+// they are. A node makes a value only when something needs it in a register.
+module codegen.x64_select
+
+const FORM: Int = 0
+// It is on the machine stack.
+const PILED: Int = 1
+// The number of its low and its high half.
+const FIXED: Int = 2
+// A value, or one of which only the lower half counts.
+const HELD: Int = 3
+const SHORT: Int = 4
+// The sum of a base, a scaled index and an offset, and one of which only the lower half counts.
+const PLACE: Int = 5
+const SUM: Int = 6
+
+const LOW: Int = 1
+const HIGH: Int = 2
+// The value or the base.
+const WHOLE: Int = 1
+const PART: Int = 2
+const TIMES: Int = 3
+const PLUS: Int = 4
+// The value is the same as that of its lower half with its sign.
+const FITS: Int = 5
+const OPERAND: Int = 8
+
+const SMALLEST: Int = -2147483648
+
+var operands: ptr
+// The first node of the block.
+var block_start: Int
+// The instruction that makes the nodes.
+var here: Int
+
+func operand(p: Int, name: Int) -> Int:
+    return get(operands, p * OPERAND + name)
+
+func fit(p: Int, name: Int, value: Int) -> Int:
+    return set(operands, p * OPERAND + name, value)
+
+func push_form(form: Int, a: Int, b: Int, c: Int, d: Int, fits: Int) -> Int
+uses io:
+    if (depth + 4) * OPERAND >= get(operands, -1):
+        operands = grown(operands, (depth + 4) * OPERAND)
+    let one = row(operands, depth * OPERAND)
+    fill(one, FORM, form)
+    fill(one, 1, a)
+    fill(one, 2, b)
+    fill(one, 3, c)
+    fill(one, 4, d)
+    fill(one, FITS, fits)
+    depth += 1
+    return depth - 1
+
+func push_fixed(low: Int, high: Int) -> Int
+uses io:
+    var fits = 0
+    if high == low >> 31:
+        fits = 1
+    return push_form(FIXED, low, high, 0, 0, fits)
+
+func push_held(v: Int, fits: Bool) -> Int
+uses io:
+    if fits:
+        return push_form(HELD, v, 0, 0, 0, 1)
+    return push_form(HELD, v, 0, 0, 0, 0)
+
+func push_short(v: Int) -> Int
+uses io:
+    return push_form(SHORT, v, 0, 0, 0, 0)
+
+func push_place(base0: Int, index: Int, scale: Int, offset: Int) -> Int
+uses io:
+    if base0 == STATIC && index != 0:
+        // A static address counts from the instruction. No index fits beside that.
+        let v = make(ADDRESS, 0, STATIC, 0, 0, offset)
+        return push_form(PLACE, v, index, scale, 0, 0)
+    return push_form(PLACE, base0, index, scale, offset, 0)
+
+func push_sum(base0: Int, index: Int, scale: Int, offset: Int) -> Int
+uses io:
+    return push_form(SUM, base0, index, scale, offset, 0)
+
+// Its upper half does not exist yet.
+func pending(p: Int) -> Bool:
+    return operand(p, FORM) == SHORT || operand(p, FORM) == SUM
+
+func fixed(p: Int) -> Bool:
+    return operand(p, FORM) == FIXED && operand(p, FITS) != 0
+
+func fits(p: Int) -> Bool:
+    return pending(p) || operand(p, FITS) != 0
+
+func emit(code: Int, result: Int, left: Int, base0: Int, index: Int, kind: Int, value: Int) -> Int
+uses io:
+    if ready_count != 0 && writes[code]:
+        spoil(code, base0, index, value)
+    let one = machine.add()
+    fill(one, machine.CODE, code)
+    fill(one, machine.RESULT, result)
+    fill(one, machine.LEFT, left)
+    fill(one, machine.BASE, base0)
+    fill(one, machine.INDEX, index)
+    fill(one, machine.KIND, kind)
+    fill(one, machine.VALUE, value)
+    fill(one, machine.SITE, here)
+    return machine.count() - 1
+
+// A node with a result of its own.
+func make(code: Int, left: Int, base0: Int, index: Int, kind: Int, value: Int) -> Int
+uses io:
+    let v = machine.value()
+    emit(code, v, left, base0, index, kind, value)
+    return v
+
+// The last node made this operand, and nothing else knows its value.
+func newest(p: Int, code: Int) -> Bool:
+    let last = machine.count() - 1
+    if last < block_start || last <= known_until || machine.node(last, machine.CODE) != code:
+        return false
+    let form = operand(p, FORM)
+    let v = operand(p, WHOLE)
+    return (form == HELD || form == SHORT) && !machine.common(v) &&
+        machine.node(last, machine.RESULT) == v
+
+// The operand as a node result in `to`, or in a new value if that is zero. Nothing here changes
+// the flags. A short one gets its upper half.
+func settle_in(p: Int, to: Int) -> Int
+uses io:
+    let form = operand(p, FORM)
+    if to == 0:
+        if form == HELD:
+            return operand(p, WHOLE)
+        return settle_in(p, machine.value())
+    if form == SUM:
+        low(p)
+        return settle_in(p, to)
+    let v = operand(p, WHOLE)
+    if form == HELD:
+        if v == to:
+            return to
+        let last = machine.count() - 1
+        if last >= block_start && last > known_until && !machine.common(v) &&
+           machine.node(last, machine.RESULT) == v && machine.rule(last) & machine.GIVES != 0:
+            // The node can write the variable itself.
+            machine.change(last, machine.RESULT, to)
+            return rename_place(v, to)
+        emit(MOVE, to, v, 0, 0, 0, 0)
+    else if form == SHORT:
+        emit(SIGN, to, v, 0, 0, SIGNED_WORD, 0)
+    else if form == FIXED:
+        emit(CONSTANT, to, 0, 0, 0, operand(p, HIGH), operand(p, LOW))
+    else if form == PILED:
+        emit(POP, to, 0, 0, 0, 0, 0)
+    else:
+        emit(ADDRESS, to, 0, v, operand(p, PART), operand(p, TIMES) * SCALE, operand(p, PLUS))
+    return to
+
+// A value with all 64 bits of the operand.
+func full(p: Int) -> Int
+uses io:
+    let v = settle_in(p, 0)
+    if operand(p, FORM) != HELD:
+        if operand(p, FORM) == SHORT:
+            fit(p, FITS, 1)
+        fit(p, FORM, HELD)
+        fit(p, WHOLE, v)
+    return v
+
+// A value whose lower half is that of the operand.
+func low(p: Int) -> Int
+uses io:
+    if operand(p, FORM) == SUM:
+        shorten(p, add_up(p))
+    if operand(p, FORM) == SHORT:
+        return operand(p, WHOLE)
+    return full(p)
+
+func shorten(p: Int, v: Int) -> Int:
+    fit(p, FORM, SHORT)
+    return fit(p, WHOLE, v)
+
+// The lower half of a sum without a change of the flags.
+func add_quietly(p: Int) -> Int
+uses io:
+    let kind = operand(p, TIMES) * SCALE + WORD
+    return make(ADDRESS, 0, operand(p, WHOLE), operand(p, PART), kind, operand(p, PLUS))
+
+// The same with the shortest instruction for it.
+func add_up(p: Int) -> Int
+uses io:
+    let base0 = operand(p, WHOLE)
+    let index = operand(p, PART)
+    let scale = operand(p, TIMES)
+    let offset = operand(p, PLUS)
+    if index == 0:
+        if offset == 0:
+            return base0
+        return make(WITH_CONSTANT, base0, 0, 0, ADD, offset)
+    if offset == 0 && base0 == NOTHING:
+        return make(SHIFT_BY, index, 0, 0, SHIFT_LEFT, scale)
+    if offset == 0 && scale == 0:
+        return make(COMMUTATIVE, base0, index, 0, ADD, 0)
+    return add_quietly(p)
+
+// The operand becomes a sum. One that has an index becomes a value first if `simple` is set.
+func to_sum(p: Int, simple: Bool) -> Int
+uses io:
+    if operand(p, FORM) != SUM || simple && operand(p, PART) != 0:
+        let v = low(p)
+        fit(p, FORM, SUM)
+        fit(p, WHOLE, v)
+        fit(p, PART, 0)
+        fit(p, TIMES, 0)
+        fit(p, PLUS, 0)
+    return p
+
+// The lower halves of two operands as one sum, which waits.
+func join_sums(left: Int, right: Int) -> Int
+uses io:
+    to_sum(right, operand(right, PART) != 0 && operand(right, WHOLE) != NOTHING)
+    to_sum(left, operand(left, PART) != 0 &&
+           (operand(left, WHOLE) != NOTHING || operand(right, PART) != 0))
+    let offset = operand(left, PLUS) + operand(right, PLUS)
+    let one = operand(left, WHOLE)
+    let other = operand(right, WHOLE)
+    depth = left
+    if one == NOTHING:
+        return push_sum(other, operand(left, PART), operand(left, TIMES), offset)
+    if other == NOTHING:
+        return push_sum(one, operand(right, PART), operand(right, TIMES), offset)
+    return push_sum(one, other, 0, offset)
+
+// The operand becomes a base, an index and an offset. A value is its own base.
+func locate(p: Int) -> Int
+uses io:
+    if operand(p, FORM) != PLACE:
+        let v = full(p)
+        fit(p, FORM, PLACE)
+        fit(p, WHOLE, v)
+        fit(p, PART, 0)
+        fit(p, TIMES, 0)
+        fit(p, PLUS, 0)
+    return p
+
+// A node that works with memory at an operand and an offset. The bases of an operand can be used
+// more than once.
+func at_place(code: Int, result: Int, left: Int, p: Int, offset: Int, kind: Int) -> Int
+uses io:
+    locate(p)
+    let plus = operand(p, PLUS)
+    if offset > 0 && plus > 2147483647 - offset || offset < 0 && plus < SMALLEST - offset:
+        fit(p, FORM, PLACE)
+        full(p)
+        locate(p)
+    return emit(code, result, left, operand(p, WHOLE), operand(p, PART),
+                operand(p, TIMES) * SCALE + kind, operand(p, PLUS) + offset)
+
+func load_place(p: Int, offset: Int, kind: Int, place: Int) -> Int
+uses io:
+    let v = machine.value()
+    at_place(LOAD, v, 0, p, offset, kind)
+    return known_value(v, place)
+
+// The last node read this operand from memory, and another node can do that itself. Take the
+// node back and return the kind of its read, or zero.
+func fold_read(p: Int, wide: Bool, narrow: Bool) -> Int:
+    if operand(p, FORM) != HELD || !newest(p, LOAD):
+        return 0
+    let one = machine.fields(machine.count() - 1)
+    let kind = of(one, machine.KIND) & 7
+    if kind == LONG && wide || (kind == WORD || kind == SIGNED_WORD) && narrow:
+        folded_base = of(one, machine.BASE)
+        folded_index = of(one, machine.INDEX)
+        folded_kind = of(one, machine.KIND)
+        folded_offset = of(one, machine.VALUE)
+        machine.drop()
+        return kind
+    return 0
+
+var folded_base: Int
+var folded_index: Int
+var folded_kind: Int
+var folded_offset: Int
+
+func with_folded(code: Int, result: Int, left: Int, more: Int) -> Int
+uses io:
+    return emit(code, result, left, folded_base, folded_index, folded_kind + more, folded_offset)
+
+// A variable gets a new value soon. Operands that still wait for the old one get a copy.
+func disturb(v: Int) -> Int
+uses io:
+    if ready_count != 0:
+        lose_places(v)
+    for p in 0..<depth:
+        let form = operand(p, FORM)
+        let index = form >= PLACE && operand(p, PART) == v
+        if form >= HELD && (operand(p, WHOLE) == v || index):
+            // Each operand is the only one that knows its value.
+            let copy = make(MOVE, v, 0, 0, 0, 0)
+            if operand(p, WHOLE) == v:
+                fit(p, WHOLE, copy)
+            if index:
+                fit(p, PART, copy)
+    return v
+
+func assign(v: Int, p: Int) -> Int
+uses io:
+    disturb(v)
+    return settle_in(p, v)
+
+// Put the new operand on the machine stack, where somebody takes it from.
+func deliver() -> Int
+uses io:
+    let p = depth - 1
+    if operand(p, FORM) == PILED:
+        return p
+    pile(p)
+    return fit(p, FORM, PILED)
+
+func pile(p: Int) -> Int
+uses io:
+    if fixed(p):
+        return emit(PUSH_CONSTANT, 0, 0, 0, 0, 0, operand(p, LOW))
+    if fold_read(p, true, false) != 0:
+        return with_folded(PUSH_MEMORY, 0, 0, 0)
+    return emit(PUSH, 0, full(p), 0, 0, 0, 0)
+
+// The operands from `first` on leave without a use. Return how many of them were on the stack.
+func forget(first: Int) -> Int
+uses io:
+    var piled = 0
+    while depth > first:
+        depth -= 1
+        if operand(depth, FORM) == PILED:
+            piled += 1
+    if piled > 0:
+        emit(DROP, 0, 0, 0, 0, 0, piled)
+    return piled
+
+// An operand that a node takes from the machine stack has to be there no longer.
+func lift(p: Int) -> Int
+uses io:
+    if operand(p, FORM) == PILED:
+        full(p)
+        // The value can have any range.
+        fit(p, FITS, 0)
+    return p

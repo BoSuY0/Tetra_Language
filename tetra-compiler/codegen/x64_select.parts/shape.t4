@@ -1,0 +1,761 @@
+// The first walk: the blocks of a function, the private words of its frame, and the operands
+// that somebody takes from the machine stack.
+module codegen.x64_select
+
+// A run of instructions with one way in and one end. It becomes a block if anything reaches it.
+const BEGIN: Int = 0
+const LIMIT: Int = 1
+// How it ends: it goes on, it returns, or a value decides.
+const TURN: Int = 2
+const GOES: Int = 3
+const RETURNS: Int = 4
+const IF_FALSE: Int = 5
+const IF_TRUE: Int = 6
+// It ends with a call of the function to itself.
+const REPEATS: Int = 7
+// The run behind a decision, or the only way, and the other one if the test succeeds. A way out
+// of the function leads to the run behind the last one.
+const TO: Int = 3
+const TAKEN: Int = 4
+// The last instruction, if it only names a way.
+const TAIL: Int = 5
+// The operands that wait at the start: how many, and their classes.
+const HEIGHT: Int = 6
+const LIST: Int = 7
+const NUMBER: Int = 8
+const NO_WAY: Int = -1
+// A way into the middle of a run, which only code that nothing reaches can have.
+const NOWHERE: Int = -2
+// How many ways lead to it, the first run with one of them, and the last run that leads back to it
+// or -1.
+const COMES: Int = 9
+const EARLIEST: Int = 10
+const LATCH: Int = 11
+const RUN: Int = 12
+
+// A class holds the operands that meet at the same place of the operand stack.
+const PARENT: Int = 0
+const TRAITS: Int = 1
+const VALUE: Int = 2
+const CLASS: Int = 3
+const PUSHED: Int = 1
+const CROSSES: Int = 2
+
+// A word of the frame: a place of its own, used, and named in another way than by its value.
+const SINGLE: Int = 1
+const USED: Int = 2
+const OPEN: Int = 4
+
+var runs: ptr
+var run_of: ptr
+var run_count: Int
+var classes: ptr
+var class_count: Int
+// Of each instruction: two times the class of its result, and one more for stack code. Most
+// results never meet others and have no class.
+var makers: ptr
+var lists: ptr
+var list_count: Int
+// The class of each operand, or minus the instruction that made one without a class.
+var waiting: ptr
+var depth: Int
+var cells: ptr
+var numbers: ptr
+var touched: ptr
+var touched_count: Int
+var round: Int
+var head: Int
+var tail: Int
+var caller: Int
+var frame_words: Int
+// One more than the arguments have.
+var argument_words: Int
+var commons: Int
+// The operation that keeps a function on its stack code.
+var obstacle: Int
+// What this stage does with each operation. All others keep their stack code.
+const NODES: Int = 1
+const PERHAPS: Int = 2
+var ways: [256]u8
+// It names a word of the frame, or operands behind its own ones.
+const FRAMED: Int = 1
+const STRANGE: Int = 2
+// Nothing goes on behind it.
+const ENDS: Int = 4
+var habits: [256]u8
+// Operations that become nodes and only take operands and leave at most one: how many they take,
+// GIVES, whether they name a variable, and whether `stacked` can keep their stack code. Zero means
+// that `pass_over` has to look closer.
+const TAKES: Int = 3
+const GIVES: Int = 4
+const NAMES: Int = 8
+const DOUBTFUL: Int = 16
+const PLAIN: Int = 32
+var plains: [256]u8
+
+func run(r: Int, name: Int) -> Int:
+    return get(runs, r * RUN + name)
+
+func note(r: Int, name: Int, value: Int) -> Int:
+    return set(runs, r * RUN + name, value)
+
+// The next instruction that is not a hole.
+func skip(i: Int) -> Int:
+    var at = i
+    while at < tail && ir.op(at) == 0:
+        at += 1
+    return at
+
+// The run that starts here.
+func run_at(to: Int) -> Int:
+    let r = get(run_of, to - head)
+    if r < 0 || r >= run_count || run(r, BEGIN) != to:
+        return NOWHERE
+    return r
+
+// Where a way really ends. Jumps lead further, and a constant decides the test behind it.
+func follow(to: Int) -> Int:
+    var at = to
+    for _ in 0..<16:
+        let i = skip(at)
+        if i >= tail:
+            return run_count
+        let tag = ir.op(i)
+        if tag == ir.JUMP:
+            at = ir.arg(i)
+        else if tag == ir.IMM:
+            var check = i + 1
+            if check < tail && ir.op(check) == ir.JUMP:
+                check = ir.arg(check)
+            check = test_at(check)
+            if check < 0:
+                break
+            if (ir.arg(i) != 0) == succeeds(check):
+                at = ir.arg(check)
+            else:
+                at = check + 1
+        else:
+            break
+    return run_at(at)
+
+func tests(tag: Int) -> Bool:
+    return tag == ir.FALSE || tag == ir.TRUE
+
+// The test that stands here, perhaps behind changes of its truth value, or a negative number.
+var changes: Bool
+
+func test_at(to: Int) -> Int:
+    changes = false
+    var at = skip(to)
+    while at < tail:
+        let tag = ir.op(at)
+        if tests(tag):
+            return at
+        if tag != ir.NOT:
+            break
+        changes = !changes
+        at = skip(at + 1)
+    return -1
+
+// The truth value that jumps from the test that `test_at` has found.
+func succeeds(check: Int) -> Bool:
+    return (ir.op(check) == ir.TRUE) != changes
+
+// The end of a run that goes to this instruction. If a test stands there, the run can make it.
+func lead(r: *mut Int, to: Int) -> Int:
+    let check = test_at(to)
+    if check >= 0:
+        return decide(r, check)
+    fill(r, TURN, GOES)
+    fill(r, TO, follow(to))
+    return fill(r, TAKEN, NO_WAY)
+
+func decide(r: *mut Int, check: Int) -> Int:
+    var turn = IF_FALSE
+    if succeeds(check):
+        turn = IF_TRUE
+    fill(r, TURN, turn)
+    fill(r, TO, follow(check + 1))
+    return fill(r, TAKEN, follow(ir.arg(check)))
+
+func habit_of(tag: Int) -> Int:
+    return habits[tag] as Int
+
+func find_runs() -> Int
+uses io:
+    runs = fitted(runs, (tail - head + 1) * RUN)
+    run_of = fitted(run_of, tail - head + 1)
+    run_count = 0
+    var at = row(runs, 0)
+    var starts = true
+    for i in (head + 1)..<tail:
+        if starts || stack.targeted(i):
+            if run_count > 0:
+                fill(beside(at, -RUN), LIMIT, i)
+            fill(at, BEGIN, i)
+            fill(at, NUMBER, 0)
+            fill(at, COMES, 0)
+            fill(at, HEIGHT, -1)
+            fill(at, LATCH, -1)
+            set(run_of, i - head, run_count)
+            run_count += 1
+            at = beside(at, RUN)
+        starts = habit_of(ir.op(i)) & ENDS != 0
+    fill(beside(at, -RUN), LIMIT, tail)
+    at = row(runs, 0)
+    for r in 0..<run_count:
+        var last = of(at, LIMIT) - 1
+        while last > of(at, BEGIN) && ir.op(last) == 0:
+            last -= 1
+        let tag = ir.op(last)
+        fill(at, TAIL, last)
+        if tag == ir.RET:
+            fill(at, TURN, RETURNS)
+            fill(at, TO, NO_WAY)
+            fill(at, TAKEN, NO_WAY)
+        else if tag == ir.JUMP:
+            lead(at, ir.arg(last))
+        else if tests(tag):
+            let check = last
+            changes = false
+            while last > of(at, BEGIN) && ir.op(last - 1) == ir.NOT:
+                changes = !changes
+                last -= 1
+            fill(at, TAIL, last)
+            decide(at, check)
+        else:
+            fill(at, TAIL, last + 1)
+            lead(at, of(at, LIMIT))
+        at = beside(at, RUN)
+    return run_count
+
+// Another run that something reaches. Return whether it stands in front.
+func reach(r: Int, from: Int) -> Bool
+uses io:
+    if r == NO_WAY || r == run_count:
+        return false
+    if r == NOWHERE:
+        return errors.fail("a way leads into the middle of a block") != 0
+    if run(r, NUMBER) != 0:
+        return false
+    note(r, NUMBER, FOUND)
+    if r < again:
+        again = r
+    return r <= from
+
+func count_way(next: Int, r: Int) -> Int:
+    if next < 0 || next == run_count:
+        return 0
+    if run(next, COMES) == 0:
+        note(next, EARLIEST, r)
+    note(next, COMES, run(next, COMES) + 1)
+    backwards = backwards || next <= r
+    return 1
+
+func count_ways(r: Int) -> Int:
+    return count_way(run(r, TO), r) + count_way(run(r, TAKEN), r)
+
+// The first run that somebody has to follow, and the marks of both kinds.
+var again: Int
+// Some way leads back.
+var backwards: Bool
+const FOUND: Int = 1
+const FOLLOWED: Int = 2
+
+// Number the runs that something reaches. Zero is the entry.
+func number_runs() -> Int
+uses io:
+    note(0, NUMBER, FOUND)
+    again = 0
+    backwards = false
+    while again < run_count:
+        let first = again
+        again = run_count
+        for r in first..<run_count:
+            if run(r, NUMBER) == FOUND:
+                note(r, NUMBER, FOLLOWED)
+                reach(run(r, TO), r)
+                reach(run(r, TAKEN), r)
+    var n = 0
+    for r in 0..<run_count:
+        if run(r, NUMBER) != 0:
+            n += 1
+            note(r, NUMBER, n)
+            count_ways(r)
+    return n
+
+func class_of(k: Int) -> Int:
+    var at = k
+    while get(classes, at * CLASS) != at:
+        at = get(classes, at * CLASS)
+    return at
+
+func trait(k: Int, wanted: Int) -> Bool:
+    return get(classes, class_of(k) * CLASS + TRAITS) & wanted != 0
+
+func mark(k: Int, trait0: Int) -> Int:
+    let at = class_of(k) * CLASS + TRAITS
+    return set(classes, at, get(classes, at) | trait0)
+
+func new_class(traits: Int) -> Int:
+    class_count += 1
+    let at = row(classes, class_count * CLASS)
+    fill(at, PARENT, class_count)
+    fill(at, TRAITS, traits)
+    fill(at, VALUE, 0)
+    return class_count
+
+// The class of an operand that waits.
+func class_at(p: Int) -> Int:
+    let k = get(waiting, p)
+    if k > 0:
+        return class_of(k)
+    let one = new_class(0)
+    set(makers, -k, one * 2 + (get(makers, -k) & 1))
+    return set(waiting, p, one)
+
+// The operands that wait here meet those that wait at the start of another run.
+func meet(r: Int) -> Bool
+uses io:
+    if r < 0 || r == run_count:
+        return true
+    if run(r, HEIGHT) < 0:
+        note(r, HEIGHT, depth)
+        note(r, LIST, list_count)
+        if list_count + depth >= get(lists, -1):
+            lists = grown(lists, list_count + depth)
+        for p in 0..<depth:
+            let k = class_at(p)
+            mark(k, CROSSES)
+            set(lists, list_count, k)
+            list_count += 1
+        return true
+    if run(r, HEIGHT) != depth:
+        return false
+    for p in 0..<depth:
+        let one = class_at(p)
+        let other = class_of(get(lists, run(r, LIST) + p))
+        mark(one, CROSSES)
+        if one != other:
+            mark(one, get(classes, other * CLASS + TRAITS))
+            set(classes, other * CLASS, one)
+    return true
+
+// The number of a word of the frame: the variables first, then rbp of the caller, the address of
+// the return and the arguments.
+func word_of(offset: Int) -> Int:
+    if offset < 0:
+        return -offset >> 3
+    return frame_words + (offset >> 3) + 1
+
+func offset_of(word: Int) -> Int:
+    if word <= frame_words:
+        return -word * 8
+    return (word - frame_words - 1) * 8
+
+// The numbers of the words end behind the arguments and the environment of a closure, which
+// always stays in the frame.
+func count_words() -> Int:
+    return frame_words + argument_words + 3
+
+func close_arguments(state: Int) -> Int:
+    for word in word_of(16)..<word_of(argument_words * 8 + 8):
+        close(word, state)
+    return state
+
+func cell(word: Int) -> Int:
+    let state = get(cells, word)
+    if state >> 3 != round:
+        return 0
+    return state & 7
+
+func close(word: Int, state: Int) -> Int:
+    return set(cells, word, round << 3 | cell(word) | state)
+
+// Every place of the frame has a size. Only a place of one word can be a variable, and copies of
+// other functions can use the same bytes for a larger one.
+func find_places(id: Int) -> Int
+uses io:
+    round += 1
+    if round == 1 << 28:
+        return errors.fail("too many functions")
+    frame_words = ir.arg(head) >> 3
+    argument_words = sym.parameter_base(id)
+    let size = count_words()
+    cells = fitted(cells, size)
+    numbers = fitted(numbers, size)
+    touched_count = 0
+    if host.memory_holders():
+        return 0
+    var at = sym.newest_place(id)
+    while at != 0:
+        let first = word_of(sym.place_start(at))
+        var bytes = sym.place_size(at)
+        if bytes == 8:
+            close(first, SINGLE)
+        else:
+            // A negative size means bytes that belong to nobody.
+            if bytes < 0:
+                bytes = -bytes
+            for word in (first - (bytes >> 3) + 1)..<(first + 1):
+                close(word, OPEN)
+        at = sym.earlier_place(at)
+    close_arguments(SINGLE)
+    // ENTER clears the words of the headers.
+    var header = sym.first_header(id)
+    while header != 0:
+        close(word_of(sym.header_offset(header)), OPEN)
+        header = sym.next_header(header)
+    return size
+
+func use(offset: Int) -> Int:
+    let word = word_of(offset)
+    if cell(word) & USED == 0:
+        close(word, USED)
+        set(touched, touched_count, word)
+        touched_count += 1
+    return word
+
+// The variable of a word, or zero if the word stays in the frame.
+func variable(offset: Int) -> Int:
+    let word = word_of(offset)
+    if cell(word) != SINGLE | USED:
+        return 0
+    return get(numbers, word)
+
+func learn_ways() -> Int:
+    if ways[ir.IMM] != 0u8:
+        return 0
+    let nodes = [ir.IMM, ir.WIDE, ir.TEXT, ir.LOCAL, ir.SAVE, ir.GLOBAL, ir.STORE, ir.ARRAY,
+        ir.TABLE, ir.ROW_BASE, ir.INC, ir.POP, ir.INDEX, ir.PUT, ir.LENGTH, ir.DEREF, ir.DATA,
+        ir.FIELD, ir.REF, ir.OFFSET, ir.TAG, ir.EQUAL_TAG, ir.NOT, ir.LESS, ir.COMPLEMENT,
+        ir.WRITE, ir.SETFIELD, ir.RECORD, ir.JUMP, ir.FALSE, ir.TRUE, ir.RET]
+    for i in 0..<nodes.len:
+        ways[nodes[i]] = NODES as u8
+    let some = [ir.BINARY, ir.NEG, ir.CAST, ir.READPTR, ir.WRITEPTR,
+        ir.FUNCTION, ir.COPY, ir.REAL, ir.SWAP, ir.ROTATE, ir.LOAD_FIELD, ir.LOAD_ELEMENT,
+        ir.STORE_ELEMENT, ir.TAKE_ELEMENT]
+    for i in 0..<some.len:
+        ways[some[i]] = PERHAPS as u8
+    for tag in 0..<256:
+        var habit = 0
+        if ir.names_frame(tag) || ir.reads_arguments(tag):
+            habit = FRAMED
+        if ir.peeks(tag) || tag == ir.UNWIND || tag == 0 || tag == ir.BARRIER:
+            habit = habit | STRANGE
+        if ir.leaves(tag):
+            habit = habit | ENDS
+        habits[tag] = habit as u8
+        plains[tag] = plain_form(tag, habit) as u8
+    return 1
+
+func plain_form(tag: Int, habit: Int) -> Int:
+    let arity = ir.arity(tag)
+    if ways[tag] == 0u8 || arity < 0 || arity & 15 > TAKES || arity >> 4 > 1:
+        return 0
+    var form = PLAIN | arity & 15 | (arity >> 4) * GIVES
+    if ways[tag] == PERHAPS as u8:
+        form = form | DOUBTFUL
+    if tag == ir.LOCAL || tag == ir.SAVE || tag == ir.INC:
+        form = form | NAMES
+    else if habit != 0:
+        return 0
+    return form
+
+// The operation keeps its stack code. It takes its operands from the machine stack, leaves its
+// results there and destroys every register.
+func stacked(i: Int, tag: Int) -> Bool
+uses io:
+    let way = ways[tag] as Int
+    if way != PERHAPS:
+        return way == 0
+    let a = ir.arg(i)
+    let b = ir.aux(i)
+    if tag == ir.BINARY:
+        return b == sym.CHAR && !ir.compares(a)
+    if tag == ir.NEG:
+        return b == sym.CHAR
+    if tag == ir.CAST:
+        if sym.floating(a) || sym.floating(b):
+            return a != b && (!sym.floating(a) || b == 8)
+        return a == sym.CHAR && b != 4 && b != sym.CHAR
+    if tag == ir.READPTR || tag == ir.WRITEPTR:
+        return b == 2 || sym.record(a) || a == sym.CHAR
+    if tag == ir.FUNCTION:
+        return b != 0 && provider.active()
+    if tag == ir.COPY:
+        return b < 0
+    if ir.elements(tag):
+        // A box can need the heap, or a way around the read of one that does not exist.
+        return tag != ir.LOAD_FIELD && elements.boxed(i) &&
+            (tag != ir.LOAD_ELEMENT || elements.loose(b))
+    if tag == ir.REAL:
+        return a != ir.MAGNITUDE && a != ir.ROOT
+    if tag == ir.SWAP:
+        return a != 6 && a != 8
+    return a != 1 && a != 5 && a != 6 && a != 8
+
+// A pause of an arena belongs to the instruction behind it.
+func paused(i: Int) -> Bool:
+    return ir.op(i) == ir.BARRIER && ir.arg(i) == ir.ARENA_PAUSE
+
+func refuse(tag: Int) -> Bool:
+    obstacle = tag
+    return false
+
+func wait_for(k: Int) -> Int
+uses io:
+    if depth >= get(waiting, -1):
+        waiting = grown(waiting, depth)
+    set(waiting, depth, k)
+    depth += 1
+    return k
+
+// The words of the frame that an instruction names.
+func watch_frame(i: Int) -> Bool
+uses io:
+    let tag = ir.op(i)
+    let a = ir.arg(i)
+    if tag == ir.REF:
+        close(word_of(a), OPEN)
+    if ir.frame_block(i) != 0:
+        close(word_of(ir.frame_block(i)), OPEN)
+    if tag == ir.RET && a > 0:
+        close(word_of(16), OPEN)
+    if ir.reads_arguments(tag):
+        close_arguments(OPEN)
+    return true
+
+// The machine stack holds the operands from `first` on.
+func pile_up(first: Int) -> Int:
+    for p in first..<depth:
+        mark(class_at(p), PUSHED)
+    return first
+
+// An operation that looks behind its own operands, or that has none of its own.
+func strange(i: Int, tag: Int) -> Bool
+uses io:
+    if tag == 0:
+        return true
+    if tag == ir.UNWIND:
+        depth = 0
+        return true
+    pile_up(0)
+    let after = depth + stack.gives(i) - stack.takes(i)
+    if after < 0:
+        return refuse(tag)
+    while depth < after:
+        wait_for(new_class(PUSHED))
+    depth = after
+    return true
+
+// Follow the operands through one instruction. Return the last instruction that it covers, or a
+// negative number.
+func pass_over(i0: Int) -> Int
+uses io:
+    var i = i0
+    set(makers, i0 - head, 0)
+    var tag = ir.op(i)
+    var habit = habit_of(tag)
+    var on_stack = 0
+    if habit & STRANGE != 0 && paused(i):
+        i += 1
+        tag = ir.op(i)
+        habit = habit_of(tag)
+        on_stack = 1
+        if !ir.pausable(tag):
+            refuse(ir.BARRIER)
+            return -1
+    if habit & FRAMED != 0 && !watch_frame(i):
+        refuse(tag)
+        return -1
+    if habit & STRANGE != 0 && tag != ir.BARRIER:
+        set(makers, i - head, 0)
+        if !strange(i, tag):
+            return -1
+        return i
+    if on_stack != 0 || stacked(i, tag):
+        on_stack = 1
+    set(makers, i - head, on_stack)
+    let gives = stack.gives(i)
+    let first = depth - stack.takes(i)
+    if on_stack != 0:
+        pile_up(first)
+    depth = first
+    if gives == 1:
+        wait_for(head - i)
+    else if gives > 1:
+        for _ in 0..<gives:
+            wait_for(new_class(PUSHED))
+    return i
+
+func walk() -> Bool
+uses io:
+    // A run gives every instruction at most one class, and an entry its waiting operands.
+    makers = fitted(makers, tail - head + 1)
+    list_count = 0
+    class_count = 0
+    lists = fitted(lists, 4096)
+    waiting = fitted(waiting, 4096)
+    operands = fitted(operands, 4096)
+    for r in 0..<run_count:
+        if run(r, NUMBER) == 0:
+            continue
+        depth = 0
+        let begin = run(r, BEGIN)
+        if run(r, HEIGHT) < 0:
+            for _ in 0..<stack.height(begin):
+                wait_for(new_class(0))
+            meet(r)
+        else:
+            for p in 0..<run(r, HEIGHT):
+                wait_for(get(lists, run(r, LIST) + p))
+        if depth != stack.height(begin):
+            return refuse(ir.ENTER)
+        let end = run(r, TAIL)
+        if depth + end - begin >= get(waiting, -1):
+            waiting = grown(waiting, depth + end - begin)
+        var i = begin
+        var top = depth
+        while i < end:
+            let tag = ir.op(i)
+            let form = plains[tag] as Int
+            if form == 0 || form & DOUBTFUL != 0 && stacked(i, tag):
+                depth = top
+                i = pass_over(i)
+                if i < 0:
+                    return false
+                top = depth
+            else:
+                if form & NAMES != 0:
+                    if tag == ir.LOCAL && ir.aux(i) < 0:
+                        return refuse(tag)
+                    use(ir.arg(i))
+                set(makers, i - head, 0)
+                top -= form & TAKES
+                if form & GIVES != 0:
+                    set(waiting, top, head - i)
+                    top += 1
+            i += 1
+        depth = top
+        let turn = run(r, TURN)
+        if turn == RETURNS:
+            watch_frame(end)
+            continue
+        if turn == REPEATS:
+            continue
+        if turn != GOES:
+            depth -= 1
+        if !meet(run(r, TO)) || !meet(run(r, TAKEN)):
+            return refuse(ir.JUMP)
+    return true
+
+// Give numbers to all values that can be alive in more than one block.
+func number_values() -> Int:
+    commons = 0
+    for k in 0..<touched_count:
+        let word = get(touched, k)
+        if cell(word) == SINGLE | USED:
+            commons += 1
+            set(numbers, word, commons)
+    for n in 0..<list_count:
+        let k = class_of(get(lists, n))
+        if get(classes, k * CLASS + TRAITS) & PUSHED == 0 && get(classes, k * CLASS + VALUE) == 0:
+            commons += 1
+            set(classes, k * CLASS + VALUE, commons)
+    if region != 0:
+        commons += 1
+        region_mark = commons
+    return commons
+
+// Vector code in front of a loop works with the variables in the frame.
+func vector_loops() -> Bool
+uses io:
+    if host.debug() || host.no_sse():
+        return false
+    for r in 0..<run_count:
+        let first = run(r, BEGIN)
+        if ir.op(first) == ir.LOCAL && stack.targeted(first) && vector.match_loop(first) != 0:
+            return true
+        // Counted loops start with a jump over their step.
+        let last = run(r, LIMIT) - 1
+        if ir.op(last) == ir.JUMP && ir.arg(last) == last + 2 &&
+           (vector.match_loop(last) != 0 || updates.full_loop(last) != 0):
+            return true
+    return false
+
+// The last call of a function to itself can start it again. Return the RET behind the call.
+func repeats(call: Int) -> Int
+uses io:
+    let words = ir.aux(call)
+    if words != sym.size(caller) || words != stack.height(call) ||
+       sym.parameter_base(caller) != words + 1:
+        return 0
+    var end = call + 1
+    if sym.typ(caller) == 0 && end + 2 < tail && ir.op(end) == ir.POP &&
+       ir.op(end + 1) == ir.IMM && ir.arg(end + 1) == 0:
+        end += 2
+    if end >= tail || ir.op(end) != ir.RET || ir.arg(end) != 0:
+        return 0
+    for i in 0..<words:
+        let mode = sym.mode(caller, i)
+        let ty = sym.argtype(caller, i)
+        if mode != 0 && mode != 2:
+            return 0
+        if !lifetime.primitive(ty) && (mode != 2 || !sym.slice(ty) ||
+           ir.scalar_width(sym.item(ty)) == 0):
+            return 0
+    for i in (head + 1)..<tail:
+        if !ir.tailed(ir.op(i)):
+            return 0
+    return end
+
+func larger(a: Int, b: Int) -> Int:
+    if a > b:
+        return a
+    return b
+
+func find_repeats() -> Int
+uses io:
+    if host.debug() || region != 0 || region_paused || sym.kind(caller) != 3 ||
+       sym.first_header(caller) != 0 || !lifetime.primitive(sym.typ(caller)):
+        return 0
+    var n = 0
+    for r in 0..<run_count:
+        if run(r, TURN) > RETURNS:
+            // A value decides behind the last instruction.
+            continue
+        var i = run(r, LIMIT) - 1
+        // Behind the call stand at most the constant that replaces its result, and RET.
+        let first = larger(run(r, BEGIN), i - 3)
+        while i > first && ir.op(i) != ir.CALL:
+            i -= 1
+        if ir.op(i) == ir.CALL && ir.arg(i) == caller && repeats(i) != 0:
+            note(r, TURN, REPEATS)
+            note(r, TAIL, i)
+            note(r, TO, 0)
+            note(r, TAKEN, NO_WAY)
+            n += 1
+    return n
+
+// Find out whether this stage can do the whole function, and what its nodes need to know.
+func shape(entry: Int, stop: Int) -> Bool
+uses io:
+    learn_ways()
+    head = entry
+    tail = stop
+    caller = ir.aux(entry)
+    obstacle = 0
+    classes = fitted(classes, (tail - head + 2) * CLASS * 2)
+    touched = fitted(touched, tail - head + 1)
+    find_places(caller)
+    find_runs()
+    find_repeats()
+    number_runs()
+    if backwards && vector_loops():
+        return refuse(ir.LOCAL)
+    if !walk():
+        return false
+    number_values()
+    find_loop_words()
+    return true

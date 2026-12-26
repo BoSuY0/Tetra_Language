@@ -1,0 +1,78 @@
+// The places that the frame of a function gets with its copies. A target that keeps words of the
+// frame in registers has to know which bytes are a word of their own in every copy.
+module opt.inline
+
+// The list of the function that is being written, and the places that were there before.
+var list: Int
+var older: Int
+// Of each word of the frame: the last place that starts there.
+var noted: ptr
+
+func carries() -> Bool:
+    return host.target_id() == 1
+
+func begin_places(id: Int) -> Int
+uses io:
+    if !carries():
+        return 0
+    list = sym.newest_place(id)
+    older = sym.places_count()
+    return list
+
+// Most copies in one function use the same bytes in the same way.
+func carry(offset: Int, bytes: Int) -> Int
+uses io:
+    if !carries():
+        return 0
+    let word = -offset >> 3
+    if word >= get(noted, -1):
+        noted = column.grown(noted, word)
+    let same = get(noted, word)
+    if same > older && same <= sym.places_count() && sym.place_size(same) == bytes &&
+       sym.place_start(same) == offset:
+        return list
+    list = sym.add_place(offset, bytes, list)
+    set(noted, word, list)
+    return list
+
+func carry_places(template: Int) -> Int
+uses io:
+    if !carries():
+        return 0
+    var at = row(template, PLACES)
+    while at != 0:
+        carry(sym.place_start(at) - shift, sym.place_size(at))
+        at = sym.earlier_place(at)
+    return list
+
+// Bytes of a template that belong to no known place can be anything. Then no copy may rely on
+// its places, and one with a negative size covers all of them.
+func complete_places(frame: Int) -> Int
+uses io:
+    if !carries() || frame == 0:
+        return 0
+    let covered = column.reserve(frame >> 3)
+    var words0 = 0
+    var at = list
+    while at != 0:
+        let start = sym.place_start(at)
+        var size = sym.place_size(at)
+        if size < 0:
+            size = -size
+        if start < 0:
+            for k in 0..<(size >> 3):
+                let word = (-start >> 3) - 1 - k
+                if get(covered, word) == 0:
+                    set(covered, word, 1)
+                    words0 += 1
+        at = sym.earlier_place(at)
+    column.release(covered)
+    if words0 * 8 != frame:
+        list = sym.add_place(-frame, -frame, list)
+    return list
+
+func keep_places(id: Int) -> Int
+uses io:
+    if !carries():
+        return 0
+    return sym.own_places(id, list)

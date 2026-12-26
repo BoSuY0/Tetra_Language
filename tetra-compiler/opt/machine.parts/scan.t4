@@ -1,0 +1,365 @@
+// The linear scan. It visits the spans in the order of their starts and gives each one a register
+// or its home. A span that cannot keep its register until its end is split.
+module opt.machine
+
+const FOREVER: Int = 1073741824
+
+// The span that has each register now, its end, and the first end of them all.
+var holders: [16]Int
+var held_until: [16]Int
+var busy: Int
+var soonest: Int
+// The first barrier and the first taker that can still matter. The numbers of both tables end
+// before `barrier_count` and `taker_count`.
+var barrier_at: Int
+var taker_at: Int
+// The place where a value waits, and the end of the last one there.
+var room_ends: ptr
+// The last value that waited in its home, which knows the one before.
+var spilled: Int
+
+func barrier(k: Int) -> Int:
+    if k >= barrier_count:
+        return FOREVER
+    return get(barriers, k) * 4
+
+func expire(at: Int) -> Int:
+    soonest = FOREVER
+    var rest = busy
+    while rest != 0:
+        let r = lowest(rest)
+        rest = rest & (rest - 1)
+        let end = held_until[r]
+        if end <= at:
+            holders[r] = 0
+            busy = busy & ~(1 << r)
+        else if end < soonest:
+            soonest = end
+    return busy
+
+func hold(s: Int, r: Int) -> Int:
+    let one = row(spans, s * SPAN)
+    let end = of(one, END)
+    fill(one, PLACE, r)
+    learn(of(one, OWNER), LATEST, r)
+    holders[r] = s
+    held_until[r] = end
+    busy = busy | 1 << r
+    if end < soonest:
+        soonest = end
+    return r
+
+func read_at(r: Int) -> Int:
+    return get(reads, r) >> 1
+
+// The first read of a span from this position on. The earlier ones do not matter any more, and
+// the ones behind its end belong to a later span.
+func upcoming(s: Int, at: Int) -> Int:
+    let one = row(spans, s * SPAN)
+    var r = of(one, READS)
+    if r == 0:
+        return 0
+    while r != 0 && read_at(r) < at:
+        r = get(reads, r + 1)
+    fill(one, READS, r)
+    if r != 0 && read_at(r) >= of(one, END):
+        return 0
+    return r
+
+func at_border(at: Int) -> Bool:
+    let n = at >> 2
+    return at & 3 == 0 && part(spot(n, INSIDE), FROM) == n
+
+// Take the end of a span off. The new span waits for the scan. The code in front of the node moves
+// the value, or the ways into the block if it starts here and `inside` is not set.
+func cut(s: Int, at: Int, inside: Bool) -> Int
+uses io:
+    let v = span(s, OWNER)
+    let next = span(s, FOLLOWER)
+    let rest = begin_span(v, at, span(s, END))
+    // It stands behind the first part and not at the head of the list.
+    learn(v, FIRST, span(rest, FOLLOWER))
+    fix(rest, FOLLOWER, next)
+    fix(s, FOLLOWER, rest)
+    fix(s, END, at)
+    var r = span(s, READS)
+    while r != 0 && read_at(r) < at:
+        r = get(reads, r + 1)
+    fix(rest, READS, r)
+    let b = spot(at >> 2, INSIDE)
+    if !inside && at == part(b, FROM) * 4:
+        assign(b, ENTRY, 0)
+    else:
+        var other = spot(at >> 2, SPLITS)
+        if other == 0:
+            other = -1
+        fix(rest, NEAR, other)
+        mark(at >> 2, SPLITS, rest)
+    return rest
+
+// The home of a value that has no word of the frame. Values that follow each other share one.
+func lodge(v: Int) -> Int
+uses io:
+    if known(v, HOME) != 0:
+        return known(v, HOME)
+    let first = known(v, FIRST)
+    var last = first
+    while span(last, FOLLOWER) != 0:
+        last = span(last, FOLLOWER)
+    var k = 0
+    while k < extra && get(room_ends, k) > span(first, START):
+        k += 1
+    if k == extra:
+        if k >= get(room_ends, -1):
+            room_ends = grown(room_ends, k)
+        extra += 1
+    set(room_ends, k, span(last, END))
+    return learn(v, HOME, -(frame + (k + 1) * 8))
+
+// Several blocks go to this one, and the value waits in its home at the end of the first of them.
+// Bringing it back in front of the block would need code of its own on that way.
+func misses(b: Int, v: Int) -> Bool:
+    return part(b, WAYS) > 1 && part(b, LAST) < b &&
+        of(span_at(v, part(part(b, EARLY), TO) * 4 - 1), PLACE) == MEMORY
+
+// Where the value should come back for this read: in front of the loops around it, at the start
+// of its block, or in front of the node.
+func return_point(read0: Int, v: Int, lowest: Int) -> Int:
+    let at = read_at(read0)
+    let b = spot(at >> 2, INSIDE)
+    var point = at & -4
+    let start = part(b, FROM) * 4
+    if start < lowest:
+        return point
+    if !misses(b, v):
+        point = start
+    var around = part(b, LOOP)
+    while around >= 0 && part(around, FROM) * 4 >= lowest:
+        point = part(around, FROM) * 4
+        around = part(around, AROUND)
+    return point
+
+// Leave the value in its home from here on. It gets a register again for the first group of
+// reads between two calls that is worth it. Return whether that group starts here.
+func wait(s: Int, from: Int, later: Bool) -> Bool
+uses io:
+    let v = span(s, OWNER)
+    fix(s, PLACE, MEMORY)
+    var lowest = from + 3 & -4
+    if later:
+        lowest = (from & -4) + 4
+    var k = barrier_at
+    let end = span(s, END)
+    var r = upcoming(s, from)
+    while r != 0 && read_at(r) < end:
+        while barrier(k) < read_at(r):
+            k += 1
+        if get(barriers, k - 1) * 4 + 4 > lowest:
+            lowest = get(barriers, k - 1) * 4 + 4
+        let stop = barrier(k)
+        var next = r
+        var n = 0
+        var needed = false
+        while next != 0 && read_at(next) < stop && read_at(next) < end && n < 2 && !needed:
+            needed = get(reads, next) & 1 != 0
+            n += 1
+            next = get(reads, next + 1)
+        var point = FOREVER
+        if n > 1 || needed:
+            point = return_point(r, v, lowest)
+        else if part(spot(read_at(r) >> 2, INSIDE), DEPTH) > 0:
+            // One read in a loop is worth a register if the value can stay there.
+            point = return_point(r, v, lowest)
+            if spot(point >> 2, INSIDE) == spot(read_at(r) >> 2, INSIDE):
+                point = FOREVER
+        if point < end:
+            let inside = misses(spot(point >> 2, INSIDE), v)
+            if point <= from && !later && (!inside || span(s, NEAR) != 0):
+                return true
+            let back = cut(s, point, inside)
+            enlist(back)
+            let meet = part(spot(point >> 2, INSIDE), MEET)
+            if meet < block_count && part(meet, FROM) * 4 < end && misses(meet, v):
+                // The other way to that block does not have the value in a register.
+                let rest = cut(back, part(meet, FROM) * 4, false)
+                if wait(rest, span(rest, START), false):
+                    enlist(rest)
+            break
+        r = next
+    if known(v, FLAGS) == 0:
+        learn(v, FLAGS, SPILLED)
+        learn(v, ANOTHER, spilled)
+        spilled = v
+    lodge(v)
+    return false
+
+func wish(code: Int, shift: Int) -> Int:
+    return (wishes[code] >> shift & 31) - 1
+
+func last_place(v: Int) -> Int:
+    if v <= 0:
+        return MEMORY
+    return known(v, LATEST)
+
+// The register that saves a move, if one of these does.
+func choose(s: Int, open0: Int) -> Int:
+    let one = row(spans, s * SPAN)
+    let v = of(one, OWNER)
+    let start = of(one, START)
+    var r = known(v, LATEST)
+    if r >= 0 && open0 >> r & 1 != 0:
+        return r
+    let read0 = of(one, READS)
+    if v > shared && read0 != 0:
+        // Where the only reader wants it.
+        let reader = fields(read_at(read0) >> 2)
+        let code = of(reader, CODE)
+        r = -1
+        if of(reader, LEFT) == v:
+            r = wish(code, 5)
+        else if of(reader, BASE) == v:
+            r = wish(code, 10)
+        if r < 0 && rules[code] & FOLLOWS != 0:
+            r = last_place(of(reader, RESULT))
+        if r >= 0 && open0 >> r & 1 != 0:
+            return r
+    if start & 3 != 0:
+        let maker = fields(start >> 2)
+        let tag = of(maker, CODE)
+        r = wish(tag, 0)
+        if r >= 0 && open0 >> r & 1 != 0:
+            return r
+        if rules[tag] & FOLLOWS != 0:
+            r = last_place(of(maker, LEFT))
+            if r >= 0 && open0 >> r & 1 != 0:
+                return r
+            if rules[tag] & USES_BASE != 0:
+                r = last_place(of(maker, BASE))
+                if r >= 0 && open0 >> r & 1 != 0:
+                    return r
+    return lowest(open0)
+
+// The registers among `open0` that stay free the longest before `end`. The first position where
+// none of them would be free goes to `clear`.
+var clear: Int
+
+func undisturbed(open0: Int, start: Int, end: Int) -> Int:
+    var idle = open0
+    clear = end
+    var k = taker_at
+    while k < taker_count:
+        let n = get(takers, k)
+        let from = n * 4 + 1
+        if from >= end:
+            break
+        let code = get(nodes, n * NODE)
+        var to = from + 1
+        if rules[code] & AVOIDS != 0:
+            to += 1
+        if to > start:
+            let left = idle & ~losses[code]
+            if from > start && left == 0:
+                clear = n * 4
+                return idle
+            idle = left
+        k += 1
+    return idle
+
+// Give the register of the value whose next read is the farthest away to this span.
+func evict(s: Int, start: Int, end: Int, own: Int) -> Int
+uses io:
+    var near = (start & -4) + 4
+    if near > end:
+        near = end
+    var allowed = undisturbed(usable, start, near)
+    var best = own
+    var victim = -1
+    while allowed != 0:
+        let r = lowest(allowed)
+        allowed = allowed & (allowed - 1)
+        var next = span(holders[r], END)
+        let read0 = upcoming(holders[r], start)
+        if read0 != 0:
+            next = read_at(read0)
+        if next > best:
+            best = next
+            victim = r
+    if victim < 0:
+        return -1
+    let old = holders[victim]
+    holders[victim] = 0
+    busy = busy & ~(1 << victim)
+    if span(old, START) >= start:
+        wait(old, start, true)
+    else:
+        let rest = cut(old, start, false)
+        wait(rest, start, true)
+    undisturbed(1 << victim, start, end)
+    return victim
+
+func place(s: Int) -> Int
+uses io:
+    let start = span(s, START)
+    if start >= soonest:
+        expire(start)
+    while barrier(barrier_at) + 1 < start:
+        barrier_at += 1
+    while taker_at < taker_count && get(takers, taker_at) * 4 + 3 <= start:
+        taker_at += 1
+    var end = span(s, END)
+    let stop = barrier(barrier_at)
+    if start & 3 == 0:
+        // A value that comes into a block stays where it was if nothing else wants that register.
+        let before = known(span(s, OWNER), LATEST)
+        if before >= 0 && busy >> before & 1 == 0 && end <= stop && at_border(start) &&
+           undisturbed(1 << before, start, end) != 0 && clear == end:
+            return hold(s, before)
+        if !wait(s, start, false):
+            return MEMORY
+    let read0 = upcoming(s, start)
+    if stop < end && (read0 == 0 || read_at(read0) >= stop):
+        wait(s, start, true)
+        return MEMORY
+    if stop < end:
+        end = stop
+    var own = FOREVER
+    if read0 != 0:
+        own = read_at(read0)
+    let open0 = undisturbed(usable & ~busy, start, end)
+    var r = -1
+    if open0 != 0 && clear > start:
+        r = choose(s, open0)
+    else:
+        r = evict(s, start, end, own)
+        if r < 0:
+            wait(s, start, true)
+            return MEMORY
+    if clear < span(s, END):
+        let rest = cut(s, clear, false)
+        if clear != stop || wait(rest, clear, false):
+            enlist(rest)
+    return hold(s, r)
+
+// No span has a register.
+func empty_registers() -> Int:
+    for k in 0..<holders.len:
+        holders[k] = 0
+    busy = 0
+    soonest = FOREVER
+    return holders.len
+
+func scan() -> Int
+uses io:
+    let nil: ptr = 0
+    spilled = 0
+    if room_ends == nil:
+        room_ends = fitted(room_ends, 1024)
+    empty_registers()
+    var at = row(spots, 0)
+    for _ in 0..<(node_count + 1):
+        while of(at, STARTS) != 0:
+            let s = of(at, STARTS)
+            fill(at, STARTS, span(s, PEER))
+            place(s)
+        at = beside(at, SPOT)
+    return span_count

@@ -1,0 +1,125 @@
+// Division. A constant divisor becomes shifts or a multiplication where that is exact.
+module codegen.x64_select
+
+// How DIVIDE and REMAIN work: with 64 bits, without a sign, with a check of the divisor for zero,
+// and with an answer for minus one.
+pub const UNSIGNED: Int = 32
+pub const NONZERO: Int = 64
+pub const NEGATES: Int = 128
+
+func never_negative(ty: Int) -> Bool:
+    return ty == 2 || ty == 4 || ty == 6 || ty == 7 || ty == 8
+
+func divide(rest: Bool, ty: Int, left: Int, right: Int) -> Int
+uses io:
+    if fixed(right):
+        let n = operand(right, LOW)
+        let k = power(n)
+        if k >= 0:
+            return divide_by_power(rest, ty, left, k)
+        if n > 2 && half_type(ty) && find_factor(ty, n):
+            return divide_by_product(rest, ty, left, n)
+    var how = NONZERO
+    var halves = half_type(ty) && ty != 1
+    if fixed(right) && operand(right, LOW) != 0:
+        how = 0
+        halves = halves || ty == 1 && operand(right, LOW) != -1
+    if never_negative(ty):
+        how |= UNSIGNED
+    if ty == 5 && (!fixed(right) || operand(right, LOW) == -1):
+        how |= NEGATES
+    if !halves:
+        how |= WIDE
+    let second = side(right, !halves)
+    let first = side(left, !halves)
+    var code = DIVIDE
+    if rest:
+        code = REMAIN
+    let v = make(code, first, second, 0, how, 0)
+    depth = left
+    if half_type(ty):
+        return push_half(ty, v)
+    return push_held(v, false)
+
+func divide_by_power(rest: Bool, ty: Int, left: Int, k: Int) -> Int
+uses io:
+    if k == 0:
+        let x = side(left, !half_type(ty))
+        let known = operand(left, FITS)
+        let form = operand(left, FORM)
+        depth = left
+        if rest:
+            return push_fixed(0, 0)
+        return push_form(form, x, 0, 0, 0, known)
+    let mask = (1 << k) - 1
+    let whole = full(left)
+    depth = left
+    if never_negative(ty):
+        if rest:
+            return push_held(make(WITH_CONSTANT, whole, 0, 0, AND, mask), true)
+        return push_held(make(SHIFT_BY, whole, 0, 0, SHIFT_RIGHT + WIDE, k), ty != 6 && ty != 8)
+    // Add the mask to a negative number, so the shift rounds towards zero.
+    var sign = whole
+    if k > 1:
+        sign = make(SHIFT_BY, whole, 0, 0, SHIFT_SIGNED + WIDE, 63)
+    let bias = make(SHIFT_BY, sign, 0, 0, SHIFT_RIGHT + WIDE, 64 - k)
+    let sum = make(COMMUTATIVE, whole, bias, 0, ADD + WIDE, 0)
+    if !rest:
+        return push_held(make(SHIFT_BY, sum, 0, 0, SHIFT_SIGNED + WIDE, k), half_type(ty))
+    let low0 = make(WITH_CONSTANT, sum, 0, 0, AND, mask)
+    return push_held(make(ARITHMETIC, low0, bias, 0, SUBTRACT + WIDE, 0), half_type(ty))
+
+// x / n is the upper part of x * factor for every x of the type.
+var factor: i64
+var distance: Int
+
+// Find the smallest exact factor below 2^32. The error of the product stays under one step for
+// every number with `bits` bits if factor * n - 2^distance is at most 2^(distance - bits).
+func find_factor(ty: Int, n: Int) -> Bool:
+    var bits = 32
+    if ty == 1:
+        bits = 31
+    let divisor = n as i64
+    var p = bits
+    while p < 63:
+        let whole = 1i64 << p
+        let candidate = whole / divisor + 1i64
+        let error = candidate * divisor - whole
+        if error <= 1i64 << (p - bits) && candidate < 4294967296i64:
+            // The largest product of a number without a sign needs all 64 bits.
+            factor = candidate
+            distance = p
+            return true
+        p += 1
+    return false
+
+func divide_by_product(rest: Bool, ty: Int, left: Int, n: Int) -> Int
+uses io:
+    let x = full(left)
+    depth = left
+    let signed = !never_negative(ty)
+    var product = 0
+    if factor < 2147483648i64:
+        product = make(WITH_CONSTANT, x, 0, 0, MULTIPLY + WIDE, factor as Int)
+    else:
+        let by = make(CONSTANT, 0, 0, 0, 0, (factor - 4294967296i64) as Int)
+        product = make(COMMUTATIVE, x, by, 0, MULTIPLY + WIDE, 0)
+    var quotient = 0
+    if signed:
+        // The shift rounds down. A negative number needs one more.
+        let floor = make(SHIFT_BY, product, 0, 0, SHIFT_SIGNED + WIDE, distance)
+        let sign = make(SHIFT_BY, x, 0, 0, SHIFT_SIGNED + WIDE, 63)
+        quotient = make(ARITHMETIC, floor, sign, 0, SUBTRACT + WIDE, 0)
+    else:
+        quotient = make(SHIFT_BY, product, 0, 0, SHIFT_RIGHT + WIDE, distance)
+    if !rest:
+        return push_held(quotient, ty != 6)
+    let whole = make(WITH_CONSTANT, quotient, 0, 0, MULTIPLY, n)
+    let v = make(ARITHMETIC, x, whole, 0, SUBTRACT, 0)
+    if ty == 1:
+        return push_short(v)
+    if ty == 6:
+        return push_held(v, false)
+    if signed:
+        return push_held(make(EXTEND, v, 0, 0, extension(ty), 0), true)
+    return push_held(v, true)

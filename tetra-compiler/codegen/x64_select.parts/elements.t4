@@ -1,0 +1,140 @@
+// Elements of lists of records. codegen.field_moves knows the moves that bring the words of an
+// element that a program needs from the list or its box to the frame, and back. The code for
+// boxes that need the heap or a way around a read stays that of codegen.elements.
+module codegen.x64_select
+
+// More fields than this go through one node.
+const SINGLES: Int = 8
+
+func unit_kind(unit: Int) -> Int:
+    if unit == 1:
+        return BYTE
+    if unit == -1:
+        return SIGNED_BYTE
+    if unit == 2:
+        return HALF
+    if unit == -2:
+        return SIGNED_HALF
+    if unit == 4:
+        return WORD
+    if unit == -4:
+        return SIGNED_WORD
+    return LONG
+
+func mark_kind(ty: Int) -> Int
+uses io:
+    return unit_kind(stored.mark(sym.item(ty)))
+
+// Whether a fault at an element tells its reason. A vacant one that nobody misses is no fault.
+func reports(detail: Int) -> Bool
+uses io:
+    return elements.missing(detail) != elements.TRAPS
+
+// Check the index and leave the address of the element in the place of the list. An element with
+// a box has its fields there. If `present` is set, a missing element is a fault.
+func element_place(list: Int, index: Int, detail: Int, present: Bool) -> Int
+uses io:
+    let ty = elements.list(detail)
+    let p = item_place(list, index, ty, elements.check(detail), stored.stride(ty), reports(detail))
+    var how = 0
+    if elements.missing(detail) == elements.REPORTS && fault.active():
+        how = 1
+    if !stored.inside(ty):
+        let box = load_place(p, 0, LONG, ANYWHERE)
+        emit(CHECK_SET, how, box, 0, 0, 0, 0)
+        depth = p
+        return push_held(box, false)
+    if present:
+        at_place(CHECK_PLACE, how, 0, p, 0, mark_kind(ty))
+        known_mark()
+    return p
+
+func read_field(detail: Int) -> Int
+uses io:
+    lift(depth - 1)
+    lift(depth - 2)
+    let p = element_place(depth - 2, depth - 1, detail, true)
+    let item = sym.item(elements.list(detail))
+    let kind = unit_kind(stored.unit_at(item, elements.first(detail)))
+    let v = load_place(p, stored.offset(item, elements.first(detail)), kind, ANYWHERE)
+    depth = p
+    return push_held(v, kind != LONG && kind != WORD)
+
+// The operand becomes a base and an offset, without an index.
+func plain_place(p: Int) -> Int
+uses io:
+    locate(p)
+    if operand(p, PART) != 0:
+        full(p)
+        locate(p)
+    return p
+
+// The words that somebody needs go to the block. The value is the address of the block, or zero
+// for a vacant element that nobody misses. Its bytes come along, but nobody looks at them. An
+// element that the program takes leaves its place vacant.
+func read_element(block: Int, detail: Int, taking: Bool) -> Int
+uses io:
+    lift(depth - 1)
+    lift(depth - 2)
+    let loose = elements.loose(detail)
+    let p = element_place(depth - 2, depth - 1, detail, !loose)
+    if elements.needs_count(detail) > SINGLES:
+        plain_place(p)
+        emit(FIELDS, 0, operand(p, WHOLE), FRAME, operand(p, PLUS), detail * 2 + 1, block)
+    else:
+        moved.open(detail)
+        while moved.next():
+            let v = load_place(p, moved.place(), unit_kind(moved.unit()), ANYWHERE)
+            storing = BLOCK_WORDS
+            let n = emit(STORE, 0, v, FRAME, 0, LONG, block + moved.word() * 8)
+            storing = 0
+            if !host.debug():
+                remember(n, v, ANYWHERE)
+    let mark0 = mark_kind(elements.list(detail))
+    if !loose:
+        if taking:
+            storing = LEAVES
+            at_place(STORE_CONSTANT, 0, 0, p, 0, mark0)
+            storing = 0
+        depth = p
+        return home_place(block)
+    let present = make(ADDRESS, 0, FRAME, 0, 0, block)
+    let nothing = make(CONSTANT, 0, 0, 0, 0, 0)
+    if taking:
+        storing = LEAVES
+        at_place(TAKE_MARK, 0, 0, p, 0, mark0)
+        storing = 0
+    else:
+        at_place(COMPARE_PLACE, 0, 0, p, 0, mark0)
+    depth = p
+    return push_held(make(SELECT, present, nothing, 0, 0, 0x94), false)
+
+// The address of the new record is above the list and the index.
+func write_element(detail: Int) -> Int
+uses io:
+    lift(depth - 1)
+    lift(depth - 2)
+    lift(depth - 3)
+    depth -= 1
+    let source = depth
+    let p = element_place(depth - 2, depth - 1, detail, false)
+    if mark_kind(elements.list(detail)) == BYTE:
+        storing = ELEMENTS
+        at_place(STORE_CONSTANT, 0, 1, p, 0, BYTE)
+        storing = 0
+        known_mark()
+    if elements.count(detail) > SINGLES:
+        plain_place(source)
+        plain_place(p)
+        emit(FIELDS, 0, operand(source, WHOLE), operand(p, WHOLE), operand(source, PLUS),
+             detail * 2, operand(p, PLUS))
+        depth = p
+        return depth
+    moved.open(detail)
+    while moved.next():
+        let v = load_place(source, moved.word() * 8, LONG, ANYWHERE)
+        storing = ELEMENTS
+        at_place(STORE, 0, v, p, moved.place(), unit_kind(moved.unit()))
+        storing = 0
+    depth = p
+    return depth

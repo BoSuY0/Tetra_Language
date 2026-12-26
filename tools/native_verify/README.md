@@ -114,11 +114,14 @@ operation that may fail by definition, so every trap is an error of the compiler
 - `compiler=PATH` takes another compiler. `refused` lists why the compiler refused programs, which
   helps after a change of the pieces.
 - A normal heap does not notice every second release: the block can have a new owner by then. The
-  search therefore also builds each program with the hidden option `build --checking-heap`. That
-  heap gives a released block to nobody again, so every second release stops the program. This
-  takes about two thirds more time for each program. Memory of islands and arenas has no such
-  check. `checking=PATH` names another compiler for this check. If the compiler under test does not
-  know the option, the answer says that second releases were not checked.
+  search therefore builds each program again with the hidden option `build --checking-heap`. That
+  heap gives a released block to nobody again, so every second release stops the program. Every
+  fourth batch, and every program that is tried alone, also gets `--checking-registers`: then a
+  Linux x64 program looks after each step whether its registers and the words of its frame kept
+  what they had to keep. Such a fault begins with `with checks`. The checks more than double the
+  time for a program. Memory of islands and arenas has no check. `checking=PATH` names another
+  compiler for them. If the compiler under test does not know the first option, the answer says
+  that second releases were not checked.
 
 Up to 16 programs are built as one, and a rule of the compiler can depend on two of them. A program
 that fails among others and passes alone is therefore built with its batch again. The search looks

@@ -1,0 +1,500 @@
+// The walk over the blocks of a function.
+module main
+
+const ANYTHING: Int = 0
+// The words of a block behind the first four, which are those of opt.machine.
+const LABEL: Int = 4
+const ARRIVES: Int = 5
+const PROMISES: Int = 6
+
+// The depth of the machine stack where a block starts, plus one, and the blocks that wait.
+var depths: ptr
+var waiting: ptr
+var waiting_count: Int
+// The registers in front of a branch.
+var both_ways: [16]Int
+
+func first_position(b: Int) -> Int:
+    return node(part(b, machine.FROM), POSITION)
+
+// Moves and jumps from here to the block.
+func follow(from: Int, b: Int) -> Int
+uses io:
+    var at = from
+    for _ in 0..<100000:
+        if broken():
+            return 0
+        if at == part(b, LABEL):
+            return arrive(b)
+        no_deeds()
+        let kind = step(at)
+        if kind == JUMPS:
+            at = target
+        else if kind != ON || deed_counts[DONE] != 0:
+            return strange("a way between two blocks does more than moves")
+        else:
+            at = where
+    return strange("a way does not end")
+
+// Everything that the start of the block promises has to hold here.
+func arrive(b: Int) -> Int
+uses io:
+    let from = part(b, ARRIVES)
+    if part(b, machine.FROM) == part(b, machine.TO):
+        return strange("a way leads to a block without nodes")
+    if from != 0 && from != this_block + 1:
+        return strange("another way leads to a block that begins with moves")
+    var at = part(b, LABEL)
+    while at < first_position(b) && !broken():
+        no_deeds()
+        if from == 0 || step(at) != ON || deed_counts[DONE] != 0:
+            return strange("a block begins with something else than moves")
+        at = where
+    let depth = column.read(depths, b)
+    if depth == 0:
+        column.write(depths, b, height + 1)
+        column.write(waiting, waiting_count, b)
+        waiting_count += 1
+    else if depth != height + 1:
+        return strange("the machine stack has another depth on this way")
+    var k = part(b, PROMISES)
+    while k < part(b, PROMISES + 1):
+        let v = x64.journal_at(k)
+        let r = x64.journal_at(k + 1)
+        k += 2
+        if column.read(present_blocks, v) != this_block + 1:
+            return strange("a block expects a value that is not defined on this way")
+        let t = column.read(present_terms, v)
+        if r != machine.MEMORY && registers[r] != t:
+            differ(registers[r], t)
+            return strange("a block expects a value in a register that has another one")
+        if (r == machine.MEMORY || always_home(v)) &&
+           column.read(cells, home_index(v)) != t:
+            differ(column.read(cells, home_index(v)), t)
+            return strange("a block expects a value in a home that has another one")
+    return b
+
+var early: Int
+
+// The state that every way into the block guarantees.
+func enter_block(b: Int) -> Int
+uses io:
+    this_block = b
+    lose_registers()
+    decision = 0
+    undo_count = 0
+    let words = (highest - lowest) >> 3
+    for word in 0..<words:
+        if column.read(homes, word) != 0:
+            column.write(cells, word, unknown())
+    height = 0
+    let depth = column.read(depths, b) - 1
+    while height < depth:
+        push(term(NAME, WAITS, b, height, 0))
+    var k = part(b, PROMISES)
+    while k < part(b, PROMISES + 1):
+        let v = x64.journal_at(k)
+        let r = x64.journal_at(k + 1)
+        k += 2
+        let t = term(NAME, ENTERS, v, b, 0)
+        give(v, t)
+        // An argument, or a word of the frame that the program does not need on this way.
+        if b == 0 && r != machine.MEMORY:
+            return strange("the function starts with a value in a register")
+        if b == 0 && home(v) < 16:
+            early += 1
+        if r != machine.MEMORY:
+            registers[r] = t
+        if r == machine.MEMORY || always_home(v):
+            if home(v) == 0:
+                return strange("a value without a home waits in its home")
+            column.write(cells, home_index(v), t)
+    return b
+
+// The code of a node belongs to the instructions of the IR up to its own one.
+func prove_sites() -> Int
+uses io:
+    var last = fact(ENTRY)
+    for b in 0..<blocks:
+        for n in part(b, machine.FROM)..<part(b, machine.TO):
+            let site = node(n, machine.SITE)
+            if site > last:
+                last = site
+                present = n
+                if links.offset(site) != node(n, POSITION):
+                    return strange("an instruction has another place than its code")
+    return last
+
+func noted_end(at: Int) -> Bool:
+    for k in fact(NOTES)..<fact(LENGTH):
+        if x64.journal_at(k) == at:
+            return true
+    return fact(REPORTS) == 0
+
+func prove_function() -> Int
+uses io:
+    start_terms()
+    literal_count = 0
+    present = 0
+    find_homes()
+    if broken():
+        return 0
+    present_terms = column.release(present_terms)
+    present_blocks = column.release(present_blocks)
+    depths = column.release(depths)
+    waiting = column.release(waiting)
+    present_terms = column.reserve(values + 2)
+    present_blocks = column.reserve(values + 2)
+    depths = column.reserve(blocks + 2)
+    waiting = column.reserve(blocks + 2)
+    fill_targets(true)
+    column.write(depths, 0, 1)
+    waiting_count = 1
+    var k = 0
+    while k < waiting_count && !broken():
+        prove_block(column.read(waiting, k))
+        k += 1
+    prove_sites()
+    return fill_targets(false)
+
+func prove_block(b: Int) -> Int
+uses io:
+    enter_block(b)
+    let to = part(b, machine.TO)
+    for n in part(b, machine.FROM)..<to:
+        if broken():
+            return 0
+        present = n
+        checked += 1
+        let tag = node(n, machine.CODE)
+        if n == to - 1:
+            return prove_end(n, tag)
+        prove_node(n, tag, node(n, POSITION), node(n + 1, POSITION))
+    return strange("a block has no end")
+
+// The code of a node from its position to the next one.
+func run_node(n: Int, tag: Int, from: Int, to: Int) -> Int
+uses io:
+    var at = from
+    while at < to && !broken():
+        let kind = step(at)
+        at = where
+        if kind == BRANCHES:
+            at = leave_node(n, tag)
+        else if kind != ON && !(tag == select.TRAP && kind == ENDS):
+            return strange("the code of a node goes elsewhere")
+    if at != to:
+        return strange("the code of a node has another length")
+    return to
+
+func jumps_on(cc: Int, at: Int) -> Bool
+uses io:
+    return byte(at) == 0x70 + cc || byte(at) == 0xf && byte(at + 1) == 0x80 + cc
+
+// Where a jump backwards ends. A short one to a trap can go to others on the same condition.
+func end_of_jumps(first: Int, cc: Int) -> Int
+uses io:
+    var goal = first
+    while goal >= begin && jumps_on(cc, goal):
+        step(goal)
+        if target >= goal && target < finish:
+            return first
+        goal = target
+    if goal < begin:
+        return goal
+    return first
+
+// A jump in the middle of a node: to a trap, or over a special case.
+func leave_node(n: Int, tag: Int) -> Int
+uses io:
+    let next = where
+    let cc = condition
+    var goal = target
+    if goal < next:
+        goal = end_of_jumps(goal, cc)
+    if goal == fact(BOUNDS) || goal == fact(SCALAR):
+        deed(DONE, GUARDS, cc, flags, goal)
+        flags = decided(cc, flags)
+        return next
+    if checks(tag) && goal == next + 7 && byte(next) == 0x6a && byte(next + 2) == 0xe8:
+        deed(DONE, GUARDS, cc ^ 1, flags, -1)
+        return goal
+    if tag == select.FIELDS && cc == 5 && goal < next && piece(flags, 0) == TESTED &&
+       constant(piece(flags, 1)):
+        // A row of fields, and how many of them are left.
+        if piece(flags, 1) == number(0, 0):
+            return next
+        return goal
+    if tag == select.TAKE_MARK && cc == 4:
+        deed(DONE, SKIPS, cc, flags, 0)
+        let before = deed_counts[DONE]
+        if step(next) != ON || where != goal || deed_counts[DONE] != before + 1 ||
+           deeds[before * EFFECT] != STORES:
+            return strange("a vacant element skips something else than one store")
+        return goal
+    if tag == select.REAL_SAME && cc == 11:
+        let kept = changed
+        let old = registers[kept]
+        if step(next) != ON || where != goal || changed != kept || piece(old, 0) != PATCHED:
+            return strange("numbers that are none have a strange comparison")
+        let t = piece(old, 2)
+        if registers[kept] != number(piece(t, 1) & 1, 0) || piece(t, 0) != VERDICT:
+            return strange("numbers that are none compare wrong")
+        registers[kept] = term(PATCHED, piece(old, 1),
+                               term(VERDICT, piece(t, 1), piece(t, 2), 1, 0), 0, 0)
+        return goal
+    if (tag == select.DIVIDE || tag == select.REMAIN) && cc == 5 && goal == next + 7:
+        // The answer for minus one: the negated number without a rest.
+        if flags != compared(8, value(node(n, machine.BASE)), signed_number(-1)) ||
+           byte(next) != 0x48 || byte(next + 1) != 0xf7 || byte(next + 2) != 0xd8 ||
+           byte(next + 3) != 0x31 || byte(next + 4) != 0xd2 || byte(next + 5) != 0xeb:
+            return strange("a division by minus one is wrong")
+        joins = next + 7 + byte(next + 6)
+        return goal
+    strange("a jump that no node has")
+    return next
+
+func checks(tag: Int) -> Bool:
+    return tag == select.CHECK || tag == select.CHECK_PLACE || tag == select.CHECK_SET
+
+// Where the answer for minus one goes on.
+var joins: Int
+// The end of the division itself.
+var divided: Int
+
+func prove_node(n: Int, tag: Int, from: Int, to: Int) -> Int
+uses io:
+    no_deeds()
+    joins = 0
+    if tag == select.START:
+        lose_registers()
+        return to
+    if tag == select.STACKED || tag == select.SPARING || tag == select.END_REGION:
+        run_node(n, ANYTHING, from, node(n, OWN))
+        if deed_counts[DONE] != 0:
+            strange("moves have another effect")
+        pass_over(n, tag)
+        return to
+    if tag == ANYTHING:
+        run_node(n, tag, from, to)
+        if !same_deeds():
+            strange("moves have another effect")
+        return to
+    if tag == select.PAUSE:
+        run_node(n, tag, from, to)
+        return to
+    if tag == select.OPEN_REGION || tag == select.POP:
+        return prove_pop(n, tag, from, to)
+    if tag == select.CALL:
+        run_node(n, tag, from, to)
+        wanted(n, tag)
+        if node(n, machine.RESULT) != 0:
+            finish_node(n, term(NAME, RESULT, n, 0, 0))
+        return compare_deeds(to)
+    if tag == select.REAL_ROOT:
+        return prove_root(n, from, to)
+    if tag == select.LITERAL:
+        run_node(n, tag, from, to)
+        let v = node(n, machine.RESULT)
+        finish_node(n, same_literal(node(n, machine.VALUE), found(n)))
+        return compare_deeds(to)
+    let result = meant(n, tag)
+    if result == 0:
+        wanted(n, tag)
+    let deep = height
+    run_node(n, tag, from, to)
+    if tag == select.FIELDS:
+        // It keeps two registers on the machine stack during a row.
+        if height != deep:
+            strange("the machine stack has another depth")
+        drop_pushes()
+    if joins != 0 && joins != divided:
+        strange("a division by minus one goes on at a wrong place")
+    if result != 0:
+        finish_node(n, result)
+    else if decision != 0 && compares(tag) && flags != decision:
+        strange("a comparison compares something else")
+    return compare_deeds(to)
+
+func compares(tag: Int) -> Bool:
+    return tag >= select.COMPARE && tag <= select.TEST || tag == select.REAL_COMPARE ||
+        tag == select.TAKE_MARK
+
+func compare_deeds(to: Int) -> Int
+uses io:
+    if !same_deeds():
+        list_deeds()
+        return strange("a node reads, writes, checks or pushes something else")
+    return to
+
+// What the place of the result has now.
+func found(n: Int) -> Int
+uses io:
+    let r = node(n, PLACE)
+    if r == machine.MEMORY:
+        return column.read(cells, home_index(node(n, machine.RESULT)))
+    return registers[r & 15]
+
+func finish_node(n: Int, t: Int) -> Int
+uses io:
+    let v = node(n, machine.RESULT)
+    if v == 0:
+        return 0
+    if found(n) != t:
+        differ(found(n), t)
+        return strange("the result is wrong")
+    if always_home(v) && column.read(cells, home_index(v)) != t:
+        return strange("the home of the result is wrong")
+    return give(v, t)
+
+// The code of an instruction of the IR, which takes its operands from the machine stack.
+func pass_over(n: Int, tag: Int) -> Int
+uses io:
+    var takes = 1
+    var gives = 0
+    if tag != select.END_REGION:
+        takes = node(n, MORE) & 65535
+        gives = node(n, MORE) >> 16
+    // Some instructions only know how many words less there are behind them.
+    if gives < 0:
+        takes -= gives
+        if height > takes:
+            takes += 1
+            gives = 1
+    for _ in 0..<takes:
+        pop()
+    for _ in 0..<gives:
+        push(unknown())
+    if tag == select.SPARING:
+        return lose_few_registers()
+    return lose_registers()
+
+func prove_pop(n: Int, tag: Int, from: Int, to: Int) -> Int
+uses io:
+    if tag == select.OPEN_REGION:
+        run_node(n, tag, from, to)
+        if height != column.read(depths, this_block) - 1 && node(n, machine.RESULT) == 0:
+            return strange("the start of a region moves the machine stack")
+        return finish_node(n, found(n))
+    if height == 0:
+        return strange("the machine stack is empty")
+    let t = column.read(pile, height)
+    deed(WANTED, POPS, 1, 0, 0)
+    run_node(n, tag, from, to)
+    finish_node(n, t)
+    return compare_deeds(to)
+
+// MOVD or MOVQ to a general register.
+func gives_real(at: Int) -> Bool
+uses io:
+    if byte(at) != 0x66:
+        return false
+    if byte(at + 1) == 0xf:
+        return byte(at + 2) == 0x7e
+    return byte(at + 2) == 0xf && byte(at + 3) == 0x7e
+
+// The code of a root has jumps for numbers that are none. The square root itself decides.
+func prove_root(n: Int, from: Int, to: Int) -> Int
+uses io:
+    let result = meant(n, select.REAL_ROOT)
+    var at = from
+    while byte(at) != 0xf || byte(at + 1) != 0x51:
+        if byte(at) == 0xf2 && byte(at + 1) == 0xf && byte(at + 2) == 0x51:
+            break
+        if byte(at) == 0xf3 && byte(at + 1) == 0xf && byte(at + 2) == 0x51:
+            break
+        if broken() || at >= to || step(at) != ON:
+            return strange("a root has a strange start")
+        at = where
+    let bits = reals[0]
+    let size = wide(node(n, machine.KIND))
+    while at < to && !gives_real(at):
+        at += 1
+    registers[1] = unknown()
+    reals[1] = real(0x51, size, sized(bits, size), 0)
+    run_node(n, select.REAL_ROOT, at, to)
+    finish_node(n, result)
+    return to
+
+// The last node of a block.
+func prove_end(n: Int, tag: Int) -> Int
+uses io:
+    no_deeds()
+    let from = node(n, POSITION)
+    let next = part(this_block, machine.NEXT) - 1
+    if tag == select.JUMP:
+        if next != node(n, machine.VALUE):
+            return strange("a jump and its block disagree")
+        return follow(from, next)
+    if tag == select.BRANCH:
+        return prove_branch(n, from, next)
+    if tag == select.TRAP:
+        run_node(n, tag, from, from + 2)
+        return 0
+    if tag == select.RETURN || tag == select.RETURN_RECORD:
+        return prove_return(n, tag, from)
+    return strange("a block has no end")
+
+func prove_branch(n: Int, from: Int, next: Int) -> Int
+uses io:
+    let taken = node(n, machine.VALUE)
+    var at = from
+    var kind = step(at)
+    while kind == ON && deed_counts[DONE] == 0 && !broken():
+        at = where
+        kind = step(at)
+    if kind != BRANCHES || deed_counts[DONE] != 0:
+        return strange("a branch does more than moves")
+    if part(this_block, machine.OTHER) - 1 != taken:
+        return strange("a branch and its block disagree")
+    if decision == 0 || flags != decision:
+        return strange("a branch decides with other flags")
+    let far = target
+    let near = where
+    let cc = node(n, machine.KIND) & 15
+    decided(cc, flags)
+    if condition != cc && condition != cc ^ 1:
+        return strange("a branch has another condition")
+    var there = next
+    var here = taken
+    if condition == cc:
+        there = taken
+        here = next
+    for r in 0..<16:
+        both_ways[r] = registers[r]
+    let mark = undo_count
+    follow(near, here)
+    undo(mark)
+    for r in 0..<16:
+        registers[r] = both_ways[r]
+    return follow(far, there)
+
+func prove_return(n: Int, tag: Int, from: Int) -> Int
+uses io:
+    let result = value(node(n, machine.LEFT))
+    var goal = result
+    if tag == select.RETURN_RECORD:
+        // The address for the record is an argument.
+        let words = node(n, machine.KIND)
+        let frame = term(FRAME_BASE, 0, 0, 0, 0)
+        let k = home_at(16, 8)
+        if k >= 0:
+            goal = value(column.read(homes, k))
+        else:
+            deed(WANTED, LOADS, 8, sum(8, frame, 0, 0, 16), 0)
+            goal = read(8, sum(8, frame, 0, 0, 16))
+        if words <= 8:
+            copied(result, 0, goal, 0, words)
+        else:
+            block_copied(result, goal, words)
+    deed(WANTED, LEAVES, 0, 0, 0)
+    var at = from
+    var kind = ON
+    while kind == ON && !broken():
+        kind = step(at)
+        at = where
+    if kind == JUMPS && !host.thunk() || kind == BRANCHES:
+        return strange("a return goes elsewhere")
+    if registers[0] != goal:
+        return strange("the result of the function is wrong")
+    return compare_deeds(at)

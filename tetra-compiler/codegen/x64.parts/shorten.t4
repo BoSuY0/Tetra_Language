@@ -1,0 +1,256 @@
+// The jumps of a function. Each one is written with a distance of 32 bits. When the function is
+// complete, all that reach their goal with eight bits become short, and the code behind them
+// moves down. A jump to a trap can also go to another one like it: the flags stay the same.
+module codegen.x64
+
+// A jump: the position of its first byte, its goal, how many bytes it can lose, how many the
+// jumps in front of it lose, and the other jump that a short one to a trap goes to. One more row
+// stands behind the last jump. The goal is a block, an edge behind the blocks, or a negative
+// number for a place outside of the function.
+const JUMP: Int = 5
+const AT: Int = 0
+const GOAL: Int = 1
+const GAIN: Int = 2
+const LOST: Int = 3
+const NEAR: Int = 4
+// A piece of code with the moves between two blocks: these blocks and its place.
+const EDGE: Int = 4
+const EDGE_FROM: Int = 0
+const EDGE_TO: Int = 1
+// A place that jumps go to: its position, and how many jumps stand in front of it.
+const PLACES: Int = 2
+const POINT: Int = 0
+const AHEAD: Int = 1
+var jumps: ptr
+var jump_count: Int
+var edges: ptr
+var edge_count: Int
+// The places of the blocks, and the edges have theirs in their rows.
+var points: ptr
+var point_count: Int
+// The start of the function and its end before the code moved, and what existed in front of it:
+// references of the linker, entries for C and ends of frames.
+var beginning: Int
+var ending: Int
+var first_site: Int
+var first_thunk: Int
+var first_leaf: Int
+// The present place in the list of jumps, for positions that come one after the other.
+var passed: Int
+
+func with_room(table: ptr, i: Int) -> ptr
+uses io:
+    let nil: ptr = 0
+    if table == nil || i >= column.get(table, -1):
+        return column.grown(table, i)
+    return table
+
+func begin_jumps(blocks: Int) -> Int
+uses io:
+    jump_count = 0
+    edge_count = 0
+    point_count = blocks
+    points = with_room(points, blocks * PLACES + 1)
+    beginning = bin.pos()
+    first_site = links.watch_relative()
+    first_thunk = abi.thunk_count()
+    first_leaf = fault.leaf_count()
+    return beginning
+
+func place_here(place: *mut Int) -> Int:
+    column.fill(place, POINT, bin.pos())
+    return column.fill(place, AHEAD, jump_count)
+
+func add_jump(goal: Int) -> Int
+uses io:
+    jumps = with_room(jumps, jump_count * JUMP + JUMP)
+    let one = column.row(jumps, jump_count * JUMP)
+    column.fill(one, AT, bin.pos())
+    column.fill(one, GOAL, goal)
+    column.fill(one, GAIN, 0)
+    column.fill(one, LOST, 0)
+    jump_count += 1
+    return goal
+
+// A jump to a block or an edge, always or on a condition.
+func jump_to(goal: Int, cc: Int) -> Int
+uses io:
+    add_jump(goal)
+    if cc == 0:
+        bin.byte0(0xe9)
+    else:
+        bin.pair(0xf, cc - 0x10)
+    return bin.word(0)
+
+// A jump to code outside of the function that ends the program.
+func trap_on(cc: Int, fail: Int) -> Int
+uses io:
+    add_jump(-1 - fail)
+    return abi.guard(cc, fail)
+
+func add_edge(from: Int, to: Int) -> Int
+uses io:
+    edges = with_room(edges, edge_count * EDGE + EDGE)
+    let one = column.row(edges, edge_count * EDGE)
+    column.fill(one, EDGE_FROM, from)
+    column.fill(one, EDGE_TO, to)
+    edge_count += 1
+    return point_count + edge_count - 1
+
+func edge_place(k: Int) -> *mut Int:
+    return column.row(edges, k * EDGE + 2)
+
+func jump_row(k: Int) -> *mut Int:
+    return column.row(jumps, k * JUMP)
+
+func place_of_goal(goal: Int) -> *mut Int:
+    if goal < point_count:
+        return column.row(points, goal * PLACES)
+    return edge_place(goal - point_count)
+
+// The bytes between two positions that lie so far apart now, after the jumps got shorter.
+func reaches(distance: Int, lost: Int) -> Bool:
+    return distance - lost <= 127
+
+// Another jump to the same trap on the same condition that stands near enough in front of this
+// one, or a negative number.
+func neighbor(k: Int, one: *mut Int, lost: Int) -> Int:
+    let at = column.of(one, AT)
+    let goal = column.of(one, GOAL)
+    let condition = code_byte(at + 1)
+    var j = k - 1
+    while j >= 0:
+        let other = jump_row(j)
+        let place = column.of(other, AT)
+        if !reaches(at + 1 - place, lost - column.of(other, LOST)):
+            return -1
+        if column.of(other, GOAL) == goal && code_byte(place + 1) == condition:
+            return j
+        j -= 1
+    return -1
+
+// Whether this jump can be short. `lost` is exact for the jumps in front of it. The rows behind
+// it and `before` come from the last time, so there is at least as much between them now.
+func comes_near(k: Int, one: *mut Int, before: Int, lost: Int) -> Bool:
+    let goal = column.of(one, GOAL)
+    let at = column.of(one, AT)
+    if goal < 0:
+        let j = neighbor(k, one, lost)
+        column.fill(one, NEAR, j)
+        return j >= 0
+    let place = place_of_goal(goal)
+    let point = column.of(place, POINT)
+    let ahead = column.of(jump_row(column.of(place, AHEAD)), LOST)
+    if point > at:
+        return reaches(point - at - length_of(at), ahead - before)
+    return reaches(at + 1 - point, lost - ahead)
+
+func length_of(at: Int) -> Int:
+    if code_byte(at) == 0xe9:
+        return 5
+    return 6
+
+// Find the jumps that can be short. Each one brings the goals of others nearer.
+func choose_short() -> Int
+uses io:
+    var lost = 0
+    var again = true
+    add_jump(0)
+    jump_count -= 1
+    while again:
+        again = false
+        lost = 0
+        for k in 0..<jump_count:
+            let one = jump_row(k)
+            let before = column.of(one, LOST)
+            column.fill(one, LOST, lost)
+            if column.of(one, GAIN) == 0 && comes_near(k, one, before, lost):
+                column.fill(one, GAIN, length_of(column.of(one, AT)) - 2)
+                again = true
+            lost += column.of(one, GAIN)
+        column.fill(jump_row(jump_count), LOST, lost)
+    return lost
+
+// The new place of a byte of the function.
+func moved_to(at: Int) -> Int:
+    while passed < jump_count && column.of(jump_row(passed), AT) < at:
+        passed += 1
+    while passed > 0 && column.of(jump_row(passed - 1), AT) >= at:
+        passed -= 1
+    return at - column.of(jump_row(passed), LOST)
+
+func new_goal(goal: Int) -> Int:
+    let place = place_of_goal(goal)
+    return column.of(place, POINT) - column.of(jump_row(column.of(place, AHEAD)), LOST)
+
+func end_of_jump(one: *mut Int) -> Int:
+    let goal = column.of(one, GOAL)
+    if goal >= 0:
+        return new_goal(goal)
+    if column.of(one, GAIN) == 0:
+        return -1 - goal
+    let other = jump_row(column.of(one, NEAR))
+    return column.of(other, AT) - column.of(other, LOST)
+
+// Move the code and write all jumps.
+func write_jumps(lost: Int) -> Int:
+    var from = beginning
+    ending = bin.pos()
+    for k in 0..<jump_count:
+        let one = jump_row(k)
+        let at = column.of(one, AT)
+        let to = at - column.of(one, LOST)
+        let gain = column.of(one, GAIN)
+        let size = length_of(at)
+        let condition = code_byte(at + 1)
+        bin.slide(from, to - (at - from), at - from)
+        from = at + size
+        let distance = end_of_jump(one) - to - size + gain
+        if gain == 3:
+            bin.put(to, 0xeb)
+            bin.put(to + 1, distance)
+        else if gain != 0:
+            bin.put(to, condition - 0x10)
+            bin.put(to + 1, distance)
+        else:
+            bin.put(to, code_byte(at))
+            if size == 6:
+                bin.put(to + 1, condition)
+            bin.patch(to + size - 4, distance)
+    bin.slide(from, from - lost, ending - from)
+    return bin.rewind(ending - lost)
+
+// Everything else that knows a position of the function: the references of the linker, the start
+// of each instruction of the IR in front of `labelled`, the literals, the entries for C, the ends
+// of the frame and the record for the proof.
+func move_positions(entry: Int, labelled: Int) -> Int
+uses io:
+    passed = 0
+    for i in first_site..<links.count():
+        let at = links.site(i)
+        let to = moved_to(at)
+        let target = links.near_target(i)
+        if passed > 0 && column.of(jump_row(passed - 1), AT) + 2 == at &&
+           column.of(jump_row(passed - 1), GAIN) != 0:
+            // This jump goes to another one now.
+            links.drop_site(i)
+        else if target >= beginning && target < ending:
+            links.move_site(i, to, moved_to(target))
+        else:
+            links.move_site(i, to, target)
+    for i in (entry + 1)..<labelled:
+        links.define(i, moved_to(links.offset(i)))
+    for k in 0..<literal_count:
+        let one = column.row(literals, k * LITERAL)
+        column.fill(one, AT, moved_to(column.of(one, AT)))
+    for k in first_thunk..<abi.thunk_count():
+        let id = abi.thunk_function(k)
+        abi.move_thunk(id, moved_to(abi.thunk(id)))
+    for k in first_leaf..<fault.leaf_count():
+        fault.move_leaf(k, moved_to(fault.leaf(k)))
+    if journal_on:
+        for k in 0..<(machine.count() * 2):
+            cell_set(positions, k, moved_to(cell_get(positions, k)))
+        for b in 0..<point_count:
+            machine.assign(b, machine.LABEL, new_goal(b))
+    return links.keep_sites(first_site)

@@ -1,4 +1,5 @@
-// The places in the frame of each function, for a target that lays out its frames again.
+// The places in the frame of each function, for a target that lays out its frames again and for
+// one that keeps words of the frame in registers.
 module check.symbols
 
 var last_place: ptr
@@ -6,33 +7,71 @@ var place_offset: ptr
 var place_bytes: ptr
 var place_before: ptr
 var frame_places: Int
+var place_room: Int
+
+func listing_places() -> Bool:
+    return host.small() || host.target_id() == 1
+
+// Code from a portable file comes without a list.
+func listed() -> Bool:
+    let nil: ptr = 0
+    return last_place != nil
 
 func forget_places(id: Int) -> Int
 uses io:
-    if !host.small():
+    if !listing_places():
         return 0
-    let nil: ptr = 0
-    if last_place == nil:
+    if !listed():
+        place_room = 1048576
         last_place = column.reserve(65536)
-        place_offset = column.reserve(1048576)
-        place_bytes = column.reserve(1048576)
-        place_before = column.reserve(1048576)
+        place_offset = column.reserve(place_room)
+        place_bytes = column.reserve(place_room)
+        place_before = column.reserve(place_room)
     return column.write(last_place, id, 0)
 
 func note_place(offset: Int, bytes: Int) -> Int
 uses io:
-    if !host.small() || bytes == 0:
+    if !listing_places() || bytes == 0:
         return offset
+    let place = add_place(offset, bytes, column.read(last_place, active))
+    column.write(last_place, active, place)
+    return offset
+
+// A place in front of the others of a list. The list belongs to nobody yet.
+pub func add_place(offset: Int, bytes: Int, before: Int) -> Int
+uses io:
+    if !listed():
+        return 0
     frame_places += 1
+    if frame_places == place_room:
+        place_room *= 2
+        place_offset = column.grown(place_offset, frame_places)
+        place_bytes = column.grown(place_bytes, frame_places)
+        place_before = column.grown(place_before, frame_places)
     column.write(place_offset, frame_places, offset)
     column.write(place_bytes, frame_places, bytes)
-    column.write(place_before, frame_places, column.read(last_place, active))
-    column.write(last_place, active, frame_places)
-    return offset
+    column.write(place_before, frame_places, before)
+    return frame_places
+
+pub func own_places(id: Int, list: Int) -> Int
+uses io:
+    if !listed():
+        return 0
+    return column.write(last_place, id, list)
+
+pub func places_count() -> Int:
+    return frame_places
+
+// Take back all places behind that number.
+pub func drop_places(count: Int) -> Int:
+    frame_places = count
+    return count
 
 // The newest place of a function, and the one before another place. Zero ends the list.
 pub func newest_place(id: Int) -> Int
 uses io:
+    if !listed():
+        return 0
     return column.read(last_place, id)
 
 pub func earlier_place(at: Int) -> Int

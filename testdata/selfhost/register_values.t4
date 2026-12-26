@@ -1,0 +1,223 @@
+// Random functions with numbers, for the values that a compiler keeps in registers: many of them
+// alive at the same time and across calls, loops with several ways out, shifts and divisions
+// that want fixed registers, large frames, records, arrays and lists of records between them. This
+// program computes every function itself, and the compiled program compares its results with that.
+//
+// Arguments: COMPILER DIRECTORY [ROUNDS [SEED [CHECKER]]]. One round is one program with 24
+// functions. The checker is the compiler of register_checker.t4, which then builds all programs
+// and proves their registers.
+module register_values
+
+import backend_tool as t
+import base.output as bin
+import base.argv as argv
+import base.spelling as str
+import lib.core.process as proc
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+const NODES: Int = 60000
+// The option that needs a directory.
+const TELEMETRY: Int = 6
+const FUNCTIONS: Int = 24
+const LAST: Int = 23
+// The status of a program without a wrong result.
+const FINISHED: Int = 99
+const VARIABLES: Int = 24
+const COUNTERS: Int = 12
+const NUMBERS: Int = 8
+const BYTES: Int = 40
+const FIELDS: Int = 3
+// A list of records with a field of each type, and one more record of that kind behind them.
+const ROWS: Int = 4
+// The values of one call: its variables, its counters, both arrays, the record, the word, the
+// records of the list and how many numbers a long list has.
+const FRAME: Int = 143
+
+// The types. The first four have a sign.
+const INT: Int = 0
+const I64: Int = 1
+const I16: Int = 2
+const I8: Int = 3
+const U32: Int = 4
+const U64: Int = 5
+const U16: Int = 6
+const U8: Int = 7
+const TYPES: Int = 8
+
+// The parts of all functions. What a part is decides about the meaning of its numbers.
+var kind: [60000]u8
+var typ: [60000]u8
+var first: [60000]Int
+var second: [60000]Int
+var third: [60000]Int
+var number: [60000]i64
+// The statement behind a statement.
+var after: [60000]Int
+var count: Int
+var random: u64
+
+// Each function: its body, its result, its variables with the parameters in front, the steps of
+// one call, and whether the compiler may copy it.
+var body: [24]Int
+var result: [24]Int
+var variables: [24]Int
+var parameters: [24]Int
+var steps: [24]Int
+var alone: [24]Bool
+// Which arrays and records it has, and where they are.
+var extras: [24]Int
+var styles: [24]Int
+// The compiler with the proof, or zero.
+var checker: Int
+// The program has no lists, so it needs no heap.
+var simple: Bool
+// How many numbers stand behind the fields of a record in the list, and whether it owns a String
+// and a list.
+var rest_words: Int
+var row_named: Bool
+var variable_type: [576]Int
+// The function that is being made, and how many loops and calls it has.
+var present: Int
+var counters: Int
+var calls: Int
+
+func draw(n: Int) -> Int:
+    random = random ^ random << 13
+    random = random ^ random >> 7
+    random = random ^ random << 17
+    return ((random >> 11) as Int & 2147483647) % n
+
+func chance(percent: Int) -> Bool:
+    return draw(100) < percent
+
+func bits(ty: Int) -> Int:
+    if ty == I64 || ty == U64:
+        return 64
+    if ty == INT || ty == U32:
+        return 32
+    if ty == I16 || ty == U16:
+        return 16
+    return 8
+
+func signed(ty: Int) -> Bool:
+    return ty < U32
+
+// The value of a type that has these lowest bits.
+func shaped(ty: Int, n: i64) -> i64:
+    let rest = 64 - bits(ty)
+    if rest == 0:
+        return n
+    if signed(ty):
+        return n << (rest as i64) >> (rest as i64)
+    return ((n as u64) << (rest as u64) >> (rest as u64)) as i64
+
+func add(what: Int, ty: Int, a: Int, b: Int, c: Int, n: i64) -> Int
+uses io:
+    count += 1
+    t.require(count < NODES, "too many parts in a random program")
+    kind[count] = what as u8
+    typ[count] = ty as u8
+    first[count] = a
+    second[count] = b
+    third[count] = c
+    number[count] = n
+    after[count] = 0
+    return count
+
+// Most programs are built with an option that adds code to them or changes their runtime. Eight of
+// sixteen also check at each step what stays in the registers and in the frame.
+func choose_option(build: inout proc.Command, seed: Int) -> Int
+uses io, link:
+    let options = ["", "-g", "--memory-holders", "--checking-heap", "--allocator=arena",
+        "--legacy-memory-runtime", "--emit-runtime-heap-telemetry", "--islands-debug"]
+    let which = seed % options.len
+    if which != 0:
+        t.arg(build, options[which])
+    if checker == 0 && seed / options.len % 2 != 0:
+        // The proof does not know the code of these checks.
+        t.arg(build, "--checking-registers")
+    if which == TELEMETRY:
+        t.arg(build, "--runtime-heap-telemetry-dir")
+        t.path(build, t.root())
+        // The program makes this file, and only if there is none.
+        let sidecar = str.terminated(t.path_in("values.heap.json"))
+        unsafe:
+            linux.syscall1(87u64, sidecar.data as u64)
+    return which
+
+func one_round(seed: Int) -> Int
+uses io, link:
+    random = seed as u64 * 2654435761u64 + 88172645463325252u64
+    count = 0
+    simple = seed % 3 == 0
+    let sizes = [0, 0, 0, 3, 12, 40]
+    rest_words = sizes[draw(6)]
+    row_named = chance(30)
+    for f in 0..<FUNCTIONS:
+        invent(f)
+    let mark = bin.pos()
+    write_program(seed)
+    t.write("values.t4", str.capture(mark))
+    bin.rewind(mark)
+    var compiler = t.cc()
+    if checker != 0:
+        compiler = checker
+    var build = t.command(compiler)
+    t.arg(build, "build")
+    if checker != 0:
+        t.arg(build, "-I")
+        t.arg(build, ".")
+    choose_option(build, seed)
+    t.arg(build, "-o")
+    t.path(build, t.path_in("values"))
+    t.path(build, t.path_in("values.t4"))
+    t.run(build, 0)
+    var program = t.command(t.path_in("values"))
+    if faulted && styles[LAST] != 0:
+        // The check of a list ends the program without a word.
+        t.run(program, 70)
+        return 1
+    if faulted:
+        t.run(program, 1)
+        t.require(t.occurrences(t.err(), "bounds trap") == 1, "a random program has no trap")
+        return 1
+    t.run(program, FINISHED)
+    return 0
+
+func number_of(index: Int, otherwise: Int) -> Int
+uses io:
+    let end = argv.read()
+    var at = argv.next_arg(0)
+    for _ in 0..<index:
+        if at < end:
+            at = argv.next_arg(at)
+    if at >= end:
+        return otherwise
+    let digits = argv.view(at)
+    var n = 0
+    for i in 0..<digits.len:
+        n = n * 10 + wire.view_byte(digits, i) - 48
+    return n
+
+func main() -> Int
+uses io, link:
+    var arguments = 0
+    let end = argv.read()
+    var at = argv.next_arg(0)
+    while at < end:
+        arguments += 1
+        at = argv.next_arg(at)
+    t.open("register_values", arguments)
+    let seed = number_of(3, 1)
+    let rounds = number_of(2, 160)
+    if arguments > 4:
+        checker = t.parameter(4)
+    var faults = 0
+    for round in 0..<rounds:
+        faults += one_round(seed + round)
+    t.require(rounds < 100 || faults > rounds / 8 && faults < rounds - rounds / 8,
+        "the random programs end too often, or too seldom, with a trap")
+    bin.raw("PASS random functions compute what this program computes\n")
+    bin.send(1)
+    return t.close()

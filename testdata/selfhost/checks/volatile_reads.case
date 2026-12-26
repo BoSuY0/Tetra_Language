@@ -1,0 +1,159 @@
+# Accesses that something outside of the program can see. The book needs an untraced row: a program
+# that the test core traces cannot stop its own child.
+= every volatile read happens once, in its place, with a new value
+: reads.t4
++ // The parent stops this program after every access to one word and adds one to it. So the word
++ // says how often the program read it, and every read must give the next number.
++ module main
++
++ import lib.sys.linux as linux
++
++ func traced(request: u64, pid: Int, at: u64, value: u64) -> Bool
++ uses io:
++     unsafe:
++         return linux.syscall4(101u64, request, pid as u64, at, value) == 0i64
++
++ func reads(word: *const u32) -> Int
++ uses mem, mmio:
++     var next = 0u32
++     unsafe:
++         for turn in 0..<5:
++             let first = core.volatile_read<u32>(word)
++             let second = core.volatile_read<u32>(word)
++             if first != next || second != next + 1u32:
++                 return 1
++             // Nobody uses this one.
++             let unused = core.volatile_read<u32>(word)
++             if core.volatile_read<u32>(word) != next + 3u32:
++                 return 2
++             if core.volatile_read<u32>(word) - core.volatile_read<u32>(word) != 0xffffffffu32:
++                 return 3
++             next += 6u32
++         while core.volatile_read<u32>(word) < 40u32:
++             next += 1u32
++         if next != 40u32:
++             return 4
++         var sum = 0u32
++         for turn in 0..<4:
++             sum = sum * 2u32 + core.volatile_read<u32>(word)
++         if sum != 41u32 * 8u32 + 42u32 * 4u32 + 43u32 * 2u32 + 44u32:
++             return 5
++         return 45 - core.volatile_read<u32>(word) as Int
++
++ func watch(pid: Int, word: u64) -> Int
++ uses alloc, io, mem:
++     var state = core.make_i32(1)
++     var count = 0u64
++     while true:
++         unsafe:
++             if linux.syscall4(61u64, pid as u64, state.ptr as u64, 0u64, 0u64) != pid as i64:
++                 return 101
++         let status = state[0]
++         if status & 127 == 0:
++             return status >> 8 & 255
++         let signal = status >> 8 & 255
++         if signal == 19:
++             // Register 0 has the address; register 7 says: reads and writes of four bytes.
++             if !traced(6u64, pid, 848u64, word) || !traced(6u64, pid, 904u64, 0xf0001u64):
++                 return 102
++         else if signal == 5:
++             count += 1u64
++             if !traced(5u64, pid, word, count):
++                 return 103
++         else:
++             return 104
++         if !traced(7u64, pid, 0u64, 0u64):
++             return 105
++     return 0
++
++ func main() -> Int
++ uses alloc, io, mem, mmio:
++     var words = core.make_i32(4)
++     unsafe:
++         let word = words.ptr as *const u32
++         let pid = linux.syscall0(57u64) as Int
++         if pid != 0:
++             return watch(pid, word as usize as u64)
++         traced(0u64, 0, 0u64, 0u64)
++         let own = linux.syscall0(39u64) as u64
++         linux.syscall2(62u64, own, 19u64)
++         return reads(word)
+% CHECKS --checking-registers=false --checking-registers
+$ tetra build {CHECKS} reads.t4 -o reads
+$ reads
+%
+= a loop sees every number that somebody else changes, whatever way leads to it
+% CHECKS --checking-registers=false --checking-registers -g
+$ tetra build {CHECKS} -I @/. -o changes @/testdata/selfhost/outside_changes.t4
+$ changes
+%
+= a loop sees what a signal handler changes in a lent record
+: handler.t4
++ module main
++
++ import lib.sys.linux as linux
++
++ extern "C":
++     func signal(number: i32, handler: extern "C" fn(i32) -> void) -> ptr
++
++ struct State:
++     ready: Int
++     count: i64
++
++ struct Outer:
++     name: Int
++     inner: State
++
++ var state: State
++ var outer: Outer
++
++ func handler(number: i32) -> void:
++     state.ready += 1
++     state.count += 1i64
++     outer.inner.ready += 1
++
++ func field(limit: Int) -> Int:
++     var turns = 0
++     while state.ready < limit:
++         turns = turns ^ 1
++     return turns
++
++ func lent(s: inout State, limit: Int) -> Int:
++     var turns = 0
++     while s.ready < limit:
++         turns = turns ^ 1
++     return turns
++
++ func counted(s: inout State, limit: i64) -> Int:
++     var turns = 0
++     while s.count < limit:
++         turns = turns ^ 1
++     return turns
++
++ func nested(o: inout Outer, limit: Int) -> Int:
++     var turns = 0
++     while o.inner.ready < limit:
++         turns = turns ^ 1
++         if o.name < 0:
++             return turns
++     return turns
++
++ func main() -> Int
++ uses alloc, io, link, mem:
++     // One beat each millisecond. The numbers are halves of seconds and microseconds.
++     var times = core.make_i32(8)
++     times[2] = 1000
++     times[6] = 1000
++     unsafe:
++         signal(14, handler as extern "C" fn(i32) -> void)
++         linux.syscall3(38u64, 0u64, times.ptr as u64, 0u64)
++     field(3)
++     lent(state, state.ready + 3)
++     lent(outer.inner, state.ready + 3)
++     counted(state, state.count + 3i64)
++     nested(outer, state.ready + 3)
++     return 0
+% CHECKS --checking-registers=false --checking-registers -g
+$ tetra build {CHECKS} -I @/. -o handler handler.t4
+$ handler
+%

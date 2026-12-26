@@ -1,0 +1,236 @@
+// The machine code of the nodes of one function, with the registers that opt.machine chose.
+module codegen.x64
+
+// A literal: the position of its distance, and the text.
+const LITERAL: Int = 2
+const TEXT: Int = 1
+// So many moves cost less on both ways of a branch than a jump on one of them.
+const FEW_MOVES: Int = 2
+var literals: ptr
+var literal_count: Int
+var this_block: Int
+
+func field(n: Int, name: Int) -> Int:
+    return machine.node(n, name)
+
+func value_place(v: Int, n: Int) -> Int:
+    return machine.whereabouts(v, n * 4)
+
+// Read an operand from its register or from its home.
+func use_value(v: Int, n: Int) -> Int:
+    return use_place(v, value_place(v, n))
+
+func use_place(v: Int, r: Int) -> Int:
+    if r == machine.MEMORY:
+        return use_memory(select.FRAME, NO_INDEX, 0, machine.home(v))
+    return use_register(r)
+
+// The operand in a register, which is `scratch` if it has none.
+func in_register(v: Int, n: Int, scratch: Int, wide: Bool) -> Int:
+    let r = value_place(v, n)
+    if r != machine.MEMORY:
+        return r
+    use_memory(select.FRAME, NO_INDEX, 0, machine.home(v))
+    code(wide, 0x8b, scratch)
+    return scratch
+
+func in_exact(v: Int, n: Int, to: Int, wide: Bool) -> Int:
+    let r = value_place(v, n)
+    if r != to:
+        use_place(v, r)
+        code(wide, 0x8b, to)
+    return to
+
+// The memory operand of a node.
+func use_node(n: Int) -> Int
+uses io:
+    let one = machine.fields(n)
+    var base0 = column.of(one, machine.BASE)
+    let index0 = column.of(one, machine.INDEX)
+    let offset = column.of(one, machine.VALUE)
+    let scale = column.of(one, machine.KIND) >> 4 & 3
+    var index = NO_INDEX
+    if index0 > 0:
+        index = value_place(index0, n)
+        if index == machine.MEMORY:
+            return errors.fail("an index has no register")
+        if base0 == select.STATIC:
+            return errors.fail("a static address has an index")
+    if base0 > 0:
+        base0 = in_register(base0, n, SCRATCH, true)
+    return use_memory(base0, index, scale, offset)
+
+// The same for an instruction with a constant. The first words of the static memory are too
+// near to its start for an address that counts from behind the constant.
+func use_node_constant(n: Int) -> Int
+uses io:
+    use_node(n)
+    if rm_base != select.STATIC || rm_offset >= 4:
+        return rm_base
+    code(true, 0x8d, SCRATCH)
+    return use_memory(SCRATCH, NO_INDEX, 0, 0)
+
+func target(n: Int) -> Int:
+    if field(n, machine.RESULT) == 0:
+        return SCRATCH
+    let r = machine.result_place(n)
+    if r == machine.MEMORY:
+        return SCRATCH
+    return r
+
+// The result is in this register now, which is its place or the scratch register. Its home can
+// need it too.
+func finish_node(n: Int, r: Int) -> Int:
+    let v = field(n, machine.RESULT)
+    if v != 0 && (r == SCRATCH || machine.fresh(v)):
+        return store_home(v, r)
+    return r
+
+func moves() -> Int
+uses io:
+    while machine.step():
+        let what = machine.step_code()
+        if what == machine.STORE:
+            store_home(machine.step_subject(), machine.step_source())
+        else if what == machine.LOAD:
+            load_home(machine.step_subject(), machine.step_target())
+        else if what == machine.COPY:
+            move_register(true, machine.step_target(), machine.step_source())
+        else:
+            use_register(machine.step_source())
+            code(true, 0x87, machine.step_target())
+    return 0
+
+// The next block with code. Choices of values leave empty ones behind.
+func next_block() -> Int:
+    var b = this_block + 1
+    while b < machine.blocks_count() && machine.empty(b):
+        b += 1
+    return b
+
+func go_on(b: Int) -> Int
+uses io:
+    if machine.cross(this_block, b) > 0:
+        moves()
+    if b != next_block():
+        return jump_to(b, 0)
+    return b
+
+// The planned moves can stand in front of the branch, because they leave the flags alone. The way
+// out of a loop keeps its moves for itself.
+func move_early(taken: Int, next: Int, count: Int) -> Bool:
+    if taken > this_block && count > FEW_MOVES ||
+       machine.part(taken, machine.DEPTH) < machine.part(next, machine.DEPTH):
+        return false
+    return machine.harmless(this_block, next)
+
+func branch_node(n: Int) -> Int
+uses io:
+    var cc = field(n, machine.KIND)
+    var taken = field(n, machine.VALUE)
+    var next = machine.part(this_block, machine.NEXT) - 1
+    if taken == next_block() || next <= this_block && taken > this_block:
+        cc = cc ^ 1
+        taken = next
+        next = field(n, machine.VALUE)
+    let count = machine.cross(this_block, taken)
+    if count == 0:
+        jump_to(taken, cc)
+    else if move_early(taken, next, count):
+        moves()
+        jump_to(taken, cc)
+    else if taken <= this_block && next > this_block && machine.cross(this_block, next) == 0:
+        // The end of a loop: the moves stand in the way back.
+        jump_to(next, cc ^ 1)
+        machine.cross(this_block, taken)
+        moves()
+        return jump_to(taken, 0)
+    else if machine.part(taken, machine.WAYS) == 1 && taken > this_block:
+        // Nobody else comes there, so that block can begin with the moves.
+        machine.assign(taken, machine.ARRIVES, this_block + 1)
+        jump_to(taken, cc)
+    else:
+        jump_to(add_edge(this_block, taken), cc)
+    return go_on(next)
+
+func write_edges() -> Int
+uses io:
+    for k in 0..<edge_count:
+        place_here(edge_place(k))
+        let to = column.get(edges, k * EDGE + EDGE_TO)
+        machine.cross(column.get(edges, k * EDGE + EDGE_FROM), to)
+        moves()
+        jump_to(to, 0)
+    return edge_count
+
+// Equal texts have one place.
+func write_literals() -> Int
+uses io:
+    for k in 0..<literal_count:
+        let at = column.get(literals, k * LITERAL + AT)
+        let token = column.get(literals, k * LITERAL + TEXT)
+        if token >= 0:
+            let length = bin.word(0)
+            bin.word(0)
+            let start = bin.pos()
+            product.string_data(token)
+            bin.patch(length, bin.pos() - start)
+            for other in k..<literal_count:
+                if column.get(literals, other * LITERAL + TEXT) == token:
+                    let site = column.get(literals, other * LITERAL + AT)
+                    bin.patch(site, start - site - 4)
+                    column.set(literals, other * LITERAL + TEXT, -1)
+    return bin.pos()
+
+// Write the function between these instructions. False means that it needs its stack code.
+func in_registers(entry: Int, stop: Int) -> Bool
+uses io:
+    if select.select(entry, stop) == 0:
+        return false
+    let start = begin_jumps(machine.blocks_count())
+    literal_count = 0
+    // The next instruction of the IR that has no position yet.
+    var labelled = entry + 1
+    // The body of a linked function is one operation that sets the stack pointer by itself.
+    let checking = host.checking_registers() && ir.op(entry + 1) != ir.IMPORT
+    for b in 0..<machine.blocks_count():
+        this_block = b
+        place_here(column.row(points, b * PLACES))
+        let from = machine.part(b, machine.ARRIVES)
+        if from != 0:
+            machine.cross(from - 1, b)
+            moves()
+        let end = machine.part(b, machine.TO)
+        for n in machine.part(b, machine.FROM)..<end:
+            let site = field(n, machine.SITE)
+            if labelled <= site:
+                labelled = links.label_up_to(labelled, site)
+            if journal_on:
+                note_position(n, 0)
+            if machine.arrives(n) && machine.approach(n) > 0:
+                moves()
+            if journal_on:
+                note_position(n, 1)
+            // The last node leaves the block.
+            let checked = checking && n + 1 < end
+            if checked:
+                watch(n)
+            write_node(n, entry)
+            if checked:
+                check_copies(n)
+    write_edges()
+    write_jumps(choose_short())
+    move_positions(entry, labelled)
+    write_literals()
+    if journal_on:
+        note_function(entry, start)
+    links.label_up_to(labelled, stop - 1)
+    return true
+
+func release_registers() -> Int
+uses io:
+    jumps = column.release(jumps)
+    edges = column.release(edges)
+    points = column.release(points)
+    literals = column.release(literals)
+    return select.finish()

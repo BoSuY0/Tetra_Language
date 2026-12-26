@@ -1,0 +1,122 @@
+// Terms in words, for the message of a failure.
+module main
+
+// Four letters for each kind of term.
+const TERM_NAMES: String =
+    "numbnameframstatcodefunclow3zerosignsum op  shifunarquotsignreadcomptestif  choibytereal"
+
+// The functions whose failure comes with all details.
+const MOST_DETAILS: Int = 3
+
+func spell(t: Int, depth: Int) -> Int
+uses io:
+    if t == 0:
+        return bin.byte0(45)
+    let what = piece(t, 0)
+    for k in 0..<4:
+        bin.byte0(TERM_NAMES[what * 4 - 4 + k] as Int)
+    if depth == 0:
+        return bin.raw("...")
+    bin.byte0(40)
+    for k in 1..<5:
+        if k > 1:
+            bin.byte0(32)
+        if holds_term(what, k):
+            spell(piece(t, k), depth - 1)
+        else:
+            bin.number(piece(t, k))
+    return bin.byte0(41)
+
+func holds_term(what: Int, k: Int) -> Bool:
+    if what <= FUNCTION:
+        return false
+    if what == HALF:
+        return k == 1
+    if what == ZEROS || what == SIGNED || what == READ || what == SIGNS || what == VERDICT:
+        return k == 2
+    if what == TESTED:
+        return k == 1
+    if what == PATCHED:
+        return k < 3
+    if what == CHOICE:
+        return k > 1
+    return k == 2 || k == 3
+
+// What a place has and what it should have.
+func differ(found0: Int, wanted0: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("  found  ")
+    spell(found0, 4)
+    bin.raw("\n  wanted ")
+    spell(wanted0, 4)
+    bin.byte0(10)
+    if wrong < MOST_DETAILS && !broken():
+        bin.send_from(2, mark)
+    bin.rewind(mark)
+    return 0
+
+// The last nodes of the block, and the present one: the fields and the extra words.
+func list_nodes() -> Int
+uses io:
+    if wrong > MOST_DETAILS:
+        return 0
+    var n = present - 15
+    if n < part(this_block, machine.FROM):
+        n = part(this_block, machine.FROM)
+    while n <= present:
+        bin.raw("  node ")
+        bin.number(n)
+        bin.byte0(58)
+        for name in machine.CODE..<(MORE + 1):
+            bin.byte0(32)
+            if name == POSITION || name == OWN:
+                bin.number(node(n, name) - begin)
+            else:
+                bin.number(node(n, name))
+        bin.byte0(10)
+        n += 1
+    list_promises(this_block)
+    for name in machine.NEXT..<(machine.OTHER + 1):
+        if part(this_block, name) > 0:
+            list_promises(part(this_block, name) - 1)
+    return n
+
+func list_deeds() -> Int
+uses io:
+    let mark = bin.pos()
+    for side in DONE..<(WANTED + 1):
+        for k in 0..<deed_counts[side]:
+            let at = (side * MOST_EFFECTS + k) * EFFECT
+            if side == DONE:
+                bin.raw("  done   ")
+            else:
+                bin.raw("  wanted ")
+            bin.number(deeds[at])
+            for name in 1..<EFFECT:
+                bin.byte0(32)
+                bin.number(deeds[at + name])
+                if deeds[at + name] > 0 && deeds[at + name] <= term_count:
+                    bin.byte0(61)
+                    spell(deeds[at + name], 3)
+            bin.byte0(10)
+    if wrong < MOST_DETAILS && !broken():
+        bin.send_from(2, mark)
+    return bin.rewind(mark)
+
+// The promises at the start of a block: values and places.
+func list_promises(b: Int) -> Int
+uses io:
+    bin.raw("  block ")
+    bin.number(b)
+    bin.raw(" expects")
+    var k = part(b, PROMISES)
+    while k < part(b, PROMISES + 1):
+        bin.byte0(32)
+        bin.number(x64.journal_at(k))
+        bin.byte0(58)
+        bin.number(x64.journal_at(k + 1))
+        if always_home(x64.journal_at(k)):
+            bin.byte0(42)
+        k += 2
+    return bin.byte0(10)

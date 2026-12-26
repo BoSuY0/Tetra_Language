@@ -1,0 +1,339 @@
+// Numbers for values. The same number means the same value for every input of the function.
+module main
+
+const TERM: Int = 6
+const BUCKETS: Int = 65536
+var terms: ptr
+var buckets: ptr
+var term_count: Int
+
+// What a term is. NUMBER has the lower and the upper half of a constant. Names have a value that
+// nobody knows: what enters a block, a result of a call, a register after a call.
+const NUMBER: Int = 1
+const NAME: Int = 2
+const FRAME_BASE: Int = 3
+const STATIC_BASE: Int = 4
+// A code address of this function, and the address of a function.
+const HERE: Int = 5
+const FUNCTION: Int = 6
+// The lower half of a term with zeros above it, and extended lower bytes: how many, and of what.
+const HALF: Int = 7
+const ZEROS: Int = 8
+const SIGNED: Int = 9
+// width | scale << 4, base, index, offset.
+const SUM: Int = 10
+// operation | width << 8, and both operands.
+const BINARY: Int = 11
+const SHIFT: Int = 12
+const UNARY: Int = 13
+// rest | width << 4 | unsigned << 8, and both operands.
+const QUOTIENT: Int = 14
+// The word above a negative or positive number.
+const SIGNS: Int = 15
+// size, address, node.
+const READ: Int = 16
+const COMPARED: Int = 17
+const TESTED: Int = 18
+const VERDICT: Int = 19
+// The other value if the condition holds.
+const CHOICE: Int = 20
+// A term with a new lowest byte.
+const PATCHED: Int = 21
+// opcode | width << 16, and both operands.
+const REAL: Int = 22
+
+// The names.
+const ENTERS: Int = 1
+const RESULT: Int = 2
+const LOST: Int = 3
+const WAITS: Int = 4
+
+func start_terms() -> Int
+uses io:
+    let nil: ptr = 0
+    if terms == nil:
+        terms = column.reserve(1048576)
+        buckets = column.reserve(BUCKETS)
+    for t in 1..<(term_count + 1):
+        column.write(buckets, term_hash(t), 0)
+    term_count = 0
+    lost = 0
+    return 0
+
+func hash(a: Int, b: Int, c: Int, d: Int, e: Int) -> Int:
+    var h = a * 31 + b
+    h = h * 1000003 ^ c
+    h = h * 1000003 ^ d
+    h = h * 1000003 ^ e
+    return (h ^ h >> 15) & BUCKETS - 1
+
+func piece(t: Int, k: Int) -> Int
+uses io:
+    return column.read(terms, t * TERM + k)
+
+func term_hash(t: Int) -> Int
+uses io:
+    return hash(piece(t, 0), piece(t, 1), piece(t, 2), piece(t, 3), piece(t, 4))
+
+func term(what: Int, a: Int, b: Int, c: Int, d: Int) -> Int
+uses io:
+    let h = hash(what, a, b, c, d)
+    var t = column.read(buckets, h)
+    while t != 0:
+        if piece(t, 0) == what && piece(t, 1) == a && piece(t, 2) == b && piece(t, 3) == c &&
+           piece(t, 4) == d:
+            return t
+        t = piece(t, 5)
+    term_count += 1
+    let at = term_count * TERM
+    if at + TERM >= room:
+        terms = column.grown(terms, room)
+        room = room * 2
+    let facts = [what, a, b, c, d, column.read(buckets, h)]
+    for k in 0..<TERM:
+        column.write(terms, at + k, facts[k])
+    column.write(buckets, h, term_count)
+    return term_count
+
+var room: Int = 1048576
+var lost: Int
+
+// A value that nobody knows.
+func unknown() -> Int
+uses io:
+    lost += 1
+    return term(NAME, LOST, lost, 0, 0)
+
+func number(low: Int, high: Int) -> Int
+uses io:
+    return term(NUMBER, low, high, 0, 0)
+
+func signed_number(n: Int) -> Int
+uses io:
+    return number(n, n >> 31)
+
+func constant(t: Int) -> Bool
+uses io:
+    return piece(t, 0) == NUMBER
+
+func whole(t: Int) -> i64
+uses io:
+    return (piece(t, 2) as i64) << 32i64 | piece(t, 1) as u32 as i64
+
+// The upper half is zero.
+func short(t: Int) -> Bool
+uses io:
+    let what = piece(t, 0)
+    let a = piece(t, 1)
+    if what == NUMBER:
+        return piece(t, 2) == 0
+    if what == HALF || what == ZEROS || what == VERDICT:
+        return true
+    if what == READ:
+        return a <= 4
+    if what == SUM:
+        return a & 15 == 4
+    if what == BINARY || what == SHIFT || what == UNARY:
+        return a >> 8 == 4
+    if what == QUOTIENT:
+        return a >> 4 & 15 == 4
+    if what == REAL:
+        return a >> 16 == 4
+    return false
+
+func half(t: Int) -> Int
+uses io:
+    if t == 0 || short(t):
+        return t
+    let what = piece(t, 0)
+    if what == NUMBER:
+        return number(piece(t, 1), 0)
+    if what == SIGNED && piece(t, 1) == 4:
+        return half(piece(t, 2))
+    if what == SUM:
+        let how = piece(t, 1)
+        return sum(4, piece(t, 2), piece(t, 3), how >> 4, piece(t, 4))
+    return term(HALF, t, 0, 0, 0)
+
+func sized(t: Int, width: Int) -> Int
+uses io:
+    if width == 4:
+        return half(t)
+    return t
+
+// The lowest bytes of a term with zeros or signs above them.
+func extended(size: Int, signs: Bool, t0: Int) -> Int
+uses io:
+    var t = t0
+    var again = size < 8
+    while again:
+        let outer = piece(t, 0)
+        again = false
+        if outer == HALF:
+            t = piece(t, 1)
+            again = true
+        else if (outer == ZEROS || outer == SIGNED) && piece(t, 1) >= size:
+            t = piece(t, 2)
+            again = true
+        else if outer == PATCHED && size == 1:
+            t = piece(t, 2)
+            again = true
+        else if outer == SUM && half(t) != t:
+            t = half(t)
+            again = true
+    if size >= 8:
+        return t
+    let what = piece(t, 0)
+    if what == NUMBER:
+        let gap = 32 - size * 8
+        let low = piece(t, 1)
+        if signs:
+            return signed_number(low << gap >> gap)
+        if size == 4:
+            return number(low, 0)
+        return number(low & (1 << (size * 8)) - 1, 0)
+    if !signs:
+        if size == 4:
+            return half(t)
+        if what == READ && piece(t, 1) <= size || what == VERDICT:
+            return t
+        return term(ZEROS, size, t, 0, 0)
+    return term(SIGNED, size, t, 0, 0)
+
+func is_base(t: Int) -> Bool
+uses io:
+    let what = piece(t, 0)
+    return what == FRAME_BASE || what == STATIC_BASE
+
+// base + (index << scale) + offset. Zero stands for a part that is absent.
+func sum(width: Int, base0: Int, index0: Int, scale0: Int, offset0: Int) -> Int
+uses io:
+    var base = sized(base0, width)
+    var index = sized(index0, width)
+    var scale = scale0
+    var offset = offset0
+    if base != 0 && index == 0 && piece(base, 0) == SUM && piece(base, 1) & 15 == width:
+        // One sum with both offsets, if that is a number of 32 bits.
+        let all = offset as i64 + piece(base, 4) as i64
+        if all as Int as i64 == all:
+            offset = all as Int
+            index = piece(base, 3)
+            scale = piece(base, 1) >> 4
+            base = piece(base, 2)
+    if index == 0:
+        if base == 0:
+            return sized(signed_number(offset), width)
+        if offset == 0 && !is_base(base):
+            return base
+        if constant(base):
+            let all = whole(base) + offset as i64
+            return sized(number(all as Int, (all >> 32i64) as Int), width)
+        return term(SUM, width, base, 0, offset)
+    if scale == 0:
+        if base == 0:
+            return sum(width, index, 0, 0, offset)
+        if base == index:
+            return sum(width, 0, index, 1, offset)
+        if constant(base) && (!constant(index) || index < base) || index < base &&
+           !constant(index):
+            let kept = base
+            base = index
+            index = kept
+    if constant(index):
+        var all = (whole(index) << scale as i64) + offset as i64
+        if width == 4 || all as Int as i64 == all:
+            return sum(width, base, 0, 0, all as Int)
+        if base == 0 || constant(base):
+            if base != 0:
+                all += whole(base)
+            return number(all as Int, (all >> 32i64) as Int)
+    return term(SUM, width | scale << 4, base, index, offset)
+
+func binary(operation: Int, width: Int, a0: Int, b0: Int) -> Int
+uses io:
+    var a = sized(a0, width)
+    var b = sized(b0, width)
+    if operation == select.ADD:
+        return sum(width, a, b, 0, 0)
+    if operation != select.SUBTRACT && constant(a) && !constant(b):
+        let kept = a
+        a = b
+        b = kept
+    if a == b && (operation == select.XOR || operation == select.SUBTRACT):
+        return number(0, 0)
+    if operation == select.AND && width == 4 && constant(b) &&
+       (piece(b, 1) == 255 || piece(b, 1) == 65535):
+        if piece(b, 1) == 255:
+            return extended(1, false, a)
+        return extended(2, false, a)
+    if operation != select.SUBTRACT && b < a && constant(a) == constant(b):
+        let kept = a
+        a = b
+        b = kept
+    return term(BINARY, operation | width << 8, a, b, 0)
+
+// The same with a constant whose sign fills the upper half.
+func with_number(operation: Int, width: Int, a: Int, n: Int) -> Int
+uses io:
+    if operation == select.ADD:
+        return sum(width, a, 0, 0, n)
+    return binary(operation, width, a, signed_number(n))
+
+func shifted(operation: Int, width: Int, a: Int, count: Int) -> Int
+uses io:
+    if operation == select.SHIFT_LEFT && count > 0 && count < 4:
+        return sum(width, 0, a, count, 0)
+    return term(SHIFT, operation | width << 8, sized(a, width), number(count, 0), 0)
+
+func shifted_by(operation: Int, width: Int, a: Int, count: Int) -> Int
+uses io:
+    return term(SHIFT, operation | width << 8, sized(a, width), half(count), 0)
+
+func unary(operation: Int, width: Int, a: Int) -> Int
+uses io:
+    return term(UNARY, operation | width << 8, sized(a, width), 0, 0)
+
+func quotient(rest: Bool, width: Int, unsigned: Bool, a: Int, b: Int) -> Int
+uses io:
+    var how = width << 4
+    if rest:
+        how += 1
+    if unsigned:
+        how += 256
+    return term(QUOTIENT, how, sized(a, width), sized(b, width), 0)
+
+func read(size: Int, address: Int) -> Int
+uses io:
+    return term(READ, size, address, present, 0)
+
+func compared(size: Int, a: Int, b: Int) -> Int
+uses io:
+    return term(COMPARED, size, extended(size, false, a), extended(size, false, b), 0)
+
+func tested(a: Int, low: Int, high: Int) -> Int
+uses io:
+    if high == 0:
+        return term(TESTED, half(a), low, 0, 0)
+    return term(TESTED, a, low, high, 0)
+
+// Only equality with zero holds for each way to test some bits.
+func decided(cc: Int, t: Int) -> Int
+uses io:
+    if piece(t, 0) == TESTED && cc & 14 != 4:
+        complain("a test of bits decides about an order")
+    return t
+
+func verdict(cc: Int, flags: Int) -> Int
+uses io:
+    return term(VERDICT, cc & 15, decided(cc, flags), 0, 0)
+
+func choice(cc: Int, flags: Int, kept: Int, other: Int) -> Int
+uses io:
+    decided(cc, flags)
+    if cc & 1 != 0:
+        return term(CHOICE, cc & 14, flags, other, kept)
+    return term(CHOICE, cc & 14, flags, kept, other)
+
+func real(operation: Int, width: Int, a: Int, b: Int) -> Int
+uses io:
+    return term(REAL, operation | width << 16, a, b, 0)

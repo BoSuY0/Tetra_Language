@@ -1,0 +1,183 @@
+// Words of memory whose value a block already has. A second read of the same place takes that
+// value, unless something in between can have changed the place.
+module codegen.x64_select
+
+// Any store can change the place, or only one that names a header: the address and the length
+// of a slice. Or it is a variable of the program, which no other object contains.
+const ANYWHERE: Int = 0
+const HEADER: Int = 1
+const GLOBAL: Int = 2
+// The word has the address of a header, so it is no number in a list.
+const OWNER: Int = 3
+// The node found or made an element that is set. A store of an element keeps it so, because no
+// record starts with zero in a list, but a take does not.
+const MARK: Int = 4
+// The node reads no memory: it calculates the distance of an item from the first one.
+const PRODUCT: Int = 5
+
+// The nodes that read or wrote the places, their values, and what can change them.
+const READY: Int = 16
+var ready_nodes: [16]Int
+var ready_values: [16]Int
+var ready_kinds: [16]Int
+var ready_count: Int
+var ready_oldest: Int
+// Somebody else has the value of this node and of all earlier ones.
+var known_until: Int
+// What the next store writes: a number in an array, a variable of the program, a field of an
+// element in a list of records, a word of the block that an element comes to, or the mark of an
+// element that leaves its list.
+var storing: Int
+const ITEMS: Int = 1
+const GLOBALS: Int = 2
+const ELEMENTS: Int = 3
+const BLOCK_WORDS: Int = 4
+const LEAVES: Int = 5
+
+func forget_places() -> Int:
+    ready_count = 0
+    ready_oldest = 0
+    known_until = -1
+    storing = 0
+    return 0
+
+func remember(n: Int, v: Int, kind: Int) -> Int:
+    var k = ready_count
+    if k == READY:
+        k = ready_oldest
+        ready_oldest = (k + 1) % READY
+    else:
+        ready_count += 1
+    ready_nodes[k] = n
+    ready_values[k] = v
+    ready_kinds[k] = kind
+    return k
+
+func remove_place(k: Int) -> Int:
+    ready_count -= 1
+    ready_nodes[k] = ready_nodes[ready_count]
+    ready_values[k] = ready_values[ready_count]
+    ready_kinds[k] = ready_kinds[ready_count]
+    return k
+
+func same_place(one: *mut Int, other: *mut Int) -> Bool:
+    return of(one, machine.VALUE) == of(other, machine.VALUE) &&
+        of(one, machine.BASE) == of(other, machine.BASE) &&
+        of(one, machine.INDEX) == of(other, machine.INDEX) &&
+        of(one, machine.KIND) == of(other, machine.KIND)
+
+// The node still makes the value. Another node can have taken its place.
+func still_makes(n: Int, v: Int) -> Bool:
+    if machine.node(n, machine.CODE) == STORE:
+        return machine.node(n, machine.LEFT) == v
+    return machine.node(n, machine.CODE) == LOAD && machine.node(n, machine.RESULT) == v
+
+// The last node reads a place for this value. Take it back if the block has the value already.
+func known_value(v: Int, kind: Int) -> Int:
+    let last = machine.count() - 1
+    if host.debug():
+        return v
+    let place = machine.fields(last)
+    for k in 0..<ready_count:
+        let n = ready_nodes[k]
+        if n < last && same_place(machine.fields(n), place) && still_makes(n, ready_values[k]):
+            machine.drop()
+            if n > known_until:
+                known_until = n
+            return ready_values[k]
+    remember(last, v, kind)
+    return v
+
+// The last node calculates this value. Take it back if the block has the value already.
+func known_product(v: Int) -> Int:
+    let last = machine.count() - 1
+    if host.debug():
+        return v
+    let one = machine.fields(last)
+    for k in 0..<ready_count:
+        let n = ready_nodes[k]
+        let other = machine.fields(n)
+        if ready_kinds[k] == PRODUCT && n < last && of(other, machine.RESULT) == ready_values[k] &&
+           of(other, machine.CODE) == of(one, machine.CODE) &&
+           of(other, machine.LEFT) == of(one, machine.LEFT) &&
+           of(other, machine.KIND) == of(one, machine.KIND) &&
+           of(other, machine.VALUE) == of(one, machine.VALUE):
+            machine.drop()
+            if n > known_until:
+                known_until = n
+            return ready_values[k]
+    remember(last, v, PRODUCT)
+    return v
+
+// The last node looks at the mark of an element or sets it. The block can know already that the
+// element has it.
+func known_mark() -> Int:
+    let last = machine.count() - 1
+    if host.debug():
+        return last
+    for k in 0..<ready_count:
+        if ready_kinds[k] == MARK &&
+           same_place(machine.fields(ready_nodes[k]), machine.fields(last)):
+            return machine.drop()
+    return remember(last, 0, MARK)
+
+// The value is the address of a header.
+func name_header(v: Int) -> Int:
+    for k in 0..<ready_count:
+        if ready_values[k] == v && ready_kinds[k] == ANYWHERE:
+            ready_kinds[k] = OWNER
+    return v
+
+// The node of the value writes this variable now.
+func rename_place(v: Int, to: Int) -> Int:
+    for k in 0..<ready_count:
+        if ready_values[k] == v:
+            ready_values[k] = to
+    return to
+
+// A variable changes: its old value and the places that it names.
+func lose_places(v: Int) -> Int:
+    var k = ready_count
+    while k > 0:
+        k -= 1
+        let n = ready_nodes[k]
+        if ready_values[k] == v || machine.node(n, machine.BASE) == v ||
+           machine.node(n, machine.INDEX) == v || machine.node(n, machine.LEFT) == v:
+            remove_place(k)
+    return v
+
+// A store of a whole word at this offset of the frame or of the static memory is another one.
+func apart(n: Int, base0: Int, offset: Int) -> Bool:
+    let between = machine.node(n, machine.VALUE) - offset
+    return machine.node(n, machine.BASE) == base0 && machine.node(n, machine.INDEX) == 0 &&
+        (between >= 8 || between <= -8)
+
+func in_frame(n: Int) -> Bool:
+    return machine.node(n, machine.BASE) == FRAME && machine.node(n, machine.INDEX) == 0
+
+// This node writes to memory.
+func spoil(code: Int, base0: Int, index: Int, offset: Int) -> Int:
+    let how = storing
+    if code != STORE && code != STORE_CONSTANT && code != TAKE_MARK:
+        ready_count = 0
+        return 0
+    var k = ready_count
+    while k > 0:
+        k -= 1
+        let kind = ready_kinds[k]
+        var stays = kind == PRODUCT
+        if stays:
+            continue
+        if how == ITEMS:
+            stays = kind != ANYWHERE
+        else if how == ELEMENTS || how == LEAVES:
+            // Nobody names a field of an element as a word of the frame, even if the list is there.
+            // The mark can be the first field that owns something, for example a list.
+            stays = kind != ANYWHERE && kind != OWNER && (how == ELEMENTS || kind != MARK) ||
+                in_frame(ready_nodes[k])
+        else if index == 0 && (how == GLOBALS || base0 == FRAME):
+            stays = kind == MARK || base0 == FRAME && kind == GLOBAL ||
+                how == BLOCK_WORDS && kind == HEADER || apart(ready_nodes[k], base0, offset)
+        if !stays:
+            remove_place(k)
+    return ready_count

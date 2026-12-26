@@ -1,5 +1,5 @@
-// bounds_report FILE.proof.json PROGRAM: check a report of removed index checks against
-// itself and against the guards in the machine code, then print it in short lines:
+// bounds_report FILE.proof.json PROGRAM DEBUG_PROGRAM: check a report of removed index checks
+// against itself and against the guards in the machine code, then print it in short lines:
 //   totals removed=N left=N guards=N
 //   FUNCTION I left REASON
 //   FUNCTION I removed REASON | PROOF ID | GUARD | FACT | guard of site J
@@ -14,8 +14,54 @@ import lib.core.wire as w
 import base.output as bin
 import base.argv as argv
 
-// Linux x64 compares an index with the length word and jumps on unsigned >=.
-const guard_code: String = "\x48\x3b\x48\xf8\x0f\x83"
+// The program ends here if an index is out of range.
+const trap_code: String = "\xb8\x46\x00\x00\x00\xe9"
+
+func number_at(code: w.View, at: Int) -> Int:
+    var n = 0
+    for k in 0..<4:
+        n = n | w.view_byte(code, at + k) << (k * 8)
+    return n
+
+// The memory operand that ends in front of `end` is the length word at -8 of a slice in a
+// register, or a word of the static memory. Its opcode stands in front.
+func length_word(code: w.View, end: Int, opcode: Int) -> Bool:
+    if w.view_byte(code, end - 6) == opcode && w.view_byte(code, end - 5) & 199 == 5:
+        return true
+    return w.view_byte(code, end - 1) == 248 &&
+        (w.view_byte(code, end - 3) == opcode || w.view_byte(code, end - 4) == opcode)
+
+// Where a jump goes in the end. A short one can lead to another one on the same condition.
+func goal_of(code: w.View, first: Int, jump: Int) -> Int:
+    var at = first
+    while at >= 0 && at < code.len - 6:
+        if w.view_byte(code, at) == 15 && w.view_byte(code, at + 1) == jump:
+            at += 6 + number_at(code, at + 2)
+        else if w.view_byte(code, at) == jump - 16:
+            at += 2 + (w.view_byte(code, at + 1) << 24 >> 24)
+        else:
+            return at
+    return at
+
+// Linux x64 compares an index with the length word and jumps on unsigned >=, or the length word
+// with a constant index and jumps on unsigned <=.
+func guards_in(code: w.View) -> Int
+uses io:
+    var trap = 0
+    while trap + 6 < code.len &&
+       (number_at(code, trap) != 18104 || w.view_byte(code, trap + 5) != 233):
+        trap += 1
+    t.require(trap + 6 < code.len, "a program without its trap")
+    var n = 0
+    for p in (trap + 8)..<(code.len - 6):
+        var jump = w.view_byte(code, p) + 16
+        if jump == 31:
+            jump = w.view_byte(code, p + 1)
+        if (jump == 131 || jump == 134) && goal_of(code, p, jump) == trap:
+            if jump == 131 && length_word(code, p, 59) ||
+               jump == 134 && (length_word(code, p - 1, 131) || length_word(code, p - 4, 129)):
+                n += 1
+    return n
 
 func site_operation(id: Int) -> Int
 uses io:
@@ -104,8 +150,10 @@ uses io, link:
     argv.read()
     let file = argv.next_arg(0)
     let program = argv.next_arg(file)
+    let debug_program = argv.next_arg(program)
     let text = paths.read(s.intern(argv.view(file)))
-    let code = paths.read(s.intern(argv.view(program)))
+    let guards = guards_in(s.text(paths.read(s.intern(argv.view(program)))))
+    let kept = guards_in(s.text(paths.read(s.intern(argv.view(debug_program)))))
     var d = fields.parse(text)
     defer:
         doc.close(d)
@@ -113,15 +161,16 @@ uses io, link:
     let totals = doc.field(d, bounds, "totals")
     let removed = doc.integer(d, totals, "removed")
     let left = doc.integer(d, totals, "left")
-    let guards = t.occurrences(code, guard_code)
-    t.require(guards == left, "guards of the program and of the report differ")
+    // The end of a loop can repeat its test with the checks in it, but not with debug data.
+    t.require(kept == left, "guards of the program and of the report differ")
+    t.require(guards >= left, "a check of the report has no guard")
     t.require(count(d, fields.array(d, 0, "proofs")) == removed, "proofs and removals differ")
     bin.raw("totals removed=")
     bin.number(removed)
     bin.raw(" left=")
     bin.number(left)
     bin.raw(" guards=")
-    bin.number(guards)
+    bin.number(kept)
     bin.byte0(10)
     bin.send(1)
     bin.rewind(0)

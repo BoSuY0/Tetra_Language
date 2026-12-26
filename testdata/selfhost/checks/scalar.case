@@ -579,13 +579,6 @@ $ app16
 $ tetra build scalar.t4 -o app17
 $ app17
 "
-# The accumulator updates stay a guarded group: imul r, r, 6 with a REX prefix.
-: count.sh
-+ export PATH=/usr/bin
-+ od -An -v -tx1 $1 | tr -d ' \n' | fold -w2 | tr '\n' ' ' | grep -o '45 6b .. 06' | wc -l
-$ /usr/bin/bash count.sh app17
-c steps|
-z 3 < {steps}
 = both edges of a rotating scan
 ( base7
 : scalar.t4

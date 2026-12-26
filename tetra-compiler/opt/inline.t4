@@ -60,6 +60,8 @@ const TRAIL: Int = 6
 const TRAILS: Int = 7
 // The most stack below a call that stays in the template.
 const BELOW: Int = 8
+// The places of its frame.
+const PLACES: Int = 9
 // Of each parameter: its uses, and what the template does in front of the last one.
 const USES: Int = 16
 const BEFORE: Int = 24
@@ -219,16 +221,43 @@ uses io:
         saved += n + CALL
     return host.small() && length * times > saved
 
-func size_limit(limit: Int, n: Int) -> Int:
-    if limit == LEAF && n <= SMALL:
-        return SMALL * 2
-    return limit * 2
+// How much code an operation is. A record between the frame and an address takes a move or two
+// for each word.
+func weight(k: Int) -> Int
+uses io:
+    let tag = ir.op(k)
+    if tag == ir.READPTR || tag == ir.WRITEPTR:
+        return 1 + sym.returned(ir.arg(k))
+    return 1
+
+func weight_of(begin: Int, end: Int) -> Int
+uses io:
+    var sum = 0
+    for k in begin..<end:
+        sum += weight(k)
+    return sum
+
+// The name of a copy takes as much place as an instruction.
+func short(length: Int, n: Int, nested: Bool, id: Int) -> Bool
+uses io:
+    let limit = limit_of(id)
+    if limit != LEAF || !nested:
+        return length <= limit * 2
+    return n <= SMALL && length <= SMALL * 2 || length <= LEAF * 2 && leaf(length, id)
 
 func last_of(end: Int) -> Int:
     var last = end - 1
     while ir.op(last) == 0:
         last -= 1
     return last
+
+// All calls of the function became copies, and its own copies stay small.
+func leaf(length: Int, id: Int) -> Bool
+uses io:
+    for k in top..<count:
+        if ir.op(k) == ir.CALL:
+            return false
+    return length * get(calls, id) <= SPREAD
 
 func prepare(id: Int) -> Int
 uses io:
@@ -251,14 +280,14 @@ uses io:
         let tag = ir.op(i)
         if tag != 0:
             if tag != ir.RET:
-                n += 1
+                n += weight(i)
             nested = nested || tag == ir.CALL
             // A loop of its own function can keep its variables in registers.
             if n > limit || !movable(i) || tag == ir.CALL && ir.arg(i) == id ||
                ir.branches(tag) && ir.arg(i) <= i:
                 return 1
         i += 1
-    if n == 0 || limit == LEAF && n > SMALL && (nested || n * get(calls, id) > SPREAD):
+    if n == 0 || limit == LEAF && n > SMALL && n * get(calls, id) > SPREAD:
         return 1
     let end = i
     let last = last_of(end)
@@ -271,9 +300,9 @@ uses io:
             prepare(ir.arg(k))
     let begin = count
     expand(first, end, true)
-    // The name of a copy takes as much place as an instruction.
-    if count - begin + trail_count > size_limit(limit, n) || made >= TEMPLATES - 2 || full ||
-       flash_grows(id, n, count - begin):
+    let length = weight_of(begin, count)
+    if !short(length + trail_count, n, nested, id) || made >= TEMPLATES - 2 || full ||
+       flash_grows(id, n, length):
         full = false
         count = begin
         return 1
@@ -284,6 +313,7 @@ uses io:
     set(templates, at + FRAME, need)
     set(templates, at + TRAIL, trail_top)
     set(templates, at + TRAILS, trail_count)
+    set(templates, at + PLACES, complete_places(need))
     trail_top += trail_count
     made += 1
     return set(known, id, made + 1)
@@ -398,6 +428,7 @@ uses io:
     barrier = top
     base = ir.arg(first)
     need = base
+    begin_places(ir.aux(first))
     room = allowed(first)
     round += 1
     if lined:
@@ -529,6 +560,7 @@ uses io:
         return call + 1
     need = greater(need, shift + row(template, FRAME))
     let begin = count
+    carry_places(template)
     let branches_before = jump_count
     var p = kept
     while p > skip:
@@ -537,6 +569,7 @@ uses io:
             put(ir.POP, 0, 0, ground + p + 1)
         else:
             put(ir.SAVE, (words + 1 - p) * 8 - 16 - above, 0, ground + p + 1)
+            carry((words + 1 - p) * 8 - 16 - above, 8)
     let branch = test_of(call)
     // Some path brings a value behind the copy, or another one of the caller does.
     var arrives = false
@@ -711,6 +744,7 @@ uses io:
 func rehearse(user: Int) -> Int
 uses io:
     let used = count
+    let known_places = sym.places_count()
     for n in 0..<functions:
         let first = span(n, START)
         still = first >= user || get(states, ir.aux(first)) == STILL
@@ -727,6 +761,7 @@ uses io:
                     doubtful = false
         if doubtful:
             expand(first, span(n + 1, START), false)
+            sym.drop_places(known_places)
             count = used
     return used
 
@@ -775,6 +810,7 @@ uses io:
     if count > first:
         return errors.fail("a copy ran over its function")
     ir.place(to, ir.ENTER, need, id)
+    keep_places(id)
     stack.set_height(to, 0)
     copy_count += trail_count
     if lined:
@@ -825,6 +861,7 @@ uses io:
     calls = column.reserve(TEMPLATES)
     fixed = column.reserve(TEMPLATES)
     open_frames()
+    noted = column.reserve(4096)
     place = column.reserve(CAPACITY)
     spots = column.reserve(CAPACITY)
     taken = column.reserve(8192)
@@ -848,6 +885,7 @@ uses io:
     calls = column.release(calls)
     fixed = column.release(fixed)
     close_frames()
+    noted = column.release(noted)
     place = column.release(place)
     spots = column.release(spots)
     taken = column.release(taken)

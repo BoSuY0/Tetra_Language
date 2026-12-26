@@ -1,0 +1,685 @@
+// The machine code of each node.
+module codegen.x64
+
+func write_node(n: Int, entry: Int) -> Int
+uses io:
+    let one = machine.fields(n)
+    let tag = column.of(one, machine.CODE)
+    let kind = column.of(one, machine.KIND)
+    let n0 = column.of(one, machine.VALUE)
+    let left = column.of(one, machine.LEFT)
+    if tag == 0:
+        return 0
+    if tag == select.PUSH:
+        let r = value_place(left, n)
+        if r != machine.MEMORY:
+            return push_register(r)
+        use_place(left, r)
+        return code(false, 0xff, 6)
+    if tag == select.CALL:
+        return call_node(n, kind, column.of(one, machine.INDEX), n0)
+    if tag == select.BRANCH:
+        return branch_node(n)
+    if tag == select.LOAD || tag == select.FETCH:
+        use_node(n)
+        let to = target_with_operand(n)
+        read_code(kind & 7, to)
+        return finish_node(n, to)
+    let wide = kind & select.WIDE != 0
+    if tag == select.COMPARE_CONSTANT:
+        let r = value_place(left, n)
+        if n0 == 0 && r != machine.MEMORY:
+            use_register(r)
+            return code(wide, 0x85, r)
+        use_place(left, r)
+        return constant_code(wide, 7, n0)
+    if tag == select.JUMP:
+        return go_on(n0)
+    if tag == select.PUSH_CONSTANT:
+        return immediate(n0)
+    if tag == select.WITH_CONSTANT:
+        return constant_node(n, left, kind & 15, wide, n0)
+    if tag == select.SIGN || tag == select.EXTEND:
+        let r = value_place(left, n)
+        use_place(left, r)
+        let to = target(n)
+        extend_code(kind, to, r)
+        return finish_node(n, to)
+    if tag == select.CHECK:
+        return check_node(n, left)
+    if tag == select.CONSTANT:
+        return number_node(n, n0, kind)
+    if tag == select.RETURN:
+        in_exact(left, n, 0, true)
+        fault.leave(1)
+        return addressing.finish()
+    if tag == select.LITERAL:
+        return literal_node(n, n0)
+    if tag == select.COMPARE_PLACE:
+        use_node_constant(n)
+        return compare_constant(kind & 7, left)
+    let base0 = column.of(one, machine.BASE)
+    if tag == select.COMPARE:
+        let r = in_register(left, n, SCRATCH, wide)
+        use_value(base0, n)
+        return code(wide, 0x3b, r)
+    if tag == select.STORE:
+        return store_node(n, left, kind & 7)
+    if tag == select.MOVE:
+        return move_node(n, left)
+    if tag == select.PUSH_MEMORY:
+        use_node(n)
+        return code(false, 0xff, 6)
+    if tag == select.ARITHMETIC || tag == select.COMMUTATIVE:
+        return pair_node(n, left, base0, kind & 15, wide, tag == select.COMMUTATIVE)
+    if tag == select.STACKED || tag == select.SPARING:
+        plan.site(n0)
+        if kind & select.PAUSED != 0:
+            return outside(n0 - 1)
+        return instruction(ir.op(n0), ir.arg(n0), ir.aux(n0))
+    if tag == select.POP:
+        return pop_node(n)
+    if tag == select.DROP:
+        return drop_words(n0)
+    if tag == select.START:
+        return instruction(ir.ENTER, machine.frame_bytes() + watch_room(), ir.aux(entry))
+    if tag >= select.REAL && tag <= select.REAL_RESIZE || tag == select.REAL_ROOT:
+        return real_node(n, tag, left, base0, wide, n0)
+    return rare_node(n, tag, kind, n0, left, base0, wide)
+
+// The memory operand can use the scratch register, but its instruction reads it before it
+// writes the result.
+func target_with_operand(n: Int) -> Int:
+    return target(n)
+
+func check_node(n: Int, left: Int) -> Int
+uses io:
+    let r = in_register(left, n, SCRATCH, true)
+    use_node(n)
+    code(true, 0x3b, r)
+    if field(n, machine.RESULT) != 0:
+        return fault.require(0x72, 1)
+    return trap_on(0x83, bounds)
+
+// The element is not set, with or without a report.
+func missing_node(n: Int) -> Int
+uses io:
+    if field(n, machine.RESULT) != 0:
+        return fault.require(0x75, 1)
+    return trap_on(0x84, bounds)
+
+// The store has the memory operand of the comparison and keeps its flags.
+func take_mark(n: Int, kind: Int) -> Int
+uses io:
+    use_node_constant(n)
+    compare_constant(kind, 0)
+    bin.pair(0x74, 0)
+    let vacant = bin.pos()
+    store_constant(kind, 0)
+    return bin.put(vacant - 1, bin.pos() - vacant)
+
+func literal_node(n: Int, text: Int) -> Int
+uses io:
+    let to = target(n)
+    bin.byte0(0x48 | high(to, 4))
+    bin.pair(0x8d, 5 | (to & 7) << 3)
+    literals = with_room(literals, literal_count * LITERAL + LITERAL)
+    column.set(literals, literal_count * LITERAL + AT, bin.pos())
+    column.set(literals, literal_count * LITERAL + TEXT, text)
+    literal_count += 1
+    bin.word(0)
+    return finish_node(n, to)
+
+func region_node(n: Int, tag: Int, kind: Int) -> Int
+uses io:
+    if tag == select.PAUSE:
+        return heap.pause(kind != 0)
+    if tag == select.END_REGION:
+        return storage.leave(bounds, kind == select.BYTES)
+    storage.checkpoint(kind == select.BYTES)
+    return pop_node(n)
+
+func rare_node(n: Int, tag: Int, kind: Int, n0: Int, left: Int, base0: Int, wide: Bool) -> Int
+uses io:
+    if tag == select.SELECT:
+        return select_node(n, left, base0, n0)
+    if tag >= select.OPEN_REGION && tag <= select.PAUSE:
+        return region_node(n, tag, kind)
+    if tag == select.ADDRESS:
+        return address_node(n, kind & 7 == select.WORD)
+    if tag == select.ROUTINE:
+        let to = target(n)
+        bin.byte0(0x48 | high(to, 4))
+        bin.pair(0x8d, 5 | (to & 7) << 3)
+        links.fix(sym.value(n0))
+        return finish_node(n, to)
+    if tag == select.STORE_CONSTANT:
+        use_node_constant(n)
+        return store_constant(kind & 7, left)
+    if tag == select.WITH_MEMORY:
+        let whole = kind & 7 == select.LONG
+        let to = target(n)
+        in_exact(left, n, to, whole)
+        use_node(n)
+        operation_code(whole, kind / select.OPERATION, to)
+        return finish_node(n, to)
+    if tag == select.SHIFT_BY:
+        return shift_node(n, left, kind & 15, wide, n0)
+    if tag == select.SHIFT:
+        in_exact(base0, n, 1, false)
+        let to = target(n)
+        in_exact(left, n, to, wide)
+        use_register(to)
+        code(wide, 0xd3, kind & 15)
+        return finish_node(n, to)
+    if tag == select.NEGATE || tag == select.INVERT:
+        let to = target(n)
+        in_exact(left, n, to, wide)
+        use_register(to)
+        if tag == select.NEGATE:
+            code(wide, 0xf7, 3)
+        else:
+            code(wide, 0xf7, 2)
+        return finish_node(n, to)
+    if tag == select.DIVIDE || tag == select.REMAIN:
+        return divide_node(n, left, base0, kind, wide, tag == select.REMAIN)
+    if tag == select.COMPARE_MEMORY:
+        let whole = kind & 7 == select.LONG
+        let r = in_register(left, n, SCRATCH, whole)
+        use_node(n)
+        return code(whole, 0x3b, r)
+    if tag == select.CHECK_PLACE:
+        use_node_constant(n)
+        compare_constant(kind & 7, 0)
+        return missing_node(n)
+    if tag == select.TAKE_MARK:
+        return take_mark(n, kind & 7)
+    if tag == select.TEST:
+        return test_node(n, left, wide, n0)
+    if tag == select.VERDICT:
+        let to = target(n)
+        use_register(to)
+        encode(0, false, 0x100 + n0, 0, to >= 4)
+        use_register(to)
+        encode(0, false, 0x1b6, to, to >= 4)
+        return finish_node(n, to)
+    if tag == select.COPY || tag == select.COPY_LONG:
+        return copy_node(n, left, base0, tag == select.COPY_LONG)
+    if tag == select.FIELDS:
+        return fields_node(n, left, base0, kind)
+    if tag == select.CHECK_CONSTANT:
+        use_node_constant(n)
+        constant_code(true, 7, left)
+        return trap_on(0x86, bounds)
+    if tag == select.CHECK_SET:
+        let r = in_register(left, n, SCRATCH, true)
+        use_register(r)
+        code(true, 0x85, r)
+        return missing_node(n)
+    if tag == select.REVERSE:
+        let to = target(n)
+        in_exact(left, n, to, wide)
+        let rex = high(to, 1) | 0x40
+        if wide:
+            bin.byte0(rex | 8)
+        else if rex != 0x40:
+            bin.byte0(rex)
+        bin.pair(0xf, 0xc8 + (to & 7))
+        return finish_node(n, to)
+    if tag == select.RETURN_RECORD:
+        return return_record(n, left, kind)
+    if tag == select.TRAP:
+        return bin.pair(0xf, 0xb)
+    return errors.fail("a node has no code")
+
+func move_node(n: Int, left: Int) -> Int
+uses io:
+    let v = field(n, machine.RESULT)
+    if v == 0:
+        return 0
+    let from = value_place(left, n)
+    let to = machine.result_place(n)
+    if to == machine.MEMORY && from != machine.MEMORY:
+        return store_home(v, from)
+    let r = target(n)
+    in_exact(left, n, r, true)
+    return finish_node(n, r)
+
+// Copy the left value, and then the other one over it if the condition holds.
+func select_node(n: Int, left: Int, right: Int, cc: Int) -> Int
+uses io:
+    let to = target(n)
+    let b = value_place(right, n)
+    if to == b && right != left:
+        use_value(left, n)
+        code(true, (cc ^ 1) + 176, to)
+        return finish_node(n, to)
+    in_exact(left, n, to, true)
+    use_value(right, n)
+    code(true, cc + 176, to)
+    return finish_node(n, to)
+
+func number_node(n: Int, low: Int, upper: Int) -> Int
+uses io:
+    let v = field(n, machine.RESULT)
+    if machine.result_place(n) == machine.MEMORY && upper == low >> 31:
+        use_memory(select.FRAME, NO_INDEX, 0, machine.home(v))
+        code(true, 0xc7, 0)
+        return bin.word(low)
+    let to = target(n)
+    constant_register(low, upper, to, flags_wait(n))
+    return finish_node(n, to)
+
+// A decision behind these nodes still needs the flags of a comparison in front of them.
+func flags_wait(n: Int) -> Bool:
+    let end = machine.part(this_block, machine.TO)
+    for k in (n + 1)..<end:
+        let tag = field(k, machine.CODE)
+        if tag == select.BRANCH || tag == select.VERDICT || tag == select.SELECT:
+            return true
+        if tag != 0 && tag != select.MOVE && tag != select.SIGN && tag != select.CONSTANT &&
+           tag != select.ADDRESS:
+            return false
+    return false
+
+func address_node(n: Int, half: Bool) -> Int
+uses io:
+    use_node(n)
+    let to = target(n)
+    if rm_index < 0 && rm_offset == 0 && rm_base >= 0:
+        move_register(!half, to, rm_base)
+    else:
+        code(!half, 0x8d, to)
+    return finish_node(n, to)
+
+func extend_code(kind: Int, to: Int, from: Int) -> Int:
+    let bytes = from >= 4
+    if kind == select.BYTE:
+        return encode(0, false, 0x1b6, to, bytes)
+    if kind == select.SIGNED_BYTE:
+        return encode(0, true, 0x1be, to, bytes)
+    return read_code(kind, to)
+
+func read_code(kind: Int, to: Int) -> Int:
+    if kind == select.BYTE:
+        return code(false, 0x1b6, to)
+    if kind == select.SIGNED_BYTE:
+        return code(true, 0x1be, to)
+    if kind == select.HALF:
+        return code(false, 0x1b7, to)
+    if kind == select.SIGNED_HALF:
+        return code(true, 0x1bf, to)
+    if kind == select.WORD:
+        return code(false, 0x8b, to)
+    if kind == select.SIGNED_WORD:
+        return code(true, 0x63, to)
+    return code(true, 0x8b, to)
+
+func store_node(n: Int, left: Int, kind: Int) -> Int
+uses io:
+    let r = in_register(left, n, SCRATCH, true)
+    use_node(n)
+    if kind == select.BYTE || kind == select.SIGNED_BYTE:
+        return encode(0, false, 0x88, r, r >= 4)
+    if kind == select.HALF || kind == select.SIGNED_HALF:
+        return encode(0x66, false, 0x89, r, false)
+    return code(kind == select.LONG, 0x89, r)
+
+func store_constant(kind: Int, n: Int) -> Int:
+    let bytes = kind == select.BYTE || kind == select.SIGNED_BYTE
+    let halves = kind == select.HALF || kind == select.SIGNED_HALF
+    rm_tail = 4
+    if bytes:
+        rm_tail = 1
+        code(false, 0xc6, 0)
+    else if halves:
+        rm_tail = 2
+        encode(0x66, false, 0xc7, 0, false)
+    else:
+        code(kind == select.LONG, 0xc7, 0)
+    rm_tail = 0
+    return constant_bytes(n, bytes, halves)
+
+func constant_bytes(n: Int, bytes: Bool, halves: Bool) -> Int:
+    if bytes:
+        return bin.byte0(n)
+    if halves:
+        return bin.pair(n, n >> 8)
+    return bin.word(n)
+
+func compare_constant(kind: Int, n: Int) -> Int:
+    let bytes = kind == select.BYTE || kind == select.SIGNED_BYTE
+    let halves = kind == select.HALF || kind == select.SIGNED_HALF
+    if !bytes && !halves:
+        return constant_code(kind == select.LONG, 7, n)
+    if bytes || small(n):
+        rm_tail = 1
+        if bytes:
+            code(false, 0x80, 7)
+        else:
+            encode(0x66, false, 0x83, 7, false)
+        rm_tail = 0
+        return bin.byte0(n)
+    rm_tail = 2
+    encode(0x66, false, 0x81, 7, false)
+    rm_tail = 0
+    return bin.pair(n, n >> 8)
+
+// A register and an operand.
+func operation_code(wide: Bool, operation: Int, to: Int) -> Int:
+    if operation == select.MULTIPLY:
+        return code(wide, 0x1af, to)
+    return code(wide, operation * 8 + 3, to)
+
+// The variable stays in its home, and one instruction can change it there.
+func stays_home(n: Int, left: Int, operation: Int, wide: Bool) -> Bool:
+    return wide && operation != select.MULTIPLY && field(n, machine.RESULT) == left &&
+        value_place(left, n) == machine.MEMORY && machine.result_place(n) == machine.MEMORY
+
+func pair_node(n: Int, left: Int, right: Int, operation: Int, wide: Bool, commutes: Bool) -> Int
+uses io:
+    let b = value_place(right, n)
+    if right != left && stays_home(n, left, operation, wide):
+        let r = in_register(right, n, SCRATCH, wide)
+        use_memory(select.FRAME, NO_INDEX, 0, machine.home(left))
+        return code(wide, operation * 8 + 1, r)
+    let a = value_place(left, n)
+    let to = target(n)
+    if commutes && to == b:
+        use_value(left, n)
+        operation_code(wide, operation, to)
+        return finish_node(n, to)
+    if operation == select.ADD && a != machine.MEMORY && b != machine.MEMORY && to != a:
+        use_memory(a, b, 0, 0)
+        code(wide, 0x8d, to)
+        return finish_node(n, to)
+    in_exact(left, n, to, wide)
+    use_value(right, n)
+    operation_code(wide, operation, to)
+    return finish_node(n, to)
+
+func constant_node(n: Int, left: Int, operation: Int, wide: Bool, number: Int) -> Int
+uses io:
+    if stays_home(n, left, operation, wide):
+        use_memory(select.FRAME, NO_INDEX, 0, machine.home(left))
+        return constant_code(true, operation, number)
+    let a = value_place(left, n)
+    let to = target(n)
+    if operation == select.MULTIPLY:
+        use_value(left, n)
+        if small(number):
+            code(wide, 0x6b, to)
+            bin.byte0(number)
+        else:
+            code(wide, 0x69, to)
+            bin.word(number)
+        return finish_node(n, to)
+    if operation == select.AND && !wide && (number == 255 || number == 65535):
+        use_value(left, n)
+        if number == 255:
+            encode(0, false, 0x1b6, to, a >= 4)
+        else:
+            code(false, 0x1b7, to)
+        return finish_node(n, to)
+    if operation == select.ADD && a != machine.MEMORY && to != a:
+        use_memory(a, NO_INDEX, 0, number)
+        code(wide, 0x8d, to)
+        return finish_node(n, to)
+    in_exact(left, n, to, wide)
+    use_register(to)
+    constant_code(wide, operation, number)
+    return finish_node(n, to)
+
+func shift_node(n: Int, left: Int, operation: Int, wide: Bool, count: Int) -> Int
+uses io:
+    let a = value_place(left, n)
+    let to = target(n)
+    if operation == select.SHIFT_LEFT && count == 1 && a != machine.MEMORY && to != a:
+        use_memory(a, a, 0, 0)
+        code(wide, 0x8d, to)
+        return finish_node(n, to)
+    in_exact(left, n, to, wide)
+    use_register(to)
+    if count == 1:
+        code(wide, 0xd1, operation)
+    else:
+        code(wide, 0xc1, operation)
+        bin.byte0(count)
+    return finish_node(n, to)
+
+func divide_node(n: Int, left: Int, right: Int, kind: Int, wide: Bool, rest: Bool) -> Int
+uses io:
+    let b = value_place(right, n)
+    if kind & select.NONZERO != 0:
+        use_value(right, n)
+        if b == machine.MEMORY:
+            constant_code(wide, 7, 0)
+        else:
+            code(wide, 0x85, b)
+        trap_on(0x84, scalar_fail)
+    in_exact(left, n, 0, wide)
+    var done = 0
+    if kind & select.NEGATES != 0:
+        // IDIV traps on MIN / -1. Negation wraps, with a zero remainder.
+        use_value(right, n)
+        constant_code(true, 7, -1)
+        bin.pair(0x75, 7)
+        bin.triple(0x48, 0xf7, 0xd8)
+        bin.pair(0x31, 0xd2)
+        bin.pair(0xeb, 0)
+        done = bin.pos()
+    use_value(right, n)
+    let direct0 = direct
+    if kind & select.UNSIGNED != 0:
+        bin.pair(0x31, 0xd2)
+        code(wide, 0xf7, 6)
+    else:
+        if wide:
+            bin.byte0(0x48)
+        bin.byte0(0x99)
+        code(wide, 0xf7, 7)
+    if done != 0:
+        bin.put(done - 1, bin.pos() - done)
+    var from = 0
+    if rest:
+        from = 2
+    let to = target(n)
+    let v = field(n, machine.RESULT)
+    if to == SCRATCH && v != 0:
+        return store_home(v, from)
+    // The upper half of a short result is already zero.
+    move_register(wide, to, from)
+    return finish_node(n, to)
+
+func test_node(n: Int, left: Int, wide: Bool, mask: Int) -> Int
+uses io:
+    let r = value_place(left, n)
+    use_place(left, r)
+    if mask >= 0 && mask <= 255:
+        encode(0, false, 0xf6, 0, r >= 4)
+        return bin.byte0(mask)
+    code(wide && mask < 0, 0xf7, 0)
+    return bin.word(mask)
+
+func call_node(n: Int, kind: Int, words: Int, id: Int) -> Int
+uses io:
+    bin.byte0(0xe8)
+    links.fix(sym.value(id))
+    if kind & select.PILES != 0:
+        if words == 0:
+            return bin.byte0(0x50)
+        // The result takes the place of the first argument.
+        use_memory(4, NO_INDEX, 0, words * 8 - 8)
+        code(true, 0x89, 0)
+        return drop_words(words - 1)
+    drop_words(words)
+    let v = field(n, machine.RESULT)
+    if v == 0:
+        return 0
+    let to = machine.result_place(n)
+    if to == machine.MEMORY:
+        return store_home(v, 0)
+    move_register(true, to, 0)
+    return finish_node(n, to)
+
+func pop_node(n: Int) -> Int
+uses io:
+    let v = field(n, machine.RESULT)
+    if v == 0:
+        return drop_words(1)
+    let to = machine.result_place(n)
+    if to == machine.MEMORY:
+        use_memory(select.FRAME, NO_INDEX, 0, machine.home(v))
+        return code(false, 0x8f, 0)
+    pop_register(to)
+    return finish_node(n, to)
+
+func copy_block(from: Int, from_offset: Int, to: Int, to_offset: Int, words: Int) -> Int:
+    // A short record was often stored just before, one word after the other. A read of 16 bytes
+    // then waits until both stores are in the cache; reads of 8 bytes do not wait.
+    var k = 0
+    while words > 4 && k + 1 < words && !host.no_sse():
+        use_memory(from, NO_INDEX, 0, from_offset + k * 8)
+        code(false, 0x110, 0)
+        use_memory(to, NO_INDEX, 0, to_offset + k * 8)
+        code(false, 0x111, 0)
+        k += 2
+    while k < words:
+        use_memory(from, NO_INDEX, 0, from_offset + k * 8)
+        code(true, 0x8b, SCRATCH)
+        use_memory(to, NO_INDEX, 0, to_offset + k * 8)
+        code(true, 0x89, SCRATCH)
+        k += 1
+    return bin.pos()
+
+func copy_node(n: Int, left: Int, base0: Int, long: Bool) -> Int
+uses io:
+    let words = field(n, machine.KIND)
+    let from_offset = field(n, machine.INDEX)
+    let to_offset = field(n, machine.VALUE)
+    var from = left
+    var to = base0
+    if left > 0:
+        from = value_place(left, n)
+    if base0 > 0:
+        to = value_place(base0, n)
+    if left > 0 && from < 0 || base0 > 0 && to < 0:
+        return errors.fail("a copy has no register for an address")
+    if !long:
+        return copy_block(from, from_offset, to, to_offset, words)
+    use_memory(from, NO_INDEX, 0, from_offset)
+    code(true, 0x8d, 6)
+    use_memory(to, NO_INDEX, 0, to_offset)
+    code(true, 0x8d, 7)
+    return collections.copy_words(words)
+
+func fields_node(n: Int, left: Int, base0: Int, how: Int) -> Int
+uses io:
+    var from = left
+    var to = base0
+    if left > 0:
+        from = value_place(left, n)
+    if base0 > 0:
+        to = value_place(base0, n)
+    if left > 0 && from < 0 || base0 > 0 && to < 0:
+        return errors.fail("an element has no register for an address")
+    use_memory(from, NO_INDEX, 0, field(n, machine.INDEX))
+    code(true, 0x8d, 6)
+    if how & 1 != 0:
+        return collections.fields(how >> 1, 5, field(n, machine.VALUE), true, true)
+    use_memory(to, NO_INDEX, 0, field(n, machine.VALUE))
+    code(true, 0x8d, 7)
+    return collections.fields(how >> 1, 7, 0, false, true)
+
+func return_record(n: Int, left: Int, words: Int) -> Int
+uses io:
+    in_exact(left, n, 6, true)
+    use_memory(select.FRAME, NO_INDEX, 0, 16)
+    code(true, 0x8b, 0)
+    if words <= 8:
+        copy_block(6, 0, 0, 0, words)
+    else:
+        move_register(true, 7, 0)
+        collections.copy_words(words)
+    fault.leave(1)
+    return addressing.finish()
+
+func real_prefix(wide: Bool) -> Int:
+    if wide:
+        return 0xf2
+    return 0xf3
+
+// Load a real from a general register or from its home.
+func real_load(v: Int, n: Int, wide: Bool, to: Int) -> Int:
+    use_value(v, n)
+    if direct:
+        return encode(0x66, wide, 0x16e, to, false)
+    return encode(real_prefix(wide), false, 0x110, to, false)
+
+func real_finish(n: Int, wide: Bool, from: Int) -> Int
+uses io:
+    let to = target(n)
+    use_register(to)
+    encode(0x66, wide, 0x17e, from, false)
+    return finish_node(n, to)
+
+// The second operand comes from memory if it has no register.
+func real_code(n: Int, prefix: Int, opcode: Int, v: Int, wide: Bool) -> Int:
+    use_value(v, n)
+    if direct:
+        real_load(v, n, wide, 1)
+        use_register(1)
+    return encode(prefix, false, opcode, 0, false)
+
+func real_node(n: Int, tag: Int, left: Int, base0: Int, wide: Bool, number: Int) -> Int
+uses io:
+    var ordered = 0
+    if wide:
+        ordered = 0x66
+    if tag == select.REAL:
+        real_load(left, n, wide, 0)
+        real_code(n, real_prefix(wide), 0x100 + number, base0, wide)
+        return real_finish(n, wide, 0)
+    if tag == select.REAL_COMPARE:
+        real_load(left, n, wide, 0)
+        return real_code(n, ordered, 0x12e, base0, wide)
+    if tag == select.REAL_SAME:
+        real_load(left, n, wide, 0)
+        real_code(n, ordered, 0x12e, base0, wide)
+        let to = target(n)
+        use_register(to)
+        encode(0, false, 0x100 + number, 0, to >= 4)
+        // Operands that are no numbers are never the same.
+        bin.pair(0x7b, 0)
+        let ordinary = bin.pos()
+        constant_register(number - 0x94, 0, to, true)
+        bin.put(ordinary - 1, bin.pos() - ordinary)
+        use_register(to)
+        encode(0, false, 0x1b6, to, to >= 4)
+        return finish_node(n, to)
+    if tag == select.REAL_SIGN:
+        let to = target(n)
+        in_exact(left, n, to, wide)
+        use_register(to)
+        code(wide, 0x1ba, number >> 3 & 7)
+        if wide:
+            bin.byte0(63)
+        else:
+            bin.byte0(31)
+        return finish_node(n, to)
+    if tag == select.REAL_FROM:
+        bin.triple(0xf, 0x57, 0xc0)
+        use_value(left, n)
+        encode(real_prefix(wide), true, 0x12a, 0, false)
+        return real_finish(n, wide, 0)
+    if tag == select.REAL_RESIZE:
+        real_load(left, n, wide, 0)
+        use_register(0)
+        encode(real_prefix(wide), false, 0x15a, 0, false)
+        return real_finish(n, !wide, 0)
+    var ty = sym.F32
+    if wide:
+        ty = sym.F64
+    real_load(left, n, wide, 0)
+    floating.root(ty)
+    return real_finish(n, wide, 1)

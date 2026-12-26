@@ -1,0 +1,306 @@
+// Where each value is when the code is written, and the moves that bring it there.
+module opt.machine
+
+// A step of the moves in front of a node or between two blocks: a register to a home, a register
+// to another one, the exchange of two registers, and a home to a register.
+pub const STORE: Int = 1
+pub const COPY: Int = 2
+pub const SWAP: Int = 3
+pub const LOAD: Int = 4
+const STEP: Int = 3
+
+// The only readers of a value behind a border can be nodes that went away.
+const NOWHERE: Int = -2
+
+var ends: ptr
+var end_count: Int
+// Moves: where a value is, where it has to be, and which one it is.
+var moves: ptr
+var move_count: Int
+var step_kind: Int
+var step_from: Int
+var step_to: Int
+var step_value: Int
+
+// Whether a home gets its value at every definition or when the value leaves its register. In a
+// loop with a call on a rare path the second one is cheaper.
+func choose_homes() -> Int:
+    if faithful:
+        for word in 1..<(shared + 1):
+            if known(word, HOME) != 0:
+                learn(word, FLAGS, SPILLED | FRESH)
+    var v = spilled
+    while v != 0:
+        let owner = row(values, v * RECORD)
+        v = of(owner, ANOTHER)
+        if of(owner, FLAGS) != SPILLED:
+            continue
+        var writes = 0
+        var moved = 0
+        var s = of(owner, FIRST)
+        while s != 0:
+            let one = row(spans, s * SPAN)
+            let start = of(one, START)
+            let n = start >> 2
+            let defined = start & 3 != 0 && node(n, RESULT) == of(one, OWNER)
+            if of(one, PLACE) != MEMORY:
+                if defined:
+                    writes += weight(spot(n, INSIDE))
+            else if !defined:
+                moved += weight(spot(n, INSIDE))
+            s = of(one, FOLLOWER)
+        if writes <= moved:
+            fill(owner, FLAGS, SPILLED | FRESH)
+    return value_count
+
+// The place of a value at a position.
+pub func whereabouts(v: Int, at: Int) -> Int:
+    let place0 = known(v, ONLY)
+    if place0 != MANY:
+        return place0
+    return of(span_at(v, at), PLACE)
+
+// The last span of a value that starts up to this position. A node that reads and writes the
+// same variable can start the new span before the end of the old one. Most questions come in the
+// order of the positions.
+func span_at(v: Int, at: Int) -> *mut Int:
+    let owner = row(values, v * RECORD)
+    var s = of(owner, CURSOR)
+    var one = row(spans, s * SPAN)
+    if of(one, START) > at:
+        // The result of a node starts behind its operands.
+        s = of(owner, FIRST)
+        one = row(spans, s * SPAN)
+    var next = of(one, FOLLOWER)
+    while next != 0:
+        let other = row(spans, next * SPAN)
+        if of(other, START) > at:
+            break
+        s = next
+        one = other
+        next = of(one, FOLLOWER)
+    fill(owner, CURSOR, s)
+    return one
+
+pub func result_place(n: Int) -> Int:
+    let one = row(nodes, n * NODE)
+    var at = n * 4 + 1
+    if rules[of(one, CODE)] & (AFTER | AVOIDS) != 0:
+        at += 1
+    return whereabouts(of(one, RESULT), at)
+
+// The home has to get every new value of the register at once.
+pub func fresh(v: Int) -> Bool:
+    return known(v, FLAGS) == SPILLED | FRESH
+
+// The place where the value stays from the operands of this node until behind it.
+pub func kept_place(v: Int, n: Int) -> Int:
+    let place0 = of(span_at(v, n * 4), PLACE)
+    let s = known(v, CURSOR)
+    if s == 0 || span(s, START) > n * 4 || span(s, END) <= n * 4 + 3:
+        return NOWHERE
+    return place0
+
+func note_ends(b: Int, which: Int, at: Int) -> Int
+uses io:
+    let begin = end_count
+    if end_count + shared > get(ends, -1):
+        ends = grown(ends, end_count + shared)
+    let from = row(sets, sets_of(b, which))
+    let mixed = row(sets, sets_of(block_count, NEEDED))
+    let table = row(ends, 0)
+    var n = begin
+    for word in 0..<width:
+        var bits = of(from, word) & of(mixed, word)
+        while bits != 0:
+            let one = span_at(word * 32 + lowest(bits), at)
+            var where = NOWHERE
+            if of(one, START) == at && of(one, NEAR) != 0:
+                // The code in front of the first node brings it to its register.
+                where = MEMORY
+            else if of(one, START) <= at && of(one, END) > at:
+                where = of(one, PLACE)
+            fill(table, n, where)
+            n += 1
+            bits = bits & (bits - 1)
+    end_count = n
+    return begin
+
+// Only the block in front leads to this one, or none.
+func continues(b: Int) -> Bool:
+    let ways = part(b, WAYS)
+    return ways == 0 || ways == 1 && part(b, EARLY) == b - 1 && part(b - 1, TO) == part(b, FROM)
+
+func moves_behind(b: Int) -> Bool:
+    return b >= 0 && part(b, ENTRY) != QUIET
+
+func locate() -> Int
+uses io:
+    ends = fitted(ends, 1024)
+    end_count = 0
+    moves = fitted(moves, (value_count + 2) * STEP)
+    let mixed = row(sets, sets_of(block_count, NEEDED))
+    for word in 0..<width:
+        fill(mixed, word, 0)
+    var any = false
+    var owner = row(values, 0)
+    for v in 1..<(value_count + 1):
+        owner = beside(owner, RECORD)
+        let first = of(owner, FIRST)
+        let one = row(spans, first * SPAN)
+        let place0 = of(one, PLACE)
+        var s = of(one, FOLLOWER)
+        while s != 0 && span(s, PLACE) == place0:
+            s = span(s, FOLLOWER)
+        fill(owner, CURSOR, first)
+        if s == 0:
+            fill(owner, ONLY, place0)
+        else:
+            fill(owner, ONLY, MANY)
+            if v <= shared:
+                any = true
+                let word = v >> 5
+                fill(mixed, word, of(mixed, word) | 1 << (v & 31))
+    if !any:
+        return 0
+    for b in 0..<block_count:
+        if part(b, ENTRY) != QUIET || !continues(b):
+            assign(b, ENTRY, note_ends(b, ENTERS, part(b, FROM) * 4))
+    for b in 0..<block_count:
+        if moves_behind(part(b, NEXT) - 1) || moves_behind(part(b, OTHER) - 1):
+            assign(b, EXIT, note_ends(b, LEAVES, part(b, TO) * 4 - 1))
+    for v in 1..<(shared + 1):
+        learn(v, CURSOR, known(v, FIRST))
+    return end_count
+
+func plan_move(from: Int, to: Int, v: Int) -> Int:
+    if from == to || to == NOWHERE || to == MEMORY && fresh(v):
+        return move_count
+    let at = move_count * STEP
+    set(moves, at, from)
+    set(moves, at + 1, to)
+    set(moves, at + 2, v)
+    move_count += 1
+    return move_count
+
+// The moves on the way from one block to another one.
+pub func cross(b: Int, to: Int) -> Int:
+    move_count = 0
+    if end_count == 0 || part(to, ENTRY) == QUIET:
+        return 0
+    let mixed = row(sets, sets_of(block_count, NEEDED))
+    let leaves = row(sets, sets_of(b, LEAVES))
+    let enters = row(sets, sets_of(to, ENTERS))
+    var here = row(ends, part(b, EXIT))
+    var there = row(ends, part(to, ENTRY))
+    for word in 0..<width:
+        var bits = of(leaves, word) & of(mixed, word)
+        let wanted = of(enters, word)
+        while bits != 0:
+            // Every value that enters a block leaves the ones in front of it.
+            if wanted & bits & -bits != 0:
+                if of(here, 0) != of(there, 0):
+                    plan_move(of(here, 0), of(there, 0), word * 32 + lowest(bits))
+                there = beside(there, 1)
+            here = beside(here, 1)
+            bits = bits & (bits - 1)
+    return move_count
+
+// Whether the planned moves touch no register that block `to` gets a value in from block `b`.
+pub func harmless(b: Int, to: Int) -> Bool:
+    var targets = 0
+    for k in 0..<move_count:
+        let r = get(moves, k * STEP + 1)
+        if r >= 0:
+            targets = targets | 1 << r
+    if targets == 0:
+        return true
+    let enters = row(sets, sets_of(to, ENTERS))
+    let at = part(b, TO) * 4 - 1
+    for word in 0..<width:
+        var bits = of(enters, word)
+        while bits != 0:
+            let r = whereabouts(word * 32 + lowest(bits), at)
+            if r >= 0 && targets >> r & 1 != 0:
+                return false
+            bits = bits & (bits - 1)
+    return true
+
+// Whether a value can move in front of a node.
+pub func arrives(n: Int) -> Bool:
+    return spot(n, SPLITS) != 0
+
+// The moves in front of a node.
+pub func approach(n: Int) -> Int:
+    move_count = 0
+    var s = spot(n, SPLITS)
+    while s > 0:
+        let v = span(s, OWNER)
+        if known(v, ONLY) != MANY:
+            s = span(s, NEAR)
+            continue
+        var before = known(v, CURSOR)
+        var first = before
+        while span(before, FOLLOWER) != s:
+            first = before
+            before = span(before, FOLLOWER)
+        // A value that comes to a register only for this node is still at its first place.
+        if span(before, START) == n * 4 && !at_border(n * 4):
+            before = first
+        plan_move(span(before, PLACE), span(s, PLACE), v)
+        s = span(s, NEAR)
+    return move_count
+
+func finish_step(k: Int, kind: Int) -> Bool:
+    let at = k * STEP
+    step_kind = kind
+    step_from = get(moves, at)
+    step_to = get(moves, at + 1)
+    step_value = get(moves, at + 2)
+    move_count -= 1
+    let last = move_count * STEP
+    for i in 0..<STEP:
+        set(moves, at + i, get(moves, last + i))
+    return true
+
+pub func step_code() -> Int:
+    return step_kind
+
+pub func step_source() -> Int:
+    return step_from
+
+pub func step_target() -> Int:
+    return step_to
+
+pub func step_subject() -> Int:
+    return step_value
+
+func awaited(register: Int, but: Int) -> Bool:
+    for k in 0..<move_count:
+        if k != but && get(moves, k * STEP) == register:
+            return true
+    return false
+
+// The next step of the planned moves. They all happen at the same time, so a register is free
+// for its new value only when nobody waits for the old one.
+pub func step() -> Bool:
+    for k in 0..<move_count:
+        if get(moves, k * STEP + 1) == MEMORY:
+            return finish_step(k, STORE)
+    var circle = -1
+    for k in 0..<move_count:
+        if get(moves, k * STEP) != MEMORY:
+            if !awaited(get(moves, k * STEP + 1), k):
+                return finish_step(k, COPY)
+            circle = k
+    if circle >= 0:
+        let from = get(moves, circle * STEP)
+        let to = get(moves, circle * STEP + 1)
+        finish_step(circle, SWAP)
+        for k in 0..<move_count:
+            if get(moves, k * STEP) == to:
+                set(moves, k * STEP, from)
+        return true
+    if move_count > 0:
+        return finish_step(move_count - 1, LOAD)
+    return false

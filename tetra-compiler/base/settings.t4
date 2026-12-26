@@ -118,8 +118,11 @@ pub const TEST_PRODUCTS: Int = 94
 pub const TEST_PACKAGE: Int = 95
 pub const TEST_SCHEDULE: Int = 96
 
+// A check of the generated code.
+pub const CHECKING_REGISTERS: Int = 97
+
 // The numbers of base.reports follow.
-pub const REPORT: Int = 97
+pub const REPORT: Int = 98
 
 // Ways to give memory to a program. Without a choice the compiler decides.
 pub const GLOBAL: Int = 1

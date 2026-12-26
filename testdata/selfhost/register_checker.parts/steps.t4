@@ -1,0 +1,629 @@
+// One instruction: what it does to the state. An instruction that no node writes is an error.
+module main
+
+const REGISTER: Int = 0
+const HOME: Int = 1
+const MEMORY: Int = 2
+const PILE: Int = 3
+// A word of the frame, which can be a home.
+const WORD: Int = 4
+
+// Where a step goes.
+const ON: Int = 0
+const JUMPS: Int = 1
+const BRANCHES: Int = 2
+const ENDS: Int = 3
+
+var where: Int
+var rex: Int
+var form: Int
+var slot: Int
+var address0: Int
+var target: Int
+var condition: Int
+// The last register that got a value.
+var changed: Int
+// The fixes of the function by position.
+var targets: ptr
+var targets_room: Int
+
+func take() -> Int
+uses io:
+    where += 1
+    return byte(where - 1)
+
+func take_small() -> Int
+uses io:
+    return take() << 24 >> 24
+
+func take_word() -> Int
+uses io:
+    let low = take() | take() << 8
+    return low | take() << 16 | take() << 24
+
+func strange(message: borrow String) -> Int
+uses io:
+    complain(message)
+    return 0
+
+func fill_targets(on: Bool) -> Int
+uses io:
+    if finish - begin + 8 > targets_room:
+        targets = column.release(targets)
+        targets_room = (finish - begin + 8) * 2
+        targets = column.reserve(targets_room)
+    var k = fact(FIXES)
+    while k < fact(CODE):
+        let at = x64.journal_at(k) - begin
+        if on && at < finish - begin:
+            column.write(targets, at, k + 2)
+        else if at < finish - begin:
+            column.write(targets, at, 0)
+        k += 2
+    return k
+
+// The address that a distance reaches. `tail` bytes stand behind the distance.
+func reached(tail: Int) -> Int
+uses io:
+    let at = where
+    let distance = take_word()
+    let k = column.read(targets, at - begin)
+    if k == 0:
+        return term(HERE, where + distance + tail, 0, 0, 0)
+    let goal = x64.journal_at(k - 1)
+    if goal <= -1 - links.NEAR:
+        return term(HERE, -1 - goal - links.NEAR, 0, 0, 0)
+    if goal < 0:
+        return term(FUNCTION, -1 - goal, 0, 0, 0)
+    return sum(8, term(STATIC_BASE, 0, 0, 0, 0), 0, 0, goal + tail)
+
+func get(r: Int) -> Int
+uses io:
+    if r == 4 || r == 5:
+        strange("a pointer of the stack is used as a value")
+        return unknown()
+    return registers[r]
+
+func put(r: Int, t: Int) -> Int
+uses io:
+    if r == 4 || r == 5:
+        return strange("a pointer of the stack changes")
+    changed = r
+    registers[r] = t
+    return t
+
+func high(bit: Int) -> Int:
+    if rex & bit != 0:
+        return 8
+    return 0
+
+// The operand of an instruction. Return its other register or the rest of its opcode.
+func operand(tail: Int) -> Int
+uses io:
+    let mode = take()
+    let other = (mode >> 3 & 7) + high(4)
+    let low = mode & 7
+    if mode >> 6 == 3:
+        form = REGISTER
+        slot = low + high(1)
+        return other
+    form = MEMORY
+    var base = low + high(1)
+    var index = 0
+    var scale = 0
+    var plain = true
+    if low == 4:
+        let more = take()
+        scale = more >> 6
+        base = (more & 7) + high(1)
+        let i = (more >> 3 & 7) + high(2)
+        if i != 4:
+            index = get(i)
+            plain = false
+        if more & 7 == 5 && mode >> 6 == 0:
+            address0 = sum(8, 0, index, scale, take_word())
+            return other
+    else if low == 5 && mode >> 6 == 0:
+        address0 = reached(tail)
+        return other
+    var offset = 0
+    if mode >> 6 == 1:
+        offset = take_small()
+    else if mode >> 6 == 2:
+        offset = take_word()
+    if base == 4:
+        form = PILE
+        slot = offset >> 3
+        if !plain || offset & 7 != 0 || offset < 0:
+            strange("a strange place on the machine stack")
+        return other
+    if base == 5:
+        if plain:
+            address0 = sum(8, term(FRAME_BASE, 0, 0, 0, 0), 0, 0, offset)
+            slot = offset
+            form = WORD
+            return other
+        address0 = sum(8, term(FRAME_BASE, 0, 0, 0, 0), index, scale, offset)
+        return other
+    address0 = sum(8, get(base), index, scale, offset)
+    return other
+
+// A word of the frame is a home or ordinary memory.
+func settle_form(size: Int) -> Int
+uses io:
+    if form == WORD:
+        let k = home_at(slot, size)
+        form = MEMORY
+        if k >= 0:
+            form = HOME
+            slot = k
+    return form
+
+func check_byte(r: Int, size: Int) -> Int
+uses io:
+    if size == 1 && rex == 0 && r >= 4:
+        return strange("the wrong byte of a register")
+    return r
+
+func load(size: Int) -> Int
+uses io:
+    if form == REGISTER:
+        check_byte(slot, size)
+        return sized(get(slot), size)
+    settle_form(size)
+    if form == HOME:
+        return sized(column.read(cells, slot), size)
+    if form == PILE:
+        strange("a read of the machine stack")
+        return unknown()
+    deed(DONE, LOADS, size, address0, 0)
+    return read(size, address0)
+
+func save(size: Int, t: Int) -> Int
+uses io:
+    if form == REGISTER:
+        check_byte(slot, size)
+        if size == 1:
+            return put(slot, term(PATCHED, get(slot), extended(1, false, t), 0, 0))
+        if size == 2:
+            return strange("half of a lower half changes")
+        return put(slot, sized(t, size))
+    settle_form(size)
+    if form == HOME:
+        if size != 8:
+            return strange("a home gets only a part of a value")
+        return fill_home(slot, t)
+    if form == PILE:
+        if size != 8 || slot >= height:
+            return strange("a strange write to the machine stack")
+        deed(DONE, REPLACES, slot, t, 0)
+        return column.write(pile, height - slot, t)
+    return deed(DONE, STORES, size, address0, extended(size, false, t))
+
+func width() -> Int:
+    if rex & 8 != 0:
+        return 8
+    return 4
+
+func step(from: Int) -> Int
+uses io:
+    where = from
+    rex = 0
+    var prefix = 0
+    var op = take()
+    while op == 0x66 || op == 0xf2 || op == 0xf3 || op == 0x65:
+        prefix = op
+        op = take()
+    if op >> 4 == 4:
+        rex = op
+        op = take()
+    if op == 0xf:
+        return long_step(prefix, take())
+    if op < 0x40:
+        return arithmetic_step(op)
+    if op >> 4 == 5:
+        let r = (op & 7) + high(1)
+        if op < 0x58:
+            deed(DONE, PUSHES, get(r), 0, 0)
+            push(get(r))
+            return ON
+        deed(DONE, POPS, 1, 0, 0)
+        put(r, pop())
+        return ON
+    if op >> 4 == 7:
+        condition = op & 15
+        let distance = take_small()
+        target = where + distance
+        return BRANCHES
+    if op < 0x90 || op == 0xc6 || op == 0xc7:
+        return move_step(op, prefix)
+    if op >> 3 == 0x17:
+        if rex & 8 != 0:
+            let low = take_word()
+            put((op & 7) + high(1), number(low, take_word()))
+        else:
+            put((op & 7) + high(1), number(take_word(), 0))
+        return ON
+    if op == 0x99:
+        put(2, term(SIGNS, width(), sized(get(0), width()), 0, 0))
+        return ON
+    if op == 0xa5 && prefix == 0xf3 && rex == 0x48:
+        deed(DONE, BLOCK_COPY, get(6), get(7), get(1))
+        put(6, unknown())
+        put(7, unknown())
+        put(1, number(0, 0))
+        return ON
+    return other_step(op)
+
+func arithmetic_step(op: Int) -> Int
+uses io:
+    let operation = op >> 3
+    let how = op & 7
+    if how != 1 && how != 3 || operation == 2 || operation == 3:
+        strange("an instruction that no node has")
+        return ENDS
+    let r = operand(0)
+    let size = width()
+    var a = load(size)
+    var b = get(r)
+    if how == 3:
+        let kept = a
+        a = b
+        b = kept
+    if operation == 7:
+        flags = compared(size, a, b)
+        return ON
+    let result = binary(operation, size, a, b)
+    flags = unknown()
+    if how == 3:
+        put(r, result)
+    else:
+        save(size, result)
+    return ON
+
+func number_step(op: Int, prefix: Int) -> Int
+uses io:
+    var tail = 1
+    var size = width()
+    if prefix == 0x66:
+        size = 2
+    if op == 0x81:
+        tail = 4
+        if size == 2:
+            tail = 2
+    else if op == 0x80:
+        size = 1
+    let operation = operand(tail) & 7
+    let stack0 = form == REGISTER && slot == 4
+    var a = 0
+    if !stack0:
+        a = load(size)
+    var n = 0
+    if tail == 1:
+        n = take_small()
+    else if tail == 2:
+        n = take() | take() << 8
+    else:
+        n = take_word()
+    if stack0:
+        if operation != 0 || size != 8 || n <= 0 || n & 7 != 0:
+            strange("a strange move of the machine stack")
+        deed(DONE, POPS, n >> 3, 0, 0)
+        for _ in 0..<(n >> 3):
+            pop()
+        flags = unknown()
+        return ON
+    if operation == 7:
+        flags = compared(size, a, signed_number(n))
+        return ON
+    if size < 4:
+        strange("arithmetic on a part of a value")
+    flags = unknown()
+    save(size, with_number(operation, size, a, n))
+    return ON
+
+func move_step(op: Int, prefix: Int) -> Int
+uses io:
+    let size = width()
+    if op == 0x63:
+        let r = operand(0)
+        put(r, extended(4, true, load(4)))
+        return ON
+    if op == 0x68 || op == 0x6a:
+        var n = 0
+        if op == 0x68:
+            n = take_word()
+        else:
+            n = take_small()
+        deed(DONE, PUSHES, signed_number(n), 0, 0)
+        push(signed_number(n))
+        return ON
+    if op == 0x69 || op == 0x6b:
+        var tail = 4
+        if op == 0x6b:
+            tail = 1
+        let r = operand(tail)
+        let a = load(size)
+        var n = 0
+        if tail == 1:
+            n = take_small()
+        else:
+            n = take_word()
+        put(r, with_number(select.MULTIPLY, size, a, n))
+        flags = unknown()
+        return ON
+    if op >= 0x80 && op < 0x84:
+        return number_step(op, prefix)
+    if op == 0x85:
+        let r = operand(0)
+        if form != REGISTER || slot != r:
+            strange("a test of two registers")
+        flags = compared(size, get(r), number(0, 0))
+        return ON
+    if op == 0x87:
+        let r = operand(0)
+        if form != REGISTER || size != 8:
+            strange("a strange exchange")
+        let kept = get(r)
+        put(r, get(slot))
+        put(slot, kept)
+        return ON
+    if op == 0x88 || op == 0x89:
+        let r = operand(0)
+        if op == 0x88:
+            check_byte(r, 1)
+            save(1, get(r))
+        else if prefix == 0x66:
+            save(2, get(r))
+        else:
+            save(size, get(r))
+        return ON
+    if op == 0x8b:
+        let r = operand(0)
+        put(r, load(size))
+        return ON
+    if op == 0x8d:
+        let r = operand(0)
+        if form == REGISTER || form == PILE:
+            strange("the address of a register")
+        put(r, sized(address0, size))
+        return ON
+    if op == 0x8f:
+        operand(0)
+        deed(DONE, POPS, 1, 0, 0)
+        save(8, pop())
+        return ON
+    if op == 0xc6:
+        operand(1)
+        let kept = form
+        let n = take()
+        form = kept
+        save(1, number(n, 0))
+        return ON
+    if op == 0xc7:
+        var whole = size
+        var tail = 4
+        if prefix == 0x66:
+            whole = 2
+            tail = 2
+        operand(tail)
+        var n = 0
+        if tail == 2:
+            n = take() | take() << 8
+        else:
+            n = take_word()
+        save(whole, signed_number(n))
+        return ON
+    strange("an instruction that no node has")
+    return ENDS
+
+func other_step(op: Int) -> Int
+uses io:
+    let size = width()
+    if op == 0xc1 || op == 0xd1 || op == 0xd3:
+        var tail = 0
+        if op == 0xc1:
+            tail = 1
+        let operation = operand(tail) & 7
+        let a = load(size)
+        flags = unknown()
+        if op == 0xc1:
+            save(size, shifted(operation, size, a, take()))
+        else if op == 0xd1:
+            save(size, shifted(operation, size, a, 1))
+        else:
+            save(size, shifted_by(operation, size, a, get(1)))
+        return ON
+    if op == 0xc3:
+        return ENDS
+    if op == 0xc9:
+        deed(DONE, LEAVES, 0, 0, 0)
+        if !noted_end(where):
+            strange("the end of a frame has no note")
+        return ON
+    if op == 0xe8:
+        let goal = reached(0)
+        if piece(goal, 0) == HERE && x64.common_byte(piece(goal, 1)) >= 0:
+            return copy_step(piece(goal, 1))
+        deed(DONE, CALLS, goal, 0, 0)
+        lose_registers()
+        put(0, term(NAME, RESULT, present, 0, 0))
+        return ON
+    if op == 0xe9:
+        let distance = take_word()
+        target = where + distance
+        return JUMPS
+    if op == 0xeb:
+        let distance = take_small()
+        target = where + distance
+        return JUMPS
+    if op == 0xf6 || op == 0xf7:
+        return unary_step(op, size)
+    if op == 0xff:
+        let operation = operand(0) & 7
+        if operation == 6:
+            let t = load(8)
+            deed(DONE, PUSHES, t, 0, 0)
+            push(t)
+            return ON
+        if operation > 1:
+            strange("an instruction that no node has")
+            return ENDS
+        let t = with_number(select.ADD, size, load(size), 1 - operation * 2)
+        flags = tested(t, -1, -1)
+        save(size, t)
+        return ON
+    strange("an instruction that no node has")
+    return ENDS
+
+// The common row for copies of records: its instructions up to the return.
+func copy_step(from: Int) -> Int
+uses io:
+    let back = where
+    var at = from
+    while step(at) == ON && !broken():
+        at = where
+    where = back
+    return ON
+
+func unary_step(op: Int, size: Int) -> Int
+uses io:
+    let at = where
+    var operation = byte(where) >> 3 & 7
+    if operation == 0:
+        if op == 0xf6:
+            operand(1)
+            let byte0 = load(1)
+            flags = tested(byte0, take(), 0)
+            return ON
+        operand(4)
+        let whole = load(size)
+        let n = take_word()
+        if size == 8:
+            flags = tested(whole, n, n >> 31)
+        else:
+            flags = tested(whole, n, 0)
+        return ON
+    if op == 0xf6 || operation == 1 || operation == 4 || operation == 5:
+        strange("an instruction that no node has")
+        return ENDS
+    where = at
+    operation = operand(0) & 7
+    let x = load(size)
+    if operation == 2:
+        save(size, unary(select.INVERT, size, x))
+        return ON
+    flags = unknown()
+    if operation == 3:
+        save(size, unary(select.NEGATE, size, x))
+        return ON
+    let a = sized(get(0), size)
+    var above = number(0, 0)
+    if operation == 7:
+        above = term(SIGNS, size, a, 0, 0)
+    if get(2) != above:
+        strange("the upper half of a dividend is wrong")
+    put(0, quotient(false, size, operation == 6, a, x))
+    put(2, quotient(true, size, operation == 6, a, x))
+    divided = where
+    return ON
+
+func real_operand(size: Int) -> Int
+uses io:
+    if form == REGISTER:
+        if slot > 1:
+            strange("a register for reals that no node uses")
+        return sized(reals[slot & 1], size)
+    return load(size)
+
+func long_step(prefix: Int, op: Int) -> Int
+uses io:
+    let size = width()
+    if op >> 4 == 8:
+        condition = op & 15
+        let distance = take_word()
+        target = where + distance
+        return BRANCHES
+    if op >> 4 == 9:
+        operand(0)
+        save(1, verdict(op, flags))
+        return ON
+    if op >> 4 == 4:
+        let r = operand(0)
+        put(r, choice(op, flags, sized(get(r), size), load(size)))
+        return ON
+    if op == 0xaf:
+        let r = operand(0)
+        put(r, binary(select.MULTIPLY, size, get(r), load(size)))
+        flags = unknown()
+        return ON
+    if op == 0xb6 || op == 0xb7 || op == 0xbe || op == 0xbf:
+        let r = operand(0)
+        let bytes = 1 + (op & 1)
+        let t = extended(bytes, op > 0xbd, load(bytes))
+        put(r, sized(t, size))
+        return ON
+    if op == 0xba:
+        let how = operand(1) & 7
+        let a = load(size)
+        let bit = take()
+        flags = unknown()
+        save(size, term(CHOICE, 64 + how, size, a, bit))
+        return ON
+    if op >> 3 == 0x19:
+        let r = (op & 7) + high(1)
+        put(r, unary(select.REVERSE, size, get(r)))
+        return ON
+    if op == 0xb:
+        deed(DONE, TRAPS, 0, 0, 0)
+        return ENDS
+    return real_step(prefix, op, size)
+
+func real_step(prefix: Int, op: Int, size: Int) -> Int
+uses io:
+    let r = operand(0)
+    if op == 0x6e && prefix == 0x66:
+        reals[r & 1] = load(size)
+        return ON
+    if op == 0x7e && prefix == 0x66:
+        save(size, reals[r & 1])
+        return ON
+    if r > 1:
+        strange("a register for reals that no node uses")
+        return ENDS
+    var bytes = 4
+    if prefix == 0xf2:
+        bytes = 8
+    if op == 0x10 || op == 0x11:
+        if prefix == 0:
+            bytes = 16
+        if op == 0x11:
+            if form == REGISTER:
+                strange("a move between registers for reals")
+            save(bytes, reals[r])
+        else:
+            reals[r] = real_operand(bytes)
+        return ON
+    if op == 0x57 && prefix == 0 && form == REGISTER && slot == r:
+        reals[r] = number(0, 0)
+        return ON
+    if op == 0x2e:
+        bytes = 4
+        if prefix == 0x66:
+            bytes = 8
+        flags = real(op, bytes, sized(reals[r], bytes), real_operand(bytes))
+        return ON
+    if prefix != 0xf2 && prefix != 0xf3:
+        strange("an instruction that no node has")
+        return ENDS
+    if op == 0x2a:
+        reals[r] = real(op + size * 256, bytes, load(size), 0)
+        return ON
+    if op == 0x5a:
+        reals[r] = real(op, 12 - bytes, real_operand(bytes), 0)
+        return ON
+    if op == 0x58 || op == 0x59 || op == 0x5c || op == 0x5e:
+        reals[r] = real(op, bytes, sized(reals[r], bytes), real_operand(bytes))
+        return ON
+    strange("an instruction that no node has")
+    return ENDS

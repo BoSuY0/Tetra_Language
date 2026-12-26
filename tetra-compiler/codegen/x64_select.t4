@@ -1,0 +1,314 @@
+// The nodes of a function for x64. The first walk over its instructions finds the blocks, the
+// private words of its frame and the operands that have to be on the machine stack. The second
+// one adds the nodes. Constants, addresses and unchanged variables cost nothing until something
+// uses them, and nothing that reads, writes or faults changes its order.
+module codegen.x64_select
+
+import codegen.actor_provider as provider
+import codegen.field_moves as moved
+import codegen.x86_test as conditions
+import check.allocator as plan
+import check.code as ir
+import check.elements as elements
+import opt.machine as machine
+import opt.vector as vector
+import opt.row_updates as updates
+import base.column.{ beside, fill, fitted, get, grown, of, release, row, set }
+import base.host as host
+import base.errors as errors
+import check.layout as layout
+import check.stack as stack
+import check.stored as stored
+import codegen.fault_abi as fault
+import opt.lifetime as lifetime
+import check.symbols as sym
+
+// The nodes. A memory operand is the base, the index with its scale and the value as offset.
+pub const MOVE: Int = 1
+pub const SIGN: Int = 2
+pub const EXTEND: Int = 3
+pub const CONSTANT: Int = 4
+pub const ADDRESS: Int = 5
+pub const LITERAL: Int = 6
+pub const ROUTINE: Int = 7
+pub const LOAD: Int = 8
+// A read through an address that the program made. It happens even if nobody needs the value.
+pub const FETCH: Int = 9
+pub const STORE: Int = 10
+pub const STORE_CONSTANT: Int = 11
+pub const ARITHMETIC: Int = 12
+pub const COMMUTATIVE: Int = 13
+pub const WITH_CONSTANT: Int = 14
+pub const WITH_MEMORY: Int = 15
+pub const SHIFT_BY: Int = 16
+pub const SHIFT: Int = 17
+pub const NEGATE: Int = 18
+pub const INVERT: Int = 19
+pub const DIVIDE: Int = 20
+pub const REMAIN: Int = 21
+pub const COMPARE: Int = 22
+pub const COMPARE_CONSTANT: Int = 23
+pub const COMPARE_MEMORY: Int = 24
+pub const COMPARE_PLACE: Int = 25
+pub const TEST: Int = 26
+pub const VERDICT: Int = 27
+pub const BRANCH: Int = 28
+pub const JUMP: Int = 29
+pub const PUSH: Int = 30
+pub const PUSH_CONSTANT: Int = 31
+pub const PUSH_MEMORY: Int = 32
+pub const CALL: Int = 33
+// An instruction of the IR with its stack code.
+pub const STACKED: Int = 34
+pub const POP: Int = 35
+pub const DROP: Int = 36
+pub const RETURN: Int = 37
+pub const COPY: Int = 38
+pub const COPY_LONG: Int = 39
+pub const CHECK: Int = 40
+pub const CHECK_CONSTANT: Int = 41
+pub const REAL: Int = 42
+pub const REAL_COMPARE: Int = 43
+pub const REAL_SAME: Int = 44
+pub const REAL_SIGN: Int = 45
+pub const REAL_FROM: Int = 46
+pub const REAL_RESIZE: Int = 47
+pub const REVERSE: Int = 48
+pub const TRAP: Int = 49
+pub const START: Int = 50
+pub const CHECK_SET: Int = 51
+pub const REAL_ROOT: Int = 52
+pub const RETURN_RECORD: Int = 53
+// The region that a function has for its blocks: it opens and gives its mark, or it ends. And
+// the pause of the region of a caller.
+pub const OPEN_REGION: Int = 54
+pub const END_REGION: Int = 55
+pub const PAUSE: Int = 56
+// The left value, or the one in the place of the base if the flags fulfil the condition.
+pub const SELECT: Int = 57
+// The mark of an element in a list is not zero.
+pub const CHECK_PLACE: Int = 58
+// Many fields between an element of a list and the frame. The kind is two times the number of
+// the operation in check.elements, and one more for a read. The rest is that of COPY.
+pub const FIELDS: Int = 59
+// The same as STACKED for code that only changes the registers which elements need.
+pub const SPARING: Int = 60
+// The mark of an element becomes zero if it is not. The flags compare what it was with zero. A
+// vacant element keeps its memory untouched, because the heap may not have used that page yet.
+pub const TAKE_MARK: Int = 61
+
+// Bases that are no values.
+pub const FRAME: Int = -1
+pub const STATIC: Int = -2
+pub const NOTHING: Int = -3
+
+// How many bytes a node reads or writes, and how it fills a register.
+pub const BYTE: Int = 1
+pub const SIGNED_BYTE: Int = 2
+pub const HALF: Int = 3
+pub const SIGNED_HALF: Int = 4
+pub const WORD: Int = 5
+pub const SIGNED_WORD: Int = 6
+pub const LONG: Int = 7
+// Above the kind of a memory operand: its scale and the operation of the node.
+pub const SCALE: Int = 16
+pub const OPERATION: Int = 256
+
+// The numbers of the operations are those of the machine code.
+pub const ADD: Int = 0
+pub const OR: Int = 1
+pub const AND: Int = 4
+pub const SUBTRACT: Int = 5
+pub const XOR: Int = 6
+pub const MULTIPLY: Int = 8
+pub const LEFT_ROTATE: Int = 0
+pub const RIGHT_ROTATE: Int = 1
+pub const SHIFT_LEFT: Int = 4
+pub const SHIFT_RIGHT: Int = 5
+pub const SHIFT_SIGNED: Int = 7
+// The operation uses all 64 bits.
+pub const WIDE: Int = 16
+
+const RAX: Int = 1
+const RCX: Int = 2
+const RDX: Int = 4
+const RSI: Int = 64
+const RDI: Int = 128
+
+var described: Bool
+// The node changes memory that a program can read.
+var writes: [96]Bool
+
+// Wishes for the registers of the result, the left operand and the base.
+func wishes(result: Int, left: Int, base0: Int) -> Int:
+    return result | left << 5 | base0 << 10
+
+func describe() -> Int:
+    if described:
+        return 0
+    described = true
+    let gives = machine.GIVES
+    let left = machine.USES_LEFT
+    let base0 = machine.USES_BASE
+    let index = machine.USES_INDEX
+    let pure = machine.PURE
+    let near = machine.FOLLOWS
+    let memory = base0 | index
+    let one = gives | left | pure | near
+    let late = machine.LATE_BASE
+    let must = machine.NEEDS_BASE
+    let both = left | base0
+    machine.describe(MOVE, one, 0, 0)
+    machine.describe(SIGN, one, 0, 0)
+    machine.describe(EXTEND, one, 0, 0)
+    machine.describe(CONSTANT, gives | pure, 0, 0)
+    machine.describe(ADDRESS, gives | memory | pure | near, 0, 0)
+    machine.describe(LITERAL, gives | pure, 0, 0)
+    machine.describe(ROUTINE, gives | pure, 0, 0)
+    machine.describe(LOAD, gives | memory | pure | near, 0, 0)
+    machine.describe(FETCH, gives | memory | near, 0, 0)
+    machine.describe(STORE, left | memory | must, 0, 0)
+    machine.describe(STORE_CONSTANT, memory, 0, 0)
+    machine.describe(ARITHMETIC, one | base0 | late, 0, 0)
+    machine.describe(COMMUTATIVE, one | base0, 0, 0)
+    machine.describe(WITH_CONSTANT, one, 0, 0)
+    machine.describe(WITH_MEMORY, one | memory | late | machine.LATE_INDEX | must, 0, 0)
+    machine.describe(SHIFT_BY, one, 0, 0)
+    machine.describe(SHIFT, one | base0 | machine.LATE_LEFT | machine.AVOIDS, RCX,
+                     wishes(0, 0, 2))
+    machine.describe(NEGATE, one, 0, 0)
+    machine.describe(INVERT, one, 0, 0)
+    let divides = gives | both | late | machine.AFTER
+    machine.describe(DIVIDE, divides, RAX | RDX, wishes(1, 1, 0))
+    machine.describe(REMAIN, divides, RAX | RDX, wishes(3, 1, 0))
+    machine.describe(COMPARE, both, 0, 0)
+    machine.describe(COMPARE_CONSTANT, left, 0, 0)
+    machine.describe(COMPARE_MEMORY, left | memory | must, 0, 0)
+    machine.describe(COMPARE_PLACE, memory, 0, 0)
+    machine.describe(TEST, left, 0, 0)
+    machine.describe(VERDICT, gives | pure, 0, 0)
+    machine.describe(BRANCH, 0, 0, 0)
+    machine.describe(JUMP, 0, 0, 0)
+    machine.describe(PUSH, left, 0, 0)
+    machine.describe(PUSH_CONSTANT, 0, 0, 0)
+    machine.describe(PUSH_MEMORY, memory, 0, 0)
+    machine.describe(CALL, gives | machine.AFTER | machine.CALLS, 0, wishes(1, 0, 0))
+    machine.describe(STACKED, machine.CALLS, 0, 0)
+    machine.describe(POP, gives, 0, 0)
+    machine.describe(DROP, 0, 0, 0)
+    machine.describe(RETURN, left, 0, wishes(0, 1, 0))
+    machine.describe(COPY, both | machine.NEEDS_LEFT | must, 0, 0)
+    machine.describe(COPY_LONG, both | machine.LATE_LEFT | late | machine.NEEDS_LEFT | must,
+                     RCX | RSI | RDI, 0)
+    machine.describe(CHECK, both | must, 0, 0)
+    machine.describe(CHECK_CONSTANT, base0, 0, 0)
+    machine.describe(REAL, gives | both | pure, 0, 0)
+    machine.describe(REAL_COMPARE, both, 0, 0)
+    machine.describe(REAL_SAME, gives | both | pure, 0, 0)
+    machine.describe(REAL_SIGN, one, 0, 0)
+    machine.describe(REAL_FROM, gives | left | pure, 0, 0)
+    machine.describe(REAL_RESIZE, gives | left | pure, 0, 0)
+    machine.describe(REVERSE, one, 0, 0)
+    machine.describe(TRAP, 0, 0, 0)
+    machine.describe(START, 0, 0, 0)
+    machine.describe(CHECK_SET, left, 0, 0)
+    machine.describe(REAL_ROOT, one | machine.AFTER, RCX, 0)
+    machine.describe(RETURN_RECORD, left, 0, wishes(0, 7, 0))
+    machine.describe(OPEN_REGION, gives | machine.AFTER | machine.CALLS, 0, wishes(1, 0, 0))
+    machine.describe(END_REGION, machine.CALLS, 0, 0)
+    machine.describe(PAUSE, 0, 0, 0)
+    machine.describe(CHECK_PLACE, memory, 0, 0)
+    machine.describe(TAKE_MARK, memory, 0, 0)
+    // The code for elements never uses more registers, unless it calls the heap.
+    let few = RAX | RCX | RDX | RSI | RDI
+    machine.describe(FIELDS, both | late | machine.NEEDS_LEFT | must, few & ~RAX, 0)
+    machine.describe(SPARING, 0, few, 0)
+    machine.describe(SELECT, one | base0, 0, 0)
+    for code in [STORE, STORE_CONSTANT, COPY, COPY_LONG, CALL, STACKED, OPEN_REGION, END_REGION,
+       PAUSE, FIELDS, SPARING, TAKE_MARK]:
+        writes[code] = true
+    // Short names first. r11 is free for the code of a node.
+    machine.withdraw()
+    let kept = kept_registers()
+    for r in [0, 1, 2, 3, 6, 7, 8, 9, 10, 12, 13, 14, 15]:
+        if kept >> r & 1 == 0:
+            machine.offer(r)
+    return 1
+
+// The registers that every function of Tetra keeps for its caller, one bit each: rsp and rbp. An
+// object also has its heap in r12 to r15, the scheduler of actors lives in r14 and r15, and the
+// bridges of both keep something in rbx. A function can change all others, so a bridge, a
+// routine of the runtime or added code may hold nothing there over a call.
+pub func kept_registers() -> Int:
+    if provider.active() || host.object():
+        return 0xf038
+    return 0x30
+
+// Add the nodes of the function between these instructions. Zero means that it has an operation
+// that this stage does not know yet.
+// What happened to each function: nothing yet, the nodes, or two more than the operation that
+// they do not know.
+var outcomes: ptr
+pub const REGISTERS: Int = 1
+
+pub func outcome(id: Int) -> Int:
+    let nil: ptr = 0
+    if outcomes == nil || id >= get(outcomes, -1):
+        return 0
+    return get(outcomes, id)
+
+// How many instructions of each operation kept their stack code in such functions.
+var stack_codes: [256]Int
+
+pub func stack_code(tag: Int) -> Int:
+    return stack_codes[tag]
+
+pub func settle_outcome(id: Int, value: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if outcomes == nil:
+        outcomes = fitted(outcomes, 1024)
+    while id >= get(outcomes, -1):
+        outcomes = grown(outcomes, id)
+    return set(outcomes, id, value)
+
+// What the next function does with the regions of the heap.
+pub const BLOCKS: Int = 1
+pub const BYTES: Int = 2
+var region: Int
+var region_again: Int
+var region_mark: Int
+var region_paused: Bool
+
+// It has a region of its own for blocks or for bytes, which starts again at one allocation, or
+// it runs outside of the region of its caller.
+pub func regions(kind: Int, again: Int, pauses: Bool) -> Int:
+    region = kind
+    region_again = again
+    region_paused = pauses
+    return kind
+
+pub func select(entry: Int, stop: Int) -> Int
+uses io:
+    describe()
+    if !shape(entry, stop):
+        settle_outcome(caller, obstacle + 2)
+        return 0
+    settle_outcome(caller, REGISTERS)
+    return build(entry, stop)
+
+pub func finish() -> Int
+uses io:
+    described = false
+    runs = release(runs)
+    run_of = release(run_of)
+    classes = release(classes)
+    makers = release(makers)
+    lists = release(lists)
+    waiting = release(waiting)
+    cells = release(cells)
+    numbers = release(numbers)
+    touched = release(touched)
+    changed = release(changed)
+    operands = release(operands)
+    return machine.finish()

@@ -1,0 +1,160 @@
+// Instructions of x64 with any register and any memory operand.
+module codegen.x64
+
+// The operand of the next instruction: a register, or memory at a base with an index.
+const NO_INDEX: Int = -1
+const SCRATCH: Int = 11
+var direct: Bool
+var rm_base: Int
+var rm_index: Int
+var rm_scale: Int
+var rm_offset: Int
+// The bytes of a constant behind the operand. An address that counts from the end of its
+// instruction has to know them.
+var rm_tail: Int
+
+func use_register(r: Int) -> Int:
+    direct = true
+    rm_base = r
+    rm_index = NO_INDEX
+    return r
+
+func use_memory(base0: Int, index: Int, scale: Int, offset: Int) -> Int:
+    direct = false
+    rm_base = base0
+    rm_index = index
+    rm_scale = scale
+    rm_offset = offset
+    return base0
+
+func small(n: Int) -> Bool:
+    return n >= -128 && n <= 127
+
+func high(r: Int, bit: Int) -> Int:
+    if r >= 8:
+        return bit
+    return 0
+
+// The operand behind the bytes of its instruction, which are not written yet.
+func operand_bytes(reg: Int, front: u64, bits: Int) -> Int:
+    let middle = (reg & 7) << 3
+    let size = bits >> 3
+    if direct:
+        return bin.piece(front | (0xc0 | middle | rm_base & 7) as u64 << bits, size + 1)
+    if rm_base == select.STATIC:
+        bin.piece(front | (5 | middle) as u64 << bits, size + 1)
+        return links.data(rm_offset - rm_tail)
+    var base0 = rm_base
+    if base0 == select.NOTHING:
+        let index0 = rm_scale << 6 | (rm_index & 7) << 3 | 5
+        bin.piece(front | (4 | middle | index0 << 8) as u64 << bits, size + 2)
+        return bin.word(rm_offset)
+    if base0 == select.FRAME:
+        base0 = 5
+    var form = 0x80
+    if rm_offset == 0 && base0 & 7 != 5:
+        form = 0
+    else if small(rm_offset):
+        form = 0x40
+    var place = form | middle | base0 & 7
+    var used = 8
+    if rm_index >= 0 || base0 & 7 == 4:
+        var index = 4
+        if rm_index >= 0:
+            index = rm_index
+        place = form | middle | 4 | (rm_scale << 6 | (index & 7) << 3 | base0 & 7) << 8
+        used = 16
+    if form == 0x40:
+        place = place | (rm_offset & 255) << used
+        used += 8
+    bin.piece(front | place as u64 << bits, size + (used >> 3))
+    if form == 0x80:
+        return bin.word(rm_offset)
+    return bin.pos()
+
+// One instruction: an optional prefix, its opcode with 0x0f in front if it is above 0xff, a
+// register or a part of the opcode, and the operand. `bytes` names a register with eight bits.
+func encode(prefix: Int, wide: Bool, opcode: Int, reg: Int, bytes: Bool) -> Int:
+    var front = prefix
+    var bits = 0
+    if prefix != 0:
+        bits = 8
+    var rex = high(reg, 4)
+    if wide:
+        rex += 8
+    if rm_base >= 8:
+        rex += 1
+    if !direct && rm_index >= 8:
+        rex += 2
+    if rex != 0 || bytes:
+        front = front | (0x40 | rex) << bits
+        bits += 8
+    if opcode > 255:
+        front = front | 0xf << bits
+        bits += 8
+    return operand_bytes(reg, (front | (opcode & 255) << bits) as u32 as u64, bits + 8)
+
+func code(wide: Bool, opcode: Int, reg: Int) -> Int:
+    return encode(0, wide, opcode, reg, false)
+
+func move_register(wide: Bool, to: Int, from: Int) -> Int:
+    if to == from:
+        return bin.pos()
+    use_register(from)
+    return code(wide, 0x8b, to)
+
+func store_home(v: Int, r: Int) -> Int:
+    use_memory(select.FRAME, NO_INDEX, 0, machine.home(v))
+    return code(true, 0x89, r)
+
+func load_home(v: Int, r: Int) -> Int:
+    use_memory(select.FRAME, NO_INDEX, 0, machine.home(v))
+    return code(true, 0x8b, r)
+
+// Arithmetic with a constant on the operand.
+func constant_code(wide: Bool, operation: Int, n: Int) -> Int:
+    if small(n):
+        rm_tail = 1
+        code(wide, 0x83, operation)
+        rm_tail = 0
+        return bin.byte0(n)
+    rm_tail = 4
+    code(wide, 0x81, operation)
+    rm_tail = 0
+    return bin.word(n)
+
+func constant_register(low: Int, upper: Int, r: Int, flags: Bool) -> Int:
+    if low == 0 && upper == 0 && !flags:
+        use_register(r)
+        return code(false, 0x33, r)
+    if upper == 0:
+        if r >= 8:
+            bin.byte0(0x41)
+        bin.byte0(0xb8 + (r & 7))
+        return bin.word(low)
+    use_register(r)
+    if upper == -1 && low < 0:
+        code(true, 0xc7, 0)
+        return bin.word(low)
+    bin.byte0(0x48 | high(r, 1))
+    bin.byte0(0xb8 + (r & 7))
+    bin.word(low)
+    return bin.word(upper)
+
+func push_register(r: Int) -> Int:
+    if r >= 8:
+        return bin.pair(0x41, 0x48 + r)
+    return bin.byte0(0x50 + r)
+
+func pop_register(r: Int) -> Int:
+    if r >= 8:
+        return bin.pair(0x41, 0x50 + r)
+    return bin.byte0(0x58 + r)
+
+func drop_words(words: Int) -> Int:
+    if words == 0:
+        return bin.pos()
+    if words < 16:
+        return bin.piece((0xc48348 | words << 27) as u64, 4)
+    use_register(4)
+    return constant_code(true, 0, words * 8)

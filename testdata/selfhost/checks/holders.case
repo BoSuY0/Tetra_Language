@@ -163,3 +163,9 @@ x refused
 . refused requires\sa\snative\sLinux\sx64\sexecutable --emit obj
 . refused excludes\sheap\stelemetry --emit-runtime-heap-telemetry \
   --runtime-heap-telemetry-dir .
+
+# The frame of a function without words of its own can be named too. This program is large enough
+# that a wrong word stops the compiler.
+= functions without a frame in a large program
+$ tetra build --memory-holders -I @/. -I @/testdata/selfhost -I @/tetra-compiler \
+  @/testdata/selfhost/http_delay.t4 -o delay

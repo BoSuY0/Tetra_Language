@@ -1,0 +1,137 @@
+// A record of every function with values in registers: its nodes, their places and its code. The
+// test testdata/selfhost/register_checker.t4 asks for it and proves the code from it. No command
+// of the compiler does.
+module codegen.x64
+
+// The words in front of each function, and those of its values, blocks and nodes.
+pub const HEAD: Int = 16
+pub const VALUE_WORDS: Int = 2
+pub const BLOCK_WORDS: Int = 8
+pub const NODE_WORDS: Int = 12
+var journal_on: Bool
+var journal: ptr
+var journal_size: Int
+var positions: ptr
+// The common row for copies of records stands outside of all functions.
+var common_row: ptr
+
+pub func keep_journal() -> Int:
+    journal_on = true
+    return 1
+
+pub func journal_length() -> Int:
+    return journal_size
+
+pub func journal_at(i: Int) -> Int:
+    return cell_get(journal, i)
+
+// A byte of the common row. Minus one means another place of the image.
+pub func common_byte(at: Int) -> Int:
+    let first = collections.shared_place(collections.shared_words())
+    if collections.shared_words() == 0 || at < first || at > collections.shared_place(0):
+        return -1
+    return cell_get(common_row, at - first)
+
+func note_common_row() -> Int
+uses io:
+    let first = collections.shared_place(collections.shared_words())
+    for at in first..<(collections.shared_place(0) + 1):
+        common_row = with_room(common_row, at - first)
+        cell_set(common_row, at - first, code_byte(at))
+    return first
+
+func enter(value: Int) -> Int
+uses io:
+    journal = with_room(journal, journal_size)
+    cell_set(journal, journal_size, value)
+    journal_size += 1
+    return journal_size - 1
+
+func yes(fact: Bool) -> Int:
+    if fact:
+        return 1
+    return 0
+
+// Where the moves in front of a node start, and where its own code does.
+func note_position(n: Int, own: Int) -> Int
+uses io:
+    positions = with_room(positions, n * 2 + 1)
+    return cell_set(positions, n * 2 + own, bin.pos())
+
+// The place of the result, and what the number of the node means to the rest of the compiler.
+func enter_node(n: Int) -> Int
+uses io:
+    for name in machine.CODE..<(machine.SITE + 1):
+        enter(field(n, name))
+    enter(cell_get(positions, n * 2))
+    enter(cell_get(positions, n * 2 + 1))
+    var place = machine.ABSENT
+    if field(n, machine.RESULT) > 0 && machine.rule(n) & machine.GIVES != 0:
+        place = machine.result_place(n)
+    enter(place)
+    let tag = field(n, machine.CODE)
+    let i = field(n, machine.VALUE)
+    if tag == select.STACKED || tag == select.SPARING:
+        return enter(stack.takes(i) | stack.gives(i) << 16)
+    if tag == select.CALL || tag == select.ROUTINE:
+        return enter(sym.value(i))
+    return enter(0)
+
+func note_function(entry: Int, start: Int) -> Int
+uses io:
+    if journal_size == 0 && collections.shared_words() != 0:
+        note_common_row()
+    let head = journal_size
+    let values = machine.values_count()
+    let blocks = machine.blocks_count()
+    for k in 0..<HEAD:
+        enter(0)
+    for v in 1..<(values + 1):
+        enter(machine.home(v))
+        enter(yes(machine.fresh(v)))
+    for b in 0..<blocks:
+        for name in [machine.FROM, machine.TO, machine.NEXT, machine.OTHER, machine.LABEL,
+           machine.ARRIVES]:
+            enter(machine.part(b, name))
+        enter(0)
+        enter(0)
+    for n in 0..<machine.count():
+        enter_node(n)
+    for b in 0..<blocks:
+        let row = head + HEAD + values * VALUE_WORDS + b * BLOCK_WORDS + 6
+        cell_set(journal, row, journal_size)
+        for v in 1..<(values + 1):
+            if !machine.common(v):
+                break
+            let place = machine.entrance(b, v)
+            if place != machine.ABSENT:
+                enter(v)
+                enter(place)
+        cell_set(journal, row + 1, journal_size)
+    let fixes = journal_size
+    var i = links.count()
+    while i > 0 && links.site(i - 1) >= start:
+        i -= 1
+        enter(links.site(i))
+        enter(links.target_at(i))
+    let code0 = journal_size
+    for at in start..<bin.pos():
+        enter(code_byte(at))
+    let ends = journal_size
+    for k in first_leaf..<fault.leaf_count():
+        enter(fault.leaf(k))
+    let facts = [journal_size, ir.aux(entry), entry, values, blocks, machine.count(),
+        machine.frame_bytes(), start, bin.pos(), fixes, code0, bounds, scalar_fail,
+        yes(host.debug()), ends, yes(fault.active())]
+    for k in 0..<HEAD:
+        cell_set(journal, head + k, facts[k])
+    return journal_size
+
+func code_byte(at: Int) -> Int:
+    return wire.view_byte(bin.view(), at)
+
+func cell_get(p: ptr, i: Int) -> Int:
+    return column.get(p, i)
+
+func cell_set(p: ptr, i: Int, value: Int) -> Int:
+    return column.set(p, i, value)

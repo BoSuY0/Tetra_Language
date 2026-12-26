@@ -1,0 +1,624 @@
+// The second walk: from the instructions of the IR to nodes.
+module codegen.x64_select
+
+// How CALL and STACKED leave their result, and that a pause of an arena stands in front.
+pub const PILES: Int = 1
+pub const PAUSED: Int = 2
+// COPY has the offset of its source in the place of the index.
+const COPIED: Int = 8
+
+func home_place(offset: Int) -> Int
+uses io:
+    return push_place(FRAME, 0, 0, offset)
+
+func load_word(p: Int, offset: Int, place: Int) -> Int
+uses io:
+    let v = load_place(p, offset, LONG, place)
+    depth = p
+    return push_held(v, false)
+
+func store_word(base0: Int, index: Int, scale: Int, offset: Int, kind: Int, p: Int) -> Int
+uses io:
+    if fixed(p):
+        return emit(STORE_CONSTANT, 0, operand(p, LOW), base0, index, scale * SCALE + kind, offset)
+    var v = 0
+    if kind == LONG:
+        v = full(p)
+    else:
+        v = low(p)
+    let n = emit(STORE, 0, v, base0, index, scale * SCALE + kind, offset)
+    if kind == LONG && !host.debug():
+        // A read behind it gets this value.
+        var place = ANYWHERE
+        if storing == GLOBALS:
+            place = GLOBAL
+        remember(n, v, place)
+    return n
+
+func save_word(a: Int, p: Int) -> Int
+uses io:
+    let v = variable(a)
+    if v != 0:
+        return assign(v, p)
+    return store_word(FRAME, 0, 0, a, LONG, p)
+
+func copy_words(source: Int, target_base: Int, offset: Int, words: Int) -> Int
+uses io:
+    // The source and the target are a base and an offset each.
+    locate(source)
+    if operand(source, PART) != 0:
+        full(source)
+        locate(source)
+    var code = COPY
+    if words > COPIED:
+        code = COPY_LONG
+    return emit(code, 0, operand(source, WHOLE), target_base, operand(source, PLUS), words, offset)
+
+func write_words(a: Int, words: Int) -> Int
+uses io:
+    let source = depth - 1
+    let target = depth - 2
+    lift(source)
+    lift(target)
+    if words == 0:
+        locate(target)
+        let offset = operand(target, PLUS) + a * 8
+        store_word(operand(target, WHOLE), operand(target, PART), operand(target, TIMES), offset,
+                   LONG, source)
+    else:
+        locate(target)
+        if operand(target, PART) != 0:
+            full(target)
+            locate(target)
+        copy_words(source, operand(target, WHOLE), operand(target, PLUS) + a * 8, words)
+    depth = target
+    return depth
+
+func record(a: Int, shape0: Int) -> Int
+uses io:
+    var i = sym.size(shape0)
+    while i > 0:
+        i -= 1
+        let at = a + sym.offset(shape0, i) * 8
+        let nested = sym.returned(sym.argtype(shape0, i))
+        depth -= 1
+        lift(depth)
+        if nested == 0:
+            store_word(FRAME, 0, 0, at, LONG, depth)
+        else:
+            copy_words(depth, FRAME, at, nested)
+    return home_place(a)
+
+// Check the index and leave the address of the item in the place of the slice.
+func item_place(slice: Int, index: Int, ty: Int, mode: Int, width: Int, reports: Bool) -> Int
+uses io:
+    locate(slice)
+    if mode >= 0:
+        let traced = (mode == ir.FIXED_CHECK && ty == 700005 || reports) && fault.active()
+        var how = 0
+        if traced:
+            how = 1
+        if fixed(index) && operand(index, LOW) >= 0 && !traced:
+            at_place(CHECK_CONSTANT, 0, operand(index, LOW), slice, -8, LONG)
+        else:
+            let x = full(index)
+            at_place(CHECK, how, x, slice, -8, LONG)
+    var base0 = 0
+    var offset = 0
+    if ty == 3:
+        if operand(slice, PART) != 0:
+            full(slice)
+            locate(slice)
+        base0 = operand(slice, WHOLE)
+        offset = operand(slice, PLUS)
+    else:
+        name_header(operand(slice, WHOLE))
+        base0 = load_place(slice, 0, LONG, HEADER)
+    if fixed(index) && operand(index, LOW) >= 0 && operand(index, LOW) < 16777216 / width:
+        depth = slice
+        return push_place(base0, 0, 0, offset + operand(index, LOW) * width)
+    var number = full(index)
+    depth = slice
+    let scale = power(width)
+    if scale >= 0 && scale <= 3:
+        return push_place(base0, number, scale, offset)
+    if scale > 3:
+        number = known_product(make(SHIFT_BY, number, 0, 0, SHIFT_LEFT + WIDE, scale))
+    else:
+        number = known_product(make(WITH_CONSTANT, number, 0, 0, MULTIPLY + WIDE, width))
+    return push_place(base0, number, 0, offset)
+
+func item_kind(ty: Int) -> Int
+uses io:
+    if ty >= 700000:
+        let width = stored.stride(ty)
+        if width == 2:
+            return HALF
+        if width == 4:
+            return WORD
+        if width == 8:
+            return LONG
+    if ty == 13:
+        return LONG
+    if ty == 11:
+        return SIGNED_WORD
+    return BYTE
+
+func bytes_of(kind: Int) -> Int:
+    if kind == BYTE || kind == SIGNED_BYTE:
+        return 1
+    if kind == HALF || kind == SIGNED_HALF:
+        return 2
+    if kind == WORD || kind == SIGNED_WORD:
+        return 4
+    return 8
+
+func read_item(ty: Int, mode: Int) -> Int
+uses io:
+    lift(depth - 1)
+    lift(depth - 2)
+    let kind = item_kind(ty)
+    let p = item_place(depth - 2, depth - 1, ty, mode, bytes_of(kind), false)
+    let v = load_place(p, 0, kind, ANYWHERE)
+    depth = p
+    return push_held(v, kind != LONG && kind != WORD)
+
+func write_item(ty: Int, mode: Int) -> Int
+uses io:
+    lift(depth - 1)
+    lift(depth - 2)
+    lift(depth - 3)
+    // The new value stays where it is while the operands below become an address.
+    depth -= 1
+    let kept = depth
+    let kind = item_kind(ty)
+    let p = item_place(depth - 2, depth - 1, ty, mode, bytes_of(kind), false)
+    if number_items(ty):
+        storing = ITEMS
+    store_word(operand(p, WHOLE), operand(p, PART), operand(p, TIMES), operand(p, PLUS), kind, kept)
+    storing = 0
+    depth = p
+    return depth
+
+// How a pointer to this type reads and writes.
+func pointed(ty: Int) -> Int:
+    if ty == 4 || ty == 2:
+        return BYTE
+    if ty == sym.I8:
+        return SIGNED_BYTE
+    if ty == 7:
+        return HALF
+    if ty == 15:
+        return SIGNED_HALF
+    if ty == 1:
+        return SIGNED_WORD
+    if ty == 6 || ty == sym.F32:
+        return WORD
+    return LONG
+
+func read_pointer(ty: Int) -> Int
+uses io:
+    let p = depth - 1
+    lift(p)
+    let kind = pointed(ty)
+    let v = machine.value()
+    at_place(FETCH, v, 0, p, 0, kind)
+    depth = p
+    return push_held(v, kind != LONG && kind != WORD)
+
+func write_pointer(ty: Int, form: Int) -> Int
+uses io:
+    let p = depth - 1
+    let target = depth - 2
+    lift(p)
+    lift(target)
+    let kind = pointed(ty)
+    locate(target)
+    if form == 3 && !fixed(p):
+        full(p)
+    store_word(operand(target, WHOLE), operand(target, PART), operand(target, TIMES),
+               operand(target, PLUS), kind, p)
+    depth = target
+    if form != 3:
+        return push_fixed(0, 0)
+    if operand(p, FORM) == FIXED:
+        return normalized(ty, operand(p, LOW))
+    let v = operand(p, WHOLE)
+    if extension(ty) != 0:
+        return push_half(ty, v)
+    return push_held(v, false)
+
+// A constant in the form that values of the type have.
+func normalized(ty: Int, n: Int) -> Int
+uses io:
+    if ty == 2 || ty == 4:
+        return push_fixed(n & 255, 0)
+    if ty == 7:
+        return push_fixed(n & 65535, 0)
+    if ty == 6:
+        return push_fixed(n, 0)
+    if ty == sym.I8:
+        return push_fixed(n << 24 >> 24, n << 24 >> 31)
+    if ty == 15:
+        return push_fixed(n << 16 >> 16, n << 16 >> 31)
+    return push_fixed(n, n >> 31)
+
+func pointer_offset(ty: Int) -> Int
+uses io:
+    let index = depth - 1
+    let p = depth - 2
+    lift(index)
+    lift(p)
+    var size = 0
+    if sym.record(ty):
+        size = layout.size(ty)
+    else if ty == sym.CHAR:
+        size = 4
+    else:
+        size = bytes_of(pointed(ty))
+    if fixed(index):
+        let n = operand(index, LOW)
+        if size > 0 && size < 32768 && n > -65536 && n < 65536 || n == 0:
+            fit(index, LOW, n * size)
+            if sum_place(p, index):
+                return depth
+            fit(index, LOW, n)
+    var x = full(index)
+    var scale = power(size)
+    if size != 1 && scale < 0 || scale > 3:
+        x = make(WITH_CONSTANT, x, 0, 0, MULTIPLY + WIDE, size)
+        scale = 0
+    locate(p)
+    if operand(p, PART) != 0:
+        full(p)
+        locate(p)
+    let base0 = operand(p, WHOLE)
+    let offset = operand(p, PLUS)
+    depth = p
+    return push_place(base0, x, scale, offset)
+
+func cast(to: Int, from: Int) -> Int
+uses io:
+    let p = depth - 1
+    lift(p)
+    if to == from:
+        return p
+    if sym.floating(to):
+        let x = full(p)
+        depth = p
+        if sym.floating(from):
+            return push_held(make(REAL_RESIZE, x, 0, 0, real_size(from), 0), false)
+        return push_held(make(REAL_FROM, x, 0, 0, real_size(to), 0), false)
+    let kind = extension(to)
+    if operand(p, FORM) == FIXED:
+        let n = operand(p, LOW)
+        if kind != 0:
+            depth = p
+            return normalized(to, n)
+        return p
+    if kind == 0:
+        full(p)
+        return p
+    if kind == SIGNED_WORD:
+        // The upper half can wait until somebody needs it.
+        if fits(p):
+            return p
+        if extension(from) != 0 && from != 6:
+            fit(p, FITS, 1)
+            return p
+        let v = low(p)
+        depth = p
+        return push_short(v)
+    if keeps(from, to):
+        return p
+    let result = low(p)
+    depth = p
+    return push_held(make(EXTEND, result, 0, 0, kind, 0), to != 6)
+
+// Every value of the first type has the same form in the second one.
+func keeps(from: Int, to: Int) -> Bool:
+    if from == 2:
+        return true
+    if from == 4:
+        return to == 6 || to == 7 || to == 15
+    return from == 7 && to == 6 || from == sym.I8 && to == 15
+
+func invert_verdict(p: Int) -> Bool:
+    if !newest(p, VERDICT):
+        return false
+    let n = machine.count() - 1
+    machine.change(n, machine.VALUE, machine.node(n, machine.VALUE) ^ 1)
+    return true
+
+func call(i: Int, on_stack: Bool, kind: Int) -> Int
+uses io:
+    let words = stack.takes(i)
+    for p in (depth - words)..<depth:
+        if operand(p, FORM) != PILED:
+            return errors.fail("an argument is not on the stack")
+    depth -= words
+    let gives = stack.gives(i)
+    let k = get(makers, i - head) >> 1
+    let piles = gives > 0 && k != 0 && trait(k, PUSHED)
+    if on_stack:
+        keep_code(i, kind)
+        if gives == 1 && !piles:
+            return push_held(make(POP, 0, 0, 0, 0, 0), false)
+        for _ in 0..<gives:
+            push_form(PILED, 0, 0, 0, 0, 0)
+        return depth
+    if piles:
+        emit(CALL, 0, 0, 0, words, PILES, ir.arg(i))
+        return push_form(PILED, 0, 0, 0, 0, 0)
+    let v = machine.value()
+    emit(CALL, v, 0, 0, words, 0, ir.arg(i))
+    return push_held(v, false)
+
+func keep_code(i: Int, kind: Int) -> Int
+uses io:
+    let tag = ir.op(i)
+    stack_codes[tag] = stack_codes[tag] + 1
+    if ir.elements(tag) && !elements.calls(i):
+        return emit(SPARING, 0, 0, 0, 0, kind, i)
+    return emit(STACKED, 0, 0, 0, 0, kind, i)
+
+// Raw machine code finds all operands on the stack.
+func raw(i: Int) -> Int
+uses io:
+    let after = depth + stack.gives(i) - stack.takes(i)
+    keep_code(i, 0)
+    while depth < after:
+        push_form(PILED, 0, 0, 0, 0, 0)
+    depth = after
+    return depth
+
+func lower(i0: Int) -> Int
+uses io:
+    var i = i0
+    here = i
+    if region != 0 && i == region_again:
+        end_region(false)
+    var kind = 0
+    var tag = ir.op(i)
+    if tag == ir.CALL:
+        call(i, false, 0)
+        return note_class(i, get(makers, i - head))
+    if habits[tag] as Int & STRANGE != 0:
+        if tag == 0:
+            return i
+        if ir.peeks(tag):
+            raw(i)
+            return i
+        if tag == ir.UNWIND:
+            forget(0)
+            return i
+        if paused(i):
+            i += 1
+            kind = PAUSED
+            tag = ir.op(i)
+    let made = get(makers, i - head)
+    if made & 1 != 0:
+        call(i, true, kind)
+        return note_class(i, made)
+    nodes_of(i, tag, ir.arg(i), ir.aux(i))
+    if made != 0 && trait(made >> 1, PUSHED):
+        deliver()
+    return note_class(i, made)
+
+// The operand on top waits for the others of its class.
+func note_class(i: Int, made: Int) -> Int
+uses io:
+    if made > 1:
+        note_waiting(depth - 1, made >> 1)
+    return i
+
+func nodes_of(i: Int, tag: Int, a: Int, b: Int) -> Int
+uses io:
+    let top = depth - 1
+    if tag == ir.IMM:
+        return push_fixed(a, a >> 31)
+    if tag == ir.LOCAL:
+        let v = variable(a)
+        if v != 0:
+            return push_held(v, false)
+        return load_word(home_place(a), 0, ANYWHERE)
+    if tag == ir.BINARY:
+        return binary(a, b)
+    if tag == ir.SAVE:
+        depth = top
+        return save_word(a, top)
+    if tag == ir.POP:
+        return forget(top)
+    if tag == ir.ARRAY:
+        return push_place(STATIC, 0, 0, a)
+    if tag == ir.GLOBAL:
+        return load_word(push_place(STATIC, 0, 0, a), 0, GLOBAL)
+    if tag == ir.INDEX:
+        return read_item(a, b)
+    if tag == ir.TEXT:
+        return push_held(make(LITERAL, 0, 0, 0, 0, a), false)
+    if tag == ir.STORE:
+        lift(top)
+        depth = top
+        storing = GLOBALS
+        store_word(STATIC, 0, 0, a, LONG, top)
+        storing = 0
+        return depth
+    if tag == ir.WIDE:
+        return push_fixed(a, b)
+    if tag == ir.PUT:
+        return write_item(a, b)
+    if tag == ir.LOAD_FIELD:
+        return read_field(b)
+    if tag == ir.LOAD_ELEMENT || tag == ir.TAKE_ELEMENT:
+        return read_element(a, b, tag == ir.TAKE_ELEMENT)
+    if tag == ir.STORE_ELEMENT:
+        return write_element(b)
+    if tag == ir.REF:
+        return home_place(a)
+    if tag == ir.INC:
+        let v = variable(a)
+        if v != 0:
+            disturb(v)
+            return emit(WITH_CONSTANT, v, v, 0, 0, ADD + WIDE, 1)
+        let old = load_place(home_place(a), 0, LONG, ANYWHERE)
+        depth -= 1
+        return emit(STORE, 0, make(WITH_CONSTANT, old, 0, 0, ADD + WIDE, 1), FRAME, 0, LONG, a)
+    if tag == ir.TABLE:
+        return push_place(STATIC, 0, 0, sym.value(b))
+    if tag == ir.ROW_BASE:
+        return push_place(STATIC, 0, 0, sym.value(a))
+    if tag == ir.WRITE || tag == ir.SETFIELD:
+        return write_words(a, b)
+    if tag == ir.RECORD:
+        return record(a, b)
+    if tag == ir.LESS:
+        lift(top)
+        lift(top - 1)
+        return compare(0x9c, 5, top - 1, top)
+    if tag == ir.WRITEPTR:
+        return write_pointer(a, b)
+    if tag == ir.OFFSET:
+        return pointer_offset(a)
+    if tag == ir.FUNCTION:
+        return push_held(make(ROUTINE, 0, 0, 0, 0, a), false)
+    if tag == ir.EQUAL_TAG:
+        lift(top)
+        lift(top - 1)
+        let v = load_place(top - 1, 0, LONG, ANYWHERE)
+        at_place(COMPARE_MEMORY, 0, v, top, 0, LONG)
+        return push_verdict(top - 1, conditions.condition(a))
+    lift(top)
+    if tag == ir.LENGTH:
+        return load_word(top, -8, HEADER)
+    if tag == ir.DEREF || tag == ir.DATA:
+        return load_word(top, 0, ANYWHERE)
+    if tag == ir.FIELD:
+        if b == 0:
+            return load_word(top, a * 8, ANYWHERE)
+        push_fixed(a * 8, 0)
+        if sum_place(top, top + 1):
+            return depth
+        return errors.fail("a field is too far away")
+    if tag == ir.TAG:
+        at_place(COMPARE_PLACE, 0, a << 24 >> 24, top, 0, LONG)
+        return push_verdict(top, 0x94)
+    if tag == ir.CAST:
+        return cast(a, b)
+    if tag == ir.NOT:
+        if invert_verdict(top):
+            return top
+        let v = make(WITH_CONSTANT, low(top), 0, 0, XOR, 1)
+        depth = top
+        return push_held(v, true)
+    if tag == ir.READPTR:
+        return read_pointer(a)
+    if tag == ir.COPY:
+        copy_words(top, FRAME, a, b)
+        depth = top
+        return home_place(a)
+    return unary(tag, a, b, top)
+
+func unary(tag: Int, a: Int, b: Int, top: Int) -> Int
+uses io:
+    if tag == ir.NEG && sym.floating(b):
+        let v = make(REAL_SIGN, full(top), 0, 0, real_size(b), 0xf8)
+        depth = top
+        return push_held(v, false)
+    if tag == ir.NEG || tag == ir.COMPLEMENT:
+        var code = NEGATE
+        var ty = b
+        if tag == ir.COMPLEMENT:
+            code = INVERT
+            ty = a
+        if ty == 1 && fixed(top):
+            // The sum or the exchange of all bits wraps like the node.
+            var n = -1 - operand(top, LOW)
+            if code == NEGATE:
+                n += 1
+            depth = top
+            return push_fixed(n, n >> 31)
+        if half_type(ty):
+            let v = make(code, low(top), 0, 0, 0, 0)
+            depth = top
+            return push_half(ty, v)
+        let result = make(code, full(top), 0, 0, WIDE, 0)
+        depth = top
+        return push_held(result, false)
+    if tag == ir.REAL:
+        var answer = 0
+        if a == ir.MAGNITUDE:
+            answer = make(REAL_SIGN, full(top), 0, 0, real_size(b), 0xf0)
+        else:
+            answer = make(REAL_ROOT, full(top), 0, 0, real_size(b), 0)
+        depth = top
+        return push_held(answer, false)
+    if tag == ir.SWAP:
+        var product = 0
+        if a == 8:
+            product = make(REVERSE, full(top), 0, 0, WIDE, 0)
+        else:
+            product = make(REVERSE, low(top), 0, 0, 0, 0)
+        depth = top
+        return push_held(product, false)
+    if tag == ir.ROTATE:
+        return rotate(a, b, top - 1, top)
+    return errors.fail("an operation has no nodes")
+
+func rotate(ty: Int, way: Int, left: Int, right: Int) -> Int
+uses io:
+    lift(left)
+    let wide = ty == 5 || ty == 8
+    var how = way
+    if wide:
+        how += WIDE
+    var v = 0
+    if fixed(right):
+        var count = operand(right, LOW) & 31
+        if wide:
+            count = operand(right, LOW) & 63
+        v = shifted(side(left, wide), how, count)
+    else:
+        let count = low(right)
+        v = make(SHIFT, side(left, wide), count, 0, how, 0)
+    depth = left
+    if ty == 1:
+        return push_short(v)
+    if ty == 6 && fixed(right):
+        return push_held(make(EXTEND, v, 0, 0, WORD, 0), false)
+    return push_held(v, false)
+
+func real_size(ty: Int) -> Int:
+    if ty == sym.F64:
+        return WIDE
+    return 0
+
+// The numbers of the operations are those of the machine code.
+func real_binary(op: Int, ty: Int, left: Int, right: Int) -> Int
+uses io:
+    let second = full(right)
+    let first = full(left)
+    let size = real_size(ty)
+    if op == ir.EQUAL || op == ir.UNEQUAL:
+        let v = make(REAL_SAME, first, second, 0, size, conditions.condition(op))
+        depth = left
+        return push_held(v, true)
+    if ir.compares(op):
+        // Above and above-or-equal both exclude operands that are no numbers.
+        if op == ir.BELOW || op == ir.AT_MOST:
+            emit(REAL_COMPARE, 0, second, first, 0, size, 0)
+        else:
+            emit(REAL_COMPARE, 0, first, second, 0, size, 0)
+        if op == ir.ABOVE || op == ir.BELOW:
+            return push_verdict(left, 0x97)
+        return push_verdict(left, 0x93)
+    var how = 0x5e
+    if op == ir.ADD:
+        how = 0x58
+    else if op == ir.SUB:
+        how = 0x5c
+    else if op == ir.MUL:
+        how = 0x59
+    let result = make(REAL, first, second, 0, size, how)
+    depth = left
+    return push_held(result, false)

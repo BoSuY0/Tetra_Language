@@ -16,8 +16,11 @@ import check.lexer as lex
 import check.allocator as allocator
 import check.code as ir
 import base.output as bin
+import lib.core.wire as wire
 import base.json_writer as json
 import opt.linear as linear
+import codegen.x64_select as select
+import base.column as column
 import base.host as host
 import base.targets as targets
 import check.symbols as sym
@@ -35,6 +38,12 @@ func feature_set(key: borrow String) -> Int:
         out.item("surface_runtime")
     return json.close()
 
+// What keeps a function out of the registers.
+func obstacle(result: Int) -> wire.View:
+    if result > select.REGISTERS:
+        return ir.title(result - 2)
+    return wire.text_view("target")
+
 func backend() -> Int
 uses io:
     out.envelope(2, "backend")
@@ -45,15 +54,17 @@ uses io:
         json.field("mode", "stack-ir")
     json.key("functions")
     json.array()
+    let stopped = column.reserve(257)
     var n = 0
     var i = 0
     while i < routines.count():
         let head = routines.head(i)
         let id = ir.aux(head)
+        let whole = select.outcome(id) == select.REGISTERS
         json.item()
         json.object()
         doc.property("function", routines.name(id))
-        if linear.colored(id) > 0:
+        if whole || linear.colored(id) > 0:
             n += 1
             json.field("backend_path", "register")
             json.field("category", "register_path")
@@ -63,8 +74,13 @@ uses io:
         let start = bin.pos()
         bin.raw("frame_bytes=")
         bin.number(ir.arg(head))
-        bin.raw(" register_intervals=")
-        bin.number(linear.colored(id))
+        if !whole:
+            let why = select.outcome(id)
+            column.write(stopped, why, column.read(stopped, why) + 1)
+            bin.raw(" register_intervals=")
+            bin.number(linear.colored(id))
+            bin.raw(" stopped_by=")
+            bin.append(obstacle(select.outcome(id)))
         doc.property("detail", str.capture(start))
         json.close()
         out.flush()
@@ -75,6 +91,30 @@ uses io:
     json.number("function_count", routines.count())
     json.number("register_path", n)
     json.number("stack_fallback", routines.count() - n)
+    json.key("stopped_by")
+    json.array()
+    for k in 0..<257:
+        let functions = column.read(stopped, k)
+        if functions > 0:
+            json.item()
+            json.object()
+            json.key("operation")
+            json.quoted(obstacle(k))
+            json.number("functions", functions)
+            json.close()
+    json.close()
+    json.key("stack_code")
+    json.array()
+    for tag in 0..<256:
+        if select.stack_code(tag) > 0:
+            json.item()
+            json.object()
+            json.key("operation")
+            json.quoted(ir.title(tag))
+            json.number("sites", select.stack_code(tag))
+            json.close()
+    json.close()
+    column.release(stopped)
     json.field("runtime_feature_evidence_class", "lowered_ir_static_plan")
     json.field("runtime_feature_evidence_method", "native_link_selection")
     feature_set("runtime_features_linked")

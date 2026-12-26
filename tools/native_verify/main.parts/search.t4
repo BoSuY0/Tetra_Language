@@ -131,7 +131,7 @@ uses io:
         tale = case_story(n)
         keep_header = s.join(decimal(search_seed as i64), "\t", decimal(n as i64))
         wanted_fault = fail_fault[value]
-        tale_strict = starts(wanted_fault, "the checking heap")
+        tale_strict = starts(wanted_fault, CHECKED)
         take_slot(false, begin, 5000)
         reduce_until = least_time(deadline, clock.now() + REDUCE_SECONDS as i64 * 1000000000i64)
         if search_case >= 0:
@@ -249,6 +249,7 @@ uses io:
         add_tale(case_story(n))
     take_slot(false, begin, 5000)
     examine_tales(compiler, false)
+    with_registers = search_case >= 0 || b % 4 == 0
     examine_strictly()
     var own = 0
     if search_case >= 0 && tale_fault[0] == 0:
@@ -305,7 +306,7 @@ uses io:
             bin.byte0(w.view_byte(v, first))
             first += 1
     tale = s.capture(mark)
-    tale_strict = starts(wanted_fault, "the checking heap")
+    tale_strict = starts(wanted_fault, CHECKED)
     return true
 
 // Does a kept program still fail? The smallest one alone may pass after half a repair, so
@@ -703,26 +704,33 @@ uses io:
             linux.syscall1(231u64, 2u64)
     return true
 
-// Does the compiler know the option for a heap that stops at a second release?
+// Which checks of a program does the compiler know: a heap that stops at a second release, and
+// functions that look at their registers and their frame after each step?
 func find_checker() -> Int
 uses io:
     if checker != 0:
         return checker
     job_home = scratch
     create_file(cat(scratch, "/p.t4"), w.text_view("func main() -> Int:\n    return 0\n"))
+    if knows(lit("--checking-heap")):
+        checker = compiler
+        checker_heap = lit("--checking-heap")
+        if knows(lit("--checking-registers")):
+            checker_registers = lit("--checking-registers")
+    return checker
+
+func knows(flag: Int) -> Bool
+uses io:
     begin_command()
     arg(compiler)
     option("build")
-    option("--checking-heap")
+    arg(flag)
     option("-o")
     option("p")
     option("p.t4")
     env("PATH", 0)
     let log = cat(scratch, "/build")
-    if finish(start(scratch, lit("/dev/null"), log, cat(log, ".err")), BUILD_LIMIT, 0) == 0:
-        checker = compiler
-        checker_option = lit("--checking-heap")
-    return checker
+    return finish(start(scratch, lit("/dev/null"), log, cat(log, ".err")), BUILD_LIMIT, 0) == 0
 
 func search_answer(begin: i64, complete: Bool) -> Int
 uses io:

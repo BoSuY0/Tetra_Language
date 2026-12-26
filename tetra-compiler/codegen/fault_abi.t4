@@ -206,6 +206,18 @@ uses io:
         count += 1
     return bin.pos()
 
+// These intervals by number. The code of the present function can still move.
+pub func leaf_count() -> Int:
+    return count
+
+pub func leaf(n: Int) -> Int
+uses io:
+    return column.read(leaves, n) / 8
+
+pub func move_leaf(n: Int, at: Int) -> Int
+uses io:
+    return column.write(leaves, n, at * 8 + column.read(leaves, n) % 8)
+
 func label(base: Int, n: Int, value: borrow String) -> Int:
     let at = base + 24 + n * 8
     bin.patch(at, bin.pos() - base)

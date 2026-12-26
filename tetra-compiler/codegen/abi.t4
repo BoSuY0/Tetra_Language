@@ -9,6 +9,9 @@ import check.faults as faults
 import check.symbols as sym
 
 var thunks: [65536]Int
+// The functions with an entry for C, in the order of these entries.
+var entries: [65536]Int
+var entry_count: Int
 var initializer: Int
 
 pub func guard(cc: Int, fail: Int) -> Int:
@@ -27,7 +30,20 @@ pub func thunk(id: Int) -> Int:
 
 pub func begin_thunk(id: Int) -> Int:
     thunks[id] = bin.pos()
+    entries[entry_count] = id
+    entry_count += 1
     return thunks[id]
+
+// Such an entry stands in the function that needs it first, and this one can still move.
+pub func thunk_count() -> Int:
+    return entry_count
+
+pub func thunk_function(k: Int) -> Int:
+    return entries[k]
+
+pub func move_thunk(id: Int, at: Int) -> Int:
+    thunks[id] = at
+    return at
 
 pub func bind_initializer(at: Int) -> Int:
     initializer = at

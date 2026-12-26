@@ -1,0 +1,579 @@
+// Random expressions, conditions, statements and functions.
+module register_values
+
+const NUMBER: Int = 1
+const VARIABLE: Int = 2
+const COUNTER: Int = 3
+const SEEN: Int = 4
+const PAIR: Int = 5
+const QUOTIENT: Int = 6
+// One to eight, for a division.
+const SMALL: Int = 7
+const SHIFTED: Int = 8
+// Zero to seven, for a shift.
+const LITTLE: Int = 9
+const NEGATED: Int = 10
+const INVERTED: Int = 11
+const CAST: Int = 12
+const ITEM: Int = 13
+const ITEM_BYTE: Int = 14
+const FIELD: Int = 15
+const REAL: Int = 16
+const CALL: Int = 17
+const ARGUMENT: Int = 18
+// An item that can be out of range. Then the program ends there.
+const DARING: Int = 19
+const COMPARED: Int = 20
+const BOTH: Int = 21
+const EITHER: Int = 22
+const NOT: Int = 23
+// A decision inside an expression, while other operands wait: by a condition, or the higher one.
+const CHOSEN: Int = 24
+const HIGHER: Int = 25
+// An item of a list that all functions share.
+const POOLED: Int = 26
+// The length of a word and one of its letters.
+const LENGTH: Int = 27
+const LETTER: Int = 28
+// A field of a record in the list, one of the numbers behind the fields, the length of its name,
+// and a field of the record that stands alone.
+const IN_ROW: Int = 50
+const ROW_REST: Int = 51
+const ROW_NAME: Int = 52
+const ALONE: Int = 53
+// Some fields of two records in the list, which small functions read.
+const TWO_ROWS: Int = 54
+// The length of the list in a record of the list, and its first number.
+const ROW_TAIL: Int = 55
+const ROW_ITEM: Int = 56
+// The length of a list that can grow.
+const WIDTH: Int = 57
+const SET: Int = 30
+const IF: Int = 31
+const LOOP: Int = 32
+const BREAK: Int = 33
+const CONTINUE: Int = 34
+const RETURN: Int = 35
+const PUT: Int = 36
+const PUT_BYTE: Int = 37
+const SET_FIELD: Int = 38
+const TURNED: Int = 39
+const BUMP: Int = 40
+const NOTE: Int = 41
+const PUT_POOL: Int = 42
+const SET_WORD: Int = 43
+// The record that stands alone comes from the list, goes there, or gets a new value for a field.
+// Or a record that differs from it in one field goes there.
+const GET_ROW: Int = 44
+const PUT_ROW: Int = 45
+const SET_ALONE: Int = 46
+const NEW_ROW: Int = 47
+// A record leaves the list and a new one gets its place. Two change their places, or one moves
+// to another place and those between the two make room.
+const TAKE_ROW: Int = 48
+const SWAP_ROWS: Int = 60
+const TURN_ROWS: Int = 61
+// The list of numbers grows, if it is not long enough yet.
+const GROW: Int = 62
+
+const HAS_NUMBERS: Int = 1
+const HAS_BYTES: Int = 2
+const HAS_RECORD: Int = 4
+const HAS_WORD: Int = 8
+const HAS_ROWS: Int = 16
+// The list of numbers is so long that the heap can give it more room in its place.
+const GROWS: Int = 32
+
+// The arrays of a function are in its frame, or they are lists that it has or that its caller
+// lends to it, together with the record.
+const LISTS: Int = 1
+const LENT: Int = 2
+
+// The loops around the present statement.
+var loops: Int
+var around: [8]Int
+var again: Bool
+// The statements of the present loop call nobody and change only variables and items.
+var quiet: Bool
+
+func constant(ty: Int) -> Int
+uses io:
+    var n = (draw(21) - 6) as i64
+    let form = draw(12)
+    if form == 0:
+        n = 1i64 << (draw(64) as i64)
+    else if form == 1:
+        n = (1i64 << (draw(64) as i64)) - 1i64
+    else if form == 2:
+        n = random as i64
+    else if form == 3:
+        n = -1i64 << (draw(64) as i64)
+    return add(NUMBER, ty, 0, 0, 0, shaped(ty, n))
+
+func type_of_variable(v: Int) -> Int:
+    return variable_type[present * VARIABLES + v]
+
+// A variable of the type, or one with a cast.
+func some_variable(ty: Int) -> Int
+uses io:
+    let n = variables[present]
+    if n == 0:
+        return constant(ty)
+    let from = draw(n)
+    for k in 0..<n:
+        let v = (from + k) % n
+        if type_of_variable(v) == ty:
+            return add(VARIABLE, ty, v, 0, 0, 0i64)
+    return add(CAST, ty, add(VARIABLE, type_of_variable(from), from, 0, 0, 0i64), 0, 0, 0i64)
+
+// An index. The same number can come more than once.
+func place_of(at: Int) -> Int
+uses io:
+    if quiet && chance(50) || chance(30):
+        return add(NUMBER, INT, 0, 0, 0, draw(3) as i64)
+    return at
+
+func owned_part() -> Int:
+    let parts = [ROW_NAME, ROW_TAIL, ROW_ITEM]
+    return parts[draw(3)]
+
+func in_row(ty: Int) -> Int
+uses io:
+    let at = place_of(some_variable(INT))
+    if ty == INT && rest_words > 0 && chance(30):
+        return add(ROW_REST, INT, at, 0, draw(rest_words), 0i64)
+    if ty == INT && row_named && chance(50):
+        return add(owned_part(), INT, at, 0, 0, 0i64)
+    if chance(25):
+        return add(ALONE, ty, 0, 0, 0, 0i64)
+    if ty == INT && chance(40):
+        return add(TWO_ROWS, INT, at, place_of(some_variable(INT)), 0, 0i64)
+    return add(IN_ROW, ty, at, 0, 0, 0i64)
+
+func leaf(ty: Int) -> Int
+uses io:
+    if extras[present] & HAS_ROWS != 0 && chance(35):
+        return in_row(ty)
+    let form = draw(20)
+    if form < 4:
+        return constant(ty)
+    if form == 4 && ty == INT && loops > 0:
+        return add(COUNTER, INT, around[loops - 1], 0, 0, 0i64)
+    if form == 5 && ty == I64:
+        return add(SEEN, I64, 0, 0, 0, 0i64)
+    if form == 19 && ty == INT:
+        return add(POOLED, INT, place_of(some_variable(INT)), 0, 0, 0i64)
+    let has = extras[present]
+    if form < 9 && ty == INT && present == LAST && has & HAS_NUMBERS != 0:
+        let at = add(PAIR, INT, some_variable(INT), add(NUMBER, INT, 0, 0, 0, 15i64), 3, 0i64)
+        return add(DARING, INT, at, 0, 0, 0i64)
+    if form == 10 && ty == INT && has & GROWS != 0:
+        return add(WIDTH, INT, 0, 0, 0, 0i64)
+    if form < 8 && ty == INT && has & HAS_NUMBERS != 0:
+        return add(ITEM, INT, place_of(some_variable(INT)), 0, 0, 0i64)
+    if form < 8 && ty == U8 && has & HAS_BYTES != 0:
+        return add(ITEM_BYTE, U8, place_of(some_variable(INT)), 0, 0, 0i64)
+    if form > 14 && ty == INT && has & HAS_WORD != 0:
+        if form < 18:
+            return add(LENGTH, INT, 0, 0, 0, 0i64)
+        return add(LETTER, INT, place_of(some_variable(INT)), 0, 0, 0i64)
+    if form < 11 && has & HAS_RECORD != 0:
+        if ty == INT:
+            return add(FIELD, ty, 0, 0, 0, 0i64)
+        if ty == U64:
+            return add(FIELD, ty, 0, 0, 1, 0i64)
+        if ty == U8:
+            return add(FIELD, ty, 0, 0, 2, 0i64)
+    return some_variable(ty)
+
+func call_of(ty: Int, size: Int) -> Int
+uses io:
+    if present == 0 || calls >= 4 || quiet:
+        return leaf(ty)
+    let f = draw(present)
+    var most = 4000
+    for _ in 0..<loops:
+        most /= 8
+    if steps[f] > most:
+        return leaf(ty)
+    calls += 1
+    var list = 0
+    for k in 0..<parameters[f]:
+        let p = parameters[f] - 1 - k
+        list = add(ARGUMENT, INT, expression(variable_type[f * VARIABLES + p], size / 2), list, 0,
+                   0i64)
+    let call = add(CALL, result[f], list, 0, f, 0i64)
+    if result[f] == ty:
+        return call
+    return add(CAST, ty, call, 0, 0, 0i64)
+
+func choice(ty: Int, size: Int) -> Int
+uses io:
+    if chance(50):
+        let test0 = condition(size / 2)
+        let yes = expression(ty, size / 2)
+        return add(CHOSEN, ty, test0, yes, expression(ty, size / 2), 0i64)
+    let one = expression(ty, size / 2)
+    return add(HIGHER, ty, one, expression(ty, size / 2), 0, 0i64)
+
+func expression(ty: Int, size: Int) -> Int
+uses io:
+    if size <= 0:
+        return leaf(ty)
+    let form = draw(40)
+    let less = size - 1
+    if form < 20:
+        let left = expression(ty, less)
+        if form < 4:
+            // The left operand waits for a decision.
+            return add(PAIR, ty, left, choice(ty, less), draw(6), 0i64)
+        return add(PAIR, ty, left, expression(ty, less), draw(6), 0i64)
+    if form < 24:
+        let from = draw(TYPES)
+        return add(CAST, ty, expression(from, less), 0, 0, 0i64)
+    if form < 27:
+        let left = expression(ty, less)
+        var divisor = 0
+        if chance(50):
+            divisor = constant(ty)
+            if number[divisor] == 0i64 || number[divisor] == -1i64:
+                number[divisor] = 7i64
+        else:
+            divisor = add(SMALL, ty, expression(ty, less / 2), 0, 0, 0i64)
+        return add(QUOTIENT, ty, left, divisor, draw(2), 0i64)
+    if form < 31:
+        let left = expression(ty, less)
+        var distance = 0
+        if chance(50):
+            distance = add(NUMBER, ty, 0, 0, 0, draw(bits(ty)) as i64)
+        else:
+            distance = add(LITTLE, ty, expression(ty, less / 2), 0, 0, 0i64)
+        return add(SHIFTED, ty, left, distance, draw(2), 0i64)
+    if form == 31:
+        return add(NEGATED, ty, expression(ty, less), 0, 0, 0i64)
+    if form == 32:
+        return add(INVERTED, ty, expression(ty, less), 0, 0, 0i64)
+    if form == 33 && ty == I64:
+        let left = expression(INT, less)
+        return add(REAL, I64, left, expression(INT, less), 0, 0i64)
+    if form < 36:
+        return call_of(ty, less)
+    if form == 36:
+        return choice(ty, less)
+    return leaf(ty)
+
+func condition(size: Int) -> Int
+uses io:
+    let form = draw(10)
+    if size > 0 && form < 4:
+        let left = condition(size - 1)
+        if form < 2:
+            return add(BOTH, INT, left, condition(size - 1), 0, 0i64)
+        return add(EITHER, INT, left, condition(size - 1), 0, 0i64)
+    if size > 0 && form == 4:
+        return add(NOT, INT, condition(size - 1), 0, 0, 0i64)
+    let ty = draw(TYPES)
+    let one = expression(ty, draw(2))
+    return add(COMPARED, INT, one, expression(ty, draw(2)), draw(6), 0i64)
+
+// A variable that a statement may change, or a negative number.
+func target() -> Int:
+    let fixed = parameters[present]
+    if variables[present] == fixed:
+        return -1
+    return fixed + draw(variables[present] - fixed)
+
+// Three statements: read an item, change it, and read it again.
+func exchange(v: Int) -> Int
+uses io:
+    var read = POOLED
+    var write = PUT_POOL
+    if extras[present] & HAS_NUMBERS != 0:
+        read = ITEM
+        write = PUT
+    let k = draw(3) as i64
+    let begin = add(SET, INT, v, add(read, INT, add(NUMBER, INT, 0, 0, 0, k), 0, 0, 0i64), 0, 0i64)
+    let change0 = add(write, INT, add(NUMBER, INT, 0, 0, 0, k), expression(INT, 1), 0, 0i64)
+    let old = add(VARIABLE, INT, v, 0, 0, 0i64)
+    let now = add(read, INT, add(NUMBER, INT, 0, 0, 0, k), 0, 0, 0i64)
+    after[begin] = change0
+    after[change0] = add(SET, INT, v, add(PAIR, INT, old, now, draw(6), 0i64), 0, 0i64)
+    return begin
+
+// Many loops start with a statement that reads what the loop can change: the length of the
+// word, an item, the number that all functions share, or the record.
+func reading_loop(parts: Int) -> Int
+uses io:
+    let v = target()
+    if v < 0 || type_of_variable(v) != INT || chance(30):
+        return parts
+    let has = extras[present]
+    var read = add(POOLED, INT, add(NUMBER, INT, 0, 0, 0, draw(3) as i64), 0, 0, 0i64)
+    if has & HAS_WORD != 0 && chance(70):
+        read = add(LENGTH, INT, 0, 0, 0, 0i64)
+    else if has & GROWS != 0 && chance(70):
+        read = add(WIDTH, INT, 0, 0, 0, 0i64)
+    else if !quiet && has & HAS_RECORD != 0:
+        read = add(FIELD, INT, 0, 0, 0, 0i64)
+    else if !quiet:
+        read = add(CAST, INT, add(SEEN, I64, 0, 0, 0, 0i64), 0, 0, 0i64)
+    let old = add(VARIABLE, INT, v, 0, 0, 0i64)
+    let begin = add(SET, INT, v, add(PAIR, INT, old, read, draw(3), 0i64), 0, 0i64)
+    after[begin] = parts
+    return begin
+
+// Read a field of an element, put an element with another value there, and read it again.
+func exchange_row() -> Int
+uses io:
+    let v = target()
+    if v < 0:
+        return 0
+    let ty = type_of_variable(v)
+    // The compiler knows more about two places with the same number.
+    var at = add(NUMBER, INT, 0, 0, 0, draw(3) as i64)
+    if chance(40):
+        at = some_variable(INT)
+        if first[at] == v || kind[at] == CAST as u8:
+            return 0
+    var what = IN_ROW
+    if ty == INT && row_named && chance(60):
+        what = owned_part()
+    let begin = add(SET, ty, v, add(what, ty, at, 0, 0, 0i64), 0, 0i64)
+    var change0 = add(PUT_ROW, INT, at, 0, 0, 0i64)
+    if chance(40) && !quiet:
+        change0 = moving_row(at)
+    else if chance(30):
+        change0 = add(NEW_ROW, INT, at, expression(ty, 1), 0, 0i64)
+    let differs = add(SET_ALONE, ty, expression(ty, 1), 0, 0, 0i64)
+    after[differs] = begin
+    let old = add(VARIABLE, ty, v, 0, 0, 0i64)
+    let now = add(what, ty, at, 0, 0, 0i64)
+    after[begin] = change0
+    after[change0] = add(SET, ty, v, add(PAIR, ty, old, now, draw(6), 0i64), 0, 0i64)
+    return differs
+
+func moving_row(at: Int) -> Int
+uses io:
+    let form = draw(3)
+    if form == 0:
+        return add(TAKE_ROW, INT, at, 0, 0, 0i64)
+    return add(SWAP_ROWS + form - 1, INT, at, place_of(some_variable(INT)), 0, 0i64)
+
+func row_statement() -> Int
+uses io:
+    if chance(50):
+        let all = exchange_row()
+        if all != 0:
+            return all
+    let form = draw(10)
+    let at = place_of(some_variable(INT))
+    if !quiet && chance(20):
+        return moving_row(at)
+    if form < 3:
+        return add(GET_ROW, INT, at, 0, 0, 0i64)
+    if form < 5:
+        return add(PUT_ROW, INT, at, 0, 0, 0i64)
+    let ty = draw(TYPES)
+    if form < 7:
+        return add(SET_ALONE, ty, expression(ty, 2), 0, 0, 0i64)
+    return add(NEW_ROW, INT, at, expression(ty, 2), 0, 0i64)
+
+func quiet_statement() -> Int
+uses io:
+    let has = extras[present]
+    if has & HAS_ROWS != 0 && !row_named && chance(60):
+        return row_statement()
+    let form = draw(4)
+    if has & HAS_WORD != 0 && form == 0:
+        return add(SET_WORD, INT, 0, 0, draw(WORDS), 0i64)
+    if has & HAS_NUMBERS != 0 && form < 3:
+        return add(PUT, INT, place_of(some_variable(INT)), expression(INT, 1), 0, 0i64)
+    return add(PUT_POOL, INT, place_of(some_variable(INT)), expression(INT, 1), 0, 0i64)
+
+func assignment() -> Int
+uses io:
+    let v = target()
+    if quiet && (v < 0 || chance(60)):
+        return quiet_statement()
+    if extras[present] & HAS_ROWS != 0 && chance(30):
+        return row_statement()
+    if v < 0:
+        return add(NOTE, I64, expression(I64, 1), 0, 0, 0i64)
+    let ty = type_of_variable(v)
+    let form = draw(20)
+    if form == 19 && ty == INT:
+        return exchange(v)
+    if form < 4:
+        return add(SET, ty, v, add(NUMBER, ty, 0, 0, 0, 1i64), 1, 0i64)
+    if form == 4 && !again && !quiet:
+        return add(BUMP, ty, v, expression(ty, 1), 0, 0i64)
+    if form == 5 && !quiet:
+        return add(NOTE, I64, expression(I64, 1), 0, 0, 0i64)
+    let has = extras[present]
+    if form == 15 && has & GROWS != 0 && !quiet:
+        return add(GROW, INT, add(LITTLE, INT, expression(INT, 1), 0, 0, 0i64), 0, 0, 0i64)
+    if form < 9 && has & HAS_NUMBERS != 0:
+        let at = place_of(expression(INT, 1))
+        return add(PUT, INT, at, expression(INT, 2), 0, 0i64)
+    if form < 11 && has & HAS_BYTES != 0:
+        let at = place_of(expression(INT, 1))
+        return add(PUT_BYTE, U8, at, expression(U8, 2), 0, 0i64)
+    if form < 13 && has & HAS_RECORD != 0 && !quiet:
+        let field = draw(3)
+        var kinds = [INT, U64, U8]
+        return add(SET_FIELD, kinds[field], expression(kinds[field], 2), 0, field, 0i64)
+    if form == 13 && has & HAS_RECORD != 0 && !quiet:
+        return add(TURNED, INT, 0, 0, 0, 0i64)
+    if form < 18 && has & HAS_WORD != 0:
+        return add(SET_WORD, INT, 0, 0, draw(WORDS), 0i64)
+    if form == 14:
+        // The index of a list that belongs to the program can call nobody.
+        let at = place_of(some_variable(INT))
+        return add(PUT_POOL, INT, at, expression(INT, 2), 0, 0i64)
+    return add(SET, ty, v, expression(ty, 1 + draw(3)), 0, 0i64)
+
+func statement(depth: Int) -> Int
+uses io:
+    let form = draw(20)
+    if loops > 0 && form == 0:
+        let leave = add(BREAK + draw(2), INT, 0, 0, 0, 0i64)
+        return add(IF, INT, condition(1), leave, 0, 0i64)
+    if form == 1 && depth < 3:
+        let ty = result[present]
+        let leave = add(RETURN, ty, expression(ty, 2), 0, 0, 0i64)
+        return add(IF, INT, condition(1), leave, 0, 0i64)
+    if form < 7 && depth < 3:
+        let test0 = condition(2)
+        let yes = block(depth + 1, 1 + draw(3))
+        var no = 0
+        if chance(50):
+            no = block(depth + 1, 1 + draw(3))
+        return add(IF, INT, test0, yes, no, 0i64)
+    if form < 10 && depth < 3 && counters < COUNTERS:
+        // The limit is a number, or something that the loop can change.
+        var limit = add(NUMBER, INT, 0, 0, 0, (1 + draw(6)) as i64)
+        if chance(40):
+            limit = add(LITTLE, INT, leaf(INT), 0, 0, 0i64)
+        let k = counters
+        counters += 1
+        around[loops] = k
+        loops += 1
+        let before = quiet
+        quiet = quiet || chance(40)
+        let parts = reading_loop(block(depth + 1, 1 + draw(4)))
+        quiet = before
+        loops -= 1
+        return add(LOOP, INT, k, parts, draw(2), limit as i64)
+    return assignment()
+
+func block(depth: Int, size: Int) -> Int
+uses io:
+    var begin = 0
+    var last = 0
+    for _ in 0..<size:
+        let next = statement(depth)
+        if begin == 0:
+            begin = next
+        else:
+            after[last] = next
+        last = next
+        while after[last] != 0:
+            last = after[last]
+    return begin
+
+func mixed(ty: Int) -> Int
+uses io:
+    // The result needs every variable.
+    var sum = constant(ty)
+    for v in 0..<variables[present]:
+        var one = add(VARIABLE, type_of_variable(v), v, 0, 0, 0i64)
+        if type_of_variable(v) != ty:
+            one = add(CAST, ty, one, 0, 0, 0i64)
+        sum = add(PAIR, ty, sum, one, draw(6), 0i64)
+    if extras[present] & HAS_ROWS != 0:
+        for k in 0..<(ROWS * 2):
+            let from = draw(TYPES)
+            let at = add(NUMBER, INT, 0, 0, 0, (k % ROWS) as i64)
+            let one = add(CAST, ty, add(IN_ROW, from, at, 0, 0, 0i64), 0, 0, 0i64)
+            sum = add(PAIR, ty, sum, one, draw(2) * 5, 0i64)
+    return add(RETURN, ty, sum, 0, 0, 0i64)
+
+// The last statement but one can call the function again, up to seven times. The compiler turns
+// such a call into a jump, and every parameter gets its new value while others wait for the old.
+func call_again() -> Int
+uses io:
+    let f = present
+    let last = parameters[f] - 1
+    let seven = add(NUMBER, INT, 0, 0, 0, 7i64)
+    let turns = add(PAIR, INT, add(VARIABLE, INT, last, 0, 0, 0i64), seven, 3, 0i64)
+    let less = add(PAIR, INT, turns, add(NUMBER, INT, 0, 0, 0, 1i64), 1, 0i64)
+    var list = add(ARGUMENT, INT, less, 0, 0, 0i64)
+    for k in 0..<last:
+        let ty = variable_type[f * VARIABLES + last - 1 - k]
+        list = add(ARGUMENT, INT, expression(ty, draw(2)), list, 0, 0i64)
+    let call = add(CALL, result[f], list, 0, f, 0i64)
+    let test0 = add(COMPARED, INT, turns, add(NUMBER, INT, 0, 0, 0, 0i64), 1, 0i64)
+    return add(IF, INT, test0, add(RETURN, result[f], call, 0, 0, 0i64), 0, 0i64)
+
+func invent(f: Int) -> Int
+uses io:
+    present = f
+    counters = 0
+    calls = 0
+    loops = 0
+    result[f] = draw(TYPES)
+    alone[f] = chance(60)
+    extras[f] = draw(8) & draw(8)
+    if chance(40):
+        extras[f] = extras[f] | HAS_WORD
+    styles[f] = draw(3)
+    if simple:
+        styles[f] = 0
+    else if chance(40):
+        extras[f] = extras[f] | HAS_ROWS
+    parameters[f] = draw(7)
+    if chance(10):
+        parameters[f] = 6 + draw(6)
+    if f == LAST:
+        extras[f] = extras[f] | HAS_NUMBERS
+    again = chance(25) && f != LAST
+    quiet = false
+    if styles[f] != 0 && f != LAST && chance(25):
+        extras[f] = extras[f] | HAS_NUMBERS | GROWS
+    if again:
+        extras[f] = 0
+        parameters[f] += 1
+    var size = parameters[f] + 1 + draw(6)
+    if chance(30):
+        size = parameters[f] + draw(VARIABLES - parameters[f])
+    for v in 0..<size:
+        variable_type[f * VARIABLES + v] = draw(TYPES)
+    if again:
+        variable_type[f * VARIABLES + parameters[f] - 1] = INT
+    // The first statements make the variables.
+    variables[f] = parameters[f]
+    var begin = 0
+    var last = 0
+    for v in parameters[f]..<size:
+        let ty = type_of_variable(v)
+        let next = add(SET, ty, v, expression(ty, draw(3)), 2, 0i64)
+        variables[f] = v + 1
+        if begin == 0:
+            begin = next
+        else:
+            after[last] = next
+        last = next
+    let rest = block(0, 2 + draw(8))
+    if begin == 0:
+        begin = rest
+    else:
+        after[last] = rest
+    last = begin
+    while after[last] != 0:
+        last = after[last]
+    if again:
+        after[last] = call_again()
+        last = after[last]
+    after[last] = mixed(result[f])
+    body[f] = begin
+    return measure(f)

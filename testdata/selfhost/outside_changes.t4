@@ -1,0 +1,332 @@
+// Loops that wait for a number in memory. The parent of each loop finds the number by its value
+// and changes it while the loop runs, as a handler, a thread or a device would do. The loop has
+// to end, whatever way leads to the number.
+module outside_changes
+
+import lib.sys.linux as linux
+
+const WAITS: Int = 1590177342
+const FORMS: Int = 18
+
+struct State:
+    ready: Int
+    count: i64
+
+struct Outer:
+    name: Int
+    inner: State
+
+struct Long:
+    a: i64
+    b: i64
+    c: i64
+    d: i64
+    e: i64
+    f: i64
+    g: i64
+    h: i64
+    i: i64
+    state: State
+
+struct Named:
+    ready: Int
+    items: []Int
+
+typealias Wait = fn(inout State) -> Int
+
+var number: Int
+var state: State
+var outer: Outer
+
+func fresh() -> State:
+    return State(ready: WAITS, count: 0i64)
+
+func global_number() -> Int:
+    var turns = 0
+    while number == WAITS:
+        turns = turns ^ 1
+    return turns
+
+func global_field() -> Int:
+    var turns = 0
+    while state.ready == WAITS:
+        turns = turns ^ 1
+    return turns
+
+func lent(s: inout State) -> Int:
+    var turns = 0
+    while s.ready == WAITS:
+        turns = turns ^ 1
+    return turns
+
+func borrowed(s: borrow State) -> Int:
+    var turns = 0
+    while s.ready == WAITS:
+        turns = turns ^ 1
+    return turns
+
+func nested(o: inout Outer) -> Int:
+    var turns = 0
+    while o.inner.ready == WAITS:
+        turns = turns ^ 1
+    return turns
+
+func lent_number(n: inout Int) -> Int:
+    var turns = 0
+    while n == WAITS:
+        turns = turns ^ 1
+    return turns
+
+func in_list(rows: inout []State) -> Int
+uses mem:
+    var turns = 0
+    while rows[1].ready == WAITS:
+        turns = turns ^ 1
+    return turns
+
+func in_box(rows: inout []Long) -> Int
+uses mem:
+    var turns = 0
+    while rows[1].state.ready == WAITS:
+        turns = turns ^ 1
+    return turns
+
+func item(items: borrow []Int) -> Int
+uses mem:
+    var turns = 0
+    while items[1] == WAITS:
+        turns = turns ^ 1
+    return turns
+
+func captured(s: State) -> fn() -> Int
+uses alloc, mem:
+    return fn() -> Int:
+        var turns = 0
+        while s.ready == WAITS:
+            turns = turns ^ 1
+        return turns
+
+// The loop has other work, needs a list of the same record and has a second way out.
+func busy(s: inout Named) -> Int
+uses mem:
+    var sum = 0
+    var at = 0
+    while s.ready == WAITS:
+        sum += s.items[at]
+        at += 1
+        if at == s.items.len:
+            at = 0
+        if sum < 0:
+            return 1
+    return 0
+
+// The loop looks at the number only at its end.
+func late(s: inout State) -> Int:
+    var turns = 0
+    while true:
+        turns = turns ^ 1
+        if s.ready != WAITS:
+            return turns
+    return 0
+
+func inner_loop(s: inout State) -> Int:
+    var turns = 0
+    for i in 0..<2:
+        while s.ready == WAITS:
+            turns = turns ^ 1
+    return turns
+
+// Another number of the same record is the limit.
+func limited(s: inout State) -> Int:
+    var turns = 0
+    while s.ready as i64 != s.count:
+        turns = turns ^ 1
+    return turns
+
+func through(wait: Wait, s: inout State) -> Int:
+    return wait(s)
+
+func pointed(at: *const i32) -> Int
+uses mem:
+    var turns = 0
+    unsafe:
+        while at.read() == WAITS:
+            turns = turns ^ 1
+    return turns
+
+func form(n: Int) -> Int
+uses alloc, mem:
+    if n == 0:
+        number = WAITS
+        return global_number()
+    if n == 1:
+        state = fresh()
+        return global_field()
+    if n == 2:
+        state = fresh()
+        return lent(state)
+    if n == 3:
+        state = fresh()
+        return borrowed(state)
+    if n == 4:
+        outer.inner = fresh()
+        return nested(outer)
+    if n == 5:
+        outer.inner = fresh()
+        return lent(outer.inner)
+    if n == 6:
+        var own = fresh()
+        return lent(own)
+    if n == 7:
+        number = WAITS
+        return lent_number(number)
+    if n == 8:
+        var rows = core.collection_new<State>(2)
+        rows[1] = fresh()
+        return in_list(rows)
+    if n == 9:
+        var longs = core.collection_new<Long>(2)
+        let last = fresh()
+        longs[1] = Long(a: 1i64, b: 1i64, c: 1i64, d: 1i64, e: 1i64, f: 1i64, g: 1i64, h: 1i64,
+            i: 1i64,
+            state: last)
+        return in_box(longs)
+    if n == 10:
+        var items = core.make_i32(3)
+        items[1] = WAITS
+        return item(items)
+    if n == 11:
+        let wait = captured(fresh())
+        return wait()
+    if n == 12:
+        var named = Named(ready: WAITS, items: core.make_i32(3))
+        return busy(named)
+    if n == 13:
+        state = fresh()
+        return late(state)
+    if n == 14:
+        state = fresh()
+        return inner_loop(state)
+    if n == 15:
+        state = fresh()
+        return limited(state)
+    if n == 16:
+        state = fresh()
+        return through(lent, state)
+    var numbers = core.make_i32(3)
+    numbers[0] = WAITS
+    unsafe:
+        return pointed(numbers.ptr)
+
+func pause() -> Int
+uses alloc, io, mem:
+    // Two milliseconds, as seconds and nanoseconds of 64 bits each.
+    var time = core.make_i32(4)
+    time[2] = 2000000
+    unsafe:
+        return linux.syscall2(35u64, time.ptr as u64, 0u64) as Int
+
+func opened(pid: Int, name: borrow String, flags: u64) -> i64
+uses alloc, io, mem:
+    let path = "/proc/\(pid)/\(name)\x00"
+    unsafe:
+        return linux.openat(-100i64, path.ptr, flags, 0u32)
+
+func address(maps: borrow []u8, start: Int, end: u8) -> u64
+uses mem:
+    var n = 0u64
+    var at = start
+    while maps[at] != end:
+        var digit = maps[at] as u64 - 48u64
+        if digit > 9u64:
+            digit -= 39u64
+        n = n * 16u64 + digit
+        at += 1
+    return n
+
+// Change the number everywhere in this part of the memory.
+func change(memory: i64, from: u64, to: u64, buffer: inout []Int) -> Int
+uses io, mem:
+    var found = 0
+    var at = from
+    unsafe:
+        while at < to:
+            var bytes = to - at
+            if bytes > 65536u64:
+                bytes = 65536u64
+            let got = linux.pread(memory, buffer.ptr as *mut u8, bytes as usize, at)
+            if got <= 0i64:
+                return found
+            for k in 0..<(got as Int / 4):
+                if buffer[k] == WAITS:
+                    buffer[k] = 0
+                    linux.pwrite(memory, (buffer.ptr as usize + k as usize * 4usize) as *const u8,
+                        4usize, at + k as u64 * 4u64)
+                    found += 1
+            at += got as u64
+    return found
+
+// The lines of the list look like 7f5c00000000-7f5c00021000 rw-p.
+func change_all(pid: Int) -> Int
+uses alloc, io, mem:
+    var maps = core.make_u8(65536)
+    var buffer = core.make_i32(16384)
+    let list = opened(pid, "maps", 0u64)
+    let memory = opened(pid, "mem", 2u64)
+    var size = 0
+    unsafe:
+        while true:
+            let got = linux.read(list, (maps.ptr as usize + size as usize) as *mut u8,
+                (65535 - size) as usize)
+            if got <= 0i64:
+                break
+            size += got as Int
+        linux.close(list)
+    var found = 0
+    var at = 0
+    while at < size:
+        var middle = at
+        while maps[middle] != 45u8:
+            middle += 1
+        var access = middle
+        while maps[access] != 32u8:
+            access += 1
+        if maps[access + 2] == 119u8:
+            found += change(memory, address(maps, at, 45u8), address(maps, middle + 1, 32u8),
+                buffer)
+        while maps[at] != 10u8:
+            at += 1
+        at += 1
+    unsafe:
+        linux.close(memory)
+    return found
+
+// Whether the loop ends within a second.
+func ends(n: Int) -> Bool
+uses alloc, io, mem:
+    var status = core.make_i32(1)
+    unsafe:
+        let pid = linux.syscall0(57u64) as Int
+        if pid == 0:
+            form(n)
+            linux.syscall1(231u64, 0u64)
+        pause()
+        if change_all(pid) == 0:
+            print("nothing to change in form \(n)\n")
+        for turn in 0..<500:
+            // Do not wait for the child.
+            if linux.syscall4(61u64, pid as u64, status.ptr as u64, 1u64, 0u64) != 0i64:
+                return status[0] == 0
+            pause()
+        linux.syscall2(62u64, pid as u64, 9u64)
+        linux.syscall4(61u64, pid as u64, status.ptr as u64, 0u64, 0u64)
+    return false
+
+func main() -> Int
+uses alloc, io, mem:
+    var failures = 0
+    for n in 0..<FORMS:
+        if !ends(n):
+            print("the loop of form \(n) does not see the change\n")
+            failures += 1
+    return failures

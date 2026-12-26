@@ -81,25 +81,29 @@ $ dynamic
 p examples/cli/ffi/io_sample.txt @/examples/cli/ffi/io_sample.txt
 . linked 03 --debug=false
 . linked 02 --no-pie
+. linked 03 --checking-registers
 # C code only borrows an address.
 . compile lent exe linux-x64 @/testdata/selfhost/lent_bytes.t4
 $ lent
 = objects and libraries with C clients
-( client EMIT EXT SOURCE CLIENT
-. compile first.{EXT} {EMIT} linux-x64 @/{SOURCE}
-. compile second.{EXT} {EMIT} linux-x64 @/{SOURCE}
+( client EMIT EXT SOURCE CLIENT FLAG
+. compile first.{EXT} {EMIT} linux-x64 {FLAG} @/{SOURCE}
+. compile second.{EXT} {EMIT} linux-x64 {FLAG} @/{SOURCE}
 m first.{EXT} second.{EXT}
 . cc -O2 -Wl,-z,noexecstack -o client @/{CLIENT} {dir}/first.{EXT}
 $ client
 )
-( clients EMIT EXT
-. client {EMIT} {EXT} examples/cli/ffi/callback_library.tetra examples/cli/ffi/callback_client.c
-. client {EMIT} {EXT} testdata/ffi/abi_values.tetra testdata/ffi/abi_values.c
-. client {EMIT} {EXT} examples/cli/ffi/c_boundary.tetra testdata/ffi/library_client.c
+( clients EMIT EXT FLAG
+. client {EMIT} {EXT} examples/cli/ffi/callback_library.tetra examples/cli/ffi/callback_client.c \
+  {FLAG}
+. client {EMIT} {EXT} testdata/ffi/abi_values.tetra testdata/ffi/abi_values.c {FLAG}
+. client {EMIT} {EXT} examples/cli/ffi/c_boundary.tetra testdata/ffi/library_client.c {FLAG}
 )
-. clients staticlib a
-. clients sharedlib so
-. clients obj o
+# Then no bridge can keep something in a register that a function may change.
+. clients staticlib a --checking-registers
+. clients staticlib a --no-incremental
+. clients sharedlib so --no-incremental
+. clients obj o --no-incremental
 $ /usr/bin/readelf -rWsS first.o
 > .note.GNU-stack
 > .rela.text

@@ -1,0 +1,521 @@
+// Random functions that have more values than registers, with divisions and shifts between them
+// that want fixed registers, copies of small and large records, slices and calls. Nobody runs
+// them, so they do not have to end.
+module register_proof
+
+const ROUTINES: Int = 40
+const SHAPES: Int = 5
+const TYPES: Int = 8
+const INT: Int = 0
+const I64: Int = 1
+const BYTE: Int = 2
+const NARROW: Int = 6
+const REAL: Int = 8
+// The most variables of one function.
+const NAMES: Int = 64
+
+var random: u64
+// The variables of the present function. A type with a sign bit below zero never changes.
+var name_type: [64]Int
+var constant: [64]Bool
+var names: Int
+var returns: Int
+var loops: Int
+// How often the present function divides, shifts, and uses memory, in percent.
+var divides: Int
+var shifts: Int
+var visits: Int
+var reals: Bool
+// Which objects each function gets: three slices and two records.
+var gets: [40]Int
+var parameter_count: [40]Int
+var parameter_type: [400]Int
+var result_type: [40]Int
+var routine: Int
+const WORDS: Int = 1
+const LETTERS: Int = 2
+const LENT: Int = 4
+const GIVEN: Int = 8
+const SEVERAL: Int = 16
+
+func draw(n: Int) -> Int:
+    random = random ^ random << 13
+    random = random ^ random >> 7
+    random = random ^ random << 17
+    return ((random >> 11) as Int & 2147483647) % n
+
+func chance(percent: Int) -> Bool:
+    return draw(100) < percent
+
+// Half of all values are plain numbers.
+func some_type() -> Int:
+    if chance(35):
+        return INT
+    if chance(30):
+        return I64
+    return draw(TYPES)
+
+func type_name(ty: Int) -> Int
+uses io:
+    if ty == INT:
+        return bin.raw("Int")
+    if ty == I64:
+        return bin.raw("i64")
+    if ty == BYTE:
+        return bin.raw("u8")
+    if ty == 3:
+        return bin.raw("i8")
+    if ty == 4:
+        return bin.raw("i16")
+    if ty == 5:
+        return bin.raw("u16")
+    if ty == NARROW:
+        return bin.raw("u32")
+    if ty == 7:
+        return bin.raw("u64")
+    return bin.raw("f64")
+
+func narrow(ty: Int) -> Bool:
+    return ty > I64 && ty < NARROW
+
+func literal(ty: Int) -> Int
+uses io:
+    if ty == REAL:
+        return bin.raw("2.5")
+    if chance(60) || narrow(ty):
+        bin.number(draw(10))
+    else if chance(40):
+        bin.number(1 << draw(31))
+    else if chance(50) || ty != I64 && ty != 7:
+        bin.number(draw(2147483647))
+    else:
+        bin.raw("81985529216486895")
+    if ty == INT:
+        return ty
+    return type_name(ty)
+
+func variable(k: Int) -> Int
+uses io:
+    bin.raw("v")
+    return bin.number(k)
+
+func cast_to(ty: Int) -> Int
+uses io:
+    bin.raw(" as ")
+    type_name(ty)
+    return bin.raw(")")
+
+// A variable, if possible one of this type.
+func leaf(ty: Int) -> Int
+uses io:
+    if names == 0 || chance(15):
+        return literal(ty)
+    var k = draw(names)
+    for _ in 0..<4:
+        if name_type[k] != ty:
+            k = draw(names)
+    if name_type[k] == ty:
+        return variable(k)
+    if name_type[k] == REAL:
+        return literal(ty)
+    bin.raw("(")
+    variable(k)
+    return cast_to(ty)
+
+func index(mask: Int, depth: Int) -> Int
+uses io:
+    bin.raw("[")
+    if chance(40):
+        // An index and a slice can both wait in the frame.
+        leaf(INT)
+        return bin.raw("]")
+    expression(INT, depth)
+    bin.raw(" & ")
+    bin.number(mask)
+    return bin.raw("]")
+
+func operation(k: Int) -> Int
+uses io:
+    if k < 2:
+        return bin.raw(" + ")
+    if k < 4:
+        return bin.raw(" - ")
+    if k == 4:
+        return bin.raw(" * ")
+    if k == 5:
+        return bin.raw(" & ")
+    if k == 6:
+        return bin.raw(" | ")
+    if k == 7:
+        return bin.raw(" ^ ")
+    if k == 8:
+        return bin.raw(" / ")
+    if k == 9:
+        return bin.raw(" % ")
+    if k == 10:
+        return bin.raw(" << ")
+    return bin.raw(" >> ")
+
+// A place in memory, and its type.
+func place(depth: Int) -> Int
+uses io:
+    let has = gets[routine]
+    if has & WORDS != 0 && chance(30):
+        bin.raw("words")
+        index(15, depth)
+        return INT
+    if has & LETTERS != 0 && chance(30):
+        bin.raw("letters")
+        index(15, depth)
+        return BYTE
+    if has & LENT != 0 && chance(40):
+        bin.raw("lent")
+        return field()
+    if has & GIVEN != 0 && chance(40):
+        bin.raw("own")
+        return field()
+    if chance(30):
+        bin.raw("table")
+        index(7, depth)
+        return I64
+    if chance(30):
+        bin.raw("total")
+        return I64
+    bin.raw("counter")
+    return INT
+
+func field() -> Int
+uses io:
+    if chance(40):
+        bin.raw(".a")
+        return INT
+    if chance(40):
+        bin.raw(".b")
+        return I64
+    // Each of the narrow types.
+    let ty = BYTE + draw(NARROW - BYTE + 1)
+    bin.raw(".n")
+    bin.number(ty)
+    return ty
+
+func call(ty: Int, depth: Int) -> Int
+uses io:
+    let k = draw(routine)
+    let wants = gets[k]
+    if wants & gets[routine] != wants || wants & (LENT | GIVEN) == LENT | GIVEN:
+        return leaf(ty)
+    bin.raw("(f")
+    bin.number(k)
+    bin.raw("(")
+    for p in 0..<parameter_count[k]:
+        if p != 0:
+            bin.raw(", ")
+        expression(parameter_type[k * 10 + p], depth - 1)
+    objects(k, parameter_count[k] != 0)
+    bin.raw(")")
+    return cast_to(ty)
+
+func objects(k: Int, behind: Bool) -> Int
+uses io:
+    var comma = behind
+    for bit in 0..<5:
+        if gets[k] >> bit & 1 != 0:
+            if comma:
+                bin.raw(", ")
+            comma = true
+            if bit == 0:
+                bin.raw("words")
+            else if bit == 1:
+                bin.raw("letters")
+            else if bit == 2:
+                bin.raw("lent")
+            else if bit == 3:
+                bin.raw("own")
+            else:
+                bin.raw("several")
+    return k
+
+func expression(ty: Int, depth: Int) -> Int
+uses io:
+    if ty == REAL:
+        return real_expression(depth)
+    if depth <= 0 || chance(22):
+        return leaf(ty)
+    if chance(visits):
+        bin.raw("(")
+        if gets[routine] & SEVERAL != 0 && chance(40):
+            bin.raw("several")
+            index(3, depth - 1)
+            field()
+        else:
+            place(depth - 1)
+        return cast_to(ty)
+    if routine > 0 && chance(3):
+        return call(ty, depth)
+    if chance(12):
+        bin.raw("(")
+        expression(some_type(), depth - 1)
+        return cast_to(ty)
+    var way = draw(8)
+    if chance(divides):
+        way = 8 + draw(2)
+    else if chance(shifts):
+        way = 10 + draw(2)
+    bin.raw("(")
+    if narrow(ty):
+        bin.raw("(")
+    expression(ty, depth - 1)
+    operation(way)
+    if way > 7 && chance(25):
+        literal_divisor(ty)
+    else:
+        expression(ty, depth - 1)
+    if narrow(ty):
+        bin.raw(")")
+        return cast_to(ty)
+    return bin.raw(")")
+
+func literal_divisor(ty: Int) -> Int
+uses io:
+    bin.number(draw(7) + 1)
+    if ty == INT:
+        return ty
+    return type_name(ty)
+
+func real_expression(depth: Int) -> Int
+uses io:
+    if depth <= 0 || chance(30):
+        let k = draw(names)
+        if name_type[k] == REAL:
+            return variable(k)
+        return literal(REAL)
+    if chance(30):
+        bin.raw("(")
+        expression(INT, depth - 1)
+        return bin.raw(" as f64)")
+    bin.raw("(")
+    real_expression(depth - 1)
+    if chance(50):
+        bin.raw(" * ")
+    else:
+        bin.raw(" + ")
+    real_expression(depth - 1)
+    return bin.raw(")")
+
+func condition() -> Int
+uses io:
+    var ty = some_type()
+    if reals && chance(20):
+        ty = REAL
+    expression(ty, 1)
+    let way = draw(4)
+    if way == 0:
+        bin.raw(" < ")
+    else if way == 1:
+        bin.raw(" == ")
+    else if way == 2:
+        bin.raw(" >= ")
+    else:
+        bin.raw(" != ")
+    return expression(ty, 1)
+
+func line(level: Int) -> Int
+uses io:
+    bin.raw("\n")
+    for _ in 0..<level:
+        bin.raw("    ")
+    return level
+
+func new_name(ty: Int, fixed: Bool) -> Int:
+    name_type[names] = ty
+    constant[names] = fixed
+    names += 1
+    return names - 1
+
+func statement(level: Int, depth: Int) -> Int
+uses io:
+    let k = draw(names)
+    line(level)
+    if chance(50) && !constant[k]:
+        variable(k)
+        bin.raw(" = ")
+        return expression(name_type[k], 3)
+    if gets[routine] & (LENT | GIVEN) == LENT | GIVEN && chance(10):
+        return bin.raw("own = lent")
+    if gets[routine] & (SEVERAL | GIVEN) == SEVERAL | GIVEN && chance(10):
+        if chance(50):
+            bin.raw("own = several")
+            return index(3, 1)
+        bin.raw("several")
+        index(3, 1)
+        return bin.raw(" = own")
+    if chance(40) || depth == 0 || names > NAMES - 4:
+        let ty = place(1)
+        bin.raw(" = ")
+        return expression(ty, 3)
+    if chance(60) || loops > 1:
+        bin.raw("if ")
+        condition()
+        if chance(40):
+            bin.raw(" && ")
+            condition()
+        bin.raw(":")
+        block(level + 1, depth - 1)
+        if chance(50):
+            line(level)
+            bin.raw("else:")
+            block(level + 1, depth - 1)
+        return level
+    let kept = names
+    loops += 1
+    if chance(50):
+        bin.raw("for v")
+        bin.number(new_name(INT, true))
+        bin.raw(" in 0..<")
+        leaf_before(kept)
+    else:
+        bin.raw("while ")
+        condition()
+    bin.raw(":")
+    block(level + 1, depth - 1)
+    loops -= 1
+    names = kept
+    return level
+
+// The end of a loop, which cannot name its counter.
+func leaf_before(kept: Int) -> Int
+uses io:
+    let now = names
+    names = kept
+    leaf(INT)
+    names = now
+    return kept
+
+func block(level: Int, depth: Int) -> Int
+uses io:
+    for _ in 0..<(draw(4) + 1):
+        statement(level, depth)
+    if chance(20) && loops > 0:
+        line(level)
+        if chance(50):
+            return bin.raw("break")
+        return bin.raw("continue")
+    if chance(10):
+        line(level)
+        bin.raw("return ")
+        return expression(returns, 1)
+    return level
+
+func invent_routine(k: Int) -> Int
+uses io:
+    routine = k
+    names = 0
+    loops = 0
+    divides = [2, 10, 30][draw(3)]
+    shifts = [2, 10, 30][draw(3)]
+    visits = [5, 20][draw(2)]
+    reals = chance(20)
+    returns = some_type()
+    result_type[k] = returns
+    parameter_count[k] = draw(10)
+    gets[k] = 0
+    if chance(70):
+        gets[k] = draw(32)
+    bin.raw("\nfunc f")
+    bin.number(k)
+    bin.raw("(")
+    for p in 0..<parameter_count[k]:
+        let ty = some_type()
+        parameter_type[k * 10 + p] = ty
+        if p != 0:
+            bin.raw(", ")
+        variable(new_name(ty, true))
+        bin.raw(": ")
+        type_name(ty)
+    parameters(k)
+    bin.raw(") -> ")
+    type_name(returns)
+    bin.raw(":")
+    if gets[k] & GIVEN != 0:
+        bin.raw("\n    var own = given")
+    // The functions differ in how many values wait for the end.
+    for _ in 0..<(draw(5) * 6 + 2):
+        var ty = some_type()
+        if reals && chance(15):
+            ty = REAL
+        line(1)
+        bin.raw("var ")
+        variable(names)
+        bin.raw(": ")
+        type_name(ty)
+        bin.raw(" = ")
+        if names == 0:
+            literal(ty)
+        else:
+            expression(ty, 2)
+        new_name(ty, false)
+    for _ in 0..<(draw(8) + 2):
+        statement(1, 3)
+    bin.raw("\n    var end = 1i64")
+    for v in 0..<names:
+        if name_type[v] != REAL:
+            bin.raw("\n    end = end * 31i64 ^ (")
+            variable(v)
+            cast_to(I64)
+    bin.raw("\n    return (end")
+    return cast_to(returns)
+
+func parameters(k: Int) -> Int
+uses io:
+    var comma = parameter_count[k] != 0
+    for bit in 0..<5:
+        if gets[k] >> bit & 1 != 0:
+            if comma:
+                bin.raw(", ")
+            comma = true
+            if bit == 0:
+                bin.raw("words: inout []Int")
+            else if bit == 1:
+                bin.raw("letters: inout []u8")
+            else if bit == 2:
+                bin.raw("lent: inout Record")
+            else if bit == 3:
+                bin.raw("given: Record")
+            else:
+                bin.raw("several: inout []Record")
+    return k
+
+func invent_program(seed: Int) -> Int
+uses io:
+    random = seed as u64 * 2654435761u64 + 88172645463325252u64
+    draw(2)
+    bin.raw("module main\nvar table: [8]i64\nvar total: i64\nvar counter: Int\n")
+    bin.raw("struct Record:\n    a: Int\n    b: i64\n")
+    for ty in BYTE..<(NARROW + 1):
+        bin.raw("    n")
+        bin.number(ty)
+        bin.raw(": ")
+        type_name(ty)
+        bin.raw("\n")
+    bin.raw("    d: [")
+    bin.number([2, 4, 20, 40][draw(4)])
+    bin.raw("]Int")
+    for k in 0..<ROUTINES:
+        invent_routine(k)
+    // A program needs only the functions that somebody calls.
+    bin.raw("\nvar blank: Record\nfunc main() -> Int\nuses alloc, io, mem:")
+    bin.raw("\n    var words = core.make_i32(16)\n    var letters = core.make_u8(16)")
+    bin.raw("\n    var several = core.collection_new<Record>(4)")
+    bin.raw("\n    var lent = blank\n    var own = blank\n    var sum = 0i64")
+    for k in 0..<ROUTINES:
+        bin.raw("\n    sum = sum ^ (f")
+        bin.number(k)
+        bin.raw("(")
+        for p in 0..<parameter_count[k]:
+            if p != 0:
+                bin.raw(", ")
+            literal(parameter_type[k * 10 + p])
+        objects(k, parameter_count[k] != 0)
+        bin.raw(")")
+        cast_to(I64)
+    return bin.raw("\n    return (sum & 127i64) as Int\n")

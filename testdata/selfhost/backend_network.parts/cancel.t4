@@ -15,6 +15,16 @@ uses io:
         count += n
     return false
 
+// The upload is the numbers 0, 1, 2, ... of four bytes each, so every byte says where it belongs.
+func continues(at: Int, n: Int) -> Bool:
+    for k in 0..<n:
+        let place = at + k
+        if w.byte_at(buf, k) != ((place / 4) >> (24 - place % 4 * 8)) & 255:
+            return false
+    return true
+
+// The number of bytes until the peer ended, or -1. It is -2 when bytes of the upload got lost or
+// came twice.
 func drained(peer: borrow Peer) -> Int
 uses io, link:
     var total = 0
@@ -24,6 +34,8 @@ uses io, link:
             return total
         if n < 0:
             return -1
+        if !continues(total, n):
+            return -2
         total += n
     return -1
 
@@ -80,7 +92,10 @@ uses io, link:
     let ok = started && head(upload, "POST /probe", false, "") == 8388608 &&
         response(listener, 0) && response(listener, 1) && response(listener, 2)
     t.require(t.stopped(child, 0, 3000) && ok, "cancellation or descriptor reuse")
+    // How much of it was on the way depends on time. What came must be its beginning.
     let count = drained(upload)
+    t.log("bytes of the canceled upload:", count)
+    t.require(count != -2, "the upload lost or repeated bytes")
     t.require(count > 0 && count < 8388608, "upload was not interrupted")
-    t.log("PASS cancel DNS/connect/handshake/upload/head/body; fresh 200; bytes sent", count)
+    print("PASS cancel DNS/connect/handshake/upload/head/body; fresh 200; upload in order\n")
     return 0
