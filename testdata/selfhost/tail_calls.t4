@@ -1,0 +1,173 @@
+// A function that calls itself last reuses its arguments. Each function here has a twin with a
+// loop, or a known result. With an argument the calls are so deep that they end only if the frame
+// is reused.
+module tail_calls
+
+import lib.core.os as os
+
+struct Pair:
+    a: Int
+    b: Int
+
+// Every argument moves to another place.
+func rotate(n: Int, a: Int, b: Int, c: Int, d: Int) -> Int:
+    if n == 0:
+        return a * 1000 + b * 100 + c * 10 + d
+    return rotate(n - 1, b, c, d, a)
+
+// Each new argument reads others that change in the same call.
+func mix(n: Int, a: Int, b: Int, c: u8, d: i64) -> Int:
+    if n == 0:
+        return a ^ b ^ c as Int ^ (d as Int)
+    return mix(n - 1, b + n, a - c as Int, (a & 127) as u8, d * 3i64 + b as i64)
+
+func mix_loop(n0: Int) -> Int:
+    var n = n0
+    var a = 1
+    var b = 2
+    var c: Int = 3
+    var d: i64 = 4
+    while n != 0:
+        let a1 = b + n
+        let b1 = a - c
+        d = d * 3i64 + b as i64
+        c = a & 127
+        a = a1
+        b = b1
+        n -= 1
+    return a ^ b ^ c ^ (d as Int)
+
+// Only private values take the place of the arguments.
+func swap(n: Int, a: Int, b: Int) -> Int:
+    if n == 0:
+        return a * 10 + b
+    let less = n - 1
+    let x = b
+    let y = a
+    return swap(less, x, y)
+
+// The rest of a call waits for its result.
+func count(n: Int) -> Int:
+    if n == 0:
+        return 0
+    return count(n - 1) + 1
+
+func either(n: Int, odd: Bool) -> Bool:
+    if n == 0:
+        return odd
+    return either(n - 1, !odd)
+
+// An inout number and list go on to the next call. A private one must stay in its frame.
+func fill(xs: inout []Int, at: Int, sum: inout Int) -> Int
+uses mem:
+    if at == xs.len:
+        return sum
+    xs[at] = at * 7
+    sum += xs[at]
+    return fill(xs, at + 1, sum)
+
+func borrowed(n: Int, out: inout Int) -> Int:
+    var own = n * 2
+    if n > 0:
+        out += own
+        return borrowed(n - 1, own)
+    out += 1
+    return out
+
+// The lists change places: the call must not reuse the arguments.
+func turn(xs: inout []Int, ys: inout []Int, n: Int) -> Int
+uses mem:
+    if n == 0:
+        return xs[0] * 10 + ys[0]
+    return turn(ys, xs, n - 1)
+
+func nothing(n: Int, xs: inout []Int)
+uses mem:
+    if n == 0:
+        return
+    xs[n % 3] += 1
+    nothing(n - 1, xs)
+
+func pair(n: Int, p: Pair) -> Int:
+    if n == 0:
+        return p.a * 10 + p.b
+    return pair(n - 1, Pair(a: p.b, b: p.a + 1))
+
+func gcd(a: Int, b: Int) -> Int:
+    if b == 0:
+        return a
+    return gcd(b, a % b)
+
+// More arguments than registers.
+func wide(n: Int, a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int) -> Int:
+    if n == 0:
+        return a + b * 2 + c * 3 + d * 4 + e * 5 + f * 6 + g * 7 + h * 8 + i * 9
+    return wide(n - 1, i, a, b, c, d, e, f, g, h + 1)
+
+func wide_loop(n: Int) -> Int
+uses alloc, mem:
+    var x: []Int = core.make_i32(9)
+    for i in 0..<9:
+        x[i] = i + 1
+    for k in 0..<n:
+        let last = x[8]
+        for j in 0..<8:
+            x[8 - j] = x[7 - j]
+        x[8] += 1
+        x[0] = last
+    var total = 0
+    for i in 0..<9:
+        total += x[i] * (i + 1)
+    return total
+
+func owned(n: Int, seen: Int) -> Int
+uses alloc, mem:
+    var own: []Int = core.make_i32(4)
+    own[n % 4] = n
+    if n == 0:
+        return seen
+    return owned(n - 1, seen + own[n % 4])
+
+func check(good: Bool, code: Int) -> Int
+uses io:
+    if !good:
+        print("wrong\n")
+        return code
+    return 0
+
+func main() -> Int
+uses alloc, io, mem:
+    var argv = core.make_u8(64)
+    let size = os.args_into(argv) as Int
+    var deep = 30
+    for i in 0..<size:
+        if argv[i] == 0 && i + 1 < size:
+            deep = 3000000
+    var bad = 0
+    bad += check(rotate(deep + 1, 1, 2, 3, 4) == 4123 - deep / 3000000 * 1782, 1)
+    for n in 0..<40:
+        bad += check(mix(n, 1, 2, 3u8, 4i64) == mix_loop(n), 2)
+        bad += check(wide(n, 1, 2, 3, 4, 5, 6, 7, 8, 9) == wide_loop(n), 3)
+        bad += check(swap(n, 1, 2) == 12 + n % 2 * 9, 4)
+        bad += check(either(n, false) == (n % 2 == 1), 5)
+        bad += check(count(n) == n, 6)
+    bad += check(mix(deep, 1, 2, 3u8, 4i64) == mix_loop(deep), 7)
+    bad += check(swap(deep + 1, 1, 2) == 21, 8)
+    bad += check(either(deep, true), 9)
+    var xs: []Int = core.make_i32(1000)
+    var sum = 5
+    bad += check(fill(xs, 0, sum) == 3496505 && sum == 3496505 && xs[999] == 6993, 10)
+    var out = 7
+    bad += check(borrowed(5, out) == 3 && out == 17, 11)
+    var ys: []Int = core.make_i32(3)
+    xs[0] = 1
+    ys[0] = 2
+    bad += check(turn(xs, ys, 0) == 12 && turn(xs, ys, 5) == 21, 12)
+    nothing(deep, ys)
+    bad += check(ys[0] == deep / 3 + 2 && ys[1] == deep / 3 && ys[2] == deep / 3, 13)
+    bad += check(pair(5, Pair(a: 1, b: 2)) == 44, 14)
+    bad += check(gcd(1071, 462) == 21, 15)
+    bad += check(owned(100, 0) == 5050, 16)
+    if bad == 0:
+        print("tail calls\n")
+    return bad

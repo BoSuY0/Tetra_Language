@@ -130,8 +130,7 @@ func peers(p: borrow Plant) -> Bool:
 // Import the copy first, then the reviewed checkout.
 func build(p: borrow Plant) -> Int
 uses io, link:
-    var cmd = t.build("driver", false, true)
-    t.arg(cmd, "-O2")
+    var cmd = t.build("driver", true)
     var source = "tools/native_frontend/network.t4"
     if peers(p):
         t.arg(cmd, "-l")

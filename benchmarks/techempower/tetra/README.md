@@ -16,7 +16,7 @@ it. The suite `backend_six` of the test core checks the executable, including HT
 Use the Linux x64 compiler and OpenSSL 3. Build and start from the project root:
 
 ```sh
-./tetra build --release -I . -l ssl -l crypto \
+./tetra build -I . -l ssl -l crypto \
     -o .cache/run-local benchmarks/techempower/tetra/native/server.tetra
 .cache/run-local
 ```

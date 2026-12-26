@@ -173,7 +173,7 @@ func pin(entry: Int, stop: Int) -> Bool:
         last -= 1
     // TOBJ binds the heap in r12..r15. Only standalone Linux executables
     // have the full bank available to the private calling convention.
-    if !host.level_three() || host.target_id() != 1 || host.large_model() || host.object() ||
+    if host.target_id() != 1 || host.large_model() || host.object() ||
        host.native_object() || host.system_link() || host.has_provider() || last - entry > 2048 ||
        sym.first_header(ir.aux(entry)) != 0:
         return false
@@ -183,12 +183,11 @@ func pin(entry: Int, stop: Int) -> Bool:
     var spills = 0
     var call = 0
     var i = entry + 1
-    let packed = host.vectorize()
     while i < last:
         let tag = ir.op(i)
         if !simple(i, tag):
             return false
-        if tag == ir.CALL && !leaf.matches(i) || tag == ir.NEW || tag == ir.COLLECTION:
+        if tag == ir.CALL || tag == ir.NEW || tag == ir.COLLECTION:
             call = i
             spills += 1
             if spills > 6:
@@ -200,7 +199,7 @@ func pin(entry: Int, stop: Int) -> Bool:
             if call >= ir.arg(i):
                 capacity = REGISTERS
         // Existing SIMD kernels use frame-relative descriptors and counters.
-        if packed && (tag == ir.JUMP || tag == ir.LOCAL && stack.targeted(i)) &&
+        if (tag == ir.JUMP || tag == ir.LOCAL && stack.targeted(i)) &&
            vector.match_loop(i) != 0:
             return false
         i += 1

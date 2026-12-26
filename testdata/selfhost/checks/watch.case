@@ -66,10 +66,6 @@ $ {COMPILER} {ARGS}
 . refused tetra requires build --watch main.t4
 ! requires run
 . refused {seed} watch build --watch main.t4
-. refused tetra cannot run --watch --adaptive-opt live.tdx
-! cannot be combined
-. refused {seed} cannot run --watch --adaptive-opt live.tdx
-! cannot be combined
 . refused tetra Linux run --watch --target=wasm32-web main.t4
 ! Linux x64
 = a program and its module

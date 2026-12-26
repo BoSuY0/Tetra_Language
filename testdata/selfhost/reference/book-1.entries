@@ -825,7 +825,7 @@ Hb56eff69a849f8272793c389dced2cbb058ee55cdef5c8e76403fb737c3c91cc
 !m $0
 !w $1 $2 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $1
+!x $3 $4 $5 i0 $6 $7 $8 $10 $11 $12 $1
 ?0 (not (eq o3.0 i0))
 !x $12 $4 $5 i0
 ?0 (not (eq o4.0 i0))
@@ -833,7 +833,7 @@ Hb56eff69a849f8272793c389dced2cbb058ee55cdef5c8e76403fb737c3c91cc
 !m $14
 !w $15 $2 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $16 $10 $11 $17 $15
+!x $3 $4 $5 i0 $6 $7 $8 $10 $11 $17 $15
 ?0 (not (eq o7.0 i0))
 !x $17 $4 $5 i0
 ?0 (not (eq o8.0 i0))
@@ -846,7 +846,7 @@ NTestBuildCommandActorStackfulAwait
 !m $0
 !w $1 $18 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $1
+!x $3 $4 $5 i0 $6 $7 $8 $10 $11 $12 $1
 ?0 (not (eq o3.0 i0))
 !x $12 $4 $5 i0
 ?0 (not (eq o4.0 i0))
@@ -854,7 +854,7 @@ NTestBuildCommandActorStackfulAwait
 !m $14
 !w $15 $18 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $16 $19 $11 $17 $15
+!x $3 $4 $5 i0 $6 $7 $8 $19 $11 $17 $15
 ?0 (not (eq o7.0 i0))
 !x $17 $4 $5 i0
 ?0 (not (eq o8.0 i0))
@@ -862,7 +862,7 @@ NTestBuildCommandActorStackfulAwait
 !m $20
 !w $21 $18 i384
 ?0 (not (eq o10.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $16 $22 $11 $23 $21
+!x $3 $4 $5 i0 $6 $7 $8 $22 $11 $23 $21
 ?0 (not (eq o11.0 i0))
 !x $23 $4 $5 i0
 ?0 (not (eq o12.0 i0))
@@ -896,7 +896,7 @@ NTestBuildCommandScopedWorkerWithOwnedParent
 !m $0
 !w $1 $28 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $16 $22 $11 $12 $1
+!x $3 $4 $5 i0 $6 $7 $8 $22 $11 $12 $1
 ?0 (not (eq o3.0 i0))
 !x $12 $4 $5 i0
 ?0 (not (eq o4.0 i0))
@@ -904,7 +904,7 @@ NTestBuildCommandScopedWorkerWithOwnedParent
 !m $14
 !w $15 $28 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $16 $19 $11 $17 $15
+!x $3 $4 $5 i0 $6 $7 $8 $19 $11 $17 $15
 ?0 (not (eq o7.0 i0))
 !x $17 $4 $5 i0
 ?0 (not (eq o8.0 i0))
@@ -917,7 +917,7 @@ NTestBuildCommandFutureSelectAndJoinAll
 !m $0
 !w $1 $29 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $16 $10 $11 $12 $1
+!x $3 $4 $5 i0 $6 $7 $8 $10 $11 $12 $1
 ?0 (not (eq o3.0 i0))
 !x $12 $4 $5 i0
 ?0 (not (eq o4.0 i0))
@@ -925,7 +925,7 @@ NTestBuildCommandFutureSelectAndJoinAll
 !m $14
 !w $15 $29 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $16 $19 $11 $17 $15
+!x $3 $4 $5 i0 $6 $7 $8 $19 $11 $17 $15
 ?0 (not (eq o7.0 i0))
 !x $17 $4 $5 i0
 ?0 (not (eq o8.0 i0))
@@ -938,7 +938,7 @@ NTestBuildCommandStoppedActorDrainsFutureScope
 !m $0
 !w $1 $30 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $16 $31 $11 $12 $1
+!x $3 $4 $5 i0 $6 $7 $8 $31 $11 $12 $1
 ?0 (not (eq o3.0 i0))
 !x $12 $4 $5 i0
 ?0 (not (eq o4.0 i0))
@@ -12047,14 +12047,14 @@ NTestBuildCommandActorSlotsGrowInNativeImage
 !m $0
 !w $1 $32 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $33 $34 $35 $36 $8 $37 $1
+!x $3 $4 $5 i0 $6 $7 $33 $34 $36 $8 $37 $1
 ?0 (not (eq o3.0 i0))
 !r $37 i0
 ?0 (not (eq o4.0 i0))
 !x $37 $4 $5 i0
 ?0 (eq o5.0 i0)
 ?0 (not (eq o5.0 i42))
-!x $3 $4 $5 i0 $6 $7 $33 $34 $35 $38 $8 $39 $1
+!x $3 $4 $5 i0 $6 $7 $33 $34 $38 $8 $39 $1
 ?0 (not (eq o6.0 i0))
 !r $39 i0
 ?0 (not (eq o7.0 i0))
@@ -12062,7 +12062,7 @@ NTestBuildCommandActorSlotsGrowInNativeImage
 !x $39 $4 $5 i0
 ?0 (eq o8.0 i0)
 ?0 (not (eq o8.0 i42))
-!x $3 $4 $5 i0 $6 $7 $33 $34 $35 $40 $8 $41 $1
+!x $3 $4 $5 i0 $6 $7 $33 $34 $40 $8 $41 $1
 ?0 (not (eq o9.0 i0))
 !r $41 i0
 ?0 (not (eq o10.0 i0))
@@ -12086,7 +12086,7 @@ NTestBuildCommandActorWorkersExecuteConcurrently
 !m $0
 !w $1 $44 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $35 $7 $34 $8 $9 $1
+!x $3 $4 $5 i0 $6 $7 $34 $8 $9 $1
 ?0 (not (eq o3.0 i0))
 !x $9 $4 $5 i0
 ?0 (not (eq o4.0 i0))
@@ -12129,7 +12129,7 @@ H30338311e91c7beb588c7fb536bd805b5155f5da2ddb30729675c0533fa27e36
 :TestBuildCommandSupervisorRestartsTreeAndReusesSlots
 @cli/internal/cmd/actor_supervisor_linux_amd64_test.go:14
 !m $0
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $12
+!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $10 $11 $12
 ?0 (not (eq o2.0 i0))
 !x $11 $2 $3 i0
 ?0 (not (eq o3.0 i0))
@@ -12657,7 +12657,7 @@ NTestBuildCommandJSONDiagnosticsForOptionValidation
 !m $13
 !w $14 $15 i420
 ?0 (not (eq o2.0 i0))
-!x $0 $1 $2 i0 $3 $16 $17 $18 $19 $20 $21 $22 $14
+!x $0 $1 $2 i0 $3 $17 $18 $19 $20 $21 $22 $14
 ?0 (not (eq o3.0 i0))
 ~1
 ~2
@@ -12667,7 +12667,7 @@ NTestBuildCommandWritesHashBoundReleaseManifest
 !m $13
 !w $14 $15 i420
 ?0 (not (eq o2.0 i0))
-!x $0 $1 $2 i0 $3 $16 $17 $18 $19 $20 $23 $24 $21 $22 $14
+!x $0 $1 $2 i0 $3 $17 $18 $19 $20 $23 $24 $21 $22 $14
 ?0 (not (eq o3.0 i2))
 ?0 (not (contains (join $2 o3.2) $25))
 !s $22 i1
@@ -12680,7 +12680,7 @@ NTestBuildManifestRejectsUnprovenExternalObjectBeforeBuild
 !m $13
 !x $0 $1 $2 i0 $26 $27 $28 $29 $30
 ?0 (not (eq o2.0 i0))
-!x $0 $1 $2 i0 $3 $16 $17 $31 $19 $32 $21 $33 $30
+!x $0 $1 $2 i0 $3 $17 $31 $19 $32 $21 $33 $30
 ?1 (not (eq o3.0 i1))
 ~3
 NTestBuildCommandRejectsWebStudioWithoutCallABIAdapterBeforeAtomicOutput
@@ -33601,7 +33601,7 @@ NTestNewSurfaceAppGeneratesSurface2Settings
 !x $1 $2 $3 i0 $47 $65
 ?0 (not (eq o5.0 i0))
 !r $238 i0
-!x $1 $2 $3 i0 $239 $240 $241 $242 $243 $244 $245 $246 $247 $65
+!x $1 $2 $3 i0 $239 $241 $242 $243 $244 $245 $246 $247 $65
 ?0 (not (eq o7.0 i0))
 !r $248 i0
 ?0 (not (eq o8.0 i0))
@@ -34055,7 +34055,7 @@ NTestNativeCapsuleCompilesCSources
 ?0 (not (eq o10.0 i0))
 !w $46 $47 i420
 ?0 (not (eq o11.0 i0))
-!x $3 $44 $4 i0 $43 $38 $48
+!x $3 $44 $4 i0 $43 $38
 ?0 (not (eq o12.0 i0))
 !x $3 $44 $4 i0 $43 $33 $49 $50
 ?0 (not (eq o13.0 i0))
@@ -35800,10 +35800,6 @@ ETestSurfaceBrowserGPUFlagsPermitRealWebGPUProbe
 !m $14
 !x $0 $15 $2 i0 $16 $4 $5 $17 $18 $19 $20 $21 $22
 ?1 (eq o2.0 i0)
-!x $0 $15 $2 i0 $16 $4 $5 $17 $18 $19 $23 $20 $24 $22
-?1 (eq o3.0 i0)
-!x $0 $15 $2 i0 $16 $4 $5 $17 $18 $19 $25 $20 $26 $22
-?1 (eq o4.0 i0)
 ~10
 NTestSurfaceHostImportsRejectWebTargetWithoutCallABIAdapter
 :TestRunCommandPropagatesProgramExitCode
@@ -40737,10 +40733,6 @@ H7473ec206c13b86b146a2a905b9b618694b3740a53ca56590d1c56f8121ef36d
 ?0 (not (eq o3.0 i0))
 !x $4 $5 $6 i0 $7 $8 $9 $10 $11 $12 $13 $14 $2
 ?1 (eq o4.0 i0)
-!x $4 $5 $6 i0 $7 $8 $9 $10 $11 $12 $15 $13 $16 $2
-?1 (eq o5.0 i0)
-!x $4 $5 $6 i0 $7 $8 $9 $10 $11 $12 $17 $13 $18 $2
-?1 (eq o6.0 i0)
 ~0
 NTestSurfacePresenterV2WebRejectsMissingMemoryCallABIAdapter
 :TestSurfaceStudioWebTemplateRejectsMissingMemoryCallABIAdapter
@@ -47507,8 +47499,7 @@ H0488cd5c82d512a6f81d245380faf7bb456c235a90b7f13da7546cabaea0f20a
 !s $4 i1
 ?1 (eq o5.0 i0)
 !m $5
-!x $6 $7 $8 i0 $9 $10 $11 $12 $13 $14 $15 $16 $15 $17 $15 $18 $15 $16 $15 $17 $19 $20 $21 $
-+ 22
+!x $6 $7 $8 i0 $9 $10 $11 $12 $13 $14 $15 $16 $15 $17 $15 $18 $15 $16 $15 $17 $20 $21 $22
 ?0 (not (eq o7.0 i0))
 !r $23 i0
 ?0 (not (eq o8.0 i0))
@@ -47584,8 +47575,7 @@ H8d02e91d21b6961147ed837ff770166af7c2628a17a1544a6385eaba86a76f5b
 !s $4 i1
 ?1 (eq o5.0 i0)
 !m $5
-!x $6 $7 $8 i0 $9 $10 $11 $12 $13 $14 $15 $16 $15 $17 $15 $18 $15 $16 $15 $17 $19 $20 $21 $
-+ 22
+!x $6 $7 $8 i0 $9 $10 $11 $12 $13 $14 $15 $16 $15 $17 $15 $18 $15 $16 $15 $17 $20 $21 $22
 ?0 (not (eq o7.0 i0))
 !r $23 i0
 ?0 (not (eq o8.0 i0))
@@ -47607,8 +47597,7 @@ NTestSurfaceLevels
 !s $4 i1
 ?1 (eq o5.0 i0)
 !m $5
-!x $6 $7 $8 i0 $9 $10 $11 $12 $13 $14 $15 $16 $15 $17 $15 $18 $15 $16 $15 $17 $19 $20 $21 $
-+ 25
+!x $6 $7 $8 i0 $9 $10 $11 $12 $13 $14 $15 $16 $15 $17 $15 $18 $15 $16 $15 $17 $20 $21 $25
 ?0 (not (eq o7.0 i0))
 !r $23 i0
 ?0 (not (eq o8.0 i0))
@@ -47968,8 +47957,7 @@ Hc5509f6cb3a4d076e6de50edf4904a70bbc2bb27f198235e560fe98a60b81410
 !s $4 i1
 ?1 (eq o5.0 i0)
 !m $5
-!x $6 $7 $8 i0 $9 $10 $11 $12 $13 $14 $15 $16 $15 $17 $15 $18 $15 $16 $15 $17 $19 $20 $21 $
-+ 22
+!x $6 $7 $8 i0 $9 $10 $11 $12 $13 $14 $15 $16 $15 $17 $15 $18 $15 $16 $15 $17 $20 $21 $22
 ?0 (not (eq o7.0 i0))
 !r $23 i0
 ?0 (not (eq o8.0 i0))
@@ -55576,10 +55564,6 @@ NTestX86MultiSpawnActorsRuntimeBuildsSelfHostRuntime
 ?0 (not (eq o2.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $45 $35 $36 $11 $51 $49
 ?1 (eq o3.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $45 $35 $36 $52 $11 $53 $49
-?1 (eq o4.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $45 $35 $36 $54 $11 $55 $49
-?1 (eq o5.0 i0)
 ~1
 NTestX86ActorStateRejectsKernelMemrtBinding
 Fcompiler/driver/actors_test.go
@@ -56223,18 +56207,11 @@ NTestActorsTypedMessagesStructConstructionConsumesIslandSource
 ?0 (not (eq o9.0 i0))
 !x $3 $26 $4 i0 $17 $6 $27 $28 $29 $30 $18 $31 $25
 ?1 (eq o10.0 i0)
-!x $3 $26 $4 i0 $17 $6 $27 $28 $29 $30 $32 $18 $33 $25
-?1 (eq o11.0 i0)
-!x $3 $26 $4 i0 $17 $6 $27 $28 $29 $30 $34 $18 $35 $25
-?1 (eq o12.0 i0)
-!x $33 $26 $4 i0
-!x $35 $26 $4 i0
-?1 (not (eq o13.0 i-1))
-?1 (not (eq o13.0 i-2))
-?1 (not (eq o13.0 i-3))
-?1 (not (eq o13.0 i70))
-?1 (eq o13.0 o14.0)
-?1 (eq o13.1 o14.1)
+!x $31 $26 $4 i0
+?1 (not (eq o11.0 i-1))
+?1 (not (eq o11.0 i-2))
+?1 (not (eq o11.0 i-3))
+?1 (not (eq o11.0 i70))
 ~1
 ~2
 ~3
@@ -56288,18 +56265,11 @@ NTestActorsTypedMessagesOwnedRegionSliceMoveExplainReport
 ?0 (not (eq o9.0 i0))
 !x $3 $26 $4 i0 $17 $6 $27 $28 $40 $29 $30 $18 $31 $25
 ?1 (eq o10.0 i0)
-!x $3 $26 $4 i0 $17 $6 $27 $28 $40 $29 $30 $32 $18 $33 $25
-?1 (eq o11.0 i0)
-!x $3 $26 $4 i0 $17 $6 $27 $28 $40 $29 $30 $34 $18 $35 $25
-?1 (eq o12.0 i0)
-!x $33 $26 $4 i0
-!x $35 $26 $4 i0
-?1 (not (eq o13.0 i-1))
-?1 (not (eq o13.0 i-2))
-?1 (not (eq o13.0 i-3))
-?1 (not (eq o13.0 i70))
-?1 (eq o13.0 o14.0)
-?1 (eq o13.1 o14.1)
+!x $31 $26 $4 i0
+?1 (not (eq o11.0 i-1))
+?1 (not (eq o11.0 i-2))
+?1 (not (eq o11.0 i-3))
+?1 (not (eq o11.0 i70))
 ~1
 ~2
 ~3
@@ -56695,16 +56665,11 @@ Heb29cbada86432bec05a46188bc81837125148343296dabb43ec0caac17045f6
 ?0 (not (eq o2.0 i0))
 !w $1 $2 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $13 $1
 ?0 (not (eq o4.0 i0))
 !x $13 $14 $5 i0
 ?0 (not (eq o5.0 i0))
 ?0 (not (eq (join o5.1 o5.2)))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $15 $12 $16 $1
-?0 (not (eq o6.0 i0))
-!x $16 $14 $5 i0
-?0 (not (eq o7.0 i0))
-?0 (not (eq (join o7.1 o7.2)))
 NTestNativeBranchConditionsEvaluateOnlyNeededOperands/0
 NTestNativeBranchConditionsEvaluateOnlyNeededOperands/3
 NTestNativeBranchConditionsEvaluateOnlyNeededOperands
@@ -56715,16 +56680,11 @@ NTestNativeBranchConditionsEvaluateOnlyNeededOperands
 ?0 (not (eq o2.0 i0))
 !w $17 $18 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $17
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $13 $17
 ?0 (not (eq o4.0 i0))
 !x $13 $14 $5 i0
 ?0 (not (eq o5.0 i0))
 ?0 (not (eq (join o5.1 o5.2)))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $15 $12 $16 $17
-?0 (not (eq o6.0 i0))
-!x $16 $14 $5 i0
-?0 (not (eq o7.0 i0))
-?0 (not (eq (join o7.1 o7.2)))
 NTestNativeRotatedCollectionLoopKeepsContinueAndExitSemantics/0
 NTestNativeRotatedCollectionLoopKeepsContinueAndExitSemantics/3
 NTestNativeRotatedCollectionLoopKeepsContinueAndExitSemantics
@@ -56822,7 +56782,7 @@ Haf1fcea2fa619f238afa355f083dda9d58d079ac5a6b854c681d159d92d20476
 !m $0
 !w $1 $2 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $1
 ?0 (not (eq o3.0 i0))
 !s $12 i1
 ?0 (not (eq o4.0 i0))
@@ -56842,7 +56802,7 @@ Haf1fcea2fa619f238afa355f083dda9d58d079ac5a6b854c681d159d92d20476
 !m $15
 !w $16 $2 i420
 ?0 (not (eq o8.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $17 $11 $18 $16
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $18 $16
 ?0 (not (eq o9.0 i0))
 !s $18 i1
 ?0 (not (eq o10.0 i0))
@@ -61052,7 +61012,7 @@ H872883a6e8880e14190ce31b6edc0dfe27cef55e255594f8a8ae3150297eda1c
 ?0 (not (eq o4.0 i0))
 !w $3 $4 i420
 ?0 (not (eq o5.0 i0))
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $13 $14 $1
+!x $5 $6 $7 i0 $8 $9 $10 $11 $13 $14 $1
 ?0 (not (eq o6.0 i0))
 !x $14 $15 $7 i0
 ?0 (not (eq o7.0 i42))
@@ -61061,7 +61021,7 @@ H872883a6e8880e14190ce31b6edc0dfe27cef55e255594f8a8ae3150297eda1c
 ?0 (not (eq o8.0 i0))
 !w $3 $16 i420
 ?0 (not (eq o9.0 i0))
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $13 $14 $1
+!x $5 $6 $7 i0 $8 $9 $10 $11 $13 $14 $1
 ?0 (not (eq o10.0 i0))
 !x $14 $15 $7 i0
 ?0 (not (eq o11.0 i44))
@@ -61309,7 +61269,7 @@ Hd11345b217731f144d43969eb0fef6d37b0b75ad4bf2dc7479e76886fabe6509
 ?0 (not (eq o2.0 i0))
 !w $1 $2 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $13 $1
 ?0 (not (eq o4.0 i0))
 !x $13 $14 $5 i0
 ?0 (not (eq o5.0 i0))
@@ -61347,7 +61307,7 @@ NTestCollectionContinueKeepsBoundsAndRechecksChangedState
 ?0 (not (eq o2.0 i0))
 !w $1 $39 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $13 $1
 ?0 (not (eq o4.0 i0))
 !x $13 $14 $5 i0
 ?0 (not (eq o5.0 i0))
@@ -61367,7 +61327,7 @@ NTestBoundedCollectionRecurrenceKeepsOverflowAndExitChecks
 ?0 (not (eq o2.0 i0))
 !w $1 $44 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $12 $13 $1
 ?0 (not (eq o4.0 i0))
 !x $13 $14 $5 i0
 ?0 (not (eq o5.0 i0))
@@ -61634,7 +61594,7 @@ H7ec269a57fbd2b9ff9cf56fc52b5658bac3371aa0b0ce9430d97874f31da8be2
 ?0 (not (eq o2.0 i0))
 !w $1 $2 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $15 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $14 $15 $1
 ?0 (not (eq o4.0 i0))
 !r $15 i0
 ?0 (not (eq o5.0 i0))
@@ -61918,7 +61878,7 @@ Hd872eaa49fa92cd26a627d1651ae9da7356db777ae0c6c2f476c5ed796284621
 !m $0
 !w $1 $2 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $15 $12 $16 $17 $18 $19 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $15 $12 $16 $18 $19 $1
 ?0 (not (eq o3.0 i0))
 !s $19 i1
 ?0 (not (eq o4.0 i0))
@@ -61938,7 +61898,7 @@ Hd872eaa49fa92cd26a627d1651ae9da7356db777ae0c6c2f476c5ed796284621
 !m $22
 !w $23 $2 i420
 ?0 (not (eq o8.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $13 $14 $15 $14 $16 $17 $18 $24 $23
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $13 $14 $15 $14 $16 $18 $24 $23
 ?0 (not (eq o9.0 i0))
 !s $24 i1
 ?0 (not (eq o10.0 i0))
@@ -61963,7 +61923,7 @@ NTestCompactFuturesResumeAndShareScopeWithActorBackedFuture
 !m $0
 !w $1 $25 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $12 $15 $12 $16 $17 $18 $19 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $12 $15 $12 $16 $18 $19 $1
 ?0 (not (eq o3.0 i0))
 !s $19 i1
 ?0 (not (eq o4.0 i0))
@@ -61986,7 +61946,7 @@ NTestCompactFuturesCancelDrainAndReuse
 !m $0
 !w $1 $26 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $12 $15 $12 $16 $17 $18 $19 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $12 $15 $12 $16 $18 $19 $1
 ?0 (not (eq o3.0 i0))
 !s $19 i1
 ?0 (not (eq o4.0 i0))
@@ -62009,7 +61969,7 @@ NTestCompactFuturesStoreTicketsWithoutExtendingScope
 !m $0
 !w $1 $27 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $12 $15 $12 $16 $17 $18 $19 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $12 $15 $12 $16 $18 $19 $1
 ?0 (not (eq o3.0 i0))
 !s $19 i1
 ?0 (not (eq o4.0 i0))
@@ -62032,7 +61992,7 @@ NTestCompactFuturesYieldBeforeDirectAwait
 !m $0
 !w $1 $28 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $12 $15 $12 $16 $17 $18 $19 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $12 $15 $12 $16 $18 $19 $1
 ?0 (not (eq o3.0 i0))
 !s $19 i1
 ?0 (not (eq o4.0 i0))
@@ -62055,7 +62015,7 @@ NTestCompactFuturesResumeWaiterAtItsOwnCompletion
 !m $0
 !w $1 $29 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $12 $15 $12 $16 $17 $18 $19 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $12 $15 $12 $16 $18 $19 $1
 ?0 (not (eq o3.0 i0))
 !s $19 i1
 ?0 (not (eq o4.0 i0))
@@ -62198,11 +62158,11 @@ Hf3a94bbe1fcc0c8e16f76f0a3c8812cafad854e6352554b1939217ab49302779
 ?0 (not (eq o4.0 i0))
 !w $5 $6 i384
 ?0 (not (eq o5.0 i0))
-!x $7 $8 $9 i0 $10 $11 $12 $13 $14 $15 $16 $17 $18 $3
+!x $7 $8 $9 i0 $10 $11 $12 $13 $15 $16 $17 $18 $3
 ?0 (not (eq o6.0 i0))
 !w $5 $19 i384
 ?0 (not (eq o7.0 i0))
-!x $7 $8 $9 i0 $10 $11 $12 $13 $14 $15 $16 $17 $20 $3
+!x $7 $8 $9 i0 $10 $11 $12 $13 $15 $16 $17 $20 $3
 ?0 (not (eq o8.0 i0))
 ~0
 ~1
@@ -63086,18 +63046,11 @@ NTestBuildFlowStructSyntax
 ?0 (not (eq o15.0 i0))
 !x $1 $2 $3 i0 $4 $5 $6 $7 $65 $8 $40 $38
 ?1 (eq o16.0 i0)
-!x $1 $2 $3 i0 $4 $5 $6 $7 $65 $66 $8 $67 $38
-?1 (eq o17.0 i0)
-!x $1 $2 $3 i0 $4 $5 $6 $7 $65 $68 $8 $69 $38
-?1 (eq o18.0 i0)
-!x $67 $2 $3 i0
-!x $69 $2 $3 i0
-?1 (not (eq o19.0 i-1))
-?1 (not (eq o19.0 i-2))
-?1 (not (eq o19.0 i-3))
-?1 (not (eq o19.0 i70))
-?1 (eq o19.0 o20.0)
-?1 (eq o19.1 o20.1)
+!x $40 $2 $3 i0
+?1 (not (eq o17.0 i-1))
+?1 (not (eq o17.0 i-2))
+?1 (not (eq o17.0 i-3))
+?1 (not (eq o17.0 i70))
 ~3
 ~4
 ~5
@@ -73502,28 +73455,12 @@ WTestBuildOwnedAllocDropOptInExecutableContainsMunmapAndRuns
 ?1 (not (eq (json_text o4.1 $32) $33))
 !x $3 $4 $5 i0 $6 $7 $8 $34 $10 $11 $12 $13 $35 $1
 ?1 (eq o5.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $34 $10 $11 $12 $36 $13 $37 $1
-?1 (eq o6.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $34 $10 $11 $12 $38 $13 $39 $1
-?1 (eq o7.0 i0)
 !x $3 $4 $5 i0 $6 $7 $8 $40 $10 $11 $12 $13 $41 $1
-?1 (eq o8.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $40 $10 $11 $12 $36 $13 $37 $1
-?1 (eq o9.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $40 $10 $11 $12 $38 $13 $39 $1
-?1 (eq o10.0 i0)
+?1 (eq o6.0 i0)
 !x $3 $4 $5 i0 $6 $7 $8 $42 $10 $11 $12 $13 $43 $1
-?1 (eq o11.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $42 $10 $11 $12 $36 $13 $37 $1
-?1 (eq o12.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $42 $10 $11 $12 $38 $13 $39 $1
-?1 (eq o13.0 i0)
+?1 (eq o7.0 i0)
 !x $3 $4 $5 i0 $6 $7 $8 $44 $10 $11 $12 $13 $45 $1
-?1 (eq o14.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $44 $10 $11 $12 $36 $13 $37 $1
-?1 (eq o15.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $44 $10 $11 $12 $38 $13 $39 $1
-?1 (eq o16.0 i0)
+?1 (eq o8.0 i0)
 ~3
 ~4
 NTestBuildAllocReportScopesStackStorageEvidencePerTarget/linux-x64
@@ -82446,10 +82383,6 @@ NTestCallABIV3LinuxX64SRetBindingRunsEndToEnd
 ?0 (not (eq o3.0 i0))
 !x $3 $80 $4 i0 $14 $6 $81 $96 $83 $85 $86 $15 $97 $23
 ?1 (eq o4.0 i0)
-!x $3 $80 $4 i0 $14 $6 $81 $96 $83 $85 $86 $98 $15 $99 $23
-?1 (eq o5.0 i0)
-!x $3 $80 $4 i0 $14 $6 $81 $96 $83 $85 $86 $100 $15 $101 $23
-?1 (eq o6.0 i0)
 ~63
 NTestP120WindowsBackendReportDoesNotPromoteHashTableMainWithoutEmitterSupport
 :TestBuildOptionsExposeNoBackendSemanticMode
@@ -82617,7 +82550,7 @@ H9d838cda34aeb7af7270c0af37005eaa0b513f0bc49368a4504de0cf2389d8f0
 =
 +TETRA_SURFACE_INSPECTOR_DEVTOOL|
 =
-+--release|
++-g|
 =
 +%{ROOT}/t1/release|
 :TestReleaseOptimizeCompilesOutDisabledSurfaceInspectorCallGraph
@@ -82631,7 +82564,7 @@ H9d838cda34aeb7af7270c0af37005eaa0b513f0bc49368a4504de0cf2389d8f0
 ?0 (not (eq o4.0 i0))
 !w $5 $6 i420
 ?0 (not (eq o5.0 i0))
-!x $7 $8 $9 i0 $10 $11 $12 $13 $14 $15 $16 $17 $2
+!x $7 $8 $9 i0 $10 $11 $12 $13 $20 $14 $15 $16 $17 $2
 ?0 (not (eq o6.0 i0))
 !x $17 $18 $9 i0
 ?0 (not (eq (join o7.1 o7.2)))
@@ -82639,7 +82572,7 @@ H9d838cda34aeb7af7270c0af37005eaa0b513f0bc49368a4504de0cf2389d8f0
 !r $17 i0
 ?0 (not (eq o8.0 i0))
 ?0 (not (contains o8.1 $19))
-!x $7 $8 $9 i0 $10 $11 $12 $13 $20 $14 $15 $16 $21 $2
+!x $7 $8 $9 i0 $10 $11 $12 $13 $14 $15 $16 $21 $2
 ?0 (not (eq o9.0 i0))
 !x $21 $18 $9 i0
 ?0 (not (eq (join o10.1 o10.2)))
@@ -84053,10 +83986,6 @@ WTestSurfaceV2FreeTypeMalformedCmapIsContainedLinuxX64
 ?0 (not (eq o15.0 i0))
 !x $16 $17 $18 i0 $19 $20 $21 $45 $23 $24 $25 $46 $14
 ?1 (eq o16.0 i0)
-!x $16 $17 $18 i0 $19 $20 $21 $45 $23 $24 $47 $25 $48 $14
-?1 (eq o17.0 i0)
-!x $16 $17 $18 i0 $19 $20 $21 $45 $23 $24 $49 $25 $50 $14
-?1 (eq o18.0 i0)
 ~10
 NTestSurfaceV2HandshakeRejectsWASM32WebWithoutCallABIV3Adapter
 :TestSurfaceV2WebTextRejectsWithoutCallABIV3Adapter
@@ -84092,10 +84021,6 @@ NTestSurfaceV2HandshakeRejectsWASM32WebWithoutCallABIV3Adapter
 ?0 (not (eq o15.0 i0))
 !x $16 $17 $18 i0 $19 $20 $21 $45 $23 $24 $25 $53 $51
 ?1 (eq o16.0 i0)
-!x $16 $17 $18 i0 $19 $20 $21 $45 $23 $24 $47 $25 $48 $51
-?1 (eq o17.0 i0)
-!x $16 $17 $18 i0 $19 $20 $21 $45 $23 $24 $49 $25 $50 $51
-?1 (eq o18.0 i0)
 ~11
 NTestSurfaceV2WebTextRejectsWithoutCallABIV3Adapter
 :TestSurfaceV2WebAssetsRejectWithoutCallABIV3Adapter
@@ -84131,10 +84056,6 @@ NTestSurfaceV2WebTextRejectsWithoutCallABIV3Adapter
 ?0 (not (eq o15.0 i0))
 !x $16 $17 $18 i0 $19 $20 $21 $45 $23 $24 $25 $54 $42
 ?1 (eq o16.0 i0)
-!x $16 $17 $18 i0 $19 $20 $21 $45 $23 $24 $47 $25 $48 $42
-?1 (eq o17.0 i0)
-!x $16 $17 $18 i0 $19 $20 $21 $45 $23 $24 $49 $25 $50 $42
-?1 (eq o18.0 i0)
 ~12
 NTestSurfaceV2WebAssetsRejectWithoutCallABIV3Adapter
 :TestSurfaceV2FallbackRejectsWASM32WebWithoutCallABIV3Adapter
@@ -87865,7 +87786,7 @@ H8d593530b30497466e2fb87e6edf23c93678734aa133a5da434ea28a01466b6e
 ?0 (not (eq o13.0 i0))
 !w $18 $2 i420
 ?0 (not (eq o14.0 i0))
-!x $3 $19 $4 i0 $14 $6 $20 $21 $22 $15 $23 $18
+!x $3 $19 $4 i0 $14 $6 $20 $21 $15 $23 $18
 ?0 (not (eq o15.0 i0))
 !x $23 $24 $4 i0
 ?0 (not (eq o16.0 i42))
@@ -87888,7 +87809,7 @@ NTestDynamicDispatchKeepsOnlyProvenDirectCalls
 ?0 (not (eq o9.0 i0))
 !w $29 $26 i420
 ?0 (not (eq o10.0 i0))
-!x $3 $19 $4 i0 $14 $6 $20 $21 $22 $15 $30 $29
+!x $3 $19 $4 i0 $14 $6 $20 $21 $15 $30 $29
 ?0 (not (eq o11.0 i0))
 !x $30 $24 $4 i0
 ?0 (not (eq o12.0 i48))
@@ -87906,7 +87827,7 @@ NTestDynamicDispatchKeepsOnlyProvenDirectCalls
 ?0 (not (eq o20.0 i0))
 !w $29 $32 i420
 ?0 (not (eq o21.0 i0))
-!x $3 $19 $4 i0 $14 $6 $20 $21 $22 $15 $30 $29
+!x $3 $19 $4 i0 $14 $6 $20 $21 $15 $30 $29
 ?0 (not (eq o22.0 i0))
 !x $30 $24 $4 i0
 ?0 (not (eq o23.0 i65))
@@ -87924,7 +87845,7 @@ NTestDynamicDispatchKeepsOnlyProvenDirectCalls
 ?0 (not (eq o31.0 i0))
 !w $29 $37 i420
 ?0 (not (eq o32.0 i0))
-!x $3 $19 $4 i0 $14 $6 $20 $21 $22 $15 $30 $29
+!x $3 $19 $4 i0 $14 $6 $20 $21 $15 $30 $29
 ?0 (not (eq o33.0 i0))
 !x $30 $24 $4 i0
 ?0 (not (eq o34.0 i87))
@@ -89528,6 +89449,7 @@ H2225abd838a42b75e1a53ff0be9daf0a72fa92e9f277fa101c888fbc0b8b7850
 +%{ROOT}/t1/app.tetra|
 =
 -|
+-@inline(never)|
 -func sum_window(xs: []i32) -> Int|
 -uses mem:|
 -    var total = 0|
@@ -89535,6 +89457,7 @@ H2225abd838a42b75e1a53ff0be9daf0a72fa92e9f277fa101c888fbc0b8b7850
 -        total = total + x|
 -    return total|
 -|
+-@inline(never)|
 -func get(xs: []i32, i: Int) -> Int|
 -uses mem:|
 -    return xs[i]|
@@ -89798,18 +89721,21 @@ H2225abd838a42b75e1a53ff0be9daf0a72fa92e9f277fa101c888fbc0b8b7850
 +sum_callback|
 =
 -|
+-@inline(never)|
 -func branch_remove(xs: []i32, i: Int) -> Int|
 -uses mem:|
 -    if i >= 0 && i < xs.len:|
 -        return xs[i]|
 -    return 0|
 -|
+-@inline(never)|
 -func branch_missing_lower(xs: []i32, i: Int) -> Int|
 -uses mem:|
 -    if i < xs.len:|
 -        return xs[i]|
 -    return 0|
 -|
+-@inline(never)|
 -func branch_not_dominating(xs: []i32, i: Int) -> Int|
 -uses mem:|
 -    if i >= 0 && i < xs.len:|
@@ -90867,9 +90793,11 @@ Hbeaf1c933b34aa8006ccc12f97b2ff6d51e2cb28c07a610e5a58f9e0ef1eefee
 -    return inc(inc(40))|
 =
 -|
+-@inline(never)|
 -func add(a: Int, b: Int) -> Int:|
 -    return a + b|
 -|
+-@inline(never)|
 -func get(xs: []i32, i: Int) -> Int|
 -uses mem:|
 -    return xs[i]|
@@ -92411,16 +92339,11 @@ H1783668e3c2d829a11d92b95252cb87855aed86370de3b2cebc4ef8e2285ff1d
 ?0 (not (eq o2.0 i0))
 !w $1 $2 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $13 $1
 ?0 (not (eq o4.0 i0))
 !x $13 $14 $5 i0
 ?0 (not (eq o5.0 i0))
 ?0 (not (eq (join o5.1 o5.2)))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $15 $12 $16 $1
-?0 (not (eq o6.0 i0))
-!x $16 $14 $5 i0
-?0 (not (eq o7.0 i0))
-?0 (not (eq (join o7.1 o7.2)))
 NTestHotColdRecordsKeepColdValuesAcrossNativeUpdates/0
 NTestHotColdRecordsKeepColdValuesAcrossNativeUpdates/3
 NTestHotColdRecordsKeepColdValuesAcrossNativeUpdates
@@ -92520,7 +92443,7 @@ H84922258fb0746ec335552259ad4d4111fcdba455c0a5936b98b35f655acce14
 ?0 (not (eq o2.0 i0))
 !w $1 $2 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $1
 ?0 (not (eq o4.0 i0))
 !x $12 $13 $5 i0
 ?0 (not (eq o5.0 i0))
@@ -92530,7 +92453,7 @@ H84922258fb0746ec335552259ad4d4111fcdba455c0a5936b98b35f655acce14
 ?0 (not (eq o7.0 i0))
 !w $15 $16 i420
 ?0 (not (eq o8.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $17 $15
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $17 $15
 ?0 (not (eq o9.0 i0))
 !x $17 $13 $5 i0
 ?1 (not (eq o10.0 i1))
@@ -92539,7 +92462,7 @@ H84922258fb0746ec335552259ad4d4111fcdba455c0a5936b98b35f655acce14
 ?0 (not (eq o12.0 i0))
 !w $19 $20 i420
 ?0 (not (eq o13.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $21 $19
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $21 $19
 ?0 (not (eq o14.0 i0))
 !x $21 $13 $5 i0
 ?1 (not (eq o15.0 i1))
@@ -94605,540 +94528,470 @@ NTestLinuxX64MemoryRuntimeV2TaskWorkerMemoryEffectFailsClosed
 ?0 (not (eq o86.0 i0))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $121 $120
 ?1 (eq o87.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $122 $21 $123 $120
-?1 (eq o88.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $124 $21 $125 $120
-?1 (eq o89.0 i0)
-!x $123 $14 $4 i0
-!x $125 $14 $4 i0
-?1 (not (eq o90.0 i-1))
-?1 (not (eq o90.0 i-2))
-?1 (not (eq o90.0 i-3))
-?1 (not (eq o90.0 i70))
-?1 (eq o90.0 o91.0)
-?1 (eq o90.1 o91.1)
+!x $121 $14 $4 i0
+?1 (not (eq o88.0 i-1))
+?1 (not (eq o88.0 i-2))
+?1 (not (eq o88.0 i-3))
+?1 (not (eq o88.0 i70))
 !m $126
 !w $127 $128 i420
 !x $3 $126 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o94.2 $8) $9)))
+?0 (not (not (eq (json_text o91.2 $8) $9)))
 !m $129
 !m $129
 !w $130 $128 i420
 !x $3 $129 $4 i0 $5 $6 $7
-?0 (not (eq o98.0 i0))
+?0 (not (eq o95.0 i0))
 !m $131
 !w $132 $128 i384
-?0 (not (eq o100.0 i0))
+?0 (not (eq o97.0 i0))
 !x $3 $131 $4 i0 $5 $6 $132
-?0 (not (not (eq (json_text o101.2 $8) $9)))
+?0 (not (not (eq (json_text o98.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $133 $132
-?0 (not (eq o102.0 i0))
+?0 (not (eq o99.0 i0))
 !m $134
 !w $135 $136 i420
 !x $3 $134 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o105.2 $8) $9)))
+?0 (not (not (eq (json_text o102.2 $8) $9)))
 !m $137
 !m $137
 !w $138 $136 i420
 !x $3 $137 $4 i0 $5 $6 $7
-?0 (not (eq o109.0 i0))
+?0 (not (eq o106.0 i0))
 !m $139
 !w $140 $136 i420
-?0 (not (eq o111.0 i0))
+?0 (not (eq o108.0 i0))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $141 $140
-?1 (eq o112.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $122 $21 $123 $140
-?1 (eq o113.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $124 $21 $125 $140
-?1 (eq o114.0 i0)
-!x $123 $14 $4 i0
-!x $125 $14 $4 i0
-?1 (not (eq o115.0 i-1))
-?1 (not (eq o115.0 i-2))
-?1 (not (eq o115.0 i-3))
-?1 (not (eq o115.0 i70))
-?1 (eq o115.0 o116.0)
-?1 (eq o115.1 o116.1)
+?1 (eq o109.0 i0)
+!x $141 $14 $4 i0
+?1 (not (eq o110.0 i-1))
+?1 (not (eq o110.0 i-2))
+?1 (not (eq o110.0 i-3))
+?1 (not (eq o110.0 i70))
 !m $142
 !w $143 $144 i420
 !x $3 $142 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o119.2 $8) $9)))
+?0 (not (not (eq (json_text o113.2 $8) $9)))
 !m $145
 !m $145
 !w $146 $144 i420
 !x $3 $145 $4 i0 $5 $6 $7
-?0 (not (eq o123.0 i0))
+?0 (not (eq o117.0 i0))
 !m $147
 !w $148 $144 i384
-?0 (not (eq o125.0 i0))
+?0 (not (eq o119.0 i0))
 !x $3 $147 $4 i0 $5 $6 $148
-?0 (not (not (eq (json_text o126.2 $8) $9)))
+?0 (not (not (eq (json_text o120.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $149 $148
-?0 (not (eq o127.0 i0))
+?0 (not (eq o121.0 i0))
 !m $150
 !w $151 $152 i420
 !x $3 $150 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o130.2 $8) $9)))
+?0 (not (not (eq (json_text o124.2 $8) $9)))
 !m $153
 !m $153
 !w $154 $152 i420
 !x $3 $153 $4 i0 $5 $6 $7
-?0 (not (eq o134.0 i0))
+?0 (not (eq o128.0 i0))
 !m $155
 !w $156 $152 i384
-?0 (not (eq o136.0 i0))
+?0 (not (eq o130.0 i0))
 !x $3 $155 $4 i0 $5 $6 $156
-?0 (not (not (eq (json_text o137.2 $8) $9)))
+?0 (not (not (eq (json_text o131.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $157 $156
-?0 (not (eq o138.0 i0))
+?0 (not (eq o132.0 i0))
 !m $158
 !w $159 $160 i420
 !x $3 $158 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o141.2 $8) $9)))
+?0 (not (not (eq (json_text o135.2 $8) $9)))
 !m $161
 !m $161
 !w $162 $160 i420
 !x $3 $161 $4 i0 $5 $6 $7
-?0 (not (eq o145.0 i0))
+?0 (not (eq o139.0 i0))
 !m $163
 !w $164 $160 i384
-?0 (not (eq o147.0 i0))
+?0 (not (eq o141.0 i0))
 !x $3 $163 $4 i0 $5 $6 $164
-?0 (not (not (eq (json_text o148.2 $8) $9)))
+?0 (not (not (eq (json_text o142.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $165 $164
-?0 (not (eq o149.0 i0))
+?0 (not (eq o143.0 i0))
 !m $166
 !w $167 $168 i420
 !x $3 $166 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o152.2 $8) $9)))
+?0 (not (not (eq (json_text o146.2 $8) $9)))
 !m $169
 !m $169
 !w $170 $168 i420
 !x $3 $169 $4 i0 $5 $6 $7
-?0 (not (eq o156.0 i0))
+?0 (not (eq o150.0 i0))
 !m $171
 !w $172 $168 i384
-?0 (not (eq o158.0 i0))
+?0 (not (eq o152.0 i0))
 !x $3 $171 $4 i0 $5 $6 $172
-?0 (not (not (eq (json_text o159.2 $8) $9)))
+?0 (not (not (eq (json_text o153.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $173 $172
-?0 (not (eq o160.0 i0))
+?0 (not (eq o154.0 i0))
 !m $174
 !w $175 $176 i420
 !x $3 $174 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o163.2 $8) $9)))
+?0 (not (not (eq (json_text o157.2 $8) $9)))
 !m $177
 !m $177
 !w $178 $176 i420
 !x $3 $177 $4 i0 $5 $6 $7
-?0 (not (eq o167.0 i0))
+?0 (not (eq o161.0 i0))
 !m $179
 !w $180 $176 i384
-?0 (not (eq o169.0 i0))
+?0 (not (eq o163.0 i0))
 !x $3 $179 $4 i0 $5 $6 $180
-?0 (not (not (eq (json_text o170.2 $8) $9)))
+?0 (not (not (eq (json_text o164.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $181 $180
-?0 (not (eq o171.0 i0))
+?0 (not (eq o165.0 i0))
 !m $182
 !w $183 $184 i420
 !x $3 $182 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o174.2 $8) $9)))
+?0 (not (not (eq (json_text o168.2 $8) $9)))
 !m $185
 !m $185
 !w $186 $184 i420
 !x $3 $185 $4 i0 $5 $6 $7
-?0 (not (eq o178.0 i0))
+?0 (not (eq o172.0 i0))
 !m $187
 !w $188 $184 i384
-?0 (not (eq o180.0 i0))
+?0 (not (eq o174.0 i0))
 !x $3 $187 $4 i0 $5 $6 $188
-?0 (not (not (eq (json_text o181.2 $8) $9)))
+?0 (not (not (eq (json_text o175.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $189 $188
-?0 (not (eq o182.0 i0))
+?0 (not (eq o176.0 i0))
 !m $190
 !w $191 $192 i420
 !x $3 $190 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o185.2 $8) $9)))
+?0 (not (not (eq (json_text o179.2 $8) $9)))
 !m $193
 !m $193
 !w $194 $192 i420
 !x $3 $193 $4 i0 $5 $6 $7
-?0 (not (eq o189.0 i0))
+?0 (not (eq o183.0 i0))
 !m $195
 !w $196 $192 i384
-?0 (not (eq o191.0 i0))
+?0 (not (eq o185.0 i0))
 !x $3 $195 $4 i0 $5 $6 $196
-?0 (not (not (eq (json_text o192.2 $8) $9)))
+?0 (not (not (eq (json_text o186.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $197 $196
-?0 (not (eq o193.0 i0))
+?0 (not (eq o187.0 i0))
 !m $198
 !w $199 $200 i420
 !x $3 $198 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o196.2 $8) $9)))
+?0 (not (not (eq (json_text o190.2 $8) $9)))
 !m $201
 !m $201
 !w $202 $200 i420
 !x $3 $201 $4 i0 $5 $6 $7
-?0 (not (eq o200.0 i0))
+?0 (not (eq o194.0 i0))
 !m $203
 !w $204 $200 i384
-?0 (not (eq o202.0 i0))
+?0 (not (eq o196.0 i0))
 !x $3 $203 $4 i0 $5 $6 $204
-?0 (not (not (eq (json_text o203.2 $8) $9)))
+?0 (not (not (eq (json_text o197.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $205 $204
-?0 (not (eq o204.0 i0))
+?0 (not (eq o198.0 i0))
 !m $206
 !w $207 $208 i420
 !x $3 $206 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o207.2 $8) $9)))
+?0 (not (not (eq (json_text o201.2 $8) $9)))
 !m $209
 !m $209
 !w $210 $208 i420
 !x $3 $209 $4 i0 $5 $6 $7
-?0 (not (eq o211.0 i0))
+?0 (not (eq o205.0 i0))
 !m $211
 !w $212 $208 i420
-?0 (not (eq o213.0 i0))
+?0 (not (eq o207.0 i0))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $213 $212
-?1 (eq o214.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $122 $21 $123 $212
-?1 (eq o215.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $124 $21 $125 $212
-?1 (eq o216.0 i0)
-!x $123 $14 $4 i0
-!x $125 $14 $4 i0
-?1 (not (eq o217.0 i-1))
-?1 (not (eq o217.0 i-2))
-?1 (not (eq o217.0 i-3))
-?1 (not (eq o217.0 i70))
-?1 (eq o217.0 o218.0)
-?1 (eq o217.1 o218.1)
+?1 (eq o208.0 i0)
+!x $213 $14 $4 i0
+?1 (not (eq o209.0 i-1))
+?1 (not (eq o209.0 i-2))
+?1 (not (eq o209.0 i-3))
+?1 (not (eq o209.0 i70))
 !m $214
 !w $215 $216 i420
 !x $3 $214 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o221.2 $8) $9)))
+?0 (not (not (eq (json_text o212.2 $8) $9)))
 !m $217
 !m $217
 !w $218 $216 i420
 !x $3 $217 $4 i0 $5 $6 $7
-?0 (not (eq o225.0 i0))
+?0 (not (eq o216.0 i0))
 !m $219
 !w $220 $216 i384
-?0 (not (eq o227.0 i0))
+?0 (not (eq o218.0 i0))
 !x $3 $219 $4 i0 $5 $6 $220
-?0 (not (not (eq (json_text o228.2 $8) $9)))
+?0 (not (not (eq (json_text o219.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $221 $220
-?0 (not (eq o229.0 i0))
+?0 (not (eq o220.0 i0))
 !m $222
 !w $223 $224 i420
 !x $3 $222 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o232.2 $8) $9)))
+?0 (not (not (eq (json_text o223.2 $8) $9)))
 !m $225
 !m $225
 !w $226 $224 i420
 !x $3 $225 $4 i0 $5 $6 $7
-?0 (not (eq o236.0 i0))
+?0 (not (eq o227.0 i0))
 !m $227
 !w $228 $224 i384
-?0 (not (eq o238.0 i0))
+?0 (not (eq o229.0 i0))
 !x $3 $227 $4 i0 $5 $6 $228
-?0 (not (not (eq (json_text o239.2 $8) $9)))
+?0 (not (not (eq (json_text o230.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $229 $228
-?0 (not (eq o240.0 i0))
+?0 (not (eq o231.0 i0))
 !m $230
 !w $231 $232 i420
 !x $3 $230 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o243.2 $8) $9)))
+?0 (not (not (eq (json_text o234.2 $8) $9)))
 !m $233
 !m $233
 !w $234 $232 i420
 !x $3 $233 $4 i0 $5 $6 $7
-?0 (not (eq o247.0 i0))
+?0 (not (eq o238.0 i0))
 !m $235
 !w $236 $232 i420
-?0 (not (eq o249.0 i0))
+?0 (not (eq o240.0 i0))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $237 $236
-?1 (eq o250.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $122 $21 $123 $236
-?1 (eq o251.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $124 $21 $125 $236
-?1 (eq o252.0 i0)
-!x $123 $14 $4 i0
-!x $125 $14 $4 i0
-?1 (not (eq o253.0 i-1))
-?1 (not (eq o253.0 i-2))
-?1 (not (eq o253.0 i-3))
-?1 (not (eq o253.0 i70))
-?1 (eq o253.0 o254.0)
-?1 (eq o253.1 o254.1)
+?1 (eq o241.0 i0)
+!x $237 $14 $4 i0
+?1 (not (eq o242.0 i-1))
+?1 (not (eq o242.0 i-2))
+?1 (not (eq o242.0 i-3))
+?1 (not (eq o242.0 i70))
 !m $238
 !w $239 $240 i420
 !x $3 $238 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o257.2 $8) $9)))
+?0 (not (not (eq (json_text o245.2 $8) $9)))
 !m $241
 !m $241
 !w $242 $240 i420
 !x $3 $241 $4 i0 $5 $6 $7
-?0 (not (eq o261.0 i0))
+?0 (not (eq o249.0 i0))
 !m $243
 !w $244 $240 i420
-?0 (not (eq o263.0 i0))
+?0 (not (eq o251.0 i0))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $245 $244
-?1 (eq o264.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $122 $21 $123 $244
-?1 (eq o265.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $124 $21 $125 $244
-?1 (eq o266.0 i0)
-!x $123 $14 $4 i0
-!x $125 $14 $4 i0
-?1 (not (eq o267.0 i-1))
-?1 (not (eq o267.0 i-2))
-?1 (not (eq o267.0 i-3))
-?1 (not (eq o267.0 i70))
-?1 (eq o267.0 o268.0)
-?1 (eq o267.1 o268.1)
+?1 (eq o252.0 i0)
+!x $245 $14 $4 i0
+?1 (not (eq o253.0 i-1))
+?1 (not (eq o253.0 i-2))
+?1 (not (eq o253.0 i-3))
+?1 (not (eq o253.0 i70))
 !m $246
 !w $247 $248 i420
 !x $3 $246 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o271.2 $8) $9)))
+?0 (not (not (eq (json_text o256.2 $8) $9)))
 !m $249
 !m $249
 !w $250 $248 i420
 !x $3 $249 $4 i0 $5 $6 $7
-?0 (not (eq o275.0 i0))
+?0 (not (eq o260.0 i0))
 !m $251
 !w $252 $248 i420
-?0 (not (eq o277.0 i0))
+?0 (not (eq o262.0 i0))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $253 $252
-?1 (eq o278.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $122 $21 $123 $252
-?1 (eq o279.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $124 $21 $125 $252
-?1 (eq o280.0 i0)
-!x $123 $14 $4 i0
-!x $125 $14 $4 i0
-?1 (not (eq o281.0 i-1))
-?1 (not (eq o281.0 i-2))
-?1 (not (eq o281.0 i-3))
-?1 (not (eq o281.0 i70))
-?1 (eq o281.0 o282.0)
-?1 (eq o281.1 o282.1)
+?1 (eq o263.0 i0)
+!x $253 $14 $4 i0
+?1 (not (eq o264.0 i-1))
+?1 (not (eq o264.0 i-2))
+?1 (not (eq o264.0 i-3))
+?1 (not (eq o264.0 i70))
 !m $254
 !w $255 $256 i420
 !x $3 $254 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o285.2 $8) $9)))
+?0 (not (not (eq (json_text o267.2 $8) $9)))
 !m $257
 !m $257
 !w $258 $256 i420
 !x $3 $257 $4 i0 $5 $6 $7
-?0 (not (eq o289.0 i0))
+?0 (not (eq o271.0 i0))
 !m $259
 !w $260 $256 i420
-?0 (not (eq o291.0 i0))
+?0 (not (eq o273.0 i0))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $261 $260
-?1 (eq o292.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $122 $21 $123 $260
-?1 (eq o293.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $124 $21 $125 $260
-?1 (eq o294.0 i0)
-!x $123 $14 $4 i0
-!x $125 $14 $4 i0
-?1 (not (eq o295.0 i-1))
-?1 (not (eq o295.0 i-2))
-?1 (not (eq o295.0 i-3))
-?1 (not (eq o295.0 i70))
-?1 (eq o295.0 o296.0)
-?1 (eq o295.1 o296.1)
+?1 (eq o274.0 i0)
+!x $261 $14 $4 i0
+?1 (not (eq o275.0 i-1))
+?1 (not (eq o275.0 i-2))
+?1 (not (eq o275.0 i-3))
+?1 (not (eq o275.0 i70))
 !m $262
 !w $263 $264 i420
 !x $3 $262 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o299.2 $8) $9)))
+?0 (not (not (eq (json_text o278.2 $8) $9)))
 !m $265
 !m $265
 !w $266 $264 i420
 !x $3 $265 $4 i0 $5 $6 $7
-?0 (not (eq o303.0 i0))
+?0 (not (eq o282.0 i0))
 !m $267
 !w $268 $264 i420
-?0 (not (eq o305.0 i0))
+?0 (not (eq o284.0 i0))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $269 $268
-?1 (eq o306.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $122 $21 $123 $268
-?1 (eq o307.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $124 $21 $125 $268
-?1 (eq o308.0 i0)
-!x $123 $14 $4 i0
-!x $125 $14 $4 i0
-?1 (not (eq o309.0 i-1))
-?1 (not (eq o309.0 i-2))
-?1 (not (eq o309.0 i-3))
-?1 (not (eq o309.0 i70))
-?1 (eq o309.0 o310.0)
-?1 (eq o309.1 o310.1)
+?1 (eq o285.0 i0)
+!x $269 $14 $4 i0
+?1 (not (eq o286.0 i-1))
+?1 (not (eq o286.0 i-2))
+?1 (not (eq o286.0 i-3))
+?1 (not (eq o286.0 i70))
 !m $270
 !w $271 $272 i420
 !x $3 $270 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o313.2 $8) $9)))
+?0 (not (not (eq (json_text o289.2 $8) $9)))
 !m $273
 !m $273
 !w $274 $272 i420
 !x $3 $273 $4 i0 $5 $6 $7
-?0 (not (eq o317.0 i0))
+?0 (not (eq o293.0 i0))
 !m $275
 !w $276 $272 i384
-?0 (not (eq o319.0 i0))
+?0 (not (eq o295.0 i0))
 !x $3 $275 $4 i0 $5 $6 $276
-?0 (not (not (eq (json_text o320.2 $8) $9)))
+?0 (not (not (eq (json_text o296.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $277 $276
-?0 (not (eq o321.0 i0))
+?0 (not (eq o297.0 i0))
 !m $278
 !w $279 $280 i420
 !x $3 $278 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o324.2 $8) $9)))
+?0 (not (not (eq (json_text o300.2 $8) $9)))
 !m $281
 !m $281
 !w $282 $280 i420
 !x $3 $281 $4 i0 $5 $6 $7
-?0 (not (eq o328.0 i0))
+?0 (not (eq o304.0 i0))
 !m $283
 !w $284 $280 i384
-?0 (not (eq o330.0 i0))
+?0 (not (eq o306.0 i0))
 !x $3 $283 $4 i0 $5 $6 $284
-?0 (not (not (eq (json_text o331.2 $8) $9)))
+?0 (not (not (eq (json_text o307.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $285 $284
-?0 (not (eq o332.0 i0))
+?0 (not (eq o308.0 i0))
 !m $286
 !w $287 $288 i420
 !x $3 $286 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o335.2 $8) $9)))
+?0 (not (not (eq (json_text o311.2 $8) $9)))
 !m $289
 !m $289
 !w $290 $288 i420
 !x $3 $289 $4 i0 $5 $6 $7
-?0 (not (eq o339.0 i0))
+?0 (not (eq o315.0 i0))
 !m $291
 !w $292 $288 i420
-?0 (not (eq o341.0 i0))
+?0 (not (eq o317.0 i0))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $293 $292
-?1 (eq o342.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $122 $21 $123 $292
-?1 (eq o343.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $124 $21 $125 $292
-?1 (eq o344.0 i0)
-!x $123 $14 $4 i0
-!x $125 $14 $4 i0
-?1 (not (eq o345.0 i-1))
-?1 (not (eq o345.0 i-2))
-?1 (not (eq o345.0 i-3))
-?1 (not (eq o345.0 i70))
-?1 (eq o345.0 o346.0)
-?1 (eq o345.1 o346.1)
+?1 (eq o318.0 i0)
+!x $293 $14 $4 i0
+?1 (not (eq o319.0 i-1))
+?1 (not (eq o319.0 i-2))
+?1 (not (eq o319.0 i-3))
+?1 (not (eq o319.0 i70))
 !m $294
 !w $295 $296 i420
 !x $3 $294 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o349.2 $8) $9)))
+?0 (not (not (eq (json_text o322.2 $8) $9)))
 !m $297
 !m $297
 !w $298 $296 i420
 !x $3 $297 $4 i0 $5 $6 $7
-?0 (not (eq o353.0 i0))
+?0 (not (eq o326.0 i0))
 !m $299
 !w $300 $296 i384
-?0 (not (eq o355.0 i0))
+?0 (not (eq o328.0 i0))
 !x $3 $299 $4 i0 $5 $6 $300
-?0 (not (not (eq (json_text o356.2 $8) $9)))
+?0 (not (not (eq (json_text o329.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $301 $300
-?0 (not (eq o357.0 i0))
+?0 (not (eq o330.0 i0))
 !m $302
 !w $303 $304 i420
 !x $3 $302 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o360.2 $8) $9)))
+?0 (not (not (eq (json_text o333.2 $8) $9)))
 !m $305
 !m $305
 !w $306 $304 i420
 !x $3 $305 $4 i0 $5 $6 $7
-?0 (not (eq o364.0 i0))
+?0 (not (eq o337.0 i0))
 !m $307
 !w $308 $304 i384
-?0 (not (eq o366.0 i0))
+?0 (not (eq o339.0 i0))
 !x $3 $307 $4 i0 $5 $6 $308
-?0 (not (not (eq (json_text o367.2 $8) $9)))
+?0 (not (not (eq (json_text o340.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $309 $308
-?0 (not (eq o368.0 i0))
+?0 (not (eq o341.0 i0))
 !m $310
 !w $311 $312 i420
 !x $3 $310 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o371.2 $8) $9)))
+?0 (not (not (eq (json_text o344.2 $8) $9)))
 !m $313
 !m $313
 !w $314 $312 i420
 !x $3 $313 $4 i0 $5 $6 $7
-?0 (not (eq o375.0 i0))
+?0 (not (eq o348.0 i0))
 !m $315
 !w $316 $312 i384
-?0 (not (eq o377.0 i0))
+?0 (not (eq o350.0 i0))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $317 $316
-?1 (eq o378.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $122 $21 $123 $316
-?1 (eq o379.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $124 $21 $125 $316
-?1 (eq o380.0 i0)
-!x $123 $14 $4 i0
-!x $125 $14 $4 i0
-?1 (not (eq o381.0 i-1))
-?1 (not (eq o381.0 i-2))
-?1 (not (eq o381.0 i-3))
-?1 (not (eq o381.0 i70))
-?1 (eq o381.0 o382.0)
-?1 (eq o381.1 o382.1)
+?1 (eq o351.0 i0)
+!x $317 $14 $4 i0
+?1 (not (eq o352.0 i-1))
+?1 (not (eq o352.0 i-2))
+?1 (not (eq o352.0 i-3))
+?1 (not (eq o352.0 i70))
 !m $318
 !w $319 $320 i420
 !x $3 $318 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o385.2 $8) $9)))
+?0 (not (not (eq (json_text o355.2 $8) $9)))
 !m $321
 !m $321
 !w $322 $320 i420
 !x $3 $321 $4 i0 $5 $6 $7
-?0 (not (eq o389.0 i0))
+?0 (not (eq o359.0 i0))
 !m $323
 !w $324 $320 i384
-?0 (not (eq o391.0 i0))
+?0 (not (eq o361.0 i0))
 !x $3 $323 $4 i0 $5 $6 $324
-?0 (not (not (eq (json_text o392.2 $8) $9)))
+?0 (not (not (eq (json_text o362.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $325 $324
-?0 (not (eq o393.0 i0))
+?0 (not (eq o363.0 i0))
 !m $326
 !w $327 $328 i420
 !x $3 $326 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o396.2 $8) $9)))
+?0 (not (not (eq (json_text o366.2 $8) $9)))
 !m $329
 !m $329
 !w $330 $328 i420
 !x $3 $329 $4 i0 $5 $6 $7
-?0 (not (eq o400.0 i0))
+?0 (not (eq o370.0 i0))
 !m $331
 !w $332 $328 i384
-?0 (not (eq o402.0 i0))
+?0 (not (eq o372.0 i0))
 !x $3 $331 $4 i0 $5 $6 $332
-?0 (not (not (eq (json_text o403.2 $8) $9)))
+?0 (not (not (eq (json_text o373.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $333 $332
-?0 (not (eq o404.0 i0))
+?0 (not (eq o374.0 i0))
 !m $334
 !w $335 $336 i420
 !x $3 $334 $4 i0 $5 $6 $7
-?0 (not (not (eq (json_text o407.2 $8) $9)))
+?0 (not (not (eq (json_text o377.2 $8) $9)))
 !m $337
 !m $337
 !w $338 $336 i420
 !x $3 $337 $4 i0 $5 $6 $7
-?0 (not (eq o411.0 i0))
+?0 (not (eq o381.0 i0))
 !m $339
 !w $340 $336 i384
-?0 (not (eq o413.0 i0))
+?0 (not (eq o383.0 i0))
 !x $3 $339 $4 i0 $5 $6 $340
-?0 (not (not (eq (json_text o414.2 $8) $9)))
+?0 (not (not (eq (json_text o384.2 $8) $9)))
 !x $3 $14 $4 i0 $15 $6 $16 $17 $64 $19 $20 $21 $341 $340
-?0 (not (eq o415.0 i0))
+?0 (not (eq o385.0 i0))
 ~25
 ~26
 ~27
@@ -96400,7 +96253,7 @@ H4f95a1fab8f4d0f5b6841a0e6105c99e96c139b1c2b8e7367b3d8708b3c1568d
 !m $0
 !w $1 $2 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $1
 ?0 (not (eq o3.0 i0))
 !s $12 i1
 ?0 (not (eq o4.0 i0))
@@ -96420,7 +96273,7 @@ H4f95a1fab8f4d0f5b6841a0e6105c99e96c139b1c2b8e7367b3d8708b3c1568d
 !m $15
 !w $16 $2 i420
 ?0 (not (eq o8.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $17 $11 $18 $16
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $18 $16
 ?0 (not (eq o9.0 i0))
 !s $18 i1
 ?0 (not (eq o10.0 i0))
@@ -96445,7 +96298,7 @@ NTestNativeRawHelpersPreserveWriteOrderAndSignedLoads
 !m $0
 !w $1 $19 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $1
 ?0 (not (eq o3.0 i0))
 !s $12 i1
 ?0 (not (eq o4.0 i0))
@@ -96465,7 +96318,7 @@ NTestNativeRawHelpersPreserveWriteOrderAndSignedLoads
 !m $15
 !w $16 $19 i420
 ?0 (not (eq o8.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $17 $11 $18 $16
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $18 $16
 ?0 (not (eq o9.0 i0))
 !s $18 i1
 ?0 (not (eq o10.0 i0))
@@ -97957,16 +97810,11 @@ H49a929010e9dbbb74a38867298b9f5ae759811c659774c315fecfa20a7fc1563
 ?0 (not (eq o2.0 i0))
 !w $1 $2 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $1
 ?0 (not (eq o4.0 i0))
 !x $12 $13 $5 i0
 ?0 (not (eq o5.0 i0))
 ?0 (not (eq (join o5.1 o5.2)))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $14 $11 $15 $1
-?0 (not (eq o6.0 i0))
-!x $15 $13 $5 i0
-?0 (not (eq o7.0 i0))
-?0 (not (eq (join o7.1 o7.2)))
 NTestNativeCallsKeepArgumentOrderAcrossStackAndRegisterSlots/0
 NTestNativeCallsKeepArgumentOrderAcrossStackAndRegisterSlots/3
 NTestNativeCallsKeepArgumentOrderAcrossStackAndRegisterSlots
@@ -99543,16 +99391,11 @@ Ha0c353d03150c4ee50d15d37e990f9114530531252c3ad029944be48de8b1c52
 ?0 (not (eq o2.0 i0))
 !w $1 $2 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $1
 ?0 (not (eq o4.0 i0))
 !x $12 $13 $5 i0
 ?0 (not (eq o5.0 i0))
 ?0 (not (eq (join o5.1 o5.2)))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $14 $11 $15 $1
-?0 (not (eq o6.0 i0))
-!x $15 $13 $5 i0
-?0 (not (eq o7.0 i0))
-?0 (not (eq (join o7.1 o7.2)))
 NTestNativeLoopLocalsKeepTheCurrentIterationValue/0
 NTestNativeLoopLocalsKeepTheCurrentIterationValue/3
 NTestNativeLoopLocalsKeepTheCurrentIterationValue
@@ -99563,7 +99406,7 @@ NTestNativeLoopLocalsKeepTheCurrentIterationValue
 ?0 (not (eq o2.0 i0))
 !w $16 $17 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $14 $11 $18 $16
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $18 $16
 ?0 (not (eq o4.0 i0))
 !x $18 $13 $5 i0
 ?0 (not (eq o5.0 i0))
@@ -99576,7 +99419,7 @@ NTestNativeLoadWideningPreservesSignedByteCasts
 ?0 (not (eq o2.0 i0))
 !w $19 $20 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $14 $11 $21 $19
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $21 $19
 ?0 (not (eq o4.0 i0))
 !x $21 $13 $5 i0
 ?0 (not (eq o5.0 i0))
@@ -99593,7 +99436,7 @@ WTestNativeArithmeticChainPreservesOldLocalValues
 ?0 (not (eq o2.0 i0))
 !w $22 $23 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $14 $11 $24 $22
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $24 $22
 ?0 (not (eq o4.0 i0))
 !x $24 $13 $5 i0
 ?0 (not (eq o5.0 i0))
@@ -99606,7 +99449,7 @@ NTestNativeColdLoopExitStillReturnsOnTheOriginalCondition
 ?0 (not (eq o2.0 i0))
 !w $25 $26 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $27 $14 $11 $28 $25
+!x $3 $4 $5 i0 $6 $7 $8 $9 $27 $11 $28 $25
 ?0 (not (eq o4.0 i0))
 !x $28 $13 $5 i0
 ?0 (not (eq o5.0 i0))
@@ -99619,7 +99462,7 @@ NTestNativeRecursiveCallsPreserveLoopValues
 ?0 (not (eq o2.0 i0))
 !w $29 $30 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $14 $11 $31 $29
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $31 $29
 ?0 (not (eq o4.0 i0))
 !x $31 $13 $5 i0
 ?0 (not (eq o5.0 i0))
@@ -99709,7 +99552,7 @@ H91e4e0115884832188b340ce06a0ec091346b496de4d69b26bdbd1a9855c4806
 !m $0
 !w $1 $2 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $13 $1
 ?0 (not (eq o3.0 i0))
 !s $13 i1
 ?0 (not (eq o4.0 i0))
@@ -99729,7 +99572,7 @@ H91e4e0115884832188b340ce06a0ec091346b496de4d69b26bdbd1a9855c4806
 !m $16
 !w $17 $2 i420
 ?0 (not (eq o8.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $18 $12 $19 $17
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $19 $17
 ?0 (not (eq o9.0 i0))
 !s $19 i1
 ?0 (not (eq o10.0 i0))
@@ -99815,14 +99658,10 @@ H411f18c9546b9a02d7f7abe2e9bfb24f0920f66bd9a4b574834e093f5ebbf2be
 ?0 (not (eq o2.0 i0))
 !w $1 $2 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $13 $1
 ?0 (not (eq o4.0 i0))
 !x $13 $14 $5 i0
 ?1 (not (eq o5.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $15 $12 $16 $1
-?0 (not (eq o6.0 i0))
-!x $16 $14 $5 i0
-?1 (not (eq o7.0 i0))
 ~0
 NTestScalarRecordReplacementPreservesInitializationOrder/0
 NTestScalarRecordReplacementPreservesInitializationOrder/3
@@ -100082,7 +99921,7 @@ H6246821b906ae5ec7fdc3a80d398962cfc6ebb81cd07aafcb21822df04b80d9c
 ?0 (not (eq o2.0 i0))
 !w $1 $2 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $13 $1
 ?0 (not (eq o4.0 i0))
 !r $14 i0
 ?0 (not (eq o5.0 i0))
@@ -100108,7 +99947,7 @@ NTestStableIndexUsesTypedBoundsProofAndKeepsBackEdgeTrap
 ?0 (not (eq o2.0 i0))
 !w $27 $28 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $29 $27
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $29 $27
 ?0 (not (eq o4.0 i0))
 !r $30 i0
 ?0 (not (eq o5.0 i0))
@@ -100682,10 +100521,6 @@ NTestSurfaceMigrationTetraControlCenterRejectsRemovedMorphV1LinuxX64
 !m $0
 !x $3 $14 $4 i0 $15 $6 $16 $54 $18 $19 $20 $55 $41
 ?1 (eq o2.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $54 $18 $19 $56 $20 $57 $41
-?1 (eq o3.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $54 $18 $19 $58 $20 $59 $41
-?1 (eq o4.0 i0)
 ~11
 NTestSurfaceCounterExampleRejectsWASM32WebWithoutCallABIV3Adapter
 :TestSurfaceTextInputRejectsWASM32WebWithoutCallABIV3Adapter
@@ -100693,10 +100528,6 @@ NTestSurfaceCounterExampleRejectsWASM32WebWithoutCallABIV3Adapter
 !m $0
 !x $3 $14 $4 i0 $15 $6 $16 $54 $18 $19 $20 $60 $43
 ?1 (eq o2.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $54 $18 $19 $56 $20 $57 $43
-?1 (eq o3.0 i0)
-!x $3 $14 $4 i0 $15 $6 $16 $54 $18 $19 $58 $20 $59 $43
-?1 (eq o4.0 i0)
 ~12
 NTestSurfaceTextInputRejectsWASM32WebWithoutCallABIV3Adapter
 :TestTenSlotReturnDoesNotClobberBuiltinRuntimeSchedulerLinuxX64
@@ -108569,7 +108400,7 @@ NTestVectorTypesFormattingIsStable
 ?0 (not (eq o4.0 i0))
 !w $54 $55 i420
 ?0 (not (eq o5.0 i0))
-!x $3 $56 $4 i0 $57 $6 $58 $59 $60 $61 $62 $54
+!x $3 $56 $4 i0 $57 $6 $58 $59 $61 $62 $54
 ?0 (not (eq o6.0 i0))
 !x $62 $63 $4 i0
 ?0 (not (eq o7.0 i42))
@@ -108685,16 +108516,8 @@ ETestWASMPolicyRejectsUnsafeCapabilityMemoryMMIOAndCtxSwitchIR
 ?0 (not (eq o3.0 i0))
 !x $4 $5 $6 i0 $7 $8 $9 $10 $11 $12 $13 $14 $2
 ?1 (eq o4.0 i0)
-!x $4 $5 $6 i0 $7 $8 $9 $10 $11 $12 $15 $13 $16 $2
-?1 (eq o5.0 i0)
-!x $4 $5 $6 i0 $7 $8 $9 $10 $11 $12 $17 $13 $18 $2
-?1 (eq o6.0 i0)
 !x $4 $5 $6 i0 $7 $8 $9 $19 $11 $12 $13 $20 $2
-?1 (eq o7.0 i0)
-!x $4 $5 $6 i0 $7 $8 $9 $19 $11 $12 $15 $13 $16 $2
-?1 (eq o8.0 i0)
-!x $4 $5 $6 i0 $7 $8 $9 $19 $11 $12 $17 $13 $18 $2
-?1 (eq o9.0 i0)
+?1 (eq o5.0 i0)
 ~2
 NTestWASMBuildRejectsMemoryCallBeforeBackendEmission/wasm32-wasi
 NTestWASMBuildRejectsMemoryCallBeforeBackendEmission/wasm32-web
@@ -109141,7 +108964,7 @@ Hef53373deb7fea279b2dd676339b8c7afb18490b913011820d4c0164d2ea6f87
 ?0 (not (eq o2.0 i0))
 !w $1 $2 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $13 $1
 ?0 (not (eq o4.0 i0))
 !r $14 i0
 ?0 (not (eq o5.0 i0))
@@ -109156,7 +108979,7 @@ Hef53373deb7fea279b2dd676339b8c7afb18490b913011820d4c0164d2ea6f87
 ?0 (not (eq o7.0 i0))
 !w $22 $23 i420
 ?0 (not (eq o8.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $24 $22
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $24 $22
 ?0 (not (eq o9.0 i0))
 !r $25 i0
 ?0 (not (eq o10.0 i0))
@@ -109171,7 +108994,7 @@ Hef53373deb7fea279b2dd676339b8c7afb18490b913011820d4c0164d2ea6f87
 ?0 (not (eq o12.0 i0))
 !w $27 $28 i420
 ?0 (not (eq o13.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $29 $27
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $29 $27
 ?0 (not (eq o14.0 i0))
 !r $30 i0
 ?0 (not (eq o15.0 i0))
@@ -109196,7 +109019,7 @@ NTestWhilePrefixPreservesTailAndCheckedLoads
 ?0 (not (eq o2.0 i0))
 !w $1 $32 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $13 $1
 ?0 (not (eq o4.0 i0))
 !r $14 i0
 ?0 (not (eq o5.0 i0))
@@ -109210,7 +109033,7 @@ NTestWhilePrefixPreservesTailAndCheckedLoads
 ?0 (not (eq o7.0 i0))
 !w $22 $33 i420
 ?0 (not (eq o8.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $24 $22
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $24 $22
 ?0 (not (eq o9.0 i0))
 !r $25 i0
 ?0 (not (eq o10.0 i0))
@@ -109224,7 +109047,7 @@ NTestWhilePrefixPreservesTailAndCheckedLoads
 ?0 (not (eq o12.0 i0))
 !w $27 $34 i420
 ?0 (not (eq o13.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $29 $27
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $12 $29 $27
 ?0 (not (eq o14.0 i0))
 !r $30 i0
 ?0 (not (eq o15.0 i0))
@@ -109245,7 +109068,7 @@ NTestRotatedScanKeepsBoundsOnEntryAndBackedge
 ?0 (not (eq o2.0 i0))
 !w $1 $35 i420
 ?0 (not (eq o3.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $12 $13 $1
 ?0 (not (eq o4.0 i0))
 !x $13 $31 $5 i0
 ?0 (not (eq o5.0 i0))
@@ -118370,18 +118193,13 @@ WTestPlannerKeepsLocalActorTaskCallSummariesConservative
 !w $44 $42 i420
 !x $3 $10 $4 i0 $5 $6 $43
 ?1 (eq o7.0 i0)
-!x $3 $10 $4 i0 $45 $6 $46 $47 $48 $43
+!x $3 $10 $4 i0 $45 $6 $47 $48 $43
 ?1 (eq o8.0 i0)
-!x $3 $10 $4 i0 $45 $6 $49 $47 $50 $43
-?1 (eq o9.0 i0)
 !x $48 $51 $4 i0
-!x $50 $51 $4 i0
-?1 (not (eq o10.0 i-1))
-?1 (not (eq o10.0 i-2))
-?1 (not (eq o10.0 i-3))
-?1 (not (eq o10.0 i70))
-?1 (eq o10.0 o11.0)
-?1 (eq o10.1 o11.1)
+?1 (not (eq o9.0 i-1))
+?1 (not (eq o9.0 i-2))
+?1 (not (eq o9.0 i-3))
+?1 (not (eq o9.0 i70))
 ~79
 NTestPlannerRejectsOwnedGlobalEscapeAndClassifiesLocalAggregate
 :TestPlannerClassifiesSyntheticBoundaryEscapeKinds
@@ -166088,18 +165906,13 @@ NTestAsyncNativeLifecycleCorpusV3
 !w $11 $2 i420
 !x $3 $10 $4 i0 $5 $6 $12 $7
 ?1 (eq o7.0 i0)
-!x $3 $10 $4 i0 $62 $6 $12 $63 $64 $65 $7
+!x $3 $10 $4 i0 $62 $6 $12 $64 $65 $7
 ?1 (eq o8.0 i0)
-!x $3 $10 $4 i0 $62 $6 $12 $66 $64 $67 $7
-?1 (eq o9.0 i0)
 !x $65 $68 $4 i0
-!x $67 $68 $4 i0
-?1 (not (eq o10.0 i-1))
-?1 (not (eq o10.0 i-2))
-?1 (not (eq o10.0 i-3))
-?1 (not (eq o10.0 i70))
-?1 (eq o10.0 o11.0)
-?1 (eq o10.1 o11.1)
+?1 (not (eq o9.0 i-1))
+?1 (not (eq o9.0 i-2))
+?1 (not (eq o9.0 i-3))
+?1 (not (eq o9.0 i70))
 ~10
 NTestAsyncNativeLifecycleStillHasNoAdmissionHookV3
 Fcompiler/ir/plir/catch_expr_cfg_test.go

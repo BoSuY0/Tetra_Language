@@ -94,11 +94,7 @@
 +     return 0
 )
 ( run
-$ tetra run -O0 main.t4
-"
-$ tetra run -O2 main.t4
-"
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 "
 )
 = the subject of match, if let, guard let, catch and for

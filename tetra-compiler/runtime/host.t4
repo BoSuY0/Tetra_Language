@@ -34,14 +34,13 @@ var artifact_mode: Int
 var signing_key: Int
 var sandbox_mode: Int
 var sandbox_on: Bool
-var adaptive: Bool
 var watch_requested: Bool
+var development: Bool
 var watch_output: Int
 var watch_channel: Int
 var permission: [1]u8
 var environment: [8226]Int
 var inherited: Int
-var counters_fd: Int
 var capturing: Bool
 var code_model: Int
 var return_thunk: Bool
@@ -108,13 +107,9 @@ var path_size: Int
 var root_scratch: [4096]u8
 var adjacent: Bool
 var used: Int
-var optimization: Int
-var level_set: Bool
 var cpu_tier: Int
 var cpu_set: Bool
 var verified_cpu: Bool
-var profile_path: Int
-var collect_profile: Bool
 var scalar_only: Int
 var debug_info: Int
 var holders: Bool
@@ -242,10 +237,6 @@ uses io:
     let surface = windows || structured() & 16 != 0
     if sandbox_on && surface:
         return fail("TSIR: the native sandbox does not support Surface")
-    if adaptive && (sandbox_on || optimization != 0 || surface):
-        return usage_error(
-            "Todex: --adaptive-opt requires unsandboxed Linux x64 and -O1 without Surface"
-        )
     return 0
 
 pub func linked(bit: Int) -> Bool:
@@ -344,48 +335,16 @@ uses io:
     program_args = argument_end
     return launch(fd)
 
-pub func optimize() -> Bool:
-    return optimization != 1
-
-pub func compact() -> Bool:
-    return optimization == 4 && !debug()
-
 pub func isa() -> Int:
     return cpu_tier
 
 pub func cpu_receipt() -> Bool:
     return verified_cpu && command == 1
 
-pub func profiling() -> Bool:
-    return profile_path != 0 || counters_fd > 0
-
-pub func adapt() -> Bool:
-    return adaptive
-
-pub func counter_file() -> Int:
-    return counters_fd
-
-pub func instrument(fd: Int, train: Bool) -> Int:
-    counters_fd = fd
-    collect_profile = train
-    if !train:
-        optimization = 3
-    return fd
-
 pub func variant() -> Int:
-    // Explicit -O1 must not pick up a previously promoted default image.
-    var result = optimization
-    if level_set && result == 0 && !adaptive:
-        result = 5
     if sandbox_on:
-        result += 8
-    return result + 16 * cpu_tier
-
-pub func profile_name() -> wire.View:
-    return argument_view(profile_path)
-
-pub func training() -> Bool:
-    return collect_profile
+        return 1 + 2 * cpu_tier
+    return 2 * cpu_tier
 
 pub func no_sse() -> Bool:
     return scalar_only != 0 || kernel_model()
@@ -401,18 +360,6 @@ pub func large_model() -> Bool:
 
 pub func thunk() -> Bool:
     return return_thunk
-
-pub func vectorize() -> Bool:
-    return (!level_set || release_passes()) && !debug() && !no_sse() && !compact()
-
-pub func level_two() -> Bool:
-    return release_passes() && !debug()
-
-pub func release_passes() -> Bool:
-    return optimization >= 2
-
-pub func level_three() -> Bool:
-    return optimization == 3 && !debug()
 
 pub func debug() -> Bool:
     return debug_info == 1
@@ -738,7 +685,7 @@ pub func test_option(field: Int) -> Int:
     return case_options[field]
 
 pub func cacheable_test() -> Bool:
-    return testing() && target_id() == 1 && !profiling() && runtime_object == 0 &&
+    return testing() && target_id() == 1 && runtime_object == 0 &&
         external_count == 0 && object_total == 0 && library_total == 0 && script_path == 0 &&
         !system_link() && !saving() && build_manifest_path == 0 && !reports.requested()
 
@@ -1935,17 +1882,6 @@ uses io:
                 custom_libraries = true
             index = next_arg(index)
             continue
-        let generate_arg = setting(index, "--pgo-gen")
-        let use_arg = setting(index, "--pgo-use")
-        if generate_arg != 0 || use_arg != 0:
-            if profiling():
-                return fail("PGO: --pgo-gen and --pgo-use are mutually exclusive")
-            profile_path = generate_arg + use_arg
-            if profile_path >= size || arguments[profile_path] == 0:
-                return fail("PGO: expected a profile path")
-            collect_profile = generate_arg != 0
-            index = next_arg(profile_path)
-            continue
         let tier_arg = setting(index, "--cpu")
         if tier_arg != 0:
             if cpu_set || tier_arg >= size:
@@ -1962,24 +1898,6 @@ uses io:
             else if !argument(tier_arg, "baseline"):
                 return fail("unknown CPU tier; use baseline, native, sse4.1, avx2 or avx512f")
             index = next_arg(tier_arg)
-            continue
-        if starts_with(index, "-O") || argument(index, "--release"):
-            var level: Int = 0
-            if argument(index, "-O0"):
-                level = 1
-            else if argument(index, "-O2") || argument(index, "--release"):
-                level = 2
-            else if argument(index, "-O3"):
-                level = 3
-            else if argument(index, "-Os"):
-                level = 4
-            else if !argument(index, "-O1"):
-                return fail("expected -O0, -O1, -O2, -O3 or -Os")
-            if level_set && level != optimization:
-                return usage_error("conflicting optimization levels")
-            level_set = true
-            optimization = level
-            index = next_arg(index)
             continue
         if argument(index, "-g") || argument(index, "--debug"):
             debug_info = 1
@@ -2175,8 +2093,6 @@ uses io:
             continue
         if argument(index, "--watch"):
             watch_requested = true
-        else if argument(index, "--adaptive-opt"):
-            adaptive = true
         else if setting(index, "--sandbox") != 0:
             index = setting(index, "--sandbox")
             if sandbox_mode != 0:
@@ -2297,13 +2213,11 @@ uses io:
         output[0] = 0u8
     if command == 9 && no_heap != 0:
         return usage_error("run does not support --allocator=none")
-    if all_targets && (build_manifest_path != 0 || cpu_tier != cpu.BASELINE || profiling()):
-        return usage_error("--build-manifest, --cpu or PGO require a single target")
+    if all_targets && (build_manifest_path != 0 || cpu_tier != cpu.BASELINE):
+        return usage_error("--build-manifest and --cpu require a single target")
     if supervising() && topology == 0:
         topology = 1
     if watch_requested:
-        if adaptive:
-            return usage_error("Todex: --watch and --adaptive-opt cannot be combined")
         if output[0] != 0 || debug():
             return usage_error("--watch does not write output or debug files")
         if command != 9 && command != 10 || target_id() != 1 || freestanding != 0:
@@ -2426,8 +2340,8 @@ uses io:
         if target_id() != 1 || representation != 0 || interface_only || all_targets || mesh() ||
            runtime_object != 0 || external_count != 0 || no_stdlib || arena:
             return fail("--memory-holders requires a native Linux x64 executable")
-        if profiling() || reports.enabled(reports.TELEMETRY):
-            return fail("--memory-holders excludes profiles and heap telemetry")
+        if reports.enabled(reports.TELEMETRY):
+            return fail("--memory-holders excludes heap telemetry")
     if reports.requested():
         if interface_only || all_targets || representation != 0 || mesh():
             return fail("build reports require one executable output")
@@ -2438,14 +2352,6 @@ uses io:
         if reports.enabled(reports.TELEMETRY) && (target_id() != 1 || system_link() ||
            runtime_object != 0 || external_count != 0 || no_stdlib || arena):
             return fail("runtime heap telemetry requires a native Linux x64 executable")
-    if profiling():
-        if command != 1 && command != 6 || target_id() != 1 || representation != 0 ||
-           interface_only ||
-           system_link() || no_stdlib || external_count != 0 || runtime_object != 0 ||
-           all_targets || debug() || mesh():
-            return fail("PGO: requires an internal Linux x64 executable without external objects")
-        if optimization != 2 && optimization != 3:
-            return fail("PGO: requires -O2 or -O3")
     if cpu_tier != cpu.BASELINE:
         if target_id() != 1 || representation != 0 || interface_only || system_link() ||
            no_sse() || all_targets:
@@ -2540,8 +2446,8 @@ uses io:
         return usage_error("--trust-signer requires a signed Todex")
     if signer_pin != 0 && next_arg(signer_pin) - signer_pin != 65:
         return fail("expected a SHA-256 signer fingerprint")
-    if (sandbox_mode > 1 || adaptive) && command != 10:
-        return usage_error("--sandbox and --adaptive-opt require run with a signed Todex")
+    if sandbox_mode > 1 && command != 10:
+        return usage_error("--sandbox requires run with a signed Todex")
     if command == 10 && target_id() != 1:
         return usage_error("Todex: run requires the host target; use materialize to cross-build")
     if command == 10 && (allocator_flag || fixed_address || no_stdlib || scalar_only != 0 ||
@@ -3461,6 +3367,15 @@ uses io:
 
 pub func watching() -> Bool:
     return watch_requested
+
+// Build for the development loop of a Surface program.
+pub func develop() -> Int:
+    development = true
+    return 0
+
+// The author of the program looks at it: its Surface inspector is there.
+pub func inspected() -> Bool:
+    return development || watch_requested || debug()
 
 pub func stage_watch(fd: Int, channel: Int) -> Int:
     watch_output = fd

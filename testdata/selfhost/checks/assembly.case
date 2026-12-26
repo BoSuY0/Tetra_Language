@@ -1,25 +1,20 @@
 # Register constraints of inline assembly and global assembly, executed like by the seed. No
 # assembler, linker or program is chosen through PATH.
-( product LEVEL
-$ {seed} build -I @/. {LEVEL} -o reference main.t4
+( product
+$ {seed} build -I @/. -o reference main.t4
 $ reference
-$ tetra build {LEVEL} -o first main.t4
+$ tetra build -o first main.t4
 $ first
-$ tetra build {LEVEL} -o second main.t4
+$ tetra build -o second main.t4
 m first second
 )
-( narrow LEVEL
-$ tetra build --target=linux-x86 {LEVEL} -o narrow main.t4
+( narrow
+$ tetra build --target=linux-x86 -o narrow main.t4
 $ narrow
 )
-( wide
-. product -O0
-. product -O3
-)
 ( both
-. wide
-. narrow -O0
-. narrow -O3
+. product
+. narrow
 )
 = one operand of each direction
 : main.t4
@@ -50,7 +45,7 @@ $ narrow
 +         asm("mov {2}, {0}; imul {2}, {1}", in("r10", 21u64), in("r12", 2u64),
 +             out("rbx", total), options(nomem, nostack))
 +     return (total as Int) - 42
-. wide
+. product
 = operands of three widths
 : main.t4
 + func main() -> Int:
@@ -111,7 +106,7 @@ $ narrow
 +     if matched != 3u64 || result != 0x1122334400000009u64:
 +         return 2
 +     return 0
-. wide
+. product
 = refused statements
 ( refused REASON
 $ tetra build main.t4 -o rejected

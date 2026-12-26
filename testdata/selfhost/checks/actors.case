@@ -7,16 +7,16 @@ $ tetra run -I @/. {FLAGS} @/{SOURCE}
 . ran {STATUS} examples/actors/{NAME}.tetra --deterministic-clock
 )
 = threads, workers and mailboxes
-. ran 0 testdata/selfhost/threads.t4 -O1
-. ran 0 testdata/selfhost/actor_state.t4 -O3
+. ran 0 testdata/selfhost/threads.t4
+. ran 0 testdata/selfhost/actor_state.t4
 . ran 0 testdata/selfhost/actors.t4 --actor-limit 3 --deterministic-clock
 : small.sh
 + # Thirty-two mebibytes of addresses are enough.
 + ulimit -v 32768
 + exec ./program
 % TARGET linux-x64 linux-x86
-$ tetra build -O3 --target {TARGET} --memory-runtime-v2 --actor-limit 4 \
-  --actor-mailbox-depth 1 @/testdata/selfhost/actor_mail.t4 -o program
+$ tetra build --target {TARGET} --memory-runtime-v2 --actor-limit 4 --actor-mailbox-depth 1 \
+  @/testdata/selfhost/actor_mail.t4 -o program
 $ /usr/bin/bash small.sh
 %
 = a deadline limits the caller and no other actor
@@ -50,9 +50,7 @@ $ /usr/bin/bash small.sh
 +     if core.recv() != 6 || core.sender() != peer:
 +         return 4
 +     return core.actor_wait(peer).reason
-% LEVEL -O0 -O3
-$ tetra run -I @/. {LEVEL} --actor-workers=2 late.t4
-%
+$ tetra run -I @/. --actor-workers=2 late.t4
 # The logical clock stands still while an actor is ready, whatever the actors do.
 : ready.t4
 + func task() -> Int
@@ -72,7 +70,7 @@ $ tetra run -I @/. {LEVEL} --actor-workers=2 late.t4
 +         return 1
 +     return core.actor_wait(peer).reason
 % TARGET linux-x64 linux-x86
-$ tetra run -O3 --deterministic-clock --target={TARGET} ready.t4
+$ tetra run --deterministic-clock --target={TARGET} ready.t4
 %
 # With the real clock the same program waits for the events.
 ~ ready.t4|core.recv_until(core.deadline_ms(1))|core.recv_msg()
@@ -81,9 +79,9 @@ $ tetra run -O3 --deterministic-clock --target={TARGET} ready.t4
 ~ ready.t4|return core.actor_wait(peer).reason|let _reason = core.actor_wait(peer).reason\n    \
   return core.actor_status_raw(peer).status_code - 7
 % WORKERS 1 2 4
-$ tetra run -O3 --actor-workers={WORKERS} ready.t4
+$ tetra run --actor-workers={WORKERS} ready.t4
 %
-$ tetra run -O3 --target=linux-x86 ready.t4
+$ tetra run --target=linux-x86 ready.t4
 = canceling a group does not wake an actor that ends
 # The worker stops its peer, or the peer has returned and waits for its last future. Then the
 # worker cancels the group of both. The exit reason of the peer must stay.
@@ -108,7 +106,7 @@ $ tetra run -O3 --target=linux-x86 ready.t4
 +     return core.recv()
 ( ends
 % FLAGS --deterministic-clock --actor-workers=1 --actor-workers=2 --target=linux-x86
-$ tetra run -O3 {FLAGS} ends.t4
+$ tetra run {FLAGS} ends.t4
 ? 23
 %
 )
@@ -123,10 +121,10 @@ $ tetra run -O3 {FLAGS} ends.t4
 ~ ends.t4|    if core.actor_stop(other, 23) != 0:\n        return 1\n|
 . ends
 = futures and groups
-. ran 0 testdata/selfhost/futures.t4 -O1
+. ran 0 testdata/selfhost/futures.t4
 . ran 0 testdata/selfhost/futures.t4 --actor-limit 1
 . ran 0 testdata/selfhost/task_groups.t4 --actor-limit 2 --deterministic-clock
-. ran 0 testdata/selfhost/local_message.t4 -O1
+. ran 0 testdata/selfhost/local_message.t4
 % NAME task_payload_v1 task_scope typed_actor_v1 typed_send_v1
 $ tetra test -I @/. @/lib/core/actors/{NAME}.tetra
 ^ ^PASS 
@@ -152,19 +150,19 @@ $ tetra test -I @/. @/lib/core/actors/{NAME}.tetra
 . actor 1 tasks/task_group_cancel_smoke
 = services of the backend and of the compiler
 ( service NAME FLAGS
-. ran 0 examples/services/microservices/{NAME}.tetra -O3 {FLAGS}
+. ran 0 examples/services/microservices/{NAME}.tetra {FLAGS}
 )
 % NAME net/backend_net_epoll_lifecycle net/backend_net_port_bounds_guard \
   misc/backend_memory_io_buffer misc/backend_slice_capability_window
-. service backend/{NAME}_service -O3
+. service backend/{NAME}_service
 %
 % NAME compiler/generics/generic_typed_error compiler/optionals/generic_optional_router \
   memory/slices/memory_slice_optional memory/islands/core/island_cache_pool
-. service {NAME}_service -O3
+. service {NAME}_service
 %
 % NAME protocol_extension interface_jobs island_generic async_throw_generic_resource \
   callable callable_return throwing_callable
-. service compiler_{NAME}_pack/app/main -O3
+. service compiler_{NAME}_pack/app/main
 %
 = services with tasks
 % NAME actor/state/actor_state_status_service actor/typed/actor_typed_struct_payload_service \

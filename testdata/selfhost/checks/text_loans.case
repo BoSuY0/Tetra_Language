@@ -32,19 +32,11 @@
 +     return n[0] != 65 || z.len + y.len != 40
 )
 ( run
-$ tetra run -O0 main.t4
-"
-$ tetra run -O2 main.t4
-"
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 "
 )
 ( ends STATUS
-$ tetra run -O0 main.t4
-? {STATUS}
-$ tetra run -O2 main.t4
-? {STATUS}
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 ? {STATUS}
 )
 ( refuse TEXT

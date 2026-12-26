@@ -7,7 +7,7 @@ run the suite with Python 3.9 or later, Clang, and Rust:
 python3 benchmarks/native/run.py --json .cache/native-throughput.json
 ```
 
-The runner builds Tetra with `-O3`, C with `clang -O2` and `clang -O3`, and Rust with
+The runner builds Tetra with `tetra build`, C with `clang -O2` and `clang -O3`, and Rust with
 `rustc -O`. Each language runs the same algorithms on the same inputs.
 The runner chooses one work count per case and measures at least two seconds
 of user plus system CPU time per sample. It reports the median of three
@@ -23,13 +23,12 @@ For a Linux x64 comparison with an unmodified `tetra build`, Clang C++20 and Zig
 python3 benchmarks/native/run.py matrix --matrix-peers --json .cache/matrix-peers.json
 ```
 
-`tetra-default` uses no optimization, allocator or CPU options. The usual `tetra` row uses
-`-O3 --cpu=baseline`. The extra peers use `clang++ -O3` and `zig build-exe -O ReleaseFast
--mcpu=baseline`. Set `CXX` or `ZIG` to select the compiler. They implement only
-this matrix case. All builds use the same seed, three 96 × 96 arrays, work count and checksum.
-The runner rotates execution order, checks every digest and removes the temporary compiler caches.
-Results include the chosen toolchains' normal link and runtime costs. They apply to this case
-and machine only.
+`tetra-default` uses no allocator or CPU options. The usual `tetra` row uses `--cpu=baseline`. The
+extra peers use `clang++ -O3` and `zig build-exe -O ReleaseFast -mcpu=baseline`. Set `CXX` or `ZIG`
+to select the compiler. They implement only this matrix case. All builds use the same seed, three
+96 × 96 arrays, work count and checksum. The runner rotates execution order, checks every digest
+and removes the temporary compiler caches. Results include the chosen toolchains' normal link and
+runtime costs. They apply to this case and machine only.
 
 Local matrix run: Linux 7.3.0-4-cachyos, Core i9-14900HX, Tetra v1.0.0, Clang 23.1.4,
 Rust 1.97.1, Zig 0.13.0. Medians of three samples per build, 20,039 rounds each,
@@ -37,8 +36,7 @@ checksum `0499a9eb19fd29eb`. The runner calibrates the rounds for each run.
 
 | Build | Peak RSS (KiB) | CPU seconds |
 | --- | ---: | ---: |
-| Tetra default | 872 | 33.758 |
-| Tetra -O3 | 800 | 2.743 |
+| Tetra | 800 | 2.743 |
 | C -O2 | 2,004 | 2.591 |
 | C -O3 | 2,004 | 2.417 |
 | C++ -O3 | 3,988 | 2.404 |

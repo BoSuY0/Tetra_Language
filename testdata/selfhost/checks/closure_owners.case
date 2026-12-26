@@ -20,19 +20,11 @@
 +         return data.len + x + i
 )
 ( run
-$ tetra run -O0 main.t4
-"
-$ tetra run -O2 main.t4
-"
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 "
 )
 ( gives STATUS
-$ tetra run -O0 main.t4
-? {STATUS}
-$ tetra run -O2 main.t4
-? {STATUS}
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 ? {STATUS}
 )
 ( refuse TEXT
@@ -296,11 +288,7 @@ $ tetra check main.t4
 +         bad += use(i, same<Row>(row(i)), row(i + 1))
 +     print("done\n")
 +     return bad
-$ tetra run -O0 main.t4
-" done\n
-$ tetra run -O2 main.t4
-" done\n
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 " done\n
 # Records, lists, results, captured variables and arms own their closures. The programs count
 # the pages of the process and print the name of each story that keeps a closure or loses one.

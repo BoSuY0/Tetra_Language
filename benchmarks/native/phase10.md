@@ -7,7 +7,7 @@ and JSON. The CPU gate remains open for sort and SipHash.
 ## Native matrix
 
 The 2026-12-10 run used Linux x64 on an Intel Core i9-14900HX, Tetra `v1.0.0`,
-Clang `23.1.4`, and Rust `1.97.1`. It compared Tetra `-O3 --cpu=native` with
+Clang `23.1.4`, and Rust `1.97.1`. It compared Tetra `--cpu=native` with
 Clang `-O2` and `-O3` and Rust `-O`.
 
 ```sh
@@ -63,7 +63,7 @@ longer tracks that fixture. Two opt-in real WebGPU tests were skipped.
 
 ## Fixed-core follow-up
 
-Native `-O3` now replaces signed division by a positive power of two with
+The compiler now replaces signed division by a positive power of two with
 shifts and a bias. The bias preserves rounding toward zero. In paired sort
 samples on the same core and with the same input, median CPU time fell from
 3.024 to 2.956 seconds. Throughput rose 2.3% over the preceding Tetra build.
@@ -75,7 +75,7 @@ using 80,000 repeats on the same core, median CPU time fell from 3.873 to
 3.673 seconds. Throughput rose 5.4% over the preceding Tetra build. All six
 samples produced the same digest.
 
-Native `-O3` can separate the initial iterations of a counted loop from its
+The compiler can separate the initial iterations of a counted loop from its
 tail. A guard checks the initial index and excludes signed overflow. The
 compiler retains the original loop for the tail and when the guard fails.
 If the initial path exposes a small constant bound in a nested scalar loop,
@@ -112,7 +112,7 @@ the compared constants differ by exactly one bit. In three paired JSON
 samples with 96,000 repeats, median CPU time fell from 4.064 to 3.774
 seconds. Throughput rose 7.7% over the preceding Tetra build.
 
-Native `-O3` can also put a scan loop's test at the end of the body. The
+The compiler can also put a scan loop's test at the end of the body. The
 initial test stays. Checked reads keep their bounds checks on both paths.
 A collection scan that continues with the same state checks the new index
 before loading the next element. It branches straight to the body if the
@@ -159,7 +159,7 @@ Median HTTP p99 latency was 67.2 µs for Tetra and 41.3 µs for Rust.
 
 ## Bounded collection updates and tail recursion
 
-Native `-O3` can run several consecutive collection updates after it
+The compiler can run several consecutive collection updates after it
 checks the accumulator and the remaining length. Each update still
 tests its term. The original path handles the end of the collection
 and values outside the fast path's range.
@@ -209,7 +209,7 @@ Median HTTP p99 latency was 28.0 µs for Tetra and 20.5 µs for Rust.
 
 ## Literal loop states
 
-Native `-O3` can specialize paths in a loop that assigns only integer
+The compiler can specialize paths in a loop that assigns only integer
 literals to a private local. The compiler folds tests when it knows the
 state on entry to a block. It keeps the original test if it does not know
 the state. It writes the state back when code outside the loop needs it.
@@ -250,7 +250,7 @@ input. All 25 focused reference packages and all 70 Linux x64 smoke tests passed
 
 ## Repeated loop guards
 
-Native `-O3` can rotate a loop when its last branch repeats the scalar
+The compiler can rotate a loop when its last branch repeats the scalar
 entry test. If that branch is false and no cleanup follows, control goes
 directly to the exit. Tests cover entry, the latch, `continue`, and cleanup.
 

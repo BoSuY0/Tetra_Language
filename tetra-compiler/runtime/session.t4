@@ -236,9 +236,7 @@ func eligible() -> Int:
             pos = host.next_arg(next)
             continue
         else if host.starts_with(pos, "-"):
-            if !host.argument(pos, "--incremental-profile") && !host.argument(pos, "-O0") &&
-               !host.argument(pos, "-O1") && !host.argument(pos, "-O2") &&
-               !host.argument(pos, "-O3") && !host.argument(pos, "-Os"):
+            if !host.argument(pos, "--incremental-profile"):
                 return 0
         else:
             let name = host.argument_view(pos)

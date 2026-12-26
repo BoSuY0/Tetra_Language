@@ -13,7 +13,7 @@ mkdir -m 700 "$work/run"
 # Compile a standalone source file against the compiler-owned Surface Host.
 cp "$tests/present_wayland_hosted.tetra" "$work/present_wayland_hosted.tetra"
 cd "$root"
-./tetra build -O2 --target linux-x64 --allocator=global -o "$work/probe" \
+./tetra build --target linux-x64 --allocator=global -o "$work/probe" \
     "$work/present_wayland_hosted.tetra"
 
 export XDG_RUNTIME_DIR="$work/run" XDG_SESSION_TYPE=x11 TMPDIR="$work"

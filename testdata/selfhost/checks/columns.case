@@ -43,19 +43,16 @@
 +     return 0
 )
 . base
-$ tetra build -O3 rows.t4 -o run1
+$ tetra build rows.t4 -o run1
 $ run1
 i run1 \xf3\x0f\x7f\x84\xbe
+# A debugger reads the rows as the source declares them.
 . base
-$ tetra build -O0 rows.t4 -o run2
+$ tetra build -g rows.t4 -o run2
 $ run2
 q run2 \xf3\x0f\x7f\x84\xbe
 . base
-$ tetra build -O1 rows.t4 -o run3
-$ run3
-q run3 \xf3\x0f\x7f\x84\xbe
-. base
-$ tetra build -O3 --no-sse rows.t4 -o run4
+$ tetra build --no-sse rows.t4 -o run4
 $ run4
 q run4 \xf3\x0f\x7f\x84\xbe
 = a column widens with its range
@@ -65,7 +62,7 @@ q run4 \xf3\x0f\x7f\x84\xbe
 + writable() { set -- $(readelf -lW $1 | grep 'LOAD.* RW '); echo $(($6)); }
 + echo $(($(writable $1) - $(writable run1)))
 . base
-$ tetra build -O3 rows.t4 -o run1
+$ tetra build rows.t4 -o run1
 . base
 ~ rows.t4|samples[0] = samples[1]|samples[0] = samples[1]\n    \
   samples[0] = Sample(x: 8, delta: 127, bias: 65024, stamp: 1u64)
@@ -73,7 +70,7 @@ $ tetra build -O3 rows.t4 -o run1
   var d = -128\n        if i == 0:\n            d = 127\n        \
   if row.x != (previous + 7) * 19 + d + 65024:
 ~ rows.t4|-128 \x7c\x7c |d \x7c\x7c\x20
-$ tetra build -O3 rows.t4 -o run5
+$ tetra build rows.t4 -o run5
 $ run5
 i run5 \xf3\x0f\x7f\x84\xbe
 $ /usr/bin/bash growth.sh run5
@@ -85,7 +82,7 @@ $ /usr/bin/bash growth.sh run5
   var d = -128\n        if i == 0:\n            d = 128\n        \
   if row.x != (previous + 7) * 19 + d + 65024:
 ~ rows.t4|-128 \x7c\x7c |d \x7c\x7c\x20
-$ tetra build -O3 rows.t4 -o run6
+$ tetra build rows.t4 -o run6
 $ run6
 i run6 \xf3\x0f\x7f\x84\xbe
 $ /usr/bin/bash growth.sh run6
@@ -97,7 +94,7 @@ $ /usr/bin/bash growth.sh run6
   var d = -128\n        if i == 0:\n            d = -129\n        \
   if row.x != (previous + 7) * 19 + d + 65024:
 ~ rows.t4|-128 \x7c\x7c |d \x7c\x7c\x20
-$ tetra build -O3 rows.t4 -o run7
+$ tetra build rows.t4 -o run7
 $ run7
 i run7 \xf3\x0f\x7f\x84\xbe
 $ /usr/bin/bash growth.sh run7
@@ -109,7 +106,7 @@ $ /usr/bin/bash growth.sh run7
   var d = -128\n        if i == 0:\n            d = 32768\n        \
   if row.x != (previous + 7) * 19 + d + 65024:
 ~ rows.t4|-128 \x7c\x7c |d \x7c\x7c\x20
-$ tetra build -O3 rows.t4 -o run8
+$ tetra build rows.t4 -o run8
 $ run8
 i run8 \xf3\x0f\x7f\x84\xbe
 $ /usr/bin/bash growth.sh run8
@@ -121,7 +118,7 @@ $ /usr/bin/bash growth.sh run8
   var d = -128\n        if i == 0:\n            d = 65000\n        \
   if row.x != (previous + 7) * 19 + d + 65024:
 ~ rows.t4|-128 \x7c\x7c |d \x7c\x7c\x20
-$ tetra build -O3 rows.t4 -o run9
+$ tetra build rows.t4 -o run9
 $ run9
 i run9 \xf3\x0f\x7f\x84\xbe
 $ /usr/bin/bash growth.sh run9
@@ -131,36 +128,36 @@ $ /usr/bin/bash growth.sh run9
 ~ rows.t4|row.x = row.x * 19 + row.delta + row.bias|\
   row.x = row.x * 19 + row.delta + row.bias\n        row.bias = row.x ^ row.bias
 ~ rows.t4|65024 \x7c\x7c |(row.x ^ 65024) \x7c\x7c\x20
-$ tetra build -O3 rows.t4 -o run10
+$ tetra build rows.t4 -o run10
 $ run10
 i run10 \xf3\x0f\x7f\x84\xbe
 . base
 ~ rows.t4|row.x = row.x * 19 + row.delta + row.bias|\
   row.x = row.x * 19 + row.delta + row.bias\n        row.bias = row.x ^ row.bias
 ~ rows.t4|65024 \x7c\x7c |(row.x ^ 65024) \x7c\x7c\x20
-$ tetra build -O3 --no-sse rows.t4 -o run11
+$ tetra build --no-sse rows.t4 -o run11
 $ run11
 q run11 \xf3\x0f\x7f\x84\xbe
 . base
 ~ rows.t4|struct Sample:|repr(C) struct Sample:
-$ tetra build -O3 rows.t4 -o run12
+$ tetra build rows.t4 -o run12
 $ run12
 q run12 \xf3\x0f\x7f\x84\xbe
 . base
 ~ rows.t4|samples[0] = samples[1]\n    for i in 0..<samples.len:|samples[0] = samples[1]\n    \
   for i in 1..<samples.len:
 ~ rows.t4|previous = 1|if row.x != 8:\n                return 3\n            continue
-$ tetra build -O3 rows.t4 -o run13
+$ tetra build rows.t4 -o run13
 $ run13
 q run13 \xf3\x0f\x7f\x84\xbe
 . base
 ~ rows.t4|+ row.bias|+ row.bias + 0 / row.x
-$ tetra build -O3 rows.t4 -o run14
+$ tetra build rows.t4 -o run14
 $ run14
 q run14 \xf3\x0f\x7f\x84\xbe
 . base
 ~ rows.t4|samples[i] = row|samples[i] = row\n        if row.bias != 65024:\n            return
-$ tetra build -O3 rows.t4 -o run15
+$ tetra build rows.t4 -o run15
 $ run15
 q run15 \xf3\x0f\x7f\x84\xbe
 = starts, tails, repeated writes and signed products
@@ -200,36 +197,36 @@ q run15 \xf3\x0f\x7f\x84\xbe
 +     return 0
 )
 . base2
-$ tetra build -O3 rows.t4 -o run16
+$ tetra build rows.t4 -o run16
 $ run16
 q run16 \xf3\x0f\x7f\x84\xbe
 . base2
 ~ rows.t4| [1| [3
-$ tetra build -O3 rows.t4 -o run17
+$ tetra build rows.t4 -o run17
 $ run17
 q run17 \xf3\x0f\x7f\x84\xbe
 . base2
 ~ rows.t4| [1| [4
-$ tetra build -O3 rows.t4 -o run18
+$ tetra build rows.t4 -o run18
 $ run18
 i run18 \xf3\x0f\x7f\x84\xbe
 . base2
 ~ rows.t4| [1| [5
-$ tetra build -O3 rows.t4 -o run19
+$ tetra build rows.t4 -o run19
 $ run19
 i run19 \xf3\x0f\x7f\x84\xbe
 . base2
 ~ rows.t4| [1| [17
-$ tetra build -O3 rows.t4 -o run20
+$ tetra build rows.t4 -o run20
 $ run20
 i run20 \xf3\x0f\x7f\x84\xbe
 . base2
 ~ rows.t4| [1| [64
-$ tetra build -O3 rows.t4 -o run21
+$ tetra build rows.t4 -o run21
 $ run21
 i run21 \xf3\x0f\x7f\x84\xbe
 . base2
 ~ rows.t4| [1| [67
-$ tetra build -O3 rows.t4 -o run22
+$ tetra build rows.t4 -o run22
 $ run22
 i run22 \xf3\x0f\x7f\x84\xbe

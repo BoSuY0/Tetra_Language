@@ -79,11 +79,7 @@
 +     return 0
 )
 ( run
-$ tetra run -O0 main.t4
-"
-$ tetra run -O2 main.t4
-"
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 "
 )
 = results of recursion, function values, mixed text and two definitions
@@ -625,11 +621,7 @@ $ tetra run -O3 main.t4
 +         a[1] = 1
 +         total += a[1] as Int + b[2] as Int
 +     return total - 100000
-$ tetra build -O0 -o {dir}/scratch main.t4
-$ /usr/bin/prlimit --as=67108864 {dir}/scratch
-$ tetra build -O2 -o {dir}/scratch main.t4
-$ /usr/bin/prlimit --as=67108864 {dir}/scratch
-$ tetra build -O3 -o {dir}/scratch main.t4
+$ tetra build -o {dir}/scratch main.t4
 $ /usr/bin/prlimit --as=67108864 {dir}/scratch
 = two owners of one value inside a function
 . common
@@ -776,11 +768,7 @@ $ /usr/bin/prlimit --as=67108864 {dir}/scratch
 +         if round(i) != 0:
 +             bad = 1
 +     return bad
-$ tetra build -O0 -o {dir}/mail main.t4
-$ /usr/bin/prlimit --as=268435456 {dir}/mail
-$ tetra build -O2 -o {dir}/mail main.t4
-$ /usr/bin/prlimit --as=268435456 {dir}/mail
-$ tetra build -O3 -o {dir}/mail main.t4
+$ tetra build -o {dir}/mail main.t4
 $ /usr/bin/prlimit --as=268435456 {dir}/mail
 = a record with a window ends with all of its parts
 : main.t4
@@ -876,9 +864,5 @@ $ /usr/bin/prlimit --as=268435456 {dir}/mail
 +         if perhaps(i) != 0 || named(4 * i + 1) != 32756:
 +             return 1
 +     return 0
-$ tetra build -O0 -o {dir}/pair main.t4
-$ /usr/bin/prlimit --as=268435456 {dir}/pair
-$ tetra build -O2 -o {dir}/pair main.t4
-$ /usr/bin/prlimit --as=268435456 {dir}/pair
-$ tetra build -O3 -o {dir}/pair main.t4
+$ tetra build -o {dir}/pair main.t4
 $ /usr/bin/prlimit --as=268435456 {dir}/pair

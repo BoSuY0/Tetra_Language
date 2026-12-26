@@ -1,5 +1,4 @@
-# Compare wraparound, joins and loops with an independent integer oracle. Every product runs,
-# including the ordinary path without optimization.
+# Compare wraparound, joins and loops with an independent integer oracle. Every product runs.
 = wrapped sums, products and signed division of both widths
 ( base
 : scalar.t4
@@ -37,15 +36,11 @@
 +     return update(-1165426463, -32827)
 )
 . base
-$ tetra build -O0 scalar.t4 -o app1
-$ app1
-"
-. base
-$ tetra build -O3 scalar.t4 -o app2
+$ tetra build scalar.t4 -o app2
 $ app2
 "
 . base
-$ tetra build -O3 --no-sse scalar.t4 -o app3
+$ tetra build --no-sse scalar.t4 -o app3
 $ app3
 "
 m app2 app3
@@ -85,15 +80,11 @@ m app2 app3
 +     return update(3129540833u32, 4294934469u32)
 )
 . base2
-$ tetra build -O0 scalar.t4 -o app4
-$ app4
-"
-. base2
-$ tetra build -O3 scalar.t4 -o app5
+$ tetra build scalar.t4 -o app5
 $ app5
 "
 . base2
-$ tetra build -O3 --no-sse scalar.t4 -o app6
+$ tetra build --no-sse scalar.t4 -o app6
 $ app6
 "
 m app5 app6
@@ -133,15 +124,11 @@ m app5 app6
 +     return update(-5083996903374623i64, 8685479236170907589i64)
 )
 . base3
-$ tetra build -O0 scalar.t4 -o app7
-$ app7
-"
-. base3
-$ tetra build -O3 scalar.t4 -o app8
+$ tetra build scalar.t4 -o app8
 $ app8
 "
 . base3
-$ tetra build -O3 --no-sse scalar.t4 -o app9
+$ tetra build --no-sse scalar.t4 -o app9
 $ app9
 "
 m app8 app9
@@ -181,15 +168,11 @@ m app8 app9
 +     return update(18441660076806176993u64, 8685479236170907589u64)
 )
 . base4
-$ tetra build -O0 scalar.t4 -o app10
-$ app10
-"
-. base4
-$ tetra build -O3 scalar.t4 -o app11
+$ tetra build scalar.t4 -o app11
 $ app11
 "
 . base4
-$ tetra build -O3 --no-sse scalar.t4 -o app12
+$ tetra build --no-sse scalar.t4 -o app12
 $ app12
 "
 m app11 app12
@@ -247,17 +230,17 @@ m app11 app12
 +     return 0
 )
 . base5
-$ tetra build -O3 scalar.t4 -o app13
+$ tetra build scalar.t4 -o app13
 $ app13
 "
 . base5
-$ tetra build -O3 --allocator=global scalar.t4 -o app14
+$ tetra build --allocator=global scalar.t4 -o app14
 $ app14
 "
 . base5
 ~ scalar.t4|exchange(xs, 1000001, 2, 5)\n    if xs[0] != 3500014:|exchange(xs, 11, 2, 5)\n    \
   if xs[0] != 49:
-$ tetra build -O0 scalar.t4 -o app15
+$ tetra build scalar.t4 -o app15
 $ app15
 "
 = a batch parser at every position, sign and exit
@@ -589,11 +572,11 @@ $ app15
 +     return 0
 )
 . base6
-$ tetra build -O0 scalar.t4 -o app16
+$ tetra build scalar.t4 -o app16
 $ app16
 "
 . base6
-$ tetra build -O3 scalar.t4 -o app17
+$ tetra build scalar.t4 -o app17
 $ app17
 "
 # The accumulator updates stay a guarded group: imul r, r, 6 with a REX prefix.
@@ -640,86 +623,58 @@ z 3 < {steps}
 +     return 0
 )
 . base7
-$ tetra build -O0 scalar.t4 -o app18
-$ app18
-"
-. base7
-~ scalar.t4|0, 4, 0|-1, 4, -9
-$ tetra build -O0 scalar.t4 -o app19
-$ app19
-? 70
-"
-. base7
-~ scalar.t4|4, 0|5, -9
-$ tetra build -O0 scalar.t4 -o app20
-$ app20
-? 70
-"
-. base7
-~ scalar.t4|0) !|2100000000) !
-$ tetra build -O0 scalar.t4 -o app21
-$ app21
-? 70
-"
-. base7
-~ scalar.t4|0, 4, 0) !|4, 4, -2100000000) !
-$ tetra build -O0 scalar.t4 -o app22
-$ app22
-? 70
-"
-. base7
-$ tetra build -O3 scalar.t4 -o app23
+$ tetra build scalar.t4 -o app23
 $ app23
 "
 . base7
 ~ scalar.t4|0, 4, 0|-1, 4, -9
-$ tetra build -O3 scalar.t4 -o app24
+$ tetra build scalar.t4 -o app24
 $ app24
 ? 70
 "
 . base7
 ~ scalar.t4|4, 0|5, -9
-$ tetra build -O3 scalar.t4 -o app25
+$ tetra build scalar.t4 -o app25
 $ app25
 ? 70
 "
 . base7
 ~ scalar.t4|0) !|2100000000) !
-$ tetra build -O3 scalar.t4 -o app26
+$ tetra build scalar.t4 -o app26
 $ app26
 ? 70
 "
 . base7
 ~ scalar.t4|0, 4, 0) !|4, 4, -2100000000) !
-$ tetra build -O3 scalar.t4 -o app27
+$ tetra build scalar.t4 -o app27
 $ app27
 ? 70
 "
 . base7
-$ tetra build -O3 --allocator=arena scalar.t4 -o app28
+$ tetra build --allocator=arena scalar.t4 -o app28
 $ app28
 "
 . base7
 ~ scalar.t4|0, 4, 0|-1, 4, -9
-$ tetra build -O3 --allocator=arena scalar.t4 -o app29
+$ tetra build --allocator=arena scalar.t4 -o app29
 $ app29
 ? 70
 "
 . base7
 ~ scalar.t4|4, 0|5, -9
-$ tetra build -O3 --allocator=arena scalar.t4 -o app30
+$ tetra build --allocator=arena scalar.t4 -o app30
 $ app30
 ? 70
 "
 . base7
 ~ scalar.t4|0) !|2100000000) !
-$ tetra build -O3 --allocator=arena scalar.t4 -o app31
+$ tetra build --allocator=arena scalar.t4 -o app31
 $ app31
 ? 70
 "
 . base7
 ~ scalar.t4|0, 4, 0) !|4, 4, -2100000000) !
-$ tetra build -O3 --allocator=arena scalar.t4 -o app32
+$ tetra build --allocator=arena scalar.t4 -o app32
 $ app32
 ? 70
 "
@@ -745,16 +700,12 @@ $ app32
 +     return 0
 )
 . base8
-$ tetra build -O0 scalar.t4 -o app33
-$ app33
-"
-. base8
-$ tetra build -O3 scalar.t4 -o app34
+$ tetra build scalar.t4 -o app34
 $ app34
 "
 . base8
 ~ scalar.t4|module scalar\n|module scalar\n\n@inline(never)
-$ tetra build -O3 scalar.t4 -o app35
+$ tetra build scalar.t4 -o app35
 $ app35
 "
 . base8
@@ -762,15 +713,7 @@ $ app35
 ~ scalar.t4|-1951545799|2343421497u32
 ~ scalar.t4|-20878669|4274088627u32
 ~ scalar.t4|!= 0|!= 3087851359u32
-$ tetra build -O0 scalar.t4 -o app36
-$ app36
-"
-. base8
-~ scalar.t4|func fold(x: i32) -> i32:|func fold(x: u32) -> u32:
-~ scalar.t4|-1951545799|2343421497u32
-~ scalar.t4|-20878669|4274088627u32
-~ scalar.t4|!= 0|!= 3087851359u32
-$ tetra build -O3 scalar.t4 -o app37
+$ tetra build scalar.t4 -o app37
 $ app37
 "
 . base8
@@ -778,7 +721,7 @@ $ app37
 ~ scalar.t4|-1951545799|2343421497u32
 ~ scalar.t4|-20878669|4274088627u32
 ~ scalar.t4|!= 0|!= 3087851359u32
-$ tetra build -O3 scalar.t4 -o app38
+$ tetra build scalar.t4 -o app38
 $ app38
 "
 . base8
@@ -786,15 +729,7 @@ $ app38
 ~ scalar.t4|-1951545799|1636868526258898489i64
 ~ scalar.t4|20878669|3281637876416025933i64
 ~ scalar.t4|!= 0|!= 8424615321627258363i64
-$ tetra build -O0 scalar.t4 -o app39
-$ app39
-"
-. base8
-~ scalar.t4|i32) -> i32|i64) -> i64
-~ scalar.t4|-1951545799|1636868526258898489i64
-~ scalar.t4|20878669|3281637876416025933i64
-~ scalar.t4|!= 0|!= 8424615321627258363i64
-$ tetra build -O3 scalar.t4 -o app40
+$ tetra build scalar.t4 -o app40
 $ app40
 "
 . base8
@@ -802,7 +737,7 @@ $ app40
 ~ scalar.t4|-1951545799|1636868526258898489i64
 ~ scalar.t4|20878669|3281637876416025933i64
 ~ scalar.t4|!= 0|!= 8424615321627258363i64
-$ tetra build -O3 scalar.t4 -o app41
+$ tetra build scalar.t4 -o app41
 $ app41
 "
 . base8
@@ -810,15 +745,7 @@ $ app41
 ~ scalar.t4|-1951545799|1636868526258898489u64
 ~ scalar.t4|-20878669|15165106197293525683u64
 ~ scalar.t4|!= 0|!= 13242126511418851291u64
-$ tetra build -O0 scalar.t4 -o app42
-$ app42
-"
-. base8
-~ scalar.t4|i32) -> i32|u64) -> u64
-~ scalar.t4|-1951545799|1636868526258898489u64
-~ scalar.t4|-20878669|15165106197293525683u64
-~ scalar.t4|!= 0|!= 13242126511418851291u64
-$ tetra build -O3 scalar.t4 -o app43
+$ tetra build scalar.t4 -o app43
 $ app43
 "
 . base8
@@ -826,7 +753,7 @@ $ app43
 ~ scalar.t4|-1951545799|1636868526258898489u64
 ~ scalar.t4|-20878669|15165106197293525683u64
 ~ scalar.t4|!= 0|!= 13242126511418851291u64
-$ tetra build -O3 scalar.t4 -o app44
+$ tetra build scalar.t4 -o app44
 $ app44
 "
 = equal exchanges, saved elements and wrapped limits
@@ -874,50 +801,34 @@ $ app44
 +     return 0
 )
 . base9
-$ tetra build -O0 scalar.t4 -o app45
-$ app45
-"
-. base9
-~ scalar.t4|5) !=|6) !=
-$ tetra build -O0 scalar.t4 -o app46
-$ app46
-? 70
-"
-. base9
-~ scalar.t4|3) !=|8) !=
-$ tetra build -O0 scalar.t4 -o app47
-$ app47
-? 70
-"
-. base9
-$ tetra build -O3 scalar.t4 -o app48
+$ tetra build scalar.t4 -o app48
 $ app48
 "
 . base9
 ~ scalar.t4|5) !=|6) !=
-$ tetra build -O3 scalar.t4 -o app49
+$ tetra build scalar.t4 -o app49
 $ app49
 ? 70
 "
 . base9
 ~ scalar.t4|3) !=|8) !=
-$ tetra build -O3 scalar.t4 -o app50
+$ tetra build scalar.t4 -o app50
 $ app50
 ? 70
 "
 . base9
-$ tetra build -O3 --allocator=arena scalar.t4 -o app51
+$ tetra build --allocator=arena scalar.t4 -o app51
 $ app51
 "
 . base9
 ~ scalar.t4|5) !=|6) !=
-$ tetra build -O3 --allocator=arena scalar.t4 -o app52
+$ tetra build --allocator=arena scalar.t4 -o app52
 $ app52
 ? 70
 "
 . base9
 ~ scalar.t4|3) !=|8) !=
-$ tetra build -O3 --allocator=arena scalar.t4 -o app53
+$ tetra build --allocator=arena scalar.t4 -o app53
 $ app53
 ? 70
 "
@@ -958,11 +869,7 @@ $ app53
 +     return 0
 )
 . base10
-$ tetra build -O0 scalar.t4 -o app54
-$ app54
-"
-. base10
-$ tetra build -O3 scalar.t4 -o app55
+$ tetra build scalar.t4 -o app55
 $ app55
 "
 ( base11
@@ -1002,10 +909,10 @@ $ app55
 +     return 0
 )
 . base11
-$ tetra build -O0 scalar.t4 -o app56
+$ tetra build scalar.t4 -o app56
 $ app56
 "
 . base11
-$ tetra build -O3 scalar.t4 -o app57
+$ tetra build scalar.t4 -o app57
 $ app57
 "

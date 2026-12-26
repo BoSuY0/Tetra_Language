@@ -4,7 +4,7 @@
 + N1 enforce
 + N2 enforce
 + N3 enforce
-$ tetra build -O2 -I @/. -I @/tetra-compiler -o repo/probe @/testdata/selfhost/verify_probe.t4
+$ tetra build -I @/. -I @/tetra-compiler -o repo/probe @/testdata/selfhost/verify_probe.t4
 )
 % v "{verify} {dir}/store {dir}/repo"
 = an intact test passes and every damaged one is refused with its reason

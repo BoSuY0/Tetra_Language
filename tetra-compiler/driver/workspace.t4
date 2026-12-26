@@ -3,6 +3,7 @@
 module driver.workspace
 
 import driver.artifacts as artifacts
+import driver.command_flags as command_line
 import driver.flags as flags
 import driver.members as members
 import driver.output as output
@@ -132,13 +133,10 @@ uses io:
             if host.next_arg(i) == value:
                 forward(value)
             i = value
-        else if execute && (host.argument(i, "-O0") || host.argument(i, "-O1") ||
-           host.argument(i, "-O2") || host.argument(i, "-O3") || host.argument(i, "-Os") ||
-           host.argument(i, "--release") || host.argument(i, "--islands-debug") ||
-           host.argument(i, "-g")):
+        else if execute && (host.argument(i, "--islands-debug") || host.argument(i, "-g")):
             forward(i)
         else if wire.view_byte(flag, 0) == 45:
-            return output.invalid("unknown workspace option")
+            return command_line.unknown(flag)
         else if named && member == 0:
             member = str.intern(flag)
         else if !named && start == 0:

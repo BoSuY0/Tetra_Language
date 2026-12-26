@@ -12,7 +12,7 @@ import runtime.stream as stream
 
 var compiler: Int
 var candidate: Bool
-var optimized: Bool
+var guarded: Bool
 var cross: Bool
 var heap: Bool
 var profile: Bool
@@ -35,8 +35,8 @@ uses io, link:
     t.arg(cmd, "build")
     t.arg(cmd, "-I")
     t.arg(cmd, ".")
-    if optimized:
-        t.arg(cmd, "-O2")
+    if guarded:
+        t.arg(cmd, "--islands-debug")
     if heap:
         t.arg(cmd, "--memory-runtime-v2")
     if cross:
@@ -155,12 +155,12 @@ uses io, link:
     pair(30, "path=unchanged")
     t.write("lib0.t4", edit)
     pair(31, "miss=source")
-    optimized = true
+    guarded = true
     pair(31, "miss=context")
     t.write("lib0.t4", initial)
     pair(30, "miss=source")
     t.write("lib0.t4", edit)
-    optimized = false
+    guarded = false
     pair(31, "miss=context")
     cross = true
     profile = true

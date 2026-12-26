@@ -24,7 +24,7 @@ var buf: w.Buffer
 var fences: [4]u64
 var timeout: [2]i64
 
-func compile(system: Bool, opt: Int, workers: Int) -> Int
+func compile(system: Bool, workers: Int) -> Int
 uses io, link:
     var name = "native"
     if system:
@@ -33,8 +33,6 @@ uses io, link:
     bin.raw(name)
     bin.raw("-")
     bin.number(workers)
-    bin.raw("-O")
-    bin.number(opt)
     let exe = paths.join(t.root(), str.capture(at))
     var cmd = t.command(t.cc())
     t.arg(cmd, "build")
@@ -48,7 +46,6 @@ uses io, link:
         t.arg(cmd, "--linker")
         t.arg(cmd, "cc")
         t.require(proc.env(cmd, "PATH", "/usr/bin") == 0, "cannot select cc")
-    t.path(cmd, str.join(str.literal("-O"), "", t.numeric(opt)))
     t.path(cmd, str.join(str.literal("--actor-workers="), "", t.numeric(workers)))
     t.arg(cmd, "-o")
     t.path(cmd, exe)
@@ -59,7 +56,6 @@ uses io, link:
         t.occurrences(elf, "\x00SSL_read\x00") > 0 &&
         t.occurrences(elf, "\x00SSL_write\x00") > 0, "TLS imports absent")
     t.log(name, workers)
-    t.log("optimization", opt)
     return exe
 
 func exchange(ctx: borrow tls.Context, child: borrow proc.Child, fd: Int, system: Bool,
@@ -105,9 +101,9 @@ uses io, link:
     let last = line(child)
     return resumed == 3 && (last == 1 || last == 2) || last == 3 && (resumed == 1 || resumed == 2)
 
-func exercise(ctx: borrow tls.Context, system: Bool, opt: Int, workers: Int) -> Int
+func exercise(ctx: borrow tls.Context, system: Bool, workers: Int) -> Int
 uses io, link:
-    let exe = compile(system, opt, workers)
+    let exe = compile(system, workers)
     let server = os.pair(false)
     let client = os.other()
     defer:
@@ -148,9 +144,8 @@ uses io, link:
         t.require(linux.syscall1(87u64, key.ptr as u64) == 0i64, "cannot retire test key")
     t.require(tls.disable_tickets(ctx), "cannot disable post-handshake tickets")
     for i in 0..<2:
-        for j in 0..<2:
-            for workers in 1..<3:
-                exercise(ctx, i == 1, 3 * j, workers)
-    print("PASS eight TLS exchanges: native and cc, O0/O3, one/two workers\n")
+        for workers in 1..<3:
+            exercise(ctx, i == 1, workers)
+    print("PASS four TLS exchanges: native and cc, one/two workers\n")
     negatives()
     return reactor()

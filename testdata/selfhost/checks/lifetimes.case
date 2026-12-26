@@ -91,8 +91,7 @@
 +     if rebuild() != 42:
 +         return 2
 +     return 0
-$ tetra run -O0 main.t4
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 = refused uses of moved and borrowed storage
 ( base2
 : main.t4
@@ -145,7 +144,7 @@ $ tetra check main.t4
 ? 1
 ! {TEXT}
 x rejected
-$ tetra build -O3 -o rejected main.t4
+$ tetra build -o rejected main.t4
 ? 1
 ! {TEXT}
 x rejected
@@ -487,7 +486,7 @@ _ TETRA2101
 ( refuse3 TEXT
 _ {TEXT}
 x rejected
-$ tetra build -O3 -o rejected main.t4
+$ tetra build -o rejected main.t4
 ? 1
 _ {TEXT}
 x rejected
@@ -584,7 +583,7 @@ _ TETRA2102
 +             return 1
 +         i += 1
 +     return 0
-$ tetra build --target=wasm32-web -O3 main.t4 -o rebinding.wasm
+$ tetra build --target=wasm32-web main.t4 -o rebinding.wasm
 $ {page} @/testdata/selfhost/web_probe.html "module rebinding.wasm" \
   "call tetra_main"
 " tetra_main = 0\n
@@ -840,20 +839,15 @@ $ tetra check main.t4
 +     return value - 100
 )
 . base4
-$ tetra run -O0 main.t4
-$ tetra build -O0 --target=wasm32-web -o callbacks.wasm main.t4
-$ {page} @/testdata/selfhost/web_probe.html "module callbacks.wasm" \
-  "call tetra_main"
-" tetra_main = 0\n
-$ tetra run -O3 main.t4
-$ tetra build -O3 --target=wasm32-web -o callbacks.wasm main.t4
+$ tetra run main.t4
+$ tetra build --target=wasm32-web -o callbacks.wasm main.t4
 $ {page} @/testdata/selfhost/web_probe.html "module callbacks.wasm" \
   "call tetra_main"
 " tetra_main = 0\n
 # The environment of the callback has a place in the data of the module.
 = a stored callback survives the first call
 . base4
-$ tetra build -O3 --target=wasm32-web -o callbacks.wasm @/testdata/selfhost/callable_globals.t4
+$ tetra build --target=wasm32-web -o callbacks.wasm @/testdata/selfhost/callable_globals.t4
 $ {page} @/testdata/selfhost/web_probe.html "module callbacks.wasm" heap "call tetra_main" \
   heap "call tetra_main" heap
 " heap 0\ntetra_main = 0\nheap 0\ntetra_main = 0\nheap 0\n

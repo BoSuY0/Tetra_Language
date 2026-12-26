@@ -23,7 +23,7 @@
 +         return 2
 +     drop(snapshot)
 +     return s.close(alias)
-$ tetra run -O3 -I @/. -I @/packages/tetra-surface main.t4
+$ tetra run -I @/. -I @/packages/tetra-surface main.t4
 "
 : main.t4
 + func main() -> Int
@@ -34,7 +34,7 @@ $ tetra run -O3 -I @/. -I @/packages/tetra-surface main.t4
 +     if handle < 3 || first != 0 || second == 0:
 +         return 1
 +     return 0
-$ tetra run -O3 -I @/. -I @/packages/tetra-surface main.t4
+$ tetra run -I @/. -I @/packages/tetra-surface main.t4
 = refused uses of a closed surface on Linux and in Wasm
 : main.t4
 + module main

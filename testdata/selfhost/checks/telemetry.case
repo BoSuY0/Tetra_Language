@@ -19,8 +19,8 @@
 + ] | map(strings)[]
 )
 ( build FILE ARGS
-$ tetra build -O3 -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir {dir} \
-  -o {FILE} {ARGS}
+$ tetra build -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir {dir} -o {FILE} \
+  {ARGS}
 x {FILE}.heap.json
 )
 ( run FILE STATUS
@@ -46,7 +46,7 @@ $ /usr/bin/jq -c "{FACT}" {FILE}.heap.json
 )
 = a program without a heap and reports that exist
 . tools
-$ tetra build -O3 -I @/. -o plain @/testdata/selfhost/frame_storage.t4
+$ tetra build -I @/. -o plain @/testdata/selfhost/frame_storage.t4
 $ plain
 x plain.heap.json
 q plain tetra.runtime.heap_telemetry
@@ -255,7 +255,7 @@ o many.t4
 . empty expired_scope
 = refused requests
 ( refused REASON ARGS
-$ tetra build -O3 -o refused {ARGS} @/testdata/selfhost/frame_storage.t4
+$ tetra build -o refused {ARGS} @/testdata/selfhost/frame_storage.t4
 ? any
 _ {REASON}
 x refused

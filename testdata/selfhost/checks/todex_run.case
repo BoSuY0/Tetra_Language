@@ -1,5 +1,5 @@
-# Signed bundles on their own: identity, trust, sandbox, cache and adaptive optimization. All
-# identities and cache entries belong to two private homes.
+# Signed bundles on their own: identity, trust, sandbox and cache. All identities and cache
+# entries belong to two private homes.
 ( source
 : series.t4
 + module series
@@ -59,11 +59,6 @@ c pin|signer=
 . refused 1 permission\scard(.|\n)*untrusted\sTodex\ssigner run other.tdx
 . refused 1 foreign\ssigner\srequires \
   run other.tdx --trust-signer=sha256:{pin} --sandbox=off
-. refused 2 unsandboxed run other.tdx --trust-signer=sha256:{pin} --adaptive-opt
-& XDG_CACHE_HOME={dir}/local
-$ {seed} run other.tdx --trust-signer=sha256:{pin} --adaptive-opt
-? 2
-! unsandboxed
 . refused 7 allow:\sio\s\(write\sto\sstdout\) run other.tdx --trust-signer=sha256:{pin}
 " one run
 . refused 1 does\snot\smatch run --trust-signer {pin} first.tdx
@@ -104,34 +99,12 @@ $ /usr/bin/truncate -s 64 local/tetra/materialized/{hash}/tetra-linux-x64-0.nati
 + printf "\\x$(printf %02x $((old ^ 1)))" | dd of="$1" bs=1 seek=$at conv=notrunc status=none
 $ /usr/bin/bash flip.sh local/tetra/materialized/{hash}/tetra-linux-x64-0.native
 . damaged
-. runs adaptive\slaunch\s\(-O1\)(.|\n)*published\s-O3\sPGO --adaptive-opt
-. runs cache\shit\s\(-O3\sPGO\)
-. runs cache\shit\s\(-O3\sPGO\) --adaptive-opt
-. runs cache\smiss -O1
-. runs cache\shit\n -O1
-. runs cache\shit\n --sandbox=on
-% COMPILER tetra {seed}
-& XDG_CACHE_HOME={dir}/local
-$ {COMPILER} run --adaptive-opt -O3 first.tdx
-? 2
-! -O1
-%
+. runs cache\shit
+. runs cache\shit --sandbox=on
 : kept
 + a file that a link in the cache names
 p kept.first kept
-l local/tetra/materialized/{hash}/tetra-linux-x64-2.native kept
-. refused 1 invalid\scache\sfile run first.tdx -O2
+$ /usr/bin/rm local/tetra/materialized/{hash}/tetra-linux-x64-1.native
+l local/tetra/materialized/{hash}/tetra-linux-x64-1.native kept
+. refused 1 invalid\scache\sfile run first.tdx --sandbox=on
 m kept kept.first
-= a profile guides the next image
-. source
-. sign first.tdx
-. local materialize -O3 first.tdx --pgo-gen {dir}/branch.pgo -o generate
-$ generate
-? 7
-" one run
-b branch.pgo 0 5445545241504731
-. local materialize -O3 first.tdx --pgo-use {dir}/branch.pgo -o optimized
-$ optimized
-? 7
-" one run
-q optimized {dir}/branch.pgo

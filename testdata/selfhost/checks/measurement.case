@@ -103,8 +103,7 @@ $ /usr/bin/bash facts.sh manifest {FILE} {TARGET} {SOURCE} {BINARY} {COMPILER}
 = manifests of builds
 . tools
 ( built COMPILER OUT TARGET SOURCE
-$ {COMPILER} build -O3 -I @/. --target {TARGET} --build-manifest {OUT}.manifest -o {OUT} \
-  {SOURCE}
+$ {COMPILER} build -I @/. --target {TARGET} --build-manifest {OUT}.manifest -o {OUT} {SOURCE}
 )
 . built {seed} seed linux-x64 @/examples/cli/stdlib/sha256.tetra
 . facts seed.manifest linux-x64 @/examples/cli/stdlib/sha256.tetra seed {seed}
@@ -132,7 +131,7 @@ x rejected
 . refused --emit tsir
 _ --build-manifest requires one internally linked executable
 . refused --all-targets
-_ --build-manifest, --cpu or PGO require a single target
+_ --build-manifest and --cpu require a single target
 . refused --linker cc
 _ --build-manifest requires one internally linked executable
 . refused --build-manifest repeat
@@ -147,7 +146,7 @@ m sha.manifest kept
 x rejected
 ( prepared
 . tools
-$ tetra build -O3 --target linux-x64 -I @/. --build-manifest target.manifest -o target \
+$ tetra build --target linux-x64 -I @/. --build-manifest target.manifest -o target \
   @/testdata/selfhost/measure_target.t4
 $ /usr/bin/install -D -m 755 target package/app/target
 : package/app.js
@@ -159,12 +158,12 @@ $ /usr/bin/install -D -m 755 target package/app/target
 )
 # The hashes of the data and of the font are those of these two words.
 ( measure COMPILER NAME PHASE OPTIONS
-$ {COMPILER} surface measure --executable package/app/target --package package \
-  --build-manifest target.manifest --out {NAME}.json --pair-id pair --run-index 1 \
-  --workload-id {NAME} --phase {PHASE} --variant surface --action-trace {NAME}.trace \
-  --dataset-sha256 3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7 \
-  --font-sha256 795ea3efa43d0872b63bf0067be97553b46983e4f075097669391e9d15388ecc \
-  --width 64 --height 48 --release --interval 5ms {OPTIONS} -- --child "a b"
+$ {COMPILER} surface measure --executable package/app/target --package package --build-manifest \
+  target.manifest --out {NAME}.json --pair-id pair --run-index 1 --workload-id {NAME} --phase \
+  {PHASE} --variant surface --action-trace {NAME}.trace --dataset-sha256 \
+  3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7 --font-sha256 \
+  795ea3efa43d0872b63bf0067be97553b46983e4f075097669391e9d15388ecc --width 64 --height 48 \
+  --interval 5ms {OPTIONS} -- --child "a b"
 )
 ( trace NAME STEPS
 $ /usr/bin/jq -n --arg name {NAME} --arg steps {STEPS} -f trace.jq
@@ -245,13 +244,12 @@ j action_trace/target_driver fixture
 + : >done
 + wait
 + exit $status
-$ /usr/bin/bash beside.sh {compiler} surface measure --executable package/app/target \
-  --package package --build-manifest target.manifest --pair-id pair --run-index 1 \
-  --workload-id idle --phase idle --variant surface --action-trace idle.trace \
-  --dataset-sha256 3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7 \
-  --font-sha256 795ea3efa43d0872b63bf0067be97553b46983e4f075097669391e9d15388ecc \
-  --width 64 --height 48 --release --interval 5ms --max-duration 1s --stop-after-duration \
-  --warmup-duration 1s
+$ /usr/bin/bash beside.sh {compiler} surface measure --executable package/app/target --package \
+  package --build-manifest target.manifest --pair-id pair --run-index 1 --workload-id idle --phase \
+  idle --variant surface --action-trace idle.trace --dataset-sha256 \
+  3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7 --font-sha256 \
+  795ea3efa43d0872b63bf0067be97553b46983e4f075097669391e9d15388ecc --width 64 --height 48 \
+  --interval 5ms --max-duration 1s --stop-after-duration --warmup-duration 1s
 - cannot
 f beside3.json
 # Receipts that the program did not write, a trace without its last line end, a time that
@@ -354,7 +352,7 @@ _ soak post-warm RSS growth exceeds 2 MiB
 . series
 # The second program only stands in for the other product. It is large enough for the
 # budget of a package, which is a quarter of the other one.
-$ {seed} build -O3 -I @/. --target linux-x64 --build-manifest actors.manifest -o actors \
+$ {seed} build -I @/. --target linux-x64 --build-manifest actors.manifest -o actors \
   @/testdata/selfhost/actor_state.t4
 : enough.sh
 + size() { /usr/bin/stat -c %s "$1"; }

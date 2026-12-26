@@ -45,8 +45,7 @@
 +             return 1
 +         return left + right + third + result - 63
 +     return core.task_group_close(group) + 1
-$ tetra run -O0 main.t4
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 = refused uses of typed handles
 : main.t4
 + func leak(input: ActorRef<Int>) -> Int:
@@ -164,7 +163,7 @@ $ tetra check main.t4
 ? 1
 ! {TEXT}
 x rejected
-$ tetra build -O3 -o rejected main.t4
+$ tetra build -o rejected main.t4
 ? 1
 ! {TEXT}
 x rejected

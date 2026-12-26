@@ -1,6 +1,6 @@
 // The explicit selfhost option is the portable scheduler ABI. Auto and builtin
-// can use the full native scheduler. Count source call sites before -O3 removes
-// unreachable branches; the number of runtime loop iterations is immaterial.
+// can use the full native scheduler. Count source call sites before the optimizer
+// removes unreachable branches; the number of runtime loop iterations is immaterial.
 module link.runtime_selection
 
 import frontend.catalog as catalog

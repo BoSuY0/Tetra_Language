@@ -787,6 +787,8 @@ uses io, link:
     cmd = t.command(t.cc())
     t.arg(cmd, "build")
     t.arg(cmd, "--no-incremental")
+    // The Inspector is there only for the author of a program.
+    t.arg(cmd, "-g")
     t.arg(cmd, "--target")
     t.arg(cmd, "linux-x64")
     t.arg(cmd, "--allocator=arena")

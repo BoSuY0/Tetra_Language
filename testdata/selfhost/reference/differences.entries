@@ -539,7 +539,7 @@
 &native_obligations Actor stack exhaustion returns backpressure
 :cli/internal/cmd/build/build_optimization_test.go
 @TestBuildOptimizationFlags
-&native_obligations One build has one optimization level
+&command_flags every build is optimized
 :cli/internal/cmd/build/shader_test.go
 @TestShaderBuildModes
 &native_obligations A shader entry selects one kernel of the module
@@ -1298,62 +1298,62 @@
 ~the benchmark server has no database now that the PostgreSQL client lives in tetra-pg
 :compiler/codegen/backend/linux_x64/codegen_reduction_test.go
 @TestNativeReductionKeepsScalarTailAndBoundsTrap
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 :compiler/codegen/backend/linux_x64/codegen_test.go
 @TestAggressiveOptimizationVectorizesProvenUnitStrideSum
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64AllocationLoopNativePathMatchesStackFallback
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64BoundsCheckLoopsNativePathMatchesStackFallback
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64CmpEqI64DistinguishesHigh32Bits
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestCodegenObjectLinuxX64CopyU8MatchesStackFallbackWithTail
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64LargeAggregateReturnRunsThroughCallerOwnedBuffer
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestCodegenObjectLinuxX64MapI32AddConstMatchesStackFallbackWithTail
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64MatrixMultiplyMainNativePathMatchesStackFallback
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64MemsetZeroU8MatchesStackFallbackWithTail
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64RecursionBenchmarkNativeMatchesStackFallback
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestCodegenObjectLinuxX64RecursionFibNativeMatchesStackFallback
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestCodegenObjectLinuxX64RegisterCallKeepsScratchValuesAcrossCall
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestCodegenObjectLinuxX64RegisterCallLoopMatchesStackFallback
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64RegisterCallsMatchStackFallback
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestCodegenObjectLinuxX64RegisterCompileTimeCallLoopMatchesStackFallback
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64RegisterConstModuloLoopMatchesStackFallback
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64RegisterDivModMatchesStackFallback
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestCodegenObjectLinuxX64RegisterLoopMatchesStackFallback
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64RegisterStrideLoopMatchesStackFallback
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64RegisterTwoArgConstBoundCallLoopMatchesStackFallback
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64SliceSumMatchesStackFallbackWithTail
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64SmallHeapLargeMakeSliceFallbackRuns
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64SmallHeapMakeSlicesRunAndDoNotOverlap
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 @TestCodegenObjectLinuxX64TestBitI64Runs
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestNativeCallPreservesSpilledValues
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestNativeImmediateRotationAndUnsignedBranch
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestNativePhiUsesTheOperandFromTheTakenEdge
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestPostgreSQLFrameTypeAtLinuxX64NativeHelperMatchesStackFallback
 ~assembles a private Go helper for PostgreSQL frames; native_services reads frames of a
 +  real server
@@ -1785,7 +1785,7 @@
 =native parsing and checking are one step; the check refuses the source
 :compiler/driver/cpu_selection_linux_amd64_test.go
 @TestNativeCPUReductionHandlesVectorGroupsAndScalarTail
-&native_obligations Optimized loops keep tails, calls and bounds at every level
+&native_obligations Optimized loops keep tails, calls and bounds
 :compiler/driver/differential/differential_test.go
 @TestMainCallingSliceSumWrapperHasEnoughLocals
 ~local slot count of a Go matrix fixture
@@ -2093,7 +2093,7 @@
 &native_obligations Browser and WASI programs check every index
 :compiler/driver/profile_linux_amd64_test.go
 @TestBuildProfileRoundTrip
-&native_obligations Profile guided builds
+&command_flags every build is optimized
 :compiler/driver/runtime_override_test.go
 @TestRuntimeObjectOverrideActorsPingPong
 &native_obligations A standalone scheduler object runs actor programs
@@ -3065,110 +3065,110 @@
 +  such records and native_rebuild verifies its own sources
 :compiler/opt/passes/inlining_test.go
 @TestInlineSmallPurePassDifferentialExecution
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 :compiler/opt/passes/mem2reg_test.go
 @TestMem2RegPassPromotesSeparatedComparisonExpressionTempWithStackNeutralWork
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassPromotesSeparatedSafeConstArithmeticTempWithStackNeutralWork
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassPromotesSeparatedSafeConstDenominatorDivModTempWithStackNeutralWork
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassPromotesSeparatedSafeConstUnaryNegTempWithStackNeutralWork
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassPromotesSeparatedSafeKnownLocalArithmeticTempWithStackNeutralWork
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassPromotesSeparatedSafeKnownLocalDivModTempWithStackNeutralWork
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassPromotesSeparatedSafeKnownLocalUnaryNegTempWithStackNeutralWork
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassPromotesSeparatedSingleAssignmentTempWithStackNeutralWork
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassPromotesSingleAssignmentTempAndReportsDecision
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassRejectsSeparatedComparisonTempWhenSourceLocalMutates
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassRejectsSeparatedSafeDivModTempWhenSourceLocalMutates
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassRejectsSeparatedSafeKnownLocalArithmeticTempWhenSourceLocalMutates
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassRejectsSeparatedSafeKnownLocalDivModTempWhenSourceLocalMutates
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassRejectsSeparatedSafeKnownLocalUnaryNegTempWhenSourceLocalMutates
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestMem2RegPassRejectsSeparatedTempWhenSourceLocalMutates
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 :compiler/opt/passes/opt_suite_basic_scalar_pass_does_not_reuse_unsaf_test.go
 @TestBasicScalarPassEliminatesSafeKnownLocalUnaryNegExpressionWithCSE
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 :compiler/opt/passes/scalar_expression_test.go
 @TestBasicScalarPassDifferentialExecution
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassDoesNotReuseKnownLocalUnaryNegExpressionAfterSourceMutation
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassEliminatesMirroredComparisonExpressionWithGVN
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassEliminatesRepeatedUnaryLocalNegExpressionWithCSE
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassEliminatesSafeConstDenominatorDivModExpressionWithCSE
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 :compiler/opt/passes/scalar_test.go
 @TestBasicScalarPassDoesNotReuseKnownLocalArithmeticExpressionAfterSourceMutation
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassDoesNotReuseKnownLocalComparisonExpressionAfterSourceMutation
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassDoesNotReuseKnownLocalDivModExpressionAfterSourceMutation
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassEliminatesDeadNonTrappingComparisonStore
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassEliminatesDeadSafeConstDenominatorDivModStore
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassEliminatesDeadSafeKnownLocalArithmeticStore
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassEliminatesDeadSafeKnownLocalDivModStore
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassEliminatesDeadSafeKnownLocalUnaryNegStore
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassEliminatesSafeKnownLocalArithmeticExpressionWithGVN
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassEliminatesSafeKnownLocalComparisonExpressionWithGVN
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassEliminatesSafeKnownLocalDivModExpressionWithGVN
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassFoldsSafeConstDenominatorDivModConstants
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestBasicScalarPassSimplifiesSameLocalComparisonAlgebra
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 :compiler/opt/passes/sccp_test.go
 @TestSCCPPassDoesNotFoldStaleLocalConstantBranch
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassDoesNotPropagateFoldedNonzeroFallthroughThroughExplicitIncomingLabel
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassFoldsConstantBranchesAndReportsDecisions
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassFoldsKnownLocalConstantBranch
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassFoldsKnownLocalConstantExpressionBranch
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassFoldsModularMinimumUnaryNegExpressionBranch
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassFoldsSafeConstDenominatorDivModExpressionBranch
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassFoldsSafeUnaryNegExpressionBranch
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassFoldsStoredConstantExpressionBranch
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassFoldsStoredSafeConstDenominatorDivModExpressionBranch
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassFoldsStoredSafeUnaryNegExpressionBranch
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassPropagatesKnownLocalThroughFoldedNonzeroFallthroughLabel
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassPropagatesKnownLocalThroughFoldedZeroBranchTarget
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassPropagatesKnownLocalThroughForwardSinglePredecessorJump
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 @TestSCCPPassPropagatesKnownLocalThroughSinglePredecessorLabel
-&native_obligations Optimized scalar code keeps its results at every level
+&native_obligations Optimized scalar code keeps its results
 :compiler/runtime/actorsrt/actor_composite_native_linux_amd64_test.go
 @TestActorCompositeNativeV1CleanupLeaseIsExclusive
 ~compares machine code of the Go actor runtime with a private Go model; native_examples

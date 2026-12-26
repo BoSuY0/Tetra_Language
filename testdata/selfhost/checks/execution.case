@@ -8,14 +8,14 @@ i {PROGRAM} tetra.exec.program-dispatch-registry.v1\nentry_count|3\n\
   entry|00000003|1|58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2|lanes=4\n
 )
 p short/execution.t4 @/testdata/selfhost/execution.t4
-$ tetra build -O3 --allocator=global --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir \
-  . short/execution.t4 -o bin-short
+$ tetra build --allocator=global --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \
+  short/execution.t4 -o bin-short
 . registry bin-short
 $ bin-short
 p long/execution.t4 @/testdata/selfhost/execution.t4
 ~ long/execution.t4|.<8|.<64
-$ tetra build -O3 --allocator=global --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir \
-  . long/execution.t4 -o bin-long
+$ tetra build --allocator=global --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \
+  long/execution.t4 -o bin-long
 . registry bin-long
 $ bin-long
 r bin-short.heap.json
@@ -26,7 +26,7 @@ r bin-long.heap.json
 j heap_allocation_count {count}
 j bytes_requested {bytes}
 p arena/execution.t4 @/testdata/selfhost/execution.t4
-$ tetra build -O0 --allocator=arena arena/execution.t4 -o bin-arena
+$ tetra build --allocator=arena arena/execution.t4 -o bin-arena
 . registry bin-arena
 $ bin-arena
 = corrupt pending and completed jobs
@@ -35,13 +35,13 @@ p long/execution.t4 @/testdata/selfhost/execution.t4
 ~ long/execution.t4|.<8|.<64
 p corrupt-pending/execution.t4 @/testdata/selfhost/execution.t4
 ~ corrupt-pending/execution.t4|result, 60, -1|base, 184, 0
-$ tetra build -O3 corrupt-pending/execution.t4 -o bin-corrupt-pending
+$ tetra build corrupt-pending/execution.t4 -o bin-corrupt-pending
 . registry bin-corrupt-pending
 $ bin-corrupt-pending
 ? 70
 p corrupt-completed/execution.t4 @/testdata/selfhost/execution.t4
 ~ corrupt-completed/execution.t4|return 16|return 16\n    if mode == 2:\n        put(base, 184, 0)
-$ tetra build -O3 corrupt-completed/execution.t4 -o bin-corrupt-completed
+$ tetra build corrupt-completed/execution.t4 -o bin-corrupt-completed
 . registry bin-corrupt-completed
 $ bin-corrupt-completed
 ? 70

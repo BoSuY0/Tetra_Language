@@ -33,10 +33,8 @@ $ ./app
   293 KiB       300 blocks  accept (app.t4:7) < forget (app.t4:13) < main (app.t4:20)\n      \
   98 KiB         1 block   main (app.t4:19)\n
 )
-. leaks -O0
-. leaks -O2
-. leaks -O3
-. leaks -O2 -l c
+. leaks
+. leaks -l c
 $ tetra run --memory-holders app.t4
 ? 7
 _ 300 blocks  accept \(.*app.t4:7\) < forget
@@ -81,17 +79,15 @@ _ 300 blocks  accept \(.*app.t4:7\) < forget
 +     if result != 24 || x.value != 2000 || y.value != 2000:
 +         return 1
 +     return 0
-( peak LEVEL
-$ tetra build {LEVEL} --memory-holders app.t4 -o app
+( peak
+$ tetra build --memory-holders app.t4 -o app
 $ ./app
 "
 ' memory holders: nothing is in use at the end\nmemory holders: 293 KiB in use at the peak\n     \
   293 KiB         1 block   filled (store.t4:5) < deep (app.t4:9) < deep (app.t4:8) < \
   deep (app.t4:8) < main (app.t4:22)\n
 )
-. peak -O0
-. peak -O2
-. peak -O3
+. peak
 = a request while the program runs, also in a forked child
 : app.t4
 + module app
@@ -135,7 +131,7 @@ $ ./app
 +         answer()
 +     wire.close(kept)
 +     return 0
-$ tetra build -O2 --memory-holders app.t4 -o app
+$ tetra build --memory-holders app.t4 -o app
 $ ./app
 " memory holders: 5000 B in use in 1 block\n    \
   5000 B           1 block   main (app.t4:24)\n\
@@ -151,7 +147,7 @@ $ ./app
 + uses alloc, mem:
 +     let bytes = core.make_u8(100)
 +     return bytes.len
-$ tetra build -O2 app.t4 -o app
+$ tetra build app.t4 -o app
 $ ./app
 ? 100
 "
@@ -165,6 +161,5 @@ x refused
 . refused requires\sa\snative\sLinux\sx64\sexecutable --target wasm32-wasi
 . refused requires\sa\snative\sLinux\sx64\sexecutable --target linux-arm64
 . refused requires\sa\snative\sLinux\sx64\sexecutable --emit obj
-. refused excludes\sprofiles\sand\sheap\stelemetry --pgo-gen counts
-. refused excludes\sprofiles\sand\sheap\stelemetry --emit-runtime-heap-telemetry \
+. refused excludes\sheap\stelemetry --emit-runtime-heap-telemetry \
   --runtime-heap-telemetry-dir .

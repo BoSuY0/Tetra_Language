@@ -2670,9 +2670,9 @@ uses io:
     if lex.eq(t, "surface_inspector_enabled"):
         lex.need("(")
         lex.need(")")
-        var enabled: Int = 1
-        if host.release_passes():
-            enabled = 0
+        var enabled = 0
+        if host.inspected():
+            enabled = 1
         ir.emit(ir.IMM, enabled, 2)
         return 2
     if lex.prefix(t, "surface_v2_") || lex.prefix(t, "surface_host_v2_"):

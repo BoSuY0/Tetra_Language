@@ -12,7 +12,7 @@ $ tetra check main.t4
 ? 1
 ! {TEXT}
 x rejected
-$ tetra build -O3 -o rejected main.t4
+$ tetra build -o rejected main.t4
 ? 1
 ! {TEXT}
 x rejected
@@ -80,7 +80,7 @@ $ tetra check main.t4
 ? 1
 _ {TEXT}
 x rejected
-$ tetra build -O3 -o rejected main.t4
+$ tetra build -o rejected main.t4
 ? 1
 _ {TEXT}
 x rejected
@@ -153,7 +153,7 @@ x rejected
 = programs with the needed permission
 . base2
 ~ main.t4|.io|.mem
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 : main.t4
 + func main() -> Int
 + uses effects.cap.mem:
@@ -163,11 +163,11 @@ $ tetra run -O3 main.t4
 +
 + capsule App:
 +     permissions.mem: true
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 : main.t4
 + func main() -> Int
 + uses mem, effects.cap.mem:
 +     unsafe:
 +         let mem = core.cap_mem()
 +     return 0
-$ tetra run -O3 main.t4
+$ tetra run main.t4

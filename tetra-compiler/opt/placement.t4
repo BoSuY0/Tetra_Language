@@ -776,7 +776,7 @@ func embedded(head: Int, end: Int, site: Int) -> Bool:
         ir.op(at + 1) == ir.SAVE && !stack.targeted(at) &&
         inspect(head, end, ir.arg(at + 1), 0, -1)
 
-// Slice descriptors are two words, including at -O0. A borrowed value
+// Slice descriptors are two words. A borrowed value
 // confined to one binding needs no heap allocation. Run before the owner
 // pass so it can follow this loan while proving the backing's last use.
 pub func descriptors() -> Int
@@ -973,7 +973,7 @@ uses io:
         return 0
     if host.kernel() || host.bare() || host.riscv() || host.thumb() || host.object():
         return 0
-    if host.native_object() || host.system_link() || !host.optimize() || host.debug():
+    if host.native_object() || host.system_link():
         return 0
     var i = 0
     while i < ir.pc():

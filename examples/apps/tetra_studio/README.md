@@ -49,7 +49,7 @@ bundle=.cache/tetra-studio/studio.tdx
 ./tetra build --emit todex -o "$bundle" "$app"
 sha256sum "$bundle"
 ./tetra run "$bundle"
-./tetra materialize "$bundle" --target wasm32-web -O2 -o .cache/tetra-studio/web/studio.wasm
+./tetra materialize "$bundle" --target wasm32-web -o .cache/tetra-studio/web/studio.wasm
 python3 -m http.server 8080 --bind 127.0.0.1 --directory .cache/tetra-studio/web
 ```
 
@@ -144,7 +144,7 @@ steps, one per animation frame. Both runs ended at 85%. Open Liquid Glass, wait
 the idle sample. The fallback reuses its existing image during idle telemetry updates.
 These timings vary with hardware and browser load. They do not measure GPU time.
 
-In a paired run on Linux with Intel graphics, the direct `-O2 --allocator=global` build
+In a paired run on Linux with Intel graphics, the direct `--allocator=global` build
 reported 32,680 KiB of current RSS on the initial Controls screen with the full graph
 and 20,324 KiB with the 2D batch. At the same 640 × 420 slider checkpoint, Levels used
 28,800 KiB and 13,536 KiB respectively. These are single snapshots, not peak estimates.

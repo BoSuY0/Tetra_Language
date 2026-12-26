@@ -45,7 +45,7 @@ uses io:
 
 func profile(name: borrow String, mode: Int) -> Int
 uses io, link:
-    var cmd = t.build(name, true, false)
+    var cmd = t.build(name, false)
     t.arg(cmd, "--allocator=global")
     t.arg(cmd, "--emit-runtime-heap-telemetry")
     t.arg(cmd, "--runtime-heap-telemetry-dir")

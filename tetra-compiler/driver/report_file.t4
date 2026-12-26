@@ -18,14 +18,11 @@ uses io:
 
 pub func check_path(suffix: borrow String) -> Int
 uses io:
-    if host.build_manifest() != 0 || host.profiling():
+    if host.build_manifest() != 0:
         str.start()
         let name = paths.absolute(str.join(str.intern(host.destination()), suffix, 0))
-        let manifest = host.build_manifest()
-        if manifest != 0 && paths.absolute(str.intern(host.argument_view(manifest))) == name:
+        if paths.absolute(str.intern(host.argument_view(host.build_manifest()))) == name:
             return host.fail("build manifest conflicts with a compiler report")
-        if host.profiling() && paths.absolute(str.intern(host.profile_name())) == name:
-            return host.fail("PGO profile conflicts with a compiler report")
     return artifact.check(suffix)
 
 pub func open(suffix: borrow String, check: Bool) -> Bool

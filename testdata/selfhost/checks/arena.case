@@ -1,28 +1,16 @@
 # The statement arena(limit): what stays in the block, what leaves it, and what is refused.
-( program FILE LEVEL
-$ tetra build {LEVEL} -I @/. @/testdata/selfhost/{FILE}.t4 -o {FILE}
+( program FILE
+$ tetra build -I @/. @/testdata/selfhost/{FILE}.t4 -o {FILE}
 $ {FILE}
 )
 = values leave an arena as copies and calls on the heap
-. program arena_values -O0
-> arena values
-. program arena_values -O2
-> arena values
-. program arena_values -O3
+. program arena_values
 > arena values
 = the budget refuses the growth of the library and leaves a mark
-. program arena_budget -O0
-> arena budget
-. program arena_budget -O2
-> arena budget
-. program arena_budget -O3
+. program arena_budget
 > arena budget
 = every thread has arenas of its own and may read those of its opener
-. program arena_threads -O0
-> arena threads
-. program arena_threads -O2
-> arena threads
-. program arena_threads -O3
+. program arena_threads
 > arena threads
 = calls to C and buffers of the library leave the arenas on
 : main.t4
@@ -71,10 +59,8 @@ $ {FILE}
 +     sum += core.join_thread(scope, a).value + core.join_thread(scope, b).value
 +     core.task_scope_close(scope)
 +     return sum - 900 * 19 - 300 * 13
-% LEVEL -O0 -O2 -O3
-$ tetra build {LEVEL} -I @/. -l c main.t4 -o main
+$ tetra build -I @/. -l c main.t4 -o main
 $ main
-%
 = a function that C can call uses the plain heap, also on a thread of C
 : main.t4
 + module main
@@ -104,10 +90,8 @@ $ main
 +         sum += thread.join(a).value as usize as Int
 +         sum += thread.join(b).value as usize as Int
 +         return sum - 900 * 19
-% LEVEL -O0 -O2 -O3
-$ tetra build {LEVEL} -I @/. -l c main.t4 -o main
+$ tetra build -I @/. -l c main.t4 -o main
 $ main
-%
 = a function that a global keeps belongs to nobody, and the program still ends well
 : main.t4
 + module main
@@ -136,26 +120,22 @@ $ main
 +         if turn(i) != 0:
 +             return 1
 +     return 0
-% LEVEL -O0 -O2 -O3
-$ tetra run {LEVEL} main.t4
-%
+$ tetra run main.t4
 = requests take linear time and need no system call
-. program arena_pace -O2
-> quiet
-. program arena_pace -O3
+. program arena_pace
 > quiet
 = many requests need no more memory than a few
-$ tetra run -O2 -I @/. @/testdata/selfhost/arena_requests.t4
+$ tetra run -I @/. @/testdata/selfhost/arena_requests.t4
 " 100000 requests, one arena each: memory stays constant\n
 = the reports count an arena as one owner and nothing stays at the end
-$ tetra build -O2 -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \
+$ tetra build -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \
   @/testdata/selfhost/arena_threads.t4 -o counted
 $ counted
 > arena threads
 r counted.heap.json
 j heap_current_bytes 0
 j bytes_reserved 0
-$ tetra build -O2 -I @/. --memory-holders @/testdata/selfhost/arena_threads.t4 -o holders
+$ tetra build -I @/. --memory-holders @/testdata/selfhost/arena_threads.t4 -o holders
 $ holders
 > arena threads
 _ nothing is in use at the end
@@ -173,9 +153,9 @@ _ nothing is in use at the end
 +         ACTION
 +     return 0
 ~ main.t4|ACTION|{ACTION}
-$ tetra run -O0 -I @/. main.t4
+$ tetra run -I @/. main.t4
 ? {STATUS}
-$ tetra build -O2 -I @/. --memory-holders main.t4 -o holders
+$ tetra build -I @/. --memory-holders main.t4 -o holders
 $ holders
 ? {STATUS}
 )
@@ -206,9 +186,8 @@ $ holders
 $ tetra build {FLAGS} main.t4 -o other
 $ other
 )
-. narrow --target linux-x86 -O0
-. narrow --target linux-x86 -O2
-. narrow --legacy-memory-runtime -O2
+. narrow --target linux-x86
+. narrow --legacy-memory-runtime
 % TARGET linux-x32 windows-x64 macos-x64 wasm32-wasi linux-arm64
 $ tetra build --target {TARGET} main.t4 -o {TARGET}
 f {TARGET}
@@ -246,10 +225,8 @@ $ tetra run main.t4
 +         drop(held)
 +     return 7
 ~ forge.t4|CHANGE|{CHANGE}
-% LEVEL -O0 -O2 -O3
-$ tetra run {LEVEL} forge.t4
+$ tetra run forge.t4
 ? {STATUS}
-%
 )
 . forged 7 head.offset(-2isize).write(count)
 . forged 70 head.offset(-2isize).write(count + 1usize)
@@ -283,10 +260,8 @@ $ tetra run {LEVEL} forge.t4
 +         held[0] = rows[1][0]
 +     return 0
 ~ twice.t4|CHANGE|{CHANGE}
-% LEVEL -O0 -O2 -O3
-$ tetra run {LEVEL} twice.t4
+$ tetra run twice.t4
 ? {STATUS}
-%
 )
 . twice 70 write(name)
 . twice 0 read()
@@ -312,10 +287,8 @@ $ tetra run {LEVEL} twice.t4
 +             return core.atomic_load_i32_relaxed(p, memory) + 7
 +     return 0
 ~ reach.t4|CHANGE|{CHANGE}
-% LEVEL -O0 -O2 -O3
-$ tetra run {LEVEL} reach.t4
+$ tetra run reach.t4
 ? {STATUS}
-%
 )
 . reach 7 place as ptr
 . reach 7 (place + 36usize) as ptr
@@ -329,7 +302,7 @@ $ tetra run {LEVEL} reach.t4
 . reach 70 core.ptr_add(big as ptr, 100000, memory)
 ~ reach.t4|let p = core.ptr_add(big as ptr, 100000, memory)|drop(held)\n            \
   let p = place as ptr
-$ tetra run -O2 reach.t4
+$ tetra run reach.t4
 ? 70
 : after.t4
 + module after
@@ -345,7 +318,7 @@ $ tetra run -O2 reach.t4
 +     unsafe:
 +         let memory = core.cap_mem()
 +         return core.atomic_load_i32_relaxed(place as ptr, memory) + 7
-$ tetra run -O2 after.t4
+$ tetra run after.t4
 ? 70
 = memory of the region cannot leave the block
 ( base
@@ -573,8 +546,7 @@ $ tetra run -I @/. main.t4
 ~ main.t4|BODY|{BODY}
 )
 . destructor closed += self.name.len
-$ tetra run -O0 main.t4
-$ tetra run -O2 main.t4
+$ tetra run main.t4
 . destructor kept = self.name
 . build 8:10 drop a destructor keeps memory of an arena
 ~ main.t4|"def")|"def")\n        arena(9):\n            let n = value.name.len

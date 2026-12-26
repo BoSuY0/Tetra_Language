@@ -98,7 +98,7 @@ uses io, link:
     var code = paths.read(t.fixture("backend_cases/client.t4"))
     code = configure(code, "FIRST_PORT: Int = 0", net.local_port(first))
     code = configure(code, "SECOND_PORT: Int = 0", net.local_port(second))
-    compile(code, true, true)
+    compile(code, true)
     var child = t.launch("child")
     var a = accept(first)
     let redirected = redirect(a, second)

@@ -1,13 +1,8 @@
-// Recognize scalar leaf calls representable by one accumulator. No
-// branch, frame address, implicit result, side effect or hidden argument
-// is permitted. The register planner and emitter use the same test.
+// The integer operations that one x86 instruction can apply to the accumulator.
 module opt.scalar_leaf
 
-import frontend.attributes as attrs
 import frontend.lexer as lex
 import ir.code as ir
-import runtime.host as host
-import sema.symbols as sym
 
 pub func machine_int(ty: Int) -> Bool:
     return ty == 1 || ty == 5 || ty == 6 || ty == 8
@@ -39,39 +34,3 @@ pub func group(rhs: Int) -> Int:
     if lex.eq(token, ">>"):
         return 10
     return operation(token)
-
-pub func matches(call: Int) -> Bool:
-    if ir.aux(call) != 1 || !host.level_three() || host.target_id() != 1 || host.profiling():
-        return false
-    let id = ir.arg(call)
-    if sym.kind(id) != 3 || sym.effect(id) != 0 || sym.size(id) != 1 || sym.mode(id, 0) != 0 ||
-       !machine_int(sym.argtype(id, 0)) || !machine_int(sym.typ(id)) ||
-       sym.first_header(id) != 0 || attrs.outline(id):
-        return false
-    let first = sym.value(id)
-    if first < 0 || first + 2 >= ir.pc() || ir.op(first) != ir.ENTER || ir.aux(first) != id ||
-       ir.op(first + 1) != ir.LOCAL || ir.arg(first + 1) != 16:
-        return false
-    var i = first + 2
-    while i < ir.pc() && i - first <= 24:
-        let tag = ir.op(i)
-        if tag == ir.RET:
-            return ir.arg(i) == 0
-        if i + 1 >= ir.pc():
-            return false
-        if tag == ir.SAVE && ir.aux(i) == 0 && ir.arg(i) < 0 &&
-           ir.op(i + 1) == ir.LOCAL && ir.arg(i) == ir.arg(i + 1):
-            i += 2
-        else if group(i) >= 0:
-            i += 2
-        else if tag == ir.LOCAL && i + 3 < ir.pc() && ir.op(i - 1) == ir.LOCAL &&
-           ir.arg(i - 1) == ir.arg(i) && group(i + 1) >= 9 && ir.op(i + 3) == ir.BINARY &&
-           ir.aux(i + 3) == ir.aux(i + 2):
-            // x OP (x SHIFT k) needs the old value until the merge.
-            let op = operation(ir.arg(i + 3))
-            if op != 0 && op != 1 && op != 4 && op != 6:
-                return false
-            i += 4
-        else:
-            return false
-    return false

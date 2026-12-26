@@ -44,7 +44,7 @@ uses io:
     print("  mutate FILE TEST... [--max-mutants=N] [--detection-matrix]\n")
     print("  property PROGRAM [seed=N] [cases=N]\n")
     print("  search memory [seed=N]        random programs against unknown memory errors\n")
-    print("      --budget=60s cases=N kinds=NAME,NAME -O0|-O2|-O3 failures=3\n")
+    print("      --budget=60s cases=N kinds=NAME,NAME failures=3\n")
     print("      case=N                    repeat one program; --plan only prints it\n")
     print("      compiler=PATH checking=PATH refused\n")
     print("  restamp --plan                stale indexes, pins and seed digests\n")

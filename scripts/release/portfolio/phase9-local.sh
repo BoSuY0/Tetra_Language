@@ -112,9 +112,9 @@ run_api() (
     local sample="$stage/work/sample_api/api/src"
     cp -a -- "$repo/testdata/selfhost/sample_api" "$stage/work/sample_api" || exit "$?"
     cd -- "$stage/work"
-    "$compiler" build --target linux-x64 -l ssl -l crypto -O2 \
+    "$compiler" build --target linux-x64 -l ssl -l crypto \
         -o ./sample-api "$sample/main.t4" || exit "$?"
-    "$compiler" build --target linux-x64 --runtime builtin -O2 \
+    "$compiler" build --target linux-x64 --runtime builtin \
         -o ./sample-front "$sample/front.t4" || exit "$?"
     timeout -k 3s 75s bash "$here/phase9-api.sh" ./sample-api ./sample-front "$report/api"
 )
@@ -144,7 +144,7 @@ run linux-arm64 arm64 || true
 
 # The language server book of the test core with the installed compiler.
 lsp() (
-    "$compiler" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+    "$compiler" build -I tetra-compiler -I . -I testdata/selfhost \
         -o "$stage/work/check_book" testdata/selfhost/check_book.t4 || exit "$?"
     mkdir -m 700 -- "$stage/work/lsp" || exit "$?"
     "$stage/work/check_book" "$compiler" "$stage/work/lsp" testdata/selfhost/checks/lsp.case \

@@ -71,18 +71,18 @@ $ tetra {ACTION} {SOURCE} {FLAGS} --target macos-arm64 -o program.arm
 . mac program.arm 16777228 16384
 )
 = programs in three formats
-. formats build @/testdata/selfhost/desktop.t4 -O1
-. formats build @/testdata/selfhost/target.t4 -O1
+. formats build @/testdata/selfhost/desktop.t4
+. formats build @/testdata/selfhost/target.t4
 i program.exe windows-x64
 i program.macho macos-x64
 i program.arm macos-arm64
-. formats build @/examples/cli/platforms/shared_cli.t4 -O3 -I @/.
+. formats build @/examples/cli/platforms/shared_cli.t4 -I @/.
 % FILE program.exe program.macho program.arm
 e {FILE}
 %
-. formats materialize @/examples/cli/todex_portable/app.tdx -O1
+. formats materialize @/examples/cli/todex_portable/app.tdx
 = pages for the heap from the system and back
-. formats build @/testdata/selfhost/constant_memory.t4 -O2
+. formats build @/testdata/selfhost/constant_memory.t4
 $ /usr/bin/llvm-readobj --coff-imports program.exe
 % NAME VirtualAlloc VirtualFree
 ^ Symbol: {NAME} 
@@ -110,23 +110,22 @@ $ /usr/bin/bash mach.sh program 16384
 ? 1
 _ ^the signature is not the end\n$
 = system functions of Windows and macOS
-$ tetra build -O3 -I @/. --target windows-x64 @/examples/cli/platforms/windows_native.t4 \
-  -o platform.exe
+$ tetra build -I @/. --target windows-x64 @/examples/cli/platforms/windows_native.t4 -o platform.exe
 $ /usr/bin/llvm-readobj --coff-imports --coff-exports platform.exe
 % NAME CreateThread WSARecv BCryptGenRandom tetra_windows_worker
 > {NAME}
 %
-$ tetra build -O3 -I @/. --target windows-x64 @/examples/cli/ffi/c_boundary.tetra -o boundary.exe
-$ tetra build -O3 -I @/. --target windows-x64 \
-  @/examples/cli/memory/raw/ctx_switch_win64_smoke.tetra -o context.exe
+$ tetra build -I @/. --target windows-x64 @/examples/cli/ffi/c_boundary.tetra -o boundary.exe
+$ tetra build -I @/. --target windows-x64 @/examples/cli/memory/raw/ctx_switch_win64_smoke.tetra \
+  -o context.exe
 ( actor SOURCE FLAGS
-$ tetra build -O3 --target windows-x64 {FLAGS} @/{SOURCE} -o actor.exe
-$ tetra build -O3 --target macos-x64 {FLAGS} @/{SOURCE} -o actor.macho
+$ tetra build --target windows-x64 {FLAGS} @/{SOURCE} -o actor.exe
+$ tetra build --target macos-x64 {FLAGS} @/{SOURCE} -o actor.macho
 )
 . actor examples/actors/actor_sleep_pingpong.tetra --deterministic-clock
-. actor examples/cli/effects/effects_actors_smoke.tetra -O3
-. actor examples/cli/projects/dogfood_actor_task/src/main.tetra -O3
-. actor examples/actors/actors_pingpong.tetra -O3
+. actor examples/cli/effects/effects_actors_smoke.tetra
+. actor examples/cli/projects/dogfood_actor_task/src/main.tetra
+. actor examples/actors/actors_pingpong.tetra
 $ /usr/bin/llvm-readobj --coff-imports actor.exe
 % NAME VirtualAlloc VirtualProtect VirtualFree GetTickCount64 Sleep
 ^ Symbol: {NAME} 

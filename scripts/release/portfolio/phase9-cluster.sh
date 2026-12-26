@@ -36,13 +36,13 @@ command -v socat >/dev/null || {
     exit 2
 }
 "$compiler" build --target linux-x64 --memory-runtime-v2 --runtime builtin \
-    --actor-workers 3 --actor-limit 32 -O2 -o "$work/cluster" "$entry"
+    --actor-workers 3 --actor-limit 32 -o "$work/cluster" "$entry"
 # The native linker resolves system libraries directly, without a C compiler driver.
 linker=(--linker cc)
 if [[ ${TETRA_NATIVE_LINKER:-0} == 1 ]]; then
     linker=()
 fi
-"$compiler" build --target linux-x64 "${linker[@]}" -l ssl -l crypto -O2 \
+"$compiler" build --target linux-x64 "${linker[@]}" -l ssl -l crypto \
     -o "$work/transport" "${entry%/*}/transport.t4"
 
 mkdir -- certdb

@@ -13,7 +13,7 @@ bash scripts/dev/bootstrap.sh
 ./t doctor
 ./tetra check -I . tetra-compiler
 ./t test examples/cli/smoke/basic/tooling_tests.tetra
-./tetra run -O3 -I . examples/cli/numerics/scalar_arithmetic.tetra
+./tetra run -I . examples/cli/numerics/scalar_arithmetic.tetra
 ```
 
 The script checks both SHA-256 values in `tetra-compiler/seed/linux-x64.sha256` before
@@ -302,7 +302,7 @@ channel tickets. The Linux linker accepts `-l atomic` for system atomics.
 To exercise actual UI motion and geometry code without a window:
 
 ```sh
-"$work/tetra" run -O3 -I . -I packages/tetra-surface -I packages/tetra-ui \
+"$work/tetra" run -I . -I packages/tetra-surface -I packages/tetra-ui \
   testdata/selfhost/motion.t4
 ```
 

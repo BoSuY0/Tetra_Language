@@ -672,8 +672,8 @@ env PATH='' "$compiler" build -I tetra-compiler -I . \
   testdata/selfhost/actor_packets.t4 -o "$work/relay"
 for side in sender receiver; do
     src="examples/actors/distributed/$side.tetra"
-    env PATH='' "$compiler" build -O3 -I . "$src" -o "$work/$side"
-    env PATH='' "$compiler" build -O3 --actor-workers=2 -I . "$src" -o "$work/$side-2"
+    env PATH='' "$compiler" build -I . "$src" -o "$work/$side"
+    env PATH='' "$compiler" build --actor-workers=2 -I . "$src" -o "$work/$side-2"
 done
 env PATH='' "$work/relay" "$work/sender" "$work/receiver" >"$work/serial.tsv"
 env PATH='' "$work/relay" "$work/sender-2" "$work/receiver-2" >"$work/parallel.tsv"
@@ -704,9 +704,9 @@ coverage-guided search. Every seed is fixed.
 ```sh
 include='-I . -I tetra-compiler -I testdata/selfhost -I tools/native_frontend
   -I testdata/selfhost/sample_api/duplex/src'
-"$compiler" build -O2 $include -l ssl -l crypto \
+"$compiler" build $include -l ssl -l crypto \
   -o "$work/network" tools/native_frontend/network.t4
-"$compiler" build -O2 $include -l ssl -l crypto -l nghttp2 -l llhttp \
+"$compiler" build $include -l ssl -l crypto -l nghttp2 -l llhttp \
   -o "$work/peers" tools/native_frontend/peers.t4
 cd "$(mktemp -d "$work/run-XXXXXXXX")"
 "$work/network" dns splits
@@ -743,7 +743,7 @@ target the driver plants one defect in a copy of the library and requires the
 campaign to find it. The unchanged copy must pass with the same seed and time.
 
 ```sh
-"$compiler" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+"$compiler" build -I tetra-compiler -I . -I testdata/selfhost \
   -o "$work/planted" tools/native_frontend/planted.t4
 "$work/planted" "$compiler" "$(mktemp -d "$work/planted-XXXXXXXX")"
 ```

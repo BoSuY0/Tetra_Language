@@ -4,7 +4,6 @@ module codegen.x64_fast
 
 import codegen.x86_test as compare
 import codegen.abi as abi
-import codegen.profile as profile
 import frontend.lexer as lex
 import ir.code as ir
 import link.image as bin
@@ -15,10 +14,20 @@ import opt.stack as stack
 import runtime.host as host
 import sema.symbols as sym
 
+// The position after a `push rax` that the next instruction can do without.
+var pushed: Int
+
+pub func ended() -> Int:
+    return pushed
+
+pub func ends(at: Int) -> Int:
+    pushed = at
+    return at
+
 // Short displacements preserve the signed frame offset and the width
 // of the operation. RBP always requires a displacement, even at zero.
 pub func frame(op: Int, modrm: Int, offset: Int) -> Int:
-    if offset >= -128 && offset <= 127 && host.optimize():
+    if offset >= -128 && offset <= 127:
         return bin.triple(op, modrm - 0x40, offset)
     bin.pair(op, modrm)
     return bin.word(offset)
@@ -157,7 +166,7 @@ func test_at(pos: Int) -> Int:
     if !available(pos):
         return 0
     var pc = pos
-    if ir.op(pos) == ir.JUMP && !host.profiling():
+    if ir.op(pos) == ir.JUMP:
         pc = ir.arg(pos)
         if pc < pos || pc >= ir.pc():
             return 0
@@ -202,11 +211,8 @@ uses io:
             cc = compare.unsigned(cc)
     if ir.op(pc) == ir.FALSE:
         cc = cc ^ 1
-    if host.profiling():
-        profile.branch(pc, cc - 0x10)
-    else:
-        bin.pair(0xf, cc - 0x10)
-        links.fix(destination(pc, op, cc))
+    bin.pair(0xf, cc - 0x10)
+    links.fix(destination(pc, op, cc))
     if pc != op + 1:
         bin.byte0(0xe9)
         links.fix(pc + 1)
@@ -488,35 +494,6 @@ func cast_right(pc: Int) -> Int:
         return leaf.operation(ir.arg(pc + 2))
     return -1
 
-// Consume the single argument from RAX. A SAVE and immediate reload of
-// the same private temporary are an identity. Nested shifts need RDX
-// only until the merge; the caller's pinned registers remain untouched.
-func expand(call: Int) -> Int:
-    var i = sym.value(ir.arg(call)) + 2
-    while ir.op(i) != ir.RET:
-        if ir.op(i) == ir.SAVE:
-            i += 2
-            continue
-        let merge = ir.op(i) == ir.LOCAL
-        if merge:
-            bin.triple(0x48, 0x89, 0xc2)
-            i += 1
-        let op = leaf.group(i)
-        let ty = ir.aux(i + 1)
-        if op >= 9:
-            shift(i, ty, op)
-        else:
-            alu(i, op, ty == 5 || ty == 8, -1)
-        i += 2
-        if merge:
-            bin.triple(0x48, 1 + leaf.operation(ir.arg(i)) * 8, 0xd0)
-            i += 1
-        if ty == 1:
-            bin.pair(0x48, 0x98)
-        if ty == 6 && op >= 9:
-            bin.pair(0x89, 0xc0)
-    return i
-
 // Form a wrapping 32-bit sum without disturbing the source. The
 // source is in the high bank. R12 always needs an explicit SIB byte.
 func offset32(src: Int, dst: Int, high: Bool, group: Int, immediate_value: Int) -> Int:
@@ -615,12 +592,6 @@ uses io:
                 element(pos, bounds)
                 pos += 1
                 continue
-        if tag == ir.CALL && leaf.matches(pos):
-            if pos == first + 1:
-                load(ir.arg(first))
-            expand(pos)
-            pos += 1
-            continue
         if tag == ir.SAVE && pos > first + 1:
             save(ir.arg(pos))
             return pos + 1
@@ -745,19 +716,18 @@ func initialize(pc: Int, tag: Int) -> Bool:
         bin.word(value)
     return true
 
+// The left operand of the instruction after a constant is still in rax or on the stack.
+func operand(first: Int) -> Int:
+    if pushed != bin.pos() || stack.targeted(first):
+        return bin.byte0(0x58)
+    bin.rewind(pushed - 1)
+    return links.label(first)
+
 pub func fuse(first: Int, bounds: Int) -> Int
 uses io:
     let tag = ir.op(first)
     if linear.home(0) != 0 && initialize(first, tag):
         return first + 2
-    if tag == ir.CALL && leaf.matches(first):
-        bin.byte0(0x58)
-        expand(first)
-        if available(first + 1) && ir.op(first + 1) == ir.SAVE:
-            save(ir.arg(first + 1))
-            return first + 2
-        bin.byte0(0x50)
-        return first + 1
     if tag == ir.LOCAL && ir.aux(first) >= 0 && host.target_id() == 1:
         if displacement(first):
             return first + 5
@@ -798,9 +768,10 @@ uses io:
             if op - first == 2:
                 load(ir.arg(first))
             else:
-                bin.byte0(0x58)
+                operand(first)
             alu(op - 1, 7, true, -1)
-        profile.branch(next, condition - 0x10)
+        bin.pair(0xf, condition - 0x10)
+        links.fix(ir.arg(next))
         return next + 1
     if ty != 1 || op == first || ir.op(op - 1) != ir.IMM:
         return first
@@ -810,7 +781,7 @@ uses io:
     if op - first == 2:
         load(ir.arg(first))
     else:
-        bin.byte0(0x58)
+        operand(first)
     immediate(group, ir.arg(op - 1))
     bin.pair(0x48, 0x98)
     if available(next) && ir.op(next) == ir.SAVE:

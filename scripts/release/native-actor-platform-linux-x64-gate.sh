@@ -154,7 +154,7 @@ fixture_parity() {
     "$work/tetra" version || return
     cc -std=c11 -O2 "$dir/c/actor_parity.c" -o "$work/parity-c" || return
     rustc --edition=2021 -C opt-level=2 "$dir/rust/src/main.rs" -o "$work/parity-rust" || return
-    "$work/tetra" build --target linux-x64 --runtime builtin -O2 \
+    "$work/tetra" build --target linux-x64 --runtime builtin \
         -o "$work/parity-tetra" "$dir/tetra/main.tetra" || return
     jq -r '.output_protocol.prefix as $p | .workloads[] |
        "\($p) workload=\(.id) checksum_sha256=\(.output.checksum_sha256) " +

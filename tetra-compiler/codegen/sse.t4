@@ -32,7 +32,7 @@ func descriptor(pc: Int, reg: Int, base: Int) -> Int:
         integer(base, 0)
         bin.triple(0x48, 0x85, 0xc0)
         guard(0x88)
-        bin.triple(0x48, 0x01, 0xd0)
+        bin.triple(0x48, 0x1, 0xd0)
         bin.pair(0x48, 0x3d)
         bin.word(0x7fffffff)
         guard(0x87)
@@ -56,7 +56,7 @@ func packed(tier: Int, code: Int, prefix: Int, opcode: Int) -> Int:
         return bin.pair(0x48, opcode)
     if tier == cpu.AVX2:
         return bin.triple(0xc5, code | 0x80, opcode)
-    return bin.triple(prefix, 0x0f, opcode)
+    return bin.triple(prefix, 0xf, opcode)
 
 func extended(tier: Int, code: Int, opcode: Int) -> Int:
     if tier >= cpu.AVX512:
@@ -243,7 +243,7 @@ pub func prefix(pc: Int) -> Int:
     bin.byte0(-lanes)
     bin.triple(0x48, 0x1, 0xca)
     var finish = 0
-    if kind == vector.DOT && host.level_three():
+    if kind == vector.DOT:
         finish = bulk(tier, bytes, lanes)
     let start = bin.pos()
     body(tier, kind, scale, 0)

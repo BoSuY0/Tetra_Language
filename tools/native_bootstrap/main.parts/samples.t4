@@ -33,7 +33,7 @@ uses io:
     str.emit(file)
     return bin.byte0(10)
 
-func optimized(name: borrow String, mode: borrow String = "optimized") -> Int
+func direct(name: borrow String, mode: borrow String = "run") -> Int
 uses io:
     let id = str.literal(name)
     let file = paths.join(str.literal("testdata/selfhost"), str.join(id, ".t4", 0))
@@ -53,20 +53,20 @@ uses io:
     add_sample(str.literal("hello"), hello, "build", 0)
     let isolation = str.literal("testdata/selfhost/isolation.t4src")
     add_sample(str.literal("isolation"), isolation, "test", 1)
-    optimized("outcomes")
-    optimized("nested_try")
-    optimized("optional_chain")
-    optimized("ranges")
-    optimized("portable_values")
-    optimized("dynamic_islands")
-    optimized("initialization")
-    optimized("array_values")
-    optimized("inline_records")
-    optimized("checked_numbers")
-    optimized("vectors")
-    optimized("actor_results")
-    optimized("actor_state", "cooperative")
-    optimized("intervals")
+    direct("outcomes")
+    direct("nested_try")
+    direct("optional_chain")
+    direct("ranges")
+    direct("portable_values")
+    direct("dynamic_islands")
+    direct("initialization")
+    direct("array_values")
+    direct("inline_records")
+    direct("checked_numbers")
+    direct("vectors")
+    direct("actor_results")
+    direct("actor_state", "cooperative")
+    direct("intervals")
     let views = str.literal("testdata/selfhost/frame_views.t4")
     add_sample(str.literal("views"), views, "no-heap", 0)
     example("language", "generic")
@@ -131,14 +131,14 @@ uses io, link:
     var cmd = sample_command()
     if str.is(mode, "test"):
         tokens(cmd, "/bin/tetra test", true)
-    else if str.is(mode, "optimized") || str.is(mode, "cooperative"):
-        tokens(cmd, "/bin/tetra run -O3", true)
+    else if str.is(mode, "run") || str.is(mode, "cooperative"):
+        tokens(cmd, "/bin/tetra run", true)
         if str.is(mode, "cooperative"):
             tokens(cmd, "--actor-workers=1", true)
     else:
         tokens(cmd, "/bin/tetra build", true)
         if str.is(mode, "no-heap"):
-            tokens(cmd, "--fail-if-heap -O3", true)
+            tokens(cmd, "--fail-if-heap", true)
     parameter(cmd, sample_sources[i])
     if !str.is(mode, "build") && !str.is(mode, "no-heap"):
         let ran = invoke(cmd, mark, name, code, 30000, name)

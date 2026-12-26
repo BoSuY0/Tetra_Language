@@ -44,11 +44,11 @@ uses io:
     if check:
         flags.declare("check-inputs")
     if !check:
-        flags.declare("o: O0 O1 O2 O3 Os release")
+        flags.declare("o:")
     if materialize:
         flags.declare("render:")
     if build || materialize:
-        flags.declare("cpu: pgo-gen: pgo-use:")
+        flags.declare("cpu:")
     if build || run || testing:
         flags.declare("allocator: runtime: runtime-object: jobs: g deterministic-clock")
         flags.declare("actor-mailbox-bytes: actor-mailbox-depth: actor-limit: actor-workers:")
@@ -60,11 +60,11 @@ uses io:
         flags.declare("list timings test-cache test-graph test-bundle")
         flags.declare("test-mutations: test-products test-package test-schedule")
         flags.declare("all-targets brutal abi atomic-stress fuzz")
-        flags.declare("cpu: pgo-gen: pgo-use: no-pie nostdlib")
+        flags.declare("cpu: no-pie nostdlib")
         if bench:
             flags.declare("iterations:")
     if run:
-        flags.declare("watch sandbox: trust-signer: adaptive-opt wasi-dir* wasi-env*")
+        flags.declare("watch sandbox: trust-signer: wasi-dir* wasi-env*")
         flags.declare("surface-host: surface-host-report:")
     if build:
         flags.declare("clock-offset-ms:")
@@ -112,9 +112,8 @@ uses io:
         return 0
     if build && !str.is(name, "o") && !str.is(name, "sign-key") && !str.is(name, "emit"):
         build_only = name
-    if run && !str.is(name, "target") && !str.is(name, "O0") && !str.is(name, "O1") &&
-       !str.is(name, "O2") && !str.is(name, "O3") && !str.is(name, "trust-signer") &&
-       !str.is(name, "watch") && !str.is(name, "sandbox") && !str.is(name, "adaptive-opt"):
+    if run && !str.is(name, "target") && !str.is(name, "trust-signer") &&
+       !str.is(name, "watch") && !str.is(name, "sandbox"):
         source_only = name
     return 0
 
@@ -150,6 +149,18 @@ uses io:
         return host.next_arg(number)
     return host.next_arg(at)
 
+// Refuse an option. One that chose a level of optimization gets a hint.
+pub func unknown(token: wire.View) -> Int
+uses io:
+    var from = 0
+    while from < token.len && from < 2 && wire.view_byte(token, from) == 45:
+        from += 1
+    let name = str.intern(paths.slice(token, from, token.len))
+    let level = token.len > from && token.len <= from + 2 && wire.view_byte(token, from) == 79
+    if level || str.is(name, "release"):
+        return host.error_status(2, "every build is optimized; unknown option: ", token)
+    return host.error_status(2, "unknown option: ", token)
+
 func flag(at: Int) -> Int
 uses io:
     let token = host.argument_view(at)
@@ -175,7 +186,7 @@ uses io:
         if str.is(name, "watch"):
             return host.usage_error("--watch requires run with a Linux x64 executable")
         // Repeat the option as it was written, without its value.
-        return host.error_status(2, "unknown option: ", paths.slice(token, 0, end))
+        return unknown(paths.slice(token, 0, end))
     remember(name)
     if flags.arity(key) != 0:
         if end < token.len:

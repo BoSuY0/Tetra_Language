@@ -32,15 +32,15 @@ $ {page} @/testdata/selfhost/web_probe.html "script programs.js"
 % NAME recursive iteration ownership integers callback storage fixed_width desktop alias islands \
   dynamic_islands portable_values outcomes nested_try spans target heap_nested heap_iteration \
   copy_into
-. web {NAME} testdata/selfhost/{NAME}.t4 -O1
+. web {NAME} testdata/selfhost/{NAME}.t4
 %
 % NAME closures columns optional_chain ranges frame_views vectors inline_records
-. web {NAME} testdata/selfhost/{NAME}.t4 -O3
+. web {NAME} testdata/selfhost/{NAME}.t4
 %
-. web shared examples/cli/platforms/shared_cli.t4 -O3
-. web contracts examples/cli/contracts/main.t4 -O1
-. web escaped examples/cli/memory/safe_view/safe_view_aggregate_copy_escape.tetra -O1
-. web gateway examples/econet/shop_mesh/gateway -O1
+. web shared examples/cli/platforms/shared_cli.t4
+. web contracts examples/cli/contracts/main.t4
+. web escaped examples/cli/memory/safe_view/safe_view_aggregate_copy_escape.tetra
+. web gateway examples/econet/shop_mesh/gateway
 . page recursive iteration ownership integers callback storage fixed_width desktop alias islands \
   dynamic_islands portable_values outcomes nested_try spans target heap_nested heap_iteration \
   copy_into closures columns optional_chain ranges frame_views vectors inline_records shared \
@@ -68,7 +68,7 @@ o actual
 m reference actual
 e reference.json
 e actual.json
-. web {NAME} {SOURCE} -O1
+. web {NAME} {SOURCE}
 )
 . shader tint testdata/selfhost/color.t4
 . shader green examples/cli/todex_portable/main.t4src

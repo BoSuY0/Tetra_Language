@@ -62,6 +62,7 @@ uses io:
 func compile(p: borrow plan.Plan, dest: Int, step: Int, fd: Int, journal: Int) -> Int
 uses io:
     host.reset_document()
+    host.develop()
     host.begin_args()
     host.push_arg(wire.text_view("build"))
     host.push_arg(wire.text_view("--diagnostics=json"))

@@ -88,7 +88,7 @@ suite native_examples
     groups native-ci
     limit 1800
     pass 19 benchmark examples
-    pass four task examples, two islands, 32 service builds and four overflow failures
+    pass four task examples, two islands, 16 service builds and two overflow failures
 
 suite native_sources
     groups native-ci
@@ -486,7 +486,7 @@ command scripts/release/portfolio/phase9-api.sh
     limit 180
     needs curl cc
     run bash -c
-    arg "$1" build -l ssl -l crypto -O2 -o "$2/b" "$3/main.t4" && "$1" build -O2 -o "$2/f" "$3/front.t4" && exec bash "$0" "$2/b" "$2/f" "$2/report"
+    arg "$1" build -l ssl -l crypto -o "$2/b" "$3/main.t4" && "$1" build -o "$2/f" "$3/front.t4" && exec bash "$0" "$2/b" "$2/f" "$2/report"
     arg {name}
     arg {tetra}
     arg {work}
@@ -645,6 +645,7 @@ book library_io
     groups quick
     groups self-check native
     limit 60
+    covers testdata/selfhost/library_io.t4
 
 book part_names
     groups self-check language
@@ -740,6 +741,24 @@ book bounds
     arg seed={seed}
     arg report={program:testdata/selfhost/bounds_report.t4}
     covers testdata/selfhost/bounds_report.t4
+
+# Random walks over lists. The last two numbers are the first seed and the number of programs.
+suite index_search
+    groups self-check native
+    limit 180
+    arg linux-x64
+    arg 1
+    arg 40
+    pass the answers of random walks over lists
+
+suite index_search_32
+    groups self-check native
+    limit 180
+    program testdata/selfhost/index_search.t4
+    arg linux-x86
+    arg 101
+    arg 20
+    pass the answers of random walks over lists
 
 book managed
     groups self-check native
@@ -995,12 +1014,6 @@ book interfaces
     arg seed={seed}
     arg edit={program:testdata/selfhost/interface_edit.t4}
 
-book profile
-    groups quick
-    groups self-check native
-    limit 180
-    arg seed={seed}
-
 book scaffold
     groups self-check packages
     limit 180
@@ -1131,6 +1144,11 @@ book reactor
 
 book faults
     groups quick
+    groups self-check native
+    limit 180
+    arg seed={seed}
+
+book copies
     groups self-check native
     limit 180
     arg seed={seed}
@@ -1477,9 +1495,9 @@ suite backend_six
 
 suite backend_tls
     as service
-    pass eight TLS exchanges: native and cc, O0/O3, one/two workers
+    pass four TLS exchanges: native and cc, one/two workers
     pass four capability, actor, loan and foreign call refusals
-    pass 2 exchanges, 4 waits, 2 descriptor reuses, 2 epoch crossings and 2 timers
+    pass an exchange, 2 waits, 2 descriptor reuses, 2 epoch crossings and 2 timers
     pass guard pages around 64 and 128 KiB stacks, SIGTERM and SIGINT
 
 suite backend_ws

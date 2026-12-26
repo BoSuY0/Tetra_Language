@@ -4,14 +4,12 @@ pub func fixture(name: borrow String) -> Int
 uses io:
     return paths.child(paths.child(repo(), "testdata/selfhost"), name)
 
-pub func build(out_name: borrow String, optimize: Bool, linked: Bool) -> proc.Command
+pub func build(out_name: borrow String, linked: Bool) -> proc.Command
 uses io:
     var cmd = command(cc())
     arg(cmd, "build")
     arg(cmd, "--target")
     arg(cmd, "linux-x64")
-    if optimize:
-        arg(cmd, "-O3")
     if linked:
         arg(cmd, "-l")
         arg(cmd, "ssl")

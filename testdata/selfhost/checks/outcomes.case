@@ -59,11 +59,9 @@
 +         return 6
 +     return read(none, none) + 1
 $ {seed} check -I @/. main.t4
-$ {seed} run -I @/. -O0 main.t4
-$ {seed} run -I @/. -O3 main.t4
+$ {seed} run -I @/. main.t4
 $ tetra check main.t4
-$ tetra run -O0 main.t4
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 = payloads without a value and evaluation order
 : main.t4
 + struct Box:
@@ -104,8 +102,7 @@ $ tetra run -O3 main.t4
 +     case Event.end(done):
 +         return decode()
 +     return 4
-$ tetra run -O0 main.t4
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 = refused records, enums, arguments and tuple indexes
 : main.t4
 + struct R:

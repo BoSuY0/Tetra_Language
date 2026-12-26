@@ -1,0 +1,415 @@
+# The compiler copies small functions into their callers. A program does the same with and
+# without the copies: owners end once, and a fault names every function that was active.
+( ends STATUS
+$ tetra build -o main main.t4
+$ /usr/bin/prlimit --as=67108864 --core=0 -- main
+? {STATUS}
+)
+# The active functions of a fault, from the innermost to the start of the program.
+( active TITLE FUNCTIONS
+_ ^tetra: {TITLE}\n{FUNCTIONS}  at main \+0x[0-9a-f]+\n  at _start \+0x[0-9a-f]+\n$
+^ ^$
+)
+= an owner that a small function may replace ends once
+: main.t4
++ module main
++
++ func make(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(40)
++     v[7] = (i & 3) as u8
++     return v
++
++ func replace(x: inout []u8, v: []u8, c: Int) -> Int
++ uses alloc, mem:
++     if c & 1 == 0:
++         x = v
++     return 0
++
++ func run(v: inout []u8, i: Int) -> Int
++ uses alloc, mem:
++     replace(v, v, i)
++     return v[7] as Int - (i & 3)
++
++ func story(i: Int) -> Int
++ uses alloc, mem:
++     var v = make(i)
++     return run(v, i)
++
++ func main() -> Int
++ uses alloc, mem:
++     var wrong = 0
++     for i in 0..<2000000:
++         wrong += story(i)
++     return wrong
+. ends 0
+= owners, borrowed values and views as arguments
+: main.t4
++ module main
++
++ struct Row:
++     name: String
++     n: Int
++
++ func size(s: borrow String) -> Int:
++     return s.len
++
++ func first(xs: borrow []u8) -> Int
++ uses mem:
++     return xs[0] as Int
++
++ func keep(s: String) -> String:
++     return s
++
++ func rename(row: inout Row, s: String) -> Int
++ uses alloc, mem:
++     row.name = s
++     return row.name.len
++
++ func end(xs: consume []u8) -> Int
++ uses mem:
++     return xs.len
++
++ func grow(n: inout Int, by: Int) -> Int:
++     n += by
++     return n
++
++ func story(i: Int) -> Int
++ uses alloc, mem:
++     var row = Row(name: "a", n: i)
++     var text = keep("text " + "of a row")
++     var total = rename(row, text) + size(row.name) + size(text)
++     let mark = keep(row.name)
++     text = mark + "!"
++     total += rename(row, keep(text)) + grow(row.n, 2) + grow(row.n, total)
++     var xs = core.make_u8(24)
++     xs[0] = 5
++     total += first(xs) + first(xs.prefix(3)) + end(xs)
++     return total - 2 * i
++
++ func main() -> Int
++ uses alloc, mem:
++     var wrong = 0
++     for i in 0..<400000:
++         if story(i) != 130:
++             wrong = 1
++     return wrong
+. ends 0
+= the last value of each path, tests of a result and a loop with a small condition
+: main.t4
++ module main
++
++ var calls: Int
++
++ func kind(n: Int) -> Int:
++     if n == 700:
++         return 217
++     return 221
++
++ func note(a: Int) -> Int:
++     calls = calls * 3 + a
++     return a
++
++ func three(a: Int, b: Int, c: Int) -> Int:
++     note(a)
++     note(b)
++     return note(c)
++
++ func low(n: Int) -> Bool:
++     calls += 1
++     return n < 10 || n == 12
++
++ func many(n: Int) -> Bool:
++     if n > 5:
++         return true
++     return false
++
++ func swap(a: Int, b: Int) -> Int:
++     return b * 10 + a
++
++ func work(n: Int) -> Int:
++     if n > 3 && many(n):
++         calls += 100
++     if n > 7 || !low(n):
++         calls += 1000
++     while !(low(n) || many(n)):
++         calls += 1
++     return calls
++
++ func main() -> Int:
++     three(kind(700) - 1, 3, 36)
++     if calls != 1989:
++         return 1
++     calls = 0
++     var a = 1
++     var sum = 0
++     for i in 0..<14:
++         sum += work(i) + i
++         a = swap(a % 7, i)
++     if sum != 24880 || a != 134:
++         return 2
++     return 0
+. ends 0
+= functions that call themselves and each other
+: main.t4
++ module main
++
++ func down(n: Int) -> Int:
++     if n == 0:
++         return 0
++     return 1 + down(n - 1)
++
++ func even(n: Int) -> Bool:
++     if n == 0:
++         return true
++     return odd(n - 1)
++
++ func odd(n: Int) -> Bool:
++     if n == 0:
++         return false
++     return even(n - 1)
++
++ func main() -> Int:
++     if down(5000) != 5000 || even(3001) || !odd(3001) || !even(0):
++         return 1
++     return 0
+. ends 0
+= the last test of a complete match in a small function
+: main.t4
++ module main
++
++ enum Shape:
++     case dot
++     case line(Int)
++     case box(Int, Int)
++
++ func area(s: Shape) -> Int:
++     match s:
++     case Shape.dot:
++         return 0
++     case Shape.line(n):
++         return n
++     case Shape.box(a, b):
++         return a * b
++
++ func main() -> Int:
++     return area(Shape.dot) + area(Shape.line(3)) + area(Shape.box(4, 5)) - 23
+. ends 0
+= a small function that reads a block or a record through an address keeps it in its own place
+: main.t4
++ module main
++
++ typealias Block = [32]u8
++
++ repr(C) struct Pair:
++     left: i32
++     right: i32
++
++ var bytes: [48]u8
++ var pairs: [3]Pair
++
++ func transfer(to: *mut u8, from: *const u8) -> void
++ uses link:
++     unsafe:
++         let target = to as *mut Block
++         target.write((from as *const Block).read())
++
++ func sum(p: *const Pair) -> Int
++ uses link:
++     unsafe:
++         let pair = p.read()
++         return pair.left as Int * 100 + pair.right as Int
++
++ func both(p: *const Pair, q: *const Pair) -> Int
++ uses link:
++     return sum(p) * 1000 + sum(q)
++
++ func main() -> Int
++ uses link:
++     let first = 5
++     let second = 7
++     for i in 0..<bytes.len:
++         bytes[i] = i as u8
++     for i in 0..<3:
++         pairs[i] = Pair { left: (i + 1) as i32, right: (i + 4) as i32 }
++     unsafe:
++         let start = bytes.ptr as *mut u8
++         transfer(start.offset(8isize), start as *const u8)
++         for i in 0..<32:
++             if bytes[8 + i] != i as u8:
++                 return 1
++         transfer(start, start.offset(8isize) as *const u8)
++         for i in 0..<32:
++             if bytes[i] != i as u8:
++                 return 2
++         let pair = pairs.ptr as *const Pair
++         if both(pair.offset(1isize), pair) != 205104:
++             return 3
++     if bytes[40] != 40 || bytes[47] != 47 || first * second != 35:
++         return 4
++     return 0
+. ends 0
+= a recursion needs no more stack with a copy in it, directly, through others or through a value
+: main.t4
++ // `last` runs only once, at the end. No call of the recursion may keep a place for its variables.
++ module main
++
++ func last(n: Int) -> Int:
++     let v0 = n + 3
++     let v1 = n - 4
++     let v2 = n ^ 5
++     let v3 = n | 6
++     let v4 = n & 7
++     let v5 = n + 8
++     return v0 ^ v1 ^ v2 ^ v3 ^ v4 ^ v5
++
++ func walk(n: Int, sum: Int) -> Int:
++     if n == 0:
++         return last(sum)
++     return walk(n - 1, sum + (n & 3)) + 1
++
++ func even(n: Int, sum: Int) -> Int:
++     if n == 0:
++         return last(sum)
++     return odd(n - 1, sum) + 1
++
++ func odd(n: Int, sum: Int) -> Int:
++     if n == 0:
++         return last(sum) + 1
++     return even(n - 1, sum) + 1
++
++ func again(n: Int, sum: Int, next: fn(Int, Int) -> Int) -> Int:
++     if n == 0:
++         return last(sum)
++     return next(n - 1, sum) + 1
++
++ func through(n: Int, sum: Int) -> Int:
++     return again(n, sum, through)
++
++ func main() -> Int:
++     if walk(100000, 0) == 1 || even(100000, 3) == 1 || through(50000, 3) == 1:
++         return 1
++     return 0
+$ tetra build -o main main.t4
+$ /usr/bin/prlimit --stack=8388608 --core=0 -- main
+= an argument is computed at the call, also if its computation ends the program
+( first ARGUMENTS
+: main.t4
++ module main
++
++ func divide(d: Int, v: Int) -> Int:
++     return 10 / d + v
++
++ func item(xs: []i32, i: Int, d: Int) -> Int
++ uses mem:
++     return d + xs[i]
++
++ func choose(a: Int, v: Int) -> Int:
++     if a > 100:
++         return v
++     return a
++
++ func main() -> Int
++ uses alloc, mem:
++     var xs = core.make_i32(3)
++     var n = 0
++     for i in 0..<8:
++         n += i
++     return {ARGUMENTS}
+. ends 70
+^ ^$
+_ ^$
+)
+. first divide(n - 28, xs[n - 20])
+. first choose(1, xs[n - 20])
+. first choose(xs[n - 20], 10 / (n - 28))
+. first item(xs, xs[n - 20], 10 / (n - 28))
+= an argument that reads memory keeps its value from the call
+: main.t4
++ module main
++
++ var level: Int
++ var levels: [4]Int
++
++ func raise(v: Int) -> Int:
++     level = 100
++     return v * 2 + v
++
++ func put(i: Int, v: Int) -> Int:
++     levels[i] = 9
++     return v + v
++
++ func through(p: *mut Int, v: Int) -> Int
++ uses link:
++     unsafe:
++         p.write(50)
++     return v + 1
++
++ func main() -> Int
++ uses link:
++     level = 5
++     if raise(level) != 15 || level != 100:
++         return 1
++     levels[2] = 4
++     if put(2, levels[2]) != 8 || levels[2] != 9:
++         return 2
++     levels[0] = 6
++     unsafe:
++         if through(levels.ptr as *mut Int, levels[0]) != 7 || levels[0] != 50:
++             return 3
++     return 0
+. ends 0
+= a program with more calls than the tables have copies for
+% DEPTH 1 4
+: many.sh
++ # many.sh DEPTH: 250000 calls of a small function, each through DEPTH others.
++ echo -e 'module main\nvar sum: Int\n@inline(never)\nfunc f0(n: Int) -> Int\nuses io:'
++ echo -e '    if n > 1000:\n        core.panic("x")\n    sum += n\n    return n'
++ for ((i = 1; i <= $1; i++)); do
++     echo -e "func f$i(n: Int) -> Int\nuses io:\n    return f$((i - 1))(n)"
++ done
++ printf -v calls "    f$1(1)\\n%.0s" {1..250}
++ for ((j = 0; j < 1000; j++)); do
++     echo -e "func m$j() -> Int\nuses io:\n$calls    return 0"
++ done
++ echo -e 'func main() -> Int\nuses io:'
++ for ((j = 0; j < 1000; j++)); do echo "    m$j()"; done
++ echo -e "    if sum % 251 == 4:\\n        f$1(2000)\\n    return 0"
+$ /usr/bin/bash many.sh {DEPTH}
+o main.t4
+. ends 101
+_ ^tetra: panic: x\n(  at f[0-9] \+0x[0-9a-f]+\n){2,5}  at main \+0x
+_ at f1 [^\n]*\n(  at f[234] [^\n]*\n)*  at main 
+%
+= a fault inside of a copy names the copied functions
+: main.t4
++ module main
++
++ func stop(n: Int) -> Int
++ uses io:
++     if n > 6:
++         core.panic("too big")
++     return n
++
++ func inner(n: Int) -> Int
++ uses io:
++     return stop(n + 1)
++
++ func outer(n: Int) -> Int
++ uses io:
++     let k = inner(n) + inner(n - 1)
++     return k + 1
++
++ func work(n: Int) -> Int
++ uses io:
++     var sum = 0
++     for i in 0..<n:
++         sum += outer(i)
++     return sum
++
++ func main() -> Int
++ uses io:
++     return work(9)
+. ends 101
+. active panic:\stoo\sbig (  at (stop|inner|outer|work) \+0x[0-9a-f]+\n){4}
+_ at stop [^\n]*\n  at inner [^\n]*\n  at outer [^\n]*\n  at work 

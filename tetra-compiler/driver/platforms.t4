@@ -14,7 +14,7 @@ import runtime.host as host
 import runtime.process as process
 import runtime.targets as targets
 
-pub import runtime.target_order.{SUPPORTED, RELEASED, ordinal}
+pub import runtime.target_order.{ SUPPORTED, RELEASED, ordinal }
 
 pub func build_only(id: Int) -> Bool:
     var i: Int = 0
@@ -119,7 +119,6 @@ uses io:
     caps.memory_tier(id)
     caps.syscalls(id)
     json.boolean("supports_debug_info", id == 1)
-    json.boolean("supports_release_optimize", id <= 7 || id == 12 || id == 13)
     return json.close()
 
 func attribute(name: borrow String, value: borrow String) -> Int:

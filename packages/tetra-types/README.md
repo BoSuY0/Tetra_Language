@@ -38,7 +38,7 @@ the values the source claims, and ends with status 0 only if all agree.
 Build and run one from the repository root:
 
 ```sh
-./tetra build -O2 -I . -I packages/tetra-types -o numbers packages/tetra-types/examples/numbers.t4
+./tetra build -I . -I packages/tetra-types -o numbers packages/tetra-types/examples/numbers.t4
 ./numbers
 ```
 

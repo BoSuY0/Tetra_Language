@@ -92,9 +92,8 @@ $ tetra workspace sync --check "a b"
 $ {seed} workspace sync --check "a b"
 $ tetra workspace run App --workspace "a b"
 ? 7
-. build -O3
-. build -O1 --islands-debug
-. build --release --islands-debug
+. build
+. build --islands-debug
 $ tetra workspace test --jobs=2 "a b"
 > 3/3 passed
 . helper missing

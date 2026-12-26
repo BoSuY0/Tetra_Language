@@ -1,6 +1,6 @@
 # Programs with 32-bit pointers: i386 programs run here, x32 images are only inspected.
 ( build NAME TARGET EMIT ARGS
-$ tetra build --target {TARGET} --emit={EMIT} -I @/. -O3 {ARGS} -o {NAME}
+$ tetra build --target {TARGET} --emit={EMIT} -I @/. {ARGS} -o {NAME}
 )
 ( ends NAME STATUS
 $ {NAME}

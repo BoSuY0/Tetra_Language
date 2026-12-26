@@ -4,34 +4,34 @@
 # part that has a destructor has one owner: the kinds handled and option.handled refuse the
 # stories that give it two.
 = short combinations of values and stories
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 6 short.0 0 3547
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 6 short.0 0 3547
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 6 short.1 0 3388
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 6 short.1 0 3388
 > 0 broken
 = plain records in a slice, pointers and destructors beside an owner
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 points 0 39
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 points 0 39
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 record.points 0 9
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 record.points 0 9
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 slice.points 0 85
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 slice.points 0 85
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 option.points 0 41
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 option.points 0 41
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 pointed 0 16
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 pointed 0 16
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 handled 0 127
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 handled 0 127
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 option.handled 0 145
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 option.handled 0 145
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 3 pointer.slice.text 0 48
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 pointer.slice.text 0 48
 > 0 broken
 = the stories of one kind on 32 bits
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes --target=linux-x86 8 record.slice.text 0 60
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x86 8 record.slice.text 0 60
 > 0 growing
 > 0 broken
 = the same memory after a million builds and drops of each kind
 % TARGET linux-x64 linux-x86
-$ tetra build -O2 --target {TARGET} @/testdata/selfhost/constant_memory.t4 -o program
+$ tetra build --target {TARGET} @/testdata/selfhost/constant_memory.t4 -o program
 $ ./program
 " texts 499838\nlists 499256\nrecords 499292\nchoices 999873\nclosures 999910\nborrowed 499820\n
 %

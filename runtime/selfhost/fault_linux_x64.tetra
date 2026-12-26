@@ -11,6 +11,8 @@ const MAX_MESSAGE: i32 = 1024
 const TRACE_MAGIC: i32 = 0x54465254
 const RECORDS: i32 = 136
 const RECORD_BYTES: i32 = 32
+const NAMES: i32 = 20
+const COPY_BYTES: i32 = 8
 const LABELS: i32 = 24
 const HEX: i32 = 48
 const LOCAL: i32 = 64
@@ -142,7 +144,7 @@ uses link:
 func frame_rule(index: usize, record: usize, pc: usize) -> i32
 uses link:
     let begin = load32(record + 16usize) as usize
-    let established = load32(record + 20usize) as usize
+    let established = (load32(record + 20usize) & 255) as usize
     if begin == 0usize:
         return -1
     if pc < begin:
@@ -159,6 +161,30 @@ uses link:
             return 0
         entry = entry + 1usize
     return 2
+
+func write_place(index: usize, scratch: usize, name: usize, offset: usize) -> void
+uses io, link:
+    write_bytes(index + load32(name) as usize, load32(name + 4usize) as usize)
+    write_label(index, 11usize)
+    write_hex(scratch, offset)
+    write_label(index, 12usize)
+
+// The compiler copies small functions into their callers. Name such copies as if they were
+// calls. A row stands in front of the rows of the copies inside of it.
+func write_copies(index: usize, scratch: usize, record: usize, pc: usize) -> void
+uses io, link:
+    let leaves = load32(record + 28usize) as usize
+    let rows = index + load32(record + 24usize) as usize + leaves * 8usize
+    var left = (load32(record + 20usize) >> 8) as usize
+    while left > 0usize:
+        left = left - 1usize
+        let row = rows + left * COPY_BYTES as usize
+        let start = load32(row) as usize
+        let shape = load32(row + 4usize) as usize
+        if pc >= start && pc - start < shape >> 16:
+            let names = index + load32(index + NAMES as usize) as usize
+            write_place(index, scratch, names + (shape & 65535usize) * 8usize, pc - start)
+            write_label(index, 10usize)
 
 func write_trace(index: usize, scratch: usize) -> void
 uses io, link:
@@ -187,12 +213,8 @@ uses io, link:
             write_label(index, 12usize)
             return
         let offset = pc - code - load32(record) as usize
-        let name = index + load32(record + 8usize) as usize
-        let length = load32(record + 12usize) as usize
-        write_bytes(name, length)
-        write_label(index, 11usize)
-        write_hex(scratch, offset)
-        write_label(index, 12usize)
+        write_copies(index, scratch, record, offset)
+        write_place(index, scratch, record + 8usize, offset)
         let rule = frame_rule(index, record, offset)
         if rule < 0:
             return

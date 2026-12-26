@@ -119,8 +119,8 @@ verify structs passed by value and callbacks in both directions.
 - **S3.2:** Use LinearScan for each x64 function. Include liveness,
   spill slots, coalescing, callee-saved registers, and separate GPR and XMM
   register sets. Remove `p25.*` benchmark recognizers.
-- **S3.3:** Add `-O0`, `-O1`, `-O2`, `-O3`, and `-Os`; make
-  `--release` use `-O2`. Implement SSA promotion, constant propagation,
+- **S3.3:** Optimize every build in the same way, without levels.
+  Implement SSA promotion, constant propagation,
   value numbering, dead-code and CFG cleanup, tail calls, cost-based
   inlining, loop motion, and strength reduction. Use validated
   `FactNoAlias` and bounds proofs. Reorder default struct fields to avoid

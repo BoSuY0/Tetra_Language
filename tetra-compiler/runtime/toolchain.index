@@ -584,7 +584,7 @@ packages/tetra-ui/lib/ui/state.t4
 packages/tetra-ui/lib/ui/virtual_list.t4
 00010741 a0121ce275972231fd5a59a9c136deea0b5c5d9f41cdb3a1a0204a2f6926fff9
 packages/tetra-ui/lib/ui/widgets.t4
-00008481 1ecee12910b9d2f0b750be3d7e9391a7f15ad350274599dc120b99cf8ec73c61
+00009564 d2af5af859efeaea1f3795efb37de8a6c8961c963059ff873e6059abbde91346
 runtime/selfhost/fault_linux_x64.tetra
 00006258 70ef6a9465781f8852feb560583d9f85a3dc941ba8c47f66e5953e9995a083b4
 runtime/selfhost/privacy_token_linux_x64.tetra

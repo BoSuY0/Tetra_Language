@@ -515,9 +515,10 @@ and terminates the process with status 101. Use the allocator's fallible API
 when the program can continue after an allocation fails.
 
 The reporter reads a mapped index built from the linker symbols and frame rules.
-It prints function names and offsets without allocating memory. With `-g`, the
-same linker input also produces `.symtab` and `.eh_frame` for a debugger. The
-report stops if the next frame is unreadable or uses an unsupported layout.
+It prints function names and offsets without allocating memory. The compiler copies small
+functions into their callers. The report names such a copy like a call, with the offset from the
+start of the copy. With `-g`, the same linker input also produces `.symtab` and `.eh_frame` for a
+debugger. The report stops if the next frame is unreadable or uses an unsupported layout.
 The Linux reactor handles `SIGINT` and `SIGTERM` through `signalfd`.
 Frozen Island images retain their separate entry and link contract.
 

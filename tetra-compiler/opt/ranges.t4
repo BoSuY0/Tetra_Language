@@ -649,7 +649,7 @@ uses io:
     let last = index_end(site)
     if last <= head + 1:
         return 0
-    if host.level_three() && checked_access(site, last) != 0:
+    if checked_access(site, last) != 0:
         return site
     let start = descriptor(head, last)
     if start == 0:
@@ -699,7 +699,7 @@ func analyze() -> Int
 uses io:
     if host.check_only() || host.tsir() || host.materializing() && host.structured() == 0 ||
        host.kernel() || host.bare() || host.riscv() || host.thumb() || host.object() ||
-       host.native_object() || host.system_link() || !host.optimize() || host.debug():
+       host.native_object() || host.system_link():
         return 0
     facts.start()
     var pc = 0

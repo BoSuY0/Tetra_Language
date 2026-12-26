@@ -74,10 +74,7 @@ uses io:
 pub func select() -> Int
 uses io:
     if !host.mesh():
-        // A program without the TLS libraries leaves out the calls behind that constant even
-        // without optimization. Otherwise they would need the libraries.
-        let wanted = host.optimize() || catalog.without_tls() || host.small()
-        if !wanted || host.debug() || host.check_only() || host.tsir():
+        if host.check_only() || host.tsir():
             return 0
         if host.object() || host.native_object() || host.kernel() || host.system_link():
             return 0

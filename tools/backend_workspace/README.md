@@ -78,7 +78,7 @@ Restart it after a crash or a compiler upgrade. A lock protects socket recovery.
 Both peers check the user, group, executable, working directory, root and mount
 namespace. The socket lives in the private project cache. Use a regular Linux x64
 file build or check. The daemon accepts the target, output, import and library
-options, optimization level and incremental profile. It never runs the program.
+options and incremental profile. It never runs the program.
 It serializes requests and forks a compiler worker for each one. The worker uses
 the client's output streams and creation mask. It reads the live inputs, checks
 locks, resolves imports and validates the current generation. The listener does
@@ -172,7 +172,7 @@ From the checkout, choose a workspace of local source packages and a separate pr
 cache directory. For example:
 
 ```sh
-"$cc" build -O2 -I tetra-compiler -I . -o "$work/check" tools/backend_workspace/check.t4
+"$cc" build -I tetra-compiler -I . -o "$work/check" tools/backend_workspace/check.t4
 "$work/check" "$cc" "$PWD/testdata/selfhost/sample_api" \
     "$work/check-cache" api/src/main.t4 api/src/front.t4
 ```
@@ -198,15 +198,15 @@ and runtime trees. Use ordinary `check` for other layouts.
 ## Reproduce
 
 ```sh
-"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+"$cc" build -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/units-test" testdata/selfhost/backend_incremental.t4
-"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+"$cc" build -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/cache-test" testdata/selfhost/backend_project_cache.t4
-"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+"$cc" build -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/workspace-test" testdata/selfhost/backend_workspace.t4
-"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+"$cc" build -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/packages-test" testdata/selfhost/backend_packages.t4
-"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost -l ssl -l crypto \
+"$cc" build -I tetra-compiler -I . -I testdata/selfhost -l ssl -l crypto \
     -o "$work/editor-test" testdata/selfhost/backend_editor.t4
 env -i PATH='' "$work/units-test" "$cc" "$work"
 env -i PATH='' "$work/cache-test" "$cc" "$work"
@@ -238,11 +238,11 @@ Use a fresh, absolute, mode-0700 `work` directory. Build both compilers privatel
 (cd "$baseline" && bash scripts/dev/bootstrap.sh --self-host -o "$work/base")
 bash scripts/dev/bootstrap.sh --self-host -o "$work/candidate"
 cc="$work/candidate"
-"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+"$cc" build -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/relink-test" testdata/selfhost/backend_relink.t4
-"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+"$cc" build -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/bench" testdata/selfhost/backend_builds.t4
-"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+"$cc" build -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/service-test" testdata/selfhost/backend_build_service.t4
 env -i PATH='' "$work/relink-test" "$cc" "$work" "$work/base"
 env -i PATH='' "$work/bench" "$work/base" "$work" "$cc" "$baseline"
@@ -263,9 +263,9 @@ For the SSD comparison, use the prior bundled compiler from `dce162aca` as
 Run from the candidate checkout. Use the same library directory for both compilers.
 
 ```sh
-"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+"$cc" build -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/changes-test" testdata/selfhost/backend_changes.t4
-"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+"$cc" build -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/handler-test" testdata/selfhost/backend_handler.t4
 env -i PATH='' "$work/changes-test" "$work/base" "$work" "$cc" "$PWD"
 env -i PATH='' "$work/handler-test" "$cc" "$work/changes"

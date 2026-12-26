@@ -1,12 +1,9 @@
-// Only validated, authorized host programs reach this module. An adaptive
-// launch records counters in an anonymous fd and promotes a verified -O3
-// rebuild. The program runs exactly once, even if the rebuild fails.
+// Only validated, authorized host programs reach this module.
 module driver.materialized_run
 
 import codegen.x64 as x64
 import driver.cache_home as cache
 import driver.materialized_store as store
-import driver.profile as profile
 import lib.core.wire as wire
 import lib.sys.linux as linux
 import runtime.host as host
@@ -21,76 +18,22 @@ func compile() -> Int
 uses io:
     let image = process.memory()
     host.capture(process.copy(image))
-    profile.prepare()
     if x64.generate() != 0:
         return host.fail("Todex: native materialization failed")
     return process.seal(image)
-
-func train(counter: Int) -> Int
-uses io:
-    // Only the profile descriptor survives exec. Never hand cache or compiler
-    // descriptors to the program.
-    let fd = linux.syscall3(72u64, counter as u64, 0u64, 16u64) as Int
-    if fd < 0:
-        return host.fail("Todex: cannot set up profile recording")
-    host.instrument(fd, true)
-    return host.launch(compile())
-
-func promote(counter: Int) -> Int
-uses io:
-    process.seal(counter)
-    if linux.lseek(counter as i64, 0i64, 0) != 0i64:
-        return host.fail("Todex: cannot rewind captured profile")
-    host.instrument(counter, false)
-    let image = compile()
-    let dir = store.directory()
-    cache.lock(dir)
-    store.publish(dir, image, true)
-    linux.close(image as i64)
-    linux.close(dir as i64)
-    return 0
-
-func adaptive() -> Int
-uses io:
-    message("Todex adaptive launch (-O1)\n")
-    let counter = process.memory()
-    let pid = process.fork()
-    if pid == 0:
-        return train(counter)
-    let status = process.wait(pid, true)
-    if status & 127 != 0:
-        return 128 + (status & 127)
-    if linux.lseek(counter as i64, 0i64, 2) > 0i64:
-        let worker = process.fork()
-        if worker == 0:
-            return promote(counter)
-        if process.wait(worker, true) == 0:
-            message("Todex adaptive optimization: published -O3 PGO\n")
-        else:
-            message("Todex adaptive optimization: retaining previous image\n")
-    linux.close(counter as i64)
-    return status >> 8
 
 pub func execute() -> Int
 uses io:
     let dir = store.directory()
     if dir < 0:
-        if host.adapt():
-            return host.fail("Todex: --adaptive-opt needs a user cache directory")
         return host.launch(compile())
     cache.lock(dir)
     var image = store.lookup(dir)
     if image >= 0:
-        if store.promoted():
-            message("Todex cache hit (-O3 PGO)\n")
-        else:
-            message("Todex cache hit\n")
-    else if host.adapt():
-        linux.close(dir as i64)
-        return adaptive()
+        message("Todex cache hit\n")
     else:
         image = compile()
-        store.publish(dir, image, false)
+        store.publish(dir, image)
         message("Todex cache miss\n")
     linux.close(dir as i64)
     return host.launch(image)

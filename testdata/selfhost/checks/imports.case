@@ -35,11 +35,9 @@
 +     return add(p.x, 2) - 42
 ( check
 $ {seed} check -I @/. app/main.t4
-$ {seed} run -I @/. -O0 app/main.t4
-$ {seed} run -I @/. -O3 app/main.t4
+$ {seed} run -I @/. app/main.t4
 $ tetra check app/main.t4
-$ tetra run -O0 app/main.t4
-$ tetra run -O3 app/main.t4
+$ tetra run app/main.t4
 )
 . check
 : app/main.t4
@@ -57,8 +55,7 @@ $ tetra run -O3 app/main.t4
 +     return add(more(38), 2) - 42
 $ {seed} check -I @/. app/main.t4
 $ tetra check app/main.t4
-$ tetra run -O0 app/main.t4
-$ tetra run -O3 app/main.t4
+$ tetra run app/main.t4
 : app/main.t4
 + module app.main
 + import lib.api as m
@@ -67,8 +64,7 @@ $ tetra run -O3 app/main.t4
 +     return m.callback(p.x) + m.bias - 42
 ( check2
 $ tetra check app/main.t4
-$ tetra run -O0 app/main.t4
-$ tetra run -O3 app/main.t4
+$ tetra run app/main.t4
 )
 . check2
 = refused names, aliases and mutable globals
@@ -177,13 +173,13 @@ $ tetra check app/main.t4
 $ {seed} check -I @/. app/main.t4
 ? 1
 ! {TEXT}
-$ {seed} build -I @/. -O0 -o bad app/main.t4
+$ {seed} build -I @/. -o bad app/main.t4
 ? 1
 ! {TEXT}
 $ tetra check app/main.t4
 ? 1
 ! {TEXT}
-$ tetra build -O0 -o bad app/main.t4
+$ tetra build -o bad app/main.t4
 ? 1
 ! {TEXT}
 )

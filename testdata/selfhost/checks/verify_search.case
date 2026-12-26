@@ -157,7 +157,7 @@ $ /usr/bin/bash session {verify} {dir} @/. {compiler} all
 : session
 + . ./setup.sh
 + cat planted >> repo/testdata/selfhost/shapes/pieces.txt
-+ $search seed=7 -O0 compiler=$PWD/cc failures=2 --budget=60s > out
++ $search seed=7 compiler=$PWD/cc failures=2 --budget=60s > out
 + echo "status $?"
 + grep '^FAIL' out
 + grep -c 'spill(' out
@@ -184,7 +184,7 @@ T FAIL    memory grows: grows
 : session
 + . ./setup.sh
 + cp together repo/testdata/selfhost/shapes/pieces.txt
-+ options="-O0 compiler=$PWD/cc failures=1"
++ options="compiler=$PWD/cc failures=1"
 + $search seed=7 $options --budget=20s > out
 + echo "status $?"
 + grep '^FAIL\|unclear' out
@@ -205,7 +205,7 @@ T again FAIL    a check of the runtime
 : session
 + . ./setup.sh
 + cat planted >> repo/testdata/selfhost/shapes/pieces.txt
-+ options="-O0 compiler=$PWD/cc failures=2"
++ options="compiler=$PWD/cc failures=2"
 + $search seed=7 $options > out
 + ls store/kept/* | wc -l
 + $search seed=8 $options > again
@@ -249,9 +249,9 @@ T in time
 + . ./setup.sh
 + cat twice >> repo/testdata/selfhost/shapes/pieces.txt
 + touch repaired
-+ $search seed=7 -O0 compiler=$PWD/cc cases=32 --budget=60s | grep '^search\|^second'
++ $search seed=7 compiler=$PWD/cc cases=32 --budget=60s | grep '^search\|^second'
 + touch checks
-+ $search seed=7 -O0 compiler=$PWD/cc failures=1 --budget=60s > out
++ $search seed=7 compiler=$PWD/cc failures=1 --budget=60s > out
 + echo "status $?"
 + grep -c 'second releases were not' out
 + grep '^FAIL' out

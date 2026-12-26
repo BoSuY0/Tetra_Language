@@ -3,7 +3,7 @@ module backend_tls
 func rejected(reason: borrow String) -> Int
 uses io, link:
     t.write("invalid.t4", str.capture(0))
-    var cmd = t.build("bad", false, true)
+    var cmd = t.build("bad", true)
     return t.compile(cmd, t.path_in("invalid.t4"), reason)
 
 func negatives() -> Int

@@ -31,7 +31,7 @@ fi
 build() {
     local program=$1
     shift
-    "$compiler" build -O2 "$@" -I tetra-compiler -I . -I testdata/selfhost \
+    "$compiler" build "$@" -I tetra-compiler -I . -I testdata/selfhost \
         -o "$programs/$program" "testdata/selfhost/$program.t4"
 }
 

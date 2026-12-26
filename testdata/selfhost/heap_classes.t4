@@ -1,6 +1,6 @@
 // Every block class through the code that the compiler emits for owned slices.
 // New values are zero, values keep their bytes, and freed memory serves the next
-// owner. The output is equal for every optimization level and memory report.
+// owner. The output is equal for every memory report.
 module heap_classes
 
 import lib.core.collections.vector as v

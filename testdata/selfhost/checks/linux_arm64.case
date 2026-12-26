@@ -12,18 +12,18 @@ $ /usr/bin/qemu-aarch64 ./program
 % NAME portable_values spans callback outcomes integers iteration recursive islands \
   dynamic_islands columns storage closures fixed_width heap_nested heap_iteration copy_into \
   callable_globals nested_try vectors frame_views
-. build testdata/selfhost/{NAME}.t4 -O3
+. build testdata/selfhost/{NAME}.t4
 %
-. build testdata/selfhost/target.t4 -O3
+. build testdata/selfhost/target.t4
 ^ ^linux-arm64\s*$
-. build testdata/selfhost/desktop.t4 -O3
+. build testdata/selfhost/desktop.t4
 ^ ^desktop storage passed\s*$
 = programs that stop themselves
 % NAME malformed_enum frame_view_bounds
-. build testdata/selfhost/{NAME}.t4 -O1
+. build testdata/selfhost/{NAME}.t4
 ? 70
 %
-. build testdata/selfhost/refused_block.t4 -O3
+. build testdata/selfhost/refused_block.t4
 ? 70
 _ ^tetra: fatal memory MEMRT2006 double_drop_or_invalid_block_state\n$
 : main.t4
@@ -32,28 +32,26 @@ _ ^tetra: fatal memory MEMRT2006 double_drop_or_invalid_block_state\n$
 +
 + func main() -> Int:
 +     return 7 % zero()
-% LEVEL -O0 -O3
-$ tetra build --target linux-arm64 {LEVEL} main.t4 -o program
+$ tetra build --target linux-arm64 main.t4 -o program
 $ /usr/bin/qemu-aarch64 ./program
 ? 70
 "
 ' tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\n
-%
 = scalar and floating-point operations
-. build examples/cli/platforms/shared_cli.t4 -O3
+. build examples/cli/platforms/shared_cli.t4
 ^ ^Tetra cross-platform CLI OK\s*$
-. build examples/cli/numerics/scalar_arithmetic.tetra -O3
-. build examples/cli/stdlib/math_real.tetra -O3
-. build testdata/selfhost/real_functions.t4 -O3
-. build testdata/selfhost/real_arithmetic.t4 -O3
+. build examples/cli/numerics/scalar_arithmetic.tetra
+. build examples/cli/stdlib/math_real.tetra
+. build testdata/selfhost/real_functions.t4
+. build testdata/selfhost/real_arithmetic.t4
 = the same memory after many builds and drops of each kind
-. build testdata/selfhost/constant_memory.t4 -O2
+. build testdata/selfhost/constant_memory.t4
 " texts 699964\nlists 699853\nrecords 299859\nchoices 400044\nclosures 999979\nborrowed 99964\n
 = combinations of owned values and stories
 : run.sh
 + exec /usr/bin/qemu-aarch64 "$1"
 ( shapes KIND REFUSED
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes --target=linux-arm64 1 {KIND} 0 {REFUSED}
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-arm64 1 {KIND} 0 {REFUSED}
 > 0 growing
 > 0 broken
 )

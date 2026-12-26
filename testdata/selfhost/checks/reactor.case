@@ -15,12 +15,12 @@
 + ./clock || exit
 + (( ${EPOCHREALTIME/./} - ${first/./} >= 74000 )) || echo early
 % TARGET linux-x64 linux-x86
-$ tetra build -O3 --target={TARGET} -o clock clock.t4
+$ tetra build --target={TARGET} -o clock clock.t4
 $ /usr/bin/bash timed.sh
 ^ ^$
 _ ^$
 %
-$ tetra build -O3 --deterministic-clock -o clock clock.t4
+$ tetra build --deterministic-clock -o clock clock.t4
 $ clock
 ^ ^$
 _ ^$
@@ -84,16 +84,14 @@ _ ^$
 )
 = waits for descriptors let other actors run
 . waits
-% LEVEL -O0 -O3
 % WORKERS 1 2
-$ tetra build {LEVEL} --actor-workers={WORKERS} -o waits waits.t4
+$ tetra build --actor-workers={WORKERS} -o waits waits.t4
 $ {live} reactor ./waits
 " descriptor waits let other actors run\n
 %
-$ tetra build {LEVEL} --target=linux-x86 -o waits waits.t4
+$ tetra build --target=linux-x86 -o waits waits.t4
 $ {live} reactor ./waits
 " descriptor waits let other actors run\n
-%
 # Descriptor 3 leads to another node, 4 ends a turn that blocks its worker and 5 is ready later.
 = a busy worker delays no event of another one
 : beside.t4
@@ -141,7 +139,7 @@ $ {live} relay ./beside
 %
 = a program for macOS binds its system library
 . waits
-$ tetra build -O3 --target=macos-x64 -o waits waits.t4
+$ tetra build --target=macos-x64 -o waits waits.t4
 b waits 0 cffaedfe07000001
 b waits 12 02000000
 $ /usr/bin/llvm-objdump --macho --dyld-info waits
@@ -162,7 +160,7 @@ $ /usr/bin/llvm-objdump --macho --dyld-info waits
 + wait $!
 + echo "$line $?" "$(/usr/bin/cat errors - <&3)"
 % TARGET linux-x64 linux-x86
-$ tetra build -O3 --target={TARGET} -o sleeps sleeps.t4
+$ tetra build --target={TARGET} -o sleeps sleeps.t4
 $ /usr/bin/bash signal.sh TERM
 ^ ^ready 143\s*$
 $ /usr/bin/bash signal.sh INT
@@ -175,6 +173,6 @@ $ /usr/bin/bash signal.sh INT
 +     print("ready\n")
 +     unsafe:
 +         return core.wait_fd(3, 1, -1, core.cap_io()) - 16
-$ tetra build -O3 -o closed closed.t4
+$ tetra build -o closed closed.t4
 $ {live} guards ./closed
 " actor and reactor stacks lie between guard pages\n

@@ -89,11 +89,9 @@
 +         return 10
 +     return 0
 $ {seed} check -I @/. main.t4
-$ {seed} run -I @/. -O0 main.t4
-$ {seed} run -I @/. -O3 main.t4
+$ {seed} run -I @/. main.t4
 $ tetra check main.t4
-$ tetra run -O0 main.t4
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 = exclusive and inclusive bounds of the full width
 : main.t4
 + func classify(x: u64) -> Int:
@@ -112,8 +110,7 @@ $ tetra run -O3 main.t4
 +         return 2
 +     return 0
 $ {seed} check -I @/. main.t4
-$ tetra run -O0 main.t4
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 = refused patterns, conditions and loop control
 ( base
 : main.t4
@@ -224,7 +221,7 @@ $ tetra check main.t4
 + func main() -> Int:
 +     return fail_case(false)
 $ {seed} check -I @/. main.t4
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 ( base3
 : main.t4
 + enum Item:

@@ -51,8 +51,7 @@ $ tetra run {ARGS} vouched.t4
 )
 = memory of the system on Linux x64
 . programs
-. stops -O0
-. stops -O3
+. stops
 = an address of nobody on Linux x86
 ( address NAME BODY
 : {NAME}.t4
@@ -67,9 +66,9 @@ $ tetra run {ARGS} vouched.t4
 )
 . address slice return core.raw_slice_u8_from_parts(data, 64, memory)[0] as Int
 . address pointer return core.load_i32(data, memory)
-$ tetra run --target=linux-x86 -O0 slice.t4
+$ tetra run --target=linux-x86 slice.t4
 ? 70
 ' tetra: slice range is not in Tetra memory; use pointer.slice(n)\n
-$ tetra run --target=linux-x86 -O3 pointer.t4
+$ tetra run --target=linux-x86 pointer.t4
 ? 70
 '

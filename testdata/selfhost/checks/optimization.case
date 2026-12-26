@@ -1,21 +1,7 @@
 # Execute each supported tier on a host that can run it. Require real machine instructions, tail
 # correctness and rejected unsupported tiers.
-= levels, release mode and software floats
-$ tetra build -O2 @/testdata/selfhost/products.t4 -o app1
-$ app1
-"
-$ tetra build --release -O2 @/testdata/selfhost/products.t4 -o app2
-$ app2
-"
-m app1 app2
-$ tetra build -Os @/testdata/selfhost/products.t4 -o app3
-$ app3
-"
-$ tetra build -O1 @/testdata/selfhost/products.t4 -o app4
-$ app4
-"
-z app3 < app4
-$ tetra build -O3 --soft-float @/testdata/selfhost/products.t4 -o app5
+= software floats
+$ tetra build --soft-float @/testdata/selfhost/products.t4 -o app5
 $ app5
 "
 q app5 \\x66\\x0f\\xf4\\xda
@@ -29,26 +15,25 @@ $ {OUT}
   105 70 16 -513932060\n1225679852 -6833894709502781303 -854236811442929931\n\
   34137 71 82 2008299644\n-2147483600\n137\n2147483547\n-2147483194\n
 )
-. chains plain -O0
-. chains usual -O1
+. chains usual
 . chains bare --cpu=baseline
-. chains second -O2
-. chains third -O3
-. chains small -Os
-. chains trained -O2 --pgo-gen chains.profile
-. chains guided -O2 --pgo-use chains.profile
+. chains debugged -g
 m bare usual
-# The cast, the sum and the sign of a chain stay in one register at each optimized level.
-( joined OUT
-i {OUT} \x48\x63\xc0\x05\x78\x56\x34\x12\x48\x98
-)
-q plain \x48\x63\xc0\x05\x78\x56\x34\x12\x48\x98
-. joined usual
-. joined second
-. joined third
-. joined small
+# The cast, the sum and the sign of a chain stay in one register.
+i usual \x48\x63\xc0\x05\x78\x56\x34\x12\x48\x98
+= a function that calls itself last reuses its arguments
+$ tetra build @/testdata/selfhost/tail_calls.t4 -o tails
+$ tails deep
+" tail calls\n
+# A debugger needs every frame.
+$ tetra build -g @/testdata/selfhost/tail_calls.t4 -o tails
+$ tails
+" tail calls\n
+$ tetra build --target linux-x86 @/testdata/selfhost/tail_calls.t4 -o tails
+$ tails
+" tail calls\n
 = a chain stops at the first bad index
-( trap LEVEL VALUE
+( trap VALUE
 : trap.t4
 + func pick(xs: inout []Int, ys: inout []Int, name: borrow String, i: Int) -> Int
 + uses io:
@@ -62,32 +47,18 @@ q plain \x48\x63\xc0\x05\x78\x56\x34\x12\x48\x98
 +     var xs: []Int = core.make_i32(4)
 +     var ys: []Int = core.make_i32(4)
 +     return pick(xs, ys, "chain", 4)
-$ tetra build {LEVEL} trap.t4 -o trap
+$ tetra build trap.t4 -o trap
 $ trap
 ? 70
 " start
 )
-. trap -O0 xs[0] = xs[i]
-. trap -O0 xs[0] = xs[i - 5] * 2
-. trap -O0 xs[i] = 3
-. trap -O0 xs[i] = ys[0]
-. trap -O0 xs[0] = ys[i]
-. trap -O0 xs[0] = name[i + 1] as Int
-. trap -O0 xs[0] = (xs[1] + ys[i]) * 3
-. trap -O1 xs[0] = xs[i]
-. trap -O1 xs[0] = xs[i - 5] * 2
-. trap -O1 xs[i] = 3
-. trap -O1 xs[i] = ys[0]
-. trap -O1 xs[0] = ys[i]
-. trap -O1 xs[0] = name[i + 1] as Int
-. trap -O1 xs[0] = (xs[1] + ys[i]) * 3
-. trap -O3 xs[0] = xs[i]
-. trap -O3 xs[0] = xs[i - 5] * 2
-. trap -O3 xs[i] = 3
-. trap -O3 xs[i] = ys[0]
-. trap -O3 xs[0] = ys[i]
-. trap -O3 xs[0] = name[i + 1] as Int
-. trap -O3 xs[0] = (xs[1] + ys[i]) * 3
+. trap xs[0] = xs[i]
+. trap xs[0] = xs[i - 5] * 2
+. trap xs[i] = 3
+. trap xs[i] = ys[0]
+. trap xs[0] = ys[i]
+. trap xs[0] = name[i + 1] as Int
+. trap xs[0] = (xs[1] + ys[i]) * 3
 = a result in a register does not go over the stack
 : joined.t4
 + module joined
@@ -115,17 +86,14 @@ $ trap
 +     if sum != -15:
 +         return 1
 +     return 0
-% LEVEL -O0 -O2 -O3
-$ tetra build {LEVEL} joined.t4 -o joined{LEVEL}
-$ joined{LEVEL}
-%
+$ tetra build joined.t4 -o joined
+$ joined
 : pairs.sh
 + export PATH=/usr/bin LC_ALL=C
 + objdump -D -b binary -m i386:x86-64 --start-address=0xf0 "$1" |
 +   awk '/push +%rax$/ { at = NR } /pop +%rax$/ && at == NR - 1 { n++ } END { print n + 0 }'
-$ /usr/bin/bash pairs.sh joined-O2
+$ /usr/bin/bash pairs.sh joined
 " 0\n
-z joined-O2 < joined-O0
 = instructions of every processor tier
 # tier.sh TIER PRODUCT MULTIPLY FEATURE...: build three programs for a tier, run them and
 # look for its instructions. An older tier missing on the host also refuses the newer ones.
@@ -137,7 +105,7 @@ z joined-O2 < joined-O0
 + [ $tier != baseline ] || host=yes
 + seen=refused
 + for p in products lanes vectors; do
-+   $cc build -O3 --cpu=$tier $from/$p.t4 -o $tier-$p 2>$tier.err || continue
++   $cc build --cpu=$tier $from/$p.t4 -o $tier-$p 2>$tier.err || continue
 +   seen=runs; [ -z "$(./$tier-$p 2>&1)" ] && ./$tier-$p || seen=fails
 + done
 + has() { od -An -v -tx1 $tier-$1 | tr -d ' \n' | grep -q $2 && echo $1 has $2; }
@@ -164,11 +132,11 @@ $ /usr/bin/bash tier.sh {TIER} {PRODUCT} {MULTIPLY} {compiler} @/testdata/selfho
 + export PATH=/usr/bin
 + cpu=$1 cc=$2 seed=$3
 + if ! grep -q GenuineIntel /proc/cpuinfo; then
-+   $cc build --cpu $cpu -O3 -o native-$cpu sample.t4 2>&1 && exit 1
++   $cc build --cpu $cpu -o native-$cpu sample.t4 2>&1 && exit 1
 +   exit 0
 + fi
-+ $seed build --cpu $cpu -O3 -o seed-$cpu sample.t4 >/dev/null || exit 1
-+ $cc build --cpu $cpu -O3 -o native-$cpu sample.t4 >/dev/null || exit 1
++ $seed build --cpu $cpu -o seed-$cpu sample.t4 >/dev/null || exit 1
++ $cc build --cpu $cpu -o native-$cpu sample.t4 >/dev/null || exit 1
 + ./native-$cpu || exit 1
 + for x in tcodegen tintel-compat; do cmp native-$cpu.$x.json seed-$cpu.$x.json || exit 1; done
 + # One line without blanks, whose digests belong to the files beside it.
@@ -183,26 +151,13 @@ $ /usr/bin/bash tier.sh {TIER} {PRODUCT} {MULTIPLY} {compiler} @/testdata/selfho
 +     host_cpuid_snapshot_sha256: $h})' native-$cpu.tintel-compat.json
 + # A receipt that somebody edited protects the product.
 + echo edited >native-$cpu.tintel-compat.json; before=$(sum native-$cpu)
-+ $cc build --cpu $cpu -O3 -o native-$cpu sample.t4 2>&1 && exit 1
++ $cc build --cpu $cpu -o native-$cpu sample.t4 2>&1 && exit 1
 + [ $before = $(sum native-$cpu) ] && cat native-$cpu.tintel-compat.json
 % CPU native sse4.1
 $ /usr/bin/bash product.sh {CPU} {compiler} {seed}
 ^ ^tetra.native_artifact_codegen.v2\ntrue\n.*companion.*\nedited\n$|verified Intel
 %
 = refused options
-: sample.t4
-+ module sample
-+ func main() -> Int:
-+     return 0
-$ tetra build --cpu=native -O3 --pgo-gen app17.tcodegen.json sample.t4 -o app17
-? 1
-_ conflicts|verified Intel
-x app17
-x app17.tcodegen.json
-$ tetra build -O3 --release @/testdata/selfhost/products.t4 -o app18
-? 2
-! conflicting optimization
-x app18
 $ tetra build --cpu=avx3 @/testdata/selfhost/products.t4 -o app19
 ? 1
 ! unknown CPU tier
@@ -212,10 +167,6 @@ $ tetra build --target=wasm32-web --cpu=native @/testdata/selfhost/products.t4 -
 ! requires a Linux x64
 x app20
 = refused vectors and constant arithmetic
-: sample.t4
-+ module sample
-+ func main() -> Int:
-+     return 0
 : float.t4
 + func main() -> Int:
 +     let x = simd<i32, 0>()

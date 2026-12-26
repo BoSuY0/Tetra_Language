@@ -16,13 +16,13 @@ uses io:
     t.require(name != 0, "missing compiler counters")
     return t.require(t.occurrences(paths.read(name), first) == 1, first)
 
-func step(build: Bool, cached: Bool, optimize: Bool, rc: Int) -> Int
+func step(build: Bool, cached: Bool, baseline: Bool, rc: Int) -> Int
 uses io, link:
     var cmd = t.command(t.cc())
     if build:
         t.arg(cmd, "build")
-        if optimize:
-            t.arg(cmd, "-O2")
+        if baseline:
+            t.arg(cmd, "--cpu=baseline")
         t.arg(cmd, "-o")
         if cached:
             t.arg(cmd, "warm")
@@ -48,14 +48,14 @@ uses io:
     return t.require(clean == content.file(t.path_in("warm")).hash, "changed executable bytes")
 
 // Build and check after an edit, then again without one. All four use the old results.
-func edited(expected: Int, optimize: Bool) -> Int
+func edited(expected: Int, baseline: Bool) -> Int
 uses io, link:
-    step(true, false, optimize, 0)
-    step(true, true, optimize, 0)
+    step(true, false, baseline, 0)
+    step(true, true, baseline, 0)
     same_file()
     var run = t.command(t.path_in("warm"))
     t.run(run, expected)
-    step(true, true, optimize, 0)
+    step(true, true, baseline, 0)
     same_file()
     stats("objects", "path=unchanged\n")
     let plain = step(false, false, false, 0)

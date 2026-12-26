@@ -222,7 +222,7 @@ uses io, link:
     var name = "cold"
     if cached:
         name = "warm"
-    var cmd = t.build(name, false, false)
+    var cmd = t.build(name, false)
     if cached:
         t.arg(cmd, "--incremental")
         t.path(cmd, t.path_in("units"))

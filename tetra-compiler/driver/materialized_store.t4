@@ -17,7 +17,7 @@ import runtime.input_log as log
 import runtime.process as process
 import runtime.stream as stream
 
-// The magic, the identity, the tier and the size of the list. The list and the image follow.
+// The magic, the identity and the size of the list. The list and the image follow.
 const HEADER: Int = 44
 const LIMIT: Int = 16777216
 const MAGIC: String = "TETRAM02"
@@ -25,7 +25,6 @@ const MAGIC: String = "TETRAM02"
 var program: Int
 var identity: Int
 var leaf: Int
-var optimized: Bool
 
 // Called on authenticated bytes, before the decoder appends any tokens.
 pub func identify(data: wire.View) -> Int
@@ -75,11 +74,8 @@ uses io:
     let family = child(root, wire.text_view("materialized"))
     return child(family, str.text(program))
 
-pub func promoted() -> Bool:
-    return optimized
-
 func listed(data: borrow wire.Buffer) -> Int:
-    return (wire.byte_at(data, 41) << 16) + (wire.byte_at(data, 42) << 8) + wire.byte_at(data, 43)
+    return wire.u32be_at(data, 40) as Int
 
 func valid(data: borrow wire.Buffer, n: Int) -> Bool
 uses io:
@@ -87,14 +83,13 @@ uses io:
         return false
     if bin.compare(wire.view(data, 8, 32), str.text(identity)) != 0:
         return false
-    let tier = wire.byte_at(data, 40)
     let first = HEADER + listed(data)
-    if tier > 1 || first > n - 96 || !wire.equals_text(data, first, "\x7fELF\x02\x01\x01"):
+    if first < HEADER || first > n - 96 ||
+       !wire.equals_text(data, first, "\x7fELF\x02\x01\x01"):
         return false
     let hash = digest.bytes(wire.view(data, 0, n - 32))
     if bin.compare(hash, wire.view(data, n - 32, 32)) != 0:
         return false
-    optimized = tier == 1
     return log.current(wire.view(data, HEADER, listed(data)))
 
 func open_file(dir: Int) -> Int
@@ -114,11 +109,10 @@ uses io:
     linux.close(fd as i64)
     var image: Int = -1
     if valid(data, n):
-        if !host.adapt() || optimized:
-            image = process.memory()
-            let first = HEADER + listed(data)
-            stream.write(image, wire.view(data, first, n - first - 32))
-            process.seal(image)
+        image = process.memory()
+        let first = HEADER + listed(data)
+        stream.write(image, wire.view(data, first, n - first - 32))
+        process.seal(image)
     wire.close(data)
     return image
 
@@ -131,7 +125,7 @@ uses io:
     linux.close(fd as i64)
     return files.replace(dir, str.terminated(leaf), input, 384)
 
-pub func publish(dir: Int, image: Int, pgo: Bool) -> Int
+pub func publish(dir: Int, image: Int) -> Int
 uses io:
     let list = log.view()
     if !log.cache_ready() || list.len >= LIMIT:
@@ -142,11 +136,7 @@ uses io:
         return host.fail("cannot read native program image")
     wire.put_text(data, 0, MAGIC)
     wire.put_view(data, 8, str.text(identity))
-    if pgo:
-        wire.put_byte(data, 40, 1u8)
-    wire.put_byte(data, 41, (list.len >> 16) as u8)
-    wire.put_byte(data, 42, (list.len >> 8 & 255) as u8)
-    wire.put_byte(data, 43, (list.len & 255) as u8)
+    wire.put_u32be(data, 40, list.len as u32)
     wire.put_view(data, HEADER, list)
     var n = first
     while n <= first + LIMIT:

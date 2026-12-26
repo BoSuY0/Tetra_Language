@@ -1,0 +1,1040 @@
+// Search for a bounds check that is missing or wrong. Random functions walk over lists with
+// counted, falling and nested loops, changed lengths, aliases and narrow or unsigned indices.
+// This program computes the answer of every call on its own: the result, or the first access
+// outside of its list. The compiled program must return the same result or stop there.
+// Usage: index_search COMPILER PRIVATE_DIR TARGET SEED PROGRAMS
+module index_search
+
+import backend_tool as t
+import case_records as rec
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import link.image as bin
+
+const STORIES: Int = 24
+const SETS: Int = 6
+const NODES: Int = 4096
+const STEPS: Int = 4000
+
+// Expressions: a kind and up to two operands.
+const NUMBER: Int = 1
+const NAME: Int = 2
+const PLUS: Int = 3
+const MINUS: Int = 4
+const TIMES: Int = 5
+const REST: Int = 6
+const MASK: Int = 7
+const HALF: Int = 8
+const LEN_X: Int = 9
+const LEN_Y: Int = 10
+const BYTE: Int = 11
+const UNSIGNED: Int = 12
+const ITEM: Int = 13
+const SHORT: Int = 14
+const ITEM_Y: Int = 15
+
+// Statements: a kind, two operands, a block and the next statement.
+const SET: Int = 20
+const ADD: Int = 21
+const PUT: Int = 22
+const RISE: Int = 23
+const FALL: Int = 24
+const COUNT: Int = 25
+const TEST: Int = 26
+const GUARD: Int = 27
+const RENEW: Int = 28
+const LEAVE: Int = 29
+const AGAIN: Int = 30
+const UNTIL: Int = 31
+const SCAN: Int = 32
+const EACH: Int = 33
+const REACH: Int = 34
+
+// Names: the parameters n and m, the variables p and q, the total, the counters and the length
+// of xs at the start.
+const TOTAL: Int = 4
+const COUNTERS: Int = 5
+const SIZE: Int = 15
+
+var seed: u64
+var kind: [4096]Int
+var left: [4096]Int
+var right: [4096]Int
+var body: [4096]Int
+var after: [4096]Int
+var nodes: Int
+var depth: Int
+var value: [16]Int
+var xs: [64]Int
+var ys: [64]Int
+var len_x: Int
+var len_y: Int
+var bytes: Bool
+var renewable: Bool
+// Every loop of a function has its own counter name.
+var serial: [16]Int
+var loops: Int
+// The size of a list that belongs to the function, or -1 for a list of the caller.
+var own: Int
+// Most functions keep near to loops that need no checks. The last index is often used again.
+var careful: Bool
+var recent: Int
+// A function that writes nothing gets lists without `inout`.
+var quiet: Bool
+// The statement kind of the open loops, and 1 for a counter of type u8 or 2 for u32.
+var form: [16]Int
+var narrow: [16]Int
+var each: Int
+var loop_node: [16]Int
+var steps: Int
+var trapped: Bool
+var escape: Int
+var stdout: w.Buffer
+var stderr: w.Buffer
+var calls: Int
+var stops: Int
+var expected: [144]Int
+var bodies: [144]Int
+var heading: Int
+
+func draw(limit: Int) -> Int:
+    seed = seed * 6364136223846793005u64 + 1442695040888963407u64
+    return ((seed >> 33u64) % (limit as u64)) as Int
+
+func node(tag: Int, a: Int, b: Int) -> Int
+uses io:
+    t.require(nodes < NODES, "too many nodes")
+    kind[nodes] = tag
+    left[nodes] = a
+    right[nodes] = b
+    body[nodes] = 0
+    after[nodes] = 0
+    nodes += 1
+    return nodes - 1
+
+func number(n: Int) -> Int
+uses io:
+    return node(NUMBER, n, 0)
+
+// A counter of an open loop, or another variable if there is none.
+func name() -> Int
+uses io:
+    if depth > 0 && draw(8) != 0:
+        return node(NAME, COUNTERS + draw(depth), 0)
+    return node(NAME, draw(4), 0)
+
+// The counter of the innermost loop that counts.
+func inner() -> Int
+uses io:
+    var at = depth - 1
+    while at >= 0 && (form[COUNTERS + at] == EACH || draw(6) == 0):
+        at -= 1
+    if at < 0:
+        return name()
+    return node(NAME, COUNTERS + at, 0)
+
+// The number of items in a row. The rows of a list with a known size often fill it, or need one
+// item more.
+func stride(row: Int, column: Int) -> Int:
+    if own > 0 && left[row] >= COUNTERS && left[column] >= COUNTERS:
+        let rows = right[loop_node[left[row]]]
+        let columns = right[loop_node[left[column]]]
+        if rows > 0 && columns > 0 && kind[rows] == NUMBER && kind[columns] == NUMBER &&
+           left[rows] > 1:
+            let width = (own + draw(2) - left[columns]) / (left[rows] - 1)
+            if width > 0:
+                return width
+    return 1 + draw(5)
+
+func length() -> Int
+uses io:
+    if draw(3) == 0:
+        return node(LEN_Y, 0, 0)
+    return node(LEN_X, 0, 0)
+
+func index() -> Int
+uses io:
+    if careful:
+        if recent >= 0 && recent < COUNTERS + depth && draw(3) == 0:
+            return node(NAME, recent, 0)
+        let way = draw(12)
+        if way < 4 || way < 6 && (own < 0 || depth < 2):
+            let at = inner()
+            recent = left[at]
+            return at
+        if way == 6 && own > 0:
+            return node(REST, node(TIMES, inner(), number(1 + draw(40))), number(own))
+        if way == 7 && own > 0:
+            return node(REST, inner(), number(own))
+        if way == 8:
+            return node(PLUS, inner(), number(draw(4) / 2))
+        if (way > 8 || way > 3 && own > 0) && depth > 1:
+            let row = inner()
+            var column = inner()
+            for times in 0..<4:
+                if left[column] == left[row]:
+                    column = inner()
+            return node(PLUS, node(TIMES, row, number(stride(row, column))), column)
+    let pick = draw(16)
+    if pick < 5:
+        return name()
+    if pick == 5:
+        return node(PLUS, name(), number(draw(3)))
+    if pick == 6:
+        return node(MINUS, name(), number(draw(3)))
+    if pick == 7:
+        return node(MINUS, node(MINUS, length(), number(1)), name())
+    if pick == 8:
+        return node(PLUS, node(TIMES, name(), number(1 + draw(4))), name())
+    if pick == 9:
+        return node(REST, name(), number(1 + draw(9)))
+    if pick == 10:
+        return node(REST, node(TIMES, name(), number(draw(6))), number(1 + draw(9)))
+    if pick == 11:
+        return node(MASK, name(), number((1 << draw(4)) - 1))
+    if pick == 12:
+        return node(HALF, name(), 0)
+    if pick == 13:
+        return node(BYTE + draw(2), name(), 0)
+    if pick == 14:
+        return node(SHORT, name(), 0)
+    return node(PLUS, name(), name())
+
+func expression() -> Int
+uses io:
+    let pick = draw(6)
+    if pick == 0:
+        return node(ITEM, index(), 0)
+    if pick == 1:
+        return node(PLUS, name(), node(TIMES, name(), number(draw(7) - 3)))
+    if pick == 2:
+        return node(MINUS, name(), number(draw(9)))
+    if pick == 3:
+        return number(draw(12))
+    return name()
+
+func bound() -> Int
+uses io:
+    if quiet && draw(3) == 0:
+        return node(NAME, 0, 0)
+    if careful && renewable && draw(2) == 0:
+        return node(LEN_X, 0, 0)
+    if careful:
+        let way = draw(8)
+        if own > 0:
+            // Two short loops, one in the other, walk over the rows and columns of the list.
+            if depth < 2 && way > 1:
+                return number(1 + draw(5))
+            if way < 3:
+                return number(own + draw(4) / 3)
+            if way < 6:
+                return number(1 + draw(5))
+        if way < 4:
+            return node(LEN_X, 0, 0)
+        if way == 4:
+            return node(NAME, SIZE, 0)
+        if way == 5:
+            return node(NAME, 0, 0)
+    let pick = draw(8)
+    if pick < 3:
+        return length()
+    if pick == 3:
+        return node(MINUS, length(), number(1 + draw(2)))
+    if pick == 4:
+        return number(1 + draw(9))
+    if pick == 5:
+        return node(HALF, length(), 0)
+    return node(NAME, draw(2), 0)
+
+func condition() -> Int
+uses io:
+    return node(PLUS + draw(2), name(), number(draw(5)))
+
+// Two loops over the rows and columns of a list. The last row ends with the list or one item
+// behind it.
+func table() -> Int
+uses io:
+    let rows = 2 + draw(4)
+    let columns = 1 + draw(5)
+    var width = (own + draw(3) / 2 - columns) / (rows - 1)
+    if width < 1:
+        width = 1
+    let outer = node(RISE + 1000, number(0), number(rows))
+    let inside0 = node(RISE + 1000, number(0), number(columns))
+    let row = node(NAME, COUNTERS + depth, 0)
+    let column = node(NAME, COUNTERS + depth + 1, 0)
+    let at = node(PLUS, node(TIMES, row, number(width)), column)
+    body[outer] = inside0
+    body[inside0] = node(ADD, node(ITEM, at, 0), 0)
+    let wrapped = node(REST, node(TIMES, row, number(draw(99))), number(own))
+    after[inside0] = node(ADD, node(ITEM, wrapped, 0), 0)
+    return outer
+
+func statement(level: Int) -> Int
+uses io:
+    if careful && own > 0 && depth < 2 && draw(6) == 0:
+        return table()
+    if careful && renewable && depth > 0 && each == 0 && draw(4) == 0:
+        // The loop has checked its counter against the old list.
+        let change = node(RENEW, 1 + draw(12), 0)
+        let group = node(TEST, node(PLUS, number(0), number(1)), 0)
+        body[group] = change
+        after[change] = node(ADD, node(ITEM, inner(), 0), 0)
+        return group
+    var pick = draw(20)
+    if careful && depth == 0 && draw(3) != 0:
+        pick = 19
+    if pick < 6:
+        let list = ITEM + draw(4) / 3 * (ITEM_Y - ITEM)
+        return node(ADD, node(list, index(), 0), 0)
+    if pick < 9 && !quiet:
+        return node(PUT, index(), expression())
+    if pick == 9:
+        if depth > 0 && draw(3) == 0:
+            // Another change of a counter, forward or anywhere.
+            let counter = COUNTERS + draw(depth)
+            if form[counter] != COUNT && form[counter] != EACH:
+                if draw(3) == 0:
+                    return node(SET, counter, expression())
+                return node(SET, counter, node(PLUS, node(NAME, counter, 0), number(1)))
+        return node(SET, 2 + draw(2), expression())
+    if pick == 10 && renewable && each == 0:
+        return node(RENEW, 1 + draw(12), 0)
+    if pick == 11 && depth > 0:
+        let leaf = node(LEAVE + draw(2), 0, 0)
+        let branch = node(TEST, condition(), 0)
+        body[branch] = leaf
+        return branch
+    if pick == 12:
+        let guard = node(GUARD, name(), draw(2))
+        let known = left[left[guard]]
+        recent = known
+        // The guard is out of date after a change of the index or of the list.
+        var change = 0
+        if renewable && each == 0 && draw(2) == 0:
+            change = node(RENEW, 1 + draw(12), 0)
+        else if known > 1 && known < TOTAL && draw(2) == 0:
+            change = node(SET, known, expression())
+        if change == 0:
+            body[guard] = block(level + 1)
+            return guard
+        body[guard] = change
+        let use_again = node(ADD, node(ITEM, node(NAME, known, 0), 0), 0)
+        after[change] = use_again
+        after[use_again] = block(level + 1)
+        return guard
+    if pick == 13 || level > 2 || depth > 2:
+        let branch = node(TEST, condition(), 0)
+        if level < 4:
+            body[branch] = block(level + 1)
+        else:
+            body[branch] = node(ADD, node(ITEM, index(), 0), 0)
+        return branch
+    var forms = draw(14)
+    if careful && own > 0 && depth < 2 && draw(2) == 0:
+        forms = 3
+    var start = number(draw(5) / 4)
+    if draw(8) == 0:
+        start = number(-1)
+    // A counter of another type can wrap to a large index.
+    let ty = draw(4) / 3 * (1 + draw(2)) * 100000
+    if ty != 0 && left[start] < 0:
+        start = number(0)
+    var loop = 0
+    if forms < 3:
+        loop = node(COUNT, start, bound())
+    else if forms < 5 || forms > 11:
+        loop = node(RISE + (1 + draw(3) / 2) * 1000 + ty, start, bound())
+    else if forms == 5:
+        loop = node(UNTIL + (1 + draw(4) / 3) * 1000, start, bound())
+    else if forms == 6 || forms == 7:
+        // Two of three loops look for an item inside of the list.
+        var stop = bound()
+        if draw(3) == 0:
+            stop = -1
+        loop = node(SCAN + ty, start, stop)
+    else if forms == 8:
+        loop = node(EACH, 0, 0)
+        each += 1
+    else if forms == 9:
+        var stop = bound()
+        if draw(4) != 0:
+            stop = node(MINUS, stop, number(1))
+        loop = node(REACH + ty, start, stop)
+    else:
+        loop = node(FALL + (1 + draw(3) / 2) * 1000 + ty, bound(), number(draw(3) / 2))
+    form[COUNTERS + depth] = kind[loop] % 1000
+    loop_node[COUNTERS + depth] = loop
+    depth += 1
+    body[loop] = block(level + 1)
+    depth -= 1
+    if forms == 8:
+        each -= 1
+    return loop
+
+func block(level: Int) -> Int
+uses io:
+    var first = 0
+    var last = 0
+    var count = 1 + draw(3)
+    if careful:
+        count += draw(2)
+    for i in 0..<count:
+        let next = statement(level)
+        if first == 0:
+            first = next
+        else:
+            after[last] = next
+        last = next
+    return first
+
+// The text of the program.
+func spell(name0: Int) -> Int
+uses io:
+    if name0 < TOTAL:
+        return bin.byte0(w.view_byte(w.text_view("nmpq"), name0))
+    if name0 == TOTAL:
+        return bin.raw("total")
+    if name0 == SIZE:
+        return bin.raw("size")
+    bin.byte0(100 + name0)
+    return bin.number(serial[name0])
+
+// A counter of another type as Int.
+func use(name0: Int) -> Int
+uses io:
+    if name0 < COUNTERS || name0 == SIZE || narrow[name0] == 0:
+        return spell(name0)
+    bin.byte0(40)
+    spell(name0)
+    return bin.raw(" as Int)")
+
+func write(e: Int) -> Int
+uses io:
+    let tag = kind[e]
+    if tag == NUMBER:
+        return bin.number(left[e])
+    if tag == NAME:
+        return use(left[e])
+    if tag == LEN_X:
+        return bin.raw("xs.len")
+    if tag == LEN_Y:
+        return bin.raw("ys.len")
+    if tag == ITEM || tag == ITEM_Y:
+        if tag == ITEM:
+            bin.raw("xs[")
+        else:
+            bin.raw("ys[")
+        write(left[e])
+        return bin.raw("] as Int")
+    bin.byte0(40)
+    write(left[e])
+    if tag == PLUS:
+        bin.raw(" + ")
+    if tag == MINUS:
+        bin.raw(" - ")
+    if tag == TIMES:
+        bin.raw(" * ")
+    if tag == REST:
+        bin.raw(" % ")
+    if tag == MASK:
+        bin.raw(" & ")
+    if tag == HALF:
+        return bin.raw(" / 2)")
+    if tag == BYTE:
+        return bin.raw(" as u8) as Int")
+    if tag == SHORT:
+        return bin.raw(" as i16) as Int")
+    if tag == UNSIGNED:
+        return bin.raw(" as u32 / 2u32) as Int")
+    write(right[e])
+    return bin.byte0(41)
+
+func item() -> Int
+uses io:
+    if bytes:
+        return bin.raw("u8")
+    return bin.raw("i32")
+
+func margin(level: Int) -> Int
+uses io:
+    for i in 0..<level:
+        bin.raw("    ")
+    return 0
+
+// The first value of a counter still uses the names outside of the loop.
+func starts(e: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    write(left[e])
+    return mark
+
+func number_line(e: Int, level: Int, open: Int) -> Int
+uses io:
+    let tag = kind[e] % 1000
+    let step = kind[e] / 1000
+    let counter = COUNTERS + open
+    loops += 1
+    loop_node[counter] = e
+    narrow[counter] = 0
+    if tag == COUNT:
+        serial[counter] = loops
+        bin.raw("for ")
+        spell(counter)
+        bin.raw(" in ")
+        write(left[e])
+        bin.raw("..<")
+        write(right[e])
+        bin.raw(":\n")
+        return lines(body[e], level + 1, open + 1)
+    if tag == EACH:
+        serial[counter] = loops
+        narrow[counter] = 2
+        bin.raw("for ")
+        spell(counter)
+        bin.raw(" in xs:\n")
+        return lines(body[e], level + 1, open + 1)
+    let start = s.capture(starts(e))
+    serial[counter] = loops
+    narrow[counter] = kind[e] / 100000
+    bin.raw("var ")
+    spell(counter)
+    type_name(narrow[counter], ": ", "")
+    bin.raw(" = ")
+    s.emit(start)
+    type_name(narrow[counter], " as ", "")
+    bin.byte0(10)
+    margin(level)
+    bin.raw("while ")
+    if tag == SCAN:
+        if right[e] >= 0:
+            use(counter)
+            bin.raw(" < ")
+            write(right[e])
+            bin.raw(" && ")
+        bin.raw("xs[")
+        use(counter)
+        bin.raw("] as Int != ")
+        bin.number(sought(e))
+    else:
+        use(counter)
+        if tag == RISE:
+            bin.raw(" < ")
+        else if tag == REACH:
+            bin.raw(" <= ")
+        else if tag == UNTIL:
+            bin.raw(" != ")
+        else:
+            bin.raw(" >= ")
+        write(right[e])
+    bin.raw(":\n")
+    if tag == FALL:
+        // The counter goes down before the block: the first index can be the length.
+        advance(e, counter, level + 1)
+        return lines(body[e], level + 1, open + 1)
+    lines(body[e], level + 1, open + 1)
+    return advance(e, counter, level + 1)
+
+func type_name(ty: Int, before: borrow String, after0: borrow String) -> Int
+uses io:
+    if ty == 0:
+        return 0
+    bin.raw(before)
+    if ty == 1:
+        bin.raw("u8")
+    else:
+        bin.raw("u32")
+    return bin.raw(after0)
+
+func advance(e: Int, counter: Int, level: Int) -> Int
+uses io:
+    margin(level)
+    spell(counter)
+    if kind[e] % 1000 == FALL:
+        bin.raw(" -= ")
+    else:
+        bin.raw(" += ")
+    bin.number(pace(e))
+    type_name(kind[e] / 100000, "", "")
+    return bin.byte0(10)
+
+func pace(e: Int) -> Int:
+    let step = kind[e] / 1000 % 100
+    if step == 0:
+        return 1
+    return step
+
+// The item that a loop looks for: one of the first sixteen.
+func sought(e: Int) -> Int:
+    return ((e % 16) * 37 + 11) & 255
+
+func lines(first: Int, level: Int, open: Int) -> Int
+uses io:
+    var e = first
+    while e != 0:
+        margin(level)
+        let tag = kind[e]
+        if tag == SET:
+            spell(left[e])
+            bin.raw(" = ")
+            var ty = 0
+            if left[e] >= COUNTERS:
+                ty = narrow[left[e]]
+            if ty != 0:
+                bin.byte0(40)
+            write(right[e])
+            type_name(ty, ") as ", "")
+            bin.byte0(10)
+        else if tag == ADD:
+            bin.raw("total += ")
+            write(left[e])
+            bin.byte0(10)
+        else if tag == PUT:
+            bin.raw("ys[")
+            write(left[e])
+            bin.raw("] = ")
+            write(right[e])
+            bin.byte0(10)
+        else if tag == RENEW:
+            bin.raw("renew_")
+            item()
+            bin.raw("(xs, ")
+            bin.number(left[e])
+            bin.raw(")\n")
+        else if tag == LEAVE:
+            bin.raw("break\n")
+        else if tag == AGAIN:
+            // Go on with the next number, as a careful author does.
+            let loop = loop_node[COUNTERS + open - 1]
+            let shape = kind[loop] % 1000
+            if shape != COUNT && shape != EACH && shape != FALL:
+                advance(loop, COUNTERS + open - 1, 0)
+                margin(level)
+            bin.raw("continue\n")
+        else if tag == TEST:
+            bin.raw("if ")
+            write(left[left[e]])
+            if kind[left[e]] == PLUS:
+                bin.raw(" < ")
+            else:
+                bin.raw(" == ")
+            write(right[left[e]])
+            bin.raw(":\n")
+            lines(body[e], level + 1, open)
+        else if tag == GUARD:
+            bin.raw("if ")
+            if right[e] == 0:
+                write(left[e])
+                bin.raw(" >= 0 && ")
+            write(left[e])
+            bin.raw(" < xs.len:\n")
+            margin(level + 1)
+            bin.raw("total += xs[")
+            write(left[e])
+            bin.raw("] as Int\n")
+            lines(body[e], level + 1, open)
+        else:
+            number_line(e, level, open)
+        e = after[e]
+    return 0
+
+// The answer. Every operation wraps to 32 bits like the compiled one.
+func wrap(n: i64) -> Int:
+    return n as i32 as Int
+
+func inside(at: Int, size: Int) -> Bool:
+    if at < 0 || at >= size:
+        trapped = true
+    return !trapped
+
+func eval(e: Int) -> Int:
+    let tag = kind[e]
+    if tag == NUMBER:
+        return left[e]
+    if tag == NAME:
+        return value[left[e]]
+    if tag == LEN_X:
+        return len_x
+    if tag == LEN_Y:
+        return len_y
+    let a = eval(left[e])
+    if trapped:
+        return 0
+    if tag == ITEM:
+        if inside(a, len_x):
+            return xs[a]
+        return 0
+    if tag == ITEM_Y:
+        if inside(a, len_y):
+            return ys[a]
+        return 0
+    if tag == HALF:
+        return a / 2
+    if tag == BYTE:
+        return a & 255
+    if tag == SHORT:
+        return ((a & 65535) ^ 32768) - 32768
+    if tag == UNSIGNED:
+        return ((a as i64 & 4294967295i64) / 2i64) as Int
+    let b = eval(right[e])
+    if tag == PLUS:
+        return wrap(a as i64 + b as i64)
+    if tag == MINUS:
+        return wrap(a as i64 - b as i64)
+    if tag == TIMES:
+        return wrap(a as i64 * b as i64)
+    if tag == REST:
+        return a % b
+    return a & b
+
+func fill(size: Int) -> Int:
+    len_x = size
+    for i in 0..<size:
+        xs[i] = (i * 37 + 11) & 255
+    return 0
+
+// 0 goes on, 1 leaves the loop, 2 starts its next turn.
+func execute(first: Int, open: Int) -> Int:
+    var e = first
+    while e != 0:
+        steps += 1
+        if trapped || steps > STEPS:
+            return 1
+        let tag = kind[e] % 1000
+        if tag == SET:
+            var next = eval(right[e])
+            if left[e] >= COUNTERS:
+                next = typed(loop_node[left[e]], next as i64)
+            value[left[e]] = next
+        else if tag == ADD:
+            value[TOTAL] = wrap(value[TOTAL] as i64 + eval(left[e]) as i64)
+        else if tag == PUT:
+            let at = eval(left[e])
+            if !trapped && inside(at, len_y):
+                let next = eval(right[e])
+                if !trapped:
+                    ys[at] = next
+        else if tag == RENEW:
+            fill(left[e])
+        else if tag == LEAVE:
+            return 1
+        else if tag == AGAIN:
+            return 2
+        else if tag == TEST:
+            let a = eval(left[left[e]])
+            let b = eval(right[left[e]])
+            var taken = a == b
+            if kind[left[e]] == PLUS:
+                taken = a < b
+            if taken:
+                let way = execute(body[e], open)
+                if way != 0:
+                    return way
+        else if tag == GUARD:
+            let a = eval(left[e])
+            if (right[e] != 0 || a >= 0) && a < len_x:
+                if inside(a, len_x):
+                    value[TOTAL] = wrap(value[TOTAL] as i64 + xs[a] as i64)
+                let way = execute(body[e], open)
+                if way != 0:
+                    return way
+        else:
+            repeat(e, tag, open)
+        if trapped:
+            return 1
+        e = after[e]
+    return 0
+
+func typed(e: Int, n: i64) -> Int:
+    if kind[e] / 100000 == 1:
+        return n as Int & 255
+    return wrap(n)
+
+func repeat(e: Int, tag: Int, open: Int) -> Int:
+    let counter = COUNTERS + open
+    var at = 0
+    if tag != EACH:
+        at = typed(e, eval(left[e]) as i64)
+    // The range of a for loop is computed once.
+    var last = len_x
+    if tag != EACH && right[e] >= 0:
+        last = eval(right[e])
+    while !trapped && steps <= STEPS:
+        steps += 1
+        value[counter] = at
+        if (tag == COUNT || tag == EACH) && at >= last:
+            return 0
+        if tag == EACH:
+            value[counter] = xs[at]
+        if tag != COUNT && tag != EACH && right[e] >= 0:
+            last = eval(right[e])
+        if (tag == RISE || tag == SCAN && right[e] >= 0) && at >= last:
+            return 0
+        if tag == SCAN && (!inside(at, len_x) || xs[at] == sought(e)):
+            return 0
+        if tag == REACH && at > last || tag == UNTIL && at == last:
+            return 0
+        if tag == FALL:
+            if at < last:
+                return 0
+            at = typed(e, at as i64 - pace(e) as i64)
+            value[counter] = at
+        loop_node[counter] = e
+        if execute(body[e], open + 1) == 1:
+            return 0
+        if tag != COUNT && tag != EACH:
+            at = value[counter]
+        if tag != FALL:
+            at = typed(e, at as i64 + pace(e) as i64)
+    return 0
+
+func head(story: Int, first: Int) -> Int
+uses io:
+    bin.raw("func s")
+    bin.number(story)
+    bin.byte0(40)
+    if own < 0:
+        bin.raw("xs: ")
+        if renewable:
+            bin.raw("inout ")
+        bin.raw("[]")
+        item()
+        bin.raw(", ")
+    bin.raw("ys: ")
+    if !quiet:
+        bin.raw("inout ")
+    bin.raw("[]i32, n: Int, m: Int) -> Int\nuses alloc, mem:\n")
+    if own >= 0:
+        bin.raw("    var xs: []")
+        item()
+        bin.raw(" = core.make_")
+        item()
+        bin.byte0(40)
+        bin.number(own)
+        bin.raw(")\n    for i in 0..<")
+        bin.number(own)
+        bin.raw(":\n        xs[i] = (i * 37 + 11 & 255) as ")
+        item()
+        bin.byte0(10)
+    loops = 0
+    bin.raw("    let size = xs.len\n    var total = 0\n    var p = n - m\n    var q = 1\n")
+    lines(first, 1, 0)
+    return bin.raw("    return total * 3 + p + q\n\n")
+
+// One call with its own list lengths. The caller tells the answer to the program.
+func call(story: Int, set: Int, first: Int) -> Int
+uses io:
+    var size = draw(10)
+    if own >= 0:
+        size = own
+    var other = draw(10)
+    for i in 0..<16:
+        value[i] = 0
+    // Often the numbers are the lengths, so a relation between them holds.
+    value[0] = draw(11) - 1
+    if draw(2) == 0:
+        value[0] = size
+    value[1] = draw(11) - 1
+    if draw(2) == 0:
+        value[1] = other
+    // The callers of a quiet function agree that n fits, but now and then one does not.
+    if quiet:
+        value[0] = 1 + draw(6)
+        other = value[0] + draw(3)
+        if own < 0:
+            size = value[0] + draw(3)
+        if draw(20) == 0:
+            value[0] = other + 1
+    let n = value[0]
+    let m = value[1]
+    value[2] = n - m
+    value[3] = 1
+    value[SIZE] = size
+    fill(size)
+    len_y = other
+    for i in 0..<other:
+        ys[i] = i
+    steps = 0
+    trapped = false
+    execute(first, 0)
+    if steps > STEPS:
+        return -1
+    var answer = wrap(value[TOTAL] as i64 * 3i64 + value[2] as i64 + value[3] as i64)
+    if !trapped:
+        for i in 0..<other:
+            answer = wrap(answer as i64 * 7i64 + ys[i] as i64)
+    let mark = bin.pos()
+    bin.raw("func c")
+    bin.number(story * SETS + set)
+    bin.raw("() -> Int\nuses alloc, mem:\n")
+    if own < 0:
+        bin.raw("    var xs: []")
+        item()
+        bin.raw(" = core.make_")
+        item()
+        bin.byte0(40)
+        bin.number(size)
+        bin.raw(")\n    for i in 0..<xs.len:\n        xs[i] = (i * 37 + 11 & 255) as ")
+        item()
+        bin.byte0(10)
+    bin.raw("    var ys: []i32 = core.make_i32(")
+    bin.number(other)
+    bin.raw(")\n    for i in 0..<ys.len:\n        ys[i] = i\n")
+    bin.raw("    var answer = s")
+    bin.number(story)
+    bin.byte0(40)
+    if own < 0:
+        bin.raw("xs, ")
+    bin.raw("ys, ")
+    bin.number(n)
+    bin.raw(", ")
+    bin.number(m)
+    bin.raw(")\n    for i in 0..<ys.len:\n        answer = answer * 7 + ys[i]\n")
+    bin.raw("    if answer != ")
+    bin.number(answer)
+    bin.raw(":\n        return 1\n    return 0\n\n")
+    return s.capture(mark)
+
+func helpers() -> Int
+uses io:
+    bin.raw("module walks\n\nimport lib.core.os as os\n\n")
+    bin.raw("pub func known() -> Int:\n    return 0\n\n")
+    for turn in 0..<2:
+        var ty = s.literal("u8")
+        if turn == 1:
+            ty = s.literal("i32")
+        bin.raw("func fill_")
+        s.emit(ty)
+        bin.raw("(xs: inout []")
+        s.emit(ty)
+        bin.raw(") -> Int\nuses mem:\n    for i in 0..<xs.len:\n")
+        bin.raw("        xs[i] = (i * 37 + 11 & 255) as ")
+        s.emit(ty)
+        bin.raw("\n    return 0\n\nfunc renew_")
+        s.emit(ty)
+        bin.raw("(xs: inout []")
+        s.emit(ty)
+        bin.raw(", size: Int) -> Int\nuses alloc, mem:\n    xs = core.make_")
+        s.emit(ty)
+        bin.raw("(size)\n    return fill_")
+        s.emit(ty)
+        bin.raw("(xs)\n\n")
+    return 0
+
+func attempt(exe: Int, pick: Int) -> Int
+uses io, link:
+    var cmd = t.bare_command(exe)
+    defer:
+        proc.close_command(cmd)
+    t.path(cmd, t.numeric(pick))
+    let run = capture.output(cmd, stdout, stderr, 20000)
+    if run.status != 0 || run.exit.signal != 0:
+        return -1
+    return run.exit.code
+
+// Writes one function and its calls, and returns how many of them stop.
+func invent(story: Int) -> Int
+uses io:
+    nodes = 1
+    depth = 0
+    each = 0
+    recent = -1
+    bytes = draw(2) == 0
+    own = -1
+    if draw(3) == 0:
+        own = 1 + draw(20)
+    careful = draw(4) != 0
+    quiet = draw(3) == 0
+    renewable = !quiet && draw(2) == 0
+    let tree = block(0)
+    let start = bin.pos()
+    head(story, tree)
+    heading = s.capture(start)
+    var stopped = 0
+    for set in 0..<SETS:
+        let at = story * SETS + set
+        bodies[at] = call(story, set, tree)
+        expected[at] = -1
+        if bodies[at] >= 0:
+            expected[at] = 0
+            if trapped:
+                expected[at] = 70
+                stopped += 1
+    return stopped
+
+// A function with a list of a known size, or with a new list, often stops in all of its calls.
+func again() -> Bool:
+    return draw(6) != 0 && (own < 0 && !renewable || draw(2) == 0)
+
+func main() -> Int
+uses io, link:
+    t.open("index-search", 5)
+    defer:
+        t.close()
+    stdout = w.allocate(65536)
+    stderr = w.allocate(65536)
+    let first = rec.decimal(paths.leaf(t.parameter(3)))
+    let programs = rec.decimal(paths.leaf(t.parameter(4)))
+    var failures = 0
+    for number0 in 0..<programs:
+        seed = (first + number0) as u64 * 2654435761u64 + 97u64
+        let start = bin.pos()
+        helpers()
+        for story in 0..<STORIES:
+            // Prefer functions that only a few calls leave through a bad index: there a lost
+            // check changes the answer.
+            var turn = 0
+            while turn < 12 && invent(story) > 2 && again():
+                turn += 1
+            s.emit(heading)
+        for pick in 0..<144:
+            if expected[pick] >= 0:
+                s.emit(bodies[pick])
+        bin.raw("func main() -> Int\nuses alloc, io, mem:\n    var argv = core.make_u8(64)\n")
+        bin.raw("    let size = os.args_into(argv) as Int\n    var at = 0\n")
+        bin.raw("    while at < size && argv[at] != 0:\n        at += 1\n    at += 1\n")
+        bin.raw("    var pick = 0\n    while at < size && argv[at] != 0:\n")
+        bin.raw("        pick = pick * 10 + argv[at] as Int - 48\n        at += 1\n")
+        for pick in 0..<144:
+            if expected[pick] >= 0:
+                bin.raw("    if pick == ")
+                bin.number(pick)
+                bin.raw(":\n        return c")
+                bin.number(pick)
+                bin.raw("()\n")
+        bin.raw("    return 2\n")
+        t.write("walks.t4", s.capture(start))
+        let exe = t.path_in("walks")
+        var make = t.command(t.cc())
+        t.arg(make, "build")
+        t.arg(make, "--no-incremental")
+        t.arg(make, "--target")
+        t.path(make, paths.leaf(t.parameter(2)))
+        t.arg(make, "-I")
+        t.path(make, t.repo())
+        t.arg(make, "-o")
+        t.path(make, exe)
+        t.path(make, t.path_in("walks.t4"))
+        t.run(make, 0)
+        for pick in 0..<144:
+            if expected[pick] >= 0:
+                let got = attempt(exe, pick)
+                calls += 1
+                if expected[pick] == 70:
+                    stops += 1
+                if got != expected[pick]:
+                    failures += 1
+                    t.log("FAIL seed", first + number0)
+                    t.log("  call", pick)
+                    t.log("  expected status", expected[pick])
+                    t.log("  status", got)
+        if failures > 0:
+            break
+    t.log("calls", calls)
+    t.log("calls that stop at a bad index", stops)
+    t.require(failures == 0, "a bounds check is missing or wrong")
+    print("PASS the answers of random walks over lists\n")
+    return 0

@@ -351,7 +351,7 @@ uses io:
     if tag == ir.IMM || tag == ir.LOCAL || tag == ir.REF:
         filled += 1
     else if tag == ir.SAVE || tag == ir.POP || tag == ir.BINARY || tag == ir.TRUE ||
-       tag == ir.FALSE || tag == ir.OFFSET:
+       tag == ir.FALSE || tag == ir.OFFSET || tag == ir.LESS:
         filled -= 1
     else if tag == ir.SETFIELD:
         filled -= 2

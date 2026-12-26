@@ -16,25 +16,25 @@ $ tetra build -I @/. {FLAGS} @/{SOURCE} -o program
 + "$@"
 )
 = the first programs
-. ran 0 examples/cli/smoke/basic/hello.tetra -O1
+. ran 0 examples/cli/smoke/basic/hello.tetra
 . says Hello from Tetra!
-. ran 0 testdata/selfhost/recursive.t4 -O1
+. ran 0 testdata/selfhost/recursive.t4
 . says native recursion
-. ran 0 testdata/selfhost/desktop.t4 -O1
+. ran 0 testdata/selfhost/desktop.t4
 . says desktop storage passed
-. ran 0 testdata/selfhost/layout.t4 -O1
+. ran 0 testdata/selfhost/layout.t4
 . says storage layout passed
-. ran 0 testdata/selfhost/target.t4 -O1
+. ran 0 testdata/selfhost/target.t4
 . says linux-x64
-. ran 0 testdata/selfhost/spans.t4 -O1
+. ran 0 testdata/selfhost/spans.t4
 . says bounded buffers
-. ran 0 examples/cli/platforms/shared_cli.t4 -O3
+. ran 0 examples/cli/platforms/shared_cli.t4
 . says Tetra cross-platform CLI OK
-. ran 0 examples/cli/contracts/main.t4 -O1
+. ran 0 examples/cli/contracts/main.t4
 . says contracts passed
 = one statement and one value of the language each
 ( smoke STATUS GROUP NAME
-. ran {STATUS} examples/cli/smoke/{GROUP}/{NAME}_smoke.tetra -O1
+. ran {STATUS} examples/cli/smoke/{GROUP}/{NAME}_smoke.tetra
 )
 . smoke 94 language struct_ctor
 . smoke 49 language globals
@@ -56,68 +56,64 @@ $ tetra build -I @/. {FLAGS} @/{SOURCE} -o program
 % NAME outcomes nested_try optional_chain ranges portable_values dynamic_islands initialization \
   array_values inline_records checked_numbers vectors actor_results intervals island_pages \
   callable_globals generic_closures copy_into
-. ran 0 testdata/selfhost/{NAME}.t4 -O3
+. ran 0 testdata/selfhost/{NAME}.t4
 %
 % NAME iteration ownership integers callback alias buffer islands
-. ran 0 testdata/selfhost/{NAME}.t4 -O1
+. ran 0 testdata/selfhost/{NAME}.t4
 %
-% LEVEL -O0 -O3
 % NAME copied_message closures storage fixed_width raw_slices atomic_heap
-. ran 0 testdata/selfhost/{NAME}.t4 {LEVEL}
+. ran 0 testdata/selfhost/{NAME}.t4
 %
-. ran 0 examples/services/network/ipv4_tcp_header.tetra {LEVEL}
-%
-. built testdata/selfhost/collections.t4 -O1
+. ran 0 examples/services/network/ipv4_tcp_header.tetra
+. built testdata/selfhost/collections.t4
 $ program Tetra
 $ tetra run @/testdata/selfhost/collections.t4 -- Tetra
-. built testdata/selfhost/frame_views.t4 --fail-if-heap -O3
+. built testdata/selfhost/frame_views.t4 --fail-if-heap
 $ program
 = examples of the language
 % NAME numerics/scalar_arithmetic stdlib/math_real flow/core_values generics/generic_values \
   generics/ring_buffer benchmarks/classic/awfy_closure_dispatch \
   memory/safe_view/safe_view_actor_copy_boundary
-. ran 0 examples/cli/{NAME}.tetra -O3
+. ran 0 examples/cli/{NAME}.tetra
 %
-. ran 0 examples/cli/core/memory/allocator.t4 -O3
-. ran 42 examples/cli/core/platform/core_net_smoke.tetra -O3
-. ran 42 examples/cli/core/memory/core_capability_smoke.tetra -O3
-. ran 123 examples/cli/memory/raw/mmio_smoke.tetra -O3
-. ran 66 examples/cli/memory/raw/ctx_switch_sysv_smoke.tetra -O3
+. ran 0 examples/cli/core/memory/allocator.t4
+. ran 42 examples/cli/core/platform/core_net_smoke.tetra
+. ran 42 examples/cli/core/memory/core_capability_smoke.tetra
+. ran 123 examples/cli/memory/raw/mmio_smoke.tetra
+. ran 66 examples/cli/memory/raw/ctx_switch_sysv_smoke.tetra
 . ran 70 examples/cli/memory/islands/islands_overflow.tetra --memory-runtime-v2
 = the standard library
 p examples/cli/ffi/io_sample.txt @/examples/cli/ffi/io_sample.txt
 % NAME production_collections owned_vector owned_sort owned_hash owned_heap format \
   collection_growth sha256
-. ran 0 examples/cli/stdlib/{NAME}.tetra -O3
+. ran 0 examples/cli/stdlib/{NAME}.tetra
 %
-. built examples/cli/stdlib/process.tetra -O1
+. built examples/cli/stdlib/process.tetra
 $ /usr/bin/env -i PATH= T6_K=inherited ./program
-. built examples/cli/stdlib/buffered_io.tetra -O1
+. built examples/cli/stdlib/buffered_io.tetra
 $ program
 b buf 0 010203
 $ /usr/bin/stat -c %s buf
 " 3\n
 % NAME channel_contention synchronization
-. built examples/cli/stdlib/{NAME}.tetra -O3 -l c -l atomic
+. built examples/cli/stdlib/{NAME}.tetra -l c -l atomic
 $ program
 %
-. built examples/cli/stdlib/owned_text.tetra -O1
+. built examples/cli/stdlib/owned_text.tetra
 : words.sh
 + printf -v long '%08192d' 0
 + ./program --mode= -abvalue --limit -11 --missing -- --literal '🦊' '' "$long"
 $ /usr/bin/bash words.sh
-% LEVEL -O0 -O3
-. ran 0 examples/cli/stdlib/scoped_channels.tetra {LEVEL}
-. ran 0 examples/cli/ffi/c_boundary.tetra {LEVEL}
-. built examples/cli/ffi/system_libraries.tetra {LEVEL} -l c -l m -l sqlite3
+. ran 0 examples/cli/stdlib/scoped_channels.tetra
+. ran 0 examples/cli/ffi/c_boundary.tetra
+. built examples/cli/ffi/system_libraries.tetra -l c -l m -l sqlite3
 $ program
-%
 = input that is not there twice
 < Tetra\n
-. ran 0 testdata/selfhost/transfer.t4 -O1
+. ran 0 testdata/selfhost/transfer.t4
 " Te
 < x
-. ran 0 testdata/selfhost/descriptor.t4 -O3
+. ran 0 testdata/selfhost/descriptor.t4
 = tests that change their globals
 p isolation.t4src @/testdata/selfhost/isolation.t4src
 $ tetra test isolation.t4src
@@ -140,46 +136,44 @@ $ tetra test @/examples/cli/smoke/basic/tooling_tests.tetra
 . small
 % NAME heap_lifetime heap_leaf heap_nested heap_iteration heap_workers heap_fields field_inout \
   island_ownership island_results raw_transfer temporary_release
-. built testdata/selfhost/{NAME}.t4 -O3
+. built testdata/selfhost/{NAME}.t4
 $ /usr/bin/bash small.sh ./program
 %
-. ran 0 testdata/selfhost/heap_nested.t4 -O3 --allocator=arena
-. ran 0 testdata/selfhost/heap_iteration.t4 -O3 --allocator=arena
+. ran 0 testdata/selfhost/heap_nested.t4 --allocator=arena
+. ran 0 testdata/selfhost/heap_iteration.t4 --allocator=arena
 = accesses out of bounds
 % NAME raw_bounds raw_indirect_bounds raw_slice_bounds island_bounds atomic_alignment \
   atomic_bounds malformed_enum task_contract frame_view_bounds
-. ran 70 testdata/selfhost/{NAME}.t4 -O3
+. ran 70 testdata/selfhost/{NAME}.t4
 %
-. ran 70 testdata/selfhost/lane_bounds.t4 -O2
+. ran 70 testdata/selfhost/lane_bounds.t4
 = shadow stacks
 # A kernel without shadow stacks for programs answers 1 to both constructors.
 $ {seed} build -o reference @/testdata/selfhost/shadow_token.t4
-. built testdata/selfhost/shadow_token.t4 -O1
+. built testdata/selfhost/shadow_token.t4
 : compare.sh
 + ./reference; expected=$?
 + ./program; actual=$?
 + [ $actual = $expected ] && [ $actual -le 1 ]
 $ /usr/bin/bash compare.sh
 = registers, columns and vectors
-% NAME registers columns
-. built testdata/selfhost/{NAME}.t4 -O0
-$ /usr/bin/mv program {NAME}-0
-$ {NAME}-0
-. built testdata/selfhost/{NAME}.t4 -O2
-$ /usr/bin/mv program {NAME}-2
-$ {NAME}-2
-%
-z registers-2 < registers-0
-# Only the private array loses the three bytes of padding of its rows. The other names and
+. ran 0 testdata/selfhost/registers.t4
+. built testdata/selfhost/columns.t4 -g
+$ /usr/bin/mv program declared
+$ declared
+. built testdata/selfhost/columns.t4
+$ program
+# Only the private array loses the three bytes of padding of its rows, 384 bytes in all. For a
+# debugger nothing does, and the report of faults has 40 bytes of its own. The other names and
 # the array for C keep their rows of sixteen bytes.
 : storage.sh
 + export PATH=/usr/bin LC_ALL=C
 + storage() { readelf -lW "$1" | awk '$1 == "LOAD" && $7 == "RW" {print $6}'; }
-+ echo $(($(storage columns-0) - $(storage columns-2)))
++ echo $(($(storage declared) - $(storage program)))
 $ /usr/bin/bash storage.sh
-" 384\n
+" 424\n
 ( lanes FLAGS
-. built testdata/selfhost/lanes.t4 -O2 {FLAGS}
+. built testdata/selfhost/lanes.t4 {FLAGS}
 $ program
 $ /usr/bin/objdump -D -b binary -m i386:x86-64 program
 )
@@ -198,27 +192,23 @@ $ /usr/bin/objdump -D -b binary -m i386:x86-64 program
 ^ \bsqrtsd\b
 ^ \bsqrtss\b
 )
-% LEVEL -O0 -O3
-. rounding linux-x64 {LEVEL}
+. rounding linux-x64
 $ program
 . listed
 - roundsd
-. rounding linux-x64 {LEVEL} --cpu=sse4.1
+. rounding linux-x64 --cpu=sse4.1
 $ program
 . listed
 ^ \broundsd\b
 ^ \broundss\b
-%
 # This kernel may refuse x32 programs.
-. rounding linux-x32 -O3
+. rounding linux-x32
 . listed
 - roundsd
 = sums, products and quotients have the same bits on 32 and 64 bits
 % TARGET linux-x64 linux-x86
-% LEVEL -O0 -O3
-$ tetra build -I @/. --target {TARGET} {LEVEL} @/testdata/selfhost/real_arithmetic.t4 -o program
+$ tetra build -I @/. --target {TARGET} @/testdata/selfhost/real_arithmetic.t4 -o program
 $ program
-%
 %
 = format and interfaces
 $ tetra fmt --check @/tetra-compiler/main.t4

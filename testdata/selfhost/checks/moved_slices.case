@@ -49,19 +49,11 @@
 +     return v[0] as Int
 )
 ( run
-$ tetra run -O0 main.t4
-"
-$ tetra run -O2 main.t4
-"
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 "
 )
 ( gives STATUS
-$ tetra run -O0 main.t4
-? {STATUS}
-$ tetra run -O2 main.t4
-? {STATUS}
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 ? {STATUS}
 )
 ( refuse TEXT
@@ -643,6 +635,4 @@ $ tetra check main.t4
 +     let m = put(1, c) + put(2, c) + c.n
 +     wire.close(page)
 +     return n + m - 25
-% LEVEL -O0 -O2 -O3
-$ tetra run {LEVEL} -I @/. main.t4
-%
+$ tetra run -I @/. main.t4

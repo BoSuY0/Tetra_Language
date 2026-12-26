@@ -8,7 +8,7 @@ Install the OpenSSL command and its development files to check the service.
 ```bash
 mkdir -p .cache/portfolio
 ./tetra build --target linux-x64 --memory-runtime-v2 --runtime builtin \
-  --actor-workers 3 --actor-limit 3 -O2 -g -o .cache/portfolio/tgrep \
+  --actor-workers 3 --actor-limit 3 -g -o .cache/portfolio/tgrep \
   examples/cli/tgrep/main.t4
 gdb -q -batch -se .cache/portfolio/tgrep -s .cache/portfolio/tgrep.debug \
   -ex 'info functions search_blocks'
@@ -31,7 +31,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
   -subj /CN=localhost -addext subjectAltName=DNS:localhost \
   -keyout .cache/api/key.pem -out .cache/api/certificate.pem
 cp .cache/api/certificate.pem .cache/api/ca.pem
-./tetra build -O2 -I . -l ssl -l crypto -o .cache/api/server \
+./tetra build -I . -l ssl -l crypto -o .cache/api/server \
   examples/cli/stdlib/https_json_server.tetra
 ```
 

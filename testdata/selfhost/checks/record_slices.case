@@ -83,11 +83,7 @@
 +     return 0
 )
 ( run
-$ tetra run -O0 main.t4
-"
-$ tetra run -O2 main.t4
-"
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 "
 )
 ( small
@@ -103,16 +99,14 @@ $ tetra run -O3 main.t4
 +     return Spot(x: i, y: 0 - i, at: 1.5)
 +
 )
-( built TARGET LEVEL STATUS
-$ tetra build --target {TARGET} {LEVEL} -o program main.t4
+( built TARGET STATUS
+$ tetra build --target {TARGET} -o program main.t4
 $ program
 ? {STATUS}
 )
 ( ends STATUS
-. built linux-x64 -O0 {STATUS}
-. built linux-x64 -O2 {STATUS}
-. built linux-x64 -O3 {STATUS}
-. built linux-x86 -O2 {STATUS}
+. built linux-x64 {STATUS}
+. built linux-x86 {STATUS}
 )
 = stores and slices that end
 . common
@@ -556,9 +550,8 @@ $ program
 +     v[0] = spot(1)
 +     core.collection_transfer(w, 0, v, 0, 2)
 +     return w[0].x
-. built linux-x64 -O0 1
-. built linux-x64 -O3 1
-. built linux-x86 -O2 70
+. built linux-x64 1
+. built linux-x86 70
 . small
 + func main() -> Int
 + uses alloc, mem:

@@ -138,7 +138,6 @@ uses io:
     caps.memory_tier(id)
     caps.syscalls(id)
     json.boolean("supports_debug_info", id == 1)
-    json.boolean("supports_release_optimize", id <= 7 || id == 12 || id == 13)
     json.close()
     let raw = bin.tail(at)
     if !wire.put_view(source.body, 0, raw) || doc.parse(source, raw.len) != 0:

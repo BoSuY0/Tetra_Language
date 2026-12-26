@@ -1,10 +1,8 @@
 # New projects: their files, checks and first runs on Linux and in the browser.
 = a program with a global record on three targets
-% OPTION -O0 -O3
-$ tetra run --target linux-x64 {OPTION} @/testdata/selfhost/global_record.t4
-$ tetra run --target wasm32-web {OPTION} @/testdata/selfhost/global_record.t4
-$ tetra run --target wasm32-wasi {OPTION} @/testdata/selfhost/global_record.t4
-%
+$ tetra run --target linux-x64 @/testdata/selfhost/global_record.t4
+$ tetra run --target wasm32-web @/testdata/selfhost/global_record.t4
+$ tetra run --target wasm32-wasi @/testdata/selfhost/global_record.t4
 # Both compilers write the same files.
 ( new KIND NAME OPTIONS
 w seed
@@ -83,7 +81,7 @@ $ tetra run --target=wasm32-web 2-new_{KIND}
 . new surface-app 2-new_studio --template studio --lock
 $ tetra check 2-new_studio
 . locked 2-new_studio
-$ tetra build -O3 --allocator=arena 2-new_studio -o studio
+$ tetra build --allocator=arena 2-new_studio -o studio
 # A release carries nothing of the inspector.
 ( without TEXT
 q studio {TEXT}
@@ -100,7 +98,7 @@ p first.tetra 2-new_studio/src/main.tetra
   if !verify_studio_keyboard_route():\n        return 92\n    \
   if !verify_studio_state_round_trip():\n        return 93\n    \
   if verify_studio_inspector_pointer_route() != 0:\n        return 94
-$ tetra run --allocator=arena 2-new_studio
+$ tetra run -g --allocator=arena 2-new_studio
 p 2-new_studio/src/main.tetra first.tetra
 ~ 2-new_studio/src/main.tetra|run_studio_application(-1)|run_studio_application(0)
 $ tetra build --target=wasm32-web 2-new_studio -o page.wasm
@@ -145,7 +143,7 @@ p 2-new_studio/src/main.tetra first.tetra
   func animation_active() -> Int:\n    \
   if studio_runtime.initialized && studio_runtime.scheduler.animations > 0:\n        return 1\n    \
   return 0\n\nfunc run_studio_application(
-$ tetra build -O3 --target=wasm32-web 2-new_studio -o live.wasm
+$ tetra build --target=wasm32-web 2-new_studio -o live.wasm
 : live.js
 + const { runTetra } = await load('live.mjs');
 + const surfaceRoot = document.createElement('div');

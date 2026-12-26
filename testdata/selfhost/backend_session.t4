@@ -75,7 +75,7 @@ uses io:
     linux.syscall1(231u64, status as u64)
     return status
 
-func compile(build: Bool, cache: Bool, code: Int, optimize: Bool) -> Int
+func compile(build: Bool, cache: Bool, code: Int) -> Int
 uses io, link:
     var cmd = t.command(t.cc())
     if build:
@@ -91,20 +91,18 @@ uses io, link:
         t.arg(cmd, "--incremental-daemon")
     else:
         t.arg(cmd, "--no-incremental")
-    if optimize && build:
-        t.arg(cmd, "-O2")
     t.arg(cmd, "main.t4")
     t.run(cmd, code)
     return t.err()
 
-func compare(code: Int, optimize: Bool) -> Int
+func compare(code: Int) -> Int
 uses io, link:
     var rc = 0
     if code < 0:
         rc = 1
     for i in 0..<2:
-        let a = compile(i == 1, true, rc, optimize)
-        let b = compile(i == 1, false, rc, optimize)
+        let a = compile(i == 1, true, rc)
+        let b = compile(i == 1, false, rc)
         t.require(a == b && (rc == 0 || a != 0), "session changed diagnostics")
     if code >= 0:
         let hot = t.path_in("hot")
@@ -133,7 +131,7 @@ uses io, link:
     let body = str.literal("pub func number() -> Int:\n    return l.answer()\n")
     t.write("value.t4", str.join(str.literal("module value\nimport leaf as l\n"), "", body))
     t.put("leaf.t4", "module leaf\npub func answer() -> Int:\n    return 7\n")
-    compare(7, false)
+    compare(7)
     server_check()
     let warm = server_check()
     t.require(t.occurrences(warm, "sources_reused=") == 0 &&
@@ -147,64 +145,64 @@ uses io, link:
     t.write("leaf.t4", leaf)
     // A new part of a module appears in a directory that did not exist.
     t.put("value.parts/more.t4", "module value\nfunc wrong() -> Int:\n    return true\n")
-    compare(-1, false)
+    compare(-1)
     t.put("value.parts/more.t4", "module value\nfunc unused() -> Int:\n    return 1\n")
-    compare(7, false)
+    compare(7)
     // Shift the first token of an unchanged document, and introduce a
     // spelling in the entry that was previously unique to the dependency.
     let original = t.read("main.t4")
     bin.raw("module leaf\npub func answer() -> Int:\n")
     bin.raw("    let score = 3\n    return score + score + 1\n")
     t.write("leaf.t4", str.capture(0))
-    compare(7, false)
+    compare(7)
     let modified = str.literal("let score = v.number()\n    return score + 2")
     t.write("main.t4", t.replace(original, "return v.number()", modified))
     let shifted = server_check()
-    compare(9, false)
+    compare(9)
     t.require(t.occurrences(shifted, "leaf sources_reused=1 ") == 1 &&
         t.occurrences(shifted, " repeated_names=") > 0, "lost local word bindings")
     t.write("main.t4", original)
-    compare(7, false)
+    compare(7)
     // Aa and BB share an initial probe. The root introduces them in a
     // different order. A repeated word in a cached dependency must bind
     // to its spelling, even after the earlier token positions change.
     bin.raw("module leaf\npub func answer() -> Int:\n")
     bin.raw("    let Aa = 7\n    let BB = 2\n    return Aa + Aa - BB\n")
     t.write("leaf.t4", str.capture(0))
-    compare(12, false)
+    compare(12)
     let shadow = str.literal("let BB = 5\n    let Aa = 3\n    return v.number() + BB - Aa")
     t.write("main.t4", t.replace(original, "return v.number()", shadow))
     let rebound = server_check()
-    compare(14, false)
+    compare(14)
     t.require(t.occurrences(rebound, "leaf sources_reused=1 ") == 1 &&
         t.occurrences(rebound, " repeated_names=") > 0, "no collision replay")
     t.write("main.t4", original)
     // Equal-size source substitution, then an interface and path change.
     t.put("leaf.t4", "module leaf\npub func answer() -> Int:\n    return 9\n")
-    compare(9, false)
+    compare(9)
     t.put("leaf.t4", "module leaf\npub func answer() -> Bool:\n    return true\n")
-    compare(-1, false)
+    compare(-1)
     t.put("leaf.t4", "module leaf\npub func answer() -> Int\nuses io:\n    return 9\n")
-    compare(-1, false)
+    compare(-1)
     bin.raw("module leaf\npub func answer() -> Int:\n    return identity<Int>(9)\n")
     bin.raw("func identity<T>(x: T) -> T:\n    return x\n")
     let generic = str.capture(0)
     t.write("leaf.t4", generic)
-    compare(9, false)
+    compare(9)
     t.write("leaf.t4", t.replace(generic, "return x", str.literal("return x + 1")))
-    compare(10, false)
+    compare(10)
     bin.raw("module leaf\nstruct Item:\n    field: Int\n")
     bin.raw("pub func answer() -> Int:\n    return sizeof(Item) as Int\n")
     let layout = str.capture(0)
     t.write("leaf.t4", layout)
-    compare(4, false)
+    compare(4)
     t.write("leaf.t4", t.replace(layout, "field: Int", str.literal("field: i64")))
-    compare(8, false)
+    compare(8)
     t.put("next.t4", "module next\npub func answer() -> Int:\n    return 6\n")
     t.write("value.t4", str.join(str.literal("module value\nimport next as l\n"), "", body))
-    compare(6, false)
+    compare(6)
     t.put("value.t4", "module value\npub func number() -> Int:\n    return 7\n")
-    return compare(7, false)
+    return compare(7)
 
 func suspension() -> Int
 uses io, link:
@@ -215,25 +213,27 @@ uses io, link:
     bin.raw("    let y = await step(x)\n    return x + y\n")
     let start = str.capture(0)
     t.write("main.t4", start)
-    compare(15, false)
+    compare(15)
     let next = str.literal("let z = await step(y)\n    return x + z")
     let two = t.replace(start, "return x + y", next)
     t.write("main.t4", two)
-    compare(16, false)
+    compare(16)
     t.write("main.t4", t.replace(two, "async func step", str.literal("func step")))
-    compare(-1, false)
+    compare(-1)
     t.write("main.t4", paths.read(paths.child(t.repo(), "testdata/selfhost/invalid_move.t4")))
-    compare(-1, false)
+    compare(-1)
     t.write("main.t4", previous)
-    return compare(7, false)
+    return compare(7)
 
 func client(replacement: Int) -> Int
 uses io, link:
-    compare(7, false)
-    compare(7, false)
+    compare(7)
+    compare(7)
     graph()
     suspension()
-    compare(7, true)
+    // A new comment needs a new result, but no new tree of the other modules.
+    t.write("value.t4", str.join(t.read("value.t4"), "", str.literal("// Another result.\n")))
+    compare(7)
     let cache = t.path_in(".tetra-incremental")
     var log = paths.read(t.nth(cache, ".stats", 0))
     let other_log = paths.read(t.nth(cache, ".stats", 1))
@@ -246,15 +246,15 @@ uses io, link:
     t.require(t.occurrences(log, " sources_reused=1 imports_reused=1") == 1,
         "build did not restore graph across client exits")
     t.put("value.t4", "module value\npub func number() -> Int:\n    return 8\n")
-    compare(8, false)
+    compare(8)
     t.put("value.t4", "module value\npub func number() -> Int:\n    return true\n")
-    compare(-1, false)
+    compare(-1)
     let dir = -100
     let name = "value.t4\x00"
     unsafe:
         t.require(linux.syscall3(263u64, dir as u64, name.ptr as u64, 0u64) == 0i64,
             "cannot delete fixture source")
-    compare(-1, false)
+    compare(-1)
     t.put("value.t4", "module value\npub func number() -> Int:\n    return 7\n")
     // The same executable bytes at another inode must not join this session.
     var other = t.command(replacement)
@@ -268,14 +268,14 @@ uses io, link:
     var stream = net.unix_connect(".tetra-incremental/session/units.sock\x00", 200)
     t.require(stream.status == 0, "session missing")
     net.close(stream)
-    compare(7, false)
+    compare(7)
     let peer = process.fork()
     if peer == 0:
-        compile(false, true, 0, false)
+        compile(false, true, 0)
         return exit(0)
     let second = process.fork()
     if second == 0:
-        compile(false, true, 0, false)
+        compile(false, true, 0)
         return exit(0)
     let one = process.wait(peer, true)
     let two = process.wait(second, true)
@@ -305,7 +305,7 @@ uses io, link:
     t.put("value.t4", "module value\npub func number() -> Int:\n    return 7\n")
     start()
     t.require(proc.kill(server, 9) == 0 && proc.wait(server).signal == 9, "crash not injected")
-    compare(7, false)
+    compare(7)
     start()
     cancel()
     let child = process.fork()

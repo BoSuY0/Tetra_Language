@@ -24,15 +24,14 @@
 +         return (value as Int) - 42
 )
 . device
-( fences LEVEL
-$ tetra build {LEVEL} -o access access.t4
+( fences
+$ tetra build -o access access.t4
 $ access
 % CODE e8 f8 f0
 $ /usr/bin/grep -c -aP "\x0f\xae\x{CODE}" access
 %
 )
-. fences -O0
-. fences -O3
+. fences
 ( refused REASON
 $ tetra check access.t4
 ? any
@@ -62,7 +61,7 @@ $ tetra build --target=linux-x86 access.t4 -o wide
 ? any
 ! 64-bit
 ( compile OUT EMIT TARGET ARGS
-$ tetra build -O3 --target {TARGET} --emit={EMIT} {ARGS} -o {OUT}
+$ tetra build --target {TARGET} --emit={EMIT} {ARGS} -o {OUT}
 )
 ( cc ARGS
 & PATH=/usr/bin
@@ -126,7 +125,7 @@ $ tetra build {ARGS} -o rejected
 x rejected
 )
 ( unresolved ARGS
-. refused -O3 {ARGS}
+. refused {ARGS}
 ! unresolved C symbol
 )
 . unresolved @/testdata/ffi/system_link.tetra

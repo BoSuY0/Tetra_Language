@@ -2,7 +2,6 @@
 module opt.stack
 
 import frontend.lexer as lex
-import frontend.attributes as attrs
 import ir.code as ir
 import runtime.host as host
 import sema.symbols as sym
@@ -31,6 +30,24 @@ pub func set_height(dest: Int, depth: Int) -> Int:
     targets[dest] = 0u8
     heights[dest] = (depth + 1) as u16
     return dest
+
+pub func place(dest: Int, depth: Int, target: Bool) -> Int:
+    set_height(dest, depth)
+    if target:
+        targets[dest] = 1u8
+    return dest
+
+pub func slide(first: Int, end: Int, to: Int) -> Int:
+    var step = 1
+    var i = first
+    if to > first:
+        step = -1
+        i = end - 1
+    for _ in first..<end:
+        targets[i + to - first] = targets[i]
+        heights[i + to - first] = heights[i]
+        i += step
+    return to
 
 pub func mark_target(dest: Int) -> Int:
     targets[dest] = 1u8
@@ -90,30 +107,34 @@ uses io:
     heights[i] = (depth + 1) as u16
     return i
 
+// Two constants of the type Int have a result that is known now.
+pub func combines(op: Int) -> Bool:
+    if lex.eq(op, "+") || lex.eq(op, "-"):
+        return true
+    return lex.eq(op, "*") || lex.eq(op, "&") || lex.eq(op, "|") || lex.eq(op, "^")
+
+pub func combine(op: Int, a: Int, b: Int) -> Int:
+    if lex.eq(op, "+"):
+        return a + b
+    if lex.eq(op, "-"):
+        return a - b
+    if lex.eq(op, "*"):
+        return a * b
+    if lex.eq(op, "&"):
+        return a & b
+    if lex.eq(op, "|"):
+        return a | b
+    return a ^ b
+
 func fold(i: Int) -> Int:
     if i < 2 || ir.op(i - 1) != ir.IMM || ir.op(i - 2) != ir.IMM:
         return 0
     if targets[i] != 0 || targets[i - 1] != 0 || ir.aux(i) != 1:
         return 0
-    let a = ir.arg(i - 2)
-    let b = ir.arg(i - 1)
     let op = ir.arg(i)
-    if lex.eq(op, "+"):
-        ir.patch(i - 2, a + b)
-    else if lex.eq(op, "-"):
-        ir.patch(i - 2, a - b)
-    else if !host.level_three():
+    if !combines(op):
         return 0
-    else if lex.eq(op, "*"):
-        ir.patch(i - 2, a * b)
-    else if lex.eq(op, "&"):
-        ir.patch(i - 2, a & b)
-    else if lex.eq(op, "|"):
-        ir.patch(i - 2, a | b)
-    else if lex.eq(op, "^"):
-        ir.patch(i - 2, a ^ b)
-    else:
-        return 0
+    ir.patch(i - 2, combine(op, ir.arg(i - 2), ir.arg(i - 1)))
     // Only the sum is on the stack now.
     heights[i] = heights[i - 1]
     ir.erase(i - 1)
@@ -164,10 +185,6 @@ uses io:
         if !settled && (kind == ir.FRAME_SLICE || ir.local_copy(i) ||
            index && ir.aux(i) != 0 && !checked):
             return host.fail("unexpected allocation or bounds metadata before verification")
-        if optimize && kind == ir.CALL && ir.aux(i) == 0 && attrs.inline_hint(ir.arg(i)):
-            let start = sym.value(ir.arg(i))
-            if ir.op(start + 1) == ir.IMM && ir.op(start + 2) == ir.RET:
-                ir.copy_instruction(i, start + 1)
         if kind >= ir.JUMP && kind <= ir.TRUE:
             let next = ir.arg(i)
             if next < 0 || next > ir.pc():
@@ -272,7 +289,7 @@ uses io:
             return host.fail("unbalanced expression stack")
         if tag >= ir.JUMP && tag <= ir.TRUE:
             reach(ir.arg(i), depth)
-        if optimize && tag == ir.BINARY && host.optimize():
+        if optimize && tag == ir.BINARY:
             fold(i)
         i += 1
     return 0

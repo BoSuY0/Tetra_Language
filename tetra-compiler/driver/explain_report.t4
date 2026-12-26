@@ -33,15 +33,13 @@ func feature_set(key: borrow String) -> Int:
         out.item("actor_workers")
     if catalog.headless() != 0:
         out.item("surface_runtime")
-    if host.training():
-        out.item("profile_counters")
     return json.close()
 
 func backend() -> Int
 uses io:
     out.envelope(2, "backend")
     json.field("backend", targets.cpu(host.target_id()))
-    if host.optimize() && !host.debug() && targets.x64(host.target_id()) && !host.kernel():
+    if !host.debug() && targets.x64(host.target_id()) && !host.kernel():
         json.field("mode", "stack-ir-linear-scan")
     else:
         json.field("mode", "stack-ir")

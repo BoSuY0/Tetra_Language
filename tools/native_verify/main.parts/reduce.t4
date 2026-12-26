@@ -33,7 +33,6 @@ var edit_text: [1024]Int
 var edit_count: Int
 var tale: Int
 var wanted_fault: Int
-var tale_level: Int
 var tale_strict: Bool
 var reduce_until: i64
 var text_tried: [8192]Int
@@ -317,8 +316,8 @@ uses io:
     if tale_strict:
         cc = checker
     if apart:
-        return examine_alone(cc, tale_level, tale_strict)
-    return examine_tales(cc, tale_level, tale_strict)
+        return examine_alone(cc, tale_strict)
+    return examine_tales(cc, tale_strict)
 
 func fails_alone(text: Int) -> Bool
 uses io:
@@ -759,8 +758,6 @@ uses io:
     tab()
     s.emit(tale_said)
     tab()
-    s.emit(failing_levels)
-    tab()
     s.emit(program_kind)
     tab()
     s.emit(keep_header)
@@ -771,7 +768,6 @@ uses io:
     return s.capture(at)
 
 var tale_said: Int
-var failing_levels: Int
 
 func keep_progress() -> Int
 uses io:
@@ -872,31 +868,6 @@ uses io:
     build_units(frame)
     return program_kind
 
-// At which levels does the smallest program fail? The first one is where it was found.
-func find_levels() -> Int
-uses io:
-    let found = tale_level
-    let at = bin.pos()
-    s.emit(found)
-    for k in 0..<3:
-        var level = lit("-O0")
-        if k == 1:
-            level = lit("-O2")
-        if k == 2:
-            level = lit("-O3")
-        if level == found:
-            continue
-        tale_level = level
-        begin_tales()
-        add_tale(tale)
-        examine_same()
-        if tale_fault[0] != 0 && tale_fault[0] != fault_refused:
-            bin.byte0(32)
-            s.emit(level)
-    tale_level = found
-    failing_levels = s.capture(at)
-    return failing_levels
-
 // Reduce the present program. False: it does not fail in this way.
 func reduce_tale(frame: Int) -> Bool
 uses io:
@@ -904,7 +875,6 @@ uses io:
     if !fails_alone(tale):
         return false
     tale_said = tale_note[0]
-    failing_levels = tale_level
     index_lines()
     write_program(cat(job_home, ".whole"))
     keep_progress()
@@ -913,7 +883,6 @@ uses io:
     if frame != 0:
         reduce_kind(frame)
         reduce_rounds()
-    find_levels()
     if fails_alone(tale):
         wanted_fault = tale_fault[0]
         tale_said = tale_note[0]

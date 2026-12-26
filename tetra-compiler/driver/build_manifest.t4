@@ -90,9 +90,14 @@ uses io:
             verify(i)
         i += 1
     let compiler = content.inspect(-100, files.executable())
-    var b = record.Build(target: str.literal(host.triple()), release: host.release_passes(),
-        input: input, version: str.literal(output.version()), compiler: compiler.hash,
-        commit: commit, dirty: dirty, sources: 0, outputs: 0)
+    var b = record.Build(target: str.literal(host.triple()), release: !host.debug(),
+        input: input,
+        version: str.literal(output.version()),
+        compiler: compiler.hash,
+        commit: commit,
+        dirty: dirty,
+        sources: 0,
+        outputs: 0)
     record.seal(b)
     record.emit(b)
     paths.install(manifest, -1, bin.view())

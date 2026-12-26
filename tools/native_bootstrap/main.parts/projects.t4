@@ -79,7 +79,7 @@ uses io, link:
     require(native.little(artifact("ui.wasm"), 0, 4) == 0x6d736100u64, "missing Web module")
     require(native.little(artifact("ui.surface-v2-text.wasm"), 0, 4) == 0x6d736100u64,
         "missing Web text runtime")
-    let args = "-- /bin/t build -O3 --allocator=arena Studio -o app"
+    let args = "-- /bin/t build --allocator=arena Studio -o app"
     diagnostic(installed_command("without-desktop", args, 1, false), "missing system library")
     missing(project, "app")
     installed_command("desktop", args, 0, true)

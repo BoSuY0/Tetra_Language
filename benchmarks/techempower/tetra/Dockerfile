@@ -7,7 +7,7 @@ RUN apt-get update \
 COPY . ./
 RUN bash scripts/dev/bootstrap.sh \
   && mkdir /out \
-  && ./tetra build --release -I . -l ssl -l crypto \
+  && ./tetra build -I . -l ssl -l crypto \
     -o /out/tetra-techempower benchmarks/techempower/tetra/native/server.tetra
 
 FROM debian:bookworm-slim

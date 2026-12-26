@@ -3,11 +3,11 @@
 : guest/input.txt
 + phase8-io
 ( wasi STATUS SOURCE
-$ tetra run -O3 -I @/. --target wasm32-wasi --wasi-dir guest --wasi-env TETRA_WASI_SMOKE=known \
+$ tetra run -I @/. --target wasm32-wasi --wasi-dir guest --wasi-env TETRA_WASI_SMOKE=known \
   @/{SOURCE}
 ? {STATUS}
 )
-$ tetra run -O3 -I @/. --target wasm32-wasi --wasi-dir guest --wasi-env TETRA_WASI_SMOKE=known \
+$ tetra run -I @/. --target wasm32-wasi --wasi-dir guest --wasi-env TETRA_WASI_SMOKE=known \
   @/examples/cli/platforms/wasi_commands.t4 -- known-argument
 ^ ^Tetra WASI files, args, env and clock OK\s*$
 r guest/output.txt
@@ -24,20 +24,18 @@ r guest/output.txt
 . wasi 0 testdata/selfhost/real_functions.t4
 . wasi 0 testdata/selfhost/real_arithmetic.t4
 = a refused release names its reason
-% LEVEL -O0 -O3
-$ tetra run {LEVEL} --target wasm32-wasi @/testdata/selfhost/refused_block.t4
+$ tetra run --target wasm32-wasi @/testdata/selfhost/refused_block.t4
 ? 70
 _ ^tetra: fatal memory MEMRT2006 double_drop_or_invalid_block_state\n$
-%
 = the same memory after a million builds and drops of each kind
-$ tetra run -O2 --target wasm32-wasi @/testdata/selfhost/constant_memory.t4
+$ tetra run --target wasm32-wasi @/testdata/selfhost/constant_memory.t4
 " texts 499838\nlists 499256\nrecords 499292\nchoices 999873\nclosures 999910\nborrowed 499820\n
 = combinations of owned values and stories
 p wasi.mjs @/scripts/tools/wasi_run_module.mjs
 : run.sh
 + exec /usr/bin/node --no-warnings "${0%/*}/wasi.mjs" "$1"
 ( shapes KIND REFUSED
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes --target=wasm32-wasi 1 {KIND} 0 {REFUSED}
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes wasm32-wasi 1 {KIND} 0 {REFUSED}
 > 0 growing
 > 0 broken
 )

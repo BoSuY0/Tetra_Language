@@ -52,21 +52,18 @@ $ /usr/bin/bash signal.sh {NAME}
 " ready \n
 _ ^tetra: {TITLE} \(SIG{NAME}\)\n  at wait_for_signal \+0x[0-9a-f]+\n  at main \+0x[0-9a-f]+\n
 )
-% LEVEL -O0 -O3
-$ tetra build {LEVEL} -g -o main main.t4
+$ tetra build -g -o main main.t4
 . signal INT 130 interrupt
 . signal TERM 143 termination
 . signal ABRT 134 abort
 . signal BUS 135 bus error
 . signal SEGV 139 invalid memory access
-%
 = traps
 . limited
-( ran LEVEL FLAGS
-$ tetra build {LEVEL} {FLAGS} -o main main.t4
+( ran FLAGS
+$ tetra build {FLAGS} -o main main.t4
 $ /usr/bin/bash run.sh ./main
 )
-% LEVEL -O0 -O3
 ( bounds ARGUMENT ACTION
 : main.t4
 + func index(i: Int) -> Int:
@@ -76,7 +73,7 @@ $ /usr/bin/bash run.sh ./main
 +
 + func main() -> Int:
 +     return index({ARGUMENT}) + 1
-. ran {LEVEL} -g
+. ran -g
 ? 1
 . traced bounds\strap index
 )
@@ -95,7 +92,7 @@ $ /usr/bin/bash run.sh ./main
 +
 + func main() -> Int:
 +     return index(3) + 1
-$ tetra build {LEVEL} -o main main.t4
+$ tetra build -o main main.t4
 $ /usr/bin/bash run.sh ./main
 ? 1
 _ ^tetra: bounds\strap\n  at index \+0x
@@ -107,7 +104,7 @@ _ ^tetra: bounds\strap\n  at index \+0x
 +
 + func main() -> Int uses io:
 +     return fail() + 1
-. ran {LEVEL} -g
+. ran -g
 ? 101
 . traced panic:\sfixture\sstopped fail
 : main.t4
@@ -119,20 +116,18 @@ _ ^tetra: bounds\strap\n  at index \+0x
 +
 + func main() -> Int uses alloc, mem:
 +     return make(536870912) + 1
-. ran {LEVEL} --memory-runtime-v2
+. ran --memory-runtime-v2
 ? 2
 . traced out\sof\smemory make
-%
 = guard pages of stacks
 . limited
-( ran LEVEL FLAGS
-$ tetra build {LEVEL} {FLAGS} -o main main.t4
+( ran FLAGS
+$ tetra build {FLAGS} -o main main.t4
 $ /usr/bin/bash run.sh ./main
 )
-% LEVEL -O0 -O3
 . recursion
 a main.t4 func main() -> Int uses runtime:\n    return descend(20000) + core.time_now_ms()\n
-. ran {LEVEL} -g
+. ran -g
 . guarded actor descend
 . recursion
 a main.t4 func consume_stack() -> Int uses mem:\n    return descend(120000)\n
@@ -140,7 +135,7 @@ a main.t4 func main() -> Int uses alloc, mem, tasks:\n    let scope = core.task_
 a main.t4     let job = core.start_thread(scope, consume_stack())\n
 a main.t4     let code = core.join_thread(scope, job)\n
 a main.t4     return code.error + core.task_scope_close(scope)\n
-. ran {LEVEL} -g
+. ran -g
 . guarded worker descend
 . recursion
 a main.t4 func job() -> Int:\n    return descend(20000)\n
@@ -148,9 +143,8 @@ a main.t4 func main() -> Int uses actors, runtime:\n    let _child = core.spawn(
 a main.t4     let end = core.deadline_ms(2000)\n    while core.time_now_ms() < end:\n
 a main.t4         let _time = core.time_now_ms()\n    return 1\n
 % FLAG -g --actor-workers=2
-. ran {LEVEL} {FLAG}
+. ran {FLAG}
 . guarded actor descend
-%
 %
 # Only an image above 128 KiB starts at a bound of 64 KiB, and so does its table of functions.
 = the place of a small and of a large image
@@ -175,7 +169,7 @@ a main.t4         let _time = core.time_now_ms()\n    return 1\n
 ( image COUNT BOUND PLACED
 $ /usr/bin/bash many.sh {COUNT}
 o main.t4
-$ tetra build -O2 main.t4 -o main
+$ tetra build main.t4 -o main
 $ /usr/bin/bash place.sh main
 " {BOUND}\n{PLACED}\n
 $ /usr/bin/bash run.sh ./main
@@ -209,16 +203,15 @@ $ /usr/bin/bash run.sh ./main
 +   printf '    return copy(42)\n'
 + } >>loader.t4
 $ /usr/bin/bash frame.sh
-% LEVEL -O0 -O3
-$ tetra build {LEVEL} -g -o frame frame.t4
+$ tetra build -g -o frame frame.t4
 $ /usr/bin/bash run.sh ./frame
 . guarded actor copy
-$ tetra build {LEVEL} -o plain plain.t4
+$ tetra build -o plain plain.t4
 $ plain
 ? 42
 _ ^$
 # The libraries of the host may need more stack than an actor. The larger one is guarded too.
-$ tetra build {LEVEL} -lc -o loader loader.t4
+$ tetra build -lc -o loader loader.t4
 $ /usr/bin/bash run.sh ./loader
 ? 42
 _ ^$
@@ -226,10 +219,9 @@ _ ^$
 $ /usr/bin/sed -i "1i extern \x22C\x22:\n    func getpid() -> Int\n" main.t4
 a main.t4 func main() -> Int uses link, runtime:\n    unsafe:\n        if getpid() <= 0:\n
 a main.t4             return 1\n    return descend(500000) + core.time_now_ms()\n
-$ tetra build {LEVEL} -g -lc -o main main.t4
+$ tetra build -g -lc -o main main.t4
 $ /usr/bin/bash run.sh ./main
 . guarded actor descend
-%
 # Memory that lives as long as the process may grow over 64 mebibytes, but not over the limit.
 = memory that is never released
 . limited
@@ -243,17 +235,15 @@ $ /usr/bin/bash run.sh ./main
 +     return make(75497472) + 1
 p large.t4 main.t4
 ~ large.t4|75497472|536870912
-% LEVEL -O0 -O3
 % FLAG --allocator=arena --legacy-memory-runtime
-$ tetra build {LEVEL} {FLAG} -o main main.t4
+$ tetra build {FLAG} -o main main.t4
 $ /usr/bin/bash run.sh ./main
 ? 1
 _ ^$
 ^ ^$
-$ tetra build {LEVEL} {FLAG} -o large large.t4
+$ tetra build {FLAG} -o large large.t4
 $ /usr/bin/bash run.sh ./large
 ? 2
 ' tetra: process heap mmap allocation failed\n
 ^ ^$
-%
 %

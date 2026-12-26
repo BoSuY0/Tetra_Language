@@ -24,8 +24,7 @@ uses io:
     let output = paths.absolute(str.intern(host.destination()))
     let leaf = str.join(paths.leaf(output), "", str.literal(".heap.json"))
     let path = paths.join(root, leaf)
-    let clash = host.profiling() && path == paths.absolute(str.intern(host.profile_name()))
-    if path == output || clash:
+    if path == output:
         return host.fail("heap telemetry output conflicts with another build path")
     return telemetry.configure(str.text(path))
 

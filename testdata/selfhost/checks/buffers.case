@@ -1,7 +1,4 @@
 # Small wire buffers share memory and stay zeroed, aligned and apart, also with threads.
-= shared buffers without optimization
-$ tetra build -O0 -I @/. -l c -l pthread @/testdata/selfhost/buffers.t4 -o run
-$ ./run
-= shared buffers with optimization
-$ tetra build -O3 -I @/. -l c -l pthread @/testdata/selfhost/buffers.t4 -o run
+= shared buffers
+$ tetra build -I @/. -l c -l pthread @/testdata/selfhost/buffers.t4 -o run
 $ ./run

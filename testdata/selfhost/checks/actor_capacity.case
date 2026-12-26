@@ -1,54 +1,30 @@
 # Mailboxes, workers and actor limits.
 = actor capacity
-$ tetra run -I @/. -O0 --actor-workers=4 --actor-limit 4 @/testdata/selfhost/worker_pool.t4
+$ tetra run -I @/. --actor-workers=4 --actor-limit 4 @/testdata/selfhost/worker_pool.t4
 "
-$ tetra run -I @/. -O0 --actor-limit=4 @/testdata/selfhost/worker_pool.t4
+$ tetra run -I @/. --actor-limit=4 @/testdata/selfhost/worker_pool.t4
 "
-$ tetra run -I @/. -O0 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
+$ tetra run -I @/. --actor-limit=3 @/testdata/selfhost/actor_owner.t4
 "
-$ tetra run -I @/. -O0 --actor-limit=4 --actor-workers=2 --actor-mailbox-depth=1 \
+$ tetra run -I @/. --actor-limit=4 --actor-workers=2 --actor-mailbox-depth=1 \
   @/testdata/selfhost/actor_mail.t4
 "
-$ tetra run -I @/. -O0 --actor-workers=3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
+$ tetra run -I @/. --actor-workers=3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
 "
-$ tetra run -I @/. -O0 --actor-workers=2 --actor-mailbox-bytes=4096 --actor-mailbox-depth=43 \
+$ tetra run -I @/. --actor-workers=2 --actor-mailbox-bytes=4096 --actor-mailbox-depth=43 \
   @/testdata/selfhost/actor_mailbox.t4
 "
-$ tetra run -I @/. -O0 --actor-workers=4 @/testdata/selfhost/futures.t4
+$ tetra run -I @/. --actor-workers=4 @/testdata/selfhost/futures.t4
 "
-$ tetra run -I @/. -O0 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/scoped_jobs.t4
+$ tetra run -I @/. --actor-workers=3 --actor-limit=5 @/testdata/selfhost/scoped_jobs.t4
 "
-$ tetra run -I @/. -O0 --target=linux-x86 --deterministic-clock @/testdata/selfhost/scoped_jobs.t4
+$ tetra run -I @/. --target=linux-x86 --deterministic-clock @/testdata/selfhost/scoped_jobs.t4
 "
-$ tetra run -I @/. -O0 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/stopped_scope.t4
+$ tetra run -I @/. --actor-workers=3 --actor-limit=5 @/testdata/selfhost/stopped_scope.t4
 "
-$ tetra run -I @/. -O0 --target=linux-x86 --deterministic-clock @/testdata/selfhost/stopped_scope.t4
+$ tetra run -I @/. --target=linux-x86 --deterministic-clock @/testdata/selfhost/stopped_scope.t4
 "
-$ tetra run -I @/. -O3 --actor-workers=4 --actor-limit 4 @/testdata/selfhost/worker_pool.t4
-"
-$ tetra run -I @/. -O3 --actor-limit=4 @/testdata/selfhost/worker_pool.t4
-"
-$ tetra run -I @/. -O3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
-"
-$ tetra run -I @/. -O3 --actor-limit=4 --actor-workers=2 --actor-mailbox-depth=1 \
-  @/testdata/selfhost/actor_mail.t4
-"
-$ tetra run -I @/. -O3 --actor-workers=3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
-"
-$ tetra run -I @/. -O3 --actor-workers=2 --actor-mailbox-bytes=4096 --actor-mailbox-depth=43 \
-  @/testdata/selfhost/actor_mailbox.t4
-"
-$ tetra run -I @/. -O3 --actor-workers=4 @/testdata/selfhost/futures.t4
-"
-$ tetra run -I @/. -O3 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/scoped_jobs.t4
-"
-$ tetra run -I @/. -O3 --target=linux-x86 --deterministic-clock @/testdata/selfhost/scoped_jobs.t4
-"
-$ tetra run -I @/. -O3 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/stopped_scope.t4
-"
-$ tetra run -I @/. -O3 --target=linux-x86 --deterministic-clock @/testdata/selfhost/stopped_scope.t4
-"
-$ tetra run -I @/. -O3 --actor-limit=10241 --actor-workers=4 --actor-mailbox-depth=12288 \
+$ tetra run -I @/. --actor-limit=10241 --actor-workers=4 --actor-mailbox-depth=12288 \
   @/testdata/selfhost/actor_pressure.t4
 "
 p parked.t4 @/testdata/selfhost/worker_pool.t4
@@ -57,12 +33,12 @@ p parked.t4 @/testdata/selfhost/worker_pool.t4
   while core.actor_status_raw(child).status_code != 3:\n        linux.syscall0(24u64)
 ~ parked.t4|let c = start()|let c = start()\n    core.send_msg(a, arrival[1], release[0])\n    \
   core.send_msg(b, arrival[1], release[0])\n    core.send_msg(c, arrival[1], release[0])
-$ tetra run -I @/. -O3 --actor-limit=4 parked.t4
+$ tetra run -I @/. --actor-limit=4 parked.t4
 p actor_state.t4 @/testdata/selfhost/actor_state.t4
 ~ actor_state.t4|.<3|.<2048
-$ tetra run -O3 actor_state.t4
+$ tetra run actor_state.t4
 "
-$ tetra run -O3 --actor-workers=2 actor_state.t4
+$ tetra run --actor-workers=2 actor_state.t4
 "
 : bounds.t4
 + module bounds
@@ -99,9 +75,9 @@ $ tetra run -O3 --actor-workers=2 actor_state.t4
 +     if core.actor_reap(c) != 0 || core.actor_reap(c) != 0 || core.send(c, 1) != -4:
 +         return 4
 +     return 0
-$ tetra run -O3 -I @/. bounds.t4
+$ tetra run -I @/. bounds.t4
 "
-$ tetra run -O3 -I @/. --actor-workers=2 bounds.t4
+$ tetra run -I @/. --actor-workers=2 bounds.t4
 "
 : bounds.t4
 + module bounds
@@ -114,7 +90,7 @@ $ tetra run -O3 -I @/. --actor-workers=2 bounds.t4
 +         return 0
 +     case _:
 +         return 1
-$ tetra run -O3 -I @/. --actor-workers=2 bounds.t4
+$ tetra run -I @/. --actor-workers=2 bounds.t4
 "
 : bounds.t4
 + module bounds
@@ -136,16 +112,16 @@ $ tetra run -O3 -I @/. --actor-workers=2 bounds.t4
 +     if finish < start + 3 || finish > start + 30000:
 +         return 6
 \     return 0
-$ tetra run -O3 bounds.t4
+$ tetra run bounds.t4
 "
-$ tetra run -O3 --actor-workers=2 bounds.t4
+$ tetra run --actor-workers=2 bounds.t4
 "
-$ tetra run -O3 --target=linux-x86 bounds.t4
+$ tetra run --target=linux-x86 bounds.t4
 "
 ~ bounds.t4|2147483646|2147483647
-$ tetra run -O3 --deterministic-clock bounds.t4
+$ tetra run --deterministic-clock bounds.t4
 "
-$ tetra run -O3 --target=linux-x86 --deterministic-clock bounds.t4
+$ tetra run --target=linux-x86 --deterministic-clock bounds.t4
 "
 : bounds.t4
 + module bounds
@@ -162,7 +138,7 @@ $ tetra run -O3 --target=linux-x86 --deterministic-clock bounds.t4
 +         1
 +     case Failure.payload(a, b, c, d, e):
 +         a + b + c + d + e - 28
-$ tetra run -O3 bounds.t4
+$ tetra run bounds.t4
 "
 : bounds.t4
 + module bounds
@@ -219,7 +195,7 @@ $ tetra check bounds.t4
 +             old = a
 +             n += 1
 +     return 0
-$ tetra run -O3 -I @/. --memory-runtime-v2 bounds.t4
+$ tetra run -I @/. --memory-runtime-v2 bounds.t4
 "
 : bounds.t4
 + module bounds
@@ -241,7 +217,7 @@ $ tetra run -O3 -I @/. --memory-runtime-v2 bounds.t4
 +     if core.select(first, second) != 0:
 +         return 2
 +     return core.task_scope_close(scope)
-$ tetra run -O3 --actor-limit=1 --deterministic-clock bounds.t4
+$ tetra run --actor-limit=1 --deterministic-clock bounds.t4
 "
 : bounds.t4
 + module bounds
@@ -254,7 +230,7 @@ $ tetra run -O3 --actor-limit=1 --deterministic-clock bounds.t4
 +     if core.recv() != 1 || core.send(me, 4) != 4 || core.recv() != 2 || core.recv() != 4:
 +         return 2
 +     return 0
-$ tetra run -O3 --actor-mailbox-depth 2 --actor-mailbox-bytes 4096 bounds.t4
+$ tetra run --actor-mailbox-depth 2 --actor-mailbox-bytes 4096 bounds.t4
 "
 ( base
 : bounds.t4
@@ -281,7 +257,7 @@ $ tetra run -O3 --actor-mailbox-depth 2 --actor-mailbox-bytes 4096 bounds.t4
 +     return 0
 )
 . base
-$ tetra run -O3 --actor-limit=2 bounds.t4
+$ tetra run --actor-limit=2 bounds.t4
 "
 = refused captures and runtimes
 p parked.t4 @/testdata/selfhost/worker_pool.t4
@@ -317,20 +293,20 @@ p parked.t4 @/testdata/selfhost/worker_pool.t4
   core.send_msg(b, arrival[1], release[0])\n    core.send_msg(c, arrival[1], release[0])
 p actor_state.t4 @/testdata/selfhost/actor_state.t4
 ~ actor_state.t4|.<3|.<2048
-$ tetra run -O3 -I @/. --runtime=auto @/examples/actors/actors_pingpong.tetra
+$ tetra run -I @/. --runtime=auto @/examples/actors/actors_pingpong.tetra
 "
-$ tetra build -O2 --allocator=global --actor-workers=2 --runtime=auto -o auto \
+$ tetra build --allocator=global --actor-workers=2 --runtime=auto -o auto \
   @/examples/actors/actors_pingpong.tetra
 $ auto
-$ tetra run -O3 -I @/. --runtime=builtin @/examples/actors/actors_pingpong.tetra
+$ tetra run -I @/. --runtime=builtin @/examples/actors/actors_pingpong.tetra
 "
-$ tetra build -O2 --allocator=global --actor-workers=2 --runtime=builtin -o builtin \
+$ tetra build --allocator=global --actor-workers=2 --runtime=builtin -o builtin \
   @/examples/actors/actors_pingpong.tetra
 m auto builtin
 $ builtin
-$ tetra run -O3 -I @/. --runtime=selfhost @/examples/actors/actors_pingpong.tetra
+$ tetra run -I @/. --runtime=selfhost @/examples/actors/actors_pingpong.tetra
 "
-$ tetra build -O2 --allocator=global --actor-workers=2 --runtime=selfhost -o selfhost \
+$ tetra build --allocator=global --actor-workers=2 --runtime=selfhost -o selfhost \
   @/examples/actors/actors_pingpong.tetra
 m builtin selfhost
 $ selfhost
@@ -364,7 +340,7 @@ $ tetra build --runtime=selfhost -o reject @/testdata/selfhost/execution.t4
 +     return 0
 )
 . base2
-$ tetra run -O3 --runtime=builtin bounds.t4
+$ tetra run --runtime=builtin bounds.t4
 "
 = one spawned actor and a wrong reply type
 p parked.t4 @/testdata/selfhost/worker_pool.t4
@@ -393,7 +369,7 @@ $ tetra build --runtime=selfhost --target linux-x86 -o linux-x86 bounds.t4
 +     match core.recv_typed<Reply>():
 +     case Reply.data(n):
 +         return n
-$ tetra build -O3 -o wrong-type bounds.t4
+$ tetra build -o wrong-type bounds.t4
 $ wrong-type
 ? 70
 ( base3
@@ -504,5 +480,5 @@ $ tetra run -I @/. bounds.t4
 +     if core.actor_wait(first).reason != 7:
 +         return 2
 +     return 0
-$ tetra run -O3 chain.t4
+$ tetra run chain.t4
 "

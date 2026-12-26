@@ -162,7 +162,7 @@ def run(compiler, report):
             source.write_bytes(SOURCE.read_bytes())
             record["source_sha256"] = digest(source)
             executable = Path(tmp) / "actor-soak"
-            command = [compiler, "build", "--target=linux-x64", "-O2", "--runtime=builtin",
+            command = [compiler, "build", "--target=linux-x64", "--runtime=builtin",
                        "--memory-runtime-v2", f"--actor-workers={WORKERS}",
                        f"--actor-limit={ACTORS + 1}", "--actor-mailbox-depth=12288",
                        "-o", executable, source]

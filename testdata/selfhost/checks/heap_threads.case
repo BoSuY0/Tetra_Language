@@ -1,24 +1,17 @@
 # A heap for each thread: blocks that change threads, threads that end, and what the
 # machine code does without a lock.
-( program FILE LEVEL
-$ tetra build {LEVEL} -I @/. @/testdata/selfhost/{FILE}.t4 -o {FILE}
+( program FILE
+$ tetra build -I @/. @/testdata/selfhost/{FILE}.t4 -o {FILE}
 $ {FILE}
 )
 = blocks of every class cross between threads that start and end
-. program heap_lanes -O0
-. program heap_lanes -O2
-. program heap_lanes -O3
+. program heap_lanes
 = memory follows the live blocks through waiting, ending and new threads
-. program heap_threads -O0
-. program heap_threads -O2
-. program heap_threads -O3
+. program heap_threads
 = several threads end shares of the same blocks
-. program shared_parcels -O0
-. program shared_parcels -O2
-. program shared_parcels -O3
+. program shared_parcels
 = threads with blocks of their own do not wait for each other
-. program heap_scale -O2
-. program heap_scale -O3
+. program heap_scale
 ( race FIRST SECOND
 : race.t4
 + module race
@@ -76,7 +69,7 @@ $ {FILE}
 +     return 7
 ~ race.t4|FIRST|{FIRST}
 ~ race.t4|SECOND|{SECOND}
-$ tetra build -O2 -I @/. race.t4 -o race
+$ tetra build -I @/. race.t4 -o race
 )
 = of two releases of one block at the same moment one stops the program
 . race 0usize 0usize

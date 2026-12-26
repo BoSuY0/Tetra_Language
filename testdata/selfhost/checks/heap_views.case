@@ -27,8 +27,7 @@
 +     if choose(0) != 42 || choose(1) != 42 || choose(2) != 42:
 +         return 1
 +     return 0
-$ tetra run -O0 -I . input.t4
-$ tetra run -O3 -I . input.t4
+$ tetra run -I . input.t4
 ( base
 : input.t4
 + module input
@@ -58,8 +57,7 @@ $ tetra run -O3 -I . input.t4
 +     return 0
 )
 . base
-$ tetra run -O0 -I . input.t4
-$ tetra run -O3 -I . input.t4
+$ tetra run -I . input.t4
 : input.t4
 + module input
 +
@@ -83,14 +81,12 @@ $ tetra run -O3 -I . input.t4
 +     if choose(0) != 42 || choose(1) != 42 || choose(2) != 42:
 +         return 1
 +     return 0
-$ tetra run -O0 -I . input.t4
-$ tetra run -O3 -I . input.t4
+$ tetra run -I . input.t4
 . base
 ~ input.t4|if size == 0:|match size:\n    case 0:
 ~ input.t4|let value = bytes[0] as Int\n    if size == 1:\n        drop(bytes)\n    else:|case 1:
 ~ input.t4|return value|case _:\n        drop(bytes)\n    return 42
-$ tetra run -O0 -I . input.t4
-$ tetra run -O3 -I . input.t4
+$ tetra run -I . input.t4
 = refused uses of moved, dropped and borrowed storage
 ( base2
 : input.t4

@@ -14,7 +14,7 @@ bash scripts/dev/bootstrap.sh --self-host -o "$PWD/t"
 ./t check --no-incremental examples/cli/contracts/main.t4
 ./t build --no-incremental -o "$work/contracts" examples/cli/contracts/main.t4
 ./t test --require-tests lib examples packages
-./t run -O2 -I tetra-compiler -I . -I testdata/selfhost testdata/selfhost/native_ci.t4 \
+./t run -I tetra-compiler -I . -I testdata/selfhost testdata/selfhost/native_ci.t4 \
     -- ./t "$work"
 ```
 
@@ -92,7 +92,7 @@ insufficient.
 | backend_editor | Live stdio, denied and canceled edits, closed workspace files, an API handler |
 | backend_mesh | Local service graph, negotiation, mutual TLS and revocation |
 | backend_controls | Signals, resource misuse, heap and allocation profiles |
-| native_numbers | 705 elementary function and 151 decimal results at -O0 and -O3 |
+| native_numbers | 705 elementary function and 151 decimal results |
 | native_unicode | Official bidi, line-break and grapheme rows in compiled programs |
 | native_toon | Strict TOON v3.3 input and output of the pinned upstream fixtures |
 | native_obligations | Exact inputs, commands and observations of ported public tests |
@@ -141,8 +141,8 @@ copied from the native compiler. Each test ends with its decisions:
 
 A test that never runs a native program or reads a repository file has no native evidence.
 It needs a reviewed reason. `reference/differences.entries` is the reviewed table. A row
-names a reference assertion, the native result and one proof: `!run` builds the accepted
-program at -O0 and -O3 and compares both executions, `!refused` requires a refusal of the
+names a reference assertion, the native result and one proof: `!run` runs the accepted
+program, `!refused` requires a refusal of the
 same source, and `!none` marks a difference in wording or in a private report. The
 decisions behind these reasons are in [the migration record](../../tetra-compiler/MIGRATION.md).
 

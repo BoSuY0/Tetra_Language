@@ -1,7 +1,7 @@
 = AES-256-GCM sealed output
 @ compiler/tests/stdlib/crypto_aead_test.go TestNativeAES256GCM
 # Reference digests: OpenSSL. The first case is the all-zero NIST vector.
-$ tetra build --no-incremental -O2 -o seal @/examples/cli/stdlib/authenticated_encryption.tetra
+$ tetra build --no-incremental -o seal @/examples/cli/stdlib/authenticated_encryption.tetra
 { 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 { 000000106100000000000000000000000000000000
 $ ./seal
@@ -62,7 +62,7 @@ $ ./seal
 
 = Ed25519 keys, signatures and refusals
 @ compiler/tests/stdlib/crypto_ed25519_test.go TestNativeEd25519
-$ tetra build --no-incremental -O2 -o sign @/examples/cli/stdlib/ed25519.tetra
+$ tetra build --no-incremental -o sign @/examples/cli/stdlib/ed25519.tetra
 # RFC 8032, 7.1, test 1.
 < s
 { 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60
@@ -227,7 +227,7 @@ $ ./sign
 
 = SHA-512, HMAC-SHA-512 and HKDF-SHA-256 output
 @ compiler/tests/stdlib/crypto_digests_test.go TestNativeCryptoDigests
-$ tetra build --no-incremental -O2 -o digests @/examples/cli/stdlib/crypto_digests.tetra
+$ tetra build --no-incremental -o digests @/examples/cli/stdlib/crypto_digests.tetra
 $ ./digests
 } fc08c362c6591758e3a26b8ab6f075eb4fa9263edd55659a4a5548416e8e7c5b
 = Dependent 64-bit arithmetic keeps old local values
@@ -249,10 +249,7 @@ $ ./digests
 +     if update(0x83a3122e77c49b1du64, 79) != 0xbac25c2a7af4b005u64:
 +         return 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app chain.t4
-$ ./app
-" 
-$ tetra build --no-incremental -O3 -o app chain.t4
+$ tetra build --no-incremental -o app chain.t4
 $ ./app
 " 
 
@@ -315,10 +312,7 @@ $ ./app
 +     if q.x != 5 || q.y != -4 || r.x != 2u16 || r.y != 24u16:
 +         return 11
 +     return 0
-$ tetra build --no-incremental -O0 -o app lanes.t4
-$ ./app
-" 
-$ tetra build --no-incremental -O3 -o app lanes.t4
+$ tetra build --no-incremental -o app lanes.t4
 $ ./app
 " 
 
@@ -419,10 +413,7 @@ $ ./app
 +     if !long(65537):
 +         return 3
 +     return 0
-$ tetra build --no-incremental -O0 -o app copies.t4
-$ ./app
-" 
-$ tetra build --no-incremental -O3 -o app copies.t4
+$ tetra build --no-incremental -o app copies.t4
 $ ./app
 " 
 : short.t4
@@ -435,11 +426,7 @@ $ ./app
 +     var from = core.make_u8(17)
 +     var to = core.make_u8(16)
 +     return copy(from, to)
-$ tetra build --no-incremental -O0 -o app short.t4
-$ ./app
-? 70
-" 
-$ tetra build --no-incremental -O3 -o app short.t4
+$ tetra build --no-incremental -o app short.t4
 $ ./app
 ? 70
 " 
@@ -588,11 +575,7 @@ $ tetra check bare.t4
 +     if data[index]:
 +         return 2
 +     return 3
-$ tetra build --no-incremental -O0 -o app flags.t4
-$ ./app
-? 70
-" 
-$ tetra build --no-incremental -O3 -o app flags.t4
+$ tetra build --no-incremental -o app flags.t4
 $ ./app
 ? 70
 " 
@@ -1284,7 +1267,7 @@ $ ./image_dump app
 > entry tag=19 reading.Reading
 > entry tag=13 low
 > entry tag=36 i32
-$ tetra build --no-incremental -g -O2 --no-pie -o app reading.t4
+$ tetra build --no-incremental -g --no-pie -o app reading.t4
 $ ./app
 ? 42
 $ ./image_dump app
@@ -1301,7 +1284,7 @@ $ ./image_dump app
 > entry tag=19 reading.Reading
 > entry tag=13 low
 > entry tag=36 i32
-$ tetra build --no-incremental -g -O3 -o app reading.t4
+$ tetra build --no-incremental -g -o app reading.t4
 $ ./app
 ? 42
 $ ./image_dump app
@@ -1387,19 +1370,13 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdat
 +     if q.x != 5 || q.y != -4 || r.x != 2u16 || r.y != 24u16:
 +         return 11
 +     return 0
-$ tetra build --no-incremental -O0 -o app lanes.t4
+$ tetra build --no-incremental -o app lanes.t4
 $ ./app
 " 
 $ ./image_dump app
 > uses addps
 > uses paddq
-$ tetra build --no-incremental -O3 -o app lanes.t4
-$ ./app
-" 
-$ ./image_dump app
-> uses addps
-> uses paddq
-$ tetra build --no-incremental --target linux-arm64 -O3 -o app lanes.t4
+$ tetra build --no-incremental --target linux-arm64 -o app lanes.t4
 $ ./image_dump app
 > uses add.2d
 > uses mul.4s
@@ -1476,14 +1453,11 @@ $ ./image_dump app
 +     if untouched[0].x != 0:
 +         return 38
 +     return 0
-$ tetra build --no-incremental -O0 -o app rows.tetra
+$ tetra build --no-incremental -o app rows.tetra
 $ ./app
 " 
-$ tetra build --no-incremental -O3 -o app rows.tetra
-$ ./app
-" 
-$ tetra build --no-incremental --target linux-arm64 -O3 -o app rows.tetra
-$ tetra build --no-incremental --target wasm32-wasi -O3 -o app rows.tetra
+$ tetra build --no-incremental --target linux-arm64 -o app rows.tetra
+$ tetra build --no-incremental --target wasm32-wasi -o app rows.tetra
 = Fatal signals unwind Tetra frames
 @ compiler/tests/backend/native_fault_linux_amd64_test.go TestNativeFaultSignalsUnwindTetraFrames
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o live_probe @/testdata/selfhost/live_probe.t4
@@ -1502,13 +1476,6 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o live_probe @/testdat
 + uses io:
 +     return wait_for_signal() + 1
 $ tetra build --no-incremental -g -o app signal_target.t4
-$ ./live_probe signals ./app
-> SIGINT unwinds and exits with 130
-> SIGTERM unwinds and exits with 143
-> SIGABRT unwinds and exits with 134
-> SIGBUS unwinds and exits with 135
-> SIGSEGV unwinds and exits with 139
-$ tetra build --no-incremental -g -O2 -o app signal_target.t4
 $ ./live_probe signals ./app
 > SIGINT unwinds and exits with 130
 > SIGTERM unwinds and exits with 143
@@ -1673,7 +1640,8 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o live_probe @/testdat
 +     if a.error != 0 || a.value != 17 || b.error != 0 || b.value != 27:
 +         return 2
 +     return core.task_scope_close(scope)
-$ tetra build --no-incremental -O2 --memory-runtime-v2 --actor-workers=3 --actor-limit=3 -I @/ -o app app.t4
+$ tetra build --no-incremental --memory-runtime-v2 --actor-workers=3 --actor-limit=3 -I @/ -o app \
+  app.t4
 $ ./live_probe overlap ./app
 > two workers overlap
 : early.t4
@@ -1753,113 +1721,12 @@ r existing
 
 = Child processes, pipes and a private environment
 @ compiler/tests/stdlib/process_test.go TestNativeProcess
-$ tetra build --no-incremental -O2 -o app @/examples/cli/stdlib/process.tetra
+$ tetra build --no-incremental -o app @/examples/cli/stdlib/process.tetra
 & T6_P=original
 & T6_K=inherited
 $ ./app
 " 
 ' 
-
-= Profile guided builds
-@ compiler/driver/profile_linux_amd64_test.go TestBuildProfileRoundTrip
-: workload.t4
-+ module workload
-+ import mathops
-+
-+ func weight(n: Int) -> Int:
-+     var result: Int = 0
-+     if n == 17:
-+         result = 1
-+     else:
-+         result = 2
-+     return result
-+
-+ func main() -> Int:
-+     var total: Int = 0
-+     var n: Int = 0
-+     while n < 128:
-+         total = total + weight(n) + mathops.step(n)
-+         n = n + 1
-+     return total % 113
-: mathops.t4
-+ module mathops
-+
-+ pub func step(n: Int) -> Int:
-+     return (((n * 3 + 1) * 3 + 1) * 3 + 1) * 3 + 1
-: counts.t4
-+ module counts
-+
-+ import lib.core.wire as w
-+ import runtime.files as files
-+ import runtime.host as host
-+
-+ func number(data: borrow w.Buffer, at: Int) -> Int:
-+     return w.byte_at(data, at) + w.byte_at(data, at + 1) * 256
-+
-+ // Check the training counts, then write a copy without the first one.
-+ func main() -> Int
-+ uses io:
-+     var data = w.allocate(65536)
-+     var image = w.allocate(16777216)
-+     let name = w.text_view("training.pgo")
-+     let size = files.read(-100, name, data)
-+     if size < 40 || (size - 40) % 8 != 0:
-+         return 1
-+     let fd = files.open(-100, name, 0)
-+     if files.permissions(fd) & 63 != 0:
-+         return 2
-+     var once = false
-+     var most = false
-+     var every = false
-+     for i in 5..<(size / 8):
-+         let n = number(data, i * 8)
-+         once = once || n == 1
-+         most = most || n == 127
-+         every = every || n == 128
-+     if !once || !most || !every || number(data, 40) != 128:
-+         return 3
-+     let length = files.read(-100, w.text_view("guided"), image)
-+     for i in 0..<(length - 40):
-+         var j = 0
-+         while j < 40 && w.byte_at(image, i + j) == w.byte_at(data, j):
-+             j += 1
-+         if j == 40:
-+             return 4
-+     w.put_byte(data, 40, 0u8)
-+     let folder = files.open(-100, w.text_view("."), 65536)
-+     return files.create(folder, w.text_view("cold.pgo\x00"), w.view(data, 0, size))
-$ tetra build --no-incremental -I @/ -I @/tetra-compiler -o counts counts.t4
-$ tetra build --no-incremental -O2 -o plain workload.t4
-$ ./plain
-? 94
-" 
-$ tetra build --no-incremental -O2 --pgo-gen training.pgo -o train workload.t4
-x training.pgo
-$ ./train
-? 94
-" 
-f training.pgo
-p kept.pgo training.pgo
-$ ./train
-? 125
-! PGO profile
-m training.pgo kept.pgo
-$ tetra build --no-incremental -O2 --pgo-use training.pgo -o guided workload.t4
-$ ./guided
-? 94
-$ ./counts
-$ tetra build --no-incremental -O2 --pgo-use cold.pgo -o cold workload.t4
-$ ./cold
-? 94
-d guided cold
-d plain cold
-$ tetra build --no-incremental -O2 -o again workload.t4
-m plain again
-~ workload.t4|total % 113|total % 111
-$ tetra build --no-incremental -O2 --pgo-use training.pgo -o stale workload.t4
-? 1
-! profile does not match
-x stale
 
 = Wide vector tiers
 @ compiler/driver/vector_types_test.go TestVectorTypesWideX64CPUTiers
@@ -1879,16 +1746,16 @@ x stale
 +             return i + 1
 +     return 0
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdata/selfhost/image_dump.t4
-$ tetra build --no-incremental -O3 --cpu baseline -o app wide_lanes.t4
+$ tetra build --no-incremental --cpu baseline -o app wide_lanes.t4
 $ ./app
 " 
-$ tetra build --no-incremental -O3 --cpu sse4.1 -o app wide_lanes.t4
+$ tetra build --no-incremental --cpu sse4.1 -o app wide_lanes.t4
 $ ./app
 " 
-$ tetra build --no-incremental -O3 --cpu native -o app wide_lanes.t4
+$ tetra build --no-incremental --cpu native -o app wide_lanes.t4
 $ ./app
 " 
-$ tetra build --no-incremental -O3 --cpu avx2 -o app wide_lanes.t4
+$ tetra build --no-incremental --cpu avx2 -o app wide_lanes.t4
 $ ./image_dump app
 > uses vpmulld.ymm
 
@@ -2333,11 +2200,7 @@ $ tetra net call --workspace shop checkout 42 4
 +             return 51
 +         return peer.answer()
 +     return 52
-$ tetra build --no-incremental -O0 -I . -I @/ -o app test/server.tetra
-$ ./app
-" HTTP/1.1 200 OK\r\nServer: Tetra\r\nDate: Mon, 01 Jan 2024 00:00:00 GMT\r\nContent-Type: text/plain\r\nContent-Length: 13\r\nConnection: close\r\n\r\nHello, World!
-' 
-$ tetra build --no-incremental -O3 -I . -I @/ -o app test/server.tetra
+$ tetra build --no-incremental -I . -I @/ -o app test/server.tetra
 $ ./app
 " HTTP/1.1 200 OK\r\nServer: Tetra\r\nDate: Mon, 01 Jan 2024 00:00:00 GMT\r\nContent-Type: text/plain\r\nContent-Length: 13\r\nConnection: close\r\n\r\nHello, World!
 ' 
@@ -2486,11 +2349,7 @@ $ ./app
 +             return 74
 +         return peer.answer()
 +     return 75
-$ tetra build --no-incremental -O0 -I . -I @/ -o app test/server.tetra
-$ ./app
-" HTTP/1.1 200 OK\r\nServer: Tetra\r\nDate: Mon, 01 Jan 2024 00:00:00 GMT\r\nContent-Type: text/plain\r\nContent-Length: 13\r\nConnection: keep-alive\r\n\r\nHello, World!HTTP/1.1 200 OK\r\nServer: Tetra\r\nDate: Mon, 01 Jan 2024 00:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 27\r\nConnection: close\r\n\r\n{"message":"Hello, World!"}
-' 
-$ tetra build --no-incremental -O3 -I . -I @/ -o app test/server.tetra
+$ tetra build --no-incremental -I . -I @/ -o app test/server.tetra
 $ ./app
 " HTTP/1.1 200 OK\r\nServer: Tetra\r\nDate: Mon, 01 Jan 2024 00:00:00 GMT\r\nContent-Type: text/plain\r\nContent-Length: 13\r\nConnection: keep-alive\r\n\r\nHello, World!HTTP/1.1 200 OK\r\nServer: Tetra\r\nDate: Mon, 01 Jan 2024 00:00:00 GMT\r\nContent-Type: application/json\r\nContent-Length: 27\r\nConnection: close\r\n\r\n{"message":"Hello, World!"}
 ' 
@@ -2522,14 +2381,14 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o net_peer @/testdata/
 $ ./net_peer port
 c socket0|
 ~ app.tetra|PORT|{socket0}
-$ tetra build --no-incremental -O0 -o app app.tetra
+$ tetra build --no-incremental -o app app.tetra
 $ ./net_peer serve {socket0} app PG -
 " done\n
 ' 
 $ ./net_peer port
 c socket1|
 ~ app.tetra|{socket0}|{socket1}
-$ tetra build --no-incremental -O3 -o app app.tetra
+$ tetra build --no-incremental -o app app.tetra
 $ ./net_peer serve {socket1} app PG -
 " done\n
 ' 
@@ -2582,14 +2441,14 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o net_peer @/testdata/
 $ ./net_peer port
 c socket0|
 ~ app.tetra|PORT|{socket0}
-$ tetra build --no-incremental -O0 -o app app.tetra
+$ tetra build --no-incremental -o app app.tetra
 $ ./net_peer ask {socket0} app PING OK
 " done\n
 ' 
 $ ./net_peer port
 c socket1|
 ~ app.tetra|{socket0}|{socket1}
-$ tetra build --no-incremental -O3 -o app app.tetra
+$ tetra build --no-incremental -o app app.tetra
 $ ./net_peer ask {socket1} app PING OK
 " done\n
 ' 
@@ -2644,14 +2503,14 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o net_peer @/testdata/
 $ ./net_peer port
 c socket0|
 ~ app.tetra|PORT|{socket0}
-$ tetra build --no-incremental -O0 -o app app.tetra
+$ tetra build --no-incremental -o app app.tetra
 $ ./net_peer ask {socket0} app POST PONG
 " done\n
 ' 
 $ ./net_peer port
 c socket1|
 ~ app.tetra|{socket0}|{socket1}
-$ tetra build --no-incremental -O3 -o app app.tetra
+$ tetra build --no-incremental -o app app.tetra
 $ ./net_peer ask {socket1} app POST PONG
 " done\n
 ' 
@@ -2717,14 +2576,14 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o net_peer @/testdata/
 $ ./net_peer port
 c socket0|
 ~ app.tetra|PORT|{socket0}
-$ tetra build --no-incremental -O0 -o app app.tetra
+$ tetra build --no-incremental -o app app.tetra
 $ ./net_peer ask {socket0} app PING OK
 " done\n
 ' 
 $ ./net_peer port
 c socket1|
 ~ app.tetra|{socket0}|{socket1}
-$ tetra build --no-incremental -O3 -o app app.tetra
+$ tetra build --no-incremental -o app app.tetra
 $ ./net_peer ask {socket1} app PING OK
 " done\n
 ' 
@@ -2786,14 +2645,14 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o net_peer @/testdata/
 $ ./net_peer port
 c socket0|
 ~ app.tetra|PORT|{socket0}
-$ tetra build --no-incremental -O0 -o app app.tetra
+$ tetra build --no-incremental -o app app.tetra
 $ ./net_peer ask {socket0} app - -
 " done\n
 ' 
 $ ./net_peer port
 c socket1|
 ~ app.tetra|{socket0}|{socket1}
-$ tetra build --no-incremental -O3 -o app app.tetra
+$ tetra build --no-incremental -o app app.tetra
 $ ./net_peer ask {socket1} app - -
 " done\n
 ' 
@@ -2868,14 +2727,14 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o net_peer @/testdata/
 $ ./net_peer port
 c socket0|
 ~ test/net_stdlib_event_server.tetra|PORT|{socket0}
-$ tetra build --no-incremental -O0 -I . -I @/ -o app test/net_stdlib_event_server.tetra
+$ tetra build --no-incremental -I . -I @/ -o app test/net_stdlib_event_server.tetra
 $ ./net_peer ask {socket0} app - -
 " done\n
 ' 
 $ ./net_peer port
 c socket1|
 ~ test/net_stdlib_event_server.tetra|{socket0}|{socket1}
-$ tetra build --no-incremental -O3 -I . -I @/ -o app test/net_stdlib_event_server.tetra
+$ tetra build --no-incremental -I . -I @/ -o app test/net_stdlib_event_server.tetra
 $ ./net_peer ask {socket1} app - -
 " done\n
 ' 
@@ -2916,7 +2775,7 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdat
 $ ./net_peer port
 c socket0|
 ~ app.tetra|PORT|{socket0}
-$ tetra build --no-incremental -O2 --target x86 -o app app.tetra
+$ tetra build --no-incremental --target x86 -o app app.tetra
 $ ./image_dump app
 > elf class=32 type=2 machine=3
 $ ./net_peer serve {socket0} app PG OK
@@ -2925,7 +2784,7 @@ $ ./net_peer serve {socket0} app PG OK
 $ ./net_peer port
 c socket1|
 ~ app.tetra|{socket0}|{socket1}
-$ tetra build --no-incremental -O2 --target x32 -o app app.tetra
+$ tetra build --no-incremental --target x32 -o app app.tetra
 $ ./image_dump app
 > elf class=32 type=2 machine=62
 $ ./net_peer serve {socket1} app PG OK
@@ -2983,7 +2842,7 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdat
 $ ./net_peer port
 c socket0|
 ~ app.tetra|PORT|{socket0}
-$ tetra build --no-incremental -O2 --target x86 -o app app.tetra
+$ tetra build --no-incremental --target x86 -o app app.tetra
 $ ./image_dump app
 > elf class=32 type=2 machine=3
 $ ./net_peer ask {socket0} app POST PONG
@@ -2992,7 +2851,7 @@ $ ./net_peer ask {socket0} app POST PONG
 $ ./net_peer port
 c socket1|
 ~ app.tetra|{socket0}|{socket1}
-$ tetra build --no-incremental -O2 --target x32 -o app app.tetra
+$ tetra build --no-incremental --target x32 -o app app.tetra
 $ ./image_dump app
 > elf class=32 type=2 machine=62
 $ ./net_peer ask {socket1} app POST PONG
@@ -3062,7 +2921,7 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdat
 $ ./net_peer port
 c socket0|
 ~ app.tetra|PORT|{socket0}
-$ tetra build --no-incremental -O2 --target x86 -o app app.tetra
+$ tetra build --no-incremental --target x86 -o app app.tetra
 $ ./image_dump app
 > elf class=32 type=2 machine=3
 $ ./net_peer ask {socket0} app - -
@@ -3071,7 +2930,7 @@ $ ./net_peer ask {socket0} app - -
 $ ./net_peer port
 c socket1|
 ~ app.tetra|{socket0}|{socket1}
-$ tetra build --no-incremental -O2 --target x32 -o app app.tetra
+$ tetra build --no-incremental --target x32 -o app app.tetra
 $ ./image_dump app
 > elf class=32 type=2 machine=62
 $ ./net_peer ask {socket1} app - -
@@ -3112,19 +2971,11 @@ $ ./broker_object seal refused.tobj denied.tobj
 $ tetra run @/examples/cli/privacy/main.t4
 ? 1
 ! broker
-$ tetra build --no-incremental -O0 --runtime-object approved.tobj -o app @/examples/cli/privacy/main.t4
+$ tetra build --no-incremental --runtime-object approved.tobj -o app @/examples/cli/privacy/main.t4
 $ ./app
 " approvedgreenOK
 ' 
-$ tetra build --no-incremental -O0 --runtime-object denied.tobj -o app @/examples/cli/privacy/main.t4
-$ ./app
-? 70
-" 
-$ tetra build --no-incremental -O3 --runtime-object approved.tobj -o app @/examples/cli/privacy/main.t4
-$ ./app
-" approvedgreenOK
-' 
-$ tetra build --no-incremental -O3 --runtime-object denied.tobj -o app @/examples/cli/privacy/main.t4
+$ tetra build --no-incremental --runtime-object denied.tobj -o app @/examples/cli/privacy/main.t4
 $ ./app
 ? 70
 " 
@@ -3299,25 +3150,15 @@ $ ./broker_object seal refused.tobj denied.tobj
 +     let token = core.consent_token()
 +     let wrapped = core.secret_seal_i32(7, token)
 +     return reveal(token, wrapped)
-$ tetra run -O0 disposal.t4
+$ tetra run disposal.t4
 ? 1
 ! broker
-$ tetra run -O0 --runtime-object approved.tobj disposal.t4
-$ tetra run -O0 --runtime-object denied.tobj disposal.t4
+$ tetra run --runtime-object approved.tobj disposal.t4
+$ tetra run --runtime-object denied.tobj disposal.t4
 ? 70
-$ tetra run -O0 --runtime-object approved.tobj legacy.t4
+$ tetra run --runtime-object approved.tobj legacy.t4
 ? 7
-$ tetra run -O0 --runtime-object denied.tobj legacy.t4
-? 70
-$ tetra run -O3 disposal.t4
-? 1
-! broker
-$ tetra run -O3 --runtime-object approved.tobj disposal.t4
-$ tetra run -O3 --runtime-object denied.tobj disposal.t4
-? 70
-$ tetra run -O3 --runtime-object approved.tobj legacy.t4
-? 7
-$ tetra run -O3 --runtime-object denied.tobj legacy.t4
+$ tetra run --runtime-object denied.tobj legacy.t4
 ? 70
 
 = Unsealed values stay inside the guarded function
@@ -3374,7 +3215,7 @@ $ ./broker_object aliases approved.tobj
 $ tetra check leak0.t4
 ? 1
 ! secret-tainted
-$ tetra build --no-incremental -O3 --runtime-object approved.tobj -o app leak0.t4
+$ tetra build --no-incremental --runtime-object approved.tobj -o app leak0.t4
 ? 1
 ! secret-tainted
 x app
@@ -3404,7 +3245,7 @@ x app
 $ tetra check leak1.t4
 ? 1
 ! secret-tainted
-$ tetra build --no-incremental -O3 --runtime-object approved.tobj -o app leak1.t4
+$ tetra build --no-incremental --runtime-object approved.tobj -o app leak1.t4
 ? 1
 ! secret-tainted
 x app
@@ -3434,7 +3275,7 @@ x app
 $ tetra check leak2.t4
 ? 1
 ! secret-tainted
-$ tetra build --no-incremental -O3 --runtime-object approved.tobj -o app leak2.t4
+$ tetra build --no-incremental --runtime-object approved.tobj -o app leak2.t4
 ? 1
 ! secret-tainted
 x app
@@ -3464,7 +3305,7 @@ x app
 $ tetra check leak3.t4
 ? 1
 ! secret-tainted
-$ tetra build --no-incremental -O3 --runtime-object approved.tobj -o app leak3.t4
+$ tetra build --no-incremental --runtime-object approved.tobj -o app leak3.t4
 ? 1
 ! secret-tainted
 x app
@@ -3497,7 +3338,7 @@ x app
 $ tetra check leak4.t4
 ? 1
 ! secret-tainted
-$ tetra build --no-incremental -O3 --runtime-object approved.tobj -o app leak4.t4
+$ tetra build --no-incremental --runtime-object approved.tobj -o app leak4.t4
 ? 1
 ! secret-tainted
 x app
@@ -3528,7 +3369,7 @@ x app
 $ tetra check leak5.t4
 ? 1
 ! secret-tainted
-$ tetra build --no-incremental -O3 --runtime-object approved.tobj -o app leak5.t4
+$ tetra build --no-incremental --runtime-object approved.tobj -o app leak5.t4
 ? 1
 ! secret-tainted
 x app
@@ -3559,7 +3400,7 @@ x app
 $ tetra check leak6.t4
 ? 1
 ! secret-tainted
-$ tetra build --no-incremental -O3 --runtime-object approved.tobj -o app leak6.t4
+$ tetra build --no-incremental --runtime-object approved.tobj -o app leak6.t4
 ? 1
 ! secret-tainted
 x app
@@ -3594,7 +3435,7 @@ x app
 $ tetra check leak7.t4
 ? 1
 ! secret-tainted
-$ tetra build --no-incremental -O3 --runtime-object approved.tobj -o app leak7.t4
+$ tetra build --no-incremental --runtime-object approved.tobj -o app leak7.t4
 ? 1
 ! secret-tainted
 x app
@@ -3629,7 +3470,7 @@ x app
 $ tetra check leak8.t4
 ? 1
 ! secret-tainted
-$ tetra build --no-incremental -O3 --runtime-object approved.tobj -o app leak8.t4
+$ tetra build --no-incremental --runtime-object approved.tobj -o app leak8.t4
 ? 1
 ! secret-tainted
 x app
@@ -3662,7 +3503,7 @@ x app
 $ tetra check leak9.t4
 ? 1
 ! secret-tainted
-$ tetra build --no-incremental -O3 --runtime-object approved.tobj -o app leak9.t4
+$ tetra build --no-incremental --runtime-object approved.tobj -o app leak9.t4
 ? 1
 ! secret-tainted
 x app
@@ -3695,7 +3536,7 @@ x app
 $ tetra check leak10.t4
 ? 1
 ! secret-tainted
-$ tetra build --no-incremental -O3 --runtime-object approved.tobj -o app leak10.t4
+$ tetra build --no-incremental --runtime-object approved.tobj -o app leak10.t4
 ? 1
 ! secret-tainted
 x app
@@ -3727,7 +3568,7 @@ x app
 $ tetra check leak11.t4
 ? 1
 ! secret-tainted
-$ tetra build --no-incremental -O3 --runtime-object approved.tobj -o app leak11.t4
+$ tetra build --no-incremental --runtime-object approved.tobj -o app leak11.t4
 ? 1
 ! secret-tainted
 x app
@@ -3928,11 +3769,7 @@ $ tetra check safe3.t4
 +     if copies() != 0:
 +         return 3
 +     return 0
-$ tetra build --no-incremental -I @/ -O0 -o app wipe.t4
-$ ./app
-" 
-' 
-$ tetra build --no-incremental -I @/ -O3 -o app wipe.t4
+$ tetra build --no-incremental -I @/ -o app wipe.t4
 $ ./app
 " 
 ' 
@@ -3953,10 +3790,7 @@ $ ./app
 +     return math.add(40, 2)
 $ tetra build --no-incremental --emit library -o core.tobj lib/math/core.t4
 $ tetra interface -o use/math/core.t4i lib/math/core.t4
-$ tetra build --no-incremental -O0 -I use --link-object core.tobj -o app use/app.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -I use --link-object core.tobj -o app use/app.t4
+$ tetra build --no-incremental -I use --link-object core.tobj -o app use/app.t4
 $ ./app
 ? 42
 : lib/engine/vec.t4
@@ -3991,10 +3825,7 @@ $ ./app
 +     return vec.Vec2.sum(v)
 $ tetra build --no-incremental --emit library -o vec.tobj lib/engine/vec.t4
 $ tetra interface -o use/engine/vec.t4i lib/engine/vec.t4
-$ tetra build --no-incremental -O0 -I use --link-object vec.tobj -o app use/vectors.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -I use --link-object vec.tobj -o app use/vectors.t4
+$ tetra build --no-incremental -I use --link-object vec.tobj -o app use/vectors.t4
 $ ./app
 ? 42
 
@@ -4221,10 +4052,7 @@ $ ./hello
 $ tetra build --no-incremental --link-object one.tobj --link-object two.tobj -o hello @/examples/cli/smoke/basic/hello.tetra
 $ ./hello
 " Hello from Tetra!\n
-$ tetra build --no-incremental -O0 --link-object answer.tobj --link-object two.tobj -o app app.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 --link-object answer.tobj --link-object two.tobj -o app app.t4
+$ tetra build --no-incremental --link-object answer.tobj --link-object two.tobj -o app app.t4
 $ ./app
 ? 42
 $ tetra build --no-incremental -o bad app.t4
@@ -4299,16 +4127,12 @@ $ tetra interface -o score.t4i @/testdata/selfhost/score.t4
 $ tetra build --no-incremental --emit tobj -o score.tobj @/testdata/selfhost/score.t4
 $ tetra interface -o object_math.t4i @/testdata/selfhost/object_math.t4
 $ tetra build --no-incremental --emit tobj -o object_math.tobj @/testdata/selfhost/object_math.t4
-$ tetra build --no-incremental -O0 --link-object score.tobj --link-object object_math.tobj -o app object_client.t4
+$ tetra build --no-incremental --link-object score.tobj --link-object object_math.tobj -o app \
+  object_client.t4
 $ ./app
 " Linked Tetra objects passed\n
-$ tetra build --no-incremental -O3 --link-object score.tobj --link-object object_math.tobj -o app object_client.t4
-$ ./app
-" Linked Tetra objects passed\n
-$ tetra build --no-incremental -O0 --link-object object_math.tobj --link-object score.tobj -o app object_client.t4
-$ ./app
-" Linked Tetra objects passed\n
-$ tetra build --no-incremental -O3 --link-object object_math.tobj --link-object score.tobj -o app object_client.t4
+$ tetra build --no-incremental --link-object object_math.tobj --link-object score.tobj -o app \
+  object_client.t4
 $ ./app
 " Linked Tetra objects passed\n
 ~ score.t4i|return amount|return 1
@@ -4739,53 +4563,29 @@ p scheduler.tobj @/testdata/selfhost/scheduler.object
 +     return 0
 p erased.t4 @/testdata/selfhost/task_contract.t4
 ~ erased.t4|module task_contract|
-$ tetra build --no-incremental -O0 --runtime-object scheduler.tobj -o app @/examples/actors/actors_pingpong.tetra
+$ tetra build --no-incremental --runtime-object scheduler.tobj -o app \
+  @/examples/actors/actors_pingpong.tetra
 $ ./app
 " 
 ' 
-$ tetra build --no-incremental -O0 --runtime-object scheduler.tobj -o app surface.t4
+$ tetra build --no-incremental --runtime-object scheduler.tobj -o app surface.t4
 $ ./app
 " 
 ' 
-$ tetra build --no-incremental -O0 --runtime-object scheduler.tobj -o app messages.t4
+$ tetra build --no-incremental --runtime-object scheduler.tobj -o app messages.t4
 $ ./app
 " 
 ' 
-$ tetra build --no-incremental -O0 --runtime-object scheduler.tobj -o app erased.t4
-$ ./app
-? 70
-" 
-' 
-$ tetra build --no-incremental -O0 --runtime-object scheduler.tobj -o app exchange.t4
-$ ./app
-" 
-' 
-$ tetra build --no-incremental -O0 -o app exchange.t4
-$ ./app
-" 
-' 
-$ tetra build --no-incremental -O3 --runtime-object scheduler.tobj -o app @/examples/actors/actors_pingpong.tetra
-$ ./app
-" 
-' 
-$ tetra build --no-incremental -O3 --runtime-object scheduler.tobj -o app surface.t4
-$ ./app
-" 
-' 
-$ tetra build --no-incremental -O3 --runtime-object scheduler.tobj -o app messages.t4
-$ ./app
-" 
-' 
-$ tetra build --no-incremental -O3 --runtime-object scheduler.tobj -o app erased.t4
+$ tetra build --no-incremental --runtime-object scheduler.tobj -o app erased.t4
 $ ./app
 ? 70
 " 
 ' 
-$ tetra build --no-incremental -O3 --runtime-object scheduler.tobj -o app exchange.t4
+$ tetra build --no-incremental --runtime-object scheduler.tobj -o app exchange.t4
 $ ./app
 " 
 ' 
-$ tetra build --no-incremental -O3 -o app exchange.t4
+$ tetra build --no-incremental -o app exchange.t4
 $ ./app
 " 
 ' 
@@ -5195,16 +4995,7 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdat
 +     if surface.release_font(registration.font) != surface.text_status_invalid_font_handle():
 +         return 8
 +     return 42
-$ tetra build --no-incremental -O0 -I @/packages/tetra-surface -I @/ -o app text.t4
-$ ./app
-? 42
-" 
-' 
-$ ./image_dump app
-> entry in executable segment
-- segment type=2 
-- segment type=3 
-$ tetra build --no-incremental -O3 -I @/packages/tetra-surface -I @/ -o app text.t4
+$ tetra build --no-incremental -I @/packages/tetra-surface -I @/ -o app text.t4
 $ ./app
 ? 42
 " 
@@ -5301,16 +5092,7 @@ $ ./image_dump app
 +     if surface.release_font(registration.font) != surface.text_status_ok():
 +         return 7
 +     return 42
-$ tetra build --no-incremental -O0 -I @/packages/tetra-surface -I @/ -o app render.t4
-$ ./app
-? 42
-" 
-' 
-$ ./image_dump app
-> entry in executable segment
-- segment type=2 
-- segment type=3 
-$ tetra build --no-incremental -O3 -I @/packages/tetra-surface -I @/ -o app render.t4
+$ tetra build --no-incremental -I @/packages/tetra-surface -I @/ -o app render.t4
 $ ./app
 ? 42
 " 
@@ -5382,16 +5164,7 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdat
 +     if surface.release_font(second.font) != surface.text_status_ok() || surface.release_font(first.font) != surface.text_status_ok():
 +         return 4
 +     return 42
-$ tetra build --no-incremental -O0 -I @/packages/tetra-surface -I @/ -o app fallback.t4
-$ ./app
-? 42
-" 
-' 
-$ ./image_dump app
-> entry in executable segment
-- segment type=2 
-- segment type=3 
-$ tetra build --no-incremental -O3 -I @/packages/tetra-surface -I @/ -o app fallback.t4
+$ tetra build --no-incremental -I @/packages/tetra-surface -I @/ -o app fallback.t4
 $ ./app
 ? 42
 " 
@@ -5437,16 +5210,7 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdat
 +     if registration.status == surface.text_status_backend_failure():
 +         return 42
 +     return 10 + registration.status
-$ tetra build --no-incremental -O0 -I @/packages/tetra-surface -I @/ -o app malformed.t4
-$ ./app
-? 42
-" 
-' 
-$ ./image_dump app
-> entry in executable segment
-- segment type=2 
-- segment type=3 
-$ tetra build --no-incremental -O3 -I @/packages/tetra-surface -I @/ -o app malformed.t4
+$ tetra build --no-incremental -I @/packages/tetra-surface -I @/ -o app malformed.t4
 $ ./app
 ? 42
 " 
@@ -5581,16 +5345,7 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdat
 +     if stale.status != surface.text_status_invalid_font_handle():
 +         return 9
 +     return 42
-$ tetra build --no-incremental -O0 -I @/packages/tetra-surface -I @/ -o app base.t4
-$ ./app
-? 42
-" 
-' 
-$ ./image_dump app
-> entry in executable segment
-- segment type=2 
-- segment type=3 
-$ tetra build --no-incremental -O3 -I @/packages/tetra-surface -I @/ -o app base.t4
+$ tetra build --no-incremental -I @/packages/tetra-surface -I @/ -o app base.t4
 $ ./app
 ? 42
 " 
@@ -5655,16 +5410,7 @@ $ ./image_dump app
 +     if stale.status != surface.text_status_invalid_font_handle():
 +         return 9
 +     return 42
-$ tetra build --no-incremental -O0 -I @/packages/tetra-surface -I @/ -o app emoji.t4
-$ ./app
-? 42
-" 
-' 
-$ ./image_dump app
-> entry in executable segment
-- segment type=2 
-- segment type=3 
-$ tetra build --no-incremental -O3 -I @/packages/tetra-surface -I @/ -o app emoji.t4
+$ tetra build --no-incremental -I @/packages/tetra-surface -I @/ -o app emoji.t4
 $ ./app
 ? 42
 " 
@@ -5958,10 +5704,8 @@ $ tetra run --target wasm32-web p15.t4
 +     if q.x != 5 || q.y != -4 || r.x != 2u16 || r.y != 24u16:
 +         return 11
 +     return 0
-$ tetra run --target wasm32-wasi -O0 lanes.t4
-$ tetra run --target wasm32-wasi -O3 lanes.t4
-$ tetra run --target wasm32-web -O0 lanes.t4
-$ tetra run --target wasm32-web -O3 lanes.t4
+$ tetra run --target wasm32-wasi lanes.t4
+$ tetra run --target wasm32-web lanes.t4
 : rows.t4
 + module rows
 +
@@ -6029,10 +5773,8 @@ $ tetra run --target wasm32-web -O3 lanes.t4
 +     if untouched[0].x != 0:
 +         return 38
 +     return 0
-$ tetra run --target wasm32-wasi -O0 rows.t4
-$ tetra run --target wasm32-wasi -O3 rows.t4
-$ tetra run --target wasm32-web -O0 rows.t4
-$ tetra run --target wasm32-web -O3 rows.t4
+$ tetra run --target wasm32-wasi rows.t4
+$ tetra run --target wasm32-web rows.t4
 : fill.t4
 + module fill
 +
@@ -6053,10 +5795,8 @@ $ tetra run --target wasm32-web -O3 rows.t4
 +     if data[2] != 7:
 +         return 71
 +     return 0
-$ tetra run --target wasm32-wasi -O0 fill.t4
-$ tetra run --target wasm32-wasi -O3 fill.t4
-$ tetra run --target wasm32-web -O0 fill.t4
-$ tetra run --target wasm32-web -O3 fill.t4
+$ tetra run --target wasm32-wasi fill.t4
+$ tetra run --target wasm32-web fill.t4
 : low.t4
 + module low
 +
@@ -6114,16 +5854,10 @@ $ tetra run --target wasm32-web -O3 fill.t4
 +     if q.x != 5 || q.y != -4 || r.x != 2u16 || r.y != 24u16:
 +         return 11
 +     return 0
-$ tetra run --target wasm32-wasi -O0 low.t4
+$ tetra run --target wasm32-wasi low.t4
 ? 1
 ! unreachable
-$ tetra run --target wasm32-wasi -O3 low.t4
-? 1
-! unreachable
-$ tetra run --target wasm32-web -O0 low.t4
-? 1
-! unreachable
-$ tetra run --target wasm32-web -O3 low.t4
+$ tetra run --target wasm32-web low.t4
 ? 1
 ! unreachable
 : high.t4
@@ -6183,16 +5917,10 @@ $ tetra run --target wasm32-web -O3 low.t4
 +     if q.x != 5 || q.y != -4 || r.x != 2u16 || r.y != 24u16:
 +         return 11
 +     return 0
-$ tetra run --target wasm32-wasi -O0 high.t4
+$ tetra run --target wasm32-wasi high.t4
 ? 1
 ! unreachable
-$ tetra run --target wasm32-wasi -O3 high.t4
-? 1
-! unreachable
-$ tetra run --target wasm32-web -O0 high.t4
-? 1
-! unreachable
-$ tetra run --target wasm32-web -O3 high.t4
+$ tetra run --target wasm32-web high.t4
 ? 1
 ! unreachable
 : store.t4
@@ -6215,16 +5943,10 @@ $ tetra run --target wasm32-web -O3 high.t4
 +     if data[2] != 7:
 +         return 71
 +     return 0
-$ tetra run --target wasm32-wasi -O0 store.t4
+$ tetra run --target wasm32-wasi store.t4
 ? 1
 ! unreachable
-$ tetra run --target wasm32-wasi -O3 store.t4
-? 1
-! unreachable
-$ tetra run --target wasm32-web -O0 store.t4
-? 1
-! unreachable
-$ tetra run --target wasm32-web -O3 store.t4
+$ tetra run --target wasm32-web store.t4
 ? 1
 ! unreachable
 
@@ -6588,9 +6310,7 @@ $ ./limited ./leak
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app payload_fail.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app payload_fail.t4
+$ tetra build --no-incremental -o app payload_fail.t4
 $ ./limited ./app
 : payload_success.t4
 + enum Fault:
@@ -6632,9 +6352,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app payload_success.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app payload_success.t4
+$ tetra build --no-incremental -o app payload_success.t4
 $ ./limited ./app
 : free_fail.t4
 + enum Fault:
@@ -6676,9 +6394,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app free_fail.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app free_fail.t4
+$ tetra build --no-incremental -o app free_fail.t4
 $ ./limited ./app
 : free_success.t4
 + enum Fault:
@@ -6720,9 +6436,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app free_success.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app free_success.t4
+$ tetra build --no-incremental -o app free_success.t4
 $ ./limited ./app
 : both_fail.t4
 + enum Fault:
@@ -6766,9 +6480,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app both_fail.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app both_fail.t4
+$ tetra build --no-incremental -o app both_fail.t4
 $ ./limited ./app
 : both_success.t4
 + enum Fault:
@@ -6812,9 +6524,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app both_success.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app both_success.t4
+$ tetra build --no-incremental -o app both_success.t4
 $ ./limited ./app
 : default_fail.t4
 + enum Fault:
@@ -6856,9 +6566,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app default_fail.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app default_fail.t4
+$ tetra build --no-incremental -o app default_fail.t4
 $ ./limited ./app
 : default_success.t4
 + enum Fault:
@@ -6900,9 +6608,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app default_success.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app default_success.t4
+$ tetra build --no-incremental -o app default_success.t4
 $ ./limited ./app
 : relay_fail.t4
 + enum Fault:
@@ -6952,9 +6658,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app relay_fail.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app relay_fail.t4
+$ tetra build --no-incremental -o app relay_fail.t4
 $ ./limited ./app
 : relay_success.t4
 + enum Fault:
@@ -7004,9 +6708,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app relay_success.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app relay_success.t4
+$ tetra build --no-incremental -o app relay_success.t4
 $ ./limited ./app
 : scalars_fail.t4
 + enum Fault:
@@ -7056,9 +6758,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app scalars_fail.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app scalars_fail.t4
+$ tetra build --no-incremental -o app scalars_fail.t4
 $ ./limited ./app
 : scalars_success.t4
 + enum Fault:
@@ -7108,9 +6808,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app scalars_success.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app scalars_success.t4
+$ tetra build --no-incremental -o app scalars_success.t4
 $ ./limited ./app
 
 = An allocation report never changes the program
@@ -7869,12 +7567,12 @@ $ tetra build --emit=todex -o built.tdx @/examples/cli/todex_portable/main.t4src
 $ tetra materialize --render=spirv -o fresh built.tdx
 $ ./fresh
 " Portable Todex OK\n
-$ tetra materialize --target linux-x64 --render=spirv -O3 -o linux-x64 app.tdx
+$ tetra materialize --target linux-x64 --render=spirv -o linux-x64 app.tdx
 $ ./image_dump linux-x64
 > elf class=64 type=3 machine=62 
 > entry in executable segment
 $ /usr/bin/spirv-val --target-env vulkan1.1 linux-x64.render/0000.spv
-$ tetra materialize --target linux-arm64 --render=spirv -O3 -o linux-arm64 app.tdx
+$ tetra materialize --target linux-arm64 --render=spirv -o linux-arm64 app.tdx
 $ ./image_dump linux-arm64
 > elf class=64 type=2 machine=183 
 > entry in executable segment
@@ -7882,7 +7580,7 @@ $ /usr/bin/spirv-val --target-env vulkan1.1 linux-arm64.render/0000.spv
 m fresh.render/0000.spv linux-x64.render/0000.spv
 $ ./linux-x64
 " Portable Todex OK\n
-$ tetra materialize --target wasm32-wasi --render=spirv -O3 -o wasi app.tdx
+$ tetra materialize --target wasm32-wasi --render=spirv -o wasi app.tdx
 $ /usr/bin/spirv-val --target-env vulkan1.1 wasi.render/0000.spv
 r wasi
 > asm
@@ -7898,30 +7596,19 @@ r none.wasm
 - tetra.wgsl.v1
 m before.tdx app.tdx
 
-= Changed literals and foreign profiles never reuse old code
+= Changed literals never reuse old code
 @ compiler/driver/materialize/materialize_test.go TestTodexIncrementalReusesUnchangedNativeFunctions
-@ compiler/driver/materialize/materialize_test.go TestTodexProfileFromO1FeedsO3
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o sign_bundle @/testdata/selfhost/sign_bundle.t4
 p app.tdx @/examples/cli/todex_portable/app.tdx
-$ tetra materialize --render=none -O1 -o program app.tdx
+$ tetra materialize --render=none -o program app.tdx
 $ ./program
 " Portable Todex OK\n
 $ ./sign_bundle app.tdx next.tdx Portable Changed!
-$ tetra materialize --render=none -O1 -o program next.tdx
+$ tetra materialize --render=none -o program next.tdx
 $ ./program
 " Changed! Todex OK\n
-$ tetra materialize -O3 --pgo-gen=profile --render=none -o baseline app.tdx
-$ ./baseline
-" Portable Todex OK\n
-f profile
-$ tetra materialize -O3 --pgo-use=profile --render=none -o optimized app.tdx
-$ ./optimized
-" Portable Todex OK\n
-$ tetra materialize -O3 --pgo-use=profile --render=none -o foreign next.tdx
-? 1
-x foreign
 
-= An adaptive run publishes one optimized image of the same bundle
+= A second run takes the native image from the cache
 & XDG_CACHE_HOME={dir}/cache
 $ tetra build --emit=todex -o local.tdx @/examples/cli/todex_portable/main.t4src
 & XDG_CACHE_HOME={dir}/cache
@@ -7935,14 +7622,6 @@ $ tetra run local.tdx
 $ tetra run local.tdx
 " Portable Todex OK\n
 ! cache hit
-& XDG_CACHE_HOME={dir}/cache
-$ tetra run --adaptive-opt local.tdx
-" Portable Todex OK\n
-! adaptive launch (-O1)
-& XDG_CACHE_HOME={dir}/cache
-$ tetra run local.tdx
-u cache hit (-O3 PGO)
-" Portable Todex OK\n
 
 = A signed geometry program runs unchanged on every host
 @ compiler/driver/materialize/scalar_test.go TestTodexExecutesPortableGeometry
@@ -7954,29 +7633,23 @@ $ tetra build --emit=todex -I @/packages/tetra-surface -o app.tdx geometry.t4
 & XDG_CACHE_HOME={dir}/cache
 $ tetra build --emit=todex -I @/packages/tetra-surface -o again.tdx geometry.t4
 m app.tdx again.tdx
-$ tetra materialize -O0 -o native app.tdx
+$ tetra materialize -o native app.tdx
 $ ./native
 " Portable geometry OK\n
-$ tetra materialize -O2 -o native app.tdx
-$ ./native
-" Portable geometry OK\n
-$ tetra materialize -O3 -o native app.tdx
-$ ./native
-" Portable geometry OK\n
-$ tetra materialize --target linux-x86 -O2 -o small app.tdx
+$ tetra materialize --target linux-x86 -o small app.tdx
 $ ./small
 " Portable geometry OK\n
-$ tetra materialize --target linux-arm64 -O2 -o linux-arm64 app.tdx
+$ tetra materialize --target linux-arm64 -o linux-arm64 app.tdx
 f linux-arm64
 $ ./image_dump linux-arm64
 > elf class=64 type=2 machine=183 
-$ tetra materialize --target windows-x64 -O2 -o windows-x64 app.tdx
+$ tetra materialize --target windows-x64 -o windows-x64 app.tdx
 f windows-x64
-$ tetra materialize --target macos-x64 -O2 -o macos-x64 app.tdx
+$ tetra materialize --target macos-x64 -o macos-x64 app.tdx
 f macos-x64
-$ tetra materialize --target macos-arm64 -O2 -o macos-arm64 app.tdx
+$ tetra materialize --target macos-arm64 -o macos-arm64 app.tdx
 f macos-arm64
-$ tetra materialize --target wasm32-web -O2 -o page.wasm app.tdx
+$ tetra materialize --target wasm32-web -o page.wasm app.tdx
 $ ./web_run page
 > Portable geometry OK
 & XDG_CACHE_HOME={dir}/cache
@@ -7997,29 +7670,23 @@ $ tetra build --emit=todex -I @/packages/tetra-surface -o app.tdx buffers.t4
 & XDG_CACHE_HOME={dir}/cache
 $ tetra build --emit=todex -I @/packages/tetra-surface -o again.tdx buffers.t4
 m app.tdx again.tdx
-$ tetra materialize -O0 -o native app.tdx
+$ tetra materialize -o native app.tdx
 $ ./native
 " Portable buffers OK\n
-$ tetra materialize -O2 -o native app.tdx
-$ ./native
-" Portable buffers OK\n
-$ tetra materialize -O3 -o native app.tdx
-$ ./native
-" Portable buffers OK\n
-$ tetra materialize --target linux-x86 -O2 -o small app.tdx
+$ tetra materialize --target linux-x86 -o small app.tdx
 $ ./small
 " Portable buffers OK\n
-$ tetra materialize --target linux-arm64 -O2 -o linux-arm64 app.tdx
+$ tetra materialize --target linux-arm64 -o linux-arm64 app.tdx
 f linux-arm64
 $ ./image_dump linux-arm64
 > elf class=64 type=2 machine=183 
-$ tetra materialize --target windows-x64 -O2 -o windows-x64 app.tdx
+$ tetra materialize --target windows-x64 -o windows-x64 app.tdx
 f windows-x64
-$ tetra materialize --target macos-x64 -O2 -o macos-x64 app.tdx
+$ tetra materialize --target macos-x64 -o macos-x64 app.tdx
 f macos-x64
-$ tetra materialize --target macos-arm64 -O2 -o macos-arm64 app.tdx
+$ tetra materialize --target macos-arm64 -o macos-arm64 app.tdx
 f macos-arm64
-$ tetra materialize --target wasm32-web -O2 -o page.wasm app.tdx
+$ tetra materialize --target wasm32-web -o page.wasm app.tdx
 $ ./web_run page
 > Portable buffers OK
 & XDG_CACHE_HOME={dir}/cache
@@ -8714,7 +8381,7 @@ x window.tdx
 +     return total - 50721
 & XDG_CACHE_HOME={dir}/cache
 $ tetra build --emit=todex -o wide.tdx wide.t4
-$ tetra materialize -O2 -o wide wide.tdx
+$ tetra materialize -o wide wide.tdx
 $ ./wide
 = A real accessibility bus sees the application, its controls and actions
 @ compiler/driver/buildnative/surface_host_linux_dbus_test.go TestSurfaceHostV2LinuxDiscoversAndGreetsRealATSPIBus
@@ -9174,8 +8841,7 @@ $ ./child
 +         "r9"
 +       ],
 +       "syscall_error_range": "-4095..-1",
-+       "supports_debug_info": true,
-+       "supports_release_optimize": true
++       "supports_debug_info": true
 +     },
 +     {
 +       "triple": "windows-x64",
@@ -9213,8 +8879,7 @@ $ ./child
 +       "memory_region_lowering": "host-required",
 +       "memory_alignment_semantics": "host-required",
 +       "memory_claim_level": "build_lower_only unless run",
-+       "supports_debug_info": false,
-+       "supports_release_optimize": true
++       "supports_debug_info": false
 +     },
 +     {
 +       "triple": "macos-x64",
@@ -9252,8 +8917,7 @@ $ ./child
 +       "memory_region_lowering": "host-required",
 +       "memory_alignment_semantics": "host-required",
 +       "memory_claim_level": "build_lower_only unless run",
-+       "supports_debug_info": false,
-+       "supports_release_optimize": true
++       "supports_debug_info": false
 +     },
 +     {
 +       "triple": "wasm32-wasi",
@@ -9289,8 +8953,7 @@ $ ./child
 +       "memory_region_lowering": "limited",
 +       "memory_alignment_semantics": "wasm rules",
 +       "memory_claim_level": "artifact/runtime tiered",
-+       "supports_debug_info": false,
-+       "supports_release_optimize": true
++       "supports_debug_info": false
 +     },
 +     {
 +       "triple": "wasm32-web",
@@ -9327,8 +8990,7 @@ $ ./child
 +       "memory_region_lowering": "limited",
 +       "memory_alignment_semantics": "wasm rules",
 +       "memory_claim_level": "artifact/runtime tiered",
-+       "supports_debug_info": false,
-+       "supports_release_optimize": true
++       "supports_debug_info": false
 +     },
 +     {
 +       "triple": "linux-arm64",
@@ -9377,8 +9039,7 @@ $ ./child
 +         "x5"
 +       ],
 +       "syscall_error_range": "-4095..-1",
-+       "supports_debug_info": false,
-+       "supports_release_optimize": true
++       "supports_debug_info": false
 +     },
 +     {
 +       "triple": "macos-arm64",
@@ -9416,8 +9077,7 @@ $ ./child
 +       "memory_region_lowering": "none",
 +       "memory_alignment_semantics": "AAPCS64",
 +       "memory_claim_level": "build_lower_only unless run",
-+       "supports_debug_info": false,
-+       "supports_release_optimize": true
++       "supports_debug_info": false
 +     },
 +     {
 +       "triple": "linux-x86",
@@ -9479,8 +9139,7 @@ $ ./child
 +         "ebp"
 +       ],
 +       "syscall_error_range": "-4095..-1",
-+       "supports_debug_info": false,
-+       "supports_release_optimize": false
++       "supports_debug_info": false
 +     },
 +     {
 +       "triple": "linux-x32",
@@ -9543,8 +9202,7 @@ $ ./child
 +         "r9"
 +       ],
 +       "syscall_error_range": "-4095..-1",
-+       "supports_debug_info": false,
-+       "supports_release_optimize": false
++       "supports_debug_info": false
 +     },
 +     {
 +       "triple": "x86_64-freestanding",
@@ -9584,8 +9242,7 @@ $ ./child
 +       "memory_region_lowering": "none",
 +       "memory_alignment_semantics": "yes",
 +       "memory_claim_level": "build_lower_only",
-+       "supports_debug_info": false,
-+       "supports_release_optimize": true
++       "supports_debug_info": false
 +     },
 +     {
 +       "triple": "i386-freestanding",
@@ -9624,8 +9281,7 @@ $ ./child
 +       "memory_region_lowering": "none",
 +       "memory_alignment_semantics": "partial",
 +       "memory_claim_level": "build_lower_only",
-+       "supports_debug_info": false,
-+       "supports_release_optimize": false
++       "supports_debug_info": false
 +     },
 +     {
 +       "triple": "aarch64-freestanding",
@@ -9663,8 +9319,7 @@ $ ./child
 +       "memory_region_lowering": "none",
 +       "memory_alignment_semantics": "AAPCS64",
 +       "memory_claim_level": "build_lower_only",
-+       "supports_debug_info": false,
-+       "supports_release_optimize": true
++       "supports_debug_info": false
 +     }
 +   ]
 + }
@@ -9737,10 +9392,7 @@ m a.t4 want.t4
 $ tetra fmt --write n.t4
 m n.t4 nw.t4
 $ tetra fmt --check n.t4
-$ tetra build --no-incremental -O0 -o app n.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app n.t4
+$ tetra build --no-incremental -o app n.t4
 $ ./app
 ? 42
 = Inline assembly must obey its declared contract
@@ -10134,9 +9786,7 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o limited limited.t4
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app birth_success.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app birth_success.t4
+$ tetra build --no-incremental -o app birth_success.t4
 $ ./limited ./app
 : birth_throw.t4
 + enum Fault:
@@ -10166,9 +9816,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app birth_throw.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app birth_throw.t4
+$ tetra build --no-incremental -o app birth_throw.t4
 $ ./limited ./app
 : caught_success.t4
 + enum Fault:
@@ -10190,9 +9838,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app caught_success.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app caught_success.t4
+$ tetra build --no-incremental -o app caught_success.t4
 $ ./limited ./app
 : caught_throw.t4
 + enum Fault:
@@ -10214,9 +9860,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app caught_throw.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app caught_throw.t4
+$ tetra build --no-incremental -o app caught_throw.t4
 $ ./limited ./app
 : optional_success.t4
 + enum Fault:
@@ -10244,9 +9888,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app optional_success.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app optional_success.t4
+$ tetra build --no-incremental -o app optional_success.t4
 $ ./limited ./app
 : optional_throw.t4
 + enum Fault:
@@ -10274,9 +9916,7 @@ $ ./limited ./app
 +             return 1
 +         index = index + 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app optional_throw.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app optional_throw.t4
+$ tetra build --no-incremental -o app optional_throw.t4
 $ ./limited ./app
 
 = Operands before a throwing one are released once
@@ -10378,11 +10018,7 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o limited limited.t4
 +         if fail && status != 7 || !fail && status != 0:
 +             return 100 + (index & 31)
 +     return 0
-$ tetra build --no-incremental -O0 -o app single.t4
-$ ./app
-$ tetra build --no-incremental -O2 -o app single.t4
-$ ./app
-$ tetra build --no-incremental -O3 -o app single.t4
+$ tetra build --no-incremental -o app single.t4
 $ ./app
 : record.t4
 + enum Fault:
@@ -10421,9 +10057,7 @@ $ ./app
 +         if fail && status != 7 || !fail && status != 0:
 +             return 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app record.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app record.t4
+$ tetra build --no-incremental -o app record.t4
 $ ./limited ./app
 : failing.t4
 + enum Fault:
@@ -10462,9 +10096,7 @@ $ ./limited ./app
 +         if fail && status != 7 || !fail && status != 0:
 +             return 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app failing.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app failing.t4
+$ tetra build --no-incremental -o app failing.t4
 $ ./limited ./app
 : boxed.t4
 + enum Fault:
@@ -10503,9 +10135,7 @@ $ ./limited ./app
 +         if fail && status != 7 || !fail && status != 0:
 +             return 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app boxed.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app boxed.t4
+$ tetra build --no-incremental -o app boxed.t4
 $ ./limited ./app
 : nested.t4
 + enum Fault:
@@ -10544,9 +10174,7 @@ $ ./limited ./app
 +         if fail && status != 7 || !fail && status != 0:
 +             return 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app nested.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app nested.t4
+$ tetra build --no-incremental -o app nested.t4
 $ ./limited ./app
 : result.t4
 + enum Fault:
@@ -10585,9 +10213,7 @@ $ ./limited ./app
 +         if fail && status != 7 || !fail && status != 0:
 +             return 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app result.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app result.t4
+$ tetra build --no-incremental -o app result.t4
 $ ./limited ./app
 : bytes.t4
 + enum Fault:
@@ -10626,9 +10252,7 @@ $ ./limited ./app
 +         if fail && status != 7 || !fail && status != 0:
 +             return 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app bytes.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app bytes.t4
+$ tetra build --no-incremental -o app bytes.t4
 $ ./limited ./app
 : variant.t4
 + enum Fault:
@@ -10671,9 +10295,7 @@ $ ./limited ./app
 +         if fail && status != 7 || !fail && status != 0:
 +             return 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app variant.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app variant.t4
+$ tetra build --no-incremental -o app variant.t4
 $ ./limited ./app
 : attempts.t4
 + enum Fault:
@@ -10716,9 +10338,7 @@ $ ./limited ./app
 +         if fail && status != 7 || !fail && status != 0:
 +             return 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app attempts.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app attempts.t4
+$ tetra build --no-incremental -o app attempts.t4
 $ ./limited ./app
 : whole.t4
 + enum Fault:
@@ -10761,9 +10381,7 @@ $ ./limited ./app
 +         if fail && status != 7 || !fail && status != 0:
 +             return 1
 +     return 0
-$ tetra build --no-incremental -O0 -o app whole.t4
-$ ./limited ./app
-$ tetra build --no-incremental -O3 -o app whole.t4
+$ tetra build --no-incremental -o app whole.t4
 $ ./limited ./app
 
 = The file helper example copies, reads and maps files
@@ -11697,7 +11315,7 @@ $ tetra check tests/helper_test.t4
 +     if i == 1000000000:
 +         return 0
 +     return 1
-$ tetra build --no-incremental --release -o count count.tetra
+$ tetra build --no-incremental -o count count.tetra
 $ ./count
 ? 0
 "
@@ -12162,10 +11780,7 @@ $ tetra check pasl.t4
 + func main() -> Int
 + uses alloc, islands, mem:
 +     return step()
-$ tetra build --no-incremental -O0 -o app si.t4
-$ ./app
-" 
-$ tetra build --no-incremental -O3 -o app si.t4
+$ tetra build --no-incremental -o app si.t4
 $ ./app
 " 
 : si4.t4
@@ -12196,10 +11811,7 @@ $ ./app
 + func main() -> Int
 + uses alloc, islands, mem:
 +     return step()
-$ tetra build --no-incremental -O0 -o app si4.t4
-$ ./app
-" 
-$ tetra build --no-incremental -O3 -o app si4.t4
+$ tetra build --no-incremental -o app si4.t4
 $ ./app
 " 
 : si2.t4
@@ -12379,11 +11991,7 @@ $ tetra check app/main.t4
 +     let b: FrameBox = FrameBox(bytes: a)
 +     let v: []u8 = view(b)
 +     return v[1]
-$ tetra build --no-incremental -O0 -o app br.t4
-$ ./app
-? 9
-" 
-$ tetra build --no-incremental -O3 -o app br.t4
+$ tetra build --no-incremental -o app br.t4
 $ ./app
 ? 9
 " 
@@ -12461,11 +12069,7 @@ $ tetra check br6.t4
 +         let peer: actor = core.actor_ref_local(7, 1)
 +         slot = core.actor_ref_slot(peer)
 +     return slot
-$ tetra build --no-incremental -O0 -o app ar.t4
-$ ./app
-? 7
-" 
-$ tetra build --no-incremental -O3 -o app ar.t4
+$ tetra build --no-incremental -o app ar.t4
 $ ./app
 ? 7
 " 
@@ -12490,11 +12094,7 @@ $ ./app
 +         if core.send(lost, 5) >= 0:
 +             return 3
 +     return 42
-$ tetra build --no-incremental -O0 -o app ar2.t4
-$ ./app
-? 42
-" 
-$ tetra build --no-incremental -O3 -o app ar2.t4
+$ tetra build --no-incremental -o app ar2.t4
 $ ./app
 ? 42
 " 
@@ -12622,7 +12222,7 @@ $ tetra fmt --check tree
 +         bin.send(1)
 +         print(">\n")
 +     return 0
-$ tetra run --release -g -I @/ -I @/tetra-compiler main.t4 -- alpha --literal "two words"
+$ tetra run -g -I @/ -I @/tetra-compiler main.t4 -- alpha --literal "two words"
 " <alpha>\n<--literal>\n<two words>\n
 
 = A package runs its tests once, filters them and reports failures
@@ -13311,10 +12911,7 @@ $ tetra inspect symbols b --format=json
 +     case _:
 +         return 2
 +     return 3
-$ tetra build --no-incremental -O0 -o app p_l_fresh.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app p_l_fresh.t4
+$ tetra build --no-incremental -o app p_l_fresh.t4
 $ ./app
 ? 42
 : p_l_root.t4
@@ -13341,10 +12938,7 @@ $ ./app
 +     case _:
 +         return 2
 +     return 3
-$ tetra build --no-incremental -O0 -o app p_l_root.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app p_l_root.t4
+$ tetra build --no-incremental -o app p_l_root.t4
 $ ./app
 ? 42
 : p_f_fn.t4
@@ -13374,10 +12968,7 @@ $ ./app
 +     case _:
 +         return 2
 +     return 3
-$ tetra build --no-incremental -O0 -o app p_f_fn.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app p_f_fn.t4
+$ tetra build --no-incremental -o app p_f_fn.t4
 $ ./app
 ? 42
 : p_of_loop.t4
@@ -13404,10 +12995,7 @@ $ ./app
 +             n += 1
 +         return y.x
 +     return 3
-$ tetra build --no-incremental -O0 -o app p_of_loop.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app p_of_loop.t4
+$ tetra build --no-incremental -o app p_of_loop.t4
 $ ./app
 ? 42
 : p_ol_empty.t4
@@ -13431,10 +13019,7 @@ $ ./app
 +         o = none
 +         return y.x
 +     return 3
-$ tetra build --no-incremental -O0 -o app p_ol_empty.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app p_ol_empty.t4
+$ tetra build --no-incremental -o app p_ol_empty.t4
 $ ./app
 ? 42
 : p_om_fresh.t4
@@ -13461,10 +13046,7 @@ $ ./app
 +     case _:
 +         return 2
 +     return 3
-$ tetra build --no-incremental -O0 -o app p_om_fresh.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app p_om_fresh.t4
+$ tetra build --no-incremental -o app p_om_fresh.t4
 $ ./app
 ? 42
 : p_q_root.t4
@@ -13491,10 +13073,7 @@ $ ./app
 +     case _:
 +         return 2
 +     return 3
-$ tetra build --no-incremental -O0 -o app p_q_root.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app p_q_root.t4
+$ tetra build --no-incremental -o app p_q_root.t4
 $ ./app
 ? 42
 : m_box_call.t4
@@ -13743,10 +13322,7 @@ $ tetra check m_rawf_drop.t4
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 200
-$ tetra build --no-incremental -O0 -o app field_make.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app field_make.t4
+$ tetra build --no-incremental -o app field_make.t4
 $ ./app
 ? 42
 : field_local.t4
@@ -13783,10 +13359,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 200
-$ tetra build --no-incremental -O0 -o app field_local.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app field_local.t4
+$ tetra build --no-incremental -o app field_local.t4
 $ ./app
 ? 42
 : cond.t4
@@ -13826,10 +13399,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 200
-$ tetra build --no-incremental -O0 -o app cond.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app cond.t4
+$ tetra build --no-incremental -o app cond.t4
 $ ./app
 ? 42
 : loop_f.t4
@@ -13868,10 +13438,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 200
-$ tetra build --no-incremental -O0 -o app loop_f.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app loop_f.t4
+$ tetra build --no-incremental -o app loop_f.t4
 $ ./app
 ? 42
 : nested.t4
@@ -13907,10 +13474,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 200
-$ tetra build --no-incremental -O0 -o app nested.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app nested.t4
+$ tetra build --no-incremental -o app nested.t4
 $ ./app
 ? 42
 : io_new_l.t4
@@ -13952,10 +13516,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 200
-$ tetra build --no-incremental -O0 -o app io_new_l.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app io_new_l.t4
+$ tetra build --no-incremental -o app io_new_l.t4
 $ ./app
 ? 42
 : io_fmake_m.t4
@@ -13995,10 +13556,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 200
-$ tetra build --no-incremental -O0 -o app io_fmake_m.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app io_fmake_m.t4
+$ tetra build --no-incremental -o app io_fmake_m.t4
 $ ./app
 ? 42
 : io_local_n.t4
@@ -14039,10 +13597,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 200
-$ tetra build --no-incremental -O0 -o app io_local_n.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app io_local_n.t4
+$ tetra build --no-incremental -o app io_local_n.t4
 $ ./app
 ? 42
 : io_whole_l.t4
@@ -14084,10 +13639,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 200
-$ tetra build --no-incremental -O0 -o app io_whole_l.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app io_whole_l.t4
+$ tetra build --no-incremental -o app io_whole_l.t4
 $ ./app
 ? 42
 : whole_whole.t4
@@ -14124,10 +13676,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 200
-$ tetra build --no-incremental -O0 -o app whole_whole.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app whole_whole.t4
+$ tetra build --no-incremental -o app whole_whole.t4
 $ ./app
 ? 42
 : field_field.t4
@@ -14264,10 +13813,7 @@ $ tetra check swap.t4
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_lit_field.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_lit_field.t4
+$ tetra build --no-incremental -o app s_lit_field.t4
 $ ./app
 ? 42
 : s_lit_loop.t4
@@ -14289,10 +13835,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_lit_loop.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_lit_loop.t4
+$ tetra build --no-incremental -o app s_lit_loop.t4
 $ ./app
 ? 42
 : s_fresh_cond.t4
@@ -14318,10 +13861,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_fresh_cond.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_fresh_cond.t4
+$ tetra build --no-incremental -o app s_fresh_cond.t4
 $ ./app
 ? 42
 : s_local_outerw.t4
@@ -14350,10 +13890,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_local_outerw.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_local_outerw.t4
+$ tetra build --no-incremental -o app s_local_outerw.t4
 $ ./app
 ? 42
 : s_fieldg_field.t4
@@ -14380,10 +13917,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_fieldg_field.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_fieldg_field.t4
+$ tetra build --no-incremental -o app s_fieldg_field.t4
 $ ./app
 ? 42
 : s_nested_opt.t4
@@ -14418,10 +13952,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_nested_opt.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_nested_opt.t4
+$ tetra build --no-incremental -o app s_nested_opt.t4
 $ ./app
 ? 42
 : s_var_outer.t4
@@ -14451,10 +13982,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_var_outer.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_var_outer.t4
+$ tetra build --no-incremental -o app s_var_outer.t4
 $ ./app
 ? 42
 : s_consume_fieldn.t4
@@ -14480,10 +14008,7 @@ $ ./app
 +         bad = bad + step(make(40))
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_consume_fieldn.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_consume_fieldn.t4
+$ tetra build --no-incremental -o app s_consume_fieldn.t4
 $ ./app
 ? 42
 : s_cfield_field.t4
@@ -14508,10 +14033,7 @@ $ ./app
 +         bad = bad + step(Bag(items: make(40), n: 1))
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_cfield_field.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_cfield_field.t4
+$ tetra build --no-incremental -o app s_cfield_field.t4
 $ ./app
 ? 42
 : s_local_iodst.t4
@@ -14541,10 +14063,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_local_iodst.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_local_iodst.t4
+$ tetra build --no-incremental -o app s_local_iodst.t4
 $ ./app
 ? 42
 : p_choo_localv.t4
@@ -14574,10 +14093,7 @@ $ ./app
 +             return 99
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app p_choo_localv.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app p_choo_localv.t4
+$ tetra build --no-incremental -o app p_choo_localv.t4
 $ ./app
 ? 42
 : p_retf_enum.t4
@@ -14617,10 +14133,7 @@ $ ./app
 +             return 99
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app p_retf_enum.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app p_retf_enum.t4
+$ tetra build --no-incremental -o app p_retf_enum.t4
 $ ./app
 ? 42
 : p_litf_outer.t4
@@ -14652,10 +14165,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app p_litf_outer.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app p_litf_outer.t4
+$ tetra build --no-incremental -o app p_litf_outer.t4
 $ ./app
 ? 42
 : p_llocal_loop.t4
@@ -14678,10 +14188,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app p_llocal_loop.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app p_llocal_loop.t4
+$ tetra build --no-incremental -o app p_llocal_loop.t4
 $ ./app
 ? 42
 : s_param_field.t4
@@ -15033,10 +14540,7 @@ $ tetra check p_lvarp_field.t4
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_lit_eat.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_lit_eat.t4
+$ tetra build --no-incremental -o app s_lit_eat.t4
 $ ./app
 ? 42
 : s_local_eat.t4
@@ -15060,10 +14564,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_local_eat.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_local_eat.t4
+$ tetra build --no-incremental -o app s_local_eat.t4
 $ ./app
 ? 42
 : s_field_eatb.t4
@@ -15090,10 +14591,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_field_eatb.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_field_eatb.t4
+$ tetra build --no-incremental -o app s_field_eatb.t4
 $ ./app
 ? 42
 : s_nested_eat.t4
@@ -15123,10 +14621,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_nested_eat.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_nested_eat.t4
+$ tetra build --no-incremental -o app s_nested_eat.t4
 $ ./app
 ? 42
 : s_consume_eatb.t4
@@ -15152,10 +14647,7 @@ $ ./app
 +         bad = bad + step(make(40))
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app s_consume_eatb.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app s_consume_eatb.t4
+$ tetra build --no-incremental -o app s_consume_eatb.t4
 $ ./app
 ? 42
 : u_local_eatb.t4
@@ -15182,10 +14674,7 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app u_local_eatb.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app u_local_eatb.t4
+$ tetra build --no-incremental -o app u_local_eatb.t4
 $ ./app
 ? 42
 : u_consume_eatb.t4
@@ -15211,10 +14700,7 @@ $ ./app
 +         bad = bad + step(make(40))
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app u_consume_eatb.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app u_consume_eatb.t4
+$ tetra build --no-incremental -o app u_consume_eatb.t4
 $ ./app
 ? 42
 : u_cfield_eat.t4
@@ -15240,10 +14726,7 @@ $ ./app
 +         bad = bad + step(Bag(items: make(40), n: 1))
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app u_cfield_eat.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app u_cfield_eat.t4
+$ tetra build --no-incremental -o app u_cfield_eat.t4
 $ ./app
 ? 42
 : u_cfield_eatb.t4
@@ -15269,10 +14752,7 @@ $ ./app
 +         bad = bad + step(Bag(items: make(40), n: 1))
 +         i = i + 1
 +     return bad / 50
-$ tetra build --no-incremental -O0 -o app u_cfield_eatb.t4
-$ ./app
-? 42
-$ tetra build --no-incremental -O3 -o app u_cfield_eatb.t4
+$ tetra build --no-incremental -o app u_cfield_eatb.t4
 $ ./app
 ? 42
 : s_param_eat.t4
@@ -15766,24 +15246,14 @@ f blocked/app.mjs/keep
 +         let p: ptr = core.__alloc_bytes_internal(16)
 +         let _stored: Int = core.store_i32(p, 7, mem)
 +     return 7
-$ tetra build --no-incremental -O0 --memory-runtime-v2 -o app relay.t4
+$ tetra build --no-incremental --memory-runtime-v2 -o app relay.t4
 $ ./app
-$ tetra build --no-incremental -O0 --memory-runtime-v2 -o app raw.t4
-$ ./app
-? 7
-$ tetra build --no-incremental -O3 --memory-runtime-v2 -o app relay.t4
-$ ./app
-$ tetra build --no-incremental -O3 --memory-runtime-v2 -o app raw.t4
+$ tetra build --no-incremental --memory-runtime-v2 -o app raw.t4
 $ ./app
 ? 7
-$ tetra build --no-incremental -O0 -o app relay.t4
+$ tetra build --no-incremental -o app relay.t4
 $ ./app
-$ tetra build --no-incremental -O0 -o app raw.t4
-$ ./app
-? 7
-$ tetra build --no-incremental -O3 -o app relay.t4
-$ ./app
-$ tetra build --no-incremental -O3 -o app raw.t4
+$ tetra build --no-incremental -o app raw.t4
 $ ./app
 ? 7
 
@@ -15858,7 +15328,7 @@ $ tetra surface run test/direct.t4
 ~ test/direct.t4|return 0|return 7
 $ tetra surface run test/direct.t4
 ? 7
-$ tetra build -O2 --target=wasm32-web --build-manifest build.json -o app.wasm test/direct.t4
+$ tetra build --target=wasm32-web --build-manifest build.json -o app.wasm test/direct.t4
 r build.json
 > "schema": "tetra.surface2.build-manifest.v2"
 > "role": "app"
@@ -15867,7 +15337,7 @@ r build.json
 > "file": "app.wasm-web-generation.json"
 > "role": "loader"
 > "file": "app.mjs"
-$ tetra build -O2 --target=wasm32-web --build-manifest build.json -o app.wasm test/direct.t4
+$ tetra build --target=wasm32-web --build-manifest build.json -o app.wasm test/direct.t4
 ? 1
 = Every observable effect refuses a secret-tainted value
 : raw.tetra
@@ -16567,13 +16037,10 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o resident @/testdata/
 +     if kept != "keep":
 +         return 9
 +     return 42
-$ tetra build --no-incremental -O0 -o unused unused.tetra
+$ tetra build --no-incremental -o unused unused.tetra
 $ ./resident 49152 ./unused
 ! resident 42
-$ tetra build --no-incremental -O3 -o unused unused.tetra
-$ ./resident 49152 ./unused
-! resident 42
-$ tetra build --no-incremental -O3 --memory-runtime-v2 -o unused unused.tetra
+$ tetra build --no-incremental --memory-runtime-v2 -o unused unused.tetra
 $ ./resident 98304 ./unused
 ! resident 42
 
@@ -16614,9 +16081,7 @@ $ tetra check w5.tetra
 +         if let value = item:
 +             return value.len + 39
 +     return 0
-$ tetra run -O0 f1.tetra
-? 42
-$ tetra run -O3 f1.tetra
+$ tetra run f1.tetra
 ? 42
 : f2.tetra
 + func fill() -> []u8? uses alloc, mem:
@@ -16628,9 +16093,7 @@ $ tetra run -O3 f1.tetra
 +         if let value = item:
 +             return value.len + 39
 +     return 0
-$ tetra run -O0 f2.tetra
-? 70
-$ tetra run -O3 f2.tetra
+$ tetra run f2.tetra
 ? 70
 : r1.tetra
 + enum Msg:
@@ -16640,9 +16103,7 @@ $ tetra run -O3 f2.tetra
 + func main() -> Int uses actors, mem:
 +     core.recv_typed<Msg>()
 +     return 0
-$ tetra run -O0 r1.tetra
-? 70
-$ tetra run -O3 r1.tetra
+$ tetra run r1.tetra
 ? 70
 = The live web server publishes good edits and keeps the last good generation
 @ cli/internal/cmd/surface_dev_test.go TestSurfaceWebDevWatchServesAndAtomicallyRebuildsLiveGeneration
@@ -16765,8 +16226,15 @@ $ tetra surface dev --watch --source app/main.tetra --target=wasm32-web --out-di
 @ internal/surface2performance/action_trace_test.go TestCanonicalStudioIdleTraceFixtureMatchesRuntimeContract
 : package/asset.bin
 + before
-$ tetra build --no-incremental -O3 -I @/ -I @/tetra-compiler -I @/testdata/selfhost --build-manifest manifest.json -o package/app @/testdata/selfhost/measure_actor.t4
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out raw.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 120
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -I @/testdata/selfhost --build-manifest \
+  manifest.json -o package/app @/testdata/selfhost/measure_actor.t4
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out raw.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase startup --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 -- quit \
+  120
 r raw.json
 > "schema": "tetra.surface2.performance.raw.v2"
 > "schema": "tetra.surface2.performance.sampler.v1"
@@ -16789,22 +16257,44 @@ r raw.json
 > "unix_nano": 
 : kept.json
 + keep
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out kept.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 120
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out kept.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase startup --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 -- quit \
+  120
 ? 1
 ! expected a new performance output
 r kept.json
 " keep\n
-$ tetra surface measure --executable missing --package package --build-manifest manifest.json --interval 5ms --out none.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase idle --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
+$ tetra surface measure --executable missing --package package --build-manifest manifest.json \
+  --interval 5ms --out none.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase idle --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 -- quit 1
 ? 1
 x none.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out changed.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- change {dir}/package/asset.bin
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out changed.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase startup --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 -- \
+  change {dir}/package/asset.bin
 ? 1
 ! release package changed during measurement
 x changed.json
 r package/asset.bin
 " after
 ~ manifest.json|"binary_sha256": "|"binary_sha256": "0
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out build-out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out build-out.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase startup --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 -- quit 1
 ? 1
 x build-out.json
 ~ manifest.json|"binary_sha256": "0|"binary_sha256": "
@@ -16832,7 +16322,12 @@ x build-out.json
 +     }
 +   ]
 + }
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out trace-out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json --width 1280 --height 800 --release -- quit 1
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out trace-out.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase startup --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json \
+  --width 1280 --height 800 -- quit 1
 ? 1
 ! canonical
 x trace-out.json
@@ -16867,7 +16362,12 @@ $ /usr/bin/git init -q
 $ /usr/bin/git hash-object -w target.txt
 $ /usr/bin/git update-index --add --cacheinfo 120000,d94e2354915610e7f2ab8f4f4b9ebedbe9ee94ec,linked.json
 $ /usr/bin/git checkout-index linked.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out trace-out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace linked.json --width 1280 --height 800 --release -- quit 1
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out trace-out.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase startup --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace linked.json \
+  --width 1280 --height 800 -- quit 1
 ? 1
 ! cannot read file within size limit
 x trace-out.json
@@ -16878,10 +16378,20 @@ x trace-out.json
 $ /usr/bin/git hash-object -w target.txt
 $ /usr/bin/git update-index --add --cacheinfo 120000,01196353b62db727e6543e0ad042eeeff35365bd,alias
 $ /usr/bin/git checkout-index alias
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out alias/out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out alias/out.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase startup --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 -- quit 1
 ? 1
 x folder/out.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out alias/deep/out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out alias/deep/out.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase startup --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 -- quit 1
 ? 1
 x folder/deep
 : target.txt
@@ -16889,7 +16399,12 @@ x folder/deep
 $ /usr/bin/git hash-object -w target.txt
 $ /usr/bin/git update-index --add --cacheinfo 120000,7a0b7f0078361bdeeb90e0b1b96cd55a4c0d14d4,package/alias
 $ /usr/bin/git checkout-index package/alias
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out alias-out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase startup --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 --release -- quit 1
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out alias-out.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase startup --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-idle-action-trace.json --width 1280 --height 800 -- quit 1
 ? 1
 ! package is too large or contains a link or special file
 x alias-out.json
@@ -16916,7 +16431,8 @@ $ tetra surface measure --help
 @ internal/surface2performance/action_trace_test.go TestReadTargetActionAcknowledgementRejectsSubstituteEvidence
 : package/asset.bin
 + before
-$ tetra build --no-incremental -O3 -I @/ -I @/tetra-compiler -I @/testdata/selfhost --build-manifest manifest.json -o package/app @/testdata/selfhost/measure_actor.t4
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -I @/testdata/selfhost --build-manifest \
+  manifest.json -o package/app @/testdata/selfhost/measure_actor.t4
 : trace.json
 + {
 +   "schema": "tetra.surface2.performance.action-trace.v1",
@@ -16942,7 +16458,13 @@ $ tetra build --no-incremental -O3 -I @/ -I @/tetra-compiler -I @/testdata/selfh
 +     }
 +   ]
 + }
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out idle.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase idle --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json --width 1280 --height 800 --release --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out idle.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase idle --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json \
+  --width 1280 --height 800 --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle \
+  none
 r idle.json
 > "termination": "sampler_sigterm"
 > "warmup_duration_micros": 1000000
@@ -16953,27 +16475,63 @@ r idle.json
 > "target_completed_steps": 2
 > "target_driver": "test-target-v1"
 > "peak_rss_method": "linux_process_group_procfs_plus_root_wait4_v1"
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out ack-trace.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase idle --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json --width 1280 --height 800 --release --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle trace
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out ack-trace.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase idle --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json \
+  --width 1280 --height 800 --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle \
+  trace
 ? 1
 ! target acknowledgement is not bound to the workload
 x ack-trace.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out ack-steps.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase idle --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json --width 1280 --height 800 --release --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle steps
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out ack-steps.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase idle --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json \
+  --width 1280 --height 800 --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle \
+  steps
 ? 1
 ! target acknowledgement is not bound to the workload
 x ack-steps.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out ack-driver.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase idle --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json --width 1280 --height 800 --release --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle driver
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out ack-driver.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase idle --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json \
+  --width 1280 --height 800 --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle \
+  driver
 ? 1
 ! invalid target driver
 x ack-driver.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out ack-encoding.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase idle --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json --width 1280 --height 800 --release --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle encoding
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out ack-encoding.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase idle --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json \
+  --width 1280 --height 800 --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle \
+  encoding
 ? 1
 ! target acknowledgement is not bound to the workload
 x ack-encoding.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out ack-link.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase idle --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json --width 1280 --height 800 --release --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle link
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out ack-link.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase idle --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json \
+  --width 1280 --height 800 --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle \
+  link
 ? 1
 ! missing target action acknowledgement
 x ack-link.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out ack-silent.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800 --phase idle --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json --width 1280 --height 800 --release --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle silent
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out ack-silent.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800 --phase idle --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace trace.json \
+  --width 1280 --height 800 --warmup-duration 1s --max-duration 1s --stop-after-duration -- idle \
+  silent
 ? 1
 ! missing target action acknowledgement
 x ack-silent.json
@@ -16991,8 +16549,15 @@ x ack-silent.json
 @ internal/surface2performance/action_trace_test.go TestRunnerActionTraceExecutionRejectsInteractiveLifecycleWithoutClose
 : package/asset.bin
 + before
-$ tetra build --no-incremental -O3 -I @/ -I @/tetra-compiler -I @/testdata/selfhost --build-manifest manifest.json -o package/app @/testdata/selfhost/measure_actor.t4
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out live.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -I @/testdata/selfhost --build-manifest \
+  manifest.json -o package/app @/testdata/selfhost/measure_actor.t4
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out live.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act none
 r live.json
 > "termination": "natural_exit"
 > "completed_steps": 5
@@ -17005,40 +16570,112 @@ r live.json
 > "completion": "presented"
 > "completion": "closed"
 > "generation": 3
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out early.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act early
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out early.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act early
 ? 1
 x early.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out sequence.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act sequence
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out sequence.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act sequence
 ? 1
 x sequence.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out completion.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act completion
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out completion.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act completion
 ? 1
 x completion.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out unpresented.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act unpresented
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out unpresented.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act unpresented
 ? 1
 x unpresented.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out zero.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act zero
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out zero.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act zero
 ? 1
 x zero.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out magic.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act magic
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out magic.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act magic
 ? 1
 x magic.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out version.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act version
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out version.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act version
 ? 1
 x version.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out reserved.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act reserved
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out reserved.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act reserved
 ? 1
 x reserved.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out generation.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act generation
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out generation.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act generation
 ? 1
 x generation.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out clock.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act clock
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out clock.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act clock
 ? 1
 x clock.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out driver.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act driver
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out driver.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act driver
 ? 1
 x driver.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out unclosed.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act unclosed
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out unclosed.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act unclosed
 ? 1
 x unclosed.json
 : open.json
@@ -17072,44 +16709,85 @@ x unclosed.json
 +     }
 +   ]
 + }
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out open-out.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace open.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out open-out.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace open.json \
+  --width 1280 --height 800 --max-duration 2s -- act none
 ? 1
 x open-out.json
 $ tetra surface measure soak --report live.json --out soak.json
 ? 1
 ! soak validation requires a Surface phase=soak raw report
 x soak.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited0.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out edited0.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act none
 ~ edited0.json|"value_sha256": "45fdaf06a76823338ac864b1c590621f70b34805c6d91db15401ab4d68f382b0|"value_sha256": "0000000000000000000000000000000000000000000000000000000000000000
 $ tetra surface measure soak --report edited0.json --out soak.json
 ? 1
 ! expected canonical serialized data
 x soak.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited1.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out edited1.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act none
 ~ edited1.json|"completion": "closed"|"completion": "ready"
 $ tetra surface measure soak --report edited1.json --out soak.json
 ? 1
 ! expected canonical serialized data
 x soak.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited2.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out edited2.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act none
 ~ edited2.json|"generation": 2|"generation": 9
 $ tetra surface measure soak --report edited2.json --out soak.json
 ? 1
 ! target receipt time or generation is out of order
 x soak.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited3.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out edited3.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act none
 ~ edited3.json|"target_driver": "test-target-action-channel-v1"|"target_driver": "runner-action-channel-v1"
 $ tetra surface measure soak --report edited3.json --out soak.json
 ? 1
 ! invalid target driver
 x soak.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited4.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out edited4.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act none
 ~ edited4.json|"value": "ctrl+p"|"value": "ctrl+shift+p"
 $ tetra surface measure soak --report edited4.json --out soak.json
 ? 1
 ! action trace does not match workload
 x soak.json
-$ tetra surface measure --executable package/app --package package --build-manifest manifest.json --interval 5ms --out edited5.json --pair-id studio-run-01 --run-index 1 --workload-id studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 --release --max-duration 2s -- act none
+$ tetra surface measure --executable package/app --package package --build-manifest manifest.json \
+  --interval 5ms --out edited5.json --pair-id studio-run-01 --run-index 1 --workload-id \
+  studio-1280x800-interaction --phase interaction --variant surface --dataset-sha256 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --font-sha256 \
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --action-trace \
+  @/testdata/surface2/performance/studio-interaction-action-trace.json --width 1280 --height 800 \
+  --max-duration 2s -- act none
 ~ edited5.json|"target_completed_steps": 5|"target_completed_steps": 4
 $ tetra surface measure soak --report edited5.json --out soak.json
 ? 1
@@ -18178,40 +17856,6 @@ $ tetra eco verify .
 ? 1
 ! invalid Capsule scope
 
-= One build has one optimization level
-@ cli/internal/cmd/build/build_optimization_test.go TestBuildOptimizationFlags
-: main.t4
-+ func main() -> Int:
-+     var total = 0
-+     for i in 0..<1000:
-+         total = total + i % 7
-+     return total % 251
-$ tetra build --no-incremental -O2 -o one main.t4
-$ tetra build --no-incremental --release -o two main.t4
-m one two
-$ tetra build --no-incremental -O0 -o level main.t4
-$ ./level
-? 236
-$ tetra build --no-incremental -O1 -o level main.t4
-$ ./level
-? 236
-$ tetra build --no-incremental -O3 -o level main.t4
-$ ./level
-? 236
-$ tetra build --no-incremental -Os -o level main.t4
-$ ./level
-? 236
-$ tetra build --no-incremental -O1 --release -o none main.t4
-? 2
-' conflicting optimization levels\n
-$ tetra build --no-incremental -O0 -O2 -o none main.t4
-? 2
-' conflicting optimization levels\n
-$ tetra build --no-incremental -O4 -o none main.t4
-? 2
-! unknown option: -O4
-x none
-
 = A shader entry selects one kernel of the module
 @ cli/internal/cmd/build/shader_test.go TestShaderBuildModes
 $ tetra build --emit=render-ir --shader-entry=frame -o frame.json @/testdata/shader/stages.tetra
@@ -18619,7 +18263,7 @@ $ tetra build --no-incremental --target wasm32-wasi -o none wide.t4
 ! wide.t4:2:14: '536870912': invalid fixed array element or length
 x none
 
-= Optimized scalar code keeps its results at every level
+= Optimized scalar code keeps its results
 @ compiler/opt/passes/inlining_test.go TestInlineSmallPurePassDifferentialExecution
 @ compiler/opt/passes/mem2reg_test.go TestMem2RegPassPromotesSingleAssignmentTempAndReportsDecision
 @ compiler/opt/passes/mem2reg_test.go TestMem2RegPassPromotesSeparatedSingleAssignmentTempWithStackNeutralWork
@@ -18854,26 +18498,14 @@ x none
 +     show("rotate", (rotate(0x12345678u32, 24u32) >> 8) as Int)
 +     show("below", below(0xffffffffu32, 1u32) * 10 + below(1u32, 0xffffffffu32))
 +     return 0
-$ tetra build --no-incremental -O0 -o app scalar.t4
+$ tetra build --no-incremental -o app scalar.t4
 $ ./app
 } f48ec36f95951e6ad817306f0b34a101c1e64640372109702394db5a1d83952c
-$ tetra build --no-incremental -O1 -o app scalar.t4
-$ ./app
-} f48ec36f95951e6ad817306f0b34a101c1e64640372109702394db5a1d83952c
-$ tetra build --no-incremental -O2 -o app scalar.t4
-$ ./app
-} f48ec36f95951e6ad817306f0b34a101c1e64640372109702394db5a1d83952c
-$ tetra build --no-incremental -O3 -o app scalar.t4
-$ ./app
-} f48ec36f95951e6ad817306f0b34a101c1e64640372109702394db5a1d83952c
-$ tetra build --no-incremental -Os -o app scalar.t4
-$ ./app
-} f48ec36f95951e6ad817306f0b34a101c1e64640372109702394db5a1d83952c
-$ tetra build --no-incremental -O3 --cpu=native -o app scalar.t4
+$ tetra build --no-incremental --cpu=native -o app scalar.t4
 $ ./app
 } f48ec36f95951e6ad817306f0b34a101c1e64640372109702394db5a1d83952c
 
-= Optimized loops keep tails, calls and bounds at every level
+= Optimized loops keep tails, calls and bounds
 @ compiler/codegen/backend/linux_x64/codegen_reduction_test.go TestNativeReductionKeepsScalarTailAndBoundsTrap
 @ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64RegisterLoopMatchesStackFallback
 @ compiler/codegen/backend/linux_x64/codegen_test.go TestCodegenObjectLinuxX64RegisterStrideLoopMatchesStackFallback
@@ -19045,45 +18677,17 @@ $ ./app
 +     let last = "\(sum(xs, 20))\n"
 +     print(last)
 +     return 0
-$ tetra build --no-incremental -O0 -o app loops.t4
+$ tetra build --no-incremental -o app loops.t4
 $ ./app
 } 5dd28881a37a5fea54210bebab52998510aab7e632a6be3e8aba9f05272c0f16
-$ tetra build --no-incremental -O1 -o app loops.t4
+$ tetra build --no-incremental --cpu=native -o app loops.t4
 $ ./app
 } 5dd28881a37a5fea54210bebab52998510aab7e632a6be3e8aba9f05272c0f16
-$ tetra build --no-incremental -O2 -o app loops.t4
-$ ./app
-} 5dd28881a37a5fea54210bebab52998510aab7e632a6be3e8aba9f05272c0f16
-$ tetra build --no-incremental -O3 -o app loops.t4
-$ ./app
-} 5dd28881a37a5fea54210bebab52998510aab7e632a6be3e8aba9f05272c0f16
-$ tetra build --no-incremental -Os -o app loops.t4
-$ ./app
-} 5dd28881a37a5fea54210bebab52998510aab7e632a6be3e8aba9f05272c0f16
-$ tetra build --no-incremental -O3 --cpu=native -o app loops.t4
-$ ./app
-} 5dd28881a37a5fea54210bebab52998510aab7e632a6be3e8aba9f05272c0f16
-$ tetra build --no-incremental -O0 -o app trap.t4
+$ tetra build --no-incremental -o app trap.t4
 $ ./app
 ? 70
 " 171\n
-$ tetra build --no-incremental -O1 -o app trap.t4
-$ ./app
-? 70
-" 171\n
-$ tetra build --no-incremental -O2 -o app trap.t4
-$ ./app
-? 70
-" 171\n
-$ tetra build --no-incremental -O3 -o app trap.t4
-$ ./app
-? 70
-" 171\n
-$ tetra build --no-incremental -Os -o app trap.t4
-$ ./app
-? 70
-" 171\n
-$ tetra build --no-incremental -O3 --cpu=native -o app trap.t4
+$ tetra build --no-incremental --cpu=native -o app trap.t4
 $ ./app
 ? 70
 " 171\n
@@ -19185,7 +18789,7 @@ $ tetra build --no-incremental -g -o app image.t4
 & TETRA_FILTER_TEST=yes
 $ ./app alpha "two words"
 " image ok\n
-$ tetra build --no-incremental -O2 --linker=lld -o app image.t4
+$ tetra build --no-incremental --linker=lld -o app image.t4
 & TETRA_FILTER_TEST=yes
 $ ./app alpha "two words"
 " image ok\n
@@ -19291,6 +18895,7 @@ $ tetra run unit_test.t4
 : big.t4
 + module big
 +
++ @inline(never)
 + func mixture(a: f32, b: f64) -> Int:
 +     if a * 2.0f32 == 3.0f32 && b + 0.5 == 3.0:
 +         return 1
@@ -19304,27 +18909,15 @@ $ tetra run unit_test.t4
 +         print("grown\n")
 +         return 0
 +     return 1
-$ tetra run --target wasm32-wasi -O0 big.t4
+$ tetra run --target wasm32-wasi big.t4
 " grown\n
-$ tetra build --target wasm32-wasi -O0 -o module.wasm big.t4
+$ tetra build --target wasm32-wasi -o module.wasm big.t4
 r module.wasm
 > big.mixture
 > big.main
-$ tetra run --target wasm32-web -O0 big.t4
+$ tetra run --target wasm32-web big.t4
 " grown\n
-$ tetra build --target wasm32-web -O0 -o module.wasm big.t4
-r module.wasm
-> big.mixture
-> big.main
-$ tetra run --target wasm32-wasi -O3 big.t4
-" grown\n
-$ tetra build --target wasm32-wasi -O3 -o module.wasm big.t4
-r module.wasm
-> big.mixture
-> big.main
-$ tetra run --target wasm32-web -O3 big.t4
-" grown\n
-$ tetra build --target wasm32-web -O3 -o module.wasm big.t4
+$ tetra build --target wasm32-web -o module.wasm big.t4
 r module.wasm
 > big.mixture
 > big.main
@@ -19448,74 +19041,39 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o limited limited.t4
 +         let first = core.free_raw(p, mem)
 +         let second = core.free_raw(p, mem)
 +     return 0
-$ tetra build --no-incremental -O0 -o app sizes.t4
+$ tetra build --no-incremental -o app sizes.t4
 $ ./limited ./app
-$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/heap_lifetime.t4
-$ ./limited ./app
-" 
-$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/heap_leaf.t4
+$ tetra build --no-incremental -I @/ -o app @/testdata/selfhost/heap_lifetime.t4
 $ ./limited ./app
 " 
-$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/heap_nested.t4
+$ tetra build --no-incremental -I @/ -o app @/testdata/selfhost/heap_leaf.t4
 $ ./limited ./app
 " 
-$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/heap_iteration.t4
+$ tetra build --no-incremental -I @/ -o app @/testdata/selfhost/heap_nested.t4
 $ ./limited ./app
 " 
-$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/heap_workers.t4
+$ tetra build --no-incremental -I @/ -o app @/testdata/selfhost/heap_iteration.t4
 $ ./limited ./app
 " 
-$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/heap_fields.t4
+$ tetra build --no-incremental -I @/ -o app @/testdata/selfhost/heap_workers.t4
 $ ./limited ./app
 " 
-$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/field_inout.t4
+$ tetra build --no-incremental -I @/ -o app @/testdata/selfhost/heap_fields.t4
 $ ./limited ./app
 " 
-$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/island_ownership.t4
+$ tetra build --no-incremental -I @/ -o app @/testdata/selfhost/field_inout.t4
 $ ./limited ./app
 " 
-$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/island_results.t4
+$ tetra build --no-incremental -I @/ -o app @/testdata/selfhost/island_ownership.t4
 $ ./limited ./app
 " 
-$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/raw_transfer.t4
+$ tetra build --no-incremental -I @/ -o app @/testdata/selfhost/island_results.t4
 $ ./limited ./app
 " 
-$ tetra build --no-incremental -I @/ -O0 -o app @/testdata/selfhost/temporary_release.t4
+$ tetra build --no-incremental -I @/ -o app @/testdata/selfhost/raw_transfer.t4
 $ ./limited ./app
 " 
-$ tetra build --no-incremental -O3 -o app sizes.t4
-$ ./limited ./app
-$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/heap_lifetime.t4
-$ ./limited ./app
-" 
-$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/heap_leaf.t4
-$ ./limited ./app
-" 
-$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/heap_nested.t4
-$ ./limited ./app
-" 
-$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/heap_iteration.t4
-$ ./limited ./app
-" 
-$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/heap_workers.t4
-$ ./limited ./app
-" 
-$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/heap_fields.t4
-$ ./limited ./app
-" 
-$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/field_inout.t4
-$ ./limited ./app
-" 
-$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/island_ownership.t4
-$ ./limited ./app
-" 
-$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/island_results.t4
-$ ./limited ./app
-" 
-$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/raw_transfer.t4
-$ ./limited ./app
-" 
-$ tetra build --no-incremental -I @/ -O3 -o app @/testdata/selfhost/temporary_release.t4
+$ tetra build --no-incremental -I @/ -o app @/testdata/selfhost/temporary_release.t4
 $ ./limited ./app
 " 
 $ tetra run --allocator=arena @/testdata/selfhost/heap_nested.t4
@@ -19628,66 +19186,36 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o limited limited.t4
 +         let count = bytes.len
 +         drop(owner)
 +         return count - (5)
-$ tetra build --no-incremental -O0 --memory-runtime-v2 -o app large.t4
+$ tetra build --no-incremental --memory-runtime-v2 -o app large.t4
 $ ./limited ./app
-$ tetra run -O0 @/testdata/selfhost/islands.t4
-$ tetra run -O0 @/testdata/selfhost/dynamic_islands.t4
-$ tetra run -O0 @/testdata/selfhost/island_pages.t4
-$ tetra run -O0 @/testdata/selfhost/island_bounds.t4
+$ tetra run @/testdata/selfhost/islands.t4
+$ tetra run @/testdata/selfhost/dynamic_islands.t4
+$ tetra run @/testdata/selfhost/island_pages.t4
+$ tetra run @/testdata/selfhost/island_bounds.t4
 ? 70
-$ tetra run -O0 --islands-debug @/examples/cli/memory/islands/islands_overflow.tetra
-? 70
-' island_resource_exhausted\n
-$ tetra run -O0 --memory-runtime-v2 @/examples/cli/memory/islands/islands_overflow.tetra
+$ tetra run --islands-debug @/examples/cli/memory/islands/islands_overflow.tetra
 ? 70
 ' island_resource_exhausted\n
-$ tetra run -O0 --memory-runtime-v2 limit_m1_0.t4
+$ tetra run --memory-runtime-v2 @/examples/cli/memory/islands/islands_overflow.tetra
+? 70
+' island_resource_exhausted\n
+$ tetra run --memory-runtime-v2 limit_m1_0.t4
 ? 70
 ' island_new_invalid\n
-$ tetra run -O0 --memory-runtime-v2 limit_2147483632_0.t4
+$ tetra run --memory-runtime-v2 limit_2147483632_0.t4
 ? 70
 ' island_new_invalid\n
-$ tetra run -O0 --memory-runtime-v2 limit_0_0.t4
-$ tetra run -O0 --memory-runtime-v2 limit_0_1.t4
+$ tetra run --memory-runtime-v2 limit_0_0.t4
+$ tetra run --memory-runtime-v2 limit_0_1.t4
 ? 70
 ' island_resource_exhausted\n
-$ tetra run -O0 --memory-runtime-v2 limit_64_m1.t4
+$ tetra run --memory-runtime-v2 limit_64_m1.t4
 ? 70
 ' island_resource_exhausted\n
-$ tetra run -O0 --memory-runtime-v2 limit_9_5.t4
+$ tetra run --memory-runtime-v2 limit_9_5.t4
 ? 70
 ' island_resource_exhausted\n
-$ tetra run -O0 --memory-runtime-v2 limit_10_5.t4
-$ tetra build --no-incremental -O3 --memory-runtime-v2 -o app large.t4
-$ ./limited ./app
-$ tetra run -O3 @/testdata/selfhost/islands.t4
-$ tetra run -O3 @/testdata/selfhost/dynamic_islands.t4
-$ tetra run -O3 @/testdata/selfhost/island_pages.t4
-$ tetra run -O3 @/testdata/selfhost/island_bounds.t4
-? 70
-$ tetra run -O3 --islands-debug @/examples/cli/memory/islands/islands_overflow.tetra
-? 70
-' island_resource_exhausted\n
-$ tetra run -O3 --memory-runtime-v2 @/examples/cli/memory/islands/islands_overflow.tetra
-? 70
-' island_resource_exhausted\n
-$ tetra run -O3 --memory-runtime-v2 limit_m1_0.t4
-? 70
-' island_new_invalid\n
-$ tetra run -O3 --memory-runtime-v2 limit_2147483632_0.t4
-? 70
-' island_new_invalid\n
-$ tetra run -O3 --memory-runtime-v2 limit_0_0.t4
-$ tetra run -O3 --memory-runtime-v2 limit_0_1.t4
-? 70
-' island_resource_exhausted\n
-$ tetra run -O3 --memory-runtime-v2 limit_64_m1.t4
-? 70
-' island_resource_exhausted\n
-$ tetra run -O3 --memory-runtime-v2 limit_9_5.t4
-? 70
-' island_resource_exhausted\n
-$ tetra run -O3 --memory-runtime-v2 limit_10_5.t4
+$ tetra run --memory-runtime-v2 limit_10_5.t4
 $ tetra run --islands-debug @/examples/cli/memory/islands/islands_double_free.tetra
 ? 1
 ! cannot use dropped island resource
@@ -19765,29 +19293,21 @@ $ tetra run --actor-mailbox-depth 2 --actor-mailbox-bytes 4096 depth.t4
 $ tetra run --actor-limit=2 reuse.t4
 $ tetra run -I @/ affinity.t4
 $ tetra run -I @/ --actor-workers=2 affinity.t4
-$ tetra run -I @/ -O0 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
-$ tetra run -I @/ -O0 --actor-workers=3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
-$ tetra run -I @/ -O0 --actor-limit=4 --actor-workers=2 --actor-mailbox-depth=1 @/testdata/selfhost/actor_mail.t4
-$ tetra run -I @/ -O0 --actor-workers=2 --actor-mailbox-bytes=4096 --actor-mailbox-depth=43 @/testdata/selfhost/actor_mailbox.t4
-$ tetra run -I @/ -O0 --actor-workers=4 --actor-limit=4 @/testdata/selfhost/worker_pool.t4
-$ tetra run -I @/ -O0 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/stopped_scope.t4
-$ tetra run -I @/ -O0 --actor-workers=1 @/testdata/selfhost/actor_state.t4
-$ tetra run -I @/ -O0 --actor-limit=3 @/testdata/selfhost/actors.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/local_message.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/copied_message.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/actor_results.t4
-$ tetra run -I @/ -O3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
-$ tetra run -I @/ -O3 --actor-workers=3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
-$ tetra run -I @/ -O3 --actor-limit=4 --actor-workers=2 --actor-mailbox-depth=1 @/testdata/selfhost/actor_mail.t4
-$ tetra run -I @/ -O3 --actor-workers=2 --actor-mailbox-bytes=4096 --actor-mailbox-depth=43 @/testdata/selfhost/actor_mailbox.t4
-$ tetra run -I @/ -O3 --actor-workers=4 --actor-limit=4 @/testdata/selfhost/worker_pool.t4
-$ tetra run -I @/ -O3 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/stopped_scope.t4
-$ tetra run -I @/ -O3 --actor-workers=1 @/testdata/selfhost/actor_state.t4
-$ tetra run -I @/ -O3 --actor-limit=3 @/testdata/selfhost/actors.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/local_message.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/copied_message.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/actor_results.t4
-$ tetra run -I @/ -O3 --actor-limit=10241 --actor-workers=4 --actor-mailbox-depth=12288 @/testdata/selfhost/actor_pressure.t4
+$ tetra run -I @/ --actor-limit=3 @/testdata/selfhost/actor_owner.t4
+$ tetra run -I @/ --actor-workers=3 --actor-limit=3 @/testdata/selfhost/actor_owner.t4
+$ tetra run -I @/ --actor-limit=4 --actor-workers=2 --actor-mailbox-depth=1 \
+  @/testdata/selfhost/actor_mail.t4
+$ tetra run -I @/ --actor-workers=2 --actor-mailbox-bytes=4096 --actor-mailbox-depth=43 \
+  @/testdata/selfhost/actor_mailbox.t4
+$ tetra run -I @/ --actor-workers=4 --actor-limit=4 @/testdata/selfhost/worker_pool.t4
+$ tetra run -I @/ --actor-workers=3 --actor-limit=5 @/testdata/selfhost/stopped_scope.t4
+$ tetra run -I @/ --actor-workers=1 @/testdata/selfhost/actor_state.t4
+$ tetra run -I @/ --actor-limit=3 @/testdata/selfhost/actors.t4
+$ tetra run -I @/ @/testdata/selfhost/local_message.t4
+$ tetra run -I @/ @/testdata/selfhost/copied_message.t4
+$ tetra run -I @/ @/testdata/selfhost/actor_results.t4
+$ tetra run -I @/ --actor-limit=10241 --actor-workers=4 --actor-mailbox-depth=12288 \
+  @/testdata/selfhost/actor_pressure.t4
 $ tetra run -I @/ --deterministic-clock @/examples/actors/actors_decl_spawn.tetra
 $ tetra run -I @/ --deterministic-clock @/examples/actors/actor_sleep_pingpong.tetra
 $ tetra run -I @/ --deterministic-clock @/examples/actors/actors_pingpong.tetra
@@ -19842,22 +19362,14 @@ x rejected
 +     return core.task_scope_close(scope)
 $ tetra run failure.t4
 $ tetra run --actor-limit=1 --deterministic-clock select.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/futures.t4
-$ tetra run -I @/ -O0 --actor-limit=1 @/testdata/selfhost/futures.t4
-$ tetra run -I @/ -O0 --actor-workers=4 @/testdata/selfhost/futures.t4
-$ tetra run -I @/ -O0 --deterministic-clock --actor-limit=1 @/testdata/selfhost/future_cancel_tree.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/future_retirement.t4
-$ tetra run -I @/ -O0 --actor-limit=2 --deterministic-clock @/testdata/selfhost/task_groups.t4
-$ tetra run -I @/ -O0 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/scoped_jobs.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/threads.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/futures.t4
-$ tetra run -I @/ -O3 --actor-limit=1 @/testdata/selfhost/futures.t4
-$ tetra run -I @/ -O3 --actor-workers=4 @/testdata/selfhost/futures.t4
-$ tetra run -I @/ -O3 --deterministic-clock --actor-limit=1 @/testdata/selfhost/future_cancel_tree.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/future_retirement.t4
-$ tetra run -I @/ -O3 --actor-limit=2 --deterministic-clock @/testdata/selfhost/task_groups.t4
-$ tetra run -I @/ -O3 --actor-workers=3 --actor-limit=5 @/testdata/selfhost/scoped_jobs.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/threads.t4
+$ tetra run -I @/ @/testdata/selfhost/futures.t4
+$ tetra run -I @/ --actor-limit=1 @/testdata/selfhost/futures.t4
+$ tetra run -I @/ --actor-workers=4 @/testdata/selfhost/futures.t4
+$ tetra run -I @/ --deterministic-clock --actor-limit=1 @/testdata/selfhost/future_cancel_tree.t4
+$ tetra run -I @/ @/testdata/selfhost/future_retirement.t4
+$ tetra run -I @/ --actor-limit=2 --deterministic-clock @/testdata/selfhost/task_groups.t4
+$ tetra run -I @/ --actor-workers=3 --actor-limit=5 @/testdata/selfhost/scoped_jobs.t4
+$ tetra run -I @/ @/testdata/selfhost/threads.t4
 $ tetra run -I @/ --deterministic-clock @/examples/actors/async/deadline_aware_waits_smoke.tetra
 $ tetra run -I @/ --deterministic-clock @/examples/actors/async/wait_composition_smoke.tetra
 $ tetra run -I @/ --deterministic-clock @/examples/actors/async/time_sleep_smoke.tetra
@@ -19879,101 +19391,54 @@ $ tetra run -I @/ --deterministic-clock @/examples/actors/tasks/task_join_wait_s
 $ tetra run -I @/ --deterministic-clock @/examples/actors/tasks/task_group_cancel_smoke.tetra
 ? 1
 
-= Language programs keep their results at every level
+= Language programs keep their results
 @ compiler/codegen/backend/x64core/collection_optional_element_linux_amd64_test.go TestCollectionOptionalTransportNativeV4
-$ tetra run -I @/ -O0 @/testdata/selfhost/outcomes.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/nested_try.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/optional_chain.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/ranges.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/portable_values.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/initialization.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/array_values.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/inline_records.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/checked_numbers.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/vectors.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/intervals.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/callable_globals.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/generic_closures.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/copy_into.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/closures.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/storage.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/fixed_width.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/raw_slices.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/atomic_heap.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/iteration.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/ownership.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/integers.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/callback.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/alias.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/buffer.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/registers.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/columns.t4
-$ tetra run -I @/ -O0 @/testdata/selfhost/layout.t4
-$ tetra run -I @/ -I @/packages/tetra-surface -I @/packages/tetra-ui -O0 @/testdata/selfhost/motion.t4
-$ tetra run -O0 @/testdata/selfhost/raw_bounds.t4
+$ tetra run -I @/ @/testdata/selfhost/outcomes.t4
+$ tetra run -I @/ @/testdata/selfhost/nested_try.t4
+$ tetra run -I @/ @/testdata/selfhost/optional_chain.t4
+$ tetra run -I @/ @/testdata/selfhost/ranges.t4
+$ tetra run -I @/ @/testdata/selfhost/portable_values.t4
+$ tetra run -I @/ @/testdata/selfhost/initialization.t4
+$ tetra run -I @/ @/testdata/selfhost/array_values.t4
+$ tetra run -I @/ @/testdata/selfhost/inline_records.t4
+$ tetra run -I @/ @/testdata/selfhost/checked_numbers.t4
+$ tetra run -I @/ @/testdata/selfhost/vectors.t4
+$ tetra run -I @/ @/testdata/selfhost/intervals.t4
+$ tetra run -I @/ @/testdata/selfhost/callable_globals.t4
+$ tetra run -I @/ @/testdata/selfhost/generic_closures.t4
+$ tetra run -I @/ @/testdata/selfhost/copy_into.t4
+$ tetra run -I @/ @/testdata/selfhost/closures.t4
+$ tetra run -I @/ @/testdata/selfhost/storage.t4
+$ tetra run -I @/ @/testdata/selfhost/fixed_width.t4
+$ tetra run -I @/ @/testdata/selfhost/raw_slices.t4
+$ tetra run -I @/ @/testdata/selfhost/atomic_heap.t4
+$ tetra run -I @/ @/testdata/selfhost/iteration.t4
+$ tetra run -I @/ @/testdata/selfhost/ownership.t4
+$ tetra run -I @/ @/testdata/selfhost/integers.t4
+$ tetra run -I @/ @/testdata/selfhost/callback.t4
+$ tetra run -I @/ @/testdata/selfhost/alias.t4
+$ tetra run -I @/ @/testdata/selfhost/buffer.t4
+$ tetra run -I @/ @/testdata/selfhost/registers.t4
+$ tetra run -I @/ @/testdata/selfhost/columns.t4
+$ tetra run -I @/ @/testdata/selfhost/layout.t4
+$ tetra run -I @/ -I @/packages/tetra-surface -I @/packages/tetra-ui @/testdata/selfhost/motion.t4
+$ tetra run @/testdata/selfhost/raw_bounds.t4
 ? 70
-$ tetra run -O0 @/testdata/selfhost/raw_indirect_bounds.t4
+$ tetra run @/testdata/selfhost/raw_indirect_bounds.t4
 ? 70
-$ tetra run -O0 @/testdata/selfhost/raw_slice_bounds.t4
+$ tetra run @/testdata/selfhost/raw_slice_bounds.t4
 ? 70
-$ tetra run -O0 @/testdata/selfhost/atomic_alignment.t4
+$ tetra run @/testdata/selfhost/atomic_alignment.t4
 ? 70
-$ tetra run -O0 @/testdata/selfhost/atomic_bounds.t4
+$ tetra run @/testdata/selfhost/atomic_bounds.t4
 ? 70
-$ tetra run -O0 @/testdata/selfhost/malformed_enum.t4
+$ tetra run @/testdata/selfhost/malformed_enum.t4
 ? 70
-$ tetra run -O0 @/testdata/selfhost/task_contract.t4
+$ tetra run @/testdata/selfhost/task_contract.t4
 ? 70
-$ tetra run -O0 @/testdata/selfhost/frame_view_bounds.t4
+$ tetra run @/testdata/selfhost/frame_view_bounds.t4
 ? 70
-$ tetra run -O0 @/testdata/selfhost/lane_bounds.t4
-? 70
-$ tetra run -I @/ -O3 @/testdata/selfhost/outcomes.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/nested_try.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/optional_chain.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/ranges.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/portable_values.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/initialization.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/array_values.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/inline_records.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/checked_numbers.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/vectors.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/intervals.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/callable_globals.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/generic_closures.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/copy_into.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/closures.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/storage.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/fixed_width.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/raw_slices.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/atomic_heap.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/iteration.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/ownership.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/integers.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/callback.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/alias.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/buffer.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/registers.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/columns.t4
-$ tetra run -I @/ -O3 @/testdata/selfhost/layout.t4
-$ tetra run -I @/ -I @/packages/tetra-surface -I @/packages/tetra-ui -O3 @/testdata/selfhost/motion.t4
-$ tetra run -O3 @/testdata/selfhost/raw_bounds.t4
-? 70
-$ tetra run -O3 @/testdata/selfhost/raw_indirect_bounds.t4
-? 70
-$ tetra run -O3 @/testdata/selfhost/raw_slice_bounds.t4
-? 70
-$ tetra run -O3 @/testdata/selfhost/atomic_alignment.t4
-? 70
-$ tetra run -O3 @/testdata/selfhost/atomic_bounds.t4
-? 70
-$ tetra run -O3 @/testdata/selfhost/malformed_enum.t4
-? 70
-$ tetra run -O3 @/testdata/selfhost/task_contract.t4
-? 70
-$ tetra run -O3 @/testdata/selfhost/frame_view_bounds.t4
-? 70
-$ tetra run -O3 @/testdata/selfhost/lane_bounds.t4
+$ tetra run @/testdata/selfhost/lane_bounds.t4
 ? 70
 $ tetra run @/testdata/selfhost/collections.t4 -- Tetra
 $ tetra run @/testdata/selfhost/recursive.t4
@@ -20227,16 +19692,10 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o limited limited.t4
 +     if count(3000000) != 3600000:
 +         return 1
 +     return n + held[1].len
-$ tetra build --no-incremental -O0 -o early early.t4
+$ tetra build --no-incremental -o early early.t4
 $ ./limited ./early
 ? 6
-$ tetra build --no-incremental -O2 -o early early.t4
-$ ./limited ./early
-? 6
-$ tetra build --no-incremental -O0 -o rounds rounds.t4
-$ ./limited ./rounds
-? 30
-$ tetra build --no-incremental -O2 -o rounds rounds.t4
+$ tetra build --no-incremental -o rounds rounds.t4
 $ ./limited ./rounds
 ? 30
 = Arrays of text literals leave their function and end with their owner
@@ -20284,13 +19743,7 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o limited limited.t4
 +         let f = maker(i)
 +         n = f(1)
 +     return n
-$ tetra build --no-incremental -O0 -o kept kept.t4
-$ ./limited ./kept
-? 8
-$ tetra build --no-incremental -O2 -o kept kept.t4
-$ ./limited ./kept
-? 8
-$ tetra build --no-incremental -O3 -o kept kept.t4
+$ tetra build --no-incremental -o kept kept.t4
 $ ./limited ./kept
 ? 8
 $ tetra build --no-incremental --no-pie -o kept kept.t4

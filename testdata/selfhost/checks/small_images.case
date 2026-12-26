@@ -20,13 +20,11 @@ $ /usr/bin/grep -c -a {WORD} {FILE}
 +     if context.status == tls.UNAVAILABLE && stream.status == tls.UNAVAILABLE:
 +         return 7
 +     return 0
-% LEVEL O0 O1 O2 O3
-$ tetra build -{LEVEL} -I @/. -o run main.t4
+$ tetra build -I @/. -o run main.t4
 $ run
 ? 7
 . absent ld-linux run
-%
-$ tetra build -O2 -I @/. -l ssl -l crypto -o linked main.t4
+$ tetra build -I @/. -l ssl -l crypto -o linked main.t4
 $ linked
 $ /usr/bin/grep -c -a libssl linked
 > 1
@@ -43,14 +41,12 @@ $ /usr/bin/grep -c -a libssl linked
 +     let end = process.wait(child)
 +     process.close_command(command)
 +     return end.code
-% LEVEL O0 O2
-$ tetra build -{LEVEL} -I @/. -o run main.t4
+$ tetra build -I @/. -o run main.t4
 . absent ld-linux run
 $ /usr/bin/env -i FIRST=one SECOND=two THIRD=three ./run
 " FIRST=one\nTHIRD=three\nSECOND=changed\n
 $ /usr/bin/env -i ./run
 " SECOND=changed\n
-%
 = a program that changes its environment through the C library passes the change on
 : main.t4
 + module main
@@ -64,7 +60,7 @@ $ /usr/bin/env -i ./run
 +     var command = process.command("/usr/bin/env")
 +     var child = process.spawn(command, 0)
 +     return process.wait(child).code
-$ tetra build -O2 -I @/. -l c -o run main.t4
+$ tetra build -I @/. -l c -o run main.t4
 $ /usr/bin/env -i FIRST=one ./run
 " FIRST=new\n
 = constant conditions leave the calls behind them out of the program
@@ -84,15 +80,15 @@ $ /usr/bin/env -i FIRST=one ./run
 ~ main.t4|CONDITION|{CONDITION}
 )
 . gate false ON
-$ tetra build -O1 -o run main.t4
+$ tetra build -o run main.t4
 $ run
 ? 5
 ~ main.t4|if ON|if !ON
-$ tetra build -O1 -o run main.t4
+$ tetra build -o run main.t4
 ? any
 _ unresolved\sC\ssymbol
 ~ main.t4|Bool = false|Bool = true
-$ tetra build -O1 -o run main.t4
+$ tetra build -o run main.t4
 $ run
 ? 5
 = SHA-1 agrees with the published examples
@@ -123,8 +119,7 @@ $ run
 +         wire.put_byte(work, i * 2 + 1, digits[byte % 16])
 +     linux.write(1i64, wire.read_ptr(work, 0, 40), 40usize)
 +     return 0
-% LEVEL O0 O3
-$ tetra build -{LEVEL} -I @/. -o run main.t4
+$ tetra build -I @/. -o run main.t4
 $ run
 > da39a3ee5e6b4b0d3255bfef95601890afd80709
 < abc
@@ -133,7 +128,6 @@ $ run
 < abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq
 $ run
 > 84983e441c3bd26ebaae4aa1f95129e5e54670f1
-%
 = silent clients of an HTTP server hold no buffers
 : main.t4
 + module main
@@ -256,7 +250,5 @@ $ run
 +         http.close(one.session)
 +         net.close(one.peer)
 +     return 0
-% LEVEL O0 O2
-$ tetra build -{LEVEL} -I @/. -o run main.t4
+$ tetra build -I @/. -o run main.t4
 $ run
-%

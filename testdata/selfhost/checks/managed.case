@@ -2,18 +2,13 @@
 # child. Cover inactive fields, moves and two exits.
 = loops return their storage
 ( refuse
-$ tetra build main.t4 -O0 -o run-O0
-$ /usr/bin/prlimit --as=33554432 -- run-O0
-? 1
-$ tetra build main.t4 -O3 -o run-O3
-$ /usr/bin/prlimit --as=33554432 -- run-O3
+$ tetra build main.t4 -o run
+$ /usr/bin/prlimit --as=33554432 -- run
 ? 1
 )
 ( build
-$ tetra build main.t4 -O0 -o run-O0
-$ /usr/bin/prlimit --as=33554432 -- run-O0
-$ tetra build main.t4 -O3 -o run-O3
-$ /usr/bin/prlimit --as=33554432 -- run-O3
+$ tetra build main.t4 -o run
+$ /usr/bin/prlimit --as=33554432 -- run
 )
 ( base
 p main.t4 @/testdata/selfhost/lifetime_cases/filled_slots_3.t4
@@ -28,13 +23,13 @@ p main.t4 @/testdata/selfhost/lifetime_cases/filled_slots_{N}.t4
 %
 = refused offsets and extents of raw storage
 . base
-$ tetra build --memory-runtime-v2 @/testdata/selfhost/atomic_alignment.t4 -O3 -o run
+$ tetra build --memory-runtime-v2 @/testdata/selfhost/atomic_alignment.t4 -o run
 $ run
 ? 2
-$ tetra build --memory-runtime-v2 @/testdata/selfhost/atomic_bounds.t4 -O3 -o run
+$ tetra build --memory-runtime-v2 @/testdata/selfhost/atomic_bounds.t4 -o run
 $ run
 ? 2
-$ tetra build --memory-runtime-v2 @/testdata/selfhost/raw_slice_bounds.t4 -O3 -o run
+$ tetra build --memory-runtime-v2 @/testdata/selfhost/raw_slice_bounds.t4 -o run
 $ run
 ? 2
 = refused moves of owners
@@ -97,52 +92,25 @@ $ tetra build --legacy-memory-runtime main.t4 -o run
 ! slice element type 'str' is not supported
 = returned, boxed and temporary owners
 p main.t4 @/testdata/selfhost/lifetime_cases/returns.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0returns
-$ /usr/bin/prlimit --as=33554432 -- run-O0returns
-r run-O0returns.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3returns
-$ /usr/bin/prlimit --as=33554432 -- run-O3returns
-r run-O3returns.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-returns
+$ /usr/bin/prlimit --as=33554432 -- run-returns
+r run-returns.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/boxes.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0boxes
-$ /usr/bin/prlimit --as=33554432 -- run-O0boxes
-r run-O0boxes.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3boxes
-$ /usr/bin/prlimit --as=33554432 -- run-O3boxes
-r run-O3boxes.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-boxes
+$ /usr/bin/prlimit --as=33554432 -- run-boxes
+r run-boxes.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/temporary.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0temporary
-$ /usr/bin/prlimit --as=33554432 -- run-O0temporary
-r run-O0temporary.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3temporary
-$ /usr/bin/prlimit --as=33554432 -- run-O3temporary
-r run-O3temporary.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-temporary
+$ /usr/bin/prlimit --as=33554432 -- run-temporary
+r run-temporary.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
@@ -168,18 +136,10 @@ z {peak}*50 < {total}
 +         if inspect(i) != 42:
 +             return 1
 +     return 0
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0projectedRegion
-$ /usr/bin/prlimit --as=33554432 -- run-O0projectedRegion
-r run-O0projectedRegion.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3projectedRegion
-$ /usr/bin/prlimit --as=33554432 -- run-O3projectedRegion
-r run-O3projectedRegion.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
+  run-projectedRegion
+$ /usr/bin/prlimit --as=33554432 -- run-projectedRegion
+r run-projectedRegion.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
@@ -193,18 +153,10 @@ z {peak}*50 < {total}
 +         if "Tetra".suffix(1) == "extra".window(1, 4) || "Tetra".window(1, 4) != "etra":
 +             return 2
 +     return 0
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0nestedWindows
-$ /usr/bin/prlimit --as=33554432 -- run-O0nestedWindows
-r run-O0nestedWindows.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3nestedWindows
-$ /usr/bin/prlimit --as=33554432 -- run-O3nestedWindows
-r run-O3nestedWindows.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
+  run-nestedWindows
+$ /usr/bin/prlimit --as=33554432 -- run-nestedWindows
+r run-nestedWindows.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
@@ -239,189 +191,94 @@ z {peak}*50 < {total}
 +         if draw(32768 + i) != 42:
 +             return 1
 +     return 0
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0textWindows
-$ /usr/bin/prlimit --as=33554432 -- run-O0textWindows
-r run-O0textWindows.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3textWindows
-$ /usr/bin/prlimit --as=33554432 -- run-O3textWindows
-r run-O3textWindows.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
+  run-textWindows
+$ /usr/bin/prlimit --as=33554432 -- run-textWindows
+r run-textWindows.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 = snapshots, views, destructors, fields and cells
 p main.t4 @/testdata/selfhost/lifetime_cases/snapshots.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0snapshots
-$ /usr/bin/prlimit --as=33554432 -- run-O0snapshots
-r run-O0snapshots.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3snapshots
-$ /usr/bin/prlimit --as=33554432 -- run-O3snapshots
-r run-O3snapshots.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-snapshots
+$ /usr/bin/prlimit --as=33554432 -- run-snapshots
+r run-snapshots.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/rebinding.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0rebinding
-$ /usr/bin/prlimit --as=33554432 -- run-O0rebinding
-r run-O0rebinding.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3rebinding
-$ /usr/bin/prlimit --as=33554432 -- run-O3rebinding
-r run-O3rebinding.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-rebinding
+$ /usr/bin/prlimit --as=33554432 -- run-rebinding
+r run-rebinding.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/rebind_views.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0rebindViews
-$ /usr/bin/prlimit --as=33554432 -- run-O0rebindViews
-r run-O0rebindViews.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3rebindViews
-$ /usr/bin/prlimit --as=33554432 -- run-O3rebindViews
-r run-O3rebindViews.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
+  run-rebindViews
+$ /usr/bin/prlimit --as=33554432 -- run-rebindViews
+r run-rebindViews.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/destructors.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0destructors
-$ /usr/bin/prlimit --as=33554432 -- run-O0destructors
-r run-O0destructors.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3destructors
-$ /usr/bin/prlimit --as=33554432 -- run-O3destructors
-r run-O3destructors.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
+  run-destructors
+$ /usr/bin/prlimit --as=33554432 -- run-destructors
+r run-destructors.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/fields.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0fields
-$ /usr/bin/prlimit --as=33554432 -- run-O0fields
-r run-O0fields.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3fields
-$ /usr/bin/prlimit --as=33554432 -- run-O3fields
-r run-O3fields.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-fields
+$ /usr/bin/prlimit --as=33554432 -- run-fields
+r run-fields.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/rotations.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0rotations
-$ /usr/bin/prlimit --as=33554432 -- run-O0rotations
-r run-O0rotations.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3rotations
-$ /usr/bin/prlimit --as=33554432 -- run-O3rotations
-r run-O3rotations.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-rotations
+$ /usr/bin/prlimit --as=33554432 -- run-rotations
+r run-rotations.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/cells.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0cells
-$ /usr/bin/prlimit --as=33554432 -- run-O0cells
-r run-O0cells.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3cells
-$ /usr/bin/prlimit --as=33554432 -- run-O3cells
-r run-O3cells.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-cells
+$ /usr/bin/prlimit --as=33554432 -- run-cells
+r run-cells.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/detach.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0detach
-$ /usr/bin/prlimit --as=33554432 -- run-O0detach
-r run-O0detach.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3detach
-$ /usr/bin/prlimit --as=33554432 -- run-O3detach
-r run-O3detach.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-detach
+$ /usr/bin/prlimit --as=33554432 -- run-detach
+r run-detach.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/raw_bytes.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0rawBytes
-$ /usr/bin/prlimit --as=33554432 -- run-O0rawBytes
-r run-O0rawBytes.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3rawBytes
-$ /usr/bin/prlimit --as=33554432 -- run-O3rawBytes
-r run-O3rawBytes.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-rawBytes
+$ /usr/bin/prlimit --as=33554432 -- run-rawBytes
+r run-rawBytes.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/repeated_bytes.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0repeatedBytes
-$ /usr/bin/prlimit --as=33554432 -- run-O0repeatedBytes
-r run-O0repeatedBytes.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3repeatedBytes
-$ /usr/bin/prlimit --as=33554432 -- run-O3repeatedBytes
-r run-O3repeatedBytes.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
+  run-repeatedBytes
+$ /usr/bin/prlimit --as=33554432 -- run-repeatedBytes
+r run-repeatedBytes.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
@@ -462,93 +319,48 @@ p main.t4 @/testdata/selfhost/lifetime_cases/escaped_bytes.t4
 +             return 1
 +         i += 1
 +     return 0
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0localAddress
-$ /usr/bin/prlimit --as=33554432 -- run-O0localAddress
-r run-O0localAddress.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3localAddress
-$ /usr/bin/prlimit --as=33554432 -- run-O3localAddress
-r run-O3localAddress.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
+  run-localAddress
+$ /usr/bin/prlimit --as=33554432 -- run-localAddress
+r run-localAddress.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/invalid_extent.t4
-$ tetra build main.t4 -O0 -o run-O0
-$ /usr/bin/prlimit --as=33554432 -- run-O0
-? 70
-$ tetra build main.t4 -O3 -o run-O3
-$ /usr/bin/prlimit --as=33554432 -- run-O3
+$ tetra build main.t4 -o run
+$ /usr/bin/prlimit --as=33554432 -- run
 ? 70
 p main.t4 @/testdata/selfhost/lifetime_cases/pending.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0pending
-$ /usr/bin/prlimit --as=33554432 -- run-O0pending
-r run-O0pending.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3pending
-$ /usr/bin/prlimit --as=33554432 -- run-O3pending
-r run-O3pending.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-pending
+$ /usr/bin/prlimit --as=33554432 -- run-pending
+r run-pending.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/installed.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0installed
-$ /usr/bin/prlimit --as=33554432 -- run-O0installed
-r run-O0installed.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3installed
-$ /usr/bin/prlimit --as=33554432 -- run-O3installed
-r run-O3installed.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-installed
+$ /usr/bin/prlimit --as=33554432 -- run-installed
+r run-installed.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/indirect_error.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0indirectError
-$ /usr/bin/prlimit --as=33554432 -- run-O0indirectError
-r run-O0indirectError.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3indirectError
-$ /usr/bin/prlimit --as=33554432 -- run-O3indirectError
-r run-O3indirectError.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
+  run-indirectError
+$ /usr/bin/prlimit --as=33554432 -- run-indirectError
+r run-indirectError.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
 z {peak}*50 < {total}
 p main.t4 @/testdata/selfhost/lifetime_cases/async_copies.t4
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0asyncCopies
-$ /usr/bin/prlimit --as=33554432 -- run-O0asyncCopies
-r run-O0asyncCopies.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3asyncCopies
-$ /usr/bin/prlimit --as=33554432 -- run-O3asyncCopies
-r run-O3asyncCopies.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
+  run-asyncCopies
+$ /usr/bin/prlimit --as=33554432 -- run-asyncCopies
+r run-asyncCopies.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
@@ -597,18 +409,10 @@ $ tetra build main.t4 -o run
 +             return 3
 +         i += 1
 +     return 0
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0environments
-$ /usr/bin/prlimit --as=33554432 -- run-O0environments
-r run-O0environments.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3environments
-$ /usr/bin/prlimit --as=33554432 -- run-O3environments
-r run-O3environments.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
+  run-environments
+$ /usr/bin/prlimit --as=33554432 -- run-environments
+r run-environments.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
@@ -657,18 +461,9 @@ z {peak}*50 < {total}
 +             return 1
 +         n += 1
 +     return 0
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0faults
-$ /usr/bin/prlimit --as=33554432 -- run-O0faults
-r run-O0faults.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3faults
-$ /usr/bin/prlimit --as=33554432 -- run-O3faults
-r run-O3faults.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-faults
+$ /usr/bin/prlimit --as=33554432 -- run-faults
+r run-faults.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
@@ -715,18 +510,10 @@ z {peak}*50 < {total}
 +         if result != 1 - i % 2:
 +             return 2
 +     return 0
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0constructor
-$ /usr/bin/prlimit --as=33554432 -- run-O0constructor
-r run-O0constructor.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3constructor
-$ /usr/bin/prlimit --as=33554432 -- run-O3constructor
-r run-O3constructor.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
+  run-constructor
+$ /usr/bin/prlimit --as=33554432 -- run-constructor
+r run-constructor.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes
@@ -743,18 +530,9 @@ z {peak}*50 < {total}
 +         let moved = original
 +         drop(moved)
 +     return 0
-$ tetra build main.t4 -O0 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O0moved
-$ /usr/bin/prlimit --as=33554432 -- run-O0moved
-r run-O0moved.heap.json
-j heap_current_bytes 0
-v peak heap_peak_bytes
-v total heap_total_alloc_bytes
-z {peak}*50 < {total}
-$ tetra build main.t4 -O3 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o \
-  run-O3moved
-$ /usr/bin/prlimit --as=33554432 -- run-O3moved
-r run-O3moved.heap.json
+$ tetra build main.t4 --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . -o run-moved
+$ /usr/bin/prlimit --as=33554432 -- run-moved
+r run-moved.heap.json
 j heap_current_bytes 0
 v peak heap_peak_bytes
 v total heap_total_alloc_bytes

@@ -9,7 +9,7 @@ import link.objects as objects
 import sema.symbols as sym
 
 func guard(cc: Int, fail: Int) -> Int:
-    bin.pair(0x0f, cc)
+    bin.pair(0xf, cc)
     return links.relative(fail)
 
 func call_provider(op: Int) -> Int:
@@ -128,7 +128,7 @@ func erase(offset: Int, slice: Bool, fail: Int) -> Int:
     bin.triple(0x48, 0x83, 0xc1)
     bin.byte0(16)
     // Wipe both the metadata and the payload before munmap. The explicit
-    // stores are emitted after all IR optimization, even in release builds.
+    // stores are emitted after all IR optimization.
     bin.pair(0x57, 0x51)
     bin.pair(0x31, 0xc0)
     bin.pair(0xf3, 0xaa)

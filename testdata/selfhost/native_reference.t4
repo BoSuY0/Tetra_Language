@@ -30,7 +30,6 @@ uses io, link:
     var cmd = t.command(t.cc())
     t.arg(cmd, "build")
     t.arg(cmd, "--no-incremental")
-    t.arg(cmd, "-O2")
     t.arg(cmd, "-I")
     t.arg(cmd, ".")
     t.arg(cmd, "-I")
@@ -112,7 +111,7 @@ uses io:
 
 // The checks of parts 1 to 15. Part 16 holds the rest of the total in the index, so all parts
 // together hold exactly the recorded checks.
-const PINNED: String = "9255 14628 4634 3818 8480 3406 4634 4263 5054 4008 5734 6279 3915 2942 4094"
+const PINNED: String = "9163 14554 4558 3796 8397 3324 4529 4156 4936 3913 5575 6071 3862 2861 4034"
 
 func pinned(part: Int) -> Int
 uses io:

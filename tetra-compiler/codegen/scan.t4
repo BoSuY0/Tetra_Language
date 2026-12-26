@@ -400,30 +400,26 @@ func latch(pc: Int) -> Int:
 
 pub func fuse(pc: Int, bounds: Int) -> Int
 uses io:
-    if linear.home(0) != 0 && !host.training():
+    if linear.home(0) != 0:
         let tag = ir.op(pc)
         if tag == ir.LOCAL && !host.kernel():
             let after = exchange(pc, bounds)
             if after > pc:
                 return after
-        if tag == ir.INC && !host.profiling():
+        if tag == ir.INC:
             prefix(pc)
         else if tag == ir.JUMP && ir.arg(pc) < pc:
-            if !host.profiling():
-                let guard = threshold(ir.arg(pc), pc)
-                if guard != pc:
-                    return guard
-            // A loop exit is never a closed PGO diamond. Only training
-            // needs the original back edge to count every trip.
+            let guard = threshold(ir.arg(pc), pc)
+            if guard != pc:
+                return guard
             return latch(pc)
         else if tag == ir.LOCAL && stack.targeted(pc):
-            if !host.profiling():
-                let pair = paired(pc)
-                if pair != pc:
-                    return pair
-                let initial = threshold(pc, pc)
-                if initial != pc:
-                    return initial
+            let pair = paired(pc)
+            if pair != pc:
+                return pair
+            let initial = threshold(pc, pc)
+            if initial != pc:
+                return initial
             let next = rotate(pc, bounds)
             if next != pc:
                 return next

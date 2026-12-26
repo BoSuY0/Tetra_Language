@@ -2,7 +2,7 @@
 = the ergonomics example
 $ {seed} run -I @/. --allocator=global @/testdata/fmt/ergonomics/main.t4
 " Hello, Zoë! count=13; '\\(' true quoted 26\n
-$ tetra run -O3 @/testdata/fmt/ergonomics/main.t4
+$ tetra run @/testdata/fmt/ergonomics/main.t4
 " Hello, Zoë! count=13; '\\(' true quoted 26\n
 = interpolated text and its formatted source
 ( base
@@ -48,19 +48,13 @@ $ tetra run -O3 @/testdata/fmt/ergonomics/main.t4
 +     return 0
 )
 . base
-$ tetra run -O0 main.t4
-" 1-2\nnested=xabc 10\nraw\\(nope) back\\(tick)\ntwo\nlines\n🦊 \\(text)
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 " 1-2\nnested=xabc 10\nraw\\(nope) back\\(tick)\ntwo\nlines\n🦊 \\(text)
 . base
 ~ main.t4|part)\\n"|"x\\(inner) \\((4 + 1) /* ) */ * 2)")\\n"
 $ tetra run main.t4
 " 1-2\nnested=xabc 10\nraw\\(nope) back\\(tick)\ntwo\nlines\n🦊 \\(text)
 $ tetra fmt main.t4
-. base
-~ main.t4|part)\\n"|"x\\(inner) \\((4 + 1) /* ) */ * 2)")\\n"
-$ tetra run main.t4
-" 1-2\nnested=xabc 10\nraw\\(nope) back\\(tick)\ntwo\nlines\n🦊 \\(text)
 = trailing blocks and inferred types
 : main.t4
 + func apply<T, U>(x: T, work: fn(T) -> U) -> U:
@@ -82,7 +76,7 @@ $ tetra run main.t4
 +     if !greater || text != "ok" || next != 3i64:
 +         return 1
 +     return apply(1) { fold(2) { it + 1 } } - 3
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 "
 = refused interpolation, blocks and effects
 ( base2

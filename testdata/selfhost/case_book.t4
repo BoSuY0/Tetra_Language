@@ -371,7 +371,9 @@ uses io, link:
             i += 1
         t.require(!quoted, "unfinished quotation in an obligation command")
         let word = s.capture(mark)
-        i += 1
+        // A parameter without a value leaves two blanks.
+        while i < v.len && w.view_byte(v, i) == 32:
+            i += 1
         if n > 0:
             act.push(shared(word))
         else:

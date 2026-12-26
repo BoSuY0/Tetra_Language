@@ -49,7 +49,7 @@ _ \S
 $ {COMPILER} check -- sample.t4
 " Checked: sample.t4\n
 '
-$ {COMPILER} build -release=0 --O1 -target=linux-x64 --o=out sample.t4
+$ {COMPILER} build -target=linux-x64 --o=out sample.t4
 " Built: out\n
 '
 . sample out
@@ -64,7 +64,6 @@ $ {COMPILER} run {ROOT} arguments.t4 -- --help "" -o "two words"
 x two words
 . refused {COMPILER} 2 build --bogus sample.t4
 . refused {COMPILER} 2 build --jobs=x sample.t4
-. refused {COMPILER} 2 build -O1 -O3 sample.t4
 . refused {COMPILER} 2 build --debug=maybe sample.t4
 . refused {COMPILER} 2 build --all-targets sample.t4
 . refused {COMPILER} 2 build --interface-only --build-manifest=manifest.json sample.t4
@@ -103,6 +102,23 @@ $ {COMPILER} build --interface-only {ENTRY}
 . grammar {seed} -I @/.
 = flags, diagnostics and guest arguments of the compiler
 . grammar tetra -I @/.
+= every build is optimized
+. source sample.t4
+( optimized OPTION
+$ tetra build {OPTION} sample.t4 -o out
+? 2
+"
+' every build is optimized; unknown option: {OPTION}\n
+x out
+)
+% OPTION -O -O0 -O1 -O2 -O3 -Os --O2 --release
+. optimized {OPTION}
+%
+% COMMAND check run test bench
+$ tetra {COMMAND} -O2 sample.t4
+? 2
+' every build is optimized; unknown option: -O2\n
+%
 = options of actors, materialized images and kept outputs
 . source sample.t4
 % COMMAND build run
@@ -116,7 +132,7 @@ $ {COMPILER} build --interface-only {ENTRY}
 $ tetra check --target=linux-x64 sample.t4
 " Checked: sample.t4\n
 $ tetra build --emit=todex sample.t4
-$ tetra materialize -Os sample.tdx -o small
+$ tetra materialize sample.tdx -o small
 " small\n
 '
 . sample small

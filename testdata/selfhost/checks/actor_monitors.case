@@ -82,9 +82,7 @@
 +     if core.actor_recv_system_poll().status != 1:
 +         return 12
 +     return 0
-$ tetra run -O0 main.t4
+$ tetra run main.t4
 "
-$ tetra run -O3 main.t4
-"
-$ tetra run -O3 --actor-workers=3 main.t4
+$ tetra run --actor-workers=3 main.t4
 "

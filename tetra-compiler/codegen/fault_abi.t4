@@ -10,17 +10,23 @@ import link.dynamic as dynamic
 import link.elf as elf
 import link.fixups as links
 import link.image as bin
+import opt.inline as inliner
 import runtime.column as column
 import runtime.host as host
 import sema.symbols as sym
 
 const HEADER: Int = 136
 const STRIDE: Int = 32
+const COPY: Int = 8
 var lookup: Int
 var address_slot: Int
 var trap: Int
 var leaves: ptr
 var count: Int
+// The names of the copied functions: the number of each function and back.
+var name_rows: ptr
+var name_ids: ptr
+var name_count: Int
 
 pub func active() -> Bool:
     return faults.handler() != 0
@@ -221,6 +227,42 @@ func labels(base: Int) -> Int:
     label(base, 12, "\n")
     return label(base, 13, "tetra: allocation rejected\n")
 
+// The position of the first instruction from `i` on with a label. Fused ones have none.
+func position(i: Int, end: Int) -> Int:
+    var at = i
+    while at < end && links.offset(at) == 0:
+        at += 1
+    return links.offset(at)
+
+// One copy of a function in the function that starts at `start`: its first byte there, its
+// length and the number of its name.
+func copied(n: Int, end: Int, start: Int) -> Int
+uses io:
+    let from = position(inliner.copy_first(n), end)
+    let size = position(inliner.copy_end(n), end) - from
+    if from <= start || size <= 0 || size > 65535:
+        return 0
+    let id = inliner.copy_id(n)
+    if column.read(name_rows, id) == 0:
+        name_count += 1
+        column.write(name_rows, id, name_count)
+        column.write(name_ids, name_count, id)
+    bin.word(from - start)
+    return bin.word(size << 16 | column.read(name_rows, id) - 1)
+
+func names(base: Int) -> Int
+uses io:
+    bin.patch(base + 20, bin.pos() - base)
+    let rows = bin.pos()
+    bin.fill_to(rows + name_count * 8)
+    for n in 0..<name_count:
+        let token = sym.token(column.read(name_ids, n + 1))
+        let length = lex.end(token) - lex.begin(token)
+        bin.patch(rows + n * 8, bin.pos() - base)
+        bin.patch(rows + n * 8 + 4, length)
+        bin.append(host.view(lex.begin(token), length))
+    return name_count
+
 pub func finish() -> Int
 uses io:
     if !active():
@@ -231,6 +273,9 @@ uses io:
         if ir.op(i) == ir.ENTER:
             rows += 1
         i += 1
+    name_rows = column.reserve(65536)
+    name_ids = column.reserve(65536)
+    name_count = 0
     let base = elf.rare()
     bin.patch(address_slot, base - address_slot - 4)
     bin.word(0x54465254)
@@ -238,6 +283,7 @@ uses io:
     bin.word(base)
     bin.word(0)
     bin.word(base)
+    bin.word(0)
     var row = base + HEADER
     bin.fill_to(row + rows * STRIDE)
     labels(base)
@@ -246,6 +292,7 @@ uses io:
     bin.raw("_start")
     var previous = 0
     var n = 0
+    var copy = 0
     i = ir.first_function()
     while i < ir.pc():
         let first = i
@@ -259,11 +306,7 @@ uses io:
         let length = lex.end(token) - lex.begin(token)
         bin.patch(row + 12, length)
         bin.append(host.view(lex.begin(token), length))
-        var saved = 1
-        if host.compact() && ir.arg(first) >= 0 && ir.arg(first) < 4096:
-            saved = 4
-        bin.patch(row + 16, saved)
-        bin.patch(row + 20, 4)
+        bin.patch(row + 16, 1)
         i += 1
         while i < ir.pc() && ir.op(i) != ir.ENTER:
             i += 1
@@ -278,6 +321,17 @@ uses io:
             bin.word(at + (point & 7))
             n += 1
         bin.patch(row + 28, n - begin)
+        let listed = bin.pos()
+        while copy < inliner.copy_total() && inliner.copy_first(copy) < i:
+            if inliner.copy_first(copy) > first:
+                copied(copy, i, start)
+            copy += 1
+        // The frame of a function stands after four bytes.
+        bin.patch(row + 20, (bin.pos() - listed) / COPY * 256 + 4)
     bin.patch(row + 4, links.offset(ir.pc()) - previous)
     leaves = column.release(leaves)
+    names(base)
+    name_rows = column.release(name_rows)
+    name_ids = column.release(name_ids)
+    inliner.release_copies()
     return bin.pos()

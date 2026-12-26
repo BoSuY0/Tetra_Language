@@ -13,14 +13,11 @@ $ {names} @/testdata/selfhost/shapes/types.txt \
   @/tetra-compiler/frontend/editor.t4 handle
 " every type name is listed\n
 = the caller sees each assignment, on 64 bits
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O0 2 types 0 86
-> 0 growing
-> 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes -O2 2 types 0 86
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 2 types 0 86
 > 0 growing
 > 0 broken
 = the caller sees each assignment, on 32 bits
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes --target=linux-x86 2 types 0 82
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x86 2 types 0 82
 > 0 growing
 > 0 broken
 = a place that a function cannot assign to is refused

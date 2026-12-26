@@ -73,22 +73,16 @@
 +     return 0
 )
 ( run
-$ tetra run -O0 main.t4
-"
-$ tetra run -O2 main.t4
-"
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 "
 )
 ( narrow
-% LEVEL O0 O2
-$ tetra build -{LEVEL} --target linux-x86 -I @/. -o narrow main.t4
+$ tetra build --target linux-x86 -I @/. -o narrow main.t4
 $ narrow
 "
-%
 )
 ( refuse TEXT
-$ tetra run -O0 main.t4
+$ tetra run main.t4
 ? 1
 ! {TEXT}
 )
@@ -2599,10 +2593,8 @@ $ tetra run -O0 main.t4
 +         let w = opened(k, "number " + "of the exit")
 +         total += w.h.h.h + w.name.len - 18
 +     return total - 459
-% LEVEL O0 O2 O3
-$ tetra build -{LEVEL} -o run main.t4
+$ tetra build -o run main.t4
 $ /usr/bin/prlimit --stack=65536 run
-%
 = a part that a callee consumes stays with its other name
 . common
 +

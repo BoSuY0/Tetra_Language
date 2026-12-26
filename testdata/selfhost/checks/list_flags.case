@@ -1,19 +1,11 @@
 # A record can hold a new list on one path and a list of somebody else on another. The program
 # releases exactly the new ones, and a value with a list on loan has no other owner.
 ( run
-$ tetra run -O0 main.t4
-"
-$ tetra run -O2 main.t4
-"
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 "
 )
 ( gives STATUS
-$ tetra run -O0 main.t4
-? {STATUS}
-$ tetra run -O2 main.t4
-? {STATUS}
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 ? {STATUS}
 )
 ( refuse TEXT
@@ -2276,9 +2268,7 @@ $ tetra check main.t4
 +                 return total
 +             total = total * 10 + c - 48
 +         return total
-% LEVEL O0 O2 O3
-$ tetra build -{LEVEL} -I @/. -o run main.t4
+$ tetra build -I @/. -o run main.t4
 $ run
 ? 130
 z run < 260000
-%

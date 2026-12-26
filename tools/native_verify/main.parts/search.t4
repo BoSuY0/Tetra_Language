@@ -15,8 +15,6 @@ var search_case: Int = -1
 var search_cases: Int
 var search_kinds: Int
 var search_failures: Int = 3
-var search_levels: [3]Int
-var level_count: Int
 // Another target than that of this machine, or zero. This machine must run its programs.
 var search_target: Int
 
@@ -33,7 +31,6 @@ var kept_path: [4096]Int
 var kept_count: Int
 var fail_case: [4096]Int
 var fail_fault: [4096]Int
-var fail_level: [4096]Int
 var fail_state: [4096]Int
 var fail_count: Int
 var job_role: [64]Int
@@ -93,9 +90,6 @@ uses io:
             search_target = rest(id, 7)
         else if s.is(id, "refused"):
             show_refused = true
-        else if (s.is(id, "-O0") || s.is(id, "-O2") || s.is(id, "-O3")) && level_count < 3:
-            search_levels[level_count] = id
-            level_count += 1
         else:
             search_usage(id)
     if search_case >= 0 && search_seed == 0:
@@ -103,25 +97,18 @@ uses io:
     if search_seed == 0:
         // Every search without a seed tries other programs. The answer names the seed.
         search_seed = (clock.now() / 1000000i64 % 899999999i64) as Int + 100000000
-    if level_count == 0:
-        search_levels[0] = lit("-O0")
-        search_levels[1] = lit("-O2")
-        search_levels[2] = lit("-O3")
-        level_count = 3
-    return level_count
+    return search_seed
 
 func case_key(text: borrow String, n: Int) -> Int
 uses io:
     return s.join(numbered(text, search_seed, "/"), "", decimal(n as i64))
 
-// Programs of one batch have the same kind of value. The levels take turns: most errors
-// show at every level, so another program is worth more than another level.
+// Programs of one batch have the same kind of value.
 func open_batch(b: Int) -> Int
 uses io:
     program_kind = draw_kind(case_key("kind ", b), search_kinds)
     if !set_kind(program_kind):
         refuse("unknown kind of value", program_kind)
-    tale_level = search_levels[b % level_count]
     return build_units(search_frame)
 
 func case_story(n: Int) -> Int
@@ -141,7 +128,6 @@ uses io:
     else if role == REDUCE:
         let n = fail_case[value]
         open_batch(n / TALES)
-        tale_level = fail_level[value]
         tale = case_story(n)
         keep_header = s.join(decimal(search_seed as i64), "\t", decimal(n as i64))
         wanted_fault = fail_fault[value]
@@ -250,31 +236,26 @@ func batch_end(b: Int) -> Int:
     return end
 
 func batch_start(b: Int) -> Int:
-    // One named case has a batch of its own for each level.
     if search_case >= 0:
         return search_case
     return b * TALES
-
-func level_of(b: Int) -> Int:
-    return search_levels[b % level_count]
 
 func try_batch(b: Int, begin: i64) -> Int
 uses io:
     let first = batch_start(b)
     open_batch(first / TALES)
-    tale_level = level_of(b)
     begin_tales()
     for n in first..<batch_end(b):
         add_tale(case_story(n))
     take_slot(false, begin, 5000)
-    examine_tales(compiler, tale_level, false)
-    examine_strictly(tale_level)
+    examine_tales(compiler, false)
+    examine_strictly()
     var own = 0
     if search_case >= 0 && tale_fault[0] == 0:
         // The failure can need another program of the same batch.
         only_tale = add_batch(search_case)
         own = only_tale
-        examine_tales(compiler, tale_level, false)
+        examine_tales(compiler, false)
     s.emit(program_kind)
     bin.byte0(10)
     for k in 0..<tale_count:
@@ -299,7 +280,6 @@ uses io:
     var at = 0
     wanted_fault = s.intern(column(head, at))
     tale_said = s.intern(column(head, at))
-    failing_levels = s.intern(column(head, at))
     program_kind = s.intern(column(head, at))
     let seed0 = s.intern(column(head, at))
     keep_header = s.join(seed0, "\t", s.intern(column(head, at)))
@@ -325,8 +305,6 @@ uses io:
             bin.byte0(w.view_byte(v, first))
             first += 1
     tale = s.capture(mark)
-    var i = 0
-    tale_level = word(s.text(failing_levels), i)
     tale_strict = starts(wanted_fault, "the checking heap")
     return true
 
@@ -429,7 +407,7 @@ uses io:
         fail_state[best] = 1
         start_search_job(REDUCE, best)
         return true
-    if search_case >= 0 && next_batch >= level_count:
+    if search_case >= 0 && next_batch > 0:
         return false
     if search_cases != 0 && next_batch * TALES >= search_cases:
         return false
@@ -491,7 +469,6 @@ uses io:
         else if fail_count < FAILURES:
             fail_case[fail_count] = n
             fail_fault[fail_count] = fault
-            fail_level[fail_count] = level_of(b)
             fail_state[fail_count] = 0
             fail_count += 1
     if show_refused:
@@ -552,20 +529,14 @@ uses io:
         bin.append(lines.trim(said))
     if kept:
         bin.raw("  (kept from an earlier search)")
-    let levels = column(head, at)
     bin.raw("\n  | $T is a ")
     bin.append(column(head, at))
-    bin.raw("; it fails with ")
-    bin.append(levels)
     bin.raw("\n  | ")
     s.emit(path)
     bin.raw("\n  | scripts/dev/verify search memory seed=")
     bin.append(column(head, at))
     bin.raw(" case=")
     bin.append(column(head, at))
-    bin.byte0(32)
-    var first = 0
-    s.emit(word(levels, first))
     column(head, at)
     let drawn = column(head, at)
     if drawn.len > 0:
@@ -585,7 +556,7 @@ uses io:
     let v = s.text(paths.read(path))
     var at = 0
     let head = paths.slice(v, 3, lines.end(v, 0))
-    for n in 0..<6:
+    for n in 0..<5:
         column(head, at)
     return s.intern(column(head, at))
 

@@ -1,8 +1,7 @@
 # Applications for the browser: packages and their bundles, the loader with its text
 # runtime, frames on a canvas, exported functions and refused exports.
 ( web SOURCE OUT
-$ tetra build -O3 --target wasm32-web -I @/. -I @/packages/tetra-surface -o "{OUT}.wasm" \
-  {SOURCE}
+$ tetra build --target wasm32-web -I @/. -I @/packages/tetra-surface -o "{OUT}.wasm" {SOURCE}
 )
 # The hash of a generation covers the binary hashes of its files.
 ( manifest PARTS STEM
@@ -32,7 +31,7 @@ m actual.json expected.json
 )
 = Studio as a bundle and as a page
 . web @/examples/apps/tetra_studio studio #1
-$ tetra build -O3 -I @/. -o studio @/examples/apps/tetra_studio
+$ tetra build -I @/. -o studio @/examples/apps/tetra_studio
 $ tetra build --emit=todex -I @/. @/examples/apps/tetra_studio -o studio.tdx
 $ {seed} build --emit=todex -I @/. -o reference.tdx @/examples/apps/tetra_studio
 p tracked.tdx @/examples/apps/tetra_studio/tetra_studio.tdx
@@ -46,9 +45,9 @@ $ /usr/bin/bash payload.sh {NAME}
 m studio.payload reference.payload
 m studio.payload tracked.payload
 q studio.payload func main(
-$ tetra materialize -O3 --target linux-x64 tracked.tdx -o native
+$ tetra materialize --target linux-x64 tracked.tdx -o native
 m native studio
-$ tetra materialize -O3 --target wasm32-web tracked.tdx -o page.wasm
+$ tetra materialize --target wasm32-web tracked.tdx -o page.wasm
 $ /usr/bin/cmp page.wasm "studio #1.wasm"
 . manifest text_runtime=.surface-v2-text.wasm,surface_page=.surface.html page
 : page.js
@@ -118,7 +117,7 @@ x provider.surface.html
 +   { textRuntimeURL: await inline('provider.surface-v2-text.wasm'), surfaceHostV2: {} }));
 $ {page} @/testdata/selfhost/web_probe.html "script provider.js"
 " 0\n0\n
-$ tetra run -O3 --target wasm32-web -I @/. -I @/packages/tetra-surface \
+$ tetra run --target wasm32-web -I @/. -I @/packages/tetra-surface \
   @/testdata/selfhost/surface_providers.t4
 ^ ^$
 # The command opens a canvas, waits for frames, shows pixels and continues the program.
@@ -155,8 +154,7 @@ $ tetra run -O3 --target wasm32-web -I @/. -I @/packages/tetra-surface \
 +     return 42
 $ /usr/bin/mkdir scratch
 & TMPDIR={dir}/scratch
-$ tetra run -O3 --target wasm32-web -I @/. -I @/packages/tetra-surface -o "live #1.wasm" \
-  "live #1.t4"
+$ tetra run --target wasm32-web -I @/. -I @/packages/tetra-surface -o "live #1.wasm" "live #1.t4"
 ? 42
 " ЖЖЖ
 _ ^$
@@ -269,7 +267,7 @@ $ {page} @/testdata/selfhost/web_probe.html "script exports.js"
 " imports 0\n260 -3.25 2147483648\n6 7 262\nimports 0\n\
   7 4294967298 2058 0 1067450368 86016 0\n
 ( refused TEXT
-$ tetra build -O3 --target wasm32-web -I @/. -o refused.wasm refused.t4
+$ tetra build --target wasm32-web -I @/. -o refused.wasm refused.t4
 ? any
 _ {TEXT}
 x refused.wasm
@@ -307,7 +305,7 @@ x refused.wasm
 +         return tetra_surface_web_poll_frame(0i64)
 . refused C calls require
 = the same memory after a million builds and drops of each kind, in each call
-$ tetra build -O2 --target wasm32-web -o values.wasm @/testdata/selfhost/constant_memory.t4
+$ tetra build --target wasm32-web -o values.wasm @/testdata/selfhost/constant_memory.t4
 : values.js
 + const { instantiateTetra } = await load('values.mjs');
 + const sizes = [];

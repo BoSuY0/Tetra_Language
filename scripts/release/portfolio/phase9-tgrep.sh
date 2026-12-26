@@ -23,7 +23,7 @@ printf '%s\n' "$work/tree/a/match" "$work/tree/b/nested/boundary" >"$work/expect
 options=(--target linux-x64 --memory-runtime-v2 --runtime builtin
     --actor-workers 3 --actor-limit 3)
 cc -O2 -Wall -Wextra -Werror "$repo/scripts/tests/fixtures/resume-evidence.c" -o "$work/run"
-"$compiler" build "${options[@]}" -O2 -g -o "$work/tgrep" "$entry"
+"$compiler" build "${options[@]}" -g -o "$work/tgrep" "$entry"
 gdb -nx -q -batch -se "$work/tgrep" -s "$work/tgrep.debug" \
     -ex 'info line examples.cli.tgrep.main.search_blocks' >"$work/gdb.log" 2>&1
 grep -Fq 'starts at address' "$work/gdb.log"
@@ -39,12 +39,12 @@ timeout -k 2s 20s "$work/run" "$work/tgrep" "" "$work/tree" >"$work/usage.txt" 2
 [[ $status == 2 ]]
 grep -Fxq 'usage: tgrep PATTERN DIRECTORY' "$work/usage.txt"
 
-"$compiler" build "${options[@]}" -O0 -o "$work/tgrep-baseline" "$entry"
+"$compiler" build "${options[@]}" -o "$work/tgrep-plain" "$entry"
 head -c 8388608 /dev/zero >"$work/tree/a/throughput"
 printf 'match' >>"$work/tree/a/throughput"
-for binary in tgrep-baseline tgrep; do
+for binary in tgrep-plain tgrep; do
     { time -p timeout -k 2s 20s "$work/run" "$work/$binary" match "$work/tree" \
         >"$work/$binary-matches.txt"; } 2>"$work/$binary-time.txt"
 done
-diff -u <(sort "$work/tgrep-baseline-matches.txt") <(sort "$work/tgrep-matches.txt")
+diff -u <(sort "$work/tgrep-plain-matches.txt") <(sort "$work/tgrep-matches.txt")
 printf '%s\n' 'tgrep search, cross-block match, exit statuses, and GDB source line passed.'

@@ -47,7 +47,6 @@ uses io, link:
     var make = t.command(t.cc())
     t.arg(make, "build")
     t.arg(make, "--no-incremental")
-    t.arg(make, "-O2")
     t.arg(make, "-o")
     t.path(make, exe)
     t.path(make, paths.join(paths.join(t.repo(), s.literal("examples/cli/stdlib")),

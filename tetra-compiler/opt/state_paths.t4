@@ -5,6 +5,7 @@ module opt.state_paths
 
 import frontend.lexer as lex
 import ir.code as ir
+import opt.inline as inliner
 import opt.stack as stack
 import runtime.host as host
 
@@ -259,8 +260,6 @@ uses io:
 // specialization work and growth; otherwise leave the original unchanged.
 pub func plan(first: Int, stop: Int) -> Int
 uses io:
-    if host.profiling():
-        return 0
     entry = first
     end = first + 1
     while end < stop && ir.op(end) != ir.ENTER:
@@ -282,6 +281,9 @@ uses io:
         if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE && ir.arg(i) >= end:
             return 0
         i += 1
+    // The report of a fault finds a listed copy by its original instructions.
+    if inliner.lists(entry, end):
+        return 0
     let base = ir.pc()
     let limit = base + (end - entry) * 3
     if limit > 1048576 || !choose() || !liveness():

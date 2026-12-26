@@ -2,7 +2,6 @@
 """Build a signed Todex and verify the portable CLI workflow on Linux x64."""
 
 import argparse
-import ctypes
 import hashlib
 import os
 from pathlib import Path
@@ -29,35 +28,11 @@ def invoke(args, env, ok=True):
     return result.stdout, result.stderr
 
 
-def check_adaptive(bundle, work, env, digest):
+def check_cache(bundle, env):
     stdout, stderr = invoke([TETRA, "run", bundle], env)
     assert stdout == MESSAGE and "cache miss" in stderr, stderr
     stdout, stderr = invoke([TETRA, "run", bundle], env)
     assert stdout == MESSAGE and "cache hit" in stderr, stderr
-    cache = work / "cache/tetra/materialized" / digest
-    (receipt,) = cache.glob("*/current")
-
-    libc = ctypes.CDLL(None, use_errno=True)
-    fd = libc.inotify_init1(os.O_CLOEXEC)
-    if fd < 0:
-        raise OSError(ctypes.get_errno(), "inotify_init1")
-    try:
-        if libc.inotify_add_watch(fd, os.fsencode(receipt.parent), 0x80) < 0:
-            raise OSError(ctypes.get_errno(), "inotify_add_watch")
-        stdout, stderr = invoke([TETRA, "run", bundle, "--adaptive-opt"], env)
-        assert stdout == MESSAGE and "adaptive launch (-O1)" in stderr, stderr
-        deadline = time.monotonic() + 15
-        while not receipt.read_text().startswith("pgo "):
-            readable, _, _ = select.select([fd], [], [], max(0, deadline - time.monotonic()))
-            if not readable:
-                log = receipt.with_name("adaptive.log")
-                details = log.read_text() if log.exists() else "PGO publication timed out"
-                raise AssertionError(details)
-            os.read(fd, 65536)
-    finally:
-        os.close(fd)
-    stdout, stderr = invoke([TETRA, "run", bundle], env)
-    assert stdout == MESSAGE and "cache hit (-O3 PGO)" in stderr, stderr
 
 
 def check_watch(work, env):
@@ -122,7 +97,7 @@ def verify(work, fixture, key):
 
     linux, arm, wasm = [work / name for name in ("linux-x64", "arm64", "app.wasm")]
     for target, output in (("linux-x64", linux), ("linux-arm64", arm), ("wasm32-wasi", wasm)):
-        invoke([TETRA, "materialize", bundle, "--target", target, "-O1", "-o", output], env)
+        invoke([TETRA, "materialize", bundle, "--target", target, "-o", output], env)
         assert (Path(f"{output}.render") / "0000.spv").read_bytes()[:4] == b"\x03\x02\x23\x07"
     assert invoke([linux], env)[0] == MESSAGE
     elf = arm.read_bytes()
@@ -151,7 +126,7 @@ def verify(work, fixture, key):
         assert stdout == MESSAGE + "\n", repr(stdout)
         web_check = "Node WebAssembly"
 
-    check_adaptive(bundle, work, env, digest)
+    check_cache(bundle, env)
     check_watch(work, env)
     modified = bytearray(raw)
     modified[len(raw) // 2] ^= 1
@@ -169,7 +144,7 @@ def verify(work, fixture, key):
     print(f"Todex SHA-256: {digest}")
     print(f"Targets: Linux x64 native, Linux ARM64 ({arm_check}), WASI ({wasm_check}), "
           f"Web ({web_check})")
-    print("Verified cache reuse, background PGO, watch reuse, permission card and tamper rejection")
+    print("Verified cache reuse, watch reuse, permission card and tamper rejection")
 
 
 if __name__ == "__main__":

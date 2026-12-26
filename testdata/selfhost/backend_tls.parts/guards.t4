@@ -67,7 +67,7 @@ uses io:
 
 func guards() -> Int
 uses io, link:
-    executable("backend_cases/signals.t4", 1, 3, "")
+    executable("backend_cases/signals.t4", 1, "")
     for i in 0..<2:
         var signal = 15
         if i == 1:

@@ -26,8 +26,8 @@ For the Tree-sitter grammar in `editors/tree-sitter-tetra`, run `tree-sitter gen
 ```sh
 tetra new app example
 cd example
-tetra run --release -- one 'two words'
-tetra run -O0 -g
+tetra run -- one 'two words'
+tetra run -g
 tetra test -run 'main' --jobs 4 --timeout 5s
 tetra doc -o API.md --html API.html
 ```

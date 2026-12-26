@@ -1,0 +1,276 @@
+// The stack and the tables that all copies together may need.
+//
+// A copy adds its variables to the frame of its caller, which keeps them during its other calls.
+// So no function may need more than SLACK bytes more than before on its deepest path, and none at
+// all on a chip. A function that can call itself, through others too, never gets a larger frame.
+module opt.inline
+
+const SLACK: Int = 256
+// Of a call: its return address and the saved frame.
+const LINK: Int = 16
+const DEEPEST: Int = 268435456
+
+// The number of a function by its symbol, plus one.
+var order: ptr
+// Functions whose address the program takes, and functions that call a value.
+var entered: ptr
+var loose: ptr
+// Of each function: the most stack that it needs, and whether it can call itself.
+var stacks: ptr
+var circular: ptr
+// Of each function: its calls that may become copies, and whether one had no place for that.
+var wanted: ptr
+var needed: ptr
+var visit: ptr
+var lowest: ptr
+var cursor: ptr
+var grouped: ptr
+var chain: ptr
+// Something else can change memory while a function runs.
+var shared: Bool
+var handled: Bool
+// A template of at most this length gets all of its copies, and one that is one longer only those
+// of the calls in front of `last_call`.
+var short_enough: Int
+var last_call: Int
+
+func greater(a: Int, b: Int) -> Int:
+    if a > b:
+        return a
+    return b
+
+func open_frames() -> Int
+uses io:
+    order = column.reserve(TEMPLATES)
+    entered = column.reserve(TEMPLATES)
+    loose = column.reserve(TEMPLATES)
+    stacks = column.reserve(TEMPLATES)
+    circular = column.reserve(TEMPLATES)
+    wanted = column.reserve(TEMPLATES)
+    needed = column.reserve(TEMPLATES)
+    input = 0
+    shared = false
+    handled = false
+    full = false
+    short_enough = CAPACITY
+    return 0
+
+func close_frames() -> Int
+uses io:
+    order = column.release(order)
+    entered = column.release(entered)
+    loose = column.release(loose)
+    stacks = column.release(stacks)
+    circular = column.release(circular)
+    wanted = column.release(wanted)
+    needed = column.release(needed)
+    return 0
+
+// The instruction calls a function that only its value names.
+func values(tag: Int) -> Bool:
+    return tag == ir.DYNAMIC || tag == ir.INVOKE || tag == ir.C_INDIRECT || tag == ir.FOREIGN ||
+        tag == ir.SCOPE || tag == ir.JOIN || tag == ir.AWAIT_TURN
+
+func concurrent(tag: Int) -> Bool:
+    return tag == ir.THREAD || tag == ir.SCOPE || tag == ir.C_ENTRY || tag == ir.C_INDIRECT ||
+        tag == ir.FOREIGN || tag == ir.AWAIT_TURN || tag == ir.ATOMIC ||
+        tag > ir.PANIC && tag <= ir.SHARED_RANGE
+
+// The next function that `n` calls, or -1. The number behind the last function stands for all
+// values of functions.
+func next_call(n: Int) -> Int:
+    let at = get(cursor, n)
+    set(cursor, n, at + 1)
+    if n == functions:
+        var other = at
+        while other < functions && get(entered, ir.aux(span(other, START))) == 0:
+            other += 1
+        set(cursor, n, other + 1)
+        if other < functions:
+            return other
+        return -1
+    let site = span(n, SITE) + at
+    if site < span(n + 1, SITE):
+        return get(order, ir.arg(get(sites, site))) - 1
+    if site == span(n + 1, SITE) && get(loose, n) != 0:
+        return functions
+    return -1
+
+func stack_of(n: Int) -> Int:
+    if n < 0:
+        return 0
+    return get(stacks, n)
+
+// Give the finished functions behind `from` in the chain their stack.
+func conclude(n: Int, from: Int, end: Int) -> Int
+uses io:
+    var most = 0
+    var repeated = end - from > 1
+    for k in from..<end:
+        let member = get(chain, k)
+        set(grouped, member, 1)
+    if !repeated:
+        set(cursor, n, 0)
+        var other = 0
+        while other >= 0:
+            other = next_call(n)
+            repeated = repeated || other == n
+            if other >= 0:
+                most = greater(most, stack_of(other))
+    if n < functions:
+        most += ir.arg(span(n, START))
+        for site in span(n, SITE)..<span(n + 1, SITE):
+            most = greater(most, ir.arg(span(n, START)) + call_stack(get(sites, site)))
+    if repeated || most > DEEPEST:
+        most = DEEPEST
+    for k in from..<end:
+        let member = get(chain, k)
+        set(stacks, member, most)
+        if repeated:
+            set(circular, member, 1)
+    return from
+
+// Find the functions that can call themselves, and the stack of all others: Tarjan's strongly
+// connected components without recursion.
+func follow_calls() -> Int
+uses io:
+    visit = column.reserve(TEMPLATES)
+    lowest = column.reserve(TEMPLATES)
+    cursor = column.reserve(TEMPLATES)
+    grouped = column.reserve(TEMPLATES)
+    chain = column.reserve(TEMPLATES)
+    let active = column.reserve(TEMPLATES)
+    var turn = 0
+    var waiting = 0
+    for root in 0..<functions:
+        var depth = 0
+        if get(visit, root) == 0:
+            set(active, 0, root)
+            depth = 1
+        while depth > 0:
+            let n = get(active, depth - 1)
+            if get(visit, n) == 0:
+                turn += 1
+                set(visit, n, turn)
+                set(lowest, n, turn)
+                set(chain, waiting, n)
+                waiting += 1
+            let other = next_call(n)
+            if other >= 0:
+                if get(visit, other) == 0:
+                    set(active, depth, other)
+                    depth += 1
+                else if get(grouped, other) == 0 && get(visit, other) < get(lowest, n):
+                    set(lowest, n, get(visit, other))
+                continue
+            depth -= 1
+            if get(lowest, n) == get(visit, n):
+                var from = waiting - 1
+                while get(chain, from) != n:
+                    from -= 1
+                waiting = conclude(n, from, waiting)
+            else:
+                let caller = get(active, depth - 1)
+                if get(lowest, n) < get(lowest, caller):
+                    set(lowest, caller, get(lowest, n))
+    visit = column.release(visit)
+    lowest = column.release(lowest)
+    cursor = column.release(cursor)
+    grouped = column.release(grouped)
+    chain = column.release(chain)
+    column.release(active)
+    return turn
+
+// The stack that a call needs behind the frame of its caller.
+func call_stack(call: Int) -> Int:
+    var n = functions
+    if ir.op(call) == ir.CALL:
+        n = get(order, ir.arg(call)) - 1
+    return ir.aux(call) * 8 + LINK + stack_of(n)
+
+// The copy fits if it may add that many bytes to the frame.
+func fits(call: Int, more: Int) -> Bool:
+    let template = get(known, ir.arg(call)) - 2
+    return ir.aux(call) * 8 + row(template, FRAME) <= more
+
+// The largest frame that the function at `first` may have. What a call needed is free if it
+// becomes a copy. The limit only falls until it holds for the calls that remain.
+func allowed(first: Int) -> Int:
+    let n = get(order, ir.aux(first)) - 1
+    let frame = ir.arg(first)
+    if get(circular, n) != 0:
+        return frame
+    var slack = SLACK
+    if host.small():
+        slack = 0
+    var deepest = 0
+    if get(loose, n) != 0:
+        deepest = stack_of(functions)
+    let others = deepest
+    for site in span(n, SITE)..<span(n + 1, SITE):
+        deepest = greater(deepest, call_stack(get(sites, site) + input))
+    var more = DEEPEST
+    while true:
+        var rest = others
+        for site in span(n, SITE)..<span(n + 1, SITE):
+            let call = get(sites, site) + input
+            if ready(call) && fits(call, more):
+                rest = greater(rest, row(get(known, ir.arg(call)) - 2, BELOW))
+            else:
+                rest = greater(rest, call_stack(call))
+        let next = greater(slack + deepest - rest, 0)
+        if next >= more:
+            return frame + more
+        more = next
+    return frame
+
+func growth_of(call: Int) -> Int:
+    let id = ir.arg(call)
+    return row(get(known, id) - 2, LENGTH) + sym.size(id)
+
+// The names of functions that a copy adds to the reports of faults.
+func names_of(call: Int) -> Int:
+    if !traced:
+        return 0
+    return row(get(known, ir.arg(call)) - 2, TRAILS) + 1
+
+func chosen(call: Int, template: Int) -> Bool:
+    let length = row(template, LENGTH)
+    return length <= short_enough || length == short_enough + 1 && call < last_call
+
+func crowded(user: Int) -> Bool
+uses io:
+    var names = trail_top
+    still = false
+    for k in 0..<span(functions, SITE):
+        let call = get(sites, k)
+        if call < user && ready(call):
+            names += names_of(call)
+            if names > CAPACITY:
+                return true
+    return false
+
+// The tables have no place for all copies. The shortest templates win the most for their size,
+// so they come first, and of the last length the first calls.
+func select(user: Int, behind: Int) -> Int
+uses io:
+    var longest = 0
+    for n in 0..<functions:
+        longest = greater(longest, span(n + 1, START) - span(n, START))
+    var space = behind - longest
+    var names = CAPACITY - trail_top
+    still = false
+    for length in 0..<(LONGEST + 1):
+        last_call = 0
+        for k in 0..<span(functions, SITE):
+            let call = get(sites, k)
+            let known_as = get(known, ir.arg(call))
+            if call >= user || known_as < 2 || row(known_as - 2, LENGTH) != length:
+                continue
+            if growth_of(call) > space || names_of(call) > names:
+                short_enough = length - 1
+                last_call = call
+                return length
+            space -= growth_of(call)
+            names -= names_of(call)
+    return LONGEST

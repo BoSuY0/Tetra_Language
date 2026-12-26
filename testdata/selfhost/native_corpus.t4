@@ -359,7 +359,6 @@ uses io, link:
         t.arg(cmd, "check")
     else:
         t.arg(cmd, "build")
-        t.arg(cmd, "-O3")
         t.arg(cmd, "-o")
         t.path(cmd, path)
     t.arg(cmd, "--no-incremental")

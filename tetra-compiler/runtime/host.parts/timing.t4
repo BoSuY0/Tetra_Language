@@ -5,7 +5,7 @@ var trace_start: i64
 func ordinary() -> Bool:
     return target_id() == 1 && representation == 0 && !system_link() && !has_provider() &&
         !sandboxed() && !bundling() && !multiple() && !project_paths && external_count == 0 &&
-        !mesh() && !kernel() && !debug() && !memory_holders() && !profiling() &&
+        !mesh() && !kernel() && !debug() && !memory_holders() &&
         !reports.requested()
 
 // Only these commands have a result that depends on nothing but the logged inputs.

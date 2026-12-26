@@ -54,7 +54,7 @@ uses io, link:
 func islands(file: borrow String) -> Int
 uses io, link:
     let base = s.literal("examples/services/microservices/memory/islands")
-    for k in 0..<8:
+    for k in 0..<4:
         count += 1
         let path = paths.join(t.root(), t.numeric(count))
         var cmd = t.command(t.cc())
@@ -65,10 +65,6 @@ uses io, link:
             t.arg(cmd, "--memory-runtime-v2")
         if k & 2 != 0:
             t.arg(cmd, "--islands-debug")
-        if k & 4 != 0:
-            t.arg(cmd, "-O3")
-        else:
-            t.arg(cmd, "-O0")
         t.arg(cmd, "-o")
         t.path(cmd, path)
         t.path(cmd, paths.child(base, file))
@@ -83,14 +79,10 @@ uses io, link:
 
 func overflow() -> Int
 uses io, link:
-    for i in 0..<4:
+    for i in 0..<2:
         var cmd = t.command(t.cc())
         t.arg(cmd, "run")
-        if i & 1 == 1:
-            t.arg(cmd, "-O3")
-        else:
-            t.arg(cmd, "-O0")
-        if i > 1:
+        if i == 1:
             t.arg(cmd, "--islands-debug")
         else:
             t.arg(cmd, "--memory-runtime-v2")
@@ -117,6 +109,6 @@ uses io, link:
     islands("core/island_bool_flags_service.tetra")
     islands("core/island_slice_matrix_service.tetra")
     overflow()
-    t.require(count == 57, "incomplete execution set")
-    print("PASS four task examples, two islands, 32 service builds and four overflow failures\n")
+    t.require(count == 41, "incomplete execution set")
+    print("PASS four task examples, two islands, 16 service builds and two overflow failures\n")
     return 0

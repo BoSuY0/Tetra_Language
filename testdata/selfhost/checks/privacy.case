@@ -26,16 +26,14 @@ p repeated.t4 main.t4
 # The issuer comes from both compilers.
 % MAKER {seed} tetra
 . issuer {MAKER}
-% LEVEL -O0 -O3
-$ tetra build {LEVEL} --runtime-object approved.tobj main.t4 -o review
+$ tetra build --runtime-object approved.tobj main.t4 -o review
 " Built: review\n
 $ review
 " approvedgreenOK
 _ ^$
-$ tetra run {LEVEL} --runtime-object=denied.tobj main.t4
+$ tetra run --runtime-object=denied.tobj main.t4
 ? 70
 ^ ^$
-%
 $ tetra run --runtime-object approved.tobj main.t4
 " approvedgreenOK
 $ tetra run --runtime-object approved.tobj repeated.t4
@@ -79,19 +77,17 @@ x private.tobj
 +     let token = core.consent_token()
 +     let wrapped = core.secret_seal_i32(7, token)
 +     return reveal(token, wrapped)
-( run LEVEL SOURCE STATUS BROKER
-$ tetra run {LEVEL} --runtime-object {BROKER} {SOURCE}
+( run SOURCE STATUS BROKER
+$ tetra run --runtime-object {BROKER} {SOURCE}
 ? {STATUS}
 ^ ^$
 )
-% LEVEL -O0 -O3
-$ tetra run {LEVEL} disposal.t4
+$ tetra run disposal.t4
 . refused_run broker
-. run {LEVEL} disposal.t4 0 approved.tobj
-. run {LEVEL} disposal.t4 70 denied.tobj
-. run {LEVEL} legacy.t4 7 approved.tobj
-. run {LEVEL} legacy.t4 70 denied.tobj
-%
+. run disposal.t4 0 approved.tobj
+. run disposal.t4 70 denied.tobj
+. run legacy.t4 7 approved.tobj
+. run legacy.t4 70 denied.tobj
 = secrets stay inside of a guarded function that nobody calls
 . issuer tetra
 ( body TEXT
@@ -123,7 +119,7 @@ $ tetra run {LEVEL} disposal.t4
 . body {TEXT}
 $ tetra check legacy.t4
 . refused_run secret-tainted
-$ tetra build -O3 legacy.t4 --runtime-object approved.tobj -o bad
+$ tetra build legacy.t4 --runtime-object approved.tobj -o bad
 . refused_run secret-tainted
 x bad
 )

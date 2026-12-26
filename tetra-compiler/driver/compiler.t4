@@ -13,7 +13,6 @@ import driver.memory_sites as sites
 import driver.materialized_store as store
 import driver.materialized_run as materialized
 import driver.runner as runner
-import driver.profile as profile
 import driver.program_environment as application
 import driver.render_bundle as render_bundle
 import codegen.i386 as i386
@@ -47,6 +46,7 @@ import opt.ranges as ranges
 import opt.stack as stack
 import opt.placement as placement
 import opt.columns as columns
+import opt.inline as inliner
 import runtime.host as host
 import runtime.generated as generated
 import runtime.reports as reports
@@ -115,9 +115,10 @@ uses io:
     placement.plan()
     ranges.plan()
     aggregates.hold()
-    let user_ir = flow.runtime_bodies()
+    let runtime_ir = flow.runtime_bodies()
     constraints.finish()
-    stack.extend(user_ir)
+    stack.extend(runtime_ir)
+    let user_ir = inliner.run(runtime_ir)
     columns.plan()
     if started != 0i64:
         host.took(7, started)
@@ -142,7 +143,6 @@ uses io:
         application.prepare()
     if host.materializing() && host.running():
         return materialized.execute()
-    profile.prepare()
     if reports.analyzing():
         sites.collect(user_ir)
         budget.enforce()

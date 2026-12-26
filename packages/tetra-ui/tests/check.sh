@@ -65,7 +65,7 @@ if [[ "$mode" == all || "$mode" == test ]]; then
         -o "$stage/unit" "$project/tests/unit.t4"
     check unit "$stage/unit"
     ln -s "$root/packages/tetra-ui/tests/studio_controls.t4" "$project/tests/"
-    check studio-build ./tetra build -O2 --target linux-x64 --allocator=global \
+    check studio-build ./tetra build --target linux-x64 --allocator=global \
         -o "$stage/studio-controls" "$project/tests/studio_controls.t4"
     check studio-controls "$stage/studio-controls"
     ln -s "$root/packages/tetra-ui/tests/tdlib_routing.t4" "$project/tests/"

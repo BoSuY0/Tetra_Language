@@ -33,13 +33,11 @@ uses io:
     let prefix = str.intern(paths.slice(str.text(part), 0, key.len - 1))
     return t.replace(src, key, str.join(prefix, "", t.numeric(n)))
 
-func compile(src: Int, optimized: Bool, linked: Bool) -> Int
+func compile(src: Int, linked: Bool) -> Int
 uses io, link:
     t.write("main.t4", src)
-    var cmd = t.build("child", optimized, linked)
+    var cmd = t.build("child", linked)
     t.arg(cmd, "--actor-workers=1")
-    if !optimized:
-        t.arg(cmd, "-O2")
     return t.compile(cmd, t.path_in("main.t4"), "")
 
 func held(dns: inout net.UdpSocket) -> Bool
@@ -88,7 +86,7 @@ uses io, link:
         net.udp_close(dns)
     let port = net.port(net.udp_local_address(dns).address)
     let code = paths.read(t.fixture("backend_cases/dns.t4"))
-    compile(configure(code, "PORT: Int = 0", port), true, false)
+    compile(configure(code, "PORT: Int = 0", port), false)
     var child = t.launch("child")
     var ok = held(dns)
     for i in 0..<4:
@@ -141,7 +139,7 @@ uses io, link:
     source = configure(source, "MODE: Int = 0", mode)
     if mode == 1:
         source = t.replace(source, "localhost\\x00", str.literal("wrong.test\\x00"))
-    compile(source, true, true)
+    compile(source, true)
     var child = t.launch("child")
     var socket = net.accept(listener)
     defer:

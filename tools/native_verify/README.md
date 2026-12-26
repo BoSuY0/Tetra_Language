@@ -106,7 +106,7 @@ operation that may fail by definition, so every trap is an error of the compiler
 - `seed=N` gives the same programs again, as long as the pieces stay the same. `case=N` takes one
   of them, and `--plan` prints it without a run. `cases=N` limits the number of programs.
 - `kinds=slice.text,bytes` chooses the owned values; the names stand in
-  [kinds.txt](../../testdata/selfhost/shapes/kinds.txt). `-O0`, `-O2` and `-O3` choose levels.
+  [kinds.txt](../../testdata/selfhost/shapes/kinds.txt).
 - `target=linux-x86` builds 32-bit programs. It takes any target whose programs run here.
 - `compiler=PATH` takes another compiler. `refused` lists why the compiler refused programs, which
   helps after a change of the pieces.
@@ -173,7 +173,7 @@ and private temporary directories, never a display.
 | `parts N` | run as N tests at the same time, see below |
 | `untraced`, `always`, `keep` | do not record reads, never skip, keep the private directory |
 | `covers` | files that belong to the test although nothing imports them |
-| `link`, `opt`, `outside` | libraries, build flags, and a compiler path outside the copy |
+| `link`, `outside` | libraries, and a compiler path outside the copy |
 
 `parts N` splits a suite, book or command into the tests `NAME#1` to `NAME#N`, which run at the same
 time and have their own proofs. `NAME` still selects all of them. A book gets `part=I/N` by itself

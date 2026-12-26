@@ -203,16 +203,10 @@ uses io:
     s.emit(code_digest)
     s.emit(source)
     var links = 0
-    var level = 0
     if row >= 0:
         links = field(row, "link")
-        level = field(row, "opt")
-    if level == 0:
-        level = lit("-O2")
     bin.byte0(0)
     s.emit(links)
-    bin.byte0(0)
-    s.emit(level)
     let key = hash(bin.tail(at))
     bin.rewind(at)
     // All checkouts share the programs. The checksum shows a file that a crash cut off.
@@ -228,7 +222,6 @@ uses io:
     let temporary = s.join(place, "/", decimal(linux.syscall0(39u64)))
     let log = cat(temporary, ".log")
     compile(compiler, temporary, source)
-    arg(level)
     if covering:
         option("-g")
     option("-I")

@@ -34,11 +34,9 @@
 . base
 ( check
 $ {seed} check -I @/. app/main.t4
-$ {seed} run -I @/. -O0 app/main.t4
-$ {seed} run -I @/. -O3 app/main.t4
+$ {seed} run -I @/. app/main.t4
 $ tetra check app/main.t4
-$ tetra run -O0 app/main.t4
-$ tetra run -O3 app/main.t4
+$ tetra run app/main.t4
 )
 . check
 . base

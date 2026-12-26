@@ -27,7 +27,7 @@ ln -s "$(fc-match -f '%{file}' 'sans:lang=uk')" "$work/regular.ttf"
 ln -s "$(fc-match -f '%{file}' 'emoji:color=true')" "$work/emoji.ttf"
 
 cd "$root"
-./tetra build -O2 --target linux-x64 --allocator=global -o "$work/graph-probe" \
+./tetra build --target linux-x64 --allocator=global -o "$work/graph-probe" \
     "$package/tests/linux_render_graph.t4"
 cd "$work"
 if [[ "$mode" == all || "$mode" == quick || "$mode" == headless ]]; then

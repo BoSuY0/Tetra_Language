@@ -11,10 +11,10 @@
 + jq -r --arg app "$PWD/$1" --arg source "$PWD/sample.t4" -f facts.jq reports.json
 )
 ( build OUTPUT ARGS
-$ tetra build -O3 -I @/. -o {OUTPUT} {ARGS}
+$ tetra build -I @/. -o {OUTPUT} {ARGS}
 )
 ( refused REASON ARGS
-$ tetra build -O3 -I @/. -o refused {ARGS} sample.t4
+$ tetra build -I @/. -o refused {ARGS} sample.t4
 ? any
 _ {REASON}
 x refused
@@ -100,7 +100,7 @@ $ /usr/bin/bash facts.sh app
 = limits on the heap, copies and bytes
 . tools
 . workload
-$ tetra build -O3 -o refused --fail-if-heap --diagnostics=json sample.t4
+$ tetra build -o refused --fail-if-heap --diagnostics=json sample.t4
 ? any
 _ TETRA4100(.|\n)*RAM_CONTRACT_HEAP
 x refused

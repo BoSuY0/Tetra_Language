@@ -80,7 +80,6 @@ uses io, link:
     t.arg(cmd, ".")
     t.arg(cmd, "-I")
     t.arg(cmd, "testdata/selfhost")
-    t.arg(cmd, "-O2")
     t.arg(cmd, "-o")
     t.path(cmd, binary)
     t.arg(cmd, src)
@@ -115,7 +114,6 @@ uses io, link:
     t.arg(cmd, "linux-x64")
     libraries(cmd)
     t.arg(cmd, "--actor-workers=1")
-    t.arg(cmd, "-O2")
     var destination = paths.child(dir, "offline")
     if reuse:
         t.arg(cmd, "--incremental")

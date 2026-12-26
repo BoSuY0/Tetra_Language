@@ -279,7 +279,7 @@ var custody: Bool
 // also the source of the symbols in bounds proofs.
 pub func binding(i: Int, name: Int, mutable: Bool, integer: Bool) -> Int
 uses io:
-    if host.optimize() && !host.debug() && !host.check_only() && !host.tsir():
+    if !host.check_only() && !host.tsir():
         let nil: ptr = 0
         if declarations == nil:
             declarations = column.reserve(1048576)
@@ -679,6 +679,48 @@ pub func copy_instruction(to: Int, from: Int) -> Int:
     args[to] = args[from]
     extra[to] = extra[from]
     return to
+
+// Move instructions with everything that belongs to them. Their branches stay among them.
+pub func slide(first: Int, end: Int, to: Int) -> Int
+uses io:
+    let distance = to - first
+    var step = 1
+    var i = first
+    if distance > 0:
+        step = -1
+        i = end - 1
+    for _ in first..<end:
+        let tag = ops[i]
+        ops[i + distance] = tag
+        extra[i + distance] = extra[i]
+        if tag >= JUMP as u8 && tag <= TRUE as u8:
+            args[i + distance] = args[i] + distance
+        else:
+            args[i + distance] = args[i]
+        i += step
+    if lined():
+        i = first
+        if distance > 0:
+            i = end - 1
+        for _ in first..<end:
+            column.write(lines, i + distance, column.read(lines, i))
+            i += step
+    return end + distance
+
+pub func place(i: Int, tag: Int, operand: Int, detail: Int) -> Int:
+    ops[i] = tag as u8
+    args[i] = operand
+    extra[i] = detail
+    return i
+
+pub func lined() -> Bool:
+    let nil: ptr = 0
+    return lines != nil
+
+// Set the source line of an instruction in its final place.
+pub func trace(i: Int, line0: Int) -> Int
+uses io:
+    return column.write(lines, i, line0)
 
 pub func rewind(first: Int) -> Int:
     count = first

@@ -140,7 +140,7 @@ uses io:
     return doc
 
 // Keep the dependency build separate: its workers must not inherit the root's
-// output path, PGO settings, telemetry, or application-specific linker options.
+// output path, telemetry, or application-specific linker options.
 func repair(doc: Int) -> Int
 uses io:
     invoke.compiler("project")

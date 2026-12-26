@@ -7,7 +7,6 @@ import codegen.x86_test as compare
 import codegen.x86_atomic as atomic
 import codegen.x64_fast as fast
 import codegen.scan as scan
-import codegen.profile as profile
 import codegen.storage as storage
 import codegen.heap as heap
 import codegen.sha256 as compression
@@ -63,7 +62,6 @@ import link.reloc as rel
 import opt.layout as layout
 import opt.lifetime as lifetime
 import opt.linear as linear
-import opt.profile as guidance
 import opt.stack as stack
 import opt.state_paths as paths
 import runtime.host as host
@@ -76,7 +74,7 @@ var exhausted_fail: Int
 var memory_fail: Int
 
 func immediate(n: Int) -> Int:
-    if n >= -128 && n <= 127 && host.optimize():
+    if n >= -128 && n <= 127:
         return bin.pair(0x6a, n)
     bin.byte0(0x68)
     return bin.word(n)
@@ -686,14 +684,9 @@ uses io:
         if tag >= ir.SCOPE && tag <= ir.WAIT_FD && tag != ir.FOREIGN:
             return host.fail("operation requires the Linux runtime")
     if tag == ir.ENTER:
-        if host.compact() && !host.windows() && a >= 0 && a < 4096:
-            // ENTER trades throughput for a four-byte frame prologue.
-            bin.triple(0xc8, a, a >> 8)
-            bin.byte0(0)
-        else:
-            bin.triple(0x55, 0x48, 0x89)
-            bin.byte0(0xe5)
-            abi.reserve(a)
+        bin.triple(0x55, 0x48, 0x89)
+        bin.byte0(0xe5)
+        abi.reserve(a)
         // A branch can skip the allocation and still reach lexical cleanup.
         var header = sym.first_header(b)
         while header != 0:
@@ -941,7 +934,7 @@ uses io:
             bin.triple(0xff, 0x94, 0x24)
             bin.word(b * 8)
             words += 1
-        if words > 0 && words <= 15 && host.optimize():
+        if words > 0 && words <= 15:
             bin.triple(0x48, 0x83, 0xc4)
             bin.byte0(words * 8)
         else if words > 0:
@@ -1193,32 +1186,6 @@ func sparse_storage() -> Int:
     linux_call.immediate(28)
     return bin.pair(0xf, 0x5)
 
-// A hot scalar leaf can read its arguments from the existing call-site
-// stack. Forbid local storage, branches, nested calls and observable effects.
-func leaf_start(id: Int, arity: Int) -> Int:
-    if sym.effect(id) != 0 || arity > 8 || sym.size(id) != arity || !sym.integer(sym.typ(id)):
-        return 0
-    var i = 0
-    while i < arity:
-        if sym.mode(id, i) != 0 || !sym.integer(sym.argtype(id, i)):
-            return 0
-        i += 1
-    let first = sym.value(id) + 1
-    i = first
-    while i < ir.pc() && i < first + 32:
-        let tag = ir.op(i)
-        if tag == ir.RET && ir.arg(i) == 0:
-            return first
-        if tag == ir.LOCAL:
-            let offset = ir.arg(i) - 16
-            if offset < 0 || offset % 8 != 0 || offset >= arity * 8:
-                return 0
-        else if tag != 0 && tag != ir.IMM && tag != ir.WIDE && tag != ir.BINARY &&
-           tag != ir.CAST && tag != ir.NEG && tag != ir.NOT && tag != ir.COMPLEMENT:
-            return 0
-        i += 1
-    return 0
-
 // A root takes a local from its home, and the next operation takes the root from its register.
 // Return the next instruction, or the same one without a match.
 func root(pc: Int) -> Int
@@ -1244,37 +1211,13 @@ uses io:
     floating.push_root(ty)
     return at
 
-func inline_leaf(pc: Int, caller: Int) -> Bool
-uses io:
-    let id = ir.arg(pc)
-    let arity = ir.aux(pc)
-    if attrs.outline(id) || !guidance.hot(caller, id):
-        return false
-    var i = leaf_start(id, arity)
-    if i == 0:
-        return false
-    while ir.op(i) != ir.RET:
-        if ir.op(i) == ir.LOCAL:
-            let offset = ir.arg(i) - 16 + stack.height(i) * 8
-            bin.triple(0xff, 0xb4, 0x24)
-            bin.word(offset)
-        else:
-            instruction(ir.op(i), ir.arg(i), ir.aux(i))
-        i += 1
-    if arity > 0:
-        bin.byte0(0x58)
-        bin.triple(0x48, 0x83, 0xc4)
-        bin.byte0(arity * 8)
-        bin.byte0(0x50)
-    return true
-
 // A self call can reuse the caller's argument area if no reference to
-// its private frame can survive. An inout argument must then be a
+// its private frame can survive and no debugger looks at it. An inout argument must then be a
 // forwarded pointer. Hidden results, explicit local addresses and
 // cleanup code all use the ordinary call path.
 func tail_call(pc: Int, id: Int, direct: Bool) -> Bool
 uses io:
-    if ir.arg(pc) != id || !host.level_three() || host.target_id() != 1:
+    if ir.arg(pc) != id || host.target_id() != 1 || host.debug():
         return false
     let words = ir.aux(pc)
     if words != sym.size(id) || words != stack.height(pc) || words > 32 ||
@@ -1362,7 +1305,7 @@ uses io:
     links.label(i)
     plan.site(i)
     heap.pause(false)
-    let spill = host.optimize() && !host.debug() && !host.memory_holders() && linear.spill(tag)
+    let spill = !host.debug() && !host.memory_holders() && linear.spill(tag)
     if spill:
         fast.transfer(false, i)
     instruction(tag, ir.arg(i), ir.aux(i))
@@ -1398,7 +1341,7 @@ uses io:
     if host.kernel() && !host.relocatable():
         return bare_image()
     let ordinary = objects.prepare(owner.prepare(storage.bytes()), sensitive.required())
-    var memory = profile.allocate(reactor.reserve(ordinary, provider.active()))
+    var memory = reactor.reserve(ordinary, provider.active())
     let object_output = host.native_object() || host.system_link()
     if object_output:
         memory = library.begin(memory)
@@ -1434,8 +1377,6 @@ uses io:
             provider.start()
         else:
             links.fix(sym.value(sym.entry()))
-        if host.training():
-            profile.flush()
         if threads.observed():
             threads.checkpoint()
         heap.lifecycle(plan.shutdown())
@@ -1472,25 +1413,21 @@ uses io:
     objects.emit()
     if provider.active():
         scheduler.adapters(bounds)
-    let allocate = host.optimize() && !host.debug() && !host.memory_holders()
-    let vectorize = host.vectorize()
+    let allocate = !host.debug() && !host.memory_holders()
+    let vectorize = !host.debug() && !host.no_sse()
     // Object allocations belong to the consumer's heap. There is no private
     // arena cursor to save or restore around an internal scalar function.
     let sequential = plan.sequential() && !host.object()
-    let guided = host.profiling() && !host.training()
     var caller = 0
     var scoped = false
     var byte_scope = false
     var restart = -1
     // The whole call of such a function runs outside of an active arena.
     var paused = false
-    // The position after a `push rax` that the next instruction can do without.
-    var pushed = -1
+    fast.ends(-1)
     var i: Int = 0
     let stop = ir.pc()
     while i < stop:
-        if guided:
-            i = profile.position(i)
         // Back edges and failed guards resume at the scalar test, never
         // inside the vector prefix. Only initial fallthrough uses it.
         if vectorize && ir.op(i) == ir.LOCAL:
@@ -1510,8 +1447,6 @@ uses io:
             if provider.replaces(caller):
                 i = scheduler.wrapper(caller, i, bounds)
                 continue
-            if host.training():
-                profile.enter(i)
             scoped = heap.scope(sequential && lifetime.scoped(i))
             byte_scope = plan.region_scope(i) || sequential && lifetime.byte_scope(i)
             if scoped || byte_scope:
@@ -1563,26 +1498,21 @@ uses io:
            tail_call(i, caller, false):
             i += 1
             continue
-        if guided && ir.op(i) == ir.CALL && inline_leaf(i, caller):
-            i += 1
-            continue
-        if host.profiling() && (ir.op(i) == ir.FALSE || ir.op(i) == ir.TRUE):
-            profile.test_branch(i)
-        else if allocate && linear.spill(ir.op(i)):
+        if allocate && linear.spill(ir.op(i)):
             fast.transfer(false, i)
             instruction(ir.op(i), ir.arg(i), ir.aux(i))
             fast.transfer(true, i)
         else:
-            if allocate && pushed == bin.pos() && !stack.targeted(i) &&
+            if allocate && fast.ended() == bin.pos() && !stack.targeted(i) &&
                takes(ir.op(i), ir.arg(i), ir.aux(i)):
-                bin.rewind(pushed - 1)
+                bin.rewind(fast.ended() - 1)
                 links.label(i)
                 joined = true
             instruction(ir.op(i), ir.arg(i), ir.aux(i))
             if joined:
                 return host.fail("an instruction did not take its operand")
             if gives(ir.op(i), ir.arg(i), ir.aux(i)):
-                pushed = bin.pos()
+                fast.ends(bin.pos())
         if (scoped || byte_scope) && ir.op(i) == ir.ENTER:
             storage.checkpoint(byte_scope)
         if paused && ir.op(i) == ir.ENTER:

@@ -8,7 +8,7 @@
 + good
 : repo/other.txt
 + other
-$ tetra build -O2 -I @/. -I @/tetra-compiler -o repo/probe @/testdata/selfhost/verify_probe.t4
+$ tetra build -I @/. -I @/tetra-compiler -o repo/probe @/testdata/selfhost/verify_probe.t4
 )
 ( table
 : repo/tools/native_verify/tests.entries

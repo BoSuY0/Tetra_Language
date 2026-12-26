@@ -476,20 +476,6 @@ Project targets:
   These tiers require a Linux x64 executable and the internal linker. They cannot be used with
   `--all-targets`. A CPU-specific executable can require that tier on the machine that runs it.
 
-Profile-guided optimization:
-
-- Build with `tetra build -O2 --pgo-gen=training.pgo -o app-train app.tetra`. Run `./app-train`
-  with representative input. On normal return from `main`, it creates the profile with function
-  entry and branch counts. It reports a write failure and exits with status 125 if the path exists
-  or it cannot write the profile. Relative paths resolve from the build directory.
-- Build with `tetra build -O2 --pgo-use=training.pgo -o app app.tetra`. The compiler checks the
-  profile against the checked program, target, compiler version and optimization level. It can
-  inline larger hot pure functions across modules and place a hot scalar branch on the
-  fallthrough path. The optimized executable has no profile counters or writer.
-- These mutually exclusive flags require `-O2` or `-O3` and a Linux x64 executable built with the
-  internal linker. External objects, debug builds, heap telemetry and sealed executable routes
-  are unsupported. Profile builds do not reuse or populate the normal native object cache.
-
 Actor transport evidence:
 
 - `validate-actor-transport --report <report.json>` validates

@@ -129,8 +129,7 @@ $ tetra surface check -I @/. -I @/packages/tetra-surface -I @/packages/tetra-ui 
 + tail -c +65 scene.tsf | digest | put host.tsh 96
 + digest <part.0 | put host.tsh 128
 + digest <frame | put host.tsh 160
-$ tetra build -O3 -I @/. -I @/packages/tetra-surface -o producer \
-  @/testdata/selfhost/scene_packet.t4
+$ tetra build -I @/. -I @/packages/tetra-surface -o producer @/testdata/selfhost/scene_packet.t4
 $ producer
 o scene.tsf
 $ /usr/bin/bash pixels.sh

@@ -1,9 +1,9 @@
 # Every removed index check has one proof, and every kept one a guard in the machine code.
 # {report} compares the report with itself and with the arena program, where the heap runtime
 # adds no guards of its own. It fails on any difference and prints one line for each check.
-( proved LEVEL STATUS
-$ tetra build {LEVEL} --no-sse --allocator=arena --emit-proof -o arena matrix.t4
-$ tetra build {LEVEL} --emit-proof --no-sse matrix.t4 -o run
+( proved STATUS
+$ tetra build --no-sse --allocator=arena --emit-proof -o arena matrix.t4
+$ tetra build --emit-proof --no-sse matrix.t4 -o run
 r run.proof.json
 v left bounds/totals/left
 v removed bounds/totals/removed
@@ -16,8 +16,8 @@ $ arena
 ? {STATUS}
 $ {report} run.proof.json arena
 )
-( reference LEVEL
-$ {seed} build -I @/. {LEVEL} -o reference matrix.t4
+( reference
+$ {seed} build -I @/. -o reference matrix.t4
 $ reference
 "
 )
@@ -48,45 +48,45 @@ $ reference
 )
 = affine indices of a matrix product
 . matrix
-. reference -O3
-. proved -O3 0
+. reference
+. proved 0
 > left=0 guards=0
 > | proof:affine-const:row_k:a:
 > | proof:affine-const:k_col:b:
 > | proof:affine-const:row_col:c:
-. proved -O0 0
-> totals removed=0 
 = changed indices and limits keep their checks
 . matrix
 ~ matrix.t4|a[row * 3|a[row * 4
-. proved -O3 70
+. proved 70
 - left=0 
 . matrix
 ~ matrix.t4|k < 3|k <= 3
-. proved -O3 70
+. proved 70
 - left=0 
 . matrix
 ~ matrix.t4|col + 1|col + 2
-. proved -O3 0
+. proved 0
 - left=0 
 . matrix
 ~ matrix.t4|row: Int = 0|row: Int = -1
-. proved -O3 70
+. proved 70
 - left=0 
 . matrix
 ~ matrix.t4|row * 3 + col|row * 2147483647 + col
-. proved -O3 70
+. proved 70
 - left=0 
 ( loop
 : matrix.t4
 + module matrix
 +
++ @inline(never)
 + func get(xs: []i32, i: Int) -> Int
 + uses mem:
 +     if i >= 0 && i < xs.len:
 +         return xs[i]
 +     return 0
 +
++ @inline(never)
 + func sum(xs: []i32) -> Int
 + uses mem:
 +     let limit = xs.len
@@ -105,8 +105,8 @@ $ reference
 )
 = branch guards and counted loops
 . loop
-. reference -O3
-. proved -O3 0
+. reference
+. proved 0
 > matrix.get 0 removed removed_by_branch_guard
 ^ removed_by_while_range [^\n]* i < xs.len [^\n]*i in \[0, xs.len\); \
   derivation: non_negative, less_than_len
@@ -114,20 +114,20 @@ $ reference
 . loop
 ~ matrix.t4|let limit|var limit
 ~ matrix.t4|total +=|limit += 1\n        total +=
-. proved -O3 70
+. proved 70
 > matrix.sum 0 left
 . loop
 ~ matrix.t4|i >= 0 && |
-. proved -O3 70
+. proved 70
 > matrix.get 0 left left_missing_non_negative_lower_bound
 . loop
 ~ matrix.t4|return xs[i]\n    return 0|let j = i\n    return xs[i]
-. proved -O3 70
+. proved 70
 > matrix.get 0 left left_guard_not_dominating
 . loop
 ~ matrix.t4|let limit = xs.len|var view = xs\n    let limit = view.len
 ~ matrix.t4|total += xs[i]|view = xs.prefix(1)\n        total += view[i]
-. proved -O3 70
+. proved 70
 > matrix.sum 0 left
 : matrix.t4
 + module matrix
@@ -138,19 +138,21 @@ $ reference
 +     for ch in view:
 +         total += ch
 +     return total
-. proved -O3 70
+. proved 70
 > matrix.main 0 left
 = a limit from the only call site
 ( caller
 : matrix.t4
 + module matrix
 +
++ @inline(never)
 + func get(xs: []i32, i: Int) -> Int
 + uses mem:
 +     if i >= 0 && i < xs.len:
 +         return xs[i]
 +     return 0
 +
++ @inline(never)
 + func sum(xs: []i32, limit: Int) -> Int
 + uses mem:
 +     var total = 0
@@ -167,19 +169,19 @@ $ reference
 +     return sum(xs, 2) + get(xs, -1) - 9
 )
 . caller
-. proved -O3 0
+. proved 0
 > matrix.sum 0 removed removed_by_call_boundary_range
 . caller
 ~ matrix.t4|pub func main|func main
-. proved -O3 0
+. proved 0
 > matrix.sum 0 left
 . caller
 ~ matrix.t4|func sum|pub func sum
-. proved -O3 0
+. proved 0
 > matrix.sum 0 left
 . caller
 ~ matrix.t4|sum(xs, 2)|sum(xs, 3)
-. proved -O3 70
+. proved 70
 > matrix.sum 0 left
 ( reorder
 : matrix.t4
@@ -189,6 +191,7 @@ $ reference
 + func count() -> Int:
 +     return 3
 +
++ @inline(never)
 + func change(values: inout []i32, a: Int, b: Int) -> void
 + uses mem:
 +     var i = a
@@ -208,8 +211,8 @@ $ reference
 )
 = a checked read proves the store to the same address
 . reorder
-. reference -O3
-. proved -O3 0
+. reference
+. proved 0
 T matrix.change 0 left
 T matrix.change 1 left
 ^ matrix.change 2 removed removed_by_checked_read \| .* \| guard of site 0
@@ -217,22 +220,22 @@ T matrix.change 1 left
 - matrix.change 4 
 . reorder
 ~ matrix.t4|    values[i] =|    i = -1\n    values[i] =
-. proved -O3 70
+. proved 70
 > matrix.change 2 left
 . reorder
 ~ matrix.t4|    values[i] =|    if a == 0:\n        i = 3\n    values[i] =
-. proved -O3 70
+. proved 70
 > matrix.change 2 left
 . reorder
 ~ matrix.t4|    values[i] =|    i = b + 1\n    values[i] =
-. proved -O3 70
+. proved 70
 > matrix.change 2 left
 . reorder
 ~ matrix.t4|0, 2)|-1, 2)
-. proved -O3 70
+. proved 70
 . reorder
 ~ matrix.t4|0, 2)|0, 3)
-. proved -O3 70
+. proved 70
 ( live
 : matrix.t4
 + module matrix
@@ -263,28 +266,37 @@ T matrix.change 1 left
 )
 = the last read of a scan proves the next one
 . live
-. reference -O3
-. proved -O3 0
+. reference
+. proved 0
 > matrix.last 0 left
 ^ matrix.last 1 removed .* \| guard of site 0
 - matrix.last 2 
 . live
 ~ matrix.t4|0, 2)|0, 13)
-. proved -O3 70
+. proved 70
 . live
 ~ matrix.t4|    if start != i:|    i = 4\n    if start != i:
-. proved -O3 70
+. proved 70
 > matrix.last 1 left
 . live
 ~ matrix.t4|    if start != i:|    if i == 2:\n        i = -1\n    if start != i:
-. proved -O3 70
+. proved 70
 > matrix.last 1 left
 . live
 ~ matrix.t4|    if start != i:|    while i < 4:\n        i += 1\n    if start != i:
-. proved -O3 70
+. proved 70
 > matrix.last 1 left
 . live
 ~ matrix.t4|while values[i] < limit:|while i < 4 && values[i] < limit:
 ~ matrix.t4|0, 2)|0, 13)
-. proved -O3 70
+. proved 70
 > matrix.last 1 left
+= the first item of an empty list keeps its check
+: empty.t4
++ func main() -> Int
++ uses alloc, mem:
++     var xs: []i32 = core.make_i32(0)
++     return xs[0]
+$ tetra build empty.t4 -o empty
+$ empty
+? 70

@@ -59,7 +59,7 @@ example of the same parameter controls as Studio. From the repository root:
 
 ```sh
 mkdir -p .cache/levels
-./tetra build -O2 --target linux-x64 --allocator=global -o .cache/levels/app \
+./tetra build --target linux-x64 --allocator=global -o .cache/levels/app \
   examples/apps/surface_levels/main.t4
 .cache/levels/app
 ```

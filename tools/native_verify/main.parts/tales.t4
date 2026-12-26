@@ -114,7 +114,7 @@ uses io:
         at = find(v, sign, end)
     return at
 
-func build_tales(cc: Int, level: Int, strict: Bool) -> Int
+func build_tales(cc: Int, strict: Bool) -> Int
 uses io:
     let text = compose_tales(strict)
     create_file(cat(job_home, "/p.t4"), s.text(text))
@@ -126,7 +126,6 @@ uses io:
     if strict && checker_option != 0:
         arg(checker_option)
     target_option()
-    arg(level)
     option("-o")
     option("p")
     option("p.t4")
@@ -284,10 +283,10 @@ uses io:
     return finish(pid, run_limit, log)
 
 // Build the present programs without those that the compiler refuses, and run each one.
-func examine_tales(cc: Int, level: Int, strict: Bool) -> Int
+func examine_tales(cc: Int, strict: Bool) -> Int
 uses io:
     while tales_left() > 0:
-        let status = build_tales(cc, level, strict)
+        let status = build_tales(cc, strict)
         if status == 0:
             for k in 0..<tale_count:
                 if tale_on[k] && (only_tale < 0 || only_tale == k):
@@ -299,7 +298,7 @@ uses io:
             continue
         if tales_left() > 1:
             let said = s.intern(paths.slice(v, 0, least(lines.end(v, 0), 160)))
-            examine_alone(cc, level, strict)
+            examine_alone(cc, strict)
             return blame_together(status, said)
         for k in 0..<tale_count:
             if tale_on[k]:
@@ -340,7 +339,7 @@ uses io:
     return set_fault(first, compiler_fault(status, said), said)
 
 // The message names none of the programs, or the compiler failed: take them one by one.
-func examine_alone(cc: Int, level: Int, strict: Bool) -> Int
+func examine_alone(cc: Int, strict: Bool) -> Int
 uses io:
     // This runs once for a batch: a single program does not come here.
     for k in 0..<tale_count:
@@ -349,7 +348,7 @@ uses io:
     for k in 0..<tale_count:
         if tale_wanted[k]:
             tale_on[k] = true
-            examine_tales(cc, level, strict)
+            examine_tales(cc, strict)
             tale_on[k] = false
     return 0
 
@@ -367,10 +366,10 @@ func add_tale(text: Int) -> Int:
     return k
 
 // Without a fault so far, let the checking heap look for a second release.
-func examine_strictly(level: Int) -> Int
+func examine_strictly() -> Int
 uses io:
     if checker == 0:
         return 0
     for k in 0..<tale_count:
         tale_on[k] = tale_fault[k] == 0
-    return examine_tales(checker, level, true)
+    return examine_tales(checker, true)

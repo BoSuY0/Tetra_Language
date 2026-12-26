@@ -57,8 +57,7 @@ q main.t4 core.heap_
 + scope 5 5
 + scope 7 3
 + echo "rest $(($(stat -c %s snapshot) - size))"
-% MODE -O0 -O3
-$ tetra build {MODE} -I @/. main.t4 -o run
+$ tetra build -I @/. main.t4 -o run
 $ run
 o snapshot
 ' 
@@ -68,7 +67,6 @@ $ /usr/bin/bash show.sh
 ^ scope 0: 1=17 2=20 3=20 4=[0-9]+ 5=1 6=8 7=7 8=[0-9]+ 9=1 10=1 11=0\n
 ^ scope 5: 1=17 2=20 3=20 4=20 5=1\nscope 7: 1=17 2=20 3=20\n
 > rest 0
-%
 = the same block checks and the steps of several threads on a heap for each of them
 . program
 : join.sh
@@ -80,19 +78,15 @@ $ /usr/bin/bash -e join.sh @/testdata/selfhost
 o heaps.t4
 $ /usr/bin/bash -e assemble.sh @/. heaps.t4 single.t4
 q main.t4 core.heap_
-% MODE -O0 -O3
-$ tetra build {MODE} -I @/. main.t4 -o run
+$ tetra build -I @/. main.t4 -o run
 $ run
-%
 = the same block checks with the part for arenas
 . program
 $ /usr/bin/bash -e assemble.sh @/. @/testdata/selfhost/memory_runtime.t4.in heaps.t4 plain.t4
 q main.t4 core.heap_
-% MODE -O0 -O3
-$ tetra build {MODE} -I @/. main.t4 -o run
+$ tetra build -I @/. main.t4 -o run
 $ run
 o snapshot
-%
 = a fault ends the process with its number
 . program
 # One program for each fault: the start of the test program, a setup and the fault.
@@ -107,7 +101,7 @@ i start.t4 func main
 $ /usr/bin/cat start.t4 {SETUP}.t4 fault.t4
 o test.t4
 $ /usr/bin/bash -e assemble.sh @/. test.t4
-$ tetra build -O3 -I @/. main.t4 -o fault
+$ tetra build -I @/. main.t4 -o fault
 $ fault
 ? 70
 _ ^tetra: fatal memory MEMRT{NUMBER} [a-z_]+\n$

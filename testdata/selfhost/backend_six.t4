@@ -73,8 +73,7 @@ uses io, link:
 
 func build(name: borrow String, source: borrow String, system: Bool) -> Int
 uses io, link:
-    var cmd = t.build(name, false, true)
-    t.arg(cmd, "--release")
+    var cmd = t.build(name, true)
     t.arg(cmd, "-I")
     t.path(cmd, t.repo())
     if system:

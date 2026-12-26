@@ -32,7 +32,7 @@ uses io:
     bin.raw(" --build-manifest FILE --out FILE --pair-id ID --run-index N")
     bin.raw(" --workload-id ID --phase idle|startup|interaction|soak")
     bin.raw(" --variant surface|electron --dataset-sha256 HEX --font-sha256 HEX")
-    bin.raw(" --action-trace FILE --width PX --height PX --release [--interval DURATION]")
+    bin.raw(" --action-trace FILE --width PX --height PX [--interval DURATION]")
     bin.raw(" [--warmup-duration DURATION] [--max-duration DURATION]")
     bin.raw(" [--stop-after-duration] [-- ARGS...]\n")
     bin.raw("       tetra surface measure soak --report RAW.json --out REPORT.json\n")

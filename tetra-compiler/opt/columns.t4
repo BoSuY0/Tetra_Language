@@ -47,7 +47,7 @@ uses io:
         packed += layout.size(widths.physical(id, i))
         i += 1
     let private = !sym.exported(id) && sym.margin(record) == 0 && escaped[id] == 0
-    if host.native_scalars() && host.level_two() && private && length > 1 && indexed[id] != 0:
+    if host.native_scalars() && !host.debug() && private && length > 1 && indexed[id] != 0:
         if packed < stride || projected[id] != 0:
             // Place wider columns first so even odd row counts keep alignment.
             var n = 8
@@ -64,7 +64,7 @@ uses io:
 
 pub func plan() -> Int
 uses io:
-    let narrow = host.native_scalars() && !host.ilp32() && host.level_two()
+    let narrow = host.native_scalars() && !host.ilp32() && !host.debug()
     if narrow:
         var k = 1
         while k <= sym.count():

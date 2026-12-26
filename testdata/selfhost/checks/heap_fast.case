@@ -1,6 +1,6 @@
 # The block heap in whole programs: machine code for the common case, Tetra code for the rest.
-( program FILE LEVEL
-$ tetra build {LEVEL} -I @/. @/testdata/selfhost/{FILE}.t4 -o {FILE}
+( program FILE
+$ tetra build -I @/. @/testdata/selfhost/{FILE}.t4 -o {FILE}
 $ {FILE}
 )
 ( forged CHANGE
@@ -23,11 +23,9 @@ $ {FILE}
 +     drop(held)
 +     return 7
 ~ forge.t4|CHANGE|{CHANGE}
-% LEVEL -O0 -O2 -O3
-$ tetra run {LEVEL} forge.t4
+$ tetra run forge.t4
 ? 70
 _ ^tetra: fatal memory MEMRT2006 [a-z_]+\n$
-%
 )
 ( reach STATUS CHANGE
 : reach.t4
@@ -57,47 +55,30 @@ _ ^tetra: fatal memory MEMRT2006 [a-z_]+\n$
 +     let other = core.start_thread(scope, touch(place))
 +     return core.join_thread(scope, other).value
 ~ reach.t4|CHANGE|{CHANGE}
-% LEVEL -O0 -O2 -O3
-$ tetra run {LEVEL} reach.t4
+$ tetra run reach.t4
 ? {STATUS}
-%
 )
 = new values are zero and keep their bytes in every class
-. program heap_classes -O0
-. program heap_classes -O2
-. program heap_classes -O3
-$ tetra build -O2 -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \
+. program heap_classes
+$ tetra build -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \
   @/testdata/selfhost/heap_classes.t4 -o counted
 $ counted
 r counted.heap.json
-v count heap_allocation_count
-v bytes bytes_requested
 j heap_current_bytes 0
 j bytes_reserved 0
-$ tetra build -O3 -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \
-  @/testdata/selfhost/heap_classes.t4 -o again
-$ again
-r again.heap.json
-j heap_allocation_count {count}
-j bytes_requested {bytes}
 $ tetra build --target linux-x86 -I @/. @/testdata/selfhost/heap_classes.t4 -o narrow
 $ narrow
 = pairs and waves of blocks need no system call
-. program heap_quiet -O0
-> quiet
-. program heap_quiet -O2
-> quiet
-. program heap_quiet -O3
+. program heap_quiet
 > quiet
 = a pair is cheap and the release of many blocks takes linear time
-. program heap_pace -O2
+. program heap_pace
 = large blocks keep their alignment and their mappings merge
-. program heap_maps -O2
+. program heap_maps
 = a heap that gives memory back does not move through new addresses
-. program heap_drift -O2
+. program heap_drift
 = the memory of a burst goes back to the system
-. program heap_burst -O0
-. program heap_burst -O2
+. program heap_burst
 = an owner that is left at the end of the program stops it
 : lost.t4
 + module lost
@@ -124,18 +105,15 @@ p clean.t4 lost.t4
 p thread.t4 lost.t4
 ~ thread.t4|lose(0usize)|lose(1usize)
 ~ thread.t4|+ lose(1usize)|+ 0
-% LEVEL -O0 -O2 -O3
-$ tetra run {LEVEL} clean.t4
-$ tetra run {LEVEL} lost.t4
+$ tetra run clean.t4
+$ tetra run lost.t4
 ? 70
 _ ^tetra: fatal memory MEMRT2011 [a-z_]+\n$
-$ tetra run {LEVEL} thread.t4
+$ tetra run thread.t4
 ? 70
 _ ^tetra: fatal memory MEMRT2011 [a-z_]+\n$
-%
 = a program that locks its memory can release every block
-. program heap_locked -O0
-. program heap_locked -O2
+. program heap_locked
 = a changed size or address and a second release stop the program
 . forged head.offset(-2isize).write(count + 1usize)
 . forged head.offset(-2isize).write(count - 1usize)
@@ -161,16 +139,14 @@ _ ^tetra: fatal memory MEMRT2011 [a-z_]+\n$
 +     drop(a)
 +     return 7
 % TARGET linux-x64 linux-x86
-% LEVEL -O0 -O3
-$ tetra build {LEVEL} --target {TARGET} damaged.t4 -o damaged
+$ tetra build --target {TARGET} damaged.t4 -o damaged
 $ damaged
 ? 70
 _ ^tetra: fatal memory MEMRT2006 double_drop_or_invalid_block_state\n$
-$ tetra build {LEVEL} --target {TARGET} @/testdata/selfhost/refused_block.t4 -o refused
+$ tetra build --target {TARGET} @/testdata/selfhost/refused_block.t4 -o refused
 $ refused
 ? 70
 _ ^tetra: fatal memory MEMRT2006 double_drop_or_invalid_block_state\n$
-%
 %
 = the checking heap gives a released block to nobody again
 : two.t4
@@ -201,12 +177,10 @@ _ ^tetra: fatal memory MEMRT2006 double_drop_or_invalid_block_state\n$
 +         return 3
 +     return 4
 % TARGET linux-x64 linux-x86
-% LEVEL -O0 -O2 -O3
-$ tetra run --target {TARGET} {LEVEL} two.t4
+$ tetra run --target {TARGET} two.t4
 ? 3
-$ tetra run --checking-heap --target {TARGET} {LEVEL} two.t4
+$ tetra run --checking-heap --target {TARGET} two.t4
 ? 4
-%
 %
 = a checked access stays within one live block of any heap
 . reach 7 place as ptr
@@ -249,7 +223,7 @@ $ tetra run --checking-heap --target {TARGET} {LEVEL} two.t4
 +     var b = core.make_u8(40)
 +     b[2] = 4u8
 +     return b[2] as Int + 3
-$ tetra build -O2 late.t4 -o late
+$ tetra build late.t4 -o late
 % N 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 \
   31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60
 $ late

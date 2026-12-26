@@ -1,7 +1,7 @@
 # Text editors of the Surface runtime: one owner, a runtime from the compiler and memory
 # that comes back.
 ( built OUT SOURCE
-$ tetra build --memory-runtime-v2 -I . -I @/. -I @/packages/tetra-surface -O3 {SOURCE} -o {OUT}
+$ tetra build --memory-runtime-v2 -I . -I @/. -I @/packages/tetra-surface {SOURCE} -o {OUT}
 )
 # Sixty-four mebibytes of addresses are enough.
 ( limited

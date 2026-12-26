@@ -146,11 +146,9 @@ uses alloc, io, link, mem:
 
 func programs(source: Int, workers: Int) -> Int
 uses io, link:
-    var cmd = t.build("front", false, false)
+    var cmd = t.build("front", false)
     t.path(cmd, str.join(str.literal("--actor-workers="), "", t.numeric(workers)))
-    t.arg(cmd, "-O2")
     t.compile(cmd, paths.child(source, "api/src/front.t4"), "")
-    var app = t.build("backend", false, true)
+    var app = t.build("backend", true)
     t.path(app, str.join(str.literal("--actor-workers="), "", t.numeric(workers)))
-    t.arg(app, "-O2")
     return t.compile(app, paths.child(source, "api"), "")

@@ -95,7 +95,7 @@ def build(directory, cpu, cases, matrix_peers=False):
         **os.environ, "TMPDIR": str(directory), "TETRA_VERIFY_IMAGE_ROOT": str(ROOT),
         "TETRA_VERIFY_CACHE_ROOT": str(object_cache),
     }
-    tetra = [str(ROOT / "tetra"), "build", "-O3", f"--cpu={cpu}", "--target", "linux-x64"]
+    tetra = [str(ROOT / "tetra"), "build", f"--cpu={cpu}", "--target", "linux-x64"]
 
     def clang_commands(source, paths):
         return ([cc, level, "-std=c11", "-Wall", "-Wextra", "-Werror",

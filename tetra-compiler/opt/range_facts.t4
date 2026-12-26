@@ -90,3 +90,29 @@ uses io:
 pub func second(i: Int) -> Int
 uses io:
     return column.read(evidence, i * 4 + 3)
+
+pub func kept() -> Bool:
+    let nil: ptr = 0
+    return evidence != nil
+
+pub func word(site: Int, n: Int) -> Int
+uses io:
+    return column.read(evidence, site * 4 + n)
+
+pub func record(site: Int, n: Int, value: Int) -> Int
+uses io:
+    return column.write(evidence, site * 4 + n, value)
+
+// The checks and their guards move by the same distance.
+pub func slide(first: Int, end: Int, to: Int) -> Int
+uses io:
+    var step = 1
+    var i = first
+    if to > first:
+        step = -1
+        i = end - 1
+    for _ in first..<end:
+        if guard_of(i) != 0:
+            follow(i + to - first, i, guard_of(i) + to - first)
+        i += step
+    return to

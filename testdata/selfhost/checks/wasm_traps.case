@@ -7,19 +7,19 @@
 + func main() -> Int:
 +     return {EXPRESSION}
 )
-( stops TARGET LEVEL
-$ tetra run --target {TARGET} {LEVEL} main.t4
+( stops TARGET
+$ tetra run --target {TARGET} main.t4
 ? 70
 ' tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\n
 "
-$ tetra build {LEVEL} --target {TARGET} main.t4 -o main.wasm
+$ tetra build --target {TARGET} main.t4 -o main.wasm
 )
 # The hosts of the page record the message and the status and return.
-( hosts LEVEL
-. stops wasm32-wasi {LEVEL}
+( hosts
+. stops wasm32-wasi
 $ {page} @/testdata/selfhost/web_probe.html "module main.wasm" "call _start"
 ^ ^fd 2 tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\nexit 70\n_start throws RuntimeError: .*\s*$
-. stops wasm32-web {LEVEL}
+. stops wasm32-web
 $ {page} @/testdata/selfhost/web_probe.html "module main.wasm" "call tetra_main" text
 ^ ^trap 1\ntetra_main throws RuntimeError: .*\ntext ""\s*$
 $ {page} @/testdata/selfhost/web_probe.html "script loader.js"
@@ -37,8 +37,7 @@ $ {page} @/testdata/selfhost/web_probe.html "script loader.js"
 +   say('message', error.message);
 +   say('diagnostic', error.diagnosticUTF8);
 + }
-. hosts -O0
-. hosts -O3
+. hosts
 )
 = a remainder of 32 bits
 . program Int 0 7 % zero()

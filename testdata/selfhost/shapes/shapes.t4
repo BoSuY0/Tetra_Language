@@ -2,9 +2,9 @@
 // life stories. kinds.txt makes the values, stories.txt uses them and
 // frame.txt measures the memory. Each program holds one kind and all its
 // stories. A story that the compiler refuses is counted and left out.
-// Usage: shapes COMPILER WORK SOURCES LEVEL JOBS KIND [GROWING REFUSED]
-//   WORK is a private directory, LEVEL an option like -O2 and JOBS a digit.
-//   With --target=NAME for a target that this computer cannot run itself,
+// Usage: shapes COMPILER WORK SOURCES TARGET JOBS KIND [GROWING REFUSED]
+//   WORK is a private directory, TARGET a name like linux-x64 and JOBS a digit.
+//   For a target that this computer cannot run itself,
 //   "bash WORK/run.sh PROGRAM" must start a program.
 //   KIND is one kind, like text or record.slice.text, "short" for all bases
 //   and all pairs with a wrapper, or "all" for chains of two wrappers too.
@@ -69,7 +69,7 @@ var growing: Int
 // Whether the caller gave limits.
 var bounded: Bool
 var compiler: w.View
-var level: w.View
+var target: w.View
 // Whether run.sh in WORK starts the programs.
 var foreign: Bool
 var wanted: w.View
@@ -481,7 +481,8 @@ uses io, link:
     var command = proc.command_view(compiler)
     proc.arg(command, "build")
     proc.arg(command, "--no-incremental")
-    proc.arg_view(command, level)
+    proc.arg(command, "--target")
+    proc.arg_view(command, target)
     proc.arg(command, "-o")
     proc.arg_view(command, output)
     proc.arg_view(command, w.View(data: input.data, len: input.len + 3))
@@ -799,7 +800,7 @@ uses io, link:
     program = w.allocate(4194304)
     jobs = digit(argument(5, area, count))
     if jobs < 1 || jobs > 8:
-        return fail("usage: shapes COMPILER WORK SOURCES LEVEL JOBS KIND [GROWING REFUSED]\n")
+        return fail("usage: shapes COMPILER WORK SOURCES TARGET JOBS KIND [GROWING REFUSED]\n")
     sources = w.allocate(262144)
     work = argument(2, area, count)
     bounded = argument(8, area, count).len > 0
@@ -810,7 +811,7 @@ uses io, link:
         return judge(area, count)
     compiler = argument(1, area, count)
     wanted = argument(6, area, count)
-    level = argument(4, area, count)
+    target = argument(4, area, count)
     stdout = w.allocate(262144)
     stderr = w.allocate(262144)
     let folder = argument(3, area, count)
@@ -823,8 +824,8 @@ uses io, link:
     let kinds_end = load(folder, names, 0)
     let stories_end = load(folder, tales, kinds_end)
     frame_from = stories_end
-    foreign = level.len > 9 && w.view_byte(level, 2) == 116 &&
-        !same(level, w.text_view("--target=linux-x86"))
+    foreign = !same(target, w.text_view("linux-x64")) &&
+        !same(target, w.text_view("linux-x86"))
     if foreign:
         frame_end = load(folder, "targets.txt", stories_end)
     else:

@@ -1152,36 +1152,22 @@ NTestThrowingOptionalCatchNativeV14
 ?0 (not (eq o3.0 i0))
 !x $4 $5 $6 i0 $7 $8 $9 $10 $11 $12 $13 $139 $14 $15 $2
 ?1 (eq o4.0 i0)
-!x $4 $5 $6 i0 $7 $8 $9 $10 $11 $12 $13 $139 $140 $14 $141 $2
-?1 (eq o5.0 i0)
-!x $4 $5 $6 i0 $7 $8 $9 $10 $11 $12 $13 $139 $142 $14 $143 $2
-?1 (eq o6.0 i0)
-!x $141 $5 $6 i0
-!x $143 $5 $6 i0
-?1 (not (eq o7.0 i-1))
-?1 (not (eq o7.0 i-2))
-?1 (not (eq o7.0 i-3))
-?1 (not (eq o7.0 i70))
-?1 (eq o7.0 o8.0)
-?1 (eq o7.1 o8.1)
+!x $15 $5 $6 i0
+?1 (not (eq o5.0 i-1))
+?1 (not (eq o5.0 i-2))
+?1 (not (eq o5.0 i-3))
+?1 (not (eq o5.0 i70))
 !k $1
 !m $16
 !w $17 $113 i420
-?0 (not (eq o11.0 i0))
+?0 (not (eq o8.0 i0))
 !x $4 $5 $6 i0 $7 $8 $9 $10 $11 $12 $13 $139 $14 $19 $17
-?1 (eq o12.0 i0)
-!x $4 $5 $6 i0 $7 $8 $9 $10 $11 $12 $13 $139 $140 $14 $141 $17
-?1 (eq o13.0 i0)
-!x $4 $5 $6 i0 $7 $8 $9 $10 $11 $12 $13 $139 $142 $14 $143 $17
-?1 (eq o14.0 i0)
-!x $141 $5 $6 i0
-!x $143 $5 $6 i0
-?1 (not (eq o15.0 i-1))
-?1 (not (eq o15.0 i-2))
-?1 (not (eq o15.0 i-3))
-?1 (not (eq o15.0 i70))
-?1 (eq o15.0 o16.0)
-?1 (eq o15.1 o16.1)
+?1 (eq o9.0 i0)
+!x $19 $5 $6 i0
+?1 (not (eq o10.0 i-1))
+?1 (not (eq o10.0 i-2))
+?1 (not (eq o10.0 i-3))
+?1 (not (eq o10.0 i70))
 !k $16
 ~4
 NTestThrowingOptionalCatchLegacyRefusalV14/throwing_03
@@ -3337,103 +3323,61 @@ NTestThrowingOwnedErrorV13Native
 ?0 (not (eq o4.0 i0))
 !x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $16 $3
 ?1 (eq o5.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $99 $15 $100 $3
-?1 (eq o6.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $101 $15 $102 $3
-?1 (eq o7.0 i0)
-!x $100 $6 $7 i0
-!x $102 $6 $7 i0
-?1 (not (eq o8.0 i-1))
-?1 (not (eq o8.0 i-2))
-?1 (not (eq o8.0 i-3))
-?1 (not (eq o8.0 i70))
-?1 (eq o8.0 o9.0)
-?1 (eq o8.1 o9.1)
+!x $16 $6 $7 i0
+?1 (not (eq o6.0 i-1))
+?1 (not (eq o6.0 i-2))
+?1 (not (eq o6.0 i-3))
+?1 (not (eq o6.0 i70))
 !m $17
 !w $18 $103 i420
-?0 (not (eq o11.0 i0))
+?0 (not (eq o8.0 i0))
 !x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $20 $18
-?1 (eq o12.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $99 $15 $100 $18
-?1 (eq o13.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $101 $15 $102 $18
-?1 (eq o14.0 i0)
-!x $100 $6 $7 i0
-!x $102 $6 $7 i0
-?1 (not (eq o15.0 i-1))
-?1 (not (eq o15.0 i-2))
-?1 (not (eq o15.0 i-3))
-?1 (not (eq o15.0 i70))
-?1 (eq o15.0 o16.0)
-?1 (eq o15.1 o16.1)
+?1 (eq o9.0 i0)
+!x $20 $6 $7 i0
+?1 (not (eq o10.0 i-1))
+?1 (not (eq o10.0 i-2))
+?1 (not (eq o10.0 i-3))
+?1 (not (eq o10.0 i70))
 !m $21
 !w $22 $104 i420
-?0 (not (eq o18.0 i0))
+?0 (not (eq o12.0 i0))
 !x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $24 $22
-?1 (eq o19.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $99 $15 $100 $22
-?1 (eq o20.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $101 $15 $102 $22
+?1 (eq o13.0 i0)
+!x $24 $6 $7 i0
+?1 (not (eq o14.0 i-1))
+?1 (not (eq o14.0 i-2))
+?1 (not (eq o14.0 i-3))
+?1 (not (eq o14.0 i70))
+!m $25
+!w $26 $105 i420
+?0 (not (eq o16.0 i0))
+!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $27 $26
+?1 (eq o17.0 i0)
+!x $27 $6 $7 i0
+?1 (not (eq o18.0 i-1))
+?1 (not (eq o18.0 i-2))
+?1 (not (eq o18.0 i-3))
+?1 (not (eq o18.0 i70))
+!m $28
+!w $29 $106 i420
+?0 (not (eq o20.0 i0))
+!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $31 $29
 ?1 (eq o21.0 i0)
-!x $100 $6 $7 i0
-!x $102 $6 $7 i0
+!x $31 $6 $7 i0
 ?1 (not (eq o22.0 i-1))
 ?1 (not (eq o22.0 i-2))
 ?1 (not (eq o22.0 i-3))
 ?1 (not (eq o22.0 i70))
-?1 (eq o22.0 o23.0)
-?1 (eq o22.1 o23.1)
-!m $25
-!w $26 $105 i420
-?0 (not (eq o25.0 i0))
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $27 $26
-?1 (eq o26.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $99 $15 $100 $26
-?1 (eq o27.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $101 $15 $102 $26
-?1 (eq o28.0 i0)
-!x $100 $6 $7 i0
-!x $102 $6 $7 i0
-?1 (not (eq o29.0 i-1))
-?1 (not (eq o29.0 i-2))
-?1 (not (eq o29.0 i-3))
-?1 (not (eq o29.0 i70))
-?1 (eq o29.0 o30.0)
-?1 (eq o29.1 o30.1)
-!m $28
-!w $29 $106 i420
-?0 (not (eq o32.0 i0))
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $31 $29
-?1 (eq o33.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $99 $15 $100 $29
-?1 (eq o34.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $101 $15 $102 $29
-?1 (eq o35.0 i0)
-!x $100 $6 $7 i0
-!x $102 $6 $7 i0
-?1 (not (eq o36.0 i-1))
-?1 (not (eq o36.0 i-2))
-?1 (not (eq o36.0 i-3))
-?1 (not (eq o36.0 i70))
-?1 (eq o36.0 o37.0)
-?1 (eq o36.1 o37.1)
 !m $32
 !w $33 $107 i420
-?0 (not (eq o39.0 i0))
+?0 (not (eq o24.0 i0))
 !x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $35 $33
-?1 (eq o40.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $99 $15 $100 $33
-?1 (eq o41.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $101 $15 $102 $33
-?1 (eq o42.0 i0)
-!x $100 $6 $7 i0
-!x $102 $6 $7 i0
-?1 (not (eq o43.0 i-1))
-?1 (not (eq o43.0 i-2))
-?1 (not (eq o43.0 i-3))
-?1 (not (eq o43.0 i70))
-?1 (eq o43.0 o44.0)
-?1 (eq o43.1 o44.1)
+?1 (eq o25.0 i0)
+!x $35 $6 $7 i0
+?1 (not (eq o26.0 i-1))
+?1 (not (eq o26.0 i-2))
+?1 (not (eq o26.0 i-3))
+?1 (not (eq o26.0 i70))
 !k $1
 ~2
 NTestThrowingOwnedErrorV13Refusals/string_nonfresh_payload
@@ -3865,98 +3809,63 @@ NTestThrowingOwnedErrorV14TryRelayKeepsTag
 ?0 (not (eq o4.0 i0))
 !x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $16 $3
 ?1 (eq o5.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $99 $15 $100 $3
-?1 (eq o6.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $101 $15 $102 $3
-?1 (eq o7.0 i0)
-!x $100 $6 $7 i0
-!x $102 $6 $7 i0
-?1 (not (eq o8.0 i-1))
-?1 (not (eq o8.0 i-2))
-?1 (not (eq o8.0 i-3))
-?1 (not (eq o8.0 i70))
-?1 (eq o8.0 o9.0)
-?1 (eq o8.1 o9.1)
+!x $16 $6 $7 i0
+?1 (not (eq o6.0 i-1))
+?1 (not (eq o6.0 i-2))
+?1 (not (eq o6.0 i-3))
+?1 (not (eq o6.0 i70))
 !m $17
 !w $18 $179 i420
-?0 (not (eq o11.0 i0))
+?0 (not (eq o8.0 i0))
 !x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $20 $18
-?1 (eq o12.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $99 $15 $100 $18
-?1 (eq o13.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $101 $15 $102 $18
-?1 (eq o14.0 i0)
-!x $100 $6 $7 i0
-!x $102 $6 $7 i0
-?1 (not (eq o15.0 i-1))
-?1 (not (eq o15.0 i-2))
-?1 (not (eq o15.0 i-3))
-?1 (not (eq o15.0 i70))
-?1 (eq o15.0 o16.0)
-?1 (eq o15.1 o16.1)
+?1 (eq o9.0 i0)
+!x $20 $6 $7 i0
+?1 (not (eq o10.0 i-1))
+?1 (not (eq o10.0 i-2))
+?1 (not (eq o10.0 i-3))
+?1 (not (eq o10.0 i70))
 !m $21
 !w $22 $180 i420
-?0 (not (eq o18.0 i0))
+?0 (not (eq o12.0 i0))
 !x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $24 $22
-?1 (eq o19.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $99 $15 $100 $22
-?1 (eq o20.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $101 $15 $102 $22
-?1 (eq o21.0 i0)
-!x $100 $6 $7 i0
-!x $102 $6 $7 i0
-?1 (not (eq o22.0 i-1))
-?1 (not (eq o22.0 i-2))
-?1 (not (eq o22.0 i-3))
-?1 (not (eq o22.0 i70))
-?1 (eq o22.0 o23.0)
-?1 (eq o22.1 o23.1)
+?1 (eq o13.0 i0)
+!x $24 $6 $7 i0
+?1 (not (eq o14.0 i-1))
+?1 (not (eq o14.0 i-2))
+?1 (not (eq o14.0 i-3))
+?1 (not (eq o14.0 i70))
 !m $25
 !w $26 $181 i420
-?0 (not (eq o25.0 i0))
+?0 (not (eq o16.0 i0))
 !x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $27 $26
-?1 (eq o26.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $99 $15 $100 $26
-?1 (eq o27.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $101 $15 $102 $26
-?1 (eq o28.0 i0)
-!x $100 $6 $7 i0
-!x $102 $6 $7 i0
-?1 (not (eq o29.0 i-1))
-?1 (not (eq o29.0 i-2))
-?1 (not (eq o29.0 i-3))
-?1 (not (eq o29.0 i70))
-?1 (eq o29.0 o30.0)
-?1 (eq o29.1 o30.1)
+?1 (eq o17.0 i0)
+!x $27 $6 $7 i0
+?1 (not (eq o18.0 i-1))
+?1 (not (eq o18.0 i-2))
+?1 (not (eq o18.0 i-3))
+?1 (not (eq o18.0 i70))
 !m $28
 !w $29 $182 i420
-?0 (not (eq o32.0 i0))
+?0 (not (eq o20.0 i0))
 !x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $31 $29
-?0 (eq o33.0 i0)
-?0 (not (contains (diagnostic o33.2) $183))
+?0 (eq o21.0 i0)
+?0 (not (contains (diagnostic o21.2) $183))
 !m $32
 !w $33 $184 i420
-?0 (not (eq o35.0 i0))
+?0 (not (eq o23.0 i0))
 !x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $35 $33
-?1 (eq o36.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $99 $15 $100 $33
-?1 (eq o37.0 i0)
-!x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $101 $15 $102 $33
-?1 (eq o38.0 i0)
-!x $100 $6 $7 i0
-!x $102 $6 $7 i0
-?1 (not (eq o39.0 i-1))
-?1 (not (eq o39.0 i-2))
-?1 (not (eq o39.0 i-3))
-?1 (not (eq o39.0 i70))
-?1 (eq o39.0 o40.0)
-?1 (eq o39.1 o40.1)
+?1 (eq o24.0 i0)
+!x $35 $6 $7 i0
+?1 (not (eq o25.0 i-1))
+?1 (not (eq o25.0 i-2))
+?1 (not (eq o25.0 i-3))
+?1 (not (eq o25.0 i70))
 !m $36
 !w $37 $185 i420
-?0 (not (eq o42.0 i0))
+?0 (not (eq o27.0 i0))
 !x $5 $6 $7 i0 $8 $9 $10 $11 $12 $23 $13 $14 $15 $38 $37
-?0 (eq o43.0 i0)
-?0 (not (contains (diagnostic o43.2)))
+?0 (eq o28.0 i0)
+?0 (not (contains (diagnostic o28.2)))
 !k $1
 ~3
 NTestThrowingOwnedErrorV14Refusals/scalar_throw_via_local
@@ -5116,24 +5025,17 @@ NTestUIDraftBorrowedAggregateTransferNativeV2
 ?0 (not (eq o2.0 i0))
 !x $3 $20 $4 i0 $21 $6 $22 $23 $12 $24 $25 $26 $27 $18
 ?1 (eq o3.0 i0)
-!x $3 $20 $4 i0 $21 $6 $22 $23 $12 $24 $25 $32 $26 $33 $18
-?1 (eq o4.0 i0)
-!x $3 $20 $4 i0 $21 $6 $22 $23 $12 $24 $25 $34 $26 $35 $18
-?1 (eq o5.0 i0)
-!x $33 $20 $4 i0
-!x $35 $20 $4 i0
-?1 (not (eq o6.0 i-1))
-?1 (not (eq o6.0 i-2))
-?1 (not (eq o6.0 i-3))
-?1 (not (eq o6.0 i70))
-?1 (eq o6.0 o7.0)
-?1 (eq o6.1 o7.1)
+!x $27 $20 $4 i0
+?1 (not (eq o4.0 i-1))
+?1 (not (eq o4.0 i-2))
+?1 (not (eq o4.0 i-3))
+?1 (not (eq o4.0 i70))
 !m $10
 !w $28 $36 i420
-?0 (not (eq o9.0 i0))
+?0 (not (eq o6.0 i0))
 !x $3 $20 $4 i0 $21 $6 $22 $23 $12 $24 $25 $26 $30 $28
-?0 (eq o10.0 i0)
-?0 (not (contains (diagnostic o10.2) $37))
+?0 (eq o7.0 i0)
+?0 (not (contains (diagnostic o7.2) $37))
 ~4
 NTestUIDraftAggregateTransferNegativesV2/ambiguous_sibling_fields
 NTestUIDraftAggregateTransferNegativesV2/view_after_owner_drop
@@ -63769,10 +63671,6 @@ NTestCopyResultMayEscapeSafely
 ?0 (not (eq o2.0 i0))
 !x $3 $10 $4 i0 $11 $6 $12 $124 $125 $126 $14 $127 $8
 ?1 (eq o3.0 i0)
-!x $3 $10 $4 i0 $11 $6 $12 $124 $125 $126 $128 $14 $129 $8
-?1 (eq o4.0 i0)
-!x $3 $10 $4 i0 $11 $6 $12 $124 $125 $126 $130 $14 $131 $8
-?1 (eq o5.0 i0)
 ~0
 NTestBorrowCopyUnsupportedMemoryCallABIV3TargetsFailClosed
 Fcompiler/tests/semantics/borrow_escape_matrix_test.go
@@ -71886,18 +71784,11 @@ NTestDeferRunsBeforeThrowReturn
 ?0 (not (eq o15.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $37 $38 $39 $10 $40 $36
 ?1 (eq o16.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $9 $37 $38 $39 $41 $10 $42 $36
-?1 (eq o17.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $9 $37 $38 $39 $43 $10 $44 $36
-?1 (eq o18.0 i0)
-!x $42 $4 $5 i0
-!x $44 $4 $5 i0
-?1 (not (eq o19.0 i-1))
-?1 (not (eq o19.0 i-2))
-?1 (not (eq o19.0 i-3))
-?1 (not (eq o19.0 i70))
-?1 (eq o19.0 o20.0)
-?1 (eq o19.1 o20.1)
+!x $40 $4 $5 i0
+?1 (not (eq o17.0 i-1))
+?1 (not (eq o17.0 i-2))
+?1 (not (eq o17.0 i-3))
+?1 (not (eq o17.0 i70))
 ~0
 ~1
 NTestDeferRunsBeforeScopedIslandAutoFree
@@ -73342,7 +73233,7 @@ NTestTypeFullV1ScalarOperatorsRejectMixedWidths
 !m $12
 !w $53 $40 i420
 ?0 (not (eq o14.0 i0))
-!x $3 $41 $4 i0 $42 $6 $43 $44 $54 $45 $55 $53
+!x $3 $41 $4 i0 $42 $6 $43 $44 $45 $55 $53
 ?0 (not (eq o15.0 i0))
 !s $55 i1
 ?0 (not (eq o16.0 i0))
@@ -73362,7 +73253,7 @@ NTestTypeFullV1ScalarOperatorsRejectMixedWidths
 !m $16
 !w $56 $50 i420
 ?0 (not (eq o20.0 i0))
-!x $3 $41 $4 i0 $42 $6 $43 $44 $54 $45 $57 $56
+!x $3 $41 $4 i0 $42 $6 $43 $44 $45 $57 $56
 ?0 (not (eq o21.0 i0))
 !s $57 i1
 ?0 (not (eq o22.0 i0))
@@ -79293,7 +79184,7 @@ H1d7626b4e8af5348936aa39ed2067655e2e96f2f08c47411f5ba0a2bdcac90d6
 :TestScalarArithmeticExample
 @compiler/tests/semantics/scalar_arithmetic_test.go:12
 !m $0
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $12 $13
+!x $1 $2 $3 i0 $4 $5 $6 $7 $9 $10 $11 $12 $13
 ?0 (not (eq o2.0 i0))
 !x $12 $14 $3 i0
 ?0 (not (eq o3.0 i0))
@@ -79304,7 +79195,7 @@ NTestScalarArithmeticExample
 :TestPackedHeaderExample
 @compiler/tests/semantics/scalar_arithmetic_test.go:16
 !m $0
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $12 $15
+!x $1 $2 $3 i0 $4 $5 $6 $7 $9 $10 $11 $12 $15
 ?0 (not (eq o2.0 i0))
 !x $12 $14 $3 i0
 ?0 (not (eq o3.0 i0))
@@ -79315,7 +79206,7 @@ NTestPackedHeaderExample
 :TestGenericValuesExample
 @compiler/tests/semantics/scalar_arithmetic_test.go:23
 !m $0
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $12 $16
+!x $1 $2 $3 i0 $4 $5 $6 $7 $9 $10 $11 $12 $16
 ?0 (not (eq o2.0 i0))
 !x $12 $14 $3 i0
 ?0 (not (eq o3.0 i0))
@@ -79326,7 +79217,7 @@ NTestGenericValuesExample
 :TestRingBufferExample
 @compiler/tests/semantics/scalar_arithmetic_test.go:27
 !m $0
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $12 $17
+!x $1 $2 $3 i0 $4 $5 $6 $7 $9 $10 $11 $12 $17
 ?0 (not (eq o2.0 i0))
 !x $12 $14 $3 i0
 ?0 (not (eq o3.0 i0))
@@ -79337,7 +79228,7 @@ NTestRingBufferExample
 :TestCoreValuesExample
 @compiler/tests/semantics/scalar_arithmetic_test.go:31
 !m $0
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $12 $18
+!x $1 $2 $3 i0 $4 $5 $6 $7 $9 $10 $11 $12 $18
 ?0 (not (eq o2.0 i0))
 !x $12 $14 $3 i0
 ?0 (not (eq o3.0 i0))
@@ -83688,10 +83579,6 @@ NTestAllocationLengthMakeConstructorsRejectByteSizeOverflowLinuxX64
 ?0 (not (eq o2.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $78 $25 $26 $10 $79 $1
 ?1 (eq o3.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $78 $25 $26 $80 $10 $81 $1
-?1 (eq o4.0 i0)
-!x $3 $4 $5 i0 $6 $7 $8 $78 $25 $26 $82 $10 $83 $1
-?1 (eq o5.0 i0)
 ~4
 NTestAllocationLengthMakeConstructorsWasmCallABIV3FailClosed
 Fcompiler/tests/semantics/semantics_types_protocols_feature_registry_cli_core_covers_docum_
@@ -84261,10 +84148,6 @@ NTestBuildIslandMakeBoolSliceSmoke
 ?0 (not (eq o2.0 i0))
 !x $3 $41 $4 i0 $42 $6 $43 $58 $54 $55 $45 $59 $39
 ?1 (eq o3.0 i0)
-!x $3 $41 $4 i0 $42 $6 $43 $58 $54 $55 $60 $45 $61 $39
-?1 (eq o4.0 i0)
-!x $3 $41 $4 i0 $42 $6 $43 $58 $54 $55 $62 $45 $63 $39
-?1 (eq o5.0 i0)
 ~2
 NTestSliceBoolWasmMakeBoolCallABIV3FailClosed
 :TestSliceBoolWasmIslandMakeBoolCallABIV3FailClosed
@@ -84274,10 +84157,6 @@ NTestSliceBoolWasmMakeBoolCallABIV3FailClosed
 ?0 (not (eq o2.0 i0))
 !x $3 $41 $4 i0 $42 $6 $43 $58 $54 $55 $45 $59 $39
 ?1 (eq o3.0 i0)
-!x $3 $41 $4 i0 $42 $6 $43 $58 $54 $55 $60 $45 $61 $39
-?1 (eq o4.0 i0)
-!x $3 $41 $4 i0 $42 $6 $43 $58 $54 $55 $62 $45 $63 $39
-?1 (eq o5.0 i0)
 ~3
 NTestSliceBoolWasmIslandMakeBoolCallABIV3FailClosed
 :TestSliceWasmIslandMakeU8I32CallABIV3FailClosed
@@ -84287,10 +84166,6 @@ NTestSliceBoolWasmIslandMakeBoolCallABIV3FailClosed
 ?0 (not (eq o2.0 i0))
 !x $3 $41 $4 i0 $42 $6 $43 $58 $54 $55 $45 $59 $39
 ?1 (eq o3.0 i0)
-!x $3 $41 $4 i0 $42 $6 $43 $58 $54 $55 $60 $45 $61 $39
-?1 (eq o4.0 i0)
-!x $3 $41 $4 i0 $42 $6 $43 $58 $54 $55 $62 $45 $63 $39
-?1 (eq o5.0 i0)
 ~4
 NTestSliceWasmIslandMakeU8I32CallABIV3FailClosed
 Fcompiler/tests/semantics/slice_u16_test.go
@@ -84458,10 +84333,6 @@ NTestBuildIslandMakeU16SliceSmoke
 ?0 (not (eq o2.0 i0))
 !x $3 $10 $4 i0 $11 $6 $12 $29 $25 $26 $14 $30 $8
 ?1 (eq o3.0 i0)
-!x $3 $10 $4 i0 $11 $6 $12 $29 $25 $26 $31 $14 $32 $8
-?1 (eq o4.0 i0)
-!x $3 $10 $4 i0 $11 $6 $12 $29 $25 $26 $33 $14 $34 $8
-?1 (eq o5.0 i0)
 ~2
 NTestSliceU16WasmIslandMakeU16CallABIV3FailClosed
 Fcompiler/tests/semantics/slice_view_test.go
@@ -84875,10 +84746,6 @@ NTestSliceWindowRejectsInvalidRangesBeforeConstruction
 ?0 (not (eq o2.0 i0))
 !x $3 $21 $4 i0 $22 $6 $23 $42 $43 $44 $25 $45 $19
 ?1 (eq o3.0 i0)
-!x $3 $21 $4 i0 $22 $6 $23 $42 $43 $44 $46 $25 $47 $19
-?1 (eq o4.0 i0)
-!x $3 $21 $4 i0 $22 $6 $23 $42 $43 $44 $48 $25 $49 $19
-?1 (eq o5.0 i0)
 ~0
 NTestSliceViewConstructorsWasmCallABIV3FailClosed
 Fcompiler/tests/semantics/small_int_range_test.go
@@ -96481,6 +96348,8 @@ H7f8bc2cf44d747c51c5a57078ed9af851cbf892ef9f2d6c134a86c993c9f3c36
 +%{ROOT}/t1/surface-scene|
 =
 +%{REPO}|
+=
++-g|
 :TestSurfaceInspectorV2CapturesCanonicalLiveStateTransactionally
 @compiler/tests/semantics/surface_inspector_test.go:5
 !m $0
@@ -96488,7 +96357,7 @@ H7f8bc2cf44d747c51c5a57078ed9af851cbf892ef9f2d6c134a86c993c9f3c36
 ?0 (not (eq o2.0 i0))
 !w $2 $3 i420
 ?0 (not (eq o3.0 i0))
-!x $4 $5 $6 i0 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $18 $2
+!x $4 $5 $6 i0 $7 $20 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $18 $2
 ?0 (not (eq o4.0 i0))
 !x $18 $19 $6 i0
 ?0 (not (eq (join o5.1 o5.2)))
@@ -107850,7 +107719,7 @@ H57a74c51425570e2caba47d50ccb48eb2c1242618327e6dc35cd7d3db7be8f53
 !m $19
 !w $20 $2 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)
@@ -107887,7 +107756,7 @@ NTestCollectionRejectsBorrowedScalarDirectory
 !m $19
 !w $20 $28 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)
@@ -107924,7 +107793,7 @@ NTestDirectoryWritebackRejectsLiveView
 !m $19
 !w $20 $31 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)
@@ -108055,7 +107924,7 @@ Hb3c98d86243853f31872a2e8851643912a3bae4ab5eb337011d5aeb73c0d2daa
 !m $0
 !w $1 $2 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $15 $14 $16 $14 $17 $18 $19 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $13 $14 $15 $14 $16 $14 $17 $18 $19 $1
 ?0 (not (eq o3.0 i0))
 !x $19 $20 $5 i0
 ?0 (not (eq o4.0 i0))
@@ -108416,7 +108285,7 @@ H9aa58289ca594e713b41110568381e4ebdc1e72665af97dfa90a8cb42acb9ffa
 !m $19
 !w $20 $2 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)
@@ -108504,7 +108373,7 @@ NTestSparseCollectionRejectsBorrowedRelocation
 !m $19
 !w $20 $44 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)
@@ -108533,7 +108402,7 @@ NTestSparseCollectionTakeRejectsDifferentGuardIndex
 !m $19
 !w $20 $47 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)
@@ -109014,15 +108883,13 @@ H8dffa615c27dd182f360f8fc32a275de3e5bb9e85e44ead4205c909ad7804957
 !u i1600000 $12
 ?1 (eq o3.0 i0)
 !m $14
-!x $1 $2 $3 i0 $4 $5 $6 $7 $15 $8 $9 $10 $11 $16 $13
-?0 (not (eq o5.0 i0))
-!u i1600000 $16
-?1 (eq o6.0 i0)
+!u i1600000 $12
+?1 (eq o5.0 i0)
 !m $17
 !x $1 $2 $3 i0 $4 $5 $6 $7 $9 $10 $11 $18 $13
-?0 (not (eq o8.0 i0))
+?0 (not (eq o7.0 i0))
 !u i1600000 $18
-?1 (eq o9.0 i0)
+?1 (eq o8.0 i0)
 ~0
 NTestNativeGrowthOfOwnedCollectionBacking/normal
 NTestNativeGrowthOfOwnedCollectionBacking/optimized
@@ -109065,41 +108932,27 @@ NTestNativeGrowthOfOwnedCollectionBacking
 ?0 (not (eq o17.0 i0))
 !x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $43 $41
 ?1 (eq o18.0 i0)
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $98 $11 $96 $41
-?1 (eq o19.0 i0)
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $99 $11 $97 $41
-?1 (eq o20.0 i0)
-!x $96 $2 $3 i0
-!x $97 $2 $3 i0
-?1 (not (eq o21.0 i-1))
-?1 (not (eq o21.0 i-2))
-?1 (not (eq o21.0 i-3))
-?1 (not (eq o21.0 i70))
-?1 (eq o21.0 o22.0)
-?1 (eq o21.1 o22.1)
+!x $43 $2 $3 i0
+?1 (not (eq o19.0 i-1))
+?1 (not (eq o19.0 i-2))
+?1 (not (eq o19.0 i-3))
+?1 (not (eq o19.0 i70))
 !m $45
 !w $46 $47 i384
-?0 (not (eq o24.0 i0))
+?0 (not (eq o21.0 i0))
 !x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $48 $46
-?0 (eq o25.0 i0)
-?0 (not (contains (diagnostic o25.2) $35))
+?0 (eq o22.0 i0)
+?0 (not (contains (diagnostic o22.2) $35))
 !m $49
 !w $50 $51 i384
-?0 (not (eq o27.0 i0))
+?0 (not (eq o24.0 i0))
 !x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $52 $50
-?1 (eq o28.0 i0)
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $98 $11 $96 $50
-?1 (eq o29.0 i0)
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $99 $11 $97 $50
-?1 (eq o30.0 i0)
-!x $96 $2 $3 i0
-!x $97 $2 $3 i0
-?1 (not (eq o31.0 i-1))
-?1 (not (eq o31.0 i-2))
-?1 (not (eq o31.0 i-3))
-?1 (not (eq o31.0 i70))
-?1 (eq o31.0 o32.0)
-?1 (eq o31.1 o32.1)
+?1 (eq o25.0 i0)
+!x $52 $2 $3 i0
+?1 (not (eq o26.0 i-1))
+?1 (not (eq o26.0 i-2))
+?1 (not (eq o26.0 i-3))
+?1 (not (eq o26.0 i70))
 NTestManagedCollectionResizeRejectsUnprovenOwners/aliased_producer_result
 NTestManagedCollectionResizeRejectsUnprovenOwners/throwing_writeback
 NTestManagedCollectionResizeRejectsUnprovenOwners/borrowed_element_view
@@ -109327,17 +109180,17 @@ Hd08a166ca4b415ae4b75b242971e9693dc692ad43ad5fc186ab6050d3ab1cfcc
 :TestNativeScalarCollections
 @compiler/tests/stdlib/collections_test.go:14
 !m $0
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $12 $13
+!x $1 $2 $3 i0 $4 $5 $6 $7 $9 $10 $11 $12 $13
 ?0 (not (eq o2.0 i0))
 !x $12 $14 $3 i0
 ?0 (not (eq o3.0 i0))
 !m $15
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $16 $9 $10 $11 $17 $13
+!x $1 $2 $3 i0 $4 $5 $6 $7 $16 $9 $10 $11 $17 $13
 ?0 (not (eq o5.0 i0))
 !x $17 $14 $3 i0
 ?0 (not (eq o6.0 i0))
 !m $18
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $19 $11 $20 $13
+!x $1 $2 $3 i0 $4 $5 $6 $7 $9 $10 $19 $11 $20 $13
 ?0 (not (eq o8.0 i0))
 !x $20 $14 $3 i0
 ?0 (not (eq o9.0 i0))
@@ -109353,10 +109206,8 @@ NTestNativeScalarCollections
 !u i1600000 $21
 ?1 (eq o3.0 i0)
 !m $15
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $16 $9 $10 $11 $23 $22
-?0 (not (eq o5.0 i0))
-!u i1600000 $23
-?1 (eq o6.0 i0)
+!u i1600000 $21
+?1 (eq o5.0 i0)
 ~0
 NTestNativeSortOwnedCollections/normal
 NTestNativeSortOwnedCollections/optimized
@@ -109506,7 +109357,7 @@ H94e9d81274e99a88bbf2d18b88272ef65f1e4f4da8b44019c4a0b0247758f0b5
 :TestNativeChaCha20Poly1305
 @compiler/tests/stdlib/crypto_aead_test.go:17
 !m $0
-!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $11 $12 $13
+!x $1 $2 $3 i0 $4 $5 $6 $7 $9 $10 $11 $12 $13
 ?0 (not (eq o2.0 i0))
 !x $12 $14 $15 i0
 ?0 (not (eq o3.0 i0))
@@ -109624,7 +109475,7 @@ H48a6c34b97e51cf4cfd9250046366100652782a47b930f8d8ecaa6953492979d
 :TestNativeEnvironmentResolver
 @compiler/tests/stdlib/environment_resolver_test.go:16
 !m $0
-!x $1 $2 $3 i1 $4 $5 $6 $7 $8 $9 $10 $11 $12 $13 $14 $15 $16
+!x $1 $2 $3 i1 $4 $5 $6 $7 $8 $10 $11 $12 $13 $14 $15 $16
 ?0 (not (eq o2.0 i0))
 !x $15 $17 $3 i1 $18
 ?0 (not (eq o3.0 i0))
@@ -109856,7 +109707,7 @@ H77ca45eb91a10dee3a19ba1e5b87599f4d9e7df3fca5f64e10a00cd190f8f34c
 !m $0
 !w $1 $2 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $15 $14 $16 $14 $17 $18 $19 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $13 $14 $15 $14 $16 $14 $17 $18 $19 $1
 ?0 (not (eq o3.0 i0))
 !x $19 $20 $5 i0
 ?0 (not (eq o4.0 i0))
@@ -110284,7 +110135,7 @@ H7a2fe5b7a6e2d9c201366879224cb86094816dffef8268e99b8e85c5b29f99d9
 !m $19
 !w $20 $2 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)
@@ -110305,7 +110156,7 @@ NTestNativeOwnedBTree
 !m $0
 !w $1 $26 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $18 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $18 $1
 ?0 (not (eq o3.0 i0))
 !u i1600000 $18
 ?1 (eq o4.0 i0)
@@ -110486,7 +110337,7 @@ He7f214074c9109d34ceff89f6adeb2320565cc8363da857be6087b7df7eb0f35
 !m $19
 !w $20 $2 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)
@@ -110507,7 +110358,7 @@ NTestNativeOwnedChannelRing
 !m $0
 !w $1 $26 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $18 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $18 $1
 ?0 (not (eq o3.0 i0))
 !u i1600000 $18
 ?1 (eq o4.0 i0)
@@ -110518,7 +110369,7 @@ NTestNativeOwnedChannelRingDropsPendingMessages
 !m $0
 !w $1 $27 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $18 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $18 $1
 ?0 (not (eq o3.0 i0))
 !x $18 $28 $5 i0
 ?0 (not (eq o4.0 i0))
@@ -110892,7 +110743,7 @@ H05a27523847210b4692615f752fee6ae8bcbc107ebf441c20db8368d4e5e4cd3
 !m $19
 !w $20 $2 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)
@@ -110920,7 +110771,7 @@ NTestNativeOwnedDeque
 !m $19
 !w $20 $26 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)
@@ -111248,15 +111099,13 @@ H8c970d87031a0989317bb237fecc89b65b8c982b5066b4ebff314938c80e04cf
 !u i1600000 $12
 ?1 (eq o3.0 i0)
 !m $14
-!x $1 $2 $3 i0 $4 $5 $6 $7 $15 $8 $9 $10 $11 $16 $13
-?0 (not (eq o5.0 i0))
-!u i1600000 $16
-?1 (eq o6.0 i0)
+!u i1600000 $12
+?1 (eq o5.0 i0)
 !m $17
 !x $1 $2 $3 i0 $4 $5 $6 $7 $9 $10 $11 $18 $13
-?0 (not (eq o8.0 i0))
+?0 (not (eq o7.0 i0))
 !u i1600000 $18
-?1 (eq o9.0 i0)
+?1 (eq o8.0 i0)
 ~0
 NTestNativeOwnedHashMap/normal
 NTestNativeOwnedHashMap/optimized
@@ -111298,7 +111147,7 @@ NTestOwnedHashMapRejectsMutationWithLiveEntry
 !m $14
 !w $27 $33 i384
 ?0 (not (eq o6.0 i0))
-!x $1 $2 $3 i0 $4 $5 $6 $7 $15 $8 $9 $10 $21 $22 $21 $23 $21 $24 $11 $29 $27
+!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $21 $22 $21 $23 $21 $24 $11 $29 $27
 ?0 (not (eq o7.0 i0))
 !u i1600000 $29
 ?1 (eq o8.0 i0)
@@ -111335,7 +111184,7 @@ NTestOwnedHashSetRejectsRemovalWithBorrowedKey
 !m $14
 !w $27 $36 i384
 ?0 (not (eq o6.0 i0))
-!x $1 $2 $3 i0 $4 $5 $6 $7 $15 $8 $9 $10 $21 $22 $21 $23 $21 $24 $11 $29 $27
+!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $21 $22 $21 $23 $21 $24 $11 $29 $27
 ?0 (not (eq o7.0 i0))
 !u i1600000 $29
 ?1 (eq o8.0 i0)
@@ -111492,15 +111341,13 @@ H7b260e2a54042d0a93092349ebddc36f050f5094dc1a5f7fe85a1875087ec6a5
 !u i1600000 $12
 ?1 (eq o3.0 i0)
 !m $14
-!x $1 $2 $3 i0 $4 $5 $6 $7 $15 $8 $9 $10 $11 $16 $13
-?0 (not (eq o5.0 i0))
-!u i1600000 $16
-?1 (eq o6.0 i0)
+!u i1600000 $12
+?1 (eq o5.0 i0)
 !m $17
 !x $1 $2 $3 i0 $4 $5 $6 $7 $9 $10 $11 $18 $13
-?0 (not (eq o8.0 i0))
+?0 (not (eq o7.0 i0))
 !u i1600000 $18
-?1 (eq o9.0 i0)
+?1 (eq o8.0 i0)
 ~0
 NTestNativeOwnedBinaryHeap/normal
 NTestNativeOwnedBinaryHeap/optimized
@@ -111746,14 +111593,14 @@ NTestNativeTextArgumentsAndFlags
 !m $0
 !w $25 $26 i384
 ?0 (not (eq o2.0 i0))
-!x $1 $2 $3 i0 $4 $5 $6 $7 $27 $8 $9 $10 $28 $29 $28 $30 $28 $31 $11 $32 $25
+!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $28 $29 $28 $30 $28 $31 $11 $32 $25
 ?0 (not (eq o3.0 i0))
 !u i1600000 $32
 ?1 (eq o4.0 i0)
 !m $33
 !w $34 $35 i384
 ?0 (not (eq o6.0 i0))
-!x $1 $2 $3 i0 $4 $5 $6 $7 $27 $8 $9 $10 $28 $29 $28 $30 $28 $31 $11 $36 $34
+!x $1 $2 $3 i0 $4 $5 $6 $7 $8 $9 $10 $28 $29 $28 $30 $28 $31 $11 $36 $34
 ?0 (not (eq o7.0 i0))
 !u i1600000 $36
 ?1 (eq o8.0 i0)
@@ -111989,14 +111836,14 @@ Hd2af7cb5c0dba9bef9ecdf040ce7dfee9de5c78f4d732bb7801fb4583e3a82c5
 !m $0
 !w $1 $2 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $15 $14 $16 $14 $17 $18 $19 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $13 $14 $15 $14 $16 $14 $17 $18 $19 $1
 ?0 (not (eq o3.0 i0))
 !x $19 $20 $5 i0
 ?0 (not (eq o4.0 i0))
 !m $21
 !w $22 $23 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $15 $14 $16 $14 $17 $18 $24 $22
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $13 $14 $15 $14 $16 $14 $17 $18 $24 $22
 ?0 (not (eq o7.0 i0))
 !x $24 $20 $5 i0
 ?0 (not (eq o8.0 i2))
@@ -112018,7 +111865,7 @@ NTestNativeAtomicGuardsTheFullSliceWord
 !m $0
 !w $1 $26 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $15 $14 $16 $14 $17 $18 $19 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $13 $14 $15 $14 $16 $14 $17 $18 $19 $1
 ?0 (not (eq o3.0 i0))
 !x $19 $20 $5 i0
 ?0 (not (eq o4.0 i2))
@@ -112132,11 +111979,8 @@ H8b1881f6620229200bf62163e931363a42c802f2e792fec641fda4c255a0be08
 !u i1600000 $19
 ?1 (eq o3.0 i0)
 !m $21
-!x $1 $2 $3 i0 $4 $5 $6 $7 $22 $8 $9 $10 $11 $12 $13 $12 $14 $15 $14 $16 $14 $17 $18 $23 $2
-+ 0
-?0 (not (eq o5.0 i0))
-!u i1600000 $23
-?1 (eq o6.0 i0)
+!u i1600000 $19
+?1 (eq o5.0 i0)
 ~0
 NTestNativeScopedChannelMovesOwnedRecords/normal
 NTestNativeScopedChannelMovesOwnedRecords/optimized
@@ -112229,10 +112073,8 @@ H8626ccb2ffb0957c8fd61d2e533274bb44ae770ca00b23331562f2ced9e75416
 !u i1600000 $15
 ?1 (eq o3.0 i0)
 !m $17
-!x $1 $2 $3 i0 $4 $5 $6 $7 $18 $8 $9 $10 $11 $12 $13 $12 $14 $19 $16
-?0 (not (eq o5.0 i0))
-!u i1600000 $19
-?1 (eq o6.0 i0)
+!u i1600000 $15
+?1 (eq o5.0 i0)
 ~0
 NTestNativeScopedThreads/normal
 NTestNativeScopedThreads/optimized
@@ -112331,7 +112173,7 @@ Hdbf70baa62e852ed31bd24e78fb6dd22c2a4859a9cd4c7f58a3ea29e37d13447
 :TestNativeSynchronization
 @compiler/tests/stdlib/synchronization_test.go:17
 !m $0
-!x $1 $2 $3 i1 $4 $5 $6 $7 $8 $9 $10 $11 $12 $13 $14 $15 $14 $16 $17 $18 $19
+!x $1 $2 $3 i1 $4 $5 $6 $7 $8 $10 $11 $12 $13 $14 $15 $14 $16 $17 $18 $19
 ?0 (not (eq o2.0 i0))
 !x $18 $20 $3 i0
 ?0 (not (eq o3.0 i0))
@@ -112340,7 +112182,7 @@ NTestNativeSynchronization
 :TestNativeChannelContention
 @compiler/tests/stdlib/synchronization_test.go:21
 !m $0
-!x $1 $2 $3 i1 $4 $5 $6 $7 $8 $9 $10 $11 $12 $13 $14 $15 $14 $16 $17 $18 $21
+!x $1 $2 $3 i1 $4 $5 $6 $7 $8 $10 $11 $12 $13 $14 $15 $14 $16 $17 $18 $21
 ?0 (not (eq o2.0 i0))
 !x $18 $20 $3 i0
 ?0 (not (eq o3.0 i0))
@@ -112495,7 +112337,7 @@ H023f8a6953b5b2e1a53cc012a29920b7bb1b6e14870bd3a46b9506cd0a46e84b
 !m $19
 !w $20 $2 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)
@@ -112722,7 +112564,7 @@ Ha31278bbec276a37a421d946f668df7daa3a566f923e3c4bb970c541ec6495ba
 !m $19
 !w $20 $2 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)
@@ -112770,35 +112612,35 @@ NTestOwnedVectorClearRejectsAliases
 !m $0
 !w $1 $32 i384
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $18 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $18 $1
 ?0 (not (eq o3.0 i0))
 !u i1600000 $18
 ?1 (eq o4.0 i5)
 !m $19
 !w $20 $33 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i6)
 !m $23
 !w $24 $34 i384
 ?0 (not (eq o10.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $25 $24
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $25 $24
 ?0 (not (eq o11.0 i0))
 !x $25 $35 $5 i0
 ?0 (not (eq o12.0 i1))
 !m $36
 !w $37 $38 i384
 ?0 (not (eq o14.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $39 $37
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $39 $37
 ?0 (not (eq o15.0 i0))
 !x $39 $35 $5 i0
 ?0 (not (eq o16.0 i1))
 !m $40
 !w $41 $42 i384
 ?0 (not (eq o18.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $43 $41
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $43 $41
 ?0 (not (eq o19.0 i0))
 !x $43 $35 $5 i0
 ?0 (not (eq o20.0 i1))
@@ -112999,10 +112841,8 @@ H0d9f0bed5e69194ce143ad8226d59efbddbc7b6a1b493c86bef7d2c6e424e1e3
 !u i1600000 $21
 ?1 (eq o7.0 i0)
 !m $22
-!x $6 $7 $8 i0 $9 $10 $11 $12 $23 $13 $14 $15 $16 $17 $16 $18 $16 $19 $20 $24 $3
-?0 (not (eq o9.0 i0))
-!u i1600000 $24
-?1 (eq o10.0 i0)
+!u i1600000 $21
+?1 (eq o9.0 i0)
 ~0
 NTestNativeOwnedVectorReserveRetainsPrefix/normal
 NTestNativeOwnedVectorReserveRetainsPrefix/optimized
@@ -113025,15 +112865,13 @@ NTestNativePackedVectorReserveLegacy
 !u i1600000 $30
 ?1 (eq o3.0 i0)
 !m $5
-!x $6 $7 $8 i0 $9 $10 $11 $12 $23 $13 $14 $15 $20 $32 $31
-?0 (not (eq o5.0 i0))
-!u i1600000 $32
-?1 (eq o6.0 i0)
+!u i1600000 $30
+?1 (eq o5.0 i0)
 !m $22
 !x $6 $7 $8 i0 $9 $10 $11 $12 $14 $15 $20 $33 $31
-?0 (not (eq o8.0 i0))
+?0 (not (eq o7.0 i0))
 !u i1600000 $33
-?1 (eq o9.0 i0)
+?1 (eq o8.0 i0)
 ~1
 NTestNativeOwnedVectorGrowth/normal
 NTestNativeOwnedVectorGrowth/optimized
@@ -113281,7 +113119,7 @@ Hd5b0b7fb661ed35996dc85c592f631d3af6f2786086067e47950c35309e73c75
 !m $19
 !w $20 $2 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)
@@ -113576,7 +113414,7 @@ H112509eec3ea61ed77ce993b85aa22c160e86f6b7d8a32a64f7ce2bbdbab91f6
 !m $19
 !w $20 $2 i384
 ?0 (not (eq o6.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $21 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $13 $15 $13 $16 $17 $22 $20
 ?0 (not (eq o7.0 i0))
 !u i1600000 $22
 ?1 (eq o8.0 i0)

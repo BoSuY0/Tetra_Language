@@ -168,7 +168,7 @@ uses io:
 
 pub func prefix(pc: Int) -> Int
 uses io:
-    if host.profiling() || host.kernel():
+    if host.kernel():
         return 0
     let store = updates.full_loop(pc)
     if store == 0:

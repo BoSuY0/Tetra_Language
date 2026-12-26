@@ -307,11 +307,18 @@ uses io:
         if from != 0:
             column.write(moved_from, i, 0)
             if ir.op(i) != ir.RET:
-                ir.patch(i, column.read(moved, ir.arg(from - 1)))
-                stack.mark_target(ir.arg(i))
+                // The last test of a complete match has a branch to the end of the function.
+                var to = ir.arg(from - 1)
+                if to > subject_limit:
+                    to = subject_limit
+                ir.patch(i, column.read(moved, to))
             let detail = ir.aux(from - 1)
             if detail > subject_head && detail <= subject_limit:
                 ir.detail(i, column.read(moved, detail))
+    // The instruction that followed a new branch target has erased its mark.
+    for i in first..<ir.pc():
+        if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE:
+            stack.mark_target(ir.arg(i))
     return first
 
 func own_parameters() -> Int

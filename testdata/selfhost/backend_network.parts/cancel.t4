@@ -65,7 +65,7 @@ uses io, link:
     var src = configure(paths.read(template), "DNS_PORT: Int = 0", net.port(addr.address))
     src = configure(src, "FULL_PORT: Int = 0", net.local_port(full))
     src = configure(src, "TLS_PORT: Int = 0", net.local_port(listener))
-    compile(src, false, true)
+    compile(src, true)
     print("cancellation SHA-256: compiler, template, fixture and client\n")
     fingerprint(t.cc())
     fingerprint(template)

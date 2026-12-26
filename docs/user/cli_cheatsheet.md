@@ -172,7 +172,7 @@ the JSON path when that command supports it.
 
 ```sh
 ./tetra run --memory-holders examples/flow_hello.tetra
-./tetra build -O2 --memory-holders -o server server.t4
+./tetra build --memory-holders -o server server.t4
 kill -URG "$(pidof server)"
 ```
 

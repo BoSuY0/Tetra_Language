@@ -200,14 +200,13 @@ a Legacy/src/main.tetra \nfunc side()\nuses io:\n    print("disallowed")\n
 # the seed: its path for loose files drops both the target and the grants.
 = an entry without a module keeps the target and grants of its project
 ( products NAME
-$ {seed} build -I @/. -O3 -o {NAME}-project.wasm @/examples/cli/projects/{NAME}
-$ tetra build -O3 -o {NAME}-directory.wasm @/examples/cli/projects/{NAME}
-$ tetra build -O3 -o {NAME}-entry.wasm @/examples/cli/projects/{NAME}/src/main.tetra
+$ {seed} build -I @/. -o {NAME}-project.wasm @/examples/cli/projects/{NAME}
+$ tetra build -o {NAME}-directory.wasm @/examples/cli/projects/{NAME}
+$ tetra build -o {NAME}-entry.wasm @/examples/cli/projects/{NAME}/src/main.tetra
 m {NAME}-directory.wasm {NAME}-entry.wasm
-$ {seed} build -I @/. -O3 --target=linux-x64 -o {NAME}-reference \
+$ {seed} build -I @/. --target=linux-x64 -o {NAME}-reference \
   @/examples/cli/projects/{NAME}/src/main.tetra
-$ tetra build -O3 --target=linux-x64 -o {NAME}-native \
-  @/examples/cli/projects/{NAME}/src/main.tetra
+$ tetra build --target=linux-x64 -o {NAME}-native @/examples/cli/projects/{NAME}/src/main.tetra
 )
 . products dogfood_wasi
 $ dogfood_wasi-reference

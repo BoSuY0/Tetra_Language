@@ -208,6 +208,10 @@ window/input/clipboard/DPI/accessibility evidence.
 
 ## Developer Fast Loop
 
+The inspector inside a program is there for its author: with `tetra surface dev`, with
+`tetra run --watch` and in a build with `-g`. Every other build leaves it out, and
+`core.surface_inspector_enabled()` is then false.
+
 Use `tetra surface dev` for the current Surface developer loop. It runs a scoped fast rebuild
 workflow and can write a `tetra.surface.dev-workflow.v1` report:
 

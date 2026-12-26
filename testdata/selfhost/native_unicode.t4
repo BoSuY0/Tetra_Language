@@ -77,8 +77,13 @@ uses io:
     return s.capture(mark)
 
 func control(
-    mode: borrow String, rows: Int, row: Int, count: Int,
-    old: borrow String, new: borrow String, want: borrow String
+    mode: borrow String,
+    rows: Int,
+    row: Int,
+    count: Int,
+    old: borrow String,
+    new: borrow String,
+    want: borrow String
 ) -> Int
 uses io, link:
     controls += 1
@@ -96,7 +101,6 @@ uses io, link:
     var make = t.command(t.cc())
     t.arg(make, "build")
     t.arg(make, "--no-incremental")
-    t.arg(make, "-O2")
     t.arg(make, "-I")
     t.path(make, t.repo())
     t.arg(make, "-I")

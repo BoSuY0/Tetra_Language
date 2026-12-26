@@ -153,7 +153,7 @@ uses io:
         if natural(value) < 0:
             return row_error("expected a number", at)
         return 0
-    if s.is(key, "link") || s.is(key, "opt") || s.is(key, "arg") || s.is(key, "run") ||
+    if s.is(key, "link") || s.is(key, "arg") || s.is(key, "run") ||
        s.is(key, "env") || s.is(key, "groups") || s.is(key, "uses") || s.is(key, "inputs") ||
        s.is(key, "needs") || s.is(key, "pass") || s.is(key, "evidence") || s.is(key, "test") ||
        s.is(key, "optional") || s.is(key, "covers") || s.is(key, "tier") ||

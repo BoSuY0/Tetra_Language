@@ -1,0 +1,117 @@
+// Arguments that move into a copy.
+module opt.inline
+
+// The function may write this word of its frame through an address.
+func exposed(offset: Int) -> Bool
+uses io:
+    if get(taken, 0) != round:
+        set(taken, 0, round)
+        for i in (head + 1)..<stop:
+            let tag = ir.op(i)
+            if tag == ir.REF:
+                set(taken, ir.arg(i) / 8 & 4095 | 4096, round)
+            else if tag == ir.COPY || tag == ir.ENCLOSE || tag == ir.FRAME_SLICE ||
+               frame_record(tag, ir.aux(i)):
+                set(taken, 1, round)
+    return get(taken, 1) == round || get(taken, offset / 8 & 4095 | 4096) == round
+
+// When an argument may move from the call to its uses in the copy, or be computed at each of them:
+//
+//   An argument has one value. It is computed at the call, in the order of the source. A copy may
+//   compute it at another place only if the program cannot tell the difference:
+//   - Constants and words of the frame that have no address never change. They can move
+//     everywhere and be repeated.
+//   - A read of memory moves only over instructions that change no memory and use no device. If
+//     something else runs at the same time, an interrupt handler, a thread or an actor, the read
+//     happens once and does not move over another read or into a branch.
+//   - A computation that can end the program happens exactly once, and it does not move over
+//     anything that can end the program, change memory, use a device or branch.
+//   - Everything else stays at the call.
+//
+// `before` is what the copy does in front of the last use, `later` what the moved arguments
+// behind this one do. Those can come first now.
+func quiet(before: Int, later: Int, times: Int) -> Bool:
+    if shared && (times > 1 || before & (READS | BRANCHES | REPEATS) != 0 || later & READS != 0):
+        return false
+    return before & WRITES == 0
+
+func moves(k: Int, before: Int, later: Int, times: Int) -> Bool
+uses io:
+    let tag = ir.op(k)
+    let detail = ir.aux(k)
+    if tag == ir.IMM || tag == ir.WIDE || tag == ir.ARRAY || tag == ir.TEXT:
+        return true
+    if tag == ir.LOCAL:
+        // A copy in front of this one uses the same words behind the frame.
+        let offset = ir.arg(k)
+        return detail == 0 && offset >= -base && (!exposed(offset) || quiet(before, later, times))
+    if tag == ir.GLOBAL:
+        return detail == 0 && quiet(before, later, times)
+    if tag == ir.FIELD || tag == ir.LENGTH || tag == ir.DEREF:
+        return quiet(before, later, times)
+    if tag == ir.INDEX:
+        if detail >= 0 && (detail == ir.FIXED_CHECK || times != 1 || later & FAULTS != 0 ||
+           before & (FAULTS | BRANCHES | REPEATS) != 0):
+            return false
+        return quiet(before, later, times)
+    if tag == ir.BINARY:
+        return !sym.floating(detail) && effect(k) == 0
+    if tag == ir.CAST:
+        return !sym.floating(ir.arg(k)) && !sym.floating(detail)
+    return tag == ir.NOT || tag == ir.COMPLEMENT || tag == ir.LESS || tag == ir.ROTATE ||
+        tag == ir.COUNT_BITS || tag == ir.NEG && !sym.floating(detail)
+
+// The start of the last operand if the copy may compute it at its use, or -1. Only one instruction
+// is worth more than one use.
+func late(height: Int, before: Int, later: Int, times: Int) -> Int
+uses io:
+    var k = count - 1
+    while k > top && k > count - EXPRESSION && stack.height(k) > height:
+        k -= 1
+    if k < top || stack.height(k) != height || barrier > k:
+        return -1
+    if k != count - 1 && (times > 1 || before & REPEATS != 0):
+        return -1
+    for n in k..<count:
+        if !moves(n, before, later, times):
+            return -1
+    return k
+
+func unused(template: Int, p: Int) -> Bool:
+    return row(template, USES + p) == 0 && row(template, WRITTEN) >> p & 1 == 0
+
+// Take the last arguments back if they can move to their uses.
+func hold(ground: Int, template: Int) -> Int
+uses io:
+    kept = words
+    var at = WAITING
+    var later = 0
+    while kept > 0 && row(template, WRITTEN) >> (kept - 1) & 1 == 0:
+        let p = kept - 1
+        let from = late(ground + p, row(template, BEFORE + p), later, row(template, USES + p))
+        if from < 0:
+            break
+        held_from[p] = at
+        held_count[p] = count - from
+        for k in from..<count:
+            later = later | effect(k)
+            ir.place(at, ir.op(k), ir.arg(k), ir.aux(k))
+            stack.set_height(at, stack.height(k) - ground - p)
+            if lined:
+                ir.trace(at, ir.line(k))
+            if proofs:
+                prove(at, k)
+            at += 1
+        count = from
+        kept = p
+    return kept
+
+func use_held(p: Int, height: Int) -> Int
+uses io:
+    for k in held_from[p]..<(held_from[p] + held_count[p]):
+        let to = put(ir.op(k), ir.arg(k), ir.aux(k), height + stack.height(k))
+        if lined:
+            ir.trace(to, ir.line(k))
+        if proofs:
+            prove(to, k)
+    return count

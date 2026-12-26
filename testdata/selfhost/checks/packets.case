@@ -15,14 +15,12 @@ p main.t4 @/testdata/materialize/surface_window/main.t4
 )
 = packets of a headless window
 . source
-% LEVEL -O0 -O3
-$ {seed} run -I @/. {LEVEL} main.t4
+$ {seed} run -I @/. main.t4
 ^ ^Signed Surface window OK\s*$
-$ tetra run {LEVEL} main.t4
+$ tetra run main.t4
 ^ ^Signed Surface window OK\s*$
-%
 ( imports
-$ tetra build -O3 --target wasm32-web -o window.wasm main.t4
+$ tetra build --target wasm32-web -o window.wasm main.t4
 $ {page} @/testdata/selfhost/web_probe.html "module window.wasm" "imports tetra_surface_web_v1"
 )
 . imports

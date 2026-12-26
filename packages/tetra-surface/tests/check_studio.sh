@@ -263,7 +263,7 @@ if [[ $# -gt 0 ]]; then
     binary="$(realpath -- "$1")"
 else
     binary="$work/studio"
-    "${STUDIO_TETRA_BIN:-$root/tetra}" build -O2 --target linux-x64 --allocator=global \
+    "${STUDIO_TETRA_BIN:-$root/tetra}" build --target linux-x64 --allocator=global \
         -o "$binary" "$source" >"$work/build.log" 2>&1 || {
         cat "$work/build.log" >&2
         exit 1

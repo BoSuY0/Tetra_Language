@@ -1,7 +1,7 @@
 # Two compiled actor programs exchange packets through a relay that checks every frame.
 ( exchange ARGS
-$ tetra build -O3 {ARGS} -o sender @/examples/actors/distributed/sender.tetra
-$ tetra build -O3 {ARGS} -o receiver @/examples/actors/distributed/receiver.tetra
+$ tetra build {ARGS} -o sender @/examples/actors/distributed/sender.tetra
+$ tetra build {ARGS} -o receiver @/examples/actors/distributed/receiver.tetra
 $ {packets} sender receiver
 )
 = packets of programs with one worker

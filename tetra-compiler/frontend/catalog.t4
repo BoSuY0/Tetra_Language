@@ -1842,7 +1842,7 @@ uses io:
     unit = total
     signal_part = signals
     fault_unit = runtime_module("runtime/selfhost/fault_linux_x64", "fault_linux_x64", 8)
-    let trace_pin = "1ecee12910b9d2f0b750be3d7e9391a7f15ad350274599dc120b99cf8ec73c61"
+    let trace_pin = "d2af5af859efeaea1f3795efb37de8a6c8961c963059ff873e6059abbde91346"
     let source = host.verified("runtime/selfhost/fault_linux_x64.tetra", trace_pin)
     manifest.generated(fault_unit)
     register(source)

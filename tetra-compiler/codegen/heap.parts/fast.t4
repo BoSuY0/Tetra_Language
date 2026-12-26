@@ -1,8 +1,8 @@
 // Machine code for the common case of the Linux x64 block heap. Each sequence
 // stands in front of the Tetra routine that it shortens and takes the same stack
 // arguments. It makes every check first. On any doubt it has changed nothing and
-// falls through to the routine. Builds with -O0 or with telemetry have only the
-// routines, so both forms of one program can be compared.
+// falls through to the routine. Builds with -g or with telemetry have only the
+// routines.
 module codegen.heap
 
 import runtime.host as host
@@ -779,7 +779,7 @@ func wipe() -> Int:
 
 // Builds with a count of every heap event and plain builds use the Tetra code alone.
 func shortened() -> Bool:
-    return plan.process_heap() && !host.large_model() && host.optimize() && plan.flush() == 0 &&
+    return plan.process_heap() && !host.large_model() && plan.flush() == 0 &&
         !host.checking_heap()
 
 // Routines that need no lock before the call. A miss takes it.

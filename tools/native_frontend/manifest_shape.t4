@@ -124,8 +124,7 @@ func target_option(json: borrow wire.Buffer, key: wire.View, i: Int) -> Bool:
     let kind = tree.kind(i)
     if files.equal(key, "evidence_artifacts") || files.equal(key, "syscall_arg_registers"):
         return kind == 110 || strings(i)
-    if files.equal(key, "collect_imports") || files.equal(key, "supports_debug_info") ||
-       files.equal(key, "supports_release_optimize"):
+    if files.equal(key, "collect_imports") || files.equal(key, "supports_debug_info"):
         return kind == 110 || kind == 116 || kind == 102
     if files.equal(key, "atomic_width_bits"):
         if kind != 91 && kind != 110:

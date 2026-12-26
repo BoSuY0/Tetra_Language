@@ -91,22 +91,18 @@ $ /usr/bin/bash port.sh
 )
 = an exchange inside of one process
 . exchange
-% LEVEL -O0 -O3
-$ tetra build {LEVEL} exchange.t4 -o exchange
+$ tetra build exchange.t4 -o exchange
 $ exchange
 ^ ^$
 _ ^$
-%
 = a program for the 32-bit processor
 . exchange
 : supported.sh
 + # A kernel without 32-bit programs cannot run it.
 + [ -e /proc/sys/abi/vsyscall32 ] || exit 0
 + ./exchange
-% LEVEL -O0 -O3
-$ tetra build {LEVEL} --target linux-x86 exchange.t4 -o exchange
+$ tetra build --target linux-x86 exchange.t4 -o exchange
 b exchange 0 7f454c4601
 $ /usr/bin/bash supported.sh
 ^ ^$
 _ ^$
-%

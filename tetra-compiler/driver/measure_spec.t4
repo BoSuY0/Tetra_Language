@@ -80,10 +80,14 @@ uses io:
     if doc.members(d, i) != 11 || !doc.boolean(d, i, "release_mode"):
         host.fail("expected a release measurement workload")
     let w = Work(pair: doc.required(d, i, "pair_id"), index: data.integer(d, i, "run_index"),
-        id: doc.required(d, i, "workload_id"), phase: doc.required(d, i, "phase"),
-        variant: doc.required(d, i, "variant"), dataset: doc.required(d, i, "dataset_sha256"),
-        font: doc.required(d, i, "font_sha256"), trace: doc.required(d, i, "action_trace_sha256"),
-        width: data.integer(d, i, "width"), height: data.integer(d, i, "height"))
+        id: doc.required(d, i, "workload_id"),
+        phase: doc.required(d, i, "phase"),
+        variant: doc.required(d, i, "variant"),
+        dataset: doc.required(d, i, "dataset_sha256"),
+        font: doc.required(d, i, "font_sha256"),
+        trace: doc.required(d, i, "action_trace_sha256"),
+        width: data.integer(d, i, "width"),
+        height: data.integer(d, i, "height"))
     validate(w)
     return w
 
@@ -108,14 +112,14 @@ uses io:
     flags.reset()
     flags.declare("executable: package: build-manifest: action-trace: out:")
     flags.declare("warmup-duration: max-duration: interval: stop-after-duration")
-    flags.declare("pair-id: run-index: workload-id: phase: variant: release")
+    flags.declare("pair-id: run-index: workload-id: phase: variant:")
     flags.declare("dataset-sha256: font-sha256: width: height:")
     if flags.scan(first) != 0:
         return 2
     if !flags.has("executable") || !flags.has("package") || !flags.has("build-manifest") ||
-       !flags.has("action-trace") || !flags.has("out") || !flags.has("release") ||
-       !flags.has("width") || !flags.has("height") || !flags.has("run-index"):
-        return output.invalid("surface measure requires release artifacts and workload identity")
+       !flags.has("action-trace") || !flags.has("out") || !flags.has("width") ||
+       !flags.has("height") || !flags.has("run-index"):
+        return output.invalid("surface measure requires artifacts and a workload identity")
     if paths.kind(flags.path("out")) != 0:
         return host.fail("expected a new performance output")
     return 0
@@ -123,9 +127,12 @@ uses io:
 pub func workload(hash: Int) -> Work
 uses io:
     return Work(pair: flags.value("pair-id"), index: host.positive(flags.position("run-index")),
-        id: flags.value("workload-id"), phase: flags.value("phase"),
+        id: flags.value("workload-id"),
+        phase: flags.value("phase"),
         variant: flags.value("variant"),
-        dataset: flags.value("dataset-sha256"), font: flags.value("font-sha256"), trace: hash,
+        dataset: flags.value("dataset-sha256"),
+        font: flags.value("font-sha256"),
+        trace: hash,
         width: host.positive(flags.position("width")),
         height: host.positive(flags.position("height")))
 

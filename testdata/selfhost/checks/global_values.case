@@ -1,19 +1,11 @@
 # The storage of a global ends when the global gets another value. A program that still names
 # the old value has a copy of it, or the compiler refuses it.
 ( run
-$ tetra run -O0 main.t4
-"
-$ tetra run -O2 main.t4
-"
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 "
 )
 ( gives STATUS
-$ tetra run -O0 main.t4
-? {STATUS}
-$ tetra run -O2 main.t4
-? {STATUS}
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 ? {STATUS}
 )
 ( refuse TEXT

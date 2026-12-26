@@ -9,12 +9,12 @@ out=.cache/tetra-studio
 case "${1:-}" in
     linux)
         mkdir -p "$out"
-        ./tetra build -O2 --target linux-x64 --allocator=global -o "$out/tetra-studio" "$app"
+        ./tetra build --target linux-x64 --allocator=global -o "$out/tetra-studio" "$app"
         exec "$out/tetra-studio"
         ;;
     web)
         mkdir -p "$out/web"
-        ./tetra build -O2 --target wasm32-web -o "$out/web/tetra-studio.wasm" "$app"
+        ./tetra build --target wasm32-web -o "$out/web/tetra-studio.wasm" "$app"
         port="${TETRA_STUDIO_PORT:-8080}"
         manifest="$out/web/tetra-studio.wasm-web-generation.json"
         page="$(python3 -c 'import json, sys; print(json.load(sys.stdin)["surface_page"]["file"])' \

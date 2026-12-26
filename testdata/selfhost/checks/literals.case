@@ -18,10 +18,9 @@ $ {page} @/testdata/selfhost/web_probe.html "module {FILE}" "call _start"
 +         return 2
 +     return	0
 $ {seed} check -I @/. main.t4
-$ {seed} run -I @/. -O0 main.t4
+$ {seed} run -I @/. main.t4
 $ tetra check main.t4
-$ tetra run -O0 main.t4
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 = refused mixtures of widths
 : main.t4
 + func main() -> Int:
@@ -144,11 +143,9 @@ $ tetra check main.t4
 + func main() -> Int:
 +     return take(4294967295, 18446744073709551615, -9223372036854775808, 0.5f32)
 ( run
-$ {seed} run -I @/. -O0 main.t4
-$ {seed} run -I @/. -O3 main.t4
-$ tetra run -O0 main.t4
-$ tetra run -O3 main.t4
-$ tetra build --target=wasm32-wasi -O3 -o main.t4.wasm main.t4
+$ {seed} run -I @/. main.t4
+$ tetra run main.t4
+$ tetra build --target=wasm32-wasi -o main.t4.wasm main.t4
 )
 . run
 . wasi main.t4.wasm
@@ -477,12 +474,12 @@ _ {TEXT}
 +       x = 2
 +     return x - 2
 ( run2
-$ {seed} run -I @/. -O0 main.t4
-$ tetra run -O0 main.t4
+$ {seed} run -I @/. main.t4
+$ tetra run main.t4
 $ tetra fmt --write main.t4
 $ tetra fmt --check main.t4
-$ {seed} run -I @/. -O0 main.t4
-$ tetra run -O0 main.t4
+$ {seed} run -I @/. main.t4
+$ tetra run main.t4
 )
 . run2
 : main.t4
@@ -512,11 +509,9 @@ $ tetra run -O0 main.t4
 +     return plus(middle[0] as i32) - 42
 + }
 $ {seed} check -I @/. main.t4
-$ {seed} run -I @/. -O0 main.t4
-$ {seed} run -I @/. -O3 main.t4
+$ {seed} run -I @/. main.t4
 $ tetra check main.t4
-$ tetra run -O0 main.t4
-$ tetra run -O3 main.t4
+$ tetra run main.t4
 : main.t4
 + func score(input: Int?) -> Int:
 +     if let none = input:
@@ -525,10 +520,8 @@ $ tetra run -O3 main.t4
 + func main() -> Int:
 + 	// A comment does not open a block.
 +     let present: Int? = 3; return score(none) + score(present) - 8
-$ {seed} run -I @/. -O0 main.t4
-$ {seed} run -I @/. -O3 main.t4
-$ tetra run -O0 main.t4
-$ tetra run -O3 main.t4
+$ {seed} run -I @/. main.t4
+$ tetra run main.t4
 : main.t4
 + struct Point { x: Int; y: Int; }
 + fun sum(p: Point) -> Int { return p.x + p.y; }
@@ -538,10 +531,8 @@ $ tetra run -O3 main.t4
 +     let p = Point(x: result, y: 32);
 +     if (sum(p) == 42) {return 0;} else {return 1;}
 + }
-$ {seed} run -I @/. -O0 main.t4
-$ {seed} run -I @/. -O3 main.t4
-$ tetra run -O0 main.t4
-$ tetra run -O3 main.t4
+$ {seed} run -I @/. main.t4
+$ tetra run main.t4
 = index assignment and receive effects
 ( base
 : main.t4
@@ -557,8 +548,8 @@ $ tetra run -O3 main.t4
 . refuse compound index assignment target with side effects
 . base
 ~ main.t4|next()] +=|0] +=
-$ {seed} run -I @/. -O3 main.t4
-$ tetra run -O3 main.t4
+$ {seed} run -I @/. main.t4
+$ tetra run main.t4
 : main.t4
 + func main() -> Int
 + uses actors:

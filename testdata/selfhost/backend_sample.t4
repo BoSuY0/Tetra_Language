@@ -52,7 +52,6 @@ uses io:
     t.arg(cmd, "-l")
     t.arg(cmd, "crypto")
     t.arg(cmd, "--actor-workers=1")
-    t.arg(cmd, "-O2")
     t.arg(cmd, "-o")
     return t.path(cmd, output)
 

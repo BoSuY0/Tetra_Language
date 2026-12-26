@@ -281,7 +281,6 @@ uses io, link:
     for i in 0..<2:
         var cmd = t.command(t.cc())
         t.arg(cmd, "build")
-        t.arg(cmd, "--release")
         t.arg(cmd, "--target=linux-x64")
         t.arg(cmd, "--build-manifest")
         t.arg(cmd, "app.build.json")

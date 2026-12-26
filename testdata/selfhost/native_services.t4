@@ -79,7 +79,7 @@ uses alloc, io, link, mem:
     client_side = tls.client_context("ca.pem\x00")
     return t.require(server_side.status == 0 && client_side.status == 0, "cannot load certificate")
 
-func compile(name: borrow String, optimized: Bool) -> Int
+func compile(name: borrow String) -> Int
 uses io, link:
     let exe = t.path_in(name)
     let mark = bin.pos()
@@ -89,8 +89,6 @@ uses io, link:
     let source = paths.join(t.repo(), s.capture(mark))
     var cmd = t.command(t.cc())
     words(cmd, "build --target linux-x64 -l ssl -l crypto")
-    if optimized:
-        t.arg(cmd, "-O3")
     t.arg(cmd, "-o")
     t.path(cmd, exe)
     t.path(cmd, source)
@@ -316,11 +314,11 @@ uses alloc, io, link, mem:
     log_err = w.allocate(262144)
     data = w.allocate(65536)
     credentials()
-    let socket = compile("tls_socket", false)
-    let session = compile("http_session", true)
-    let modules = compile("module_contracts", true)
-    let server = compile("https_json_server", true)
-    let client = compile("https_json_client", true)
+    let socket = compile("tls_socket")
+    let session = compile("http_session")
+    let modules = compile("module_contracts")
+    let server = compile("https_json_server")
+    let client = compile("https_json_client")
     client_case(socket, "client")
     client_case(socket, "mismatch")
     client_case(socket, "untrusted")
