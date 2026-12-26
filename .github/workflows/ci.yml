@@ -164,7 +164,7 @@ jobs:
         run: |
           bash scripts/dev/bootstrap.sh
           bash scripts/dev/verify run group:source group:quick group:core group:native-ci \
-            --keep-going --fresh --jobs=4 --budget=9000s
+            group:x86 --keep-going --fresh --jobs=4 --budget=9000s
   container-build-linux:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04

@@ -7,7 +7,7 @@ sudo apt-get update
 sudo apt-get install -y --no-install-recommends weston xvfb xauth ripgrep libvulkan-dev \
   mesa-vulkan-drivers libxkbcommon-x11-0 libx11-xcb1 libxi6 libxrandr2 libxcursor1 \
   libwayland-cursor0 spirv-tools bubblewrap llvm lld clang binutils openssl openssh-client \
-  curl jq git gzip
+  curl jq git gzip gcc-multilib
 # Ubuntu brings the linker for macOS only under a name with the version.
 command -v ld64.lld >/dev/null || sudo ln -s "$(ls /usr/lib/llvm-*/bin/ld64.lld | tail -n 1)" \
   /usr/bin/ld64.lld

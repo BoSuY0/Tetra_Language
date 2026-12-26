@@ -159,24 +159,30 @@ uses io:
         return -1
     return fd
 
-// On Linux x64 send just two descriptors in one SCM_RIGHTS record. After
+// On Linux send just two descriptors in one SCM_RIGHTS record. After
 // admission, diagnostics and receipts go to the invoking client's streams.
 // Neither executable images nor source paths are opened by the listener.
-var message: [12]u64
+// The message, the place of its one byte and the record with four words of 32 bits. The length
+// of the name and the flags have 32 bits; on x64 the kernel leaves the other half alone.
+var message: [14]usize
+// SOL_SOCKET, SCM_RIGHTS and the two descriptors.
+const RIGHTS: [4]u32 = [1, 1, 1, 2]
 var marker: [1]u8
 
 func streams(fd: Int, offer: Bool) -> Bool
 uses io:
     unsafe:
-        let p = message.ptr as *mut u64
-        message[2] = p.offset(7isize) as u64
-        message[3] = 1u64
-        message[4] = p.offset(9isize) as u64
-        message[7] = marker.ptr as u64
-        message[8] = 1u64
-        message[9] = 24u64
-        message[10] = 4294967297u64
-        message[11] = 8589934593u64
+        let size = sizeof(usize) + 16usize
+        let p = message.ptr as *mut usize
+        let record = p.offset(10isize) as *mut u32
+        message[2] = p.offset(7isize) as usize
+        message[3] = 1usize
+        message[4] = p.offset(9isize) as usize
+        message[7] = marker.ptr as usize
+        message[8] = 1usize
+        message[9] = size
+        for i in 0..<4:
+            record.offset(i as isize).write(RIGHTS[i])
         // The client can send both descriptors while the worker starts.
         // Do not poll a second time when the message is already queued.
         // Neither interruptions nor backpressure renew the admission limit.
@@ -185,8 +191,8 @@ uses io:
             let now = poll.now_ms(work)
             if now < 0i64 || now >= until:
                 return false
-            message[5] = 24u64
-            message[6] = 0u64
+            message[5] = size
+            message[6] = 0usize
             var events = poll.READ
             if offer:
                 events = poll.WRITE
@@ -198,11 +204,11 @@ uses io:
             break
         if offer:
             return n == 1i64
-        if n != 1i64 || message[5] != 24u64 || message[6] & 8u64 != 0u64 ||
-           message[9] != 24u64 || message[10] != 4294967297u64:
+        if n != 1i64 || message[5] != size || message[6] & 8usize != 0usize ||
+           message[9] != size || record.read() != 1u32 || record.offset(1isize).read() != 1u32:
             return false
-        let stdout = message[11] & 4294967295u64
-        let stderr = message[11] >> 32
+        let stdout = record.offset(2isize).read() as u64
+        let stderr = record.offset(3isize).read() as u64
         if stdout < 3u64 || stderr < 3u64 ||
            linux.syscall2(33u64, stdout, 1u64) != 1i64 ||
            linux.syscall2(33u64, stderr, 2u64) != 2i64:

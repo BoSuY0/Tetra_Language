@@ -4,6 +4,7 @@ module codegen.library
 
 import codegen.abi as abi
 import codegen.addressing as addressing
+import codegen.i386_abi as ia32
 import codegen.owner as owner
 import codegen.storage as storage
 import codegen.sysv as sysv
@@ -22,6 +23,7 @@ import base.output as bin
 import check.product as product
 import link.dynamic as dynamic
 import link.elf as executable
+import link.linux32 as elf32_image
 import link.pe as pe
 import link.macho as darwin
 import link.reloc as rel
@@ -57,7 +59,11 @@ uses io:
 func entry_point() -> Int
 uses io:
     let start = bin.align(16)
-    if host.start_symbol():
+    if host.i386() && host.start_symbol():
+        ia32.begin(sym.entry())
+    else if host.i386():
+        ia32.entry(sym.entry())
+    else if host.start_symbol():
         abi.initialize()
         telemetry.start()
         abi.call(sym.entry())
@@ -85,7 +91,10 @@ uses io:
     var size = memory
     if size > 0 || constants.initializer_id() != 0:
         size = size + 7 & -8
-        initialize(size)
+        if host.i386():
+            ia32.initialize(size)
+        else:
+            initialize(size)
         size += 8
     if host.system_link() && !host.sharedlib() && !host.kernel():
         entry_point()
@@ -106,6 +115,8 @@ uses io:
                 win.thunk(id)
                 if host.sharedlib():
                     pe.expose(id, start)
+            else if host.i386():
+                ia32.entry(id)
             else:
                 sysv.thunk(id)
             rel.expose(id, start, bin.pos())
@@ -129,6 +140,8 @@ uses io:
             return pe.save(memory)
         if host.macos():
             return darwin.save(memory)
+        if host.i386():
+            return elf32_image.save()
         return executable.save()
     if host.windows():
         coff.emit(memory)

@@ -12,7 +12,7 @@ import lib.sys.linux as linux
 pub typealias Entry = extern "C" fn(ptr) -> ptr
 
 pub struct Thread:
-    id: u64
+    id: usize
     live: Bool
     pub status: Int
 
@@ -21,10 +21,10 @@ pub struct Joined:
     pub status: Int
 
 extern "C":
-    func pthread_create(thread: *mut u64, attributes: ptr, entry: Entry, context: ptr) -> c_int
+    func pthread_create(thread: *mut usize, attributes: ptr, entry: Entry, context: ptr) -> c_int
 
 extern "C":
-    func pthread_join(thread: u64, value: *mut ptr) -> c_int
+    func pthread_join(thread: usize, value: *mut ptr) -> c_int
 
 // Keep the context and all shared storage live through join. Entry uses the C ABI.
 pub func spawn(entry: Entry, context: ptr) -> Thread
@@ -33,13 +33,13 @@ uses io, link:
     defer:
         wire.close(scratch)
     if scratch.status != 0:
-        return Thread(id: 0u64, live: false, status: scratch.status)
+        return Thread(id: 0usize, live: false, status: scratch.status)
     let default_attributes: ptr = 0
     unsafe:
-        let handle = wire.write_ptr(scratch, 0, 8) as *mut u64
+        let handle = wire.write_ptr(scratch, 0, 8) as *mut usize
         let status: Int = pthread_create(handle, default_attributes, entry, context)
         if status != 0:
-            return Thread(id: 0u64, live: false, status: -status)
+            return Thread(id: 0usize, live: false, status: -status)
         return Thread(id: handle.read(), live: true, status: 0)
 
 // On success, this consumes the thread handle. A failed join leaves it live.

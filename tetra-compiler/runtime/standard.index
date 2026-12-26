@@ -417,7 +417,7 @@ lib.core.sync.primitives
 4c94a22403a216bdf023a7ae143cd329436ddf3629ca944b58c8d137e55baf30
 lib.core.sync.thread
 +lib/core/sync/thread.tetra
-435f5584ad97f0ac03240a3deb910e3f41c1c23f362d90bb046c0173ec3c3e35
+0f865289e29cb5d163d1276cc52bff615588ab95dba5cd74d1ac031229e17ebf
 lib.core.testing
 +lib/core/base/testing.tetra
 0a7187d8c505814db730df3970c06acef04bd1d40fcd8bd5170fc0aebd4939ad
@@ -436,7 +436,7 @@ lib.core.time.calendar
 793c9451a5538199a2b52bf37f57642f061f88578efab0386cd6d35094af22f2
 lib.core.tls
 +lib/core/tls.tetra
-6f1b93135833d3610ae6144c76702fd9bf58865fde0657aaed479fa44c7e6331
+85225e83cc098f3e631fcc37d101a7bae7086a38bc4559d8168d1e5202d7c283
 +lib/core/tls.parts/alpn.tetra
 fccbd85a87b6c4bc51e76317eddf3358ec0af5c31a4f5708def1af2aceae60f2
 lib.core.widgets
@@ -503,7 +503,7 @@ lib.sys.wasi
 3b1a6177b47c2297ff9e99c2b8e159c619c161d6c546a9dd04f7ada7c1a772aa
 lib.sys.windows
 +lib/sys/windows.t4
-ec2634db86458c01d25c21b4524b4fde5a628bd5571af27d7d6f63280ac14646
+960f8131e251205e3a768b111285119fa3c727adfe5a17458ab7749475e4f194
 lib.tdlib.json
 +packages/tetra-ui/lib/tdlib/json.t4
 73a9abeef758de45b0293c45330aae54106cca4361b4289ba0c6b98f62a41c85

@@ -177,7 +177,7 @@ and private temporary directories, never a display.
 | `inputs` | the only files that the test may see; the default is the whole copy |
 | `place SOURCE [TARGET]` | copy a file into the private directory and run there |
 | `private [DIRECTORY]` | run in the private directory |
-| `needs` | programs or files without which the test is `not run` |
+| `needs` | programs or files without which the test is `not run`; `TARGET=FILE` is only for the test of this target |
 | `uses` | a named resource that one test at a time may hold |
 | `exclusive` | no other test runs at the same time on this machine; measure your own process instead if you can |
 | `tier`, `optional VARIABLE` | run only on request, or if the variable is 1 |
@@ -186,6 +186,7 @@ and private temporary directories, never a display.
 | `live` | run in the checkout itself; never a proof |
 | `bare` | a command that needs no compiler |
 | `parts N` | run as N tests at the same time, see below |
+| `target TARGET GROUP...` | run a book once more for another target, see below |
 | `untraced`, `always`, `keep` | do not record reads, never skip, keep the private directory |
 | `covers` | files that belong to the test although nothing imports them |
 | `link WORDS` | libraries of the programs that the row names, except the reader of a book |
@@ -195,6 +196,13 @@ and private temporary directories, never a display.
 time and have their own proofs. `NAME` still selects all of them. A book gets `part=I/N` by itself
 and runs every N-th case. Another program takes its share from the arguments `{part}` and `{parts}`
 and must check that all parts together cover everything exactly once.
+
+`target linux-x86 x86 quick` makes a second test `NAME@linux-x86` of a book, in these groups. The
+reader then adds the target to every `tetra` command that names none, so the same cases build and
+run 32-bit programs. A case that only fits one target says so in the line below its name, for
+example `* linux-x64 the statements name 64-bit registers`. `{target}` and `{width}` (`-m32` or
+`-m64`, for a C compiler) stand for the present target in the commands of a book. Prefer a neutral
+case to a case for one target. A new book gets the field unless its subject exists only on x64.
 
 `{tetra}`, `{seed}`, `{work}`, `{disk}`, `{checkout}`, `{home}`, `{name}` and `{program:FILE.t4}`
 stand for the compiler under test, stage 1 of its build, the private directory, the checkout, the

@@ -1,0 +1,102 @@
+// Records at the C boundary of i386. The caller puts every record into the memory of the call,
+// also the result, whose address is a hidden first argument that the callee removes.
+module codegen.i386_abi
+
+import codegen.i386_memory as memory
+import check.layout as layout
+
+// Where a check of a value from C stops the program.
+var invalid: Int
+
+pub func trap(at: Int) -> Int:
+    invalid = at
+    return at
+
+// The bytes of an argument in the memory of a call.
+func argument_bytes(ty: Int) -> Int
+uses io:
+    if sym.record(ty):
+        return layout.size(ty) + 3 & -4
+    if wide(ty):
+        return 8
+    return 4
+
+func shape(id: Int, ty: Int) -> Int
+uses io:
+    if sym.record(ty):
+        let record = ty - 32
+        if sym.margin(record) == 0 || sym.size(record) == 0 || sym.vector(ty):
+            return lex.error(sym.token(record), "expected a nonempty repr(C) record")
+        for i in 0..<sym.size(record):
+            shape(id, sym.argtype(record, i))
+        return ty
+    let closure = sym.callable(ty) && sym.kind(ty - 65568) != sym.C_CALLBACK
+    if sym.slice(ty) || ty == 3 || closure && !sym.pointer(ty):
+        return lex.error(sym.token(id), "expected a scalar, pointer or repr(C) value")
+    return ty
+
+// Copy a field between its place behind EBX, as C knows it, and its slot behind ECX.
+func field(ty: Int, place: Int, slot: Int, read: Bool) -> Int
+uses io:
+    let width = layout.size(ty)
+    if read:
+        bin.pair(0x8d, 0xbb)
+        bin.word(place)
+        if ty == sym.CHAR:
+            memory.read(6, width)
+        else:
+            memory.read(ty, width)
+        if ty == 2:
+            bin.triple(0x83, 0x3c, 0x24)
+            bin.byte0(2)
+            ops.guard(0x83, invalid)
+        bin.pair(0x8f, 0x81)
+        bin.word(slot)
+        bin.pair(0x8f, 0x81)
+        return bin.word(slot + 4)
+    bin.pair(0x8b, 0x81)
+    bin.word(slot)
+    if width == 8:
+        bin.pair(0x8b, 0x91)
+        bin.word(slot + 4)
+    bin.pair(0x8d, 0xbb)
+    bin.word(place)
+    return memory.write(width)
+
+// The bytes of a union, and zeros in the rest of its slots.
+func bytes(id: Int, place: Int, slot: Int, read: Bool) -> Int
+uses io:
+    bin.byte0(0x51)
+    if read:
+        bin.pair(0x8d, 0xb9)
+        bin.word(slot)
+        ops.move(1, sym.returned(id + 32) * 2)
+        bin.pair(0x31, 0xc0)
+        bin.pair(0xf3, 0xab)
+        bin.triple(0x8b, 0xc, 0x24)
+    bin.pair(0x8d, 0xb1)
+    bin.word(slot)
+    bin.pair(0x8d, 0xbb)
+    bin.word(place)
+    if read:
+        bin.pair(0x87, 0xf7)
+    ops.move(1, sym.value(id))
+    bin.pair(0xf3, 0xa4)
+    return bin.byte0(0x59)
+
+// Copy a record. ESI stays, but not the other registers.
+func transfer(id: Int, place: Int, slot: Int, read: Bool) -> Int
+uses io:
+    if sym.overlay(id):
+        bin.byte0(0x56)
+        bytes(id, place, slot, read)
+        return bin.byte0(0x5e)
+    for i in 0..<sym.size(id):
+        let ty = sym.plain(sym.argtype(id, i))
+        let at = place + layout.nested(id, i, true)
+        let to = slot + sym.offset(id, i) * 8
+        if sym.record(ty):
+            transfer(ty - 32, at, to, read)
+        else:
+            field(ty, at, to, read)
+    return bin.pos()

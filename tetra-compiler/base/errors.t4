@@ -78,17 +78,17 @@ pub func attempt(line: wire.View) -> Int:
     return line.len
 
 // The words that begin at each zero-terminated text, as a table that ends with a zero.
-func table(slots: *mut u64, used: Int, texts: *const u8, size: Int, limit: Int) -> Int:
+func table(slots: *mut usize, used: Int, texts: *const u8, size: Int, limit: Int) -> Int:
     var n = used
     var i = 0
     unsafe:
         while i < size && n < limit:
-            slots.offset(n as isize).write(texts.offset(i as isize) as u64)
+            slots.offset(n as isize).write(texts.offset(i as isize) as usize)
             n += 1
             while i < size && texts.offset(i as isize).read() != 0u8:
                 i += 1
             i += 1
-        slots.offset(n as isize).write(0u64)
+        slots.offset(n as isize).write(0usize)
     return n
 
 // Nothing happens without another attempt. Otherwise this does not return.
@@ -104,8 +104,8 @@ uses io:
         let block = linux.mmap(0usize, space + 65536usize, 3u64, 34u64, -1i64, 0u64)
         if block > 0i64:
             let texts = block as usize as *mut u8
-            let argv = (block as usize + space) as *mut u64
-            argv.write(name.ptr as *const u8 as u64)
+            let argv = (block as usize + space) as *mut usize
+            argv.write(name.ptr as *const u8 as usize)
             // The first argument is the name of this attempt.
             let line = retry[0] as *const u8
             var skip = 0

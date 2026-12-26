@@ -134,7 +134,7 @@ uses io:
         return 2
     if flags.size() != 0:
         return output.invalid("smoke does not accept positional arguments")
-    let value = str.text(flags.option("target", "linux-x64"))
+    let value = str.text(flags.option("target", targets.name(targets.HERE)))
     target = targets.parse(value)
     if target == 0:
         return errors.unsupported_target(value)

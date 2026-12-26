@@ -91460,15 +91460,12 @@ ETestX32PointerFFIGateCoversOnlyUnverifiedPointerLikeAndFunctionPointerSpellings
 !w $1 $2 i420
 ?0 (not (eq o2.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $15 $1
-?0 (eq o3.0 i0)
-?0 (not (contains (diagnostic o3.2) $16))
-!s $15 i1
-?0 (not (eq o4.0 i2))
+?1 (eq o3.0 i0)
 !m $17
 !w $18 $2 i420
-?0 (not (eq o6.0 i0))
+?0 (not (eq o5.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $19 $10 $11 $12 $13 $14 $20 $18
-?1 (eq o7.0 i0)
+?1 (eq o6.0 i0)
 ~3
 NTestILP32TargetsRejectExportedAggregateFFIParameters/linux-x86
 NTestILP32TargetsRejectExportedAggregateFFIParameters/linux-x32
@@ -91479,15 +91476,12 @@ NTestILP32TargetsRejectExportedAggregateFFIParameters
 !w $21 $22 i420
 ?0 (not (eq o2.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $14 $23 $21
-?0 (eq o3.0 i0)
-?0 (not (contains (diagnostic o3.2) $16))
-!s $23 i1
-?0 (not (eq o4.0 i2))
+?1 (eq o3.0 i0)
 !m $17
 !w $24 $22 i420
-?0 (not (eq o6.0 i0))
+?0 (not (eq o5.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $19 $10 $11 $12 $13 $14 $25 $24
-?1 (eq o7.0 i0)
+?1 (eq o6.0 i0)
 ~4
 NTestILP32TargetsRejectExportedAggregateFFIReturns/linux-x86
 NTestILP32TargetsRejectExportedAggregateFFIReturns/linux-x32

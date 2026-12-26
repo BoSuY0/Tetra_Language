@@ -17,7 +17,8 @@ pub const DIRECT: Int = 10
 
 pub func require_adapter(t: Int, owners: Bool) -> Int
 uses io:
-    if !host.object() || targets.has(targets.OWNED_HEAP) || host.ilp32() && !owners:
+    if !host.object() || targets.has(targets.OWNED_HEAP) && !host.ilp32() ||
+       host.ilp32() && !owners:
         return 0
     let start = bin.pos()
     bin.byte0(34)

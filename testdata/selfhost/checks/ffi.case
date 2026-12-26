@@ -57,7 +57,7 @@ _ {REASON}
 + func main() -> Int uses mmio:
 +     unsafe:
 +         return core.volatile_read<u64>(0usize as *const u64) as Int
-$ tetra build --target=linux-x86 access.t4 -o wide
+$ tetra build --target=i386-freestanding access.t4 -o wide
 ? any
 ! 64-bit
 ( compile OUT EMIT TARGET ARGS
@@ -68,23 +68,32 @@ $ tetra build --target {TARGET} --emit={EMIT} {ARGS} -o {OUT}
 $ /usr/bin/cc {ARGS}
 )
 = programs with and without a fixed address, also with system libraries
-( linked TYPE ARGS
-. compile app exe linux-x64 {ARGS} @/examples/cli/ffi/c_boundary.tetra
-b app 16 {TYPE}00
+( linked ARGS
+. compile app exe {target} {ARGS} @/examples/cli/ffi/c_boundary.tetra
 $ app
-. compile dynamic exe linux-x64 {ARGS} -lm -lc -lsqlite3 \
+. compile dynamic exe {target} {ARGS} -lm -lc -lsqlite3 \
   @/examples/cli/ffi/system_libraries.tetra
-b dynamic 16 {TYPE}00
 $ dynamic
 )
 # The program reads this file.
 p examples/cli/ffi/io_sample.txt @/examples/cli/ffi/io_sample.txt
-. linked 03 --debug=false
-. linked 02 --no-pie
-. linked 03 --checking-registers
+. linked --debug=false
+. linked --no-pie
+. linked --checking-registers
 # C code only borrows an address.
-. compile lent exe linux-x64 @/testdata/selfhost/lent_bytes.t4
+. compile lent exe {target} @/testdata/selfhost/lent_bytes.t4
 $ lent
+= only --no-pie gives a program a fixed address
+* linux-x64 a program for i386 always has one: its code would be larger without
+( placed TYPE ARGS
+. compile app exe {target} {ARGS} @/examples/cli/ffi/c_boundary.tetra
+b app 16 {TYPE}00
+. compile dynamic exe {target} {ARGS} -lm -lc -lsqlite3 \
+  @/examples/cli/ffi/system_libraries.tetra
+b dynamic 16 {TYPE}00
+)
+. placed 03 --debug=false
+. placed 02 --no-pie
 = two functions that give C the same entry, which stands in the first one behind a shorter jump
 : entries.t4
 + func more(a: i32) -> i32:
@@ -111,14 +120,14 @@ $ lent
 + func main() -> Int
 + uses link:
 +     return first(3) * 100 + second(3) - 3169
-. compile entries exe linux-x64 entries.t4
+. compile entries exe {target} entries.t4
 $ entries
 = objects and libraries with C clients
 ( client EMIT EXT SOURCE CLIENT FLAG
-. compile first.{EXT} {EMIT} linux-x64 {FLAG} @/{SOURCE}
-. compile second.{EXT} {EMIT} linux-x64 {FLAG} @/{SOURCE}
+. compile first.{EXT} {EMIT} {target} {FLAG} @/{SOURCE}
+. compile second.{EXT} {EMIT} {target} {FLAG} @/{SOURCE}
 m first.{EXT} second.{EXT}
-. cc -O2 -Wl,-z,noexecstack -o client @/{CLIENT} {dir}/first.{EXT}
+. cc {width} -O2 -Wl,-z,noexecstack -o client @/{CLIENT} {dir}/first.{EXT}
 $ client
 )
 ( clients EMIT EXT FLAG
@@ -134,16 +143,90 @@ $ client
 . clients obj o --no-incremental
 $ /usr/bin/readelf -rWsS first.o
 > .note.GNU-stack
-> .rela.text
-> R_X86_64_PC32
+^ \.rela?\.text
+^ R_(X86_64|386)_PC32
 > tetra_rotate_pair
+= the clock of a library and of a program that a linker makes
+: naps.tetra
++ extern "C":
++     func getpid() -> i32
++
++ @export("stamp")
++ func stamp() -> Int
++ uses runtime:
++     return core.time_now_ms()
++
++ @export("nap")
++ func nap(delay: Int) -> Int
++ uses runtime:
++     let start = core.time_now_ms()
++     core.sleep_ms(delay)
++     return core.time_now_ms() - start
++
++ func main() -> Int
++ uses link, runtime:
++     unsafe:
++         if getpid() <= 0i32:
++             return 1
++     if stamp() > 1000:
++         return 2
++     if nap(60) < 60:
++         return 3
++     return 0
+: naps.c
++ #include <time.h>
++ int stamp(void);
++ int nap(int);
++ int main(void) {
++     struct timespec a, b;
++     clock_gettime(CLOCK_MONOTONIC, &a);
++     int first = stamp(), slept = nap(60);
++     clock_gettime(CLOCK_MONOTONIC, &b);
++     long real = (b.tv_sec - a.tv_sec) * 1000L + (b.tv_nsec - a.tv_nsec) / 1000000;
++     if (first < 0 || first > 1000) return 1;
++     if (slept < 60 || slept > 5000) return 2;
++     return real < 60 || real + 2 < slept ? 3 : 0;
++ }
+% KIND staticlib sharedlib
+. compile libnaps.{KIND} {KIND} {target} naps.tetra
+. cc {width} -Wl,-z,noexecstack -o naps naps.c {dir}/libnaps.{KIND}
+$ naps
+%
+. compile alone exe {target} --linker=ld -lc naps.tetra
+$ alone
+# A Tetra object has a clock of its own.
+: stamps.t4
++ module stamps
++
++ pub func stamp() -> Int
++ uses runtime:
++     return core.time_now_ms()
+: client.t4
++ module main
++
++ import stamps as stamps
++
++ func main() -> Int
++ uses runtime:
++     if stamps.stamp() > 1000:
++         return 1
++     core.sleep_ms(60)
++     let slept = stamps.stamp()
++     if slept < 50 || slept > 5000:
++         return 2
++     return 0
+$ tetra interface -o client/stamps.t4i stamps.t4
+p client/main.t4 client.t4
+. compile stamps.tobj tobj {target} stamps.t4
+. compile client/app exe {target} --link-object stamps.tobj client/main.t4
+$ client/app
 # Linker inputs on the command line use the platform tool that is named. Loads, stores and
 # addresses of external scalars agree with C.
 = linkers, archives and scripts of the platform
-. cc -O2 -fPIC -c @/testdata/ffi/system_link.c -o "{dir}/probe with spaces.o"
+. cc {width} -O2 -fPIC -c @/testdata/ffi/system_link.c -o "{dir}/probe with spaces.o"
 $ /usr/bin/ar rcs libprobe.a "probe with spaces.o"
 ( system OUT ARGS
-. compile {OUT} exe linux-x64 {ARGS} @/testdata/ffi/system_link.tetra
+. compile {OUT} exe {target} {ARGS} @/testdata/ffi/system_link.tetra
 $ {OUT}
 )
 . system with-cc --link-obj "probe with spaces.o"

@@ -114,7 +114,7 @@ uses io:
     let replaced = provided || has(NO_STDLIB) || chosen(ALLOCATOR) == ARENA
     if has(HOLDERS):
         if !targets.has(targets.OWNED_HEAP) || !plain || replaced:
-            return errors.fail("--memory-holders requires a native Linux x64 executable")
+            return errors.fail("--memory-holders requires a native Linux x64 or x86 executable")
         if reports.enabled(reports.TELEMETRY):
             return errors.fail("--memory-holders excludes heap telemetry")
     if reports.requested():
@@ -126,7 +126,9 @@ uses io:
             )
         if reports.enabled(reports.TELEMETRY) &&
            (!targets.has(targets.OWNED_HEAP) || host.system_link() || replaced):
-            return errors.fail("runtime heap telemetry requires a native Linux x64 executable")
+            return errors.fail(
+                "runtime heap telemetry requires a native Linux x64 or x86 executable"
+            )
     return 0
 
 func code() -> Int
@@ -177,7 +179,7 @@ uses io:
     if host.system_link():
         if !targets.has(targets.SYSTEM_LINK) || !building() && !ordinary_run() ||
            host.format() != host.EXE && !host.sharedlib():
-            return errors.fail("system link requires a Linux x64 executable or shared library")
+            return errors.fail("system link requires a Linux x64 or x86 program or shared library")
         if has(RUNTIME_OBJECT):
             return errors.fail("the system linker cannot consume authenticated runtime inputs")
         if host.debug() || count(TOBJ_INPUT) != 0:
@@ -216,15 +218,18 @@ func outputs() -> Int
 uses io:
     let executable = host.format() == host.EXE
     if has(NO_PIE) && (!targets.has(targets.SYSTEM_LINK) || !executable):
-        return errors.fail("--no-pie requires a Linux x64 executable")
+        return errors.fail("--no-pie requires a Linux x64 or x86 executable")
     if host.object() && (!host.native_scalars() || host.kernel()):
         return errors.fail("TOBJ requires a hosted x86 family target")
     if host.native_object() && !host.native_scalars() && !host.kernel():
         return errors.fail("native object output requires an x86 family target")
-    if host.ilp32() && (host.debug() || link_inputs.linking() || has(RUNTIME_OBJECT)):
-        return errors.fail("32-bit Linux builds require static output")
-    if host.ilp32() && host.sharedlib():
-        return errors.fail("ILP32 supports executables, objects and static libraries")
+    if host.ilp32() && host.debug() && !targets.has(targets.DEBUG_DATA):
+        return errors.fail("x32 builds have no debug data")
+    if host.ilp32() && has(RUNTIME_OBJECT):
+        return errors.fail("--runtime-object requires a native Linux x64 build or run")
+    if host.ilp32() && !targets.has(targets.SYSTEM_LINK) &&
+       (link_inputs.linking() || host.sharedlib()):
+        return errors.fail("x32 builds have no shared libraries")
     return 0
 
 func runtime() -> Int

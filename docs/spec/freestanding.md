@@ -67,8 +67,9 @@ These calls and the `core.port_in_*` and `core.port_out_*` functions require
 an `unsafe` block and `uses mmio`. Port numbers have type `u16`; port values
 have type `u8`, `u16`, or `u32`.
 
-Each volatile access uses one instruction at the selected width. The i386
-target rejects 64-bit accesses instead of dividing them into two operations.
+Each volatile access uses one instruction at the selected width. `linux-x86`
+moves 64 bits with the x87 unit. `i386-freestanding` rejects 64-bit accesses
+instead of dividing them into two operations.
 Use `core.memory_barrier_read()`, `core.memory_barrier_write()`, or
 `core.memory_barrier_full()` for x86 hardware fences. `core.compiler_fence()`
 orders compiler operations without emitting an instruction. `core.cpu_relax()`

@@ -1,0 +1,33 @@
+// The same calls on x86, where every argument is a slot of eight bytes.
+module codegen.telemetry
+
+func start_x86() -> Int:
+    ops.anchor()
+    address_slot = bin.word(0)
+    ops.word(0)
+    ops.call(allocator.opening())
+    ops.adjust(8)
+    bin.pair(0x85, 0xc0)
+    let unwatched = ops.branch(0x84)
+    // The same flags as on x64, without the address of a cell for the number of the thread.
+    bin.pair(0x89, 0xc1)
+    ops.move(3, 0x50f00)
+    bin.pair(0x31, 0xd2)
+    bin.pair(0x31, 0xf6)
+    bin.pair(0x31, 0xff)
+    linux.syscall(120)
+    bin.pair(0x85, 0xc0)
+    let parent = ops.branch(0x85)
+    bin.pair(0x31, 0xed)
+    ops.call(allocator.waiting())
+    bin.pair(0xf, 0xb)
+    ops.bind(parent)
+    return ops.bind(unwatched)
+
+func flush_x86(path: Int, program: Int) -> Int:
+    ops.constant(path)
+    ops.word(0)
+    ops.constant(program)
+    ops.word(0)
+    ops.call(allocator.flush())
+    return ops.adjust(24)

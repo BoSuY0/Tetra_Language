@@ -14,6 +14,7 @@ $ {FILE}
 . program heap_growth_lanes
 $ tetra run --memory-runtime-v2 -I @/. @/testdata/selfhost/heap_growth_lanes.t4
 = threads with blocks of their own do not wait for each other
+* linux-x64 The threads of the other targets share one heap, which needs less memory.
 . program heap_scale
 ( race FIRST SECOND
 : race.t4
@@ -40,9 +41,9 @@ $ tetra run --memory-runtime-v2 -I @/. @/testdata/selfhost/heap_growth_lanes.t4
 + uses alloc, capability, mem:
 +     var a = core.make_u8(40)
 +     unsafe:
-+         let head = a.ptr as *mut usize
++         let head = a.ptr as *mut u64
 +         if target != 0usize:
-+             head.offset(-1isize).write(target)
++             head.offset(-1isize).write(target as u64)
 +     meet(page)
 +     drop(a)
 +     return 0
@@ -54,7 +55,7 @@ $ tetra run --memory-runtime-v2 -I @/. @/testdata/selfhost/heap_growth_lanes.t4
 +     var target = 0usize
 +     var page = 0usize
 +     unsafe:
-+         target = (held.ptr as *mut usize).offset(-1isize).read()
++         target = (held.ptr as *mut u64).offset(-1isize).read() as usize
 +         page = words.ptr as usize
 +     let second = SECOND
 +     let scope = core.task_scope_open(-1)

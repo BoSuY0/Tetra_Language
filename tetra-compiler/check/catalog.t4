@@ -1603,7 +1603,7 @@ uses io:
         if !finder.pinned(offset, pin):
             return errors.fail("runtime source does not match its digest")
         manifest.generated(unit)
-    if host.standalone_linux() && imported(unit, "lib.core.crypto.sha256"):
+    if host.standalone_linux() && !host.ilp32() && imported(unit, "lib.core.crypto.sha256"):
         if finder.pinned(offset, pins.SHA256):
             digest_module = unit
     // A mapped frame belongs to the host, not to the raw allocator. Only the
@@ -1890,7 +1890,7 @@ uses io:
             let policy = group && (lex.eq(t + 2, "policy") || lex.eq(t + 2, "all"))
             let privacy0 = in_effects && (lex.eq(t, "privacy") || policy)
             if privacy0 && token_gate == 0 && !host.check_only():
-                if !host.complete_runtime():
+                if !host.complete_runtime() || host.ilp32():
                     return lex.confidential(t, "privacy requires Linux x64")
                 if !host.omit_link(host.has_provider()):
                     let path0 = "runtime/selfhost/privacy_token_linux_x64"

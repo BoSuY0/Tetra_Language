@@ -1,4 +1,4 @@
-// The account of an ordinary program on Linux x64. The book of each heap counts the blocks
+// The account of an ordinary program on Linux. The book of each heap counts the blocks
 // and bytes that have an owner, within limits for the whole process. None of them may be
 // left at the end. A program with objects of other languages or with snapshots of its
 // memory has the whole provider instead, which begins in process.t4.
@@ -19,8 +19,14 @@ func process_bytes() -> usize:
 func most_owners() -> usize:
     return MOST_OWNERS
 
+@cfg(target_arch = "x64")
 func most_bytes() -> usize:
     return 1usize << 32usize
+
+// More than an address space of 32 bits can hold.
+@cfg(target_arch = "x86")
+func most_bytes() -> usize:
+    return ~0usize
 
 func charge_process(owners: usize, bytes: usize) -> Int:
     taken_owners += owners

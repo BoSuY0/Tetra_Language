@@ -5,7 +5,7 @@ CI-facing entrypoints live here.
 Pushes and pull requests run the Linux bootstrap, the native smoke suite, all source tests in
 examples, lib and packages, a copied CLI outside the checkout, and the quick group of the
 [test core](../../tools/native_verify/README.md). The nightly workflow runs its source, quick,
-core and native-ci groups. The other jobs are manual. The compiler, the tests and the checks of
+core, native-ci and x86 groups. The other jobs are manual. The compiler, the tests and the checks of
 this repository are Tetra programs. The jobs need no other language toolchain, except Python for
 the desktop runners in `native_smoke.py` and the programs that `native-test-tools.sh` installs.
 

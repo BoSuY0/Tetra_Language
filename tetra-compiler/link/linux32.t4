@@ -2,10 +2,22 @@
 // conventions differ: x32 executes long-mode code, i386 does not.
 module link.linux32
 
+import link.dynamic as dynamic
+import link.elf as elf
 import link.fixups as links
 import base.output as bin
 import check.product as product
 import base.host as host
+
+// The headers of the segments, and the ones for the variables and for the tables that only the
+// report of a fault reads.
+const SEGMENT: Int = 32
+const TABLES: Int = 84
+
+func variables() -> Int:
+    if elf.apart() != 0:
+        return TABLES + SEGMENT
+    return TABLES
 
 func base(x32: Bool) -> Int:
     if x32:
@@ -17,52 +29,83 @@ pub func machine() -> Int:
         return 62
     return 3
 
-pub func header(memory: Int) -> Int:
+pub func header(memory: Int) -> Int
+uses io:
+    if host.i386() && dynamic.prepare(memory):
+        elf.report(false)
+        return bin.pos()
     return begin(memory, host.x32())
 
 func begin(memory: Int, x32: Bool) -> Int:
     var kind: Int = 3
     if x32:
         kind = 62
-    bin.fill_to(148)
+    let data = variables()
+    let stack = data + SEGMENT
+    bin.fill_to(stack + SEGMENT)
     bin.patch(0, 0x464c457f)
     bin.patch(4, 0x10101)
     bin.patch(16, kind << 16 | 2)
     bin.patch(20, 1)
-    bin.patch(24, base(x32) + 148)
+    elf.enter()
+    bin.patch(24, base(x32) + bin.pos())
     bin.patch(28, 52)
     bin.patch(40, 0x200034)
-    bin.patch(44, 3)
+    bin.patch(44, (bin.pos() - 52) / SEGMENT)
     bin.patch(52, 1)
     bin.patch(60, base(x32))
     bin.patch(64, base(x32))
     bin.patch(76, 5)
     bin.patch(80, 4096)
-    bin.patch(84, 1)
-    bin.patch(104, memory + 4096)
-    bin.patch(108, 6)
-    bin.patch(112, 4096)
-    bin.patch(116, 0x6474e551)
-    bin.patch(140, 6)
-    bin.patch(144, 16)
+    bin.patch(data, 1)
+    bin.patch(data + 20, memory + 4096)
+    bin.patch(data + 24, 6)
+    bin.patch(data + 28, 4096)
+    bin.patch(stack, 0x6474e551)
+    bin.patch(stack + 24, 6)
+    bin.patch(stack + 28, 16)
     return bin.pos()
 
+func place(header: Int, offset: Int, address: Int, bytes: Int) -> Int:
+    bin.patch(header + 4, offset)
+    bin.patch(header + 8, address)
+    bin.patch(header + 12, address)
+    bin.patch(header + 16, bytes)
+    return bin.patch(header + 20, bytes)
+
 func finish(data: Int, x32: Bool) -> Int:
-    bin.patch(68, bin.pos())
-    bin.patch(72, bin.pos())
-    bin.patch(92, base(x32) + data)
-    return bin.patch(96, base(x32) + data)
+    var code = bin.pos()
+    if elf.apart() != 0:
+        let tables = elf.rare_start()
+        bin.patch(TABLES, 1)
+        place(TABLES, tables, base(x32) + tables + elf.apart(), code - tables)
+        bin.patch(TABLES + 24, 4)
+        bin.patch(TABLES + 28, 4096)
+        code = tables
+    bin.patch(68, code)
+    bin.patch(72, code)
+    bin.patch(variables() + 8, base(x32) + data)
+    return bin.patch(variables() + 12, base(x32) + data)
 
 pub func save() -> Int
 uses io:
-    let data = bin.pos() + 4095 & -4096
-    links.resolve(data)
-    finish(data, host.x32())
+    if dynamic.active():
+        links.resolve(dynamic.storage() - dynamic.base())
+        return dynamic.finish()
+    close()
     return product.save()
 
+pub func close() -> Int
+uses io:
+    let data = bin.pos() + elf.apart() + 4095 & -4096
+    links.resolve(data)
+    return finish(data, host.x32())
+
 // The kernel, rather than an architecture string, decides if it accepts
-// this ABI. A probe may only exit with its designated sentinel.
+// this ABI. A probe may only exit with its designated sentinel. It does not
+// belong to the target of this command: that one has another base address.
 pub func probe(x32: Bool, code: Int) -> Int:
+    elf.report(false)
     begin(0, x32)
     if x32:
         bin.byte0(0xbf)

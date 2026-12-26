@@ -38,6 +38,7 @@ $ narrow
 +     return (left - 10) * 2 + right - 9
 . both
 = registers above the first eight
+* linux-x64 x86 has eight registers
 : main.t4
 + func main() -> Int:
 +     var total: u64 = 0u64
@@ -82,6 +83,7 @@ $ narrow
 +     return 0
 . both
 = exchanges of the full and the low half
+* linux-x64 x86 has eight registers
 : main.t4
 + func main() -> Int uses alloc, mem:
 +     var data = core.make_u8(8)
@@ -108,6 +110,7 @@ $ narrow
 +     return 0
 . product
 = refused statements
+* linux-x64 the statements name 64-bit registers
 ( refused REASON
 $ tetra build main.t4 -o rejected
 ? any

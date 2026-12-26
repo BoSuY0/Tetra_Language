@@ -35,13 +35,13 @@ uses io:
     if length >= 2100:
         return errors.fail("measurement argument vector too long")
     unsafe:
-        let base = vector.ptr as *mut u64
+        let base = vector.ptr as *mut usize
         let slot = base.offset(length as isize)
         if id == 0:
-            slot.write(0u64)
+            slot.write(0usize)
         else:
             let s = str.terminated(id)
-            slot.write(s.data as u64)
+            slot.write(s.data as usize)
     length += 1
     return length
 
@@ -104,7 +104,7 @@ uses io:
     environment(w, ready)
     let empty = "\x00"
     unsafe:
-        let argv = vector.ptr as *const u64
+        let argv = vector.ptr as *const usize
         let vars = argv.offset(start as isize)
         linux.syscall5(322u64, fd as u64, empty.ptr as u64, argv as u64, vars as u64, 4096u64)
     return errors.fail("cannot execute measured image")

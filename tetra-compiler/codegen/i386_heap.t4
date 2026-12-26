@@ -1,46 +1,225 @@
 module codegen.i386_heap
 
+import codegen.fault_abi as fault
+import codegen.i386_linux as linux
 import codegen.i386_ops as ops
 import check.allocator as plan
+import check.code as ir
 import link.fixups as links
 import base.output as bin
 import check.symbols as sym
 
 var scoped: Bool
+var enter_at: Int
+var leave_at: Int
 
 pub func scope(local: Bool) -> Bool:
     scoped = local
     return local
 
+// The routines that take the lock and give it back. A thread that waits lets others run, because
+// the computer can have a single processor. The first one uses eax and edi, the second one edi.
+pub func gates() -> Int:
+    if plan.unshared() || !plan.enabled():
+        return bin.pos()
+    enter_at = bin.pos()
+    ops.data_to(7, sym.storage())
+    let again = bin.pos()
+    ops.move(0, 1)
+    bin.pair(0x87, 7)
+    bin.pair(0x85, 0xc0)
+    let taken = ops.branch(0x84)
+    bin.triple(0x51, 0x6a, 100)
+    bin.byte0(0x59)
+    let wait = bin.pos()
+    bin.pair(0xf3, 0x90)
+    bin.triple(0x83, 0x3f, 0)
+    let open = ops.branch(0x84)
+    bin.byte0(0x49)
+    bin.pair(0x75, wait - bin.pos() - 2)
+    linux.syscall(158)
+    ops.bind(open)
+    bin.byte0(0x59)
+    bin.byte0(0xe9)
+    links.relative(again)
+    ops.bind(taken)
+    own_region(true)
+    bin.byte0(0xc3)
+    leave_at = bin.pos()
+    bin.byte0(0x50)
+    own_region(false)
+    unlock()
+    return bin.pair(0x58, 0xc3)
+
+func gate(at: Int) -> Int:
+    if plan.unshared():
+        return bin.pos()
+    bin.byte0(0xe8)
+    return links.relative(at)
+
+// With one heap for several threads, FS leads to two words of each thread: its region and the
+// pauses of it. They stand in the book as long as the thread has the lock.
+func own_region(entering: Bool) -> Int:
+    if !plan.thread_regions():
+        return bin.pos()
+    ops.data(plan.cell(plan.BOOK))
+    bin.pair(0x8b, 0)
+    for word in 0..<2:
+        if !entering:
+            bin.triple(0x8b, 0x78, (ACTIVE + word) * 4)
+        bin.byte0(0x64)
+        if entering:
+            bin.pair(0x8b, 0x3d)
+        else:
+            bin.pair(0x89, 0x3d)
+        bin.word(word * 4)
+        if entering:
+            bin.triple(0x89, 0x78, (ACTIVE + word) * 4)
+    return bin.pos()
+
+// Point FS at the two words in ecx. A new thread starts with the segment of its parent, and
+// changes its own copy. This uses eax and ebx.
+func bind_words(first: Bool) -> Int:
+    ops.immediate(0x51)
+    ops.immediate(0xfffff)
+    bin.byte0(0x51)
+    if first:
+        ops.immediate(-1)
+    else:
+        bin.pair(0x8c, 0xe0)
+        bin.triple(0xf, 0xb7, 0xc0)
+        bin.triple(0xc1, 0xe8, 3)
+        bin.byte0(0x50)
+    bin.pair(0x89, 0xe3)
+    linux.syscall(243)
+    bin.pair(0x85, 0xc0)
+    let done = ops.branch(0x84)
+    ops.move(0, 70)
+    linux.exit()
+    ops.bind(done)
+    bin.byte0(0x58)
+    bin.triple(0x8d, 4, 0xc5)
+    bin.word(3)
+    bin.pair(0x8e, 0xe0)
+    return ops.adjust(12)
+
+// The bytes at the end of the stack of a thread for its two words.
+pub func thread_words() -> Int:
+    if plan.thread_regions():
+        return 16
+    return 0
+
+// The new thread has the address of its words in ecx.
+pub func enter_thread() -> Int:
+    return bind_words(false)
+
+// The same for the first thread, or for one that starts with nothing on its stack.
+pub func enter_stack(first: Bool) -> Int:
+    if !plan.thread_regions():
+        return bin.pos()
+    ops.zero()
+    bin.pair(0x89, 0xe1)
+    return bind_words(first)
+
+// Only one thread runs at the start. A failure ends the process, also at its end.
+pub func start() -> Int:
+    enter_stack(true)
+    if plan.startup() == 0:
+        return bin.pos()
+    return demand(plan.startup())
+
+func demand(id: Int) -> Int:
+    ops.call(id)
+    bin.pair(0x85, 0xc0)
+    let done = ops.branch(0x85)
+    ops.move(0, 70)
+    linux.exit()
+    return ops.bind(done)
+
+// Keep the status of the program across the checks of the heap at its end. A thread of an
+// open scope can still run, so the lock keeps it out.
+pub func stop() -> Int:
+    if plan.shutdown() == 0:
+        return bin.pos()
+    bin.byte0(0x50)
+    gate(enter_at)
+    demand(plan.shutdown())
+    if !plan.unshared():
+        unlock()
+    return bin.byte0(0x58)
+
+// The words of the book for the active region and for its pauses, as in heap.parts/arena.t4.
+const ACTIVE: Int = 6
+const PAUSES: Int = 7
+
+// Add one to the pauses, or take one away. No register changes.
+pub func pause(done: Bool) -> Int:
+    if !plan.arenas():
+        return bin.pos()
+    var mode = 0x40
+    if done:
+        mode = 0x48
+    if plan.thread_regions():
+        bin.triple(0x64, 0xff, mode & 8 | 5)
+        return bin.word(4)
+    bin.byte0(0x50)
+    ops.data(plan.cell(plan.BOOK))
+    bin.pair(0x8b, 0)
+    bin.triple(0xff, mode, PAUSES * 4)
+    return bin.byte0(0x58)
+
+// The operand is on top of the stack and the result replaces it.
+pub func region(kind: Int, fail: Int) -> Int:
+    if !plan.arenas():
+        return absent(kind)
+    if kind == ir.ARENA_OPEN:
+        invoke(plan.arena(plan.ARENA_OPEN), 1, fail)
+    else if kind == ir.ARENA_CLOSE:
+        invoke(plan.arena(plan.ARENA_CLOSE), 1, fail)
+    else if kind == ir.ARENA_LEFT:
+        ops.pop()
+        call(plan.arena(plan.ARENA_LEFT), 0)
+        // The bytes that are left can be negative.
+        bin.byte0(0x99)
+        return ops.push()
+    else:
+        call(plan.arena(plan.ARENA_FITS), 2)
+    return ops.word(0)
+
+// All checks of the statement hold, but its blocks come from the heap.
+func absent(kind: Int) -> Int:
+    if kind == ir.ARENA_LEFT:
+        ops.pop()
+        ops.immediate(0)
+        return ops.immediate(2147483647)
+    if kind == ir.ARENA_FITS:
+        ops.adjust(16)
+        ops.immediate(0)
+        return ops.immediate(1)
+    return bin.pos()
+
+func unlock() -> Int:
+    ops.data(sym.storage())
+    bin.pair(0xc7, 0)
+    return bin.word(0)
+
 // The result is in eax.
 pub func call(id: Int, args: Int) -> Int:
-    if !plan.unshared():
-        ops.data(sym.storage())
-        bin.pair(0x89, 0xc7)
-        let retry = bin.pos()
-        ops.move(0, 1)
-        bin.pair(0x87, 7)
-        bin.pair(0x85, 0xc0)
-        bin.pair(0x74, 4)
-        bin.pair(0xf3, 0x90)
-        bin.pair(0xeb, retry - bin.pos() - 2)
+    gate(enter_at)
     ops.call(id)
     ops.adjust(args * 8)
-    if !plan.unshared():
-        bin.pair(0x89, 0xc7)
-        ops.data(sym.storage())
-        bin.pair(0xc7, 0)
-        bin.word(0)
-        bin.pair(0x89, 0xf8)
+    gate(leave_at)
     return id
 
-func invoke(id: Int, args: Int, fail: Int) -> Int:
+pub func invoke(id: Int, args: Int, fail: Int) -> Int:
     call(id, args)
     bin.pair(0x85, 0xc0)
     return ops.guard(0x84, fail)
 
 pub func reserve(owned: Bool, fail: Int) -> Int:
-    return storage(plan.allocate(owned, scoped), fail)
+    if owned:
+        return storage(plan.allocation(scoped), fail)
+    return storage(plan.allocate(false, scoped), fail)
 
 // The box of a record with edx bytes. It leads to itself until the fields arrive.
 pub func box(fail: Int) -> Int:
@@ -52,11 +231,21 @@ pub func boxing() -> Bool:
     return plan.box(scoped) != 0
 
 func storage(allocator: Int, fail: Int) -> Int:
+    if plan.outlasting():
+        pause(false)
     bin.triple(0x56, 0x51, 0x53)
     ops.word(2)
-    invoke(allocator, 1, fail)
+    if fault.active():
+        call(allocator, 1)
+        bin.pair(0x85, 0xc0)
+        fault.require(0x75, 2)
+    else:
+        invoke(allocator, 1, fail)
     bin.triple(0x5b, 0x59, 0x5e)
-    return bin.pair(0x89, 0xc7)
+    bin.pair(0x89, 0xc7)
+    if plan.outlasting():
+        pause(true)
+    return bin.pos()
 
 pub func reset(fail: Int, returning: Bool, bytes: Bool) -> Int:
     if returning:

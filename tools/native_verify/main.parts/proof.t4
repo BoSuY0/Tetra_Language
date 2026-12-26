@@ -12,6 +12,17 @@ uses io:
     host_key = paths.bounded(lit("/proc/sys/kernel/osrelease"), 256)
     return host_key
 
+// The file that a row names. "TARGET=FILE" belongs to the test for this target only.
+func needed(row: Int, name: Int) -> Int
+uses io:
+    let v = s.text(name)
+    let at = find(v, w.text_view("="), 0)
+    if at < 0:
+        return name
+    if s.intern(paths.slice(v, 0, at)) != col.at(target_of, row):
+        return 0
+    return s.intern(paths.slice(v, at + 1, v.len))
+
 // Every tool that a row names, with its identity. Return the first missing tool.
 func tools(row: Int) -> Int
 uses io:
@@ -23,7 +34,9 @@ uses io:
         let v = s.text(line)
         var i = 0
         while i < v.len:
-            let name = word(v, i)
+            let name = needed(row, word(v, i))
+            if name == 0:
+                continue
             let path = locate(name)
             if path == 0:
                 missing = name

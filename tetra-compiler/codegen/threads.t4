@@ -20,7 +20,7 @@ import check.symbols as sym
 pub const STACK: Int = 1048576
 pub const PAGE: Int = 4096
 pub const CLONE_FLAGS: Int = 0x350f00
-const UNAVAILABLE: Int = 3
+pub const UNAVAILABLE: Int = 3
 
 pub func frame_size(id: Int, count: Int) -> Int
 uses io:

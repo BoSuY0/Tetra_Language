@@ -4,6 +4,7 @@ module codegen.i386_abi
 
 import codegen.i386_ops as ops
 import codegen.i386_float as floating
+import codegen.i386_linux as linux
 import codegen.i386_storage as arena
 import check.attributes as attrs
 import check.constants as constants
@@ -12,6 +13,7 @@ import check.lexer as lex
 import check.code as ir
 import link.dynamic as dynamic
 import link.fixups as links
+import base.host as host
 import base.output as bin
 import link.reloc as rel
 import check.symbols as sym
@@ -22,42 +24,89 @@ func wide(ty: Int) -> Bool:
     return ty == 5 || ty == 8 || ty == sym.ACTOR || ty == sym.F64 ||
         sym.task_ticket(ty)
 
-func scalar(id: Int, ty: Int) -> Int
+// The slots of the records that a C caller hands over or gets back lie below the saved registers.
+const SAVED: Int = 12
+
+func frame(id: Int) -> Int
 uses io:
-    if sym.record(ty) || sym.slice(ty) || ty == 3 || sym.callable(ty) && !sym.pointer(ty):
-        return lex.error(sym.token(id), "i386 foreign boundary requires plain scalar types")
-    return ty
+    var bytes = sym.returned(shape(id, sym.typ(id))) * 8
+    for i in 0..<sym.size(id):
+        bytes += sym.returned(shape(id, sym.argtype(id, i))) * 8
+    return bytes
+
+pub func entry(id: Int) -> Int
+uses io:
+    return thunk(id, startup)
+
+// The first code of an image that starts without the C library.
+pub func begin(id: Int) -> Int
+uses io:
+    if startup != 0:
+        bin.byte0(0xe8)
+        links.relative(startup)
+    ops.call(id)
+    return linux.exit()
 
 pub func thunk(id: Int, init: Int) -> Int
 uses io:
     let at = bin.align(16)
+    let result = sym.typ(id)
+    let local = frame(id)
     bin.triple(0x55, 0x89, 0xe5)
     bin.triple(0x53, 0x56, 0x57)
+    ops.adjust(-local)
     if init != 0:
         bin.byte0(0xe8)
         links.relative(init)
     var offset: Int = 8
-    var i: Int = 0
-    while i < sym.size(id):
-        let ty = scalar(id, sym.argtype(id, i))
-        bin.pair(0x8b, 0x85)
-        bin.word(offset)
+    if sym.record(result):
         offset += 4
-        if wide(ty):
-            bin.pair(0x8b, 0x95)
+    // The first slots belong to the result.
+    var slot = sym.returned(result) * 8 - SAVED - local
+    for i in 0..<sym.size(id):
+        let ty = sym.argtype(id, i)
+        if sym.record(ty):
+            // lea ebx, [ebp + offset]; lea ecx, [ebp + slot]
+            bin.pair(0x8d, 0x9d)
             bin.word(offset)
-            offset += 4
-        ops.narrow(ty)
-        i += 1
+            bin.pair(0x8d, 0x8d)
+            bin.word(slot)
+            transfer(ty - 32, 0, 0, true)
+            ops.word(1)
+            slot += sym.returned(ty) * 8
+        else:
+            bin.pair(0x8b, 0x85)
+            bin.word(offset)
+            if wide(ty):
+                bin.pair(0x8b, 0x95)
+                bin.word(offset + 4)
+            ops.narrow(ty)
+        offset += argument_bytes(ty)
+    var count = sym.size(id)
+    if sym.record(result):
+        bin.pair(0x8d, 0x85)
+        bin.word(-SAVED - local)
+        ops.word(0)
+        count += 1
     ops.call(id)
-    ops.adjust(i * 8)
-    let result = scalar(id, sym.typ(id))
+    ops.adjust(count * 8)
+    if sym.record(result):
+        bin.pair(0x8d, 0x8d)
+        bin.word(-SAVED - local)
+        bin.triple(0x8b, 0x5d, 8)
+        transfer(result - 32, 0, 0, false)
+        bin.pair(0x89, 0xd8)
     if sym.floating(result):
         ops.push()
         bin.triple(floating.real(result), 4, 0x24)
         ops.adjust(8)
+    ops.adjust(local)
     bin.triple(0x5f, 0x5e, 0x5b)
-    bin.pair(0xc9, 0xc3)
+    if sym.record(result):
+        bin.triple(0xc9, 0xc2, 4)
+        bin.byte0(0)
+    else:
+        bin.pair(0xc9, 0xc3)
     return at
 
 pub func callback(id: Int) -> Int
@@ -68,35 +117,68 @@ uses io:
     ops.constant(at)
     return ops.word(0)
 
-// ESI points at the last argument, in the private eight-byte slot layout.
+// ESI points at the last word of the call, in the private eight-byte slot layout. For a record
+// as the result this word is its address. EDI then gets the place of its bytes from C.
 func push_arguments(id: Int, count: Int, imported: Bool) -> Int
 uses io:
+    let result = shape(id, sym.typ(id))
     bin.triple(0x83, 0xe4, -16)
     var bytes: Int = 0
-    var i: Int = 0
-    while i < count:
+    var last = count
+    if sym.record(result):
+        ops.adjust(-(layout.size(result) + 15 & -16))
+        bin.pair(0x89, 0xe7)
+        bytes += 4
+        last -= 1
+    for i in 0..<last:
         if imported && sym.mode(id, i) == 2:
             return lex.error(sym.token(id), "unsupported i386 TOBJ inout parameter")
-        if wide(scalar(id, sym.argtype(id, i))):
-            bytes += 4
-        bytes += 4
-        i += 1
+        bytes += argument_bytes(shape(id, sym.argtype(id, i)))
     ops.adjust(bytes - (bytes + 15 & -16))
-    while i > 0:
-        i -= 1
+    for back in 0..<last:
+        let i = last - back - 1
+        let ty = sym.argtype(id, i)
         let offset = (count - i - 1) * 8
-        if wide(sym.argtype(id, i)):
+        if sym.record(ty):
+            ops.adjust(-argument_bytes(ty))
+            bin.pair(0x89, 0xe3)
+            bin.pair(0x8b, 0x8e)
+            bin.word(offset)
+            bin.byte0(0x57)
+            transfer(ty - 32, 0, 0, false)
+            bin.byte0(0x5f)
+            continue
+        if wide(ty):
             bin.pair(0xff, 0xb6)
             bin.word(offset + 4)
         bin.pair(0xff, 0xb6)
         bin.word(offset)
+    if sym.record(result):
+        bin.byte0(0x57)
     return bytes
 
-func receive(result: Int) -> Int:
+// Take the result behind a call. ESI still points at the last word of the call.
+func receive(result: Int) -> Int
+uses io:
+    if sym.record(result):
+        bin.pair(0x89, 0xfb)
+        bin.pair(0x8b, 0xe)
+        transfer(result - 32, 0, 0, true)
+        bin.pair(0x8b, 6)
+    return bin.pos()
+
+func give(result: Int) -> Int:
+    if sym.record(result):
+        return ops.word(0)
     if sym.floating(result):
         ops.zero()
         return bin.triple(floating.real(result), 0x1c, 0x24)
     return ops.narrow(result)
+
+// Let EAX point at the cell where the loader puts the address of a C name.
+func cell(id: Int) -> Int:
+    let base = ops.anchor()
+    return bin.word(dynamic.slot(id) - base)
 
 // The stack of a new process holds the number of arguments, the arguments, an empty word and
 // then the environment. This is the first code of the image.
@@ -113,11 +195,15 @@ uses io:
     if sym.kind(id) == sym.C_STATIC && dynamic.inherits():
         ops.data(dynamic.cell())
         return ops.word(0)
+    if sym.kind(id) == sym.C_STATIC && dynamic.active():
+        cell(id)
+        bin.pair(0x8b, 0)
+        return ops.word(0)
     if sym.kind(id) == sym.C_STATIC:
         ops.anchor()
         links.imported(id)
         return ops.word(0)
-    let result = scalar(id, sym.typ(id))
+    let result = sym.typ(id)
     // ESI is callee-saved. Anchor arguments before aligning the outgoing stack.
     bin.pair(0x89, 0xe6)
     push_arguments(id, count, false)
@@ -126,12 +212,24 @@ uses io:
         bin.pair(0xff, 0x96)
         bin.word(count * 8)
         cleanup += 1
+    else if rel.export_target(id) != 0:
+        bin.byte0(0xe8)
+        links.relative(rel.export_target(id))
+    else if dynamic.active():
+        cell(id)
+        bin.pair(0xff, 0x10)
     else:
+        if host.relocatable() && host.pie():
+            // The jump to a shared library in a program without a fixed address uses this table.
+            ops.anchor()
+            rel.global_table()
+            bin.pair(0x89, 0xc3)
         bin.byte0(0xe8)
         links.imported(id)
+    receive(result)
     bin.pair(0x89, 0xf4)
     ops.adjust(cleanup * 8)
-    return receive(result)
+    return give(result)
 
 // A T4I entry has an ordinary Tetra frame. Marshal its eight-byte values
 // onto the cdecl stack in reverse order, then discard the call frame.
@@ -140,19 +238,20 @@ uses io:
     let target = interfaces.target(id)
     if target == 0:
         return lex.error(sym.token(id), "TOBJ implementation not linked")
-    let result = scalar(id, sym.typ(id))
+    let result = sym.typ(id)
     bin.triple(0x8d, 0x75, 8)
     push_arguments(id, sym.size(id), true)
     bin.byte0(0xe8)
     links.relative(target)
+    receive(result)
     bin.pair(0x89, 0xec)
-    return receive(result)
+    return give(result)
 
-func initialize(state: Int) -> Int
+// C callers can enter concurrently. The first one initializes the storage.
+pub func initialize(state: Int) -> Int
 uses io:
     startup = bin.pos()
-    ops.data(state)
-    bin.pair(0x89, 0xc7)
+    ops.data_to(7, state)
     let spin = bin.pos()
     bin.triple(0x83, 0x3f, 2)
     let done = ops.branch(0x84)
@@ -170,25 +269,3 @@ uses io:
     bin.word(2)
     ops.bind(done)
     return bin.byte0(0xc3)
-
-pub func begin(memory: Int) -> Int
-uses io:
-    bin.fill_to(rel.START)
-    rel.place_prepare()
-    rel.place_enter(0)
-    var size = memory
-    if memory > 0 || constants.initializer_id() != 0:
-        size = size + 7 & -8
-        initialize(size)
-        size += 8
-    var id: Int = 1
-    while id <= sym.count():
-        if sym.kind(id) == 3 && ir.needed(id) && attrs.exported(id).len != 0:
-            if !attrs.naked(id) && !attrs.interrupt(id):
-                rel.place_enter(id)
-                let at = thunk(id, startup)
-                rel.expose(id, at, bin.pos())
-        id += 1
-    rel.place_enter(0)
-    rel.place_publish()
-    return size

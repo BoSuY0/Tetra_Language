@@ -158,9 +158,9 @@ $ tetra build --memory-holders {ARGS} app.t4 -o refused
 _ {REASON}
 x refused
 )
-. refused requires\sa\snative\sLinux\sx64\sexecutable --target wasm32-wasi
-. refused requires\sa\snative\sLinux\sx64\sexecutable --target linux-arm64
-. refused requires\sa\snative\sLinux\sx64\sexecutable --emit obj
+. refused requires\sa\snative\sLinux\sx64\sor\sx86\sexecutable --target wasm32-wasi
+. refused requires\sa\snative\sLinux\sx64\sor\sx86\sexecutable --target linux-arm64
+. refused requires\sa\snative\sLinux\sx64\sor\sx86\sexecutable --emit obj
 . refused excludes\sheap\stelemetry --emit-runtime-heap-telemetry \
   --runtime-heap-telemetry-dir .
 

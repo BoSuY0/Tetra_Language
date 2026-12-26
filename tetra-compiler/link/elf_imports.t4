@@ -69,40 +69,48 @@ uses io:
 func definitions(data: wire.View) -> Int
 uses io:
     let table = elf.sections(data, 3)
-    let count = elf.half(data, 60)
+    let row = elf.stride()
+    var width = 24
+    if host.i386():
+        width = 16
     var symbols = 0
     var versions = 0
     var i = 1
-    while i < count:
-        let h = table + i * 64
+    while i < elf.count(data):
+        let h = table + i * row
         let section_type = elf.word(data, h + 4)
         if section_type == 11:
             symbols = h
         if section_type == 0x6fffffff:
             versions = h
         i += 1
-    if symbols == 0 || elf.offset(data, symbols + 56) != 24:
+    if symbols == 0 || elf.entry(data, symbols) != width:
         return errors.fail("missing ELF dynamic symbols")
     let start = elf.bytes(data, symbols)
-    let size = elf.offset(data, symbols + 32)
-    let strings = elf.header(data, table, elf.word(data, symbols + 40))
-    if size % 24 != 0:
+    let size = elf.size(data, symbols)
+    let strings = elf.header(data, table, elf.owner(data, symbols))
+    if size % width != 0:
         return errors.fail("invalid ELF dynamic symbols")
     if versions != 0:
-        if elf.offset(data, versions + 32) < size / 24 * 2 ||
-           elf.word(data, versions + 40) != (symbols - table) / 64:
+        if elf.size(data, versions) < size / width * 2 ||
+           elf.owner(data, versions) != (symbols - table) / row:
             return errors.fail("invalid ELF symbol versions")
         versions = elf.bytes(data, versions)
     i = 1
-    while i < size / 24 && pending != 0:
-        let at = start + i * 24
-        let info = wire.view_byte(data, at + 4)
-        let visibility = wire.view_byte(data, at + 5) & 3
+    while i < size / width && pending != 0:
+        let at = start + i * width
+        // The kind, the visibility and the section of a symbol lie behind its name, or at the
+        // end of a narrow row.
+        var facts = at + 4
+        if host.i386():
+            facts = at + 12
+        let info = wire.view_byte(data, facts)
+        let visibility = wire.view_byte(data, facts + 1) & 3
         let binding = info >> 4
         let global = binding == 1 || binding == 2 || binding == 10
         let visible = visibility == 0 || visibility == 3
         let current = versions == 0 || elf.half(data, versions + i * 2) & 32768 == 0
-        if global && visible && current && elf.half(data, at + 6) != 0:
+        if global && visible && current && elf.half(data, facts + 2) != 0:
             var kind = info & 15
             if kind == 10:
                 kind = 2
@@ -110,6 +118,37 @@ uses io:
                 provide(elf.text(data, strings, elf.word(data, at)), kind)
         i += 1
     return pending
+
+// Where the systems keep their libraries.
+const PLACES: Int = 5
+
+pub func loader() -> String:
+    if host.i386():
+        return "/lib/ld-linux.so.2"
+    return "/lib64/ld-linux-x86-64.so.2"
+
+func library_place(i: Int) -> String:
+    if host.i386():
+        match i:
+        case 0:
+            return "/lib/i386-linux-gnu/"
+        case 1:
+            return "/usr/lib/i386-linux-gnu/"
+        case 2:
+            return "/lib32/"
+        case _:
+            return "/usr/lib32/"
+    match i:
+    case 0:
+        return "/lib/x86_64-linux-gnu/"
+    case 1:
+        return "/usr/lib/x86_64-linux-gnu/"
+    case 2:
+        return "/lib64/"
+    case 3:
+        return "/usr/lib64/"
+    case _:
+        return "/usr/lib/"
 
 // A library without open requests only has to exist. Nobody reads it, so its bytes do not count.
 func open_at(root: borrow String, library: borrow String, path: inout wire.Buffer) -> Int
@@ -124,15 +163,10 @@ uses io:
 func open_library(name: borrow String) -> Int
 uses io:
     var path = wire.allocate(512)
-    var fd = open_at("/lib/x86_64-linux-gnu/", name, path)
-    if fd < 0:
-        fd = open_at("/usr/lib/x86_64-linux-gnu/", name, path)
-    if fd < 0:
-        fd = open_at("/lib64/", name, path)
-    if fd < 0:
-        fd = open_at("/usr/lib64/", name, path)
-    if fd < 0:
-        fd = open_at("/usr/lib/", name, path)
+    var fd = -1
+    for i in 0..<PLACES:
+        if fd < 0:
+            fd = open_at(library_place(i), name, path)
     wire.close(path)
     return fd
 

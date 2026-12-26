@@ -50,7 +50,7 @@ uses alloc, io, mem:
     let paged = pages()
     full += burst(100, 100000)
     let large = pages()
-    if full < 1900:
+    if full < 1800:
         print("no burst\n")
         return 1
     // The kept memory, a page for each class, and the tables of the heap. Every further

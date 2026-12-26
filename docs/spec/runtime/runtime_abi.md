@@ -121,10 +121,9 @@ target-specific evidence.
     `c_int`/`c_uint`, and ILP32 native/libc scalar `@export` object evidence, no-runtime
     stdout/string-literal executable coverage, `core.net_write(2)` stderr fd runtime smoke coverage,
     allocator success/failure, raw memory bounds, raw pointer-slot, and island/free executable ABI
-    smoke coverage, self-host logical time-only, bounded two-spawn actors/task/task-group,
-    single-spawn typed-task/staged typed-task/typed task-group, actor-state, filesystem composition,
-    and current `core.net` networking syscall smokes, plus explicit stdlib, function-pointer FFI,
-    and remaining source target-layout scalar diagnostics
+    smoke coverage. The case books of the group `x86` run the same programs as on `linux-x64`:
+    actors with several scheduler threads, tasks, sockets, files, `extern "C"` calls with records,
+    floating point and C function pointers, callbacks, shared objects, fault reports and `-g`
   - **Pointer/native-int facts:** 32-bit pointers, native ints, and registers
   - **Promotion requirement:** Full i386 runtime startup, syscall bridge, stdlib, function-pointer
     FFI, aggregate/float ABI, atomics, executable smoke, and no-host-fallback evidence
@@ -172,10 +171,10 @@ spellings such as `u32`, `u64`, `f32`, and `f64` continue to receive the explici
 diagnostic.
 
 All functions in this document return the first slot in `rax`/`eax`. Linux x86 uses the i386 SysV C
-ABI at the external scalar boundary, but Tetra's internal slot ABI for no-runtime x86 calls supports
-0 through 3 direct register return slots: slot 1 in `eax`, slot 2 in `edx`, and slot 3 in `ecx`.
-Wider x86 internal returns remain explicit backend errors until a hidden return-area protocol is
-implemented.
+ABI at the C boundary, also for calls through C function pointers and for callbacks. Tetra's own
+x86 functions take their arguments on the stack. They return a value of up to 64 bits in `eax` and
+`edx`. For a wider result, the caller reserves the place and passes its address as the first
+argument.
 
 Native x64 code returns up to ten Tetra slots in volatile registers. The
 first six slots use `rax`, `rdx`, `r8`, `r9`, `r10`, and `r11`. The next

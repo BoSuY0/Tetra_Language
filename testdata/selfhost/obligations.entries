@@ -1501,7 +1501,7 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o live_probe @/testdat
 +         return core.wait_fd(3, 1, -1, core.cap_io()) - 16
 $ tetra build --no-incremental -o app waiting.t4
 $ ./live_probe guards ./app
-> actor and reactor stacks lie between guard pages
+> actor and signal stacks lie between guard pages
 
 = Actor stack exhaustion returns backpressure
 @ cli/internal/cmd/actor_stack_limit_linux_amd64_test.go TestBuildCommandActorStackExhaustionReturnsBackpressure
@@ -7527,17 +7527,17 @@ $ ./sign_bundle built.tdx current.tdx main.main main.main
 m tracked.tdx current.tdx
 $ tetra materialize --render=none -o studio tracked.tdx
 f studio
-$ ./sign_bundle studio.tdx provider.tdx df908bcdb5e021c0c3dbb3905d0991db0978c5849254ecc436c34b7fa0b52e48 0f908bcdb5e021c0c3dbb3905d0991db0978c5849254ecc436c34b7fa0b52e48
+$ ./sign_bundle studio.tdx provider.tdx 432a90ed442b76b655b4d83fa5e768013b6568fe5b530e087118367f88762d4a 032a90ed442b76b655b4d83fa5e768013b6568fe5b530e087118367f88762d4a
 $ tetra materialize -o refused provider.tdx
 ? 1
 ! provider content mismatch
 x refused
-$ ./sign_bundle studio.tdx plan.tdx p1:533892925a9a17778ca098c5f032004809ae739a4e4024827d2802e30aede6b6 p1:033892925a9a17778ca098c5f032004809ae739a4e4024827d2802e30aede6b6
+$ ./sign_bundle studio.tdx plan.tdx p1:ea9d009d366f47904098f2eb4a65da429db97c3ffc180ab850382e1eb5b48994 p1:0a9d009d366f47904098f2eb4a65da429db97c3ffc180ab850382e1eb5b48994
 $ tetra materialize -o refused plan.tdx
 ? 1
 ! memory plan, RenderIR or canonical unit differs
 x refused
-$ ./sign_bundle studio.tdx future.tdx p1:533892925a9a17778ca098c5f032004809ae739a4e4024827d2802e30aede6b6 p9:533892925a9a17778ca098c5f032004809ae739a4e4024827d2802e30aede6b6
+$ ./sign_bundle studio.tdx future.tdx p1:ea9d009d366f47904098f2eb4a65da429db97c3ffc180ab850382e1eb5b48994 p9:ea9d009d366f47904098f2eb4a65da429db97c3ffc180ab850382e1eb5b48994
 $ tetra materialize -o refused future.tdx
 ? 1
 ! expected a portable p1 memory plan
@@ -9144,7 +9144,7 @@ $ ./child
 +         "ebp"
 +       ],
 +       "syscall_error_range": "-4095..-1",
-+       "supports_debug_info": false
++       "supports_debug_info": true
 +     },
 +     {
 +       "triple": "linux-x32",
@@ -12151,7 +12151,7 @@ $ tetra build --runtime-heap-telemetry-dir=out -o app main.t4
 x app
 $ tetra build --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir=out --target=wasm32-wasi -o app main.t4
 ? 1
-! runtime heap telemetry requires a native Linux x64 executable
+! runtime heap telemetry requires a native Linux x64 or x86 executable
 x app
 $ tetra build -o app main.t4
 $ ./app

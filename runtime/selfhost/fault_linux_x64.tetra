@@ -1,10 +1,32 @@
 module __rt.fault_linux_x64
 
-// Keep this path independent of the allocator, scheduler, and thread locks.
+// Keep this path independent of the allocator, scheduler, and thread locks. It serves Linux on
+// x64 and x86.
+@cfg(target_arch = "x64")
 const SYS_WRITE: i32 = 1
+@cfg(target_arch = "x64")
 const SYS_GETPID: i32 = 39
+@cfg(target_arch = "x64")
 const SYS_EXIT_GROUP: i32 = 231
+@cfg(target_arch = "x64")
 const SYS_PROCESS_VM_READV: i32 = 310
+@cfg(target_arch = "x86")
+const SYS_WRITE: i32 = 4
+@cfg(target_arch = "x86")
+const SYS_GETPID: i32 = 20
+@cfg(target_arch = "x86")
+const SYS_EXIT_GROUP: i32 = 252
+@cfg(target_arch = "x86")
+const SYS_PROCESS_VM_READV: i32 = 347
+// The bytes of an address, and of the code that opens a frame.
+@cfg(target_arch = "x64")
+const WORD: usize = 8usize
+@cfg(target_arch = "x86")
+const WORD: usize = 4usize
+@cfg(target_arch = "x64")
+const OPENING: usize = 4usize
+@cfg(target_arch = "x86")
+const OPENING: usize = 3usize
 const STACK_WINDOW: i32 = 16777216
 const MAX_FRAMES: i32 = 32
 const MAX_MESSAGE: i32 = 1024
@@ -85,26 +107,26 @@ uses io, link:
         let dst = (scratch + HEX as usize) as *mut u8
         var pos = 0usize
         var rest = value
-        while pos < 16usize:
+        while pos < 2usize * WORD:
             let digit = (rest & 15usize) as i32
             var ascii = digit + 48
             if digit > 9:
                 ascii = digit + 87
-            let byte = dst.offset((15usize - pos) as isize)
+            let byte = dst.offset((2usize * WORD - 1usize - pos) as isize)
             byte.write(ascii as u8)
             rest = rest >> 4
             pos = pos + 1usize
-        write_bytes(dst as usize, 16usize)
+        write_bytes(dst as usize, 2usize * WORD)
 
 func capture_pair(pid: usize, source: usize, scratch: usize, two: bool) -> bool
 uses io, link:
-    var size = 8usize
+    var size = WORD
     if two:
-        size = 16usize
+        size = 2usize * WORD
     store_word(scratch + LOCAL as usize, scratch + PAIR as usize)
-    store_word(scratch + LOCAL as usize + 8usize, size)
+    store_word(scratch + LOCAL as usize + WORD, size)
     store_word(scratch + REMOTE as usize, source)
-    store_word(scratch + REMOTE as usize + 8usize, size)
+    store_word(scratch + REMOTE as usize + WORD, size)
     var result = 0i64
     unsafe:
         result = trace_syscall(
@@ -150,7 +172,7 @@ uses link:
     var rule = 0
     if pc > 0usize:
         rule = 1
-        if pc > 3usize:
+        if pc >= OPENING:
             rule = 2
     let table = index + load32(record + 24usize) as usize
     let count = load32(record + 28usize) as usize
@@ -222,19 +244,19 @@ uses io, link:
         var row = sp
         if rule == 2:
             row = bp
-        if row < sp || outside(initial_sp, STACK_WINDOW as usize, row, 16usize):
+        if row < sp || outside(initial_sp, STACK_WINDOW as usize, row, 2usize * WORD):
             return
-        if row & 7usize != 0usize:
+        if row & (WORD - 1usize) != 0usize:
             return
         if !capture_pair(pid, row, scratch, rule != 0):
             return
         let first = load_word(scratch + PAIR as usize)
         var resume = first
-        sp = row + 8usize
+        sp = row + WORD
         if rule != 0:
-            resume = load_word(scratch + PAIR as usize + 8usize)
+            resume = load_word(scratch + PAIR as usize + WORD)
             bp = first
-            sp = row + 16usize
+            sp = row + 2usize * WORD
         if resume == 0usize:
             return
         pc = resume - 1usize

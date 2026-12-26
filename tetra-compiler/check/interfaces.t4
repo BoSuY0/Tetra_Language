@@ -430,7 +430,8 @@ uses io:
             if !host.check_only() && (sym.effect(id) & 4096 != 0 ||
                physical.inputs(id) < 0 || physical.results(id) < 0 || !physical.supported(id)):
                 return lex.error(sym.token(id), "unsupported T4I call ABI")
-            if !host.check_only() && memory_domain && (host.legacy() || !arch.has(arch.OWNED_HEAP)):
+            if !host.check_only() && memory_domain &&
+               (host.legacy() || host.ilp32() || !arch.has(arch.OWNED_HEAP)):
                 return lex.error(sym.token(id), "linked memory contracts require Linux x64 heap")
         id += 1
     return unit

@@ -7,8 +7,8 @@ import codegen.fault_abi as fault
 import link.fixups as links
 import base.output as bin
 
-pub func reject(cc: Int, fail: Int, wide: Bool) -> Int:
-    if wide && fault.active():
+pub func reject(cc: Int, fail: Int) -> Int:
+    if fault.active():
         return fault.require((cc - 16) ^ 1, 1)
     bin.pair(0xf, cc)
     return links.relative(fail)
@@ -28,11 +28,11 @@ func vacant(base: Int, mark: Int, wide: Bool) -> Int:
 
 func occupied(move: Bool, mark: Int, wide: Bool, fail: Int) -> Int:
     vacant(0x16, mark, wide)
-    reject(0x84, fail, wide)
+    reject(0x84, fail)
     vacant(0x17, mark, wide)
     if move:
-        return reject(0x85, fail, wide)
-    return reject(0x84, fail, wide)
+        return reject(0x85, fail)
+    return reject(0x84, fail)
 
 // SI and DI are the validated source and destination. CX is the byte count.
 // A swap needs two occupied slots. A move needs vacant destinations.

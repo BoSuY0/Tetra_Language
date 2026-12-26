@@ -99,8 +99,12 @@ $ /usr/bin/bash agree.sh {compiler} @/. {WANT} {OPTION} {SOURCES}
 . files
 . same unlinked none texts/unlinked.t4 examples/cli/ffi/system_libraries.tetra \
   examples/cli/stdlib/synchronization.tetra
-. same unlinked none examples/cli/privacy/main.t4
 . same accepted -latomic examples/cli/stdlib/synchronization.tetra
+= a program without its broker
+* linux-x64 privacy requires x64
+. agree
+. files
+. same unlinked none examples/cli/privacy/main.t4
 = an exported function with a Bool is a C function with a _Bool
 : flags.t4
 + module flags
@@ -116,7 +120,7 @@ $ tetra check --emit=obj flags.t4
 " Checked: flags.t4\n
 $ tetra build --emit=obj -o flags.o flags.t4
 " Built: flags.o\n
-$ /usr/bin/env PATH=/usr/bin cc -no-pie -o caller caller.c flags.o
+$ /usr/bin/env PATH=/usr/bin cc {width} -no-pie -o caller caller.c flags.o
 $ caller
 ? 100
 = a check reads the tests, which a build leaves out

@@ -1,5 +1,6 @@
 // Run a book of cases: complete inputs, commands and observations.
 //   = case name              @ reference test covered by the case
+//   * TARGET REASON          directly below the name: the case is only for this target
 //   : file                   + source line, \ escaped text without a newline
 //   $ command                & NAME=VALUE for the next command
 //   < text, { hexadecimal and [ count scale bias append to its input
@@ -15,6 +16,7 @@
 //     as {server} and the directory as {dir}. {compiler} is the compiler's path.
 //   c name|prefix keeps the output word after a prefix as {name}. Paths, texts and
 //     commands may use it
+//     {target} is the target of commands that name none, {width} the option of a C compiler
 //   u text repeats the last command until its stdout contains the text
 //   a path text appends to a file
 //   k pid kills a process       p path source copies a repository file
@@ -98,6 +100,8 @@ var talking: Bool
 var given: [16]Int
 var given_value: [16]Int
 var givens: Int
+// Commands of the compiler without a target build for this one.
+var platform: Int
 // Variables that the supervisor does not know start through /usr/bin/env.
 var foreign: [16]Int
 var foreigners: Int
@@ -761,6 +765,14 @@ uses io, link:
         begin(s.intern(rest))
         return t.require(before == 0 || title != before, "duplicate obligation")
     t.require(title != 0, "obligation row without a case")
+    if kind == 42:
+        t.require(op == 0 && file == 0, "a target stands directly below the name of a case")
+        if head_word(rest) != platform:
+            // The case belongs to nobody here, so its name is no result.
+            outside = true
+            title = 0
+            cases -= 1
+        return 0
     if kind == 64 || broken:
         return 0
     if kind == 58:
@@ -1183,6 +1195,14 @@ uses io:
     givens += 1
     return givens
 
+pub func build_for(name0: Int) -> Int
+uses io:
+    platform = name0
+    define(s.join(s.literal("target"), "=", name0))
+    if s.is(name0, "linux-x86"):
+        return define(s.literal("width=-m32"))
+    return define(s.literal("width=-m64"))
+
 // Run only part `part` of `parts`, counted from one. Every case belongs to exactly one part.
 pub func divide(part: Int, parts: Int) -> Int
 uses io:
@@ -1206,6 +1226,8 @@ pub func run(path: Int, aloud: Bool) -> Int
 uses io, link:
     label = path
     talking = aloud
+    if platform == 0:
+        build_for(s.literal("linux-x64"))
     folder = t.path_in("w")
     book = unrolled(s.text(joined(s.text(paths.read(path)))), true)
     settled = true

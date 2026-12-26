@@ -2,6 +2,7 @@ module codegen.i386
 
 import codegen.i386_abi as abi
 import codegen.collections as moves
+import codegen.fault_abi as fault
 import codegen.i386_collections as collections
 import codegen.i386_float as floating
 import codegen.i386_heap as heap
@@ -17,6 +18,7 @@ import codegen.island_faults as island_faults
 import codegen.library as library
 import codegen.owner as owner
 import codegen.storage as storage
+import codegen.telemetry as telemetry
 import codegen.x86_atomic as atomic
 import check.actor as actors
 import check.attributes as attrs
@@ -26,7 +28,9 @@ import check.code as ir
 import check.scalar_trap as scalar
 import check.assembly_data as assembly_data
 import lib.core.wire as wire
+import link.dwarf as dwarf
 import link.dynamic as dynamic
+import link.elf as image
 import link.fixups as links
 import base.output as bin
 import link.linux32 as elf
@@ -34,13 +38,18 @@ import codegen.objects as objects
 import link.reloc as place
 import codegen.tobj as tobj
 import opt.lifetime as lifetime
+import check.stack as stack
 import base.host as host
 import base.errors as errors
+import check.product as product
 import check.symbols as sym
 
 var bounds: Int
+var memory_fail: Int
 var scalar_fail: Int
 var exhausted_fail: Int
+// The code behind the opening of the present function.
+var opened: Int
 
 func invoke(tag: Int, id: Int, args: Int) -> Int:
     var count = args
@@ -74,7 +83,7 @@ uses io:
         return 0
     if tag == ir.ENTER:
         bin.triple(0x55, 0x89, 0xe5)
-        ops.adjust(-a)
+        ops.reserve(a)
         var header = sym.first_header(b)
         while header != 0:
             bin.pair(0xc7, 0x85)
@@ -91,34 +100,35 @@ uses io:
             bin.pair(0x31, 0xd2)
         else:
             ops.pop()
-        return bin.pair(0xc9, 0xc3)
+        fault.leave(1)
+        return bin.byte0(0xc3)
     if tag == ir.POP:
-        return ops.adjust(8)
+        return ops.drop(1)
     if tag == ir.PANIC && a == ir.EXHAUSTED:
         bin.byte0(0xe9)
         return links.relative(exhausted_fail)
+    if tag == ir.PANIC && fault.active():
+        return fault.raise(3)
+    if tag == ir.PANIC:
+        linux.write(2, false)
+        bin.byte0(0xe9)
+        return links.relative(bounds)
     if tag == ir.UNWIND:
-        return ops.adjust(a * 8)
-    if tag == ir.LOCAL || tag == ir.SAVE || tag == ir.INC:
-        ops.local(7, a)
-        if tag == ir.LOCAL:
-            return memory.read(0, 8)
-        if tag == ir.INC:
-            bin.triple(0x83, 7, 1)
-            bin.triple(0x83, 0x57, 4)
-            return bin.byte0(0)
-        ops.pop()
-        return memory.write(8)
+        return ops.drop(a)
+    if tag == ir.LOCAL:
+        return ops.load(a)
+    if tag == ir.SAVE:
+        return ops.store(a)
+    if tag == ir.INC:
+        ops.framed(0x83, 0, ops.slot(a))
+        bin.byte0(1)
+        ops.framed(0x83, 0x10, ops.slot(a) + 4)
+        return bin.byte0(0)
     if tag == ir.JUMP:
         bin.byte0(0xe9)
         return links.fix(a)
     if tag == ir.TRUE || tag == ir.FALSE:
-        ops.pop()
-        bin.pair(9, 0xd0)
-        if tag == ir.TRUE:
-            bin.pair(0xf, 0x85)
-        else:
-            bin.pair(0xf, 0x84)
+        ops.decide(tag == ir.TRUE)
         return links.fix(a)
     if tag == ir.ENCLOSE:
         return arena.enclose(a, b, bounds)
@@ -135,12 +145,18 @@ uses io:
         return linux.switch_context(a != 0)
     if ir.threads(tag):
         return threads.generate(tag, a, b, bounds)
-    if ir.raws(tag) || tag == ir.ATOMIC:
+    if ir.channels(tag):
+        return threads.channel(tag, a, bounds)
+    if tag == ir.RAW_DROP:
         return raw_memory.generate(tag, a, b, bounds)
+    if ir.raws(tag) || tag == ir.ATOMIC:
+        return raw_memory.generate(tag, a, b, memory_fail)
     if ir.islands(tag):
         if host.kernel():
             return errors.fail("island mappings require Linux")
         return regions.generate(tag, a, b, bounds)
+    if tag == ir.BARRIER && a >= ir.ARENA_PAUSE:
+        return heap.region(a, bounds)
     if tag == ir.BARRIER:
         return atomic.barrier(a)
     if tag == ir.X86_TEMPLATE:
@@ -154,7 +170,7 @@ uses io:
     if tag == ir.C_ENTRY:
         return abi.callback(a)
     if tag == ir.SHARED_RANGE && plan.enabled():
-        return heap.check(a, bounds)
+        return heap.check(a, memory_fail)
     if tag == ir.COLLECTION || tag == ir.REPLACE_SLICE || tag == ir.COPY_INTO:
         return collections.generate(tag, a, bounds)
     if tag == ir.DESCRIPTOR || tag == ir.TRANSFER:
@@ -178,6 +194,26 @@ uses io:
             return errors.fail("freestanding i386 code cannot depend on Linux")
         return linux.generate(tag, a, b, bounds)
     return memory.generate(tag, a, b, bounds)
+
+// The instruction took pushes back, so that it and those before it start at an earlier place.
+func settle(pc: Int) -> Int:
+    var i = pc
+    while i > 0 && links.offset(i) > ops.started() && ir.op(i) != ir.ENTER:
+        links.define(i, ops.started())
+        i -= 1
+    return i
+
+// The last action of a function calls itself. Its arguments go to the places of the present ones
+// and the function starts again behind its opening.
+func again(pc: Int, id: Int) -> Bool
+uses io:
+    if !lifetime.reuses_frame(pc, id):
+        return false
+    for i in 0..<ir.aux(pc):
+        ops.store(16 + 8 * i)
+    bin.byte0(0xe9)
+    links.relative(opened)
+    return true
 
 func raw(id: Int, start: Int) -> Int
 uses io:
@@ -217,43 +253,63 @@ uses io:
 pub func generate() -> Int
 uses io:
     moves.share_nothing()
-    var size = objects.prepare(owner.prepare(storage.bytes()), false)
-    if host.relocatable():
-        size = abi.begin(size)
+    ops.begin_code()
+    var size = linux.reserve_clock(objects.prepare(owner.prepare(storage.bytes()), false))
+    let embedded = host.native_object() || host.system_link()
+    var leave = 0
+    if embedded:
+        size = library.begin(size)
     else if host.object():
         tobj.begin()
     else:
-        size = sym.place_elements(dynamic.inherit(linux.reserve_clock(size)))
-        if !dynamic.inherits():
-            place.export_reject_imports()
+        size = sym.place_elements(dynamic.inherit(size))
+        image.report(fault.active())
         elf.header(size)
         abi.keep_environment()
         arena.initialize()
         objects.initialize()
         linux.start_clock()
-        if actors.reactor_entry() != 0:
-            // The scheduler gives the main program a stack with a guard page.
-            ops.immediate(0)
-            ops.immediate(131072)
-            ops.call(actors.reactor_entry())
-            bin.pair(0x89, 0xc4)
+        fault.start(actors.reactor_entry() != 0)
+        telemetry.start()
+        if !plan.unshared() && plan.enabled():
+            let skip = ops.jump()
+            heap.gates()
+            ops.bind(skip)
+        heap.start()
+        // The scheduler gives the main program a stack with a guard page.
+        fault.main_stack(actors.reactor_entry())
         ops.call(sym.entry())
+        heap.stop()
+        leave = bin.pos()
+        telemetry.flush()
         linux.exit()
+    if embedded || host.object():
+        heap.gates()
     bounds = bin.pos()
-    if host.relocatable() || host.object():
+    if embedded || host.object():
         bin.pair(0xf, 0xb)
     else:
         ops.move(0, 70)
-        linux.exit()
+        bin.byte0(0xe9)
+        links.relative(leave)
+    abi.trap(bounds)
+    // As on x64: the Linux v2 provider tells a failed check of an address from other traps.
+    memory_fail = bounds
+    if host.standalone_linux() && host.explicit_memory_v2():
+        memory_fail = bin.pos()
+        ops.move(0, 2)
+        bin.byte0(0xe9)
+        links.relative(leave)
     island_faults.emit(bounds)
-    island_faults.views(bounds)
+    island_faults.views(memory_fail)
     floating.arithmetic()
+    ops.divisions()
     scalar_fail = bounds
     exhausted_fail = bounds
     island_faults.heap_damage(bounds)
     if !host.kernel() && (scalar.required() || scalar.exhausted() || plan.refuses_blocks()):
         var shutdown = bounds
-        if host.relocatable() || host.object():
+        if embedded || host.object():
             shutdown = bin.pos()
             ops.move(0, scalar.EXIT)
             linux.exit()
@@ -263,12 +319,18 @@ uses io:
             exhausted_fail = island_faults.report(scalar.mismatch(), shutdown)
         if plan.refuses_blocks():
             island_faults.heap_damage(island_faults.report(plan.refusal(), shutdown))
+    fault.emit()
+    linux.emit_clock(bounds)
     objects.emit()
     moves.share_copies(false)
-    let serial = plan.sequential()
+    // Object allocations belong to the heap of the program that links them.
+    let serial = plan.sequential() && !host.object()
+    // The whole call of such a function runs outside of an active arena.
+    var paused = false
     var scoped = false
     var byte_scope = false
     var restart = -1
+    var caller = 0
     var i: Int = 0
     while i < ir.pc():
         let b = ir.aux(i)
@@ -278,22 +340,54 @@ uses io:
             i = raw(b, i)
             continue
         links.label(i)
+        ops.fresh(ir.op(i) == ir.ENTER || stack.targeted(i) || host.debug())
         if ir.op(i) == ir.ENTER:
             scoped = heap.scope(serial && lifetime.scoped(i))
-            byte_scope = serial && lifetime.byte_scope(i)
+            byte_scope = plan.region_scope(i) || serial && lifetime.byte_scope(i)
             if scoped || byte_scope:
                 restart = lifetime.restart(i)
+            paused = plan.keeps(b)
+            caller = b
+        plan.site(i)
         if (scoped || byte_scope) && (ir.op(i) == ir.RET || i == restart):
             arena.restore(bounds, byte_scope || i != restart, byte_scope)
-        instruction(ir.op(i), ir.arg(i), b)
+        if paused && ir.op(i) == ir.RET:
+            heap.pause(true)
+        if ir.op(i) == ir.BARRIER && ir.arg(i) == ir.ARENA_PAUSE:
+            // Only the next instruction runs outside of the region. An error of a callee is a
+            // result, so there is one way to continue.
+            i += 1
+            links.label(i)
+            ops.fresh(true)
+            plan.site(i)
+            heap.pause(false)
+            instruction(ir.op(i), ir.arg(i), ir.aux(i))
+            heap.pause(true)
+        else if ir.op(i) != ir.CALL || scoped || byte_scope || paused || !again(i, caller):
+            instruction(ir.op(i), ir.arg(i), b)
+        settle(i)
         if (scoped || byte_scope) && ir.op(i) == ir.ENTER:
             arena.checkpoint(byte_scope)
+        if paused && ir.op(i) == ir.ENTER:
+            heap.pause(false)
+        if ir.op(i) == ir.ENTER:
+            opened = bin.pos()
         i += 1
     if host.relocatable():
         place.place_enter(0)
     links.label(ir.pc())
-    if host.relocatable():
+    telemetry.finish()
+    fault.finish()
+    if embedded:
         return library.finish(size)
     if host.object():
         return tobj.save(size)
+    if host.debug() && host.saving():
+        if !image.extensible():
+            elf.save()
+            return dwarf.save()
+        elf.close()
+        dwarf.embed()
+        product.save()
+        return dwarf.save()
     return elf.save()

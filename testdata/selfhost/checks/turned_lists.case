@@ -24,13 +24,14 @@ $ tetra run --target wasm32-wasi -I @/. main.t4
 . built linux-x86 {STATUS}
 . others {STATUS} {STATUS}
 )
-# A trap has its own number on x86, and a name in front of the trace on x64.
+# A trap has a name in front of the trace on Linux.
 ( traps
-$ tetra build --target linux-x64 -I @/. -o program main.t4
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} -I @/. -o program main.t4
 $ program
 ? 1
 ! tetra: bounds trap
-. built linux-x86 70
+%
 . others 70 1
 ! unreachable
 )

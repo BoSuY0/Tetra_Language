@@ -265,13 +265,13 @@ Function entries:
 - Module: `lib.core.filesystem`
   - Signature: `func exists(path: String, io_cap: cap.io) -> Bool`
   - Effects: `io`
-  - Stability: stable `v0.4.0` linux-x64 slice; `fs_exists` linux-x86/linux-x32 smokes plus
-               scheduler composition
+  - Stability: stable `v0.4.0` linux-x64 slice; the same tests on linux-x86; `fs_exists`
+               linux-x32 smokes plus scheduler composition
   - Contract: Host-backed existence check through `__tetra_fs_exists`; requires an explicit `cap.io`
               token and returns false for missing, embedded-NUL, invalid, too-long, or unsupported
-              paths. On linux-x86 and linux-x32 this covers pure filesystem existence programs and
-              single-spawn self-host scheduler composition; broader filesystem/syscall parity
-              remains unpromoted.
+              paths. On linux-x32 this covers pure filesystem existence programs and single-spawn
+              self-host scheduler composition; broader filesystem/syscall parity remains
+              unpromoted there.
 
 - Module: `lib.core.filesystem`
   - Signature: `func has_leading_slash(path: String) -> Bool`
@@ -1386,7 +1386,7 @@ Entries:
 - Experimental mirror: `lib.experimental.filesystem`
   - Stable target: `lib.core.filesystem`
   - `v0.4.0` status: Compatibility mirror for filesystem helpers, including the linux-x64
-                     host-backed `exists` slice and the fs-only linux-x86/linux-x32 smokes.
+                     host-backed `exists` slice, linux-x86 and the fs-only linux-x32 smokes.
 
 - Experimental mirror: `lib.experimental.io`
   - Stable target: `lib.core.io`

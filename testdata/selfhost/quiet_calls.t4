@@ -1,0 +1,44 @@
+// A seccomp filter that ends the process at any system call but write and exit.
+module quiet_calls
+
+import lib.sys.linux as linux
+
+var filter: [5]u64
+var program: [2]u64
+
+// The filter sees the numbers of the processor. The library takes those of x64 everywhere.
+@cfg(target_os = "linux", target_arch = "x64")
+func number(wide: u64, narrow: u64) -> u64:
+    return wide
+
+@cfg(target_os = "linux", target_arch = "x86")
+func number(wide: u64, narrow: u64) -> u64:
+    return narrow
+
+func rule(code: u64, equal: u64, k: u64) -> u64:
+    return code | equal << 16u64 | k << 32u64
+
+// Two words: the number of rules and their address.
+func describe(address: usize) -> void:
+    program[0] = 5u64
+    if sizeof(usize) == 4usize:
+        program[0] = 5u64 | (address as u64) << 32u64
+    program[1] = address as u64
+
+pub func forbid() -> Bool
+uses io, mem:
+    filter[0] = rule(0x20u64, 0u64, 0u64)
+    filter[1] = rule(0x15u64, 2u64, number(1u64, 4u64))
+    filter[2] = rule(0x15u64, 1u64, number(60u64, 1u64))
+    filter[3] = rule(0x6u64, 0u64, 0x80000000u64)
+    filter[4] = rule(0x6u64, 0u64, 0x7fff0000u64)
+    unsafe:
+        describe(filter.ptr as usize)
+        return linux.syscall5(157u64, 38u64, 1u64, 0u64, 0u64, 0u64) == 0i64 &&
+            linux.syscall3(157u64, 22u64, 2u64, program.ptr as u64) == 0i64
+
+// The ordinary end of a program needs more calls than the filter allows.
+pub func leave(status: Int) -> void
+uses io:
+    unsafe:
+        linux.syscall1(60u64, status as u64)

@@ -1,10 +1,12 @@
 // Run one book of cases and report each case under its name.
-// Usage: check_book COMPILER PRIVATE_DIR BOOK [part=I/N] [NAME=VALUE...]
+// Usage: check_book COMPILER PRIVATE_DIR BOOK [part=I/N] [target=TARGET] [NAME=VALUE...]
 module check_book
 
 import backend_tool as t
 import case_book as book
 import case_records as rec
+import base.lines as lines
+import base.output as bin
 import base.paths as paths
 import base.spelling as s
 import lib.core.wire as w
@@ -23,6 +25,30 @@ uses io:
     book.divide(part, rec.decimal(s.intern(paths.slice(v, i + 1, v.len))))
     return true
 
+// A script that adds the target to the commands that have none. A Todex has no target.
+func prepare(target: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("#!/usr/bin/bash\ncompiler='")
+    s.emit(t.cc())
+    bin.raw("'\ncase $1 in\n")
+    bin.raw("build | run | test | check) ;;\n")
+    bin.raw("*) exec \"$compiler\" \"$@\" ;;\n")
+    bin.raw("esac\n")
+    bin.raw("for word; do\n    case $word in\n    --) break ;;\n")
+    bin.raw("    --target* | -target* | --all-targets | --freestanding | *todex)\n")
+    bin.raw("        exec \"$compiler\" \"$@\" ;;\n")
+    bin.raw("    esac\ndone\n")
+    bin.raw("exec \"$compiler\" \"$1\" --target=")
+    s.emit(target)
+    bin.raw(" \"${@:2}\"\n")
+    let text = s.capture(at)
+    let fd = files.directory(-100, s.text(t.root()), false)
+    t.require(files.create_mode(fd, w.text_view("compiler\x00"), s.text(text), 493) >= 0,
+        "cannot write the script of the target")
+    files.close(fd)
+    return t.replace_compiler(t.path_in("compiler"))
+
 func main() -> Int
 uses io, link:
     let end = argv.read()
@@ -35,11 +61,16 @@ uses io, link:
     at = argv.next_arg(argv.next_arg(argv.next_arg(0)))
     let path = s.intern(argv.view(at))
     at = argv.next_arg(at)
+    var target = s.literal("linux-x64")
     while at < end:
         let given = s.intern(argv.view(at))
-        if !divided(given):
+        if lines.prefix(s.text(given), "target="):
+            target = s.intern(paths.slice(s.text(given), 7, s.text(given).len))
+            prepare(target)
+        else if !divided(given):
             book.define(given)
         at = argv.next_arg(at)
+    book.build_for(target)
     let failures = book.run(path, true)
     t.require(failures == 0 && book.count_cases() > 0, "failed cases")
     return 0

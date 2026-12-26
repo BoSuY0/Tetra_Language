@@ -54,7 +54,12 @@
 +         let signal = status >> 8 & 255
 +         if signal == 19:
 +             // Register 0 has the address; register 7 says: reads and writes of four bytes.
-+             if !traced(6u64, pid, 848u64, word) || !traced(6u64, pid, 904u64, 0xf0001u64):
++             let size = sizeof(usize) as u64
++             var first = 848u64
++             if size == 4u64:
++                 first = 252u64
++             let last = first + 7u64 * size
++             if !traced(6u64, pid, first, word) || !traced(6u64, pid, last, 0xf0001u64):
 +                 return 102
 +         else if signal == 5:
 +             count += 1u64

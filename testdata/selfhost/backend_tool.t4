@@ -44,6 +44,11 @@ pub func root() -> Int:
 pub func cc() -> Int:
     return compiler
 
+// Commands use this program as the compiler from now on.
+pub func replace_compiler(path: Int) -> Int:
+    compiler = path
+    return path
+
 pub func repo() -> Int:
     return repository
 

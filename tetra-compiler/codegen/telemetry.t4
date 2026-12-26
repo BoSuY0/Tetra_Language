@@ -4,6 +4,8 @@ module codegen.telemetry
 
 import check.catalog as catalog
 import codegen.abi as abi
+import codegen.i386_linux as linux
+import codegen.i386_ops as ops
 import check.lexer as lex
 import check.allocator as allocator
 import check.code as ir
@@ -43,6 +45,8 @@ func push(target: Int) -> Int:
 pub func start() -> Int:
     if allocator.opening() == 0:
         return bin.pos()
+    if host.i386():
+        return start_x86()
     bin.triple(0x48, 0x8d, 0x5)
     address_slot = bin.word(0)
     bin.byte0(0x50)
@@ -98,7 +102,11 @@ uses io:
     if allocator.opening() == 0:
         return bin.pos()
     let base = bin.align(8)
-    bin.patch(address_slot, base - address_slot - 4)
+    if host.i386():
+        // The constant follows the anchor of its code by two bytes.
+        bin.patch(address_slot, base - address_slot + 2)
+    else:
+        bin.patch(address_slot, base - address_slot - 4)
     var functions = 1
     var i = 0
     while i < ir.pc():
@@ -142,7 +150,11 @@ uses io:
 pub func flush() -> Int:
     if allocator.flush() == 0:
         return bin.pos()
-    bin.pair(0x50, 0xe9)
+    if host.i386():
+        ops.word(0)
+    else:
+        bin.byte0(0x50)
+    bin.byte0(0xe9)
     let jump = bin.word(0)
     let path = bin.pos()
     var i = 0
@@ -156,6 +168,8 @@ pub func flush() -> Int:
     json.quoted(files.basename(host.destination()))
     bin.patch(len_at, bin.pos() - program)
     bin.patch(jump, bin.pos() - jump - 4)
+    if host.i386():
+        return flush_x86(path, program)
     push(path)
     push(program)
     abi.call(allocator.flush())

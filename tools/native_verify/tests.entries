@@ -590,6 +590,7 @@ book documentation_rules
 book outcomes
     groups quick
     groups self-check language
+    target linux-x86 x86 quick self-check
     limit 180
     writes 4
     arg seed={seed}
@@ -597,11 +598,13 @@ book outcomes
 book imports
     groups quick
     groups self-check language
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
 
 book literals
     groups self-check language
+    target linux-x86 x86 self-check
     limit 180
     arg seed={seed}
     needs chromium
@@ -610,67 +613,85 @@ book literals
 book actor_lifetimes
     groups quick
     groups self-check language
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
 
 book capabilities
     groups quick
     groups self-check language
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
 
 book small_images
     groups self-check language
+    target linux-x86 x86 self-check
+    needs linux-x86=/usr/lib32/crt1.o
     limit 180
     arg seed={seed}
 
 book buffers
     groups self-check language
+    target linux-x86 x86 self-check
+    needs linux-x86=/usr/lib32/crt1.o
     limit 180
     arg seed={seed}
 
 book holders
     groups self-check language
+    target linux-x86 x86 self-check
     limit 180
     arg seed={seed}
 
 book registers
     groups self-check language
+    target linux-x86 x86 self-check
+    needs linux-x86=/usr/lib32/crt1.o
     limit 180
     arg seed={seed}
 
 book volatile_reads
     groups self-check language
+    target linux-x86 x86 self-check
+    needs linux-x86=/usr/lib32/crt1.o
     limit 60
     untraced
 
 book closure_owners
     groups self-check language
+    target linux-x86 x86 self-check
     limit 180
 
 book text_loans
     groups self-check language
+    target linux-x86 x86 self-check
     limit 180
 
 book destructors
     groups self-check language
+    target linux-x86 x86 self-check
     limit 180
 
 book global_values
     groups self-check language
+    target linux-x86 x86 self-check
     limit 180
 
 book list_flags
     groups self-check language
+    target linux-x86 x86 self-check
     limit 180
 
 book value_owners
     groups self-check language
+    target linux-x86 x86 self-check
     limit 180
 
 book library_io
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 60
     covers testdata/selfhost/library_io.t4
 
@@ -696,16 +717,19 @@ book kept_storage
 
 book foreign_memory
     groups self-check language
+    target linux-x86 x86 self-check
     limit 180
 
 book heap_views
     groups quick
     groups self-check language
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
 
 book heap_fast
     groups self-check native
+    target linux-x86 x86 self-check
     limit 180
     arg seed={seed}
     covers testdata/selfhost/first_span.t4
@@ -713,9 +737,11 @@ book heap_fast
     covers testdata/selfhost/heap_drift.t4 testdata/selfhost/heap_growth.t4
     covers testdata/selfhost/heap_growth_plain.t4
     covers testdata/selfhost/heap_locked.t4 testdata/selfhost/heap_maps.t4 testdata/selfhost/heap_pace.t4 testdata/selfhost/heap_quiet.t4
+    covers testdata/selfhost/quiet_calls.t4
 
 book working_set
     groups self-check native
+    target linux-x86 x86 self-check
     limit 180
     needs qemu-aarch64
     covers testdata/selfhost/deep_calls.t4 testdata/selfhost/first_list.t4
@@ -723,12 +749,15 @@ book working_set
 
 book arena
     groups self-check native
+    target linux-x86 x86 self-check
     limit 180
     arg seed={seed}
     covers testdata/selfhost/arena_budget.t4 testdata/selfhost/arena_pace.t4 testdata/selfhost/arena_threads.t4 testdata/selfhost/arena_values.t4
+    covers testdata/selfhost/quiet_calls.t4
 
 book heap_threads
     groups self-check native
+    target linux-x86 x86 self-check
     limit 180
     arg seed={seed}
     covers testdata/selfhost/heap_growth_lanes.t4
@@ -738,37 +767,44 @@ book heap_threads
 book patterns
     groups quick
     groups self-check language
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
 
 book specialization
     groups quick
     groups self-check language
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
 
 book surface_turns
     groups quick
     groups self-check language
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
 
 book text_literals
     groups quick
     groups self-check language
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
 
 book unnamed_values
     groups self-check language
+    target linux-x86 x86 self-check
     limit 300
 
 book unproven_values
     groups self-check language
+    target linux-x86 x86 self-check
     limit 300
 
 book moved_slices
     groups self-check language
+    target linux-x86 x86 self-check
     limit 300
 
 book record_slices
@@ -778,6 +814,8 @@ book record_slices
 
 book narrow_values
     groups self-check language
+    target linux-x86 x86 self-check
+    needs linux-x86=/usr/lib32/crt1.o
     limit 120
     arg values={program:testdata/selfhost/narrow/values.t4}
     needs cc qemu-aarch64
@@ -804,6 +842,7 @@ book turned_lists
 
 book stored_layouts
     groups self-check language
+    target linux-x86 x86 self-check
     limit 300
     arg object={program:testdata/selfhost/object_probe.t4}
     needs jq
@@ -811,6 +850,7 @@ book stored_layouts
 
 book record_views
     groups self-check language
+    target linux-x86 x86 self-check
     limit 300
 
 book value_shapes
@@ -821,9 +861,11 @@ book value_shapes
 
 book beside
     groups self-check language
+    target linux-x86 x86 self-check
 
 book inout_places
     groups self-check language
+    target linux-x86 x86 self-check
     limit 300
     arg shapes={program:testdata/selfhost/shapes/shapes.t4}
     arg names={program:testdata/selfhost/shapes/names.t4}
@@ -899,6 +941,7 @@ suite frame_steps
 
 book managed
     groups self-check native
+    target linux-x86 x86 self-check
     limit 180
     arg seed={seed}
     covers testdata/selfhost/lifetime_cases
@@ -906,30 +949,36 @@ book managed
 book scalar
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
 
 book optimization
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
 
 book scalar_traps
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
 
 book scopes
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
+    needs linux-x86=/usr/lib32/crt1.o
     limit 180
     arg seed={seed}
 
 book lifetimes
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
     needs chromium
@@ -937,11 +986,13 @@ book lifetimes
 
 book actor_monitors
     groups self-check native
+    target linux-x86 x86 self-check
     limit 180
 
 book actor_capacity
     groups quick
     groups self-check native
+    target linux-x86 x86 self-check
     limit 180
     arg seed={seed}
 
@@ -973,6 +1024,7 @@ book execution
 book island_guard
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
 
@@ -1074,6 +1126,7 @@ book command_flags
 book assembly
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
     needs cc
@@ -1081,6 +1134,8 @@ book assembly
 book ffi
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
+    needs linux-x86=/usr/lib32/crt1.o
     limit 180
     arg seed={seed}
     needs cc llvm-objdump ld64.lld
@@ -1090,7 +1145,7 @@ book ilp32
     groups self-check native
     limit 180
     arg seed={seed}
-    needs clang ld.lld
+    needs as clang ld.lld
 
 book actor_packets
     groups quick
@@ -1110,6 +1165,7 @@ book packets
 
 book spans
     groups self-check native
+    target linux-x86 x86 self-check
     limit 180
     arg seed={seed}
     needs openssl chromium
@@ -1176,6 +1232,8 @@ book dev
 book check_build
     groups quick
     groups self-check language
+    target linux-x86 x86 quick self-check
+    needs linux-x86=/usr/lib32/crt1.o
     limit 180
     parts 3
     needs bash cc ld
@@ -1241,6 +1299,7 @@ book render
 book telemetry
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
     needs jq
@@ -1248,6 +1307,7 @@ book telemetry
 book reports
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
     needs jq
@@ -1289,6 +1349,7 @@ book privacy
 book reactor
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
     needs llvm-objdump
@@ -1297,17 +1358,21 @@ book reactor
 book faults
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
+    needs linux-x86=/usr/lib32/crt1.o
     limit 180
     arg seed={seed}
 
 book copies
     groups self-check native
+    target linux-x86 x86 self-check
     limit 180
     arg seed={seed}
 
 book descriptors
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
 
@@ -1320,6 +1385,7 @@ book editor
 book workloads
     groups quick
     groups self-check native
+    target linux-x86 x86 self-check
     limit 180
     arg seed={seed}
     arg bench={program:testdata/selfhost/bench_peer.t4}
@@ -1344,6 +1410,8 @@ book history_transport
 book samples
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
+    needs linux-x86=/usr/lib32/crt1.o
     limit 180
     arg seed={seed}
     needs objdump
@@ -1351,6 +1419,7 @@ book samples
 book actors
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
     needs /proc/sys/abi/vsyscall32
@@ -1380,6 +1449,7 @@ book wasi
 book formats
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
     needs llvm-readobj llvm-objdump
@@ -1387,6 +1457,7 @@ book formats
 book refusals
     groups quick
     groups self-check native
+    target linux-x86 x86 quick self-check
     limit 180
     arg seed={seed}
     needs as

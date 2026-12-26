@@ -278,6 +278,7 @@ m expected linux-x86
 m expected linux-x32
 m expected wasm32-wasi
 = the version of the layout
+* linux-x64 objects for linux-x86 pass only scalars, pointers and C records
 : rows.t4
 + module rows
 +

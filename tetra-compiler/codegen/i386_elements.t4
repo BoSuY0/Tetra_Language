@@ -2,6 +2,7 @@
 // bytes here too.
 module codegen.i386_elements
 
+import codegen.cell_checks as cells
 import codegen.collections as moves
 import codegen.i386_heap as heap
 import codegen.i386_ops as ops
@@ -15,16 +16,20 @@ import check.symbols as sym
 import base.host as host
 import base.output as bin
 
+func reject(cc: Int, reports: Bool, fail: Int) -> Int:
+    if reports:
+        return cells.reject(cc, fail)
+    return ops.guard(cc, fail)
+
 // The list and the index are on the stack. EDI gets the address of the element, or of the cell
 // of its box.
 func find(detail: Int, fail: Int) -> Int
 uses io:
     let list = elements.list(detail)
-    ops.take(1)
-    ops.take(7)
+    ops.gather(false, false)
     if elements.check(detail) >= 0:
         bin.triple(0x3b, 0x4f, -8)
-        ops.guard(0x83, fail)
+        reject(0x83, elements.missing(detail) != elements.TRAPS, fail)
     bin.pair(0x8b, 0x3f)
     ops.scale(1, stored.stride(list))
     return bin.pair(1, 0xcf)
@@ -49,7 +54,7 @@ uses io:
     if elements.loose(detail):
         empty = ops.branch(0x84)
     else:
-        ops.guard(0x84, fail)
+        reject(0x84, elements.missing(detail) == elements.REPORTS, fail)
     if inline:
         bin.pair(0x89, 0xfe)
     return empty
@@ -71,7 +76,8 @@ uses io:
         moves.memory(0x8b, 2, 6, at + 4)
         return ops.push()
     if unit < 0:
-        return bin.triple(0x99, 0x52, 0x50)
+        bin.byte0(0x99)
+        return ops.push()
     return ops.word(0)
 
 func finish(empty: Int, block: Int) -> Int:

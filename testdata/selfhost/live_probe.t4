@@ -283,7 +283,7 @@ uses io:
     require(threads(pid) == 1, "a second thread without work")
     close(feed)
     require(finish(pid) == 0, "unexpected exit status")
-    bin.raw("actor and reactor stacks lie between guard pages\n")
+    bin.raw("actor and signal stacks lie between guard pages\n")
     return 0
 
 func limit(pid: Int, bytes: u64) -> Int

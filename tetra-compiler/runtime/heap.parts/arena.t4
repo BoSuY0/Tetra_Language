@@ -32,8 +32,20 @@ const OUTER: isize = 9isize
 const REFUSED: isize = 10isize
 const OUTER_PAUSES: isize = 11isize
 const BITS: isize = 16isize
-// Every header lies in the middle of 16 bytes, so the payloads start at such a multiple.
+// Each word of the bits stands for this many headers. Every header lies in the middle of
+// 16 bytes, so the payloads start at such a multiple.
+@cfg(target_arch = "x64")
+const ROW_SHIFT: usize = 6usize
+@cfg(target_arch = "x64")
+const LAST_BIT: usize = 63usize
+@cfg(target_arch = "x64")
 const CHUNK_HEAD: usize = 648usize
+@cfg(target_arch = "x86")
+const ROW_SHIFT: usize = 5usize
+@cfg(target_arch = "x86")
+const LAST_BIT: usize = 31usize
+@cfg(target_arch = "x86")
+const CHUNK_HEAD: usize = 584usize
 
 func active_arena() -> usize
 uses mem:
@@ -120,8 +132,8 @@ func arena_mark(at: usize, live: Bool) -> Int
 uses mem:
     let base = at & ~(UNIT - 1usize)
     let index = at - base >> 4usize
-    let row = BITS + (index >> 6usize) as isize
-    let bit = 1usize << (index & 63usize)
+    let row = BITS + (index >> ROW_SHIFT) as isize
+    let bit = 1usize << (index & LAST_BIT)
     if live:
         return set(base, row, word(base, row) | bit)
     return set(base, row, word(base, row) & ~bit)
@@ -130,7 +142,7 @@ func arena_marked(at: usize) -> Bool
 uses mem:
     let base = at & ~(UNIT - 1usize)
     let index = at - base >> 4usize
-    return word(base, BITS + (index >> 6usize) as isize) >> (index & 63usize) & 1usize != 0usize
+    return word(base, BITS + (index >> ROW_SHIFT) as isize) >> (index & LAST_BIT) & 1usize != 0usize
 
 // The block with its header. The payload of the smallest slice starts inside of it.
 func arena_extent(total: usize, boxed: Bool) -> usize:
@@ -223,19 +235,19 @@ uses mem:
     if address - base < CHUNK_HEAD:
         return 0usize
     let index = address - HEAD - base >> 4usize
-    var row = (index >> 6usize) as isize
-    var bits = word(base, BITS + row) << (63usize - (index & 63usize))
+    var row = (index >> ROW_SHIFT) as isize
+    var bits = word(base, BITS + row) << (LAST_BIT - (index & LAST_BIT))
     if bits != 0usize:
-        return base + (index - 63usize + highest(bits) << 4usize) + HEAD
+        return base + (index - LAST_BIT + highest(bits) << 4usize) + HEAD
     while row > 0isize:
         row -= 1isize
         bits = word(base, BITS + row)
         if bits != 0usize:
-            return base + (((row as usize << 6usize) + highest(bits)) << 4usize) + HEAD
+            return base + (((row as usize << ROW_SHIFT) + highest(bits)) << 4usize) + HEAD
     return 0usize
 
 func highest(mask: usize) -> usize:
-    var i = 63usize
+    var i = LAST_BIT
     while mask >> i == 0usize:
         i -= 1usize
     return i
@@ -285,12 +297,13 @@ uses mem:
     if home == 0usize:
         return 2147483647isize
     let used = word(home, SPENT) + word(home, CURSOR) - word(home, NEWEST) - CHUNK_HEAD
-    let left = word(home, ALLOWED) as isize - used as isize
-    if word(home, REFUSED) != 0usize && left >= 0isize:
+    // Both can fill a word of 32 bits.
+    let left = word(home, ALLOWED) as isize as i64 - used as i64
+    if word(home, REFUSED) != 0usize && left >= 0i64:
         return -1isize
-    if left < -2147483648isize:
-        return -2147483648isize
-    return left
+    if left < -2147483648i64:
+        return ~2147483647isize
+    return left as isize
 
 // A collection asks before it grows. One means that the request fits.
 pub func arena_fits(count: usize, size: usize) -> Int

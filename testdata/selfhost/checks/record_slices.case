@@ -598,7 +598,7 @@ $ program
 +     core.collection_transfer(w, 0, v, 0, 2)
 +     return w[0].x
 . built linux-x64 1
-. built linux-x86 70
+. built linux-x86 1
 . others 70 1
 ! unreachable
 . small

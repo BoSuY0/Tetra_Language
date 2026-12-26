@@ -1,0 +1,289 @@
+// The end of the stack. An instruction leaves its value there with pushes. If no other code
+// reaches the next instruction, it takes the pushes back and uses the value where it is.
+module codegen.i386_ops
+
+const STACKED: Int = 0
+const PAIR: Int = 1
+// A register. The upper half of the value is zero.
+const WORD: Int = 2
+// A word of the frame.
+const FRAME: Int = 3
+const CONSTANT: Int = 4
+
+// The last pushes of the code, each directly behind the one before it.
+var kinds: [8]Int
+var starts: [8]Int
+var ends: [8]Int
+var lows: [8]Int
+var highs: [8]Int
+var noted: Int
+// How many of them a former instruction left.
+var ready: Int
+
+// The three values that `gather` found.
+var peeled: [3]Int
+var places: [3]Int
+var uppers: [3]Int
+
+// What `peel` found: the number of a register, a place in the frame or the constant.
+var low: Int
+var high: Int
+
+// The code of the present instruction starts here. Peeled pushes move it to the front.
+var begin: Int
+
+// EDX:EAX has the value of this place of the frame as long as the code ends here.
+var held: Int
+var held_at: Int
+
+// The flags at this position have the condition that the last WORD has as a number.
+var flagged: Int
+var flags_end: Int
+var condition: Int
+
+// Take code back. What was true at a later position is not any more.
+func back(at: Int) -> Int:
+    if held_at > at:
+        held_at = -1
+    if flags_end > at:
+        flags_end = -1
+    return bin.rewind(at)
+
+pub func forget() -> Int:
+    noted = 0
+    ready = 0
+    held_at = -1
+    flags_end = -1
+    return 0
+
+// Start an instruction. Other code can jump to a `joined` one.
+pub func fresh(joined: Bool) -> Int:
+    if joined || noted > 0 && ends[noted - 1] != bin.pos():
+        forget()
+    ready = noted
+    begin = bin.pos()
+    return begin
+
+pub func started() -> Int:
+    return begin
+
+func note(kind: Int, start: Int, lower: Int, upper: Int) -> Int:
+    if noted > 0 && ends[noted - 1] != start:
+        noted = 0
+        ready = 0
+    if noted == kinds.len:
+        // Only the pushes that the next instructions can use matter.
+        for i in 1..<noted:
+            kinds[i - 1] = kinds[i]
+            starts[i - 1] = starts[i]
+            ends[i - 1] = ends[i]
+            lows[i - 1] = lows[i]
+            highs[i - 1] = highs[i]
+        noted -= 1
+        if ready > 0:
+            ready -= 1
+    kinds[noted] = kind
+    starts[noted] = start
+    ends[noted] = bin.pos()
+    lows[noted] = lower
+    highs[noted] = upper
+    noted += 1
+    return bin.pos()
+
+func on_top() -> Int:
+    if ready == 0 || ready != noted || ends[ready - 1] != bin.pos():
+        return STACKED
+    return kinds[ready - 1]
+
+// Take the last push back. STACKED says that the value is on the stack.
+func peel() -> Int:
+    let kind = on_top()
+    if kind != STACKED:
+        noted -= 1
+        ready = noted
+        low = lows[noted]
+        high = highs[noted]
+        back(starts[noted])
+        if starts[noted] < begin:
+            begin = starts[noted]
+    return kind
+
+func same(reg: Int, source: Int) -> Int:
+    if reg == source:
+        return bin.pos()
+    return bin.pair(0x89, 0xc0 + source * 8 + reg)
+
+func clear(reg: Int) -> Int:
+    return bin.pair(0x31, 0xc0 + reg * 9)
+
+func put(reg: Int, n: Int) -> Int:
+    if n == 0:
+        return clear(reg)
+    if n >= -128 && n < 128:
+        return bin.triple(0x6a, n, 0x58 + reg)
+    return move (reg, n)
+
+// The value goes to `reg`, its upper half to `upper`.
+func fill(kind: Int, reg: Int, upper: Int) -> Int:
+    if kind == STACKED:
+        return bin.pair(0x58 + reg, 0x58 + upper)
+    if kind == PAIR:
+        same(reg, 0)
+        return same(upper, 2)
+    if kind == WORD:
+        same(reg, low)
+        return clear(upper)
+    if kind == FRAME:
+        framed(0x8b, reg * 8, low)
+        return framed(0x8b, upper * 8, low + 4)
+    put(reg, low)
+    if reg == 0 && upper == 2 && high == low >> 31:
+        return bin.byte0(0x99)
+    return put(upper, high)
+
+pub func push() -> Int:
+    let start = bin.pos()
+    bin.pair(0x52, 0x50)
+    return note(PAIR, start, 0, 0)
+
+pub func pop() -> Int:
+    return fill(peel(), 0, 2)
+
+pub func take(reg: Int) -> Int:
+    let kind = peel()
+    if kind == STACKED:
+        bin.byte0(0x58 + reg)
+        return adjust(4)
+    return get(reg, kind, low)
+
+// The index goes to ECX and the list below it to EDI. A new element above them goes to EAX, and
+// its upper half to EDX if it is `wide`.
+pub func gather(element: Bool, wide: Bool) -> Int:
+    var values = 2
+    if element:
+        values = 3
+    // Only the first push can have its value in a register: the code for it changes others.
+    var found = 0
+    while found < values && ready > 0 && (found == 0 || remote(ready - 1)):
+        let kind = peel()
+        if kind == STACKED:
+            break
+        peeled[found] = kind
+        places[found] = low
+        uppers[found] = high
+        found += 1
+    for i in 0..<found:
+        low = places[i]
+        high = uppers[i]
+        if i == values - 2:
+            get(1, peeled[i], low)
+        else if i == values - 1:
+            get(7, peeled[i], low)
+        else if wide:
+            fill(peeled[i], 0, 2)
+        else:
+            get(0, peeled[i], low)
+    if found == values:
+        return bin.pos()
+    if element && found == 0:
+        bin.pair(0x58, 0x5a)
+    if found < values - 1:
+        bin.triple(0x59, 0x5f, 0x5f)
+    else:
+        bin.byte0(0x5f)
+    return adjust(4)
+
+// Whether code that changes registers keeps this value.
+func remote(entry: Int) -> Bool:
+    return kinds[entry] == FRAME || kinds[entry] == CONSTANT
+
+func get(reg: Int, kind: Int, value: Int) -> Int:
+    if kind == FRAME:
+        return framed(0x8b, reg * 8, value)
+    if kind == CONSTANT:
+        return put(reg, value)
+    return same(reg, value)
+
+pub func word(reg: Int) -> Int:
+    let start = bin.pos()
+    bin.triple(0x6a, 0, 0x50 + reg)
+    if reg == 0 || reg > 5:
+        return note(WORD, start, reg, 0)
+    return bin.pos()
+
+func constant_slot(lower: Int, upper: Int) -> Int:
+    let start = bin.pos()
+    immediate(upper)
+    immediate(lower)
+    return note(CONSTANT, start, lower, upper)
+
+pub func zero() -> Int:
+    return constant_slot(0, 0)
+
+pub func drop(slots: Int) -> Int:
+    var left = slots
+    while left > 0 && peel() != STACKED:
+        left -= 1
+    return adjust(left * 8)
+
+// The value of a word of the frame.
+pub func load(offset: Int) -> Int:
+    if held_at == bin.pos() && held == offset:
+        return push()
+    let start = bin.pos()
+    framed(0xff, 0x30, slot(offset) + 4)
+    framed(0xff, 0x30, slot(offset))
+    return note(FRAME, start, slot(offset), 0)
+
+pub func store(offset: Int) -> Int:
+    let kind = peel()
+    if kind == STACKED:
+        framed(0x8f, 0, slot(offset))
+        return framed(0x8f, 0, slot(offset) + 4)
+    fill(kind, 0, 2)
+    framed(0x89, 0, slot(offset))
+    framed(0x89, 0x10, slot(offset) + 4)
+    held = offset
+    held_at = bin.pos()
+    return held_at
+
+// The flags say whether the condition `cc` holds. The number for it is one or zero.
+pub func truth(cc: Int) -> Int:
+    let start = bin.pos()
+    bin.triple(0xf, cc, 0xc0)
+    bin.triple(0xf, 0xb6, 0xc0)
+    word(0)
+    flagged = start
+    flags_end = bin.pos()
+    condition = cc
+    return flags_end
+
+// Jump if the last value is true, or if it is false. Return the place of the distance.
+pub func decide(yes: Bool) -> Int:
+    var cc = 0x95
+    if flags_end == bin.pos() && on_top() == WORD:
+        cc = condition
+        peel()
+        back(flagged)
+    else:
+        let kind = peel()
+        if kind == WORD:
+            bin.pair(0x85, 0xc0 + low * 9)
+        else if kind == FRAME:
+            framed(0x8b, 0, low)
+            framed(0xb, 0, low + 4)
+        else:
+            fill(kind, 0, 2)
+            bin.pair(9, 0xd0)
+    if !yes:
+        cc = cc ^ 1
+    return bin.pair(0xf, cc - 16)
+
+func invert() -> Int:
+    if flags_end == bin.pos() && on_top() == WORD:
+        peel()
+        back(flagged)
+        return truth(condition ^ 1)
+    pop()
+    bin.triple(0x83, 0xf0, 1)
+    return word(0)

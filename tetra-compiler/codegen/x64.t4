@@ -1226,44 +1226,14 @@ uses io:
     floating.push_root(ty)
     return at
 
-// A self call can reuse the caller's argument area if no reference to
-// its private frame can survive and no debugger looks at it. An inout argument must then be a
-// forwarded pointer. Hidden results, explicit local addresses and
-// cleanup code all use the ordinary call path.
 func tail_call(pc: Int, id: Int, direct: Bool) -> Bool
 uses io:
-    if ir.arg(pc) != id || host.target_id() != 1 || host.debug():
+    if host.target_id() != 1 || !lifetime.reuses_frame(pc, id):
         return false
     let words = ir.aux(pc)
-    if words != sym.size(id) || words != stack.height(pc) || words > 32 ||
-       sym.first_header(id) != 0 || !lifetime.primitive(sym.typ(id)) ||
-       sym.parameter_base(id) != words + 1 || sym.kind(id) != 3:
-        return false
-    var end = pc + 1
-    if sym.typ(id) == 0 && end + 2 < ir.pc() && ir.op(end) == ir.POP &&
-       ir.op(end + 1) == ir.IMM && ir.arg(end + 1) == 0:
-        end += 2
-    if end >= ir.pc() || ir.op(end) != ir.RET || ir.arg(end) != 0:
-        return false
-    var i = 0
-    while i < words:
-        let mode = sym.mode(id, i)
-        let ty = sym.argtype(id, i)
-        if mode != 0 && mode != 2:
-            return false
-        if !lifetime.primitive(ty) && (mode != 2 || !sym.slice(ty) ||
-           ir.scalar_width(sym.item(ty)) == 0):
-            return false
-        i += 1
-    let entry = sym.value(id)
-    i = entry + 1
-    while i < ir.pc() && ir.op(i) != ir.ENTER:
-        if !ir.tailed(ir.op(i)):
-            return false
-        i += 1
     // The top of the expression stack is the last argument, at rbp+16
     // on entry. A general permutation must read every argument first.
-    i = 0
+    var i = 0
     while i < words:
         let offset = ir.argument_place(words - 1 - i)
         if !direct:

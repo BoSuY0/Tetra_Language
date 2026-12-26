@@ -3,7 +3,7 @@
 $ tetra build -I @/. @/testdata/selfhost/{FILE}.t4 -o {FILE}
 $ {FILE}
 )
-( forged CHANGE
+( forged PLACE VALUE
 : forge.t4
 + module forge
 +
@@ -15,14 +15,15 @@ $ {FILE}
 +     var a = core.make_u8(40)
 +     a[1] = held[1]
 +     unsafe:
-+         let head = a.ptr as *mut usize
-+         let count = head.offset(-2isize).read()
-+         let data = head.offset(-1isize).read()
-+         CHANGE
++         let head = a.ptr as *mut u64
++         let count = head.offset(-2isize).read() as usize
++         let data = head.offset(-1isize).read() as usize
++         head.offset(PLACEisize).write((VALUE) as u64)
 +     drop(a)
 +     drop(held)
 +     return 7
-~ forge.t4|CHANGE|{CHANGE}
+~ forge.t4|PLACE|{PLACE}
+~ forge.t4|VALUE|{VALUE}
 $ tetra run forge.t4
 ? 70
 _ ^tetra: fatal memory MEMRT2006 [a-z_]+\n$
@@ -69,9 +70,11 @@ j bytes_reserved 0
 $ tetra build --target linux-x86 -I @/. @/testdata/selfhost/heap_classes.t4 -o narrow
 $ narrow
 = pairs and waves of blocks need no system call
+* linux-x64 One heap for all threads gives the pages of a large block back at once.
 . program heap_quiet
 > quiet
 = a pair is cheap and the release of many blocks takes linear time
+* linux-x64 The limits belong to the short path for small blocks, which only x64 has.
 . program heap_pace
 = large blocks keep their alignment and their mappings merge
 . program heap_maps
@@ -121,8 +124,8 @@ _ ^tetra: fatal memory MEMRT2006 [a-z_]+\n$
 +     var a = core.make_u8(40)
 +     a[0] = 1u8
 +     unsafe:
-+         let state = (a.ptr as *mut usize).offset(-3isize)
-+         state.write((state.read() & ~0x4000000000000000usize) + (more << 32usize))
++         let state = (a.ptr as *mut u64).offset(-3isize)
++         state.write((state.read() & ~0x4000000000000000u64) + ((more as u64) << 32u64))
 +     drop(a)
 +     return 0
 +
@@ -147,15 +150,15 @@ _ ^tetra: fatal memory MEMRT2011 [a-z_]+\n$
 = a program that locks its memory can release every block
 . program heap_locked
 = a changed size or address and a second release stop the program
-. forged head.offset(-2isize).write(count + 1usize)
-. forged head.offset(-2isize).write(count - 1usize)
-. forged head.offset(-1isize).write(data + 8usize)
-. forged head.offset(-1isize).write(data + 16usize)
-. forged head.offset(-1isize).write(held.ptr as usize)
-. forged head.offset(-1isize).write(held.ptr as usize - 1usize)
-. forged head.offset(-1isize).write(other.ptr as usize)
-. forged head.offset(-1isize).write(8usize)
-. forged head.offset(-1isize).write(~0usize)
+. forged -2 count + 1usize
+. forged -2 count - 1usize
+. forged -1 data + 8usize
+. forged -1 data + 16usize
+. forged -1 held.ptr as usize
+. forged -1 held.ptr as usize - 1usize
+. forged -1 other.ptr as usize
+. forged -1 8usize
+. forged -1 ~0usize
 = a program that wrote over its heap names the reason on both Linux processors
 : damaged.t4
 + module damaged

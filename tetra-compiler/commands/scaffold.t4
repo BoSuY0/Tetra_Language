@@ -9,6 +9,7 @@ import base.printer as output
 import base.paths as paths
 import build.projects as graph
 import base.spelling as str
+import base.targets as targets
 import commands.templates as tpl
 import lib.core.wire as wire
 import lib.sys.linux as linux
@@ -58,7 +59,7 @@ uses io:
             bin.put(i, letter + 32)
         i += 1
     slug = str.capture(0)
-    target = str.literal("linux-x64")
+    target = str.literal(targets.name(targets.HERE))
     return tpl.start(name, slug, target)
 
 func add(path: borrow String, data: Int) -> Int

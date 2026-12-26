@@ -21,11 +21,13 @@ repr(C, packed) struct Packed:
 
 func main() -> Int
 uses io:
-    if sizeof(Natural) as Int != 16 || alignof(Natural) as Int != 8:
+    // As in C, a number of 64 bits in a record has the alignment of the target.
+    let step = sizeof(usize) as Int
+    if sizeof(Natural) as Int != 16 || alignof(Natural) as Int != step:
         return 1
     if offsetof(Natural, start) as Int != 12 || offsetof(Natural, end) as Int != 13:
         return 2
-    if sizeof(Native) as Int != 24 || offsetof(Native, number) as Int != 8:
+    if sizeof(Native) as Int != 16 + step || offsetof(Native, number) as Int != step:
         return 3
     if sizeof(Packed) as Int != 7 || alignof(Packed) as Int != 1:
         return 4

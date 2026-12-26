@@ -1,6 +1,8 @@
+// The section table of an ELF file. Its rows have 64 bytes, or 40 with 32-bit addresses.
 module link.elf_sections
 
 import base.output as bin
+import base.host as host
 
 pub func section_name(start: Int, text: borrow String) -> Int:
     let index = bin.pos() - start
@@ -10,6 +12,11 @@ pub func section_name(start: Int, text: borrow String) -> Int:
 
 pub func table(count: Int, names: Int) -> Int:
     bin.align(8)
+    if host.i386():
+        bin.patch(32, bin.pos())
+        bin.patch(46, count << 16 | 40)
+        bin.put(50, names)
+        return bin.fill_to(bin.pos() + 40)
     bin.patch(40, bin.pos())
     bin.patch(58, count << 16 | 64)
     bin.put(62, names)
@@ -17,12 +24,36 @@ pub func table(count: Int, names: Int) -> Int:
 
 pub func section(name: Int, kind: Int, flags: Int, address: Int, at: Int, size: Int) -> Int:
     let start = bin.pos()
-    bin.fill_to(start + 64)
+    if host.i386():
+        bin.fill_to(start + 40)
+        bin.patch(start + 12, address)
+        bin.patch(start + 16, at)
+        bin.patch(start + 20, size)
+    else:
+        bin.fill_to(start + 64)
+        bin.patch(start + 16, address)
+        bin.patch(start + 24, at)
+        bin.patch(start + 32, size)
     bin.patch(start, name)
     bin.patch(start + 4, kind)
     bin.patch(start + 8, flags)
-    bin.patch(start + 16, address)
-    bin.patch(start + 24, at)
-    bin.patch(start + 32, size)
-    bin.patch(start + 48, 1)
+    return entries(start, 1, 0)
+
+// The section that this one belongs to, and its own number.
+pub func relate(start: Int, target: Int, information: Int) -> Int:
+    var at = start + 40
+    if host.i386():
+        at = start + 24
+    bin.patch(at, target)
+    bin.patch(at + 4, information)
+    return start
+
+// The alignment of a section and the size of its rows.
+pub func entries(start: Int, alignment: Int, size: Int) -> Int:
+    if host.i386():
+        bin.patch(start + 32, alignment)
+        bin.patch(start + 36, size)
+    else:
+        bin.patch(start + 48, alignment)
+        bin.patch(start + 56, size)
     return start

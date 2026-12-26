@@ -33,13 +33,20 @@ func headers() -> Bool:
     if probe.dword(4) != 0x10101 || probe.word(16) != 2 ||
        probe.word(18) != 3 && id == 14 || probe.word(18) != 62 && id == 15:
         return false
+    let segments = probe.word(44)
+    let end = probe.dword(68)
+    if segments != 3 && segments != 4 || segments == 3 && end != probe.size():
+        return false
+    if segments == 4 && (probe.dword(84) != 1 || probe.dword(88) != end ||
+       probe.dword(100) != probe.size() - end || probe.dword(108) != 4):
+        return false
     let at = entry - probe.dword(60)
-    return at >= 148 && at < probe.size() && probe.dword(28) == 52 &&
-        probe.dword(40) == 0x200034 && probe.word(44) == 3 &&
-        probe.dword(52) == 1 && probe.dword(56) == 0 && probe.dword(68) == probe.size() &&
-        probe.dword(72) >= probe.size() && probe.dword(76) == 5 &&
-        probe.dword(84) == 1 && probe.dword(108) == 6 &&
-        probe.dword(116) == 0x6474e551 && probe.dword(140) == 6
+    let variables = 84 + (segments - 3) * 32
+    return at >= variables + 64 && at < end && probe.dword(28) == 52 &&
+        probe.dword(40) == 0x200034 && probe.dword(52) == 1 && probe.dword(56) == 0 &&
+        probe.dword(72) >= end && probe.dword(76) == 5 &&
+        probe.dword(variables) == 1 && probe.dword(variables + 24) == 6 &&
+        probe.dword(variables + 32) == 0x6474e551 && probe.dword(variables + 56) == 6
 
 // mov eax, number; int 0x80 (i386) or syscall (LP64 / x32).
 pub func syscall(i386: Int, amd64: Int) -> Bool:

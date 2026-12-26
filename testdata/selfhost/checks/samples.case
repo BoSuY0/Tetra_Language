@@ -24,8 +24,12 @@ $ tetra build -I @/. {FLAGS} @/{SOURCE} -o program
 . says desktop storage passed
 . ran 0 testdata/selfhost/layout.t4
 . says storage layout passed
-. ran 0 testdata/selfhost/target.t4
+. ran 0 testdata/selfhost/target.t4 --target=linux-x64
 . says linux-x64
+. ran 0 testdata/selfhost/target.t4 --target=linux-x86
+. says linux-x86
+. ran 0 testdata/selfhost/volatile_words.t4
+. ran 0 testdata/selfhost/volatile_words.t4 --target=linux-x86
 . ran 0 testdata/selfhost/spans.t4
 . says bounded buffers
 . ran 0 examples/cli/platforms/shared_cli.t4
@@ -80,8 +84,10 @@ $ program
 . ran 42 examples/cli/core/platform/core_net_smoke.tetra
 . ran 42 examples/cli/core/memory/core_capability_smoke.tetra
 . ran 123 examples/cli/memory/raw/mmio_smoke.tetra
-. ran 66 examples/cli/memory/raw/ctx_switch_sysv_smoke.tetra
 . ran 70 examples/cli/memory/islands/islands_overflow.tetra --memory-runtime-v2
+= a switch of contexts
+* linux-x64 the program saves the registers of x64
+. ran 66 examples/cli/memory/raw/ctx_switch_sysv_smoke.tetra
 = the standard library
 p examples/cli/ffi/io_sample.txt @/examples/cli/ffi/io_sample.txt
 % NAME production_collections owned_vector owned_sort owned_hash owned_heap format \
@@ -148,6 +154,7 @@ $ /usr/bin/bash small.sh ./program
 %
 . ran 70 testdata/selfhost/lane_bounds.t4
 = shadow stacks
+* linux-x64 a program of 32 bits has no shadow stack
 # A kernel without shadow stacks for programs answers 1 to both constructors.
 $ {seed} build -o reference @/testdata/selfhost/shadow_token.t4
 . built testdata/selfhost/shadow_token.t4
@@ -157,6 +164,7 @@ $ {seed} build -o reference @/testdata/selfhost/shadow_token.t4
 + [ $actual = $expected ] && [ $actual -le 1 ]
 $ /usr/bin/bash compare.sh
 = registers, columns and vectors
+* linux-x64 the instructions and sizes are those of x64
 . ran 0 testdata/selfhost/registers.t4
 . built testdata/selfhost/columns.t4 -g
 $ /usr/bin/mv program declared

@@ -43,7 +43,8 @@ uses io:
     ir.emit(ir.SAVE, temp, 0)
     ir.emit(ir.LOCAL, temp, 0)
     ir.emit(ir.IMM, count, 1)
-    ir.emit(ir.BOUND, 1, 0)
+    // Memory without a valid value stops the program as on x64, without a report.
+    ir.emit(ir.BOUND, 2, 0)
     return ir.emit(ir.LOCAL, temp, 0)
 
 func scalar(ty: Int, at: Int, slot: Int, count: Int) -> Int

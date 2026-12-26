@@ -140,4 +140,4 @@ pub extern "C":
     ) -> i32 as GetQueuedCompletionStatus uses io, link
 
 pub func is_valid_socket(handle: usize) -> Bool:
-    return handle != 0xffffffffffffffffusize
+    return handle != ~0usize

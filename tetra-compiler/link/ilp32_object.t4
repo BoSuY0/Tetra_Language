@@ -53,7 +53,10 @@ func relocations(k: Int) -> Int:
         if target >= links.EXTERNAL:
             var kind = 4
             var addend = -4
-            if rel.variable(target):
+            if rel.is_table(target):
+                kind = 10
+                addend = 2
+            else if rel.variable(target):
                 kind = 9
                 if host.i386():
                     kind = 2

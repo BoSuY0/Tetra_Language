@@ -1,0 +1,122 @@
+// Scoped queues on i386. Like those of x64 in codegen/channels.t4: the library has the gate and
+// the wakeups, and this side checks tickets, moves elements and lends the two buffers.
+module codegen.i386_threads
+
+import check.stored as stored
+import codegen.storage as storage
+
+func registry() -> Int:
+    return storage.registry()
+
+func table() -> Int:
+    ops.data(registry())
+    return ops.word(0)
+
+func number(n: Int) -> Int:
+    ops.immediate(0)
+    return ops.immediate(n)
+
+func open(item: Int) -> Int
+uses io:
+    // The scope and both descriptors are already on the operand stack.
+    number(item)
+    number(stored.stride(sym.collection(item)))
+    table()
+    heap.call(plan.register_queue(), 6)
+    return ops.word(0)
+
+// Exactly one of the two places holds an owner before a move.
+func occupied(item: Int, fail: Int) -> Int
+uses io:
+    let list = sym.collection(item)
+    if stored.inside(list) && stored.mark(item) == 1:
+        bin.triple(0x80, 0x3f, 0)
+        ops.guard(0x85, fail)
+        bin.triple(0x80, 0x3e, 0)
+        return ops.guard(0x84, fail)
+    if sym.record(item) || item == 3:
+        bin.triple(0x83, 0x3f, 0)
+        ops.guard(0x85, fail)
+        bin.triple(0x83, 0x3e, 0)
+        return ops.guard(0x84, fail)
+    return 0
+
+// A ticket is a number, never an address from the caller. A missing, expired or differently
+// typed one gives an empty descriptor or a failed move.
+func access(tag: Int, item: Int, fail: Int) -> Int
+uses io:
+    let control = tag == ir.CHANNEL_CONTROL
+    if !control:
+        // Keep the index and the staging descriptor across the call.
+        bin.triple(0x8b, 0x44, 0x24)
+        bin.byte0(16)
+        ops.word(0)
+    number(item)
+    table()
+    heap.call(plan.find_queue(), 3)
+    bin.pair(0x89, 0xc6)
+    if !control:
+        ops.take(7)
+        ops.take(1)
+        ops.pop()
+        bin.pair(0x89, 0xca)
+    bin.pair(0x85, 0xf6)
+    let invalid = ops.branch(0x84)
+    if control:
+        bin.triple(0x8b, 0x46, 16)
+    else:
+        bin.triple(0x8b, 0x76, 24)
+        bin.triple(0x3b, 0x56, -8)
+        ops.guard(0x83, fail)
+        bin.triple(0x83, 0x7f, -8)
+        bin.byte0(1)
+        ops.guard(0x85, fail)
+        let width = stored.stride(sym.collection(item))
+        ops.scale(2, width)
+        bin.pair(0x8b, 0x36)
+        bin.pair(1, 0xd6)
+        bin.pair(0x8b, 0x3f)
+        if tag == ir.CHANNEL_SEND:
+            bin.pair(0x87, 0xf7)
+        occupied(item, fail)
+        // Move exactly one element. The gate keeps readers out until the source is zero.
+        ops.move(1, width)
+        bin.pair(0x56, 0x51)
+        bin.pair(0xf3, 0xa4)
+        bin.pair(0x59, 0x5f)
+        bin.pair(0x31, 0xc0)
+        bin.pair(0xf3, 0xaa)
+        ops.move(0, 1)
+    let done = ops.jump()
+    ops.bind(invalid)
+    if control:
+        ops.data(registry() + 16)
+    else:
+        bin.pair(0x31, 0xc0)
+    ops.bind(done)
+    return ops.word(0)
+
+// The scope is in eax and stays there. The result is a branch for a queue that is still open.
+func before_close() -> Int:
+    bin.byte0(0x50)
+    ops.word(0)
+    number(0)
+    table()
+    heap.call(plan.drain_queues(), 3)
+    bin.pair(0x85, 0xc0)
+    bin.byte0(0x58)
+    return ops.branch(0x84)
+
+// The scope is on the stack and stays there until its own end.
+func after_close(fail: Int) -> Int:
+    bin.triple(0x8b, 4, 0x24)
+    ops.word(0)
+    number(1)
+    table()
+    return heap.invoke(plan.drain_queues(), 3, fail)
+
+pub func channel(tag: Int, item: Int, fail: Int) -> Int
+uses io:
+    if tag == ir.CHANNEL_OPEN:
+        return open(item)
+    return access(tag, item, fail)

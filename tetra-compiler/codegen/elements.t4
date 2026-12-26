@@ -30,7 +30,7 @@ uses io:
     if checked && elements.missing(detail) != elements.TRAPS:
         bin.triple(0x48, 0x3b, 0x48)
         bin.byte0(0xf8)
-        cells.reject(0x83, fail, true)
+        cells.reject(0x83, fail)
         fast.guard(list, false, fail)
     else:
         fast.guard(list, checked, fail)
@@ -41,7 +41,7 @@ uses io:
 func unset(detail: Int, fail: Int) -> Int
 uses io:
     if elements.missing(detail) == elements.REPORTS:
-        return cells.reject(0x84, fail, true)
+        return cells.reject(0x84, fail)
     bin.pair(0xf, 0x84)
     return links.relative(fail)
 

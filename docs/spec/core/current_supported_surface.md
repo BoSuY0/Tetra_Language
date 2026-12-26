@@ -78,45 +78,48 @@ final release audit proves that separate checkout state.
   Review the resulting diff before accepting a public API rename.
 - Native build/smoke coverage for `linux-x64`, plus build-only coverage for `macos-x64` and
   `windows-x64`.
-- The current strict matrix of the Linux native target family
-  is: `linux-x64` is the supported production Linux baseline; `linux-x86` is build-only/host-probed
-  i386 SysV; `linux-x32` is build-only/host-probed x32 SysV with x86_64 registers and 32-bit
-  pointer/native-int facts. The current stdlib/runtime capability matrix lives in
-  `docs/spec/standard_library/linux_native_target_stdlib_matrix.md`. `linux-x86` now has a
-  build-verified self-host logical time-runtime smoke for time-only programs, bounded two-spawn
+- The current strict matrix of the Linux native target family is: `linux-x64` is the supported
+  production Linux baseline; `linux-x86` is build-only/host-probed i386 SysV; `linux-x32` is
+  build-only/host-probed x32 SysV with x86_64 registers and 32-bit pointer/native-int facts. The
+  current stdlib/runtime capability matrix lives in
+  `docs/spec/standard_library/linux_native_target_stdlib_matrix.md`. The test group `x86` runs the
+  case books of `linux-x64` for `linux-x86` too, with the same programs and results; the smokes
+  below are the older evidence of both 32-bit targets. `linux-x86` now has a build-verified
+  self-host logical time-runtime smoke for time-only programs, bounded two-spawn
   actor/task/task-group smokes, single-spawn typed-task/staged typed-task/typed
   task-group/actor-state smokes, and an x86 filesystem+scheduler composition smoke. x86/x32
-  no-runtime executable ABI smokes cover stdout writes plus string-literal data, and the ABI reports
-  now include `core.net_write(2)` stderr fd runtime smokes and allocator success/failure executable
-  smokes for `core.alloc_bytes` plus raw store/load and checked invalid-size/post-`mmap` error exit
-  lowering, raw memory bounds executable smokes for `ptr_add` plus byte store/load, raw pointer-slot
-  executable smokes for base and direct-`ptr_add` offset `store_ptr`/`load_ptr`, as well as scoped
-  island/free executable smokes in normal and debug modes. `linux-x32` now has ABI-report self-host
-  time/ bounded two-spawn actor/task/task-group smokes plus single-spawn typed-task/staged
-  typed-task/typed task-group/actor-state runtime smokes, an x32 filesystem+scheduler composition
-  smoke, plus an x32 `ctx_switch` object smoke, and minimal `fs_exists` filesystem runtime smokes
-  now cover both `linux-x86` and `linux-x32`. Both build-only targets also have networking runtime
-  smokes for the current `core.net` runtime ABI: `core.net_socket_tcp4`,
-  bind/connect/listen/accept4, read/recv/write/send, epoll create/control/wait,
-  `core.net_set_nonblocking`, `core.net_set_reuseport`, `core.net_set_tcp_nodelay`, and
-  `core.net_close`, backed by their own syscall ABI (`socketcall` plus
-  `read`/`write`/`fcntl`/`int 0x80` on i386, x32 syscall-bit numbers on x32, including x32-specific
-  `recvfrom`, `setsockopt`, and epoll numbers). The ABI reports build canonical pointer plus
-  `c_int`/`c_uint` `@export` object smokes for x86, x64, and x32; x86/x32 also build canonical
-  `rawptr`, `nullable_ptr`, `ref`, and ILP32 native/libc scalar `@export` object smokes for `usize`,
-  `isize`, `size_t`, `ssize_t`, `native_int`, `native_uint`, `c_long`, and `c_ulong`, while
-  function-pointer FFI spellings and wider/float target-layout scalars still emit target-aware
-  diagnostics with no output artifact. `linux-x64` also has explicit filesystem+scheduler
-  composition, networking runtime, and scheduler-restriction regression smokes so build-only target
-  restrictions cannot leak into the production baseline. Surface, distributed actor, and actor
-  fanout above 2 still fail with target-aware diagnostics on x86/x32; the ABI reports include
-  Surface/distributed no-output evidence instead of counting these as production support. Full
-  x86/x32 allocator/free/panic parity is also still unpromoted; the allocator success/failure, raw
-  memory bounds, raw pointer-slot base/offset, and island/free smokes are target-specific build
-  evidence, not a production memory-runtime claim. `linux-x86` and `linux-x32` must not be described
-  as production targets until runtime, stdlib, FFI, ABI, linker, atomic, smoke, fuzz, brutal,
-  runner, and artifact-hash gates pass through `validate-linux-native-targets` and the
-  target metadata is updated in the same evidence-backed change.
+  no-runtime executable ABI smokes cover stdout writes plus string-literal data, and the ABI
+  reports now include `core.net_write(2)` stderr fd runtime smokes and allocator success/failure
+  executable smokes for `core.alloc_bytes` plus raw store/load and checked invalid-size/post-`mmap`
+  error exit lowering, raw memory bounds executable smokes for `ptr_add` plus byte store/load, raw
+  pointer-slot executable smokes for base and direct-`ptr_add` offset `store_ptr`/`load_ptr`, as
+  well as scoped island/free executable smokes in normal and debug modes. `linux-x32` now has
+  ABI-report self-host time/ bounded two-spawn actor/task/task-group smokes plus single-spawn
+  typed-task/staged typed-task/typed task-group/actor-state runtime smokes, an x32
+  filesystem+scheduler composition smoke, plus an x32 `ctx_switch` object smoke, and minimal
+  `fs_exists` filesystem runtime smokes now cover both `linux-x86` and `linux-x32`. Both build-only
+  targets also have networking runtime smokes for the current `core.net` runtime ABI:
+  `core.net_socket_tcp4`, bind/connect/listen/accept4, read/recv/write/send, epoll
+  create/control/wait, `core.net_set_nonblocking`, `core.net_set_reuseport`,
+  `core.net_set_tcp_nodelay`, and `core.net_close`, backed by their own syscall ABI (`socketcall`
+  plus `read`/`write`/`fcntl`/`int 0x80` on i386, x32 syscall-bit numbers on x32, including
+  x32-specific `recvfrom`, `setsockopt`, and epoll numbers). The ABI reports build canonical
+  pointer plus `c_int`/`c_uint` `@export` object smokes for x86, x64, and x32; x86/x32 also build
+  canonical `rawptr`, `nullable_ptr`, `ref`, and ILP32 native/libc scalar `@export` object smokes
+  for `usize`, `isize`, `size_t`, `ssize_t`, `native_int`, `native_uint`, `c_long`, and `c_ulong`,
+  while function-pointer FFI spellings and wider/float target-layout scalars of such wrappers still
+  emit target-aware diagnostics with no output artifact on x32. `linux-x64` also has explicit
+  filesystem+scheduler composition, networking runtime, and scheduler-restriction regression smokes
+  so build-only target restrictions cannot leak into the production baseline. Surface still fails
+  with target-aware diagnostics on x86/x32, distributed actors and actor fanout above 2 on x32; the
+  ABI reports include Surface/distributed no-output evidence instead of counting these as
+  production support. Full x86/x32 allocator/free/panic parity is also still unpromoted; the
+  allocator success/failure, raw memory bounds, raw pointer-slot base/offset, and island/free
+  smokes are target-specific build evidence, not a production memory-runtime claim. `linux-x86` and
+  `linux-x32` must not be described as production targets until runtime, stdlib, FFI, ABI, linker,
+  atomic, smoke, fuzz, brutal, runner, and artifact-hash gates pass through
+  `validate-linux-native-targets` and the target metadata is updated in the same evidence-backed
+  change.
 - WASM artifact/import preflight for `wasm32-wasi` and `wasm32-web` through `smoke --run=false`,
   with runtime proof coming from the dedicated WASI and web runner smoke reports validated by the
   gate.

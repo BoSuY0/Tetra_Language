@@ -1,0 +1,19 @@
+// Device access of 64 bits moves the whole value on every hosted target.
+module volatile_words
+
+func main() -> Int
+uses alloc, mem, mmio:
+    var bytes = make_u8(24)
+    unsafe:
+        let cell = (bytes.ptr as usize + 8usize) as *mut u64
+        core.volatile_write<u64>(cell, 0xfedcba9876543210u64)
+        let seen = core.volatile_read<u64>(cell)
+        if seen != 0xfedcba9876543210u64:
+            return 1
+        core.volatile_write<u64>(cell, seen + 0x7fffffffffffffffu64)
+        if core.volatile_read<u64>(cell) != 0x7edcba987654320fu64:
+            return 2
+    for i in 0..<8:
+        if bytes[i] != 0u8 || bytes[i + 16] != 0u8:
+            return 3
+    return 0

@@ -71,7 +71,7 @@ uses io:
             tale_line[k] = here(at)
             put_expanded(s.text(tale_text[k]), 0, 0, 0, numbered("s", k, ""))
             bin.byte0(10)
-    bin.raw("func main() -> Int\nuses alloc, io, mem:\n    page = wire.allocate(4096)\n")
+    bin.raw("func main() -> Int\nuses alloc, io, link, mem:\n    page = wire.allocate(4096)\n")
     bin.raw("    line = wire.allocate(4096)\n    let index = selected()\n")
     if strict:
         bin.raw("    var wrong = 0\n")
@@ -101,7 +101,7 @@ func put_rounds(k: Int) -> Int
 uses io:
     bin.raw("\nfunc rounds")
     bin.number(k)
-    bin.raw("(from: Int, count: Int) -> Int\nuses alloc, mem:\n")
+    bin.raw("(from: Int, count: Int) -> Int\nuses alloc, io, link, mem:\n")
     bin.raw("    for i in from..<from + count:\n        let result = s")
     bin.number(k)
     bin.raw("(i)\n        if result != 0:\n            return result\n")

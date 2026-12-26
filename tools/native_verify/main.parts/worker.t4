@@ -358,6 +358,8 @@ uses io:
             if col.at(part_of, row) != 0:
                 let place = s.join(lit("part="), "", decimal(col.at(part_of, row) as i64))
                 arg(s.join(place, "/", decimal(col.at(parts_in, row) as i64)))
+            if col.at(target_of, row) != 0:
+                arg(s.join(lit("target="), "", col.at(target_of, row)))
         if !more_arguments(row):
             reason = build_problem()
             return false
@@ -462,6 +464,17 @@ uses io:
         book_text = paths.read(s.join(lane, "/", col.at(books, row)))
     return 0
 
+// A case that starts with "* TARGET REASON" runs only for this target.
+func foreign_case(row: Int, body: w.View) -> Bool
+uses io:
+    if !lines.prefix(body, "* "):
+        return false
+    var i = 2
+    let own = word(body, i)
+    if col.at(target_of, row) == 0:
+        return !s.is(own, "linux-x64")
+    return own != col.at(target_of, row)
+
 // The records of a book are its titles, the lines that start with "= ".
 func next_record(row: Int, cursor: Int) -> Int
 uses io:
@@ -479,6 +492,8 @@ uses io:
             record_number += 1
             if col.at(part_of, row) != 0 &&
                (record_number - 1) % col.at(parts_in, row) != col.at(part_of, row) - 1:
+                continue
+            if foreign_case(row, paths.slice(v, at, v.len)):
                 continue
             field_value = s.intern(paths.slice(line, 2, line.len))
             return at

@@ -91,7 +91,7 @@ extern "C":
     func X509_STORE_add_crl(store: ptr, crl: ptr) -> c_int
 
 extern "C":
-    func X509_STORE_set_flags(store: ptr, flags: u64) -> c_int
+    func X509_STORE_set_flags(store: ptr, flags: usize) -> c_int
 
 extern "C":
     func X509_CRL_free(crl: ptr) -> void
@@ -306,7 +306,9 @@ uses io, link:
         if crl == nil:
             return false
         // Require CRL checks for the full verified chain.
-        let loaded = X509_STORE_add_crl(store, crl) == 1 && X509_STORE_set_flags(store, 12u64) == 1
+        var loaded = X509_STORE_add_crl(store, crl) == 1
+        if loaded:
+            loaded = X509_STORE_set_flags(store, 12usize) == 1
         X509_CRL_free(crl)
         return loaded
 

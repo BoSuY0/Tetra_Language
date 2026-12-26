@@ -13,14 +13,29 @@ import link.artifact as artifact
 import base.column as column
 import base.finder as finder
 import base.corpus as corpus
+import base.host as host
 import base.errors as errors
 import check.signature as signature
 import check.symbols as sym
 import check.widths as widths
 
 func addr(value: Int) -> Int:
+    if host.i386():
+        return bin.word(value)
     bin.word(value)
     return bin.word(0)
+
+// The bytes of an address.
+func width() -> Int:
+    if host.i386():
+        return 4
+    return 8
+
+// The number of the frame pointer.
+func frame_register() -> Int:
+    if host.i386():
+        return 5
+    return 6
 
 const TYPES: Int = 65536
 
@@ -208,7 +223,11 @@ uses io:
         bin.word(described(widths.local_typ(i)))
         let size = bin.pos()
         bin.pair(0, 0x91)
-        signed_leb(widths.local_home(i))
+        var home = widths.local_home(i)
+        if host.i386() && home > 0:
+            // The saved frame pointer and the return address have four bytes each.
+            home -= 8
+        signed_leb(home)
         if structure(widths.local_typ(i)):
             // A record slot holds the address of its fields.
             bin.byte0(6)
@@ -220,7 +239,7 @@ uses io:
     let start = bin.word(0)
     bin.pair(4, 0)
     bin.word(0)
-    bin.pair(8, 1)
+    bin.pair(width(), 1)
     file(1)
     // Tetra has no assigned language code. C99 selects compatible expressions.
     bin.byte0(12)
@@ -249,8 +268,8 @@ uses io:
         while i < ir.pc() && ir.op(i) != ir.ENTER:
             i += 1
         addr(elf.location(i))
-        // Frame addresses are relative to RBP.
-        bin.triple(2, 0x76, 0)
+        // Frame addresses are relative to the frame pointer.
+        bin.triple(2, 0x70 + frame_register(), 0)
         variables(id, start)
     types = column.release(types)
     bin.byte0(0)
@@ -291,7 +310,7 @@ uses io:
             bin.uleb(sym.owner(ir.aux(i)))
         let line = ir.line(i)
         if line > 0 && elf.location(i) > pc:
-            bin.triple(0, 9, 2)
+            bin.triple(0, width() + 1, 2)
             pc = elf.location(i)
             addr(pc)
             bin.byte0(3)
@@ -304,17 +323,23 @@ uses io:
     bin.triple(0, 1, 1)
     return bin.patch(start, bin.pos() - start - 4)
 
-// Every ordinary function starts with "push rbp; mov rbp, rsp".
+// Every ordinary function starts with "push rbp; mov rbp, rsp", or the same on x86.
 func frames() -> Int:
     let start = bin.word(0)
     bin.word(0)
     bin.pair(1, 0)
     bin.byte0(1)
-    bin.sleb(-8)
-    bin.byte0(16)
-    // CFA = RSP + 8, return address at CFA - 8.
-    bin.triple(12, 7, 8)
-    bin.pair(0x90, 1)
+    bin.sleb(-width())
+    if host.i386():
+        // CFA = ESP + 4, return address at CFA - 4.
+        bin.byte0(8)
+        bin.triple(12, 4, 4)
+        bin.pair(0x88, 1)
+    else:
+        bin.byte0(16)
+        // CFA = RSP + 8, return address at CFA - 8.
+        bin.triple(12, 7, 8)
+        bin.pair(0x90, 1)
     bin.align(8)
     bin.patch(start, bin.pos() - start - 4)
     var i = ir.first_function()
@@ -328,10 +353,14 @@ func frames() -> Int:
             i += 1
         addr(elf.location(i) - first)
         // After the push: CFA = RSP + 16, RBP at CFA - 16.
-        bin.triple(0x41, 14, 16)
-        bin.pair(0x86, 2)
-        // After the move: CFA = RBP + 16.
-        bin.triple(0x43, 13, 6)
+        bin.triple(0x41, 14, 2 * width())
+        bin.pair(0x80 + frame_register(), 2)
+        // After the move: CFA = RBP + 16. It has one prefix less on x86.
+        if host.i386():
+            bin.byte0(0x42)
+        else:
+            bin.byte0(0x43)
+        bin.pair(13, frame_register())
         while bin.pos() - entry & 7 != 4:
             bin.byte0(0)
         bin.patch(entry, bin.pos() - entry - 4)
@@ -341,6 +370,11 @@ func frames() -> Int:
 func symbol(strings: Int, name0: Int, address: Int, size: Int) -> Int:
     // Global function in section 1.
     bin.word(name0 - strings)
+    if host.i386():
+        bin.word(address)
+        bin.word(size)
+        bin.pair(0x12, 0)
+        return bin.pair(1, 0)
     bin.pair(0x12, 0)
     bin.pair(1, 0)
     addr(address)
@@ -388,8 +422,10 @@ uses io:
     bin.byte0(0)
     each_symbol(strings, true, strings + 1)
     let symbols = bin.align(8)
-    for i in 0..<6:
-        bin.word(0)
+    var row = 24
+    if host.i386():
+        row = 16
+    bin.fill_to(symbols + row)
     each_symbol(strings, false, strings + 1)
     let unwind = bin.pos()
     frames()
@@ -415,13 +451,10 @@ uses io:
     let last = elf.location(ir.pc())
     sections.section(text_name, 1, 6, first, first - elf.start(), last - first)
     let table = sections.section(symbol_name, 2, 0, 0, symbols, unwind - symbols)
-    bin.patch(table + 40, 3)
-    bin.patch(table + 44, 1)
-    bin.patch(table + 48, 8)
-    bin.patch(table + 56, 24)
+    sections.entries(sections.relate(table, 3, 1), 8, row)
     sections.section(string_name, 3, 0, 0, strings, symbols - strings)
     let frame = sections.section(frame_name, 1, 0, 0, unwind, declarations - unwind)
-    bin.patch(frame + 48, 8)
+    sections.entries(frame, 8, 0)
     sections.section(decl_name, 1, 0, 0, declarations, ranges - declarations)
     sections.section(info_name, 1, 0, 0, ranges, rows - ranges)
     sections.section(line_name, 1, 0, 0, rows, names - rows)
@@ -432,14 +465,19 @@ uses io:
     bin.rewind(0)
     while bin.pos() < 64:
         bin.byte0(0)
+    var kind = 0x3e0002
     bin.patch(0, 0x464c457f)
-    bin.patch(4, 0x10102)
-    if dynamic.base() == 0:
-        bin.patch(16, 0x3e0003)
+    if host.i386():
+        kind = 0x30002
+        bin.patch(4, 0x10101)
+        bin.patch(40, 52)
     else:
-        bin.patch(16, 0x3e0002)
+        bin.patch(4, 0x10102)
+        bin.patch(52, 64)
+    if dynamic.base() == 0:
+        kind += 1
+    bin.patch(16, kind)
     bin.patch(20, 1)
-    bin.patch(52, 64)
     let declarations = bin.pos()
     abbrev()
     let ranges = bin.pos()

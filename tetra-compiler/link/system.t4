@@ -4,6 +4,7 @@ module link.system
 
 import lib.core.wire as wire
 import check.assembly_data as data
+import link.elf_imports as imports
 import link.global_assembly as global_assembly
 import base.output as bin
 import link.reloc as rel
@@ -11,6 +12,13 @@ import link.tool as tool
 import base.host as host
 import base.link_inputs as link_inputs
 import base.errors as errors
+
+func compiler() -> Int
+uses io:
+    tool.arg("/usr/bin/cc")
+    if host.i386():
+        tool.arg("-m32")
+    return 0
 
 func libraries() -> Int
 uses io:
@@ -61,7 +69,7 @@ uses io:
         if link_inputs.native_kind(i) != link_inputs.C_SOURCE:
             continue
         tool.reset()
-        tool.arg("/usr/bin/cc")
+        compiler()
         tool.arg("-fPIC")
         for j in 0..<i:
             if link_inputs.native_kind(j) == link_inputs.C_FLAG &&
@@ -110,7 +118,7 @@ uses io:
     let cc = host.linker() == 1
     let lld = host.linker() == 3
     if cc:
-        tool.arg("/usr/bin/cc")
+        compiler()
         tool.arg("-fuse-ld=bfd")
         if host.nostdlib():
             tool.arg("-nostdlib")
@@ -143,7 +151,7 @@ uses io:
                 tool.arg("--no-dynamic-linker")
             else:
                 tool.arg("--dynamic-linker")
-                tool.arg("/lib64/ld-linux-x86-64.so.2")
+                tool.arg(imports.loader())
     tool.arg("-o")
     var output = 4
     if lld:
@@ -158,8 +166,12 @@ uses io:
         tool.arg("/proc/self/fd/5")
     operands(cc)
     if !cc && !host.nostdlib() && !host.kernel():
-        tool.arg("-L/usr/lib/x86_64-linux-gnu")
-        tool.arg("-L/usr/lib")
+        if host.i386():
+            tool.arg("-L/usr/lib/i386-linux-gnu")
+            tool.arg("-L/usr/lib32")
+        else:
+            tool.arg("-L/usr/lib/x86_64-linux-gnu")
+            tool.arg("-L/usr/lib")
         tool.arg("-lc")
     if member != 0:
         return tool.link_member(output, kind, data.load(member))

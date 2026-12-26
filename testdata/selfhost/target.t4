@@ -4,6 +4,10 @@ module target
 func label() -> String:
     return "linux-x64\n"
 
+@cfg(target_os = "linux", target_arch = "x86", target_abi = "i386-sysv")
+func label() -> String:
+    return "linux-x86\n"
+
 @cfg(target_os = "linux", target_arch = "arm64", target_abi = "aapcs64")
 func label() -> String:
     return "linux-arm64\n"

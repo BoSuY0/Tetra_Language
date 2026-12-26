@@ -15,9 +15,9 @@ import base.output as bin
 func span(width: Int, fail: Int) -> Int:
     bin.triple(0x8b, 0x78, -8)
     bin.pair(0x29, 0xd7)
-    ops.guard(0x82, fail)
+    cells.reject(0x82, fail)
     bin.pair(0x39, 0xcf)
-    ops.guard(0x82, fail)
+    cells.reject(0x82, fail)
     ops.scale(2, width)
     bin.pair(0x8b, 0)
     return bin.pair(1, 0xd0)
@@ -83,7 +83,7 @@ func single(width: Int, mark: Int, checked: Bool, consume: Bool, fail: Int) -> I
 // Check an index in this register against the length in ECX.
 func offset_of(register: Int, width: Int, fail: Int) -> Int:
     bin.pair(0x39, 0xc8 + register)
-    ops.guard(0x83, fail)
+    cells.reject(0x83, fail)
     return ops.scale(register, width)
 
 // The stack has the descriptor, the place of the element and its new place.
@@ -167,7 +167,7 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
         if detail == ir.LIVE_CELL:
             bin.pair(0x8b, 0x8)
             bin.triple(0xb, 0x48, 4)
-            ops.guard(0x84, fail)
+            cells.reject(0x84, fail)
         return ops.word(0)
     if op == 5:
         if mark == 1:
@@ -188,7 +188,7 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
         bin.pair(0x73, 2)
         bin.pair(0xf7, 0xd8)
         bin.pair(0x39, 0xc8)
-        ops.guard(0x82, fail)
+        cells.reject(0x82, fail)
         if detail == ir.OWNED_TRANSFER:
             cells.owners(true, false, width, mark, fail)
         bin.pair(0x56, 0x51)

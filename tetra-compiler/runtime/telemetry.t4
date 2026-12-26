@@ -1,8 +1,14 @@
-// Optional Linux x64 counters. The allocator lock protects heap events and
+// Optional Linux counters. The allocator lock protects heap events and
 // the scheduler lock protects actor events. The process exit stub is the
 // only reader and writes a new file, never an existing path or symlink.
 module runtime.telemetry
 
+@cfg(target_arch = "x64")
+const ORIGIN: String =
+    ",\"target\":\"linux-x64\",\"method\":\"tetra_linux_x64_heap_telemetry_v1\",\"program\":"
+@cfg(target_arch = "x86")
+const ORIGIN: String =
+    ",\"target\":\"linux-x86\",\"method\":\"tetra_linux_x86_heap_telemetry_v1\",\"program\":"
 const STRIDE: Int = 8
 const LIVE: Int = 1
 var active: usize
@@ -149,8 +155,8 @@ func actor_row(slot: Int) -> Int:
 
 func encode(code: Int, program: borrow String) -> Bool
 uses io, mem:
-    append("{\"schema\":\"tetra.runtime.heap_telemetry.v1\",\"target\":\"linux-x64\"")
-    append(",\"method\":\"tetra_linux_x64_heap_telemetry_v1\",\"program\":")
+    append("{\"schema\":\"tetra.runtime.heap_telemetry.v1\"")
+    append(ORIGIN)
     append(program)
     field("exit_status", (code & 255) as usize)
     process()

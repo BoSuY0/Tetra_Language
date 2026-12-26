@@ -76,6 +76,10 @@ $ /usr/bin/clang --target=i386-linux-gnu -ffreestanding -fno-pic -fno-stack-prot
   -c @/testdata/selfhost/ilp32.c -o client.o
 $ /usr/bin/ld.lld -m elf_i386 -static client.o library.a kernel.o -o client
 . ends client 0
+= the compiler sees that this computer runs programs for i386
+$ tetra targets --format=json
+j targets/7/triple linux-x86
+j targets/7/run_supported true
 = programs of the self-check on i386
 % FILE integers portable_values dynamic_islands island_pages initialization outcomes closures \
   copied_message actors raw_slices heap_workers heap_lifetime heap_nested heap_iteration \
@@ -137,7 +141,7 @@ $ spans
 . ends nested 0
 = owners, views and slots on i386
 % N 1 2 3 4
-. runs testdata/selfhost/lifetime_cases/empty_slots_{N}.t4 70
+. runs testdata/selfhost/lifetime_cases/empty_slots_{N}.t4 1
 %
 % N 1 2 3
 . runs testdata/selfhost/lifetime_cases/filled_slots_{N}.t4 0
@@ -171,3 +175,59 @@ $ spans
 . ends program 32
 . build program linux-x64 exe main.t4
 . ends program 64
+= panic and addresses in wide integers
+: words.t4
++ @cfg(target_arch = "x64")
++ const OTHER: [3]i32 = [
++     1, 2,
++     3
++ ]
++ func wide(p: *const u8) -> u64:
++     unsafe:
++         return p as u64
++ func main() -> Int
++ uses alloc, io, mem:
++     let text = "ab\(6 * 7)"
++     unsafe:
++         let place = text.ptr as *const u8
++         let up = wide(place) | 0xffffffff00000000u64
++         if place as i64 < 0i64 || (up as *const u8).read() != 97u8:
++             return 1
++     if text != "ab42":
++         return 2
++     if text.len == 4:
++         core.panic("stopped: \(text)")
++     return 0
+. build words linux-x86 exe words.t4
+$ words
+? 101
+"
+_ ^tetra: panic: stopped: ab42\n  at main \+0x[0-9a-f]{8}\n  at _start \+0x[0-9a-f]{8}\n$
+= a compiler for i386 writes the same programs
+$ tetra build --no-incremental --target linux-x86 -I @/. @/tetra-compiler/main.t4 -o compiler
+: main.t4
++ func main() -> Int uses alloc, io, mem:
++     var left: i32 = 0
++     unsafe:
++         asm("mov {1}, {0}; 1: sub {1}, 2; jnz 1b", in(reg) 50, out(reg) left,
++             options(nomem, nostack))
++     var sum = 0.0
++     for i in 1..<9:
++         sum += 1.0 / i as f64
++     print("\(sizeof(usize) as Int) \((sum * 1000.0) as Int)\n")
++     return left
+( both TARGET SOURCE
+$ tetra build --no-incremental --target {TARGET} -I @/. {SOURCE} -o first
+$ ./compiler build --no-incremental --target {TARGET} -I @/. {SOURCE} -o second
+m first second
+)
+% TARGET linux-x64 linux-x86
+. both {TARGET} main.t4
+. both {TARGET} @/examples/cli/stdlib/crypto_digests.tetra
+%
+% TARGET linux-arm64 wasm32-wasi windows-x64
+. both {TARGET} @/examples/cli/smoke/basic/hello.tetra
+%
+# Without a target it builds for its own computer.
+$ ./compiler run -I @/. main.t4
+" 4 2717\n

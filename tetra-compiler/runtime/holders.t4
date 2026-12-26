@@ -1,4 +1,4 @@
-// The places that hold memory, for programs built with --memory-holders on Linux x64. Each
+// The places that hold memory, for programs built with --memory-holders on Linux. Each
 // heap block and each buffer of lib.core.wire counts for the chain of calls that led to it.
 // The list goes to standard error when the program ends and after SIGURG. A thread waits for
 // this signal, so it interrupts no system call of the program. A forked child has no such
@@ -16,6 +16,15 @@ const INDEX: Int = 32768
 // Words of a block: address, bytes and place.
 const BLOCK: Int = 3
 const SHOWN: Int = 16
+// The bytes of a word, and the shift that mixes one.
+@cfg(target_arch = "x64")
+const WORD: usize = 8usize
+@cfg(target_arch = "x86")
+const WORD: usize = 4usize
+@cfg(target_arch = "x64")
+const MIX: usize = 29usize
+@cfg(target_arch = "x86")
+const MIX: usize = 15usize
 const STACK: usize = 8388608usize
 const URGENT: usize = 4194304usize
 // Words of 32 bits in the source table: magic, position in the image, functions, first row
@@ -37,7 +46,7 @@ var events: usize
 var failed: Bool
 var gate: [1]u64
 var calls: [12]usize
-var signals: [1]usize
+var signals: [1]u64
 var instant: [2]usize
 var order: [16]Int
 var buffer: [8192]u8
@@ -76,13 +85,13 @@ uses io:
 pub func begin(table: usize) -> usize
 uses io, mem:
     source = table
-    signals[0] = URGENT
+    signals[0] = URGENT as u64
     unsafe:
         core.heap_syscall(14, 0, signals.ptr, 0, 8)
-    places = map((PLACES * PLACE * 8) as usize)
-    index = map((INDEX * 8) as usize)
+    places = map((PLACES * PLACE) as usize * WORD)
+    index = map(INDEX as usize * WORD)
     room = 4096usize
-    blocks = map(room * 24usize)
+    blocks = map(room * BLOCK as usize * WORD)
     let stack = map(65536usize)
     if failed:
         return 0usize
@@ -90,7 +99,7 @@ uses io, mem:
 
 func mix(value: usize) -> usize:
     let product = value * (0x1e3779b97f4a7c15u64 as usize)
-    return product ^ product >> 29usize
+    return product ^ product >> MIX
 
 // The return addresses lie behind the saved frame pointers. Stop at the first pointer that
 // does not lead further up in the same stack.
@@ -105,7 +114,7 @@ uses mem:
             calls[i] = load(at, 1)
             hash = mix(hash ^ calls[i])
             let next = load(at, 0)
-            if next <= at || next - at > STACK || next & 7usize != 0usize:
+            if next <= at || next - at > STACK || next & (WORD - 1usize) != 0usize:
                 at = 0usize
             else:
                 at = next
@@ -163,7 +172,7 @@ func widen() -> Bool
 uses io, mem:
     let old = blocks
     let size = room
-    let wide = map(size * 48usize)
+    let wide = map(size * 2usize * BLOCK as usize * WORD)
     if wide == 0usize:
         return false
     blocks = wide
@@ -174,7 +183,7 @@ uses io, mem:
         if address != 0usize:
             put(address, load(old, i * BLOCK + 1), load(old, i * BLOCK + 2))
         i += 1
-    core.heap_syscall(11, old, size * 24usize)
+    core.heap_syscall(11, old, size * BLOCK as usize * WORD)
     return true
 
 func change(at: Int, field: Int, bytes: usize, more: Bool) -> Int
@@ -262,6 +271,21 @@ uses io:
             options(nostack, volatile)
         )
     return seen
+
+@cfg(target_arch = "x86")
+func swap(old: u64, new: u64) -> u64
+uses io:
+    var seen: u32 = 0u32
+    unsafe:
+        asm(
+            "lock cmpxchg [{0}], {1}",
+            in(reg) gate.ptr as u32,
+            in(reg) new as u32,
+            in("eax", old as u32),
+            lateout("eax", seen),
+            options(nostack, volatile)
+        )
+    return seen as u64
 
 func enter() -> Int
 uses io:

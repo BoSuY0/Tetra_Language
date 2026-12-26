@@ -108,48 +108,48 @@ uses io:
             i += 1
     return -1
 
-func cpuid(leaf: u64) -> Leaf
+func cpuid(leaf: u32) -> Leaf
 uses io:
-    var a = 0u64
-    var b = 0u64
-    var c = 0u64
-    var d = 0u64
+    var a = 0u32
+    var b = 0u32
+    var c = 0u32
+    var d = 0u32
     unsafe:
         asm(
             "cpuid",
-            in("rax", leaf),
-            in("rcx", 0u64),
-            lateout("rax", a),
-            lateout("rbx", b),
-            lateout("rcx", c),
-            lateout("rdx", d),
+            in("eax", leaf),
+            in("ecx", 0u32),
+            lateout("eax", a),
+            lateout("ebx", b),
+            lateout("ecx", c),
+            lateout("edx", d),
             options(nostack, volatile)
         )
-    return Leaf(a: a, b: b, c: c, d: d)
+    return Leaf(a: a as u64, b: b as u64, c: c as u64, d: d as u64)
 
 func xcr0() -> u64
 uses io:
-    var low = 0u64
-    var high = 0u64
+    var low = 0u32
+    var high = 0u32
     unsafe:
         asm(
             "xgetbv",
-            in("rcx", 0u64),
-            lateout("rax", low),
-            lateout("rdx", high),
+            in("ecx", 0u32),
+            lateout("eax", low),
+            lateout("edx", high),
             options(nostack, volatile)
         )
-    return (high << 32u64) | low
+    return (high as u64 << 32u64) | low as u64
 
 // Check the same architectural state that is bound to the artifact receipt.
 // Never execute XGETBV unless XSAVE and OSXSAVE are both present.
 func capture() -> Int
 uses io:
-    let vendor = cpuid(0u64)
+    let vendor = cpuid(0u32)
     if vendor.a < 1u64 || vendor.b != 0x756e6547u64 || vendor.d != 0x49656e69u64 ||
        vendor.c != 0x6c65746eu64:
         return -1
-    let basic = cpuid(1u64)
+    let basic = cpuid(1u32)
     if basic.d & 0x4000000u64 == 0u64:
         return -1
     let xsave = basic.c & 0x4000000u64 != 0u64
@@ -164,7 +164,7 @@ uses io:
             return -1
     var extended = 0u64
     if vendor.a >= 7u64:
-        let extra = cpuid(7u64)
+        let extra = cpuid(7u32)
         extended = extra.b
     let avx2 = extended & 32u64 != 0u64
     let wide = extended & 65536u64 != 0u64

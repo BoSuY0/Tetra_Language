@@ -33,6 +33,8 @@ const SYSTEM: Int = 65536
 var system_ids: [5]Int
 
 pub func system_name(slot: Int) -> String:
+    if host.i386():
+        return "_GLOBAL_OFFSET_TABLE_"
     if host.macos():
         if slot == 0:
             return "write"
@@ -54,6 +56,13 @@ pub func system_name(slot: Int) -> String:
 pub func system_call(slot: Int) -> Int:
     bin.byte0(0xe8)
     return links.imported(SYSTEM + slot)
+
+// The distance to the table of addresses that the linker makes for i386.
+pub func global_table() -> Int:
+    return links.imported(SYSTEM)
+
+pub func is_table(target: Int) -> Bool:
+    return host.i386() && target == links.EXTERNAL + SYSTEM
 
 pub func length() -> Int:
     return code
@@ -241,7 +250,7 @@ uses io:
                 return errors.fail("native relocation outside text")
             if target >= links.EXTERNAL + SYSTEM:
                 let slot = target - links.EXTERNAL - SYSTEM
-                if slot >= 3 || !host.windows() && !host.macos():
+                if slot >= 3 || !host.windows() && !host.macos() && !is_table(target):
                     return errors.fail("invalid desktop runtime relocation")
                 systems |= 1 << slot
             else if target >= links.EXTERNAL:

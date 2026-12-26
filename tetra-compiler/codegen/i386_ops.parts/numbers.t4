@@ -1,0 +1,378 @@
+// Arithmetic with two operands. The second one stays in the frame or in the code where possible.
+module codegen.i386_ops
+
+// The operand in ECX:EBX.
+const LOADED: Int = 5
+
+const ADD: Int = 0
+const OR: Int = 1
+const ADC: Int = 2
+const SBB: Int = 3
+const AND: Int = 4
+const SUB: Int = 5
+const XOR: Int = 6
+const CMP: Int = 7
+
+var second: Int
+var second_low: Int
+var second_high: Int
+
+// Division routines of this program: the one for 64 bits without a sign, then the quotient and
+// the remainder with a sign.
+var routines: [3]Int
+
+pub func begin_code() -> Int:
+    for i in 0..<routines.len:
+        routines[i] = 0
+    return forget()
+
+// The first operand goes to EDX:EAX. `register` wants the second one in ECX:EBX.
+func operands(register: Bool) -> Int:
+    second = peel()
+    second_low = low
+    second_high = high
+    if second == STACKED:
+        fill(STACKED, 3, 1)
+        second = LOADED
+        return pop()
+    var first = STACKED
+    if ready > 0 && (remote(ready - 1) || second == FRAME || second == CONSTANT):
+        first = peel()
+    let value = low
+    let above = high
+    if register || second == PAIR || second == WORD:
+        low = second_low
+        high = second_high
+        fill(second, 3, 1)
+        second = LOADED
+    low = value
+    high = above
+    return fill(first, 0, 2)
+
+// `op` with one half of the second operand.
+func half(op: Int, reg: Int, above: Bool) -> Int:
+    if second == LOADED:
+        if above:
+            return bin.pair(op * 8 + 3, 0xc1 + reg * 8)
+        return bin.pair(op * 8 + 3, 0xc3 + reg * 8)
+    if second == FRAME:
+        if above:
+            return framed(op * 8 + 3, reg * 8, second_low + 4)
+        return framed(op * 8 + 3, reg * 8, second_low)
+    var n = second_low
+    if above:
+        n = second_high
+    if n >= -128 && n < 128:
+        return bin.triple(0x83, 0xc0 + op * 8 + reg, n)
+    if reg == 0:
+        bin.byte0(op * 8 + 5)
+    else:
+        bin.pair(0x81, 0xc0 + op * 8 + reg)
+    return bin.word(n)
+
+func both(op: Int, carry: Int) -> Int:
+    half(op, 0, false)
+    return half(carry, 2, true)
+
+// Values of this type have 32 bits or less: 1 with a sign, 2 without one, 0 for the others.
+func short(ty: Int) -> Int:
+    if ty == 1 || ty == 15 || ty == sym.I8:
+        return 1
+    if ty == 4 || ty == 6 || ty == 7:
+        return 2
+    return 0
+
+// The next larger constant. A comparison with it needs no equality.
+func follow(unsigned: Bool) -> Bool:
+    if second != CONSTANT:
+        return false
+    let last = second_high == -1 && unsigned || second_high == 0x7fffffff && !unsigned
+    if second_low == -1 && last:
+        return false
+    if second_low == -1:
+        second_high = (second_high as i64 + 1i64) as Int
+    second_low = (second_low as i64 + 1i64) as Int
+    return true
+
+func compare_pair(wanted: Int, unsigned: Bool) -> Int:
+    var cc = wanted
+    let ordered = cc != 0x94 && cc != 0x95
+    // `a <= b` is `b >= a` with the operands in the other order.
+    let turned = cc == 0x9e || cc == 0x9f
+    operands(false)
+    if !ordered:
+        if second != CONSTANT || second_low != 0:
+            half(XOR, 0, false)
+        if second != CONSTANT || second_high != 0:
+            half(XOR, 2, true)
+        bin.pair(9, 0xd0)
+        return truth(cc)
+    let larger = turned && follow(unsigned)
+    if turned && !larger:
+        load_second()
+        bin.pair(0x39, 0xc3)
+        bin.pair(0x19, 0xd1)
+    else:
+        both(CMP, SBB)
+    if turned && larger:
+        // `a <= n` is `a < n + 1`.
+        cc = cc ^ 2
+    else if turned:
+        cc = cc ^ 3
+    if unsigned:
+        cc = compare.unsigned(cc)
+    return truth(cc)
+
+// The registers of the first operand stay.
+func load_second() -> Int:
+    if second == LOADED:
+        return 0
+    let kind = second
+    second = LOADED
+    low = second_low
+    high = second_high
+    return fill(kind, 3, 1)
+
+func negate() -> Int:
+    bin.pair(0xf7, 0xd8)
+    bin.triple(0x83, 0xd2, 0)
+    return bin.pair(0xf7, 0xda)
+
+func multiply(ty: Int) -> Int:
+    if short(ty) != 0:
+        operands(false)
+        if second == CONSTANT:
+            return scale_to(0, second_low)
+        if second == FRAME:
+            if second_low >= -128 && second_low < 128:
+                bin.triple(0xf, 0xaf, 0x45)
+                return bin.byte0(second_low)
+            bin.triple(0xf, 0xaf, 0x85)
+            return bin.word(second_low)
+        return bin.triple(0xf, 0xaf, 0xc3)
+    // EDX:EAX * ECX:EBX modulo 2^64. Add both cross-products to EDX.
+    operands(true)
+    bin.triple(0xf, 0xaf, 0xd3)
+    bin.triple(0xf, 0xaf, 0xc8)
+    bin.pair(1, 0xd1)
+    bin.pair(0xf7, 0xe3)
+    return bin.pair(1, 0xca)
+
+func scale_to(reg: Int, factor: Int) -> Int:
+    if factor >= -128 && factor < 128:
+        return bin.triple(0x6b, 0xc0 + reg * 9, factor)
+    bin.pair(0x69, 0xc0 + reg * 9)
+    return bin.word(factor)
+
+// EDX:EAX by ECX:EBX without a sign: the quotient in EDX:EAX, the remainder in EDI:ESI.
+func divide_pair() -> Int:
+    bin.pair(0x85, 0xc9)
+    let wide = branch(0x85)
+    bin.pair(0x89, 0xc6)
+    bin.pair(0x89, 0xd0)
+    clear(2)
+    bin.pair(0xf7, 0xf3)
+    bin.pair(0x89, 0xc7)
+    bin.pair(0x89, 0xf0)
+    bin.pair(0xf7, 0xf3)
+    bin.pair(0x89, 0xd6)
+    bin.pair(0x89, 0xfa)
+    clear(7)
+    bin.byte0(0xc3)
+    bind(wide)
+    // The quotient has 32 bits, so the upper half of the dividend is the first remainder. Shift
+    // one bit into EDI:ESI per turn. The bits of the quotient take the places that become free.
+    bin.pair(0x89, 0xd6)
+    clear(7)
+    immediate(32)
+    let again = bin.pos()
+    bin.pair(0xd1, 0xe0)
+    bin.pair(0xd1, 0xd6)
+    bin.pair(0xd1, 0xd7)
+    bin.pair(0x39, 0xcf)
+    let below = branch(0x82)
+    let above = branch(0x87)
+    bin.pair(0x39, 0xde)
+    let small = branch(0x82)
+    bind(above)
+    bin.pair(0x29, 0xde)
+    bin.pair(0x19, 0xcf)
+    bin.byte0(0x40)
+    bind(small)
+    bind(below)
+    bin.triple(0xff, 0xc, 0x24)
+    bin.pair(0xf, 0x85)
+    links.relative(again)
+    adjust(4)
+    clear(2)
+    return bin.byte0(0xc3)
+
+// Divide the absolute values and give the result its sign.
+func divide_signed(remainder: Bool) -> Int:
+    bin.byte0(0x52)
+    if !remainder:
+        bin.triple(0x31, 0xc, 0x24)
+    bin.pair(0x85, 0xd2)
+    bin.pair(0x79, 7)
+    negate()
+    bin.pair(0x85, 0xc9)
+    bin.pair(0x79, 7)
+    bin.pair(0xf7, 0xdb)
+    bin.triple(0x83, 0xd1, 0)
+    bin.pair(0xf7, 0xd9)
+    bin.byte0(0xe8)
+    links.relative(routines[0])
+    if remainder:
+        take_remainder()
+    bin.triple(0x59, 0x85, 0xc9)
+    bin.pair(0x79, 7)
+    negate()
+    return bin.byte0(0xc3)
+
+func take_remainder() -> Int:
+    bin.pair(0x89, 0xf0)
+    return bin.pair(0x89, 0xfa)
+
+func divides(i: Int) -> Bool:
+    return ir.op(i) == ir.BINARY && (ir.arg(i) == ir.DIV || ir.arg(i) == ir.REM) &&
+        !sym.floating(ir.aux(i))
+
+// Write the routines that the divisions of this program need.
+pub func divisions() -> Int:
+    var needed = 0
+    for i in 0..<ir.pc():
+        if divides(i) && short(ir.aux(i)) == 0:
+            needed = needed | 1
+            if ir.aux(i) != 8 && ir.arg(i) == ir.DIV:
+                needed = needed | 2
+            else if ir.aux(i) != 8:
+                needed = needed | 4
+    if needed != 0:
+        routines[0] = bin.pos()
+        divide_pair()
+    if (needed & 2) != 0:
+        routines[1] = bin.pos()
+        divide_signed(false)
+    if (needed & 4) != 0:
+        routines[2] = bin.pos()
+        divide_signed(true)
+    return bin.pos()
+
+func divide(ty: Int, remainder: Bool, trap: Int) -> Int:
+    operands(false)
+    // A constant other than zero needs no check, and minus one is no special case.
+    let constant = second == CONSTANT && (second_low != 0 || second_high != 0)
+    let plain = constant && second_low != -1
+    load_second()
+    let kind = short(ty)
+    if kind == 0:
+        if !constant:
+            bin.pair(0x89, 0xde)
+            bin.pair(0x9, 0xce)
+            guard(0x84, trap)
+        bin.byte0(0xe8)
+        if ty == 8:
+            links.relative(routines[0])
+            if remainder:
+                take_remainder()
+            return bin.pos()
+        if remainder:
+            return links.relative(routines[2])
+        return links.relative(routines[1])
+    if !constant:
+        bin.pair(0x85, 0xdb)
+        guard(0x84, trap)
+    if kind == 2:
+        clear(2)
+        bin.pair(0xf7, 0xf3)
+    else:
+        // The processor has no quotient for the smallest number divided by minus one.
+        if !plain:
+            bin.triple(0x83, 0xfb, -1)
+            bin.pair(0x75, 4)
+            if remainder:
+                clear(2)
+            else:
+                bin.pair(0xf7, 0xd8)
+            bin.pair(0xeb, 3)
+        bin.triple(0x99, 0xf7, 0xfb)
+    if remainder:
+        return bin.pair(0x89, 0xd0)
+    return bin.pos()
+
+// A shift by a constant below 32. The others use the count modulo 64.
+func shift_by(left: Bool, ty: Int, count: Int) -> Int:
+    let kind = short(ty)
+    if left:
+        if kind == 0:
+            bin.triple(0xf, 0xa4, 0xc2)
+            bin.byte0(count)
+        return bin.triple(0xc1, 0xe0, count)
+    if kind == 1:
+        return bin.triple(0xc1, 0xf8, count)
+    if kind == 2:
+        return bin.triple(0xc1, 0xe8, count)
+    bin.triple(0xf, 0xac, 0xd0)
+    bin.byte0(count)
+    if ty == 8:
+        return bin.triple(0xc1, 0xea, count)
+    return bin.triple(0xc1, 0xfa, count)
+
+func shift(left: Bool, ty: Int) -> Int:
+    operands(false)
+    if second == CONSTANT && second_high == 0 && second_low >= 0 && second_low < 32:
+        return shift_by(left, ty, second_low)
+    load_second()
+    bin.pair(0x89, 0xd9)
+    bin.triple(0xf6, 0xc1, 32)
+    let low_part = branch(0x84)
+    if left:
+        bin.pair(0x89, 0xc2)
+        bin.pair(0x31, 0xc0)
+    else:
+        bin.pair(0x89, 0xd0)
+        if ty != 8:
+            bin.byte0(0x99)
+        else:
+            bin.pair(0x31, 0xd2)
+    bind(low_part)
+    if left:
+        bin.triple(0xf, 0xa5, 0xc2)
+        return bin.pair(0xd3, 0xe0)
+    bin.triple(0xf, 0xad, 0xd0)
+    if ty != 8:
+        return bin.pair(0xd3, 0xfa)
+    return bin.pair(0xd3, 0xea)
+
+// Both halves, or the lower one if the type has no other.
+func joined(ty: Int, op: Int, carry: Int) -> Int:
+    operands(false)
+    half(op, 0, false)
+    if short(ty) == 0:
+        half(carry, 2, true)
+    return bin.pos()
+
+func binary(t: Int, ty: Int, trap: Int) -> Int
+uses io:
+    let cc = compare.condition(t)
+    if cc != 0:
+        return compare_pair(cc, ty == 8)
+    if t == ir.ADD:
+        joined(ty, ADD, ADC)
+    else if t == ir.SUB:
+        joined(ty, SUB, SBB)
+    else if t == ir.MUL:
+        multiply(ty)
+    else if t == ir.DIV || t == ir.REM:
+        divide(ty, t == ir.REM, trap)
+    else if t == ir.OR:
+        joined(ty, OR, OR)
+    else if t == ir.AND:
+        joined(ty, AND, AND)
+    else if t == ir.XOR:
+        joined(ty, XOR, XOR)
+    else if t == ir.SHIFT_LEFT || t == ir.SHIFT_RIGHT:
+        shift(t == ir.SHIFT_LEFT, ty)
+    else:
+        return lex.error(t, "unrecognized integer operator")
+    return narrow(ty)

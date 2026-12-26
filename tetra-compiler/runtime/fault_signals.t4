@@ -1,7 +1,41 @@
-// Linux x64 process startup and SA_SIGINFO entry. This is a private part
+// Linux process startup and SA_SIGINFO entry. This is a private part
 // of the pinned reporter. Never use the allocator, TLS or a scheduler lock.
 module __rt.fault_linux_x64
 
+@cfg(target_arch = "x64")
+const SYS_MAP: i32 = 9
+@cfg(target_arch = "x64")
+const SYS_PROTECT: i32 = 10
+@cfg(target_arch = "x64")
+const SYS_ACTION: i32 = 13
+@cfg(target_arch = "x64")
+const SYS_ALT_STACK: i32 = 131
+@cfg(target_arch = "x86")
+const SYS_MAP: i32 = 192
+@cfg(target_arch = "x86")
+const SYS_PROTECT: i32 = 125
+@cfg(target_arch = "x86")
+const SYS_ACTION: i32 = 174
+@cfg(target_arch = "x86")
+const SYS_ALT_STACK: i32 = 186
+// Where the records of the kernel have the address of a fault, the program counter, and the
+// registers of the stack and of the frame.
+@cfg(target_arch = "x64")
+const FAULT_ADDRESS: usize = 16usize
+@cfg(target_arch = "x64")
+const SAVED_PC: usize = 168usize
+@cfg(target_arch = "x64")
+const SAVED_SP: usize = 160usize
+@cfg(target_arch = "x64")
+const SAVED_FRAME: usize = 120usize
+@cfg(target_arch = "x86")
+const FAULT_ADDRESS: usize = 12usize
+@cfg(target_arch = "x86")
+const SAVED_PC: usize = 76usize
+@cfg(target_arch = "x86")
+const SAVED_SP: usize = 48usize
+@cfg(target_arch = "x86")
+const SAVED_FRAME: usize = 44usize
 const PAGE: usize = 4096usize
 const ALT_BYTES: usize = 65536usize
 const ACTOR_BYTES: usize = 131072usize
@@ -19,15 +53,15 @@ uses io, link:
 func accessible(start: usize, bytes: usize) -> void
 uses io, link:
     unsafe:
-        if trace_syscall(10, start, bytes, 3usize, 0usize, 0usize, 0usize) != 0i64:
+        if trace_syscall(SYS_PROTECT, start, bytes, 3usize, 0usize, 0usize, 0usize) != 0i64:
             startup_failed()
 
 func guarded(bytes: usize) -> usize
 uses io, link:
     let size = bytes + 2usize * PAGE
     unsafe:
-        let base = trace_syscall(9, 0usize, size, 0usize, 0x20022usize, 0usize, 0usize)
-        if base < 0i64:
+        let base = trace_syscall(SYS_MAP, 0usize, size, 0usize, 0x20022usize, 0usize, 0usize)
+        if base < 0i64 && base > -4096i64:
             startup_failed()
         let start = base as usize + PAGE
         accessible(start, bytes)
@@ -43,16 +77,16 @@ uses io, link:
     else:
         accessible(start, ALT_BYTES)
     store_word(scratch, start)
-    store_word(scratch + 8usize, 0usize)
-    store_word(scratch + 16usize, ALT_BYTES)
+    store_word(scratch + WORD, 0usize)
+    store_word(scratch + 2usize * WORD, ALT_BYTES)
     unsafe:
-        if trace_syscall(131, scratch, 0usize, 0usize, 0usize, 0usize, 0usize) != 0i64:
+        if trace_syscall(SYS_ALT_STACK, scratch, 0usize, 0usize, 0usize, 0usize, 0usize) != 0i64:
             startup_failed()
 
 func install_action(number: usize, action: usize) -> void
 uses io, link:
     unsafe:
-        if trace_syscall(13, number, action, 0usize, 8usize, 0usize, 0usize) != 0i64:
+        if trace_syscall(SYS_ACTION, number, action, 0usize, 8usize, 0usize, 0usize) != 0i64:
             startup_failed()
 
 func install_signals(
@@ -68,9 +102,10 @@ uses io, link:
     install_alt(scratch, 0usize)
     store_word(scratch, entry)
     // SA_RESTORER | SA_ONSTACK | SA_SIGINFO. Block reentry during the trace.
-    store_word(scratch + 8usize, 0x0c000004usize)
-    store_word(scratch + 16usize, restorer)
-    store_word(scratch + 24usize, 0usize - 1usize)
+    store_word(scratch + WORD, 0x0c000004usize)
+    store_word(scratch + 2usize * WORD, restorer)
+    store_word(scratch + 3usize * WORD, 0usize - 1usize)
+    store_word(scratch + 4usize * WORD, 0usize - 1usize)
     install_action(11usize, scratch)
     if debug != 0usize:
         install_action(7usize, scratch)
@@ -98,8 +133,8 @@ uses link:
     if hit(initial_top, initial_bytes, address):
         return 4usize
     var i = 0usize
-    // Each block of the scheduler starts with the rows of 64 actors, and each row with the top
-    // of a stack.
+    // The words of the scheduler have eight bytes on every target. Each block starts with the
+    // rows of 64 actors, and each row with the top of a stack.
     if actor_tops != 0usize:
         let blocks = load_word(actor_tops)
         while i < load_word(actor_tops + 8usize) * 64usize:
@@ -113,7 +148,7 @@ uses link:
         if hit(load_word(worker_tops + i * 8usize), ACTOR_BYTES, address):
             return 5usize
         i = i + 1usize
-    let alt = load_word(context + 16usize)
+    let alt = load_word(context + 2usize * WORD)
     if alt != 0usize && address - (alt + ALT_BYTES) < PAGE:
         return 5usize
     return 267usize
@@ -122,11 +157,11 @@ func on_signal(number: usize, info: usize, context: usize, scratch: usize) -> vo
 uses io, link:
     var reason = 256usize + number
     if number == 11usize && load32(info + 8usize) as i32 > 0:
-        reason = classify(load_word(info + 16usize), context)
+        reason = classify(load_word(info + FAULT_ADDRESS), context)
     store_word(scratch, reason)
-    store_word(scratch + 8usize, load_word(context + 168usize))
-    store_word(scratch + 16usize, load_word(context + 160usize))
-    store_word(scratch + 24usize, load_word(context + 120usize))
+    store_word(scratch + 8usize, load_word(context + SAVED_PC))
+    store_word(scratch + 16usize, load_word(context + SAVED_SP))
+    store_word(scratch + 24usize, load_word(context + SAVED_FRAME))
     store_word(scratch + 32usize, 0usize)
     store_word(scratch + 40usize, 0usize)
     report_failure(scratch)

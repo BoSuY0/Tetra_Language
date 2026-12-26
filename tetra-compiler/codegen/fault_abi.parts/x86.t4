@@ -1,0 +1,120 @@
+// The same bridge on x86. Every argument is a slot of eight bytes, and the words of the record
+// for the reporter keep their distance of eight bytes.
+module codegen.fault_abi
+
+func push_address(pc: Int) -> Int:
+    ops.constant(pc)
+    return ops.word(0)
+
+func push_table(id: Int, words: Int) -> Int:
+    if id == 0:
+        ops.zero()
+        return ops.zero()
+    ops.data(sym.backing(id))
+    ops.word(0)
+    ops.immediate(0)
+    return ops.immediate(sym.size(id) / words)
+
+// Memory for the reporter, whose address stays in edi.
+func scratch(bytes: Int) -> Int:
+    ops.adjust(-bytes)
+    bin.pair(0x89, 0xe7)
+    return ops.word(7)
+
+// The kernel puts the three arguments of the handler behind its return address.
+func start_x86(reactor: Bool) -> Int:
+    let skip = ops.jump()
+    let entry = bin.pos()
+    for register in 0..<3:
+        bin.triple(0x8b, 0x44 + register * 8, 0x24)
+        bin.byte0(4 + register * 4)
+    ops.adjust(-112)
+    bin.pair(0x89, 0xe7)
+    for register in 0..<3:
+        ops.word(register)
+    ops.word(7)
+    ops.call(faults.signal_entry())
+    bin.pair(0xf, 0xb)
+    let restorer = bin.pos()
+    ops.move(0, 173)
+    bin.pair(0xcd, 0x80)
+    ops.bind(skip)
+    scratch(32)
+    push_address(entry)
+    push_address(restorer)
+    ops.immediate(0)
+    ops.immediate(mode(reactor))
+    push_table(faults.actor_table(), 2)
+    push_table(faults.pool_table(), 1)
+    ops.call(faults.initialize())
+    return ops.adjust(96)
+
+func main_stack_x86(reactor: Int, bytes: Int) -> Int:
+    ops.immediate(0)
+    ops.immediate(bytes)
+    if reactor != 0:
+        ops.call(reactor)
+    if faults.main_entry() != 0:
+        if reactor != 0:
+            ops.word(0)
+        else:
+            ops.zero()
+        ops.call(faults.main_entry())
+    return bin.pair(0x89, 0xc4)
+
+// A thread of a scope still has its ticket in edx. Any other one has its function in esi.
+func child_x86(scoped: Bool) -> Int:
+    bin.byte0(0x56)
+    scratch(28)
+    if scoped:
+        bin.triple(0x8b, 0x42, 16)
+        ops.word(0)
+    else:
+        ops.zero()
+    ops.call(faults.child_entry())
+    ops.adjust(44)
+    return bin.byte0(0x5e)
+
+// A fault leaves its reason on the stack and calls the last part. For a panic the address of
+// the text is below the reason.
+func emit_x86() -> Int:
+    let base = ops.anchor()
+    address_slot = bin.word(0)
+    bin.byte0(0xc3)
+    trap = bin.pos()
+    bin.pair(0x5e, 0x5f)
+    bin.byte0(0x4e)
+    bin.pair(0x31, 0xdb)
+    bin.pair(0x31, 0xc9)
+    bin.triple(0x83, 0xff, 3)
+    let plain = ops.branch(0x85)
+    ops.take(3)
+    bin.triple(0x8b, 0x4b, -8)
+    ops.bind(plain)
+    bin.pair(0x89, 0xe2)
+    bin.triple(0x83, 0xe4, -16)
+    ops.adjust(-112)
+    for word in 0..<6:
+        // reason, program counter, stack, frame, text and its length
+        bin.triple(0x89, 0x44 + register_of(word) * 8, 0x24)
+        bin.byte0(word * 8)
+    bin.pair(0x89, 0xe0)
+    ops.word(0)
+    ops.call(faults.handler())
+    bin.pair(0xf, 0xb)
+    return base
+
+func register_of(word: Int) -> Int:
+    match word:
+    case 0:
+        return 7
+    case 1:
+        return 6
+    case 2:
+        return 2
+    case 3:
+        return 5
+    case 4:
+        return 3
+    case _:
+        return 1

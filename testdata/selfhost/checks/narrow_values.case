@@ -23,7 +23,7 @@ $ tetra run --target wasm32-wasi {PART}.t4
 %
 = narrow arguments and results of C functions
 & PATH=/usr/bin
-$ /usr/bin/cc -O2 -c @/testdata/ffi/narrow_values.c -o narrow_values.o
+$ /usr/bin/cc {width} -O2 -c @/testdata/ffi/narrow_values.c -o narrow_values.o
 $ tetra build --link-obj narrow_values.o @/testdata/ffi/narrow_values.t4 -o foreign
 $ foreign
 " narrow values passed\n

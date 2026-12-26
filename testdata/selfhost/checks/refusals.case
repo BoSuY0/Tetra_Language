@@ -54,11 +54,13 @@ $ tetra prove @/testdata/selfhost/invalid_divisor.t4 -o rejected
 . invalid mutable_closure mutable capture requires
 . invalid unhandled throwing call requires try or catch
 . invalid propagation error does not match
-. invalid pointer_width address-sized integer
 . invalid const_write mutable pointer for write
 . invalid union union field access requires unsafe
 . invalid pack packed field value does not fit
 . invalid transparent transparent requires exactly one field
+= an integer of the wrong width as an address
+* linux-x64 the number has 32 bits
+. invalid pointer_width address-sized integer
 = effects, permissions and shared state
 . invalid cap missing uses effect
 . invalid effect missing uses effect

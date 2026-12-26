@@ -1,17 +1,32 @@
 module codegen.i386_linux
 
+import codegen.fault_abi as fault
 import codegen.i386_ops as ops
 import codegen.x86_path as path_check
 import check.code as ir
+import link.fixups as links
 import base.output as bin
 import base.host as host
 import base.errors as errors
 
 const REGS: [6]i32 = [3, 1, 2, 6, 7, 5]
+// The number with which the heap asks for zero words: an address and its bytes.
+const CLEAR: Int = 4096
+// The last number of milliseconds that a public timestamp has.
+const LAST: Int = 2147483646
 
 pub func syscall(n: Int) -> Int:
     ops.move(0, n)
     return bin.pair(0xcd, 0x80)
+
+// Take a text and write it to a file.
+pub func write(file: Int, slice: Bool) -> Int:
+    ops.take(1)
+    bin.triple(0x8b, 0x51, -8)
+    if slice:
+        bin.pair(0x8b, 0x9)
+    ops.move(3, file)
+    return syscall(4)
 
 pub func exit() -> Int:
     bin.pair(0x89, 0xc3)
@@ -39,18 +54,24 @@ uses io:
         return 91
     if n == 14:
         return 175
+    if n == 24:
+        return 158
     if n == 28:
         return 219
     if n == 39:
         return 20
     if n == 55:
         return 365
+    if n == 60:
+        return 1
     if n == 72:
         return 55
     if n == 107:
         return 201
     if n == 110:
         return 64
+    if n == 128:
+        return 177
     if n == 131:
         return 186
     if n == 186:
@@ -64,21 +85,40 @@ uses io:
         return 252
     if n == 232 || n == 233:
         return 488 - n
+    if n == 257:
+        return 295
     if n == 290 || n == 291:
         return n + 38
     return errors.fail("unsupported Linux i386 system call")
 
 func system(number: Int, count: Int) -> Int
 uses io:
-    if number < 0 || count > 6:
+    if number == ir.TRACE_TABLE:
+        return fault.index()
+    if number == CLEAR:
+        ops.take(1)
+        ops.take(7)
+        bin.pair(0x31, 0xc0)
+        bin.triple(0xc1, 0xe9, 2)
+        bin.pair(0xf3, 0xab)
+        bin.byte0(0x99)
+        return ops.push()
+    if number < -1:
         return errors.fail("x64 syscall assembly is not available on i386")
+    // The caller can have the number of the kernel in front of the arguments.
+    var first = 0
+    if number < 0:
+        first = 1
     bin.byte0(0x55)
-    var i: Int = 0
-    while i < count:
-        bin.triple(0x8b, 0x44 + REGS[i] * 8, 0x24)
+    for i in first..<count:
+        bin.triple(0x8b, 0x44 + REGS[i - first] * 8, 0x24)
         bin.byte0(4 + (count - 1 - i) * 8)
-        i += 1
-    syscall(fiber_number(number))
+    if number < 0:
+        bin.triple(0x8b, 0x44, 0x24)
+        bin.byte0(4 + (count - 1) * 8)
+        bin.pair(0xcd, 0x80)
+    else:
+        syscall(fiber_number(number))
     bin.byte0(0x5d)
     ops.adjust(count * 8)
     // Extend only -4095..-1 as errors. Valid mappings can be above 2 GiB.
@@ -137,77 +177,122 @@ func exists() -> Int:
     ops.bind(invalid)
     return ops.narrow(4)
 
-func now(fail: Int) -> Int:
-    ops.adjust(-8)
-    ops.move(3, 1)
-    bin.pair(0x89, 0xe1)
-    syscall(265)
-    bin.pair(0x85, 0xc0)
-    ops.guard(0x88, fail)
-    bin.pair(0x5e, 0x58)
-    bin.pair(0x69, 0xf6)
-    bin.word(1000)
-    bin.pair(0x31, 0xd2)
-    ops.move(1, 1000000)
-    bin.pair(0xf7, 0xf1)
-    return bin.pair(1, 0xf0)
-
-// The start of the process: 64-bit seconds and nanoseconds.
+// The start of the clock: the seconds and the nanoseconds, one word each. The routine leaves
+// the milliseconds since then in EDX:EAX.
 var origin: Int
+var ticking: Bool
+var elapsed: Int
+var started: Bool
 
 pub func reserve_clock(size: Int) -> Int:
-    if !host.linux_reactor():
-        return size
     for i in 0..<ir.pc():
-        if ir.op(i) == ir.NOW:
+        if ir.op(i) == ir.NOW || ir.op(i) == ir.WAIT_FD:
+            ticking = true
             origin = size + 7 & -8
-            return origin + 16
+            return origin + 8
     return size
 
+// Read the monotonic clock into the 16 bytes at the top of the stack.
 func sample() -> Int:
-    bin.pair(0x89, 0xc1)
+    bin.pair(0x89, 0xe1)
     ops.move(3, 1)
     return syscall(403)
 
-pub func start_clock() -> Int:
-    if origin == 0:
-        return 0
-    ops.data(origin)
-    return sample()
+// ebx = seconds, ecx = nanoseconds
+func sampled() -> Int:
+    bin.triple(0x8b, 0x1c, 0x24)
+    bin.pair(0x8b, 0x4c)
+    return bin.pair(0x24, 8)
 
-// EDX:EAX holds the milliseconds since the start.
-func elapsed(fail: Int) -> Int:
+pub func start_clock() -> Int:
+    if !ticking:
+        return 0
+    started = true
     ops.adjust(-16)
-    bin.pair(0x89, 0xe0)
+    sample()
+    sampled()
+    ops.data(origin)
+    bin.pair(0x89, 0x18)
+    bin.triple(0x89, 0x48, 4)
+    return ops.adjust(16)
+
+// A library has no process entry. Publish the start once, before the sample for the answer,
+// even if two callers race to do it.
+func publish_clock(fail: Int) -> Int:
+    ops.data_to(7, origin)
+    bin.pair(0x8b, 7)
+    bin.triple(0xb, 0x47, 4)
+    let ready = ops.branch(0x85)
     sample()
     bin.pair(0x85, 0xc0)
     ops.guard(0x88, fail)
-    ops.data(origin)
-    bin.pair(0x89, 0xc1)
-    bin.triple(0x8b, 0x34, 0x24) // esi = seconds
-    bin.pair(0x8b, 0x44)
-    bin.pair(0x24, 8) // eax = nanoseconds
+    sampled()
+    bin.pair(0x31, 0xc0)
+    bin.pair(0x31, 0xd2)
+    bin.pair(0xf0, 0xf)
+    bin.pair(0xc7, 0xf) // lock cmpxchg8b [edi]
+    return ops.bind(ready)
+
+pub func emit_clock(fail: Int) -> Int:
+    if !ticking:
+        return 0
+    elapsed = bin.pos()
+    ops.adjust(-16)
+    if !started:
+        publish_clock(fail)
+    sample()
+    bin.pair(0x85, 0xc0)
+    ops.guard(0x88, fail)
+    sampled()
     ops.adjust(16)
-    bin.pair(0x2b, 0x31)
-    bin.triple(0x2b, 0x41, 8)
+    ops.data_to(7, origin)
+    bin.pair(0x89, 0xc8)
+    bin.pair(0x2b, 0x1f)
+    bin.triple(0x2b, 0x47, 4)
     let same = ops.branch(0x83)
     bin.byte0(5)
     bin.word(1000000000)
-    bin.byte0(0x4e)
+    bin.byte0(0x4b)
     ops.bind(same)
     bin.pair(0x31, 0xd2)
     ops.move(1, 1000000)
     bin.pair(0xf7, 0xf1)
     bin.pair(0x89, 0xc7)
     ops.move(0, 1000)
-    bin.pair(0xf7, 0xe6)
+    bin.pair(0xf7, 0xe3)
     bin.pair(1, 0xf8)
-    return bin.triple(0x83, 0xd2, 0)
+    bin.triple(0x83, 0xd2, 0)
+    if !host.linux_reactor():
+        bin.pair(0x85, 0xd2)
+        ops.guard(0x85, fail)
+        bin.byte0(0x3d)
+        bin.word(LAST)
+        ops.guard(0x87, fail)
+    return bin.byte0(0xc3)
+
+func now() -> Int:
+    bin.byte0(0xe8)
+    return links.relative(elapsed)
+
+// A delay of zero or less returns now. A positive one lasts at least the requested time, even
+// when the first sample was rounded down.
+func deadline() -> Int:
+    now()
+    ops.take(1)
+    bin.pair(0x85, 0xc9)
+    let immediate = ops.branch(0x8e)
+    bin.pair(0x8d, 0x44)
+    bin.pair(8, 1)
+    ops.move(2, LAST)
+    bin.pair(0x39, 0xd0)
+    bin.triple(0xf, 0x47, 0xc2)
+    ops.bind(immediate)
+    return ops.narrow(1)
 
 // Project onto [0, 2147483646) like the 64-bit reactor.
-func public_time(fail: Int) -> Int:
-    elapsed(fail)
-    ops.move(1, 2147483646)
+func public_time() -> Int:
+    now()
+    ops.move(1, LAST)
     bin.pair(0xf7, 0xf1)
     bin.pair(0x89, 0xd0)
     bin.pair(0x89, 0xca)
@@ -243,7 +328,7 @@ func wait_fd(fail: Int) -> Int:
     bin.triple(0xf, 0xb7, 0xc9)
     bin.triple(0x50, 0x51, 0x52)
     let retry = bin.pos()
-    now(fail)
+    now()
     bin.triple(0x8b, 0x54, 0x24)
     bin.byte0(8)
     bin.pair(0x29, 0xc2)
@@ -272,28 +357,20 @@ uses io:
     if tag == ir.SYSTEM:
         return system(a, b)
     if ir.output(tag):
-        ops.take(1)
-        bin.triple(0x8b, 0x51, -8)
-        if tag == ir.SLICE_OUTPUT:
-            bin.pair(0x8b, 0x9)
-        ops.move(3, 1)
-        syscall(4)
+        write(1, tag == ir.SLICE_OUTPUT)
         return ops.narrow(1)
     if tag == ir.RUN_TEST:
         return test_selector(trap)
     if tag == ir.EXISTS:
         return exists()
-    if tag == ir.NOW && origin != 0:
-        if a != 2:
-            return public_time(trap)
-        ops.adjust(8)
-        elapsed(trap)
-        return ops.push()
     if tag == ir.NOW:
-        now(trap)
-        ops.take(1)
-        bin.pair(1, 0xc8)
-        return ops.narrow(1)
+        if !host.linux_reactor():
+            return deadline()
+        if a != 2:
+            return public_time()
+        ops.drop(1)
+        now()
+        return ops.push()
     if tag == ir.WAIT_FD:
         return wait_fd(trap)
     return errors.fail("unsupported i386 Linux operation")

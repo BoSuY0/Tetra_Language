@@ -16,8 +16,7 @@ import link.fixups as links
 import base.output as bin
 
 func lock() -> Int:
-    ops.data(owner.index())
-    bin.pair(0x89, 0xc7)
+    ops.data_to(7, owner.index())
     let retry = bin.pos()
     ops.move(0, 1)
     bin.triple(0x87, 0x47, 8)

@@ -63,11 +63,10 @@ uses io:
 
 func verify(t: Int, obj: wire.View) -> Int
 uses io:
-    let table = assembler.table_offset(t, obj)
-    let count0 = assembler.section_count(obj)
+    let table = elf.sections(obj, 1)
     var i = 1
-    while i < count0:
-        let h = table + i * assembler.section_size()
+    while i < elf.count(obj):
+        let h = table + i * elf.stride()
         if elf.word(obj, h + 8) & 4 != 0 && elf.word(obj, h + 4) == 1:
             let body = assembler.section_data(obj, h)
             if body.len > 0:

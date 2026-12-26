@@ -53,7 +53,7 @@ extern "C":
     func fork() -> c_int
 
 extern "C":
-    func execv(path: *const u8, argv: *const u64) -> c_int
+    func execv(path: *const u8, argv: *const usize) -> c_int
 
 func credential(id: Int, key: Bool) -> String:
     if id == 1:
@@ -415,12 +415,12 @@ uses io, link:
     let argument = node_label(id)
     let parent = linux.syscall0(39u64)
     unsafe:
-        let argv = wire.write_ptr(scratch, 0, 24) as *mut u64
-        argv.write(executable.ptr as u64)
+        let argv = wire.write_ptr(scratch, 0, 24) as *mut usize
+        argv.write(executable.ptr as usize)
         let second = argv.offset(1isize)
         let end = argv.offset(2isize)
-        second.write(argument.ptr as u64)
-        end.write(0u64)
+        second.write(argument.ptr as usize)
+        end.write(0usize)
         let pid = fork()
         if pid != 0:
             return pid
@@ -433,7 +433,7 @@ uses io, link:
             else:
                 duplicate = linux.syscall3(292u64, fd as u64, 3u64, 0u64)
             if duplicate >= 0i64:
-                execv(executable.ptr as *const u8, argv as *const u64)
+                execv(executable.ptr as *const u8, argv as *const usize)
         linux.syscall1(231u64, 127u64)
         return -1
 

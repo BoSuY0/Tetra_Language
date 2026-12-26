@@ -1266,11 +1266,11 @@ Safe intended uses are limited to path-shape checks in tests, examples, and conf
 - `filesystem.slash_count(path)` counts every `/` character in the string.
 - `filesystem.directory_depth(path)` counts non-empty path segments separated by `/`. Leading,
   trailing, and repeated slash characters do not add empty segments.
-- `filesystem.exists(path, io_cap)` checks host existence on linux-x64 through the runtime ABI, and
-  has pure `fs_exists`-only linux-x86/linux-x32 smokes. Embedded NUL bytes are rejected instead of
-  truncating to a host prefix. linux-x86/linux-x32 programs that mix filesystem calls with scheduler
-  runtime surfaces, and other unsupported native targets, report a filesystem runtime diagnostic;
-  WASM targets reject the filesystem runtime builtin.
+- `filesystem.exists(path, io_cap)` checks host existence on linux-x64 and linux-x86 through the
+  runtime ABI, and has pure `fs_exists`-only linux-x32 smokes. Embedded NUL bytes are rejected
+  instead of truncating to a host prefix. linux-x32 programs that mix filesystem calls with
+  scheduler runtime surfaces, and other unsupported native targets, report a filesystem runtime
+  diagnostic; WASM targets reject the filesystem runtime builtin.
 
 Entries:
 

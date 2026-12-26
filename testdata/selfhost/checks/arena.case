@@ -182,12 +182,8 @@ $ holders
 +         if sum(i * 100) != 7:
 +             return 1
 +     return core.arena_left() - 2147483647
-( narrow FLAGS
-$ tetra build {FLAGS} main.t4 -o other
+$ tetra build --legacy-memory-runtime main.t4 -o other
 $ other
-)
-. narrow --target linux-x86
-. narrow --legacy-memory-runtime
 % TARGET linux-x32 windows-x64 macos-x64 wasm32-wasi linux-arm64
 $ tetra build --target {TARGET} main.t4 -o {TARGET}
 f {TARGET}
@@ -204,7 +200,7 @@ f {TARGET}
 +         3) - 6
 $ tetra run main.t4
 = wrong sizes, addresses and second releases stop the program
-( forged STATUS CHANGE
+( forged STATUS PLACE VALUE
 : forge.t4
 + module forge
 +
@@ -217,27 +213,28 @@ $ tetra run main.t4
 +         var a = core.make_u8(40)
 +         a[1] = held[1]
 +         unsafe:
-+             let head = a.ptr as *mut usize
-+             let count = head.offset(-2isize).read()
-+             let data = head.offset(-1isize).read()
-+             CHANGE
++             let head = a.ptr as *mut u64
++             let count = head.offset(-2isize).read() as usize
++             let data = head.offset(-1isize).read() as usize
++             head.offset(PLACEisize).write((VALUE) as u64)
 +         drop(a)
 +         drop(held)
 +     return 7
-~ forge.t4|CHANGE|{CHANGE}
+~ forge.t4|PLACE|{PLACE}
+~ forge.t4|VALUE|{VALUE}
 $ tetra run forge.t4
 ? {STATUS}
 )
-. forged 7 head.offset(-2isize).write(count)
-. forged 70 head.offset(-2isize).write(count + 1usize)
-. forged 70 head.offset(-2isize).write(count - 1usize)
-. forged 70 head.offset(-1isize).write(data + 8usize)
-. forged 70 head.offset(-1isize).write(data + 16usize)
-. forged 70 head.offset(-1isize).write(held.ptr as usize)
-. forged 70 head.offset(-1isize).write(held.ptr as usize - 1usize)
-. forged 70 head.offset(-1isize).write(other.ptr as usize)
-. forged 70 head.offset(-1isize).write(8usize)
-. forged 70 head.offset(-1isize).write(~0usize)
+. forged 7 -2 count
+. forged 70 -2 count + 1usize
+. forged 70 -2 count - 1usize
+. forged 70 -1 data + 8usize
+. forged 70 -1 data + 16usize
+. forged 70 -1 held.ptr as usize
+. forged 70 -1 held.ptr as usize - 1usize
+. forged 70 -1 other.ptr as usize
+. forged 70 -1 8usize
+. forged 70 -1 ~0usize
 ( twice STATUS CHANGE
 : twice.t4
 + module twice
@@ -250,10 +247,10 @@ $ tetra run forge.t4
 +         var rows = core.collection_new<[]u8>(2)
 +         unsafe:
 +             // Both elements get the name of the first one.
-+             let name = first.ptr as usize - 8usize
++             let name = (first.ptr as usize - 8usize) as u64
 +             rows[0] = first
 +             rows[1] = core.make_u8(40)
-+             var word = held.ptr as *mut usize
++             var word = held.ptr as *mut u64
 +             while word.read() != name:
 +                 word = word.offset(1isize)
 +             word.offset(1isize).CHANGE

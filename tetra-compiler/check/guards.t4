@@ -187,9 +187,9 @@ uses io:
             attribute = false
         if lex.is(t, lex.AT) && lex.col(t) == 1:
             attribute = true
-        if lex.is(t, lex.OPEN):
+        if lex.is(t, lex.OPEN) || lex.is(t, lex.LEFT):
             depth += 1
-        if lex.is(t, lex.CLOSE):
+        if lex.is(t, lex.CLOSE) || lex.is(t, lex.RIGHT):
             depth -= 1
         if depth < 0:
             return lex.syntax(t, "unexpected closing delimiter")

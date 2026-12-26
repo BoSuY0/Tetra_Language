@@ -1,5 +1,6 @@
 # The register stage of the x64 compiler: its checks, and frames without a word of their own.
 = --checking-registers stops a program whose code changes a word of the frame
+* linux-x64 the assembly has 64-bit addresses
 : main.t4
 + module main
 +
@@ -30,7 +31,7 @@ $ ./records source records.t4
 $ ./records client client.c
 $ tetra build --no-incremental --checking-registers --emit=staticlib records.t4 -o records.a
 & PATH=/usr/bin
-$ /usr/bin/cc -Wl,-z,noexecstack -o both client.c {dir}/records.a
+$ /usr/bin/cc {width} -Wl,-z,noexecstack -o both client.c {dir}/records.a
 $ both
 = a program with a linked object has the same results with the checks
 $ tetra interface -o score.t4i @/testdata/selfhost/score.t4

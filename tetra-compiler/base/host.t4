@@ -344,8 +344,8 @@ pub func logical_clock() -> Bool:
     return has(LOGICAL_CLOCK)
 
 pub func deterministic_clock() -> Bool:
-    // Without a reactor the ILP32 time is logical, except when waiting on another process.
-    return has(LOGICAL_CLOCK) || ilp32() && !kernel() && !realtime_io && !linux_reactor()
+    // Without a reactor the time of x32 is logical, except when waiting on another process.
+    return has(LOGICAL_CLOCK) || x32() && !realtime_io && !linux_reactor()
 
 pub func external_clock() -> Bool:
     realtime_io = true

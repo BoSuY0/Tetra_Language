@@ -49,6 +49,10 @@ pub func start() -> Int:
     return base()
 
 // The operating system starts the image here, before the first function.
+pub func enter() -> Int:
+    first = address()
+    return first
+
 pub func entry() -> Int:
     return first
 
@@ -116,8 +120,7 @@ uses io:
     else:
         bin.patch(16, 0x3e0002)
     bin.patch(20, 1)
-    first = address()
-    bin.patch(24, first)
+    bin.patch(24, enter())
     bin.patch(32, 64)
     bin.patch(52, 0x380040)
     bin.patch(56, (data + 2 * SEGMENT - 64) / SEGMENT)
@@ -156,6 +159,9 @@ pub func wide() -> Bool:
 // same segment.
 pub func rare() -> Int:
     tables = bin.align(8)
+    return tables
+
+pub func rare_start() -> Int:
     return tables
 
 // Memory has the tables this far behind the place that they have in the file.

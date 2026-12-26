@@ -19,6 +19,9 @@ $ {OUT}
 . chains bare --cpu=baseline
 . chains debugged -g
 m bare usual
+= the sum of a chain
+* linux-x64 the instructions have 64-bit registers
+$ tetra build @/testdata/selfhost/scalar_chains.t4 -o usual
 # The sum and the sign of a chain stay in one register.
 $ /usr/bin/grep -c -aP "\x81[\xc0-\xc7]\x78\x56\x34\x12\x48\x63" usual
 " 1\n
@@ -96,6 +99,7 @@ $ joined
 $ /usr/bin/bash pairs.sh joined
 " 0\n
 = instructions of every processor tier
+* linux-x64 --cpu is an option of x64
 # tier.sh TIER PRODUCT MULTIPLY FEATURE...: build three programs for a tier, run them and
 # look for its instructions. An older tier missing on the host also refuses the newer ones.
 : tier.sh
@@ -124,6 +128,7 @@ $ /usr/bin/bash tier.sh {TIER} {PRODUCT} {MULTIPLY} {compiler} @/testdata/selfho
 . tier avx2 c4e27540ca c4e27d40c1 sse4_1 avx avx2 xsave
 . tier avx512f 62f2754840ca 62f27d4840c1 sse4_1 avx avx2 xsave avx512f
 = reports of the optimizer and a refused rebuild
+* linux-x64 --cpu is an option of x64
 : sample.t4
 + module sample
 + func main() -> Int:
@@ -168,6 +173,7 @@ $ tetra build --target=wasm32-web --cpu=native @/testdata/selfhost/products.t4 -
 ! requires a Linux x64
 x app20
 = refused vectors and constant arithmetic
+* linux-x64 --no-sse is an option of x64
 : float.t4
 + func main() -> Int:
 +     let x = simd<i32, 0>()

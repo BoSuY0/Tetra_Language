@@ -42,51 +42,20 @@ uses io:
 
 pub func section_data(obj: wire.View, header: Int) -> wire.View
 uses io:
-    var offset = 0
-    var size = 0
-    if host.i386():
-        offset = elf.word(obj, header + 16)
-        size = elf.word(obj, header + 20)
-        elf.check(obj, offset, size)
-    else:
-        offset = elf.bytes(obj, header)
-        size = elf.offset(obj, header + 32)
+    let offset = elf.bytes(obj, header)
     unsafe:
-        return wire.View(data: obj.data.offset(offset as isize), len: size)
-
-pub func table_offset(t: Int, obj: wire.View) -> Int
-uses io:
-    if !host.i386():
-        return elf.sections(obj, 1)
-    let table = elf.word(obj, 32)
-    let count = elf.half(obj, 48)
-    if elf.half(obj, 46) != 40 || count < 2 || count > 4096:
-        return lex.error(t, "invalid assembly section table")
-    return elf.check(obj, table, 40 * count)
-
-pub func section_count(obj: wire.View) -> Int
-uses io:
-    if host.i386():
-        return elf.half(obj, 48)
-    return elf.half(obj, 60)
-
-pub func section_size() -> Int:
-    if host.i386():
-        return 40
-    return 64
+        return wire.View(data: obj.data.offset(offset as isize), len: elf.size(obj, header))
 
 // No unresolved address, relocation or second section may escape into the
 // enclosing function. The assembler must have emitted a single code range.
 pub func extract(t: Int, start: Int) -> Int
 uses io:
     let obj = bin.tail(start)
-    let table = table_offset(t, obj)
-    let count = section_count(obj)
-    let stride = section_size()
+    let table = elf.sections(obj, 1)
     var code = 0
     var i = 1
-    while i < count:
-        let h = table + stride * i
+    while i < elf.count(obj):
+        let h = table + elf.stride() * i
         let kind = elf.word(obj, h + 4)
         if kind == 4 || kind == 9:
             return lex.error(t, "inline asm cannot reference external symbols; use global_asm")

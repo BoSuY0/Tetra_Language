@@ -9,7 +9,11 @@ import lib.core.wire as wire
 pub const COUNT: Int = 16
 
 // The computer of the compiler. A command line without a target means it.
+@cfg(target_arch = "x64")
 pub const HERE: Int = 1
+
+@cfg(target_arch = "x86")
+pub const HERE: Int = 14
 
 // The systems whose files differ from those of the others with the same machine.
 pub const WINDOWS: Int = 6
@@ -93,10 +97,12 @@ const LINUX_X64: Int = MANAGED | NATIVE | RUNTIME | STATICS | REACTOR | DEVICE |
     SURFACE | RENDERER | PROCESS | FRAMES | OWNED_HEAP | WORKERS | SYSTEM | SYSTEM_LINK | LOCAL |
     DEBUG_DATA
 
-// One row for each target, in the order of their numbers. The first one stands for a command line
-// without a target.
+const LINUX_X86: Int = WORD32 | ILP32 | MANAGED | NATIVE | RUNTIME | STATICS | REACTOR | DEVICE |
+    PORTS | ROUNDS | LISTS | PROCESS | FRAMES | OWNED_HEAP | WORKERS | SYSTEM_LINK | DEBUG_DATA
+
+// One row for each target, in the order of their numbers. No target has the number zero.
 const FACTS: [17]Int = [
-    LINUX_X64,
+    0,
     LINUX_X64,
     // wasm32-web
     WORD32 | MODULE | BROWSER | MANAGED | ROUNDS | LISTS | SURFACE,
@@ -123,8 +129,7 @@ const FACTS: [17]Int = [
     // macos-arm64
     MANAGED | DEVICE | ROUNDS | LISTS | STATIC_ONLY,
     // linux-x86
-    WORD32 | ILP32 | MANAGED | NATIVE | RUNTIME | STATICS | REACTOR | DEVICE | PORTS | ROUNDS |
-        LISTS,
+    LINUX_X86,
     // linux-x32
     WORD32 | ILP32 | MANAGED | NATIVE | RUNTIME | STATICS | DEVICE | PORTS | LISTS,
     // i386-freestanding
@@ -132,18 +137,34 @@ const FACTS: [17]Int = [
 ]
 
 const MACHINES: [17]Int = [
-    X64, X64, WASM, ARM64, ARM64, X64, X64, X64, RISCV64, RISCV64, RISCV32, THUMB, WASM, ARM64, X86,
+    0, X64, WASM, ARM64, ARM64, X64, X64, X64, RISCV64, RISCV64, RISCV32, THUMB, WASM, ARM64, X86,
     X64, X86
 ]
 
 var chosen: Int
+
+@cfg(target_arch = "x64")
 var facts: Int = LINUX_X64
+
+@cfg(target_arch = "x86")
+var facts: Int = LINUX_X86
+
+@cfg(target_arch = "x64")
 var processor: Int = X64
+
+@cfg(target_arch = "x86")
+var processor: Int = X86
+
+// Zero stands for a command line without a target, which means this computer.
+func row(id: Int) -> Int:
+    if id == 0:
+        return HERE
+    return id
 
 pub func select(id: Int) -> Int:
     chosen = id
-    facts = FACTS[id]
-    processor = MACHINES[id]
+    facts = FACTS[row(id)]
+    processor = MACHINES[row(id)]
     return id
 
 // The selected target, or zero while the command line and the project named none.
@@ -158,18 +179,20 @@ pub func machine() -> Int:
     return processor
 
 pub func is(id: Int, fact: Int) -> Bool:
-    return FACTS[id] & fact != 0
+    return FACTS[row(id)] & fact != 0
 
 pub func machine_of(id: Int) -> Int:
-    return MACHINES[id]
+    return MACHINES[row(id)]
 
 // The freestanding target of the same machine.
 pub func freestanding(id: Int) -> Int:
-    if id < 2:
+    match row(id):
+    case 1:
         return 5
-    if id == 14:
+    case 14:
         return 16
-    return id
+    case _:
+        return id
 
 pub func name(id: Int) -> String:
     if id == 1:

@@ -1,8 +1,10 @@
-// Shared bounds checks for little-endian ELF64 objects and library definitions.
+// Shared bounds checks for little-endian ELF objects and library definitions. The addresses and
+// sizes have 64 bits, or 32 bits for i386.
 module link.elf_input
 
 import lib.core.wire as wire
 import base.errors as errors
+import base.host as host
 
 pub func check(data: wire.View, at: Int, size: Int) -> Int
 uses io:
@@ -26,31 +28,79 @@ uses io:
         return errors.fail("ELF offset outside supported address range")
     return low
 
+// The bytes of a row in the section table.
+pub func stride() -> Int:
+    if host.i386():
+        return 40
+    return 64
+
+pub func count(data: wire.View) -> Int
+uses io:
+    if host.i386():
+        return half(data, 48)
+    return half(data, 60)
+
+// A field of a section that has the width of an address: its place in a wide row, up to the size.
+func field(data: wire.View, h: Int, at: Int) -> Int
+uses io:
+    if host.i386():
+        return word(data, h + 8 + (at - 8) / 2)
+    return offset(data, h + at)
+
+pub func size(data: wire.View, h: Int) -> Int
+uses io:
+    return field(data, h, 32)
+
+pub func entry(data: wire.View, h: Int) -> Int
+uses io:
+    if host.i386():
+        return word(data, h + 36)
+    return offset(data, h + 56)
+
+// The number of the section that this one belongs to.
+pub func owner(data: wire.View, h: Int) -> Int
+uses io:
+    if host.i386():
+        return word(data, h + 24)
+    return word(data, h + 40)
+
+func narrow_sections(data: wire.View, kind: Int) -> Int
+uses io:
+    if word(data, 0) != 0x464c457f || word(data, 4) & 0xffffff != 0x10101 ||
+       word(data, 16) != (0x30000 | kind):
+        return errors.fail("unexpected ELF type or architecture")
+    let table = word(data, 32)
+    if half(data, 46) != 40 || count(data) < 2 || count(data) > 4096:
+        return errors.fail("invalid ELF section table")
+    check(data, table, count(data) * 40)
+    return table
+
 pub func sections(data: wire.View, kind: Int) -> Int
 uses io:
+    if host.i386():
+        return narrow_sections(data, kind)
     if word(data, 0) != 0x464c457f || word(data, 4) & 0xffffff != 0x10102 ||
        word(data, 16) != (0x3e0000 | kind):
         return errors.fail("unexpected ELF type or architecture")
     let table = offset(data, 40)
-    let count = half(data, 60)
-    if half(data, 58) != 64 || count < 2 || count > 4096:
+    if half(data, 58) != 64 || count(data) < 2 || count(data) > 4096:
         return errors.fail("invalid ELF section table")
-    check(data, table, count * 64)
+    check(data, table, count(data) * 64)
     return table
 
 pub func header(data: wire.View, table: Int, index: Int) -> Int
 uses io:
-    if index <= 0 || index >= half(data, 60):
+    if index <= 0 || index >= count(data):
         return errors.fail("invalid ELF section index")
-    return table + index * 64
+    return table + index * stride()
 
 pub func bytes(data: wire.View, h: Int) -> Int
 uses io:
-    return check(data, offset(data, h + 24), offset(data, h + 32))
+    return check(data, field(data, h, 24), size(data, h))
 
 pub func text(data: wire.View, h: Int, at: Int) -> wire.View
 uses io:
-    let n = offset(data, h + 32)
+    let n = size(data, h)
     let base = bytes(data, h)
     if word(data, h + 4) != 3 || at < 0 || at >= n:
         errors.fail("invalid ELF string reference")

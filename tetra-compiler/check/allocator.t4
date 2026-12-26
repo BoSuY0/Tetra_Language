@@ -266,6 +266,10 @@ pub func rest_heap() -> Int:
 pub func arenas() -> Bool:
     return arena_used
 
+// The threads share one heap, but each has a region of its own.
+pub func thread_regions() -> Bool:
+    return arena_used && !local_heaps && !unshared()
+
 // Functions that keep memory of a caller pause its region while they run.
 pub func keeps(id: Int) -> Bool
 uses io:
@@ -308,8 +312,9 @@ func thread_kind() -> Int:
 // Only this compiler can give a new thread its heap. Other threads share one heap, behind a
 // lock. Without any thread one heap serves the program.
 func one_heap_each(kind: Int) -> Bool:
-    if !process_heap() || interfaces.memory() || host.large_model():
-        arena_used = false
+    if !process_heap() || interfaces.memory() || host.large_model() || host.ilp32():
+        let known = kind == ONE_THREAD || kind == KNOWN_THREADS && targets.has(targets.OWNED_HEAP)
+        arena_used = arena_used && known && process_heap() && host.ilp32()
         return false
     if serial && !arena_used:
         return false
@@ -342,7 +347,8 @@ pub func process_heap() -> Bool:
 // Objects of other languages and snapshots need every routine of the provider. Any other
 // program has a small account of its owners instead.
 pub func whole() -> Bool:
-    return process_heap() && (interfaces.memory() || host.explicit_memory_v2())
+    return process_heap() && !host.ilp32() &&
+        (interfaces.memory() || host.explicit_memory_v2())
 
 // Some block of the heap belongs to a region that can end before the program.
 pub func regions() -> Bool:
@@ -663,7 +669,7 @@ uses io:
         if tag == ir.SHARED_RANGE:
             shared = true
             released = true
-        if ir.threads(tag) && !host.ilp32():
+        if ir.threads(tag) && (!host.ilp32() || targets.has(targets.OWNED_HEAP)):
             handles = true
             dynamic = true
             if tag == ir.JOIN:
@@ -747,7 +753,7 @@ uses io:
         if whole():
             bind_provider(unit)
     if interfaces.memory():
-        if !process_heap():
+        if !whole():
             return errors.fail("linked memory needs the Linux v2 provider")
         var id = sym.count()
         while id > 0 && sym.owner(id) == unit:

@@ -173,9 +173,92 @@ uses io, link:
     wire.close(err)
     return 0
 
+var reply: [40]i64
+
+func ask(number: u64, a: u64, b: u64, c: u64) -> i64
+uses io:
+    for i in 0..<reply.len:
+        reply[i] = -7i64
+    return linux.syscall3(number, a, b, c)
+
+// Calls with structures of long reply, 64-bit offsets and times. A program sees the layout of x64
+// everywhere, and nothing changes behind it.
+func structures() -> Int
+uses alloc, io, mem:
+    let name = path("library_io.data\x00")
+    var data = core.make_u8(9000)
+    data[4095] = 95u8
+    data[4096] = 96u8
+    if fs.write_file(name, data) != 9000i64:
+        return 70
+    unsafe:
+        let at = reply.ptr as u64
+        if ask(137u64, name.ptr as u64, at, 0u64) != 0i64 || reply[1] < 512i64 ||
+           reply[8] < 14i64 || reply[9] != reply[1] || reply[15] != -7i64:
+            return 71
+        if ask(97u64, 7u64, at, 0u64) != 0i64 || reply[0] < 3i64 || reply[1] < reply[0] ||
+           reply[2] != -7i64:
+            return 72
+        if ask(98u64, 0u64, at, 0u64) != 0i64 || reply[1] < 0i64 || reply[1] > 999999i64 ||
+           reply[8] < 1i64 || reply[17] < 0i64 || reply[18] != -7i64:
+            return 73
+        if ask(99u64, at, 0u64, 0u64) != 0i64 || reply[4] <= reply[5] ||
+           reply[13] as i32 < 1:
+            return 74
+        if ask(96u64, at, 0u64, 0u64) != 0i64 || reply[1] < 0i64 || reply[1] > 999999i64:
+            return 75
+        let now = ask(201u64, at + 32u64, 0u64, 0u64)
+        if now < 1700000000i64 || reply[4] != now || reply[5] != -7i64:
+            return 76
+        reply[0] = 0i64
+        reply[1] = 0i64
+        reply[2] = 1000i64
+        reply[3] = 5i64
+        if linux.syscall3(38u64, 0u64, at, at + 64u64) != 0i64 || reply[2] != 1000i64 ||
+           reply[3] != 5i64 || reply[8] != 0i64 || reply[11] != 0i64:
+            return 77
+        if ask(36u64, 0u64, at, 0u64) != 0i64 || reply[2] < 990i64 || reply[2] > 1000i64 ||
+           reply[4] != -7i64:
+            return 78
+        let found = linux.syscall4(262u64, -100i64 as u64, name.ptr as u64, at, 0u64)
+        if found != 0i64 || reply[6] != 9000i64 || reply[2] != 1i64:
+            return 79
+        let fd = linux.openat(-100i64, name.ptr as *const u8, 2u64, 0u32)
+        // Keep the size and free the bytes from the second page to one behind 4 GiB.
+        if linux.syscall4(285u64, fd as u64, 3u64, 4096u64, 0x100000000u64) != 0i64:
+            return 80
+        var part = core.make_u8(2)
+        if linux.pread(fd, part.ptr, 2usize, 4095u64) != 2i64 || part[1] != 0u8 ||
+           part[0] != 95u8:
+            return 81
+        if linux.close(fd) != 0i64 || fs.remove_file(name) != 0i64:
+            return 84
+    return children()
+
+// A copy of this process, its status and the times that it used.
+func children() -> Int
+uses io:
+    let child = linux.syscall0(57u64)
+    if child == 0i64:
+        linux.syscall1(231u64, 9u64)
+    for i in 0..<reply.len:
+        reply[i] = -7i64
+    unsafe:
+        let at = reply.ptr as u64
+        let ended = linux.syscall4(61u64, child as u64, at + 256u64, 0u64, at)
+        if child <= 0i64 || ended != child || reply[32] as i32 != 9 << 8 || reply[18] != -7i64 ||
+           reply[1] < 0i64 || reply[1] > 999999i64:
+            return 82
+    // A number without a call.
+    if linux.syscall0(214u64) != -38i64 || linux.syscall0(1023u64) != -38i64:
+        return 83
+    return 0
+
 func main() -> Int
 uses alloc, io, link, mem:
     var status = files()
+    if status == 0:
+        status = structures()
     if status == 0:
         status = times()
     if status == 0:

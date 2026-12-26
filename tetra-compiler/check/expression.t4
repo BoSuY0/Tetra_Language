@@ -1903,7 +1903,8 @@ uses io:
         if !sym.integer(ty) && ty != 2 && ty != 19 && !sym.floating(ty):
             return lex.syntax(t, "expected a scalar volatile access width")
         lex.type_close()
-    if targets.register_bits(host.target_id()) == 32 && (ty == 5 || ty == 8 || ty == sym.F64):
+    if targets.register_bits(host.target_id()) == 32 &&
+       !targets.has(targets.RUNTIME) && (ty == 5 || ty == 8 || ty == sym.F64):
         return lex.error(t, "64-bit volatile access requires a 64-bit target")
     lex.need("(")
     var kind: Int = 1
@@ -2494,7 +2495,7 @@ uses io:
     if unsafe_depth == 0 || sym.asynchronous(sym.current()) || host.legacy():
         return lex.effects(t, "scoped channel requires unsafe synchronous code and memory v2")
     if !targets.has(targets.OWNED_HEAP) || !host.native_scalars():
-        return lex.error(t, "scoped channels require Linux x64")
+        return lex.error(t, "scoped channels require Linux on x64 or x86")
     sym.require(t, 8)
     let slice = sym.collection(item)
     if slice == 0 || !threads.transferable(item, 0, true):
@@ -3153,15 +3154,14 @@ uses io:
     return slice
 
 // Explicit unsafe casts can reinterpret a raw address. Direct writes still require
-// a mutable pointer, and an integer conversion must preserve the address width.
+// a mutable pointer, and an integer must hold a whole address. A wider integer gets zeros in
+// front of the address and loses its upper half on the way back.
 func address_operand(ty: Int) -> Bool:
     if ty == widths.REF:
         return false
-    if sym.pointer(ty) || ty == widths.ISIZE || ty == widths.USIZE:
+    if sym.pointer(ty) || ty == widths.ISIZE || ty == widths.USIZE || ty == 5 || ty == 8:
         return true
-    if host.word32():
-        return ty == 1 || ty == 6
-    return ty == 5 || ty == 8
+    return host.word32() && (ty == 1 || ty == 6)
 
 func view_method(t: Int, ty: Int, mark: u64) -> Int
 uses io:

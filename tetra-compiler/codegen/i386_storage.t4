@@ -3,6 +3,7 @@ module codegen.i386_storage
 
 import codegen.collections as moves
 import codegen.i386_collections as collections
+import codegen.fault_abi as fault
 import codegen.i386_ops as ops
 import codegen.i386_heap as heap
 import codegen.island_faults as faults
@@ -25,8 +26,7 @@ uses io:
             var slot = sym.value(id)
             if table:
                 slot -= 8
-            ops.data(slot)
-            bin.pair(0x89, 0xc7)
+            ops.data_to(7, slot)
             bin.pair(0xc7, 7)
             bin.word(sym.size(id))
             if table:
@@ -36,8 +36,7 @@ uses io:
                 bin.word(sym.backing(id) - slot)
             bin.triple(0x89, 0x47, 8)
         if last >= 0 && owner.fixed(id):
-            ops.data(last)
-            bin.pair(0x89, 0xc7)
+            ops.data_to(7, last)
             ops.data(at)
             bin.pair(0x89, 7)
             bin.pair(0x89, 0xc7)
@@ -70,7 +69,8 @@ pub func reserve(fail: Int) -> Int:
     bin.triple(0x8d, 0x7c, 0x38)
     return bin.byte0(32)
 
-pub func buffer(offset: Int, length: Int, bytes: Int) -> Int:
+// A slice in the frame: EDI gets the address of its elements and ECX their bytes.
+func buffer_header(offset: Int, length: Int, bytes: Int) -> Int:
     ops.local(7, offset)
     bin.pair(0x31, 0xc0)
     bin.pair(0xc7, 7)
@@ -81,8 +81,21 @@ pub func buffer(offset: Int, length: Int, bytes: Int) -> Int:
     bin.triple(0x83, 0xc7, 8)
     bin.triple(0x89, 0x7f, -8)
     bin.triple(0x89, 0x47, -4)
-    ops.move(1, bytes)
+    return ops.move(1, bytes)
+
+pub func buffer(offset: Int, length: Int, bytes: Int) -> Int:
+    buffer_header(offset, length, bytes)
     return bin.pair(0xf3, 0xaa)
+
+// The length of the source stays checked even if the size is known.
+pub func frame_copy(offset: Int, detail: Int, fail: Int) -> Int:
+    ops.take(6)
+    bin.triple(0x81, 0x7e, -8)
+    bin.word(detail / 16)
+    ops.guard(0x85, fail)
+    bin.pair(0x8b, 0x36)
+    buffer_header(offset, detail / 16, ir.copy_bytes(detail))
+    return bin.pair(0xf3, 0xa4)
 
 // Check the element count before scaling it to avoid wrapping a 32-bit size.
 func extent(width: Int, prefix: Int, fail: Int) -> Int:
@@ -130,7 +143,12 @@ uses io:
 
 pub func descriptor(slot: Int, fail: Int) -> Int:
     if slot < 0:
-        return ops.local(7, slot)
+        // Memory of the heap is zero, but the high halves in a frame are not.
+        ops.local(7, slot)
+        for half in 0..<2:
+            bin.triple(0xc7, 0x47, 4 + half * 8)
+            bin.word(0)
+        return bin.pos()
     ops.move(2, 16)
     return reserve(fail)
 
@@ -203,6 +221,8 @@ pub func span(op: Int, arg: Int, fail: Int) -> Int:
         bin.pair(0x39, 0xc8)
         if arg == 0:
             return ops.guard(0x87, fail)
+        if arg == 1 && fault.active():
+            return fault.require(0x72, 1)
         return ops.guard(0x83, fail)
     if op == ir.RELEASE:
         ops.take(2)
@@ -221,8 +241,12 @@ pub func span(op: Int, arg: Int, fail: Int) -> Int:
 
 pub func enclose(words: Int, copy: Int, fail: Int) -> Int:
     ops.take(6)
-    if copy == 2:
-        ops.immediate(-1073741824)
+    if copy == 2 || copy > 0 && plan.arenas():
+        // The allocator gives an environment without an owner to the region around it.
+        if copy == 2:
+            ops.immediate(-1073741824)
+        else:
+            ops.immediate(-2147483647 - 1)
         ops.move(2, words * 8 + 16)
         heap.reserve(true, fail)
         bin.triple(0x83, 0xc7, 16)
@@ -232,8 +256,7 @@ pub func enclose(words: Int, copy: Int, fail: Int) -> Int:
     if copy == 0:
         return bin.byte0(0x56)
     if copy < 0:
-        ops.data(-copy - 1)
-        bin.pair(0x89, 0xc7)
+        ops.data_to(7, -copy - 1)
     else:
         ops.move(2, words * 8)
         reserve(fail)

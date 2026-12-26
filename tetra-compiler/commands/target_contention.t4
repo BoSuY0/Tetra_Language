@@ -32,6 +32,41 @@ uses io:
         i += 1
     return n
 
+// A 32-bit host has one instruction for eight bytes. The others follow from it.
+@cfg(target_arch = "x86")
+func compare(at: usize, old: u64, next: u64, wide: Bool) -> u64:
+    var low = 0u32
+    var high = 0u32
+    unsafe:
+        if wide:
+            asm("lock cmpxchg8b [edi]", in("edi", at as u32),
+                in("eax", old as u32), in("edx", (old >> 32u64) as u32),
+                in("ebx", next as u32), in("ecx", (next >> 32u64) as u32),
+                lateout("eax", low), lateout("edx", high), options(nostack, volatile))
+        else:
+            asm("lock cmpxchg [edi], ecx", in("edi", at as u32), in("eax", old as u32),
+                in("ecx", next as u32), lateout("eax", low), options(nostack, volatile))
+    return (high as u64 << 32u64) | low as u64
+
+@cfg(target_arch = "x86")
+func load(at: usize, wide: Bool) -> u64:
+    return compare(at, 0u64, 0u64, wide)
+
+@cfg(target_arch = "x86")
+func exchange(at: usize, value: u64) -> u64:
+    var previous = 0u32
+    unsafe:
+        asm("xchg [edi], eax", in("edi", at as u32), in("eax", value as u32),
+            lateout("eax", previous), options(nostack, volatile))
+    return previous as u64
+
+@cfg(target_arch = "x86")
+func store(at: usize, value: u64, wide: Bool) -> void:
+    var old = load(at, wide)
+    while compare(at, old, value, wide) != old:
+        old = load(at, wide)
+
+@cfg(target_arch = "x64")
 func load(at: usize, wide: Bool) -> u64:
     var value = 0u64
     unsafe:
@@ -43,6 +78,7 @@ func load(at: usize, wide: Bool) -> u64:
                 options(nostack, volatile))
     return value
 
+@cfg(target_arch = "x64")
 func store(at: usize, value: u64, wide: Bool) -> void:
     unsafe:
         if wide:
@@ -52,6 +88,7 @@ func store(at: usize, value: u64, wide: Bool) -> void:
             asm("mov [rdi], eax", in("rdi", at as u64), in("rax", value),
                 options(nostack, volatile))
 
+@cfg(target_arch = "x64")
 func exchange(at: usize, value: u64) -> u64:
     var previous = 0u64
     unsafe:
@@ -59,6 +96,7 @@ func exchange(at: usize, value: u64) -> u64:
             lateout("rax", previous), options(nostack, volatile))
     return previous
 
+@cfg(target_arch = "x64")
 func compare(at: usize, old: u64, next: u64, wide: Bool) -> u64:
     var seen = 0u64
     unsafe:

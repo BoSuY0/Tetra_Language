@@ -61,9 +61,9 @@ uses io:
     used += 1
     unsafe:
         let item = __method.offset(bytes.ptr as *const u8, start as isize)
-        let base = arguments.ptr as *mut u64
+        let base = arguments.ptr as *mut usize
         let slot = __method.offset(base, count as isize)
-        slot.write(item as u64)
+        slot.write(item as usize)
     count += 1
     return count
 
@@ -191,9 +191,9 @@ uses io:
     arg("PATH=/usr/bin:/bin")
     unsafe:
         let path = bytes.ptr as *const u8
-        let argv = arguments.ptr as *mut u64
-        argv.offset(argc as isize).write(0u64)
-        argv.offset(count as isize).write(0u64)
+        let argv = arguments.ptr as *mut usize
+        argv.offset(argc as isize).write(0usize)
+        argv.offset(count as isize).write(0usize)
         let vars = argv.offset((argc + 1) as isize)
         linux.syscall3(59u64, path as u64, argv as u64, vars as u64)
     return errors.fail("cannot start the browser")
@@ -206,25 +206,25 @@ uses io:
     let prompt = "GIT_TERMINAL_PROMPT=0\x00"
     unsafe:
         let path = bytes.ptr as *const u8
-        let argv = arguments.ptr as *mut u64
+        let argv = arguments.ptr as *mut usize
         let end = __method.offset(argv, count as isize)
-        end.write(0u64)
+        end.write(0usize)
         let vars = __method.offset(argv, (count + 1) as isize)
         let value = env.ptr as *const u8
         if search || isolated_git:
-            vars.write(value as u64)
+            vars.write(value as usize)
         else:
-            vars.write(0u64)
+            vars.write(0usize)
         let last = __method.offset(vars, 1isize)
-        last.write(0u64)
+        last.write(0usize)
         if isolated_git:
-            last.write(config.ptr as u64)
+            last.write(config.ptr as usize)
             let third = __method.offset(vars, 2isize)
-            third.write(system.ptr as u64)
+            third.write(system.ptr as usize)
             let fourth = __method.offset(vars, 3isize)
-            fourth.write(prompt.ptr as u64)
+            fourth.write(prompt.ptr as usize)
             let terminator = __method.offset(vars, 4isize)
-            terminator.write(0u64)
+            terminator.write(0usize)
         linux.syscall3(59u64, path as u64, argv as u64, vars as u64)
     return errors.fail("cannot start the requested system tool")
 

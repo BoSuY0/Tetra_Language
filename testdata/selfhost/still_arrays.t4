@@ -40,7 +40,7 @@ uses io:
 func touched() -> Int
 uses io:
     unsafe:
-        let one = present(bytes.ptr as usize, bytes.len)
+        let one = present(bytes.ptr as usize + 4096usize, bytes.len - 4096)
         return one + present(words.ptr as usize + 4096usize, words.len * 8 - 4096)
 
 func main() -> Int

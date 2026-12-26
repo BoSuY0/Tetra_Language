@@ -31,8 +31,8 @@ uses io:
         stream.write(watch_output, key)
         stream.write(watch_output, wire.text_view("\x00"))
     unsafe:
-        let slot = __method.offset(environment.ptr as *mut u64, inherited as isize)
-        slot.write(pair.data as u64)
+        let slot = __method.offset(environment.ptr as *mut usize, inherited as isize)
+        slot.write(pair.data as usize)
     inherited += 1
     return inherited
 
@@ -68,22 +68,22 @@ uses io:
     if host.testing():
         name = finder.test_name()
     unsafe:
-        let table = vector.ptr as *mut u64
-        __method.write(table, name.data as u64)
+        let table = vector.ptr as *mut usize
+        __method.write(table, name.data as usize)
         var i = host.guest_args()
         var n: Int = 1
         while i < argv.end():
             if n >= 512:
                 return errors.fail("too many program arguments")
             let slot = __method.offset(table, n as isize)
-            slot.write(argv.view(i).data as u64)
+            slot.write(argv.view(i).data as usize)
             n += 1
             i = argv.next_arg(i)
         let end = __method.offset(table, n as isize)
-        end.write(0u64)
+        end.write(0usize)
         // execveat(fd, "", argv, envp, AT_EMPTY_PATH).
         let path0 = empty.ptr as *const u8
-        let envp = environment.ptr as *const u64
+        let envp = environment.ptr as *const usize
         linux.syscall5(322u64, fd as u64, path0 as u64, table as u64, envp as u64, 4096u64)
     linux.close(fd as i64)
     return errors.fail("cannot launch Linux program")

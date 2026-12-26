@@ -22,6 +22,8 @@ var by_name: col.Table
 // `parts N` splits a suite into N tests NAME#1 to NAME#N. Part I runs every N-th entry.
 var part_of: col.Table
 var parts_in: col.Table
+// The target of a second test of a book, or zero.
+var target_of: col.Table
 // The case book of a row, or zero. Its titles are the expected records.
 var books: col.Table
 var family_name: col.Table
@@ -54,6 +56,7 @@ uses io:
     col.put(families, tests, -1)
     col.put(part_of, tests, 0)
     col.put(parts_in, tests, 0)
+    col.put(target_of, tests, 0)
     col.put(first_line, tests, first)
     tests += 1
     return tests - 1
@@ -126,6 +129,7 @@ uses io:
             check_field(key, value, row, at)
         at = end + 1
     finish_row(row, family, data.len)
+    expand_targets()
     expand_parts()
     return expand_sources()
 
@@ -152,6 +156,10 @@ uses io:
        s.is(key, "writes") || s.is(key, "parts"):
         if natural(value) < 0:
             return row_error("expected a number", at)
+        return 0
+    if s.is(key, "target"):
+        if row < 0 || col.at(books, row) == 0 || find(s.text(value), w.text_view(" "), 0) < 0:
+            return row_error("a book names a target and groups for its second test", at)
         return 0
     if s.is(key, "link") || s.is(key, "arg") || s.is(key, "run") ||
        s.is(key, "env") || s.is(key, "groups") || s.is(key, "uses") || s.is(key, "inputs") ||
@@ -245,6 +253,24 @@ uses io:
         return other
     return natural(id)
 
+// A second test of the same book builds and runs its programs for another target.
+func expand_targets() -> Int
+uses io:
+    let rows = tests
+    for row in 0..<rows:
+        if col.at(books, row) == 0 || !has_field(row, "target"):
+            continue
+        var i = 0
+        let target = word(s.text(field(row, "target")), i)
+        let k = add_test(SUITE, s.join(col.at(names, row), "@", target),
+            col.at(first_line, row), 0)
+        col.put(programs, k, col.at(programs, row))
+        col.put(books, k, col.at(books, row))
+        col.put(last_line, k, col.at(last_line, row))
+        col.put(families, k, col.at(families, row))
+        col.put(target_of, k, target)
+    return tests
+
 // The row itself is only a container. Its name still selects all parts.
 func expand_parts() -> Int
 uses io:
@@ -266,6 +292,7 @@ uses io:
             col.put(families, i, col.at(families, row))
             col.put(part_of, i, k + 1)
             col.put(parts_in, i, count)
+            col.put(target_of, i, col.at(target_of, row))
         col.put(kinds, row, 0)
     return tests
 
@@ -299,14 +326,21 @@ uses io:
 
 func in_group(row: Int, group: Int) -> Bool
 uses io:
-    var at = next_field(row, "groups", 0)
+    let target = col.at(target_of, row)
+    var key = "groups"
+    if target != 0:
+        key = "target"
+    var at = next_field(row, key, 0)
     while at != 0:
         let v = s.text(field_value)
         var i = 0
+        // The groups of a second test follow the name of its target.
+        if target != 0 && word(v, i) != target:
+            i = v.len
         while i < v.len:
             if word(v, i) == group:
                 return true
-        at = next_field(row, "groups", at)
+        at = next_field(row, key, at)
     return false
 
 // All text that defines a row, for the identity of a recorded result.

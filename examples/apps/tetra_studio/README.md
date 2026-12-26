@@ -35,7 +35,7 @@ to adjust a slider. To move past the virtual list, scroll outside it or at its e
 ## Run one signed bundle on both targets
 
 The checked-in development bundle has SHA-256
-`61ae0d9b4a967d28471e912b48829e26899850d22723745e242ec40f8c569ac6`.
+`f20641c514c042147804899ab867d1c6945438a5e0caeb642f6d688f6fe40f8c`.
 The self-hosted compiler signed it with a temporary development key. Its
 signer fingerprint is
 `e65a5cbc293ae281527c19b5eb4bf93b47d5bbe155755fb448f88cfb16ee7a3b`.

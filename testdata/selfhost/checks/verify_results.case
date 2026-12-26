@@ -161,3 +161,25 @@ $ {v} run alpha
 $ {v} run alpha
 > ok      alpha
 %
+= a book with a second target is two tests
+$ /usr/bin/mkdir -p repo/testdata/selfhost/checks
+: repo/testdata/selfhost/checks/widths.case
++ = both widths
++ = one width
++ * linux-x64 the registers have 64 bits
+: repo/tools/native_verify/tests.entries
++ book widths
++     groups quick
++     target linux-x86 x86
+$ {verify} {dir}/store {dir}/repo list
+> widths  suite
+> widths@linux-x86  suite
+$ {verify} {dir}/store {dir}/repo run group:x86 --plan
+> widths@linux-x86
+> 1 tests
+$ {verify} {dir}/store {dir}/repo run group:quick --plan
+n 0 widths@linux-x86
+~ repo/tools/native_verify/tests.entries|target linux-x86 x86|target linux-x86
+$ {verify} {dir}/store {dir}/repo list
+? 4
+! a book names a target and groups for its second test

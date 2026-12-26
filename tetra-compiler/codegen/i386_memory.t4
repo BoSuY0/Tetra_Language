@@ -2,6 +2,7 @@ module codegen.i386_memory
 
 import codegen.collections as moves
 import codegen.i386_elements as elements
+import codegen.fault_abi as fault
 import codegen.i386_ops as ops
 import codegen.i386_storage as arena
 import codegen.storage as storage
@@ -37,24 +38,22 @@ pub func write(width: Int) -> Int:
     return bin.pos()
 
 func static_value(tag: Int, offset: Int) -> Int:
-    ops.data(offset)
-    if tag == ir.ARRAY:
-        return ops.word(0)
-    bin.pair(0x89, 0xc7)
     if tag == ir.GLOBAL:
-        return read(0, 8)
-    ops.pop()
-    return write(8)
+        return ops.load_static(offset)
+    if tag == ir.STORE:
+        return ops.store_static(offset)
+    ops.data(offset)
+    return ops.word(0)
 
-func indexed(store: Bool, ty: Int, trap: Int, check: Bool) -> Int
+func indexed(store: Bool, ty: Int, trap: Int, check: Bool, fixed: Bool) -> Int
 uses io:
-    if store:
-        ops.pop()
-    ops.take(1)
-    ops.take(7)
+    ops.gather(store, ty != 3 && stored.stride(ty) == 8)
     if check:
         bin.triple(0x3b, 0x4f, -8)
-        ops.guard(0x83, trap)
+        if fixed && ty == 700005 && fault.active():
+            fault.require(0x72, 1)
+        else:
+            ops.guard(0x83, trap)
     var width: Int = 1
     var item: Int = 4
     if ty != 3:
@@ -132,6 +131,8 @@ uses io:
     if tag == ir.FRAME_SLICE:
         ops.pop()
         return arena.buffer(a, b / 16, ir.frame_bytes(b))
+    if tag == ir.SLICE_COPY && b < 0:
+        return arena.frame_copy(b, a, trap)
     if tag == ir.STRING_COPY && a == ir.CONCAT:
         return arena.append_text(b, trap)
     if ir.slices(tag):
@@ -139,7 +140,7 @@ uses io:
     if ir.spans(tag):
         return arena.span(tag, a, trap)
     if tag == ir.INDEX || tag == ir.PUT:
-        return indexed(tag == ir.PUT, a, trap, b >= 0)
+        return indexed(tag == ir.PUT, a, trap, b >= 0, b == ir.FIXED_CHECK)
     if ir.elements(tag):
         return elements.generate(tag, a, b, trap)
     if tag == ir.TEXT:
@@ -162,7 +163,19 @@ uses io:
         let width = layout.size(a)
         if tag == ir.READPTR:
             ops.take(7)
+            if b == 1 && width == 8:
+                // The x87 unit moves all 64 bits with one access.
+                ops.adjust(-8)
+                bin.pair(0xdf, 0x2f)
+                return bin.triple(0xdf, 0x3c, 0x24)
             return read(a, width)
+        if b == 1 && width == 8:
+            bin.triple(0x8b, 0x7c, 0x24)
+            bin.byte0(8)
+            bin.triple(0xdf, 0x2c, 0x24)
+            bin.pair(0xdf, 0x3f)
+            ops.adjust(16)
+            return ops.zero()
         ops.pop()
         ops.take(7)
         write(width)
@@ -174,14 +187,12 @@ uses io:
         ops.take(0)
         bin.pair(0x8b, 0)
         bin.pair(0x3b, 1)
-        bin.triple(0xf, compare.condition(a), 0xc0)
-        return ops.narrow(4)
+        return ops.truth(compare.condition(a))
     if tag == ir.TAG:
         ops.take(7)
         bin.pair(0x81, 0x3f)
         bin.word(a)
-        bin.triple(0xf, 0x94, 0xc0)
-        return ops.narrow(4)
+        return ops.truth(0x94)
     if tag == ir.COPY:
         if b < 0:
             // EDX holds the tag. Copy the record addressed by EAX.

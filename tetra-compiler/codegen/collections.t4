@@ -19,9 +19,9 @@ func span(width: Int, fail: Int) -> Int:
     bin.triple(0x48, 0x8b, 0x78)
     bin.byte0(0xf8)
     bin.triple(0x48, 0x29, 0xd7)
-    cells.reject(0x82, fail, true)
+    cells.reject(0x82, fail)
     bin.triple(0x48, 0x39, 0xcf)
-    cells.reject(0x82, fail, true)
+    cells.reject(0x82, fail)
     addressing.multiply(2, width)
     bin.triple(0x48, 0x8b, 0)
     return bin.triple(0x48, 1, 0xd0)
@@ -106,7 +106,7 @@ func single(width: Int, mark: Int, checked: Bool, move: Bool, fail: Int) -> Int:
 // Check an index in this register against the length in CX.
 func offset_of(register: Int, width: Int, fail: Int) -> Int:
     registers(0x39, COUNT, register, true)
-    cells.reject(0x83, fail, true)
+    cells.reject(0x83, fail)
     return addressing.multiply(register, width)
 
 // The stack has the descriptor, the place of the element and its new place.
@@ -208,7 +208,7 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
         if detail == ir.LIVE_CELL:
             bin.triple(0x48, 0x83, 0x38)
             bin.byte0(0)
-            cells.reject(0x84, fail, true)
+            cells.reject(0x84, fail)
         return bin.byte0(0x50)
     if op == 5:
         if mark == 1:
@@ -233,7 +233,7 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
         bin.triple(0x48, 0xf, 0x49)
         bin.byte0(0xc2)
         bin.triple(0x48, 0x39, 0xc8)
-        cells.reject(0x82, fail, true)
+        cells.reject(0x82, fail)
         if detail == ir.OWNED_TRANSFER:
             cells.owners(true, true, width, mark, fail)
         bin.pair(0x56, 0x51)

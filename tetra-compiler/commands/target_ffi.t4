@@ -120,11 +120,15 @@ uses io:
     bin.raw("    return value\n")
     let body = str.capture(at)
     if id == 14:
-        // Native C aggregate exports are gated on i386. Also exercise a
-        // real private aggregate call: the sret slot precedes the argument.
-        let rejected = probe.reject(body, "obj", "i386 foreign boundary")
-        if rejected != 0:
-            return rejected
+        // A C caller passes the place of a record in front of the arguments, and the function
+        // takes that word off the stack. A private call has the place there too.
+        let exported = object.native(body)
+        if exported != 0:
+            return exported
+        if !probe.contains("pair") || !probe.contains("large"):
+            return str.literal("missing C aggregate symbol")
+        if !object.contains("\xc9\xc2\x04\x00"):
+            return str.literal("missing i386 return that drops the result address")
         let first = bin.pos()
         bin.raw("repr(C) struct Pair:\n    n: i32\n    v: i32\n\n")
         bin.raw("func pair(n: i32) -> Pair:\n    return Pair(n: n, v: n + 1)\n\n")

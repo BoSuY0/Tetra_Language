@@ -2,11 +2,14 @@
 // A cleared tid is the only event that permits releasing a worker stack.
 module codegen.i386_threads
 
+import codegen.fault_abi as fault
+import codegen.i386_heap as heap
 import codegen.i386_linux as linux
 import codegen.i386_ops as ops
 import codegen.i386_regions as pages
 import codegen.i386_storage as arena
 import codegen.threads as workers
+import check.allocator as plan
 import check.code as ir
 import link.fixups as links
 import base.output as bin
@@ -24,6 +27,8 @@ pub func helper() -> Int:
     linux.syscall(120)
     bin.pair(0x85, 0xc0)
     let parent = ops.branch(0x85)
+    fault.child(false)
+    heap.enter_stack(false)
     bin.pair(0xff, 0xd6)
     bin.pair(0x89, 0xc3)
     linux.syscall(1)
@@ -58,7 +63,7 @@ uses io:
     let frame = workers.frame_size(id, count)
     bin.triple(0x8b, 0x7a, 16)
     bin.pair(0x81, 0xc7)
-    bin.word(workers.STACK + workers.PAGE - frame)
+    bin.word(mapped() - heap.thread_words() - frame)
     bin.pair(0x89, 0xe6)
     bin.pair(0x89, 0xfb)
     ops.append(count)
@@ -77,8 +82,22 @@ uses io:
         i += 1
     return bin.pair(0x89, 0xd9)
 
-func start(id: Int, count: Int, fail: Int) -> Int
-uses io:
+func mapped() -> Int:
+    return workers.STACK + workers.PAGE + fault.thread_bytes()
+
+// Leave the address of a new ticket in edx, linked to the scope below the arguments. With
+// opaque handles the result is a branch for a scope that has ended.
+func ticket(count: Int, fail: Int) -> Int:
+    if plan.new_handle() != 0:
+        bin.triple(0x8b, 0x84, 0x24)
+        bin.word(count * 8)
+        ops.word(0)
+        ops.immediate(0)
+        ops.immediate(1)
+        heap.call(plan.new_handle(), 2)
+        bin.pair(0x89, 0xc2)
+        bin.pair(0x85, 0xc0)
+        return ops.branch(0x84)
     ops.move(2, 56)
     arena.reserve(fail)
     bin.triple(0x8b, 0x84, 0x24)
@@ -91,21 +110,27 @@ uses io:
     bin.triple(0x89, 0x4f, 40)
     bin.pair(0x89, 0x38)
     bin.pair(0x89, 0xfa)
+    return 0
+
+func start(id: Int, count: Int, fail: Int) -> Int
+uses io:
+    let invalid = ticket(count, fail)
     ops.data(sym.storage() + 8)
     ops.move(1, 1)
     bin.triple(0xf0, 0xf, 0xc1)
     bin.byte0(8)
     bin.pair(0x81, 0xf9)
     bin.word(host.workers())
-    ops.move(0, -11)
     let full = ops.branch(0x83)
     bin.byte0(0x52)
-    ops.move(1, workers.STACK + workers.PAGE)
+    ops.move(1, mapped())
     pages.map()
     bin.byte0(0x5a)
     let unavailable = ops.branch(0x83)
     bin.triple(0x89, 0x42, 16)
-    bin.pair(0x89, 0xc3)
+    // The guard page lies above the stack for the signals of the thread.
+    bin.pair(0x8d, 0x98)
+    bin.word(fault.thread_bytes())
     bin.byte0(0x52)
     ops.move(1, workers.PAGE)
     bin.pair(0x31, 0xd2)
@@ -120,6 +145,14 @@ uses io:
     bin.pair(0x85, 0xc0)
     let refused = ops.branch(0x88)
     let parent = ops.branch(0x85)
+    fault.child(true)
+    if heap.thread_words() != 0:
+        bin.triple(0x8b, 0x94, 0x24)
+        bin.word(count * 8)
+        bin.triple(0x8b, 0x4a, 16)
+        bin.pair(0x81, 0xc1)
+        bin.word(mapped() - heap.thread_words())
+        heap.enter_thread()
     ops.call(id)
     bin.triple(0x8b, 0x8c, 0x24)
     bin.word(count * 8)
@@ -132,12 +165,20 @@ uses io:
     ops.bind(unavailable)
     ops.bind(unprotected)
     ops.bind(refused)
-    bin.triple(0x89, 0x42, 24)
-    bin.triple(0xc7, 0x42, 28)
-    bin.word(-1)
+    // A refused start has an error for the join, but it holds no worker.
+    released()
+    bin.triple(0xc7, 0x42, 24)
+    bin.word(workers.UNAVAILABLE)
     ops.bind(parent)
+    if plan.new_handle() != 0:
+        bin.triple(0x8b, 0x52, 64)
+        ops.bind(invalid)
     ops.adjust((count + 1) * 8)
     return ops.word(2)
+
+func released() -> Int:
+    ops.data(sym.storage() + 8)
+    return bin.triple(0xf0, 0xff, 8)
 
 func wait(fail: Int) -> Int:
     let retry = bin.pos()
@@ -154,15 +195,54 @@ func wait(fail: Int) -> Int:
     bin.triple(0x8b, 0x5f, 16)
     bin.pair(0x85, 0xdb)
     let missing = ops.branch(0x84)
-    ops.move(1, workers.STACK + workers.PAGE)
+    ops.move(1, mapped())
     pages.unmap(fail)
     ops.bind(missing)
-    ops.data(sym.storage() + 8)
-    bin.triple(0xf0, 0xff, 8)
+    bin.triple(0x83, 0x7f, 24)
+    bin.byte0(0)
+    let refused = ops.branch(0x85)
+    released()
+    ops.bind(refused)
     bin.triple(0xc7, 0x47, 48)
     return bin.word(1)
 
-func join(fail: Int) -> Int:
+// The four words of the error and the result, from the ticket in edi to the frame.
+func results(slot: Int) -> Int:
+    for at in 0..<4:
+        bin.triple(0x8b, 0x47, 24 + at * 4)
+        store(slot, at)
+    return bin.pos()
+
+// Store eax into a word of the result in the frame.
+func store(slot: Int, at: Int) -> Int:
+    bin.pair(0x89, 0x85)
+    return bin.word(ops.slot(slot) + at * 4)
+
+func join(slot: Int, fail: Int) -> Int:
+    if plan.find_worker() != 0:
+        ops.take(3)
+        bin.pair(0x8b, 3)
+        ops.word(0)
+        heap.call(plan.find_worker(), 2)
+        bin.pair(0x85, 0xc0)
+        let missing = ops.branch(0x84)
+        bin.pair(0x89, 0xc7)
+        wait(fail)
+        // Copy before the end of the ticket: its block can serve another one then.
+        results(slot)
+        ops.word(7)
+        heap.invoke(plan.end_handle(), 1, fail)
+        let done = ops.jump()
+        ops.bind(missing)
+        // A stale or foreign ticket leaves the other workers alone.
+        bin.pair(0x31, 0xc0)
+        for at in 1..<4:
+            store(slot, at)
+        ops.move(0, workers.UNAVAILABLE)
+        store(slot, 0)
+        ops.bind(done)
+        ops.local(0, slot)
+        return ops.word(0)
     ops.take(7)
     ops.take(0)
     bin.pair(0x8b, 0x3f)
@@ -176,10 +256,24 @@ func join(fail: Int) -> Int:
     return ops.word(7)
 
 func close(fail: Int) -> Int:
-    ops.take(0)
-    bin.triple(0x83, 0x78, 8)
-    bin.byte0(0)
-    ops.guard(0x85, fail)
+    let handles = plan.end_handle() != 0
+    var invalid = 0
+    if plan.find_scope() != 0:
+        heap.call(plan.find_scope(), 1)
+        bin.pair(0x85, 0xc0)
+        invalid = ops.branch(0x84)
+    else:
+        ops.take(0)
+        bin.triple(0x83, 0x78, 8)
+        bin.byte0(0)
+        ops.guard(0x85, fail)
+    // A channel owns the scope until its gate is finalized. Refuse a close from a callback
+    // before that, without a wait for blocked senders.
+    var busy = 0
+    if registry() != 0:
+        busy = before_close()
+    if handles:
+        ops.word(0)
     bin.triple(0xc7, 0x40, 8)
     bin.word(1)
     bin.pair(0x8b, 0x38)
@@ -191,11 +285,31 @@ func close(fail: Int) -> Int:
     let joined = ops.branch(0x85)
     wait(fail)
     ops.bind(joined)
-    bin.triple(0x8b, 0x7f, 40)
+    if handles:
+        bin.triple(0xff, 0x77, 40)
+        ops.word(7)
+        heap.invoke(plan.end_handle(), 1, fail)
+        bin.byte0(0x5f)
+    else:
+        bin.triple(0x8b, 0x7f, 40)
     bin.byte0(0xe9)
     links.relative(again)
     ops.bind(end)
-    return ops.zero()
+    if registry() != 0:
+        after_close(fail)
+    if handles:
+        heap.invoke(plan.end_handle(), 1, fail)
+    ops.zero()
+    if busy == 0 && invalid == 0:
+        return bin.pos()
+    let done = ops.jump()
+    if busy != 0:
+        ops.bind(busy)
+    if invalid != 0:
+        ops.bind(invalid)
+    ops.immediate(0)
+    ops.immediate(workers.UNAVAILABLE)
+    return ops.bind(done)
 
 pub func generate(tag: Int, id: Int, args: Int, fail: Int) -> Int
 uses io:
@@ -204,11 +318,20 @@ uses io:
     if tag == ir.THREAD:
         return start(id, args, fail)
     if tag == ir.JOIN:
-        return join(fail)
+        return join(id, fail)
     if tag == ir.CLOSE:
         return close(fail)
     if id == ir.SCOPE_LOOKUP:
-        return 0
+        if plan.find_scope() == 0:
+            return 0
+        heap.call(plan.find_scope(), 1)
+        return ops.word(0)
+    if plan.new_handle() != 0:
+        ops.zero()
+        ops.zero()
+        heap.invoke(plan.new_handle(), 2, fail)
+        bin.triple(0x8b, 0x40, 64)
+        return ops.word(0)
     if id == 0:
         ops.move(2, 16)
     else:

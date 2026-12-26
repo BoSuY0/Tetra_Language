@@ -281,9 +281,26 @@ $ tetra run -I @/. --actor-workers=1 @/testdata/selfhost/threads.t4
 $ tetra run -I @/. --runtime=selfhost --actor-workers=2 @/testdata/selfhost/threads.t4
 ? 1
 ! dedicated workers
+= tasks of the small runtime
+* linux-x64 the small runtime of 32 bits has typed tasks, groups and a second actor
 $ tetra run -I @/. --runtime=selfhost @/testdata/selfhost/task_contract.t4
 ? 1
 ! does not support typed task handles
+$ tetra build --runtime=selfhost -o reject @/examples/actors/tasks/task_group_lifecycle_smoke.tetra
+? 1
+! task groups
+: bounds.t4
++ module bounds
++
++ func child() -> Int:
++     return 0
++ func main() -> Int uses actors:
++     let first = core.spawn("child")
++     let second = core.spawn("child")
++     return 0
+$ tetra run -I @/. --runtime=selfhost bounds.t4
+? 1
+! at most one spawned actor
 = the runtime mode changes neither allocator nor image
 p parked.t4 @/testdata/selfhost/worker_pool.t4
 ~ parked.t4|uses actors:|uses actors, io:
@@ -317,15 +334,9 @@ $ tetra build --runtime=selfhost -o reject \
 $ tetra build --runtime=selfhost -o reject @/examples/actors/distributed/sender.tetra
 ? 1
 ! distributed actors
-$ tetra build --runtime=selfhost -o reject @/examples/actors/tasks/task_group_lifecycle_smoke.tetra
-? 1
-! task groups
 $ tetra build --runtime=selfhost -o reject @/examples/actors/async/scoped_future_smoke.tetra
 ? 1
 ! async actors require
-$ tetra build --runtime=selfhost -o reject @/testdata/selfhost/execution.t4
-? 1
-! Tetra Surface
 ( base2
 : bounds.t4
 + module bounds
@@ -342,6 +353,11 @@ $ tetra build --runtime=selfhost -o reject @/testdata/selfhost/execution.t4
 . base2
 $ tetra run --runtime=builtin bounds.t4
 "
+= a program with a window
+* linux-x64 the execution kernel requires x64
+$ tetra build --runtime=selfhost -o reject @/testdata/selfhost/execution.t4
+? 1
+! Tetra Surface
 = one spawned actor and a wrong reply type
 p parked.t4 @/testdata/selfhost/worker_pool.t4
 ~ parked.t4|uses actors:|uses actors, io:
@@ -352,9 +368,6 @@ p parked.t4 @/testdata/selfhost/worker_pool.t4
 p actor_state.t4 @/testdata/selfhost/actor_state.t4
 ~ actor_state.t4|.<3|.<2048
 . base2
-$ tetra run -I @/. --runtime=selfhost bounds.t4
-? 1
-! at most one spawned actor
 $ tetra build --runtime=selfhost --target linux-x32 -o linux-x32 bounds.t4
 $ tetra build --runtime=selfhost --target linux-x86 -o linux-x86 bounds.t4
 : bounds.t4
@@ -458,6 +471,7 @@ $ tetra run -I @/. bounds.t4
 ? 1
 ! cannot cross actor boundary
 = more living actors than 16 bits can count
+* linux-x64 the stacks of so many actors need more than 32-bit addresses
 : chain.t4
 + module chain
 +

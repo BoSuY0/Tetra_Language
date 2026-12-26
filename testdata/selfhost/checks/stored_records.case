@@ -236,7 +236,7 @@ $ program
 +     core.collection_swap(v, 1, 2)
 +     return v[2].id
 . built linux-x64 1
-. built linux-x86 70
+. built linux-x86 1
 . others 70 1
 ! unreachable
 = an element ends after it has left its list
@@ -290,7 +290,7 @@ $ program
 +     all = core.collection_new<Guard>(1)
 +     return seen
 . built linux-x64 1
-. built linux-x86 70
+. built linux-x86 1
 . others 70 1
 ! unreachable
 = reads of one word, of some words and of whole elements
@@ -502,7 +502,7 @@ $ program
 +     place = {PLACE}
 +     return {READ}
 . built linux-x64 1
-. built linux-x86 70
+. built linux-x86 1
 . others 70 1
 ! unreachable
 %
@@ -542,7 +542,7 @@ $ program
 +     return 6
 . built linux-x64 1
 ! tetra: bounds trap
-. built linux-x86 70
+. built linux-x86 1
 . others 70 1
 ! unreachable
 %
@@ -562,7 +562,7 @@ $ program
 +     let s = v[k]
 +     return s.len
 . built linux-x64 1
-. built linux-x86 70
+. built linux-x86 1
 . others 70 1
 ! unreachable
 = fields of every type keep their values

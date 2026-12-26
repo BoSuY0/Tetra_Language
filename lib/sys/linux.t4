@@ -183,223 +183,35 @@ uses io:
     unsafe:
         return syscall4(257u64, dir as u64, path as usize as u64, flags, mode as u64)
 
-// The i386 numbers of the x64 system calls that take the same arguments. The calls with times
-// take 64-bit seconds on both. `translated` handles the rest, and a call without a number fails.
+// The i386 numbers of the x64 system calls that take the same arguments, in the order of the x64
+// numbers. The calls with times take 64-bit seconds on both. Zero means that `translated` handles
+// the call or that Linux has no such call any more. From 424 on both have the same numbers.
+@cfg(target_os = "linux", target_arch = "x86")
+const NUMBERS: [335]u16 = [
+    3, 4, 5, 6, 0, 0, 0, 168, 0, 0, 125, 91, 45, 0, 175, 0, 54, 0, 0, 145, 146, 33, 42, 0, 158, 163,
+    144, 218, 219, 395, 397, 396, 41, 63, 29, 0, 0, 27, 0, 20, 239, 359, 362, 364, 369, 371, 370,
+    372, 373, 361, 363, 367, 368, 360, 0, 0, 0, 2, 190, 11, 1, 0, 37, 122, 393, 420, 394, 398, 399,
+    400, 401, 402, 0, 143, 118, 148, 0, 0, 0, 183, 12, 133, 38, 39, 40, 8, 9, 10, 83, 85, 15, 94,
+    212, 207, 198, 60, 0, 0, 0, 0, 0, 26, 199, 103, 200, 213, 214, 201, 202, 57, 64, 65, 66, 203,
+    204, 205, 206, 208, 209, 210, 211, 132, 215, 216, 147, 184, 185, 176, 421, 178, 179, 186, 0, 14,
+    0, 136, 0, 0, 0, 0, 96, 97, 154, 155, 156, 157, 159, 160, 423, 150, 151, 152, 153, 111, 123,
+    217, 0, 172, 384, 0, 0, 61, 36, 51, 0, 21, 52, 87, 115, 88, 74, 121, 110, 101, 0, 128, 129, 0,
+    0, 131, 0, 0, 0, 0, 0, 0, 224, 0, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237,
+    238, 0, 422, 241, 242, 243, 245, 246, 416, 248, 249, 244, 0, 254, 0, 0, 257, 220, 258, 0, 420,
+    0, 259, 409, 408, 262, 263, 404, 403, 406, 407, 252, 256, 255, 270, 0, 0, 274, 276, 275, 277,
+    278, 418, 419, 281, 282, 283, 0, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297,
+    298, 0, 0, 301, 302, 303, 304, 305, 306, 307, 413, 414, 310, 311, 312, 313, 315, 0, 316, 317,
+    412, 319, 321, 322, 323, 0, 411, 410, 364, 327, 328, 329, 330, 331, 332, 0, 0, 335, 336, 417,
+    338, 0, 340, 341, 342, 405, 344, 345, 346, 318, 347, 348, 349, 350, 351, 352, 353, 354, 355,
+    356, 0, 357, 358, 374, 375, 376, 377, 0, 0, 380, 381, 382, 383, 416, 386]
+
 @cfg(target_os = "linux", target_arch = "x86")
 func number32(number: u64) -> i32:
-    match number as Int:
-    case 0:
-        return 3
-    case 1:
-        return 4
-    case 2:
-        return 5
-    case 3:
-        return 6
-    case 7:
-        return 168
-    case 10:
-        return 125
-    case 11:
-        return 91
-    case 14:
-        return 175
-    case 16:
-        return 54
-    case 19:
-        return 145
-    case 20:
-        return 146
-    case 21:
-        return 33
-    case 22:
-        return 42
-    case 24:
-        return 158
-    case 28:
-        return 219
-    case 32:
-        return 41
-    case 33:
-        return 63
-    case 39:
-        return 20
-    case 41:
-        return 359
-    case 42:
-        return 362
-    case 43:
-        return 364
-    case 44:
-        return 369
-    case 45:
-        return 371
-    case 46:
-        return 370
-    case 47:
-        return 372
-    case 48:
-        return 373
-    case 49:
-        return 361
-    case 50:
-        return 363
-    case 51:
-        return 367
-    case 52:
-        return 368
-    case 53:
-        return 360
-    case 59:
-        return 11
-    case 60:
-        return 1
-    case 61:
-        return 114
-    case 62:
-        return 37
-    case 73:
-        return 143
-    case 74:
-        return 118
-    case 75:
-        return 148
-    case 79:
-        return 183
-    case 80:
-        return 12
-    case 81:
-        return 133
-    case 82:
-        return 38
-    case 83:
-        return 39
-    case 84:
-        return 40
-    case 85:
-        return 8
-    case 86:
-        return 9
-    case 87:
-        return 10
-    case 88:
-        return 83
-    case 89:
-        return 85
-    case 90:
-        return 15
-    case 91:
-        return 94
-    case 95:
-        return 60
-    case 102:
-        return 199
-    case 104:
-        return 200
-    case 107:
-        return 201
-    case 108:
-        return 202
-    case 109:
-        return 57
-    case 110:
-        return 64
-    case 112:
-        return 66
-    case 124:
-        return 147
-    case 157:
-        return 172
-    case 186:
-        return 224
-    case 200:
-        return 238
-    case 202:
-        return 422
-    case 203:
-        return 241
-    case 204:
-        return 242
-    case 217:
-        return 220
-    case 228:
-        return 403
-    case 230:
-        return 407
-    case 231:
-        return 252
-    case 232:
-        return 256
-    case 233:
-        return 255
-    case 257:
-        return 295
-    case 258:
-        return 296
-    case 263:
-        return 301
-    case 264:
-        return 302
-    case 265:
-        return 303
-    case 267:
-        return 305
-    case 269:
-        return 307
-    case 273:
-        return 311
-    case 281:
-        return 319
-    case 283:
-        return 322
-    case 285:
-        return 324
-    case 286:
-        return 411
-    case 287:
-        return 410
-    case 288:
-        return 364
-    case 290:
-        return 328
-    case 291:
-        return 329
-    case 292:
-        return 330
-    case 293:
-        return 331
-    case 302:
-        return 340
-    case 316:
-        return 353
-    case 318:
-        return 355
-    case 319:
-        return 356
-    case 322:
-        return 358
-    case 332:
-        return 383
-    case 424:
-        return 424
-    case 425:
-        return 425
-    case 426:
-        return 426
-    case 427:
-        return 427
-    case 434:
-        return 434
-    case 435:
-        return 435
-    case 436:
-        return 436
-    case 437:
-        return 437
-    case 439:
-        return 439
-    case _:
-        return -1
+    if number >= 424u64:
+        return number as i32
+    if number >= NUMBERS.len as u64:
+        return 0
+    return NUMBERS[number as Int] as i32
 
 // An address can lie above 2 GiB. Only the last 4095 values are errors.
 @cfg(target_os = "linux", target_arch = "x86")
@@ -432,7 +244,7 @@ uses io:
 func call32(number: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64) -> i64
 uses io:
     let code = number32(number)
-    if code < 0:
+    if code == 0:
         return translated(number as Int, a1, a2, a3, a4, a5, a6)
     return enter32(code, a1, a2, a3, a4, a5, a6)
 
@@ -444,11 +256,13 @@ uses io:
     let high = 32u64
     match number:
     case 4:
-        return stat32(195, a1, a2)
+        return stat32(enter32(195, a1, a2, 0u64, 0u64, 0u64, 0u64), a2)
     case 5:
-        return stat32(197, a1, a2)
+        return stat32(enter32(197, a1, a2, 0u64, 0u64, 0u64, 0u64), a2)
     case 6:
-        return stat32(196, a1, a2)
+        return stat32(enter32(196, a1, a2, 0u64, 0u64, 0u64, 0u64), a2)
+    case 262:
+        return stat32(enter32(300, a1, a2, a3, a4, 0u64, 0u64), a3)
     case 8:
         // i386 has no register pair for the answer.
         if a2 as i64 != a2 as i32 as i64:
@@ -467,20 +281,64 @@ uses io:
         return enter32(181, a1, a2, a3, a4, a4 >> high, 0u64)
     case 35:
         return enter32(407, 0u64, 0u64, a1, a2, 0u64, 0u64)
+    case 36:
+        return widen(enter32(105, a1, a2, 0u64, 0u64, 0u64, 0u64), a2, 4)
+    case 38:
+        return timer32(a1, a2, a3)
     case 54:
         return enter32(366, a1, a2, timed32(a2, a3), a4, a5, 0u64)
     case 55:
         return enter32(365, a1, a2, timed32(a2, a3), a4, a5, 0u64)
     case 56:
         return enter32(120, a1, a2, a3, a5, a4, 0u64)
+    case 61:
+        return widen(enter32(114, a1, a2, a3, a4, 0u64, 0u64), a4, 18)
     case 72:
         return fcntl32(a1, a2, a3)
     case 76:
         return enter32(193, a1, a2, a2 >> high, 0u64, 0u64, 0u64)
     case 77:
         return enter32(194, a1, a2, a2 >> high, 0u64, 0u64, 0u64)
+    case 96:
+        return date32(a1)
+    case 97:
+        return enter32(340, 0u64, a1, 0u64, a2, 0u64, 0u64)
+    case 98:
+        return widen(enter32(77, a1, a2, 0u64, 0u64, 0u64, 0u64), a2, 18)
+    case 99:
+        return widen(enter32(116, a1, 0u64, 0u64, 0u64, 0u64, 0u64), a1, 14)
+    case 100:
+        return widen(enter32(43, a1, 0u64, 0u64, 0u64, 0u64, 0u64), a1, 4)
+    case 137:
+        return volume32(enter32(268, a1, 84u64, a2, 0u64, 0u64, 0u64), a2)
+    case 138:
+        return volume32(enter32(269, a1, 84u64, a2, 0u64, 0u64, 0u64), a2)
+    case 159:
+        return enter32(405, 0u64, a1, 0u64, 0u64, 0u64, 0u64)
+    case 160:
+        return enter32(340, 0u64, a1, a2, 0u64, 0u64, 0u64)
+    case 187:
+        return enter32(225, a1, a2, a2 >> high, a3, 0u64, 0u64)
+    case 201:
+        return seconds32(a1)
+    case 221:
+        return enter32(272, a1, a2, a2 >> high, a3, a3 >> high, a4)
     case 247:
         return waitid32(a1, a2, a3, a4, a5)
+    case 277:
+        return enter32(314, a1, a2, a2 >> high, a3, a3 >> high, a4)
+    case 285:
+        return enter32(324, a1, a2, a3, a3 >> high, a4, a4 >> high)
+    case 295:
+        return enter32(333, a1, a2, a3, a4, a4 >> high, 0u64)
+    case 296:
+        return enter32(334, a1, a2, a3, a4, a4 >> high, 0u64)
+    case 301:
+        return enter32(339, a1, a2, a3, a3 >> high, a4, a5)
+    case 327:
+        return enter32(378, a1, a2, a3, a4, a4 >> high, a6)
+    case 328:
+        return enter32(379, a1, a2, a3, a4, a4 >> high, a6)
     case _:
         return -38i64
 
@@ -491,10 +349,84 @@ func timed32(level: u64, option: u64) -> u64:
         return option + 46u64
     return option
 
+// Linux answered with the first `count` words of a structure. They have twice the size on x64.
 @cfg(target_os = "linux", target_arch = "x86")
-func stat32(code: i32, target: u64, status: u64) -> i64
+func widen(answer: i64, address: u64, count: Int) -> i64
 uses io:
-    let answer = enter32(code, target, status, 0u64, 0u64, 0u64, 0u64)
+    if answer >= 0i64 && address != 0u64:
+        spread(address, 0, 0, count)
+    return answer
+
+// Copy words with 32 bits to places with 64 bits behind them, the last one first.
+@cfg(target_os = "linux", target_arch = "x86")
+func spread(address: u64, from: Int, to: Int, count: Int) -> Int
+uses io:
+    unsafe:
+        let words = address as usize as *const u32
+        let wide = address as usize as *mut u64
+        var i = count
+        while i > 0:
+            i -= 1
+            wide.offset((to + i) as isize).write(words.offset((from + i) as isize).read() as u64)
+    return count
+
+// An interval and the time to the next signal, both with 32-bit words.
+@cfg(target_os = "linux", target_arch = "x86")
+func timer32(which: u64, next: u64, last: u64) -> i64
+uses io:
+    if next != 0u64:
+        unsafe:
+            let words = next as usize as *mut u32
+            for i in 1..<4:
+                words.offset(i as isize).write(words.offset((i * 2) as isize).read())
+    let answer = enter32(104, which, next, last, 0u64, 0u64, 0u64)
+    if next != 0u64:
+        spread(next, 0, 0, 4)
+    if last == next:
+        return answer
+    return widen(answer, last, 4)
+
+// Seconds and microseconds. The 32-bit call ends in the year 2038.
+@cfg(target_os = "linux", target_arch = "x86")
+func date32(address: u64) -> i64
+uses io:
+    let answer = enter32(403, 0u64, address, 0u64, 0u64, 0u64, 0u64)
+    if answer == 0i64:
+        unsafe:
+            let rest = (address as usize as *mut u32).offset(2isize)
+            rest.write(rest.read() / 1000u32)
+    return answer
+
+@cfg(target_os = "linux", target_arch = "x86")
+func seconds32(address: u64) -> i64
+uses io:
+    // The 32 bits have no sign here, so they last until the year 2106.
+    let answer = enter32(13, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+    if address != 0u64:
+        unsafe:
+            let target = address as usize as *mut i64
+            target.write(answer)
+    return answer
+
+// Two words, five wide numbers, the wide name of the file system and seven words.
+@cfg(target_os = "linux", target_arch = "x86")
+func volume32(answer: i64, address: u64) -> i64
+uses io:
+    if answer != 0i64:
+        return answer
+    spread(address, 14, 8, 7)
+    unsafe:
+        let words = address as usize as *mut u32
+        var i = 14
+        while i > 2:
+            i -= 1
+            words.offset((i + 2) as isize).write(words.offset(i as isize).read())
+    spread(address, 0, 0, 2)
+    return 0i64
+
+@cfg(target_os = "linux", target_arch = "x86")
+func stat32(answer: i64, status: u64) -> i64
+uses io:
     if answer != 0i64:
         return answer
     unsafe:

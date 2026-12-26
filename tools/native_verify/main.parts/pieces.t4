@@ -475,9 +475,10 @@ uses io:
 
 func unit_start(line: w.View) -> Bool
 uses io:
-    return keyword(line, "func") || keyword(line, "struct") || keyword(line, "enum") ||
-        keyword(line, "var") || keyword(line, "const") || keyword(line, "import") ||
-        keyword(line, "typealias") || keyword(line, "extension") || keyword(line, "impl")
+    return keyword(line, "func") || keyword(line, "repr(C)") || keyword(line, "struct") ||
+        keyword(line, "enum") || keyword(line, "var") || keyword(line, "const") ||
+        keyword(line, "import") || keyword(line, "typealias") || keyword(line, "extension") ||
+        keyword(line, "impl")
 
 func name_end(v: w.View, from: Int) -> Int:
     var at = from
@@ -495,6 +496,8 @@ uses io:
         refuse("too many declarations in the pieces", 0)
     let head = paths.slice(code, 0, lines.end(code, 0))
     var from = 0
+    if keyword(head, "repr(C)"):
+        from = 8
     while w.view_byte(head, from) != 32:
         from += 1
     from += 1

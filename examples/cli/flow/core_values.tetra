@@ -19,6 +19,10 @@ const thresholds: [3]Int = [base - 1, base << 1, (base + 1) * 2]
 func target_check() -> Int:
     return 64
 
+@cfg(target_os = "linux", target_arch = "x86")
+func target_check() -> Int:
+    return 32
+
 @cfg(target_os = "wasi", target_arch = "wasm32")
 func target_check() -> Int:
     return 32
