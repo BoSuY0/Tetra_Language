@@ -138,7 +138,7 @@ T Unchanged: ./tetra ./t
 + find tetra-compiler -type f | sort | xargs sha256sum >$1/right
 + stat -c '%i %z' $seed.gz >$1/first
 + sed -i 1d tetra-compiler/runtime/library.index
-+ sed -i -E '/^[0-9a-f]{64}"$/s/^..../0000/' tetra-compiler/runtime/pins.t4
++ sed -i -E '/^[0-9a-f]{64}"$/s/^..../0000/' tetra-compiler/base/pins.t4
 + echo damaged >$seed.sha256
 + sha256sum --quiet -c $1/right 2>/dev/null | wc -l
 + bash scripts/dev/reseed.sh 2>&1 | tail -1
@@ -217,7 +217,7 @@ T 1
 + . $1/sources $2
 + cp $2/testdata/selfhost/{execution,text_editor,actor_state}.t4 .
 + boot | short
-+ names() { sed -nE 's/^pub const .*"(.*\.(t4|tetra))$/\1/p' tetra-compiler/runtime/pins.t4; }
++ names() { sed -nE 's/^pub const .*"(.*\.(t4|tetra))$/\1/p' tetra-compiler/base/pins.t4; }
 + names | while read -r name; do
 +     echo '// changed' >>$name
 + done

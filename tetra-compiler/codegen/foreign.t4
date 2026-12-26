@@ -2,12 +2,12 @@
 // depths, so save the exact caller stack in a callee-preserved register before alignment.
 module codegen.foreign
 
-import frontend.lexer as lex
-import link.image as bin
+import check.lexer as lex
+import base.output as bin
 import link.fixups as links
-import opt.layout as layout
-import sema.symbols as sym
-import sema.variants as variants
+import check.layout as layout
+import check.symbols as sym
+import check.variants as variants
 
 var invalid: Int
 

@@ -6,14 +6,14 @@ import codegen.foreign as foreign
 import codegen.abi as abi
 import codegen.addressing as addressing
 import codegen.telemetry as telemetry
-import frontend.lexer as lex
+import check.lexer as lex
 import link.dynamic as dynamic
 import link.reloc as definitions
 import link.fixups as links
-import link.image as bin
-import opt.layout as layout
-import runtime.host as host
-import sema.symbols as sym
+import base.output as bin
+import check.layout as layout
+import base.host as host
+import check.symbols as sym
 
 const RESULT: Int = 32
 const MEMORY: Int = 16

@@ -1,0 +1,131 @@
+module commands.dev_diagnostic
+
+import commands.dev_plan as plan
+import base.document as data
+import base.lines as lines
+import base.printer as output
+import base.paths as paths
+import base.spelling as str
+import base.structured as doc
+import base.toon as toon
+import lib.core.wire as wire
+import base.output as bin
+import base.json_writer as json
+
+var message: Int
+var file: Int
+var line: Int
+var column: Int
+var code: Int
+
+func classify(path: Int) -> Int
+uses io:
+    var source = 0
+    if paths.kind(path) == 8:
+        source = paths.bounded(path, 16777216)
+    var i = 0
+    while i < 5:
+        if i != 2:
+            let word = plan.kind(i)
+            if lines.contains_folded(str.text(path), word) ||
+               lines.contains_folded(str.text(source), word):
+                return i
+        i += 1
+    return 2
+
+func coordinates() -> Int:
+    json.number("line", line)
+    return json.number("column", column)
+
+pub func error(p: borrow plan.Plan, detail: Int) -> Int
+uses io:
+    let raw = lines.trim(str.text(detail))
+    file = p.input
+    line = 1
+    column = 1
+    message = detail
+    code = str.literal("TETRA0001")
+    if wire.view_byte(raw, 0) == 123:
+        var d = doc.parse(detail)
+        let path = doc.field(d, 0, "file")
+        if path != 0:
+            file = path
+        code = doc.required(d, 0, "code")
+        message = doc.required(d, 0, "message")
+        if data.integer(d, 0, "line") > 0:
+            line = data.integer(d, 0, "line")
+        if data.integer(d, 0, "column") > 0:
+            column = data.integer(d, 0, "column")
+        data.close(d)
+    bin.rewind(0)
+    json.reset()
+    if p.diagnostics == output.TEXT:
+        str.emit(file)
+        bin.byte0(58)
+        bin.number(line)
+        bin.byte0(58)
+        bin.number(column)
+        bin.raw(": ")
+        str.emit(message)
+        bin.byte0(10)
+    else:
+        json.object()
+        doc.property("code", code)
+        doc.property("message", message)
+        doc.property("file", file)
+        coordinates()
+        json.field("severity", "error")
+        json.close()
+        if p.diagnostics == output.TOON:
+            toon.convert()
+    bin.send(2)
+    bin.rewind(0)
+    return message
+
+func info(i: Int, path: Int) -> Int
+uses io:
+    let kind = plan.kind(i)
+    json.item()
+    json.object()
+    json.field("kind", kind)
+    doc.property("path", path)
+    json.number("line", 1)
+    json.number("column", 1)
+    json.key("code")
+    bin.raw("\"SURFACE_DEV_")
+    var j = 0
+    while j < kind.len:
+        bin.byte0(kind[j] as Int - 32)
+        j += 1
+    bin.raw("_PATH\"")
+    json.key("message")
+    bin.byte0(34)
+    bin.raw(kind)
+    bin.raw(" file participates in Surface fast rebuild\"")
+    json.field("severity", "info")
+    json.boolean("pass", true)
+    return json.close()
+
+pub func emit(p: borrow plan.Plan, failure: Bool) -> Int
+uses io:
+    json.key("source_diagnostics")
+    json.array()
+    if failure:
+        json.item()
+        json.object()
+        json.field("kind", plan.kind(classify(file)))
+        doc.property("path", file)
+        coordinates()
+        doc.property("code", code)
+        doc.property("message", message)
+        json.field("severity", "error")
+        json.boolean("pass", false)
+        json.close()
+    else:
+        info(2, p.input)
+        var i = 0
+        while i < 5:
+            if plan.file(i) != 0:
+                info(i, plan.file(i))
+            i += 1
+    return json.close()

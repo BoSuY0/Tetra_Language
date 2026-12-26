@@ -1,0 +1,272 @@
+// Render and validate a complete project before publishing its directory.
+module commands.scaffold
+
+import build.capsule as cap
+import build.fields as fields
+import base.flags as flags
+import build.locks as locks
+import base.printer as output
+import base.paths as paths
+import build.projects as graph
+import base.spelling as str
+import commands.templates as tpl
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import base.output as bin
+import base.files as files
+import base.host as host
+
+var kind: Int
+var layout: Int
+var dest: Int
+var name: Int
+var slug: Int
+var target: Int
+var lock: Bool
+var studio: Bool
+var count: Int
+var names: [12]Int
+var contents: [12]Int
+
+func identify() -> Int
+uses io:
+    let leaf = str.text(paths.leaf(dest))
+    var upper = true
+    var i: Int = 0
+    while i < leaf.len:
+        var c = wire.view_byte(leaf, i)
+        i += 1
+        if c >= 48 && c <= 57:
+            if bin.pos() == 0:
+                bin.byte0(84)
+        else if c >= 97 && c <= 122:
+            if upper:
+                c -= 32
+        else if c < 65 || c > 90:
+            upper = true
+            continue
+        upper = false
+        bin.byte0(c)
+    if bin.pos() == 0:
+        return host.fail("invalid project name")
+    name = str.intern(bin.view())
+    i = 0
+    while i < bin.pos():
+        let letter = wire.view_byte(bin.view(), i)
+        if letter >= 65 && letter <= 90:
+            bin.put(i, letter + 32)
+        i += 1
+    slug = str.capture(0)
+    target = str.literal("linux-x64")
+    return tpl.start(name, slug, target)
+
+func add(path: borrow String, data: Int) -> Int
+uses io:
+    names[count] = str.literal(path)
+    contents[count] = data
+    count += 1
+    return count
+
+func simple(path: borrow String) -> Int
+uses io:
+    let id = str.join(kind, "/", str.literal(path))
+    return add(path, tpl.render(id))
+
+func surface(path: borrow String, file: borrow String) -> Int
+uses io:
+    let id = str.join(str.literal("surface"), "/", str.literal(file))
+    return add(path, tpl.render(id))
+
+func choose(yes: borrow String, no: borrow String) -> Int
+uses io:
+    if studio:
+        return tpl.literal(yes)
+    return tpl.literal(no)
+
+func part(title: borrow String, fallback: borrow String) -> Int
+uses io:
+    if studio:
+        return tpl.push(tpl.surface(title))
+    return tpl.literal(fallback)
+
+func layer() -> Int
+uses io:
+    tpl.push(layout)
+    part("extra_import", "")
+    if studio:
+        tpl.push(tpl.surface("studio_state"))
+    else:
+        tpl.push(tpl.surface("state"))
+    choose(", catalogs: borrow StudioCatalogs", "")
+    if studio:
+        tpl.push(tpl.surface("studio_context"))
+    else:
+        tpl.push(tpl.surface("context"))
+    if studio:
+        tpl.literal("Tetra Studio")
+        tpl.literal("Workspace")
+        tpl.literal("recipe_kind_panel")
+    else if str.is(layout, "settings"):
+        tpl.literal("Settings")
+        tpl.literal("Theme")
+        tpl.literal("recipe_kind_textbox")
+    else if str.is(layout, "dashboard"):
+        tpl.literal("Dashboard")
+        tpl.literal("Build status")
+        tpl.literal("recipe_kind_table")
+    else:
+        tpl.literal("Tetra Surface")
+        tpl.push(fields.trim(tpl.surface("labels.uk"), 10))
+        tpl.literal("recipe_kind_button")
+    choose("0", "1")
+    part("studio_nodes", "")
+    choose("    let catalogs: StudioCatalogs = studio_catalogs()\n", "")
+    choose(", catalogs", "")
+    part("studio_run_trace", "    let result: scene.UpdateResult = update(state, Action.activate)")
+    choose("    let node_count: Int = 12", "    let node_count: Int = view(state, window)")
+    choose("0", "1")
+    choose("true", "state.revision == 1")
+    choose("12", "2")
+    tpl.literal("true")
+    choose("app_status == scene.error_ok()", "true")
+    return surface("src/main.tetra", "main")
+
+func application() -> Int
+uses io:
+    studio = str.is(layout, "studio")
+    tpl.push(name)
+    tpl.push(slug)
+    tpl.push(target)
+    surface("Capsule.t4", "capsule")
+    layer()
+    tpl.literal("surface-project-template-v2")
+    tpl.push(layout)
+    tpl.push(name)
+    tpl.push(target)
+    var imports = tpl.surface("imports")
+    if studio:
+        imports = str.join(imports, "", tpl.surface("studio_imports"))
+    tpl.push(imports)
+    surface("surface-template.json", "metadata")
+    tpl.push(name)
+    tpl.push(layout)
+    choose("\n\nOn Linux, Studio uses the arena for its native Host and Vulkan adapters.", "")
+    choose(" --allocator=arena", "")
+    choose(" --allocator=arena", "")
+    surface("README.md", "readme")
+    surface("tests/main_test.tetra", "tests")
+    tpl.push(layout)
+    surface("design/recipes.tetra", "recipes")
+    return surface("design/tokens.tetra", "tokens")
+
+func render() -> Int
+uses io:
+    if str.is(kind, "surface-app"):
+        application()
+    else if str.is(kind, "workspace"):
+        simple("Tetra.workspace")
+        simple("README.md")
+        simple("app/Capsule.t4")
+        simple("app/src/main.t4")
+    else:
+        simple("Capsule.t4")
+        simple("README.md")
+        if str.is(kind, "app"):
+            simple("src/main.t4")
+            simple("tests/main_test.t4")
+        else if str.is(kind, "lib"):
+            simple("src/api.t4")
+        else:
+            simple("src/driver.t4")
+    if lock:
+        let path = paths.join(dest, names[0])
+        graph.require(cap.parse(path, contents[0]))
+        add("Tetra.lock", locks.encode(locks.fingerprint()))
+    return count
+
+func install() -> Int
+uses io:
+    let base = paths.parent(dest)
+    let dir = paths.directories(base, false)
+    let leaf = str.text(paths.leaf(dest))
+    bin.rewind(0)
+    bin.raw(".tetra-new-")
+    bin.number(linux.syscall0(39u64) as Int)
+    let temp = str.capture(0)
+    let name0 = str.text(temp)
+    let stage = files.create_dir(dir, name0)
+    linux.close(stage as i64)
+    let root = paths.join(base, temp)
+    var i: Int = 0
+    while i < count:
+        paths.install(paths.join(root, names[i]), -1, str.text(contents[i]))
+        i += 1
+    unsafe:
+        let source = name0.data as u64
+        let out = leaf.data as u64
+        let parent = dir as u64
+        if linux.syscall5(316u64, parent, source, parent, out, 1u64) != 0i64:
+            return host.fail("could not publish project; destination must not exist")
+    linux.close(dir as i64)
+    return 0
+
+pub func run(op: Int) -> Int
+uses io:
+    str.start()
+    kind = str.intern(host.argument_view(op))
+    let ui = str.is(kind, "surface-app")
+    let app = str.is(kind, "app")
+    if !ui && !app && !str.is(kind, "workspace") && !str.is(kind, "lib") &&
+       !str.is(kind, "driver-linux") && !str.is(kind, "driver-freestanding"):
+        return output.invalid("unknown project template")
+    layout = str.literal("minimal")
+    var i = host.next_arg(op)
+    if flags.help(i):
+        bin.raw("usage: tetra new ")
+        str.emit(kind)
+        if ui:
+            bin.raw(" [--template KIND]")
+        if app || ui:
+            bin.raw(" [--lock]")
+        bin.raw(" <NameOrPath>\n")
+        if ui:
+            bin.raw("templates: minimal studio dashboard settings\n")
+        return bin.send(1)
+    while i < host.end_args():
+        let template0 = host.setting(i, "--template")
+        if template0 != 0 && ui:
+            i = template0
+            layout = str.intern(host.argument_view(i))
+            if !str.is(layout, "studio") && !str.is(layout, "minimal") &&
+               !str.is(layout, "dashboard") && !str.is(layout, "settings"):
+                return output.invalid("unknown surface app template")
+        else if (app || ui) && host.argument(i, "--lock"):
+            lock = true
+        else:
+            let arg = host.argument_view(i)
+            if dest != 0 || arg.len == 0 || wire.view_byte(arg, 0) == 45:
+                return output.invalid("new requires a single project path")
+            dest = paths.clean(arg)
+        i = host.next_arg(i)
+    if dest == 0 || paths.kind(dest) != 0:
+        return output.invalid("new requires a destination that does not already exist")
+    identify()
+    render()
+    install()
+    bin.raw("Created ")
+    if ui:
+        bin.raw("Surface app")
+    else:
+        str.emit(kind)
+    bin.raw(": ")
+    str.emit(dest)
+    bin.byte0(10)
+    if ui:
+        bin.raw("Surface template: ")
+        str.emit(layout)
+        bin.byte0(10)
+    if lock:
+        bin.raw("Created lock: ")
+        str.emit(paths.child(dest, "Tetra.lock"))
+        bin.byte0(10)
+    return bin.send(1)

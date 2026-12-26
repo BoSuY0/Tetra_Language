@@ -1,0 +1,289 @@
+// Addressable storage is independent of the logical slots used at call boundaries.
+module check.layout
+
+import check.lexer as lex
+import base.column as values
+import base.host as host
+import base.targets as targets
+import check.symbols as sym
+import check.variants as variants
+import check.widths as widths
+
+var sizes: [131072]Int
+var alignments: [131072]Int
+var offsets: ptr
+var address_state: [65536]u8
+
+func align(n: Int, by: Int) -> Int:
+    return n + by - 1 & -by
+
+// Target addressability and the compiler's signed storage index are
+// separate limits. Check the product before narrowing to an index.
+pub func array_bytes(id: Int, stride: Int, count: Int) -> i64:
+    if count < 0 || stride < 0:
+        return -1i64
+    let n = (count as i64) * (stride as i64)
+    if targets.word32(id) && n > 4294967295i64:
+        return -1i64
+    return n
+
+func word() -> Int:
+    if host.word32():
+        return 4
+    return 8
+
+func bytes(ty: Int) -> Int:
+    if widths.nominal(ty):
+        return bytes(widths.machine(ty))
+    if ty == 4 || ty == 2 || ty == sym.I8:
+        return 1
+    if ty == 7 || ty == 15:
+        return 2
+    if ty == 1 || ty == 6 || ty == sym.F32 || ty == sym.CHAR:
+        return 4
+    if ty == 5 || ty == 8 || ty == 12:
+        return 8
+    if sym.pointer(ty) || sym.callable(ty) || ty == sym.FNPTR:
+        return word()
+    if ty == 3 || sym.slice(ty):
+        return word() * 2
+    return 0
+
+// A nested value in an explicit representation cannot use a spare bit pattern.
+// Keep the two results separate: one type can occur both ways in the same program.
+pub func locked(id: Int, parent: Bool) -> Bool:
+    return parent || sym.margin(id) != 0 && sym.margin(id) != sym.FIXED
+
+func key(id: Int, parent: Bool) -> Int:
+    if locked(id, parent):
+        return id + 65536
+    return id
+
+func field_key(id: Int, field: Int, parent: Bool) -> Int:
+    let n = sym.key(id, field)
+    if locked(id, parent):
+        return n + 524288
+    return n
+
+pub func tag_type(id: Int) -> Int:
+    if sym.kind(id) == 15:
+        return 2
+    if sym.margin(id) != 0:
+        return sym.margin(id)
+    return 1
+
+pub func bool_sum(id: Int, parent: Bool) -> Int:
+    if locked(id, parent) || variants.count(id) != 2 || sym.size(id) != 2 ||
+       sym.argtype(id, 1) != 2:
+        return 0
+    if variants.size(id, 0) == 0 && variants.size(id, 1) == 1:
+        return 1
+    if variants.size(id, 1) == 0 && variants.size(id, 0) == 1:
+        return 2
+    return 0
+
+func field_size(ty: Int, depth: Int, parent: Bool) -> Int
+uses io:
+    if ty == 0:
+        return 0
+    if sym.record(ty):
+        return measure(ty - 32, depth + 1, parent)
+    let width = bytes(ty)
+    if width == 0:
+        return lex.error(lex.at() - 1, "unknown field layout")
+    return width
+
+func field_alignment(ty: Int, parent: Bool) -> Int:
+    if ty == 0:
+        return 1
+    if sym.record(ty):
+        return alignments[key(ty - 32, parent)]
+    if ty == 3 || sym.slice(ty):
+        return word()
+    let width = bytes(ty)
+    if host.i386() && width == 8:
+        return 4
+    return width
+
+func extent(id: Int, current: Int, a: Int, width: Int) -> Int
+uses io:
+    if current > 2147483647 - (a - 1) || align(current, a) > 2147483647 - width:
+        return lex.error(sym.token(id), "storage layout too large")
+    return align(current, a) + width
+
+func measure_sum(id: Int, depth: Int, stable: Bool) -> Int
+uses io:
+    let index = key(id, stable)
+    if bool_sum(id, stable) != 0:
+        alignments[index] = 1
+        sizes[index] = 1
+        return 1
+    let tag = bytes(tag_type(id))
+    var payload_size: Int = 0
+    var payload_align: Int = 1
+    var arm: Int = 0
+    while arm < variants.count(id):
+        var i: Int = 1
+        var at: Int = 0
+        var largest: Int = 1
+        while i <= variants.size(id, arm):
+            let ty = sym.plain(sym.argtype(id, variants.column(id, arm, i)))
+            let width = field_size(ty, depth, stable)
+            let a = field_alignment(ty, stable)
+            at = extent(id, at, a, width)
+            if largest < a:
+                largest = a
+            i += 1
+        at = extent(id, at, largest, 0)
+        if at > payload_size:
+            payload_size = at
+        if largest > payload_align:
+            payload_align = largest
+        arm += 1
+    values.write(offsets, field_key(id, 0, stable), align(tag, payload_align))
+    var alignment0 = payload_align
+    if tag > alignment0:
+        alignment0 = tag
+    let len0 = extent(id, tag, payload_align, payload_size)
+    alignments[index] = alignment0
+    sizes[index] = extent(id, len0, alignment0, 0)
+    return sizes[index]
+
+pub func payload(id: Int, arm: Int, column: Int, parent: Bool) -> Int
+uses io:
+    let stable = locked(id, parent)
+    measure(id, 0, stable)
+    var at = values.read(offsets, field_key(id, 0, stable))
+    var i: Int = 1
+    while i <= column:
+        let ty = sym.plain(sym.argtype(id, variants.column(id, arm, i)))
+        at = align(at, field_alignment(ty, stable))
+        if i == column:
+            return at
+        at += field_size(ty, 0, stable)
+        i += 1
+    return at
+
+func measure(id: Int, depth: Int, parent: Bool) -> Int
+uses io:
+    let nil: ptr = 0
+    if offsets == nil:
+        offsets = values.reserve(1048576)
+    let stable = locked(id, parent)
+    let index = key(id, stable)
+    if alignments[index] > 0:
+        return sizes[index]
+    if depth > 32 || alignments[index] < 0:
+        return lex.error(sym.token(id), "recursive storage layout")
+    alignments[index] = -1
+    if variants.tagged(id + 32):
+        return measure_sum(id, depth, stable)
+    if sym.kind(id) != 6 && sym.kind(id) != sym.TUPLE:
+        return lex.error(sym.token(id), "unsupported storage layout")
+    if sym.fixed(id + 32):
+        // Repeated fields share a type key. Their physical offsets follow
+        // the padded element stride, including inside an explicit repr(C).
+        let item = sym.plain(sym.argtype(id, 0))
+        let item_size = field_size(item, depth, stable)
+        let alignment0 = field_alignment(item, stable)
+        let stride = extent(id, item_size, alignment0, 0)
+        let total = array_bytes(host.target_id(), stride, sym.size(id))
+        if total < 0i64 || total > 2147483647i64:
+            return lex.error(sym.token(id), "storage layout too large")
+        alignments[index] = alignment0
+        sizes[index] = total as Int
+        return sizes[index]
+    let repr = sym.margin(id)
+    var cursor: Int = 0
+    var largest: Int = 1
+    var i: Int = 0
+    while i < sym.size(id):
+        let member = sym.plain(sym.argtype(id, i))
+        if sym.overlay(id) && (member == 3 || sym.slice(member) ||
+           variants.tagged(member) && sym.size(member - 32) > 1):
+            return lex.error(sym.argname(id, i), "union member must have plain storage")
+        field_size(member, depth, stable)
+        let natural = field_alignment(member, stable)
+        if repr != 2 && natural > largest:
+            largest = natural
+        i += 1
+    // Sort only default records. Preserve declaration order within each alignment group.
+    var pass = largest
+    while pass > 0:
+        i = 0
+        while i < sym.size(id):
+            let ty = sym.plain(sym.argtype(id, i))
+            let width = field_size(ty, depth, stable)
+            var a = field_alignment(ty, stable)
+            if repr == 2:
+                a = 1
+            if sym.overlay(id):
+                if width > cursor:
+                    cursor = width
+            else if repr != 0 || a == pass:
+                cursor = extent(id, cursor, a, width)
+                values.write(offsets, field_key(id, i, stable), cursor - width)
+            i += 1
+        if repr != 0:
+            break
+        pass = pass / 2
+    if sym.record_alignment(id) > largest:
+        largest = sym.record_alignment(id)
+    alignments[index] = largest
+    sizes[index] = extent(id, cursor, largest, 0)
+    return sizes[index]
+
+// A logical value may be legal in a slot even when it cannot be addressed.
+// Inspecting its layout must not impose new restrictions on the source.
+pub func addressable(ty: Int, depth: Int) -> Bool:
+    if depth > 32:
+        return false
+    if !sym.record(ty):
+        return bytes(sym.plain(ty)) != 0
+    let id = ty - 32
+    if sym.kind(id) != 6 && sym.kind(id) != sym.TUPLE:
+        return false
+    if address_state[id] != 0:
+        return address_state[id] == 2
+    address_state[id] = 1u8
+    var i = 0
+    while i < sym.size(id):
+        if !addressable(sym.argtype(id, i), depth + 1):
+            return false
+        i += 1
+    address_state[id] = 2u8
+    return true
+
+pub func size(ty: Int) -> Int
+uses io:
+    if ty == 0:
+        return 0
+    if sym.record(ty):
+        return measure(ty - 32, 0, false)
+    let n = bytes(sym.plain(ty))
+    if n == 0:
+        return lex.error(lex.at() - 1, "type has no addressable storage")
+    return n
+
+pub func alignment(ty: Int) -> Int
+uses io:
+    if ty == 0:
+        return 1
+    if sym.record(ty):
+        measure(ty - 32, 0, false)
+        return field_alignment(ty, false)
+    let a = field_alignment(sym.plain(ty), false)
+    if a == 0:
+        return lex.error(lex.at() - 1, "type has no addressable storage")
+    return a
+
+pub func offset(id: Int, index: Int) -> Int
+uses io:
+    return nested(id, index, false)
+
+pub func nested(id: Int, index: Int, parent: Bool) -> Int
+uses io:
+    let total = measure(id, 0, parent)
+    if sym.fixed(id + 32):
+        return total / sym.size(id) * index
+    return values.read(offsets, field_key(id, index, parent))

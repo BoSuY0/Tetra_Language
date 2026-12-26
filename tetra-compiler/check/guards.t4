@@ -1,0 +1,153 @@
+// Parse a target guard before selecting the declaration. Inactive
+// conditions do not excuse missing literals or duplicate keys.
+module check.guards
+
+import check.lexer as lex
+import lib.core.wire as wire
+import base.output as bin
+import check.product as product
+import base.host as host
+import base.targets as arch
+
+func flag(t: Int, internal: Bool) -> Int
+uses io:
+    if lex.eq(t, "target_os"):
+        return 1
+    if lex.eq(t, "target_arch"):
+        return 2
+    if lex.eq(t, "target_abi"):
+        return 4
+    if lex.eq(t, "freestanding"):
+        return 8
+    if lex.eq(t, "memory_runtime"):
+        return 16
+    if internal && lex.eq(t, "futures"):
+        return 32
+    if internal && lex.eq(t, "actor_host"):
+        return 64
+    if internal && lex.eq(t, "scheduler"):
+        return 128
+    if internal && lex.eq(t, "reactor"):
+        return 256
+    return lex.syntax(t, "unknown @cfg key")
+
+func matches(value: wire.View, name: borrow String) -> Bool:
+    return bin.compare(value, wire.text_view(name)) == 0
+
+// A value can name alternatives: "x64 | x86".
+func enabled(axis: Int, t: Int, futures: Bool) -> Bool
+uses io:
+    if lex.kind(t) != 3:
+        lex.syntax(t, "expected an @cfg string value")
+        return false
+    let start = bin.pos()
+    if product.string_data(t) == 0:
+        lex.syntax(t, "empty @cfg value")
+        return false
+    let value = bin.tail(start)
+    bin.rewind(start)
+    var hit = false
+    var from = 0
+    for i in 0..<value.len + 1:
+        if i < value.len && (i + 2 >= value.len || i == 0 || wire.view_byte(value, i) != 32 ||
+           wire.view_byte(value, i + 1) != 124 || wire.view_byte(value, i + 2) != 32):
+            continue
+        unsafe:
+            let word = wire.View(data: value.data.offset(from as isize), len: i - from)
+            hit = selects(axis, t, word, futures) || hit
+        from = i + 3
+    return hit
+
+func selects(axis: Int, t: Int, value: wire.View, futures: Bool) -> Bool
+uses io:
+    let id = host.target_id()
+    if axis == 1:
+        return matches(value, arch.system(id))
+    if axis == 2:
+        return matches(value, arch.cpu(id)) || host.i386() && matches(value, "i386") ||
+            arch.x64(id) && matches(value, "x86_64")
+    if axis == 4:
+        return matches(value, arch.abi(id))
+    if axis == 16:
+        if !matches(value, "v2"):
+            lex.syntax(t, "@cfg memory_runtime expects \"v2\"")
+        return !host.legacy()
+    if axis == 32:
+        if futures:
+            return matches(value, "enabled")
+        return matches(value, "disabled")
+    if axis == 64:
+        if host.desktop_scheduler():
+            return matches(value, "local")
+        return matches(value, "relay")
+    if axis == 256:
+        if host.linux_reactor():
+            return matches(value, "epoll")
+        if host.descriptor_reactor():
+            return matches(value, "kqueue")
+        return matches(value, "off")
+    if host.parallel_actors():
+        return matches(value, "parallel")
+    return matches(value, "serial")
+
+pub func read(internal: Bool, futures: Bool) -> Bool
+uses io:
+    lex.need("(")
+    var seen = 0
+    var selected = true
+    while true:
+        let key = lex.ident()
+        let axis = flag(key, internal)
+        if seen & axis != 0:
+            lex.syntax(key, "duplicate @cfg key")
+        seen = seen | axis
+        if axis == 8:
+            // The freestanding guard denotes Web. Bare metal uses target_os.
+            selected = selected && host.wasm() && !host.wasi()
+        else:
+            lex.need("=")
+            selected = enabled(axis, lex.take(), futures) && selected
+        if lex.accept(")"):
+            break
+        lex.need(",")
+    lex.accept(";")
+    let next = lex.at()
+    if lex.kind(next) == 0 || lex.eq(next, "module") || lex.eq(next, "import") || lex.eq(next, ";"):
+        lex.syntax(next, "@cfg expects a declaration")
+    return selected
+
+func modifier(t: Int) -> Bool:
+    return lex.eq(t, "uses") || lex.eq(t, "budget") || lex.eq(t, "consent") ||
+        lex.eq(t, "privacy") || lex.eq(t, "noblock") || lex.eq(t, "noalloc") ||
+        lex.eq(t, "realtime") || lex.eq(t, "nothrow") || lex.eq(t, "where") ||
+        lex.eq(t, "throws")
+
+pub func skip_declaration() -> Int
+uses io:
+    // Attributes and policy clauses are part of the guarded declaration,
+    // even when they start in column one on separate lines.
+    var attribute = false
+    var depth = 0
+    let start = lex.at()
+    while lex.kind(lex.at()) != 0:
+        let t = lex.at()
+        if depth == 0 && lex.col(t) == 1 && t != start && !modifier(t):
+            if !attribute:
+                return t
+            attribute = false
+        if lex.eq(t, "@") && lex.col(t) == 1:
+            attribute = true
+        if lex.eq(t, "("):
+            depth += 1
+        if lex.eq(t, ")"):
+            depth -= 1
+        if depth < 0:
+            return lex.syntax(t, "unexpected closing delimiter")
+        lex.take()
+        if depth == 0 && lex.eq(t, "{"):
+            return lex.skip_block(true, 1)
+        if depth == 0 && lex.eq(t, ":") && lex.line(t) != lex.line(t + 1):
+            return lex.skip_block(false, 1)
+    if depth != 0:
+        return lex.syntax(lex.at(), "unclosed delimiter")
+    return lex.at()

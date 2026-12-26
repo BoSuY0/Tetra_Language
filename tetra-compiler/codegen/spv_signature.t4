@@ -3,11 +3,11 @@
 module codegen.spv_signature
 
 import codegen.spv_words as out
-import frontend.lexer as lex
-import ir.device as d
-import ir.kernel as sig
-import ir.spirv_ops as sp
-import runtime.host as host
+import check.lexer as lex
+import check.device as d
+import check.kernel as sig
+import check.spirv_ops as sp
+import base.host as host
 
 var inputs: [256]Int
 var outputs: [16]Int

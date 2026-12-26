@@ -1,9 +1,9 @@
 // Synchronous Linux x64 socket and epoll operations. Return the syscall result in eax.
 module codegen.descriptor
 
-import ir.descriptor as net
+import check.descriptor as net
 import codegen.linux_call as linux_call
-import link.image as bin
+import base.output as bin
 
 func system(number: Int) -> Int:
     bin.byte0(0xb8)

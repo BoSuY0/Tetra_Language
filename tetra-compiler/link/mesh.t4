@@ -2,17 +2,17 @@
 // For a cluster, only the generated host and declared TLS edges may cross a node.
 module link.mesh
 
-import frontend.catalog as catalog
-import frontend.lexer as lex
-import frontend.services as links
-import ir.outcome as budgets
-import ir.code as ir
+import check.catalog as catalog
+import check.lexer as lex
+import check.services as links
+import check.outcome as budgets
+import check.code as ir
 import lib.core.wire as wire
-import link.image as bin
+import base.output as bin
 import link.contract as contract
 import link.transport as transport
-import runtime.host as host
-import sema.symbols as sym
+import base.host as host
+import check.symbols as sym
 
 var units: Int
 var node: Int

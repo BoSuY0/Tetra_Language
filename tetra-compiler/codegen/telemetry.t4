@@ -2,18 +2,18 @@
 // a JSON-quoted program name. Inline data is read-only, even for PIE images.
 module codegen.telemetry
 
-import frontend.catalog as catalog
-import frontend.lexer as lex
-import ir.allocator as allocator
-import ir.code as ir
+import check.catalog as catalog
+import check.lexer as lex
+import check.allocator as allocator
+import check.code as ir
 import lib.core.wire as wire
 import link.fixups as links
-import link.image as bin
-import link.json as json
-import runtime.diagnostic as diagnostic
-import runtime.files as files
-import runtime.host as host
-import sema.symbols as sym
+import base.output as bin
+import base.json_writer as json
+import base.diagnostic as diagnostic
+import base.files as files
+import base.host as host
+import check.symbols as sym
 
 var filename: [4096]u8
 var size: Int

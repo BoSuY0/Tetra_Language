@@ -7,15 +7,15 @@ import codegen.linked_heap as bridge
 import codegen.object_heap as owners
 import codegen.object_text as text
 import codegen.storage as storage
-import frontend.interfaces as interfaces
-import frontend.lexer as lex
-import ir.code as ir
+import check.interfaces as interfaces
+import check.lexer as lex
+import check.code as ir
 import link.fixups as links
-import link.image as bin
-import runtime.host as host
-import sema.physical as physical
-import sema.signature as sig
-import sema.symbols as sym
+import base.output as bin
+import base.host as host
+import check.sema_physical as physical
+import check.signature as sig
+import check.symbols as sym
 
 const ARGUMENTS: [6]i32 = [7, 6, 2, 1, 8, 9]
 const WINDOWS: [4]i32 = [1, 2, 8, 9]

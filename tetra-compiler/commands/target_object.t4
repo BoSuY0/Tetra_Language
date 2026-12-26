@@ -1,0 +1,265 @@
+// Read the actual v10 artifact independently of the writer. Keep every
+// section bounded by the file and every symbol and patch bounded by text.
+module commands.target_object
+
+import base.paths as paths
+import base.spelling as str
+import commands.target_probe as probe
+import lib.core.wire as wire
+import base.targets as targets
+
+var cursor: Int
+var valid: Bool
+var start: Int
+var length: Int
+var constants: Int
+var readonly: Int
+var data: Int
+var zero: Int
+var total: Int
+var names: [4096]Int
+var addresses: [4096]Int
+var arguments: [4096]Int
+var returns: [4096]Int
+var aliases: [4096]Bool
+var count: Int
+var kinds: [4096]Int
+var labels: [4096]Int
+
+func take(n: Int) -> Int:
+    if n < 0 || n > probe.size() - cursor:
+        valid = false
+        return -1
+    let offset = cursor
+    cursor += n
+    return offset
+
+func byte0() -> Int:
+    return probe.byte_at(take(1))
+
+func word() -> Int:
+    return probe.dword(take(4))
+
+func field() -> Int
+uses io:
+    let size = probe.word(take(2))
+    let at = take(size)
+    if !valid || size == 0:
+        return 0
+    return str.intern(paths.slice(probe.bytes(), at, at + size))
+
+func digest() -> Bool:
+    let flag = byte0()
+    if flag == 0:
+        return true
+    if flag != 1:
+        return false
+    let at = take(32)
+    var i: Int = 0
+    while i < 32:
+        if probe.byte_at(at + i) > 0:
+            return valid
+        i += 1
+    return false
+
+func header() -> Bool
+uses io:
+    if word() != 0x4a424f54 || byte0() != 10:
+        return false
+    if !str.is(field(), targets.name(probe.id())) || field() == 0:
+        return false
+    take(64)
+    if !str.is(field(), "v1.0.0"):
+        return false
+    var i: Int = 0
+    while i < 7:
+        field()
+        i += 1
+    while valid && cursor & 7 != 0:
+        if byte0() != 0:
+            return false
+    let profiles = word()
+    if profiles < 4 || profiles > 64 || word() != 0:
+        return false
+    word()
+    if word() != 0:
+        return false
+    var last = 0
+    i = 0
+    while i < profiles:
+        let key = word()
+        if key <= last || word() != 0:
+            return false
+        last = key
+        take(32)
+        i += 1
+    length = word()
+    start = take(length)
+    readonly = word()
+    constants = take(readonly)
+    data = word()
+    take(data)
+    word()
+    zero = word()
+    word()
+    return valid && length > 0 && zero >= 0
+
+func symbols() -> Bool
+uses io:
+    total = word()
+    if total <= 0 || total > 4096:
+        return false
+    var i = 0
+    while i < total:
+        let name = field()
+        let section = byte0()
+        let offset = word()
+        if name == 0 || section != 1 && section != 129 || offset < 0 || offset >= length:
+            return false
+        if byte0() != 1:
+            return false
+        var j = 0
+        while j < i:
+            if names[j] == name:
+                return false
+            j += 1
+        names[i] = name
+        addresses[i] = offset
+        aliases[i] = section == 129
+        arguments[i] = word()
+        returns[i] = word()
+        if arguments[i] < 0 || returns[i] < 0 || !digest() || !digest():
+            return false
+        i += 1
+    return valid
+
+func relocation(i: Int) -> Bool
+uses io:
+    let kind = byte0()
+    let at = word()
+    let name = field()
+    let addend = word()
+    if !valid || at < 0 || at > length - 4 || addend < 0:
+        return false
+    kinds[i] = kind
+    labels[i] = name
+    if kind == 2 || kind == 22:
+        if addend != 0 || name == 0 || at < 2 || probe.word(start + at - 2) != 0x15ff:
+            return false
+        return kind == 2 && probe.id() == 6 || kind == 22 && probe.id() == 7
+    if kind == 1 || kind == 4 || kind == 6:
+        return name != 0 && addend == 0
+    if name != 0:
+        return false
+    if kind == 7:
+        return addend < readonly
+    if kind == 5 || kind == 8:
+        return addend < data
+    return kind == 13 && addend < zero
+
+pub func build(source: Int) -> Int
+uses io:
+    let issue = probe.build(source, "tobj")
+    if issue != 0:
+        return issue
+    cursor = 0
+    valid = true
+    if !header() || !symbols():
+        return str.literal("invalid target object header or symbol table")
+    count = word()
+    if count < 0 || count > 4096:
+        return str.literal("invalid target object relocation count")
+    var i = 0
+    while i < count:
+        if !relocation(i):
+            return str.literal("invalid target object relocation")
+        i += 1
+    if !valid || cursor != probe.size():
+        return str.literal("unexpected target object extent")
+    return 0
+
+pub func signature(name: Int, inputs: Int, outputs: Int, native: Bool) -> Bool:
+    var i = 0
+    while i < total:
+        if names[i] == name:
+            return aliases[i] == native && arguments[i] == inputs && returns[i] == outputs
+        i += 1
+    return false
+
+pub func symbol(name: borrow String, inputs: Int, outputs: Int) -> Bool
+uses io:
+    return signature(str.literal(name), inputs, outputs, false)
+
+pub func exported(name: borrow String, inputs: Int, outputs: Int) -> Bool
+uses io:
+    return signature(str.literal(name), inputs, outputs, !targets.word32(probe.id()))
+
+pub func has(kind: Int, name: borrow String) -> Bool
+uses io:
+    var i: Int = 0
+    while i < count:
+        if kinds[i] == kind && str.is(labels[i], name):
+            return true
+        i += 1
+    return false
+
+pub func code() -> wire.View:
+    return paths.slice(probe.bytes(), start, start + length)
+
+pub func contains(value: borrow String) -> Bool:
+    return probe.find(code(), wire.text_view(value)) >= 0
+
+// The native object format uses a different symbol table from TOBJ. Scope
+// instruction searches to its text section, never to a name or relocation.
+func native_text(id: Int) -> Bool:
+    if id == 6:
+        if probe.word(0) != 0x8664 || probe.word(2) < 1 ||
+           !probe.matches(20, wire.text_view(".text\x00")):
+            return false
+        start = probe.dword(40)
+        length = probe.dword(36)
+    else if id == 7:
+        if probe.dword(0) != 0xfeedfacfu32 as Int || probe.dword(4) != 0x1000007 ||
+           probe.dword(12) != 1 || !probe.matches(104, wire.text_view("__text\x00")):
+            return false
+        start = probe.dword(152)
+        length = probe.dword(144)
+        if probe.dword(148) != 0:
+            return false
+    else:
+        var machine = 62
+        if id == 14:
+            machine = 3
+        if probe.dword(0) != 0x464c457f || probe.byte_at(5) != 1 ||
+           probe.word(16) != 1 || probe.word(18) != machine:
+            return false
+        if targets.word32(id):
+            if probe.byte_at(4) != 1 || probe.word(46) != 40 || probe.word(48) < 2:
+                return false
+            let section = probe.dword(32) + 40
+            if probe.dword(section + 4) != 1 || probe.dword(section + 8) & 4 == 0:
+                return false
+            start = probe.dword(section + 16)
+            length = probe.dword(section + 20)
+        else:
+            if probe.byte_at(4) != 2 || probe.word(58) != 64 || probe.word(60) < 2:
+                return false
+            let first = probe.dword(40) + 64
+            if probe.dword(first + 4) != 1 || probe.dword(first + 8) & 4 == 0:
+                return false
+            start = probe.dword(first + 24)
+            length = probe.dword(first + 32)
+    return start > 0 && length > 0 && start <= probe.size() - length
+
+pub func native(source: Int) -> Int
+uses io:
+    let issue = probe.build(source, "obj")
+    if issue != 0:
+        return issue
+    if !native_text(probe.id()):
+        return str.literal("missing native object text for the requested ABI")
+    return 0
+
+pub func literal(value: borrow String) -> Bool:
+    let bytes = paths.slice(probe.bytes(), constants, constants + readonly)
+    return probe.find(bytes, wire.text_view(value)) >= 0

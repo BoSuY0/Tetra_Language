@@ -1,0 +1,296 @@
+// A local mailbox holds eight words. A non-scalar arm also carries a
+// compiler-private layout. Only Int-only arms may cross nodes.
+module check.messages
+
+import check.catalog as catalog
+import check.lexer as lex
+import check.code as ir
+import check.members as members
+import base.host as host
+import check.places as places
+import check.regions as regions
+import check.resources as leases
+import check.symbols as sym
+import check.turns as turns
+import check.variants as variants
+import check.views as views
+
+const HEADER: Int = 15
+var offsets: [128]Int
+var items: [128]Int
+var positions: [128]Int
+var lengths: [16]Int
+var layouts: [16]Int
+var moves: [16]Int
+var transport: Int
+var width: Int
+var copied: Bool
+var carries_owner: Bool
+var nested_sum: Int
+var text: Bool
+
+func leaf(t: Int, tag: Int, slot: Int, ty: Int, depth: Int) -> Int
+uses io:
+    if depth > 16:
+        return lex.error(t, "actor message nesting limit")
+    if sym.record(ty):
+        if transport > 0:
+            transport = 0
+        let id = ty - 32
+        if sym.kind(id) != 6 && !variants.tagged(ty) || sym.overlay(id) || sym.size(id) == 0:
+            return lex.error(t, "unsupported actor message record")
+        if variants.tagged(ty):
+            nested_sum += 1
+        var j = 0
+        while j < sym.size(id):
+            leaf(t, tag, slot + sym.offset(id, j), sym.argtype(id, j), depth + 1)
+            j += 1
+        if variants.tagged(ty):
+            nested_sum -= 1
+        return 0
+    var size = 1
+    var mode = 0
+    if ty == 25:
+        if !regions.supported():
+            return lex.ownership(t, "island transfer requires the Linux island runtime")
+        if moves[tag] != 0:
+            return lex.ownership(t, "only one island can move in a message")
+        moves[tag] = width + 1
+        mode = HEADER
+        size = 4
+        carries_owner = true
+    else if ty == 3 || sym.slice(ty):
+        mode = 1
+        if ty == 3:
+            text = true
+        if ty != 3:
+            if sym.item(ty) == 3 || sym.record(sym.item(ty)) || sym.nested_slice(ty):
+                return lex.error(t, "actor message needs a plain slice element")
+            mode = sym.stride(ty)
+        size = 2
+    else if !sym.integer(ty) && ty != 2 && !sym.floating(ty):
+        if sym.pointer(ty):
+            return lex.error(t, "typed actor message payload must be value-only; found a pointer")
+        return lex.error(t, "actor payload requires a sendable value")
+    if nested_sum != 0 && mode != 0:
+        return lex.error(t, "nested message sums cannot contain references")
+    if width + size > 8:
+        return lex.error(t, "actor message case exceeds eight payload slots")
+    if ty != 1:
+        transport = -1
+    let row = tag * 8 + lengths[tag]
+    offsets[row] = slot
+    items[row] = ty
+    positions[row] = width + 1
+    layouts[tag] = layouts[tag] | (mode << (width * 4))
+    lengths[tag] += 1
+    width += size
+    return width
+
+// Arity and transport are identical for sender and receiver. A local
+// descriptor includes the concrete enum identity, never just a slot count.
+pub func shape(t: Int, ty: Int) -> Int
+uses io:
+    if turns.content(ty) != 0:
+        return lex.ownership(t, "Surface values cannot cross an actor boundary")
+    if !variants.tagged(ty) || variants.optional(ty):
+        return lex.syntax(t, "expected an actor message enum with up to eight payload slots")
+    let id = ty - 32
+    if variants.count(id) > 16:
+        return lex.error(t, "actor message exceeds sixteen mailbox tags")
+    copied = false
+    carries_owner = false
+    transport = 1
+    var lo = 0
+    var hi = 0
+    var largest = 0
+    var tag = 0
+    while tag < variants.count(id):
+        lengths[tag] = 0
+        layouts[tag] = 0
+        moves[tag] = 0
+        width = 0
+        text = false
+        var part = 1
+        while part <= variants.size(id, tag):
+            let field = variants.column(id, tag, part)
+            leaf(t, tag, sym.offset(id, field), sym.argtype(id, field), 0)
+            part += 1
+        if moves[tag] != 0 && text:
+            return lex.ownership(t, "a string cannot borrow a moved island")
+        if moves[tag] == 0 && layouts[tag] != 0:
+            copied = true
+        if width > largest:
+            largest = width
+        if tag < 8:
+            lo = lo | (width + 1) << tag * 4
+        else:
+            hi = hi | (width + 1) << (tag - 8) * 4
+        tag += 1
+    if host.has_provider() && (copied || carries_owner):
+        return lex.ownership(t, "message requires a trusted owning mailbox")
+    if transport < 0:
+        transport = -id
+    ir.emit(ir.WIDE, lo, hi)
+    // The top 23 bits identify the type. The low byte carries the padded
+    // payload size to the scheduler, which replaces it with the arm ordinal.
+    let base = catalog.qualified_hash(id, -2128831035) & 0x7fffff00
+    ir.emit(ir.IMM, base | largest, 1)
+    return ir.emit(ir.IMM, transport, 1)
+
+pub func needs_copy() -> Bool:
+    return copied
+
+func read(slot: Int, offset: Int) -> Int
+uses io:
+    ir.emit(ir.LOCAL, slot, 0)
+    return ir.emit(ir.FIELD, offset, 0)
+
+func write(slot: Int, offset: Int, source: Int, index: Int) -> Int
+uses io:
+    ir.emit(ir.LOCAL, slot, 0)
+    read(source, index)
+    return ir.emit(ir.SETFIELD, offset, 0)
+
+func encode(source: Int, dest: Int, row: Int) -> Int
+uses io:
+    let ty = items[row]
+    let from = offsets[row]
+    let to = positions[row]
+    if !sym.slice(ty) && ty != 3:
+        return write(dest, to, source, from)
+    // A string points at the bytes directly. A slice points to a word
+    // containing the address. In either case the preceding word is length.
+    ir.emit(ir.LOCAL, dest, 0)
+    read(source, from)
+    ir.emit(ir.LENGTH, 0, 0)
+    ir.emit(ir.SETFIELD, to, 0)
+    ir.emit(ir.LOCAL, dest, 0)
+    read(source, from)
+    if ty != 3:
+        ir.emit(ir.DATA, 0, 0)
+    return ir.emit(ir.SETFIELD, to + 1, 0)
+
+func decode(source: Int, dest: Int, row: Int, header: Int) -> Int
+uses io:
+    let ty = items[row]
+    let from = positions[row]
+    let to = offsets[row]
+    if ty == 25:
+        ir.emit(ir.LOCAL, header, 0)
+        ir.emit(ir.LOCAL, source, 0)
+        ir.emit(ir.FIELD, from, 4)
+        ir.emit(ir.SETFIELD, 0, 4)
+        ir.emit(ir.LOCAL, dest, 0)
+        ir.emit(ir.LOCAL, header, 0)
+        return ir.emit(ir.SETFIELD, to, 0)
+    if !sym.slice(ty) && ty != 3:
+        return write(dest, to, source, from)
+    ir.emit(ir.LOCAL, dest, 0)
+    ir.emit(ir.LOCAL, source, 0)
+    ir.emit(ir.FIELD, from + 1, 1)
+    if moves[row / 8] == 0:
+        if ty == 3:
+            // The receiver copies bytes out of the temporary snapshot.
+            // Track this as an owning String, just like an explicit copy.
+            views.text_copy()
+            ir.emit(ir.STRING_COPY, 14, 0)
+        else:
+            ir.emit(ir.SLICE_COPY, sym.stride(ty), 0)
+    return ir.emit(ir.SETFIELD, to, 0)
+
+func received(t: Int, id: Int) -> Int
+uses io:
+    var tree = 0
+    var owner = 0
+    if carries_owner:
+        owner = leases.birth(t, leases.OWNED)
+    var tag = 0
+    while tag < variants.count(id):
+        var i = 1
+        while i <= variants.size(id, tag):
+            let field = variants.column(id, tag, i)
+            let ty = sym.argtype(id, field)
+            if sym.carries_view(ty, 0):
+                if moves[tag] != 0:
+                    leases.set(owner)
+                else:
+                    leases.message_view(t)
+                tree = leases.variant(tree, tag, field, t)
+            i += 1
+        tag += 1
+    return leases.set(tree)
+
+pub func transpose(t: Int, ty: Int, send: Bool, release: Int) -> Int
+uses io:
+    let id = ty - 32
+    let source = sym.reserve(8)
+    let dest = sym.reserve(8)
+    ir.emit(ir.SAVE, source, 0)
+    var size = sym.returned(ty)
+    var header = 0
+    if send:
+        size = 10
+    else:
+        if carries_owner:
+            header = sym.reserve(8)
+            regions.destination(t, 1)
+            ir.emit(ir.SAVE, header, 0)
+        received(t, id)
+    ir.emit(ir.REF, sym.reserve(size * 8), 0)
+    ir.emit(ir.ZERO, size, 0)
+    ir.emit(ir.SAVE, dest, 0)
+    write(dest, 0, source, 0)
+    var tag = 0
+    while tag < variants.count(id):
+        if lengths[tag] > 0:
+            ir.emit(ir.LOCAL, source, 0)
+            ir.emit(ir.TAG, tag, 0)
+            let skip = ir.emit(ir.FALSE, 0, 0)
+            if send && layouts[tag] != 0:
+                ir.emit(ir.LOCAL, dest, 0)
+                ir.emit(ir.IMM, layouts[tag], 1)
+                ir.emit(ir.SETFIELD, 9, 0)
+            var i = tag * 8
+            while i < tag * 8 + lengths[tag]:
+                if send:
+                    encode(source, dest, i)
+                else:
+                    decode(source, dest, i, header)
+                i += 1
+            ir.patch(skip, ir.pc())
+        tag += 1
+    if release != 0:
+        read(source, 9)
+        ir.emit(ir.CALL, release, 1)
+        ir.emit(ir.POP, 0, 0)
+        if !carries_owner && members.supported():
+            return ir.emit(ir.LOCAL, dest, ir.COPIED_MAIL)
+    return ir.emit(ir.LOCAL, dest, 0)
+
+pub func unpack(t: Int, ty: Int) -> Int
+uses io:
+    let slot = sym.reserve(8)
+    let saved = sym.reserve(8)
+    ir.emit(ir.SAVE, saved, 0)
+    shape(t, ty)
+    let rights = leases.message_owner(t)
+    if rights != 0 && (rights != leases.OWNED || !carries_owner):
+        return lex.ownership(t, "message must transfer its owning island")
+    if rights != 0:
+        var tag = 0
+        while tag < variants.count(ty - 32):
+            if moves[tag] != 0:
+                leases.validate_message(t, tag)
+            tag += 1
+    if rights != 0 || copied && !host.legacy():
+        leases.finalize(t, places.TRANSFER)
+    ir.emit(ir.LOCAL, saved, 0)
+    transpose(t, ty, true, 0)
+    ir.emit(ir.SAVE, slot, 0)
+    read(slot, 9)
+    var i = 0
+    while i < 9:
+        read(slot, i)
+        i += 1
+    return saved

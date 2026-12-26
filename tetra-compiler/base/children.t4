@@ -1,0 +1,93 @@
+// Last-resort cleanup for a single-threaded test supervisor. Normal case
+// collection uses process groups. A dead file worker cannot do that work:
+// its remaining descendants become children of the nearest subreaper.
+module base.children
+
+import lib.sys.linux as linux
+
+var owner: i64
+var list: i64
+var bytes: [64]u8
+var info: [32]Int
+
+// WEXITED | WNOHANG | WNOWAIT includes zombies without consuming them.
+func no_children() -> Bool
+uses io:
+    unsafe:
+        let data = info.ptr as *mut i32
+        return linux.syscall5(247u64, 0u64, 0u64, data as u64, 0x1000005u64, 0u64) == -10i64
+
+// Reserve the procfs handle before launch. A later failure can be EMFILE.
+// A fork must not use the inherited handle to manage its parent's children.
+pub func begin() -> Bool
+uses io:
+    if owner != 0i64 || !no_children():
+        return false
+    let path = "/proc/thread-self/children\x00"
+    unsafe:
+        list = linux.openat(-100i64, path.ptr as *const u8, 0xA0000u64, 0u32)
+    if list < 0i64 || linux.syscall5(157u64, 36u64, 1u64, 0u64, 0u64, 0u64) != 0i64:
+        return false
+    owner = linux.syscall0(39u64)
+    return true
+
+pub func detach() -> Int
+uses io:
+    owner = 0i64
+    let fd = list
+    list = -1i64
+    return linux.close(fd) as Int
+
+func first() -> Int
+uses io:
+    if linux.lseek(list, 0i64, 0) != 0i64:
+        return -1
+    var n = -4i64
+    unsafe:
+        while n == -4i64:
+            n = linux.read(list, bytes.ptr as *mut u8, 64usize)
+    if n <= 0i64:
+        return n as Int
+    var pid = 0
+    for i in 0..<n as Int:
+        let c = bytes[i] as Int
+        if c == 32:
+            if pid > 1:
+                return pid
+            return -1
+        if c < 48 || c > 57 || pid > (2147483647 - (c - 48)) / 10:
+            return -1
+        pid = pid * 10 + (c - 48)
+    return -1
+
+// Verify direct ownership with waitid even if procfs is mounted for a
+// different PID namespace. No other thread can reap between this check
+// and kill. Never signal an inherited process group or an unverified PID.
+func stop_one(pid: Int) -> Bool
+uses io:
+    unsafe:
+        let data = info.ptr as *mut i32
+        var rc = -4i64
+        while rc == -4i64:
+            rc = linux.syscall5(247u64, 1u64, pid as u64, data as u64, 0x1000005u64, 0u64)
+        if rc != 0i64:
+            return false
+    let stopped = linux.syscall2(62u64, pid as u64, 9u64)
+    if stopped != 0i64 && stopped != -3i64:
+        return false
+    var waited = -4i64
+    while waited == -4i64:
+        waited = linux.syscall4(61u64, pid as u64, 0u64, 0u64, 0u64)
+    return waited == pid as i64
+
+pub func finish() -> Bool
+uses io:
+    if owner == 0i64 || owner != linux.syscall0(39u64):
+        return true
+    // Re-read after each wait. More children can be adopted at each exit.
+    var pid = first()
+    while pid > 1:
+        if !stop_one(pid):
+            return false
+        pid = first()
+    return pid == 0 && no_children() && detach() == 0

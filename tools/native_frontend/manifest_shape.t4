@@ -1,13 +1,13 @@
 // Bounded shape checks for the manifest fuzz target, never release approval.
 module tools.native_frontend.manifest_shape
 
-import driver.toon_decode as decoder
-import driver.toon_v33 as toon
+import commands.toon_decode as decoder
+import commands.toon_v33 as toon
 import lib.core.string.utf8 as utf8
 import lib.core.wire as wire
-import link.image as bin
-import runtime.files as files
-import runtime.strict_json as tree
+import base.output as bin
+import base.files as files
+import base.strict_json as tree
 
 pub const LIMIT: Int = 512
 pub const SKIP: Int = 0

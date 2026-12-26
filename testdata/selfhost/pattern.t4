@@ -2,11 +2,11 @@
 // i * STEP. Then make a hard link to FILE and a symbolic link to TARGET.
 module pattern
 
-import driver.spelling as s
+import base.spelling as s
 import lib.core.wire as w
 import lib.sys.linux as linux
-import runtime.files as files
-import runtime.host as host
+import base.files as files
+import base.host as host
 
 func number(v: w.View) -> Int:
     var n = 0

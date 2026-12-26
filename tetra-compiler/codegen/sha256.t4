@@ -3,8 +3,8 @@
 // Return zero without changing the state when scalar compression is needed.
 module codegen.sha256
 
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 func regs(op: Int, dst: Int, src: Int) -> Int:
     if op >= 0x100:

@@ -1,8 +1,8 @@
 // The integer operations that one x86 instruction can apply to the accumulator.
 module opt.scalar_leaf
 
-import frontend.lexer as lex
-import ir.code as ir
+import check.lexer as lex
+import check.code as ir
 
 pub func machine_int(ty: Int) -> Bool:
     return ty == 1 || ty == 5 || ty == 6 || ty == 8

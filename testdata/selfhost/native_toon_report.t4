@@ -1,9 +1,9 @@
 module main
 
-import driver.toon_decode as toon
+import commands.toon_decode as toon
 import lib.core.wire as wire
-import link.image as bin
-import runtime.files as files
+import base.output as bin
+import base.files as files
 
 // Exercise the separate size envelopes and recovery in one process.
 func main() -> Int

@@ -1,24 +1,24 @@
 // WebAssembly layout for browser modules and WASI Preview 1 commands.
 module link.wasm
 
-import frontend.catalog as catalog
-import frontend.closures as closures
-import frontend.constants as constants
-import frontend.lexer as lex
-import ir.allocator as plan
-import ir.code as ir
-import ir.device as d
-import ir.kernel as sig
-import ir.render as render
-import ir.scalar_trap as scalar
-import link.image as bin
-import link.product as product
+import check.catalog as catalog
+import check.closures as closures
+import check.constants as constants
+import check.lexer as lex
+import check.allocator as plan
+import check.code as ir
+import check.device as d
+import check.kernel as sig
+import check.render as render
+import check.scalar_trap as scalar
+import base.output as bin
+import check.product as product
 import link.tables as tables
 import link.web_exports as api
 import link.web_imports as web
 import link.wgsl as wgsl
-import runtime.host as host
-import sema.symbols as sym
+import base.host as host
+import check.symbols as sym
 
 var indices: [65536]Int
 var functions: [65536]Int

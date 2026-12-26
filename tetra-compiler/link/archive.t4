@@ -4,10 +4,10 @@
 module link.archive
 
 import lib.core.wire as wire
-import link.image as bin
-import link.product as product
+import base.output as bin
+import check.product as product
 import link.reloc as rel
-import runtime.host as host
+import base.host as host
 
 func spaces(end: Int) -> Int:
     while bin.pos() < end:

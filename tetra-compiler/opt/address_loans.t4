@@ -3,11 +3,11 @@
 // cast. Unknown calls, pointer stores, returns and joins fail the proof.
 module opt.address_loans
 
-import frontend.lexer as lex
-import ir.code as ir
-import opt.stack as stack
-import runtime.host as host
-import sema.symbols as sym
+import check.lexer as lex
+import check.code as ir
+import check.stack as stack
+import base.host as host
+import check.symbols as sym
 
 var budget: Int
 

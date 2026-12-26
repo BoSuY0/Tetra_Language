@@ -5,7 +5,7 @@ module codegen.object_text
 
 import codegen.abi as abi
 import codegen.linux_call as syscall
-import link.image as bin
+import base.output as bin
 
 func checked(condition: Int) -> Int:
     bin.pair(condition, 12)

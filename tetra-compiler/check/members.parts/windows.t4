@@ -1,0 +1,50 @@
+// A record can name slices of an island and still move into a consumer, which
+// releases every slice that it gets. The storage of an island ends with the
+// island, so the consumer gets a heap copy of each such slice.
+module check.members
+
+pub func own_windows(t: Int, ty: Int) -> Bool
+uses io:
+    if !supported() || !sym.record(ty) || sym.island_fields(ty) != 0 || unflagged(ty) ||
+       leaves(ty, 0) <= 0 || leases.region() == 0:
+        return false
+    let tree = leases.value()
+    let words = sym.returned(ty)
+    ir.emit(ir.COPY, sym.reserve(words * 8), words)
+    let base = sym.reserve(8)
+    ir.emit(ir.SAVE, base, 0)
+    copy_windows(base, ty, 0, t, false, shares_parts(ty))
+    ir.emit(ir.LOCAL, base, 0)
+    leases.set(tree)
+    return true
+
+// The columns of a sum carry the case. Such a value counts as a whole.
+func copy_windows(base: Int, ty: Int, offset: Int, t: Int, summed: Bool,
+    owned: Bool) -> Int
+uses io:
+    let tree = leases.value()
+    if sym.flat_slice(ty):
+        if leases.region() == 0:
+            return offset
+        ir.emit(ir.LOCAL, base, 0)
+        ir.emit(ir.FIELD, offset, 0)
+        let empty = ir.emit(ir.FALSE, 0, 0)
+        ir.emit(ir.LOCAL, base, 0)
+        ir.emit(ir.LOCAL, base, 0)
+        ir.emit(ir.FIELD, offset, 0)
+        ir.emit(ir.SLICE_COPY, sym.stride(ty), 0)
+        if owned:
+            // The record already has a share of the slice that the copy replaces.
+            leave_fields(base, ty, offset, false)
+        ir.emit(ir.SETFIELD, offset, 0)
+        return ir.patch(empty, ir.pc())
+    if !sym.record(ty) || sym.fixed(ty):
+        return offset
+    let whole = summed || variants.tagged(ty)
+    for i in 0..<sym.size(ty - 32):
+        if !whole:
+            leases.project(tree, i, t)
+        copy_windows(base, sym.argtype(ty - 32, i), offset + sym.offset(ty - 32, i), t, whole,
+            owned)
+        leases.set(tree)
+    return offset

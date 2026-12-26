@@ -2,19 +2,18 @@
 // imports, so archive indexes never publish an undefined or private symbol.
 module link.reloc
 
-import frontend.attributes as attrs
-import frontend.catalog as catalog
-import frontend.lexer as lex
+import check.attributes as attrs
+import check.catalog as catalog
+import check.lexer as lex
 import lib.core.wire as wire
 import link.fixups as links
-import link.image as bin
-import runtime.column as column
-import runtime.host as host
-import sema.symbols as sym
-import frontend.constants as constants
-import ir.code as ir
-import runtime.output as output
-import sema.signature as sig
+import base.output as bin
+import base.column as column
+import base.host as host
+import check.symbols as sym
+import check.constants as constants
+import check.code as ir
+import check.signature as sig
 
 pub const START: Int = 512
 var ids: [4096]Int
@@ -274,7 +273,7 @@ var place_retained: Int
 
 func place_separate(id: Int) -> Bool:
     return attrs.alignment(id) != 0 || attrs.used(id) ||
-        output.compare(attrs.section(id), wire.text_view(".text")) != 0
+        bin.compare(attrs.section(id), wire.text_view(".text")) != 0
 
 // Assign writable symbols and decide whether any function leaves .text.
 pub func place_prepare() -> Int

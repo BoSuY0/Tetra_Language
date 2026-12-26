@@ -1,0 +1,161 @@
+// LSP file analysis uses the same typed diagnostics as the open-document
+// worker. Keep declarations in the parent so semantic errors do not hide them.
+module commands.lsp_report
+
+import build.graph as graph
+import commands.outline as outline
+import base.printer as output
+import commands.signatures as sig
+import base.spelling as str
+import base.structured as doc
+import check.lexer as lex
+import base.output as bin
+import base.json_writer as json
+import base.analysis as analysis
+import base.diagnostic as diagnostic
+
+func family(row: Int) -> Int
+uses io:
+    let tag = outline.field(row, 0)
+    let owner = outline.field(row, 7)
+    if tag == graph.EXTENSION:
+        return 0
+    if owner == 0:
+        return tag
+    if outline.field(owner, 0) == graph.EXTENSION:
+        return graph.EXTENSION
+    return 0
+
+func kind(tag: Int, key: Int) -> String:
+    if tag == graph.STRUCT:
+        return "struct"
+    if tag == outline.STATE:
+        return "state"
+    if tag == outline.VIEW:
+        return "view"
+    if tag == graph.ENUM:
+        return "enum"
+    if tag == graph.PROTOCOL:
+        return "protocol"
+    if tag == graph.GLOBAL:
+        if lex.eq(key, "const"):
+            return "const"
+        if lex.eq(key, "var") || lex.eq(key, "static"):
+            return "var"
+        return "val"
+    if tag == graph.IMPL:
+        return "impl"
+    if tag == graph.FUNCTION:
+        return "function"
+    if tag == graph.EXTENSION:
+        return "extension-method"
+    return "test"
+
+func label(row: Int, tag: Int) -> Int
+uses io:
+    let first = outline.field(row, 1)
+    if tag == graph.TEST:
+        return str.token(first)
+    let at = bin.pos()
+    if tag == graph.IMPL:
+        sig.type_text(first, outline.field(row, 6))
+    else:
+        if tag == graph.EXTENSION:
+            let owner = outline.field(outline.field(row, 7), 1)
+            str.emit(str.path(owner, outline.path_end(owner)))
+            bin.byte0(46)
+        str.emit(str.path(first, outline.path_end(first)))
+    return str.capture(at)
+
+func entry(row: Int, tag: Int, hover: Bool) -> Int
+uses io:
+    let name = label(row, tag)
+    let key = outline.field(row, 4)
+    let pos = outline.field(row, 2)
+    json.item()
+    json.object()
+    doc.property("name", name)
+    if !hover:
+        json.field("kind", kind(tag, key))
+    json.number("line", lex.line(pos))
+    json.number("column", lex.col(pos))
+    if tag == graph.TEST || !hover && (tag == graph.STRUCT || tag == graph.ENUM):
+        return json.close()
+    if hover:
+        json.key("contents")
+    else:
+        json.key("detail")
+    let at = bin.pos()
+    if tag == graph.FUNCTION || tag == graph.EXTENSION:
+        sig.function(row)
+    else if tag == graph.GLOBAL:
+        sig.global(row)
+    else:
+        bin.raw(kind(tag, key))
+        bin.byte0(32)
+        str.emit(name)
+    json.quote(at)
+    return json.close()
+
+func group(tag: Int, hover: Bool) -> Int
+uses io:
+    var row: Int = 1
+    while row <= outline.count():
+        if family(row) == tag:
+            entry(row, tag, hover)
+        row += 1
+    return 0
+
+// LSP lists declarations by family, preserving source order within a family.
+func declarations(ok: Bool, hover: Bool) -> Int
+uses io:
+    json.array()
+    if ok:
+        if hover:
+            group(graph.FUNCTION, true)
+            group(graph.EXTENSION, true)
+        group(graph.STRUCT, hover)
+        group(outline.STATE, hover)
+        group(outline.VIEW, hover)
+        group(graph.ENUM, hover)
+        group(graph.PROTOCOL, hover)
+        group(graph.GLOBAL, hover)
+        group(graph.IMPL, hover)
+        if !hover:
+            group(graph.FUNCTION, false)
+            group(graph.EXTENSION, false)
+            group(graph.TEST, false)
+    return json.close()
+
+pub func write(file: Int, format: Int, escaped_message: Int) -> Int
+uses io:
+    let parsed = outline.scan() == 0
+    bin.rewind(0)
+    json.reset()
+    json.canonical()
+    json.compact(false)
+    json.object()
+    doc.property("uri", file)
+    json.key("diagnostics")
+    json.array()
+    if escaped_message != 0:
+        json.item()
+        json.object()
+        json.field("code", diagnostic.code(analysis.code()))
+        json.key("message")
+        bin.byte0(34)
+        str.emit(escaped_message)
+        bin.byte0(34)
+        doc.property("file", file)
+        json.number("line", analysis.row())
+        json.number("column", analysis.column())
+        json.field("severity", "error")
+        json.close()
+    json.close()
+    let declarations_ok = parsed && analysis.code() != 1
+    json.key("symbols")
+    declarations(declarations_ok, false)
+    json.key("hovers")
+    declarations(declarations_ok, true)
+    json.close()
+    return output.send(format)

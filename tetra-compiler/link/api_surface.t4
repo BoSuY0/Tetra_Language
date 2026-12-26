@@ -2,17 +2,17 @@
 // paths used for lifetime analysis, but never contain executable method bodies.
 module link.api_surface
 
-import frontend.lexer as lex
-import ir.provenance as flows
+import check.lexer as lex
+import check.provenance as flows
 import lib.core.wire as wire
-import link.image as bin
+import base.output as bin
 import link.interface_paths as paths
 import link.interface_rules as rules
-import sema.effects as grants
-import sema.methods as methods
-import sema.signature as sig
-import sema.symbols as sym
-import sema.variants as cases
+import check.effects as grants
+import check.methods as methods
+import check.signature as sig
+import check.symbols as sym
+import check.variants as cases
 
 pub func has(id: Int, word: borrow String) -> Bool:
     var t = sig.result(id) + 1

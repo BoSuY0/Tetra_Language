@@ -1,0 +1,339 @@
+// The parts of a value that have a destructor. A value ends its own
+// destructor first and then these parts, in the order of their declaration.
+// Each part of a binding has a flag in the frame. A move clears the flag.
+module check.members
+
+// The number of flags for a value of this type. The cases of a sum share
+// theirs. An open type counts its parts, although it has a destructor itself.
+pub func parts(ty: Int, open: Bool) -> Int
+uses io:
+    if !gen.destroys(ty):
+        return 0
+    if !open && gen.destructor(ty) != 0:
+        return 1
+    let id = ty - 32
+    var count = 0
+    if variants.tagged(ty):
+        for tag in 0..<variants.count(id):
+            let size = parts_before(ty, tag, variants.size(id, tag) + 1)
+            if size > count:
+                count = size
+        return count
+    for i in 0..<sym.size(id):
+        count += parts(sym.argtype(id, i), false)
+    return count
+
+// The same for the payloads of one case in front of this one.
+pub func parts_before(ty: Int, tag: Int, stop: Int) -> Int
+uses io:
+    var count = 0
+    for i in 1..<stop:
+        count += parts(sym.argtype(ty - 32, variants.column(ty - 32, tag, i)), false)
+    return count
+
+// The flags in front of the part of a record at this offset.
+pub func part_index(ty: Int, offset: Int) -> Int
+uses io:
+    if !gen.destroys(ty) || variants.tagged(ty):
+        return 0
+    var count = 0
+    for i in 0..<sym.size(ty - 32):
+        let part = sym.argtype(ty - 32, i)
+        let at = sym.offset(ty - 32, i)
+        var words = 1
+        if sym.record(part):
+            words = sym.returned(part)
+        if at + words > offset:
+            if at < offset && sym.record(part) && gen.destructor(part) == 0:
+                return count + part_index(part, offset - at)
+            return count
+        count += parts(part, false)
+    return count
+
+// Whether the destructor of this part has ended its storage.
+func ended(ty: Int, depth: Int) -> Bool
+uses io:
+    return depth > 0 && gen.destructor(ty) != 0
+
+func load_part(base: Int, offset: Int, ty: Int, whole: Bool) -> Int
+uses io:
+    ir.emit(ir.LOCAL, base, ir.PART_END)
+    if !whole:
+        ir.emit(ir.FIELD, offset, sym.returned(ty))
+    return base
+
+// Run the destructors in the value at this place, except for the words of one
+// field. Without flags every part is alive.
+pub func destroy(base: Int, ty: Int, flags: Int, open: Bool, t: Int) -> Int
+uses io:
+    return destroy_part(base, 0, ty, flags, open, true, t)
+
+func destroy_part(base: Int, offset: Int, ty: Int, flags: Int, open: Bool, whole: Bool,
+    t: Int) -> Int
+uses io:
+    let kept = !whole && offset >= kept_from && offset < kept_to
+    if kept || !gen.destroys(ty):
+        return 0
+    let method = gen.destructor(ty)
+    if !open && method != 0:
+        var skip = 0
+        if flags != 0:
+            load_flag(flags)
+            skip = ir.emit(ir.FALSE, 0, 0)
+        sym.require(t, sym.effect(method))
+        sym.call_budget(method, t)
+        load_part(base, offset, ty, whole)
+        ir.emit(ir.CALL, method, 1)
+        ir.emit(ir.POP, 0, 0)
+        if skip != 0:
+            ir.patch(skip, ir.pc())
+        return 1
+    let id = ty - 32
+    var count = 0
+    if !variants.tagged(ty):
+        for i in 0..<sym.size(id):
+            let part = sym.argtype(id, i)
+            destroy_part(base, offset + sym.offset(id, i), part, part_flag(flags, count),
+                false, false, t)
+            count += parts(part, false)
+        return count
+    for tag in 0..<variants.count(id):
+        let size = variants.size(id, tag)
+        if parts_before(ty, tag, size + 1) == 0:
+            continue
+        load_part(base, offset, ty, whole)
+        ir.emit(ir.TAG, tag, 0)
+        let other = ir.emit(ir.FALSE, 0, 0)
+        for i in 1..<size + 1:
+            let column = variants.column(id, tag, i)
+            destroy_part(base, offset + sym.offset(id, column), sym.argtype(id, column),
+                part_flag(flags, parts_before(ty, tag, i)), false, false, t)
+        ir.patch(other, ir.pc())
+    return count
+
+func part_flag(flags: Int, index: Int) -> Int:
+    if flags == 0:
+        return 0
+    return flags + index * 8
+
+// A flag of a global has a positive place in the program data.
+func load_flag(flag: Int) -> Int
+uses io:
+    if flag > 0:
+        return ir.emit(ir.GLOBAL, flag - 8, 0)
+    return ir.emit(ir.LOCAL, flag, 0)
+
+// Whether the empty data of a new global counts as a value with parts.
+func blank(ty: Int) -> Bool
+uses io:
+    if !gen.destroys(ty):
+        return true
+    if gen.destructor(ty) != 0:
+        return false
+    if variants.tagged(ty):
+        for i in 1..<variants.size(ty - 32, 0) + 1:
+            if !blank(sym.argtype(ty - 32, variants.column(ty - 32, 0, i))):
+                return false
+        return true
+    for i in 0..<sym.size(ty - 32):
+        if !blank(sym.argtype(ty - 32, i)):
+            return false
+    return true
+
+// The value on the stack replaces the part of a binding at this offset. The old
+// part ends, unless it has left before.
+pub func replace_destructors(id: Int, ty: Int, offset: Int, t: Int) -> Int
+uses io:
+    if !gen.destroys(ty):
+        return 0
+    let whole = sym.typ(id)
+    let index = part_index(whole, offset)
+    let count = parts(ty, false)
+    if sym.kind(id) == 2 && id <= 65536:
+        var stored = 0
+        if !blank(whole) && (gen.destructor(whole) == 0 || ty == whole):
+            stored = sym.stored_flags(id, parts(whole, false)) + index * 8
+        let slot = sym.reserve(8)
+        ir.emit(ir.ARRAY, sym.value(id) + offset * 8, ir.PART_END)
+        ir.emit(ir.SAVE, slot, 0)
+        destroy(slot, ty, stored, false, t)
+        for i in 0..<count:
+            if stored != 0:
+                ir.emit(ir.IMM, 1, 2)
+                ir.emit(ir.STORE, stored - 8 + i * 8, 0)
+        return count
+    let flags = part_flag(places.part_flag(id), index)
+    destroy_part(sym.value(id), offset, ty, flags, false, ty == whole, t)
+    if flags != 0:
+        cleanup.arm_parts(flags, count, 1)
+    return count
+
+pub func destroy_field(id: Int, ty: Int, offset: Int, flags: Int, t: Int) -> Int
+uses io:
+    return destroy_part(sym.value(id), offset, ty, flags, false, ty == sym.typ(id), t)
+
+var kept_from: Int
+var kept_to: Int
+
+// The expression goes on with one field of this unnamed value.
+pub func destroy_rest(base: Int, ty: Int, from: Int, stop: Int, t: Int) -> Int
+uses io:
+    kept_from = from
+    kept_to = stop
+    destroy(base, ty, 0, false, t)
+    kept_to = kept_from
+    return base
+
+// Give this binding a flag for each part, and end the parts with its block.
+pub func hold_destructors(id: Int, open: Bool) -> Int
+uses io:
+    let ty = sym.typ(id)
+    let count = parts(ty, open)
+    if count == 0:
+        return 0
+    if count > 4000:
+        return lex.error(sym.token(id), "too many parts with a destructor")
+    let flags = sym.reserve(count * 8)
+    places.own_parts(id, flags, count)
+    places.owner(id)
+    cleanup.arm_parts(flags, count, 1)
+    let first = ir.pc()
+    destroy(sym.value(id), ty, flags, open, sym.token(id))
+    return cleanup.capture(first)
+
+// Whether this operation makes a value without another owner. A read of a
+// place does not. Other code can hand out values in ways of its own.
+pub func made(i: Int) -> Bool:
+    if i < 0:
+        return false
+    if settled(i, 0) || ir.aux(i) == ir.COPIED_MAIL:
+        return true
+    let op = ir.op(i)
+    if op == ir.COPY:
+        return made(i - 1)
+    return op != ir.LOCAL && op != ir.FIELD && op != ir.DEREF && op != ir.INDEX &&
+        op != ir.ARRAY && op != ir.GLOBAL && op != ir.CALL && op != ir.DYNAMIC &&
+        op != ir.RECORD
+
+// Does a value of this type own the Strings in its own fields?
+pub func keeps_text(ty: Int) -> Bool
+uses io:
+    return supported() && sym.record(ty) && !variants.tagged(ty) && !sym.overlay(ty - 32) &&
+        gen.destructor(ty) != 0
+
+// A value with a destructor owns the Strings in its own fields. The String on
+// the stack goes to such a field. Take a copy if it can have another owner.
+pub func own_text(t: Int) -> Int
+uses io:
+    let last = ir.pc() - 1
+    if !supported() || last < 0 || ir.op(last) == ir.TEXT || sure_at == ir.pc():
+        return t
+    if temporary(3) || produced(last):
+        require_text(0)
+    else:
+        duplicate(3)
+    return views.extract(3)
+
+// The String on the stack has no owner but the next one.
+var sure_at: Int
+
+pub func sure() -> Int:
+    sure_at = ir.pc()
+    return sure_at
+
+// The destructor takes this String out of its value and leaves an empty field.
+pub func take_text(id: Int, offset: Int) -> Int
+uses io:
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    ir.emit(ir.LOCAL, sym.value(id), ir.HANDOFF)
+    ir.emit(ir.IMM, 0, 0)
+    ir.emit(ir.SETFIELD, offset, 0)
+    ir.emit(ir.LOCAL, slot, 0)
+    views.extract(3)
+    return sure()
+
+// Release the storage that a destructor has left in its value.
+pub func end_texts(id: Int) -> Int
+uses io:
+    let ty = sym.argtype(id, 0)
+    let first = ir.pc()
+    if ends_parts(ty):
+        fields(sym.value(65537), ty, 0, ir.RETIRE_PART, 0)
+        if ir.pc() == first:
+            return 0
+        return cleanup.capture(first)
+    if !keeps_text(ty):
+        return 0
+    for i in 0..<sym.size(ty - 32):
+        if sym.argtype(ty - 32, i) == 3:
+            release_text(sym.value(65537), sym.offset(ty - 32, i))
+    if ir.pc() == first:
+        return 0
+    return cleanup.capture(first)
+
+pub func release_text(base: Int, offset: Int) -> Int
+uses io:
+    needed = true
+    ir.emit(ir.LOCAL, base, 0)
+    ir.emit(ir.FIELD, offset, 1)
+    ir.emit(ir.COLLECTION, ir.RETIRE_TEXT, 1)
+    return ir.emit(ir.POP, 0, 0)
+
+// The String on the stack replaces one that the value with a destructor owns.
+pub func replace_text(id: Int, offset: Int) -> Int
+uses io:
+    if !supported():
+        return 0
+    if id > 65536:
+        return release_text(sym.value(id), offset)
+    let base = sym.reserve(8)
+    ir.emit(ir.ARRAY, sym.value(id), 0)
+    ir.emit(ir.SAVE, base, 0)
+    return release_text(base, offset)
+
+// Whether this binding took one field out of the value of its destructor. The
+// constructor and every assignment gave the storage of that field away.
+func taken_field(id: Int) -> Bool
+uses io:
+    let here = sym.current()
+    let t = sym.token(id)
+    return sym.size(here) == 1 && !ends_parts(sym.argtype(here, 0)) &&
+        gen.destructor(sym.argtype(here, 0)) == here &&
+        lex.eq(t - 1, "let") && lex.eq(t + 1, "=") && lex.same(t + 2, sym.argname(here, 0)) &&
+        lex.eq(t + 3, ".") && lex.kind(t + 4) == 1 && lex.line(t + 5) != lex.line(t)
+
+// Whether all storage of this record is in slices of plain values.
+func buffers(ty: Int, depth: Int) -> Bool
+uses io:
+    if sym.flat_slice(ty):
+        return true
+    if !sym.record(ty):
+        return views.detached(ty)
+    if depth > 16 || sym.fixed(ty) || sym.overlay(ty - 32) || variants.tagged(ty) ||
+       gen.destructor(ty) != 0:
+        return false
+    for i in 0..<sym.size(ty - 32):
+        if !buffers(sym.argtype(ty - 32, i), depth + 1):
+            return false
+    return true
+
+func end_buffers(base: Int, ty: Int, offset: Int) -> Int
+uses io:
+    if sym.slice(ty):
+        let slot = sym.reserve(8)
+        ir.emit(ir.LOCAL, base, 0)
+        ir.emit(ir.FIELD, offset, 0)
+        ir.emit(ir.SAVE, slot, 0)
+        ir.emit(ir.LOCAL, slot, 0)
+        let empty = ir.emit(ir.FALSE, 0, 0)
+        ir.emit(ir.LOCAL, slot, 0)
+        ir.emit(ir.LOCAL, slot, 0)
+        ir.emit(ir.LENGTH, 0, 0)
+        ir.emit(ir.COLLECTION, ir.slot_detail(7, sym.stride(ty)), 2)
+        ir.emit(ir.POP, 0, 0)
+        ir.patch(empty, ir.pc())
+    else if sym.record(ty):
+        for i in 0..<sym.size(ty - 32):
+            end_buffers(base, sym.argtype(ty - 32, i), offset + sym.offset(ty - 32, i))
+    return offset

@@ -1,0 +1,86 @@
+// Build controls are kept separate from the input source configuration.
+// A nonzero value is the offset of a flag or its argument in the command line.
+module base.reports
+
+pub const EXPLAIN: Int = 1
+pub const PLIR: Int = 2
+pub const PROOF: Int = 3
+pub const ALLOCATION: Int = 4
+pub const BOUNDS: Int = 5
+pub const MEMORY: Int = 6
+pub const RAM: Int = 7
+pub const DENY_HEAP: Int = 8
+pub const DENY_COPY: Int = 9
+pub const DENY_UNKNOWN: Int = 10
+pub const TELEMETRY: Int = 11
+pub const CONTRACT: Int = 12
+pub const BUDGET: Int = 13
+pub const DIRECTORY: Int = 14
+
+var options: [15]Int
+var active: Bool
+var analysis: Bool
+
+pub func flag(id: Int) -> String:
+    if id == EXPLAIN:
+        return "--explain"
+    if id == PLIR:
+        return "--emit-plir"
+    if id == PROOF:
+        return "--emit-proof"
+    if id == ALLOCATION:
+        return "--emit-alloc-report"
+    if id == BOUNDS:
+        return "--emit-bounds-report"
+    if id == MEMORY:
+        return "--emit-memory-report"
+    if id == RAM:
+        return "--emit-ram-contract-report"
+    if id == DENY_HEAP:
+        return "--fail-if-heap"
+    if id == DENY_COPY:
+        return "--fail-if-copy"
+    if id == DENY_UNKNOWN:
+        return "--fail-if-unbounded"
+    if id == TELEMETRY:
+        return "--emit-runtime-heap-telemetry"
+    if id == CONTRACT:
+        return "--ram-contract"
+    if id == BUDGET:
+        return "--memory-budget"
+    return "--runtime-heap-telemetry-dir"
+
+// These options refuse a program. The others only describe it.
+pub func demand(id: Int) -> Bool:
+    return id >= DENY_HEAP && id <= DENY_UNKNOWN || id == CONTRACT || id == BUDGET
+
+pub func set(id: Int, position: Int) -> Int:
+    if options[id] != 0:
+        return -1
+    active = true
+    if id != TELEMETRY && id != DIRECTORY:
+        analysis = true
+    options[id] = position
+    return position
+
+pub func value(id: Int) -> Int:
+    return options[id]
+
+pub func enabled(id: Int) -> Bool:
+    if options[EXPLAIN] != 0 && id <= RAM && id != MEMORY:
+        return true
+    return options[id] != 0
+
+pub func requested() -> Bool:
+    return active
+
+pub func analyzing() -> Bool:
+    return analysis
+
+pub func emitting() -> Bool:
+    var i = EXPLAIN
+    while i <= RAM:
+        if enabled(i):
+            return true
+        i += 1
+    return false

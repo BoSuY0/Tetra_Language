@@ -4,15 +4,15 @@ module codegen.scan
 
 import codegen.x64_fast as fast
 import codegen.x86_test as compare
-import frontend.lexer as lex
-import ir.code as ir
+import check.lexer as lex
+import check.code as ir
 import link.fixups as links
-import link.image as bin
+import base.output as bin
 import opt.linear as linear
 import opt.range_facts as facts
 import opt.scalar_leaf as leaf
-import opt.stack as stack
-import runtime.host as host
+import check.stack as stack
+import base.host as host
 
 func local(i: Int, slot: Int) -> Bool:
     return ir.op(i) == ir.LOCAL && ir.arg(i) == slot

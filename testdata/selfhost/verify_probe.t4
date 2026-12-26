@@ -2,14 +2,14 @@
 // selects a result, or an effect that the core must see.
 module verify_probe
 
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as s
+import base.lines as lines
+import base.paths as paths
+import base.spelling as s
 import lib.core.wire as w
 import lib.sys.linux as linux
-import runtime.files as files
-import runtime.host as host
-import runtime.stream as stream
+import base.files as files
+import base.host as host
+import base.stream as stream
 
 func pause(ms: Int) -> Int
 uses io:

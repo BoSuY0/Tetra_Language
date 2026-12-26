@@ -1,0 +1,500 @@
+// A .t4i supplies types and a content hash, never implementations.
+// The caller must name an object explicitly. Never read adjacent executable files.
+module check.interfaces
+
+import base.document as doc
+import check.lexer as lex
+import lib.core.base64 as base64
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import base.output as bin
+import link.interface_claims as claims
+import link.releases as releases
+import base.digest as sha
+import base.host as host
+import base.limits.{ MODULES }
+import check.callback_contract as callable
+import check.effects as grants
+import check.imported_paths as paths
+import check.methods as methods
+import check.sema_physical as physical
+import check.signature as sig
+import check.symbols as sym
+
+var starts: [MODULES]Int
+var lengths: [MODULES]Int
+var hashes: [MODULES]Int
+var ends: [MODULES]Int
+var first: [MODULES]Int
+var last: [MODULES]Int
+var digest_at: [65536]Int
+var targets: [65536]Int
+var claimed: [MODULES]u8
+var count: Int
+var memory_domain: Bool
+var pending: [256]Int
+var missing: Int
+var visited: [65536]u8
+
+pub func memory() -> Bool:
+    return memory_domain
+
+pub func imported(unit: Int) -> Bool:
+    return unit > 0 && unit < MODULES && hashes[unit] != 0
+
+// Owned error payloads use the caller's release root. A matching
+// descriptor in an interface alone cannot create one in this world.
+func require_root(ty: Int) -> Int
+uses io:
+    var i = 0
+    while i < missing:
+        if pending[i] == ty:
+            return i
+        i += 1
+    if missing >= 256:
+        return host.fail("too many T4I owned error types")
+    pending[missing] = ty
+    missing += 1
+    return missing
+
+pub func local_root(ty: Int) -> Int:
+    if missing == 0:
+        return 0
+    if sym.record(ty) && !sym.fixed(ty):
+        let record = ty - 32
+        if visited[record] != 0:
+            return missing
+        visited[record] = 1u8
+        var field = 0
+        while field < sym.size(record) && missing > 0:
+            local_root(sym.argtype(record, field))
+            field += 1
+    else if sym.slice(ty):
+        var i = 0
+        while i < missing:
+            if pending[i] == ty:
+                missing -= 1
+                pending[i] = pending[missing]
+                break
+            i += 1
+    return missing
+
+pub func verify_roots() -> Int
+uses io:
+    var id = 1
+    while missing != 0 && id <= sym.count():
+        if sym.kind(id) == 3 && sym.owner(id) > 0 && !imported(sym.owner(id)):
+            if !sym.borrowed_result(id):
+                local_root(sig.value(id))
+            local_root(sig.raised(id))
+            var i = 0
+            while i < sym.size(id):
+                if sym.mode(id, i) == 3 || sym.record(sym.argtype(id, i)):
+                    local_root(sym.argtype(id, i))
+                i += 1
+        id += 1
+    if missing != 0:
+        return host.fail("T4I owned throw is missing an authenticated local release descriptor")
+    return 0
+
+func matches(at: Int, limit: Int, text: borrow String) -> Bool:
+    if at < 0 || at > limit - text.len:
+        return false
+    var i: Int = 0
+    while i < text.len:
+        if host.byte_at(at + i) != text[i] as Int:
+            return false
+        i += 1
+    return true
+
+pub func source(unit: Int, at: Int, end: Int) -> Int
+uses io:
+    let prefix = "// t4i-hash: sha256:"
+    if !matches(at, end, prefix):
+        if host.reading_interface():
+            return host.fail("missing T4I identity")
+        return 0
+    if unit == 1 || host.object() || !host.check_only() && !host.native_scalars():
+        return host.fail("T4I requires an imported module on a hosted x86 target")
+    host.omit_link(host.external_files() != 0)
+    hashes[unit] = fingerprint(at, end)
+    ends[unit] = end
+    count += 1
+    return unit
+
+pub func fingerprint(at: Int, end: Int) -> Int
+uses io:
+    let prefix = "// t4i-hash: sha256:"
+    if !matches(at, end, prefix):
+        return host.fail("missing T4I identity")
+    let field = at + prefix.len
+    if field + 65 >= end || host.byte_at(field + 64) != 10:
+        return host.fail("invalid T4I identity")
+    let body = field + 65
+    let hash = sha.hex(host.view(body, end - body))
+    if doc.compare(host.view(field, 64), hash) != 0:
+        return host.fail("T4I content hash mismatch")
+    return field
+
+pub func name(unit: Int, begin: Int, end: Int) -> Int:
+    starts[unit] = begin
+    lengths[unit] = end - begin
+    return unit
+
+func module_name(unit: Int) -> wire.View:
+    return host.view(starts[unit], lengths[unit])
+
+func identifier(t: Int) -> wire.View:
+    return host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+
+func unpack(unit: Int, output: *mut u8, bound: Int) -> Int
+uses io:
+    let begin = "// tetra-interface-contracts-v6-begin\n"
+    let finish = "// tetra-interface-contracts-v6-end\n"
+    let end = ends[unit]
+    let stop = end - finish.len
+    var p = hashes[unit] + 65
+    while p < stop && !matches(p, stop, begin):
+        p += 1
+    if p == stop || !matches(stop, end, finish):
+        return host.fail("expected T4I v6 contract block")
+    p += begin.len
+    let scratch = bin.pos()
+    if stop - p > 16777212 - scratch:
+        return host.fail("T4I contract too large")
+    var n: Int = 0
+    while p < stop:
+        if !matches(p, stop, "// "):
+            return host.fail("invalid T4I contract line")
+        p += 3
+        while p < stop && host.byte_at(p) != 10:
+            var c = host.byte_at(p)
+            if c == 45:
+                c = 43
+            else if c == 95:
+                c = 47
+            else if c == 61 || c == 43 || c == 47:
+                return host.fail("expected unpadded base64url in T4I")
+            bin.byte0(c)
+            p += 1
+            n += 1
+        p += 1
+    while n % 4 != 0:
+        bin.byte0(61)
+        n += 1
+    let bytes = bin.tail(scratch)
+    let decoded = base64.decode(bytes.data, n, output, bound)
+    bin.rewind(scratch)
+    return decoded
+
+func find(unit: Int, key: wire.View) -> Int:
+    let start = bin.pos()
+    bin.append(module_name(unit))
+    bin.byte0(46)
+    if !claims.prefix(key, bin.tail(start)):
+        bin.rewind(start)
+        return 0
+    let prefix = bin.pos()
+    var id = first[unit]
+    while id <= last[unit]:
+        if sym.kind(id) == 3 || sym.kind(id) == 7:
+            let receiver = methods.receiver(id)
+            if sym.record(receiver):
+                sig.token(sym.token(receiver - 32))
+                bin.byte0(46)
+            sig.token(sym.token(id))
+            if receiver >= 0 && doc.compare(bin.tail(start), key) == 0:
+                bin.rewind(start)
+                return id
+            bin.rewind(prefix)
+        id += 1
+    // A public callback can name a synthetic function without making
+    // that function a callable declaration in the consumer.
+    bin.raw("__closure_")
+    let synthetic = host.check_only() && claims.prefix(key, bin.tail(start))
+    var at = bin.pos() - start
+    bin.rewind(start)
+    if synthetic:
+        var part = 0
+        while part < 3:
+            let begin = at
+            while at < key.len && wire.view_byte(key, at) >= 48 && wire.view_byte(key, at) <= 57:
+                at += 1
+            if at == begin:
+                return 0
+            part += 1
+            if part < 3:
+                if at >= key.len || wire.view_byte(key, at) != 95:
+                    return 0
+                at += 1
+        if at == key.len || at + 2 < key.len && wire.view_byte(key, at) == 95 &&
+           wire.view_byte(key, at + 1) == 95:
+            return -1
+    return 0
+
+func type_only(id: Int) -> Bool:
+    let kind = sym.kind(id)
+    if kind == 6 || kind == 14:
+        return true
+    if !host.check_only():
+        return false
+    if kind == 7 && methods.receiver(id) < 0:
+        return true
+    return kind == 9 || kind == sym.ENUM_TEMPLATE || kind == 11 || kind == 12 ||
+           kind == 13 || kind == 15 || kind == sym.OUTCOME
+
+func typed(tree: borrow doc.Document, index: Int, id: Int, position: Int) -> Bool
+uses io:
+    var ty = sig.value(id)
+    var t = sig.result(id)
+    var mode: Int = 0
+    if position >= 0:
+        ty = sym.argtype(id, position)
+        t = sig.argument(id, position)
+        mode = sym.mode(id, position)
+    else if sym.borrowed_result(id):
+        mode = 1
+    if !doc.matches(tree, doc.field(tree, index, "ownership"), sig.qualifier(mode)):
+        return false
+    let expected = doc.string(tree, doc.field(tree, index, "type"))
+    let start = bin.pos()
+    sig.spelling(ty, t, module_name(sym.owner(id)))
+    let valid = doc.compare(bin.tail(start), expected) == 0
+    bin.rewind(start)
+    if sym.callable(ty):
+        let descriptor = doc.field(tree, index, "callable")
+        let unit = module_name(sym.owner(id))
+        if descriptor < 0:
+            return false
+        if position >= 0:
+            callable.argument(ty, unit)
+            if doc.compare(bin.tail(start), doc.bytes(tree, descriptor)) != 0:
+                return false
+        else:
+            callable.signature(ty - 65568, unit)
+            bin.byte0(44)
+            if !claims.prefix(doc.bytes(tree, descriptor), bin.tail(start)):
+                return false
+        bin.rewind(start)
+    let clause = doc.field(tree, index, "where")
+    let present = sig.bounds(id, position, false)
+    if present != (clause >= 0) || present && doc.compare(doc.bytes(tree, clause),
+       bin.tail(start)) != 0:
+        host.fail("T4I where contract mismatch")
+    bin.rewind(start)
+    return valid
+
+func function(unit: Int, tree: borrow doc.Document, index: Int) -> Int
+uses io:
+    let key = doc.string(tree, doc.field(tree, index, "name"))
+    let id = find(unit, key)
+    if id == 0 || id > 0 && digest_at[id] != 0:
+        return host.fail("unknown or duplicate T4I contract")
+    let claim = doc.field(tree, index, "contract")
+    let digest = doc.string(tree, doc.field(tree, index, "digest"))
+    let nested = doc.string(tree, doc.field(tree, claim, "digest"))
+    let symbol = doc.string(tree, doc.field(tree, claim, "name"))
+    if digest.len != 71 || doc.compare(digest, nested) != 0 || doc.compare(key, symbol) != 0:
+        return host.fail("invalid T4I function contract")
+    let hash = host.generated(digest)
+    if !matches(hash, hash + 71, "sha256:"):
+        return host.fail("invalid T4I digest scheme")
+    var digit: Int = 7
+    while digit < 71:
+        if lex.digit(host.byte_at(hash + digit)) < 0:
+            return host.fail("invalid T4I digest")
+        digit += 1
+    claims.authenticate(tree, index, hash + 7)
+    if id < 0:
+        return 0
+    let result = doc.field(tree, claim, "result")
+    let params = doc.field(tree, claim, "params")
+    let args = doc.token(tree, params)
+    if !typed(tree, result, id, -1) || args.kind != json.ARRAY:
+        return host.fail("invalid T4I result or parameter list")
+    let value = sig.value(id)
+    let owned = !sym.borrowed_result(id) && releases.tracked(value)
+    releases.check(tree, result, value, sig.result(id), owned)
+    if !doc.matches(tree, doc.field(tree, claim, "schema"), "tetra.semantic.function-contract.v4"):
+        return host.fail("unsupported T4I function contract")
+    let generic = doc.token(tree, doc.field(tree, claim, "generic")).kind
+    if generic != json.TRUE && generic != json.FALSE ||
+       (sym.kind(id) == 7) != (generic == json.TRUE) ||
+       doc.integer(tree, claim, "generic_arity") != sym.method_arity(id):
+        return host.fail("T4I generic signature mismatch")
+    let failure = doc.field(tree, claim, "throws")
+    let raised = sig.raised(id)
+    if raised == 0:
+        if doc.token(tree, failure).kind != json.NULL:
+            return host.fail("unexpected T4I throws contract")
+    else:
+        let pos = bin.pos()
+        sig.spelling(raised, sig.error_at(id), module_name(unit))
+        let declared = doc.string(tree, doc.field(tree, failure, "type"))
+        if doc.compare(declared, bin.tail(pos)) != 0:
+            return host.fail("T4I throws contract mismatch")
+        bin.rewind(pos)
+        releases.check(tree, failure, raised, sig.error_at(id), releases.tracked(raised))
+        if sym.slice(raised):
+            require_root(raised)
+    let domain = doc.token(tree, doc.field(tree, index, "requires_mem_domain")).kind
+    if (domain == json.TRUE) != (sym.effect(id) & 8 != 0):
+        return host.fail("T4I memory domain mismatch")
+    let async_kind = doc.token(tree, doc.field(tree, claim, "async")).kind
+    if async_kind != json.TRUE && async_kind != json.FALSE ||
+       sym.asynchronous(id) != (async_kind == json.TRUE):
+        return host.fail("T4I async mismatch")
+    let at = bin.pos()
+    grants.emit(sym.effect(id), true)
+    let effects = doc.bytes(tree, doc.field(tree, claim, "effects"))
+    if doc.compare(effects, bin.tail(at)) != 0:
+        return host.fail("T4I effect mismatch")
+    bin.rewind(at)
+    var i = params + 1
+    var n: Int = 0
+    while i < args.next:
+        let label = doc.string(tree, doc.field(tree, i, "name"))
+        if n >= sym.size(id) || !typed(tree, i, id, n):
+            return host.fail("invalid T4I parameter")
+        if doc.compare(label, identifier(sym.argname(id, n))) != 0:
+            return host.fail("T4I parameter mismatch")
+        let ty = sym.argtype(id, n)
+        releases.check(tree, i, ty, sig.argument(id, n), releases.parameter(id, n))
+        i = doc.token(tree, i).next
+        n += 1
+    if n != sym.size(id):
+        return host.fail("T4I arity mismatch")
+    paths.load(tree, id, result, failure)
+    digest_at[id] = hash + 7
+    return id
+
+pub func verify(unit: Int, lower: Int) -> Int
+uses io:
+    first[unit] = lower
+    last[unit] = sym.count()
+    let size = ends[unit] - hashes[unit]
+    if size <= 65 || size > 8388608 || lengths[unit] <= 0:
+        return host.fail("invalid T4I module")
+    var tree = doc.allocate(size)
+    defer:
+        doc.close(tree)
+    if tree.body.status != 0 || tree.tokens.status != 0:
+        return host.fail("cannot allocate T4I decoder")
+    let size0 = unpack(unit, wire.write_ptr(tree.body, 0, size), size)
+    if size0 <= 0 || doc.parse(tree, size0) != 0:
+        return host.fail("invalid T4I contract document")
+    let schema = doc.field(tree, 0, "schema")
+    let identity = doc.string(tree, doc.field(tree, 0, "module"))
+    let list = doc.field(tree, 0, "functions")
+    if !doc.matches(tree, schema, "tetra.interface.function-contracts.v6"):
+        return host.fail("unsupported T4I schema")
+    let pos = bin.pos()
+    claims.header(module_name(unit))
+    if !claims.prefix(doc.bytes(tree, 0), bin.tail(pos)):
+        return host.fail("T4I runtime ABI mismatch")
+    bin.rewind(pos)
+    let shape = doc.token(tree, list).kind
+    if doc.compare(identity, module_name(unit)) != 0 || list < 0 ||
+       shape != json.ARRAY && shape != json.NULL:
+        return host.fail("T4I module identity mismatch")
+    var i = list + 1
+    let stop = doc.token(tree, list).next
+    releases.reset(starts[unit], starts[unit] + lengths[unit])
+    var prior = wire.text_view("")
+    while i < stop:
+        let key = doc.string(tree, doc.field(tree, i, "name"))
+        if doc.compare(prior, key) >= 0:
+            return host.fail("duplicate or unordered T4I contracts")
+        prior = key
+        function(unit, tree, i)
+        i = doc.token(tree, i).next
+    releases.validate(tree)
+    var id = lower
+    while id <= last[unit]:
+        if !type_only(id):
+            let template = host.check_only() && sym.kind(id) == 7
+            if sym.kind(id) != 3 && !template || digest_at[id] == 0:
+                return lex.syntax(sym.token(id), "expected a checked T4I function")
+            if physical.memory(id):
+                memory_domain = true
+            if !host.check_only() && (sym.effect(id) & 4096 != 0 ||
+               physical.inputs(id) < 0 || physical.results(id) < 0 || !physical.supported(id)):
+                return lex.error(sym.token(id), "unsupported T4I call ABI")
+            if !host.check_only() && memory_domain && (host.legacy() || host.target_id() != 1):
+                return lex.error(sym.token(id), "linked memory contracts require Linux x64 heap")
+        id += 1
+    return unit
+
+pub func requires(module0: Int) -> Bool
+uses io:
+    for unit in 1..<MODULES:
+        if imported(unit) && doc.compare(identifier(module0), module_name(unit)) == 0:
+            return true
+    return false
+
+pub func require_inputs() -> Int
+uses io:
+    for unit in 1..<MODULES:
+        if imported(unit) && claimed[unit] == 0:
+            return host.fail("each imported T4I requires exactly one --link-object")
+    return count
+
+pub func claim(module0: Int, api: Int) -> Int
+uses io:
+    let owner = identifier(module0)
+    var unit: Int = 1
+    while unit < MODULES:
+        if imported(unit) && doc.compare(owner, module_name(unit)) == 0:
+            if claimed[unit] != 0:
+                return host.fail("duplicate TOBJ module")
+            let expected = host.view(hashes[unit] - 7, 71)
+            if doc.compare(expected, identifier(api)) != 0:
+                return host.fail("TOBJ public API hash mismatch")
+            claimed[unit] = 1u8
+            return unit
+        unit += 1
+    return host.fail("TOBJ module has no matching T4I")
+
+pub func bind(unit: Int, t: Int, at: Int, hash: Int, params: Int, result: Int,
+              abi: Int,
+              profile: Bool) -> Int
+uses io:
+    let id = find(unit, identifier(t))
+    if id == 0:
+        return 0
+    if targets[id] != 0 || params != physical.inputs(id) || result != physical.results(id):
+        return host.fail("TOBJ signature mismatch")
+    if hash <= 0:
+        return host.fail("missing TOBJ function digest")
+    var n: Int = 0
+    while n < 32:
+        let high = lex.digit(host.byte_at(digest_at[id] + n * 2))
+        let low = lex.digit(host.byte_at(digest_at[id] + n * 2 + 1))
+        if host.byte_at(hash + n) != high * 16 + low:
+            return host.fail("TOBJ function digest mismatch")
+        n += 1
+    if (abi != 0) != physical.memory(id) || physical.profile(id) && !profile:
+        return host.fail("TOBJ memory ABI mismatch")
+    if abi != 0:
+        let expected = physical.digest(id, host.view(digest_at[id], 64))
+        var j: Int = 0
+        while j < 32:
+            let a = lex.digit(wire.view_byte(expected, j * 2))
+            let b = lex.digit(wire.view_byte(expected, j * 2 + 1))
+            if host.byte_at(abi + j) != a * 16 + b:
+                return host.fail("TOBJ physical ABI digest mismatch")
+            j += 1
+    targets[id] = at
+    return id
+
+pub func complete(unit: Int) -> Int
+uses io:
+    var id = first[unit]
+    while id <= last[unit]:
+        if sym.kind(id) == 3 && targets[id] == 0:
+            return lex.error(sym.token(id), "missing TOBJ implementation")
+        id += 1
+    return unit
+
+pub func target(id: Int) -> Int:
+    return targets[id]

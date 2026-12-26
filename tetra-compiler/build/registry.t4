@@ -1,0 +1,90 @@
+module build.registry
+
+import base.document as data
+import build.environment as env
+import build.origins as origin
+import build.release as rel
+import base.spelling as str
+import base.structured as doc
+import build.transport as http
+import lib.core.json.codec as codec
+import lib.core.wire as wire
+import base.output as bin
+import base.host as host
+import base.version as version
+
+pub func url(base: Int, id: Int, tail: Int) -> Int
+uses io:
+    let at = bin.pos()
+    str.emit(base)
+    bin.raw("/v1/packages/")
+    let digits = "0123456789abcdef"
+    let text = str.text(id)
+    var i: Int = 0
+    while i < text.len:
+        let c = wire.view_byte(text, i)
+        bin.pair(digits[c >> 4] as Int, digits[c & 15] as Int)
+        i += 1
+    bin.byte0(47)
+    str.emit(tail)
+    return str.capture(at)
+
+pub func next(pin: Int) -> Int
+uses io:
+    return rel.get(pin, 7)
+
+pub func insert(first: Int, record: Int) -> Int
+uses io:
+    var before: Int = 0
+    var current = first
+    let tag = rel.revision(record)
+    while current != 0:
+        let rev = rel.revision(current)
+        if rev == tag:
+            return host.fail("duplicate package version in registry index")
+        let order = version.order(str.text(tag), str.text(rev))
+        if order > 0 || order == 0 && str.compare(tag, rev) < 0:
+            break
+        before = current
+        current = next(current)
+    rel.set(record, 7, current)
+    if before == 0:
+        return record
+    rel.set(before, 7, record)
+    return first
+
+pub func list(id: Int, previous: Int) -> Int
+uses io:
+    if !origin.valid(id):
+        return host.fail("invalid registry package ID")
+    var base = env.value("TETRA_REGISTRY")
+    if base == 0 && rel.publisher(previous) != 0:
+        base = rel.source(previous)
+    if base == 0:
+        return host.fail("missing dependency: set TETRA_REGISTRY or restore its lock")
+    base = origin.registry(base)
+    var dst = wire.allocate(1048580)
+    defer:
+        wire.close(dst)
+    let n = http.registry(url(base, id, str.literal("index")), dst)
+    if n < 0:
+        return 0
+    var d = doc.parse(str.intern(wire.view(dst, 0, n)))
+    defer:
+        data.close(d)
+    if data.token(d, 0).kind != codec.ARRAY:
+        return host.fail("expected a package release list")
+    var first: Int = 0
+    var i: Int = 1
+    while i < d.count:
+        let candidate = rel.read(d, i, base)
+        if rel.name(candidate) != id:
+            return host.fail("package identity mismatch in registry index")
+        if rel.publisher(previous) != 0:
+            if rel.publisher(previous) != rel.publisher(candidate) ||
+               rel.revision(previous) == rel.revision(candidate) &&
+               rel.hash(previous) != rel.hash(candidate):
+                return host.fail("publisher or immutable release changed")
+        first = insert(first, candidate)
+        i = data.token(d, i).next
+    return first

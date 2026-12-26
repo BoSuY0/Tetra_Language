@@ -3,11 +3,11 @@
 // every constructor, including error paths and code outside the hot loop.
 module opt.column_widths
 
-import frontend.lexer as lex
-import ir.code as ir
-import opt.stack as stack
+import check.lexer as lex
+import check.code as ir
+import check.stack as stack
 import opt.row_updates as updates
-import sema.symbols as sym
+import check.symbols as sym
 
 const CAP: Int = 65536
 var base: [65536]Int

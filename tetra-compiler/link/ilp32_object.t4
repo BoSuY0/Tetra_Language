@@ -2,14 +2,14 @@
 // x86-64's explicit RELA addends in an ELF32 container.
 module link.ilp32_object
 
-import frontend.attributes as attrs
+import check.attributes as attrs
 import lib.core.wire as wire
 import link.elf_sections as names
 import link.fixups as links
-import link.image as bin
+import base.output as bin
 import link.linux32 as platform
 import link.reloc as rel
-import runtime.host as host
+import base.host as host
 
 func section(name: Int, kind: Int, flags: Int, at: Int, size: Int, alignment: Int) -> Int:
     let row = bin.word(name)

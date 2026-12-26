@@ -2,9 +2,9 @@ module codegen.i386_net
 
 import codegen.i386_linux as linux
 import codegen.i386_ops as ops
-import ir.code as ir
-import ir.descriptor as net
-import link.image as bin
+import check.code as ir
+import check.descriptor as net
+import base.output as bin
 
 func invalid(at: Int) -> Int:
     bin.pair(0xeb, 5)

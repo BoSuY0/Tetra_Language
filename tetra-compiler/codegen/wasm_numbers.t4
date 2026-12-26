@@ -1,11 +1,11 @@
 // Every Tetra value uses an i64 slot. Decode floating values only at an operation.
 module codegen.wasm_numbers
 
-import frontend.lexer as lex
-import ir.code as ir
-import link.image as bin
+import check.lexer as lex
+import check.code as ir
+import base.output as bin
 import link.wasm as out
-import sema.symbols as sym
+import check.symbols as sym
 
 var temp: Int
 

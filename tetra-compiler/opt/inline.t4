@@ -4,32 +4,32 @@
 //
 // These tables use the number of an instruction as an index or as a value. This pass moves all
 // of them. A table that a later pass fills needs nothing.
-// - ir.code: operations, operands, details and source lines. The names of bindings are gone.
-// - ir.code: the operands of JUMP, FALSE and TRUE. Their details and those of RET were numbers
+// - check.code: operations, operands, details and source lines. The names of bindings are gone.
+// - check.code: the operands of JUMP, FALSE and TRUE. Their details and those of RET were numbers
 //   for the ownership passes. No later pass reads them, so they become zero.
-// - opt.stack: heights and the marks of branch targets.
+// - check.stack: heights and the marks of branch targets.
 // - opt.range_facts: the evidence of a bounds check, with the number of its guard.
-// - sema.symbols: the value of a function is the number of its ENTER.
-// - sema.writeback, sema.views, ir.outcome and opt.aggregates keep numbers of releases, stores
+// - check.symbols: the value of a function is the number of its ENTER.
+// - check.writeback, check.views, check.outcome and opt.aggregates keep numbers of releases, stores
 //   and results. Their last reader is opt.aggregates, which ran before.
 module opt.inline
 
-import frontend.actor as actors
-import frontend.attributes as attrs
-import frontend.catalog as catalog
-import frontend.constants as constants
-import frontend.faults as faults
-import frontend.lexer as lex
-import ir.allocator as allocator
-import ir.code as ir
+import check.actor as actors
+import check.attributes as attrs
+import check.catalog as catalog
+import check.constants as constants
+import check.faults as faults
+import check.lexer as lex
+import check.allocator as allocator
+import check.code as ir
 import opt.lifetime as lifetime
 import opt.range_facts as facts
-import opt.stack as stack
-import runtime.column as column
-import runtime.host as host
-import runtime.reports as reports
-import sema.sensitive as sensitive
-import sema.symbols as sym
+import check.stack as stack
+import base.column as column
+import base.host as host
+import base.reports as reports
+import check.sensitive as sensitive
+import check.symbols as sym
 
 // Operations of a function that is worth a copy at every call, and of one with a single call.
 const SMALL: Int = 4

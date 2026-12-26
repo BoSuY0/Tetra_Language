@@ -42,25 +42,25 @@ module case_book
 
 import backend_tool as t
 import case_records as rec
-import driver.content as content
-import driver.document as doc
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as s
-import driver.structured as structured
-import frontend.quoted as quoted
+import base.content as content
+import base.document as doc
+import base.lines as lines
+import base.paths as paths
+import base.spelling as s
+import base.structured as structured
+import check.quoted as quoted
 import lib.core.json.codec as json
 import lib.core.net.poll as poll
 import lib.core.process as proc
 import lib.core.wire as w
 import lib.sys.linux as linux
-import link.image as bin
+import base.output as bin
 import reference_act as act
 import reference_regex as regex
-import runtime.children as children
-import runtime.control as control
-import runtime.files as files
-import runtime.stream as stream
+import base.children as children
+import base.control as control
+import base.files as files
+import base.stream as stream
 
 var book: Int
 var folder: Int

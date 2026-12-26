@@ -1,0 +1,120 @@
+module commands.needmap
+
+import build.capsule as cap
+import base.structured as doc
+import build.projects as graph
+import base.spelling as str
+import base.output as bin
+import base.json_writer as json
+import base.host as host
+
+var marked: [1024]Int
+var targets: [64]Int
+var count: Int
+
+func collect(root: Int, id: Int, depth: Int) -> Int
+uses io:
+    if depth > 128:
+        return host.fail("dependency graph too deep")
+    var i = cap.first(id, cap.DEP)
+    var n: Int = 0
+    while i != 0:
+        let child = cap.get(i, 9)
+        if child == root:
+            return host.fail("circular dependency")
+        if marked[child] != root:
+            marked[child] = root
+            n += 1 + collect(root, child, depth + 1)
+        i = cap.next(i)
+    return n
+
+func remember(name: Int) -> Int
+uses io:
+    var j: Int = 0
+    while j < count && str.compare(targets[j], name) < 0:
+        j += 1
+    if j == count || targets[j] != name:
+        if count == 64:
+            return host.fail("too many targets")
+        var i = count
+        while i > j:
+            targets[i] = targets[i - 1]
+            i -= 1
+        targets[j] = name
+        count += 1
+    return count
+
+func node(id: Int) -> Int
+uses io:
+    json.item()
+    json.object()
+    doc.property("id", cap.value(id, cap.ID))
+    doc.property("version", cap.value(id, cap.VERSION))
+    cap.array(id, cap.TARGET, "targets")
+    cap.array(id, cap.PERMISSION, "permissions")
+    if collect(id, id, 0) != 0:
+        json.key("transitive_need_ids")
+        json.array()
+        var n: Int = 0
+        while n < graph.size():
+            let dep = graph.at(n)
+            if marked[dep] == id:
+                json.item()
+                json.quoted(str.text(cap.value(dep, cap.ID)))
+            n += 1
+        json.close()
+    json.close()
+    var i = cap.first(id, cap.TARGET)
+    while i != 0:
+        remember(cap.key(i))
+        i = cap.next(i)
+    return cap.first(id, cap.DEP)
+
+func edges(id: Int) -> Int
+uses io:
+    var i = cap.first(id, cap.DEP)
+    while i != 0:
+        json.item()
+        json.object()
+        doc.property("from_id", cap.value(id, cap.ID))
+        doc.property("to_id", cap.key(i))
+        doc.property("version", cap.get(i, 1))
+        json.close()
+        i = cap.next(i)
+    return 0
+
+pub func encode(raw: Int) -> Int
+uses io:
+    bin.rewind(0)
+    json.reset()
+    json.object()
+    json.field("schema", "tetra.eco.needmap.v1")
+    doc.property("lock_sha256", doc.digest(str.text(raw)))
+    json.key("capsules")
+    json.array()
+    var n: Int = 0
+    var connected = false
+    while n < graph.size():
+        if node(graph.at(n)) != 0:
+            connected = true
+        n += 1
+    json.close()
+    if connected:
+        json.key("edges")
+        json.array()
+        n = 0
+        while n < graph.size():
+            edges(graph.at(n))
+            n += 1
+        json.close()
+    if count > 0:
+        json.key("targets")
+        json.array()
+        n = 0
+        while n < count:
+            json.item()
+            json.quoted(str.text(targets[n]))
+            n += 1
+        json.close()
+    json.close()
+    return str.capture(0)

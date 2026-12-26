@@ -1,12 +1,12 @@
 // Deterministic UI toolkit lowering. Widget order is independent of the host.
 module link.toolkit
 
-import frontend.lexer as lex
-import ir.ui as ui
-import link.json as json
+import check.lexer as lex
+import check.ui as ui
+import base.json_writer as json
 import link.ui as bundle
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 func words(values: borrow String) -> Int:
     var i: Int = 0

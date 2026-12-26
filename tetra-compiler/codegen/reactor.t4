@@ -1,11 +1,11 @@
 // Monotonic millisecond deadlines for immediately awaited Linux descriptor operations.
 module codegen.reactor
 
-import ir.code as ir
+import check.code as ir
 import codegen.linux_call as linux_call
 import link.fixups as links
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 // Keep the full elapsed count for the reactor. Only public Int timestamps
 // use the cyclic representation. Subtract the origin before rounding.

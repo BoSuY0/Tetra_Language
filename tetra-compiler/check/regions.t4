@@ -1,0 +1,162 @@
+// Island handles name four-word headers in the allocating frame. Only a
+// returned owner needs storage in the caller. Views keep the identity of
+// the parent through the same branch journal as actor and task resources.
+module check.regions
+
+import check.lexer as lex
+import check.cleanup as cleanup
+import check.code as ir
+import check.island_headers as headers
+import check.members as members
+import base.host as host
+import check.places as places
+import check.resources as leases
+import check.symbols as sym
+
+var replacements: [4096]Int
+var levels: [4096]Int
+
+pub func supported() -> Bool:
+    return host.native_scalars() && !host.windows() && !host.macos() && !host.kernel()
+
+pub func open(id: Int) -> Int
+uses io:
+    let t = sym.token(id)
+    leases.birth(t, leases.SCOPED)
+    leases.bind(id, 25)
+    sym.attach(id, leases.SCOPED)
+    let release = ir.pc()
+    ir.emit(ir.LOCAL, sym.value(id), 0)
+    ir.emit(ir.ISLAND_CLOSE, 0, 0)
+    return cleanup.capture(release)
+
+pub func create(t: Int) -> Int
+uses io:
+    let header = headers.managed(t)
+    ir.emit(ir.ISLAND_OPEN, header, 0)
+    leases.created(t)
+    return 25
+
+pub func destination(t: Int, count: Int) -> Int
+uses io:
+    return ir.emit(ir.REF, headers.bundle(t, count), 0)
+
+pub func escape(t: Int, ty: Int) -> Int
+uses io:
+    if !sym.carries_view(ty, 0):
+        return ty
+    var rights = leases.region()
+    let owner = sym.island_fields(ty) != 0
+    if owner:
+        rights = leases.returning(t, ty)
+    // A local call carries the loan through the resource journal. A public
+    // ABI needs an explicit borrow result: an unqualified slice in T4I
+    // would grant release authority over its caller's island.
+    let api = sym.exported(sym.current()) ||
+        (host.listing() || host.object()) && sym.accessible(sym.current())
+    if api && rights == leases.PARAMETER && sym.slice(ty) &&
+       (!sym.borrowed_result(sym.current()) || lex.eq(t, "throw")):
+        return lex.lifetime(t, "borrowed slice return requires a borrow result or '.copy()'")
+    if rights == 0 || rights == leases.PARAMETER:
+        return ty
+    if !owner && rights == (leases.PARAMETER | leases.READ_ONLY) &&
+       sym.borrowed_result(sym.current()) && !lex.eq(t, "throw"):
+        return ty
+    if !owner || rights != leases.OWNED || !sym.island_result(sym.current()) || lex.eq(t, "throw"):
+        if rights == leases.SCOPED && !owner && lex.eq(t, "throw"):
+            return lex.lifetime(t, "slice from scoped island cannot escape via throw")
+        return lex.lifetime(t, "arena value cannot escape")
+    leases.finalize(t, places.TRANSFER)
+    var offset: Int = 16
+    if sym.record(sym.typ(sym.current())):
+        offset += 8
+    headers.relocate(ty, offset)
+    return ty
+
+// Replacements created in nested blocks need cleanup in the declaring
+// block, even when the inner block exits with break, continue or throw.
+pub func prepare(id: Int, ty: Int) -> Int
+uses io:
+    let key = id - 65536
+    replacements[key] = 0
+    if sym.kind(id) == 5 && sym.island_fields(ty) != 0:
+        replacements[key] = headers.bundle(sym.token(id), sym.island_fields(ty))
+        levels[key] = leases.level()
+    return id
+
+pub func rebind(id: Int, ty: Int) -> Int
+uses io:
+    if id <= 65536 || sym.inout_binding(id) || leases.region() == 0:
+        return bind(id, ty)
+    let key = id - 65536
+    let header = replacements[key]
+    if header == 0 || key > leases.floor() || sym.island_fields(ty) == 0:
+        return bind(id, ty)
+    leases.extend(sym.token(id), levels[key], header, ty)
+    var i = 0
+    while i < sym.island_fields(ty):
+        ir.emit(ir.REF, header + i * 32, 0)
+        ir.emit(ir.ISLAND_CLOSE, 2, 0)
+        i += 1
+    headers.relocate(ty, headers.frame(header))
+    return bind(id, ty)
+
+pub func bind(id: Int, ty: Int) -> Int
+uses io:
+    if !sym.carries_view(ty, 0):
+        return id
+    let rights = leases.region()
+    if rights != 0 && (id <= 65536 + leases.floor() || sym.inout_binding(id)):
+        return lex.lifetime(sym.token(id), "cannot store an island view in an outer binding")
+    if id > 65536:
+        sym.attach(id, rights)
+    return id
+
+func denied(t: Int, rights: Int) -> Int
+uses io:
+    if rights == leases.PARAMETER || rights == (leases.PARAMETER | leases.READ_ONLY):
+        let id = sym.local_id(t)
+        if id > 65536:
+            return places.denied_drop(t, rights & leases.READ_ONLY != 0, sym.inout_binding(id))
+    return lex.ownership(t, "drop requires a unique owned island")
+
+pub func release_record(t: Int, ty: Int, private_fields: Bool) -> Int
+uses io:
+    let rights = leases.owners(t, ty)
+    if rights != leases.OWNED && rights != 0:
+        return denied(t, rights)
+    leases.finalize(t, places.RELEASED)
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    if !leases.owner_only(ty):
+        if !private_fields || !members.supported() || members.leaves(ty, 0) <= 0:
+            return lex.ownership(t, "cannot drop borrowed fields with an island")
+        members.release_bundle(slot, ty)
+    headers.walk(ty, slot, 0, 0, 0)
+    ir.emit(ir.IMM, 0, 0)
+    return 0
+
+pub func release(t: Int, reset: Bool) -> Int
+uses io:
+    let rights = leases.unique(t)
+    if rights != leases.OWNED && (reset || rights != leases.SCOPED):
+        if !reset:
+            return denied(t, rights)
+        return lex.ownership(t, "drop requires a unique owned island")
+    if reset:
+        leases.resettable(t)
+        leases.finalize(t, places.RESET)
+        let slot = sym.reserve(8)
+        ir.emit(ir.SAVE, slot, 0)
+        ir.emit(ir.LOCAL, slot, 0)
+        ir.emit(ir.FIELD, 1, 0)
+        ir.emit(ir.LOCAL, slot, 0)
+        ir.emit(ir.ISLAND_CLOSE, 1, 0)
+        return create(t)
+    leases.finalize(t, places.RELEASED)
+    var mode: Int = 1
+    if rights == leases.SCOPED:
+        mode = 0
+    ir.emit(ir.ISLAND_CLOSE, mode, 0)
+    ir.emit(ir.IMM, 0, 0)
+    return 0

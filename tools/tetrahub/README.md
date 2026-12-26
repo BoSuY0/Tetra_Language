@@ -45,13 +45,13 @@ registry, and [Eco publishing](../../docs/spec/policy/eco_publishing_v1.md) defi
 
 The rules of packages have one owner in the compiler, and the program imports them:
 
-- `driver.archive`, `capsule`, `package_cache`, `projects`: read and check a package.
-- `driver.release`, `registry`, `origins`: the signature, the routes and names of a registry.
-- `driver.transport`, `httpd`, `endpoint`: the HTTP client, the server parser and addresses.
-- `driver.document`, `structured`, `toon_reader`, `fields`, `spelling`: JSON, TOON and text.
-- `driver.flags`, `environment`, `output`, `paths`, `temporary`: options, messages and files.
-- `link.image`, `link.json`: the output buffer.
-- `runtime.files`, `entries`, `host`, `process`, `stream`, `control`, `deflate`, `targets`,
+- `build.archive`, `capsule`, `package_cache`, `projects`: read and check a package.
+- `build.release`, `registry`, `origins`: the signature, the routes and names of a registry.
+- `build.transport`, `httpd`, `endpoint`: the HTTP client, the server parser and addresses.
+- `build.toon_reader`, `fields`, `base.document`, `structured`, `spelling`: JSON, TOON and text.
+- `build.environment`, `temporary`, `base.flags`, `paths`: options and files.
+- `base.output`, `json_writer`, `printer`: output and messages.
+- `base.files`, `entries`, `host`, `process`, `stream`, `control`, `deflate`, `targets`,
   `version`: files, processes and version numbers.
 
 It contains the lexer of the language, which reads manifests, but neither its parser and checker

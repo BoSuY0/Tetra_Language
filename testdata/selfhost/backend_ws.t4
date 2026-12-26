@@ -14,7 +14,7 @@ import lib.core.net.socket as net
 import lib.core.process as proc
 import lib.core.wire as w
 import lib.sys.linux as linux
-import link.image as bin
+import base.output as bin
 
 extern "C":
     func SHA1(data: *const u8, n: usize, dest: *mut u8) -> *mut u8

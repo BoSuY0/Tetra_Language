@@ -2,13 +2,13 @@
 // travel on sealed descriptors. No filenames or flags come from the template.
 module link.assembly
 
-import frontend.lexer as lex
-import ir.assembly_data as data
+import check.lexer as lex
+import check.assembly_data as data
 import lib.core.wire as wire
 import link.elf_input as elf
-import link.image as bin
+import base.output as bin
 import link.tool as tool
-import runtime.host as host
+import base.host as host
 
 // Shared by the inline assembly wrapper and the x64 ABI. Encode a
 // base register and a signed 32-bit displacement, with a SIB for SP.

@@ -1,0 +1,278 @@
+module build.project
+
+import build.capsule as cap
+import build.dependency as dep_edit
+import build.artifacts as artifacts
+import base.flags as flags
+import base.printer as output
+import base.paths as paths
+import build.projects as graph
+import base.spelling as str
+import lib.core.wire as wire
+import base.output as bin
+import base.json_writer as json
+import base.host as host
+import base.targets as targets
+
+var format: Int
+var listing: Bool
+var checking: Bool
+
+pub func quote(id: Int) -> Int
+uses io:
+    return json.quoted(str.text(id))
+
+pub func field(key: borrow String, id: Int) -> Int
+uses io:
+    json.key(key)
+    return quote(id)
+
+func row(label: borrow String, id: Int) -> Int
+uses io:
+    bin.raw(label)
+    str.emit(id)
+    return bin.byte0(10)
+
+func entry(name: Int, n: Int) -> Int
+uses io:
+    if str.is(name, "."):
+        return entry(0, n)
+    if format == output.TEXT:
+        if n != 0:
+            bin.raw(", ")
+        str.emit(name)
+    else:
+        json.item()
+        quote(name)
+    return n + 1
+
+func list(doc: Int, kind: Int, key: borrow String, title: borrow String) -> Int
+uses io:
+    let blank = format == output.TEXT
+    if blank:
+        bin.raw(title)
+    else:
+        if kind == cap.TARGET && cap.first(doc, kind) == 0:
+            return 0
+        json.key(key)
+        json.array()
+    var n: Int = 0
+    var i = cap.first(doc, kind)
+    while i != 0:
+        n = entry(cap.key(i), n)
+        i = cap.next(i)
+    if n == 0 && kind == cap.SOURCE:
+        while n < 7:
+            n = entry(graph.default_root(n), n)
+    if blank:
+        return bin.byte0(10)
+    return json.close()
+
+func roots(doc: Int, manifests: Bool) -> Int
+uses io:
+    var tools: Int = 0
+    if !manifests:
+        tools = paths.tool_root()
+    if graph.size() == 1 && tools == 0:
+        return 0
+    if manifests:
+        json.key("dependency_capsules")
+    else:
+        json.key("dependency_roots")
+    json.array()
+    if tools != 0:
+        entry(tools, 0)
+    var i: Int = 0
+    while i < graph.size():
+        let dep = graph.at(i)
+        if dep != doc:
+            if manifests:
+                entry(cap.file(dep), i)
+            else:
+                entry(cap.root(dep), i)
+        i += 1
+    return json.close()
+
+func info(doc: Int) -> Int
+uses io:
+    let lock = graph.lock_path(doc)
+    let path = graph.entry(doc)
+    if format == output.TEXT:
+        row("Project root: ", cap.root(doc))
+        row("Capsule: ", cap.file(doc))
+        if paths.kind(lock) == 8:
+            row("Lock: ", lock)
+        row("Entry: ", path)
+    else:
+        json.object()
+        json.boolean("found", true)
+        field("root", cap.root(doc))
+        field("capsule_path", cap.file(doc))
+        if paths.kind(lock) == 8:
+            field("lock_path", lock)
+        field("entry_path", path)
+    list(doc, cap.SOURCE, "source_roots", "Source roots: ")
+    list(doc, cap.TARGET, "targets", "Targets: ")
+    if format != output.TEXT:
+        roots(doc, false)
+        roots(doc, true)
+        json.close()
+    return output.send(format)
+
+func dependency(i: Int) -> Int
+uses io:
+    let path = cap.get(i, 2)
+    let detail = cap.get(i, 8)
+    if format == output.TEXT:
+        if !checking:
+            bin.raw("  ")
+            str.emit(cap.key(i))
+            bin.byte0(32)
+            str.emit(cap.get(i, 1))
+            bin.byte0(32)
+            if path == 0:
+                bin.byte0(45)
+            else:
+                str.emit(path)
+            row(" ", cap.get(i, 7))
+        if detail != 0:
+            row("    detail: ", detail)
+        return 0
+    json.item()
+    json.object()
+    field("id", cap.key(i))
+    field("version", cap.get(i, 1))
+    if path != 0:
+        field("path", path)
+    if cap.get(i, 6) != 0:
+        field("resolved_path", cap.get(i, 6))
+    field("status", cap.get(i, 7))
+    if detail != 0:
+        field("detail", detail)
+    return json.close()
+
+func deps(doc: Int, issue: Int) -> Int
+uses io:
+    var i = cap.first(doc, cap.DEP)
+    if format != output.TEXT:
+        json.object()
+        field("root", cap.root(doc))
+        field("capsule_path", cap.file(doc))
+        if checking:
+            if issue == 0:
+                json.field("status", "pass")
+            else:
+                json.field("status", "fail")
+        json.key("dependencies")
+        json.array()
+    else if listing:
+        if i == 0:
+            bin.raw("Dependencies: none\n")
+        else:
+            bin.raw("Dependencies:\n")
+    var n: Int = 0
+    while i != 0:
+        dependency(i)
+        n += 1
+        i = cap.next(i)
+    if format != output.TEXT:
+        json.close()
+        json.close()
+    else if checking:
+        if issue != 0:
+            if bin.pos() == 0:
+                row("Dependency: ", cap.get(issue, 8))
+            bin.send(2)
+            return 1
+        bin.raw("Dependencies OK: ")
+        bin.number(n)
+        bin.byte0(10)
+    output.send(format)
+    if checking && issue != 0:
+        return 1
+    return 0
+
+pub func run(op: Int) -> Int
+uses io:
+    str.start()
+    var index = host.next_arg(op)
+    let sync = host.argument(op, "sync")
+    var dry = false
+    var target: Int = 0
+    var all = false
+    var jobs: Int = 1
+    if host.argument(op, "deps"):
+        if flags.help(index):
+            bin.raw("usage: tetra project deps <list|add|remove|check> [options]\n")
+            return bin.send(1)
+        if host.argument(index, "add") || host.argument(index, "remove"):
+            return dep_edit.run(index)
+        listing = host.argument(index, "list")
+        checking = host.argument(index, "check")
+        if !listing && !checking:
+            return output.invalid("usage: tetra project deps list|check|add|remove [path]")
+        index = host.next_arg(index)
+    else if !host.argument(op, "info") && !sync:
+        return output.invalid("usage: tetra project info|deps|sync [options] [path]")
+    if flags.help(index):
+        flags.reset()
+        if sync:
+            flags.declare("check target: all-targets jobs:")
+            return flags.usage(index, "Synchronize [PATH] or use --check to verify it.", 2)
+        flags.declare("format:")
+        return flags.usage(index, "Inspect [PATH] and report in text, JSON or TOON.", 2)
+    var dir: Int = 0
+    while index < host.end_args():
+        let index0 = output.format_arg(index)
+        let target0 = host.setting(index, "--target")
+        let jobs0 = host.setting(index, "--jobs")
+        if sync && host.argument(index, "--check"):
+            dry = true
+        else if sync && host.argument(index, "--all-targets"):
+            all = true
+        else if sync && target0 != 0:
+            index = target0
+            target = targets.parse(host.argument_view(index))
+            if target == 0:
+                return output.invalid("unsupported target")
+        else if sync && jobs0 != 0:
+            index = jobs0
+            jobs = host.positive(index)
+            if jobs > 4:
+                return output.invalid("expected at most four parallel builds")
+        else if !sync && index0 != 0:
+            index = index0
+            format = output.value(index)
+            if format < 0:
+                return output.invalid("invalid project report format")
+        else:
+            let arg = host.argument_view(index)
+            if dir != 0 || wire.view_byte(arg, 0) == 45:
+                return output.invalid("expected one project path")
+            dir = paths.clean(arg)
+        index = host.next_arg(index)
+    let doc = graph.open(dir)
+    if doc == 0:
+        if format == output.TEXT:
+            return host.fail("project capsule not found")
+        json.object()
+        json.boolean("found", false)
+        json.close()
+        output.send(format)
+        return 1
+    let issue = graph.resolve(doc)
+    if checking || listing:
+        return deps(doc, issue)
+    if issue != 0:
+        return host.fail("unresolved project dependency; run project deps check")
+    if sync:
+        if target != 0 && all:
+            return output.invalid("choose --target or --all-targets")
+        if !artifacts.sync(doc, target, all, jobs, dry):
+            return host.fail("missing or stale project lock; repair with project sync")
+        if dry:
+            row("Project current: ", cap.root(doc))
+        else:
+            row("Project synced: ", cap.root(doc))
+        return bin.send(1)
+    return info(doc)

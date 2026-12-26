@@ -1,0 +1,769 @@
+// Parts of a value that can lose them while an expression or a statement still uses them.
+// The use has shares of its own until it ends.
+module check.members
+
+// The binding or the global that the expression between these tokens starts from. Zero if it
+// is not a path into a counted value, or if that value stays as it is.
+func losing_root(first: Int, stop: Int) -> Int
+uses io:
+    let id = counted_root(first, stop)
+    if id != 0 && lasting(id):
+        return 0
+    return id
+
+func counted_root(first: Int, stop: Int) -> Int
+uses io:
+    var t = first
+    var limit = stop
+    while lex.eq(t, "(") && lex.eq(limit - 1, ")"):
+        t += 1
+        limit -= 1
+    if lex.kind(t) != 1 || t + 1 < limit && !lex.eq(t + 1, ".") && !lex.eq(t + 1, "["):
+        return 0
+    let id = sym.known(t)
+    if id <= 0 || !shares_parts(sym.typ(id)) ||
+       id <= 65536 && sym.kind(id) != 2:
+        return 0
+    return id
+
+// Whether the rest of the function can give another value to the binding or to a part of it.
+func changes(id: Int) -> Bool:
+    if id <= 65536 || views.enclosed_local(id):
+        return true
+    let name = lex.name(sym.token(id))
+    var i = lex.at()
+    while lex.kind(i) != 0 && lex.col(i) > sym.margin(sym.current()):
+        if lex.eq(i, "fn"):
+            return true
+        if lex.name(i) == name && lex.kind(i) == 1 && !lex.eq(i - 1, "."):
+            var p = i + 1
+            while lex.member(p):
+                p += 2
+            if lex.eq(p, "[") || lex.eq(p, "(") || lex.eq(p, ",") || lex.eq(p, ")") ||
+               lex.eq(p, "=") || p == i + 1:
+                return true
+        i += 1
+    return false
+
+// A statement works with the parts of this value.
+pub func keep_parts(first: Int, stop: Int, ty: Int) -> Bool
+uses io:
+    let id = losing_root(first, stop)
+    if id == 0 || !changes(id):
+        return false
+    return hold_shares(id, ty, true, false)
+
+// A loop goes over this list of a global. Its body can give the global another value.
+pub func keep_items(first: Int, stop: Int, ty: Int) -> Bool
+uses io:
+    let id = losing_root(first, stop)
+    return id > 0 && id <= 65536 && hold_shares(id, ty, true, false)
+
+// The same for one use in an expression. Only another function can change a global meanwhile,
+// and only a later operand can change a local value, or move it away.
+pub func lend_parts(first: Int, stop: Int, ty: Int, before: u64) -> Bool
+uses io:
+    let id = counted_root(first, stop)
+    if id == 0 && bare(ty):
+        if handed_on(first, stop, before) && mentioned(part_lender, lex.at(), false):
+            return hold_shares(part_lender, ty, false, true)
+        let owner = bare_root(first, stop, before)
+        if owner != 0 && mentioned(owner, lex.at(), false):
+            return hold_shares(owner, ty, false, !loans.path_to(first, stop))
+    if id == 0 || id > 65536 && !mentioned(id, lex.at(), false):
+        return false
+    return hold_shares(id, ty, false, false)
+
+// The base of an index expression, which its index can change.
+pub func lend_base(first: Int, stop: Int, ty: Int) -> Bool
+uses io:
+    var id = counted_root(first, stop)
+    if id == 0 && bare(ty):
+        id = bare_root(first, stop, views.mark())
+    if id == 0 || id > 65536 && !mentioned(id, lex.at(), true):
+        return false
+    return hold_shares(id, ty, false, false)
+
+// The local String or plain slice that the expression between these tokens names, or that a
+// call in it has handed on. Zero if no later operand can end that value.
+func bare_root(first: Int, stop: Int, before: u64) -> Int
+uses io:
+    if !counting():
+        return 0
+    var t = first
+    var limit = stop
+    while lex.eq(t, "(") && lex.eq(limit - 1, ")"):
+        t += 1
+        limit -= 1
+    if t + 1 == limit:
+        if sym.local_name(t) && passing(sym.local_id(t)):
+            return sym.local_id(t)
+        return 0
+    let op = ir.op(ir.pc() - 1)
+    if op != ir.CALL && op != ir.DYNAMIC && op != ir.LOCAL:
+        return 0
+    let last = views.loans_at(before)
+    var i = views.loans_of()
+    while i != 0 && i != last:
+        let owner = writeback.lender(views.loan_of(i))
+        if owner > 65536 && passing(owner):
+            return owner
+        i = views.next_of(i)
+    return 0
+
+// Whether this binding of a String or a plain slice can lose its value. The caller keeps what it
+// has only lent.
+func passing(id: Int) -> Bool
+uses io:
+    return bare(sym.typ(id)) && (sym.kind(id) == 5 || sym.inout_binding(id) ||
+        places.guard_slot(id) != 0 || !views.parameter(id))
+
+func matching(from: Int) -> Int:
+    var depth = 0
+    var i = from
+    while lex.kind(i) != 0:
+        if lex.eq(i, "(") || lex.eq(i, "[") || lex.eq(i, "{"):
+            depth += 1
+        if lex.eq(i, ")") || lex.eq(i, "]") || lex.eq(i, "}"):
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return i
+
+// Whether a later operand of this statement, or of these brackets, can change the binding.
+func mentioned(id: Int, from: Int, brackets: Bool) -> Bool
+uses io:
+    if id <= 65536:
+        return true
+    let name = lex.name(sym.token(id))
+    var margin = lex.col(from)
+    var i = from
+    while i > 0 && lex.line(i - 1) == lex.line(from):
+        i -= 1
+        margin = lex.col(i)
+    if lex.eq(i, "else"):
+        i += 1
+    // The value of a plain condition ends before its block starts.
+    let condition = (lex.eq(i, "while") || lex.eq(i, "if")) && !lex.eq(i + 1, "let")
+    var stop = 0
+    if brackets:
+        i = from - 1
+        stop = matching(i)
+    i = from
+    while lex.kind(i) != 0 && i != stop:
+        if lex.line(i) != lex.line(i - 1) && lex.col(i) <= margin && !lex.eq(i, ")") &&
+           !lex.eq(i, "]") && !lex.eq(i - 1, ",") && !lex.eq(i - 1, "(") &&
+           !lex.eq(i - 1, "["):
+            return false
+        if condition && lex.eq(i, ":") && lex.line(i + 1) != lex.line(i):
+            return false
+        if lex.name(i) == name && lex.kind(i) == 1 && !lex.eq(i - 1, "."):
+            var p = i + 1
+            while lex.member(p):
+                p += 2
+            if lex.eq(p, "["):
+                p = matching(p) + 1
+                while lex.member(p):
+                    p += 2
+                if lex.eq(p, "="):
+                    return true
+            else if lex.eq(p, "(") || lex.eq(p, ",") || lex.eq(p, ")") || lex.eq(p, "="):
+                return true
+        i += 1
+    return false
+
+// How many uses of a part of a global there were so far.
+var global_uses: Int
+
+pub func lent_globals() -> Int:
+    return global_uses
+
+func hold_shares(id: Int, ty: Int, scoped: Bool, handed: Bool) -> Bool
+uses io:
+    if id <= 65536:
+        global_uses += 1
+    if leaves(ty, 0) <= 0 || !handed && made_here(ir.pc() - 1):
+        return false
+    let raw = sym.reserve(8)
+    // The first share and the new one end apart.
+    var kept = raw
+    var skip = 0
+    if id <= 65536:
+        ir.emit(ir.IMM, ir.HELD_LOOSELY, ir.HOLD_PART)
+        skip = ir.emit(ir.FALSE, 0, 0)
+    else if !scoped:
+        if cleanup.watch(id, ir.pc()):
+            ir.emit(ir.IMM, ir.HELD_LOCALLY, ir.HOLD_PART)
+        else:
+            ir.emit(ir.IMM, ir.HELD_FIRMLY, ir.HOLD_PART)
+        skip = ir.emit(ir.FALSE, 0, 0)
+    ir.emit(ir.SAVE, raw, 0)
+    if sym.record(ty):
+        let words = sym.returned(ty)
+        ir.emit(ir.LOCAL, raw, 0)
+        ir.emit(ir.COPY, sym.reserve(words * 8), words)
+        ir.emit(ir.SAVE, raw, 0)
+        keep_fields(raw, ty, 0, 0)
+    else:
+        kept = sym.reserve(8)
+        ir.emit(ir.LOCAL, raw, 0)
+        take_share(ty)
+        ir.emit(ir.SAVE, kept, 0)
+    ir.emit(ir.LOCAL, kept, 0)
+    if skip != 0:
+        ir.patch(skip, ir.pc())
+    let first = ir.pc()
+    if skip != 0:
+        ir.emit(ir.IMM, raw, ir.HOLD_END)
+        skip = ir.emit(ir.FALSE, 0, 0)
+    leave_fields(kept, ty, 0, !sym.record(ty))
+    if skip != 0:
+        ir.patch(skip, ir.pc())
+    if scoped:
+        cleanup.capture(first)
+    else:
+        cleanup.loan(first)
+    return true
+
+// The function whose slices are raw views in its own frame. Nothing in it owns their
+// elements or outlives them, so a name of one takes no share.
+var framed: Int
+
+pub func frame_views() -> Int:
+    framed = sym.current()
+    return framed
+
+// One more share of the value on the stack.
+func take_share(ty: Int) -> Int
+uses io:
+    if sym.callable(ty):
+        return ir.emit(ir.COLLECTION, ir.SHARE, 1)
+    if ty == 3:
+        return ir.emit(ir.COLLECTION, ir.KEEP_TEXT, 1)
+    if !sym.flat_slice(ty):
+        return ir.emit(ir.COLLECTION, ir.KEEP_LIST, 1)
+    if framed == sym.current():
+        return ty
+    return ir.emit(ir.COLLECTION, ir.KEEP, 1)
+
+// The bare value on the stack stays with its owner. Its next place gets a share.
+func own_share_of(ty: Int, before: u64) -> Int
+uses io:
+    take_share(ty)
+    return views.own(before)
+
+// Whether the value on the stack can be a part of a counted binding.
+var part_lender: Int
+
+// Whether a call has handed on a part of a counted binding. Its result can wait in a slot.
+func handed_on(first: Int, stop: Int, before: u64) -> Bool
+uses io:
+    let op = ir.op(ir.pc() - 1)
+    return (op == ir.CALL || op == ir.DYNAMIC || op == ir.LOCAL) &&
+        !loans.path_to(first, stop) && lent_part_of(before)
+
+// Whether the value is a name for a part that a counted binding keeps.
+func on_loan(before: u64) -> Bool
+uses io:
+    let last = ir.pc() - 1
+    return last > 0 && ir.op(last) == ir.LOCAL && !waiting(last) && lent_part_of(before)
+
+func lent_part_of(before: u64) -> Bool
+uses io:
+    if !counting():
+        return false
+    let stop = views.loans_at(before)
+    var i = views.loans_of()
+    while i != 0 && i != stop:
+        let owner = writeback.lender(views.loan_of(i))
+        if owner > 65536 && (shares_parts(sym.typ(owner)) ||
+           sym.inout_binding(owner) && bare(sym.typ(owner))):
+            part_lender = owner
+            return true
+        i = views.next_of(i)
+    return false
+
+func bare(ty: Int) -> Bool:
+    return ty == 3 || sym.flat_slice(ty)
+
+pub func counting() -> Bool
+uses io:
+    return supported() && !host.tsir()
+
+// Nobody owns the bare value on the stack until its next place takes it.
+func give() -> Int
+uses io:
+    needed = true
+    return ir.emit(ir.COLLECTION, ir.GIVEN, 1)
+
+// The value of a try expression leaves its outcome.
+pub func payload_taken(whole: Int, ty: Int) -> Int
+uses io:
+    if shares_parts(whole) && bare(ty) && ir.op(ir.pc() - 1) == ir.FIELD:
+        give()
+    return ty
+
+// A consume argument of this type names a part of a local value, which keeps it.
+pub func part_argument(id: Int, ty: Int, before: u64) -> Int
+uses io:
+    if sym.slice(ty) && views.from_caller():
+        // The caller of this function can have lent a window here.
+        return ty
+    if (bare(ty) || gen.destroys(ty)) && counting():
+        // The callee gets the value itself, not a loan.
+        views.shed(before)
+    let last = ir.pc() - 1
+    if !bare(ty) || !counting() || !(payload_name() || shares_parts(sym.typ(id)) &&
+       ir.op(last) == ir.FIELD && ir.aux(last) == 0):
+        return ty
+    own_share_of(ty, before)
+    views.extract(ty)
+    return give()
+
+// A String leaves its name for a consume argument. The callee can hand it back or drop it, so
+// the caller stays its owner until the result takes it.
+pub func text_argument(ty: Int) -> Int
+uses io:
+    if ty == 3:
+        return leave_name(ty)
+    return ty
+
+// An implicit optional goes around the plain value of a name. The name keeps its share.
+pub func wrap_name(whole: Int, ty: Int) -> Int
+uses io:
+    let last = ir.pc() - 1
+    if !bare(ty) || !counts(whole) || ir.op(last) != ir.LOCAL && ir.op(last) != ir.DEREF ||
+       ir.aux(last) != 0 || !sym.local_name(lex.at() - 1):
+        return ty
+    let id = sym.local_id(lex.at() - 1)
+    if (ir.op(last) == ir.DEREF) != sym.inout_binding(id):
+        return ty
+    if sym.typ(id) != ty || places.guard_slot(id) != 0 || places.payload_base(id) != 0:
+        return ty
+    take_share(ty)
+    return give()
+
+// A callee can hand back a text of its caller. The optional around it needs a share then.
+pub func wrap_result(whole: Int, ty: Int) -> Int
+uses io:
+    if ty == 3 && counts(whole) && produced(ir.pc() - 1):
+        return require_text(0)
+    return ty
+
+pub func lends_optional(whole: Int, ty: Int) -> Bool
+uses io:
+    return bare(ty) && wraps(whole, ty) && ir.op(ir.pc() - 1) != ir.TEXT
+
+// The same for an argument that the callee only reads. The caller ends the optional.
+pub func lend_name(whole: Int, ty: Int, before: u64) -> Bool
+uses io:
+    let last = ir.pc() - 1
+    if !lends_optional(whole, ty):
+        return false
+    if !ir.given(last):
+        if last != joined && !(produced(last) && views.ownerless(before)):
+            own_share_of(ty, before)
+        else if ty == 3 && last != joined:
+            require_text(0)
+        views.extract(ty)
+        give()
+    return true
+
+// The guard of the old name, or a list, lets go of a String or a plain slice. The next name
+// has no guard: a variable can get another value later, and a result can leave on one path.
+pub func leave_name(ty: Int) -> Int
+uses io:
+    let last = ir.pc() - 1
+    if bare(ty) && counting() && (ir.op(last) == ir.SAVE && ir.aux(last) == ir.DISARM ||
+       ir.op(last) == ir.SETFIELD && settled(last, 0)):
+        return give()
+    return ty
+
+// Whether this binding has just got a value that nobody else owns, from such a place.
+func named_alone(id: Int) -> Bool
+uses io:
+    return bare(sym.typ(id)) && id > 65536 + sym.size(sym.current()) &&
+        ir.op(ir.pc() - 1) == ir.SAVE && ir.given(ir.pc() - 2)
+
+// The call can hand on what only its operands keep alive.
+pub func own_handed(ty: Int, before: u64) -> Int
+uses io:
+    if !bare(ty) || !lent_part_of(before):
+        return ty
+    own_share_of(ty, before)
+    views.detach(ty)
+    return give()
+
+// The same for a part of a global. Anybody can replace it while the result is in use.
+pub func own_global(ty: Int, before: u64) -> Int
+uses io:
+    if counts(ty):
+        own_counted(ty, before)
+        return views.extract(ty)
+    if !bare(ty) || !counting():
+        return ty
+    own_share_of(ty, before)
+    views.extract(ty)
+    return give()
+
+// Every way to the value of an expression makes it an owner. The next place cannot tell which
+// way it took.
+pub func own_branch(ty: Int, before: u64) -> Int
+uses io:
+    if sym.callable(ty) && counting() && !moving && ir.op(ir.pc() - 1) == ir.FIELD &&
+       !settled(ir.pc() - 1, 0):
+        // The owner of a record from a global does not show in the flags of its closures.
+        return take_share(ty)
+    if !bare(ty):
+        return own_callbacks(ty, before)
+    let taken = moving
+    moving = false
+    let last = ir.pc() - 1
+    if !counting() || temporary(ty) || ir.op(last) == ir.TEXT:
+        return 0
+    if leases.region() != 0:
+        // The island ends this value, and a later look at its storage would fail.
+        return 0
+    if taken || settled(last, 0) && !produced(last):
+        return give()
+    if views.ownerless(before) && produced(last):
+        if ty == 3:
+            return require_text(0)
+        return give()
+    return own_share_of(ty, before)
+
+// An element has left its list, or a value its guard, for a variable without a guard.
+func leaves_owner(id: Int) -> Bool
+uses io:
+    let last = ir.pc() - 1
+    return places.guard_slot(id) == 0 &&
+        (ir.op(last) == ir.SETFIELD && settled(last, 0) ||
+        ir.op(last) == ir.SAVE && ir.aux(last) == ir.DISARM)
+
+// A String or a plain slice of somebody else becomes the value of a variable. A record can
+// lose its part, and a variable of the caller lives longer than the owner here.
+pub func assign_part(id: Int, start: Int, ty: Int) -> Int
+uses io:
+    let taken = moving
+    let last = ir.pc() - 1
+    if !bare(ty) || !counting() || exchanges(id, start):
+        return id
+    if leaves_owner(id):
+        return give()
+    if !sym.inout_binding(id) && !taken && (names_place(start) || names_text(start, ty)):
+        return name_share(ty)
+    if sym.inout_binding(id) && sym.slice(ty) && names_place(start):
+        // Two places of the caller never get the same list.
+        return id
+    let handed = handed_on(start, lex.at(), 0u64)
+    let part = ir.op(last) == ir.FIELD && counted_root(start, lex.at()) != 0
+    if taken || views.ownerless(0) && !handed && !part || ir.op(last) == ir.TEXT:
+        return id
+    let item = ir.op(last) == ir.DEREF && lent_part_of(0u64)
+    if !handed && !item && !on_loan(0u64) && (settled(last, 0) || !part &&
+       !(ir.op(last) == ir.LOCAL && sym.inout_binding(id))):
+        return id
+    if !sym.inout_binding(id):
+        return name_share(ty)
+    own_share_of(ty, 0)
+    return views.extract(ty)
+
+// A loop that makes this window again uses the same words of the frame. A second name for the
+// old window would then see the new one, so the variable gets a share of its own.
+pub func assign_window(id: Int, ty: Int) -> Int
+uses io:
+    let last = ir.pc() - 1
+    if !sym.flat_slice(ty) || !counting() || sym.kind(id) != 5 || !places.looping():
+        return id
+    if window(last) && renamed(sym.token(id)) ||
+       ir.op(last) == ir.LOCAL && ir.arg(last) != sym.value(id) && names_window(last):
+        return name_share(ty)
+    return id
+
+func window(i: Int) -> Bool:
+    return ir.op(i) == ir.WINDOW || ir.op(i) == ir.RAW_SLICE
+
+// Whether the local that this operation reads has named a window so far.
+func names_window(i: Int) -> Bool:
+    var k = i - 1
+    while k > 0 && ir.op(k) != ir.ENTER:
+        if ir.op(k) == ir.SAVE && ir.arg(k) == ir.arg(i) && window(k - 1):
+            return true
+        k -= 1
+    return false
+
+// Whether some statement of this function gives another name to the whole value of the local
+// with this declaration, or the value of another name to it, and whether a loop follows.
+func renamed(declared: Int) -> Bool:
+    let name = lex.name(declared)
+    var again = false
+    var looping = places.looping()
+    var i = declared + 1
+    while lex.kind(i) != 0 && lex.col(i) > sym.margin(sym.current()):
+        looping = looping || lex.eq(i, "for") || lex.eq(i, "while")
+        if lex.name(i) == name && lex.kind(i) == 1:
+            again = again || lex.eq(i - 1, "=") && lex.line(i + 1) != lex.line(i) ||
+                lex.eq(i + 1, "=") && lex.kind(i + 2) == 1 && lex.line(i + 3) != lex.line(i)
+        i += 1
+    return again && looping
+
+// Whether this is the first value of a variable that shares its windows with other names.
+func first_window(start: Int) -> Bool:
+    var t = start
+    while t > 0 && !lex.eq(t - 1, "var") && lex.line(t - 1) == lex.line(start):
+        t -= 1
+    return window(ir.pc() - 1) && lex.eq(t - 1, "var") && renamed(t)
+
+// A result has its own share of the part that it names, and of a String if the function can also
+// return a new one. The caller cannot tell the one from the other.
+pub func own_result(first: Int, ty: Int, before: u64) -> Int
+uses io:
+    if !bare(ty):
+        leaving = true
+        let kept = own_callbacks(ty, before)
+        leaving = false
+        return kept
+    // The caller of a function that can fail takes the value out of a counted outcome.
+    if counts(sym.typ(sym.current())) || gives(sym.current()) && !lex.eq(first - 1, "throw"):
+        return own_branch(ty, before)
+    let taken = moving
+    moving = false
+    let last = ir.pc() - 1
+    if taken || !counting() || last < 1 || waiting(last - 1):
+        return 0
+    var t = first
+    var stop = lex.at()
+    while lex.eq(t, "(") && lex.eq(stop - 1, ")"):
+        t += 1
+        stop -= 1
+    var part = lent_part_of(before) || global_part(last)
+    if !part && lex.kind(t) == 1 && loans.path_to(t, stop):
+        let id = sym.known(t)
+        part = ir.op(last) == ir.FIELD && ir.aux(last) == 0 && id > 0 &&
+            shares_parts(sym.typ(id)) ||
+            ir.op(last) == ir.LOCAL && id > 65536 && t + 1 == stop && names_part(id)
+    let lent = !views.unowned_text(before)
+    if !part && ty == 3 && (lent && !mixes_owners() ||
+       !lent && (ir.op(last) == ir.CALL || waiting(last))):
+        // The ownership pass knows whether another way out returns a new value.
+        ir.emit(ir.IMM, 0, ir.LENT_RESULT)
+        return ir.emit(ir.POP, 0, 0)
+    if !part && (ty != 3 || !lent):
+        return 0
+    own_share_of(ty, before)
+    return views.extract(ty)
+
+// Whether this function can also hand back a share of its own. The caller cannot tell such
+// a result from one of its arguments if both are the same text.
+func mixes_owners() -> Bool
+uses io:
+    let id = sym.current()
+    for i in 0..<sym.size(id):
+        let ty = sym.argtype(id, i)
+        if sym.mode(id, i) > 1 && !views.plain_result(ty) || counts(ty):
+            return true
+    return false
+
+// Whether the value is a part of a global, which the views do not know as its owner.
+func global_part(i: Int) -> Bool
+uses io:
+    return ir.op(i) == ir.FIELD && ir.aux(i) == 0 && (from_global(i) || global_path())
+
+// Whether the path that ends here starts at a global. It can have indexes and brackets.
+func global_path() -> Bool
+uses io:
+    var t = lex.at() - 1
+    while t > 0:
+        if lex.eq(t, "]") || lex.eq(t, ")"):
+            let open = opening(t)
+            if lex.eq(t, ")") && (lex.kind(open - 1) == 1 || lex.eq(open - 1, "]") ||
+               lex.eq(open - 1, ">")):
+                return false
+            if lex.eq(t, ")"):
+                t -= 1
+            else:
+                t = open - 1
+        else if lex.eq(t - 1, "."):
+            t -= 2
+        else:
+            break
+    if lex.kind(t) != 1 || sym.local_name(t):
+        return false
+    let id = sym.known(t)
+    return id > 0 && id <= 65536 && sym.kind(id) == 2
+
+func opening(from: Int) -> Int:
+    var depth = 0
+    var i = from
+    while i > 0:
+        if lex.eq(i, ")") || lex.eq(i, "]") || lex.eq(i, "}"):
+            depth += 1
+        if lex.eq(i, "(") || lex.eq(i, "[") || lex.eq(i, "{"):
+            depth -= 1
+            if depth == 0:
+                return i
+        i -= 1
+    return i
+
+// The next place of this list ends it. The matched value or the global keeps its own share.
+pub func keep_named(ty: Int) -> Int
+uses io:
+    if !sym.slice(ty) || !bare(ty) && !counts(ty):
+        return ty
+    if !global_part(ir.pc() - 1) && (!payload_name() || views.from_outside()):
+        return ty
+    take_share(ty)
+    if !bare(ty):
+        return ty
+    views.extract(ty)
+    return give()
+
+// The String of a local name goes into a list, which gets a share of it. The name keeps its own.
+pub func keep_text(ty: Int, start: Int) -> Int
+uses io:
+    if ty != 3 || !counting() || views.private_result() || start + 1 != lex.at() ||
+       !sym.local_name(start) || views.parameter(sym.local_id(start)):
+        return ty
+    take_share(ty)
+    views.extract(ty)
+    return give()
+
+// A consume argument names an element of a tuple or of an unnamed value, which keeps its share.
+// True if the callee gets a share of its own.
+pub func element_argument(root: Int, ty: Int, before: u64) -> Bool
+uses io:
+    let last = ir.pc() - 1
+    if !counting() || ir.given(last) || counts(ty) && last == joined:
+        return counting()
+    if bare(ty) && global_part(last):
+        own_share_of(ty, before)
+        views.extract(ty)
+        return give() != 0
+    if !lent_part_of(before) || ty != 3 && views.from_outside() ||
+       sym.local_name(root) && views.parameter(sym.local_id(root)):
+        return false
+    if counts(ty) && sym.record(ty) && ir.op(last) != ir.RECORD:
+        own_counted(ty, before)
+        views.extract(ty)
+        return true
+    if !bare(ty) || (ir.op(last) != ir.FIELD || ir.aux(last) != 0) && ir.op(last) != ir.DEREF:
+        return false
+    own_share_of(ty, before)
+    views.extract(ty)
+    return give() != 0
+
+// A closure ends what it has captured. The matched value keeps its own share of the payload,
+// and so does a String, which can have other names.
+pub func capture_payload(id: Int, ty: Int) -> Int
+uses io:
+    if counting() && (ty == 3 || names_part(id) && (bare(ty) || sym.callable(ty))):
+        return take_share(ty)
+    return 0
+
+// The target of a value that a callee consumes.
+pub const CALLEE: Int = -1
+
+// A whole value leaves its binding while the rest of the function still uses names for its
+// payload. The new owner gets shares of its own, and the binding ends the old ones later.
+pub func keep_payloads(id: Int, target: Int, result: Bool) -> Bool
+uses io:
+    let ty = sym.typ(id)
+    if !counting() || places.guard_slot(id) == 0 && !gen.destroys(ty):
+        return false
+    var used = false
+    for slot in id - 65536 + 1..<sym.depth() + 1:
+        if payload_of(65536 + slot, id) && used_later(65536 + slot):
+            used = true
+            if !gen.destroys(sym.typ(65536 + slot)) || result:
+                continue
+            // Such a value cannot have a second owner.
+            places.disown(slot)
+            if target == CALLEE || target == 0 && inner_block(sym.token(65536 + slot)):
+                // The new one ends first.
+                places.invalidate(slot, lex.at() - 1)
+    if !used || !counts(ty):
+        return false
+    cleanup.arm(id, 1)
+    moving = false
+    return true
+
+// The same for the names of its other parts.
+pub func keep_lent_parts(id: Int) -> Bool
+uses io:
+    if !counting() || !counts(sym.typ(id)) || places.guard_slot(id) == 0 || !lends_later(id):
+        return false
+    cleanup.arm(id, 1)
+    moving = false
+    return true
+
+// The same for one part of the value that moves.
+pub func keeps_payload(id: Int, ty: Int) -> Bool
+uses io:
+    if !counting() || !bare(ty) && !counts(ty) || gen.destroys(ty):
+        return false
+    // Another name of the part can read it after the move.
+    if lends_later(id):
+        return true
+    for slot in id - 65536 + 1..<sym.depth() + 1:
+        if payload_of(65536 + slot, id) && used_later(65536 + slot):
+            return true
+    return false
+
+// Whether this statement is in a block inside of the one with this token.
+func inner_block(t: Int) -> Bool:
+    return line_column(lex.at() - 1) > line_column(t)
+
+func line_column(t: Int) -> Int:
+    var i = t
+    while i > 0 && lex.line(i - 1) == lex.line(t):
+        i -= 1
+    return lex.col(i)
+
+// Whether this binding names the payload of the value, or of a part of it.
+func payload_of(name: Int, id: Int) -> Bool:
+    return !places.gone(name - 65536) &&
+        (places.refers(name, id) || places.pattern_binding(name) && sym.depends_on(name, id))
+
+func used_later(id: Int) -> Bool:
+    let name = lex.name(sym.token(id))
+    var i = lex.at()
+    while lex.kind(i) != 0 && lex.col(i) > sym.margin(sym.current()):
+        if lex.name(i) == name && lex.kind(i) == 1 && !lex.eq(i - 1, "."):
+            return true
+        i += 1
+    return false
+
+// The matched value ends its payload later. Nothing happens at the drop of such a name.
+pub func leaves_payload(id: Int) -> Bool
+uses io:
+    let ty = sym.typ(id)
+    return counting() && (ty == 3 || sym.flat_slice(ty)) && places.pattern_binding(id) &&
+        places.guard_slot(id) == 0
+
+// Whether the value on the stack is such a name. Its value keeps the payload.
+func payload_name() -> Bool
+uses io:
+    let last = ir.pc() - 1
+    let t = lex.at() - 1
+    return counting() && ir.op(last) == ir.LOCAL && ir.aux(last) == 0 && sym.local_name(t) &&
+        !lex.eq(t - 1, ".") && names_part(sym.local_id(t)) &&
+        sym.value(sym.local_id(t)) == ir.arg(last)
+
+// Whether this binding is a name for the payload of a value that somebody else owns.
+func names_part(id: Int) -> Bool:
+    return places.pattern_binding(id) && places.payload_base(id) == 0 &&
+        places.guard_slot(id) == 0
+
+// A global gets a share of the text on the stack. The ownership pass takes the share back if
+// it can prove that nobody else owns the text.
+func share_text() -> Int
+uses io:
+    let last = ir.pc() - 1
+    if counting() && last == joined:
+        // Every way to this text has made it an owner.
+        return give()
+    if !counting() || ir.op(last) == ir.TEXT || ir.op(last) == ir.STRING_COPY ||
+       ir.keeping(last):
+        return last
+    return take_share(3)

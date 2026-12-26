@@ -2,10 +2,10 @@
 // operation, so calls keep the same single-slot ABI as integer code.
 module codegen.float
 
-import frontend.lexer as lex
-import ir.code as ir
-import link.image as bin
-import sema.symbols as sym
+import check.lexer as lex
+import check.code as ir
+import base.output as bin
+import check.symbols as sym
 
 func prefix(ty: Int) -> Int:
     if ty == sym.F32:

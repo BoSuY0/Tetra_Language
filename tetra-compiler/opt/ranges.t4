@@ -3,14 +3,14 @@
 // call site. A source span is never proof that a check can be removed.
 module opt.ranges
 
-import frontend.attributes as attrs
-import frontend.lexer as lex
-import ir.code as ir
-import ir.members as members
+import check.attributes as attrs
+import check.lexer as lex
+import check.code as ir
+import check.members as members
 import opt.range_facts as facts
-import opt.stack as stack
-import runtime.host as host
-import sema.symbols as sym
+import check.stack as stack
+import base.host as host
+import check.symbols as sym
 
 var head: Int
 var end: Int

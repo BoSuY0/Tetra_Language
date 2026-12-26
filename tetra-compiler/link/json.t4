@@ -1,7 +1,0 @@
-// Keep the original report API without a second copy of the writer state.
-module link.json
-
-pub import runtime.json_writer.{
-reset, canonical, compact, item, array, object, close, part, quoted, string, quote,
-key, field, boolean, number
-}

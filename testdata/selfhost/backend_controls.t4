@@ -2,16 +2,16 @@
 module backend_controls
 
 import backend_tool as t
-import driver.content as content
-import driver.document as data
-import driver.paths as paths
-import driver.spelling as str
-import driver.structured as doc
+import base.content as content
+import base.document as data
+import base.paths as paths
+import base.spelling as str
+import base.structured as doc
 import lib.core.process as proc
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.clock as clock
-import runtime.stream as stream
+import base.output as bin
+import base.clock as clock
+import base.stream as stream
 
 func signal_exit(signal: Int, subscribed: Bool) -> Int
 uses io, link:

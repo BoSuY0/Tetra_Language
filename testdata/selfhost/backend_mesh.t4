@@ -6,10 +6,10 @@ import backend_fixture as fx
 import backend_process as service
 import backend_sample as sample
 import backend_tool as t
-import driver.document as data
-import driver.paths as paths
-import driver.spelling as str
-import driver.structured as doc
+import base.document as data
+import base.paths as paths
+import base.spelling as str
+import base.structured as doc
 import lib.core.econet.mesh as mesh
 import lib.core.net.poll as poll
 import lib.core.net.socket as net
@@ -17,10 +17,10 @@ import lib.core.process as proc
 import lib.core.process.capture as capture
 import lib.core.wire as w
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.children as children
-import runtime.files as files
-import runtime.stream as stream
+import base.output as bin
+import base.children as children
+import base.files as files
+import base.stream as stream
 
 var scratch: w.Buffer
 var reply: w.Buffer

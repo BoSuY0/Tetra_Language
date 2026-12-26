@@ -2,13 +2,13 @@
 module backend_project_cache
 
 import backend_tool as t
-import driver.content as content
-import driver.paths as paths
-import driver.spelling as str
+import base.content as content
+import base.paths as paths
+import base.spelling as str
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import runtime.files as files
-import runtime.process as process
+import base.files as files
+import base.process as process
 
 var bare: Bool
 

@@ -2,15 +2,15 @@
 module link.pe
 
 import link.fixups as links
-import link.image as bin
-import link.product as product
+import base.output as bin
+import check.product as product
 import link.reloc as rel
-import ir.code as ir
-import ir.scalar_trap as scalar
-import frontend.attributes as attrs
-import frontend.lexer as lex
-import runtime.host as host
-import sema.symbols as sym
+import check.code as ir
+import check.scalar_trap as scalar
+import check.attributes as attrs
+import check.lexer as lex
+import base.host as host
+import check.symbols as sym
 
 const OPT: Int = 152
 const IMPORTS: Int = 4096

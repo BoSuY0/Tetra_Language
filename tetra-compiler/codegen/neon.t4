@@ -2,11 +2,11 @@
 // UZP1 extracts the low words without reading an incomplete pair.
 module codegen.neon
 
-import frontend.lexer as lex
-import ir.code as ir
-import link.image as bin
+import check.lexer as lex
+import check.code as ir
+import base.output as bin
 import opt.lanes as lanes
-import sema.symbols as sym
+import check.symbols as sym
 
 func gather(reg: Int, first: Int, n: Int, wide: Bool) -> Int:
     let address = (first / 2 * 1024 + reg * 32) as u32

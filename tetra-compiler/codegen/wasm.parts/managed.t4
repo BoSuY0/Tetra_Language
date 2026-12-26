@@ -2,7 +2,7 @@
 // They take their arguments as values of 64 bits and answer with one.
 module codegen.wasm
 
-import ir.allocator as plan
+import check.allocator as plan
 
 // A cell for the operand of a joined text that goes back to the heap.
 const LOOSE: Int = 32

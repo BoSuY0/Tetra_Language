@@ -3,14 +3,14 @@
 // writer replaces it; reserve an independent record in that reader's frame.
 module opt.callback_cells
 
-import ir.code as ir
-import ir.members as members
+import check.code as ir
+import check.members as members
 import opt.snapshots as snapshots
-import opt.stack as stack
-import runtime.host as host
-import sema.environments as policy
-import sema.symbols as sym
-import sema.views as views
+import check.stack as stack
+import base.host as host
+import check.environments as policy
+import check.symbols as sym
+import check.views as views
 
 func retirement(i: Int) -> Bool:
     return i + 2 < ir.pc() && ir.op(i) == ir.REF && ir.op(i + 1) == ir.COLLECTION &&

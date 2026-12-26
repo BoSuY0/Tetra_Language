@@ -1,0 +1,132 @@
+// Decode the runner's MET2 timings. Use the compiler's decimal conversion
+// for the same binary64 rounding that is used for source literals.
+module commands.web_metrics
+
+import base.document as data
+import commands.medians as medians
+import base.structured as doc
+import check.decimal as decimal
+import check.lexer as lex
+import lib.core.json.codec as codec
+import lib.core.wire as wire
+import base.column as col
+import base.host as host
+
+var results: ptr
+
+pub func start() -> Int
+uses io:
+    results = col.wide(31 * 4)
+    return 0
+
+pub func get(index: Int, metric: Int) -> f64
+uses io:
+    return core.f64_from_bits(col.load(results, index * 4 + metric) as u64)
+
+func save(index: Int, metric: Int, value: f64) -> Int
+uses io:
+    let bits = core.f64_bits(value)
+    if bits >> 52 >= 2047u64:
+        return host.fail("invalid Web latency")
+    return col.store(results, index * 4 + metric, bits as i64)
+
+pub func optional(d: borrow data.Document, i: Int, key: borrow String) -> Int
+uses io:
+    let at = data.field(d, i, key)
+    if at == -2:
+        return host.fail("duplicate field in Web runner trace")
+    if at < 0:
+        return 0
+    return 1
+
+func number(d: borrow data.Document, i: Int, key: borrow String, missing: Bool) -> f64
+uses io:
+    let at = data.field(d, i, key)
+    let t = data.token(d, at)
+    let s = data.bytes(d, at)
+    if t.kind != codec.NUMBER || s.len > 1024:
+        host.fail("expected Web runner timing")
+    if wire.view_byte(s, 0) == 45:
+        // The current harness encodes absence as -1, older traces use 0.
+        if missing && s.len == 2 && wire.view_byte(s, 1) == 49:
+            return 0.0
+        host.fail("negative Web runner timing")
+    host.reset_document()
+    host.generated(s)
+    decimal.portable(lex.span(0, s.len, 4))
+    let bits = decimal.low() as u32 as u64 | decimal.high() as u64 << 32
+    return core.f64_from_bits(bits)
+
+func positive(d: borrow data.Document, i: Int, key: borrow String) -> f64
+uses io:
+    let result = number(d, i, key, false)
+    if result <= 0.0:
+        host.fail("nonpositive Web runner phase timing")
+    return result
+
+func timings(d: borrow data.Document, index: Int) -> Int
+uses io:
+    let i = data.field(d, 0, "timings_ms")
+    let extra = optional(d, i, "resize_step") + optional(d, i, "resize_present") +
+        optional(d, i, "close_step")
+    if doc.members(d, i) != 4 + extra:
+        return host.fail("unexpected Web runner timings")
+    let cold = positive(d, i, "bootstrap") + positive(d, i, "initial_present")
+    let warm = positive(d, i, "interaction_step") + positive(d, i, "interaction_present")
+    save(index, 0, cold)
+    return save(index, 1, warm)
+
+func frame(d: borrow data.Document, i: Int) -> f64
+uses io:
+    let more = optional(d, i, "generation") + optional(d, i, "allocationCount") +
+        optional(d, i, "allocatedBytes") + optional(d, i, "workerWakeups") +
+        optional(d, i, "handle")
+    let flags = data.integer(d, i, "flags")
+    if doc.members(d, i) != 7 + more || flags < 0 || flags > 7:
+        host.fail("unknown MET2 fields or flags")
+    let build = doc.natural(d, i, "frameBuildMicros")
+    let raster = doc.natural(d, i, "rasterMicros")
+    if flags & 1 != 0:
+        if build > 9223372036854775807i64 - raster:
+            host.fail("MET2 frame duration overflow")
+        medians.ratio((build + raster) as f64 / 1000.0)
+    else if build != 0i64 || raster != 0i64:
+        host.fail("MET2 frame timing without validity flag")
+    let stamp = doc.natural(d, i, "inputTimestampMS")
+    let serial = doc.natural(d, i, "inputSerial")
+    let presented = number(d, i, "presentedTimestampMS", false)
+    let latency = number(d, i, "inputToPresentMS", flags & 4 == 0)
+    if flags & 4 == 0:
+        if stamp != 0i64 || serial != 0i64 || latency != 0.0:
+            host.fail("MET2 input without validity flag")
+        return -1.0
+    let delta = presented - stamp as f64
+    if stamp == 0i64 || serial == 0i64 || delta < 0.0 ||
+       delta - latency > 0.5 || latency - delta > 0.5:
+        host.fail("invalid input-correlated MET2 presentation")
+    return latency
+
+pub func read(d: borrow data.Document, index: Int) -> Int
+uses io:
+    timings(d, index)
+    let list = doc.array(d, 0, "frame_metrics")
+    let end = data.token(d, list).next
+    var i = list + 1
+    var count = 0
+    while i < end:
+        count += 1
+        i = data.token(d, i).next
+    if count > 30000:
+        return host.fail("excessive Web frame count")
+    medians.start(count)
+    i = list + 1
+    var worst = -1.0
+    while i < end:
+        let latency = frame(d, i)
+        if latency > worst:
+            worst = latency
+        i = data.token(d, i).next
+    if worst < 0.0:
+        return host.fail("missing input-correlated MET2 presentation")
+    save(index, 2, worst)
+    return save(index, 3, medians.p95())

@@ -1,23 +1,23 @@
 // Linux x64 whole-file Unicode conformance. No range or short mode.
 module main
 
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as str
+import base.lines as lines
+import base.paths as paths
+import base.spelling as str
 import lib.core.base64 as base64
 import lib.core.process as process
 import lib.core.string.utf8 as utf8
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.image as bin
-import link.json as json
-import runtime.digest as digest
-import runtime.entries as entries
-import runtime.files as files
-import runtime.host as host
-import runtime.inflate as inflate
-import runtime.stream as stream
-import runtime.supervised_capture as supervised
+import base.output as bin
+import base.json_writer as json
+import base.digest as digest
+import base.entries as entries
+import base.files as files
+import base.host as host
+import base.inflate as inflate
+import base.stream as stream
+import base.supervised_capture as supervised
 
 const USAGE: String = "conformance reference DIR ID | run|verify DIR ID COMPILER SHA256 [PROOF]"
 const TEST: String = "./compiler/tests/semantics/TestSurfaceTextUnicode17Official"

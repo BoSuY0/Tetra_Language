@@ -2,15 +2,15 @@
 // exposes. Read system libraries as data; never load or run their initializers.
 module link.elf_imports
 
-import frontend.lexer as lex
+import check.lexer as lex
 import lib.core.wire as wire
 import lib.sys.linux as linux
 import link.elf_input as elf
-import link.image as bin
+import base.output as bin
 import link.reloc as rel
 import link.relocatable as obj
-import runtime.files as files
-import runtime.host as host
+import base.files as files
+import base.host as host
 
 var requests: [4096]Int
 var types: [4096]Int

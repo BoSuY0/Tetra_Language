@@ -1,0 +1,187 @@
+// Decode checked T4I ownership and task projections into the same field
+// numbers as the local resource journal. The header's stub expression can
+// be deliberately simpler than this mapping (e.g. a borrowed field swap).
+module check.imported_paths
+
+import base.document as doc
+import check.lexer as lex
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import base.column as column
+import base.host as host
+import check.projections as projections
+import check.signature as sig
+import check.symbols as sym
+import check.variants as cases
+
+var heads: ptr
+var rows: ptr
+var parts: ptr
+var used: Int
+var count: Int
+
+func error() -> Int
+uses io:
+    return host.fail("invalid T4I resource projection")
+
+pub func first(id: Int) -> Int
+uses io:
+    if count == 0:
+        return 0
+    return column.read(heads, id)
+
+pub func next(row: Int) -> Int
+uses io:
+    return column.read(rows, row * 4)
+
+pub func input(row: Int) -> Int
+uses io:
+    return column.read(rows, row * 4 + 1)
+
+pub func source(row: Int) -> Int
+uses io:
+    return column.read(rows, row * 4 + 2)
+
+pub func output(row: Int) -> Int
+uses io:
+    return column.read(rows, row * 4 + 3)
+
+pub func part(index: Int) -> Int
+uses io:
+    return column.read(parts, index)
+
+func span(data: wire.View, start: Int, stop: Int) -> wire.View:
+    unsafe:
+        return wire.View(data: data.data.offset(start as isize), len: stop - start)
+
+func number(text: wire.View, offset: Int) -> Int
+uses io:
+    if offset >= text.len:
+        return error()
+    var n = 0
+    var i = offset
+    while i < text.len:
+        let digit = wire.view_byte(text, i) - 48
+        if digit < 0 || digit > 9 || n > 65535:
+            return error()
+        n = 10 * n + digit
+        i += 1
+    return n
+
+func member(record: Int, name: wire.View) -> Int
+uses io:
+    var i = 0
+    while i < sym.size(record):
+        let t = sym.argname(record, i)
+        if doc.compare(name, host.view(lex.begin(t), lex.end(t) - lex.begin(t))) == 0:
+            return i
+        i += 1
+    return error()
+
+func end(text: wire.View, start: Int) -> Int:
+    var i = start
+    while i < text.len && wire.view_byte(text, i) != 46:
+        i += 1
+    return i
+
+func path(ty: Int, key: wire.View, task: Bool) -> Int
+uses io:
+    if key.len < 0 || used >= 262080:
+        return error()
+    let start = used
+    used += 1
+    var at = 0
+    var value = ty
+    while at < key.len:
+        if !sym.record(value) || used - start > 32:
+            return error()
+        let record = value - 32
+        var stop = end(key, at)
+        let name = span(key, at, stop)
+        var field = 0
+        var tag = -1
+        if cases.optional(value):
+            if doc.compare(name, wire.text_view("$elem")) != 0:
+                return error()
+            field = 1
+        else if cases.tagged(value):
+            if name.len < 6 || doc.compare(span(name, 0, 5), wire.text_view("$case")) != 0:
+                return error()
+            tag = number(name, 5)
+            if tag >= cases.count(record) || stop >= key.len:
+                return error()
+            at = stop + 1
+            stop = end(key, at)
+            let leaf = span(key, at, stop)
+            if leaf.len < 8 || doc.compare(span(leaf, 0, 7), wire.text_view("payload")) != 0:
+                return error()
+            let ordinal = number(leaf, 7)
+            if ordinal >= cases.size(record, tag):
+                return error()
+            field = cases.column(record, tag, ordinal + 1)
+        else:
+            field = member(record, name)
+        value = sym.argtype(record, field)
+        if tag >= 0:
+            field = projections.key(tag, field)
+        column.write(parts, used, field)
+        used += 1
+        if stop + 1 == key.len:
+            return error()
+        at = stop + 1
+    if task && value != sym.LEGACY_TASK && !sym.typed_ticket(value):
+        return error()
+    if !task && !sym.slice(value) && value != 25 && value != 3:
+        return error()
+    column.write(parts, start, used - start - 1)
+    return start
+
+func record(id: Int, index: Int, from: Int, to: Int) -> Int
+uses io:
+    if count >= 65535:
+        return error()
+    count += 1
+    let row = count * 4
+    column.write(rows, row, column.read(heads, id))
+    column.write(rows, row + 1, index)
+    column.write(rows, row + 2, from)
+    column.write(rows, row + 3, to)
+    return column.write(heads, id, count)
+
+func decode(tree: borrow doc.Document, id: Int, ty: Int, map: Int, task: Bool) -> Int
+uses io:
+    let obj = doc.token(tree, map)
+    if obj.kind == json.NULL:
+        return 0
+    if obj.kind != json.OBJECT:
+        return error()
+    if count == 0:
+        heads = column.reserve(65536)
+        rows = column.reserve(262144)
+        parts = column.reserve(262144)
+    var i = map + 1
+    while i < obj.next:
+        let dest = path(ty, doc.string(tree, i), task)
+        let refs = doc.token(tree, i + 1)
+        if refs.kind != json.ARRAY || refs.next <= i + 2:
+            return error()
+        var j = i + 2
+        while j < refs.next:
+            let index = doc.integer(tree, j, "param_index")
+            if index < 0 || index >= sym.size(id):
+                return error()
+            let arg = doc.string(tree, doc.field(tree, j, "param_path"))
+            let src = path(sym.argtype(id, index), arg, task)
+            record(id, index, src, dest)
+            j = doc.token(tree, j).next
+        i = refs.next
+    return count
+
+pub func load(tree: borrow doc.Document, id: Int, result: Int, failure: Int) -> Int
+uses io:
+    let ty = sig.value(id)
+    decode(tree, id, ty, doc.field(tree, result, "owner_summary"), false)
+    decode(tree, id, ty, doc.field(tree, result, "resource_summary"), true)
+    if sig.raised(id) != 0:
+        decode(tree, id, sig.raised(id), doc.field(tree, failure, "resource_summary"), true)
+    return first(id)

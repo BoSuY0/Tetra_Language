@@ -194,20 +194,20 @@ cross-build cannot establish host support.
   before interpreting the separate signal and exit code. Do not accept
   partial output after errors. A process group alone cannot reap a
   descendant that moved to another group. The [tool adapter](
-  ../../tetra-compiler/runtime/supervised_capture.t4) takes sole ownership
+  ../../tetra-compiler/base/supervised_capture.t4) takes sole ownership
   of descendants for each command and fails closed on cleanup failure.
 - The general [filesystem API](../../lib/core/fs/fs.tetra) provides opens
   relative to a directory, reads, writes, sync and rename. The verifier
-  uses [runtime files](../../tetra-compiler/runtime/files.t4) for no-follow
+  uses [runtime files](../../tetra-compiler/base/files.t4) for no-follow
   opens, identity checks and exclusive installation. [Snapshot copying](
   ../../tools/native_verify/main.parts/image.t4) hashes the same bounded
   bytes it writes. [Store locks](../../tools/native_verify/main.parts/store.t4)
   allow concurrent readers but exclude maintenance. Same-user test programs
   still require a stronger boundary around the receipt writer.
-- [Digests](../../tetra-compiler/runtime/digest.t4) use the core SHA-256
-  implementation. [Documents](../../tetra-compiler/driver/document.t4)
+- [Digests](../../tetra-compiler/base/digest.t4) use the core SHA-256
+  implementation. [Documents](../../tetra-compiler/base/document.t4)
   use the core JSON tokenizer and bounded token storage. TOON uses a
-  [separate reader](../../tetra-compiler/driver/toon_reader.t4). Parsing
+  [separate reader](../../tetra-compiler/build/toon_reader.t4). Parsing
   alone does not establish unique fields, required keys or test identity.
 
 Linux arm64 needs a verified syscall and data layout adapter, including

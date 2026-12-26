@@ -1,0 +1,240 @@
+// Validate the same cross-links as the Surface release validator. The
+// chain is a projection of supplied evidence, never a newly rendered frame.
+module commands.morph_evidence
+
+import base.document as data
+import base.lines as lines
+import commands.morph_fields as f
+import commands.morph_render as render
+import build.origins as origins
+import base.paths as paths
+import base.spelling as str
+import base.structured as doc
+import base.output as bin
+import base.json_writer as json
+import base.host as host
+
+var chain: Int
+
+func coverage(d: borrow data.Document) -> Int
+uses io:
+    let primitives = f.list(d, 0, "core_primitives")
+    if !f.has(d, primitives, "block") ||
+       f.has(d, primitives, "button") || f.has(d, primitives, "card") ||
+       f.has(d, primitives, "textfield") || f.has(d, primitives, "textbox") ||
+       f.has(d, primitives, "sidebar") || f.has(d, primitives, "modal"):
+        return host.fail("invalid core Morph primitives")
+    let claims = f.list(d, 0, "nonclaims")
+    f.require(d, claims, "no electron runtime claim")
+    f.require(d, claims, "no react runtime claim")
+    f.require(d, claims, "no css runtime claim")
+    f.require(d, claims, "no dom-authored ui claim")
+    f.require(d, claims, "no gpu renderer production claim")
+    f.require(d, claims, "no macos production claim")
+    f.require(d, claims, "no windows production claim")
+    let g = f.section(d, 0, "negative_guards")
+    if !f.flag(d, g, "metadata_only_rejected") ||
+       !f.flag(d, g, "self_golden_rejected") ||
+       !f.flag(d, g, "precomputed_frame_rejected") ||
+       !f.flag(d, g, "missing_frame_artifact_rejected") ||
+       !f.flag(d, g, "no_dom_ui") ||
+       !f.flag(d, g, "no_css_runtime") ||
+       !f.flag(d, g, "no_react_runtime") ||
+       !f.flag(d, g, "no_electron_runtime") ||
+       !f.flag(d, g, "no_native_widgets") ||
+       !f.flag(d, g, "no_hidden_app_state") ||
+       !f.flag(d, g, "non_block_output_rejected") ||
+       !f.flag(d, g, "dirty_checkout_production_rejected") ||
+       !f.flag(d, g, "unsupported_target_rejected") ||
+       !f.flag(d, g, "renderer_owned_stable_proof_required"):
+        return host.fail("incomplete negative guards for Morph")
+    return primitives
+
+func header(d: borrow data.Document) -> Int
+uses io:
+    f.exact(d, 0, "schema", "tetra.surface.morph-rendered-beauty.v1")
+    f.exact(d, 0, "status", "pass")
+    let scope = f.exact(d, 0, "surface_scope", "surface-morph-rendered-beauty-linux-web")
+    let target = f.lower(f.field(d, 0, "target"))
+    if !str.is(target, "headless") && !str.is(target, "linux-x64-real-window") &&
+       !str.is(target, "wasm32-web-browser-canvas"):
+        return host.fail("unsupported Morph target")
+    f.field(d, 0, "scenario_name")
+    let commit = f.field(d, 0, "git_head")
+    f.same(d, 0, "git_commit", commit)
+    let claim = f.flag(d, 0, "product_claim")
+    if !origins.hexadecimal(commit, 40) || claim && f.flag(d, 0, "git_dirty") ||
+       !claim && f.flag(d, 0, "final_signoff"):
+        return host.fail("invalid Morph revision or product claim")
+    coverage(d)
+    return scope
+
+func tokens(d: borrow data.Document) -> Int
+uses io:
+    let m = f.section(d, 0, "morph_evidence")
+    f.hash(d, m, "source_sha256")
+    f.hash(d, m, "capsule_hash")
+    f.hash(d, m, "token_graph_hash")
+    f.hash(d, m, "resolved_morph_scene_hash")
+    f.hash(d, m, "block_scene_snapshot_hash")
+    let categories = f.list(d, m, "token_categories")
+    f.require(d, categories, "color")
+    f.require(d, categories, "space")
+    f.require(d, categories, "radius")
+    f.require(d, categories, "typography")
+    f.require(d, categories, "motion")
+    f.require(d, categories, "assets")
+    let list = f.list(d, m, "recipe_names")
+    let end = data.token(d, list).next
+    var i = list + 1
+    while i < end:
+        doc.text(d, i)
+        i += 1
+    let count = end - list - 1
+    if data.integer(d, m, "recipe_count") != count || data.integer(d, m, "token_count") < 1 ||
+       data.integer(d, m, "recipe_expansion_count") < count:
+        return host.fail("invalid Morph token or recipe count")
+    return m
+
+func snapshot(d: borrow data.Document, scope: Int, m: Int, source: Int) -> Int
+uses io:
+    let b = f.section(d, 0, "block_scene_snapshot")
+    f.exact(d, b, "schema", "tetra.surface.block-scene-snapshot.v1")
+    f.exact(d, b, "quality_level", "rich-renderable-block-scene-v1")
+    f.same(d, b, "surface_scope", scope)
+    f.same(d, b, "source", source)
+    f.hash(d, b, "rich_spec_hash")
+    f.same(d, b, "block_scene_hash", doc.field(d, m, "block_scene_snapshot_hash"))
+    let primitives = f.list(d, b, "core_primitives")
+    if !f.has(d, primitives, "block") || data.token(d, primitives).next != primitives + 2 ||
+       f.flag(d, b, "compact_props_only") || data.integer(d, b, "node_count") <= 0 ||
+       data.integer(d, b, "recipe_expansion_count") <= 0:
+        return host.fail("invalid block scene snapshot")
+    let c = f.section(d, b, "spec_coverage")
+    if !f.flag(d, c, "layout") ||
+       !f.flag(d, c, "paint") ||
+       !f.flag(d, c, "text") ||
+       !f.flag(d, c, "image") ||
+       !f.flag(d, c, "input") ||
+       !f.flag(d, c, "event") ||
+       !f.flag(d, c, "state") ||
+       !f.flag(d, c, "motion") ||
+       !f.flag(d, c, "accessibility"):
+        return host.fail("incomplete block scene coverage")
+    return b
+
+func pixels(d: borrow data.Document, s: Int, source: Int) -> Int
+uses io:
+    let p = f.section(d, 0, "pixel_evidence")
+    let name = f.path(f.field(d, p, "frame_artifact"))
+    let path = str.text(name)
+    if f.flag(d, p, "precomputed_fixture_frame") ||
+       lines.contains_folded(path, "fixtures/") || lines.contains_folded(path, "fixture/") ||
+       lines.contains_folded(path, "testdata/") || lines.contains_folded(path, "precomputed") ||
+       lines.contains_folded(path, "synthetic") ||
+       lines.contains_folded(path, "renderblocksystemframesizedrgba"):
+        return host.fail("Morph frame cannot be a precomputed fixture")
+    f.exact(d, p, "frame_producer", "app")
+    f.same(d, p, "app_source", source)
+    f.hash(d, p, "morph_recipe_hash")
+    let checksum = render.linked(d, p, s)
+    if name == f.path(f.field(d, p, "golden_artifact")) ||
+       f.hash(d, p, "frame_artifact_sha256") == f.hash(d, p, "golden_artifact_sha256") ||
+       checksum == f.hash(d, p, "golden_checksum"):
+        return host.fail("self-golden Morph pixels rejected")
+    return p
+
+func component(d: borrow data.Document, i: Int, key: borrow String) -> Int
+uses io:
+    bin.byte0(124)
+    return str.emit(f.field(d, i, key))
+
+func identity(d: borrow data.Document, m: Int, b: Int, s: Int, p: Int) -> Int
+uses io:
+    let at = bin.pos()
+    str.emit(f.path(doc.field(d, m, "source")))
+    component(d, m, "source_sha256")
+    component(d, 0, "git_commit")
+    component(d, m, "token_graph_hash")
+    component(d, b, "block_scene_hash")
+    component(d, s, "command_stream_hash")
+    component(d, p, "frame_checksum")
+    component(d, p, "golden_checksum")
+    let hash = doc.digest(bin.tail(at))
+    bin.rewind(at)
+    return hash
+
+func copy(d: borrow data.Document, i: Int, key: borrow String) -> Int:
+    json.key(key)
+    return data.raw(d, data.field(d, i, key))
+
+func metric(d: borrow data.Document, i: Int, key: borrow String) -> Int
+uses io:
+    if data.field(d, i, key) == -1:
+        return json.number(key, 0)
+    return doc.number(key, doc.natural(d, i, key))
+
+func encode(d: borrow data.Document, path: Int, m: Int, b: Int, s: Int, p: Int) -> Int
+uses io:
+    let at = bin.pos()
+    json.reset()
+    json.object()
+    doc.property("chain_id", identity(d, m, b, s, p))
+    doc.property("report_path", path)
+    copy(d, 0, "schema")
+    copy(d, 0, "status")
+    copy(d, 0, "surface_scope")
+    copy(d, m, "source")
+    copy(d, m, "source_sha256")
+    copy(d, 0, "target")
+    copy(d, 0, "scenario_name")
+    copy(d, 0, "git_head")
+    copy(d, 0, "git_commit")
+    json.boolean("git_dirty", f.flag(d, 0, "git_dirty"))
+    copy(d, m, "token_graph_hash")
+    copy(d, m, "token_count")
+    copy(d, m, "token_categories")
+    copy(d, m, "recipe_count")
+    copy(d, m, "recipe_expansion_count")
+    copy(d, m, "recipe_names")
+    copy(d, b, "block_scene_hash")
+    json.number("block_scene_node_count", data.integer(d, b, "node_count"))
+    doc.property("render_command_stream_hash", doc.field(d, s, "command_stream_hash"))
+    json.number("render_command_count", data.integer(d, s, "command_count"))
+    copy(d, s, "renderer")
+    copy(d, p, "frame_artifact")
+    copy(d, p, "frame_artifact_sha256")
+    copy(d, p, "frame_checksum")
+    copy(d, p, "golden_artifact")
+    copy(d, p, "golden_artifact_sha256")
+    copy(d, p, "golden_checksum")
+    metric(d, p, "diff_pixels")
+    metric(d, p, "diff_ratio_milli")
+    metric(d, p, "max_channel_delta")
+    json.boolean("product_claim", f.flag(d, 0, "product_claim"))
+    json.boolean("final_signoff", f.flag(d, 0, "final_signoff"))
+    json.boolean("pass", true)
+    json.close()
+    return str.capture(at)
+
+pub func load(path: Int, input: Int) -> Int
+uses io:
+    var d = doc.parse(paths.bounded(path, 4194304))
+    let scope = header(d)
+    let m = tokens(d)
+    let source = f.field(d, m, "source")
+    if paths.absolute(f.path(source)) != input:
+        return host.fail("Morph evidence source does not match the inspected Surface source")
+    let b = snapshot(d, scope, m, source)
+    let s = render.stream(d, source, doc.field(d, b, "block_scene_hash"), scope)
+    render.proof(d, s, f.flag(d, 0, "product_claim"))
+    let p = pixels(d, s, source)
+    chain = encode(d, path, m, b, s, p)
+    return data.close(d)
+
+pub func emit() -> Int
+uses io:
+    if chain != 0:
+        json.key("morph_to_pixels")
+        return str.emit(chain)
+    return 0

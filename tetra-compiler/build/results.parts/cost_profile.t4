@@ -1,0 +1,238 @@
+// A scheduling profile is a hint, never proof that a case ran. Keep one
+// checksummed snapshot per slot. A collision replaces history, not inputs.
+module build.results
+
+const COST_LIMIT: Int = 8388608
+const COST_HEADER: Int = 144
+var cost_directory: Int = -1
+var cost_id: Int
+var cost_leaf: Int
+var direct_hash: Int
+var cost_total: Int
+var cost_valid: Bool
+var cost_complete: Bool
+var cost_rows: ptr
+var cost_cases: Bool
+// The distinct entries of all workers: a mark for each text, and the texts in order.
+var cost_known: table.Table
+var cost_entries: ptr
+var cost_count: Int
+var cost_bytes: Int
+
+pub func cost_limit() -> i64
+uses io:
+    return cache.limit("TETRA_TEST_MEMORY_KIB", 2097152i64)
+
+pub func cost_reserve() -> i64
+uses io:
+    return cache.limit("TETRA_TEST_RESERVE_KIB", 0i64)
+
+// Discovery scans every source. Hash only the ordered compiler inputs here,
+// before filtering cases. Workers also journal imports without declarations.
+pub func cost_input(name: wire.View, data: wire.View) -> Int
+uses io:
+    let mark = bin.pos()
+    str.emit(direct_hash)
+    frame(name)
+    bin.append(digest.bytes(data))
+    direct_hash = str.intern(digest.hex(bin.tail(mark)))
+    return bin.rewind(mark)
+
+pub func cost_group(first: Int, end: Int, package: Bool) -> Int
+uses io:
+    let mark = bin.pos()
+    str.emit(direct_hash)
+    bin.word(first)
+    bin.word(end)
+    if package:
+        bin.byte0(1)
+    direct_hash = str.intern(digest.hex(bin.tail(mark)))
+    return bin.rewind(mark)
+
+func profile_key() -> Int
+uses io:
+    bin.rewind(0)
+    bin.raw("tetra.schedule.v2")
+    str.emit(compiler)
+    frame(files.current_dir())
+    bin.word(host.target_id())
+    bin.word(host.variant())
+    bin.word(cases.parallel())
+    var arg = 0
+    while arg < host.end_args():
+        frame(host.argument_view(arg))
+        arg = host.next_arg(arg)
+    if cost_cases:
+        bin.raw("cases")
+        // The compiler has already loaded this unit's complete graph.
+        bin.append(inputs())
+        for i in 0..<suite.size():
+            bin.word(suite.source(i))
+            bin.word(suite.ordinal(i))
+        let list = log.view()
+        var at = 0
+        while at < list.len:
+            frame(log.name(list, at))
+            bin.append(log.hash(list, at))
+            at = log.next(list, at)
+    cost_id = str.intern(digest.hex(bin.view()))
+    bin.rewind(0)
+    bin.raw("cost-v1-")
+    let id = str.text(cost_id)
+    bin.byte0(wire.view_byte(id, 0))
+    bin.byte0(wire.view_byte(id, 1))
+    cost_leaf = str.capture(0)
+    return cost_id
+
+func cost_word(data: borrow wire.Buffer, offset: Int, size: Int) -> i64:
+    var result = 0i64
+    for i in 0..<size:
+        result = result << 8 | wire.byte_at(data, offset + size - 1 - i) as i64
+    return result
+
+func put_cost(value: i64) -> Int:
+    bin.word(value as Int)
+    return bin.word((value >> 32) as Int)
+
+func read_costs(data: borrow wire.Buffer, n: Int) -> Bool
+uses io:
+    let end = COST_HEADER + cost_total * 16
+    if n < end + 64 || n > COST_LIMIT ||
+       bin.compare(digest.hex(wire.view(data, 0, n - 64)), wire.view(data, n - 64, 64)) != 0 ||
+       bin.compare(str.text(cost_id), wire.view(data, 0, 64)) != 0 ||
+       bin.compare(str.text(direct_hash), wire.view(data, 64, 64)) != 0 ||
+       cost_word(data, 136, 8) != cost_total as i64:
+        return false
+    let now = clock.wall()
+    let created = cost_word(data, 128, 8)
+    if created <= 0i64 || created > now || now - created > 604800000000000i64:
+        return false
+    if !cost_cases && !log.current(wire.view(data, end, n - 64 - end)):
+        return false
+    for i in 0..<cost_total:
+        let at = COST_HEADER + i * 16
+        let duration = cost_word(data, at, 8)
+        let memory = cost_word(data, at + 8, 8)
+        if !valid_measurement(duration, memory):
+            return false
+        table.store(cost_rows, i * 4, duration)
+        table.store(cost_rows, i * 4 + 1, memory)
+    return true
+
+func valid_measurement(ns: i64, kib: i64) -> Bool:
+    return ns > 0i64 && ns <= 604800000000000i64 && kib > 0i64 && kib <= 2147483647i64
+
+// 0 = absent, 1 = measured, 2 = stale or incomplete, 3 = unavailable.
+pub func open_costs(count: Int, single: Bool) -> Int
+uses io:
+    cost_cases = single
+    cost_total = count
+    cost_rows = table.wide(count * 4)
+    if compiler == 0 || direct_hash == 0 || single && !log.cache_ready():
+        return 3
+    cost_directory = cache.test_directory("test-schedules")
+    if cost_directory < 0 || !files.owned_directory(cost_directory, true):
+        return 3
+    profile_key()
+    cost_complete = true
+    if !single:
+        cost_known.handle = table.reserve(1048577)
+        cost_entries = table.reserve(65536)
+    let fd = files.own(cost_directory, str.text(cost_leaf), 2048)
+    if fd == -2:
+        return 0
+    if fd < 0:
+        cost_complete = false
+        return 3
+    defer:
+        linux.close(fd as i64)
+    let entry = files.cache_entry(fd)
+    if entry.mode != 384:
+        cost_complete = false
+        return 3
+    var data = wire.allocate(COST_LIMIT + 1)
+    defer:
+        wire.close(data)
+    let n = files.contents(fd, data)
+    if !files.cache_current(cost_directory, str.terminated(cost_leaf).data) ||
+       !read_costs(data, n):
+        return 2
+    cost_valid = true
+    return 1
+
+pub func expected_duration(i: Int) -> i64
+uses io:
+    if cost_valid:
+        return table.load(cost_rows, i * 4)
+    return 0i64
+
+pub func expected_kib(i: Int) -> i64
+uses io:
+    if cost_valid:
+        return table.load(cost_rows, i * 4 + 1)
+    return 0i64
+
+pub func measure_cost(i: Int, elapsed: i64, peak: i64) -> Int
+uses io:
+    if !valid_measurement(elapsed, peak):
+        cost_complete = false
+        return 0
+    var duration = elapsed
+    var memory = peak
+    if cost_valid:
+        duration = (elapsed + expected_duration(i)) / 2i64
+        // Admit a new high water mark immediately. Let it decay slowly.
+        let prior = expected_kib(i) * 3i64 / 4i64
+        if prior > memory:
+            memory = prior
+    table.store(cost_rows, i * 4 + 2, duration)
+    return table.store(cost_rows, i * 4 + 3, memory)
+
+func commit_costs() -> Bool
+uses io:
+    if !cache.current_directory(cost_directory, "test-schedules") ||
+       linux.syscall2(73u64, cost_directory as u64, 6u64) != 0i64:
+        return false
+    let existing = files.own(cost_directory, str.text(cost_leaf), 2048)
+    if existing != -2:
+        if existing < 0:
+            return false
+        let entry = files.cache_entry(existing)
+        linux.close(existing as i64)
+        if entry.mode != 384:
+            return false
+    let payload = bin.view()
+    let mark = bin.pos()
+    bin.raw(".cost-")
+    bin.number(linux.syscall0(39u64) as Int)
+    bin.byte0(45)
+    bin.decimal64(clock.now() as u64)
+    bin.byte0(0)
+    return files.publish_costs(cost_directory, bin.tail(mark), str.terminated(cost_leaf),
+        payload, existing >= 0)
+
+pub func save_costs() -> Bool
+uses io:
+    defer:
+        bin.rewind(0)
+        if cost_directory >= 0:
+            linux.close(cost_directory as i64)
+    if !cost_complete || table.read(records, 0) == 0 ||
+       COST_HEADER + cost_total * 16 + cost_bytes + 64 > COST_LIMIT:
+        return false
+    bin.rewind(0)
+    str.emit(cost_id)
+    str.emit(direct_hash)
+    put_cost(clock.wall())
+    put_cost(cost_total as i64)
+    for i in 0..<cost_total:
+        let duration = table.load(cost_rows, i * 4 + 2)
+        let peak = table.load(cost_rows, i * 4 + 3)
+        if !valid_measurement(duration, peak):
+            return false
+        put_cost(duration)
+        put_cost(peak)
+    for i in 0..<cost_count:
+        str.emit(table.read(cost_entries, i))
+    bin.append(digest.hex(bin.view()))
+    return commit_costs()

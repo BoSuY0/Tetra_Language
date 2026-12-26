@@ -1,0 +1,309 @@
+// Canonicalize the public flag grammar before the compiler retains byte
+// offsets into argv. Leave option values, source paths and guest argv intact.
+module build.command_flags
+
+import base.flags as flags
+import base.paths as paths
+import base.spelling as str
+import lib.core.wire as wire
+import base.output as bin
+import base.files as files
+import base.commands as commands
+import base.host as host
+import base.reports as reports
+
+var switches: [128]Int
+var build: Bool
+var run: Bool
+var check: Bool
+var materialize: Bool
+var listing: Bool
+var testing: Bool
+var bench: Bool
+var help: Bool
+var signed: Bool
+var build_only: Int
+var source_only: Int
+var bundle: Bool
+var destination: Int
+var diagnostic: Int
+
+func grammar() -> Int
+uses io:
+    flags.reset()
+    if listing:
+        flags.declare("o: check diagnostics: h help")
+        return 0
+    flags.declare("target: h help")
+    if !materialize:
+        flags.declare("I* diagnostics: memory-runtime-v2 legacy-memory-runtime")
+    if check || build:
+        flags.declare("interface-only incremental: incremental-context:")
+        flags.declare("incremental-profile incremental-force")
+        flags.declare("incremental-auto incremental-daemon no-incremental")
+    if check:
+        flags.declare("check-inputs")
+    if !check:
+        flags.declare("o:")
+    if materialize:
+        flags.declare("render:")
+    if build || check || materialize:
+        flags.declare("cpu:")
+    if build || check || run || testing:
+        flags.declare("allocator: runtime: runtime-object: jobs: g deterministic-clock")
+        flags.declare("actor-mailbox-bytes: actor-mailbox-depth: actor-limit: actor-workers:")
+        flags.declare("link-object* link-obj* l* L* linker: islands-debug")
+    if build || check || run:
+        flags.declare("memory-holders checking-heap")
+    if testing:
+        flags.declare("run: timeout: report: format: nocapture require-tests")
+        flags.declare("list timings test-cache test-graph test-bundle")
+        flags.declare("test-mutations: test-products test-package test-schedule")
+        flags.declare("all-targets brutal abi atomic-stress fuzz")
+        flags.declare("cpu: no-pie nostdlib")
+        if bench:
+            flags.declare("iterations:")
+    if run:
+        flags.declare("watch sandbox: trust-signer: wasi-dir* wasi-env*")
+        flags.declare("surface-host: surface-host-report:")
+    // A check takes each option that decides whether the build succeeds.
+    if build:
+        flags.declare("artifacts: build-manifest: sign-key: bundle-toolchain")
+    if build || check:
+        flags.declare("clock-offset-ms: debug all-targets emit:")
+        flags.declare("code-model: kernel-return-thunk no-red-zone no-pie no-sse soft-float")
+        flags.declare("freestanding no-std semihosting nostdlib linker-script:")
+        flags.declare("flash: ram: interrupts:")
+        flags.declare("topology: node: port*")
+        flags.declare("shader-entry: shader-pixel-format: shader-memory-limit:")
+        flags.declare("shader-gpu shader-simd shader-compute")
+        var i = reports.EXPLAIN
+        while i <= reports.DIRECTORY:
+            if build || reports.demand(i):
+                let flag = reports.flag(i)
+                let key = str.intern(files.suffix(wire.text_view(flag), 2))
+                flags.add(key, i >= reports.CONTRACT, false)
+            i += 1
+    return 0
+
+func boolean(at: Int) -> Int
+uses io:
+    if host.argument(at, "true") || host.argument(at, "True") || host.argument(at, "TRUE") ||
+       host.argument(at, "1") || host.argument(at, "t") || host.argument(at, "T"):
+        return 1
+    if host.argument(at, "false") || host.argument(at, "False") || host.argument(at, "FALSE") ||
+       host.argument(at, "0") || host.argument(at, "f") || host.argument(at, "F"):
+        return -1
+    return host.usage_error("expected a boolean flag value")
+
+func toggle(name: Int, value: Int) -> Int
+uses io:
+    if str.is(name, "debug"):
+        switches[flags.lookup(str.literal("g"))] = value
+    else if str.is(name, "no-std"):
+        switches[flags.lookup(str.literal("freestanding"))] = value
+    else if str.is(name, "soft-float"):
+        switches[flags.lookup(str.literal("no-sse"))] = value
+    else:
+        switches[flags.lookup(name)] = value
+    return 0
+
+func remember(name: Int) -> Int
+uses io:
+    if str.is(name, "diagnostics") || str.is(name, "I"):
+        return 0
+    if (build || check) && !str.is(name, "o") && !str.is(name, "sign-key") && !str.is(name, "emit"):
+        build_only = name
+    if run && !str.is(name, "target") && !str.is(name, "trust-signer") &&
+       !str.is(name, "watch") && !str.is(name, "sandbox"):
+        source_only = name
+    return 0
+
+func option(name: Int, at: Int) -> Int
+uses io:
+    if at >= host.end_args():
+        return host.error_status(2, "missing value for -", str.text(name))
+    if str.is(name, "o"):
+        destination = at
+        return host.next_arg(at)
+    if str.is(name, "diagnostics"):
+        diagnostic = at
+        return host.next_arg(at)
+    if str.is(name, "surface-host") || str.is(name, "surface-host-report"):
+        if host.argument(at, ""):
+            return host.next_arg(at)
+        return host.usage_error("Surface 1 sidecars were removed; use the Surface 2 host ABI")
+    if str.is(name, "emit") && host.argument(at, "todex"):
+        signed = true
+    if host.argument(at, "") && (str.is(name, "target") || str.is(name, "runtime") ||
+       str.is(name, "render") || str.is(name, "emit")):
+        return host.next_arg(at)
+    flags.spelling(name)
+    bin.byte0(0)
+    bin.append(host.argument_view(at))
+    bin.byte0(0)
+    if str.is(name, "port"):
+        let number = host.next_arg(at)
+        if number >= host.end_args():
+            return host.usage_error("missing service port")
+        bin.append(host.argument_view(number))
+        bin.byte0(0)
+        return host.next_arg(number)
+    return host.next_arg(at)
+
+// Refuse an option. One that chose a level of optimization gets a hint.
+pub func unknown(token: wire.View) -> Int
+uses io:
+    var from = 0
+    while from < token.len && from < 2 && wire.view_byte(token, from) == 45:
+        from += 1
+    let name = str.intern(paths.slice(token, from, token.len))
+    let level = token.len > from && token.len <= from + 2 && wire.view_byte(token, from) == 79
+    if level || str.is(name, "release"):
+        return host.error_status(2, "every build is optimized; unknown option: ", token)
+    return host.error_status(2, "unknown option: ", token)
+
+func flag(at: Int) -> Int
+uses io:
+    let token = host.argument_view(at)
+    var begin = 1
+    if wire.view_byte(token, 1) == 45:
+        begin = 2
+    var end = begin
+    while end < token.len && wire.view_byte(token, end) != 61:
+        end += 1
+    var name = str.intern(paths.slice(token, begin, end))
+    if str.is(name, "help") || str.is(name, "h"):
+        help = true
+        return host.end_args()
+    var key = flags.lookup(name)
+    if key == 0 && begin == 1 && end > 2 && (host.starts_with(at, "-I") ||
+       host.starts_with(at, "-l") || host.starts_with(at, "-L")):
+        name = str.intern(paths.slice(token, 1, 2))
+        key = flags.lookup(name)
+        if key != 0:
+            remember(name)
+            return option(name, at + 2)
+    if key == 0:
+        if str.is(name, "watch"):
+            return host.usage_error("--watch requires run with a Linux x64 executable")
+        // Repeat the option as it was written, without its value.
+        return unknown(paths.slice(token, 0, end))
+    remember(name)
+    if flags.arity(key) != 0:
+        if end < token.len:
+            return option(name, at + end + 1)
+        return option(name, host.next_arg(at))
+    var state = 1
+    if end < token.len:
+        state = boolean(at + end + 1)
+    if switches[key] != 0 && (str.is(name, "test-graph") || str.is(name, "test-bundle") ||
+       str.is(name, "test-products") || str.is(name, "test-package") ||
+       str.is(name, "test-schedule")):
+        return host.error_status(2, "duplicate --", str.text(name))
+    toggle(name, state)
+    return host.next_arg(at)
+
+func finish() -> Int
+uses io:
+    if diagnostic != 0:
+        host.diagnostic_value(diagnostic)
+    if !materialize && !listing:
+        let modern = flags.lookup(str.literal("memory-runtime-v2"))
+        let legacy = flags.lookup(str.literal("legacy-memory-runtime"))
+        // An explicit v2=false selects the legacy route. A false legacy
+        // switch by itself leaves selection automatic.
+        if switches[modern] != 0 && switches[legacy] != 0:
+            if switches[legacy] < 0:
+                switches[legacy] = 0
+            else if switches[modern] < 0:
+                switches[modern] = 0
+    if signed && build_only != 0:
+        return host.error_status(2, "build --emit todex does not accept --", str.text(build_only))
+    if bundle && source_only != 0:
+        return host.error_status(2, "Todex run does not accept --", str.text(source_only))
+    if materialize && (destination == 0 || host.argument(destination, "")):
+        return host.usage_error("usage: tetra materialize app.tdx --target triple -o output")
+    if destination != 0 && !host.argument(destination, ""):
+        bin.raw("-o")
+        bin.byte0(0)
+        bin.append(host.argument_view(destination))
+        bin.byte0(0)
+    var i = 1
+    while i <= flags.size_spec():
+        if switches[i] != 0:
+            let name = flags.name(i)
+            let memory = str.is(name, "memory-runtime-v2") || str.is(name, "legacy-memory-runtime")
+            let shader = str.is(name, "shader-gpu") || str.is(name, "shader-compute") ||
+                str.is(name, "shader-simd")
+            if switches[i] > 0 || memory || shader:
+                flags.spelling(name)
+                if switches[i] < 0:
+                    bin.raw("=false")
+                bin.byte0(0)
+        i += 1
+    return 0
+
+// Only an omitted operand can select a loose main file. Leave directories
+// and projects to the Capsule resolver, including any policy errors there.
+func default_source() -> Int
+uses io:
+    if paths.discover(str.literal("."), "Capsule.t4") != 0:
+        return 0
+    if paths.kind(str.literal("main.t4")) == 0 && paths.kind(str.literal("main.tetra")) == 8:
+        bin.raw("main.tetra")
+    else:
+        bin.raw("main.t4")
+    return bin.byte0(0)
+
+// -1: another command, 0: normalized, 1: show usage.
+pub func prepare(op: Int, first: Int) -> Int
+uses io:
+    build = host.argument(op, commands.build_name())
+    check = host.argument(op, commands.check_name())
+    run = host.argument(op, commands.run_name())
+    materialize = host.argument(op, "materialize")
+    listing = host.argument(op, commands.interface_name())
+    bench = host.argument(op, "bench")
+    testing = bench || host.argument(op, commands.test_name())
+    if !build && !check && !run && !materialize && !listing && !testing:
+        return -1
+    grammar()
+    bin.rewind(0)
+    var literal = false
+    var positional = false
+    var cursor = first
+    while cursor < host.end_args():
+        let arg = host.argument_view(cursor)
+        if !literal && host.argument(cursor, "--"):
+            if run:
+                break
+            literal = true
+        else if !literal && arg.len > 1 && wire.view_byte(arg, 0) == 45:
+            cursor = flag(cursor)
+            continue
+        else:
+            positional = true
+            if listing && !help:
+                // Like the reference FlagSet, stop at the first positional.
+                literal = true
+            if arg.len > 0 && wire.view_byte(arg, 0) == 45:
+                bin.raw("./")
+            if run && files.ends(arg, ".tdx"):
+                bundle = true
+            bin.append(arg)
+            bin.byte0(0)
+        cursor = host.next_arg(cursor)
+    if help:
+        bin.rewind(0)
+        return 1
+    finish()
+    if !positional && (build || check || run) && op == host.next_arg(0):
+        default_source()
+    while cursor < host.end_args():
+        bin.append(host.argument_view(cursor))
+        bin.byte0(0)
+        cursor = host.next_arg(cursor)
+    host.replace_args(first, bin.view())
+    bin.rewind(0)
+    return 0

@@ -3,8 +3,8 @@
 module backend_blocks
 
 import backend_tool as t
-import driver.spelling as str
-import link.image as bin
+import base.spelling as str
+import base.output as bin
 
 pub const PAIRS: Int = 200
 const DRAWS: Int = 10000

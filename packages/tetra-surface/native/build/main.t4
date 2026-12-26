@@ -2,17 +2,17 @@
 // sources and commands. README.md of the package describes the recipe language.
 module main
 
-import driver.content as content
-import driver.paths as paths
-import driver.spelling as str
+import base.content as content
+import base.paths as paths
+import base.spelling as str
 import elf
 import lib.core.process as proc
 import lib.core.process.capture as capture
 import lib.core.wire as wire
-import link.image as bin
-import runtime.files as files
-import runtime.host as host
-import runtime.stream as stream
+import base.output as bin
+import base.files as files
+import base.host as host
+import base.stream as stream
 
 const LIMIT: Int = 33554432
 var names: [64]Int

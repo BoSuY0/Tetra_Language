@@ -4,14 +4,14 @@
 // Check 1 is the call result. Later checks number the levels, orders or breaks.
 module unicode_rows
 
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as s
+import base.lines as lines
+import base.paths as paths
+import base.spelling as s
 import lib.core.text as text
 import lib.core.wire as w
-import link.image as bin
-import runtime.files as files
-import runtime.host as host
+import base.output as bin
+import base.files as files
+import base.host as host
 
 const SCALARS: Int = 256
 

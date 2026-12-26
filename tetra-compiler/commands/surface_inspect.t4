@@ -1,0 +1,89 @@
+module commands.surface_inspect
+
+import base.flags as flags
+import base.printer as output
+import base.paths as paths
+import commands.scene_data as scene
+import commands.snapshot as snapshot
+import build.spool as spool
+import base.spelling as str
+import base.structured as doc
+import commands.surface_packet as packet
+import lib.core.wire as wire
+import base.output as bin
+import base.json_writer as json
+import base.host as host
+
+func separate(name: borrow String, dest: Int) -> Int
+uses io:
+    let input = flags.path(name)
+    if input != 0 && dest != 0 && paths.absolute(input) == paths.absolute(dest):
+        return host.fail("Surface output conflicts with input")
+    return input
+
+func provenance(frame: wire.View, raw: wire.View, file: Int) -> Int
+uses io:
+    let pixels = packet.hash(separate("frame", file))
+    let scene_hash = packet.scene_hash(frame, raw)
+    let display = packet.display_hash(raw)
+    packet.checked(raw, 2, pixels)
+    bin.rewind(0)
+    json.object()
+    json.field("schema", "tetra.surface.provenance.v2")
+    doc.property("source_sha256", packet.hash(separate("source", file)))
+    doc.property("binary_sha256", packet.hash(separate("binary", file)))
+    doc.property("dependency_manifest_sha256", packet.hash(separate("dependencies", file)))
+    doc.property("runtime_trace_sha256", packet.hash(separate("trace", file)))
+    doc.property("scene_sha256", scene_hash)
+    doc.property("display_list_sha256", display)
+    doc.property("frame_sha256", pixels)
+    json.number("window_id", packet.word(frame, 5))
+    json.number("generation", packet.word(frame, 6))
+    json.boolean("host_hashes_match", true)
+    json.boolean("pass", true)
+    return json.close()
+
+func inspect(frame: wire.View, raw: wire.View, file: Int, old: Int, proof: Bool) -> Int
+uses io:
+    scene.decode(frame)
+    if raw.len > 0:
+        packet.verify_host(frame, raw)
+    if proof:
+        provenance(frame, raw, file)
+    else:
+        snapshot.render(frame, raw, str.text(flags.value("frame-packet")))
+    spool.write(file, old)
+    if file == 0:
+        return 0
+    if proof:
+        return doc.done("wrote canonical Surface 2 provenance to ", flags.value("out"))
+    return doc.done("wrote surface inspector snapshot to ", flags.value("out"))
+
+pub func run(first: Int, proof: Bool) -> Int
+uses io:
+    let result = flags.variant(first, proof,
+        "frame-packet: host-packet: report: out:",
+        "frame-packet: host-packet: source: binary: dependencies: trace: frame: out:",
+        "Read --frame-packet FILE and verify its identity against the supplied artifacts.")
+    if result >= 0:
+        return result
+    if flags.has("report"):
+        return output.invalid("surface inspect --report was removed; use --frame-packet")
+    if flags.size() != 0 || !flags.has("frame-packet"):
+        return output.invalid("expected --frame-packet and no positional arguments")
+    if proof && (!flags.has("host-packet") || !flags.has("source") || !flags.has("binary") ||
+       !flags.has("dependencies") || !flags.has("trace") || !flags.has("frame") ||
+       !flags.has("out")):
+        return output.invalid("surface provenance requires all seven artifacts and --out")
+    let file = flags.path("out")
+    var old: Int = -1
+    if file != 0:
+        old = paths.prior(file)
+    var scene_data = wire.allocate(packet.LIMIT + 1)
+    var host_data = wire.allocate(packet.LIMIT + 1)
+    let frame = packet.load(separate("frame-packet", file), scene_data)
+    let raw = packet.load(separate("host-packet", file), host_data)
+    let status = inspect(frame, raw, file, old, proof)
+    wire.close(scene_data)
+    wire.close(host_data)
+    return status

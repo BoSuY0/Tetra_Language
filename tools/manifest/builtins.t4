@@ -1,13 +1,13 @@
 // The release surface covers all value widths, independent of the build host.
 module tools.manifest.builtins
 
-import driver.paths as paths
-import driver.spelling as str
-import ir.atomic as atomic
+import base.paths as paths
+import base.spelling as str
+import check.atomic as atomic
 import lib.core.wire as wire
-import link.image as bin
-import link.json as json
-import runtime.host as host
+import base.output as bin
+import base.json_writer as json
+import base.host as host
 
 const NEVER: Int = 0
 const ALWAYS: Int = 1

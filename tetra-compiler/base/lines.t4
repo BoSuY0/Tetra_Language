@@ -1,0 +1,51 @@
+module base.lines
+
+import base.paths as paths
+import lib.core.wire as wire
+
+pub func end(s: wire.View, start: Int) -> Int:
+    var i = start
+    while i < s.len && wire.view_byte(s, i) != 10:
+        i += 1
+    return i
+
+pub func contains_folded(s: wire.View, needle: borrow String) -> Bool:
+    var i = 0
+    while i + needle.len <= s.len:
+        var j = 0
+        while j < needle.len:
+            var c = wire.view_byte(s, i + j)
+            if c >= 65 && c <= 90:
+                c += 32
+            if c != needle[j] as Int:
+                break
+            j += 1
+        if j == needle.len:
+            return true
+        i += 1
+    return false
+
+pub func trim(s: wire.View) -> wire.View:
+    var first: Int = 0
+    var last = s.len
+    while first < last && wire.view_byte(s, first) <= 32:
+        first += 1
+    while last > first && wire.view_byte(s, last - 1) <= 32:
+        last -= 1
+    return paths.slice(s, first, last)
+
+pub func prefix(s: wire.View, text: borrow String) -> Bool:
+    if text.len > s.len:
+        return false
+    var i: Int = 0
+    while i < text.len:
+        if wire.view_byte(s, i) != text[i] as Int:
+            return false
+        i += 1
+    return true
+
+pub func doc(line: wire.View) -> wire.View:
+    var start: Int = 3
+    if wire.view_byte(line, 3) == 32:
+        start += 1
+    return paths.slice(line, start, line.len)

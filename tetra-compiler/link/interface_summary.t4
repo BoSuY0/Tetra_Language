@@ -2,10 +2,10 @@
 // Index by semantic field names. Physical enum payload columns can overlap.
 module link.interface_summary
 
-import driver.spelling as str
-import frontend.lexer as lex
-import link.image as bin
-import runtime.host as host
+import base.spelling as str
+import check.lexer as lex
+import base.output as bin
+import base.host as host
 
 pub const REGION: Int = 1
 pub const OWNER: Int = 2

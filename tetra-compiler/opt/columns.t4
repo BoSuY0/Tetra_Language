@@ -2,13 +2,13 @@
 // or reads its length. Exposing an address or a whole-array alias preserves rows.
 module opt.columns
 
-import frontend.lexer as lex
-import ir.code as ir
+import check.lexer as lex
+import check.code as ir
 import opt.column_widths as widths
-import opt.layout as layout
+import check.layout as layout
 import opt.row_updates as updates
-import runtime.host as host
-import sema.symbols as sym
+import base.host as host
+import check.symbols as sym
 
 var escaped: [65536]u8
 var indexed: [65536]u8

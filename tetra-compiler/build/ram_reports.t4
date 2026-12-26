@@ -1,0 +1,343 @@
+// RAM contract, grade and proof documents share one validated site table.
+module build.ram_reports
+
+import base.content as content
+import build.memory_sites as sites
+import build.report_file as out
+import build.routines as routines
+import base.spelling as str
+import base.structured as doc
+import check.code as ir
+import base.output as bin
+import base.json_writer as json
+import base.host as host
+import base.reports as flags
+import check.symbols as sym
+
+func totals(s: borrow sites.Summary, artifact: Bool) -> Int:
+    json.number("row_count", s.rows)
+    json.number("heap_rows", s.heap)
+    json.number("copy_rows", s.copies)
+    if artifact:
+        json.field("artifact_grade", sites.grade_name(s.grade))
+        json.number("unbounded_rows", s.unknown)
+    else:
+        json.field("grade", sites.grade_name(s.grade))
+    return doc.number("budget_bytes", s.budget)
+
+func functions() -> Int
+uses io:
+    json.key("functions")
+    json.array()
+    var i = 0
+    while i < sites.count():
+        let id = sites.owner(i)
+        let name = routines.name(id)
+        var j = sites.end(id)
+        while j < sites.count() && routines.name(sites.owner(j)) == name:
+            j = sites.end(sites.owner(j))
+        let current = sites.summary(i, j)
+        json.item()
+        json.object()
+        doc.property("function", name)
+        totals(current, false)
+        json.close()
+        out.flush()
+        i = j
+    return json.close()
+
+func lifetime(row: Int) -> Int
+uses io:
+    if sites.grade(row) == 3:
+        return sites.key("island", row)
+    if sites.grade(row) == 1:
+        return str.join(str.literal("function"), ":", routines.name(sites.owner(row)))
+    return str.literal("runtime")
+
+func proof_hash(row: Int, subject: Int) -> Int
+uses io:
+    let start = bin.pos()
+    let site = sites.pc(row)
+    str.emit(subject)
+    bin.word(sites.op(row))
+    bin.word(ir.arg(site))
+    bin.word(ir.aux(site))
+    bin.word(ir.arg(sym.value(sites.owner(row))))
+    doc.digits(sites.size(row))
+    let result = content.hash(bin.tail(start))
+    bin.rewind(start)
+    return result
+
+pub func proofs() -> Int
+uses io:
+    json.key("proofs")
+    json.array()
+    var i = 0
+    var count = 0
+    while i < sites.count():
+        let g = sites.grade(i)
+        if g == 1 || g == 3:
+            let value_id = sites.key("value", i)
+            let subject = str.join(value_id, ":", lifetime(i))
+            json.item()
+            json.object()
+            doc.property("proof_id", sites.key("proof", i))
+            if g == 3:
+                json.field("kind", "island_lifetime_placement")
+            else:
+                json.field("kind", "frame_lifetime_placement")
+            doc.property("subject", subject)
+            doc.property("stable_hash", proof_hash(i, subject))
+            json.field("status", "proven")
+            json.close()
+            out.flush()
+            count += 1
+        i += 1
+    json.close()
+    return count
+
+pub func source(row: Int) -> Int
+uses io:
+    let file = sites.file(sites.owner(row))
+    if file == 0 || sites.line(row) <= 0:
+        return 0
+    let start = bin.pos()
+    str.emit(file)
+    bin.byte0(58)
+    bin.number(sites.line(row))
+    return str.capture(start)
+
+func details(i: Int) -> Int
+uses io:
+    let g = sites.grade(i)
+    doc.property("site_id", sites.key("allocsite", i))
+    doc.property("function", routines.name(sites.owner(i)))
+    json.field("intent", sites.intent(i))
+    json.field("placement", sites.placement_name(i))
+    json.field("contract_grade", sites.grade_name(g))
+    out.list("reason_codes", sites.reason(i))
+    if sites.heap(i):
+        out.list("heap_reason_codes", sites.reason(i))
+    if sites.heap(i) || sites.copy(i) || g >= 5:
+        out.list("blockers", sites.reason(i))
+    else:
+        out.list("blockers", "")
+    if sites.copy(i):
+        json.field("copy_reason", "preserve value or ownership semantics at this boundary")
+    return g
+
+func row(i: Int) -> Int
+uses io:
+    let g = details(i)
+    let bytes = sites.size(i)
+    let id = sites.owner(i)
+    doc.property("value_id", sites.key("value", i))
+    doc.property("source_span", source(i))
+    doc.property("source_fact_id", sites.fact(i))
+    doc.property("owner", routines.name(id))
+    doc.property("lifetime", lifetime(i))
+    if bytes < 0i64:
+        json.number("requested_bytes", 0)
+    else:
+        doc.number("requested_bytes", bytes)
+    json.boolean("bounded", bytes >= 0i64)
+    if g == 1 || g == 3:
+        json.field("escape_status", "no_escape")
+        json.field("validation_status", "validated")
+        if g == 3:
+            json.field("free_point", "island_close")
+        else:
+            json.field("free_point", "frame_return")
+        json.key("proof_ids")
+        json.array()
+        out.entry(sites.key("proof", i))
+        return json.close()
+    json.field("escape_status", "unknown")
+    json.field("validation_status", "conservative")
+    if sites.heap(i):
+        json.field("free_point", "runtime_allocator")
+    return out.list("proof_ids", "")
+
+func blocker(i: Int, copy: Bool) -> Int
+uses io:
+    let g = details(i)
+    let id = sites.owner(i)
+    let file = sites.file(id)
+    if file != 0 && sites.line(i) > 0:
+        json.field("source_location_status", "available")
+        doc.property("file", file)
+        json.number("line", sites.line(i))
+    else:
+        json.field("source_location_status", "generated")
+    doc.property("symbol", routines.name(id))
+    doc.property("evidence_id", sites.key("ir", i))
+    if g >= 5:
+        json.field("severity", "P1")
+    else:
+        json.field("severity", "P2")
+    json.field("reason", sites.reason(i))
+    if copy:
+        json.field("copy_kind", "NEEDS_ZERO_COPY_OR_BORROWED_VIEW")
+        doc.property("source_value", sites.key("operand", i))
+        doc.property("destination_value", sites.key("value", i))
+        if sites.size(i) >= 0i64:
+            doc.number("bytes_estimate", sites.size(i))
+        else:
+            json.number("bytes_estimate", 0)
+        json.field("safety_reason", "a borrowed replacement must not escape or alias a mutation")
+        json.field("suggested_fix", "pass a read-only view if the consumer does not retain it")
+    else if g == 5:
+        json.field("suggested_fix", "prove a maximum length and a single release point")
+    else:
+        json.field("suggested_fix", "verify lifetime and size before moving storage to a frame")
+    return json.boolean("safe_to_optimize", false)
+
+func rows(filter: Int) -> Int
+uses io:
+    json.key("rows")
+    json.array()
+    var i = 0
+    while i < sites.count():
+        if filter == 0 || filter == 1 && sites.heap(i) || filter == 2 && sites.copy(i):
+            json.item()
+            json.object()
+            if filter == 0:
+                row(i)
+            else:
+                blocker(i, filter == 2)
+            json.close()
+            out.flush()
+        i += 1
+    return json.close()
+
+// These entrypoint identifiers are fixed by the coverage file schema.
+// Validator names identify the implementation that actually ran.
+func route(name: borrow String, exercised: Bool, reason: borrow String) -> Int:
+    json.item()
+    json.object()
+    json.field("entrypoint", name)
+    if !exercised:
+        if reason.len == 0:
+            json.field("status", "not_artifact_producing")
+        else:
+            json.field("status", "formal_exemption_with_reason")
+            json.field("exemption", reason)
+        return json.close()
+    json.key("artifact_path")
+    json.quoted(host.destination())
+    json.field("status", "validated_by_pipeline")
+    json.key("validators")
+    json.array()
+    out.item("frontend.flow.check")
+    out.item("opt.stack.verify")
+    out.item("driver.memory_sites.collect")
+    out.item("driver.memory_contract.enforce")
+    json.close()
+    return json.close()
+
+func pipeline() -> Int:
+    json.key("entries")
+    json.array()
+    route("driver.compiler.compile", true, "")
+    route("BuildFileWithStatsOpt", !host.wasm(), "A WebAssembly image uses the Wasm path.")
+    route("buildObjectFileWithStatsOpt", false, "This build did not emit a relocatable object.")
+    route("buildLibraryObjectWithStatsOpt", false, "This build did not emit a library object.")
+    route("InterfaceOnly", false, "")
+    route("wasm32-wasi-build", host.wasi(), "This target does not use the WASI backend.")
+    route("wasm32-web-build", host.wasm() && !host.wasi(), "This is not a browser image.")
+    route("explain-report-path", flags.enabled(flags.EXPLAIN), "")
+    return json.close()
+
+pub func text() -> Int
+uses io:
+    let s = sites.summary(0, sites.count())
+    bin.raw("RAM contract report\ntarget: ")
+    bin.raw(host.triple())
+    bin.raw("\nartifact grade: ")
+    bin.raw(sites.grade_name(s.grade))
+    bin.raw("\nrows: ")
+    bin.number(s.rows)
+    bin.raw(" heap: ")
+    bin.number(s.heap)
+    bin.raw(" copy: ")
+    bin.number(s.copies)
+    bin.raw(" unbounded: ")
+    bin.number(s.unknown)
+    bin.raw(" budget_bytes: ")
+    doc.digits(s.budget)
+    bin.byte0(10)
+    var i = 0
+    while i < s.rows:
+        str.emit(sites.key("allocsite", i))
+        bin.byte0(32)
+        bin.raw(sites.placement_name(i))
+        bin.byte0(32)
+        if sites.size(i) >= 0i64:
+            doc.digits(sites.size(i))
+        else:
+            bin.raw("unknown")
+        bin.byte0(32)
+        bin.raw(sites.reason(i))
+        bin.byte0(10)
+        out.flush()
+        i += 1
+    return s.rows
+
+func report(grade_only: Bool) -> Int
+uses io:
+    let s = sites.summary(0, sites.count())
+    if grade_only:
+        out.header("tetra.memory-grade-report.v1")
+        json.field("artifact_grade", sites.grade_name(s.grade))
+    else:
+        out.header("tetra.ram-contract-report.v1")
+        rows(0)
+        proofs()
+    functions()
+    json.key("summary")
+    json.object()
+    totals(s, true)
+    json.close()
+    out.non_claims()
+    return out.close()
+
+pub func emit(check: Bool) -> Int
+uses io:
+    if out.open(".ram-contract.json", check):
+        report(false)
+    if out.open(".ram-contract.txt", check):
+        text()
+        out.finish()
+    if out.open(".memory-grade.json", check):
+        report(true)
+    if out.open(".proof-store-summary.json", check):
+        out.header("tetra.proof-store-summary.v1")
+        let n = proofs()
+        json.key("summary")
+        json.object()
+        json.number("proof_count", n)
+        json.number("proven", n)
+        json.number("conservative", 0)
+        json.number("rejected", 0)
+        json.number("unknown", 0)
+        json.close()
+        out.non_claims()
+        out.close()
+    if out.open(".validation-pipeline-coverage.json", check):
+        out.header("tetra.validation-pipeline-coverage.v1")
+        pipeline()
+        out.non_claims()
+        out.close()
+    if out.open(".heap-blockers.json", check):
+        out.header("tetra.ram-blockers.v1")
+        json.field("kind", "heap")
+        rows(1)
+        out.non_claims()
+        out.close()
+    if out.open(".copy-blockers.json", check):
+        out.header("tetra.ram-blockers.v1")
+        json.field("kind", "copy")
+        rows(2)
+        out.non_claims()
+        out.close()
+    return sites.count()

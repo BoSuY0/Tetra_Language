@@ -2,19 +2,19 @@
 // labels, so branch relaxation and deleted instructions cannot shift the line table.
 module link.dwarf
 
-import frontend.catalog as catalog
-import frontend.lexer as lex
-import ir.code as ir
+import check.catalog as catalog
+import check.lexer as lex
+import check.code as ir
 import link.elf as elf
 import link.dynamic as dynamic
 import link.elf_sections as sections
-import link.image as bin
+import base.output as bin
 import link.artifact as artifact
-import runtime.column as column
-import runtime.host as host
-import sema.signature as signature
-import sema.symbols as sym
-import sema.widths as widths
+import base.column as column
+import base.host as host
+import check.signature as signature
+import check.symbols as sym
+import check.widths as widths
 
 func addr(value: Int) -> Int:
     bin.word(value)

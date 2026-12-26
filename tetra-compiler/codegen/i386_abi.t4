@@ -5,16 +5,16 @@ module codegen.i386_abi
 import codegen.i386_ops as ops
 import codegen.i386_float as floating
 import codegen.i386_storage as arena
-import frontend.attributes as attrs
-import frontend.constants as constants
-import frontend.interfaces as interfaces
-import frontend.lexer as lex
-import ir.code as ir
+import check.attributes as attrs
+import check.constants as constants
+import check.interfaces as interfaces
+import check.lexer as lex
+import check.code as ir
 import link.dynamic as dynamic
 import link.fixups as links
-import link.image as bin
+import base.output as bin
 import link.reloc as rel
-import sema.symbols as sym
+import check.symbols as sym
 
 var startup: Int
 

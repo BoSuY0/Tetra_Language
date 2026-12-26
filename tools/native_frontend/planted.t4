@@ -5,10 +5,10 @@
 module planted
 
 import backend_tool as t
-import driver.paths as paths
-import driver.spelling as str
-import runtime.files as files
-import runtime.stream as stream
+import base.paths as paths
+import base.spelling as str
+import base.files as files
+import base.stream as stream
 
 struct Plant:
     target: String

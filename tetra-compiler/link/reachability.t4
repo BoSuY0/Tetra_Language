@@ -3,17 +3,17 @@
 // temporary column doubles as an intrusive work list and a visited set.
 module link.reachability
 
-import frontend.actor as actors
-import frontend.attributes as attrs
-import frontend.catalog as catalog
-import frontend.constants as constants
-import ir.code as ir
+import check.actor as actors
+import check.attributes as attrs
+import check.catalog as catalog
+import check.constants as constants
+import check.code as ir
 import link.mesh as mesh
-import opt.stack as stack
-import runtime.column as column
-import runtime.host as host
-import sema.sensitive as sensitive
-import sema.symbols as sym
+import check.stack as stack
+import base.column as column
+import base.host as host
+import check.sensitive as sensitive
+import check.symbols as sym
 
 var visits: ptr
 var pending: Int

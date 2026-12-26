@@ -1,0 +1,214 @@
+// Bind a verified definition tree directly into positioned tokens. Names are
+// individual interned atoms, never concatenated into source or opened as paths.
+module check.unit_tokens
+
+import check.lexer as lex
+import check.unit as g
+import base.output as bin
+import base.host as host
+
+var row: Int
+var column: Int
+
+pub func line(indent: Int) -> Int:
+    row += 1
+    column = indent
+    return row
+
+func emit(start: Int, n: Int, tag: Int) -> Int
+uses io:
+    let t = lex.placed(start, n, tag, row, column)
+    column += n + 1
+    return t
+
+func operator(start: Int, n: Int) -> Int
+uses io:
+    var tag = host.byte_at(start)
+    if n == 2:
+        tag = tag * 256 + host.byte_at(start + 1)
+    return emit(start, n, tag)
+
+pub func word(text: borrow String) -> Int
+uses io:
+    let start = host.append(text)
+    if text[0] >= 65u8:
+        if text[0] != 91u8 && text[0] != 93u8:
+            return emit(start, text.len, 1)
+    return operator(start, text.len)
+
+pub func id(t: Int) -> Int
+uses io:
+    return emit(lex.begin(t), lex.end(t) - lex.begin(t), 1)
+
+pub func path(t: Int, skip: Int) -> Int
+uses io:
+    var first = lex.begin(t) + skip
+    var i = first
+    while i < lex.end(t):
+        if host.byte_at(i) == 46:
+            emit(first, i - first, 1)
+            emit(i, 1, 46)
+            first = i + 1
+        i += 1
+    return emit(first, i - first, 1)
+
+pub func type_name(t: Int, skip: Int) -> Int
+uses io:
+    let first = lex.begin(t) + skip
+    if host.byte_at(first) == 91:
+        word("[")
+        word("]")
+        return path(t, skip + 2)
+    if host.byte_at(first) == 63:
+        path(t, skip + 1)
+        return word("?")
+    return path(t, skip)
+
+func literal(start: Int, tag: Int) -> Int
+uses io:
+    let offset = host.generated(bin.tail(start))
+    let size = bin.pos() - start
+    bin.rewind(start)
+    return emit(offset, size, tag)
+
+pub func integer(i: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("0x")
+    if g.hi(i) != 0:
+        bin.hex32(g.hi(i))
+    bin.hex32(g.lo(i))
+    if g.op(i) == g.INTEGER && g.typ(i) != 0:
+        let t = g.typ(i)
+        bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    return literal(mark, 2)
+
+func floating(i: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.word(g.lo(i))
+    bin.word(g.hi(i))
+    var tag: Int = 6
+    if lex.eq(g.typ(i), "f32"):
+        tag = 7
+    else if g.typ(i) != 0:
+        tag = 8
+    return literal(mark, tag)
+
+func bytes(t: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    let hex = "0123456789abcdef"
+    bin.byte0(34)
+    var j = lex.begin(t)
+    while j < lex.end(t):
+        let c = host.byte_at(j)
+        if c < 32 || c > 126 || c == 34 || c == 92:
+            bin.pair(92, 120)
+            bin.pair(hex[c >> 4] as Int, hex[c & 15] as Int)
+        else:
+            bin.byte0(c)
+        j += 1
+    bin.byte0(34)
+    return literal(mark, 3)
+
+pub func op(t: Int) -> Int
+uses io:
+    return operator(lex.begin(t), lex.end(t) - lex.begin(t))
+
+func call(i: Int, indent: Int) -> Int
+uses io:
+    if lex.eq(g.name(i), "<as>"):
+        word("(")
+        value(g.arg(i, 0), indent)
+        word("as")
+        type_name(g.typ(i), 0)
+        return word(")")
+    if g.op(i) == g.CONSTRUCT:
+        path(g.typ(i), 0)
+    else:
+        path(g.name(i), 0)
+    word("(")
+    var j: Int = 0
+    while j < g.count(i):
+        if j != 0:
+            word(",")
+        if g.label(i, j) != 0:
+            id(g.label(i, j))
+            word(":")
+        value(g.arg(i, j), indent)
+        j += 1
+    return word(")")
+
+func selection(i: Int, indent: Int) -> Int
+uses io:
+    word("match")
+    value(g.arg(i, 0), indent)
+    word(":")
+    var j: Int = 1
+    while j < g.count(i):
+        line(indent)
+        word("case")
+        if g.arg(i, j) == 0:
+            word("_")
+        else:
+            value(g.arg(i, j), indent)
+        word(":")
+        line(indent + 4)
+        value(g.arg(i, j + 1), indent + 4)
+        j += 2
+    return i
+
+pub func value(i: Int, indent: Int) -> Int
+uses io:
+    let k = g.op(i)
+    let t = g.name(i)
+    if k == g.LOAD:
+        return id(t)
+    if k == g.INTEGER:
+        return integer(i)
+    if k == g.FLOAT:
+        return floating(i)
+    if k == g.BYTES:
+        return bytes(t)
+    if k == g.BOOL:
+        if g.lo(i) == 0:
+            return word("false")
+        return word("true")
+    if k == g.VOID:
+        word("(")
+        return word(")")
+    if k == g.UNARY || k == g.BINARY:
+        word("(")
+        if k == g.BINARY:
+            value(g.arg(i, 0), indent)
+        op(t)
+        value(g.arg(i, g.count(i) - 1), indent)
+        return word(")")
+    if k == g.MEMBER:
+        value(g.arg(i, 0), indent)
+        word(".")
+        return id(t)
+    if k == g.INDEX:
+        value(g.arg(i, 0), indent)
+        word("[")
+        value(g.arg(i, 1), indent)
+        return word("]")
+    if k == g.SELECT:
+        return selection(i, indent)
+    if k == g.CONSTRUCT || k == g.INVOKE:
+        return call(i, indent)
+    return host.fail("TSIR: expected an expression")
+
+pub func begin(t: Int) -> Int
+uses io:
+    row = 0
+    line(1)
+    let head = word("module")
+    path(t, 0)
+    return head
+
+pub func finish() -> Int
+uses io:
+    line(1)
+    return emit(host.length(), 0, 0)

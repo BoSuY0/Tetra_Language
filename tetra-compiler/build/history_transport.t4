@@ -1,0 +1,142 @@
+// Only local packs participate in the locked read-before-publish protocol.
+// Remote pushes send the verified pack in one PUT or SFTP operation. Never
+// contact a remote until the caller explicitly selects it and pins a signer.
+module build.history_transport
+
+import build.fields as fields
+import build.origins as origins
+import base.paths as paths
+import base.spelling as str
+import build.temporary as temp
+import build.transport as transport
+import lib.core.wire as wire
+import base.output as bin
+import link.tool as tool
+import base.files as files
+import base.history as store
+import base.host as host
+
+var endpoint: Int
+var target: Int
+var remote_path: Int
+
+func https(s: wire.View) -> Int
+uses io:
+    var i = 8
+    while i < s.len && wire.view_byte(s, i) != 47 && wire.view_byte(s, i) != 63:
+        i += 1
+    // Reuse the registry authority parser. Userinfo, including empty
+    // credentials, must not be passed to the HTTP client.
+    origins.registry(str.intern(paths.slice(s, 0, i)))
+    while i < s.len:
+        let c = wire.view_byte(s, i)
+        if c <= 32 || c == 35 || c == 92 || c == 127:
+            return host.fail("invalid history endpoint")
+        i += 1
+    endpoint = str.intern(s)
+    return endpoint
+
+func alnum(c: Int) -> Bool:
+    return c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122
+
+func component(c: Int) -> Bool:
+    return alnum(c) || c == 45 || c == 46 || c == 95
+
+// The only interpolated batch field is an absolute path. Exclude quotes,
+// whitespace, escapes, wildcards, options and additional SFTP commands.
+func ssh(s: wire.View) -> Int
+uses io:
+    var i = 6
+    var first = i
+    var user = false
+    while i < s.len && wire.view_byte(s, i) != 47:
+        let c = wire.view_byte(s, i)
+        if c == 64 && !user && i > first:
+            user = true
+            first = i + 1
+        else if !component(c) || i == first && !alnum(c):
+            return host.fail("invalid ssh host or user")
+        i += 1
+    if i == first || i + 1 >= s.len:
+        return host.fail("invalid ssh host or pack path")
+    target = str.intern(paths.slice(s, 6, i))
+    remote_path = str.intern(files.suffix(s, i))
+    while i < s.len:
+        let b = wire.view_byte(s, i)
+        if b != 47 && !component(b):
+            return host.fail("invalid ssh pack path")
+        i += 1
+    return target
+
+func sftp(body: wire.View, dst: inout wire.Buffer, limit: Int) -> Int
+uses io:
+    let root = paths.absolute(paths.clean(host.history_root()))
+    let dir = temp.create(paths.child(root, ".tetra/eco"))
+    let fd = files.directory(-100, str.text(dir), false)
+    if fd < 0 || !files.owned_directory(fd, true):
+        return host.fail("cannot open private SFTP directory")
+    let name = str.literal("pack")
+    let mark = bin.pos()
+    if host.pulling():
+        bin.raw("@get ")
+        str.emit(remote_path)
+        bin.raw(" pack\n")
+    else:
+        files.create_mode(fd, str.terminated(name), body, 384)
+        bin.raw("@put pack ")
+        str.emit(remote_path)
+        bin.byte0(10)
+    tool.reset()
+    tool.arg("/usr/bin/sftp")
+    tool.arg("-b")
+    tool.arg("-")
+    tool.arg("-oStrictHostKeyChecking=yes")
+    tool.arg("-oBatchMode=yes")
+    tool.arg("-oConnectTimeout=15")
+    tool.arg("-oClearAllForwardings=yes")
+    tool.arg("-oForwardAgent=no")
+    tool.option("", str.text(target))
+    let batch = bin.tail(mark)
+    var n = transport.capture_in(batch, wire.text_view(""), dst, 35, fd, limit + 1)
+    bin.rewind(mark)
+    if n >= 0 && host.pulling():
+        n = files.read(fd, str.text(name), dst)
+    files.close(fd)
+    temp.close(dir)
+    if n < 0:
+        return host.fail("ssh history transfer failed")
+    return n
+
+pub func load(dst: inout wire.Buffer, limit: Int) -> Int
+uses io:
+    str.start()
+    let remote = host.revision(0)
+    let id = str.intern(remote)
+    if fields.starts(id, "https://"):
+        https(remote)
+    else if fields.starts(id, "ssh://"):
+        ssh(remote)
+    else:
+        return store.load_pack(dst)
+    if !host.pulling():
+        return 0
+    var n: Int = 0
+    if target != 0:
+        n = sftp(wire.text_view(""), dst, limit)
+    else:
+        n = transport.get(endpoint, dst)
+    if n <= 0:
+        return host.fail("unavailable or empty history pack")
+    return n
+
+pub func save(body: wire.View, scratch: inout wire.Buffer, limit: Int) -> Int
+uses io:
+    if target != 0:
+        sftp(body, scratch, limit)
+        return 0
+    if endpoint != 0:
+        let empty = wire.text_view("")
+        if transport.request(endpoint, "PUT", empty, body, scratch) < 0:
+            return host.fail("history endpoint not found")
+        return 0
+    return store.save_pack(body)

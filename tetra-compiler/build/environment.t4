@@ -1,0 +1,80 @@
+// Copy only explicitly requested CLI settings from the process environment.
+// Child tools receive a separate environment, never this buffer.
+module build.environment
+
+import base.spelling as str
+import lib.core.wire as wire
+import base.output as bin
+import base.files as files
+import base.host as host
+
+var selected: [4112]Int
+var count: Int
+
+func read(buffer: inout wire.Buffer) -> Int
+uses io:
+    let n = files.own_read(-100, wire.text_view("/proc/self/environ"), buffer)
+    if n < 0:
+        return host.fail("cannot read compiler settings")
+    return n
+
+pub func value(key: borrow String) -> Int
+uses io:
+    var buffer = wire.allocate(2097153)
+    let n = read(buffer)
+    let result = extract(buffer, n, wire.text_view(key))
+    wire.clear(buffer, 0, n)
+    wire.close(buffer)
+    return result
+
+pub func allow(key: wire.View) -> Int
+uses io:
+    if count >= 4112:
+        return host.fail("too many program environment names")
+    selected[count] = str.intern(key)
+    count += 1
+    return count
+
+// Scan once, and preserve empty values. Only the selected pairs are copied
+// to persistent storage. Never pass the compiler's original environment.
+pub func forward() -> Int
+uses io:
+    if count == 0:
+        return 0
+    var buffer = wire.allocate(2097153)
+    let n = read(buffer)
+    var at = 0
+    while at < n:
+        let start = at
+        while at < n && wire.byte_at(buffer, at) != 0 && wire.byte_at(buffer, at) != 61:
+            at += 1
+        let key = wire.view(buffer, start, at - start)
+        let pair = at < n && wire.byte_at(buffer, at) == 61
+        while at < n && wire.byte_at(buffer, at) != 0:
+            at += 1
+        var i = 0
+        while pair && i < count:
+            if bin.compare(key, str.text(selected[i])) == 0:
+                let id = str.intern(wire.view(buffer, start, at - start))
+                host.inherit(str.terminated(id), key)
+                break
+            i += 1
+        at += 1
+    wire.clear(buffer, 0, n)
+    wire.close(buffer)
+    count = 0
+    return 0
+
+func extract(buffer: borrow wire.Buffer, n: Int, key: wire.View) -> Int
+uses io:
+    var at: Int = 0
+    while at < n:
+        let start = at
+        while at < n && wire.byte_at(buffer, at) != 0:
+            at += 1
+        let pos = start + key.len
+        if pos < at && wire.byte_at(buffer, pos) == 61 &&
+           bin.compare(wire.view(buffer, start, key.len), key) == 0:
+            return str.intern(wire.view(buffer, pos + 1, at - pos - 1))
+        at += 1
+    return 0

@@ -1,18 +1,18 @@
 // Writes docs/generated/manifest.json from the tables and catalogs of the compiler.
 module main
 
-import driver.capabilities as caps
-import driver.document as doc
-import driver.output as output
-import driver.platforms as platforms
+import build.capabilities as caps
+import base.document as doc
+import base.printer as output
+import build.platforms as platforms
 import lib.core.json.codec as codec
 import lib.core.wire as wire
-import link.image as bin
-import link.json as json
-import runtime.files as files
-import runtime.host as host
-import runtime.stream as stream
-import runtime.targets as targets
+import base.output as bin
+import base.json_writer as json
+import base.files as files
+import base.host as host
+import base.stream as stream
+import base.targets as targets
 import tools.manifest.builtins as builtins
 
 const OUTPUT: String = "docs/generated/manifest.json"

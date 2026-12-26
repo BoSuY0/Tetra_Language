@@ -1,0 +1,446 @@
+// Secret wrappers and consent handles have no source-visible fields. A consent
+// clause names a parameter, never a similarly spelled local or a freshly minted ID.
+module check.sensitive
+
+import check.lexer as lex
+import check.cleanup as cleanup
+import check.code as ir
+import check.outcome as outcome
+import base.host as host
+import check.symbols as sym
+
+pub const PRIVACY: Int = 4096
+var token_type: Int
+var wrappers: [65536]Int
+var counts: [65536]Int
+var wrapper_count: Int
+var names: [4096]Int
+var consent_index: [65536]Int
+var protected: [4096]Int
+var origins: Int
+var binding: Int
+var direct: Int
+var guard_parameter: Int
+var gate_unit: Int
+var used: Int
+var legacy_read: Bool
+var ancestors: [64]Int
+
+pub func needs_analysis() -> Bool:
+    return legacy_read
+
+pub func gate(id: Int) -> Int:
+    gate_unit = id
+    return id
+
+pub func external(t: Int) -> Int
+uses io:
+    if lex.eq(t, "tetra_privacy_gate_storage_abi") || lex.eq(t, "tetra_privacy_gate_read_abi"):
+        return lex.confidential(t, "reserved privacy gate symbol")
+    if lex.eq(t, "tetra_privacy_gate_consume_abi"):
+        return lex.confidential(t, "reserved privacy gate symbol")
+    let current = lex.eq(t, "__tetra_privacy_token_current_v1")
+    if current || lex.eq(t, "__tetra_privacy_token_consume_v1"):
+        return lex.confidential(t, "reserved consent broker symbol")
+    return t
+
+pub func broker(id: Int, argc: Int) -> Int
+uses io:
+    let symbol = sym.body(id)
+    if lex.eq(symbol, "tetra_privacy_gate_storage_abi") && argc == 0:
+        return ir.emit(ir.BROKER, 1, argc)
+    if lex.eq(symbol, "tetra_privacy_gate_read_abi") && argc == 1:
+        return ir.emit(ir.BROKER, 2, argc)
+    if lex.eq(symbol, "tetra_privacy_gate_consume_abi") && argc == 4:
+        return ir.emit(ir.BROKER, 3, argc)
+    return lex.confidential(symbol, "unknown privacy gate import")
+
+pub func internal_gate(id: Int) -> Bool:
+    return gate_unit != 0 && sym.owner(id) == gate_unit
+
+pub func required() -> Bool:
+    // A consent declaration remains subject to type checking even if the
+    // linker discards it. Bind the provider only for reachable gate code.
+    if used != 0:
+        var i = 0
+        while i < ir.pc():
+            if ir.op(i) == ir.BROKER || ir.op(i) == ir.REQUIRE_CONSENT:
+                return true
+            i += 1
+    return false
+
+pub func token(t: Int) -> Int
+uses io:
+    if token_type == 0:
+        let id = sym.fresh(0, t, 17, false)
+        // Two eight-byte words, not a machine pointer or a distinguished integer.
+        sym.parameter(id, 0, 8)
+        sym.parameter(id, 0, 8)
+        token_type = id + 32
+    return token_type
+
+pub func payload(ty: Int) -> Int:
+    if sym.record(ty):
+        return wrappers[ty - 32]
+    return 0
+
+pub func opaque(ty: Int) -> Bool:
+    return ty != 0 && ty == token_type || payload(ty) != 0
+
+func extents(ty: Int, t: Int, depth: Int) -> Int
+uses io:
+    if ty == 3 || ty == 14:
+        return 1
+    if ty == 2 || sym.integer(ty) || sym.floating(ty) || ty == sym.CHAR:
+        return 0
+    if !sym.record(ty) || sym.kind(ty - 32) != 6 || depth > 32 || sym.size(ty - 32) == 0:
+        return lex.confidential(t, "unsupported or nested secret payload")
+    var n: Int = 0
+    var i: Int = 0
+    while i < sym.size(ty - 32):
+        n += extents(sym.argtype(ty - 32, i), t, depth + 1)
+        if n > 4096:
+            return lex.confidential(t, "too many byte extents in secret payload")
+        i += 1
+    return n
+
+pub func sealed(ty: Int, t: Int) -> Int
+uses io:
+    var i: Int = 0
+    while i < wrapper_count:
+        if wrappers[names[i]] == ty:
+            return names[i] + 32
+        i += 1
+    if wrapper_count >= 4096:
+        return lex.confidential(t, "secret type limit")
+    let id = sym.fresh(0, t, 17, false)
+    sym.parameter(id, 0, ty)
+    wrappers[id] = ty
+    counts[id] = extents(ty, t, 0)
+    names[wrapper_count] = id
+    wrapper_count += 1
+    return id + 32
+
+// Bit 0: consent. Bit 1: secret. Traverse only when the module uses these types.
+pub func contains(ty: Int, depth: Int) -> Int:
+    if token_type == 0 && wrapper_count == 0 || ty <= 0:
+        return 0
+    if ty == token_type:
+        return 1
+    if payload(ty) != 0:
+        return 2
+    // A recursive record through a slice reaches the same declaration
+    // again. Its other fields are still visited by the outer walk.
+    var parent = 0
+    while parent < depth:
+        if ancestors[parent] == ty:
+            return 0
+        parent += 1
+    if depth >= 64:
+        return 3
+    ancestors[depth] = ty
+    if sym.slice(ty):
+        return contains(sym.item(ty), depth + 1)
+    if sym.callable(ty):
+        let fn0 = ty - 65568
+        var status = contains(sym.typ(fn0), depth + 1)
+        var param: Int = 0
+        while param < sym.size(fn0):
+            status = status | contains(sym.argtype(fn0, param), depth + 1)
+            param += 1
+        return status
+    if !sym.record(ty):
+        return 0
+    var result: Int = 0
+    var i: Int = 0
+    while i < sym.size(ty - 32) && result != 3:
+        result = result | contains(sym.argtype(ty - 32, i), depth + 1)
+        i += 1
+    return result
+
+pub func clauses(id: Int, result: Int, mask: Int) -> Int
+uses io:
+    var guard: Int = 0
+    var seen: Int = 0
+    var limit: Int = 0
+    while true:
+        let label = lex.at()
+        var bit: Int = 0
+        if lex.accept("privacy"):
+            bit = PRIVACY
+        else if lex.accept("consent"):
+            lex.need("(")
+            let name = lex.ident()
+            lex.need(")")
+            guard = sym.field_index(id, name) + 1
+            if guard == 0:
+                return lex.confidential(name, "consent references unknown parameter")
+            if sym.argtype(id, guard - 1) != token_type || token_type == 0:
+                return lex.confidential(name, "consent parameter must have type consent.token")
+            let mode = sym.mode(id, guard - 1)
+            if mode == 1 || mode == 2:
+                return lex.confidential(name, "consent requires ownership of the token")
+            sym.pass(id, guard - 1, 3)
+            bit = 8192
+        else if lex.accept("budget"):
+            lex.need("(")
+            limit = lex.number(lex.take())
+            lex.need(")")
+            if limit < 0:
+                return lex.budget_error(label, "budget cannot be negative")
+            bit = 16
+        else if lex.accept("noalloc"):
+            bit = sym.NOALLOC
+        else if lex.accept("noblock"):
+            bit = sym.NOBLOCK
+        else if lex.accept("realtime"):
+            bit = sym.REALTIME
+        else if lex.accept("nothrow"):
+            bit = sym.NOTHROW
+        else:
+            break
+        if seen & bit != 0:
+            return lex.syntax(label, "duplicate policy clause")
+        seen = seen | bit
+    let t = sym.token(id)
+    if mask & PRIVACY != seen & PRIVACY || guard != 0 && mask & PRIVACY == 0:
+        return lex.confidential(t, "uses privacy requires the matching privacy clause")
+    if mask & 16 != seen & 16:
+        return lex.budget_error(t, "uses budget requires the matching budget clause")
+    sym.guarantee(id, seen & 15, mask, outcome.checked(result))
+    let output = contains(result, 0)
+    if output & 1 != 0 || output != 0 && payload(result) != 1:
+        return lex.confidential(t, "consent or private storage cannot escape through a return")
+    var i: Int = 0
+    var flags = output
+    while i < sym.size(id):
+        let ty = sym.argtype(id, i)
+        let kind = contains(ty, 0)
+        if kind & 1 != 0 && sym.mode(id, i) != 3:
+            if sym.mode(id, i) == 0:
+                lex.consume_type(sym.argname(id, i))
+            return lex.confidential(sym.argname(id, i), "consent.token requires consume ownership")
+        if kind & 2 != 0 && payload(ty) != 1:
+            return lex.confidential(sym.argname(id, i),
+                "secret storage must stay in its local scope")
+        flags = flags | kind
+        i += 1
+    if flags & 2 != 0 && guard == 0:
+        return lex.confidential(t, "secret signature requires consent(token)")
+    // Moving a consent token reveals nothing. Only a secret needs the effect.
+    if flags & 2 != 0 && mask & PRIVACY == 0:
+        return lex.confidential(t, "missing uses privacy")
+    consent_index[id] = guard
+    return limit
+
+pub func exported(id: Int) -> Int
+uses io:
+    if sym.owner(id) == gate_unit:
+        return id
+    if contains(sym.typ(id), 0) != 0:
+        return lex.effects(sym.token(id), "privacy value cannot cross an export")
+    var i: Int = 0
+    while i < sym.size(id):
+        if contains(sym.argtype(id, i), 0) != 0:
+            return lex.effects(sym.argname(id, i), "privacy value cannot cross an export")
+        i += 1
+    return id
+
+pub func specialize(id: Int, source: Int) -> Int:
+    consent_index[id] = consent_index[source]
+    return id
+
+pub func asynchronous(id: Int) -> Int
+uses io:
+    var i: Int = 0
+    while i < sym.size(id):
+        if contains(sym.argtype(id, i), 0) != 0:
+            return lex.confidential(sym.token(id),
+                "consent and secrets cannot enter async storage")
+        i += 1
+    return sym.mark_async(id)
+
+func routine(label: borrow String) -> Int
+uses io:
+    if gate_unit == 0:
+        return host.fail("missing privacy token gate")
+    let t = lex.span(host.append(label), label.len, 1)
+    return sym.lookup_from(0, gate_unit, t)
+
+pub func enter(id: Int) -> Int
+uses io:
+    binding = 0
+    direct = 0
+    guard_parameter = 0
+    origins = 0
+    let index = consent_index[id]
+    if index != 0:
+        used = 1
+        guard_parameter = 65536 + index
+        if !host.check_only():
+            ir.emit(ir.LOCAL, sym.value(guard_parameter), 0)
+            ir.emit(ir.TAKE_TOKEN, 0, 0)
+            ir.emit(ir.CALL, routine("token_consume"), 4)
+            ir.emit(ir.REQUIRE_CONSENT, 0, 0)
+    return id
+
+pub func issue(t: Int) -> Int
+uses io:
+    sym.require(t, PRIVACY)
+    lex.need("(")
+    lex.need(")")
+    used = 1
+    if host.check_only():
+        ir.emit(ir.IMM, 0, 0)
+    else:
+        let slot = sym.reserve(32)
+        ir.emit(ir.REF, slot, 0)
+        ir.emit(ir.CALL, routine("token_current"), 1)
+        ir.emit(ir.PACK_TOKEN, 0, 0)
+    return token(t)
+
+// The legacy seal operation can borrow a live token before passing it
+// to a guarded function. Only the consent guard authorizes declassification.
+pub func sealing_token(t: Int) -> Int
+uses io:
+    if guard_parameter != 0:
+        return consent(t)
+    let id = sym.lookup(sym.owner(sym.current()), t)
+    if id <= 65536 || token_type == 0 || sym.typ(id) != token_type:
+        return lex.confidential(t, "sealing requires a live consent.token")
+    return t
+
+pub func consent(t: Int) -> Int
+uses io:
+    if guard_parameter == 0 || lex.name(sym.token(guard_parameter)) != lex.name(t):
+        return lex.confidential(t, "declassify requires the consent(token) parameter")
+    if sym.lookup(sym.owner(sym.current()), t) != guard_parameter:
+        return lex.confidential(t, "consent parameter is shadowed")
+    return t
+
+pub func read(id: Int, t: Int) -> Int
+uses io:
+    let ty = sym.typ(id)
+    if borrowed(id):
+        origins += 1
+    if payload(ty) != 0:
+        return lex.confidential(t,
+            "use declassify with the consent parameter before reading a secret")
+    if contains(ty, 0) & 1 != 0:
+        if id == guard_parameter || lex.eq(lex.at(), "."):
+            return lex.confidential(t, "consent is opaque and already consumed at the guard")
+        sym.consume(id, t)
+    return id
+
+pub func borrowed(id: Int) -> Bool:
+    return id > 65536 && protected[id - 65536] == sym.token(id)
+
+pub func argument(id: Int, name: Int, ty: Int) -> Int
+uses io:
+    if payload(ty) != 1 || consent_index[id] == 0:
+        return lex.confidential(name, "secret argument requires a consent guard")
+    let owner = sym.lookup(sym.owner(sym.current()), name)
+    sym.compatible(name, ty, sym.typ(owner))
+    ir.emit(ir.LOCAL, sym.value(owner), 0)
+    return ty
+
+pub func source() -> Int:
+    return origins
+
+pub func local(start: Int, mutable: Bool) -> Int:
+    binding = start
+    if mutable:
+        binding = 0
+    return origins
+
+pub func printing(start: Int) -> Int:
+    direct = start
+    return start
+
+pub func seal(t: Int, ty: Int, legacy: Bool) -> Int
+uses io:
+    sym.require(t, PRIVACY)
+    if !legacy && t != binding:
+        return lex.confidential(t, "bind secret.seal to an immutable local with let")
+    if legacy:
+        sym.compatible(t, 1, ty)
+    let result = sealed(ty, t)
+    if counts[result - 32] != 0:
+        sym.require(t, 2)
+    ir.emit(ir.SEAL, ty, sym.reserve(sym.returned(result) * 8))
+    return result
+
+pub func unseal(t: Int, legacy: Bool) -> Int
+uses io:
+    sym.require(t, PRIVACY)
+    lex.need("(")
+    let name = lex.ident()
+    let owner = sym.lookup(sym.owner(sym.current()), name)
+    let ty = sym.typ(owner)
+    let item = payload(ty)
+    if item == 0 || legacy && item != 1:
+        return lex.confidential(name, "declassify requires a secret value")
+    lex.need(",")
+    consent(lex.ident())
+    lex.need(")")
+    ir.emit(ir.LOCAL, sym.value(owner), 0)
+    if legacy:
+        // Unlike declassify, reading a wrapped i32 preserves secrecy.
+        // Keep the source on the operation until all bodies are checked.
+        legacy_read = true
+        ir.emit(ir.DEREF, 0, ir.SECRET_READ)
+    else if !sym.record(item):
+        ir.emit(ir.DEREF, 0, 0)
+    if counts[ty - 32] != 0:
+        if direct == t && lex.eq(lex.at(), ")"):
+            return item
+        if binding != t:
+            return lex.confidential(t, "bind declassify to an immutable local with let")
+        sym.require(t, 2)
+        // Allocate an independent public copy. Dropping the secret cannot dangle it.
+        ir.emit(ir.SEAL, item, sym.reserve(sym.returned(ty) * 8))
+        let release = sym.reserve(8)
+        ir.emit(ir.SAVE, release, 0)
+        let first = ir.pc()
+        ir.emit(ir.LOCAL, release, 0)
+        ir.emit(ir.WIPE, item, 0)
+        cleanup.capture(first)
+        ir.emit(ir.LOCAL, release, 0)
+        if !sym.record(item):
+            ir.emit(ir.DEREF, 0, 0)
+        origins += 1
+    return item
+
+pub func drop_local(id: Int) -> Int
+uses io:
+    let at = sym.value(id)
+    ir.emit(ir.LOCAL, at, 0)
+    ir.emit(ir.WIPE, payload(sym.typ(id)), 0)
+    ir.emit(ir.IMM, 0, 0)
+    return ir.emit(ir.SAVE, at, 0)
+
+pub func bind(id: Int, start: Int, prior: Int) -> Int
+uses io:
+    let ty = sym.typ(id)
+    let flags = contains(ty, 0)
+    if flags != 0 && (sym.asynchronous(sym.current()) || sym.kind(id) != 4):
+        return lex.confidential(start, "privacy values require immutable synchronous bindings")
+    if flags & 2 != 0:
+        if payload(ty) == 0:
+            return lex.confidential(start, "secret values require a local wrapper")
+        let first = ir.pc()
+        drop_local(id)
+        cleanup.capture(first)
+    protected[id - 65536] = 0
+    if prior != origins:
+        if sym.kind(id) != 4 && (ty == 3 || sym.record(ty) || sym.carries_view(ty, 0)):
+            return lex.confidential(start, "declassified storage requires an immutable binding")
+        protected[id - 65536] = sym.token(id)
+    binding = 0
+    return id
+
+pub func escape(t: Int, previous: Int, ty: Int) -> Int
+uses io:
+    if previous != origins && (ty == 3 || sym.carries_view(ty, 0) || sym.record(ty)):
+        return lex.lifetime(t, "cannot return a value backed by a declassified local")
+    return ty

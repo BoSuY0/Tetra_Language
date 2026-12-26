@@ -2,10 +2,10 @@
 // syscall allowlist before the first application instruction, or exit 125.
 module codegen.sandbox
 
-import ir.decoder as decoder
+import check.decoder as decoder
 import link.fixups as links
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 const LOAD: Int = 32
 const EQUAL: Int = 21

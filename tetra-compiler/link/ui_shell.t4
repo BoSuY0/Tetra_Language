@@ -2,12 +2,12 @@
 // operation before reading the next; state copies are snapshots, never aliases.
 module link.ui_shell
 
-import ir.ui as ui
+import check.ui as ui
 import lib.core.wire as wire
-import link.image as bin
-import link.json as json
+import base.output as bin
+import base.json_writer as json
 import link.ui as bundle
-import runtime.column as column
+import base.column as column
 
 var sources: [8192]Int
 var numbers: ptr

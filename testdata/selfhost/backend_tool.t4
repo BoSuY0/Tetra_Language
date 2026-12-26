@@ -2,21 +2,21 @@
 // bounded pipes, a clean environment and no shell or command search.
 module backend_tool
 
-import driver.paths as paths
-import driver.spelling as str
+import base.paths as paths
+import base.spelling as str
 import lib.core.net.poll as poll
 import lib.core.net.socket as net
 import lib.core.process as proc
 import lib.core.process.capture as capture
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.children as children
-import runtime.clock as clock
-import runtime.entries as entries
-import runtime.files as files
-import runtime.host as host
-import runtime.stream as stream
+import base.output as bin
+import base.children as children
+import base.clock as clock
+import base.entries as entries
+import base.files as files
+import base.host as host
+import base.stream as stream
 
 var stdout: wire.Buffer
 var stderr: wire.Buffer

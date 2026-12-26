@@ -3,9 +3,9 @@
 module link.coff_object
 
 import link.fixups as links
-import link.image as bin
+import base.output as bin
 import link.reloc as rel
-import runtime.host as host
+import base.host as host
 
 func section(at: Int, name: borrow String, size: Int, data: Int, flags: Int) -> Int:
     bin.name(at, name)

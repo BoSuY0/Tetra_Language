@@ -1,0 +1,153 @@
+module base.cases
+
+import lib.core.wire as wire
+import base.output as bin
+import base.host as host
+import base.pattern as pattern
+
+var jobs: Int = 1
+var repeats: Int = 1
+var milliseconds: Int = 60000
+var report: Int
+
+// The report reader and the test runner use the same source entry symbol.
+pub func identifier(name: wire.View, index: Int) -> Int:
+    bin.raw("__tetra_test_")
+    bin.number(index)
+    bin.byte0(95)
+    let first = bin.pos()
+    var i: Int = 0
+    var dash = false
+    while i < name.len:
+        let c = wire.view_byte(name, i)
+        let numeric = c >= 48 && c <= 57
+        if c >= 65 && c <= 90 || c >= 97 && c <= 122 || numeric || c == 95:
+            if bin.pos() != first || c != 95:
+                if numeric && bin.pos() == first:
+                    bin.raw("case_")
+                if dash && bin.pos() != first:
+                    bin.byte0(95)
+                bin.byte0(c)
+                dash = false
+        else:
+            dash = true
+        i += 1
+    while bin.pos() > first && wire.view_byte(bin.view(), bin.pos() - 1) == 95:
+        bin.rewind(bin.pos() - 1)
+    if bin.pos() == first:
+        bin.raw("case")
+    return bin.pos()
+
+pub func listing() -> Bool:
+    return host.testing() && host.test_option(9) != 0
+
+pub func file_worker() -> Int:
+    jobs = 1
+    return jobs
+
+pub func parallel() -> Int:
+    return jobs
+
+pub func iterations() -> Int:
+    return repeats
+
+pub func benchmark() -> Bool:
+    return host.test_option(0) != 0
+
+pub func show() -> Bool:
+    return host.test_option(6) != 0
+
+pub func timeout() -> Int:
+    return milliseconds
+
+pub func example() -> Int
+uses io:
+    milliseconds = 30000
+    return pattern.compile(wire.text_view("^__tetra_doc_example$"))
+
+pub func format() -> Int:
+    return report
+
+func positive(value: wire.View, bound: Int) -> Int
+uses io:
+    var n: Int = 0
+    var i: Int = 0
+    while i < value.len:
+        let d = wire.view_byte(value, i) - 48
+        if d < 0 || d > 9 || n > (bound - d) / 10:
+            return host.usage_error("test option outside permitted range")
+        n = n * 10 + d
+        i += 1
+    if n == 0 || n > bound:
+        return host.usage_error("expected a positive test option")
+    return n
+
+func duration(text: wire.View) -> Int
+uses io:
+    var total: i64 = 0i64
+    var i: Int = 0
+    while i < text.len:
+        let first = i
+        var n: i64 = 0i64
+        var scale: i64 = 1i64
+        var fraction = false
+        while i < text.len:
+            let next = wire.view_byte(text, i)
+            if next == 46 && !fraction:
+                fraction = true
+            else if next >= 48 && next <= 57:
+                if n > 100000000i64 || scale >= 1000000i64:
+                    return host.usage_error("test timeout out of range")
+                n = n * 10i64 + (next - 48) as i64
+                if fraction:
+                    scale = scale * 10i64
+            else:
+                break
+            i += 1
+        let unit = wire.view_byte(text, i)
+        let seconds = wire.view_byte(text, i + 1) == 115
+        if first == i:
+            return host.usage_error("invalid --timeout duration")
+        i += 1
+        if unit == 109 && seconds:
+            i += 1
+        else if unit == 115:
+            n = n * 1000i64
+        else if unit == 109:
+            n = n * 60000i64
+        else if unit == 104:
+            n = n * 3600000i64
+        else if seconds && (unit == 117 || unit == 110):
+            i += 1
+            scale = scale * 1000i64
+            if unit == 110:
+                scale = scale * 1000i64
+        else:
+            return host.usage_error("--timeout requires a duration with units")
+        total = total + (n + scale - 1i64) / scale
+        if total > 2147483647i64:
+            return host.usage_error("test timeout out of range")
+    if total <= 0i64:
+        return host.usage_error("test timeout must be positive")
+    return total as Int
+
+pub func parse() -> Int
+uses io:
+    if host.test_option(1) != 0:
+        pattern.compile(host.argument_view(host.test_option(1)))
+    if host.test_option(2) != 0:
+        jobs = positive(host.argument_view(host.test_option(2)), 4)
+    if host.test_option(3) != 0:
+        milliseconds = duration(host.argument_view(host.test_option(3)))
+    let arg = host.test_option(4)
+    if host.argument(arg, "json"):
+        report = 1
+    else if host.argument(arg, "toon"):
+        report = 2
+    else if arg != 0 && !host.argument(arg, "text"):
+        return host.usage_error("unsupported --report format")
+    if benchmark():
+        repeats = 1000
+        if host.test_option(5) != 0:
+            repeats = positive(host.argument_view(host.test_option(5)), 1000000000)
+    return 0

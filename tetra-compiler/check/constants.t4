@@ -1,0 +1,358 @@
+// Constant evaluation has no IR side effects. The initializer and ordinary
+// expressions use the same precedence and the same integer widths.
+module check.constants
+
+import check.attributes as attrs
+import check.lexer as lex
+import check.mutations as mutations
+import check.code as ir
+import check.dynamic as witness
+import check.members as members
+import base.host as host
+import check.roots as roots
+import check.symbols as sym
+import check.widths as widths
+
+var current_type: Int
+var initialized: [65536]Int
+var values: [65536]Int
+var count: Int
+var on_exit: Int
+var initializer: Int
+var global_operand: Bool
+var upper: Int
+
+pub func finalizer(id: Int) -> Int:
+    on_exit = id
+    return ir.request(id)
+
+pub func initialize(id: Int, n: Int) -> Int:
+    if n != 0:
+        initialized[count] = id
+        values[count] = n
+        count += 1
+    return id
+
+pub func initializer_id() -> Int:
+    return initializer
+
+pub func size() -> Int:
+    return count
+
+pub func binding(i: Int) -> Int:
+    return initialized[i]
+
+pub func source(i: Int) -> Int:
+    return values[i]
+
+pub func callback(i: Int, id: Int) -> Int
+uses io:
+    roots.address(id)
+    sym.remember_callback(initialized[i], id)
+    if sym.kind(initialized[i]) == 1:
+        sym.bind(initialized[i], id)
+    values[i] = id
+    return ir.request(id)
+
+// A placed driver scalar has its value in the object, before any entry runs.
+pub func static_data(id: Int) -> Bool:
+    return host.relocatable() && attrs.attributed(id) &&
+        sym.typ(id) != 3 && !sym.callable(sym.typ(id))
+
+// A separate entry initializes mutable data once per process. A recursive call
+// of the user's main must not reset globals.
+pub func startup() -> Int
+uses io:
+    let main_id = sym.entry()
+    let library = host.native_object() || host.kernel() && host.system_link()
+    // Imported bodies are checked even when unused. A finalizer requested only
+    // by a discarded body has no emitted code and must not reach the entry.
+    if on_exit != 0 && !ir.needed(on_exit):
+        on_exit = 0
+    if on_exit != 0 && host.wasm():
+        return host.fail("actor and time runtime not supported on wasm32")
+    if count == 0 && on_exit == 0 && roots.size() == 0 || main_id == 0 && !library:
+        return 0
+    var origin = main_id
+    if origin == 0:
+        origin = initialized[0]
+    let id = sym.fresh(1, sym.token(origin), 3, false)
+    sym.signature(id, 1, sym.effect(main_id), 0)
+    let standalone = host.wasm() || library
+    if standalone:
+        initializer = id
+    else:
+        sym.select_entry(id)
+    sym.bind(id, ir.emit(ir.ENTER, 0, id))
+    var i: Int = 0
+    while i < count:
+        let variable = initialized[i]
+        if sym.kind(variable) == 1 || static_data(variable):
+            i += 1
+            continue
+        if sym.typ(variable) == 3:
+            ir.emit(ir.TEXT, values[i], 0)
+        else if sym.callable(sym.typ(variable)):
+            ir.emit(ir.FUNCTION, witness.entry(values[i]), 0)
+        else:
+            ir.emit(ir.IMM, values[i], sym.typ(variable))
+        ir.emit(ir.STORE, sym.value(variable), 0)
+        i += 1
+    if standalone:
+        if on_exit != 0:
+            return lex.error(sym.token(on_exit), "this format cannot install an exit hook")
+        ir.emit(ir.IMM, 0, 1)
+        return ir.emit(ir.RET, 0, 0)
+    roots.initialize()
+    ir.emit(ir.CALL, main_id, 0)
+    if on_exit != 0:
+        ir.emit(ir.CALL, on_exit, 1)
+    if roots.size() != 0:
+        // Leave the exit status on the operand stack through the unwind.
+        sym.enter(id)
+        i = roots.size()
+        while i > 0:
+            let global = roots.binding(i)
+            members.retire_global(global, sym.typ(global), 0)
+            i -= 1
+        ir.patch(sym.value(id), sym.stack())
+        roots.finish()
+    return ir.emit(ir.RET, 0, 0)
+
+pub func result() -> Int:
+    return current_type
+
+// A local const is an immutable binding. Preserve compile-time evaluation
+// where its Int value can also supply a fixed island capacity or a later
+// constant. Other initializers use the ordinary typed expression checker.
+pub func foldable(ty: Int) -> Bool
+uses io:
+    if ty != 0 && ty != 1:
+        return false
+    let first = lex.at()
+    let unit = sym.owner(sym.current())
+    var i = first
+    while lex.kind(i) != 0 && !lex.eq(i, ";") && !lex.eq(i, "}"):
+        if i != first && lex.line(i) != lex.line(i - 1):
+            if lex.precedence(i - 1) > 0 || lex.eq(i - 1, "(") || lex.precedence(i) > 0:
+                return false
+            break
+        if lex.kind(i) == 2:
+            if lex.literal_type(i) != 1:
+                return false
+        else if lex.kind(i) == 1:
+            if !sym.local_name(i) && !sym.defined(unit, i):
+                return false
+            let id = sym.lookup(unit, i)
+            if sym.kind(id) != 1 || sym.typ(id) != 1:
+                return false
+        else if !lex.eq(i, "(") && !lex.eq(i, ")") && !lex.eq(i, "~") && lex.precedence(i) < 5:
+            return false
+        i += 1
+    return i > first
+
+func checked(op: Int, value: i64) -> Int
+uses io:
+    if value < -2147483648i64 || value > 2147483647i64:
+        return lex.error(op, "overflow in constant expression")
+    return value as Int
+
+func boolean(value: Bool) -> Int:
+    current_type = 2
+    if value:
+        return 1
+    return 0
+
+func atom(unit: Int) -> Int
+uses io:
+    let t = lex.take()
+    if lex.eq(t, "("):
+        let grouped = evaluate(unit, 1)
+        lex.need(")")
+        return grouped
+    if lex.eq(t, "!"):
+        let flag = atom(unit)
+        if current_type != 2:
+            return lex.syntax(t, "expected a boolean constant")
+        return boolean(flag == 0)
+    if lex.eq(t, "-") || lex.eq(t, "~"):
+        if lex.eq(t, "-") && lex.kind(lex.at()) == 2 && lex.literal_type(lex.at()) == 1:
+            if lex.wide(lex.at(), 6) == 0x80000000u32 as Int:
+                lex.take()
+                current_type = 1
+                return 0x80000000u32 as Int
+        let n = atom(unit)
+        if current_type != 1:
+            return lex.syntax(t, "expected a signed integer constant")
+        if lex.eq(t, "-"):
+            mutations.negation(t, current_type)
+            return checked(t, -(n as i64))
+        return ~n
+    if lex.eq(t, "true") || lex.eq(t, "false"):
+        mutations.record(t, 2)
+        return boolean(lex.eq(t, "true"))
+    if lex.kind(t) == 2:
+        current_type = lex.literal_type(t)
+        return lex.number(t)
+    if lex.kind(t) == 3:
+        current_type = 3
+        return t
+    if lex.kind(t) == 1:
+        var id: Int = 0
+        if sym.current() == 0 || global_operand:
+            id = sym.lookup_from(unit, unit, t)
+        else:
+            id = sym.lookup(unit, t)
+        // A function address is assigned only after signature checking.
+        // It cannot participate in the scalar constant evaluator.
+        if sym.kind(id) == 1 && sym.typ(id) != 0 && !sym.callable(sym.typ(id)):
+            current_type = sym.typ(id)
+            return sym.value(id)
+    return lex.syntax(t, "expected a constant initializer")
+
+func evaluate(unit: Int, level: Int) -> Int
+uses io:
+    var n = atom(unit)
+    while true:
+        let op = lex.at()
+        let rank = lex.precedence(op)
+        if rank < level:
+            return n
+        lex.take()
+        let left = current_type
+        let rhs = evaluate(unit, rank + 1)
+        if rank == 1 || rank == 2:
+            if left != 2 || current_type != 2:
+                return lex.syntax(op, "expected boolean constant operands")
+            if rank == 1:
+                n = n | rhs
+            else:
+                n = n & rhs
+            continue
+        if rank == 3 && current_type == left && (left == 1 || left == 2):
+            mutations.record(op, left)
+            n = boolean((n == rhs) == lex.eq(op, "=="))
+            continue
+        if left != 1 || current_type != 1:
+            return lex.syntax(op, "expected i32 constant operands")
+        mutations.record(op, left)
+        if lex.eq(op, "<"):
+            n = boolean(n < rhs)
+        else if lex.eq(op, ">"):
+            n = boolean(n > rhs)
+        else if lex.eq(op, "<="):
+            n = boolean(n <= rhs)
+        else if lex.eq(op, ">="):
+            n = boolean(n >= rhs)
+        else if lex.eq(op, "+"):
+            n = checked(op, n as i64 + rhs as i64)
+        else if lex.eq(op, "-"):
+            n = checked(op, n as i64 - rhs as i64)
+        else if lex.eq(op, "*"):
+            n = checked(op, n as i64 * rhs as i64)
+        else if lex.eq(op, "/") || lex.eq(op, "%"):
+            if rhs == 0:
+                return lex.error(op, "constant division by zero")
+            if lex.eq(op, "/"):
+                n = checked(op, n as i64 / rhs as i64)
+            else:
+                n = n % rhs
+        else if lex.eq(op, "&"):
+            n = n & rhs
+        else if lex.eq(op, "|"):
+            n = n | rhs
+        else if lex.eq(op, "^"):
+            n = n ^ rhs
+        else if lex.eq(op, "<<") || lex.eq(op, ">>"):
+            if rhs < 0 || rhs >= 32:
+                return lex.error(op, "constant shift outside i32")
+            if lex.eq(op, "<<"):
+                n = checked(op, n as i64 << rhs)
+            else:
+                n = n >> rhs
+        else:
+            return lex.syntax(op, "expected an integer constant operation")
+    return n
+
+// Code generation can revisit a constant table after local scopes were checked.
+// Names in the initializer always refer to the table's declaring module.
+pub func element(unit: Int, expected: Int) -> Int
+uses io:
+    let start = lex.at()
+    let negative = lex.eq(start, "-")
+    var token = start
+    if negative:
+        token += 1
+    if lex.kind(token) == 2 && (lex.eq(token + 1, ",") || lex.eq(token + 1, "]")):
+        let suffix = lex.literal_suffix(token)
+        var item = expected
+        if item == 0:
+            item = lex.literal_type(token)
+        let lane = widths.machine(item)
+        if lane == 5 || lane == 6 || lane == 8 || lane == 1 && widths.nominal(item):
+            let signed = lane == 5 || item == widths.ISIZE || item == widths.C_INT
+            if suffix != 0 && suffix != item || negative && !signed:
+                return lex.error(start, "constant table element type mismatch")
+            let low = lex.magnitude(token, lane, negative)
+            upper = lex.high_word()
+            if lane == 1:
+                let minimum = negative && low == 0x80000000u32 as Int
+                if upper != 0 || low < 0 && !minimum:
+                    return lex.error(start, "integer outside i32 range")
+            current_type = item
+            lex.seek(token + 1)
+            if negative:
+                upper = ~upper
+                if low == 0:
+                    upper += 1
+                return -low
+            return low
+    global_operand = true
+    let n = read(unit, expected)
+    global_operand = false
+    upper = n >> 31
+    return n
+
+pub func upper_word() -> Int:
+    return upper
+
+// Only a completely literal expression may use implicit narrowing. Use
+// the checked constant evaluator so intermediate overflow cannot turn
+// an out-of-range value into a small one before the final range check.
+pub func narrow(start: Int, ty: Int) -> Bool
+uses io:
+    let stop = lex.at()
+    var i = start
+    while i < stop:
+        if lex.kind(i) == 2:
+            if lex.literal_type(i) != 1:
+                return false
+        else if !lex.eq(i, "(") && !lex.eq(i, ")") && !lex.eq(i, "~") &&
+           lex.precedence(i) < 5:
+            return false
+        i += 1
+    if start == stop:
+        return false
+    lex.seek(start)
+    read(sym.owner(sym.current()), ty)
+    let complete = lex.at() == stop
+    lex.seek(stop)
+    return complete
+
+pub func read(unit: Int, expected: Int) -> Int
+uses io:
+    let start = lex.at()
+    let n = evaluate(unit, 1)
+    if expected != 0 && expected != current_type:
+        if current_type != 1 || (expected < 4 || expected > 8) && !widths.nominal(expected):
+            if expected != 19 || current_type != 1 || n != 0:
+                return lex.error(start, "constant type mismatch")
+        current_type = expected
+    if current_type == 4 && (n < 0 || n > 255):
+        return lex.error(start, "byte out of range")
+    if current_type == 7 && (n < 0 || n > 65535):
+        return lex.error(start, "u16 out of range")
+    if n < 0 && (current_type == 6 || current_type == 8 || current_type == widths.C_UINT ||
+       current_type == widths.USIZE):
+        return lex.error(start, "negative unsigned constant")
+    return n

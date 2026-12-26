@@ -2,22 +2,22 @@
 // copy of the current checkout. README.md describes the commands and the rules.
 module main
 
-import driver.document as doc
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as s
-import driver.structured as structured
+import base.document as doc
+import base.lines as lines
+import base.paths as paths
+import base.spelling as s
+import base.structured as structured
 import lib.core.wire as w
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.clock as clock
-import runtime.column as col
-import runtime.digest as digest
-import runtime.entries as entries
-import runtime.files as files
-import runtime.host as host
-import runtime.process as process
-import runtime.stream as stream
+import base.output as bin
+import base.clock as clock
+import base.column as col
+import base.digest as digest
+import base.entries as entries
+import base.files as files
+import base.host as host
+import base.process as process
+import base.stream as stream
 
 func usage() -> Int
 uses io:

@@ -5,9 +5,9 @@ module link.elf32
 
 import link.elf as elf
 import link.fixups as links
-import link.image as bin
-import link.product as product
-import runtime.host as host
+import base.output as bin
+import check.product as product
+import base.host as host
 
 const OFFSET: Int = 4096
 

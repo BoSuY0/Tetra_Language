@@ -1,0 +1,155 @@
+// ABI probes common to the three freestanding Linux profiles.
+module commands.target_linux
+
+import base.spelling as str
+import commands.target_atomic as atomic
+import commands.target_elf as elf
+import commands.target_ffi as ffi
+import commands.target_memory as memory
+import commands.target_probe as probe
+import commands.target_services as services
+import commands.target_tasks as tasks
+import base.output as bin
+
+func recursion() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("func fact(n: Int) -> Int:\n")
+    bin.raw("    if n <= 1:\n")
+    bin.raw("        return 1\n")
+    bin.raw("    return n * fact(n - 1)\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int:\n")
+    bin.raw("    return fact(5)\n")
+    return elf.check(str.capture(at), 120)
+
+func strings() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("val greeting: String = \"hello\"\n")
+    bin.raw("var answer: Int = 1\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int:\n")
+    bin.raw("    let local: String = \"abc\"\n")
+    bin.raw("    answer = greeting.len + local.len + 34\n")
+    bin.raw("    return answer\n")
+    return elf.check(str.capture(at), 42)
+
+func callback() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("func add1(x: Int) -> Int:\n")
+    bin.raw("    return x + 1\n")
+    bin.raw("\n")
+    bin.raw("func apply(cb: fn(Int) -> Int, x: Int) -> Int:\n")
+    bin.raw("    return cb(x)\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int:\n")
+    bin.raw("    return apply(add1, 41)\n")
+    return elf.check(str.capture(at), 42)
+
+func branches() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("func add(a: Int, b: Int) -> Int:\n")
+    bin.raw("    return a + b\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int:\n")
+    bin.raw("    var i: Int = 0\n")
+    bin.raw("    var acc: Int = 0\n")
+    bin.raw("    while i < 3:\n")
+    bin.raw("        acc = acc + i\n")
+    bin.raw("        i = i + 1\n")
+    bin.raw("    return add(acc, 39)\n")
+    return elf.check(str.capture(at), 42)
+
+func aggregates() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("struct Pair:\n")
+    bin.raw("    left: Int\n")
+    bin.raw("    right: Int\n")
+    bin.raw("\n")
+    bin.raw("enum Msg:\n")
+    bin.raw("    case value(Pair)\n")
+    bin.raw("    case empty\n")
+    bin.raw("\n")
+    bin.raw("func pick() -> Msg:\n")
+    bin.raw("    return Msg.value(Pair(left: 40, right: 2))\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int:\n")
+    bin.raw("    match pick():\n")
+    bin.raw("    case Msg.value(pair):\n")
+    bin.raw("        return pair.left + pair.right\n")
+    bin.raw("    case Msg.empty:\n")
+    bin.raw("        return 0\n")
+    return elf.check(str.capture(at), 42)
+
+func slices() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("fun main(): i32 uses alloc, mem {\n")
+    bin.raw("  var bytes: []u8 = make_u8(2)\n")
+    bin.raw("  var words: []u16 = make_u16(2)\n")
+    bin.raw("  var flags: []bool = make_bool(1)\n")
+    bin.raw("  bytes[0] = 40\n")
+    bin.raw("  bytes[1] = 1\n")
+    bin.raw("  words[0] = bytes[0] + bytes[1]\n")
+    bin.raw("  flags[0] = true\n")
+    bin.raw("  if flags[0] {\n")
+    bin.raw("    return words[0] + 1\n")
+    bin.raw("  }\n")
+    bin.raw("  return 0\n")
+    bin.raw("}\n")
+    return elf.check(str.capture(at), 42)
+
+func executables() -> Int
+uses io:
+    let issue0 = recursion()
+    if issue0 != 0:
+        return issue0
+    let issue1 = strings()
+    if issue1 != 0:
+        return issue1
+    let issue2 = callback()
+    if issue2 != 0:
+        return issue2
+    let issue3 = branches()
+    if issue3 != 0:
+        return issue3
+    let issue4 = aggregates()
+    if issue4 != 0:
+        return issue4
+    return slices()
+
+func ilp32(id: Int) -> Int
+uses io:
+    memory.run()
+    probe.record("stdlib runtime boundary diagnostics", services.access())
+    if id == 15:
+        probe.record("time runtime smoke", services.time())
+    probe.record("filesystem runtime smoke", services.filesystem())
+    probe.record("filesystem scheduler composition smoke", services.composition())
+    if id == 14:
+        probe.record("time runtime smoke", services.time())
+    tasks.run()
+    probe.record("ctx_switch object smoke", ffi.context())
+    probe.record("target runtime boundary diagnostics", tasks.boundaries())
+    probe.record("networking runtime boundary diagnostics", services.network_access())
+    probe.record("networking lifecycle runtime smoke", services.lifecycle())
+    return probe.record("surface/distributed runtime boundary diagnostics", services.boundaries())
+
+pub func run(id: Int) -> Int
+uses io:
+    if id == 1:
+        probe.record("filesystem scheduler composition smoke", services.composition())
+        probe.record("networking runtime smoke", services.socket())
+        probe.record("scheduler restriction regression smoke", tasks.regression())
+    else:
+        ilp32(id)
+    probe.record("pointer atomic ABI width", atomic.matrix("atomic_ptr_width", true))
+    if id != 1:
+        probe.record("owner-token CallABI v3 unsupported diagnostic", ffi.owners())
+    probe.record("object ABI smoke", ffi.console(id))
+    probe.record("atomic ABI object", atomic.matrix("atomic_matrix", false))
+    return probe.record("executable matrix smoke", executables())

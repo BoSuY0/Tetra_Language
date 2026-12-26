@@ -1,0 +1,116 @@
+// A function that returns only windows of its parameters gives its caller a length and an
+// address, so a window costs no memory. Every other function with a borrowed slice result gives
+// its caller a share, because the result can be a new list. The body alone decides. A value of
+// a function type does not show the body, so its calls always give a share.
+module check.symbols
+
+const RETURNS_WINDOWS: u8 = 16
+const RETURNS_SHARES: u8 = 32
+
+// Whether the caller gets the length and the address of a slice. Borrowing the backing does
+// not extend the life of a callee's local descriptor.
+pub func view_result(id: Int) -> Bool:
+    // TOBJ consumers share the producer's fixed one-word wire ABI,
+    // including indirect calls whose target can come from either side.
+    return borrowed_result(id) && slice(typ(id)) && kind(id) != 18 && kind(id) != C_CALLBACK &&
+        host.managed_memory() && host.external_files() == 0 &&
+        text_lenders[id] & RETURNS_SHARES == 0
+
+// The ownership rules can share a list of this type. A call and a body ask for this first.
+pub func choose_view(id: Int) -> Bool:
+    if text_lenders[id] & (RETURNS_WINDOWS | RETURNS_SHARES) == 0:
+        var rule = RETURNS_SHARES
+        if kind(id) == 3 && bodies[id] != 0 && !literal(id) && returns_windows(id):
+            rule = RETURNS_WINDOWS
+        text_lenders[id] = text_lenders[id] | rule
+    return view_result(id)
+
+// A function literal has no name to call, only its value.
+func literal(id: Int) -> Bool:
+    return lex.eq(ids[id], "fn") || lex.eq(ids[id], "{")
+
+// Whether another function of the same type can give a share where this one lends a window.
+pub func windowed(id: Int) -> Bool:
+    return view_result(id) && text_lenders[id] & RETURNS_WINDOWS != 0
+
+func returns_windows(id: Int) -> Bool:
+    var t = bodies[id]
+    if lex.eq(t - 1, "="):
+        return names_window(id, t, 0)
+    var found = false
+    while lex.kind(t) != 0 && lex.col(t) > margins[id]:
+        if lex.eq(t, "return"):
+            if !names_window(id, t + 1, 0):
+                return false
+            found = true
+        t += 1
+    return found
+
+// Whether the line ends with a part of a parameter that has the type of the result.
+func names_window(id: Int, first: Int, depth: Int) -> Bool:
+    return window_of(id, first, depth) == typ(id)
+
+// The type of a parameter, a part of it or a window of one of these, and 0 for other values.
+func window_of(id: Int, first: Int, depth: Int) -> Int:
+    var t = first
+    let direct_view = lex.eq(t, "core") && lex.eq(t + 1, ".") && lex.eq(t + 2, "slice_prefix")
+    if direct_view:
+        t += 3
+        while !lex.eq(t, "(") && lex.kind(t) != 0:
+            t += 1
+        t += 1
+    var ty = 0
+    for i in 0..<lengths[id]:
+        if lex.same(t, argname(id, i)):
+            ty = argtype(id, i)
+    if ty == 0 && depth < 8:
+        ty = named_window(id, t, depth)
+    if ty == 0:
+        return 0
+    t += 1
+    while lex.eq(t, ".") || lex.eq(t, "["):
+        if lex.eq(t, "["):
+            if !slice(ty):
+                return 0
+            ty = item(ty)
+            t = closing(t) + 1
+        else if record(ty):
+            let index = field_index(ty - 32, t + 1)
+            if index < 0:
+                return 0
+            ty = argtype(ty - 32, index)
+            t += 2
+        else if slice(ty) && lex.eq(t + 2, "(") && (lex.eq(t + 1, "window") ||
+           lex.eq(t + 1, "prefix") || lex.eq(t + 1, "suffix") || lex.eq(t + 1, "borrow")):
+            t = closing(t + 2) + 1
+        else:
+            return 0
+    if direct_view && lex.eq(t, ","):
+        return ty
+    if !direct_view && (lex.line(t) != lex.line(t - 1) || lex.kind(t) == 0):
+        return ty
+    return 0
+
+// A constant of the whole body can name such a value. No other binding hides its name there.
+func named_window(id: Int, name: Int, depth: Int) -> Int:
+    var t = bodies[id]
+    let column = lex.col(t)
+    while t < name:
+        if lex.eq(t, "let") && lex.col(t) == column && lex.line(t) != lex.line(t - 1) &&
+           lex.same(t + 1, name) && lex.eq(t + 2, "="):
+            return window_of(id, t + 3, depth + 1)
+        t += 1
+    return 0
+
+func closing(first: Int) -> Int:
+    var t = first
+    var depth = 0
+    while lex.kind(t) != 0:
+        if lex.eq(t, "(") || lex.eq(t, "["):
+            depth += 1
+        else if lex.eq(t, ")") || lex.eq(t, "]"):
+            depth -= 1
+            if depth == 0:
+                return t
+        t += 1
+    return t

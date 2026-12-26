@@ -2,11 +2,11 @@
 // of calls, after dead-code elimination. Never import an arbitrary C symbol.
 module link.web_imports
 
-import frontend.lexer as lex
-import ir.code as ir
-import ir.surface as surface
-import runtime.host as host
-import sema.symbols as sym
+import check.lexer as lex
+import check.code as ir
+import check.surface as surface
+import base.host as host
+import check.symbols as sym
 
 var functions: [66]Int
 var groups: [66]Int

@@ -2,23 +2,23 @@
 // verifier in its filesystem. The host retains both sides of every exchange.
 module main
 
-import driver.document as doc
-import driver.paths as paths
-import driver.spelling as str
-import driver.toon_decode as decoder
+import base.document as doc
+import base.paths as paths
+import base.spelling as str
+import commands.toon_decode as decoder
 import lib.core.json.codec as codec
 import lib.core.process as process
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.image as bin
-import link.json as json
-import runtime.column as tables
-import runtime.digest as digest
-import runtime.entries as entries
-import runtime.files as files
-import runtime.host as host
-import runtime.stream as stream
-import runtime.supervised_capture as supervised
+import base.output as bin
+import base.json_writer as json
+import base.column as tables
+import base.digest as digest
+import base.entries as entries
+import base.files as files
+import base.host as host
+import base.stream as stream
+import base.supervised_capture as supervised
 
 const USAGE: String = "editor run|compare|protocol|edits EXE SHA256 NEW_DIR; inspect|pack|audit"
 const TRANSCRIPT: String = "testdata/lsp/full_session.jsonl"

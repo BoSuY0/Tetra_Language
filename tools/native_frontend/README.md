@@ -142,7 +142,7 @@ env -C "$dir" PATH='' "$work/driver" compare lower
 
 ## Flow syntax and recovery
 
-The [syntax parser](../../tetra-compiler/frontend/flow_syntax.t4) uses the native lexer and
+The [syntax parser](../../tetra-compiler/check/flow_syntax.t4) uses the native lexer and
 comment mask. It parses a bounded subset of Flow and brace syntax. It does not resolve
 imports, check types or execute the source. It is separate from the compiler build path.
 The [worker](main.parts/flow_result.t4) checks strict file parsing, standalone program
@@ -164,7 +164,7 @@ Ordinal N uses index `(N - 1) * 257 % domain` and varies the first byte by multi
 its modulus. The [independent checks](main.parts/flow_oracle.t4) require the expected
 tree, positions and errors for each generated input, including during timed runs.
 
-The [layout pass](../../tetra-compiler/frontend/flow_syntax.parts/layout.t4) inserts braces
+The [layout pass](../../tetra-compiler/check/flow_syntax.parts/layout.t4) inserts braces
 and maps token positions back to the input. On a recoverable error, the parser removes the
 declaration containing the diagnostic and retries. Removing a header can change how the
 surviving text parses. Replay always starts from the original bytes.
@@ -192,8 +192,8 @@ point prevents completion.
 
 ## Comments and lexer comparisons
 
-The [mask](../../tetra-compiler/frontend/comments.t4) validates UTF-8 first.
-It uses the [literal and comment scanner](../../tetra-compiler/frontend/quoted.t4)
+The [mask](../../tetra-compiler/check/comments.t4) validates UTF-8 first.
+It uses the [literal and comment scanner](../../tetra-compiler/check/quoted.t4)
 shared with the lexer. It skips quoted regions without interpreting escapes.
 A line comment excludes its trailing CR and LF. A block stops at the first
 closing delimiter. The worker checks that caller bytes did not change.
@@ -297,7 +297,7 @@ linking. Its no-panic test accepts this error. The native worker checks both pat
    rejection and record the module using the reference diagnostic. This is a
    projection of an in-memory error, not a valid historical wire format.
 2. Supply the baseline profile for the target, code section and portable ISA.
-   [Link the objects](../../tetra-compiler/link/objects.parts/portable.t4) in module order.
+   [Link the objects](../../tetra-compiler/codegen/objects.parts/portable.t4) in module order.
    Require the precise entry, call and address patches, table, padding, data, names,
    offsets and deferred relocation records. The parent computes a separate layout
    for these small bodies. Fixed runs must also match the reference transcript hashes.
@@ -438,7 +438,7 @@ checks each response during exploration and replay. No database is used.
   Each malformed UTF-8 byte becomes one replacement character. The strict
   library writer still rejects malformed input. Properties test both writers,
   capacity failure without partial output and the message payload.
-- `json-view` compares the [view](../../tetra-compiler/runtime/json_view.t4)
+- `json-view` compares the [view](../../tetra-compiler/base/json_view.t4)
   against an [independent parser](main.parts/owned_json.t4) that copies values.
   Both reject duplicate decoded keys, invalid UTF-8 and unpaired surrogates.
   The comparison preserves number spelling and array order, sorts decoded keys
@@ -454,7 +454,7 @@ acceptance and rejection. The two encoders must return a value for every input.
 ## Strict JSON
 
 These targets exercise the internal validator separately from `json-view`.
-The worker uses [native strict validation](../../tetra-compiler/runtime/strict_json.t4).
+The worker uses [native strict validation](../../tetra-compiler/base/strict_json.t4).
 The parent independently walks the tokens, decodes escapes, sorts object keys
 and checks for duplicates. Both use bounded, iterative stacks. The input bytes
 are never interpreted as Tetra code.
@@ -489,9 +489,9 @@ uses the first 1,024 ordinals. A timed campaign must observe both outcomes.
 
 `ordered-json` exercises `FuzzOrderedJSONParser` and the default TOON encoder.
 Use the same commands as for the strict targets. Each input is at most 16 KiB.
-The [ordered parser](../../tetra-compiler/runtime/strict_json.t4) rejects duplicate
+The [ordered parser](../../tetra-compiler/base/strict_json.t4) rejects duplicate
 decoded keys. Its source-order index is valid only until the next scan. The
-[JSON writer](../../tetra-compiler/runtime/ordered_json.t4) keeps insertion order
+[JSON writer](../../tetra-compiler/base/ordered_json.t4) keeps insertion order
 and all significant digits. It normalizes signed zero and adjusts large exponents
 in decimal without converting the number to binary64.
 
@@ -512,14 +512,15 @@ in decimal without converting the number to binary64.
   `testdata/toon/v3.3.0/fixtures/encode`. It checks the pinned
   bytes, file count and every expected string. `TOON-v3.3-encode` reports 118
   default cases and 35 option cases.
-  The [bounded v3.3 encoder](../../tetra-compiler/driver/toon_v33.t4)
+  The [bounded v3.3 encoder](../../tetra-compiler/commands/toon_v33.t4)
   supports comma, tab and pipe delimiters, indentation of one to four spaces,
   and safe key folding. The separate CLI report format retains its trailing
   newline.
 
 ## TOON decoding and conversion
 
-`toon` exercises `FuzzConvertTOONToJSON`. The [decoder](../../tetra-compiler/driver/toon_decode.t4)
+`toon` exercises `FuzzConvertTOONToJSON`. The
+[decoder](../../tetra-compiler/commands/toon_decode.t4)
 reads at most 16 KiB, with strict two-space indentation, depth 32 and a limit of
 1,024 items or keys per collection. The worker reparses successful JSON and
 converts it to default TOON. The parent independently checks JSON syntax,

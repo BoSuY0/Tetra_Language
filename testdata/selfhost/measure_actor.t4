@@ -6,11 +6,11 @@
 // FAULT is "none" or names the one field that is wrong.
 module measure_actor
 
-import driver.spelling as s
+import base.spelling as s
 import lib.core.wire as w
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 var fault: Int
 var frame: [10]Int

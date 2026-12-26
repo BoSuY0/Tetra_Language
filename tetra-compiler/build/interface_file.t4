@@ -1,0 +1,58 @@
+// Keep verification read-only. A declared hash alone cannot establish that
+// the saved interface still contains the original public declarations.
+module build.interface_file
+
+import base.paths as paths
+import base.spelling as str
+import check.interfaces as interfaces
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import base.output as bin
+import check.product as product
+import link.t4i as t4i
+import base.host as host
+
+func output_path() -> Int
+uses io:
+    if host.saving():
+        return str.intern(host.destination())
+    let name = host.input_path()
+    var end = name.len
+    var i = end
+    while i > 0 && wire.view_byte(name, i - 1) != 47:
+        i -= 1
+        if wire.view_byte(name, i) == 46:
+            end = i
+            break
+    let start = bin.pos()
+    bin.append(paths.slice(name, 0, end))
+    bin.raw(".t4i")
+    return str.capture(start)
+
+pub func run() -> Int
+uses io:
+    t4i.encode()
+    if !host.verifying_interface() && !host.saving():
+        if host.stdout():
+            return bin.send(1)
+        // A project worker writes to the descriptor selected by its parent.
+        return product.save()
+    str.start()
+    let name = output_path()
+    if host.verifying_interface():
+        // Encoding is complete. Reuse the source arena for the file on disk.
+        let n = paths.load(name)
+        let at = interfaces.fingerprint(0, n)
+        if bin.compare(host.view(at, 64), paths.slice(bin.view(), at, at + 64)) != 0:
+            return host.failure("public API mismatch: ", str.text(name))
+        bin.rewind(0)
+        bin.raw("Interface current: ")
+    else:
+        let dir = paths.directories(paths.parent(name), false)
+        linux.close(dir as i64)
+        product.save()
+        bin.rewind(0)
+        bin.raw("Wrote interface: ")
+    str.emit(name)
+    bin.byte0(10)
+    return bin.send(1)

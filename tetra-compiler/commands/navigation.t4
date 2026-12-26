@@ -1,0 +1,587 @@
+// Resolve edits from the compiler's bound identifiers. Never match source text in comments.
+module commands.navigation
+
+import build.context as context
+import build.documents as docs
+import commands.rpc as rpc
+import base.document as data
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import base.spelling as str
+import base.output as bin
+import base.json_writer as writer
+import base.analysis as analysis
+import base.host as host
+
+var versioned: Bool
+var libraries: Int
+var primary: Int
+var member: Bool
+var wide: Bool
+var listed: [4096]Int
+var listed_count: Int
+var budget: Int
+var comma: Bool
+const LISTED: Int = 4096
+
+pub func emit_uri(value: wire.View) -> Int:
+    return writer.quoted(value)
+
+func main_file(name: wire.View) -> Bool:
+    let suffix = "/main.t4"
+    if name.len < suffix.len:
+        return false
+    for i in 0..<suffix.len:
+        if wire.view_byte(name, name.len - suffix.len + i) != suffix[i] as Int:
+            return false
+    return true
+
+func root(req: borrow data.Document, index: Int, temp: inout wire.Buffer) -> Int
+uses io:
+    let n = data.decode(req, index, temp, 0)
+    if n > 0 && n <= 4095:
+        return docs.folder(wire.view(temp, 0, n))
+    return 0
+
+pub func setup(req: borrow data.Document, temp: inout wire.Buffer) -> Int
+uses io:
+    let params = data.field(req, 0, "params")
+    let caps = data.field(req, params, "capabilities")
+    let edit = data.field(req, data.field(req, caps, "workspace"), "workspaceEdit")
+    let support = data.token(req, data.field(req, edit, "documentChanges"))
+    versioned = support.kind == json.TRUE
+    let options = data.field(req, params, "initializationOptions")
+    let uri = data.field(req, options, "entryUri")
+    let n = data.decode(req, uri, temp, 0)
+    if n > 0 && n <= 4095:
+        primary = str.intern(wire.view(temp, 0, n))
+    let folders = data.field(req, params, "workspaceFolders")
+    let array = data.token(req, folders)
+    var folder = folders + 1
+    while array.kind == json.ARRAY && folder < array.next:
+        let row = data.token(req, folder)
+        if row.kind == json.OBJECT:
+            root(req, data.field(req, folder, "uri"), temp)
+        folder = row.next
+    if array.kind != json.ARRAY || array.next == folders + 1:
+        root(req, data.field(req, params, "rootUri"), temp)
+    let names = data.field(req, options, "libraries")
+    let list = data.token(req, names)
+    if list.kind == json.ARRAY:
+        for i in (names + 1)..<list.next:
+            if data.matches(req, i, "ssl"):
+                libraries = libraries | 1
+            if data.matches(req, i, "crypto"):
+                libraries = libraries | 2
+    return primary
+
+// The forked process becomes the compiler of the entry. Load its Capsule
+// first, so that imports, grants and dependencies are those of a build.
+func child() -> Int
+uses io:
+    if member:
+        context.editor(str.intern(analysis.sheet_path(analysis.sheet_entry())))
+    return host.overlay(libraries)
+
+func seed(pool: borrow wire.Buffer) -> Bool
+uses io:
+    if analysis.sheet_reset() < 0:
+        return false
+    for i in 1..<64:
+        let name = docs.uri(pool, i)
+        if name.len == 0:
+            continue
+        if analysis.sheet_add(name, docs.document(pool, i), docs.version(i)) == 0:
+            return false
+    return true
+
+// Check another workspace file as the entry of its own project.
+func visit(pool: borrow wire.Buffer, file: Int) -> Int
+uses io:
+    if !seed(pool):
+        return -1
+    var row = analysis.sheet_lookup(str.text(file))
+    if row == 0:
+        let doc = docs.read(file)
+        if doc.len < 0:
+            return -1
+        row = analysis.sheet_add(str.text(file), doc, -1)
+        if row == 0:
+            return -1
+    analysis.sheet_choose(row, row)
+    member = docs.project(analysis.sheet_uri(row))
+    let status = analysis.start(-1, analysis.sheet_text(row).len, analysis.REFERENCES)
+    if status == 0:
+        child()
+    return status
+
+pub func analyze(
+    pool: borrow wire.Buffer,
+    focus: Int,
+    cursor: Int,
+    operation: Int,
+    independent: Bool = false
+) -> Int
+uses io:
+    if analysis.sheet_reset() < 0:
+        return -1
+    wide = false
+    member = operation != analysis.FORMAT && docs.project(docs.uri(pool, focus))
+    var root = focus
+    if !independent && primary != 0 && operation != analysis.FORMAT:
+        let id = docs.lookup(pool, str.text(primary))
+        if id > 0:
+            root = id
+    var current = 0
+    var entry = 0
+    for i in 1..<64:
+        let name = docs.uri(pool, i)
+        if name.len == 0:
+            continue
+        let candidate = !independent && !member && primary == 0
+        if candidate && operation != analysis.FORMAT && main_file(name):
+            root = i
+        let row = analysis.sheet_add(name, docs.document(pool, i), docs.version(i))
+        if row == 0:
+            return -1
+        if i == focus:
+            current = row
+        if i == root:
+            entry = row
+    analysis.sheet_choose(entry, current)
+    var at = cursor
+    if operation == analysis.COMPLETE:
+        at = member_start(docs.document(pool, focus), cursor)
+    let status = analysis.start(at, docs.document(pool, focus).len, operation)
+    if status == 0:
+        if operation == analysis.COMPLETE:
+            analysis.sheet_placeholder(at, word_end(docs.document(pool, focus), cursor))
+        child()
+    if status == 1 && operation != analysis.FORMAT &&
+       current != entry && analysis.sheet_base(current) < 0:
+        return analyze(pool, focus, cursor, operation, true)
+    return status
+
+// Offer a sibling module only if the compiler accepts the entire proposed workspace.
+pub func import_fix(doc: wire.View) -> Int
+uses io:
+    let key = "module "
+    for i in 0..<key.len:
+        if wire.view_byte(doc, i) != key[i] as Int:
+            return -1
+    var at = key.len
+    while at < doc.len && wire.view_byte(doc, at) != 10:
+        at += 1
+    if at >= doc.len - 1 || analysis.last() - analysis.first() > 120:
+        return -1
+    let start = bin.pos()
+    bin.raw("import ")
+    docs.name(doc, analysis.first(), analysis.last())
+    bin.byte0(10)
+    analysis.sheet_prepare(bin.tail(start))
+    bin.rewind(start)
+    let offset = analysis.sheet_base(analysis.sheet_chosen()) + at + 1
+    if !analysis.sheet_change(offset, offset):
+        return -1
+    let status = analysis.start(-1, doc.len, analysis.FIX)
+    if status == 0:
+        child()
+        return 0
+    if status < 0:
+        return -1
+    return at + 1
+
+func symbol_kind(kind: Int, completion: Bool) -> Int:
+    if completion:
+        if kind == 3:
+            return 3
+        if kind == 6:
+            return 22
+        if kind == 1:
+            return 21
+        return 6
+    if kind == 3:
+        return 12
+    if kind == 6:
+        return 23
+    if kind == 14:
+        return 10
+    if kind == 1:
+        return 14
+    return 13
+
+func declarations(doc: wire.View, completion: Bool) -> Int:
+    bin.byte0(91)
+    var i: Int = 0
+    while i < analysis.count():
+        if i > 0:
+            bin.byte0(44)
+        let start = analysis.item(i, 0)
+        let end = analysis.item(i, 1)
+        if completion:
+            bin.raw("{\"label\":\"")
+        else:
+            bin.raw("{\"name\":\"")
+        docs.name(doc, start, end)
+        bin.raw("\",\"kind\":")
+        bin.number(symbol_kind(analysis.item(i, 3), completion))
+        bin.raw(",\"detail\":\"")
+        docs.declaration(doc, start, docs.DETAIL)
+        bin.byte0(34)
+        if !completion:
+            bin.raw(",\"range\":")
+            docs.span(doc, start, end)
+            bin.raw(",\"selectionRange\":")
+            docs.span(doc, start, end)
+        bin.byte0(125)
+        i += 1
+    return bin.byte0(93)
+
+pub func identifier(req: borrow data.Document, index: Int) -> Bool:
+    let value = data.token(req, index)
+    let n = value.end - value.start - 2
+    if value.kind != json.STRING || n < 1 || n > 128:
+        return false
+    var i: Int = 0
+    while i < n:
+        let c = wire.byte_at(req.body, value.start + 1 + i)
+        if c != 95 && (c < 65 || c > 90) && (c < 97 || c > 122):
+            if i == 0 || c < 48 || c > 57:
+                return false
+        i += 1
+    return true
+
+func same(doc: wire.View, start: Int, name: wire.View) -> Bool:
+    for i in 0..<name.len:
+        if wire.view_byte(doc, start + i) != wire.view_byte(name, i):
+            return false
+    return true
+
+func movable(id: Int) -> Bool
+uses io:
+    if wide:
+        return docs.editable(analysis.sheet_uri(id))
+    return analysis.sheet_local(id)
+
+func prepare(req: borrow data.Document, params: Int) -> Bool
+uses io:
+    let key = data.field(req, params, "newName")
+    if data.matches(req, key, "_") || data.matches(req, key, "main"):
+        return false
+    let name = data.string(req, key)
+    analysis.sheet_prepare(name)
+    let first = analysis.definition()
+    let last = analysis.definition_end()
+    let target = analysis.sheet_owner(first)
+    if target == 0 || last <= first:
+        return false
+    let original = analysis.sheet_text(target)
+    let at = first - analysis.sheet_base(target)
+    if last - first == 4 && same(original, at, wire.text_view("main")):
+        return false
+    var bound = false
+    for i in 0..<analysis.count():
+        let start = analysis.item(i, 0)
+        let end = analysis.item(i, 1)
+        let id = analysis.sheet_owner(start)
+        if id == 0:
+            return false
+        let offset = start - analysis.sheet_base(id)
+        let doc = analysis.sheet_text(id)
+        if analysis.item(i, 3) != 0 && end - start == name.len && same(doc, offset, name):
+            return false
+        if analysis.item(i, 2) != first:
+            continue
+        if !movable(id) || end - start != last - first ||
+           !analysis.sheet_change(start, end):
+            return false
+        for j in 0..<(end - start):
+            if wire.view_byte(doc, offset + j) != wire.view_byte(original, at + j):
+                return false
+        if start == first:
+            bound = true
+    return bound
+
+func begin_file(id: Int) -> Int:
+    if !versioned:
+        writer.quoted(analysis.sheet_uri(id))
+        return bin.raw(":[")
+    bin.raw("{\"textDocument\":{\"uri\":")
+    writer.quoted(analysis.sheet_uri(id))
+    bin.raw(",\"version\":")
+    if analysis.sheet_version(id) < 0:
+        bin.raw("null")
+    else:
+        bin.number(analysis.sheet_version(id))
+    return bin.raw("},\"edits\":[")
+
+func open_locations(rename: Bool) -> Int:
+    comma = false
+    listed_count = 0
+    if rename && versioned:
+        bin.raw("{\"documentChanges\":[")
+    else if rename:
+        bin.raw("{\"changes\":{")
+    else:
+        return bin.byte0(91)
+    return 0
+
+func reported(id: Int) -> Bool
+uses io:
+    let name = docs.file(analysis.sheet_uri(id))
+    for i in 0..<listed_count:
+        if listed[i] == name:
+            return true
+    if listed_count < LISTED:
+        listed[listed_count] = name
+        listed_count += 1
+    return false
+
+// Each file is reported once. Every entry that imports it binds it equally.
+func locations(req: borrow data.Document, params: Int, rename: Bool) -> Int
+uses io:
+    let name = data.field(req, params, "newName")
+    let ctx = data.field(req, params, "context")
+    let include = data.token(req, data.field(req, ctx, "includeDeclaration"))
+    for id in 1..<(analysis.sheet_rows() + 1):
+        let base = analysis.sheet_base(id)
+        if base < 0 || reported(id):
+            continue
+        let doc = analysis.sheet_text(id)
+        var opened = false
+        docs.reset()
+        for i in 0..<analysis.count():
+            let start = analysis.item(i, 0)
+            let end = analysis.item(i, 1)
+            let first = analysis.item(i, 2)
+            if start < base || end > base + doc.len || first != analysis.definition() ||
+               analysis.definition_end() <= first:
+                continue
+            if !rename && start == first && include.kind != json.TRUE:
+                continue
+            if comma:
+                bin.byte0(44)
+            comma = true
+            if rename && !opened:
+                begin_file(id)
+                opened = true
+            bin.raw("{\"range\":")
+            docs.span(doc, start - base, end - base)
+            if rename:
+                bin.raw(",\"newText\":")
+                data.raw(req, name)
+            else:
+                bin.raw(",\"uri\":")
+                writer.quoted(analysis.sheet_uri(id))
+            bin.byte0(125)
+        if opened:
+            bin.byte0(93)
+            if versioned:
+                bin.byte0(125)
+    return listed_count
+
+func close_locations(rename: Bool) -> Int:
+    if rename && !versioned:
+        return bin.raw("}}")
+    bin.byte0(93)
+    if rename:
+        bin.byte0(125)
+    return 0
+
+pub func definition(hover: Bool) -> Int:
+    let start = analysis.definition()
+    let end = analysis.definition_end()
+    let id = analysis.sheet_owner(start)
+    if id == 0 || end <= start:
+        return bin.raw("null")
+    let doc = analysis.sheet_text(id)
+    let base = analysis.sheet_base(id)
+    if hover:
+        bin.raw("{\"contents\":{\"kind\":\"markdown\",\"value\":\"    ")
+        docs.declaration(doc, start - base, doc.len)
+        docs.notes(doc, start - base)
+        return bin.raw("\"}}")
+    bin.raw("[{\"uri\":")
+    writer.quoted(analysis.sheet_uri(id))
+    bin.raw(",\"range\":")
+    docs.span(doc, start - base, end - base)
+    return bin.raw("}]")
+
+pub func mode(req: borrow data.Document, method: Int) -> Int:
+    if data.matches(req, method, "textDocument/formatting"):
+        return analysis.FORMAT
+    if data.matches(req, method, "textDocument/documentSymbol"):
+        return analysis.SYMBOLS
+    if data.matches(req, method, "textDocument/completion"):
+        return analysis.SYMBOLS
+    if data.matches(req, method, "textDocument/rename"):
+        return analysis.REFERENCES
+    if data.matches(req, method, "textDocument/references"):
+        return analysis.REFERENCES
+    if data.matches(req, method, "textDocument/inlayHint"):
+        return analysis.HINTS
+    return 0
+
+// Charge the output for all references of this pass before it is written.
+func excess() -> String:
+    for i in 0..<analysis.count():
+        if analysis.item(i, 2) != analysis.definition():
+            continue
+        let row = analysis.sheet_owner(analysis.item(i, 0))
+        if row == 0:
+            return "Invalid reference"
+        budget -= 320 + analysis.sheet_uri(row).len * 6
+        if budget < 0:
+            return "Too many locations"
+    return ""
+
+func identifier_part(c: Int) -> Bool:
+    return c == 95 || c >= 48 && c <= 57 || (c | 32) >= 97 && (c | 32) <= 122
+
+func word_end(doc: wire.View, at: Int) -> Int:
+    var i = at
+    while i < doc.len && identifier_part(wire.view_byte(doc, i)):
+        i += 1
+    return i
+
+// Where the name after a dot starts, or -1 for an unqualified name.
+pub func member_start(doc: wire.View, at: Int) -> Int:
+    var i = at
+    while i > 0 && identifier_part(wire.view_byte(doc, i - 1)):
+        i -= 1
+    if i > 1 && wire.view_byte(doc, i - 1) == 46 && wire.view_byte(doc, i - 2) != 46:
+        return i
+    return -1
+
+const STALE: String = "Rename would invalidate the workspace"
+
+// The entry of a request sees only its imports. Check each workspace file
+// that mentions the name, and keep the references to the same declaration.
+func across(
+    req: borrow data.Document,
+    params: Int,
+    id: Int,
+    pool: borrow wire.Buffer,
+    rename: Bool
+) -> Int
+uses io:
+    let origin = analysis.sheet_owner(analysis.definition())
+    if origin == 0:
+        rpc.result(req, id)
+        if rename:
+            bin.raw("null")
+        else:
+            bin.raw("[]")
+        return rpc.send()
+    let file = str.intern(analysis.sheet_path(origin))
+    let at = analysis.definition() - analysis.sheet_base(origin)
+    let size = analysis.definition_end() - analysis.definition()
+    let mark = bin.pos()
+    docs.name(analysis.sheet_text(origin), at, at + size)
+    let name = str.capture(mark)
+    docs.enter(analysis.sheet_uri(analysis.sheet_chosen()))
+    wide = true
+    let count = docs.search(pool, str.text(name))
+    if rename && !docs.complete():
+        return rpc.error(req, id, -32602, "Cannot read the whole workspace")
+    rpc.result(req, id)
+    open_locations(rename)
+    // The pass that answered the request comes first. Its files are known.
+    for i in 0..<(count + 1):
+        if i > 0:
+            if visited(docs.result(i - 1)):
+                continue
+            let status = visit(pool, docs.result(i - 1))
+            if status == 0:
+                return 1
+            if status < 0:
+                if rename:
+                    return rpc.error(req, id, -32602, STALE)
+                continue
+            let row = analysis.sheet_lookup(str.text(file))
+            if row == 0 || analysis.sheet_base(row) < 0:
+                continue
+            let first = analysis.sheet_base(row) + at
+            if !same(analysis.sheet_text(row), at, str.text(name)):
+                return rpc.error(req, id, -32603, "The workspace changed during the request")
+            analysis.define(first, first + size)
+            if rename && analysis.length() != 0:
+                return rpc.error(req, id, -32602, STALE)
+            let refusal = excess()
+            if refusal.len > 0:
+                return rpc.error(req, id, -32603, refusal)
+        if rename:
+            if !prepare(req, params):
+                return rpc.error(req, id, -32602, "Expected a fresh identifier")
+            let entry = analysis.sheet_text(analysis.sheet_entry()).len
+            let status = analysis.start(-1, entry, analysis.VALIDATE)
+            if status == 0:
+                child()
+                return 1
+            if status != 1:
+                return rpc.error(req, id, -32602, STALE)
+        if rpc.canceled(req, id, rename):
+            return rpc.error(req, id, -32800, "Request canceled")
+        locations(req, params, rename)
+    close_locations(rename)
+    return rpc.send()
+
+func visited(name: Int) -> Bool:
+    for i in 0..<listed_count:
+        if listed[i] == name:
+            return true
+    return false
+
+pub func respond(
+    pool: borrow wire.Buffer,
+    req: borrow data.Document,
+    params: Int,
+    method: Int,
+    id: Int,
+    doc: wire.View,
+    operation: Int
+) -> Int
+uses io:
+    if operation == analysis.HINTS || operation == analysis.COMPLETE:
+        rpc.result(req, id)
+        bin.byte0(91)
+        bin.append(analysis.text())
+        bin.byte0(93)
+        return rpc.send()
+    let rename = data.matches(req, method, "textDocument/rename")
+    if operation == analysis.SYMBOLS && analysis.count() > 8192:
+        return rpc.error(req, id, -32603, "Document index too large")
+    if operation == analysis.REFERENCES:
+        budget = 15000000
+        let refusal = excess()
+        if refusal.len > 0:
+            return rpc.error(req, id, -32603, refusal)
+        if member && analysis.definition_end() > analysis.definition() &&
+           !(rename && analysis.length() != 0):
+            return across(req, params, id, pool, rename)
+    if rename && analysis.length() == 0 && analysis.definition_end() > 0:
+        if !prepare(req, params):
+            return rpc.error(req, id, -32602, "Expected a fresh identifier")
+        let status = analysis.start(-1, doc.len, analysis.VALIDATE)
+        if status == 0:
+            child()
+            return 1
+        if rpc.canceled(req, id, true):
+            return rpc.error(req, id, -32800, "Request canceled")
+        if status != 1:
+            return rpc.error(req, id, -32602, "Rename would invalidate the workspace")
+    rpc.result(req, id)
+    if operation == analysis.SYMBOLS:
+        declarations(doc, data.matches(req, method, "textDocument/completion"))
+    else if operation == analysis.FORMAT:
+        if analysis.length() == 0:
+            docs.formatted(doc, analysis.text())
+        else:
+            bin.raw("[]")
+    else if rename && (analysis.length() != 0 || analysis.definition_end() == 0):
+        bin.raw("null")
+    else:
+        open_locations(rename)
+        locations(req, params, rename)
+        close_locations(rename)
+    return rpc.send()

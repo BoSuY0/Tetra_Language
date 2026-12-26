@@ -1,0 +1,124 @@
+// An ordered manifest binds every input by name and digest. Only relative
+// paths below the manifest root are allowed, including during a freeze.
+module commands.pair_files
+
+import base.document as data
+import base.flags as flags
+import build.origins as origins
+import base.paths as paths
+import commands.performance_input as input
+import commands.raw_input as saved
+import base.spelling as str
+import build.spool as spool
+import base.structured as doc
+import lib.core.wire as wire
+import base.output as bin
+import base.json_writer as json
+import base.entries as entries
+import base.files as files
+import base.host as host
+
+pub const N: Int = 30
+
+var root: Int
+var names: [60]Int
+var hashes: [60]Int
+
+func scan(dir: Int, offset: Int) -> Int
+uses io:
+    let path = paths.join(root, input.relative(dir))
+    let fd = input.open(path, true)
+    entries.start(0)
+    var n = offset
+    while entries.advance(fd, 0):
+        let leaf = entries.name(0)
+        if n >= offset + N || entries.kind(0) != 8 || !files.ends(leaf, ".json"):
+            return host.fail("unexpected entry in paired report directory")
+        let file = paths.join(dir, str.intern(leaf))
+        var j = n
+        while j > offset && str.compare(names[j - 1], file) > 0:
+            names[j] = names[j - 1]
+            j -= 1
+        names[j] = file
+        hashes[n] = 0
+        n += 1
+    input.check(fd, path, true)
+    if n != offset + N:
+        return host.fail("expected exactly 30 files in each paired directory")
+    return n
+
+pub func collect(out: Int) -> Int
+uses io:
+    root = paths.absolute(flags.path("root"))
+    let a = flags.value("surface-dir")
+    let b = flags.value("electron-dir")
+    if flags.value("root") == 0 || paths.parent(out) != root || a == b:
+        return host.fail("expected two paired directories and a new direct child of the root")
+    scan(a, 0)
+    return scan(b, N)
+
+func refs(key: borrow String, offset: Int) -> Int
+uses io:
+    json.key(key)
+    json.array()
+    var i = offset
+    while i < offset + N:
+        json.item()
+        json.object()
+        doc.property("file", names[i])
+        doc.property("sha256", hashes[i])
+        json.close()
+        i += 1
+    return json.close()
+
+pub func emit() -> Int
+uses io:
+    input.start()
+    json.object()
+    json.field("schema", "tetra.surface2.performance.pairs.v2")
+    refs("surface_reports", 0)
+    refs("electron_reports", N)
+    return json.close()
+
+func decode(d: borrow data.Document, key: borrow String, offset: Int) -> Int
+uses io:
+    let list = doc.array(d, 0, key)
+    let end = data.token(d, list).next
+    var n = offset
+    var i = list + 1
+    while i < end:
+        if n >= offset + N:
+            return host.fail("too many paired reports")
+        names[n] = input.relative(doc.required(d, i, "file"))
+        hashes[n] = doc.required(d, i, "sha256")
+        if !origins.hexadecimal(hashes[n], 64):
+            return host.fail("invalid paired report digest")
+        var j = 0
+        while j < n:
+            if names[j] == names[n]:
+                return host.fail("duplicate report path in paired manifest")
+            j += 1
+        n += 1
+        i = data.token(d, i).next
+    if n != offset + N:
+        return host.fail("expected 30 Surface and 30 Electron reports")
+    return n
+
+pub func manifest(file: Int) -> Int
+uses io:
+    root = paths.parent(file)
+    var d = input.read(file)
+    decode(d, "surface_reports", 0)
+    decode(d, "electron_reports", N)
+    emit()
+    spool.matches(wire.view(d.body, 0, d.size))
+    let hash = input.hash(d)
+    data.close(d)
+    bin.rewind(0)
+    return hash
+
+pub func read(slot: Int) -> saved.Report
+uses io:
+    let result = saved.read(paths.join(root, names[slot]), hashes[slot])
+    hashes[slot] = result.digest
+    return result

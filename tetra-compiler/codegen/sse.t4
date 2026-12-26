@@ -2,12 +2,12 @@
 // The original scalar loop handles every tail and every failed guard.
 module codegen.sse
 
-import ir.code as ir
+import check.code as ir
 import link.fixups as links
-import link.image as bin
+import base.output as bin
 import opt.vector as vector
-import runtime.cpu as cpu
-import runtime.host as host
+import base.cpu as cpu
+import base.host as host
 
 func guard(condition: Int) -> Int:
     bin.pair(0xf, condition)

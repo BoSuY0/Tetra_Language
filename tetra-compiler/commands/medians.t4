@@ -1,0 +1,104 @@
+// A single scratch column for order statistics. Sort deterministically
+// without recursion even for a sorted trace with many identical samples.
+module commands.medians
+
+import build.samples as samples
+import base.column as col
+import base.host as host
+
+var values: ptr
+var count: Int
+var limit: Int
+
+pub func start(n: Int) -> Int
+uses io:
+    if n < 1:
+        return host.fail("missing data for median")
+    count = 0
+    if n > limit:
+        values = col.release(values)
+        values = col.wide(n)
+        limit = n
+    return n
+
+pub func add(value: i64) -> Int
+uses io:
+    if count >= limit || value < 0i64:
+        return host.fail("invalid measured value")
+    col.store(values, count, value)
+    count += 1
+    return count
+
+// Nonnegative finite binary64 encodings have the same order as their values.
+pub func ratio(value: f64) -> Int
+uses io:
+    let bits = core.f64_bits(value)
+    if bits >> 52 >= 2047u64:
+        return host.fail("invalid performance ratio")
+    return add(bits as i64)
+
+func sink(root: Int, n: Int, value: i64) -> Int
+uses io:
+    var i = root
+    while i * 2 + 1 < n:
+        var child = i * 2 + 1
+        if child + 1 < n && col.load(values, child + 1) > col.load(values, child):
+            child += 1
+        let x = col.load(values, child)
+        if x <= value:
+            break
+        col.store(values, i, x)
+        i = child
+    return col.store(values, i, value)
+
+pub func sort() -> Int
+uses io:
+    if count == 0:
+        return host.fail("empty measurement window")
+    var i = count / 2
+    while i > 0:
+        i -= 1
+        sink(i, count, col.load(values, i))
+    var j = count - 1
+    while j > 0:
+        let top = col.load(values, 0)
+        sink(0, j, col.load(values, j))
+        col.store(values, j, top)
+        j -= 1
+    return count
+
+pub func at(index: Int) -> f64
+uses io:
+    if index < 0 || index >= count:
+        host.fail("measurement index out of range")
+    return core.f64_from_bits(col.load(values, index) as u64)
+
+pub func p95() -> f64
+uses io:
+    let n = sort()
+    return at(n - 1 - n / 20)
+
+pub func middle() -> f64
+uses io:
+    let n = sort()
+    if n % 2 == 1:
+        return at(n / 2)
+    return (at(n / 2 - 1) + at(n / 2)) / 2.0
+
+pub func integer() -> i64
+uses io:
+    let n = sort()
+    let lo = col.load(values, (n - 1) / 2)
+    let hi = col.load(values, n / 2)
+    return lo + (hi - lo) / 2i64
+
+pub func rss(first: i64, last: i64) -> i64
+uses io:
+    start(samples.size())
+    var i = 0
+    while i < samples.size():
+        let point = samples.point(i)
+        if first <= point.time && point.time <= last:
+            add(point.rss)
+        i += 1
+    return integer()

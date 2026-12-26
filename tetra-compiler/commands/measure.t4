@@ -1,0 +1,123 @@
+module commands.measure
+
+import commands.action_trace as trace
+import build.build_record as record
+import commands.comparison as comparison
+import base.content as content
+import base.document as data
+import base.flags as flags
+import commands.measure_report as report
+import commands.measure_spec as spec
+import base.printer as output
+import base.paths as paths
+import commands.release_package as pkg
+import build.samples as samples
+import commands.sampling as sampling
+import commands.soak as soak
+import base.spelling as str
+import build.spool as spool
+import base.structured as doc
+import commands.target_process as target
+import build.temporary as stage
+import commands.web_latency as latency
+import base.output as bin
+import base.json_writer as json
+import base.files as files
+import base.host as host
+import base.process as process
+
+pub func help() -> Int
+uses io:
+    bin.raw("usage: tetra surface measure --executable FILE --package PATH")
+    bin.raw(" --build-manifest FILE --out FILE --pair-id ID --run-index N")
+    bin.raw(" --workload-id ID --phase idle|startup|interaction|soak")
+    bin.raw(" --variant surface|electron --dataset-sha256 HEX --font-sha256 HEX")
+    bin.raw(" --action-trace FILE --width PX --height PX [--interval DURATION]")
+    bin.raw(" [--warmup-duration DURATION] [--max-duration DURATION]")
+    bin.raw(" [--stop-after-duration] [-- ARGS...]\n")
+    bin.raw("       tetra surface measure soak --report RAW.json --out REPORT.json\n")
+    bin.raw("       tetra surface measure freeze-pairs --root DIR --surface-dir REL")
+    bin.raw(" --electron-dir REL --out DIR/pairs.json\n")
+    bin.raw("       tetra surface measure compare --manifest PAIRS.json --out REPORT.json\n")
+    bin.raw("       tetra surface measure web-latency --manifest FILE --out FILE\n")
+    bin.raw("Collect raw process group samples before comparing runs.\n")
+    return bin.send(1)
+
+// A usage error prints the usage on standard output, as --help does.
+func misused() -> Int
+uses io:
+    bin.rewind(0)
+    help()
+    return 2
+
+func sample(out: Int, ready: Int, w: borrow spec.Work, schedule: borrow spec.Schedule) -> Int
+uses io:
+    let file = flags.value("executable")
+    let exe = pkg.resolve(file)
+    let fd = files.open(-100, str.text(exe), 2048)
+    if fd < 0 || files.permissions(fd) & 73 == 0:
+        return host.fail("expected a regular executable")
+    let actual = content.consume(fd)
+    let release = pkg.inspect(flags.value("package"), exe)
+    if release.directory && pkg.belongs(release.resolved, out):
+        return host.fail("measurement output must be outside the release package")
+    let raw = paths.read(flags.path("build-manifest"))
+    var d = doc.parse(raw)
+    let build = record.decode(d, 0, spec.electron(w))
+    data.close(d)
+    if record.canonical(build) != raw:
+        return host.fail("noncanonical build manifest")
+    record.verify(paths.leaf(exe), actual.hash, actual.bytes)
+    let id = report.identify(exe, raw)
+    let r = sampling.run(fd, exe, w, schedule, ready)
+    pkg.verify(release, exe)
+    bin.rewind(0)
+    json.reset()
+    report.emit(id, release, build, r, w)
+    spool.write(out, -1)
+    bin.rewind(0)
+    bin.raw("wrote ")
+    bin.number(samples.size())
+    bin.raw(" raw Surface 2 performance samples for PID ")
+    bin.number(r.pid)
+    return doc.done_at(" to ", flags.value("out"))
+
+pub func run(first: Int) -> Int
+uses io:
+    if host.argument(first, "soak"):
+        return soak.run(host.next_arg(first))
+    if host.argument(first, "web-latency"):
+        return latency.run(host.next_arg(first))
+    if host.argument(first, "compare"):
+        return comparison.compare(host.next_arg(first))
+    if host.argument(first, "freeze-pairs"):
+        return comparison.freeze(host.next_arg(first))
+    if spec.parse(first) != 0:
+        return misused()
+    let raw = paths.bounded(flags.path("action-trace"), 1048576)
+    let w = spec.workload(content.hash(str.text(raw)))
+    let schedule = spec.schedule()
+    if !spec.valid(w) || !spec.bounded(schedule):
+        output.invalid("invalid measurement workload, duration or sample interval")
+        return misused()
+    trace.plan(raw, w, schedule)
+    let out = paths.absolute(flags.path("out"))
+    let dir = paths.parent(out)
+    if paths.kind(dir) != 4 || pkg.resolve(dir) != dir:
+        return host.fail("expected an existing measurement directory without symlinks")
+    var temp: Int = 0
+    var ready: Int = 0
+    if spec.idle(w):
+        temp = stage.create(dir)
+        ready = paths.child(temp, "target-ready.json")
+    target.reserve()
+    let worker = process.fork()
+    if worker == 0:
+        return sample(out, ready, w, schedule)
+    let status = process.wait(worker, true)
+    target.cleanup()
+    if temp != 0:
+        stage.close(temp)
+    if status != 0:
+        return 1
+    return 0

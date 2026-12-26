@@ -2,7 +2,7 @@
 module link.elf_input
 
 import lib.core.wire as wire
-import runtime.host as host
+import base.host as host
 
 pub func check(data: wire.View, at: Int, size: Int) -> Int
 uses io:

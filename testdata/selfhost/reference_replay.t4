@@ -7,14 +7,14 @@ module reference_replay
 
 import backend_tool as t
 import case_records as rec
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as s
+import base.lines as lines
+import base.paths as paths
+import base.spelling as s
 import lib.core.wire as w
-import link.image as bin
+import base.output as bin
 import reference_act as act
 import reference_text as ops
-import runtime.files as files
+import base.files as files
 
 const NAMES: Int = 65536
 

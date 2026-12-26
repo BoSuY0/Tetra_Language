@@ -2,13 +2,13 @@
 // v6 contract block in symbol order. Never infer a release ABI for unknown types.
 module link.t4i
 
-import frontend.catalog as catalog
-import frontend.lexer as lex
-import ir.provenance as flows
+import check.catalog as catalog
+import check.lexer as lex
+import check.provenance as flows
 import lib.core.base64 as base64
 import lib.core.wire as wire
 import link.api_surface as surface
-import link.image as bin
+import base.output as bin
 import link.interface_callbacks as callbacks
 import link.interface_claims as claims
 import link.interface_closures as funcs
@@ -16,15 +16,15 @@ import link.interface_paths as paths
 import link.interface_rules as rules
 import link.interface_summary as summary
 import link.releases as releases
-import runtime.digest as sha
-import runtime.host as host
-import sema.callback_contract as callable
-import sema.effects as grants
-import sema.generic as gen
-import sema.methods as methods
-import sema.physical as physical
-import sema.signature as sig
-import sema.symbols as sym
+import base.digest as sha
+import base.host as host
+import check.callback_contract as callable
+import check.effects as grants
+import check.generic as gen
+import check.methods as methods
+import check.sema_physical as physical
+import check.signature as sig
+import check.symbols as sym
 
 var order: [1024]Int
 var count: Int

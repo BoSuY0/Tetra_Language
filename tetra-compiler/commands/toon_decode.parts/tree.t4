@@ -1,0 +1,145 @@
+module commands.toon_decode
+
+// Children are linked in input order. Lenient replacements retain the
+// original slot. Even a table with empty cells needs at most one node
+// per source byte plus its row containers.
+var nodes: Int
+var kind: [32769]Int
+var first: [32769]Int
+var last: [32769]Int
+var size: [32769]Int
+var name: [32769]Int
+var sibling: [32769]Int
+var payload: [32769]Int
+
+func node(tag: Int) -> Int:
+    if nodes == 32768:
+        overflow = true
+        return 0
+    nodes += 1
+    kind[nodes] = tag
+    first[nodes] = 0
+    last[nodes] = 0
+    size[nodes] = 0
+    sibling[nodes] = 0
+    payload[nodes] = 0
+    return nodes
+
+func atom(tag: Int, id: Int) -> Int:
+    if id == 0:
+        return reject(SCALAR)
+    if tag == 34 && length[id] > settings.string_bytes:
+        return reject(STRING_BYTES)
+    let item = node(tag)
+    payload[item] = id
+    return item
+
+func attach(parent: Int, key: Int, item: Int) -> Bool:
+    if parent == 0 || item == 0:
+        return false
+    if key == 0 && size[parent] >= settings.items:
+        return invalid(ITEMS)
+    if key != 0 && size[parent] >= settings.keys:
+        return invalid(KEYS)
+    name[item] = key
+    if first[parent] == 0:
+        first[parent] = item
+    else:
+        sibling[last[parent]] = item
+    last[parent] = item
+    size[parent] += 1
+    return true
+
+func lookup(parent: Int, key: Int) -> Int:
+    var i = first[parent]
+    while i != 0:
+        if bin.compare(text(key), text(name[i])) == 0:
+            return i
+        i = sibling[i]
+    return 0
+
+func insert(parent: Int, key: Int, item: Int) -> Bool:
+    if key == 0 || item == 0:
+        return false
+    let i = lookup(parent, key)
+    if i == 0:
+        return attach(parent, key, item)
+    if settings.strict:
+        return invalid(DUPLICATE)
+    kind[i] = kind[item]
+    first[i] = first[item]
+    last[i] = last[item]
+    payload[i] = payload[item]
+    size[i] = size[item]
+    return true
+
+func path_length(v: wire.View) -> Int:
+    var start = 0
+    var count = 1
+    for i in 0..<(v.len + 1):
+        if i == v.len || wire.view_byte(v, i) == 46:
+            if !v33.identifier(part(v, start, i)):
+                return 1
+            if i < v.len:
+                count += 1
+            start = i + 1
+    return count
+
+func expand(parent: Int, key: Int, item: Int, depth: Int) -> Bool:
+    let v = text(key)
+    let count = path_length(v)
+    if count == 1:
+        return insert(parent, key, item)
+    if depth + count - 1 > settings.depth:
+        return invalid(DEPTH)
+    if !reserve(count - 1):
+        return false
+    var current = parent
+    var start = 0
+    for i in 0..<v.len:
+        if wire.view_byte(v, i) == 46:
+            let segment = copy_text(part(v, start, i))
+            var child = lookup(current, segment)
+            if child == 0 || kind[child] != 123:
+                if !insert(current, segment, node(123)):
+                    return false
+                child = lookup(current, segment)
+            current = child
+            start = i + 1
+    return insert(current, copy_text(part(v, start, v.len)), item)
+
+func write_node(id: Int, out: inout wire.Buffer, start: Int, depth: Int) -> Int:
+    let tag = kind[id]
+    if depth > 256:
+        return -1
+    if tag == 1:
+        let raw = text(payload[id])
+        if !wire.put_view(out, start, raw):
+            return -1
+        return start + raw.len
+    if tag == 34:
+        let n = codec.write_repaired_string(text(payload[id]), out, start)
+        if n < 2:
+            return -1
+        return start + n
+    if !wire.put_byte(out, start, tag as u8):
+        return -1
+    var at = start + 1
+    var i = first[id]
+    while i != 0:
+        if i != first[id]:
+            if !wire.put_byte(out, at, 44u8):
+                return -1
+            at += 1
+        if tag == 123:
+            let n = codec.write_repaired_string(text(name[i]), out, at)
+            if n < 2 || !wire.put_byte(out, at + n, 58u8):
+                return -1
+            at += n + 1
+        at = write_node(i, out, at, depth + 1)
+        if at < 0:
+            return -1
+        i = sibling[i]
+    if !wire.put_byte(out, at, (tag + 2) as u8):
+        return -1
+    return at + 1

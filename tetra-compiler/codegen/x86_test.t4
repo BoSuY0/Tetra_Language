@@ -1,6 +1,6 @@
 module codegen.x86_test
 
-import frontend.lexer as lex
+import check.lexer as lex
 
 pub func condition(t: Int) -> Int:
     if lex.eq(t, "=="):

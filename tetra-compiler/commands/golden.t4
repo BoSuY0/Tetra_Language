@@ -1,0 +1,176 @@
+// Capture, explicit review, and comparison are separate operations. Only
+// comparison can publish a non-passing result, never a partial baseline.
+module commands.golden
+
+import base.content as content
+import base.document as data
+import base.flags as flags
+import commands.golden_inputs as inputs
+import base.printer as output
+import base.paths as paths
+import base.spelling as str
+import base.structured as doc
+import commands.surface_packet as packet
+import build.temporary as stage
+import lib.core.wire as wire
+import base.output as bin
+import base.json_writer as json
+import base.host as host
+import base.process as process
+
+const MISMATCH: Int = 4
+
+func approve(c: borrow inputs.Capture) -> Int
+uses io:
+    if flags.value("expected-frame-sha256") != c.digest:
+        return host.fail("expected frame SHA-256 does not match candidate")
+    let reviewer = inputs.identity(flags.value("reviewer"))
+    let approval = inputs.identity(flags.value("approval-id"))
+    bin.rewind(0)
+    json.object()
+    json.field("schema", "tetra.surface2.golden-approval.v1")
+    json.field("operation", "approve")
+    doc.property("capture_manifest_sha256", content.hash(str.text(c.manifest)))
+    doc.property("frame_sha256", c.digest)
+    doc.property("reviewer", reviewer)
+    doc.property("approval_id", approval)
+    json.close()
+    return str.capture(0)
+
+func review(c: borrow inputs.Capture) -> Int
+uses io:
+    var d = doc.parse(c.approval)
+    defer:
+        data.close(d)
+    if doc.members(d, 0) != 6 ||
+       !str.is(doc.required(d, 0, "schema"), "tetra.surface2.golden-approval.v1") ||
+       !str.is(doc.required(d, 0, "operation"), "approve") ||
+       doc.required(d, 0, "capture_manifest_sha256") != content.hash(str.text(c.manifest)) ||
+       doc.required(d, 0, "frame_sha256") != c.digest:
+        return host.fail("baseline approval does not match capture")
+    inputs.identity(doc.required(d, 0, "reviewer"))
+    inputs.identity(doc.required(d, 0, "approval_id"))
+    return content.hash(str.text(c.approval))
+
+func compare(out: Int, c: borrow inputs.Capture, base: borrow inputs.Capture) -> Int
+uses io:
+    let approval = review(base)
+    if c.name != base.name || c.target != base.target || c.pixels.len != base.pixels.len ||
+       packet.word(c.frame, 7) != packet.word(base.frame, 7) ||
+       packet.word(c.frame, 8) != packet.word(base.frame, 8) ||
+       packet.word(c.frame, 9) != packet.word(base.frame, 9):
+        return host.fail("candidate and baseline identity or metrics differ")
+    var changed: Int = 0
+    var maximum: Int = 0
+    var i: Int = 0
+    while i < c.pixels.len:
+        var delta = wire.view_byte(c.pixels, i) - wire.view_byte(base.pixels, i)
+        if delta != 0:
+            changed += 1
+            if delta < 0:
+                delta = -delta
+            if delta > maximum:
+                maximum = delta
+        i += 1
+    bin.rewind(0)
+    json.object()
+    json.field("schema", "tetra.surface2.golden-comparison.v1")
+    json.field("operation", "compare")
+    doc.property("candidate_manifest_sha256", content.hash(str.text(c.manifest)))
+    doc.property("baseline_approval_sha256", approval)
+    doc.property("baseline_frame_sha256", base.digest)
+    doc.property("candidate_frame_sha256", c.digest)
+    json.number("changed_bytes", changed)
+    json.number("max_channel_delta", maximum)
+    json.boolean("pass", changed == 0)
+    json.close()
+    paths.install(paths.child(out, "comparison.json"), -1, bin.view())
+    if changed != 0:
+        return MISMATCH
+    return 0
+
+func difference(out: Int, id: Int, c: borrow inputs.Capture) -> Int
+uses io:
+    var a = wire.allocate(packet.LIMIT + 1)
+    var b = wire.allocate(packet.LIMIT + 1)
+    var rgba = wire.allocate(67108865)
+    let base = inputs.load(id, true, a, b, rgba)
+    let result = compare(out, c, base)
+    wire.close(a)
+    wire.close(b)
+    wire.close(rgba)
+    return result
+
+func publish(out: Int, c: borrow inputs.Capture, capture: Bool) -> Int
+uses io:
+    if !capture:
+        let approval = approve(c)
+        paths.install(paths.child(out, "approval.json"), -1, str.text(approval))
+    paths.install(paths.child(out, "capture.json"), -1, str.text(c.manifest))
+    paths.install(paths.child(out, "frame.packet"), -1, c.frame)
+    paths.install(paths.child(out, "host.packet"), -1, c.raw)
+    paths.install(paths.child(out, "frame.bin"), -1, c.pixels)
+    return paths.install(paths.child(out, "provenance.json"), -1, str.text(c.proof))
+
+func write(out: Int, id: Int, baseline: Int) -> Int
+uses io:
+    var a = wire.allocate(packet.LIMIT + 1)
+    var b = wire.allocate(packet.LIMIT + 1)
+    var rgba = wire.allocate(67108865)
+    let c = inputs.load(id, false, a, b, rgba)
+    var result: Int = 0
+    if baseline == 0:
+        result = publish(out, c, id == 0)
+    else:
+        result = difference(out, baseline, c)
+    wire.close(a)
+    wire.close(b)
+    wire.close(rgba)
+    return result
+
+pub func run(op: Int) -> Int
+uses io:
+    if host.argument(op, "help") || flags.help(op):
+        bin.raw("usage: surface-golden <capture|approve|compare> [options]\n")
+        return bin.send(1)
+    flags.reset()
+    let comparing = host.argument(op, "compare")
+    if comparing:
+        flags.declare("capture: baseline: out:")
+    else if host.argument(op, "approve"):
+        flags.declare("capture: expected-frame-sha256: reviewer: approval-id: out:")
+    else if op >= host.end_args() || !host.argument(op, "capture"):
+        return output.invalid("usage: tetra surface golden <capture|approve|compare> [options]")
+    else:
+        flags.declare("frame-packet: host-packet: frame: provenance: case: target: out:")
+    let first = host.next_arg(op)
+    if flags.help(first):
+        flags.usage(first, "Write an immutable visual bundle into a new --out directory.", 2)
+        return 1
+    if flags.scan(first) != 0:
+        return 2
+    let out = flags.path("out")
+    let id = flags.path("capture")
+    let baseline = flags.path("baseline")
+    if flags.size() != 0 || out == 0 || comparing && baseline == 0 ||
+       !host.argument(op, "capture") && id == 0:
+        return output.invalid("missing golden input or destination")
+    if paths.kind(out) != 0:
+        return host.fail("golden output already exists")
+    let root = stage.create(paths.parent(out))
+    let child = process.fork()
+    if child == 0:
+        return write(root, id, baseline)
+    let status = process.wait(child, true)
+    if status != 0 && status != MISMATCH << 8:
+        stage.close(root)
+        return 1
+    if !stage.publish(root, paths.leaf(out)):
+        return host.fail("cannot publish golden artifacts")
+    if status != 0:
+        return host.fail("Surface 2 visual comparison mismatch")
+    bin.rewind(0)
+    bin.raw("surface-golden ")
+    bin.append(host.argument_view(op))
+    bin.raw(" completed\n")
+    return bin.send(1)

@@ -5,15 +5,15 @@
 // The file "visits" lists each request. The first output line ends with the port.
 module pack_server
 
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as s
+import base.lines as lines
+import base.paths as paths
+import base.spelling as s
 import lib.core.net.socket as net
 import lib.core.tls as tls
 import lib.core.wire as w
-import link.image as bin
-import runtime.files as files
-import runtime.host as host
+import base.output as bin
+import base.files as files
+import base.host as host
 
 var data: w.Buffer
 var used: Int

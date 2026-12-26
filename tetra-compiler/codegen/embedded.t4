@@ -3,15 +3,15 @@
 module codegen.embedded
 
 import codegen.riscv as rv
-import frontend.lexer as lex
-import ir.code as ir
+import check.lexer as lex
+import check.code as ir
 import link.elf as elf
 import link.fixups as links
-import link.image as bin
-import link.product as product
+import base.output as bin
+import check.product as product
 import link.tables as tables
-import runtime.host as host
-import sema.symbols as sym
+import base.host as host
+import check.symbols as sym
 
 func push(src: Int) -> Int:
     return rv.push(src)

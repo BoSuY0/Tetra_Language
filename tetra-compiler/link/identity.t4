@@ -2,16 +2,16 @@
 // PKCS#8 forms used by the mesh. No CA key is stored or passed to a worker.
 module link.identity
 
-import frontend.services as links
+import check.services as links
 import lib.core.base64 as base64
 import lib.core.crypto.ed25519 as ed
 import lib.core.time.calendar as calendar
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.image as bin
+import base.output as bin
 import link.transport as transport
-import runtime.host as host
-import runtime.process as process
+import base.host as host
+import base.process as process
 
 var certs: [128]Int
 var keys: [128]Int

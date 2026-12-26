@@ -1,12 +1,12 @@
 // Machine code and data use image-relative positions. File formats choose the data RVA.
 module link.fixups
 
-import ir.code as ir
+import check.code as ir
 import lib.core.wire as wire
-import link.image as bin
-import link.product as product
-import runtime.host as host
-import runtime.memory_symbols as memory_api
+import base.output as bin
+import check.product as product
+import base.host as host
+import check.memory_symbols as memory_api
 
 var labels: [1048577]Int
 var fixes: [524288]Int

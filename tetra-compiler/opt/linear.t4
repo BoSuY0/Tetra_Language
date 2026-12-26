@@ -2,13 +2,13 @@
 // address-taken locals, intervals across calls or joins and victims of register pressure.
 module opt.linear
 
-import ir.code as ir
-import opt.stack as stack
+import check.code as ir
+import check.stack as stack
 import opt.scalar_leaf as leaf
 import opt.vector as vector
-import runtime.host as host
-import runtime.reports as flags
-import sema.symbols as sym
+import base.host as host
+import base.reports as flags
+import check.symbols as sym
 
 const LIMIT: Int = 4096
 const REGISTERS: Int = 4

@@ -1,6 +1,6 @@
 # Files that the compiler embeds
 
-[pins.t4](../../tetra-compiler/runtime/pins.t4) is the only list of files that the compiler embeds
+[pins.t4](../../tetra-compiler/base/pins.t4) is the only list of files that the compiler embeds
 or trusts by name: runtime source, objects, browser files, metadata and four indexes. A row holds
 the path and the SHA-256 of the file. The compiler reads such a file only through its row, with
 `host.verified(pins.NAME)` or `host.pinned(offset, pins.NAME)`. It cannot name a file and forget
@@ -14,7 +14,7 @@ This tool finds the files in that list and computes everything that depends on t
 | `runtime/standard.index` | the other library modules |
 | `runtime/templates.index` | every file below `assets/templates` |
 | `runtime/toolchain.index` | size and digest of all files that an installed compiler carries |
-| `runtime/pins.t4` | the digests of the rows |
+| `base/pins.t4` | the digests of the rows |
 
 ```sh
 ./tetra build -I tetra-compiler -I . tools/native_assets/main.t4 -o "$work/assets"

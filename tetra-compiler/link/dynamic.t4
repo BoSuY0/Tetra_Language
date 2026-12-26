@@ -2,16 +2,16 @@
 // The loader resolves every referenced C symbol before entry and seals the GOT with RELRO.
 module link.dynamic
 
-import frontend.lexer as lex
-import ir.code as ir
+import check.lexer as lex
+import check.code as ir
 import link.elf_imports as imports
-import link.image as bin
-import link.product as product
+import base.output as bin
+import check.product as product
 import link.elf_sections as sections
 import link.reloc as rel
 import link.relocatable as obj
-import runtime.host as host
-import sema.symbols as sym
+import base.host as host
+import check.symbols as sym
 
 var fixed: Bool
 const DATA: Int = 32505856

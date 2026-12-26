@@ -2,9 +2,9 @@ module codegen.i386_linux
 
 import codegen.i386_ops as ops
 import codegen.x86_path as path_check
-import ir.code as ir
-import link.image as bin
-import runtime.host as host
+import check.code as ir
+import base.output as bin
+import base.host as host
 
 const REGS: [6]i32 = [3, 1, 2, 6, 7, 5]
 

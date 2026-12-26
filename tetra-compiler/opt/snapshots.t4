@@ -4,16 +4,16 @@
 // from a call's result alone: a callee may also publish an argument.
 module opt.snapshots
 
-import frontend.attributes as attrs
-import frontend.closures as closures
-import ir.code as ir
-import ir.members as members
+import check.attributes as attrs
+import check.closures as closures
+import check.code as ir
+import check.members as members
 import opt.placement as placement
-import opt.stack as stack
-import runtime.column as column
-import runtime.host as host
-import sema.symbols as sym
-import sema.views as views
+import check.stack as stack
+import base.column as column
+import base.host as host
+import check.symbols as sym
+import check.views as views
 
 var proofs: [65536]u8
 var references: [65536]u8

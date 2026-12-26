@@ -5,7 +5,7 @@
 // routines.
 module codegen.heap
 
-import runtime.host as host
+import base.host as host
 
 const AX: Int = 0
 const CX: Int = 1

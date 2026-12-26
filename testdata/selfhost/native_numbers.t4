@@ -4,13 +4,13 @@
 module native_numbers
 
 import backend_tool as t
-import driver.content as content
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as s
-import frontend.quoted as quoted
+import base.content as content
+import base.lines as lines
+import base.paths as paths
+import base.spelling as s
+import check.quoted as quoted
 import lib.core.wire as w
-import link.image as bin
+import base.output as bin
 
 const SAMPLES: Int = 705
 const DECIMALS: Int = 151

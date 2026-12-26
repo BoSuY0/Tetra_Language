@@ -3,8 +3,8 @@
 module codegen.addressing
 
 import link.fixups as links
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 pub func finish() -> Int:
     if !host.thunk():

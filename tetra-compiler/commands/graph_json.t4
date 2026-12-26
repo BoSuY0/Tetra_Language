@@ -1,0 +1,175 @@
+// The graph can exceed one compiler output arena. Stream complete JSON records
+// while preserving the indentation state and the canonical ordering.
+module commands.graph_json
+
+import build.graph as graph
+import base.spelling as names
+import base.output as bin
+import base.json_writer as json
+import base.column as table
+
+var order: ptr
+var temp: ptr
+
+func compare(a: Int, b: Int, relations: Bool) -> Int
+uses io:
+    if !relations:
+        return names.compare(graph.node(a, 0), graph.node(b, 0))
+    var i: Int = 0
+    while i < 6:
+        let x = graph.edge(a, i)
+        let y = graph.edge(b, i)
+        if x != y:
+            if i == 0 || i == 2:
+                return graph.node(x, 11) - graph.node(y, 11)
+            if i == 3:
+                return names.compare(x, y)
+            return x - y
+        i += 1
+    return 0
+
+func sort(lo: Int, hi: Int, relations: Bool) -> Int
+uses io:
+    if hi - lo <= 1:
+        return hi
+    let mid = (lo + hi) / 2
+    sort(lo, mid, relations)
+    sort(mid, hi, relations)
+    var i = lo
+    var j = mid
+    var n = lo
+    while n < hi:
+        if j == hi || i < mid &&
+           compare(table.read(order, i), table.read(order, j), relations) <= 0:
+            table.write(temp, n, table.read(order, i))
+            i += 1
+        else:
+            table.write(temp, n, table.read(order, j))
+            j += 1
+        n += 1
+    n = lo
+    while n < hi:
+        table.write(order, n, table.read(temp, n))
+        n += 1
+    return hi
+
+func field(key: borrow String, id: Int) -> Int
+uses io:
+    if id == 0:
+        return 0
+    json.key(key)
+    return json.quoted(names.text(id))
+
+func location(file: Int, row: Int, column: Int) -> Int
+uses io:
+    field("source_file", file)
+    if row > 0:
+        json.number("line", row)
+    if column > 0:
+        json.number("column", column)
+    return 0
+
+func node(id: Int) -> Int
+uses io:
+    field("id", graph.node(id, 0))
+    json.field("kind", graph.kind(graph.node(id, 1)))
+    field("name", graph.node(id, 2))
+    field("qualified_name", graph.node(id, 3))
+    field("module", graph.node(id, 4))
+    location(graph.node(id, 5), graph.node(id, 6), graph.node(id, 7))
+    let flags = graph.node(id, 8)
+    if flags & 1 != 0:
+        json.boolean("public", true)
+    if flags & 2 != 0:
+        json.boolean("async", true)
+    let n = graph.node(id, 10)
+    if n > 0:
+        json.key("effects")
+        json.array()
+        let start = graph.node(id, 9)
+        var i: Int = 0
+        while i < n:
+            json.item()
+            json.quoted(names.text(graph.effect(start + i)))
+            i += 1
+        json.close()
+    return id
+
+func relation(id: Int) -> Int
+uses io:
+    field("source", graph.node(graph.edge(id, 0), 0))
+    field("target", graph.node(graph.edge(id, 2), 0))
+    json.field("relation", graph.relation(graph.edge(id, 1)))
+    location(graph.edge(id, 3), graph.edge(id, 4), graph.edge(id, 5))
+    json.field("extraction", "extracted")
+    return json.number("confidence", 1)
+
+func flush() -> Int
+uses io:
+    if bin.pos() >= 65536:
+        bin.send(1)
+        bin.rewind(0)
+    return 0
+
+func records(relations: Bool) -> Int
+uses io:
+    let n = graph.size(graph.number(relations))
+    var i: Int = 0
+    var count: Int = 0
+    while i < n:
+        if !relations || graph.edge(i, 2) > 0:
+            table.write(order, count, i + graph.number(!relations))
+            count += 1
+        i += 1
+    sort(0, count, relations)
+    json.array()
+    i = 0
+    var prev: Int = -1
+    while i < count:
+        let id = table.read(order, i)
+        if !relations || prev < 0 || compare(prev, id, true) != 0:
+            json.item()
+            json.object()
+            if relations:
+                relation(id)
+            else:
+                graph.rank(id, i)
+                node(id)
+            json.close()
+            flush()
+        prev = id
+        i += 1
+    return json.close()
+
+pub func emit() -> Int
+uses io:
+    graph.resolve_all()
+    var limit = graph.size(0) + 1
+    if graph.size(1) > limit:
+        limit = graph.size(1)
+    order = table.reserve(limit)
+    temp = table.reserve(limit)
+    bin.rewind(0)
+    json.object()
+    json.field("schema", "tetra.symbol-graph.v1")
+    json.field("root", ".")
+    json.key("nodes")
+    records(false)
+    json.key("edges")
+    records(true)
+    json.key("diagnostics")
+    json.array()
+    var i: Int = 0
+    while i < graph.size(2):
+        json.item()
+        json.object()
+        location(graph.issue(i, 0), graph.issue(i, 1), graph.issue(i, 2))
+        json.field("severity", "error")
+        json.field("code", "TETRA0001")
+        field("message", graph.issue(i, 3))
+        json.close()
+        flush()
+        i += 1
+    json.close()
+    json.close()
+    return bin.send(1)

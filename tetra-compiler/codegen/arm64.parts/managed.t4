@@ -2,7 +2,7 @@
 // stack like any other function, and leave the result in x0.
 module codegen.arm64
 
-import ir.allocator as plan
+import check.allocator as plan
 
 const EQUAL: Int = 0
 const UNEQUAL: Int = 1

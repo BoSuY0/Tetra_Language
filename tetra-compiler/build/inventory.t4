@@ -1,0 +1,317 @@
+// The dependency inventory is keyed by declared module, not by input filename.
+// Each module contributes one interface and one object per selected native target.
+module build.inventory
+
+import build.capsule as cap
+import base.paths as paths
+import build.projects as graph
+import build.sources as files
+import base.spelling as str
+import lib.core.wire as wire
+import base.output as bin
+import base.digest as sha
+import base.files as local
+import base.host as host
+import base.targets as targets
+
+var inputs: [4096]Int
+var documents: [4096]Int
+var names: [4096]Int
+var count: Int
+
+pub func source(i: Int) -> Int:
+    return inputs[i]
+
+pub func doc(i: Int) -> Int:
+    return documents[i]
+
+pub func name(i: Int) -> Int:
+    return names[i]
+
+pub func size() -> Int:
+    return count
+
+func module_name(id: Int) -> Int
+uses io:
+    let s = str.text(id)
+    var i: Int = 0
+    var first = true
+    while i < s.len:
+        let c = wire.view_byte(s, i)
+        let letter = c == 95 || c >= 65 && c <= 90 || c >= 97 && c <= 122
+        if !letter && (first || c != 46 && (c < 48 || c > 57)):
+            return host.fail("invalid dependency module name")
+        first = c == 46
+        i += 1
+    if first:
+        return host.fail("empty dependency module name")
+    return id
+
+// Skip comments and unnamed entry/test files without interpreting source
+// strings as metadata (for example, a quoted test name followed by a colon).
+func header(s: wire.View) -> Int
+uses io:
+    var i: Int = 0
+    while i < s.len:
+        let c = wire.view_byte(s, i)
+        if c <= 32:
+            i += 1
+        else if c == 47 && i + 1 < s.len && wire.view_byte(s, i + 1) == 47:
+            while i < s.len && wire.view_byte(s, i) != 10:
+                i += 1
+        else:
+            break
+    if i + 7 > s.len || bin.compare(paths.slice(s, i, i + 6), wire.text_view("module")) != 0:
+        return 0
+    i += 6
+    if wire.view_byte(s, i) != 32 && wire.view_byte(s, i) != 9:
+        return 0
+    while i < s.len && (wire.view_byte(s, i) == 32 || wire.view_byte(s, i) == 9):
+        i += 1
+    let first = i
+    while i < s.len && wire.view_byte(s, i) > 32:
+        i += 1
+    return module_name(str.intern(paths.slice(s, first, i)))
+
+func add(owner: Int, file: Int) -> Int
+uses io:
+    let id = header(str.text(paths.read(file)))
+    if id == 0:
+        return 0
+    var i = count
+    if i >= 4096:
+        return host.fail("too many dependency modules")
+    while i > 0 && str.compare(names[i - 1], id) > 0:
+        names[i] = names[i - 1]
+        inputs[i] = inputs[i - 1]
+        documents[i] = documents[i - 1]
+        i -= 1
+    if i > 0 && names[i - 1] == id:
+        return host.fail("duplicate dependency module")
+    names[i] = id
+    inputs[i] = file
+    documents[i] = owner
+    count += 1
+    return count
+
+func scan(owner: Int) -> Int
+uses io:
+    let dir = cap.root(owner)
+    files.modules()
+    var p = cap.first(owner, cap.SOURCE)
+    var i: Int = 0
+    let defaults = p == 0
+    while p != 0 || defaults && i < 7:
+        var root: Int = 0
+        if defaults:
+            root = paths.join(dir, graph.default_root(i))
+            i += 1
+        else:
+            root = paths.join(dir, cap.key(p))
+            p = cap.next(p)
+        if paths.kind(root) == 4:
+            files.add(str.text(root))
+    let n = files.finish()
+    i = 0
+    while i < n:
+        add(owner, str.intern(files.path(i)))
+        i += 1
+    return count
+
+pub func collect(root: Int) -> Int
+uses io:
+    count = 0
+    var j: Int = 0
+    while j < graph.size():
+        if graph.at(j) != root:
+            scan(graph.at(j))
+        j += 1
+    return count
+
+// Find the import root of an interface file from its module declaration.
+pub func interface_root(file: Int) -> Int
+uses io:
+    let id = header(str.text(paths.read(file)))
+    if id == 0:
+        return 0
+    let mark = bin.pos()
+    bin.byte0(47)
+    module_path(id)
+    bin.raw(".t4i")
+    let name = str.text(file)
+    let size = name.len - (bin.pos() - mark)
+    var root = 0
+    if size > 0 && bin.compare(paths.slice(name, size, name.len), bin.tail(mark)) == 0:
+        root = str.intern(paths.slice(name, 0, size))
+    bin.rewind(mark)
+    return root
+
+func module_path(id: Int) -> Int
+uses io:
+    let s = str.text(id)
+    var j: Int = 0
+    while j < s.len:
+        let c = wire.view_byte(s, j)
+        if c == 46:
+            bin.byte0(47)
+        else:
+            bin.byte0(c)
+        j += 1
+    return j
+
+// Find a module under the declared roots. Zero matches any existing file.
+func declared(owner: Int, id: Int, suffix: borrow String, file: Int) -> Bool
+uses io:
+    let mark = bin.pos()
+    module_path(id)
+    bin.raw(suffix)
+    let leaf = str.capture(mark)
+    let dir = cap.root(owner)
+    var p = cap.first(owner, cap.SOURCE)
+    if p == 0:
+        for i in 0..<7:
+            if found(paths.join(paths.join(dir, graph.default_root(i)), leaf), file):
+                return true
+    while p != 0:
+        if found(paths.join(paths.join(dir, cap.key(p)), leaf), file):
+            return true
+        p = cap.next(p)
+    return false
+
+func found(path0: Int, file: Int) -> Bool
+uses io:
+    return path0 == file || file == 0 && paths.kind(path0) == 8
+
+// A test file can omit its module header. It joins the project only if it
+// imports one of the project's modules, and not a file beside the test.
+pub func borrows(owner: Int, file: Int) -> Bool
+uses io:
+    let fd = local.source(str.text(file))
+    if fd < 0:
+        return false
+    let s = host.view(0, host.read_document(fd))
+    if header(s) != 0:
+        return false
+    let key = "import "
+    var i = 0
+    while i < s.len:
+        let line = i
+        while i - line < key.len && wire.view_byte(s, i) == key[i - line] as Int:
+            i += 1
+        let first = i
+        while part(wire.view_byte(s, i)) || dotted(s, i):
+            i += 1
+        if first - line == key.len && i > first:
+            let id = str.intern(paths.slice(s, first, i))
+            let mark = bin.pos()
+            module_path(id)
+            bin.raw(".t4")
+            let beside = paths.join(paths.parent(file), str.capture(mark))
+            if paths.kind(beside) != 8 && (declared(owner, id, ".t4", 0) ||
+               declared(owner, id, ".tetra", 0)):
+                return true
+        while i < s.len && wire.view_byte(s, i) != 10:
+            i += 1
+        i += 1
+    return false
+
+func part(c: Int) -> Bool:
+    return c == 95 || c >= 48 && c <= 57 || (c | 32) >= 97 && (c | 32) <= 122
+
+func dotted(s: wire.View, i: Int) -> Bool:
+    return wire.view_byte(s, i) == 46 && part(wire.view_byte(s, i + 1))
+
+// A named source under a declared root uses that project's dependencies
+// and authority even when it is not the default executable. An unrelated
+// file in the same directory does not inherit the project's grants.
+pub func member(owner: Int, file: Int) -> Bool
+uses io:
+    let fd = local.source(str.text(file))
+    if fd < 0:
+        return false
+    let id = header(host.view(0, host.read_document(fd)))
+    if id == 0:
+        return false
+    if local.ends(str.text(file), ".tetra"):
+        return declared(owner, id, ".tetra", file)
+    return declared(owner, id, ".t4", file)
+
+pub func path(i: Int, target: Int) -> Int
+uses io:
+    let first = bin.pos()
+    if target == 0:
+        bin.raw("interfaces/")
+    else:
+        bin.raw("artifacts/")
+    module_path(names[i])
+    if target == 0:
+        bin.raw(".t4i")
+    else:
+        bin.byte0(46)
+        bin.raw(targets.name(target))
+        bin.raw(".tobj")
+    return str.capture(first)
+
+pub func seed_path(root: Int) -> Int
+uses io:
+    let s = str.text(cap.value(root, cap.NAME))
+    let first = bin.pos()
+    bin.raw("seeds/")
+    var dash = false
+    var i: Int = 0
+    while i < s.len:
+        var c = wire.view_byte(s, i)
+        if c >= 65 && c <= 90:
+            c += 32
+        if c >= 97 && c <= 122 || c >= 48 && c <= 57:
+            if dash:
+                bin.byte0(45)
+            dash = false
+            bin.byte0(c)
+        else if bin.pos() > first + 6:
+            dash = true
+        i += 1
+    if bin.pos() == first + 6:
+        bin.raw("capsule")
+    bin.raw("-deps.t4s")
+    return str.capture(first)
+
+pub func declaration(root: Int, relative: Int) -> Int
+uses io:
+    var item = cap.first(root, cap.ARTIFACT)
+    var result: Int = 0
+    while item != 0:
+        if cap.get(item, 2) == relative:
+            if result != 0:
+                return host.fail("duplicate artifact destination")
+            result = item
+        item = cap.next(item)
+    return result
+
+// The graph digest authenticates the files. It is not a substitute for
+// checking the source hash and the object/interface contract pair.
+pub func current(root: Int, required: Bool, mask: Int) -> Bool
+uses io:
+    var i: Int = 0
+    while i < count:
+        let iface = declaration(root, path(i, 0))
+        if iface == 0 && !required:
+            i += 1
+            continue
+        if iface == 0 || cap.get(iface, 7) != names[i]:
+            return false
+        let bytes = str.text(paths.read(inputs[i]))
+        let hash = str.intern(sha.bytes(bytes))
+        var j: Int = 1
+        while j <= targets.COUNT:
+            if mask & (1 << j) != 0:
+                let obj = declaration(root, path(i, j))
+                if obj == 0 && !required:
+                    j += 1
+                    continue
+                if obj == 0 || cap.get(obj, 11) != hash || cap.get(obj, 7) != names[i] ||
+                   cap.get(obj, 8) != cap.get(iface, 8):
+                    return false
+            j += 1
+        i += 1
+    return !required || declaration(root, seed_path(root)) != 0

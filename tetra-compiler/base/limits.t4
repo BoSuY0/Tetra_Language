@@ -1,0 +1,6 @@
+// One number for every table with a row for each module. Row zero stays empty.
+module base.limits
+
+pub const MODULES: Int = 1024
+// Every import of every module. The compiler has nine for each of its own modules.
+pub const IMPORTS: Int = 16384

@@ -16,7 +16,7 @@ HOSTS = {
     "windows-x64": ("Windows", "amd64"),
 }
 
-# ARM64 has no desktop negative-diagnostic profile in driver.smoke_set.
+# ARM64 has no desktop negative-diagnostic profile in commands.smoke_set.
 # Specify its runnable cases up front. Never derive coverage from build successes.
 ARM64 = frozenset("""
 islands_hello islands_i32 flow_hello flow_struct_smoke flow_islands_smoke

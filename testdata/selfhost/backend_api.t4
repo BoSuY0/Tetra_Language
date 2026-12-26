@@ -1,11 +1,11 @@
 // Bounded local HTTP/1.1 client of the tests.
 module backend_api
 
-import driver.spelling as str
+import base.spelling as str
 import lib.core.http.message as msg
 import lib.core.net.socket as net
 import lib.core.wire as w
-import link.image as bin
+import base.output as bin
 
 pub func send(conn: borrow net.TcpStream, data: w.View) -> Bool
 uses io:

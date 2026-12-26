@@ -6,9 +6,9 @@ module native_obligations
 import backend_tool as t
 import case_book as book
 import case_records as rec
-import driver.content as content
-import driver.paths as paths
-import driver.spelling as s
+import base.content as content
+import base.paths as paths
+import base.spelling as s
 
 // The checks of each part. Together they are all checks of the table.
 const CHECKS: Int = 4483
@@ -30,7 +30,7 @@ uses io, link:
     t.require(parts == 4, "the checks are pinned for four parts")
     book.divide(part, parts)
     let path = s.literal("testdata/selfhost/obligations.entries")
-    let pin = "7faa7c652fa9eea763e9568ba1f2d00035d1e3d0b98e97e87f5ff7a1cb48d2b9"
+    let pin = "e9f09c0f23786ab09a15a65747bb0ab319448ce875e70534b23fffc67f61dfb3"
     let reviewed = s.is(content.hash(s.text(paths.read(path))), pin)
     let failures = book.run(path, false)
     t.log("obligation cases", book.count_cases())

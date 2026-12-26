@@ -7,12 +7,12 @@ module index_search
 
 import backend_tool as t
 import case_records as rec
-import driver.paths as paths
-import driver.spelling as s
+import base.paths as paths
+import base.spelling as s
 import lib.core.process as proc
 import lib.core.process.capture as capture
 import lib.core.wire as w
-import link.image as bin
+import base.output as bin
 
 const STORIES: Int = 24
 const SETS: Int = 6

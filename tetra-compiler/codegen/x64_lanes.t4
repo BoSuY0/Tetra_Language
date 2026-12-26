@@ -3,11 +3,11 @@
 module codegen.x64_lanes
 
 import codegen.abi as abi
-import frontend.lexer as lex
-import ir.code as ir
-import link.image as bin
+import check.lexer as lex
+import check.code as ir
+import base.output as bin
 import opt.lanes as lanes
-import sema.symbols as sym
+import check.symbols as sym
 
 func load(base: Int, reg: Int, offset: Int) -> Int:
     bin.triple(0xf3, 0xf, 0x6f)

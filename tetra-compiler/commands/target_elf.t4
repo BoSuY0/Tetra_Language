@@ -1,0 +1,75 @@
+// Linux suite artifacts are freestanding. Inspect both the headers and
+// the emitted ABI even when this kernel cannot execute an ILP32 image.
+module commands.target_elf
+
+import base.spelling as str
+import commands.target_probe as probe
+import base.output as bin
+
+func headers() -> Bool:
+    let id = probe.id()
+    if probe.dword(0) != 0x464c457f || probe.dword(20) != 1:
+        return false
+    let entry = probe.dword(24)
+    if id == 1:
+        if probe.dword(4) != 0x10102 || probe.word(18) != 62 || probe.dword(28) != 0 ||
+           probe.dword(32) != 64 || probe.dword(36) != 0 || probe.dword(52) != 0x380040 ||
+           probe.word(56) != 3 || probe.dword(64) != 1 || probe.dword(68) != 5 ||
+           probe.dword(72) != 0 || probe.dword(76) != 0 || probe.dword(84) != 0 ||
+           probe.dword(96) != probe.size() || probe.dword(100) != 0:
+            return false
+        let offset = entry - probe.dword(80)
+        return (probe.word(16) == 2 || probe.word(16) == 3) && offset >= 232 &&
+            offset < probe.size() && probe.dword(120) == 1 && probe.dword(124) == 6 &&
+            probe.dword(176) == 0x6474e551 && probe.dword(180) == 6
+    if probe.dword(4) != 0x10101 || probe.word(16) != 2 ||
+       probe.word(18) != 3 && id == 14 || probe.word(18) != 62 && id == 15:
+        return false
+    let at = entry - probe.dword(60)
+    return at >= 148 && at < probe.size() && probe.dword(28) == 52 &&
+        probe.dword(40) == 0x200034 && probe.word(44) == 3 &&
+        probe.dword(52) == 1 && probe.dword(56) == 0 && probe.dword(68) == probe.size() &&
+        probe.dword(72) >= probe.size() && probe.dword(76) == 5 &&
+        probe.dword(84) == 1 && probe.dword(108) == 6 &&
+        probe.dword(116) == 0x6474e551 && probe.dword(140) == 6
+
+// mov eax, number; int 0x80 (i386) or syscall (LP64 / x32).
+pub func syscall(i386: Int, amd64: Int) -> Bool:
+    let at = bin.pos()
+    bin.byte0(0xb8)
+    if probe.id() == 14:
+        bin.word(i386)
+        bin.pair(0xcd, 0x80)
+    else:
+        if probe.id() == 15:
+            bin.word(amd64 | 0x40000000)
+        else:
+            bin.word(amd64)
+        bin.pair(0x0f, 5)
+    let found = probe.find(probe.bytes(), bin.tail(at)) >= 0
+    bin.rewind(at)
+    return found
+
+pub func build(source: Int, option: borrow String) -> Int
+uses io:
+    let issue = probe.build_flag(source, "exe", option)
+    if issue != 0:
+        return issue
+    if !headers():
+        return str.literal("incorrect ELF ABI, entry, load segments or stack permissions")
+    if !syscall(252, 60) && (probe.id() != 1 || !syscall(252, 231)):
+        return str.literal("missing target exit system call")
+    return 0
+
+pub func execute(code: Int) -> Int
+uses io:
+    if probe.can_run():
+        return probe.run(code, "")
+    return 0
+
+pub func check(source: Int, code: Int) -> Int
+uses io:
+    let issue = build(source, "")
+    if issue != 0:
+        return issue
+    return execute(code)

@@ -1,0 +1,167 @@
+// TOON v3.3 decoder for bounded native tests. The arena is private to one
+// synchronous decode; neither input pointers nor output span IDs escape.
+module commands.toon_decode
+
+import base.toon as toon
+import commands.toon_v33 as v33
+import lib.core.json.codec as codec
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+import base.output as bin
+import base.json_view as view
+import base.ordered_json as ordered
+
+pub struct Options:
+    pub strict: Bool
+    pub expand: Bool
+    pub indent: Int
+    pub depth: Int
+    pub keys: Int
+    pub items: Int
+    pub values: Int
+    pub input: Int
+    pub output: Int
+    pub line: Int
+    pub string_bytes: Int
+
+pub func defaults() -> Options:
+    return Options(strict: true, expand: false, indent: 2, depth: 256, keys: 100000,
+        items: 1000000,
+        values: 2000000,
+        input: 67108864,
+        output: 67108864,
+        line: 16777216,
+        string_bytes: 16777216)
+
+pub func fuzz_options() -> Options:
+    var opts = defaults()
+    opts.depth = 32
+    opts.keys = 1024
+    opts.items = 1024
+    return opts
+
+var settings: Options
+var line_id: [16385]Int
+var level: [16385]Int
+var lines: Int
+var cursor: Int
+var overflow: Bool
+
+func collect(src: wire.View) -> Bool:
+    lines = 0
+    var end = src.len
+    while end > 0 && wire.view_byte(src, end - 1) == 10:
+        end -= 1
+    var i = 0
+    while i < end:
+        if lines >= line_id.len:
+            overflow = true
+            return false
+        let start = i
+        while i < end && wire.view_byte(src, i) != 10:
+            i += 1
+        var stop = i
+        if stop > start && wire.view_byte(src, stop - 1) == 13:
+            stop -= 1
+        if stop - start > settings.line:
+            return invalid(LINE)
+        let raw = part(src, start, stop)
+        var spaces = 0
+        while wire.view_byte(raw, spaces) == 32:
+            spaces += 1
+        if wire.view_byte(raw, spaces) == 9:
+            return invalid(INDENT)
+        let content = trim(raw)
+        line_id[lines] = 0
+        if content.len != 0:
+            let d = spaces / settings.indent
+            if settings.strict && spaces % settings.indent != 0:
+                return invalid(INDENT)
+            if d > settings.depth:
+                return invalid(DEPTH)
+            level[lines] = d
+            line_id[lines] = copy_text(content)
+        lines += 1
+        i += 1
+    return true
+
+func nonblank(at: Int) -> Int:
+    var i = at
+    while i < lines && line_id[i] == 0:
+        i += 1
+    return i
+
+func marker(v: wire.View) -> Bool:
+    return wire.view_byte(v, 0) == 45 && (v.len == 1 || wire.view_byte(v, 1) == 32)
+
+func block(depth: Int) -> Int:
+    let v = text(line_id[cursor])
+    if marker(v):
+        return rows(depth, -1, false)
+    if header(v) == 1 && header_name == 0:
+        cursor += 1
+        return array_value(depth + 1)
+    return members(depth, node(123))
+
+func document() -> Int:
+    cursor = nonblank(0)
+    if cursor == lines:
+        return node(123)
+    if level[cursor] != 0:
+        return reject(INDENT)
+    if nonblank(cursor + 1) == lines:
+        let v = text(line_id[cursor])
+        if same(v, "[]"):
+            return node(91)
+        if header(v) != 1 && find_byte(v, 0, 58) < 0 && !marker(v):
+            return primitive(v)
+    let root = block(0)
+    if root == 0:
+        return 0
+    if nonblank(cursor) != lines:
+        return reject(MULTIPLE)
+    return root
+
+// Zero denotes a rejected document. A workspace or profile error is -1,
+// never a valid rejection. Output is compact JSON in source member order.
+pub func decode(src: wire.View, opts: Options, out: inout wire.Buffer) -> Int:
+    return bounded(src, opts, out, view.LIMIT)
+
+// A smoke list with the full examples inventory exceeds the small fuzz
+// envelope. Keep that envelope unchanged and bound each arena separately
+// for the report reader. Capacity errors are never semantic refusals.
+pub func decode_report(src: wire.View, out: inout wire.Buffer) -> Int:
+    return bounded(src, defaults(), out, 1048576)
+
+func bounded(src: wire.View, opts: Options, out: inout wire.Buffer, capacity: Int) -> Int:
+    reason = 0
+    if !wire.valid_view(src) || src.len > capacity || opts.indent < 1 ||
+       opts.depth < 1 || opts.depth > 256 || opts.items < 1 || opts.keys < 1 ||
+       opts.line < 1 || opts.string_bytes < 1 || opts.values < 1 ||
+       opts.input < 1 || opts.output < 1:
+        return -1
+    if src.len > opts.input:
+        return reject(INPUT)
+    if utf8.invalid_at(src.data, src.len) >= 0:
+        return reject(UTF8)
+    settings = opts
+    overflow = false
+    nodes = 0
+    spans = 0
+    values = 1
+    let mark = bin.pos()
+    if mark > 8388608:
+        return -1
+    var n = 0
+    if collect(src):
+        let root = document()
+        if root != 0 && !overflow:
+            n = write_node(root, out, 0, 0)
+    bin.rewind(mark)
+    if overflow:
+        return -1
+    if n == 0:
+        return reject(SCALAR)
+    if n > opts.output:
+        return reject(OUTPUT)
+    return n

@@ -5,22 +5,22 @@
 module web_probe
 
 import backend_tool as t
-import driver.document as doc
-import driver.paths as paths
-import driver.spelling as s
-import driver.structured as fields
-import driver.temporary as stage
+import base.document as doc
+import base.paths as paths
+import base.spelling as s
+import base.structured as fields
+import build.temporary as stage
 import lib.core.net.poll as poll
 import lib.core.process as proc
 import lib.core.wire as w
 import lib.sys.linux as linux
 import link.browser as browser
-import link.image as bin
-import link.json as json
-import runtime.children as children
-import runtime.files as files
-import runtime.host as host
-import runtime.stream as stream
+import base.output as bin
+import base.json_writer as json
+import base.children as children
+import base.files as files
+import base.host as host
+import base.stream as stream
 
 var input: Int
 var output: Int

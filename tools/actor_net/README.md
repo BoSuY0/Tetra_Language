@@ -38,10 +38,10 @@ programs, reconnection and delivery.
 
 ## Compiler modules
 
-- `driver.endpoint`, `flags`, `environment`, `output`, `paths`, `spelling`, `stamp`: addresses,
-  options, messages, text and the time in the report.
-- `link.image`, `link.json`, `link.tool`: the output buffer and the start of the program.
-- `runtime.files`, `host`, `process`, `control`, `clock`, `termination`: files and processes.
+- `build.endpoint`, `environment`, `stamp`: addresses, options and the time in the report.
+- `base.output`, `json_writer`, `printer`, `flags`, `paths`, `spelling`: output and text.
+- `base.files`, `host`, `process`, `control`, `clock`, `termination`: files and processes.
+- `link.tool`: the start of the program.
 
 It contains neither the parser and checker of the language nor the code generator.
 

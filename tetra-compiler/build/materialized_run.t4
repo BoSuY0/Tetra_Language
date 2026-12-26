@@ -1,0 +1,39 @@
+// Only validated, authorized host programs reach this module.
+module build.materialized_run
+
+import codegen.x64 as x64
+import build.cache_home as cache
+import build.materialized_store as store
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import base.host as host
+import base.process as process
+import base.stream as stream
+
+func message(line: borrow String) -> Int
+uses io:
+    return stream.write(2, wire.text_view(line))
+
+func compile() -> Int
+uses io:
+    let image = process.memory()
+    host.capture(process.copy(image))
+    if x64.generate() != 0:
+        return host.fail("Todex: native materialization failed")
+    return process.seal(image)
+
+pub func execute() -> Int
+uses io:
+    let dir = store.directory()
+    if dir < 0:
+        return host.launch(compile())
+    cache.lock(dir)
+    var image = store.lookup(dir)
+    if image >= 0:
+        message("Todex cache hit\n")
+    else:
+        image = compile()
+        store.publish(dir, image)
+        message("Todex cache miss\n")
+    linux.close(dir as i64)
+    return host.launch(image)

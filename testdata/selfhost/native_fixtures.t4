@@ -3,12 +3,12 @@
 module native_fixtures
 
 import backend_tool as t
-import driver.document as json
-import driver.paths as paths
-import driver.spelling as s
-import driver.structured as doc
+import base.document as json
+import base.paths as paths
+import base.spelling as s
+import base.structured as doc
 import lib.core.wire as wire
-import link.image as bin
+import base.output as bin
 
 const ROOT: String = "testdata/eco_capsules/matrix"
 

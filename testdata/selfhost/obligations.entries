@@ -6072,10 +6072,10 @@ p copy/inventory/Capsule.t4 @/examples/econet/shop_mesh/inventory/Capsule.t4
 : flip.t4
 + module flip
 +
-+ import driver.spelling as s
++ import base.spelling as s
 + import lib.core.wire as w
-+ import runtime.files as files
-+ import runtime.host as host
++ import base.files as files
++ import base.host as host
 +
 + func main() -> Int
 + uses io, alloc, mem:
@@ -6095,12 +6095,12 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o flip flip.t4
 : signer.t4
 + module signer
 +
-+ import driver.spelling as s
++ import base.spelling as s
 + import lib.core.wire as w
-+ import link.image as bin
-+ import runtime.digest as digest
-+ import runtime.files as files
-+ import runtime.host as host
++ import base.output as bin
++ import base.digest as digest
++ import base.files as files
++ import base.host as host
 +
 + func main() -> Int
 + uses io, alloc, mem, link:
@@ -6243,7 +6243,7 @@ $ tetra eco log --root copy/billing
 +
 + import lib.sys.linux as linux
 + import link.tool as tool
-+ import runtime.host as host
++ import base.host as host
 +
 + var limits: [2]u64
 +
@@ -9746,7 +9746,7 @@ $ ./lanes4
 +
 + import lib.sys.linux as linux
 + import link.tool as tool
-+ import runtime.host as host
++ import base.host as host
 +
 + var limits: [2]u64
 +
@@ -9932,7 +9932,7 @@ $ ./limited ./app
 +
 + import lib.sys.linux as linux
 + import link.tool as tool
-+ import runtime.host as host
++ import base.host as host
 +
 + var limits: [2]u64
 +
@@ -10454,11 +10454,11 @@ x app
 + // joined FILE: print the text with single spaces between the words.
 + module joined
 +
-+ import driver.spelling as s
++ import base.spelling as s
 + import lib.core.wire as w
-+ import link.image as bin
-+ import runtime.files as files
-+ import runtime.host as host
++ import base.output as bin
++ import base.files as files
++ import base.host as host
 +
 + func main() -> Int
 + uses io, alloc, mem:
@@ -10550,10 +10550,10 @@ $ ./joined @/docs/spec/runtime/actors.md
 + // Write a function with a name of 32768 bytes, or one with 4097 lines.
 + module long
 +
-+ import driver.spelling as s
-+ import link.image as bin
-+ import runtime.files as files
-+ import runtime.host as host
++ import base.spelling as s
++ import base.output as bin
++ import base.files as files
++ import base.host as host
 +
 + func name() -> Int
 + uses io:
@@ -12210,9 +12210,9 @@ $ tetra fmt --check tree
 = Run passes literal program arguments
 @ cli/internal/cmd/phase_tooling_test.go TestRunFlagsForwardLiteralProgramArguments
 : main.t4
-+ module main; import driver.spelling as s
-+ import link.image as bin
-+ import runtime.host as host
++ module main; import base.spelling as s
++ import base.output as bin
++ import base.host as host
 +
 + func main() -> Int
 + uses io:
@@ -17308,7 +17308,7 @@ $ tetra check s25.tetra
 : closed.t4
 + module closed
 + import lib.sys.linux as linux
-+ import runtime.host as host
++ import base.host as host
 + var argv: [17]u64
 + func main() -> Int
 + uses io, link:
@@ -18942,7 +18942,7 @@ $ tetra run --target wasm32-web big.t4
 +
 + import lib.sys.linux as linux
 + import link.tool as tool
-+ import runtime.host as host
++ import base.host as host
 +
 + var limits: [2]u64
 +
@@ -18988,7 +18988,7 @@ $ ./huge
 +
 + import lib.sys.linux as linux
 + import link.tool as tool
-+ import runtime.host as host
++ import base.host as host
 +
 + var limits: [2]u64
 +
@@ -19093,7 +19093,7 @@ $ tetra run --allocator=arena @/testdata/selfhost/heap_iteration.t4
 +
 + import lib.sys.linux as linux
 + import link.tool as tool
-+ import runtime.host as host
++ import base.host as host
 +
 + var limits: [2]u64
 +
@@ -19631,7 +19631,7 @@ $ tetra run -I @/ --actor-workers=2 @/testdata/selfhost/invalid_actor_capture.t4
 +
 + import lib.sys.linux as linux
 + import link.tool as tool
-+ import runtime.host as host
++ import base.host as host
 +
 + var limits: [2]u64
 +
@@ -19711,7 +19711,7 @@ $ ./limited ./rounds
 +
 + import lib.sys.linux as linux
 + import link.tool as tool
-+ import runtime.host as host
++ import base.host as host
 +
 + var limits: [2]u64
 +

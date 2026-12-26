@@ -2,11 +2,11 @@
 // of the general arena, so restoring an arena cannot bypass the final wipe.
 module codegen.confidential
 
-import ir.code as ir
+import check.code as ir
 import link.fixups as links
-import link.image as bin
-import link.objects as objects
-import sema.symbols as sym
+import base.output as bin
+import codegen.objects as objects
+import check.symbols as sym
 
 func guard(cc: Int, fail: Int) -> Int:
     bin.pair(0xf, cc)

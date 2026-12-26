@@ -2,10 +2,10 @@
 // the storage planner must agree on exactly which fields the update may change.
 module opt.row_updates
 
-import frontend.lexer as lex
-import ir.code as ir
-import opt.stack as stack
-import sema.symbols as sym
+import check.lexer as lex
+import check.code as ir
+import check.stack as stack
+import check.symbols as sym
 
 pub const FIELDS: Int = 32
 var writes: [32]Bool

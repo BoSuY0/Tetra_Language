@@ -2,14 +2,14 @@
 // arms of selections. Target bindings are deliberately absent at this layer.
 module link.render
 
-import frontend.lexer as lex
-import ir.device as d
-import ir.kernel as sig
-import ir.render as graph
-import link.image as bin
-import link.product as product
-import link.json as json
-import runtime.host as host
+import check.lexer as lex
+import check.device as d
+import check.kernel as sig
+import check.render as graph
+import base.output as bin
+import check.product as product
+import base.json_writer as json
+import base.host as host
 
 var order: [1024]Int
 var binary: Bool

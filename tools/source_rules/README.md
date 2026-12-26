@@ -28,7 +28,7 @@ Without `.git`, as in the private copy of a test, every file belongs to it.
 | `action NAME@REVISION` | An action that workflows may use, with its only revision. |
 
 The guarded texts are the calls that open or examine a file by its name. A compiler module uses
-`open`, `read`, `source`, `input` or `directory` of `runtime/files.t4` for an input, because these
+`open`, `read`, `source`, `input` or `directory` of `base/files.t4` for an input, because these
 record it for every cache. It uses `own`, `own_read`, `own_directory`, `open_mode` or `handle` for
 a file that no result depends on. A new direct call needs a row, and its reviewer sees it.
 

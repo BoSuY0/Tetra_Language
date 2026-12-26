@@ -5,12 +5,12 @@
 //   object_probe flip FILE OUT DIGEST AT        changes one bit in the first copy of a digest
 module object_probe
 
-import driver.paths as paths
-import driver.spelling as s
-import frontend.quoted as quoted
+import base.paths as paths
+import base.spelling as s
+import check.quoted as quoted
 import lib.core.wire as w
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 var raw: Int
 var at: Int

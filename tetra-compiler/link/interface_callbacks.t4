@@ -2,17 +2,17 @@
 // top-level enum payloads and enum payloads underneath a record field.
 module link.interface_callbacks
 
-import driver.spelling as str
-import frontend.closures as closures
-import frontend.lexer as lex
+import base.spelling as str
+import check.closures as closures
+import check.lexer as lex
 import lib.core.wire as wire
-import link.image as bin
+import base.output as bin
 import link.interface_closures as funcs
 import link.interface_rules as rules
 import link.interface_values as values
-import sema.signature as sig
-import sema.symbols as sym
-import sema.variants as cases
+import check.signature as sig
+import check.symbols as sym
+import check.variants as cases
 
 var exported: [65536]u8
 var keys: [256]Int

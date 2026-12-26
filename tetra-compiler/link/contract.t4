@@ -2,17 +2,17 @@
 // development CLI. The hash includes field visibility, argument bounds and effects.
 module link.contract
 
-import frontend.catalog as catalog
-import frontend.lexer as lex
-import frontend.manifest as manifest
-import frontend.services as links
+import check.catalog as catalog
+import check.lexer as lex
+import check.manifest as manifest
+import check.services as links
 import lib.core.crypto.sha256 as sha
 import lib.core.wire as wire
-import link.image as bin
-import runtime.host as host
-import sema.scopes as scopes
-import sema.signature as sig
-import sema.symbols as sym
+import base.output as bin
+import base.host as host
+import check.scopes as scopes
+import check.signature as sig
+import check.symbols as sym
 
 var methods: [1024]Int
 var records: [1024]Int

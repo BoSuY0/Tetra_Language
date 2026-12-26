@@ -1,0 +1,236 @@
+// Linux process boundary for compiler workers and supervised service images.
+module base.process
+
+import lib.sys.linux as linux
+import lib.core.process.admission as admission
+import base.clock as clock
+import base.host as host
+
+var result: [32]Int
+var usage: [36]Int
+var sockets: [2]Int
+var ticket: [192]u8
+var seats: Int
+var worker: Int
+var session: Int = -1
+
+// Normal commands have no inherited budget. A nested compiler must join
+// before parsing, including when invoked by a different process library.
+pub func enter() -> Int
+uses io:
+    unsafe:
+        let data = ticket.ptr as *mut u8
+        seats = admission.claim(data, data as *const u8, true)
+    if seats == admission.BUSY:
+        return host.fail("nested compiler busy; retry within the test deadline")
+    if seats < 0:
+        return host.fail("cannot join test compiler budget")
+    return seats
+
+pub func nested() -> Bool:
+    return seats > 0
+
+pub func file_limit(total: Int, requested: Int) -> Int
+uses io:
+    if total == 0:
+        return 0
+    var width = total
+    if requested < width:
+        width = requested
+    if nested():
+        if total > 1 && seats == 1:
+            return host.fail("nested test needs a worker; run the outer test with --jobs=1")
+        return 1
+    // One supervisor, up to two file workers, and space for a nested build.
+    // Inline runs leave the unused file slot free for case startup.
+    var files = width
+    if files > 2:
+        files = 2
+    unsafe:
+        session = admission.create(3 - files, ticket.ptr as *mut u8)
+        if session < 0:
+            return host.fail("cannot reserve test compiler budget")
+    return files
+
+pub func compiler_limit(requested: Int) -> Int:
+    if nested():
+        return 1
+    if requested > 3:
+        return 3
+    return requested
+
+pub func memory() -> Int
+uses io:
+    let name = "tetra-mesh\x00"
+    unsafe:
+        let fd = linux.memfd_create(name.ptr as *const u8, 3u32)
+        if fd < 0i64:
+            return host.fail("cannot allocate service descriptor")
+        return fd as Int
+
+pub func seal(fd: Int) -> Int
+uses io:
+    if linux.syscall3(72u64, fd as u64, 1033u64, 15u64) != 0i64:
+        return host.fail("cannot seal service descriptor")
+    return fd
+
+// The outer file workers were reserved before scheduling. Only nested
+// supervisors have to count a file fork against their remaining capacity.
+pub func fork_file() -> Int
+uses io:
+    if nested():
+        return fork()
+    return fork_child()
+
+// A compiler helper (for example, Capsule lock validation) competes for
+// the same space as an executable launched by another file's test.
+func transfer(release: Bool) -> Int
+uses io:
+    let deadline = clock.now() + 30000000000i64
+    unsafe:
+        while true:
+            let rc = admission.lease(session, ticket.ptr as *mut u8, release)
+            if rc == 0:
+                return 0
+            if release || rc != admission.BUSY:
+                return host.fail("invalid compiler helper lease")
+            let now = clock.now()
+            if now >= deadline:
+                return host.fail("compiler helper admission timed out")
+            clock.until(now + 2000000i64)
+    return 0
+
+pub func fork() -> Int
+uses io:
+    if seats == 1 || worker != 0:
+        return host.fail("nested compiler budget exhausted; reduce outer parallelism")
+    if session >= 0:
+        transfer(false)
+    let pid = fork_child()
+    if seats > 0 || session >= 0:
+        if pid == 0:
+            seats = 1
+            session = -1
+        else:
+            worker = pid
+    return pid
+
+// Test case executables are not compilers. They inherit the ticket but
+// not the parent's process lock, so any later build has to seek admission.
+pub func fork_program() -> Int
+uses io:
+    let pid = fork_child()
+    if pid == 0:
+        // Runtime helpers such as the Web test server are not compiler
+        // workers. A compiler exec will rediscover the inherited ticket.
+        session = -1
+        seats = 0
+        worker = 0
+    return pid
+
+func fork_child() -> Int
+uses io:
+    let parent = linux.syscall0(39u64)
+    let child = linux.syscall0(57u64)
+    if child < 0i64:
+        return host.fail("cannot start service worker")
+    if child == 0i64:
+        // PR_SET_PDEATHSIG, then close the fork/prctl race.
+        if linux.syscall5(157u64, 1u64, 9u64, 0u64, 0u64, 0u64) != 0i64:
+            return host.fail("cannot bind service lifetime")
+        if linux.syscall0(110u64) != parent:
+            linux.syscall1(231u64, 1u64)
+    return child as Int
+
+// WNOWAIT keeps the PID reserved until the caller has stopped the group.
+// PID zero waits for any child. A named PID is always a nonblocking probe.
+func observe(pid: Int) -> Int
+uses io:
+    var kind = 1u64
+    var flags = 0x1000005u64
+    if pid == 0:
+        kind = 0u64
+        flags = 0x1000004u64
+    unsafe:
+        let info = result.ptr as *mut i32
+        while true:
+            result[4] = 0
+            let rc = linux.syscall5(247u64, kind, pid as u64, info as u64, flags, 0u64)
+            if rc == -4i64:
+                continue
+            if rc != 0i64:
+                return host.fail("cannot observe child process")
+            return result[4]
+    return 0
+
+pub func ended(pid: Int) -> Bool
+uses io:
+    return pid > 0 && observe(pid) == pid
+
+pub func next_child() -> Int
+uses io:
+    return observe(0)
+
+// Read immediately after a successful wait4. Linux reports the largest
+// individual RSS in the reaped tree, not a sum of descendant allocations.
+pub func peak_kib() -> i64:
+    return usage[8] as u32 as i64 | usage[9] as i64 << 32
+
+pub func wait(pid: Int, block: Bool) -> Int
+uses io:
+    var flags = 1u64
+    if block:
+        flags = 0u64
+    unsafe:
+        let dst = result.ptr as *mut i32
+        while true:
+            let info = usage.ptr as *mut i32
+            let done = linux.syscall4(61u64, pid as u64, dst as u64, flags, info as u64)
+            if done == -4i64:
+                continue
+            if done == 0i64:
+                return -1
+            if done != pid as i64:
+                return host.fail("cannot reap service worker")
+            if worker == pid:
+                if session >= 0:
+                    transfer(true)
+                worker = 0
+            return result[0]
+    return -1
+
+pub func pipe() -> Int
+uses io:
+    unsafe:
+        let dst = sockets.ptr as *mut i32
+        if linux.syscall2(293u64, dst as u64, 524288u64) != 0i64:
+            return host.fail("cannot create process pipe")
+    return sockets[0]
+
+pub func pair(packet: Bool) -> Int
+uses io:
+    var kind = 0x80001u64
+    if packet:
+        kind = 0x80005u64
+    unsafe:
+        let dst = sockets.ptr as *mut i32
+        if linux.syscall4(53u64, 1u64, kind, 0u64, dst as u64) != 0i64:
+            return host.fail("cannot create service channel")
+    return sockets[0]
+
+pub func other() -> Int:
+    return sockets[1]
+
+// Reserve scratch descriptors above the fixed ABI slots before installing any of them.
+pub func copy(fd: Int) -> Int
+uses io:
+    let high = linux.syscall3(72u64, fd as u64, 1030u64, 16u64)
+    if high < 0i64:
+        return host.fail("cannot copy service descriptor")
+    return high as Int
+
+pub func redirect(fd: Int, dst: Int) -> Int
+uses io:
+    if linux.syscall3(292u64, fd as u64, dst as u64, 0u64) != dst as i64:
+        return host.fail("cannot connect service descriptor")
+    return dst

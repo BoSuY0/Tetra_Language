@@ -1,0 +1,420 @@
+// Compile one sealed image at a time in a fork of the checked module graph.
+// Children never reopen Capsule or service source files. No retried business calls.
+module build.supervisor
+
+import build.generation as generation
+import build.proc_group as procgroup
+import build.stamp as stamp
+import check.lexer as lex
+import check.services as links
+import lib.core.net.socket as net
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.identity as identity
+import base.output as bin
+import base.json_writer as json
+import link.mesh as mesh
+import link.transport as transport
+import base.clock as clock
+import base.control as control
+import base.files as files
+import base.host as host
+import base.process as process
+import check.symbols as sym
+
+var images: [128]Int
+var ports: [128]Int
+var pids: [128]Int
+var pipes: [128]Int
+var restarts: [128]Int
+var tags: [128]Int
+var nodes: [128]Int
+var times_low: [129]Int
+var times_high: [129]Int
+var details: [128]Int
+var outcomes: [128]Bool
+var failures: Int
+var events: Int
+var first: Int
+var last: Int
+var listener: Int
+var packet: [64]u8
+
+// The seed supports only 32-bit global words. Reserve slot 128 for the
+// monotonic retry deadline, separate from the wall time of the trace ring.
+func store_time(slot: Int, nanos: i64) -> Int:
+    times_low[slot] = nanos as Int
+    times_high[slot] = (nanos >> 32) as Int
+    return slot
+
+func time_at(slot: Int) -> i64:
+    return times_low[slot] as u32 as i64 | times_high[slot] as i64 << 32
+
+func record(node: Int, tag: Int) -> Int
+uses io:
+    let slot = events & 127
+    tags[slot] = tag
+    nodes[slot] = node
+    store_time(slot, clock.wall())
+    details[slot] = -1
+    if tag == 0:
+        details[slot] = pids[node]
+    if tag == -1:
+        details[slot] = restarts[node]
+    events += 1
+    return slot
+
+func outcome(tag: Int, started: i64, success: Bool) -> Int
+uses io:
+    let end = clock.now()
+    let slot = record(1, tag)
+    details[slot] = ((end - started) / 1000i64) as Int
+    outcomes[slot] = success
+    if success:
+        failures = 0
+    else:
+        failures += 1
+        if failures >= 3:
+            store_time(128, end + 2000000000i64)
+    return slot
+
+func service(node: Int) -> Int:
+    if node == 0:
+        return bin.raw("control")
+    return transport.token(links.module_token(node))
+
+func method(node: Int, tag: Int) -> Int:
+    var i: Int = 1
+    while i <= sym.count():
+        if sym.owner(i) == node && mesh.tag(i) == tag:
+            return i
+        i += 1
+    return 0
+
+func trace() -> Int
+uses io:
+    var i: Int = 0
+    if events > 128:
+        i = events - 128
+    bin.byte0(91)
+    let begin = i
+    while i < events:
+        if i > begin:
+            bin.byte0(44)
+        let at = bin.pos()
+        let slot = i & 127
+        let node = nodes[slot]
+        let tag = tags[slot]
+        stamp.emit(time_at(slot))
+        bin.byte0(32)
+        service(node)
+        if tag == 0:
+            bin.raw(" started pid=")
+            bin.number(details[slot])
+        else if tag == -1:
+            bin.raw(" restart=")
+            bin.number(details[slot])
+        else if tag == -2:
+            bin.raw(" request failed")
+        else:
+            let id = method(node, tag)
+            bin.byte0(46)
+            if id != 0:
+                transport.token(sym.token(id))
+            else:
+                bin.number(tag)
+            if details[slot] < 0:
+                bin.raw(" reply")
+            else:
+                bin.raw(" latency_us=")
+                bin.number(details[slot])
+                if outcomes[slot]:
+                    bin.raw(" success=true")
+                else:
+                    bin.raw(" success=false")
+        json.quote(at)
+        i += 1
+    return bin.raw("]\n")
+
+func status() -> Int
+uses io:
+    var buf = wire.allocate(16384)
+    defer:
+        wire.close(buf)
+    bin.byte0(91)
+    var index: Int = 1
+    while index <= last:
+        if index > 1:
+            bin.byte0(44)
+        var i = index
+        if host.cluster():
+            i = generation.ordered(index)
+        let start = clock.now()
+        let healthy = probe(i)
+        let elapsed = clock.now() - start
+        let mark = bin.pos()
+        bin.raw("/proc/")
+        bin.number(pids[i])
+        bin.raw("/status")
+        let n = files.own_read(-100, bin.tail(mark), buf)
+        bin.rewind(mark)
+        bin.raw("{\"Name\":\"")
+        service(i)
+        bin.raw("\",\"PID\":")
+        bin.number(pids[i])
+        bin.raw(",\"Restarts\":")
+        bin.number(restarts[i])
+        bin.raw(",\"LatencyUS\":")
+        bin.number((elapsed / 1000i64) as Int)
+        bin.raw(",\"RSSKiB\":")
+        bin.number(procgroup.kib(buf, n, "VmRSS:") as Int)
+        bin.raw(",\"PeakKiB\":")
+        bin.number(procgroup.kib(buf, n, "VmHWM:") as Int)
+        if healthy:
+            bin.raw(",\"Healthy\":true}")
+        else:
+            bin.raw(",\"Healthy\":false,\"LastError\":\"mesh health probe failed\"}")
+        index += 1
+    return bin.raw("]\n")
+
+func read(fd: Int, n: Int, timeout: Int) -> Bool
+uses io:
+    var i: Int = 0
+    while i < n:
+        if !control.poll(fd, timeout):
+            return false
+        unsafe:
+            let ptr0 = __method.offset(packet.ptr as *mut u8, i as isize)
+            let got = linux.read(fd as i64, ptr0, (n - i) as usize) as Int
+            if got <= 0:
+                return false
+            i += got
+    return true
+
+func word(i: Int) -> Int:
+    return packet[i] as Int << 24 |
+        packet[i + 1] as Int << 16 |
+        packet[i + 2] as Int << 8 |
+        packet[i + 3] as Int
+
+func put(i: Int, value: Int) -> Int:
+    packet[i] = (value >> 24) as u8
+    packet[i + 1] = (value >> 16) as u8
+    packet[i + 2] = (value >> 8) as u8
+    packet[i + 3] = value as u8
+    return value
+
+func exchange(node: Int, tag: Int, args: wire.View) -> Bool
+uses io:
+    put(0, 0x544d5301)
+    put(4, tag)
+    put(8, args.len / 4)
+    put(12, 0)
+    if host.cluster():
+        put(12, node)
+    var i: Int = 0
+    while i < 48:
+        packet[16 + i] = 0
+        if i < args.len:
+            packet[16 + i] = wire.view_byte(args, i) as u8
+        i += 1
+    unsafe:
+        let data = wire.View(data: packet.ptr as *const u8, len: 64)
+        if !control.send(pipes[first], data) || !read(pipes[first], 64, 3500):
+            return false
+    return word(0) == 0x544d5301 && word(4) == tag && word(8) == args.len / 4
+
+func probe(node: Int) -> Bool
+uses io:
+    return exchange(node, 0, wire.text_view("")) && word(12) == 1 && word(16) == 0
+
+func spawn(node: Int) -> Int
+uses io:
+    let parent = process.pair(false)
+    let child = process.other()
+    let pid = process.fork()
+    if pid == 0:
+        let image = process.copy(images[node])
+        let channel = process.copy(child)
+        if host.cluster():
+            identity.install(node)
+        process.redirect(channel, 0)
+        process.redirect(channel, 1)
+        return host.launch(image)
+    linux.close(child as i64)
+    pids[node] = pid
+    pipes[node] = parent
+    if node == first:
+        var i: Int = 1
+        while i <= last:
+            if !probe(i):
+                return host.fail("mesh health probe failed")
+            i += 1
+    else if !read(parent, 4, 3000) || word(0) != 0:
+        return host.fail("service failed to become ready")
+    record(node, 0)
+    return pid
+
+func drain(node: Int) -> Int
+uses io:
+    var count: Int = 0
+    while count < 128 && read(pipes[node], 4, 0):
+        let tag = word(0)
+        if tag > 0:
+            record(node, tag)
+        count += 1
+    return count
+
+func recover(node: Int) -> Int
+uses io:
+    linux.close(pipes[node] as i64)
+    restarts[node] = restarts[node] + 1
+    record(node, -1)
+    return spawn(node)
+
+func maintain() -> Int
+uses io:
+    var i = last
+    while i >= first:
+        if i != first:
+            drain(i)
+        if process.wait(pids[i], false) >= 0:
+            recover(i)
+        i -= 1
+    return 0
+
+func matching(key: wire.View, args: Int) -> Int:
+    var id: Int = 1
+    while id <= sym.count():
+        if sym.owner(id) == 1 && mesh.tag(id) > 0:
+            let t = sym.token(id)
+            let start = lex.begin(t)
+            if lex.end(t) - start == key.len:
+                var i: Int = 0
+                while i < key.len && host.byte_at(start + i) == wire.view_byte(key, i):
+                    i += 1
+                if i == key.len:
+                    var count: Int = 0
+                    var j: Int = 0
+                    while j < sym.size(id):
+                        let ty = sym.argtype(id, j)
+                        if ty == 1:
+                            count += 1
+                        else:
+                            count += sym.size(ty - 32)
+                        j += 1
+                    if count == args:
+                        return mesh.tag(id)
+                    return 0
+        id += 1
+    return 0
+
+func reject(message: borrow String) -> Int:
+    bin.put(0, 1)
+    bin.raw(message)
+    return bin.byte0(10)
+
+func request() -> Int
+uses io:
+    let args = control.payload()
+    let tag = matching(control.method(), args.len / 4)
+    if tag == 0:
+        return reject("unknown method or wrong argument count")
+    let started = clock.now()
+    if started < time_at(128):
+        return reject("service unavailable: circuit open")
+    if !exchange(1, tag, args):
+        // Drop a potentially desynchronized channel. Never retry an ambiguous result.
+        outcome(tag, started, false)
+        record(1, -2)
+        linux.syscall2(62u64, pids[first] as u64, 9u64)
+        process.wait(pids[first], true)
+        recover(first)
+        return reject("service call failed")
+    if word(12) != 1:
+        outcome(tag, started, false)
+        return reject("request rejected")
+    if !host.cluster():
+        record(1, tag)
+    outcome(tag, started, true)
+    bin.number(word(16))
+    return bin.byte0(10)
+
+func respond(fd: Int) -> Int
+uses io:
+    bin.rewind(0)
+    bin.byte0(0)
+    if control.operation() == 1:
+        status()
+    else if control.operation() == 2:
+        trace()
+    else:
+        request()
+    if bin.pos() > 65536:
+        bin.rewind(1)
+        reject("response exceeds control limit")
+    control.send(fd, bin.view())
+    bin.rewind(0)
+    return 0
+
+func run() -> Int
+uses io:
+    if host.cluster():
+        identity.issue(last)
+    var i = last
+    while i >= first:
+        if host.cluster() && i > 0:
+            linux.close(ports[i] as i64)
+        spawn(i)
+        i -= 1
+    generation.ready()
+    bin.rewind(0)
+    if host.cluster():
+        bin.raw("ready cluster ")
+    else:
+        bin.raw("ready local ")
+    service(1)
+    bin.byte0(10)
+    bin.send(1)
+    bin.rewind(0)
+    while true:
+        maintain()
+        if control.poll(listener, 100):
+            if !control.read_request(listener):
+                return -1
+            maintain()
+            respond(listener)
+    return -1
+
+pub func start(units: Int) -> Int
+uses io:
+    generation.approve(units)
+    listener = generation.pipe()
+    first = 1
+    last = 1
+    if host.cluster():
+        if units > 125:
+            return host.fail("cluster limit: 125 services")
+        first = 0
+        last = units
+        var i: Int = 1
+        while i <= units:
+            let bound = net.tcp_listen(net.loopback4(0), 8, 0)
+            let port = net.local_port(bound)
+            if port <= 0:
+                return host.fail("cannot reserve service port")
+            ports[i] = net.listener_descriptor(bound)
+            mesh.bind_port(i, port)
+            i += 1
+    var node = last
+    while node >= first:
+        let fd = process.memory()
+        let pid = process.fork()
+        if pid == 0:
+            host.image(fd)
+            return node
+        if process.wait(pid, true) != 0:
+            return host.fail("native service compilation failed")
+        images[node] = process.seal(fd)
+        node -= 1
+    return run()

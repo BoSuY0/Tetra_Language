@@ -3,13 +3,13 @@
 module native_sources
 
 import backend_tool as t
-import driver.content as content
-import driver.paths as paths
-import driver.sources as sources
-import driver.spelling as s
+import base.content as content
+import base.paths as paths
+import build.sources as sources
+import base.spelling as s
 import lib.core.wire as w
-import runtime.files as files
-import runtime.stream as stream
+import base.files as files
+import base.stream as stream
 
 func need(body: Int, text: borrow String) -> Int
 uses io:

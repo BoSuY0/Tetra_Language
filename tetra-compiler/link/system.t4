@@ -3,12 +3,12 @@
 module link.system
 
 import lib.core.wire as wire
-import ir.assembly_data as data
+import check.assembly_data as data
 import link.global_assembly as global_assembly
-import link.image as bin
+import base.output as bin
 import link.reloc as rel
 import link.tool as tool
-import runtime.host as host
+import base.host as host
 
 func libraries() -> Int
 uses io:

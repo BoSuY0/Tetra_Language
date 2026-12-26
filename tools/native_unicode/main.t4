@@ -1,18 +1,18 @@
 // Offline Unicode 17 generator. Parse the verified bytes, never the installed tables.
 module main
 
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as str
+import base.lines as lines
+import base.paths as paths
+import base.spelling as str
 import lib.core.string.utf8 as utf8
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.digest as digest
-import runtime.files as files
-import runtime.host as host
-import runtime.inflate as inflate
-import runtime.stream as stream
+import base.output as bin
+import base.digest as digest
+import base.files as files
+import base.host as host
+import base.inflate as inflate
+import base.stream as stream
 
 const USAGE: String = "unicode [--data DIR] [generate NEW_DIR | verify DIR | --emit NAME]"
 const SURFACE: String = "packages/tetra-surface/lib/core/surface/text.parts/grapheme_data.tetra"

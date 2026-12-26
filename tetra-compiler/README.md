@@ -45,7 +45,7 @@ a trusted executable: ELF checks do not authenticate its origin.
 
 The installed compiler verifies bundled assets on access. A plain `build tetra-compiler`
 creates a compiler for use with the source tree. A standalone build needs the bundle.
-`runtime/pins.t4` lists the embedded files with their digests. After a change in one of them run
+`base/pins.t4` lists the embedded files with their digests. After a change in one of them run
 `bash scripts/dev/reseed.sh`. The [asset tool](../tools/native_assets/README.md) explains the rows.
 The compiler looks for these files below the `-I` roots, then in itself, then in the checkout that
 holds it.

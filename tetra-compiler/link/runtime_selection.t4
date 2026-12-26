@@ -3,11 +3,11 @@
 // removes unreachable branches; the number of runtime loop iterations is immaterial.
 module link.runtime_selection
 
-import frontend.catalog as catalog
-import frontend.lexer as lex
-import ir.code as ir
-import runtime.host as host
-import sema.symbols as sym
+import check.catalog as catalog
+import check.lexer as lex
+import check.code as ir
+import base.host as host
+import check.symbols as sym
 
 pub func validate() -> Int
 uses io:

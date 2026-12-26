@@ -3,14 +3,14 @@
 module codegen.column_lanes
 
 import codegen.addressing as addressing
-import ir.code as ir
-import link.image as bin
+import check.code as ir
+import base.output as bin
 import opt.columns as columns
-import opt.layout as layout
+import check.layout as layout
 import opt.linear as linear
 import opt.row_updates as updates
-import runtime.host as host
-import sema.symbols as sym
+import base.host as host
+import check.symbols as sym
 
 var constants: [8]Int
 var first: Int

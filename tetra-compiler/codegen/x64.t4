@@ -1,8 +1,8 @@
 module codegen.x64
 
-import frontend.attributes as attrs
-import frontend.actor as actors
-import frontend.lexer as lex
+import check.attributes as attrs
+import check.actor as actors
+import check.lexer as lex
 import codegen.x86_test as compare
 import codegen.x86_atomic as atomic
 import codegen.x64_fast as fast
@@ -10,7 +10,7 @@ import codegen.scan as scan
 import codegen.storage as storage
 import codegen.heap as heap
 import codegen.sha256 as compression
-import ir.allocator as plan
+import check.allocator as plan
 import codegen.abi as abi
 import codegen.fault_abi as fault
 import codegen.actor_calls as scheduler
@@ -36,9 +36,9 @@ import codegen.foreign as foreign
 import codegen.sysv as sysv
 import codegen.rows as rows
 import codegen.win64 as win
-import ir.code as ir
-import ir.scalar_trap as scalar
-import ir.assembly_data as assembly_data
+import check.code as ir
+import check.scalar_trap as scalar
+import check.assembly_data as assembly_data
 import lib.core.wire as wire
 import link.elf as elf
 import link.linux32 as elf32
@@ -48,25 +48,25 @@ import codegen.linked_heap as bridge
 import codegen.float as floating
 import codegen.collections as collections
 import link.fixups as links
-import link.actor_provider as provider
+import codegen.actor_provider as provider
 import link.dwarf as dwarf
 import link.dynamic as dynamic
-import link.image as bin
-import link.objects as objects
-import link.tobj as tobj
+import base.output as bin
+import codegen.objects as objects
+import codegen.tobj as tobj
 import link.kernel as kernel
 import link.pe as pe
-import link.product as product
+import check.product as product
 import link.macho as macho
 import link.reloc as rel
-import opt.layout as layout
+import check.layout as layout
 import opt.lifetime as lifetime
 import opt.linear as linear
-import opt.stack as stack
+import check.stack as stack
 import opt.state_paths as paths
-import runtime.host as host
-import sema.symbols as sym
-import sema.sensitive as sensitive
+import base.host as host
+import check.symbols as sym
+import check.sensitive as sensitive
 
 var bounds: Int
 var scalar_fail: Int

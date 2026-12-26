@@ -1,0 +1,549 @@
+// Check the effective permissions of the project or package defining each function.
+module check.manifest
+
+import check.lexer as lex
+import check.services as links
+import base.host as host
+import base.limits.{ MODULES }
+import base.targets as targets
+import check.scopes as scopes
+
+var active: Int
+var grants: Int
+var foreign_deny: Int
+var permissions: [MODULES]Int
+var deny: [MODULES]Int
+var standard: [MODULES]Int
+var origins: [MODULES]Int
+var packages: [128]Int
+var versions: [128]Int
+var paths: [128]Int
+var dependencies: Int
+var principal: Int
+var explicit_policy: Bool
+var platforms: [16]Int
+var platform_count: Int
+var project_graph: Bool
+var local_buffers: [MODULES]Bool
+var local_grants: [MODULES]Int
+var metadata: [1024]Int
+
+func key_part() -> Int
+uses io:
+    let t = lex.ident()
+    var at = lex.begin(t)
+    while at < lex.end(t):
+        let c = host.byte_at(at)
+        if c < 97 || c > 122:
+            if at == lex.begin(t) || c != 95 && (c < 48 || c > 57):
+                return lex.syntax(t, "invalid capsule metadata key")
+        at += 1
+    return t
+
+func same_key(a: Int, b: Int) -> Bool:
+    var i: Int = 0
+    while lex.same(a + i, b + i):
+        if lex.eq(a + i, ":"):
+            return true
+        i += 1
+    return false
+
+// Inline metadata can satisfy an attenuation check inside this module.
+// It cannot expand the authority granted by the package or root project.
+pub func capsule(unit: Int, indent: Int) -> Int
+uses io:
+    let name = lex.ident()
+    lex.need(":")
+    let level = lex.col(lex.at())
+    var count: Int = 0
+    while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > indent:
+        let key = key_part()
+        if lex.col(key) != level || lex.line(key) == lex.line(key - 1):
+            return lex.syntax(key, "expected indented capsule metadata")
+        while lex.accept("."):
+            key_part()
+        lex.need(":")
+        var i: Int = 0
+        while i < count:
+            if same_key(metadata[i], key):
+                return lex.error(key, "duplicate capsule metadata key")
+            i += 1
+        if count >= 1024:
+            return lex.error(key, "too many capsule metadata entries")
+        metadata[count] = key
+        count += 1
+        let value = lex.take()
+        let literal = lex.kind(value) >= 2 && lex.kind(value) <= 4
+        if !literal && !lex.eq(value, "true") && !lex.eq(value, "false"):
+            return lex.syntax(value, "capsule metadata value must be a literal")
+        if lex.kind(lex.at()) != 0 && lex.line(lex.at()) == lex.line(value):
+            return lex.syntax(value, "expected one capsule metadata literal")
+        if value == key + 4 && lex.eq(key, "permissions") && lex.eq(value, "true"):
+            if lex.eq(key + 2, "mem"):
+                local_grants[unit] = local_grants[unit] | 8
+            else if lex.eq(key + 2, "io"):
+                local_grants[unit] = local_grants[unit] | 1
+    if count == 0:
+        return lex.syntax(name, "empty capsule declaration")
+    return count
+
+pub func attenuated(t: Int, unit: Int, missing: Int, bit: Int) -> Int
+uses io:
+    if missing & bit != 0 && local_grants[unit] & bit == 0:
+        if bit == 8:
+            return lex.effects(t, "requires capsule permission 'capsule.mem' for attenuated mem")
+        return lex.effects(t, "requires capsule permission 'capsule.io' for attenuated io")
+    return bit
+
+pub func count_targets() -> Int:
+    return platform_count
+
+pub func platform_at(index: Int) -> Int:
+    return platforms[index]
+
+pub func generated(id: Int) -> Int:
+    standard[id] = 1
+    return id
+
+pub func register(id: Int) -> Int:
+    origins[id] = host.package_id()
+    if id > 1 && !links.member(id) && host.library_source():
+        standard[id] = 1
+    return activate(id)
+
+pub func activate(id: Int) -> Int:
+    principal = packages[origins[id]]
+    if active == 0 || standard[id] != 0:
+        grants = 0
+        foreign_deny = 0
+        return scopes.activate(0)
+    var policy: Int = 1
+    if links.member(id):
+        policy = id
+    else if project_graph && origins[id] != 0:
+        policy = 128 + origins[id]
+    grants = permissions[policy]
+    foreign_deny = deny[policy]
+    if policy != 1 && principal == 0 && !scopes.covers(1, scopes.FOREIGN, links.capsule_id(policy)):
+        foreign_deny = 1
+    return scopes.activate(policy)
+
+pub func allowance(id: Int) -> Int:
+    return permissions[id]
+
+pub func test_effects() -> Int:
+    if active != 0:
+        // The generated test function may use the same process-local
+        // storage as ordinary functions. Do not add capability effects.
+        if local_buffers[1]:
+            return permissions[1] | 2 | 4 | 8
+        return permissions[1]
+    // Match the driver test harness without granting budget or task effects.
+    return 1 | 2 | 4 | 8 | 32 | 64 | 128 | 512 | 1024
+
+pub func denied(id: Int) -> Bool:
+    return deny[id] != 0
+
+pub func effect(t: Int) -> Int
+uses io:
+    if lex.eq(t, "io") || lex.eq(t, "\"io\""):
+        return 1
+    if lex.eq(t, "alloc") || lex.eq(t, "\"alloc\""):
+        return 2
+    if lex.eq(t, "islands") || lex.eq(t, "\"islands\""):
+        return 4
+    if lex.eq(t, "mem") || lex.eq(t, "\"mem\""):
+        return 8
+    if lex.eq(t, "budget"):
+        return 16
+    if lex.eq(t, "actors") || lex.eq(t, "\"actors\""):
+        return 32
+    if lex.eq(t, "runtime") || lex.eq(t, "\"runtime\""):
+        return 64
+    if lex.eq(t, "link") || lex.eq(t, "\"link\""):
+        return 128
+    if lex.eq(t, "tasks") || lex.eq(t, "\"tasks\""):
+        return 256
+    if lex.eq(t, "capability") || lex.eq(t, "\"capability\""):
+        return 512
+    if lex.eq(t, "mmio") || lex.eq(t, "\"mmio\""):
+        return 1024
+    if lex.eq(t, "surface") || lex.eq(t, "\"surface\""):
+        return 2048
+    if lex.eq(t, "privacy") || lex.eq(t, "\"privacy\""):
+        return 4096
+    if lex.eq(t, "control") || lex.eq(t, "\"control\""):
+        return 8192
+    return lex.effects(t, "unsupported capability")
+
+// Process-local storage in a project still requires uses alloc/mem. It
+// does not confer raw access, an attenuated capability or a package grant.
+func declared(t: Int, bit: Int) -> Int
+uses io:
+    if local_buffers[scopes.policy()]:
+        if bit == 2 && lex.eq(t, "alloc") || bit == 8 && lex.eq(t, "mem") ||
+           bit == 4 && lex.eq(t, "islands"):
+            return bit
+        // A linked provider can declare its ABI without acquiring the
+        // Surface builtins. Check the operation itself in surface_call.
+        if bit == 2048 && grants & 128 != 0 && foreign_deny == 0:
+            return bit
+    if !explicit_policy && scopes.policy() == 1 && principal == 0 && !host.mesh():
+        if bit == 2 || bit == 8:
+            return bit
+        // A legacy host with link authority can query its C ABI version.
+        // Check every other Surface operation at the call as well.
+        if bit == 2048 && grants & 128 != 0 && foreign_deny == 0:
+            return bit
+    return require(t, bit)
+
+pub func effect_set(t: Int) -> Int
+uses io:
+    if lex.eq(t, "cap") || lex.eq(t, "capsule"):
+        lex.need(".")
+        var permission: Int = 1
+        if !lex.accept("io"):
+            lex.need("mem")
+            permission = 8
+        if lex.eq(t, "capsule"):
+            return permission << 14
+        return declared(t, permission)
+    if !lex.eq(t, "effects"):
+        return declared(t, effect(t))
+    lex.need(".")
+    var mask: Int = 0
+    if lex.accept("cap"):
+        lex.need(".")
+        if lex.accept("io"):
+            mask = 512 | 1 | 1024
+        else:
+            lex.need("mem")
+            mask = 512 | 8
+    else if lex.accept("memory"):
+        mask = 2 | 4 | 8
+    else if lex.accept("policy"):
+        mask = 4096 | 16
+    else if lex.accept("runtime"):
+        mask = 32 | 64 | 128 | 8192
+    else if lex.accept("concurrent"):
+        mask = 32 | 256
+    else:
+        lex.need("all")
+        mask = 16383
+    var bit: Int = 1
+    while bit <= mask:
+        if mask & bit != 0:
+            declared(t, bit)
+        bit = bit << 1
+    return mask
+
+pub func require(t: Int, bit: Int) -> Int
+uses io:
+    if grants & 2048 != 0 && (bit == 2 || bit == 8):
+        return bit
+    if bit == 512 && grants & 1 != 0:
+        return bit
+    if scopes.policy() != 0 && bit != 16 && grants & bit != bit:
+        return lex.effects(t, "missing Capsule.t4 permission")
+    return bit
+
+pub func foreign(t: Int) -> Int
+uses io:
+    if foreign_deny != 0:
+        if principal != 0 && !scopes.covers(1, scopes.FOREIGN, principal):
+            return lex.effects(t, "package extern requires a root ffi.allow grant")
+        return lex.effects(t, "foreign access denied by Capsule.t4")
+    return t
+
+pub func external(t: Int) -> Int
+uses io:
+    let id = scopes.policy()
+    if id == 1 && principal == 0 && foreign_deny == 0 && grants & 128 != 0:
+        return t
+    var subject = principal
+    if subject == 0:
+        subject = links.capsule_id(id)
+    if id != 0 && (foreign_deny != 0 || !scopes.covers(1, scopes.FOREIGN, subject)):
+        return lex.error(t, "extern requires a root ffi.allow grant")
+    return t
+
+func text() -> Int
+uses io:
+    let t = lex.take()
+    if lex.kind(t) != 3 || lex.end(t) - lex.begin(t) <= 2:
+        return lex.syntax(t, "expected a nonempty string")
+    return t
+
+func grant(t: Int) -> Int
+uses io:
+    let bit = effect(t)
+    if grants & bit != 0:
+        return lex.effects(t, "duplicate permission")
+    grants = grants | bit
+    return grants
+
+func permission(id: Int) -> Int
+uses io:
+    let t = lex.ident()
+    if !lex.accept("."):
+        return grant(t)
+    let action = lex.ident()
+    var kind: Int = 0
+    if lex.eq(t, "ffi"):
+        if lex.eq(action, "deny"):
+            if foreign_deny != 0:
+                return lex.error(t, "duplicate ffi.deny")
+            foreign_deny = 1
+            return 0
+        if lex.eq(action, "allow"):
+            kind = scopes.FOREIGN
+    else if lex.eq(t, "fs"):
+        if lex.eq(action, "read"):
+            kind = scopes.FS_READ
+        if lex.eq(action, "write"):
+            kind = scopes.FS_WRITE
+    else if lex.eq(t, "env"):
+        if lex.eq(action, "read"):
+            kind = scopes.ENV_READ
+        if lex.eq(action, "write"):
+            kind = scopes.ENV_WRITE
+    else if lex.eq(t, "net") && lex.eq(action, "connect"):
+        kind = scopes.CONNECT
+    if kind == 0:
+        return lex.effects(action, "unknown Capsule permission")
+    var target: Int = 0
+    if lex.accept("("):
+        target = text()
+        lex.need(")")
+    return scopes.grant(id, kind, target, t)
+
+func dependency(name: Int) -> Int:
+    var i: Int = 1
+    while i <= dependencies:
+        if lex.same(packages[i], name):
+            return i
+        i += 1
+    return 0
+
+pub func platform(id: Int) -> Int:
+    var j: Int = 0
+    while j < platform_count && platforms[j] != id:
+        j += 1
+    if j == platform_count:
+        platforms[j] = id
+        platform_count += 1
+    return id
+
+// Permissions have already been normalized and checked against each edge
+// of the dependency graph. Keep the root and each package in separate scopes.
+pub func project(index: Int, offset: Int, strict: Bool, restricted: Bool) -> Int
+uses io:
+    project_graph = true
+    active = 1
+    grants = 0
+    foreign_deny = 0
+    lex.seek(lex.scan(offset))
+    let name = text()
+    let revision = text()
+    var id: Int = 1
+    if index == 0:
+        links.identity(1, name)
+        links.version(1, revision)
+        explicit_policy = strict
+    else:
+        if index > 127:
+            return host.fail("too many package dependencies")
+        id = 128 + index
+        packages[index] = name
+    while lex.kind(lex.at()) != 0:
+        permission(id)
+    if restricted:
+        foreign_deny = 1
+    // A list of FFI delegates controls foreign calls only. Keep explicit
+    // effect restrictions and service policy separate from these scopes.
+    var delegate = scopes.first(id)
+    let delegation = delegate != 0
+    while delegate != 0 && scopes.operation(delegate) == scopes.FOREIGN:
+        delegate = scopes.after(delegate)
+    local_buffers[id] = !host.mesh() && !restricted && foreign_deny == 0 &&
+        (!strict || delegation && delegate == 0)
+    if index != 0:
+        var k = scopes.first(id)
+        while k != 0:
+            if scopes.operation(k) == scopes.FOREIGN:
+                return lex.effects(name, "only a root may delegate ffi")
+            k = scopes.after(k)
+        if !scopes.covers(1, scopes.FOREIGN, name):
+            foreign_deny = 1
+        else if permissions[1] & 2048 != 0:
+            grants = grants | 2048
+    else if host.tsir():
+        portable(name)
+    permissions[id] = grants
+    deny[id] = foreign_deny
+    return id
+
+// A package's default target does not override the application's target.
+func project_target() -> Int
+uses io:
+    let target = text()
+    let name = host.view(lex.begin(target) + 1, lex.end(target) - lex.begin(target) - 2)
+    let id = targets.parse(name)
+    if id == 0:
+        return lex.error(target, "unsupported project target")
+    return id
+
+// The root supplies every package path. A child may reference another root pin,
+// but cannot introduce a search path or grant itself foreign access.
+func verify_package(index: Int) -> Int
+uses io:
+    let path = paths[index]
+    let offset = host.dependency(lex.begin(path) + 1, lex.end(path) - 1)
+    lex.seek(lex.scan(offset))
+    lex.need("manifest")
+    lex.need("\"tetra.capsule.v1\"")
+    lex.need("capsule")
+    lex.ident()
+    lex.need(":")
+    var identity = false
+    var version = false
+    while lex.kind(lex.at()) != 0:
+        let t = lex.ident()
+        if lex.eq(t, "id"):
+            if identity || !lex.same(packages[index], text()):
+                return lex.error(t, "dependency identity mismatch")
+            identity = true
+        else if lex.eq(t, "version"):
+            if version || !lex.same(versions[index], text()):
+                return lex.error(t, "dependency version mismatch")
+            version = true
+        else if lex.eq(t, "dependency"):
+            let child = dependency(text())
+            if child == 0 || child == index || !lex.same(versions[child], text()):
+                return lex.error(t, "dependency requires a matching root pin")
+            text()
+        else if lex.eq(t, "permission"):
+            require(t, effect(text()))
+        else if lex.eq(t, "entry"):
+            text()
+        else if lex.eq(t, "source"):
+            lex.need("\".\"")
+        else if lex.eq(t, "target"):
+            project_target()
+        else:
+            return lex.error(t, "unsupported dependency field")
+    if !identity || !version:
+        return lex.error(path, "missing dependency identity or version")
+    return index
+
+func portable(entry: Int) -> Int
+uses io:
+    let provider = grants & 2048 != 0
+    if grants & ~(2048 | 128 | 1) != 0 || !provider && grants & 128 != 0:
+        return lex.effects(entry, "Todex: unsupported Capsule permission")
+    var i = scopes.first(1)
+    while i != 0:
+        let name = scopes.target(i)
+        if scopes.operation(i) == scopes.FOREIGN:
+            let ui = lex.eq(name, "\"tetra://packages/tetra-ui\"")
+            let engine = lex.eq(name, "\"tetra://packages/tetra-surface\"")
+            if !provider || !ui && !engine:
+                return lex.error(name, "Todex: invalid provider delegation")
+        else if !host.writing():
+            return lex.error(name, "Todex: unsupported host operation")
+        i = scopes.after(i)
+    if provider && grants & 128 != 0:
+        host.units(24 | (grants & 1))
+    return entry
+
+pub func load(offset: Int, id: Int) -> Int
+uses io:
+    grants = 0
+    foreign_deny = 0
+    let start = lex.scan(offset)
+    if id == 1 && host.discovering():
+        var key = start
+        while lex.kind(key) != 0 && !lex.eq(key, "entry"):
+            key += 1
+        if lex.kind(key) == 0 || lex.kind(key + 1) != 3:
+            return host.fail("invalid adjacent Capsule.t4 entry")
+        if !host.matches_entry(lex.begin(key + 1) + 1, lex.end(key + 1) - 1):
+            return -1
+    lex.seek(start)
+    if lex.accept("manifest"):
+        lex.need("\"tetra.capsule.v1\"")
+    lex.need("capsule")
+    lex.ident()
+    lex.need(":")
+    active = 1
+    var entry: Int = 0
+    while lex.kind(lex.at()) != 0:
+        let t = lex.at()
+        if lex.accept("id"):
+            links.identity(id, text())
+        else if lex.accept("version"):
+            links.version(id, text())
+        else if lex.accept("source"):
+            text()
+        else if lex.accept("target"):
+            let target0 = project_target()
+            if id == 1:
+                platform(target0)
+        else if lex.accept("permission"):
+            grant(text())
+        else if lex.accept("dependency"):
+            let name = text()
+            if id != 1 || host.mesh() || dependencies == 127 || dependency(name) != 0:
+                return lex.error(name, "invalid or duplicate root dependency")
+            dependencies += 1
+            packages[dependencies] = name
+            versions[dependencies] = text()
+            paths[dependencies] = text()
+        else if lex.accept("entry"):
+            if entry != 0:
+                return lex.error(t, "duplicate capsule entry")
+            entry = text()
+        else if lex.accept("chip"):
+            lex.need(":")
+            while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > lex.col(t):
+                let name = lex.ident()
+                let value = text()
+                let part = host.view(lex.begin(name), lex.end(name) - lex.begin(name))
+                let first = lex.begin(value) + 1
+                let setting = host.view(first, lex.end(value) - first - 1)
+                if id == 1 && !host.chip_setting(part, setting):
+                    return lex.error(name, "a chip has flash, ram and interrupts")
+        else if lex.accept("services"):
+            explicit_policy = true
+            lex.need(":")
+            while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > lex.col(t):
+                links.link(id)
+        else if lex.accept("allow"):
+            explicit_policy = true
+            lex.need(":")
+            while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > lex.col(t):
+                permission(id)
+        else:
+            return lex.error(t, "unsupported Capsule.t4 field")
+    if entry == 0:
+        return host.fail("missing Capsule.t4 entry")
+    var i = scopes.first(id)
+    while i != 0:
+        let kind = scopes.operation(i)
+        if kind == scopes.FOREIGN && (foreign_deny != 0 || id != 1):
+            return lex.error(scopes.target(i), "only a root without ffi.deny may delegate ffi")
+        if id != 1 && !scopes.covers(1, kind, scopes.target(i)):
+            return lex.effects(entry, "service scope exceeds root authority")
+        i = scopes.after(i)
+    permissions[id] = grants
+    deny[id] = foreign_deny
+    if id != 1:
+        return links.entry(id, entry)
+    if host.tsir() || host.writing():
+        portable(entry)
+    scopes.activate(1)
+    var index: Int = 1
+    while index <= dependencies:
+        verify_package(index)
+        index += 1
+    return host.entry(lex.begin(entry) + 1, lex.end(entry) - 1)

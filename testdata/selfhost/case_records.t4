@@ -3,11 +3,11 @@
 module case_records
 
 import backend_tool as t
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as s
+import base.lines as lines
+import base.paths as paths
+import base.spelling as s
 import lib.core.wire as w
-import link.image as bin
+import base.output as bin
 
 var input: Int
 var cursor: Int

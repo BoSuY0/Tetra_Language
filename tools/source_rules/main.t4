@@ -3,18 +3,18 @@
 // Usage: source_rules RULES, from the root of the repository. README.md describes the rows.
 module main
 
-import driver.invoke as invoke
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as s
+import build.invoke as invoke
+import base.lines as lines
+import base.paths as paths
+import base.spelling as s
 import lib.core.wire as w
 import lib.sys.linux as linux
-import link.image as bin
+import base.output as bin
 import link.tool as tool
-import runtime.column as col
-import runtime.entries as entries
-import runtime.files as files
-import runtime.host as host
+import base.column as col
+import base.entries as entries
+import base.files as files
+import base.host as host
 
 const LONGEST: Int = 8388608
 

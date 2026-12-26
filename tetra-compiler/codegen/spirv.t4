@@ -5,12 +5,12 @@ module codegen.spirv
 import codegen.spv_words as out
 import codegen.spv_signature as iface
 import codegen.spv_math as math
-import ir.device as d
-import ir.kernel as sig
-import ir.render as graph
-import ir.spirv_ops as sp
-import link.product as product
-import runtime.host as host
+import check.device as d
+import check.kernel as sig
+import check.render as graph
+import check.spirv_ops as sp
+import check.product as product
+import base.host as host
 
 var kernel: Int
 var values: [65536]Int

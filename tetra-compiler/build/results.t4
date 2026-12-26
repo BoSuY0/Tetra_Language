@@ -1,0 +1,463 @@
+// File workers append results in source order. A worker has exclusive access
+// until the driver has collected it; executable tests never inherit this map.
+module build.results
+
+import base.printer as output
+import build.sources as sources
+import build.cache_home as cache
+import check.catalog as catalog
+import check.mutations as mutations
+import lib.sys.linux as linux
+import base.digest as digest
+import base.files as files
+import base.stream as stream
+import base.spelling as str
+import check.lexer as lex
+import check.suite as suite
+import lib.core.wire as wire
+import base.output as bin
+import base.json_writer as json
+import check.product as product
+import base.cases as cases
+import base.clock as clock
+import base.column as table
+import base.entries as entries
+import base.host as host
+import base.input_log as log
+import base.targets as targets
+import check.symbols as sym
+
+var records: ptr
+var ranges: ptr
+var row_order: ptr
+var reordered: Bool
+var text: ptr
+var file: Int
+var checks: Bool
+var lanes: ptr
+
+func lane_data(index: Int) -> ptr
+uses io:
+    unsafe:
+        return table.load(lanes, index) as ptr
+
+pub func start() -> Int
+uses io:
+    reordered = false
+    lanes = table.wide(8)
+    records = table.shared(4 + 32768 * 8)
+    text = table.shared(1048576)
+    table.write(records, 2, host.target_id())
+    return 0
+
+pub func lane(slot: Int) -> Int
+uses io:
+    unsafe:
+        table.store(lanes, slot, table.shared(4 + 32768 * 8) as i64)
+        table.store(lanes, slot + 4, table.shared(1048576) as i64)
+    return slot
+
+pub func select_file(index: Int, slot: Int) -> Int
+uses io:
+    records = lane_data(slot)
+    text = lane_data(slot + 4)
+    table.write(records, 0, 0)
+    table.write(records, 1, 0)
+    table.write(records, 2, host.target_id())
+    file = index
+    return index
+
+// Free the lane immediately. Only row indices need sorting, never the string arena.
+pub func merge(slot: Int, sequence: Int, parallel: Bool) -> Int
+uses io:
+    let src = lane_data(slot)
+    let count = table.read(src, 0)
+    if count == 0:
+        return 0
+    let length = table.read(src, 1)
+    let first = table.read(records, 0)
+    let offset = table.read(records, 1)
+    if count > 32768 - first || length > 4194304 - offset:
+        // Let the parent reap the other admitted workers before returning.
+        host.message("test result capacity exceeded\n")
+        return -1
+    var i: Int = 0
+    while i < count * 8:
+        var value = table.read(src, 4 + i)
+        if i % 8 == 1:
+            value += offset
+        table.write(records, 4 + first * 8 + i, value)
+        i += 1
+    unsafe:
+        let dst = table.bytes(text).offset(offset as isize)
+        let data = table.bytes(lane_data(slot + 4)) as *const u8
+        i = 0
+        while i < length:
+            dst.offset(i as isize).write(data.offset(i as isize).read())
+            i += 1
+    table.write(records, 0, first + count)
+    table.write(records, 1, offset + length)
+    table.write(records, 2, table.read(src, 2))
+    if parallel:
+        let nil: ptr = 0
+        if ranges == nil:
+            ranges = table.reserve(32768 * 2)
+        table.write(ranges, sequence * 2, first)
+        table.write(ranges, sequence * 2 + 1, count)
+    return count
+
+pub func order(total: Int) -> Int
+uses io:
+    let n = table.read(records, 0)
+    if n == 0:
+        return 0
+    row_order = table.reserve(n)
+    var at = 0
+    var seq = 0
+    while seq < total:
+        let first = table.read(ranges, seq * 2)
+        let length = table.read(ranges, seq * 2 + 1)
+        var j = 0
+        while j < length:
+            table.write(row_order, at, first + j)
+            j += 1
+            at += 1
+        seq += 1
+    if at != n:
+        return host.fail("incomplete test result order")
+    reordered = true
+    return n
+
+// Target suites run in this process. Their paths, names and errors are
+// interned rather than copied through the worker's shared string arena.
+pub func start_checks(all: Bool) -> Int
+uses io:
+    checks = true
+    start()
+    if all:
+        table.write(records, 2, 0)
+    return 0
+
+func get(i: Int, field: Int) -> Int
+uses io:
+    if reordered:
+        return table.read(records, 4 + 8 * table.read(row_order, i) + field)
+    return table.read(records, 4 + 8 * i + field)
+
+func saved(i: Int) -> wire.View
+uses io:
+    if checks:
+        return str.text(get(i, 1))
+    let n = get(i, 2)
+    unsafe:
+        let data = table.bytes(text).offset(get(i, 1) as isize)
+        return wire.View(data: data as *const u8, len: n)
+
+func natural(n: i64) -> Int:
+    if n >= 10i64:
+        natural(n / 10i64)
+    return bin.byte0(48 + (n % 10i64) as Int)
+
+func identifier(name: wire.View, index: Int) -> Int:
+    if !checks:
+        return cases.identifier(name, index)
+    bin.raw("__tetra_test_")
+    var at: Int = 0
+    while at < name.len:
+        var next = wire.view_byte(name, at)
+        if next == 32 || next == 45 || next == 47 || next == 58:
+            next = 95
+        if next >= 65 && next <= 90:
+            next += 32
+        bin.byte0(next)
+        at += 1
+    return bin.pos()
+
+func error(i: Int) -> Int
+uses io:
+    if checks:
+        return str.emit(get(i, 6))
+    if get(i, 6) != 0:
+        bin.raw("timed out after ")
+        if host.test_option(3) == 0:
+            return bin.raw("1m")
+        return bin.append(host.argument_view(host.test_option(3)))
+    if get(i, 7) != 0:
+        bin.raw("terminated by signal ")
+        return bin.number(get(i, 7))
+    bin.raw("exit code ")
+    return bin.number(get(i, 4))
+
+func summary(i: Int, elapsed: i64, line: Int) -> Int
+uses io:
+    let failed = get(i, 4) != 0
+    bin.rewind(0)
+    if cases.format() == output.TEXT && !failed:
+        if cases.benchmark():
+            bin.raw("BENCH ")
+        else:
+            bin.raw("PASS ")
+        bin.append(saved(i))
+        if cases.benchmark():
+            bin.raw(": ")
+            bin.number(cases.iterations())
+            bin.raw(" iterations, ")
+            natural(elapsed / cases.iterations() as i64)
+            bin.raw(" ns/op (includes process startup)")
+        bin.byte0(10)
+        bin.send(1)
+    if failed:
+        if checks && cases.format() != output.TEXT:
+            return 0
+        bin.rewind(0)
+        bin.raw("FAIL ")
+        bin.append(saved(i))
+        bin.raw(" (")
+        error(i)
+        if checks:
+            bin.raw(")\n")
+            bin.send(1)
+            return bin.rewind(0)
+        bin.raw(")\ntest entry: ")
+        identifier(saved(i), get(i, 3))
+        bin.raw(" (")
+        bin.append(sources.path(file))
+        bin.byte0(58)
+        bin.number(line)
+        bin.raw(")\n")
+        if cases.format() == output.TEXT:
+            bin.send(1)
+        else:
+            bin.send(2)
+    return bin.rewind(0)
+
+func duration_ms(elapsed: i64) -> Int:
+    let ms = (elapsed / 1000000i64) as Int
+    if ms < 1:
+        return 1
+    return ms
+
+pub func check_result(path: Int, name: Int, index: Int, issue: Int, elapsed: i64) -> Int
+uses io:
+    let n = table.read(records, 0)
+    if n >= 32768:
+        return host.fail("test result capacity exceeded")
+    // Group the structured report by filename without changing execution order.
+    var i = n
+    while i > 0 && str.compare(get(i - 1, 0), path) > 0:
+        var j: Int = 0
+        while j < 8:
+            table.write(records, 4 + 8 * i + j, get(i - 1, j))
+            j += 1
+        i -= 1
+    let base = 4 + 8 * i
+    table.write(records, base, path)
+    table.write(records, base + 1, name)
+    table.write(records, base + 3, index)
+    var status: Int = 0
+    if issue != 0:
+        status = 1
+    table.write(records, base + 4, status)
+    table.write(records, base + 5, duration_ms(elapsed))
+    table.write(records, base + 6, issue)
+    table.write(records, 0, n + 1)
+    return summary(i, elapsed, 0)
+
+func store_row(name: wire.View, ordinal: Int, status: Int, timeout: Bool, signal: Int,
+               elapsed: i64) -> Int
+uses io:
+    let i = table.read(records, 0)
+    let offset = table.read(records, 1)
+    if i == 32768 || name.len > 4194304 - offset:
+        return host.fail("test result capacity exceeded")
+    unsafe:
+        let dst = table.bytes(text)
+        var j: Int = 0
+        while j < name.len:
+            dst.offset((offset + j) as isize).write(wire.view_byte(name, j) as u8)
+            j += 1
+    let base = 4 + i * 8
+    let ms = duration_ms(elapsed)
+    table.write(records, base, file)
+    table.write(records, base + 1, offset)
+    table.write(records, base + 2, name.len)
+    table.write(records, base + 3, ordinal)
+    table.write(records, base + 4, status)
+    table.write(records, base + 5, ms)
+    table.write(records, base + 6, 0)
+    if timeout:
+        table.write(records, base + 6, 1)
+    table.write(records, base + 7, signal)
+    table.write(records, 0, i + 1)
+    table.write(records, 1, offset + name.len)
+    table.write(records, 2, host.target_id())
+    return i
+
+pub func record(index: Int, status: Int, timeout: Bool, signal: Int, elapsed: i64) -> Int
+uses io:
+    file = suite.source(index)
+    let token = suite.label(index)
+    bin.rewind(0)
+    product.string_data(token)
+    let i = store_row(bin.view(), suite.ordinal(index), status, timeout, signal, elapsed)
+    if cases.listing():
+        return bin.rewind(0)
+    return summary(i, elapsed, lex.line(token))
+
+func filename(i: Int) -> Int
+uses io:
+    json.key("filename")
+    if checks:
+        return json.quoted(str.text(get(i, 0)))
+    return json.quoted(sources.path(get(i, 0)))
+
+func counts(total: Int, passed: Int) -> Int:
+    json.number("total", total)
+    json.number("passed", passed)
+    return json.number("failed", total - passed)
+
+func detail(i: Int) -> Int
+uses io:
+    let name = saved(i)
+    let code = get(i, 4)
+    json.item()
+    json.object()
+    json.key("name")
+    json.quoted(name)
+    filename(i)
+    json.number("index", get(i, 3))
+    json.key("function_name")
+    bin.byte0(34)
+    identifier(name, get(i, 3))
+    bin.byte0(34)
+    json.number("exit_code", code)
+    json.boolean("passed", code == 0)
+    json.number("duration_ms", get(i, 5))
+    if code != 0:
+        json.key("error")
+        let first = bin.pos()
+        error(i)
+        json.quote(first)
+    return json.close()
+
+// Reserve space for JSON escaping, a generated identifier and fixed fields.
+// The encoder writes into the shared 16 MiB image before publishing anything.
+func room(i: Int, detail0: Bool) -> Int
+uses io:
+    if !checks:
+        var need = 1024 + 6 * sources.path(get(i, 0)).len
+        if detail0:
+            need += 7 * saved(i).len
+        if need > 16777216 - bin.pos():
+            return host.fail("test report capacity exceeded")
+    return 0
+
+func structured(total: Int, passed: Int, elapsed: i64) -> Int
+uses io:
+    json.object()
+    counts(total, passed)
+    if table.read(records, 2) != 0:
+        json.field("target", targets.name(table.read(records, 2)))
+    json.key("duration_ms")
+    natural(elapsed)
+    json.key("files")
+    json.array()
+    var i: Int = 0
+    while i < total:
+        let first = i
+        var n: Int = 0
+        var ms: i64 = 0i64
+        while i < total && get(i, 0) == get(first, 0):
+            ms = ms + get(i, 5) as i64
+            if get(i, 4) == 0:
+                n += 1
+            i += 1
+        room(first, false)
+        json.item()
+        json.object()
+        filename(first)
+        if host.test_option(15) != 0:
+            json.key("product_sha256")
+            json.quoted(fingerprint(get(first, 0)))
+        counts(i - first, n)
+        json.key("duration_ms")
+        natural(ms)
+        json.close()
+    json.close()
+    json.key("results")
+    json.array()
+    i = 0
+    while i < total:
+        room(i, true)
+        detail(i)
+        i += 1
+    json.close()
+    json.close()
+    return output.send(cases.format())
+
+func inventory(total: Int) -> Int
+uses io:
+    var i: Int = 0
+    if cases.format() == output.TEXT:
+        while i < total:
+            if sources.path(get(i, 0)).len + saved(i).len + 16 > 16777216 - bin.pos():
+                return host.fail("test report capacity exceeded")
+            bin.append(sources.path(get(i, 0)))
+            bin.byte0(58)
+            bin.number(get(i, 3))
+            bin.byte0(32)
+            bin.append(saved(i))
+            bin.byte0(10)
+            i += 1
+        return bin.send(1)
+    json.object()
+    json.field("schema", "tetra.test.inventory.v1")
+    json.number("total", total)
+    json.key("tests")
+    json.array()
+    while i < total:
+        room(i, true)
+        json.item()
+        json.object()
+        filename(i)
+        json.number("index", get(i, 3))
+        json.key("name")
+        json.quoted(saved(i))
+        json.key("inputs_sha256")
+        json.quoted(fingerprint(get(i, 0)))
+        json.close()
+        i += 1
+    json.close()
+    json.close()
+    return output.send(cases.format())
+
+pub func finish() -> Int
+uses io:
+    let n = table.read(records, 0)
+    var passed: Int = 0
+    var elapsed: i64 = 0i64
+    var i: Int = 0
+    while i < n:
+        elapsed = elapsed + get(i, 5) as i64
+        if get(i, 4) == 0:
+            passed += 1
+        i += 1
+    bin.rewind(0)
+    if host.test_option(12) != 0:
+        graph_document(n)
+    else if cases.listing():
+        inventory(n)
+    else if cases.format() == output.TEXT:
+        bin.raw("Tetra tests: ")
+        bin.number(passed)
+        bin.byte0(47)
+        bin.number(n)
+        bin.raw(" passed\n")
+        bin.send(1)
+    else:
+        structured(n, passed, elapsed)
+    if n == 0 && host.test_option(8) != 0:
+        return host.usage_error("no cases matched the required test selection")
+    if n != passed:
+        return 1
+    return 0

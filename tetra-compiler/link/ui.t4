@@ -2,16 +2,16 @@
 // for command execution. Only the toolkit's public lookup lists are sorted.
 module link.ui
 
-import frontend.catalog as catalog
-import frontend.lexer as lex
-import ir.ui as ui
+import check.catalog as catalog
+import check.lexer as lex
+import check.ui as ui
 import lib.core.wire as wire
-import link.image as bin
-import link.product as product
-import link.json as json
-import runtime.host as host
-import sema.signature as sig
-import sema.symbols as sym
+import base.output as bin
+import check.product as product
+import base.json_writer as json
+import base.host as host
+import check.signature as sig
+import check.symbols as sym
 
 var next: [8192]Int
 

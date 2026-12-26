@@ -1,12 +1,12 @@
 // ELF64 with distinct RX code, RW zero-fill and a non-executable stack.
 module link.elf
 
-import link.image as bin
-import link.product as product
+import base.output as bin
+import check.product as product
 import link.fixups as links
 import link.dynamic as dynamic
 import link.toolchain as toolchain
-import runtime.host as host
+import base.host as host
 
 var origin: Int
 var first: Int

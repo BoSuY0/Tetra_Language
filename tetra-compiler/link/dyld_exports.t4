@@ -4,7 +4,7 @@
 module link.dyld_exports
 
 import lib.core.wire as wire
-import link.image as bin
+import base.output as bin
 import link.reloc as rel
 
 func next(first: Int, stop: Int, depth: Int) -> Int:

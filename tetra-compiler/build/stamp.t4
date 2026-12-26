@@ -1,0 +1,38 @@
+module build.stamp
+
+import base.spelling as str
+import lib.core.time.calendar as date
+import lib.sys.linux as linux
+import base.output as bin
+import base.host as host
+
+func pair(n: Int, end: Int) -> Int:
+    return bin.triple(48 + n / 10, 48 + n % 10, end)
+
+pub func emit(nanos: i64) -> Int
+uses io:
+    let time = date.from_unix(nanos / 1000000000i64)
+    if !time.valid:
+        return host.fail("invalid system clock")
+    bin.number(time.year)
+    bin.byte0(45)
+    pair(time.month, 45)
+    pair(time.day, 84)
+    pair(time.hour, 58)
+    pair(time.minute, 58)
+    var fraction = (nanos % 1000000000i64) as Int
+    if fraction == 0:
+        return pair(time.second, 90)
+    pair(time.second, 46)
+    var place = 100000000
+    while fraction > 0 && place > 0:
+        bin.byte0(48 + fraction / place)
+        fraction = fraction % place
+        place = place / 10
+    return bin.byte0(90)
+
+pub func now() -> Int
+uses io:
+    let at = bin.pos()
+    emit(linux.syscall1(201u64, 0u64) * 1000000000i64)
+    return str.capture(at)

@@ -5,18 +5,18 @@ module native_corpus
 
 import backend_tool as t
 import case_records as rec
-import driver.content as content
-import driver.document as json
-import driver.paths as paths
-import driver.spelling as s
-import driver.structured as fields
+import base.content as content
+import base.document as json
+import base.paths as paths
+import base.spelling as s
+import base.structured as fields
 import lib.core.process as proc
 import lib.core.process.capture as capture
 import lib.core.wire as w
-import link.image as bin
-import runtime.children as children
-import runtime.files as files
-import runtime.stream as stream
+import base.output as bin
+import base.children as children
+import base.files as files
+import base.stream as stream
 
 const ROWS: Int = 6135
 // Programs of the removed database client. The pinned entries still name them.

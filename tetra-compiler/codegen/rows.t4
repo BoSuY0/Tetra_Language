@@ -3,12 +3,12 @@
 module codegen.rows
 
 import codegen.foreign as foreign
-import ir.code as ir
+import check.code as ir
 import link.fixups as links
-import link.image as bin
+import base.output as bin
 import opt.columns as columns
-import opt.layout as layout
-import sema.symbols as sym
+import check.layout as layout
+import check.symbols as sym
 
 func address(id: Int, field: Int, reg: Int) -> Int
 uses io:

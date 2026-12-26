@@ -3,7 +3,7 @@
 module reference_regex
 
 import backend_tool as t
-import driver.spelling as s
+import base.spelling as s
 import lib.core.wire as w
 
 const LITERAL: Int = 1

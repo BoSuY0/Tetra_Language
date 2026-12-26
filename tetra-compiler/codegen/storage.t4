@@ -8,14 +8,14 @@ import codegen.heap as heap
 import codegen.fault_abi as fault
 import codegen.island_faults as faults
 import codegen.object_heap as objects
-import ir.allocator as plan
-import ir.code as ir
+import check.allocator as plan
+import check.code as ir
 import link.fixups as links
-import link.image as bin
-import link.product as product
+import base.output as bin
+import check.product as product
 import link.tables as tables
-import runtime.host as host
-import sema.symbols as sym
+import base.host as host
+import check.symbols as sym
 
 pub const LIMIT: Int = 67108864
 const EMBEDDED: Int = 8388608

@@ -4,10 +4,10 @@
 module codegen.island_faults
 
 import codegen.linux_call as linux_call
-import ir.code as ir
+import check.code as ir
 import link.fixups as links
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 var new_pc: Int
 var make_pc: Int

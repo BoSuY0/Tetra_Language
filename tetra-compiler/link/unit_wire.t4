@@ -1,11 +1,11 @@
 // Both binding and publishing use exactly the same canonical postorder tree.
 module link.unit_wire
 
-import frontend.lexer as lex
-import ir.reader as reader
-import ir.unit as g
-import link.image as bin
-import link.product as product
+import check.lexer as lex
+import check.reader as reader
+import check.unit as g
+import base.output as bin
+import check.product as product
 
 func wide(low: Int, high: Int) -> Int:
     var n = (high as u32 as u64 << 32) | (low as u32 as u64)

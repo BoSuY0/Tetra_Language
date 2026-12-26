@@ -2,7 +2,7 @@
 // zero bytes. Never check a truncated prefix, or copy more than PATH_MAX.
 module codegen.x86_path
 
-import link.image as bin
+import base.output as bin
 
 // Input: (r)si points at the bytes. Success: ecx is the validated length.
 // Invalid strings skip the syscall and reuse the false result in eax.

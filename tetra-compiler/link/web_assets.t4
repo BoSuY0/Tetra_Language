@@ -2,12 +2,12 @@
 // Read them before writing the application, including the binary font runtime.
 module link.web_assets
 
-import frontend.surface_app as app
+import check.surface_app as app
 import lib.core.wire as wire
-import link.image as bin
+import base.output as bin
 import link.web_imports as web
-import runtime.host as host
-import runtime.pins as pins
+import base.host as host
+import base.pins as pins
 
 var offsets: [14]Int
 var sizes: [14]Int

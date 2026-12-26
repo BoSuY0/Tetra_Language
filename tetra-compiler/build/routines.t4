@@ -1,0 +1,79 @@
+// Stable semantic order shared by native instrumentation and build reports.
+module build.routines
+
+import base.spelling as str
+import check.surface_app as app
+import check.code as ir
+import check.symbols as sym
+
+var number: Int
+var stop: [65536]Int
+var order: [65536]Int
+var names: [65536]Int
+
+func earlier(a: Int, b: Int) -> Bool
+uses io:
+    let left = names[ir.aux(a)]
+    let right = names[ir.aux(b)]
+    if left == right:
+        return a < b
+    return str.compare(left, right) < 0
+
+func sift(first: Int, n: Int) -> Int
+uses io:
+    var i = first
+    let saved = order[i]
+    while 2 * i + 1 < n:
+        var child = 2 * i + 1
+        if child + 1 < n && earlier(order[child], order[child + 1]):
+            child += 1
+        if !earlier(saved, order[child]):
+            break
+        order[i] = order[child]
+        i = child
+    order[i] = saved
+    return 0
+
+pub func select(limit: Int) -> Int
+uses io:
+    var i = 0
+    var count = 0
+    while i < limit:
+        if ir.op(i) == ir.ENTER:
+            let fn_id = ir.aux(i)
+            if count > 0:
+                stop[ir.aux(order[count - 1])] = i
+            stop[fn_id] = limit
+            let owner = sym.owner(fn_id)
+            var unit = 0
+            if owner > 0:
+                unit = str.intern(app.module_name(owner))
+            names[fn_id] = str.qualified(unit, str.token(sym.token(fn_id)))
+            order[count] = i
+            count += 1
+        i += 1
+    var size = count / 2
+    while size > 0:
+        size -= 1
+        sift(size, count)
+    size = count
+    while size > 1:
+        size -= 1
+        let top = order[0]
+        order[0] = order[size]
+        order[size] = top
+        sift(0, size)
+    number = count
+    return count
+
+pub func count() -> Int:
+    return number
+
+pub func head(index: Int) -> Int:
+    return order[index]
+
+pub func end(id: Int) -> Int:
+    return stop[id]
+
+pub func name(id: Int) -> Int:
+    return names[id]

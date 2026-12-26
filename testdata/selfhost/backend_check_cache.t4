@@ -3,13 +3,13 @@
 module backend_check_cache
 
 import backend_tool as t
-import driver.content as content
-import driver.paths as paths
-import driver.spelling as s
+import base.content as content
+import base.paths as paths
+import base.spelling as s
 import lib.core.wire as w
 import lib.sys.linux as linux
-import runtime.files as files
-import runtime.process as process
+import base.files as files
+import base.process as process
 
 var selected: Int
 var mode: Int

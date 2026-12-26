@@ -4,7 +4,7 @@ module codegen.cell_checks
 
 import codegen.fault_abi as fault
 import link.fixups as links
-import link.image as bin
+import base.output as bin
 
 pub func reject(cc: Int, fail: Int, wide: Bool) -> Int:
     if wide && fault.active():

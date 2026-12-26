@@ -1,0 +1,227 @@
+// JSON-RPC over LSP Content-Length frames. All offsets refer to validated input.
+module commands.rpc
+
+import base.document as data
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import base.output as bin
+
+var queued: [2097152]u8
+var readable: [1]Int
+var first: Int
+var end0: Int
+pub const MAX_BODY: Int = 1048576
+
+func receive(input: inout wire.Buffer, at: Int, bytes: Int) -> Int
+uses io:
+    if first < end0:
+        var take = end0 - first
+        if take > bytes:
+            take = bytes
+        unsafe:
+            let p = __method.offset(queued.ptr as *const u8, first as isize)
+            wire.put_view(input, at, wire.View(data: p, len: take))
+        first += take
+        return take
+    let dest = wire.write_ptr(input, at, bytes)
+    var n = linux.read(0i64, dest, bytes as usize)
+    while n == -4i64:
+        n = linux.read(0i64, dest, bytes as usize)
+    return n as Int
+
+func header(input: borrow wire.Buffer, at: Int, end: Int) -> Int:
+    let key = "content-length:"
+    var i = at
+    while i < end && i - at < key.len:
+        var c = wire.byte_at(input, i)
+        if c >= 65 && c <= 90:
+            c += 32
+        if c != key[i - at] as Int:
+            return 0
+        i += 1
+    if i - at != key.len:
+        return 0
+    while i < end && (wire.byte_at(input, i) == 32 || wire.byte_at(input, i) == 9):
+        i += 1
+    var n: Int = 0
+    while i < end:
+        let d = wire.byte_at(input, i) - 48
+        if d < 0 || d > 9 || n > (MAX_BODY - d) / 10:
+            return -1
+        n = n * 10 + d
+        i += 1
+    if n == 0:
+        return -1
+    return n
+
+pub func read(input: inout wire.Buffer) -> Int
+uses io:
+    var offset: Int = 0
+    var line: Int = 0
+    var length: Int = 0
+    while true:
+        if offset == 4096:
+            return -1
+        let count = receive(input, offset, 1)
+        if count == 0 && offset == 0:
+            return 0
+        if count != 1:
+            return -1
+        offset += 1
+        if wire.byte_at(input, offset - 1) != 10:
+            continue
+        if offset - line < 2 || wire.byte_at(input, offset - 2) != 13:
+            return -1
+        if offset - line == 2:
+            break
+        let size = header(input, line, offset - 2)
+        if size < 0 || size > 0 && length != 0:
+            return -1
+        if size > 0:
+            length = size
+        line = offset
+    if length == 0:
+        return -1
+    offset = 0
+    while offset < length:
+        let n = receive(input, offset, length - offset)
+        if n <= 0:
+            return -1
+        offset += n
+    return length
+
+// Preserve lookahead byte for byte. Do not wait for a partial stdin frame to finish.
+func collect() -> Bool
+uses io:
+    if first != 0:
+        for i in 0..<(end0 - first):
+            queued[i] = queued[first + i]
+        end0 -= first
+        first = 0
+    unsafe:
+        if linux.syscall3(16u64, 0u64, 21531u64, readable.ptr as u64) != 0i64:
+            return true
+        let n = readable[0]
+        if n <= 0:
+            return true
+        if n > 2097152 - end0:
+            return false
+        let p = __method.offset(queued.ptr as *mut u8, end0 as isize)
+        let got = linux.read(0i64, p, n as usize) as Int
+        if got > 0:
+            end0 += got
+        return got == n
+
+func ahead(doc: inout data.Document, offset: Int) -> Int:
+    var at = offset
+    var line = offset
+    var length = 0
+    while at < end0 && at - offset < 4096:
+        wire.put_byte(doc.body, at - offset, queued[at])
+        at += 1
+        if queued[at - 1] != 10:
+            continue
+        if at - line == 2:
+            if length <= 0 || length > end0 - at:
+                return -1
+            unsafe:
+                let p = __method.offset(queued.ptr as *const u8, at as isize)
+                wire.put_view(doc.body, 0, wire.View(data: p, len: length))
+            if data.parse(doc, length) != 0:
+                return -1
+            return at + length
+        let n = header(doc.body, line - offset, at - offset - 2)
+        if n > 0:
+            length = n
+        line = at
+    return -1
+
+// Whether the client already sent more, which can supersede queued work.
+pub func waiting() -> Bool
+uses io:
+    return !collect() || end0 > first
+
+// The worker never publishes directly. Check again after validating a rename.
+pub func canceled(req: borrow data.Document, id: Int, edit: Bool) -> Bool
+uses io:
+    if !collect():
+        return true
+    if end0 == 0:
+        return false
+    var doc = data.allocate(MAX_BODY)
+    defer:
+        data.close(doc)
+    if doc.body.status != 0 || doc.tokens.status != 0:
+        return true
+    var edits = edit
+    var offset = 0
+    while offset < end0:
+        let next = ahead(doc, offset)
+        if next < 0:
+            break
+        let method = data.field(doc, 0, "method")
+        if data.matches(doc, method, "$/cancelRequest"):
+            let key = data.field(doc, data.field(doc, 0, "params"), "id")
+            if key >= 0 && data.compare(data.bytes(req, id), data.bytes(doc, key)) == 0:
+                return true
+        if edits && (data.matches(doc, method, "textDocument/didChange") ||
+           data.matches(doc, method, "textDocument/didClose") ||
+           data.matches(doc, method, "textDocument/didOpen")):
+            return true
+        if data.field(doc, 0, "id") >= 0:
+            edits = false
+        offset = next
+    return false
+
+pub func begin() -> Int:
+    bin.rewind(32)
+    return bin.raw("{\"jsonrpc\":\"2.0\",")
+
+func reply(req: borrow data.Document, id: Int) -> Int:
+    begin()
+    bin.raw("\"id\":")
+    return data.raw(req, id)
+
+pub func result(req: borrow data.Document, id: Int) -> Int:
+    reply(req, id)
+    return bin.raw(",\"result\":")
+
+pub func send() -> Int
+uses io:
+    bin.byte0(125)
+    let prefix = "Content-Length: "
+    var n = bin.pos() - 32
+    var i: Int = 28
+    bin.put(28, 13)
+    bin.put(29, 10)
+    bin.put(30, 13)
+    bin.put(31, 10)
+    while n > 0:
+        i -= 1
+        bin.put(i, 48 + n % 10)
+        n = n / 10
+    i -= prefix.len
+    var j: Int = 0
+    while j < prefix.len:
+        bin.put(i + j, prefix[j] as Int)
+        j += 1
+    return bin.send_from(1, i)
+
+pub func error(
+    req: borrow data.Document,
+    id: Int,
+    code: Int,
+    msg: borrow String,
+    method: Int = -1
+) -> Int
+uses io:
+    reply(req, id)
+    bin.raw(",\"error\":{\"code\":")
+    bin.number(code)
+    bin.raw(",\"message\":\"")
+    bin.raw(msg)
+    if method >= 0:
+        // Copy the validated, still JSON-escaped contents of the method string.
+        bin.append(data.string(req, method))
+    bin.raw("\"}")
+    return send()

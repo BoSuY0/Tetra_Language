@@ -1,0 +1,131 @@
+// Signed package locks and local semantic locks are separate formats.
+// A resolution pins exactly one version per sorted package identity.
+module build.resolution
+
+import base.document as data
+import build.origins as origin
+import build.release as rel
+import base.spelling as str
+import base.structured as doc
+import lib.core.json.codec as codec
+import base.output as bin
+import base.json_writer as json
+import base.host as host
+
+var records: [2048]Int
+var count: Int
+var graph: Int
+
+pub func size() -> Int:
+    return count
+
+pub func at(i: Int) -> Int:
+    return records[i]
+
+pub func clear() -> Int:
+    count = 0
+    graph = 0
+    return count
+
+pub func lookup(id: Int) -> Int
+uses io:
+    var i: Int = 0
+    while i < count:
+        if rel.name(records[i]) == id:
+            return records[i]
+        i += 1
+    return 0
+
+pub func insert(record: Int) -> Int
+uses io:
+    if count == 2048:
+        return host.fail("too many pinned packages")
+    let id = rel.name(record)
+    var i = count
+    while i > 0:
+        let cmp = str.compare(rel.name(records[i - 1]), id)
+        if cmp == 0:
+            return host.fail("duplicate package pin")
+        if cmp < 0:
+            break
+        records[i] = records[i - 1]
+        i -= 1
+    records[i] = record
+    count += 1
+    return record
+
+func decode(d: borrow data.Document, row: Int) -> Int
+uses io:
+    if doc.members(d, row) != 5:
+        return host.fail("unexpected fields on package pin")
+    let id = doc.required(d, row, "id")
+    let tag = doc.required(d, row, "version")
+    let source = doc.required(d, row, "origin")
+    let checksum = doc.required(d, row, "sha256")
+    let release = doc.collection(d, row, "release", codec.OBJECT)
+    if release < 0:
+        return rel.git(id, tag, source, checksum, doc.required(d, row, "git_commit"))
+    let pin = rel.read(d, release, origin.registry(source))
+    if rel.name(pin) != id || rel.revision(pin) != tag || rel.hash(pin) != checksum:
+        return host.fail("signed release does not match package pin")
+    return pin
+
+pub func read(raw: Int) -> Int
+uses io:
+    clear()
+    rel.reset()
+    if raw <= 0:
+        return 0
+    var d = doc.parse(raw)
+    defer:
+        data.close(d)
+    if !str.is(doc.required(d, 0, "schema"), "tetra.eco.resolution.v1"):
+        return 0
+    graph = doc.sha256(doc.required(d, 0, "graph_sha256"))
+    let list = doc.array(d, 0, "packages")
+    if list < 0 || doc.members(d, 0) != 3:
+        return host.fail("invalid resolution lock")
+    var i = list + 1
+    while i < data.token(d, list).next:
+        let pin = decode(d, i)
+        if count > 0 && str.compare(rel.name(records[count - 1]), rel.name(pin)) >= 0:
+            return host.fail("unordered or duplicate package pins")
+        insert(pin)
+        i = data.token(d, i).next
+    return graph
+
+func write(pin: Int) -> Int
+uses io:
+    json.item()
+    json.object()
+    doc.property("id", rel.name(pin))
+    doc.property("version", rel.revision(pin))
+    doc.property("origin", rel.source(pin))
+    doc.property("sha256", rel.hash(pin))
+    if rel.commit(pin) != 0:
+        doc.property("git_commit", rel.commit(pin))
+    else:
+        json.key("release")
+        rel.encode_record(pin)
+    return json.close()
+
+pub func encode(hash: Int, snapshot: Bool) -> Int
+uses io:
+    bin.rewind(0)
+    json.reset()
+    json.object()
+    if snapshot:
+        json.field("schema", "tetra.eco.signature-snapshot.v1")
+        doc.property("lock_sha256", hash)
+    else:
+        json.field("schema", "tetra.eco.resolution.v1")
+        doc.property("graph_sha256", hash)
+    json.key("packages")
+    json.array()
+    var n: Int = 0
+    while n < count:
+        write(records[n])
+        n += 1
+    json.close()
+    json.close()
+    return str.capture(0)

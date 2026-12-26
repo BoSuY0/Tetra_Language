@@ -2,17 +2,17 @@
 module native_services
 
 import backend_tool as t
-import driver.paths as paths
-import driver.spelling as s
+import base.paths as paths
+import base.spelling as s
 import lib.core.net.socket as net
 import lib.core.process as proc
 import lib.core.process.capture as capture
 import lib.core.tls as tls
 import lib.core.wire as w
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.control as control
-import runtime.files as files
+import base.output as bin
+import base.control as control
+import base.files as files
 
 var data: w.Buffer
 var log_out: w.Buffer

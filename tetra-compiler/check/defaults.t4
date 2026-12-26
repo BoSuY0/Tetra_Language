@@ -1,0 +1,182 @@
+// Fold scalar defaults, and evaluate other defaults as zero-argument functions
+// in their declaring module. A caller cannot supply bindings to a default.
+module check.defaults
+
+import check.decimal as decimal
+import check.lexer as lex
+import check.numbers as numbers
+import check.code as ir
+import check.outcome as outcome
+import check.generic as gen
+import check.symbols as sym
+import check.widths as widths
+import check.variants as variants
+
+var names: [16384]Int
+var lows: [16384]Int
+var highs: [16384]Int
+var factories: [16384]Int
+var stops: [16384]Int
+var count: Int
+
+func bucket(name: Int) -> Int:
+    var slot = name & 16383
+    while names[slot] != 0 && names[slot] != name:
+        slot = slot + 1 & 16383
+    return slot
+
+// A comma within a generic application is not a parameter separator.
+func generic_call(at: Int) -> Int:
+    var depth = 1
+    var i = at + 1
+    while lex.kind(i) != 0:
+        if lex.eq(i, "<"):
+            depth += 1
+        if lex.eq(i, ">"):
+            depth -= 1
+        if lex.eq(i, ">>"):
+            depth -= 2
+        if depth <= 0:
+            if depth == 0 && (lex.eq(i + 1, "(") || lex.eq(i + 1, ".") || lex.eq(i + 1, "{")):
+                return i + 1
+            break
+        if lex.eq(i, ":") || lex.eq(i, "=") || lex.eq(i, ")"):
+            break
+        i += 1
+    return at + 1
+
+func boundary(first: Int) -> Int
+uses io:
+    var depth = 0
+    var i = first
+    while lex.kind(i) != 0:
+        if depth == 0:
+            if lex.eq(i, ",") || lex.eq(i, ")"):
+                if i == first:
+                    return lex.syntax(i, "missing default value")
+                return i
+            if lex.eq(i, "<") && lex.kind(i - 1) == 1:
+                i = generic_call(i)
+                continue
+        if lex.eq(i, "(") || lex.eq(i, "[") || lex.eq(i, "{"):
+            depth += 1
+        if lex.eq(i, ")") || lex.eq(i, "]") || lex.eq(i, "}"):
+            depth -= 1
+        if depth < 0:
+            break
+        i += 1
+    return lex.syntax(first, "unterminated default value")
+
+pub func parameter(id: Int, index: Int) -> Int
+uses io:
+    let name = sym.argname(id, index)
+    if !lex.accept("="):
+        return 0
+    let slot = bucket(name)
+    if count == 16383:
+        return lex.error(name, "default parameter limit")
+    let ty = sym.argtype(id, index)
+    if gen.unbound(ty, 0):
+        return lex.error(name, "default parameter needs a concrete type")
+    if sym.mode(id, index) > 1 || sym.island_fields(ty) != 0:
+        return lex.ownership(name, "default requires a value or borrow parameter")
+    let first = lex.at()
+    let stop = boundary(first)
+    let negative = lex.accept("-")
+    let t = lex.take()
+    if stop != lex.at():
+        stops[slot] = stop
+    else if ty == 3 && lex.kind(t) == 3 && !negative:
+        lows[slot] = t
+    else if lex.kind(t) == 4 && sym.floating(ty):
+        let pc = ir.pc()
+        sym.compatible(t, ty, decimal.literal(t, ty))
+        lows[slot] = ir.arg(pc)
+        highs[slot] = ir.aux(pc)
+        ir.rewind(pc)
+        if negative:
+            if ty == sym.F32:
+                lows[slot] = lows[slot] ^ (1 << 31)
+            else:
+                highs[slot] = highs[slot] ^ (1 << 31)
+    else if variants.optional(ty) && !negative && lex.eq(t, "none"):
+        lows[slot] = 0
+    else if ty == 2 && !negative && (lex.eq(t, "false") || lex.eq(t, "true")):
+        if lex.eq(t, "true"):
+            lows[slot] = 1
+    else if lex.kind(t) == 2 && sym.integer(ty) && ty != 5 && ty != 6 && ty != 8 &&
+       !widths.nominal(ty):
+        let before = ir.pc()
+        let actual = numbers.resolved(t, numbers.literal(t, ty, negative, true, false))
+        if actual != ty && !(sym.int32_like(actual) && sym.int32_like(ty)):
+            return lex.error(t, "default argument type mismatch")
+        var n = ir.arg(before)
+        ir.rewind(before)
+        if negative:
+            if ty != 1 && ty != 15 && ty != sym.I8:
+                return lex.error(t, "negative unsigned default")
+            n = -n
+        if ty == 4 && n > 255 || ty == 7 && n > 65535:
+            return lex.error(t, "unsigned default out of range")
+        lows[slot] = n
+        highs[slot] = n >> 31
+    else:
+        stops[slot] = stop
+    if stops[slot] != 0:
+        let factory = sym.fresh(sym.owner(id), name, 3, false)
+        sym.signature(factory, ty, 0, first)
+        factories[slot] = factory
+        lex.seek(stop)
+    names[slot] = name
+    count += 1
+    return 0
+
+pub func effects(id: Int, mask: Int, budget: Int) -> Int
+uses io:
+    if count == 0:
+        return 0
+    var i = 0
+    while i < sym.size(id):
+        let slot = bucket(sym.argname(id, i))
+        let factory = factories[slot]
+        if factory != 0:
+            sym.policy(factory, 0, budget)
+            sym.signature(factory, sym.typ(factory), mask, sym.body(factory))
+        i += 1
+    return id
+
+pub func end_of(id: Int) -> Int:
+    if count != 0:
+        let slot = bucket(sym.token(id))
+        if factories[slot] == id:
+            return stops[slot]
+    return 0
+
+pub func absent(inner: Int) -> Int
+uses io:
+    ir.emit(ir.IMM, 0, 0)
+    return outcome.zero(inner)
+
+pub func supply(id: Int, index: Int) -> Int
+uses io:
+    let name = sym.argname(id, index)
+    let slot = bucket(name)
+    if name == 0 || names[slot] != name:
+        return lex.error(lex.at(), "missing required argument")
+    let ty = sym.argtype(id, index)
+    if factories[slot] != 0:
+        let callee = factories[slot]
+        sym.require(lex.at(), sym.effect(callee))
+        sym.call_budget(callee, name)
+        if sym.record(ty):
+            ir.emit(ir.REF, sym.reserve(sym.returned(ty) * 8), 0)
+            return ir.emit(ir.CALL, callee, 1)
+        return ir.emit(ir.CALL, callee, 0)
+    if ty == 3:
+        return ir.emit(ir.TEXT, lows[slot], 0)
+    if variants.optional(ty):
+        absent(sym.argtype(ty - 32, 1))
+        return ir.emit(ir.RECORD, sym.reserve(sym.returned(ty) * 8), ty - 32)
+    if !sym.floating(ty):
+        return ir.emit(ir.IMM, lows[slot], ty)
+    return ir.emit(ir.WIDE, lows[slot], highs[slot])

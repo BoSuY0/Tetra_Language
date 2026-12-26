@@ -1,19 +1,19 @@
 // Canonical TSIR v1 payload. Signing and trust are outside the wire encoder.
 module link.tsir
 
-import frontend.lexer as lex
-import ir.code as ir
-import ir.kernel as kernels
-import ir.memory as graph
-import ir.ssa as ssa
-import link.image as bin
-import link.product as product
+import check.lexer as lex
+import check.code as ir
+import check.kernel as kernels
+import check.memory as graph
+import check.ssa as ssa
+import base.output as bin
+import check.product as product
 import link.render as render
 import link.todex as todex
 import link.units as units
-import runtime.host as host
-import sema.generic as gen
-import sema.symbols as sym
+import base.host as host
+import check.generic as gen
+import check.symbols as sym
 
 var names: [2097152]u8
 var offsets: [65536]Int

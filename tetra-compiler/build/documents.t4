@@ -1,0 +1,253 @@
+// A bounded set of open documents, compacted on close or replacement.
+module build.documents
+
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+import base.output as bin
+
+pub const CAPACITY: Int = 8388608
+var starts: [64]Int
+var names: [64]Int
+var lengths: [64]Int
+var versions: [64]Int
+var used: Int
+var cursor: Int
+var row: Int
+var character: Int
+
+pub func lookup(pool: borrow wire.Buffer, name: wire.View) -> Int:
+    var i: Int = 1
+    while i < 64:
+        if names[i] == name.len:
+            var j: Int = 0
+            while j < name.len && wire.byte_at(pool, starts[i] + j) == wire.view_byte(name, j):
+                j += 1
+            if j == name.len:
+                return i
+        i += 1
+    return 0
+
+pub func close(pool: inout wire.Buffer, id: Int) -> Int:
+    if id == 0 || names[id] == 0:
+        return 0
+    let n = names[id] + lengths[id]
+    let after = starts[id] + n
+    wire.move_within(pool, starts[id], after, used - after)
+    used -= n
+    wire.clear(pool, used, n)
+    names[id] = 0
+    lengths[id] = 0
+    var i: Int = 1
+    while i < 64:
+        if names[i] > 0 && starts[i] >= after:
+            starts[i] = starts[i] - n
+        i += 1
+    return id
+
+pub func update(
+    pool: inout wire.Buffer,
+    found: Int,
+    uri: wire.View,
+    text: wire.View,
+    version: Int
+) -> Int:
+    var id = found
+    if id == 0:
+        id = 1
+        while id < 64 && names[id] != 0:
+            id += 1
+    else if version <= versions[id]:
+        return 0
+    if id == 64 || used - names[id] - lengths[id] + uri.len + text.len > CAPACITY:
+        return -1
+    close(pool, id)
+    starts[id] = used
+    names[id] = uri.len
+    lengths[id] = text.len
+    versions[id] = version
+    wire.put_view(pool, used, uri)
+    used += uri.len
+    wire.put_view(pool, used, text)
+    used += text.len
+    return id
+
+pub func uri(pool: borrow wire.Buffer, id: Int) -> wire.View:
+    return wire.view(pool, starts[id], names[id])
+
+pub func document(pool: borrow wire.Buffer, id: Int) -> wire.View:
+    return wire.view(pool, starts[id] + names[id], lengths[id])
+
+pub func version(id: Int) -> Int:
+    return versions[id]
+
+// Positions in the wire protocol count UTF-16 code units, not source bytes.
+pub func offset(doc: wire.View, row: Int, column: Int) -> Int:
+    if row < 0 || column < 0:
+        return -1
+    var i: Int = 0
+    var line: Int = 0
+    var col: Int = 0
+    while i <= doc.len:
+        if line == row && col == column:
+            return i
+        if line > row || i == doc.len:
+            break
+        let width = utf8.width(doc.data, doc.len, i)
+        if width == 0:
+            return -1
+        if wire.view_byte(doc, i) == 10:
+            line += 1
+            col = 0
+        else:
+            col += 1
+            if width == 4:
+                // A position between two surrogates names their character.
+                if line == row && col == column:
+                    return i
+                col += 1
+        i += width
+    return -1
+
+pub func reset() -> Int:
+    cursor = 0
+    row = 0
+    character = 0
+    return 0
+
+func position(doc: wire.View, at: Int) -> Int:
+    if cursor > at:
+        reset()
+    while cursor < at && cursor < doc.len:
+        let width = utf8.width(doc.data, doc.len, cursor)
+        if width == 0 || cursor + width > at:
+            break
+        if wire.view_byte(doc, cursor) == 10:
+            row += 1
+            character = 0
+        else:
+            character += 1
+            if width == 4:
+                character += 1
+        cursor += width
+    bin.raw("{\"character\":")
+    bin.number(character)
+    bin.raw(",\"line\":")
+    bin.number(row)
+    return bin.byte0(125)
+
+pub func span(doc: wire.View, first: Int, last: Int) -> Int:
+    bin.raw("{\"start\":")
+    position(doc, first)
+    bin.raw(",\"end\":")
+    position(doc, last)
+    return bin.byte0(125)
+
+pub const DETAIL: Int = 240
+
+pub func declaration(doc: wire.View, at: Int, limit: Int) -> Int:
+    var first = at
+    while first > 0 && wire.view_byte(doc, first - 1) != 10:
+        first -= 1
+    while first < at && wire.view_byte(doc, first) == 32:
+        first += 1
+    var i = first
+    while i < doc.len:
+        let c = wire.view_byte(doc, i)
+        if c < 32 || c == 47 && wire.view_byte(doc, i + 1) == 47:
+            break
+        if i - first >= limit && (c & 192) != 128:
+            break
+        if c == 34 || c == 92:
+            bin.byte0(92)
+        bin.byte0(c)
+        i += 1
+    return i
+
+func line_end(doc: wire.View, at: Int) -> Int:
+    var i = at
+    while i < doc.len && wire.view_byte(doc, i) != 10:
+        i += 1
+    return i
+
+func line_text(doc: wire.View, first: Int, last: Int) -> Int:
+    for i in first..<last:
+        let c = wire.view_byte(doc, i)
+        if c == 34 || c == 92:
+            bin.byte0(92)
+        if c >= 32:
+            bin.byte0(c)
+    return last
+
+func begins(doc: wire.View, at: Int, key: borrow String) -> Bool:
+    for i in 0..<key.len:
+        if wire.view_byte(doc, at + i) != key[i] as Int:
+            return false
+    return true
+
+// The effects on the next line and the comment above complete a declaration.
+pub func notes(doc: wire.View, at: Int) -> Int:
+    var i = line_end(doc, at) + 1
+    while wire.view_byte(doc, i) == 32:
+        i += 1
+    if begins(doc, i, "uses "):
+        bin.raw("\\n    ")
+        line_text(doc, i, line_end(doc, i))
+    var first = at
+    while first > 0 && wire.view_byte(doc, first - 1) != 10:
+        first -= 1
+    let line = first
+    while first > 0:
+        var up = first - 1
+        while up > 0 && wire.view_byte(doc, up - 1) != 10:
+            up -= 1
+        var start = up
+        while wire.view_byte(doc, start) == 32:
+            start += 1
+        if !begins(doc, start, "///"):
+            break
+        first = up
+    if first < line:
+        bin.raw("\\n")
+    while first < line:
+        while wire.view_byte(doc, first) == 32:
+            first += 1
+        first += 3
+        if wire.view_byte(doc, first) == 32:
+            first += 1
+        bin.raw("\\n")
+        first = line_text(doc, first, line_end(doc, first)) + 1
+    return first
+
+pub func name(doc: wire.View, first: Int, last: Int) -> Int:
+    var i = first
+    while i < last:
+        bin.byte0(wire.view_byte(doc, i))
+        i += 1
+    return last
+
+pub func formatted(doc: wire.View, result: wire.View) -> Int:
+    var i: Int = 0
+    if doc.len == result.len:
+        while i < doc.len && wire.view_byte(doc, i) == wire.view_byte(result, i):
+            i += 1
+        if i == doc.len:
+            return bin.raw("[]")
+    bin.raw("[{\"range\":")
+    span(doc, 0, doc.len)
+    bin.raw(",\"newText\":\"")
+    i = 0
+    while i < result.len:
+        let c = wire.view_byte(result, i)
+        if c == 10:
+            bin.raw("\\n")
+        else if c < 32:
+            bin.raw("\\u00")
+            let digits = "0123456789abcdef"
+            bin.byte0(digits[c / 16] as Int)
+            bin.byte0(digits[c % 16] as Int)
+        else:
+            if c == 34 || c == 92:
+                bin.byte0(92)
+            bin.byte0(c)
+        i += 1
+    return bin.raw("\"}]")

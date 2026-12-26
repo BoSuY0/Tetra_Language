@@ -2,15 +2,15 @@
 // implementation fields that are not contract parameters.
 module link.interface_closures
 
-import frontend.closures as closures
-import frontend.lexer as lex
-import ir.provenance as flows
+import check.closures as closures
+import check.lexer as lex
+import check.provenance as flows
 import lib.core.wire as wire
-import link.image as bin
-import sema.callback_contract as callable
-import sema.generic as gen
-import sema.signature as sig
-import sema.symbols as sym
+import base.output as bin
+import check.callback_contract as callable
+import check.generic as gen
+import check.signature as sig
+import check.symbols as sym
 
 pub func synthetic(id: Int) -> Bool:
     return sym.kind(id) == 3 && lex.eq(sym.token(id), "fn")

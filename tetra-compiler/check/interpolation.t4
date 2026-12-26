@@ -1,0 +1,83 @@
+module check.interpolation
+
+import check.catalog as catalog
+import check.lexer as lex
+import check.code as ir
+import base.host as host
+import check.generic as gen
+import check.symbols as sym
+
+// A positive piece names a literal token. A negative piece names a frame slot.
+// Nested interpolations use independent suffixes of the same work area.
+var pieces: [65536]Int
+var displays: [65536]Int
+var count: Int
+var display_id: Int
+var join_id: Int
+
+pub func start(t: Int) -> Int
+uses io:
+    if display_id == 0:
+        let owner = catalog.interpolation()
+        display_id = sym.lookup_from(0, owner, lex.span(host.append("display"), 7, 1))
+        join_id = sym.lookup_from(0, owner, lex.span(host.append("join"), 4, 1))
+    sym.require(t, sym.effect(display_id))
+    sym.call_budget(display_id, t)
+    return count
+
+pub func text(piece: Int) -> Int
+uses io:
+    if lex.end(piece) - lex.begin(piece) > 2:
+        if count >= 65536:
+            return lex.error(piece, "too many string fragments")
+        pieces[count] = piece
+        displays[count] = 0
+        count += 1
+    return count
+
+pub func input(t: Int, ty: Int) -> Int
+uses io:
+    if count >= 65536:
+        return lex.error(t, "too many string fragments")
+    if ty <= 0 || !gen.accepts(display_id, ty):
+        return lex.error(t, "string interpolation requires Display")
+    displays[count] = gen.single(display_id, ty)
+    let words = sym.returned(ty)
+    if words > 0:
+        ir.emit(ir.COPY, sym.reserve(words * 8), words)
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    pieces[count] = slot
+    count += 1
+    return count
+
+// Join a balanced tree so a long prefix is not copied for each expression.
+func pair(a: Int, b: Int) -> Int
+uses io:
+    if b == a + 1:
+        let item = pieces[a]
+        if item > 0:
+            return ir.emit(ir.TEXT, item, 0)
+        return ir.emit(ir.LOCAL, item, 0)
+    let mid = a + (b - a) / 2
+    pair(a, mid)
+    pair(mid, b)
+    return ir.emit(ir.CALL, join_id, 2)
+
+// Evaluate every input exactly once, left to right, before the first Display.
+pub func result(first: Int) -> Int
+uses io:
+    if count <= first:
+        return host.fail("missing interpolation expression")
+    var i = first
+    while i < count:
+        if displays[i] != 0:
+            ir.emit(ir.LOCAL, pieces[i], 0)
+            ir.emit(ir.CALL, displays[i], 1)
+            let converted = sym.reserve(8)
+            ir.emit(ir.SAVE, converted, 0)
+            pieces[i] = converted
+        i += 1
+    pair(first, count)
+    count = first
+    return 3

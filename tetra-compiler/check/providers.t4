@@ -1,0 +1,136 @@
+// The signed library ID alone cannot grant access to arbitrary provider code.
+// Resolve only files in the compiler-pinned index and hash their raw bytes
+// before lexing. No bundle-relative imports or implicit directory scans.
+module check.providers
+
+import check.lexer as lex
+import lib.core.wire as wire
+import base.output as bin
+import base.digest as sha
+import base.host as host
+import base.limits.{ MODULES }
+import base.pins as pins
+
+var names: [MODULES + 1]Int
+var digests: [MODULES + 1]Int
+var files: [MODULES + 2]Int
+var active: [MODULES + 1]u8
+var starts: [MODULES]Int
+var lengths: [MODULES]Int
+var sums: [MODULES]Int
+var total: Int
+var portable: Int
+var count: Int
+var cursor: Int
+var limit: Int
+
+func field(separator: Int) -> Int
+uses io:
+    let first = cursor
+    while cursor < limit && host.byte_at(cursor) != separator:
+        cursor += 1
+    if cursor >= limit || cursor == first:
+        return host.fail("invalid library index entry")
+    cursor += 1
+    return first
+
+func digest() -> Int
+uses io:
+    let start = field(10)
+    if cursor - start != 65:
+        return host.fail("invalid library digest")
+    return start
+
+func load(standard: Bool) -> Int
+uses io:
+    var separator: Int = 32
+    if standard:
+        cursor = host.verified(pins.STANDARD)
+        separator = 10
+    else:
+        cursor = host.verified(pins.LIBRARY)
+    limit = host.length() - 1
+    while cursor < limit:
+        if total == MODULES:
+            return host.fail("provider module limit")
+        total += 1
+        let at = field(separator)
+        names[total] = lex.span(at, cursor - at - 1, 4)
+        if !standard:
+            digests[total] = digest()
+        files[total] = count
+        while cursor < limit && host.byte_at(cursor) == 43:
+            if count >= MODULES:
+                return host.fail("provider file limit")
+            cursor += 1
+            starts[count] = field(10)
+            lengths[count] = cursor - 1 - starts[count]
+            sums[count] = digest()
+            count += 1
+    files[total + 1] = count
+    if !standard:
+        portable = total
+    return total
+
+// The wider source distribution is available only during source builds.
+// It cannot widen the TSIR provider set or modify a signed library ID.
+pub func installed(t: Int) -> Int
+uses io:
+    if total == 0:
+        load(false)
+    if total == portable:
+        load(true)
+    var i: Int = 1
+    while i <= total:
+        if lex.same(t, names[i]):
+            return i
+        i += 1
+    return 0
+
+pub func lookup(t: Int) -> Int
+uses io:
+    if total == 0:
+        load(false)
+    var i: Int = 1
+    while i <= portable:
+        if lex.same(t, names[i]):
+            active[i] = 1u8
+            return i
+        i += 1
+    return lex.error(t, "TSIR: unknown library provider")
+
+pub func size(id: Int) -> Int:
+    return files[id + 1] - files[id]
+
+pub func verify(id: Int, index: Int, first: Int, n: Int) -> Int
+uses io:
+    if index >= size(id):
+        return host.fail("TSIR: unexpected library fragment")
+    let hash = sha.hex(host.view(first, n))
+    if bin.compare(hash, host.view(sums[files[id] + index], 64)) != 0:
+        return lex.error(names[id], "TSIR: provider content mismatch")
+    return first
+
+pub func open(id: Int, i: Int) -> Int
+uses io:
+    let f = files[id] + i
+    let at = host.asset_view(host.view(starts[f], lengths[f]))
+    return verify(id, i, at, host.length() - 1 - at)
+
+// Index order is byte order of the complete module name. The ID commits
+// to canonical merged sources, including all transitive provider fragments.
+pub func identity() -> wire.View
+uses io:
+    let mark = bin.pos()
+    var i: Int = 1
+    while i <= total:
+        if active[i] != 0:
+            let start = lex.begin(names[i])
+            bin.append(host.view(start, lex.end(names[i]) - start))
+            bin.byte0(58)
+            bin.append(host.view(digests[i], 64))
+            bin.byte0(10)
+        i += 1
+    let id = sha.hex(bin.tail(mark))
+    bin.rewind(mark)
+    return id

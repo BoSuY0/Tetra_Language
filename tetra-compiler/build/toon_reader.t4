@@ -1,0 +1,455 @@
+// Decode strict TOON v3.3 with two-space indentation into JSON. Strings and
+// keys are decoded here, so a repeated key is found under any spelling. Every
+// array declaration is checked against its actual rows, columns and values.
+module build.toon_reader
+
+import base.paths as paths
+import base.spelling as str
+import base.toon as toon
+import lib.core.wire as wire
+import base.output as bin
+import base.json_writer as json
+import base.column as col
+import base.files as files
+import base.host as host
+
+const KEYS: Int = 1048576
+const DEPTH: Int = 256
+
+// The current line without its indentation and trailing blanks. DEPTH is -1
+// after the last line; `gap` tells whether blank lines came before this one.
+var cursor: Int
+var end: Int
+var depth: Int
+var after: Int
+var gap: Bool
+
+// Decoded keys of every open object and the fields of an open table.
+var keys: ptr
+var top: Int
+
+var delimiter: Int
+var length: Int
+
+// A table repeats its fields for every row. Bound the expanded document,
+// leaving space for all outstanding closing delimiters. An escaped byte
+// takes at most six bytes.
+func room(bytes: Int) -> Int
+uses io:
+    if bytes > (16777216 - 1024 - bin.pos()) / 6:
+        return host.fail("expanded TOON document exceeds output capacity")
+    return bytes
+
+func blank(c: Int) -> Bool:
+    return c == 32 || c >= 9 && c <= 13
+
+func digit(c: Int) -> Bool:
+    return c >= 48 && c <= 57
+
+func next(s: wire.View) -> Int
+uses io:
+    gap = false
+    while after < s.len:
+        cursor = after
+        end = cursor
+        while end < s.len && wire.view_byte(s, end) != 10:
+            end += 1
+        after = end + 1
+        let begin = cursor
+        while cursor < end && wire.view_byte(s, cursor) == 32:
+            cursor += 1
+        if cursor < end && wire.view_byte(s, cursor) == 9:
+            return host.fail("tabs cannot indent TOON input")
+        while end > cursor && blank(wire.view_byte(s, end - 1)):
+            end -= 1
+        if cursor < end:
+            if cursor - begin & 1 != 0:
+                return host.fail("TOON indentation must use two spaces")
+            depth = (cursor - begin) / 2
+            if depth > DEPTH:
+                return host.fail("TOON nesting too deep")
+            return depth
+        gap = true
+    cursor = s.len
+    end = s.len
+    depth = -1
+    return depth
+
+// Find a byte outside double quotes, or return -1.
+func find(s: wire.View, from: Int, to: Int, code: Int) -> Int:
+    var i = from
+    var quoted = false
+    while i < to:
+        let c = wire.view_byte(s, i)
+        if quoted && c == 92:
+            i += 1
+        else if c == 34:
+            quoted = !quoted
+        else if c == code && !quoted:
+            return i
+        i += 1
+    return -1
+
+func trim(s: wire.View, from: Int, to: Int) -> wire.View:
+    var first = from
+    var last = to
+    while first < last && blank(wire.view_byte(s, first)):
+        first += 1
+    while last > first && blank(wire.view_byte(s, last - 1)):
+        last -= 1
+    return paths.slice(s, first, last)
+
+func hex(c: Int) -> Int:
+    if digit(c):
+        return c - 48
+    let letter = c | 32
+    if letter >= 97 && letter <= 102:
+        return letter - 87
+    return -1
+
+func scalar(s: wire.View, at: Int) -> Int
+uses io:
+    var n: Int = 0
+    for i in at..<(at + 4):
+        let value = hex(wire.view_byte(s, i))
+        if value < 0:
+            return host.fail("invalid Unicode escape in TOON string")
+        n = n * 16 + value
+    if n >= 55296 && n <= 57343:
+        return host.fail("surrogate escape in TOON string")
+    if n < 128:
+        return bin.byte0(n)
+    if n < 2048:
+        return bin.pair(192 | n >> 6, 128 | n & 63)
+    bin.byte0(224 | n >> 12)
+    return bin.pair(128 | n >> 6 & 63, 128 | n & 63)
+
+// Decode a quoted token and intern its contents.
+func unquote(s: wire.View) -> Int
+uses io:
+    let last = s.len - 1
+    if last < 1 || wire.view_byte(s, last) != 34:
+        return host.fail("unterminated TOON string")
+    room(s.len)
+    let start = bin.pos()
+    var i: Int = 1
+    while i < last:
+        let c = wire.view_byte(s, i)
+        i += 1
+        if c == 34 || c < 32 && c != 9:
+            return host.fail("invalid character in TOON string")
+        if c != 92:
+            bin.byte0(c)
+            continue
+        let code = wire.view_byte(s, i)
+        i += 1
+        if i > last:
+            return host.fail("unterminated TOON string")
+        if code == 34 || code == 92:
+            bin.byte0(code)
+        else if code == 110:
+            bin.byte0(10)
+        else if code == 114:
+            bin.byte0(13)
+        else if code == 116:
+            bin.byte0(9)
+        else if code == 117 && i + 4 <= last:
+            scalar(s, i)
+            i += 4
+        else:
+            return host.fail("invalid escape in TOON string")
+    return str.capture(start)
+
+func primitive(s: wire.View) -> Int
+uses io:
+    room(s.len + 1)
+    if wire.view_byte(s, 0) == 34:
+        return json.quoted(str.text(unquote(s)))
+    for i in 0..<s.len:
+        if wire.view_byte(s, i) == 34:
+            return host.fail("misplaced quote in TOON value")
+    if files.equal(s, "true") || files.equal(s, "false") || files.equal(s, "null"):
+        return bin.append(s)
+    if toon.number(s):
+        return bin.pos()
+    return json.quoted(s)
+
+func name(s: wire.View) -> Int
+uses io:
+    let first = wire.view_byte(s, 0)
+    if first == 34:
+        return unquote(s)
+    var i: Int = 0
+    while i < s.len:
+        let c = wire.view_byte(s, i)
+        let letter = c == 95 || c >= 65 && c <= 90 || c >= 97 && c <= 122
+        if !letter && (i == 0 || c != 46 && !digit(c)):
+            return host.fail("invalid TOON key")
+        i += 1
+    if i == 0:
+        return host.fail("missing TOON key")
+    return str.intern(s)
+
+func declare(id: Int, base: Int) -> Int
+uses io:
+    for i in base..<top:
+        if col.read(keys, i) == id:
+            return host.fail("duplicate TOON key")
+    if top == KEYS:
+        return host.fail("too many TOON keys")
+    col.write(keys, top, id)
+    top += 1
+    return id
+
+func key(s: wire.View, base: Int) -> Int
+uses io:
+    let id = declare(name(s), base)
+    if top != base + 1:
+        bin.byte0(44)
+    room(str.text(id).len + 1)
+    json.quoted(str.text(id))
+    return bin.byte0(58)
+
+// Read `[count]`, `[count|]` or `[count<tab>]` and an optional field list.
+// Return the position after the colon and leave the fields on the key stack.
+func header(s: wire.View) -> Int
+uses io:
+    var i = cursor + 1
+    length = 0
+    while digit(wire.view_byte(s, i)) && i < end:
+        length = length * 10 + wire.view_byte(s, i) - 48
+        if length > 1000000:
+            return host.fail("too many TOON entries")
+        i += 1
+    if i == cursor + 1 || wire.view_byte(s, cursor + 1) == 48 && i > cursor + 2:
+        return host.fail("invalid TOON count")
+    delimiter = 44
+    let c = wire.view_byte(s, i)
+    if c == 9 || c == 124:
+        delimiter = c
+        i += 1
+    if i >= end || wire.view_byte(s, i) != 93:
+        return host.fail("invalid TOON array header")
+    i += 1
+    let base = top
+    if i < end && wire.view_byte(s, i) == 123:
+        let last = find(s, i + 1, end, 125)
+        if last < 0:
+            return host.fail("invalid TOON array header")
+        while i < last:
+            let stop = part(s, i + 1, last)
+            declare(name(trim(s, i + 1, stop)), base)
+            i = stop
+        i += 1
+    if i >= end || wire.view_byte(s, i) != 58:
+        return host.fail("invalid TOON array header")
+    return i + 1
+
+func part(s: wire.View, from: Int, to: Int) -> Int:
+    let i = find(s, from, to, delimiter)
+    if i < 0:
+        return to
+    return i
+
+func row(s: wire.View, base: Int) -> Int
+uses io:
+    var i = cursor - 1
+    bin.byte0(123)
+    for k in base..<top:
+        if i >= end:
+            return host.fail("missing TOON value")
+        if k != base:
+            bin.byte0(44)
+        room(str.text(col.read(keys, k)).len + 1)
+        json.quoted(str.text(col.read(keys, k)))
+        bin.byte0(58)
+        let stop = part(s, i + 1, end)
+        primitive(trim(s, i + 1, stop))
+        i = stop
+    if i < end:
+        return host.fail("too many TOON values")
+    bin.byte0(125)
+    return next(s)
+
+func inline(s: wire.View, from: Int, count: Int) -> Int
+uses io:
+    var i = from - 1
+    for k in 0..<count:
+        if i >= end:
+            return host.fail("missing TOON value")
+        if k != 0:
+            bin.byte0(44)
+        let stop = part(s, i + 1, end)
+        primitive(trim(s, i + 1, stop))
+        i = stop
+    if i < end:
+        return host.fail("too many TOON values")
+    return next(s)
+
+// Entries of an array declared on this line have exactly one depth.
+func array(s: wire.View, child: Int) -> Int
+uses io:
+    let base = top
+    let from = header(s)
+    let count = length
+    let table = top > base
+    bin.byte0(91)
+    if from < end:
+        if table:
+            return host.fail("unexpected values after TOON fields")
+        inline(s, from, count)
+        return bin.byte0(93)
+    next(s)
+    // A nested table has its own delimiter, but only rows need this one.
+    for i in 0..<count:
+        if gap || depth != child || !table && !marker(s):
+            return host.fail("TOON array count or indentation mismatch")
+        if i != 0:
+            bin.byte0(44)
+        if table:
+            row(s, base)
+        else:
+            item(s)
+    top = base
+    return bin.byte0(93)
+
+func marker(s: wire.View) -> Bool:
+    return cursor < end && wire.view_byte(s, cursor) == 45 &&
+        (cursor + 1 == end || wire.view_byte(s, cursor + 1) == 32)
+
+func list(s: wire.View) -> Int
+uses io:
+    let level = depth
+    bin.byte0(91)
+    var first = true
+    while depth == level && marker(s):
+        if !first:
+            bin.byte0(44)
+        first = false
+        item(s)
+    return bin.byte0(93)
+
+func item(s: wire.View) -> Int
+uses io:
+    room(1)
+    let level = depth
+    cursor += 1
+    while cursor < end && blank(wire.view_byte(s, cursor)):
+        cursor += 1
+    if cursor == end:
+        bin.raw("{}")
+        return next(s)
+    let open = find(s, cursor, end, 91)
+    if open < 0 && find(s, cursor, end, 58) < 0:
+        primitive(paths.slice(s, cursor, end))
+        return next(s)
+    if open == cursor:
+        return array(s, level + 1)
+    let base = top
+    bin.byte0(123)
+    entry(s, base, level + 2)
+    members(s, base, level + 1)
+    return bin.byte0(125)
+
+func entry(s: wire.View, base: Int, child: Int) -> Int
+uses io:
+    let open = find(s, cursor, end, 91)
+    let colon = find(s, cursor, end, 58)
+    if open >= 0 && (colon < 0 || open < colon):
+        key(trim(s, cursor, open), base)
+        cursor = open
+        return array(s, child)
+    if colon < 0:
+        return host.fail("expected a TOON key and value")
+    key(trim(s, cursor, colon), base)
+    let value = trim(s, colon + 1, end)
+    if value.len > 0:
+        if files.equal(value, "[]"):
+            bin.append(value)
+        else:
+            primitive(value)
+        return next(s)
+    next(s)
+    if depth == child:
+        return block(s)
+    return bin.raw("{}")
+
+func members(s: wire.View, base: Int, level: Int) -> Int
+uses io:
+    while depth >= level:
+        if depth > level:
+            return host.fail("invalid TOON object indentation")
+        if marker(s):
+            break
+        entry(s, base, level + 1)
+    gap = false
+    top = base
+    return level
+
+func block(s: wire.View) -> Int
+uses io:
+    if marker(s):
+        return list(s)
+    if wire.view_byte(s, cursor) == 91:
+        return array(s, depth + 1)
+    let base = top
+    bin.byte0(123)
+    members(s, base, depth)
+    return bin.byte0(125)
+
+func document(s: wire.View) -> Int
+uses io:
+    if depth < 0:
+        return bin.raw("{}")
+    if depth != 0:
+        return host.fail("TOON input starts with indentation")
+    let text = paths.slice(s, cursor, end)
+    if files.equal(text, "[]"):
+        bin.append(text)
+        return next(s)
+    if !marker(s) && find(text, 0, text.len, 58) < 0 && find(text, 0, text.len, 91) < 0:
+        primitive(text)
+        return next(s)
+    return block(s)
+
+pub func decode(s: wire.View) -> Int
+uses io:
+    let nil: ptr = 0
+    if keys == nil:
+        keys = col.reserve(KEYS)
+    after = 0
+    top = 0
+    next(s)
+    let start = bin.pos()
+    document(s)
+    if depth >= 0:
+        return host.fail("unexpected TOON input after the document")
+    return str.capture(start)
+
+// `[2]: a,b` is a TOON array. Other brackets and braces begin JSON.
+func table(s: wire.View, at: Int) -> Bool:
+    var i = at + 1
+    while digit(wire.view_byte(s, i)):
+        i += 1
+    if i == at + 1:
+        return false
+    if wire.view_byte(s, i) == 9 || wire.view_byte(s, i) == 124:
+        i += 1
+    if wire.view_byte(s, i) != 93:
+        return false
+    let c = wire.view_byte(s, i + 1)
+    return c == 58 || c == 123
+
+pub func input(id: Int, format: Int) -> Int
+uses io:
+    let s = str.text(id)
+    let auto = format == 0 || str.is(format, "auto")
+    var i: Int = 0
+    while i < s.len && blank(wire.view_byte(s, i)):
+        i += 1
+    let c = wire.view_byte(s, i)
+    if str.is(format, "json") || auto && (c == 123 || c == 91 && !table(s, i)):
+        return id
+    if !auto && !str.is(format, "toon"):
+        return host.fail("expected auto, json or toon input")
+    return decode(s)

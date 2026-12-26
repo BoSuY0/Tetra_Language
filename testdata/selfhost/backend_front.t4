@@ -7,15 +7,15 @@ import backend_fixture as fx
 import backend_process as service
 import backend_sample as sample
 import backend_tool as t
-import driver.paths as paths
-import driver.spelling as str
+import base.paths as paths
+import base.spelling as str
 import lib.core.http.message as msg
 import lib.core.net.poll as poll
 import lib.core.net.socket as net
 import lib.core.process as proc
 import lib.core.wire as w
 import lib.sys.linux as linux
-import runtime.files as files
+import base.files as files
 
 const GET: String = "GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n"
 const REPLY: String = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"

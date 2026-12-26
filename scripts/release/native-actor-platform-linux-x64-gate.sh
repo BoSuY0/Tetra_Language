@@ -24,7 +24,7 @@ if [[ $(uname -sm) != 'Linux x86_64' ]] ||
     exit 2
 fi
 
-version=$(sed -n 's/^    return "\(v[0-9.]*\)"$/\1/p' tetra-compiler/driver/output.t4)
+version=$(sed -n 's/^    return "\(v[0-9.]*\)"$/\1/p' tetra-compiler/base/printer.t4)
 if [[ $local_release == true && $version != v1.0.0 ]]; then
     printf 'Local release needs v1.0.0. Current source: %s\n' "$version" >&2
     exit 1

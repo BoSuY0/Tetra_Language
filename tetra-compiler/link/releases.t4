@@ -2,15 +2,15 @@
 // identity from the logical type, never from the size chosen by a backend.
 module link.releases
 
-import driver.document as doc
+import base.document as doc
 import lib.core.json.codec as json
 import lib.core.wire as wire
-import link.image as bin
-import runtime.digest as sha
-import runtime.host as host
-import sema.signature as sig
-import sema.symbols as sym
-import sema.variants as variants
+import base.output as bin
+import base.digest as sha
+import base.host as host
+import check.signature as sig
+import check.symbols as sym
+import check.variants as variants
 
 var names: [16384]u8
 var types: [256]Int

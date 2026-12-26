@@ -6,13 +6,13 @@
 module bounds_report
 
 import backend_tool as t
-import driver.document as doc
-import driver.paths as paths
-import driver.spelling as s
-import driver.structured as fields
+import base.document as doc
+import base.paths as paths
+import base.spelling as s
+import base.structured as fields
 import lib.core.wire as w
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 // Linux x64 compares an index with the length word and jumps on unsigned >=.
 const guard_code: String = "\x48\x3b\x48\xf8\x0f\x83"

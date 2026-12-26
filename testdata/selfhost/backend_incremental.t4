@@ -3,12 +3,12 @@
 module backend_incremental
 
 import backend_tool as t
-import driver.content as content
-import driver.paths as paths
-import driver.spelling as str
+import base.content as content
+import base.paths as paths
+import base.spelling as str
 import lib.core.wire as wire
-import link.image as bin
-import link.json as json
+import base.output as bin
+import base.json_writer as json
 
 func stats(cache: borrow String, first: borrow String) -> Int
 uses io:

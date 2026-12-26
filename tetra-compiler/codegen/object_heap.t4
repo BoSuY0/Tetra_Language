@@ -4,10 +4,10 @@
 module codegen.object_heap
 
 import codegen.addressing as addressing
-import ir.code as ir
+import check.code as ir
 import link.fixups as links
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 var descriptors: Bool
 var owners: Bool

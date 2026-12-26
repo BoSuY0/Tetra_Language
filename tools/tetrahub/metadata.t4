@@ -2,19 +2,19 @@
 // signed TetraHub service. Recompute metadata from the archive on every read.
 module tools.tetrahub.metadata
 
-import driver.capsule as cap
-import driver.document as data
-import driver.paths as paths
-import driver.projects as graph
-import driver.spelling as str
-import driver.structured as doc
-import driver.toon_reader as reader
+import build.capsule as cap
+import base.document as data
+import base.paths as paths
+import build.projects as graph
+import base.spelling as str
+import base.structured as doc
+import build.toon_reader as reader
 import lib.core.wire as wire
-import link.image as bin
-import link.json as json
-import runtime.host as host
-import runtime.targets as targets
-import runtime.version as version
+import base.output as bin
+import base.json_writer as json
+import base.host as host
+import base.targets as targets
+import base.version as version
 
 pub struct Item:
     pub id: Int

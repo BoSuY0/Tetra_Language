@@ -1,0 +1,168 @@
+module commands.smoke
+
+import base.flags as flags
+import build.invoke as invoke
+import base.printer as output
+import base.paths as paths
+import build.platforms as platforms
+import build.runner as runner
+import commands.smoke_report as report
+import commands.smoke_set as profile
+import base.spelling as str
+import base.structured as doc
+import build.temporary as stage
+import lib.core.wire as wire
+import base.output as bin
+import link.tool as tool
+import base.host as host
+import base.targets as targets
+
+var target: Int
+var root: Int
+var directory: Int
+var published: Int
+var execute: Bool
+var wasm: Bool
+
+func includes(text: Int, part: Int) -> Bool
+uses io:
+    let a = str.text(text)
+    let b = str.text(part)
+    var i: Int = 0
+    while i + b.len <= a.len:
+        if bin.compare(paths.slice(a, i, i + b.len), b) == 0:
+            return true
+        i += 1
+    return false
+
+func build(i: Int, file: Int) -> Int
+uses io:
+    invoke.compiler("build")
+    // Each program is built once. The project cache would only lose its own entries.
+    tool.arg("--no-incremental")
+    tool.option("--target=", wire.text_view(targets.name(target)))
+    if target == 1 || target == 14 || target == 15:
+        tool.arg("--memory-runtime-v2")
+        if flags.has("islands-debug") && flags.enabled("islands-debug"):
+            tool.arg("--islands-debug")
+    if profile.deterministic(i):
+        tool.arg("--deterministic-clock")
+    if flags.has("runtime"):
+        tool.option("--runtime=", str.text(flags.value("runtime")))
+    tool.arg("-o")
+    tool.option("", str.text(file))
+    let from = paths.join(root, profile.path(i))
+    tool.option("", str.text(from))
+    return invoke.execute(root, 60)
+
+func check(i: Int) -> Int
+uses io:
+    let stem = profile.name(i)
+    let name = str.join(stem, targets.extension(target), 0)
+    let file = paths.join(directory, name)
+    let path = paths.join(published, name)
+    let expected = profile.diagnostic(i)
+    let status = build(i, file)
+    if status != 0:
+        let text = invoke.text()
+        if expected != 0 && !invoke.signaled() && includes(text, expected):
+            return report.record(i, 0, -1, text, 0)
+        return report.record(i, 0, -1, text, str.join(0, "build: ", text))
+    if expected != 0:
+        let problem = str.join(0, "build succeeded, expected diagnostic: ", expected)
+        return report.record(i, path, -1, 0, problem)
+    if !execute:
+        return report.record(i, path, -1, 0, 0)
+    var code: Int = 0
+    if target == 2:
+        code = runner.web_file(directory, file, stem)
+    else if wasm:
+        code = runner.wasi_file(file, root, 30, false)
+    else:
+        tool.reset()
+        tool.option("", str.text(file))
+        code = invoke.execute(root, 30)
+    if invoke.signaled() || code != profile.expected(i):
+        let failed = str.join(0, "unexpected process exit: ", invoke.text())
+        return report.record(i, path, code, 0, failed)
+    return report.record(i, path, code, 0, 0)
+
+func artifacts(path: Int) -> Int
+uses io:
+    let base = str.text(paths.leaf(path))
+    var end = base.len
+    while end > 0 && wire.view_byte(base, end - 1) != 46:
+        end -= 1
+    if end > 0:
+        end -= 1
+    else:
+        end = base.len
+    var name = str.intern(paths.slice(base, 0, end))
+    if name == 0 || str.is(name, "."):
+        name = str.literal("smoke")
+    return str.join(name, "-artifacts", 0)
+
+func test_all(n: Int, debug: Bool, out: Int) -> Int
+uses io:
+    let format = doc.format("report-format")
+    var parent = paths.absolute(str.literal(".tetra_cache/smoke"))
+    var leaf: Int = 0
+    if wasm && out != 0:
+        parent = paths.absolute(paths.parent(out))
+        leaf = artifacts(out)
+        if paths.kind(paths.join(parent, leaf)) != 0:
+            return host.fail("smoke artifact directory already exists")
+    directory = stage.create(parent)
+    published = directory
+    if leaf != 0:
+        published = paths.join(parent, leaf)
+    var i: Int = 0
+    while i < n:
+        check(i)
+        i += 1
+    if leaf == 0:
+        stage.close(directory)
+    else if !stage.publish(directory, leaf):
+        return host.fail("cannot publish smoke artifacts")
+    return report.finish(target, n, debug, out, format)
+
+pub func run(at: Int) -> Int
+uses io:
+    let spec = "target: run report: report-format: list format: islands-debug runtime: jobs:"
+    if flags.parse(at, spec) != 0:
+        return 2
+    if flags.size() != 0:
+        return output.invalid("smoke does not accept positional arguments")
+    let value = str.text(flags.option("target", "linux-x64"))
+    target = targets.parse(value)
+    if target == 0:
+        return host.unsupported_target(value)
+    if targets.bare(target):
+        return output.invalid("smoke requires a hosted target")
+    var format = output.TEXT
+    if flags.has("format"):
+        format = output.value(flags.position("format"))
+        if format < 0 || !flags.has("list") && format != output.TEXT:
+            return output.invalid("expected --list and text, json or toon")
+    let runtime = flags.option("runtime", "auto")
+    if !str.is(runtime, "auto") && !str.is(runtime, "builtin") && !str.is(runtime, "selfhost"):
+        return output.invalid("unknown runtime")
+    if flags.has("jobs") && host.positive(flags.position("jobs")) > 4:
+        return output.invalid("use one to four parallel build jobs")
+    root = paths.tool_root()
+    let n = profile.load(target)
+    let debug = flags.has("islands-debug") && flags.enabled("islands-debug")
+    // Wasm reports the requested scope as not_run_nonclaim. Only native
+    // Linux builds receive the flag that installs page guards.
+    wasm = target == 2 || target == 12
+    if debug && !wasm && target != 1 && target != 14 && target != 15:
+        return output.invalid("--islands-debug requires a native Linux x86 target")
+    if flags.has("list"):
+        return report.list(target, n, debug, format, root)
+    if root == 0:
+        return host.fail("smoke requires a source checkout")
+    let requested = flags.enabled("run")
+    execute = requested && platforms.probe(target)
+    if requested && wasm && !execute:
+        return host.fail("WebAssembly runner unavailable")
+    return test_all(n, debug, flags.path("report"))

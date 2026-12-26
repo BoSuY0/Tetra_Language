@@ -2,10 +2,10 @@
 // content: private symbols become local, symbols are sorted, sections are packed.
 module elf
 
-import driver.spelling as str
+import base.spelling as str
 import lib.core.wire as wire
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 const SYMBOLS: Int = 65536
 const SECTIONS: Int = 4096

@@ -4,13 +4,13 @@
 # known refusals: lower it after a repair, never raise it for an old type.
 = every type name of the compiler stands in the list of types
 $ {names} @/testdata/selfhost/shapes/types.txt \
-  @/tetra-compiler/frontend/catalog.t4 value_type \
-  @/tetra-compiler/frontend/catalog.t4 vector_name \
-  @/tetra-compiler/frontend/catalog.t4 reserved_type \
-  @/tetra-compiler/sema/actor_types.t4 schema \
-  @/tetra-compiler/sema/raw.t4 resolve \
-  @/tetra-compiler/sema/variants.t4 actor_result \
-  @/tetra-compiler/frontend/editor.t4 handle
+  @/tetra-compiler/check/catalog.t4 value_type \
+  @/tetra-compiler/check/catalog.t4 vector_name \
+  @/tetra-compiler/check/catalog.t4 reserved_type \
+  @/tetra-compiler/check/actor_types.t4 schema \
+  @/tetra-compiler/check/raw.t4 resolve \
+  @/tetra-compiler/check/variants.t4 actor_result \
+  @/tetra-compiler/check/editor.t4 handle
 " every type name is listed\n
 = the caller sees each assignment, on 64 bits
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 2 types 0 86

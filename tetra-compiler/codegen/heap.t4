@@ -4,11 +4,11 @@
 // heap.parts/fast.t4 then run without the lock and take it only for a miss.
 module codegen.heap
 
-import ir.allocator as plan
+import check.allocator as plan
 import codegen.fault_abi as fault
 import link.fixups as links
-import link.image as bin
-import sema.symbols as sym
+import base.output as bin
+import check.symbols as sym
 
 var scoped: Bool
 var enter_at: Int

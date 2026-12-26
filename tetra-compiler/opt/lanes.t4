@@ -2,11 +2,11 @@
 // complete groups of pure operations. The original IR handles the tail.
 module opt.lanes
 
-import frontend.lexer as lex
-import ir.code as ir
-import runtime.cpu as cpu
-import runtime.host as host
-import sema.symbols as sym
+import check.lexer as lex
+import check.code as ir
+import base.cpu as cpu
+import base.host as host
+import check.symbols as sym
 
 pub const STRIDE: Int = 5
 

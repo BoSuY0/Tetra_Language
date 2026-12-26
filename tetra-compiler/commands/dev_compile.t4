@@ -1,0 +1,115 @@
+// Each rebuild uses a fresh copy of the compiler arenas. The caller keeps
+// its argument list and the last good generation even on a fatal diagnostic.
+module commands.dev_compile
+
+import build.build_sources as sources
+import build.context as context
+import commands.dev_cache as cache
+import commands.dev_plan as plan
+import build.pipeline as pipeline
+import base.spelling as str
+import check.catalog as catalog
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import base.output as bin
+import base.json_writer as json
+import link.state_schema as schema
+import link.tool as tool
+import base.files as files
+import base.host as host
+import base.input_log as log
+import base.limits.{ MODULES }
+import base.process as process
+
+var names: [MODULES]Int
+var detail: Int
+
+pub func result() -> Int:
+    return detail
+
+func modules() -> Int
+uses io:
+    let count = catalog.module_count()
+    var i = 0
+    while i < count:
+        let name = sources.label(i + 1)
+        var j = i
+        while j > 0 && str.compare(names[j - 1], name) > 0:
+            names[j] = names[j - 1]
+            j -= 1
+        names[j] = name
+        i += 1
+    json.array()
+    i = 0
+    while i < count:
+        json.item()
+        json.quoted(str.text(names[i]))
+        i += 1
+    return json.close()
+
+func describe(fd: Int) -> Int
+uses io:
+    if !log.complete():
+        return host.fail("requested change is not part of the compiled dependency closure")
+    bin.rewind(0)
+    json.reset()
+    json.object()
+    schema.emit(false)
+    json.key("modules")
+    modules()
+    json.close()
+    return bin.send(fd)
+
+func compile(p: borrow plan.Plan, dest: Int, step: Int, fd: Int, journal: Int) -> Int
+uses io:
+    host.reset_document()
+    host.develop()
+    host.begin_args()
+    host.push_arg(wire.text_view("build"))
+    host.push_arg(wire.text_view("--diagnostics=json"))
+    // The modules and the schema of the state come from the compilation itself.
+    host.push_arg(wire.text_view("--no-incremental"))
+    host.push_arg(wire.text_view("--target"))
+    host.push_arg(str.text(p.target))
+    host.push_arg(wire.text_view("-o"))
+    host.push_arg(str.text(dest))
+    host.push_arg(str.text(p.input))
+    if host.options() != 1:
+        return host.fail("invalid internal compiler command")
+    log.journal(journal)
+    var i = 0
+    while i + 2 <= step:
+        if plan.file(i) != 0:
+            log.change(str.text(plan.file(i)), i)
+        i += 1
+    var capsule = -1
+    if !context.prepare():
+        capsule = host.manifest()
+    if capsule < 0 && !pipeline.configure():
+        return host.fail("expected one Surface target")
+    if pipeline.compile(capsule) != 0:
+        return host.fail("Surface compilation failed")
+    return describe(fd)
+
+pub func build(p: borrow plan.Plan, dest: Int, step: Int) -> Bool
+uses io:
+    let capture = process.memory()
+    let journal = process.memory()
+    let pid = process.fork()
+    if pid == 0:
+        process.redirect(capture, 2)
+        linux.syscall1(37u64, 60u64)
+        let status = compile(p, dest, step, capture, journal)
+        linux.syscall1(231u64, status as u64)
+    let code = process.wait(pid, true)
+    cache.track(journal)
+    var buf = wire.allocate(4194304)
+    let n = files.contents(tool.rewind(capture), buf)
+    linux.close(capture as i64)
+    if n <= 0 || code & 127 != 0:
+        wire.close(buf)
+        detail = str.literal("Surface build did not complete")
+        return false
+    detail = str.intern(wire.view(buf, 0, n))
+    wire.close(buf)
+    return code == 0

@@ -4,20 +4,20 @@
 module codegen.chip
 
 import codegen.riscv as rv
-import frontend.attributes as attrs
-import frontend.lexer as lex
-import ir.code as ir
+import check.attributes as attrs
+import check.lexer as lex
+import check.code as ir
 import link.elf as elf
 import link.elf32 as elf32
 import link.fixups as links
-import link.image as bin
-import link.product as product
+import base.output as bin
+import check.product as product
 import link.tables as tables
-import opt.layout as layout
-import opt.stack as stack
-import runtime.column as columns
-import runtime.host as host
-import sema.symbols as sym
+import check.layout as layout
+import check.stack as stack
+import base.column as columns
+import base.host as host
+import check.symbols as sym
 
 // The instruction of the stack machine that is being written.
 var position: Int

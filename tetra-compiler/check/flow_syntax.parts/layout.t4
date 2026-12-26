@@ -1,0 +1,222 @@
+module check.flow_syntax
+
+// Keep physical coordinates even when recovery blanks a declaration. Layout
+// uses raw indentation and the comment mask for two different purposes.
+var right: [16387]Int
+var top: [16387]Bool
+var hidden: [16387]Bool
+var continued: [16387]Bool
+var opens: [16387]Bool
+var headers: [16387]Int
+var preceding: [16387]Int
+var prefixes: [16387]Int
+var last: Int
+var depth0: Int
+var layout_witness: Int
+var trimmed: [16387]Int
+
+func at_byte(i: Int) -> Int:
+    return wire.view_byte(wire.view(masked, 0, size), i)
+
+func space(c: Int) -> Bool:
+    return c == 32 || c >= 9 && c <= 13
+
+func pref(line: Int, at: Int, text: borrow String) -> Bool:
+    return at + text.len <= right[line] && wire.equals_text(masked, at, text)
+
+func prepare_lines() -> Int
+uses io:
+    lines = 1
+    rows[1] = 0
+    for i in 0..<size:
+        if host.byte_at(i) == 10:
+            lines += 1
+            rows[lines] = i + 1
+    rows[lines + 1] = size
+    var skip = 0
+    for line in 1..<lines + 1:
+        let start = rows[line]
+        let end = rows[line + 1]
+        hidden[line] = false
+        continued[line] = skip > start
+        var i = start
+        while i < end && host.byte_at(i) == 32:
+            i += 1
+        margins[line] = i - start
+        top[line] = i == start && !continued[line] && (i == end || host.byte_at(i) != 9)
+        i = start
+        while i < end && space(at_byte(i)):
+            i += 1
+        leading[line] = i
+        var stop = end
+        while stop > i && space(at_byte(stop - 1)):
+            stop -= 1
+        right[line] = stop
+        if skip > i:
+            i = skip
+        while i < end:
+            let c = at_byte(i)
+            if c == 34 || c == 39 || c == 96 || c == 114:
+                skip = quoted.skip(i, size)
+                if skip > i:
+                    i = skip
+                    continue
+            i += 1
+        opens[line] = skip > end
+    return lines
+
+func blank(line: Int) -> Bool:
+    return hidden[line] || right[line] == leading[line]
+
+func has_colon(line: Int) -> Bool:
+    return !blank(line) && at_byte(right[line] - 1) == 58
+
+func first_flow_header() -> Int:
+    for line in 1..<lines + 1:
+        if blank(line):
+            continue
+        var i = leading[line]
+        if pref(line, i, "pub "):
+            i += 4
+        if pref(line, i, "func ") || pref(line, i, "async func ") || pref(line, i, "impl "):
+            return line
+        if has_colon(line) && (pref(line, i, "struct ") || pref(line, i, "enum ") ||
+           pref(line, i, "test ") || pref(line, i, "capsule ") || pref(line, i, "extern ") ||
+           pref(line, i, "repr(") || pref(line, i, "union ") || pref(line, i, "extension ") ||
+           pref(line, i, "protocol ") || pref(line, i, "actor ") ||
+           pref(line, i, "service ") ||
+           pref(line, i, "state ") || pref(line, i, "view ") || pref(line, i, "command ")):
+            return line
+    return 0
+
+func case_sibling(header: Int, line: Int) -> Bool:
+    if margins[header] != margins[line] || !pref(line, leading[line], "case "):
+        return false
+    let at = leading[header]
+    if pref(header, at, "let ") || pref(header, at, "var ") || pref(header, at, "val "):
+        var i = at + 4
+        while i < right[header] && at_byte(i) != 61:
+            i += 1
+        i += 1
+        while i < right[header] && space(at_byte(i)):
+            i += 1
+        return pref(header, i, "catch ") || pref(header, i, "match ")
+    return pref(header, at, "match ") || pref(header, at, "catch ") ||
+        pref(header, at, "return match ") || pref(header, at, "return catch ")
+
+func copy_line(start: Int, stop: Int) -> Int
+uses io:
+    if stop > start:
+        host.generated(wire.view(masked, start, stop - start))
+    return stop
+
+func emit_line(line: Int) -> Int
+uses io:
+    let start = rows[line]
+    let first = leading[line]
+    let end = rows[line + 1]
+    var i = start
+    if continued[line] || !flow_layout:
+        if !continued[line]:
+            while i < first && (at_byte(i) == 32 || at_byte(i) == 9):
+                host.append(" ")
+                i += 1
+        return copy_line(i, end)
+    while depth0 > 0:
+        let head = headers[depth0]
+        if margins[line] > margins[head] || case_sibling(head, line):
+            break
+        host.append("} ")
+        prefixes[line] += 2
+        depth0 -= 1
+    while i < first && at_byte(i) == 32:
+        i += 1
+    copy_line(start, i)
+    trimmed[line] = first - i
+    if opens[line]:
+        return copy_line(first, end)
+    if has_colon(line):
+        var stop = right[line] - 1
+        while stop > first && space(at_byte(stop - 1)):
+            stop -= 1
+        copy_line(first, stop)
+        host.append(" {")
+        depth0 += 1
+        headers[depth0] = line
+    else:
+        copy_line(first, right[line])
+    return host.append("\n")
+
+func layout() -> Bool
+uses io:
+    host.reset_document()
+    layout_witness = first_flow_header()
+    flow_layout = layout_witness != 0
+    last = 0
+    depth0 = 0
+    var pending = 0
+    for line in 1..<lines + 1:
+        prefixes[line] = 0
+        trimmed[line] = 0
+        preceding[line] = last
+        if hidden[line] || flow_layout && blank(line) && !continued[line]:
+            if line < lines || flow_layout:
+                host.append("\n")
+            continue
+        if flow_layout && !continued[line]:
+            let start = rows[line]
+            let at = start + margins[line]
+            for i in start..<leading[line]:
+                if at_byte(i) == 9 || i == at && wire.view_byte(source(), i) == 9:
+                    return report(TAB, line, i - start + 1)
+            if pending > 0 && margins[line] <= margins[pending] && !case_sibling(pending, line):
+                return report(MISSING, line, 1)
+            pending = 0
+            if has_colon(line) && !opens[line]:
+                pending = line
+        emit_line(line)
+        if !continued[line]:
+            last = line
+    if pending > 0:
+        return report(MISSING, lines, 1)
+    while depth0 > 0:
+        host.append("}\n")
+        depth0 -= 1
+    host.append("\n")
+    return true
+
+// An inserted close refers to the last physical source line. Its exclusive
+// end is the end of that line, never a position in the translated document.
+func synthetic(t: Int) -> Bool:
+    let line = lex.line(t)
+    return line > lines || lex.col(t) <= prefixes[line]
+
+func row(t: Int) -> Int:
+    let line = lex.line(t)
+    if line > lines:
+        if lex.kind(t) == 0:
+            return lines
+        return last
+    if lex.col(t) <= prefixes[line]:
+        return preceding[line]
+    return line
+
+func column(t: Int) -> Int:
+    let line = lex.line(t)
+    if lex.kind(t) == 0 && lex.begin(t) == host.length() - 1:
+        if hidden[lines]:
+            return 1
+        return size - rows[lines] + 1
+    if synthetic(t):
+        let prev = row(t)
+        return leading[prev] - rows[prev] - trimmed[prev] + 1
+    return lex.col(t) - prefixes[line]
+
+func from_token(t: Int) -> Int:
+    let line = row(t)
+    return rows[line] + column(t) - 1 + trimmed[line]
+
+func through_token(t: Int) -> Int:
+    if synthetic(t):
+        return right[row(t)]
+    return from_token(t) + lex.end(t) - lex.begin(t)

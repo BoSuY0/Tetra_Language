@@ -1,0 +1,94 @@
+// A physical register occupies one bit in an operand lifetime mask.
+// The low two bits of an alias encode the spelling's log2 byte width.
+module check.x86_registers
+
+import lib.core.wire as wire
+import base.host as host
+
+pub const NOMEM: Int = 1
+pub const NOSTACK: Int = 2
+pub const PRESERVE: Int = 4
+pub const VOLATILE: Int = 8
+pub const C_ABI: Int = 16
+pub const NAKED: Int = 32
+pub const MODULE: Int = 64
+
+func row(reg: Int) -> String:
+    if reg == 0:
+        return "al  ax  eax rax "
+    if reg == 1:
+        return "cl  cx  ecx rcx "
+    if reg == 2:
+        return "dl  dx  edx rdx "
+    if reg == 3:
+        return "bl  bx  ebx rbx "
+    if reg == 4:
+        return "spl sp  esp rsp "
+    if reg == 5:
+        return "bpl bp  ebp rbp "
+    if reg == 6:
+        return "sil si  esi rsi "
+    if reg == 7:
+        return "dil di  edi rdi "
+    if reg == 8:
+        return "r8b r8w r8d r8  "
+    if reg == 9:
+        return "r9b r9w r9d r9  "
+    if reg == 10:
+        return "r10br10wr10dr10 "
+    if reg == 11:
+        return "r11br11wr11dr11 "
+    if reg == 12:
+        return "r12br12wr12dr12 "
+    if reg == 13:
+        return "r13br13wr13dr13 "
+    if reg == 14:
+        return "r14br14wr14dr14 "
+    if reg == 15:
+        return "r15br15wr15dr15 "
+    return ""
+
+pub func name(code: Int) -> wire.View:
+    let data = row(code >> 2)
+    let at = (code & 3) * 4
+    var n = 4
+    while n > 0 && data[at + n - 1] == 32:
+        n -= 1
+    unsafe:
+        let base = data.ptr as *const u8
+        return wire.View(data: base.offset(at as isize), len: n)
+
+pub func allowed(code: Int) -> Bool:
+    let reg = code >> 2
+    if code < 0 || code >= 64 || reg == 4 || reg == 5:
+        return false
+    if host.i386():
+        return reg < 8 && code & 3 != 3 && (code & 3 != 0 || reg < 4)
+    return true
+
+// Accept high-byte names only as decoded instruction operands. They
+// still modify the same physical register as their low-byte aliases.
+pub func lookup(word: wire.View, decoded: Bool) -> Int:
+    let first = wire.view_byte(word, 0)
+    if word.len < 2 || word.len > 4 || first < 97 || first > 122:
+        return -1
+    if decoded && word.len == 2 && wire.view_byte(word, 1) == 104:
+        if first == 97:
+            return 0
+        if first == 99:
+            return 4
+        if first == 100:
+            return 8
+        if first == 98:
+            return 12
+    var i = 0
+    while i < 64:
+        let alias = name(i)
+        if alias.len == word.len && first == wire.view_byte(alias, 0):
+            var j = 1
+            while j < word.len && wire.view_byte(alias, j) == wire.view_byte(word, j):
+                j += 1
+            if j == word.len:
+                return i
+        i += 1
+    return -1

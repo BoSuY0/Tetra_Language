@@ -1,0 +1,92 @@
+// Type-checked scalar expression sites. Specializations can revisit one token;
+// conflicting operand types must not be reported as one unambiguous edit.
+module check.mutations
+
+import check.lexer as lex
+import check.token_data as tape
+import check.suite as suite
+import base.column as table
+import base.host as host
+import check.symbols as sym
+import check.widths as widths
+
+var sites: ptr
+var last: Int
+
+pub const NEGATION: Int = -2
+
+// Replacing "-x" with "0 + x" must not regroup either neighbouring operator.
+// Use the reference edit only for Int and an enclosing expression boundary.
+pub func negation(t: Int, ty: Int) -> Int
+uses io:
+    if host.test_option(14) == 0 || ty != 1 || lex.precedence(lex.at()) > lex.precedence(t):
+        return 0
+    let p = t - 1
+    if lex.eq(p, "(") || lex.eq(p, ",") || lex.eq(p, "=") || lex.eq(p, "return") ||
+       lex.eq(p, "[") || lex.eq(p, ":") || lex.eq(p, "==") || lex.eq(p, "!="):
+        return record(t, NEGATION)
+    return 0
+
+pub func record(t: Int, ty: Int) -> Int
+uses io:
+    if host.test_option(14) == 0 || t <= 0 || t >= tape.LIMIT:
+        return 0
+    if sym.current() != 0 && sym.kind(sym.current()) == suite.TEST:
+        return 0
+    if ty != NEGATION && ty != 2 && ty != 3 && !sym.integer(ty) && !sym.floating(ty):
+        return 0
+    if !lex.eq(t, "==") && !lex.eq(t, "!=") && !lex.eq(t, "true") && !lex.eq(t, "false") &&
+       !lex.eq(t, "+") && !lex.eq(t, "-"):
+        return 0
+    if last == 0:
+        sites = table.reserve(tape.LIMIT)
+    if t > last:
+        last = t
+    let prior = table.read(sites, t)
+    if prior != 0 && prior != ty:
+        return table.write(sites, t, -1)
+    return table.write(sites, t, ty)
+
+pub func end() -> Int:
+    return last
+
+pub func operand(t: Int) -> Int
+uses io:
+    return table.read(sites, t)
+
+pub func spelling(ty: Int) -> String
+uses io:
+    if ty == 1 || ty == NEGATION:
+        return "Int"
+    if ty == 2:
+        return "Bool"
+    if ty == 3:
+        return "String"
+    if ty == 4:
+        return "u8"
+    if ty == 5:
+        return "i64"
+    if ty == 6:
+        return "u32"
+    if ty == 7:
+        return "u16"
+    if ty == 8:
+        return "u64"
+    if ty == 15:
+        return "i16"
+    if ty == sym.I8:
+        return "i8"
+    if ty == sym.F32:
+        return "f32"
+    if ty == sym.F64:
+        return "f64"
+    if ty == widths.ISIZE:
+        return "isize"
+    if ty == widths.USIZE:
+        return "usize"
+    if ty == widths.C_INT:
+        return "c_int"
+    if ty == widths.C_UINT:
+        return "c_uint"
+    host.fail("unknown mutation operand type")
+    return ""

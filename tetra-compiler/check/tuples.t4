@@ -1,0 +1,96 @@
+// Tuple identity depends on the ordered element types, not the source module.
+// Use the record ABI so calls, nested copies and escape checks share one layout.
+module check.tuples
+
+import check.lexer as lex
+import check.symbols as sym
+import check.raw as raw
+
+var parts: [4096]Int
+var depth: Int
+var shapes: [8192]Int
+var arrays: [4096]Int
+
+// Fixed array pointees have value semantics. Keep their identity distinct from tuples.
+pub func fixed(t: Int, item: Int, n: Int) -> Int
+uses io:
+    if n < 1:
+        return lex.error(t, "array size must be positive constant")
+    if n > 131072 || item <= 0 && !sym.open_type(item) || item == 25 || raw.opaque(item):
+        return lex.error(t, "invalid fixed array element or length")
+    return intern(t, item, n, sym.FIXED)
+
+pub func vector(t: Int, item: Int, n: Int) -> Int
+uses io:
+    if n < 1 || n > 64:
+        return lex.error(t, "vector lane count must be from 1 to 64")
+    let variable = sym.open_type(item)
+    if !variable && !sym.integer(item) && !sym.floating(item):
+        return lex.error(t, "vector lane must be a fixed-width number")
+    return intern(t, item, n, sym.VECTOR)
+
+func intern(t: Int, item: Int, n: Int, shape: Int) -> Int
+uses io:
+    var key = (item * 31 + n + shape * 257) & 4095
+    var i: Int = 0
+    while arrays[key] != 0:
+        let old = arrays[key]
+        if sym.margin(old) == shape && sym.size(old) == n && sym.argtype(old, 0) == item:
+            return old + 32
+        key = key + 1 & 4095
+        i += 1
+        if i >= 4096:
+            return lex.error(t, "too many fixed array types")
+    let id = sym.fresh(0, t, 6, false)
+    sym.policy(id, shape, 0)
+    sym.repeated(id, t, item, n)
+    arrays[key] = id
+    return id + 32
+
+pub func mark() -> Int:
+    return depth
+
+pub func add(t: Int, ty: Int) -> Int
+uses io:
+    if ty == 9 || ty == 25 || ty < 0 && !sym.open_type(ty) || raw.opaque(ty):
+        return lex.syntax(t, "expected a concrete tuple element")
+    if depth >= 4096:
+        return lex.error(t, "tuple nesting limit")
+    parts[depth] = ty
+    depth += 1
+    return depth
+
+func same(id: Int, start: Int, n: Int) -> Bool:
+    if sym.size(id) != n:
+        return false
+    var i: Int = 0
+    while i < n:
+        if sym.argtype(id, i) != parts[start + i]:
+            return false
+        i += 1
+    return true
+
+pub func finish(start: Int, token: Int) -> Int
+uses io:
+    let n = depth - start
+    depth = start
+    var slot = n
+    var i: Int = 0
+    while i < n:
+        slot = (slot * 31 + parts[start + i]) & 8191
+        i += 1
+    var tries: Int = 0
+    while shapes[slot] != 0:
+        if same(shapes[slot], start, n):
+            return shapes[slot] + 32
+        tries += 1
+        if tries == 8192:
+            return lex.error(token, "too many tuple types")
+        slot = slot + 1 & 8191
+    let id = sym.fresh(0, token, sym.TUPLE, false)
+    i = 0
+    while i < n:
+        sym.parameter(id, token, parts[start + i])
+        i += 1
+    shapes[slot] = id
+    return id + 32

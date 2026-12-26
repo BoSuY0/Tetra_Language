@@ -4,18 +4,18 @@
 module native_toon
 
 import backend_tool as t
-import driver.content as content
-import driver.document as data
-import driver.paths as paths
-import driver.spelling as s
-import driver.structured as doc
-import driver.toon as toon
-import driver.toon_reader as reader
+import base.content as content
+import base.document as data
+import base.paths as paths
+import base.spelling as s
+import base.structured as doc
+import base.toon as toon
+import build.toon_reader as reader
 import lib.core.json.codec as json
 import lib.core.process as proc
 import lib.core.wire as wire
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 const DECODED: Int = 176
 const REFUSED: Int = 33

@@ -5,18 +5,18 @@ module codegen.arm64
 import codegen.storage as storage
 import codegen.neon as neon
 import opt.lanes as lanes
-import frontend.lexer as lex
-import ir.code as ir
-import ir.scalar_trap as scalar
+import check.lexer as lex
+import check.code as ir
+import check.scalar_trap as scalar
 import link.elf as elf
 import link.fixups as links
-import link.image as bin
-import link.product as product
+import base.output as bin
+import check.product as product
 import link.macho as macho
 import link.tables as tables
 import opt.lifetime as lifetime
-import runtime.host as host
-import sema.symbols as sym
+import base.host as host
+import check.symbols as sym
 
 var bounds: Int
 var damage_fail: Int

@@ -6,14 +6,14 @@ import lib.core.process as process
 import lib.core.process.capture as capture
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.children as children
-import runtime.clock as clock
-import runtime.files as files
-import runtime.host as host
-import runtime.process as worker
-import runtime.stream as stream
-import runtime.supervised_capture as supervised
+import base.output as bin
+import base.children as children
+import base.clock as clock
+import base.files as files
+import base.host as host
+import base.process as worker
+import base.stream as stream
+import base.supervised_capture as supervised
 
 const SIZE: Int = 1048576
 var output: wire.Buffer

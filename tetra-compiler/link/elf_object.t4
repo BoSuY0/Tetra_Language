@@ -2,13 +2,13 @@
 // mutable storage use the section symbol; C calls use PC-relative PLT32.
 module link.elf_object
 
-import frontend.attributes as attrs
+import check.attributes as attrs
 import lib.core.wire as wire
 import link.elf_sections as elf
 import link.fixups as links
-import link.image as bin
+import base.output as bin
 import link.reloc as rel
-import runtime.host as host
+import base.host as host
 
 // Kernel objtool needs a function boundary at each internal call target,
 // including the Tetra bodies reached through the exported C ABI thunks.

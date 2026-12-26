@@ -3,15 +3,15 @@
 module native_reports
 
 import backend_tool as t
-import driver.build_record as record
-import driver.content as content
-import driver.document as json
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as s
-import driver.structured as doc
+import build.build_record as record
+import base.content as content
+import base.document as json
+import base.lines as lines
+import base.paths as paths
+import base.spelling as s
+import base.structured as doc
 import lib.core.wire as wire
-import link.image as bin
+import base.output as bin
 
 var commands: [128]Int
 

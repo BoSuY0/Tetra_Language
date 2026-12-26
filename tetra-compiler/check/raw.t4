@@ -1,0 +1,164 @@
+// Keep owners local and encode the owner slot in each lexical pointer type.
+// Neither handles nor their borrows are interchangeable with integer addresses.
+module check.raw
+
+import check.lexer as lex
+import check.outcome as outcome
+import base.host as host
+import check.symbols as sym
+import check.variants as variants
+
+pub const ALLOCATOR: Int = 327622
+pub const OWNER: Int = 327623
+var failure: Int
+var layout: Int
+var checked: Int
+var denied: Int
+var released: Int
+
+func token(text: borrow String) -> Int
+uses io:
+    return lex.span(host.append(text), text.len, 1)
+
+pub func error_type() -> Int
+uses io:
+    if failure == 0:
+        let id = sym.fresh(0, token("AllocateError"), 14, false)
+        variants.add(id, token("invalid_layout"))
+        variants.add(id, token("resource_exhausted"))
+        let os_error = variants.add(id, token("os_error"))
+        variants.parameter(id, os_error, 1)
+        failure = id + 32
+    return failure
+
+pub func result_type(t: Int) -> Int
+uses io:
+    if checked == 0:
+        checked = outcome.declare(t, OWNER, error_type())
+    return checked
+
+pub func refusal() -> Int
+uses io:
+    if denied == 0:
+        let id = sym.fresh(0, token("FreeError"), 14, false)
+        variants.add(id, token("capability_denied"))
+        denied = id + 32
+    return denied
+
+pub func free_result() -> Int
+uses io:
+    if released == 0:
+        let error0 = refusal()
+        let id = sym.fresh(0, token("FreeResult"), 14, false)
+        variants.add(id, token("freed"))
+        let rejected = variants.add(id, token("rejected"))
+        variants.parameter(id, rejected, OWNER)
+        variants.parameter(id, rejected, error0)
+        released = id + 32
+    return released
+
+pub func pending(ty: Int) -> Bool:
+    return released != 0 && ty == released
+
+pub func handle(ty: Int) -> Bool:
+    return ty == OWNER || ty == ALLOCATOR
+
+pub func parameter(t: Int, ty: Int, mode: Int) -> Int
+uses io:
+    if pending(ty):
+        return lex.ownership(t, "raw.FreeResult may only be handled in the core.free_raw frame")
+    if handle(ty) && mode != 1 && mode != 3:
+        return lex.ownership(t, "raw handle parameter requires borrow or consume")
+    return ty
+
+pub func layout_type() -> Int
+uses io:
+    if layout == 0:
+        let id = sym.fresh(0, token("Layout"), 6, false)
+        sym.parameter(id, token("bytes"), 1)
+        sym.parameter(id, token("alignment"), 1)
+        layout = id + 32
+    return layout
+
+pub func resolve(t: Int) -> Int
+uses io:
+    if lex.eq(t, "Layout"):
+        return layout_type()
+    if lex.eq(t, "AllocateError"):
+        return error_type()
+    if lex.eq(t, "Allocation"):
+        return OWNER
+    if lex.eq(t, "Allocator"):
+        return ALLOCATOR
+    if lex.eq(t, "FreeResult"):
+        return free_result()
+    if lex.eq(t, "FreeError"):
+        return refusal()
+    return lex.syntax(t, "expected a local raw handle or a raw layout or error type")
+
+pub func view(ty: Int) -> Bool:
+    return ty > sym.RAW_VIEW + 65536 && ty < sym.RAW_VIEW + 69632
+
+pub func opaque(ty: Int) -> Bool:
+    return handle(ty) || pending(ty) || view(ty)
+
+func has_pointer(ty: Int, depth: Int) -> Bool:
+    if ty == 19 || view(ty) || depth > 32:
+        return true
+    if !sym.record(ty):
+        return false
+    let id = ty - 32
+    var i: Int = 0
+    while i < sym.size(id):
+        if has_pointer(sym.argtype(id, i), depth + 1):
+            return true
+        i += 1
+    return false
+
+// The storage must outlive the target even if a conversion erased the
+// lexical owner from a ptr hidden in an optional or an aggregate.
+pub func lifetime(t: Int, target: Int, ty: Int) -> Int
+uses io:
+    if !has_pointer(ty, 0):
+        return ty
+    var i = sym.depth() + 65536
+    while i > 65536 && i > target:
+        if sym.typ(i) == OWNER:
+            return lex.lifetime(t, "type mismatch: raw pointer would outlive its allocation")
+        i -= 1
+    return ty
+
+pub func validate(t: Int, index: Int, end: Int) -> Int
+uses io:
+    if t + 2 == end && lex.eq(t, "-") && lex.kind(t + 1) == 2:
+        return lex.error(t, "invalid raw.Layout: negative size or alignment")
+    if t + 1 == end && lex.kind(t) == 2:
+        let n = lex.number(t)
+        if n == 0 || index == 1 && (n > 16 || (n & (n - 1)) != 0):
+            return lex.error(t, "invalid raw.Layout: expected positive bytes and alignment 1..16")
+    return t
+
+pub func slice_item(t: Int) -> Int:
+    if lex.eq(t, "raw_slice_u8_from_parts"):
+        return 4
+    if lex.eq(t, "raw_slice_i32_from_parts"):
+        return 1
+    if lex.eq(t, "raw_slice_u16_from_parts"):
+        return 7
+    if lex.eq(t, "raw_slice_bool_from_parts"):
+        return 2
+    return 0
+
+pub func intrinsic(t: Int) -> Bool:
+    if lex.eq(t, "free_raw") || lex.eq(t, "__shadow_stack_token_internal"):
+        return true
+    if slice_item(t) != 0 || lex.eq(t, "__alloc_bytes_internal"):
+        return true
+    if lex.eq(t, "allocate_raw") || lex.eq(t, "memrt_allocator") || lex.eq(t, "borrow_raw"):
+        return true
+    if lex.eq(t, "ptr_add") || lex.eq(t, "load_ptr") || lex.eq(t, "store_ptr") ||
+       lex.eq(t, "store_arch_ptr"):
+        return true
+    if lex.eq(t, "load_i32") || lex.eq(t, "store_i32"):
+        return true
+    return lex.eq(t, "load_u8") || lex.eq(t, "store_u8") || lex.prefix(t, "atomic_")

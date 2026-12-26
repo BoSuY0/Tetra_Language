@@ -2,13 +2,13 @@
 // command that starts a compiled program with a session to the broker.
 module main
 
-import driver.endpoint as endpoint
-import driver.flags as flags
-import driver.output as output
-import driver.paths as paths
-import link.image as bin
-import runtime.files as files
-import runtime.host as host
+import build.endpoint as endpoint
+import base.flags as flags
+import base.printer as output
+import base.paths as paths
+import base.output as bin
+import base.files as files
+import base.host as host
 import tools.actor_net.broker as broker
 import tools.actor_net.link as link0
 import tools.actor_net.node as relay

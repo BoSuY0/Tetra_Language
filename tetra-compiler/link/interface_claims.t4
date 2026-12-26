@@ -2,13 +2,13 @@
 // binds the semantic claims used by a client and by the physical linker.
 module link.interface_claims
 
-import driver.document as doc
+import base.document as doc
 import lib.core.json.codec as json
 import lib.core.wire as wire
-import link.image as bin
-import runtime.digest as sha
-import runtime.host as host
-import sema.physical as physical
+import base.output as bin
+import base.digest as sha
+import base.host as host
+import check.sema_physical as physical
 
 pub func header(unit: wire.View) -> Int:
     bin.raw("{\"schema\":\"tetra.interface.function-contracts.v6\",\"module\":\"")

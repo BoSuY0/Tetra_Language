@@ -1,0 +1,244 @@
+module check.unit_bind
+
+import check.lexer as lex
+import check.unit_tokens as out
+import check.unit as g
+import check.unit_check as check
+import base.host as host
+
+func annotation(i: Int) -> Int
+uses io:
+    if g.typ(i) != 0:
+        out.word(":")
+        out.type_name(g.typ(i), 0)
+    return i
+
+func branch(i: Int, indent: Int) -> Int
+uses io:
+    let binding = g.op(i) == g.BIND
+    let guard = binding && g.lo(i) != 0
+    if guard:
+        out.word("guard")
+    else:
+        out.word("if")
+    if binding:
+        out.word("let")
+        out.id(g.name(i))
+        out.word("=")
+    out.value(g.arg(i, 0), indent)
+    if guard:
+        out.word("else")
+        out.word(":")
+        region(g.arg(i, 2), indent + 4)
+        return region(g.arg(i, 1), indent)
+    out.word(":")
+    region(g.arg(i, 1), indent + 4)
+    if g.count(g.arg(i, 2)) > 0:
+        out.line(indent)
+        out.word("else")
+        out.word(":")
+        region(g.arg(i, 2), indent + 4)
+    return i
+
+func statement(i: Int, indent: Int) -> Int
+uses io:
+    out.line(indent)
+    let kind = g.op(i)
+    let a = g.arg(i, 0)
+    let b = g.arg(i, 1)
+    if kind == g.BREAK || kind == g.CONTINUE:
+        return out.word(g.spelling(kind))
+    if kind == g.IF || kind == g.BIND:
+        return branch(i, indent)
+    if kind == g.RANGE:
+        out.word("for")
+        out.id(g.name(i))
+        out.word("in")
+        out.value(a, indent)
+        if g.count(i) == 2:
+            out.word(":")
+            return region(b, indent + 4)
+        out.word("..<")
+        out.value(b, indent)
+        out.word(":")
+        return region(g.arg(i, 2), indent + 4)
+    if kind == g.LOOP:
+        out.word("while")
+        out.value(a, indent)
+        out.word(":")
+        return region(b, indent + 4)
+    if kind == g.LOCAL:
+        if g.lo(i) == 1:
+            out.word("var")
+        else if g.lo(i) == 2:
+            out.word("const")
+        else:
+            out.word("let")
+        out.id(g.name(i))
+        annotation(i)
+        out.word("=")
+        return out.value(a, indent)
+    if kind == g.STORE:
+        out.value(a, indent)
+        out.word("=")
+        return out.value(b, indent)
+    if kind == g.PRINT:
+        out.word("print")
+        out.word("(")
+        out.value(a, indent)
+        return out.word(")")
+    if kind == g.RETURN:
+        out.word("return")
+        if g.op(a) == g.VOID:
+            return i
+    return out.value(a, indent)
+
+func region(i: Int, indent: Int) -> Int
+uses io:
+    var j: Int = 0
+    while j < g.count(i):
+        statement(g.arg(i, j), indent)
+        j += 1
+    return i
+
+func param(i: Int) -> Int
+uses io:
+    out.id(g.name(i))
+    out.word(":")
+    if g.label(i, 0) != 0:
+        out.id(g.label(i, 0))
+    out.type_name(g.typ(i), 0)
+    var j: Int = 1
+    while j < g.count(i):
+        if j == 1:
+            out.word("where")
+        else:
+            out.word("&&")
+        let bound = g.arg(i, j)
+        out.id(g.name(i))
+        out.op(g.name(bound))
+        if lex.eq(g.typ(bound), "true"):
+            out.word("-")
+        out.integer(bound)
+        j += 1
+    if g.arg(i, 0) != 0:
+        out.word("=")
+        out.value(g.arg(i, 0), 1)
+    return i
+
+func public0(i: Int) -> Int
+uses io:
+    if g.lo(i) != 0:
+        out.word("pub")
+    return i
+
+func function(i: Int, previous: Int) -> Int
+uses io:
+    var service: Int = 0
+    var failure: Int = 0
+    var count = g.arity(i)
+    if count > 0 && lex.prefix(g.label(i, count - 1), "throws:"):
+        count -= 1
+        failure = g.label(i, count)
+    if count > 0 && lex.prefix(g.label(i, count - 1), "service:"):
+        count -= 1
+        service = g.label(i, count)
+    var indent: Int = 1
+    if service != 0:
+        if !lex.same(previous, service):
+            out.line(1)
+            out.word("pub")
+            out.word("service")
+            out.path(service, 8)
+            out.word(":")
+        indent = 5
+    out.line(indent)
+    if service == 0:
+        public0(i)
+    out.word("func")
+    out.id(g.name(i))
+    out.word("(")
+    var j: Int = 0
+    while g.op(g.arg(i, j)) == g.CLAUSE:
+        j += 1
+    let clauses = j
+    while j < g.count(i) - 1:
+        if j != clauses:
+            out.word(",")
+        param(g.arg(i, j))
+        j += 1
+    out.word(")")
+    out.word("->")
+    out.type_name(g.typ(i), 0)
+    if failure != 0:
+        out.word("throws")
+        out.type_name(failure, 7)
+    j = 0
+    while j < count:
+        if j == 0:
+            out.word("uses")
+        else:
+            out.word(",")
+        out.id(g.label(i, j))
+        j += 1
+    j = 0
+    while j < clauses:
+        let clause = g.arg(i, j)
+        out.id(g.name(clause))
+        if g.arg(clause, 0) != 0:
+            out.word("(")
+            out.value(g.arg(clause, 0), indent)
+            out.word(")")
+        j += 1
+    out.word(":")
+    region(g.arg(i, g.count(i) - 1), indent + 4)
+    return service
+
+func declaration(i: Int) -> Int
+uses io:
+    out.line(1)
+    let t = g.name(i)
+    if g.op(i) == g.IMPORT:
+        out.word("import")
+        out.path(t, 0)
+        if g.typ(i) != 0:
+            out.word("as")
+            out.id(g.typ(i))
+        return i
+    public0(i)
+    if g.op(i) == g.CONSTANT:
+        out.word("const")
+        out.id(t)
+        annotation(i)
+        out.word("=")
+        return out.value(g.arg(i, 0), 1)
+    out.word("struct")
+    out.id(t)
+    out.word(":")
+    var j: Int = 0
+    while j < g.count(i):
+        let field = g.arg(i, j)
+        out.line(5)
+        public0(field)
+        out.id(g.name(field))
+        annotation(field)
+        j += 1
+    return i
+
+pub func bind(name: Int, grants: Int) -> Int
+uses io:
+    if !check.name(name, 0, true) || lex.prefix(name, "lib."):
+        return host.fail("TSIR: invalid application module")
+    let root = check.verify(grants)
+    let head = out.begin(name)
+    var service: Int = 0
+    var j: Int = 0
+    while j < g.count(root):
+        let i = g.arg(root, j)
+        if g.op(i) == g.FN:
+            service = function(i, service)
+        else:
+            declaration(i)
+        j += 1
+    out.finish()
+    return head

@@ -44,7 +44,7 @@ export XDG_CACHE_HOME="$stage/cache" TMPDIR="$stage/tmp"
 mkdir -p -- "$XDG_CACHE_HOME" "$TMPDIR"
 
 printf 'Source: %s\nCandidate: %s\n' "$(git rev-parse HEAD)" "$candidate" >"$report/result.txt"
-version=$(sed -n 's/^    return "\(v[0-9.]*\)"$/\1/p' tetra-compiler/driver/output.t4)
+version=$(sed -n 's/^    return "\(v[0-9.]*\)"$/\1/p' tetra-compiler/base/printer.t4)
 if [[ $version != v1.0.0 && $candidate != true ]]; then
     printf 'Phase 9 final gate requires v1.0.0. Current source: %s\n' "$version" >&2
     exit 1

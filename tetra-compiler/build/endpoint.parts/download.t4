@@ -1,0 +1,171 @@
+// Signed registry downloads on numeric loopback. One socket, one deadline,
+// one response. There is no DNS, redirect, proxy or subprocess on this path.
+module build.endpoint
+
+struct Download:
+    socket: net.TcpStream
+    timer: wire.Buffer
+    bytes: wire.Buffer
+    start: Int
+    end: Int
+    deadline: i64
+
+func wait(d: inout Download, interest: Int) -> Bool
+uses io:
+    return poll.until(d.timer, net.descriptor(d.socket), interest, d.deadline) == 0
+
+func receive(d: inout Download) -> Int
+uses io:
+    if d.start > 0:
+        wire.move_within(d.bytes, 0, d.start, d.end - d.start)
+        d.end -= d.start
+        d.start = 0
+    let left = wire.capacity(d.bytes) - d.end
+    while left > 0 && wait(d, poll.READ):
+        let n = net.read(d.socket, d.bytes, d.end, left)
+        if n == -11:
+            continue
+        if n > 0:
+            d.end += n
+        return n
+    return -1
+
+func copy(d: inout Download, out: inout wire.Buffer, at: Int, size: Int) -> Int
+uses io:
+    if !wire.fits(out, at, size):
+        return host.fail("registry response too large")
+    var i = at
+    while i < at + size:
+        if d.start == d.end && receive(d) <= 0:
+            return host.fail("truncated registry response")
+        var n = at + size - i
+        if n > d.end - d.start:
+            n = d.end - d.start
+        wire.copy(out, i, d.bytes, d.start, n)
+        i += n
+        d.start += n
+    return i
+
+func line(d: inout Download) -> Int
+uses io:
+    var end = msg.line_end(d.bytes, d.start, d.end)
+    while end == msg.NOT_FOUND && receive(d) > 0:
+        end = msg.line_end(d.bytes, d.start, d.end)
+    if end < 0:
+        return host.fail("invalid registry response line")
+    return end
+
+func chunks(d: inout Download, out: inout wire.Buffer) -> Int
+uses io:
+    var at = 0
+    for i in 0..<65536:
+        let end = line(d)
+        let n = msg.chunk_size(d.bytes, d.start, end, wire.capacity(out) - at)
+        d.start = end + 2
+        if n < 0:
+            return host.fail("invalid registry chunk")
+        if n == 0:
+            for j in 0..<128:
+                let last = line(d)
+                if last == d.start:
+                    return at
+                if msg.read_header(d.bytes, d.start, last).next < 0:
+                    return host.fail("invalid registry trailer")
+                d.start = last + 2
+            return host.fail("too many registry trailers")
+        at = copy(d, out, at, n)
+        if line(d) != d.start:
+            return host.fail("missing registry chunk delimiter")
+        d.start += 2
+    return host.fail("too many registry chunks")
+
+func response(d: inout Download, out: inout wire.Buffer) -> Int
+uses io:
+    var end = 0
+    var scan = 0
+    while end == 0:
+        if receive(d) <= 0:
+            return host.fail("missing registry response")
+        end = msg.head_end(d.bytes, scan, d.end)
+        if d.end > 3:
+            scan = d.end - 3
+    let head = msg.parse_response(d.bytes, end, false)
+    if head.status != 0:
+        return host.fail("invalid registry response")
+    if head.code == 404:
+        return -1
+    if head.code != 200:
+        return host.fail("transport returned non-success status")
+    d.start = end
+    if head.framing == msg.FIXED:
+        return copy(d, out, 0, head.length)
+    if head.framing == msg.CHUNKED:
+        return chunks(d, out)
+    if head.framing != msg.CLOSE_DELIMITED:
+        return host.fail("unsupported registry response")
+    var at = 0
+    while at <= wire.capacity(out):
+        at = copy(d, out, at, d.end - d.start)
+        let n = receive(d)
+        if n == 0:
+            return at
+        if n < 0:
+            return host.fail("cannot read registry response")
+    return host.fail("registry response too large")
+
+pub func download(url: wire.View, out: inout wire.Buffer) -> Int
+uses io:
+    var slash = 7
+    while slash < url.len && wire.view_byte(url, slash) != 47:
+        slash += 1
+    let authority = paths.slice(url, 7, slash)
+    let path = files.suffix(url, slash)
+    if authority.len < 5 || authority.len > 64 || path.len == 0 || path.len > 4096:
+        return host.fail("invalid registry URL")
+    for i in 0..<path.len:
+        if wire.view_byte(path, i) < 33 || wire.view_byte(path, i) > 126:
+            return host.fail("invalid registry path")
+    var id = str.intern(authority)
+    var colon = false
+    for i in 0..<authority.len:
+        colon = colon || wire.view_byte(authority, i) == 58
+    if !colon || files.equal(authority, "[::1]"):
+        id = str.join(id, ":80", 0)
+    let saved = address
+    let target = parse(id, false)
+    address = saved
+    var timer = wire.allocate(poll.WORK_BYTES)
+    let deadline = poll.now_ms(timer) + 30000i64
+    var d = Download(socket: net.begin_connect(target), timer: timer,
+        bytes: wire.allocate(16384),
+        start: 0,
+        end: 0,
+        deadline: deadline)
+    defer:
+        net.close(d.socket)
+        wire.close(d.timer)
+        wire.close(d.bytes)
+    if d.socket.status == net.CONNECTING && wait(d, poll.WRITE):
+        net.finish_connect(d.socket)
+    if d.socket.status != 0 || d.bytes.status != 0:
+        return host.fail("cannot connect to loopback registry")
+    let header = " HTTP/1.1\r\nHost: "
+    let finish = "\r\nConnection: close\r\n\r\n"
+    wire.put_text(d.bytes, 0, "GET ")
+    wire.put_view(d.bytes, 4, path)
+    wire.put_text(d.bytes, 4 + path.len, header)
+    let start = 4 + path.len + header.len
+    wire.put_view(d.bytes, start, authority)
+    wire.put_text(d.bytes, start + authority.len, finish)
+    let size = start + authority.len + finish.len
+    var sent = 0
+    while sent < size && wait(d, poll.WRITE):
+        let n = net.write(d.socket, d.bytes, sent, size - sent)
+        if n == -11:
+            continue
+        if n <= 0:
+            break
+        sent += n
+    if sent != size:
+        return host.fail("cannot send registry request")
+    return response(d, out)

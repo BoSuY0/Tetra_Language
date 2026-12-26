@@ -1,0 +1,299 @@
+// Freestanding AArch64 system instructions with explicit fixed-register operands.
+// Inputs are evaluated before loading registers. Outputs are committed after the template.
+module check.assembly
+
+import check.lexer as lex
+import check.code as ir
+import base.host as host
+import check.symbols as sym
+import check.widths as widths
+
+var template: Int
+var inputs: Int
+var outputs: Int
+var assigned: Int
+var in_count: Int
+var sequence: [8]Int
+var locals: [8]Int
+var first: [3]Int
+var last: [3]Int
+
+pub func begin(t: Int) -> Int
+uses io:
+    if template != 0 || lex.kind(t) != 3:
+        return lex.syntax(t, "expected a single assembly template")
+    template = t
+    inputs = 0
+    outputs = 0
+    assigned = 0
+    in_count = 0
+    return t
+
+func register(start: Int, end: Int) -> Int
+uses io:
+    let reg = host.byte_at(start + 1) - 48
+    if end != start + 2 || host.byte_at(start) != 120 || reg < 0 || reg > 7:
+        return lex.syntax(template, "expected ARM64 fixed register x0 through x7")
+    return reg
+
+func register_word(ty: Int) -> Bool:
+    let lane = widths.machine(ty)
+    return lane == 8 || lane == 5
+
+pub func input(t: Int, ty: Int) -> Int
+uses io:
+    let reg = register(lex.begin(t) + 1, lex.end(t) - 1)
+    let bit = 1 << reg
+    if lex.kind(t) != 3 || (inputs | outputs) & bit != 0 || !register_word(ty):
+        return lex.syntax(t, "expected a unique ARM64 input and a 64-bit value")
+    inputs = inputs | bit
+    sequence[in_count] = reg
+    in_count += 1
+    return reg
+
+pub func output(t: Int, local: Int, late: Bool) -> Int
+uses io:
+    let reg = register(lex.begin(t) + 1, lex.end(t) - 1)
+    let bit = 1 << reg
+    if lex.kind(t) != 3 || outputs & bit != 0 || !late && inputs & bit != 0:
+        return lex.error(t, "overlapping ARM64 assembly register")
+    if sym.kind(local) != 5 || sym.indirect(local) || !register_word(sym.typ(local)):
+        return lex.syntax(t, "expected a mutable 64-bit local")
+    outputs = outputs | bit
+    locals[reg] = sym.value(local)
+    return reg
+
+func word(i: Int, s: borrow String) -> Bool:
+    if last[i] - first[i] != s.len:
+        return false
+    var j: Int = 0
+    while j < s.len:
+        var c = host.byte_at(first[i] + j)
+        if c >= 65 && c <= 90:
+            c += 32
+        if c != s[j] as Int:
+            return false
+        j += 1
+    return true
+
+func mask() -> Int
+uses io:
+    var i = first[2]
+    if host.byte_at(i) != 35 || i + 1 >= last[2]:
+        return lex.syntax(template, "expected a DAIF immediate")
+    i += 1
+    var n: Int = 0
+    while i < last[2]:
+        let d = host.byte_at(i) - 48
+        n = n * 10 + d
+        if d < 0 || d > 9 || n > 15:
+            return lex.error(template, "DAIF mask must be 0..15")
+        i += 1
+    return n
+
+func sysreg(i: Int, read: Bool) -> Int
+uses io:
+    if read:
+        if word(i, "currentel"):
+            return 0xd5384240u32 as Int
+        if word(i, "mpidr_el1"):
+            return 0xd53800a0u32 as Int
+        if word(i, "cntfrq_el0"):
+            return 0xd53be000u32 as Int
+        if word(i, "cntpct_el0"):
+            return 0xd53be020u32 as Int
+        if word(i, "cntvct_el0"):
+            return 0xd53be040u32 as Int
+    var selector: Int = 0
+    if word(i, "daif"):
+        selector = 0x1b4220
+    if word(i, "sctlr_el1"):
+        selector = 0x181000
+    if word(i, "vbar_el1"):
+        selector = 0x18c000
+    if word(i, "cpacr_el1"):
+        selector = 0x181040
+    if word(i, "cntp_tval_el0"):
+        selector = 0x1be200
+    if word(i, "cntp_ctl_el0"):
+        selector = 0x1be220
+    if word(i, "cntp_cval_el0"):
+        selector = 0x1be240
+    if selector == 0:
+        return lex.error(template, "unsupported ARM64 system register")
+    if read:
+        selector = selector | 0x200000
+    return 0xd5000000u32 as Int | selector
+
+func instruction(count: Int) -> Int
+uses io:
+    if count == 1 && word(0, "nop"):
+        return 0xd503201fu32 as Int
+    if word(0, "isb") && (count == 1 || count == 2 && word(1, "sy")):
+        return 0xd5033fdfu32 as Int
+    if count == 2 && (word(0, "dsb") || word(0, "dmb")):
+        var base = 0xd503309fu32 as Int
+        if word(0, "dmb"):
+            base = base | 32
+        if word(1, "sy"):
+            return base | 0xf00
+        if word(1, "ish"):
+            return base | 0xb00
+        if word(0, "dmb") && word(1, "ishld"):
+            return base | 0x900
+        if word(0, "dmb") && word(1, "ishst"):
+            return base | 0xa00
+    if !host.bare() && !host.check_only():
+        return lex.syntax(template, "expected freestanding ARM64")
+    if count == 1 && word(0, "wfi"):
+        return 0xd503207fu32 as Int
+    if count == 2 && word(0, "hvc") && word(1, "#0") && inputs & 1 != 0:
+        assigned = assigned | outputs & 1
+        return 0xd4000002u32 as Int
+    if count == 3 && word(0, "mrs"):
+        let dst = register(first[1], last[1])
+        if outputs & 1 << dst == 0:
+            return lex.error(template, "missing ARM64 output register")
+        assigned = assigned | 1 << dst
+        return sysreg(2, true) | dst
+    if count == 3 && word(0, "msr"):
+        if word(1, "daifset"):
+            return 0xd50340dfu32 as Int | mask() << 8
+        if word(1, "daifclr"):
+            return 0xd50340ffu32 as Int | mask() << 8
+        let src = register(first[2], last[2])
+        if (inputs | assigned) & 1 << src != 0:
+            return sysreg(1, false) | src
+    return lex.error(template, "unsupported ARM64 instruction or missing input")
+
+func space(c: Int) -> Bool:
+    return c == 32 || c == 44 || c == 9
+
+pub func lower() -> Int
+uses io:
+    while in_count > 0:
+        in_count -= 1
+        ir.emit(ir.ASSEMBLY, 0, -1 - sequence[in_count])
+    var i = lex.begin(template) + 1
+    let end = lex.end(template) - 1
+    var count: Int = 0
+    while i <= end:
+        let c = host.byte_at(i)
+        if i == end || c == 59:
+            if count > 0:
+                ir.emit(ir.ASSEMBLY, instruction(count), 0)
+                count = 0
+            i += 1
+        else if space(c):
+            i += 1
+        else:
+            if count >= 3:
+                return lex.error(template, "too many ARM64 instruction operands")
+            first[count] = i
+            while i < end && !space(host.byte_at(i)) && host.byte_at(i) != 59:
+                i += 1
+            last[count] = i
+            count += 1
+    if outputs != assigned:
+        return lex.error(template, "unassigned ARM64 output")
+    i = 0
+    while i < 8:
+        if outputs & 1 << i != 0:
+            ir.emit(ir.ASSEMBLY, 0, i + 1)
+        i += 1
+    while i > 0:
+        i -= 1
+        if outputs & 1 << i != 0:
+            ir.emit(ir.SAVE, locals[i], 0)
+    template = 0
+    ir.emit(ir.IMM, 0, 1)
+    return 0
+
+// Instructions for the interrupts of a chip. Every one is complete, so that no operand has to
+// be assembled. The operand is 1 for a result in a0, -1 for an input in a0 and 0 for none.
+var operand: Int
+
+pub func chip_operand() -> Int:
+    return operand
+
+func exactly(t: Int, s: borrow String) -> Bool:
+    let start = lex.begin(t) + 1
+    if lex.end(t) - 1 - start != s.len:
+        return false
+    for i in 0..<s.len:
+        if host.byte_at(start + i) != s[i] as Int:
+            return false
+    return true
+
+func machine_register(t: Int, prefix: borrow String, tail: borrow String) -> Int:
+    let names = "mstatus mie     mip     mcause  mepc    mtval   mhartid misa    "
+    const numbers: [8]Int = [0x300, 0x304, 0x344, 0x342, 0x341, 0x343, 0xf14, 0x301]
+    let start = lex.begin(t) + 1
+    let size = lex.end(t) - 1 - start
+    for i in 0..<8:
+        var width = 0
+        while width < 8 && names[i * 8 + width] != 32u8:
+            width += 1
+        if size == prefix.len + width + tail.len:
+            var same = true
+            for j in 0..<size:
+                let c = host.byte_at(start + j)
+                if j < prefix.len:
+                    same = same && c == prefix[j] as Int
+                else if j < prefix.len + width:
+                    same = same && c == names[i * 8 + j - prefix.len] as Int
+                else:
+                    same = same && c == tail[j - prefix.len - width] as Int
+            if same:
+                return numbers[i]
+    return -1
+
+func thumb_instruction(t: Int) -> Int
+uses io:
+    if exactly(t, "cpsid i"):
+        return 0xb672
+    if exactly(t, "cpsie i"):
+        return 0xb662
+    if exactly(t, "wfi"):
+        return 0xbf30
+    if exactly(t, "wfe"):
+        return 0xbf20
+    if exactly(t, "sev"):
+        return 0xbf40
+    if exactly(t, "nop"):
+        return 0xbf00
+    if exactly(t, "dsb sy"):
+        return 0xf3bf8f4fu32 as Int
+    if exactly(t, "dmb sy"):
+        return 0xf3bf8f5fu32 as Int
+    if exactly(t, "isb sy"):
+        return 0xf3bf8f6fu32 as Int
+    return lex.syntax(t, "expected cpsid i, cpsie i, wfi, wfe, sev, nop, or dsb, dmb or isb sy")
+
+pub func chip_instruction(t: Int) -> Int
+uses io:
+    operand = 0
+    if lex.kind(t) != 3:
+        return lex.syntax(t, "expected a single assembly template")
+    if host.thumb():
+        return thumb_instruction(t)
+    if exactly(t, "wfi"):
+        return 0x10500073
+    if exactly(t, "nop"):
+        return 0x13
+    if exactly(t, "csrsi mstatus, 8"):
+        return 0x30046073
+    if exactly(t, "csrci mstatus, 8"):
+        return 0x30047073
+    operand = 1
+    var id = machine_register(t, "csrr a0, ", "")
+    if id >= 0:
+        return id << 20 | 0x2573
+    operand = -1
+    id = machine_register(t, "csrs ", ", a0")
+    if id >= 0 && id <= 0x344:
+        return id << 20 | 0x52073
+    id = machine_register(t, "csrc ", ", a0")
+    if id >= 0 && id <= 0x344:
+        return id << 20 | 0x53073
+    return lex.syntax(t, "expected wfi, nop, csrsi mstatus, 8 or csrr, csrs, csrc with a0")

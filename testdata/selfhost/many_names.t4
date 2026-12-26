@@ -2,11 +2,11 @@
 // and more text than the first block holds must leave the earlier names in place.
 module many_names
 
-import driver.spelling as s
+import base.spelling as s
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.column as col
-import runtime.files as files
+import base.output as bin
+import base.column as col
+import base.files as files
 
 const NAMES: Int = 1100000
 

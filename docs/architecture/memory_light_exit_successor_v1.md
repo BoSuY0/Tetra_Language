@@ -35,7 +35,7 @@ checks for wild, stale and double releases do not change.
 
 ## Provider contract
 
-The registry in `tetra-compiler/runtime/memory_symbols.t4` has 17 entries. Their leaves keep the
+The registry in `tetra-compiler/check/memory_symbols.t4` has 17 entries. Their leaves keep the
 digests of version 3. The digest of the following text, with one line feed at the end, names the
 provider in snapshots and authority records:
 `028ae1108b711ec0fe0288812bce1cab8a028b180e79ae444125e0e54347513d`.

@@ -5,13 +5,13 @@ module codegen.actor_calls
 import codegen.abi as machine
 import codegen.actor_payload as payload
 import codegen.actor_tasks as tasks
-import frontend.lexer as lex
-import ir.code as ir
-import ir.descriptor as net
-import link.actor_provider as provider
-import link.image as bin
-import runtime.actor_symbols as api
-import sema.symbols as sym
+import check.lexer as lex
+import check.code as ir
+import check.descriptor as net
+import codegen.actor_provider as provider
+import base.output as bin
+import check.actor_symbols as api
+import check.symbols as sym
 
 const ARGS: [6]i32 = [7, 6, 2, 1, 8, 9]
 

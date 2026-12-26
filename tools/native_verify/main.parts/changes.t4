@@ -319,7 +319,7 @@ uses io:
         return true
     if !ends(file, ".t4"):
         return in_group(row, lit("quick"))
-    // tetra-compiler/driver/x.t4 and its fragments are the module driver.x.
+    // tetra-compiler/build/x.t4 and its fragments are the module build.x.
     let at = bin.pos()
     for i in 15..<v.len:
         let part = paths.slice(v, i, v.len)

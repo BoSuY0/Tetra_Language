@@ -2,7 +2,7 @@
 // linker chooses the addresses passed to the host for writing guest memory.
 module codegen.wasi
 
-import link.image as bin
+import base.output as bin
 import link.wasm as out
 
 const CAPACITY: Int = 32768

@@ -2,11 +2,11 @@
 // Service signatures and bodies keep their original Capsule grants.
 module link.transport
 
-import frontend.lexer as lex
-import frontend.services as links
-import link.image as bin
-import runtime.host as host
-import sema.symbols as sym
+import check.lexer as lex
+import check.services as links
+import base.output as bin
+import base.host as host
+import check.symbols as sym
 
 pub func token(t: Int) -> Int:
     return bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))

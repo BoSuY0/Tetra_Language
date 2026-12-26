@@ -2,11 +2,11 @@
 module backend_pairs
 
 import backend_tool as t
-import driver.paths as paths
-import driver.spelling as str
+import base.paths as paths
+import base.spelling as str
 import lib.core.wire as wire
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 var cursor: Int
 var values: [280]Int

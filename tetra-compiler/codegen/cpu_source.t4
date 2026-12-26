@@ -2,12 +2,12 @@
 // Templates are compiler constants. User identifiers are never format strings.
 module codegen.cpu_source
 
-import frontend.lexer as lex
-import ir.device as d
-import ir.kernel as sig
-import ir.render as graph
-import link.image as bin
-import runtime.host as host
+import check.lexer as lex
+import check.device as d
+import check.kernel as sig
+import check.render as graph
+import base.output as bin
+import base.host as host
 
 var active: Int
 var depth: Int

@@ -3,16 +3,16 @@ module codegen.win64
 
 import codegen.abi as abi
 import codegen.foreign as foreign
-import frontend.attributes as attrs
-import frontend.lexer as lex
-import ir.code as ir
+import check.attributes as attrs
+import check.lexer as lex
+import check.code as ir
 import link.reloc as definitions
 import link.fixups as links
-import link.image as bin
+import base.output as bin
 import link.pe as pe
-import opt.layout as layout
-import runtime.host as host
-import sema.symbols as sym
+import check.layout as layout
+import base.host as host
+import check.symbols as sym
 
 const RAX: Int = 0
 const RCX: Int = 1

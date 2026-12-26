@@ -2,21 +2,21 @@
 // compiler itself validates and reuses individual bodies inside that graph.
 module check
 
-import driver.content as content
-import driver.flags as flags
-import driver.paths as paths
-import driver.spelling as str
+import base.content as content
+import base.flags as flags
+import base.paths as paths
+import base.spelling as str
 import lib.core.process as proc
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.digest as sha
-import runtime.entries as entries
-import runtime.files as files
-import runtime.host as host
-import runtime.input_log as inputs
-import runtime.stream as stream
-import runtime.supervised_capture as capture
+import base.output as bin
+import base.digest as sha
+import base.entries as entries
+import base.files as files
+import base.host as host
+import base.input_log as inputs
+import base.stream as stream
+import base.supervised_capture as capture
 
 const MAX: Int = 16384
 const CAP: Int = 2097152

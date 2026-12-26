@@ -3,9 +3,9 @@
 module codegen.actor_payload
 
 import codegen.abi as machine
-import link.actor_provider as provider
-import link.image as bin
-import runtime.actor_symbols as api
+import codegen.actor_provider as provider
+import base.output as bin
+import check.actor_symbols as api
 
 func compare(at: Int, value: Int) -> Int:
     bin.triple(0x83, 0x7d, at)

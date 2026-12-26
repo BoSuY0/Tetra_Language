@@ -2,11 +2,11 @@
 module link.artifact
 
 import lib.core.wire as wire
-import link.image as bin
+import base.output as bin
 import link.receipts as receipts
-import runtime.files as files
-import runtime.generated as generated
-import runtime.host as host
+import base.files as files
+import base.generated as generated
+import base.host as host
 
 var path: [4096]u8
 var end: Int

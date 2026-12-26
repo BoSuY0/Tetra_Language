@@ -1,0 +1,284 @@
+// Source ranges for one native editor compilation. Never persist open text.
+// The parent seeds the live documents. Only the compiler adds resolved dependencies.
+module base.analysis
+
+// The overlay must outlive the RPC buffers in the analysis child.
+pub func sheet_reset() -> Int
+uses io:
+    let nil: ptr = 0
+    if sheet_arena == nil:
+        let flags = (linux.MAP_PRIVATE | linux.MAP_ANONYMOUS) as u64
+        let access = (linux.PROT_READ | linux.PROT_WRITE) as u64
+        let rc = linux.mmap(0usize, 16777216usize, access, flags, -1i64, 0u64)
+        if rc <= 0i64:
+            return -1
+        unsafe:
+            sheet_arena = rc as ptr
+            sheet_scratch = (rc + 8388608i64) as ptr
+    sheet_table[0] = 0
+    sheet_table[1] = 0
+    sheet_loaded = 0
+    sheet_current = 0
+    sheet_root = 0
+    sheet_edits = 0
+    return 0
+
+pub func sheet_rows() -> Int:
+    return sheet_table[0]
+
+pub func sheet_size() -> Int:
+    return sheet_table[1]
+
+pub func sheet_metadata() -> *mut u8:
+    unsafe:
+        return sheet_table.ptr as *mut u8
+
+pub func sheet_storage() -> *mut u8:
+    unsafe:
+        return sheet_arena as *mut u8
+
+func sheet_region(at: Int, n: Int) -> wire.View:
+    unsafe:
+        let p = __method.offset(sheet_arena as *const u8, at as isize)
+        return wire.View(data: p, len: n)
+
+pub func sheet_uri(id: Int) -> wire.View:
+    return sheet_region(sheet_table[id * 6 - 4], sheet_table[id * 6 - 3])
+
+pub func sheet_text(id: Int) -> wire.View:
+    return sheet_region(sheet_table[id * 6 - 2], sheet_table[id * 6 - 1])
+
+pub func sheet_version(id: Int) -> Int:
+    return sheet_table[id * 6]
+
+pub func sheet_base(id: Int) -> Int:
+    return sheet_table[id * 6 + 1]
+
+pub func sheet_entry() -> Int:
+    return sheet_root
+
+pub func sheet_chosen() -> Int:
+    return sheet_current
+
+pub func sheet_choose(main: Int, focus: Int) -> Int:
+    sheet_root = main
+    sheet_current = focus
+    return focus
+
+func sheet_append(value: wire.View) -> Int:
+    let start = sheet_size()
+    var i = 0
+    while i < value.len:
+        unsafe:
+            let p = __method.offset(sheet_arena as *mut u8, (start + i) as isize)
+            __method.write(p, wire.view_byte(value, i) as u8)
+        i += 1
+    sheet_table[1] = start + i
+    return start
+
+func uri_path(name: wire.View) -> Int:
+    let hex = "0123456789ABCDEF"
+    for i in 0..<name.len:
+        let c = wire.view_byte(name, i)
+        if c <= 32 || c >= 127 || c == 35 || c == 37 || c == 63 || c == 34 || c == 92:
+            unsafe:
+                let p = __method.offset(sheet_arena as *mut u8, sheet_size() as isize)
+                __method.write(p, 37u8)
+                __method.write(p.offset(1isize), hex[c / 16])
+                __method.write(p.offset(2isize), hex[c % 16])
+            sheet_table[1] = sheet_size() + 3
+        else:
+            unsafe:
+                __method.write(__method.offset(sheet_arena as *mut u8, sheet_size() as isize),
+                    c as u8)
+            sheet_table[1] = sheet_size() + 1
+    return sheet_size()
+
+pub func sheet_add(name: wire.View, doc: wire.View, revision: Int) -> Int:
+    if sheet_rows() >= 4096 || sheet_size() + name.len * 3 + doc.len + 7 > 8388608:
+        return 0
+    let id = sheet_rows() + 1
+    sheet_table[0] = id
+    sheet_table[id * 6 - 4] = sheet_size()
+    if revision < 0:
+        sheet_append(wire.text_view("file://"))
+        uri_path(name)
+    else:
+        sheet_append(name)
+    sheet_table[id * 6 - 3] = sheet_size() - sheet_table[id * 6 - 4]
+    sheet_table[id * 6 - 2] = sheet_append(doc)
+    sheet_table[id * 6 - 1] = doc.len
+    sheet_table[id * 6] = revision
+    sheet_table[id * 6 + 1] = -1
+    return id
+
+func unhex(c: Int) -> Int:
+    if c >= 48 && c <= 57:
+        return c - 48
+    if (c | 32) >= 97 && (c | 32) <= 102:
+        return (c | 32) - 87
+    return -1
+
+pub func sheet_path(id: Int) -> wire.View:
+    return file_path(sheet_uri(id))
+
+pub func file_path(value: wire.View) -> wire.View:
+    let prefix = "file:///"
+    var i = 0
+    while i < prefix.len:
+        if wire.view_byte(value, i) != prefix[i] as Int:
+            return wire.text_view("")
+        i += 1
+    var n = 0
+    i -= 1
+    while i < value.len:
+        var c = wire.view_byte(value, i)
+        i += 1
+        if c == 37:
+            let a = unhex(wire.view_byte(value, i))
+            let b = unhex(wire.view_byte(value, i + 1))
+            if a < 0 || b < 0:
+                return wire.text_view("")
+            c = a * 16 + b
+            i += 2
+        if n >= 4095 || c <= 0:
+            return wire.text_view("")
+        pathname[n] = c as u8
+        n += 1
+    unsafe:
+        return wire.View(data: pathname.ptr as *const u8, len: n)
+
+// An unfinished member name is replaced only in the text of the child.
+pub func sheet_placeholder(first: Int, last: Int) -> Int:
+    let id = sheet_current
+    sheet_table[id * 6 + 1] = 0
+    sheet_prepare(wire.text_view("member0"))
+    sheet_change(first, last)
+    return id
+
+// Never propose edits to unopened sources outside the entry's directory tree.
+pub func sheet_local(id: Int) -> Bool:
+    if sheet_version(id) >= 0:
+        return true
+    let file = sheet_uri(id)
+    let root = sheet_uri(sheet_entry())
+    var n = root.len
+    while n > 0 && wire.view_byte(root, n - 1) != 47:
+        n -= 1
+    if n <= 8 || n >= file.len:
+        return false
+    for i in 0..<n:
+        if wire.view_byte(root, i) != wire.view_byte(file, i):
+            return false
+    return true
+
+pub func sheet_lookup(filename: wire.View) -> Int:
+    var id = 1
+    while id <= sheet_rows():
+        let name = sheet_path(id)
+        if name.len == filename.len:
+            var i = 0
+            while i < name.len && wire.view_byte(name, i) == wire.view_byte(filename, i):
+                i += 1
+            if i == filename.len:
+                return id
+        id += 1
+    return 0
+
+// Source order differs from document order. The lexer uses this lookup for each binding.
+pub func sheet_bind(id: Int, at: Int, length: Int) -> Bool:
+    if id <= 0 || sheet_loaded >= 4096:
+        return false
+    sheet_loaded += 1
+    sheet_order[sheet_loaded] = id
+    sheet_table[id * 6 + 1] = at
+    sheet_table[id * 6 - 1] = length
+    return true
+
+pub func sheet_restore() -> Int:
+    sheet_loaded = 0
+    for id in 1..<(sheet_rows() + 1):
+        if sheet_base(id) < 0:
+            continue
+        sheet_loaded += 1
+        var j = sheet_loaded
+        while j > 1 && sheet_base(sheet_order[j - 1]) > sheet_base(id):
+            sheet_order[j] = sheet_order[j - 1]
+            j -= 1
+        sheet_order[j] = id
+    return sheet_loaded
+
+pub func sheet_retry() -> Int:
+    sheet_loaded = 0
+    return 0
+
+pub func sheet_owner(at: Int) -> Int:
+    var a = 0
+    var b = sheet_loaded + 1
+    while b > a + 1:
+        let mid = (a + b) / 2
+        if sheet_base(sheet_order[mid]) <= at:
+            a = mid
+        else:
+            b = mid
+    let id = sheet_order[a]
+    if id == 0 || at - sheet_base(id) >= sheet_table[id * 6 - 1]:
+        return 0
+    return id
+
+pub func sheet_prepare(name: wire.View) -> Int:
+    sheet_width = name.len
+    sheet_edits = 0
+    for i in 0..<sheet_width:
+        sheet_replacement[i] = wire.view_byte(name, i) as u8
+    return sheet_width
+
+pub func sheet_change(at: Int, end: Int) -> Bool:
+    if sheet_edits == 8192 || end < at:
+        return false
+    var i = sheet_edits
+    while i > 0 && sheet_starts[i - 1] > at:
+        sheet_starts[i] = sheet_starts[i - 1]
+        sheet_stops[i] = sheet_stops[i - 1]
+        i -= 1
+    if i > 0 && sheet_stops[i - 1] > at:
+        return false
+    sheet_starts[i] = at
+    sheet_stops[i] = end
+    sheet_edits += 1
+    return true
+
+func sheet_put(n: Int, c: u8) -> Int:
+    unsafe:
+        __method.write(__method.offset(sheet_scratch as *mut u8, n as isize), c)
+    return n
+
+// Only used in a validation fork. Source offsets are still those of the first pass.
+pub func sheet_proposed(id: Int) -> wire.View:
+    let doc = sheet_text(id)
+    if sheet_edits == 0 || sheet_base(id) < 0:
+        return doc
+    var cursor = 0
+    var n = 0
+    for i in 0..<sheet_edits:
+        let at = sheet_starts[i] - sheet_base(id)
+        if at < 0 || at >= doc.len:
+            continue
+        if n + at - cursor + sheet_width > 8388608 || sheet_stops[i] - sheet_base(id) > doc.len:
+            return wire.View(data: doc.data, len: -1)
+        while cursor < at:
+            sheet_put(n, wire.view_byte(doc, cursor) as u8)
+            n += 1
+            cursor += 1
+        for j in 0..<sheet_width:
+            sheet_put(n, sheet_replacement[j])
+            n += 1
+        cursor = sheet_stops[i] - sheet_base(id)
+    if n + doc.len - cursor > 8388608:
+        return wire.View(data: doc.data, len: -1)
+    while cursor < doc.len:
+        sheet_put(n, wire.view_byte(doc, cursor) as u8)
+        n += 1
+        cursor += 1
+    unsafe:
+        return wire.View(data: sheet_scratch as *const u8, len: n)

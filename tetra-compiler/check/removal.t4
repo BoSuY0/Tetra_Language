@@ -1,0 +1,91 @@
+// Verify a pop from an inout record. The physical backing is unchanged,
+// but the occupied range shrinks by one. The caller receives exactly
+// the removed owner. No call may intervene between taking and publishing.
+module check.removal
+
+import check.lexer as lex
+import check.places as places
+import check.symbols as sym
+import check.variants as variants
+
+func field(at: Int, root: Int, name: Int) -> Bool:
+    return lex.name(at) == lex.name(root) && lex.eq(at + 1, ".") &&
+        lex.name(at + 2) == lex.name(name)
+
+func declaration(token: Int, name: Int) -> Int:
+    if !lex.eq(token - 1, "="):
+        return 0
+    var id = token - 2
+    // Skip the type annotation, including generic arguments.
+    while id > 1 && !lex.eq(id - 1, "let") && lex.line(id - 1) == lex.line(token):
+        id -= 1
+    if !lex.eq(id - 1, "let") || lex.name(id) != lex.name(name):
+        return 0
+    return id
+
+func capacity(at: Int, take: Int) -> Bool:
+    return field(at, take, take + 2) && lex.eq(at + 3, ".") && lex.eq(at + 4, "len")
+
+// A sparse table has no contiguous live prefix. The last guard before
+// computing the new count must test the exact backing and immutable key.
+func sparse(index: Int, take: Int, last: Int, publish: Int) -> Bool:
+    let at = last - 16
+    if at <= 0 || index >= at || take + 6 != publish || lex.col(at) != lex.col(publish):
+        return false
+    return lex.eq(at, "if") && lex.eq(at + 1, "!") && lex.eq(at + 2, "core") &&
+        lex.eq(at + 3, ".") && lex.eq(at + 4, "__collection_slot_live_internal") &&
+        lex.eq(at + 5, "(") && field(at + 6, take, take + 2) && lex.eq(at + 9, ",") &&
+        lex.name(at + 10) == lex.name(index) && lex.eq(at + 11, ")") &&
+        lex.eq(at + 12, ":") && lex.eq(at + 13, "return") && lex.eq(at + 14, "none")
+
+func position(index: Int, take: Int, last: Int, publish: Int) -> Bool:
+    let after = take + 6
+    if index == last:
+        return after == publish
+    if !lex.eq(index - 1, "let") || !lex.eq(index + 1, "="):
+        return false
+    let start = index + 2
+    if lex.eq(start, "("):
+        // Tail of a ring: (head + last) % slots.len.
+        return after == publish && field(start + 1, take, start + 3) &&
+            lex.eq(start + 4, "+") && lex.name(start + 5) == lex.name(last) &&
+            lex.eq(start + 6, ")") && lex.eq(start + 7, "%") && capacity(start + 8, take)
+    // Head of a ring: publish (index + 1) % slots.len before the count.
+    return field(start, take, start + 2) && field(after, take, start + 2) &&
+        lex.eq(after + 3, "=") && lex.eq(after + 4, "(") &&
+        lex.name(after + 5) == lex.name(index) && lex.eq(after + 6, "+") &&
+        lex.eq(after + 7, "1") && lex.eq(after + 8, ")") && lex.eq(after + 9, "%") &&
+        capacity(after + 10, take) && after + 15 == publish
+
+pub func proven(slot: Int) -> Bool
+uses io:
+    let take = places.removal(slot)
+    let result = sym.typ(sym.current())
+    let record = sym.typ(65536 + slot)
+    let publish = lex.at() - 7
+    if take == 0 || publish <= take || !variants.optional(result) || !sym.record(record):
+        return false
+    let length = publish + 2
+    if !field(publish, take, length) || !lex.eq(publish + 3, "=") ||
+       !lex.eq(publish + 5, "return") || declaration(take, publish + 6) == 0:
+        return false
+    let storage = sym.field_index(record - 32, take + 2)
+    let count = sym.field_index(record - 32, length)
+    if storage < 0 || count < 0 || sym.argtype(record - 32, count) != 1:
+        return false
+    let items = sym.argtype(record - 32, storage)
+    if !sym.slice(items) || sym.item(items) != sym.argtype(result - 32, 1):
+        return false
+    let index = sym.token(sym.lookup(sym.owner(sym.current()), take + 4))
+    let last = sym.token(sym.lookup(sym.owner(sym.current()), publish + 4))
+    if !lex.eq(last - 1, "let") || index >= take:
+        return false
+    var from = last + 1
+    if lex.eq(from, ":"):
+        from += 2
+    if !lex.eq(from, "=") || !field(from + 1, take, length) ||
+       !lex.eq(from + 4, "-") || !lex.eq(from + 5, "1"):
+        return false
+    if index < last:
+        return from + 7 == declaration(take, publish + 6) && sparse(index, take, last, publish)
+    return position(index, take, last, publish)

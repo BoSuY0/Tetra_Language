@@ -113,9 +113,9 @@ one write of the cache file.
 An input is every file that the compiler opened for the result, whatever it is: a source, a
 Capsule, a lock, an object, a runtime module or a library that only the linker reads. A name
 that did not exist is an input too, because a file there would have been found first. So is a
-directory whose names were listed. `runtime/input_log.t4` keeps this one list for builds,
+directory whose names were listed. `base/input_log.t4` keeps this one list for builds,
 checks, the daemon, test runners, test schedules, watchers, receipts and signed programs.
-`runtime/files.t4` records an input when it opens it. Files that are no inputs, such as
+`base/files.t4` records an input when it opens it. Files that are no inputs, such as
 outputs, caches and `/proc`, have their own functions there. The
 [source rules](../source_rules/README.md) count every other call that opens a file.
 
@@ -179,7 +179,7 @@ cache directory. For example:
 
 Each changed entry runs an ordinary native check. Its `check --check-inputs` receipt starts
 with `tetra-inputs-v2` and a NUL byte. The list of inputs follows, in the form of
-`runtime/input_log.t4`. No receipt on a failed check. The driver compares every entry of the
+`base/input_log.t4`. No receipt on a failed check. The driver compares every entry of the
 list and refuses a file outside its inventory. It also verifies compiler and checker
 contents, target, flags, workspace membership, modes, interfaces, locks, package store and
 runtime files. The inputs cover private implementations, exported signatures, effects and

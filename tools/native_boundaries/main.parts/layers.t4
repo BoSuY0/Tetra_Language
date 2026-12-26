@@ -3,7 +3,7 @@
 // wrong direction; a smaller count in the sources has to be written down, a larger one fails.
 module main
 
-import driver.lines as lines
+import base.lines as lines
 
 var layers: [32]Int
 var layer_count: Int

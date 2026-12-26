@@ -2,12 +2,12 @@
 // still executes. No stack slot can outlive its frame or serve two live instances.
 module opt.placement
 
-import ir.code as ir
-import ir.members as members
-import opt.stack as stack
-import runtime.host as host
-import sema.symbols as sym
-import sema.views as views
+import check.code as ir
+import check.members as members
+import check.stack as stack
+import base.host as host
+import check.symbols as sym
+import check.views as views
 
 const MAX_BYTES: Int = 16384
 const MAX_SITES: Int = 32

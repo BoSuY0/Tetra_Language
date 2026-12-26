@@ -3,9 +3,9 @@
 // small negative codes record other proofs. Positive codes retain the trap.
 module opt.range_facts
 
-import ir.code as ir
-import runtime.column as column
-import runtime.reports as reports
+import check.code as ir
+import base.column as column
+import base.reports as reports
 
 pub const FRAME: Int = 32768
 pub const LOOP: Int = 1

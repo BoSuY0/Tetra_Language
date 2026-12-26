@@ -3,13 +3,13 @@
 module codegen.i386_ops
 
 import codegen.x86_test as compare
-import frontend.lexer as lex
-import ir.code as ir
+import check.lexer as lex
+import check.code as ir
 import link.fixups as links
-import link.image as bin
-import opt.layout as layout
-import runtime.host as host
-import sema.symbols as sym
+import base.output as bin
+import check.layout as layout
+import base.host as host
+import check.symbols as sym
 
 pub func push() -> Int:
     return bin.pair(0x52, 0x50)

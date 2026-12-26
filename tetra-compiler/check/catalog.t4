@@ -1,0 +1,2139 @@
+// Pass one loads the import closure and binds names before checking calls.
+module check.catalog
+
+import check.lexer as lex
+import check.guards as guards
+import check.interfaces as interfaces
+import check.actor as actor_api
+import check.code as ir
+import check.outcome as outcome
+import check.dynamic as dynamic
+import check.members as members_ir
+import check.suite as suite
+import check.ui as ui
+import link.global_assembly as global_assembly
+import check.layout as layout
+import check.constants as constants
+import check.defaults as defaults
+import check.editor as editor
+import check.parts as parts
+import check.providers as providers
+import check.quoted as quoted
+import check.attributes as attrs
+import check.manifest as manifest
+import check.services as links
+import check.shader as shader
+import lib.core.wire as wire
+import base.analysis as analysis
+import base.cpu as cpu
+import base.host as host
+import base.limits.{ MODULES }
+import base.pins as pins
+import base.resident as resident
+import check.generic as gen
+import check.methods as methods
+import check.turns as turns
+import check.variants as variants
+import check.actor_types as schemas
+import check.raw as raw
+import check.roots as roots
+import check.regions as regions
+import check.tuples as tuples
+import check.symbols as sym
+import check.sensitive as sensitive
+import check.signature as sig
+import check.constraints as constraints
+import check.widths as widths
+
+var first: [MODULES]Int
+var last: [MODULES]Int
+var origins: [MODULES]Int
+var import_sites: [MODULES]Int
+var names: [MODULES]Int
+var ends: [MODULES]Int
+var routes: [MODULES]Int
+var declarations: [MODULES]Int
+var heads: [MODULES]Int
+var fragments: [4096]Int
+var source_starts: [MODULES]Int
+var source_sizes: [MODULES]Int
+var part_offsets: [4096]Int
+var part_sizes: [4096]Int
+var part_start: [MODULES]Int
+var part_end: [MODULES]Int
+var part_bodies: [4096]Int
+var part_count: Int
+var test_sources: [MODULES]Int
+var test_start: Int
+var states: [MODULES]Int
+var total: Int
+var unnamed: Int
+var unit: Int
+var requirement: Int
+var binding_self: Int
+var bound_types: Int
+var actors: Int
+var token_gate: Int
+var surface_unit: Int
+var execution_unit: Int
+var interpolation_unit: Int
+var required: [MODULES]Int
+var heap_unit: Int
+var process_heap: Bool
+var thread_heaps: Bool
+var regional_heap: Bool
+var counter_unit: Int
+var buffer_pool: Int
+var tls_missing: Bool
+var fault_unit: Int
+var signal_part: Bool
+var presenters: [MODULES]u8
+var async_tasks: Int
+var thread_scopes: Bool
+var digest_module: Int
+var actor_prefix: Int
+var services: [65536]Int
+var injected: Int
+var root_start: Int
+var root_bytes: Int
+
+var c_repr: [65536]u8
+
+// The compressor writes the caller's scratch buffer. Never select it by
+// spelling alone, or for a caller added by an unverified module part.
+pub func native_blocks(id: Int) -> Bool:
+    return digest_module != 0 && sym.owner(id) == digest_module &&
+        sym.owner(sym.current()) == digest_module && files(digest_module) == 1 &&
+        lex.eq(sym.token(id), "native_blocks")
+
+// The operation of a function of lib.core.math.real if the processor has it as an instruction.
+// The library keeps the same results in software: for function values and for an x64 target
+// without SSE4.1, which has no instruction for rounding.
+pub func real_operation(id: Int) -> Int:
+    if sym.size(id) != 1 || !sym.floating(sym.typ(id)):
+        return 0
+    if !imported(sym.owner(id), "lib.core.math.real") || files(sym.owner(id)) != 1:
+        return 0
+    let t = sym.token(id)
+    if lex.prefix(t, "abs_f"):
+        return ir.MAGNITUDE
+    if lex.prefix(t, "sqrt_f"):
+        return ir.ROOT
+    if !host.arm64() && !host.wasm() && !host.i386() && host.isa() < cpu.SSE41:
+        return 0
+    if lex.prefix(t, "floor_f"):
+        return ir.FLOOR
+    if lex.prefix(t, "ceil_f"):
+        return ir.CEILING
+    if lex.prefix(t, "trunc_f"):
+        return ir.TRUNCATE
+    if lex.prefix(t, "round_f"):
+        return ir.ROUND
+    return 0
+
+pub func c_representation(id: Int) -> Bool:
+    return c_repr[id] != 0
+
+pub func root_offset() -> Int:
+    return root_start
+
+pub func root_size() -> Int:
+    return root_bytes
+
+pub func next_module() -> Int:
+    return unit + 1
+
+pub func module_count() -> Int:
+    return total
+
+pub func module_request(id: Int) -> wire.View:
+    if id == 1:
+        return wire.text_view("@root")
+    return host.view(first[id], last[id] - first[id])
+
+pub func files(id: Int) -> Int:
+    return part_end[id] - part_start[id] + 1
+
+pub func unit_offset(id: Int, index: Int) -> Int:
+    if index == 0:
+        return source_starts[id]
+    return part_offsets[part_start[id] + index - 1]
+
+pub func unit_source(id: Int, index: Int) -> wire.View:
+    let start = unit_offset(id, index)
+    if index == 0:
+        return host.view(start, source_sizes[id])
+    let part = part_start[id] + index - 1
+    return host.view(start, part_sizes[part])
+
+pub func runtime_provider(id: Int) -> Bool:
+    return id != 0 && (id == actors || id == token_gate || id == surface_unit ||
+       id == heap_unit || id == counter_unit || id == fault_unit ||
+       id == execution_unit || id == interpolation_unit)
+
+// Compare the bytes the frontend actually read, including all ordered parts.
+// Never reopen application files to compute a provider identity after checking.
+pub func verify_provider(id: Int, name: Int) -> Int
+uses io:
+    return verify_files(id, name, providers.lookup(name))
+
+func verify_files(id: Int, name: Int, key: Int) -> Int
+uses io:
+    if providers.size(key) != files(id):
+        return lex.error(name, "TSIR: mismatched library fragments")
+    providers.verify(key, 0, source_starts[id], source_sizes[id])
+    var i = part_start[id]
+    while i < part_end[id]:
+        providers.verify(key, i - part_start[id] + 1, part_offsets[i], part_sizes[i])
+        i += 1
+    return key
+
+pub func tokens(id: Int, i: Int) -> Int:
+    if i == 0:
+        return heads[id]
+    return fragments[part_start[id] + i - 1]
+
+pub func endpoint(id: Int) -> Int:
+    return services[id]
+
+pub func actor_unit() -> Int:
+    return actors
+
+pub func allocator_unit() -> Int:
+    return heap_unit
+
+pub func telemetry_unit() -> Int:
+    return counter_unit
+
+// The null pointer that lib.core.wire declares for the state of its buffer pool. In a Linux
+// x64 image it is the address of 24 zeroed words that change only through atomic exchanges.
+pub func pool() -> Int:
+    return buffer_pool
+
+pub func trace_unit() -> Int:
+    return fault_unit
+
+pub func bind_turn() -> Int
+uses io:
+    return actor_api.bind_turn(actor_unit(), futures())
+
+pub func standalone_shader(offset: Int) -> Int
+uses io:
+    return shader.standalone(offset)
+
+pub func gate() -> Int:
+    return token_gate
+
+pub func headless() -> Int:
+    return surface_unit
+
+pub func execution() -> Int:
+    return execution_unit
+
+pub func interpolation() -> Int:
+    return interpolation_unit
+
+pub func presenter(id: Int) -> Bool:
+    return presenters[id] != 0u8
+
+// The pinned CPU renderer and presenter consume every temporary descriptor
+// before the next tile and return only a status. Each invocation can keep
+// those descriptors on its own worker stack. Never trust a module name alone.
+pub func view_slot(fallback: Int) -> Int
+uses io:
+    if execution_unit == 0 || host.target_id() != 1 || host.object() || host.tsir():
+        return fallback
+    let id = sym.owner(sym.current())
+    let name = sym.token(sym.current())
+    if presenter(id) && lex.eq(name, "render_and_present_cpu_cached"):
+        return sym.reserve(16)
+    if required[id] != 0 && imported(id, "lib.core.surface_renderer"):
+        if lex.eq(name, "persistent_render_lane") || lex.eq(name, "persistent_preflight_at_scale"):
+            return sym.reserve(16)
+    return fallback
+
+pub func legacy_surface(t: Int) -> Bool:
+    return lex.prefix(t, "surface_") && !lex.prefix(t, "surface_v2_") &&
+        !lex.prefix(t, "surface_host_v2_") && !lex.prefix(t, "surface_text_") &&
+        !lex.eq(t, "surface_inspector_enabled")
+
+pub func futures() -> Bool:
+    return async_tasks != 0
+
+pub func mixed_scopes() -> Bool:
+    return thread_scopes && futures()
+
+pub func head_token(id: Int) -> Int:
+    return heads[id]
+
+pub func name_start(id: Int) -> Int:
+    return names[id]
+
+pub func name_end(id: Int) -> Int:
+    return ends[id]
+
+// Wire type tags and actor entry IDs are FNV-1a over the resolved qualified
+// name. A local import alias never becomes part of another node's protocol.
+pub func qualified_hash(id: Int, initial: Int) -> Int:
+    let owner = sym.owner(id)
+    let start = names[owner]
+    let end = ends[owner]
+    var hash = initial
+    if end > start:
+        hash = (actor_api.entry_hash(start, end, hash) ^ 46) * 16777619
+    let name = sym.token(id)
+    return actor_api.entry_hash(lex.begin(name), lex.end(name), hash)
+
+pub func imported(id: Int, path0: borrow String) -> Bool:
+    if id < 2 || last[id] - first[id] != path0.len:
+        return false
+    var i: Int = 0
+    while i < path0.len:
+        if host.byte_at(first[id] + i) != path0[i] as Int:
+            return false
+        i += 1
+    return true
+
+pub func pending() -> Bool:
+    return unit == 0 || unit < total
+
+pub func start() -> Int:
+    return first[unit + 1]
+
+pub func finish() -> Int:
+    return last[unit + 1]
+
+pub func route() -> Int:
+    return routes[unit + 1]
+
+pub func requested(id: Int) -> Int
+uses io:
+    return lex.span(first[id], last[id] - first[id], 4)
+
+// Additional source buckets follow compiler/frontend/formats.ModuleCandidateRelPaths.
+func standard(a: Int, n: Int) -> Int:
+    if n != a + 4 || !lex.eq(a, "lib"):
+        return 0
+    let core0 = lex.eq(a + 2, "core")
+    if !core0 && !lex.eq(a + 2, "experimental"):
+        return 0
+    if lex.eq(n, "math") || lex.eq(n, "strings") || lex.eq(n, "sync"):
+        return 2
+    if lex.eq(n, "testing") || lex.eq(n, "time") || core0 && lex.eq(n, "capability"):
+        return 2
+    if lex.eq(n, "collections") || lex.eq(n, "crypto") || lex.eq(n, "serialization"):
+        return 3
+    if lex.eq(n, "slices") || core0 && lex.eq(n, "json"):
+        return 3
+    if lex.eq(n, "filesystem") || lex.eq(n, "io") || lex.eq(n, "networking"):
+        return 4
+    if lex.eq(n, "memory") || lex.eq(n, "async"):
+        return 1
+    if !core0:
+        return 0
+    if lex.eq(n, "net") || lex.eq(n, "http"):
+        return 4
+    if lex.eq(n, "fs") || lex.eq(n, "os") || lex.eq(n, "process") || lex.eq(n, "string"):
+        return 1
+    if lex.eq(n, "actors") || lex.eq(n, "block") || lex.eq(n, "morph"):
+        return 1
+    if lex.eq(n, "accessibility") || lex.eq(n, "component") || lex.eq(n, "draw"):
+        return 5
+    if lex.eq(n, "i18n") || lex.eq(n, "scene") || lex.eq(n, "surface") || lex.eq(n, "text"):
+        return 5
+    if lex.eq(n, "style") || lex.eq(n, "widgets") || lex.eq(n, "surface_app"):
+        return 6
+    if lex.eq(n, "surface_app_shell"):
+        return 6
+    return 0
+
+pub func resolve(owner: Int, alias: Int) -> Int
+uses io:
+    return sym.namespace(owner, alias)
+
+func path_part() -> Int
+uses io:
+    if lex.eq(lex.at(), "async") || lex.eq(lex.at(), "test"):
+        return lex.take()
+    return lex.ident()
+
+func path() -> Int
+uses io:
+    var t = path_part()
+    while lex.eq(lex.at(), ".") && !lex.eq(lex.at() + 1, "{"):
+        lex.take()
+        t = path_part()
+    return t
+
+func same_path(id: Int, a: Int, z: Int) -> Bool:
+    let n = last[id] - first[id]
+    if n != lex.end(z) - lex.begin(a):
+        return false
+    var i: Int = 0
+    while i < n:
+        if host.byte_at(first[id] + i) != host.byte_at(lex.begin(a) + i):
+            return false
+        i += 1
+    return true
+
+// The execution kernel calls library code on private worker stacks. Resolve
+// those imports from the pinned index, even for an explicit -I list. When
+// the application already loaded a common dependency, verify it in place.
+func require_provider(id: Int) -> Int
+uses io:
+    if required[id] != 0:
+        return required[id]
+    let name = requested(id)
+    let key = providers.installed(name)
+    if key == 0:
+        return lex.error(name, "unverified runtime dependency")
+    required[id] = key
+    if id <= unit:
+        verify_files(id, name, key)
+        var edge = sym.first_import(id)
+        while edge != 0:
+            require_provider(sym.import_target(edge))
+            edge = sym.next_import(edge)
+    return key
+
+func import_next() -> Bool:
+    let t = lex.at()
+    return lex.eq(t, "import") || lex.eq(t, "pub") && lex.eq(t + 1, "import")
+
+func imports() -> Int
+uses io:
+    while import_next():
+        let exposed = lex.accept("pub")
+        lex.need("import")
+        dependency(exposed)
+        lex.accept(";")
+    return lex.at()
+
+func dependency(exposed: Bool) -> Int
+uses io:
+    let a = lex.at()
+    var width = 0
+    if resident.active():
+        width = resident.path_width(a)
+    var z = a + width - 1
+    if width > 0:
+        lex.seek(z + 1)
+    else:
+        z = path()
+    var target: Int = 2
+    if unit == injected && a == z && lex.name(a) == lex.name(links.module_token(1)):
+        target = 1
+    if lex.eq(a, "lib") && z >= a + 4 && lex.eq(a + 2, "sys"):
+        manifest.foreign(a)
+    var reused = false
+    if width > 0 && target > 1:
+        let prior = resident.target()
+        if prior > 1 && prior <= total && same_path(prior, a, z):
+            target = prior
+            reused = true
+    while !reused && target > 1 && target <= total && !same_path(target, a, z):
+        target += 1
+    if resident.active():
+        resident.remember(a, z - a + 1, target, width > 0 && target == resident.target())
+    if target > total:
+        if target >= MODULES:
+            return lex.error(a, "module limit")
+        total = target
+        routes[target] = standard(a, z)
+        origins[target] = lex.name(z)
+        import_sites[target] = a
+        first[target] = lex.begin(a)
+        last[target] = lex.end(z)
+    if unit == execution_unit || unit == interpolation_unit || required[unit] != 0:
+        require_provider(target)
+    let edge = sym.add_import(unit, target, a)
+    links.bind(unit, target, a, z)
+    if exposed:
+        sym.public_import(unit)
+    if lex.accept("."):
+        lex.need("{")
+        while true:
+            let item = lex.ident()
+            if resolve(unit, item) != 0:
+                return lex.error(item, "duplicate import alias")
+            sym.select_name(unit, item, target, exposed)
+            if !lex.accept(",") || lex.eq(lex.at(), "}"):
+                break
+        lex.need("}")
+        if lex.eq(lex.at(), "as"):
+            return lex.syntax(lex.at(), "selective imports cannot use a module alias")
+    else:
+        var alias = z
+        if lex.accept("as"):
+            alias = lex.ident()
+        if resolve(unit, alias) != 0 || sym.defined(unit, alias):
+            return lex.error(alias, "duplicate import alias")
+        sym.set_alias(edge, alias)
+    return target
+
+pub func specialize(id: Int) -> Int
+uses io:
+    lex.need("<")
+    let env = gen.arguments(id)
+    var i = 0
+    while i < sym.arity(id):
+        if i != 0:
+            lex.need(",")
+        gen.bind(env, i, type_id())
+        i += 1
+    lex.type_close()
+    return gen.apply(id, env)
+
+pub func parameter_mode() -> Int:
+    if lex.accept("borrow"):
+        return 1
+    if lex.accept("inout"):
+        return 2
+    if lex.accept("move"):
+        return sym.MOVE
+    if lex.accept("consume"):
+        return 3
+    return 0
+
+func callback(t: Int) -> Int
+uses io:
+    var kind: Int = 13
+    if lex.eq(t, "extern"):
+        kind = sym.C_CALLBACK
+    let id = sym.fresh(unit, t, kind, false)
+    lex.need("(")
+    if !lex.accept(")"):
+        while true:
+            let token = lex.at()
+            let mode = parameter_mode()
+            if mode == sym.MOVE:
+                return lex.ownership(token, "move requires a bare function type parameter")
+            let ty = type_id()
+            if kind == sym.C_CALLBACK && (mode != 0 || !c_type(ty, false)):
+                return lex.error(token, "invalid C callback parameter")
+            raw.parameter(token, ty, mode)
+            let i = sym.parameter(id, token, ty)
+            sym.pass(id, i, mode)
+            if lex.accept(")"):
+                break
+            lex.need(",")
+    lex.need("->")
+    if kind != sym.C_CALLBACK && lex.accept("borrow"):
+        sym.borrow_result(id)
+    var result = type_id()
+    if raw.pending(result) || raw.handle(result) && sym.borrowed_result(id):
+        return lex.ownership(t, "invalid raw callback result")
+    if kind != sym.C_CALLBACK && lex.accept("throws"):
+        result = outcome.declare(t, result, type_id())
+    if kind == sym.C_CALLBACK && !c_type(result, true):
+        return lex.error(t, "invalid C callback result")
+    sym.signature(id, result, effects(id), 0)
+    return 65568 + id
+
+pub func vector_name(t: Int) -> Bool:
+    return lex.eq(t, "simd") || lex.eq(t, "vec2") || lex.eq(t, "vec3") || lex.eq(t, "vec4")
+
+pub func vector_type(t: Int) -> Int
+uses io:
+    lex.need("<")
+    let lane = type_id()
+    var n = 2
+    if lex.eq(t, "simd"):
+        lex.need(",")
+        let count = lex.take()
+        if lex.kind(count) != 2 || lex.literal_type(count) != 1:
+            return lex.error(count, "expected an unsuffixed vector lane count")
+        n = lex.number(count)
+    else if lex.eq(t, "vec3"):
+        n = 3
+    else if lex.eq(t, "vec4"):
+        n = 4
+    lex.type_close()
+    return tuples.vector(t, lane, n)
+
+pub func type_id() -> Int
+uses io:
+    let t = lex.at()
+    return optional_tail(t, base_type())
+
+pub func checked_type() -> Int
+uses io:
+    let t = lex.at()
+    let ty = value_type()
+    if sym.refined(ty) && (lex.eq(lex.at(), "?") || lex.eq(lex.at(), "??")):
+        return lex.error(t, "where requires a parameter, result or let binding")
+    return optional_tail(t, ty)
+
+pub func actor_type(t: Int) -> Int
+uses io:
+    if !lex.prefix(t, "A") && !lex.prefix(t, "I") && !lex.prefix(t, "R") &&
+       !lex.prefix(t, "S") && !lex.prefix(t, "T"):
+        return 0
+    let kind = schemas.schema(t)
+    if kind == 0:
+        return 0
+    let n = schemas.arity(kind)
+    if n == 0:
+        return schemas.instance(t, kind, 0, 0)
+    if !lex.accept("<"):
+        return 0
+    let a = type_id()
+    var b = 0
+    if n == 2:
+        lex.need(",")
+        b = type_id()
+    lex.type_close()
+    if a == 0 || n == 2 && b == 0:
+        return lex.error(t, "invalid actor or task type argument")
+    return schemas.instance(t, kind, a, b)
+
+func optional_tail(t: Int, base: Int) -> Int
+uses io:
+    var ty = base
+    while lex.accept("??") || lex.accept("?"):
+        if raw.opaque(ty):
+            return lex.ownership(t, "raw handles cannot be stored in optionals")
+        let pair = lex.eq(lex.at() - 1, "??")
+        ty = variants.option(ty, t)
+        if pair:
+            ty = variants.option(ty, t)
+    return ty
+
+func resolve_alias(id: Int) -> Int
+uses io:
+    if sym.typ(id) != 0:
+        return constraints.alias_type(id)
+    let end_token = sym.value(id)
+    if end_token == 0:
+        return lex.error(sym.token(id), "cyclic typealias")
+    sym.bind(id, 0)
+    let cursor = lex.at()
+    lex.seek(sym.body(id))
+    let resolved = checked_type()
+    constraints.alias(id, resolved)
+    if lex.at() != end_token || resolved == 0:
+        return lex.error(sym.token(id), "invalid typealias")
+    lex.seek(cursor)
+    return constraints.alias_type(id)
+
+func actor_record(t: Int, name: borrow String) -> Int
+uses io:
+    if actors == 0 || states[actors] != 2:
+        return lex.error(t, "missing actor runtime")
+    let token = lex.span(host.append(name), name.len, 1)
+    return sym.lookup_from(actors, actors, token) + 32
+
+func base_type() -> Int
+uses io:
+    let t = lex.at()
+    let ty = value_type()
+    if sym.refined(ty):
+        return lex.error(t, "where requires a parameter, result or let binding")
+    return ty
+
+func value_type() -> Int
+uses io:
+    if lex.accept("consent"):
+        lex.need(".")
+        let token_name = lex.at()
+        lex.need("token")
+        return sensitive.token(token_name)
+    if lex.accept("secret"):
+        let wrapper = lex.at() - 1
+        lex.need(".")
+        return sensitive.sealed(type_id(), wrapper)
+    if lex.accept("SecretInt"):
+        return sensitive.sealed(1, lex.at() - 1)
+    if lex.accept("("):
+        let opening = lex.at() - 1
+        let item0 = type_id()
+        if !lex.accept(","):
+            lex.need(")")
+            return item0
+        let mark = tuples.mark()
+        tuples.add(opening, item0)
+        while !lex.accept(")"):
+            let part = lex.at()
+            tuples.add(part, type_id())
+            if !lex.accept(","):
+                lex.need(")")
+                break
+        return tuples.finish(mark, opening)
+    if lex.accept("extern"):
+        let keyword = lex.at() - 1
+        lex.need("\"C\"")
+        lex.need("fn")
+        return callback(keyword)
+    if lex.accept("fn"):
+        return callback(lex.at() - 1)
+    if lex.accept("borrow"):
+        return type_id()
+    if lex.accept("ptr"):
+        return 19
+    if lex.accept("task"):
+        lex.need(".")
+        if lex.accept("group"):
+            return sym.TASK_GROUP
+        if lex.accept("error"):
+            return 1
+        if lex.accept("result_i32"):
+            return actor_record(lex.at() - 1, "RawTaskResult")
+        lex.need("i32")
+        return sym.LEGACY_TASK
+    if lex.accept("Future") || lex.accept("FutureResult"):
+        let name_token = lex.at() - 1
+        lex.need("<")
+        let elem = type_id()
+        lex.type_close()
+        let result_ty = variants.future_result(elem, name_token)
+        if lex.eq(name_token, "Future"):
+            return sym.FUTURE + sym.future_key(elem)
+        return result_ty
+    if lex.accept("actor"):
+        if lex.accept("."):
+            let member = lex.at()
+            if lex.accept("node"):
+                return 327626
+            if lex.accept("exit_reason"):
+                return 1
+            if lex.accept("status"):
+                return actor_record(member, "Status")
+            if lex.accept("wait_result"):
+                return actor_record(member, "State")
+            if lex.accept("system_recv_raw"):
+                return actor_record(member, "Event")
+            if lex.accept("status_result_raw"):
+                return actor_record(member, "StatusCode")
+            if lex.accept("msg") || lex.accept("recv_msg_result") || lex.accept("recv_result_i32"):
+                return actor_record(member, "Delivery")
+            lex.need("monitor")
+            return 327618
+        return sym.ACTOR
+    if lex.accept("cap"):
+        lex.need(".")
+        if lex.accept("mem"):
+            return sym.CAP_MEM
+        lex.need("io")
+        return 18
+    if lex.accept("*"):
+        let mutable = lex.accept("mut")
+        if !mutable:
+            lex.need("const")
+        let target_type = type_id()
+        if sym.type_parameter(target_type):
+            if mutable:
+                return sym.OPEN_MUTABLE + target_type
+            return sym.OPEN_POINTER + target_type
+        return sym.address(target_type, mutable)
+    if lex.accept("["):
+        if lex.kind(lex.at()) == 2:
+            let dimension = lex.take()
+            lex.need("]")
+            return tuples.fixed(dimension, base_type(), lex.number(dimension))
+        lex.need("]")
+        let item = base_type()
+        if raw.opaque(item):
+            return lex.ownership(lex.at() - 1, "raw handle cannot be stored in a slice")
+        if sym.type_parameter(item):
+            return sym.OPEN_SLICE + item
+        let slice = sym.collection(item)
+        if slice == 0 || sym.record(item) && !host.native_scalars() ||
+           sym.nested_slice(slice) && !members_ir.supported():
+            return lex.error(lex.at() - 1, "unsupported slice element")
+        return slice
+    let t = lex.ident()
+    if vector_name(t) && lex.eq(lex.at(), "<"):
+        return vector_type(t)
+    if lex.eq(t, "IntRange"):
+        return variants.range_type()
+    if lex.eq(t, "Self"):
+        if requirement != 0:
+            if lex.accept("."):
+                return methods.reference(requirement, lex.ident())
+            return sym.SELF_TYPE
+        if binding_self != 0:
+            if lex.accept("."):
+                return methods.bound_type(bound_types, lex.ident())
+            return binding_self
+        if sym.current() != 0:
+            var method = sym.current()
+            if gen.template_id(method) != 0:
+                method = gen.template_id(method)
+            if lex.accept("."):
+                return methods.default_type(method, lex.ident())
+            return methods.default_type(method, 0)
+    let variable = gen.parameter(t)
+    if variable != 0:
+        if lex.accept("."):
+            return gen.project(t, variable, lex.ident())
+        return variable
+    if lex.eq(t, "Int") || lex.eq(t, "i32"):
+        return 1
+    if lex.eq(t, "c_int"):
+        return widths.C_INT
+    if lex.eq(t, "c_uint"):
+        return widths.C_UINT
+    if host.ilp32():
+        if lex.eq(t, "ssize_t") || lex.eq(t, "native_int") || lex.eq(t, "c_long"):
+            return widths.C_INT
+        if lex.eq(t, "size_t") || lex.eq(t, "native_uint") || lex.eq(t, "c_ulong"):
+            return widths.C_UINT
+        if lex.eq(t, "rawptr"):
+            return widths.RAWPTR
+        if lex.eq(t, "nullable_ptr"):
+            return widths.NULLABLE
+        if lex.eq(t, "ref"):
+            return widths.REF
+    if lex.eq(t, "Bool") || lex.eq(t, "bool"):
+        return 2
+    if lex.eq(t, "String") || lex.eq(t, "str"):
+        return 3
+    if lex.eq(t, "island"):
+        if !regions.supported():
+            return lex.error(t, "first-class islands require Linux x64")
+        return 25
+    if lex.eq(t, "TaskScope"):
+        return sym.TASK_SCOPE
+    let runtime_type = actor_type(t)
+    if runtime_type != 0:
+        return runtime_type
+    let closed = variants.actor_result(t)
+    if closed != 0:
+        return closed
+    if lex.eq(t, "f64"):
+        return sym.F64
+    if lex.eq(t, "f32"):
+        return sym.F32
+    if lex.eq(t, "i16"):
+        return 15
+    if lex.eq(t, "i8") || lex.eq(t, "char"):
+        if !host.numeric():
+            return lex.error(t, "i8 and char are unavailable for this target")
+        if lex.eq(t, "char"):
+            return sym.CHAR
+        return sym.I8
+    if lex.eq(t, "u8") || lex.eq(t, "UInt8") || lex.eq(t, "Byte"):
+        return 4
+    if lex.eq(t, "isize"):
+        return widths.ISIZE
+    if lex.eq(t, "usize"):
+        return widths.USIZE
+    if host.small() && (lex.eq(t, "u64") || lex.eq(t, "i64") || lex.eq(t, "Int64")):
+        return lex.error(t, "64-bit values are not available on this embedded target")
+    if lex.eq(t, "i64") || lex.eq(t, "Int64"):
+        return 5
+    if lex.eq(t, "u64"):
+        return 8
+    if lex.eq(t, "u16") || lex.eq(t, "UInt16"):
+        return 7
+    if lex.eq(t, "u32") || lex.eq(t, "UInt32"):
+        return 6
+    if lex.eq(t, "void") || lex.eq(t, "Void") || lex.eq(t, "unit"):
+        return 0
+    if lex.eq(t, "fnptr"):
+        return sym.FNPTR
+    if lex.eq(t, "raw") && lex.accept("."):
+        return raw.resolve(lex.ident())
+    var module_id = unit
+    if sym.current() != 0:
+        module_id = sym.owner(sym.current())
+    if editor.trusted(module_id):
+        let handle = editor.handle(module_id, t)
+        if handle != 0:
+            return handle
+    var target = module_id
+    var name = t
+    let erased = lex.eq(t, "dyn")
+    if erased:
+        name = lex.ident()
+    if lex.accept("."):
+        target = resolve(module_id, name)
+        if target <= 0:
+            return lex.error(t, "unknown type namespace")
+        name = lex.ident()
+    let id = sym.named_type(module_id, target, name)
+    if erased:
+        return dynamic.object(id, name)
+    if sym.kind(id) == 9 || sym.kind(id) == sym.ENUM_TEMPLATE:
+        return specialize(id) + 32
+    if sym.kind(id) == 8:
+        return constraints.alias_type(id)
+    if sym.kind(id) == 16:
+        return resolve_alias(id)
+    if sym.kind(id) != 6 && sym.kind(id) != 14:
+        return lex.syntax(t, "expected a record type")
+    return id + 32
+
+pub func effects(id: Int) -> Int
+uses io:
+    var mask: Int = 0
+    var explicit: Int = 0
+    var groups: Int = 0
+    if !lex.accept("uses"):
+        return mask
+    while true:
+        let t = lex.ident()
+        let bit = manifest.effect_set(t)
+        if lex.eq(t, "effects"):
+            if groups & bit == bit:
+                return lex.effects(t, "duplicate effect group")
+            groups = groups | bit
+        else:
+            if bit == 0 || bit & explicit != 0:
+                return lex.effects(t, "unknown or duplicate effect")
+            explicit = explicit | bit
+        mask = mask | (bit & 16383)
+        if !lex.accept(","):
+            break
+    if groups & 512 != 0:
+        sym.attenuate(id, 9 & ~explicit)
+    return mask
+
+func type_alias(exported: Bool) -> Int
+uses io:
+    let t = lex.ident()
+    let id = sym.declare(unit, t, 8, exported)
+    lex.need("=")
+    let ty = checked_type()
+    if !sym.integer(sym.plain(ty)):
+        return lex.syntax(t, "expected an integer alias")
+    return constraints.alias(id, ty)
+
+func function(exported: Bool, indent: Int, receiver: Int) -> Int
+uses io:
+    var name = lex.ident()
+    if lex.eq(name, "deinit"):
+        return lex.ownership(name,
+            "user-defined 'deinit' is reserved and unsupported in Memory Closure v2; use Drop")
+    if actor_prefix != 0:
+        let start = lex.begin(actor_prefix)
+        let at = host.generated(host.view(start, lex.end(actor_prefix) - start))
+        host.append(".")
+        host.generated(host.view(lex.begin(name), lex.end(name) - lex.begin(name)))
+        name = lex.span(at, host.length() - at, 1)
+    let id = methods.declare(unit, name, receiver, exported)
+    gen.begin(id)
+    lex.need("(")
+    if !lex.accept(")"):
+        while true:
+            let arg = lex.ident()
+            if sym.field_index(id, arg) >= 0:
+                return lex.error(arg, "duplicate parameter")
+            lex.need(":")
+            let mode = parameter_mode()
+            let ty = checked_type()
+            if mode == sym.MOVE && (receiver < 0 || !gen.method_parameter(id, ty)):
+                return lex.ownership(arg, "move requires a bare function type parameter")
+            raw.parameter(arg, ty, mode)
+            let index = sym.parameter(id, arg, ty)
+            sym.pass(id, index, mode)
+            constraints.parameter(id, index, attrs.pending_export())
+            defaults.parameter(id, index)
+            if lex.accept(")"):
+                break
+            lex.need(",")
+    var result: Int = 0
+    if lex.result_marker():
+        if lex.accept("borrow"):
+            sym.borrow_result(id)
+        result = checked_type()
+        if sym.borrowed_result(id) && result == 0:
+            return lex.error(name, "cannot borrow a void result")
+        if raw.pending(result) || raw.handle(result) && sym.borrowed_result(id):
+            return lex.lifetime(name, "raw result cannot escape the core.free_raw frame")
+    if lex.accept("throws"):
+        result = outcome.declare(name, result, type_id())
+    schemas.validate(id, result)
+    let mask = effects(id)
+    var checked_effects = mask
+    if attrs.interrupt(0):
+        // A handler may perform a checked device access. Keep MMIO in
+        // the callable signature and forbid blocking calls in its body.
+        checked_effects = mask & ~1024
+    let limit = sensitive.clauses(id, result, checked_effects)
+    sym.policy(id, indent, limit)
+    defaults.effects(id, mask, limit)
+    if receiver < 0 && !lex.eq(lex.at(), ":") && !lex.eq(lex.at(), "=") &&
+       !lex.eq(lex.at(), "{"):
+        gen.finish()
+        return sym.signature(id, result, mask, 0)
+    let braces = !lex.accept("=") && lex.open_block()
+    if !lex.inside(braces, indent):
+        return lex.syntax(name, "expected function body")
+    sym.signature(id, result, mask, lex.at())
+    gen.finish()
+    lex.skip_block(braces, indent)
+    return id
+
+pub func c_type(ty: Int, output: Bool) -> Bool:
+    if sym.record(ty):
+        if sensitive.contains(ty, 0) != 0:
+            return false
+        return sym.kind(ty - 32) == 6 && sym.margin(ty - 32) > 0
+    if sym.callable(ty):
+        return sym.kind(ty - 65568) == sym.C_CALLBACK
+    return ty == 0 && output || sym.integer(ty) || sym.floating(ty) || ty == 2 || sym.pointer(ty)
+
+func reserved_symbol(t: Int) -> Int
+uses io:
+    if lex.prefix(t, "__tetra_"):
+        return lex.named(t, t, t, "C symbol '", "' is reserved for the runtime")
+    return t
+
+func external(exported: Bool) -> Int
+uses io:
+    manifest.external(lex.at())
+    lex.need("\"C\"")
+    lex.need(":")
+    if lex.col(lex.at()) <= 1:
+        return lex.syntax(lex.at(), "expected extern declarations")
+    while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > 1:
+        let public = lex.accept("pub") || exported
+        if lex.accept("static"):
+            let immutable = lex.accept("const")
+            let variable = lex.ident()
+            lex.need(":")
+            let item = type_id()
+            if !c_type(item, false) || sym.callable(item):
+                return lex.error(variable, "unsupported external static type")
+            let data = sym.declare(unit, variable, sym.C_STATIC, public)
+            if immutable:
+                sym.policy(data, 1, 0)
+            var linker_name = variable
+            if lex.accept("as"):
+                linker_name = lex.word()
+            reserved_symbol(linker_name)
+            sym.signature(data, item, 128, linker_name)
+            continue
+        lex.need("func")
+        let name = lex.ident()
+        let id = sym.declare(unit, name, 18, public)
+        lex.need("(")
+        if !lex.accept(")"):
+            while true:
+                if lex.accept("..."):
+                    if sym.size(id) == 0:
+                        return lex.error(name, "a C variadic call needs a fixed parameter")
+                    lex.need(")")
+                    sym.policy(id, -id, 0)
+                    break
+                let arg = lex.ident()
+                lex.need(":")
+                let ty = checked_type()
+                if !c_type(sym.plain(ty), false):
+                    return lex.error(arg, "unsupported C parameter")
+                let index = sym.parameter(id, arg, ty)
+                constraints.parameter(id, index, false)
+                if lex.accept(")"):
+                    break
+                lex.need(",")
+        lex.need("->")
+        let result = type_id()
+        if !c_type(result, true):
+            return lex.error(name, "unsupported C result")
+        var symbol = name
+        if lex.accept("as"):
+            symbol = lex.word()
+        reserved_symbol(symbol)
+        if unit != token_gate:
+            sensitive.external(symbol)
+        let mask = effects(id)
+        sym.signature(id, result, 128 | mask, symbol)
+    return 0
+
+func members(exported: Bool, is_protocol: Bool) -> Int
+uses io:
+    var receiver: Int = 0
+    if is_protocol:
+        receiver = -sym.declare(unit, lex.ident(), 11, exported)
+        requirement = -receiver
+    else:
+        let scope = gen.extension_start(unit)
+        receiver = gen.extension_type(scope, type_id())
+        if receiver <= 0:
+            return lex.error(lex.at() - 1, "invalid extension receiver")
+    let braces = lex.open_block()
+    if !lex.inside(braces, 1):
+        return lex.syntax(lex.at(), "expected methods")
+    while lex.inside(braces, 1):
+        if lex.accept(";"):
+            continue
+        let indent = lex.col(lex.at())
+        if is_protocol && lex.accept("type"):
+            methods.associate(requirement, lex.ident())
+            continue
+        let suspends = lex.accept("async")
+        lex.need("func")
+        let method = function(exported, indent, receiver)
+        if suspends:
+            sensitive.asynchronous(method)
+        gen.register(receiver, method, 0)
+    lex.close_block(braces)
+    gen.extension_end()
+    if is_protocol:
+        methods.complete(requirement)
+    requirement = 0
+    return receiver
+
+func type_bindings(receiver: Int) -> Int
+uses io:
+    let braces = lex.open_block()
+    binding_self = receiver
+    bound_types = 0
+    while lex.inside(braces, 1):
+        if lex.accept(";"):
+            continue
+        lex.need("type")
+        let member = lex.ident()
+        lex.need("=")
+        bound_types = methods.bind_type(bound_types, member, type_id())
+    lex.close_block(braces)
+    binding_self = 0
+    return bound_types
+
+// Primitive and runtime names must resolve identically in every module.
+func reserved_type(t: Int) -> Bool:
+    let n = lex.end(t) - lex.begin(t)
+    if n == 2:
+        return lex.eq(t, "i8") || lex.eq(t, "u8")
+    if n == 3:
+        return lex.eq(t, "f32") || lex.eq(t, "f64") || lex.eq(t, "i16") || lex.eq(t, "i32") ||
+               lex.eq(t, "i64") || lex.eq(t, "ptr") || lex.eq(t, "ref") || lex.eq(t, "str") ||
+               lex.eq(t, "u16") || lex.eq(t, "u32") || lex.eq(t, "u64")
+    if n == 4:
+        return lex.eq(t, "Bool") || lex.eq(t, "Task") || lex.eq(t, "Void") || lex.eq(t, "bool") ||
+               lex.eq(t, "char") || lex.eq(t, "unit") || lex.eq(t, "void")
+    if n == 5:
+        return lex.eq(t, "Int64") || lex.eq(t, "actor") || lex.eq(t, "c_int") ||
+               lex.eq(t, "fnptr") || lex.eq(t, "isize") || lex.eq(t, "usize")
+    if n == 6:
+        return lex.eq(t, "String") || lex.eq(t, "UInt32") || lex.eq(t, "c_long") ||
+               lex.eq(t, "c_uint") || lex.eq(t, "island") || lex.eq(t, "rawptr") ||
+               lex.eq(t, "size_t")
+    if n == 7:
+        return lex.eq(t, "Instant") || lex.eq(t, "c_ulong") || lex.eq(t, "ssize_t")
+    if n == 8:
+        return lex.eq(t, "ActorRef")
+    if n == 9:
+        return lex.eq(t, "TaskEntry") || lex.eq(t, "TaskScope")
+    if n == 10:
+        return lex.eq(t, "ActorEntry") || lex.eq(t, "SendResult") || lex.eq(t, "TaskResult") ||
+               lex.eq(t, "native_int")
+    if n == 11:
+        return lex.eq(t, "SendFailure") || lex.eq(t, "native_uint")
+    if n == 12:
+        return lex.eq(t, "nullable_ptr")
+    if n == 13:
+        return lex.eq(t, "ReceiveResult") || lex.eq(t, "TaskScopeExit")
+    if n == 14:
+        return lex.eq(t, "TaskCheckpoint") || lex.eq(t, "TaskJoinResult") ||
+               lex.eq(t, "TaskPollResult")
+    if n == 15:
+        return lex.eq(t, "TaskCancelCause")
+    if n == 16:
+        return lex.eq(t, "ActorSpawnResult") || lex.eq(t, "TaskSpawnFailure")
+    if n == 17:
+        return lex.eq(t, "ActorSpawnFailure")
+    if n == 19:
+        return lex.eq(t, "TaskJoinUntilResult") || lex.eq(t, "TaskScopeOpenResult") ||
+               lex.eq(t, "TaskTransferFailure")
+    if n == 20:
+        return lex.eq(t, "TaskScopeOpenFailure")
+    if n == 22:
+        return lex.eq(t, "TaskPayloadSpawnResult")
+    if n == 23:
+        return lex.eq(t, "TaskCancelRequestResult")
+    return false
+
+func type_name() -> Int
+uses io:
+    let t = lex.ident()
+    if reserved_type(t):
+        return lex.error(t, "reserved type name")
+    return t
+
+func record(exported: Bool, representation: Int) -> Int
+uses io:
+    let id = sym.declare(unit, type_name(), 6, exported)
+    sym.policy(id, representation, 0)
+    gen.begin(id)
+    let braces = lex.open_block()
+    while lex.inside(braces, 1):
+        if lex.accept(";") || lex.accept(","):
+            continue
+        lex.accept("pub")
+        let field = lex.ident()
+        if sym.field_index(id, field) >= 0:
+            return lex.error(field, "duplicate field")
+        lex.need(":")
+        let ty = type_id()
+        if raw.opaque(ty):
+            return lex.ownership(field, "raw handle cannot be stored in a record")
+        lex.declaration(field, 0)
+        sym.parameter(id, field, ty)
+        constraints.copy(sym.key(id, sym.size(id) - 1), 0, ty)
+    lex.close_block(braces)
+    gen.finish()
+    return id
+
+func ui_declaration(exported: Bool, view: Bool) -> Int
+uses io:
+    let name = type_name()
+    var parent: Int = 0
+    var id: Int = 0
+    if view:
+        lex.need("(")
+        let parameter = lex.need("state")
+        lex.need(":")
+        parent = ui.begin(unit, ui.VIEW, name, type_id(), parameter)
+        lex.need(")")
+    else:
+        id = sym.declare(unit, name, 6, exported)
+        parent = ui.begin(unit, ui.STATE, name, id + 32, 0)
+    lex.need(":")
+    let indent = lex.col(lex.at())
+    while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > 1:
+        let at = lex.at()
+        if lex.col(at) != indent:
+            return lex.error(at, "inconsistent UI indentation")
+        var kind = ui.FIELD
+        var mode: Int = 0
+        if !view:
+            if lex.accept("var"):
+                mode = 1
+            else if lex.accept("const"):
+                mode = 2
+            else:
+                lex.need("val")
+        else if lex.accept("command"):
+            let command = ui.add(parent, ui.COMMAND, lex.ident(), 0, 0)
+            lex.need(":")
+            ui.body(command, indent)
+            continue
+        else if lex.accept("event"):
+            let event = lex.ident()
+            lex.need("->")
+            ui.add(parent, ui.EVENT, event, 0, lex.ident())
+            continue
+        else if lex.accept("bind"):
+            kind = ui.BIND
+        else if lex.accept("style"):
+            kind = ui.STYLE
+        else:
+            lex.need("accessibility")
+            kind = ui.ACCESS
+        let field = lex.ident()
+        lex.need(":")
+        let ty = type_id()
+        if ty == 0 || raw.opaque(ty):
+            return lex.error(field, "invalid UI value type")
+        let entry = ui.add(parent, kind, field, ty, mode)
+        if !view:
+            sym.parameter(id, field, ty)
+        lex.need("=")
+        ui.body(entry, indent)
+    return ui.finish(parent)
+
+func enumeration(exported: Bool) -> Int
+uses io:
+    let t = type_name()
+    let id = sym.declare(unit, t, 14, exported)
+    gen.begin(id)
+    let braces = lex.open_block()
+    while lex.inside(braces, 1):
+        if lex.accept(";") || lex.accept(","):
+            continue
+        lex.need("case")
+        let label = lex.case_name()
+        let index = variants.add(id, label)
+        lex.declaration(label, 0)
+        if lex.accept("("):
+            while true:
+                let item = type_id()
+                if raw.opaque(item):
+                    return lex.ownership(t, "raw handle cannot be stored in an enum")
+                variants.parameter(id, index, item)
+                if lex.accept(")"):
+                    break
+                lex.need(",")
+    lex.close_block(braces)
+    if variants.count(id) == 0:
+        return lex.error(t, "empty enum")
+    gen.finish()
+    return id
+
+func representation(exported: Bool) -> Int
+uses io:
+    lex.need("(")
+    let first_option = lex.at()
+    if !lex.eq(first_option, "C") && !lex.eq(first_option, "packed") &&
+       !lex.eq(first_option, "transparent") && !lex.eq(first_option, "align"):
+        let tag_type = base_type()
+        if !sym.integer(tag_type):
+            return lex.syntax(first_option, "expected an integer enum representation")
+        lex.need(")")
+        lex.need("enum")
+        let enum_id = enumeration(exported)
+        let count = variants.count(enum_id)
+        if tag_type == sym.I8 && count > 128 || tag_type == 4 && count > 256:
+            return lex.error(first_option, "too many enum cases for this representation")
+        return sym.policy(enum_id, tag_type, 0)
+    var options: Int = 0
+    var alignment: Int = 0
+    var format: Int = 1
+    while true:
+        let option = lex.ident()
+        var flag: Int = 1
+        if lex.eq(option, "align"):
+            flag = 2
+            lex.need("(")
+            let number = lex.take()
+            alignment = lex.number(number)
+            if lex.literal_type(number) != 1 || alignment < 1 || alignment > 536870912 ||
+               alignment & (alignment - 1) != 0:
+                return lex.syntax(number, "expected a power-of-two alignment")
+            lex.need(")")
+        else if lex.eq(option, "packed"):
+            flag = 4
+            format = 2
+        else if lex.eq(option, "transparent"):
+            flag = 8
+            format = sym.TRANSPARENT
+        else if !lex.eq(option, "C"):
+            return lex.error(option, "unknown representation option")
+        if options & flag != 0 || options | flag > 8:
+            return lex.error(option, "duplicate or incompatible representation option")
+        options = options | flag
+        if !lex.accept(","):
+            break
+    lex.need(")")
+    lex.need("struct")
+    let record_id = record(exported, format)
+    c_repr[record_id] = (options & 1) as u8
+    if format == sym.TRANSPARENT && sym.size(record_id) != 1:
+        return lex.error(first_option, "transparent requires exactly one field")
+    return sym.align_record(record_id, alignment)
+
+func service(exported: Bool) -> Int
+uses io:
+    let name = lex.ident()
+    if unit == 1 && (host.tsir() || host.writing()) && host.structured() & 48 == 0:
+        host.units(32 | (manifest.allowance(1) & 1))
+    if !exported:
+        return lex.error(name, "a service must be public")
+    lex.need(":")
+    let indent = lex.col(lex.at())
+    if indent <= 1:
+        return lex.syntax(name, "expected a method")
+    while lex.col(lex.at()) == indent:
+        lex.need("func")
+        let method = function(true, indent, 0)
+        services[method] = name
+    return name
+
+func global_type(name: Int, ty: Int) -> Int
+uses io:
+    if raw.opaque(ty):
+        return lex.ownership(name, "raw handle cannot be global")
+    if sym.island_fields(ty) != 0:
+        return lex.error(name, "island handle cannot be global")
+    if sensitive.contains(ty, 0) != 0:
+        return lex.confidential(name, "privacy values cannot enter globals")
+    return ty
+
+// Only the verified scheduler can query its configuration in a constant.
+// Resolve sizes here so the data section reserves the requested capacity.
+func actor_dimension() -> Int
+uses io:
+    lex.need("core")
+    lex.need(".")
+    let field = lex.ident()
+    lex.need("(")
+    lex.need(")")
+    if lex.eq(field, "fiber_limit"):
+        return host.actor_slots()
+    if lex.eq(field, "fiber_depth"):
+        return host.actor_depth()
+    if lex.eq(field, "fiber_messages"):
+        return host.actor_messages()
+    if lex.eq(field, "fiber_workers"):
+        return host.actor_workers()
+    return lex.error(field, "unknown scheduler configuration")
+
+// The library of TLS leaves out its calls of OpenSSL in a program that does not link it.
+func tls_linked() -> Int
+uses io:
+    lex.need("core")
+    lex.need(".")
+    lex.need("tls_linked")
+    lex.need("(")
+    lex.need(")")
+    tls_missing = !host.tls_linked()
+    if tls_missing:
+        return 0
+    return 1
+
+pub func without_tls() -> Bool:
+    return tls_missing
+
+func global_decl(exported: Bool) -> Int
+uses io:
+    let word = lex.take()
+    var category: Int = 2
+    if lex.eq(word, "const") || lex.eq(word, "val"):
+        category = 1
+    let name = lex.ident()
+    let id = sym.declare(unit, name, category, exported)
+    if attrs.pending():
+        attrs.attach(id)
+    if category == 1 && lex.eq(name, "POOL") && imported(unit, "lib.core.wire") &&
+       host.target_id() == 1 && !host.tsir():
+        buffer_pool = id
+    if category == 1 && lex.accept("="):
+        if lex.eq(word, "const") && lex.eq(lex.at(), "["):
+            return constant_table(id, 0, 0)
+        let initial = constants.read(unit, 0)
+        return sym.variable(id, constants.result(), initial)
+    lex.need(":")
+    var n: Int = 0
+    let start_type = lex.at()
+    if !lex.eq(start_type + 1, "]") && lex.accept("["):
+        n = constants.read(unit, 1)
+        if n <= 0:
+            return lex.error(name, "invalid array size")
+        lex.need("]")
+    var ty = base_type()
+    if n > 0 && (lex.eq(lex.at(), "?") || lex.eq(lex.at(), "??")):
+        ty = tuples.fixed(start_type, ty, n)
+        n = 0
+    ty = global_type(name, optional_tail(start_type, ty))
+    let immutable = lex.eq(word, "property")
+    if immutable:
+        sym.mark_property(id, ty)
+    // Keep initialized owners out of the constant-data evaluator. The
+    // initializer is checked once every function signature is available.
+    let assigned = lex.eq(lex.at(), "=")
+    let image = ty == 3 && n == 0 && (!assigned ||
+        lex.kind(lex.at() + 1) == 3 && !lex.eq(lex.at() + 2, "."))
+    // An initially empty record can acquire a backing through a later
+    // whole or projected store. Give it the same lifetime as an initializer.
+    let owned = sym.slice(ty) || ty == 3 && !image ||
+        sym.record(ty) && (assigned || n != 0 || sym.carries_view(ty, 0)) &&
+        members_ir.rooted(ty)
+    if owned && members_ir.supported() && !lex.eq(word, "const"):
+        if n > 0:
+            ty = tuples.fixed(start_type, ty, n)
+        var init_start = 0
+        if lex.accept("="):
+            init_start = lex.at()
+            while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > 1:
+                lex.take()
+            if lex.at() == init_start:
+                return lex.syntax(name, "expected a global initializer")
+        roots.declare(id, ty, init_start, lex.at(), category == 1 || immutable)
+        return sym.variable(id, ty, 0)
+    if category == 1 && !sym.callable(ty):
+        lex.need("=")
+        if n > 0:
+            return constant_table(id, ty, n)
+        if sym.slice(ty) && lex.eq(lex.at(), "["):
+            return constant_table(id, sym.item(ty), -1)
+        if unit == actors && ty == 1 && lex.eq(lex.at(), "core"):
+            n = actor_dimension()
+        else if ty == 2 && lex.eq(lex.at(), "core") && imported(unit, "lib.core.tls"):
+            n = tls_linked()
+        else:
+            n = constants.read(unit, ty)
+    else if sym.callable(ty) && n == 0:
+        lex.need("=")
+        // Resolve names after the last declaration so a global can point
+        // to a later function. No calls are evaluated during initialization.
+        let start = lex.at()
+        if lex.kind(start) != 1 || sym.kind(ty - 65568) == sym.C_CALLBACK:
+            return lex.syntax(start, "expected a named Tetra function or a closure")
+        lex.take()
+        while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > 1:
+            lex.take()
+        constants.initialize(id, start)
+    else if lex.accept("="):
+        if variants.optional(ty) && lex.accept("none"):
+            // The all-zero tag and payload are already in static storage.
+            return sym.variable(id, ty, 0)
+        if n != 0 || ty < 1 || ty > 8 && ty != 19 && !widths.nominal(ty):
+            return lex.syntax(name, "expected a scalar global initializer")
+        constants.initialize(id, constants.read(unit, ty))
+    return sym.variable(id, ty, n)
+
+// A positive count is an explicit array bound. A slice has no bound;
+// an unannotated array gets its element type from the first constant.
+func constant_table(id: Int, expected: Int, bound: Int) -> Int
+uses io:
+    let open = lex.need("[")
+    sym.table_data(id, lex.at())
+    var n = 0
+    var item = expected
+    while !lex.eq(lex.at(), "]"):
+        constants.element(unit, item)
+        if n == 0 && item == 0:
+            item = constants.result()
+        n += 1
+        if !lex.accept(","):
+            break
+    lex.need("]")
+    if bound > 0 && n != bound:
+        return lex.error(open, "constant array length mismatch")
+    if item == 0 || item != 2 && !sym.integer(item) || sym.collection(item) == 0:
+        return lex.error(open, "unsupported constant array element type")
+    if bound >= 0:
+        sym.policy(id, n, 0)
+    return sym.variable(id, item, n)
+
+pub func inject(offset: Int) -> Int
+uses io:
+    if total >= MODULES - 1 || injected != 0:
+        return host.fail("cannot insert transport module")
+    unit = total
+    total += 1
+    injected = manifest.generated(total)
+    return register(offset)
+
+pub func register(offset: Int) -> Int
+uses io:
+    return register_at(offset, 0, 0)
+
+// Append other test roots only after resolving the first root's graph.
+// They own separate namespaces and cannot introduce new dependencies.
+pub func package_root(source: Int) -> Int
+uses io:
+    test_sources[1] = source + 1
+    test_start = total + 1
+    if files(1) != 1:
+        return host.fail("test package gained module parts")
+    return test_start
+
+pub func package_member(offset: Int, source: Int) -> Int
+uses io:
+    if total >= MODULES - 1:
+        return host.fail("test package module limit")
+    total += 1
+    test_sources[total] = source + 1
+    let id = register(offset)
+    let edge = sym.first_import(id)
+    let root = sym.first_import(1)
+    if id != total || files(id) != 1 || root == 0 || edge == 0 ||
+       sym.next_import(edge) != 0 || sym.next_import(root) != 0 ||
+       sym.import_target(edge) != sym.import_target(root):
+        return host.fail("test package dependency changed")
+    return id
+
+pub func declare_package() -> Int
+uses io:
+    var id = test_start
+    while id <= total:
+        declare_module(id)
+        id += 1
+    unit = 1
+    return manifest.activate(1)
+
+pub func bound(tokens0: Int) -> Int
+uses io:
+    return register_at(host.length() - 1, tokens0, 0)
+
+pub func provider(pack: Int) -> Int
+uses io:
+    return register_at(providers.open(pack, 0), 0, pack)
+
+pub func application() -> Int
+uses io:
+    if required[next_module()] != 0:
+        provider(required[next_module()])
+        return -1
+    var fd = host.open_application(start(), finish(), route())
+    if fd == -2:
+        let pack = providers.installed(requested(next_module()))
+        if pack != 0:
+            provider(pack)
+            return -1
+        fd = host.open_source(start(), finish(), route())
+    if fd < 0:
+        return lex.missing_module(import_sites[next_module()], finish())
+    return fd
+
+func register_at(offset: Int, tokens0: Int, pack: Int) -> Int
+uses io:
+    unit += 1
+    source_starts[unit] = offset
+    source_sizes[unit] = host.length() - 1 - offset
+    if unit == 1:
+        root_start = offset
+        root_bytes = host.length() - 1 - offset
+    if pack != 0:
+        manifest.generated(unit)
+    else if tokens0 == 0:
+        interfaces.source(unit, offset, host.length() - 1)
+    if unit == actors:
+        if !host.pinned(offset, pins.ACTORS):
+            return host.fail("unverified actor runtime")
+        // The scheduler and its verified parts have their own internal I/O.
+        // Project code still needs authority for every actor/task operation.
+        manifest.generated(unit)
+    if unit == interpolation_unit:
+        if !host.pinned(offset, pins.INTERPOLATION):
+            return host.fail("unverified string interpolation runtime")
+        manifest.generated(unit)
+    if unit == execution_unit:
+        if !host.pinned(offset, pins.EXECUTION):
+            return host.fail("unverified Surface execution runtime")
+        manifest.generated(unit)
+    if unit == token_gate || unit == surface_unit:
+        var pin = pins.PRIVACY_TOKEN
+        if unit == surface_unit:
+            pin = pins.SURFACE
+        if !host.pinned(offset, pin):
+            return host.fail("runtime source does not match its digest")
+        manifest.generated(unit)
+    if host.standalone_linux() && imported(unit, "lib.core.crypto.sha256"):
+        if host.pinned(offset, pins.SHA256):
+            digest_module = unit
+    // A mapped frame belongs to the host, not to the raw allocator. Only the
+    // checked presenter implementations can turn that lease into slice views.
+    if imported(unit, "lib.core.surface_presenter_v2"):
+        if host.pinned(offset, pins.PRESENTER):
+            presenters[unit] = 1u8
+    if imported(unit, "lib.core.surface_presenter_vulkan_v2"):
+        if host.pinned(offset, pins.PRESENTER_VULKAN):
+            presenters[unit] = 1u8
+    let intrinsic = imported(unit, "lib.core.widgets.text_editor")
+    let unicode = imported(unit, "lib.core.text")
+    if unicode:
+        editor.codec(host.pinned(offset, pins.TEXT))
+    if intrinsic:
+        if !host.pinned(offset, pins.TEXT_EDITOR_API):
+            return host.fail("unverified Surface Text API")
+    manifest.register(unit)
+    if unit == 1:
+        total = 1
+    heads[unit] = tokens0
+    if tokens0 == 0:
+        heads[unit] = lex.module_tokens(unit, offset)
+    else if resident.active():
+        resident.forget()
+    lex.seek(heads[unit])
+    if lex.accept("module"):
+        let module_start = lex.at()
+        names[unit] = lex.begin(lex.at())
+        let name = path()
+        ends[unit] = lex.end(name)
+        sig.module_name(unit, names[unit], ends[unit])
+        sym.unit_name(unit, names[unit], ends[unit])
+        links.set_module(unit, name)
+        if interfaces.imported(unit):
+            interfaces.name(unit, names[unit], ends[unit])
+        if unit > 1 && test_sources[unit] != 0:
+            first[unit] = names[unit]
+            last[unit] = ends[unit]
+        else if unit != 1 && unit != injected && (origins[unit] != lex.name(name) ||
+           import_sites[unit] != 0 && !same_path(unit, module_start, name)):
+            return lex.error(name, "module name differs from import path")
+        lex.accept(";")
+    else if test_sources[unit] != 0:
+        return host.fail("test package member lost its module declaration")
+    else if import_sites[unit] != 0:
+        return lex.error(import_sites[unit], "module declaration required")
+    else if unit == 1 && tokens0 == 0 && !analysis.active() &&
+       !host.listing() && import_next():
+        unnamed = lex.at()
+    declarations[unit] = imports()
+    discover()
+    part_start[unit] = part_count
+    if intrinsic:
+        let provider = host.verified(pins.TEXT_EDITOR)
+        editor.begin(unit, provider)
+        imports()
+        editor.register()
+    let runtime = unit != actors && runtime_provider(unit)
+    let pinned = runtime || presenter(unit) || intrinsic
+    let handler = unit == fault_unit && signal_part
+    let process = unit == heap_unit && process_heap
+    let blocks = unit == heap_unit
+    if tokens0 == 0 && unit != injected && (!pinned || handler || blocks) &&
+       !interfaces.imported(unit):
+        var more: Int = 0
+        var reactor_part = 0
+        var wait_part = 0
+        if process:
+            more = 12
+        else if blocks:
+            more = 4
+            if host.wasm():
+                more = 5
+        else if handler:
+            more = 1
+        else if unit == actors:
+            more = 1
+            if host.parallel_actors() || host.desktop_scheduler():
+                more = 2
+            if host.linux_reactor():
+                more += 1
+                reactor_part = more
+            if host.descriptor_reactor():
+                more += 1
+                wait_part = more
+        else if pack == 0:
+            more = parts.open()
+            if host.testing() && unit == 1:
+                parts.bind_tests()
+        else:
+            more = providers.size(pack) - 1
+        if unicode && more != 2:
+            editor.codec(false)
+        while more > 0:
+            var source: Int = 0
+            let last_block = blocks && (more == 12 || more == 4 && !process)
+            if last_block && regional_heap:
+                source = host.verified(pins.HEAP_ARENA)
+            else if last_block:
+                source = host.verified(pins.HEAP_PLAIN)
+            else if blocks && more == 5 && !process:
+                source = host.verified(pins.HEAP_LINEAR)
+            else if blocks && more == 1:
+                source = host.verified(pins.HEAP_SPANS)
+            else if blocks && more == 2:
+                source = host.verified(pins.HEAP_BLOCKS)
+            else if blocks && more == 3 && thread_heaps:
+                source = host.verified(pins.HEAP_HEAPS)
+            else if blocks && more == 3:
+                source = host.verified(pins.HEAP_SINGLE)
+            else if process && more == 11:
+                source = host.verified(pins.HEAP_LEDGER)
+            else if process && more == 4:
+                source = host.verified(pins.HEAP_PROCESS)
+            else if process && more == 5:
+                source = host.verified(pins.HEAP_WORKERS)
+            else if process && more == 6:
+                source = host.verified(pins.HEAP_SYSTEM)
+            else if process && more == 7:
+                source = host.verified(pins.HEAP_AUTHORITY)
+            else if process && more == 8:
+                source = host.verified(pins.HEAP_DOMAINS)
+            else if process && more == 9:
+                source = host.verified(pins.HEAP_OWNERSHIP)
+            else if process && more == 10:
+                source = host.verified(pins.HEAP_SNAPSHOT)
+            else if handler:
+                source = host.verified(pins.FAULT_SIGNALS)
+            else if unit == actors && more == 1:
+                source = host.verified(pins.ACTORS_FUTURES)
+            else if more == wait_part:
+                source = host.verified(pins.ACTORS_DESCRIPTORS)
+            else if more == reactor_part:
+                source = host.verified(pins.ACTORS_REACTOR)
+            else if unit == actors && host.desktop_scheduler():
+                source = host.verified(pins.ACTORS_DESKTOP)
+            else if unit == actors:
+                source = host.verified(pins.ACTORS_WORKERS)
+            else if pack == 0:
+                source = parts.read()
+            else:
+                source = providers.open(pack, providers.size(pack) - more)
+            if unicode:
+                var part = pins.TEXT_BIDI
+                if more == 1:
+                    part = pins.TEXT_GRAPHEMES
+                editor.codec(host.pinned(source, part))
+            if part_count >= 4096:
+                return lex.error(lex.at(), "module parts limit")
+            part_offsets[part_count] = source
+            part_sizes[part_count] = host.length() - 1 - source
+            fragments[part_count] = lex.module_tokens(unit, source)
+            lex.seek(fragments[part_count])
+            lex.need("module")
+            let start = lex.begin(lex.at())
+            let end = lex.end(path())
+            var at = names[unit]
+            while at < ends[unit] && host.byte_at(at) == host.byte_at(start + at - names[unit]):
+                at += 1
+            if at != ends[unit] || end - start != ends[unit] - names[unit]:
+                return lex.error(lex.at() - 1, "module part has a different module name")
+            part_bodies[part_count] = imports()
+            part_count += 1
+            discover()
+            more -= 1
+    part_end[unit] = part_count
+    if unit == 1 && tokens0 == 0:
+        host.module_root(names[unit], ends[unit])
+    links.finish(unit)
+    return unit
+
+func runtime_module(module_path: borrow String, leaf: borrow String, lane: Int) -> Int
+uses io:
+    if total >= MODULES - 1:
+        return host.fail("module limit")
+    let position = host.append(module_path)
+    total += 1
+    first[total] = position
+    last[total] = position + module_path.len
+    origins[total] = lex.name(lex.span(host.append(leaf), leaf.len, 1))
+    routes[total] = lane
+    return total
+
+// Only this pinned leaf can lower the trace table and signal-safe calls.
+pub func faults(signals: Bool) -> Int
+uses io:
+    sym.enter(0)
+    unit = total
+    signal_part = signals
+    fault_unit = runtime_module("runtime/selfhost/fault_linux_x64", "fault_linux_x64", 8)
+    let source = host.verified(pins.FAULT_TRACE)
+    manifest.generated(fault_unit)
+    register(source)
+    declare_module(fault_unit)
+    return fault_unit
+
+pub func telemetry() -> Int
+uses io:
+    sym.enter(0)
+    unit = total
+    var row = pins.TELEMETRY
+    if host.memory_holders():
+        counter_unit = runtime_module("tetra-compiler/runtime/holders", "holders", 7)
+        row = pins.HOLDERS
+    else:
+        counter_unit = runtime_module("tetra-compiler/runtime/telemetry", "telemetry", 7)
+    let source = host.verified(row)
+    manifest.generated(counter_unit)
+    register(source)
+    declare_module(counter_unit)
+    return counter_unit
+
+// Resolve this compiler-owned leaf only after checking the application. The
+// heap module has no imports, no global initializer and no dynamic allocations.
+pub func allocator(process: Bool, several: Bool, regional: Bool) -> Int
+uses io:
+    sym.enter(0)
+    process_heap = process
+    thread_heaps = several
+    regional_heap = regional
+    unit = total
+    heap_unit = runtime_module("tetra-compiler/runtime/heap", "heap", 7)
+    let fd = host.open_source(first[heap_unit], last[heap_unit], 7)
+    let start0 = host.read_source(fd)
+    if !host.pinned(start0, pins.HEAP):
+        return host.fail("unverified heap runtime")
+    manifest.generated(heap_unit)
+    register(start0)
+    declare_module(heap_unit)
+    return heap_unit
+
+pub func require_scheduler() -> Int
+uses io:
+    if actors == 0:
+        actors = runtime_module("tetra-compiler/runtime/actors", "actors", 7)
+    return actors
+
+func discover() -> Int
+uses io:
+    let started = host.tick()
+    defer:
+        host.took(24, started)
+    if unit != actors:
+        var t = lex.at()
+        var scheduler = false
+        var in_effects = false
+        while true:
+            if !in_effects:
+                t = lex.next_provider(t)
+            if lex.kind(t) == 0:
+                break
+            if lex.kind(t) == quoted.INTERPOLATION:
+                if host.legacy():
+                    return lex.error(t, "string interpolation requires the global allocator")
+                if interpolation_unit == 0:
+                    let name = "assets/compiler/interpolation"
+                    interpolation_unit = runtime_module(name, "interpolation", 7)
+                let saved = lex.at()
+                var fragment = lex.expand(t)
+                while lex.name(fragment) != 0:
+                    lex.seek(fragment + 1)
+                    discover()
+                    fragment = lex.name(fragment)
+                lex.seek(saved)
+            let core_call = lex.eq(t - 1, ".") && t >= 3 && lex.eq(t - 2, "core")
+            if lex.eq(t, "uses"):
+                in_effects = true
+            else if lex.kind(t) != 1 && !lex.eq(t, ","):
+                in_effects = false
+            if in_effects && lex.eq(t, "actors"):
+                scheduler = true
+            if lex.eq(t, "actor") && lex.eq(t + 1, ".") && lex.eq(t + 2, "status"):
+                scheduler = true
+            let group = lex.eq(t, "effects") && lex.eq(t + 1, ".")
+            let policy = group && (lex.eq(t + 2, "policy") || lex.eq(t + 2, "all"))
+            let privacy0 = in_effects && (lex.eq(t, "privacy") || policy)
+            if privacy0 && token_gate == 0 && !host.check_only():
+                if !host.native_scalars() || host.windows() || host.macos():
+                    return lex.confidential(t, "privacy requires Linux x64")
+                if !host.omit_link(host.has_provider()):
+                    let path0 = "runtime/selfhost/privacy_token_linux_x64"
+                    token_gate = runtime_module(path0, "privacy_token", 8)
+                    sensitive.gate(token_gate)
+            if core_call:
+                if execution_unit == 0 && lex.prefix(t, "exec_v1_"):
+                    if host.target_id() != 1:
+                        return lex.error(t, "the Surface execution kernel requires Linux x64")
+                    let provider0 = "tetra-compiler/runtime/execution"
+                    execution_unit = runtime_module(provider0, "execution", 7)
+                if surface_unit == 0 && legacy_surface(t):
+                    let provider = "tetra-compiler/runtime/surface"
+                    surface_unit = runtime_module(provider, "surface", 7)
+                let clock = lex.eq(t, "time_now_ms") || lex.eq(t, "deadline_ms")
+                if lex.eq(t, "actor_node_connect") || lex.eq(t, "wait_fd"):
+                    host.external_clock()
+                if lex.eq(t, "wait_fd") && host.descriptor_reactor():
+                    scheduler = true
+                if (lex.eq(t, "shutdown_fd") || lex.eq(t, "live_tasks")) && host.linux_reactor():
+                    scheduler = true
+                if (host.deterministic_clock() || host.desktop_scheduler()) && clock:
+                    scheduler = true
+                if lex.eq(t, "task_spawn_i32") || lex.eq(t, "task_join_i32") ||
+                   actor_api.task(t) || actor_api.typed(t):
+                    scheduler = true
+                if lex.eq(t, "sleep_ms") || lex.eq(t, "sleep_until") || lex.eq(t, "timer_ready"):
+                    scheduler = true
+            if core_call && (lex.eq(t, "start_thread") || lex.eq(t, "__channel_open_internal")):
+                thread_scopes = true
+            let launch = core_call && (lex.eq(t, "start_async") || lex.eq(t, "task_scope_cancel"))
+            let scope = core_call && lex.eq(t, "task_scope_open")
+            let timed = scope && !(lex.eq(t + 2, "-") && lex.eq(t + 3, "1") && lex.eq(t + 4, ")"))
+            if launch || timed || lex.eq(t, "Future") && lex.eq(t + 1, "<"):
+                scheduler = true
+                async_tasks = 1
+            t += 1
+        if scheduler:
+            require_scheduler()
+    return unit
+
+pub func declare_module(id: Int) -> Int
+uses io:
+    // A missing import is the more useful error, so every module loads first.
+    if id == 1 && unnamed != 0 && !host.testing():
+        return lex.error(unnamed, "module declaration required for imports")
+    if states[id] == 2:
+        return id
+    if states[id] == 1:
+        return lex.error(declarations[id], "circular import")
+    states[id] = 1
+    if id == 1 && actors != 0:
+        declare_module(actors)
+    if id == 1 && token_gate != 0:
+        declare_module(token_gate)
+    if id == 1 && surface_unit != 0:
+        declare_module(surface_unit)
+    if id == 1 && execution_unit != 0:
+        declare_module(execution_unit)
+    if id == 1 && interpolation_unit != 0:
+        declare_module(interpolation_unit)
+    var edge = sym.first_import(id)
+    while edge != 0:
+        declare_module(sym.import_target(edge))
+        edge = sym.next_import(edge)
+    unit = id
+    manifest.activate(id)
+    sym.bind_imports(id)
+    turns.register(id, imported(id, "lib.core.surface"), imported(id, "lib.core.draw"),
+        id == surface_unit)
+    let first_symbol = sym.count() + 1
+    lex.seek(declarations[id])
+    var part = part_start[id]
+    while lex.kind(lex.at()) != 0 || part < part_end[id]:
+        if lex.kind(lex.at()) == 0:
+            lex.seek(part_bodies[part])
+            part += 1
+            continue
+        if lex.accept(";"):
+            continue
+        if test_sources[id] != 0 && !lex.eq(lex.at(), "test") &&
+           !lex.eq(lex.at(), "bench") && !lex.eq(lex.at(), "func"):
+            return lex.error(lex.at(), "unsupported package test declaration")
+        let exposed = lex.eq(lex.at() + 1, "export") && (host.native_scalars() || host.wasm())
+        if lex.eq(lex.at(), "@") && lex.eq(lex.at() + 1, "surface_text_intrinsic"):
+            lex.take()
+            editor.bind(id)
+            continue
+        let attr = host.kernel() || exposed || attrs.common(lex.at() + 1)
+        if attr && lex.eq(lex.at(), "@") && !lex.eq(lex.at() + 1, "cfg"):
+            lex.take()
+            attrs.read()
+            continue
+        if lex.accept("@"):
+            if !lex.accept("cfg"):
+                shader.parse(unit, names[unit], ends[unit])
+                continue
+            if !guards.read(unit == actors, futures()):
+                guards.skip_declaration()
+                continue
+        let exported = lex.accept("pub")
+        while exported && lex.eq(lex.at(), "@"):
+            let key = lex.at() + 1
+            let publish = lex.eq(key, "export") && (host.native_scalars() || host.wasm())
+            if !host.kernel() && !publish && !attrs.common(key):
+                return lex.syntax(key, "expected a public declaration attribute")
+            lex.take()
+            attrs.read()
+        if !exported && !attrs.pending() && lex.accept("capsule"):
+            manifest.capsule(id, 1)
+            continue
+        if attrs.pending() && !lex.eq(lex.at(), "var") && !lex.eq(lex.at(), "func") &&
+           !lex.eq(lex.at(), "fun"):
+            return lex.syntax(lex.at(), "expected an attributed function or variable")
+        if !exported && lex.accept("unsafe"):
+            let declaration = lex.need("global_asm")
+            manifest.require(declaration, 128)
+            manifest.foreign(declaration)
+            lex.need("(")
+            global_assembly.declare(lex.take())
+            lex.need(")")
+            lex.accept(";")
+            continue
+        if lex.accept("extern"):
+            external(exported)
+            continue
+        if lex.accept("async"):
+            lex.need("func")
+            sensitive.asynchronous(function(exported, 1, 0))
+            continue
+        let benchmark = lex.accept("bench")
+        if benchmark || lex.accept("test"):
+            let label = lex.take()
+            if exported || lex.kind(label) != 3:
+                return lex.syntax(label, "expected a test name")
+            let braces = lex.open_block()
+            if !lex.inside(braces, 1):
+                return lex.syntax(label, "expected a test body")
+            if unit == 1 || test_sources[unit] != 0:
+                var owner = test_sources[unit]
+                if host.testing() && owner == 0:
+                    owner = parts.test_owner(part - part_start[unit])
+                // A build leaves the tests out. A check still reads them.
+                let reading = host.check_only() || host.check_program()
+                if owner != 0 || reading && !host.listing():
+                    suite.register(label, manifest.test_effects(), benchmark, owner, unit)
+            lex.skip_block(braces, 1)
+            continue
+        if lex.accept("typealias"):
+            let name = type_name()
+            if lex.eq(name, "Int"):
+                return lex.error(name, "reserved type name")
+            let alias = sym.declare(unit, name, 16, exported)
+            lex.need("=")
+            sym.signature(alias, 0, 0, lex.at())
+            while lex.kind(lex.at()) != 0 && lex.line(lex.at()) == lex.line(name):
+                lex.take()
+            sym.bind(alias, lex.at())
+            continue
+        if lex.accept("extension"):
+            members(exported, false)
+            continue
+        if lex.accept("protocol"):
+            members(exported, true)
+            continue
+        if lex.accept("impl"):
+            let scope = gen.extension_start(unit)
+            let receiver = gen.extension_type(scope, type_id())
+            lex.need(":")
+            var target = unit
+            var protocol_name = lex.ident()
+            if lex.accept("."):
+                target = resolve(unit, protocol_name)
+                if target == 0:
+                    return lex.error(protocol_name, "unknown protocol namespace")
+                protocol_name = lex.ident()
+            var list = 0
+            if lex.eq(lex.at(), ":") || lex.eq(lex.at(), "{"):
+                list = type_bindings(receiver)
+            gen.implementation(scope, receiver, target, protocol_name, list)
+            gen.extension_end()
+            continue
+        if lex.accept("type"):
+            type_alias(exported)
+            continue
+        if lex.accept("repr"):
+            representation(exported)
+            continue
+        if lex.accept("union"):
+            record(exported, sym.UNION)
+            continue
+        if lex.accept("state") || lex.accept("view"):
+            ui_declaration(exported, lex.eq(lex.at() - 1, "view"))
+            continue
+        if lex.accept("struct"):
+            record(exported, 0)
+            continue
+        if lex.accept("enum"):
+            enumeration(exported)
+            continue
+        if lex.accept("service"):
+            service(exported)
+            continue
+        if lex.accept("actor"):
+            actor_prefix = lex.ident()
+            lex.need(":")
+            let indent = lex.col(lex.at())
+            if indent <= 1 || lex.kind(lex.at()) == 0:
+                return lex.syntax(actor_prefix, "expected an actor method")
+            let state_base = actor_api.state_start()
+            let msg = "actor declarations currently support state fields and func methods only"
+            while lex.col(lex.at()) == indent && !lex.eq(lex.at(), "func"):
+                let mutable = lex.accept("var")
+                if !mutable && !lex.accept("val") && !lex.accept("const"):
+                    return lex.syntax(lex.at(), msg)
+                let field = lex.ident()
+                lex.need(":")
+                let ty = type_id()
+                lex.need("=")
+                actor_api.state_field(state_base, field, ty, unit, mutable)
+            if lex.col(lex.at()) != indent:
+                return lex.syntax(actor_prefix, "expected an actor method")
+            while lex.col(lex.at()) == indent && lex.kind(lex.at()) != 0:
+                if !lex.accept("func"):
+                    return lex.syntax(lex.at(), msg)
+                let member = function(exported, indent, 0)
+                if sym.size(member) != 0 && lex.eq(sym.argname(member, 0), "self"):
+                    return lex.syntax(sym.argname(member, 0),
+                        "actor methods do not support explicit self parameters")
+                actor_api.state_method(state_base, member)
+            actor_prefix = 0
+            continue
+        if lex.accept("func") || lex.accept("fun") || lex.accept("fn") || lex.accept("closure"):
+            let fn_id = function(exported, 1, 0)
+            if attrs.pending():
+                attrs.attach(fn_id)
+        else if lex.eq(lex.at(), "var") || lex.eq(lex.at(), "property") ||
+           lex.eq(lex.at(), "const") || lex.eq(lex.at(), "val"):
+            global_decl(exported)
+        else:
+            return lex.syntax(lex.at(), "expected declaration")
+    if attrs.pending():
+        return lex.error(lex.at(), "attribute without a declaration")
+    sym.check_aliases(id)
+    gen.conformances(id)
+    var current = first_symbol
+    while current <= sym.count():
+        sym.complete(current)
+        if sym.overlay(current):
+            sym.bind(current, layout.size(current + 32))
+        if sym.kind(current) == 16:
+            resolve_alias(current)
+        current += 1
+    current = first_symbol
+    while current <= sym.count():
+        turns.validate(current)
+        attrs.validate(current, heads[id])
+        if sym.kind(current) == 2 && sym.record(sym.typ(current)):
+            global_type(sym.token(current), sym.typ(current))
+            sym.global_record(current)
+        current += 1
+    if interfaces.imported(id):
+        interfaces.verify(id, first_symbol)
+    states[id] = 2
+    return unit

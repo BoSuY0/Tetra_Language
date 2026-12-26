@@ -2,8 +2,8 @@
 // Calls that pass pointer-containing structures have separate compat slots.
 module codegen.linux_call
 
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 func compat(n: Int) -> Int:
     if n == 13:

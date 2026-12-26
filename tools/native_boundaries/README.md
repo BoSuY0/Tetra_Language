@@ -25,7 +25,7 @@ Check each exit status. A violation exits 1. The tests `core_boundaries`, `compi
   import its own layer and the ones above it in the file, but no `sealed` layer. A `knots FROM TO N`
   row allows the N known imports in the wrong direction. More of them fail, and fewer fail until the
   number is lowered. A module without a layer fails too. Files that declare the same module count
-  each import once. `layers.moved.entries` waits for the move of the compiler into eight folders.
+  each import once.
 - `controls` checks both rules on small sources: near matches, named imports, public re-exports,
   modules of several files, sealed layers, new modules and changed numbers.
 - The separate client checks a shared cursor across output APIs, JSON

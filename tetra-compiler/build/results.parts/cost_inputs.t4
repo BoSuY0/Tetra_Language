@@ -1,0 +1,33 @@
+// Each file worker sends the list of the inputs that it opened. The plan of a run counts only
+// while all of them are the same.
+module build.results
+
+func gather(list: wire.View) -> Bool
+uses io:
+    var at = 0
+    while at < list.len:
+        let end = log.next(list, at)
+        if end < 0 || cost_count == 65536 || cost_bytes + end - at > COST_LIMIT:
+            return false
+        let id = str.intern(log.detached(list, at))
+        if table.at(cost_known, id) == 0:
+            table.put(cost_known, id, 1)
+            table.write(cost_entries, cost_count, id)
+            cost_count += 1
+            cost_bytes += end - at
+        at = end
+    return list.len > 0
+
+pub func gather_costs(fd: Int, complete: Bool) -> Int
+uses io:
+    defer:
+        linux.close(fd as i64)
+    if !cost_complete || !complete || linux.lseek(fd as i64, 0i64, 0) != 0i64:
+        cost_complete = false
+        return 0
+    var data = wire.allocate(log.SPACE)
+    defer:
+        wire.close(data)
+    let n = files.contents(fd, data)
+    cost_complete = n > 0 && gather(wire.view(data, 0, n))
+    return n

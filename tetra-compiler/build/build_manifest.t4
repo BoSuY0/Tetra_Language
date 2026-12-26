@@ -1,0 +1,104 @@
+// Bind an executable to the compiler, source closure and output bytes.
+// Git status is observed before publishing the first artifact.
+module build.build_manifest
+
+import build.build_record as record
+import build.build_sources as sources
+import base.content as content
+import build.invoke as invoke
+import build.origins as origins
+import base.printer as output
+import base.paths as paths
+import base.spelling as str
+import link.artifact as artifact
+import base.output as bin
+import base.json_writer as json
+import link.receipts as receipts
+import link.tool as tool
+import base.files as files
+import base.host as host
+
+var commit: Int
+var dirty: Bool
+var manifest: Int
+var product: Int
+
+func git() -> Int
+uses io:
+    tool.git()
+    tool.arg("--no-optional-locks")
+    tool.arg("-c")
+    return tool.arg("core.fsmonitor=false")
+
+pub func head(dir: Int) -> Int
+uses io:
+    git()
+    tool.arg("rev-parse")
+    tool.arg("--verify")
+    tool.arg("HEAD")
+    if invoke.execute(dir, 10) != 0:
+        return 0
+    if !origins.hexadecimal(invoke.text(), 40):
+        return host.fail("expected exact Git HEAD")
+    return invoke.text()
+
+pub func start() -> Int
+uses io:
+    str.start()
+    manifest = paths.absolute(paths.clean(host.argument_view(host.build_manifest())))
+    product = paths.absolute(paths.clean(host.destination()))
+    if manifest == product || paths.kind(manifest) != 0:
+        return host.fail("expected a new and distinct --build-manifest file")
+    let source = paths.absolute(paths.clean(host.input_path()))
+    var dir = source
+    if paths.kind(source) != 4:
+        dir = paths.parent(source)
+    commit = head(dir)
+    if commit != 0:
+        git()
+        tool.arg("status")
+        tool.arg("--porcelain=v1")
+        tool.arg("--untracked-files=normal")
+        if invoke.execute(dir, 30) != 0:
+            return host.fail("cannot read Git worktree status")
+        dirty = invoke.text() != 0
+    return manifest
+
+func verify(i: Int) -> Int
+uses io:
+    var leaf = paths.leaf(product)
+    if i != 0:
+        let stem = str.intern(artifact.filename(true))
+        leaf = str.join(stem, receipts.extension(i), 0)
+        if receipts.extension(i)[0] != 46u8:
+            leaf = str.literal(receipts.extension(i))
+    let file = paths.join(paths.parent(product), leaf)
+    let actual = content.file(file)
+    if actual.bytes != receipts.size(i) as i64 || actual.hash != str.intern(receipts.hash(i)):
+        return host.fail("output changed after build")
+    return record.output(str.literal(receipts.role(i)), leaf, actual.hash, receipts.size(i))
+
+pub func save() -> Int
+uses io:
+    record.start()
+    bin.rewind(0)
+    json.reset()
+    let input = sources.collect()
+    var i: Int = 0
+    while i < 5:
+        if receipts.size(i) > 0:
+            verify(i)
+        i += 1
+    let compiler = content.inspect(-100, files.executable())
+    var b = record.Build(target: str.literal(host.triple()), release: !host.debug(),
+        input: input,
+        version: str.literal(output.version()),
+        compiler: compiler.hash,
+        commit: commit,
+        dirty: dirty,
+        sources: 0,
+        outputs: 0)
+    record.seal(b)
+    record.emit(b)
+    paths.install(manifest, -1, bin.view())
+    return bin.rewind(0)

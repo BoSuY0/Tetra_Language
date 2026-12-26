@@ -3,16 +3,16 @@
 // Usage: dev_probe COMPILER. The folder holds the sources and the edits.
 module dev_probe
 
-import driver.content as content
-import driver.paths as paths
-import driver.spelling as s
+import base.content as content
+import base.paths as paths
+import base.spelling as s
 import lib.core.net.socket as net
 import lib.core.process as proc
 import lib.core.wire as w
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.control as control
-import runtime.host as host
+import base.output as bin
+import base.control as control
+import base.host as host
 
 const REPORT: String = "watch.json"
 const GENERATION: String = "app.wasm-web-generation.json"

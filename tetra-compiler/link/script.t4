@@ -2,9 +2,9 @@
 // explicit alignment, reserved NOLOAD ranges and upper-bound assertions.
 module link.script
 
-import frontend.lexer as lex
+import check.lexer as lex
 import lib.core.wire as wire
-import runtime.host as host
+import base.host as host
 
 pub const INPUT: Int = 1
 pub const ALIGN: Int = 2

@@ -5,13 +5,13 @@ module codegen.actor_tasks
 
 import codegen.abi as machine
 import codegen.task_layout as layout
-import frontend.actor as actors
-import link.actor_provider as provider
+import check.actor as actors
+import codegen.actor_provider as provider
 import link.fixups as links
-import link.image as bin
-import runtime.actor_symbols as api
-import sema.symbols as sym
-import sema.variants as variants
+import base.output as bin
+import check.actor_symbols as api
+import check.symbols as sym
+import check.variants as variants
 
 const RESULTS: [4]i32 = [0, 2, 8, 9]
 

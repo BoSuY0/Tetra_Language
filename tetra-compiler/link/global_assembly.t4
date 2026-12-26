@@ -2,16 +2,16 @@
 // relocations intact so references can cross between the two languages.
 module link.global_assembly
 
-import frontend.asm_check as checks
-import frontend.lexer as lex
-import ir.assembly_data as data
-import ir.x86_registers as regs
+import check.asm_check as checks
+import check.lexer as lex
+import check.assembly_data as data
+import check.x86_registers as regs
 import lib.core.wire as wire
 import link.assembly as assembler
 import link.elf_input as elf
-import link.image as bin
-import link.product as product
-import runtime.host as host
+import base.output as bin
+import check.product as product
+import base.host as host
 
 var tokens: [4096]Int
 var count: Int

@@ -5,13 +5,13 @@ module link.tool
 
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.image as bin
-import link.product as product
-import runtime.files as files
-import runtime.host as host
-import runtime.input_log as inputs
-import runtime.process as process
-import runtime.stream as stream
+import base.output as bin
+import check.product as product
+import base.files as files
+import base.host as host
+import base.input_log as inputs
+import base.process as process
+import base.stream as stream
 
 var bytes: [32768]u8
 var arguments: [524]Int

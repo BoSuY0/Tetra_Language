@@ -1,0 +1,254 @@
+// Compatible payload fields share columns. Distinct types get separate columns
+// so nested records and scalar cases use the same checked value ABI.
+module check.variants
+
+import check.lexer as lex
+import base.analysis as analysis
+import base.host as host
+import check.symbols as sym
+import check.threads as threads
+
+var counts: [65536]Int
+var bases: [65536]Int
+var names: [32768]Int
+var sizes: [32768]Int
+var columns: [1048576]u8
+var cases: Int
+var options: [4096]Int
+var option_count: Int
+var responses: [65568]Int
+var actor_enums: [10]Int
+var int_range: Int
+
+pub func case_token(text: borrow String) -> Int
+uses io:
+    return lex.span(host.append(text), text.len, 1)
+
+pub func range_type() -> Int
+uses io:
+    if int_range == 0:
+        let id = sym.fresh(0, case_token("IntRange"), 6, true)
+        sym.parameter(id, case_token("start"), 1)
+        sym.parameter(id, case_token("end"), 1)
+        sym.parameter(id, case_token("inclusive"), 2)
+        int_range = id + 32
+    return int_range
+
+pub func range_value(ty: Int) -> Bool:
+    return ty != 0 && ty == int_range
+
+// Keep closed actor results independent of the scheduler. Merely importing a
+// projection of a failure code must not bring any fibers into a program.
+pub func actor_result(t: Int) -> Int
+uses io:
+    if host.byte_at(lex.begin(t)) != 65 && host.byte_at(lex.begin(t)) != 83 &&
+       host.byte_at(lex.begin(t)) != 84:
+        return 0
+    if lex.eq(t, "ActorSpawnFailure"):
+        return actor_enum(1, t)
+    if lex.eq(t, "SendFailure"):
+        return actor_enum(2, t)
+    if lex.eq(t, "TaskScopeOpenFailure"):
+        return actor_enum(3, t)
+    if lex.eq(t, "TaskCancelCause"):
+        return actor_enum(4, t)
+    if lex.eq(t, "TaskSpawnFailure"):
+        return actor_enum(5, t)
+    if lex.eq(t, "TaskTransferFailure"):
+        return actor_enum(6, t)
+    if lex.eq(t, "TaskCancelRequestResult"):
+        return actor_enum(7, t)
+    if lex.eq(t, "TaskCheckpoint"):
+        return actor_enum(8, t)
+    if lex.eq(t, "TaskScopeExit"):
+        return actor_enum(9, t)
+    return 0
+
+func actor_enum(index: Int, t: Int) -> Int
+uses io:
+    if actor_enums[index] != 0:
+        return actor_enums[index]
+    var cause: Int = 0
+    if index >= 7:
+        cause = actor_enum(4, case_token("TaskCancelCause"))
+    let id = sym.fresh(0, t, 14, false)
+    if index == 1:
+        add(id, case_token("actor_limit"))
+        add(id, case_token("state_too_large"))
+        add(id, case_token("invalid"))
+        add(id, case_token("resource_exhausted"))
+        add(id, case_token("runtime_error"))
+    else if index == 2:
+        add(id, case_token("mailbox_full"))
+        add(id, case_token("message_too_large"))
+        add(id, case_token("target_exited"))
+        add(id, case_token("invalid"))
+        add(id, case_token("stale"))
+        add(id, case_token("protocol_mismatch"))
+        add(id, case_token("resource_exhausted"))
+        add(id, case_token("runtime_error"))
+        add(id, case_token("canceled"))
+        add(id, case_token("shutdown"))
+    else if index == 3:
+        add(id, case_token("owner_scope_limit"))
+        add(id, case_token("scope_closed"))
+        add(id, case_token("tree_descendant_limit"))
+        add(id, case_token("depth_limit"))
+        add(id, case_token("deadline_elapsed"))
+    else if index == 4:
+        add(id, case_token("requested"))
+        add(id, case_token("deadline"))
+        add(id, case_token("handle_dropped"))
+        add(id, case_token("parent_unwind"))
+        add(id, case_token("parent_canceled"))
+        add(id, case_token("parent_exit"))
+        add(id, case_token("runtime_shutdown"))
+    else if index == 5:
+        add(id, case_token("task_limit"))
+        add(id, case_token("payload_too_large"))
+        add(id, case_token("result_too_large"))
+        add(id, case_token("scope_closed"))
+        add(id, case_token("scope_child_limit"))
+        add(id, case_token("scope_tree_limit"))
+        add(id, case_token("scope_depth_limit"))
+        add(id, case_token("resource_exhausted"))
+        add(id, case_token("runtime_error"))
+    else if index == 6:
+        add(id, case_token("destination_budget"))
+        add(id, case_token("destination_busy"))
+    else if index == 7:
+        add(id, case_token("requested"))
+        parameter(id, add(id, case_token("already_requested")), cause)
+        add(id, case_token("already_drained"))
+    else if index == 8:
+        add(id, case_token("active"))
+        parameter(id, add(id, case_token("canceled")), cause)
+    else if index == 9:
+        add(id, case_token("drained"))
+        parameter(id, add(id, case_token("canceled")), cause)
+    actor_enums[index] = id + 32
+    return id + 32
+
+pub func future_result(item: Int, t: Int) -> Int
+uses io:
+    if !threads.sendable(item, 0) || sym.returned(item) > 1024:
+        return lex.syntax(t, "future results require at most 1024 sendable slots")
+    let key = sym.future_key(item)
+    if responses[key] == 0:
+        let id = sym.fresh(0, case_token("FutureResult"), 14, false)
+        let ready = add(id, case_token("ready"))
+        parameter(id, ready, item)
+        add(id, case_token("canceled"))
+        add(id, case_token("timed_out"))
+        add(id, case_token("unavailable"))
+        responses[key] = id + 32
+    return responses[key]
+
+pub func tagged(ty: Int) -> Bool:
+    return sym.record(ty) && (sym.kind(ty - 32) == 14 || sym.kind(ty - 32) == 15)
+
+pub func optional(ty: Int) -> Bool:
+    return sym.record(ty) && sym.kind(ty - 32) == 15
+
+pub func option(item: Int, token: Int) -> Int
+uses io:
+    var i: Int = 0
+    while i < option_count:
+        if sym.argtype(options[i], 1) == item:
+            return options[i] + 32
+        i += 1
+    if option_count >= 4096:
+        return lex.error(token, "optional type limit")
+    let id = sym.fresh(0, token, 15, false)
+    sym.parameter(id, token, 1)
+    sym.parameter(id, token, item)
+    options[option_count] = id
+    option_count += 1
+    counts[id] = 2
+    return id + 32
+
+pub func add(id: Int, t: Int) -> Int
+uses io:
+    if cases >= 32768:
+        return lex.error(t, "enum case limit")
+    if counts[id] == 0:
+        bases[id] = cases
+        sym.parameter(id, sym.token(id), 1)
+    var i = bases[id]
+    while i < cases:
+        if lex.name(names[i]) == lex.name(t):
+            return lex.error(t, "duplicate case")
+        i += 1
+    names[cases] = t
+    cases += 1
+    counts[id] = counts[id] + 1
+    return cases - 1
+
+pub func parameter(id: Int, index: Int, ty: Int) -> Int
+uses io:
+    let n = sizes[index] + 1
+    let abstract = sym.kind(id) == sym.ENUM_TEMPLATE && ty < 0
+    if n >= 32 || ty < 0 && !abstract || sym.rows(ty):
+        return lex.error(names[index], "invalid enum payload")
+    let base = index * 32
+    var field = columns[base + n - 1] as Int + 1
+    while field < sym.size(id) && sym.argtype(id, field) != ty:
+        field += 1
+    if field == sym.size(id):
+        sym.parameter(id, names[index], ty)
+    if field > 255:
+        return lex.error(names[index], "enum column limit")
+    columns[base + n] = field as u8
+    sizes[index] = n
+    return n
+
+pub func column(id: Int, tag: Int, n: Int) -> Int:
+    if sym.kind(id) == 15:
+        return n
+    return columns[(bases[id] + tag) * 32 + n] as Int
+
+pub func lookup(id: Int, t: Int) -> Int
+uses io:
+    if lex.completing(t) && sym.kind(id) != 15:
+        for i in 0..<counts[id]:
+            lex.suggest(names[bases[id] + i], 20)
+        return analysis.finish("")
+    if sym.kind(id) == 15:
+        if lex.eq(t, "some"):
+            return 1
+        if lex.eq(t, "none"):
+            return 0
+    else:
+        var i: Int = 0
+        while i < counts[id]:
+            if lex.name(names[bases[id] + i]) == lex.name(t):
+                return lex.reference(t, names[bases[id] + i], i)
+            i += 1
+    return lex.error(t, "unknown case")
+
+pub func size(id: Int, tag: Int) -> Int:
+    if sym.kind(id) == 15:
+        return tag
+    return sizes[bases[id] + tag]
+
+pub func name(id: Int, tag: Int) -> Int:
+    return names[bases[id] + tag]
+
+pub func stopped(id: Int) -> Int:
+    var i: Int = 0
+    while i < counts[id]:
+        let t = names[bases[id] + i]
+        if (lex.eq(t, "stopped") || lex.eq(t, "canceled")) && size(id, i) == 0:
+            return i
+        i += 1
+    return -1
+
+// The payload types live in each concrete symbol. Case names, tag numbers
+// and the ordered field columns are immutable across specializations.
+pub func specialize(id: Int, source: Int) -> Int:
+    bases[id] = bases[source]
+    counts[id] = counts[source]
+    return id
+
+pub func count(id: Int) -> Int:
+    return counts[id]

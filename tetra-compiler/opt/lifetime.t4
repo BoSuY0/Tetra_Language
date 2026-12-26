@@ -3,13 +3,13 @@
 // byte allocation can cross direct calls inside a proved region.
 module opt.lifetime
 
-import ir.code as ir
-import ir.members as members
+import check.code as ir
+import check.members as members
 import opt.placement as placement
-import opt.stack as stack
-import runtime.column as column
-import runtime.host as host
-import sema.symbols as sym
+import check.stack as stack
+import base.column as column
+import base.host as host
+import check.symbols as sym
 
 // 0: unknown, 1: helper, 2: scratch, 3: checked bytes, 4: implicit owners.
 var state: [65536]u8

@@ -2,12 +2,12 @@
 // and a structural path; the two survive local renaming and ABI flattening.
 module link.interface_values
 
-import driver.spelling as str
-import frontend.lexer as lex
-import link.image as bin
+import base.spelling as str
+import check.lexer as lex
+import base.output as bin
 import link.interface_rules as rules
-import sema.symbols as sym
-import sema.variants as variants
+import check.symbols as sym
+import check.variants as variants
 
 pub struct Source:
     index: Int

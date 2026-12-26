@@ -3,12 +3,12 @@
 // an owner, or that another compiler can synthesize the same cleanup frame.
 module link.interface_rules
 
-import frontend.lexer as lex
-import link.image as bin
+import check.lexer as lex
+import base.output as bin
 import link.releases as releases
-import sema.signature as sig
-import sema.symbols as sym
-import sema.variants as variants
+import check.signature as sig
+import check.symbols as sym
+import check.variants as variants
 
 const CONTROL: Int = 1
 const CLEANUP: Int = 2

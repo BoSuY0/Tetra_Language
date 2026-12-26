@@ -1,0 +1,113 @@
+// Compute the compiler source closure from the already parsed bytes.
+// A split module has a single logical header, imports, then all bodies
+// in the same order used by the loader.
+module build.build_sources
+
+import build.build_record as record
+import base.content as content
+import base.lines as lines
+import base.paths as paths
+import base.spelling as str
+import check.catalog as catalog
+import check.lexer as lex
+import lib.core.wire as wire
+import base.output as bin
+import base.host as host
+
+func path(first: Int) -> Int:
+    var t = first
+    while lex.eq(t + 1, "."):
+        t += 2
+    return t
+
+func append(t: Int) -> Int:
+    return bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+
+func imports(t: Int) -> Int:
+    var i = path(t + 1) + 1
+    if lex.eq(i, ";"):
+        i += 1
+    while lex.eq(i, "import") || lex.eq(i, "pub") && lex.eq(i + 1, "import"):
+        if lex.eq(i, "pub"):
+            bin.raw("pub ")
+            i += 1
+        bin.raw("import ")
+        i += 1
+        append(i)
+        while lex.eq(i + 1, ".") && !lex.eq(i + 2, "{"):
+            bin.byte0(46)
+            i += 2
+            append(i)
+        if lex.eq(i + 1, "."):
+            bin.raw(".{")
+            i += 3
+            while !lex.eq(i, "}"):
+                append(i)
+                i += 1
+                if lex.eq(i, ","):
+                    i += 1
+                    if !lex.eq(i, "}"):
+                        bin.raw(", ")
+            bin.byte0(125)
+        else if lex.eq(i + 1, "as"):
+            if lex.name(i + 2) != lex.name(i):
+                bin.raw(" as ")
+                append(i + 2)
+            i += 2
+        bin.byte0(10)
+        i += 1
+        if lex.eq(i, ";"):
+            i += 1
+    return i
+
+func body(s: wire.View) -> Int:
+    var first: Int = 0
+    while first < s.len:
+        let end = lines.end(s, first)
+        let line = paths.slice(s, first, end)
+        let trimmed = lines.trim(line)
+        if !lines.prefix(trimmed, "module ") && !lines.prefix(trimmed, "import ") &&
+           !lines.prefix(trimmed, "pub import "):
+            bin.append(line)
+            bin.byte0(10)
+        first = end + 1
+    return bin.pos()
+
+pub func digest(id: Int, name: Int) -> Int
+uses io:
+    let n = catalog.files(id)
+    if n == 1:
+        return content.hash(catalog.unit_source(id, 0))
+    let at = bin.pos()
+    bin.raw("module ")
+    str.emit(name)
+    bin.byte0(10)
+    var i: Int = 0
+    while i < n:
+        imports(catalog.tokens(id, i))
+        i += 1
+    bin.byte0(10)
+    var j: Int = 0
+    while j < n:
+        body(catalog.unit_source(id, j))
+        j += 1
+    let checksum = content.hash(bin.tail(at))
+    bin.rewind(at)
+    return checksum
+
+pub func label(id: Int) -> Int
+uses io:
+    let first = catalog.name_start(id)
+    let end = catalog.name_end(id)
+    if end <= first:
+        return str.literal("__entry")
+    return str.intern(host.view(first, end - first))
+
+pub func collect() -> Int
+uses io:
+    var i: Int = 1
+    while i <= catalog.module_count():
+        let name = label(i)
+        record.add(name, digest(i, name), false)
+        i += 1
+    return content.hash(catalog.unit_source(1, 0))

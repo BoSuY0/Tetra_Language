@@ -3,12 +3,12 @@
 module codegen.i386_float
 
 import codegen.i386_ops as ops
-import frontend.lexer as lex
-import ir.code as ir
+import check.lexer as lex
+import check.code as ir
 import link.fixups as links
-import link.image as bin
-import opt.layout as layout
-import sema.symbols as sym
+import base.output as bin
+import check.layout as layout
+import check.symbols as sym
 
 pub func real(ty: Int) -> Int:
     if ty == sym.F32:

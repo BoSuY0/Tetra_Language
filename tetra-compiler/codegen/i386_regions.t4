@@ -5,10 +5,10 @@ module codegen.i386_regions
 import codegen.i386_linux as linux
 import codegen.i386_ops as ops
 import codegen.island_faults as faults
-import ir.code as ir
+import check.code as ir
 import link.fixups as links
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 // mmap2 takes its sixth argument in EBP. Preserve the frame across the syscall.
 pub func map() -> Int:

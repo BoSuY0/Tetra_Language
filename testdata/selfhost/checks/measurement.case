@@ -51,7 +51,7 @@
 : program.sh
 + # Each pair of words holds the bits of a number and its text.
 + export PATH=/usr/bin
-+ printf '%s\n' 'module main' 'import link.real_text as real' 'import link.image as bin' \
++ printf '%s\n' 'module main' 'import link.real_text as real' 'import base.output as bin' \
 +   'func main() -> Int' 'uses io:' >main.t4
 + tr -s ' ' '\n' <numbers | paste -d ' ' - - | while read -r bits text; do
 +   printf '    real.write(core.f64_from_bits(0x%su64))\n    bin.byte0(10)\n' $bits >>main.t4

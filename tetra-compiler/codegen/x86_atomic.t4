@@ -4,9 +4,9 @@
 module codegen.x86_atomic
 
 import codegen.i386_ops as ops
-import ir.atomic as atom
-import link.image as bin
-import runtime.host as host
+import check.atomic as atom
+import base.output as bin
+import base.host as host
 
 pub func barrier(mode: Int) -> Int:
     if mode == 1:

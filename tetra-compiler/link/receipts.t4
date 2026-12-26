@@ -3,9 +3,9 @@
 module link.receipts
 
 import lib.core.wire as wire
-import runtime.digest as sha
-import runtime.files as files
-import runtime.host as host
+import base.digest as sha
+import base.files as files
+import base.host as host
 
 var digests: [320]u8
 var lengths: [5]Int

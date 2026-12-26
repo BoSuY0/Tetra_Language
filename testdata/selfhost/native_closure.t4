@@ -3,14 +3,14 @@
 // and the import edges that consume the bounded symbol table.
 module main
 
-import driver.context as context
-import driver.pipeline as pipeline
-import frontend.catalog as catalog
-import link.image as bin
-import link.json as json
-import runtime.host as host
-import runtime.process as process
-import sema.symbols as sym
+import build.context as context
+import build.pipeline as pipeline
+import check.catalog as catalog
+import base.output as bin
+import base.json_writer as json
+import base.host as host
+import base.process as process
+import check.symbols as sym
 
 func measure() -> Int
 uses io:

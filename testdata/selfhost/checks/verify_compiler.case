@@ -46,7 +46,7 @@
 : repo/unit/property.t4
 + module property
 +
-+ import runtime.host as host
++ import base.host as host
 +
 + func main() -> Int
 + uses io:
@@ -95,14 +95,14 @@
 + . ./setup.sh
 + $verify run unit/shift.t4 small version
 + $verify run "doubling small numbers" --fresh
-+ echo "// A remark." >>tetra-compiler/driver/lines.t4
++ echo "// A remark." >>tetra-compiler/base/lines.t4
 + $verify run small version
 + sed -i 's/n \* 2/n * 3/' unit/shift.t4
 + $verify run unit/shift.t4
 + echo "status $?"
 + echo "func broken(" >>unit/suite.t4
 + $verify run small
-+ echo "func broken(" >>tetra-compiler/driver/lines.t4
++ echo "func broken(" >>tetra-compiler/base/lines.t4
 + $verify run version
 + echo "status $?"
 $ /usr/bin/bash session {verify} {dir} @/.

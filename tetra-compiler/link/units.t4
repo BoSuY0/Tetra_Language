@@ -3,25 +3,25 @@
 // and the compiler's pinned providers. Verify the round trip before lowering.
 module link.units
 
-import frontend.catalog as catalog
-import frontend.lexer as lex
-import frontend.providers as providers
-import frontend.unit_bind as binder
-import frontend.unit_source as source
-import ir.reader as reader
-import ir.render as graph
-import ir.render_wire as shaders
-import ir.unit as g
-import ir.unit_check as check
-import ir.unit_plan as plan
+import check.catalog as catalog
+import check.lexer as lex
+import check.providers as providers
+import check.unit_bind as binder
+import check.unit_source as source
+import check.reader as reader
+import check.render as graph
+import check.render_wire as shaders
+import check.unit as g
+import check.unit_check as check
+import check.unit_plan as plan
 import lib.core.wire as wire
-import link.image as bin
-import link.product as product
+import base.output as bin
+import check.product as product
 import link.render as render
 import link.todex as todex
 import link.unit_wire as format
-import runtime.digest as sha
-import runtime.host as host
+import base.digest as sha
+import base.host as host
 
 var labels: [512]Int
 var order: [256]Int

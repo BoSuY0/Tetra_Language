@@ -11,7 +11,7 @@ if [[ $# != 1 ]]; then
 fi
 mkdir -- "$1"
 out=$(realpath -- "$1")
-version=$(sed -n 's/^    return "\(v[0-9.]*\)"$/\1/p' tetra-compiler/driver/output.t4)
+version=$(sed -n 's/^    return "\(v[0-9.]*\)"$/\1/p' tetra-compiler/base/printer.t4)
 [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 export SOURCE_DATE_EPOCH
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)

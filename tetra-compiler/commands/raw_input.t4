@@ -1,0 +1,114 @@
+// Decode the raw evidence, rebuild all derived fields, and check the
+// canonical bytes. No process or command from the file is ever launched.
+module commands.raw_input
+
+import commands.action_trace as trace
+import build.build_record as record
+import base.content as content
+import base.document as data
+import commands.measure_report as report
+import commands.measure_spec as spec
+import build.origins as origins
+import base.paths as paths
+import commands.performance_input as input
+import commands.release_package as pkg
+import build.samples as samples
+import commands.sampling as sampling
+import base.spelling as str
+import build.spool as spool
+import base.structured as doc
+import lib.core.wire as wire
+import base.output as bin
+import base.host as host
+
+pub struct Report:
+    pub identity: report.Identity
+    pub release: pkg.Package
+    pub build: record.Build
+    pub run: sampling.Run
+    pub work: spec.Work
+    pub digest: Int
+    pub binary: Int
+    pub args: Int
+    pub driver: Int
+
+func identity(d: borrow data.Document) -> report.Identity
+uses io:
+    let source = data.field(d, 0, "sampler")
+    let exe = data.field(d, 0, "executable")
+    let env = data.field(d, 0, "environment")
+    let id = report.Identity(compiler: doc.required(d, source, "resolved_path"),
+        sampler: doc.required(d, source, "sha256"),
+        requested: doc.required(d, exe, "requested_path"),
+        resolved: doc.required(d, exe, "resolved_path"), runtime_path: doc.required(
+            d, exe, "runtime_path"), build: doc.required(d, 0, "build_manifest_sha256"),
+        kernel: doc.required(d, env, "kernel_release"), cpu: doc.required(d, env, "cpuinfo_sha256"),
+        page: data.integer(d, env, "page_size"),
+        ticks: data.integer(d, env, "clock_ticks_per_second"))
+    if !origins.hexadecimal(id.sampler, 64) || paths.absolute(id.compiler) != id.compiler ||
+       !origins.hexadecimal(id.cpu, 64) || id.page <= 0 || id.ticks <= 0:
+        host.fail("invalid measurement sampler or environment")
+    return id
+
+func release(d: borrow data.Document, exe: Int) -> pkg.Package
+uses io:
+    let index = data.field(d, 0, "package")
+    let kind = doc.required(d, index, "kind")
+    let p = pkg.Package(requested: doc.required(d, index, "requested_path"),
+        resolved: doc.required(d, index, "resolved_path"), directory: str.is(kind, "directory"),
+        hash: doc.required(d, index, "sha256"), bytes: doc.natural(d, index, "bytes"),
+        count: data.integer(d, index, "file_count"))
+    if !origins.hexadecimal(p.hash, 64) || p.bytes == 0i64 || p.count <= 0 ||
+       p.directory && !pkg.belongs(p.resolved, exe) ||
+       !p.directory && (p.count != 1 || p.resolved != exe):
+        host.fail("invalid release package or executable outside package")
+    return p
+
+func process(d: borrow data.Document) -> sampling.Run
+uses io:
+    let mode = doc.required(d, 0, "termination")
+    var termination = sampling.NATURAL
+    if str.is(mode, "sampler_sigterm"):
+        termination = sampling.SIGNAL
+    else if str.is(mode, "sampler_sigterm_graceful"):
+        termination = sampling.GRACEFUL
+    let r = sampling.Run(pid: data.integer(d, 0, "pid"),
+        start: doc.natural(d, 0, "started_unix_nano"),
+        finish: doc.natural(d, 0, "finished_unix_nano"),
+        interval: doc.natural(d, 0, "sample_interval_micros"),
+        warmup: doc.natural(d, 0, "warmup_duration_micros"),
+        limit: doc.natural(d, 0, "max_duration_micros"), peak: doc.natural(d, 0, "peak_rss_bytes"),
+        wait4: doc.natural(d, 0, "wait4_peak_rss_bytes"), termination: termination)
+    samples.decode(d, 0)
+    if r.pid < 1 || r.start <= 0i64 || r.interval == 0i64 ||
+       r.limit < 1000000i64 || r.limit > 3600000000i64 ||
+       r.peak < samples.peak(r.wait4, r.start, r.finish):
+        host.fail("invalid process, duration or peak memory evidence")
+    return r
+
+pub func read(file: Int, expected: Int) -> Report
+uses io:
+    var d = input.read(file)
+    let digest = input.hash(d)
+    if expected != 0 && expected != digest:
+        host.fail("raw performance report digest mismatch")
+    let id = identity(d)
+    let p = release(d, id.resolved)
+    let w = spec.decode(d, data.field(d, 0, "workload"))
+    let b = record.decode(d, data.field(d, 0, "build_manifest"), spec.electron(w))
+    if content.hash(str.text(record.canonical(b))) != id.build:
+        host.fail("raw performance embedded build manifest hash mismatch")
+    let r = process(d)
+    let driver = trace.decode(d, data.field(d, 0, "action_trace"), w, r.warmup,
+        r.termination == sampling.NATURAL)
+    report.read_lists(d)
+    input.start()
+    report.arguments()
+    let args = str.capture(0)
+    input.start()
+    report.emit(id, p, b, r, w)
+    spool.matches(wire.view(d.body, 0, d.size))
+    data.close(d)
+    bin.rewind(0)
+    return Report(identity: id, release: p, build: b, run: r, work: w, digest: digest,
+        binary: record.binary(), args: args, driver: driver)

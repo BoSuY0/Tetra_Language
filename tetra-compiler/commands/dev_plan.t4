@@ -1,0 +1,154 @@
+module commands.dev_plan
+
+import base.flags as flags
+import base.lines as lines
+import base.printer as output
+import base.paths as paths
+import build.projects as projects
+import commands.release_package as pkg
+import base.spelling as str
+import lib.core.wire as wire
+import base.output as bin
+import base.clock as clock
+import base.host as host
+import base.targets as targets
+
+pub struct Plan:
+    pub input: Int
+    pub web: Bool
+    pub target: Int
+    pub watch: Bool
+    pub live: Bool
+    pub report: Int
+    pub diagnostics: Int
+    pub interval: i64
+    pub listen: Int
+    pub beauty: Int
+
+var changes: [5]Int
+var count: Int
+
+pub func help() -> Int
+uses io:
+    bin.raw("usage: tetra surface dev [--source FILE | INPUT] [--target linux-x64|wasm32-web]\n")
+    bin.raw("  --out-dir DIR --report FILE --diagnostics text|json|toon --jobs N\n")
+    bin.raw("  --change-file token:FILE --change-file recipe:FILE --change-file source:FILE\n")
+    bin.raw("  --change-file block:FILE --change-file morph:FILE\n")
+    bin.raw("  --morph-rendered-beauty-report FILE\n")
+    bin.raw("  --watch --listen 127.0.0.1:0 --poll-interval 100ms\n")
+    return bin.send(2)
+
+pub func parse(first: Int) -> Int
+uses io:
+    flags.reset()
+    flags.declare("source: target: out-dir: report: diagnostics: jobs: change-file*")
+    flags.declare("watch listen: poll-interval: morph-rendered-beauty-report:")
+    if flags.scan(first) != 0:
+        return 2
+    if flags.size() > 1 || flags.size() == 1 && flags.has("source"):
+        return output.invalid("surface dev accepts --source or a single input path")
+    if flags.has("diagnostics") && output.value(flags.position("diagnostics")) < 0:
+        return output.invalid("expected --diagnostics text, json or toon")
+    if flags.has("jobs"):
+        host.positive(flags.position("jobs"))
+    return 0
+
+pub func kind(i: Int) -> String:
+    if i == 0:
+        return "token"
+    if i == 1:
+        return "recipe"
+    if i == 3:
+        return "block"
+    if i == 4:
+        return "morph"
+    return "source"
+
+pub func file(i: Int) -> Int:
+    return changes[i]
+
+func add(id: Int) -> Int
+uses io:
+    let s = str.text(id)
+    var sep = 0
+    while sep < s.len && wire.view_byte(s, sep) != 58:
+        sep += 1
+    if sep + 1 >= s.len:
+        return host.fail("expected --change-file kind:path")
+    let key = str.intern(lines.trim(paths.slice(s, 0, sep)))
+    let name = lines.trim(paths.slice(s, sep + 1, s.len))
+    var index = 0
+    while index < 5 && !str.is(key, kind(index)):
+        index += 1
+    if index == 5 || changes[index] != 0 || name.len == 0:
+        return host.fail("invalid or duplicate --change-file kind")
+    let path = paths.absolute(paths.clean(name))
+    if paths.kind(path) != 8 || pkg.resolve(path) != path:
+        return host.fail("expected a regular Surface input")
+    changes[index] = path
+    return index
+
+pub func complete() -> Bool:
+    return count == 0 || changes[0] != 0 && changes[1] != 0 && changes[2] != 0
+
+pub func resolve() -> Plan
+uses io:
+    var path = flags.path("source")
+    if flags.size() == 1:
+        path = flags.at(0)
+    if path == 0:
+        path = str.literal(".")
+    path = paths.absolute(path)
+    let project = projects.open(path)
+    if paths.kind(path) == 4:
+        if project == 0:
+            host.fail("expected a Surface source or project")
+        path = projects.entry(project)
+    var target = flags.value("target")
+    if target == 0:
+        var platform = 1
+        if project != 0:
+            platform = projects.default_target(project)
+        target = str.literal(targets.name(platform))
+    let web = str.is(target, "wasm32-web")
+    if !web && !str.is(target, "linux-x64"):
+        host.fail("surface dev supports linux-x64 and wasm32-web")
+    var change = flags.occurrence("change-file", 0)
+    while change != 0:
+        add(change)
+        count += 1
+        change = flags.occurrence("change-file", count)
+    var mode = 0
+    if flags.has("diagnostics"):
+        mode = output.value(flags.position("diagnostics"))
+    let watch = flags.has("watch")
+    let live = watch && web && count == 0
+    let interval = clock.duration(str.text(flags.option("poll-interval", "100ms")))
+    if live && (interval < 25000000i64 || interval > 5000000000i64):
+        host.fail("surface dev web watch requires a 25ms..5s polling interval")
+    let report = flags.path("report")
+    if report != 0 && paths.kind(report) != 0:
+        host.fail("expected a new Surface dev report")
+    return Plan(input: path, web: web, target: target, watch: watch, live: live,
+        report: report, diagnostics: mode, interval: interval,
+        listen: flags.option("listen", "127.0.0.1:0"),
+        beauty: flags.path("morph-rendered-beauty-report"))
+
+pub func folder(step: Int) -> Int
+uses io:
+    if step < 0:
+        return str.literal("live")
+    if step == 0:
+        return str.literal("initial")
+    if step == 1:
+        return str.literal("warm-cache")
+    let at = bin.pos()
+    bin.raw(kind(step - 2))
+    bin.raw("-change")
+    return str.capture(at)
+
+pub func product(dir: Int, web: Bool) -> Int
+uses io:
+    if web:
+        return paths.child(dir, "app.wasm")
+    return paths.child(dir, "app")

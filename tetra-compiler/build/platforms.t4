@@ -1,0 +1,180 @@
+module build.platforms
+
+import build.capabilities as caps
+import base.printer as output
+import build.runner as runner
+import base.spelling as str
+import base.structured as doc
+import lib.sys.linux as linux
+import base.output as bin
+import base.json_writer as json
+import link.linux32 as elf32
+import base.diagnostic as diagnostic
+import base.host as host
+import base.process as process
+import base.targets as targets
+
+pub import base.target_order.{ SUPPORTED, RELEASED, ordinal }
+
+pub func build_only(id: Int) -> Bool:
+    var i: Int = 0
+    while i < SUPPORTED:
+        if ordinal(i) == id:
+            return false
+        i += 1
+    return true
+
+pub func probe(id: Int) -> Bool
+uses io:
+    if id == 1:
+        return true
+    if id == 2 || id == 12:
+        return runner.available(id)
+    if id != 14 && id != 15:
+        return false
+    let child = process.fork()
+    if child == 0:
+        bin.rewind(0)
+        elf32.probe(id == 15, 42)
+        let fd = process.memory()
+        bin.send(fd)
+        process.seal(fd)
+        unsafe:
+            let empty = "\x00"
+            let name = empty.ptr as *const u8
+            linux.syscall5(322u64, fd as u64, name as u64, 0u64, 0u64, 4096u64)
+            linux.syscall1(231u64, 1u64)
+    return process.wait(child, true) == 42 << 8
+
+// Refuse a foreign target before opening the program or its project.
+pub func require_host(action: borrow String) -> Int
+uses io:
+    let id = host.target_id()
+    if host.wasm() || probe(id):
+        return id
+    diagnostic.mark(3003)
+    let detail = str.join(str.literal(host.triple()), ": ", caps.unavailable(id))
+    return host.error_status(2, action, str.text(detail))
+
+func mode(id: Int) -> String:
+    if targets.bare(id):
+        return "unsupported"
+    if id == 14 || id == 15:
+        return "host_probed"
+    if id == 2:
+        return "web_runner"
+    if id == 12:
+        return "wasi_runner"
+    return "host_native"
+
+// State the native limitations here. The reference implementation lists checks
+// specific to that compiler in this free-form field.
+func limitation(id: Int) -> String:
+    if id == 14:
+        return "full runtime/stdlib/FFI not implemented yet; requires kernel i386 support"
+    if id == 15:
+        return "full runtime/stdlib/FFI not implemented yet; requires kernel x32 support"
+    if targets.bare(id):
+        return "requires a boot environment"
+    return ""
+
+func names(key: borrow String, first: Int, end: Int) -> Int:
+    json.key(key)
+    json.array()
+    var i = first
+    while i < end:
+        json.item()
+        json.string(targets.name(ordinal(i)))
+        i += 1
+    return json.close()
+
+func facts(id: Int, build: Bool) -> Int
+uses io:
+    json.item()
+    json.object()
+    json.field("triple", targets.name(id))
+    if build:
+        json.field("status", "build_only")
+    else:
+        json.field("status", "supported")
+    json.field("os", targets.system(id))
+    json.field("arch", targets.cpu(id))
+    json.field("abi", targets.abi(id))
+    json.field("data_model", targets.model(id))
+    json.field("format", targets.format(id))
+    json.field("exe_ext", targets.extension(id))
+    json.boolean("build_only", build)
+    json.field("run_mode", mode(id))
+    let available = probe(id)
+    json.boolean("run_supported", available)
+    if !available:
+        doc.property("run_unsupported_reason", caps.unavailable(id))
+    else if id == 2 || id == 12:
+        doc.property("run_runner", runner.program(id))
+    caps.display(id)
+    caps.layout(id)
+    if limitation(id).len != 0:
+        json.field("unsupported_reason", limitation(id))
+    caps.runtime_tier(id)
+    caps.memory_tier(id)
+    caps.syscalls(id)
+    json.boolean("supports_debug_info", id == 1)
+    return json.close()
+
+func attribute(name: borrow String, value: borrow String) -> Int:
+    bin.byte0(32)
+    bin.raw(name)
+    bin.byte0(61)
+    return bin.raw(value)
+
+func describe(id: Int, build: Bool) -> Int:
+    bin.pair(32, 32)
+    bin.raw(targets.name(id))
+    attribute("os", targets.system(id))
+    attribute("arch", targets.cpu(id))
+    attribute("abi", targets.abi(id))
+    attribute("data_model", targets.model(id))
+    attribute("format", targets.format(id))
+    bin.raw(" ptr=")
+    bin.number(targets.pointer_bits(id))
+    bin.raw(" reg=")
+    bin.number(targets.register_bits(id))
+    bin.raw(" native_int=")
+    bin.number(targets.pointer_bits(id))
+    attribute("endian", "little")
+    if targets.extension(id).len != 0:
+        attribute("exe_ext", targets.extension(id))
+    if build:
+        bin.raw(" build-only")
+    attribute("run_mode", mode(id))
+    if limitation(id).len != 0:
+        attribute("unsupported_reason", limitation(id))
+    return bin.byte0(10)
+
+pub func show(format: Int, experimental: Bool) -> Int
+uses io:
+    var end = RELEASED
+    if experimental:
+        end = targets.COUNT
+    var i: Int = 0
+    if format == output.TEXT:
+        bin.raw("Supported targets:\n")
+        while i < end:
+            if i == SUPPORTED:
+                bin.raw("Build-only targets:\n")
+            describe(ordinal(i), i >= SUPPORTED)
+            i += 1
+        bin.raw("Planned targets:\n")
+    else:
+        json.object()
+        names("supported", 0, SUPPORTED)
+        names("build_only", SUPPORTED, end)
+        names("planned", 0, 0)
+        json.key("targets")
+        json.array()
+        while i < end:
+            facts(ordinal(i), i >= SUPPORTED)
+            i += 1
+        json.close()
+        json.close()
+    return output.send(format)

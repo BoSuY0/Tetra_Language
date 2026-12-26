@@ -7,10 +7,10 @@ import codegen.i386_heap as heap
 import codegen.island_faults as faults
 import codegen.owner as owner
 import codegen.storage as storage
-import ir.allocator as plan
-import ir.code as ir
-import link.image as bin
-import sema.symbols as sym
+import check.allocator as plan
+import check.code as ir
+import base.output as bin
+import check.symbols as sym
 
 pub func initialize() -> Int
 uses io:

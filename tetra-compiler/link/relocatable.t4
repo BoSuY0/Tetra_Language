@@ -1,15 +1,15 @@
 // Load ELF64 little-endian ET_REL sections. Resolve only checked, in-range RELA sites.
 module link.relocatable
 
-import frontend.attributes as attrs
-import frontend.lexer as lex
+import check.attributes as attrs
+import check.lexer as lex
 import lib.core.wire as wire
 import link.elf_input as elf
-import link.image as bin
+import base.output as bin
 import link.script as script
-import runtime.host as host
-import runtime.pins as pins
-import sema.symbols as sym
+import base.host as host
+import base.pins as pins
+import check.symbols as sym
 
 var start: Int
 var length: Int

@@ -1,10 +1,10 @@
 // A constant table is serialized once per symbol, independent of the use count.
 module link.tables
 
-import frontend.constants as constants
-import frontend.lexer as lex
-import link.image as bin
-import sema.symbols as sym
+import check.constants as constants
+import check.lexer as lex
+import base.output as bin
+import check.symbols as sym
 
 pub func descriptor(id: Int, space: Int) -> Int:
     if sym.value(id) != 0:

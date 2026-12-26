@@ -3,9 +3,9 @@
 // At the first usable precision choose the nearest decimal, ties to even.
 module link.real_text
 
-import link.image as bin
-import link.json as json
-import runtime.host as host
+import base.output as bin
+import base.json_writer as json
+import base.host as host
 
 // Little-endian decimal digits. Even the lowest subnormal needs fewer
 // than 800 digits for the exact lower and upper half-ULP boundaries.

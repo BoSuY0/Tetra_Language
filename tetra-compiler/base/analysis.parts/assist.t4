@@ -1,0 +1,172 @@
+// Completion items and inlay hints need the checked types of the child. It
+// sends them as finished JSON, because the parent has no symbol table.
+module base.analysis
+
+const NOTES: Int = 4096
+var note_at: [4096]Int
+var note_first: [4096]Int
+var note_kind: [4096]Int
+var note_order: [4096]Int
+var note_bytes: [262144]u8
+var note_used: Int
+var notes: Int
+var window_start: Int
+var window_end: Int
+
+pub func hint_window(first: Int, last: Int) -> Int:
+    window_start = first
+    window_end = last
+    return last
+
+// The parent replaced the unfinished member name at the cursor. Its lookup is
+// the only one that can list the other members.
+pub func completing(at: Int) -> Bool:
+    return active() && mode == COMPLETE && relative(at) == selected
+
+pub func hinting(at: Int) -> Bool:
+    if !active() || mode != HINTS || notes >= NOTES:
+        return false
+    let local = relative(at)
+    if local < window_start || local > window_end || local > limit || note_used > 262000:
+        return false
+    for i in 0..<notes:
+        if note_at[i] == local:
+            return false
+    return true
+
+pub func note(value: wire.View) -> Int:
+    for i in 0..<value.len:
+        if note_used < 262142:
+            note_bytes[note_used] = wire.view_byte(value, i) as u8
+            note_used += 1
+    return note_used
+
+pub func note_mark() -> Int:
+    return note_used
+
+pub func note_drop(mark: Int) -> Int:
+    note_used = mark
+    return mark
+
+// Kind 1 follows a binding and shows its type. Kind 2 precedes an argument.
+pub func hint(at: Int, kind: Int, first: Int) -> Int:
+    note_at[notes] = relative(at)
+    note_first[notes] = first
+    note_kind[notes] = kind
+    note_bytes[note_used] = 0u8
+    note_used += 1
+    notes += 1
+    return notes
+
+func put(c: Int) -> Int:
+    let at = packet[136]
+    if at < 1572864:
+        unsafe:
+            __method.write(__method.offset(payload.ptr as *mut u8, at as isize), c as u8)
+        packet[136] = at + 1
+    return at
+
+func put_text(value: borrow String) -> Int:
+    for i in 0..<value.len:
+        put(value[i] as Int)
+    return value.len
+
+func put_quoted(value: wire.View) -> Int:
+    put(34)
+    for i in 0..<value.len:
+        let c = wire.view_byte(value, i)
+        if c == 34 || c == 92:
+            put(92)
+        if c >= 32:
+            put(c)
+    return put(34)
+
+func put_number(value: Int) -> Int:
+    if value > 9:
+        put_number(value / 10)
+    return put(48 + value % 10)
+
+pub func suggest(name: wire.View, kind: Int, detail: wire.View) -> Int:
+    if packet[136] > 1500000:
+        return 0
+    if packet[136] > 0:
+        put(44)
+    put_text("{\"label\":")
+    put_quoted(name)
+    put_text(",\"kind\":")
+    put_number(kind)
+    put_text(",\"detail\":")
+    put_quoted(detail)
+    return put(125)
+
+func earlier(a: Int, b: Int) -> Bool:
+    return note_at[a] < note_at[b]
+
+func sort_notes(lo: Int, hi: Int) -> Int:
+    if hi - lo < 2:
+        return hi
+    let pivot = note_order[(lo + hi) / 2]
+    var i = lo
+    var j = hi - 1
+    while i <= j:
+        while earlier(note_order[i], pivot):
+            i += 1
+        while earlier(pivot, note_order[j]):
+            j -= 1
+        if i <= j:
+            let swap = note_order[i]
+            note_order[i] = note_order[j]
+            note_order[j] = swap
+            i += 1
+            j -= 1
+    sort_notes(lo, j + 1)
+    return sort_notes(i, hi)
+
+// Positions count UTF-16 units. The notes are sorted, so one pass is enough.
+func hints() -> Int:
+    for i in 0..<notes:
+        note_order[i] = i
+    sort_notes(0, notes)
+    let doc = sheet_text(sheet_chosen())
+    var at = 0
+    var line = 0
+    var character = 0
+    for i in 0..<notes:
+        let id = note_order[i]
+        while at < note_at[id]:
+            let c = wire.view_byte(doc, at)
+            if c == 10:
+                line += 1
+                character = 0
+            else if c < 128 || c >= 192:
+                character += 1
+                if c >= 240:
+                    character += 1
+            at += 1
+        if i > 0:
+            put(44)
+        put_text("{\"position\":{\"line\":")
+        put_number(line)
+        put_text(",\"character\":")
+        put_number(character)
+        put_text("},\"label\":")
+        var last = note_first[id]
+        while note_bytes[last] != 0:
+            last += 1
+        unsafe:
+            let p = __method.offset(note_bytes.ptr as *const u8, note_first[id] as isize)
+            put_quoted(wire.View(data: p, len: last - note_first[id]))
+        put_text(",\"kind\":")
+        put_number(note_kind[id])
+        put_text(",\"paddingRight\":")
+        if note_kind[id] == 2:
+            put_text("true}")
+        else:
+            put_text("false}")
+    return notes
+
+// Keep the partial list if a later error stops the check.
+func assist() -> wire.View:
+    if mode == HINTS:
+        hints()
+    return text()

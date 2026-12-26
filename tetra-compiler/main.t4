@@ -1,21 +1,21 @@
 module main
 
-import driver.pipeline as pipeline
-import driver.context as context
-import driver.cli as cli
-import driver.format as format
-import driver.net as net
-import driver.history as history
-import driver.lsp as lsp
-import driver.tests as tests
-import driver.watch as watch
-import frontend.catalog as catalog
-import runtime.analysis as analysis
-import runtime.files as files
-import runtime.host as host
-import runtime.resident as resident
-import runtime.session as daemon
-import runtime.process as process
+import build.pipeline as pipeline
+import build.context as context
+import commands.cli as cli
+import commands.format as format
+import commands.net as net
+import build.history as history
+import commands.lsp as lsp
+import commands.tests as tests
+import commands.watch as watch
+import check.catalog as catalog
+import base.analysis as analysis
+import base.files as files
+import base.host as host
+import base.resident as resident
+import base.session as daemon
+import base.process as process
 
 func main() -> Int
 uses alloc, io, islands, mem:

@@ -3,18 +3,18 @@
 // Only public names and checked members may appear in a synthesized stub.
 module link.interface_paths
 
-import driver.spelling as str
-import frontend.lexer as lex
-import link.image as bin
+import base.spelling as str
+import check.lexer as lex
+import base.output as bin
 import link.interface_callbacks as callbacks
 import link.interface_closures as funcs
 import link.interface_rules as rules
 import link.interface_summary as summary
 import link.interface_values as values
 import link.releases as releases
-import sema.signature as sig
-import sema.symbols as sym
-import sema.variants as cases
+import check.signature as sig
+import check.symbols as sym
+import check.variants as cases
 
 var root: Int
 var loan: Bool

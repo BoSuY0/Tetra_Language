@@ -1,0 +1,307 @@
+// Reads observe a slot. Moving its value into another binding also clears
+// the slot. Never use a copied descriptor as an independent owner.
+module check.slots
+
+import check.lexer as lex
+import check.code as ir
+import check.island_headers as headers
+import check.loans as loans
+import check.places as places
+import check.resources as leases
+import check.roots as roots
+import check.symbols as sym
+import check.views as views
+
+var initializer: Int
+var inherited: Bool
+var recorded: Int
+var senders: [256]Int
+var lengths: [256]Int
+
+pub func managed(ty: Int) -> Bool:
+    return sym.managed_collection(ty)
+
+pub func contains(ty: Int, depth: Int) -> Bool:
+    if managed(ty):
+        return true
+    if !sym.record(ty) || depth > 32 || sym.fixed(ty):
+        return false
+    var i = 0
+    while i < sym.size(ty - 32):
+        if contains(sym.argtype(ty - 32, i), depth + 1):
+            return true
+        i += 1
+    return false
+
+// The literal length is part of the type. Replace only a direct allocation
+// of that exact size, retaining argument evaluation on every other path.
+pub func initialize(t: Int, ty: Int, actual: Int) -> Int
+uses io:
+    let at = ir.pc() - 2
+    let item = sym.argtype(ty - 32, 0)
+    let n = sym.size(ty - 32)
+    if at < 0 || sym.collection(item) != actual || ir.op(at + 1) != ir.NEW ||
+       sym.collection(ir.arg(at + 1)) != actual || ir.op(at) != ir.IMM || ir.arg(at) != n:
+        if item == 3:
+            return lex.error(t, "array element type 'str' is not supported by this allocation")
+        return lex.error(t, "fixed collection requires a matching constant allocation")
+    ir.rewind(at)
+    ir.emit(ir.REF, sym.reserve(n * 8), 0)
+    ir.emit(ir.ZERO, n, 0)
+    return ty
+
+func key(t: Int) -> Int
+uses io:
+    var i = t + 1
+    while lex.member(i):
+        i += 2
+    if !lex.eq(i, "["):
+        return 0
+    let direct = lex.eq(i + 2, "]")
+    if direct && lex.kind(i + 1) == 2:
+        let number = lex.number(i + 1)
+        if number < 2147483647:
+            return number + 1
+    if lex.kind(i + 1) != 1 || !sym.local_name(i + 1):
+        return 0
+    let index = sym.lookup(sym.owner(sym.current()), i + 1)
+    if places.pattern_binding(index) || places.exposed(index):
+        return 0
+    // An offset only separates slots when arithmetic stays in the
+    // index width. Do not infer this for a narrowed type or conversion.
+    if !direct:
+        if i != t + 1 || sym.typ(index) != 1 || !lex.eq(i + 4, "]") ||
+           !lex.eq(i + 2, "+") && !lex.eq(i + 2, "-") ||
+           lex.kind(i + 3) != 2 || lex.literal_suffix(i + 3) != 0:
+            return 0
+        let amount = lex.number(i + 3)
+        if amount < 1 || amount >= 1048576:
+            return 0
+    if sym.kind(index) == 4:
+        return -sym.token(index)
+    if sym.kind(index) != 5 || sym.typ(index) != 1 || i != t + 1:
+        return 0
+    if index <= 65536 + sym.size(sym.current()) || lex.eq(sym.token(index) - 1, "var"):
+        return -sym.token(index)
+    return 0
+
+func access(t: Int, moving: Bool, storing: Bool) -> Int
+uses io:
+    if !sym.local_name(t):
+        if storing && lex.kind(t) == 1:
+            let global = sym.lookup(sym.owner(sym.current()), t)
+            views.stored_at(global, t)
+            if sym.ordinal(global) != 0:
+                return roots.use(global, t, true)
+        if moving || storing:
+            return lex.ownership(t, "collection element requires local ownership")
+        return 0
+    let id = sym.lookup(sym.owner(sym.current()), t)
+    if moving || storing:
+        let parameter = id <= 65536 + sym.size(sym.current())
+        if parameter && sym.record(sym.typ(id)) && !sym.fixed(sym.typ(id)) &&
+           !sym.inout_binding(id):
+            return lex.ownership(t, "collection field requires local or inout struct ownership")
+        if !sym.inout_binding(id) && (sym.view(id) != 0 || sym.origin(id) != 0 ||
+           parameter && sym.mode(sym.current(), id - 65537) != 3):
+            return lex.ownership(t, "collection element requires consume, inout or local ownership")
+        if sym.aliased(id) && !(storing && views.only_elements(id)):
+            let name = sym.token(65536 + sym.dependent(id, 0))
+            return lex.named_owner(t, name, name, "unaliased collection ownership required: '",
+                "' borrows a collection element")
+        if moving:
+            var at = t + 1
+            while lex.eq(at, "."):
+                at += 2
+            if lex.eq(at + 3, "[") || lex.eq(at + 4, "]") && lex.eq(at + 5, "["):
+                return lex.ownership(t, "take the enclosing collection first")
+        places.mutate(id)
+    if !storing:
+        places.element(id - 65536, t, key(t), moving, false)
+    return id
+
+pub func read(t: Int, item: Int) -> Int
+uses io:
+    access(t, false, false)
+    ir.emit(ir.COLLECTION, ir.LIVE_CELL, 2)
+    let value = ir.emit(ir.DEREF, 0, 0)
+    // An island projection must never alias a header in a replaceable
+    // cell. Move the whole record before projecting any of its fields.
+    if sym.island_fields(item) != 0:
+        take(t, item)
+    return value
+
+// The same for a list without a name, which ends right after this read.
+pub func read_last(item: Int) -> Int
+uses io:
+    ir.emit(ir.COLLECTION, ir.LIVE_CELL, 2)
+    ir.emit(ir.DEREF, 0, 0)
+    leases.set(0)
+    // A borrowed result still needs to know its parameter.
+    if sym.borrowed_result(sym.current()):
+        return item
+    return views.extract(item)
+
+// The public element pointer addresses the first word of an owned box.
+// Its private slice descriptor is one word earlier. Retire only the
+// backing here: the fields have already been moved or released.
+pub func unbox(cell: Int, data: Int, transfer: Int) -> Int
+uses io:
+    ir.emit(ir.LOCAL, cell, 0)
+    ir.emit(ir.LOCAL, data, 0)
+    ir.emit(ir.FIELD, -1, 1)
+    ir.emit(ir.SETFIELD, 0, 0)
+    ir.emit(ir.LOCAL, cell, 0)
+    ir.emit(ir.COLLECTION, ir.RETIRE, 1)
+    // On a take the copy below the discarded result owns the leaves.
+    // The ordinary destruction walk has already retired those leaves.
+    return ir.emit(ir.POP, 0, transfer)
+
+// A projection immediately followed by a use such as .len is an
+// observation. Only a direct binding, store or return can take the slot.
+pub func take(t: Int, ty: Int) -> Bool
+uses io:
+    let last = ir.pc() - 1
+    if last < 1 || ir.op(last) != ir.DEREF || ir.aux(last) == ir.CELL_VIEW ||
+       ir.op(last - 1) != ir.COLLECTION ||
+       ir.arg(last - 1) != ir.LIVE_CELL:
+        return false
+    let id = access(t, true, false)
+    if id > 65536:
+        views.moved_out(id, t)
+    ir.rewind(last)
+    return leave(t, ty)
+
+// The element of the cell on the stack leaves its list.
+func leave(t: Int, ty: Int) -> Bool
+uses io:
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.DEREF, 0, ir.HANDOFF)
+    if sym.record(ty):
+        let data = sym.reserve(8)
+        let words = sym.returned(ty)
+        ir.emit(ir.SAVE, data, 0)
+        ir.emit(ir.LOCAL, data, 0)
+        ir.emit(ir.COPY, sym.reserve(words * 8), words)
+        let count = sym.island_fields(ty)
+        if count != 0:
+            let base = headers.bundle(t, count)
+            headers.relocate(ty, headers.frame(base))
+        unbox(slot, data, ir.HANDOFF)
+    else:
+        ir.emit(ir.LOCAL, slot, 0)
+        ir.emit(ir.IMM, 0, 0)
+        ir.emit(ir.SETFIELD, 0, 0)
+    leases.set(0)
+    views.extract(ty)
+    return true
+
+pub func destination(t: Int) -> Int
+uses io:
+    let id = access(t, false, true)
+    loans.take(id, t, 2, loans.mark())
+    ir.emit(ir.COLLECTION, ir.CELL, 2)
+    let cell = sym.reserve(8)
+    ir.emit(ir.SAVE, cell, 0)
+    return cell
+
+// Save only a scalar. Never load through a transferred pointer, even
+// when the caller asks for the header after a nested handoff.
+func size_of(id: Int) -> Int
+uses io:
+    let size = sym.reserve(8)
+    ir.emit(ir.LOCAL, sym.value(id), 0)
+    ir.emit(ir.LENGTH, 0, 0)
+    ir.emit(ir.SAVE, size, 0)
+    return size
+
+pub func begin(t: Int) -> Int:
+    initializer = t
+    inherited = false
+    recorded = 0
+    return t
+
+pub func initializing(t: Int) -> Bool:
+    return t == initializer
+
+pub func bound_call(t: Int) -> Bool:
+    if initializer == 0:
+        return false
+    var part = initializer
+    while part < t && lex.eq(part + 1, "."):
+        part += 2
+    return part == t && !lex.eq(lex.at(), ".") && !lex.eq(lex.at(), "[")
+
+pub func inherit() -> Int:
+    inherited = true
+    return initializer
+
+// An enum constructor can preserve a source length, just like a store
+// into a collection. Publish only on completion of the direct binding.
+pub func observe(tag: Int, t: Int) -> Int
+uses io:
+    if initializer == 0 || tag - 2 != initializer || lex.at() != t + 1 || !sym.local_name(t):
+        return 0
+    let id = sym.lookup(sym.owner(sym.current()), t)
+    let last = ir.pc() - 1
+    if !places.movable(id) || sym.view(id) != 0 || sym.origin(id) != 0 ||
+       ir.op(last) != ir.LOCAL || ir.arg(last) != sym.value(id):
+        return 0
+    if recorded >= 256:
+        return lex.ownership(t, "enum length tracking limit")
+    ir.rewind(last)
+    senders[recorded] = id
+    lengths[recorded] = size_of(id)
+    recorded += 1
+    return ir.emit(ir.LOCAL, sym.value(id), 0)
+
+pub func finish(id: Int, ty: Int) -> Int
+uses io:
+    if inherited && sym.carrier(ty):
+        places.inherit_backing(id)
+    if initializer + 1 == lex.at() && sym.carrier(ty) && sym.local_name(initializer):
+        places.remember(sym.local_id(initializer), id, 0)
+    if managed(ty) && ir.pc() >= 2:
+        let result0 = ir.pc() - 2
+        if ir.op(result0) == ir.NEW || sym.fixed(ty) && result0 > 0 &&
+           ir.op(result0) == ir.COPY && ir.op(result0 - 1) == ir.ZERO:
+            places.vacant(id, initializer)
+    if sym.record(ty) && sym.kind(ty - 32) == 14 && ir.pc() >= 3:
+        let result = ir.pc() - 3
+        if ir.op(result) == ir.RECORD && ir.aux(result) == ty - 32:
+            while recorded > 0:
+                recorded -= 1
+                places.remember(senders[recorded], id, lengths[recorded])
+    return begin(0)
+
+pub func transfer(t: Int, source: Int, ty: Int) -> Int
+uses io:
+    if lex.at() != source + 1 || !sym.local_name(source) || !lex.eq(t + 1, "[") ||
+       !managed(ty) && !sym.record(sym.item(ty)):
+        return views.transfer(source, ty, 0)
+    let target = sym.lookup(sym.owner(sym.current()), t)
+    let id = sym.lookup(sym.owner(sym.current()), source)
+    if target <= 65536 + sym.size(sym.current()) || sym.view(id) != 0 || sym.origin(id) != 0:
+        return views.transfer(source, ty, 0)
+    let last = ir.pc() - 1
+    let named = ir.op(last) == ir.LOCAL && ir.arg(last) == sym.value(id)
+    if named:
+        // The value stays the last operation, which the transfer looks at.
+        ir.rewind(last)
+    let size = size_of(id)
+    if named:
+        ir.emit(ir.LOCAL, sym.value(id), 0)
+    views.transfer(source, ty, 0)
+    return places.remember(id, target, size)
+
+// The old value remains unavailable while evaluating its replacement.
+pub func publish(t: Int) -> Int
+uses io:
+    let id = sym.lookup(sym.owner(sym.current()), t)
+    if sym.ordinal(id) != 0:
+        return id
+    if views.only_elements(id):
+        sym.revoke_views(id, t)
+    return places.element(id - 65536, t, key(t), false, true)

@@ -1,0 +1,237 @@
+// Public Linux TOBJ ABI. The installer and the runtime linker read the same
+// ordered declarations. An empty local name denotes an ABI-only hook.
+module check.actor_symbols
+
+import check.lexer as lex
+import check.descriptor as net
+import lib.core.wire as wire
+import base.host as host
+
+pub const ENTRY: Int = 0
+pub const SPAWN: Int = 1
+pub const SEND: Int = 2
+pub const MESSAGE: Int = 3
+pub const SEND_BEGIN: Int = 4
+pub const SEND_SLOT: Int = 5
+pub const SEND_COMMIT: Int = 6
+pub const RECEIVE: Int = 7
+pub const RECV_MSG: Int = 8
+pub const POLL: Int = 9
+pub const UNTIL: Int = 10
+pub const MSG_UNTIL: Int = 11
+pub const RECV_BEGIN: Int = 12
+pub const RECV_SLOT: Int = 13
+pub const RECV_COUNT: Int = 14
+pub const SELF: Int = 15
+pub const SENDER: Int = 16
+pub const YIELD: Int = 17
+pub const TIME: Int = 18
+pub const SLEEP: Int = 19
+pub const SLEEP_UNTIL: Int = 20
+pub const DEADLINE: Int = 21
+pub const TIMER: Int = 22
+pub const STATUS: Int = 23
+pub const RAW: Int = 24
+pub const WAIT: Int = 25
+pub const WAIT_UNTIL: Int = 26
+pub const STOP: Int = 27
+pub const EXIT_REASON: Int = 28
+pub const LINK: Int = 29
+pub const UNLINK: Int = 30
+pub const MONITOR: Int = 31
+pub const DEMONITOR: Int = 32
+pub const TRAP_EXIT: Int = 33
+pub const REAP: Int = 34
+pub const TASK: Int = 35
+pub const JOIN: Int = 36
+pub const JOIN_RESULT: Int = 37
+pub const JOIN_UNTIL: Int = 38
+pub const TASK_POLL: Int = 39
+pub const CANCELED: Int = 40
+pub const CHECKPOINT: Int = 41
+pub const OPEN: Int = 42
+pub const CLOSE: Int = 43
+pub const CANCEL: Int = 44
+pub const CURRENT: Int = 45
+pub const GROUP_STATUS: Int = 46
+pub const GROUP_SPAWN: Int = 47
+pub const CONNECT: Int = 48
+pub const REMOTE: Int = 49
+pub const NODE_STATUS: Int = 50
+pub const EXPORT: Int = 51
+pub const SYSTEM: Int = 52
+pub const SYSTEM_SLOT: Int = 53
+pub const SYSTEM_COUNT: Int = 54
+pub const CHILD: Int = 55
+pub const SET_CHILD: Int = 56
+pub const EXISTS: Int = 57
+pub const STATE_LOAD: Int = 58
+pub const STATE_STORE: Int = 59
+pub const RESULT_BEGIN: Int = 60
+pub const RESULT_SLOT: Int = 61
+pub const RESULT_GET: Int = 62
+pub const JOIN_TWO: Int = 63
+pub const SOCKET: Int = 70
+pub const SURFACE: Int = 91
+pub const COUNT: Int = 107
+
+var labels: [128]Int
+var local_names: [128]Int
+var inputs: [128]Int
+var outputs: [128]Int
+
+func add(i: Int, label: borrow String, local: borrow String, n: Int, m: Int) -> Int
+uses io:
+    labels[i] = lex.span(host.append(label), label.len, 1)
+    if local.len != 0:
+        local_names[i] = lex.name(lex.span(host.append(local), local.len, 1))
+    inputs[i] = n
+    outputs[i] = m
+    return i
+
+pub func descriptor(op: Int) -> Int:
+    if op == net.EXISTS:
+        return EXISTS
+    return SOCKET + op - 1
+
+pub func register() -> Int
+uses io:
+    if labels[0] != 0:
+        return COUNT
+    add(ENTRY, "__tetra_entry", "", 0, 1)
+    add(SPAWN, "__tetra_actor_spawn", "spawn", 1, 2)
+    add(SEND, "__tetra_actor_send", "send", 3, 1)
+    add(MESSAGE, "__tetra_actor_send_msg", "send_msg", 4, 1)
+    add(SEND_BEGIN, "__tetra_actor_send_begin", "send_typed", 4, 1)
+    add(SEND_SLOT, "__tetra_actor_send_slot", "", 2, 1)
+    add(SEND_COMMIT, "__tetra_actor_send_commit", "", 0, 1)
+    add(RECEIVE, "__tetra_actor_recv", "recv", 0, 1)
+    add(RECV_MSG, "__tetra_actor_recv_msg", "recv_msg", 0, 2)
+    add(POLL, "__tetra_actor_recv_poll", "recv_poll", 0, 2)
+    add(UNTIL, "__tetra_actor_recv_until", "recv_until", 1, 2)
+    add(MSG_UNTIL, "__tetra_actor_recv_msg_until", "recv_msg_until", 1, 3)
+    add(RECV_BEGIN, "__tetra_actor_recv_begin", "recv_typed", 0, 1)
+    add(RECV_SLOT, "__tetra_actor_recv_slot", "", 1, 1)
+    add(RECV_COUNT, "__tetra_actor_recv_count", "", 0, 1)
+    add(SELF, "__tetra_actor_self", "self", 0, 2)
+    add(SENDER, "__tetra_actor_sender", "sender", 0, 2)
+    add(YIELD, "__tetra_actor_yield_now", "cooperate", 0, 1)
+    add(TIME, "__tetra_time_now_ms", "", 0, 1)
+    add(SLEEP, "__tetra_sleep_ms", "sleep_ms", 1, 1)
+    add(SLEEP_UNTIL, "__tetra_sleep_until_ms", "sleep_until", 1, 1)
+    add(DEADLINE, "__tetra_deadline_ms", "logical_deadline", 1, 1)
+    add(TIMER, "__tetra_timer_ready_ms", "timer_ready", 1, 1)
+    add(STATUS, "__tetra_actor_status", "actor_status", 2, 1)
+    add(RAW, "__tetra_actor_status_raw", "actor_status_raw", 2, 2)
+    add(WAIT, "__tetra_actor_wait", "actor_wait", 2, 2)
+    add(WAIT_UNTIL, "__tetra_actor_wait_until", "actor_wait_until", 3, 2)
+    add(STOP, "__tetra_actor_stop", "actor_stop", 3, 1)
+    add(EXIT_REASON, "__tetra_actor_exit_reason", "actor_exit_reason", 2, 1)
+    add(LINK, "__tetra_actor_link", "actor_link", 2, 1)
+    add(UNLINK, "__tetra_actor_unlink", "actor_unlink", 2, 1)
+    add(MONITOR, "__tetra_actor_monitor", "actor_monitor", 2, 1)
+    add(DEMONITOR, "__tetra_actor_demonitor", "actor_demonitor", 1, 1)
+    add(TRAP_EXIT, "__tetra_actor_set_trap_exit", "actor_set_trap_exit", 1, 1)
+    add(REAP, "__tetra_actor_reap", "actor_reap", 2, 1)
+    add(TASK, "__tetra_task_spawn_i32", "spawn_task", 1, 2)
+    add(JOIN, "__tetra_task_join_i32", "join_task", 2, 1)
+    add(JOIN_RESULT, "__tetra_task_join_result_i32", "task_join_result_i32", 2, 2)
+    add(JOIN_UNTIL, "__tetra_task_join_until_i32", "task_join_until_i32", 3, 2)
+    add(TASK_POLL, "__tetra_task_poll_i32", "task_poll_i32", 2, 2)
+    add(CANCELED, "__tetra_task_is_canceled", "task_is_canceled", 0, 1)
+    add(CHECKPOINT, "__tetra_task_checkpoint", "task_checkpoint", 0, 1)
+    add(OPEN, "__tetra_task_group_open", "task_group_open", 0, 1)
+    add(CLOSE, "__tetra_task_group_close", "task_group_close", 1, 1)
+    add(CANCEL, "__tetra_task_group_cancel", "task_group_cancel", 1, 1)
+    add(CURRENT, "__tetra_task_group_current", "task_group_current", 0, 1)
+    add(GROUP_STATUS, "__tetra_task_group_status", "task_group_status", 1, 1)
+    add(GROUP_SPAWN, "__tetra_task_spawn_group_i32", "task_spawn_group_i32", 2, 2)
+    add(CONNECT, "__tetra_actor_node_connect", "actor_node_connect", 2, 1)
+    add(REMOTE, "__tetra_actor_spawn_remote", "spawn_remote", 2, 2)
+    add(NODE_STATUS, "__tetra_actor_node_status", "actor_node_status", 1, 1)
+    add(EXPORT, "__tetra_actor_export", "actor_export", 1, 1)
+    add(SYSTEM, "__tetra_actor_recv_system_begin", "actor_recv_system", 2, 1)
+    add(SYSTEM_SLOT, "__tetra_actor_recv_system_slot", "", 1, 1)
+    add(SYSTEM_COUNT, "__tetra_actor_recv_system_count", "", 0, 1)
+    add(CHILD, "__tetra_actor_supervisor_child", "actor_supervisor_child", 1, 2)
+    add(SET_CHILD, "__tetra_actor_supervisor_set", "actor_supervisor_set", 3, 1)
+    add(EXISTS, "__tetra_fs_exists", "", 3, 1)
+    add(STATE_LOAD, "__tetra_actor_state_load", "", 1, 1)
+    add(STATE_STORE, "__tetra_actor_state_store", "", 2, 1)
+    add(RESULT_BEGIN, "__tetra_task_result_begin", "", 1, 1)
+    add(RESULT_SLOT, "__tetra_task_result_slot", "", 2, 1)
+    add(RESULT_GET, "__tetra_task_result_get", "", 1, 1)
+    add(JOIN_TWO, "__tetra_task_join_typed_2", "", 2, 2)
+    add(JOIN_TWO + 1, "__tetra_task_join_typed_3", "", 3, 3)
+    add(JOIN_TWO + 2, "__tetra_task_join_typed_4", "", 4, 4)
+    add(JOIN_TWO + 3, "__tetra_task_join_typed_5", "", 5, 1)
+    add(JOIN_TWO + 4, "__tetra_task_join_typed_6", "", 6, 1)
+    add(JOIN_TWO + 5, "__tetra_task_join_typed_7", "", 7, 1)
+    add(JOIN_TWO + 6, "__tetra_task_join_typed_8", "", 8, 1)
+    add(descriptor(net.SOCKET), "__tetra_net_socket_tcp4", "", 1, 1)
+    add(descriptor(net.CREATE), "__tetra_net_epoll_create", "", 1, 1)
+    add(descriptor(net.CLOSE), "__tetra_net_close", "", 2, 1)
+    add(descriptor(net.NONBLOCK), "__tetra_net_set_nonblocking", "", 2, 1)
+    add(descriptor(net.REUSEPORT), "__tetra_net_set_reuseport", "", 2, 1)
+    add(descriptor(net.NODELAY), "__tetra_net_set_tcp_nodelay", "", 2, 1)
+    add(descriptor(net.BIND), "__tetra_net_bind_tcp4_loopback", "", 3, 1)
+    add(descriptor(net.CONNECT), "__tetra_net_connect_tcp4_loopback", "", 3, 1)
+    add(descriptor(net.LISTEN), "__tetra_net_listen", "", 3, 1)
+    add(descriptor(net.ACCEPT), "__tetra_net_accept4", "", 3, 1)
+    add(descriptor(net.ADD_READ), "__tetra_net_epoll_ctl_add_read", "", 3, 1)
+    add(descriptor(net.ADD_RW), "__tetra_net_epoll_ctl_add_read_write", "", 3, 1)
+    add(descriptor(net.MOD_READ), "__tetra_net_epoll_ctl_mod_read", "", 3, 1)
+    add(descriptor(net.MOD_RW), "__tetra_net_epoll_ctl_mod_read_write", "", 3, 1)
+    add(descriptor(net.DELETE), "__tetra_net_epoll_ctl_delete", "", 3, 1)
+    add(descriptor(net.WAIT), "__tetra_net_epoll_wait_one", "", 3, 1)
+    add(descriptor(net.WAIT_INTO), "__tetra_net_epoll_wait_one_into", "", 5, 1)
+    add(descriptor(net.READ), "__tetra_net_read", "", 6, 1)
+    add(descriptor(net.RECV), "__tetra_net_recv", "", 6, 1)
+    add(descriptor(net.WRITE), "__tetra_net_write", "", 6, 1)
+    add(descriptor(net.SEND), "__tetra_net_send", "", 6, 1)
+    add(SURFACE, "__tetra_surface_open", "surface_open", 4, 1)
+    add(SURFACE + 1, "__tetra_surface_close", "surface_close", 1, 1)
+    add(SURFACE + 2, "__tetra_surface_poll_event_kind", "surface_poll_event_kind", 1, 1)
+    add(SURFACE + 3, "__tetra_surface_poll_event_x", "surface_poll_event_x", 1, 1)
+    add(SURFACE + 4, "__tetra_surface_poll_event_y", "surface_poll_event_y", 1, 1)
+    add(SURFACE + 5, "__tetra_surface_poll_event_button", "surface_poll_event_button", 1, 1)
+    add(SURFACE + 6, "__tetra_surface_poll_event_into", "surface_poll_event_into", 3, 1)
+    add(SURFACE + 7, "__tetra_surface_poll_event_text_len", "surface_poll_event_text_len", 1, 1)
+    add(SURFACE + 8, "__tetra_surface_poll_event_text_into", "surface_poll_event_text_into", 3, 1)
+    add(SURFACE + 9, "__tetra_surface_clipboard_write_text", "surface_clipboard_write_text", 3, 1)
+    add(SURFACE + 10, "__tetra_surface_clipboard_read_text_into",
+        "surface_clipboard_read_text_into", 3, 1)
+    add(SURFACE + 11, "__tetra_surface_poll_composition_into",
+        "surface_poll_composition_into", 3, 1)
+    add(SURFACE + 12, "__tetra_surface_begin_frame", "surface_begin_frame", 1, 1)
+    add(SURFACE + 13, "__tetra_surface_present_rgba", "surface_present_rgba", 6, 1)
+    add(SURFACE + 14, "__tetra_surface_now_ms", "surface_now_ms", 0, 1)
+    add(SURFACE + 15, "__tetra_surface_request_redraw", "surface_request_redraw", 1, 1)
+    return COUNT
+
+pub func name(i: Int) -> wire.View:
+    let start = lex.begin(labels[i])
+    return host.view(start, lex.end(labels[i]) - start)
+
+pub func operation(label: Int) -> Int:
+    var i: Int = 0
+    while i < COUNT:
+        if lex.name(label) == lex.name(labels[i]):
+            return i
+        i += 1
+    return -1
+
+pub func primitive(t: Int) -> Int:
+    var i: Int = 1
+    while i < COUNT:
+        if lex.name(t) == local_names[i]:
+            return i
+        i += 1
+    if lex.eq(t, "select2_i32"):
+        return JOIN_UNTIL
+    if lex.eq(t, "actor_recv_system_poll") || lex.eq(t, "actor_recv_system_until"):
+        return SYSTEM
+    return -1
+
+pub func accepts(op: Int, n: Int, m: Int) -> Bool:
+    return inputs[op] == n && outputs[op] == m

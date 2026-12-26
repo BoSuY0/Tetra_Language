@@ -3,14 +3,14 @@
 // and no OpenSSL handle. It asks for bytes over a private stream.
 module tools.tetrahub.transport
 
-import driver.spelling as str
+import base.spelling as str
 import lib.core.tls as tls
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import runtime.files as files
-import runtime.host as host
-import runtime.process as process
-import runtime.stream as stream
+import base.files as files
+import base.host as host
+import base.process as process
+import base.stream as stream
 
 var secure: Bool
 var certificate: Int

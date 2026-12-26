@@ -1,0 +1,159 @@
+// All EcoNet packs use the same canonical JSON and SHA-256 object order as stage0.
+// Pull validates every reachable object before installing any of them.
+module build.pack
+
+import base.document as data
+import build.history_transport as transport
+import lib.core.base64 as base64
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import base.history as store
+import base.host as host
+
+pub const LIMIT: Int = 67108864
+const OBJECTS: Int = 12288
+var keys: [786432]u8
+var order: [12288]Int
+var values: [12288]Int
+var seen: [12288]Int
+var count: Int
+var used: Int
+
+func name(index: Int) -> wire.View:
+    unsafe:
+        let p = __method.offset(keys.ptr as *const u8, (order[index] * 64) as isize)
+        return wire.View(data: p, len: 64)
+
+func locate(id: wire.View) -> Int:
+    var lo: Int = 0
+    var hi = count
+    while lo < hi:
+        let mid = (hi + lo) / 2
+        if data.compare(name(mid), id) < 0:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
+// Move handles rather than object data. Pull also accepts unsorted maps.
+func index_of(id: wire.View, insert: Bool) -> Int
+uses io:
+    if !store.object_id(id):
+        return host.fail("invalid pack object id")
+    let at = locate(id)
+    if at < count && data.compare(name(at), id) == 0:
+        return order[at]
+    if !insert || count == OBJECTS:
+        return host.fail("missing pack object or graph too large")
+    var i = count
+    while i > at:
+        order[i] = order[i - 1]
+        i -= 1
+    i = 0
+    while i < 64:
+        keys[count * 64 + i] = wire.view_byte(id, i) as u8
+        i += 1
+    order[at] = count
+    count += 1
+    return count - 1
+
+pub func load(doc: inout data.Document) -> wire.View
+uses io:
+    let size = transport.load(doc.body, LIMIT)
+    if size > LIMIT:
+        host.fail("history pack too large")
+    if size == 0:
+        return wire.text_view("")
+    if data.parse(doc, size) != 0:
+        host.fail("invalid history pack")
+    let tip = data.string(doc, data.field(doc, 0, "Tip"))
+    let index = data.field(doc, 0, "Objects")
+    let objects = data.token(doc, index)
+    if index != 4 || data.field(doc, 0, "Tip") != 2 || !store.object_id(tip):
+        host.fail("invalid pack tip")
+    if objects.kind != json.OBJECT || objects.next != doc.count:
+        host.fail("invalid pack object table")
+    var i = index + 1
+    while i < doc.count:
+        let key = data.string(doc, i)
+        let item = data.token(doc, i + 1)
+        if !store.object_id(key) || item.kind != json.STRING:
+            host.fail("invalid pack entry")
+        if host.pulling():
+            let slot = index_of(key, true)
+            if values[slot] != 0:
+                host.fail("duplicate pack object")
+            values[slot] = i + 1
+        i += 2
+    return tip
+
+func unpack(doc: borrow data.Document, slot: Int, buf: inout wire.Buffer) -> Int
+uses io:
+    let encoded = data.string(doc, values[slot])
+    let cap = wire.capacity(buf) - 1
+    let dest = wire.write_ptr(buf, 0, cap)
+    let n = base64.decode(encoded.data, encoded.len, dest, cap)
+    if n < 0:
+        return host.fail("invalid or oversized pack object")
+    return n
+
+pub func object(doc: borrow data.Document, id: wire.View, out: inout wire.Buffer) -> Int
+uses io:
+    if !host.syncing():
+        return store.object(id, out)
+    let slot = index_of(id, !host.pulling())
+    if !host.pulling():
+        return store.object(id, out)
+    let n = unpack(doc, slot, out)
+    if !store.matches(id, wire.view(out, 0, n)):
+        return host.fail("corrupt pack object")
+    if seen[slot] == 0:
+        seen[slot] = 1
+        used += 1
+    return n
+
+pub func install(doc: borrow data.Document, scratch: inout wire.Buffer) -> Int
+uses io:
+    if used != count:
+        return host.fail("unreachable history objects")
+    var raw = wire.allocate(16777217)
+    defer:
+        wire.close(raw)
+    if raw.status != 0:
+        return host.fail("unavailable object buffer")
+    var i: Int = 0
+    while i < count:
+        let n = unpack(doc, order[i], raw)
+        store.install(name(i), wire.view(raw, 0, n), scratch)
+        i += 1
+    return 0
+
+func put(dst: inout wire.Buffer, offset: Int, value: wire.View) -> Int
+uses io:
+    if offset + value.len > LIMIT || !wire.put_view(dst, offset, value):
+        return host.fail("history pack too large")
+    return offset + value.len
+
+pub func save(dst: inout wire.Buffer, tip: wire.View, scratch: inout wire.Buffer) -> Int
+uses io:
+    var at = put(dst, 0, wire.text_view("{\"Tip\":\""))
+    at = put(dst, at, tip)
+    at = put(dst, at, wire.text_view("\",\"Objects\":{"))
+    var i: Int = 0
+    while i < count:
+        if i != 0:
+            at = put(dst, at, wire.text_view(","))
+        at = put(dst, at, wire.text_view("\""))
+        at = put(dst, at, name(i))
+        at = put(dst, at, wire.text_view("\":\""))
+        let size = store.object(name(i), scratch)
+        let src = wire.read_ptr(scratch, 0, size)
+        let dest = wire.write_ptr(dst, at, LIMIT - at)
+        let n = base64.encode(src, size, dest, LIMIT - at)
+        if n < 0:
+            return host.fail("history pack too large")
+        at += n
+        at = put(dst, at, wire.text_view("\""))
+        i += 1
+    at = put(dst, at, wire.text_view("}}"))
+    return transport.save(wire.view(dst, 0, at), scratch, LIMIT)

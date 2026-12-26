@@ -1,7 +1,0 @@
-// Existing image clients and diagnostics must share a single output cursor.
-module link.image
-
-pub import runtime.output.{
-pos, compare, view, tail, put, rewind, byte0, fill_to, align, name, sleb, uleb, raw,
-number, text, unsigned, decimal64, hex32, append, pair, triple, patch, word, send, send_from
-}

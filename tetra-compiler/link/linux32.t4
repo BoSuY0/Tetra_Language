@@ -3,9 +3,9 @@
 module link.linux32
 
 import link.fixups as links
-import link.image as bin
-import link.product as product
-import runtime.host as host
+import base.output as bin
+import check.product as product
+import base.host as host
 
 func base(x32: Bool) -> Int:
     if x32:

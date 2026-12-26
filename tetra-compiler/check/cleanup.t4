@@ -1,0 +1,285 @@
+// Keep a lexical stack of deferred IR ranges. Rebase internal branches at each scope exit.
+module check.cleanup
+
+import check.code as ir
+import base.host as host
+import check.places as places
+import check.symbols as sym
+
+var starts: [4097]Int
+var pending: [4096]u8
+var frames: [4096]u16
+var frame: Int
+var ops: [65536]u8
+var operands: [65536]Int
+var details: [65536]Int
+var depth: Int
+
+// The uses of the present expression that name a part of a local value. A later operand can
+// replace or end that value.
+var used_owner: [256]Int
+var used_at: [256]Int
+var uses_count: Int
+
+pub func watched() -> Int:
+    return uses_count
+
+pub func unwatch(before: Int) -> Int:
+    uses_count = before
+    return before
+
+pub func watch(id: Int, at: Int) -> Bool:
+    if uses_count >= 256:
+        return false
+    used_owner[uses_count] = id
+    used_at[uses_count] = at
+    uses_count += 1
+    return true
+
+// The value of this binding changes or goes away.
+pub func disturb(id: Int) -> Int:
+    for i in 0..<uses_count:
+        let at = used_at[i]
+        if used_owner[i] == id && at < ir.pc() && ir.op(at) == ir.IMM &&
+           ir.aux(at) == ir.HOLD_PART:
+            ir.patch(used_at[i], ir.HELD_FIRMLY)
+    return id
+
+// A transfer can be conditional. Keep the release decision on the
+// executing path, separate from the descriptor being passed to a callee.
+pub func arm(id: Int, live: Int) -> Int
+uses io:
+    let flag = places.guard_slot(id)
+    if flag != 0:
+        ir.emit(ir.IMM, live, 2)
+        if live == 0:
+            ir.emit(ir.SAVE, flag, ir.DISARM)
+        else:
+            ir.emit(ir.SAVE, flag, 0)
+    return id
+
+// The same for each part with a destructor.
+pub func arm_parts(flags: Int, count: Int, live: Int) -> Int
+uses io:
+    for i in 0..<count:
+        ir.emit(ir.IMM, live, 2)
+        ir.emit(ir.SAVE, flags + i * 8, ir.PART_FLAG)
+    return count
+
+// A call can return the text of its argument. Settle the flag once all
+// producers are known.
+pub func adopt(id: Int) -> Int
+uses io:
+    ir.emit(ir.IMM, 1, ir.ADOPT)
+    ir.emit(ir.SAVE, places.guard_slot(id), 0)
+    return id
+
+// The lists of this binding belong to somebody else from now on.
+pub func forget_lists(id: Int) -> Int
+uses io:
+    if places.rest_flag(id) != 0:
+        arm_parts(places.rest_flag(id), 1, 0)
+    return arm_parts(places.list_flags(id), places.flagged_lists(id), 0)
+
+// A drop ends the value in its place, so no value waits on the stack. A matched value
+// still has a payload without a share (2) and ends it later.
+var dropping: Int
+
+pub func drops(how: Int) -> Int:
+    dropping = how
+    return how
+
+pub func transfer(id: Int) -> Int
+uses io:
+    disturb(id)
+    let base = places.payload_base(id)
+    if base != 0 && dropping != 2:
+        // The new owner takes every column. The matched value keeps none,
+        // or its cleanup would release the payload once more.
+        var words = 1
+        // An optional made from the value has columns of its own already.
+        let wrapped = ir.op(ir.pc() - 1) == ir.RECORD
+        if sym.record(sym.typ(id)):
+            words = sym.returned(sym.typ(id))
+            if !wrapped && dropping == 0:
+                ir.emit(ir.COPY, sym.reserve(words * 8), words)
+        for i in 0..<words:
+            ir.emit(ir.LOCAL, base, ir.HANDOFF)
+            ir.emit(ir.IMM, 0, 0)
+            ir.emit(ir.SETFIELD, places.payload_field(id) + i, 0)
+        let ty = sym.typ(id)
+        if (ty == 3 || sym.flat_slice(ty)) && !wrapped && dropping == 0 &&
+           host.managed_memory() && !host.tsir():
+            // Nobody owns the value until its next place takes it.
+            ir.emit(ir.COLLECTION, ir.GIVEN, 1)
+    arm(id, 0)
+    forget_lists(id)
+    return arm_parts(places.part_flag(id), places.part_count(id), 0)
+
+// Clear the storage of a record at this place.
+pub func empty(base: Int, ty: Int, offset: Int) -> Int
+uses io:
+    if sym.slice(ty) || ty == 3:
+        ir.emit(ir.LOCAL, base, ir.HANDOFF)
+        ir.emit(ir.IMM, 0, 0)
+        return ir.emit(ir.SETFIELD, offset, 0)
+    if sym.record(ty) && !sym.fixed(ty):
+        for i in 0..<sym.size(ty - 32):
+            empty(base, sym.argtype(ty - 32, i), offset + sym.offset(ty - 32, i))
+    return offset
+
+pub func mark() -> Int:
+    return depth
+
+pub func block(base: Int) -> Int:
+    let previous = frame
+    frame = base
+    return previous
+
+pub func leave(n: Int) -> Int:
+    depth = n
+    return depth
+
+pub func capture(first: Int) -> Int
+uses io:
+    return store(first, 0u8)
+
+pub func deferred(first: Int) -> Int
+uses io:
+    return store(first, 3u8)
+
+pub func argument(first: Int) -> Int
+uses io:
+    return store(first, 1u8)
+
+pub func loan(first: Int) -> Int
+uses io:
+    return store(first, 2u8)
+
+// The owner of a view lives to the end of the block, like a named one. An
+// expression that keeps no view ends it earlier.
+pub func view(first: Int) -> Int
+uses io:
+    return store(first, 4u8)
+
+pub func end_views(mark0: Int, falls: Bool) -> Int
+uses io:
+    var j = depth
+    while j > mark0 && pending[j - 1] == 4u8:
+        j -= 1
+        if falls:
+            emit_one(j)
+    return leave(j)
+
+// Whether a loan waits for the end of the expression.
+pub func lent(mark0: Int) -> Bool:
+    for i in mark0..<depth:
+        if pending[i] == 2u8:
+            return true
+    return false
+
+// The callee took its consume arguments, but a temporary passed by
+// borrow is still the caller's. A throw before the call emits both.
+pub func commit(mark0: Int) -> Int
+uses io:
+    var j = depth
+    while j > mark0:
+        j -= 1
+        if pending[j] == 2u8:
+            emit_one(j)
+    var retained = mark0
+    var i = mark0
+    while i < depth:
+        if pending[i] != 1u8 && pending[i] != 2u8:
+            var to = starts[retained]
+            var from = starts[i]
+            while from < starts[i + 1]:
+                if from != to:
+                    ops[to] = ops[from]
+                    operands[to] = operands[from]
+                    details[to] = details[from]
+                from += 1
+                to += 1
+            pending[retained] = pending[i]
+            frames[retained] = frames[i]
+            retained += 1
+            starts[retained] = to
+        i += 1
+    return leave(retained)
+
+func store(first: Int, temporary: u8) -> Int
+uses io:
+    var i = first
+    var j = starts[depth]
+    if depth >= 4096 || j + ir.pc() - first > 65536:
+        return host.fail("deferred statement limit")
+    while i < ir.pc():
+        let op = ir.op(i)
+        var arg = ir.arg(i)
+        var detail = ir.aux(i)
+        if op == 0 && arg == ir.CHARGE:
+            arg = 0
+        if op >= ir.JUMP && op <= ir.TRUE:
+            if arg < first || arg > ir.pc():
+                return host.fail("jump out of defer")
+            arg -= first
+            if op == ir.FALSE && detail != 0:
+                detail -= first
+        ops[j] = op as u8
+        operands[j] = arg
+        details[j] = detail
+        j += 1
+        i += 1
+    pending[depth] = temporary
+    frames[depth] = frame as u16
+    depth += 1
+    starts[depth] = j
+    if temporary != 3u8:
+        ir.holding()
+    return ir.rewind(first)
+
+func emit_one(index: Int) -> Int
+uses io:
+    let base = ir.pc()
+    // The copy brings the guards and holes of its instructions.
+    let charging = ir.charged(false)
+    let regional = ir.sites(false)
+    var i = starts[index]
+    while i < starts[index + 1]:
+        let op = ops[i] as Int
+        var arg = operands[i]
+        var detail = details[i]
+        if op >= ir.JUMP && op <= ir.TRUE:
+            arg += base
+            if op == ir.FALSE && detail != 0:
+                detail += base
+        ir.emit(op, arg, detail)
+        i += 1
+    ir.charged(charging)
+    ir.sites(regional)
+    return ir.pc()
+
+pub func emit(mark0: Int) -> Int
+uses io:
+    var n = depth
+    while n > mark0:
+        // A failed call owns its unfinished argument list before unwinding
+        // the surrounding block. Within each block all defers precede locals.
+        if pending[n - 1] == 1u8 || pending[n - 1] == 2u8:
+            n -= 1
+            emit_one(n)
+            continue
+        let base = frames[n - 1] as Int
+        if base >= n:
+            return host.fail("invalid cleanup frame")
+        let stop = n
+        while n > mark0 && n > base:
+            n -= 1
+            if pending[n] == 3u8:
+                emit_one(n)
+        var p = stop
+        while p > n:
+            p -= 1
+            if pending[p] != 3u8:
+                emit_one(p)
+    return ir.pc()

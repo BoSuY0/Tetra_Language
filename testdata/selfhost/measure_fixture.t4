@@ -9,14 +9,14 @@
 //          u after the report digest, so that the pair manifest is stale
 module measure_fixture
 
-import driver.content as content
-import driver.paths as paths
-import driver.spelling as s
+import base.content as content
+import base.paths as paths
+import base.spelling as s
 import lib.core.wire as w
 import lib.sys.linux as linux
-import link.image as bin
+import base.output as bin
 import reference_text as ops
-import runtime.host as host
+import base.host as host
 
 const RUNS: Int = 30
 

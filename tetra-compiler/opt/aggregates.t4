@@ -3,25 +3,25 @@
 // release. Static use-after-move checking remains independent of this pass.
 module opt.aggregates
 
-import frontend.attributes as attrs
-import frontend.catalog as catalog
-import frontend.closures as closures
-import ir.code as ir
-import ir.members as members
-import ir.strings as strings
+import check.attributes as attrs
+import check.catalog as catalog
+import check.closures as closures
+import check.code as ir
+import check.members as members
+import check.strings as strings
 import opt.address_loans as addresses
 import opt.placement as placement
 import opt.range_facts as facts
-import opt.stack as stack
-import runtime.column as column
-import runtime.host as host
-import sema.generic as gen
-import sema.roots as roots
-import frontend.lexer as lex
-import sema.symbols as sym
-import sema.variants as variants
-import sema.views as views
-import sema.writeback as writeback
+import check.stack as stack
+import base.column as column
+import base.host as host
+import check.generic as gen
+import check.roots as roots
+import check.lexer as lex
+import check.symbols as sym
+import check.variants as variants
+import check.views as views
+import check.writeback as writeback
 
 var results: [65536]u8
 var indirect: [65536]u8

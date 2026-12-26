@@ -1,0 +1,174 @@
+// Parse absolute and relative SVG path coordinates without rounding
+// intermediate positions. A command may omit its letter on repeated sets.
+module check.svg_path
+
+import check.decimal as decimal
+import check.ellipse as ellipse
+import check.lexer as lex
+import check.path_blob as path
+import base.host as host
+
+var at: Int
+var limit: Int
+
+func current() -> Int:
+    if at >= limit:
+        return -1
+    return host.byte_at(at)
+
+func separators() -> Int:
+    let first = at
+    while at < limit:
+        let c = current()
+        if c != 44 && c != 32 && c != 9 && c != 10 && c != 13:
+            break
+        at += 1
+    return at - first
+
+func digits() -> Int:
+    let start = at
+    while current() >= 48 && current() <= 57:
+        at += 1
+    return at - start
+
+func number() -> f64
+uses io:
+    separators()
+    let negative = current() == 45
+    if negative || current() == 43:
+        at += 1
+    let first = at
+    var n = digits()
+    if current() == 46:
+        at += 1
+        n += digits()
+    if n == 0:
+        host.fail("surface SVG path number is invalid")
+    if current() == 69 || current() == 101:
+        at += 1
+        if current() == 43 || current() == 45:
+            at += 1
+        if digits() == 0:
+            host.fail("surface SVG path exponent is invalid")
+    decimal.portable(lex.span(first, at - first, 4))
+    let bits = decimal.low() as u32 as u64 | decimal.high() as u64 << 32
+    let result = core.f64_from_bits(bits)
+    if negative:
+        return -result
+    return result
+
+pub func box(first: Int, end: Int) -> Int
+uses io:
+    at = first
+    limit = end
+    let x = number()
+    if separators() == 0:
+        return host.fail("invalid surface SVG viewBox")
+    let y = number()
+    if separators() == 0:
+        return host.fail("invalid surface SVG viewBox")
+    let width = number()
+    if separators() == 0:
+        return host.fail("invalid surface SVG viewBox")
+    let height = number()
+    separators()
+    if at != limit:
+        return host.fail("invalid surface SVG viewBox")
+    return path.view_box(x, y, width, height)
+
+func point(origin: path.Point) -> path.Point
+uses io:
+    let x = number()
+    let y = number()
+    return path.point(origin.x + x, origin.y + y)
+
+func reflection(value: path.Point, control: path.Point, smooth: Bool) -> path.Point:
+    if smooth:
+        return path.point(2.0 * value.x - control.x, 2.0 * value.y - control.y)
+    return value
+
+func flag() -> Bool
+uses io:
+    let value = number()
+    if value != 0.0 && value != 1.0:
+        host.fail("surface SVG arc flags must be zero or one")
+    return value == 1.0
+
+pub func data(first: Int, end: Int) -> Int
+uses io:
+    at = first
+    limit = end
+    let zero = path.point(0.0, 0.0)
+    var pen = zero
+    var start = zero
+    var control = zero
+    var cmd: Int = 0
+    var previous: Int = 0
+    var relative = false
+    separators()
+    while at < limit:
+        let c = current()
+        let upper = c & 223
+        if upper >= 65 && upper <= 90:
+            cmd = upper
+            relative = c != upper
+            at += 1
+        if previous == 0 && cmd != 77:
+            return host.fail("surface SVG path must start with a move")
+        path.next()
+        var origin = zero
+        if relative:
+            origin = pen
+        let op = cmd
+        if op == 77 || op == 76 || op == 72 || op == 86:
+            if op == 72:
+                pen = path.point(origin.x + number(), pen.y)
+            else if op == 86:
+                pen = path.point(pen.x, origin.y + number())
+            else:
+                pen = point(origin)
+            if op == 77:
+                path.begin(1, 2)
+                start = pen
+                cmd = 76
+            else:
+                path.begin(2, 2)
+            path.write(pen)
+        else if op == 67 || op == 83:
+            var first_control = reflection(pen, control, previous == 67 || previous == 83)
+            if op == 67:
+                first_control = point(origin)
+            control = point(origin)
+            pen = point(origin)
+            path.begin(4, 6)
+            path.write(first_control)
+            path.write(control)
+            path.write(pen)
+        else if op == 81 || op == 84:
+            if op == 81:
+                control = point(origin)
+            else:
+                control = reflection(pen, control, previous == 81 || previous == 84)
+            pen = point(origin)
+            path.begin(3, 4)
+            path.write(control)
+            path.write(pen)
+        else if op == 65:
+            let radii = point(zero)
+            let rotation = number()
+            let large = flag()
+            let sweep = flag()
+            let endpoint = point(origin)
+            ellipse.emit(pen, endpoint, radii, rotation, large, sweep)
+            pen = endpoint
+        else if op == 90:
+            path.begin(6, 0)
+            pen = start
+            cmd = 0
+        else:
+            return host.fail("unsupported surface SVG path command")
+        previous = op
+        separators()
+    if previous == 0:
+        return host.fail("surface SVG path requires geometry")
+    return at

@@ -2,11 +2,11 @@
 module codegen.abi
 
 pub import link.assembly.{ address, mem }
-import link.image as bin
+import base.output as bin
 import link.fixups as links
-import runtime.host as host
-import frontend.faults as faults
-import sema.symbols as sym
+import base.host as host
+import check.faults as faults
+import check.symbols as sym
 
 var thunks: [65536]Int
 var initializer: Int

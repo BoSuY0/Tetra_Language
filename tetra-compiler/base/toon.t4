@@ -1,0 +1,353 @@
+// Serialize the same structured data as the JSON CLI. Read its token stream
+// once; a list becomes a table only if every row has the same primitive fields.
+module base.toon
+
+import base.document as data
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import base.output as bin
+import base.stream as stream
+
+// The start of an array depends on what stands before it.
+const ROOT: Int = 0
+const KEYED: Int = 1
+const ITEM: Int = 2
+
+func digit(c: Int) -> Bool:
+    return c >= 48 && c <= 57
+
+pub func numeric(text: wire.View) -> Bool:
+    var i: Int = 0
+    while digit(wire.view_byte(text, i)):
+        i += 1
+    if i == 0:
+        return false
+    if wire.view_byte(text, i) == 46:
+        i += 1
+        if !digit(wire.view_byte(text, i)):
+            return false
+        while digit(wire.view_byte(text, i)):
+            i += 1
+    let next = wire.view_byte(text, i)
+    if next == 101 || next == 69:
+        i += 1
+        let sign = wire.view_byte(text, i)
+        if sign == 43 || sign == 45:
+            i += 1
+        if !digit(wire.view_byte(text, i)):
+            return false
+        while digit(wire.view_byte(text, i)):
+            i += 1
+    return i == text.len
+
+func fraction(s: wire.View, from: Int) -> Int:
+    var i = from
+    while digit(wire.view_byte(s, i)):
+        i += 1
+    return i
+
+// Write a JSON number in its canonical form: an exponent appears only below
+// 1e-6 and from 1e21. Return false for other text. An exponent of nine or
+// more digits is outside any numeric type and keeps its original spelling.
+pub func number(s: wire.View) -> Bool:
+    let negative = wire.view_byte(s, 0) == 45
+    var first: Int = 0
+    if negative:
+        first = 1
+    let point = fraction(s, first)
+    if point == first || wire.view_byte(s, first) == 48 && point > first + 1:
+        return false
+    var stop = point
+    if wire.view_byte(s, point) == 46:
+        stop = fraction(s, point + 1)
+        if stop == point + 1:
+            return false
+    var power: Int = 0
+    if wire.view_byte(s, stop) | 32 == 101:
+        var i = stop + 1
+        let sign = wire.view_byte(s, i)
+        if sign == 43 || sign == 45:
+            i += 1
+        let from = i
+        i = fraction(s, i)
+        if i == from || i != s.len:
+            return false
+        for k in from..<i:
+            if power < 100000000:
+                power = power * 10 + wire.view_byte(s, k) - 48
+        if sign == 45:
+            power = -power
+    else if stop != s.len:
+        return false
+    // Drop leading and trailing zeros and move the point by the exponent.
+    var head = first
+    while head < stop && (wire.view_byte(s, head) == 48 || head == point):
+        head += 1
+    if head == stop:
+        bin.byte0(48)
+        return true
+    var tail = stop
+    while wire.view_byte(s, tail - 1) == 48 || tail - 1 == point:
+        tail -= 1
+    var place = point - head + power
+    if head > point:
+        place += 1
+    if power >= 100000000 || power <= -100000000:
+        bin.append(s)
+        return true
+    let exponent = place - 1
+    let scientific = place < -5 || place > 21
+    if scientific:
+        place = 1
+    if negative:
+        bin.byte0(45)
+    if place <= 0:
+        bin.raw("0.")
+        for zero in place..<0:
+            bin.byte0(48)
+    for i in head..<tail:
+        if i != point:
+            bin.byte0(wire.view_byte(s, i))
+            place -= 1
+            if place == 0 && i + 1 < tail:
+                bin.byte0(46)
+    while place > 0:
+        bin.byte0(48)
+        place -= 1
+    if scientific:
+        bin.byte0(101)
+        if exponent > 0:
+            bin.byte0(43)
+        bin.number(exponent)
+    return true
+
+pub func quoted(text: wire.View, key: Bool, delimiter: Int) -> Bool:
+    let first = wire.view_byte(text, 0)
+    if first <= 32 || first == 45 || wire.view_byte(text, text.len - 1) <= 32:
+        return true
+    if !key && (bin.compare(text, wire.text_view("true")) == 0 ||
+       bin.compare(text, wire.text_view("false")) == 0 ||
+       bin.compare(text, wire.text_view("null")) == 0 || numeric(text)):
+        return true
+    var i: Int = 0
+    while i < text.len:
+        let c = wire.view_byte(text, i)
+        if key:
+            let letter = c == 95 || c >= 65 && c <= 90 || c >= 97 && c <= 122
+            if !letter && (i == 0 || c != 46 && !digit(c)):
+                return true
+        else if c < 32 || c == 34 || c == delimiter || c == 58 || c == 91 || c == 92 ||
+           c == 93 || c == 123 || c == 125:
+            return true
+        i += 1
+    return false
+
+pub func string(text: wire.View, key: Bool, delimiter: Int) -> Int:
+    if !quoted(text, key, delimiter):
+        return bin.append(text)
+    return quote_string(text)
+
+pub func quote_string(text: wire.View) -> Int:
+    let digits = "0123456789abcdef"
+    bin.byte0(34)
+    var i: Int = 0
+    while i < text.len:
+        let c = wire.view_byte(text, i)
+        if c == 92 || c == 34:
+            bin.pair(92, c)
+        else if c == 10:
+            bin.pair(92, 110)
+        else if c == 13:
+            bin.pair(92, 114)
+        else if c == 9:
+            bin.pair(92, 116)
+        else if c < 32:
+            bin.raw("\\u00")
+            bin.pair(digits[c >> 4] as Int, digits[c & 15] as Int)
+        else:
+            bin.byte0(c)
+        i += 1
+    return bin.byte0(34)
+
+func cell(
+    doc: borrow data.Document,
+    i: Int,
+    key: Bool,
+    scratch: inout wire.Buffer
+) -> Int
+uses io:
+    let kind = data.token(doc, i).kind
+    if kind == json.NUMBER && number(data.bytes(doc, i)):
+        return bin.pos()
+    if kind != json.STRING:
+        return data.raw(doc, i)
+    let n = data.decode(doc, i, scratch, 0)
+    if n < 0:
+        return stream.fail("invalid string in structured output")
+    return string(wire.view(scratch, 0, n), key, 44)
+
+func indent(depth: Int) -> Int:
+    var n = depth
+    while n > 0:
+        bin.pair(32, 32)
+        n -= 1
+    return bin.pos()
+
+// Find the value of a field whose name is known from the first row.
+func value(doc: borrow data.Document, first: Int, row: Int, field: Int) -> Int:
+    let i = row + field - first
+    if bin.compare(data.bytes(doc, field), data.bytes(doc, i)) == 0:
+        return i + 1
+    return data.find(doc, row, data.string(doc, field))
+
+func matches(doc: borrow data.Document, first: Int, row: Int) -> Bool:
+    let entry = data.token(doc, row)
+    if entry.kind != json.OBJECT || row + 1 == entry.next:
+        return false
+    if entry.next - row != data.token(doc, first).next - first:
+        return false
+    var i = row + 1
+    while i < entry.next:
+        if data.token(doc, i + 1).kind <= json.OBJECT ||
+           row != first && value(doc, first, row, first + i - row) < 0:
+            return false
+        i += 2
+    return true
+
+func table(
+    doc: borrow data.Document,
+    first: Int,
+    end: Int,
+    depth: Int,
+    scratch: inout wire.Buffer
+) -> Int
+uses io:
+    var row = first
+    var keys = true
+    while row < end:
+        let stop = data.token(doc, row).next
+        if keys:
+            bin.byte0(123)
+        else:
+            indent(depth)
+        var i = row + 1
+        while i < stop:
+            if i != row + 1:
+                bin.byte0(44)
+            if keys:
+                cell(doc, i, true, scratch)
+            else:
+                cell(doc, value(doc, first, row, first + i - row), false, scratch)
+            i += 2
+        if keys:
+            bin.pair(125, 58)
+            keys = false
+        else:
+            row = stop
+        bin.byte0(10)
+    return bin.pos()
+
+func object(
+    doc: borrow data.Document,
+    at: Int,
+    depth: Int,
+    item: Bool,
+    scratch: inout wire.Buffer
+) -> Int
+uses io:
+    let end = data.token(doc, at).next
+    var i = at + 1
+    while i < end:
+        if !item || i != at + 1:
+            indent(depth)
+        cell(doc, i, true, scratch)
+        let child = data.token(doc, i + 1)
+        if child.kind == json.ARRAY:
+            array(doc, i + 1, depth, KEYED, scratch)
+        else if child.kind == json.OBJECT:
+            bin.pair(58, 10)
+            object(doc, i + 1, depth + 1, false, scratch)
+        else:
+            bin.pair(58, 32)
+            cell(doc, i + 1, false, scratch)
+            bin.byte0(10)
+        i = child.next
+    return bin.pos()
+
+func array(
+    doc: borrow data.Document,
+    at: Int,
+    depth: Int,
+    place: Int,
+    scratch: inout wire.Buffer
+) -> Int
+uses io:
+    let end = data.token(doc, at).next
+    let first = at + 1
+    if first == end:
+        if place == ITEM:
+            return bin.raw("[0]:\n")
+        if place == KEYED:
+            bin.pair(58, 32)
+        return bin.raw("[]\n")
+    var i = first
+    var count: Int = 0
+    var scalar = true
+    var rows = true
+    while i < end:
+        let value = data.token(doc, i)
+        scalar = scalar && value.kind > json.OBJECT
+        rows = rows && matches(doc, first, i)
+        count += 1
+        i = value.next
+    bin.byte0(91)
+    bin.number(count)
+    bin.byte0(93)
+    if rows && place != ITEM:
+        return table(doc, first, end, depth + 1, scratch)
+    bin.byte0(58)
+    i = first
+    if scalar:
+        bin.byte0(32)
+        while i < end:
+            if i != first:
+                bin.byte0(44)
+            cell(doc, i, false, scratch)
+            i += 1
+        return bin.byte0(10)
+    bin.byte0(10)
+    while i < end:
+        indent(depth + 1)
+        let entry = data.token(doc, i)
+        if entry.kind == json.OBJECT && entry.next == i + 1:
+            bin.pair(45, 10)
+        else:
+            bin.pair(45, 32)
+            if entry.kind == json.OBJECT:
+                object(doc, i, depth + 2, true, scratch)
+            else if entry.kind == json.ARRAY:
+                array(doc, i, depth + 1, ITEM, scratch)
+            else:
+                cell(doc, i, false, scratch)
+                bin.byte0(10)
+        i = entry.next
+    return bin.pos()
+
+pub func convert() -> Int
+uses io:
+    let size = bin.pos()
+    var doc = data.allocate(size)
+    var scratch = wire.allocate(size)
+    defer:
+        data.close(doc)
+        wire.close(scratch)
+    if !wire.put_view(doc.body, 0, bin.view()) || data.parse(doc, size) != 0:
+        return stream.fail("invalid structured output")
+    bin.rewind(0)
+    let kind = data.token(doc, 0).kind
+    if kind == json.ARRAY:
+        return array(doc, 0, 0, ROOT, scratch)
+    if kind != json.OBJECT:
+        cell(doc, 0, false, scratch)
+        return bin.byte0(10)
+    return object(doc, 0, 0, false, scratch)

@@ -1,0 +1,94 @@
+// Contextual integer expressions. A suffix fixes the width before inference.
+module check.numbers
+
+import check.lexer as lex
+import check.code as ir
+import base.host as host
+import check.symbols as sym
+import check.widths as widths
+
+// A large unsuffixed magnitude has no default Int representation. It can
+// still acquire a width from a subsequent operand. No completed expression
+// or tuple element may retain this marker.
+pub const PENDING: Int = 327658
+
+pub func resolved(t: Int, ty: Int) -> Int
+uses io:
+    if ty == PENDING:
+        return lex.error(t, "integer outside i32 range")
+    return ty
+
+pub func contextual(ty: Int) -> Bool:
+    return sym.floating(ty) || sym.integer(ty) && !sym.int32_like(ty)
+
+// The destination of a cast does not constrain its operand.
+pub func grouped(start: Int) -> Bool:
+    var depth = 1
+    var i = start + 1
+    while depth > 0 && lex.kind(i) != 0:
+        if lex.eq(i, "("):
+            depth += 1
+        if lex.eq(i, ")"):
+            depth -= 1
+        i += 1
+    return !lex.eq(i, "as")
+
+func overflow(t: Int, vector: Bool, msg: borrow String) -> Int
+uses io:
+    if vector:
+        return lex.error(t, "vector lane literal out of range")
+    return lex.error(t, msg)
+
+pub func literal(t: Int, expected: Int, negative: Bool, narrow: Bool, vector: Bool) -> Int
+uses io:
+    let suffix = lex.literal_suffix(t)
+    var kind = suffix
+    if kind == 0:
+        kind = 1
+        if !lex.eq(t + 1, "as") && sym.integer(expected):
+            if contextual(expected) || narrow && (expected == 4 || expected == 7):
+                kind = expected
+    if kind == sym.I8 && !host.numeric():
+        return lex.error(t, "i8 is unavailable for this target")
+    let lane = widths.machine(kind)
+    if host.small() && (lane == 5 || lane == 8):
+        return lex.error(t, "64-bit values are not available on this embedded target")
+    if lane == 5 || lane == 6 || lane == 8:
+        let low = lex.magnitude(t, lane, negative)
+        ir.emit(ir.WIDE, low, lex.high_word())
+    else:
+        let n = lex.wide(t, 8)
+        let minimum = lane == 1 && negative && n == 0x80000000u32 as Int
+        if lex.high_word() != 0 || n < 0 && !minimum:
+            if suffix == 0 && kind == 1:
+                ir.emit(ir.WIDE, n, lex.high_word())
+                return PENDING
+            return overflow(t, vector, "integer outside i32 range")
+        if kind == 4 && n > 255 || kind == 7 && n > 65535:
+            return overflow(t, vector, "integer outside its declared range")
+        if kind == 15 && n > 32767 && (n != 32768 || !negative):
+            return overflow(t, vector, "integer outside i16 range")
+        if kind == sym.I8 && n > 127 && (n != 128 || !negative):
+            return overflow(t, vector, "integer outside i8 range")
+        ir.emit(ir.IMM, n, kind)
+    return kind
+
+// Only the operations below are independent of storage and control flow.
+// A call, name, cast or explicit width prevents contextual retyping.
+pub func untyped(start: Int, stop: Int) -> Bool
+uses io:
+    var i = start
+    while i < stop:
+        if lex.kind(i) == 2:
+            if lex.literal_suffix(i) != 0:
+                return false
+        else if lex.kind(i) == 4:
+            let suffix = lex.end(i) - 3
+            if lex.exact(i) == 0 && suffix >= lex.begin(i) && host.byte_at(suffix) == 102:
+                return false
+            if lex.exact(i) > 1:
+                return false
+        else if !lex.eq(i, "(") && !lex.eq(i, ")") && !lex.eq(i, "~") && lex.precedence(i) < 5:
+            return false
+        i += 1
+    return start != stop

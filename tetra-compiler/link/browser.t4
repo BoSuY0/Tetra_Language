@@ -2,16 +2,16 @@
 // digests are derived from the bytes being written, including for materializations.
 module link.browser
 
-import ir.allocator as plan
-import ir.scalar_trap as scalar
+import check.allocator as plan
+import check.scalar_trap as scalar
 import lib.core.wire as wire
 import link.artifact as artifact
-import link.image as bin
-import link.json as json
+import base.output as bin
+import base.json_writer as json
 import link.state_schema as schema
 import link.web_assets as assets
 import link.web_imports as web
-import runtime.digest as sha
+import base.digest as sha
 
 var checksums: [128]u8
 var sizes: [4]Int

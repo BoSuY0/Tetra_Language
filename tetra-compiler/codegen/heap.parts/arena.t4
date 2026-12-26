@@ -3,7 +3,7 @@
 // those of runtime/heap.parts/arena.t4.
 module codegen.heap
 
-import ir.code as ir
+import check.code as ir
 
 const ARENA: Int = 46
 const ACTIVE_ARENA: Int = 3800

@@ -2,10 +2,10 @@
 // s0 anchors the frame, t0-t2 are scratch, and t3 is reserved for long branches.
 module codegen.riscv
 
-import frontend.lexer as lex
+import check.lexer as lex
 import link.fixups as links
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 // The size of a register for a load or a store.
 const XLEN: Int = 3

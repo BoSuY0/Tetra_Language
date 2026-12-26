@@ -3,11 +3,11 @@
 // This pass only clones verified scalar IR for the Linux x64 emitter.
 module opt.state_paths
 
-import frontend.lexer as lex
-import ir.code as ir
+import check.lexer as lex
+import check.code as ir
 import opt.inline as inliner
-import opt.stack as stack
-import runtime.host as host
+import check.stack as stack
+import base.host as host
 
 const LIMIT: Int = 512
 const WIDTH: Int = 9

@@ -1,10 +1,10 @@
 module tools.native_elf
 
-import driver.paths as paths
+import base.paths as paths
 import lib.core.wire as wire
-import runtime.bundle as bundle
-import runtime.files as files
-import runtime.host as host
+import base.bundle as bundle
+import base.files as files
+import base.host as host
 
 pub func little(v: wire.View, at: Int, n: Int) -> u64:
     var result = 0u64

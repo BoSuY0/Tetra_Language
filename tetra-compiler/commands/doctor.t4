@@ -1,0 +1,285 @@
+module commands.doctor
+
+import base.document as data
+import base.flags as flags
+import commands.installation as installation
+import build.invoke as invoke
+import base.printer as output
+import base.paths as paths
+import build.platforms as platforms
+import commands.smoke_set as smoke
+import base.spelling as str
+import base.structured as doc
+import lib.core.wire as wire
+import base.output as bin
+import base.json_writer as json
+import link.tool as tool
+import base.bundle as bundle
+import base.commands as commands
+import base.targets as targets
+
+var checks: [64]Int
+var details: [64]Int
+var passes: [64]Bool
+var failed: Bool
+var count: Int
+
+func add(name: borrow String, ok: Bool, detail: Int) -> Int
+uses io:
+    checks[count] = str.literal(name)
+    passes[count] = ok
+    details[count] = detail
+    count += 1
+    if !ok:
+        failed = true
+    return count
+
+func number(n: Int, suffix: borrow String) -> Int
+uses io:
+    let at = bin.pos()
+    bin.number(n)
+    bin.raw(suffix)
+    return str.capture(at)
+
+func dependencies(d: borrow data.Document) -> Int
+uses io:
+    let list = doc.array(d, 0, "dependency_roots")
+    if list < 0:
+        return str.literal("none")
+    return number(data.token(d, list).next - list - 1, " root(s)")
+
+func directories(d: borrow data.Document, root: Int) -> Int
+uses io:
+    let list = doc.array(d, 0, "source_roots")
+    let mark = bin.pos()
+    var i = list + 1
+    while i < data.token(d, list).next:
+        let name = doc.text(d, i)
+        let path = paths.join(root, name)
+        if paths.kind(path) == 4:
+            if bin.pos() > mark:
+                bin.raw(", ")
+            str.emit(paths.relative(root, path))
+        i = data.token(d, i).next
+    return str.capture(mark)
+
+func project(path: Int) -> Int
+uses io:
+    // Discovery can fail on a malformed descriptor. Isolate that failure
+    // so every diagnostic still has the requested output format.
+    invoke.compiler("project")
+    tool.arg("info")
+    tool.arg("--format=json")
+    tool.option("", str.text(path))
+    if invoke.execute(0, 20) != 0:
+        return add("project capsule", false, invoke.text())
+    var d = doc.parse(invoke.text())
+    let result = project_checks(d)
+    data.close(d)
+    return result
+
+func project_checks(d: borrow data.Document) -> Int
+uses io:
+    let root = doc.required(d, 0, "root")
+    let lock = doc.field(d, 0, "lock_path")
+    add("version", true, str.literal(output.version()))
+    add("project root", true, root)
+    add("project capsule", true, doc.required(d, 0, "capsule_path"))
+    add("project entry", true, doc.required(d, 0, "entry_path"))
+    let roots = directories(d, root)
+    if roots == 0:
+        add("project source roots", false, str.literal("no existing source roots"))
+    else:
+        add("project source roots", true, roots)
+    add("project dependencies", true, dependencies(d))
+    if lock == 0:
+        let note = str.join(0, "not present; run tetra project sync ", root)
+        return add("project lock", true, note)
+    invoke.compiler("project")
+    tool.arg("sync")
+    tool.arg("--check")
+    tool.option("", str.text(root))
+    if invoke.execute(0, 60) != 0:
+        return add("project lock", false, invoke.text())
+    return add("project lock", true, lock)
+
+func names(first: Int, end: Int) -> Int
+uses io:
+    let pos = bin.pos()
+    var i = first
+    while i < end:
+        if i != first:
+            bin.raw(", ")
+        bin.raw(targets.name(platforms.ordinal(i)))
+        i += 1
+    return str.capture(pos)
+
+func tooling() -> Int
+uses io:
+    let at = bin.pos()
+    var i: Int = 0
+    while i < commands.COUNT:
+        let key = str.literal(commands.name(i))
+        if key == 0:
+            bin.rewind(at)
+            return add("tooling commands", false, str.literal("empty command name"))
+        var j: Int = 0
+        while j < i:
+            if key == str.literal(commands.name(j)):
+                bin.rewind(at)
+                return add("tooling commands", false, str.literal("invalid command registry"))
+            j += 1
+        if i != 0:
+            bin.raw(", ")
+        str.emit(key)
+        i += 1
+    return add("tooling commands", i > 0, str.capture(at))
+
+func metadata() -> Int
+uses io:
+    add("version", true, str.literal(output.version()))
+    add("supported targets", true, names(0, platforms.SUPPORTED))
+    add("build-only targets", true, names(platforms.SUPPORTED, platforms.RELEASED))
+    add("planned targets", true, 0)
+    var mask: Int = 0
+    var i: Int = 0
+    while i < targets.COUNT:
+        let target = platforms.ordinal(i)
+        if mask & (1 << (target - 1)) != 0 ||
+           targets.parse(wire.text_view(targets.name(target))) != target ||
+           targets.abi(target).len == 0 || targets.cpu(target).len == 0 ||
+           targets.system(target).len == 0 || targets.format(target).len == 0 ||
+           platforms.build_only(target) != (i >= platforms.SUPPORTED):
+            return add("target metadata", false, str.literal(targets.name(target)))
+        mask = mask | (1 << (target - 1))
+        i += 1
+    let total = number(platforms.RELEASED, " targets, ")
+    let build = number(platforms.RELEASED - platforms.SUPPORTED, " build-only")
+    add("target metadata", mask == (1 << targets.COUNT) - 1, str.join(total, "", build))
+    return tooling()
+
+func check_path(root: Int, name: borrow String) -> Int
+uses io:
+    let path = paths.child(root, name)
+    if paths.kind(path) == 8:
+        add(name, true, str.literal("found"))
+    else:
+        add(name, false, str.literal("missing"))
+    return path
+
+func manifest(path: Int) -> Int
+uses io:
+    let raw = str.text(paths.read(path))
+    var d = data.allocate(raw.len)
+    if !wire.put_view(d.body, 0, raw) || data.parse(d, raw.len) != 0:
+        data.close(d)
+        return add("docs manifest version", false, str.literal("invalid manifest"))
+    let version = str.intern(data.string(d, data.field(d, 0, "compiler_version")))
+    add("docs manifest version", str.is(version, output.version()), version)
+    let formats = installation.manifest(d)
+    data.close(d)
+    if formats == 0:
+        return add("docs manifest surface", false, str.literal("format, target or ABI mismatch"))
+    let ids = number(formats, " formats, ")
+    let extent = number(platforms.RELEASED, " targets, 23 runtime symbols")
+    return add("docs manifest surface", true, str.join(ids, "", extent))
+
+func source_files(root: Int) -> Int
+uses io:
+    let n = smoke.load(1)
+    var i: Int = 0
+    while i < n:
+        if paths.kind(paths.join(root, smoke.path(i))) != 8:
+            return add("smoke sources", false, smoke.path(i))
+        i += 1
+    return add("smoke sources", true, number(n, " sources"))
+
+func repository(root: Int) -> Int
+uses io:
+    metadata()
+    if root == 0 || paths.kind(paths.child(root, "scripts/dev/bootstrap.sh")) != 8:
+        if bundle.verify():
+            return add("standard library", true, str.literal("verified compiler bundle"))
+        return add("standard library", false, str.literal("missing or corrupt compiler bundle"))
+    add("repo root", true, root)
+    check_path(root, "lib/core/base/math.tetra")
+    check_path(root, "tetra-compiler/runtime/toolchain.index")
+    check_path(root, "tetra-compiler/runtime/heap.t4")
+    check_path(root, "tetra-compiler/runtime/actors.t4")
+    let faults = check_path(root, "runtime/selfhost/fault_linux_x64.tetra")
+    let tokens = check_path(root, "runtime/selfhost/privacy_token_linux_x64.tetra")
+    check_path(root, "examples/cli/flow/flow_hello.tetra")
+    let path = check_path(root, "docs/generated/manifest.json")
+    installation.register()
+    if paths.kind(path) == 8:
+        manifest(path)
+    source_files(root)
+    if !installation.exported(faults, 23, 24) || !installation.exported(tokens, 24, 26):
+        return add("runtime exports", false, str.literal("missing runtime export"))
+    return add("runtime exports", true, str.literal("2 files, 3 exported symbols"))
+
+func status(ok: Bool) -> String:
+    if ok:
+        return "pass"
+    return "fail"
+
+func finish(format: Int) -> Int
+uses io:
+    bin.rewind(0)
+    json.reset()
+    if format == output.TEXT:
+        bin.raw("Tetra doctor: ")
+        bin.raw(status(!failed))
+        bin.byte0(10)
+    else:
+        json.object()
+        json.field("status", status(!failed))
+        json.key("checks")
+        json.array()
+    var i: Int = 0
+    while i < count:
+        if format == output.TEXT:
+            bin.raw("  ")
+            str.emit(checks[i])
+            bin.raw(": ")
+            bin.raw(status(passes[i]))
+            if details[i] != 0:
+                bin.raw(" (")
+                str.emit(details[i])
+                bin.byte0(41)
+            bin.byte0(10)
+        else:
+            json.item()
+            json.object()
+            doc.property("name", checks[i])
+            json.field("status", status(passes[i]))
+            doc.property("detail", details[i])
+            json.close()
+        i += 1
+    if format != output.TEXT:
+        json.close()
+        json.close()
+    output.send(format)
+    if failed:
+        return 1
+    return 0
+
+pub func run(at: Int) -> Int
+uses io:
+    if flags.parse(at, "format:") != 0:
+        return 2
+    var format: Int = 0
+    if flags.has("format"):
+        format = output.value(flags.position("format"))
+    if flags.size() > 1 || format < 0:
+        return output.invalid("expected --format text|json|toon and at most one project")
+    var file = str.literal(".")
+    if flags.size() != 0:
+        file = paths.clean(str.text(flags.at(0)))
+    if paths.discover(file, "Capsule.t4") != 0:
+        project(file)
+    else if flags.size() != 0:
+        add("project capsule", false, str.literal("not found"))
+    else:
+        repository(paths.tool_root())
+    return finish(format)

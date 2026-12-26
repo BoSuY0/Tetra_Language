@@ -1,0 +1,125 @@
+// The compiler embeds the project templates and an index of them. Each template is verified against
+// its row before a directory is created. A new template is a new file: reseed.sh writes the index.
+module commands.templates
+
+import base.paths as paths
+import base.spelling as str
+import lib.core.wire as wire
+import base.output as bin
+import base.json_writer as json
+import base.files as files
+import base.host as host
+import base.pins as pins
+
+var names: [64]Int
+var bodies: [64]Int
+var count: Int
+var params: [24]Int
+var used: Int
+var name: Int
+var slug: Int
+var target: Int
+
+func next(index: wire.View, at: inout Int) -> wire.View
+uses io:
+    let from = at
+    while at < index.len && wire.view_byte(index, at) != 10:
+        at += 1
+    at += 1
+    return paths.slice(index, from, at - 1)
+
+func load() -> Int
+uses io:
+    let first = host.verified(pins.TEMPLATES)
+    let index = host.view(first, host.length() - 1 - first)
+    let prefix = "assets/templates/"
+    let suffix = ".tmpl"
+    count = 0
+    var at = 0
+    while at < index.len:
+        let path = next(index, at)
+        let start = host.checked(path, next(index, at))
+        if count >= names.len:
+            return host.fail("too many project templates")
+        names[count] = str.intern(paths.slice(path, prefix.len, path.len - suffix.len))
+        bodies[count] = str.intern(host.view(start, host.length() - 1 - start))
+        count += 1
+    return count
+
+pub func start(title: Int, lower: Int, triple: Int) -> Int
+uses io:
+    name = title
+    slug = lower
+    target = triple
+    load()
+    return bin.rewind(0)
+
+pub func body(id: Int) -> Int
+uses io:
+    var i: Int = 0
+    while i < count:
+        if names[i] == id:
+            return bodies[i]
+        i += 1
+    return host.fail("missing internal template")
+
+pub func surface(name0: borrow String) -> Int
+uses io:
+    return body(str.join(str.literal("surface"), "/", str.literal(name0)))
+
+pub func push(id: Int) -> Int
+uses io:
+    if used >= 24:
+        return host.fail("template argument limit")
+    params[used] = id
+    used += 1
+    return used
+
+pub func literal(value: borrow String) -> Int
+uses io:
+    return push(str.literal(value))
+
+func replace(token: wire.View) -> Int
+uses io:
+    if files.equal(token, "name"):
+        return str.emit(name)
+    if files.equal(token, "slug"):
+        return str.emit(slug)
+    if files.equal(token, "target"):
+        return str.emit(target)
+    return host.fail("unknown template field")
+
+pub func render(id: Int) -> Int
+uses io:
+    let text = str.text(body(id))
+    let at = bin.pos()
+    var i: Int = 0
+    var n: Int = 0
+    while i < text.len:
+        let c = wire.view_byte(text, i)
+        i += 1
+        if c == 123 && wire.view_byte(text, i) == 123:
+            i += 1
+            let start0 = i
+            while i < text.len && wire.view_byte(text, i) != 125:
+                i += 1
+            if wire.view_byte(text, i + 1) != 125:
+                return host.fail("unclosed template field")
+            replace(paths.slice(text, start0, i))
+            i += 2
+        else if c == 37 && used != 0:
+            let tag = wire.view_byte(text, i)
+            if n >= used || tag != 115 && tag != 113 && tag != 100:
+                return host.fail("invalid template arguments")
+            if tag == 113:
+                json.quoted(str.text(params[n]))
+            else:
+                str.emit(params[n])
+            n += 1
+            i += 1
+        else:
+            bin.byte0(c)
+    if n != used:
+        return host.fail("unused template arguments")
+    used = 0
+    return str.capture(at)

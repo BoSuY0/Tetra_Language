@@ -4,10 +4,10 @@ module main
 
 import lib.core.wire as wire
 import link.fixups as fixups
-import link.image as bin
-import runtime.digest as digest
-import runtime.files as files
-import runtime.host as host
+import base.output as bin
+import base.digest as digest
+import base.files as files
+import base.host as host
 
 const CONTROL: String = "53431b07e10bb65fb574541bb76e61ac5d5150a032c0c29af83b8f078570f755"
 

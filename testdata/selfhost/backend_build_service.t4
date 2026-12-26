@@ -7,9 +7,9 @@ import backend_fixture as fx
 import backend_process as service
 import backend_sample as sample
 import backend_tool as t
-import driver.paths as paths
-import driver.spelling as str
-import runtime.clock as clock
+import base.paths as paths
+import base.spelling as str
+import base.clock as clock
 
 const ORDER: String = "{\"name\":\"book\",\"copies\":4,\"note\":\"\"}"
 // 25 and 39 bytes. The edited guard refuses more than 30 or at least 50.

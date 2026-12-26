@@ -2,9 +2,9 @@
 // backend must guard descriptor bounds and overlapping ranges before using lanes.
 module opt.vector
 
-import frontend.lexer as lex
-import ir.code as ir
-import opt.stack as stack
+import check.lexer as lex
+import check.code as ir
+import check.stack as stack
 
 pub const SUM: Int = 1
 pub const ADD: Int = 2

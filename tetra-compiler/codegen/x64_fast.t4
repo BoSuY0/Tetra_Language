@@ -4,15 +4,15 @@ module codegen.x64_fast
 
 import codegen.x86_test as compare
 import codegen.abi as abi
-import frontend.lexer as lex
-import ir.code as ir
-import link.image as bin
+import check.lexer as lex
+import check.code as ir
+import base.output as bin
 import link.fixups as links
 import opt.linear as linear
 import opt.scalar_leaf as leaf
-import opt.stack as stack
-import runtime.host as host
-import sema.symbols as sym
+import check.stack as stack
+import base.host as host
+import check.symbols as sym
 
 // The position after a `push rax` that the next instruction can do without.
 var pushed: Int

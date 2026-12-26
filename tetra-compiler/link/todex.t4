@@ -5,10 +5,10 @@ module link.todex
 import lib.core.crypto.ed25519 as ed
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.digest as sha
-import runtime.files as files
-import runtime.host as host
+import base.output as bin
+import base.digest as sha
+import base.files as files
+import base.host as host
 
 const IDENTITY: String = "todex-signing.seed"
 

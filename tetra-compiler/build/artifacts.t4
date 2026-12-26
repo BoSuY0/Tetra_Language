@@ -1,0 +1,197 @@
+// Build dependencies in isolated compiler processes. Keep every result in
+// memory until all compiles, object contracts and the new lock have passed.
+module build.artifacts
+
+import build.capsule as cap
+import build.context as context
+import build.inventory as modules
+import build.locks as locks
+import base.paths as paths
+import build.pipeline as pipeline
+import build.projects as graph
+import base.spelling as str
+import lib.sys.linux as linux
+import lib.core.wire as wire
+import base.output as bin
+import base.host as host
+import base.process as process
+import base.targets as targets
+
+var products: [8192]Int
+var platforms: [8192]Int
+var contents: [8192]Int
+var previous: [8192]Int
+var locations: [8192]Int
+var count: Int
+var children: [4]Int
+var files: [4]Int
+
+pub func select_targets(doc: Int, target: Int, all: Bool) -> Int
+uses io:
+    var mask: Int = 0
+    if all:
+        let first = cap.first(doc, cap.TARGET)
+        if first == 0:
+            return host.fail("--all-targets requires a declared target")
+        var i = first
+        while i != 0:
+            let platform = targets.parse(str.text(cap.key(i)))
+            mask = mask | (1 << platform)
+            i = cap.next(i)
+    else:
+        var choice = target
+        if choice == 0:
+            choice = graph.default_target(doc)
+        if !graph.target_allowed(doc, choice):
+            return host.fail("target not declared by project")
+        mask = 1 << choice
+    return mask & ~((1 << 2) | (1 << 12))
+
+func add(doc: Int, i: Int, target: Int, path: Int) -> Int
+uses io:
+    if count >= 8192:
+        return host.fail("too many project artifacts")
+    let file = paths.join(cap.root(doc), path)
+    var old: Int = -1
+    if paths.kind(file) != 0:
+        if modules.declaration(doc, path) == 0:
+            return host.fail("refusing to overwrite an undeclared project artifact")
+        old = paths.read(file)
+    previous[count] = old
+    products[count] = i
+    platforms[count] = target
+    locations[count] = path
+    count += 1
+    return count
+
+func plan(doc: Int, mask: Int) -> Int
+uses io:
+    var i: Int = 0
+    while i < modules.size():
+        add(doc, i, 0, modules.path(i, 0))
+        var j: Int = 1
+        while j <= targets.COUNT:
+            if mask & (1 << j) != 0:
+                if !graph.target_allowed(modules.doc(i), j):
+                    return host.fail("target not declared by dependency")
+                add(doc, i, j, modules.path(i, j))
+            j += 1
+        i += 1
+    add(doc, 0, -1, modules.seed_path(doc))
+    return count
+
+func worker(i: Int, fd: Int) -> Int
+uses io:
+    bin.rewind(0)
+    let index = products[i]
+    let doc = modules.doc(index)
+    graph.subtree(doc)
+    context.mount(doc, modules.source(index))
+    host.artifact_job(fd, platforms[i])
+    let status = pipeline.compile(-1)
+    linux.syscall1(231u64, status as u64)
+    return host.fail("artifact worker could not exit")
+
+func batch(first: Int, limit: Int) -> Int
+uses io:
+    var n: Int = 0
+    while first + n < count - 1 && n < limit:
+        files[n] = process.memory()
+        children[n] = process.fork()
+        if children[n] == 0:
+            return worker(first + n, files[n])
+        n += 1
+    var bad = false
+    var j: Int = 0
+    while j < n:
+        if process.wait(children[j], true) != 0:
+            bad = true
+        j += 1
+    if bad:
+        return host.fail("dependency artifact compilation failed")
+    j = 0
+    while j < n:
+        let fd = process.seal(files[j])
+        if linux.lseek(fd as i64, 0i64, 0) != 0i64:
+            return host.fail("cannot rewind generated artifact")
+        let length = host.read_document(fd)
+        if length < 1:
+            return host.fail("empty generated artifact")
+        contents[first + j] = str.intern(host.view(0, length))
+        j += 1
+    return first + n
+
+func declarations(doc: Int) -> Int
+uses io:
+    let bytes = str.text(cap.source(doc))
+    bin.rewind(0)
+    var i: Int = 0
+    while i < count:
+        let path = locations[i]
+        if modules.declaration(doc, path) == 0:
+            if bin.pos() == 0:
+                var n = bytes.len
+                while n > 0 && wire.view_byte(bytes, n - 1) == 10:
+                    n -= 1
+                bin.append(paths.slice(bytes, 0, n))
+                bin.raw("\n\n    artifacts:\n")
+            bin.raw("        ")
+            if platforms[i] < 0:
+                bin.raw("seed ")
+            else if platforms[i] == 0:
+                bin.raw("interface ")
+            else:
+                bin.raw("object ")
+                bin.raw(targets.name(platforms[i]))
+                bin.byte0(32)
+            str.emit(path)
+            bin.byte0(10)
+        i += 1
+    if bin.pos() == 0:
+        return doc
+    let updated = cap.parse(cap.file(doc), str.capture(0))
+    return graph.require(updated)
+
+func install(doc: Int, mask: Int) -> Bool
+uses io:
+    let updated = declarations(doc)
+    var i: Int = 0
+    while i < count:
+        let row = modules.declaration(updated, locations[i])
+        if row == 0:
+            host.fail("missing artifact declaration")
+        cap.set(row, 10, contents[i])
+        i += 1
+    host.reset_document()
+    let lock = locks.resolved()
+    if !modules.current(updated, true, mask):
+        host.fail("generated object and interface contracts differ")
+    let existing = locks.current(updated, lock)
+    i = 0
+    while i < count:
+        let path = paths.join(cap.root(doc), locations[i])
+        paths.install(path, previous[i], str.text(contents[i]))
+        i += 1
+    if updated != doc:
+        paths.install(cap.file(doc), cap.source(doc), str.text(cap.source(updated)))
+    paths.install(graph.lock_path(doc), existing, str.text(lock))
+    return true
+
+pub func sync(doc: Int, target: Int, all: Bool, jobs: Int, check: Bool) -> Bool
+uses io:
+    count = 0
+    let mask = select_targets(doc, target, all)
+    if mask == 0 || graph.size() == 1:
+        return locks.sync(doc, check)
+    modules.collect(doc)
+    if check:
+        if !locks.sync(doc, true) || !modules.current(doc, true, mask):
+            return false
+        let seed = paths.read(paths.join(cap.root(doc), modules.seed_path(doc)))
+        return seed == locks.seed_file(doc)
+    plan(doc, mask)
+    var i: Int = 0
+    while i < count - 1:
+        i = batch(i, process.compiler_limit(jobs))
+    contents[count - 1] = locks.seed_file(doc)
+    return install(doc, mask)

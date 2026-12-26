@@ -1,0 +1,29 @@
+module base.termination
+
+import lib.sys.linux as linux
+import base.host as host
+
+var mask: [4]Int
+var old: [2]Int
+
+pub func intercept() -> Int
+uses io:
+    // SIGINT and SIGTERM. Leave the signals pending until process exit.
+    mask[0] = 16386
+    unsafe:
+        let input = mask.ptr as *const i32
+        let output = old.ptr as *mut i32
+        if linux.syscall4(14u64, 0u64, input as u64, output as u64, 8u64) != 0i64:
+            return host.fail("cannot set signal mask")
+        let fd = linux.syscall4(289u64, -1i64 as u64, input as u64, 8u64, 526336u64)
+        if fd < 0i64:
+            return host.fail("cannot intercept termination")
+        return fd as Int
+
+pub func restore() -> Int
+uses io:
+    unsafe:
+        let input = old.ptr as *const i32
+        if linux.syscall4(14u64, 2u64, input as u64, 0u64, 8u64) != 0i64:
+            return host.fail("cannot restore the signal mask")
+    return 0

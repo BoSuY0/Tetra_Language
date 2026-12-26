@@ -1,0 +1,646 @@
+// The statement `arena(limit)`. Memory born inside of the block ends with it, so a value
+// that holds memory may leave only if it is made outside of the region. This part keeps
+// one node for every call, copy and constructor in a block. A node knows the tokens it
+// covers, the owners it was given and the hole in front of its instruction. The hole of
+// a value that leaves becomes a pause. Any other value that holds memory and is not
+// known here counts as memory of the region.
+module check.regions
+
+import base.column as column
+
+const NODES: Int = 65536
+const GIVEN: Int = 131072
+const DEEPEST: Int = 32
+// The source of a value: zero is a constant or an outer place, -n a binding of the arena
+// with depth n, a positive number a node.
+const CAPTIVE: Int = -1000
+
+var arena_depth: Int
+var arena_floors: [33]Int
+var arena_owner: Int
+var arena_used: Bool
+var statement_at: Int
+var statement_token: Int
+var owed: Int
+var callee_source: Int
+
+var nodes: Int
+var node_first: ptr
+var node_last: ptr
+var node_given: ptr
+var node_token: ptr
+// One: no result of this node may leave. Two: it runs outside of the region. Four: the
+// call has no name in the source, and the node only knows its statement.
+var node_marks: ptr
+var given: Int
+var given_source: ptr
+var given_token: ptr
+var given_next: ptr
+
+var nest: Int
+var nest_given: [1024]Int
+var nest_level: [1024]Int
+var nest_token: [1024]Int
+
+pub func in_arena() -> Bool:
+    return arena_depth > 0 && arena_owner == sym.current()
+
+// Does this target have regions? The rules of the block hold everywhere.
+pub func separate() -> Bool:
+    return host.standalone_linux() && !host.legacy()
+
+pub func enter_arena(t: Int) -> Int
+uses io:
+    if arena_depth == DEEPEST:
+        return lex.error(t, "too many nested arenas")
+    if sym.asynchronous(sym.current()):
+        return lex.lifetime(t, "an arena cannot be used in async code")
+    if !arena_used:
+        node_first = column.reserve(NODES)
+        node_last = column.reserve(NODES)
+        node_given = column.reserve(NODES)
+        node_token = column.reserve(NODES)
+        node_marks = column.reserve(NODES)
+        given_source = column.reserve(GIVEN)
+        given_token = column.reserve(GIVEN)
+        given_next = column.reserve(GIVEN)
+    arena_owner = sym.current()
+    arena_used = true
+    arena_depth += 1
+    arena_floors[arena_depth] = sym.depth()
+    ir.sites(true)
+    return arena_depth
+
+// The word is a keyword only in `arena(limit):`. A function of this name stays legal.
+pub func opens(t: Int) -> Bool:
+    return lex.eq(t, "(") && lex.eq(brackets(t, t + 65536), ":")
+
+// The limit is on the operand stack. A target without regions drops it.
+pub func open_arena() -> Int
+uses io:
+    if !separate():
+        return ir.emit(ir.POP, 0, 0)
+    // The close of an inner region tells how many regions are still open.
+    var around = 0
+    if in_arena():
+        around = arena_depth
+    let handle = sym.reserve(8)
+    ir.emit(ir.BARRIER, ir.ARENA_OPEN, 0)
+    ir.emit(ir.SAVE, handle, 0)
+    let release = ir.pc()
+    ir.emit(ir.LOCAL, handle, 0)
+    ir.emit(ir.BARRIER, ir.ARENA_CLOSE, around)
+    ir.emit(ir.POP, 0, 0)
+    return cleanup.capture(release)
+
+// The bytes that are left of the budget, or what a request may still take.
+pub func budget_left() -> Int
+uses io:
+    if !separate():
+        return ir.emit(ir.IMM, 2147483647, 1)
+    ir.emit(ir.IMM, 0, 1)
+    return ir.emit(ir.BARRIER, ir.ARENA_LEFT, 0)
+
+// The library asks this function before it takes memory for a growing collection. Its
+// body is the answer without an arena. lib.core.string does not ask: signed portable
+// bundles name the digest of that module, so its source stays as it is.
+pub func budget_check(id: Int) -> Bool
+uses io:
+    if !lex.eq(sym.token(id), "arena_fits") || !separate() || !lex.known("arena") ||
+       !sym.unit_is(sym.owner(id), "lib.core.collections.storage"):
+        return false
+    ir.emit(ir.BARRIER, ir.ARENA_FITS, 0)
+    return true
+
+pub func leave_arena() -> Int:
+    arena_depth -= 1
+    if arena_depth == 0:
+        ir.sites(false)
+    return arena_depth
+
+// Zero for every binding from before the first block, and for a global.
+func arena_level(id: Int) -> Int:
+    var level = arena_depth
+    while level > 0 && id - 65536 <= arena_floors[level]:
+        level -= 1
+    return level
+
+// Raw pointers are the duty of unsafe code, as with every other local owner.
+pub func holds_memory(ty: Int, deep: Int) -> Bool:
+    if ty == 3 || ty == 25 || sym.slice(ty) || sym.callable(ty):
+        return true
+    if !sym.record(ty):
+        return false
+    if deep > 32:
+        return true
+    for i in 0..<sym.size(ty - 32):
+        if holds_memory(sym.argtype(ty - 32, i), deep + 1):
+            return true
+        if sym.fixed(ty):
+            break
+    return false
+
+func new_node(first: Int, cells: Int) -> Int
+uses io:
+    nodes += 1
+    if nodes == NODES:
+        return lex.error(first, "too many calls inside arenas")
+    column.write(node_first, nodes, first)
+    column.write(node_last, nodes, lex.at())
+    column.write(node_token, nodes, first)
+    column.write(node_given, nodes, cells)
+    column.write(node_marks, nodes, 0)
+    return nodes
+
+// A copy, a join and a new buffer hold nothing of their operands.
+pub func fresh(first: Int) -> Int
+uses io:
+    if !in_arena():
+        return 0
+    var hole = ir.site()
+    if hole == 0 && ir.pc() > 5 && ir.op(ir.pc() - 4) == ir.SLICE_COPY &&
+       ir.op(ir.pc() - 1) == ir.POP && ir.aux(ir.pc() - 1) == ir.HANDOFF:
+        hole = ir.pc() - 5
+    if hole != 0 && ir.arg(hole) == ir.ARENA_SITE && ir.aux(hole) == 0:
+        return ir.detail(hole, new_node(first, 0))
+    return 0
+
+// A literal around one expression is the result of its display call, behind a local.
+pub func formatted(t: Int, first: Int) -> Int
+uses io:
+    if !in_arena() || ir.op(ir.pc() - 1) == ir.CALL:
+        return 0
+    let node = new_node(t, 0)
+    for i in first..<(ir.pc() - 1):
+        if ir.op(i) == 0 && ir.arg(i) == ir.ARENA_SITE && ir.aux(i) == 0:
+            ir.detail(i, node)
+    return node
+
+// The expression that starts here ends with the last node.
+pub func covers(first: Int) -> Int
+uses io:
+    if !in_arena():
+        return 0
+    fresh(first)
+    if nodes != 0 && column.read(node_last, nodes) == lex.at() &&
+       column.read(node_first, nodes) > first:
+        column.write(node_first, nodes, first)
+    return project(first)
+
+// A field of a new value leaves with the value. A copy of the field also runs outside.
+func project(first: Int) -> Int
+uses io:
+    // A call begins at its own name, behind the module or the receiver.
+    var name = first
+    while lex.kind(name) == 1 && lex.eq(name + 1, ".") && lex.kind(name + 2) == 1:
+        name += 2
+    var n = nodes
+    while n > 0 && column.read(node_first, n) > name:
+        n -= 1
+    if n == 0 || column.read(node_first, n) < first:
+        return nodes
+    var p = column.read(node_last, n)
+    if p >= lex.at():
+        return nodes
+    while p < lex.at():
+        if !lex.eq(p, ".") || lex.kind(p + 1) != 1:
+            return nodes
+        p += 2
+    var made = false
+    for i in statement_at..<(ir.pc() - 1):
+        if ir.op(i) == 0 && ir.arg(i) == ir.ARENA_SITE:
+            if ir.aux(i) == n:
+                made = true
+            else if made && ir.aux(i) == 0 && ir.op(i + 1) != ir.CALL &&
+               ir.op(i + 1) != ir.DYNAMIC:
+                ir.detail(i, n)
+    column.write(node_first, n, first)
+    column.write(node_last, n, p)
+    return n
+
+func brackets(first: Int, stop: Int) -> Int:
+    var deep = 0
+    var p = first
+    while p < stop && lex.kind(p) != 0:
+        if lex.eq(p, "(") || lex.eq(p, "[") || lex.eq(p, "{"):
+            deep += 1
+        else if lex.eq(p, ")") || lex.eq(p, "]") || lex.eq(p, "}"):
+            deep -= 1
+        p += 1
+        if deep == 0:
+            return p
+    return stop
+
+func place_level(first: Int, stop: Int) -> Int
+uses io:
+    var p = first + 1
+    while p < stop:
+        if lex.eq(p, "["):
+            p = brackets(p, stop)
+        else if lex.eq(p, ".") && p + 1 < stop && lex.kind(p + 1) == 1:
+            p += 2
+        else:
+            return CAPTIVE
+    let id = sym.local_id(first)
+    if id == 0:
+        return 0
+    return -arena_level(id)
+
+// The newest node that covers exactly these tokens, or zero.
+func known(first: Int, stop: Int) -> Int
+uses io:
+    var n = nodes
+    while n > 0 && column.read(node_first, n) >= first:
+        if column.read(node_first, n) == first && column.read(node_last, n) == stop:
+            return n
+        n -= 1
+    return 0
+
+pub func source(first0: Int, stop0: Int, ty: Int) -> Int
+uses io:
+    if !holds_memory(ty, 0):
+        return 0
+    var first = first0
+    var stop = stop0
+    var n = known(first, stop)
+    while n == 0 && lex.eq(first, "(") && brackets(first, stop) == stop:
+        first += 1
+        stop -= 1
+        n = known(first, stop)
+    if n != 0:
+        return n
+    if stop == first + 1 && (lex.kind(first) == 3 || lex.eq(first, "none")):
+        return 0
+    if lex.kind(first) == 1 && !lex.eq(first, "match") && !lex.eq(first, "try") &&
+       !lex.eq(first, "fn") && !lex.eq(first, "catch"):
+        return place_level(first, stop)
+    return CAPTIVE
+
+// Can this value stay in a place of the level?
+func leaves_to(from: Int, level: Int) -> Bool
+uses io:
+    if from <= 0:
+        return from != CAPTIVE && -from <= level
+    if column.read(node_marks, from) & 1 != 0:
+        return false
+    var i = column.read(node_given, from)
+    while i != 0:
+        if !leaves_to(column.read(given_source, i), level):
+            return false
+        i = column.read(given_next, i)
+    return true
+
+func make_outside(from: Int) -> Int
+uses io:
+    if from <= 0:
+        return 0
+    column.write(node_marks, from, column.read(node_marks, from) | 2)
+    return make_given(from)
+
+func make_given(from: Int) -> Int
+uses io:
+    var i = column.read(node_given, from)
+    while i != 0:
+        make_outside(column.read(given_source, i))
+        i = column.read(given_next, i)
+    return from
+
+func captive(t: Int) -> Int
+uses io:
+    return lex.lifetime(t, "region value cannot escape; use .copy()")
+
+func leave_to(first: Int, ty: Int, level: Int) -> Int
+uses io:
+    let from = source(first, lex.at(), ty)
+    if !leaves_to(from, level):
+        return captive(first)
+    make_outside(from)
+    if from > 0 || !holds_memory(ty, 0):
+        return ty
+    // Reading an outer place can also copy it.
+    for i in statement_at..<(ir.pc() - 1):
+        if ir.op(i) == 0 && ir.arg(i) == ir.ARENA_SITE && ir.aux(i) == 0 &&
+           ir.op(i + 1) != ir.CALL && ir.op(i + 1) != ir.DYNAMIC:
+            ir.detail(i, new_node(first, 0))
+            make_outside(nodes)
+    return ty
+
+// The value goes to the caller.
+pub func leave_function(first: Int, ty: Int) -> Int
+uses io:
+    if !in_arena():
+        return ty
+    return leave_to(first, ty, 0)
+
+pub func assigned(id: Int, first: Int, ty: Int) -> Int
+uses io:
+    remember_keeper(id, ty)
+    if !in_arena() || arena_level(id) == arena_depth:
+        return ty
+    return leave_to(first, ty, arena_level(id))
+
+// The box of a record that goes into an outer collection.
+pub func boxed(id: Int, first: Int) -> Int
+uses io:
+    if !in_arena() || arena_level(id) == arena_depth:
+        return 0
+    for i in first..<(ir.pc() - 1):
+        if ir.op(i) == 0 && ir.arg(i) == ir.ARENA_SITE && ir.aux(i) == 0 &&
+           ir.op(i + 1) == ir.NEW && ir.aux(i + 1) == ir.CELL_BOX:
+            ir.detail(i, new_node(lex.at(), 0))
+            make_outside(nodes)
+    return first
+
+// Storing an owner in a global makes a function a keeper.
+pub func remember_keeper(id: Int, ty: Int) -> Int
+uses io:
+    if id <= 65536 && sym.kind(id) == 2 && holds_memory(ty, 0) && lex.known("arena"):
+        ir.emit(0, ir.ARENA_KEEPS, 0)
+    return id
+
+// A call that the compiler adds, for example to receive a message.
+func name_calls() -> Int
+uses io:
+    if !in_arena():
+        return 0
+    for i in statement_at..<(ir.pc() - 1):
+        if ir.op(i) == 0 && ir.arg(i) == ir.ARENA_SITE && ir.aux(i) == 0 &&
+           ir.op(i + 1) == ir.CALL:
+            ir.detail(i, new_node(statement_token, 0))
+            column.write(node_marks, nodes, 4)
+    return nodes
+
+pub func start_statement() -> Int
+uses io:
+    name_calls()
+    statement_at = ir.pc()
+    statement_token = lex.at()
+    return statement_at
+
+pub func finish_statement() -> Int
+uses io:
+    if owed != 0:
+        return lex.lifetime(owed, "an arena cannot give memory to this outer value")
+    return name_calls()
+
+// An operation changes this place. Only a call knows how to run outside.
+pub func change(id: Int, t: Int, ty: Int, by_call: Bool) -> Int
+uses io:
+    remember_keeper(id, ty)
+    if by_call || !in_arena() || arena_level(id) == arena_depth:
+        return id
+    if sym.slice(ty) && !holds_memory(sym.item(ty), 0):
+        return id
+    owed = t
+    return id
+
+pub func calls(first: Int, ty: Int) -> Int
+uses io:
+    callee_source = 0
+    if in_arena():
+        callee_source = source(first, lex.at(), ty)
+    return callee_source
+
+pub func begin_call(t: Int) -> Int
+uses io:
+    nest += 1
+    if nest == 1024:
+        return lex.error(t, "too many nested calls")
+    nest_given[nest] = 0
+    nest_level[nest] = -1
+    if callee_source != 0:
+        give(callee_source, t)
+    callee_source = 0
+    return nest
+
+func give(from: Int, t: Int) -> Int
+uses io:
+    given += 1
+    if given == GIVEN:
+        return lex.error(t, "too many arguments inside arenas")
+    column.write(given_source, given, from)
+    column.write(given_token, given, t)
+    column.write(given_next, given, nest_given[nest])
+    nest_given[nest] = given
+    return given
+
+pub func argument(first: Int, stop: Int, ty: Int, mode: Int) -> Int
+uses io:
+    if !in_arena() || mode == 1 && !sym.callable(ty) || !holds_memory(ty, 0):
+        return 0
+    if mode != 2:
+        // The code of a function without an environment is no memory.
+        if sym.callable(ty) && ir.op(ir.pc() - 1) == ir.FUNCTION:
+            return 0
+        let from = source(first, stop, ty)
+        if from != 0:
+            give(from, first)
+        return from
+    let id = sym.local_id(first)
+    var level = 0
+    if id != 0:
+        level = arena_level(id)
+    if level < arena_depth && (nest_level[nest] < 0 || level < nest_level[nest]):
+        nest_level[nest] = level
+        nest_token[nest] = first
+    return give(-level, first)
+
+func check_given(from: Int, level: Int) -> Int
+uses io:
+    var i = column.read(node_given, from)
+    while i != 0:
+        if !leaves_to(column.read(given_source, i), level):
+            return captive(column.read(given_token, i))
+        i = column.read(given_next, i)
+    return from
+
+// Called directly behind the instruction. A constructor has none.
+pub func finish_call(t: Int, id: Int, built: Bool) -> Int
+uses io:
+    let cells = nest_given[nest]
+    let level = nest_level[nest]
+    nest -= 1
+    if !in_arena():
+        return 0
+    let node = new_node(t, cells)
+    let hole = ir.site()
+    if built:
+        return node
+    if hole != 0:
+        ir.detail(hole, node)
+    if sym.borrowed_result(id):
+        column.write(node_marks, node, 1)
+    if level >= 0:
+        check_given(node, level)
+        make_outside(node)
+    return node
+
+// An error of this type leaves the function without a look at the block.
+pub func thrown(first: Int, ty: Int) -> Int
+uses io:
+    if !in_arena() || !holds_memory(sym.argtype(ty - 32, 2), 0):
+        return ty
+    return leave_to(first, ty, 0)
+
+// A new thread or another task gets the arguments of the last call for good.
+pub func handed() -> Int
+uses io:
+    if !in_arena():
+        return 0
+    check_given(nodes, 0)
+    return make_given(nodes)
+
+pub func suspends(t: Int) -> Int
+uses io:
+    if in_arena():
+        return lex.lifetime(t, "an arena cannot cover a suspension")
+    return t
+
+// One arm of a match as a value.
+pub func arm(first: Int, ty: Int, cells: Int) -> Int
+uses io:
+    if !in_arena():
+        return 0
+    let from = source(first, lex.at(), ty)
+    if from == 0:
+        return cells
+    let i = give(from, first)
+    nest_given[nest] = column.read(given_next, i)
+    column.write(given_next, i, cells)
+    return i
+
+pub func joined(first: Int, cells: Int) -> Int
+uses io:
+    if !in_arena():
+        return 0
+    return new_node(first, cells)
+
+func takes_owner(id: Int) -> Bool:
+    for i in 0..<sym.size(id):
+        if sym.mode(id, i) != 1 && holds_memory(sym.argtype(id, i), 0):
+            return true
+    return false
+
+const KEEPS: Int = 1
+const SUSPENDS: Int = 2
+const ADDRESSED: Int = 4
+const CALLS_VALUE: Int = 8
+
+func keeps_by_itself(i: Int) -> Int:
+    let tag = ir.op(i)
+    if tag == 0 && ir.arg(i) == ir.ARENA_KEEPS || tag == ir.THREAD || tag == ir.FOREIGN ||
+       tag == ir.IMPORT || tag == ir.C_INDIRECT || tag == ir.CHANNEL_SEND ||
+       tag == ir.CHANNEL_OPEN:
+        return KEEPS
+    if tag == ir.SWITCH || tag == ir.AWAIT_TURN:
+        return SUSPENDS | KEEPS
+    if tag == ir.DYNAMIC && takes_owner(ir.arg(i)):
+        return CALLS_VALUE
+    return 0
+
+// Find the functions that keep memory, over all bodies. Then decide the calls inside of
+// arenas and turn the holes of values that leave into pauses.
+pub func verify_arenas() -> Int
+uses io:
+    if !arena_used:
+        return 0
+    var facts = column.reserve(sym.count() + 1)
+    var edges = column.reserve(ir.pc() * 2 + 2)
+    var n = 0
+    var caller = 0
+    for i in 0..<ir.pc():
+        let tag = ir.op(i)
+        if tag == ir.ENTER:
+            caller = ir.aux(i)
+        else if tag == ir.CALL:
+            column.write(edges, n, caller)
+            column.write(edges, n + 1, ir.arg(i))
+            n += 2
+        else if tag == ir.FUNCTION || tag == ir.C_ENTRY:
+            let target = ir.arg(i)
+            column.write(facts, target, column.read(facts, target) | ADDRESSED)
+        let own = keeps_by_itself(i)
+        if own != 0:
+            column.write(facts, caller, column.read(facts, caller) | own)
+    var changed = true
+    var by_value = false
+    while changed:
+        changed = false
+        for id in 1..<(sym.count() + 1):
+            let fact = column.read(facts, id)
+            if !by_value && fact & (ADDRESSED | KEEPS) == ADDRESSED | KEEPS && takes_owner(id):
+                by_value = true
+                changed = true
+            if by_value && fact & (CALLS_VALUE | KEEPS) == CALLS_VALUE:
+                column.write(facts, id, fact | KEEPS)
+                changed = true
+        var e = 0
+        while e < n:
+            let from = column.read(edges, e)
+            let to = column.read(facts, column.read(edges, e + 1))
+            let before = column.read(facts, from)
+            var after = before | to & SUSPENDS
+            if to & KEEPS != 0 && before & KEEPS == 0 && takes_owner(column.read(edges, e + 1)):
+                after |= KEEPS
+            if after != before:
+                column.write(facts, from, after)
+                changed = true
+            e += 2
+    var closed = 0
+    for i in 0..<(ir.pc() - 1):
+        let tag = ir.op(i)
+        // The cleanup behind the end of the outermost block belongs to the outside.
+        if tag == ir.BARRIER && ir.arg(i) == ir.ARENA_CLOSE && ir.aux(i) == 0:
+            closed = 1
+        else if tag == ir.RET || tag == ir.JUMP || tag == ir.ENTER ||
+           tag == ir.BARRIER && ir.arg(i) == ir.ARENA_OPEN:
+            closed = 0
+        if tag == 0 && ir.arg(i) == ir.ARENA_SITE && closed == 0:
+            var fact = 0
+            var owner = false
+            if ir.op(i + 1) == ir.CALL:
+                fact = column.read(facts, ir.arg(i + 1))
+                owner = takes_owner(ir.arg(i + 1))
+            else if ir.op(i + 1) == ir.DYNAMIC && by_value:
+                fact = KEEPS
+                owner = takes_owner(ir.arg(i + 1))
+            decide(ir.aux(i), fact, owner, ir.op(i + 1) == ir.CALL, ir.arg(i + 1))
+    for id in 1..<(sym.count() + 1):
+        if column.read(facts, id) & KEEPS != 0 && sym.kind(id) == 3:
+            ir.keep(id)
+    edges = column.release(edges)
+    facts = column.release(facts)
+    for i in 0..<(ir.pc() - 1):
+        if ir.op(i) == 0 && ir.arg(i) == ir.ARENA_SITE:
+            if column.read(node_marks, ir.aux(i)) & 2 != 0 && separate():
+                ir.rewrite(i, ir.BARRIER, ir.ARENA_PAUSE, 0)
+            else if separate():
+                // The hidden owners must know which values end with the region.
+                ir.rewrite(i, 0, ir.ARENA_INSIDE, 0)
+            else:
+                ir.rewrite(i, 0, 0, 0)
+    return 1
+
+func decide(node: Int, fact: Int, owner: Bool, direct: Bool, id: Int) -> Int
+uses io:
+    if fact & SUSPENDS != 0:
+        return suspended(node, id)
+    if fact & KEEPS == 0 || !owner:
+        return 0
+    if node == 0 || column.read(node_marks, node) & 4 != 0:
+        // Only the cleanup of a local value calls without a node.
+        return lex.lifetime(sym.token(id), "a destructor keeps memory of an arena")
+    var i = column.read(node_given, node)
+    while i != 0:
+        if !leaves_to(column.read(given_source, i), 0):
+            return lex.lifetime(column.read(given_token, i),
+                "region value cannot be given to a function that keeps it; use .copy()")
+        i = column.read(given_next, i)
+    return make_given(node)
+
+func suspended(node: Int, id: Int) -> Int
+uses io:
+    var t = column.read(node_token, node)
+    if node == 0:
+        t = sym.token(id)
+    return lex.lifetime(t, "an arena cannot cover a suspension")

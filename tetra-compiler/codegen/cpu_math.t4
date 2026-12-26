@@ -3,10 +3,10 @@
 module codegen.cpu_math
 
 import codegen.cpu_source as out
-import ir.device as d
-import ir.render as graph
-import link.image as bin
-import runtime.host as host
+import check.device as d
+import check.render as graph
+import base.output as bin
+import base.host as host
 
 func function(op: Int) -> String:
     if op == d.ABS:

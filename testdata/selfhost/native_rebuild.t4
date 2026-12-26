@@ -3,15 +3,15 @@
 module native_rebuild
 
 import backend_tool as t
-import driver.content as content
-import driver.paths as paths
-import driver.spelling as s
+import base.content as content
+import base.paths as paths
+import base.spelling as s
 import lib.core.process as proc
 import lib.core.process.capture as capture
 import lib.core.wire as wire
-import link.image as bin
-import runtime.children as children
-import runtime.files as files
+import base.output as bin
+import base.children as children
+import base.files as files
 
 const CAPACITY: Int = 33554432
 

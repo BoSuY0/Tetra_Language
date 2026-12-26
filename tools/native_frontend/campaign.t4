@@ -9,7 +9,7 @@ import lib.core.net.poll as clock
 import lib.core.net.socket as net
 import lib.core.wire as w
 import lib.sys.linux as linux
-import runtime.host as host
+import base.host as host
 import security_kit as kit
 
 // Zero from run means the module kept its contract for this input.

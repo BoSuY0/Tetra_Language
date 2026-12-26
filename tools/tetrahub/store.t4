@@ -1,26 +1,26 @@
 // The local distribution store: publish, download and copy packages with their metadata.
 module tools.tetrahub.store
 
-import driver.archive as archive
-import driver.capsule as cap
-import driver.document as data
-import driver.environment as env
-import driver.fields as fields
-import driver.flags as flags
-import driver.origins as origins
-import driver.output as output
-import driver.paths as paths
-import driver.spelling as str
-import driver.structured as doc
-import driver.temporary as stage
-import driver.transport as http
+import build.archive as archive
+import build.capsule as cap
+import base.document as data
+import build.environment as env
+import build.fields as fields
+import base.flags as flags
+import build.origins as origins
+import base.printer as output
+import base.paths as paths
+import base.spelling as str
+import base.structured as doc
+import build.temporary as stage
+import build.transport as http
 import lib.core.json.codec as codec
 import lib.core.wire as wire
-import link.image as bin
-import runtime.deflate as deflate
-import runtime.entries as entries
-import runtime.files as files
-import runtime.host as host
+import base.output as bin
+import base.deflate as deflate
+import base.entries as entries
+import base.files as files
+import base.host as host
 import tools.tetrahub.metadata as entry
 import tools.tetrahub.publisher as publisher
 

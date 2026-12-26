@@ -2,19 +2,19 @@
 // operand values survive joins in typed locals, without an interpreter or host compiler.
 module codegen.wasm
 
-import frontend.lexer as lex
+import check.lexer as lex
 import codegen.wasi as wasi
 import codegen.wasm_numbers as numbers
-import ir.code as ir
-import ir.scalar_trap as scalar
+import check.code as ir
+import check.scalar_trap as scalar
 import link.fixups as labels
-import link.image as bin
+import base.output as bin
 import link.wasm as out
-import opt.layout as layout
+import check.layout as layout
 import opt.lifetime as lifetime
-import opt.stack as stack
-import runtime.host as host
-import sema.symbols as sym
+import check.stack as stack
+import base.host as host
+import check.symbols as sym
 
 var frame: Int
 var slots: Int

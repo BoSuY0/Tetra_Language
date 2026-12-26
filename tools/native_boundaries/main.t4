@@ -1,17 +1,17 @@
 // Source dependency checks of the compiler and the core library.
 module main
 
-import driver.paths as paths
-import driver.spelling as str
-import frontend.lexer as lex
+import base.paths as paths
+import base.spelling as str
+import check.lexer as lex
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.digest as digest
-import runtime.entries as entries
-import runtime.files as files
-import runtime.host as host
-import runtime.stream as stream
+import base.output as bin
+import base.digest as digest
+import base.entries as entries
+import base.files as files
+import base.host as host
+import base.stream as stream
 
 var core: Bool
 var inventory: Bool

@@ -1,0 +1,423 @@
+module check.flow_syntax
+
+const BAD_ENCODING: Int = 1
+const OPEN_COMMENT: Int = 2
+const TAB: Int = 3
+const BAD_TOKEN: Int = 4
+const DECLARATION: Int = 5
+const RESTRICTED: Int = 6
+const PLANNED: Int = 7
+const ENUM_ORDER: Int = 8
+const MISSING: Int = 9
+const TRAIT: Int = 10
+const MACRO: Int = 11
+const INTERFACE: Int = 12
+const OPEN_STRING: Int = 14
+const DELIMITER: Int = 15
+const NESTING: Int = 16
+const STRUCT_ORDER: Int = 17
+const GLOBAL_ORDER: Int = 18
+const EQUALITY: Int = 19
+const RELATION: Int = 20
+const EXPECT_ASSIGN: Int = 21
+const OPEN_CHAR: Int = 22
+const NAMED_CLOSURE: Int = 23
+const GLOBAL_TYPE: Int = 25
+const EMPTY_CAPSULE: Int = 26
+const DUPLICATE_KEY: Int = 27
+const LATE_HEADER: Int = 28
+const LATE_IMPORT: Int = 29
+const DUPLICATE_MODULE: Int = 30
+const EMPTY_PATTERN: Int = 31
+const PAYLOAD_PATH: Int = 32
+const RANGE_CHAIN: Int = 33
+const EMPTY_MATCH: Int = 34
+const EMPTY_PROTOCOL: Int = 35
+
+func reason(code: Int) -> wire.View:
+    if code == EMPTY_PROTOCOL:
+        return wire.text_view("protocol requires at least one requirement")
+    if code == BAD_ENCODING:
+        return wire.text_view("invalid UTF-8 encoding")
+    if code == OPEN_COMMENT:
+        return wire.text_view("unterminated block comment")
+    if code == TAB:
+        return wire.text_view("tabs are not supported in Flow indentation")
+    if code == BAD_TOKEN:
+        return wire.text_view("invalid token")
+    if code == RESTRICTED:
+        return wire.text_view("module/import/global/capsule declarations require ParseFile")
+    if code == PLANNED:
+        return wire.text_view(
+            "planned feature 'class declarations' is not implemented in the Tetra v1.0 profile")
+    if code == ENUM_ORDER:
+        return wire.text_view("enum must appear before globals/functions")
+    if code == MISSING:
+        return wire.text_view("expected indented block after ':'")
+    if code == TRAIT:
+        return wire.text_view(
+            "planned feature 'trait declarations' is not implemented in the Tetra v1.0 profile")
+    if code == MACRO:
+        return wire.text_view(
+            "planned feature 'macro declarations' is not implemented in the Tetra v1.0 profile")
+    if code == INTERFACE:
+        return wire.text_view(
+            "planned feature 'interface declarations' is not implemented in the Tetra v1.0 profile")
+    if code == OPEN_STRING:
+        return wire.text_view("unterminated string literal")
+    if code == OPEN_CHAR:
+        return wire.text_view("unterminated character literal")
+    if code == NAMED_CLOSURE:
+        return wire.text_view(
+        "closure literals cannot have names; use top-level closure declarations for named callables"
+        )
+    if code == DELIMITER:
+        return wire.text_view("expected delimiter")
+    if code == NESTING:
+        return wire.text_view("syntax nesting limit")
+    if code == STRUCT_ORDER:
+        return wire.text_view("struct must appear before globals/functions")
+    if code == GLOBAL_ORDER:
+        return wire.text_view("global must appear before functions")
+    if code == RANGE_CHAIN:
+        return wire.text_view("range operators cannot be chained")
+    if code == EMPTY_MATCH:
+        return wire.text_view("match requires at least one case")
+    if code == EQUALITY:
+        return wire.text_view("chaining equality operators is not supported")
+    if code == RELATION:
+        return wire.text_view("chaining relational operators is not supported")
+    if code == EXPECT_ASSIGN:
+        return wire.text_view("expected =, got }")
+    if code == GLOBAL_TYPE:
+        return wire.text_view("global var requires an explicit type annotation")
+    if code == EMPTY_CAPSULE:
+        return wire.text_view("capsule requires at least one metadata entry")
+    if code == DUPLICATE_KEY:
+        return wire.text_view("duplicate capsule metadata key")
+    if code == LATE_HEADER:
+        return wire.text_view("module must appear before declarations")
+    if code == LATE_IMPORT:
+        return wire.text_view("import must appear before declarations")
+    if code == DUPLICATE_MODULE:
+        return wire.text_view("duplicate module declaration")
+    if code == EMPTY_PATTERN:
+        return wire.text_view("enum payload pattern requires at least one binding")
+    if code == PAYLOAD_PATH:
+        return wire.text_view("payload match patterns require qualified enum case syntax")
+    return wire.text_view("expected declaration")
+
+func is(text: borrow String) -> Bool:
+    return lex.eq(lex.at(), text)
+
+// One diagnostic per nonempty group. Retain the token description before
+// the next group replaces the tape. A negative code is the stored byte count.
+const MESSAGE_SIZE: Int = 128
+
+func message(i: Int) -> wire.View:
+    if codes[i] < 0:
+        return wire.view(messages, i * MESSAGE_SIZE, -codes[i])
+    return reason(codes[i])
+
+func token_name() -> wire.View:
+    let t = lex.at()
+    let kind = lex.kind(t)
+    if kind == 0:
+        return wire.text_view("EOF")
+    if kind == 1 && !reserved():
+        return wire.text_view("identifier")
+    if kind == 2:
+        return wire.text_view("number")
+    if kind == quoted.INTERPOLATION:
+        return wire.text_view("interpolated string")
+    if kind == 3:
+        return wire.text_view("string")
+    if kind == 4:
+        return wire.text_view("floating-point number")
+    if kind == 5:
+        return wire.text_view("character")
+    if is("func"):
+        return wire.text_view("fun")
+    if is("@") || is("free"):
+        return wire.text_view("?")
+    return host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+
+func unexpected(want: borrow String) -> Bool:
+    if failed:
+        return false
+    let got = token_name()
+    let n = 15 + want.len + got.len
+    let at = errors * MESSAGE_SIZE
+    if n > MESSAGE_SIZE || !wire.put_text(messages, at, "expected ") ||
+       !wire.put_text(messages, at + 9, want) ||
+       !wire.put_text(messages, at + 9 + want.len, ", got ") ||
+       !wire.put_view(messages, at + 15 + want.len, got):
+        return reject(DELIMITER)
+    return reject(-n)
+
+func unexpected_declaration() -> Bool:
+    if lex.kind(lex.at()) == 1 && !reserved():
+        return unexpected(
+            "module/import/capsule/enum/struct/state/view/extension/var/val/const/fn/closure")
+    return unexpected("module/import/capsule/enum/struct/state/view/extension/var/val/fn/closure")
+
+func need(text: borrow String) -> Bool:
+    return lex.accept(text) || unexpected(text)
+
+func reserved() -> Bool:
+    return is("let") || is("var") || is("val") || is("fn") || is("fun") || is("func") ||
+        is("const") || is("module") || is("import") || is("pub") || is("as") || is("uses") ||
+        is("struct") || is("if") || is("else") || is("while") || is("for") || is("in") ||
+        is("enum") || is("case") || is("match") || is("true") || is("false") || is("none") ||
+        is("throws") || is("try") || is("throw") || is("catch") || is("async") || is("await") ||
+        is("break") || is("continue") || is("return") || is("print") || is("free") ||
+        is("unsafe") || is("test") || is("expect")
+
+func word() -> Bool:
+    if lex.kind(lex.at()) != 1 || reserved():
+        return unexpected("identifier")
+    lex.take()
+    return true
+
+func qualified() -> Bool:
+    if !word():
+        return false
+    while lex.accept("."):
+        if !word():
+            return false
+    return true
+
+// A qualified name excludes comments and whitespace around separators.
+func qualified_name(id: Int, first: Int) -> Bool:
+    let start = from_token(first)
+    var pos = start
+    for t in first..<lex.at():
+        let n = lex.end(t) - lex.begin(t)
+        if !wire.put_view(names, pos, host.view(lex.begin(t), n)):
+            return reject(BAD_TOKEN)
+        pos += n
+    lengths[id] = pos - start
+    return true
+
+func remaining(line: Int) -> Bool:
+    return lex.kind(lex.at()) != 0 && row(lex.at()) == line
+
+func module_line(kind: Int) -> Bool:
+    if total > 0 && kinds[total - 1] > IMPORT:
+        if kind == IMPORT:
+            return reject(LATE_IMPORT)
+        return reject(LATE_HEADER)
+    if kind == MODULE:
+        for k in 0..<total:
+            if kinds[k] == MODULE:
+                return reject(DUPLICATE_MODULE)
+    let t = lex.take()
+    let i = begin(kind, lex.at(), -1)
+    while true:
+        if !lex.accept("test") && !lex.accept("async") && !word():
+            return false
+        if !lex.accept("."):
+            break
+    if !qualified_name(i, t + 1):
+        return false
+    if kind == IMPORT:
+        var alias = lex.at() - 1
+        if lex.accept("as"):
+            alias = lex.at()
+            if !word():
+                return false
+        aliases[i] = from_token(alias)
+        widths[i] = lex.end(alias) - lex.begin(alias)
+    restricted = true
+    return finish(i)
+
+func variants(i: Int) -> Bool:
+    if !need("{"):
+        return false
+    while lex.kind(lex.at()) != 0 && !is("}"):
+        if !need("case"):
+            return false
+        let item = begin(VARIANT, lex.at(), -1)
+        if !word():
+            return false
+        if lex.accept("("):
+            while true:
+                if !type_ref(0):
+                    return false
+                counts[item] += 1
+                if !lex.accept(","):
+                    break
+            if !need(")"):
+                return false
+        finish(item)
+        counts[i] += 1
+    return need("}") && finish(i)
+
+func fields() -> Bool:
+    if !need("{"):
+        return false
+    while lex.kind(lex.at()) != 0 && !is("}"):
+        if !word() || !need(":") || !type_ref(0):
+            return false
+        lex.accept(",")
+    return need("}")
+
+func parameter_type(depth: Int, callable: Bool) -> Bool:
+    if is("borrow") || is("consume") || is("inout"):
+        let marker = lex.take()
+        if is(")") || is(","):
+            let name = host.view(lex.begin(marker), lex.end(marker) - lex.begin(marker))
+            var text = wire.text_view("' must be followed by a parameter type")
+            if callable:
+                text = wire.text_view("' must be followed by a function type parameter")
+            return report(named_message("ownership marker '", name, text),
+                row(marker), column(marker))
+    return type_ref(depth)
+
+func type_ref(depth: Int) -> Bool:
+    if depth >= 64:
+        return reject(NESTING)
+    if lex.accept("*"):
+        if !lex.accept("const") && !lex.accept("mut"):
+            return unexpected("const or mut")
+        return type_ref(depth + 1)
+    if lex.accept("fn"):
+        if !need("("):
+            return false
+        if !is(")"):
+            while true:
+                if !parameter_type(depth + 1, true):
+                    return false
+                if !lex.accept(","):
+                    break
+        return need(")") && need("->") && type_ref(depth + 1)
+    if lex.accept("("):
+        if !type_ref(depth + 1):
+            return false
+        while lex.accept(",") && !is(")"):
+            if !type_ref(depth + 1):
+                return false
+        if !need(")"):
+            return false
+    else if lex.accept("["):
+        if lex.kind(lex.at()) == 2:
+            lex.take()
+        return need("]") && type_ref(depth + 1)
+    else:
+        if !qualified():
+            return false
+        if lex.accept("<"):
+            while true:
+                if !type_ref(depth + 1):
+                    return false
+                if !lex.accept(","):
+                    break
+            if !need(">"):
+                return false
+    while lex.accept("?"):
+        continue
+    return true
+
+func signature(implicit: Bool) -> Bool:
+    if !need("("):
+        return false
+    if !lex.accept(")"):
+        while true:
+            if !word() || !need(":") || !parameter_type(0, false):
+                return false
+            if !lex.accept(","):
+                break
+        if !need(")"):
+            return false
+    unit_return = implicit
+    if lex.accept("->") || lex.accept(":"):
+        unit_return = is("void") || is("Unit")
+        if !type_ref(0):
+            return false
+    else if !implicit || !is("{") && !is("uses") && !is("throws"):
+        return unexpected("-> or :")
+    if lex.accept("throws") && !type_ref(0):
+        return false
+    while true:
+        if lex.accept("uses"):
+            if !qualified():
+                return false
+            while lex.accept(","):
+                if !qualified():
+                    return false
+        else if lex.accept("budget"):
+            if !need("(") || lex.kind(lex.at()) != 2:
+                return reject(DELIMITER)
+            lex.take()
+            if !need(")"):
+                return false
+        else if !lex.accept("noalloc"):
+            return true
+    return false
+
+func declaration() -> Bool:
+    if lex.accept(";"):
+        return true
+    while lex.accept("@"):
+        if !word():
+            return false
+        if lex.accept("("):
+            if !expression(1, 0, lex.at()) || !need(")"):
+                return false
+    lex.accept("pub")
+    if planned():
+        return false
+    if is("module"):
+        return module_line(MODULE)
+    if is("import"):
+        return module_line(IMPORT)
+    if is("protocol") || is("extension"):
+        return methods()
+    if lex.accept("impl"):
+        let impl_id = begin(IMPLEMENTATION, lex.at(), -1)
+        return type_ref(0) && need(":") && qualified() && finish(impl_id)
+    if is("struct"):
+        if functions || globals:
+            return reject(STRUCT_ORDER)
+        lex.take()
+        let record = begin(STRUCT, lex.at(), -1)
+        return word() && fields() && finish(record)
+    if is("enum"):
+        if functions || globals:
+            return reject(ENUM_ORDER)
+        lex.take()
+        let en = begin(ENUM, lex.at(), -1)
+        return word() && variants(en)
+    if is("capsule"):
+        restricted = true
+        return capsule_decl()
+    if is("var") || is("val") || is("const"):
+        if functions:
+            return reject(GLOBAL_ORDER)
+        restricted = true
+        globals = true
+        return global_decl()
+    functions = true
+    if lex.accept("test"):
+        let test_id = begin(TEST, lex.at(), -1)
+        if lex.kind(lex.at()) != 3:
+            return unexpected("string")
+        lex.take()
+        starts[test_id] += 1
+        lengths[test_id] -= 2
+        return block(test_id, 0) && finish(test_id)
+    let implicit = is("func")
+    if !lex.accept("func") && !lex.accept("fn") && !lex.accept("fun"):
+        return unexpected_declaration()
+    let id = begin(FUNCTION, lex.at(), -1)
+    if !word() || !signature(implicit):
+        return false
+    if lex.accept("="):
+        let body = begin(RETURN, lex.at(), 0)
+        if !expression(1, 0, lex.at()):
+            return false
+        finish(body)
+        lex.accept(";")
+        counts[id] = 1
+        return finish(id)
+    return block(id, 0) && finish(id)

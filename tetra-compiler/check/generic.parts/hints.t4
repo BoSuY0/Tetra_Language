@@ -1,0 +1,78 @@
+// Editor hints from the checked types of the current module.
+module check.generic
+
+import lib.core.wire as wire
+import base.analysis as analysis
+
+func hint_word(value: borrow String) -> Bool:
+    analysis.note(wire.text_view(value))
+    return value.len > 0
+
+func hint_name(t: Int) -> Bool:
+    let first = lex.begin(t)
+    analysis.note(host.view(first, lex.end(t) - first))
+    return t > 0
+
+// A type without a source spelling gets no hint.
+func hint_spell(ty: Int, t: Int) -> Bool
+uses io:
+    if ty == 1:
+        return hint_word("Int")
+    if ty == 2:
+        return hint_word("Bool")
+    if ty == 3:
+        return hint_word("String")
+    if sym.slice(ty):
+        hint_word("[]")
+        return hint_spell(sym.item(ty), t)
+    if !sym.record(ty):
+        return ty != 0 && hint_word(sig.scalar(ty, t))
+    let id = ty - 32
+    if sym.kind(id) == 15:
+        return hint_spell(sym.argtype(id, 1), t) && hint_word("?")
+    if sym.owner(id) == 0 || lex.kind(sym.token(id)) != 1:
+        return false
+    hint_name(sym.token(id))
+    let source = template_id(id)
+    var count = 0
+    if source != 0:
+        count = sym.arity(source)
+    for i in 0..<count:
+        if i == 0:
+            hint_word("<")
+        else:
+            hint_word(", ")
+        if !hint_spell(argument(id, i), t):
+            return false
+    return count == 0 || hint_word(">")
+
+pub func hint_binding(t: Int, ty: Int) -> Int
+uses io:
+    let at = lex.end(t)
+    if !analysis.hinting(at):
+        return t
+    let mark = analysis.note_mark()
+    hint_word(": ")
+    if !hint_spell(ty, t):
+        return analysis.note_drop(mark)
+    return analysis.hint(at, 1, mark)
+
+// The name of the parameter adds nothing to an argument with the same name.
+pub func hint_argument(next: Int, parameter: Int) -> Int:
+    let at = lex.begin(next)
+    if parameter < 3 || !analysis.hinting(at) || lex.kind(next) != 1 && lex.eq(next, ")"):
+        return next
+    if lex.kind(next) == 1 && lex.name(next) == lex.name(parameter):
+        return next
+    let mark = analysis.note_mark()
+    hint_name(parameter)
+    hint_word(":")
+    return analysis.hint(at, 2, mark)
+
+// The placeholder stops the check, so the child has nothing more to report.
+pub func hint_members(ty: Int) -> Int
+uses io:
+    if sym.record(ty):
+        sym.suggest_fields(ty - 32)
+    methods.suggest(prepare(ty))
+    return analysis.finish("")

@@ -1,8 +1,8 @@
 module backend_operators
 
-import frontend.lexer as lex
+import check.lexer as lex
 import lib.core.string.utf8 as utf8
-import runtime.host as host
+import base.host as host
 
 func rank(t: Int) -> Int:
     if lex.eq(t, "||"):

@@ -1,0 +1,2065 @@
+module check.flow
+
+import check.lexer as lex
+import check.attributes as attrs
+import check.interfaces as interfaces
+import base.spelling as str
+import lib.core.wire as wire
+import base.analysis as analysis
+import base.diagnostic as diagnostic
+import check.signature as sig
+import base.digest as sha
+import base.files as files
+import base.input_log as inputs
+import base.session as session
+import base.resident as resident
+import base.output as bin
+import link.fixups as fixups
+import check.manifest as manifest
+import check.catalog as catalog
+import check.closures as closures
+import check.actor as actors
+import check.faults as faults
+import check.futures as futures
+import check.constants as constants
+import check.numbers as numbers
+import check.patterns as patterns
+import check.defaults as defaults
+import check.expression as expr
+import check.code as ir
+import check.allocator as allocator
+import check.provenance as provenance
+import check.outcome as outcome
+import check.raw_owners as owners
+import check.ir_physical as physical
+import check.slots as slots
+import check.suite as suite
+import check.ui as ui
+import base.host as host
+import base.reports as reports
+import check.cleanup as cleanup
+import check.destruction as destruction
+import check.members as members
+import check.dynamic as dynamic
+import check.generic as gen
+import check.symbols as sym
+import check.sensitive as sensitive
+import check.threads as threads
+import check.variants as variants
+import check.raw as raw
+import check.regions as regions
+import check.resources as leases
+import check.roots as roots
+import check.views as views
+import check.constraints as constraints
+import check.environments as environments
+import check.loans as loans
+import check.writeback as writeback
+import check.places as places
+import check.widths as widths
+
+var repeat_at: Int
+var exits: Int
+var level: Int
+var loop_mark: Int
+var deferring: Int
+var partial_match: Int
+var outer_loans: Int
+
+func recover(indent: Int) -> Int
+uses io:
+    let t = lex.need("catch")
+    let outer = views.loans_of()
+    let ty = expr.checked_call()
+    let lent = expr.lent_result()
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.TAG, 0, 0)
+    let success = ir.emit(ir.TRUE, 0, 0)
+    let pending = cleanup.mark()
+    let locals = sym.depth()
+    var error_type = outcome.project(slot, ty, 2)
+    // An error with storage of its own has no other owner than the handler.
+    var owner = 0
+    let parted = gen.destroys(error_type)
+    if members.keeps_error(error_type) || parted:
+        owner = sym.slot(t, error_type, false, 0)
+        if parted:
+            ir.emit(ir.SAVE, sym.value(owner), 0)
+            ir.emit(ir.LOCAL, sym.value(owner), 0)
+            destruction.keep(owner)
+        else:
+            members.keep(owner, error_type)
+    else:
+        ir.rewind(ir.pc() - 2)
+        members.discarded_error(slot, ty)
+        error_type = outcome.project(slot, ty, 2)
+    let result = outcome.result(ty)
+    let handles = leases.value()
+    outer_loans = outer
+    let caught = cases(indent, result, t, error_type, 0, owner)
+    sym.compatible(t, result, caught)
+    cleanup.emit(pending)
+    cleanup.leave(pending)
+    sym.scope(locals)
+    let done = ir.emit(ir.JUMP, 0, 0)
+    ir.patch(success, ir.pc())
+    let payload = outcome.project(slot, ty, 1)
+    if lent && members.counting():
+        // The handler gives a value away, so the loan needs a share of its own here.
+        let caught_leases = leases.value()
+        leases.set(handles)
+        members.own_branch(payload, 0)
+        leases.set(caught_leases)
+    else:
+        members.payload_taken(ty, payload)
+    ir.patch(done, ir.pc())
+    members.join()
+    leases.set(leases.combine(handles, t))
+    return result
+
+func value(indent: Int, expected: Int) -> Int
+uses io:
+    expr.callback_type(expected)
+    if lex.eq(lex.at(), "catch"):
+        return recover(indent)
+    if lex.accept("match"):
+        return match_body(indent, expected)
+    return expr.operand_block(1, indent, recover)
+
+func local(mutable: Bool, indent: Int) -> Int
+uses io:
+    let t = lex.ident()
+    var ty: Int = 0
+    let annotated = lex.accept(":")
+    if annotated:
+        ty = catalog.checked_type()
+        if mutable && sym.refined(ty):
+            return lex.error(t, "use let for a refined binding; var does not prove where")
+    lex.need("=")
+    let start = lex.at()
+    if lex.eq(t - 1, "const") && (!annotated || ty != 0) && constants.foldable(ty):
+        let n = constants.read(sym.owner(sym.current()), ty)
+        if !annotated:
+            gen.hint_binding(t, constants.result())
+        sym.local_declaration(t, constants.result(), level > 1)
+        return constraints.binding(sym.local_constant(t, constants.result(), n), start)
+    let origin = sensitive.local(start, mutable)
+    expr.callback_type(ty)
+    closures.local(t, start, ty, mutable)
+    slots.begin(start)
+    let depth = sym.depth()
+    let actual = members.name_array(value(indent, ty))
+    if !annotated || ty == 19 && raw.view(actual):
+        ty = sym.plain(actual)
+    if ty == 19 && sym.callable(actual) && lex.eq(start, "fn"):
+        ty = actual
+    if !annotated:
+        gen.hint_binding(t, ty)
+    if !expr.implicit_integer(start, ty, actual):
+        expr.convert(t, ty, actual)
+    constraints.check_alias(ty, t, start, lex.at())
+    let callback = sym.callback_target(actual, start)
+    if sym.callable(ty) && start + 1 == lex.at() && sym.local_name(start):
+        if views.environment(sym.lookup(sym.owner(sym.current()), start)):
+            return lex.ownership(start, "managed callback requires an explicit consuming boundary")
+    members.name_part(start, ty, mutable)
+    // An implicit optional wraps the slice in a record. The source still
+    // has the slice's move semantics, including the old cleanup guard.
+    if sym.slice(actual) && variants.optional(ty) && members.supported():
+        views.transfer(start, actual, 0)
+    else:
+        views.transfer(start, ty, 0)
+        destruction.binding(start, ty, mutable)
+        members.leave_name(ty)
+    if sym.record(ty) && !sensitive.opaque(ty) && !expr.copied():
+        let words = sym.returned(ty)
+        ir.emit(ir.COPY, sym.reserve(words * 8), words)
+    sym.local_declaration(t, ty, level > 1)
+    let id = sym.slot(t, ty, mutable, 0)
+    if mutable && sym.slice(ty) && start + 1 == lex.at() && sym.local_name(start):
+        places.rename(id)
+    interfaces.local_root(ty)
+    constraints.binding(id, start)
+    sym.remember_callback(id, callback)
+    leases.bind(id, ty)
+    closures.finish(id)
+    if !mutable && sym.callable(ty) && start + 1 == lex.at() && host.managed_memory():
+        ir.alias_candidate()
+        views.independent_of(sym.local_id(start))
+    if !mutable && members.supported() && sym.flat_slice(ty):
+        members.snapshot_field()
+    let saved = ir.emit(ir.SAVE, sym.value(id), 0)
+    ir.binding(saved, t, mutable, sym.plain(ty) == 1)
+    slots.finish(id, ty)
+    sensitive.bind(id, start, origin)
+    views.bind(id, ty)
+    members.own_binding(id)
+    members.begin_value(depth)
+    destruction.manage(id)
+    views.attach(id, ty)
+    members.snapshot(id, start)
+    regions.prepare(id, ty)
+    regions.bind(id, ty)
+    if raw.handle(ty) || raw.pending(ty):
+        if deferring != 0:
+            return lex.ownership(t, "raw handles require a synchronous local scope")
+        owners.manage(id)
+    return id
+
+// One element of a process-root array owns its fields independently. The
+// checked address stays fixed while the new value is built. Retire the old
+// fields only after that value has left its source.
+func owned_element(t: Int, record: Int) -> Int
+uses io:
+    let id = sym.lookup(sym.owner(sym.current()), t)
+    if sym.ordinal(id) <= 0 || !lex.eq(lex.at(), "="):
+        return lex.ownership(t, "owned fixed record put requires checked transfer authority")
+    let address = sym.reserve(8)
+    ir.emit(ir.SAVE, address, 0)
+    ir.emit(ir.LOCAL, address, 0)
+    lex.need("=")
+    let mark = sensitive.source()
+    let input = lex.at()
+    views.restore(0)
+    expr.convert(t, record, value(lex.col(t), record))
+    if lex.kind(input) != 1 || lex.at() != input + 1:
+        return lex.ownership(t,
+            "collection put requires a named owned element with transfer authority")
+    destruction.transfer(input, record, 0)
+    if members.counts(record) && leases.region() == 0:
+        // The element has its own share of all that it names.
+        members.own_callbacks(record, 0)
+        views.distinct_fields(input)
+        views.transferred()
+    sensitive.escape(t, mark, record)
+    if !views.private_result():
+        views.claim_record(input)
+    if !views.private_result() || leases.region() != 0:
+        return lex.ownership(t, "replacement requires an independent owner")
+    members.release_bundle(address, record)
+    return ir.emit(ir.SETFIELD, 0, sym.returned(record))
+
+func element(t: Int, ty: Int) -> Int
+uses io:
+    leases.verify(t)
+    let holder = sym.lookup(sym.owner(sym.current()), t)
+    if expr.inline_record(ty):
+        // An inline array has fixed storage. Compute its checked address once;
+        // calls in its index cannot replace a backing slice.
+        var record = expr.record_address(t, ty)
+        if members.leaves(record, 0) > 0:
+            return owned_element(t, record)
+        var offset = 0
+        while lex.accept("."):
+            if !sym.record(record):
+                return lex.error(t, "expected a record")
+            let field = sym.field(record - 32, lex.ident())
+            offset += sym.offset(record - 32, field)
+            record = sym.argtype(record - 32, field)
+        let operation = lex.at()
+        if lex.assignment(operation):
+            if !sym.integer(record) && !sym.floating(record):
+                return lex.error(t, "compound assignment requires a numeric field")
+            lex.take()
+            let address = sym.reserve(8)
+            ir.emit(ir.SAVE, address, 0)
+            ir.emit(ir.LOCAL, address, 0)
+            ir.emit(ir.LOCAL, address, 0)
+            ir.emit(ir.FIELD, offset, 0)
+        else:
+            lex.need("=")
+        let mark = sensitive.source()
+        let input = lex.at()
+        expr.convert(t, record, assignment_value(operation, lex.col(t), record))
+        regions.assigned(holder, input, record)
+        destruction.transfer(input, record, 0)
+        sensitive.escape(t, mark, record)
+        if lex.assignment(operation):
+            update(operation, input, record)
+        return ir.emit(ir.SETFIELD, offset, sym.returned(record))
+    let layout = expr.indexed_type(t, ty)
+    let index_op = ir.pc()
+    sym.compatible(t, 1, expr.parse(1))
+    lex.need("]")
+    roots.index(t, index_op, lex.assignment(lex.at()))
+    let item = expr.element_type(ty)
+    if lex.assignment(lex.at()):
+        if !sym.slice(layout) || !sym.integer(item):
+            return lex.error(t, "compound assignment requires an integer slice")
+        let op = lex.take()
+        let backing = sym.reserve(8)
+        let index = sym.reserve(8)
+        ir.emit(ir.SAVE, index, 0)
+        ir.emit(ir.SAVE, backing, ir.UPDATE_BASE)
+        ir.emit(ir.LOCAL, backing, 0)
+        ir.emit(ir.LOCAL, index, 0)
+        ir.emit(ir.LOCAL, backing, 0)
+        ir.emit(ir.LOCAL, index, 0)
+        expr.index_op(ir.INDEX, layout, ty)
+        let start = lex.at()
+        assignment_value(op, lex.col(t), item)
+        update(op, start, item)
+        return expr.index_op(ir.PUT, layout, ty)
+    lex.need("=")
+    if sym.future(ty - sym.FUTURE_ARRAY):
+        sym.compatible(t, ty - sym.FUTURE_ARRAY, expr.parse(1))
+        return ir.emit(ir.PUT, sym.collection(8), 0)
+    if !sym.slice(layout):
+        return lex.error(t, "not a mutable array")
+    let origin = sensitive.source()
+    let source = lex.at()
+    let mark0 = loans.mark()
+    var cell = 0
+    if slots.managed(ty) && members.supported():
+        cell = slots.destination(t)
+        views.restore(0)
+    expr.callback_type(item)
+    sym.compatible(t, item, expr.parse(1))
+    regions.assigned(holder, source, item)
+    let filled = ir.pc()
+    if cell != 0 && sym.slice(item):
+        slots.transfer(t, source, item)
+        members.keep_named(item)
+    destruction.transfer(source, item, 0)
+    if cell != 0:
+        members.keep_text(item, source)
+        members.own_callbacks(item, 0)
+    sensitive.escape(t, origin, item)
+    if cell != 0:
+        if sym.record(item) && leases.region() == 0:
+            views.given(0, item, source)
+            if members.counts(item):
+                // The record has its own share of all that it names.
+                views.distinct_fields(source)
+                views.transferred()
+            else:
+                views.claim_record(source)
+        loans.release(mark0)
+        slots.publish(t)
+        views.ended(sym.local_id(t), t, t)
+        let stored = members.store(cell, source, item)
+        regions.boxed(holder, filled)
+        return stored
+    return expr.index_op(ir.PUT, layout, ty)
+
+// Check the operand of a compound operation before checking its result.
+// Only simple assignment narrows the RHS itself to the destination.
+func assignment_value(op: Int, indent: Int, ty: Int) -> Int
+uses io:
+    if lex.eq(op, "="):
+        return value(indent, ty)
+    let start = lex.at()
+    if lex.eq(op, "<<=") || lex.eq(op, ">>="):
+        let count = value(indent, 0)
+        if !sym.integer(ty) || !sym.integer(count) || widths.c_integer(ty) ||
+           widths.c_integer(count):
+            return lex.syntax(op, "expected integer shift operands")
+        return ty
+    let actual = value(indent, ty)
+    if lex.eq(op, "&=") || lex.eq(op, "|=") || lex.eq(op, "^="):
+        if !sym.integer(ty) || widths.c_integer(ty):
+            return lex.error(op, "bitwise assignment requires an integer type")
+        if actual == 1 && (ty == 4 || ty == 7) && numbers.untyped(start, lex.at()) &&
+           constants.narrow(start, ty):
+            return ty
+        if ty != actual:
+            return lex.error(op, "bitwise operands require the same integer type")
+    sym.compatible(op, ty, actual)
+    return ty
+
+func update(t: Int, start: Int, ty: Int) -> Int
+uses io:
+    let pos = lex.begin(t)
+    if sym.floating(ty):
+        if !lex.eq(t, "+=") && !lex.eq(t, "-=") && !lex.eq(t, "*=") && !lex.eq(t, "/="):
+            return lex.error(t, "invalid floating point assignment")
+    else if !sym.integer(ty):
+        return lex.syntax(t, "expected a numeric assignment")
+    else if lex.eq(t, "/=") || lex.eq(t, "%="):
+        constraints.divisor(start, lex.at())
+    return ir.emit(ir.BINARY, lex.span(pos, lex.end(t) - pos - 1, 0), ty)
+
+func reinitialize(id: Int, start: Int, live_slice: Bool) -> Int
+uses io:
+    if !places.reinitializing(id):
+        return id
+    // In xs = renew(xs), authority passed to the callee on this very
+    // RHS. Only a fresh owned result can re-arm the destination.
+    let last = ir.pc() - 1
+    if live_slice && ir.op(last) == ir.CALL && views.private_result() && leases.region() == 0:
+        let callee = ir.arg(last)
+        if !sym.borrowed_result(callee) && sym.typ(callee) == sym.typ(id):
+            return id
+    if lex.at() == start + 1 && sym.local_name(start):
+        let source = sym.lookup(sym.owner(sym.current()), start)
+        if (places.movable(source) || members.shared_name(source)) && sym.view(source) == 0 &&
+           sym.origin(source) == 0:
+            return id
+    return lex.ownership(start, "use after move: reinitialization requires an owned local")
+
+func check_metadata(ty: Int, field: Int) -> Int
+uses io:
+    if lex.eq(field, "ptr") || lex.eq(field, "len"):
+        if ty == 3:
+            return lex.error(field, "cannot assign to string internals ('ptr'/'len')")
+        if sym.slice(ty) || sym.fixed(ty) && !sym.vector(ty):
+            let hint = wire.text_view(" ('ptr'/'len'); assign elements via index instead")
+            if sym.slice(ty):
+                return lex.detail(field, "cannot assign to slice internals", hint)
+            return lex.detail(field, "cannot assign to fixed-array internals", hint)
+    return ty
+
+func assign() -> Int
+uses io:
+    let t = lex.ident()
+    ui.validate(t)
+    let id = sym.lookup(sym.owner(sym.current()), t)
+    if id > 65536 && sym.integer(sym.typ(id)):
+        places.stable(0, sym.depth(), sym.token(id), t)
+    if sym.ordinal(id) != 0:
+        roots.use(id, t, true)
+    views.check_field(id, t)
+    let ty = sym.typ(id)
+    let depth = sym.depth()
+    if raw.pending(ty) || raw.handle(ty):
+        return lex.ownership(t, "cannot reassign a raw owner or free result")
+    if sensitive.contains(ty, 0) != 0:
+        return lex.confidential(t, "cannot assign privacy values")
+    let previous = sensitive.source()
+    if sym.readonly_static(id):
+        if sym.kind(id) == sym.C_STATIC:
+            return lex.ownership(t, "assignment to read-only external static")
+        return lex.ownership(t, "assignment to read-only property")
+    if sym.rows(ty):
+        if sym.kind(id) != sym.ROWS && sym.kind(id) != 5:
+            return lex.error(t, "assignment to read-only binding")
+        expr.place(id)
+        lex.need("[")
+        sym.compatible(t, 1, expr.parse(1))
+        lex.need("]")
+        lex.need("=")
+        let array = ty - sym.ROW_TYPE
+        sym.compatible(t, sym.element(array), expr.parse(1))
+        sensitive.escape(t, previous, sym.element(array))
+        return physical.row(ir.ROW_STORE, array, 0)
+    let external = sym.kind(id) == sym.C_STATIC
+    if lex.eq(lex.at(), "."):
+        check_metadata(ty, lex.at() + 1)
+    if !external && sym.kind(id) != 2 && sym.kind(id) != 5:
+        return closures.readonly(id, t)
+    if external && sym.record(ty):
+        expr.external_address(id, t)
+        lex.need("=")
+        sym.compatible(t, ty, expr.parse(1))
+        sensitive.escape(t, previous, ty)
+        physical.pointer(ir.WRITEPTR, ty, 0)
+        return ir.emit(ir.POP, 0, 0)
+    if lex.accept("."):
+        if !sym.record(ty):
+            return lex.syntax(t, "expected a record")
+        let repairing = id > 65536 && places.consumed(id - 65536)
+        if repairing && !members.repairable(ty):
+            return lex.ownership(t, "cannot repair an owner after a move")
+        expr.place(id)
+        var owner = ty - 32
+        var field = sym.field(owner, lex.take())
+        leases.project(leases.value(), field, t)
+        var offset = sym.offset(owner, field)
+        var target = sym.argtype(owner, field)
+        while lex.accept("."):
+            check_metadata(target, lex.at())
+            if sym.overlay(owner):
+                return lex.error(t, "assign the complete union member")
+            if !sym.record(target) || variants.tagged(target):
+                return lex.syntax(t, "expected a nested record")
+            owner = target - 32
+            field = sym.field(owner, lex.ident())
+            leases.project(leases.value(), field, t)
+            offset += sym.offset(owner, field)
+            target = sym.argtype(owner, field)
+        if sym.overlay(owner):
+            if expr.safety(0) == 0:
+                return lex.effects(t, "union field access requires unsafe")
+            expr.check_store(t, id, target)
+            lex.need("=")
+            ir.emit(ir.FIELD, offset, 1)
+            sym.compatible(t, target, expr.parse(1))
+            sensitive.escape(t, previous, target)
+            physical.pointer(ir.WRITEPTR, target, 0)
+            return ir.emit(ir.POP, 0, 0)
+        if lex.accept("["):
+            ir.emit(ir.FIELD, offset, sym.returned(target))
+            return element(t, target)
+        expr.check_store(t, id, target)
+        let operation = lex.at()
+        if lex.assignment(operation):
+            if !sym.integer(target) && !sym.floating(target):
+                return lex.error(t, "compound assignment requires a numeric field")
+            lex.take()
+            expr.place(id)
+            ir.emit(ir.FIELD, offset, 0)
+        else:
+            lex.need("=")
+        let from = lex.at()
+        let previous_field = leases.value()
+        views.restore(0)
+        let adopting = views.adopts()
+        if places.guard_slot(id) != 0 && sym.record(target):
+            views.adopt(views.TEXTS)
+        let actual_field = assignment_value(operation, lex.col(t), target)
+        regions.assigned(id, from, target)
+        views.adopt(adopting)
+        let wrapped = actual_field == 3 && target != 3 && places.guard_slot(id) != 0 &&
+            destruction.move_text(from)
+        if wrapped:
+            views.extract(3)
+        expr.convert(t, target, actual_field)
+        if previous_field == 0 || previous_field != leases.value():
+            loans.overwrite(id, t, target, previous_field, offset)
+        if sym.callable(target) && views.environment(id):
+            return lex.ownership(t, "managed callback requires whole-struct assignment")
+        if sym.ordinal(id) != 0 && sym.slice(target):
+            roots.producer(from, target)
+            views.transfer(from, target, id)
+        else if sym.slice(target) && members.supported():
+            views.transfer(from, target, 0)
+        if !wrapped:
+            destruction.transfer(from, target, id)
+        if target == 3 && places.guard_slot(id) != 0 && destruction.move_text(from):
+            views.extract(target)
+        let text = target == 3 && members.keeps_text(owner + 32) &&
+            !members.shares_parts(owner + 32)
+        if text:
+            members.own_text(from)
+        views.destination(id, target, t)
+        if sym.slice(target) && !members.shares_parts(owner + 32) && views.destroys(owner, field):
+            views.given(0, target, from)
+        views.renewed(id, t, text || slots.contains(target, 0) ||
+            sym.inout_binding(id) && views.callable(target, 0) && !views.retains(id) ||
+            places.guard_slot(id) != 0 && members.leaves(target, 0) != 0)
+        members.own_stored(id, target, owner + 32)
+        // A destructor can still read the global with its old value.
+        if id <= 65536:
+            members.replace_destructors(id, target, offset, t)
+        members.replace_part(id, target, offset, owner + 32)
+        // The new value can also come from a move of the whole record, on some of its ways.
+        if repairing || id > 65536 && places.gone(id - 65536):
+            members.revive(id)
+        members.begin_value(depth)
+        members.save_lists(id, target, offset, t)
+        if id > 65536:
+            members.replace_destructors(id, target, offset, t)
+        if text:
+            members.replace_text(id, offset)
+        views.released()
+        regions.bind(id, target)
+        views.bind(id, target)
+        leases.assign_field(id, t, target)
+        sensitive.escape(t, previous, target)
+        constraints.argument(owner, field, from, lex.at())
+        if lex.assignment(operation):
+            update(operation, from, target)
+        places.expire(id, t, sym.depth(), t)
+        places.replace(id, t)
+        places.renew(id, t)
+        views.attach(id, target)
+        if repairing:
+            var index = 0
+            while index < sym.size(ty - 32) &&
+               places.repaired(id - 65536, sym.argname(ty - 32, index)):
+                index += 1
+            if index == sym.size(ty - 32):
+                places.replace(id, 0)
+        ir.emit(ir.SETFIELD, offset, sym.returned(target))
+        return members.settle_lists(id, offset)
+    if lex.accept("["):
+        expr.place(id)
+        return element(t, ty)
+    expr.check_store(t, id, ty)
+    if sym.record(ty):
+        lex.need("=")
+        expr.place(id)
+        let source0 = lex.at()
+        let previous_record = leases.value()
+        views.restore(0)
+        expr.convert(t, ty, value(lex.col(t), ty))
+        regions.assigned(id, source0, ty)
+        destruction.transfer(source0, ty, id)
+        views.destination(id, ty, t)
+        if previous_record == 0 || previous_record != leases.value():
+            loans.overwrite(id, t, ty, previous_record, 0)
+        leases.replace(id, t, ty)
+        views.renewed(id, t, places.guard_slot(id) != 0 || gen.destructor(ty) != 0 ||
+            sym.inout_binding(id) && views.callable(ty, 0) && !views.retains(id) ||
+            slots.contains(ty, 0))
+        members.own_stored(id, ty, sym.typ(id))
+        if id <= 65536 && members.counts(ty):
+            // The global has a share of each closure and gives it back.
+            views.settle_callbacks()
+        destruction.replace(id)
+        members.begin_value(depth)
+        members.save_lists(id, ty, 0, t)
+        views.released()
+        regions.rebind(id, ty)
+        views.bind(id, ty)
+        leases.bind(id, ty)
+        sensitive.escape(t, previous, ty)
+        places.expire(id, t, sym.depth(), t)
+        places.replace(id, t)
+        places.renew(id, t)
+        views.attach(id, ty)
+        ir.emit(ir.SETFIELD, 0, sym.returned(ty))
+        return members.settle_lists(id, 0)
+    if sym.slice(ty):
+        if sym.kind(id) == 2 && sym.size(id) > 0:
+            return lex.error(t, "cannot replace a fixed array")
+        lex.need("=")
+        let table = members.by_cell(ty) && (slots.managed(ty) || sym.inout_slice(id))
+        if !table:
+            loans.replace(id)
+        if sym.inout_slice(id) && !table:
+            if host.riscv() || host.thumb() || host.arm64() && host.bare():
+                return lex.named_owner(t, t, t, "this target cannot replace the list '",
+                    "' of the caller, change its elements")
+            expr.place(id)
+        let assigned = lex.at()
+        let live = places.movable(id) && !places.reinitializing(id)
+        views.restore(0)
+        sym.compatible(t, ty, value(lex.col(t), ty))
+        regions.assigned(id, assigned, ty)
+        // Reading an inout slice and assigning the same descriptor back
+        // does not replace its backing. Never retire the live allocation.
+        // The same holds for a local that owns the elements.
+        if (table && sym.inout_slice(id) && !slots.managed(ty) || places.guard_slot(id) != 0) &&
+           itself(assigned, lex.at(), id):
+            return ir.emit(ir.POP, 0, 0)
+        if table && id > 65536:
+            if ir.op(ir.pc() - 1) == ir.NEW:
+                places.vacant(id, assigned)
+            else:
+                places.forget_cells(id, t)
+        reinitialize(id, assigned, live)
+        if sym.ordinal(id) != 0:
+            roots.producer(assigned, ty)
+        if table:
+            slots.take(assigned, ty)
+        members.moves(false)
+        views.transfer(assigned, ty, id)
+        if sym.inout_binding(id) && views.borrowed_input():
+            // A share would hand on what the parameter only borrows.
+            views.destination(id, ty, t)
+        if id > 65536:
+            members.keep_named(ty)
+            members.assign_window(id, ty)
+            members.assign_part(id, assigned, ty)
+        views.destination(id, ty, t)
+        regions.bind(id, ty)
+        leases.bind(id, ty)
+        if sym.ordinal(id) != 0:
+            members.replace(id, ty, 0)
+        else if table:
+            views.ended(id, t, t)
+            members.rebind(id, assigned)
+        else:
+            members.overwrite(id, ty)
+        views.bind(id, ty)
+        sensitive.escape(t, previous, ty)
+        places.replace(id, t)
+        views.attach(id, ty)
+        if sym.inout_slice(id) && table:
+            return ir.emit(ir.SETFIELD, 0, 0)
+        if sym.inout_slice(id):
+            return ir.emit(ir.REPLACE_SLICE, 0, 0)
+        if sym.kind(id) == 2:
+            return ir.emit(ir.STORE, sym.value(id), 0)
+        return ir.emit(ir.SAVE, sym.value(id), 0)
+    if ty == 25:
+        if sym.inout_binding(id) || sym.kind(id) != 5:
+            return lex.ownership(t, "only a local island can be replaced")
+        lex.need("=")
+        let handle = lex.at()
+        sym.compatible(t, ty, value(lex.col(t), ty))
+        regions.assigned(id, handle, ty)
+        regions.rebind(id, ty)
+        leases.bind(id, ty)
+        places.replace(id, t)
+        return ir.emit(ir.SAVE, sym.value(id), 0)
+    if !sym.scalar(sym.plain(ty)) && !sym.pointer(ty) && !raw.view(ty) &&
+       ty != sym.TASK_GROUP && !sym.callable(ty):
+        if ty == sym.ACTOR:
+            return lex.named_owner(t, t, t, "ambiguous resource provenance for '",
+                "': cannot replace an actor binding")
+        if sym.rows(ty):
+            return lex.ownership(t, "cannot replace an array binding")
+        return lex.named_owner(t, t, t, "a handle has one binding for its whole life: '",
+            "' cannot be replaced, bind a new name")
+    let op = lex.take()
+    let text_cell = ty == 3 && sym.indirect(id) && members.supported() && lex.eq(op, "=")
+    if external:
+        expr.external_address(id, t)
+    else if sym.indirect(id) && !text_cell:
+        ir.emit(ir.LOCAL, sym.value(id), 0)
+    if !lex.eq(op, "="):
+        if sym.refined(ty):
+            return lex.error(t, "compound assignment needs a new where proof")
+        if external:
+            expr.external_value(id, t)
+        else:
+            expr.place(id)
+    let start = lex.at()
+    let actual = assignment_value(op, lex.col(t), ty)
+    regions.assigned(id, start, ty)
+    sensitive.escape(t, previous, ty)
+    if lex.eq(op, "=") && !expr.implicit_integer(start, ty, actual):
+        sym.compatible(t, ty, actual)
+    if sym.callable(ty):
+        members.moves(false)
+        members.own_stored(id, ty, sym.typ(id))
+    if sym.callable(ty) && sym.kind(id) == 2 && id <= 65536:
+        members.replace(id, ty, 0)
+    if sym.callable(ty) && places.guard_slot(id) != 0:
+        views.renewed(id, t, true)
+        members.replace(id, ty, 0)
+        views.released()
+    if sym.callable(ty) && sym.inout_binding(id) && members.supported():
+        views.renewed(id, t, true)
+        members.retire_callbacks(sym.value(id), ty, 0, 0)
+        views.released()
+    if ty == 3 && lex.eq(op, "="):
+        loans.replace(id)
+        if ir.op(ir.pc() - 1) == ir.TEXT_WINDOW && views.references(id) &&
+           !views.explicit_borrow():
+            // The text window is a new length-prefixed byte sequence.
+            // Its source remains live until the RHS finishes copying.
+            views.extract(ty)
+        reinitialize(id, start, false)
+        if sym.ordinal(id) != 0:
+            roots.producer(start, ty)
+        if sym.ordinal(id) == 0 || !views.private_result():
+            destruction.transfer(start, ty, id)
+        members.assign_part(id, start, ty)
+        if places.guard_slot(id) != 0:
+            views.renewed(id, t, true)
+        if places.guard_slot(id) != 0 || sym.ordinal(id) != 0:
+            members.replace(id, ty, 0)
+            views.released()
+        else if !text_cell:
+            members.overwrite(id, ty)
+        // An initially static binding can now own text through an
+        // earlier inout call. Its old loans end on this path too.
+        if text_cell || places.guard_slot(id) == 0:
+            sym.revoke_views(id, t)
+    views.bind(id, ty)
+    leases.bind(id, ty)
+    sym.remember_callback(id, sym.callback_target(actual, start))
+    constraints.check_alias(ty, t, start, lex.at())
+    if !lex.eq(op, "="):
+        update(op, start, ty)
+    places.replace(id, t)
+    views.attach(id, ty)
+    if external:
+        physical.pointer(ir.WRITEPTR, ty, 0)
+        return ir.emit(ir.POP, 0, 0)
+    if sym.kind(id) == 2:
+        if ty == 3 && lex.eq(op, "="):
+            members.overwrite_image(id)
+        return ir.emit(ir.STORE, sym.value(id), 0)
+    if text_cell:
+        views.ending(id, t, t, false)
+        members.rebind_text(id)
+        return views.released()
+    if sym.indirect(id):
+        return ir.emit(ir.WRITE, 0, 0)
+    return ir.emit(ir.SAVE, sym.value(id), 0)
+
+func subject(t: Int, ty: Int) -> Int
+uses io:
+    // Only the destructor of an editor value leaves the subject in its place.
+    let stays = !sym.affine_editor(ty) || gen.destructor(ty) == sym.current()
+    if variants.tagged(ty) && stays && lex.at() == t + 1 && sym.local_name(t):
+        return sym.lookup(sym.owner(sym.current()), t)
+    return 0
+
+func match_body(indent: Int, expected: Int) -> Int
+uses io:
+    let t = lex.at()
+    let outer = views.loans_of()
+    let resources = cleanup.mark()
+    let locals = sym.depth()
+    let ty = expr.parse(1)
+    destruction.match_owner(t, ty)
+    outer_loans = outer
+    if views.callbacks_only(ty):
+        members.take_global(ty)
+    let owner = hold(t - 1, t, ty)
+    let copies = views.copies_so_far()
+    if owner == 0:
+        members.keep_parts(t, lex.at(), ty)
+        members.copy_global(t, lex.at(), ty, false)
+    let result = cases(indent, expected, t, ty, subject(t, ty), owner)
+    if owner != 0:
+        if expected >= 0 || result != 1:
+            cleanup.emit(resources)
+        if expected >= 0:
+            members.join()
+        cleanup.leave(resources)
+        sym.scope(locals)
+    // The value of an arm can still be a part of the copy.
+    if expected < 0:
+        views.end_copies(copies)
+    return result
+
+// The hidden owner of an unnamed subject. It lives as long as the bindings
+// of the payload. Without one the result is zero.
+func hold(name: Int, t: Int, ty: Int) -> Int
+uses io:
+    if variants.tagged(ty) && lex.at() == t + 1 && sym.local_name(t):
+        return 0
+    let parted = destruction.fresh(ty) && !sym.affine_editor(ty)
+    let kept = members.keeps(ty)
+    if !parted && !kept:
+        return 0
+    let id = sym.slot(name, ty, false, 0)
+    if kept:
+        members.keep(id, ty)
+    else:
+        ir.emit(ir.SAVE, sym.value(id), 0)
+        ir.emit(ir.LOCAL, sym.value(id), 0)
+    if parted:
+        destruction.keep(id)
+    return id
+
+func cases(indent: Int, expected: Int, t: Int, ty: Int, parent: Int, owner: Int) -> Int
+uses io:
+    let tagged = variants.tagged(ty)
+    let opaque = !patterns.scalar(ty) && !patterns.tuple(ty) && !tagged
+    if opaque && !lex.eq(t, "catch"):
+        return lex.error(t, "expected an enum, optional, tuple or scalar")
+    let base = patterns.mark()
+    let controls = patterns.controls()
+    var full: Int = 1
+    if tagged:
+        full = variants.count(ty - 32)
+    let subject_end = lex.at()
+    let base_loans = outer_loans
+    let subject_loans = views.loans_of()
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    let error_scope = cleanup.mark()
+    var temporary = false
+    if lex.eq(t, "catch") && owner == 0:
+        members.caught(slot, ty)
+    else if parent == 0 && owner == 0:
+        temporary = members.matched(slot, ty)
+    if raw.pending(ty):
+        if parent == 0:
+            owners.watch(slot, ty)
+        else:
+            sym.consume(parent, t)
+    let braces = lex.open_block()
+    var result = expected
+    var output: Int = 0
+    if expected >= 0:
+        output = sym.reserve(8)
+    var coverage: Int = 0
+    var fallback = false
+    var done: Int = 0
+    var stops: Int = 1
+    let incoming = places.checkpoint()
+    let matched_source = leases.value()
+    var ways = 0
+    var merged: Int = 0
+    var results = 0
+    var merged_loans = base_loans
+    let subject_state = views.mark()
+    let subject_inputs = views.hold_inputs()
+    // Both aligned arms and a single indented group are valid. The first
+    // arm determines the margin; a dedented case belongs to an outer match.
+    let margin = lex.col(lex.at())
+    if !lex.eq(lex.at(), "case") || !braces && margin < indent:
+        return lex.syntax(lex.at(), "expected a match case")
+    var truth: Int = 0
+    while (braces || margin >= indent && lex.col(lex.at()) == margin) && lex.accept("case"):
+        let mark = sym.depth()
+        let changes = places.checkpoint()
+        var reaches = true
+        let token = lex.at()
+        if fallback:
+            return lex.error(token, "match default must be last")
+        if opaque && !lex.eq(token, "_"):
+            return lex.syntax(token, "expected a wildcard for a record error")
+        leases.set(matched_source)
+        patterns.subject(t, subject_end)
+        patterns.owned_by(parent + owner)
+        patterns.part_of(t, subject_end)
+        let earlier = views.mark()
+        let earlier_inputs = views.hold_inputs()
+        views.resume(subject_state, subject_inputs)
+        views.set_loans(subject_loans)
+        let tag = patterns.choice(slot, ty, true)
+        views.payload(mark, parent)
+        let bound_loans = views.loans_of()
+        views.release_inputs(views.resume(earlier, earlier_inputs))
+        views.set_loans(bound_loans)
+        let rejected = patterns.rejected()
+        let wildcard = tag == patterns.ANY
+        fallback = wildcard
+        let guard = lex.accept("if")
+        if !guard:
+            patterns.remember(base, tag, token)
+            if wildcard:
+                coverage = full
+            else if tag >= 0:
+                coverage += 1
+            else if tag == patterns.YES:
+                truth = truth | 1
+            else if tag == patterns.NO:
+                truth = truth | 2
+        var skip: Int = 0
+        if guard:
+            if sym.affine_editor(ty):
+                return lex.ownership(t, "cannot guard a pattern moving a Surface Text owner")
+            sym.compatible(t, 2, expr.parse(1))
+            skip = patterns.guard(0)
+        let braced_arm = lex.open_block()
+        let resources = cleanup.mark()
+        if wildcard && sym.affine_editor(ty):
+            destruction.discard(t, ty, slot)
+        destruction.captured(mark)
+        if expected < 0:
+            if block(margin) != 1:
+                cleanup.emit(resources)
+                stops = 0
+            else:
+                reaches = false
+        else:
+            let start = lex.at()
+            views.set_loans(merged_loans)
+            let prior = views.argument()
+            let actual = value(lex.col(start), result)
+            if result == 0:
+                result = actual
+            results = regions.arm(start, actual, results)
+            expr.convert(start, result, actual)
+            merged = leases.combine(merged, start)
+            constraints.check_alias(result, 0, start, lex.at())
+            views.transfer(start, actual, 0)
+            destruction.transfer(start, actual, 0)
+            members.own_branch(result, prior)
+            views.unexplained(merged_loans, actual, views.ownerless(prior))
+            views.keep_loans(merged_loans, actual)
+            // Nor can the value outlive the hidden owners of this arm.
+            var first = owner
+            if first == 0:
+                first = 65537 + mark
+            views.give_up(first, merged_loans)
+            views.combine(prior)
+            merged_loans = views.loans_of()
+            ir.emit(ir.SAVE, output, 0)
+            cleanup.emit(resources)
+            lex.close_block(braced_arm)
+        cleanup.leave(resources)
+        sym.scope(mark)
+        places.next_path(changes, mark, reaches)
+        if reaches:
+            ways += 1
+        done = ir.emit(ir.JUMP, done, 0)
+        patterns.patch(rejected, 0)
+        if skip != 0:
+            ir.patch(skip, ir.pc())
+    lex.close_block(braces)
+    views.release_inputs(subject_inputs)
+    leases.set(merged)
+    // Both unguarded Bool literals initialize the continuation. Match
+    // expressions still require the language's explicit fallback arm.
+    let both = ty == 2 && truth == 3
+    patterns.leave(base)
+    if coverage != full:
+        if expected >= 0:
+            return lex.error(t, "non-exhaustive match")
+        // A statement can fall through without selecting an arm. Its
+        // enclosing function must still provide a result on that path.
+        stops = 0
+        partial_match = t
+        if !both:
+            ways += 1
+    places.join_paths(incoming, ways)
+    if expected >= 0 && !fallback && members.leaves(result, 0) > 0:
+        // One arm always matches. Without this store the value of an earlier match would
+        // seem to be in use here.
+        ir.emit(ir.IMM, 0, 0)
+        ir.emit(ir.SAVE, output, 0)
+    while done != 0:
+        let previous = ir.arg(done)
+        ir.patch(done, ir.pc())
+        done = previous
+    patterns.join(controls)
+    if temporary || lex.eq(t, "catch"):
+        cleanup.emit(error_scope)
+        cleanup.leave(error_scope)
+    if expected < 0:
+        return stops
+    if lex.eq(t - 1, "match"):
+        regions.joined(t - 1, results)
+    views.set_loans(merged_loans)
+    ir.emit(ir.LOCAL, output, 0)
+    members.join()
+    return result
+
+func conditional_binding() -> Int
+uses io:
+    let first = lex.at()
+    while lex.kind(lex.at()) != 0 && lex.line(lex.at()) == lex.line(first):
+        if lex.eq(lex.at(), "="):
+            break
+        lex.take()
+    lex.need("=")
+    let input = lex.at()
+    let ty = expr.parse(1)
+    let parent = subject(input, ty)
+    members.keep_global(ty)
+    let owner = hold(first - 1, input, ty)
+    let locals = sym.depth()
+    destruction.match_owner(input, ty)
+    if !variants.tagged(ty):
+        return lex.syntax(first, "if let requires optional value or enum case")
+    if owner == 0:
+        members.keep_parts(input, lex.at(), ty)
+        members.copy_global(input, lex.at(), ty, false)
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    let end = lex.at()
+    patterns.subject(input, end)
+    patterns.owned_by(parent + owner)
+    patterns.part_of(input, end)
+    lex.seek(first)
+    var tag: Int = 1
+    if variants.optional(ty) && !lex.eq(first, "none") && !lex.eq(first + 1, "("):
+        patterns.optional(ty - 32, slot, lex.ident())
+        ir.emit(ir.LOCAL, slot, 0)
+        ir.emit(ir.TAG, tag, 0)
+    else:
+        let controls = patterns.controls()
+        tag = patterns.choice(slot, ty, true)
+        if tag < 0:
+            return lex.syntax(first, "expected an enum case or optional binding")
+        let rejected = patterns.rejected()
+        ir.emit(ir.IMM, 1, 2)
+        let matched = ir.emit(ir.JUMP, 0, 0)
+        patterns.patch(rejected, 0)
+        ir.emit(ir.IMM, 0, 2)
+        ir.patch(matched, ir.pc())
+        patterns.join(controls)
+    lex.need("=")
+    lex.seek(end)
+    views.payload(locals, parent)
+    if sym.affine_editor(ty):
+        let found = ir.emit(ir.TRUE, 0, 0)
+        destruction.discard(input, ty, slot)
+        ir.emit(ir.IMM, 0, 2)
+        let done = ir.emit(ir.JUMP, 0, 0)
+        ir.patch(found, ir.pc())
+        ir.emit(ir.IMM, 1, 2)
+        ir.patch(done, ir.pc())
+    return tag
+
+func guard_binding(indent: Int) -> Int
+uses io:
+    lex.need("let")
+    let name = lex.ident()
+    lex.need("=")
+    let source = lex.at()
+    let ty = expr.parse(1)
+    let parent = subject(source, ty)
+    members.keep_global(ty)
+    let owner = hold(name - 1, source, ty)
+    let retained = leases.value()
+    let subject_loans = views.loans_of()
+    if !variants.optional(ty):
+        return lex.error(name, "guard let requires an optional")
+    let stop = lex.at()
+    lex.need("else")
+    // The exit may follow the colon as one statement on the same line.
+    let row = lex.line(lex.at())
+    let single = lex.eq(lex.at(), ":") && lex.kind(lex.at() + 1) != 0 &&
+        lex.line(lex.at() + 1) == row
+    if single:
+        lex.need(":")
+    else:
+        lex.open_block()
+    if owner == 0:
+        members.keep_parts(source, stop, ty)
+        members.copy_global(source, stop, ty, false)
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.TAG, 1, 0)
+    let success = ir.emit(ir.TRUE, 0, 0)
+    let incoming = places.checkpoint()
+    if block(indent) != 1:
+        return lex.error(name, "guard else must leave the current block")
+    if single && lex.line(lex.at() - 1) != row:
+        return lex.syntax(lex.at() - 1, "expected one statement after 'else:'")
+    places.next_path(incoming, sym.depth(), false)
+    ir.patch(success, ir.pc())
+    leases.set(retained)
+    patterns.subject(source, stop)
+    patterns.owned_by(parent + owner)
+    patterns.part_of(source, stop)
+    // The loans tell who owns the payload. Values of the else block must not say more about it.
+    views.restore(0)
+    views.set_loans(subject_loans)
+    patterns.optional(ty - 32, slot, name)
+    views.payload(sym.depth() - 1, parent)
+    return 0
+
+func condition(t: Int) -> Int
+uses io:
+    let ty = sym.plain(expr.parse(1))
+    if ty != 2 && !sym.int32_like(ty):
+        return lex.error(t, "condition requires Bool or a 32-bit integer")
+    return ty
+
+func branch(indent: Int) -> Int
+uses io:
+    let t = lex.at()
+    let locals = sym.depth()
+    let subjects = cleanup.mark()
+    let copies = views.copies_so_far()
+    if lex.accept("let"):
+        conditional_binding()
+    else:
+        condition(t)
+    let braces = lex.open_block()
+    let other = ir.emit(ir.FALSE, 0, 0)
+    let stop = lex.at() - 1
+    let mark = constraints.guard(t, stop, true)
+    let resources = cleanup.mark()
+    destruction.captured(locals)
+    let incoming = places.checkpoint()
+    let prior_arm = places.arm(indent, 1)
+    let yes = block(indent)
+    if yes != 1:
+        cleanup.emit(resources)
+    cleanup.leave(resources)
+    constraints.leave(mark)
+    sym.scope(locals)
+    let constant = lex.eq(t + 1, ":")
+    let reachable = !constant || !lex.eq(t, "false")
+    let reaches_yes = yes != 1 && reachable
+    var reaches_no = !constant || !lex.eq(t, "true")
+    let saved = places.next_path(incoming, locals, reaches_yes)
+    places.arm(indent, 2)
+    if (braces || lex.col(lex.at()) == indent) && lex.accept("else"):
+        let done = ir.emit(ir.JUMP, 0, 0)
+        ir.patch(other, ir.pc())
+        constraints.guard(t, stop, false)
+        var no: Int = 0
+        if lex.accept("if"):
+            no = branch(indent)
+        else:
+            lex.open_block()
+            no = block(indent)
+        constraints.leave(mark)
+        reaches_no = reaches_no && no != 1
+        places.next_path(saved, locals, reaches_no)
+        ir.patch(done, ir.pc())
+        ir.controlled_by(other)
+        if yes == 1 && no == 1:
+            cleanup.leave(subjects)
+            return 1
+    else:
+        ir.patch(other, ir.pc())
+        ir.controlled_by(other)
+    places.finish_arms(indent, prior_arm, t)
+    var ways = 1
+    if reaches_yes && reaches_no:
+        ways = 2
+    places.join_paths(incoming, ways)
+    // The hidden owner of the subject ends behind both arms.
+    cleanup.emit(subjects)
+    cleanup.leave(subjects)
+    views.end_copies(copies)
+    return 0
+
+// A literal bound can prove that a body never runs or never repeats.
+const REPEATS: Int = 2
+// The binding of the loop for the collection that it goes through, and that place.
+var loop_items: Int
+var loop_items_at: Int
+
+// The expression names only this binding, also in parentheses.
+func itself(first: Int, last: Int, id: Int) -> Bool:
+    var t = first
+    var stop = last
+    while lex.eq(t, "(") && lex.eq(stop - 1, ")"):
+        t += 1
+        stop -= 1
+    return t + 1 == stop && lex.kind(t) == 1 && sym.local_id(t) == id
+
+func finish_loop(indent: Int, end: Int, prior: Int, chain: Int, t: Int, runs: Int) -> Int
+uses io:
+    let outer = loop_mark
+    loop_mark = cleanup.mark()
+    let incoming = places.checkpoint()
+    let saved = places.edge_mark()
+    let base = places.loop_start(incoming, t)
+    let falls = block(indent) != 1
+    if falls && runs == REPEATS:
+        next_item()
+        places.loop_ready(lex.at(), false)
+        leases.repeats(lex.at())
+    places.next_path(incoming, sym.depth(), falls && runs != 0)
+    places.join_paths(incoming, 2)
+    places.loop_end(base, saved, lex.at())
+    loop_mark = outer
+    ir.emit(ir.JUMP, repeat_at, 0)
+    ir.patch(end, ir.pc())
+    ir.controlled_by(end)
+    while exits != 0:
+        let before = ir.arg(exits)
+        ir.patch(exits, ir.pc())
+        exits = before
+    repeat_at = prior
+    exits = chain
+    return 0
+
+// The next iteration still reads the collection of this loop.
+func next_item() -> Int
+uses io:
+    if loop_items != 0:
+        places.read(loop_items - 65536, loop_items_at, true)
+    return loop_items
+
+func loop_body(indent: Int) -> Int
+uses io:
+    let outer_items = loop_items
+    loop_items = 0
+    let nesting = places.loop_scope(sym.depth())
+    let prior = repeat_at
+    let chain = exits
+    repeat_at = ir.pc()
+    exits = 0
+    let t = lex.at()
+    var runs = REPEATS
+    if lex.eq(t, "false") && (lex.eq(t + 1, ":") || lex.eq(t + 1, "{")):
+        runs = 0
+    condition(t)
+    lex.open_block()
+    let end = ir.emit(ir.FALSE, 0, 0)
+    finish_loop(indent, end, prior, chain, t, runs)
+    loop_items = outer_items
+    places.loop_scope(nesting)
+    return 0
+
+func grouped_range() -> Bool:
+    if !lex.eq(lex.at(), "("):
+        return false
+    var depth: Int = 1
+    var i = lex.at() + 1
+    while depth > 0 && lex.kind(i) != 0:
+        if depth == 1 && (lex.eq(i, "..<") || lex.eq(i, "..=")):
+            return true
+        if lex.eq(i, "("):
+            depth += 1
+        if lex.eq(i, ")"):
+            depth -= 1
+        i += 1
+    return false
+
+func iterations(t: Int) -> Int
+uses io:
+    let inclusive = lex.eq(t + 1, "..=")
+    if lex.kind(t) != 2 || !inclusive && !lex.eq(t + 1, "..<") || lex.kind(t + 2) != 2 ||
+       !lex.eq(t + 3, ":") && !lex.eq(t + 3, "{") && !lex.eq(t + 3, ")"):
+        return REPEATS
+    var span = lex.number(t + 2) - lex.number(t)
+    if inclusive:
+        span += 1
+    if span <= 0:
+        return 0
+    if span == 1:
+        return 1
+    return REPEATS
+
+func iteration(indent: Int) -> Int
+uses io:
+    let prior = repeat_at
+    let chain = exits
+    let mark = sym.depth()
+    let name = lex.ident()
+    lex.need("in")
+    let grouped = grouped_range()
+    if grouped:
+        lex.take()
+    let runs = iterations(lex.at())
+    let resources = cleanup.mark()
+    let first = lex.at()
+    let source = expr.iterable()
+    let stop = lex.at()
+    let outer_items = loop_items
+    let outer_place = loop_items_at
+    loop_items = 0
+    let owner = hold_items(name + 1, source)
+    let index = sym.reserve(8)
+    let bound = sym.reserve(8)
+    var dynamic = 0
+    var collection: Int = 0
+    var element: Int = 1
+    var layout = source
+    let records = expr.inline_record(source)
+    let inclusive = lex.accept("..=")
+    if inclusive || lex.accept("..<"):
+        sym.compatible(name, 1, source)
+        ir.emit(ir.SAVE, index, 0)
+        sym.compatible(name, 1, expr.parse(1))
+        if grouped:
+            lex.need(")")
+    else if variants.range_value(source):
+        // Snapshot all three fields before the body can mutate the original range.
+        let snapshot = sym.reserve(8)
+        dynamic = sym.reserve(8)
+        ir.emit(ir.SAVE, snapshot, 0)
+        ir.emit(ir.LOCAL, snapshot, 0)
+        ir.emit(ir.FIELD, 0, 0)
+        ir.emit(ir.SAVE, index, 0)
+        ir.emit(ir.LOCAL, snapshot, 0)
+        ir.emit(ir.FIELD, 2, 0)
+        ir.emit(ir.SAVE, dynamic, 0)
+        ir.emit(ir.LOCAL, snapshot, 0)
+        ir.emit(ir.FIELD, 1, 0)
+    else:
+        if !records:
+            layout = expr.indexed_type(name, source)
+            if layout != 3 && !sym.slice(layout):
+                return lex.syntax(name,
+                    "for collection requires array, slice, or string; use a range for integers")
+            views.whole_items(name)
+        if owner == 0 && !records:
+            members.keep_items(first, stop, source)
+        collection = sym.reserve(8)
+        element = expr.element_type(source)
+        ir.emit(ir.SAVE, collection, 0)
+        if owner == 0 && sym.slice(source):
+            let id = sym.slot(name + 1, source, false, collection)
+            if views.follow(id, first, stop):
+                loop_items = id
+                loop_items_at = first
+        ir.emit(ir.IMM, 0, 0)
+        ir.emit(ir.SAVE, index, 0)
+        if records:
+            ir.emit(ir.IMM, sym.size(source - 32), 1)
+        else:
+            ir.emit(ir.LOCAL, collection, 0)
+            ir.emit(ir.LENGTH, 0, 0)
+    lex.open_block()
+    ir.emit(ir.SAVE, bound, 0)
+    let begin = ir.emit(ir.JUMP, 0, 0)
+    // A nonzero collection identifies the loop-private element binding for vectorization.
+    exits = 0
+    repeat_at = ir.pc()
+    if inclusive || dynamic != 0:
+        // Check the end before incrementing, even for an Int.MAX upper bound.
+        ir.emit(ir.LOCAL, index, 0)
+        ir.emit(ir.LOCAL, bound, 0)
+        ir.emit(ir.LESS, 0, 0)
+        exits = ir.emit(ir.FALSE, 0, 0)
+    ir.emit(ir.INC, index, collection)
+    ir.patch(begin, ir.pc())
+    var inside = 0
+    if dynamic != 0:
+        ir.emit(ir.LOCAL, index, 0)
+        ir.emit(ir.LOCAL, bound, 0)
+        ir.emit(ir.LESS, 0, 0)
+        inside = ir.emit(ir.TRUE, 0, 0)
+        ir.emit(ir.LOCAL, dynamic, 0)
+        exits = ir.emit(ir.FALSE, exits, 0)
+    if inclusive || dynamic != 0:
+        ir.emit(ir.LOCAL, bound, 0)
+        ir.emit(ir.LOCAL, index, 0)
+        ir.emit(ir.LESS, 0, 0)
+        ir.emit(ir.NOT, 0, 0)
+    else:
+        ir.emit(ir.LOCAL, index, 0)
+        ir.emit(ir.LOCAL, bound, 0)
+        ir.emit(ir.LESS, 0, 0)
+    let end = ir.emit(ir.FALSE, 0, 0)
+    if inside != 0:
+        ir.patch(inside, ir.pc())
+    sym.local_declaration(name, element, true)
+    if collection == 0:
+        sym.slot(name, element, false, index)
+    else:
+        let binding = sym.slot(name, element, false, 0)
+        ir.emit(ir.LOCAL, collection, 0)
+        ir.emit(ir.LOCAL, index, 0)
+        if records:
+            expr.inline_offset(name, source)
+            let words = sym.returned(element)
+            ir.emit(ir.COPY, sym.reserve(words * 8), words)
+        else:
+            ir.emit(ir.INDEX, layout, 0)
+            if sym.inline_items(layout):
+                expr.detach(element)
+        ir.emit(ir.SAVE, sym.value(binding), 0)
+        if owner != 0:
+            views.lend(owner, 0)
+        views.attach(binding, element)
+        if sym.managed_collection(layout):
+            views.element(binding, element)
+    var outside = mark
+    if loop_items != 0:
+        outside = loop_items - 65536
+    let nesting = places.loop_scope(outside)
+    finish_loop(indent, end, prior, chain, lex.at(), runs)
+    loop_items = outer_items
+    loop_items_at = outer_place
+    places.loop_scope(nesting)
+    cleanup.emit(resources)
+    cleanup.leave(resources)
+    sym.scope(mark)
+    return 0
+
+// The collection of a loop lives until the last iteration ends.
+func hold_items(name: Int, ty: Int) -> Int
+uses io:
+    if !sym.slice(ty) || !members.keeps(ty):
+        return 0
+    let id = sym.slot(name, ty, false, 0)
+    members.keep(id, ty)
+    return id
+
+func island_body(indent: Int) -> Int
+uses io:
+    sym.require(lex.at(), 14)
+    lex.need("(")
+    let bytes = constants.read(sym.owner(sym.current()), 1)
+    if bytes < 0 || bytes > ir.ISLAND_CAPACITY || bytes == 0 && !regions.supported():
+        return lex.syntax(lex.at() - 1, "invalid island capacity")
+    lex.need(")")
+    lex.need("as")
+    let name = lex.ident()
+    sym.local_declaration(name, 25, true)
+    lex.open_block()
+    let mark = sym.depth()
+    let id = sym.slot(name, 25, false, 0)
+    let deferred = cleanup.mark()
+    expr.arena(id, bytes)
+    let stops = block(indent)
+    if stops != 1:
+        cleanup.emit(deferred)
+    cleanup.leave(deferred)
+    expr.arena(0, 0)
+    sym.scope(mark)
+    return stops
+
+// Every block that the body takes from the heap ends with the body. The handle lies
+// in the frame, so each way out of the block closes the region.
+func arena_body(t: Int, indent: Int) -> Int
+uses io:
+    sym.require(t, 10)
+    lex.need("(")
+    sym.compatible(lex.at(), 1, expr.parse(1))
+    lex.need(")")
+    lex.open_block()
+    let mark = sym.depth()
+    let deferred = cleanup.mark()
+    // The region ends before a defer of the block around it runs.
+    let outer_frame = cleanup.block(deferred)
+    regions.open_arena()
+    regions.enter_arena(t)
+    let stops = block(indent)
+    if stops != 1:
+        cleanup.emit(deferred)
+    regions.leave_arena()
+    cleanup.leave(deferred)
+    cleanup.block(outer_frame)
+    sym.scope(mark)
+    return stops
+
+// Only the pinned allocator and scheduler may update counters. The arguments
+// are side-effect-free. Erase the complete call when telemetry is disabled.
+func metric(actor0: Bool) -> Int
+uses io:
+    let first = ir.pc()
+    lex.take()
+    lex.need(".")
+    let t = lex.take()
+    lex.need("(")
+    sym.compatible(t, 1, expr.parse(1))
+    lex.need(",")
+    var count = 2
+    if actor0:
+        sym.compatible(t, 1, expr.parse(1))
+        lex.need(",")
+        sym.compatible(t, 1, expr.parse(1))
+        count = 3
+    else:
+        sym.compatible(t, widths.USIZE, expr.parse(1))
+        if lex.eq(t, "heap_event"):
+            lex.need(",")
+            sym.compatible(t, widths.USIZE, expr.parse(1))
+            count = 3
+    lex.need(")")
+    var unit = catalog.telemetry_unit()
+    if lex.eq(t, "owner_event"):
+        unit = 0
+        if allocator.startup() != 0:
+            unit = catalog.allocator_unit()
+    if unit == 0:
+        ir.rewind(first)
+    else:
+        let id = sym.lookup_from(0, unit, t)
+        if count == 3 && !actor0 && host.memory_holders():
+            // The list follows the saved frame pointers from here to the caller.
+            ir.emit(ir.REF, 0, 0)
+            count = 4
+        if id == 0 || sym.kind(id) != 3 || sym.size(id) != count:
+            return lex.error(t, "missing telemetry counter")
+        ir.emit(ir.CALL, id, count)
+        ir.emit(ir.POP, 0, 0)
+    return 0
+
+func statement(indent: Int) -> Int
+uses io:
+    views.restore(0)
+    leases.set(0)
+    let t = lex.at()
+    regions.start_statement()
+    ir.mark(lex.line(t))
+    let owner = sym.owner(sym.current())
+    if owner != 0 && lex.eq(t, "core") && lex.eq(t + 1, "."):
+        if owner == catalog.actor_unit() && lex.eq(t + 2, "actor_event"):
+            return metric(true)
+        if owner == catalog.allocator_unit() &&
+           (lex.eq(t + 2, "heap_event") || lex.eq(t + 2, "owner_event")):
+            return metric(false)
+    if lex.accept("expect"):
+        if sym.kind(sym.current()) != suite.TEST || deferring != 0:
+            return lex.error(t, "expect requires a test body")
+        let condition = lex.at()
+        sym.compatible(t, 2, expr.parse(1))
+        let passed = ir.emit(ir.TRUE, 0, 0)
+        if host.testing():
+            suite.explain(t, condition, lex.at())
+        ir.emit(ir.IMM, 1, 1)
+        outcome.finish(false)
+        ir.patch(passed, ir.pc())
+        return 0
+    if lex.eq(t, "free"):
+        return lex.release_island(t)
+    // A match is a value expression, not a place. Resolve its alternatives
+    // before rejecting the drop so a common loan still has a source.
+    if lex.eq(t, "drop") && lex.eq(t + 1, "(") && lex.eq(t + 2, "match"):
+        lex.take()
+        lex.take()
+        let result = value(indent, 0)
+        lex.need(")")
+        return leases.reject_temporary(t, result)
+    if lex.accept("defer"):
+        if deferring != 0:
+            return lex.error(t, "nested defer")
+        lex.open_block()
+        let first = ir.pc()
+        // A deferred loop can branch locally, never to the enclosing loop.
+        let outer = repeat_at
+        repeat_at = 0
+        deferring = 1
+        let pending = places.start(sym.depth())
+        block(indent)
+        places.finish(pending)
+        deferring = 0
+        repeat_at = outer
+        cleanup.deferred(first)
+        return 0
+    if lex.accept("throw"):
+        ui.validate(t)
+        if deferring != 0:
+            return lex.error(t, "throw inside defer")
+        let signature = sym.typ(sym.current())
+        if !outcome.checked(signature):
+            return lex.error(t, "throw type mismatch with the enclosing throws declaration")
+        let expected = sym.argtype(signature - 32, 2)
+        expr.callback_type(expected)
+        let error_start = lex.at()
+        let error_source = sensitive.source()
+        var failure = expr.parse(1)
+        if expr.implicit_integer(error_start, expected, failure):
+            failure = expected
+        else if sym.int32_like(failure):
+            var target = expected
+            if variants.optional(expected):
+                target = sym.argtype(expected - 32, 1)
+            if sym.int32_like(target):
+                expr.convert(error_start, target, failure)
+                failure = target
+        regions.leave_function(error_start, failure)
+        leases.escape(t, failure, false)
+        views.throwing(t, failure)
+        raw.lifetime(t, 0, failure)
+        regions.escape(t, failure)
+        destruction.throwing(error_start, failure)
+        members.own_result(error_start, failure, 0)
+        views.leaving(t, failure)
+        sensitive.escape(t, error_source, failure)
+        return outcome.propagate(t, failure)
+    if lex.accept("return"):
+        ui.validate(t)
+        if deferring != 0:
+            return lex.error(t, "return inside defer")
+        let ty = outcome.result(sym.typ(sym.current()))
+        let end = lex.at()
+        let bare = lex.kind(end) == 0 || lex.eq(end, ";") || lex.eq(end, "}") ||
+            lex.line(t) != lex.line(end)
+        if ty == 0 && bare:
+            ir.emit(ir.IMM, 0, 0)
+        else:
+            let start = lex.at()
+            let source = sensitive.source()
+            expr.callback_type(ty)
+            let actual = value(indent, ty)
+            regions.leave_function(start, actual)
+            let left = !sym.borrowed_result(sym.current()) && slots.take(start, actual)
+            leases.escape(t, ty, true)
+            if expr.in_island() && sym.carries_view(ty, 0) && !members.slice_copy(ir.pc() - 1):
+                return lex.lifetime(t, "arena value cannot escape")
+            raw.lifetime(t, 0, ty)
+            members.require_bundle(start, actual)
+            regions.escape(t, actual)
+            views.detach_capture(ty)
+            views.returning(t, ty)
+            if !expr.implicit_integer(start, ty, actual):
+                expr.convert(t, ty, actual)
+            destruction.returning(start, ty)
+            if !members.lends(sym.current()) && !left:
+                members.own_result(start, ty, 0)
+            views.leaving(t, ty)
+            views.lending(ty)
+            sensitive.escape(t, source, ty)
+            constraints.check_alias(ty, 0, start, lex.at())
+        return outcome.finish(false)
+    if lex.accept("if"):
+        return branch(indent)
+    if lex.eq(t + 1, "let") && lex.accept("guard"):
+        return guard_binding(indent)
+    if lex.accept("match"):
+        return match_body(indent, -1)
+    if lex.accept("while"):
+        return loop_body(indent)
+    if lex.accept("for"):
+        return iteration(indent)
+    if lex.accept("break") || lex.accept("continue"):
+        if repeat_at == 0:
+            return lex.error(t, "loop control outside loop")
+        places.stable(0, sym.depth(), 0, t)
+        views.leave_scope(places.outer_slots(), t)
+        places.loop_edge(t)
+        if !lex.eq(t, "break"):
+            next_item()
+            leases.repeats(t)
+        places.settle(0)
+        cleanup.emit(loop_mark)
+        if lex.eq(t, "break"):
+            exits = ir.emit(ir.JUMP, exits, 0)
+        else:
+            ir.emit(ir.JUMP, repeat_at, 0)
+        return 1
+    if lex.accept("island"):
+        return island_body(indent)
+    if lex.eq(t, "arena") && regions.opens(t + 1):
+        lex.take()
+        return arena_body(t, indent)
+    if lex.accept("unsafe"):
+        manifest.foreign(t)
+        lex.open_block()
+        expr.safety(1)
+        let stop = block(indent)
+        expr.safety(-1)
+        return stop
+    if lex.accept("var") || lex.accept("let") || lex.accept("val") || lex.accept("const"):
+        local(lex.eq(t, "var"), indent)
+        return 0
+    let next = t + 1
+    var tail = next
+    while lex.member(tail):
+        tail += 2
+    let field = tail != next && (lex.eq(tail, "=") || lex.assignment(tail) || lex.eq(tail, "["))
+    if field || lex.assignment(next) || lex.eq(next, "=") || lex.eq(next, "["):
+        let written = sym.lookup(sym.owner(sym.current()), t)
+        assign()
+        views.stored_at(written, t)
+    else:
+        let ignored = expr.require_bound(t, expr.parse(1))
+        if raw.pending(ignored) || raw.handle(ignored):
+            return lex.ownership(t, "raw result requires an ownership target")
+        if gen.destructor(ignored) != 0 && lex.at() == t + 1 && sym.local_name(t):
+            return lex.ownership(t, "use drop to release a named resource")
+        if sym.affine_editor(ignored) || destruction.fresh(ignored):
+            destruction.transfer(t, ignored, 0)
+            destruction.ignore(t, ignored)
+        else if !members.discarded(ignored):
+            ir.emit(ir.POP, 0, 0)
+    return 0
+
+func block(parent: Int) -> Int
+uses io:
+    let braces = lex.eq(lex.at() - 1, "{")
+    // Function and closure bodies use the declaration margin even when
+    // their parameter lists wrap. Use the same boundary as cataloging.
+    var margin = parent
+    if level > 0:
+        margin = lex.body_margin(parent)
+    if !braces && !lex.inside(false, margin) || level > 128:
+        return lex.syntax(lex.at(), "expected an indented block")
+    let mark = sym.depth()
+    let deferred = cleanup.mark()
+    let outer_frame = cleanup.block(deferred)
+    let holds = places.deferred()
+    let base = leases.block(mark)
+    level += 1
+    var stops: Int = 0
+    var unreachable: Int = 0
+    var prior_loop: Int = 0
+    var reachable = false
+    while lex.inside(braces, margin):
+        if lex.accept(";"):
+            continue
+        let at = lex.at()
+        if lex.eq(at, "{"):
+            return lex.syntax(at, "inconsistent indentation")
+        if lex.kind(at) != 1 || lex.eq(at, "true") || lex.eq(at, "false") || lex.eq(at, "none"):
+            return lex.syntax(at, "expected statement")
+        let held = cleanup.watched()
+        let ends = statement(lex.col(at))
+        cleanup.unwatch(held)
+        regions.finish_statement()
+        views.surrender(at, ends != 1)
+        if stops != 1 && ends == 1:
+            stops = 1
+            unreachable = places.checkpoint()
+            // A move in dead code cannot reach a loop back edge.
+            prior_loop = places.loop_scope(0)
+            reachable = places.unreachable(true)
+        ui.statement(at, level)
+    lex.close_block(braces)
+    level -= 1
+    if stops != 1:
+        sym.finish_scope(mark, lex.at() - 1)
+        views.leave_scope(mark, lex.at() - 1)
+        places.settle(holds)
+        cleanup.emit(deferred)
+    cleanup.leave(deferred)
+    cleanup.block(outer_frame)
+    leases.block(base)
+    places.leave(holds)
+    if stops == 1 && places.checkpoint() > unreachable:
+        places.next_path(unreachable, mark, false)
+    if stops == 1:
+        places.loop_scope(prior_loop)
+        places.unreachable(reachable)
+    sym.scope(mark)
+    return stops
+
+// Check view expressions and commands with the ordinary language rules. Their
+// execution belongs to the UI bundle; do not link a second copy into main.
+func check_ui(parent: Int) -> Int
+uses io:
+    let id = ui.context(parent)
+    manifest.activate(sym.owner(id))
+    sym.enter(id)
+    leases.enter(id)
+    views.enter(id)
+    constraints.enter(id)
+    let begin = ir.pc()
+    var phase: Int = 0
+    while phase < 3:
+        var i = parent + 1
+        while i < ui.stop(parent):
+            let tag = ui.kind(i)
+            let value = tag == ui.FIELD || tag == ui.BIND
+            let metadata = tag == ui.STYLE || tag == ui.ACCESS
+            if phase == 0 && value || phase == 1 && metadata:
+                lex.seek(ui.start(i))
+                let ty = ui.ty(i)
+                expr.convert(ui.label(i), ty, expr.parse(1))
+                if lex.at() != ui.stop(i):
+                    return lex.error(lex.at(), "unexpected token in UI expression")
+                if value:
+                    let local_id = sym.slot(ui.label(i), ty, false, 0)
+                    ir.emit(ir.SAVE, sym.value(local_id), 0)
+            if phase == 2 && tag == ui.COMMAND:
+                lex.seek(ui.start(i))
+                ui.enter(i)
+                block(lex.col(ui.label(i) - 1))
+                ui.leave()
+                if lex.at() != ui.stop(i):
+                    return lex.error(lex.at(), "unexpected token in command")
+            i += 1
+        phase += 1
+    ir.rewind(begin)
+    return ui.stop(parent)
+
+func assignment_modes(t: Int, id: Int, expected: Int, actual: Int) -> Int
+uses io:
+    if !sym.callable(actual):
+        return actual
+    let a = expected - 65568
+    let b = actual - 65568
+    if sym.size(a) == sym.size(b):
+        for i in 0..<sym.size(a):
+            if sym.mode(a, i) != sym.mode(b, i):
+                let start = bin.pos()
+                sig.token(sym.token(id))
+                bin.raw("' parameter ")
+                bin.number(i + 1)
+                bin.raw(" ownership mismatch: expected '")
+                bin.raw(sig.qualifier(sym.mode(a, i)))
+                bin.raw("', got '")
+                bin.raw(sig.qualifier(sym.mode(b, i)))
+                bin.byte0(39)
+                diagnostic.mark(2101)
+                return lex.detail(t, "function-typed assignment '", bin.tail(start))
+    return actual
+
+// Type-check global callback initializers in the declaring module with
+// no visible stack bindings. Startup stores only a function address.
+func global_callbacks() -> Int
+uses io:
+    var i: Int = 0
+    while i < constants.size():
+        let id = constants.binding(i)
+        let ty = sym.typ(id)
+        if sym.callable(ty):
+            manifest.activate(sym.owner(id))
+            sym.enter(id)
+            let start = constants.source(i)
+            lex.seek(start)
+            expr.callback_type(ty)
+            let mark = ir.pc()
+            let actual = expr.parse(1)
+            assignment_modes(start, id, ty, actual)
+            sym.compatible(start, ty, actual)
+            if ir.pc() != mark + 1 || ir.op(mark) != ir.FUNCTION ||
+               lex.kind(lex.at()) != 0 && lex.col(lex.at()) > 1:
+                return lex.error(start, "expected a static function address")
+            let target = ir.arg(mark)
+            if sym.asynchronous(target) || closures.captured(target):
+                return lex.error(start, "global initializer requires a synchronous function")
+            constants.callback(i, target)
+            ir.rewind(mark)
+        i += 1
+    return i
+
+// Each initializer runs in its own frame. User calls and literals use
+// the ordinary expression, ownership, effect and capability checks.
+func initialize_root(i: Int) -> Int
+uses io:
+    let id = roots.binding(i)
+    let t = sym.token(id)
+    let ty = sym.typ(id)
+    let first = roots.first(i)
+    manifest.activate(sym.owner(id))
+    manifest.require(t, 2)
+    manifest.require(t, 8)
+    let init = sym.fresh(sym.owner(id), t, 3, false)
+    sym.signature(init, 1, 10, first)
+    sym.enter(init)
+    leases.enter(init)
+    views.enter(init)
+    constraints.enter(init)
+    sensitive.enter(init)
+    closures.enter(init)
+    let head = ir.emit(ir.ENTER, 0, init)
+    sym.bind(init, head)
+    if first == 0:
+        members.empty_global(id, ty, 0)
+    else:
+        lex.seek(first)
+        if sym.record(ty):
+            ir.emit(ir.ARRAY, sym.value(id), 0)
+        expr.callback_type(ty)
+        let actual = expr.parse(1)
+        expr.convert(t, ty, actual)
+        roots.producer(first, ty)
+        if lex.at() != roots.limit(i):
+            return lex.syntax(lex.at(), "unexpected token after global initializer")
+        if !views.private_result() || leases.region() != 0:
+            return lex.ownership(first, "global initializer must produce an owned value")
+        if sym.record(ty):
+            ir.emit(ir.SETFIELD, 0, sym.returned(ty))
+        else:
+            ir.emit(ir.STORE, sym.value(id), 0)
+    ir.emit(ir.IMM, 0, 1)
+    ir.emit(ir.RET, 0, 0)
+    ir.patch(head, sym.stack())
+    return roots.constructor(i, init)
+
+// The executable only needs reachable imports, but the type and ownership
+// rules cover every concrete declaration. Check the other bodies after the
+// live queue drains, then discard just their instructions and call edges.
+func check_unused(last: Int) -> Int
+uses io:
+    var id = 1
+    while id <= last:
+        let unit = sym.owner(id)
+        if sym.kind(id) == 3 && sym.body(id) > 0 && !ir.needed(id) &&
+           !catalog.runtime_provider(unit) && !interfaces.imported(unit):
+            ir.request(id)
+        id += 1
+    expr.unused_imports(true)
+    let result = bodies()
+    expr.unused_imports(false)
+    return result
+
+pub func check() -> Int
+uses io:
+    if reports.enabled(reports.TELEMETRY):
+        catalog.telemetry()
+    if host.memory_holders():
+        threads.recorded(catalog.telemetry())
+    global_callbacks()
+    let declared = sym.count()
+    var id: Int = 1
+    while id <= sym.count():
+        let exported = host.native_object() && attrs.exported(id).len != 0
+        // The hardware calls the interrupt handlers of every module of a program for a chip.
+        let handler = host.small() && attrs.interrupt(id)
+        if sym.kind(id) == 3 && (sym.owner(id) == 1 || exported || handler) && !host.testing():
+            ir.request(id)
+        id += 1
+    var declaration: Int = 1
+    while declaration < ui.limit():
+        declaration = check_ui(declaration)
+    var index = 1
+    // An invalid imported root must never have a constructor or request
+    // permissions. Its stores still undergo the normal borrow checks.
+    while index <= roots.size():
+        if sym.owner(roots.binding(index)) == 1:
+            initialize_root(index)
+        index += 1
+    bodies()
+    if actors.prepare_clock(catalog.actor_unit()) != 0:
+        bodies()
+    let keep = ir.queued_count()
+    let live = ir.pc()
+    check_unused(declared)
+    interfaces.verify_roots()
+    writeback.verify()
+    roots.verify()
+    environments.verify()
+    closures.resolve()
+    regions.verify_arenas()
+    views.settle_loans()
+    if sensitive.needs_analysis():
+        provenance.protect()
+    ir.trim_queue(keep)
+    ir.rewind(live)
+    if host.testing():
+        suite.runner()
+    return constants.startup()
+
+pub func runtime_bodies() -> Int
+uses io:
+    let first = ir.pc()
+    let uses_heap = allocator.plan(catalog.execution() != 0)
+    if uses_heap:
+        let process = allocator.process_heap()
+        allocator.bind(catalog.allocator(process, allocator.local(), allocator.arenas()))
+    if catalog.telemetry_unit() != 0:
+        allocator.observe(actors.routine(catalog.telemetry_unit(), "flush"))
+        if host.memory_holders():
+            let unit = catalog.telemetry_unit()
+            allocator.introduce(actors.routine(unit, "begin"), actors.routine(unit, "wait"))
+    let handler = faults.select(uses_heap && !host.legacy())
+    if uses_heap || catalog.telemetry_unit() != 0 || handler != 0:
+        bodies()
+    return first
+
+func bodies() -> Int
+uses io:
+    var id = ir.next_function()
+    while id != 0:
+        manifest.activate(sym.owner(id))
+        members.lends(id)
+        sym.enter(id)
+        leases.enter(id)
+        views.enter(id)
+        constraints.enter(id)
+        ir.mark(lex.line(sym.token(id)))
+        let head = ir.emit(ir.ENTER, 0, id)
+        sym.bind(id, head)
+        if interfaces.imported(sym.owner(id)):
+            // The declaration bodies in .t4i files carry no executable code.
+            ir.emit(ir.IMPORT, id, 0)
+            ir.emit(ir.RET, 0, 0)
+            id = ir.next_function()
+            continue
+        if dynamic.adapter(id):
+            ir.patch(head, sym.stack())
+            id = ir.next_function()
+            continue
+        let worker = futures.packet_worker(id)
+        if worker != 0:
+            futures.adapter(id)
+            ir.patch(head, sym.stack())
+            id = ir.next_function()
+            continue
+        let deferred = cleanup.mark()
+        ir.opened()
+        destruction.parameters(id)
+        owners.parameters(id)
+        sensitive.enter(id)
+        actors.initialize(id)
+        closures.enter(id)
+        partial_match = 0
+        let counter = outcome.budget_enter(id)
+        var stop: Int = 1
+        let trailing = lex.eq(sym.token(id), "{")
+        if trailing || lex.eq(sym.body(id) - 1, "="):
+            let result = outcome.result(sym.typ(id))
+            let first = lex.at()
+            views.restore(0)
+            expr.callback_type(result)
+            let actual = expr.parse(1)
+            let left = !sym.borrowed_result(id) && slots.take(first, actual)
+            if !expr.implicit_integer(first, result, actual):
+                expr.convert(first, result, actual)
+            constraints.check_alias(result, 0, first, lex.at())
+            leases.escape(first, result, true)
+            members.require_bundle(first, actual)
+            regions.escape(first, result)
+            views.detach_capture(result)
+            views.returning(first, result)
+            raw.lifetime(first, 0, result)
+            destruction.returning(first, result)
+            if !members.lends(id) && !left:
+                members.own_result(first, result, 0)
+            views.leaving(first, result)
+            views.lending(result)
+            if trailing:
+                lex.need("}")
+            else if defaults.end_of(id) != 0:
+                if lex.at() != defaults.end_of(id):
+                    return lex.syntax(lex.at(), "unexpected token in default expression")
+            else if !lex.eq(sym.token(id), "fn") && lex.kind(lex.at()) != 0 &&
+               lex.col(lex.at()) > sym.margin(id):
+                return lex.error(lex.at(), "unexpected token after expression body")
+            outcome.finish(false)
+        else:
+            stop = block(sym.margin(id))
+        if stop != 1:
+            if outcome.result(sym.typ(id)) != 0 && sym.kind(id) != suite.TEST:
+                if partial_match != 0:
+                    return lex.error(partial_match, "non-exhaustive match leaves a missing return")
+                return lex.error(sym.token(id), "missing return")
+            ir.emit(ir.IMM, 0, 0)
+            outcome.finish(false)
+        outcome.budget_finish(id, head, counter)
+        leases.verify_returns()
+        cleanup.leave(deferred)
+        ir.patch(head, sym.stack())
+        id = ir.next_function()
+    sym.finish_locals()
+    return id

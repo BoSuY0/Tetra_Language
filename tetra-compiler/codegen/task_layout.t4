@@ -4,9 +4,9 @@
 module codegen.task_layout
 
 import codegen.abi as machine
-import link.image as bin
-import sema.symbols as sym
-import sema.variants as variants
+import base.output as bin
+import check.symbols as sym
+import check.variants as variants
 
 // rdx points to the expanded outcome. The first eight stack words hold the
 // object's rows. Both destinations start cleared, including unused columns.

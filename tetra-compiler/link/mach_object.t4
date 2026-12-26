@@ -4,7 +4,7 @@
 module link.mach_object
 
 import link.fixups as links
-import link.image as bin
+import base.output as bin
 import link.reloc as rel
 
 func header(memory: Int, base: Int) -> Int:

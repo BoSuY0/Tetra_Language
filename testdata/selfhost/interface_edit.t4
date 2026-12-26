@@ -4,13 +4,13 @@
 // In OLD and NEW ' stands for a double quote and ^ for a line feed.
 module interface_edit
 
-import driver.paths as paths
-import driver.spelling as s
+import base.paths as paths
+import base.spelling as s
 import lib.core.base64 as base64
 import lib.core.wire as w
-import link.image as bin
-import runtime.digest as sha
-import runtime.host as host
+import base.output as bin
+import base.digest as sha
+import base.host as host
 
 const BEGIN: String = "// tetra-interface-contracts-v6-begin\n"
 const END: String = "// tetra-interface-contracts-v6-end\n"

@@ -1,0 +1,91 @@
+// Read local evidence without following links. Pin the descriptor while
+// reading, and reject paths replaced between opening and consuming them.
+module commands.performance_input
+
+import base.content as content
+import base.document as data
+import build.fields as fields
+import base.flags as flags
+import base.paths as paths
+import base.spelling as str
+import lib.core.json.codec as codec
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import base.output as bin
+import base.json_writer as json
+import base.files as files
+import base.host as host
+
+var how: [6]Int
+
+pub func relative(path: Int) -> Int
+uses io:
+    if path == 0 || paths.clean(str.text(path)) != path || fields.starts(path, "/") ||
+       str.is(path, ".") || str.is(path, "..") || fields.starts(path, "../"):
+        return host.fail("performance input path must be relative to the manifest directory")
+    return path
+
+pub func open(path: Int, dir: Bool) -> Int
+uses io:
+    let name = str.terminated(path)
+    how[0] = 0x80800
+    if dir:
+        how[0] |= 65536
+    how[4] = 4
+    unsafe:
+        let options = how.ptr as *const Int
+        let fd = linux.syscall4(437u64, -100i64 as u64, name.data as u64, options as u64, 24u64)
+        if fd < 0i64:
+            return host.fail("expected a local performance input without symlinks")
+        return fd as Int
+
+pub func check(fd: Int, path: Int, dir: Bool) -> Int
+uses io:
+    let after = open(path, dir)
+    if !files.same(fd, after):
+        return host.fail("performance input changed during read")
+    linux.close(after as i64)
+    linux.close(fd as i64)
+    return 0
+
+pub func read(path: Int) -> data.Document
+uses io:
+    let fd = open(path, false)
+    let size = linux.lseek(fd as i64, 0i64, 2)
+    if files.kind(fd) != 8 || size < 1i64 || size > 67108864i64 ||
+       linux.lseek(fd as i64, 0i64, 0) != 0i64:
+        host.fail("expected a regular performance file of at most 64 MiB")
+    var d = data.allocate(size as Int + 1)
+    let n = files.contents(fd, d.body)
+    check(fd, path, false)
+    if n != size as Int:
+        host.fail("cannot read complete performance input")
+    var status = data.parse(d, n)
+    var capacity = wire.capacity(d.tokens)
+    while status == codec.CAPACITY && capacity < 134217728:
+        capacity *= 2
+        wire.close(d.tokens)
+        d.tokens = wire.allocate(capacity)
+        status = data.parse(d, n)
+    if status != 0:
+        host.fail("invalid or excessive performance document")
+    return d
+
+pub func hash(d: borrow data.Document) -> Int
+uses io:
+    return content.hash(wire.view(d.body, 0, d.size))
+
+pub func start() -> Int:
+    bin.rewind(0)
+    return json.reset()
+
+pub func output() -> Int
+uses io:
+    if flags.size() != 0 || flags.value("out") == 0:
+        return host.fail("expected --out FILE and no positional arguments")
+    let file = paths.absolute(flags.path("out"))
+    let dir = paths.parent(file)
+    check(open(dir, true), dir, true)
+    if paths.kind(file) != 0:
+        return host.fail("expected a new performance output")
+    return file

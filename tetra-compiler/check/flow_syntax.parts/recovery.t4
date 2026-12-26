@@ -1,0 +1,177 @@
+module check.flow_syntax
+
+func first_word(line: Int, skip_pub: Bool) -> wire.View:
+    var at = leading[line]
+    if skip_pub && pref(line, at, "pub "):
+        at += 4
+        while at < right[line] && space(at_byte(at)):
+            at += 1
+    var stop = at
+    while stop < right[line] && !space(at_byte(stop)):
+        stop += 1
+    if stop > at && at_byte(stop - 1) == 58 && (!skip_pub || stop == right[line]):
+        stop -= 1
+    return wire.view(masked, at, stop - at)
+
+func function_line(line: Int) -> Bool:
+    let key = first_word(line, true)
+    if files.equal(key, "async"):
+        let i = leading[line] + 6
+        return pref(line, i, "func ") || pref(line, i, "fn ") || pref(line, i, "fun ")
+    return files.equal(key, "func") || files.equal(key, "fn") || files.equal(key, "fun")
+
+func attribute(line: Int) -> Bool:
+    return pref(line, leading[line], "@")
+
+func recoverable(line: Int) -> Bool:
+    let key = first_word(line, true)
+    return attribute(line) || function_line(line) ||
+        files.equal(key, "test") || files.equal(key, "enum") || files.equal(key, "struct") ||
+        files.equal(key, "import") || files.equal(key, "module") || files.equal(key, "state") ||
+        files.equal(key, "var") || files.equal(key, "val") || files.equal(key, "const") ||
+        files.equal(key, "capsule") || files.equal(key, "view") || files.equal(key, "impl") ||
+        files.equal(key, "protocol") || files.equal(key, "actor") || files.equal(key, "service") ||
+        files.equal(key, "extension") || files.equal(key, "property") || files.equal(key, "closure")
+
+func modifier(line: Int) -> Bool:
+    let start = leading[line]
+    var i = start
+    while i < right[line] && !space(at_byte(i)) && at_byte(i) != 40 && at_byte(i) != 58:
+        i += 1
+    let key = wire.view(masked, start, i - start)
+    return files.equal(key, "uses") || files.equal(key, "budget") || files.equal(key, "noalloc") ||
+        files.equal(key, "noblock") || files.equal(key, "realtime") ||
+        files.equal(key, "nothrow") ||
+        files.equal(key, "privacy") || files.equal(key, "consent")
+
+func planned_code(key: wire.View) -> Int:
+    if files.equal(key, "class"):
+        return PLANNED
+    if files.equal(key, "trait"):
+        return TRAIT
+    if files.equal(key, "macro"):
+        return MACRO
+    if files.equal(key, "interface"):
+        return INTERFACE
+    return 0
+
+func planned() -> Bool:
+    let t = lex.at()
+    let code = planned_code(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    if code > 0:
+        reject(code)
+        return true
+    return false
+
+func remove_planned() -> Int:
+    var line = 1
+    while line <= lines:
+        if !blank(line) && top[line]:
+            let code = planned_code(first_word(line, false))
+            if code != 0:
+                failed = false
+                report(code, line, leading[line] - rows[line] + 1)
+                hidden[line] = true
+                line += 1
+                while line <= lines && (blank(line) || !top[line]):
+                    hidden[line] = true
+                    line += 1
+                continue
+        line += 1
+    return errors
+
+func span_end(start: Int) -> Int:
+    var seen = !attribute(start)
+    var signature_open = function_line(start) && !has_colon(start)
+    for line in start + 1..<lines + 1:
+        if blank(line):
+            continue
+        if !top[line]:
+            signature_open = false
+            continue
+        if !seen && attribute(line):
+            continue
+        if !seen && function_line(line) || signature_open && modifier(line):
+            seen = true
+            signature_open = !has_colon(line)
+            continue
+        return line
+    return lines + 1
+
+func prior(line: Int) -> Int:
+    var i = line - 1
+    while i > 0 && blank(i):
+        i -= 1
+    return i
+
+var removed_start: Int
+var removed_end: Int
+
+// Slide the prefix over a removed range only if the suffix and EOF are
+// unchanged. In Flow, require a single physical line at the outer margin
+// with no synthetic open or close. Keep the header that selected layout.
+func compact(first: Int) -> Int
+uses io:
+    if flow_layout:
+        let i = removed_start
+        if removed_end != i + 1 || i == layout_witness || prefixes[i] > 0 || opens[i] ||
+           continued[i] || !top[i] || right[i] <= leading[i] || at_byte(right[i] - 1) == 58:
+            return 0
+    var left = first
+    while lex.kind(left) != 0 && lex.line(left) < removed_start:
+        left += 1
+    var right0 = left
+    while lex.kind(right0) != 0 && lex.line(right0) < removed_end:
+        right0 += 1
+    let delta = right0 - left
+    if delta == 0:
+        return 0
+    while left > first:
+        left -= 1
+        let dest = left + delta
+        tape.init(dest, tape.begin(left), tape.line(left), tape.col(left))
+        tape.set_kind(dest, tape.kind(left))
+        tape.set_size(dest, tape.size(left))
+    return first + delta
+
+func remove_declaration(error_id: Int) -> Bool:
+    var line = locations[error_id]
+    if line < 1 || line > lines:
+        return false
+    if codes[error_id] == MISSING && top[line] && recoverable(line):
+        let prev = prior(line)
+        if prev > 0 && has_colon(prev):
+            line = prev
+    var start = line
+    while start > 0:
+        if !blank(start) && top[start]:
+            if recoverable(start):
+                break
+            if !modifier(start):
+                return false
+        start -= 1
+    if start <= 0:
+        return false
+    var before = prior(start)
+    while before > 0 && attribute(before):
+        start = before
+        before = prior(start)
+    let end = span_end(start)
+    if line >= end:
+        return false
+    removed_start = start
+    removed_end = end
+    for i in start..<end:
+        hidden[i] = true
+    return true
+
+func discard_last() -> Int:
+    errors -= 1
+    var k = errors
+    while k > 0 && order[k] != errors:
+        k -= 1
+    while k < errors:
+        order[k] = order[k + 1]
+        k += 1
+    failed = false
+    return errors

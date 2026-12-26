@@ -1,0 +1,264 @@
+// Bounded strict JSON preflight. Scan one document at a time. Depth counts
+// enclosing containers at each value, not object keys or closing delimiters.
+module base.strict_json
+
+import lib.core.json.codec as codec
+import lib.core.wire as wire
+import base.output as bin
+import base.json_view as view
+
+pub struct Shape:
+    pub valid: Bool
+    pub depth: Int
+    pub values: Int
+    pub items: Int
+    pub keys: Int
+    pub string_bytes: Int
+
+// Both profiles admit at most 8,192 values. Every key must be followed
+// by a value. A key belongs to one object opening offset.
+pub const MAX_BYTES: Int = 1048576
+pub const MAX_VALUES: Int = 8192
+var closer: [8193]Int
+var opening: [8193]Int
+var entries: [8193]Int
+var owner: [16384]Int
+var key_start: [16384]Int
+var key_size: [16384]Int
+var cursor: Int
+var used: Int
+var longest: Int
+
+// Optional source-order index for the bounded TOON bridge. Value zero
+// denotes a failed parse. A successful root starts at one. The next scan
+// invalidates all indices, including when it rejects the new document.
+var saved: Int
+var published: Int
+var parent: [8193]Int
+var tag: [16385]Int
+var offset: [16385]Int
+var length: [16385]Int
+var past: [16385]Int
+
+func save(c: Int, start: Int, n: Int) -> Int:
+    saved += 1
+    tag[saved] = c
+    offset[saved] = start
+    length[saved] = n
+    past[saved] = saved + 1
+    return saved
+
+pub func kind(i: Int) -> Int:
+    if i < 1 || i > published:
+        return -1
+    return tag[i]
+
+pub func after(i: Int) -> Int:
+    if i < 1 || i > published:
+        return 0
+    return past[i]
+
+pub func text(input: borrow wire.Buffer, decoded: borrow wire.Buffer, i: Int) -> wire.View:
+    if kind(i) < 0:
+        return wire.view(input, 0, -1)
+    if tag[i] == 34:
+        return wire.view(decoded, offset[i], length[i])
+    return wire.view(input, offset[i], length[i])
+
+func remember(storage: borrow wire.Buffer, object: Int, start: Int, n: Int) -> Bool:
+    let key = wire.view(storage, start, n)
+    var h = object
+    for j in 0..<n:
+        h = (h * 33 + wire.view_byte(key, j)) & 16383
+    h = h & 16383
+    while owner[h] != 0:
+        if owner[h] == object && key_size[h] == n &&
+           bin.compare(key, wire.view(storage, key_start[h], n)) == 0:
+            return false
+        h = (h + 1) & 16383
+    owner[h] = object
+    key_start[h] = start
+    key_size[h] = n
+    return true
+
+func space(c: Int) -> Bool:
+    return c == 32 || c == 9 || c == 10 || c == 13
+
+func next(src: wire.View) -> Int:
+    while space(wire.view_byte(src, cursor)):
+        cursor += 1
+    return wire.view_byte(src, cursor)
+
+// Use a one-token codec buffer for exact lexical, UTF-8 and surrogate checks.
+// The fast path never decodes an escaped key or discounts string escape bytes.
+func scalar(
+    input: borrow wire.Buffer, src: wire.View, object: Int, fast: Bool, record: Bool,
+    token: inout wire.Buffer, decoded: inout wire.Buffer
+) -> Bool:
+    let start = cursor
+    let string = wire.view_byte(src, start) == 34
+    if string:
+        cursor += 1
+        while cursor < src.len && wire.view_byte(src, cursor) != 34:
+            if wire.view_byte(src, cursor) == 92:
+                if fast && object > 0:
+                    return false
+                cursor += 1
+            cursor += 1
+        if cursor >= src.len:
+            return false
+        cursor += 1
+    else:
+        if object > 0:
+            return false
+        while cursor < src.len:
+            let c = wire.view_byte(src, cursor)
+            if c == 44 || c == 93 || c == 125 || space(c):
+                break
+            cursor += 1
+    let n = cursor - start
+    let result = codec.parse_bounded(input, start, n, token, 1)
+    if result.status != 0 || result.count != 1:
+        return false
+    if !string:
+        if record:
+            save(wire.view_byte(src, start), start, n)
+        return true
+    var bytes = n - 2
+    if fast:
+        if object > 0 && !remember(input, object, start + 1, bytes):
+            return false
+    else:
+        let value = codec.value_at(token, 0, 1)
+        bytes = codec.read_string(input, start, n, value, decoded, used)
+        if bytes < 0 || object > 0 && !remember(decoded, object, used, bytes):
+            return false
+        if record:
+            save(34, used, bytes)
+        used += bytes
+    if bytes > longest:
+        longest = bytes
+    return true
+
+func walk(
+    input: borrow wire.Buffer, n: Int, fast: Bool, record: Bool,
+    token: inout wire.Buffer, decoded: inout wire.Buffer
+) -> Shape:
+    published = 0
+    saved = 0
+    let invalid = Shape(valid: false, depth: 0, values: 0, items: 0, keys: 0, string_bytes: 0)
+    let src = wire.view(input, 0, n)
+    if n < 1 || n > MAX_BYTES || !wire.valid_view(src) || !wire.fits(token, 0, 16) ||
+       !fast && !wire.fits(decoded, 0, n):
+        return invalid
+    cursor = 0
+    used = 0
+    longest = 0
+    for i in 0..<16384:
+        owner[i] = 0
+    var depth = 0
+    var peak = 0
+    var values = 0
+    var items = 0
+    var keys = 0
+    while true:
+        if depth > peak:
+            peak = depth
+        values += 1
+        if values > MAX_VALUES:
+            return invalid
+        let c = next(src)
+        var opened = false
+        if c == 91 || c == 123:
+            if depth == MAX_VALUES:
+                return invalid
+            if record:
+                parent[depth + 1] = save(c, cursor, 0)
+            cursor += 1
+            if next(src) == c + 2:
+                cursor += 1
+            else:
+                depth += 1
+                closer[depth] = c + 2
+                opening[depth] = cursor
+                entries[depth] = 0
+                opened = true
+        else if c < 0 || !scalar(input, src, 0, fast, record, token, decoded):
+            return invalid
+        if !opened:
+            while depth > 0 && next(src) == closer[depth]:
+                if record:
+                    past[parent[depth]] = saved + 1
+                cursor += 1
+                depth -= 1
+            if depth == 0:
+                if next(src) >= 0:
+                    return invalid
+                return Shape(valid: true, depth: peak, values: values, items: items,
+                    keys: keys, string_bytes: longest)
+            if next(src) != 44:
+                return invalid
+            cursor += 1
+        entries[depth] += 1
+        if closer[depth] == 125:
+            if entries[depth] > keys:
+                keys = entries[depth]
+            if next(src) != 34 || !scalar(input, src, opening[depth], fast, record, token, decoded):
+                return invalid
+            if next(src) != 58:
+                return invalid
+            cursor += 1
+        else if entries[depth] > items:
+            items = entries[depth]
+    return invalid
+
+pub func scan(
+    input: borrow wire.Buffer, n: Int, fast: Bool,
+    token: inout wire.Buffer, decoded: inout wire.Buffer
+) -> Shape:
+    return walk(input, n, fast, false, token, decoded)
+
+// The token count cannot exceed twice MAX_VALUES: each key needs a value.
+// This index is for bounded documents, not the 64 MiB general decoder.
+pub func ordered(
+    input: borrow wire.Buffer, n: Int, token: inout wire.Buffer, decoded: inout wire.Buffer
+) -> Int:
+    published = 0
+    if n > view.LIMIT:
+        return 0
+    return ordered_extended(input, n, token, decoded)
+
+// Decoding a table can repeat field names in every JSON row. Keep the
+// same token and depth limits; walk also enforces MAX_BYTES.
+pub func ordered_extended(
+    input: borrow wire.Buffer, n: Int, token: inout wire.Buffer, decoded: inout wire.Buffer
+) -> Int:
+    published = 0
+    let shape = walk(input, n, false, true, token, decoded)
+    if !shape.valid || shape.depth > 256:
+        return 0
+    published = saved
+    return published
+
+// The fast scan precedes the token fallback. The caller checks the byte
+// limit before admitting either path. Zero in an individual field is unbounded.
+pub func accepts(s: Shape, limits: view.Limits) -> Bool:
+    return s.valid && (limits.values == 0 || s.values <= limits.values) &&
+        (limits.depth == 0 || s.depth <= limits.depth) &&
+        (limits.items == 0 || s.items <= limits.items) &&
+        (limits.keys == 0 || s.keys <= limits.keys) &&
+        (limits.string_bytes == 0 || s.string_bytes <= limits.string_bytes)
+
+// Supply one token (16 bytes) and n bytes of decoding space. A fast
+// refusal is inconclusive: escaped keys and shorter decoded strings can
+// still pass. Reject an oversized document before either pass.
+pub func validate(
+    input: borrow wire.Buffer, n: Int, limits: view.Limits,
+    token: inout wire.Buffer, decoded: inout wire.Buffer
+) -> Bool:
+    published = 0
+    if n <= 0 || n > MAX_BYTES || limits.bytes > 0 && n > limits.bytes:
+        return false
+    if accepts(scan(input, n, true, token, decoded), limits):
+        return true
+    return accepts(scan(input, n, false, token, decoded), limits)

@@ -1,0 +1,34 @@
+module commands.dev
+
+import commands.dev_loop as loop0
+import commands.dev_plan as plan
+import commands.dev_watch as watch
+import base.flags as flags
+import commands.morph_evidence as morph
+import base.paths as paths
+import base.spelling as str
+import build.temporary as stage
+
+func execute(p: borrow plan.Plan, root: Int) -> Int
+uses io:
+    if p.beauty != 0:
+        morph.load(p.beauty, p.input)
+    if p.live:
+        return watch.run(p, root)
+    return loop0.run(p, root)
+
+pub func run(first: Int) -> Int
+uses io:
+    if flags.help(first):
+        return plan.help()
+    if plan.parse(first) != 0:
+        return 2
+    let p = plan.resolve()
+    let root = flags.path("out-dir")
+    if root != 0:
+        return execute(p, paths.absolute(root))
+    let temp = stage.create(paths.absolute(str.literal(".cache")))
+    let owner = stage.suspend()
+    let status = execute(p, temp)
+    stage.finish(owner)
+    return status

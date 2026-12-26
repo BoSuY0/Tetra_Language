@@ -1,0 +1,131 @@
+// Checked cursor over the authenticated TSIR payload. Never read through the signature.
+module check.reader
+
+import check.lexer as lex
+import base.host as host
+
+var at: Int
+var end: Int
+
+pub func begin() -> Int:
+    at = 41
+    end = host.length() - 65
+    return at
+
+pub func finish() -> Int
+uses io:
+    if at != end:
+        return host.fail("TSIR: unexpected trailing bytes")
+    return 0
+
+pub func word() -> Int
+uses io:
+    var shift: Int = 0
+    var value: Int = 0
+    while at < end:
+        let b = host.byte_at(at)
+        at += 1
+        if shift == 28 && b > 15 || shift != 0 && b == 0:
+            return host.fail("TSIR: noncanonical integer")
+        value = value | (b & 127) << shift
+        if b < 128:
+            return value
+        shift += 7
+    return host.fail("TSIR: truncated integer")
+
+pub func position() -> Int:
+    return at
+
+pub func wide() -> u64
+uses io:
+    var shift: Int = 0
+    var value: u64 = 0u64
+    while at < end:
+        let b = host.byte_at(at)
+        at += 1
+        if shift == 63 && b > 1 || shift != 0 && b == 0:
+            host.fail("TSIR: noncanonical wide integer")
+            return 0u64
+        value = value | (b & 127) as u64 << shift
+        if b < 128:
+            return value
+        shift += 7
+    host.fail("TSIR: truncated wide integer")
+    return 0u64
+
+pub func count(maximum: Int) -> Int
+uses io:
+    let n = word()
+    if n < 0 || n > maximum:
+        return host.fail("TSIR: invalid length or operand")
+    return n
+
+pub func require_word(n: Int) -> Int
+uses io:
+    if word() != n:
+        return host.fail("TSIR: unsupported or inconsistent field")
+    return n
+
+pub func optional(maximum: Int) -> Int
+uses io:
+    if at < end && host.byte_at(at) == 0:
+        at += 1
+        return 0
+    return bytes(maximum)
+
+pub func bytes(maximum: Int) -> Int
+uses io:
+    let n = count(maximum)
+    if n > end - at:
+        return host.fail("TSIR: truncated text")
+    let start = at
+    at += n
+    return lex.span(start, n, 4)
+
+pub func text(s: borrow String) -> Int
+uses io:
+    let t = bytes(512)
+    if !lex.eq(t, s):
+        return host.fail("TSIR: unexpected type")
+    return t
+
+func reserved(i: Int, last: Int) -> Bool:
+    let prefix = "__tetra_"
+    if last - i < prefix.len:
+        return false
+    var j: Int = 0
+    while j < prefix.len:
+        if host.byte_at(i + j) != prefix[j] as Int:
+            return false
+        j += 1
+    return true
+
+pub func identifier() -> Int
+uses io:
+    let t = bytes(512)
+    var start: Bool = true
+    var i = lex.begin(t)
+    while i < lex.end(t):
+        let c = host.byte_at(i)
+        if start && reserved(i, lex.end(t)):
+            return host.fail("TSIR: reserved name")
+        if c == 46 && !start:
+            start = true
+        else:
+            let letter = c == 95 || c >= 65 && c <= 90 || c >= 97 && c <= 122
+            if !letter && (start || c < 48 || c > 57):
+                return host.fail("TSIR: invalid identifier")
+            start = false
+        i += 1
+    if start:
+        return host.fail("TSIR: empty identifier")
+    return lex.span(lex.begin(t), lex.end(t) - lex.begin(t), 1)
+
+pub func carriers(maximum: Int) -> Int
+uses io:
+    let n = count(maximum)
+    var i: Int = 0
+    while i < n:
+        require_word(1)
+        i += 1
+    return n

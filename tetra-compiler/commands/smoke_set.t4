@@ -1,0 +1,110 @@
+// The catalog belongs to the test suite. Its order, required exit codes,
+// and clock modes are shared with the bootstrap compiler.
+module commands.smoke_set
+
+import build.fields as row
+import base.spelling as str
+import lib.core.wire as wire
+import base.host as host
+import base.pins as pins
+
+var names: [256]Int
+var paths: [256]Int
+var codes: [256]Int
+var features: [256]Int
+var count: Int
+var desktop: Bool
+
+pub func name(i: Int) -> Int:
+    return names[i]
+
+pub func path(i: Int) -> Int:
+    return paths[i]
+
+pub func expected(i: Int) -> Int:
+    return codes[i]
+
+pub func deterministic(i: Int) -> Bool
+uses io:
+    return str.is(features[i], "clock")
+
+pub func diagnostic(i: Int) -> Int
+uses io:
+    if str.is(features[i], "actors"):
+        return str.literal("runtime not supported on wasm32")
+    if desktop:
+        // Only list operations missing a host adapter. A successful build
+        // or a different error is a failed negative test on this target.
+        let key = names[i]
+        if str.is(key, "islands_overflow"):
+            return str.literal("island capacity exceeded")
+        if str.is(key, "core_filesystem_smoke"):
+            return str.literal("scoped I/O requires Linux")
+        if str.is(key, "mmio_smoke") || str.is(key, "cap_mem_smoke") ||
+           str.is(key, "memset_smoke") || str.is(key, "flow_unsafe_cap_mem_smoke") ||
+           str.is(key, "effects_mem_smoke") || str.is(key, "core_memory_smoke") ||
+           str.is(key, "core_io_smoke") || str.is(key, "core_capability_smoke"):
+            return str.literal("raw ownership requires Linux x64")
+        if str.is(key, "surface_counter") || str.is(key, "surface_text_input") ||
+           str.is(key, "surface_migration_ui_web_smoke") ||
+           str.is(key, "surface_migration_ui_native_shell_smoke") ||
+           str.is(key, "surface_migration_dogfood_web_ui"):
+            return str.literal("headless Surface requires Linux x64")
+    return 0
+
+pub func covered(file: Int) -> Bool:
+    var i: Int = 0
+    while i < count:
+        if paths[i] == file:
+            return true
+        i += 1
+    return false
+
+func code(id: Int) -> Int
+uses io:
+    let s = str.text(id)
+    var value: Int = 0
+    var i: Int = 0
+    while i < s.len:
+        let digit = wire.view_byte(s, i) - 48
+        value = value * 10 + digit
+        if digit < 0 || digit > 9 || value > 255:
+            return row.fail("invalid smoke exit")
+        i += 1
+    return value
+
+pub func load(target: Int) -> Int
+uses io:
+    var group = "native"
+    desktop = target == 6 || target == 7
+    if target == 2:
+        group = "wasm-build-only"
+    if target == 12:
+        group = "wasm-wasi-build-only"
+    count = 0
+    let at = host.verified(pins.SMOKE_LIST)
+    row.start(str.intern(host.view(at, host.length() - at - 1)))
+    while row.next():
+        if row.size() != 4 || count == 256:
+            return row.fail("invalid smoke case")
+        let selected = str.is(row.get(0), group)
+        let key = row.get(1)
+        let value = code(row.get(2))
+        let feature = row.get(3)
+        if !row.next() || row.size() != 1 || !row.starts(row.get(0), "examples/"):
+            return row.fail("invalid smoke source")
+        if selected:
+            let file = row.get(0)
+            var i: Int = 0
+            while i < count:
+                if names[i] == key || paths[i] == file:
+                    return row.fail("duplicate smoke source or case")
+                i += 1
+            names[count] = key
+            paths[count] = file
+            codes[count] = value
+            features[count] = feature
+            count += 1
+    if count == 0:
+        return host.fail("empty smoke profile")
+    return count

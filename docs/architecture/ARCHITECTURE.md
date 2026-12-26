@@ -1,19 +1,26 @@
 # Tetra architecture
 
 The [native CLI](../../tetra-compiler/main.t4) loads source and project settings.
-The [pipeline](../../tetra-compiler/driver/pipeline.t4) resolves modules, checks the
+The [pipeline](../../tetra-compiler/build/pipeline.t4) resolves modules, checks the
 program, builds intermediate code, and selects the target emitter and linker.
 
-| Area | Work |
+Each folder is a layer. A module may import its own layer and the ones below it in this table.
+The test `compiler_layers` checks this with [the list of layers][layers].
+
+| Layer | Work |
 | --- | --- |
-| [Driver](../../tetra-compiler/driver/) | Commands, projects, tests, formatter, LSP, reports |
-| [Frontend](../../tetra-compiler/frontend/) | Tokens, syntax, files, imports and expressions |
-| [Semantic checks](../../tetra-compiler/sema/) | Types, ownership, effects and protocols |
-| [Intermediate code](../../tetra-compiler/ir/) | Lowering, representation and cleanup |
-| [Optimization](../../tetra-compiler/opt/) | Passes, allocation and layout |
+| [Commands](../../tetra-compiler/commands/) | Command line, formatter, LSP, tests and reports |
+| [Build](../../tetra-compiler/build/) | Projects, packages, caches and the pipeline |
 | [Code generation](../../tetra-compiler/codegen/) | Machine code and calling conventions |
 | [Linking](../../tetra-compiler/link/) | Symbols, object formats, executables and Wasm |
-| [Runtime](../../tetra-compiler/runtime/) | Host services, target selection and runtime providers |
+| [Optimization](../../tetra-compiler/opt/) | Passes, allocation and layout |
+| [Checks](../../tetra-compiler/check/) | Syntax, types, ownership, effects and lowering |
+| [Base](../../tetra-compiler/base/) | Files, processes, text, formats and targets |
+
+The [runtime](../../tetra-compiler/runtime/) holds the source that the compiler adds to user
+programs. No layer may import it. It also holds the indexes of the embedded files.
+
+[layers]: ../../tools/native_boundaries/layers.entries
 
 On Linux x86-64, `bash scripts/dev/bootstrap.sh` verifies the Tetra seed and rebuilds
 the compiler from source. It installs identical copies as `./tetra` and `./t` only after

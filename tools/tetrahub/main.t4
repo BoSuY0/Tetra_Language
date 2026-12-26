@@ -2,11 +2,11 @@
 // local distribution store. The compiler only resolves, fetches and verifies packages.
 module main
 
-import driver.flags as flags
-import driver.output as output
-import link.image as bin
-import runtime.files as files
-import runtime.host as host
+import base.flags as flags
+import base.printer as output
+import base.output as bin
+import base.files as files
+import base.host as host
 import tools.tetrahub.publisher as publisher
 import tools.tetrahub.serve as hub
 import tools.tetrahub.store as store

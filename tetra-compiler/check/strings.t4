@@ -1,0 +1,101 @@
+// String equality compares bytes, never the addresses of literal pools.
+// Use ordinary checked IR so all targets observe the same length and NULs.
+module check.strings
+
+import check.lexer as lex
+import check.code as ir
+import check.members as members
+import base.host as host
+import check.symbols as sym
+
+var equality: Int
+
+pub func concat(i: Int) -> Bool:
+    return ir.op(i) == ir.STRING_COPY && ir.arg(i) == ir.CONCAT
+
+// The operation that made the value on the stack. An argument without a name
+// ends before the result is used, and the result then waits in a slot.
+func producer() -> Int:
+    let last = ir.pc() - 1
+    var i = last
+    if members.waiting(last):
+        while i > 0 && (ir.op(i) != ir.SAVE || ir.arg(i) != ir.arg(last)):
+            i -= 1
+        return ir.made(i - 1)
+    return last
+
+// The copy reads both strings after evaluating both operands. The other
+// operand must not move or mutate a named input, including inside a call.
+pub func operand(first: Int, last: Int) -> Int
+uses io:
+    var start = first
+    var stop = last
+    while lex.eq(start, "(") && lex.eq(stop - 1, ")") && start + 1 < stop:
+        start += 1
+        stop -= 1
+    if start + 1 == stop && lex.kind(start) == 1 && sym.local_name(start):
+        let id = sym.lookup(sym.owner(sym.current()), start)
+        if sym.inout_binding(id):
+            return lex.ownership(start, "String addition cannot read an inout binding")
+        return id
+    let made = producer()
+    let last_op = ir.op(made)
+    if last_op == ir.TEXT || last_op == ir.STRING_COPY ||
+       last_op == ir.CALL && !sym.borrowed_result(ir.arg(made)):
+        return 0
+    return lex.ownership(start, "String addition requires a literal, owner or direct result")
+
+pub func distinct(id: Int, start: Int, stop: Int) -> Int
+uses io:
+    if id != 0:
+        let key = lex.name(sym.token(id))
+        var i = start
+        while i < stop:
+            if lex.kind(i) == 1 && lex.name(i) == key && !lex.eq(i - 1, "."):
+                return lex.ownership(i, "String addition requires distinct bindings")
+            i += 1
+    return id
+
+pub func equal() -> Int
+uses io:
+    if equality == 0:
+        equality = lex.span(host.append("=="), 2, 0)
+    let right = sym.reserve(8)
+    let left = sym.reserve(8)
+    let index = sym.reserve(8)
+    var access = 0
+    if !host.tsir():
+        access = ir.BORROW_SPAN
+    ir.emit(ir.SAVE, right, access)
+    ir.emit(ir.SAVE, left, access)
+    ir.emit(ir.LOCAL, left, 0)
+    ir.emit(ir.LENGTH, 0, 0)
+    ir.emit(ir.LOCAL, right, 0)
+    ir.emit(ir.LENGTH, 0, 0)
+    ir.emit(ir.BINARY, equality, 1)
+    let mismatch = ir.emit(ir.FALSE, 0, 0)
+    ir.emit(ir.IMM, 0, 1)
+    ir.emit(ir.SAVE, index, 0)
+    let start = ir.pc()
+    ir.emit(ir.LOCAL, index, 0)
+    ir.emit(ir.LOCAL, left, 0)
+    ir.emit(ir.LENGTH, 0, 0)
+    ir.emit(ir.LESS, 0, 0)
+    let success = ir.emit(ir.FALSE, 0, 0)
+    ir.emit(ir.LOCAL, left, 0)
+    ir.emit(ir.LOCAL, index, 0)
+    ir.emit(ir.INDEX, 3, 0)
+    ir.emit(ir.LOCAL, right, 0)
+    ir.emit(ir.LOCAL, index, 0)
+    ir.emit(ir.INDEX, 3, 0)
+    ir.emit(ir.BINARY, equality, 4)
+    let different = ir.emit(ir.FALSE, 0, 0)
+    ir.emit(ir.INC, index, 0)
+    ir.emit(ir.JUMP, start, 0)
+    ir.patch(success, ir.pc())
+    ir.emit(ir.IMM, 1, 2)
+    let done = ir.emit(ir.JUMP, 0, 0)
+    ir.patch(different, ir.pc())
+    ir.patch(mismatch, ir.pc())
+    ir.emit(ir.IMM, 0, 2)
+    return ir.patch(done, ir.pc())

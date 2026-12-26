@@ -3,12 +3,12 @@
 module backend_sample
 
 import backend_tool as t
-import driver.paths as paths
-import driver.spelling as str
+import base.paths as paths
+import base.spelling as str
 import lib.core.process as proc
-import runtime.digest as digest
-import runtime.entries as entries
-import runtime.files as files
+import base.digest as digest
+import base.entries as entries
+import base.files as files
 
 pub func source() -> Int
 uses io:

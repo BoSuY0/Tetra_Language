@@ -1,0 +1,122 @@
+// Sample an isolated process group. Wait4 reports the root high-water
+// mark; procfs reports the live group. Preserve both measurements.
+module commands.sampling
+
+import commands.action_channel as actions
+import commands.action_trace as trace
+import commands.measure_spec as spec
+import build.proc_group as group
+import build.samples as samples
+import commands.target_process as target
+import lib.core.wire as wire
+import base.clock as clock
+import base.host as host
+import base.process as process
+
+pub struct Run:
+    pub pid: Int
+    pub start: i64
+    pub finish: i64
+    pub interval: i64
+    pub warmup: i64
+    pub limit: i64
+    pub peak: i64
+    pub wait4: i64
+    pub termination: Int
+
+pub const NATURAL: Int = 1
+pub const SIGNAL: Int = 2
+pub const GRACEFUL: Int = 3
+
+func fail(pid: Int, msg: borrow String) -> Int
+uses io:
+    target.signal(pid, 9)
+    target.reap(pid)
+    return host.fail(msg)
+
+func stop(pid: Int, requested: Bool) -> Int
+uses io:
+    if !requested:
+        return fail(pid, "measured executable exceeded --max-duration")
+    if target.signal(pid, 15) != 0i64:
+        return fail(pid, "cannot terminate measured process group")
+    let until = clock.now() + 2000000000i64
+    while !process.ended(pid):
+        if clock.now() >= until:
+            return fail(pid, "target ignored sampler SIGTERM")
+        clock.until(clock.now() + 1000000i64)
+    let status = target.reap(pid)
+    if status == 0:
+        return GRACEFUL
+    if status == 15:
+        return SIGNAL
+    return host.fail("measured process failed after sampler SIGTERM")
+
+func collect(
+    pid: Int, start: i64, w: borrow spec.Work, s: borrow spec.Schedule,
+    ready: Int, buf: inout wire.Buffer
+) -> Int
+uses io:
+    let warm = start + s.warmup
+    let deadline = warm + s.duration
+    while clock.now() < warm:
+        if process.ended(pid):
+            return fail(pid, "measured executable exited during warmup")
+        var next = clock.now() + 10000000i64
+        if next > warm:
+            next = warm
+        clock.until(next)
+    if ready != 0:
+        trace.ready(ready, w)
+    let interactive = spec.interactive(w)
+    var next_sample = clock.now()
+    var driver = false
+    while true:
+        if driver:
+            actions.done()
+        if process.ended(pid):
+            let code = target.reap(pid)
+            if code != 0 || ready != 0:
+                return host.fail("measured executable failed or exited before sampler stop")
+            if interactive:
+                if !driver:
+                    return host.fail("missing first interaction sample")
+                while !actions.done():
+                    if clock.now() >= deadline:
+                        return host.fail("incomplete action trace")
+                    clock.until(clock.now() + 1000000i64)
+            return NATURAL
+        let observed = group.sample(pid, buf)
+        if interactive && !driver && observed > 0:
+            actions.start()
+            driver = true
+        let now = clock.now()
+        if now >= deadline:
+            return stop(pid, s.stop)
+        // Skip elapsed ticks; never synthesize points to fill missed samples.
+        if next_sample <= now:
+            let ticks = (now - next_sample) / s.interval + 1i64
+            next_sample += ticks * s.interval
+        if next_sample > deadline:
+            next_sample = deadline
+        clock.until(next_sample)
+    return 0
+
+pub func run(
+    file: Int, exe: Int, w: borrow spec.Work, s: borrow spec.Schedule, ready: Int
+) -> Run
+uses io:
+    group.open()
+    samples.open((s.duration / s.interval) as Int + 4)
+    var buf = wire.allocate(65537)
+    let start = clock.wall()
+    let mono = clock.now()
+    let pid = target.launch(file, exe, w, ready)
+    let state = collect(pid, mono, w, s, ready, buf)
+    let finish = clock.wall()
+    wire.close(buf)
+    let wait4 = target.peak()
+    let peak = samples.peak(wait4, start, finish)
+    return Run(pid: pid, start: start, finish: finish, interval: s.interval / 1000i64,
+        warmup: s.warmup / 1000i64, limit: s.duration / 1000i64, peak: peak, wait4: wait4,
+        termination: state)

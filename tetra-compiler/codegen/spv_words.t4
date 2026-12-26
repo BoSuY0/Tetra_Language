@@ -2,11 +2,11 @@
 // The temporary section tag never enters the low 12 bits of an opcode.
 module codegen.spv_words
 
-import ir.device as d
-import ir.spirv_ops as sp
-import link.image as bin
-import runtime.column as column
-import runtime.host as host
+import check.device as d
+import check.spirv_ops as sp
+import base.output as bin
+import base.column as column
+import base.host as host
 
 pub const CAP: Int = 0
 pub const EXT: Int = 1

@@ -1,9 +1,0 @@
-module runtime.target_order
-
-// Keep the release order stable; the experimental cross targets follow it.
-const ORDER: [16]i32 = [1, 6, 7, 12, 2, 4, 13, 14, 15, 5, 16, 3, 8, 9, 10, 11]
-pub const SUPPORTED: Int = 7
-pub const RELEASED: Int = 12
-
-pub func ordinal(i: Int) -> Int:
-    return ORDER[i]

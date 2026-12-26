@@ -3,17 +3,17 @@
 module codegen.fault_abi
 
 import codegen.abi as abi
-import frontend.faults as faults
-import frontend.lexer as lex
-import ir.code as ir
+import check.faults as faults
+import check.lexer as lex
+import check.code as ir
 import link.dynamic as dynamic
 import link.elf as elf
 import link.fixups as links
-import link.image as bin
+import base.output as bin
 import opt.inline as inliner
-import runtime.column as column
-import runtime.host as host
-import sema.symbols as sym
+import base.column as column
+import base.host as host
+import check.symbols as sym
 
 const HEADER: Int = 136
 const STRIDE: Int = 32

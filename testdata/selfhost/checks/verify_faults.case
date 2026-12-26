@@ -33,7 +33,7 @@
 : repo/unit/property.t4
 + module property
 +
-+ import runtime.host as host
++ import base.host as host
 +
 + func main() -> Int
 + uses io:
@@ -112,7 +112,7 @@ $ /usr/bin/bash session {verify} {dir} @/.
 +     --new-test-budget=5s
 + $verify mutate unit/suite.t4 small version --max-mutants=9 --detection-matrix
 + echo "a new compiler does not count against the limit of a test"
-+ $verify mutate tetra-compiler/driver/archive.t4 version --max-mutants=1
++ $verify mutate tetra-compiler/build/archive.t4 version --max-mutants=1
 + echo "done"
 $ /usr/bin/bash session {verify} {dir} @/.
 T ok      small
@@ -126,7 +126,7 @@ T noticed  unit/suite.t4:3 + => - small
 T missed by the named tests
 T no fault of its own: version
 T a new compiler does not count against the limit of a test
-T MISSED   tetra-compiler/driver/archive.t4
+T MISSED   tetra-compiler/build/archive.t4
 - no fault of its own: small
 = a property run shrinks the first failing input
 . checkout

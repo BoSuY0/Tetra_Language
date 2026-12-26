@@ -5,16 +5,16 @@ import backend_api as api
 import backend_fixture as fx
 import backend_process as service
 import backend_tool as t
-import driver.document as data
-import driver.paths as paths
-import driver.spelling as str
+import base.document as data
+import base.paths as paths
+import base.spelling as str
 import lib.core.http.date as date
 import lib.core.http.message as msg
 import lib.core.net.socket as net
 import lib.core.process as proc
 import lib.core.wire as w
-import link.image as bin
-import runtime.clock as clock
+import base.output as bin
+import base.clock as clock
 
 var port: Int
 var request: [2]Int

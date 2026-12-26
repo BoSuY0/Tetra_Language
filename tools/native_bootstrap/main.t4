@@ -2,25 +2,25 @@
 // directly with the raw pinned seed. It never searches PATH for a compiler.
 module main
 
-import driver.document as doc
-import driver.paths as paths
-import driver.sources as sources
-import driver.spelling as str
+import base.document as doc
+import base.paths as paths
+import build.sources as sources
+import base.spelling as str
 import lib.core.json.codec as codec
 import lib.core.process as process
 import lib.core.process.capture as capture
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.bundle as bundle
-import runtime.clock as clock
-import runtime.digest as digest
-import runtime.entries as entries
-import runtime.files as files
-import runtime.host as host
-import runtime.inflate as inflate
-import runtime.stream as stream
-import runtime.supervised_capture as supervised
+import base.output as bin
+import base.bundle as bundle
+import base.clock as clock
+import base.digest as digest
+import base.entries as entries
+import base.files as files
+import base.host as host
+import base.inflate as inflate
+import base.stream as stream
+import base.supervised_capture as supervised
 import tools.native_elf as native
 
 const USAGE: String = "build DIR|recover DIR EXE SHA|prove DIR PINS|installed/samples DIR BIN PINS"

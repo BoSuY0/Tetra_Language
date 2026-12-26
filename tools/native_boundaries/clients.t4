@@ -5,34 +5,32 @@ module main
 import codegen.abi as abi
 import lib.core.wire as wire
 import link.assembly as assembler
-import link.image as image
-import link.json as json
-import runtime.files as files
-import runtime.host as host
-import runtime.json_writer as writer
-import runtime.output as output
+import base.output as image
+import base.json_writer as json
+import base.files as files
+import base.host as host
 
 func main() -> Int
 uses io:
-    output.raw("prefix:")
+    image.raw("prefix:")
     let start = image.pos()
-    writer.canonical()
+    json.canonical()
     json.object()
-    writer.number("line", 42)
+    json.number("line", 42)
     json.field("text", "<a>\n")
-    writer.close()
+    json.close()
     if start != 7 || !files.equal(image.view(), "prefix:{\"line\":42,\"text\":\"<a>\\n\"}"):
         return host.fail("writers did not share output or JSON state")
     image.rewind(start)
     json.reset()
-    writer.object()
+    json.object()
     json.field("text", "<")
-    writer.close()
-    if !files.equal(output.tail(start), "{\n  \"text\": \"\\u003c\"\n}\n"):
+    json.close()
+    if !files.equal(image.tail(start), "{\n  \"text\": \"\\u003c\"\n}\n"):
         return host.fail("writer reset lost the shared prefix or escaping mode")
 
     // mov r10, [rsp - 8] and mov [esp + 4], eax. Alternate public APIs.
-    output.rewind(start)
+    image.rewind(start)
     abi.mem(0x8b, 10, 4, -8)
     assembler.address(0x89, 0, 4, 4)
     let data = image.tail(start)
@@ -46,6 +44,6 @@ uses io:
         if wire.view_byte(data, 5 + i) != 255 || wire.view_byte(data, 12 + i) != 0:
             return host.fail("wrong signed displacement")
     image.rewind(start)
-    if !files.equal(output.view(), "prefix:"):
+    if !files.equal(image.view(), "prefix:"):
         return host.fail("lost prefix after rewind")
     return 0

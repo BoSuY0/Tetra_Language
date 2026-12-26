@@ -1,0 +1,162 @@
+// Cross-check the documented release surface against real target entries,
+// format registrations and public exports. Extra experimental targets are
+// visible in the compiler registry but are outside the release manifest.
+module commands.installation
+
+import base.document as data
+import build.metadata as metadata
+import base.paths as paths
+import build.platforms as platforms
+import base.spelling as str
+import check.lexer as lex
+import lib.core.json.codec as codec
+import lib.core.wire as wire
+import check.actor_symbols as actor_api
+import base.host as host
+import base.targets as targets
+
+var required: [29]Int
+var matched: [32]Bool
+
+pub func register() -> Int
+uses io:
+    actor_api.register()
+    var index: Int = 0
+    while index < actor_api.STATUS:
+        required[index] = str.intern(actor_api.name(index))
+        index += 1
+    required[23] = str.literal("__tetra_report_failure")
+    required[24] = str.literal("__tetra_privacy_token_current_v1")
+    required[25] = str.literal("__tetra_privacy_token_consume_v1")
+    required[26] = str.literal("linux-x64")
+    required[27] = str.literal("macos-x64")
+    required[28] = str.literal("windows-x64")
+    return 29
+
+pub func exported(path: Int, first: Int, end: Int) -> Bool
+uses io:
+    if paths.kind(path) != 8:
+        return false
+    paths.read(path)
+    if lex.document() != 0:
+        return false
+    var i = first
+    while i < end:
+        matched[i] = false
+        i += 1
+    var t: Int = 1
+    while lex.kind(t) != 0:
+        if lex.eq(t, "@") && lex.eq(t + 1, "export") && lex.eq(t + 2, "(") &&
+           lex.kind(t + 3) == 3 && lex.eq(t + 4, ")"):
+            let id = str.token(t + 3)
+            i = first
+            while i < end:
+                if id == required[i]:
+                    matched[i] = true
+                i += 1
+        t += 1
+    i = first
+    while i < end:
+        if !matched[i]:
+            return false
+        i += 1
+    return true
+
+func member(d: borrow data.Document, at: Int, name: borrow String) -> Int
+uses io:
+    let key = data.field(d, at, name)
+    if key < 0:
+        return 0
+    return str.intern(data.string(d, key))
+
+func strings(d: borrow data.Document, array: Int, start: Int, stop: Int) -> Bool
+uses io:
+    let a = data.token(d, array)
+    if a.kind != codec.ARRAY || a.next - array - 1 != stop - start:
+        return false
+    var i = start
+    while i < stop:
+        var j = array + 1
+        while j < a.next && str.intern(data.string(d, j)) != required[i]:
+            j += 1
+        if j == a.next:
+            return false
+        i += 1
+    return true
+
+func triples(d: borrow data.Document) -> Bool
+uses io:
+    let a = data.field(d, 0, "targets")
+    let array = data.token(d, a)
+    if array.kind != codec.ARRAY:
+        return false
+    var seen: Int = 0
+    var j = a + 1
+    while j < array.next:
+        let id = member(d, j, "triple")
+        var i: Int = 0
+        while i < platforms.RELEASED && !str.is(id, targets.name(platforms.ordinal(i))):
+            i += 1
+        if i == platforms.RELEASED || seen & (1 << i) != 0:
+            return false
+        seen = seen | (1 << i)
+        j = data.token(d, j).next
+    return seen == (1 << platforms.RELEASED) - 1
+
+func format_name(d: borrow data.Document, j: Int) -> Int
+uses io:
+    let extension = member(d, j, "extension")
+    if extension != 0:
+        return extension
+    return member(d, j, "file_name")
+
+func enabled(d: borrow data.Document, j: Int, key: borrow String) -> Bool:
+    return data.token(d, data.field(d, j, key)).kind == codec.TRUE
+
+func formats(d: borrow data.Document) -> Int
+uses io:
+    let a = data.field(d, 0, "formats")
+    let array = data.token(d, a)
+    if array.kind != codec.ARRAY:
+        return 0
+    let first = metadata.load(false)
+    let length = host.length() - first - 1
+    var catalog = data.allocate(length)
+    if !wire.put_view(catalog.body, 0, host.view(first, length)) ||
+       data.parse(catalog, length) != 0:
+        data.close(catalog)
+        return 0
+    let result = verify_formats(d, catalog, a, array.next)
+    data.close(catalog)
+    return result
+
+func verify_formats(
+    d: borrow data.Document,
+    catalog: borrow data.Document,
+    a: Int,
+    after: Int
+) -> Int
+uses io:
+    var i: Int = 1
+    var count: Int = 0
+    while i < catalog.count:
+        let key = format_name(catalog, i)
+        var j = a + 1
+        while j < after && format_name(d, j) != key:
+            j = data.token(d, j).next
+        if key == 0 || j == after || member(catalog, i, "role") != member(d, j, "role") ||
+           enabled(catalog, i, "primary") != enabled(d, j, "primary") ||
+           enabled(catalog, i, "legacy") != enabled(d, j, "legacy"):
+            return 0
+        count += 1
+        i = data.token(catalog, i).next
+    return count
+
+pub func manifest(d: borrow data.Document) -> Int
+uses io:
+    let abi = data.field(d, 0, "runtime_abi")
+    if abi < 0 || !strings(d, data.field(d, abi, "actors_required_symbols"), 0, 18) ||
+       !strings(d, data.field(d, abi, "time_required_symbols"), 18, 23) ||
+       !strings(d, data.field(d, abi, "actors_supported_targets"), 26, 29) || !triples(d):
+        return 0
+    return formats(d)

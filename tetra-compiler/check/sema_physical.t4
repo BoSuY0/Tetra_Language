@@ -1,0 +1,242 @@
+// The object boundary must authenticate the exact positions of hidden
+// domain, authority and owner-token lanes, in addition to the public API.
+module check.sema_physical
+
+import check.lexer as lex
+import lib.core.wire as wire
+import base.output as bin
+import base.diagnostic as diagnostic
+import base.digest as sha
+import base.host as host
+import check.signature as sig
+import check.symbols as sym
+
+pub const DIRECT: Int = 10
+
+pub func require_adapter(t: Int, owners: Bool) -> Int
+uses io:
+    if !host.object() || host.target_id() == 1 || host.ilp32() && !owners:
+        return 0
+    let start = bin.pos()
+    bin.byte0(34)
+    bin.raw(host.triple())
+    bin.raw("\" has no physical adapter for hidden Memory or owner-token CallABI v3")
+    diagnostic.mark(3003)
+    return lex.detail(t, "target ", bin.tail(start))
+
+pub func memory_abi() -> Int:
+    return bin.raw("a3528d2dd68563f9976dc4e3c297a1fda5a92e360363bf220c5e1ba337877064")
+
+pub func owned(id: Int, index: Int) -> Bool:
+    let mode = sym.mode(id, index)
+    return (mode == 0 || mode == 3) && sym.slice(sym.argtype(id, index))
+
+pub func output(id: Int) -> Bool:
+    return sym.slice(sym.typ(id)) && !sym.borrowed_result(id)
+
+pub func tokens(id: Int) -> Int:
+    var count: Int = 0
+    var i: Int = 0
+    while i < sym.size(id):
+        if owned(id, i):
+            count += 1
+        i += 1
+    return count
+
+pub func profile(id: Int) -> Bool:
+    return sym.effect(id) & 8 != 0 || output(id) || tokens(id) != 0
+
+// Linux ILP32 objects describe their memory layout, but cannot exchange
+// domain handles or owner tokens. Only private memory is usable there.
+pub func memory(id: Int) -> Bool:
+    return !host.ilp32() && profile(id)
+
+pub func supported(id: Int) -> Bool:
+    if !profile(id):
+        return true
+    if host.ilp32() && (output(id) || tokens(id) != 0 || sym.carries_view(sym.typ(id), 0)):
+        return false
+    var i: Int = 0
+    while i < sym.size(id):
+        let ty = sym.argtype(id, i)
+        if host.ilp32() && sym.slice(ty):
+            return false
+        if sym.pointer(ty) || sym.record(ty) && sym.carries_view(ty, 0):
+            return false
+        i += 1
+    return true
+
+pub func results(id: Int) -> Int:
+    let values = sig.returns(id)
+    if values >= 0 && output(id):
+        return values + 1
+    return values
+
+pub func source(id: Int) -> Int:
+    var first: Int = 0
+    if memory(id):
+        first += 2
+    if results(id) > DIRECT:
+        first += 1
+    return first
+
+pub func inputs(id: Int) -> Int:
+    let n = sig.parameters(id)
+    if n < 0 || !memory(id):
+        return n
+    return source(id) + n + tokens(id)
+
+func lane(position: Int) -> Int:
+    if position < 0:
+        bin.raw("{\"site\":\"result\",\"param_index\":-1")
+    else:
+        bin.raw("{\"site\":\"param\",\"param_index\":")
+        bin.number(position)
+    return bin.raw(",\"leaf_path\":\"\",\"kind\":\"authority\"}")
+
+func owners(id: Int) -> Int
+uses io:
+    let start = bin.pos()
+    bin.raw("{\"schema\":\"tetra.owner-token-abi.v1\"")
+    if tokens(id) > 0 || output(id):
+        bin.raw(",\"lanes\":[")
+        var comma = false
+        var i: Int = 0
+        while i < sym.size(id):
+            if owned(id, i):
+                if comma:
+                    bin.byte0(44)
+                lane(i)
+                comma = true
+            i += 1
+        if output(id):
+            if comma:
+                bin.byte0(44)
+            lane(-1)
+        bin.byte0(93)
+    bin.byte0(125)
+    let digest = sha.hex(bin.tail(start))
+    bin.rewind(bin.pos() - 1)
+    bin.raw(",\"digest\":\"sha256:")
+    bin.append(digest)
+    return bin.pair(34, 125)
+
+func layouts(id: Int) -> Int:
+    if sym.size(id) == 0:
+        return 0
+    bin.raw(",\"param_layouts\":[")
+    var i: Int = 0
+    while i < sym.size(id):
+        if i != 0:
+            bin.byte0(44)
+        let size = sig.slots(sym.argtype(id, i), 0)
+        var writeback: Int = 0
+        if sym.mode(id, i) == 2:
+            bin.raw("{\"mode\":\"inout\"")
+            writeback = size
+        else:
+            bin.raw("{\"mode\":\"input\"")
+        bin.raw(",\"input_value_slots\":")
+        bin.number(size)
+        bin.raw(",\"inout_value_slots\":")
+        bin.number(writeback)
+        bin.byte0(125)
+        i += 1
+    return bin.byte0(93)
+
+func parameters(id: Int) -> Int:
+    if tokens(id) == 0:
+        return 0
+    let start = source(id) + sig.parameters(id)
+    var slot = start
+    var i: Int = 0
+    bin.raw(",\"param_token_slots\":[")
+    while i < sym.size(id):
+        if owned(id, i):
+            if slot != start:
+                bin.byte0(44)
+            bin.raw("{\"slot\":")
+            bin.number(slot)
+            bin.raw(",\"lane\":")
+            lane(i)
+            bin.byte0(125)
+            slot += 1
+        i += 1
+    return bin.byte0(93)
+
+func transport(id: Int) -> Int:
+    let n = results(id)
+    let size = sig.slots(sym.typ(id), 0)
+    if n > 0:
+        bin.raw(",\"result_slots\":[")
+        var j: Int = 0
+        while j < n:
+            if j != 0:
+                bin.byte0(44)
+            bin.raw("{\"slot\":")
+            bin.number(j)
+            if j < size:
+                bin.raw(",\"kind\":\"result_value\"")
+            else if j == size && output(id):
+                bin.raw(",\"kind\":\"result_token\",\"token\":")
+                lane(-1)
+            else:
+                bin.raw(",\"kind\":\"inout_value\"")
+            bin.byte0(125)
+            j += 1
+        bin.byte0(93)
+    bin.raw(",\"result_slot_count\":")
+    bin.number(n)
+    bin.raw(",\"status_slot\":-1,\"transport\":")
+    if n <= DIRECT:
+        bin.raw("\"registers\",\"register_return_slots\":")
+        return bin.number(n)
+    bin.raw("\"sret_frame\",\"register_return_slots\":0,\"sret_frame\":{")
+    bin.raw("\"hidden_param_slot\":0,\"alignment\":16,\"payload_bytes\":")
+    bin.number(n * 8)
+    bin.raw(",\"frame_bytes\":")
+    bin.number(n * 8 + 15 & -16)
+    return bin.byte0(125)
+
+pub func digest(id: Int, semantic: wire.View) -> wire.View
+uses io:
+    if !memory(id) || !supported(id) || inputs(id) < 0 || results(id) < 0 ||
+       inputs(id) + results(id) > 65536:
+        host.fail("unsupported physical memory contract")
+    let start = bin.pos()
+    if start > 12582912:
+        host.fail("TOBJ contract too large")
+    bin.raw("{\"namespace\":\"tetra.call-abi.physical-digest.linux-x64.v3\",")
+    bin.raw("\"value\":{\"schema\":\"tetra.call-abi.linux-x64.v3\",")
+    bin.raw("\"memory_call_abi_contract\":\"")
+    memory_abi()
+    bin.raw("\",\"logical_function_contract_digest\":\"sha256:")
+    bin.append(semantic)
+    bin.byte0(34)
+    layouts(id)
+    bin.raw(",\"source_param_count\":")
+    bin.number(sym.size(id))
+    bin.raw(",\"param_value_slots\":")
+    bin.number(sig.parameters(id))
+    bin.raw(",\"result_value_slots\":")
+    let words = sig.slots(sym.typ(id), 0)
+    bin.number(words)
+    bin.raw(",\"inout_value_slots\":")
+    bin.number(sig.returns(id) - words)
+    bin.raw(",\"error_value_slots\":0,\"throws\":false,\"requires_mem_domain\":true")
+    bin.raw(",\"memory_domain_slot\":")
+    bin.number(source(id) - 2)
+    bin.raw(",\"allocator_authority_slot\":")
+    bin.number(source(id) - 1)
+    bin.raw(",\"source_value_base_slot\":")
+    bin.number(source(id))
+    bin.raw(",\"owner_tokens\":")
+    owners(id)
+    parameters(id)
+    bin.raw(",\"physical_param_slots\":")
+    bin.number(inputs(id))
+    transport(id)
+    bin.raw(",\"logical_digest\":\"\",\"physical_digest\":\"\",\"digest\":\"\"}}")
+    let result = sha.hex(bin.tail(start))
+    bin.rewind(start)
+    return result

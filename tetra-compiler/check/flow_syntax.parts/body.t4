@@ -1,0 +1,288 @@
+module check.flow_syntax
+
+func initializer(level: Int, start: Int, trailing: Bool) -> Bool:
+    let open = lex.take()
+    if trailing && !is("}") && row(open) == row(open - 1) &&
+       (lex.kind(lex.at()) != 1 || reserved() || !lex.eq(lex.at() + 1, ":")):
+        return expression(1, level + 1, start) && need("}")
+    while !is("}") && lex.kind(lex.at()) != 0:
+        if lex.accept(",") || lex.accept(";"):
+            continue
+        if !word() || !need(":") || !expression(1, level + 1, start):
+            return false
+    return need("}")
+
+func match_expression(level: Int) -> Bool:
+    let head = lex.take()
+    if !expression(1, level + 1, head) || !need("{"):
+        return false
+    var found = false
+    while lex.kind(lex.at()) != 0 && !is("}"):
+        if lex.accept(";"):
+            continue
+        if !need("case") || !pattern(0):
+            return false
+        if lex.accept("if") && !expression(1, level + 1, lex.at() - 1):
+            return false
+        if !need("{") || !expression(1, level + 1, lex.at()):
+            return false
+        lex.accept(";")
+        if !need("}"):
+            return false
+        found = true
+    if !need("}"):
+        return false
+    return found || report(EMPTY_MATCH, row(head), column(head))
+
+func expression(rank: Int, level: Int, start: Int) -> Bool:
+    if level >= 64:
+        return reject(NESTING)
+    if is("fn") || is("fun") || is("func"):
+        let start_fn = lex.take()
+        if lex.kind(lex.at()) == 1 && !reserved():
+            return reject(NAMED_CLOSURE)
+        // Only single-return closures are covered. Keep the expression
+        // depth bound and restore the enclosing function's return mode.
+        let closure = begin(CLOSURE, start_fn, level)
+        let outer = unit_return
+        if !signature(false):
+            return false
+        unit_return = outer
+        if !need("{") || !need("return"):
+            return false
+        let result = begin(RETURN, lex.at() - 1, level + 1)
+        if !expression(1, level + 1, lex.at() - 1):
+            return false
+        finish(result)
+        lex.accept(";")
+        if !need("}"):
+            return false
+        // Nested closures complete before the surrounding expression.
+        closure_count += 1
+        flags[closure] = closure_count
+        counts[closure] = 1
+        return finish(closure)
+    let kind = lex.kind(lex.at())
+    var callable = kind == 1 && !reserved()
+    var can_index = callable || is("(") || kind >= 2 && kind <= 5
+    if is("match") || is("catch"):
+        if !match_expression(level):
+            return false
+    else if lex.accept("("):
+        if !expression(1, level + 1, lex.at()) || !need(")"):
+            return false
+    else if lex.accept("-") || lex.accept("!") || lex.accept("~") || lex.accept("&"):
+        if !expression(11, level + 1, start):
+            return false
+    else if kind == 1 && reserved() && !is("true") && !is("false") && !is("none"):
+        return unexpected("expression")
+    else if kind >= 1 && kind <= 5 || kind == quoted.INTERPOLATION:
+        lex.take()
+    else:
+        return unexpected("expression")
+    var previous = 0
+    let condition = lex.eq(start, "if") || lex.eq(start, "match") || lex.eq(start, "for") ||
+        lex.eq(start, "while") || lex.eq(start, "catch")
+    while lex.kind(lex.at()) != 0:
+        if is("{") && (callable || lex.eq(lex.at() - 1, ")") && kind == 1) && !condition:
+            let c = host.byte_at(lex.begin(lex.at() - 1))
+            if !initializer(level, start, c == 95 || c == 41 || c >= 97 && c <= 122):
+                return false
+            callable = false
+            continue
+        if rank < 11 && lex.accept("as"):
+            if !type_ref(0):
+                return false
+            continue
+        if can_index && lex.accept("["):
+            if !expression(1, level + 1, start) || !need("]"):
+                return false
+            continue
+        if can_index && lex.accept("."):
+            callable = true
+            if lex.kind(lex.at()) == 2:
+                lex.take()
+            else if !word():
+                return false
+            continue
+        if callable && lex.accept("("):
+            callable = false
+            if !lex.accept(")"):
+                while true:
+                    if lex.kind(lex.at()) == 1 && !reserved() && lex.eq(lex.at() + 1, ":"):
+                        lex.take()
+                        lex.take()
+                    if !expression(1, level + 1, start):
+                        return false
+                    if !lex.accept(","):
+                        break
+                if !need(")"):
+                    return false
+            continue
+        var op = lex.precedence(lex.at())
+        let range = is("..<") || is("..=")
+        if range:
+            op = 1
+        if op < rank:
+            break
+        if op == previous && op == 3:
+            return reject(EQUALITY)
+        if op == previous && op == 4:
+            return reject(RELATION)
+        previous = op
+        lex.take()
+        if !expression(op + 1, level + 1, start):
+            return false
+        if range && (is("..<") || is("..=")):
+            return reject(RANGE_CHAIN)
+        callable = false
+        can_index = false
+    return true
+
+func binding() -> Bool:
+    let start = lex.at() - 1
+    if !word():
+        return false
+    if lex.accept(":") && !type_ref(0):
+        return false
+    return need("=") && expression(1, 0, start)
+
+// A pattern permits payloads, ranges and alternatives, not arbitrary
+// arithmetic or calls with empty argument lists.
+func pattern_atom(depth: Int) -> Bool:
+    if depth >= 64:
+        return reject(NESTING)
+    if lex.accept("-"):
+        if lex.kind(lex.at()) != 2:
+            return unexpected("expression")
+    if lex.kind(lex.at()) >= 2 && lex.kind(lex.at()) <= 5 ||
+       is("true") || is("false") || is("none"):
+        lex.take()
+        return true
+    if lex.kind(lex.at()) != 1 || reserved():
+        return unexpected("match pattern")
+    let first = lex.at()
+    if !qualified():
+        return false
+    if !lex.accept("("):
+        return true
+    let open = lex.at() - 1
+    if open == first + 1 && !lex.eq(first, "some"):
+        return report(PAYLOAD_PATH, row(first), column(first))
+    if is(")"):
+        return report(EMPTY_PATTERN, row(open), column(open))
+    while true:
+        if !pattern(depth + 1):
+            return false
+        if !lex.accept(","):
+            break
+    return need(")")
+
+func pattern(depth: Int) -> Bool:
+    while true:
+        if !pattern_atom(depth):
+            return false
+        if (lex.accept("..<") || lex.accept("..=")) && !pattern_atom(depth):
+            return false
+        if !lex.accept("|"):
+            break
+    return true
+
+func arms(parent: Int, depth: Int) -> Bool:
+    if !need("{"):
+        return false
+    while is("case"):
+        let start = lex.take()
+        let arm = begin(CASE, start, depth)
+        if !pattern(0) || !block(arm, depth + 1):
+            return false
+        finish(arm)
+        counts[parent] += 1
+    if counts[parent] == 0:
+        return unexpected("case")
+    return need("}")
+
+func statement(depth: Int) -> Bool:
+    if depth >= 64:
+        return reject(NESTING)
+    let start = lex.at()
+    if lex.accept("let") || lex.accept("var") || lex.accept("val"):
+        let id = begin(LET, start, depth)
+        return binding() && finish(id)
+    if is("return") || is("expect") || is("throw"):
+        var result = RETURN
+        if is("expect"):
+            result = EXPECT
+        else if is("throw"):
+            result = THROW
+        lex.take()
+        let value = begin(result, start, depth)
+        if result == RETURN && unit_return && (!remaining(row(start)) || is("}") || is(";")):
+            return finish(value)
+        return expression(1, 0, start) && finish(value)
+    if lex.accept("continue"):
+        return finish(begin(CONTINUE, start, depth))
+    if lex.accept("break"):
+        return finish(begin(BREAK, start, depth))
+    if lex.accept("match"):
+        let match_id = begin(MATCH, start, depth)
+        return expression(1, 0, start) && arms(match_id, depth + 1) && finish(match_id)
+    if is("if") || is("while") || is("for"):
+        var kind = IF
+        if is("while"):
+            kind = WHILE
+        if is("for"):
+            kind = FOR
+        lex.take()
+        let branch = begin(kind, start, depth)
+        if kind == IF && lex.accept("let"):
+            kinds[branch] = IF_LET
+            if lex.kind(lex.at()) != 1 || reserved():
+                return unexpected("match pattern")
+            if !word() || !need("="):
+                return false
+        if kind == FOR && (!word() || !need("in")):
+            return false
+        if !expression(1, 0, start) || !block(branch, depth + 1):
+            return false
+        if kind == IF && lex.accept("else"):
+            if is("if"):
+                if !statement(depth + 1):
+                    return false
+                counts[branch] += 1
+            else if !block(branch, depth + 1):
+                return false
+        return finish(branch)
+    if planned():
+        return false
+    if lex.kind(start) != 1 || reserved() && !is("fn") && !is("fun") && !is("func"):
+        return unexpected("statement")
+    let other = begin(EXPR, start, depth)
+    if !expression(11, 0, start):
+        return false
+    if lex.eq(lex.at() - 1, ")") || lex.eq(lex.at() - 1, "}"):
+        return finish(other)
+    let split = is("+") || is("-") || is("*") || is("/") || is("%") || is("&") ||
+        is("|") || is("^") || is("<<") || is(">>")
+    if split && lex.eq(lex.at() + 1, "="):
+        lex.take()
+    if is("=") || lex.assignment(lex.at()):
+        kinds[other] = ASSIGN
+        lex.take()
+        if !expression(1, 0, start):
+            return false
+        return finish(other)
+    return unexpected("=")
+
+func block(parent: Int, depth: Int) -> Bool:
+    if depth >= 64:
+        return reject(NESTING)
+    if !need("{"):
+        return false
+    while lex.kind(lex.at()) != 0 && !is("}"):
+        let before = lex.at()
+        if !statement(depth) || lex.at() <= before:
+            return false
+        counts[parent] += 1
+        lex.accept(";")
+    return need("}")

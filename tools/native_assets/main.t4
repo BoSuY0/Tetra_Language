@@ -1,25 +1,25 @@
 // Write the indexes of the files that the compiler embeds, and the digest of every file that it
-// trusts by name. tetra-compiler/runtime/pins.t4 is the only list of these files. No compiler
+// trusts by name. tetra-compiler/base/pins.t4 is the only list of these files. No compiler
 // subprocess is used, and no existing index is an input.
 module main
 
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as str
+import base.lines as lines
+import base.paths as paths
+import base.spelling as str
 import lib.core.string.utf8 as utf8
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.column as col
-import runtime.digest as digest
-import runtime.entries as entries
-import runtime.files as files
-import runtime.host as host
-import runtime.pins as pins
-import runtime.stream as stream
+import base.output as bin
+import base.column as col
+import base.digest as digest
+import base.entries as entries
+import base.files as files
+import base.host as host
+import base.pins as pins
+import base.stream as stream
 
 const USAGE: String = "assets [--root DIR] [renew | --emit LIST]"
-const PINS: String = "tetra-compiler/runtime/pins.t4"
+const PINS: String = "tetra-compiler/base/pins.t4"
 const TEMPLATES: String = "assets/templates"
 var root: Int
 var buffer: wire.Buffer

@@ -2,13 +2,13 @@
 // come exclusively from RenderIR, including for a signed portable artifact.
 module link.wgsl
 
-import frontend.lexer as lex
-import ir.device as d
-import ir.kernel as sig
-import ir.render as graph
-import link.image as bin
-import link.json as json
-import runtime.host as host
+import check.lexer as lex
+import check.device as d
+import check.kernel as sig
+import check.render as graph
+import base.output as bin
+import base.json_writer as json
+import base.host as host
 
 var order: [1024]Int
 var occupied: [4000]u8

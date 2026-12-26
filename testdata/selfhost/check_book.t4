@@ -5,11 +5,11 @@ module check_book
 import backend_tool as t
 import case_book as book
 import case_records as rec
-import driver.paths as paths
-import driver.spelling as s
+import base.paths as paths
+import base.spelling as s
 import lib.core.wire as w
-import runtime.files as files
-import runtime.host as host
+import base.files as files
+import base.host as host
 
 func divided(given: Int) -> Bool
 uses io:

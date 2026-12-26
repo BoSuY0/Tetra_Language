@@ -3,12 +3,12 @@
 // record_calls addends FILE gives converted COFF calls their ELF addend.
 module record_calls
 
-import driver.paths as paths
-import driver.spelling as s
+import base.paths as paths
+import base.spelling as s
 import lib.core.wire as w
-import link.image as bin
-import runtime.files as files
-import runtime.host as host
+import base.output as bin
+import base.files as files
+import base.host as host
 
 const SIZES: Int = 64
 

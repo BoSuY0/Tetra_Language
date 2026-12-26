@@ -1,0 +1,49 @@
+module build.build_reports
+
+import codegen.telemetry as telemetry
+import base.paths as paths
+import base.spelling as str
+import base.host as host
+import build.ram_reports as ram
+import build.allocation_report as allocation
+import build.memory_report as memory
+import build.ir_report as plir
+import build.bounds_report as bounds
+import build.explain_report as explain
+import build.report_file as out
+import base.reports as flags
+
+pub func counters() -> Int
+uses io:
+    if !flags.enabled(flags.TELEMETRY):
+        return 0
+    str.start()
+    let root = paths.absolute(str.intern(host.argument_view(flags.value(flags.DIRECTORY))))
+    if paths.kind(root) != 4:
+        return host.fail("expected an existing heap telemetry directory")
+    let output = paths.absolute(str.intern(host.destination()))
+    let leaf = str.join(paths.leaf(output), "", str.literal(".heap.json"))
+    let path = paths.join(root, leaf)
+    if path == output:
+        return host.fail("heap telemetry output conflicts with another build path")
+    return telemetry.configure(str.text(path))
+
+pub func emit(check: Bool) -> Int
+uses io:
+    if !flags.emitting():
+        return 0
+    out.prepare()
+    if flags.enabled(flags.PLIR):
+        plir.emit(check)
+    bounds.emit(check, flags.enabled(flags.BOUNDS), flags.enabled(flags.PROOF))
+    if flags.enabled(flags.RAM):
+        ram.emit(check)
+    if flags.enabled(flags.MEMORY):
+        memory.emit(check)
+    if flags.enabled(flags.MEMORY) || flags.enabled(flags.EXPLAIN):
+        memory.selection(check)
+    if flags.enabled(flags.ALLOCATION):
+        allocation.emit(check)
+    if flags.enabled(flags.EXPLAIN):
+        explain.emit(check)
+    return 0

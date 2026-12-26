@@ -1,0 +1,256 @@
+module build.allocation_report
+
+import build.memory_report as memory
+import build.memory_sites as sites
+import build.ram_reports as ram
+import build.report_file as out
+import build.routines as routines
+import base.spelling as str
+import base.structured as doc
+import check.code as ir
+import base.output as bin
+import base.json_writer as json
+import check.symbols as sym
+
+var classes: [7]Int
+var seen: [65536]Int
+var edges: [65536]Int
+
+func count() -> Int
+uses io:
+    var row = 0
+    while row < sites.count():
+        let g = sites.grade(row)
+        classes[g] += 1
+        row += 1
+    return row
+
+func histogram(key: borrow String) -> Int:
+    json.key(key)
+    json.object()
+    if classes[0] > 0:
+        json.number("Eliminated", classes[0])
+    if classes[1] > 0:
+        json.number("Stack", classes[1])
+    if classes[3] > 0:
+        json.number("ExplicitIsland", classes[3])
+    if classes[4] + classes[5] > 0:
+        json.number("Heap", classes[4] + classes[5])
+    if classes[6] > 0:
+        json.number("External", classes[6])
+    return json.close()
+
+func summary() -> Int
+uses io:
+    count()
+    let s = sites.summary(0, sites.count())
+    json.key("summary")
+    json.object()
+    json.number("allocation_count", s.rows)
+    histogram("storage_classes")
+    histogram("actual_lowering_storage_classes")
+    doc.number("bytes_requested", s.budget)
+    json.close()
+    json.key("totals")
+    json.object()
+    json.number("eliminated", classes[0])
+    json.number("register", 0)
+    json.number("stack", classes[1])
+    json.number("region", 0)
+    json.number("function_temp_region", 0)
+    json.number("explicit_island", classes[3])
+    json.number("task_region", 0)
+    json.number("actor_move_region", 0)
+    json.number("heap", s.heap)
+    json.number("mmap_large", 0)
+    json.number("external", classes[6])
+    json.number("unknown", 0)
+    return json.close()
+
+func builtin(i: Int) -> String:
+    let op = sites.op(i)
+    if op == ir.FRAME_SLICE || op == ir.NEW:
+        var item = ir.arg(sites.pc(i))
+        if op == ir.FRAME_SLICE:
+            item = ir.aux(sites.pc(i)) % 16
+        if item == 1:
+            return "core.make_i32"
+        if item == 4:
+            return "core.make_u8"
+        if item == 7:
+            return "core.make_u16"
+        if item == 2:
+            return "core.make_bool"
+        return "core.slice_new"
+    if op == ir.STRING_COPY && ir.arg(sites.pc(i)) == ir.CONCAT:
+        return "string_concat"
+    if op == ir.SLICE_COPY || op == ir.STRING_COPY || op == ir.COPY:
+        return "copy"
+    if op == ir.RAW_ALLOC:
+        return "raw_alloc"
+    if op == ir.ISLAND_OPEN:
+        return "core.island_new"
+    if op == ir.BUFFER:
+        return "buffer"
+    if op == ir.WINDOW:
+        return "slice_window"
+    if op == ir.THREAD || op == ir.SCOPE:
+        return "task"
+    if op == 0:
+        return "none"
+    return "lowered_operation"
+
+func allocation(i: Int) -> Int
+uses io:
+    let g = sites.grade(i)
+    let n = sites.size(i)
+    json.item()
+    json.object()
+    doc.property("id", sites.key("value", i))
+    doc.property("site_id", sites.key("allocsite", i))
+    doc.property("value_id", sites.key("value", i))
+    doc.property("source", ram.source(i))
+    json.field("builtin", builtin(i))
+    if n >= 0i64:
+        doc.number("byte_size", n)
+        doc.number("bytes_requested", n)
+    if g == 1 || g == 3:
+        json.field("escape", "NoEscape")
+        json.field("validation_status", "validated")
+        json.key("proof_ids")
+        json.array()
+        out.entry(sites.key("proof", i))
+        json.close()
+    else:
+        json.field("escape", "Unknown")
+        json.field("validation_status", "conservative")
+    json.field("storage", memory.storage(i))
+    json.field("planned_storage", memory.storage(i))
+    json.field("actual_lowering_storage", memory.storage(i))
+    json.field("reason", sites.reason(i))
+    json.field("runtime_path", sites.placement_name(i))
+    out.list("reason_codes", sites.reason(i))
+    if sites.heap(i):
+        out.list("heap_reason_codes", sites.reason(i))
+    doc.property("lowered_artifact_id", sites.key("ir", i))
+    json.key("source_fact_ids")
+    json.array()
+    out.entry(sites.fact(i))
+    json.close()
+    return json.close()
+
+func plan() -> Int
+uses io:
+    out.envelope(2, "allocation_plan")
+    json.field("target_memory_claim_level", "native/static")
+    json.field("storage_evidence_scope", "lowered_ir")
+    summary()
+    json.key("functions")
+    json.array()
+    var i = 0
+    while i < sites.count():
+        let id = sites.owner(i)
+        json.item()
+        json.object()
+        doc.property("name", routines.name(id))
+        json.key("allocations")
+        json.array()
+        while i < sites.end(id):
+            allocation(i)
+            out.flush()
+            i += 1
+        json.close()
+        json.close()
+    json.close()
+    return out.close()
+
+func calls(head: Int, external: Bool) -> Int
+uses io:
+    let id = ir.aux(head)
+    var n = 0
+    var i = head + 1
+    while i < routines.end(id):
+        let op = ir.op(i)
+        if op == ir.CALL && !external || op == ir.FOREIGN && external:
+            let callee = ir.arg(i)
+            if seen[callee] != id:
+                seen[callee] = id
+                var name = routines.name(callee)
+                if external:
+                    name = str.token(sym.token(callee))
+                if name != 0:
+                    var k = n
+                    while k > 0 && str.compare(edges[k - 1], name) > 0:
+                        edges[k] = edges[k - 1]
+                        k -= 1
+                    edges[k] = name
+                    n += 1
+        i += 1
+    if n == 0:
+        return 0
+    if external:
+        json.key("external_calls")
+    else:
+        json.key("internal_calls")
+    json.array()
+    i = 0
+    while i < n:
+        if i == 0 || edges[i] != edges[i - 1]:
+            out.entry(edges[i])
+        i += 1
+    return json.close()
+
+func graph() -> Int
+uses io:
+    out.envelope(1, "allocation_call_graph")
+    json.key("functions")
+    json.array()
+    var i = 0
+    while i < routines.count():
+        let head = routines.head(i)
+        json.item()
+        json.object()
+        doc.property("function", routines.name(ir.aux(head)))
+        calls(head, false)
+        calls(head, true)
+        json.close()
+        out.flush()
+        i += 1
+    json.close()
+    return out.close()
+
+pub func text() -> Int
+uses io:
+    var last = 0
+    var i = 0
+    while i < sites.count():
+        if last != sites.owner(i):
+            last = sites.owner(i)
+            bin.raw("func ")
+            str.emit(routines.name(last))
+            bin.byte0(10)
+        bin.raw("  site_id: ")
+        str.emit(sites.key("allocsite", i))
+        bin.raw(" builtin: ")
+        bin.raw(builtin(i))
+        bin.raw(" planned_storage: ")
+        bin.raw(memory.storage(i))
+        bin.raw(" actual_lowering_storage: ")
+        bin.raw(memory.storage(i))
+        bin.raw(" reason: ")
+        bin.raw(sites.reason(i))
+        bin.byte0(10)
+        out.flush()
+        i += 1
+    return i
+
+pub func emit(check: Bool) -> Int
+uses io:
+    if out.open(".alloc.json", check):
+        plan()
+    if out.open(".alloc.calls.json", check):
+        graph()
+    if out.open(".alloc.txt", check):
+        text()
+        out.finish()
+    return 0

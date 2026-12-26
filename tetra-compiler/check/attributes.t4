@@ -1,0 +1,444 @@
+// Low-level declaration attributes are opt-in and never change the ordinary calling convention.
+module check.attributes
+
+import check.lexer as lex
+import check.outcome as outcome
+import lib.core.wire as wire
+import base.output as bin
+import base.column as column
+import base.host as host
+import check.symbols as sym
+import check.sensitive as sensitive
+
+var flags: [65536]Int
+var names: [65536]Int
+var sections: [65536]Int
+var alignments: [65536]Int
+const INTERRUPT: Int = 1
+const NAKED: Int = 2
+const EXPOSED: Int = 4
+const WEAK: Int = 8
+const INLINE: Int = 16
+const USED: Int = 32
+const COLD: Int = 64
+const OUTLINE: Int = 128
+const EXPORT: Int = 256
+const NESTED: Int = 512
+var first_export: Int
+// The token that names the exception or the line of a handler on a 32-bit chip. Allocated for
+// the first such handler. Entry zero belongs to the declaration that follows.
+var vectors: ptr
+// The greatest number of calls of a function that can be active at the same time.
+var nestings: ptr
+var following: [65536]Int
+
+func mark(t: Int, mask: Int) -> Int
+uses io:
+    if flags[0] & mask != 0:
+        return lex.error(t, "duplicate declaration attribute")
+    flags[0] = flags[0] | mask
+    return mask
+
+func text(t: Int) -> Int
+uses io:
+    lex.need("(")
+    let value = lex.take()
+    if lex.kind(value) != 3 || lex.end(value) - lex.begin(value) <= 2:
+        return lex.syntax(t, "expected a nonempty linker name")
+    lex.need(")")
+    return value
+
+// The attributes that every target has.
+pub func common(t: Int) -> Bool:
+    return lex.eq(t, "inline") || lex.eq(t, "recursion") ||
+        host.small() && lex.eq(t, "interrupt")
+
+pub func read() -> Int
+uses io:
+    let t = lex.ident()
+    if lex.eq(t, "interrupt"):
+        if lex.accept("("):
+            let nil: ptr = 0
+            if vectors == nil:
+                vectors = column.reserve(65536)
+            column.write(vectors, 0, lex.take())
+            lex.need(")")
+        return mark(t, INTERRUPT)
+    if lex.eq(t, "recursion"):
+        lex.need("(")
+        let limit = lex.number(lex.take())
+        lex.need(")")
+        if limit < 1 || limit > 1000000:
+            return lex.syntax(t, "expected the greatest number of nested calls, 1 to 1000000")
+        let nil: ptr = 0
+        if nestings == nil:
+            nestings = column.reserve(65536)
+        column.write(nestings, 0, limit)
+        return mark(t, NESTED)
+    if lex.eq(t, "naked"):
+        return mark(t, NAKED)
+    if lex.eq(t, "weak"):
+        return mark(t, WEAK | EXPOSED)
+    if lex.eq(t, "no_mangle"):
+        return mark(t, EXPOSED)
+    if lex.eq(t, "used"):
+        return mark(t, USED)
+    if lex.eq(t, "cold"):
+        return mark(t, COLD)
+    if lex.eq(t, "export") || lex.eq(t, "link_name"):
+        names[0] = text(t)
+        if lex.eq(t, "export"):
+            return mark(t, EXPOSED | EXPORT)
+        return mark(t, EXPOSED)
+    if lex.eq(t, "section") && sections[0] == 0:
+        sections[0] = text(t)
+        return t
+    if lex.eq(t, "align") && alignments[0] == 0:
+        lex.need("(")
+        let n = lex.number(lex.take())
+        if n <= 0 || n > 65536 || n & n - 1 != 0:
+            return lex.syntax(t, "expected power-of-two alignment up to 65536")
+        lex.need(")")
+        alignments[0] = n
+        return n
+    if lex.eq(t, "inline") && flags[0] & (INLINE | OUTLINE) == 0:
+        lex.need("(")
+        if lex.accept("always"):
+            mark(t, INLINE)
+        else:
+            lex.need("never")
+            mark(t, OUTLINE)
+        return lex.need(")")
+    return lex.error(t, "unsupported or repeated declaration attribute")
+
+pub func pending() -> Bool:
+    return flags[0] != 0 || sections[0] != 0 || alignments[0] != 0
+
+pub func pending_export() -> Bool:
+    return flags[0] & EXPOSED != 0
+
+func clause(start: Int, word: borrow String) -> Bool:
+    var t = start
+    var depth = 0
+    while lex.kind(t) != 0 && (depth != 0 || !lex.eq(t, ":")):
+        if lex.eq(t, "("):
+            depth += 1
+        else if lex.eq(t, ")"):
+            depth -= 1
+        else if depth == 0 && lex.eq(t, word):
+            return true
+        t += 1
+    return false
+
+// The limit that @recursion states, or zero.
+pub func nesting(id: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if nestings == nil:
+        return 0
+    return column.read(nestings, id)
+
+func vector_token(id: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if vectors == nil:
+        return 0
+    return column.read(vectors, id)
+
+// The handlers of a chip follow the names of its manual: a line has a number, and an
+// exception of the core has a name. A handler has no caller, so it takes and returns nothing.
+func chip_handler(id: Int, t: Int) -> Int
+uses io:
+    let source = vector_token(0)
+    column.write(vectors, 0, 0)
+    column.write(vectors, id, source)
+    if !host.small():
+        return lex.error(source, "a handler with a line or a name needs a 32-bit chip target")
+    if sym.size(id) != 0 || sym.typ(id) != 0 || sym.asynchronous(id):
+        return lex.syntax(t, "an interrupt handler of a chip takes and returns nothing")
+    let place = vector(id)
+    if place < 0:
+        if host.riscv():
+            return lex.error(source,
+                "expected line 16 to 31, \"exception\", \"software\", \"timer\" or \"external\"")
+        return lex.error(source, "expected a line from 0 to 239 or the name of an exception")
+    var other = 1
+    while other <= sym.count():
+        if other != id && interrupt(other) && vector(other) == place:
+            return lex.error(source, "this interrupt already has a handler")
+        other += 1
+    return id
+
+// The place of a handler in the vector table of the chip.
+pub func vector(id: Int) -> Int
+uses io:
+    let t = vector_token(id)
+    if t == 0:
+        return -1
+    if lex.kind(t) == 2:
+        let line = lex.number(t)
+        if host.riscv():
+            if line < 16 || line > 31:
+                return -1
+            return line
+        if line < 0 || line > 239:
+            return -1
+        return line + 16
+    if host.riscv():
+        if lex.eq(t, "\"exception\""):
+            return 0
+        if lex.eq(t, "\"software\""):
+            return 3
+        if lex.eq(t, "\"timer\""):
+            return 7
+        if lex.eq(t, "\"external\""):
+            return 11
+        return -1
+    if lex.eq(t, "\"NMI\""):
+        return 2
+    if lex.eq(t, "\"HardFault\""):
+        return 3
+    if lex.eq(t, "\"MemManage\""):
+        return 4
+    if lex.eq(t, "\"BusFault\""):
+        return 5
+    if lex.eq(t, "\"UsageFault\""):
+        return 6
+    if lex.eq(t, "\"SVCall\""):
+        return 11
+    if lex.eq(t, "\"DebugMonitor\""):
+        return 12
+    if lex.eq(t, "\"PendSV\""):
+        return 14
+    if lex.eq(t, "\"SysTick\""):
+        return 15
+    return -1
+
+pub func attach(id: Int) -> Int
+uses io:
+    let bits = flags[0]
+    let t = sym.token(id)
+    if sym.kind(id) != 3 && (sym.kind(id) != 2 ||
+       bits & (NAKED | INTERRUPT | INLINE | OUTLINE | NESTED) != 0):
+        return lex.error(t, "attribute does not apply to this declaration")
+    if bits & INTERRUPT != 0 && host.small() && vector_token(0) == 0:
+        return lex.syntax(t, "expected the line or the name: @interrupt(5), @interrupt(\"...\")")
+    if bits & INTERRUPT != 0 && vector_token(0) != 0:
+        flags[id] = bits
+        chip_handler(id, t)
+    else if bits & INTERRUPT != 0:
+        if bits & NAKED != 0 || sym.typ(id) != 0 ||
+           sym.size(id) != 1 && (sym.size(id) != 2 || sym.argtype(id, 1) != 8):
+            return lex.syntax(t, "expected an interrupt frame parameter and void result")
+        let ty = sym.argtype(id, 0)
+        if !sym.pointer(ty) || ty & 1 != 0 || !sym.record(sym.pointed(ty)):
+            return lex.syntax(t, "expected a read-only interrupt frame pointer")
+        let frame = sym.pointed(ty) - 32
+        if sym.size(frame) != 5 || sym.margin(frame) != 1:
+            return lex.syntax(t, "expected a five-word repr(C) interrupt frame")
+        var i: Int = 0
+        while i < 5:
+            if sym.argtype(frame, i) != 8:
+                return lex.error(t, "interrupt frame fields must be u64")
+            i += 1
+        if !clause(t, "noalloc") || !clause(t, "noblock") || !clause(t, "realtime"):
+            return lex.error(t, "@interrupt requires noalloc, noblock and realtime")
+    if bits & NAKED != 0 && (sym.size(id) != 0 || sym.typ(id) != 0):
+        return lex.error(t, "naked functions must have no arguments or result")
+    if bits & EXPOSED != 0 && sym.kind(id) == 3:
+        sensitive.exported(id)
+    if bits & EXPOSED != 0 && host.wasm() && sym.kind(id) != 3:
+        return lex.error(t, "WebAssembly exports must be functions")
+    if bits & NESTED != 0:
+        column.write(nestings, id, column.read(nestings, 0))
+    flags[id] = bits & ~NESTED
+    names[id] = names[0]
+    sections[id] = sections[0]
+    alignments[id] = alignments[0]
+    flags[0] = 0
+    names[0] = 0
+    sections[0] = 0
+    alignments[0] = 0
+    return id
+
+// Validate every declaration, including exports unreachable from main.
+// An untyped caller cannot construct a Tetra ownership token or certify a tag.
+func exposed_type(t: Int, ty: Int, trusted: Bool, depth: Int) -> Int
+uses io:
+    if depth > 32:
+        return lex.effects(t, "recursive value in export")
+    if ty == 0 || sym.integer(ty) || sym.floating(ty) || sym.pointer(ty):
+        return ty
+    if ty == 2:
+        if trusted || !host.check_only() && host.native_abi():
+            return ty
+        return lex.effects(t, "export cannot expose unnormalized Bool")
+    if ty == 18 || ty == sym.CAP_MEM:
+        return lex.effects(t, "export cannot expose a capability token")
+    if ty == 25:
+        return lex.effects(t, "export cannot expose an island handle")
+    if ty == sym.ACTOR || ty == sym.LEGACY_TASK || ty == sym.TASK_GROUP || sym.future(ty):
+        if !trusted:
+            return lex.effects(t, "export cannot expose an opaque runtime handle")
+        return ty
+    if sym.callable(ty) && sym.kind(ty - 65568) == sym.C_CALLBACK && host.native_abi():
+        return ty
+    if sym.record(ty):
+        let shape = ty - 32
+        if sym.kind(shape) == 14 || sym.kind(shape) == 15:
+            return lex.effects(t, "export cannot expose enum or optional tags")
+        if outcome.checked(ty):
+            return lex.effects(t, "export cannot throw a typed error")
+        if sym.kind(shape) != 6 || sym.margin(shape) == 0 || sym.fixed(ty):
+            return lex.effects(t, "exported records require explicit repr(C)")
+        var i: Int = 0
+        while i < sym.size(shape):
+            exposed_type(t, sym.argtype(shape, i), trusted, depth + 1)
+            i += 1
+        return ty
+    return lex.effects(t, "unsupported C export: expected a scalar, pointer or repr(C) value")
+
+func boundary(id: Int, t: Int, arg: Int, ty: Int, trusted: Bool) -> Int
+uses io:
+    if host.ilp32() && sym.callable(ty) && sym.kind(ty - 65568) != sym.C_CALLBACK:
+        let name = sym.token(id)
+        let start = bin.pos()
+        bin.raw("exported function '")
+        bin.append(host.view(lex.begin(name), lex.end(name) - lex.begin(name)))
+        if arg >= 0:
+            bin.raw("' parameter '")
+            bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+            bin.byte0(39)
+        else:
+            bin.raw("' return")
+        bin.raw(" type 'fnptr' requires the ")
+        if host.i386():
+            bin.raw("i386")
+        else:
+            bin.raw("x32")
+        bin.raw(" pointer C ABI boundary")
+        return lex.detail(t, "unsupported C export: ", bin.tail(start))
+    return exposed_type(t, ty, trusted, 0)
+
+pub func runtime_export(id: Int) -> Bool:
+    return names[id] != 0 && lex.prefix(names[id], "\"__tetra_")
+
+// Entry points of the compiler-owned Island provider never come from source.
+func island_entry(t: Int) -> Bool:
+    if lex.prefix(t, "__tetra_memrt_island_backing_"):
+        return lex.eq(t, "__tetra_memrt_island_backing_open_v1") ||
+            lex.eq(t, "__tetra_memrt_island_backing_close_v1")
+    return lex.prefix(t, "__tetra_island_") && (lex.eq(t, "__tetra_island_new_v2") ||
+        lex.eq(t, "__tetra_island_new_debug_v2") || lex.eq(t, "__tetra_island_make_v2") ||
+        lex.eq(t, "__tetra_island_reset_v2") || lex.eq(t, "__tetra_island_drop_v2") ||
+        lex.eq(t, "__tetra_island_close_retry_v2") || lex.eq(t, "__tetra_island_owner_bind_v1"))
+
+pub func validate(id: Int, head: Int) -> Int
+uses io:
+    if sym.kind(id) == 3 && island_entry(sym.token(id)):
+        let message = "compiler-private Island symbol cannot be declared in source"
+        return lex.error(sym.token(id), message)
+    if flags[id] & EXPORT == 0:
+        return id
+    let t = names[id]
+    if lex.eq(t, "\"core\"") || lex.prefix(t, "\"core."):
+        return lex.error(t, "reserved core export namespace")
+    let runtime_name = runtime_export(id)
+    let named = lex.eq(head, "module")
+    if runtime_name && (!named || !lex.prefix(head + 1, "__")):
+        return lex.reserved_export(t)
+    let trusted = runtime_name && named && lex.eq(head + 1, "__rt")
+    var prior = first_export
+    while prior != 0:
+        if lex.same(t, names[prior]):
+            if host.wasm():
+                return lex.error(t, "duplicate WebAssembly export")
+            return lex.error(t, "duplicate native export")
+        prior = following[prior]
+    following[id] = first_export
+    first_export = id
+    if sym.kind(id) != 3:
+        if !host.kernel():
+            return lex.error(t, "expected a function export")
+        return id
+    if sym.borrowed_result(id) || sym.asynchronous(id):
+        return lex.effects(t, "export cannot be async or return a borrow")
+    var i: Int = 0
+    while i < sym.size(id):
+        let arg = sym.argname(id, i)
+        if sym.mode(id, i) != 0:
+            return lex.effects(arg, "export cannot expose an ownership marker")
+        boundary(id, arg, i, sym.argtype(id, i), trusted)
+        i += 1
+    boundary(id, t, -1, sym.typ(id), trusted)
+    if sym.effect(id) & 4096 != 0:
+        return lex.confidential(t, "export cannot declare privacy")
+    if sym.effect(id) & 8 != 0 && host.native_scalars() && !host.ilp32():
+        return lex.effects(t,
+            "@export function with normalized 'uses mem' is forbidden by CallABI v3")
+    return id
+
+pub func attributed(id: Int) -> Bool:
+    return flags[id] != 0 || alignments[id] != 0 || sections[id] != 0 || names[id] != 0
+
+pub func naked(id: Int) -> Bool:
+    return flags[id] & NAKED != 0
+
+pub func interrupt(id: Int) -> Bool:
+    return flags[id] & INTERRUPT != 0
+
+pub func used(id: Int) -> Bool:
+    return flags[id] & USED != 0
+
+pub func weak(id: Int) -> Bool:
+    return flags[id] & WEAK != 0
+
+pub func inline_hint(id: Int) -> Bool:
+    return flags[id] & INLINE != 0
+
+pub func outline(id: Int) -> Bool:
+    return flags[id] & OUTLINE != 0
+
+pub func alignment(id: Int) -> Int:
+    return alignments[id]
+
+func literal(t: Int) -> wire.View:
+    let start = lex.begin(t) + 1
+    return host.view(start, lex.end(t) - start - 1)
+
+pub func exported(id: Int) -> wire.View:
+    if names[id] != 0:
+        return literal(names[id])
+    if flags[id] & EXPOSED != 0:
+        let t = sym.token(id)
+        return host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+    return wire.text_view("")
+
+// Only a definition in the declaring module can satisfy a local C import.
+pub func implementation(id: Int) -> Int
+uses io:
+    let t = sym.body(id)
+    var found: Int = 0
+    var i: Int = 1
+    while i <= sym.count():
+        if names[i] != 0 && sym.owner(id) == sym.owner(i) && sym.kind(i) == 3:
+            let start = lex.begin(names[i]) + 1
+            let size = lex.end(names[i]) - start - 1
+            var j: Int = 0
+            while j < size && host.byte_at(start + j) == host.byte_at(lex.begin(t) + j):
+                j += 1
+            if j == size && lex.end(t) - lex.begin(t) == size:
+                if found != 0 || !sym.same_signature(id, i) || sym.asynchronous(i):
+                    return lex.error(t, "conflicting C definition or signature")
+                found = i
+        i += 1
+    return found
+
+pub func section(id: Int) -> wire.View:
+    if sections[id] != 0:
+        return literal(sections[id])
+    if sym.kind(id) == 2:
+        return wire.text_view(".data")
+    if flags[id] & COLD != 0:
+        return wire.text_view(".text.unlikely")
+    return wire.text_view(".text")

@@ -1318,7 +1318,7 @@ command many_names
     groups quick
     limit 60
     run {program:testdata/selfhost/many_names.t4}
-    covers tetra-compiler/driver/spelling.t4 tetra-compiler/runtime/column.t4
+    covers tetra-compiler/base/spelling.t4 tetra-compiler/base/column.t4
     evidence names and tables grew
 
 # The test core checks itself in small checkouts of its own.
@@ -1810,5 +1810,6 @@ aside packages/tetra-surface/tests/generate_engine_graphemes.py generates a data
 aside packages/tetra-surface/tests/ programs that the checks of this directory build
 aside testdata/selfhost/performance/ input of the performance suites
 aside tetra-compiler/codegen/x86_test.t4 a module of the compiler
-aside tetra-compiler/driver/ modules of the compiler
+aside tetra-compiler/commands/ modules of the compiler
+aside tetra-compiler/build/ modules of the compiler
 aside testdata/parser/ input of the parser suites

@@ -1,17 +1,17 @@
 // Position-independent Mach-O for x86-64 and ARM64. dyld seals the GOT after binding.
 module link.macho
 
-import frontend.lexer as lex
-import ir.code as ir
+import check.lexer as lex
+import check.code as ir
 import lib.core.wire as wire
 import link.adhoc as adhoc
 import link.dyld_exports as trie
 import link.reloc as rel
 import link.fixups as links
-import link.image as bin
-import link.product as product
-import runtime.host as host
-import sema.symbols as sym
+import base.output as bin
+import check.product as product
+import base.host as host
+import check.symbols as sym
 
 var page: Int
 pub const WRITE: Int = 0

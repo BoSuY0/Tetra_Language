@@ -1,0 +1,305 @@
+// Reference arguments stay borrowed through evaluation of all later arguments.
+module check.loans
+
+import check.lexer as lex
+import check.cleanup as cleanup
+import check.code as ir
+import base.host as host
+import check.generic as gen
+import check.places as places
+import check.resources as leases
+import check.symbols as sym
+import check.writeback as writeback
+
+var entries: [4096]Int
+var starts: [4096]Int
+var ends: [4096]Int
+var modes: [4096]Int
+var depth: Int
+pub const BORROWED: Int = 1
+
+pub func mark() -> Int:
+    return depth
+
+pub func held_since(first: Int, id: Int, mode: Int) -> Bool:
+    var i = first
+    while i < depth:
+        if entries[i] == id && modes[i] == mode:
+            return true
+        i += 1
+    return false
+
+func formal(id: Int, index: Int) -> Int:
+    let template = gen.template_id(id)
+    if template != 0:
+        return sym.key(template, index)
+    return sym.key(id, index)
+
+pub func replace(id: Int) -> Int
+uses io:
+    return replace_field(id, 0)
+
+pub func replace_field(id: Int, offset: Int) -> Int
+uses io:
+    if sym.inout_binding(id) && id <= 65536 + sym.size(sym.current()):
+        let key = formal(sym.current(), id - 65537)
+        writeback.replace(writeback.field(key, offset, lex.at() - 1))
+    return id
+
+// Keep the backing of every argument live until the call. This covers
+// a projection or temporary window evaluated before its owner's inout
+// argument. Ordinary place overlap is checked separately in region().
+pub func hold(tree: Int, key: Int, t: Int) -> Int
+uses io:
+    if tree == 0:
+        return t
+    var i = 0
+    while i < depth:
+        if entries[i] == 0 && (key >= 0 || modes[i] >= 0) &&
+           leases.intersects(tree, starts[i]):
+            if key >= 0 && modes[i] == -2:
+                writeback.shared(key, t)
+            else if key >= 0:
+                writeback.preserve(key, t)
+            if modes[i] >= 0 && key == -2:
+                writeback.shared(modes[i], t)
+            else if modes[i] >= 0:
+                writeback.preserve(modes[i], t)
+        i += 1
+    if depth >= 4096:
+        return lex.lifetime(t, "too many simultaneous borrows")
+    entries[depth] = 0
+    modes[depth] = key
+    starts[depth] = tree
+    depth += 1
+    return t
+
+func leaf(id: Int, t: Int, tree: Int, source: Int, offset: Int) -> Int
+uses io:
+    var key = source
+    if key < 0:
+        key = 0
+    else:
+        hold(tree, key, t)
+    if sym.inout_binding(id) && id <= 65536 + sym.size(sym.current()):
+        let dest = writeback.field(formal(sym.current(), id - 65537), offset, t)
+        if source < 0:
+            writeback.change(dest, 1)
+        else:
+            writeback.forward(key, dest, t)
+    else if source >= 0 && (sym.view(id) != 0 || sym.origin(id) != 0):
+        if sym.record(sym.typ(id)):
+            writeback.shared(key, t)
+        else:
+            writeback.preserve(key, t)
+    if source >= 0 && tree != 0 && sym.record(sym.typ(id)):
+        var local = 65536 + sym.depth()
+        while local > 65536:
+            if local != id && sym.derived(id, local) && !places.gone(local - 65536) &&
+               leases.references(local - 65536, tree):
+                writeback.shared(key, t)
+                break
+            local -= 1
+    var slot = sym.dependent(id, 0)
+    while slot != 0:
+        if !sym.record(sym.typ(id)):
+            places.watch(slot, key, t)
+        else if tree == 0 || leases.references(slot, tree):
+            // A plain copy of a complete descriptor can retain the
+            // old storage when a record detaches it. An explicit borrow
+            // or a subrange never inherits that responsibility.
+            if sym.view(65536 + slot) & BORROWED != 0:
+                places.watch(slot, key, t)
+            else if source >= 0:
+                places.watch(slot, writeback.SHARED + key, t)
+        slot = sym.dependent(id, slot)
+    return id
+
+// A callee that replaces this list also ends the old one. The binding can have got that
+// list from a call that returns storage of its arguments.
+func own_lists(id: Int, key: Int, t: Int) -> Int
+uses io:
+    var fact = 0
+    var i = places.next_loan(id - 65536, 0)
+    while i != 0:
+        let loan = places.loan_at(i)
+        let owner = writeback.lender(loan)
+        if owner > 65536 && owner != id && places.arm_of(owner) == 0 &&
+           sym.listing(sym.typ(owner), 0):
+            if fact == 0:
+                fact = writeback.replacement(key)
+            writeback.claim(writeback.under(fact, writeback.lent_under(loan)), t,
+                writeback.lender_name(loan), writeback.NOT_OWNED)
+        i = places.next_loan(id - 65536, i)
+    return id
+
+// Relate corresponding fields across a call. A change to one field
+// must not invalidate an independent borrow of another field.
+func project(id: Int, t: Int, ty: Int, tree: Int, source: Int, base: Int,
+             offset: Int,
+             level: Int) -> Int
+uses io:
+    if sym.slice(ty) || ty == 3:
+        let key = writeback.field(source, offset, t)
+        // Both the record backing and the packed directory can be
+        // replaced through an inout carrier, including forwarded calls.
+        if source >= 0 && sym.slice(ty) && (sym.carrier(sym.typ(id)) ||
+           host.explicit_memory_v2() && sym.managed_collection(ty)):
+            let forwarded = sym.inout_binding(id) && sym.carrier(sym.typ(id))
+            // A record that has a share of each list in it is always an owner.
+            if !forwarded && !places.fresh_backing(id) && !shares:
+                writeback.require_owner(key, t)
+            else if !forwarded:
+                own_lists(id, key, t)
+            places.delayed(id - 65536, key)
+        return leaf(id, t, tree, key, base + offset)
+    if !sym.record(ty) || sym.kind(ty - 32) != 6 || sym.fixed(ty):
+        return id
+    if level >= 32:
+        return lex.lifetime(t, "inout projection depth limit")
+    var i = 0
+    while i < sym.size(ty - 32):
+        let item = sym.argtype(ty - 32, i)
+        if sym.slice(item) || item == 3 || sym.record(item):
+            let child = leases.field(tree, i, t)
+            project(id, t, item, child, source, base, offset + sym.offset(ty - 32, i), level + 1)
+        i += 1
+    return id
+
+pub func overwrite(id: Int, t: Int, ty: Int, tree: Int, offset: Int) -> Int
+uses io:
+    if id > 65536 && (sym.inout_binding(id) || sym.aliased(id)):
+        project(id, t, ty, tree, -1, offset, 0, 0)
+    return id
+
+// Whether the type of the present argument has a share of every list in it.
+var shares: Bool
+
+pub func mutation(id: Int, t: Int, ty: Int, fn_id: Int, index: Int, indirect: Bool,
+                  shared: Bool) -> Int
+uses io:
+    shares = shared
+    var key = 0
+    if !indirect && sym.body(fn_id) != 0:
+        key = formal(fn_id, index)
+    return project(id, t, ty, leases.value(), key, starts[depth - 1], 0, 0)
+
+// Reserve a place until the call. Nested scalar queries such as fill(buf, capacity(buf))
+// finish before the mutable argument is activated. Disjoint fields are separate places.
+pub func take(id: Int, t: Int, mode: Int, first: Int) -> Int
+uses io:
+    return region(id, t, mode, first, 0, 2147483647)
+
+// Record slots form half-open intervals, including all descendants of a field.
+// Borrowing a.b.x does not conflict with a.b.y; borrowing a.b covers both.
+pub func member(id: Int, t: Int, mode: Int, first: Int, offset: Int, ty: Int) -> Int
+uses io:
+    var words = sym.returned(ty)
+    if words < 1:
+        words = 1
+    return region(id, t, mode, first, offset, offset + words)
+
+pub func path(t: Int) -> Bool:
+    return path_to(t, lex.at())
+
+pub func path_to(t: Int, stop: Int) -> Bool:
+    if lex.kind(t) != 1 || lex.eq(t, "true") || lex.eq(t, "false"):
+        return false
+    var p = t + 1
+    while p + 1 < stop && lex.member(p):
+        p += 2
+    return p == stop
+
+pub func projected(id: Int, t: Int, mode: Int, first: Int) -> Int
+uses io:
+    return project_to(id, t, mode, first, lex.at())
+
+pub func project_to(id: Int, t: Int, mode: Int, first: Int, stop: Int) -> Int
+uses io:
+    places.complete(id, t)
+    let offset = part_of(id, t, stop)
+    if offset == 0 && t + 1 == stop:
+        return take(id, t, mode, first)
+    if offset >= 0:
+        return member(id, t, mode, first, offset, part_type)
+    return id
+
+var part_type: Int
+
+// The first word of the part that this path names, and its type.
+func part_of(id: Int, t: Int, stop: Int) -> Int
+uses io:
+    var p = t + 1
+    var offset: Int = 0
+    part_type = sym.typ(id)
+    while p + 1 < stop && lex.eq(p, ".") && sym.record(part_type):
+        let whole = part_type - 32
+        let field = sym.field_index(whole, p + 1)
+        if field < 0:
+            return -1
+        offset += sym.offset(whole, field)
+        part_type = sym.argtype(whole, field)
+        p += 2
+    if p != stop:
+        return -1
+    return offset
+
+func region(id: Int, t: Int, mode: Int, first: Int, begin: Int, end: Int) -> Int
+uses io:
+    if id == 0 || mode == 0:
+        return id
+    if mode > 1:
+        cleanup.disturb(id)
+    var i: Int = 0
+    while i < depth:
+        if entries[i] == id && starts[i] < end && begin < ends[i]:
+            if mode != 1 || modes[i] != 1 && i >= first:
+                if modes[i] == 2 && i >= first:
+                    if mode == 2:
+                        return lex.named_owner(t, t, t,
+                            "overlapping mutable borrow: inout argument '", "' used more than once")
+                    return lex.ownership(t, "overlapping mutable borrow: aliases inout argument")
+                if modes[i] == 1 && i >= first:
+                    return lex.ownership(t, "overlapping mutable borrow: aliases borrowed argument")
+                return lex.ownership(t, "overlapping mutable borrow: owner used more than once")
+        i += 1
+    if mode == 3:
+        if end != 2147483647:
+            return sym.consume_field(id, t)
+        if gen.destructor(sym.typ(id)) != 0 && places.guard_slot(id) == 0:
+            ir.emit(ir.IMM, 0, 0)
+            ir.emit(ir.SAVE, sym.value(id), 0)
+        cleanup.transfer(id)
+        return leases.consume(id, t)
+    if depth >= 4096:
+        return lex.lifetime(t, "too many simultaneous borrows")
+    if mode == 2 && (sym.kind(id) != 2 && sym.kind(id) != 5 || sym.readonly_static(id)):
+        return lex.ownership(t, "inout requires a mutable binding")
+    if mode == 2 && id > 65536 && sym.integer(sym.typ(id)):
+        places.stable(0, sym.depth(), sym.token(id), t)
+    entries[depth] = id
+    modes[depth] = mode
+    starts[depth] = begin
+    ends[depth] = end
+    depth += 1
+    return id
+
+// Whether a call that is not complete has this local value, or a part of it, as an inout
+// argument. The callee can end the present value, so a later argument cannot move it away.
+pub func changing(t: Int, stop: Int) -> Bool
+uses io:
+    let id = sym.local_id(t)
+    var begin = -1
+    for i in 0..<depth:
+        if entries[i] != id || modes[i] != 2:
+            continue
+        if begin < 0:
+            begin = part_of(id, t, stop)
+        let words = sym.returned(part_type)
+        if begin < 0 || begin < ends[i] && (starts[i] < begin + words || starts[i] == begin):
+            return true
+    return false
+
+pub func release(mark0: Int) -> Int:
+    depth = mark0
+    return depth

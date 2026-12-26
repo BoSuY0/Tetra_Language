@@ -1,0 +1,152 @@
+// Directional EcoNet compatibility: narrowing authority is allowed, widening is not.
+module build.diff
+
+import base.document as data
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import base.output as bin
+
+var changed: Int
+var breaking: Int
+var verbose: Int
+
+func starts(a: wire.View, prefix: wire.View) -> Bool:
+    if a.len < prefix.len:
+        return false
+    var i: Int = 0
+    while i < prefix.len:
+        if wire.view_byte(a, i) != wire.view_byte(prefix, i):
+            return false
+        i += 1
+    return true
+
+func scope(parent: wire.View, child: wire.View, op: borrow String) -> Bool:
+    let prefix = wire.text_view(op)
+    if !starts(child, prefix) || wire.view_byte(child, prefix.len) != 40:
+        return false
+    if data.compare(parent, prefix) == 0:
+        return true
+    // JSON string contents end with the three bytes backslash, quote, parenthesis.
+    let last = parent.len - 3
+    if last <= prefix.len || wire.view_byte(child, last) != 47:
+        return false
+    if wire.view_byte(parent, last) != 92 || wire.view_byte(parent, last + 1) != 34:
+        return false
+    return starts(child, wire.View(data: parent.data, len: last))
+
+func contains(doc: borrow data.Document, at: Int, request: wire.View, scopes: Bool) -> Bool:
+    let items = data.token(doc, at)
+    if items.kind != json.ARRAY:
+        return false
+    var i = at + 1
+    while i < items.next:
+        let grant = data.string(doc, i)
+        if data.compare(grant, request) == 0:
+            return true
+        if scopes && (scope(grant, request, "fs.read") || scope(grant, request, "fs.write")):
+            return true
+        i += 1
+    return false
+
+func change(label: borrow String, name: wire.View, effect: wire.View, reject: Bool) -> Int
+uses io:
+    changed += 1
+    if reject:
+        breaking = 1
+    if verbose != 0:
+        bin.rewind(0)
+        bin.raw(label)
+        var i: Int = 0
+        while i < name.len:
+            let c = wire.view_byte(name, i)
+            if c == 92 && wire.view_byte(name, i + 1) == 34:
+                i += 1
+            bin.byte0(wire.view_byte(name, i))
+            i += 1
+        if effect.len > 0:
+            bin.byte0(32)
+            bin.append(effect)
+        bin.byte0(10)
+        bin.send(1)
+    return changed
+
+func permissions(a: borrow data.Document, left: Int, b: borrow data.Document, right: Int) -> Int
+uses io:
+    let empty = wire.text_view("")
+    let deny = wire.text_view("ffi.deny")
+    let items = data.token(b, right)
+    var i = right + 1
+    while i < items.next:
+        let grant = data.string(b, i)
+        if data.compare(grant, deny) != 0 && !contains(a, left, grant, true):
+            change("allow escalation: ", grant, empty, true)
+        i += 1
+    if contains(a, left, deny, false) && !contains(b, right, deny, false):
+        change("allow escalation: removed ffi.deny", empty, empty, true)
+    return 0
+
+func methods(
+    a: borrow data.Document,
+    left: Int,
+    b: borrow data.Document,
+    right: Int,
+    added: Bool
+) -> Int
+uses io:
+    let items = data.token(a, left)
+    let empty = wire.text_view("")
+    var i = left + 1
+    while i < items.next:
+        let name = data.string(a, i)
+        let other = data.find(b, right, name)
+        if added:
+            if other < 0:
+                change("extension: ", name, empty, false)
+        else if other < 0 || data.compare(data.bytes(a, i + 1), data.bytes(b, other)) != 0:
+            change("breaking: ", name, empty, true)
+        i += 2
+    return 0
+
+func effects(a: borrow data.Document, left: Int, b: borrow data.Document, right: Int) -> Int
+uses io:
+    let items = data.token(b, right)
+    var i = right + 1
+    while i < items.next:
+        let name = data.string(b, i)
+        let other = data.find(a, left, name)
+        let list = data.token(b, i + 1)
+        var j = i + 2
+        while j < list.next:
+            let effect = data.string(b, j)
+            if !contains(a, other, effect, false):
+                change("effect escalation: ", name, effect, true)
+            j += 1
+        i = list.next
+    return 0
+
+pub func compatible(a: borrow data.Document, b: borrow data.Document, print0: Bool) -> Bool
+uses io:
+    breaking = 0
+    changed = 0
+    verbose = 0
+    if print0:
+        verbose = 1
+    let x = data.field(a, 0, "Contract")
+    let y = data.field(b, 0, "Contract")
+    let left = data.string(a, data.field(a, x, "ID"))
+    let right = data.string(b, data.field(b, y, "ID"))
+    let empty = wire.text_view("")
+    permissions(a, data.field(a, x, "Allow"), b, data.field(b, y, "Allow"))
+    if data.compare(left, right) != 0:
+        change("breaking: capsule identity", empty, empty, true)
+    let before = data.field(a, x, "API")
+    let after = data.field(b, y, "API")
+    methods(a, before, b, after, false)
+    effects(a, data.field(a, x, "Effects"), b, data.field(b, y, "Effects"))
+    methods(b, after, a, before, true)
+    if changed == 0:
+        if data.compare(data.bytes(a, x), data.bytes(b, y)) == 0:
+            change("internal", empty, empty, false)
+        else:
+            change("narrowed effects or permissions", empty, empty, false)
+    return breaking == 0

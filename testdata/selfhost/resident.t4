@@ -7,8 +7,8 @@ module resident
 import lib.core.process as proc
 import lib.core.wire as w
 import lib.sys.linux as linux
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 func parameter(index: Int) -> w.View
 uses io:

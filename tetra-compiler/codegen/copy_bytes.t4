@@ -2,7 +2,7 @@
 // and saves the element count before entering with SI, DI and CX.
 module codegen.copy_bytes
 
-import link.image as bin
+import base.output as bin
 
 func prefix(wide: Bool) -> Int:
     if wide:

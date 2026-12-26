@@ -4,12 +4,12 @@
 // broker_object aliases BROKER      compares export and entry symbols
 module broker_object
 
-import driver.paths as paths
-import driver.spelling as s
-import frontend.quoted as quoted
+import base.paths as paths
+import base.spelling as s
+import check.quoted as quoted
 import lib.core.wire as w
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 const PURPOSES: Int = 0
 const SINKS: Int = 1

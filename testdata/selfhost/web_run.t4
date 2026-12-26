@@ -2,12 +2,12 @@
 // The compiler's own page host prints the output and returns the exit status.
 module web_run
 
-import driver.invoke as invoke
-import driver.paths as paths
-import driver.runner as runner
-import driver.spelling as s
-import link.image as bin
-import runtime.host as host
+import build.invoke as invoke
+import base.paths as paths
+import build.runner as runner
+import base.spelling as s
+import base.output as bin
+import base.host as host
 
 func main() -> Int
 uses io, link:

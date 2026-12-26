@@ -4,11 +4,11 @@ import codegen.i386_ops as ops
 import codegen.i386_storage as arena
 import codegen.storage as storage
 import codegen.x86_test as compare
-import ir.code as ir
-import link.image as bin
-import opt.layout as layout
-import runtime.host as host
-import sema.symbols as sym
+import check.code as ir
+import base.output as bin
+import check.layout as layout
+import base.host as host
+import check.symbols as sym
 
 // EDI addresses either the physical value (pointers) or a full logical slot.
 pub func read(ty: Int, width: Int) -> Int:

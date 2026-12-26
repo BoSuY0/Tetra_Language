@@ -9,12 +9,12 @@ import codegen.heap as heap
 import codegen.linux_call as linux_call
 import codegen.storage as storage
 import codegen.x64_fast as fast
-import ir.allocator as plan
-import ir.code as ir
+import check.allocator as plan
+import check.code as ir
 import link.fixups as links
-import link.image as bin
-import runtime.host as host
-import sema.symbols as sym
+import base.output as bin
+import base.host as host
+import check.symbols as sym
 
 pub const STACK: Int = 1048576
 pub const PAGE: Int = 4096

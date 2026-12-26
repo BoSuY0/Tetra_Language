@@ -4,7 +4,7 @@ module tools.actor_net.packet
 
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import runtime.control as control
+import base.control as control
 
 const MAGIC: Int = 0x52444154
 const MASK: Int = 65535

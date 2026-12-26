@@ -3,13 +3,13 @@
 module native_unicode
 
 import backend_tool as t
-import driver.content as content
-import driver.lines as lines
-import driver.paths as paths
-import driver.spelling as s
+import base.content as content
+import base.lines as lines
+import base.paths as paths
+import base.spelling as s
 import lib.core.wire as w
-import link.image as bin
-import runtime.inflate as inflate
+import base.output as bin
+import base.inflate as inflate
 
 const FIXTURES: String = "tools/native_unicode/data/17.0.0"
 

@@ -1,7 +1,7 @@
 // Shader object emission uses the same C11 policy as the bootstrap compiler.
 module link.shader_object
 
-import link.product as product
+import check.product as product
 import link.tool as tool
 
 pub func save() -> Int

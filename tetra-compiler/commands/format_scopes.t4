@@ -1,0 +1,274 @@
+// Classify legacy scope delimiters before printing. Constructors and
+// trailing callbacks also use braces; their token sequences must survive.
+module commands.format_scopes
+
+import check.lexer as lex
+import check.guards as guards
+import check.token_data as tape
+import base.column as column
+import base.host as host
+
+pub const OPEN: Int = 1
+pub const CLOSE: Int = 2
+pub const END: Int = 3
+pub const DECLARATION: Int = 4
+pub const MEMBER: Int = 5
+pub const MATCH: Int = 6
+pub const MODIFIER: Int = 10
+
+const BLOCK: Int = 7
+const FIELDS: Int = 8
+const CONDITION: Int = 9
+var edits: ptr
+var scopes: [256]Int
+var depth: Int
+var expressions: Int
+var pending: Int
+var first: Int
+var fields: Int
+var angles: Int
+var effects: [64]Int
+var separators: [64]Int
+
+func word(t: Int) -> Int:
+    if lex.eq(t, "struct") || lex.eq(t, "enum") || lex.eq(t, "union"):
+        return FIELDS
+    if lex.eq(t, "match") || lex.eq(t, "catch"):
+        return MATCH
+    if lex.eq(t, "if") || lex.eq(t, "while") || lex.eq(t, "for"):
+        return CONDITION
+    if lex.eq(t, "func") || lex.eq(t, "fn") || lex.eq(t, "fun") || lex.eq(t, "closure"):
+        return BLOCK
+    if lex.eq(t, "unsafe") || lex.eq(t, "defer") || lex.eq(t, "test") || lex.eq(t, "bench"):
+        return BLOCK
+    if lex.eq(t, "protocol") || lex.eq(t, "extension") || lex.eq(t, "impl"):
+        return BLOCK
+    if lex.eq(t, "case") || lex.eq(t, "else"):
+        return BLOCK
+    return 0
+
+func mark(t: Int, action: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if edits == nil:
+        edits = column.reserve(tape.LIMIT)
+    return column.write(edits, t, action)
+
+pub func edit(t: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if edits == nil:
+        return 0
+    return column.read(edits, t)
+
+// A condition can itself take a trailing callback. Keep those braces
+// when the actual block delimiter or a continuation follows the call.
+func argument(t: Int) -> Bool:
+    var i = t + 1
+    var level = 1
+    while lex.kind(i) != 0 && level > 0:
+        if lex.eq(i, "{"):
+            level += 1
+        if lex.eq(i, "}"):
+            level -= 1
+        i += 1
+    return lex.eq(i, ":") || lex.eq(i, "{") || lex.eq(i, ".") || lex.precedence(i) > 0
+
+func effect_end(t: Int) -> Int:
+    var end = t + 1
+    while lex.eq(end, ".") && lex.kind(end + 1) == 1:
+        end += 2
+    return end
+
+func less(left: Int, right: Int) -> Bool:
+    var a = left
+    var b = right
+    while lex.same(a, b):
+        if !lex.eq(a + 1, ".") || !lex.eq(b + 1, "."):
+            return lex.eq(b + 1, ".") && !lex.eq(a + 1, ".")
+        a += 2
+        b += 2
+    return lex.before(a, b)
+
+// Store a permutation of source tokens, including each comma exactly
+// once. Verification follows that same permutation. Never move a comment
+// from one effect to another.
+func modifiers(t: Int) -> Int
+uses io:
+    var end = t + 1
+    var n = 0
+    var changed = false
+    while true:
+        if lex.kind(end) != 1 || lex.line(end) != lex.line(t):
+            return host.fail("expected an effect name")
+        if n == 64:
+            return host.fail("too many effects")
+        var at = n
+        while at > 0 && less(end, effects[at - 1]):
+            effects[at] = effects[at - 1]
+            at -= 1
+            changed = true
+        effects[at] = end
+        end = effect_end(end)
+        n += 1
+        if !lex.eq(end, ","):
+            break
+        if n == 64:
+            return host.fail("too many effects")
+        separators[n] = end
+        end += 1
+    if lex.eq(end, ":") || lex.eq(end, "{") || lex.eq(end, "budget") ||
+       lex.eq(end, "privacy") || lex.eq(end, "consent") || lex.eq(end, "noalloc") ||
+       lex.eq(end, "nothrow") || lex.eq(end, "noblock") || lex.eq(end, "realtime"):
+        mark(t, MODIFIER)
+    if !changed:
+        return 0
+    var p = t + 1
+    while p < end:
+        var gap = lex.end(p - 1)
+        while gap < lex.begin(p):
+            if host.byte_at(gap) != 32 && host.byte_at(gap) != 9:
+                return host.fail("cannot reorder annotated effects")
+            gap += 1
+        p += 1
+    p = t + 1
+    var i = 0
+    while i < n:
+        if i != 0:
+            mark(p, -separators[i])
+            p += 1
+        var k = effects[i]
+        let limit = effect_end(k)
+        while k < limit:
+            mark(p, -k)
+            p += 1
+            k += 1
+        i += 1
+    return end
+
+func inspect(t: Int, brackets: Int) -> Int
+uses io:
+    if lex.eq(t, "@") && lex.eq(t + 1, "cfg"):
+        let saved = lex.at()
+        lex.seek(t + 2)
+        guards.read(true, false)
+        lex.seek(saved)
+    if lex.eq(t, "{"):
+        let init = lex.kind(t + 1) == 1 && lex.eq(t + 2, ":")
+        if expressions > 0 || brackets != 0 || pending == 0 || lex.eq(t + 1, "}") ||
+           (pending == CONDITION || pending == MATCH) && (init || argument(t)):
+            expressions += 1
+            return 0
+        if depth == 255:
+            return host.fail("indentation limit")
+        depth += 1
+        scopes[depth] = pending
+        fields = 0
+        first = t + 1
+        pending = 0
+        if scopes[depth] == MATCH:
+            return mark(t, MATCH)
+        return mark(t, OPEN)
+    if lex.eq(t, "}"):
+        if expressions > 0:
+            expressions -= 1
+            return 0
+        if depth == 0:
+            return host.fail("unexpected closing delimiter")
+        depth -= 1
+        first = t + 1
+        pending = 0
+        return mark(t, CLOSE)
+    if expressions > 0 || brackets != 0:
+        return 0
+    let record = depth > 0 && scopes[depth] == FIELDS
+    if record && lex.eq(t, "<"):
+        angles += 1
+    if angles > 0:
+        if lex.eq(t, ">"):
+            angles -= 1
+        if lex.eq(t, ">>"):
+            angles -= 2
+        return 0
+    if lex.eq(t, ";") || record && lex.eq(t, ","):
+        first = t + 1
+        pending = 0
+        return mark(t, END)
+    if lex.line(t) != lex.line(t - 1) && !lex.eq(t, "uses") &&
+       !lex.eq(t, "throws") && !lex.eq(t, "where") && !lex.eq(t, "budget"):
+        first = t
+        pending = 0
+    if t == first && (lex.eq(t, "pub") || lex.eq(t, "async")):
+        first += 1
+        return 0
+    if record:
+        if lex.eq(t, "case") || lex.kind(t) == 1 && lex.eq(t + 1, ":"):
+            fields += 1
+            if fields > 1 && t != first && !lex.eq(t - 1, "pub"):
+                return mark(t, MEMBER)
+        return 0
+    if lex.eq(t, "uses") && (pending == BLOCK || first == t):
+        return modifiers(t)
+    if pending == BLOCK && lex.eq(t, "="):
+        pending = 0
+    if t == first || lex.eq(t, "match") || lex.eq(t, "catch") ||
+       lex.eq(t, "fn") && lex.eq(t - 1, "="):
+        pending = word(t)
+        if t == first && (lex.eq(t, "fn") || lex.eq(t, "fun")) && lex.kind(t + 1) == 1:
+            return mark(t, DECLARATION)
+    if lex.eq(t, ":") && lex.line(t + 1) != lex.line(t):
+        pending = 0
+    return 0
+
+func compound(t: Int) -> Bool:
+    if lex.eq(t, "func") || lex.eq(t, "if") || lex.eq(t, "else"):
+        return true
+    return lex.eq(t, "while") || lex.eq(t, "for")
+
+// Source with a missing statement or body has no canonical layout to print.
+func structure(t: Int, nested: Bool) -> Int
+uses io:
+    if lex.eq(t, "@") && (lex.kind(t + 1) != 1 || lex.line(t + 1) != lex.line(t)):
+        return lex.error(t, "expected an attribute name")
+    if nested || lex.line(t) == lex.line(t - 1):
+        return 0
+    if lex.eq(t, ";"):
+        return lex.error(t, "expected a statement")
+    if !compound(t):
+        return 0
+    var next = t + 1
+    while lex.kind(next) != 0 && lex.line(next) == lex.line(t):
+        next += 1
+    if lex.eq(next - 1, ":") && (lex.kind(next) == 0 || lex.col(next) <= lex.col(t)):
+        return lex.error(next - 1, "expected an indented block")
+    return 0
+
+pub func prepare(start: Int) -> Int
+uses io:
+    first = start
+    var t = start
+    var brackets = 0
+    let opening = column.reserve(tape.LIMIT)
+    var level = 0
+    while lex.kind(t) != 0:
+        if lex.eq(t, "(") || lex.eq(t, "[") || lex.eq(t, "{"):
+            column.write(opening, level, t)
+            level += 1
+        if lex.eq(t, ")") || lex.eq(t, "]") || lex.eq(t, "}"):
+            if level == 0:
+                return lex.error(t, "unexpected closing delimiter")
+            level -= 1
+            let left = column.read(opening, level)
+            if lex.eq(left, "(") != lex.eq(t, ")") || lex.eq(left, "[") != lex.eq(t, "]"):
+                return lex.error(t, "mismatched delimiter")
+        structure(t, brackets != 0)
+        inspect(t, brackets)
+        if lex.eq(t, "(") || lex.eq(t, "["):
+            brackets += 1
+        if lex.eq(t, ")") || lex.eq(t, "]"):
+            brackets -= 1
+        t += 1
+    column.release(opening)
+    if level != 0:
+        return host.fail("unclosed delimiter")
+    return start

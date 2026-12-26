@@ -6,10 +6,10 @@ module codegen.regions
 import codegen.island_faults as faults
 import codegen.linux_call as linux_call
 import codegen.owner as owner
-import ir.code as ir
+import check.code as ir
 import link.fixups as links
-import link.image as bin
-import runtime.host as host
+import base.output as bin
+import base.host as host
 
 func guard(cc: Int, fail: Int) -> Int:
     bin.pair(0xf, cc)
