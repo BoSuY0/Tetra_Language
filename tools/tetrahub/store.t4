@@ -1,4 +1,5 @@
-module driver.local_store
+// The local distribution store: publish, download and copy packages with their metadata.
+module tools.tetrahub.store
 
 import driver.archive as archive
 import driver.capsule as cap
@@ -6,12 +7,9 @@ import driver.document as data
 import driver.environment as env
 import driver.fields as fields
 import driver.flags as flags
-import driver.locks as locks
 import driver.origins as origins
 import driver.output as output
 import driver.paths as paths
-import driver.publication as entry
-import driver.publisher as publisher
 import driver.spelling as str
 import driver.structured as doc
 import driver.temporary as stage
@@ -23,6 +21,8 @@ import runtime.deflate as deflate
 import runtime.entries as entries
 import runtime.files as files
 import runtime.host as host
+import tools.tetrahub.metadata as entry
+import tools.tetrahub.publisher as publisher
 
 func location(hub: Bool) -> Int
 uses io:
@@ -143,6 +143,13 @@ uses io:
     wire.close(buf)
     return id
 
+func same(d: borrow data.Document, canonical: Int) -> Bool
+uses io:
+    var expected = doc.parse(canonical)
+    defer:
+        data.close(expected)
+    return doc.equal(d, 0, expected, 0, 0, false)
+
 func deliver(
     source: Int,
     dest: Int,
@@ -182,7 +189,7 @@ uses io:
     if n <= 0:
         return host.fail("missing published package")
     let raw = wire.view(src, 0, n)
-    if !locks.same(d, entry.metadata(item, capsule(raw), raw)):
+    if !same(d, entry.metadata(item, capsule(raw), raw)):
         return host.fail("package identity, metadata or checksum mismatch")
     var out = flags.path("o")
     if dest != 0:
@@ -212,6 +219,36 @@ uses io:
         return output.invalid("expected --id, --version and optional --target")
     return deliver(location(hub), 0, false, hub, output.JSON)
 
+// A store on the network lies below a registry origin.
+func address(id: Int) -> Int
+uses io:
+    let s = str.text(id)
+    var i: Int = 8
+    if fields.starts(id, "http://"):
+        i = 7
+    else if !fields.starts(id, "https://"):
+        return host.fail("expected a distribution store URL")
+    while i < s.len && wire.view_byte(s, i) != 47:
+        i += 1
+    let origin = origins.registry(str.intern(paths.slice(s, 0, i)))
+    var end = s.len
+    if end > i && wire.view_byte(s, end - 1) == 47:
+        end -= 1
+    if i == end:
+        return origin
+    while i < end:
+        let first = i + 1
+        i = first
+        while i < end && wire.view_byte(s, i) != 47:
+            let c = wire.view_byte(s, i)
+            if c != 45 && c != 46 && c != 126 && !origins.word(c):
+                return host.fail("invalid distribution store path")
+            i += 1
+        let name = paths.slice(s, first, i)
+        if first == i || files.equal(name, ".") || files.equal(name, ".."):
+            return host.fail("invalid distribution store directory")
+    return str.intern(paths.slice(s, 0, end))
+
 pub func mirror(at: Int, network: Bool) -> Int
 uses io:
     let result = flags.variant(at, network,
@@ -223,7 +260,7 @@ uses io:
         return output.invalid("expected exactly one store source and --to")
     var source: Int = 0
     if network:
-        source = origins.store(flags.value("url"))
+        source = address(flags.value("url"))
     else:
         source = flags.path("from")
     return deliver(source, flags.path("to"), network, true, doc.format("format"))

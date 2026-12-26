@@ -1,6 +1,6 @@
-// Registry credentials are scoped to the exact configured origin. They
+// Signed releases go to a registry. Its credentials belong to the exact configured origin and
 // travel in a private header stream, never argv or a diagnostic.
-module driver.publisher
+module tools.tetrahub.publisher
 
 import driver.archive as archive
 import driver.capsule as cap
@@ -49,7 +49,7 @@ uses io:
         return explicit
     let previous = saved()
     if previous <= 0:
-        return host.fail("run tetra eco login or set TETRA_REGISTRY_TOKEN")
+        return host.fail("run tetrahub login or set TETRA_REGISTRY_TOKEN")
     var d = doc.parse(previous)
     defer:
         data.close(d)
@@ -94,7 +94,7 @@ uses io:
     if result >= 0:
         return result
     if flags.size() != 0:
-        return output.invalid("usage: tetra eco login [--registry ORIGIN]")
+        return output.invalid("usage: tetrahub login [--registry ORIGIN]")
     let origin = origins.registry(setting("registry", "TETRA_REGISTRY"))
     let secret = env.value("TETRA_REGISTRY_TOKEN")
     let path = session_path()
@@ -185,7 +185,7 @@ uses io:
         return output.invalid("local store options cannot apply to signed publication")
     let key = setting("key", "TETRA_PUBLISH_KEY")
     if key == 0:
-        return output.invalid("eco publish requires a package archive and --key")
+        return output.invalid("publish requires a package archive and --key")
     let path = package_path()
     var src = wire.allocate(archive.MAX_FILE + 1)
     var dst = wire.allocate(archive.LIMIT)

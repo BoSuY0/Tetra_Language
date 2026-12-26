@@ -41,10 +41,6 @@ Command records:
 - `doctor`:
   - Behavior: check release metadata, source files, or project structure.
   - Structured output: `--format=json`; `--format=toon`.
-- `actor-net`:
-  - Behavior: run the TLS 1.3 diagnostic actor broker. See the [CLI contract](../cli_contracts.md)
-    for required certificate, CA, and revocation files.
-  - Structured output: optional `--report <path>` JSON runtime report.
 - `project`:
   - Behavior: inspect, sync, or edit discovered `Capsule.t4` dependencies.
   - Structured output: project info/deps JSON plus sync/deps text output.
@@ -227,7 +223,8 @@ manifests remain JSON unless a command explicitly documents a TOON mirror or inp
   accepted only as a compatibility alias by Eco package commands and is not a separate manifest
   format entry.
 - `doctor --format=json` and `doctor --format=toon` emit top-level `status` plus named checks.
-- `actor-net --report <path>` emits an `actornet` broker report with transport `mtls-tls13`,
+- The program [actor-net](../../../tools/actor_net/README.md) is not a command of `tetra`.
+  `actor-net --report <path>` emits an `actornet` broker report with transport `mtls-tls13`,
   runtime identity, listen address, connection counts, routed and dropped frame counts,
   decode-error counts, and optional last error. It is broker evidence only; production distributed
   actor promotion still requires the executable `tetra.actors.distributed-runtime.v1` report
@@ -303,16 +300,17 @@ manifests remain JSON unless a command explicitly documents a TOON mirror or inp
   `<out>/tetra.materialization.json` and optionally `<out>/tetra.materialization.toon` using
   `tetra.eco.materialization.v1`; validate it with
   `validate-eco-materialization --materialization <path> --format=auto|json|toon`.
-- `eco publish --channel stable` emits `tetra.eco.publish.v1`; validate it with
+- The program [tetrahub](../../../tools/tetrahub/README.md) is not a command of `tetra`.
+  `tetrahub publish --channel stable` emits `tetra.eco.publish.v1`; validate it with
   `validate-eco-publish --channel stable`.
-- `eco tetrahub publish --channel stable` emits the same metadata schema under the configured
+- `tetrahub store publish --channel stable` emits the same metadata schema under the configured
   TetraHub store path.
-- `eco tetrahub mirror` copies a validated local TetraHub package entry and
+- `tetrahub store mirror` copies a validated local TetraHub package entry and
   emits `tetra.eco.mirror.v1`.
   - Required args: `--from`, `--to`, `--id`, `--version`, `--target`, and `-o`.
   - Optional output: `--format=json|toon|both`.
   - Validator: `validate-eco-mirror --mirror <report>`.
-- `eco tetrahub fetch` downloads one TetraHub package entry over HTTP(S),
+- `tetrahub store fetch` downloads one TetraHub package entry over HTTP(S),
   verifies metadata/package/trust hashes, writes a local store entry, and emits
   `tetra.eco.mirror.v1`.
   - Required args: `--url`, `--to`, `--id`, `--version`, `--target`, and `-o`.
@@ -457,7 +455,7 @@ Eco local package materialization:
 
 Eco local package publishing:
 
-- `tetra eco publish --package <package.tdx> --registry <path>` publishes into
+- `tetrahub publish --package <package.tdx> --registry <path>` publishes into
   the local beta registry.
   - Optional args: `--target <triple>` and `--trust <trust.snapshot.json>`.
   - Default target: first package capsule target, or `any` when absent.

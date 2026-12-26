@@ -9,6 +9,8 @@ import driver.paths as paths
 import driver.spelling as str
 import driver.structured as structured
 import lib.core.wire as wire
+import link.image as bin
+import link.json as json
 import runtime.column as table
 import runtime.files as files
 import runtime.host as host
@@ -393,3 +395,39 @@ uses io:
 pub func load(path: Int) -> Int
 uses io:
     return parse(path, paths.read(path))
+
+// Write all items of one kind as the JSON field `name`.
+pub func array(doc: Int, kind: Int, name: borrow String) -> Int
+uses io:
+    var i = first(doc, kind)
+    if i == 0:
+        return 0
+    json.key(name)
+    if kind == POLICY:
+        json.object()
+    else:
+        json.array()
+    while i != 0:
+        json.item()
+        if kind == DEP:
+            json.object()
+            structured.property("id", key(i))
+            structured.property("version", get(i, 1))
+            structured.property("path", get(i, 2))
+            json.close()
+        else if kind == ARTIFACT:
+            json.object()
+            structured.property("kind", key(i))
+            structured.property("target", get(i, 1))
+            structured.property("module", get(i, 7))
+            structured.property("public_api_hash", get(i, 8))
+            structured.property("path", get(i, 2))
+            structured.property("sha256", get(i, 6))
+            json.close()
+        else:
+            json.quoted(str.text(key(i)))
+            if kind == POLICY:
+                bin.pair(58, 32)
+                json.quoted(str.text(get(i, 1)))
+        i = next(i)
+    return json.close()

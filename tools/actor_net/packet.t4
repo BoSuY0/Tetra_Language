@@ -1,6 +1,6 @@
 // actorwire v1: fixed little-endian records. Never forward trailing
 // payload bytes, borrowed descriptors or a partial sequenced packet.
-module driver.actor_wire
+module tools.actor_net.packet
 
 import lib.core.wire as wire
 import lib.sys.linux as linux

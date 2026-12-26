@@ -88,7 +88,6 @@ the formatter reports `TETRA_FMT001` without writing a partially formatted file.
 ./tetra targets --format=json
 ./tetra doctor
 ./tetra doctor --format=json
-./tetra actor-net --help
 ./tetra smoke --list --format=json
 ./tetra smoke --list --format=toon
 ./tetra smoke --target linux-x64 --run=true --report reports/smoke-linux.json
@@ -102,7 +101,8 @@ when a supported WASI runner is discoverable. `wasm32-web` becomes `run_supporte
 Chromium-compatible browser runner is discoverable. Missing runners are reported with
 `run_unsupported_reason`.
 
-`actor-net` runs the broker used by the Linux x64 distributed actor tests. The broker requires
+`actor-net` is a program of its own, see its [guide](../../../tools/actor_net/README.md). It runs
+the broker used by the Linux x64 distributed actor tests. The broker requires
 `--tls-cert`, `--tls-key`, `--client-ca` and `--client-crl`, even on the loopback interface. Its
 report is broker telemetry; the suite
 `native_actor_net` checks real node processes.

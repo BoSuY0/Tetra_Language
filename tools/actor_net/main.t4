@@ -1,16 +1,19 @@
-module driver.actor_net
+// The network relay of actors: a broker that connects the nodes of one actor system, and a node
+// command that starts a compiled program with a session to the broker.
+module main
 
-import driver.actor_broker as broker
-import driver.actor_link as link0
-import driver.actor_node as relay
 import driver.endpoint as endpoint
 import driver.flags as flags
 import driver.output as output
 import driver.paths as paths
 import link.image as bin
+import runtime.files as files
 import runtime.host as host
+import tools.actor_net.broker as broker
+import tools.actor_net.link as link0
+import tools.actor_net.node as relay
 
-pub func usage(node: Bool) -> Int
+func usage(node: Bool) -> Int
 uses io:
     if !node:
         bin.raw("Usage of actor-net:\n")
@@ -22,17 +25,23 @@ uses io:
         bin.raw("  --report FILE      optional JSON runtime report\n")
         bin.send(2)
         bin.rewind(0)
-    bin.raw("usage: tetra actor-net ")
+    bin.raw("usage: actor-net ")
     if node:
         bin.raw("node --addr HOST:PORT --tls-cert PATH --tls-key PATH ")
         bin.raw("--broker-ca PATH --broker-crl PATH --server-name NAME -- EXECUTABLE [ARGS...]\n")
         return bin.send(2)
     bin.raw("--tls-cert PATH --tls-key PATH --client-ca PATH --client-crl PATH ")
-    bin.raw("[--addr HOST:PORT] [--report PATH]\n       tetra actor-net node --help\n")
+    bin.raw("[--addr HOST:PORT] [--report PATH]\n       actor-net node --help\n")
     return bin.send(1)
 
-pub func run(at: Int) -> Int
-uses io:
+func main() -> Int
+uses io, link:
+    if files.standard() < 0:
+        return 1
+    let end = host.read_args()
+    let at = host.next_arg(0)
+    if flags.help(at) && host.next_arg(at) == end:
+        return usage(false)
     let node = host.argument(at, "node")
     var first = at
     flags.reset()

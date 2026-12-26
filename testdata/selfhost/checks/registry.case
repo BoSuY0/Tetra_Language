@@ -77,8 +77,12 @@ $ /usr/bin/bash publish.sh {compiler} {ARGS}
 & TETRA_REGISTRY=http://127.0.0.1:{port}
 $ tetra {ARGS}
 )
+( hub ARGS
+& TETRA_REGISTRY=http://127.0.0.1:{port}
+$ {tetrahub} {ARGS}
+)
 ( fetch PATH
-. online eco tetrahub fetch --url http://127.0.0.1:{port}/api/downloads/{PATH} \
+$ {tetrahub} store fetch --url http://127.0.0.1:{port}/api/downloads/{PATH} \
   --id tetra://libs/common --version 1.0.0 --target linux-x64 --to copy -o report.json
 )
 : www/empty
@@ -98,14 +102,14 @@ v public public_key
 v signature signature
 # A login needs the token and keeps it in a private file.
 w session
-. online eco login
+. hub login
 ? any
 & TETRA_REGISTRY_TOKEN=ephemeral-loopback-fixture
-. online eco login
+. hub login
 $ /usr/bin/stat -c %a .tetra_cache/eco/session.json
 " 600\n
 w
-$ tetra eco tetrahub publish --store store --channel=stable common-1.0.0.tdx
+$ {tetrahub} store publish --store store --channel=stable common-1.0.0.tdx
 ( stored FILE
 p www/api/downloads/packages/tetra_libs_common/1.0.0/linux-x64/{FILE} \
   store/packages/tetra_libs_common/1.0.0/linux-x64/{FILE}
@@ -127,7 +131,7 @@ j source_store http://127.0.0.1:{port}/api/downloads
 ( upload
 y session/key 600
 w session
-. online eco publish --key key {dir}/common-1.0.0.tdx
+. hub publish --key key {dir}/common-1.0.0.tdx
 w
 m www/upload.body common-1.0.0.tdx
 r www/upload.head

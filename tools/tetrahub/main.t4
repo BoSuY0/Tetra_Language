@@ -1,0 +1,58 @@
+// TetraHub: the registry server for signed packages, the commands that publish to it, and the
+// local distribution store. The compiler only resolves, fetches and verifies packages.
+module main
+
+import driver.flags as flags
+import driver.output as output
+import link.image as bin
+import runtime.files as files
+import runtime.host as host
+import tools.tetrahub.publisher as publisher
+import tools.tetrahub.serve as hub
+import tools.tetrahub.store as store
+
+const STORE: String = "usage: tetrahub store publish|download|mirror|fetch [options]"
+
+func usage() -> Int
+uses io:
+    bin.raw("usage: tetrahub login|publish|download|serve [options]\n")
+    bin.raw("       tetrahub store publish|download|mirror|fetch [options]\n")
+    bin.raw("  login      check TETRA_REGISTRY_TOKEN and keep it for the registry\n")
+    bin.raw("  publish    sign and upload a package, or copy it into a local registry\n")
+    bin.raw("  download   take a package from a local registry\n")
+    bin.raw("  serve      answer the requests of tetra and tetrahub over HTTP or TLS 1.3\n")
+    bin.raw("  store      publish, download, mirror or fetch packages of a distribution store\n")
+    bin.raw("tetrahub COMMAND --help lists the options of a command.\n")
+    return bin.send(1)
+
+func stored(at: Int) -> Int
+uses io:
+    let first = host.next_arg(at)
+    if host.argument(at, "publish"):
+        return store.publish(first, true)
+    if host.argument(at, "download"):
+        return store.download(first, true)
+    if host.argument(at, "mirror") || host.argument(at, "fetch"):
+        return store.mirror(first, host.argument(at, "fetch"))
+    return output.invalid(STORE)
+
+func main() -> Int
+uses io, link:
+    if files.standard() < 0:
+        return 1
+    let end = host.read_args()
+    let op = host.next_arg(0)
+    let at = host.next_arg(op)
+    if flags.help(op) && at == end:
+        return usage()
+    if host.argument(op, "login"):
+        return publisher.login(at)
+    if host.argument(op, "publish"):
+        return store.publish(at, false)
+    if host.argument(op, "download"):
+        return store.download(at, false)
+    if host.argument(op, "serve"):
+        return hub.run(at)
+    if host.argument(op, "store"):
+        return stored(at)
+    return output.invalid("unknown command; run tetrahub --help")

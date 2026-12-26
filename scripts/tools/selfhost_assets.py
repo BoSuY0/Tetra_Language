@@ -115,8 +115,8 @@ def toolchain(catalogs):
     paths.update(re.findall(r'read\(\d+, "([^"]+\.(?:js|wasm))"', assets))
     for name in ("host_wayland", "v2_assets", "v2_text", "v2_vulkan"):
         paths.add(f"packages/tetra-surface/objects/surface_{name}_linux_x64.o")
-    for name in ("actors", "actor_certs", "actor_tls", "execution", "fault_signals", "heap",
-                 "holders", "surface", "telemetry", "text_editor", "tls_port"):
+    for name in ("actors", "execution", "fault_signals", "heap", "holders", "surface",
+                 "telemetry", "text_editor"):
         paths.add(f"tetra-compiler/runtime/{name}.t4")
     for base in ("heap", "actors"):
         parts = ROOT / f"tetra-compiler/runtime/{base}.parts"
@@ -162,8 +162,6 @@ def main():
     if not heap_parts:
         failures.append("heap.parts")
     for consumer, names in (
-        ("driver/tls_worker", ("tls_port",)),
-        ("driver/actor_link", ("actor_tls", "actor_certs")),
         ("frontend/catalog", ("actors", "actors.parts/desktop", "actors.parts/futures",
                               "actors.parts/workers", "actors.parts/reactor",
                               "actors.parts/descriptors", "heap", *heap_parts, "surface",

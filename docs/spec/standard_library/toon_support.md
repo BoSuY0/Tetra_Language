@@ -75,7 +75,7 @@ Supported structured CLI/report/validator paths are JSON-compatible and testable
 - `tetra eco needmap --format=toon|both`
 - `tetra eco trust snapshot --format=toon|both`
 - `tetra eco materialize --metadata-format toon|both`
-- `tetra eco tetrahub mirror|fetch --format=toon|both`
+- `tetrahub store mirror|fetch --format=toon|both`
 
 HTTP considers all `Accept` qualities. TOON is selected only when its effective quality is strictly
 higher; ties, wildcards, and missing headers choose JSON, while `q=0` excludes a representation.

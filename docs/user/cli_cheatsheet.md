@@ -81,7 +81,6 @@ sources.
 ./tetra targets --format=json
 ./tetra doctor
 ./tetra doctor --format=json
-./tetra actor-net --addr 127.0.0.1:47777 --report reports/actornet.json
 ./tetra smoke --list --format=json
 ./tetra smoke --list --format=toon
 ./tetra smoke --target linux-x64 --run=true --report reports/smoke-linux.json
@@ -97,8 +96,8 @@ discoverable. `wasm32-web` becomes `run_supported: true` when a
 Chromium-compatible browser runner is discoverable. Missing runners are
 reported with `run_unsupported_reason`.
 
-`actor-net` runs the loopback TCP broker used by Linux-x64 distributed actor
-runtime smokes. Its report is broker telemetry; the production distributed
+`actor-net` is a program of its own, see its [guide](../../tools/actor_net/README.md). It runs the
+broker used by Linux-x64 distributed actor runtime smokes. Its report is broker telemetry; the production distributed
 runtime gate also needs executable node-process evidence validated by
 `validate-distributed-actor-runtime --report <path>`.
 

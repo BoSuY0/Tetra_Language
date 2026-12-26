@@ -1,15 +1,24 @@
 // One bounded HTTP/1.1 exchange per connection. Metadata and body limits
-// apply to both transports. Do not accept ambiguous transfer framing.
+// apply to every transport. Do not accept ambiguous transfer framing.
 module driver.httpd
 
 import driver.paths as paths
-import driver.port as port
 import driver.spelling as str
 import lib.core.wire as wire
 import lib.sys.linux as linux
 import link.image as bin
 import runtime.files as files
+import runtime.stream as stream
 
+// The state of a request after some of its bytes.
+pub const INVALID: Int = -1
+pub const MORE: Int = 0
+pub const COMPLETE: Int = 1
+
+var channel: Int
+var limit: Int
+var scanned: Int
+var line_start: Int
 var method: Int
 var path: Int
 var authorization: Int
@@ -56,7 +65,7 @@ func matches(s: wire.View, key: borrow String) -> Bool:
         i += 1
     return true
 
-func header(s: wire.View, limit: Int) -> Bool
+func header(s: wire.View) -> Bool
 uses io:
     var i: Int = 0
     while i < s.len && wire.view_byte(s, i) != 58:
@@ -107,52 +116,73 @@ uses io:
     let protocol = files.suffix(s, i + 1)
     return files.equal(protocol, "HTTP/1.1") || files.equal(protocol, "HTTP/1.0")
 
-pub func read(fd: Int, input: inout wire.Buffer, limit: Int) -> Bool
+// Start a request whose body has at most `size` bytes. The deadlines of begin and advance end the
+// process, so every connection needs a worker process.
+pub func begin(size: Int) -> Int
 uses io:
-    port.connect(fd)
     linux.syscall1(37u64, 5u64)
-    var used: Int = 0
-    var i: Int = 0
-    var begin: Int = 0
+    limit = size
+    scanned = 0
+    line_start = 0
     length = -1
     authorization = 0
     release = 0
-    while true:
-        if i >= 16384:
-            return false
-        if i == used:
-            let got = port.read(input, used)
-            if got <= 0:
-                return false
-            used += got
-        let c = wire.byte_at(input, i)
-        i += 1
+    payload = 0
+    return size
+
+// Look at the next bytes of a request that has `used` bytes in total.
+pub func advance(input: borrow wire.Buffer, used: Int) -> Int
+uses io:
+    while payload == 0:
+        if scanned >= 16384:
+            return INVALID
+        if scanned == used:
+            return MORE
+        let c = wire.byte_at(input, scanned)
+        scanned += 1
         if c == 10:
-            if i < begin + 2 || wire.byte_at(input, i - 2) != 13:
-                return false
-            let line = wire.view(input, begin, i - begin - 2)
-            if begin == 0:
+            if scanned < line_start + 2 || wire.byte_at(input, scanned - 2) != 13:
+                return INVALID
+            let line = wire.view(input, line_start, scanned - line_start - 2)
+            if line_start == 0:
                 if !first(line):
-                    return false
+                    return INVALID
             else if line.len == 0:
-                break
-            else if !header(line, limit):
-                return false
-            begin = i
+                linux.syscall1(37u64, 30u64)
+                if length < 0:
+                    length = 0
+                if length > limit:
+                    return INVALID
+                payload = scanned
+            else if !header(line):
+                return INVALID
+            line_start = scanned
         else if c < 32 && c != 13 && c != 9 || c == 127:
+            return INVALID
+    if used < payload + length:
+        return MORE
+    if used > payload + length:
+        return INVALID
+    return COMPLETE
+
+// Read a request from a plain connection, which also takes the response.
+pub func read(fd: Int, input: inout wire.Buffer, size: Int) -> Bool
+uses io:
+    channel = fd
+    begin(size)
+    var used: Int = 0
+    var state = MORE
+    while state == MORE:
+        if !wire.fits(input, used, 16384):
             return false
-    linux.syscall1(37u64, 30u64)
-    if length < 0:
-        length = 0
-    if length > limit:
-        return false
-    payload = i
-    while used < payload + length:
-        let n = port.read(input, used)
-        if n <= 0:
+        var got = linux.read(fd as i64, wire.write_ptr(input, used, 16384), 16384usize)
+        while got == -4i64:
+            got = linux.read(fd as i64, wire.write_ptr(input, used, 16384), 16384usize)
+        if got <= 0i64:
             return false
-        used += n
-    return used == payload + length
+        used += got as Int
+        state = advance(input, used)
+    return state == COMPLETE
 
 pub func body(input: borrow wire.Buffer) -> wire.View:
     return wire.view(input, payload, length)
@@ -163,6 +193,15 @@ uses io:
 
 pub func response(status: Int, kind: borrow String, bytes: wire.View, fresh: Bool) -> Int
 uses io:
+    let ok = stream.send(channel, head(status, kind, bytes.len, fresh)) &&
+        stream.send(channel, bytes)
+    linux.close(channel as i64)
+    if !ok:
+        return 1
+    return 0
+
+// The start of a response. It stands behind the present output.
+pub func head(status: Int, kind: borrow String, size: Int, fresh: Bool) -> wire.View:
     let at = bin.pos()
     bin.raw("HTTP/1.1 ")
     bin.number(status)
@@ -179,9 +218,9 @@ uses io:
     bin.raw("\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nContent-Type: ")
     bin.raw(kind)
     bin.raw("\r\nContent-Length: ")
-    bin.number(bytes.len)
+    bin.number(size)
     bin.raw("\r\n\r\n")
-    return port.respond(bin.tail(at), bytes)
+    return bin.tail(at)
 
 pub func status(code: Int) -> Int
 uses io:

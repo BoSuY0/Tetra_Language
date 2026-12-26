@@ -599,7 +599,7 @@ final release audit proves that separate checkout state.
   cooperative task cancel/join handles.
 - Distributed actor evidence must be executable evidence:
   `scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh` builds a fresh CLI, starts
-  `tetra actor-net`, compiles and runs Linux-x64 actor nodes, writes a
+  `actor-net`, compiles and runs Linux-x64 actor nodes, writes a
   `tetra.actors.distributed-runtime.v1` report, and validates it with
   `validate-distributed-actor-runtime`. A `tetra.actors.transport.v1` report or
   `validate-actor-transport` run remains transport-only evidence and is insufficient by itself.

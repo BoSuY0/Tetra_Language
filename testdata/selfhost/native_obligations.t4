@@ -11,15 +11,15 @@ import driver.paths as paths
 import driver.spelling as s
 
 // The checks of each part. Together they are all checks of the table.
-const CHECKS: Int = 4478
+const CHECKS: Int = 4483
 
 func pinned(part: Int) -> Int:
     if part == 1:
-        return 1056
+        return 1057
     if part == 2:
-        return 1111
+        return 1112
     if part == 3:
-        return 1173
+        return 1175
     return CHECKS - pinned(1) - pinned(2) - pinned(3)
 
 func main() -> Int
@@ -30,7 +30,7 @@ uses io, link:
     t.require(parts == 4, "the checks are pinned for four parts")
     book.divide(part, parts)
     let path = s.literal("testdata/selfhost/obligations.entries")
-    let pin = "73bece1da41da14e63bd9a2af6a6f86c214e8185e7da5d6c2cbfcc13a6834b69"
+    let pin = "7faa7c652fa9eea763e9568ba1f2d00035d1e3d0b98e97e87f5ff7a1cb48d2b9"
     let reviewed = s.is(content.hash(s.text(paths.read(path))), pin)
     let failures = book.run(path, false)
     t.log("obligation cases", book.count_cases())

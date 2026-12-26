@@ -56,7 +56,6 @@ guard tetra-compiler (267u64,
 guard tetra-compiler (269u64,
 guard tetra-compiler (332u64,
 guard tetra-compiler (437u64,
-direct tetra-compiler/driver/actor_node.t4 1
 direct tetra-compiler/driver/materialized_store.t4 1
 direct tetra-compiler/driver/performance_input.t4 1
 direct tetra-compiler/driver/release_package.t4 1

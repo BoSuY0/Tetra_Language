@@ -104,6 +104,45 @@ uses io:
             distinct(doc, i)
     return doc
 
+// Compare the fields as well as the digest. Object order and whitespace
+// are immaterial. The recorded Capsule location is informational: a checkout
+// can move, and all dependency and artifact paths come from the manifest.
+pub func equal(
+    a: borrow data.Document,
+    x: Int,
+    b: borrow data.Document,
+    y: Int,
+    depth: Int,
+    relocatable: Bool
+) -> Bool
+uses io:
+    let actual = data.token(a, x)
+    let expected = data.token(b, y)
+    if actual.kind != expected.kind || actual.next - x != expected.next - y:
+        return false
+    if expected.kind != codec.OBJECT && expected.kind != codec.ARRAY:
+        return data.compare(data.bytes(a, x), data.bytes(b, y)) == 0
+    var i = x + 1
+    var j = y + 1
+    while j < expected.next:
+        if expected.kind == codec.OBJECT:
+            let key = data.string(b, j)
+            i = data.find(a, x, key)
+            if i < 0:
+                return false
+            j += 1
+            if relocatable && depth == 2 && files.equal(key, "path"):
+                let path = data.string(a, i)
+                if !paths.manifest_name(files.basename(path)):
+                    return false
+                j = data.token(b, j).next
+                continue
+        if !equal(a, i, b, j, depth + 1, relocatable):
+            return false
+        i = data.token(a, i).next
+        j = data.token(b, j).next
+    return true
+
 // A repeated key leaves the meaning of a document to its reader.
 func distinct(doc: borrow data.Document, object: Int) -> Int
 uses io:

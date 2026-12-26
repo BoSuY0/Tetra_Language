@@ -126,8 +126,6 @@ uses io:
     asset("packages/tetra-surface/objects/surface_v2_text_linux_x64.o")
     asset("packages/tetra-surface/objects/surface_v2_vulkan_linux_x64.o")
     runtime_file("actors")
-    runtime_file("actor_certs")
-    runtime_file("actor_tls")
     runtime_file("execution")
     runtime_file("fault_signals")
     runtime_file("heap")
@@ -135,7 +133,6 @@ uses io:
     runtime_file("surface")
     runtime_file("telemetry")
     runtime_file("text_editor")
-    runtime_file("tls_port")
     fragments("tetra-compiler/runtime/heap.parts")
     fragments("tetra-compiler/runtime/actors.parts")
     let mark = bin.pos()
@@ -163,11 +160,6 @@ uses io:
 
 func runtime_pins() -> Int
 uses io:
-    let tls = text_file(str.literal("tetra-compiler/driver/tls_worker.t4"))
-    owner_pin(tls, runtime("tls_port"))
-    let actor = text_file(str.literal("tetra-compiler/driver/actor_link.t4"))
-    owner_pin(actor, runtime("actor_tls"))
-    owner_pin(actor, runtime("actor_certs"))
     let owner = text_file(str.literal("tetra-compiler/frontend/catalog.t4"))
     owner_pin(owner, runtime("actors"))
     owner_pin(owner, runtime("actors.parts/desktop"))

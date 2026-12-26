@@ -1,9 +1,7 @@
 // The program receives one authenticated sequenced-packet endpoint at
 // fd 3. The relay owns the TLS session and never retries an ambiguous send.
-module driver.actor_node
+module tools.actor_net.node
 
-import driver.actor_link as link0
-import driver.actor_wire as packet
 import driver.environment as env
 import driver.flags as flags
 import driver.paths as paths
@@ -15,6 +13,8 @@ import runtime.clock as clock
 import runtime.control as control
 import runtime.host as host
 import runtime.process as process
+import tools.actor_net.link as link0
+import tools.actor_net.packet as packet
 
 var local: Int
 var remote: Int
@@ -40,7 +40,7 @@ uses io:
     return status
 
 func dial(name: Int) -> Int
-uses io:
+uses io, link:
     remote = link0.open(-1, name)
     worker = link0.pid()
     if remote < 0 || !control.poll(remote, 5000):
@@ -178,7 +178,7 @@ uses io:
     return true
 
 func forward(name: Int) -> Int
-uses io:
+uses io, link:
     var delay = 100i64
     var retry = 0i64
     var deadline = 0i64
@@ -218,7 +218,7 @@ uses io:
     return 1
 
 pub func run() -> Int
-uses io:
+uses io, link:
     let name = flags.value("server-name")
     if str.text(name).len > 253 || str.text(flags.value("addr")).len > 261 || dial(name) <= 0:
         return host.fail("actor node: broker registration failed")

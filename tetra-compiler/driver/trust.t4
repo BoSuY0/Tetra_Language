@@ -3,7 +3,6 @@ module driver.trust
 
 import driver.capsule as cap
 import driver.flags as flags
-import driver.locks as locks
 import driver.output as output
 import driver.paths as paths
 import driver.projects as graph
@@ -23,7 +22,7 @@ uses io:
     json.object()
     doc.property("id", cap.value(id, cap.ID))
     doc.property("version", cap.value(id, cap.VERSION))
-    locks.array(id, cap.PERMISSION, "permissions")
+    cap.array(id, cap.PERMISSION, "permissions")
     let start = bin.pos()
     bin.raw("permissions=")
     var score: Int = 100

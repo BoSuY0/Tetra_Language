@@ -54,7 +54,7 @@ m got{N} example.tdx
 . package
 : certificate.pem
 + unused
-s tetra eco tetrahub serve --listen=127.0.0.1:0 --store http --publishers publishers.json
+s {tetrahub} serve --listen=127.0.0.1:0 --store http --publishers publishers.json
 . exchange v1/packages/74657472613a2f2f6c6962732f6578616d706c65/index \
   v1/packages/74657472613a2f2f6c6962732f6578616d706c65/0.1.0 \
   http://127.0.0.1:{port}
@@ -76,7 +76,7 @@ $ {seed} run -I @/. Project
 +     -keyout tls.pem -out certificate.pem -subj /CN=localhost \
 +     -addext subjectAltName=IP:127.0.0.1
 $ /usr/bin/bash certificate.sh
-s tetra eco tetrahub serve --listen=127.0.0.1:0 --store tls --publishers publishers.json \
+s {tetrahub} serve --listen=127.0.0.1:0 --store tls --publishers publishers.json \
   --tls-cert certificate.pem --tls-key tls.pem
 . exchange v1/packages/74657472613a2f2f6c6962732f6578616d706c65/index \
   v1/packages/74657472613a2f2f6c6962732f6578616d706c65/0.1.0 \

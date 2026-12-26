@@ -51,6 +51,8 @@ reports/
 /app.mjs
 /tetra
 /t
+/tetrahub
+/actor-net
 /.codex
 /app.ui.json
 /app.ui.shell.txt

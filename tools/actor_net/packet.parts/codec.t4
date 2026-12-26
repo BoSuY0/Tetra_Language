@@ -1,6 +1,6 @@
 // Actorwire v1 uses one 32-bit actor slot. A buffer can contain further
 // frames; the sequenced-packet reader separately enforces an exact length.
-module driver.actor_wire
+module tools.actor_net.packet
 
 pub const SHORT: Int = 1
 pub const BAD_MAGIC: Int = 2

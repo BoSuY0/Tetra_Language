@@ -77,7 +77,7 @@ uses io, link:
             check_usage(name)
             count += 1
     t.log("documented commands", count)
-    let first = "version targets features formats doctor actor-net project workspace new check"
+    let first = "version targets features formats doctor project workspace new check"
     let last = "build run fmt test surface doc inspect interface smoke clean eco lsp"
     let required = s.text(s.join(s.literal(first), " ", s.literal(last)))
     var pos = 0
@@ -92,7 +92,7 @@ uses io, link:
                 found = true
         t.require(found, "missing documented command")
         pos += 1
-    return t.require(count >= 22, "missing CLI contracts")
+    return t.require(count >= 21, "missing CLI contracts")
 
 func detail(d: borrow json.Document, key: borrow String) -> Int
 uses io:

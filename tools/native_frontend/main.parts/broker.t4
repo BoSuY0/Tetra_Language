@@ -5,8 +5,8 @@ const BROKER: Int = 66
 
 func audit_broker() -> Int
 uses io:
-    pinned(-100, "tetra-compiler/runtime/actor_certs.t4",
-        "b10d425ebb863d593598aceea327f847f085060f8b03b5ba2b59e06c6c71bb37")
+    pinned(-100, "tools/actor_net/certificates.t4",
+        "862890006fa256f6ac0558a058fa65c97b286c18d59cd5a97842d5f2baadd057")
     encoding = BROKER
     let hash = corpus()
     encoding_registration(hash, true)

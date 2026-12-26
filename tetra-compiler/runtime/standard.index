@@ -436,7 +436,7 @@ lib.core.time.calendar
 793c9451a5538199a2b52bf37f57642f061f88578efab0386cd6d35094af22f2
 lib.core.tls
 +lib/core/tls.tetra
-cd04bfeb485c2690c1b098e24ec050611690a6ed5e9f42999a64fa82662ff741
+6f1b93135833d3610ae6144c76702fd9bf58865fde0657aaed479fa44c7e6331
 +lib/core/tls.parts/alpn.tetra
 fccbd85a87b6c4bc51e76317eddf3358ec0af5c31a4f5708def1af2aceae60f2
 lib.core.widgets

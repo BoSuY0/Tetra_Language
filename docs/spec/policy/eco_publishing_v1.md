@@ -212,6 +212,9 @@ Minimal unpacked project bundle metadata example:
 
 ## 8) Package Publishing
 
+The program [tetrahub](../../../tools/tetrahub/README.md) publishes, mirrors and serves packages. It
+is not a command of `tetra`.
+
 Publishing metadata schemas:
 
 - `tetra.eco.publish.v1` for stable local production metadata
@@ -219,7 +222,7 @@ Publishing metadata schemas:
 
 Command:
 
-- `tetra eco publish --package <pkg.todex> --registry <dir> --target <triple> [--trust
+- `tetrahub publish --package <pkg.todex> --registry <dir> --target <triple> [--trust
   <snapshot.json>] [--channel beta|stable]`
 
 Contract:
@@ -274,23 +277,23 @@ Stable local metadata fields:
 
 Commands:
 
-- `tetra eco tetrahub publish ... [--channel beta|stable]`
-- `tetra eco tetrahub download ...`
-- `tetra eco tetrahub mirror --from <store> --to <store> --id <id> --version <x.y.z> --target
+- `tetrahub store publish ... [--channel beta|stable]`
+- `tetrahub store download ...`
+- `tetrahub store mirror --from <store> --to <store> --id <id> --version <x.y.z> --target
   <triple> -o <report.json>`
-- `tetra eco tetrahub fetch --url <http-url> --to <store> --id <id> --version <x.y.z> --target
+- `tetrahub store fetch --url <http-url> --to <store> --id <id> --version <x.y.z> --target
   <triple> -o <report.json>`
 
-`tetra eco tetrahub publish --channel stable` writes local production metadata with schema
+`tetrahub store publish --channel stable` writes local production metadata with schema
 `tetra.eco.publish.v1` and `hub = "tetrahub-stable"`. The default channel remains beta over the
 local/store-backed metadata layout.
 
-`tetra eco tetrahub mirror` is a local store-to-store synchronization primitive, not a network mesh.
+`tetrahub store mirror` is a local store-to-store synchronization primitive, not a network mesh.
 It validates the source package metadata, package bytes, and optional trust snapshot before copying
 them byte-for-byte into the destination store. The command emits `tetra.eco.mirror.v1`, validated by
 `validate-eco-mirror`.
 
-`tetra eco tetrahub fetch` is the matching single-origin HTTP(S) fetch primitive. It downloads
+`tetrahub store fetch` is the matching single-origin HTTP(S) fetch primitive. It downloads
 `metadata.json`, `package.todex`, and the optional trust snapshot from one TetraHub store URL,
 validates size/hash/schema fields before accepting the package, writes the verified bytes into a
 local destination store, and emits the same `tetra.eco.mirror.v1` report. This proves network
@@ -323,7 +326,7 @@ Mirror report fields:
 
 Command:
 
-- `tetra eco download --id <id> --version <x.y.z> --target <triple> --registry <dir> -o <pkg.todex>`
+- `tetrahub download --id <id> --version <x.y.z> --target <triple> --registry <dir> -o <pkg.todex>`
 
 Behavior:
 

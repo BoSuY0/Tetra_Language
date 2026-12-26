@@ -1,7 +1,6 @@
 module driver.needmap
 
 import driver.capsule as cap
-import driver.locks as locks
 import driver.structured as doc
 import driver.projects as graph
 import driver.spelling as str
@@ -51,8 +50,8 @@ uses io:
     json.object()
     doc.property("id", cap.value(id, cap.ID))
     doc.property("version", cap.value(id, cap.VERSION))
-    locks.array(id, cap.TARGET, "targets")
-    locks.array(id, cap.PERMISSION, "permissions")
+    cap.array(id, cap.TARGET, "targets")
+    cap.array(id, cap.PERMISSION, "permissions")
     if collect(id, id, 0) != 0:
         json.key("transitive_need_ids")
         json.array()

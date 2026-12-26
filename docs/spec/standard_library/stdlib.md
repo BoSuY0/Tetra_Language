@@ -1332,7 +1332,10 @@ requests, after the last look at the head. The connection of a silent client the
 
 For mutual TLS, `lib.core.tls.mutual_context` takes NUL-terminated PEM paths for
 the local certificate chain, its private key, a trust root, and a revocation list.
-It disables session tickets and requires a verified peer certificate. Use
+It disables session tickets and requires a verified peer certificate.
+`unrevoked_context` does the same without a revocation list, for a program that checks the
+certificates of each stream itself. For such a check `native_context` and `native_session` give
+the addresses of the OpenSSL objects. Use
 `peer_dns_is` for an exact DNS identity from a verified certificate. If a TLS
 stream has buffered plaintext, `pending_bytes` reports it before a socket wait.
 For HTTPS, supply an endpoint and a DNS name for TLS host verification. Set

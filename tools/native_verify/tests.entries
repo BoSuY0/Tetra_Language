@@ -233,6 +233,7 @@ suite native_actor_net
     groups quick
     groups native-ci
     limit 1800
+    arg {program:tools/actor_net/main.t4}
     link ssl crypto
     pass actor packets, broker identity, routing and reconnection
 
@@ -874,6 +875,8 @@ book hub
     groups self-check packages
     limit 180
     arg seed={seed}
+    arg tetrahub={program:tools/tetrahub/main.t4}
+    link ssl crypto
     needs curl openssl
 
 book registry
@@ -883,6 +886,8 @@ book registry
     arg seed={seed}
     needs openssl
     arg files={program:testdata/selfhost/file_server.t4}
+    arg tetrahub={program:tools/tetrahub/main.t4}
+    link ssl crypto
     covers testdata/selfhost/file_server.t4
 
 book eco
@@ -890,6 +895,8 @@ book eco
     groups self-check packages
     limit 180
     arg seed={seed}
+    arg tetrahub={program:tools/tetrahub/main.t4}
+    link ssl crypto
 
 book mesh
     groups quick
@@ -1035,6 +1042,9 @@ book usage
     groups self-check native
     limit 180
     arg seed={seed}
+    arg tetrahub={program:tools/tetrahub/main.t4}
+    arg actor_net={program:tools/actor_net/main.t4}
+    link ssl crypto
 
 book tooling
     groups self-check native

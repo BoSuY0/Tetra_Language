@@ -564,17 +564,13 @@ noncanonical field spellings or documents outside this profile.
 
 ## Broker certificate metadata
 
-`broker` replays `FuzzBrokerCertificateNodeID` offline. Build a private
-[unit worker](broker.t4src) with the original library and certificate parts.
+`broker` replays `FuzzBrokerCertificateNodeID` offline. Its [worker](broker.t4) uses the
+[certificate rules](../actor_net/certificates.t4) of the actor relay.
 Use the same compiler and working directory setup as above:
 
 ```sh
-mkdir "$work/unit.parts"
-cp tools/native_frontend/broker.t4src "$work/unit.t4"
-cp lib/core/tls.tetra "$work/unit.parts/tls.t4"
-cp tetra-compiler/runtime/actor_certs.t4 "$work/unit.parts/"
 env PATH='' "$compiler" build -l ssl -l crypto -I tetra-compiler -I . \
-    "$work/unit.t4" -o "$work/broker-worker"
+    tools/native_frontend/broker.t4 -o "$work/broker-worker"
 key=$(sha256sum "$work/broker-worker" | cut -d' ' -f1)
 broker() {
     dir=$(mktemp -d "$work/run-XXXXXXXX")
@@ -809,8 +805,8 @@ is diagnostic information only. These files are not Verify receipts.
   the full canonical record. I starts with decode status. Success adds the
   remote flag, node, epoch, slot and generation (uint16le fields), reconstructed
   uint64le and six status bytes for current, zero and adjacent generation
-  and epoch. See the [codec](../../tetra-compiler/driver/actor_wire.parts/codec.t4)
-  and [reference](../../tetra-compiler/driver/actor_wire.parts/identity.t4) status codes.
+  and epoch. See the [codec](../actor_net/packet.parts/codec.t4)
+  and [reference](../actor_net/packet.parts/identity.t4) status codes.
 - `links.bin`: successful input and X payload pairs. All counts, offsets and
   byte lengths are uint32le. Each byte string starts with its length. X contains
   the stale diagnostic, counted TOBJ strings in input order, entry offset, text,

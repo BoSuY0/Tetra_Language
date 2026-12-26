@@ -1558,12 +1558,6 @@ uses io:
     if required[next_module()] != 0:
         provider(required[next_module()])
         return -1
-    if host.tool_imports():
-        let installed = providers.installed(requested(next_module()))
-        if installed == 0:
-            return host.fail("invalid dependency of built-in tool")
-        provider(installed)
-        return -1
     var fd = host.open_application(start(), finish(), route())
     if fd == -2:
         let pack = providers.installed(requested(next_module()))
@@ -1706,11 +1700,11 @@ uses io:
             if host.descriptor_reactor():
                 more += 1
                 wait_part = more
-        else if pack == 0 && !host.tool_imports():
+        else if pack == 0:
             more = parts.open()
             if host.testing() && unit == 1:
                 parts.bind_tests()
-        else if pack != 0:
+        else:
             more = providers.size(pack) - 1
         if unicode && more != 2:
             editor.codec(false)

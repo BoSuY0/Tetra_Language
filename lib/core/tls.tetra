@@ -322,10 +322,29 @@ uses io, link:
     if !LINKED:
         return missing_context()
     let nil: ptr = 0
+    if !wire.c_string(wire.text_view(revocations)):
+        return Context(handle: nil, server: server, status: INVALID)
+    let ctx = unrevoked_context(server, certificate, private_key, ca)
+    if ctx.status == 0 && !install_crl(ctx, revocations):
+        unsafe:
+            SSL_CTX_free(ctx.handle)
+        return Context(handle: nil, server: server, status: CONFIGURATION)
+    return ctx
+
+// Like mutual_context, but nobody looks for revoked certificates. Use it only if you check the
+// verified chain of each stream yourself, through native_session, before you exchange data.
+pub func unrevoked_context(
+    server: Bool,
+    certificate: borrow String,
+    private_key: borrow String,
+    ca: borrow String
+) -> Context
+uses io, link:
+    if !LINKED:
+        return missing_context()
+    let nil: ptr = 0
     if !wire.c_string(wire.text_view(certificate)) ||
-       !wire.c_string(wire.text_view(private_key)) ||
-       !wire.c_string(wire.text_view(ca)) ||
-       !wire.c_string(wire.text_view(revocations)):
+       !wire.c_string(wire.text_view(private_key)) || !wire.c_string(wire.text_view(ca)):
         return Context(handle: nil, server: server, status: INVALID)
     let ctx = new_context(server)
     if ctx.status != 0:
@@ -333,12 +352,27 @@ uses io, link:
     unsafe:
         if !install_identity(ctx, certificate, private_key) ||
            SSL_CTX_load_verify_locations(ctx.handle, ca.ptr as *const u8, nil) != 1 ||
-           !install_crl(ctx, revocations) ||
            SSL_CTX_set_num_tickets(ctx.handle, 0usize) != 1:
             SSL_CTX_free(ctx.handle)
             return Context(handle: nil, server: server, status: CONFIGURATION)
         SSL_CTX_set_verify(ctx.handle, 3, nil) // Require a verified peer certificate.
     return ctx
+
+// The address of the OpenSSL SSL_CTX of an open context, for a policy that this module does not
+// have. It is valid until the context closes. A closed or failed context gives 0.
+pub func native_context(ctx: borrow Context) -> usize:
+    if ctx.status != 0:
+        return 0usize
+    unsafe:
+        return ctx.handle as usize
+
+// The address of the OpenSSL SSL of a stream after its handshake, otherwise 0. It is valid until
+// the stream closes.
+pub func native_session(stream: borrow Stream) -> usize:
+    if stream.status != 0 || stream.pending != 0:
+        return 0usize
+    unsafe:
+        return stream.handle as usize
 
 // Close a context once. Existing streams keep their own OpenSSL reference.
 pub func close_context(ctx: inout Context) -> void

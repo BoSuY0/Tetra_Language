@@ -596,15 +596,16 @@ $ ./app
 +
 + func main() -> Int:
 +     return 0
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -o tetrahub @/tools/tetrahub/main.t4
 $ tetra eco pack --project -o demo.tdx project/Capsule.t4
 $ tetra eco vault add --store vault --kind source project/src/main.t4
 $ tetra eco verify --target linux-x64 --lock tetra.lock project/Capsule.t4
 $ tetra eco trust snapshot --lock tetra.lock --store vault -o trust.json
-$ tetra eco tetrahub publish --package demo.tdx --store site --target linux-x64 --trust trust.json --channel stable
+$ ./tetrahub store publish --package demo.tdx --store site --target linux-x64 --trust trust.json --channel stable
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o server @/testdata/selfhost/file_server.t4
 s server site
-$ tetra eco tetrahub fetch --url http://127.0.0.1:{port} --id=tetra://demo --version=0.1.0 --target=linux-x64 --to copy -o report.json
-$ tetra eco tetrahub download --store copy --id=tetra://demo --version=0.1.0 --target=linux-x64 -o fetched.tdx
+$ ./tetrahub store fetch --url http://127.0.0.1:{port} --id=tetra://demo --version=0.1.0 --target=linux-x64 --to copy -o report.json
+$ ./tetrahub store download --store copy --id=tetra://demo --version=0.1.0 --target=linux-x64 -o fetched.tdx
 m demo.tdx fetched.tdx
 r report.json
 > "target": "linux-x64"
@@ -627,12 +628,13 @@ m site/packages/tetra_demo/0.1.0/linux-x64/metadata.json copy/packages/tetra_dem
 +
 + func main() -> Int:
 +     return 0
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -o tetrahub @/tools/tetrahub/main.t4
 $ tetra eco pack --project -o demo.tdx project/Capsule.t4
-$ tetra eco tetrahub publish --package demo.tdx --store site --target linux-x64 --channel stable
+$ ./tetrahub store publish --package demo.tdx --store site --target linux-x64 --channel stable
 a site/packages/tetra_demo/0.1.0/linux-x64/package.todex tampered
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o server @/testdata/selfhost/file_server.t4
 s server site
-$ tetra eco tetrahub fetch --url http://127.0.0.1:{port} --id=tetra://demo --version=0.1.0 --target=linux-x64 --to copy -o report.json
+$ ./tetrahub store fetch --url http://127.0.0.1:{port} --id=tetra://demo --version=0.1.0 --target=linux-x64 --to copy -o report.json
 ? 1
 ! gzip
 x report.json
@@ -655,10 +657,11 @@ x copy/packages/tetra_demo/0.1.0/linux-x64/package.todex
 +
 + func main() -> Int:
 +     return 0
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -o tetrahub @/tools/tetrahub/main.t4
 $ tetra eco pack --project -o demo.tdx project/Capsule.t4
-$ tetra eco publish --package demo.tdx --registry registry --target linux-x64
+$ ./tetrahub publish --package demo.tdx --registry registry --target linux-x64
 ~ registry/packages/tetra_demo/0.1.0/linux-x64/package.todex|\x1f\x8b\x08|\xe0\x8b\x08
-$ tetra eco download --registry registry --id=tetra://demo --version=0.1.0 --target=linux-x64 -o out.tdx
+$ ./tetrahub download --registry registry --id=tetra://demo --version=0.1.0 --target=linux-x64 -o out.tdx
 ? 1
 ! invalid gzip member
 x out.tdx
@@ -939,14 +942,15 @@ $ tetra run app
 + import toolkit
 + func main() -> Int:
 +     return toolkit.answer() - 42
-s tetra eco tetrahub serve --listen=127.0.0.1:0 --store hub --publishers publishers.json
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -o tetrahub @/tools/tetrahub/main.t4
+s ./tetrahub serve --listen=127.0.0.1:0 --store hub --publishers publishers.json
 & TETRA_REGISTRY=http://127.0.0.1:{port}
 & TETRA_REGISTRY_TOKEN=wrong
-$ tetra eco login
+$ ./tetrahub login
 ? 1
 & TETRA_REGISTRY=http://127.0.0.1:{port}
 & TETRA_REGISTRY_TOKEN=local-fixture
-$ tetra eco login
+$ ./tetrahub login
 : common-1.0.0/Capsule.t4
 + capsule common:
 +     id "tetra://common"
@@ -958,7 +962,7 @@ $ tetra eco login
 +     return 21
 $ tetra eco pack --project -o common-1.0.0.tdx common-1.0.0/Capsule.t4
 & TETRA_REGISTRY=http://127.0.0.1:{port}
-$ tetra eco publish --key common.key --package common-1.0.0.tdx
+$ ./tetrahub publish --key common.key --package common-1.0.0.tdx
 : common-1.1.0/Capsule.t4
 + capsule common:
 +     id "tetra://common"
@@ -970,7 +974,7 @@ $ tetra eco publish --key common.key --package common-1.0.0.tdx
 +     return 0
 $ tetra eco pack --project -o common-1.1.0.tdx common-1.1.0/Capsule.t4
 & TETRA_REGISTRY=http://127.0.0.1:{port}
-$ tetra eco publish --key common.key --package common-1.1.0.tdx
+$ ./tetrahub publish --key common.key --package common-1.1.0.tdx
 : left-1.0.0/Capsule.t4
 + capsule left:
 +     id "tetra://left"
@@ -985,7 +989,7 @@ $ tetra eco publish --key common.key --package common-1.1.0.tdx
 +     return common.answer()
 $ tetra eco pack --project -o left-1.0.0.tdx left-1.0.0/Capsule.t4
 & TETRA_REGISTRY=http://127.0.0.1:{port}
-$ tetra eco publish --key left.key --package left-1.0.0.tdx
+$ ./tetrahub publish --key left.key --package left-1.0.0.tdx
 : right-1.0.0/Capsule.t4
 + capsule right:
 +     id "tetra://right"
@@ -1000,7 +1004,7 @@ $ tetra eco publish --key left.key --package left-1.0.0.tdx
 +     return common.answer()
 $ tetra eco pack --project -o right-1.0.0.tdx right-1.0.0/Capsule.t4
 & TETRA_REGISTRY=http://127.0.0.1:{port}
-$ tetra eco publish --key right.key --package right-1.0.0.tdx
+$ ./tetrahub publish --key right.key --package right-1.0.0.tdx
 : toolkit-1.0.0/Capsule.t4
 + capsule toolkit:
 +     id "tetra://toolkit"
@@ -1017,7 +1021,7 @@ $ tetra eco publish --key right.key --package right-1.0.0.tdx
 +     return left.answer() + right.answer()
 $ tetra eco pack --project -o toolkit-1.0.0.tdx toolkit-1.0.0/Capsule.t4
 & TETRA_REGISTRY=http://127.0.0.1:{port}
-$ tetra eco publish --key toolkit.key --package toolkit-1.0.0.tdx
+$ ./tetrahub publish --key toolkit.key --package toolkit-1.0.0.tdx
 & TETRA_REGISTRY=http://127.0.0.1:{port}
 $ tetra add --project app toolkit@^1.0.0
 p before.lock app/Tetra.lock
@@ -1769,9 +1773,10 @@ $ ./image_dump kernel.elf
 
 = Every documented command describes itself
 @ cli/internal/cmd/cli_contract_test.go TestCLIContractDocumentedCommandsHaveHelpAndInvalidArgBehavior
-$ tetra actor-net --help
+$ tetra build --no-incremental -I @/ -I @/tetra-compiler -l ssl -l crypto -o actor-net @/tools/actor_net/main.t4
+$ ./actor-net --help
 > sage
-$ tetra actor-net --definitely-invalid
+$ ./actor-net --definitely-invalid
 ? 2
 $ tetra build --help
 ! sage

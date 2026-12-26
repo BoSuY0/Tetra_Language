@@ -162,7 +162,6 @@ var net_method: Int
 var net_args: [12]Int
 var net_count: Int
 var image_fd: Int
-var sealed_tool: Bool
 pub const LOG: Int = 11
 pub const DIFF: Int = 12
 pub const BRANCH: Int = 13
@@ -300,19 +299,6 @@ pub func capture(fd: Int) -> Int:
 pub func captured() -> Bool:
     return capturing
 
-pub func tool_job(fd: Int, libs: Int) -> Int
-uses io:
-    reset_document()
-    sealed_tool = true
-    command = 1
-    libraries = libs
-    target = 1
-    select_input(wire.text_view("main.t4"))
-    return image(fd)
-
-pub func tool_imports() -> Bool:
-    return sealed_tool
-
 pub func bundling() -> Bool:
     return toolchain_assets
 
@@ -329,11 +315,6 @@ uses io:
     select_input(name)
     image(fd)
     return configure(1)
-
-pub func launch_tool(fd: Int) -> Int
-uses io:
-    program_args = argument_end
-    return launch(fd)
 
 pub func isa() -> Int:
     return cpu_tier

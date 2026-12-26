@@ -100,29 +100,48 @@ $ tetra eco artifacts build --lock output.lock --target=linux-x64 Client/Capsule
 $ tetra eco vault add --store vault Client/Capsule.t4
 $ tetra eco trust snapshot --lock output.lock --store vault -o actual
 $ tetra eco pack --project -o client.tdx Client/Capsule.t4
-$ {seed} eco publish --registry original --trust actual --channel=stable client.tdx
-$ tetra eco publish --registry local --trust actual --channel=stable client.tdx
-$ tetra eco publish --registry local --trust actual --channel=stable client.tdx
+$ {tetrahub} publish --registry local --trust actual --channel=stable client.tdx
+$ {tetrahub} publish --registry local --trust actual --channel=stable client.tdx
 ? any
-( record NAME
-m {NAME}/packages/tetra_apps_client/0.1.0/linux-x64/metadata.json \
-  original/packages/tetra_apps_client/0.1.0/linux-x64/metadata.json
-)
-. record local
-( download COMPILER NAME
-$ {COMPILER} eco download --registry {NAME} --id=tetra://apps/client --version=0.1.0 \
-  --target=linux-x64 -o {NAME}.tdx
-m {NAME}.tdx client.tdx
-)
-. download tetra original
-. download {seed} local
-$ tetra eco tetrahub mirror --from original --id=tetra://apps/client --version=0.1.0 \
+: sums.sh
++ export PATH=/usr/bin
++ echo "package=$(sha256sum client.tdx | cut -c1-64)"
++ echo "size=$(stat -c %s client.tdx)"
++ echo "trust=$(sha256sum actual | cut -c1-64)"
+$ /usr/bin/bash sums.sh
+c package|package=
+c size|size=
+c trust|trust=
+r local/packages/tetra_apps_client/0.1.0/linux-x64/metadata.json
+j # 8
+j schema tetra.eco.publish.v1
+j channel stable
+j hub local-beta
+j published_at_unix 0
+j capsule/id tetra://apps/client
+j capsule/name Client
+j capsule/version 0.1.0
+j capsule/target linux-x64
+j capsule/targets/# 1
+j package/file package.todex
+j package/size {size}
+j package/sha256 sha256:{package}
+j trust/snapshot_file trust.snapshot.json
+j trust/snapshot_sha256 sha256:{trust}
+j downloads/# 1
+j downloads/0/target linux-x64
+j downloads/0/path packages/tetra_apps_client/0.1.0/linux-x64/package.todex
+$ {tetrahub} download --registry local --id=tetra://apps/client --version=0.1.0 \
+  --target=linux-x64 -o local.tdx
+m local.tdx client.tdx
+$ {tetrahub} store mirror --from local --id=tetra://apps/client --version=0.1.0 \
   --target=linux-x64 --to copy -o mirror.json
-. record copy
+m copy/packages/tetra_apps_client/0.1.0/linux-x64/metadata.json \
+  local/packages/tetra_apps_client/0.1.0/linux-x64/metadata.json
 r mirror.json
 j target linux-x64
 a copy/packages/tetra_apps_client/0.1.0/linux-x64/trust.snapshot.json \x20
-$ tetra eco tetrahub download --store copy --id=tetra://apps/client --version=0.1.0 \
+$ {tetrahub} store download --store copy --id=tetra://apps/client --version=0.1.0 \
   --target=linux-x64 -o rejected
 ? any
 x rejected

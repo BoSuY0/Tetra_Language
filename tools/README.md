@@ -3,6 +3,8 @@
 These tools are Tetra programs, except the knowledge graph. Run them through the test core, or build
 them as their guides show.
 
+- [Package registry](tetrahub/README.md): the program `tetrahub` serves and publishes packages.
+- [Actor relay](actor_net/README.md): the program `actor-net` connects actor nodes over TLS 1.3.
 - [Test core](native_verify/README.md): runs every test of the repository.
 - [Source rules](source_rules/README.md): line length and fixed versions in workflows.
 - [Documentation check](native_docs/README.md): for changes of docs or library modules.

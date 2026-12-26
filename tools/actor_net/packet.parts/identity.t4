@@ -1,6 +1,6 @@
 // Opaque actor references at the ABI boundary. The scheduler's private
 // slot representation and legacy one-word remote handles are not v2 IDs.
-module driver.actor_wire
+module tools.actor_net.packet
 
 pub const BAD_REF_VERSION: Int = 9
 pub const BAD_REF: Int = 10

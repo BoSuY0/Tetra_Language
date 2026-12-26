@@ -34,7 +34,7 @@ tetra eco needmap --lock Tetra.lock -o tetra.needmap.json --format=both
 tetra eco trust snapshot --lock Tetra.lock --store .tetra/todex-vault -o trust.snapshot.json \
   --format=both
 tetra eco materialize app.tdx -C out --metadata-format both
-tetra eco tetrahub mirror --from store-a --to store-b --id tetra://app --version 0.1.0 --target \
+tetrahub store mirror --from store-a --to store-b --id tetra://app --version 0.1.0 --target \
   linux-x64 -o mirror.json --format=both
 ```
 

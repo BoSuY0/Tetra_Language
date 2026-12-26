@@ -37,8 +37,11 @@ build() {
 
 # Mutual TLS, certificate identity, launcher credentials and the packet socket of a node.
 build native_actor_net -l ssl -l crypto
+"$compiler" build -l ssl -l crypto -I tetra-compiler -I . \
+    -o "$programs/actor-net-program" tools/actor_net/main.t4
 mkdir -m 700 -- "$programs/actor-net"
-"$programs/native_actor_net" "$compiler" "$programs/actor-net" >"$report/actor-net.log" 2>&1
+"$programs/native_actor_net" "$compiler" "$programs/actor-net" "$programs/actor-net-program" \
+    >"$report/actor-net.log" 2>&1
 grep -Fx 'PASS actor packets, broker identity, routing and reconnection' "$report/actor-net.log"
 
 # The privacy book of the test core with one compiler as its own reference.

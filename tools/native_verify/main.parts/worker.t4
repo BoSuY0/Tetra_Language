@@ -192,7 +192,7 @@ uses io:
         pause_ms(20)
     return 0
 
-// The row whose link flags apply to the program that a command starts with.
+// The row whose link flags apply to the programs that it names.
 var arguments_of: Int = -1
 
 func expand(text: Int) -> Int
@@ -283,7 +283,9 @@ func more_arguments(row: Int) -> Bool
 uses io:
     var at = next_field(row, "arg", 0)
     while at != 0:
+        arguments_of = row
         let id = expand(field_value)
+        arguments_of = -1
         if id == 0:
             return false
         arg(id)
@@ -402,7 +404,11 @@ uses io:
             reason = build_problem()
             return false
         return true
-    let exe = program(col.at(programs, row), row)
+    var owner = row
+    if col.at(books, row) != 0:
+        // The libraries of a book belong to the programs that it gets, not to its reader.
+        owner = -1
+    let exe = program(col.at(programs, row), owner)
     if exe == 0:
         reason = build_problem()
         return false

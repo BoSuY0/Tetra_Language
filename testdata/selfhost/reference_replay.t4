@@ -31,7 +31,12 @@ var checks: Int
 var title: Int
 
 func local(id: Int) -> Int
-uses io:
+uses io, link:
+    // The registry and the relay of actors are programs beside the compiler.
+    if s.is(id, "%{TETRAHUB}"):
+        return act.program("tetrahub", "tools/tetrahub/main.t4")
+    if s.is(id, "%{ACTOR_NET}"):
+        return act.program("actor-net", "tools/actor_net/main.t4")
     // Restore private locations.
     let own = ops.replaced(id, s.literal("%{ROOT}"), folder, -1)
     let tool = ops.replaced(own, s.literal("%{CC}"), t.cc(), -1)
@@ -58,7 +63,7 @@ uses io:
     return n * sign
 
 func reference() -> Int
-uses io:
+uses io, link:
     let n = decimal() as Int
     t.require(n >= 0 && n < constants, "missing book constant")
     if placed[n] == 0:
@@ -71,7 +76,7 @@ uses io:
     return constant[n]
 
 func value() -> ops.Scalar
-uses io:
+uses io, link:
     let c = byte()
     at += 1
     if c == 36:
@@ -138,7 +143,7 @@ uses io, link:
     return act.perform(kind)
 
 func check() -> Int
-uses io:
+uses io, link:
     line = rec.take(63)
     at = 0
     let expected = byte() == 49
@@ -188,7 +193,7 @@ uses io:
     return constants
 
 func name() -> Int
-uses io:
+uses io, link:
     line = rec.take(38)
     at = 0
     t.require(names < NAMES, "book expression limit")

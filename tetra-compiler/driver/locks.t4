@@ -12,7 +12,6 @@ import driver.spelling as str
 import driver.structured as docio
 import frontend.interfaces as interfaces
 import frontend.lexer as lex
-import lib.core.json.codec as codec
 import lib.core.wire as wire
 import link.image as bin
 import link.json as json
@@ -128,41 +127,6 @@ uses io:
     bin.rewind(pos)
     return hash
 
-pub func array(doc: Int, kind: Int, name: borrow String) -> Int
-uses io:
-    var i = cap.first(doc, kind)
-    if i == 0:
-        return 0
-    json.key(name)
-    if kind == cap.POLICY:
-        json.object()
-    else:
-        json.array()
-    while i != 0:
-        json.item()
-        if kind == cap.DEP:
-            json.object()
-            docio.property("id", cap.key(i))
-            docio.property("version", cap.get(i, 1))
-            docio.property("path", cap.get(i, 2))
-            json.close()
-        else if kind == cap.ARTIFACT:
-            json.object()
-            docio.property("kind", cap.key(i))
-            docio.property("target", cap.get(i, 1))
-            docio.property("module", cap.get(i, 7))
-            docio.property("public_api_hash", cap.get(i, 8))
-            docio.property("path", cap.get(i, 2))
-            docio.property("sha256", cap.get(i, 6))
-            json.close()
-        else:
-            json.quoted(str.text(cap.key(i)))
-            if kind == cap.POLICY:
-                bin.pair(58, 32)
-                json.quoted(str.text(cap.get(i, 1)))
-        i = cap.next(i)
-    return json.close()
-
 func member(doc: Int, seed: Bool) -> Int
 uses io:
     json.item()
@@ -172,15 +136,15 @@ uses io:
     docio.property("version", cap.value(doc, cap.VERSION))
     if !seed:
         docio.property("path", cap.file(doc))
-    array(doc, cap.TARGET, "targets")
-    array(doc, cap.EFFECT, "effects")
-    array(doc, cap.PERMISSION, "permissions")
+    cap.array(doc, cap.TARGET, "targets")
+    cap.array(doc, cap.EFFECT, "effects")
+    cap.array(doc, cap.PERMISSION, "permissions")
     if seed:
-        array(doc, cap.DEP, "depends_on")
+        cap.array(doc, cap.DEP, "depends_on")
         return json.close()
-    array(doc, cap.DEP, "dependencies")
-    array(doc, cap.ARTIFACT, "artifacts")
-    array(doc, cap.POLICY, "policy")
+    cap.array(doc, cap.DEP, "dependencies")
+    cap.array(doc, cap.ARTIFACT, "artifacts")
+    cap.array(doc, cap.POLICY, "policy")
     return json.close()
 
 func members(skip: Int, seed: Bool) -> Int
@@ -232,48 +196,6 @@ uses io:
     json.close()
     return str.capture(0)
 
-// Compare the fields as well as the digest. Object order and whitespace
-// are immaterial. The recorded Capsule location is informational: a checkout
-// can move, and all dependency and artifact paths come from the manifest.
-func equal(
-    a: borrow data.Document, x: Int, b: borrow data.Document, y: Int,
-    depth: Int, relocatable: Bool
-) -> Bool
-uses io:
-    let actual = data.token(a, x)
-    let expected = data.token(b, y)
-    if actual.kind != expected.kind || actual.next - x != expected.next - y:
-        return false
-    if expected.kind != codec.OBJECT && expected.kind != codec.ARRAY:
-        return data.compare(data.bytes(a, x), data.bytes(b, y)) == 0
-    var i = x + 1
-    var j = y + 1
-    while j < expected.next:
-        if expected.kind == codec.OBJECT:
-            let key = data.string(b, j)
-            i = data.find(a, x, key)
-            if i < 0:
-                return false
-            j += 1
-            if relocatable && depth == 2 && files.equal(key, "path"):
-                let path = data.string(a, i)
-                if !paths.manifest_name(files.basename(path)):
-                    return false
-                j = data.token(b, j).next
-                continue
-        if !equal(a, i, b, j, depth + 1, relocatable):
-            return false
-        i = data.token(a, i).next
-        j = data.token(b, j).next
-    return true
-
-pub func same(d: borrow data.Document, canonical: Int) -> Bool
-uses io:
-    var expected = docio.parse(canonical)
-    defer:
-        data.close(expected)
-    return equal(d, 0, expected, 0, 0, false)
-
 func verify(body: Int, canonical: Int) -> Bool
 uses io:
     let bytes = str.text(body)
@@ -300,7 +222,7 @@ uses io:
         if data.find(generated, 0, key) < 0:
             host.fail("refusing to replace a lock with unrecognized metadata")
         i = data.token(parsed, i + 1).next
-    return equal(parsed, 0, generated, 0, 0, !signed)
+    return docio.equal(parsed, 0, generated, 0, 0, !signed)
 
 pub func current(doc: Int, encoded: Int) -> Int
 uses io:

@@ -1,9 +1,8 @@
 // The node executable never inherits key files or a TCP socket. Seal one
 // credential snapshot so reconnects cannot observe a mixed configuration.
-module driver.actor_link
+module tools.actor_net.link
 
 import driver.flags as flags
-import driver.tls_worker as tls
 import driver.spelling as str
 import lib.sys.linux as linux
 import link.image as bin
@@ -12,9 +11,9 @@ import runtime.files as files
 import runtime.host as host
 import runtime.process as process
 import runtime.termination as stop
+import tools.actor_net.session as session
 
 var keys: [4]Int
-var image: Int
 var worker: Int
 var signals: Int
 
@@ -47,12 +46,11 @@ pub func pid() -> Int:
     return worker
 
 pub func open(fd: Int, name: Int) -> Int
-uses io:
+uses io, link:
     let local = process.pair(true)
     let channel = process.other()
     worker = process.fork()
     if worker == 0:
-        let app = process.copy(image)
         let pipe = process.copy(channel)
         var conn: Int = -1
         if fd >= 0:
@@ -68,9 +66,14 @@ uses io:
         while i < 4:
             process.redirect(keys[i], 5 + i)
             i += 1
+        // Close the listener, other sessions and the originals of the copies.
+        if linux.syscall3(436u64, 9u64, 0xffffffffu64, 0u64) != 0i64:
+            return host.fail("actor-net: cannot isolate a session")
+        if conn < 0:
+            linux.close(4i64)
         // Bound handshake and first frame, including a stalled TCP peer.
         linux.syscall1(37u64, 5u64)
-        return host.launch_tool(app)
+        linux.syscall1(231u64, session.serve() as u64)
     linux.close(channel as i64)
     bin.rewind(0)
     if name < 0:
@@ -87,14 +90,11 @@ uses io:
     return local
 
 pub func prepare(ca: Int, crl: Int) -> Bool
-uses io:
+uses io, link:
     keys[0] = snapshot(flags.path("tls-cert"))
     keys[1] = snapshot(flags.path("tls-key"))
     keys[2] = snapshot(ca)
     keys[3] = snapshot(crl)
-    let transport = "769beece5bb6e249e95c359a9405a33fe420fb1edd000022b09ef313828f1b74"
-    let verifier = "b10d425ebb863d593598aceea327f847f085060f8b03b5ba2b59e06c6c71bb37"
-    image = tls.compile("tetra-compiler/runtime/actor_tls.t4", transport, verifier)
     let fd = open(keys[0], -1)
     let result = process.wait(worker, true)
     linux.close(fd as i64)

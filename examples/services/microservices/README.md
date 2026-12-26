@@ -4,10 +4,11 @@ These examples model small production-style services using the current Tetra
 v0.4.0 Linux-x64 service surface.
 
 The current stable service transport in this repository is actor messaging and
-the Linux-x64 `actor-net` broker. Tetra does not currently expose a stable HTTP
-server API in the language, so these examples keep the business handlers
-deterministic and executable while using the same actor/task runtime contracts
-that back distributed actor release evidence.
+the Linux-x64 [actor-net](../../../tools/actor_net/README.md) broker.
+Tetra does not currently expose a stable HTTP server API in the language, so
+these examples keep the business handlers deterministic and executable while
+using the same actor/task runtime contracts that back distributed actor release
+evidence.
 
 Examples:
 

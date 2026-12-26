@@ -27474,6 +27474,10 @@ Hfc450de348df969dc3447c0d47829c95bd6c780462a15adb7f89a89b6dba08eb
 +b1054d|
 =
 +vault object mismatch|
+=
++%{TETRAHUB}|
+=
++store|
 %224-312 go run ./tools/cmd/repo validate-eco-publish --registry cli/internal/cmd/eco_tetra
 + hub_test.go
 %454-469 go run ./tools/cmd/repo validate-eco-publish --registry cli/internal/cmd/eco_tetra
@@ -27515,7 +27519,7 @@ Hfc450de348df969dc3447c0d47829c95bd6c780462a15adb7f89a89b6dba08eb
 ?0 (not (eq o8.0 i0))
 !x $7 $8 $9 i0 $10 $26 $27 $24 $25 $17 $18 $13 $28
 ?0 (not (eq o9.0 i0))
-!x $7 $8 $9 i0 $10 $29 $30 $14 $31 $32 $22 $23 $33 $28
+!x $165 $8 $9 i0 $29 $30 $14 $31 $32 $22 $23 $33 $28
 ?0 (not (eq o10.0 i0))
 ?0 (not (contains (join $9 o10.1) $34))
 ~0
@@ -27539,7 +27543,7 @@ NTestEcoBetaPublishDownloadAndTetraHubPath
 ?0 (not (eq o8.0 i0))
 !x $7 $8 $9 i0 $10 $26 $27 $24 $25 $17 $18 $13 $28
 ?0 (not (eq o9.0 i0))
-!x $7 $8 $9 i0 $10 $29 $30 $14 $31 $32 $22 $23 $33 $28 $36 $37 $38 $39
+!x $165 $8 $9 i0 $29 $30 $14 $31 $32 $22 $23 $33 $28 $36 $37 $38 $39
 ?0 (not (eq o10.0 i0))
 ?0 (not (contains (join $9 o10.1) $40))
 !r $41 i0
@@ -27572,7 +27576,7 @@ NTestEcoPublishStableChannelProducesProductionMetadata
 ?0 (not (eq o8.0 i0))
 !x $7 $8 $9 i0 $10 $26 $27 $24 $25 $17 $18 $13 $28
 ?0 (not (eq o9.0 i0))
-!x $7 $8 $9 i0 $10 $46 $29 $30 $14 $17 $47 $22 $23 $33 $28 $36 $37
+!x $165 $8 $9 i0 $166 $29 $30 $14 $17 $47 $22 $23 $33 $28 $36 $37
 ?0 (not (eq o10.0 i0))
 ?0 (not (contains (join $9 o10.1) $48))
 !r $49 i0
@@ -27584,7 +27588,7 @@ NTestEcoPublishStableChannelProducesProductionMetadata
 ?0 (not (eq (json_text o11.1 $44) $37))
 ?0 (eq (json_kind o11.1 $45) i0)
 ?0 (not (eq (json_text o11.1 $45) $50))
-!x $7 $8 $9 i0 $10 $46 $51 $52 $53 $54 $55 $22 $23 $17 $47 $13 $56
+!x $165 $8 $9 i0 $166 $51 $52 $53 $54 $55 $22 $23 $17 $47 $13 $56
 ?0 (not (eq o12.0 i0))
 !s $56 i1
 ?0 (not (eq o13.0 i0))
@@ -27608,9 +27612,9 @@ NTestEcoTetraHubStableChannelProducesProductionMetadata
 ?0 (not (eq o8.0 i0))
 !x $7 $8 $9 i0 $10 $26 $27 $24 $25 $17 $18 $13 $28
 ?0 (not (eq o9.0 i0))
-!x $7 $8 $9 i0 $10 $46 $29 $30 $14 $17 $57 $22 $23 $33 $28 $36 $37
+!x $165 $8 $9 i0 $166 $29 $30 $14 $17 $57 $22 $23 $33 $28 $36 $37
 ?0 (not (eq o10.0 i0))
-!x $7 $8 $9 i0 $10 $46 $58 $59 $57 $60 $61 $52 $53 $54 $55 $22 $23 $13 $62
+!x $165 $8 $9 i0 $166 $58 $59 $57 $60 $61 $52 $53 $54 $55 $22 $23 $13 $62
 ?0 (not (eq o11.0 i0))
 ?0 (not (contains (join $9 o11.1) $63))
 !r $62 i0
@@ -27651,13 +27655,13 @@ WTestEcoTetraHubFetchRejectsTamperedHTTPPackage
 ?0 (not (eq o5.0 i0))
 !x $7 $8 $9 i0 $10 $11 $12 $5 $13 $14
 ?0 (not (eq o6.0 i0))
-!x $7 $8 $9 i0 $10 $46 $29 $30 $14 $17 $57 $22 $23 $36 $37
+!x $165 $8 $9 i0 $166 $29 $30 $14 $17 $57 $22 $23 $36 $37
 ?0 (not (eq o7.0 i0))
 !r $70 i0
 ?0 (not (eq o8.0 i0))
 !w $70 (join o8.1 $71) i420
 ?0 (not (eq o9.0 i0))
-!x $7 $8 $9 i0 $10 $46 $58 $59 $57 $60 $61 $52 $53 $54 $55 $22 $23 $13 $62
+!x $165 $8 $9 i0 $166 $58 $59 $57 $60 $61 $52 $53 $54 $55 $22 $23 $13 $62
 ?0 (eq o10.0 i0)
 ?1 (not (contains (join $9 o10.2) $72))
 ?1 (not (contains (join $9 o10.2) $73))
@@ -27676,7 +27680,7 @@ NTestEcoTetraHubMirrorRejectsTamperedSourcePackage
 ?0 (not (eq o5.0 i0))
 !x $7 $8 $9 i0 $10 $11 $12 $5 $13 $14
 ?0 (not (eq o6.0 i0))
-!x $7 $8 $9 i0 $10 $46 $29 $30 $14 $17 $57 $22 $23 $36 $37
+!x $165 $8 $9 i0 $166 $29 $30 $14 $17 $57 $22 $23 $36 $37
 ?0 (not (eq o7.0 i0))
 !m $74
 ?0 (not (eq o8.0 i0))
@@ -27684,7 +27688,7 @@ NTestEcoTetraHubMirrorRejectsTamperedSourcePackage
 ?0 (not (eq o9.0 i0))
 !l $74 $76
 ?0 (not (eq o10.0 i0))
-!x $7 $8 $9 i0 $10 $46 $58 $59 $57 $60 $61 $52 $53 $54 $55 $22 $23 $13 $62
+!x $165 $8 $9 i0 $166 $58 $59 $57 $60 $61 $52 $53 $54 $55 $22 $23 $13 $62
 ?0 (eq o11.0 i0)
 ?1 (not (contains (join $9 o11.2) $77))
 ~6
@@ -27706,7 +27710,7 @@ WTestEcoDownloadRejectsTamperedPublishedPackage
 ?0 (not (eq o5.0 i0))
 !x $7 $8 $9 i0 $10 $11 $12 $5 $13 $14
 ?0 (not (eq o6.0 i0))
-!x $7 $8 $9 i0 $10 $29 $30 $14 $31 $32 $22 $23
+!x $165 $8 $9 i0 $29 $30 $14 $31 $32 $22 $23
 ?0 (not (eq o7.0 i0))
 !r $41 i0
 ?0 (not (eq o8.0 i0))
@@ -27725,7 +27729,7 @@ WTestEcoDownloadRejectsTamperedPublishedPackage
 + on_part o8.1 $45)) $102) (json_part o8.1 $103)) $104) (json_part o8.1 $105)) $106) (json_p
 + art o8.1 $107)) $108) (json_part o8.1 $109)) $110) (json_part o8.1 $42)) $111)) $112) i420
 ?0 (not (eq o9.0 i0))
-!x $7 $8 $9 i0 $10 $51 $52 $53 $54 $55 $22 $23 $31 $32 $13 $113
+!x $165 $8 $9 i0 $51 $52 $53 $54 $55 $22 $23 $31 $32 $13 $113
 ?0 (eq o10.0 i0)
 ?1 (not (contains (join $9 o10.2) $114))
 !m $115
@@ -27739,7 +27743,7 @@ WTestEcoDownloadRejectsTamperedPublishedPackage
 ?0 (not (eq o15.0 i0))
 !x $7 $8 $9 i0 $10 $11 $12 $119 $13 $120
 ?0 (not (eq o16.0 i0))
-!x $7 $8 $9 i0 $10 $29 $30 $120 $31 $121 $22 $23
+!x $165 $8 $9 i0 $29 $30 $120 $31 $121 $22 $23
 ?0 (not (eq o17.0 i0))
 !r $122 i0
 ?0 (not (eq o18.0 i0))
@@ -27759,7 +27763,7 @@ WTestEcoDownloadRejectsTamperedPublishedPackage
 + $106) (json_part o18.1 $107)) $108) (json_part o18.1 $109)) $110) (json_part o18.1 $42)) $
 + 124)) $112) i420
 ?0 (not (eq o19.0 i0))
-!x $7 $8 $9 i0 $10 $51 $52 $53 $54 $55 $22 $23 $31 $121 $13 $125
+!x $165 $8 $9 i0 $51 $52 $53 $54 $55 $22 $23 $31 $121 $13 $125
 ?0 (eq o20.0 i0)
 ?1 (not (contains (join $9 o20.2) $114))
 !m $126
@@ -27773,7 +27777,7 @@ WTestEcoDownloadRejectsTamperedPublishedPackage
 ?0 (not (eq o25.0 i0))
 !x $7 $8 $9 i0 $10 $11 $12 $130 $13 $131
 ?0 (not (eq o26.0 i0))
-!x $7 $8 $9 i0 $10 $29 $30 $131 $31 $132 $22 $23
+!x $165 $8 $9 i0 $29 $30 $131 $31 $132 $22 $23
 ?0 (not (eq o27.0 i0))
 !r $133 i0
 ?0 (not (eq o28.0 i0))
@@ -27794,7 +27798,7 @@ WTestEcoDownloadRejectsTamperedPublishedPackage
 + on_part o28.1 $103)) $104) (json_part o28.1 $105)) $106) (json_part o28.1 $107)) $108) (js
 + on_part o28.1 $109)) $110) (json_part o28.1 $42)) $124)) $112) i420
 ?0 (not (eq o29.0 i0))
-!x $7 $8 $9 i0 $10 $51 $52 $53 $54 $55 $22 $23 $31 $132 $13 $135
+!x $165 $8 $9 i0 $51 $52 $53 $54 $55 $22 $23 $31 $132 $13 $135
 ?0 (eq o30.0 i0)
 ?1 (not (contains (join $9 o30.2) $136))
 !m $137
@@ -27808,7 +27812,7 @@ WTestEcoDownloadRejectsTamperedPublishedPackage
 ?0 (not (eq o35.0 i0))
 !x $7 $8 $9 i0 $10 $11 $12 $141 $13 $142
 ?0 (not (eq o36.0 i0))
-!x $7 $8 $9 i0 $10 $29 $30 $142 $31 $143 $22 $23
+!x $165 $8 $9 i0 $29 $30 $142 $31 $143 $22 $23
 ?0 (not (eq o37.0 i0))
 !r $144 i0
 ?0 (not (eq o38.0 i0))
@@ -27829,7 +27833,7 @@ WTestEcoDownloadRejectsTamperedPublishedPackage
 + _part o38.1 $103)) $104) (json_part o38.1 $105)) $106) (json_part o38.1 $107)) $108) (json
 + _part o38.1 $109)) $110) (json_part o38.1 $42)) $124)) $112) i420
 ?0 (not (eq o39.0 i0))
-!x $7 $8 $9 i0 $10 $51 $52 $53 $54 $55 $22 $23 $31 $143 $13 $146
+!x $165 $8 $9 i0 $51 $52 $53 $54 $55 $22 $23 $31 $143 $13 $146
 ?0 (eq o40.0 i0)
 ?1 (not (contains (join $9 o40.2) $147))
 !m $148
@@ -27843,7 +27847,7 @@ WTestEcoDownloadRejectsTamperedPublishedPackage
 ?0 (not (eq o45.0 i0))
 !x $7 $8 $9 i0 $10 $11 $12 $152 $13 $153
 ?0 (not (eq o46.0 i0))
-!x $7 $8 $9 i0 $10 $29 $30 $153 $31 $154 $22 $23
+!x $165 $8 $9 i0 $29 $30 $153 $31 $154 $22 $23
 ?0 (not (eq o47.0 i0))
 !r $155 i0
 ?0 (not (eq o48.0 i0))
@@ -27864,7 +27868,7 @@ WTestEcoDownloadRejectsTamperedPublishedPackage
 + $106) (json_part o48.1 $107)) $108) (json_part o48.1 $109)) $110) (json_part o48.1 $42)) $
 + 124) $156) $112) i420
 ?0 (not (eq o49.0 i0))
-!x $7 $8 $9 i0 $10 $51 $52 $53 $54 $55 $22 $23 $31 $154 $13 $157
+!x $165 $8 $9 i0 $51 $52 $53 $54 $55 $22 $23 $31 $154 $13 $157
 ?0 (eq o50.0 i0)
 ?1 (not (contains (join $9 o50.2) $158))
 ~8
@@ -42661,27 +42665,25 @@ NTestEcoDocsDeclareLocalOnlyBetaScope
 Fcli/internal/cmd/tetra_suite_test.go
 H5d19da3cef437da8198c125abf4442840fa7722ce2c9deda255276da380c9063
 =
-+%{CC}|
++%{ACTOR_NET}|
 =
 +%{REPO}|
 =
 =
-+actor-net|
-=
 +--help|
 =
-+usage: tetra actor-net|
++usage: actor-net|
 =
 +--definitely-invalid|
 :TestActorNetCommandHelp
 @cli/internal/cmd/tetra_suite_test.go:9
-!x $0 $1 $2 i0 $3 $4
+!x $0 $1 $2 i0 $3
 ?0 (not (eq o1.0 i0))
-?0 (not (contains (join $2 o1.1) $5))
+?0 (not (contains (join $2 o1.1) $4))
 NTestActorNetCommandHelp
 :TestActorNetCommandRejectsInvalidArgs
 @cli/internal/cmd/tetra_suite_test.go:26
-!x $0 $1 $2 i0 $3 $6
+!x $0 $1 $2 i0 $5
 ?0 (not (eq o1.0 i2))
 NTestActorNetCommandRejectsInvalidArgs
 Fcli/internal/cmd/tetra_surface_host_test.go

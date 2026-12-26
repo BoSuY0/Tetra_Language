@@ -45,12 +45,12 @@ $ /usr/bin/ls -A empty
 . tools
 % OPTION -h --help
 . help {OPTION}
-% NAME version targets features formats new project workspace interface doctor actor-net net \
+% NAME version targets features formats new project workspace interface doctor net \
   check build materialize run smoke surface fmt test bench doc inspect clean eco add remove \
   update lsp
 ^ \s{NAME}\s
 %
-% NAME version targets features formats new project workspace interface doctor actor-net net \
+% NAME version targets features formats new project workspace interface doctor net \
   check build materialize run smoke surface fmt test bench doc inspect clean eco add remove \
   update lsp
 . help {NAME} {OPTION}
@@ -68,7 +68,7 @@ $ /usr/bin/cat actual.err
 . clean
 = an unknown option and missing names
 . tools
-% NAME version targets features formats new project workspace interface doctor actor-net net \
+% NAME version targets features formats new project workspace interface doctor net \
   check build materialize run smoke surface fmt test bench doc inspect clean eco add remove \
   update lsp
 . both 2 {NAME} --definitely-invalid
@@ -91,9 +91,6 @@ $ /usr/bin/cat actual.err
 % NAME app lib workspace driver-linux driver-freestanding surface-app
 . help new {NAME} --help
 %
-% NAME node
-. help actor-net {NAME} --help
-%
 % NAME symbols
 . help inspect {NAME} --help
 %
@@ -106,8 +103,8 @@ $ /usr/bin/cat actual.err
 % NAME list check add remove
 . help project deps {NAME} --help
 %
-% NAME pack unpack artifacts needmap vault login publish download commit branch diff merge log \
-  push pull mirror
+% NAME pack unpack artifacts needmap vault commit branch diff merge log push pull \
+  mirror
 . help eco {NAME} --help
 %
 % NAME build check
@@ -118,9 +115,6 @@ $ /usr/bin/cat actual.err
 %
 % NAME snapshot
 . help eco trust {NAME} --help
-%
-% NAME serve publish download mirror fetch
-. help eco tetrahub {NAME} --help
 %
 % NAME check run dev inspect migrate provenance golden measure compile-svg
 . help surface {NAME} --help
@@ -135,7 +129,7 @@ $ /usr/bin/cat actual.err
 % NAME add remove run
 . both 2 workspace {NAME} --help
 %
-% NAME seed trust materialize tetrahub pin
+% NAME seed trust materialize pin
 . both 2 eco {NAME} --help
 %
 % NAME add list verify
@@ -153,4 +147,74 @@ w empty
 $ tetra workspace init --help
 w
 > usage: tetra workspace init
+. clean
+= tetrahub and actor-net are programs of their own
+$ /usr/bin/mkdir empty
+w empty
+$ {tetrahub} --help
+> usage: tetrahub login|publish|download|serve [options]
+> tetrahub store publish|download|mirror|fetch
+$ {tetrahub} login --help
+! Usage of login:
+! --registry
+$ {tetrahub} publish --help
+! Usage of publish:
+! --package VALUE  --registry VALUE  --key VALUE  --target VALUE  --trust VALUE
+! --channel VALUE  --hub VALUE
+$ {tetrahub} download --help
+! Usage of download:
+! --id VALUE  --version VALUE  --target VALUE  --registry VALUE  -o VALUE
+$ {tetrahub} serve --help
+! Usage of serve:
+! --listen VALUE  --store VALUE  --publishers VALUE  --tls-cert VALUE  --tls-key VALUE
+$ {tetrahub} store publish --help
+! Usage of store publish:
+! --package VALUE  --store VALUE  --target VALUE  --trust VALUE  --channel VALUE
+$ {tetrahub} store download --help
+! Usage of store download:
+! --id VALUE  --version VALUE  --target VALUE  --store VALUE  -o VALUE
+$ {tetrahub} store mirror --help
+! Usage of store mirror:
+! --id VALUE  --version VALUE  --target VALUE  --from VALUE  --to VALUE  -o VALUE
+! --format VALUE
+$ {tetrahub} store fetch --help
+! Usage of store fetch:
+! --id VALUE  --version VALUE  --target VALUE  --url VALUE  --to VALUE  -o VALUE
+! --format VALUE
+( wrong PROGRAM ARGS
+$ {PROGRAM} {ARGS}
+? 2
+" 
+)
+% NAME login publish download serve
+. wrong {tetrahub} {NAME} --definitely-invalid
+%
+% NAME publish download mirror fetch
+. wrong {tetrahub} store {NAME} --definitely-invalid
+%
+. wrong {tetrahub} store
+! usage: tetrahub store publish|download|mirror|fetch
+. wrong {tetrahub} not-a-command
+! unknown command; run tetrahub --help
+% OPTION -h --help
+$ {actor_net} {OPTION}
+> usage: actor-net --tls-cert PATH --tls-key PATH --client-ca PATH --client-crl PATH
+! Usage of actor-net:
+! --report FILE
+$ {actor_net} node {OPTION}
+! usage: actor-net node --addr HOST:PORT --tls-cert PATH --tls-key PATH --broker-ca PATH
+%
+. wrong {actor_net} --definitely-invalid
+. wrong {actor_net} node --definitely-invalid
+$ {actor_net}
+? 2
+! actor-net requires --tls-cert and --tls-key
+# The compiler does not know the commands.
+. wrong tetra actor-net
+! unknown command "actor-net"
+% NAME login publish download tetrahub
+. wrong tetra eco {NAME}
+! unknown eco command; run tetra eco --help
+%
+w
 . clean

@@ -1,7 +1,7 @@
 // Stable tooling names shared by the argument parser and doctor.
 module runtime.commands
 
-pub const COUNT: Int = 18
+pub const COUNT: Int = 17
 
 pub func check_name() -> String:
     return "check"
@@ -35,9 +35,6 @@ pub func formats_name() -> String:
 
 pub func doctor_name() -> String:
     return "doctor"
-
-pub func actor_net_name() -> String:
-    return "actor-net"
 
 pub func project_name() -> String:
     return "project"
@@ -81,17 +78,15 @@ pub func name(i: Int) -> String:
     if i == 10:
         return doctor_name()
     if i == 11:
-        return actor_net_name()
-    if i == 12:
         return project_name()
-    if i == 13:
+    if i == 12:
         return new_name()
-    if i == 14:
+    if i == 13:
         return lsp_name()
-    if i == 15:
+    if i == 14:
         return eco_name()
-    if i == 16:
+    if i == 15:
         return clean_name()
-    if i == 17:
+    if i == 16:
         return version_name()
     return ""

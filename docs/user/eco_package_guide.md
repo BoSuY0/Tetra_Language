@@ -55,42 +55,54 @@ Supported local commands:
 - `./tetra eco vault add|list|verify --store .tetra/todex-vault ...`
 - `./tetra eco trust snapshot --lock Tetra.lock --store .tetra/todex-vault -o trust.snapshot.json`
 - `./tetra eco materialize app.tdx [--target <triple>] --trust trust.snapshot.json -C out`
-- `./tetra eco publish --package app.tdx --registry .tetra/registry-beta [--target <triple>]
+
+The publish, download and TetraHub commands are a program of their own. The compiler only resolves,
+fetches, verifies and caches packages. Build the program from the root of the repository; its
+[guide](../../tools/tetrahub/README.md) lists the options:
+
+```sh
+./tetra build -I tetra-compiler -I . -l ssl -l crypto -o tetrahub tools/tetrahub/main.t4
+```
+
+Its commands are:
+
+- `./tetrahub publish --package app.tdx --registry .tetra/registry-beta [--target <triple>]
   [--trust trust.snapshot.json]`
-- `./tetra eco publish --package app.tdx --registry .tetra/registry-stable --channel stable
+- `./tetrahub publish --package app.tdx --registry .tetra/registry-stable --channel stable
   [--target <triple>] [--trust trust.snapshot.json]`
-- `./tetra eco download --id <id> --version <x.y.z> --target <triple> --registry
+- `./tetrahub download --id <id> --version <x.y.z> --target <triple> --registry
   .tetra/registry-beta -o app.tdx`
-- `./tetra eco tetrahub publish|download ... --store .tetra/tetrahub-beta`
-- `./tetra eco tetrahub publish --channel stable ... --store .tetra/tetrahub-stable`
-- `./tetra eco tetrahub mirror --from .tetra/tetrahub-stable --to .tetra/tetrahub-mirror --id <id>
+- `./tetrahub store publish|download ... --store .tetra/tetrahub-beta`
+- `./tetrahub store publish --channel stable ... --store .tetra/tetrahub-stable`
+- `./tetrahub store mirror --from .tetra/tetrahub-stable --to .tetra/tetrahub-mirror --id <id>
   --version <x.y.z> --target <triple> -o tetra.eco.mirror.json`
-- `./tetra eco tetrahub fetch --url http://127.0.0.1:8080/tetrahub --to .tetra/tetrahub-cache --id
+- `./tetrahub store fetch --url http://127.0.0.1:8080/tetrahub --to .tetra/tetrahub-cache --id
   <id> --version <x.y.z> --target <triple> -o tetra.eco.mirror.json`
 
 Publishing boundary:
 
-- `tetra eco publish --channel stable` writes local production metadata with
+- `tetrahub publish --channel stable` writes local production metadata with
   schema `tetra.eco.publish.v1`.
-- `tetra eco tetrahub publish --channel stable` writes the same production
+- `tetrahub store publish --channel stable` writes the same production
   metadata schema with a `tetrahub-stable` hub label.
-- `tetra eco tetrahub mirror` validates a local TetraHub source package,
+- `tetrahub store mirror` validates a local TetraHub source package,
   preserves package/metadata/trust bytes in the destination store, and writes a
   `tetra.eco.mirror.v1` report.
-- `tetra eco tetrahub fetch` performs the same package/metadata/trust integrity
+- `tetrahub store fetch` performs the same package/metadata/trust integrity
   checks over a single HTTP(S) TetraHub store URL, then writes the validated
   bytes into a local destination store and emits the same `tetra.eco.mirror.v1`
   report schema.
-- beta publish/download and `tetra eco tetrahub` remain local beta
+- beta publish/download and `tetrahub store` remain local beta
   metadata/store paths.
 - none of these commands are claims about global discovery, federation,
   consensus, or a distributed mesh.
 
 ## Checks
 
-The commands check their own inputs. `tetra eco verify`, `unpack`, `vault verify`, `publish` and
-`tetrahub mirror` enforce schema, path and hash constraints and reject malformed metadata. The
-suites `eco`, `registry`, `publish` and `hub` of the test core cover these refusals:
+The commands check their own inputs. `tetra eco verify`, `unpack` and `vault verify`,
+`tetrahub publish` and `tetrahub store mirror` enforce schema, path and hash constraints and reject
+malformed metadata. The suites `eco`, `registry`, `publish` and `hub` of the test core cover these
+refusals:
 
 ```sh
 bash scripts/dev/verify run eco registry publish hub
@@ -100,7 +112,7 @@ Selected Eco report artifacts support TOON as an opt-in mirror or input:
 
 - use `--lock-format=json|toon|both` with `eco verify`;
 - use `--format=json|toon|both` with `eco seed export`, `eco needmap`,
-  `eco trust snapshot`, and `eco tetrahub mirror|fetch`;
+  `eco trust snapshot`, and `tetrahub store mirror|fetch`;
 - use `--seed-format=auto|json|toon` with `eco seed import`;
 - use `--metadata-format json|toon|both` with `eco materialize`.
 
@@ -122,7 +134,7 @@ the pack/unpack workflow that is validated by:
 ./tetra eco unpack app.tdx -C out
 ```
 
-`tetra eco publish --target <triple>` is optional. When omitted, publish uses
+`tetrahub publish --target <triple>` is optional. When omitted, publish uses
 the first `target` declared by the packaged `Capsule.t4`; packages with no
 declared targets publish under the target bucket `any`. When provided, the
 target must be one declared by the package manifest.

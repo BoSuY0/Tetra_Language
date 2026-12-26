@@ -173,7 +173,8 @@ and private temporary directories, never a display.
 | `parts N` | run as N tests at the same time, see below |
 | `untraced`, `always`, `keep` | do not record reads, never skip, keep the private directory |
 | `covers` | files that belong to the test although nothing imports them |
-| `link`, `outside` | libraries, and a compiler path outside the copy |
+| `link WORDS` | libraries of the programs that the row names, except the reader of a book |
+| `outside` | a compiler path outside the copy |
 
 `parts N` splits a suite, book or command into the tests `NAME#1` to `NAME#N`, which run at the same
 time and have their own proofs. `NAME` still selects all of them. A book gets `part=I/N` by itself

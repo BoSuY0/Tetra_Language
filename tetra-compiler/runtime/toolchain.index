@@ -322,7 +322,7 @@ lib/core/sync/thread.tetra
 lib/core/time/calendar.tetra
 00003298 fccbd85a87b6c4bc51e76317eddf3358ec0af5c31a4f5708def1af2aceae60f2
 lib/core/tls.parts/alpn.tetra
-00019525 cd04bfeb485c2690c1b098e24ec050611690a6ed5e9f42999a64fa82662ff741
+00020860 6f1b93135833d3610ae6144c76702fd9bf58865fde0657aaed479fa44c7e6331
 lib/core/tls.tetra
 00010537 b9e05a932677a763ce5fdfd01aa3d3730274d7871e6f1e6328df78454810fb09
 lib/core/wire.parts/pool.tetra
@@ -590,10 +590,6 @@ runtime/selfhost/fault_linux_x64.tetra
 runtime/selfhost/privacy_token_linux_x64.tetra
 00001738 cfefe58afc65b56c25b0335adb03a4f1e55ff4603e4c50a0937b772500161f44
 scripts/tools/wasi_run_module.mjs
-00012307 b10d425ebb863d593598aceea327f847f085060f8b03b5ba2b59e06c6c71bb37
-tetra-compiler/runtime/actor_certs.t4
-00006038 769beece5bb6e249e95c359a9405a33fe420fb1edd000022b09ef313828f1b74
-tetra-compiler/runtime/actor_tls.t4
 00001956 55f1f82bc677f8b11905bf1a9a1cff96e6744918b884b4533a4fa629b33cbdb0
 tetra-compiler/runtime/actors.parts/descriptors.t4
 00008531 a2aa0dc3515d1c814e537e5a9569d9d2735ca1528ee39e272a43e2eb32268e58
@@ -646,7 +642,7 @@ tetra-compiler/runtime/heap.t4
 tetra-compiler/runtime/holders.t4
 00009696 d4d1c1a7f6935a027877bbffb09e235185323df31d751cc39ee99fecf3e20e62
 tetra-compiler/runtime/library.index
-00022225 5ec88617912ba968b03d57c5102f3fc8237e9b1d245ddccff1aa288f6c1ca51d
+00022225 4882b97050754a63d90b5d0e301863090b2d26d84c00f58d9ee6455184bdf157
 tetra-compiler/runtime/standard.index
 00003499 e18c3b4ac3c9c58fdf2343c5a640d8f69a8f2e3467dd0932d92f1de95bdddc0e
 tetra-compiler/runtime/surface.t4
@@ -654,5 +650,3 @@ tetra-compiler/runtime/surface.t4
 tetra-compiler/runtime/telemetry.t4
 00018730 2350ae77bf0aba106019458699cc45d721a34f46972888f323508b9ec44f3a75
 tetra-compiler/runtime/text_editor.t4
-00002474 31464acc3879898396239382f6efc17421bdbb6b6274b6f33d8d0a4340068a25
-tetra-compiler/runtime/tls_port.t4

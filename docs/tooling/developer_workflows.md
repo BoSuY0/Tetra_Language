@@ -71,19 +71,26 @@ locked packages from it without a registry connection.
 publisher by mapping its capsule ID to its base64-encoded 32-byte Ed25519 public key in a JSON
 file. To serve on a non-loopback interface, provide `--tls-cert` and `--tls-key`.
 
+The registry server and the commands of publishers are the program
+[tetrahub](../../tools/tetrahub/README.md). Build it from the root of the repository:
+
 ```sh
-tetra eco tetrahub serve --listen 127.0.0.1:8080 --publishers publishers.json --store data
+./tetra build -I tetra-compiler -I . -l ssl -l crypto -o tetrahub tools/tetrahub/main.t4
+```
+
+```sh
+./tetrahub serve --listen 127.0.0.1:8080 --publishers publishers.json --store data
 ```
 
 On the publisher's machine, set `TETRA_REGISTRY_TOKEN` to the operator-provided token and run
-`tetra eco login`. The CLI stores the session with file mode `0600` under `.tetra_cache/eco`
+`./tetrahub login`. It stores the session with file mode `0600` under `.tetra_cache/eco`
 in the current directory. Publish from the same directory to reuse that session. A private key
 can be a PKCS#8 Ed25519 PEM file or a base64-encoded 32-byte seed. Keep the private key outside
 the package directory, with file mode `0600`.
 
 ```sh
 tetra eco pack --project -o package.tdx Capsule.t4
-tetra eco publish --key /path/to/publisher.pem --package package.tdx
+./tetrahub publish --key /path/to/publisher.pem --package package.tdx
 ```
 
 A published version is immutable. Before unpacking a release, the client verifies the publisher

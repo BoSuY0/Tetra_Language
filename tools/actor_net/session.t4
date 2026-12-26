@@ -1,13 +1,15 @@
-// One process owns one TLS connection. The compiler passes a private
+// One process owns one TLS connection. The relay passes a private
 // sequenced-packet channel (3), TCP stream (4) and sealed PEM/CRL inputs
-// (5..8). Only authenticated frames cross the private channel.
-module main
+// (5..8). Only authenticated frames cross the private channel. No key byte,
+// OpenSSL handle or certificate chain leaves this process.
+module tools.actor_net.session
 
 import lib.core.net.resolver as resolver
 import lib.core.net.socket as net
 import lib.core.tls as tls
 import lib.core.wire as wire
 import lib.sys.linux as linux
+import tools.actor_net.certificates as certificates
 
 const SIZE: Int = 60
 var events: [4]Int
@@ -66,7 +68,7 @@ func push(session: borrow tls.Stream, data: borrow wire.Buffer) -> Bool
 uses io, link:
     var written: Int = 0
     var blocked: Int = 0
-    while written < SIZE && tls.actor_current():
+    while written < SIZE && certificates.current():
         let src = wire.read_ptr(data, SIZE + written, SIZE - written)
         let n = tls.write_raw(session, src, SIZE - written)
         if n > 0:
@@ -85,11 +87,11 @@ func bridge(session: borrow tls.Stream, data: inout wire.Buffer) -> Int
 uses io, link:
     var received: Int = 0
     var mode: Int = 1
-    while tls.actor_current():
+    while certificates.current():
         var timeout: Int = 500
         if tls.pending_bytes(session) != 0:
             timeout = 0
-        if wait(mode, true, timeout) < 0 || !tls.actor_current():
+        if wait(mode, true, timeout) < 0 || !certificates.current():
             return 0
         if events[3] >> 16 != 0:
             let src = wire.write_ptr(data, SIZE, SIZE + 1)
@@ -133,7 +135,7 @@ uses io, link:
         network = 4
         session = tls.accept(ctx, network)
     else:
-        id = tls.actor_client(ctx)
+        id = certificates.own_node(ctx)
         var end: Int = 1
         while end < n && wire.byte_at(data, end) != 0:
             end += 1
@@ -143,12 +145,12 @@ uses io, link:
         if network < 0:
             return 2
         session = tls.connect_bytes(ctx, network, wire.view(data, 1, end))
-    if session.status != 0 || !tls.actor_verified(session):
+    if !certificates.verified(session):
         return 2
     defer:
         tls.close(session)
     if mode == 1:
-        id = tls.actor_peer(session)
+        id = certificates.peer_node(session)
     if id < 1 || id > 127 || !wire.put_byte(data, 0, id as u8):
         return 2
     if linux.syscall3(72u64, network as u64, 4u64, 2048u64) != 0i64:
@@ -157,7 +159,9 @@ uses io, link:
         return 1
     return bridge(session, data)
 
-func main() -> Int
+// Return 0 after an orderly end, 1 after a lost connection, 2 after a refused
+// one and 3 after a part of a frame.
+pub func serve() -> Int
 uses io, link:
     var data = wire.allocate(520)
     var lists = wire.allocate(8388609)
@@ -176,7 +180,7 @@ uses io, link:
     if size < 1 || size > 8388608:
         return 2
     let server = wire.byte_at(data, 0) != 2
-    var ctx = tls.actor_context(server, lists, size)
+    var ctx = certificates.context(server, lists, size)
     if ctx.status != 0:
         return 2
     defer:

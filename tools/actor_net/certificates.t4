@@ -1,7 +1,25 @@
-// Private part of lib.core.tls in the sealed, single-session actor transport.
-// No handles, key bytes or verified chain leave this process. OpenSSL owns
-// the chain. Lists and decoded extensions live until this worker exits.
-module lib.core.tls
+// The certificate rules of an actor session: the node number in a certificate and the newest
+// signed revocation list of every issuer. OpenSSL owns the chain. Lists and decoded extensions
+// live until the process of the session exits.
+module tools.actor_net.certificates
+
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+extern "C":
+    func BIO_free(bio: ptr) -> c_int
+
+extern "C":
+    func PEM_read_bio_X509_CRL(bio: ptr, output: ptr, callback: ptr, argument: ptr) -> ptr
+
+extern "C":
+    func SSL_get_verify_result(ssl: ptr) -> isize
+
+extern "C":
+    func SSL_get_verify_mode(ssl: ptr) -> c_int
+
+extern "C":
+    func SSL_get0_peer_certificate(ssl: ptr) -> ptr
 
 extern "C":
     func BIO_new_mem_buf(data: *const u8, n: c_int) -> ptr
@@ -262,7 +280,7 @@ uses link:
             expiry = at
         return true
 
-pub func actor_current() -> Bool
+pub func current() -> Bool
 uses link:
     let nil: ptr = 0
     unsafe:
@@ -270,16 +288,21 @@ uses link:
 
 // OpenSSL checked the chain, EKU, signatures, validity and broker name
 // during the handshake. Apply the latest signed CRL at every issuer.
-pub func actor_verified(stream: borrow Stream) -> Bool
+pub func verified(stream: borrow tls.Stream) -> Bool
+uses link:
+    unsafe:
+        return trusted(tls.native_session(stream) as ptr)
+
+pub func trusted(session: ptr) -> Bool
 uses link:
     let nil: ptr = 0
     unsafe:
-        if stream.handle == nil || stream.pending != 0 || stream.status != 0:
+        if session == nil:
             return false
-        let mode: Int = SSL_get_verify_mode(stream.handle)
-        if mode & 1 == 0 || SSL_get_verify_result(stream.handle) != 0isize:
+        let mode: Int = SSL_get_verify_mode(session)
+        if mode & 1 == 0 || SSL_get_verify_result(session) != 0isize:
             return false
-        let chain = SSL_get0_verified_chain(stream.handle)
+        let chain = SSL_get0_verified_chain(session)
         let n: Int = OPENSSL_sk_num(chain)
         if n < 2 || !expires(X509_get0_notAfter(OPENSSL_sk_value(chain, n - 1))):
             return false
@@ -324,7 +347,8 @@ uses link:
             return -1
         return id
 
-func identity(cert: ptr) -> Int
+// The node number of a certificate, 0 without a name of a node and -1 for a wrong certificate.
+pub func identity(cert: ptr) -> Int
 uses link:
     let nil: ptr = 0
     let dns = "tetra-node-"
@@ -351,30 +375,20 @@ uses link:
             i += 1
         return id
 
-pub func actor_client(ctx: borrow Context) -> Int
+pub func own_node(ctx: borrow tls.Context) -> Int
 uses link:
     unsafe:
-        return identity(SSL_CTX_get0_certificate(ctx.handle))
+        return identity(SSL_CTX_get0_certificate(tls.native_context(ctx) as ptr))
 
-pub func actor_peer(stream: borrow Stream) -> Int
+pub func peer_node(stream: borrow tls.Stream) -> Int
 uses link:
     unsafe:
-        return identity(SSL_get0_peer_certificate(stream.handle))
+        return identity(SSL_get0_peer_certificate(tls.native_session(stream) as ptr))
 
-pub func actor_context(server: Bool, lists: borrow wire.Buffer, n: Int) -> Context
+// Descriptors 5, 6 and 7 hold the certificate, its key and the trusted CA.
+pub func context(server: Bool, lists: borrow wire.Buffer, n: Int) -> tls.Context
 uses io, link:
-    let nil: ptr = 0
     if !read_lists(lists, n):
-        return Context(handle: nil, server: server, status: CONFIGURATION)
-    let ctx = new_context(server)
-    if ctx.status != 0:
-        return ctx
-    let ca = "/proc/self/fd/7\x00"
-    unsafe:
-        if !install_identity(ctx, "/proc/self/fd/5\x00", "/proc/self/fd/6\x00") ||
-           SSL_CTX_load_verify_locations(ctx.handle, ca.ptr as *const u8, nil) != 1 ||
-           SSL_CTX_set_num_tickets(ctx.handle, 0usize) != 1:
-            SSL_CTX_free(ctx.handle)
-            return Context(handle: nil, server: server, status: CONFIGURATION)
-        SSL_CTX_set_verify(ctx.handle, 3, nil)
-    return ctx
+        return tls.closed_context()
+    return tls.unrevoked_context(server, "/proc/self/fd/5\x00", "/proc/self/fd/6\x00",
+        "/proc/self/fd/7\x00")

@@ -3,15 +3,12 @@ module driver.eco
 import driver.artifacts as artifacts
 import driver.capsule as cap
 import driver.flags as flags
-import driver.hub as hub
 import driver.locks as locks
 import driver.needmap as needs
 import driver.output as output
 import driver.packages as packages
 import driver.paths as paths
 import driver.projects as graph
-import driver.publisher as publisher
-import driver.local_store as local
 import driver.seed as seed
 import driver.spelling as str
 import driver.structured as doc
@@ -236,23 +233,6 @@ uses io:
         return vault.run(at)
     if host.argument(op, "trust"):
         return trust.run(at)
-    if host.argument(op, "login"):
-        return publisher.login(at)
-    if host.argument(op, "publish"):
-        return local.publish(at, false)
-    if host.argument(op, "download"):
-        return local.download(at, false)
-    if host.argument(op, "tetrahub"):
-        let first = host.next_arg(at)
-        if host.argument(at, "serve"):
-            return hub.run(first)
-        if host.argument(at, "publish"):
-            return local.publish(first, true)
-        if host.argument(at, "download"):
-            return local.download(first, true)
-        if host.argument(at, "mirror") || host.argument(at, "fetch"):
-            return local.mirror(first, host.argument(at, "fetch"))
-        return output.invalid("usage: tetra eco tetrahub serve|publish|download|mirror|fetch")
     if flags.help(at):
         return history_help(op)
     return -1

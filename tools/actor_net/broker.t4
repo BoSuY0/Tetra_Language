@@ -1,10 +1,8 @@
 // A single event loop orders membership changes and routing. Each TLS
 // worker owns only one session. Slow peers have bounded packet queues
 // and cannot delay registration, routing or shutdown of other nodes.
-module driver.actor_broker
+module tools.actor_net.broker
 
-import driver.actor_link as link0
-import driver.actor_wire as packet
 import driver.endpoint as endpoint
 import driver.flags as flags
 import driver.paths as paths
@@ -16,6 +14,8 @@ import link.image as bin
 import link.json as json
 import runtime.host as host
 import runtime.process as process
+import tools.actor_net.link as link0
+import tools.actor_net.packet as packet
 
 const LIMIT: Int = 160
 var events: [320]Int
@@ -149,7 +149,7 @@ uses io:
     return route(i, node)
 
 func accept(listener: borrow net.TcpListener, i: Int) -> Int
-uses io:
+uses io, link:
     let connection = net.accept(listener)
     let fd = net.descriptor(connection)
     if fd < 0:
@@ -164,7 +164,7 @@ uses io:
     return 0
 
 func serve(listener: borrow net.TcpListener) -> Int
-uses io:
+uses io, link:
     track(0, net.listener_descriptor(listener))
     track(1, link0.signal_fd())
     var i: Int = 2
@@ -217,7 +217,7 @@ uses io:
     return 0
 
 pub func run(bind: net.SocketAddr) -> Int
-uses io:
+uses io, link:
     let report = flags.path("report")
     var previous: Int = -1
     if report != 0 && paths.kind(report) != 0:

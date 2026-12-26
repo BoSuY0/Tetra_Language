@@ -3,7 +3,6 @@
 // validation. It never connects to a broker or opens a network listener.
 module main
 
-import driver.actor_wire as packet
 import lib.core.wire as wire
 import lib.sys.linux as linux
 import link.image as bin
@@ -15,6 +14,7 @@ import runtime.files as files
 import runtime.host as host
 import runtime.process as process
 import runtime.stream as stream
+import tools.actor_net.packet as packet
 
 var peers: [3]Int
 var programs: [3]Int

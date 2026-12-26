@@ -1,11 +1,40 @@
-// Offline unit worker. Compile with the unmodified TLS and actor certificate
-// sources as sibling parts. No socket, trust store, keys or handshake.
-module lib.core.tls
+// Offline worker for the certificate rules of the actor relay. No socket, trust store, keys or
+// handshake.
+module main
 
+import lib.core.wire as wire
 import link.image as bin
 import runtime.digest as digest
 import runtime.files as files
 import runtime.host as host
+import tools.actor_net.certificates as certificates
+
+extern "C":
+    func OPENSSL_sk_new_null() -> ptr
+
+extern "C":
+    func OPENSSL_sk_push(stack: ptr, item: ptr) -> c_int
+
+extern "C":
+    func X509_check_ca(cert: ptr) -> c_int
+
+extern "C":
+    func X509_get_ext_by_NID(cert: ptr, id: c_int, last: c_int) -> c_int
+
+extern "C":
+    func TLS_server_method() -> ptr
+
+extern "C":
+    func SSL_CTX_new(method: ptr) -> ptr
+
+extern "C":
+    func SSL_CTX_set_verify(ctx: ptr, mode: c_int, callback: ptr) -> void
+
+extern "C":
+    func SSL_new(ctx: ptr) -> ptr
+
+extern "C":
+    func SSL_get0_verified_chain(ssl: ptr) -> ptr
 
 extern "C":
     func X509_new() -> ptr
@@ -54,20 +83,20 @@ uses io, link:
                 return host.fail("cannot set CA")
         if (X509_check_ca(cert) != 0) != ca || X509_get_ext_by_NID(cert, 85, -1) < 0:
             return host.fail("wrong certificate metadata")
-        return identity(cert)
+        return certificates.identity(cert)
 
 func missing_chain() -> Bool
 uses io, link:
     let nil: ptr = 0
-    let ctx = new_context(true)
-    if ctx.status != 0:
-        host.fail("cannot create context")
     unsafe:
-        SSL_CTX_set_verify(ctx.handle, 3, nil)
-        let handle = SSL_new(ctx.handle)
+        let ctx = SSL_CTX_new(TLS_server_method())
+        if ctx == nil:
+            host.fail("cannot create context")
+        SSL_CTX_set_verify(ctx, 3, nil)
+        let handle = SSL_new(ctx)
         if handle == nil || SSL_get0_verified_chain(handle) != nil:
             host.fail("expected an unverified context")
-        return !actor_verified(Stream(handle: handle, pending: 0, status: 0))
+        return !certificates.trusted(handle)
 
 func main() -> Int
 uses io, link:

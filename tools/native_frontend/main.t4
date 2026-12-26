@@ -2,7 +2,6 @@
 module main
 
 import benchmarks.techempower.tetra.native.render as render
-import driver.actor_wire as packet
 import driver.capsule as capsule
 import driver.document as doc
 import driver.format as format
@@ -47,6 +46,7 @@ import runtime.strict_json as strict_json
 import runtime.supervised_capture as capture
 import sema.symbols as sym
 import tools.native_frontend.manifest_shape as shape
+import tools.actor_net.packet as packet
 
 const TIMEOUT: Int = 3000
 var formatting: Bool

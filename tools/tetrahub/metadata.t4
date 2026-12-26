@@ -1,10 +1,9 @@
 // The local distribution store has a different on-disk contract from the
 // signed TetraHub service. Recompute metadata from the archive on every read.
-module driver.publication
+module tools.tetrahub.metadata
 
 import driver.capsule as cap
 import driver.document as data
-import driver.locks as locks
 import driver.paths as paths
 import driver.projects as graph
 import driver.spelling as str
@@ -105,8 +104,8 @@ uses io:
     doc.property("name", cap.value(capsule, cap.NAME))
     doc.property("version", item.revision)
     doc.property("target", target)
-    locks.array(capsule, cap.TARGET, "targets")
-    locks.array(capsule, cap.PERMISSION, "permissions")
+    cap.array(capsule, cap.TARGET, "targets")
+    cap.array(capsule, cap.PERMISSION, "permissions")
     json.close()
     json.key("package")
     json.object()

@@ -549,8 +549,9 @@ Future extensions:
 
 ### Authenticated Linux x64 nodes
 
-Use `tetra actor-net` with a TLS certificate, private key, client CA, and signed client CRL.
-Use `tetra actor-net node` to start each compiled Linux x64 node with its own certificate and
+The relay is the program [actor-net](../../../tools/actor_net/README.md), not a command of the
+compiler. Use `actor-net` with a TLS certificate, private key, client CA, and signed client CRL.
+Use `actor-net node` to start each compiled Linux x64 node with its own certificate and
 verify the broker's name, CA, and signed CRL. The node ID comes from the client certificate.
 Inside the program, call `core.actor_node_connect(node_id, 0)` to adopt the authenticated
 sequence-packet socket. This route has no plaintext fallback. Use `core.actor_export("worker")`
@@ -562,12 +563,14 @@ Build the [receiver](../../../examples/actors/distributed/receiver.tetra) and
 ```sh
 ./tetra build examples/actors/distributed/receiver.tetra -o receiver --target linux-x64
 ./tetra build examples/actors/distributed/sender.tetra -o sender --target linux-x64
-./tetra actor-net --addr 127.0.0.1:9443 --tls-cert broker.pem --tls-key broker.key \
+./tetra build -I tetra-compiler -I . -l ssl -l crypto -o actor-net \
+  tools/actor_net/main.t4
+./actor-net --addr 127.0.0.1:9443 --tls-cert broker.pem --tls-key broker.key \
   --client-ca client-ca.pem --client-crl client-crl.pem
-./tetra actor-net node --addr 127.0.0.1:9443 --server-name broker.example \
+./actor-net node --addr 127.0.0.1:9443 --server-name broker.example \
   --tls-cert node-2.pem --tls-key node-2.key --broker-ca broker-ca.pem \
   --broker-crl broker-crl.pem -- ./receiver
-./tetra actor-net node --addr 127.0.0.1:9443 --server-name broker.example \
+./actor-net node --addr 127.0.0.1:9443 --server-name broker.example \
   --tls-cert node-1.pem --tls-key node-1.key --broker-ca broker-ca.pem \
   --broker-crl broker-crl.pem -- ./sender
 ```
@@ -646,7 +649,7 @@ In one line: does not imply automatic retry, reconnect, restart, supervision, or
 
 Promotion evidence is executable, not report-only:
 `scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh` builds a fresh CLI, starts
-`tetra actor-net`, compiles Linux-x64 actor nodes, runs cross-node send/receive and failure cases
+`actor-net`, compiles Linux-x64 actor nodes, runs cross-node send/receive and failure cases
 over TCP, writes `tetra.actors.distributed-runtime.v1`, and validates it through
 `validate-distributed-actor-runtime`. The report records `git_head`, `artifact_hashes`,
 and `frame_order`, and the release script writes and validates `artifact-hashes.json` for the same

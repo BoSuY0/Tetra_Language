@@ -321,6 +321,35 @@ uses io:
         s.is(name, "TETRA_SURFACE2_WORKLOAD_ID") ||
         s.is(name, "T6_P") || s.is(name, "T6_K")
 
+func build(target: Int, source: borrow String, secure: Bool) -> Int
+uses io, link:
+    var make = t.command(t.cc())
+    t.arg(make, "build")
+    t.arg(make, "--no-incremental")
+    t.arg(make, "-I")
+    t.arg(make, ".")
+    t.arg(make, "-I")
+    t.arg(make, "tetra-compiler")
+    if secure:
+        t.arg(make, "-l")
+        t.arg(make, "ssl")
+        t.arg(make, "-l")
+        t.arg(make, "crypto")
+    t.arg(make, "-o")
+    t.path(make, target)
+    t.arg(make, source)
+    return t.run(make, 0)
+
+// The path of a program of the repository. Its first use builds it.
+pub func program(name: borrow String, source: borrow String) -> Int
+uses io, link:
+    let home = t.path_in("tools")
+    let target = paths.child(home, name)
+    if paths.kind(target) == 0:
+        files.close(paths.directories(home, false))
+        build(target, source, true)
+    return target
+
 func execute() -> Int
 uses io, link:
     // exe, working directory, standard input, number of variables, variables, argv.
@@ -337,7 +366,7 @@ uses io, link:
         environment(cmd, arg[4 + i])
         let pair = s.text(arg[4 + i])
         own = own || pair.len > 7 && files.equal(paths.slice(pair, 0, 7), "TMPDIR=")
-    if !own && arg[0] == t.cc():
+    if !own && (arg[0] == t.cc() || paths.parent(arg[0]) == t.path_in("tools")):
         // Otherwise the compiler keeps its temporary files below its working directory,
         // which is the checkout on the disk.
         let place = paths.join(t.root(), s.literal("t"))
@@ -392,17 +421,7 @@ uses io, link:
     let program = arg[1]
     if helper == 0:
         helper = t.path_in("resident")
-        var make = t.command(t.cc())
-        t.arg(make, "build")
-        t.arg(make, "--no-incremental")
-        t.arg(make, "-I")
-        t.arg(make, ".")
-        t.arg(make, "-I")
-        t.arg(make, "tetra-compiler")
-        t.arg(make, "-o")
-        t.path(make, helper)
-        t.arg(make, "testdata/selfhost/resident.t4")
-        t.run(make, 0)
+        build(helper, "testdata/selfhost/resident.t4", false)
     return resident_run(limit, program)
 
 func resident_run(limit: Int, program: Int) -> Int

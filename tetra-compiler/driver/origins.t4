@@ -9,7 +9,7 @@ import lib.core.wire as wire
 import runtime.files as files
 import runtime.host as host
 
-func word(c: Int) -> Bool:
+pub func word(c: Int) -> Bool:
     return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95
 
 pub func valid(id: Int) -> Bool
@@ -115,35 +115,6 @@ uses io:
 
 // A distribution store can be mounted below a service origin. Keep tokens
 // and signed registry releases bound to an exact origin without a path.
-pub func store(id: Int) -> Int
-uses io:
-    let s = str.text(id)
-    var i: Int = 8
-    if fields.starts(id, "http://"):
-        i = 7
-    else if !fields.starts(id, "https://"):
-        return host.fail("expected a distribution store URL")
-    while i < s.len && wire.view_byte(s, i) != 47:
-        i += 1
-    let origin = registry(str.intern(paths.slice(s, 0, i)))
-    var end = s.len
-    if end > i && wire.view_byte(s, end - 1) == 47:
-        end -= 1
-    if i == end:
-        return origin
-    while i < end:
-        let first = i + 1
-        i = first
-        while i < end && wire.view_byte(s, i) != 47:
-            let c = wire.view_byte(s, i)
-            if c != 45 && c != 46 && c != 126 && !word(c):
-                return host.fail("invalid distribution store path")
-            i += 1
-        let name = paths.slice(s, first, i)
-        if first == i || files.equal(name, ".") || files.equal(name, ".."):
-            return host.fail("invalid distribution store directory")
-    return str.intern(paths.slice(s, 0, end))
-
 pub func git(id: Int) -> Int
 uses io:
     let s = str.text(id)
