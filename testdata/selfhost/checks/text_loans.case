@@ -615,7 +615,7 @@ $ tetra check main.t4
 +     if bad(a[0]):
 +         return 3
 +     return 0
-. refuse the String can belong to an argument of the call; use .copy()
+. run
 = moves and exchanges
 . common
 +

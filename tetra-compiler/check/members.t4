@@ -68,7 +68,7 @@ pub func by_cell(ty: Int) -> Bool:
 pub func project(ty: Int, op: Int, arg: Int, before: u64) -> Int
 uses io:
     let last = ir.pc() - 1
-    if last >= 0 && ir.op(last) != ir.CALL && ir.op(last) != ir.DYNAMIC || ty == 3:
+    if last >= 0 && ir.op(last) != ir.CALL && ir.op(last) != ir.DYNAMIC || ty == 3 || counts(ty):
         let mark = cleanup.mark()
         let held = hold(ty, before)
         ir.emit(op, arg, 0)
@@ -224,7 +224,7 @@ uses io:
         ir.emit(ir.LOCAL, stop, 0)
     ir.emit(ir.LESS, 0, 0)
     let end = ir.emit(ir.FALSE, 0, 0)
-    let element = ir.pc()
+    let again = ir.pc()
     ir.emit(ir.LOCAL, data, 0)
     ir.emit(ir.LOCAL, index, 0)
     let item = sym.item(ty)
@@ -234,7 +234,7 @@ uses io:
         elements.load(item, true, elements.LOOKS)
         let gone = end_element(item, depth + 1)
         if gen.destroys(item):
-            ir.emit(ir.JUMP, element, 0)
+            ir.emit(ir.JUMP, again, 0)
         ir.patch(gone, ir.pc())
     else:
         ir.emit(ir.COLLECTION, ir.CELL, 2)
@@ -760,12 +760,15 @@ pub func temporary(ty: Int) -> Bool:
         (op == ir.NEW || slice_copy(ir.pc() - 1) || literal(ir.pc() - 1) ||
          ir.keeping(ir.pc() - 1) || ir.given(ir.pc() - 1))
 
-pub func lend(t: Int, id: Int, ty: Int) -> Int
+pub func lend(t: Int, id: Int, ty: Int, mode: Int, dynamic: Bool) -> Int
 uses io:
-    if !supported() || ir.pc() == 0 || sym.kind(id) != 3 || sym.asynchronous(id):
+    if !supported() || ir.pc() == 0 || !dynamic && sym.kind(id) != 3 || sym.asynchronous(id) ||
+       mode > 1:
         return 0
     if views.callbacks_only(ty):
         return lend_callback(id, ty)
+    if dynamic || mode == 0 && !(sym.slice(ty) && produced(ir.pc() - 1)):
+        return 0
     let definite = temporary(ty) || owned_array(ty)
     if !definite && (ty != 3 && !sym.flat_slice(ty) ||
        !produced(ir.pc() - 1)):
@@ -1057,6 +1060,15 @@ uses io:
     ir.emit(ir.LOCAL, slot, ir.PENDING)
     let first = ir.pc()
     release_rest(slot, parked_flag, ty, 0, 0)
+    return cleanup.argument(first)
+
+// The same for the list in this slot. An element that throws leaves the later ones empty.
+pub func pending_list(slot: Int, ty: Int) -> Int
+uses io:
+    if !supported() || leaves(ty, 0) <= 0 || leases.region() != 0:
+        return 0
+    let first = ir.pc()
+    release_operand(slot, ty, !counts(ty))
     return cleanup.argument(first)
 
 // The same for a value that an implicit optional has wrapped.

@@ -63,6 +63,16 @@ pub func remove(first: Int, end: Int) -> Int:
         i += 1
     return end
 
+// The store of a value and the read after it move up to a place right behind the value. The two
+// operations there go away.
+pub func lift(at: Int, from: Int) -> Int:
+    if ir.op(from) != ir.SAVE || ir.op(from + 1) != ir.LOCAL || ir.arg(from) != ir.arg(from + 1):
+        return remove(at, from)
+    ir.rewrite(at, ir.SAVE, ir.arg(from), ir.aux(from))
+    ir.rewrite(at + 1, ir.LOCAL, ir.arg(from), ir.aux(from + 1))
+    heights[at + 1] = heights[from + 1]
+    return remove(from, from + 2)
+
 // A removed branch no longer leads to its target, so code there can be one block again.
 pub func renew_targets() -> Int:
     for i in 0..<ir.pc() + 1:

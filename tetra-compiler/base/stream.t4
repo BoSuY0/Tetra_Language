@@ -26,17 +26,24 @@ uses io:
 
 pub func send(fd: Int, data: wire.View) -> Bool
 uses io:
-    var sent: Int = 0
-    while sent < data.len:
+    return sent(fd, data) == 0i64
+
+// Write all bytes. Return zero or the error of the system, -5 for a file that takes nothing.
+pub func sent(fd: Int, data: wire.View) -> i64
+uses io:
+    var done: Int = 0
+    while done < data.len:
         unsafe:
-            let start = data.data.offset(sent as isize)
-            let n = linux.write(fd as i64, start, (data.len - sent) as usize) as Int
-            if n == -4:
+            let start = data.data.offset(done as isize)
+            let n = linux.write(fd as i64, start, (data.len - done) as usize)
+            if n == -4i64:
                 continue
-            if n <= 0:
-                return false
-            sent += n
-    return true
+            if n == 0i64:
+                return -5i64
+            if n < 0i64:
+                return n
+            done += n as Int
+    return 0i64
 
 pub func write(fd: Int, data: wire.View) -> Int
 uses io:

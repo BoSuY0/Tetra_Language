@@ -745,6 +745,7 @@ uses io:
 
 func call_args(t: Int, source: Int, dynamic: Bool, dispatch: Bool, receiver: Int) -> Int
 uses io:
+    let receiver_view = views.receiver_mark()
     let receiver_loans = views.received()
     let provenance = views.argument()
     let stores = views.stores_so_far()
@@ -877,8 +878,11 @@ uses io:
         if mode0 == 3:
             members.own_windows(self_start, self_type)
         else if mode0 < 2:
-            if !members.lend_parts(self_start, self_stop, self_type, provenance):
+            loans.within(mark, sym.typ(id))
+            if !members.lend_parts(self_start, self_stop, self_type, receiver_view):
                 members.copy_global(self_start, self_stop, self_type, mode0 == 1)
+            members.lend_view(self_start, self_stop, self_type, receiver_view, mark, ir.pc())
+            loans.within(0, 0)
         if mode0 == 3 && sym.size(id) > 1 && outcome.checked(sym.typ(sym.current())):
             destruction.pending(receiver, self_type)
         i = 1
@@ -947,6 +951,7 @@ uses io:
         var copied = false
         leases.set(0)
         let parent_view = views.argument()
+        let code = ir.pc()
         var lent = false
         var parted = false
         var ty: Int = 0
@@ -1103,8 +1108,13 @@ uses io:
                sym.carries_view(ty, 0) && views.ownerless(parent_view):
                 return lex.lifetime(start, "borrowed result would outlive temporary owner")
             if mode < 2 && (sym.kind(id) != 6 || i + 1 < sym.size(id)):
+                loans.within(mark, sym.typ(id))
                 if !members.lend_parts(root, stop, ty, parent_view):
                     members.copy_global(root, stop, ty, mode == 1)
+                // A value with a destructor moves into a new record.
+                if sym.kind(id) != 6 || !gen.destroys(ty):
+                    members.lend_view(root, stop, ty, parent_view, mark, code)
+                loans.within(0, 0)
             // A by-value slice may still be stored by the callee. The
             // release remains only if every body proves the opposite.
             var use = mode
@@ -1113,10 +1123,9 @@ uses io:
             // The caller ends the optional that goes around a plain value.
             lent = mode < 2 && (dynamic || sym.kind(id) == 3 && !sym.asynchronous(id)) &&
                 members.lends_optional(sym.argtype(id, index), ty)
-            if !lent && (use > 1 || members.lend_value(lex.at(), id, ty, use, parent_view) == 0):
-                if mode == 1 || mode == 0 && (views.callbacks_only(ty) ||
-                   sym.slice(ty) && members.produced(ir.pc() - 1)):
-                    members.lend(t, id, ty)
+            if !lent && (use > 1 ||
+               members.lend_value(lex.at(), id, ty, use, parent_view, dynamic) == 0):
+                members.lend(t, id, ty, mode, dynamic)
         // An unsafe call into the C ABI passes an opaque pointer by value,
         // without transferring its owner to another Tetra routine.
         let foreign = (sym.kind(id) == 18 || c_callback) && ty == 19 && mode == 0
@@ -1210,6 +1219,7 @@ uses io:
             ir.emit(ir.LOCAL, spill, 0)
             spill += 8
             prefix += 1
+    loans.check_views(mark, t)
     loans.release(mark)
     while selected_count > seen:
         selected_count -= 1
@@ -1308,6 +1318,9 @@ uses io:
         members.own_handed(sym.typ(id), provenance)
     else if members.lent_globals() != globals && sym.borrowed_result(id):
         members.own_global(sym.typ(id), provenance)
+    if sym.typ(id) != 3 && sym.scalar(sym.typ(id)):
+        // Nothing names the arguments any more, so a later change does not matter.
+        cleanup.unwatch(watched)
     members.finish(pending, sym.typ(id))
     return constraints.remember(sym.typ(id))
 
@@ -3270,6 +3283,7 @@ uses io:
     var length: Int = 0
     var size: Int = 0
     let before = views.mark()
+    let mark = cleanup.mark()
     var foreign = false
     while !lex.skip(lex.RIGHT):
         let token = lex.at()
@@ -3300,6 +3314,8 @@ uses io:
         if !lex.skip(lex.COMMA) || lex.is(lex.at(), lex.RIGHT):
             lex.need("]")
             break
+        if length == 1 && outcome.checked(sym.typ(sym.current())):
+            members.pending_list(slice, ty)
         ir.emit(ir.LOCAL, slice, 0)
         ir.emit(ir.IMM, length, 1)
     if length == 0:
@@ -3309,6 +3325,7 @@ uses io:
         ir.emit(ir.NEW, sym.item(ty), 0)
     else:
         ir.patch(size, length)
+        cleanup.commit(mark)
         let result = ir.emit(ir.LOCAL, slice, 0)
         if members.supported():
             ir.detail(result, ir.LITERAL_OWNER)
@@ -3405,6 +3422,11 @@ uses io:
         return lex.ownership(t, "drop requires a fresh collection result")
     if !views.temporary() || leases.region() != 0:
         return lex.ownership(t, "cannot drop a borrowed slice")
+    if members.counts(ty) && members.discarded(ty):
+        // The elements have owners of their own.
+        views.restore(before)
+        ir.emit(ir.IMM, 0, 1)
+        return 0
     views.restore(before)
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
@@ -3906,7 +3928,9 @@ uses io:
         if sym.mode(method_id, 0) == 2 && !sym.record(ty):
             return lex.error(method, "mutable scalar method requires a reference")
         let mark = cleanup.mark()
-        members.lend_value(lex.at(), method_id, ty, sym.mode(method_id, 0), view_mark)
+        let mode = sym.mode(method_id, 0)
+        if members.lend_value(lex.at(), method_id, ty, mode, view_mark, false) == 0:
+            members.lend(method, method_id, ty, mode, false)
         views.receive(view_mark)
         let result = call_args(method, method_id, false, false, receiver)
         views.parted(view_mark, method_id)
@@ -4053,6 +4077,8 @@ uses io:
     var ty = primary(negative)
     // Whether the value is still the address of an element.
     var inside = false
+    // The unnamed list that still owns the element on the stack.
+    var list_mark = -1
     while true:
         let t = lex.at()
         if inside && !(sym.record(ty) && lex.is(t, lex.DOT) &&
@@ -4092,6 +4118,9 @@ uses io:
             // A value with a destructor has one owner. Its list can have more of them.
             let ends = !held && slots.managed(ty) && members.counts(ty) &&
                 !gen.destroys(element_type(ty)) && members.hold(ty, view_mark)
+            if !held && !ends && slots.managed(ty) && members.counts(ty) &&
+               gen.destroys(element_type(ty)) && members.hold(ty, view_mark):
+                list_mark = element_mark
             if !held && !ends && (ty == 3 || sym.slice(ty)):
                 members.lend_base(receiver, t, ty)
             if inline_record(ty):
@@ -4149,6 +4178,9 @@ uses io:
                 destruction.temporary(receiver, ty, true)
             ty = project_owned(t, ty, receiver, view_mark)
             inside = inside && sym.record(ty)
+            if list_mark >= 0 && !gen.destroys(ty):
+                members.leave_element(list_mark, ty, view_mark)
+                list_mark = -1
             if fresh:
                 if !views.plain_result(ty):
                     return lex.lifetime(t, "projection would outlive temporary owner")

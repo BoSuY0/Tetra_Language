@@ -2,7 +2,8 @@
 # value and repeats every story of it. No story may stop or read a wrong value. The two limits
 # are the known leaks and refusals: lower them after a repair, never raise them. A value with a
 # part that has a destructor has one owner: the kinds handled and option.handled refuse the
-# stories that give it two.
+# stories that give it two. Two stories of the kinds record.points and option.points give a
+# value and the same value as inout to one call: growth there empties the old list of records.
 = short combinations of values and stories
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 6 short.0 0 3547
 > 0 broken
@@ -11,11 +12,11 @@ $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 6 short.1 0 338
 = plain records in a slice, pointers and destructors beside an owner
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 points 0 39
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 record.points 0 9
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 record.points 0 11
 > 0 broken
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 slice.points 0 85
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 option.points 0 41
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 option.points 0 43
 > 0 broken
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 pointed 0 16
 > 0 broken

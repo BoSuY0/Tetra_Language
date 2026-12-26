@@ -786,7 +786,8 @@ uses io:
         return push(PLACE, frame_set[n], frame_type[n])
     if i > 1 && ir.op(i - 1) == ir.POP && ir.op(i - 2) == ir.BUFFER &&
        ir.arg(i - 2) + 16 == offset:
-        if ir.op(i + 1) != ir.SAVE:
+        if ir.op(i + 1) != ir.SAVE || stack.targeted(i + 1):
+            // The empty value beside a value from another branch.
             return push(0, 0, 0)
         let n = frame_at(offset, ir.aux(i - 2) / 8, UNKNOWN)
         return push(PLACE, frame_set[n], frame_type[n])

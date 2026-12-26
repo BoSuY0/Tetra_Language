@@ -9,6 +9,9 @@ uses io:
     let last = ir.pc() - 1
     if last >= 0 && counts(ty):
         return made_here(last)
+    if supported() && last >= 0 && ir.given(last) && leases.region() == 0:
+        // Nobody owns the value yet, whatever its parts came from.
+        return true
     if !supported() || last < 0 || leases.region() != 0 ||
        !views.ownerless(before) && !owned_array(ty) || leaves(ty, 0) <= 0 ||
        sym.island_fields(ty) != 0:
@@ -164,13 +167,25 @@ uses io:
         return give()
     return join()
 
-// Whether a String or a buffer goes on without the counted record around it.
+// The same after a use of an element with a destructor, which stays in its list.
+pub func leave_element(mark: Int, ty: Int, before: u64) -> Int
+uses io:
+    let last = ir.pc() - 1
+    if views.plain_result(ty) || ir.op(last) == ir.CALL && ir.arg(last) > 0 &&
+       !lent_by(ir.arg(last)):
+        return finish(mark, ty)
+    leave_list(mark, ty)
+    views.shed(before)
+    return views.detach(ty)
+
+// Whether a String, a buffer or a closure goes on without the counted record around it.
 var leaves_whole: Bool
 
 pub func field_taken(ty: Int, before: u64) -> Int
 uses io:
     if leaves_whole && ir.op(ir.pc() - 1) == ir.FIELD:
-        give()
+        if bare(ty):
+            give()
         // The record had a share of its own, whatever lent it the part.
         // A borrowed result still needs to know its parameter.
         if !sym.borrowed_result(sym.current()):
@@ -202,14 +217,15 @@ uses io:
     release_parts(slot, ty, flags, parked_rest, from, from + words)
     release_rest(slot, flag, ty, from, from + words)
     ir.emit(ir.LOCAL, slot, ir.PENDING)
-    leaves_whole = counts(ty) && bare(part)
+    leaves_whole = counts(ty) && (bare(part) || sym.callable(part))
     return false
 
 // The caller of a synchronous function still owns an unnamed argument. The
-// result can name its storage only if the callee hands that out.
-pub func lend_value(t: Int, id: Int, ty: Int, mode: Int, before: u64) -> Int
+// result can name its storage only if the callee hands that out. A function value stands for
+// any function of its type.
+pub func lend_value(t: Int, id: Int, ty: Int, mode: Int, before: u64, dynamic: Bool) -> Int
 uses io:
-    if sym.kind(id) != 3 || sym.asynchronous(id) || mode > 1:
+    if !dynamic && sym.kind(id) != 3 || sym.asynchronous(id) || mode > 1:
         return 0
     if sym.borrowed_result(id):
         if hold_view(t, ty, before):
@@ -231,6 +247,8 @@ uses io:
         if mode == 0 && !views.returns_record(result):
             return 0
         callee = id
+        if dynamic:
+            callee = -id
     if hold_under(ty, callee, before):
         return 1
     return 0
@@ -310,7 +328,7 @@ uses io:
 // owner and leave it on the stack.
 pub func keep(id: Int, ty: Int) -> Int
 uses io:
-    cleanup.capture(own(id, ty, proof_of(ty)))
+    cleanup.capture(own(id, ty, proof_of(ty), 0))
     return ir.emit(ir.LOCAL, sym.value(id), 0)
 
 func proof_of(ty: Int) -> Int
@@ -319,8 +337,9 @@ uses io:
         return 2
     return ir.ADOPT
 
-// Write the release of the hidden owner, and return its first operation.
-func own(id: Int, ty: Int, proof: Int) -> Int
+// Write the release of the hidden owner, and return its first operation. With a token it runs
+// the destructors in the value first.
+func own(id: Int, ty: Int, proof: Int, t: Int) -> Int
 uses io:
     ir.emit(ir.SAVE, sym.value(id), 0)
     needed = true
@@ -354,6 +373,8 @@ uses io:
                 set_flag(beside, 0)
             ir.patch(skip, ir.pc())
     let first = ir.pc()
+    if t != 0:
+        destroy(sym.value(id), ty, 0, false, t)
     release_parts(sym.value(id), ty, flags, beside, 0, 0)
     release_rest(sym.value(id), flag, ty, 0, 0)
     views.shelter(id, arm)
@@ -368,7 +389,7 @@ uses io:
     if views.callbacks_only(ty) || !unnamed(ty, before):
         return false
     let id = sym.slot(t, ty, false, 0)
-    cleanup.view(own(id, ty, proof_of(ty)))
+    cleanup.view(own(id, ty, proof_of(ty), t))
     ir.emit(ir.LOCAL, sym.value(id), 0)
     return true
 
@@ -391,7 +412,7 @@ uses io:
             ir.emit(ir.LOCAL, slot, 0)
             ir.emit(ir.FIELD, sym.offset(ty - 32, i), sym.returned(part))
             let id = sym.slot(t, part, false, 0)
-            cleanup.view(own(id, part, 2))
+            cleanup.view(own(id, part, 2, 0))
     ir.emit(ir.LOCAL, slot, 0)
     // The fields of a new record have taken their share of each closure.
     return join()

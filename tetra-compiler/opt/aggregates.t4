@@ -2039,7 +2039,8 @@ func names_outer(head: Int, last: Int, depth: Int) -> Bool:
 func lending_target(id: Int, slices: Bool) -> Bool:
     var at = 0
     while at < ir.pc():
-        if ir.op(at) == ir.FUNCTION && sym.same_abi(id, ir.arg(at)) && lends(ir.arg(at), slices):
+        if ir.lends_function(ir.op(at)) && ir.arg(at) > 0 && sym.same_abi(id, ir.arg(at)) &&
+           lends(ir.arg(at), slices):
             return true
         at += 1
     return false
@@ -2177,7 +2178,8 @@ uses io:
         else if ir.op(i) == ir.IMM && ir.aux(i) == ir.LENDING:
             ir.detail(i, 2)
             var live = 1
-            if lends(ir.arg(i), true):
+            let id = ir.arg(i)
+            if id > 0 && lends(id, true) || id < 0 && lending_target(-id, true):
                 live = 0
             ir.patch(i, live)
         i += 1
@@ -2219,10 +2221,11 @@ uses io:
     installations()
     // A window can be confined even if a borrower returns an aggregate.
     // Publish a result proof only for direct calls whose every exit has
-    // independently owned leaves. Then place the remaining descriptors.
+    // independently owned leaves. Then place the remaining descriptors, also those that a
+    // share of a use has kept.
     var scan = 0
     var pending = false
-    var learned = false
+    var learned = holds_settled
     while scan < ir.pc():
         if ir.op(scan) == ir.ENTER:
             pending = false

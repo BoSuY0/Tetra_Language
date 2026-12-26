@@ -1702,6 +1702,7 @@ uses io:
         assign()
         views.stored_at(written, t)
     else:
+        let mark = cleanup.mark()
         let ignored = expr.require_bound(t, expr.parse(1))
         if raw.pending(ignored) || raw.handle(ignored):
             return lex.ownership(t, "raw result requires an ownership target")
@@ -1712,6 +1713,7 @@ uses io:
             destruction.ignore(t, ignored)
         else if !members.discarded(ignored):
             ir.emit(ir.POP, 0, 0)
+        cleanup.commit(mark)
     return 0
 
 func block(parent: Int) -> Int
@@ -1744,7 +1746,9 @@ uses io:
            lex.is(at, lex.NONE):
             return lex.syntax(at, "expected statement")
         let held = cleanup.watched()
+        let outer = members.enter_statement(at)
         let ends = statement(lex.col(at))
+        members.enter_statement(outer)
         cleanup.unwatch(held)
         regions.finish_statement()
         views.surrender(at, ends != 1)

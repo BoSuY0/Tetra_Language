@@ -75,26 +75,28 @@ func settled(i: Int, depth: Int) -> Bool:
 
 // The result behind a try. A field of a name can follow a return as well.
 func tried(i: Int) -> Bool:
-    var k = i - 2
-    if i < 3 || ir.op(k) != ir.RET || ir.op(i - 1) != ir.LOCAL:
+    if i < 3 || ir.op(i - 2) != ir.RET || ir.op(i - 1) != ir.LOCAL:
         return false
-    while k > 0 && ir.op(k) != ir.ENTER:
-        if ir.op(k) == ir.SAVE && ir.arg(k) == ir.arg(i - 1):
-            let call = ir.op(k - 1) == ir.CALL || ir.op(k - 1) == ir.DYNAMIC
-            if !call || ir.arg(k - 1) <= 0:
-                return false
-            let ty = sym.typ(ir.arg(k - 1))
-            return sym.record(ty) && sym.kind(ty - 32) == sym.OUTCOME
-        k -= 1
-    return false
+    var last = saved_into(i - 1)
+    while waiting(last):
+        // The arguments of the call ended first.
+        last = saved_into(last)
+    if last < 0 || ir.op(last) != ir.CALL && ir.op(last) != ir.DYNAMIC || ir.arg(last) <= 0:
+        return false
+    let ty = sym.typ(ir.arg(last))
+    return sym.record(ty) && sym.kind(ty - 32) == sym.OUTCOME
 
 func settled_slot(i: Int, depth: Int) -> Bool:
+    return settled(saved_into(i), depth + 1)
+
+// The last operation of the value that this function put into the slot read here, or -1.
+func saved_into(i: Int) -> Int:
     var k = i - 1
     while k > 0 && ir.op(k) != ir.ENTER:
         if ir.op(k) == ir.SAVE && ir.arg(k) == ir.arg(i):
-            return settled(k - 1, depth + 1)
+            return k - 1
         k -= 1
-    return false
+    return -1
 
 // Whether the closures of the value on the stack need one more owner in their new place.
 func kept_elsewhere(ty: Int, before: u64) -> Bool

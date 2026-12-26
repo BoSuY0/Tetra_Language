@@ -389,6 +389,19 @@ unless callback owner buffer holder
 value part 2 show_{part.number}({&whole})
 unless callback
 value part 2 keep_{whole.name}({!whole}){part}
+// A part of a value that nobody gives a name.
+unless callback
+value part 3 make_{whole.name}({mark}){part}
+unless callback owner
+value Own 1 (make_MaybeRec({mark})?.v ?? {Own})
+unless owner
+value Text 1 (make_MaybeRec({mark})?.s ?? {Text})
+unless owner
+value Text 1 ({=MaybeRec} ?? {Rec}).s
+unless owner
+value Text 1 make_Recs({mark})[{0|1}].s
+unless callback owner
+value Own 1 make_Recs({mark})[{0|1}].v
 
 each
 func seen_$y(x: consume $Y, m: Int) -> Int
@@ -600,6 +613,86 @@ uses alloc, mem:
 func element_of(l: borrow []$T, k: Int) -> borrow $T:
     return l[k]
 
+// One argument is a part of another one, which the function changes.
+functions
+func change_list(l: inout []$T, k: Int, m: Int) -> Int
+uses alloc, mem:
+    core.collection_swap(l, 0, 1)
+    l[k] = make(m)
+    if m & 1 == 0:
+        l = make_List(m)
+    return stir()
+
+func part_before(v: borrow $T, l: inout []$T, k: Int, m: Int, p: Int) -> Int
+uses alloc, mem:
+    return change_list(l, k, p) + weigh(v) - want(m)
+
+func part_after(l: inout []$T, v: borrow $T, k: Int, m: Int, p: Int) -> Int
+uses alloc, mem:
+    return change_list(l, k, p) + weigh(v) - want(m)
+
+func part_twice(v: borrow $T, l: inout []$T, w: borrow $T, k: Int, m: Int, p: Int) -> Int
+uses alloc, mem:
+    return change_list(l, k, p) + weigh(v) + weigh(w) - want(m) * 2
+
+func change_records(l: inout []Rec, k: Int, m: Int) -> Int
+uses alloc, mem:
+    l[k] = make_Rec(m)
+    if m & 1 == 0:
+        l = make_Recs(m)
+    return stir()
+
+func text_after(l: inout []Rec, v: borrow String, k: Int, m: Int, p: Int) -> Int
+uses alloc, mem:
+    return change_records(l, k, p) + look_Text(v, m)
+
+func record_after(l: inout []Rec, v: borrow Rec, k: Int, m: Int, p: Int) -> Int
+uses alloc, mem:
+    return change_records(l, k, p) + look_Rec(v, m)
+
+func grow(l: inout vec.Vec<$T>, count: Int, m: Int) -> Int
+uses alloc, mem:
+    for q in 0..<count:
+        vec.push<$T>(l, make(m))
+    return stir()
+
+func grown(m: Int, count: Int) -> vec.Vec<$T>
+uses alloc, mem:
+    var l = vec.with_capacity<$T>(2)
+    grow(l, count, m)
+    return l
+
+func grown_before(v: borrow $T, l: inout vec.Vec<$T>, m: Int, p: Int) -> Int
+uses alloc, mem:
+    return grow(l, 5, p) + weigh(v) - want(m)
+
+func grown_after(l: inout vec.Vec<$T>, v: borrow $T, m: Int, p: Int) -> Int
+uses alloc, mem:
+    return grow(l, 5, p) + weigh(v) - want(m)
+
+// The numbers of a window can change, but its storage stays.
+func window_before(v: borrow []Int, l: inout []Int, m: Int) -> Int
+uses alloc, mem:
+    l[1] = m
+    l = core.make_i32(3)
+    return stir() + v[1] - m
+
+func window_after(l: inout []Int, v: borrow []Int, m: Int) -> Int
+uses alloc, mem:
+    l[1] = m
+    l = core.make_i32(3)
+    return stir() + v[1] - m
+
+// A text is still in use in one line of a statement while the next line changes its record.
+func renew_first(l: inout []Rec, m: Int) -> String
+uses alloc, mem:
+    l[0] = make_Rec(m + 1)
+    stir()
+    return make_Text(m)
+
+// Nobody gives this global a value.
+var never: Rec
+
 step 20 t=any x=new:t
     {x.let} {x.mark} = {mark}
     {x.let} {x}: {x.type} = {new x}
@@ -636,6 +729,15 @@ step 10 t=any
 unless callback
 step 10 t=any
     n += shown_{t.name}({new &t}, {mark})
+
+// A function value lends a part of a value without a name.
+needs :String
+step 4 t=any f=name
+    let {f} = beside_{t.name}
+    n += {f}({new &t}, stir(), {mark})
+
+step 4 t=any
+    look_{t.name}({new t}, {mark})
 
 step 6 a=open
     renew_{a.name}({a}, {mark})
@@ -943,6 +1045,79 @@ step 4 l=name
     let {l}b = {l}n << ({l}c + 32)
     stir()
     n += same_low({l}a as Int, {l}n << {l}c, 255) + {l}b - ({l}n << {l}c)
+
+unless callback owner
+step 5 l=name
+    var {l} = make_List({mark})
+    n += part_before({l}[{0|1|2}], {l}, {0|1}, {mark}, {index})
+
+unless callback owner
+step 5 l=name
+    var {l} = make_List({mark})
+    n += part_after({l}, {l}[{0|1|2}], {0|1}, {mark}, {index})
+
+unless callback owner
+step 3 l=name
+    var {l} = make_List({mark})
+    n += part_twice({l}[{0|1|2}], {l}, {l}[{0|1|2}], {0|1}, {mark}, {index})
+
+unless callback owner
+step 3 l=name f=name
+    var {l} = make_List({mark})
+    let {f} = part_after
+    n += {f}({l}, {l}[{0|1|2}], {0|1}, {mark}, {index})
+
+unless callback owner
+step 4 l=name
+    var {l} = make_Recs({mark})
+    n += text_after({l}, {l}[{0|1}].s, {0|1}, {mark}, {index})
+
+unless callback owner
+step 4 l=name
+    var {l} = make_Recs({mark})
+    n += record_after({l}, {l}[{0|1}], {0|1}, {mark}, {index})
+
+unless callback owner
+step 4 l=name
+    var {l} = grown({mark}, 2)
+    n += grown_before(vec.as_slice<$T>({l})[{0|1}], {l}, {mark}, {index})
+
+unless callback owner
+step 4 l=name
+    var {l} = grown({mark}, 2)
+    n += grown_after({l}, vec.as_slice<$T>({l})[{0|1}], {mark}, {index})
+
+unless callback owner
+step 4 l=name b=name
+    var {l} = make_Recs({mark})
+    let {b} = {l}.len > 9 ||
+        {l}[0].s ==
+        renew_first({l}, {mark})
+    if !{b}:
+        n += 1
+
+unless callback
+step 4 l=name
+    var {l} = make_List({mark})
+    core.collection_swap({l}, {0|1|2}, {0|1|2})
+    n += look_List({l}, {mark})
+
+step 2 l=name
+    var {l} = core.make_i32(3)
+    n += window_before({l}.window(0, 2), {l}, {mark})
+
+step 2 l=name
+    var {l} = core.make_i32(3)
+    n += window_after({l}, {l}.window(0, 2), {mark})
+
+step 2
+    n += never.s.len + never.n
+
+needs :String
+step 2 l=name
+    var {l} = make_Recs({mark})
+    {l}[1] = never
+    n += {l}[1].s.len + {l}[1].n
 
 last a=old
     n += look_{a.name}({a}, {a.mark})

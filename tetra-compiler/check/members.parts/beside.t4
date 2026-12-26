@@ -1,0 +1,183 @@
+// Arguments of one call that name parts of each other. The callee can change an inout argument,
+// so every other argument needs a value that this change does not end. A part gets shares of its
+// own. A view of a list cannot have them, and neither can a value with a destructor: the call is
+// refused then.
+module check.members
+
+// Whether the rest of the call, or an argument before this one, can change the binding.
+func changeable(id: Int, brackets: Bool) -> Bool
+uses io:
+    return mentioned(id, lex.at(), brackets) || loans.changing_now(id)
+
+// The same for the binding or the value that it is a view of.
+func endangered(id: Int, brackets: Bool) -> Bool
+uses io:
+    if changeable(id, brackets):
+        return true
+    if sym.depends(id):
+        for slot in 65537..<65537 + sym.depth():
+            if slot != id && sym.derived(id, slot) && changeable(slot, brackets):
+                return true
+    return false
+
+// A binding in danger that has lent the text or the list on the stack. Zero if there is none.
+func lending_owner(before: u64) -> Int
+uses io:
+    let last = views.loans_at(before)
+    var i = views.loans_of()
+    while counting() && i != 0 && i != last:
+        let owner = writeback.lender(views.loan_of(i))
+        if owner > 65536 && endangered(owner, false):
+            return owner
+        i = views.next_of(i)
+    return 0
+
+// A binding in danger whose storage the value on the stack can name through a window or a
+// borrowed result. Zero if there is none.
+func viewed_owner(before: u64) -> Int
+uses io:
+    for i in views.inputs_at(before)..<views.inputs_now():
+        let input = views.input(i)
+        for slot in 1..<sym.depth() + 1:
+            if sym.derived(input, 65536 + slot) && endangered(65536 + slot, false):
+                return 65536 + slot
+    return 0
+
+// Whether the present argument belongs to somebody else. Its share hides that later.
+var outside: Bool
+// Whether it is a new record. Its lists can belong to somebody else.
+var composed: Bool
+// Whether it is an element of a list or a part of one.
+var element: Bool
+// Whether it has a share of its own.
+var secured: Bool
+// The place of the last list that a call gave a share, and the bindings behind it. The share keeps
+// the storage, but the owner can still move the elements to a new one.
+var handed_at: Int
+var handed_from: Int
+var handed_end: Int
+
+func note_handed(before: u64) -> Int:
+    handed_from = views.inputs_at(before)
+    handed_end = views.inputs_now()
+    return handed_end
+
+// The operation that has made this value. A share of a list does not keep its elements.
+func maker_of(i: Int) -> Int:
+    if i > 0 && ir.op(i) == ir.COLLECTION &&
+       (ir.arg(i) == ir.KEEP_LIST || ir.arg(i) == ir.KEEP || ir.given(i)):
+        return maker_of(i - 1)
+    if i > 0 && ir.op(i) == ir.FIELD && ir.op(i - 1) == ir.CALL:
+        // The descriptor of a returned list.
+        return i - 1
+    if waiting(i):
+        var k = i - 1
+        while k > 0 && ir.op(k) != ir.ENTER:
+            if ir.op(k) == ir.SAVE && ir.arg(k) == ir.arg(i):
+                return maker_of(k - 1)
+            k -= 1
+    return i
+
+// Whether this operation leaves a value that belongs to somebody else.
+func names_storage(i: Int) -> Bool:
+    if i >= 0 && (ir.op(i) == ir.CALL || ir.op(i) == ir.DYNAMIC):
+        return ir.arg(i) <= 0 || sym.borrowed_result(ir.arg(i))
+    return i >= 0 && !waiting(i) && !made_here(i) && ir.op(i) != ir.RECORD &&
+        !(ir.op(i) == ir.FIELD && waiting(i - 1))
+
+// Whether an argument before this one can change the binding or the value behind it.
+func changing_owner(id: Int) -> Bool:
+    if loans.changing_now(id):
+        return true
+    if sym.depends(id):
+        for slot in 65537..<65537 + sym.depth():
+            if sym.derived(id, slot) && loans.changing_now(slot):
+                return true
+    return false
+
+// A record without owners goes to the callee by its address. Another argument must not change
+// it there.
+func copy_plain(first: Int, stop: Int, ty: Int) -> Bool
+uses io:
+    let op = ir.op(ir.pc() - 1)
+    if !sym.record(ty) || leaves(ty, 0) > 0 || gen.destroys(ty) || sym.island_fields(ty) != 0 ||
+       op != ir.FIELD && op != ir.LOCAL && op != ir.DEREF || !loans.path_to(first, stop) ||
+       !sym.local_name(first) || !endangered(sym.local_id(first), false):
+        return false
+    let words = sym.returned(ty)
+    if words > 0:
+        // The copy stays only if an argument changes the value.
+        let id = sym.local_id(first)
+        if cleanup.watch(id, ir.pc()) && !changing_owner(id):
+            ir.emit(ir.IMM, ir.HELD_LOCALLY, ir.HOLD_PART)
+        else:
+            ir.emit(ir.IMM, ir.HELD_FIRMLY, ir.HOLD_PART)
+        let skip = ir.emit(ir.FALSE, 0, 0)
+        ir.emit(ir.COPY, sym.reserve(words * 8), words)
+        ir.patch(skip, ir.pc())
+    return true
+
+// Whether this operation reads an element of a list, or a part of an element.
+func from_element(i: Int) -> Bool:
+    if i > 0 && ir.op(i) == ir.FIELD:
+        return from_element(i - 1)
+    return i >= 0 && (ir.op(i) == ir.DEREF || ir.op(i) == ir.INDEX)
+
+// Whether no list in a value of this type has owners in its elements.
+func plain_lists(ty: Int, depth: Int) -> Bool
+uses io:
+    if sym.slice(ty):
+        return leaves(sym.item(ty), 0) <= 0 && !gen.destroys(sym.item(ty))
+    if sym.record(ty) && depth < 32:
+        for i in 0..<sym.size(ty - 32):
+            if !plain_lists(sym.argtype(ty - 32, i), depth + 1):
+                return false
+    return true
+
+// Whether every list in a value of this type has plain numbers.
+func number_lists(ty: Int, depth: Int) -> Bool:
+    if sym.slice(ty):
+        return sym.flat_slice(ty) && sym.scalar(sym.item(ty))
+    if sym.record(ty) && depth < 32:
+        for i in 0..<sym.size(ty - 32):
+            if !number_lists(sym.argtype(ty - 32, i), depth + 1):
+                return false
+    return true
+
+// Whether the value has only such lists and a share of each. A name always has one, and so has
+// a new record. Growth copies the numbers, so the old storage stays complete.
+func kept_numbers(ty: Int, start: Int) -> Bool:
+    return (secured || composed || handed_at >= start || ir.op(ir.pc() - 1) == ir.LOCAL) &&
+        number_lists(ty, 0)
+
+// This argument names a list, or a value with a destructor, of another place until the call.
+// The instructions of the argument begin at the start.
+pub func lend_view(first: Int, stop: Int, ty: Int, before: u64, mark: Int, start: Int) -> Int
+uses io:
+    let holder = sym.slice(ty) || sym.record(ty) && sym.carries_view(ty, 0)
+    let part = gen.destroys(ty) && outside
+    if !part && !(holder && (outside || composed)):
+        return 0
+    let plain = !part && plain_lists(ty, 0)
+    if !part && (plain && element && secured || kept_numbers(ty, start)):
+        return 0
+    // A part of a record keeps its lists. A later change by another call is complete before this
+    // call starts.
+    let kept = !part && sym.record(ty) && secured
+    var from = views.inputs_at(before)
+    var end = views.inputs_now()
+    if handed_at >= start:
+        from = handed_from
+        end = handed_end
+    for i in from..<end:
+        if !plain && !part && !sym.carries_view(sym.typ(views.input(i)), 0):
+            // Such elements cannot come from a text.
+            continue
+        loans.view(views.input(i), first, stop, plain, !part, kept, mark)
+    if views.of_global():
+        for t in first..<stop:
+            let id = sym.known(t)
+            if lex.kind(t) == 1 && !lex.is(t - 1, lex.DOT) && id > 0 && id <= 65536 &&
+               sym.kind(id) == 2:
+                loans.view(id, t, stop, plain, !part, kept, mark)
+    return ty

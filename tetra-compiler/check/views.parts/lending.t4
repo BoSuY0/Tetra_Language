@@ -27,6 +27,7 @@ var carried: Int
 var handed: Int
 var handed_name: Int
 var receiver: Int
+var receiver_from: u64
 var captures: Int
 var signature_count: Int
 var carrier_count: Int
@@ -1060,6 +1061,7 @@ func stored(callee: Int, ty: Int, mode: Int) -> Bool:
 // The loans above this mark belong to the receiver of the next call.
 pub func receive(before: u64) -> Int:
     receiver = list(before) + 1
+    receiver_from = before
     return receiver
 
 // A closure can hand out what it captured. Its loans follow the arguments.
@@ -1073,6 +1075,12 @@ uses io:
         push(column.read(lists, i), sym.size(id))
         i = after(i)
     return receive(before)
+
+// Where the receiver of the present call starts.
+pub func receiver_mark() -> u64:
+    if receiver == 0:
+        return mark()
+    return receiver_from
 
 pub func received() -> Int:
     let first = receiver

@@ -85,10 +85,25 @@ uses io, link:
     if abandoned == 0:
         return interrupted()
     t.require(process.wait(abandoned, true) == 0, "interrupted writer failed")
+    // The rest of a writer that is gone does not keep the next one from its work.
+    let pending = files.edit_lock(wire.text_view("program\x00"))
+    let rest = wire.View(data: pending.data, len: pending.len - 1)
+    let left = files.input(rest)
+    t.require(left >= 0, "the interrupted writer left nothing")
+    let slot = files.claim(-100, rest, 384)
+    let writer = files.claimed()
+    t.require(slot >= 0 && !files.same(slot, left), "a new writer took an old file")
+    files.close(left)
+    // A living writer does.
     let log = build(true, 1)
-    t.require(t.occurrences(log, "concurrent builds") == 1, "overwrote pending writer")
+    t.require(t.occurrences(log, "cannot create output program: a concurrent build") == 1,
+        "overwrote pending writer")
+    t.require(files.claim(-100, rest, 384) == -11, "two writers at once")
     unchanged(fd, hash)
-    remove(files.edit_lock(wire.text_view("program\x00")))
+    files.close(slot)
+    files.close(writer)
+    build(false, 0)
+    t.require(files.input(rest) == -2, "a pending file stays")
     // O_PATH supports renameat2, but not fsync. A failed directory sync
     // must be observable even though the complete new file is visible.
     t.put("pending", "complete")

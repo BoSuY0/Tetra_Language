@@ -37,11 +37,11 @@ pub func watch(id: Int, at: Int) -> Bool:
     uses_count += 1
     return true
 
-// The value of this binding changes or goes away.
+// The value of this binding changes or goes away, and with it every view of the value.
 pub func disturb(id: Int) -> Int:
     for i in 0..<uses_count:
         let at = used_at[i]
-        if used_owner[i] == id && at < ir.pc() && ir.op(at) == ir.IMM &&
+        if sym.derived(used_owner[i], id) && at < ir.pc() && ir.op(at) == ir.IMM &&
            ir.aux(at) == ir.HOLD_PART:
             ir.patch(used_at[i], ir.HELD_FIRMLY)
     return id

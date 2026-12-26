@@ -91,8 +91,11 @@ func ranged(detail: Int) -> Bool:
     return operation >= 1 && operation <= 6 || ir.slot_records(detail) &&
         (operation == ir.OWNED_SWAP / 16 || operation == ir.OWNED_TRANSFER / 16)
 
-// The last use made a window for another owner, which needs the elements but not the old name.
+// The last use made a window for another owner or named an element. Both need the elements, but
+// not the old name.
 var kept: Int
+// Whether the search continues behind stores of the values above the operand.
+var passing: Bool
 
 // Negative results are potential loans, not proof of locality. The
 // ownership pass must check the specific callee and parameter.
@@ -124,6 +127,11 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
                 if above == taken - 1 || taken == 5 && above == 2:
                     return k
                 return 0
+        else if op == ir.COLLECTION && above == 1 &&
+           (ir.arg(k) == ir.CELL || ir.arg(k) == ir.LIVE_CELL):
+            // The address of an element.
+            kept = k
+            return 0
         else if op == ir.COLLECTION && taken > 0 && above >= taken:
             // A release beside the value.
             k += 1
@@ -183,9 +191,11 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
                 if window < end && ir.op(window) == ir.WINDOW && ir.local_view(window):
                     return -window
                 return 0
-        else:
-            if op == ir.SAVE && ir.aux(k) == 0 && above > 0:
-                crossing = k
+        else if op == ir.SAVE && ir.aux(k) == 0 && above > 0:
+            crossing = k
+            if !passing:
+                return 0
+        else if op != ir.SETFIELD || !passing || above < taken:
             return 0
         k += 1
     return 0
@@ -352,12 +362,16 @@ func lends_window(site: Int, call: Int) -> Bool:
 func immediate(site: Int, end: Int) -> Bool:
     if site + 1 >= end || stack.targeted(site + 1):
         return false
+    passing = descriptive(site)
     let at = terminal(site, end, stack.height(site + 1))
+    passing = false
     if at < 0:
         // A window of a window only reads its descriptor.
         return temporary_loan(site, -at) ||
             descriptive(site) && (ir.op(-at) == ir.WINDOW || lends_window(site, -at))
-    return at > 0 && ir.op(at) != ir.RECORD && (!shared(at) || descriptive(site))
+    if at == 0:
+        return kept != 0 && descriptive(site)
+    return ir.op(at) != ir.RECORD && (!shared(at) || descriptive(site))
 
 pub func cleanup(i: Int, end: Int) -> Bool:
     return i + 2 < end && ir.op(i) == ir.REF && ir.op(i + 1) == ir.COLLECTION &&
@@ -593,6 +607,17 @@ func replaced(site: Int, end: Int) -> Bool:
         at += 5
     return false
 
+// Whether the name of this descriptor takes a share at once. The share has another descriptor.
+func shared_name(site: Int, end: Int) -> Bool:
+    if site + 4 >= end:
+        return false
+    for i in site + 1..<site + 5:
+        if stack.targeted(i):
+            return false
+    let slot = ir.arg(site + 1)
+    return ir.op(site + 2) == ir.LOCAL && ir.arg(site + 2) == slot && ir.keeping(site + 3) &&
+        ir.op(site + 4) == ir.SAVE && ir.arg(site + 4) == slot
+
 func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
     if depth > 32:
         return false
@@ -602,6 +627,8 @@ func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
     let offset = ir.arg(site + 1)
     if offset >= 0:
         return false
+    if descriptive(site) && shared_name(site, end):
+        return true
     if depth == 0:
         single = descriptive(site) && !repeats(site, end)
     let steady = descriptive(site) || single

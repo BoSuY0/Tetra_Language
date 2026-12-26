@@ -888,3 +888,194 @@ $ tetra run main.t4
 +     check("a consumed record beside a handle", consumed)
 +     return 0
 . run
+= a part of an unnamed value in every place
+. common
++
++ enum Kind:
++     case none
++     case one(String)
++     case two([]u8, Int)
++
++ typealias Call = fn(Int) -> Int uses alloc, mem
++
++ struct Whole:
++     tag: Int
++     text: String
++     data: []u8
++     maybe: String?
++     kind: Kind
++     call: Call
++
++ func whole(i: Int) -> Whole
++ uses alloc, mem:
++     let held = word(i)
++     let call = fn(x: Int) -> Int uses alloc, mem:
++         return held.len + x
++     return Whole(tag: i, text: word(i), data: bytes(i), maybe: may_word(i),
++         kind: Kind.two(bytes(i), i), call: call)
++
++ func may_whole(i: Int) -> Named?
++ uses alloc, mem:
++     if i & 1 == 0:
++         return none
++     return named(i)
++
++ func wholes(i: Int) -> []Named
++ uses alloc, mem:
++     var l = core.collection_new<Named>(2)
++     l[0] = named(i)
++     l[1] = named(i)
++     return l
++
++ func choose(x: String, y: String, c: Int) -> String:
++     if c & 1 == 0:
++         return x
++     return y
++
++ func replace(x: inout String, v: String, c: Int) -> Int:
++     if c & 1 == 0:
++         x = v
++     return 0
++
++ func change(x: inout []u8, v: []u8, c: Int) -> Int:
++     if c & 1 == 0:
++         x = v
++     return 0
++
++ func size(x: borrow String) -> Int:
++     return x.len
++
++ func risky(x: String, c: Int) -> Int throws String
++ uses alloc, mem:
++     if c & 1 == 0:
++         throw word(c)
++     return x.len
++
++ struct Mixed:
++     data: []u8
++     maybe: []u8?
++     name: String
++
++ func mixed(i: Int) -> Mixed
++ uses alloc, mem:
++     return Mixed(data: bytes(i), maybe: may_bytes(i), name: made(i))
++
++ func line(i: Int) -> String:
++     if i & 2 == 0:
++         return "one text of forty characters, and no mor"
++     return "two texts of forty characters, or one mo"
++
++ func made(i: Int) -> String
++ uses alloc, mem:
++     return line(i) + ""
++
++ func either(x: String, y: String, c: Int) -> String:
++     if c & 1 == 0:
++         return x
++     return y
++
++ func assign(x: inout String, v: String, c: Int) -> Int:
++     if c & 1 == 0:
++         x = v
++     return 0
++
++ func partner_only(i: Int) -> Int
++ uses alloc, mem, io:
++     var x = made(i) + ""
++     assign(x, either(mixed(i).name, x, i), i)
++     return 0
++
++ func gives(x: String, c: Int) -> String throws String
++ uses alloc, mem:
++     if c & 1 == 0:
++         throw word(c)
++     return x
++
++ func two(i: Int) -> Int throws String
++ uses alloc, mem:
++     let a = [whole(i).text, try gives(whole(i).text, i)]
++     return a[0].len + a[1].len
++
++ func thrown_list(i: Int) -> Int
++ uses alloc, mem, io:
++     let n = catch two(i):
++     case _:
++         78
++     return n - 78
++
++ func twice(call: Call, i: Int) -> Int
++ uses alloc, mem:
++     return call(i) + call(i)
++
++ func dynamic(i: Int) -> Int
++ uses alloc, mem, io:
++     let f = twice
++     let g = size
++     return f(whole(i).call, 1) + g(whole(i).text) - 40 * 2 - 39
++
++ func inout_partner(i: Int) -> Int
++ uses alloc, mem, io:
++     var x = word(i)
++     var d = bytes(i)
++     replace(x, choose(whole(i).text, x, i), i >> 1)
++     replace(x, choose(x, whole(i).text, i), i >> 1)
++     change(d, whole(i).data, i)
++     stir()
++     return x.len - 39 + d[0] as Int - (i & 63)
++
++ func returned(i: Int) -> String
++ uses alloc, mem:
++     return choose(whole(i).text, whole(i).text, i)
++
++ func argument(i: Int) -> Int
++ uses alloc, mem, io:
++     let f = choose
++     let call = whole(i).call
++     return size(whole(i).text) + f(whole(i).text, word(i), i).len + returned(i).len +
++         whole(i).call(1) + call(2) - 39 * 5 - 3
++
++ func stored(i: Int) -> Int
++ uses alloc, mem, io:
++     let h = Holder(data: whole(i).data, tag: 1)
++     var n = 0
++     if let s = whole(i).maybe:
++         n = s.len - 39
++     match whole(i).kind:
++     case Kind.two(b, k):
++         n += b[0] as Int - (k & 63)
++     case _:
++         n += 1
++     return n + h.data[0] as Int - (i & 63)
++
++ func chained(i: Int) -> Int
++ uses alloc, mem, io:
++     let a = may_whole(i)?.name ?? word(i)
++     let b = (may_whole(i) ?? named(i)).name
++     return a.len + b.len + size(may_whole(i)?.name ?? word(i)) - 39 * 3
++
++ func element(i: Int) -> Int
++ uses alloc, mem, io:
++     let a = wholes(i)[1].name
++     return a.len + size(choose(wholes(i)[0].name, a, i)) - 39 * 2
++
++ func thrown_over(i: Int) -> Int
++ uses alloc, mem, io:
++     let n = catch risky(choose(whole(i).text, whole(i).text, i), i):
++     case _:
++         39
++     return n - 39
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("a part or the inout argument", partner_only)
++     check("a part beside an inout argument", inout_partner)
++     check("a part in a list that an error ends", thrown_list)
++     check("a part for a function value", dynamic)
++     check("a part as an argument", argument)
++     check("a stored part", stored)
++     check("a part behind ?. and ??", chained)
++     check("a part of an element", element)
++     check("a part that an error passes", thrown_over)
++     return 0
+. run

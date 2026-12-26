@@ -13,6 +13,7 @@ import base.resident as resident
 import base.stream as stream
 
 const ATTRIBUTE: String = "user.tetra.generated.sha256\x00"
+const PUBLISH: String = "cannot publish generated file "
 var stamp: [64]u8
 var wanted: [64]u8
 var target: [4096]u8
@@ -22,6 +23,44 @@ var parent: Int
 var prior: Int
 var prior_mode: Int
 var pending: Int
+// The descriptor whose lock makes the pending file ours.
+var claim: Int
+// The error of the last write, or zero.
+var lost: i64
+// The path of the output, and what failed with it.
+var place: [4096]u8
+var said: [8448]u8
+
+func say(at: Int, v: wire.View) -> Int:
+    for i in 0..<v.len:
+        said[at + i] = wire.view_byte(v, i) as u8
+    return at + v.len
+
+func say_text(at: Int, text: borrow String) -> Int:
+    return say(at, wire.text_view(text))
+
+// Every report about an output names its path, the step and the error of the system.
+func failed(text: borrow String, step: borrow String, code: i64) -> Int
+uses io:
+    var size = 0
+    while place[size] != 0u8:
+        size += 1
+    unsafe:
+        var at = say(0, wire.View(data: place.ptr as *const u8, len: size))
+        at = say_text(at, ": ")
+        at = say_text(at, step)
+        if code < 0i64:
+            at = say_text(at, " (system error ")
+            var unit = 1000
+            let n = -code as Int
+            while unit > n && unit > 1:
+                unit = unit / 10
+            while unit > 0:
+                said[at] = (48 + n / unit % 10) as u8
+                at += 1
+                unit = unit / 10
+            at = say_text(at, ")")
+        return errors.failure(text, wire.View(data: said.ptr as *const u8, len: at))
 
 func marked(fd: Int) -> Bool
 uses io:
@@ -151,7 +190,7 @@ uses io:
     if resident.cancelled():
         return errors.fail("build cancelled before publication")
     let name = files.basename(path)
-    if pending != 0 || name.len <= 0 || name.len >= 4096 || !wire.no_nul(path):
+    if pending != 0 || name.len <= 0 || path.len >= 4096 || !wire.no_nul(path):
         return errors.fail("invalid compiler output path")
     var i = 0
     while i < name.len:
@@ -159,9 +198,12 @@ uses io:
         i += 1
     target[i] = 0u8
     length = i
+    for k in 0..<path.len:
+        place[k] = wire.view_byte(path, k) as u8
+    place[path.len] = 0u8
     parent = files.parent_dir(path)
     if parent < 0:
-        return errors.fail("cannot open output directory")
+        return failed("cannot open output directory of ", "open", parent as i64)
     prior = existing(parent, leaf(), companion)
     var mode = permissions
     if prior >= 0:
@@ -174,22 +216,30 @@ uses io:
             // Even a matching file may be from an interrupted publication.
             // Complete both barriers before reporting the build as successful.
             let start = digest.now()
-            let synced = linux.fsync(prior as i64) == 0i64
+            let synced = linux.fsync(prior as i64)
             digest.elapsed(19, start)
             let dir_start = digest.now()
-            let durable = synced && linux.fsync(parent as i64) == 0i64
+            let named = linux.fsync(parent as i64)
             digest.elapsed(22, dir_start)
             digest.elapsed(17, start)
             let current = files.current(parent, leaf().data)
             let closed = files.close(prior) == 0
-            if files.close(parent) != 0 || !closed || !current || !durable:
-                return errors.fail("cannot publish generated file; check for concurrent edits")
+            if synced != 0i64:
+                return failed(PUBLISH, "sync the file", synced)
+            if named != 0i64:
+                return failed(PUBLISH, "sync the directory", named)
+            if files.close(parent) != 0 || !closed || !current:
+                return failed(PUBLISH, "someone else changed it", 0i64)
             return -1
     let tmp = staging()
     let slot = wire.View(data: tmp.data, len: tmp.len - 1)
-    pending = files.open_mode(parent, slot, 194, mode)
+    pending = files.claim(parent, slot, mode)
+    if pending == -11:
+        return failed("cannot create output ", "a concurrent build is writing it", 0i64)
     if pending < 0:
-        return errors.fail("cannot create output; check for concurrent builds")
+        let code = pending as i64
+        return failed("cannot create output ", "create its pending .tetra-edit file", code)
+    claim = files.claimed()
     return pending
 
 func matches(expected: wire.View) -> Bool:
@@ -198,36 +248,56 @@ func matches(expected: wire.View) -> Bool:
             return false
     return true
 
-func mark(fd: Int, hash: wire.View) -> Bool
+func mark(fd: Int, hash: wire.View) -> i64
 uses io:
     unsafe:
         let key = ATTRIBUTE.ptr as *const u8
         let value = hash.data as u64
         let rc = linux.syscall5(190u64, fd as u64, key as u64, value, 64u64, 0u64)
-        return rc == 0i64 || prior < 0
+        if prior < 0:
+            return 0i64
+        return rc
 
 func commit(fd: Int, hash: wire.View) -> Int
 uses io:
     if host.check_program():
         pending = 0
         return files.close(fd)
-    var ok = hash.len == 64 && mark(fd, hash)
-    if ok:
+    // The first step that failed, and its error.
+    var step = ""
+    var code = 0i64
+    if hash.len != 64:
+        step = "write"
+        code = lost
+    else:
+        code = mark(fd, hash)
+        if code != 0i64:
+            step = "stamp the file"
+    if step.len == 0:
         let start = digest.now()
-        ok = linux.fsync(fd as i64) == 0i64
+        code = linux.fsync(fd as i64)
         digest.elapsed(19, start)
         digest.elapsed(17, start)
-    if linux.close(fd as i64) != 0i64:
-        ok = false
+        if code != 0i64:
+            step = "sync the file"
+    let closed = linux.close(fd as i64)
+    if closed != 0i64 && step.len == 0:
+        step = "close the file"
+        code = closed
     pending = 0
     let name = leaf()
     if prior >= 0:
-        ok = ok && marked(prior) && files.current(parent, name.data)
+        if step.len == 0 && !(marked(prior) && files.current(parent, name.data)):
+            step = "someone else changed the former file"
         linux.close(prior as i64)
-    let status = files.finish(parent, staging(), name.data, prior >= 0, ok)
+    let status = files.finish(parent, staging(), name.data, prior >= 0, step.len == 0)
+    files.close(claim)
     linux.close(parent as i64)
-    if status != 0:
-        return errors.fail("cannot publish generated file; check for concurrent edits")
+    if step.len == 0 && status != 0:
+        step = "rename the finished file or sync its directory"
+        code = status as i64
+    if step.len > 0:
+        return failed(PUBLISH, step, code)
     return 0
 
 pub func append(fd: Int, data: wire.View) -> Int
@@ -235,9 +305,9 @@ uses io:
     if fd != pending:
         return errors.fail("unmatched compiler output")
     let start = digest.now()
-    let sent = stream.send(fd, data)
+    lost = stream.sent(fd, data)
     digest.elapsed(20, start)
-    if !sent:
+    if lost != 0i64:
         return commit(fd, wire.text_view(""))
     digest.count(13, data.len)
     return 0

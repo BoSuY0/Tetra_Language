@@ -15,6 +15,10 @@ var entries: [4096]Int
 var starts: [4096]Int
 var ends: [4096]Int
 var modes: [4096]Int
+// The type of the place that each inout argument takes.
+var kinds: [4096]Int
+// Whether a view has a share of its storage. Only its own call can harm it then.
+var shared: [4096]Bool
 var depth: Int
 pub const BORROWED: Int = 1
 
@@ -188,6 +192,7 @@ uses io:
 // finish before the mutable argument is activated. Disjoint fields are separate places.
 pub func take(id: Int, t: Int, mode: Int, first: Int) -> Int
 uses io:
+    changed_type = sym.typ(id)
     return region(id, t, mode, first, 0, 2147483647)
 
 // Record slots form half-open intervals, including all descendants of a field.
@@ -197,6 +202,7 @@ uses io:
     var words = sym.returned(ty)
     if words < 1:
         words = 1
+    changed_type = ty
     return region(id, t, mode, first, offset, offset + words)
 
 pub func path(t: Int) -> Bool:
@@ -252,7 +258,15 @@ uses io:
         cleanup.disturb(id)
     var i: Int = 0
     while i < depth:
-        if entries[i] == id && starts[i] < end && begin < ends[i]:
+        let same = entries[i] == id && starts[i] < end && begin < ends[i]
+        if modes[i] >= VIEW:
+            if mode == 2 && (i >= first || !shared[i]) &&
+               (modes[i] != PLAIN_VIEW || !sym.slice(changed_type)) &&
+               (same || behind(entries[i], id, end)):
+                return beside(id, t, modes[i])
+            i += 1
+            continue
+        if same:
             if mode != 1 || modes[i] != 1 && i >= first:
                 if modes[i] == 2 && i >= first:
                     if mode == 2:
@@ -281,8 +295,102 @@ uses io:
     modes[depth] = mode
     starts[depth] = begin
     ends[depth] = end
+    kinds[depth] = changed_type
     depth += 1
     return id
+
+// An argument is a view of a list in the local value, or an element with a destructor. Nothing
+// may change its place until the call ends. A list without owners in it has no parts to lose,
+// so its elements can change, but not a value around the list.
+const VIEW: Int = 4
+const ELEMENT_VIEW: Int = 5
+const PLAIN_VIEW: Int = 6
+// The type of the place that an inout argument takes.
+var changed_type: Int
+
+// Whether the view has a name of its own, and the whole value behind it changes.
+func behind(view0: Int, id: Int, end: Int) -> Bool:
+    return end == 2147483647 && view0 != id && sym.derived(view0, id)
+
+func beside(id: Int, t: Int, mode: Int) -> Int
+uses io:
+    if mode == ELEMENT_VIEW:
+        return lex.named_owner(t, sym.token(id), sym.token(id),
+            "overlapping mutable borrow: another argument is a part with a destructor of '", "'")
+    return lex.named_owner(t, sym.token(id), sym.token(id),
+        "overlapping mutable borrow: another argument is a view into '", advice(mode))
+
+// Elements that own something cannot be copied together.
+func advice(mode: Int) -> String:
+    if mode == PLAIN_VIEW:
+        return "'; use .copy()"
+    return "'; pass its bounds instead"
+
+// The earlier arguments of the same call start at the mark.
+pub func view(id: Int, t: Int, stop: Int, plain: Bool, list: Bool, kept: Bool, mark0: Int) -> Int
+uses io:
+    var mode = VIEW
+    if plain:
+        mode = PLAIN_VIEW
+    else if !list:
+        mode = ELEMENT_VIEW
+    var begin = 0
+    var end = 2147483647
+    if lex.kind(t) == 1 && sym.local_name(t) && sym.local_id(t) == id:
+        // The list is a part of the value.
+        var p = t + 1
+        var ty = sym.typ(id)
+        while p + 1 < stop && lex.is(p, lex.DOT) && sym.record(ty) &&
+           sym.field_index(ty - 32, p + 1) >= 0:
+            let field = sym.field_index(ty - 32, p + 1)
+            begin += sym.offset(ty - 32, field)
+            ty = sym.argtype(ty - 32, field)
+            end = begin + 1
+            if sym.record(ty):
+                end = begin + sym.returned(ty)
+            p += 2
+    for i in mark0..<depth:
+        let same = entries[i] == id && starts[i] < end && begin < ends[i]
+        if modes[i] == 2 && (same || behind(id, entries[i], ends[i])) &&
+           (!plain || !sym.slice(kinds[i])):
+            return beside(id, t, mode)
+    if depth >= 4096:
+        return lex.lifetime(t, "too many simultaneous borrows")
+    entries[depth] = id
+    modes[depth] = mode
+    shared[depth] = kept
+    starts[depth] = begin
+    ends[depth] = end
+    depth += 1
+    return id
+
+// A view that has a name of its own ends when a later argument changes the value behind it.
+pub func check_views(first: Int, t: Int) -> Int
+uses io:
+    for i in first..<depth:
+        if modes[i] >= VIEW && entries[i] > 65536 && sym.depends(entries[i]) &&
+           places.gone(entries[i] - 65536):
+            return lex.named_owner(t, sym.token(entries[i]), sym.token(entries[i]),
+                "overlapping mutable borrow: another argument changes the value behind '",
+                advice(modes[i]))
+    return t
+
+// The first entry of the calls that can change the argument that is complete now. The calls
+// around its own call start later, so only a result that names the argument is in danger there.
+var call_first: Int
+
+pub func within(first: Int, result: Int) -> Int:
+    call_first = 0
+    if result != 3 && sym.scalar(result):
+        call_first = first
+    return first
+
+// Whether an earlier argument of such a call has the local value or a part of it as inout.
+pub func changing_now(id: Int) -> Bool:
+    for i in call_first..<depth:
+        if entries[i] == id && modes[i] == 2:
+            return true
+    return false
 
 // Whether a call that is not complete has this local value, or a part of it, as an inout
 // argument. The callee can end the present value, so a later argument cannot move it away.

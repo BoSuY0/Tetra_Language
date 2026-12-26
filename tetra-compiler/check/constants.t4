@@ -8,11 +8,13 @@ import check.mutations as mutations
 import check.code as ir
 import check.dynamic as witness
 import check.members as members
+import base.corpus as corpus
 import base.host as host
 import base.errors as errors
 import base.targets as targets
 import check.roots as roots
 import check.symbols as sym
+import check.variants as variants
 import check.widths as widths
 
 var current_type: Int
@@ -73,11 +75,15 @@ uses io:
         on_exit = 0
     if on_exit != 0 && targets.has(targets.MODULE):
         return errors.fail("actor and time runtime not supported on wasm32")
-    if count == 0 && on_exit == 0 && roots.size() == 0 || main_id == 0 && !library:
+    let unset_globals = prepare_unset()
+    if count == 0 && on_exit == 0 && roots.size() == 0 && unset_globals == 0 ||
+       main_id == 0 && !library:
         return 0
     var origin = main_id
     if origin == 0:
         origin = initialized[0]
+        if count == 0:
+            origin = blank[0]
     let id = sym.fresh(1, sym.token(origin), 3, false)
     sym.signature(id, 1, sym.effect(main_id), 0)
     let standalone = targets.has(targets.MODULE) || library
@@ -100,6 +106,7 @@ uses io:
             ir.emit(ir.IMM, values[i], sym.typ(variable))
         ir.emit(ir.STORE, sym.value(variable), 0)
         i += 1
+    store_unset()
     if standalone:
         if on_exit != 0:
             return lex.error(sym.token(on_exit), "this format cannot install an exit hook")

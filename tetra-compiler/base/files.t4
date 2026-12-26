@@ -393,6 +393,91 @@ pub func write(fd: Int, data: wire.View) -> Bool
 uses io:
     return stream.send(fd, data) && linux.fsync(fd as i64) == 0i64
 
+// Whoever holds this descriptor owns the pending file of the last claim.
+var keeper: Int
+
+pub func claimed() -> Int:
+    return keeper
+
+// A claim must not touch the facts that current compares later.
+var claims: [72]Int
+
+func look(fd: Int, base: Int) -> Bool
+uses io:
+    unsafe:
+        let dst = __method.offset(claims.ptr as *mut i32, base as isize)
+        return linux.syscall2(5u64, fd as u64, dst as u64) == 0i64
+
+func twins(a: Int, b: Int) -> Bool
+uses io:
+    return look(a, 0) && look(b, 36) && claims[0] == claims[36] && claims[1] == claims[37] &&
+        claims[2] == claims[38] && claims[3] == claims[39]
+
+func named(parent: Int, name: wire.View, fd: Int) -> Bool
+uses io:
+    let found = own(parent, name, 2097152)
+    if found < 0:
+        return false
+    let ok = twins(found, fd)
+    close(found)
+    return ok
+
+// A regular file of this user with one name.
+func own_rest(fd: Int) -> Bool
+uses io:
+    return look(fd, 0) && claims[6] >> 12 & 15 == 8 && claims[4] == 1 && claims[5] == 0 &&
+        claims[7] == linux.syscall0(107u64) as Int
+
+// ENOSYS, EOPNOTSUPP and ENOLCK: a file system without locks. The name alone is the claim there.
+func lockless(state: Int) -> Bool:
+    return state == -38 || state == -95 || state == -37
+
+func unlink(parent: Int, name: wire.View) -> Int
+uses io:
+    if !copy_name(name):
+        return -22
+    unsafe:
+        let leaf = filename.ptr as *const u8
+        return linux.syscall3(263u64, parent as u64, leaf as u64, 0u64) as Int
+
+// Create the pending file of one writer. The kernel lock on the file is the claim, not its name:
+// it ends with the writer, also with a killed one. So a name without a lock is the rest of a
+// writer that is gone, and the next writer removes it. The owner keeps the lock until the file
+// has its final name. -11 says that another writer is at work.
+pub func claim(parent: Int, name: wire.View, mode: Int) -> Int
+uses io:
+    // Each new attempt follows the end of another writer.
+    while true:
+        let fd = open_mode(parent, name, 194, mode)
+        if fd < 0 && fd != -17:
+            return fd
+        // The lock needs a descriptor of its own. A program with an open writer cannot start,
+        // and the file is still locked when it gets its final name.
+        let lock = own(parent, name, 2048)
+        var state = lock
+        if lock >= 0:
+            state = linux.syscall2(73u64, lock as u64, 6u64) as Int
+            if state == 0 && !named(parent, name, lock):
+                state = -2
+        if fd >= 0:
+            if state == 0 && twins(fd, lock) || lock >= 0 && lockless(state):
+                keeper = lock
+                return fd
+            close(fd)
+            if lock < 0 && lock != -2:
+                unlink(parent, name)
+        else if state == 0:
+            state = -17
+            if own_rest(lock) && unlink(parent, name) == 0:
+                state = -2
+        else if lockless(state):
+            state = -17
+        if lock >= 0:
+            close(lock)
+        if state != 0 && state != -2:
+            return state
+    return -1
+
 // Only publish complete, durable files. renameat2 with NOREPLACE also prevents two
 // imports from overwriting a concurrently published content-addressed object.
 func install(
@@ -406,16 +491,19 @@ func install(
 uses io:
     if !wire.c_string(tmp):
         return -1
-    let fd = own(parent, wire.View(data: tmp.data, len: tmp.len - 1), 193)
+    let fd = claim(parent, wire.View(data: tmp.data, len: tmp.len - 1), 384)
     if fd < 0:
         return fd
+    let lock = claimed()
     var ok = true
     if mode >= 0:
         ok = linux.syscall2(91u64, fd as u64, mode as u64) == 0i64
     ok = ok && write(fd, data)
     let rc = linux.close(fd as i64)
     let checked = !replace || mode < 0 || current(parent, name)
-    return finish(parent, tmp, name, replace, ok && rc == 0i64 && checked)
+    let status = finish(parent, tmp, name, replace, ok && rc == 0i64 && checked)
+    close(lock)
+    return status
 
 pub func finish(
     parent: Int,
@@ -426,6 +514,7 @@ pub func finish(
 ) -> Int
 uses io:
     var flags: u64 = 1u64
+    var out = -1i64
     if replace:
         flags = 0u64
     unsafe:
@@ -433,7 +522,7 @@ uses io:
         let slot = tmp.data
         if ready:
             let rename_start = timing.tick()
-            let out = linux.syscall5(316u64, dir, slot as u64, dir, name as u64, flags)
+            out = linux.syscall5(316u64, dir, slot as u64, dir, name as u64, flags)
             timing.took(21, rename_start)
             if out == 0i64:
                 let start = timing.tick()
@@ -442,7 +531,7 @@ uses io:
                 timing.took(17, start)
                 return status
         linux.syscall3(263u64, dir, slot as u64, 0u64)
-    return -1
+    return out as Int
 
 pub func publish(
     parent: Int,
@@ -482,9 +571,12 @@ uses io:
 func publish_units(parent: Int, tmp: wire.View, leaf: wire.View, data: wire.View,
     replace: Bool) -> Int
 uses io:
-    let fd = own(parent, wire.View(data: tmp.data, len: tmp.len - 1), 193)
+    let fd = claim(parent, wire.View(data: tmp.data, len: tmp.len - 1), 384)
     if fd < 0:
         return fd
+    let lock = claimed()
+    defer:
+        close(lock)
     let ok = stream.send(fd, data)
     let done = close(fd) == 0
     unsafe:
@@ -543,7 +635,7 @@ uses io:
             let p = temporary.ptr as *const u8
             let tmp = wire.View(data: p, len: prefix.len + 10)
             let rc = publish_units(parent, tmp, leaf, data, old >= 0)
-            if rc != -17:
+            if rc != -17 && rc != -11:
                 return rc == 0
     return false
 

@@ -441,7 +441,7 @@ $ tetra check -I @/. main.t4
 +     var b = core.collection_new<Box>(2)
 +     b[0] = Box(rows: rows3(), tag: 1)
 +     return f(b[0].rows, b)
-. gives 0 abcdefghijklm
+. refused another argument is a view into 'b'; pass its bounds instead
 . common
 +
 + func f(l: inout []Row, r: borrow Row) -> Int
@@ -888,7 +888,7 @@ $ tetra check -I @/. main.t4
 +     c[1] = 7
 +     l[0] = Data(cells: c, n: 2)
 +     return f(l.window(0, 1), l)
-. gives 73
+. refused another argument is a view into 'l'; pass its bounds instead
 . common
 +
 + func f(w: borrow []Spot, l: inout []Spot) -> Int

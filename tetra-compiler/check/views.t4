@@ -501,6 +501,20 @@ pub func argument() -> u64:
     sources = sources & ~FLAGS
     return before
 
+// Whether the value of the present expression can have storage of a global.
+pub func of_global() -> Bool:
+    return sources & GLOBAL != 0
+
+// The local values that the expression since this mark names, one after the other.
+pub func inputs_at(before: u64) -> Int:
+    return before as Int >> INPUT_SHIFT
+
+pub func inputs_now() -> Int:
+    return sources >> INPUT_SHIFT
+
+pub func input(i: Int) -> Int:
+    return inputs[i]
+
 pub func combine(before: u64) -> Int
 uses io:
     producer = environments.join(producer, (before >> 32) as Int & NODES)

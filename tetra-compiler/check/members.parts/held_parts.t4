@@ -64,14 +64,29 @@ uses io:
 // and only a later operand can change a local value, or move it away.
 pub func lend_parts(first: Int, stop: Int, ty: Int, before: u64) -> Bool
 uses io:
-    let id = counted_root(first, stop)
+    let made = maker_of(ir.pc() - 1)
+    outside = names_storage(made)
+    composed = made >= 0 && ir.op(made) == ir.RECORD
+    element = from_element(made)
+    secured = false
+    if copy_plain(first, stop, ty):
+        return true
+    var id = counted_root(first, stop)
     if id == 0 && bare(ty):
-        if handed_on(first, stop, before) && mentioned(part_lender, lex.at(), false):
+        if handed_on(first, stop, before) && endangered(part_lender, false):
             return hold_shares(part_lender, ty, false, true)
         let owner = bare_root(first, stop, before)
-        if owner != 0 && mentioned(owner, lex.at(), false):
+        // The name of a plain list has a share already.
+        if owner != 0 && changeable(owner, false):
             return hold_shares(owner, ty, false, !loans.path_to(first, stop))
-    if id == 0 || id > 65536 && !mentioned(id, lex.at(), false):
+        if loans.path_to(first, stop):
+            // The name of a text or a list that another binding has lent.
+            let lender = lending_owner(before)
+            return lender != 0 && hold_shares(lender, ty, false, false)
+    if (id == 0 || id > 65536 && !endangered(id, false)) &&
+       (!sym.slice(ty) || sym.flat_slice(ty) && element) && leaves(ty, 0) > 0 && outside:
+        id = viewed_owner(before)
+    if id == 0 || id > 65536 && !endangered(id, false):
         return false
     return hold_shares(id, ty, false, false)
 
@@ -81,7 +96,7 @@ uses io:
     var id = counted_root(first, stop)
     if id == 0 && bare(ty):
         id = bare_root(first, stop, views.mark())
-    if id == 0 || id > 65536 && !mentioned(id, lex.at(), true):
+    if id == 0 || id > 65536 && !endangered(id, true):
         return false
     return hold_shares(id, ty, false, false)
 
@@ -135,27 +150,58 @@ func matching(from: Int) -> Int:
 // Whether a later operand of this statement, or of these brackets, can change the binding.
 func mentioned(id: Int, from: Int, brackets: Bool) -> Bool
 uses io:
-    if id <= 65536:
-        return true
-    let name = lex.name(sym.token(id))
-    var margin = lex.col(from)
+    return id <= 65536 || named_later(id, from, brackets)
+
+// Whether an operator only reads the value that starts here. Brackets around it change nothing: a
+// bundle writes them around every operator.
+func operand(t: Int) -> Bool:
+    return lex.precedence(t - 1) > 0 || lex.is(t - 1, lex.NOT) || lex.is(t - 1, lex.TILDE)
+
+// The first token of the present statement. Zero outside of a block.
+var statement_first: Int
+
+pub func enter_statement(t: Int) -> Int:
+    let before = statement_first
+    statement_first = t
+    return before
+
+// The value of a plain condition ends before its block starts. The place is in this condition.
+func in_condition(from: Int) -> Bool:
+    if statement_first == 0:
+        return false
     var i = from
-    while i > 0 && lex.line(i - 1) == lex.line(from):
+    while i > statement_first:
+        if lex.is(i, lex.IF) && lex.is(i - 1, lex.ELSE) && lex.line(i - 2) != lex.line(i - 1):
+            return !lex.is(i + 1, lex.LET)
         i -= 1
-        margin = lex.col(i)
-    if lex.is(i, lex.ELSE):
-        i += 1
-    // The value of a plain condition ends before its block starts.
-    let condition = (lex.is(i, lex.WHILE) || lex.is(i, lex.IF)) && !lex.is(i + 1, lex.LET)
+    return (lex.is(i, lex.WHILE) || lex.is(i, lex.IF)) && !lex.is(i + 1, lex.LET)
+
+// The column that the lines after the first one of this statement do not reach.
+func statement_margin() -> Int:
+    var i = statement_first
+    if i == 0:
+        return sym.margin(sym.current())
+    while i > 1 && lex.line(i - 1) == lex.line(i):
+        i -= 1
+    return lex.col(i)
+
+// Whether the statement goes on in the line that starts with this token.
+func continues(i: Int, margin: Int) -> Bool:
+    return lex.col(i) > margin || lex.is(i, lex.CLOSE) || lex.is(i, lex.RIGHT) ||
+        lex.is(i, lex.CASE) && lex.col(i) == margin || lex.is(i - 1, lex.COMMA) ||
+        lex.is(i - 1, lex.OPEN) || lex.is(i - 1, lex.LEFT) || lex.precedence(i - 1) > 0
+
+func named_later(id: Int, from: Int, brackets: Bool) -> Bool
+uses io:
+    let name = lex.name(sym.token(id))
+    let margin = statement_margin()
+    let condition = in_condition(from)
     var stop = 0
     if brackets:
-        i = from - 1
-        stop = matching(i)
-    i = from
+        stop = matching(from - 1)
+    var i = from
     while lex.kind(i) != 0 && i != stop:
-        if lex.line(i) != lex.line(i - 1) && lex.col(i) <= margin && !lex.is(i, lex.CLOSE) &&
-           !lex.is(i, lex.RIGHT) && !lex.is(i - 1, lex.COMMA) && !lex.is(i - 1, lex.OPEN) &&
-           !lex.is(i - 1, lex.LEFT):
+        if lex.line(i) != lex.line(i - 1) && !continues(i, margin):
             return false
         if condition && lex.is(i, lex.COLON) && lex.line(i + 1) != lex.line(i):
             return false
@@ -163,6 +209,9 @@ uses io:
             var p = i + 1
             while lex.member(p):
                 p += 2
+            if (lex.is(p, lex.CLOSE) || lex.is(p, lex.COMMA)) && operand(i):
+                i = p
+                continue
             if lex.is(p, lex.LEFT):
                 p = matching(p) + 1
                 while lex.member(p):
@@ -192,10 +241,14 @@ uses io:
     var kept = raw
     var skip = 0
     if id <= 65536:
-        ir.emit(ir.IMM, ir.HELD_LOOSELY, ir.HOLD_PART)
+        if !scoped && (loans.changing_now(id) || named_later(id, lex.at(), false)):
+            ir.emit(ir.IMM, ir.HELD_FIRMLY, ir.HOLD_PART)
+        else:
+            ir.emit(ir.IMM, ir.HELD_LOOSELY, ir.HOLD_PART)
         skip = ir.emit(ir.FALSE, 0, 0)
     else if !scoped:
-        if cleanup.watch(id, ir.pc()):
+        let watched = cleanup.watch(id, ir.pc())
+        if watched && !loans.changing_now(id):
             ir.emit(ir.IMM, ir.HELD_LOCALLY, ir.HOLD_PART)
         else:
             ir.emit(ir.IMM, ir.HELD_FIRMLY, ir.HOLD_PART)
@@ -226,6 +279,7 @@ uses io:
         cleanup.capture(first)
     else:
         cleanup.loan(first)
+    secured = true
     return true
 
 // The function whose slices are raw views in its own frame. Nothing in it owns their
@@ -394,6 +448,9 @@ uses io:
     if !bare(ty) || !lent_part_of(before):
         return ty
     own_share_of(ty, before)
+    if ty != 3:
+        note_handed(before)
+        handed_at = ir.pc()
     views.detach(ty)
     return give()
 

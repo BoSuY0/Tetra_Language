@@ -766,6 +766,9 @@ book value_shapes
     parts 2
     arg shapes={program:testdata/selfhost/shapes/shapes.t4}
 
+book beside
+    groups self-check language
+
 book inout_places
     groups self-check language
     limit 300

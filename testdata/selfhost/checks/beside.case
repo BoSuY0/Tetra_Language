@@ -1,0 +1,321 @@
+# One argument of a call is a part of another one, or a view into it, and the callee changes the
+# other one. A part keeps its value for the whole call, in any order. A window cannot keep the
+# elements, and a value with a destructor has one owner: the call is refused.
+( common
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++
++ struct Row:
++     id: Int
++     name: String
++
++ struct Box:
++     rows: []Row
++     tag: Int
++
++ struct Handle:
++     n: Int
++
++ extension Handle:
++     func drop(self: inout Handle) -> void:
++         self.n = -1
++ impl Handle: Drop
++
++ struct Open:
++     name: String
++     handle: Handle
++
++ func text(k: Int) -> String
++ uses alloc, mem:
++     return "abcdefghijklmnopqrstuvwxyz".window(k, 13).copy()
++
++ func row(k: Int) -> Row
++ uses alloc, mem:
++     return Row(id: k, name: text(k))
++
++ func rows() -> []Row
++ uses alloc, mem:
++     var l = core.collection_new<Row>(3)
++     for k in 0..<3:
++         l[k] = row(k)
++     return l
++
++ func opened() -> []Open
++ uses alloc, mem:
++     var l = core.collection_new<Open>(2)
++     l[0] = Open(name: text(0), handle: Handle(n: 1))
++     l[1] = Open(name: text(1), handle: Handle(n: 2))
++     return l
++
++ func vector() -> vec.Vec<Row>
++ uses alloc, mem:
++     var v = vec.with_capacity<Row>(1)
++     vec.push<Row>(v, row(0))
++     return v
++
++ // Take the place of memory that is free too early.
++ func stir() -> Int
++ uses alloc, mem:
++     var a = core.make_u8(13)
++     var b = core.make_u8(13)
++     for i in 0..<13:
++         a[i] = 238u8
++         b[i] = 238u8
++     return a[3] as Int - b[4] as Int
+)
+( refused TEXT
+$ tetra build main.t4 -o main
+? 1
+! {TEXT}
+x main
+)
+( run TEXT
+$ tetra run main.t4
+" {TEXT}
+$ tetra run --checking-heap main.t4
+" {TEXT}
+)
+= an element, its text and its list, in both orders
+. common
++
++ func after(r: borrow Row, l: inout []Row) -> Int
++ uses alloc, mem, io:
++     l[0] = row(7)
++     stir()
++     print("\(r.name)\n")
++     return 0
++
++ func before(l: inout []Row, r: borrow Row, s: borrow String) -> Int
++ uses alloc, mem, io:
++     l = rows()
++     l[0] = row(8)
++     stir()
++     print("\(r.name)\(s)\n")
++     return 0
++
++ func through(b: inout Box, r: borrow Row) -> Int
++ uses alloc, mem, io:
++     return before(b.rows, r, b.rows[1].name)
++
++ extension Row:
++     func method(self: borrow Row, l: inout []Row) -> Int
++     uses alloc, mem, io:
++         return after(self, l)
++
++ async func later(l: inout []Row, r: borrow Row) -> Int
++ uses alloc, mem, io:
++     return before(l, r, r.name)
++
++ var kept: Box
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows()
++     after(l[0], l)
++     before(l, l[0], l[1].name)
++     let m = l[1].method(l)
++     let f = fn(l: inout []Row, r: borrow Row) -> Int uses alloc, mem, io:
++         return after(r, l)
++     f(l, l[2])
++     var b = Box(rows: rows(), tag: 1)
++     through(b, b.rows[2])
++     kept = Box(rows: rows(), tag: 2)
++     through(kept, kept.rows[1])
++     return 0
+. run abcdefghijklm\nhijklmnopqrstbcdefghijklmn\nbcdefghijklmn\ncdefghijklmno\ncdefghijklmnobcdefghijklmn\nbcdefghijklmnbcdefghijklmn\n
+= a list of numbers keeps its elements while the other argument grows
+. common
++
++ func grow(w: borrow []Int, v: inout vec.Vec<Int>) -> Int
++ uses alloc, mem:
++     for i in 0..<9:
++         vec.push<Int>(v, 5)
++     stir()
++     return w[0] * 10 + w.len
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = vec.with_capacity<Int>(2)
++     vec.push<Int>(v, 3)
++     let n = grow(vec.as_slice<Int>(v), v)
++     print("\(n)\n")
++     return 0
+. run 31\n
+= a window beside its list
+. common
++
++ func f(w: borrow []Row, l: inout []Row) -> Int
++ uses alloc, mem:
++     l[0] = row(7)
++     return w[0].name.len
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = rows()
++     return f(l.window(0, 2), l)
+. refused 'l': overlapping mutable borrow: another argument is a view into 'l'; pass its bounds instead
+= a named window beside its list
+. common
++
++ func f(w: borrow []Row, l: inout []Row) -> Int
++ uses alloc, mem:
++     l[0] = row(7)
++     return w[0].name.len
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = rows()
++     let w = l.window(0, 2)
++     return f(w, l)
+. refused 'l': overlapping mutable borrow: another argument is a view into 'l'; pass its bounds instead
+= the elements of a vector beside the vector
+. common
++
++ func f(w: borrow []Row, v: inout vec.Vec<Row>) -> Int
++ uses alloc, mem:
++     vec.push<Row>(v, row(7))
++     return w[0].name.len
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = vector()
++     return f(vec.as_slice<Row>(v), v)
+. refused 'v': overlapping mutable borrow: another argument is a view into 'v'; pass its bounds instead
+= the list of a record beside the record
+. common
++
++ func f(b: inout Box, w: borrow []Row) -> Int
++ uses alloc, mem:
++     b.rows[0] = row(7)
++     return w[0].name.len
++
++ func main() -> Int
++ uses alloc, mem:
++     var b = Box(rows: rows(), tag: 1)
++     return f(b, b.rows.window(0, 2))
+. refused 'b': overlapping mutable borrow: another argument is a view into 'b'; pass its bounds instead
+= the callee gets the value behind a window
+. common
++
++ func f(w: borrow []Row, b: consume Box) -> Int
++ uses alloc, mem:
++     return w[0].name.len
++
++ func main() -> Int
++ uses alloc, mem:
++     var b = Box(rows: rows(), tag: 1)
++     let w = b.rows.window(0, 2)
++     return f(w, b)
+. refused another argument changes the value behind 'w'; pass its bounds instead
+= a value with a destructor beside its list
+. common
++
++ func f(o: borrow Open, l: inout []Open) -> Int
++ uses alloc, mem:
++     l[0] = Open(name: text(3), handle: Handle(n: 5))
++     return o.name.len
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = opened()
++     return f(l[0], l)
+. refused another argument is a part with a destructor of 'l'
+= a global without a value has the empty value of its type
+. common
++
++ enum Shape:
++     case named(String)
++     case plain(Int)
++
++ struct All:
++     row: Row
++     box: Box
++     maybe: String?
++     shape: Shape
++     texts: [2]String
++     lists: [2][]Row
++
++ var word: String
++ var all: All
++
++ func main() -> Int
++ uses alloc, mem, io:
++     let copy = all.row
++     var l = core.collection_new<Row>(1)
++     l[0] = all.row
++     print("[\(word)\(all.row.name)\(copy.name)\(l[0].name)\(all.texts[1])] \(all.box.rows.len)\n")
++     all.box.rows = rows()
++     print("\(all.lists[1].len) \(all.box.rows.len)\n")
++     if all.row.name == "" && all.maybe == none:
++         print("empty\n")
++     match all.shape:
++     case Shape.named(s):
++         print("\(s.len)\n")
++     case Shape.plain(n):
++         print("plain\n")
++     all.row = row(1)
++     word = all.row.name
++     print("\(word)\n")
++     return 0
+. run [] 0\n0 3\nempty\n0\nbcdefghijklmn\n
+= a call of a function that a global never got stops with a clear fault
+: main.t4
++ struct Act:
++     run: fn(Int) -> Int
++     n: Int
++
++ var act: Act
++
++ func main() -> Int:
++     return act.run(4)
+$ tetra build main.t4 -o main
+$ main
+? 70
+= a global list without a value on targets without a heap
+: main.t4
++ struct State:
++     maybe: Int?
++     data: []u8
++
++ var state: State
++
++ func main() -> Int:
++     return state.data.len
+% TARGET linux-riscv64 linux-arm64 riscv32-freestanding thumbv7em-freestanding
+$ tetra build --target {TARGET} main.t4 -o main
+%
+= a statement goes on in the next line, which changes the list
+. common
++
++ func renew(l: inout []Row, k: Int) -> String
++ uses alloc, mem:
++     l[0] = row(k + 5)
++     stir()
++     return text(k)
++
++ func same(t: String) -> String:
++     return t
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var a = rows()
++     let element = a.len > 9 ||
++         a[0].name ==
++         renew(a, 0)
++     var b = rows()
++     let lent = b.len > 9 ||
++         same(b[0].name) ==
++         renew(b, 0)
++     var c = rows()
++     var under = false
++     if c.len > 9:
++         return 1
++     else if c.len > 8 ||
++         c[0].name ==
++         renew(c, 0):
++             under = true
++     print("\(element) \(lent) \(under)\n")
++     return 0
+. run true true true\n

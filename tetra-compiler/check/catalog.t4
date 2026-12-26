@@ -1438,6 +1438,8 @@ uses io:
             if lex.at() == init_start:
                 return lex.syntax(name, "expected a global initializer")
         roots.declare(id, ty, init_start, lex.at(), category == 1 || immutable)
+        if init_start == 0:
+            constants.unset(id)
         return sym.variable(id, ty, 0)
     if category == 1 && !sym.callable(ty):
         lex.need("=")
@@ -1469,6 +1471,8 @@ uses io:
         if n != 0 || ty < 1 || ty > 8 && ty != 19 && !widths.nominal(ty):
             return lex.syntax(name, "expected a scalar global initializer")
         constants.initialize(id, constants.read(unit, ty))
+    else if n == 0:
+        constants.unset(id)
     return sym.variable(id, ty, n)
 
 // A positive count is an explicit array bound. A slice has no bound;

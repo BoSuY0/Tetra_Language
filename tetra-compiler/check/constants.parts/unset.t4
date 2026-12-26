@@ -1,0 +1,125 @@
+// A global without a value has the empty value of its type: zero, an empty text, an empty list,
+// and the first case of an enum with an empty payload. Its storage starts as zeros, so only the
+// texts and lists need a store. No function is empty, so a call of one that was never set stops the
+// program.
+module check.constants
+
+var blank: [4096]Int
+var blanks: Int
+var blank_text: Int
+var blank_function: Int
+// The place of the first empty list.
+var blank_list: Int
+
+pub func unset(id: Int) -> Int
+uses io:
+    if blanks >= 4096:
+        return lex.error(sym.token(id), "too many globals without a value")
+    blank[blanks] = id
+    blanks += 1
+    return id
+
+// Whether the zeros of the storage are not yet an empty value.
+func incomplete(ty: Int, rooted: Bool, depth: Int) -> Bool:
+    if (ty == 3 || sym.slice(ty)) && !rooted || sym.callable(ty):
+        return true
+    if !sym.record(ty) || variants.optional(ty) || depth > 32:
+        return false
+    if variants.tagged(ty):
+        for n in 1..<variants.size(ty - 32, 0) + 1:
+            let field = variants.column(ty - 32, 0, n)
+            if incomplete(sym.argtype(ty - 32, field), false, depth + 1):
+                return true
+        return false
+    for i in 0..<sym.size(ty - 32):
+        if incomplete(sym.argtype(ty - 32, i), rooted, depth + 1):
+            return true
+    return false
+
+// Keep the globals that the program reads and whose storage needs a store.
+func select_unset() -> Int
+uses io:
+    var kept = 0
+    for i in 0..<blanks:
+        if incomplete(sym.typ(blank[i]), sym.ordinal(blank[i]) != 0, 0):
+            blank[kept] = blank[i]
+            kept += 1
+    blanks = kept
+    var used = 0
+    for pc in 0..<ir.pc():
+        if used < blanks && (ir.op(pc) == ir.GLOBAL || ir.op(pc) == ir.ARRAY):
+            for i in used..<blanks:
+                let id = blank[i]
+                let at = ir.arg(pc) - sym.value(id)
+                if at == 0 || at > 0 && at < sym.returned(sym.typ(id)) * 8:
+                    blank[i] = blank[used]
+                    blank[used] = id
+                    used += 1
+                    break
+    blanks = used
+    return used
+
+// The function in every place that waits for one.
+func missing_function() -> Int
+uses io:
+    let id = sym.fresh(1, sym.token(blank[0]), 3, false)
+    sym.signature(id, 1, 0, 0)
+    sym.bind(id, ir.emit(ir.ENTER, 0, id))
+    ir.emit(ir.IMM, 0, 0)
+    ir.emit(ir.PANIC, ir.EXHAUSTED, 0)
+    ir.emit(ir.RET, 0, 0)
+    return ir.defined(id)
+
+func prepare_unset() -> Int
+uses io:
+    if select_unset() == 0:
+        return 0
+    let back = lex.at()
+    blank_text = lex.scan(corpus.append("\"\""))
+    lex.seek(back)
+    blank_function = missing_function()
+    return blanks
+
+func store_unset() -> Int
+uses io:
+    blank_list = -1
+    for i in 0..<blanks:
+        store_empty(sym.value(blank[i]), sym.typ(blank[i]), sym.ordinal(blank[i]) != 0, 0)
+    return blanks
+
+func store_empty(at: Int, ty: Int, rooted: Bool, depth: Int) -> Int
+uses io:
+    if !incomplete(ty, rooted, depth):
+        return at
+    if sym.slice(ty) && members.supported():
+        if !sym.flat_slice(ty):
+            // A list with owners has one owner itself.
+            ir.emit(ir.IMM, 0, 1)
+            ir.emit(ir.NEW, sym.item(ty), 0)
+            return ir.emit(ir.STORE, at, 0)
+        if blank_list < 0:
+            blank_list = at
+            ir.emit(ir.IMM, 0, 1)
+            ir.emit(ir.NEW, sym.item(ty), 0)
+        else:
+            // One empty list is enough. Each place has a share of it.
+            ir.emit(ir.GLOBAL, blank_list, 0)
+            ir.emit(ir.COLLECTION, ir.KEEP, 1)
+        return ir.emit(ir.STORE, at, 0)
+    if ty == 3 || sym.slice(ty):
+        // Nothing ends the lists of a target without a heap.
+        ir.emit(ir.TEXT, blank_text, 0)
+        return ir.emit(ir.STORE, at, 0)
+    if sym.callable(ty):
+        ir.emit(ir.FUNCTION, witness.entry(blank_function), 0)
+        return ir.emit(ir.STORE, at, 0)
+    let whole = ty - 32
+    if variants.tagged(ty):
+        for n in 1..<variants.size(whole, 0) + 1:
+            let field = variants.column(whole, 0, n)
+            store_empty(at + sym.offset(whole, field) * 8, sym.argtype(whole, field), false,
+                depth + 1)
+        return at
+    for i in 0..<sym.size(whole):
+        store_empty(at + sym.offset(whole, i) * 8, sym.argtype(whole, i), rooted, depth + 1)
+    return at

@@ -188,3 +188,16 @@ are specified in:
 ```sh
 bash scripts/dev/verify run documentation
 ```
+- **No value yet.** A global without a value has the empty value of its type: zero, `false`, an
+  empty text, an empty list or the first case of an enum with an empty payload. A call of a
+  function that was never set stops the program.
+
+## Parts beside their owner
+
+One argument of a call can be a part of another one that the callee may change, as in
+`use(rows[0], rows)` with `rows` as `inout`. The part keeps its value for the whole call, in any
+order of the arguments, also for methods, closures and async functions.
+
+A window cannot keep the elements of its list, and a value with a destructor has one owner. The
+compiler refuses such a call. Pass the bounds of the window, or an index, instead. A list of plain
+numbers is allowed: growth copies the numbers.

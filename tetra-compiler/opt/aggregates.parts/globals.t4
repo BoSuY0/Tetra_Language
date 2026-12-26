@@ -320,6 +320,9 @@ uses io:
     return ir.op(i) == ir.ARRAY && ir.arg(i) == first &&
         (brief(head, i, ty) || plain_store(head, i, ty) || held(head, i, id, 0, 0))
 
+// Whether a use had shares to settle. A window behind one can have a place in the frame now.
+var holds_settled: Bool
+
 // Leave out the shares that a use of a global takes if nothing replaces the value meanwhile.
 func settle_holds(replaced: Bool) -> Int
 uses io:
@@ -349,10 +352,11 @@ uses io:
                 else:
                     stack.remove(k, ir.arg(k + 1))
         if needed:
-            stack.remove(i, i + 2)
+            stack.lift(i, i + 2)
         else:
             stack.remove(i, stop)
     if found:
+        holds_settled = true
         stack.renew_targets()
     return 0
 
