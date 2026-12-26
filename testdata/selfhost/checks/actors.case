@@ -8,10 +8,8 @@ $ tetra run -I @/. {FLAGS} @/{SOURCE}
 )
 = threads, workers and mailboxes
 . ran 0 testdata/selfhost/threads.t4 -O1
-# The program reaps at once, which needs one worker. The book actor_capacity runs it with
-# more workers and a check before.
-. ran 0 testdata/selfhost/actor_state.t4 -O3 --actor-workers=1
-. ran 0 testdata/selfhost/actors.t4 --actor-limit 3
+. ran 0 testdata/selfhost/actor_state.t4 -O3
+. ran 0 testdata/selfhost/actors.t4 --actor-limit 3 --deterministic-clock
 : small.sh
 + # Thirty-two mebibytes of addresses are enough.
 + ulimit -v 32768
@@ -21,6 +19,109 @@ $ tetra build -O3 --target {TARGET} --memory-runtime-v2 --actor-limit 4 \
   --actor-mailbox-depth 1 @/testdata/selfhost/actor_mail.t4 -o program
 $ /usr/bin/bash small.sh
 %
+= a deadline limits the caller and no other actor
+# The worker holds its thread until the caller has seen the timeout. So the ready message always
+# comes after the deadline, and it must not get lost.
+: late.t4
++ module late
++
++ import lib.sys.linux as linux
++ var gate: [2]Int
++ func worker() -> Int
++ uses actors, io:
++     let input = core.recv()
++     let page = linux.mmap(0usize, 4096usize, 3u64, 34u64, -1i64, 0u64)
++     unsafe:
++         if linux.read(input as i64, page as usize as *mut u8, 1usize) != 1i64:
++             return 1
++     return core.send(core.sender(), 6) - 6
++ func main() -> Int
++ uses actors, io, runtime:
++     unsafe:
++         if linux.syscall1(22u64, gate.ptr as *mut u8 as u64) != 0i64:
++             return 1
++     let peer = core.spawn("worker")
++     let _sent = core.send(peer, gate[0])
++     if core.recv_until(core.deadline_ms(5)).error != 2:
++         return 2
++     unsafe:
++         if linux.write(gate[1] as i64, "x".ptr as *const u8, 1usize) != 1i64:
++             return 3
++     if core.recv() != 6 || core.sender() != peer:
++         return 4
++     return core.actor_wait(peer).reason
+% LEVEL -O0 -O3
+$ tetra run -I @/. {LEVEL} --actor-workers=2 late.t4
+%
+# The logical clock stands still while an actor is ready, whatever the actors do.
+: ready.t4
++ func task() -> Int
++ uses actors, runtime:
++     for i in 0..<200:
++         let _turn = core.yield()
++     return 5
++ func worker() -> Int
++ uses actors, runtime:
++     let result = core.task_join_result_i32(core.task_spawn_i32("task"))
++     return core.send(core.sender(), result.value + 1) - 6
++ func main() -> Int
++ uses actors, runtime:
++     let peer = core.spawn("worker")
++     let reply = core.recv_until(core.deadline_ms(1))
++     if reply.error != 0 || reply.value != 6 || core.time_now_ms() != 0:
++         return 1
++     return core.actor_wait(peer).reason
+% TARGET linux-x64 linux-x86
+$ tetra run -O3 --deterministic-clock --target={TARGET} ready.t4
+%
+# With the real clock the same program waits for the events.
+~ ready.t4|core.recv_until(core.deadline_ms(1))|core.recv_msg()
+~ ready.t4|reply.error != 0 \x7c\x7c reply.value != 6 \x7c\x7c core.time_now_ms() != 0|\
+  reply.value != 6
+~ ready.t4|return core.actor_wait(peer).reason|let _reason = core.actor_wait(peer).reason\n    \
+  return core.actor_status_raw(peer).status_code - 7
+% WORKERS 1 2 4
+$ tetra run -O3 --actor-workers={WORKERS} ready.t4
+%
+$ tetra run -O3 --target=linux-x86 ready.t4
+= canceling a group does not wake an actor that ends
+# The worker stops its peer, or the peer has returned and waits for its last future. Then the
+# worker cancels the group of both. The exit reason of the peer must stay.
+: ends.t4
++ func peer() -> Int
++ uses actors:
++     return core.recv() + 5
++ func worker() -> Int
++ uses actors, runtime:
++     let parent = core.sender()
++     let other = core.spawn("peer")
++     for i in 0..<6:
++         let _turn = core.yield()
++     if core.actor_stop(other, 23) != 0:
++         return 1
++     let _group = core.task_group_cancel(core.task_group_current())
++     return core.send(parent, core.actor_wait(other).reason)
++ func main() -> Int
++ uses actors, runtime:
++     let group = core.task_group_open()
++     let _task = core.task_spawn_group_i32(group, "worker")
++     return core.recv()
+( ends
+% FLAGS --deterministic-clock --actor-workers=1 --actor-workers=2 --target=linux-x86
+$ tetra run -O3 {FLAGS} ends.t4
+? 23
+%
+)
+. ends
+~ ends.t4|func peer() -> Int\nuses actors:\n    return core.recv() + 5|\
+  async func job() -> Int uses actors, runtime:\n    var turns = 0\n    \
+  while turns < 20 \x7c\x7c core.task_is_canceled() == 0:\n        \
+  let _turn = core.yield()\n        turns += 1\n    return turns\n\
+  func peer() -> Int\nuses actors, runtime, tasks:\n    \
+  let scope = core.task_scope_open(-1)\n    let _job = core.start_async(scope, job())\n    \
+  let _turn = core.yield()\n    return 23
+~ ends.t4|    if core.actor_stop(other, 23) != 0:\n        return 1\n|
+. ends
 = futures and groups
 . ran 0 testdata/selfhost/futures.t4 -O1
 . ran 0 testdata/selfhost/futures.t4 --actor-limit 1

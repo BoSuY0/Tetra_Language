@@ -41,7 +41,7 @@ _ ^$
 + async func probe(cap: cap.io) -> Int
 + uses actors, io, runtime, tasks:
 +     let other = core.spawn("tick")
-+     let first = core.wait_fd(3, 1, core.deadline_ms(2000), cap)
++     let first = core.wait_fd(3, 1, -1, cap)
 +     if first <= 0 || first & 1 == 0:
 +         return 1
 +     if core.wait_fd(3, 1, -1, cap) != 1:
@@ -53,9 +53,9 @@ _ ^$
 +         return 4
 +     if core.wait_fd(3, 8, -1, cap) != -22:
 +         return 5
-+     if core.wait_fd(5, 1, core.deadline_ms(30), cap) != -22:
++     if core.wait_fd(5, 1, -1, cap) != -22:
 +         return 6
-+     let closed = core.wait_fd(6, 1, core.deadline_ms(1000), cap)
++     let closed = core.wait_fd(6, 1, -1, cap)
 +     if closed <= 0 || closed & 16 == 0:
 +         return 7
 +     if core.wait_fd(4, 1, -2, cap) != -22:
@@ -94,6 +94,51 @@ $ tetra build {LEVEL} --target=linux-x86 -o waits waits.t4
 $ {live} reactor ./waits
 " descriptor waits let other actors run\n
 %
+# Descriptor 3 leads to another node, 4 ends a turn that blocks its worker and 5 is ready later.
+= a busy worker delays no event of another one
+: beside.t4
++ module beside
++
++ import lib.sys.linux as linux
++
++ func turn(value: Int) -> Bool
++ uses io:
++     if value == 0:
++         return false
++     print("turn\n")
++     if value == 1:
++         let page = linux.mmap(0usize, 4096usize, 3u64, 34u64, -1i64, 0u64) as usize
++         unsafe:
++             let opened = linux.read(4i64, page as *mut u8, 1usize) == 1i64
++             if linux.munmap(page, 4096usize) != 0i64 || !opened:
++                 return false
++         print("open\n")
++     return true
++
++ func peer() -> Int
++ uses actors, io, runtime:
++     print("peer\n")
++     while turn(core.recv()):
++         let _next = 0
++     return 0
++
++ func main() -> Int
++ uses actors, capability, io, runtime:
++     if core.actor_node_connect(1, 0) != 0:
++         return 1
++     let other = core.spawn("peer")
++     unsafe:
++         if core.wait_fd(5, 1, -1, core.cap_io()) != 1:
++             return 2
++     print("ready\n")
++     while turn(core.recv()):
++         let _next = 0
++     return core.actor_wait(other).reason
+% WORKERS 2 4
+$ tetra build -I @/ --actor-workers={WORKERS} -o beside beside.t4
+$ {live} relay ./beside
+" events arrive beside a busy worker\n
+%
 = a program for macOS binds its system library
 . waits
 $ tetra build -O3 --target=macos-x64 -o waits waits.t4
@@ -123,7 +168,13 @@ $ /usr/bin/bash signal.sh TERM
 $ /usr/bin/bash signal.sh INT
 ^ ^ready 130\s*$
 %
-~ sleeps.t4|5000|750
-$ tetra build -O3 -o sleeps sleeps.t4
-$ {live} guards ./sleeps
+# The program ends when the observer closes descriptor 3.
+: closed.t4
++ func main() -> Int
++ uses capability, io, runtime:
++     print("ready\n")
++     unsafe:
++         return core.wait_fd(3, 1, -1, core.cap_io()) - 16
+$ tetra build -O3 -o closed closed.t4
+$ {live} guards ./closed
 " actor and reactor stacks lie between guard pages\n

@@ -44,7 +44,7 @@ uses actors, alloc, islands, mem:
     return 7
 
 func copied() -> Int
-uses actors, alloc, mem, islands:
+uses actors, alloc, islands, mem:
     var pair: []u16 = [65535, 42]
     let message = Packet.report(Envelope(high: true, pair: pair))
     if core.send_typed(core.self(), message) != 0:
@@ -63,7 +63,7 @@ uses actors:
     return core.send_typed(core.sender(), message)
 
 func delivered() -> Int
-uses actors, runtime, alloc, mem, islands:
+uses actors, alloc, islands, mem, runtime:
     let peer = core.spawn("relay")
     unsafe:
         var region = core.island_new(65536)
@@ -72,7 +72,7 @@ uses actors, runtime, alloc, mem, islands:
         values[1] = 25
         if core.send_typed(peer, Packet.region(region, values, true)) != 0:
             return 11
-    let done = core.actor_wait_until(peer, core.deadline_ms(1000))
+    let done = core.actor_wait(peer)
     if core.actor_reap(peer) != 0:
         return 12
     match core.recv_typed<Packet>():
@@ -84,7 +84,7 @@ uses actors, runtime, alloc, mem, islands:
         return 13
 
 func main() -> Int
-uses actors, runtime, alloc, mem, islands:
+uses actors, alloc, islands, mem, runtime:
     for i in 0..<600:
         let a = transfer(i, false, false)
         let b = transfer(i, true, false)

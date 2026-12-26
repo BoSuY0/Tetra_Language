@@ -65,11 +65,12 @@ uses actors, io, link, runtime:
         return 6
     if core.wait_fd(FD, 1, core.deadline_ms(15), cap) != -110:
         return 7
-    let other = core.spawn("peer")
-    print("waiting\n")
+    // The server sends the byte after this line, and the peer prints after it.
     var count = tls.read_raw(stream, wire.write_ptr(data, 0, 1), 1)
     if count != tls.WANT_READ:
         return 8
+    print("waiting\n")
+    let other = core.spawn("peer")
     if wait_for(count, deadline, cap) <= 0 || !owner():
         return 9
     count = tls.read_raw(stream, wire.write_ptr(data, 0, 1), 1)

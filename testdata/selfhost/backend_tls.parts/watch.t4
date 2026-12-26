@@ -79,6 +79,16 @@ func watch(child: borrow proc.Child) -> Int
 uses io:
     return watched_fd(child, 64)
 
+// A program reports a step before it waits, so its watch can appear a little later.
+func awaited(child: borrow proc.Child, descriptor: Int) -> Int
+uses io:
+    let end = poll.now_ms(scratch) + 2000i64
+    var state = watched_fd(child, descriptor)
+    while state == 0 && poll.now_ms(scratch) < end:
+        clock.until(clock.now() + 1000000i64)
+        state = watched_fd(child, descriptor)
+    return state
+
 func watched_fd(child: borrow proc.Child, descriptor: Int) -> Int
 uses io:
     let path = paths.join(t.proc_file(child, "fd"), t.numeric(descriptor))

@@ -157,18 +157,18 @@
 ? 0
 = Inbound packets respect the mailbox limit
 $ --actor-mailbox-depth=2
++ // Packets arrive in order, so node 3 becomes active after all messages.
 + func main() -> Int
 + uses actors, runtime:
 +     if core.actor_node_connect(1, 0) != 0:
 +         return 10
-+     while core.actor_node_status(2) != 0:
++     while core.actor_node_status(3) != 0:
 +         let _wait = core.sleep_ms(2)
-+     let _drain = core.actor_node_status(1)
 +     for expected in 1..<3:
-+         let kept = core.recv_until(core.deadline_ms(1000))
++         let kept = core.recv_poll()
 +         if kept.error != 0 || kept.value != expected:
 +             return 20 + expected
-+     let dropped = core.recv_until(core.deadline_ms(30))
++     let dropped = core.recv_poll()
 +     if dropped.error != 2:
 +         return 50 + dropped.error
 +     return core.actor_node_status(1)
@@ -177,6 +177,7 @@ $ --actor-mailbox-depth=2
 > 5 2 1 1 0 0 1:1 1
 > 5 2 1 2 0 0 1:1 2
 > 5 2 1 3 0 0 1:1 3
+> 10 3 1 0 0 0 0 1
 ? 0
 = Stale epochs and generations never reach the mailbox
 + func main() -> Int
@@ -210,20 +211,26 @@ $ --actor-mailbox-depth=2
 > 8 1 1 0 0 0 1
 ? 0
 = A departed member is unavailable until a newer epoch
++ // Node 2 returns only after node 3 has heard that its departure was seen.
 + func main() -> Int
 + uses actors, runtime:
-+     if core.actor_node_connect(1, 0) != 0:
++     if core.actor_node_connect(1, 0) != 0 || core.recv() != 5:
 +         return 10
++     let witness = core.sender()
 +     let first = core.recv()
++     let member = core.sender()
 +     while core.actor_node_status(2) == 0:
 +         let _down = core.sleep_ms(2)
-+     if core.send(core.sender(), 1) != -1:
++     if core.send(member, 1) != -1 || core.send(witness, 6) != 6:
 +         return 11
 +     let second = core.recv()
 +     return core.actor_node_status(2) + first + second
+> 10 3 1 0 0 0 0 1
+> 5 3 1 1 0 0 1:1 5
 > 10 2 1 0 0 0 0 1
 > 5 2 1 1 0 0 1:1 3
 > 11 2 1 0 0 0 0 1
+< 5 1 3 * 0 0 1:1 6
 > 5 2 1 2 0 0 1:1 90
 > 10 2 1 0 0 0 0 2
 > 5 2 1 3 0 0 2:1 4
@@ -231,10 +238,10 @@ $ --actor-mailbox-depth=2
 # Broker cases use new certificates. & starts a broker, p opens peer N with a
 # certificate, @ selects a peer, r sends only the first N bytes of a packet, x expects
 # a closed peer, q expects N quiet milliseconds, z closes a peer, n runs a node
-# program in slot N, w waits for its status, l listens as a broker, a accepts a node
-# with the broker certificate, t sends plain text, o runs OpenSSL with an exact status
-# and j compares a number of the final report. d starts a program with an invalid
-# descriptor 3 and compares its status.
+# program in slot N, h reads a line of its output, w waits for its status, l listens
+# as a broker, a accepts a node with the broker certificate, t sends plain text, o
+# runs OpenSSL with an exact status and j compares a number of the final report. d
+# starts a program with an invalid descriptor 3 and compares its status.
 = Only the packet socket of the direct parent is adopted
 d missing 17
 d stream 17
@@ -402,19 +409,23 @@ n 1 client1 broker.test reconnect
 a
 < 1 1 1 1 0 1 0
 > 2 1 1 1 0 0 0 11
+h 1 connected
 z 1
+h 1 lost
 a
 < 1 1 1 1 0 1 0
 > 2 1 1 1 0 0 0 12
-w 1 0 connected
+w 1 0
 = A reconnection without a newer epoch ends the node
 l
 n 1 client1 broker.test reconnect
 a
 < 1 1 1 1 0 1 0
 > 2 1 1 1 0 0 0 11
+h 1 connected
 z 1
+h 1 lost
 a
 < 1 1 1 1 0 1 0
 > 2 1 1 1 0 0 0 11
-w 1 1 connected
+w 1 1

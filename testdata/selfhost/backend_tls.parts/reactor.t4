@@ -49,7 +49,7 @@ uses io, link:
     defer:
         if proc.identity_descriptor(child) >= 0:
             fx.stopped(child, 9, 1000)
-    if !t.expects(child, "reused\n", 2000) || !trigger(late):
+    if !t.expects(child, "reused\n", 2000) || !trigger(late) || awaited(child, 65) != 1:
         return false
     let due = poll.now_ms(scratch) + 100i64
     if poll.until(scratch, proc.stdout(child), poll.READ, due) == 0 ||

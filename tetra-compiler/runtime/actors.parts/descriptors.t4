@@ -1,6 +1,11 @@
 // Only the current generation of a descriptor wait can wake its owner.
 module runtime.actors
 
+@cfg(scheduler = "serial")
+func count_wait(slot: Int, step: Int) -> Int:
+    io_waits += step
+    return io_waits
+
 func unwatch(slot: Int) -> Int
 uses io:
     let fd = get(slot, IO_FD)
@@ -9,7 +14,7 @@ uses io:
         // remains open. Darwin drops both filters on closing the duplicate.
         close_watch(fd)
         put(slot, IO_FD, 0)
-        io_waits -= 1
+        count_wait(slot, -1)
     return 0
 
 func retire_wait(slot: Int) -> Int
@@ -49,7 +54,7 @@ uses io, link, runtime:
     if watch < 0:
         return watch
     put(slot, IO_FD, watch)
-    io_waits += 1
+    count_wait(slot, 1)
     put(slot, IO_RESULT, -110)
     park_at(DESCRIPTOR_WAIT, end, deadline >= 0)
     unwatch(slot)

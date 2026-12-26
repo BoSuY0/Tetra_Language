@@ -2316,11 +2316,13 @@ pub func task_group_cancel(group: Int) -> Int:
     put(current, CANCELING, get(current, CANCELING) + (1 << (group & 7)))
     var slot: Int = 1
     while slot < extent:
-        if get(slot, GROUP) == group && get(slot, STATE) != EXITED:
+        // An actor that ended, was stopped or waits for its last futures never runs again.
+        let state = get(slot, STATE)
+        if get(slot, GROUP) == group && state != EXITED && state != STOPPING:
             put(slot, CANCELED, 1)
             if slot == current:
                 put(slot, CANCELED, 2)
-            if slot != current && get(slot, STATE) != CHILD && get(slot, STATE) != FUTURE:
+            if slot != current && state != CHILD && state != FUTURE:
                 runnable(slot)
         slot += 1
     if group_closing[group & 7] == 0:

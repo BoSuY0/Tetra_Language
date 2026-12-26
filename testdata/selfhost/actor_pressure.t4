@@ -21,11 +21,10 @@ uses actors, runtime:
         i += 1
     if core.send(core.spawn("echo"), 10) != -3:
         return 2
-    let deadline = core.deadline_ms(8000)
     i = 0
     while i < COUNT:
-        let reply = core.recv_msg_until(deadline)
-        if reply.error != 0 || reply.tag != generation:
+        let reply = core.recv_msg()
+        if reply.tag != generation:
             return 3
         let index = reply.value - 1
         if index < 0 || index >= COUNT || seen[index] != generation - 1:

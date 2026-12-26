@@ -18,15 +18,13 @@ uses actors, runtime, tasks:
 func main() -> Int
 uses actors, runtime:
     let target = core.spawn("owner")
-    let until = core.deadline_ms(2000)
     if core.send(target, 1) != 1:
         return 1
-    let started = core.recv_until(until)
-    if started.error != 0 || started.value != 17:
+    if core.recv() != 17:
         return 2
     if core.actor_stop(target, 73) != 0:
         return 3
-    if core.actor_wait_until(target, until).reason != 73:
+    if core.actor_wait(target).reason != 73:
         return 4
     let canceled = core.recv_poll()
     if canceled.error != 0 || canceled.value != 18:

@@ -13,10 +13,9 @@ uses actors, runtime:
     let watch = core.actor_monitor(slot)
     if core.send(slot, 41) != 41:
         return 1
-    let response = core.recv_until(core.deadline_ms(200))
-    if response.error != 0 || response.value != 42 || core.sender() != slot:
+    if core.recv() != 42 || core.sender() != slot:
         return 2
-    let event = core.actor_recv_system_until(core.deadline_ms(200))
+    let event = core.actor_recv_system()
     if event.status != 0 || event.monitor != watch || event.reason_code != 7:
         return 3
     if core.actor_reap(slot) != 0:
@@ -26,7 +25,7 @@ uses actors, runtime:
         return 5
     if core.send(replacement, 0) != 0:
         return 6
-    let waited = core.actor_wait_until(replacement, core.deadline_ms(200))
+    let waited = core.actor_wait(replacement)
     match waited.status:
     case actor.status.exited_error:
         return core.actor_reap(replacement)

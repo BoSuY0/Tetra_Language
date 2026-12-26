@@ -1588,7 +1588,7 @@ uses io:
     else if tokens0 == 0:
         interfaces.source(unit, offset, host.length() - 1)
     if unit == actors:
-        let actor_pin = "82b0c75cc931836fdb283eb25c8beeb10aef3503018f28821c05632ff40088a7"
+        let actor_pin = "8a5d0381c2bb8242b6095236b2fec25366e92951ab96e2a6262cc197ac6633cc"
         if !pin_source(offset, actor_pin):
             return host.fail("unverified actor runtime")
         // The scheduler and its verified parts have their own internal I/O.
@@ -1777,7 +1777,7 @@ uses io:
                 let path0 = "tetra-compiler/runtime/actors.parts/futures.t4"
                 source = host.verified(path0, future_pin)
             else if more == wait_part:
-                let waits_pin = "95b0be1a39ebf879840eb572f257bfc09c0194eda81ec7630f041ef2fa330987"
+                let waits_pin = "55f1f82bc677f8b11905bf1a9a1cff96e6744918b884b4533a4fa629b33cbdb0"
                 let waits = "tetra-compiler/runtime/actors.parts/descriptors.t4"
                 source = host.verified(waits, waits_pin)
             else if more == reactor_part:
@@ -1788,7 +1788,7 @@ uses io:
                 let os_pin = "a2aa0dc3515d1c814e537e5a9569d9d2735ca1528ee39e272a43e2eb32268e58"
                 source = host.verified("tetra-compiler/runtime/actors.parts/desktop.t4", os_pin)
             else if unit == actors:
-                let pool_pin = "c7556847f1a0f7df68a5fb50160857353b8307639a40253c75aa215194b1d412"
+                let pool_pin = "0ecdc0949e480537c1cdb3e92d9aea97f6fd32f4e4a647148277ce6f5297434e"
                 source = host.verified("tetra-compiler/runtime/actors.parts/workers.t4", pool_pin)
             else if pack == 0:
                 source = parts.read()

@@ -1522,10 +1522,12 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o live_probe @/testdat
 : waiting.t4
 + module waiting
 +
++ // The observer closes descriptor 3 at the end.
 + func main() -> Int
-+ uses io, runtime:
++ uses capability, io, runtime:
 +     print("ready\n")
-+     return core.sleep_ms(750)
++     unsafe:
++         return core.wait_fd(3, 1, -1, core.cap_io()) - 16
 $ tetra build --no-incremental -o app waiting.t4
 $ ./live_probe guards ./app
 > actor and reactor stacks lie between guard pages
@@ -1539,10 +1541,17 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o live_probe @/testdat
 + func worker() -> Int:
 +     return 0
 +
++ // The observer changes the limit and then closes descriptor 3, and later 4.
++ func observed(fd: Int) -> Bool
++ uses capability, io, runtime:
++     unsafe:
++         return core.wait_fd(fd, 1, -1, core.cap_io()) == 16
++
 + func main() -> Int
-+ uses actors, io, runtime:
++ uses actors, capability, io, runtime:
 +     print("ready\n")
-+     let _first_wait = core.sleep_ms(1500)
++     if !observed(3):
++         return 3
 +     var attempt: Int = 0
 +     while attempt < 2:
 +         let refused: actor = core.spawn("worker")
@@ -1550,7 +1559,8 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o live_probe @/testdat
 +             return 1
 +         attempt = attempt + 1
 +     print("refused\n")
-+     let _second_wait = core.sleep_ms(1500)
++     if !observed(4):
++         return 4
 +     let admitted: actor = core.spawn("worker")
 +     if core.send(admitted, 7) != 7:
 +         return 2
@@ -1580,10 +1590,10 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o live_probe @/testdat
 + async func probe(io_cap: cap.io) -> Int
 + uses actors, io, runtime, tasks:
 +     let _worker = core.spawn("tick")
-+     let ready = core.wait_fd(3, 1, core.deadline_ms(3000), io_cap)
++     let ready = core.wait_fd(3, 1, -1, io_cap)
 +     if ready <= 0 || (ready & 1) == 0:
 +         return 1
-+     let ready_again = core.wait_fd(3, 1, core.deadline_ms(1000), io_cap)
++     let ready_again = core.wait_fd(3, 1, -1, io_cap)
 +     if ready_again <= 0 || (ready_again & 1) == 0:
 +         return 5
 +     let timeout = core.wait_fd(4, 1, core.deadline_ms(50), io_cap)
@@ -1592,10 +1602,10 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o live_probe @/testdat
 +     let rejected = core.wait_fd(3, 8, -1, io_cap)
 +     if rejected != -22:
 +         return 3
-+     let blocking = core.wait_fd(5, 1, core.deadline_ms(1000), io_cap)
++     let blocking = core.wait_fd(5, 1, -1, io_cap)
 +     if blocking != -22:
 +         return 4
-+     let hangup = core.wait_fd(6, 1, core.deadline_ms(1000), io_cap)
++     let hangup = core.wait_fd(6, 1, -1, io_cap)
 +     if hangup <= 0 || (hangup & 16) == 0:
 +         return 6
 +     let scope = core.task_scope_open(-1)
@@ -1692,19 +1702,22 @@ $ tetra build --no-incremental -o early early.t4
 $ ./early
 ? 3
 : late.t4
-+ // The canceler sleeps before its join, so the worker keeps its value.
++ // The canceler sleeps before its join, so the worker keeps its value. The worker starts
++ // before the cancellation and ends before the join.
 + func worker() -> Int
-+ uses runtime:
-+     let _sleep: Int = core.sleep_ms(1000)
++ uses actors, runtime:
++     let _started: Int = core.send(core.sender(), 1)
++     let _sleep: Int = core.sleep_ms(60000)
 +     return 7
 +
 + func main() -> Int
-+ uses runtime:
++ uses actors, runtime:
 +     var group: task.group = core.task_group_open()
 +     let first: task.i32 = core.task_spawn_group_i32(group, "worker")
-+     let _delay: Int = core.sleep_ms(2)
++     let _started: Int = core.recv()
 +     group = core.task_group_cancel(group)
-+     let _later: Int = core.sleep_ms(20)
++     let _ended = core.actor_wait(core.sender())
++     let _later: Int = core.sleep_ms(1)
 +     let result: task.result_i32 = core.task_join_result_i32(first)
 +     let _closed: Int = core.task_group_close(group)
 +     return result.value * 10 + result.error

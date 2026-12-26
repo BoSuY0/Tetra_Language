@@ -36,13 +36,16 @@ uses actors, runtime:
         let worker = core.spawn("Worker.run")
         if core.send(worker, i) != i:
             return 1
-        let result = core.recv_until(core.deadline_ms(200))
-        if result.error != 0 || result.value != 21 + i:
+        if core.recv() != 21 + i:
             return 2
         // The reply can arrive before the worker has ended.
-        let limit = core.deadline_ms(2000)
-        while core.actor_reap(worker) != 0:
-            if core.time_now_ms() > limit:
-                return 3
-            let _pause = core.sleep_ms(1)
+        let done = core.actor_wait(worker)
+        match done.status:
+        case actor.status.exited_normal:
+            if done.reason != 0:
+                return 4
+        case _:
+            return 5
+        if core.actor_reap(worker) != 0:
+            return 3
     return 0

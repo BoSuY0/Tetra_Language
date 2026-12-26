@@ -130,7 +130,7 @@ uses io:
             limits[0] -= 1i64
         require(linux.syscall4(302u64, pid as u64, 7u64, p as u64, 0u64) == 0i64,
             "cannot limit descriptor creation")
-    return save("resume", wire.text_view(""))
+    return 0
 
 func terminate_file(root: Int, pid: Int) -> Int
 uses io:
@@ -216,6 +216,11 @@ uses io, link:
             require(ids[1] == pid && ids[4] == pid, "expected inline cases")
         if pressure || collect || file_launch || file_poll:
             exhaust(pid, collect || file_poll, multi)
+            // The supervisor of inline cases polls again by itself. If a case ended meanwhile, the
+            // supervisor could try to start the next one first and fail for that reason instead.
+            // With file workers only the end of a case lets the supervisor poll again.
+            if !collect:
+                save("resume", wire.text_view(""))
         else if fault:
             terminate_file(pid, ids[1])
         else:

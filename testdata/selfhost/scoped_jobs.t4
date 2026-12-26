@@ -10,10 +10,11 @@ struct Reply:
 
 var archive: [2]Future<Reply>
 
-async func compute(input: Input, a: Int, b: Int, c: Int, d: Int, e: Int, delay: Int) -> Reply
-uses runtime:
-    let status = core.sleep_ms(delay)
-    let sum = a + b + c + d + e + status
+// The job cannot end before its owner answers. Without an answer only its scope ends it.
+async func compute(input: Input, a: Int, b: Int, c: Int, d: Int, e: Int, owner: actor) -> Reply
+uses actors, runtime:
+    let sent = core.send(owner, a + b + c + d + e)
+    let sum = core.recv() + sent
     return Reply(source: input, answer: input.base + (input.step * sum) as i64)
 
 async func fast() -> Int:
@@ -27,16 +28,18 @@ func through(ticket: Future<Reply>) -> Future<Reply>:
     return ticket
 
 async func main() -> Int
-uses alloc, mem, tasks, runtime:
+uses actors, alloc, mem, runtime, tasks:
     var input = Input(base: 4294967296i64, step: 3)
     let scope = core.task_scope_open(-1)
     let other = core.start_thread(scope, thread())
-    let slow = core.start_async(scope, compute(input, 1, 2, 3, 4, 5, 80))
+    let slow = core.start_async(scope, compute(input, 1, 2, 3, 4, 5, core.self()))
     input.step = 0
     archive[0] = slow
     let quick = core.start_async(scope, fast())
     if core.select(slow, quick) != 1:
         return 1
+    if core.recv() != 15 || core.send(core.sender(), 0) != 0:
+        return 13
     let pair = core.join_all(through(slow), quick)
     match pair.0:
     case FutureResult<Reply>.ready(row):
@@ -56,7 +59,7 @@ uses alloc, mem, tasks, runtime:
     if core.task_scope_close(scope) != 0:
         return 7
     let later = core.task_scope_open(core.deadline_ms(40))
-    archive[1] = core.start_async(later, compute(input, 1, 2, 3, 4, 5, 2000))
+    archive[1] = core.start_async(later, compute(input, 1, 2, 3, 4, 5, core.self()))
     let stale = await archive[0]
     match stale:
     case FutureResult<Reply>.unavailable:
@@ -70,7 +73,7 @@ uses alloc, mem, tasks, runtime:
     case _:
         return 10
     let last = core.task_scope_open(-1)
-    let pending = core.start_async(last, compute(input, 1, 2, 3, 4, 5, 2000))
+    let pending = core.start_async(last, compute(input, 1, 2, 3, 4, 5, core.self()))
     if core.task_scope_cancel(last) != 0:
         return 11
     let result = await through(pending)

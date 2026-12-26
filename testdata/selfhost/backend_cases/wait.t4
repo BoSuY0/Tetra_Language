@@ -15,7 +15,7 @@ uses runtime:
 async func probe(cap: cap.io) -> Int
 uses actors, io, runtime, tasks:
     let other = core.spawn("tick")
-    let first = core.wait_fd(64, 1, core.deadline_ms(2000), cap)
+    let first = core.wait_fd(64, 1, -1, cap)
     if first <= 0 || first & 1 == 0:
         return 1
     if core.wait_fd(64, 1, -1, cap) != 1:
@@ -27,9 +27,9 @@ uses actors, io, runtime, tasks:
         return 4
     if core.wait_fd(64, 8, -1, cap) != -22:
         return 5
-    if core.wait_fd(66, 1, core.deadline_ms(30), cap) != -22:
+    if core.wait_fd(66, 1, -1, cap) != -22:
         return 6
-    let closed = core.wait_fd(67, 1, core.deadline_ms(1000), cap)
+    let closed = core.wait_fd(67, 1, -1, cap)
     if closed <= 0 || closed & 16 == 0:
         return 7
     if core.wait_fd(65, 1, -2, cap) != -22:

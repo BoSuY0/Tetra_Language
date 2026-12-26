@@ -108,6 +108,10 @@ Timed receive uses `core.recv_until(deadline)` and returns
 `core.recv_poll()` uses the same result shape without blocking, and
 `core.recv_msg_until(deadline)` returns
 `actor.recv_msg_result { value, tag, error }` for tagged message waits.
+A deadline or a sleep limits your own wait and promises nothing about other
+actors. If you need another actor to be done, wait for its message, for its end
+with `core.actor_wait(peer)`, or for its task with a join. Test exact deadlines
+with `--deterministic-clock`.
 
 Actor declarations are supported in the current subset, including actor-local
 state fields declared as `var`/`val`/`const` with scalar types

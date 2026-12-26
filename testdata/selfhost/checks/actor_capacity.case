@@ -60,11 +60,6 @@ p parked.t4 @/testdata/selfhost/worker_pool.t4
 $ tetra run -I @/. -O3 --actor-limit=4 parked.t4
 p actor_state.t4 @/testdata/selfhost/actor_state.t4
 ~ actor_state.t4|.<3|.<2048
-~ actor_state.t4|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            \
-  return 2|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            return 2\n        \
-  let done = core.actor_wait_until(worker, core.deadline_ms(200))\n        match done.status:\
-  \n        case actor.status.exited_normal:\n            if done.reason != 0:\n                \
-  return 4\n        case _:\n            return 5
 $ tetra run -O3 actor_state.t4
 "
 $ tetra run -O3 --actor-workers=2 actor_state.t4
@@ -297,11 +292,6 @@ p parked.t4 @/testdata/selfhost/worker_pool.t4
   core.send_msg(b, arrival[1], release[0])\n    core.send_msg(c, arrival[1], release[0])
 p actor_state.t4 @/testdata/selfhost/actor_state.t4
 ~ actor_state.t4|.<3|.<2048
-~ actor_state.t4|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            \
-  return 2|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            return 2\n        \
-  let done = core.actor_wait_until(worker, core.deadline_ms(200))\n        match done.status:\
-  \n        case actor.status.exited_normal:\n            if done.reason != 0:\n                \
-  return 4\n        case _:\n            return 5
 . base
 $ tetra run -I @/. --actor-workers=2 @/testdata/selfhost/invalid_actor_capture.t4
 ? 1
@@ -327,11 +317,6 @@ p parked.t4 @/testdata/selfhost/worker_pool.t4
   core.send_msg(b, arrival[1], release[0])\n    core.send_msg(c, arrival[1], release[0])
 p actor_state.t4 @/testdata/selfhost/actor_state.t4
 ~ actor_state.t4|.<3|.<2048
-~ actor_state.t4|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            \
-  return 2|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            return 2\n        \
-  let done = core.actor_wait_until(worker, core.deadline_ms(200))\n        match done.status:\
-  \n        case actor.status.exited_normal:\n            if done.reason != 0:\n                \
-  return 4\n        case _:\n            return 5
 $ tetra run -O3 -I @/. --runtime=auto @/examples/actors/actors_pingpong.tetra
 "
 $ tetra build -O2 --allocator=global --actor-workers=2 --runtime=auto -o auto \
@@ -390,11 +375,6 @@ p parked.t4 @/testdata/selfhost/worker_pool.t4
   core.send_msg(b, arrival[1], release[0])\n    core.send_msg(c, arrival[1], release[0])
 p actor_state.t4 @/testdata/selfhost/actor_state.t4
 ~ actor_state.t4|.<3|.<2048
-~ actor_state.t4|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            \
-  return 2|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            return 2\n        \
-  let done = core.actor_wait_until(worker, core.deadline_ms(200))\n        match done.status:\
-  \n        case actor.status.exited_normal:\n            if done.reason != 0:\n                \
-  return 4\n        case _:\n            return 5
 . base2
 $ tetra run -I @/. --runtime=selfhost bounds.t4
 ? 1
@@ -441,11 +421,6 @@ p parked.t4 @/testdata/selfhost/worker_pool.t4
   core.send_msg(b, arrival[1], release[0])\n    core.send_msg(c, arrival[1], release[0])
 p actor_state.t4 @/testdata/selfhost/actor_state.t4
 ~ actor_state.t4|.<3|.<2048
-~ actor_state.t4|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            \
-  return 2|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            return 2\n        \
-  let done = core.actor_wait_until(worker, core.deadline_ms(200))\n        match done.status:\
-  \n        case actor.status.exited_normal:\n            if done.reason != 0:\n                \
-  return 4\n        case _:\n            return 5
 . base3
 $ tetra run -I @/. bounds.t4
 ? 1
@@ -476,11 +451,6 @@ p parked.t4 @/testdata/selfhost/worker_pool.t4
   core.send_msg(b, arrival[1], release[0])\n    core.send_msg(c, arrival[1], release[0])
 p actor_state.t4 @/testdata/selfhost/actor_state.t4
 ~ actor_state.t4|.<3|.<2048
-~ actor_state.t4|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            \
-  return 2|if result.error != 0 \x7c\x7c result.value != 21 + i:\n            return 2\n        \
-  let done = core.actor_wait_until(worker, core.deadline_ms(200))\n        match done.status:\
-  \n        case actor.status.exited_normal:\n            if done.reason != 0:\n                \
-  return 4\n        case _:\n            return 5
 $ tetra run -I @/. --actor-workers=3 --actor-limit=2 @/testdata/selfhost/actors.t4
 ? 1
 ! exceeds the actor limit

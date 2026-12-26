@@ -218,9 +218,15 @@ reclamation and false readiness are forbidden.
   The pool grows with actor demand up to the available CPU count and a limit of 64 workers.
   Use `--actor-workers` to set a lower limit, including the primary worker.
 - Tetra code queues fresh actors by worker. The local worker takes the oldest entry. An idle
-  worker can take a fresh actor from the other end of a peer's queue. After an actor starts,
+  worker can take a fresh actor from the other end of a peer's queue. While the pool has a
+  worker without actors, only that worker takes fresh ones. A worker with a waiting actor stays
+  free for it, because the new actor could block the thread. After an actor starts,
   its saved stack and worker-local state stay on that worker. The scheduler alternates fresh
   and resumed actors when both queues contain work.
+- A busy worker never delays an event of another worker. An idle worker sleeps until the next
+  deadline of its own actors, and it also watches their descriptors. One idle worker watches the
+  relay of a connected node for all actors. If it takes a turn, another idle worker takes over at
+  once. An idle worker without a deadline does not wake up on its own.
 - Cooperative: actors yield only when:
   - explicitly calling `core.yield()`,
   - entering a direct `await` or parking in `core.wait_fd()` on Linux x64,
@@ -248,6 +254,12 @@ reclamation and false readiness are forbidden.
 - Current executable tests check overlapping actor turns on distinct Linux thread IDs, bounded
   cooperative progress, real clock delays, and deterministic deadline order. An actor must yield
   before another actor can use the same worker.
+- A deadline or a sleep limits only the caller's own wait. It never promises that another actor
+  gets a turn within this time. With the real clock the operating system can start a worker
+  thread late, so a wait for 5 ms can time out before a ready actor ran at all. To depend on
+  another actor, wait for the event itself: a message, `core.actor_wait()` or a task join. With
+  `--deterministic-clock` time stands still while an actor is ready, so a deadline expires only
+  after every ready actor had its turn. A message that comes after a timeout stays in the mailbox.
 - `core.send()` wakes actors blocked in `core.recv()`; sleeping actors wake only through their
   deadline or task-group cancellation.
 - In a standalone Linux or macOS x64 builtin image, `lib.core.net.wait_ready(fd, interests,
@@ -313,9 +325,11 @@ with the deterministic clock.
   `task.result_i32 { value: 0, error: 1 }` when a task-group cancellation is observed while the
   caller is already waiting. Raw `core.task_join_i32(task)` has no error field, so its cancellation
   wake is exposed as raw value `0`; use the result or timed join APIs when code needs a checked
-  cancellation status. Non-timed actor receives such as `core.recv()` and `core.recv_msg()` do not
-  expose a cancellation result in the current profile; they remain message-oriented blocking APIs.
-  This is not full actor supervision or a full structured-concurrency model for every blocking API.
+  cancellation status. Cancellation changes nothing for an actor that was stopped or has already
+  returned: it keeps its exit reason, also while its last futures end. Non-timed actor receives such
+  as `core.recv()` and `core.recv_msg()` do not expose a cancellation result in the current profile;
+  they remain message-oriented blocking APIs. This is not full actor supervision or a full
+  structured-concurrency model for every blocking API.
 - Successful `core.task_join_i32(task)`, `core.task_join_result_i32(task)`,
   `core.task_join_until_i32(task, deadline)`, and typed task joins consume the completed task result
   and then mark the target actor slot `reclaimable`. This lets sequential task lifetimes exceed the

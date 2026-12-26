@@ -594,7 +594,7 @@ scripts/tools/wasi_run_module.mjs
 tetra-compiler/runtime/actor_certs.t4
 00006038 769beece5bb6e249e95c359a9405a33fe420fb1edd000022b09ef313828f1b74
 tetra-compiler/runtime/actor_tls.t4
-00001828 95b0be1a39ebf879840eb572f257bfc09c0194eda81ec7630f041ef2fa330987
+00001956 55f1f82bc677f8b11905bf1a9a1cff96e6744918b884b4533a4fa629b33cbdb0
 tetra-compiler/runtime/actors.parts/descriptors.t4
 00008531 a2aa0dc3515d1c814e537e5a9569d9d2735ca1528ee39e272a43e2eb32268e58
 tetra-compiler/runtime/actors.parts/desktop.t4
@@ -602,9 +602,9 @@ tetra-compiler/runtime/actors.parts/desktop.t4
 tetra-compiler/runtime/actors.parts/futures.t4
 00008193 1f1818e9b50ff8bf6687ea1a142be20e22cf0a86277cd65e1d6387fae0611099
 tetra-compiler/runtime/actors.parts/reactor.t4
-00015446 c7556847f1a0f7df68a5fb50160857353b8307639a40253c75aa215194b1d412
+00016533 0ecdc0949e480537c1cdb3e92d9aea97f6fd32f4e4a647148277ce6f5297434e
 tetra-compiler/runtime/actors.parts/workers.t4
-00073791 82b0c75cc931836fdb283eb25c8beeb10aef3503018f28821c05632ff40088a7
+00073908 8a5d0381c2bb8242b6095236b2fec25366e92951ab96e2a6262cc197ac6633cc
 tetra-compiler/runtime/actors.t4
 00017451 ebf0c8b7f33d635f16fcfebeb0e263d07aa90c4773dc00b830d15d7e614b3e2a
 tetra-compiler/runtime/execution.t4

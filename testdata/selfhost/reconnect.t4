@@ -1,15 +1,12 @@
+// The caller lets the node return after it has read that the node was lost.
 func main() -> Int
 uses actors, io, runtime:
     if core.actor_node_connect(1, 0) != 0:
         return 17
     print("connected\n")
-    let deadline = core.deadline_ms(3000)
-    var disconnected = false
-    while core.time_now_ms() < deadline:
+    while core.actor_node_status(1) == 0:
         let _pause = core.sleep_ms(5)
-        let state = core.actor_node_status(1)
-        if state == 1:
-            disconnected = true
-        if disconnected && state == 0:
-            return 0
-    return 2
+    print("lost\n")
+    while core.actor_node_status(1) != 0:
+        let _pause = core.sleep_ms(5)
+    return 0

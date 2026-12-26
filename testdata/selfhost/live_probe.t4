@@ -1,5 +1,5 @@
 // Observe a program while it runs: its signals, guard pages, address space
-// limit, reactor descriptors and worker overlap.
+// limit, reactor descriptors, events beside a busy worker and worker overlap.
 // Usage: live_probe MODE PROGRAM. Prints one line for each proven fact.
 module live_probe
 
@@ -16,6 +16,7 @@ var argv: [2]u64
 var status: [1]Int
 var limits: [4]u64
 var single: [1]u8
+var frame: [15]Int
 var fences: [4]u64
 var text: w.Buffer
 var program: Int
@@ -270,13 +271,16 @@ uses io:
 
 func guards() -> Int
 uses io:
-    let pid = start(-1, -1, -1, -1, -1, -1)
+    let end = high(pipe(true))
+    let feed = ends[1]
+    let pid = start(-1, end, end, end, end, end)
     line(output, "ready\n")
     steady(pid)
     let maps = w.view(text, 0, read(path(pid, "/maps")))
     require(guarded(pid, maps, 131072u64), "no actor stack between guard pages")
     require(guarded(pid, maps, 65536u64), "no reactor stack between guard pages")
     require(threads(pid) >= 2, "no reactor thread")
+    close(feed)
     require(finish(pid) == 0, "unexpected exit status")
     bin.raw("actor and reactor stacks lie between guard pages\n")
     return 0
@@ -290,7 +294,11 @@ uses io:
 
 func exhaustion() -> Int
 uses io:
-    let pid = start(-1, -1, -1, -1, -1, -1)
+    let limited = high(pipe(true))
+    let limited_end = ends[1]
+    let raised = high(pipe(true))
+    let raised_end = ends[1]
+    let pid = start(-1, limited, raised, raised, raised, raised)
     line(output, "ready\n")
     let before = steady(pid)
     unsafe:
@@ -300,10 +308,12 @@ uses io:
     limits[1] = limits[3]
     // A stack and its two guard pages take 136 KiB, which no longer fit.
     limit(pid, before as u64 * 1024u64 + 135168u64)
+    close(limited_end)
     line(output, "refused\n")
     let after = field(w.view(text, 0, read(path(pid, "/status"))), "VmSize:")
     require(after == before, "a refused actor kept a mapping")
     limit(pid, limits[2])
+    close(raised_end)
     require(finish(pid) == 0, "no recovery after the limit was raised")
     bin.raw("a refused actor leaves no mapping and a later one starts\n")
     return 0
@@ -338,6 +348,68 @@ uses io:
     close(silent_end)
     close(blocking_end)
     bin.raw("descriptor waits let other actors run\n")
+    return 0
+
+func post(node: Int, kind: Int, serial: Int, slot: Int, value: Int) -> Int
+uses io:
+    frame[0] = 0x52444154
+    frame[1] = kind << 16 | 1
+    frame[2] = 65536 | 2
+    if kind == 2:
+        frame[2] = 65537
+    frame[3] = serial
+    frame[4] = 65536 | slot
+    frame[6] = 0
+    if kind == 5:
+        frame[6] = 5 << 16 | 1
+    frame[7] = value
+    unsafe:
+        let sent = call(1u64, node as u64, frame.ptr as u64, 60u64)
+        return require(sent == 60, "cannot send a packet to the program")
+
+// The next actor must not take the byte that ends this turn.
+func open_gate(fd: Int) -> Int
+uses io:
+    unsafe:
+        require(call(1u64, fd as u64, single.ptr as u64, 1u64) == 1, "cannot end the turn")
+    return line(output, "open\n")
+
+// Act as node 2. One actor blocks its worker in every round, and the others must still hear
+// their events. No time limit but the alarm decides, so a missed event cannot pass as a late one.
+func relay() -> Int
+uses io:
+    unsafe:
+        let at = ends.ptr as u64
+        require(linux.syscall4(53u64, 1u64, 0x80005u64, 0u64, at) == 0i64, "cannot create a node")
+    let node = ends[0]
+    let socket = high(ends[1])
+    let gate = high(pipe(false))
+    let opener = ends[1]
+    let ready = high(pipe(true))
+    let feed = ends[1]
+    post(node, 2, 1, 0, 3)
+    post(node, 10, 0, 0, 5)
+    let pid = start(-1, socket, gate, ready, gate, gate)
+    line(output, "peer\n")
+    // The first actor waits for its descriptor.
+    post(node, 5, 1, 1, 1)
+    line(output, "turn\n")
+    unsafe:
+        require(call(1u64, feed as u64, single.ptr as u64, 1u64) == 1, "cannot wake the actor")
+    line(output, "ready\n")
+    open_gate(opener)
+    // Then the two actors change roles, so in one of two rounds the blocked worker was the one
+    // that watched the relay.
+    for round in 0..<1000:
+        post(node, 5, 1, round & 1, 1)
+        line(output, "turn\n")
+        post(node, 5, 1, 1 - (round & 1), 2)
+        line(output, "turn\n")
+        open_gate(opener)
+    post(node, 5, 1, 1, 0)
+    post(node, 5, 1, 0, 0)
+    require(finish(pid) == 0, "the program with a busy worker failed")
+    bin.raw("events arrive beside a busy worker\n")
     return 0
 
 func overlap() -> Int
@@ -379,6 +451,8 @@ uses io:
         exhaustion()
     else if s.is(mode, "reactor"):
         reactor()
+    else if s.is(mode, "relay"):
+        relay()
     else if s.is(mode, "overlap"):
         overlap()
     else:

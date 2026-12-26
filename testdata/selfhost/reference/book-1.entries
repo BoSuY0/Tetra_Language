@@ -722,9 +722,14 @@ Hb56eff69a849f8272793c389dced2cbb058ee55cdef5c8e76403fb737c3c91cc
 =
 +async target cannot cross the task boundary|
 =
--async func job(value: Int, delay: Int) -> Int|
+-async func held(owner: actor) -> Int|
+-uses actors:|
+-    let _started = core.send(owner, 2)|
+-    return core.recv()|
+-|
+-async func job(value: Int) -> Int|
 -uses runtime:|
--    let _slept = core.sleep_ms(delay)|
+-    let _slept = core.sleep_ms(2)|
 -    return value|
 -|
 -func ready_value(result: FutureResult<Int>) -> Int:|
@@ -735,12 +740,14 @@ Hb56eff69a849f8272793c389dced2cbb058ee55cdef5c8e76403fb737c3c91cc
 -        return -1|
 -|
 -async func main() -> Int|
--uses runtime, tasks:|
--    let scope = core.task_scope_open(core.deadline_ms(2000))|
--    let slow = core.start_async(scope, job(32, 200))|
--    let fast = core.start_async(scope, job(10, 2))|
+-uses actors, runtime, tasks:|
+-    let scope = core.task_scope_open(-1)|
+-    let slow = core.start_async(scope, held(core.self()))|
+-    let fast = core.start_async(scope, job(10))|
 -    if core.select(slow, fast) != 1:|
 -        return 1|
+-    let _started = core.recv()|
+-    let _released = core.send(core.sender(), 32)|
 -    let results = core.join_all(slow, fast)|
 -    if ready_value(results.0) != 32 || ready_value(results.1) != 10:|
 -        return 2|
@@ -53923,7 +53930,7 @@ NTestActorInvalidHandleSendReturnsCheckedFailure
 !m $0
 !w $8 $40 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $10 $4 i0 $11 $6 $12 $13 $14 $15 $16 $17 $8
+!x $3 $10 $4 i0 $11 $6 $12 $13 $21 $14 $15 $16 $17 $8
 ?0 (not (eq o3.0 i0))
 !s $17 i1
 ?0 (not (eq o4.0 i0))
@@ -53992,7 +53999,7 @@ NTestActorSendToCanceledActorReturnsCheckedFailure
 !m $0
 !w $8 $43 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $10 $4 i0 $11 $6 $12 $13 $14 $15 $16 $17 $8
+!x $3 $10 $4 i0 $11 $6 $12 $13 $21 $14 $15 $16 $17 $8
 ?0 (not (eq o3.0 i0))
 !s $17 i1
 ?0 (not (eq o4.0 i0))
@@ -54222,7 +54229,7 @@ NTestActorWaitUntilTimesOutBeforeTargetDoneBuildAndRun
 !m $0
 !w $8 $57 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $10 $4 i0 $11 $6 $12 $13 $14 $15 $16 $17 $8
+!x $3 $10 $4 i0 $11 $6 $12 $13 $21 $14 $15 $16 $17 $8
 ?0 (not (eq o3.0 i0))
 !s $17 i1
 ?0 (not (eq o4.0 i0))
@@ -55442,7 +55449,7 @@ NTestActorRecvMsgUntilTimesOutAndReturnsTaggedMessageBuildAndRun
 !m $0
 !w $1 $21 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $1
 ?0 (not (eq o3.0 i0))
 !s $12 i1
 ?0 (not (eq o4.0 i0))
@@ -55756,7 +55763,7 @@ NTestActorsTaggedStressBuildAndRunWithBothRuntimes
 !m $1
 !w $19 $20 i420
 ?0 (not (eq o2.0 i0))
-!x $2 $3 $4 i0 $5 $6 $7 $8 $12 $13 $9 $21 $19
+!x $2 $3 $4 i0 $5 $6 $7 $8 $24 $12 $13 $9 $21 $19
 ?0 (not (eq o3.0 i0))
 !s $21 i1
 ?0 (not (eq o4.0 i0))
@@ -56329,7 +56336,7 @@ NTestActorTransferScalarSendExplainReportIncludesCopyEvidence
 !r $53 i0
 ?0 (not (eq o4.0 i0))
 ?0 (not (json_valid o4.1))
-?1 (eq (json_length o4.1 $54) i141)
+?1 (eq (json_length o4.1 $54) i143)
 ?0 (not (eq (json_text o4.1 $55) $56))
 ?0 (not (eq (json_text o4.1 $57) $58))
 ?1 (not (eq (json_text o4.1 $59) $60))
@@ -81005,7 +81012,7 @@ NTestActorStatusCanceledAfterTaskGroupCancelBuildAndRun
 !m $0
 !w $1 $20 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $17 $10 $11 $12 $13 $1
 ?0 (not (eq o3.0 i0))
 !s $13 i1
 ?0 (not (eq o4.0 i0))
@@ -81167,7 +81174,7 @@ NTestActorUnlinkStopsAbnormalExitPropagationBuildAndRun
 !m $0
 !w $1 $31 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $17 $10 $11 $12 $13 $1
 ?0 (not (eq o3.0 i0))
 !s $13 i1
 ?0 (not (eq o4.0 i0))
@@ -81190,7 +81197,7 @@ NTestActorFailureNonzeroExitBecomesDoneWithoutRestartBuildAndRun
 !m $0
 !w $1 $32 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $17 $10 $11 $12 $13 $1
 ?0 (not (eq o3.0 i0))
 !s $13 i1
 ?0 (not (eq o4.0 i0))
@@ -81213,7 +81220,7 @@ NTestActorLifecycleReceivesPendingMessageFromDoneSenderBuildAndRun
 !m $0
 !w $1 $33 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $17 $10 $11 $12 $13 $1
 ?0 (not (eq o3.0 i0))
 !s $13 i1
 ?0 (not (eq o4.0 i0))
@@ -102864,7 +102871,7 @@ NTestTaskCancellationCheckpointInheritedByNestedChildBuildAndRun
 !m $0
 !w $1 $16 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $1
+!x $3 $4 $5 i0 $6 $7 $8 $9 $18 $10 $11 $1
 ?0 (not (eq o3.0 i0))
 !s $11 i1
 ?0 (not (eq o4.0 i0))
@@ -104595,7 +104602,7 @@ NTestTaskGroupLowersToRuntimeCalls
 !m $0
 !w $17 $18 i420
 ?0 (not (eq o2.0 i0))
-!x $3 $19 $4 i0 $14 $6 $20 $21 $15 $22 $17
+!x $3 $19 $4 i0 $14 $6 $20 $21 $26 $15 $22 $17
 ?0 (not (eq o3.0 i0))
 !s $22 i1
 ?0 (not (eq o4.0 i0))

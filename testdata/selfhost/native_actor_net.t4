@@ -536,6 +536,14 @@ uses io, link:
     observe(active[i], "node command did not start")
     return i
 
+func hear() -> Int
+uses io, link:
+    let i = decimal(token())
+    let mark = bin.pos()
+    let got = line(proc.stdout(child_of(i)))
+    observe(bin.compare(s.text(got), token()) == 0, "different line of a node")
+    return bin.rewind(mark)
+
 func finish_node() -> Int
 uses io, link:
     let i = decimal(token())
@@ -748,6 +756,8 @@ uses io, link:
         return quiet(token())
     if kind == 110:
         return launch_node()
+    if kind == 104:
+        return hear()
     if kind == 119:
         return finish_node()
     if kind == 106:
@@ -832,8 +842,8 @@ uses alloc, io, link, mem:
     t.log("actor network cases", cases)
     t.log("actor network checks", checks)
     let pinned = s.is(content.hash(s.text(book)),
-        "e8443a93667c76f6f589d470a4fce9a046bda38338072b164020ce8a8ad049bb")
-    if !pinned || cases != 28 || checks != 286:
+        "0a891f522b3c93834bba91349ccebdb4601ec32f95fd8694e724e5a9d32275ab")
+    if !pinned || cases != 28 || checks != 295:
         return t.require(false, "unreviewed actor network cases")
     t.require(failures == 0, "different actor network behavior")
     print("PASS actor packets, broker identity, routing and reconnection\n")
