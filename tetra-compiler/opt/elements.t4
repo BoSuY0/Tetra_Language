@@ -1,0 +1,401 @@
+// Reads and stores of elements of lists of records, just before the machine code. The checker and
+// the passes in front of this one see a read as the address of a record, which they know well.
+// Here each read becomes an operation that copies one word or a few words out of the list, so no
+// program keeps an address inside of a list or of a box.
+//
+// A copy of a whole record would be slow for a program that looks at one field. So the pass finds
+// the words that the program reads: through variables, through calls and in every function that
+// the value of a function can name.
+module opt.elements
+
+import base.column as column
+import base.errors as errors
+import base.host as host
+import check.code as ir
+import check.elements as elements
+import check.stack as stack
+import check.symbols as sym
+
+// How many variables and calls stand between a read and the use of one of its words.
+const FAR: Int = 6
+const BLOCKS: Int = 64
+const KEYS: Int = 524288
+const FUNCTIONS: Int = 65536
+
+// The function between these instructions, and the bytes of its frame.
+var head: Int
+var stop: Int
+var frame: Int
+// The words that somebody reads.
+var read_words: u64
+// What a function reads of a record that it gets: nothing is known, or it is being looked up, or
+// the two halves of the words.
+var states: ptr
+var low: ptr
+var high: ptr
+// The functions that a value can name.
+var named: ptr
+var named_count: Int
+// Blocks of the frame for a value that one instruction uses up, and the last use of each.
+var block_at: [64]Int
+var block_words: [64]Int
+var block_until: [64]Int
+var block_count: Int
+
+func need(from: Int, count: Int) -> Int
+uses io:
+    if from < 0:
+        return errors.fail("a read in front of an element")
+    for word in from..<(from + count):
+        if word < 64:
+            read_words = read_words | 1u64 << word as u64
+    return count
+
+// The address of `count` words, the first of which is the word `from` of the record, is a value
+// at this height of the stack in front of `start`. Mark the words that its user reads.
+func follow(start: Int, height: Int, from0: Int, count0: Int, far: Int) -> Int
+uses io:
+    var from = from0
+    var count = count0
+    var k = start
+    while k < stop && !stack.targeted(k):
+        let tag = ir.op(k)
+        let above = stack.height(k) - height - 1
+        if passes_by(k, above):
+            k += 1
+            continue
+        if tag == ir.FIELD && ir.aux(k) != 0:
+            from += ir.arg(k)
+            count = ir.aux(k)
+            k += 1
+            continue
+        if tag == ir.FIELD:
+            return need(from + ir.arg(k), 1)
+        if tag == ir.DEREF || tag == ir.TAG:
+            return need(from, 1)
+        if tag == ir.POP:
+            return 0
+        if far < FAR && tag == ir.SAVE && ir.aux(k) == 0:
+            return variable(ir.arg(k), from, count, far + 1)
+        if far < FAR && (tag == ir.CALL || tag == ir.DYNAMIC):
+            return argument(k, ir.aux(k) - 1 - above, from, count, far + 1)
+        break
+    return need(from, count)
+
+// The instruction does not touch the value that so many others lie on.
+func passes_by(k: Int, above: Int) -> Bool:
+    let tag = ir.op(k)
+    return tag == 0 || !ir.leaves(tag) && tag != ir.UNWIND && above >= stack.takes(k)
+
+func variable(slot: Int, from: Int, count: Int, far: Int) -> Int
+uses io:
+    for i in (head + 1)..<stop:
+        if ir.arg(i) == slot && ir.frame_word(ir.op(i)) && ir.op(i) != ir.SAVE:
+            if ir.op(i) != ir.LOCAL || ir.aux(i) != 0:
+                return need(from, count)
+            follow(i + 1, stack.height(i), from, count, far)
+    return count
+
+func argument(call: Int, param: Int, from: Int, count: Int, far: Int) -> Int
+uses io:
+    let id = ir.arg(call)
+    if ir.op(call) == ir.CALL:
+        return pass_to(id, param, from, count, far)
+    // Another object can bring functions of its own.
+    if id <= 0 || param < 0 || host.object() || host.native_object() || host.kernel() ||
+       host.system_link() || host.mesh():
+        return need(from, count)
+    var found = false
+    for n in 0..<named_count:
+        let target = column.read(named, n)
+        if sym.same_abi(id, target):
+            found = true
+            pass_to(target, param, from, count, far)
+    if !found:
+        return need(from, count)
+    return count
+
+func pass_to(id: Int, param: Int, from: Int, count: Int, far: Int) -> Int
+uses io:
+    if id <= 0 || param < 0 || param >= sym.size(id) || sym.mode(id, param) > 1 ||
+       sym.asynchronous(id) || sym.first_header(id) != 0 || !sym.record(sym.argtype(id, param)):
+        return need(from, count)
+    let first = sym.value(id)
+    if first < 0 || first + 1 >= ir.pc() || ir.op(first) != ir.ENTER || ir.aux(first) != id ||
+       ir.op(first + 1) == ir.IMPORT:
+        return need(from, count)
+    let key = sym.key(id, param)
+    if column.read(states, key) == 0:
+        column.write(states, key, 1)
+        let seen = look_into(id, first, (sym.parameter_base(id) - param) * 8, param, far)
+        column.write(low, key, seen as Int)
+        column.write(high, key, (seen >> 32u64) as Int)
+        column.write(states, key, 2)
+    else if column.read(states, key) == 1:
+        return need(from, count)
+    let words0 = column.read(low, key) as u32 as u64
+    let words = words0 | column.read(high, key) as u32 as u64 << 32u64
+    for word in 0..<count:
+        if word >= 64 || (words >> word as u64) & 1u64 != 0u64:
+            need(from + word, 1)
+    return count
+
+// The words that a function reads of the record at a parameter.
+func look_into(id: Int, first: Int, slot: Int, param: Int, far: Int) -> u64
+uses io:
+    let head0 = head
+    let stop0 = stop
+    let words0 = read_words
+    head = first
+    stop = first + 1
+    while stop < ir.pc() && ir.op(stop) != ir.ENTER:
+        stop += 1
+    read_words = 0u64
+    variable(slot, 0, sym.returned(sym.argtype(id, param)), far)
+    let words = read_words
+    head = head0
+    stop = stop0
+    read_words = words0
+    return words
+
+// The words of a block that the program reads. Its address is a value behind the instruction
+// `site`, and other instructions can name the block itself.
+func measure(site: Int, height: Int, block: Int, count: Int) -> u64
+uses io:
+    read_words = 0u64
+    follow(site + 1, height, 0, count, 0)
+    for i in (head + 1)..<stop:
+        if block != 0 && ir.frame_word(ir.op(i)) && ir.arg(i) >= block &&
+           ir.arg(i) < block + count * 8:
+            need(0, count)
+    return read_words
+
+// The instruction that uses up the value at this height, or the end of the function.
+func user(start: Int, height: Int) -> Int
+uses io:
+    var k = start
+    while k < stop && !stack.targeted(k):
+        let above = stack.height(k) - height - 1
+        if !passes_by(k, above):
+            let tag = ir.op(k)
+            if ir.leaves(tag) && tag != ir.RET:
+                return stop
+            if tag == ir.SETFIELD && (above != 0 || ir.aux(k) == 0) || tag == ir.STORE ||
+               tag == ir.WRITE:
+                return errors.fail("the address of an element leaves its instruction")
+            return k
+        k += 1
+    return stop
+
+func reserve(words: Int) -> Int:
+    frame += words * 8
+    return -frame
+
+// A block that nobody else uses between these instructions.
+func block_for(words: Int, from: Int, until: Int) -> Int
+uses io:
+    for n in 0..<block_count:
+        if block_until[n] < from && block_words[n] >= words:
+            block_until[n] = until
+            return block_at[n]
+    let block = reserve(words)
+    if block_count < BLOCKS:
+        block_at[block_count] = block
+        block_words[block_count] = words
+        block_until[block_count] = until
+        block_count += 1
+    return block
+
+// A variable that only ever names this block: read the block instead of the variable. The value
+// can also be zero after an operation that looks for an element that is not set.
+func name_block(save: Int, block: Int, loose: Bool) -> Int
+uses io:
+    let slot = ir.arg(save)
+    if host.debug() || save >= stop || ir.op(save) != ir.SAVE || ir.aux(save) != 0 || slot >= 0 ||
+       stack.targeted(save):
+        return 0
+    for i in (head + 1)..<stop:
+        if ir.arg(i) == slot && i != save && ir.frame_word(ir.op(i)) && ir.op(i) != ir.LOCAL:
+            return 0
+    var others = 0
+    for i in (head + 1)..<stop:
+        if ir.arg(i) != slot || ir.op(i) != ir.LOCAL:
+            continue
+        let field = ir.op(i + 1) == ir.FIELD && !stack.targeted(i + 1)
+        if ir.aux(i) != 0 || !field && loose:
+            others += 1
+        else:
+            name_part(i, block)
+    if others == 0:
+        ir.rewrite(save, ir.POP, 0, 0)
+    return others
+
+// The instruction gives the address of the block. Read a part of it at once.
+func name_part(i: Int, block: Int) -> Int
+uses io:
+    var at = block
+    var k = i + 1
+    while k < stop && !stack.targeted(k) && (ir.op(k) == 0 || ir.op(k) == ir.FIELD):
+        if ir.op(k) == ir.FIELD:
+            at += ir.arg(k) * 8
+            ir.erase(k)
+            if ir.aux(k) == 0:
+                return ir.rewrite(i, ir.LOCAL, at, 0)
+        k += 1
+    return ir.rewrite(i, ir.REF, at, 0)
+
+// A new record with two parts, such as an optional element, begins right behind the read of its
+// second part. Read this part into its place there instead of copying it once more.
+func put_inside(load: Int, block: Int) -> Int
+uses io:
+    var k = load + 1
+    while k + 1 < stop && !stack.targeted(k) && (ir.op(k) == 0 || ir.op(k) == ir.POP ||
+       ir.op(k) == ir.IMM):
+        k += 1
+    if k + 1 >= stop || ir.op(k) != ir.REF || ir.arg(k) != block || stack.targeted(k) ||
+       ir.op(k + 1) != ir.RECORD || stack.targeted(k + 1) || stack.takes(k + 1) != 2:
+        return block
+    let shape = ir.aux(k + 1)
+    if sym.record(sym.argtype(shape, 0)) || !sym.record(sym.argtype(shape, 1)):
+        return block
+    for i in (head + 1)..<stop:
+        if i != load && i != k && ir.frame_word(ir.op(i)) && ir.arg(i) >= block &&
+           ir.arg(i) < block + sym.returned(sym.argtype(shape, 1)) * 8:
+            return block
+    let whole = ir.arg(k + 1)
+    ir.patch(load, whole + sym.offset(shape, 1) * 8)
+    ir.rewrite(k, ir.SAVE, whole + sym.offset(shape, 0) * 8, 0)
+    ir.rewrite(k + 1, ir.REF, whole, 0)
+    return whole
+
+// The value of the instruction `last` is the address of an element. The instruction `first`
+// takes its list and its index. Turn both into one operation.
+func lower_read(first: Int, last: Int, list: Int, check: Int) -> Int
+uses io:
+    var missing = elements.TRAPS
+    if last != first:
+        missing = elements.REPORTS
+    let height = stack.height(first) - 2
+    var from = 0
+    var count = sym.returned(sym.item(list))
+    var k = last + 1
+    if last != first:
+        ir.erase(last)
+    while k < stop && !stack.targeted(k) &&
+       (ir.op(k) == 0 || ir.op(k) == ir.FIELD && ir.aux(k) != 0):
+        if ir.op(k) == ir.FIELD:
+            from += ir.arg(k)
+            count = ir.aux(k)
+            ir.erase(k)
+        k += 1
+    let next = k < stop && !stack.targeted(k)
+    if next && (ir.op(k) == ir.FIELD || ir.op(k) == ir.DEREF && ir.aux(k) == 0):
+        var word = from
+        if ir.op(k) == ir.FIELD:
+            word += ir.arg(k)
+        ir.erase(k)
+        return ir.rewrite(first, ir.LOAD_FIELD, 0,
+            elements.row(list, word, 1, 1u64, missing, check))
+    var block = 0
+    if next && ir.op(k) == ir.COPY && ir.aux(k) == count:
+        block = ir.arg(k)
+        ir.erase(k)
+        k += 1
+    let words = measure(k - 1, height, block, count)
+    if block == 0:
+        while count > 1 && count <= 64 && (words >> (count - 1) as u64) & 1u64 == 0u64:
+            count -= 1
+        let until = user(k, height)
+        if until < stop && ir.op(until) != ir.SAVE:
+            block = block_for(count, first, until)
+        else:
+            block = reserve(count)
+    let detail = elements.row(list, from, count, words, missing, check)
+    ir.rewrite(first, ir.LOAD_ELEMENT, block, detail)
+    name_block(k, block, false)
+    return put_inside(first, block)
+
+// The checker has reserved the block of this operation.
+func narrow(i: Int) -> Int
+uses io:
+    let detail = ir.aux(i)
+    var k = i + 1
+    if ir.op(k) == ir.IMM && ir.op(k + 1) == ir.POP && ir.aux(k + 1) == ir.HANDOFF:
+        stack.remove(k, k + 2)
+        k += 2
+    let block = ir.arg(i)
+    let words = measure(k - 1, stack.height(i) - 2, block, elements.count(detail))
+    ir.detail(i, elements.narrowed(detail, words))
+    return name_block(k, block, elements.loose(detail))
+
+func records(list: Int) -> Bool:
+    return list >= 700000 && sym.record(sym.item(list)) && !elements.boxed_islands(sym.item(list))
+
+func lower_function() -> Int
+uses io:
+    frame = (ir.arg(head) + 7) & -8
+    block_count = 0
+    for i in (head + 1)..<stop:
+        let tag = ir.op(i)
+        if tag == ir.INDEX && records(ir.arg(i)):
+            lower_read(i, i, ir.arg(i), ir.aux(i))
+        else if tag == ir.PUT && records(ir.arg(i)):
+            let words = sym.returned(sym.item(ir.arg(i)))
+            ir.rewrite(i, ir.STORE_ELEMENT, 0,
+                elements.row(ir.arg(i), 0, words, elements.all(), elements.TRAPS, ir.aux(i)))
+        else if tag == ir.DEREF && ir.arg(i) != 0:
+            if ir.op(i - 1) != ir.COLLECTION || ir.arg(i - 1) != ir.LIVE_CELL:
+                return errors.fail("a box without its list")
+            if elements.boxed_islands(ir.arg(i)):
+                ir.patch(i, 0)
+            else:
+                lower_read(i - 1, i, sym.collection(ir.arg(i)), 0)
+        else if tag == ir.LOAD_ELEMENT || tag == ir.TAKE_ELEMENT:
+            narrow(i)
+    return ir.patch(head, frame)
+
+// Whether the program has such a list at all.
+func present() -> Bool:
+    for i in 0..<ir.pc():
+        let tag = ir.op(i)
+        if tag == ir.DEREF:
+            if ir.arg(i) != 0:
+                return true
+        else if ir.elements(tag) || (tag == ir.INDEX || tag == ir.PUT) && records(ir.arg(i)):
+            return true
+    return false
+
+func find_values() -> Int
+uses io:
+    let seen = column.reserve(FUNCTIONS)
+    for i in 0..<ir.pc():
+        if ir.lends_function(ir.op(i)) && ir.arg(i) > 0 && column.read(seen, ir.arg(i)) == 0:
+            column.write(seen, ir.arg(i), 1)
+            column.write(named, named_count, ir.arg(i))
+            named_count += 1
+    column.release(seen)
+    return named_count
+
+pub func lower() -> Int
+uses io:
+    if host.check_only() || host.tsir() || host.pinning() || host.listing() || !present():
+        return 0
+    states = column.reserve(KEYS)
+    low = column.reserve(KEYS)
+    high = column.reserve(KEYS)
+    named = column.reserve(FUNCTIONS)
+    find_values()
+    var i = 0
+    while i < ir.pc():
+        head = i
+        stop = i + 1
+        while stop < ir.pc() && ir.op(stop) != ir.ENTER:
+            stop += 1
+        if ir.op(head) == ir.ENTER:
+            lower_function()
+        i = stop
+    states = column.release(states)
+    low = column.release(low)
+    high = column.release(high)
+    named = column.release(named)
+    return i

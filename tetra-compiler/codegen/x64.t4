@@ -47,6 +47,7 @@ import codegen.telemetry as telemetry
 import codegen.linked_heap as bridge
 import codegen.float as floating
 import codegen.collections as collections
+import codegen.elements as elements
 import link.fixups as links
 import codegen.actor_provider as provider
 import link.dwarf as dwarf
@@ -67,6 +68,7 @@ import opt.state_paths as paths
 import base.host as host
 import base.timing as timing
 import base.errors as errors
+import check.stored as stored
 import check.symbols as sym
 import check.sensitive as sensitive
 
@@ -263,10 +265,10 @@ uses io:
         bin.triple(0x48, 0x8b, 0)
     else:
         fast.guard(ty, mode >= 0, bounds)
-    if sym.inline_items(ty):
-        return element(store, sym.stride(ty))
     if ty >= 700000:
-        let width = sym.stride(ty)
+        if sym.record(sym.item(ty)):
+            return errors.fail("a list of records without its own operations")
+        let width = stored.stride(ty)
         if width == 2:
             if store:
                 bin.triple(0x66, 0x89, 0x14)
@@ -279,28 +281,11 @@ uses io:
             bin.triple(0x8b, 4, 0x88)
             return bin.byte0(0x50)
         if width == 8:
-            let item = sym.item(ty)
-            if store && sym.record(item):
-                let words = sym.returned(item)
-                bin.triple(0x48, 0x8d, 4)
-                bin.pair(0xc8, 0x50)
-                bin.triple(0x48, 0x89, 0xd6)
-                bin.byte0(0xba)
-                bin.word(words * 8)
-                storage.reserve(bounds)
-                bin.byte0(0x58)
-                bin.triple(0x48, 0x89, 0x38)
-                return copy_words(words)
             if store:
                 bin.triple(0x48, 0x89, 0x14)
                 return bin.byte0(0xc8)
             bin.triple(0x48, 0x8b, 4)
-            bin.byte0(0xc8)
-            if sym.record(item):
-                bin.triple(0x48, 0x85, 0xc0)
-                bin.pair(0xf, 0x84)
-                links.relative(bounds)
-            return bin.byte0(0x50)
+            return bin.pair(0xc8, 0x50)
     if store:
         return fast.store_index(ty)
     if ty == 13:
@@ -311,26 +296,6 @@ uses io:
     else:
         bin.triple(0xf, 0xb6, 0x4)
         bin.byte0(0x8)
-    return bin.byte0(0x50)
-
-// rax: elements; rcx: index; rdx: record to store. A store overwrites the
-// element in place and marks it as set. A read needs a set element.
-func element(store: Bool, width: Int) -> Int:
-    addressing.multiply(1, width)
-    if store:
-        bin.triple(0x48, 0x89, 0xd6)
-        bin.triple(0x48, 0x8d, 0x7c)
-        bin.pair(8, 8) // lea rdi, [rax + rcx + 8]
-        bin.triple(0x48, 0xc7, 4)
-        bin.byte0(8)
-        bin.word(1)
-        return copy_words(width / 8 - 1)
-    bin.triple(0x48, 0x83, 0x3c)
-    bin.pair(8, 0)
-    bin.pair(0xf, 0x84)
-    links.relative(bounds)
-    bin.triple(0x48, 0x8d, 0x44)
-    bin.pair(8, 8) // lea rax, [rax + rcx + 8]
     return bin.byte0(0x50)
 
 func buffer_header(offset: Int, length: Int, bytes: Int) -> Int:
@@ -363,11 +328,6 @@ func frame_copy(offset: Int, detail: Int) -> Int:
     buffer_header(offset, detail / 16, ir.copy_bytes(detail))
     return bin.pair(0xf3, 0xa4)
 
-func copy_words(words: Int) -> Int:
-    bin.byte0(0xb9)
-    bin.word(words)
-    return bin.triple(0xf3, 0x48, 0xa5)
-
 func snapshot(slot: Int, words: Int) -> Int:
     bin.byte0(0x58)
     bin.triple(0x48, 0x85, 0xc0)
@@ -379,7 +339,7 @@ func snapshot(slot: Int, words: Int) -> Int:
     bin.triple(0x48, 0x8d, 0xbd)
     bin.word(slot)
     bin.triple(0x48, 0x89, 0xf8)
-    copy_words(words)
+    collections.copy_words(words)
     bin.triple(0x48, 0xf, 0xba)
     bin.pair(0xe8, 63)
     bin.patch(plain, bin.pos() - plain - 4)
@@ -605,14 +565,16 @@ func take() -> Int:
 
 // Instructions that end with `push rax`, and instructions that begin with take(). Between
 // two of them, with no jump to the second one, neither the push nor the pop is needed.
-func gives(tag: Int, a: Int, b: Int) -> Bool:
+func gives(tag: Int, a: Int, b: Int) -> Bool
+uses io:
     if tag == ir.BINARY || tag == ir.NEG:
         return !sym.floating(b)
     if tag == ir.CAST:
         return !sym.floating(a) && !sym.floating(b)
     return tag == ir.CALL || tag == ir.REF || tag == ir.LESS || tag == ir.NOT ||
         tag == ir.COMPLEMENT || tag == ir.OFFSET || tag == ir.TAG || tag == ir.EQUAL_TAG ||
-        tag == ir.FIELD && b != 0 || tag == ir.RECORD
+        tag == ir.FIELD && b != 0 || tag == ir.RECORD ||
+        ir.elements(tag) && elements.gives(tag, b)
 
 func takes(tag: Int, a: Int, b: Int) -> Bool:
     if tag == ir.CAST:
@@ -705,7 +667,7 @@ uses io:
             bin.triple(0x48, 0x8b, 0x7d)
             bin.byte0(16)
             bin.triple(0x48, 0x89, 0xf8)
-            copy_words(a)
+            collections.copy_words(a)
         else:
             take()
         fault.leave(1)
@@ -835,7 +797,7 @@ uses io:
             else if a != 0:
                 bin.triple(0x48, 0x83, 0xc7)
                 bin.byte0(a * 8)
-            return copy_words(b)
+            return collections.copy_words(b)
         bin.pair(0x59, 0x58)
         bin.byte0(0x48)
         return fast.field(0x89, 8, a * 8)
@@ -865,6 +827,8 @@ uses io:
         return collections.generate(tag, a, bounds)
     if tag == ir.INDEX || tag == ir.PUT:
         return indexed(tag == ir.PUT, a, b)
+    if ir.elements(tag):
+        return elements.generate(tag, a, b, bounds)
     if tag == ir.LENGTH:
         take()
         return bin.triple(0xff, 0x70, 0xf8)
@@ -896,7 +860,7 @@ uses io:
                 bin.word(a * 8)
                 storage.reserve(bounds)
             bin.triple(0x48, 0x89, 0xf8)
-            copy_words(a)
+            collections.copy_words(a)
             if b == 2:
                 bin.triple(0x48, 0xf, 0xba)
                 bin.pair(0xe8, 62)
@@ -1035,7 +999,7 @@ uses io:
         bin.pair(0x5e, 0x48)
         fast.frame(0x8d, 0xbd, a)
         bin.byte0(0x57)
-        return copy_words(b)
+        return collections.copy_words(b)
     if tag == ir.RECORD:
         var i = sym.size(b)
         while i > 0:
@@ -1047,7 +1011,7 @@ uses io:
             else:
                 bin.pair(0x5e, 0x48)
                 fast.frame(0x8d, 0xbd, at)
-                copy_words(nested)
+                collections.copy_words(nested)
         bin.byte0(0x48)
         fast.frame(0x8d, 0x85, a)
         return bin.byte0(0x50)
@@ -1305,7 +1269,7 @@ uses io:
     let i = pause + 1
     let tag = ir.op(i)
     if tag != ir.CALL && tag != ir.DYNAMIC && tag != ir.STRING_COPY && tag != ir.SLICE_COPY &&
-       tag != ir.TEXT_WINDOW && tag != ir.NEW:
+       tag != ir.TEXT_WINDOW && tag != ir.NEW && tag != ir.STORE_ELEMENT:
         return errors.fail("a pause of an arena lost its instruction")
     links.label(i)
     plan.site(i)
@@ -1343,6 +1307,7 @@ uses io:
 pub func generate() -> Int
 uses io:
     let started = timing.tick()
+    collections.share_nothing()
     if host.kernel() && !host.relocatable():
         return bare_image()
     let ordinary = objects.prepare(owner.prepare(storage.bytes()), sensitive.required())
@@ -1420,6 +1385,7 @@ uses io:
     objects.emit()
     if provider.active():
         scheduler.adapters(bounds)
+    collections.share_copies(true)
     let allocate = !host.debug() && !host.memory_holders()
     let vectorize = !host.debug() && !host.no_sse()
     // Object allocations belong to the consumer's heap. There is no private

@@ -1,0 +1,172 @@
+// An operation on an element of a list of records names the list and the index. No address
+// inside of a list ever becomes a value, so nobody has to know how long an element stays in its
+// place or how wide its fields are there. What else such an operation needs stands in a row
+// here. The detail of the instruction is the number of the row:
+//   the type of the list,
+//   the words of the record that matter: the first one, their count and which of them,
+//   what happens to a missing element,
+//   the bounds check, as in the detail of INDEX.
+module check.elements
+
+import base.column as column
+import base.errors as errors
+import check.code as ir
+import check.symbols as sym
+
+// A wrong index or an element that is not set is a trap, or a fault with a report. Or the
+// operation gives zero for an element that is not set.
+pub const TRAPS: Int = 0
+pub const REPORTS: Int = 1
+pub const LOOKS: Int = 2
+
+const ROWS: Int = 262144
+const FIELDS: Int = 7
+// Twice as many places as rows, so that a search ends soon.
+const PLACES: Int = 524287
+
+var table: ptr
+var places: ptr
+var rows: Int
+var wanted: [7]Int
+
+pub func all() -> u64:
+    return 0xffffffffffffffffu64
+
+func same(n: Int) -> Bool
+uses io:
+    for i in 0..<FIELDS:
+        if column.read(table, n * FIELDS + i) != wanted[i]:
+            return false
+    return true
+
+// Equal operations share a row, so a row never changes.
+pub func row(list0: Int, first0: Int, count0: Int, needs0: u64, missing0: Int, check0: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if table == nil:
+        table = column.reserve(ROWS * FIELDS)
+        places = column.reserve(PLACES + 1)
+    wanted[0] = list0
+    wanted[1] = first0
+    wanted[2] = count0
+    wanted[3] = needs0 as Int
+    wanted[4] = (needs0 >> 32u64) as Int
+    wanted[5] = missing0
+    wanted[6] = check0
+    var at = 0
+    for i in 0..<FIELDS:
+        at = (at * 31 + wanted[i]) & PLACES
+    while column.read(places, at) != 0:
+        if same(column.read(places, at)):
+            return column.read(places, at)
+        at = (at + 1) & PLACES
+    if rows + 1 >= ROWS:
+        return errors.fail("too many operations on lists of records")
+    rows += 1
+    column.write(places, at, rows)
+    for i in 0..<FIELDS:
+        column.write(table, rows * FIELDS + i, wanted[i])
+    return rows
+
+pub func list(detail: Int) -> Int
+uses io:
+    return column.read(table, detail * FIELDS)
+
+pub func first(detail: Int) -> Int
+uses io:
+    return column.read(table, detail * FIELDS + 1)
+
+pub func count(detail: Int) -> Int
+uses io:
+    return column.read(table, detail * FIELDS + 2)
+
+func needs(detail: Int) -> u64
+uses io:
+    let low = column.read(table, detail * FIELDS + 3) as u32 as u64
+    return low | column.read(table, detail * FIELDS + 4) as u32 as u64 << 32u64
+
+// Whether the program reads this word of the record, counted from the first one.
+pub func needed(detail: Int, word: Int) -> Bool
+uses io:
+    return word >= 64 || (needs(detail) >> word as u64) & 1u64 != 0u64
+
+// How many words the program reads.
+pub func needs_count(detail: Int) -> Int
+uses io:
+    var n = 0
+    for word in 0..<count(detail):
+        if needed(detail, word):
+            n += 1
+    return n
+
+pub func missing(detail: Int) -> Int
+uses io:
+    return column.read(table, detail * FIELDS + 5)
+
+pub func loose(detail: Int) -> Bool
+uses io:
+    return missing(detail) == LOOKS
+
+pub func check(detail: Int) -> Int
+uses io:
+    return column.read(table, detail * FIELDS + 6)
+
+// The same operation for a program that reads only these words.
+pub func narrowed(detail: Int, needs0: u64) -> Int
+uses io:
+    return row(list(detail), first(detail), count(detail), needs0, missing(detail), check(detail))
+
+pub func operates(i: Int) -> Bool:
+    return ir.elements(ir.op(i))
+
+// Each element of the list has a box of its own.
+pub func boxed(i: Int) -> Bool
+uses io:
+    return operates(i) && !sym.inline_items(list(ir.aux(i)))
+
+// Its code calls the heap, which keeps no register.
+pub func calls(i: Int) -> Bool
+uses io:
+    let tag = ir.op(i)
+    return (tag == ir.STORE_ELEMENT || tag == ir.TAKE_ELEMENT) && boxed(i)
+
+// The instruction compares an index with the length of a list.
+pub func accesses(i: Int) -> Bool:
+    return ir.op(i) == ir.INDEX || ir.op(i) == ir.PUT || operates(i)
+
+pub func stores(i: Int) -> Bool:
+    return ir.op(i) == ir.PUT || ir.op(i) == ir.STORE_ELEMENT
+
+// The list and the bounds check of such an instruction.
+pub func accessed(i: Int) -> Int
+uses io:
+    if operates(i):
+        return list(ir.aux(i))
+    return ir.arg(i)
+
+pub func checked(i: Int) -> Int
+uses io:
+    if operates(i):
+        return check(ir.aux(i))
+    return ir.aux(i)
+
+// The whole record of the element whose list and index are on the stack goes into a block of
+// the frame. The value is the address of that block.
+pub func load(item: Int, taking: Bool, missing0: Int) -> Int
+uses io:
+    let words = sym.returned(item)
+    let detail = row(sym.collection(item), 0, words, all(), missing0, 0)
+    if taking:
+        return ir.emit(ir.TAKE_ELEMENT, sym.reserve(words * 8), detail)
+    return ir.emit(ir.LOAD_ELEMENT, sym.reserve(words * 8), detail)
+
+// The list, the index and the address of the new record are on the stack.
+pub func store(item: Int) -> Int
+uses io:
+    let detail = row(sym.collection(item), 0, sym.returned(item), all(), LOOKS, 0)
+    return ir.emit(ir.STORE_ELEMENT, 0, detail)
+
+// A record that keeps islands has their headers behind its words, and its fields lead there. It
+// stays in a box of its own, which only the code for islands may address.
+pub func boxed_islands(item: Int) -> Bool:
+    return sym.island_fields(item) != 0

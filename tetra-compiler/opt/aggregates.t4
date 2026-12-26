@@ -7,6 +7,7 @@ import check.attributes as attrs
 import check.catalog as catalog
 import check.closures as closures
 import check.code as ir
+import check.elements as elements
 import check.members as members
 import check.strings as strings
 import opt.address_loans as addresses

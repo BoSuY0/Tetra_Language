@@ -17,12 +17,14 @@ import base.column as column
 import base.diagnostic as diagnostic
 import base.host as host
 import base.corpus as corpus
+import check.elements as elements
 import check.environments as policy
 import check.generic as gen
 import check.loans as loans
 import check.places as places
 import check.resources as leases
 import check.sensitive as sensitive
+import check.stored as stored
 import check.symbols as sym
 import check.views as views
 
@@ -209,8 +211,11 @@ func returned(t: Int, stop: Int) -> Bool:
 func releasable(ty: Int, depth: Int) -> Bool
 uses io:
     // Region headers and unknown layouts inside an element need the frame.
-    if depth > 16 || sym.fixed(ty):
+    if depth > 16:
         return false
+    if sym.fixed(ty):
+        // Plain elements need no release.
+        return members.leaves(ty, 0) == 0 && sym.island_fields(ty) == 0
     if slots.managed(ty):
         let item = sym.item(ty)
         return members.leaves(item, 0) > 0 && sym.island_fields(item) == 0 &&
@@ -429,7 +434,8 @@ uses io:
     return ir.emit(ir.IMM, n, 1)
 
 // One stored element: 0 is a buffer, 1 a callable, 2 a slice followed by the
-// shape of its elements, and n * 4 + 3 a boxed record with n owned leaves.
+// shape of its elements, and n * 4 + 3 a boxed record with n owned leaves. The place of a leaf
+// in the box, in bytes, stands in front of its shape.
 func shape(record: Int, ty: Int) -> Int
 uses io:
     if sym.callable(ty):
@@ -440,18 +446,21 @@ uses io:
     if !sym.record(ty):
         return word(record, 0)
     word(record, members.leaves(ty, 0) * 4 + 3)
-    return boxed(record, ty, 0)
+    return boxed(record, ty, ty, 0)
 
-func boxed(record: Int, ty: Int, offset: Int) -> Int
+func boxed(record: Int, item: Int, ty: Int, offset: Int) -> Int
 uses io:
     var i = 0
     while i < sym.size(ty - 32):
         let field = sym.argtype(ty - 32, i)
         let at = offset + sym.offset(ty - 32, i)
         if sym.record(field):
-            boxed(record, field, at)
+            boxed(record, item, field, at)
         else if sym.slice(field) || field == 3 || sym.callable(field):
-            word(record, at)
+            var place = at * 8
+            if !elements.boxed_islands(item):
+                place = stored.offset(item, at)
+            word(record, place)
             shape(record, field)
         i += 1
     return record

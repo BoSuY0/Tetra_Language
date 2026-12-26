@@ -1,0 +1,1310 @@
+# What a program can see of the elements of a list: views, copies, stores and the end of an
+# element. The answers do not depend on the place where a list keeps its records.
+( common
+: main.t4
++ module trial
++
++ import lib.core.collections.vector as vec
++
++ struct Row:
++     id: Int
++     live: Bool
++     name: String
++
++ struct Spot:
++     x: Int
++     y: Int
++
++ struct Box:
++     rows: []Row
++     tag: Int
++
++ func text(k: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefghijklmnopqrstuvwxyz0123456789"
++     return all.window(k % 20, 13).copy()
++
++ func row(k: Int) -> Row
++ uses alloc, mem:
++     return Row(id: k, live: true, name: text(k))
++
++ func rows3() -> []Row
++ uses alloc, mem:
++     var l = core.collection_new<Row>(3)
++     for k in 0..<3:
++         l[k] = row(k)
++     return l
++
++ func spots3() -> []Spot
++ uses alloc, mem:
++     var l = core.collection_new<Spot>(3)
++     for k in 0..<3:
++         l[k] = Spot(x: k, y: 10 + k)
++     return l
++
++ func say(n: Int) -> Int
++ uses io:
++     print("{n} ")
++     return n
++
++ func pick(l: borrow []Row, k: Int) -> borrow Row:
++     return l[k]
++
++ func spick(l: borrow []Spot, k: Int) -> borrow Spot:
++     return l[k]
++
++ func stir() -> Int
++ uses alloc, mem:
++     var a = core.make_u8(13)
++     for i in 0..<13:
++         a[i] = 238u8
++     return a[3] as Int - 238
+)
+( gives STATUS TEXT
+$ tetra build --target linux-x64 -I @/. -o program main.t4
+$ program
+? {STATUS}
+" {TEXT}
+$ tetra build --target linux-x86 -I @/. -o program main.t4
+$ program
+? {STATUS}
+" {TEXT}
+)
+( refused TEXT
+$ tetra check -I @/. main.t4
+? 1
+! {TEXT}
+)
+= writing through an element
+# A program changes a variable and stores it back. An element is never a place to write to.
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     l[0].id = 4
++     return l[0].id
+. refused '.': expected =
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = spots3()
++     l[0].x = 4
++     return l[0].x
+. refused '.': expected =
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = spots3()
++     l[0].x += 4
++     return l[0].x
+. refused '.': expected =
+. common
++
++ func f(r: inout Row) -> Int:
++     r.id = 9
++     return 0
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     f(l[0])
++     return l[0].id
+. refused 'l': an element cannot be inout, change a variable and store it back
+. common
++
++ func f(r: inout Int) -> Int:
++     r = 9
++     return 0
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     f(l[0].id)
++     return l[0].id
+. refused 'l': an element cannot be inout, change a variable and store it back
+. common
++
++ extension Row:
++     func up(self: inout Row) -> Int:
++         self.id += 1
++         return self.id
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     l[0].up()
++     return l[0].id
+. refused '.': expected =
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Box>(2)
++     l[0] = Box(rows: rows3(), tag: 1)
++     l[0].rows[1] = row(9)
++     return l[0].rows[1].id
+. refused '.': expected =
+. common
++
++ func f(l: inout []Row) -> Int
++ uses alloc, mem, io:
++     l[0] = row(9)
++     return 0
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Box>(2)
++     l[0] = Box(rows: rows3(), tag: 1)
++     f(l[0].rows)
++     return l[0].rows[0].id
+. refused 'l': an element cannot be inout, change a variable and store it back
+. common
++
++ struct Data:
++     cells: []Int
++     n: Int
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Data>(2)
++     l[0] = Data(cells: core.make_i32(3), n: 2)
++     l[0].cells[1] = 7
++     return l[0].cells[1]
+. refused '.': expected =
+. common
++
++ struct Data:
++     cells: []Int
++     n: Int
++ func set(c: inout []Int) -> Int
++ uses mem:
++     c[1] = 8
++     return 0
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Data>(2)
++     l[0] = Data(cells: core.make_i32(3), n: 2)
++     set(l[0].cells)
++     return l[0].cells[1]
+. refused 'l': an element cannot be inout, change a variable and store it back
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     var r = l[1]
++     r.id = 44
++     l[1] = r
++     stir()
++     print(l[1].name)
++     return l[1].id
+. gives 44 bcdefghijklmn
+= an element is taken or copied
+# Taking an owning element empties it. A plain element is copied.
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     let r = l[0]
++     return r.id + l[0].id
+. refused 'l': collection element is already empty
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = spots3()
++     let r = l[0]
++     l[0] = Spot(x: 7, y: 7)
++     return r.y + l[0].x
+. gives 17
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Row>(2)
++     var k = say(1)
++     return l[k].id
+. refused 'l': read requires an initialized collection slot
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     var k = say(1)
++     let r = l[k]
++     print(r.name)
++     var j = say(1)
++     return l[j].id
+. refused 'l': collection element may alias a taken index
+. common
++
++ func first(l: consume []Row) -> Row
++ uses alloc, mem:
++     return l[1]
++ func main() -> Int
++ uses alloc, mem, io:
++     let r = first(rows3())
++     stir()
++     print(r.name)
++     return r.id
+. gives 1 bcdefghijklmn
+. common
++
++ func first(l: inout []Row) -> Row
++ uses alloc, mem:
++     return l[1]
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     let r = first(l)
++     l[1] = row(5)
++     print(r.name)
++     return r.id + l[1].id
+. refused ']': inout collection element must be restored on every exit
+. common
++
++ func f() -> String
++ uses alloc, mem:
++     var l = rows3()
++     return l[1].name
++ func main() -> Int
++ uses alloc, mem, io:
++     let s = f()
++     stir()
++     print(s)
++     return s.len
+. gives 13 bcdefghijklmn
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Row>(3)
++     l[0] = row(1)
++     var n = 0
++     for r in l:
++         n += 1
++     return n
+. gives 70
+= an element beside its list
+# The callee gets the element as it was before the call.
+. common
++
++ func f(r: borrow Row, l: inout []Row) -> Int
++ uses alloc, mem, io:
++     l[0] = row(9)
++     stir()
++     print(r.name)
++     return r.id + l[0].id
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     return f(l[0], l)
+. gives 9 abcdefghijklm
+. common
++
++ func f(r: borrow Row, l: inout []Row) -> Int
++ uses alloc, mem, io:
++     core.collection_swap(l, 0, 1)
++     l[1] = row(8)
++     stir()
++     print(r.name)
++     return r.id
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     return f(l[0], l)
+. gives 0 abcdefghijklm
+. common
++
++ func f(r: borrow Spot, l: inout []Spot) -> Int
++ uses alloc, mem, io:
++     l = spots3()
++     l[0] = Spot(x: 40, y: 41)
++     return r.y
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = spots3()
++     return f(l[0], l)
+. gives 10
+. common
++
++ func f(r: borrow Row, l: inout []Row) -> Int
++ uses alloc, mem, io:
++     l = rows3()
++     stir()
++     print(r.name)
++     return r.id
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     return f(l[1], l)
+. gives 1 bcdefghijklmn
+. common
++
++ func f(r: borrow Row, v: inout vec.Vec<Row>) -> Int
++ uses alloc, mem, io:
++     for k in 0..<20:
++         vec.push<Row>(v, row(k))
++     stir()
++     print(r.name)
++     return r.id
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = vec.with_capacity<Row>(4)
++     for k in 0..<4:
++         vec.push<Row>(v, row(k))
++     return f(vec.as_slice<Row>(v)[1], v)
+. gives 1 bcdefghijklmn
+. common
++
++ extension Row:
++     func eat(self: borrow Row, l: inout []Row) -> Int
++     uses alloc, mem, io:
++         l[1] = row(9)
++         stir()
++         print(self.name)
++         return self.id
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     return l[1].eat(l)
+. gives 1 bcdefghijklmn
+. common
++
++ func f(r: borrow Row, l: inout []Row) -> Int
++ uses alloc, mem, io:
++     core.collection_swap(l, 0, 1)
++     l[0] = row(8)
++     l[1] = row(7)
++     stir()
++     print(r.name)
++     return r.id
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     return f(l[0], l)
+. gives 0 abcdefghijklm
+. common
++
++ func f(a: borrow Row, b: borrow Row, l: inout []Row) -> Int
++ uses alloc, mem, io:
++     core.collection_swap(l, 0, 1)
++     print(a.name)
++     print(b.name)
++     return a.id * 10 + b.id
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     return f(l[0], l[1], l)
+. gives 1 abcdefghijklmbcdefghijklmn
+. common
++
++ func f(r: borrow Row, l: inout []Row) -> Int
++ uses alloc, mem, io:
++     l[1] = row(8)
++     stir()
++     print(r.name)
++     return r.id
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     return f(pick(l, 1), l)
+. gives 1 bcdefghijklmn
+. common
++
++ struct Outer:
++     n: Int
++     r: Row
++ func f(r: borrow Row, l: inout []Outer) -> Int
++ uses alloc, mem, io:
++     l[0] = Outer(n: 1, r: row(9))
++     stir()
++     print(r.name)
++     return r.id
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Outer>(2)
++     l[0] = Outer(n: 5, r: row(4))
++     return f(l[0].r, l)
+. gives 4 efghijklmnopq
+. common
++
++ func f(l: borrow []Row, b: inout []Box) -> Int
++ uses alloc, mem, io:
++     for r in l:
++         b[0] = Box(rows: rows3(), tag: 3)
++         stir()
++         print(r.name)
++         return r.id
++     return 7
++ func main() -> Int
++ uses alloc, mem, io:
++     var b = core.collection_new<Box>(2)
++     b[0] = Box(rows: rows3(), tag: 1)
++     return f(b[0].rows, b)
+. gives 0 abcdefghijklm
+. common
++
++ func f(l: inout []Row, r: borrow Row) -> Int
++ uses alloc, mem, io:
++     core.collection_swap(l, 0, 1)
++     print(r.name)
++     return r.id
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     return f(l, l[0])
+. gives 0 abcdefghijklm
+. common
++
++ func f(v: inout vec.Vec<Row>, r: borrow Row) -> Int
++ uses alloc, mem, io:
++     for k in 0..<20:
++         vec.push<Row>(v, row(9))
++     print(r.name)
++     return r.id
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = vec.with_capacity<Row>(2)
++     vec.push<Row>(v, row(1))
++     vec.push<Row>(v, row(2))
++     return f(v, vec.as_slice<Row>(v)[1])
+. gives 2 cdefghijklmno
+. common
++
++ func f(l: inout []Spot, s: borrow Spot) -> Int
++ uses alloc, mem, io:
++     l[0] = Spot(x: 5, y: 50)
++     return s.y
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = spots3()
++     return f(l, l[0])
+. gives 10
+. common
++
++ func f(v: inout vec.Vec<Spot>, s: borrow Spot) -> Int
++ uses alloc, mem, io:
++     for k in 0..<900:
++         vec.push<Spot>(v, Spot(x: 5, y: 50))
++     stir()
++     return s.y
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = vec.with_capacity<Spot>(2)
++     vec.push<Spot>(v, Spot(x: 1, y: 11))
++     return f(v, vec.as_slice<Spot>(v)[0])
+. gives 11
+= a view and a change of the list
+# A view of an owning element ends before its list changes. A view of a plain one is a copy.
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     let r = pick(l, 0)
++     l[1] = row(7)
++     print(r.name)
++     return r.id
+. refused 'l': unaliased collection ownership required: 'r' borrows a collection element
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     let r = pick(l, 0)
++     core.collection_swap(l, 0, 1)
++     print(r.name)
++     return r.id
+. refused 'r': use after move: cannot use consumed value 'r'
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     let r = pick(l, 0)
++     print(r.name)
++     l[0] = row(7)
++     return l[0].id
+. refused 'l': unaliased collection ownership required: 'r' borrows a collection element
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = spots3()
++     let r = spick(l, 0)
++     l[0] = Spot(x: 7, y: 8)
++     return r.y
+. gives 10
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     var n = 0
++     for r in l:
++         l[0] = row(7)
++         n += r.id
++     return n
+. refused 'r': use after move: cannot use consumed value 'r'
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = spots3()
++     var n = 0
++     for r in l:
++         l[2] = Spot(x: 40, y: 7)
++         n += r.x
++     return n
+. gives 41
+. common
++
++ enum Kind:
++     case none
++     case named(String, Int)
++ struct Item:
++     kind: Kind
++     n: Int
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Item>(2)
++     l[0] = Item(kind: Kind.named(text(1), 3), n: 4)
++     match l[0].kind:
++     case Kind.named(s, k):
++         l[0] = Item(kind: Kind.none, n: 5)
++         stir()
++         print(s)
++         return k + l[0].n
++     case Kind.none:
++         return 1
+. refused 's': use after the storage of 'l' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = vec.new<Row>()
++     for k in 0..<4:
++         vec.push<Row>(v, row(k))
++     if let r = vec.get<Row>(v, 1):
++         vec.push<Row>(v, row(9))
++         print(r.name)
++         return r.id
++     return 77
+. refused 'r': use after move: local 'r' has no disjoint-owner proof
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = vec.new<Row>()
++     for k in 0..<4:
++         vec.push<Row>(v, row(k))
++     for r in vec.as_slice<Row>(v):
++         vec.push<Row>(v, row(9))
++         print(r.name)
++     return v.len
+. refused 'r': use after move: local 'r' has no disjoint-owner proof
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = vec.new<Row>()
++     for k in 0..<4:
++         vec.push<Row>(v, row(k))
++     if let r = vec.get<Row>(v, 1):
++         vec.push<Row>(v, r)
++     return v.len
+. refused 'r': use after move: local 'r' has no disjoint-owner proof
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = vec.new<Row>()
++     for k in 0..<4:
++         vec.push<Row>(v, row(k))
++     vec.push<Row>(v, Row(id: 5, live: true, name: vec.as_slice<Row>(v)[1].name))
++     if let r = vec.get<Row>(v, 4):
++         print(r.name)
++         return r.id
++     return 77
+. refused 'Row': borrowed value cannot be consumed; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = vec.with_capacity<Spot>(4)
++     for k in 0..<4:
++         vec.push<Spot>(v, Spot(x: k, y: k))
++     if let r = vec.get<Spot>(v, 2):
++         vec.push<Spot>(v, Spot(x: 7, y: 7))
++         return r.x
++     return 9
+. gives 2
+. common
++
++ func deep(l: borrow []Row) -> borrow Row:
++     return pick(l, 1)
++ func f(l: inout []Row) -> Int
++ uses alloc, mem, io:
++     let r = deep(l)
++     l[1] = row(8)
++     return r.id
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     return f(l)
+. refused 'l': unaliased collection ownership required: 'r' borrows a collection element
+. common
++
++ struct Opt:
++     n: Int
++     r: Row?
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Opt>(2)
++     l[0] = Opt(n: 5, r: row(4))
++     if let r = l[0].r:
++         l[0] = Opt(n: 6, r: none)
++         stir()
++         print(r.name)
++         return r.id
++     return 9
+. refused 'l': unaliased collection ownership required: 'r' borrows a collection element
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     let s = l[1].name
++     drop(l)
++     stir()
++     print(s)
++     return s.len
+. refused 's': use after the storage of 'l' ended; use .copy()
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Box>(2)
++     l[0] = Box(rows: rows3(), tag: 1)
++     var n = 0
++     for r in l[0].rows:
++         l[0] = Box(rows: rows3(), tag: 2)
++         n += r.id
++     return n
+. refused 'r': use after move: cannot use consumed value 'r'
+. common
++
++ struct Data:
++     cells: []Int
++     n: Int
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Data>(2)
++     l[0] = Data(cells: core.make_i32(3), n: 2)
++     let c = l[0].cells
++     l[0] = Data(cells: core.make_i32(5), n: 3)
++     return c.len
+. refused 'l': unaliased collection ownership required: 'c' borrows a collection element
+= a list that belongs to the module
+# A call that can replace the list is refused while an element is in use.
+. common
++
++ var g: []Row
++ func change() -> Int
++ uses alloc, mem:
++     g[0] = row(9)
++     return stir()
++ func use(r: borrow Row, n: Int) -> Int
++ uses io:
++     print(r.name)
++     return r.id + n
++ func main() -> Int
++ uses alloc, mem, io:
++     g = rows3()
++     return use(g[0], change())
+. refused 'change': the call can replace the global 'g' while its storage is in use; use .copy()
+. common
++
++ var g: []Row
++ func use(r: borrow Row) -> Int
++ uses io, alloc, mem:
++     g[0] = row(9)
++     stir()
++     print(r.name)
++     return r.id
++ func main() -> Int
++ uses alloc, mem, io:
++     g = rows3()
++     return use(g[0])
+. refused 'use': the call can replace the global 'g' while its storage is in use; use .copy()
+. common
++
++ struct Guard:
++     at: Int
++ var seen: Int
++ var g: []Guard
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         if self.at < 5:
++             g[1] = Guard(at: 7)
++ impl Guard: Drop
++ func main() -> Int
++ uses alloc, mem, io:
++     g = core.collection_new<Guard>(2)
++     g[0] = Guard(at: 1)
++     g[0] = Guard(at: 3)
++     return g[0].at * 10 + g[1].at
+. gives 37
+= a part of a list
+# A window names the elements of its list.
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     let w = l.window(1, 2)
++     l[0] = row(9)
++     return w[0].id
+. refused 'l': unaliased collection ownership required: 'w' borrows a collection element
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     let w = l.window(1, 2)
++     print(w[0].name)
++     return w[1].id
+. gives 2 bcdefghijklmn
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     let w = l.borrow()
++     print(w[0].name)
++     return w[1].id
+. gives 1 abcdefghijklm
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     unsafe:
++         let p = l.ptr
++         return 1
+. refused '.': boxed collection has no contiguous record pointer
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = spots3()
++     unsafe:
++         let p = l.ptr
++         return 1
+. refused '.': boxed collection has no contiguous record pointer
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = spots3()
++     let w = l.window(0, 2)
++     l = spots3()
++     l[0] = Spot(x: 33, y: 1)
++     return w[0].x + 5
+. refused 'w': use after move: cannot use consumed value 'w'
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = spots3()
++     let w = l.window(0, 2)
++     l[0] = Spot(x: 33, y: 1)
++     return w[0].x
+. gives 33
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = vec.with_capacity<Spot>(4)
++     for k in 0..<4:
++         vec.push<Spot>(v, Spot(x: k, y: k))
++     let w = vec.as_slice<Spot>(v)
++     vec.push<Spot>(v, Spot(x: 7, y: 7))
++     return w[2].x
+. refused 'w': borrow cannot survive an inout replacement
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = vec.with_capacity<Row>(4)
++     for k in 0..<4:
++         vec.push<Row>(v, row(k))
++     let w = vec.as_slice<Row>(v)
++     vec.push<Row>(v, row(7))
++     return w[2].id
+. refused 'w': use after move: local 'w' has no disjoint-owner proof
+. common
++
++ func f(w: borrow []Row, l: inout []Row) -> Int
++ uses alloc, mem, io:
++     l[0] = Row(id: 5, live: true, name: w[0].name + "")
++     stir()
++     print(l[0].name)
++     return l[0].id
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     return f(l.window(0, 2), l)
+. refused 'w': String addition requires a literal, owner or direct result
+. common
++
++ func h(r: borrow Spot, l: inout []Spot) -> Int:
++     l[0] = Spot(x: 9, y: 9)
++     return r.y
++ func f(w: borrow []Spot, l: inout []Spot) -> Int
++ uses alloc, mem, io:
++     return h(w[0], l)
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = spots3()
++     return f(l.window(0, 2), l)
+. gives 10
+. common
++
++ struct Data:
++     cells: []Int
++     n: Int
++ func f(w: borrow []Data, l: inout []Data) -> Int
++ uses alloc, mem, io:
++     let c = w[0].cells
++     l[0] = Data(cells: core.make_i32(5), n: 3)
++     let d = core.make_i32(3)
++     d.len
++     return c[1] * 10 + c.len
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Data>(2)
++     var c = core.make_i32(3)
++     c[1] = 7
++     l[0] = Data(cells: c, n: 2)
++     return f(l.window(0, 1), l)
+. gives 73
+. common
++
++ func f(w: borrow []Spot, l: inout []Spot) -> Int
++ uses alloc, mem, io:
++     l[0] = Spot(x: 5, y: 50)
++     return w[0].y
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = spots3()
++     return f(l.window(0, 2), l)
+. gives 50
+= a store from the list itself
+# The new value can take parts of the old one and of its neighbors.
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     core.collection_swap(l, 1, 1)
++     print(l[1].name)
++     return l[1].id
+. gives 1 bcdefghijklmn
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     l[1] = Row(id: 7, live: true, name: l[1].name)
++     stir()
++     print(l[1].name)
++     return l[1].id
+. gives 7 bcdefghijklmn
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     l[1] = l[2]
++     stir()
++     print(l[1].name)
++     return l[1].id
+. gives 2 cdefghijklmno
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var v = vec.new<Row>()
++     for k in 0..<4:
++         vec.push<Row>(v, row(k))
++     vec.push<Row>(v, Row(id: 5, live: true, name: vec.as_slice<Row>(v)[1].name.copy()))
++     if let r = vec.get<Row>(v, 4):
++         print(r.name)
++         return r.id
++     return 77
+. gives 5 bcdefghijklmn
+. common
++
++ func eat(s: consume String) -> Int
++ uses alloc, mem:
++     return s.len
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     let n = eat(l[0].name)
++     print(l[0].name)
++     return l[0].id + n
+. gives 13 abcdefghijklm
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     var r = row(1)
++     let s = r.name
++     l[0] = r
++     print(l[0].name)
++     print(s)
++     return l[0].id
+. gives 1 bcdefghijklmnbcdefghijklmn
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var a = rows3()
++     var b = rows3()
++     for r in a:
++         core.collection_swap(b, 0, 2)
++         print(r.name)
++     return b[0].id
+. gives 2 abcdefghijklmbcdefghijklmncdefghijklmno
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var a = rows3()
++     var b = core.collection_new<Row>(3)
++     core.collection_transfer(b, 0, a, 1, 2)
++     print(b[0].name)
++     return b[1].id
+. gives 2 bcdefghijklmn
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var a = rows3()
++     let x = a[0]
++     core.collection_transfer(a, 0, a, 1, 2)
++     print(a[0].name)
++     return a[1].id
+. refused 'a': collection element must be restored before moving collection
+. common
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     if l[0].name == l[1].name:
++         return 1
++     return 2
+. gives 2
+= destructors
+# The parts of an element end once, when it is replaced and at the end of its list.
+. common
++
++ struct Guard:
++     at: Int
++ var seen: Int
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         seen = seen * 10 + self.at
++ impl Guard: Drop
++ func main() -> Int
++ uses alloc, mem, io:
++     if true:
++         var g = core.collection_new<Guard>(3)
++         g[0] = Guard(at: 0)
++         g[2] = Guard(at: 2)
++         core.collection_swap(g, 0, 2)
++         let k = g[0]
++     return seen + 100
+. gives 120
+. common
++
++ struct Guard:
++     at: Int
++ var seen: Int
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         seen = seen * 10 + self.at
++ impl Guard: Drop
++ func total(g: borrow []Guard) -> Int:
++     var n = 0
++     for x in g:
++         n += x.at
++     return n
++ func main() -> Int
++ uses alloc, mem, io:
++     if true:
++         var g = core.collection_new<Guard>(2)
++         g[0] = Guard(at: 1)
++         g[1] = Guard(at: 2)
++         if total(g) != 3 || seen != 0:
++             return 99
++     return seen
+. gives 12
+. common
++
++ struct Guard:
++     at: Int
++ var seen: Int
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         seen = seen * 10 + self.at
++ impl Guard: Drop
++ struct Hold:
++     g: Guard
++     name: String
++ func main() -> Int
++ uses alloc, mem, io:
++     if true:
++         var g = core.collection_new<Hold>(2)
++         g[0] = Hold(g: Guard(at: 1), name: text(1))
++         g[1] = Hold(g: Guard(at: 2), name: text(2))
++         g[0] = g[1]
++     return seen
+. gives 12
+. common
++
++ func f(r: borrow Row, l: inout []Box) -> Int
++ uses alloc, mem, io:
++     l[0] = Box(rows: rows3(), tag: 5)
++     stir()
++     print(r.name)
++     return r.id
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Box>(2)
++     l[0] = Box(rows: rows3(), tag: 1)
++     return f(l[0].rows[2], l)
+. gives 2 cdefghijklmno
+. common
++
++ func maybe(k: Int) -> Row?
++ uses alloc, mem:
++     if k == 0:
++         return none
++     return row(k)
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Row?>(3)
++     l[0] = maybe(0)
++     l[1] = maybe(4)
++     if let r = l[0]:
++         return 1
++     if let r = l[1]:
++         print(r.name)
++         return r.id
++     return 2
+. gives 4 efghijklmnopq
+. common
++
++ func bad(k: Int) -> String throws Int
++ uses alloc, mem:
++     if k > 1:
++         throw 3
++     return text(k)
++ func put(l: inout []Row) -> Int throws Int
++ uses alloc, mem:
++     l[0] = Row(id: 8, live: true, name: try bad(5))
++     return 1
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     let n = catch put(l):
++     case _:
++         4
++     print(l[0].name)
++     return n * 10 + l[0].id
+. gives 40 abcdefghijklm
+. common
++
++ func bad(k: Int) -> Int throws Int
++ uses alloc, mem:
++     if k > 1:
++         throw 3
++     return k
++ func put(l: inout []Row, k: Int) -> Int throws Int
++ uses alloc, mem:
++     var r = l[0]
++     r.id = try bad(k)
++     l[0] = r
++     return 1
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     let n = catch put(l, 5):
++     case _:
++         4
++     return n * 10 + l[0].id
+. refused ')': inout collection element must be restored on every exit
+. common
++
++ struct Four:
++     a: String
++     b: String
++     c: String
++     d: String
++ struct Big:
++     a: Four
++     b: Four
++     c: Four
++     d: Four
++     e: Four
++     f: Four
++     g: Four
++     h: Four
++     n: Int
++ func four(k: Int) -> Four
++ uses alloc, mem:
++     return Four(a: text(k), b: text(k), c: text(k), d: text(k))
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Big>(3)
++     for k in 0..<3:
++         l[k] = Big(a: four(k), b: four(k), c: four(k), d: four(k), e: four(k), f: four(k),
++             g: four(k), h: four(k), n: k)
++     core.collection_swap(l, 0, 2)
++     print(l[0].h.d)
++     return l[0].n
+. gives 2 cdefghijklmno
+. common
++
++ protocol Named:
++     func title(self: borrow Self) -> Int
++ extension Row:
++     func title(self: borrow Row) -> Int:
++         return self.name.len + self.id
++ impl Row: Named
++ func ask<T: Named>(x: borrow T) -> Int:
++     return x.title()
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = rows3()
++     return ask<Row>(l[2])
+. gives 15
+. common
++
++ struct Act:
++     run: fn(Int) -> Int
++     n: Int
++ func one(x: Int) -> Int:
++     return x + 1
++ func main() -> Int
++ uses alloc, mem, io:
++     var l = core.collection_new<Act>(2)
++     l[0] = Act(run: one, n: 3)
++     let f = l[0].run
++     return f(4) + l[0].n
+. gives 8
+= a destructor and the list of its element
+# The new element is in its place before the parts of the old one end.
+. common
++
++ struct Guard:
++     at: Int
++     name: String
++ var seen: Int
++ var g: []Guard
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         if self.at == 1:
++             seen = seen * 10 + g[0].at + g[0].name.len
++ impl Guard: Drop
++ func main() -> Int
++ uses alloc, mem, io:
++     g = core.collection_new<Guard>(2)
++     g[0] = Guard(at: 1, name: text(1))
++     g[1] = Guard(at: 2, name: text(2))
++     g[0] = Guard(at: 3, name: text(3))
++     return seen
+. gives 16
+. common
++
++ struct Guard:
++     at: Int
++ var seen: Int
++ var g: []Guard
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         if self.at == 1:
++             seen = seen * 10 + g[0].at + 40
++ impl Guard: Drop
++ func main() -> Int
++ uses alloc, mem, io:
++     g = core.collection_new<Guard>(2)
++     g[0] = Guard(at: 1)
++     g[1] = Guard(at: 2)
++     g[0] = Guard(at: 3)
++     return seen
+. gives 43
+. common
++
++ struct Guard:
++     at: Int
++     name: String
++ var seen: Int
++ var g: []Guard
++ func watch() -> Int:
++     return g[0].at + g[0].name.len
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         if self.at == 1:
++             seen = seen * 10 + watch()
++ impl Guard: Drop
++ func main() -> Int
++ uses alloc, mem, io:
++     g = core.collection_new<Guard>(2)
++     g[0] = Guard(at: 1, name: text(1))
++     g[1] = Guard(at: 2, name: text(2))
++     g[0] = Guard(at: 3, name: text(3))
++     return seen
+. gives 16
+. common
++
++ struct Guard:
++     at: Int
++     name: String
++ var seen: Int
++ var g: []Guard
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         if self.at == 1:
++             self.name = "new text"
++             seen = g[0].name.len
++ impl Guard: Drop
++ func main() -> Int
++ uses alloc, mem, io:
++     g = core.collection_new<Guard>(2)
++     g[0] = Guard(at: 1, name: text(1))
++     g[0] = Guard(at: 3, name: text(3))
++     return seen
+. gives 13
+. common
++
++ struct Guard:
++     at: Int
++ var seen: Int
++ var g: []Guard
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         if self.at < 5:
++             g[1] = Guard(at: 7)
++ impl Guard: Drop
++ func main() -> Int
++ uses alloc, mem, io:
++     g = core.collection_new<Guard>(2)
++     g[0] = Guard(at: 1)
++     g[0] = Guard(at: 3)
++     return g[0].at * 10 + g[1].at
+. gives 37

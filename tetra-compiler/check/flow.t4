@@ -319,7 +319,7 @@ uses io:
     let mark0 = loans.mark()
     var cell = 0
     if slots.managed(ty) && members.supported():
-        cell = slots.destination(t)
+        cell = slots.destination(t, item)
         views.restore(0)
     expr.callback_type(item)
     let actual = expr.parse(1)

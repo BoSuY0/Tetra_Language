@@ -19,7 +19,7 @@ pub func digest(row: borrow String) -> wire.View:
 
 // Lists of files. The toolchain index holds every file that an installed compiler carries.
 pub const TOOLCHAIN = "tetra-compiler/runtime/toolchain.index
-a1d1402ffddc456b10f927d89c1e1fbe31378e2ccefb8f5319a0077c1aefda0c"
+d504e470baa559bb9f3ea6517e995e7f7c11e358aaad084efe85917c2d171742"
 pub const LIBRARY = "tetra-compiler/runtime/library.index
 d4d1c1a7f6935a027877bbffb09e235185323df31d751cc39ee99fecf3e20e62"
 pub const STANDARD = "tetra-compiler/runtime/standard.index
@@ -61,7 +61,7 @@ pub const ACTORS_WORKERS = "tetra-compiler/runtime/actors.parts/workers.t4
 0ecdc0949e480537c1cdb3e92d9aea97f6fd32f4e4a647148277ce6f5297434e"
 
 pub const HEAP = "tetra-compiler/runtime/heap.t4
-1597d3c1c68a7dc5198a6f72b452d9146b6bfe2936ebaa79b8f4051fe6dc7665"
+178dd578d183040353d17279a6b4cbc13579c4cee7a65a7817d80020185a1244"
 pub const HEAP_ARENA = "tetra-compiler/runtime/heap.parts/arena.t4
 62f96e9014163a4fe4e221253224d779f6022b330ad5fa75af583102613172d9"
 pub const HEAP_AUTHORITY = "tetra-compiler/runtime/heap.parts/authority.t4

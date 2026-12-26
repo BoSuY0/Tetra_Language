@@ -1,0 +1,202 @@
+// The x64 code of the operations on elements of lists of records. All of it uses only AX, CX,
+// DX, SI and DI. A store or a take of an element with a box of its own can also call the heap.
+// A field in a list or in a box has the bytes of its type, so each read and store translates it.
+module codegen.elements
+
+import codegen.addressing as addressing
+import codegen.cell_checks as cells
+import codegen.collections as collections
+import codegen.heap as heap
+import codegen.island_faults as faults
+import codegen.storage as storage
+import codegen.x64_fast as fast
+import check.allocator as plan
+import check.code as ir
+import check.elements as elements
+import check.stored as stored
+import check.symbols as sym
+import base.errors as errors
+import base.host as host
+import base.output as bin
+import link.fixups as links
+
+// The list and the index are on the stack. Afterwards the element, or the cell of its box, is
+// at AX + CX.
+func find(detail: Int, inline: Bool, fail: Int) -> Int
+uses io:
+    let list = elements.list(detail)
+    let checked = elements.check(detail) >= 0
+    bin.pair(0x59, 0x58)
+    if checked && elements.missing(detail) != elements.TRAPS:
+        bin.triple(0x48, 0x3b, 0x48)
+        bin.byte0(0xf8)
+        cells.reject(0x83, fail, true)
+        fast.guard(list, false, fail)
+    else:
+        fast.guard(list, checked, fail)
+    if inline:
+        return addressing.multiply(1, stored.stride(list))
+    return bin.pos()
+
+func unset(detail: Int, fail: Int) -> Int
+uses io:
+    if elements.missing(detail) == elements.REPORTS:
+        return cells.reject(0x84, fail, true)
+    bin.pair(0xf, 0x84)
+    return links.relative(fail)
+
+// The first byte of a record without an owner says that it is set.
+func test_mark(detail: Int, fail: Int) -> Int
+uses io:
+    bin.pair(0x80, 0x3c)
+    bin.pair(8, 0)
+    return unset(detail, fail)
+
+func field(detail: Int, fail: Int) -> Int
+uses io:
+    let list = elements.list(detail)
+    let inline = sym.inline_items(list)
+    find(detail, inline, fail)
+    var address = 0
+    if inline:
+        test_mark(detail, fail)
+        address = collections.SUM
+    else:
+        bin.triple(0x48, 0x8b, 4)
+        bin.byte0(0xc8)
+        bin.triple(0x48, 0x85, 0xc0)
+        unset(detail, fail)
+    let at = stored.offset(sym.item(list), elements.first(detail))
+    let unit = stored.unit_at(sym.item(list), elements.first(detail))
+    if unit == 8:
+        return collections.memory(0xff, 6, address, at)
+    collections.fetch(unit, 0, address, at, true)
+    return bin.byte0(0x50)
+
+// Put the address of the element into SI. Return the place of a branch for an element that is not
+// set, if that is no fault, with zero in SI.
+func reach(detail: Int, inline: Bool, fail: Int) -> Int
+uses io:
+    find(detail, inline, fail)
+    if inline && !elements.loose(detail):
+        test_mark(detail, fail)
+        bin.triple(0x48, 0x8d, 0x34)
+        bin.byte0(8)
+        return 0
+    if inline:
+        bin.triple(0x48, 0x1, 0xc1)
+        bin.pair(0x31, 0xf6)
+        bin.triple(0x80, 0x39, 0)
+    else:
+        bin.triple(0x48, 0x8b, 0x34)
+        bin.byte0(0xc8)
+        bin.triple(0x48, 0x85, 0xf6)
+    if !elements.loose(detail):
+        unset(detail, fail)
+        return 0
+    bin.pair(0xf, 0x84)
+    let empty = bin.word(0)
+    if inline:
+        bin.triple(0x48, 0x89, 0xce)
+    return empty
+
+// The words that somebody needs go from the element at SI to the frame.
+func gather(detail: Int, block: Int) -> Int
+uses io:
+    return collections.fields(detail, 5, block, true, true)
+
+func load(block: Int, detail: Int, fail: Int) -> Int
+uses io:
+    let empty = reach(detail, sym.inline_items(elements.list(detail)), fail)
+    gather(detail, block)
+    if empty == 0:
+        bin.byte0(0x48)
+        fast.frame(0x8d, 0x85, block)
+        return bin.byte0(0x50)
+    bin.byte0(0x48)
+    fast.frame(0x8d, 0xb5, block)
+    bin.patch(empty, bin.pos() - empty - 4)
+    return bin.byte0(0x56)
+
+// The list, the index and the address of the record are on the stack.
+func store(detail: Int, fail: Int) -> Int
+uses io:
+    let list = elements.list(detail)
+    bin.byte0(0x5e)
+    if sym.inline_items(list):
+        find(detail, true, fail)
+        bin.pair(0xc6, 4)
+        bin.pair(8, 1)
+        bin.triple(0x48, 0x8d, 0x3c)
+        bin.byte0(8)
+        return collections.fields(detail, 7, 0, false, true)
+    find(detail, false, fail)
+    bin.triple(0x48, 0x8d, 4)
+    bin.byte0(0xc8)
+    bin.triple(0x48, 0x8b, 0x38)
+    bin.triple(0x48, 0x85, 0xff)
+    bin.pair(0xf, 0x85)
+    let present = bin.word(0)
+    let words = stored.words(sym.item(list))
+    bin.pair(0x56, 0x50)
+    if host.managed_memory():
+        bin.byte0(0x68)
+        bin.word(words)
+        storage.at(ir.NEW, 5, ir.CELL_BOX, fail)
+        bin.byte0(0x5f)
+        bin.triple(0x48, 0x8b, 0x3f)
+    else:
+        bin.byte0(0xba)
+        bin.word(words * 8)
+        storage.reserve(fail)
+    bin.pair(0x58, 0x5e)
+    bin.triple(0x48, 0x89, 0x38)
+    bin.patch(present, bin.pos() - present - 4)
+    return collections.fields(detail, 7, 0, false, true)
+
+// The words go to the frame, and the heap gets the box back.
+func take(block: Int, detail: Int, fail: Int) -> Int
+uses io:
+    if sym.inline_items(elements.list(detail)):
+        return errors.fail("an element without a box cannot leave its list")
+    find(detail, false, fail)
+    bin.triple(0x48, 0x8d, 4)
+    bin.byte0(0xc8)
+    bin.triple(0x48, 0x8b, 0x30)
+    bin.triple(0x48, 0x85, 0xf6)
+    var empty = 0
+    if elements.loose(detail):
+        bin.pair(0xf, 0x84)
+        empty = bin.word(0)
+    else:
+        unset(detail, fail)
+    // The heap expects the descriptor of the box in the cell, and empties the cell.
+    gather(detail, block)
+    bin.triple(0x48, 0x8b, 8)
+    bin.triple(0x48, 0x83, 0xe9)
+    bin.byte0(8)
+    bin.triple(0x48, 0x89, 8)
+    bin.byte0(0x50)
+    heap.invoke(plan.retire(), 1, faults.damage())
+    bin.byte0(0x48)
+    fast.frame(0x8d, 0xb5, block)
+    if empty != 0:
+        bin.patch(empty, bin.pos() - empty - 4)
+    return bin.byte0(0x56)
+
+pub func generate(tag: Int, block: Int, detail: Int, fail: Int) -> Int
+uses io:
+    if tag == ir.LOAD_FIELD:
+        return field(detail, fail)
+    if tag == ir.LOAD_ELEMENT:
+        return load(block, detail, fail)
+    if tag == ir.STORE_ELEMENT:
+        return store(detail, fail)
+    return take(block, detail, fail)
+
+// Whether the code of the operation ends with a push of AX.
+pub func gives(tag: Int, detail: Int) -> Bool
+uses io:
+    if tag == ir.LOAD_FIELD:
+        return stored.unit_at(sym.item(elements.list(detail)), elements.first(detail)) != 8
+    return tag == ir.LOAD_ELEMENT && !elements.loose(detail)

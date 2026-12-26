@@ -1,6 +1,7 @@
 // GPRs hold native pointers; descriptors and user-visible slots are eight bytes apart.
 module codegen.i386_storage
 
+import codegen.collections as moves
 import codegen.i386_collections as collections
 import codegen.i386_ops as ops
 import codegen.i386_heap as heap
@@ -10,6 +11,7 @@ import codegen.storage as storage
 import check.allocator as plan
 import check.code as ir
 import base.output as bin
+import check.stored as stored
 import check.symbols as sym
 
 pub func initialize() -> Int
@@ -41,7 +43,7 @@ uses io:
             ops.data(sym.value(id) + 16)
             bin.pair(0x89, 7)
             bin.triple(0xc7, 0x47, 8)
-            bin.word(sym.size(id) * sym.stride(sym.typ(id)))
+            bin.word(sym.size(id) * stored.stride(sym.typ(id)))
             last = at + 16
             at += 24
         id += 1
@@ -107,7 +109,8 @@ func text_extent(fail: Int) -> Int:
         return heap.reserve(true, fail)
     return reserve(fail)
 
-func window(item: Int, text: Bool, slot: Int, fail: Int) -> Int:
+func window(item: Int, text: Bool, slot: Int, fail: Int) -> Int
+uses io:
     ops.take(1)
     ops.take(2)
     ops.take(0)
@@ -160,7 +163,8 @@ pub func append_text(mask: Int, fail: Int) -> Int:
     ops.adjust(16)
     return ops.word(0)
 
-pub func slice(op: Int, item: Int, slot: Int, fail: Int) -> Int:
+pub func slice(op: Int, item: Int, slot: Int, fail: Int) -> Int
+uses io:
     if op == ir.WINDOW || op == ir.TEXT_WINDOW:
         window(item, op == ir.TEXT_WINDOW, slot, fail)
     else if op == ir.SLICE_COPY || op == ir.STRING_COPY:
@@ -222,7 +226,7 @@ pub func enclose(words: Int, copy: Int, fail: Int) -> Int:
         heap.reserve(true, fail)
         bin.triple(0x83, 0xc7, 16)
         bin.byte0(0x57)
-        return ops.copy(words)
+        return moves.copy_halves(words)
     ops.immediate(-2147483647 - 1)
     if copy == 0:
         return bin.byte0(0x56)
@@ -233,7 +237,7 @@ pub func enclose(words: Int, copy: Int, fail: Int) -> Int:
         ops.move(2, words * 8)
         reserve(fail)
     bin.byte0(0x57)
-    return ops.copy(words)
+    return moves.copy_halves(words)
 
 pub func checkpoint(bytes: Bool) -> Int:
     if plan.enabled():

@@ -7,11 +7,13 @@ import base.spelling as str
 import check.lexer as lex
 import check.allocator as allocator
 import check.code as ir
+import check.elements as elements
 import base.output as bin
 import opt.placement as placement
 import base.column as column
 import base.diagnostic as diagnostic
 import base.errors as errors
+import check.stored as stored
 import check.symbols as sym
 
 pub struct Summary:
@@ -88,12 +90,15 @@ func copying(i: Int) -> Bool:
         return true
     if tag == ir.PUT && ir.arg(i) >= 700000:
         return sym.record(sym.item(ir.arg(i)))
+    if elements.operates(i):
+        return tag != ir.LOAD_FIELD
     return tag == ir.ENCLOSE && ir.aux(i) != 0
 
 pub func copy(row: Int) -> Bool:
     return pc(row) >= 0 && copying(pc(row))
 
-pub func heap(row: Int) -> Bool:
+pub func heap(row: Int) -> Bool
+uses io:
     return pc(row) >= 0 && (allocator.required(pc(row)) || op(row) == ir.RAW_ALLOC)
 
 // A dynamic syscall or foreign call can map memory without passing through
@@ -136,7 +141,7 @@ uses io:
             return -1i64
         var width = ir.scalar_width(a)
         if width == 0:
-            width = sym.stride(sym.collection(a))
+            width = stored.stride(sym.collection(a))
         return width as i64 * count0 as i64
     if tag == ir.ISLAND_OPEN:
         return placement.length(i) as i64
@@ -146,6 +151,10 @@ uses io:
         return a as i64 * 8i64
     if tag == ir.PUT:
         return sym.returned(sym.item(a)) as i64 * 8i64
+    if tag == ir.STORE_ELEMENT:
+        return stored.size(sym.item(elements.list(b))) as i64
+    if elements.operates(i):
+        return elements.count(b) as i64 * 8i64
     return -1i64
 
 pub func grade(row: Int) -> Int
@@ -153,7 +162,9 @@ uses io:
     let tag = op(row)
     if tag == 0:
         return 0
-    if tag == ir.FRAME_SLICE || tag == ir.COPY || ir.local_view(pc(row)) || ir.local_copy(pc(row)):
+    if tag == ir.FRAME_SLICE || tag == ir.COPY || tag == ir.LOAD_ELEMENT ||
+       tag == ir.TAKE_ELEMENT ||
+       ir.local_view(pc(row)) || ir.local_copy(pc(row)):
         return 1
     if tag == ir.BUFFER:
         let next = pc(row) + 1

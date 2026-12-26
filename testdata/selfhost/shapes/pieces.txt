@@ -59,7 +59,7 @@ kinds guard.function guard.page record.guard.bytes tuple.text pair.text pair.fun
 kinds record.text record.bytes record.slice.text slice.bytes slice.words vector.text
 kinds named.text hash.text tree.text box.slice.text outcome.text payload.text
 kinds payload.slice.text pointer.text wire.slice.text capture.text capture.bytes function
-kinds record.option.points handled pointed
+kinds record.option.points handled pointed narrow narrow slice.narrow hash.narrow
 
 // Values with a destructor, and callbacks.
 group owner guard handled
@@ -571,6 +571,35 @@ uses mem:
         let place = at as *const u8
         return place.read() as Int
 
+// Lists of $T: exchanges, a list that has grown, a list beside another one, a borrowed element.
+functions
+func walked(l: borrow []$T, m: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    for x in l:
+        n += weigh(x) - want(m)
+    return n
+
+func grown(m: Int, count: Int) -> vec.Vec<$T>
+uses alloc, mem:
+    var l = vec.with_capacity<$T>(1)
+    for q in 0..<count:
+        vec.push<$T>(l, make(m))
+    return l
+
+func changed_beside(l: borrow []$T, other: inout []$T, m: Int, k: Int) -> Int
+uses alloc, mem:
+    var n = 0
+    for x in l:
+        other[1] = make(k)
+        core.collection_swap(other, 0, 2)
+        stir()
+        n += weigh(x) - want(m)
+    return n
+
+func element_of(l: borrow []$T, k: Int) -> borrow $T:
+    return l[k]
+
 step 20 t=any x=new:t
     {x.let} {x.mark} = {mark}
     {x.let} {x}: {x.type} = {new x}
@@ -819,6 +848,47 @@ step 3 a=open:Own l=name j=count
         {l}[{j}] = make_Own({mark})
         if {j} == ({index}) & 1:
             break
+
+unless callback
+step 4 l=name
+    var {l} = make_List({mark})
+    core.collection_swap({l}, {0|1|2}, {0|1|2})
+    core.collection_swap({l}, {0|1|2}, {0|1|2})
+    n += walked({l}, {mark})
+
+unless callback owner
+step 4 l=name
+    var {l} = grown({mark}, {1|2|5|9})
+    n += walked(vec.as_slice<$T>({l}), {mark})
+
+unless callback
+step 4 l=name o=name
+    let {l} = make_List({mark})
+    var {o} = make_List({mark})
+    n += changed_beside({l}, {o}, {mark}, {mark}) + look_List({o}, {mark})
+
+unless callback
+step 4 l=name
+    let {l} = make_List({mark})
+    n += weigh(element_of({l}, {0|1|2})) - want({mark})
+
+unless callback owner
+step 2 l=name x=inner:Own
+    let {l}m = {mark}
+    var {l} = grown({l}m, {2|5|9})
+    let {x.mark} = {l}m
+    if let {x} = vec.pop<$T>({l}):
+        {block 2 x}
+    n += walked(vec.as_slice<$T>({l}), {l}m)
+
+unless callback owner
+step 4 l=name x=inner:Own
+    let {l}m = {mark}
+    var {l} = grown({l}m, {2|5|9})
+    let {x.mark} = {l}m
+    if let {x} = vec.remove<$T>({l}, {0|1}):
+        {block 2 x}
+    n += walked(vec.as_slice<$T>({l}), {l}m)
 
 unless callback
 step 4 x=let:Own

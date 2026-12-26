@@ -32,7 +32,7 @@ uses io:
         ir.emit(ir.LOCAL, base, 0)
         ir.emit(ir.LOCAL, base, 0)
         ir.emit(ir.FIELD, offset, 0)
-        ir.emit(ir.SLICE_COPY, sym.stride(ty), 0)
+        ir.emit(ir.SLICE_COPY, stored.stride(ty), 0)
         if owned:
             // The record already has a share of the slice that the copy replaces.
             leave_fields(base, ty, offset, false)

@@ -12,6 +12,7 @@ import check.code as ir
 import link.fixups as links
 import base.output as bin
 import base.host as host
+import check.stored as stored
 import check.symbols as sym
 
 var head: Int
@@ -46,7 +47,8 @@ pub func prepare(bytes: Int) -> Int:
 
 // Addressable static arrays have the process lifetime. Keep their payload
 // extents separate: padding and the adjacent descriptor are not writable.
-pub func initialize() -> Int:
+pub func initialize() -> Int
+uses io:
     if !tracked:
         return 0
     var last = head
@@ -59,7 +61,7 @@ pub func initialize() -> Int:
             addressing.address(sym.value(id) + 16, 0)
             addressing.accumulator(at, 0x89, true)
             bin.byte0(0xb8)
-            bin.word(sym.size(id) * sym.stride(sym.typ(id)))
+            bin.word(sym.size(id) * stored.stride(sym.typ(id)))
             addressing.accumulator(at + 8, 0x89, true)
             last = at + 16
             at += 24
@@ -151,12 +153,12 @@ pub func lookup(width: Int, move: Bool, fail: Int) -> Int:
     bin.byte0(16)
     bin.pair(0xeb, next - bin.pos() - 2)
     if move:
-        bin.triple(0x48, 0x01, 0xf0)
+        bin.triple(0x48, 0x1, 0xf0)
         bin.triple(0x48, 0x3b, 0x42)
         bin.byte0(8)
         bin.pair(0xf, 0x87)
         links.relative(fail)
-        bin.triple(0x48, 0x01, 0x34)
+        bin.triple(0x48, 0x1, 0x34)
         bin.byte0(0x24)
     else:
         if width < 0:
@@ -266,7 +268,8 @@ pub func allocate(offset: Int) -> Int:
 // rcx holds the count and rsi the full byte extent. The pointer stays on
 // the stack until validation finishes. Mode 0 is a pinned presenter lease;
 // mode 3 is an unsafe typed pointer with caller-provided storage.
-pub func slice(item: Int, mode: Int, fail: Int) -> Int:
+pub func slice(item: Int, mode: Int, fail: Int) -> Int
+uses io:
     if mode == 1:
         bin.byte0(0x5a)
     bin.byte0(0x59)
@@ -291,9 +294,9 @@ pub func slice(item: Int, mode: Int, fail: Int) -> Int:
         extent(-1, fail)
         bin.triple(0x48, 0x89, 0xf9)
     else:
-        bin.triple(0x48, 0x03, 0x34)
+        bin.triple(0x48, 0x3, 0x34)
         bin.byte0(0x24)
-        bin.pair(0x0f, 0x82)
+        bin.pair(0xf, 0x82)
         links.relative(fail)
     bin.byte0(0x5e)
     bin.triple(0x48, 0x85, 0xf6)

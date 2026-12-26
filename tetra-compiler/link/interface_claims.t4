@@ -10,8 +10,10 @@ import base.digest as sha
 import base.corpus as corpus
 import base.errors as errors
 import check.sema_physical as physical
+import check.stored as stored
 
-pub func header(unit: wire.View) -> Int:
+// A module whose functions pass lists of records depends on the layout of such a list.
+pub func header(unit: wire.View, lists: Bool) -> Int:
     bin.raw("{\"schema\":\"tetra.interface.function-contracts.v6\",\"module\":\"")
     bin.append(unit)
     bin.raw("\",\"release_abi\":\"tetra.release-abi.v1\",")
@@ -22,6 +24,10 @@ pub func header(unit: wire.View) -> Int:
     bin.raw("\",\"actor_relations_source_api\":\"")
     bin.raw("0fd516062ea487887cfbf2e5482d90b27158c43478272b373cc4b391edb09bb9")
     bin.raw("\",\"actor_system_message_schema\":\"tetra.actor.system-message-schema.v1\",")
+    if lists:
+        bin.raw("\"stored_records_abi\":\"")
+        stored.write_version()
+        bin.pair(34, 44)
     return bin.raw("\"release_descriptor_pool\":")
 
 pub func prefix(actual: wire.View, expected: wire.View) -> Bool:

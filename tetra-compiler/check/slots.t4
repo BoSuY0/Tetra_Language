@@ -4,6 +4,7 @@ module check.slots
 
 import check.lexer as lex
 import check.code as ir
+import check.elements as elements
 import check.island_headers as headers
 import check.loans as loans
 import check.places as places
@@ -120,11 +121,18 @@ uses io:
         places.element(id - 65536, t, key(t), moving, false)
     return id
 
+// The pass opt.elements finds the type of a record in the instruction that opens its box.
+func observe_cell(item: Int) -> Int
+uses io:
+    ir.emit(ir.COLLECTION, ir.LIVE_CELL, 2)
+    if sym.record(item):
+        return ir.emit(ir.DEREF, item, 0)
+    return ir.emit(ir.DEREF, 0, 0)
+
 pub func read(t: Int, item: Int) -> Int
 uses io:
     access(t, false, false)
-    ir.emit(ir.COLLECTION, ir.LIVE_CELL, 2)
-    let value = ir.emit(ir.DEREF, 0, 0)
+    let value = observe_cell(item)
     // An island projection must never alias a header in a replaceable
     // cell. Move the whole record before projecting any of its fields.
     if sym.island_fields(item) != 0:
@@ -134,8 +142,7 @@ uses io:
 // The same for a list without a name, which ends right after this read.
 pub func read_last(item: Int) -> Int
 uses io:
-    ir.emit(ir.COLLECTION, ir.LIVE_CELL, 2)
-    ir.emit(ir.DEREF, 0, 0)
+    observe_cell(item)
     leases.set(0)
     // A borrowed result still needs to know its parameter.
     if sym.borrowed_result(sym.current()):
@@ -169,6 +176,15 @@ uses io:
     let id = access(t, true, false)
     if id > 65536:
         views.moved_out(id, t)
+    if sym.record(ty) && !elements.boxed_islands(ty):
+        ir.rewind(last - 1)
+        elements.load(ty, true, elements.REPORTS)
+        // The passes about owners know a value that has left its place by this end.
+        ir.emit(ir.IMM, 0, 0)
+        ir.emit(ir.POP, 0, ir.HANDOFF)
+        leases.set(0)
+        views.extract(ty)
+        return true
     ir.rewind(last)
     return leave(t, ty)
 
@@ -185,10 +201,8 @@ uses io:
         ir.emit(ir.SAVE, data, 0)
         ir.emit(ir.LOCAL, data, 0)
         ir.emit(ir.COPY, sym.reserve(words * 8), words)
-        let count = sym.island_fields(ty)
-        if count != 0:
-            let base = headers.bundle(t, count)
-            headers.relocate(ty, headers.frame(base))
+        let base = headers.bundle(t, sym.island_fields(ty))
+        headers.relocate(ty, headers.frame(base))
         unbox(slot, data, ir.HANDOFF)
     else:
         ir.emit(ir.LOCAL, slot, 0)
@@ -198,10 +212,17 @@ uses io:
     views.extract(ty)
     return true
 
-pub func destination(t: Int) -> Int
+// The place of the new element: a frame word with the address of its cell, or for a record
+// two words with the list and the index.
+pub func destination(t: Int, item: Int) -> Int
 uses io:
     let id = access(t, false, true)
     loans.take(id, t, 2, loans.mark())
+    if sym.record(item) && !elements.boxed_islands(item):
+        let place = sym.reserve(16)
+        ir.emit(ir.SAVE, place + 8, 0)
+        ir.emit(ir.SAVE, place, 0)
+        return place
     ir.emit(ir.COLLECTION, ir.CELL, 2)
     let cell = sym.reserve(8)
     ir.emit(ir.SAVE, cell, 0)

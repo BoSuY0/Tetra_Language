@@ -20,6 +20,7 @@ import link.wgsl as wgsl
 import base.host as host
 import base.corpus as corpus
 import base.errors as errors
+import check.stored as stored
 import check.symbols as sym
 
 var indices: [65536]Int
@@ -442,7 +443,7 @@ uses io:
                 persistent = true
         if sym.kind(id) == 19 && sym.value(id) != 0:
             sym.bind(id, data_start + constant_size + 8)
-            constant_size += 16 + sym.stride(sym.typ(id)) * sym.size(id)
+            constant_size += 16 + stored.stride(sym.typ(id)) * sym.size(id)
         id += 1
     cursor = data_start + constant_size + data_size
     // A module without any host cannot name a refused block, and needs no host for it.

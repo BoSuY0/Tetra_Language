@@ -1621,3 +1621,67 @@ $ tetra run main.t4
 +         return 2
 +     return 0
 . run
+= a captured record keeps its text beside an array
+. counted
++ struct Rec:
++     low: Int
++     name: String
++     tail: [3]i16
++
++ struct Outer:
++     flags: [2]Bool
++     inner: Rec
++     names: []String
++     call: Call
++
++ func text(m: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefgh"
++     return all.window(m, 3).copy()
++
++ func make(m: Int) -> Rec
++ uses alloc, mem:
++     return Rec(low: 0 - m, name: text(m), tail: [1i16, 2i16, m as i16])
++
++ func wrap(m: Int) -> Outer
++ uses alloc, mem:
++     var names = core.collection_new<String>(2)
++     names[1] = text(m + 1)
++     return Outer(flags: [false, true], inner: make(m), names: names, call: bind(m))
++
++ func one(m: Int) -> Call
++ uses alloc, mem:
++     let held = make(m)
++     return fn(x: Int) -> Int uses alloc, mem:
++         return held.low * 100 + held.tail[2] as Int + held.name[0] as Int + x
++
++ func all(m: Int) -> Call
++ uses alloc, mem:
++     let held = wrap(m)
++     return fn(x: Int) -> Int uses alloc, mem:
++         if !held.flags[1]:
++             return 0
++         let sum = held.inner.name[1] as Int + held.names[1][2] as Int
++         return sum + held.inner.tail[2] as Int + held.call(x)
++
++ func texts(i: Int) -> Int
++ uses alloc, mem:
++     let m = i & 3
++     let f = one(m)
++     let other = text(4)
++     return f(1) + other[0] as Int - 199 + m * 98
++
++ func parts(i: Int) -> Int
++ uses alloc, mem:
++     let m = i & 3
++     let f = all(m)
++     let other = text(4)
++     return f(1) + other[0] as Int - 299 - m * 3 - good(m)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("one text", texts)
++     check("all parts", parts)
++     return 0
+. run

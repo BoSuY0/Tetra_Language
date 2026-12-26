@@ -1,4 +1,5 @@
-// Ownership-bearing collection slots are 8 bytes on both x86 ABIs.
+// The start of an element tells whether it is set: eight bytes for an owner on both x86 ABIs, and
+// one byte for a record that owns nothing.
 // Validate the complete input before mutating either collection.
 module codegen.cell_checks
 
@@ -14,18 +15,28 @@ pub func reject(cc: Int, fail: Int, wide: Bool) -> Int:
 
 // Compare [base + dx] to the vacant representation. In ILP32 the high
 // half can carry a callback environment, so inspect both halves.
-func vacant(base: Int, wide: Bool) -> Int:
+func vacant(base: Int, mark: Int, wide: Bool) -> Int:
+    if mark == 1:
+        bin.pair(0x80, 0x3c)
+        return bin.pair(base, 0)
     if wide:
         bin.triple(0x48, 0x83, 0x3c)
         return bin.pair(base, 0)
-    bin.triple(0x8b, 0x04, base)
-    bin.triple(0x0b, 0x44, base)
+    bin.triple(0x8b, 0x4, base)
+    bin.triple(0xb, 0x44, base)
     return bin.byte0(4)
 
+func occupied(move: Bool, mark: Int, wide: Bool, fail: Int) -> Int:
+    vacant(0x16, mark, wide)
+    reject(0x84, fail, wide)
+    vacant(0x17, mark, wide)
+    if move:
+        return reject(0x85, fail, wide)
+    return reject(0x84, fail, wide)
+
 // SI and DI are the validated source and destination. CX is the byte count.
-// A swap needs two occupied slots. A move needs vacant destinations. The first
-// word of a wide element tells whether it is set.
-pub func owners(move: Bool, wide: Bool, width: Int, fail: Int) -> Int:
+// A swap needs two occupied slots. A move needs vacant destinations.
+pub func owners(move: Bool, wide: Bool, width: Int, mark: Int, fail: Int) -> Int:
     if wide:
         bin.byte0(0x48)
     bin.pair(0x89, 0xca)
@@ -37,14 +48,13 @@ pub func owners(move: Bool, wide: Bool, width: Int, fail: Int) -> Int:
     else:
         bin.pair(0x81, 0xea)
         bin.word(width)
-    bin.pair(0x0f, 0x82)
+    bin.pair(0xf, 0x82)
     let end = bin.word(0)
-    vacant(0x16, wide)
-    reject(0x84, fail, wide)
-    vacant(0x17, wide)
-    if move:
-        reject(0x85, fail, wide)
-    else:
-        reject(0x84, fail, wide)
+    occupied(move, mark, wide, fail)
     bin.pair(0xeb, again - bin.pos() - 2)
     return bin.patch(end, bin.pos() - end - 4)
+
+// The same for one element of each.
+pub func both(move: Bool, wide: Bool, mark: Int, fail: Int) -> Int:
+    bin.pair(0x31, 0xd2)
+    return occupied(move, mark, wide, fail)

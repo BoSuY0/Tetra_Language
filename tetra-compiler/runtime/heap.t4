@@ -630,7 +630,7 @@ uses io, mem:
         var i = 0u64
         while i < kind >> 2u64:
             let offset = record.offset(next as isize).read() as usize
-            if retire_shape(value + offset * 8usize, record, next + 1usize, last) == 0:
+            if retire_shape(value + offset, record, next + 1usize, last) == 0:
                 return 0
             next = shape_end(record, next + 1usize, last, 0)
             i += 1u64

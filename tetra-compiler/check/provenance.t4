@@ -323,7 +323,7 @@ uses io:
             return push(results[a] & SECRET)
         if tag == ir.WRITE || tag == ir.SETFIELD || tag == ir.REPLACE_SLICE:
             return assign(id, 2)
-        if tag == ir.PUT || tag == ir.ROW_STORE:
+        if tag == ir.PUT || tag == ir.ROW_STORE || tag == ir.STORE_ELEMENT:
             return assign(id, 3)
         if tag == ir.DYNAMIC || tag == ir.C_INDIRECT || tag == ir.THREAD:
             visible(id, drain(pc))
@@ -369,8 +369,10 @@ uses io:
         return push(drain(pc))
     if tag == ir.WRITE || tag == ir.SETFIELD:
         return drain(pc)
-    if tag == ir.PUT:
+    if tag == ir.PUT || tag == ir.STORE_ELEMENT:
         return drain(pc)
+    if tag == ir.LOAD_ELEMENT || tag == ir.TAKE_ELEMENT:
+        return push(drain(pc))
     if tag == ir.COLLECTION:
         let combined = drain(pc)
         if ir.slot_operation(a) / 16 == 5 || a == ir.CELL || a == ir.LIVE_CELL ||

@@ -6,6 +6,7 @@ import check.actor as actors
 import check.catalog as catalog
 import check.lexer as lex
 import check.code as ir
+import check.elements as elements
 import base.host as host
 import base.corpus as corpus
 import base.errors as errors
@@ -65,6 +66,8 @@ uses io:
         if op == ir.COLLECTION:
             let slot = ir.slot_operation(ir.arg(i))
             needed = needed || slot / 16 < 7 || slot >= ir.CELL
+        if ir.elements(op) && elements.boxed(i):
+            needed = true
         if op == ir.PANIC && ir.arg(i) == 0 ||
            op == ir.BOUND && (ir.arg(i) == 1 || ir.aux(i) == ir.CELL) ||
            (op == ir.INDEX || op == ir.PUT) && ir.aux(i) == ir.FIXED_CHECK:

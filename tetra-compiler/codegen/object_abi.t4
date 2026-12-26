@@ -15,6 +15,7 @@ import base.output as bin
 import base.host as host
 import check.sema_physical as physical
 import check.signature as sig
+import check.stored as stored
 import check.symbols as sym
 
 const ARGUMENTS: [6]i32 = [7, 6, 2, 1, 8, 9]
@@ -81,7 +82,7 @@ func save_results(n: Int, base: Int) -> Int:
             abi.mem(0x89, RESULTS[i], SP, base + i * 8)
         else:
             // movq [rsp+disp32], xmmN
-            bin.triple(0x66, 0x0f, 0xd6)
+            bin.triple(0x66, 0xf, 0xd6)
             bin.pair(0x84 + (i - 6) * 8, 0x24)
             bin.word(base + i * 8)
         i += 1
@@ -106,13 +107,14 @@ func copy(ty: Int, base: Int, n: Int, index: Int, offset: Int) -> Int:
         i += 1
     return next
 
-func view_result(id: Int, base: Int, n: Int, fail: Int) -> Int:
+func view_result(id: Int, base: Int, n: Int, fail: Int) -> Int
+uses io:
     let ty = sym.typ(id)
     abi.mem(0x8b, 6, SP, address(base, n, 0))
     abi.mem(0x8b, 1, SP, address(base, n, 1))
     if physical.output(id):
         abi.mem(0x8b, 2, SP, address(base, n, 2))
-        return bridge.receive(sym.stride(ty), fail)
+        return bridge.receive(stored.stride(ty), fail)
     bin.triple(0x48, 0x89, 0xec)
     bin.triple(0x48, 0x81, 0xf9)
     bin.word(2147483639)
@@ -152,7 +154,7 @@ uses io:
     var issued: Int = 0
     while i < sym.size(id):
         if physical.owned(id, i):
-            let width = sym.stride(sym.argtype(id, i))
+            let width = stored.stride(sym.argtype(id, i))
             bridge.issue(first - i * 8, width, spill_bytes + issued * 8, fail)
             issued += 1
         i += 1
@@ -222,7 +224,7 @@ func restore(count: Int, offset: Int) -> Int:
             abi.mem(0x8b, RESULTS[i], FP, offset + i * 8)
         else:
             // movq xmmN, [rbp+disp32]
-            bin.triple(0xf3, 0x0f, 0x7e)
+            bin.triple(0xf3, 0xf, 0x7e)
             bin.byte0(0x85 + (i - 6) * 8)
             bin.word(offset + i * 8)
         i += 1

@@ -12,6 +12,7 @@ import check.code as ir
 import link.fixups as links
 import base.output as bin
 import codegen.linux_call as linux_call
+import check.stored as stored
 import check.symbols as sym
 
 func branch(cc: Int) -> Int:
@@ -26,26 +27,28 @@ func guard(cc: Int, fail: Int) -> Int:
     return links.relative(fail)
 
 func table() -> Int:
-    bin.triple(0x4c, 0x8d, 0x0d)
+    bin.triple(0x4c, 0x8d, 0xd)
     return links.data(storage.registry())
 
 func registry_argument() -> Int:
     table()
     return bin.pair(0x41, 0x51)
 
-func open(item: Int, fail: Int) -> Int:
+func open(item: Int, fail: Int) -> Int
+uses io:
     // The scope and both descriptors are already on the operand stack.
     bin.byte0(0x68)
     bin.word(item)
     bin.byte0(0x68)
-    bin.word(sym.stride(sym.collection(item)))
+    bin.word(stored.stride(sym.collection(item)))
     registry_argument()
     heap.call(plan.register_queue(), 6, fail)
     return bin.byte0(0x50)
 
 // rax is an opaque number, never a caller-supplied address. A missing, expired
 // or differently typed ticket returns an empty descriptor or a failed move.
-func access(tag: Int, item: Int, fail: Int) -> Int:
+func access(tag: Int, item: Int, fail: Int) -> Int
+uses io:
     let control = tag == ir.CHANNEL_CONTROL
     if !control:
         // Keep the index and staging descriptor across the registry call.
@@ -72,14 +75,20 @@ func access(tag: Int, item: Int, fail: Int) -> Int:
         bin.triple(0x48, 0x83, 0x7f)
         bin.pair(0xf8, 1)
         guard(0x85, fail)
-        let width = sym.stride(sym.collection(item))
+        let width = stored.stride(sym.collection(item))
         addressing.multiply(2, width)
         bin.triple(0x48, 0x8b, 0x36)
         bin.triple(0x48, 1, 0xd6)
         bin.triple(0x48, 0x8b, 0x3f)
         if tag == ir.CHANNEL_SEND:
             bin.triple(0x48, 0x87, 0xf7)
-        if sym.record(item) || item == 3:
+        if sym.inline_items(sym.collection(item)):
+            // One byte says that a record is set which owns nothing.
+            bin.triple(0x80, 0x3f, 0)
+            guard(0x85, fail)
+            bin.triple(0x80, 0x3e, 0)
+            guard(0x84, fail)
+        else if sym.record(item) || item == 3:
             bin.triple(0x48, 0x83, 0x3f)
             bin.byte0(0)
             guard(0x85, fail)
@@ -124,7 +133,8 @@ pub func after_close(fail: Int) -> Int:
     registry_argument()
     return heap.invoke(plan.drain_queues(), 3, fail)
 
-pub func generate(tag: Int, arg: Int, fail: Int) -> Int:
+pub func generate(tag: Int, arg: Int, fail: Int) -> Int
+uses io:
     if tag == ir.CHANNEL_OPEN:
         return open(arg, fail)
     if tag == ir.ATOMIC:

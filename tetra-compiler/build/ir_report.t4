@@ -9,6 +9,7 @@ import base.spelling as str
 import base.structured as doc
 import check.surface_app as app
 import check.code as ir
+import check.elements as elements
 import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
@@ -131,8 +132,8 @@ uses io:
         json.number("detail", ir.aux(i))
     if tag == ir.CALL || tag == ir.FUNCTION || tag == ir.THREAD:
         doc.property("callee", routines.name(ir.arg(i)))
-    if tag == ir.INDEX || tag == ir.PUT:
-        json.boolean("bounds_check", ir.aux(i) >= 0)
+    if elements.accesses(i):
+        json.boolean("bounds_check", elements.checked(i) >= 0)
     return json.close()
 
 func unit(head: Int) -> Int

@@ -236,6 +236,14 @@ pub func describe() -> Int:
     row(X86_TEMPLATE, "assembly", BY_FORM, 0, OTHERS, NONE, NONE, ANYTHING, HELPED)
     row(AWAIT_TURN, "await_turn", 0, 0, CALLS, NONE, NONE, ANYTHING, HELPED)
     row(REAL, "real", 1, 1, SCALARS, NONE, TYPE, 0, COSTS | HELPED | MOVES | LOCAL_ONLY)
+    // Whether a store or a take calls the heap depends on the list: check.elements knows.
+    row(LOAD_ELEMENT, "load_element", 2, 1, MEMORY, BLOCK, NONE, READS | WRITES | TRAPS,
+        COSTS | HOMED | CLONED | SEALED | LOOKS)
+    row(LOAD_FIELD, "load_field", 2, 1, MEMORY, NONE, NONE, READS | TRAPS,
+        COSTS | LEAF | CLONED | SEALED | LOOKS)
+    row(STORE_ELEMENT, "store_element", 3, 0, MEMORY, NONE, NONE, ANYTHING,
+        COSTS | PAUSES | SEALED)
+    row(TAKE_ELEMENT, "take_element", 2, 1, MEMORY, BLOCK, NONE, ANYTHING, COSTS | SEALED)
     return written
 
 // The name in reports.
@@ -304,6 +312,10 @@ pub func spans(tag: Int) -> Bool:
 
 pub func secrets(tag: Int) -> Bool:
     return kinds[tag] == SECRETS as u8
+
+// The operations on elements of lists of records, which check.elements describes.
+pub func elements(tag: Int) -> Bool:
+    return tag >= LOAD_ELEMENT && tag <= TAKE_ELEMENT
 
 // Its operand is a function of the program.
 pub func names_function(tag: Int) -> Bool:

@@ -660,6 +660,20 @@ uses io:
     drain(i)
     return push(PLACE, copied, frame_type[place0])
 
+// The words of an element of a list. The list, or whoever takes them, owns what they name.
+func element_step(i: Int, op: Int) -> Int
+uses io:
+    if op == ir.STORE_ELEMENT:
+        publish(0)
+        return drain(i)
+    let place0 = frame_at(ir.arg(i), elements.count(ir.aux(i)), UNKNOWN)
+    if refused:
+        return 0
+    let s = frame_set[place0]
+    mark_set(s, FOREIGN)
+    drain(i)
+    return push(PLACE | ALIEN, s, frame_type[place0])
+
 func collection_step(i: Int) -> Int
 uses io:
     let detail = ir.arg(i)
@@ -920,6 +934,8 @@ uses io:
     if op == ir.PUT:
         publish(0)
         return drain(i)
+    if ir.elements(op):
+        return element_step(i, op)
     if op == ir.NEW:
         let raw = ir.aux(i) == ir.CELL_BOX || ir.arg(i + 1) == ir.INTERNAL_BYTES &&
             (ir.op(i + 1) == ir.DATA || ir.op(i + 1) == ir.COLLECTION)

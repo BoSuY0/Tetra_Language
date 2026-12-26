@@ -132,7 +132,7 @@ uses io:
         let failed = object.native(str.capture(first))
         if failed != 0:
             return failed
-        if !object.contains("\x8b\x7d\x08\x89\xf8\xb9\x04\x00\x00\x00\xf3\xa5"):
+        if !object.contains("\x8b\x7d\x08\x89\xf8\x8b\x0e\x89\x0f"):
             return str.literal("missing i386 hidden result destination")
         return 0
     let issue = object.native(body)

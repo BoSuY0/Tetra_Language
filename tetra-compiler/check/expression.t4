@@ -54,6 +54,7 @@ import check.regions as islands
 import check.views as views
 import check.widths as widths
 import check.tuples as tuples
+import check.stored as stored
 import check.symbols as sym
 import check.sensitive as sensitive
 import check.constraints as constraints
@@ -210,7 +211,7 @@ uses io:
             ir.emit(ir.INDEX, ty, 0)
             i += 1
         return construct(fixed)
-    let width = sym.stride(ty)
+    let width = stored.stride(ty)
     let slot = sym.reserve(n * width + 16)
     place(id)
     ir.emit(ir.BUFFER, slot, n * width)
@@ -1354,7 +1355,7 @@ uses io:
     else if lex.eq(t, "island_make_bool"):
         item = 2
     let result = sym.collection(item)
-    let width = sym.stride(result)
+    let width = stored.stride(result)
     let limit = capacities[scope]
     let token = lex.at()
     let fixed = scope > 0 && lex.kind(token) == 2 && lex.is(token + 1, lex.CLOSE)
@@ -2351,15 +2352,13 @@ uses io:
     loans.release(mark)
     if (op == 3 || op == 4) && slots.managed(ty) && members.supported():
         return members.clear(ty, op == 3)
-    var detail = ir.slot_detail(op, sym.stride(ty))
+    var operation = op
     if slots.managed(ty) || sym.record(sym.item(ty)):
         if op == 1:
-            detail = ir.OWNED_SWAP
+            operation = ir.OWNED_SWAP / 16
         if op == 2:
-            detail = ir.OWNED_TRANSFER
-        if sym.inline_items(ty):
-            detail = ir.slot_detail(ir.slot_operation(detail) / 16, sym.stride(ty))
-    ir.emit(ir.COLLECTION, detail, argc)
+            operation = ir.OWNED_TRANSFER / 16
+    ir.emit(ir.COLLECTION, stored.slot(operation, ty), argc)
     if op == 5:
         return 2
     return 0
@@ -2599,7 +2598,7 @@ uses io:
     else:
         if ty != 14 && ty != 11 && ty != 700007 && ty != 700002:
             return lex.error(t, "copy_into requires a plain slice or String")
-        width = sym.stride(ty)
+        width = stored.stride(ty)
     let mark = loans.mark()
     let binding = lex.ident()
     let actual = reference(binding, mark)
@@ -2989,7 +2988,7 @@ uses io:
         if item == 4:
             limit = 2147483647
         if item == 3 || sym.record(item) || sym.slice(item) || sym.callable(item):
-            limit = 2147483647 / sym.stride(sym.collection(item))
+            limit = 2147483647 / stored.stride(sym.collection(item))
         ir.emit(ir.IMM, limit, 1)
         return 1
     if lex.eq(t, "string_view_u8_unchecked"):
@@ -3053,7 +3052,7 @@ uses io:
             let item = sym.item(ty)
             if sym.record(item) || sym.nested_slice(ty) || item == 3 || sym.callable(item):
                 return lex.error(t, "copy requires a plain element type")
-            members.project(ty, ir.SLICE_COPY, sym.stride(ty), mark)
+            members.project(ty, ir.SLICE_COPY, stored.stride(ty), mark)
     else if lex.is(t, lex.BORROW):
         let last = ir.pc() - 1
         if last > 0 && ir.op(last) == ir.DEREF && ir.op(last - 1) == ir.COLLECTION &&
@@ -3412,7 +3411,7 @@ uses io:
     ir.emit(ir.LOCAL, slot, 0)
     ir.emit(ir.LOCAL, slot, 0)
     ir.emit(ir.LENGTH, 0, 0)
-    ir.emit(ir.COLLECTION, ir.slot_detail(7, sym.stride(ty)), 2)
+    ir.emit(ir.COLLECTION, stored.slot(7, ty), 2)
     return 0
 
 func format_text(t: Int) -> Int
@@ -3765,7 +3764,7 @@ uses io:
         place(owner)
         place(owner)
         ir.emit(ir.LENGTH, 0, 0)
-        ir.emit(ir.COLLECTION, ir.slot_detail(7, sym.stride(owned)), 2)
+        ir.emit(ir.COLLECTION, stored.slot(7, owned), 2)
         if places.movable(owner) && sym.value(owner) < 0 && places.guard_slot(owner) == 0:
             // Conditional drop leaves an empty cell for the lexical cleanup.
             ir.emit(ir.IMM, 0, 0)

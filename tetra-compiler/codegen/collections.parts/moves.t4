@@ -1,0 +1,161 @@
+// Copies and exchanges of a known size between the addresses in SI and DI. A string instruction
+// takes some thirty cycles to start and one with a lock stops the whole bus, so everything
+// short is a row of plain moves. SI, DI and CX have no known value afterwards, and an exchange
+// also uses AX and DX.
+module codegen.collections
+
+// A longer copy or exchange is a loop.
+pub const STRAIGHT: Int = 16
+const PAIRS: Int = 8
+
+// The stack pointer cannot be an address here. Its number means the sum of AX and CX.
+pub const SUM: Int = 4
+const FRAME: Int = 5
+
+// Move CX, or the register with this number, between memory at an address and the processor.
+pub func memory(op: Int, register: Int, address: Int, offset: Int) -> Int:
+    let near = offset >= -128 && offset < 128
+    var operand = register * 8 + address
+    if !near:
+        operand += 0x80
+    else if offset != 0 || address == FRAME:
+        operand += 0x40
+    bin.pair(op, operand)
+    if address == SUM:
+        bin.byte0(8)
+    if !near:
+        return bin.word(offset)
+    if operand >= 0x40:
+        return bin.byte0(offset)
+    return bin.pos()
+
+func wide(op: Int, register: Int, address: Int, offset: Int) -> Int:
+    bin.byte0(0x48)
+    return memory(op, register, address, offset)
+
+// Many places of a program copy records of a few words. If the row of moves for the longest one
+// saves code, it stands once in the image and ends with a return. A copy of fewer words calls a
+// later place of the same row. The call adds about two cycles to a copy, and the plain moves
+// stay in place for up to three words.
+const SHORT: Int = 3
+var shared: [STRAIGHT + 1]Int
+var longest: Int
+
+// The code for one word: a read and a write, or two of each with registers of 32 bits.
+func move_word(word: Int, is_wide: Bool) -> Int:
+    if is_wide:
+        wide(0x8b, 1, 6, word * 8)
+        return wide(0x89, 1, 7, word * 8)
+    for half in 0..<2:
+        memory(0x8b, 1, 6, word * 8 + half * 4)
+        memory(0x89, 1, 7, word * 8 + half * 4)
+    return bin.pos()
+
+pub func share_nothing() -> Int:
+    longest = 0
+    return longest
+
+// Emit the common row, if the program has enough copies for it.
+pub func share_copies(is_wide: Bool) -> Int:
+    var cost = 12
+    var limit = STRAIGHT / 2
+    if is_wide:
+        cost = 8
+        limit = STRAIGHT
+    var most = 0
+    var saved = 0
+    for i in 0..<ir.pc():
+        let tag = ir.op(i)
+        var words = 0
+        if tag == ir.COPY || tag == ir.SETFIELD || tag == ir.WRITE:
+            words = ir.aux(i)
+            if words < 0 && tag == ir.COPY:
+                words = -words
+        else if tag == ir.RET:
+            words = ir.arg(i)
+        if words > SHORT && words <= limit:
+            saved += words * cost - 5
+            if words > most:
+                most = words
+    longest = 0
+    if saved <= most * cost + 1:
+        return 0
+    for k in 0..<most:
+        shared[most - k] = bin.pos()
+        move_word(most - k - 1, is_wide)
+    longest = most
+    return bin.byte0(0xc3)
+
+func copy_row(words: Int, is_wide: Bool) -> Int:
+    if words > SHORT && words <= longest:
+        bin.byte0(0xe8)
+        return links.relative(shared[words])
+    for i in 0..<words:
+        move_word(i, is_wide)
+    return bin.pos()
+
+pub func copy_words(words: Int) -> Int:
+    if words > STRAIGHT:
+        bin.byte0(0xb9)
+        bin.word(words)
+        return bin.triple(0xf3, 0x48, 0xa5)
+    return copy_row(words, true)
+
+// The same with registers of 32 bits.
+pub func copy_halves(words: Int) -> Int:
+    if words * 2 > STRAIGHT:
+        bin.byte0(0xb9)
+        bin.word(words * 2)
+        return bin.pair(0xf3, 0xa5)
+    return copy_row(words, false)
+
+func exchange_part(prefix: Int, op: Int, offset: Int) -> Int:
+    for step in 0..<4:
+        if prefix != 0:
+            bin.byte0(prefix)
+        // Read AX from SI and DX from DI, then write each at the other place.
+        if step < 2:
+            memory(op + 2, step * 2, 6 + step, offset)
+        else:
+            memory(op, step * 2 - 4, 9 - step, offset)
+    return bin.pos()
+
+func forward(is_wide: Bool, register: Int, bytes: Int) -> Int:
+    if is_wide:
+        bin.byte0(0x48)
+    if bytes < 128:
+        return bin.triple(0x83, 0xc0 + register, bytes)
+    bin.pair(0x81, 0xc0 + register)
+    return bin.word(bytes)
+
+// Exchange this many bytes. Both places are whole elements, so they are equal or apart.
+pub func exchange(width: Int, is_wide: Bool) -> Int:
+    var word = 4
+    var prefix = 0
+    if is_wide:
+        word = 8
+        prefix = 0x48
+    let count = width / word
+    var offset = count * word
+    if count > PAIRS:
+        bin.byte0(0xb9)
+        bin.word(count)
+        let again = bin.pos()
+        exchange_part(prefix, 0x89, 0)
+        forward(is_wide, 6, word)
+        forward(is_wide, 7, word)
+        bin.pair(0xff, 0xc9)
+        bin.pair(0x75, again - bin.pos() - 2)
+        offset = 0
+    else:
+        for i in 0..<count:
+            exchange_part(prefix, 0x89, i * word)
+    if is_wide && width & 4 != 0:
+        exchange_part(0, 0x89, offset)
+        offset += 4
+    if width & 2 != 0:
+        exchange_part(0x66, 0x89, offset)
+        offset += 2
+    if width & 1 != 0:
+        exchange_part(0, 0x88, offset)
+    return bin.pos()

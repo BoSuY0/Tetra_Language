@@ -331,7 +331,7 @@ uses io:
         ir.emit(ir.LOCAL, slot, 0)
         ir.emit(ir.LOCAL, slot, 0)
         ir.emit(ir.LENGTH, 0, 0)
-        ir.emit(ir.COLLECTION, ir.slot_detail(7, sym.stride(ty)), 2)
+        ir.emit(ir.COLLECTION, stored.slot(7, ty), 2)
         ir.emit(ir.POP, 0, 0)
         ir.patch(empty, ir.pc())
     else if sym.record(ty):

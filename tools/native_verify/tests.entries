@@ -745,6 +745,21 @@ book narrow_values
     arg values={program:testdata/selfhost/narrow/values.t4}
     needs cc qemu-aarch64
 
+book stored_records
+    groups self-check language
+    limit 300
+
+book stored_layouts
+    groups self-check language
+    limit 300
+    arg object={program:testdata/selfhost/object_probe.t4}
+    needs jq
+    covers testdata/selfhost/object_probe.t4
+
+book record_views
+    groups self-check language
+    limit 300
+
 book value_shapes
     groups self-check language
     limit 300

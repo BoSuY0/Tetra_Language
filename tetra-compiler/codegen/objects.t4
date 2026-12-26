@@ -20,6 +20,7 @@ import base.link_inputs as link_inputs
 import base.corpus as corpus
 import base.errors as errors
 import check.memory_symbols as memory_api
+import check.stored as stored
 import check.symbols as sym
 
 var cursor: Int
@@ -59,6 +60,7 @@ var source_hash: Int
 var module_target: Int
 var memory_profile: Bool
 var turn_profile: Bool
+var list_profile: Bool
 var needs_turn: Bool
 var loaded: Int
 var turn_entry: Int
@@ -69,6 +71,9 @@ var inputs: [32]Int
 var stops: [32]Int
 var ranges: [33]Int
 var owners: [32]Int
+
+// A requirement of an object, next to the memory domain with 1 and the scheduler with 4.
+pub const LISTS: Int = 8
 
 pub func storage() -> Int:
     return slots
@@ -175,9 +180,27 @@ func abi_digest(write: Bool) -> String:
         return "94649934257980b69c4ea970fe07c6dba509fb5651544e370b2a890fcf5983f0"
     return x64_abi(write && host.windows() || !write && lex.eq(module_target, "windows-x64"))
 
-pub func profile(write: Bool, domain: Bool, turns: Bool) -> Int
+pub func profile(write: Bool, domain: Bool, turns: Bool, lists: Bool) -> Int
 uses io:
-    return profile_rows(write, domain, turns, abi_digest(write))
+    profile_rows(write, domain, turns, abi_digest(write))
+    if lists:
+        return layout_row(write)
+    return 4
+
+// The layout of a record in a list. Only an object that passes such lists has this row.
+func layout_row(write: Bool) -> Int
+uses io:
+    let start = bin.pos()
+    stored.write_version()
+    let digest0 = sha.bytes(bin.tail(start))
+    bin.rewind(start)
+    if write:
+        bin.word(22)
+        bin.word(0)
+        return bin.append(digest0)
+    if word() != 22 || word() != 0 || bin.compare(corpus.view(take(32), 32), digest0) != 0:
+        return errors.fail("incompatible TOBJ layout of records in lists")
+    return 22
 
 // A portable set can be produced for another target without changing host flags.
 pub func x64_profile(windows: Bool) -> Int
@@ -259,9 +282,12 @@ uses io:
     let requirements = word()
     memory_profile = requirements & 1 != 0
     turn_profile = requirements & 4 != 0
-    let expected = 4 + (requirements & 1) * 9 + (requirements & 4) / 4
-    let local = narrow && requirements == 1
-    if providers != 0 || word() != 0 || requirements != 0 && other && !local:
+    list_profile = requirements & LISTS != 0
+    let expected = 4 + (requirements & 1) * 9 + (requirements & 4) / 4 +
+        (requirements & LISTS) / LISTS
+    let special = requirements & ~LISTS
+    let local = narrow && special == 1
+    if providers != 0 || word() != 0 || special != 0 && other && !local:
         return errors.fail("unsupported TOBJ ABI requirements")
     if scheduler && records == 29 && requirements == 0x3ea7f:
         // SHA-256 of the 29 ordered v10 contract rows for the full Linux
@@ -272,9 +298,9 @@ uses io:
         if bin.compare(sha.hex(table), wire.text_view(pin)) != 0:
             return errors.fail("incompatible TOBJ scheduler ABI profile")
     else:
-        if records != expected || requirements & -6 != 0:
+        if records != expected || special & -6 != 0:
             return errors.fail("unsupported TOBJ ABI requirements")
-        profile(false, memory_profile, turn_profile)
+        profile(false, memory_profile, turn_profile, list_profile)
     code_size = word()
     code = take(code_size)
     constant_size = word()
@@ -283,7 +309,8 @@ uses io:
     data_pos = take(data_size)
     if portable:
         if word() != 0 || word() != 0 || word() != 0 || constant_size != 0 ||
-           memory_profile || turn_profile || narrow || lex.eq(module_target, "macos-x64"):
+           memory_profile || turn_profile || list_profile || narrow ||
+           lex.eq(module_target, "macos-x64"):
             return errors.fail("unsupported portable TOBJ profile")
         return table_start
     boundary = alignment()

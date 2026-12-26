@@ -10,6 +10,7 @@ import base.host as host
 import check.places as places
 import check.regions as regions
 import check.resources as leases
+import check.stored as stored
 import check.symbols as sym
 import check.turns as turns
 import check.variants as variants
@@ -66,7 +67,7 @@ uses io:
         if ty != 3:
             if sym.item(ty) == 3 || sym.record(sym.item(ty)) || sym.nested_slice(ty):
                 return lex.error(t, "actor message needs a plain slice element")
-            mode = sym.stride(ty)
+            mode = stored.stride(ty)
         size = 2
     else if !sym.integer(ty) && ty != 2 && !sym.floating(ty):
         if sym.pointer(ty):
@@ -196,7 +197,7 @@ uses io:
             views.text_copy()
             ir.emit(ir.STRING_COPY, 14, 0)
         else:
-            ir.emit(ir.SLICE_COPY, sym.stride(ty), 0)
+            ir.emit(ir.SLICE_COPY, stored.stride(ty), 0)
     return ir.emit(ir.SETFIELD, to, 0)
 
 func received(t: Int, id: Int) -> Int

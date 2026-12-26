@@ -15,6 +15,7 @@ import base.output as bin
 import check.product as product
 import link.tables as tables
 import base.host as host
+import check.stored as stored
 import check.symbols as sym
 
 pub const LIMIT: Int = 67108864
@@ -57,7 +58,8 @@ pub func capacity() -> Int:
         return EMBEDDED
     return LIMIT
 
-pub func bytes() -> Int:
+pub func bytes() -> Int
+uses io:
     objects.configure()
     var i: Int = 0
     var space = sym.storage()
@@ -119,9 +121,10 @@ pub func scale(item: Int) -> Int:
     return 0
 
 // The bytes of one element in a backing.
-pub func width(item: Int) -> Int:
+pub func width(item: Int) -> Int
+uses io:
     if sym.record(item):
-        return sym.stride(sym.collection(item))
+        return stored.stride(sym.collection(item))
     return 1 << scale(item)
 
 // Reserve rdx bytes. Return the address in rdi. Preserve rcx and rsi.
@@ -248,7 +251,8 @@ func text_extent(fail: Int) -> Int:
     bin.byte0(8)
     return reserve(fail)
 
-func window(item: Int, text: Bool, slot: Int, fail: Int) -> Int:
+func window(item: Int, text: Bool, slot: Int, fail: Int) -> Int
+uses io:
     // Pop length, start and backing. Validate both before forming the shared pointer.
     bin.triple(0x59, 0x5a, 0x58)
     bin.triple(0x48, 0x8b, 0x70)
@@ -269,7 +273,8 @@ func window(item: Int, text: Bool, slot: Int, fail: Int) -> Int:
     bin.triple(0x48, 0x1, 0xd6)
     return descriptor(slot, fail)
 
-pub func generate(op: Int, item: Int, fail: Int) -> Int:
+pub func generate(op: Int, item: Int, fail: Int) -> Int
+uses io:
     return at(op, item, 0, fail)
 
 // Keep both inputs on the operand stack while allocating and copying.
@@ -309,7 +314,8 @@ func append_text(mask: Int, fail: Int) -> Int:
     bin.triple(0x58, 0x48, 0x83)
     return bin.triple(0xc4, 16, 0x50)
 
-pub func at(op: Int, item: Int, slot: Int, fail: Int) -> Int:
+pub func at(op: Int, item: Int, slot: Int, fail: Int) -> Int
+uses io:
     if op == ir.STRING_COPY && item == ir.CONCAT:
         return append_text(slot, fail)
     if objects.active() && op == ir.NEW:
@@ -325,8 +331,8 @@ pub func at(op: Int, item: Int, slot: Int, fail: Int) -> Int:
         bin.triple(0x48, 0x8b, 0x4e)
         bin.byte0(0xf8)
         bin.triple(0x48, 0x8b, 0x36)
-        bin.triple(0x48, 0x6b, 0xd1)
-        bin.byte0(item)
+        bin.triple(0x48, 0x69, 0xd1)
+        bin.word(item)
         bin.triple(0x48, 0x83, 0xc2)
         bin.byte0(16)
         owned(fail)
@@ -365,7 +371,6 @@ pub func at(op: Int, item: Int, slot: Int, fail: Int) -> Int:
         bin.byte0(8)
         bin.triple(0x48, 0x89, 0x7f)
         bin.byte0(0xf8)
-        bin.triple(0x48, 0x6b, 0xc9)
-        bin.byte0(item)
+        addressing.multiply(1, item)
         return bin.pair(0xf3, 0xa4)
     return bin.triple(0x48, 0x89, 0x37)

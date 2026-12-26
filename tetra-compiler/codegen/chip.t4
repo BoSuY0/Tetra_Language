@@ -19,6 +19,7 @@ import base.column as columns
 import base.host as host
 import base.board as board
 import base.errors as errors
+import check.stored as stored
 import check.symbols as sym
 
 // The instruction of the stack machine that is being written.

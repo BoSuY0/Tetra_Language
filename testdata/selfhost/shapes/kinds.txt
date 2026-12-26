@@ -133,6 +133,35 @@ func weigh$N(v: borrow Pointed$N) -> Int:
         return -1
     return v.cells[2]
 
+- narrow Narrow$N
+struct Narrow$N:
+    low: i8
+    flag: Bool
+    high: u16
+    name: String
+    count: Int
+    wide: i64
+    real: f32
+    tail: [3]i16
+
+func make$N(i: Int) -> Narrow$N
+uses alloc, mem:
+    let m = want(i)
+    let back = 0 - m
+    return Narrow$N(low: back as i8, flag: m & 1 == 0, high: (65535 - m) as u16,
+        name: pick(i).copy(), count: back * 1000, wide: back as i64 * 5000000000i64, real: -1.5f32,
+        tail: [back as i16, 32767i16, (m - 32768) as i16])
+
+func weigh$N(v: borrow Narrow$N) -> Int:
+    let m = text_mark(v.name)
+    if v.low as Int != 0 - m || v.flag != (m & 1 == 0) || v.high as Int != 65535 - m:
+        return -1
+    if v.count != 0 - m * 1000 || v.wide != 0i64 - m as i64 * 5000000000i64 || v.real != -1.5f32:
+        return -2
+    if v.tail[0] as Int != 0 - m || v.tail[1] != 32767i16 || v.tail[2] as Int != m - 32768:
+        return -3
+    return m
+
 - handled Handled$N
 struct Handle$N:
     number: Int

@@ -1,0 +1,878 @@
+# Records in lists. Every program runs with words of 64 and of 32 bits. The images for x32, Windows
+# and macOS are built, because the code for a list depends on the target.
+( built TARGET STATUS
+$ tetra build --target {TARGET} -I @/. -o program main.t4
+$ program
+? {STATUS}
+"
+)
+( ends STATUS
+. built linux-x64 {STATUS}
+. built linux-x86 {STATUS}
+% TARGET linux-x32 windows-x64 macos-x64
+$ tetra build --target {TARGET} -I @/. -o image main.t4
+%
+)
+= copies and exchanges of every size
+# A short copy is a row of moves and a long one a string instruction. The neighbors of an element
+# keep their values, and an element can be exchanged with itself.
+% WORDS 1 2 3 7 8 9 15 16 17 40
+: main.t4
++ module main
++
++ struct Cells:
++     list: [{WORDS}]Int
++
++ struct Named:
++     cells: Cells
++     name: String
++
++ struct Outer:
++     before: Int
++     inner: Cells
++     behind: Int
++
++ var blank: Cells
++
++ func cells(n: Int) -> Cells:
++     var c = blank
++     for k in 0..<{WORDS}:
++         c.list[k] = n * 100 + k
++     return c
++
++ func right(c: borrow Cells, n: Int) -> Bool:
++     for k in 0..<{WORDS}:
++         if c.list[k] != n * 100 + k:
++             return false
++     return true
++
++ func outer(n: Int) -> Outer:
++     let inner = cells(n)
++     return Outer(before: 0 - n, inner: inner, behind: n)
++
++ func named(n: Int) -> Named
++ uses alloc, mem:
++     let all = "abcdefghij"
++     return Named(cells: cells(n), name: all.window(n, 3).copy())
++
++ func exchange<T>(v: inout []T) -> Int
++ uses mem:
++     core.collection_swap(v, 0, 4)
++     core.collection_swap(v, 2, 2)
++     core.collection_swap(v, 3, 1)
++     core.collection_swap(v, 4, 3)
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     let want: [5]Int = [4, 3, 2, 0, 1]
++     var plain = core.collection_new<Outer>(5)
++     var owned = core.collection_new<Named>(5)
++     for n in 0..<5:
++         plain[n] = outer(n)
++         owned[n] = named(n)
++     exchange<Outer>(plain)
++     exchange<Named>(owned)
++     for i in 0..<5:
++         let n = want[i]
++         let row = plain[i]
++         if row.before != 0 - n || row.behind != n || !right(row.inner, n):
++             return 1 + i
++         if !right(owned[i].cells, n) || owned[i].name[0] as Int != 97 + n:
++             return 11 + i
++     return 0
+. ends 0
+%
+= copies of three lengths in one program
+# Copies of more than three words share one row of moves in the image. The cases of a sum and the
+# fields of a record hold the same inner record at several distances.
+: main.t4
++ module main
++
++ struct Four:
++     a: Int
++     b: Int
++     c: Int
++     d: Int
++     e: Int
++
++ enum Sum:
++     case one(Four)
++     case two(Int, Four)
++     case three(Int, Int, Four)
++
++ struct Wide:
++     low: Int
++     x: Four
++     mid: Int
++     y: Four
++
++ func four(k: Int) -> Four:
++     return Four(a: k, b: k + 1, c: k + 2, d: k + 3, e: k + 4)
++
++ func show(f: Four) -> Int:
++     return (((f.a * 10 + f.b) * 10 + f.c) * 10 + f.d) * 10 + f.e
++
++ func up(s: Sum) -> Sum:
++     match s:
++     case Sum.one(f):
++         return Sum.two(7, f)
++     case Sum.two(n, f):
++         return Sum.three(n, 8, f)
++     case Sum.three(n, m, f):
++         return Sum.one(f)
++
++ func value(s: Sum) -> Int:
++     match s:
++     case Sum.one(f):
++         return show(f)
++     case Sum.two(n, f):
++         return show(f) + n * 100000
++     case Sum.three(n, m, f):
++         return show(f) + n * 100000 + m * 1000000
++
++ func step(s: inout Sum) -> Int:
++     s = up(s)
++     return value(s)
++
++ func inner(w: Wide) -> Four:
++     return w.x
++
++ func turn(w: inout Wide) -> Int:
++     w.y = w.x
++     w.x = four(w.mid)
++     w.mid += 1
++     let z = inner(w)
++     w = Wide(low: w.mid, x: w.y, mid: w.low, y: w.x)
++     return show(w.x) + show(w.y) * 3 + show(z) * 5 + w.low + w.mid * 7
++
++ func shift(s: inout Sum) -> Int:
++     match s:
++     case Sum.one(f):
++         s = Sum.two(3, f)
++     case Sum.two(n, f):
++         s = Sum.three(n, 4, f)
++     case Sum.three(n, m, f):
++         s = Sum.one(f)
++     return value(s)
++
++ func main() -> Int
++ uses io:
++     var s = Sum.one(four(1))
++     var t = Sum.one(four(3))
++     var w = Wide(low: 1, x: four(1), mid: 2, y: four(4))
++     var all = 0
++     for i in 0..<7:
++         all = (all * 31 + step(s)) % 1000003
++         all = (all * 31 + shift(t)) % 1000003
++         all = (all * 31 + turn(w)) % 1000003
++     return all % 251
+. ends 60
+= exchanges of numbers and texts
+: main.t4
++ module main
++
++ func turned<T>(v: inout []T) -> Int
++ uses mem:
++     core.collection_swap(v, 1, 3)
++     core.collection_swap(v, 2, 2)
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var a = core.make_u8(5)
++     var b = core.make_u16(5)
++     var c = core.make_i32(5)
++     var d = core.collection_new<String>(5)
++     let all = "abcdefghij"
++     for i in 0..<5:
++         a[i] = (250 + i) as u8
++         b[i] = (65000 + i) as u16
++         c[i] = 0 - i
++         d[i] = all.window(i, 2).copy()
++     turned<u8>(a)
++     turned<u16>(b)
++     turned<Int>(c)
++     turned<String>(d)
++     let want: [5]Int = [0, 3, 2, 1, 4]
++     for i in 0..<5:
++         let n = want[i]
++         if a[i] as Int != 250 + n || b[i] as Int != 65000 + n || c[i] != 0 - n:
++             return 1
++         if d[i][0] as Int != 97 + n:
++             return 2
++     return 0
+. ends 0
+= an exchange with an element that was never set
+: main.t4
++ module main
++
++ struct Named:
++     id: Int
++     name: String
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = core.collection_new<Named>(3)
++     v[1] = Named(id: 1, name: "a")
++     core.collection_swap(v, 1, 2)
++     return v[2].id
+. built linux-x64 1
+. built linux-x86 70
+= an element ends after it has left its list
+# The end of a global list ends its elements. A destructor that stores into the place of its own
+# element gives the list a new one, which ends too. One that reads this place finds no element.
+: main.t4
++ module main
++
++ struct Guard:
++     at: Int
++
++ var seen: Int
++ var all: []Guard
++
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         seen = seen * 10 + self.at
++         if self.at == 1:
++             all[0] = Guard(at: 2)
++
++ impl Guard: Drop
++
++ func main() -> Int
++ uses alloc, mem:
++     all = core.collection_new<Guard>(1)
++     all[0] = Guard(at: 1)
++     all = core.collection_new<Guard>(1)
++     return seen
+. ends 12
+: main.t4
++ module main
++
++ struct Guard:
++     at: Int
++     name: String
++
++ var seen: Int
++ var all: []Guard
++
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         seen += all[0].name.len
++
++ impl Guard: Drop
++
++ func main() -> Int
++ uses alloc, mem:
++     let text = "abcdefghij"
++     all = core.collection_new<Guard>(1)
++     all[0] = Guard(at: 1, name: text.window(1, 3).copy())
++     all = core.collection_new<Guard>(1)
++     return seen
+. built linux-x64 1
+. built linux-x86 70
+= reads of one word, of some words and of whole elements
+# A read copies only the words that the program looks at: here, behind a call, behind a value of a
+# function, or in a new record.
+% WORDS 1 2 3 7 8 9 15 16 17 40
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++
++ struct Cells:
++     list: [{WORDS}]Int
++
++ struct Plain:
++     before: Int
++     inner: Cells
++     behind: Int
++
++ struct Named:
++     cells: Cells
++     name: String
++     behind: Int
++
++ var blank: Cells
++
++ func cells(n: Int) -> Cells:
++     var c = blank
++     for k in 0..<{WORDS}:
++         c.list[k] = n * 100 + k
++     return c
++
++ func right(c: borrow Cells, n: Int) -> Bool:
++     for k in 0..<{WORDS}:
++         if c.list[k] != n * 100 + k:
++             return false
++     return true
++
++ func plain(n: Int) -> Plain:
++     let inner = cells(n)
++     return Plain(before: 0 - n, inner: inner, behind: n)
++
++ func named(n: Int) -> Named
++ uses alloc, mem:
++     let all = "abcdefghijklmnop"
++     let inner = cells(n)
++     return Named(cells: inner, name: all.window(n, 3).copy(), behind: 0 - n)
++
++ func last(p: borrow Plain) -> Int:
++     return p.behind
++
++ func ends(p: borrow Plain) -> Int:
++     return p.before + p.behind * 2
++
++ func middle(p: borrow Plain) -> Int:
++     if !right(p.inner, 2):
++         return 0
++     return 2
++
++ func letter(p: borrow Named) -> Int:
++     return p.name[0] as Int - 97
++
++ func behind(p: borrow Named) -> Int:
++     return 0 - p.behind
++
++ func ask(f: fn(borrow Plain) -> Int, v: borrow []Plain, i: Int) -> Int:
++     return f(v[i])
++
++ func ask_named(f: fn(borrow Named) -> Int, v: borrow []Named, i: Int) -> Int:
++     return f(v[i])
++
++ func first(v: borrow []Plain) -> borrow Plain:
++     return v[0]
++
++ func fields(v: borrow []Plain, w: borrow []Named) -> Int:
++     var n = 0
++     for p in v:
++         n += p.behind
++     for o in w:
++         n += o.behind + o.cells.list[{WORDS} - 1] - o.cells.list[0]
++     if n != ({WORDS} - 1) * 5:
++         return 1
++     if last(v[3]) != 3 || ends(v[3]) != 3 || letter(w[3]) != 3 || first(v).behind != 0:
++         return 2
++     if ask(last, v, 2) != 2 || ask(ends, v, 2) != 2 || ask(middle, v, 2) != 2:
++         return 3
++     if ask_named(letter, w, 2) != 2 || ask_named(behind, w, 4) != 4:
++         return 4
++     return 0
++
++ func whole(v: borrow []Plain, w: borrow []Named) -> Int:
++     var top = v[0]
++     for i in 1..<5:
++         let e = v[i]
++         if e.behind > top.behind:
++             top = e
++         let q = v[i - 1]
++         if e.behind != q.behind + 1 || !right(e.inner, i) || !right(q.inner, i - 1):
++             return 5
++         if !right(w[i].cells, i):
++             return 6
++     if top.before != 0 - 4 || top.behind != 4 || !right(top.inner, 4):
++         return 7
++     return 0
++
++ func inside() -> Int
++ uses alloc, mem:
++     var v = vec.with_capacity<Plain>(1)
++     for i in 0..<5:
++         vec.push<Plain>(v, plain(i))
++     for i in 0..<5:
++         if let p = vec.get<Plain>(v, i):
++             if p.before != 0 - i || p.behind != i || !right(p.inner, i):
++                 return 8
++         else:
++             return 9
++     if let q = vec.get<Plain>(v, 5):
++         return 10
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = core.collection_new<Plain>(5)
++     var w = core.collection_new<Named>(5)
++     for i in 0..<5:
++         v[i] = plain(4 - i)
++         w[i] = named(4 - i)
++     for i in 0..<5:
++         v[i] = plain(i)
++         w[i] = named(i)
++     let a = fields(v, w)
++     if a != 0:
++         return a
++     let b = whole(v, w)
++     if b != 0:
++         return b
++     return inside()
+. ends 0
+%
+= a read of an element that was never set
+# Such a read ends the program, also when nobody looks at the words, and so does an index behind
+# the end. The index comes from a function, so nobody knows it before the program runs.
+% PLACE 1 2
+% READ v[at()].behind look(v[at()])
+: main.t4
++ module main
++
++ struct Plain:
++     before: Int
++     behind: Int
++
++ struct Named:
++     behind: Int
++     name: String
++
++ var place: Int
++
++ func at() -> Int:
++     return place
++
++ func look(p: borrow Plain) -> Int:
++     return 5
++
++ func show(p: borrow Named) -> Int:
++     return 5
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = core.collection_new<Plain>(2)
++     v[0] = Plain(before: 1, behind: 2)
++     var w = core.collection_new<Named>(2)
++     w[0] = Named(behind: 2, name: "abc")
++     place = {PLACE}
++     return {READ}
+. ends 70
+%
+% READ w[at()].behind w[at()].name.len show(w[at()])
+: main.t4
++ module main
++
++ struct Plain:
++     before: Int
++     behind: Int
++
++ struct Named:
++     behind: Int
++     name: String
++
++ var place: Int
++
++ func at() -> Int:
++     return place
++
++ func look(p: borrow Plain) -> Int:
++     return 5
++
++ func show(p: borrow Named) -> Int:
++     return 5
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = core.collection_new<Plain>(2)
++     v[0] = Plain(before: 1, behind: 2)
++     var w = core.collection_new<Named>(2)
++     w[0] = Named(behind: 2, name: "abc")
++     place = {PLACE}
++     return {READ}
+. built linux-x64 1
+. built linux-x86 70
+%
+%
+= fields of every type keep their values
+# A field has the bytes of its type in a list, with a sign or without one. Its smallest and its
+# largest value stay the same when an element is stored, read as a whole or in part, exchanged,
+# moved with a growing list, moved to another list, and in every kind of record.
+( kept TYPE LOW HIGH
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++
++ struct Plain:
++     a: Bool
++     x: {TYPE}
++     b: u8
++     y: {TYPE}
++     c: i16
++
++ struct Named:
++     x: {TYPE}
++     name: String
++     a: Bool
++     y: {TYPE}
++
++ struct Row:
++     list: [19]{TYPE}
++     last: {TYPE}
++
++ struct Pair:
++     p: {TYPE}
++     n: i8
++     q: {TYPE}
++
++ struct Arrays:
++     few: [3]Pair
++     many: [11]Pair
++
++ struct Pairs:
++     all: Arrays
++     name: String
++
++ enum Sum:
++     case none
++     case one({TYPE})
++     case two({TYPE}, String)
++
++ struct Held:
++     sum: Sum
++     maybe: {TYPE}?
++
++ var blank_row: Row
++ var blank_pairs: Arrays
++
++ func value(n: Int) -> {TYPE}:
++     if n & 1 == 0:
++         return {LOW}
++     return {HIGH}
++
++ func text(n: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefghijklmnopqrstuvwxyz"
++     return all.window(n, 3).copy()
++
++ func small(n: Int) -> i16:
++     return (n * 3 - 30000) as i16
++
++ func plain(n: Int) -> Plain:
++     return Plain(a: n & 1 == 0, x: value(n), b: (255 - n) as u8, y: value(n + 1), c: small(n))
++
++ func right(p: borrow Plain, n: Int) -> Bool:
++     return p.a == (n & 1 == 0) && p.x == value(n) && p.b as Int == 255 - n &&
++         p.y == value(n + 1) && p.c == small(n)
++
++ func named(n: Int) -> Named
++ uses alloc, mem:
++     return Named(x: value(n), name: text(n), a: n & 1 != 0, y: value(n + 1))
++
++ func right_name(p: borrow Named, n: Int) -> Bool:
++     return p.x == value(n) && p.name.len == 3 && p.name[0] as Int == 97 + n &&
++         p.a == (n & 1 != 0) && p.y == value(n + 1)
++
++ func row(n: Int) -> Row:
++     var r = blank_row
++     r.last = value(n + 1)
++     for k in 0..<19:
++         r.list[k] = value(n + k * (k + 1) / 2)
++     return r
++
++ func right_row(r: borrow Row, n: Int) -> Bool:
++     for k in 0..<19:
++         if r.list[k] != value(n + k * (k + 1) / 2):
++             return false
++     return r.last == value(n + 1)
++
++ func pair(n: Int) -> Pair:
++     return Pair(p: value(n), n: (n - 100) as i8, q: value(n / 2))
++
++ func right_pair(p: borrow Pair, n: Int) -> Bool:
++     return p.p == value(n) && p.n as Int == n - 100 && p.q == value(n / 2)
++
++ func pairs(n: Int) -> Pairs
++ uses alloc, mem:
++     var r = blank_pairs
++     for k in 0..<3:
++         r.few[k] = pair(n + k)
++     for k in 0..<11:
++         r.many[k] = pair(n + k * 5)
++     return Pairs(all: r, name: text(n))
++
++ func right_pairs(r: borrow Pairs, n: Int) -> Bool:
++     for k in 0..<3:
++         if !right_pair(r.all.few[k], n + k):
++             return false
++     for k in 0..<11:
++         if !right_pair(r.all.many[k], n + k * 5):
++             return false
++     return r.name[0] as Int == 97 + n
++
++ func held(n: Int) -> Held
++ uses alloc, mem:
++     if n % 3 == 0:
++         return Held(sum: Sum.none, maybe: value(n))
++     if n % 3 == 1:
++         return Held(sum: Sum.one(value(n)), maybe: none)
++     return Held(sum: Sum.two(value(n), text(n)), maybe: value(n + 1))
++
++ func right_held(h: borrow Held, n: Int) -> Bool:
++     if let v = h.maybe:
++         if n % 3 == 1 || v != value(n + n % 3 / 2):
++             return false
++     else if n % 3 != 1:
++         return false
++     match h.sum:
++     case Sum.none:
++         return n % 3 == 0
++     case Sum.one(v):
++         return n % 3 == 1 && v == value(n)
++     case Sum.two(v, name):
++         return n % 3 == 2 && v == value(n) && name[0] as Int == 97 + n
++
++ func check<T>(good: fn(borrow T, Int) -> Bool, make: fn(Int) -> T uses alloc, mem) -> Int
++ uses alloc, mem:
++     var v = core.collection_new<T>(5)
++     var w = core.collection_new<T>(5)
++     for n in 0..<5:
++         v[n] = make(9 - n)
++     for n in 0..<5:
++         v[n] = make(n)
++     for n in 0..<5:
++         if !good(v[n], n):
++             return 1
++     core.collection_swap(v, 0, 3)
++     core.collection_transfer(w, 1, v, 0, 4)
++     if !good(w[1], 3) || !good(w[2], 1) || !good(w[3], 2) || !good(w[4], 0) || !good(v[4], 4):
++         return 2
++     var list = vec.new<T>()
++     for n in 0..<9:
++         vec.push<T>(list, make(n))
++     vec.insert<T>(list, 2, make(11))
++     if let gone = vec.remove<T>(list, 0):
++         if !good(gone, 0):
++             return 5
++     for n in 0..<9:
++         var want = n
++         if n < 2:
++             want = 1 + n * 10
++         if let x = vec.get<T>(list, n):
++             if !good(x, want):
++                 return 3
++         else:
++             return 4
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = core.collection_new<Plain>(2)
++     v[0] = plain(0)
++     v[1] = plain(1)
++     if v[0].x != value(0) || v[1].x != value(1) || v[1].c != small(1) || v[0].b != 255u8:
++         return 9
++     return check<Plain>(right, plain) + check<Named>(right_name, named) * 5 +
++         check<Row>(right_row, row) * 25 + check<Pairs>(right_pairs, pairs) * 50 +
++         check<Held>(right_held, held) * 100
+. built linux-x64 0
+. built linux-x86 0
+)
+. kept Bool false true
+. kept u8 0u8 255u8
+. kept i8 -128i8 127i8
+. kept u16 0u16 65535u16
+. kept i16 -32768i16 32767i16
+. kept u32 0u32 4294967295u32
+. kept Int -2147483647 2147483647
+. kept i64 -9223372036854775807i64 9223372036854775807i64
+. kept u64 0u64 18446744073709551615u64
+. kept usize 0usize 4294967295usize
+. kept isize -2147483647isize 2147483647isize
+. kept f32 -1.5f32 3.25f32
+. kept f64 -1.5 1234567.125
+. kept char 'a' '€'
+= a record goes through a channel
+# A channel moves the bytes of one element. The mark at its start says that a place is free.
+: main.t4
++ module main
++
++ import lib.core.sync.mpsc.scoped as mpsc
++
++ struct Tiny:
++     on: Bool
++
++ struct Spot:
++     on: Bool
++     small: u8
++     x: Int
++     wide: i64
++
++ struct Named:
++     id: u16
++     name: String
++
++ struct Tinies:
++     sample: Int
++
++ struct Spots:
++     sample: Int
++
++ struct Names:
++     sample: Int
++
++ func spot(n: Int) -> Spot:
++     return Spot(on: n & 1 == 0, small: (255 - n) as u8, x: 0 - n * 1000, wide: 0i64 - n as i64)
++
++ func text(n: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefghij"
++     return all.window(n, 3).copy()
++
++ extension Tinies:
++     func run(self: borrow Tinies, _scope: TaskScope, channel: mpsc.Channel<Tiny>) -> Int
++     uses alloc, capability, io, mem, tasks:
++         var place = mpsc.staging<Tiny>()
++         for n in 0..<5:
++             place[0] = Tiny(on: n & 1 == 0)
++             if mpsc.send<Tiny>(channel.sender, place) != 0:
++                 return 1
++             if mpsc.receive<Tiny>(channel.receiver, place) != 0 || place[0].on != (n & 1 == 0):
++                 return 2
++         return 0
++
++ extension Spots:
++     func run(self: borrow Spots, _scope: TaskScope, channel: mpsc.Channel<Spot>) -> Int
++     uses alloc, capability, io, mem, tasks:
++         for n in 0..<3:
++             var place = mpsc.staging<Spot>()
++             place[0] = spot(n)
++             if mpsc.send<Spot>(channel.sender, place) != 0:
++                 return 3
++         for n in 0..<3:
++             var place = mpsc.staging<Spot>()
++             if mpsc.receive<Spot>(channel.receiver, place) != 0:
++                 return 4
++             let s = place[0]
++             if s.on != (n & 1 == 0) || s.small as Int != 255 - n || s.x != 0 - n * 1000 ||
++                s.wide != 0i64 - n as i64:
++                 return 5
++         return 0
++
++ extension Names:
++     func run(self: borrow Names, _scope: TaskScope, channel: mpsc.Channel<Named>) -> Int
++     uses alloc, capability, io, mem, tasks:
++         for n in 0..<3:
++             var place = mpsc.staging<Named>()
++             place[0] = Named(id: (65535 - n) as u16, name: text(n))
++             if mpsc.send<Named>(channel.sender, place) != 0:
++                 return 6
++         for n in 0..<3:
++             var place = mpsc.staging<Named>()
++             if mpsc.receive<Named>(channel.receiver, place) != 0:
++                 return 7
++             if place[0].id as Int != 65535 - n || place[0].name[0] as Int != 97 + n:
++                 return 8
++         return 0
++
++ impl Tinies: mpsc.Runner:
++     type Channel = mpsc.Channel<Tiny>
++
++ impl Spots: mpsc.Runner:
++     type Channel = mpsc.Channel<Spot>
++
++ impl Names: mpsc.Runner:
++     type Channel = mpsc.Channel<Named>
++
++ func main() -> Int
++ uses alloc, capability, io, mem, tasks:
++     let a = mpsc.with_channel<Tiny, Tinies>(2, Tinies(sample: 1))
++     if a != 0:
++         return a
++     let b = mpsc.with_channel<Spot, Spots>(4, Spots(sample: 1))
++     if b != 0:
++         return b
++     return mpsc.with_channel<Named, Names>(4, Names(sample: 1))
+. built linux-x64 0
+= the cases of a sum in a list
+# The columns of a sum are fields too, each with the bytes of its own type.
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++
++ enum Mixed:
++     case none
++     case a(Int)
++     case b(u8)
++     case c(i64)
++     case d(f32)
++     case e(Bool, i64)
++     case f(i8, u16)
++     case g(char, Int, f64)
++
++ struct Row:
++     before: i8
++     sum: Mixed
++     behind: Mixed?
++
++ struct Named:
++     name: String
++     sum: Mixed
++     other: (Int, Mixed)
++
++ func mixed(n: Int) -> Mixed:
++     match n:
++     case 0:
++         return Mixed.none
++     case 1:
++         return Mixed.a(-7)
++     case 2:
++         return Mixed.b(200u8)
++     case 3:
++         return Mixed.c(-5000000000i64)
++     case 4:
++         return Mixed.d(-2.5f32)
++     case 5:
++         return Mixed.e(true, 9000000000i64)
++     case 6:
++         return Mixed.f(-3i8, 65535u16)
++     case _:
++         return Mixed.g('z', -1, -0.125)
++
++ func right(m: borrow Mixed, n: Int) -> Bool:
++     match m:
++     case Mixed.none:
++         return n == 0
++     case Mixed.a(x3):
++         return n == 1 && x3 == -7
++     case Mixed.b(x4):
++         return n == 2 && x4 == 200u8
++     case Mixed.c(x5):
++         return n == 3 && x5 == -5000000000i64
++     case Mixed.d(x6):
++         return n == 4 && x6 == -2.5f32
++     case Mixed.e(x7, y7):
++         return n == 5 && x7 && y7 == 9000000000i64
++     case Mixed.f(x8, y8):
++         return n == 6 && x8 == -3i8 && y8 == 65535u16
++     case Mixed.g(x9, y9, z9):
++         return n == 7 && x9 == 'z' && y9 == -1 && z9 == -0.125
++
++ func behind(n: Int) -> Mixed?:
++     if n == 3:
++         return none
++     return mixed(7 - n)
++
++ func main() -> Int
++ uses alloc, mem:
++     var rows = vec.new<Row>()
++     var names = vec.new<Named>()
++     let all = "abcdefghijkl"
++     for n in 0..<8:
++         vec.push<Row>(rows, Row(before: -100i8, sum: mixed(n), behind: behind(n)))
++         let name = all.window(n, 2).copy()
++         vec.push<Named>(names, Named(name: name, sum: mixed(n), other: (n, mixed(7 - n))))
++     for n in 0..<8:
++         if let r = vec.get<Row>(rows, n):
++             if r.before != -100i8 || !right(r.sum, n):
++                 return 1
++             if let b = r.behind:
++                 if n == 3 || !right(b, 7 - n):
++                     return 2
++             else if n != 3:
++                 return 3
++         if let q = vec.get<Named>(names, n):
++             if !right(q.sum, n) || q.other.0 != n || !right(q.other.1, 7 - n):
++                 return 4
++             if q.name[0] as Int != 97 + n:
++                 return 5
++     return 0
+. ends 0

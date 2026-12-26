@@ -39,7 +39,7 @@ uses io:
     bin.word(workers.STACK + workers.PAGE - frame)
     bin.pair(0x89, 0xe6)
     bin.pair(0x89, 0xfb)
-    ops.copy(count)
+    ops.append(count)
     bin.pair(0x89, 0x17)
     bin.triple(0x83, 0xc7, 8)
     var i: Int = 0
@@ -51,7 +51,7 @@ uses io:
             bin.word(offset)
             bin.pair(0x89, 0xbb)
             bin.word(offset)
-            ops.copy(size)
+            ops.append(size)
         i += 1
     return bin.pair(0x89, 0xd9)
 

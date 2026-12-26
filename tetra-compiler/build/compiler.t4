@@ -46,6 +46,7 @@ import opt.ranges as ranges
 import check.stack as stack
 import opt.placement as placement
 import opt.columns as columns
+import opt.elements as elements
 import opt.inline as inliner
 import base.host as host
 import base.launcher as launcher
@@ -124,6 +125,7 @@ uses io:
     constraints.finish()
     stack.extend(runtime_ir)
     let user_ir = inliner.run(runtime_ir)
+    elements.lower()
     columns.plan()
     if started != 0i64:
         timing.took(7, started)

@@ -9,6 +9,7 @@ import build.routines as routines
 import base.spelling as str
 import base.structured as doc
 import check.code as ir
+import check.elements as elements
 import base.output as bin
 import base.json_writer as json
 import opt.range_facts as facts
@@ -18,23 +19,22 @@ import check.symbols as sym
 var removed: Int
 var retained: Int
 
-func access(i: Int) -> Bool:
-    return ir.op(i) == ir.INDEX || ir.op(i) == ir.PUT
-
-func count(begin: Int, limit: Int) -> Int:
+func count(begin: Int, limit: Int) -> Int
+uses io:
     removed = 0
     retained = 0
     var i = begin
     while i < limit:
-        if access(i):
-            if ir.aux(i) < 0:
+        if elements.accesses(i):
+            if elements.checked(i) < 0:
                 removed += 1
             else:
                 retained += 1
         i += 1
     return retained + removed
 
-func total() -> Int:
+func total() -> Int
+uses io:
     var left = 0
     var proven = 0
     var k = 0
@@ -112,9 +112,9 @@ func key(i: Int) -> Int
 uses io:
     let offset = bin.pos()
     bin.raw("proof:")
-    bin.raw(category(-ir.aux(i)))
+    bin.raw(category(-elements.checked(i)))
     bin.byte0(58)
-    if ir.aux(i) == -facts.AFFINE:
+    if elements.checked(i) == -facts.AFFINE:
         label(facts.variable(i), "row")
         bin.byte0(95)
         label(facts.second(i), "column")
@@ -137,8 +137,9 @@ uses io:
     bin.number(i)
     doc.property("site", str.capture(offset))
     let type_at = bin.pos()
-    let item = sym.item(ir.arg(i))
-    if ir.arg(i) == 3 || item == 4:
+    let list = elements.accessed(i)
+    let item = sym.item(list)
+    if list == 3 || item == 4:
         bin.raw("u8")
     else if item == 1:
         bin.raw("i32")
@@ -148,15 +149,16 @@ uses io:
         bin.raw("bool")
     else:
         bin.raw("element")
-    if ir.op(i) == ir.PUT:
+    if elements.stores(i):
         bin.raw(".store")
     else:
         bin.raw(".load")
     doc.property("kind", str.capture(type_at))
-    json.boolean("removed", ir.aux(i) < 0)
-    if ir.aux(i) < 0:
+    let proven = elements.checked(i) < 0
+    json.boolean("removed", proven)
+    if proven:
         doc.property("proof_id", key(i))
-    json.field("reason", reason(ir.aux(i)))
+    json.field("reason", reason(elements.checked(i)))
     return json.close()
 
 func encode() -> Int
@@ -187,7 +189,7 @@ uses io:
             while i < end:
                 if ir.line(i) > 0:
                     line = ir.line(i)
-                if access(i):
+                if elements.accesses(i):
                     site(i, file, line)
                     out.flush()
                 i += 1
@@ -254,7 +256,7 @@ uses io:
 
 func proof(i: Int) -> Int
 uses io:
-    let pair = -ir.aux(i)
+    let pair = -elements.checked(i)
     json.item()
     json.object()
     doc.property("proof_id", key(i))
@@ -289,7 +291,7 @@ uses io:
         var i = routines.head(k)
         let end = routines.end(ir.aux(i))
         while i < end:
-            if access(i) && ir.aux(i) < 0:
+            if elements.accesses(i) && elements.checked(i) < 0:
                 proof(i)
                 out.flush()
             i += 1
@@ -300,7 +302,8 @@ uses io:
     json.close()
     return out.finish_compact()
 
-pub func text() -> Int:
+pub func text() -> Int
+uses io:
     total()
     bin.raw("bounds checks removed: ")
     bin.number(removed)

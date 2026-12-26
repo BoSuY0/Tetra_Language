@@ -267,22 +267,21 @@ pub func item(ty: Int) -> Int:
         return ty - 700000
     return ty - 10
 
-pub func stride(ty: Int) -> Int:
+// The bytes of a value in a list. A list of records takes them from `check/stored.t4`.
+pub func scalar_stride(ty: Int) -> Int:
     if widths.slice(ty):
-        return stride(widths.storage(ty))
+        return scalar_stride(widths.storage(ty))
     if ty == 14 || ty == 700002:
         return 1
     if ty == 11 || ty == 700006:
         return 4
     if ty == 700007:
         return 2
-    if inline_items(ty):
-        return words(item(ty), 0) * 8 + 8
     return cell()
 
 // A slice of plain records keeps its elements in one block. Each element has
-// a word that says whether it is set, and then its fields. Only the compiler
-// may form the address of such an element.
+// a mark that says whether it is set, and then its fields. Only the compiler
+// may form the address of such an element. See `check/stored.t4`.
 pub func inline_items(ty: Int) -> Bool:
     return ty >= 700000 && slice(ty) && record(item(ty)) && !managed_collection(ty)
 
@@ -468,7 +467,7 @@ uses io:
     return words
 
 // The same size once the layout is known to be valid.
-func words(ty: Int, depth: Int) -> Int:
+pub func words(ty: Int, depth: Int) -> Int:
     if !record(ty) || depth > 32:
         return 1
     let id = ty - 32
@@ -1137,10 +1136,10 @@ uses io:
             return lex.error(ids[id], "invalid fixed array")
         types[id] = collection(ty)
         lengths[id] = length
-        var width = stride(types[id])
+        var width = scalar_stride(types[id])
         if future(ty):
             types[id] = ty + FUTURE_ARRAY
-            width = stride(collection(8))
+            width = scalar_stride(collection(8))
         if length > (134217728 - space - 16) / width:
             return lex.error(ids[id], "static data exceeds 128 MiB")
         space += length * width + 23 & -8

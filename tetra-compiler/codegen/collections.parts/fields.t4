@@ -1,0 +1,121 @@
+// Fields of records on their way between a list and the frame. In a list and in a box a field has
+// the bytes of its type, see check.stored. In the frame it is a word of eight bytes. Everything
+// here uses CX and DX. SI and DI keep their values.
+module codegen.collections
+
+const COUNT: Int = 1
+const SOURCE: Int = 6
+const TARGET: Int = 7
+// Eight bytes of a register, if the processor has them.
+const FULL: Int = 0x48
+
+// If a record is long, a row with more fields than this is a loop.
+const SINGLES: Int = 8
+
+// Read a field with this unit into a register. A register of 64 bits then has the whole value.
+pub func fetch(unit: Int, register: Int, address: Int, offset: Int, is_wide: Bool) -> Int:
+    var op = 0x8b
+    if is_wide && (unit < 0 || unit == 8):
+        bin.byte0(FULL)
+    if is_wide && unit == -4:
+        op = 0x63
+    if unit == 1 || unit == 2:
+        op = 0xb5 + unit
+    if unit == -1 || unit == -2:
+        op = 0xbd - unit
+    if op > 0x8b:
+        bin.byte0(0xf)
+    return memory(op, register, address, offset)
+
+// One field between SI and the other address. A processor of 32 bits writes a word in halves.
+func field(unit: Int, from: Int, address: Int, to: Int, widening: Bool, is_wide: Bool) -> Int:
+    if !is_wide && unit == 8:
+        for half in 0..<2:
+            memory(0x8b, COUNT, SOURCE, from + half * 4)
+            memory(0x89, COUNT, address, to + half * 4)
+        return bin.pos()
+    if widening:
+        fetch(unit, COUNT, SOURCE, from, is_wide)
+        if is_wide:
+            return wide(0x89, COUNT, address, to)
+        memory(0x89, COUNT, address, to)
+        if unit < 0:
+            bin.triple(0xc1, 0xf9, 31)
+        else:
+            bin.pair(0x31, 0xc9)
+        return memory(0x89, COUNT, address, to + 4)
+    fetch(8, COUNT, SOURCE, from, is_wide)
+    if unit == 8:
+        return wide(0x89, COUNT, address, to)
+    if unit == 2 || unit == -2:
+        bin.byte0(0x66)
+    if unit == 1 || unit == -1:
+        return memory(0x88, COUNT, address, to)
+    return memory(0x89, COUNT, address, to)
+
+func load_address(register: Int, address: Int, offset: Int, is_wide: Bool) -> Int:
+    if is_wide:
+        bin.byte0(FULL)
+    return memory(0x8d, register, address, offset)
+
+// A row of fields as a loop. The distances between two of them are in bytes.
+func row(unit: Int, count: Int, from: Int, source_step: Int, address: Int, to: Int,
+    target_step: Int,
+    widening: Bool,
+    is_wide: Bool) -> Int:
+    bin.pair(0x50 + SOURCE, 0x50 + TARGET)
+    load_address(SOURCE, SOURCE, from, is_wide)
+    load_address(TARGET, address, to, is_wide)
+    if unit == 8 && source_step == 8 && target_step == 8:
+        if is_wide:
+            copy_words(count)
+        else:
+            copy_halves(count)
+    else:
+        bin.byte0(0xba)
+        bin.word(count)
+        let again = bin.pos()
+        field(unit, 0, TARGET, 0, widening, is_wide)
+        forward(is_wide, SOURCE, source_step)
+        forward(is_wide, TARGET, target_step)
+        bin.pair(0xff, 0xca)
+        bin.pair(0x75, again - bin.pos() - 2)
+    return bin.pair(0x58 + TARGET, 0x58 + SOURCE)
+
+// Copy the words of an element that somebody needs. A read has the start of the record in SI and
+// the words at this address, and a store has the words in SI and the start of the record there.
+pub func fields(detail: Int, address: Int, block: Int, widening: Bool, is_wide: Bool) -> Int
+uses io:
+    let first = elements.first(detail)
+    let stop = first + elements.count(detail)
+    let short = elements.needs_count(detail) <= STRAIGHT
+    for part in 0..<stored.open(sym.item(elements.list(detail))):
+        let step = stored.step(part)
+        let start = stored.field(part) - first
+        let unit = stored.kind(part)
+        let place = stored.place(part)
+        let spread = stored.spread(part)
+        var k = 0
+        var last = stored.count(part)
+        if start < 0:
+            k = (step - 1 - start) / step
+        if start + (last - 1) * step >= stop - first:
+            last = (stop - first - start + step - 1) / step
+        if !short && last - k > SINGLES:
+            let word = block + (start + k * step) * 8
+            if widening:
+                row(unit, last - k, place + k * spread, spread, address, word, step * 8, true,
+                    is_wide)
+            else:
+                row(unit, last - k, word, step * 8, address, place + k * spread, spread, false,
+                    is_wide)
+            continue
+        while k < last:
+            let word = start + k * step
+            if elements.needed(detail, word):
+                if widening:
+                    field(unit, place + k * spread, address, block + word * 8, true, is_wide)
+                else:
+                    field(unit, block + word * 8, address, place + k * spread, false, is_wide)
+            k += 1
+    return bin.pos()

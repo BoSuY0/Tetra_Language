@@ -1,6 +1,7 @@
 module codegen.i386
 
 import codegen.i386_abi as abi
+import codegen.collections as moves
 import codegen.i386_collections as collections
 import codegen.i386_float as floating
 import codegen.i386_heap as heap
@@ -86,7 +87,7 @@ uses io:
             ops.take(6)
             bin.triple(0x8b, 0x7d, 8)
             bin.pair(0x89, 0xf8)
-            ops.copy(a)
+            moves.copy_halves(a)
             bin.pair(0x31, 0xd2)
         else:
             ops.pop()
@@ -213,6 +214,7 @@ uses io:
 
 pub func generate() -> Int
 uses io:
+    moves.share_nothing()
     var size = objects.prepare(owner.prepare(storage.bytes()), false)
     if host.relocatable():
         size = abi.begin(size)
@@ -260,6 +262,7 @@ uses io:
         if plan.refuses_blocks():
             island_faults.heap_damage(island_faults.report(plan.refusal(), shutdown))
     objects.emit()
+    moves.share_copies(false)
     let serial = plan.sequential()
     var scoped = false
     var byte_scope = false

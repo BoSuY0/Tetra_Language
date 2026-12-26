@@ -26,6 +26,7 @@ import check.generic as gen
 import check.methods as methods
 import check.sema_physical as physical
 import check.signature as sig
+import check.stored as stored
 import check.symbols as sym
 
 var order: [1024]Int
@@ -311,7 +312,10 @@ uses io:
 
 func block() -> Int
 uses io:
-    claims.header(module_name())
+    var lists = false
+    for k in 0..<count:
+        lists = lists || stored.crosses(order[k])
+    claims.header(module_name(), lists)
     releases.pool()
     if count == 0:
         return bin.raw(",\"functions\":null}")

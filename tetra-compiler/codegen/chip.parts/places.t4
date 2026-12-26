@@ -21,8 +21,9 @@ var text_needs: ptr
 func is_array(id: Int) -> Bool:
     return id != 0 && sym.kind(id) == 2 && sym.size(id) > 0
 
-func array_bytes(id: Int) -> Int:
-    return sym.size(id) * sym.stride(sym.typ(id))
+func array_bytes(id: Int) -> Int
+uses io:
+    return sym.size(id) * stored.stride(sym.typ(id))
 
 func rows_bytes(id: Int) -> Int
 uses io:

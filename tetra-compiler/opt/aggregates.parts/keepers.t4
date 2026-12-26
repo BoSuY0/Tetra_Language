@@ -609,7 +609,7 @@ uses io:
             // A list links the elements that it gives back.
             if ir.op(j - 1) != ir.FIELD || ir.arg(j - 1) != -1:
                 return false
-        else if op != 0 && op != ir.COLLECTION && !reads_only(op):
+        else if op != 0 && op != ir.COLLECTION && op != ir.TAKE_ELEMENT && !reads_only(op):
             return false
     return follows_sweep(i)
 

@@ -9,6 +9,7 @@ import check.catalog as catalog
 import check.surface_app as app
 import base.json_writer as json
 import check.layout as layout
+import check.stored as stored
 import check.symbols as sym
 
 var exported: [65536]u8
@@ -76,6 +77,31 @@ uses io:
         i += 1
     return json.close()
 
+// The place of the record in a list: its size, the mark at its start and the rows of fields.
+func in_list(ty: Int) -> Int
+uses io:
+    json.key("list_element")
+    json.object()
+    json.number("version", stored.VERSION)
+    json.number("bytes", stored.size(ty))
+    json.number("mark_bytes", stored.mark(ty))
+    json.number("largest_without_box", stored.LARGEST)
+    json.key("fields")
+    json.array()
+    for part in 0..<stored.open(ty):
+        json.item()
+        json.object()
+        json.number("slot", stored.field(part))
+        json.number("offset", stored.place(part))
+        json.number("bytes", stored.width(part))
+        json.boolean("signed", stored.kind(part) < 0)
+        json.number("count", stored.count(part))
+        json.number("slot_step", stored.step(part))
+        json.number("byte_step", stored.spread(part))
+        json.close()
+    json.close()
+    return json.close()
+
 func decision(id: Int) -> Int
 uses io:
     let locked = layout.locked(id, false)
@@ -114,6 +140,7 @@ uses io:
         json.field("decision", "compiler_owned_default")
         json.field("reason", "default layout orders addressable fields by alignment")
     fields(id)
+    in_list(id + 32)
     forms(locked)
     return json.close()
 

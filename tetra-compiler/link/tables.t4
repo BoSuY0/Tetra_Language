@@ -4,6 +4,7 @@ module link.tables
 import check.constants as constants
 import check.lexer as lex
 import base.output as bin
+import check.stored as stored
 import check.symbols as sym
 
 pub func descriptor(id: Int, space: Int) -> Int:
@@ -16,7 +17,7 @@ pub func values(id: Int) -> Int
 uses io:
     let old = lex.at()
     lex.seek(sym.body(id))
-    let width = sym.stride(sym.typ(id))
+    let width = stored.stride(sym.typ(id))
     var i: Int = 0
     while i < sym.size(id):
         if i != 0:

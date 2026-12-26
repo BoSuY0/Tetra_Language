@@ -1,0 +1,370 @@
+// How a record lies in a list. While a program works with a record, every field has eight bytes.
+// In a list a field takes the bytes of its type, and the start of the record says if it is set:
+//   A record with an owning field outside of a sum starts with the first such field. It is never
+//   zero while the record lives. The other fields follow by falling width.
+//   Every other record starts with one byte. Its fields follow by rising width.
+// The fields of inner records are fields of the record too, and so are the tag and the columns
+// of a sum. Two objects that share a list must agree on all of this. Every change of the rules
+// needs another VERSION, which the hash of an interface and the profile of an object contain.
+module check.stored
+
+import base.errors as errors
+import base.output as bin
+import check.code as ir
+import check.symbols as sym
+import check.variants as variants
+import check.widths as widths
+
+pub const VERSION: Int = 2
+
+// A longer record stays in a box of its own, because the peak of a growing list would rise more
+// than the box costs.
+pub const LARGEST: Int = 128
+
+const PARTS: Int = 4096
+const DEPTH: Int = 32
+// The widths are 1, 2, 4 and 8 bytes.
+const CLASSES: Int = 4
+
+// A part is a row of fields of one width. Fields of a record inside of an array repeat, so the
+// next field of a part can be several fields and several places further.
+var fields: [PARTS]Int
+var places: [PARTS]Int
+var units: [PARTS]Int
+var counts: [PARTS]Int
+var steps: [PARTS]Int
+var strides: [PARTS]Int
+var parts: Int
+var barrier: Int
+var used: [CLASSES]Int
+var starts: [CLASSES]Int
+var before: [DEPTH * CLASSES + CLASSES]Int
+var owner: Int
+var opened: Int
+var bytes: Int
+var sizes: [65536]Int
+var visits: [65536]Int
+var walks: Int
+
+// The bytes of a value in a list, negative with a sign. Handles, names of tasks and floating
+// point numbers of 64 bits keep all eight bytes on every target.
+pub func unit(ty: Int) -> Int:
+    let scalar = widths.machine(ty)
+    if scalar == 2 || scalar == 4:
+        return 1
+    if scalar == sym.I8:
+        return -1
+    if scalar == 7:
+        return 2
+    if scalar == 15:
+        return -2
+    if scalar == 1:
+        return -4
+    if scalar == 6 || scalar == sym.F32 || scalar == sym.CHAR:
+        return 4
+    return 8
+
+func bytes_of(unit0: Int) -> Int:
+    if unit0 < 0:
+        return 0 - unit0
+    return unit0
+
+func class_of(unit0: Int) -> Int:
+    let bytes0 = bytes_of(unit0)
+    return bytes0 / 2 - bytes0 / 8
+
+func append(field: Int, place0: Int, unit0: Int, count: Int, step: Int, stride: Int) -> Int
+uses io:
+    if parts >= PARTS:
+        return errors.fail("a record in a list has more than 4096 separate rows of fields")
+    fields[parts] = field
+    places[parts] = place0
+    units[parts] = unit0
+    counts[parts] = count
+    steps[parts] = step
+    strides[parts] = stride
+    parts += 1
+    return parts
+
+func row(field: Int, unit0: Int, count: Int) -> Int
+uses io:
+    let class0 = class_of(unit0)
+    let place0 = used[class0]
+    let last = parts - 1
+    used[class0] += count
+    if last >= barrier && units[last] == unit0 && steps[last] == 1 &&
+       fields[last] + counts[last] == field && places[last] + counts[last] == place0:
+        counts[last] += count
+        return parts
+    return append(field, place0, unit0, count, 1, 1)
+
+func tag(id: Int) -> Int:
+    let cases = variants.count(id)
+    if cases <= 256:
+        return 1
+    if cases <= 65536:
+        return 2
+    return 4
+
+func grown(class0: Int, saved: Int) -> Int:
+    return used[class0] - before[saved + class0]
+
+// Every part since `from` describes the first of `n` records of `size` fields.
+func repeat(from: Int, n: Int, size: Int, depth: Int) -> Int
+uses io:
+    let saved = depth * CLASSES
+    var singles = 0
+    for i in from..<parts:
+        singles += counts[i]
+    let stop = parts
+    if stop == from + 1 && steps[from] == 1 && counts[from] == size:
+        counts[from] = size * n
+    else if singles <= n * (stop - from):
+        for i in from..<stop:
+            let distance = grown(class_of(units[i]), saved)
+            for k in 1..<counts[i]:
+                append(fields[i] + k * steps[i], places[i] + k * strides[i], units[i], n, size,
+                    distance)
+            counts[i] = n
+            steps[i] = size
+            strides[i] = distance
+    else:
+        for k in 1..<n:
+            for i in from..<stop:
+                let distance = grown(class_of(units[i]), saved)
+                append(fields[i] + k * size, places[i] + k * distance, units[i], counts[i],
+                    steps[i], strides[i])
+    for i in 0..<CLASSES:
+        used[i] = before[saved + i] + grown(i, saved) * n
+    return parts
+
+func owning(ty: Int) -> Bool:
+    return sym.slice(ty) || ty == 3 || ty == 25 || sym.callable(ty)
+
+// Collect the fields of a type from this field on. Return the field behind them.
+func walk(ty: Int, field: Int, sum: Bool, depth: Int) -> Int
+uses io:
+    if !sym.record(ty):
+        if owner < 0 && !sum && owning(ty):
+            owner = field
+        row(field, unit(ty), 1)
+        return field + 1
+    if depth > DEPTH:
+        return errors.fail("recursive record in a list")
+    let id = ty - 32
+    if sym.overlay(id):
+        let words = sym.returned(ty)
+        row(field, 8, words)
+        return field + words
+    if sym.fixed(ty):
+        let item = sym.argtype(id, 0)
+        let n = sym.size(id)
+        if !sym.record(item):
+            if owner < 0 && !sum && owning(item):
+                owner = field
+            row(field, unit(item), n)
+            return field + n
+        for k in 0..<CLASSES:
+            before[depth * CLASSES + k] = used[k]
+        let outside = barrier
+        let from = parts
+        barrier = parts
+        let size = walk(item, field, sum, depth + 1) - field
+        repeat(from, n, size, depth)
+        barrier = outside
+        return field + size * n
+    var next = field
+    var i = 0
+    let tagged = variants.tagged(ty)
+    if tagged:
+        row(field, tag(id), 1)
+        next += 1
+        i = 1
+    while i < sym.size(id):
+        next = walk(sym.argtype(id, i), next, sum || tagged, depth + 1)
+        i += 1
+    return next
+
+// Give one field a part of its own.
+func isolate(field: Int) -> Int
+uses io:
+    let i = holding(field)
+    let k = (field - fields[i]) / steps[i]
+    let rest = counts[i] - k - 1
+    if rest > 0:
+        append(field + steps[i], places[i] + (k + 1) * strides[i], units[i], rest, steps[i],
+            strides[i])
+    if k == 0:
+        counts[i] = 1
+        return i
+    counts[i] = k
+    append(field, places[i] + k * strides[i], units[i], 1, 1, 1)
+    return parts - 1
+
+func holding(field: Int) -> Int
+uses io:
+    for i in 0..<parts:
+        let distance = field - fields[i]
+        if distance >= 0 && distance / steps[i] < counts[i] && distance % steps[i] == 0:
+            return i
+    return errors.fail("a field of a record in a list has no place")
+
+func align(at: Int, wide: Int) -> Int:
+    return at + wide - 1 & 0 - wide
+
+func arrange() -> Int
+uses io:
+    var at = 0
+    var largest = 1
+    if owner >= 0:
+        let first = isolate(owner)
+        for i in 0..<parts:
+            if units[i] == 8 && places[i] == 0 && i != first:
+                let other = isolate(fields[i])
+                places[other] = places[first]
+                break
+        places[first] = 0
+        largest = 8
+        for i in 0..<CLASSES:
+            let falling = CLASSES - 1 - i
+            starts[falling] = at
+            at += used[falling] << falling
+    else:
+        at = 1
+        for i in 0..<CLASSES:
+            if used[i] != 0:
+                largest = 1 << i
+                at = align(at, largest)
+                starts[i] = at
+                at += used[i] << i
+    for i in 0..<parts:
+        let class0 = class_of(units[i])
+        places[i] = starts[class0] + (places[i] << class0)
+        strides[i] = strides[i] << class0
+    return align(at, largest)
+
+// Read the layout of a record type. The questions below are about the type that was opened last.
+pub func open(ty: Int) -> Int
+uses io:
+    if ty == opened:
+        return parts
+    opened = 0
+    parts = 0
+    barrier = 0
+    owner = -1
+    for i in 0..<CLASSES:
+        used[i] = 0
+    walk(ty, 0, false, 0)
+    bytes = arrange()
+    opened = ty
+    return parts
+
+pub func size(ty: Int) -> Int
+uses io:
+    let id = ty - 32
+    if sizes[id] == 0:
+        open(ty)
+        sizes[id] = bytes
+    return sizes[id]
+
+// The bytes at the start that say whether the record is set.
+pub func mark(ty: Int) -> Int
+uses io:
+    open(ty)
+    if owner >= 0:
+        return 8
+    return 1
+
+// One part: its first field, the place of that field and its unit.
+pub func field(part: Int) -> Int:
+    return fields[part]
+
+pub func place(part: Int) -> Int:
+    return places[part]
+
+pub func kind(part: Int) -> Int:
+    return units[part]
+
+pub func width(part: Int) -> Int:
+    return bytes_of(units[part])
+
+// How many fields it has, and the distances between two of them in fields and in bytes.
+pub func count(part: Int) -> Int:
+    return counts[part]
+
+pub func step(part: Int) -> Int:
+    return steps[part]
+
+pub func spread(part: Int) -> Int:
+    return strides[part]
+
+// The place and the unit of one field of a record.
+pub func offset(ty: Int, word: Int) -> Int
+uses io:
+    open(ty)
+    let part = holding(word)
+    return places[part] + (word - fields[part]) / steps[part] * strides[part]
+
+pub func unit_at(ty: Int, word: Int) -> Int
+uses io:
+    open(ty)
+    return units[holding(word)]
+
+// The words of a box for a record.
+pub func words(ty: Int) -> Int
+uses io:
+    return (size(ty) + 7) / 8
+
+// The bytes from one element of a list to the next.
+pub func stride(ty: Int) -> Int
+uses io:
+    if sym.inline_items(ty):
+        return size(sym.item(ty))
+    return sym.scalar_stride(ty)
+
+// The detail of a COLLECTION operation on the elements of this list.
+pub func slot(operation: Int, ty: Int) -> Int
+uses io:
+    if sym.inline_items(ty):
+        return ir.slot_detail(operation, stride(ty), mark(sym.item(ty)))
+    return ir.slot_detail(operation, stride(ty), 0)
+
+pub func write_version() -> Int:
+    bin.raw("tetra.stored-records.v")
+    return bin.number(VERSION)
+
+// Whether two objects that pass this value to each other must agree on the layout.
+pub func lists(ty: Int) -> Bool:
+    walks += 1
+    return finds(ty)
+
+func finds(ty: Int) -> Bool:
+    if sym.slice(ty):
+        return sym.record(sym.item(ty)) || finds(sym.item(ty))
+    if sym.pointer(ty) && sym.pointed(ty) != ty:
+        return finds(sym.pointed(ty))
+    var id = ty - 32
+    if sym.callable(ty):
+        id = ty - 65568
+        if finds(sym.typ(id)):
+            return true
+    else if !sym.record(ty):
+        return false
+    if visits[id] == walks:
+        return false
+    visits[id] = walks
+    for i in 0..<sym.size(id):
+        if finds(sym.argtype(id, i)):
+            return true
+        if sym.fixed(ty):
+            return false
+    return false
+
+// The same for a call of this function.
+pub func crosses(id: Int) -> Bool:
+    if lists(sym.typ(id)):
+        return true
+    for i in 0..<sym.size(id):
+        if lists(sym.argtype(id, i)):
+            return true
+    return false

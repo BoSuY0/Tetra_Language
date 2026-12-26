@@ -1,6 +1,7 @@
 module codegen.i386_collections
 
 import codegen.cell_checks as cells
+import codegen.collections as moves
 import codegen.copy_bytes as transfer
 import codegen.i386_heap as heap
 import codegen.i386_ops as ops
@@ -53,7 +54,7 @@ func keep(text: Int) -> Int:
     result(faults.damage())
     return ops.bind(skip)
 
-func single(width: Int, checked: Bool, consume: Bool, fail: Int) -> Int:
+func single(width: Int, mark: Int, checked: Bool, consume: Bool, fail: Int) -> Int:
     ops.take(2)
     ops.take(6)
     ops.take(0)
@@ -64,15 +65,9 @@ func single(width: Int, checked: Bool, consume: Bool, fail: Int) -> Int:
     bin.pair(0x5a, 0x58)
     span(width, fail)
     bin.pair(0x89, 0xc7)
-    ops.move(1, width)
     if checked:
-        cells.owners(consume, false, width, fail)
-    let start = bin.pos()
-    bin.pair(0x8a, 6)
-    bin.pair(0x86, 7)
-    bin.pair(0x88, 6)
-    bin.pair(0x46, 0x47)
-    bin.pair(0xe2, start - bin.pos() - 2)
+        cells.both(consume, false, mark, fail)
+    moves.exchange(width, false)
     return ops.zero()
 
 pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
@@ -93,6 +88,7 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
     let detail = ir.slot_operation(encoded)
     var op = detail / 16
     let width = ir.slot_width(encoded)
+    let mark = ir.slot_mark(encoded)
     if detail == ir.SHARE || detail == ir.PIN:
         return heap.share(detail - ir.SHARE, faults.damage())
     if detail == ir.KEEP_LIST:
@@ -120,7 +116,7 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
         ops.word(1)
         return heap.release(1, faults.damage())
     if op == 1 || op == 6 || detail == ir.OWNED_SWAP:
-        return single(width, op != 1, op == 6, fail)
+        return single(width, mark, op != 1, op == 6, fail)
     if detail == ir.OWNED_TRANSFER:
         op = 2
     if op == 5 || detail == ir.CELL || detail == ir.LIVE_CELL:
@@ -140,7 +136,10 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
             ops.guard(0x84, fail)
         return ops.word(0)
     if op == 5:
-        bin.triple(0x83, 0x38, 0)
+        if mark == 1:
+            bin.triple(0x80, 0x38, 0)
+        else:
+            bin.triple(0x83, 0x38, 0)
         bin.triple(0xf, 0x95, 0xc0)
         return ops.narrow(4)
     if op == 2:
@@ -157,7 +156,7 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
         bin.pair(0x39, 0xc8)
         ops.guard(0x82, fail)
         if detail == ir.OWNED_TRANSFER:
-            cells.owners(true, false, width, fail)
+            cells.owners(true, false, width, mark, fail)
         bin.pair(0x56, 0x51)
         bin.pair(0xf3, 0xa4)
         bin.pair(0x59, 0x5f)

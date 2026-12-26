@@ -249,6 +249,16 @@ pub const AWAIT_TURN: Int = 110
 // the floating type. Every target gives the same bits: a NaN operand comes back unchanged, and
 // the root of a negative number is the positive quiet NaN.
 pub const REAL: Int = 111
+// Operations on an element of a list of records. They take the list and the index and never give
+// an address inside of the list. The row of check.elements says which words they need.
+// LOAD_ELEMENT copies words of the record into a block of the frame and gives its address.
+pub const LOAD_ELEMENT: Int = 112
+// LOAD_FIELD gives one word.
+pub const LOAD_FIELD: Int = 113
+// STORE_ELEMENT also takes the address of a record. The place keeps nothing of the old one.
+pub const STORE_ELEMENT: Int = 114
+// TAKE_ELEMENT is LOAD_ELEMENT, but the element is not set afterwards.
+pub const TAKE_ELEMENT: Int = 115
 pub const MAGNITUDE: Int = 1
 pub const ROOT: Int = 2
 pub const FLOOR: Int = 3
@@ -603,22 +613,35 @@ pub func scalar_width(item: Int) -> Int:
         return 8
     return 0
 
-// The low bits of a collection operation name it. The others count the words
-// of an element that has more than one.
+// The low bits of a collection operation name it. A list that keeps records inside also needs
+// the size of an element and the width of the mark that says whether the element is set.
 const OPERATIONS: Int = 512
+const NARROW: Int = 512
+const WIDTHS: Int = 1024
 
 pub func slot_operation(detail: Int) -> Int:
     return detail & OPERATIONS - 1
 
 pub func slot_width(detail: Int) -> Int:
     if detail >= OPERATIONS:
-        return detail / OPERATIONS * 8
+        return detail / WIDTHS
     return detail & 15
 
-pub func slot_detail(operation: Int, width: Int) -> Int:
-    if width > 8:
-        return operation * 16 + 8 + width / 8 * OPERATIONS
-    return operation * 16 + width
+pub func slot_records(detail: Int) -> Bool:
+    return detail >= OPERATIONS
+
+pub func slot_mark(detail: Int) -> Int:
+    if detail & NARROW != 0:
+        return 1
+    return 8
+
+// Without records inside, `mark` is 0 and the width is 1, 2, 4 or 8.
+pub func slot_detail(operation: Int, width: Int, mark: Int) -> Int:
+    if mark == 0:
+        return operation * 16 + width
+    if mark == 1:
+        return operation * 16 + 8 + NARROW + width * WIDTHS
+    return operation * 16 + 8 + width * WIDTHS
 
 // FRAME_SLICE is internal. It consumes the length exactly like NEW.
 pub func frame_slice(i: Int, offset: Int, length: Int) -> Int:

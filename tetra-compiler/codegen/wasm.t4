@@ -14,6 +14,7 @@ import opt.lifetime as lifetime
 import check.stack as stack
 import base.host as host
 import base.errors as errors
+import check.stored as stored
 import check.symbols as sym
 
 var frame: Int
@@ -112,7 +113,8 @@ func length(i: Int) -> Int:
     bin.byte0(0x6b)
     return bin.triple(0x29, 3, 0)
 
-func element(ty: Int, i: Int, check: Bool) -> Int:
+func element(ty: Int, i: Int, check: Bool) -> Int
+uses io:
     if check:
         value(i + 1)
         length(i)
@@ -122,8 +124,8 @@ func element(ty: Int, i: Int, check: Bool) -> Int:
     if ty != 3:
         bin.triple(0x28, 2, 0)
     address(i + 1)
-    if ty != 3 && sym.stride(ty) > 1:
-        out.i32(sym.stride(ty))
+    if ty != 3 && stored.stride(ty) > 1:
+        out.i32(stored.stride(ty))
         bin.byte0(0x6c)
     return bin.byte0(0x6a)
 
@@ -273,7 +275,7 @@ uses io:
     let placed = mode < 0 && !ir.checked_view(mode)
     if mode != 3 && !placed && (mode != 0 || host.wasi()):
         return errors.fail("WebAssembly raw views require a Surface frame lease")
-    let stride = sym.stride(sym.collection(item))
+    let stride = stored.stride(sym.collection(item))
     value(i)
     bin.byte0(0x50)
     trap_if()
@@ -325,7 +327,7 @@ uses io:
     if text:
         header = 8
     else:
-        var stride = sym.stride(sym.collection(ty))
+        var stride = stored.stride(sym.collection(ty))
         if op == ir.SLICE_COPY:
             stride = ty
         while 1 << shift < stride:
@@ -470,8 +472,9 @@ func invoke(i: Int, n: Int) -> Int:
     return n
 
 // A closure in a slice keeps its marks above the 32 bits of an address.
-func whole_word(ty: Int) -> Bool:
-    return ty == 13 || ty != 3 && (sym.record(sym.item(ty)) || sym.stride(ty) == 8)
+func whole_word(ty: Int) -> Bool
+uses io:
+    return ty == 13 || ty != 3 && (sym.record(sym.item(ty)) || stored.stride(ty) == 8)
 
 func operation(i: Int) -> Int
 uses io:

@@ -1,0 +1,140 @@
+// The i386 code of the operations on elements of lists of records. A word of a record has eight
+// bytes here too.
+module codegen.i386_elements
+
+import codegen.collections as moves
+import codegen.i386_heap as heap
+import codegen.i386_ops as ops
+import codegen.i386_storage as storage
+import codegen.island_faults as faults
+import check.allocator as plan
+import check.code as ir
+import check.elements as elements
+import check.stored as stored
+import check.symbols as sym
+import base.errors as errors
+import base.host as host
+import base.output as bin
+
+// The list and the index are on the stack. EDI gets the address of the element, or of the cell
+// of its box.
+func find(detail: Int, fail: Int) -> Int
+uses io:
+    let list = elements.list(detail)
+    ops.take(1)
+    ops.take(7)
+    if elements.check(detail) >= 0:
+        bin.triple(0x3b, 0x4f, -8)
+        ops.guard(0x83, fail)
+    bin.pair(0x8b, 0x3f)
+    ops.scale(1, stored.stride(list))
+    return bin.pair(1, 0xcf)
+
+// The address of the element that EDI finds, in ESI. Return the place of a branch for an element
+// that is not set, if that is no fault, with zero in ESI.
+func reach(detail: Int, fail: Int) -> Int
+uses io:
+    let inline = sym.inline_items(elements.list(detail))
+    if inline:
+        bin.pair(0x31, 0xf6)
+        bin.triple(0x80, 0x3f, 0)
+    else:
+        bin.pair(0x8b, 0x37)
+        bin.pair(0x85, 0xf6)
+    var empty = 0
+    if elements.loose(detail):
+        empty = ops.branch(0x84)
+    else:
+        ops.guard(0x84, fail)
+    if inline:
+        bin.pair(0x89, 0xfe)
+    return empty
+
+// The words that somebody needs go from the element at ESI to the frame.
+func gather(detail: Int, block: Int) -> Int
+uses io:
+    return moves.fields(detail, 5, ops.slot(block), true, false)
+
+func field(detail: Int, fail: Int) -> Int
+uses io:
+    find(detail, fail)
+    reach(detail, fail)
+    let item = sym.item(elements.list(detail))
+    let at = stored.offset(item, elements.first(detail))
+    let unit = stored.unit_at(item, elements.first(detail))
+    moves.fetch(unit, 0, 6, at, false)
+    if unit == 8:
+        moves.memory(0x8b, 2, 6, at + 4)
+        return ops.push()
+    if unit < 0:
+        return bin.triple(0x99, 0x52, 0x50)
+    return ops.word(0)
+
+func finish(empty: Int, block: Int) -> Int:
+    ops.local(6, block)
+    if empty != 0:
+        ops.bind(empty)
+    return ops.word(6)
+
+func load(block: Int, detail: Int, fail: Int) -> Int
+uses io:
+    find(detail, fail)
+    let empty = reach(detail, fail)
+    gather(detail, block)
+    return finish(empty, block)
+
+// The list, the index and the address of the record are on the stack.
+func store(detail: Int, fail: Int) -> Int
+uses io:
+    let list = elements.list(detail)
+    ops.take(6)
+    find(detail, fail)
+    if sym.inline_items(list):
+        bin.triple(0xc6, 7, 1)
+        return moves.fields(detail, 7, 0, false, false)
+    let words = stored.words(sym.item(list))
+    bin.pair(0x8b, 7)
+    bin.pair(0x85, 0xc0)
+    let present = ops.branch(0x85)
+    bin.pair(0x56, 0x57)
+    if host.managed_memory():
+        ops.immediate(0)
+        ops.immediate(words)
+        storage.slice(ir.NEW, 5, ir.CELL_BOX, fail)
+        ops.take(0)
+        bin.pair(0x8b, 0)
+    else:
+        ops.move(2, words * 8)
+        storage.reserve(fail)
+        bin.pair(0x89, 0xf8)
+    bin.pair(0x5f, 0x5e)
+    bin.pair(0x89, 7)
+    ops.bind(present)
+    bin.pair(0x89, 0xc7)
+    return moves.fields(detail, 7, 0, false, false)
+
+// The words go to the frame, and the heap gets the box back.
+func take(block: Int, detail: Int, fail: Int) -> Int
+uses io:
+    if sym.inline_items(elements.list(detail)):
+        return errors.fail("an element without a box cannot leave its list")
+    find(detail, fail)
+    bin.pair(0x89, 0xf8)
+    let empty = reach(detail, fail)
+    gather(detail, block)
+    // The heap expects the descriptor of the box in the cell, and empties the cell.
+    bin.triple(0x83, 0x28, 8)
+    ops.word(0)
+    heap.retire(8, faults.damage())
+    ops.pop()
+    return finish(empty, block)
+
+pub func generate(tag: Int, block: Int, detail: Int, fail: Int) -> Int
+uses io:
+    if tag == ir.LOAD_FIELD:
+        return field(detail, fail)
+    if tag == ir.LOAD_ELEMENT:
+        return load(block, detail, fail)
+    if tag == ir.STORE_ELEMENT:
+        return store(detail, fail)
+    return take(block, detail, fail)

@@ -6,6 +6,7 @@ module check.members
 import check.lexer as lex
 import check.cleanup as cleanup
 import check.code as ir
+import check.elements as elements
 import check.island_headers as headers
 import check.slots as slots
 import base.host as host
@@ -15,6 +16,7 @@ import check.loans as loans
 import check.places as places
 import check.resources as leases
 import check.sensitive as sensitive
+import check.stored as stored
 import check.symbols as sym
 import check.variants as variants
 import check.views as views
@@ -222,13 +224,48 @@ uses io:
         ir.emit(ir.LOCAL, stop, 0)
     ir.emit(ir.LESS, 0, 0)
     let end = ir.emit(ir.FALSE, 0, 0)
+    let element = ir.pc()
     ir.emit(ir.LOCAL, data, 0)
     ir.emit(ir.LOCAL, index, 0)
-    ir.emit(ir.COLLECTION, ir.CELL, 2)
-    retire(sym.item(ty), depth + 1)
+    let item = sym.item(ty)
+    if sym.record(item) && !elements.boxed_islands(item):
+        // The element leaves the list before its parts end. A destructor can store another one
+        // in the same place, which has to end too.
+        elements.load(item, true, elements.LOOKS)
+        let gone = end_element(item, depth + 1)
+        if gen.destroys(item):
+            ir.emit(ir.JUMP, element, 0)
+        ir.patch(gone, ir.pc())
+    else:
+        ir.emit(ir.COLLECTION, ir.CELL, 2)
+        retire(item, depth + 1)
     ir.emit(ir.INC, index, 0)
     ir.emit(ir.JUMP, loop, 0)
     return ir.patch(end, ir.pc())
+
+// The address of the words of an element that has left its list is on the stack, or zero if the
+// element was not set. End its parts and return the branch over all of this.
+func end_element(ty: Int, depth: Int) -> Int
+uses io:
+    let data = sym.reserve(8)
+    ir.emit(ir.SAVE, data, 0)
+    ir.emit(ir.LOCAL, data, 0)
+    let empty = ir.emit(ir.FALSE, 0, 0)
+    end_words(data, ty, depth)
+    return empty
+
+func end_words(data: Int, ty: Int, depth: Int) -> Int
+uses io:
+    if gen.destroys(ty):
+        destroy(data, ty, 0, false, lex.at() - 1)
+    if gen.destructor(ty) != 0:
+        return data
+    let items = leaves(ty, 0)
+    if items < 0 || items == 0 && sym.island_fields(ty) == 0 && !sym.drops(ty, 0):
+        return lex.ownership(lex.at() - 1, "unsupported collection record release")
+    if sym.island_fields(ty) != 0:
+        headers.walk(ty, data, 0, 0, 0)
+    return fields(data, ty, 0, ending(ty), depth + 1)
 
 // A range clear keeps the backing, so release only the selected owners.
 // Validate the whole range before changing even its first element.
@@ -285,17 +322,7 @@ uses io:
         let empty = ir.emit(ir.FALSE, 0, 0)
         if sym.record(ty):
             // The element is alive as long as its cell has a box.
-            if gen.destroys(ty):
-                destroy(data, ty, 0, false, lex.at() - 1)
-            if gen.destructor(ty) != 0:
-                slots.unbox(cell, data, 0)
-                return ir.patch(empty, ir.pc())
-            let items = leaves(ty, 0)
-            if items < 0 || items == 0 && sym.island_fields(ty) == 0 && !sym.drops(ty, 0):
-                return lex.ownership(lex.at() - 1, "unsupported collection record release")
-            if sym.island_fields(ty) != 0:
-                headers.walk(ty, data, 0, 0, 0)
-            fields(data, ty, 0, ending(ty), depth + 1)
+            end_words(data, ty, depth)
             slots.unbox(cell, data, 0)
             return ir.patch(empty, ir.pc())
         let index = sym.reserve(8)
@@ -421,6 +448,23 @@ uses io:
         return false
     return views.taken() || views.owns_text(id) || variants.tagged(ty) && sym.carries_view(ty, 0)
 
+// The new record takes its place before the parts of the old one end, so the element is alive
+// at every moment and a destructor sees the new value.
+func store_record(place: Int, value: Int, ty: Int) -> Int
+uses io:
+    ir.emit(ir.LOCAL, place, 0)
+    ir.emit(ir.LOCAL, place + 8, 0)
+    elements.load(ty, false, elements.LOOKS)
+    let old = sym.reserve(8)
+    ir.emit(ir.SAVE, old, 0)
+    ir.emit(ir.LOCAL, place, 0)
+    ir.emit(ir.LOCAL, place + 8, 0)
+    ir.emit(ir.LOCAL, value, 0)
+    let stored = elements.store(ty)
+    ir.emit(ir.LOCAL, old, 0)
+    ir.patch(end_element(ty, 0), ir.pc())
+    return stored
+
 // Keep the replacement live while destroying the previous occupant.
 pub func store(cell: Int, t: Int, ty: Int) -> Int
 uses io:
@@ -435,6 +479,8 @@ uses io:
         require_text(t)
     let value = sym.reserve(8)
     ir.emit(ir.SAVE, value, 0)
+    if sym.record(ty) && count == 0:
+        return store_record(cell, value, ty)
     if sym.record(ty):
         let box = sym.reserve(8)
         let words = sym.returned(ty)
@@ -445,13 +491,12 @@ uses io:
         ir.emit(ir.LOCAL, box, 0)
         ir.emit(ir.LOCAL, value, 0)
         ir.emit(ir.SETFIELD, 0, words)
-        if count != 0:
-            // The box owns its headers until replacement, take or drop.
-            let base = sym.reserve(8)
-            ir.emit(ir.LOCAL, box, 0)
-            ir.emit(ir.FIELD, words, 1)
-            ir.emit(ir.SAVE, base, 0)
-            headers.walk(ty, box, 0, base, 0)
+        // The box owns its headers until replacement, take or drop.
+        let base = sym.reserve(8)
+        ir.emit(ir.LOCAL, box, 0)
+        ir.emit(ir.FIELD, words, 1)
+        ir.emit(ir.SAVE, base, 0)
+        headers.walk(ty, box, 0, base, 0)
         ir.emit(ir.LOCAL, box, 0)
         ir.emit(ir.SAVE, value, 0)
     ir.emit(ir.LOCAL, cell, 0)

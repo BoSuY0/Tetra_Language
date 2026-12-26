@@ -5,6 +5,7 @@ module check.allocator
 import check.interfaces as interfaces
 import check.lexer as lex
 import check.code as ir
+import check.elements as elements
 import check.guards as guards
 import check.members as members
 import opt.callback_cells as callback_cells
@@ -525,7 +526,8 @@ pub func waiting() -> Int:
 pub func flush() -> Int:
     return reporter
 
-pub func required(i: Int) -> Bool:
+pub func required(i: Int) -> Bool
+uses io:
     let tag = ir.op(i)
     if tag == ir.IMPORT:
         let ty = sym.typ(ir.arg(i))
@@ -540,7 +542,7 @@ pub func required(i: Int) -> Bool:
         return true
     if tag == ir.PUT && ir.arg(i) >= 700000:
         return sym.record(sym.item(ir.arg(i))) && !sym.inline_items(ir.arg(i))
-    return false
+    return tag == ir.STORE_ELEMENT && elements.boxed(i)
 
 pub func aligned_records() -> Bool:
     return cache_lines
@@ -612,10 +614,11 @@ uses io:
         parted = parted || tag == ir.COLLECTION && ir.arg(i) == ir.RETIRE_PART
         shared_closures = shared_closures ||
             tag == ir.COLLECTION && (ir.arg(i) == ir.SHARE || ir.arg(i) == ir.PIN)
-        if tag == ir.NEW && ir.aux(i) == ir.CELL_BOX:
+        if tag == ir.NEW && ir.aux(i) == ir.CELL_BOX ||
+           tag == ir.STORE_ELEMENT && elements.boxed(i):
             boxes = true
         let retiring = tag == ir.STRING_COPY && ir.arg(i) == ir.CONCAT && ir.aux(i) != 0
-        if retiring || tag == ir.COLLECTION &&
+        if retiring || tag == ir.TAKE_ELEMENT && elements.boxed(i) || tag == ir.COLLECTION &&
            (ir.arg(i) == members.LEAVE || ir.arg(i) == ir.RETIRE ||
            ir.arg(i) == ir.RETIRE_TEXT || ir.arg(i) == ir.RETIRE_PART):
             aggregates = true
@@ -638,7 +641,7 @@ uses io:
         if required(i):
             if scoped:
                 private_pages = true
-            else if tag == ir.NEW || tag == ir.SLICE_COPY:
+            else if tag == ir.NEW || tag == ir.SLICE_COPY || tag == ir.STORE_ELEMENT:
                 pooled = true
             else:
                 dynamic = true

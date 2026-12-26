@@ -27,6 +27,7 @@ import base.corpus as corpus
 import base.errors as errors
 import check.methods as methods
 import check.sema_physical as physical
+import check.stored as stored
 import check.symbols as sym
 
 var start: Int
@@ -38,6 +39,7 @@ var public_api: [64]u8
 var contract: Bool
 var memory_profile: Bool
 var turn_profile: Bool
+var list_profile: Bool
 
 func module_name() -> wire.View:
     let a = catalog.name_start(1)
@@ -121,6 +123,8 @@ uses io:
             if !physical.supported(id):
                 return lex.error(sym.token(id), "unsupported TOBJ memory boundary")
             memory_profile = true
+        if sym.owner(id) == 1 && sym.kind(id) == 3 && sym.body(id) > 0 && stored.crosses(id):
+            list_profile = true
         if sym.owner(id) == 1 && sym.kind(id) == 3 && sym.asynchronous(id) && !contract:
             return lex.error(sym.token(id), "async TOBJ requires an interface contract")
         id += 1
@@ -169,11 +173,14 @@ uses io:
     if turn_profile:
         records += 1
         required += 4
+    if list_profile:
+        records += 1
+        required += objects.LISTS
     bin.word(records)
     bin.word(0)
     bin.word(required)
     bin.word(0)
-    objects.profile(true, memory_profile, turn_profile)
+    objects.profile(true, memory_profile, turn_profile, list_profile)
     bin.word(0)
     start = bin.pos()
     return start

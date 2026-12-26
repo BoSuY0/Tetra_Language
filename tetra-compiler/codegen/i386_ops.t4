@@ -62,7 +62,8 @@ pub func scale(reg: Int, width: Int) -> Int:
     bin.pair(0x69, 0xc0 + reg * 9)
     return bin.word(width)
 
-pub func copy(words: Int) -> Int:
+// ESI and EDI stand behind the last word afterwards.
+pub func append(words: Int) -> Int:
     move (1, words * 2)
     return bin.pair(0xf3, 0xa5)
 

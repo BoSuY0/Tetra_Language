@@ -1,0 +1,345 @@
+# How a record lies in a list: the size of an element, the mark at its start and the place of
+# every field. Two objects that share a list must agree on this, so the interface and the object
+# contain the version of the layout. If a layout below changes, raise VERSION in
+# tetra-compiler/check/stored.t4.
+= places of fields
+# One line for a type: its name, the bytes of an element and of the mark, then the rows of
+# fields. In `1@20:-4x3/2/8` field 1 is at byte 20 and has 4 bytes and a sign. Two more follow
+# after 2 fields and 8 bytes each.
+: show.jq
++ .decisions[] | select(.type | test("^[A-Z]")) | .list_element as $e |
++   [.type, $e.bytes, $e.mark_bytes, ($e.fields[] |
++   "\(.slot)@\(.offset):\(if .signed then "-" else "" end)\(.bytes)" +
++   if .count == 1 then "" else "x\(.count)/\(.slot_step)/\(.byte_step)" end)] | join(" ")
+: main.t4
++ module main
++
++ enum Color:
++     case red
++     case green
++
++ enum Shape:
++     case none
++     case dot(Int)
++     case line(Int, Int)
++     case name(String)
++     case at(i64, Bool)
++
++ union Word:
++     whole: i64
++     half: u32
++
++ repr(C) struct Pair:
++     a: u8
++     b: Int
++
++ struct Flag:
++     on: Bool
++
++ struct Byte:
++     x: u8
++
++ struct Tiny:
++     x: i8
++
++ struct Letter:
++     x: char
++
++ struct Short:
++     x: u16
++
++ struct Signed:
++     x: i16
++
++ struct Number:
++     x: Int
++
++ struct Natural:
++     x: u32
++
++ struct Wide:
++     x: i64
++
++ struct Large:
++     x: u64
++
++ struct Real:
++     x: f32
++
++ struct Double:
++     x: f64
++
++ struct Size:
++     x: usize
++
++ struct Offset:
++     x: isize
++
++ struct Raw:
++     x: ptr
++
++ struct Text:
++     x: String
++
++ struct Numbers:
++     x: []Int
++
++ struct Action:
++     x: fn(Int) -> Int
++
++ struct Two:
++     x: Int
++     y: Int
++
++ struct Three:
++     x: Int
++     y: Int
++     z: Int
++
++ struct Bools:
++     a: Bool
++     b: Bool
++     c: Bool
++
++ struct Mixed:
++     a: Bool
++     b: i64
++     c: u16
++     d: Int
++     e: Bool
++     f: i16
++
++ struct Example:
++     id: Int
++     name: String
++     x: Int
++     y: Int
++     ok: Bool
++     kind: Color
++     parent: i64
++
++ struct Late:
++     a: i64
++     b: Int
++     c: i64
++     name: String
++     other: String
++
++ struct Tagged:
++     color: Color
++
++ struct Drawn:
++     id: Int
++     shape: Shape
++
++ struct Maybe:
++     x: Int?
++     y: Bool?
++
++ struct MaybeText:
++     x: String?
++
++ struct TextFirst:
++     x: String?
++     y: String
++
++ struct Inner:
++     a: Bool
++     b: Int
++
++ struct Outer:
++     a: u16
++     inner: Inner
++     b: Bool
++
++ struct Row:
++     cells: [6]Int
++
++ struct Letters:
++     cells: [5]u8
++     n: Int
++
++ struct Names:
++     n: Int
++     names: [3]String
++
++ struct Board:
++     n: Int
++     cells: [4]Inner
++
++ struct Grid:
++     n: Int
++     rows: [2]Row
++
++ struct Cell:
++     marks: [2]Bool
++     n: Int
++
++ struct Table:
++     cells: [3]Cell
++
++ struct People:
++     n: i64
++     all: [3]Person
++
++ struct Person:
++     age: i64
++     name: String
++
++ struct Raws:
++     n: Int
++     word: Word
++
++ struct Foreign:
++     pair: Pair
++     c: u8
++
++ struct Edge:
++     cells: [31]Int
++
++ struct Above:
++     cells: [32]Int
++
++ struct TextEdge:
++     names: [16]String
++
++ struct TextAbove:
++     names: [16]String
++     ok: Bool
++
++ func main() -> Int:
++     return 0
+( layouts TARGET
+$ tetra build --target {TARGET} --explain -o out main.t4
+$ /usr/bin/jq -r -f show.jq out.layout.json
+o {TARGET}
+)
+. layouts linux-x64
+. layouts linux-x86
+. layouts linux-x32
+: expected
++ Word 16 1 0@8:8
++ Pair 8 1 0@1:1 1@4:-4
++ Flag 2 1 0@1:1
++ Byte 2 1 0@1:1
++ Tiny 2 1 0@1:-1
++ Letter 8 1 0@4:4
++ Short 4 1 0@2:2
++ Signed 4 1 0@2:-2
++ Number 8 1 0@4:-4
++ Natural 8 1 0@4:4
++ Wide 16 1 0@8:8
++ Large 16 1 0@8:8
++ Real 8 1 0@4:4
++ Double 16 1 0@8:8
++ Size 16 1 0@8:8
++ Offset 16 1 0@8:8
++ Raw 16 1 0@8:8
++ Text 8 8 0@0:8
++ Numbers 8 8 0@0:8
++ Action 8 8 0@0:8
++ Two 12 1 0@4:-4x2/1/4
++ Three 16 1 0@4:-4x3/1/4
++ Bools 4 1 0@1:1x3/1/1
++ Mixed 24 1 0@1:1 1@16:8 2@4:2 3@8:-4 4@2:1 5@6:-2
++ Example 32 8 0@16:-4 1@0:8 2@20:-4x2/1/4 4@28:1x2/1/1 6@8:8
++ Late 40 8 0@16:8 1@32:-4 2@8:8 4@24:8 3@0:8
++ Tagged 2 1 0@1:1
++ Drawn 32 1 0@4:-4 1@1:1 2@8:-4x2/1/4 4@16:8x2/1/8 6@2:1
++ Maybe 8 1 0@1:1 1@4:-4 2@2:1x2/1/1
++ MaybeText 16 1 0@1:1 1@8:8
++ TextFirst 24 8 0@16:1 1@8:8 2@0:8
++ Inner 8 1 0@1:1 1@4:-4
++ Outer 12 1 0@4:2 1@1:1 2@8:-4 3@2:1
++ Row 28 1 0@4:-4x6/1/4
++ Letters 12 1 0@1:1x5/1/1 5@8:-4
++ Names 32 8 0@24:-4 1@0:8 2@8:8x2/1/8
++ Board 28 1 0@8:-4 1@1:1x4/2/1 2@12:-4x4/2/4
++ Grid 56 1 0@4:-4 1@8:-4x12/1/4
++ Cell 8 1 0@1:1x2/1/1 2@4:-4
++ Table 20 1 0@1:1x3/3/2 2@8:-4x3/3/4 1@2:1x3/3/2
++ People 56 8 0@16:8 1@8:8 3@24:8x4/1/8 2@0:8
++ Person 16 8 0@8:8 1@0:8
++ Raws 16 1 0@4:-4 1@8:8
++ Foreign 8 1 0@1:1 1@4:-4 2@2:1
++ Edge 128 1 0@4:-4x31/1/4
++ Above 132 1 0@4:-4x32/1/4
++ TextEdge 128 8 0@0:8 1@8:8x15/1/8
++ TextAbove 136 8 0@0:8 16@128:1 1@8:8x15/1/8
+m expected linux-x64
+# Only the integers for addresses are shorter with 32 bits.
+~ expected|Size 16 1 0@8:8|Size 8 1 0@4:4
+~ expected|Offset 16 1 0@8:8|Offset 8 1 0@4:-4
+m expected linux-x86
+m expected linux-x32
+= the version of the layout
+: rows.t4
++ module rows
++
++ pub struct Spot:
++     pub x: Int
++     pub y: Int
++
++ pub struct Row:
++     pub id: Int
++     pub name: String
++
++ pub func total(l: borrow []Spot) -> Int:
++     var n = 0
++     for s in l:
++         n += s.y
++     return n
++
++ pub func lengths(l: borrow []Row) -> Int:
++     var n = 0
++     for s in l:
++         n += s.name.len
++     return n
+: client.t4
++ module main
++
++ import rows as rows
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = core.collection_new<rows.Spot>(3)
++     for k in 0..<3:
++         l[k] = rows.Spot(x: k, y: 5)
++     var m = core.collection_new<rows.Row>(2)
++     m[0] = rows.Row(id: 1, name: "abc")
++     m[1] = rows.Row(id: 1, name: "abcd")
++     return rows.total(l) * 10 + rows.lengths(m)
+$ tetra interface -o interfaces/rows.t4i rows.t4
+$ tetra build --emit=tobj -o rows.tobj rows.t4
+p client/main.t4 client.t4
+p client/rows.t4i interfaces/rows.t4i
+$ tetra build -o client/app --link-object rows.tobj client/main.t4
+$ client/app
+? 157
+"
+# The object names the version, and so does the interface of a module that passes such lists.
+: version.sh
++ export PATH=/usr/bin
++ sed -n 's|^// \([A-Za-z0-9+/=]*\)$|\1|p' "$1" | base64 -d |
++   sed -n 's/.*"stored_records_abi":"\([^"]*\)".*/\1/p' | tr -d '\n'
+$ /usr/bin/bash version.sh interfaces/rows.t4i
+" tetra.stored-records.v2
+$ /usr/bin/bash -c "printf tetra.stored-records.v2 | /usr/bin/sha256sum"
+c DIGEST|
+$ {object} flip rows.tobj changed.tobj {DIGEST} 8
+$ tetra build -o client/bad --link-object changed.tobj client/main.t4
+? 1
+_ layout of records in lists
+x client/bad
+# Without lists of records nothing depends on it.
+: plain.t4
++ module plain
++
++ pub func twice(l: borrow []Int) -> Int:
++     return l[0] * 2
+$ tetra interface -o interfaces/plain.t4i plain.t4
+$ /usr/bin/bash version.sh interfaces/plain.t4i
+"
+$ tetra build --emit=tobj -o plain.tobj plain.t4
+$ {object} flip plain.tobj changed.tobj {DIGEST} 8
+? 1

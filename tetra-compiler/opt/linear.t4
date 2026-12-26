@@ -3,6 +3,7 @@
 module opt.linear
 
 import check.code as ir
+import check.elements as elements
 import check.stack as stack
 import opt.scalar_leaf as leaf
 import opt.vector as vector
@@ -121,7 +122,7 @@ func view(entry: Int, last: Int, back: Int) -> Int:
     while i < last:
         let tag = ir.op(i)
         if tag == ir.CALL || tag == ir.NEW || tag == ir.COLLECTION || tag == ir.RECORD ||
-           tag == ir.COPY || tag == ir.STORE:
+           tag == ir.COPY || tag == ir.STORE || tag == ir.LOAD_ELEMENT:
             break
         if first == 0 && (tag == ir.JUMP || tag == ir.TRUE || tag == ir.FALSE || tag == ir.RET):
             return 0
@@ -217,7 +218,8 @@ func pin(entry: Int, stop: Int) -> Bool:
         reg += 1
     return reg > 0
 
-pub func plan(entry: Int, across: Bool) -> Int:
+pub func plan(entry: Int, across: Bool) -> Int
+uses io:
     view_start = 0
     while count > 0:
         count -= 1
@@ -235,7 +237,7 @@ pub func plan(entry: Int, across: Bool) -> Int:
     i = entry + 1
     while i < ir.pc() && ir.op(i) != ir.ENTER:
         let tag = ir.op(i)
-        if stack.leader(i) || ir.helped(tag):
+        if stack.leader(i) || ir.helped(tag) || ir.elements(tag) && elements.calls(i):
             region += 1
         if ir.frame_word(tag):
             touch(i, tag, region)

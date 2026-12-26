@@ -16,6 +16,7 @@ import link.tables as tables
 import opt.lifetime as lifetime
 import base.host as host
 import base.errors as errors
+import check.stored as stored
 import check.symbols as sym
 
 var bounds: Int
@@ -360,7 +361,8 @@ func scalar_message(text: borrow String) -> Int:
     failed(bounds)
     return start
 
-func index(store: Bool, ty: Int, check: Bool) -> Int:
+func index(store: Bool, ty: Int, check: Bool) -> Int
+uses io:
     if store:
         pop(3)
     pop(1)
@@ -373,7 +375,7 @@ func index(store: Bool, ty: Int, check: Bool) -> Int:
         emit(0xf9400000u32) // slice data pointer
     var op = 0x38216800u32
     if ty != 3:
-        let width = sym.stride(ty)
+        let width = stored.stride(ty)
         if width == 2:
             op = 0x78217800u32
         if width == 4:

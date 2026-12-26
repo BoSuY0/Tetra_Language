@@ -10,6 +10,7 @@ import check.catalog as catalog
 import base.output as bin
 import base.json_writer as json
 import base.host as host
+import base.limits as limits
 import base.finder as finder
 import base.errors as errors
 import base.process as process
@@ -18,7 +19,7 @@ import check.symbols as sym
 func measure() -> Int
 uses io:
     let count = catalog.module_count()
-    if count <= 0 || count > 511:
+    if count <= 0 || count >= limits.MODULES:
         return errors.fail("unexpected compiler module count")
     var parts = 0
     var imports = 0
@@ -44,7 +45,7 @@ uses io:
         var edge = sym.first_import(i)
         while edge != 0:
             let target = sym.import_target(edge)
-            if target < 1 || target > count || imports >= 8191:
+            if target < 1 || target > count || imports >= limits.IMPORTS - 1:
                 return errors.fail("invalid import table")
             json.item()
             bin.number(target)

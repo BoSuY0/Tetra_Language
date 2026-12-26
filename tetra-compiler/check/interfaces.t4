@@ -24,6 +24,7 @@ import check.imported_paths as paths
 import check.methods as methods
 import check.sema_physical as physical
 import check.signature as sig
+import check.stored as stored
 import check.symbols as sym
 
 var starts: [MODULES]Int
@@ -394,9 +395,13 @@ uses io:
     if !doc.matches(tree, schema, "tetra.interface.function-contracts.v6"):
         return errors.fail("unsupported T4I schema")
     let pos = bin.pos()
-    claims.header(module_name(unit))
+    let lists = doc.field(tree, 0, "stored_records_abi") >= 0
+    claims.header(module_name(unit), lists)
     if !claims.prefix(doc.bytes(tree, 0), bin.tail(pos)):
         return errors.fail("T4I runtime ABI mismatch")
+    for each in lower..<last[unit] + 1:
+        if !lists && !type_only(each) && stored.crosses(each):
+            return errors.fail("T4I runtime ABI mismatch")
     bin.rewind(pos)
     let shape = doc.token(tree, list).kind
     if doc.compare(identity, module_name(unit)) != 0 || list < 0 ||
