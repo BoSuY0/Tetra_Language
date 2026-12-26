@@ -131,20 +131,23 @@ func occupied(set: Bool) -> Int:
 
 // x5 and x6 are the checked source and destination, x3 is the byte count. A swap needs two
 // occupied slots. A move needs vacant destinations.
-func owners(move: Bool, width: Int) -> Int:
+func owners(move: Bool, width: Int, mark: Int) -> Int:
     emit(0xaa0303e7u32)
     integer(8, width)
     let again = bin.pos()
     emit(0xeb0800e7u32) // subs x7, x7, x8
     let end = ahead(0x54000003u32)
-    emit(0xf86768a9u32)
+    var read = 0x38676800u32 // ldrb w0, [x0, x7]
+    if mark == 8:
+        read = 0xf8676800u32
+    emit(read | 0xa9u32)
     occupied(true)
-    emit(0xf86768c9u32)
+    emit(read | 0xc9u32)
     occupied(!move)
     emit(0x14000000u32 | (((again - bin.pos()) / 4) & 0x3ffffff) as u32)
     return here(end, 0x54000003u32)
 
-func single(width: Int, checked: Bool, move: Bool) -> Int:
+func single(width: Int, mark: Int, checked: Bool, move: Bool) -> Int:
     pop(1)
     pop(11)
     pop(10)
@@ -156,21 +159,23 @@ func single(width: Int, checked: Bool, move: Bool) -> Int:
     emit(0xaa0b03e1u32)
     extent(width)
     emit(0xaa0003e6u32)
-    integer(3, width)
     if checked:
-        owners(move, width)
-    emit(0x394000a9u32)
-    emit(0x394000cau32)
-    emit(0x380014aau32)
-    emit(0x380014c9u32)
-    emit(0xf1000463u32)
-    emit(0x54ffff61u32)
+        piece(mark, false, 9, 5, 0)
+        occupied(true)
+        piece(mark, false, 9, 6, 0)
+        occupied(!move)
+    if move:
+        copy_block(5, 0, 6, 0, width)
+        free_place(5, mark)
+    else:
+        exchange(width)
     return push(31)
 
 func collection(encoded: Int) -> Int:
     let detail = ir.slot_operation(encoded)
     var op = detail / 16
     let width = ir.slot_width(encoded)
+    let mark = ir.slot_mark(encoded)
     if detail == ir.SHARE || detail == ir.PIN:
         // The value stays on the stack. Without closures on the heap nothing counts owners.
         if plan.share_closure() == 0:
@@ -215,7 +220,9 @@ func collection(encoded: Int) -> Int:
         invoke_owner(plan.release(), 2)
         return push(31)
     if op == 1 || op == 6 || detail == ir.OWNED_SWAP:
-        return single(width, op != 1, op == 6)
+        return single(width, mark, op != 1, op == 6)
+    if op == ir.TURN / 16 || op == ir.OWNED_TURN / 16:
+        return turn(width)
     if detail == ir.OWNED_TRANSFER:
         op = 2
     let cell = detail == ir.CELL || detail == ir.LIVE_CELL
@@ -230,12 +237,12 @@ func collection(encoded: Int) -> Int:
     pop(0)
     extent(width)
     if detail == ir.LIVE_CELL:
-        emit(0xf9400009u32)
+        piece(mark, false, 9, 0, 0)
         occupied(true)
     if cell:
         return push(0)
     if op == 5:
-        emit(0xf9400000u32)
+        piece(mark, false, 0, 0, 0)
         emit(0xf100001fu32)
         return predicate(UNEQUAL)
     if op != 2:
@@ -256,7 +263,7 @@ func collection(encoded: Int) -> Int:
     emit(0xeb0300ffu32)
     guard(NOT_BELOW)
     if detail == ir.OWNED_TRANSFER:
-        owners(true, width)
+        owners(true, width, mark)
     emit(0xaa0503e4u32)
     emit(0xaa0503eau32)
     emit(0xaa0303ebu32)
@@ -289,7 +296,7 @@ func append_text(mask: Int) -> Int:
     top(0)
     emit(0xf85f8000u32)
     emit(0x8b000021u32)
-    make_bytes(0)
+    make_bytes(1)
     text_reserve()
     emit(0xf90000c1u32)
     emit(0x910020c0u32)

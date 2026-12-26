@@ -6,12 +6,23 @@ $ program
 ? {STATUS}
 "
 )
+# ARM64 runs in an emulator and WebAssembly in Node. The others only get an image.
+( others ARM64 WASM
+% TARGET linux-x32 windows-x64 macos-x64 macos-arm64 wasm32-web
+$ tetra build --target {TARGET} -I @/. -o image main.t4
+%
+$ tetra build --target linux-arm64 -I @/. -o program main.t4
+$ /usr/bin/qemu-aarch64 ./program
+? {ARM64}
+"
+$ tetra run --target wasm32-wasi -I @/. main.t4
+? {WASM}
+"
+)
 ( ends STATUS
 . built linux-x64 {STATUS}
 . built linux-x86 {STATUS}
-% TARGET linux-x32 windows-x64 macos-x64
-$ tetra build --target {TARGET} -I @/. -o image main.t4
-%
+. others {STATUS} {STATUS}
 )
 # A trap has its own number on x86, and a name in front of the trace on x64.
 ( traps
@@ -20,6 +31,8 @@ $ program
 ? 1
 ! tetra: bounds trap
 . built linux-x86 70
+. others 70 1
+! unreachable
 )
 ( common
 : turned.t4
@@ -319,6 +332,13 @@ $ program
 +     items[0] = make(3)
 +     core.__collection_drop_span_internal(items, 1, 2)
 +     if core.__collection_slot_live_internal(items, 1) || !good(items[0], 3):
++         return 3
++     // The bytes of an element that has left its place can still be there.
++     var other = core.collection_new<T>(1)
++     other[0] = make(4)
++     core.__collection_relocate_internal(items, 3, 0)
++     core.collection_transfer(items, 0, other, 0, 1)
++     if !good(items[3], 3) || !good(items[0], 4):
 +         return 3
 +     return 0
 +

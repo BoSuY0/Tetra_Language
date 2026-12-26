@@ -6,6 +6,19 @@ $ program
 ? 0
 "
 )
+# ARM64 runs in an emulator and WebAssembly in Node. The others only get an image.
+( others ARM64 WASM
+% TARGET linux-x32 windows-x64 macos-x64 macos-arm64 wasm32-web
+$ tetra build --target {TARGET} -I @/. -o image main.t4
+%
+$ tetra build --target linux-arm64 -I @/. -o program main.t4
+$ /usr/bin/qemu-aarch64 ./program
+? {ARM64}
+"
+$ tetra run --target wasm32-wasi -I @/. main.t4
+? {WASM}
+"
+)
 = plain entries
 : main.t4
 + module main
@@ -161,6 +174,7 @@ $ program
 +     return 0
 . built --target linux-x64
 . built --target linux-x86
+. others 0 0
 . built --checking-heap
 = entries that own texts
 : main.t4
@@ -317,6 +331,7 @@ $ program
 +     return 0
 . built --target linux-x64
 . built --target linux-x86
+. others 0 0
 . built --checking-heap
 = one home for all keys
 : main.t4
@@ -473,4 +488,5 @@ $ program
 +     return 0
 . built --target linux-x64
 . built --target linux-x86
+. others 0 0
 . built --checking-heap

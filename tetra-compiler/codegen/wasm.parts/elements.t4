@@ -1,0 +1,181 @@
+// The WebAssembly code of the operations on elements of lists of records. An operation keeps the
+// address of the element in the local of its list, and the cell of a box in the one of its index.
+module codegen.wasm
+
+import check.elements as elements
+import codegen.field_moves as moved
+
+// Read a field with this unit into a value of 64 bits. Its address is on the stack.
+func fetch(unit: Int, at: Int) -> Int:
+    if unit == -1:
+        bin.pair(0x30, 0)
+    else if unit == -2:
+        bin.pair(0x32, 1)
+    else if unit == -4:
+        bin.pair(0x34, 2)
+    else:
+        return piece(unit, false, at)
+    return out.u(at)
+
+// The place of the fields that come now: an address in a local, or a block of the frame. In a
+// loop the scratch local has the number of the field.
+func from_address(i: Int, at: Int, distance: Int) -> Int:
+    address(i)
+    return advance(at, distance)
+
+func from_frame(block: Int, distance: Int) -> Int:
+    local(block)
+    return advance(0, distance)
+
+func advance(at: Int, distance: Int) -> Int:
+    if at != 0:
+        out.i32(at)
+        bin.byte0(0x6a)
+    if moved.count() > 1 && !moved.whole():
+        address(scratch)
+        out.i32(distance)
+        bin.pair(0x6c, 0x6a)
+    return at
+
+func open_row() -> Int:
+    if moved.count() == 1:
+        return 0
+    out.i64(moved.count())
+    deliver(scratch)
+    bin.pair(3, 0x40)
+    value(scratch)
+    out.i64(1)
+    bin.byte0(0x7d)
+    return deliver(scratch)
+
+func close_row() -> Int:
+    if moved.count() == 1:
+        return 0
+    address(scratch)
+    bin.pair(0xd, 0)
+    return bin.byte0(0xb)
+
+// Copy the words that somebody needs from the element at I to the frame.
+func gather(detail: Int, i: Int, block: Int) -> Int
+uses io:
+    moved.open(detail)
+    while moved.next():
+        if moved.whole():
+            local(block + moved.word() * 8)
+            from_address(i, moved.place(), 0)
+            copy_words(moved.count())
+            continue
+        open_row()
+        from_frame(block + moved.word() * 8, moved.step() * 8)
+        from_address(i, moved.place(), moved.spread())
+        fetch(moved.unit(), 0)
+        bin.triple(0x37, 3, 0)
+        close_row()
+    return bin.pos()
+
+// The same from the words of the record to the element at I.
+func spread_out(detail: Int, words: Int, i: Int) -> Int
+uses io:
+    moved.open(detail)
+    while moved.next():
+        if moved.whole():
+            from_address(i, moved.place(), 0)
+            from_address(words, moved.word() * 8, 0)
+            copy_words(moved.count())
+            continue
+        open_row()
+        from_address(i, moved.place(), moved.spread())
+        from_address(words, moved.word() * 8, moved.step() * 8)
+        bin.triple(0x29, 3, 0)
+        piece(moved.bytes(), true, 0)
+        close_row()
+    return bin.pos()
+
+// Put the address of the element into its local, and that of the cell of its box into the next
+// one. Whether the element is set is a value on the stack then.
+func reach(detail: Int, i: Int) -> Int
+uses io:
+    let list = elements.list(detail)
+    element(list, i, elements.check(detail) >= 0)
+    bin.byte0(0xad)
+    deliver(i)
+    address(i)
+    if stored.inside(list):
+        return piece(stored.mark(sym.item(list)), false, 0)
+    value(i)
+    deliver(i + 1)
+    bin.triple(0x29, 3, 0)
+    deliver(i)
+    return value(i)
+
+// The words of an element go to the frame. A box goes back to the heap, which expects its
+// descriptor in the cell and empties the cell.
+func read_element(i: Int, block: Int, detail: Int, taking: Bool) -> Int
+uses io:
+    let list = elements.list(detail)
+    reach(detail, i)
+    bin.byte0(0x50)
+    if elements.loose(detail):
+        bin.pair(4, 0x7e)
+        out.i64(0)
+        bin.byte0(5)
+    else:
+        trap_if()
+    gather(detail, i, block)
+    if taking && stored.inside(list):
+        clear_mark(i, stored.mark(sym.item(list)))
+    else if taking:
+        address(i + 1)
+        value(i)
+        out.i64(8)
+        bin.byte0(0x7d)
+        bin.triple(0x37, 3, 0)
+        value(i + 1)
+        invoke_owner(plan.retire())
+    local(block)
+    bin.byte0(0xad)
+    if elements.loose(detail):
+        bin.byte0(0xb)
+    return i
+
+func clear_mark(i: Int, mark: Int) -> Int:
+    address(i)
+    out.i64(0)
+    return piece(mark, true, 0)
+
+// The list, the index and the address of the record are in the locals from I.
+func store_element(i: Int, detail: Int) -> Int
+uses io:
+    let list = elements.list(detail)
+    if stored.inside(list):
+        element(list, i, elements.check(detail) >= 0)
+        bin.byte0(0xad)
+        deliver(i)
+        if stored.mark(sym.item(list)) == 1:
+            address(i)
+            out.i64(1)
+            piece(1, true, 0)
+        return spread_out(detail, i + 2, i)
+    reach(detail, i)
+    bin.triple(0x50, 4, 0x40)
+    out.i64(stored.words(sym.item(list)))
+    deliver(scratch)
+    slice_value(ir.NEW, 5, scratch, ir.CELL_BOX)
+    bin.byte0(0xa7)
+    bin.triple(0x29, 3, 0)
+    deliver(i)
+    address(i + 1)
+    value(i)
+    bin.triple(0x37, 3, 0)
+    bin.byte0(0xb)
+    return spread_out(detail, i + 2, i)
+
+func load_field(i: Int, detail: Int) -> Int
+uses io:
+    let item = sym.item(elements.list(detail))
+    reach(detail, i)
+    bin.byte0(0x50)
+    trap_if()
+    address(i)
+    return fetch(stored.unit_at(item, elements.first(detail)),
+        stored.offset(item, elements.first(detail)))

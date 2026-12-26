@@ -1,18 +1,36 @@
-# Records in lists. Every program runs with words of 64 and of 32 bits. The images for x32, Windows
-# and macOS are built, because the code for a list depends on the target.
+# Records in lists. Every program runs on x64, x86, ARM64 and WebAssembly, because the code for a
+# list depends on the target.
 ( built TARGET STATUS
 $ tetra build --target {TARGET} -I @/. -o program main.t4
 $ program
 ? {STATUS}
 "
 )
+# ARM64 runs in an emulator and WebAssembly in Node. The others only get an image.
+( others ARM64 WASM
+% TARGET linux-x32 windows-x64 macos-x64 macos-arm64 wasm32-web
+$ tetra build --target {TARGET} -I @/. -o image main.t4
+%
+$ tetra build --target linux-arm64 -I @/. -o program main.t4
+$ /usr/bin/qemu-aarch64 ./program
+? {ARM64}
+"
+$ tetra run --target wasm32-wasi -I @/. main.t4
+? {WASM}
+"
+)
 ( ends STATUS
 . built linux-x64 {STATUS}
 . built linux-x86 {STATUS}
-% TARGET linux-x32 windows-x64 macos-x64
-$ tetra build --target {TARGET} -I @/. -o image main.t4
-%
+. others {STATUS} {STATUS}
 )
+= everything that happens to a record in a list
+# The books of the other targets run this program too.
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} -I @/. -o program @/testdata/selfhost/record_events.t4
+$ program
+"
+%
 = copies and exchanges of every size
 # A short copy is a row of moves and a long one a string instruction. The neighbors of an element
 # keep their values, and an element can be exchanged with itself.
@@ -219,6 +237,8 @@ $ tetra build --target {TARGET} -I @/. -o image main.t4
 +     return v[2].id
 . built linux-x64 1
 . built linux-x86 70
+. others 70 1
+! unreachable
 = an element ends after it has left its list
 # The end of a global list ends its elements. A destructor that stores into the place of its own
 # element gives the list a new one, which ends too. One that reads this place finds no element.
@@ -271,6 +291,8 @@ $ tetra build --target {TARGET} -I @/. -o image main.t4
 +     return seen
 . built linux-x64 1
 . built linux-x86 70
+. others 70 1
+! unreachable
 = reads of one word, of some words and of whole elements
 # A read copies only the words that the program looks at: here, behind a call, behind a value of a
 # function, or in a new record.
@@ -443,7 +465,10 @@ $ tetra build --target {TARGET} -I @/. -o image main.t4
 +     w[0] = Named(behind: 2, name: "abc")
 +     place = {PLACE}
 +     return {READ}
-. ends 70
+. built linux-x64 70
+. built linux-x86 70
+. others 70 1
+! unreachable
 %
 % READ w[at()].behind w[at()].name.len show(w[at()])
 : main.t4
@@ -478,8 +503,68 @@ $ tetra build --target {TARGET} -I @/. -o image main.t4
 +     return {READ}
 . built linux-x64 1
 . built linux-x86 70
+. others 70 1
+! unreachable
 %
 %
+= an index behind a window or a list ends the program
+# The element behind the window has a value, so only the check of the index stops the read.
+% USE part[at(2)].id==2 part[at(2)].name.len==1 change(l,at(3))==0
+: main.t4
++ module main
++
++ struct Row:
++     id: Int
++     name: String
++
++ func at(n: Int) -> Int:
++     return n
++
++ func change(l: inout []Row, k: Int) -> Int
++ uses alloc, mem:
++     l[k] = Row(id: 1, name: "b")
++     return 0
++
++ func rows() -> []Row
++ uses alloc, mem:
++     var l = core.collection_new<Row>(3)
++     for n in 0..<3:
++         l[n] = Row(id: n, name: "a")
++     return l
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = rows()
++     if at(1) == 1:
++         let part = l.window(0, 2)
++         if {USE}:
++             return 5
++     return 6
+. built linux-x64 1
+! tetra: bounds trap
+. built linux-x86 70
+. others 70 1
+! unreachable
+%
+= a text that was never set ends the program
+: main.t4
++ module main
++
++ func at(n: Int) -> Int:
++     return n
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = core.collection_new<String>(3)
++     let first = at(0)
++     v[first] = "ab".copy()
++     let k = at(1)
++     let s = v[k]
++     return s.len
+. built linux-x64 1
+. built linux-x86 70
+. others 70 1
+! unreachable
 = fields of every type keep their values
 # A field has the bytes of its type in a list, with a sign or without one. Its smallest and its
 # largest value stay the same when an element is stored, read as a whole or in part, exchanged,
@@ -662,8 +747,7 @@ $ tetra build --target {TARGET} -I @/. -o image main.t4
 +     return check<Plain>(right, plain) + check<Named>(right_name, named) * 5 +
 +         check<Row>(right_row, row) * 25 + check<Pairs>(right_pairs, pairs) * 50 +
 +         check<Held>(right_held, held) * 100
-. built linux-x64 0
-. built linux-x86 0
+. ends 0
 )
 . kept Bool false true
 . kept u8 0u8 255u8

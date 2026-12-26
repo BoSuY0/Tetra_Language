@@ -9,9 +9,6 @@ const TARGET: Int = 7
 // Eight bytes of a register, if the processor has them.
 const FULL: Int = 0x48
 
-// If a record is long, a row with more fields than this is a loop.
-const SINGLES: Int = 8
-
 // Read a field with this unit into a register. A register of 64 bits then has the whole value.
 pub func fetch(unit: Int, register: Int, address: Int, offset: Int, is_wide: Bool) -> Int:
     var op = 0x8b
@@ -86,36 +83,20 @@ func row(unit: Int, count: Int, from: Int, source_step: Int, address: Int, to: I
 // the words at this address, and a store has the words in SI and the start of the record there.
 pub func fields(detail: Int, address: Int, block: Int, widening: Bool, is_wide: Bool) -> Int
 uses io:
-    let first = elements.first(detail)
-    let stop = first + elements.count(detail)
-    let short = elements.needs_count(detail) <= STRAIGHT
-    for part in 0..<stored.open(sym.item(elements.list(detail))):
-        let step = stored.step(part)
-        let start = stored.field(part) - first
-        let unit = stored.kind(part)
-        let place = stored.place(part)
-        let spread = stored.spread(part)
-        var k = 0
-        var last = stored.count(part)
-        if start < 0:
-            k = (step - 1 - start) / step
-        if start + (last - 1) * step >= stop - first:
-            last = (stop - first - start + step - 1) / step
-        if !short && last - k > SINGLES:
-            let word = block + (start + k * step) * 8
+    moved.open(detail)
+    while moved.next():
+        let unit = moved.unit()
+        let place = moved.place()
+        let word = block + moved.word() * 8
+        if moved.count() == 1:
             if widening:
-                row(unit, last - k, place + k * spread, spread, address, word, step * 8, true,
-                    is_wide)
+                field(unit, place, address, word, true, is_wide)
             else:
-                row(unit, last - k, word, step * 8, address, place + k * spread, spread, false,
-                    is_wide)
-            continue
-        while k < last:
-            let word = start + k * step
-            if elements.needed(detail, word):
-                if widening:
-                    field(unit, place + k * spread, address, block + word * 8, true, is_wide)
-                else:
-                    field(unit, block + word * 8, address, place + k * spread, false, is_wide)
-            k += 1
+                field(unit, word, address, place, false, is_wide)
+        else if widening:
+            row(unit, moved.count(), place, moved.spread(), address, word, moved.step() * 8, true,
+                is_wide)
+        else:
+            row(unit, moved.count(), word, moved.step() * 8, address, place, moved.spread(), false,
+                is_wide)
     return bin.pos()

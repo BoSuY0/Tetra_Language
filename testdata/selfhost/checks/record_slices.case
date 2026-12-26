@@ -1,6 +1,32 @@
 # A slice of plain records is one block and its elements lie in it. A store replaces an element in
 # place, and the slice releases all of them. A value that was read before stays as it was.
 ( common
+: usage.t4
++ module usage
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ pub const ROUNDS: Int = 9000
++
++ // Pages of memory that this process uses.
++ pub func pages() -> Int
++ uses alloc, io, mem:
++     var page = wire.allocate(4096)
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         var word = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 word += 1
++             else if word == 1:
++                 total = total * 10 + c - 48
++         return total
 : main.t4
 + module main
 +
@@ -8,8 +34,7 @@
 + import lib.core.collections.owned_btree as tree
 + import lib.core.collections.owned_hash as hash
 + import lib.core.collections.vector as vec
-+ import lib.core.wire as wire
-+ import lib.sys.linux as linux
++ import usage as usage
 +
 + typealias Story = fn(Int) -> Int uses alloc, mem, io
 +
@@ -26,8 +51,6 @@
 + struct Track:
 +     spots: []Spot
 +     tag: Int
-+
-+ var page: wire.Buffer
 +
 + func spot(i: Int) -> Spot:
 +     return Spot(x: i, y: 0 - i, at: 1.5)
@@ -52,39 +75,60 @@
 +         b[i] = 238u8
 +     return a[7] as Int - b[9] as Int
 +
-+ func pages() -> Int
-+ uses io:
-+     unsafe:
-+         let name = wire.text_view("/proc/self/statm\x00")
-+         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
-+         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
-+         linux.close(fd)
-+         var total = 0
-+         for k in 0..<n:
-+             let c = wire.byte_at(page, k)
-+             if c < 48:
-+                 return total
-+             total = total * 10 + c - 48
-+         return total
-+
 + func check(name: String, story: Story) -> Int
 + uses alloc, mem, io:
 +     var before = 0
-+     for i in 0..<9000:
++     for i in 0..<usage.ROUNDS:
 +         if i == 1000:
-+             before = pages()
++             before = usage.pages()
 +         if story(i) != 0:
 +             print(name)
 +             print(" is wrong\n")
 +             return 1
-+     if pages() - before > 32:
++     if usage.pages() - before > 32:
 +         print(name)
 +         print(" grows\n")
 +     return 0
 )
+# ARM64 runs in an emulator and WebAssembly in Node. The others only get an image.
+( others ARM64 WASM
+% TARGET linux-x32 windows-x64 macos-x64 macos-arm64 wasm32-web
+$ tetra build --target {TARGET} -I @/. -o image main.t4
+%
+$ tetra build --target linux-arm64 -I @/. -o program main.t4
+$ /usr/bin/qemu-aarch64 ./program
+? {ARM64}
+"
+$ tetra run --target wasm32-wasi -I @/. main.t4
+? {WASM}
+"
+)
+# Without the files of Linux the place of a large block tells how far the heap has grown, on
+# either side. An emulator needs its time for each round.
+( usage_elsewhere
+: usage.t4
++ module usage
++
++ pub const ROUNDS: Int = 2500
++
++ var start: usize
++
++ pub func pages() -> Int
++ uses alloc, io, mem:
++     unsafe:
++         let block = core.make_u8(1000000)
++         let at = block.ptr as usize
++         if start == 0usize:
++             start = at
++         if at < start:
++             return ((start - at) / 4096usize) as Int
++         return ((at - start) / 4096usize) as Int
+)
 ( run
 $ tetra run main.t4
 "
+. usage_elsewhere
+. others 0 0
 )
 ( small
 : main.t4
@@ -107,6 +151,13 @@ $ program
 ( ends STATUS
 . built linux-x64 {STATUS}
 . built linux-x86 {STATUS}
+. others {STATUS} {STATUS}
+)
+( faults
+. built linux-x64 70
+. built linux-x86 70
+. others 70 1
+! unreachable
 )
 = stores and slices that end
 . common
@@ -186,16 +237,15 @@ $ program
 +
 + func main() -> Int
 + uses alloc, mem, io:
-+     page = wire.allocate(4096)
 +     kept = core.collection_new<Line>(4)
 +     var before = 0
-+     for i in 0..<9000:
++     for i in 0..<usage.ROUNDS:
 +         if i == 1000:
-+             before = pages()
++             before = usage.pages()
 +         kept[i & 3] = line(i)
 +         if kept[i & 3].to.x != i + 1:
 +             return 1
-+     if pages() - before > 32:
++     if usage.pages() - before > 32:
 +         print("a store grows\n")
 +     check("a bound slice", bound)
 +     check("a new slice", replaced)
@@ -289,7 +339,6 @@ $ program
 +
 + func main() -> Int
 + uses alloc, mem, io:
-+     page = wire.allocate(4096)
 +     check("a hash table", hashed)
 +     check("a tree", ordered)
 +     check("a queue", queued)
@@ -395,7 +444,6 @@ $ program
 +
 + func main() -> Int
 + uses alloc, mem, io:
-+     page = wire.allocate(4096)
 +     check("a hash map of texts", smap)
 +     check("a set of texts", sset)
 +     check("a set of numbers", iset)
@@ -527,7 +575,6 @@ $ program
 +
 + func main() -> Int
 + uses alloc, mem, io:
-+     page = wire.allocate(4096)
 +     check("the order of stores", order)
 +     check("a value that leaves", away)
 +     check("a part of an element", inner)
@@ -541,7 +588,7 @@ $ program
 +     var v = core.collection_new<Spot>(3)
 +     v[0] = spot(1)
 +     return v[1].x
-. ends 70
+. faults
 . small
 + func main() -> Int
 + uses alloc, mem:
@@ -552,6 +599,8 @@ $ program
 +     return w[0].x
 . built linux-x64 1
 . built linux-x86 70
+. others 70 1
+! unreachable
 . small
 + func main() -> Int
 + uses alloc, mem:
@@ -559,7 +608,7 @@ $ program
 +     for k in 0..<3:
 +         v[k] = spot(k)
 +     return v[v.len].x
-. ends 70
+. faults
 = both sizes of a word
 . small
 + func main() -> Int

@@ -2359,8 +2359,8 @@ uses io:
 
 func collection_call(t: Int, op: Int) -> Int
 uses io:
-    if !host.native_scalars():
-        return lex.error(t, "collection operations require hosted x64")
+    if !host.record_lists():
+        return lex.error(t, "collection operations require a hosted target with a heap")
     sym.require(t, 8)
     lex.need("(")
     let mark = loans.mark()
@@ -2562,7 +2562,7 @@ uses io:
         start += 1
     else if item != 0 && lex.eq(t, "slice_prefix"):
         ty = sym.collection(item)
-        if ty == 0 || sym.record(item) && !host.native_scalars():
+        if ty == 0 || sym.record(item) && !host.record_lists():
             return lex.error(t, "unsupported slice element")
     else:
         let n = end - lex.begin(t)
@@ -3055,7 +3055,7 @@ uses io:
     let slice = sym.collection(item)
     if item == 3 && host.legacy():
         return lex.ownership(t, "slice element type 'str' is not supported by the legacy runtime")
-    if slice == 0 || sym.record(item) && !host.native_scalars() ||
+    if slice == 0 || sym.record(item) && !host.record_lists() ||
        sym.nested_slice(slice) && !members.supported():
         return lex.error(t, "unsupported core operation or element")
     lex.need("(")
@@ -3447,7 +3447,7 @@ uses io:
     let call = last == ir.CALL || last == ir.DYNAMIC
     let checked = lex.is(first, lex.TRY) && last == ir.FIELD && ir.arg(at) == 1
     let created = last == ir.NEW || members.slice_copy(ir.pc() - 1)
-    if !host.native_scalars() || !sym.slice(ty) || !created && !call && !checked:
+    if !host.record_lists() || !sym.slice(ty) || !created && !call && !checked:
         return lex.ownership(t, "drop requires a fresh collection result")
     if !views.temporary() || leases.region() != 0:
         return lex.ownership(t, "cannot drop a borrowed slice")
@@ -3794,8 +3794,8 @@ uses io:
             return owners.drop(owner, binding)
         if !sym.slice(owned):
             return lex.ownership(t, "drop expects an owned value")
-        if !host.native_scalars():
-            return lex.ownership(t, "drop requires a local collection on hosted x64")
+        if !host.record_lists():
+            return lex.ownership(t, "drop requires a hosted target with a heap")
         if sym.view(owner) != 0 && places.payload_base(owner) == 0:
             return lex.ownership(binding, "cannot drop a borrowed slice")
         leases.read(owner)

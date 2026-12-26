@@ -5,14 +5,12 @@ module codegen.collections
 import codegen.addressing as addressing
 import codegen.cell_checks as cells
 import codegen.copy_bytes as transfer
+import codegen.field_moves as moved
 import codegen.heap as heap
 import codegen.island_faults as faults
 import codegen.object_heap as objects
 import check.allocator as plan
 import check.code as ir
-import check.elements as elements
-import check.stored as stored
-import check.symbols as sym
 import base.output as bin
 import link.fixups as links
 

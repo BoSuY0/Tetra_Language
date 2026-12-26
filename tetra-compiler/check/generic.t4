@@ -533,7 +533,7 @@ uses io:
         if item < 0:
             return sym.OPEN_SLICE + item
         let slice = sym.collection(item)
-        if slice == 0 || slice >= 700000 && !host.native_scalars():
+        if slice == 0 || slice >= 700000 && !host.record_lists():
             return lex.error(lex.at(), "unsupported slice specialization")
         return slice
     if sym.slice(ty) && (sym.record(sym.item(ty)) || sym.nested_slice(ty)):

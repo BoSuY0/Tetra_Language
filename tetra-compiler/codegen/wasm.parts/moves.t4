@@ -1,0 +1,104 @@
+// Whole elements of a list on WebAssembly. An element is a block of bytes here: its mark and its
+// owners are among them, so they arrive where the element does. While an element is on its way,
+// its pieces are values on the stack.
+module codegen.wasm
+
+// A longer element moves with an instruction for blocks, if nobody else is on the way.
+const BLOCK: Int = 32
+
+// The largest piece that ends in front of this many bytes, if the others have eight.
+func piece_before(end: Int) -> Int:
+    var size = 1
+    while size < 8 && end & size == 0:
+        size *= 2
+    return size
+
+func piece_behind(rest: Int) -> Int:
+    var size = 8
+    while size > rest:
+        size /= 2
+    return size
+
+// Read an element. Under each piece lies the address where it goes.
+func pick_up(from: Int, to: Int, width: Int) -> Int:
+    var at = 0
+    while at < width:
+        address(to)
+        address(from)
+        piece(piece_behind(width - at), false, at)
+        at += piece_behind(width - at)
+    return at
+
+func put_down(width: Int) -> Int:
+    var at = width
+    while at > 0:
+        let size = piece_before(at)
+        at -= size
+        piece(size, true, at)
+    return at
+
+// Copy an element to a place that has nothing in common with it, or leave it where it is.
+func copy_element(from: Int, to: Int, width: Int) -> Int:
+    if width > BLOCK:
+        address(to)
+        address(from)
+        return copy_bytes(width)
+    var at = 0
+    while at < width:
+        let size = piece_behind(width - at)
+        address(to)
+        address(from)
+        piece(size, false, at)
+        piece(size, true, at)
+        at += size
+    return at
+
+// Exchange two elements of one list, or move one to a free place. A swap of owners needs two
+// elements that are set.
+func single(i: Int, width: Int, mark: Int, checked: Bool, move: Bool) -> Int:
+    extent(i, i + 2, -1, width)
+    deliver(scratch)
+    extent(i, i + 1, -1, width)
+    deliver(i + 1)
+    if checked:
+        occupied(scratch, -1, true, mark)
+        occupied(i + 1, -1, !move, mark)
+    if move:
+        copy_element(scratch, i + 1, width)
+        return clear_mark(scratch, mark)
+    pick_up(scratch, i + 1, width)
+    copy_element(i + 1, scratch, width)
+    return put_down(width)
+
+// The locals have the list, the place of an element and its new place. Every element between them
+// moves one place to where it was.
+func turn(i: Int, width: Int) -> Int:
+    extent(i, i + 2, -1, width)
+    deliver(scratch)
+    extent(i, i + 1, -1, width)
+    deliver(i + 1)
+    pick_up(i + 1, scratch, width)
+    value(i + 1)
+    value(scratch)
+    bin.triple(0x54, 4, 0x40)
+    slide(i + 1, scratch, 0, width)
+    bin.byte0(5)
+    slide(scratch, i + 1, width, 0)
+    bin.byte0(0xb)
+    return put_down(width)
+
+// Move the bytes between two places. The old and the new places can overlap.
+func slide(low: Int, high: Int, to: Int, from: Int) -> Int:
+    behind(low, to)
+    behind(low, from)
+    address(high)
+    address(low)
+    bin.byte0(0x6b)
+    return copy_memory()
+
+func behind(i: Int, bytes: Int) -> Int:
+    address(i)
+    if bytes == 0:
+        return i
+    out.i32(bytes)
+    return bin.byte0(0x6a)

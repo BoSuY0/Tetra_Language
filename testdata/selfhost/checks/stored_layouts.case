@@ -218,6 +218,8 @@ o {TARGET}
 . layouts linux-x64
 . layouts linux-x86
 . layouts linux-x32
+. layouts linux-arm64
+. layouts wasm32-wasi
 : expected
 + Word 16 1 0@8:8
 + Pair 8 1 0@1:1 1@4:-4
@@ -268,11 +270,13 @@ o {TARGET}
 + TextEdge 128 8 0@0:8 1@8:8x15/1/8
 + TextAbove 136 8 0@0:8 16@128:1 1@8:8x15/1/8 box
 m expected linux-x64
+m expected linux-arm64
 # Only the integers for addresses are shorter with 32 bits.
 ~ expected|Size 16 1 0@8:8|Size 8 1 0@4:4
 ~ expected|Offset 16 1 0@8:8|Offset 8 1 0@4:-4
 m expected linux-x86
 m expected linux-x32
+m expected wasm32-wasi
 = the version of the layout
 : rows.t4
 + module rows

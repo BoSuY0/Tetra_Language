@@ -744,7 +744,7 @@ uses io:
         if sym.type_parameter(item):
             return sym.OPEN_SLICE + item
         let slice = sym.collection(item)
-        if slice == 0 || sym.record(item) && !host.native_scalars() ||
+        if slice == 0 || sym.record(item) && !host.record_lists() ||
            sym.nested_slice(slice) && !members_ir.supported():
             return lex.error(lex.at() - 1, "unsupported slice element")
         return slice

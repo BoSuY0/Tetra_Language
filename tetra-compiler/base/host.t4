@@ -520,6 +520,10 @@ pub func numeric() -> Bool:
 pub func managed_memory() -> Bool:
     return numeric() && !object() && !native_object() && !legacy() && !tsir()
 
+// A list can have records as elements, and every operation of core on lists works.
+pub func record_lists() -> Bool:
+    return native_scalars() || managed_memory()
+
 pub func native_abi() -> Bool:
     return native_scalars() || kernel() && relocatable()
 

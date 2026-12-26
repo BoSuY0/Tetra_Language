@@ -176,7 +176,14 @@ func output(i: Int, slice: Bool) -> Int:
     return bin.byte0(0xad)
 
 func copy_words(words: Int) -> Int:
-    out.i32(words * 8)
+    return copy_bytes(words * 8)
+
+func copy_bytes(bytes: Int) -> Int:
+    out.i32(bytes)
+    return copy_memory()
+
+// The addresses of the target and of the source and the count are on the stack.
+func copy_memory() -> Int:
     bin.pair(0xfc, 10)
     return bin.pair(0, 0)
 
@@ -205,6 +212,23 @@ func trap_if() -> Int:
     bin.pair(4, 0x40)
     return bin.pair(0, 0xb)
 
+// Multiply a value of 32 or 64 bits on the stack by the width of an element.
+func times(width: Int, long: Bool) -> Int:
+    var shift: Int = 0
+    while 1 << shift < width:
+        shift += 1
+    if 1 << shift == width:
+        if long:
+            out.i64(shift)
+            return bin.byte0(0x86)
+        out.i32(shift)
+        return bin.byte0(0x74)
+    if long:
+        out.i64(width)
+        return bin.byte0(0x7e)
+    out.i32(width)
+    return bin.byte0(0x6c)
+
 func missing_pages() -> Int:
     get(frame + 1)
     out.i32(65535)
@@ -215,18 +239,18 @@ func missing_pages() -> Int:
 
 // A validated TSIR count cannot exceed 16 MiB after scaling. The dispatch
 // local is free between block entry and the next branch.
-func acquire(i: Int, shift: Int, header: Int, clear: Bool) -> Int:
+func acquire(i: Int, width: Int, header: Int, clear: Bool) -> Int:
     if plan.enabled():
-        return reserved(i, shift, header, false)
+        return reserved(i, width, header, false)
     bin.pair(0x23, 0)
     out.i32(out.heap_base() + 67108864)
     bin.byte0(0x4b)
     trap_if()
     bin.pair(0x23, 0)
-    if shift >= 0:
+    if width > 0:
         address(i)
-        out.i32(shift)
-        bin.pair(0x74, 0x6a)
+        times(width, false)
+        bin.byte0(0x6a)
     out.i32(header + 7)
     bin.byte0(0x6a)
     out.i32(-8)
@@ -251,8 +275,7 @@ func acquire(i: Int, shift: Int, header: Int, clear: Bool) -> Int:
         bin.byte0(0x6a)
         out.i32(0)
         address(i)
-        out.i32(shift)
-        bin.byte0(0x74)
+        times(width, false)
         bin.triple(0xfc, 11, 0)
     bin.triple(0x23, 0, 0xad)
     get(frame + 1)
@@ -264,7 +287,7 @@ func descriptor(i: Int, mode: Int) -> Int:
     if mode < 0:
         local(ir.view_slot(mode))
     else:
-        acquire(i, -1, 16, false)
+        acquire(i, 0, 16, false)
         bin.byte0(0xa7)
     return put(frame + 1)
 
@@ -322,16 +345,14 @@ uses io:
         return frame_copy(i, mode, ty)
     let view = op == ir.WINDOW || op == ir.TEXT_WINDOW
     let text = op == ir.TEXT_WINDOW || op == ir.STRING_COPY
-    var shift: Int = 0
+    var width: Int = 1
     var header: Int = 16
     if text:
         header = 8
+    else if op == ir.SLICE_COPY:
+        width = ty
     else:
-        var stride = stored.stride(sym.collection(ty))
-        if op == ir.SLICE_COPY:
-            stride = ty
-        while 1 << shift < stride:
-            shift += 1
+        width = stored.stride(sym.collection(ty))
     var size = i
     if view:
         size += 2
@@ -352,17 +373,17 @@ uses io:
         descriptor(i, mode)
     else:
         value(size)
-        out.i64(room_limit() >> shift)
+        out.i64(room_limit() / width)
         bin.byte0(0x56)
         trap_if()
         if op == ir.NEW && mode == ir.CELL_BOX && plan.box(scoped) != 0:
-            return reserved_box(size, shift)
+            return reserved_box(size, width)
         if plan.enabled() && text:
-            reserved(size, shift, header, plan.owned_text())
+            reserved(size, width, header, plan.owned_text())
         else if plan.enabled():
-            reserved(size, shift, header, true)
+            reserved(size, width, header, true)
         else:
-            acquire(size, shift, header, op == ir.NEW)
+            acquire(size, width, header, op == ir.NEW)
         bin.byte0(0xa7)
         put(frame + 1)
     get(frame + 1)
@@ -374,8 +395,7 @@ uses io:
             address(i)
             bin.triple(0x28, 2, 0)
             address(i + 1)
-            out.i32(shift)
-            bin.byte0(0x74)
+            times(width, false)
         else:
             get(frame + 1)
             out.i32(header)
@@ -392,8 +412,8 @@ uses io:
         else if op == ir.SLICE_COPY || ty != 3:
             bin.triple(0x28, 2, 0)
         address(size)
-        out.i32(shift)
-        bin.triple(0x74, 0xfc, 10)
+        times(width, false)
+        bin.pair(0xfc, 10)
         bin.pair(0, 0)
     get(frame + 1)
     out.i32(8)
@@ -412,7 +432,7 @@ func enclose(i: Int, words: Int, mode: Int) -> Int:
     else if mode == 2:
         out.i64(words)
         put(frame + 2 + scratch)
-        reserved(scratch, 3, 16, true)
+        reserved(scratch, 8, 16, true)
         bin.byte0(0xa7)
         out.i32(16)
         bin.pair(0x6a, 0x22)
@@ -424,7 +444,7 @@ func enclose(i: Int, words: Int, mode: Int) -> Int:
     else if mode != 0:
         out.i64(words)
         put(frame + 2 + scratch)
-        acquire(scratch, 3, 0, false)
+        acquire(scratch, 8, 0, false)
         bin.byte0(0xa7)
         put(frame + 1)
         get(frame + 1)
@@ -518,7 +538,7 @@ uses io:
         frame_view(dest, a, b)
     else if op == ir.ACQUIRE:
         dest -= 1
-        acquire(dest, a, 0, true)
+        acquire(dest, 1 << a, 0, true)
     else if op == ir.NEW || op == ir.WINDOW || copied:
         dest -= 1
         if op == ir.WINDOW || op == ir.TEXT_WINDOW:
@@ -528,6 +548,14 @@ uses io:
         slice_value(op, a, dest, b)
     else if op == ir.COLLECTION:
         return collection(a, h - b)
+    else if op == ir.STORE_ELEMENT:
+        return store_element(h - 3, b)
+    else if op == ir.LOAD_FIELD:
+        dest -= 2
+        load_field(dest, b)
+    else if op == ir.LOAD_ELEMENT || op == ir.TAKE_ELEMENT:
+        dest -= 2
+        read_element(dest, a, b, op == ir.TAKE_ELEMENT)
     else if op == ir.SYSTEM:
         dest -= b
         system(a, dest)

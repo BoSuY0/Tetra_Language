@@ -34,7 +34,7 @@ $ {page} @/testdata/selfhost/web_probe.html "script programs.js"
   copy_into
 . web {NAME} testdata/selfhost/{NAME}.t4
 %
-% NAME closures columns optional_chain ranges frame_views vectors inline_records
+% NAME closures columns optional_chain ranges frame_views vectors inline_records record_events
 . web {NAME} testdata/selfhost/{NAME}.t4
 %
 . web shared examples/cli/platforms/shared_cli.t4
@@ -43,8 +43,8 @@ $ {page} @/testdata/selfhost/web_probe.html "script programs.js"
 . web gateway examples/econet/shop_mesh/gateway
 . page recursive iteration ownership integers callback storage fixed_width desktop alias islands \
   dynamic_islands portable_values outcomes nested_try spans target heap_nested heap_iteration \
-  copy_into closures columns optional_chain ranges frame_views vectors inline_records shared \
-  contracts escaped gateway
+  copy_into closures columns optional_chain ranges frame_views vectors inline_records \
+  record_events shared contracts escaped gateway
 - needs WASI
 . writes recursive native recursion
 . writes desktop desktop storage passed
@@ -57,6 +57,8 @@ $ {page} @/testdata/selfhost/web_probe.html "script programs.js"
   optional_chain ranges frame_views vectors inline_records escaped gateway
 . quiet {NAME}
 %
+# The heap of this program grows, and the program itself looks whether that ends.
+^ (^|\n)record_events\nheap 0\ntetra_main = 0\nheap [0-9]+\ntext ""(\n|$)
 = shaders and their code
 ( shader NAME SOURCE
 $ {seed} build --emit=render-ir -o reference.json @/{SOURCE}

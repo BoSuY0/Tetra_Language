@@ -1,6 +1,6 @@
-# Records that own something stand in their list, one behind the other. Every program runs with
-# words of 64 and of 32 bits, and with a heap that notices a second release. The images for x32,
-# Windows and macOS are built, because the code for a list depends on the target.
+# Records that own something stand in their list, one behind the other. Every program runs on x64,
+# x86, ARM64 and WebAssembly, because the code for a list depends on the target, and with a heap
+# that notices a second release.
 ( common
 : usage.t4
 + module usage
@@ -72,6 +72,38 @@ $ program
 ? 0
 "
 )
+# ARM64 runs in an emulator and WebAssembly in Node. The others only get an image.
+( others ARM64 WASM
+% TARGET linux-x32 windows-x64 macos-x64 macos-arm64 wasm32-web
+$ tetra build --target {TARGET} -I @/. -o image main.t4
+%
+$ tetra build --target linux-arm64 -I @/. -o program main.t4
+$ /usr/bin/qemu-aarch64 ./program
+? {ARM64}
+"
+$ tetra run --target wasm32-wasi -I @/. main.t4
+? {WASM}
+"
+)
+# Without the files of Linux the place of a large block tells how far the heap has grown, on
+# either side.
+( usage_elsewhere
+: usage.t4
++ module usage
++
++ var start: usize
++
++ pub func pages() -> Int
++ uses alloc, io, mem:
++     unsafe:
++         let block = core.make_u8(1000000)
++         let at = block.ptr as usize
++         if start == 0usize:
++             start = at
++         if at < start:
++             return ((start - at) / 4096usize) as Int
++         return ((at - start) / 4096usize) as Int
+)
 ( ends
 . built --target linux-x64
 . built --target linux-x86
@@ -83,9 +115,8 @@ $ program
 + uses alloc, io, mem:
 +     return 0
 . built --checking-heap
-% TARGET linux-x32 windows-x64 macos-x64
-$ tetra build --target {TARGET} -I @/. -o image main.t4
-%
+. usage_elsewhere
+. others 0 0
 )
 ( layout BYTES BOXED
 : show.jq

@@ -1,0 +1,177 @@
+// Whole elements of a list on ARM64. An element is a block of bytes here: its mark and its owners
+// are among them, so they arrive where the element does.
+module codegen.arm64
+
+const SP: Int = 31
+const PAIR: Int = 16
+// A longer row of single moves is a loop.
+const ROW: Int = 64
+
+// Read a piece of 1, 2, 4 or 8 bytes into a register, or write it. The base is an address in a
+// register or the stack pointer. The offset in the instruction counts pieces.
+func piece(size: Int, writes: Bool, reg: Int, base: Int, offset: Int) -> Int:
+    var op = 0xf9000000u32
+    if size == 4:
+        op = 0xb9000000u32
+    else if size == 2:
+        op = 0x79000000u32
+    else if size == 1:
+        op = 0x39000000u32
+    if !writes:
+        op = op | 0x400000u32
+    return reached(op, size, reg, base, offset)
+
+func reached(op: u32, size: Int, reg: Int, base: Int, offset: Int) -> Int:
+    if offset % size == 0 && offset >= 0 && offset / size < 4096:
+        return emit(op | (offset / size << 10 | base << 5 | reg) as u32)
+    point(16, base, offset)
+    return emit(op | (16 << 5 | reg) as u32)
+
+// Put the sum of a base and an offset into a register.
+func point(reg: Int, base: Int, offset: Int) -> Int:
+    integer(16, offset)
+    return emit(0x8b306000u32 | (base << 5 | reg) as u32)
+
+// Move x13 and x14 between the processor and the address in a register, which goes on behind
+// them or stops in front of them.
+func pair(writes: Bool, base: Int, back: Bool) -> Int:
+    var op = 0xa8c1380du32
+    if back:
+        op = 0xa9ff380du32
+    if writes:
+        op = op ^ 0x400000u32
+    return emit(op | (base << 5) as u32)
+
+// The same for a piece in x13.
+func single_piece(size: Int, writes: Bool, base: Int, back: Bool) -> Int:
+    var op = 0x3840040du32 | (size << 12) as u32
+    if back:
+        op = 0x38400c0du32 | ((0 - size & 511) << 12) as u32
+    if writes:
+        op = op ^ 0x400000u32
+    if size == 8:
+        op = op | 0xc0000000u32
+    else if size == 4:
+        op = op | 0x80000000u32
+    else if size == 2:
+        op = op | 0x40000000u32
+    return emit(op | (base << 5) as u32)
+
+// Subtract from a register and go back if the condition holds.
+func again(reg: Int, amount: Int, start: Int, condition0: Int) -> Int:
+    emit(0xf1000000u32 | (amount << 10 | reg << 5 | reg) as u32)
+    return branch_to(start, condition0)
+
+func branch_to(start: Int, condition0: Int) -> Int:
+    return emit(0x54000000u32 | (((start - bin.pos()) / 4 & 0x7ffff) << 5 | condition0) as u32)
+
+// Copy this many bytes between two places, which have nothing in common.
+func copy_block(from: Int, first: Int, to: Int, second: Int, bytes: Int) -> Int:
+    if bytes > ROW:
+        point(10, from, first)
+        point(11, to, second)
+        integer(12, bytes / PAIR)
+        let start = bin.pos()
+        pair(false, 10, false)
+        pair(true, 11, false)
+        again(12, 1, start, UNEQUAL)
+        return copy_block(10, 0, 11, 0, bytes % PAIR)
+    var at = 0
+    var size = 8
+    while at < bytes:
+        while at + size > bytes:
+            size /= 2
+        piece(size, false, 13, from, first + at)
+        piece(size, true, 13, to, second + at)
+        at += size
+    return at
+
+// Exchange two elements at x5 and x6. Both are whole elements, so they are equal or apart.
+func exchange(width: Int) -> Int:
+    var rest = width
+    if width > ROW:
+        integer(12, width / 8)
+        let start = bin.pos()
+        exchange_piece(8, 0)
+        emit(0x910020a5u32) // add x5, x5, #8
+        emit(0x910020c6u32)
+        again(12, 1, start, UNEQUAL)
+        rest = width % 8
+    var at = 0
+    var size = 8
+    while at < rest:
+        while at + size > rest:
+            size /= 2
+        exchange_piece(size, at)
+        at += size
+    return at
+
+func exchange_piece(size: Int, at: Int) -> Int:
+    piece(size, false, 13, 5, at)
+    piece(size, false, 14, 6, at)
+    piece(size, true, 13, 6, at)
+    return piece(size, true, 14, 5, at)
+
+// Say that the place at the address in this register is free.
+func free_place(base: Int, mark: Int) -> Int:
+    return piece(mark, true, 31, base, 0)
+
+// Move x3 bytes from x7 to x8, which is the width of an element away. With `back` both stand
+// behind their blocks. Either way nothing is overwritten before it has been read.
+func slide(width: Int, back: Bool) -> Int:
+    var unit = PAIR
+    while width % unit != 0:
+        unit /= 2
+    let empty = ahead(0x54000000u32)
+    emit(0xf1004063u32) // subs x3, x3, #16
+    let few = ahead(0x54000003u32)
+    let start = bin.pos()
+    pair(false, 7, back)
+    pair(true, 8, back)
+    again(3, PAIR, start, NOT_BELOW)
+    here(few, 0x54000003u32)
+    if unit < PAIR:
+        emit(0xb1004063u32) // adds x3, x3, #16
+        let done = ahead(0x54000000u32)
+        let rest = bin.pos()
+        single_piece(unit, false, 7, back)
+        single_piece(unit, true, 8, back)
+        again(3, unit, rest, UNEQUAL)
+        here(done, 0x54000000u32)
+    return here(empty, 0x54000000u32)
+
+// The stack has the list, the place of an element and its new place. Every element between them
+// moves one place to where it was.
+func turn(width: Int) -> Int:
+    pop(11)
+    pop(1)
+    pop(10)
+    integer(2, 1)
+    emit(0xaa0a03e0u32)
+    extent(width)
+    emit(0xaa0003e5u32)
+    emit(0xaa0a03e0u32)
+    emit(0xaa0b03e1u32)
+    extent(width)
+    emit(0xaa0003e6u32)
+    let room = width + 15 & -16
+    integer(9, room)
+    emit(0xcb2963ffu32) // sub sp, sp, x9
+    copy_block(5, 0, SP, 0, width)
+    emit(0xeb0500c3u32) // subs x3, x6, x5
+    let ahead0 = ahead(0x54000003u32)
+    point(7, 5, width)
+    emit(0xaa0503e8u32)
+    slide(width, false)
+    let done = bin.pos()
+    emit(0x14000000u32)
+    here(ahead0, 0x54000003u32)
+    emit(0xaa0503e7u32)
+    point(8, 5, width)
+    emit(0xeb0600a3u32) // subs x3, x5, x6
+    slide(width, true)
+    bin.patch(done, 0x14000000 | (bin.pos() - done) / 4)
+    copy_block(SP, 0, 6, 0, width)
+    integer(9, room)
+    emit(0x8b2963ffu32) // add sp, sp, x9
+    return push(31)

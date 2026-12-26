@@ -1,0 +1,102 @@
+// The moves that bring the words of an element from its place in a list to the frame, or back.
+// They are the same for every machine, which only has to move one field and a row of them. In a
+// list and in a box a field has the bytes of its type, see check.stored. In the frame it is a
+// word of eight bytes.
+module codegen.field_moves
+
+import check.elements as elements
+import check.stored as stored
+import check.symbols as sym
+
+// If more words than FEW matter, a row with more fields than SINGLES is one move.
+const FEW: Int = 16
+const SINGLES: Int = 8
+
+var detail: Int
+var first: Int
+var stop: Int
+var long: Bool
+// The part of the record that comes now, and its fields that are left.
+var parts: Int
+var part: Int
+var field: Int
+var fields: Int
+
+// The move that came last.
+var many: Int
+var at_word: Int
+var at_place: Int
+
+pub func open(detail0: Int) -> Int
+uses io:
+    detail = detail0
+    first = elements.first(detail)
+    stop = first + elements.count(detail)
+    long = elements.needs_count(detail) > FEW
+    parts = stored.open(sym.item(elements.list(detail)))
+    part = -1
+    field = 0
+    fields = 0
+    return parts
+
+// Find the fields of the next part that lie between the first word and the last one.
+func enter() -> Int:
+    let start = stored.field(part) - first
+    let step0 = stored.step(part)
+    field = 0
+    fields = stored.count(part)
+    if start < 0:
+        field = (step0 - 1 - start) / step0
+    if start + (fields - 1) * step0 >= stop - first:
+        fields = (stop - first - start + step0 - 1) / step0
+    return start
+
+// The next move for the words that somebody needs.
+pub func next() -> Bool
+uses io:
+    while true:
+        while field >= fields:
+            part += 1
+            if part >= parts:
+                return false
+            enter()
+        at_word = stored.field(part) - first + field * step()
+        at_place = stored.place(part) + field * spread()
+        many = 1
+        if long && fields - field > SINGLES:
+            many = fields - field
+        field += many
+        if many > 1 || elements.needed(detail, at_word):
+            return true
+    return false
+
+// How many fields the move has. The first one is this word of the record, counted from the first
+// word of the operation, and has this place in the element.
+pub func count() -> Int:
+    return many
+
+pub func word() -> Int:
+    return at_word
+
+pub func place() -> Int:
+    return at_place
+
+// The bytes of a field, negative with a sign.
+pub func unit() -> Int:
+    return stored.kind(part)
+
+pub func bytes() -> Int:
+    if unit() < 0:
+        return 0 - unit()
+    return unit()
+
+// A row of whole words without a gap, which is one block.
+pub func whole() -> Bool:
+    return many > 1 && unit() == 8 && step() == 1 && spread() == 8
+
+// The distances between two fields of the move, in words and in bytes of the element.
+pub func step() -> Int:
+    return stored.step(part)
+
+pub func spread() -> Int:
+    return stored.spread(part)

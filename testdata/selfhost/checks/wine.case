@@ -47,6 +47,8 @@ _ ^tetra: fatal {REASON}\r?\n$
 . wine real
 . build arithmetic.exe @/testdata/selfhost/real_arithmetic.t4
 . wine arithmetic
+. build events.exe @/testdata/selfhost/record_events.t4
+. says events
 $ tetra materialize @/examples/cli/todex_portable/app.tdx --target windows-x64 -o bundle.exe
 . says bundle Portable Todex OK
 . build platform.exe @/examples/cli/platforms/windows_native.t4

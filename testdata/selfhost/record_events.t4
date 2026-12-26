@@ -1,0 +1,647 @@
+// Everything that can happen to a record in a list, for records of many shapes: of a single byte,
+// of 120, 128 and 136 bytes, with an owner in front of all fields or only inside of a sum. The
+// program needs nothing of its system, so it runs on every target with a heap.
+module record_events
+
+import lib.core.collections.deque as queue
+import lib.core.collections.hash as hashing
+import lib.core.collections.order as order
+import lib.core.collections.owned_btree as tree
+import lib.core.collections.owned_hash as hash
+import lib.core.collections.vector as vec
+
+typealias Story = fn(Int) -> Int uses alloc, mem
+
+struct Tiny:
+    x: u8
+
+struct Mixed:
+    flag: Bool
+    big: i64
+    half: i16
+    n: Int
+    part: f32
+    small: i8
+
+struct Named:
+    n: Int
+    name: String
+
+enum Sum:
+    case none
+    case number(i64)
+    case name(String)
+
+struct Held:
+    n: Int
+    sum: Sum
+
+struct Cells14:
+    list: [14]i64
+
+struct Cells15:
+    list: [15]i64
+
+struct Cells16:
+    list: [16]i64
+
+struct Below:
+    cells: Cells14
+    name: String
+
+struct Edge:
+    cells: Cells15
+    name: String
+
+struct Above:
+    cells: Cells16
+    name: String
+
+struct Inner:
+    rows: []Named
+    n: Int
+
+func text(n: Int) -> String
+uses alloc, mem:
+    let all = "abcdefghijklmnopqrstuvwxyz"
+    return all.window(n % 23, 3).copy()
+
+func named(name: borrow String, n: Int) -> Bool:
+    return name.len == 3 && name[0] as Int == 97 + n % 23 && name[2] as Int == 99 + n % 23
+
+func make_byte(n: Int) -> Tiny
+uses alloc, mem:
+    return Tiny(x: n as u8)
+
+func is_byte(v: borrow Tiny, n: Int) -> Bool:
+    return v.x == n as u8
+
+func make_mixed(n: Int) -> Mixed
+uses alloc, mem:
+    return Mixed(flag: n % 2 == 0,
+        big: n as i64 << 33i64,
+        half: (0 - n) as i16,
+        n: n,
+        part: n as f32,
+        small: (0 - n % 100) as i8)
+
+func is_mixed(v: borrow Mixed, n: Int) -> Bool:
+    return v.flag == (n % 2 == 0) && v.big == n as i64 << 33i64 && v.half as Int == 0 - n &&
+        v.n == n && v.part == n as f32 && v.small as Int == 0 - n % 100
+
+func make_named(n: Int) -> Named
+uses alloc, mem:
+    return Named(n: n, name: text(n))
+
+func is_named(v: borrow Named, n: Int) -> Bool:
+    return v.n == n && named(v.name, n)
+
+func make_held(n: Int) -> Held
+uses alloc, mem:
+    if n % 3 == 0:
+        return Held(n: n, sum: Sum.none)
+    if n % 3 == 1:
+        return Held(n: n, sum: Sum.number(n as i64))
+    return Held(n: n, sum: Sum.name(text(n)))
+
+func is_held(v: borrow Held, n: Int) -> Bool:
+    match v.sum:
+    case Sum.none:
+        return v.n == n && n % 3 == 0
+    case Sum.number(x):
+        return v.n == n && x == n as i64
+    case Sum.name(name):
+        return v.n == n && named(name, n)
+
+var blank14: Cells14
+var blank15: Cells15
+var blank16: Cells16
+
+func make_below(n: Int) -> Below
+uses alloc, mem:
+    var cells = blank14
+    for k in 0..<14:
+        cells.list[k] = (n * 100 + k) as i64
+    return Below(cells: cells, name: text(n))
+
+func is_below(v: borrow Below, n: Int) -> Bool:
+    for k in 0..<14:
+        if v.cells.list[k] != (n * 100 + k) as i64:
+            return false
+    return named(v.name, n)
+
+func make_edge(n: Int) -> Edge
+uses alloc, mem:
+    var cells = blank15
+    for k in 0..<15:
+        cells.list[k] = (n * 100 + k) as i64
+    return Edge(cells: cells, name: text(n))
+
+func is_edge(v: borrow Edge, n: Int) -> Bool:
+    return v.cells.list[0] == (n * 100) as i64 && v.cells.list[14] == (n * 100 + 14) as i64 &&
+        named(v.name, n)
+
+func make_above(n: Int) -> Above
+uses alloc, mem:
+    var cells = blank16
+    for k in 0..<16:
+        cells.list[k] = (n * 100 + k) as i64
+    return Above(cells: cells, name: text(n))
+
+func is_above(v: borrow Above, n: Int) -> Bool:
+    return v.cells.list[0] == (n * 100) as i64 && v.cells.list[15] == (n * 100 + 15) as i64 &&
+        named(v.name, n)
+
+func make_inner(n: Int) -> Inner
+uses alloc, mem:
+    var rows = core.collection_new<Named>(n % 3 + 1)
+    for k in 0..<rows.len:
+        rows[k] = make_named(n + k)
+    return Inner(rows: rows, n: n)
+
+func is_inner(v: borrow Inner, n: Int) -> Bool:
+    if v.n != n || v.rows.len != n % 3 + 1:
+        return false
+    for k in 0..<v.rows.len:
+        if !is_named(v.rows[k], n + k):
+            return false
+    return true
+
+// Take the place of memory that is free too early.
+func stir() -> Int
+uses alloc, mem:
+    var a = core.make_u8(100)
+    var b = core.make_u8(39)
+    for i in 0..<39:
+        a[i] = 238u8
+        b[i] = 238u8
+    return a[7] as Int - b[9] as Int
+
+// Exchanges, moves and transfers keep every record, also beside places that are free.
+func moved<T>(i: Int, good: fn(borrow T, Int) -> Bool, make: fn(Int) -> T uses alloc, mem) -> Int
+uses alloc, mem:
+    var v = core.collection_new<T>(6)
+    var w = core.collection_new<T>(8)
+    for k in 0..<4:
+        v[k] = make(i + k)
+    core.collection_swap(v, 0, 3)
+    core.collection_swap(v, 1, 1)
+    core.collection_rotate(v, 0, 2)
+    core.collection_rotate(v, 3, 1)
+    core.collection_rotate(v, 5, 0)
+    // The records are 1, 0, 2 and 3 behind a free place now.
+    let want: [4]Int = [1, 0, 2, 3]
+    for k in 0..<4:
+        if !good(v[k + 1], i + want[k]):
+            return 1
+    core.collection_transfer(w, 3, v, 1, 4)
+    stir()
+    for k in 0..<4:
+        if !good(w[k + 3], i + want[k]):
+            return 2
+    // A record leaves its place, which another one can take or not.
+    v[0] = make(i + 9)
+    w[3] = v[0]
+    w[4] = w[6]
+    w[6] = make(i + 12)
+    stir()
+    if !good(w[3], i + 9) || !good(w[4], i + 3) || !good(w[5], i + 2) || !good(w[6], i + 12):
+        return 3
+    core.collection_swap(w, 3, 6)
+    if !good(w[3], i + 12) || !good(w[6], i + 9):
+        return 4
+    return 0
+
+func grown<T>(i: Int, good: fn(borrow T, Int) -> Bool, make: fn(Int) -> T uses alloc, mem) -> Int
+uses alloc, mem:
+    var v = vec.with_capacity<T>(1)
+    var q = queue.new<T>()
+    for k in 0..<19:
+        vec.push<T>(v, make(i + k))
+        if k % 2 == 0:
+            queue.push_back<T>(q, make(i + k))
+        else:
+            queue.push_front<T>(q, make(i + k))
+        if let first = vec.get<T>(v, 0):
+            if !good(first, i):
+                return 11
+    vec.insert<T>(v, 7, make(i + 50))
+    vec.insert<T>(v, 0, make(i + 51))
+    if let r = vec.remove<T>(v, 8):
+        if !good(r, i + 50):
+            return 12
+    if let r = vec.remove<T>(v, 0):
+        if !good(r, i + 51):
+            return 13
+    if let r = vec.pop<T>(v):
+        if !good(r, i + 18):
+            return 14
+    for k in 0..<18:
+        if let r = vec.get<T>(v, k):
+            if !good(r, i + k):
+                return 15
+        else:
+            return 16
+    for k in 0..<9:
+        if let r = queue.pop_front<T>(q):
+            if !good(r, i + 17 - k * 2):
+                return 17
+    if let r = queue.pop_back<T>(q):
+        if !good(r, i + 18):
+            return 18
+    return 0
+
+func renew<T>(l: inout []T, value: consume T, other: borrow T, n: Int,
+    good: fn(borrow T, Int) -> Bool,
+    make: fn(Int) -> T uses alloc, mem) -> Int
+uses alloc, mem:
+    l[0] = value
+    core.collection_swap(l, 0, 1)
+    l[1] = make(n + 7)
+    l = core.collection_new<T>(3)
+    stir()
+    l[2] = make(n + 8)
+    if !good(other, n):
+        return 1
+    return 0
+
+func two<T>(i: Int, make: fn(Int) -> T uses alloc, mem) -> []T
+uses alloc, mem:
+    var l = core.collection_new<T>(2)
+    for k in 0..<2:
+        l[k] = make(i + k)
+    return l
+
+// The callee changes the list, and has an element of another one of the same type.
+func beside<T>(i: Int, good: fn(borrow T, Int) -> Bool, make: fn(Int) -> T uses alloc, mem) -> Int
+uses alloc, mem:
+    var l = two<T>(i, make)
+    var other = two<T>(i + 5, make)
+    if renew<T>(l, other[1], other[0], i + 5, good, make) != 0:
+        return 21
+    if !good(l[2], i + 13):
+        return 22
+    if let x = maybe<T>(other, 0):
+        stir()
+        if !good(x, i + 5):
+            return 23
+    return 0
+
+func replace(first: borrow Named, l: inout []Named, second: borrow Named, n: Int) -> Int
+uses alloc, mem:
+    l[0] = second
+    l[1] = make_named(n + 7)
+    l = two<Named>(n + 8, make_named)
+    stir()
+    if !is_named(first, n) || !is_named(second, n + 1):
+        return 1
+    l[1] = first
+    return 0
+
+// The same for an element of the list itself, and for a loop over one list that changes another.
+func shared(i: Int) -> Int
+uses alloc, mem:
+    var l = two<Named>(i, make_named)
+    var other = two<Named>(i + 5, make_named)
+    let kept = l[1]
+    l[1] = make_named(i + 1)
+    if replace(l[0], l, l[1], i) != 0:
+        return 24
+    if !is_named(kept, i + 1) || !is_named(l[0], i + 8) || !is_named(l[1], i):
+        return 25
+    var n = 0
+    for x in other:
+        l = two<Named>(i + 9, make_named)
+        l[n] = x
+        stir()
+        l[1 - n] = make_named(i)
+        if !is_named(l[n], i + 5 + n) || !is_named(x, i + 5 + n):
+            return 26
+        n += 1
+    return 0
+
+func maybe<T>(l: consume []T, k: Int) -> T?
+uses alloc, mem:
+    if k < l.len:
+        return l[k]
+    return none
+
+struct Pair<T>:
+    left: T?
+    all: []T
+
+// Optional records, and lists in records in lists.
+func nested<T>(i: Int, good: fn(borrow T, Int) -> Bool, make: fn(Int) -> T uses alloc, mem) -> Int
+uses alloc, mem:
+    var rows = vec.new<Pair<T>>()
+    for k in 0..<5:
+        var all = core.collection_new<T>(k + 1)
+        for m in 0..<k:
+            all[m] = make(i + m)
+        if k % 2 == 0:
+            vec.push<Pair<T>>(rows, Pair<T>(left: make(i + k), all: all))
+        else:
+            vec.push<Pair<T>>(rows, Pair<T>(left: none, all: all))
+    if let gone = vec.remove<Pair<T>>(rows, 1):
+        if gone.all.len != 2 || !good(gone.all[0], i):
+            return 31
+    if let row = vec.get<Pair<T>>(rows, 1):
+        if let left = row.left:
+            if !good(left, i + 2) || !good(row.all[1], i + 1):
+                return 32
+        else:
+            return 33
+    return 0
+
+struct Key:
+    name: String
+
+extension Key:
+    // Few homes for all keys, so the chains are long.
+    func hash_value(self: borrow Key) -> u64:
+        return (self.name[0] & 3u8) as u64
+
+    func key_equals(self: borrow Key, other: borrow Key) -> Bool:
+        return self.name[0] == other.name[0]
+
+    func less(self: borrow Key, other: borrow Key) -> Bool:
+        return self.name[0] < other.name[0]
+
+impl Key: hashing.HashKey
+impl Key: order.Ord
+
+func key(n: Int) -> Key
+uses alloc, mem:
+    return Key(name: text(n))
+
+func mapped<T>(i: Int, good: fn(borrow T, Int) -> Bool, make: fn(Int) -> T uses alloc, mem) -> Int
+uses alloc, mem:
+    var table = hash.new<Key, T>()
+    var ordered = tree.new<Key, T>()
+    for k in 0..<20:
+        let n = k * 7 % 23
+        hash.insert<Key, T>(table, hash.entry<Key, T>(key(n), make(i + n)))
+        tree.insert<Key, T>(ordered, tree.entry<Key, T>(key(n), make(i + n)))
+    hash.insert<Key, T>(table, hash.entry<Key, T>(key(0), make(i + 30)))
+    for k in 1..<10:
+        let n = k * 7 % 23
+        if let gone = hash.remove<Key, T>(table, key(n)):
+            if !good(gone.value, i + n):
+                return 41
+        else:
+            return 42
+        if !tree.remove<Key, T>(ordered, key(n)):
+            return 43
+    if let first = hash.get<Key, T>(table, key(0)):
+        if !good(first.value, i + 30):
+            return 44
+    for k in 10..<20:
+        let n = k * 7 % 23
+        if let row = hash.get<Key, T>(table, key(n)):
+            if !good(row.value, i + n):
+                return 45
+        else:
+            return 46
+        if let leaf = tree.get<Key, T>(ordered, key(n)):
+            if !good(leaf.value, i + n):
+                return 47
+        else:
+            return 48
+    return 0
+
+func every<T>(i: Int, good: fn(borrow T, Int) -> Bool, make: fn(Int) -> T uses alloc, mem) -> Int
+uses alloc, mem:
+    let a = moved<T>(i, good, make)
+    if a != 0:
+        return a
+    let b = grown<T>(i, good, make)
+    if b != 0:
+        return b
+    let c = beside<T>(i, good, make)
+    if c != 0:
+        return c
+    let d = nested<T>(i, good, make)
+    if d != 0:
+        return d
+    return mapped<T>(i, good, make)
+
+func byte_events(i: Int) -> Int
+uses alloc, mem:
+    return every<Tiny>(i, is_byte, make_byte)
+
+func mixed_events(i: Int) -> Int
+uses alloc, mem:
+    return every<Mixed>(i, is_mixed, make_mixed)
+
+func named_events(i: Int) -> Int
+uses alloc, mem:
+    return every<Named>(i, is_named, make_named)
+
+func held_events(i: Int) -> Int
+uses alloc, mem:
+    return every<Held>(i, is_held, make_held)
+
+func below_events(i: Int) -> Int
+uses alloc, mem:
+    return every<Below>(i, is_below, make_below)
+
+func edge_events(i: Int) -> Int
+uses alloc, mem:
+    return every<Edge>(i, is_edge, make_edge)
+
+func above_events(i: Int) -> Int
+uses alloc, mem:
+    return every<Above>(i, is_above, make_above)
+
+func inner_events(i: Int) -> Int
+uses alloc, mem:
+    return every<Inner>(i, is_inner, make_inner)
+
+func before(a: borrow Named, b: borrow Named) -> Bool:
+    return a.name[0] < b.name[0]
+
+func names(i: Int) -> []Named
+uses alloc, mem:
+    var l = core.collection_new<Named>(9)
+    for k in 0..<9:
+        l[k] = make_named(i + k * 5)
+    return l
+
+// The new record takes parts of the old one and of its neighbor.
+func parts(i: Int) -> Int
+uses alloc, mem:
+    var l = names(i)
+    l[0] = Named(n: l[0].n + 1, name: l[1].name)
+    l[1] = Named(n: l[1].n, name: l[1].name)
+    l[2] = l[2]
+    stir()
+    if l[0].n != i + 1 || !named(l[0].name, i + 5) || !is_named(l[1], i + 5) ||
+       !is_named(l[2], i + 10):
+        return 51
+    order.sort_by<Named>(l, before)
+    for k in 1..<9:
+        if before(l[k], l[k - 1]) || l[k].name.len != 3:
+            return 52
+    return 0
+
+struct Spot:
+    a: i16
+    b: Int
+
+struct Spots:
+    list: [5]Spot
+
+struct Table:
+    first: Bool
+    spots: Spots
+
+var no_spots: Spots
+
+func table(n: Int) -> Table:
+    var spots = no_spots
+    for k in 0..<5:
+        spots.list[k] = Spot(a: (0 - n - k) as i16, b: n * 10 + k)
+    return Table(first: n % 2 == 0, spots: spots)
+
+func is_spot(s: borrow Spot, n: Int, k: Int) -> Bool:
+    return s.a as Int == 0 - n - k && s.b == n * 10 + k
+
+// The fields of an inner array stand in rows, and a part of such a row is read.
+func inside(i: Int) -> Int
+uses alloc, mem:
+    var l = core.collection_new<Table>(4)
+    for k in 0..<4:
+        l[k] = table(i + k)
+    for k in 0..<4:
+        let third = l[k].spots.list[2]
+        let last = l[k].spots.list[4]
+        if !is_spot(third, i + k, 2) || !is_spot(last, i + k, 4) ||
+           !is_spot(l[k].spots.list[0], i + k, 0) || l[k].first != ((i + k) % 2 == 0):
+            return 71
+    return 0
+
+func sum(l: borrow []Mixed) -> Int:
+    var n = 0
+    for m in l:
+        n += m.n
+    return n
+
+// A window shows elements of any width.
+func windows(i: Int) -> Int
+uses alloc, mem:
+    var l = core.collection_new<Mixed>(7)
+    for k in 0..<7:
+        l[k] = make_mixed(i + k)
+    let part = l.window(2, 3)
+    if part.len != 3 || !is_mixed(part[0], i + 2) || !is_mixed(part[2], i + 4) ||
+       sum(part.window(1, 2)) != i * 2 + 7:
+        return 72
+    let texts = names(i)
+    if !is_named(texts.window(3, 4)[1], i + 20):
+        return 73
+    return 0
+
+struct Bell:
+    name: String
+    n: Int
+
+var bells: []Bell
+var ringing: Int
+var wrong: Int
+// Nothing ever gets a value from here.
+var nobody: Named
+
+extension Bell:
+    func drop(self: inout Bell) -> void:
+        if !named(self.name, self.n):
+            wrong += 1
+        if ringing > 0:
+            ringing -= 1
+            bells[(self.n + ringing) % 3] = Bell(name: self.name, n: self.n)
+            for b in bells:
+                if !named(b.name, b.n):
+                    wrong += 1
+
+impl Bell: Drop
+
+// The destructor changes the list whose element it ends.
+func rung(i: Int) -> Int
+uses alloc, mem:
+    bells = core.collection_new<Bell>(3)
+    for k in 0..<3:
+        bells[k] = Bell(name: text(i + k), n: i + k)
+    ringing = 1 + i % 4
+    bells[i % 3] = Bell(name: text(i + 5), n: i + 5)
+    ringing = 0
+    if wrong != 0:
+        return 61
+    var l = core.collection_new<Named>(2)
+    l[1] = nobody
+    if l[1].name.len != 0 || l[1].n != 0:
+        return 62
+    return 0
+
+var start: usize
+
+// How far the place of a large block has moved, in pages. A heap that grows fills the memory
+// beside it, on either side.
+func pages() -> Int
+uses alloc, mem:
+    unsafe:
+        let block = core.make_u8(1000000)
+        let at = block.ptr as usize
+        if start == 0usize:
+            start = at
+        if at < start:
+            return ((start - at) / 4096usize) as Int
+        return ((at - start) / 4096usize) as Int
+
+// The stories end all their values, so the heap has the same size after many repetitions.
+func repeated(name: borrow String, story: Story) -> Int
+uses alloc, io, mem:
+    var first = 0
+    for i in 0..<240:
+        if i == 120:
+            first = pages()
+        let result = story(i)
+        if result != 0:
+            print(name)
+            print(" is wrong\n")
+            return result
+    if pages() - first > 16:
+        print(name)
+        print(" grows\n")
+        return 99
+    return 0
+
+// A function with an owned global is no value, so it has a loop of its own.
+func rings() -> Int
+uses alloc, io, mem:
+    var first = 0
+    for i in 0..<240:
+        if i == 120:
+            first = pages()
+        let result = rung(i)
+        if result != 0:
+            return result
+    if pages() - first > 16:
+        return 63
+    return 0
+
+func main() -> Int
+uses alloc, io, mem:
+    var result = repeated("a byte", byte_events)
+    result += repeated("fields of all sizes", mixed_events)
+    result += repeated("a text", named_events)
+    result += repeated("a sum", held_events)
+    result += repeated("120 bytes", below_events)
+    result += repeated("128 bytes", edge_events)
+    result += repeated("136 bytes", above_events)
+    result += repeated("a list", inner_events)
+    result += repeated("a part of an element", parts)
+    result += repeated("an element beside its list", shared)
+    result += repeated("a part of an array", inside)
+    result += repeated("a window", windows)
+    if result == 0:
+        return rings()
+    return result

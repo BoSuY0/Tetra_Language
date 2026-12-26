@@ -51,14 +51,21 @@ $ /usr/bin/qemu-aarch64 ./program
 " texts 699964\nlists 699853\nrecords 299859\nchoices 400044\nclosures 999979\nborrowed 99964\naddresses 733189\n
 = a large list grows in its place
 . build testdata/selfhost/heap_growth_plain.t4
-= combinations of owned values and stories
+= everything that happens to a record in a list
+. build testdata/selfhost/record_events.t4
+"
+( shapes KIND REFUSED
 : run.sh
 + exec /usr/bin/qemu-aarch64 "$1"
-( shapes KIND REFUSED
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-arm64 1 {KIND} 0 {REFUSED}
 > 0 growing
 > 0 broken
 )
-. shapes text 21
-. shapes option.function 110
+= stories of texts
+. shapes text 17
+= stories of functions that are optional
+. shapes option.function 102
+= stories of lists of records
+. shapes slice.record.text 90
+= stories of every type of the language
 . shapes types 83

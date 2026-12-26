@@ -1,0 +1,182 @@
+// The ARM64 code of the operations on elements of lists of records. All of it uses only the
+// registers from x0 to x17. A store or a take of an element with a box can also call the heap.
+module codegen.arm64
+
+import check.elements as elements
+import codegen.field_moves as moved
+
+// A field of a list has the bytes of its type and one of the frame has eight. Read it with this
+// unit into a whole register.
+func fetch(unit: Int, reg: Int, base: Int, offset: Int) -> Int:
+    if unit > 0:
+        return piece(unit, false, reg, base, offset)
+    if unit == -1:
+        return reached(0x39800000u32, 1, reg, base, offset)
+    if unit == -2:
+        return reached(0x79800000u32, 2, reg, base, offset)
+    return reached(0xb9800000u32, 4, reg, base, offset)
+
+// Copy the words that somebody needs between an element and a row of words.
+func gather(detail: Int, element: Int, words: Int) -> Int
+uses io:
+    moved.open(detail)
+    while moved.next():
+        if moved.count() == 1:
+            fetch(moved.unit(), 9, element, moved.place())
+            piece(8, true, 9, words, moved.word() * 8)
+        else if moved.whole():
+            copy_block(element, moved.place(), words, moved.word() * 8, moved.count() * 8)
+        else:
+            open_row(element, moved.place(), moved.spread(), words, moved.word(), moved.step())
+            let start = bin.pos()
+            fetch(moved.unit(), 9, 10, 0)
+            piece(8, true, 9, 11, 0)
+            close_row(start)
+    return bin.pos()
+
+func spread_out(detail: Int, words: Int, element: Int) -> Int
+uses io:
+    moved.open(detail)
+    while moved.next():
+        if moved.count() == 1:
+            piece(8, false, 9, words, moved.word() * 8)
+            piece(moved.bytes(), true, 9, element, moved.place())
+        else if moved.whole():
+            copy_block(words, moved.word() * 8, element, moved.place(), moved.count() * 8)
+        else:
+            open_row(element, moved.place(), moved.spread(), words, moved.word(), moved.step())
+            let start = bin.pos()
+            piece(8, false, 9, 11, 0)
+            piece(moved.bytes(), true, 9, 10, 0)
+            close_row(start)
+    return bin.pos()
+
+// A row is a loop with x10 in the element, x11 in the words and the distances in x13 and x14.
+func open_row(element: Int, place: Int, spread: Int, words: Int, word: Int, step: Int) -> Int:
+    point(10, element, place)
+    point(11, words, word * 8)
+    integer(12, moved.count())
+    integer(13, spread)
+    return integer(14, step * 8)
+
+func close_row(start: Int) -> Int:
+    emit(0x8b0d014au32) // add x10, x10, x13
+    emit(0x8b0e016bu32) // add x11, x11, x14
+    return again(12, 1, start, UNEQUAL)
+
+// The list and the index are on the stack. x0 gets the address of the element, or of the cell of
+// its box.
+func find(detail: Int) -> Int
+uses io:
+    pop(1)
+    pop(0)
+    if elements.check(detail) >= 0:
+        emit(0xf85f8002u32) // ldur x2, [x0, #-8]
+        emit(0xeb02003fu32)
+        guard(BELOW)
+    emit(0xf9400000u32)
+    integer(3, stored.stride(elements.list(detail)))
+    return emit(0x9b030020u32) // madd x0, x1, x3, x0
+
+// Put the address of the fields into x5. Return the place of a branch for an element that is not
+// set, if that is no fault, with zero in x9.
+func reach(detail: Int) -> Int
+uses io:
+    let list = elements.list(detail)
+    let inline = stored.inside(list)
+    var mark = 8
+    if inline:
+        mark = stored.mark(sym.item(list))
+    piece(mark, false, 9, 0, 0)
+    var empty = 0
+    if elements.loose(detail):
+        empty = ahead(0xb4000009u32) // cbz x9
+    else:
+        occupied(true)
+    if inline:
+        emit(0xaa0003e5u32) // mov x5, x0
+    else:
+        emit(0xaa0903e5u32)
+    return empty
+
+// The value is the address of the block, or the zero of an element that is not set.
+func finish(empty: Int, block: Int) -> Int:
+    slot(block)
+    emit(0xaa0203e9u32) // mov x9, x2
+    if empty != 0:
+        here(empty, 0xb4000009u32)
+    return push(9)
+
+func load_field(detail: Int) -> Int
+uses io:
+    let item = sym.item(elements.list(detail))
+    find(detail)
+    reach(detail)
+    fetch(stored.unit_at(item, elements.first(detail)), 0, 5,
+        stored.offset(item, elements.first(detail)))
+    return push(0)
+
+func load_element(block: Int, detail: Int) -> Int
+uses io:
+    find(detail)
+    let empty = reach(detail)
+    slot(block)
+    gather(detail, 5, 2)
+    return finish(empty, block)
+
+// The list, the index and the address of the record are on the stack.
+func store_element(detail: Int) -> Int
+uses io:
+    let list = elements.list(detail)
+    pop(4)
+    find(detail)
+    if stored.inside(list):
+        if stored.mark(sym.item(list)) == 1:
+            piece(1, true, integer(9, 1), 0, 0)
+        return spread_out(detail, 4, 0)
+    emit(0xf9400005u32) // ldr x5, [x0]
+    let present = ahead(0xb5000005u32) // cbnz x5
+    push(4)
+    push(0)
+    new_box(stored.words(sym.item(list)))
+    pop(0)
+    pop(4)
+    emit(0xf9000005u32)
+    here(present, 0xb5000005u32)
+    return spread_out(detail, 4, 5)
+
+// The address of a new box goes into x5.
+func new_box(words: Int) -> Int
+uses io:
+    push(integer(0, words))
+    allocate(ir.NEW, 5, ir.CELL_BOX)
+    pop(5)
+    return emit(0xf94000a5u32) // ldr x5, [x5]
+
+// The words of the element go to the frame, and its place is not set any more. The heap gets the
+// box back: it expects the descriptor of the box in the cell, and empties the cell.
+func take_element(block: Int, detail: Int) -> Int
+uses io:
+    let list = elements.list(detail)
+    find(detail)
+    let empty = reach(detail)
+    slot(block)
+    gather(detail, 5, 2)
+    if stored.inside(list):
+        free_place(0, stored.mark(sym.item(list)))
+    else:
+        emit(0xd10020a5u32) // sub x5, x5, #8
+        emit(0xf9000005u32)
+        push(0)
+        invoke_owner(plan.retire(), 1)
+    return finish(empty, block)
+
+func element(tag: Int, block: Int, detail: Int) -> Int
+uses io:
+    if tag == ir.LOAD_FIELD:
+        return load_field(detail)
+    if tag == ir.LOAD_ELEMENT:
+        return load_element(block, detail)
+    if tag == ir.STORE_ELEMENT:
+        return store_element(detail)
+    return take_element(block, detail)

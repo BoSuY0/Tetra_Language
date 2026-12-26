@@ -35,12 +35,12 @@ func room_limit() -> Int:
     return 67108864
 
 // Leave the address of a new block of zeros on the stack and in the dispatch local.
-func reserved(size: Int, shift: Int, header: Int, owned: Bool) -> Int:
-    return reserved_by(plan.allocate(owned, scoped), size, shift, header)
+func reserved(size: Int, width: Int, header: Int, owned: Bool) -> Int:
+    return reserved_by(plan.allocate(owned, scoped), size, width, header)
 
 // The box of a record. It leads to itself until the fields arrive.
-func reserved_box(size: Int, shift: Int) -> Int:
-    reserved_by(plan.box(scoped), size, shift, 0)
+func reserved_box(size: Int, width: Int) -> Int:
+    reserved_by(plan.box(scoped), size, width, 0)
     bin.byte0(0x1a)
     get(frame + 1)
     get(frame + 1)
@@ -49,12 +49,12 @@ func reserved_box(size: Int, shift: Int) -> Int:
     get(frame + 1)
     return bin.byte0(0xad)
 
-func reserved_by(allocator: Int, size: Int, shift: Int, header: Int) -> Int:
+func reserved_by(allocator: Int, size: Int, width: Int, header: Int) -> Int:
     out.i64(header)
-    if shift >= 0:
+    if width > 0:
         value(size)
-        out.i64(shift)
-        bin.pair(0x86, 0x7c)
+        times(width, true)
+        bin.byte0(0x7c)
     call_heap(allocator)
     bin.pair(0xa7, 0x22)
     out.u(frame + 1)
@@ -154,13 +154,13 @@ func extent(desc: Int, start: Int, count: Int, width: Int) -> Int:
         bin.pair(0x6c, 0x6a)
     return bin.byte0(0xad)
 
-// Trap unless the slot at the address in I is occupied, or vacant.
-func occupied(i: Int, offset: Int, full: Bool) -> Int:
+// Trap unless the slot at the address in I is occupied, or vacant. Its mark has 1 or 8 bytes.
+func occupied(i: Int, offset: Int, full: Bool, mark: Int) -> Int:
     address(i)
     if offset >= 0:
         address(offset)
         bin.byte0(0x6a)
-    bin.triple(0x29, 3, 0)
+    piece(mark, false, 0)
     bin.byte0(0x50)
     if !full:
         bin.byte0(0x45)
@@ -185,29 +185,6 @@ func piece(width: Int, store0: Bool, at: Int) -> Int:
     bin.pair(op, align)
     return out.u(at)
 
-// Exchange two elements of one slice. A swap of owners needs two occupied slots, and a
-// move needs a vacant destination.
-func exchange(i: Int, width: Int, checked: Bool, move: Bool) -> Int:
-    extent(i, i + 2, -1, width)
-    deliver(scratch)
-    extent(i, i + 1, -1, width)
-    deliver(i + 1)
-    if checked:
-        occupied(scratch, -1, true)
-        occupied(i + 1, -1, !move)
-    var at = 0
-    while at < width:
-        address(scratch)
-        address(i + 1)
-        piece(width, false, at)
-        address(i + 1)
-        address(scratch)
-        piece(width, false, at)
-        piece(width, true, at)
-        piece(width, true, at)
-        at += 8
-    return at
-
 func clear_range(i: Int, count: Int, width: Int) -> Int:
     address(i)
     out.i32(0)
@@ -218,7 +195,7 @@ func clear_range(i: Int, count: Int, width: Int) -> Int:
 
 // Move elements between two slices and empty their old slots. The operands are the
 // destination with its start, the source with its start, and the count.
-func relocate(i: Int, width: Int, owned: Bool) -> Int:
+func relocate(i: Int, width: Int, mark: Int, owned: Bool) -> Int:
     extent(i + 2, i + 3, i + 4, width)
     deliver(i + 3)
     extent(i, i + 1, i + 4, width)
@@ -247,8 +224,8 @@ func relocate(i: Int, width: Int, owned: Bool) -> Int:
         out.i64(width)
         bin.byte0(0x7d)
         deliver(scratch)
-        occupied(i + 3, scratch, true)
-        occupied(i + 1, scratch, false)
+        occupied(i + 3, scratch, true, mark)
+        occupied(i + 1, scratch, false, mark)
         bin.byte0(0xc)
         out.u(0)
         bin.pair(0xb, 0xb)
@@ -267,6 +244,7 @@ uses io:
     let detail = ir.slot_operation(encoded)
     let op = detail / 16
     let width = ir.slot_width(encoded)
+    let mark = ir.slot_mark(encoded)
     if detail == ir.SHARE || detail == ir.PIN:
         // The value stays. Without closures on the heap nothing counts owners.
         if plan.share_closure() == 0:
@@ -295,12 +273,12 @@ uses io:
         extent(i, i + 1, -1, width)
         if op == 5:
             bin.byte0(0xa7)
-            bin.triple(0x29, 3, 0)
+            piece(mark, false, 0)
             out.i64(0)
             bin.pair(0x52, 0xad)
         deliver(i)
         if detail == ir.LIVE_CELL:
-            occupied(i, -1, true)
+            occupied(i, -1, true, mark)
         return i
     if detail == ir.EXTEND_LIST:
         return extend_list(i)
@@ -325,9 +303,11 @@ uses io:
         bin.byte0(0x7e)
         invoke_owner(plan.release())
     else if op == 1 || op == 6 || detail == ir.OWNED_SWAP:
-        exchange(i, width, op != 1, op == 6)
+        single(i, width, mark, op != 1, op == 6)
+    else if op == ir.TURN / 16 || op == ir.OWNED_TURN / 16:
+        turn(i, width)
     else if op == 2 || detail == ir.OWNED_TRANSFER:
-        relocate(i, width, op != 2)
+        relocate(i, width, mark, op != 2)
     else if op == 3 || op == 7:
         extent(i, -1, i + 1, width)
         deliver(i)
@@ -351,10 +331,10 @@ func append_text(i: Int, mask: Int) -> Int:
     bin.byte0(0x56)
     trap_if()
     if plan.enabled():
-        reserved(scratch, 0, 8, plan.owned_text())
+        reserved(scratch, 1, 8, plan.owned_text())
         bin.byte0(0x1a)
     else:
-        acquire(scratch, 0, 8, false)
+        acquire(scratch, 1, 8, false)
         bin.byte0(0xa7)
         put(frame + 1)
     get(frame + 1)
