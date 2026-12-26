@@ -1,0 +1,273 @@
+// Where the frame of a function is open. A way through the function that needs no frame gets
+// none: the frame opens where the first block needs it, and it closes where no block behind can
+// need it any more. So each way opens at most one frame. A block whose code calls, moves the
+// pointer of the machine stack or used a word of the frame needs it, and so does every block
+// between two of them.
+module codegen.x64
+
+// A block has an open frame, or its code starts with opening it.
+const OPEN: Int = 1
+const STARTS: Int = 2
+// For the search: a block that needs the frame can be in front of this one, or behind it.
+const BEHIND: Int = 4
+const AHEAD_OF: Int = 8
+const OPEN_WAYS: Int = 8
+var frames: ptr
+// The bytes of the frame, and whether anything is pushed below them.
+var extent: Int
+var piles: Bool
+// What the reports know about the code in front of this one: no frame, only the word of rbp on
+// the machine stack, or a frame.
+const NO_FRAME: Int = 0
+const PUSHED: Int = 1
+const FRAMED: Int = 2
+var told: Int
+// What a way between two blocks does besides its moves.
+const STAYS: Int = 0
+const OPENS: Int = 1
+const CLOSES: Int = 2
+var way: Int
+
+func state(b: Int) -> Int:
+    return column.get(frames, b)
+
+func add_state(b: Int, bits: Int) -> Int:
+    return column.set(frames, b, state(b) | bits)
+
+func is_open(b: Int) -> Bool:
+    return state(b) & OPEN != 0
+
+// The next block on one of both ways, or -1.
+func goal(b: Int, name: Int) -> Int:
+    return machine.part(b, name) - 1
+
+// Mark the blocks with code that needs the frame, and measure how much of it they need. Return
+// what all of them do with it.
+func find_users(entry: Int, stop: Int) -> Int
+uses io:
+    let blocks = machine.blocks_count()
+    let down = machine.make_room(select.free_bytes())
+    var used = 0
+    for b in 0..<blocks:
+        let from = machine.part(b, machine.FROM)
+        let own = select.uses_frame(from, machine.part(b, machine.TO), down)
+        used = used | own
+        var first = 0
+        if own & (select.MOVES | select.WORDS_USED) != 0:
+            first = OPEN
+        column.set(frames, b, first)
+    extent = select.deepest()
+    if used & select.ALL_WORDS != 0:
+        extent = machine.frame_bytes()
+    let home = machine.note_waits(frames, OPEN)
+    if home > extent:
+        extent = home
+    // The headers of lists start with zeros. Tools that read the frame need all of it.
+    if down != 0:
+        sym.move_headers(ir.aux(entry), down)
+        if used & select.ALL_WORDS != 0:
+            ir.move_objects(entry, stop, down)
+    var header = sym.first_header(ir.aux(entry))
+    let whole = host.debug() || host.memory_holders() || host.checking_registers()
+    if header != 0 || whole:
+        for b in 0..<blocks:
+            column.set(frames, b, OPEN)
+    while header != 0:
+        if -sym.header_offset(header) > extent:
+            extent = -sym.header_offset(header)
+        header = sym.next_header(header)
+    if whole:
+        extent = machine.frame_bytes()
+    if host.checking_registers():
+        extent += watch_room()
+    return used
+
+// From each block with this mark to all behind it.
+func spread_down(mark: Int) -> Int:
+    let blocks = machine.blocks_count()
+    var again = true
+    while again:
+        again = false
+        for b in 0..<blocks:
+            if state(b) & mark == 0:
+                continue
+            for name in machine.NEXT..<(machine.OTHER + 1):
+                let to = goal(b, name)
+                if to >= 0 && state(to) & mark == 0:
+                    add_state(to, mark)
+                    again = again || to < b
+    return mark
+
+// And to all in front of it.
+func spread_up(mark: Int) -> Int:
+    var again = true
+    while again:
+        again = false
+        var b = machine.blocks_count()
+        while b > 0:
+            b -= 1
+            if state(b) & mark != 0:
+                continue
+            for name in machine.NEXT..<(machine.OTHER + 1):
+                let to = goal(b, name)
+                if to >= 0 && state(to) & mark != 0:
+                    add_state(b, mark)
+                    // A block behind this one that leads back here was visited before.
+                    again = true
+    return mark
+
+// A block opens the frame early or closes it late if every way does that anyway.
+func widen() -> Int:
+    let blocks = machine.blocks_count()
+    var b = blocks
+    while b > 0:
+        b -= 1
+        let next = goal(b, machine.NEXT)
+        let other = goal(b, machine.OTHER)
+        if !is_open(b) && next >= 0 && is_open(next) && (other < 0 || is_open(other)):
+            add_state(b, OPEN)
+    // How many open blocks lead to each one.
+    for from in 0..<blocks:
+        if is_open(from):
+            count_way(from)
+    for to in 1..<blocks:
+        let ways = machine.part(to, machine.WAYS)
+        if !is_open(to) && ways != 0 && state(to) >> OPEN_WAYS == ways:
+            add_state(to, OPEN)
+            count_way(to)
+    return blocks
+
+func count_way(from: Int) -> Int:
+    for name in machine.NEXT..<(machine.OTHER + 1):
+        let to = goal(from, name)
+        if to >= 0:
+            column.set(frames, to, state(to) + (1 << OPEN_WAYS))
+    return from
+
+func plan_frames(entry: Int, stop: Int) -> Int
+uses io:
+    let blocks = machine.blocks_count()
+    frames = with_room(frames, blocks)
+    let used = find_users(entry, stop)
+    piles = used & select.LASTING != 0
+    var some = false
+    var every = true
+    for b in 0..<blocks:
+        if is_open(b):
+            some = true
+        else:
+            every = false
+    if some && !every:
+        spread_frame(used & (select.GIVES_PLACE | select.ALL_WORDS) != 0)
+    // The reports expect that a function opens its frame at once.
+    told = FRAMED
+    if some && !is_open(0):
+        find_starts()
+    return blocks
+
+// Open every block between two that need the frame. An address of a word in the frame can be in
+// use everywhere behind the first one.
+func spread_frame(addressed: Bool) -> Int:
+    let blocks = machine.blocks_count()
+    for b in 0..<blocks:
+        if is_open(b):
+            add_state(b, BEHIND | AHEAD_OF)
+    spread_down(BEHIND)
+    if !addressed:
+        spread_up(AHEAD_OF)
+    for b in 0..<blocks:
+        if state(b) & BEHIND != 0 && (addressed || state(b) & AHEAD_OF != 0):
+            add_state(b, OPEN)
+    return widen()
+
+// A block can open the frame itself if it is closed on all ways there, and no moves on one of
+// them need it before. The only way to a block leaves its moves to that one.
+func find_starts() -> Int
+uses io:
+    let blocks = machine.blocks_count()
+    for b in 1..<blocks:
+        if is_open(b) && !machine.empty(b):
+            add_state(b, STARTS)
+    for b in 0..<blocks:
+        for name in machine.NEXT..<(machine.OTHER + 1):
+            let to = goal(b, name)
+            if to < 0 || state(to) & STARTS == 0:
+                continue
+            if is_open(b) || rank(to) <= rank(b):
+                column.set(frames, to, state(to) & ~STARTS)
+            else if machine.cross(b, to) > 0:
+                if machine.part(to, machine.WAYS) == 1:
+                    machine.assign(to, machine.ARRIVES, b + 1)
+                else if machine.moves_homes():
+                    column.set(frames, to, state(to) & ~STARTS)
+    return blocks
+
+func starts_open(b: Int) -> Bool:
+    return state(b) & STARTS != 0
+
+// The code from here on has this frame.
+func tell(what: Int) -> Int
+uses io:
+    if told != what:
+        fault.mark(bin.pos(), what)
+        told = what
+    return what
+
+// What the code of a block has.
+func tell_block(b: Int) -> Int
+uses io:
+    if is_open(b):
+        return tell(FRAMED)
+    return tell(NO_FRAME)
+
+func enter_frame() -> Int
+uses io:
+    bin.byte0(0x55)
+    tell(PUSHED)
+    bin.triple(0x48, 0x89, 0xe5)
+    tell(FRAMED)
+    return abi.reserve(extent)
+
+func leave_frame() -> Int
+uses io:
+    // LEAVE has three steps, and the first two have nothing to do in an empty frame.
+    if extent == 0 && !piles:
+        bin.byte0(0x5d)
+    else:
+        bin.byte0(0xc9)
+    return tell(NO_FRAME)
+
+// The end of a block with a return.
+func close_frame() -> Int
+uses io:
+    if is_open(this_block):
+        leave_frame()
+    return addressing.finish()
+
+// The moves from one block to another one, with the step of the frame between them.
+func plan_way(from: Int, to: Int) -> Int:
+    way = STAYS
+    let count = machine.cross(from, to)
+    if is_open(from) && !is_open(to):
+        way = CLOSES
+    else if !is_open(from) && is_open(to) && !starts_open(to):
+        way = OPENS
+    if way != STAYS:
+        return count + 1
+    return count
+
+// The same if that block does not begin with them.
+func plan_exit(to: Int) -> Int:
+    if machine.part(to, machine.ARRIVES) == this_block + 1:
+        way = STAYS
+        return 0
+    return plan_way(this_block, to)
+
+func take_way() -> Int
+uses io:
+    if way == OPENS:
+        enter_frame()
+    moves()
+    if way == CLOSES:
+        leave_frame()
+    return way

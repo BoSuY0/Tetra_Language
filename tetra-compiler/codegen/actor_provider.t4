@@ -278,8 +278,7 @@ pub func glue() -> Int:
             adapters[i] = bin.word(0)
         else:
             machine.preserve()
-            bin.byte0(0xe8)
-            links.fix(sym.value(entries[i]))
+            machine.call(entries[i])
             machine.restore()
             bin.byte0(0xc3)
         bin.patch(skip, bin.pos() - skip - 4)

@@ -154,6 +154,8 @@ uses io:
     else if form == PILED:
         emit(POP, to, 0, 0, 0, 0, 0)
     else:
+        if operand_variable(p, 0) != 0:
+            return errors.fail("a word of the frame has an address and is a variable")
         emit(ADDRESS, to, 0, v, operand(p, PART), operand(p, TIMES) * SCALE, operand(p, PLUS))
     return to
 
@@ -249,6 +251,8 @@ uses io:
 func at_place(code: Int, result: Int, left: Int, p: Int, offset: Int, kind: Int) -> Int
 uses io:
     locate(p)
+    if operand_variable(p, offset) != 0:
+        return errors.fail("an operation needs memory for a variable")
     let plus = operand(p, PLUS)
     if offset > 0 && plus > 2147483647 - offset || offset < 0 && plus < SMALLEST - offset:
         fit(p, FORM, PLACE)
@@ -288,9 +292,31 @@ func with_folded(code: Int, result: Int, left: Int, more: Int) -> Int
 uses io:
     return emit(code, result, left, folded_base, folded_index, folded_kind + more, folded_offset)
 
+// Variables that have a constant on every way to the present place: the number of the group of
+// blocks where that holds, and the constant.
+const CONSTANT_WORDS: Int = 2
+var constants: ptr
+var constant_round: Int
+
+func open_constants() -> Int
+uses io:
+    constants = fitted(constants, (commons + 1) * CONSTANT_WORDS)
+    for v in 0..<(commons + 1):
+        set(constants, v * CONSTANT_WORDS, 0)
+    constant_round = 1
+    return commons
+
+func note_constant(v: Int, value: Int) -> Int:
+    set(constants, v * CONSTANT_WORDS, constant_round)
+    return set(constants, v * CONSTANT_WORDS + 1, value)
+
+func has_constant(v: Int) -> Bool:
+    return get(constants, v * CONSTANT_WORDS) == constant_round
+
 // A variable gets a new value soon. Operands that still wait for the old one get a copy.
 func disturb(v: Int) -> Int
 uses io:
+    set(constants, v * CONSTANT_WORDS, 0)
     if ready_count != 0:
         lose_places(v)
     for p in 0..<depth:

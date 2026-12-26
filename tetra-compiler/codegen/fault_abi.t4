@@ -22,8 +22,19 @@ const COPY: Int = 8
 var lookup: Int
 var address_slot: Int
 var trap: Int
-var leaves: ptr
+// Where the frame of the present code changes: four times the position, and the rule from there
+// on. Without a frame, the address of the return is on top of the machine stack. The word of rbp
+// can be in front of it, and with a frame rbp has the address of that word. Most functions start
+// with "push rbp; mov rbp, rsp", so this needs no marks. Others have one at their start.
+const NO_FRAME: Int = 0
+const FRAMED: Int = 2
+var marks: ptr
 var count: Int
+// Functions whose code has another order than their instructions: for each piece of code its first
+// instruction and the one behind its last. The pieces of a function cover all of it.
+const PIECE: Int = 2
+var pieces: ptr
+var piece_count: Int
 // The names of the copied functions: the number of each function and back.
 var name_rows: ptr
 var name_ids: ptr
@@ -33,8 +44,7 @@ pub func active() -> Bool:
     return faults.handler() != 0
 
 func routine(id: Int) -> Int:
-    bin.byte0(0xe8)
-    return links.fix(sym.value(id))
+    return abi.call(id)
 
 func address(pc: Int) -> Int:
     bin.triple(0x48, 0x8d, 5)
@@ -156,8 +166,8 @@ func report() -> Int:
     abi.mem(0x89, 1, 4, 24)
     abi.mem(0x89, 8, 4, 32)
     abi.mem(0x89, 9, 4, 40)
-    bin.pair(0x54, 0xe8)
-    links.fix(sym.value(faults.handler()))
+    bin.byte0(0x54)
+    abi.call(faults.handler())
     bin.pair(0xf, 0xb)
     return start
 
@@ -165,7 +175,6 @@ pub func emit() -> Int
 uses io:
     if !active():
         return 0
-    leaves = column.reserve(1048576)
     lookup = bin.pos()
     bin.triple(0x48, 0x8d, 5)
     address_slot = bin.word(0)
@@ -187,36 +196,48 @@ uses io:
     bin.byte0(0xe9)
     return links.relative(destination)
 
-// A restored single-exit scalar fragment ends in LEAVE; RET. Rebuild
-// the unwind table at the new address, just as leave(1) would do.
-// Code from `fixups.restore_code` ends with one return. Its last byte is a leaf interval.
-pub func restored_return() -> Int
-uses io:
-    column.write(leaves, count, (bin.pos() - 1) * 8 + 1)
-    count += 1
-    return count
-
 // LEAVE has restored the caller's base pointer by the time RET or a tail
 // branch executes. Retain those exact intervals, including specialized paths.
 pub func leave(width: Int) -> Int
 uses io:
     bin.byte0(0xc9)
-    if active():
-        column.write(leaves, count, bin.pos() * 8 + width)
-        count += 1
+    mark(bin.pos(), NO_FRAME)
+    mark(bin.pos() + width, FRAMED)
     return bin.pos()
 
-// These intervals by number. The code of the present function can still move.
-pub func leaf_count() -> Int:
+// The code from this position on has another rule.
+pub func mark(at: Int, rule: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if marks == nil || count >= column.get(marks, -1):
+        marks = column.grown(marks, count)
+    column.set(marks, count, at * 4 + rule)
+    count += 1
     return count
 
-pub func leaf(n: Int) -> Int
-uses io:
-    return column.read(leaves, n) / 8
+// The marks by number. The code of the present function can still move.
+pub func mark_count() -> Int:
+    return count
 
-pub func move_leaf(n: Int, at: Int) -> Int
+pub func marked(n: Int) -> Int:
+    return column.get(marks, n) >> 2
+
+pub func rule(n: Int) -> Int:
+    return column.get(marks, n) & 3
+
+pub func move_mark(n: Int, at: Int) -> Int:
+    return column.set(marks, n, at * 4 + rule(n))
+
+// These instructions have their code behind the code of the last piece.
+pub func piece(first: Int, stop: Int) -> Int
 uses io:
-    return column.write(leaves, n, at * 8 + column.read(leaves, n) % 8)
+    let nil: ptr = 0
+    if pieces == nil || (piece_count + 1) * PIECE > column.get(pieces, -1):
+        pieces = column.grown(pieces, (piece_count + 1) * PIECE)
+    column.set(pieces, piece_count * PIECE, first)
+    column.set(pieces, piece_count * PIECE + 1, stop)
+    piece_count += 1
+    return piece_count
 
 func label(base: Int, n: Int, value: borrow String) -> Int:
     let at = base + 24 + n * 8
@@ -247,12 +268,11 @@ func position(i: Int, end: Int) -> Int:
         at += 1
     return links.offset(at)
 
-// One copy of a function in the function that starts at `start`: its first byte there, its
-// length and the number of its name.
-func copied(n: Int, end: Int, start: Int) -> Int
+// Code of one copy of a function in the function that starts at `start`: its first byte there,
+// its length and the number of its name.
+func copied(n: Int, from: Int, to: Int, start: Int) -> Int
 uses io:
-    let from = position(inliner.copy_first(n), end)
-    let size = position(inliner.copy_end(n), end) - from
+    let size = to - from
     if from <= start || size <= 0 || size > 65535:
         return 0
     let id = inliner.copy_id(n)
@@ -262,6 +282,34 @@ uses io:
         column.write(name_ids, name_count, id)
     bin.word(from - start)
     return bin.word(size << 16 | column.read(name_rows, id) - 1)
+
+// The code of a copy in a function with these pieces. Pieces that follow each other are one.
+func copied_pieces(n: Int, end: Int, start: Int, piece0: Int, stop: Int) -> Int
+uses io:
+    let first = inliner.copy_first(n)
+    let last = inliner.copy_end(n)
+    if piece0 == stop:
+        return copied(n, position(first, end), position(last, end), start)
+    var from = 0
+    var to = 0
+    for p in piece0..<stop:
+        var a = column.get(pieces, p * PIECE)
+        var b = column.get(pieces, p * PIECE + 1)
+        if a >= last || b <= first:
+            continue
+        if a < first:
+            a = first
+        let begin = position(a, end)
+        if begin != to:
+            copied(n, from, to, start)
+            from = begin
+        if last < b:
+            to = position(last, end)
+        else if p + 1 < stop:
+            to = position(column.get(pieces, (p + 1) * PIECE), end)
+        else:
+            to = position(b, end)
+    return copied(n, from, to, start)
 
 func names(base: Int) -> Int
 uses io:
@@ -307,6 +355,7 @@ uses io:
     var previous = 0
     var n = 0
     var copy = 0
+    var piece0 = 0
     i = ir.first_function()
     while i < ir.pc():
         let first = i
@@ -327,25 +376,26 @@ uses io:
         let begin = n
         bin.patch(row + 24, bin.pos() - base)
         while n < count:
-            let point = column.read(leaves, n)
-            if point / 8 >= links.offset(i):
+            if marked(n) >= links.offset(i):
                 break
-            let at = point / 8 - start
-            bin.word(at)
-            bin.word(at + (point & 7))
+            bin.word((marked(n) - start) * 4 + rule(n))
             n += 1
         bin.patch(row + 28, n - begin)
         let listed = bin.pos()
+        var pieces_end = piece0
+        while pieces_end < piece_count && column.get(pieces, pieces_end * PIECE) < i:
+            pieces_end += 1
         while copy < inliner.copy_total() && inliner.copy_first(copy) < i:
             if inliner.copy_first(copy) > first:
-                copied(copy, i, start)
+                copied_pieces(copy, i, start, piece0, pieces_end)
             copy += 1
-        // The frame of a function stands after four bytes.
-        bin.patch(row + 20, (bin.pos() - listed) / COPY * 256 + 4)
+        piece0 = pieces_end
+        bin.patch(row + 20, (bin.pos() - listed) / COPY)
     bin.patch(row + 4, links.offset(ir.pc()) - previous)
-    leaves = column.release(leaves)
     names(base)
     name_rows = column.release(name_rows)
     name_ids = column.release(name_ids)
+    pieces = column.release(pieces)
+    piece_count = 0
     inliner.release_copies()
     return bin.pos()

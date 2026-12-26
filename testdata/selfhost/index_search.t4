@@ -993,7 +993,7 @@ uses io, link:
         for pick in 0..<144:
             if expected[pick] >= 0:
                 s.emit(bodies[pick])
-        bin.raw("func main() -> Int\nuses alloc, io, mem:\n    var argv = core.make_u8(64)\n")
+        bin.raw("func main() -> Int\nuses alloc, io, mem:\n    var argv = core.make_u8(4096)\n")
         bin.raw("    let size = os.args_into(argv) as Int\n    var at = 0\n")
         bin.raw("    while at < size && argv[at] != 0:\n        at += 1\n    at += 1\n")
         bin.raw("    var pick = 0\n    while at < size && argv[at] != 0:\n")

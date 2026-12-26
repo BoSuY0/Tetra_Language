@@ -33,7 +33,7 @@ func distinct(a: Int, b: Int, c: Int) -> Bool:
 
 func private_slot(pc: Int, counter: Int, limit: Int, view: Int) -> Bool:
     let slot = ir.arg(pc)
-    return slot < 0 && slot != counter && slot != limit && slot != view
+    return !ir.argued(slot) && slot != counter && slot != limit && slot != view
 
 // For acc' = acc * factor + term, solve the upper bound backwards.
 // Every intermediate value must satisfy the next source overflow guard.

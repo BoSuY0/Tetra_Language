@@ -61,7 +61,7 @@ func choose() -> Bool:
     var budget = 16
     var i = entry + 1
     while i < end:
-        if ir.op(i) == ir.SAVE && ir.arg(i) < 0 && ir.arg(i) != slot &&
+        if ir.op(i) == ir.SAVE && !ir.argued(ir.arg(i)) && ir.arg(i) != slot &&
            ir.op(i - 1) == ir.IMM:
             let reads = score(ir.arg(i))
             if reads > best:

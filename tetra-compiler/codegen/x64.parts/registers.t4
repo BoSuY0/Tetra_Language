@@ -103,15 +103,21 @@ uses io:
 
 // The next block with code. Choices of values leave empty ones behind.
 func next_block() -> Int:
-    var b = this_block + 1
-    while b < machine.blocks_count() && machine.empty(b):
-        b += 1
-    return b
+    var k = rank(this_block) + 1
+    while k < machine.blocks_count() && machine.empty(block_at(k)):
+        k += 1
+    if k == machine.blocks_count():
+        return k
+    return block_at(k)
+
+// Whether the code of a block stands behind the present one.
+func stands_behind(b: Int) -> Bool:
+    return rank(b) > rank(this_block)
 
 func go_on(b: Int) -> Int
 uses io:
-    if machine.cross(this_block, b) > 0:
-        moves()
+    if plan_exit(b) > 0:
+        take_way()
     if b != next_block():
         return jump_to(b, 0)
     return b
@@ -119,7 +125,7 @@ uses io:
 // The planned moves can stand in front of the branch, because they leave the flags alone. The way
 // out of a loop keeps its moves for itself.
 func move_early(taken: Int, next: Int, count: Int) -> Bool:
-    if taken > this_block && count > FEW_MOVES ||
+    if stands_behind(taken) && count > FEW_MOVES ||
        machine.part(taken, machine.DEPTH) < machine.part(next, machine.DEPTH):
         return false
     return machine.harmless(this_block, next)
@@ -129,23 +135,23 @@ uses io:
     var cc = field(n, machine.KIND)
     var taken = field(n, machine.VALUE)
     var next = machine.part(this_block, machine.NEXT) - 1
-    if taken == next_block() || next <= this_block && taken > this_block:
+    if taken == next_block() || !stands_behind(next) && stands_behind(taken):
         cc = cc ^ 1
         taken = next
         next = field(n, machine.VALUE)
-    let count = machine.cross(this_block, taken)
+    let count = plan_exit(taken)
     if count == 0:
         jump_to(taken, cc)
-    else if move_early(taken, next, count):
+    else if way == STAYS && move_early(taken, next, count):
         moves()
         jump_to(taken, cc)
-    else if taken <= this_block && next > this_block && machine.cross(this_block, next) == 0:
+    else if !stands_behind(taken) && stands_behind(next) && plan_exit(next) == 0:
         // The end of a loop: the moves stand in the way back.
         jump_to(next, cc ^ 1)
-        machine.cross(this_block, taken)
-        moves()
+        plan_exit(taken)
+        take_way()
         return jump_to(taken, 0)
-    else if machine.part(taken, machine.WAYS) == 1 && taken > this_block:
+    else if machine.part(taken, machine.WAYS) == 1 && stands_behind(taken):
         // Nobody else comes there, so that block can begin with the moves.
         machine.assign(taken, machine.ARRIVES, this_block + 1)
         jump_to(taken, cc)
@@ -157,9 +163,11 @@ func write_edges() -> Int
 uses io:
     for k in 0..<edge_count:
         place_here(edge_place(k))
+        let from = column.get(edges, k * EDGE + EDGE_FROM)
         let to = column.get(edges, k * EDGE + EDGE_TO)
-        machine.cross(column.get(edges, k * EDGE + EDGE_FROM), to)
-        moves()
+        tell_block(from)
+        plan_way(from, to)
+        take_way()
         jump_to(to, 0)
     return edge_count
 
@@ -189,21 +197,40 @@ uses io:
         return false
     let start = begin_jumps(machine.blocks_count())
     literal_count = 0
+    // Somebody asks for the place of an instruction of the IR.
+    let named = host.debug() || host.memory_holders() || journal_on ||
+        fault.active() && inliner.lists(entry, stop)
+    if arrange_blocks() && named:
+        find_firsts(entry)
+        tell_pieces(entry, stop)
+    plan_frames(entry, stop)
     // The next instruction of the IR that has no position yet.
     var labelled = entry + 1
     // The body of a linked function is one operation that sets the stack pointer by itself.
     let checking = host.checking_registers() && ir.op(entry + 1) != ir.IMPORT
-    for b in 0..<machine.blocks_count():
+    for k in 0..<machine.blocks_count():
+        let b = block_at(k)
         this_block = b
         place_here(column.row(points, b * PLACES))
+        if machine.empty(b):
+            continue
         let from = machine.part(b, machine.ARRIVES)
+        if starts_open(b):
+            tell(NO_FRAME)
+            enter_frame()
+        else if from != 0:
+            tell_block(from - 1)
+        else:
+            tell_block(b)
         if from != 0:
-            machine.cross(from - 1, b)
-            moves()
+            plan_way(from - 1, b)
+            take_way()
+        if sunk && named:
+            labelled = column.get(firsts, b)
         let end = machine.part(b, machine.TO)
         for n in machine.part(b, machine.FROM)..<end:
             let site = field(n, machine.SITE)
-            if labelled <= site:
+            if labelled <= site && named:
                 labelled = links.label_up_to(labelled, site)
             if journal_on:
                 note_position(n, 0)
@@ -212,19 +239,23 @@ uses io:
             if journal_on:
                 note_position(n, 1)
             // The last node leaves the block.
-            let checked = checking && n + 1 < end
+            let checked = checking && n + 1 < end &&
+                machine.rule(n) & (machine.BEFORE | machine.BEHIND) == 0
             if checked:
                 watch(n)
             write_node(n, entry)
             if checked:
                 check_copies(n)
+    if sunk && named:
+        labelled = column.get(firsts, machine.blocks_count())
     write_edges()
     write_jumps(choose_short())
     move_positions(entry, labelled)
     write_literals()
     if journal_on:
         note_function(entry, start)
-    links.label_up_to(labelled, stop - 1)
+    if named:
+        links.label_up_to(labelled, stop - 1)
     return true
 
 func release_registers() -> Int
@@ -232,5 +263,8 @@ uses io:
     jumps = column.release(jumps)
     edges = column.release(edges)
     points = column.release(points)
+    order = column.release(order)
+    ranks = column.release(ranks)
+    firsts = column.release(firsts)
     literals = column.release(literals)
     return select.finish()

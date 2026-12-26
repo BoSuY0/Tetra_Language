@@ -14,6 +14,143 @@ var entries: [65536]Int
 var entry_count: Int
 var initializer: Int
 
+// Calls between functions of Tetra. The words of a call in their order are the arguments from
+// left to right and the address for a large result. The first ones are in registers. The others
+// are pushed, so the last one is on top of the machine stack, and the caller drops them. A
+// closure finds its environment in r10. The result is in rax, also the address of a large one.
+// The words of a small record come back in the same registers as those of a call. Its address is
+// still the last word of the call, but it never is in a register, and nobody reads it.
+// A function keeps rsp and rbp and can change everything else, but see `kept_registers` of
+// codegen.x64_select.
+pub const WORDS: Int = 6
+pub const ENVIRONMENT: Int = 10
+const WORD_REGISTERS: [6]i32 = [0, 1, 2, 6, 7, 8]
+
+pub func passes_registers() -> Bool:
+    return host.target_id() == 1
+
+pub func words(id: Int) -> Int:
+    return sym.parameter_base(id) - 1
+
+// How many words of a call are in registers.
+pub func register_words(count: Int) -> Int:
+    if !passes_registers():
+        return 0
+    if count > WORDS:
+        return WORDS
+    return count
+
+// The words of a result that comes back in registers, or zero.
+pub func result_words(id: Int) -> Int:
+    return small_result(sym.result_words(id))
+
+pub func small_result(words0: Int) -> Int:
+    if !passes_registers() || words0 > WORDS:
+        return 0
+    return words0
+
+// The same for a call whose result has so many words in registers.
+pub func passed_words(count: Int, results: Int) -> Int:
+    if results != 0 && count <= WORDS:
+        return register_words(count - 1)
+    return register_words(count)
+
+pub func word_register(k: Int) -> Int:
+    return WORD_REGISTERS[k] as Int
+
+// A bridge for code that has all words of a call on the machine stack: the last one is on top.
+// The words stay there.
+pub func load_words(count: Int) -> Int:
+    for k in 0..<register_words(count):
+        load_top(word_register(k), count - 1 - k)
+    return count
+
+// A word of the machine stack with so many others above it.
+pub func load_top(reg: Int, above: Int) -> Int:
+    bin.byte0(0x48 | reg >> 3 << 2)
+    if above == 0:
+        return bin.triple(0x8b, 4 | (reg & 7) << 3, 0x24)
+    if above < 16:
+        bin.triple(0x8b, 0x44 | (reg & 7) << 3, 0x24)
+        return bin.byte0(above * 8)
+    bin.triple(0x8b, 0x84 | (reg & 7) << 3, 0x24)
+    return bin.word(above * 8)
+
+pub func call(id: Int) -> Int:
+    load_words(words(id))
+    bin.byte0(0xe8)
+    links.fix(sym.value(id))
+    return store_result(result_words(id))
+
+// The same bridge for the result: its words go to the address on top of the machine stack.
+pub func store_result(count: Int) -> Int:
+    if count == 0:
+        return 0
+    load_top(11, 0)
+    for k in 0..<count:
+        let reg = word_register(k)
+        bin.triple(0x49 | reg >> 3 << 2, 0x89, 0x43 | (reg & 7) << 3)
+        bin.byte0(k * 8)
+    return bin.triple(0x4c, 0x89, 0xd8) // mov rax, r11
+
+// And for a body that has the address of its result in rax and returns after this.
+pub func load_result(count: Int) -> Int:
+    var k = count
+    while k > 0:
+        k -= 1
+        mem(0x8b, word_register(k), 0, k * 8)
+    return count
+
+// Call the function value in r11. The upper bits mark the address of an environment, which starts
+// with the address of the code.
+pub func call_value(closures: Bool) -> Int:
+    if closures:
+        bin.triple(0x4d, 0x85, 0xdb) // test r11, r11
+        bin.pair(0x79, 14)
+        bin.triple(0x49, 0xc1, 0xe3) // shl r11, 2
+        bin.byte0(2)
+        bin.triple(0x49, 0xc1, 0xeb) // shr r11, 2
+        bin.byte0(2)
+        bin.triple(0x4d, 0x8b, 0xd3) // mov r10, r11
+        bin.triple(0x4d, 0x8b, 0x1b) // mov r11, [r11]
+    return bin.triple(0x41, 0xff, 0xd3)
+
+// The bridge in the other direction for a body that finds all its words behind the address of
+// the return. The body follows, and it returns to this code. A small result has a place here.
+pub func receive(count: Int, results: Int) -> Int:
+    if register_words(count) == 0:
+        return bin.pos()
+    let some = passed_words(count, results)
+    var last = count
+    bin.triple(0x55, 0x48, 0x89)
+    bin.byte0(0xe5)
+    if results != 0:
+        last -= 1
+        reserve(results * 8)
+        mem(0x8d, 11, 4, 0)
+    for k in 0..<some:
+        push(word_register(k))
+    for k in some..<last:
+        bin.pair(0xff, 0xb5)
+        bin.word(16 + 8 * (count - 1 - k))
+    if results != 0:
+        push(11)
+    bin.byte0(0xe8)
+    let body = bin.word(0)
+    load_result(results)
+    bin.pair(0xc9, 0xc3)
+    return bind(body)
+
+pub func push(reg: Int) -> Int:
+    if reg >= 8:
+        bin.byte0(0x41)
+    return bin.byte0(0x50 | reg & 7)
+
+pub func pop(reg: Int) -> Int:
+    if reg >= 8:
+        bin.byte0(0x41)
+    return bin.byte0(0x58 | reg & 7)
+
 pub func guard(cc: Int, fail: Int) -> Int:
     bin.pair(0xf, cc)
     return links.relative(fail)

@@ -136,6 +136,28 @@ func wide(reg: Int, low_part: Int, high_part: Int) -> Int:
     bin.word(low_part)
     return bin.word(high_part)
 
+// The words of the call. Those that come in registers wait in rbx, r12 and r13, because the
+// routine behind the fast path can still need them.
+const HELD: [3]i32 = [3, 12, 13]
+var given_words: Int
+
+// A word with so many others behind it.
+func given(op: Int, reg: Int, behind: Int) -> Int:
+    if abi.passes_registers():
+        return registers(op, reg, HELD[given_words - 1 - behind])
+    return memory(op, reg, SP, 8 + behind * 8)
+
+func hold_words(id: Int) -> Int:
+    given_words = abi.words(id)
+    for k in 0..<abi.register_words(given_words):
+        registers(STORE, abi.word_register(k), HELD[k])
+    return given_words
+
+func hand_words() -> Int:
+    for k in 0..<abi.register_words(given_words):
+        registers(STORE, HELD[k], abi.word_register(k))
+    return given_words
+
 func step(base: Int, offset: Int, down: Bool) -> Int:
     bin.pair(0x48 | base >> 3, 0xff)
     if down:
@@ -259,7 +281,7 @@ func take(flags: Int, linked: Bool, boxed: Bool) -> Int:
         miss_empty(R11)
     if plan.arenas():
         take_region(boxed)
-    memory(LOAD, CX, SP, 8)
+    given(LOAD, CX, 0)
     memory(LEA, R10, CX, -8)
     constant(7, R10, LARGEST - 8)
     miss(ABOVE)
@@ -476,7 +498,7 @@ func clear(large: Bool) -> Int:
 // Leave the header in rcx, its span in rdx, its counted size in r10 and its state in r9.
 func find(retiring: Bool, foreign: Bool) -> Int:
     if retiring:
-        memory(LOAD, AX, SP, 8)
+        given(LOAD, AX, 0)
         memory(LOAD, CX, AX, 0)
         registers(0x85, CX, CX)
         if foreign:
@@ -489,14 +511,14 @@ func find(retiring: Bool, foreign: Bool) -> Int:
             here(filled)
         constant(0, CX, 8)
     else:
-        memory(LOAD, CX, SP, 16)
+        given(LOAD, CX, 1)
     slot(foreign, retiring)
     bin.triple(0x45, 0x89, 0xca) // mov r10d, r9d
     if !retiring:
         // Only a slice goes back with the bytes of its elements.
         constant(7, AX, 16)
         miss(UNEQUAL)
-        memory(LOAD, AX, SP, 8)
+        given(LOAD, AX, 0)
         constant(0, AX, 16)
         registers(0x39, R10, AX)
         miss(UNEQUAL)
@@ -535,7 +557,7 @@ func give(retiring: Bool) -> Int:
     here(private0)
     unlink()
     if retiring:
-        memory(LOAD, AX, SP, 8)
+        given(LOAD, AX, 0)
         bin.pair(0x31, 0xff)
         memory(STORE, DI, AX, 0)
     registers(STORE, CX, R8)
@@ -596,7 +618,7 @@ func give_own(retiring: Bool) -> Int:
     exchange_state()
     miss(UNEQUAL)
     if retiring:
-        memory(LOAD, AX, SP, 8)
+        given(LOAD, AX, 0)
         memory(STORE, DI, AX, 0)
     registers(STORE, CX, SI)
     registers(0x85, R9, R9)
@@ -679,7 +701,7 @@ func give_other(retiring: Bool) -> Int:
     miss(EQUAL)
     here(ended)
     if retiring:
-        memory(LOAD, AX, SP, 8)
+        given(LOAD, AX, 0)
         memory(STORE, DI, AX, 0)
     registers(STORE, CX, R8)
     registers(0x85, R9, R9)
@@ -760,15 +782,15 @@ func unlink() -> Int:
 // at the state finds. An offset moves the result, and a negative one is a miss.
 func within(offset: Bool, foreign: Bool) -> Int:
     if offset:
-        memory(LOAD, CX, SP, 24)
-        memory(LOAD, SI, SP, 8)
+        given(LOAD, CX, 2)
+        given(LOAD, SI, 0)
         registers(0x85, SI, SI)
         miss(NEGATIVE)
-        memory(ADD, SI, SP, 16)
+        given(ADD, SI, 1)
         miss(BELOW)
     else:
-        memory(LOAD, CX, SP, 16)
-        memory(LOAD, SI, SP, 8)
+        given(LOAD, CX, 1)
+        given(LOAD, SI, 0)
     record()
     if plan.local() && !foreign:
         own(R11)
@@ -838,13 +860,13 @@ func within(offset: Bool, foreign: Bool) -> Int:
     if foreign:
         gate(leave_at)
     if offset:
-        memory(LOAD, AX, SP, 24)
-        memory(ADD, AX, SP, 8)
+        given(LOAD, AX, 2)
+        given(ADD, AX, 0)
         return finish(false)
     return finish(true)
 
 func leave() -> Int:
-    memory(LOAD, AX, SP, 8)
+    given(LOAD, AX, 0)
     global(COMPARE, AX, plan.cell(plan.REGION_TICKET))
     miss(ABOVE)
     global(LOAD, CX, plan.cell(plan.REGION_HEAD))
@@ -856,8 +878,8 @@ func leave() -> Int:
     return finish(true)
 
 func wipe() -> Int:
-    memory(LOAD, DI, SP, 16)
-    memory(LOAD, CX, SP, 8)
+    given(LOAD, DI, 1)
+    given(LOAD, CX, 0)
     registers(0x29, DI, CX)
     clear(true)
     return finish(true)
@@ -874,18 +896,23 @@ func quick(id: Int) -> Bool:
         id == plan.quick(plan.RETIRE) || id == plan.quick(plan.CONTAINS) ||
         id == plan.quick(plan.LOCATE) || id == plan.quick(plan.BOXED))
 
+// Take the lock. The routine for that can change every register.
+func gate_words() -> Int:
+    let some = abi.register_words(given_words)
+    for k in 0..<some:
+        abi.push(HELD[k])
+    gate(enter_at)
+    for k in 0..<some:
+        abi.pop(HELD[some - 1 - k])
+    return some
+
 // The body that follows runs under the lock. A caller that has it already is a
 // routine of the heap. For any other caller take it and pass the same arguments.
 func fallback(id: Int) -> Int:
-    var n = 1
-    if id == plan.quick(plan.RELEASE) || id == plan.quick(plan.CONTAINS):
-        n = 2
-    else if id == plan.quick(plan.LOCATE):
-        n = 3
     own(AX)
     global(COMPARE, AX, plan.cell(plan.HOLDER))
     let inside = ahead(EQUAL)
-    gate(enter_at)
+    gate_words()
     if id == plan.quick(plan.RELEASE):
         give_other(false)
     else if id == plan.quick(plan.RETIRE):
@@ -894,30 +921,42 @@ func fallback(id: Int) -> Int:
         within(false, true)
     else if id == plan.quick(plan.LOCATE):
         within(true, true)
-    for i in 0..<n:
+    let again = given_words - abi.register_words(given_words)
+    for _ in 0..<again:
         bin.triple(0xff, 0x74, 0x24)
-        bin.byte0(n * 8)
+        bin.byte0(again * 8)
     bin.byte0(0xe8)
     let body = bin.word(0)
-    bin.triple(0x48, 0x83, 0xc4)
-    bin.byte0(n * 8)
+    if again != 0:
+        bin.triple(0x48, 0x83, 0xc4)
+        bin.byte0(again * 8)
     gate(leave_at)
     bin.byte0(0xc3)
     here(inside)
     return here(body)
 
+// The routine has a sequence below.
+func common(id: Int) -> Bool:
+    for i in [plan.ACQUIRE, plan.PROCESS_ACQUIRE, plan.REGION_ACQUIRE, plan.OWNED, plan.BOXED,
+       plan.RELEASE, plan.RETIRE, plan.REGION_LEAVE, plan.CONTAINS, plan.LOCATE]:
+        if id == plan.quick(i):
+            return true
+    return false
+
 pub func shorten(id: Int) -> Int:
     if !plan.process_heap() || host.large_model():
         return 0
-    missed = 0
-    if id == plan.quick(plan.WIPE):
-        return wipe()
-    if !shortened():
+    let wiping = id == plan.quick(plan.WIPE)
+    if !wiping && (!shortened() || !common(id)):
         return 0
-    let start = shorten_common(id)
+    missed = 0
+    hold_words(id)
+    if wiping:
+        return wipe()
+    shorten_common(id)
     if plan.local() && quick(id):
         fallback(id)
-    return start
+    return hand_words()
 
 func shorten_common(id: Int) -> Int:
     if id == plan.quick(plan.ACQUIRE):

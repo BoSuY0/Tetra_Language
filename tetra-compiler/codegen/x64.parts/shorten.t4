@@ -29,12 +29,12 @@ var edge_count: Int
 var points: ptr
 var point_count: Int
 // The start of the function and its end before the code moved, and what existed in front of it:
-// references of the linker, entries for C and ends of frames.
+// references of the linker, entries for C and marks of frames.
 var beginning: Int
 var ending: Int
 var first_site: Int
 var first_thunk: Int
-var first_leaf: Int
+var first_mark: Int
 // The present place in the list of jumps, for positions that come one after the other.
 var passed: Int
 
@@ -54,7 +54,7 @@ uses io:
     beginning = bin.pos()
     first_site = links.watch_relative()
     first_thunk = abi.thunk_count()
-    first_leaf = fault.leaf_count()
+    first_mark = fault.mark_count()
     return beginning
 
 func place_here(place: *mut Int) -> Int:
@@ -173,11 +173,13 @@ uses io:
 
 // The new place of a byte of the function.
 func moved_to(at: Int) -> Int:
-    while passed < jump_count && column.of(jump_row(passed), AT) < at:
-        passed += 1
-    while passed > 0 && column.of(jump_row(passed - 1), AT) >= at:
-        passed -= 1
-    return at - column.of(jump_row(passed), LOST)
+    var k = passed
+    while k < jump_count && column.of(jump_row(k), AT) < at:
+        k += 1
+    while k > 0 && column.of(jump_row(k - 1), AT) >= at:
+        k -= 1
+    passed = k
+    return at - column.of(jump_row(k), LOST)
 
 func new_goal(goal: Int) -> Int:
     let place = place_of_goal(goal)
@@ -227,10 +229,10 @@ func move_positions(entry: Int, labelled: Int) -> Int
 uses io:
     passed = 0
     for i in first_site..<links.count():
-        let at = links.site(i)
-        let to = moved_to(at)
+        let site = links.site(i)
+        let to = moved_to(site)
         let target = links.near_target(i)
-        if passed > 0 && column.of(jump_row(passed - 1), AT) + 2 == at &&
+        if passed > 0 && column.of(jump_row(passed - 1), AT) + 2 == site &&
            column.of(jump_row(passed - 1), GAIN) != 0:
             // This jump goes to another one now.
             links.drop_site(i)
@@ -238,16 +240,23 @@ uses io:
             links.move_site(i, to, moved_to(target))
         else:
             links.move_site(i, to, target)
+    // Instructions that have their code in the same node have the same position.
+    var last = -1
+    var place = -1
     for i in (entry + 1)..<labelled:
-        links.define(i, moved_to(links.offset(i)))
+        let start = links.offset(i)
+        if start != last:
+            last = start
+            place = moved_to(start)
+        links.define(i, place)
     for k in 0..<literal_count:
         let one = column.row(literals, k * LITERAL)
         column.fill(one, AT, moved_to(column.of(one, AT)))
     for k in first_thunk..<abi.thunk_count():
         let id = abi.thunk_function(k)
         abi.move_thunk(id, moved_to(abi.thunk(id)))
-    for k in first_leaf..<fault.leaf_count():
-        fault.move_leaf(k, moved_to(fault.leaf(k)))
+    for k in first_mark..<fault.mark_count():
+        fault.move_mark(k, moved_to(fault.marked(k)))
     if journal_on:
         for k in 0..<(machine.count() * 2):
             cell_set(positions, k, moved_to(cell_get(positions, k)))

@@ -734,8 +734,7 @@ uses io:
         // Preserve the caller's descriptor list, heap authority and stack anchor.
         turn_entry = bin.align(16)
         machine.preserve()
-        bin.byte0(0xe8)
-        links.fix(sym.value(actors.linked_turn()))
+        machine.call(actors.linked_turn())
         machine.restore()
         bin.byte0(0xc3)
     if scheduler:

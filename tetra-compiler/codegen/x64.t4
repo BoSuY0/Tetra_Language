@@ -26,6 +26,7 @@ import codegen.sse as sse
 import codegen.column_lanes as column_lanes
 import codegen.x64_lanes as packed
 import codegen.x64_select as select
+import opt.inline as inliner
 import opt.machine as machine
 import base.column as column
 import opt.lanes as lanes
@@ -74,6 +75,7 @@ import base.errors as errors
 import check.stored as stored
 import check.symbols as sym
 import check.sensitive as sensitive
+import check.widths as widths
 
 var bounds: Int
 var scalar_fail: Int
@@ -588,6 +590,26 @@ func takes(tag: Int, a: Int, b: Int) -> Bool:
         tag == ir.NOT || tag == ir.LENGTH || tag == ir.DEREF || tag == ir.DATA ||
         tag == ir.TAG || tag == ir.COMPLEMENT || tag == ir.RET && a == 0
 
+func open_frame(bytes: Int) -> Int:
+    bin.triple(0x55, 0x48, 0x89)
+    bin.byte0(0xe5)
+    return abi.reserve(bytes)
+
+// A branch can skip the allocation and still reach lexical cleanup.
+func clear_headers(id: Int) -> Int:
+    var header = sym.first_header(id)
+    while header != 0:
+        bin.triple(0x48, 0xc7, 0x85)
+        bin.word(sym.header_offset(header))
+        bin.word(0)
+        header = sym.next_header(header)
+    if host.checking_registers():
+        destroy_registers(id)
+    return header
+
+// Behind the opening of the present function, where all words of its call are in the frame.
+var opened: Int
+
 func instruction(tag: Int, a: Int, b: Int) -> Int
 uses io:
     if tag == 0:
@@ -599,7 +621,7 @@ uses io:
     if tag == ir.RUN_TEST:
         return test_selector()
     if tag == ir.IMPORT:
-        return imported.invoke(a, bounds)
+        return imported.invoke(a, b, bounds)
     if tag == ir.AWAIT_TURN:
         return tobj.await_turn()
     if tag == ir.BARRIER:
@@ -653,26 +675,24 @@ uses io:
         if ir.threads(tag) || tag == ir.NOW || tag == ir.WAIT_FD:
             return errors.fail("operation requires the Linux runtime")
     if tag == ir.ENTER:
-        bin.triple(0x55, 0x48, 0x89)
-        bin.byte0(0xe5)
-        abi.reserve(a)
-        // A branch can skip the allocation and still reach lexical cleanup.
-        var header = sym.first_header(b)
-        while header != 0:
-            bin.triple(0x48, 0xc7, 0x85)
-            bin.word(sym.header_offset(header))
-            bin.word(0)
-            header = sym.next_header(header)
-        if host.checking_registers():
-            destroy_registers()
-        return 0
+        open_frame(a)
+        for j in 0..<ir.arriving_words():
+            abi.mem(0x89, abi.word_register(j), 5, ir.argument_place(j))
+        if ir.has_environment():
+            abi.mem(0x89, abi.ENVIRONMENT, 5, ir.argument_place(-1))
+        clear_headers(b)
+        opened = bin.pos()
+        return opened
     if tag == ir.RET:
         if a > 0:
-            bin.byte0(0x5e)
-            bin.triple(0x48, 0x8b, 0x7d)
-            bin.byte0(16)
-            bin.triple(0x48, 0x89, 0xf8)
-            collections.copy_words(a)
+            if abi.small_result(a) != 0:
+                take()
+                abi.load_result(a)
+            else:
+                bin.byte0(0x5e)
+                abi.mem(0x8b, 7, 5, ir.argument_place(ir.arguments() - 1))
+                bin.triple(0x48, 0x89, 0xf8)
+                collections.copy_words(a)
         else:
             take()
         fault.leave(1)
@@ -883,8 +903,16 @@ uses io:
     if tag == ir.CALL || tag == ir.DYNAMIC:
         var words = b
         if tag == ir.CALL:
-            bin.byte0(0xe8)
-            links.fix(sym.value(a))
+            if b != abi.words(a):
+                return errors.fail("a call has another number of words than its function")
+            abi.call(a)
+        else if abi.passes_registers():
+            // The words behind those in registers are already on top of the stack.
+            abi.load_top(SCRATCH, b)
+            abi.load_words(b)
+            abi.call_value(storage.closures())
+            abi.store_result(abi.result_words(a))
+            words += 1
         else if storage.closures():
             // Reuse the caller's function-value slot for the untagged
             // environment. User arguments keep the normal native ABI.
@@ -1097,6 +1125,7 @@ uses io:
     let first = sym.value(id)
     let naked = attrs.naked(id)
     let irq = attrs.interrupt(id)
+    ir.place_arguments(first, first, abi.words(id), 0)
     var last: Int = 0
     var i = first
     while i < ir.pc() && (i == first || ir.op(i) != ir.ENTER):
@@ -1226,7 +1255,7 @@ uses io:
     // on entry. A general permutation must read every argument first.
     i = 0
     while i < words:
-        let offset = 16 + i * 8
+        let offset = ir.argument_place(words - 1 - i)
         if !direct:
             fast.frame(0x8f, 0x85, offset)
         else:
@@ -1241,9 +1270,9 @@ uses io:
                     bin.byte0(0x4c)
                     fast.frame(0x89, 0x85 + reg * 8, offset)
         i += 1
-    fault.leave(5)
+    // The frame stays, so the function starts again behind its opening.
     bin.byte0(0xe9)
-    links.fix(entry)
+    links.relative(opened)
     return true
 
 // Already forwarded parameters stay in place. A replacement comes
@@ -1260,7 +1289,7 @@ uses io:
         if ir.op(i) != ir.LOCAL || ir.aux(i) < 0 || i != first && stack.targeted(i):
             return first
         let src = ir.arg(i)
-        if src >= 0 && src != 8 + (call - i) * 8:
+        if ir.argued(src) && src != ir.argument_place(i - first):
             return first
         i += 1
     if tail_call(call, id, true):
@@ -1308,6 +1337,14 @@ uses io:
             instruction(ir.op(i), ir.arg(i), ir.aux(i))
             i += 1
     return next
+
+func move_arguments(id: Int) -> Int
+uses io:
+    for k in widths.local_start(id)..<widths.local_end(id):
+        let at = widths.local_offset(k)
+        if at > 0:
+            widths.local_move(k, ir.argument_place(ir.argument_word(at)))
+    return id
 
 pub func generate() -> Int
 uses io:
@@ -1431,6 +1468,16 @@ uses io:
                 restart = lifetime.restart(i)
             paused = plan.keeps(caller)
             linear.forget()
+            var end = i + 1
+            while end < stop && ir.op(end) != ir.ENTER:
+                end += 1
+            // The decisions above need the arguments where the front of the compiler left them.
+            var arriving = 0
+            if abi.passes_registers():
+                arriving = abi.WORDS
+            ir.place_arguments(i, end, abi.words(caller), arriving)
+            if host.debug():
+                move_arguments(caller)
             if host.target_id() == 1:
                 var region = 0
                 if byte_scope:
@@ -1438,9 +1485,6 @@ uses io:
                 else if scoped:
                     region = select.BLOCKS
                 select.regions(region, restart, paused)
-                var end = i + 1
-                while end < stop && ir.op(end) != ir.ENTER:
-                    end += 1
                 if in_registers(i, end):
                     i = end
                     continue

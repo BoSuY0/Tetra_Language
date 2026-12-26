@@ -6,7 +6,7 @@ module codegen.x64
 // The words in front of each function, and those of its values, blocks and nodes.
 pub const HEAD: Int = 16
 pub const VALUE_WORDS: Int = 2
-pub const BLOCK_WORDS: Int = 8
+pub const BLOCK_WORDS: Int = 9
 pub const NODE_WORDS: Int = 12
 var journal_on: Bool
 var journal: ptr
@@ -87,7 +87,8 @@ uses io:
     for k in 0..<HEAD:
         enter(0)
     for v in 1..<(values + 1):
-        enter(machine.home(v))
+        // A home behind the end of the frame is no home.
+        enter(machine.home(v) * yes(machine.home(v) >= -extent))
         enter(yes(machine.fresh(v)))
     for b in 0..<blocks:
         for name in [machine.FROM, machine.TO, machine.NEXT, machine.OTHER, machine.LABEL,
@@ -95,6 +96,7 @@ uses io:
             enter(machine.part(b, name))
         enter(0)
         enter(0)
+        enter(yes(is_open(b)))
     for n in 0..<machine.count():
         enter_node(n)
     for b in 0..<blocks:
@@ -117,12 +119,11 @@ uses io:
     let code0 = journal_size
     for at in start..<bin.pos():
         enter(code_byte(at))
-    let ends = journal_size
-    for k in first_leaf..<fault.leaf_count():
-        enter(fault.leaf(k))
+    let marks0 = journal_size
+    for k in first_mark..<fault.mark_count():
+        enter(fault.marked(k) * 4 + fault.rule(k))
     let facts = [journal_size, ir.aux(entry), entry, values, blocks, machine.count(),
-        machine.frame_bytes(), start, bin.pos(), fixes, code0, bounds, scalar_fail,
-        yes(host.debug()), ends, yes(fault.active())]
+        extent, start, bin.pos(), fixes, code0, bounds, scalar_fail, yes(host.debug()), marks0, 0]
     for k in 0..<HEAD:
         cell_set(journal, head + k, facts[k])
     return journal_size

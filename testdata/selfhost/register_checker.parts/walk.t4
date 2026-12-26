@@ -6,6 +6,7 @@ const ANYTHING: Int = 0
 const LABEL: Int = 4
 const ARRIVES: Int = 5
 const PROMISES: Int = 6
+const OPEN: Int = 8
 
 // The depth of the machine stack where a block starts, plus one, and the blocks that wait.
 var depths: ptr
@@ -44,12 +45,17 @@ uses io:
         return strange("a way leads to a block without nodes")
     if from != 0 && from != this_block + 1:
         return strange("another way leads to a block that begins with moves")
+    if b == 0:
+        return strange("a way leads to the start of the function")
     var at = part(b, LABEL)
     while at < first_position(b) && !broken():
         no_deeds()
-        if from == 0 || step(at) != ON || deed_counts[DONE] != 0:
+        let moves = from != 0 || block_open(b) && !opened()
+        if !moves || step(at) != ON || deed_counts[DONE] != 0:
             return strange("a block begins with something else than moves")
         at = where
+    if block_open(b) != opened() || !opened() && frame != NO_FRAME:
+        return strange("a way leads to a block that expects another frame")
     let depth = column.read(depths, b)
     if depth == 0:
         column.write(depths, b, height + 1)
@@ -68,7 +74,7 @@ uses io:
         if r != machine.MEMORY && registers[r] != t:
             differ(registers[r], t)
             return strange("a block expects a value in a register that has another one")
-        if (r == machine.MEMORY || always_home(v)) &&
+        if (r == machine.MEMORY || always_home(v) && block_open(b)) &&
            column.read(cells, home_index(v)) != t:
             differ(column.read(cells, home_index(v)), t)
             return strange("a block expects a value in a home that has another one")
@@ -88,9 +94,16 @@ uses io:
         if column.read(homes, word) != 0:
             column.write(cells, word, unknown())
     height = 0
+    frame = NO_FRAME
+    reserved = 0
+    if b != 0 && block_open(b):
+        frame = FRAMED
+        reserved = fact(EXTENT)
     let depth = column.read(depths, b) - 1
     while height < depth:
         push(term(NAME, WAITS, b, height, 0))
+    if frame == NO_FRAME && depth != 0:
+        strange("words wait on the machine stack without a frame")
     var k = part(b, PROMISES)
     while k < part(b, PROMISES + 1):
         let v = x64.journal_at(k)
@@ -105,7 +118,9 @@ uses io:
             early += 1
         if r != machine.MEMORY:
             registers[r] = t
-        if r == machine.MEMORY || always_home(v):
+        if r == machine.MEMORY && !block_open(b):
+            return strange("a value waits in its home without a frame")
+        if r == machine.MEMORY || always_home(v) && block_open(b):
             if home(v) == 0:
                 return strange("a value without a home waits in its home")
             column.write(cells, home_index(v), t)
@@ -125,12 +140,6 @@ uses io:
                     return strange("an instruction has another place than its code")
     return last
 
-func noted_end(at: Int) -> Bool:
-    for k in fact(NOTES)..<fact(LENGTH):
-        if x64.journal_at(k) == at:
-            return true
-    return fact(REPORTS) == 0
-
 func prove_function() -> Int
 uses io:
     start_terms()
@@ -142,12 +151,15 @@ uses io:
     present_terms = column.release(present_terms)
     present_blocks = column.release(present_blocks)
     depths = column.release(depths)
+    takers = column.release(takers)
     waiting = column.release(waiting)
     present_terms = column.reserve(values + 2)
     present_blocks = column.reserve(values + 2)
     depths = column.reserve(blocks + 2)
+    takers = column.reserve(blocks + 2)
     waiting = column.reserve(blocks + 2)
     fill_targets(true)
+    fill_rules()
     column.write(depths, 0, 1)
     waiting_count = 1
     var k = 0
@@ -155,11 +167,13 @@ uses io:
         prove_block(column.read(waiting, k))
         k += 1
     prove_sites()
+    prove_ways()
     return fill_targets(false)
 
 func prove_block(b: Int) -> Int
 uses io:
     enter_block(b)
+    pass_count = 0
     let to = part(b, machine.TO)
     for n in part(b, machine.FROM)..<to:
         if broken():
@@ -169,6 +183,8 @@ uses io:
         let tag = node(n, machine.CODE)
         if n == to - 1:
             return prove_end(n, tag)
+        if pass_count != 0 && !of_call(tag):
+            return strange("something stands between a call and its words")
         prove_node(n, tag, node(n, POSITION), node(n + 1, POSITION))
     return strange("a block has no end")
 
@@ -191,12 +207,25 @@ func jumps_on(cc: Int, at: Int) -> Bool
 uses io:
     return byte(at) == 0x70 + cc || byte(at) == 0xf && byte(at + 1) == 0x80 + cc
 
+// Where a jump on a condition goes.
+func aim(at: Int) -> Int
+uses io:
+    var distance = 0
+    where = at + 1
+    if byte(at) == 0xf:
+        where += 1
+        distance = take_word()
+    else:
+        distance = take_small()
+    target = where + distance
+    return target
+
 // Where a jump backwards ends. A short one to a trap can go to others on the same condition.
 func end_of_jumps(first: Int, cc: Int) -> Int
 uses io:
     var goal = first
     while goal >= begin && jumps_on(cc, goal):
-        step(goal)
+        aim(goal)
         if target >= goal && target < finish:
             return first
         goal = target
@@ -219,6 +248,8 @@ uses io:
     if checks(tag) && goal == next + 7 && byte(next) == 0x6a && byte(next + 2) == 0xe8:
         deed(DONE, GUARDS, cc ^ 1, flags, -1)
         return goal
+    if tag == select.CALL_VALUE:
+        return leave_call(n, next, cc, goal)
     if tag == select.FIELDS && cc == 5 && goal < next && piece(flags, 0) == TESTED &&
        constant(piece(flags, 1)):
         // A row of fields, and how many of them are left.
@@ -267,9 +298,18 @@ uses io:
     no_deeds()
     joins = 0
     if tag == select.START:
-        lose_registers()
-        return to
+        return prove_opening(n, from, to)
+    if tag >= select.PASS && tag < select.TAKE:
+        return prove_pass(n, tag - select.PASS)
+    if tag >= select.TAKE && tag <= select.TAKE_LAST:
+        return prove_take(n, tag)
+    giver = 0
+    results = 0
+    if tag == select.ADDRESS && node(n, machine.BASE) == select.FRAME:
+        note_address()
     if tag == select.STACKED || tag == select.SPARING || tag == select.END_REGION:
+        note_address()
+        use_frame()
         run_node(n, ANYTHING, from, node(n, OWN))
         if deed_counts[DONE] != 0:
             strange("moves have another effect")
@@ -285,12 +325,8 @@ uses io:
         return to
     if tag == select.OPEN_REGION || tag == select.POP:
         return prove_pop(n, tag, from, to)
-    if tag == select.CALL:
-        run_node(n, tag, from, to)
-        wanted(n, tag)
-        if node(n, machine.RESULT) != 0:
-            finish_node(n, term(NAME, RESULT, n, 0, 0))
-        return compare_deeds(to)
+    if tag == select.CALL || tag == select.CALL_VALUE:
+        return prove_call(n, tag, from, to)
     if tag == select.REAL_ROOT:
         return prove_root(n, from, to)
     if tag == select.LITERAL:
@@ -372,6 +408,7 @@ uses io:
 func prove_pop(n: Int, tag: Int, from: Int, to: Int) -> Int
 uses io:
     if tag == select.OPEN_REGION:
+        note_address()
         run_node(n, tag, from, to)
         if height != column.read(depths, this_block) - 1 && node(n, machine.RESULT) == 0:
             return strange("the start of a region moves the machine stack")
@@ -462,27 +499,27 @@ uses io:
         here = next
     for r in 0..<16:
         both_ways[r] = registers[r]
+    keep_frame()
     let mark = undo_count
     follow(near, here)
     undo(mark)
+    restore_frame()
     for r in 0..<16:
         registers[r] = both_ways[r]
     return follow(far, there)
 
 func prove_return(n: Int, tag: Int, from: Int) -> Int
 uses io:
-    let result = value(node(n, machine.LEFT))
+    let words0 = abi.result_words(fact(ROUTINE))
+    var result = 0
+    if words0 == 0:
+        result = value(node(n, machine.LEFT))
+    if words0 != pass_count || words0 != 0 && node(n, machine.LEFT) != 0:
+        return strange("a function gives another number of words back")
     var goal = result
     if tag == select.RETURN_RECORD:
-        // The address for the record is an argument.
         let words = node(n, machine.KIND)
-        let frame = term(FRAME_BASE, 0, 0, 0, 0)
-        let k = home_at(16, 8)
-        if k >= 0:
-            goal = value(column.read(homes, k))
-        else:
-            deed(WANTED, LOADS, 8, sum(8, frame, 0, 0, 16), 0)
-            goal = read(8, sum(8, frame, 0, 0, 16))
+        goal = value(node(n, machine.BASE))
         if words <= 8:
             copied(result, 0, goal, 0, words)
         else:
@@ -495,6 +532,10 @@ uses io:
         at = where
     if kind == JUMPS && !host.thunk() || kind == BRANCHES:
         return strange("a return goes elsewhere")
-    if registers[0] != goal:
+    if kind == JUMPS:
+        return_step()
+    check_words()
+    pass_count = 0
+    if words0 == 0 && registers[0] != goal:
         return strange("the result of the function is wrong")
     return compare_deeds(at)

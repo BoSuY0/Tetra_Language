@@ -68,17 +68,39 @@ uses io:
 
 func finish_function(i: Int) -> Int
 uses io:
-    let words = ir.arg(i)
+    var words = ir.arg(i)
+    let results = abi.result_words(caller)
+    lift(depth - 1)
+    if results != 0:
+        return return_words(i, results)
+    var v = 0
+    var to = 0
+    if words > 0:
+        let source = depth - 1
+        read_local(ir.argument_place(ir.arguments() - 1))
+        to = full(depth - 1)
+        locate(source)
+        if operand(source, WHOLE) == FRAME && operand(source, PART) == 0 &&
+           some_variable(FRAME, operand(source, PLUS), words):
+            copy_values(source, to, 0, words)
+            words = 0
+            v = to
+        depth -= 1
+    if v == 0:
+        v = full(depth - 1)
     depth -= 1
-    lift(depth)
-    let v = full(depth)
+    leave_regions()
+    if words > 0:
+        return emit(RETURN_RECORD, 0, v, to, 0, words, 0)
+    return emit(RETURN, 0, v, 0, 0, 0, 0)
+
+func leave_regions() -> Int
+uses io:
     if region != 0:
         end_region(true)
     if region_paused:
         emit(PAUSE, 0, 0, 0, 0, 1, 0)
-    if words > 0:
-        return emit(RETURN_RECORD, 0, v, 0, 0, words, 0)
-    return emit(RETURN, 0, v, 0, 0, 0, 0)
+    return region
 
 // The end of the function takes all blocks back, and so does a repeated allocation.
 func end_region(returning: Bool) -> Int
@@ -94,9 +116,9 @@ func repeat_function(b: Int, i: Int) -> Int
 uses io:
     let words = ir.aux(i)
     for n in 0..<words:
-        // The last argument stands at 16. The others still wait for their old values.
+        // The others still wait for their old values.
         depth -= 1
-        save_word(16 + n * 8, depth)
+        save_word(ir.argument_place(words - 1 - n), depth)
     emit(JUMP, 0, 0, 0, 0, 0, 1)
     return link(b, 1, -1)
 
@@ -136,21 +158,67 @@ func gone(r: Int) -> Bool:
     let b = run(r, NUMBER)
     return b < machine.blocks_count() - 1 && machine.empty(b)
 
+// The next run that something reaches.
+func next_run(r0: Int) -> Int:
+    var r = r0 + 1
+    while r < run_count && run(r, NUMBER) == 0:
+        r += 1
+    return r
+
+// The last block takes the nodes of the next run too, because no other way leads there. The
+// operands either stay what they are, or they are values that wait for it.
+var open_block: Int
+var unsettled: Bool
+const CLOSED: Int = -1
+// The run where each block starts, or a negative number.
+var block_runs: ptr
+
+func one_way(b: Int) -> Bool:
+    return get(block_runs, b) >= 0 && run(get(block_runs, b), COMES) == 1
+
+// The run goes on with the next one, and nobody else does.
+func leads_alone(r: Int) -> Bool:
+    let to = run(r, TO)
+    return to == next_run(r) && to < run_count && run(to, COMES) == 1 && !host.debug()
+
+func leave_open(b: Int, r: Int, as_they_are: Bool) -> Int:
+    unsettled = as_they_are
+    open_block = b
+    return r
+
+// The run whose code stands in front.
+var front: Int
+
+// Only the run in front leads to this one.
+func only_behind(r: Int) -> Bool:
+    return front >= 0 && run(r, COMES) == 1 && (run(front, TO) == r || run(front, TAKEN) == r)
+
 func block_from(r: Int) -> Int
 uses io:
-    let b = machine.block()
-    block_start = machine.count()
-    forget_places()
+    var b = machine.block()
+    let own = b
+    block_runs = with_word(block_runs, b, r)
+    if open_block >= 0:
+        b = open_block
+    here = run(r, BEGIN)
+    if open_block >= 0 && !unsettled || !only_behind(r):
+        constant_round += 1
+    front = r
+    if open_block >= 0 && unsettled:
+        if loop_count != 0:
+            ready_count = 0
+    else:
+        block_start = machine.count()
+        forget_places()
+        depth = 0
+    open_block = CLOSED
     if loop_count != 0:
         know_words(r)
-    depth = 0
-    let begin = run(r, BEGIN)
-    here = begin
     for p in 0..<run(r, HEIGHT):
         let k = class_of(get(lists, run(r, LIST) + p))
-        if get(classes, k * CLASS + TRAITS) & PUSHED != 0:
+        if p == depth && get(classes, k * CLASS + TRAITS) & PUSHED != 0:
             push_form(PILED, 0, 0, 0, 0, 0)
-        else:
+        else if p == depth:
             push_held(get(classes, k * CLASS + VALUE), false)
         set(waiting, p, k)
     lower_run(r)
@@ -163,19 +231,78 @@ uses io:
         finish_function(run(r, TAIL))
     else if turn == REPEATS:
         repeat_function(b, run(r, TAIL))
+    else if turn == GOES && last == r && leads_alone(r):
+        leave_open(b, r, true)
     else if turn == GOES:
         meet_values()
         leave_to(b, run(r, TO))
     else:
         divide_ways(b, last)
     machine.assign(b, machine.TO, machine.count())
+    for k in (b + 1)..<(own + 1):
+        empty_block(k, machine.count())
     return b
+
+// Two ways that meet again became one that chooses their values.
+func go_on(b: Int, r: Int) -> Int
+uses io:
+    let next = next_run(r)
+    if next == run_count || run(next, NUMBER) != machine.part(b, machine.NEXT) - 1:
+        return 0
+    note(next, COMES, run(next, COMES) - 1)
+    if run(next, COMES) != 1:
+        return 0
+    machine.drop()
+    return leave_open(b, r, false)
+
+func with_word(table: ptr, i: Int, value: Int) -> ptr
+uses io:
+    let nil: ptr = 0
+    var one = table
+    if one == nil || i >= get(one, -1):
+        one = grown(one, i)
+    set(one, i, value)
+    return one
 
 func note_waiting(p: Int, k: Int) -> Int
 uses io:
     if p >= get(waiting, -1):
         waiting = grown(waiting, p)
     return set(waiting, p, k)
+
+// Each word that arrives in a register is the first value of a variable, or it goes to the frame
+// if something names its place there. Return the value that has to go there.
+func take_word(j: Int, code: Int) -> Int
+uses io:
+    let at = ir.argument_place(j)
+    let own = variable(at)
+    if own != 0:
+        emit(code, own, 0, 0, 0, 0, 0)
+        return 0
+    if cell(word_of(at)) & (USED | OPEN) == 0 && !host.debug():
+        return 0
+    let v = machine.value()
+    emit(code, v, 0, 0, 0, 0, 0)
+    return v
+
+func take_words() -> Int
+uses io:
+    let first = machine.count()
+    let results = abi.result_words(caller)
+    for j in 0..<abi.passed_words(ir.arguments(), results):
+        take_word(j, TAKE + j)
+    if ir.has_environment():
+        take_word(-1, TAKE_LAST)
+    let end = machine.count()
+    for n in first..<end:
+        let v = machine.node(n, machine.RESULT)
+        if v > commons:
+            var j = machine.node(n, machine.CODE) - TAKE
+            if j == TAKE_LAST - TAKE:
+                j = -1
+            let at = ir.argument_place(j)
+            emit(STORE, 0, v, frame_base(at), 0, LONG, at)
+    return end
 
 func build(entry: Int, stop: Int) -> Int
 uses io:
@@ -186,15 +313,16 @@ uses io:
             live = run(r, NUMBER)
             falls = falls || run(r, TO) == run_count || run(r, TAKEN) == run_count
     trap_block = live + 1
-    machine.open(commons, ir.arg(head), host.debug())
+    machine.open(commons, ir.arg(head), host.debug(), host.debug() || host.memory_holders())
     for k in 0..<touched_count:
         let word = get(touched, k)
-        if cell(word) == SINGLE | USED:
+        if cell(word) & VALUES == SINGLE | USED:
             machine.settle(get(numbers, word), offset_of(word))
     here = head
     machine.block()
     block_start = 0
     emit(START, 0, 0, 0, 0, 0, 0)
+    take_words()
     if region != 0:
         emit(OPEN_REGION, region_mark, 0, 0, 0, region, 0)
     if region_paused:
@@ -202,16 +330,19 @@ uses io:
     emit(JUMP, 0, 0, 0, 0, 0, 1)
     machine.assign(0, machine.TO, machine.count())
     link(0, 1, -1)
-    var before = false
+    block_runs = with_word(block_runs, 0, -1)
+    open_constants()
+    front = -1
+    open_block = CLOSED
     for r in 0..<run_count:
         if run(r, NUMBER) != 0:
-            let alone = run(r, COMES) == 1
             if loop_count != 0 && loop_at(r) >= 0:
-                read_words(loop_at(r))
+                block_runs = with_word(block_runs, read_words(loop_at(r)), -1)
             let b = block_from(r)
-            if !host.debug():
-                choose_values(b, alone, before)
-            before = alone
+            if open_block < 0 && !host.debug():
+                let top = choose_values(b)
+                if top >= 0:
+                    go_on(top, r)
     if falls:
         let b = machine.block()
         here = tail - 1

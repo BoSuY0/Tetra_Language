@@ -83,7 +83,7 @@ func pack() -> Int:
     bin.pair(0x89, 0xc0)
     bin.triple(0x48, 0xc1, 0xe2)
     bin.byte0(32)
-    return bin.triple(0x48, 0x09, 0xd0)
+    return bin.triple(0x48, 0x9, 0xd0)
 
 func destination() -> Int:
     return machine.mem(0x8b, 1, 5, 16)
@@ -168,6 +168,8 @@ uses io:
 pub func wrapper(id: Int, pc: Int, fail: Int) -> Int
 uses io:
     let op = provider.operation(id)
+    if op != 0:
+        machine.receive(machine.words(id), machine.result_words(id))
     if op < 0:
         if op == -2:
             machine.mem(0x8b, 0, 4, 16)

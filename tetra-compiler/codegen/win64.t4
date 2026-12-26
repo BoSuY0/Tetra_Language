@@ -275,8 +275,7 @@ uses io:
     if sym.record(result):
         abi.mem(0x8d, RAX, RBX, logical[RESULT])
         bin.byte0(0x50)
-    bin.byte0(0xe8)
-    links.fix(sym.value(id))
+    abi.call(id)
     if sym.record(result):
         abi.mem(0x8d, RCX, RBP, logical[RESULT] - scratch - 56)
         if hidden != 0:

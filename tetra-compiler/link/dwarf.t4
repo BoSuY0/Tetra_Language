@@ -198,7 +198,7 @@ uses io:
         let at = widths.local_offset(i)
         if at == 0:
             continue
-        // Arguments lie above the saved frame pointer.
+        // The front of the compiler gives arguments an offset above the saved frame pointer.
         if at > 0:
             bin.byte0(6)
         else:
@@ -208,7 +208,7 @@ uses io:
         bin.word(described(widths.local_typ(i)))
         let size = bin.pos()
         bin.pair(0, 0x91)
-        signed_leb(at)
+        signed_leb(widths.local_home(i))
         if structure(widths.local_typ(i)):
             // A record slot holds the address of its fields.
             bin.byte0(6)

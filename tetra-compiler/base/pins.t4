@@ -19,7 +19,7 @@ pub func digest(row: borrow String) -> wire.View:
 
 // Lists of files. The toolchain index holds every file that an installed compiler carries.
 pub const TOOLCHAIN = "tetra-compiler/runtime/toolchain.index
-1407758e3fa76cbdf6332e2ca44aa15b8e6532e6d3d100d61b78897b0d5b1eec"
+35128be599290751ae09ba25373a31eca60a546a676ddeb08f336fc80d3fcf4b"
 pub const LIBRARY = "tetra-compiler/runtime/library.index
 d4d1c1a7f6935a027877bbffb09e235185323df31d751cc39ee99fecf3e20e62"
 pub const STANDARD = "tetra-compiler/runtime/standard.index
@@ -33,7 +33,7 @@ bdffcd2d2ff6548a0fe69e823c9baf069d479a333a0635f334fa6507d6c36282"
 pub const PRIVACY_TOKEN = "runtime/selfhost/privacy_token_linux_x64.tetra
 70ef6a9465781f8852feb560583d9f85a3dc941ba8c47f66e5953e9995a083b4"
 pub const FAULT_TRACE = "runtime/selfhost/fault_linux_x64.tetra
-d2af5af859efeaea1f3795efb37de8a6c8961c963059ff873e6059abbde91346"
+6afeddead27808610126ea607c12008d047c04532ce37e1b4c7f789d920038ed"
 pub const FAULT_SIGNALS = "tetra-compiler/runtime/fault_signals.t4
 cc55bf3eacb2ca3201f99adb8223a0f7d44862205dabaabb084de0dd48a07abf"
 pub const TELEMETRY = "tetra-compiler/runtime/telemetry.t4

@@ -210,6 +210,31 @@ uses io:
     fill(read0, 1, of(one, READS))
     return fill(one, READS, entry)
 
+// The node that reads the operand of this one or gives its result.
+func acting(n: Int) -> Int:
+    var at = n
+    while rules[node(at, CODE)] & BEFORE != 0:
+        at += 1
+    while rules[node(at, CODE)] & BEHIND != 0:
+        at -= 1
+    return at
+
+// The node that names the operand for the one that reads it.
+func namer(n: Int, v: Int) -> Int:
+    var at = n
+    while at > 0 && node(at, LEFT) != v && rules[node(at - 1, CODE)] & BEFORE != 0:
+        at -= 1
+    if node(at, LEFT) == v:
+        return at
+    return n
+
+// The node that names the value as a result of this one.
+func giver(n: Int, v: Int) -> Int:
+    var at = n
+    while node(at, RESULT) != v && rules[node(at + 1, CODE)] & BEHIND != 0:
+        at += 1
+    return at
+
 // The start of the list of spans. Those at the same place keep their order.
 func enlist(s: Int) -> Int:
     let one = row(spans, s * SPAN)
@@ -321,8 +346,11 @@ uses io:
             let rule0 = rules[of(where, CODE)]
             here = beside(here, -SPOT)
             clear_spot(here, b)
+            var acts = n
+            if rule0 & (BEFORE | BEHIND) != 0:
+                acts = acting(n)
             if rule0 & GIVES != 0 && of(where, RESULT) > 0 &&
-               !define(of(where, RESULT), n, start, rule0):
+               !define(of(where, RESULT), acts, start, rule0):
                 if rule0 & PURE != 0:
                     fill(where, CODE, 0)
                     continue
@@ -335,7 +363,7 @@ uses io:
                 set(takers, taker_at, n)
             if rule0 & USES == 0:
                 continue
-            let at = n * 4
+            let at = acts * 4
             if rule0 & USES_LEFT != 0:
                 touch(of(where, LEFT), start, at + (rule0 >> LATE & 1), rule0 & NEEDS_LEFT != 0)
             if rule0 & USES_BASE != 0:

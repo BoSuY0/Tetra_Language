@@ -75,7 +75,7 @@ pub func match_update(start: Int) -> Int:
     let record = sym.element(array) - 32
     let slot = ir.arg(start + 4)
     let index = ir.arg(start + 1)
-    if ir.arg(start + 2) != array || slot >= 0 || slot == index ||
+    if ir.arg(start + 2) != array || ir.argued(slot) || slot == index ||
        sym.size(record) > FIELDS || ir.aux(start + 3) != sym.size(record):
         return 0
     for f in 0..<sym.size(record):

@@ -2025,17 +2025,23 @@ uses io:
         sym.bind(id, head)
         if interfaces.imported(sym.owner(id)):
             // The declaration bodies in .t4i files carry no executable code.
-            ir.emit(ir.IMPORT, id, 0)
-            ir.emit(ir.RET, 0, 0)
+            // The result of the foreign code goes to a record of this body.
+            let words = sym.returned(sym.typ(id))
+            var block = 0
+            if words != 0:
+                block = sym.reserve(words * 8)
+            ir.emit(ir.IMPORT, id, block)
+            ir.emit(ir.RET, words, 0)
+            ir.patch(head, sym.stack())
             id = ir.next_function()
             continue
         if dynamic.adapter(id):
             ir.patch(head, sym.stack())
             id = ir.next_function()
             continue
-        let worker = futures.packet_worker(id)
+        let worker = actors.packet_worker(id)
         if worker != 0:
-            futures.adapter(id)
+            actors.unpack(id)
             ir.patch(head, sym.stack())
             id = ir.next_function()
             continue

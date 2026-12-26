@@ -85,6 +85,34 @@ p examples/cli/ffi/io_sample.txt @/examples/cli/ffi/io_sample.txt
 # C code only borrows an address.
 . compile lent exe linux-x64 @/testdata/selfhost/lent_bytes.t4
 $ lent
+= two functions that give C the same entry, which stands in the first one behind a shorter jump
+: entries.t4
++ func more(a: i32) -> i32:
++     return a + 1i32
++
++ func first(n: Int) -> Int
++ uses link:
++     if n == 0:
++         return 0
++     let sum = first(n - 1) * 3
++     unsafe:
++         let add = more as extern "C" fn(i32) -> i32
++         return sum + add(n as i32) as Int
++
++ func second(n: Int) -> Int
++ uses link:
++     if n == 0:
++         return 0
++     let sum = second(n - 1) * 5
++     unsafe:
++         let add = more as extern "C" fn(i32) -> i32
++         return sum + add(n as i32) as Int
++
++ func main() -> Int
++ uses link:
++     return first(3) * 100 + second(3) - 3169
+. compile entries exe linux-x64 entries.t4
+$ entries
 = objects and libraries with C clients
 ( client EMIT EXT SOURCE CLIENT FLAG
 . compile first.{EXT} {EMIT} linux-x64 {FLAG} @/{SOURCE}

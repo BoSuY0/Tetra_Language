@@ -2,6 +2,7 @@
 // A slice is a handle to [length, data pointer]; a window shares the original backing.
 module codegen.storage
 
+import codegen.abi as abi
 import codegen.addressing as addressing
 import codegen.collections as collections
 import codegen.heap as heap
@@ -179,8 +180,7 @@ func arena(fail: Int) -> Int:
 
 pub func checkpoint(bytes: Bool) -> Int:
     if plan.enabled():
-        bin.byte0(0xe8)
-        links.fix(sym.value(plan.checkpoint(bytes)))
+        abi.call(plan.checkpoint(bytes))
         return bin.byte0(0x50)
     bin.pair(0xff, 0x35)
     return links.data(sym.storage())

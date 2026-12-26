@@ -41,9 +41,8 @@ const CALLS: Int = 6
 const BLOCK_COPY: Int = 7
 const LEAVES: Int = 8
 const TRAPS: Int = 9
-const REPLACES: Int = 10
 // The next one does not happen on this condition.
-const SKIPS: Int = 11
+const SKIPS: Int = 10
 
 func no_deeds() -> Int:
     deed_counts[DONE] = 0
@@ -101,6 +100,8 @@ uses io:
 
 func push(t: Int) -> Int
 uses io:
+    if this_block != 0 || height != 0:
+        use_frame()
     if height + 2 >= pile_room:
         pile = column.grown(pile, pile_room)
         pile_room *= 2
@@ -109,6 +110,7 @@ uses io:
 
 func pop() -> Int
 uses io:
+    use_frame()
     if height <= 0:
         complain("the machine stack is empty")
         return unknown()
@@ -167,7 +169,7 @@ uses io:
     for v in 1..<(values + 1):
         let at = home(v)
         if at != 0:
-            if at & 7 != 0 || at < -fact(FRAME) || at >= 0 && at < 16:
+            if at & 7 != 0 || at < -fact(EXTENT) || at >= 0 && at < 16:
                 complain("a home lies outside of the frame")
             if at < lowest:
                 lowest = at

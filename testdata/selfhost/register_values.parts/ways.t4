@@ -1,0 +1,254 @@
+// The ways of a call. Most calls name their function. The others go through a small function
+// that reaches the same one in another way, so the result has to be the same.
+module register_values
+
+const DIRECT: Int = 0
+// Through a function value, through a closure that knows the last argument, or through C.
+const VALUED: Int = 1
+const ENCLOSED: Int = 2
+const OUTSIDE: Int = 3
+// The function between throws an odd result, or it gives or takes everything in one record.
+const THROWN: Int = 4
+const WIDE: Int = 5
+const PACKED: Int = 6
+const WAYS: Int = 7
+
+// The ways to each function that the program needs, one bit for each.
+var needed: [24]Int
+const WAY_NAMES: String = "f       valued_ within_ outside_caught_ narrow_ packed_ "
+
+func way_of(n: Int, f: Int) -> Int:
+    var way = (n + n / 8) % (WAYS * 2)
+    if listed && way != DIRECT && way < WAYS:
+        way = PACKED
+    // A direct call of the function that runs becomes a jump.
+    if way >= WAYS || f == present && way < PACKED || way >= WIDE && parameters[f] == 0:
+        return DIRECT
+    if way == ENCLOSED && parameters[f] == 0:
+        return VALUED
+    return way
+
+func call_name(n: Int, f: Int) -> Int:
+    let way = way_of(n, f)
+    needed[f] = needed[f] | 1 << way
+    for k in 0..<8:
+        let letter = WAY_NAMES[way * 8 + k] as Int
+        if letter != 32:
+            bin.byte0(letter)
+    return bin.number(f)
+
+func effects() -> Int:
+    if simple:
+        return bin.raw(" uses link")
+    return bin.raw(" uses alloc, link, mem")
+
+func parameter_type(f: Int, v: Int) -> Int:
+    return type_name(variable_type[f * VARIABLES + v])
+
+// The first parameters with their names, or only one of both.
+func parameter_list(f: Int, count0: Int, names: borrow String, types: Bool) -> Int:
+    for v in 0..<count0:
+        if v > 0:
+            bin.raw(", ")
+        if names.len != 0:
+            named(names, v)
+        if names.len != 0 && types:
+            bin.raw(": ")
+        if types:
+            parameter_type(f, v)
+    return count0
+
+func function_type(f: Int, count0: Int, names: borrow String) -> Int:
+    bin.raw("fn(")
+    parameter_list(f, count0, names, true)
+    bin.raw(") -> ")
+    type_name(result[f])
+    return effects()
+
+func way_head(f: Int, name: borrow String, more: borrow String) -> Int:
+    named(name, f)
+    bin.raw("(")
+    parameter_list(f, parameters[f], "p", true)
+    return bin.raw(more)
+
+func way_result(f: Int) -> Int:
+    bin.raw(") -> ")
+    type_name(result[f])
+    return finish_head()
+
+func direct_call(f: Int) -> Int:
+    named("f", f)
+    bin.raw("(")
+    parameter_list(f, parameters[f], "p", false)
+    return bin.raw(")")
+
+func not_inline(f: Int) -> Int:
+    if f % 3 != 0:
+        bin.raw("@inline(never)\n")
+    return f
+
+func write_valued(f: Int) -> Int:
+    let words = parameters[f]
+    not_inline(f)
+    way_head(f, "func through_", "")
+    if words != 0:
+        bin.raw(", ")
+    bin.raw("cb: ")
+    function_type(f, words, "")
+    way_result(f)
+    bin.raw("    return cb(")
+    parameter_list(f, words, "p", false)
+    bin.raw(")\n\n")
+    way_head(f, "func valued_", "")
+    way_result(f)
+    named("    return through_", f)
+    bin.raw("(")
+    parameter_list(f, words, "p", false)
+    if words != 0:
+        bin.raw(", ")
+    named("f", f)
+    return bin.raw(")\n\n")
+
+func write_enclosed(f: Int) -> Int:
+    let words = parameters[f] - 1
+    not_inline(f)
+    way_head(f, "func within_", "")
+    way_result(f)
+    bin.raw("    let cb = ")
+    function_type(f, words, "q")
+    bin.raw(":\n        return f")
+    bin.number(f)
+    bin.raw("(")
+    parameter_list(f, words, "q", false)
+    if words != 0:
+        bin.raw(", ")
+    named("p", words)
+    bin.raw(")\n    return cb(")
+    parameter_list(f, words, "p", false)
+    return bin.raw(")\n\n")
+
+func write_outside(f: Int) -> Int:
+    not_inline(f)
+    way_head(f, "func outside_", "")
+    way_result(f)
+    bin.raw("    unsafe:\n        let cb = ")
+    named("f", f)
+    bin.raw(" as extern \"C\" fn(")
+    parameter_list(f, parameters[f], "", true)
+    bin.raw(") -> ")
+    type_name(result[f])
+    bin.raw("\n        return cb(")
+    parameter_list(f, parameters[f], "p", false)
+    return bin.raw(")\n\n")
+
+func write_thrown(f: Int) -> Int:
+    let ty = result[f]
+    not_inline(f)
+    way_head(f, "func thrown_", ") -> ")
+    type_name(ty)
+    bin.raw(" throws Miss")
+    finish_head()
+    bin.raw("    let r = ")
+    direct_call(f)
+    bin.raw("\n    if r as i64 & 1i64 == 1i64:\n        throw Miss.odd(r as i64)\n")
+    bin.raw("    if r as i64 & 2i64 == 2i64:\n        missed = r as i64\n")
+    bin.raw("        throw Miss.other\n    return r\n\n")
+    way_head(f, "func caught_", "")
+    way_result(f)
+    named("    return catch thrown_", f)
+    bin.raw("(")
+    parameter_list(f, parameters[f], "p", false)
+    bin.raw("):\n    case Miss.odd(n):\n        n as ")
+    type_name(ty)
+    bin.raw("\n    case Miss.other:\n        missed as ")
+    type_name(ty)
+    return bin.raw("\n\n")
+
+// A record with the arguments, and one that also has the result in front of them.
+func write_pack(f: Int, with_result: Bool) -> Int:
+    if with_result:
+        named("struct Wide", f)
+        bin.raw(":\n    r: ")
+        type_name(result[f])
+        bin.raw("\n")
+    else:
+        named("struct Pack", f)
+        bin.raw(":\n")
+    for v in 0..<parameters[f]:
+        named("    x", v)
+        bin.raw(": ")
+        parameter_type(f, v)
+        bin.raw("\n")
+    return bin.raw("\n")
+
+func pack_values(f: Int) -> Int:
+    for v in 0..<parameters[f]:
+        if v > 0:
+            bin.raw(", ")
+        named("x", v)
+        bin.raw(": ")
+        named("p", v)
+    return bin.raw(")")
+
+func write_wide(f: Int) -> Int:
+    write_pack(f, true)
+    not_inline(f)
+    way_head(f, "func wide_", ") -> Wide")
+    bin.number(f)
+    finish_head()
+    named("    return Wide", f)
+    bin.raw("(r: ")
+    direct_call(f)
+    bin.raw(", ")
+    pack_values(f)
+    bin.raw("\n\n")
+    way_head(f, "func narrow_", "")
+    way_result(f)
+    named("    let all = wide_", f)
+    bin.raw("(")
+    parameter_list(f, parameters[f], "p", false)
+    bin.raw(")\n")
+    for v in 0..<parameters[f]:
+        named("    if all.x", v)
+        named(" != p", v)
+        bin.raw(":\n        return (~all.r) as ")
+        type_name(result[f])
+        bin.raw("\n")
+    return bin.raw("    return all.r\n\n")
+
+func write_packed(f: Int) -> Int:
+    write_pack(f, false)
+    not_inline(f)
+    named("func unpacked_", f)
+    named("(all: Pack", f)
+    way_result(f)
+    named("    return f", f)
+    bin.raw("(")
+    parameter_list(f, parameters[f], "all.x", false)
+    bin.raw(")\n\n")
+    way_head(f, "func packed_", "")
+    way_result(f)
+    named("    return unpacked_", f)
+    named("(Pack", f)
+    bin.raw("(")
+    pack_values(f)
+    return bin.raw(")\n\n")
+
+func write_ways() -> Int:
+    bin.raw("\nenum Miss:\n    case odd(i64)\n    case other\n\nvar missed: i64\n\n")
+    for f in 0..<FUNCTIONS:
+        let ways = needed[f]
+        needed[f] = 0
+        if ways >> VALUED & 1 != 0:
+            write_valued(f)
+        if ways >> ENCLOSED & 1 != 0:
+            write_enclosed(f)
+        if ways >> OUTSIDE & 1 != 0:
+            write_outside(f)
+        if ways >> THROWN & 1 != 0:
+            write_thrown(f)
+        if ways >> WIDE & 1 != 0:
+            write_wide(f)
+        if ways >> PACKED & 1 != 0:
+            write_packed(f)
+    return 0

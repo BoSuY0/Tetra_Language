@@ -332,8 +332,12 @@ uses io:
     if what == SET_ALONE:
         stack[at_row(ROWS, ty)] = a
         return GOES_ON
-    if what == GET_ROW || what == TAKE_ROW:
+    if what == GET_ROW:
         return move_row(ROWS, row_of(a), -1, 0i64, row_named)
+    if what == TAKE_ROW:
+        // The record moves as a whole, and the list gets a new one with its fields.
+        move_row(ROWS, row_of(a), -1, 0i64, false)
+        return move_row(row_of(a), ROWS, -1, 0i64, true)
     if what == PUT_ROW:
         return move_row(row_of(a), ROWS, -1, 0i64, row_named)
     let b = compute(second[n])

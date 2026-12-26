@@ -49,7 +49,7 @@ func operand_bytes(reg: Int, front: u64, bits: Int) -> Int:
         let index0 = rm_scale << 6 | (rm_index & 7) << 3 | 5
         bin.piece(front | (4 | middle | index0 << 8) as u64 << bits, size + 2)
         return bin.word(rm_offset)
-    if base0 == select.FRAME:
+    if base0 == select.FRAME || base0 == select.ARGUMENTS:
         base0 = 5
     var form = 0x80
     if rm_offset == 0 && base0 & 7 != 5:

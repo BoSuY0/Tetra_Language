@@ -21,7 +21,7 @@ pub const KIND: Int = 5
 pub const VALUE: Int = 6
 // The instruction of the IR that the node belongs to.
 pub const SITE: Int = 7
-const NODE: Int = 8
+pub const NODE: Int = 8
 
 // What a node does with its operands. A late operand is still read when the result or the
 // registers that the node destroys have their new value, so it cannot share a register with them.
@@ -49,6 +49,12 @@ pub const CALLS: Int = 4096
 pub const FOLLOWS: Int = 8192
 // It destroys some registers.
 const DESTROYS: Int = 16384
+// It only names the left operand of the next node that is not like it, and the register where
+// that one wants it. So a node can have many operands, and it reads them all at the same time.
+pub const BEFORE: Int = 32768
+// It only names a result of the last node that is not like it, and its register. All of them
+// come at the same time.
+pub const BEHIND: Int = 65536
 
 // A block: its nodes, its loops, and where it goes to.
 pub const FROM: Int = 0
@@ -118,9 +124,11 @@ var span_count: Int
 var read_count: Int
 // The values up to this one can be alive in more than one block.
 var shared: Int
-// The bytes that the frame has, and the words that the scan adds.
+// The bytes that the frame has for objects, and the words that the scan adds. These stand next to
+// the start of the frame, so their addresses are short, or behind the objects.
 var frame: Int
 var extra: Int
+var fixed: Bool
 var faithful: Bool
 var rules: [96]Int
 // The registers that a node destroys, one bit each. The registers that it wants for its result,
@@ -148,8 +156,9 @@ pub func withdraw() -> Int:
     return 0
 
 // Start a function. The numbers up to `common` belong to values that can be alive in more than
-// one block. With `exact`, every definition reaches the frame.
-pub func open(common: Int, bytes: Int, exact: Bool) -> Int
+// one block. With `exact`, every definition reaches the frame. Without `stays`, only objects have
+// places in the first `bytes` of it, and `make_room` moves them.
+pub func open(common: Int, bytes: Int, exact: Bool, stays: Bool) -> Int
 uses io:
     nodes = fitted(nodes, 4096)
     blocks = fitted(blocks, 4096)
@@ -161,6 +170,7 @@ uses io:
     frame = bytes
     extra = 0
     faithful = exact
+    fixed = stays
     for _ in 0..<common:
         value()
     return common
@@ -179,8 +189,20 @@ uses io:
     fill(one, FLAGS, 0)
     return value_count
 
+// This word of the frame belongs to the value, if words have fixed places or it is a word of the
+// call on the machine stack.
 pub func settle(v: Int, home: Int) -> Int:
+    if !fixed && home < 0:
+        return 0
     return set(values, v * RECORD + HOME, home)
+
+// The objects move behind the homes. The first `unused` bytes in front of them are not in use.
+// Return how far they move.
+pub func make_room(unused: Int) -> Int:
+    if fixed:
+        return 0
+    frame -= unused
+    return extra * 8 - unused
 
 pub func values_count() -> Int:
     return value_count
@@ -213,6 +235,9 @@ func mark(n: Int, name: Int, value0: Int) -> Int:
 
 pub func change(n: Int, name: Int, value0: Int) -> Int:
     return set(nodes, n * NODE + name, value0)
+
+pub func rule_of(code: Int) -> Int:
+    return rules[code]
 
 pub func rule(n: Int) -> Int:
     return rules[get(nodes, n * NODE)]

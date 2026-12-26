@@ -296,8 +296,7 @@ uses io:
     let program = id == sym.entry() && host.memory_holders()
     if program:
         telemetry.start()
-    bin.byte0(0xe8)
-    links.fix(sym.value(id))
+    abi.call(id)
     if program:
         telemetry.flush()
     if sym.record(result):

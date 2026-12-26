@@ -72,6 +72,8 @@ var styles: [24]Int
 var checker: Int
 // The program has no lists, so it needs no heap.
 var simple: Bool
+// The numbers that all functions share are a list. Then no function is a value or gives a record.
+var listed: Bool
 // How many numbers stand behind the fields of a record in the list, and whether it owns a String
 // and a list.
 var rest_words: Int
@@ -151,6 +153,7 @@ uses io, link:
     random = seed as u64 * 2654435761u64 + 88172645463325252u64
     count = 0
     simple = seed % 3 == 0
+    listed = !simple && seed % 2 == 0
     let sizes = [0, 0, 0, 3, 12, 40]
     rest_words = sizes[draw(6)]
     row_named = chance(30)

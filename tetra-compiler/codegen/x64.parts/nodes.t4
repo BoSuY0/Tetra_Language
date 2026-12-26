@@ -8,7 +8,7 @@ uses io:
     let kind = column.of(one, machine.KIND)
     let n0 = column.of(one, machine.VALUE)
     let left = column.of(one, machine.LEFT)
-    if tag == 0:
+    if tag == 0 || tag >= select.PASS && tag <= select.TAKE_LAST:
         return 0
     if tag == select.PUSH:
         let r = value_place(left, n)
@@ -17,7 +17,10 @@ uses io:
         use_place(left, r)
         return code(false, 0xff, 6)
     if tag == select.CALL:
-        return call_node(n, kind, column.of(one, machine.INDEX), n0)
+        pass_words(n)
+        bin.byte0(0xe8)
+        links.fix(sym.value(n0))
+        return end_call(n, column.of(one, machine.INDEX))
     if tag == select.BRANCH:
         return branch_node(n)
     if tag == select.LOAD || tag == select.FETCH:
@@ -50,9 +53,11 @@ uses io:
     if tag == select.CONSTANT:
         return number_node(n, n0, kind)
     if tag == select.RETURN:
-        in_exact(left, n, 0, true)
-        fault.leave(1)
-        return addressing.finish()
+        if left != 0:
+            in_exact(left, n, 0, true)
+        else:
+            pass_words(n)
+        return close_frame()
     if tag == select.LITERAL:
         return literal_node(n, n0)
     if tag == select.COMPARE_PLACE:
@@ -82,7 +87,14 @@ uses io:
     if tag == select.DROP:
         return drop_words(n0)
     if tag == select.START:
-        return instruction(ir.ENTER, machine.frame_bytes() + watch_room(), ir.aux(entry))
+        if is_open(0):
+            open_frame(extent)
+            clear_headers(ir.aux(entry))
+        if journal_on:
+            note_position(n, 1)
+        if machine.results(n) > 0:
+            moves()
+        return bin.pos()
     if tag >= select.REAL && tag <= select.REAL_RESIZE || tag == select.REAL_ROOT:
         return real_node(n, tag, left, base0, wide, n0)
     return rare_node(n, tag, kind, n0, left, base0, wide)
@@ -143,6 +155,11 @@ func rare_node(n: Int, tag: Int, kind: Int, n0: Int, left: Int, base0: Int, wide
 uses io:
     if tag == select.SELECT:
         return select_node(n, left, base0, n0)
+    if tag == select.CALL_VALUE:
+        in_exact(left, n, SCRATCH, true)
+        pass_words(n)
+        abi.call_value(storage.closures())
+        return end_call(n, field(n, machine.INDEX))
     if tag >= select.OPEN_REGION && tag <= select.PAUSE:
         return region_node(n, tag, kind)
     if tag == select.ADDRESS:
@@ -227,7 +244,7 @@ uses io:
         bin.pair(0xf, 0xc8 + (to & 7))
         return finish_node(n, to)
     if tag == select.RETURN_RECORD:
-        return return_record(n, left, kind)
+        return return_record(n, left, base0, kind)
     if tag == select.TRAP:
         return bin.pair(0xf, 0xb)
     return errors.fail("a node has no code")
@@ -501,20 +518,31 @@ uses io:
     code(wide && mask < 0, 0xf7, 0)
     return bin.word(mask)
 
-func call_node(n: Int, kind: Int, words: Int, id: Int) -> Int
+// The words of a call in their registers. Numbers and addresses come last, because their
+// registers can be the old places of values.
+func pass_words(n: Int) -> Int
 uses io:
-    bin.byte0(0xe8)
-    links.fix(sym.value(id))
-    if kind & select.PILES != 0:
-        if words == 0:
-            return bin.byte0(0x50)
-        // The result takes the place of the first argument.
-        use_memory(4, NO_INDEX, 0, words * 8 - 8)
-        code(true, 0x89, 0)
-        return drop_words(words - 1)
+    if machine.operands(n) > 0:
+        moves()
+    var k = n - 1
+    while k >= 0 && machine.rule(k) & machine.BEFORE != 0:
+        let kind = field(k, machine.KIND)
+        let to = abi.word_register(field(k, machine.CODE) - select.PASS)
+        if kind == select.NUMBER_WORD:
+            constant_register(field(k, machine.VALUE), field(k, machine.INDEX), to, false)
+        else if kind == select.PLACE_WORD:
+            use_memory(field(k, machine.BASE), NO_INDEX, 0, field(k, machine.VALUE))
+            code(true, 0x8d, to)
+        k -= 1
+    return k
+
+func end_call(n: Int, words: Int) -> Int
+uses io:
     drop_words(words)
     let v = field(n, machine.RESULT)
     if v == 0:
+        if machine.results(n) > 0:
+            moves()
         return 0
     let to = machine.result_place(n)
     if to == machine.MEMORY:
@@ -591,18 +619,21 @@ uses io:
     code(true, 0x8d, 7)
     return collections.fields(how >> 1, 7, 0, false, true)
 
-func return_record(n: Int, left: Int, words: Int) -> Int
+// Copy the record to the address that the caller gave, which is also the result.
+func return_record(n: Int, left: Int, base0: Int, words: Int) -> Int
 uses io:
-    in_exact(left, n, 6, true)
-    use_memory(select.FRAME, NO_INDEX, 0, 16)
-    code(true, 0x8b, 0)
+    let from = value_place(left, n)
+    let to = value_place(base0, n)
     if words <= 8:
-        copy_block(6, 0, 0, 0, words)
+        copy_block(from, 0, to, 0, words)
+        move_register(true, 0, to)
     else:
+        move_register(true, SCRATCH, to)
+        move_register(true, 6, from)
+        move_register(true, 0, SCRATCH)
         move_register(true, 7, 0)
         collections.copy_words(words)
-    fault.leave(1)
-    return addressing.finish()
+    return close_frame()
 
 func real_prefix(wide: Bool) -> Int:
     if wide:

@@ -1,0 +1,84 @@
+// Where the function whose code is written now finds the words of its call: the arguments from
+// left to right, and behind them the address for a large result. A word that arrives in a
+// register gets a place at the end of the frame, so it is a variable like all others. The other
+// words stand on the machine stack behind rbp of the caller and the address of the return.
+// The environment of a closure has the number -1.
+module check.code
+
+// The words of the call, and how many of them arrive in registers.
+var called: Int
+var arriving: Int
+// The bytes of the frame in front of the places for them.
+var private_bytes: Int
+var placed: Bool
+var enclosed: Bool
+
+// The function between these instructions gets up to `limit` words in registers. Its operations
+// name the new places from now on.
+pub func place_arguments(entry: Int, stop: Int, words: Int, limit: Int) -> Int:
+    called = words
+    arriving = words
+    if words > limit:
+        arriving = limit
+    placed = false
+    enclosed = false
+    if limit == 0:
+        arriving = 0
+        return 0
+    let bytes = args[entry]
+    for i in (entry + 1)..<stop:
+        if args[i] > 0:
+            let operand = operands[ops[i] as Int] as Int
+            if operand == HOME || operand == BLOCK:
+                let j = argument_word(args[i])
+                if j < arriving:
+                    args[i] = -bytes - 8 * (place_number(j) + 1)
+                enclosed = enclosed || j < 0
+    private_bytes = bytes
+    placed = true
+    args[entry] = bytes + 8 * arriving
+    if enclosed:
+        args[entry] = args[entry] + 8
+    return arriving
+
+// The objects in the frame of this function move down by some bytes.
+pub func move_objects(entry: Int, stop: Int, down: Int) -> Int:
+    for i in (entry + 1)..<stop:
+        let tag = ops[i] as Int
+        if args[i] < 0 && (operands[tag] == HOME as u8 || operands[tag] == BLOCK as u8):
+            args[i] -= down
+        if extra[i] < 0 && details[tag] == BLOCK as u8:
+            extra[i] -= down
+    return down
+
+func place_number(j: Int) -> Int:
+    if j < 0:
+        return arriving
+    return j
+
+// The offset of a word from rbp.
+pub func argument_place(j: Int) -> Int:
+    if !placed || j >= arriving:
+        return 16 + 8 * (called - 1 - j)
+    return -private_bytes - 8 * (place_number(j) + 1)
+
+// Whether this word of the frame has a value when the function starts.
+pub func argued(offset: Int) -> Bool:
+    return offset >= 0 || placed && offset < -private_bytes
+
+pub func argument_word(offset: Int) -> Int:
+    if offset >= 0:
+        return called + 1 - offset / 8
+    let j = (-offset - private_bytes) / 8 - 1
+    if j >= arriving:
+        return -1
+    return j
+
+pub func arguments() -> Int:
+    return called
+
+pub func arriving_words() -> Int:
+    return arriving
+
+pub func has_environment() -> Bool:
+    return enclosed

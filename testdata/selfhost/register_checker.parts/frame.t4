@@ -1,0 +1,152 @@
+// The frame of a function: where the code opens and closes it, and what the reports of faults say
+// about it at each instruction.
+module main
+
+// The rules of a report: the address of the return is on top of the machine stack, or the word of
+// rbp is in front of it, or rbp has the address of that word.
+const NO_FRAME: Int = 0
+const PUSHED: Int = 1
+const FRAMED: Int = 2
+var frame: Int
+// The bytes below the word of rbp.
+var reserved: Int
+// The rule of the table at each byte.
+var rules: ptr
+var rules_room: Int
+// The same at a branch, for its second way.
+var both_frames: Int
+var both_reserved: Int
+var both_heights: Int
+
+func opened() -> Bool
+uses io:
+    return frame == FRAMED && reserved == fact(EXTENT)
+
+func block_open(b: Int) -> Bool:
+    return part(b, OPEN) != 0
+
+// The blocks with a node that gives an address of a word in the frame, or can do that. Code that
+// only needs one to copy words does not count: no value gets it.
+var takers: ptr
+
+func note_address() -> Int
+uses io:
+    column.write(takers, this_block, 1)
+    return this_block
+
+// Such an address can be anywhere behind these blocks, so the frame stays open there. And a frame
+// that is closed never opens again, because its words would be lost.
+func prove_ways() -> Int
+uses io:
+    for b in 0..<blocks:
+        for name in machine.NEXT..<(machine.OTHER + 1):
+            let to = part(b, name) - 1
+            if to >= 0 && block_open(b) && !block_open(to):
+                column.write(takers, to, column.read(takers, to) | 2)
+    var again = true
+    while again && !broken():
+        again = false
+        for b in 0..<blocks:
+            let marks = column.read(takers, b)
+            if marks & 1 != 0 && !block_open(b):
+                return strange("the frame closes while an address of its words is in use")
+            if marks & 2 != 0 && block_open(b):
+                return strange("a second frame opens on the same way")
+            for name in machine.NEXT..<(machine.OTHER + 1):
+                let to = part(b, name) - 1
+                if to >= 0 && marks & ~column.read(takers, to) != 0:
+                    column.write(takers, to, marks | column.read(takers, to))
+                    again = true
+    return blocks
+
+func fill_rules() -> Int
+uses io:
+    let size = finish - begin
+    if size + 8 > rules_room:
+        rules = column.release(rules)
+        rules_room = (size + 8) * 2
+        rules = column.reserve(rules_room)
+    var k = fact(MARKS)
+    var rule = NO_FRAME
+    for at in 0..<size:
+        // Without marks, a function opens its frame at once.
+        if k == fact(MARKS) && at == 1:
+            rule = PUSHED
+        else if k == fact(MARKS) && at == 4:
+            rule = FRAMED
+        while k < fact(LENGTH) && x64.journal_at(k) >> 2 <= begin + at:
+            rule = x64.journal_at(k) & 3
+            k += 1
+        column.write(rules, at, rule)
+    return size
+
+// A report at this instruction has to find the frame that is there.
+func prove_rule(at: Int) -> Int
+uses io:
+    if at >= begin && at < finish && column.read(rules, at - begin) != frame:
+        return strange("a report of a fault here reads another frame")
+    return frame
+
+// The instruction uses the machine stack below the frame, or a word of the frame.
+func use_frame() -> Int
+uses io:
+    if !opened():
+        return strange("the code uses a frame that is not open")
+    return frame
+
+// PUSH RBP, MOV RBP, RSP, and SUB RSP with TEST for each page of a large frame.
+func push_base() -> Int
+uses io:
+    if frame != NO_FRAME || height != 0:
+        strange("a second frame opens")
+    frame = PUSHED
+    reserved = -1
+    return ON
+
+func move_base() -> Int
+uses io:
+    where += 1
+    if frame != PUSHED:
+        strange("the base of the frame changes")
+    frame = FRAMED
+    reserved = 0
+    return ON
+
+func grow_frame(bytes: Int) -> Int
+uses io:
+    if frame != FRAMED || height != 0 || bytes <= 0 || reserved + bytes > fact(EXTENT):
+        strange("a frame gets another size")
+    reserved += bytes
+    flags = unknown()
+    return ON
+
+// LEAVE, or POP RBP of an empty frame. The homes are gone.
+func close(pops: Bool) -> Int
+uses io:
+    if !opened() || pops && (reserved != 0 || height != 0):
+        strange("the code closes a frame that is not open, or not empty")
+    frame = NO_FRAME
+    height = 0
+    for k in 0..<((highest - lowest) >> 3):
+        if column.read(homes, k) != 0:
+            fill_home(k, unknown())
+    return ON
+
+func return_step() -> Int
+uses io:
+    if frame != NO_FRAME || height != 0:
+        strange("a function returns with an open frame")
+    deed(DONE, LEAVES, 0, 0, 0)
+    return ENDS
+
+func keep_frame() -> Int:
+    both_frames = frame
+    both_reserved = reserved
+    both_heights = height
+    return frame
+
+func restore_frame() -> Int:
+    frame = both_frames
+    reserved = both_reserved
+    height = both_heights
+    return frame

@@ -13,6 +13,7 @@ const RECORDS: i32 = 136
 const RECORD_BYTES: i32 = 32
 const NAMES: i32 = 20
 const COPY_BYTES: i32 = 8
+const MARK_BYTES: i32 = 4
 const LABELS: i32 = 24
 const HEX: i32 = 48
 const LOCAL: i32 = 64
@@ -143,24 +144,24 @@ uses link:
 // points after the call, so use its preceding byte in the caller's rule.
 func frame_rule(index: usize, record: usize, pc: usize) -> i32
 uses link:
-    let begin = load32(record + 16usize) as usize
-    let established = (load32(record + 20usize) & 255) as usize
-    if begin == 0usize:
+    if load32(record + 16usize) == 0:
         return -1
-    if pc < begin:
-        return 0
-    if pc < established:
-        return 1
+    // Without a mark, a function opens its frame at once.
+    var rule = 0
+    if pc > 0usize:
+        rule = 1
+        if pc > 3usize:
+            rule = 2
     let table = index + load32(record + 24usize) as usize
     let count = load32(record + 28usize) as usize
     var entry = 0usize
     while entry < count:
-        let leave = load32(table + entry * 8usize) as usize
-        let returned = load32(table + entry * 8usize + 4usize) as usize
-        if pc >= leave && pc < returned:
-            return 0
+        let mark = load32(table + entry * MARK_BYTES as usize)
+        if (mark >> 2) as usize > pc:
+            return rule
+        rule = (mark & 3) as i32
         entry = entry + 1usize
-    return 2
+    return rule
 
 func write_place(index: usize, scratch: usize, name: usize, offset: usize) -> void
 uses io, link:
@@ -173,9 +174,9 @@ uses io, link:
 // calls. A row stands in front of the rows of the copies inside of it.
 func write_copies(index: usize, scratch: usize, record: usize, pc: usize) -> void
 uses io, link:
-    let leaves = load32(record + 28usize) as usize
-    let rows = index + load32(record + 24usize) as usize + leaves * 8usize
-    var left = (load32(record + 20usize) >> 8) as usize
+    let marks = load32(record + 28usize) as usize
+    let rows = index + load32(record + 24usize) as usize + marks * MARK_BYTES as usize
+    var left = load32(record + 20usize) as usize
     while left > 0usize:
         left = left - 1usize
         let row = rows + left * COPY_BYTES as usize

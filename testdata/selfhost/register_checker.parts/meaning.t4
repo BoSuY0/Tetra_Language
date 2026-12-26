@@ -30,7 +30,7 @@ uses io:
 
 func place_of(base: Int) -> Int
 uses io:
-    if base == select.FRAME:
+    if base == select.FRAME || base == select.ARGUMENTS:
         return term(FRAME_BASE, 0, 0, 0, 0)
     if base == select.STATIC:
         return term(STATIC_BASE, 0, 0, 0, 0)
@@ -319,19 +319,6 @@ uses io:
         return fields_moved(kind >> 1, sum(8, place_of(left), 0, 0, node(n, machine.INDEX)),
                             sum(8, place_of(node(n, machine.BASE)), 0, 0, node(n, machine.VALUE)),
                             kind & 1 != 0)
-    if tag == select.CALL:
-        let words = node(n, machine.INDEX)
-        deed(WANTED, CALLS, term(FUNCTION, node(n, MORE), 0, 0, 0), 0, 0)
-        let result = term(NAME, RESULT, n, 0, 0)
-        var spare = words
-        if kind & select.PILES != 0:
-            if words == 0:
-                return deed(WANTED, PUSHES, result, 0, 0)
-            deed(WANTED, REPLACES, words - 1, result, 0)
-            spare = words - 1
-        if spare != 0:
-            deed(WANTED, POPS, spare, 0, 0)
-        return 0
     if tag == select.TRAP:
         return deed(WANTED, TRAPS, 0, 0, 0)
     complain("the checker does not know this node")

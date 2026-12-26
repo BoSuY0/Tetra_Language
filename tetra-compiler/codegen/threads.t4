@@ -115,7 +115,7 @@ pub func actor_worker() -> Int:
         heap.leave_thread(0)
         bin.byte0(0x5f)
     syscall(60)
-    bin.pair(0x0f, 0x0b)
+    bin.pair(0xf, 0xb)
     bind(parent)
     if plan.local():
         bin.triple(0x48, 0x85, 0xc0)
@@ -237,8 +237,7 @@ uses io:
         machine.mem(0x89, 0, 3, 32)
         heap.enter_thread()
     fault.child(true)
-    bin.byte0(0xe8)
-    links.fix(sym.value(id))
+    machine.call(id)
     bin.triple(0x48, 0x8b, 0x9c)
     bin.byte0(0x24)
     bin.word(count * 8)

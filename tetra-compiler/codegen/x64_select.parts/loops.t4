@@ -100,7 +100,7 @@ uses io:
     let tag = ir.op(i)
     if tag == ir.SAVE || tag == ir.INC:
         set(changed, word_of(ir.arg(i)), loop_round)
-        return variable(ir.arg(i)) != 0
+        return variable(ir.arg(i)) != 0 || names(word_of(ir.arg(i)))
     if tag == ir.PUT:
         return !stacked(i, tag) && number_items(ir.arg(i))
     if tag == ir.STORE_ELEMENT:

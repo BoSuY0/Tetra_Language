@@ -52,7 +52,7 @@ pub func storage(ty: Int) -> Int:
 // Frame locations of named values for debug information. Recording starts only
 // for a debug build, whose locals always keep their frame slots.
 const LOCAL_LIMIT: Int = 1048576
-const LOCAL_FIELDS: Int = 3
+const LOCAL_FIELDS: Int = 4
 
 var local_rows: ptr
 var local_spans: ptr
@@ -79,6 +79,7 @@ uses io:
     column.write(local_rows, local_top * LOCAL_FIELDS, local_token)
     column.write(local_rows, local_top * LOCAL_FIELDS + 1, ty)
     column.write(local_rows, local_top * LOCAL_FIELDS + 2, at)
+    column.write(local_rows, local_top * LOCAL_FIELDS + 3, at)
     local_top += 1
     return column.write(local_spans, function * 2 + 1, local_top)
 
@@ -105,3 +106,13 @@ uses io:
 pub func local_offset(i: Int) -> Int
 uses io:
     return column.read(local_rows, i * LOCAL_FIELDS + 2)
+
+// Where the value stands while the program runs. An argument that arrives in a register gets
+// a place in the frame of its function.
+pub func local_home(i: Int) -> Int
+uses io:
+    return column.read(local_rows, i * LOCAL_FIELDS + 3)
+
+pub func local_move(i: Int, at: Int) -> Int
+uses io:
+    return column.write(local_rows, i * LOCAL_FIELDS + 3, at)

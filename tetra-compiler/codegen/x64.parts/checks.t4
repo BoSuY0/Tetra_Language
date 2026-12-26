@@ -9,8 +9,12 @@ var watched_homes: [64]Int
 var watched_places: [64]Int
 var watched: Int
 
-func destroy_registers() -> Int:
-    let kept = select.kept_registers()
+func destroy_registers(id: Int) -> Int:
+    var kept = select.kept_registers()
+    for j in 0..<abi.passed_words(ir.arguments(), abi.result_words(id)):
+        kept = kept | 1 << abi.word_register(j)
+    if ir.has_environment():
+        kept = kept | 1 << abi.ENVIRONMENT
     for r in 0..<16:
         if kept >> r & 1 == 0:
             constant_register(0x5a5a5a00 + r, 0x5a5a5a5a, r, false)
@@ -31,17 +35,14 @@ func across_calls(n: Int) -> Bool:
 // How many words the node takes from the stack of the machine, without those that it leaves.
 func words_taken(n: Int) -> Int
 uses io:
-    let kind = field(n, machine.KIND)
     let tag = field(n, machine.CODE)
     let at = field(n, machine.VALUE)
     if tag == select.STACKED || tag == select.SPARING:
         return stack.takes(at) - stack.gives(at)
-    if tag == select.CALL && kind & select.PILES != 0:
-        return field(n, machine.INDEX) - 1
     // A region ends with the mark that a node before pushed.
     if tag == select.END_REGION:
         return 1
-    if tag == select.CALL:
+    if tag == select.CALL || tag == select.CALL_VALUE:
         return field(n, machine.INDEX)
     return 0
 

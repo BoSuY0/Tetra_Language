@@ -5,6 +5,7 @@
 module codegen.heap
 
 import check.allocator as plan
+import codegen.abi as abi
 import codegen.fault_abi as fault
 import link.elf as elf
 import link.fixups as links
@@ -87,8 +88,7 @@ func gates() -> Int:
     let clean = ahead(BELOW)
     here(queued)
     here(many)
-    bin.byte0(0xe8)
-    links.fix(sym.value(plan.collect()))
+    abi.call(plan.collect())
     here(clean)
     bin.byte0(0xc3)
     leave_at = bin.pos()
@@ -145,8 +145,7 @@ pub func call(id: Int, n: Int, fail: Int) -> Int:
         let locked = !quick(id)
         if locked:
             gate(enter_at)
-        bin.byte0(0xe8)
-        links.fix(sym.value(id))
+        abi.call(id)
         if n != 0:
             bin.triple(0x48, 0x83, 0xc4)
             bin.byte0(n * 8)
@@ -154,8 +153,7 @@ pub func call(id: Int, n: Int, fail: Int) -> Int:
             gate(leave_at)
         return id
     lock()
-    bin.byte0(0xe8)
-    links.fix(sym.value(id))
+    abi.call(id)
     if n != 0:
         bin.triple(0x48, 0x83, 0xc4)
         bin.byte0(n * 8)
@@ -259,8 +257,7 @@ pub func start() -> Int:
 
 // Call a routine without arguments. Zero ends the process.
 func demand(id: Int) -> Int:
-    bin.byte0(0xe8)
-    links.fix(sym.value(id))
+    abi.call(id)
     bin.triple(0x48, 0x85, 0xc0)
     bin.pair(0x75, 12)
     return refuse()

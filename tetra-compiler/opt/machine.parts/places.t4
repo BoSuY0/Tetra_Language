@@ -42,16 +42,30 @@ func choose_homes() -> Int:
             let one = row(spans, s * SPAN)
             let start = of(one, START)
             let n = start >> 2
-            let defined = start & 3 != 0 && node(n, RESULT) == of(one, OWNER)
+            let v0 = of(one, OWNER)
+            let defined = start & 3 != 0 && node(giver(n, v0), RESULT) == v0
             if of(one, PLACE) != MEMORY:
                 if defined:
                     writes += weight(spot(n, INSIDE))
             else if !defined:
-                moved += weight(spot(n, INSIDE))
+                moved += weight(spot(n, INSIDE)) + returns(start, of(one, END))
             s = of(one, FOLLOWER)
-        if writes <= moved:
+        if writes < moved:
             fill(owner, FLAGS, SPILLED | FRESH)
     return value_count
+
+// How often a value comes back to its home because its stay there covers the start of a loop, but
+// not the end.
+func returns(start: Int, end: Int) -> Int:
+    if !looping:
+        return 0
+    var times = 0
+    var top = part(spot(end - 1 >> 2, INSIDE), LOOP)
+    while top >= 0 && part(top, FROM) * 4 > start:
+        if end < part(part(top, LAST), TO) * 4:
+            times += weight(top)
+        top = part(top, AROUND)
+    return times
 
 // The place of a value at a position.
 pub func whereabouts(v: Int, at: Int) -> Int:
@@ -84,7 +98,7 @@ func span_at(v: Int, at: Int) -> *mut Int:
 
 pub func result_place(n: Int) -> Int:
     let one = row(nodes, n * NODE)
-    var at = n * 4 + 1
+    var at = acting(n) * 4 + 1
     if rules[of(one, CODE)] & (AFTER | AVOIDS) != 0:
         at += 1
     return whereabouts(of(one, RESULT), at)
@@ -95,9 +109,12 @@ pub func fresh(v: Int) -> Bool:
 
 // The place where the value stays from the operands of this node until behind it.
 pub func kept_place(v: Int, n: Int) -> Int:
-    let place0 = of(span_at(v, n * 4), PLACE)
+    var at = n * 4
+    if rule(n) & CALLS != 0:
+        at += 1
+    let place0 = of(span_at(v, at), PLACE)
     let s = known(v, CURSOR)
-    if s == 0 || span(s, START) > n * 4 || span(s, END) <= n * 4 + 3:
+    if s == 0 || span(s, START) > at || span(s, END) <= n * 4 + 3:
         return NOWHERE
     return place0
 
@@ -138,7 +155,7 @@ func locate() -> Int
 uses io:
     ends = fitted(ends, 1024)
     end_count = 0
-    moves = fitted(moves, (value_count + 2) * STEP)
+    moves = fitted(moves, (value_count + 32) * STEP)
     let mixed = row(sets, sets_of(block_count, NEEDED))
     for word in 0..<width:
         fill(mixed, word, 0)
@@ -174,7 +191,12 @@ uses io:
     return end_count
 
 func plan_move(from: Int, to: Int, v: Int) -> Int:
-    if from == to || to == NOWHERE || to == MEMORY && fresh(v):
+    if to == NOWHERE || to == MEMORY && fresh(v):
+        return move_count
+    return add_move(from, to, v)
+
+func add_move(from: Int, to: Int, v: Int) -> Int:
+    if from == to:
         return move_count
     let at = move_count * STEP
     set(moves, at, from)
@@ -226,6 +248,36 @@ pub func harmless(b: Int, to: Int) -> Bool:
             bits = bits & (bits - 1)
     return true
 
+// Whether one of the planned moves reads or writes a home.
+pub func moves_homes() -> Bool:
+    for k in 0..<move_count:
+        if get(moves, k * STEP) == MEMORY || get(moves, k * STEP + 1) == MEMORY:
+            return true
+    return false
+
+// Mark the blocks where a value waits in its home or gets there. Return the distance from the
+// start of the frame to the end of the last home that something needs.
+pub func note_waits(table: ptr, bit: Int) -> Int:
+    var most = 0
+    var one = row(spans, 0)
+    for _ in 0..<span_count:
+        one = beside(one, SPAN)
+        let start = of(one, START)
+        let v = of(one, OWNER)
+        let waits = of(one, PLACE) == MEMORY
+        // The code in front of the first node of a block can take it from there, too.
+        if !waits && (start & 3 == 0 || !fresh(v)) && (of(one, NEAR) == 0 || !at_border(start)):
+            continue
+        if -home(v) > most:
+            most = -home(v)
+        let b = spot(start >> 2, INSIDE)
+        var last = b
+        if waits:
+            last = spot(of(one, END) - 1 >> 2, INSIDE)
+        for k in b..<(last + 1):
+            set(table, k, get(table, k) | bit)
+    return most
+
 // Whether a value can move in front of a node.
 pub func arrives(n: Int) -> Bool:
     return spot(n, SPLITS) != 0
@@ -240,6 +292,8 @@ pub func approach(n: Int) -> Int:
             s = span(s, NEAR)
             continue
         var before = known(v, CURSOR)
+        if span(before, START) >= span(s, START):
+            before = known(v, FIRST)
         var first = before
         while span(before, FOLLOWER) != s:
             first = before
@@ -250,6 +304,32 @@ pub func approach(n: Int) -> Int:
             before = first
         plan_move(span(before, PLACE), span(s, PLACE), v)
         s = span(s, NEAR)
+    return move_count
+
+// The moves that bring the operands that stand in front of a node to their registers.
+pub func operands(n: Int) -> Int:
+    move_count = 0
+    var at = n - 1
+    while at >= 0 && rules[node(at, CODE)] & BEFORE != 0:
+        let v = node(at, LEFT)
+        if v > 0:
+            add_move(whereabouts(v, n * 4), wish(node(at, CODE), 5), v)
+        at -= 1
+    return move_count
+
+// The moves that bring the results behind a node to their places.
+pub func results(n: Int) -> Int:
+    move_count = 0
+    var at = n + 1
+    while rules[node(at, CODE)] & BEHIND != 0:
+        let v = node(at, RESULT)
+        if v > 0:
+            let from = wish(node(at, CODE), 0)
+            let to = result_place(at)
+            if fresh(v) && to != MEMORY:
+                add_move(from, MEMORY, v)
+            add_move(from, to, v)
+        at += 1
     return move_count
 
 func finish_step(k: Int, kind: Int) -> Bool:

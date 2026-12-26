@@ -52,7 +52,7 @@ pub func save_code(unit: inout wire.Buffer, at: Int, head: Int, stop: Int, start
 // Append the code to the image. `heads` holds the entry of each live function by its number in
 // the unit, or 0. The result is the position after the unit, or -1 without any effect. Damaged
 // units are refused; the caller checks the digest and the compiler that wrote them. A program
-// that reports faults also needs `fault_abi.restored_return` after the call.
+// that reports faults also needs the marks of `fault_abi` for this code.
 pub func restore_code(unit: borrow wire.Buffer, at: Int, heads: borrow []Int) -> Int:
     let count = wire.u32be_at(unit, at) as Int
     let bytes = wire.u32be_at(unit, at + 4) as Int

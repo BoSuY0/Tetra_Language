@@ -85,11 +85,11 @@ uses io:
         moved.open(detail)
         while moved.next():
             let v = load_place(p, moved.place(), unit_kind(moved.unit()), ANYWHERE)
+            let word = push_held(v, false)
             storing = BLOCK_WORDS
-            let n = emit(STORE, 0, v, FRAME, 0, LONG, block + moved.word() * 8)
+            store_word(FRAME, 0, 0, block + moved.word() * 8, LONG, word)
             storing = 0
-            if !host.debug():
-                remember(n, v, ANYWHERE)
+            depth = word
     let mark0 = mark_kind(elements.list(detail))
     if !loose:
         if taking:
@@ -132,7 +132,9 @@ uses io:
         return depth
     moved.open(detail)
     while moved.next():
-        let v = load_place(source, moved.word() * 8, LONG, ANYWHERE)
+        var v = operand_variable(source, moved.word() * 8)
+        if v == 0:
+            v = load_place(source, moved.word() * 8, LONG, ANYWHERE)
         storing = ELEMENTS
         at_place(STORE, 0, v, p, moved.place(), unit_kind(moved.unit()))
         storing = 0

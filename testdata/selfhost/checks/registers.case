@@ -12,7 +12,7 @@
 + func main() -> Int:
 +     return spoiled(1, 2)
 $ tetra run main.t4
-? 2
+? 7
 $ tetra build --checking-registers main.t4 -o checked
 $ ./checked
 ? signal
@@ -208,3 +208,255 @@ $ tetra run --checking-registers entry.t4
 + uses alloc, mem:
 +     return unpack(Pack(x0: p0, x1: p1, x2: p2, x3: p3, x4: p4, x5: p5))
 $ tetra run --allocator=arena first_node.t4
+: turned.t4
++ module main
++
++ struct Row:
++     x0: Int
++     x1: i64
++     x2: i16
++     x3: i8
++     x4: u32
++     x5: u64
++     x6: u16
++     x7: u8
++
++ func fill_rows(rows: inout []Row) -> Int
++ uses alloc, mem:
++     for i in 0..<rows.len:
++         rows[i] = Row(x0: i, x1: i as i64, x2: i as i16, x3: i as i8, x4: i as u32,
++                       x5: i as u64, x6: i as u16, x7: i as u8)
++     return rows.len
++
++ func higher(a: Int, b: Int) -> Int:
++     if a > b:
++         return a
++     return b
++
++ func turned(rows: inout []Row) -> u16
++ uses alloc, mem:
++     let first = rows[1].x6
++     let last = rows[3].x3
++     var less = (1i8 - last) as i8
++     less += 1i8
++     core.collection_rotate(rows, 2, 1)
++     let row = rows[first as Int & 3]
++     rows[1] = Row(x0: (last as Int + higher(row.x0, 0)) ^ (-797568272 | less as Int), x1: row.x1,
++                   x2: row.x2, x3: row.x3, x4: row.x4, x5: row.x5, x6: row.x6, x7: row.x7)
++     return (last as u16 & less as u16) + rows[1].x6 + rows[2].x5 as u16
++
++ func main() -> Int
++ uses alloc, mem:
++     var rows = core.collection_new<Row>(4)
++     fill_rows(rows)
++     if turned(rows) != 6u16:
++         return 1
++     return 0
+$ tetra run turned.t4
+= the words of small records stay right in variables, in calls and in results
+: small.t4
++ module main
++
++ struct Pair:
++     a: Int
++     b: Int
++
++ struct Six:
++     a: Pair
++     b: Pair
++     c: Pair
++
++ struct Seven:
++     six: Six
++     g: i64
++
++ enum Miss:
++     case small(Int)
++     case none
++
++ var turns: Int
++ var kept: Pair
++
++ func pair(a: Int, b: Int) -> Pair:
++     turns += 1
++     return Pair(a: a, b: b)
++
++ func swapped(p: Pair) -> Pair:
++     return Pair(a: p.b, b: p.a)
++
++ func six(n: Int) -> Six:
++     return Six(a: pair(n, n + 1), b: pair(n + 2, n + 3), c: pair(n + 4, n + 5))
++
++ func seven(n: Int) -> Seven:
++     return Seven(six: six(n), g: -5000000000i64 - n as i64)
++
++ // Six words and a small result: the place for its address is behind those in registers.
++ func many(a: Int, b: i64, c: u8, d: Int, e: Int, f: Int) -> Pair:
++     return Pair(a: a - b as Int + c as Int, b: d * 100 + e * 10 + f)
++
++ func more(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int) -> Six:
++     return Six(a: pair(a, b), b: pair(c, d), c: pair(e * 10 + f, g * 10 + h))
++
++ func down(n: Int, p: Pair) -> Pair:
++     if n == 0:
++         return p
++     let q = down(n - 1, swapped(p))
++     return Pair(a: q.a + n, b: q.b)
++
++ func chosen(n: Int) -> Pair:
++     // Every way gives the name another record.
++     var one = pair(n, 1)
++     let two = pair(2, n)
++     if n % 3 == 0:
++         one = two
++     else if n % 3 == 1:
++         one = swapped(one)
++     return one
++
++ func rolled(n: Int) -> Int:
++     var p = pair(1, 2)
++     var q = pair(3, 4)
++     for i in 0..<n:
++         let r = p
++         p = q
++         q = r
++         p.a = p.a + i
++         if i & 1 == 1:
++             p = swapped(p)
++     return p.a * 1000 + p.b * 100 + q.a * 10 + q.b
++
++ func change(p: inout Pair, by: Int) -> Int:
++     p.a += by
++     return p.a
++
++ func checked(n: Int) -> Pair throws Miss:
++     if n < 0:
++         throw Miss.none
++     if n < 10:
++         throw Miss.small(n)
++     return pair(n, -n)
++
++ func found(n: Int) -> Pair:
++     return catch checked(n):
++     case Miss.small(x):
++         Pair(a: x, b: 0)
++     case Miss.none:
++         Pair(a: 0, b: 0)
++
++ func through(f: fn(Int, Pair) -> Pair, n: Int) -> Pair:
++     return f(n, f(n + 1, pair(n, n)))
++
++ func sum(p: Pair) -> Int:
++     return p.a * 100 + p.b
++
++ func total(s: Six) -> Int:
++     return sum(s.a) + sum(s.b) * 3 + sum(s.c) * 7
++
++ func main() -> Int
++ uses alloc, mem:
++     if sum(swapped(pair(3, 4))) != 403 || turns != 1:
++         return 1
++     let s = seven(1)
++     if total(s.six) != total(six(1)) || s.g != -5000000001i64 || total(s.six) != 4556:
++         return 2
++     if sum(many(1, -2i64, 200u8, 4, 5, 6)) != 20756:
++         return 3
++     let m = more(1, 2, 3, 4, 5, 6, 7, 8)
++     if sum(m.a) != 102 || sum(m.b) != 304 || sum(m.c) != 5678:
++         return 4
++     if sum(down(5, pair(7, 9))) != 2407:
++         return 5
++     if sum(chosen(3)) != 203 || sum(chosen(4)) != 104 || sum(chosen(5)) != 501:
++         return 6
++     if rolled(5) != 9425:
++         return 7
++     var p = pair(5, 6)
++     // The call changes the record behind its address.
++     if change(p, 3) + p.a + p.b != 22:
++         return 8
++     if sum(found(12)) != 1188 || sum(found(4)) != 400 || sum(found(-1)) != 0:
++         return 9
++     if sum(through(down, 2)) != 1102:
++         return 10
++     let base0 = 10
++     let q = through(fn(n: Int, one: Pair) -> Pair = pair(one.a + base0, one.b + n), 1)
++     if sum(q) != 2104:
++         return 11
++     var rows = core.collection_new<Pair>(4)
++     for i in 0..<4:
++         rows[i] = pair(i, i * 2)
++     rows[2] = swapped(rows[3])
++     kept = swapped(rows[2])
++     if sum(rows[2]) != 603 || sum(kept) != 306:
++         return 12
++     p = pair(p.b, p.a)
++     p = swapped(pair(p.b, p.a))
++     if sum(p) != 608:
++         return 13
++     return 0
+$ tetra run small.t4
+% OPTION -g --memory-holders --checking-registers
+$ tetra build {OPTION} small.t4 -o small
+$ small
+%
+= functions with vector loops pass the words of records and give them back
+: vector.t4
++ module main
++
++ struct Pair:
++     a: Int
++     b: Int
++
++ struct Eight:
++     a: Pair
++     b: Pair
++     c: Pair
++     d: Pair
++
++ func stats(values: borrow []Int, seed: Pair) -> Pair:
++     var total: Int = 0
++     for item in values:
++         total += item
++     return Pair(a: total, b: seed.b)
++
++ func wide(values: borrow []Int, seed: Pair) -> Eight:
++     var total: Int = 0
++     for item in values:
++         total += item
++     let p = stats(values, seed)
++     return Eight(a: p, b: Pair(a: total, b: 4), c: p, d: stats(values, p))
++
++ func many(values: borrow []Int, a: Int, b: Int, c: Int, d: Int, e: Int) -> Pair:
++     var total: Int = 0
++     for item in values:
++         total += item
++     return Pair(a: total, b: a * 10000 + b * 1000 + c * 100 + d * 10 + e)
++
++ func called(f: fn(Int, Int) -> Pair, values: borrow []Int, a: Int) -> Pair:
++     var total: Int = 0
++     for item in values:
++         total += item
++     let p = f(total, a)
++     return Pair(a: p.a + total, b: p.b)
++
++ func main() -> Int
++ uses alloc, mem:
++     var values = core.make_i32(37)
++     for i in 0..<37:
++         values[i] = i
++     let p = stats(values, Pair(a: 1, b: 5))
++     if p.a != 666 || p.b != 5:
++         return 1
++     let e = wide(values, Pair(a: 1, b: 7))
++     if e.a.a != 666 || e.d.b != 7 || e.b.a != 666 || e.b.b != 4 || e.d.a != 666:
++         return 2
++     let q = many(values, 1, 2, 3, 4, 5)
++     if q.a != 666 || q.b != 12345:
++         return 3
++     let base0 = 4
++     let r = called(fn(x: Int, y: Int) -> Pair = Pair(a: x + base0, b: y), values, 6)
++     if r.a != 1336 || r.b != 6:
++         return 4
++     return 0
+$ tetra run vector.t4
+$ tetra run --checking-registers vector.t4

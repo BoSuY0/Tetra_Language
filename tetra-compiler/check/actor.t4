@@ -437,6 +437,7 @@ uses io:
     else:
         return lex.error(name, "typed task worker must throw the declared error type")
     register(id, name, unit, "typed task target")
+    var entry = id
     var marker = 0
     if host.has_provider():
         // Negative references identify external typed adapters. The source
@@ -445,7 +446,9 @@ uses io:
         marker = -size
         if group:
             marker -= GROUPED
-    ir.emit(ir.FUNCTION, id, marker)
+    else if size > 0:
+        entry = thunk(id)
+    ir.emit(ir.FUNCTION, entry, marker)
     ir.emit(ir.IMM, size, 1)
     invoke(routine(unit, "spawn_typed"))
     return sym.TICKET + failure

@@ -4,6 +4,7 @@
 // uses them, and nothing that reads, writes or faults changes its order.
 module codegen.x64_select
 
+import codegen.abi as abi
 import codegen.actor_provider as provider
 import codegen.field_moves as moved
 import codegen.x86_test as conditions
@@ -57,6 +58,8 @@ pub const JUMP: Int = 29
 pub const PUSH: Int = 30
 pub const PUSH_CONSTANT: Int = 31
 pub const PUSH_MEMORY: Int = 32
+// The words of the operands stand in front of it as PASS nodes. Others are on the machine stack:
+// their number stands in the place of the index, and the node drops them.
 pub const CALL: Int = 33
 // An instruction of the IR with its stack code.
 pub const STACKED: Int = 34
@@ -96,11 +99,25 @@ pub const SPARING: Int = 60
 // The mark of an element becomes zero if it is not. The flags compare what it was with zero. A
 // vacant element keeps its memory untouched, because the heap may not have used that page yet.
 pub const TAKE_MARK: Int = 61
+// A word of a call in the first of its registers, and in the ones behind it: a value, or what the
+// kind says. The upper half of a constant stands in the place of the index.
+pub const PASS: Int = 62
+pub const NUMBER_WORD: Int = 1
+pub const PLACE_WORD: Int = 2
+// A word that arrives in the first register, and in the others. The last one is the environment.
+pub const TAKE: Int = 68
+pub const TAKE_LAST: Int = 74
+// A call through a function value. The constant is the function type, or zero if only the
+// scheduler knows it, and so many times the number of the words.
+pub const CALL_VALUE: Int = 75
+pub const TYPES: Int = 65536
 
 // Bases that are no values.
 pub const FRAME: Int = -1
 pub const STATIC: Int = -2
 pub const NOTHING: Int = -3
+// The words of the call on the machine stack, behind the start of the frame.
+pub const ARGUMENTS: Int = -4
 
 // How many bytes a node reads or writes, and how it fills a register.
 pub const BYTE: Int = 1
@@ -138,6 +155,19 @@ const RDI: Int = 128
 var described: Bool
 // The node changes memory that a program can read.
 var writes: [96]Bool
+// What the code of a node does with the frame: it moves the pointer of the machine stack until
+// its end, or for longer, or it can use every word of the frame.
+pub const MOVES: Int = 1
+pub const LASTING: Int = 2
+pub const ALL_WORDS: Int = 4
+// It uses words of the frame that are no homes, and it gives an address of one.
+pub const WORDS_USED: Int = 8
+pub const GIVES_PLACE: Int = 16
+// Such a word can stand in the base of the node, and in its left operand.
+const IN_BASE: Int = 32
+const IN_LEFT: Int = 64
+var frame_uses: [96]Int
+var deepest0: Int
 
 // Wishes for the registers of the result, the left operand and the base.
 func wishes(result: Int, left: Int, base0: Int) -> Int:
@@ -213,7 +243,14 @@ func describe() -> Int:
     machine.describe(START, 0, 0, 0)
     machine.describe(CHECK_SET, left, 0, 0)
     machine.describe(REAL_ROOT, one | machine.AFTER, RCX, 0)
-    machine.describe(RETURN_RECORD, left, 0, wishes(0, 7, 0))
+    machine.describe(RETURN_RECORD, both | machine.NEEDS_LEFT | must, 0, wishes(0, 7, 1))
+    for k in 0..<abi.WORDS:
+        let r = abi.word_register(k) + 1
+        machine.describe(PASS + k, left | machine.BEFORE, 0, wishes(0, r, 0))
+        machine.describe(TAKE + k, gives | machine.AFTER | machine.BEHIND, 0, wishes(r, 0, 0))
+    machine.describe(TAKE_LAST, gives | machine.AFTER | machine.BEHIND, 0,
+                     wishes(abi.ENVIRONMENT + 1, 0, 0))
+    machine.describe(CALL_VALUE, gives | left | machine.AFTER | machine.CALLS, 0, wishes(1, 0, 0))
     machine.describe(OPEN_REGION, gives | machine.AFTER | machine.CALLS, 0, wishes(1, 0, 0))
     machine.describe(END_REGION, machine.CALLS, 0, 0)
     machine.describe(PAUSE, 0, 0, 0)
@@ -224,9 +261,21 @@ func describe() -> Int:
     machine.describe(FIELDS, both | late | machine.NEEDS_LEFT | must, few & ~RAX, 0)
     machine.describe(SPARING, 0, few, 0)
     machine.describe(SELECT, one | base0, 0, 0)
-    for code in [STORE, STORE_CONSTANT, COPY, COPY_LONG, CALL, STACKED, OPEN_REGION, END_REGION,
-       PAUSE, FIELDS, SPARING, TAKE_MARK]:
+    for code in [STORE, STORE_CONSTANT, COPY, COPY_LONG, CALL, CALL_VALUE, STACKED, OPEN_REGION,
+       END_REGION, PAUSE, FIELDS, SPARING, TAKE_MARK]:
         writes[code] = true
+    for code in MOVE..<(CALL_VALUE + 1):
+        let rule = machine.rule_of(code)
+        if rule & (base0 | machine.BEFORE) != 0:
+            frame_uses[code] = IN_BASE
+        if rule & machine.NEEDS_LEFT != 0:
+            frame_uses[code] = frame_uses[code] | IN_LEFT
+    for code in [PUSH, PUSH_CONSTANT, PUSH_MEMORY, POP, DROP, FIELDS]:
+        frame_uses[code] = frame_uses[code] | MOVES | LASTING
+    for code in [STACKED, SPARING, OPEN_REGION, END_REGION, PAUSE]:
+        frame_uses[code] = MOVES | LASTING | ALL_WORDS
+    for code in [CALL, CALL_VALUE, COPY_LONG, RETURN_RECORD]:
+        frame_uses[code] = frame_uses[code] | MOVES
     // Short names first. r11 is free for the code of a node.
     machine.withdraw()
     let kept = kept_registers()
@@ -297,6 +346,51 @@ uses io:
     settle_outcome(caller, REGISTERS)
     return build(entry, stop)
 
+// The bytes at the start of the frame that only values have. Words that belong to no place of the
+// function can be part of any object.
+pub func free_bytes() -> Int:
+    var word = 1
+    while word <= frame_words && cell(word) & (SINGLE | OPEN) == SINGLE:
+        word += 1
+    return (word - 1) * 8
+
+// What these nodes do with the frame, whose objects move down by some bytes. `deepest` then knows
+// how far from the start of the frame the words begin that they use.
+pub func uses_frame(from: Int, to: Int, down: Int) -> Int:
+    var used = 0
+    var one = machine.fields(from)
+    for _ in from..<to:
+        let how = frame_uses[of(one, machine.CODE)]
+        if how != 0:
+            used = used | how
+            let base0 = of(one, machine.BASE)
+            if how & IN_BASE != 0 && (base0 == FRAME || base0 == ARGUMENTS):
+                if base0 == FRAME:
+                    fill(one, machine.VALUE, of(one, machine.VALUE) - down)
+                used = used | note_word(of(one, machine.VALUE))
+                let code = of(one, machine.CODE)
+                if code == ADDRESS || code >= PASS && code < TAKE:
+                    used = used | GIVES_PLACE
+            let left = of(one, machine.LEFT)
+            if how & IN_LEFT != 0 && (left == FRAME || left == ARGUMENTS):
+                // The first address of a copy.
+                if left == FRAME:
+                    fill(one, machine.INDEX, of(one, machine.INDEX) - down)
+                used = used | note_word(of(one, machine.INDEX))
+        one = beside(one, machine.NODE)
+    return used
+
+func note_word(offset: Int) -> Int:
+    if -offset > deepest0:
+        deepest0 = -offset
+    return WORDS_USED
+
+// Since the last question.
+pub func deepest() -> Int:
+    let most = deepest0
+    deepest0 = 0
+    return most
+
 pub func finish() -> Int
 uses io:
     described = false
@@ -309,6 +403,10 @@ uses io:
     cells = release(cells)
     numbers = release(numbers)
     touched = release(touched)
+    aliases = release(aliases)
+    namings = release(namings)
     changed = release(changed)
     operands = release(operands)
+    block_runs = release(block_runs)
+    constants = release(constants)
     return machine.finish()

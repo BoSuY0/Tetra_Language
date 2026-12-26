@@ -115,6 +115,7 @@ uses io:
     if physical.output(id):
         abi.mem(0x8b, 2, SP, address(base, n, 2))
         return bridge.receive(stored.stride(ty), fail)
+    // Nothing else in the frame has a use any more.
     bin.triple(0x48, 0x89, 0xec)
     bin.triple(0x48, 0x81, 0xf9)
     bin.word(2147483639)
@@ -128,7 +129,7 @@ uses io:
         return storage.generate(ir.STRING_COPY, 14, fail)
     return storage.generate(ir.RAW_SLICE, ty, fail)
 
-pub func invoke(id: Int, fail: Int) -> Int
+pub func invoke(id: Int, block: Int, fail: Int) -> Int
 uses io:
     let target = interfaces.target(id)
     if target == 0:
@@ -139,23 +140,23 @@ uses io:
     var position = physical.source(id)
     let args = parameters(id) + position + owned
     let spill_bytes = stack_offset(args)
-    // This instruction is the whole imported body. Restore from rbp so that
+    // This instruction is the whole imported body. The stack pointer behind it waits in memory, so
     // the private code generator need not share a register with the callee.
-    bin.triple(0x48, 0x83, 0xe4)
-    bin.byte0(0xf0)
     var scratch = n
     if owned > scratch:
         scratch = owned
-    abi.reserve(spill_bytes + scratch * 8 + 15 & -16)
-    var first = 8 + 8 * sym.size(id)
-    if sym.record(ty):
-        first += 8
+    let bytes = spill_bytes + scratch * 8 + 31 & -16
+    bin.triple(0x48, 0x89, 0xe0) // mov rax, rsp
+    bin.triple(0x48, 0x83, 0xe4)
+    bin.byte0(0xf0)
+    abi.reserve(bytes)
+    abi.mem(0x89, 0, SP, bytes - 8)
     var i: Int = 0
     var issued: Int = 0
     while i < sym.size(id):
         if physical.owned(id, i):
             let width = stored.stride(sym.argtype(id, i))
-            bridge.issue(first - i * 8, width, spill_bytes + issued * 8, fail)
+            bridge.issue(ir.argument_place(i), width, spill_bytes + issued * 8, fail)
             issued += 1
         i += 1
     if n > DIRECT:
@@ -164,7 +165,8 @@ uses io:
         bridge.domain(n > DIRECT)
     i = 0
     while i < sym.size(id):
-        position = argument(sym.argtype(id, i), first - i * 8, sym.mode(id, i) == 2, position)
+        let place = ir.argument_place(i)
+        position = argument(sym.argtype(id, i), place, sym.mode(id, i) == 2, position)
         i += 1
     i = 0
     while i < issued:
@@ -182,24 +184,24 @@ uses io:
     if physical.output(id):
         next += 1
     if sym.record(ty):
-        abi.mem(0x8b, 7, FP, 16)
+        abi.mem(0x8d, 7, FP, block)
         copy(ty, spill_bytes, n, 0, 0)
     i = 0
     while i < sym.size(id):
         if sym.mode(id, i) == 2:
-            abi.mem(0x8b, 7, FP, first - i * 8)
+            abi.mem(0x8b, 7, FP, ir.argument_place(i))
             next = copy(sym.argtype(id, i), spill_bytes, n, next, 0)
         i += 1
     if ty == 3 || sym.slice(ty):
         return view_result(id, spill_bytes, n, fail)
     if sym.record(ty):
-        abi.mem(0x8b, 0, FP, 16)
+        abi.mem(0x8d, 0, FP, block)
     else if ty != 0:
         abi.mem(0x8b, 0, SP, address(spill_bytes, n, 0))
         abi.normalize(ty)
     else:
         bin.pair(0x31, 0xc0)
-    bin.triple(0x48, 0x89, 0xec)
+    abi.mem(0x8b, SP, SP, bytes - 8)
     return bin.byte0(0x50)
 
 func spill(i: Int, offset: Int) -> Int:
@@ -358,8 +360,7 @@ uses io:
     if sym.record(sym.typ(id)):
         abi.mem(0x8d, 0, FP, dest)
         bin.byte0(0x50)
-    bin.byte0(0xe8)
-    links.fix(sym.value(id))
+    abi.call(id)
     writeback(id, first, dest)
     owners.leave()
     restore(result, dest)

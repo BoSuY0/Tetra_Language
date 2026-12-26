@@ -92,7 +92,7 @@ func write_part(n: Int, what: Int, ty: Int) -> Int:
         let fields = ["record.a", "record.b", "record.c"]
         return bin.raw(fields[third[n]])
     if what == CALL:
-        named("f", third[n])
+        call_name(n, third[n])
         bin.raw("(")
         return arguments_text(a)
     if what == CHOSEN || what == HIGHER:
@@ -396,9 +396,10 @@ func zeros(n: Int, zero: borrow String) -> Int:
     return bin.raw("]\n")
 
 func finish_head() -> Int:
+    bin.byte0(10)
     if simple:
-        return bin.raw(":\n")
-    return bin.raw("\nuses alloc, mem:\n")
+        return bin.raw("uses link:\n")
+    return bin.raw("uses alloc, link, mem:\n")
 
 // The start of a function. `lent` arrays and records come in front of the parameters.
 func write_head(f: Int, letter: borrow String, lent: Bool) -> Int:
@@ -552,7 +553,7 @@ func write_calls() -> Int
 uses io:
     bin.raw("func main() -> Int")
     finish_head()
-    if !simple:
+    if listed:
         bin.raw("    pool = core.make_i32(8)\n")
     for round in 0..<2:
         for f in 0..<LAST:
@@ -563,7 +564,8 @@ uses io:
     write_call(LAST, 61)
     bin.raw("    return ")
     bin.number(FINISHED)
-    return bin.raw("\n")
+    bin.raw("\n")
+    return write_ways()
 
 // Small functions that the compiler copies into expressions.
 func write_choices(ty: Int) -> Int:
@@ -600,7 +602,7 @@ uses io:
     if !simple:
         write_shape()
     bin.raw("var seen: i64\nvar pool: [")
-    if simple:
+    if !listed:
         bin.number(NUMBERS)
     bin.raw("]Int\n\n")
     bin.raw("@inline(never)\nfunc turned(r: Trio) -> Trio:\n")

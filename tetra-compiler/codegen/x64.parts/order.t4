@@ -1,0 +1,187 @@
+// The order in which the blocks of a function are written. Most ends of a function and most short
+// ways that only choose a constant belong to rare cases: a wrong index, a missing table, an
+// empty list. Such a block does not stand in the middle of the other way but behind the next
+// jump, so the ordinary case runs on without a jump of its own.
+module codegen.x64
+
+// So many nodes can stand between a block and its new place. The jumps there stay short then.
+const NEAR_NODES: Int = 24
+// How strong a block looks like a rare case.
+const ENDS: Int = 2
+const CHOOSES: Int = 1
+// The jumps to follow to the end of the function.
+const SOME_JUMPS: Int = 4
+const RARE: Int = -1
+var sunk: Bool
+// The block for each place, and the place of each block.
+var order: ptr
+var ranks: ptr
+// The first instruction that has its code in this block, and at the end the one behind the last
+// block. A block can also have copies of earlier instructions.
+var firsts: ptr
+
+func find_firsts(entry: Int) -> Int
+uses io:
+    let blocks = machine.blocks_count()
+    firsts = with_room(firsts, blocks + 1)
+    var first = entry + 1
+    for b in 0..<blocks:
+        column.set(firsts, b, first)
+        for n in machine.part(b, machine.FROM)..<machine.part(b, machine.TO):
+            let site = field(n, machine.SITE)
+            if site >= first:
+                first = site + 1
+    return column.set(firsts, blocks, first)
+
+func rank(b: Int) -> Int:
+    if !sunk:
+        return b
+    return column.get(ranks, b)
+
+func block_at(k: Int) -> Int:
+    if !sunk:
+        return k
+    return column.get(order, k)
+
+func last_code(b: Int) -> Int:
+    return field(machine.part(b, machine.TO) - 1, machine.CODE)
+
+func ends_function(tag: Int) -> Bool:
+    return tag == select.RETURN || tag == select.RETURN_RECORD || tag == select.TRAP
+
+func rarity(b: Int) -> Int:
+    var at = b
+    for _ in 0..<SOME_JUMPS:
+        if machine.empty(at):
+            return 0
+        let tag = last_code(at)
+        if ends_function(tag):
+            return ENDS
+        if tag != select.JUMP:
+            break
+        at = field(machine.part(at, machine.TO) - 1, machine.VALUE)
+    // One or two constants, and other ways lead to the same place.
+    let from = machine.part(b, machine.FROM)
+    let last = machine.part(b, machine.TO) - 1
+    if last == from || last > from + 2 || field(last, machine.CODE) != select.JUMP:
+        return 0
+    let to = field(last, machine.VALUE)
+    if to <= b || machine.part(to, machine.WAYS) < 2:
+        return 0
+    for n in from..<last:
+        let tag = field(n, machine.CODE)
+        if tag != select.CONSTANT && tag != select.MOVE:
+            return 0
+    return CHOOSES
+
+func sinks(b: Int) -> Bool:
+    return column.get(ranks, b) == RARE
+
+// Mark the rarer one of two ways.
+func find_rare() -> Bool:
+    var some = false
+    for b in 0..<machine.blocks_count():
+        let other = goal(b, machine.OTHER)
+        if other < 0 || machine.empty(b):
+            continue
+        let next = goal(b, machine.NEXT)
+        let one = rarity(next)
+        let two = rarity(other)
+        var rare = next
+        if two > one:
+            rare = other
+        if one != two && rare > b:
+            column.set(ranks, rare, RARE)
+            some = true
+    return some
+
+// Whether the code behind this block starts with a place that only jumps reach.
+func ends_way(b: Int) -> Bool:
+    let tag = last_code(b)
+    if tag != select.JUMP:
+        return ends_function(tag)
+    var next = b + 1
+    while next < machine.blocks_count() && (machine.empty(next) || sinks(next)):
+        next += 1
+    return field(machine.part(b, machine.TO) - 1, machine.VALUE) != next
+
+// A block without such a place near it stays where it is.
+func keep_far() -> Bool:
+    var some = false
+    var place = machine.count() + NEAR_NODES * 2
+    var b = machine.blocks_count()
+    while b > 0:
+        b -= 1
+        if machine.empty(b):
+            continue
+        let end = machine.part(b, machine.TO)
+        if sinks(b) && place - end < NEAR_NODES:
+            some = true
+        else:
+            column.set(ranks, b, 0)
+            if ends_way(b):
+                place = end
+    return some
+
+func put_block(b: Int, k: Int) -> Int:
+    column.set(order, k, b)
+    column.set(ranks, b, k)
+    return k + 1
+
+func put_rare(from: Int, to: Int, k0: Int) -> Int:
+    var k = k0
+    for b in from..<(to + 1):
+        if sinks(b):
+            k = put_block(b, k)
+    return k
+
+// Tools that map the code to the lines of the program need the order of the program.
+func arrange_blocks() -> Bool
+uses io:
+    let blocks = machine.blocks_count()
+    sunk = false
+    if host.debug() || host.memory_holders():
+        return false
+    ranks = with_room(ranks, blocks)
+    for b in 0..<blocks:
+        column.set(ranks, b, 0)
+    if !find_rare() || !keep_far():
+        return false
+    order = with_room(order, blocks)
+    var k = 0
+    var waits = 0
+    for b in 0..<blocks:
+        if sinks(b):
+            continue
+        let ends = !machine.empty(b) && ends_way(b)
+        k = put_block(b, k)
+        if ends:
+            k = put_rare(waits, b, k)
+            waits = b + 1
+    k = put_rare(waits, blocks - 1, k)
+    sunk = true
+    return true
+
+// The table of faults finds a copy of another function by its instructions. It has to know in
+// which pieces their code stands.
+func tell_pieces(entry: Int, stop: Int) -> Int
+uses io:
+    if !fault.active() || !inliner.lists(entry, stop):
+        return 0
+    let blocks = machine.blocks_count()
+    let tail = column.get(firsts, blocks)
+    var from = entry + 1
+    var to = from
+    for k in 0..<blocks:
+        let b = block_at(k)
+        let first = column.get(firsts, b)
+        if first != to && !machine.empty(b):
+            fault.piece(from, to)
+            from = first
+            to = first
+        if !machine.empty(b):
+            to = column.get(firsts, b + 1)
+    if to != tail:
+        fault.piece(from, to)
+        from = tail
+    return fault.piece(from, stop)

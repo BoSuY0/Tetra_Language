@@ -132,12 +132,16 @@ uses io:
     else if mode >> 6 == 2:
         offset = take_word()
     if base == 4:
+        use_frame()
         form = PILE
         slot = offset >> 3
         if !plain || offset & 7 != 0 || offset < 0:
             strange("a strange place on the machine stack")
         return other
     if base == 5:
+        use_frame()
+        if offset < -fact(EXTENT):
+            strange("a word behind the end of the frame")
         if plain:
             address0 = sum(8, term(FRAME_BASE, 0, 0, 0, 0), 0, 0, offset)
             slot = offset
@@ -194,10 +198,7 @@ uses io:
             return strange("a home gets only a part of a value")
         return fill_home(slot, t)
     if form == PILE:
-        if size != 8 || slot >= height:
-            return strange("a strange write to the machine stack")
-        deed(DONE, REPLACES, slot, t, 0)
-        return column.write(pile, height - slot, t)
+        return strange("a write to the machine stack")
     return deed(DONE, STORES, size, address0, extended(size, false, t))
 
 func width() -> Int:
@@ -207,6 +208,7 @@ func width() -> Int:
 
 func step(from: Int) -> Int
 uses io:
+    prove_rule(from)
     where = from
     rex = 0
     var prefix = 0
@@ -221,6 +223,15 @@ uses io:
         return long_step(prefix, take())
     if op < 0x40:
         return arithmetic_step(op)
+    if op == 0x55 && rex == 0:
+        return push_base()
+    if op == 0x5d && rex == 0:
+        return close(true)
+    if op == 0x89 && rex == 0x48 && byte(where) == 0xe5:
+        return move_base()
+    if op == 0x84 && byte(where) == 4 && byte(where + 1) == 0x24 && !opened():
+        where += 2
+        return ON
     if op >> 4 == 5:
         let r = (op & 7) + high(1)
         if op < 0x58:
@@ -305,6 +316,8 @@ uses io:
         n = take() | take() << 8
     else:
         n = take_word()
+    if stack0 && operation == 5 && size == 8:
+        return grow_frame(n)
     if stack0:
         if operation != 0 || size != 8 || n <= 0 || n & 7 != 0:
             strange("a strange move of the machine stack")
@@ -435,20 +448,16 @@ uses io:
             save(size, shifted_by(operation, size, a, get(1)))
         return ON
     if op == 0xc3:
+        if where > begin && where <= finish:
+            return return_step()
         return ENDS
     if op == 0xc9:
-        deed(DONE, LEAVES, 0, 0, 0)
-        if !noted_end(where):
-            strange("the end of a frame has no note")
-        return ON
+        return close(false)
     if op == 0xe8:
         let goal = reached(0)
         if piece(goal, 0) == HERE && x64.common_byte(piece(goal, 1)) >= 0:
             return copy_step(piece(goal, 1))
-        deed(DONE, CALLS, goal, 0, 0)
-        lose_registers()
-        put(0, term(NAME, RESULT, present, 0, 0))
-        return ON
+        return call_step(goal)
     if op == 0xe9:
         let distance = take_word()
         target = where + distance
@@ -466,6 +475,8 @@ uses io:
             deed(DONE, PUSHES, t, 0, 0)
             push(t)
             return ON
+        if operation == 2 && form == REGISTER:
+            return call_step(get(slot))
         if operation > 1:
             strange("an instruction that no node has")
             return ENDS
@@ -476,10 +487,22 @@ uses io:
     strange("an instruction that no node has")
     return ENDS
 
+func call_step(goal: Int) -> Int
+uses io:
+    use_frame()
+    check_words()
+    deed(DONE, CALLS, goal, 0, 0)
+    lose_registers()
+    put(0, term(NAME, RESULT, present, 0, 0))
+    for k in 1..<results:
+        put(abi.word_register(k), term(NAME, RESULT, present, k, 0))
+    return ON
+
 // The common row for copies of records: its instructions up to the return.
 func copy_step(from: Int) -> Int
 uses io:
     let back = where
+    use_frame()
     var at = from
     while step(at) == ON && !broken():
         at = where

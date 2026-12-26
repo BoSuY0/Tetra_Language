@@ -34,7 +34,7 @@ uses io:
     let loop_at = abi.bind_initializer(bin.pos())
     addressing.accumulator(state, 0x8b, false)
     bin.triple(0x83, 0xf8, 2)
-    bin.pair(0x0f, 0x84)
+    bin.pair(0xf, 0x84)
     let done = bin.word(0)
     // Acquire 0 -> 1. Losing threads retry until the release store of 2.
     bin.pair(0x31, 0xc0)
@@ -47,8 +47,7 @@ uses io:
     owner.initialize()
     let init = constants.initializer_id()
     if init != 0:
-        bin.byte0(0xe8)
-        links.fix(sym.value(init))
+        abi.call(init)
     bin.byte0(0xb8)
     bin.word(2)
     addressing.accumulator(state, 0x89, false)
@@ -61,8 +60,7 @@ uses io:
     if host.start_symbol():
         abi.initialize()
         telemetry.start()
-        bin.byte0(0xe8)
-        links.fix(sym.value(sym.entry()))
+        abi.call(sym.entry())
         telemetry.flush()
         bin.triple(0x89, 0xc7, 0xb8)
         bin.word(231)

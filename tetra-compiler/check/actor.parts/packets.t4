@@ -1,0 +1,54 @@
+// Code that has no type for its worker calls it through an adapter of one number: the address of a
+// packet. That is how a scheduler starts a worker whose words or whose result need memory.
+module check.actor
+
+var adapters: [65536]Int
+var workers: [65536]Int
+
+pub func packet_worker(id: Int) -> Int:
+    return workers[id]
+
+pub func thunk(worker: Int) -> Int
+uses io:
+    if adapters[worker] == 0:
+        let name = sym.token(worker)
+        let id = sym.fresh(sym.owner(worker), name, 3, false)
+        sym.parameter(id, name, 8)
+        sym.signature(id, 8, sym.effect(worker), name)
+        workers[id] = worker
+        adapters[worker] = id
+    return adapters[worker]
+
+// The packet holds argument words followed by space for the result. The
+// caller cannot reuse either area until this function returns to the scheduler.
+pub func unpack(id: Int) -> Bool
+uses io:
+    let worker = workers[id]
+    if worker == 0:
+        return false
+    let base = sym.value(65537)
+    let words = sym.returned(sym.typ(worker))
+    if words == 0:
+        ir.emit(ir.LOCAL, base, 0)
+    var argc = 0
+    var offset = 0
+    while argc < sym.size(worker):
+        let width = sym.returned(sym.argtype(worker, argc))
+        ir.emit(ir.LOCAL, base, 0)
+        ir.emit(ir.FIELD, offset, width)
+        offset += width
+        if width == 0:
+            offset += 1
+        argc += 1
+    if words != 0:
+        ir.emit(ir.LOCAL, base, 0)
+        ir.emit(ir.FIELD, offset, words)
+        argc += 1
+    ir.emit(ir.CALL, worker, argc)
+    if words == 0:
+        ir.emit(ir.SETFIELD, offset, 0)
+    else:
+        ir.emit(ir.POP, 0, 0)
+    ir.emit(ir.IMM, 0, 8)
+    ir.emit(ir.RET, 0, 0)
+    return true

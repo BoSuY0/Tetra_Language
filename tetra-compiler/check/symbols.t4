@@ -1705,6 +1705,14 @@ pub func parameter_base(id: Int) -> Int:
         base += 1
     return base
 
+// The words of a result that has an address behind the arguments, or zero.
+pub func result_words(id: Int) -> Int:
+    if record(typ(id)):
+        return words(typ(id), 0)
+    if view_result(id):
+        return 2
+    return 0
+
 pub func view(id: Int) -> Int:
     if id <= 65536:
         return 0
@@ -1882,6 +1890,14 @@ pub func next_header(index: Int) -> Int:
 
 pub func header_offset(index: Int) -> Int:
     return header_slots[index]
+
+// The headers in the frame of this function move down by some bytes.
+pub func move_headers(id: Int, down: Int) -> Int:
+    var header = island_headers[id]
+    while header != 0:
+        header_slots[header] -= down
+        header = link_header[header]
+    return down
 
 pub func enter(id: Int) -> Int
 uses io:

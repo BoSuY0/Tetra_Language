@@ -18,10 +18,11 @@ var room_ends: ptr
 // The last value that waited in its home, which knows the one before.
 var spilled: Int
 
+// The registers are gone behind the operands of the node.
 func barrier(k: Int) -> Int:
     if k >= barrier_count:
         return FOREVER
-    return get(barriers, k) * 4
+    return get(barriers, k) * 4 + 1
 
 func expire(at: Int) -> Int:
     soonest = FOREVER
@@ -97,7 +98,7 @@ uses io:
         mark(at >> 2, SPLITS, rest)
     return rest
 
-// The home of a value that has no word of the frame. Values that follow each other share one.
+// The home of a value. Values that follow each other share one.
 func lodge(v: Int) -> Int
 uses io:
     if known(v, HOME) != 0:
@@ -114,7 +115,10 @@ uses io:
             room_ends = grown(room_ends, k)
         extra += 1
     set(room_ends, k, span(last, END))
-    return learn(v, HOME, -(frame + (k + 1) * 8))
+    var from = 0
+    if fixed:
+        from = frame
+    return learn(v, HOME, -(from + (k + 1) * 8))
 
 // Several blocks go to this one, and the value waits in its home at the end of the first of them.
 // Bringing it back in front of the block would need code of its own on that way.
@@ -212,7 +216,7 @@ func choose(s: Int, open0: Int) -> Int:
     let read0 = of(one, READS)
     if v > shared && read0 != 0:
         // Where the only reader wants it.
-        let reader = fields(read_at(read0) >> 2)
+        let reader = fields(namer(read_at(read0) >> 2, v))
         let code = of(reader, CODE)
         r = -1
         if of(reader, LEFT) == v:
@@ -224,7 +228,7 @@ func choose(s: Int, open0: Int) -> Int:
         if r >= 0 && open0 >> r & 1 != 0:
             return r
     if start & 3 != 0:
-        let maker = fields(start >> 2)
+        let maker = fields(giver(start >> 2, v))
         let tag = of(maker, CODE)
         r = wish(tag, 0)
         if r >= 0 && open0 >> r & 1 != 0:
@@ -302,17 +306,25 @@ uses io:
     let start = span(s, START)
     if start >= soonest:
         expire(start)
-    while barrier(barrier_at) + 1 < start:
+    while barrier(barrier_at) < start:
         barrier_at += 1
     while taker_at < taker_count && get(takers, taker_at) * 4 + 3 <= start:
         taker_at += 1
     var end = span(s, END)
     let stop = barrier(barrier_at)
     if start & 3 == 0:
-        // A value that comes into a block stays where it was if nothing else wants that register.
+        // A value that comes into a block stays where it was if nothing else wants that register
+        // before its end or its last read in front of a call.
         let before = known(span(s, OWNER), LATEST)
-        if before >= 0 && busy >> before & 1 == 0 && end <= stop && at_border(start) &&
-           undisturbed(1 << before, start, end) != 0 && clear == end:
+        var until = end
+        if stop < end && upcoming(s, start) != 0 && read_at(upcoming(s, start)) < stop:
+            until = stop
+        if before >= 0 && busy >> before & 1 == 0 && until <= stop && at_border(start) &&
+           undisturbed(1 << before, start, until) != 0 && clear == until:
+            if until < end:
+                let rest = cut(s, until, false)
+                if wait(rest, until, false):
+                    enlist(rest)
             return hold(s, before)
         if !wait(s, start, false):
             return MEMORY

@@ -88,7 +88,7 @@ func take_region(boxed: Bool) -> Int:
     let paused = ahead(UNEQUAL)
     if plan.whole():
         phase()
-    memory(LOAD, DX, SP, 8)
+    given(LOAD, DX, 0)
     if boxed:
         constant(7, DX, 8)
     else:
@@ -164,7 +164,7 @@ func give_region(retiring: Bool) -> Int:
     registers(0x39, R8, DX)
     miss(UNEQUAL)
     if !retiring:
-        memory(LOAD, DX, SP, 8)
+        given(LOAD, DX, 0)
         constant(0, DX, 16)
         registers(0x39, R10, DX)
         miss(UNEQUAL)
@@ -176,7 +176,7 @@ func give_region(retiring: Bool) -> Int:
         operand(DX, R9, 0)
         miss(UNEQUAL)
     if retiring:
-        memory(LOAD, AX, SP, 8)
+        given(LOAD, AX, 0)
         memory(STORE, DX, AX, 0)
     bin.byte0(0x48)
     bin.pair(0xf, 0xb3)

@@ -1,0 +1,139 @@
+// The words of a call: both sides have to agree on their places.
+module main
+
+// The words that the nodes in front of a call pass in registers, and how many.
+var passed: [16]Int
+var pass_count: Int
+
+// How many words the present call gives back in registers, and the call whose words the next nodes
+// take. Zero stands for the start of the function.
+var results: Int
+var giver: Int
+
+// Whether words can wait for this node: for a call, or for the end of the function.
+func of_call(tag: Int) -> Bool:
+    return tag >= select.PASS && tag < select.TAKE || tag == select.CALL ||
+        tag == select.CALL_VALUE || tag == select.RETURN
+
+func prove_pass(n: Int, k: Int) -> Int
+uses io:
+    let kind = node(n, machine.KIND)
+    let n0 = node(n, machine.VALUE)
+    if k != pass_count:
+        return strange("the words of a call have another order")
+    if kind == select.NUMBER_WORD:
+        passed[k] = number(n0, node(n, machine.INDEX))
+    else if kind == select.PLACE_WORD:
+        passed[k] = sum(8, place_of(node(n, machine.BASE)), 0, 0, n0)
+        if node(n, machine.BASE) == select.FRAME:
+            note_address()
+    else:
+        passed[k] = value(node(n, machine.LEFT))
+    pass_count += 1
+    return k
+
+// At the instruction itself. Other nodes that call something of the heap pass no words.
+func check_words() -> Int
+uses io:
+    for k in 0..<pass_count:
+        let r = abi.word_register(k)
+        if registers[r] != passed[k]:
+            differ(registers[r], passed[k])
+            return strange("a word of a call is not in its register")
+    return pass_count
+
+// The code of a function value: the value itself, or what the environment behind it starts with.
+func code_of(t: Int) -> Int
+uses io:
+    if storage.closures():
+        return term(NAME, CODE_OF, t, 0, 0)
+    return t
+
+func meant_call(n: Int, tag: Int) -> Int
+uses io:
+    // The function of a call, or the type of a function value.
+    var id = node(n, machine.VALUE)
+    var all = 0
+    let words = node(n, machine.INDEX)
+    var goal = 0
+    if tag == select.CALL:
+        goal = term(FUNCTION, node(n, MORE), 0, 0, 0)
+        all = abi.words(id)
+    else:
+        all = id / select.TYPES
+        id = id % select.TYPES
+        if id != 0 && all != abi.words(id):
+            return strange("a call has another number of words than its type")
+        goal = code_of(value(node(n, machine.LEFT)))
+    results = abi.result_words(id)
+    if node(n, machine.KIND) != results || results != 0 && node(n, machine.RESULT) != 0:
+        return strange("a call has another number of words in its result")
+    if words != all - abi.register_words(all):
+        return strange("a call has another number of words on the machine stack")
+    if pass_count != abi.passed_words(all, results):
+        return strange("a call has another number of words in registers")
+    if words > height:
+        return strange("a word of a call is not on the machine stack")
+    deed(WANTED, CALLS, goal, 0, 0)
+    if words != 0:
+        deed(WANTED, POPS, words, 0, 0)
+    return words
+
+func prove_call(n: Int, tag: Int, from: Int, to: Int) -> Int
+uses io:
+    meant_call(n, tag)
+    run_node(n, tag, from, to)
+    if node(n, machine.RESULT) != 0:
+        finish_node(n, term(NAME, RESULT, n, 0, 0))
+    pass_count = 0
+    giver = n
+    return compare_deeds(to)
+
+// These bytes stand here.
+func same_bytes(at: Int, wanted0: Int, count: Int) -> Bool
+uses io:
+    for k in 0..<count:
+        if byte(at + k) != wanted0 >> k * 8 & 255:
+            return false
+    return true
+
+// The jump over the way to an environment. Such a value has its highest bit set.
+func leave_call(n: Int, next: Int, cc: Int, goal: Int) -> Int
+uses io:
+    let t = value(node(n, machine.LEFT))
+    if cc != 9 || goal != next + 14 || flags != compared(8, t, number(0, 0)) ||
+       registers[11] != t || !same_bytes(next, 0x2e3c149, 4) ||
+       !same_bytes(next + 4, 0x2ebc149, 4) || !same_bytes(next + 8, 0x4dd38b4d, 4) ||
+       !same_bytes(next + 12, 0x1b8b, 2):
+        return strange("a function value is taken apart wrong")
+    registers[11] = code_of(t)
+    registers[abi.ENVIRONMENT] = unknown()
+    return goal
+
+// The words arrive in registers. The function opens its frame at once, or later or never.
+func prove_opening(n: Int, from: Int, to: Int) -> Int
+uses io:
+    lose_registers()
+    let id = fact(ROUTINE)
+    for k in 0..<abi.passed_words(abi.words(id), abi.result_words(id)):
+        registers[abi.word_register(k)] = term(NAME, ARRIVES_IN, k, 0, 0)
+    registers[abi.ENVIRONMENT] = term(NAME, ARRIVES_IN, -1, 0, 0)
+    // The headers of the lists in the frame become zero.
+    run_node(n, select.START, from, node(n, OWN))
+    if block_open(0) != opened():
+        return strange("a function starts with another frame")
+    no_deeds()
+    run_node(n, select.START, node(n, OWN), to)
+    return compare_deeds(to)
+
+// A node behind the start of the function or behind a call takes one word of it.
+func prove_take(n: Int, tag: Int) -> Int
+uses io:
+    var k = tag - select.TAKE
+    if this_block == 0:
+        if tag == select.TAKE_LAST:
+            k = -1
+        return finish_node(n, term(NAME, ARRIVES_IN, k, 0, 0))
+    if giver == 0 || k >= results:
+        return strange("no call gives this word")
+    return finish_node(n, term(NAME, RESULT, giver, k, 0))

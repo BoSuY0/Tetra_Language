@@ -3,6 +3,7 @@
 module codegen.telemetry
 
 import check.catalog as catalog
+import codegen.abi as abi
 import check.lexer as lex
 import check.allocator as allocator
 import check.code as ir
@@ -33,7 +34,7 @@ uses io:
     return size
 
 func push(target: Int) -> Int:
-    bin.triple(0x48, 0x8d, 0x05)
+    bin.triple(0x48, 0x8d, 0x5)
     links.relative(target)
     return bin.byte0(0x50)
 
@@ -42,10 +43,10 @@ func push(target: Int) -> Int:
 pub func start() -> Int:
     if allocator.opening() == 0:
         return bin.pos()
-    bin.triple(0x48, 0x8d, 0x05)
+    bin.triple(0x48, 0x8d, 0x5)
     address_slot = bin.word(0)
-    bin.pair(0x50, 0xe8)
-    links.fix(sym.value(allocator.opening()))
+    bin.byte0(0x50)
+    abi.call(allocator.opening())
     bin.triple(0x48, 0x83, 0xc4)
     bin.byte0(8)
     // test rax, rax; jz done; mov rsi, rax; xor edx, edx; xor r10d, r10d; xor r8d, r8d
@@ -66,8 +67,7 @@ pub func start() -> Int:
     bin.pair(0x85, 0xc0)
     bin.pair(0x75, 9)
     bin.pair(0x31, 0xed)
-    bin.byte0(0xe8)
-    links.fix(sym.value(allocator.waiting()))
+    abi.call(allocator.waiting())
     bin.pair(0xf, 0xb)
     return bin.put(done - 1, bin.pos() - done)
 
@@ -158,7 +158,6 @@ pub func flush() -> Int:
     bin.patch(jump, bin.pos() - jump - 4)
     push(path)
     push(program)
-    bin.byte0(0xe8)
-    links.fix(sym.value(allocator.flush()))
+    abi.call(allocator.flush())
     bin.triple(0x48, 0x83, 0xc4)
     return bin.byte0(24)

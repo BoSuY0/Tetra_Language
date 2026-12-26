@@ -1,0 +1,310 @@
+// Records whose words are variables. A record in the frame needs memory only if something keeps
+// its address: a call, a variable with several values, another block. In all other functions the
+// operations with its address name one word each, so the words get registers like all variables.
+//
+// An operand with such an address waits as the place of the word. A variable that gets nothing but
+// such addresses is another name of the record and has no value of its own.
+module codegen.x64_select
+
+// The words of a larger record stay in memory.
+const BLOCK: Int = 8
+const NOBODY: Int = 1073741824
+// The lowest operand that is the address of a word of the frame.
+var addressed: Int
+// Of each variable that is a name: the word that it names now, and the run that made it so.
+const ALIASED: Int = 2
+var aliases: ptr
+// All instructions that make a name: the variable and the word.
+var namings: ptr
+var naming_count: Int
+// The run that the first walk follows.
+var this_run: Int
+
+// The next operand is the address of a word of the frame, which this instruction gives.
+func name_word(i: Int, at: Int) -> Int
+uses io:
+    if at >= 0 || host.debug() || cell(word_of(at)) & (SINGLE | OPEN) != SINGLE:
+        open_object(at)
+        set(makers, i - head, 0)
+        return wait_for(head - i)
+    set(makers, i - head, at)
+    if depth < addressed:
+        addressed = depth
+    return wait_for(head - i)
+
+// The word of the frame whose address waits here, or zero.
+func named_at(p: Int) -> Int:
+    let k = get(waiting, p)
+    if k > 0 || get(makers, -k) >= 0:
+        return 0
+    return get(makers, -k)
+
+// Two times the class of the result of an instruction, and one more for stack code.
+func maker(i: Int) -> Int:
+    let made = get(makers, i - head)
+    if made < 0:
+        return 0
+    return made
+
+// Something keeps the address of an object, so all its words stay in memory.
+func open_object(at: Int) -> Int:
+    var word = word_of(at)
+    while word > 0 && cell(word - 1) & JOINED != 0:
+        word -= 1
+    close(word, OPEN)
+    while cell(word) & JOINED != 0:
+        word += 1
+        close(word, OPEN)
+    return at
+
+func use_words(at: Int, words: Int) -> Int:
+    for k in 0..<words:
+        use(at + k * 8)
+    return words
+
+// The operands from `first` on go to this instruction. Those that are addresses name words, or the
+// words have to stay in memory.
+func take_addresses(i: Int, tag: Int, first: Int) -> Int
+uses io:
+    var gives = 0
+    for p in first..<depth:
+        let at = named_at(p)
+        if at != 0:
+            if tag == ir.FIELD && ir.aux(i) != 0:
+                gives = at + ir.arg(i) * 8
+            else if p == depth - 1 && small_result(i, tag) != 0:
+                // The words of the result go there.
+                use_words(at, small_result(i, tag))
+                gives = at
+            else if !names_words(i, tag, p - first, at):
+                open_object(at)
+    if addressed >= first:
+        addressed = NOBODY
+    return gives
+
+// How many words of the result of this instruction are in registers.
+func small_result(i: Int, tag: Int) -> Int:
+    if tag != ir.CALL && tag != ir.DYNAMIC:
+        return 0
+    return abi.result_words(ir.arg(i))
+
+func names_words(i: Int, tag: Int, role: Int, at: Int) -> Bool
+uses io:
+    let a = ir.arg(i)
+    let b = ir.aux(i)
+    if tag == ir.POP:
+        return true
+    if tag == ir.FIELD:
+        return use(at + a * 8) != 0
+    if tag == ir.DEREF || tag == ir.DATA || tag == ir.TAG || tag == ir.EQUAL_TAG:
+        return use(at) != 0
+    if tag == ir.WRITE || tag == ir.SETFIELD:
+        if role == 0:
+            if b == 0:
+                return use(at + a * 8) != 0
+            return b <= BLOCK && use_words(at + a * 8, b) != 0
+        return b > 0 && b <= BLOCK && use_words(at, b) != 0
+    if tag == ir.COPY:
+        return b <= BLOCK && use_words(at, b) != 0
+    if tag == ir.RET:
+        return a > 0 && a <= BLOCK && use_words(at, a) != 0
+    if tag == ir.RECORD:
+        let words = sym.returned(sym.argtype(b, role))
+        return words > 0 && words <= BLOCK && use_words(at, words) != 0
+    if tag == ir.STORE_ELEMENT:
+        if role != 2 || elements.count(b) > SINGLES:
+            return false
+        moved.open(b)
+        while moved.next():
+            use(at + moved.word() * 8)
+        return true
+    return false
+
+// The word whose address this instruction gives when it writes a record in the frame, or zero.
+func written_block(i: Int, tag: Int) -> Int
+uses io:
+    let at = ir.frame_block(i)
+    let b = ir.aux(i)
+    if host.debug() || stacked(i, tag):
+        return 0
+    if tag == ir.COPY:
+        use_words(at, b)
+        return at
+    if tag == ir.RECORD:
+        use_words(at, sym.returned(b + 32))
+        return at
+    if tag != ir.LOAD_ELEMENT && tag != ir.TAKE_ELEMENT || elements.loose(b) ||
+       elements.needs_count(b) > SINGLES:
+        return 0
+    moved.open(b)
+    while moved.next():
+        use(at + moved.word() * 8)
+    return at
+
+// The variable is no name any more.
+func mix(word: Int) -> Int:
+    close(word, MIXED)
+    return use(offset_of(word))
+
+// LOCAL, SAVE or INC of a variable that is a name, or a new name.
+func use_name(i: Int, tag: Int, word: Int, top: Int) -> Int
+uses io:
+    let state = cell(word)
+    let one = row(aliases, word * ALIASED)
+    if tag == ir.LOCAL && state & MIXED == 0:
+        if of(one, 1) == this_run:
+            return of(one, 0)
+        // Every way here has to come from the same name.
+        close(word, CROSSED)
+        if state & VARIED == 0:
+            return of(one, 0)
+    if tag != ir.SAVE:
+        mix(word)
+        return 0
+    let at = named_at(top - 1)
+    if at == 0:
+        if state & NAME != 0:
+            mix(word)
+        else:
+            use(offset_of(word))
+        return 0
+    if state & (USED | OPEN | MIXED) != 0:
+        open_object(at)
+        mix(word)
+        return 0
+    if state & NAME != 0 && of(one, 0) != at:
+        close(word, VARIED)
+        if state & CROSSED != 0:
+            mix(word)
+    close(word, NAME)
+    fill(one, 0, at)
+    fill(one, 1, this_run)
+    set(makers, i - head, at)
+    if naming_count * 2 + 2 >= get(namings, -1):
+        namings = grown(namings, naming_count * 2 + 2)
+    set(namings, naming_count * 2, word)
+    set(namings, naming_count * 2 + 1, at)
+    naming_count += 1
+    return 0
+
+// A variable that got other values too keeps the addresses. That can open the word of another one.
+func settle_names() -> Int:
+    var more = naming_count > 0
+    while more:
+        more = false
+        for k in 0..<naming_count:
+            let word = get(namings, k * 2)
+            let at = get(namings, k * 2 + 1)
+            if at != 0 && cell(word) & (MIXED | OPEN) != 0:
+                open_object(at)
+                set(namings, k * 2 + 1, 0)
+                close(word, MIXED)
+                use(offset_of(word))
+                more = true
+    return naming_count
+
+// Whether the variable is a name of a word of the frame.
+func names(word: Int) -> Bool:
+    return cell(word) & (NAME | MIXED) == NAME
+
+// The variable of a whole word at this place, or zero for a word of memory.
+func word_variable(base0: Int, index: Int, offset: Int) -> Int:
+    if index != 0 || base0 != FRAME && base0 != ARGUMENTS:
+        return 0
+    return variable(offset)
+
+func operand_variable(p: Int, offset: Int) -> Int:
+    if operand(p, FORM) != PLACE:
+        return 0
+    return word_variable(operand(p, WHOLE), operand(p, PART), operand(p, PLUS) + offset)
+
+func some_variable(base0: Int, offset: Int, words: Int) -> Bool:
+    if base0 != FRAME || words > BLOCK:
+        return false
+    for k in 0..<words:
+        if variable(offset + k * 8) != 0:
+            return true
+    return false
+
+// Copy a record of which some words are variables. If both can have words in common, all words
+// come from the source first.
+func copy_values(source: Int, base0: Int, offset: Int, words: Int) -> Int
+uses io:
+    let kept = depth
+    if depth <= source:
+        depth = source + 1
+    let first = depth
+    let apart0 = operand(source, PLUS) - offset
+    let together = base0 == operand(source, WHOLE) && apart0 < words * 8 && apart0 > -words * 8
+    for k in 0..<words:
+        push_word(source, k * 8)
+        if !together:
+            store_word(base0, 0, 0, offset + k * 8, LONG, first)
+            depth = first
+    if together:
+        for k in 0..<words:
+            store_word(base0, 0, 0, offset + k * 8, LONG, first + k)
+    depth = kept
+    return words
+
+// A word behind an operand as a new operand.
+func push_word(p: Int, offset: Int) -> Int
+uses io:
+    let v = operand_variable(p, offset)
+    if v != 0:
+        return push_variable(v)
+    return push_held(load_place(p, offset, LONG, ANYWHERE), false)
+
+func push_variable(v: Int) -> Int
+uses io:
+    if has_constant(v):
+        let n = get(constants, v * CONSTANT_WORDS + 1)
+        return push_fixed(n, n >> 31)
+    return push_held(v, false)
+
+// The words of a small result. The address where they belong stays in its operand over the call.
+// Operands below the call that wait for the old values there get copies in front of it.
+func prepare_result(goal: Int, bottom: Int, words: Int) -> Int
+uses io:
+    depth = bottom
+    for k in 0..<words:
+        let v = operand_variable(goal, k * 8)
+        if v != 0:
+            disturb(v)
+    depth = goal
+    return words
+
+func take_result(goal: Int, words: Int) -> Int
+uses io:
+    for k in 0..<words:
+        var v = operand_variable(goal, k * 8)
+        if v == 0:
+            v = machine.value()
+        given_values[k] = v
+        emit(TAKE + k, v, 0, 0, 0, 0, 0)
+    return words
+
+// The values of the present call.
+var given_values: [6]Int
+
+func save_result(goal: Int, words: Int) -> Int
+uses io:
+    for k in 0..<words:
+        if operand_variable(goal, k * 8) == 0:
+            depth = goal + 1
+            let p = push_held(given_values[k], false)
+            store_word(operand(goal, WHOLE), 0, 0, operand(goal, PLUS) + k * 8, LONG, p)
+    return words
+
+func return_words(i: Int, words: Int) -> Int
+uses io:
+    if ir.arg(i) != words:
+        return errors.fail("a function returns another number of words than its type has")
+    leave_regions()
+    let source = depth - 1
+    for k in 0..<words:
+        push_word(source, k * 8)
+    for k in 0..<words:
+        pass_word(source + 1 + k, PASS + k)
+    depth = source
+    return emit(RETURN, 0, 0, 0, 0, words, 0)

@@ -47,6 +47,9 @@ const ENTERS: Int = 1
 const RESULT: Int = 2
 const LOST: Int = 3
 const WAITS: Int = 4
+// A word of the call, and the code of a function value.
+const ARRIVES_IN: Int = 5
+const CODE_OF: Int = 6
 
 func start_terms() -> Int
 uses io:

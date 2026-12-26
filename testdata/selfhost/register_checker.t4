@@ -25,7 +25,9 @@ import check.elements as elements
 import check.lexer as lex
 import check.stored as stored
 import check.symbols as sym
+import codegen.abi as abi
 import codegen.collections as collections
+import codegen.storage as storage
 import codegen.x64 as x64
 import codegen.x64_select as select
 import link.fixups as links
@@ -38,16 +40,15 @@ const ENTRY: Int = 2
 const VALUES: Int = 3
 const BLOCKS: Int = 4
 const NODES: Int = 5
-const FRAME: Int = 6
+const EXTENT: Int = 6
 const BEGIN: Int = 7
 const END: Int = 8
 const FIXES: Int = 9
 const CODE: Int = 10
 const BOUNDS: Int = 11
 const SCALAR: Int = 12
-// The places behind the end of the frame, which a report of a fault needs, and whether it does.
-const NOTES: Int = 14
-const REPORTS: Int = 15
+// The places where the frame opens and closes, for the reports of faults.
+const MARKS: Int = 14
 
 // The function that is proved, and where its tables start.
 var head: Int

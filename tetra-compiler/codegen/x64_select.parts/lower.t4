@@ -1,24 +1,36 @@
 // The second walk: from the instructions of the IR to nodes.
 module codegen.x64_select
 
-// How CALL and STACKED leave their result, and that a pause of an arena stands in front.
-pub const PILES: Int = 1
+// A pause of an arena stands in front.
 pub const PAUSED: Int = 2
 // COPY has the offset of its source in the place of the index.
 const COPIED: Int = 8
 
+// The base of a word that an instruction names.
+func frame_base(offset: Int) -> Int:
+    if offset < 0:
+        return FRAME
+    return ARGUMENTS
+
 func home_place(offset: Int) -> Int
 uses io:
-    return push_place(FRAME, 0, 0, offset)
+    return push_place(frame_base(offset), 0, 0, offset)
 
 func load_word(p: Int, offset: Int, place: Int) -> Int
 uses io:
+    let own = operand_variable(p, offset)
+    if own != 0:
+        depth = p
+        return push_variable(own)
     let v = load_place(p, offset, LONG, place)
     depth = p
     return push_held(v, false)
 
 func store_word(base0: Int, index: Int, scale: Int, offset: Int, kind: Int, p: Int) -> Int
 uses io:
+    let own = word_variable(base0, index, offset)
+    if own != 0:
+        return save_variable(own, p)
     if fixed(p):
         return emit(STORE_CONSTANT, 0, operand(p, LOW), base0, index, scale * SCALE + kind, offset)
     var v = 0
@@ -39,8 +51,17 @@ func save_word(a: Int, p: Int) -> Int
 uses io:
     let v = variable(a)
     if v != 0:
-        return assign(v, p)
-    return store_word(FRAME, 0, 0, a, LONG, p)
+        return save_variable(v, p)
+    return store_word(frame_base(a), 0, 0, a, LONG, p)
+
+func save_variable(v: Int, p: Int) -> Int
+uses io:
+    let known = fixed(p) && !host.debug()
+    let n = operand(p, LOW)
+    assign(v, p)
+    if known:
+        note_constant(v, n)
+    return v
 
 func copy_words(source: Int, target_base: Int, offset: Int, words: Int) -> Int
 uses io:
@@ -49,6 +70,9 @@ uses io:
     if operand(source, PART) != 0:
         full(source)
         locate(source)
+    if some_variable(target_base, offset, words) ||
+       some_variable(operand(source, WHOLE), operand(source, PLUS), words):
+        return copy_values(source, target_base, offset, words)
     var code = COPY
     if words > COPIED:
         code = COPY_LONG
@@ -84,9 +108,9 @@ uses io:
         depth -= 1
         lift(depth)
         if nested == 0:
-            store_word(FRAME, 0, 0, at, LONG, depth)
+            store_word(frame_base(at), 0, 0, at, LONG, depth)
         else:
-            copy_words(depth, FRAME, at, nested)
+            copy_words(depth, frame_base(at), at, nested)
     return home_place(a)
 
 // Check the index and leave the address of the item in the place of the slice.
@@ -330,29 +354,103 @@ func invert_verdict(p: Int) -> Bool:
     machine.change(n, machine.VALUE, machine.node(n, machine.VALUE) ^ 1)
     return true
 
-func call(i: Int, on_stack: Bool, kind: Int) -> Int
+func on_stack(i: Int, kind: Int) -> Int
 uses io:
     let words = stack.takes(i)
     for p in (depth - words)..<depth:
         if operand(p, FORM) != PILED:
-            return errors.fail("an argument is not on the stack")
+            return errors.fail("an operand is not on the stack")
     depth -= words
     let gives = stack.gives(i)
-    let k = get(makers, i - head) >> 1
-    let piles = gives > 0 && k != 0 && trait(k, PUSHED)
-    if on_stack:
-        keep_code(i, kind)
-        if gives == 1 && !piles:
-            return push_held(make(POP, 0, 0, 0, 0, 0), false)
-        for _ in 0..<gives:
-            push_form(PILED, 0, 0, 0, 0, 0)
-        return depth
-    if piles:
-        emit(CALL, 0, 0, 0, words, PILES, ir.arg(i))
-        return push_form(PILED, 0, 0, 0, 0, 0)
-    let v = machine.value()
-    emit(CALL, v, 0, 0, words, 0, ir.arg(i))
-    return push_held(v, false)
+    let k = maker(i) >> 1
+    keep_code(i, kind)
+    if gives == 1 && !(k != 0 && trait(k, PUSHED)):
+        return push_held(make(POP, 0, 0, 0, 0, 0), false)
+    for _ in 0..<gives:
+        push_form(PILED, 0, 0, 0, 0, 0)
+    return depth
+
+// The words from `first` on that go to registers must not be on the machine stack.
+func lift_words(first: Int, end: Int) -> Int
+uses io:
+    var lowest = first
+    while lowest < end && operand(lowest, FORM) != PILED:
+        lowest += 1
+    if lowest == end:
+        return end
+    // Those behind them stand above them.
+    var p = depth
+    while p > lowest:
+        p -= 1
+        lift(p)
+    for q in end..<depth:
+        pile(q)
+        fit(q, FORM, PILED)
+    return lowest
+
+// A constant or an address of the frame or the static memory needs no register of its own.
+func pass_word(p: Int, code: Int) -> Int
+uses io:
+    if operand(p, FORM) == FIXED:
+        return emit(code, 0, 0, 0, operand(p, HIGH), NUMBER_WORD, operand(p, LOW))
+    if operand(p, FORM) == PLACE:
+        return emit(code, 0, 0, operand(p, WHOLE), 0, PLACE_WORD, operand(p, PLUS))
+    return emit(code, 0, operand(p, WHOLE), 0, 0, 0, 0)
+
+func call(i: Int, kind: Int) -> Int
+uses io:
+    let words = ir.aux(i)
+    let first = depth - words
+    let bottom = depth - stack.takes(i)
+    let results = small_result(i, ir.op(i))
+    let some = abi.passed_words(words, results)
+    let goal = depth - 1
+    if results != 0:
+        // The address of the result does not go to the function.
+        lift(goal)
+        plain_place(goal)
+        depth = goal
+    lift_words(bottom, first + some)
+    for p in bottom..<(first + some):
+        let form = operand(p, FORM)
+        let base0 = operand(p, WHOLE)
+        if p < first || form != FIXED && !(form == PLACE && operand(p, PART) == 0 &&
+           (base0 == FRAME || base0 == STATIC || base0 == ARGUMENTS)):
+            full(p)
+    var piled = 0
+    if words > abi.WORDS:
+        piled = words - abi.WORDS
+    if results != 0:
+        prepare_result(goal, bottom, results)
+        if piled != 0:
+            emit(PUSH_CONSTANT, 0, 0, 0, 0, 0, 0)
+    if kind & PAUSED != 0:
+        emit(PAUSE, 0, 0, 0, 0, 0, 0)
+    for j in 0..<some:
+        pass_word(first + j, PASS + j)
+    var v = 0
+    if results == 0:
+        v = machine.value()
+    if bottom < first:
+        let n = words * TYPES + ir.arg(i)
+        emit(CALL_VALUE, v, operand(bottom, WHOLE), 0, piled, results, n)
+    else:
+        emit(CALL, v, 0, 0, piled, results, ir.arg(i))
+    if results != 0:
+        take_result(goal, results)
+    if kind & PAUSED != 0:
+        emit(PAUSE, 0, 0, 0, 0, 1, 0)
+    if results != 0:
+        save_result(goal, results)
+    depth = bottom
+    if results != 0:
+        push_place(operand(goal, WHOLE), 0, 0, operand(goal, PLUS))
+    else:
+        push_held(v, false)
+    let made = maker(i)
+    if made != 0 && trait(made >> 1, PUSHED):
+        deliver()
+    return depth
 
 func keep_code(i: Int, kind: Int) -> Int
 uses io:
@@ -381,8 +479,8 @@ uses io:
     var kind = 0
     var tag = ir.op(i)
     if tag == ir.CALL:
-        call(i, false, 0)
-        return note_class(i, get(makers, i - head))
+        call(i, 0)
+        return note_class(i, maker(i))
     if habits[tag] as Int & STRANGE != 0:
         if tag == 0:
             return i
@@ -396,9 +494,12 @@ uses io:
             i += 1
             kind = PAUSED
             tag = ir.op(i)
-    let made = get(makers, i - head)
+    let made = maker(i)
+    if tag == ir.CALL || tag == ir.DYNAMIC:
+        call(i, kind)
+        return note_class(i, made)
     if made & 1 != 0:
-        call(i, true, kind)
+        on_stack(i, kind)
         return note_class(i, made)
     nodes_of(i, tag, ir.arg(i), ir.aux(i))
     if made != 0 && trait(made >> 1, PUSHED):
@@ -412,20 +513,26 @@ uses io:
         note_waiting(depth - 1, made >> 1)
     return i
 
+func read_local(a: Int) -> Int
+uses io:
+    if names(word_of(a)):
+        return home_place(get(aliases, word_of(a) * ALIASED))
+    return load_word(home_place(a), 0, ANYWHERE)
+
 func nodes_of(i: Int, tag: Int, a: Int, b: Int) -> Int
 uses io:
     let top = depth - 1
     if tag == ir.IMM:
         return push_fixed(a, a >> 31)
     if tag == ir.LOCAL:
-        let v = variable(a)
-        if v != 0:
-            return push_held(v, false)
-        return load_word(home_place(a), 0, ANYWHERE)
+        return read_local(a)
     if tag == ir.BINARY:
         return binary(a, b)
     if tag == ir.SAVE:
         depth = top
+        if names(word_of(a)):
+            // The variable names another word from here on.
+            return set(aliases, word_of(a) * ALIASED, get(makers, i - head))
         return save_word(a, top)
     if tag == ir.POP:
         return forget(top)
@@ -463,7 +570,8 @@ uses io:
             return emit(WITH_CONSTANT, v, v, 0, 0, ADD + WIDE, 1)
         let old = load_place(home_place(a), 0, LONG, ANYWHERE)
         depth -= 1
-        return emit(STORE, 0, make(WITH_CONSTANT, old, 0, 0, ADD + WIDE, 1), FRAME, 0, LONG, a)
+        return emit(STORE, 0, make(WITH_CONSTANT, old, 0, 0, ADD + WIDE, 1), frame_base(a), 0,
+                    LONG, a)
     if tag == ir.TABLE:
         return push_place(STATIC, 0, 0, sym.value(b))
     if tag == ir.ROW_BASE:
@@ -485,6 +593,10 @@ uses io:
     if tag == ir.EQUAL_TAG:
         lift(top)
         lift(top - 1)
+        if operand_variable(top, 0) != 0 || operand_variable(top - 1, 0) != 0:
+            load_word(top - 1, 0, ANYWHERE)
+            load_word(top, 0, ANYWHERE)
+            return compare(conditions.condition(a), 5, top - 1, top)
         let v = load_place(top - 1, 0, LONG, ANYWHERE)
         at_place(COMPARE_MEMORY, 0, v, top, 0, LONG)
         return push_verdict(top - 1, conditions.condition(a))
@@ -501,6 +613,9 @@ uses io:
             return depth
         return errors.fail("a field is too far away")
     if tag == ir.TAG:
+        if operand_variable(top, 0) != 0:
+            load_word(top, 0, ANYWHERE)
+            return compare_fixed(0x94, 5, top, a << 24 >> 24)
         at_place(COMPARE_PLACE, 0, a << 24 >> 24, top, 0, LONG)
         return push_verdict(top, 0x94)
     if tag == ir.CAST:
@@ -514,7 +629,7 @@ uses io:
     if tag == ir.READPTR:
         return read_pointer(a)
     if tag == ir.COPY:
-        copy_words(top, FRAME, a, b)
+        copy_words(top, frame_base(a), a, b)
         depth = top
         return home_place(a)
     return unary(tag, a, b, top)

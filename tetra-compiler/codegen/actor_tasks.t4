@@ -25,7 +25,7 @@ func row(fail: Int) -> Int:
     bin.triple(0x48, 0x8d, 0x35)
     links.data(provider.rows())
     bin.triple(0xc1, 0xe0, 5)
-    return bin.triple(0x48, 0x01, 0xc6)
+    return bin.triple(0x48, 0x1, 0xc6)
 
 pub func spawn(fail: Int) -> Int:
     var done = 0
@@ -47,15 +47,15 @@ pub func spawn(fail: Int) -> Int:
     bin.pair(0x89, 0xc7)
     row(fail)
     // Disallow wrapping, so a stale ticket can never name a new result.
-    bin.pair(0xff, 0x06)
+    bin.pair(0xff, 0x6)
     machine.guard(0x84, fail)
     machine.address(0x8b, 1, 5, 16)
     bin.triple(0x89, 0x4e, 4)
-    bin.pair(0x8b, 0x06)
+    bin.pair(0x8b, 0x6)
     bin.triple(0x48, 0xc1, 0xe0)
     bin.byte0(32)
     bin.triple(0xc1, 0xe7, 16)
-    bin.triple(0x48, 0x09, 0xf8)
+    bin.triple(0x48, 0x9, 0xf8)
     bin.pair(0xc9, 0xc3)
     machine.bind(rejected)
     bin.triple(0x48, 0xc7, 0xc0)
@@ -100,8 +100,7 @@ uses io:
     if record:
         machine.mem(0x8d, 0, 4, 64)
         bin.byte0(0x50)
-    bin.byte0(0xe8)
-    links.fix(sym.value(id))
+    machine.call(id)
     if record:
         bin.byte0(0x58)
     else:
@@ -177,7 +176,7 @@ func generation(fail: Int) -> Int:
     bin.byte0(32)
     bin.pair(0x85, 0xc9)
     machine.guard(0x84, fail)
-    bin.pair(0x39, 0x0e)
+    bin.pair(0x39, 0xe)
     return machine.guard(0x85, fail)
 
 func decode(contract: Int, fail: Int) -> Int
@@ -228,7 +227,7 @@ uses io:
         links.relative(fail)
     else:
         machine.mem(0x8b, 2, 5, 16)
-        bin.pair(0xc7, 0x02)
+        bin.pair(0xc7, 0x2)
         bin.word(1)
         bin.triple(0xc7, 0x42, 16)
         bin.word(stopped)

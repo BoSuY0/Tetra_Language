@@ -45,6 +45,17 @@ const CROSSES: Int = 2
 const SINGLE: Int = 1
 const USED: Int = 2
 const OPEN: Int = 4
+// The next word belongs to the same object.
+const JOINED: Int = 8
+// A variable that is a name of another word, one of several words in turn, read in another run
+// than the one that gave the name, and one that has values of its own too.
+const NAME: Int = 16
+const VARIED: Int = 32
+const CROSSED: Int = 64
+const MIXED: Int = 128
+// What decides whether the word is a variable.
+const VALUES: Int = 7
+const STATES: Int = 8
 
 var runs: ptr
 var run_of: ptr
@@ -52,7 +63,8 @@ var run_count: Int
 var classes: ptr
 var class_count: Int
 // Of each instruction: two times the class of its result, and one more for stack code. Most
-// results never meet others and have no class.
+// results never meet others and have no class. A negative number is the word of the frame whose
+// address it gives, or gives to a variable.
 var makers: ptr
 var lists: ptr
 var list_count: Int
@@ -310,8 +322,11 @@ func class_at(p: Int) -> Int:
     let k = get(waiting, p)
     if k > 0:
         return class_of(k)
+    let at = get(makers, -k)
+    if at < 0:
+        open_object(at)
     let one = new_class(0)
-    set(makers, -k, one * 2 + (get(makers, -k) & 1))
+    set(makers, -k, one * 2 + (at & 1))
     return set(waiting, p, one)
 
 // The operands that wait here meet those that wait at the start of another run.
@@ -353,37 +368,42 @@ func offset_of(word: Int) -> Int:
         return -word * 8
     return (word - frame_words - 1) * 8
 
-// The numbers of the words end behind the arguments and the environment of a closure, which
-// always stays in the frame.
+// The numbers of the words end behind the arguments that are on the machine stack.
 func count_words() -> Int:
     return frame_words + argument_words + 3
 
 func close_arguments(state: Int) -> Int:
-    for word in word_of(16)..<word_of(argument_words * 8 + 8):
-        close(word, state)
+    for j in 0..<ir.arguments():
+        close(word_of(ir.argument_place(j)), state)
+    if ir.has_environment():
+        close(word_of(ir.argument_place(-1)), state)
     return state
 
 func cell(word: Int) -> Int:
     let state = get(cells, word)
-    if state >> 3 != round:
+    if state >> STATES != round:
         return 0
-    return state & 7
+    return state & (1 << STATES) - 1
 
 func close(word: Int, state: Int) -> Int:
-    return set(cells, word, round << 3 | cell(word) | state)
+    return set(cells, word, round << STATES | cell(word) | state)
 
 // Every place of the frame has a size. Only a place of one word can be a variable, and copies of
 // other functions can use the same bytes for a larger one.
 func find_places(id: Int) -> Int
 uses io:
     round += 1
-    if round == 1 << 28:
+    if round == 1 << 31 - STATES:
         return errors.fail("too many functions")
     frame_words = ir.arg(head) >> 3
     argument_words = sym.parameter_base(id)
     let size = count_words()
     cells = fitted(cells, size)
     numbers = fitted(numbers, size)
+    touched = fitted(touched, size)
+    aliases = fitted(aliases, (size + 1) * ALIASED)
+    namings = fitted(namings, 64)
+    naming_count = 0
     touched_count = 0
     if host.memory_holders():
         return 0
@@ -395,10 +415,14 @@ uses io:
             close(first, SINGLE)
         else:
             // A negative size means bytes that belong to nobody.
+            var state = OPEN
+            if bytes > 0 && bytes <= BLOCK * 8 && !host.debug():
+                state = SINGLE | JOINED
             if bytes < 0:
                 bytes = -bytes
-            for word in (first - (bytes >> 3) + 1)..<(first + 1):
-                close(word, OPEN)
+            for word in (first - (bytes >> 3) + 1)..<first:
+                close(word, state)
+            close(first, state & ~JOINED)
         at = sym.earlier_place(at)
     close_arguments(SINGLE)
     // ENTER clears the words of the headers.
@@ -410,6 +434,8 @@ uses io:
 
 func use(offset: Int) -> Int:
     let word = word_of(offset)
+    if cell(word) & NAME != 0:
+        close(word, MIXED)
     if cell(word) & USED == 0:
         close(word, USED)
         set(touched, touched_count, word)
@@ -419,7 +445,7 @@ func use(offset: Int) -> Int:
 // The variable of a word, or zero if the word stays in the frame.
 func variable(offset: Int) -> Int:
     let word = word_of(offset)
-    if cell(word) != SINGLE | USED:
+    if cell(word) & VALUES != SINGLE | USED:
         return 0
     return get(numbers, word)
 
@@ -429,7 +455,8 @@ func learn_ways() -> Int:
     let nodes = [ir.IMM, ir.WIDE, ir.TEXT, ir.LOCAL, ir.SAVE, ir.GLOBAL, ir.STORE, ir.ARRAY,
         ir.TABLE, ir.ROW_BASE, ir.INC, ir.POP, ir.INDEX, ir.PUT, ir.LENGTH, ir.DEREF, ir.DATA,
         ir.FIELD, ir.REF, ir.OFFSET, ir.TAG, ir.EQUAL_TAG, ir.NOT, ir.LESS, ir.COMPLEMENT,
-        ir.WRITE, ir.SETFIELD, ir.RECORD, ir.JUMP, ir.FALSE, ir.TRUE, ir.RET]
+        ir.WRITE, ir.SETFIELD, ir.RECORD, ir.JUMP, ir.FALSE, ir.TRUE, ir.RET, ir.CALL,
+        ir.DYNAMIC]
     for i in 0..<nodes.len:
         ways[nodes[i]] = NODES as u8
     let some = [ir.BINARY, ir.NEG, ir.CAST, ir.READPTR, ir.WRITEPTR,
@@ -511,24 +538,24 @@ uses io:
     depth += 1
     return k
 
-// The words of the frame that an instruction names.
-func watch_frame(i: Int) -> Bool
+// The words of the frame that an instruction names. Return the one whose address it gives, if it
+// only works with words of the record there, or zero.
+func watch_frame(i: Int, tag: Int) -> Int
 uses io:
-    let tag = ir.op(i)
-    let a = ir.arg(i)
-    if tag == ir.REF:
-        close(word_of(a), OPEN)
-    if ir.frame_block(i) != 0:
-        close(word_of(ir.frame_block(i)), OPEN)
-    if tag == ir.RET && a > 0:
-        close(word_of(16), OPEN)
     if ir.reads_arguments(tag):
         close_arguments(OPEN)
-    return true
+    if tag == ir.REF:
+        return ir.arg(i)
+    if ir.frame_block(i) == 0:
+        return 0
+    let at = written_block(i, tag)
+    if at == 0:
+        open_object(ir.frame_block(i))
+    return at
 
 // The machine stack holds the operands from `first` on.
-func pile_up(first: Int) -> Int:
-    for p in first..<depth:
+func pile_up(first: Int, end: Int) -> Int:
+    for p in first..<end:
         mark(class_at(p), PUSHED)
     return first
 
@@ -539,8 +566,9 @@ uses io:
         return true
     if tag == ir.UNWIND:
         depth = 0
+        addressed = NOBODY
         return true
-    pile_up(0)
+    pile_up(0, depth)
     let after = depth + stack.gives(i) - stack.takes(i)
     if after < 0:
         return refuse(tag)
@@ -566,23 +594,39 @@ uses io:
         if !ir.pausable(tag):
             refuse(ir.BARRIER)
             return -1
-    if habit & FRAMED != 0 && !watch_frame(i):
-        refuse(tag)
-        return -1
+    var at = 0
+    if habit & FRAMED != 0:
+        at = watch_frame(i, tag)
     if habit & STRANGE != 0 && tag != ir.BARRIER:
         set(makers, i - head, 0)
         if !strange(i, tag):
             return -1
         return i
-    if on_stack != 0 || stacked(i, tag):
+    let calls = tag == ir.CALL || tag == ir.DYNAMIC
+    if calls:
+        on_stack = 0
+    else if on_stack != 0 || stacked(i, tag):
         on_stack = 1
     set(makers, i - head, on_stack)
     let gives = stack.gives(i)
     let first = depth - stack.takes(i)
     if on_stack != 0:
-        pile_up(first)
+        pile_up(first, depth)
+    else if calls && ir.aux(i) > abi.WORDS:
+        var end = depth
+        if small_result(i, tag) != 0:
+            end -= 1
+        pile_up(depth - ir.aux(i) + abi.WORDS, end)
+    if addressed < depth:
+        let given = take_addresses(i, tag, first)
+        if given != 0:
+            at = given
     depth = first
-    if gives == 1:
+    if at != 0 && on_stack == 0:
+        name_word(i, at)
+    else if gives == 1:
+        if at != 0:
+            open_object(at)
         wait_for(head - i)
     else if gives > 1:
         for _ in 0..<gives:
@@ -602,6 +646,8 @@ uses io:
         if run(r, NUMBER) == 0:
             continue
         depth = 0
+        addressed = NOBODY
+        this_run = r
         let begin = run(r, BEGIN)
         if run(r, HEIGHT) < 0:
             for _ in 0..<stack.height(begin):
@@ -627,24 +673,45 @@ uses io:
                     return false
                 top = depth
             else:
+                var at = 0
+                set(makers, i - head, 0)
                 if form & NAMES != 0:
                     if tag == ir.LOCAL && ir.aux(i) < 0:
                         return refuse(tag)
-                    use(ir.arg(i))
-                set(makers, i - head, 0)
+                    let word = word_of(ir.arg(i))
+                    if cell(word) & NAME != 0 || addressed < top && tag == ir.SAVE:
+                        at = use_name(i, tag, word, top)
+                    else:
+                        use(ir.arg(i))
+                else if addressed < top:
+                    depth = top
+                    at = take_addresses(i, tag, top - (form & TAKES))
                 top -= form & TAKES
-                if form & GIVES != 0:
+                if addressed >= top:
+                    addressed = NOBODY
+                if at != 0:
+                    depth = top
+                    name_word(i, at)
+                    top += 1
+                else if form & GIVES != 0:
                     set(waiting, top, head - i)
                     top += 1
             i += 1
         depth = top
         let turn = run(r, TURN)
         if turn == RETURNS:
-            watch_frame(end)
+            if ir.arg(end) > 0 && abi.result_words(caller) == 0:
+                // The address of the result.
+                use(ir.argument_place(ir.arguments() - 1))
+            take_addresses(end, ir.RET, 0)
             continue
         if turn == REPEATS:
+            take_addresses(end, ir.CALL, 0)
+            for j in 0..<ir.aux(end):
+                use(ir.argument_place(j))
             continue
         if turn != GOES:
+            take_addresses(end, ir.TRUE, depth - 1)
             depth -= 1
         if !meet(run(r, TO)) || !meet(run(r, TAKEN)):
             return refuse(ir.JUMP)
@@ -655,7 +722,7 @@ func number_values() -> Int:
     commons = 0
     for k in 0..<touched_count:
         let word = get(touched, k)
-        if cell(word) == SINGLE | USED:
+        if cell(word) & VALUES == SINGLE | USED:
             commons += 1
             set(numbers, word, commons)
     for n in 0..<list_count:
@@ -747,7 +814,6 @@ uses io:
     caller = ir.aux(entry)
     obstacle = 0
     classes = fitted(classes, (tail - head + 2) * CLASS * 2)
-    touched = fitted(touched, tail - head + 1)
     find_places(caller)
     find_runs()
     find_repeats()
@@ -756,6 +822,7 @@ uses io:
         return refuse(ir.LOCAL)
     if !walk():
         return false
+    settle_names()
     number_values()
     find_loop_words()
     return true
