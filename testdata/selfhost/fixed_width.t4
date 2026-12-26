@@ -6,6 +6,35 @@ var small: [4]Bool
 var high: [4]i64
 var wide: [4]u64
 
+var kept: u8
+
+struct Pair:
+    low: u8
+    high: u16
+
+func low(value: Int) -> u8:
+    return value
+
+// A place of a narrow type keeps the low bits, and a shift uses its count modulo the width.
+func narrow(a: u8, b: u16, count: Int) -> Int:
+    let sum: u8 = a + a
+    var product: u16 = b * b
+    let pair = Pair(low: a * 3, high: b + b)
+    kept = b - a
+    if sum as Int != 144 || product as Int != 41984 || kept as Int != 152:
+        return 4
+    if pair.low as Int != 88 || pair.high as Int != 54464 || low(b + a) as Int != 40:
+        return 5
+    product += b
+    product += b
+    if product as Int != 30912 || sum > 144u8:
+        return 6
+    if (a << count) as Int != 144 || (b >> (count + 8)) as Int != 30000 || 5 << (count + 24) != 10:
+        return 7
+    if (a as u32) << (count + 24) != 400u32 || (a as u64) << (count + 56) != 400u64:
+        return 8
+    return 0
+
 func main() -> Int:
     for i in 0..<4:
         counts[i] = (65535 - i) as u16
@@ -20,4 +49,4 @@ func main() -> Int:
             return 2
         if high[n] != -1099511627776i64 - n as i64 || wide[n] != 1099511627776u64 + n as u64:
             return 3
-    return 0
+    return narrow(200u8, 60000u16, 9)

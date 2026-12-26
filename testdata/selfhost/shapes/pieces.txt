@@ -538,6 +538,19 @@ func maybe<U>(v: consume U, c: Int) -> U?:
         return none
     return v
 
+// Zero if the number is what the low bits of the other one say.
+func same_low(v: Int, of: Int, mask: Int) -> Int:
+    return v - (of & mask)
+
+func low_byte(v: Int) -> u8:
+    return v
+
+struct Narrow:
+    low: u8
+    high: u16
+
+var narrowed: u16
+
 func wrap(v: consume $T, m: Int, k: Int) -> Box<$T>
 uses alloc, mem:
     if k & 1 == 0:
@@ -815,6 +828,51 @@ step 4 x=let:Own
 unless callback
 step 4
     n += spoken({new !Own}, {mark}, {index}).len - 25
+
+// A place of a narrow type keeps the low bits of a number that does not fit. The numbers live
+// across calls and beside owned values, so that each kind of place has its turn.
+step 5 l=name
+    let {l}n = ({index}) & 255
+    let {l}a = {l}n as u8
+    let {l}k = {77|200|255}
+    var {l}b: u8 = {l}a * {l}k as u8
+    let {l}c = {l}b as Int
+    {l}b += {l}a
+    {l}b = {l}b - {l}k as u8
+    stir()
+    n += same_low({l}c, {l}n * {l}k, 255)
+    n += same_low({l}b as Int, {l}n * {l}k + {l}n - {l}k, 255)
+
+step 5 l=name
+    let {l}n = (({index}) & 1023) * 64
+    let {l}a = {l}n as u16
+    let {l}k = {3|9|255}
+    let {l}r = Narrow(low: {l}a + 300u16, high: {l}a * {l}k as u16)
+    let {l}t: (Int, u8?) = ({l}n, low_byte({l}n - 7))
+    narrowed = {l}a + 60000u16
+    stir()
+    n += same_low({l}r.low as Int, {l}n + 300, 255)
+    n += same_low({l}r.high as Int, {l}n * {l}k, 65535)
+    n += same_low(({l}t.1 ?? 0u8) as Int, {l}n - 7, 255)
+    n += same_low(narrowed as Int, {l}n + 60000, 65535)
+
+step 4 f=name l=name
+    let {l}n = ({index}) & 255
+    let {l}a = {l}n as u8
+    let {l}k = {100|200|255}
+    let {f} = fn(q: u8) -> u8:
+        return q + {l}a
+    stir()
+    n += same_low({f}({l}k as u8 + {l}a) as Int, {l}n + {l}n + {l}k, 255)
+
+// A shift uses its count modulo the width of the shifted number.
+step 4 l=name
+    let {l}n = ({index}) & 255
+    let {l}c = ({index}) & 7
+    let {l}a = {l}n as u8 << ({l}c + {8|16|24})
+    let {l}b = {l}n << ({l}c + 32)
+    stir()
+    n += same_low({l}a as Int, {l}n << {l}c, 255) + {l}b - ({l}n << {l}c)
 
 last a=old
     n += look_{a.name}({a}, {a.mark})

@@ -1,0 +1,52 @@
+# A value of a narrow type is a value of that type wherever it stays. {values} writes one program
+# for each group of operations. The program puts the results on every scalar type into every place
+# that can hold a value and compares them with numbers from the generator.
+( native TARGET WORD RUN
+% PART arithmetic bits comparisons conversions folded
+$ {values} {WORD} {PART} {PART}.t4
+$ tetra build --target {TARGET} {PART}.t4 -o {PART}
+$ {RUN} ./{PART}
+^ ^[1-9][0-9]+\svalues,\s0\swrong\n$
+%
+)
+= every operation in every place of x64
+. native linux-x64 64 /usr/bin/env
+= every operation in every place of x86
+. native linux-x86 32 /usr/bin/env
+= every operation in every place of ARM64
+. native linux-arm64 64 /usr/bin/qemu-aarch64
+= every operation in every place of WebAssembly
+% PART arithmetic bits comparisons conversions folded
+$ {values} 32 {PART} {PART}.t4
+$ tetra run --target wasm32-wasi {PART}.t4
+^ ^[1-9][0-9]+\svalues,\s0\swrong\n$
+%
+= narrow arguments and results of C functions
+& PATH=/usr/bin
+$ /usr/bin/cc -O2 -c @/testdata/ffi/narrow_values.c -o narrow_values.o
+$ tetra build --link-obj narrow_values.o @/testdata/ffi/narrow_values.t4 -o foreign
+$ foreign
+" narrow values passed\n
+= an inout argument has the type of its parameter
+( place FROM TO
+: place.t4
++ func change(place: inout {TO}) -> Int:
++     place = 7
++     return 0
++ func main() -> Int:
++     var value: {FROM} = 300
++     change(value)
++     return value as Int - 7
+$ tetra build place.t4 -o place
+)
+. place u16 u16
+$ place
+( mixed FROM TO
+. place {FROM} {TO}
+? any
+! must have the type of the parameter
+)
+. mixed Int u8
+. mixed Int u16
+. mixed u16 Int
+. mixed u16 u8

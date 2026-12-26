@@ -322,7 +322,12 @@ uses io:
         cell = slots.destination(t)
         views.restore(0)
     expr.callback_type(item)
-    sym.compatible(t, item, expr.parse(1))
+    let actual = expr.parse(1)
+    if sym.fixed(ty):
+        // Its elements stand in slots of a frame or a record.
+        expr.fitted(t, item, actual)
+    else:
+        sym.compatible(t, item, actual)
     regions.assigned(holder, source, item)
     let filled = ir.pc()
     if cell != 0 && sym.slice(item):
@@ -384,7 +389,7 @@ uses io:
         return lex.syntax(t, "expected a numeric assignment")
     else if lex.eq(t, "/=") || lex.eq(t, "%="):
         constraints.divisor(start, lex.at())
-    return ir.emit(ir.BINARY, expr.operator(t), ty)
+    return expr.binary(expr.operator(t), ty)
 
 func reinitialize(id: Int, start: Int, live_slice: Bool) -> Int
 uses io:
@@ -718,7 +723,7 @@ uses io:
     regions.assigned(id, start, ty)
     sensitive.escape(t, previous, ty)
     if lex.is(op, lex.ASSIGN) && !expr.implicit_integer(start, ty, actual):
-        sym.compatible(t, ty, actual)
+        expr.fitted(t, ty, actual)
     if sym.callable(ty):
         members.moves(false)
         members.own_stored(id, ty, sym.typ(id))

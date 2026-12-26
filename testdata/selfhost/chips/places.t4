@@ -157,6 +157,24 @@ uses mem:
         check(22, flag(typed as usize == numbers.ptr as usize), 1)
     return check(23, held.0 as Int + held.1 as Int, 203)
 
+func low(value: Int) -> u8:
+    return value
+
+// A place of a narrow type keeps the low bits, and a shift uses its count modulo the width.
+func narrow(a: u8, b: u16, count: Int) -> void:
+    let sum: u8 = a + a
+    var product: u16 = b * b
+    check(24, sum as Int, 144)
+    check(25, product as Int, 41984)
+    product += b
+    check(26, product as Int, 36448)
+    check(27, low(b + a) as Int, 40)
+    check(28, (a << count) as Int, 144)
+    check(29, (b >> (count + 8)) as Int, 30000)
+    check(30, 5 << (count + 24), 10)
+    let sample = Sample(kind: a * 3, level: b + b, value: 0)
+    check(31, sample.kind as Int + sample.level as Int, 54552)
+
 func main() -> Int
 uses alloc, islands, mem, mmio:
     tables()
@@ -165,6 +183,7 @@ uses alloc, islands, mem, mmio:
     overlays()
     texts()
     pointers()
+    narrow(200u8, 60000u16, 9)
     if failures == 0:
         board.put(75u8)
     else:

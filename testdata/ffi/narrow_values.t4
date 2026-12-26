@@ -1,0 +1,100 @@
+// Values of narrow types between Tetra and C: arguments and results in both directions.
+module narrow_values
+
+extern "C":
+    func seen_u8(v: u8) -> u64 uses link
+    func seen_u16(v: u16) -> u64 uses link
+    func seen_i8(v: i8) -> u64 uses link
+    func seen_i16(v: i16) -> u64 uses link
+    func seen_bool(v: Bool) -> u64 uses link
+    func give_u8(v: u64) -> u8 uses link
+    func give_u16(v: u64) -> u16 uses link
+    func give_i8(v: u64) -> i8 uses link
+    func give_i16(v: u64) -> i16 uses link
+    func give_u32(v: u64) -> u32 uses link
+    func give_i32(v: u64) -> i32 uses link
+    func give_bool(v: u64) -> Bool uses link
+    func sent(kind: i64) -> i64 uses link
+
+@export("take_u8")
+func take_u8(v: u8) -> i64:
+    return v as i64
+
+@export("take_u16")
+func take_u16(v: u16) -> i64:
+    return v as i64
+
+@export("take_i8")
+func take_i8(v: i8) -> i64:
+    return v as i64
+
+@export("take_i16")
+func take_i16(v: i16) -> i64:
+    return v as i64
+
+@export("take_u32")
+func take_u32(v: u32) -> i64:
+    return v as i64
+
+@export("take_i32")
+func take_i32(v: i32) -> i64:
+    return v as i64
+
+@export("take_bool")
+func take_bool(v: Bool) -> i64:
+    if v == true:
+        return 1i64
+    return 0i64
+
+var failures: Int
+
+func check(place: Int, value: i64, expected: i64) -> Int:
+    if value != expected:
+        failures = failures * 100 + place
+    return 0
+
+func arguments(a: u8, b: u16, c: i8, d: i16) -> Int
+uses link:
+    unsafe:
+        check(1, seen_u8(a + a) as i64, 144i64)
+        check(2, seen_u16(b + b) as i64, 54464i64)
+        check(3, seen_i8(c + c) as i64, 4294967240i64)
+        check(4, seen_i16(d + d) as i64, 4294961760i64)
+        check(5, seen_bool(a > 3u8) as i64, 1i64)
+    return 0
+
+func results() -> Int
+uses link:
+    unsafe:
+        check(6, give_u8(100u64) as i64, 44i64)
+        check(7, give_u16(30000u64) as i64, 25232i64)
+        check(8, give_i8(70u64) as i64, -46i64)
+        check(9, give_i16(20000u64) as i64, -4768i64)
+        check(10, give_u32(2000000000u64) as i64, 1705033472i64)
+        check(11, give_i32(1000000000u64) as i64, -1294966528i64)
+        if give_bool(0u64):
+            check(12, 1i64, 0i64)
+    return 0
+
+func exported() -> Int
+uses link:
+    unsafe:
+        check(13, sent(0i64), 247i64)
+        check(14, sent(1i64), 51703i64)
+        check(15, sent(2i64), -9i64)
+        check(16, sent(3i64), -13833i64)
+        check(17, sent(4i64), 2427177463i64)
+        check(18, sent(5i64), -1867789833i64)
+        check(19, sent(6i64), 1i64)
+    return 0
+
+func main() -> Int
+uses io, link:
+    arguments(200u8, 60000u16, 100i8, 30000i16)
+    results()
+    exported()
+    if failures != 0:
+        print("narrow values between Tetra and C differ\n")
+        return failures & 127 | 1
+    print("narrow values passed\n")
+    return 0

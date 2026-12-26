@@ -739,6 +739,12 @@ book record_slices
     groups self-check language
     limit 300
 
+book narrow_values
+    groups self-check language
+    limit 120
+    arg values={program:testdata/selfhost/narrow/values.t4}
+    needs cc qemu-aarch64
+
 book value_shapes
     groups self-check language
     limit 300
@@ -1317,6 +1323,7 @@ book linux_arm64
 book wine
     groups self-check native
     arg seed={seed}
+    arg values={program:testdata/selfhost/narrow/values.t4}
     arg shapes={program:testdata/selfhost/shapes/shapes.t4}
     needs wine clang lld-link llvm-dlltool
     limit 600

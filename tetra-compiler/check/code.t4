@@ -389,9 +389,34 @@ pub func arg(i: Int) -> Int:
 pub func aux(i: Int) -> Int:
     return extra[i]
 
+// The last instruction that a jump of the function under inspection can reach.
+var landing: Int
+
 pub func patch(i: Int, target: Int) -> Int:
     args[i] = target
+    if target == count:
+        landing = count
     return i
+
+// Whether the last value is this number, whichever way led here.
+pub func literal() -> Bool:
+    return landing < count && (op(count - 1) == IMM || op(count - 1) == WIDE)
+
+// Whether the last instruction leaves a number from zero to this one, which is a mask.
+// A jump past an instruction could bring another value.
+pub func fits(most: Int) -> Bool:
+    var i = count - 1
+    if landing > i:
+        return false
+    while i > 0 && op(i) == CAST && scalar_width(args[i]) == 4 && landing < i:
+        i -= 1
+    let tag = op(i)
+    if tag == IMM:
+        return args[i] >= 0 && args[i] <= most
+    if tag == CAST:
+        return args[i] == 4 && most >= 255 || args[i] == 7 && most >= 65535
+    return tag == BINARY && args[i] == AND && i > 0 && landing < i && op(i - 1) == IMM &&
+        args[i - 1] >= 0 && args[i - 1] <= most
 
 pub func detail(i: Int, value: Int) -> Int:
     extra[i] = value

@@ -1,0 +1,679 @@
+// Write a program that puts the results of every operation on every scalar type into every place
+// that can hold a value. The program compares what it reads there with numbers from this file,
+// which computes them with 64 bits. It prints each difference and the count of its comparisons.
+// Usage: values WORD PART FILE
+//   WORD is the size of a pointer in bits.
+//   PART is arithmetic, bits, comparisons, conversions or folded.
+module values
+
+import lib.core.os as os
+import lib.core.wire as w
+import lib.sys.linux as linux
+
+const TYPES: Int = 10
+// The place of these types in NAMES.
+const I32: Int = 2
+const U8: Int = 4
+const U16: Int = 5
+const BOOL: Int = 10
+const CHAR: Int = 11
+// Six bytes for each name.
+const NAMES: String = "i8    i16   i32   i64   u8    u16   u32   u64   isize usize Bool  char  "
+// Two bytes for each operator.
+const OPERATORS: String = "+ - * / % & | ^ <<>>==!=< <=> >=- ~ "
+const DIVIDE: Int = 3
+const REMAINDER: Int = 4
+const AND: Int = 5
+const OR: Int = 6
+const XOR: Int = 7
+const LEFT: Int = 8
+const RIGHT: Int = 9
+const EQUAL: Int = 10
+const NEGATE: Int = 16
+const COMPLEMENT: Int = 17
+const PAIRS: Int = 7
+
+var out: w.Buffer
+var at: Int
+var word: Int
+// The type of the operands, the type of the place, the operator and the number of the function.
+var given: Int
+var goal: Int
+var operator: Int
+var serial: Int
+
+func put(text: borrow String) -> Int:
+    w.put_text(out, at, text)
+    at += text.len
+    return at
+
+func put_word(words: borrow String, size: Int, index: Int) -> Int:
+    for i in index * size..<index * size + size:
+        if words[i] != 32u8:
+            w.put_byte(out, at, words[i])
+            at += 1
+    return at
+
+func put_number(n: Int) -> Int:
+    if n > 9:
+        put_number(n / 10)
+    w.put_byte(out, at, (n % 10 + 48) as u8)
+    at += 1
+    return at
+
+func put_magnitude(n: u64) -> Int:
+    if n > 9u64:
+        put_magnitude(n / 10u64)
+    return put_number((n % 10u64) as Int)
+
+func bits(ty: Int) -> Int:
+    if ty >= 8:
+        return word
+    return 8 << ty % 4
+
+func signed(ty: Int) -> Bool:
+    return ty < 4 || ty == 8
+
+// The value that a place of this type holds after it got a number.
+func wrap(ty: Int, n: i64) -> i64:
+    if ty == BOOL:
+        return n
+    if ty == CHAR:
+        if n < 0i64 || n > 1114111i64 || n >= 55296i64 && n < 57344i64:
+            return 65533i64
+        return n
+    let width = bits(ty)
+    if width == 64:
+        return n
+    let low = n & (1i64 << width) - 1i64
+    if signed(ty) && low >> width - 1 == 1i64:
+        return low - (1i64 << width)
+    return low
+
+func truth(value: Bool) -> i64:
+    if value:
+        return 1i64
+    return 0i64
+
+// Arithmetic on u8 and u16 is arithmetic on i32.
+func result_type(op: Int, ty: Int) -> Int:
+    if op >= EQUAL && op < NEGATE:
+        return BOOL
+    if (ty == U8 || ty == U16) && (op < AND || op == NEGATE):
+        return I32
+    return ty
+
+func ordered(op: Int, below: Bool, same: Bool) -> i64:
+    if op == EQUAL:
+        return truth(same)
+    if op == EQUAL + 1:
+        return truth(!same)
+    if op == EQUAL + 2:
+        return truth(below)
+    if op == EQUAL + 3:
+        return truth(below || same)
+    if op == EQUAL + 4:
+        return truth(!below && !same)
+    return truth(!below)
+
+func compute(op: Int, ty: Int, a: i64, b: i64) -> i64:
+    let plain = signed(ty)
+    var n = 0i64
+    if op == 0:
+        n = a + b
+    if op == 1:
+        n = a - b
+    if op == 2:
+        n = a * b
+    if op == DIVIDE:
+        // The quotient of the smallest number and minus one does not fit and wraps.
+        if plain && b == -1i64:
+            n = 0i64 - a
+        else if plain:
+            n = a / b
+        else:
+            n = (a as u64 / b as u64) as i64
+    if op == REMAINDER && !(plain && b == -1i64):
+        if plain:
+            n = a % b
+        else:
+            n = (a as u64 % b as u64) as i64
+    if op == AND:
+        n = a & b
+    if op == OR:
+        n = a | b
+    if op == XOR:
+        n = a ^ b
+    // A count is taken modulo the width of the left operand.
+    let count = (b & (bits(ty) - 1) as i64) as Int
+    if op == LEFT:
+        n = a << count
+    if op == RIGHT:
+        n = a >> count
+        if !plain:
+            n = (a as u64 >> count) as i64
+    if op >= EQUAL && op < NEGATE:
+        if plain:
+            return ordered(op, a < b, a == b)
+        return ordered(op, (a as u64) < b as u64, a == b)
+    if op == NEGATE:
+        n = 0i64 - a
+    if op == COMPLEMENT:
+        n = ~a
+    return wrap(result_type(op, ty), n)
+
+func largest(ty: Int) -> i64:
+    if signed(ty):
+        return ((1u64 << bits(ty) - 1) - 1u64) as i64
+    return wrap(ty, -1i64)
+
+func smallest(ty: Int) -> i64:
+    if signed(ty):
+        return wrap(ty, 0i64 - largest(ty) - 1i64)
+    return 0i64
+
+func operand(op: Int, ty: Int, pair: Int, right: Bool) -> i64:
+    if right && (op == LEFT || op == RIGHT):
+        let width = bits(ty)
+        let counts: [7]Int = [1, 0, 3, 7, 4, 1, 2]
+        if pair == 1:
+            return (width - 1) as i64
+        if pair == 4:
+            return width as i64
+        if pair == 5:
+            return (width + 1) as i64
+        return counts[pair] as i64
+    if pair == 0:
+        if right:
+            return 1i64
+        return largest(ty)
+    if pair == 1:
+        return largest(ty)
+    if pair == 2:
+        if right:
+            return wrap(ty, -1i64)
+        return smallest(ty)
+    if pair == 3:
+        if right:
+            return 3i64
+        return wrap(ty, largest(ty) / 2i64 + 1i64)
+    if pair == 4:
+        if right:
+            return wrap(ty, largest(ty) - 2i64)
+        return 3i64
+    if pair == 5:
+        if right:
+            return 1i64
+        return smallest(ty)
+    return 100i64
+
+// A number of 64 bits as a literal of its type.
+func put_value(ty: Int, n: i64) -> Int:
+    if ty == BOOL:
+        if n == 1i64:
+            return put("true")
+        return put("false")
+    if ty == CHAR:
+        put("(")
+        put_magnitude(n as u64)
+        return put("u32 as char)")
+    if signed(ty) && n < 0i64:
+        put("-")
+        put_magnitude(0u64 - n as u64)
+    else:
+        put_magnitude(n as u64)
+    return put_word(NAMES, 6, ty)
+
+// Functions and variables for one type of a place.
+const HELPERS: String = """
+struct Box_$T:
+    head: u8
+    value: $T
+    tail: Int
+
+enum Sum_$T:
+    case one($T)
+    case two(Int)
+
+var first_$T: $T
+var second_$T: $T
+var kept_$T: $T
+
+func take_$T(head: Int, v: $T) -> i64:
+    return read_$T(v)
+
+func thrown_$T(v: $T, c: Int) -> $T throws Sum_$T:
+    if c == 1:
+        throw Sum_$T.one(v)
+    return v
+
+"""
+
+// Lists and global arrays of i8, i16 and char do not exist.
+const ROW: String = "var row_$T: [3]$T\n\n"
+
+const PLAIN_READ: String = """
+func read_$T(v: $T) -> i64:
+    return v as i64
+"""
+
+const TRUTH_READ: String = """
+func read_$T(v: $T) -> i64:
+    if v:
+        return 1i64
+    return 0i64
+"""
+
+// A line with a question mark is only for some types: "?n" for numbers, "?s" where the place
+// and the operands have one type and the operator can change a variable, "?l" where lists of
+// the type exist.
+const PLACES: String = """
+func back_$N(a: $A, b: $A) -> $T:
+    return $E
+
+func store_$N(y: inout $T, a: $A, b: $A) -> Int:
+    y = $E
+    return 0
+
+func $N(a: $A, b: $A, w: $T, want: i64) -> Int
+uses alloc, mem, io:
+    let x: $T = $E
+    see("local", read_$T(x), want)
+    var y: $T = w
+    y = $E
+    see("assignment", read_$T(y), want)
+?s  y = a
+?s  y $O= b
+?s  see("compound assignment", read_$T(y), want)
+    see("parameter", take_$T(1, $E), want)
+    see("result", read_$T(back_$N(a, b)), want)
+    store_$N(y, a, b)
+    see("inout parameter", read_$T(y), want)
+    let r = Box_$T(head: 7u8, value: $E, tail: 9)
+    see("field", read_$T(r.value), want)
+    see("head", r.head as i64, 7i64)
+    see("tail", r.tail as i64, 9i64)
+    var s = Box_$T(head: 7u8, value: w, tail: 9)
+    s.value = $E
+    see("stored field", read_$T(s.value), want)
+?s  s.value = a
+?s  s.value $O= b
+?s  see("compound field", read_$T(s.value), want)
+    kept_$T = $E
+    see("global", read_$T(kept_$T), want)
+?l  row_$T[1] = $E
+?l  see("global element", read_$T(row_$T[1]), want)
+?l  var list: []$T = [$E, w]
+?l  see("element", read_$T(list[0]), want)
+?l  list[1] = $E
+?l  see("stored element", read_$T(list[1]), want)
+    var fixed: [2]$T = [$E, w]
+    see("fixed element", read_$T(fixed[0]), want)
+    fixed[1] = $E
+    see("stored fixed element", read_$T(fixed[1]), want)
+    let o: $T? = $E
+    if let v = o:
+        see("optional", read_$T(v), want)
+    let n: $T? = none
+    let d: $T = n ?? $E
+    see("fallback", read_$T(d), want)
+    match Sum_$T.one($E):
+    case Sum_$T.one(v):
+        see("payload", read_$T(v), want)
+    case _:
+        see("payload case", 0i64, 1i64)
+    let p: ($T, Int) = ($E, 5)
+    see("tuple", read_$T(p.0), want)
+    let f = fn() -> i64:
+        return read_$T(x)
+    see("capture", f(), want)
+    let g = fn(v: $T) -> i64:
+        return read_$T(v)
+    see("closure parameter", g($E), want)
+    let h = fn(k: Int) -> $T:
+        return $E
+    see("closure result", read_$T(h(1)), want)
+    let m: $T = match r.tail:
+    case 9:
+        $E
+    case _:
+        w
+    see("arm", read_$T(m), want)
+    let c: $T = catch thrown_$T($E, 0):
+    case _:
+        w
+    see("success", read_$T(c), want)
+    let e: $T = catch thrown_$T($E, 1):
+    case Sum_$T.one(v):
+        v
+    case _:
+        w
+    see("error", read_$T(e), want)
+    see("generic", read_$T(same<$T>($E)), want)
+    if x != w:
+        see("equal", 0i64, 1i64)
+?n  if x < w || x > w:
+?n      see("order", 0i64, 1i64)
+    return 0
+
+"""
+
+const FRAME: String = """
+// Written by testdata/selfhost/narrow/values.t4.
+module main
+
+var seen: Int
+var wrong: Int
+
+func put_magnitude(n: u64) -> Int
+uses io:
+    if n > 9u64:
+        put_magnitude(n / 10u64)
+    let digits = "0123456789"
+    print(digits.window((n % 10u64) as Int, 1))
+    return 0
+
+func put_number(n: i64) -> Int
+uses io:
+    if n < 0i64:
+        print("-")
+        return put_magnitude(0u64 - n as u64)
+    return put_magnitude(n as u64)
+
+var label: String = ""
+
+func see(place: String, got: i64, want: i64) -> Int
+uses io:
+    seen += 1
+    if got == want:
+        return 0
+    wrong += 1
+    if wrong > 200:
+        return 0
+    print(label)
+    print(" in ")
+    print(place)
+    print(": ")
+    put_number(got)
+    print(" and not ")
+    put_number(want)
+    print("\n")
+    return 1
+
+func same<T>(v: T) -> T:
+    return v
+
+"""
+
+func numeric(ty: Int) -> Bool:
+    return ty < TYPES
+
+func put_expression() -> Int:
+    if operator < 0:
+        put("a as ")
+        return put_word(NAMES, 6, goal)
+    if operator >= NEGATE:
+        put_word(OPERATORS, 2, operator)
+        return put("a")
+    put("a ")
+    put_word(OPERATORS, 2, operator)
+    return put(" b")
+
+func wanted(mark: Int) -> Bool:
+    if mark == 110:
+        return numeric(goal)
+    if mark == 115:
+        return given == goal && operator >= 0 && operator < EQUAL
+    return goal > 1 && goal != CHAR
+
+func skip_line(text: borrow String, from: Int) -> Int:
+    var i = from
+    while text[i] as Int != 10:
+        i += 1
+    return i + 1
+
+// Write a text with the types and the operator of the present function.
+func fill(text: borrow String) -> Int:
+    var i = 0
+    while i < text.len:
+        let c = text[i] as Int
+        if c == 63 && (i == 0 || text[i - 1] as Int == 10):
+            if !wanted(text[i + 1] as Int):
+                i = skip_line(text, i)
+                continue
+            put("  ")
+            i += 2
+            continue
+        if c != 36:
+            w.put_byte(out, at, c as u8)
+            at += 1
+            i += 1
+            continue
+        let mark = text[i + 1] as Int
+        i += 2
+        if mark == 84:
+            put_word(NAMES, 6, goal)
+        else if mark == 65:
+            put_word(NAMES, 6, given)
+        else if mark == 79:
+            put_word(OPERATORS, 2, operator)
+        else if mark == 69:
+            put_expression()
+        else:
+            put("f")
+            put_number(serial)
+    return at
+
+func put_label(a: i64, b: i64) -> Int:
+    put("    label = \"")
+    put_word(NAMES, 6, goal)
+    put(" from ")
+    if operator < 0 || operator >= NEGATE:
+        put_expression()
+        put(" with ")
+        put_value(given, a)
+    else:
+        put_value(given, a)
+        put(" ")
+        put_word(OPERATORS, 2, operator)
+        put(" ")
+        put_value(given, b)
+    return put("\"\n")
+
+// The number that the place gets from this pair of operands.
+func expected(a: i64, b: i64) -> i64:
+    if operator < 0:
+        return wrap(goal, a)
+    return wrap(goal, compute(operator, given, a, b))
+
+func rows() -> Int:
+    put("func rows_")
+    fill("$N() -> Int\nuses alloc, mem, io:\n")
+    for pair in 0..<PAIRS:
+        let a = operand(operator, given, pair, false)
+        let b = operand(operator, given, pair, true)
+        put_label(a, b)
+        fill("    first_$A = ")
+        put_value(given, a)
+        fill("\n    second_$A = ")
+        put_value(given, b)
+        fill("\n    $N(first_$A, second_$A, ")
+        put_value(goal, expected(a, b))
+        put(", ")
+        put_value(3, expected(a, b))
+        put(")\n")
+    return put("    return 0\n\n")
+
+func add(op: Int, from: Int, to: Int) -> Int:
+    serial += 1
+    operator = op
+    given = from
+    goal = to
+    fill(PLACES)
+    return rows()
+
+func fits(n: i64) -> Bool:
+    return n >= -2147483648i64 && n <= 2147483647i64
+
+// The compiler knows both operands. It may compute the result itself.
+func add_folded(op: Int, ty: Int) -> Int:
+    operator = op
+    given = ty
+    goal = result_type(op, ty)
+    if goal == I32:
+        goal = ty
+    for pair in 0..<PAIRS:
+        serial += 1
+        let a = operand(op, ty, pair, false)
+        let b = operand(op, ty, pair, true)
+        let n = expected(a, b)
+        // A constant that does not fit is an error, so these forms need one that does.
+        let narrow = compute(op, 3, a, b) == n && (op < LEFT || b < bits(ty) as i64)
+        let plain = op < EQUAL && narrow && fits(a) && fits(b) && fits(n)
+        let constant = plain && (ty == I32 || (ty == U8 || ty == U16) && n >= 0i64)
+        if constant:
+            fill("const CONSTANT_$N: $T = ")
+            put_plain(a, b)
+            put("\n\n")
+        fill("func $N(a: $A, b: $A) -> Int\nuses io:\n    let x: $T = ")
+        if op >= NEGATE:
+            put_word(OPERATORS, 2, op)
+            put("(")
+            put_value(ty, a)
+            put(")")
+        else:
+            put_value(ty, a)
+            put(" ")
+            put_word(OPERATORS, 2, op)
+            put(" ")
+            put_value(ty, b)
+        fill("\n    see(\"literals\", read_$T(x), ")
+        put_value(3, n)
+        put(")\n")
+        if constant:
+            fill("    see(\"constant\", read_$T(CONSTANT_$N), ")
+            put_value(3, n)
+            put(")\n")
+        fill("    let y: $T = $E\n    if x != y:\n        see(\"both\", 0i64, 1i64)\n")
+        fill("    match y:\n    case ")
+        put_value(goal, n)
+        put(":\n        return 0\n    case _:\n        return see(\"match\", 0i64, 1i64)\n\n")
+        fill("func rows_$N() -> Int\nuses alloc, mem, io:\n")
+        put_label(a, b)
+        fill("    first_$A = ")
+        put_value(given, a)
+        fill("\n    second_$A = ")
+        put_value(given, b)
+        fill("\n    return $N(first_$A, second_$A)\n\n")
+    return serial
+
+func put_plain(a: i64, b: i64) -> Int:
+    for side in 0..<2:
+        var n = a
+        if side == 1:
+            put(" ")
+            put_word(OPERATORS, 2, operator)
+            put(" ")
+            n = b
+        if n < 0i64:
+            put("(-")
+            put_magnitude(0u64 - n as u64)
+            put(")")
+        else:
+            put_magnitude(n as u64)
+    return at
+
+func allowed(op: Int, ty: Int) -> Bool:
+    return op != NEGATE || signed(ty) || ty == U8 || ty == U16
+
+func section(from: Int, to: Int) -> Int:
+    for ty in 0..<TYPES:
+        for op in from..<to:
+            if allowed(op, ty):
+                var place = result_type(op, ty)
+                if place == I32:
+                    place = ty
+                add(op, ty, place)
+    return serial
+
+func conversions() -> Int:
+    for op in 0..<AND:
+        add(op, I32, U8)
+        add(op, I32, U16)
+        add(op, U16, U8)
+        add(op, U8, U16)
+        add(op, U8, I32)
+        add(op, U16, I32)
+    for from in 0..<TYPES:
+        for to in 0..<TYPES:
+            add(-1, from, to)
+    return add(-1, 6, CHAR)
+
+func is(text: borrow String, other: borrow String) -> Bool:
+    if text.len != other.len:
+        return false
+    for i in 0..<text.len:
+        if text[i] != other[i]:
+            return false
+    return true
+
+func save(path: String) -> Int
+uses alloc, io, mem:
+    let name = path + "\x00"
+    unsafe:
+        let fd = linux.openat(-100i64, name.ptr as *const u8, 577u64, 384u32)
+        var from = 0
+        while from < at:
+            let count = linux.write(fd, w.read_ptr(out, from, at - from), (at - from) as usize)
+            if count <= 0i64:
+                print("values: cannot write the program\n")
+                return 2
+            from += count as Int
+        linux.close(fd)
+    return 0
+
+func main() -> Int
+uses alloc, io, mem:
+    let args = os.args()
+    if args.len != 4:
+        print("usage: values WORD PART FILE\n")
+        return 2
+    word = 64
+    if is(args[1], "32"):
+        word = 32
+    out = w.allocate(16777216)
+    put(FRAME)
+    for ty in 0..<12:
+        goal = ty
+        given = ty
+        if ty == BOOL:
+            fill(TRUTH_READ)
+        else:
+            fill(PLAIN_READ)
+        fill(HELPERS)
+        if wanted(108):
+            fill(ROW)
+    if is(args[2], "arithmetic"):
+        section(0, AND)
+        section(NEGATE, COMPLEMENT)
+    else if is(args[2], "bits"):
+        section(AND, EQUAL)
+        section(COMPLEMENT, COMPLEMENT + 1)
+    else if is(args[2], "comparisons"):
+        section(EQUAL, NEGATE)
+    else if is(args[2], "conversions"):
+        conversions()
+    else:
+        for ty in 0..<TYPES:
+            for op in 0..=COMPLEMENT:
+                if allowed(op, ty):
+                    add_folded(op, ty)
+    put("func main() -> Int\nuses alloc, mem, io:\n")
+    let count = serial
+    for k in 1..=count:
+        put("    rows_f")
+        put_number(k)
+        put("()\n")
+    put("    put_number(seen as i64)\n    print(\" values, \")\n    put_number(wrong as i64)\n")
+    put("    print(\" wrong\\n\")\n    if wrong > 0:\n        return 1\n    return 0\n")
+    return save(args[3])

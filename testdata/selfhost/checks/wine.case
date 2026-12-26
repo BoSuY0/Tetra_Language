@@ -157,5 +157,11 @@ $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes windows-x64 1 {KIND} 0 {R
 . shapes option.function 102
 . shapes record.slice.text 65
 . shapes types.ptr 0
+# Every operation on every scalar type in every place that can hold its result.
+% PART arithmetic bits comparisons conversions folded
+$ {values} 64 {PART} {PART}.t4
+. build {PART}.exe {PART}.t4
+. says {PART} [1-9][0-9]+\svalues,\s0\swrong
+%
 $ /usr/bin/bash wine.sh wineserver -k
 ? any

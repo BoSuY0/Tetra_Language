@@ -874,6 +874,13 @@ an integer input. A floating-point input truncates toward zero, saturates outsid
 destination integer range, and converts NaN to zero. Converting an invalid integer to
 `char` produces the Unicode replacement character.
 
+Arithmetic on `u8` and `u16` has the type `i32`. Every other integer type keeps its type and
+wraps modulo its width. A place of type `u8` or `u16` also accepts an `i32`, and a place of type
+`u8` a `u16`: it keeps the low bits, as `as` does. So 44 is the value of `let x: u8 = a + b`
+for the `u8` values 200 and 100. This holds for each variable, field, element, argument, result,
+capture and payload. A literal number that does not fit is an error. An `inout` argument must have
+exactly the type of its parameter.
+
 Bitwise AND, OR, and XOR use operands of the same integer type. Shift and rotate counts
 can use any integer type and are reduced modulo the width of the left operand. A signed
 right shift extends the sign. The `clz`, `ctz`, `popcnt`, `bswap16`, `bswap32`, `bswap64`,
