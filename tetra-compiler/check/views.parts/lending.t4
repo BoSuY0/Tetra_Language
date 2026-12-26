@@ -754,6 +754,8 @@ pub func attach(id: Int, ty: Int) -> Int
 uses io:
     let from = handed
     handed = 0
+    if id > 65536:
+        places.taken_over(id - 65536, lex.at() - 1)
     if id <= 65536:
         give_up(0, 0)
         given(0, ty, lex.at() - 1)

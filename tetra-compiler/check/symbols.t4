@@ -1514,7 +1514,7 @@ uses io:
     let last = replaced(slot0)
     while p > last:
         if borrowed_slot[p] as Int == owner0 && borrowed_token[p] == ids[65536 + owner0]:
-            return slot0
+            return places.add_lender(slot0, p, ids[65536 + slot0])
         p = next_loan[p] as Int
     if loans == 16383:
         return lex.error(ids[65536 + slot0], "view dependency limit")
@@ -1524,7 +1524,7 @@ uses io:
     borrowed_slot[loans] = owner0 as u16
     borrowed_token[loans] = ids[65536 + owner0]
     dependents[slot0] = loans as u16
-    return slot0
+    return places.add_lender(slot0, loans, ids[65536 + slot0])
 
 pub func depends_on(id: Int, owner: Int) -> Bool:
     var p = dependents[id - 65536] as Int
@@ -1561,6 +1561,18 @@ pub func cousins(id: Int, other: Int) -> Bool:
 // older value.
 pub func first_lender(slot: Int) -> Int:
     return dependents[slot] as Int
+
+// The newest one on the present path of a loop that began after this many loans.
+pub func path_lender(slot: Int, before: Int) -> Int
+uses io:
+    let newest = places.path_lender(slot)
+    var p = dependents[slot] as Int
+    while p > before && p > newest:
+        p = next_loan[p] as Int
+    return p
+
+pub func loan_count() -> Int:
+    return loans
 
 pub func last_lender(slot: Int) -> Int:
     return replaced(slot)

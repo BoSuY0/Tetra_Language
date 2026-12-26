@@ -844,6 +844,8 @@ uses io:
     if target > 65536 && sym.view(target) == 0 && sym.origin(target) == 0:
         if stop == name + 1 && sym.local_name(name) &&
            sym.lookup(sym.owner(sym.current()), name) == target:
+            if sym.flat_slice(ty):
+                places.take_over(target - 65536, name)
             return restore(0)
         if references(target):
             return lex.ownership(t, "overwrite would retain a borrow of the old allocation")
@@ -853,6 +855,8 @@ uses io:
     let id = sym.lookup(sym.owner(sym.current()), name)
     if sym.view(id) != 0 || sym.origin(id) != 0:
         return 0
+    if sym.flat_slice(ty):
+        places.take_over(id - 65536, name)
     places.complete(id, name)
     moved_out(id, 0)
     let lent = carried
@@ -1018,6 +1022,16 @@ uses io:
         sym.vacate(id, lex.at())
     return bind(id, ty)
 
+// The value on the stack goes to an owner that needs a list of its own. In a loop an earlier turn
+// can have left a borrowed one in a binding that it comes from.
+pub func give_inputs(from: Int) -> Int
+uses io:
+    let t = lex.at() - 1
+    for i in 0..<sources >> INPUT_SHIFT:
+        if inputs[i] > 65536:
+            places.give_away(inputs[i] - 65536, t)
+    return places.give_taken(from, t)
+
 pub func bind(id: Int, ty: Int) -> Int
 uses io:
     if !carries(ty):
@@ -1071,6 +1085,8 @@ uses io:
             if sym.record(ty) && sym.derived(id, inputs[at]) && id != inputs[at]:
                 sym.track_source(id, REPEATED)
             sym.depend(id, inputs[at])
+            if sym.flat_slice(ty):
+                places.take_over(inputs[at] - 65536, lex.at() - 1)
             at += 1
     if sources & (loans.BORROWED | PARAMETER) == 0:
         if sym.slice(ty) && id > 65536 && (sources & INPUT != 0 || sources > FLAGS):

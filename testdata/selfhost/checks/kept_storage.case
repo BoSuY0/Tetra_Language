@@ -555,3 +555,215 @@ $ tetra check main.t4
 +     return n
 . run
 . narrow
+= one variable gets windows and lists of its own in turn
+. common
++
++ func several(i: Int) -> Int
++ uses alloc, mem:
++     let g = bytes(i)
++     let h = bytes(i)
++     var x = bytes(i)
++     var n = 0
++     for q in 0..<6:
++         n += seen(x, i)
++         if q == 1:
++             x = g.window(0, 4)
++         else if q == 3:
++             x = bytes(i)
++         else if q == 4:
++             x = h.window(0, 5)
++         x = x
++     return n + seen(x, i)
++
++ func behind_a_loop(i: Int) -> Int
++ uses alloc, mem:
++     let g = bytes(i)
++     var x = bytes(i)
++     for q in 0..<4:
++         if q == 9:
++             x = x
++     x = g.window(0, 4)
++     return seen(x, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     return several(i) + behind_a_loop(i)
+. run
+. narrow
+= a second name keeps the borrowed result of an earlier turn
+. common
++
++ func first(d: borrow []u8, n: Int) -> borrow []u8:
++     return d.window(n, 5)
++
++ func numbers(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(30)
++     for k in 0..<30:
++         v[k] = (k + i % 2) as u8
++     return v
++
++ func named(i: Int) -> Int
++ uses alloc, mem:
++     let h = numbers(i)
++     var x = first(h, 0)
++     var n = 0
++     for q in 1..<5:
++         let y = x
++         x = first(h, q)
++         n += x[0] as Int - q - i % 2
++         n += y[0] as Int - q + 1 - i % 2
++     return n
++
++ func kept(i: Int) -> Int
++ uses alloc, mem:
++     let h = numbers(i)
++     var x = bytes(i)
++     let y = x
++     var n = 0
++     for q in 0..<4:
++         x = h.window(0, 4)
++         x = first(h, q)
++         n += x[0] as Int - q - i % 2
++     return n + seen(y, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     return named(i) + kept(i)
+. run
+. narrow
+= a name takes the borrowed list of an earlier turn and gives it away
+. common
++
++ struct Shelf8:
++     d: []u8
++     n: Int
++
++ func first(d: borrow []u8, n: Int) -> borrow []u8:
++     return d.window(n, 5)
++
++ func use(v: consume []u8, i: Int) -> Int
++ uses alloc, mem:
++     return seen(v, i) + stir()
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = Shelf8(d: bytes(i), n: 1)
++     var x = bytes(i)
++     var y = bytes(i)
++     var n = 0
++     for q in 0..<4:
++         let z = x
++         n += use(z, i)
++         x = first(h.d, 0)
++     return n
+. refuse cannot consume a borrowed slice
+= two variables hand a borrowed list on through the turns
+. common
++
++ struct Shelf8:
++     d: []u8
++     n: Int
++
++ func first(d: borrow []u8, n: Int) -> borrow []u8:
++     return d.window(n, 5)
++
++ func use(v: consume []u8, i: Int) -> Int
++ uses alloc, mem:
++     return seen(v, i) + stir()
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = Shelf8(d: bytes(i), n: 1)
++     var x = bytes(i)
++     var y = bytes(i)
++     var n = 0
++     for q in 0..<4:
++         n += use(y, i)
++         y = x
++         x = first(h.d, 0)
++     return n
+. refuse cannot consume a borrowed slice
+= a list takes the borrowed list of an earlier turn
+. common
++
++ struct Shelf8:
++     d: []u8
++     n: Int
++
++ func first(d: borrow []u8, n: Int) -> borrow []u8:
++     return d.window(n, 5)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = Shelf8(d: bytes(i), n: 1)
++     var x = bytes(i)
++     var y = bytes(i)
++     var n = 0
++     var l = core.collection_new<[]u8>(1)
++     l[0] = bytes(i)
++     for q in 0..<4:
++         l[0] = x
++         x = first(h.d, 0)
++     return n
+. refuse cannot consume a borrowed slice
+= a variable has its own list again when it is given away
+. common
++
++ struct Shelf8:
++     d: []u8
++     n: Int
++
++ func first(d: borrow []u8, n: Int) -> borrow []u8:
++     return d.window(n, 5)
++
++ func use(v: consume []u8, i: Int) -> Int
++ uses alloc, mem:
++     return seen(v, i) + stir()
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = Shelf8(d: bytes(i), n: 1)
++     var x = bytes(i)
++     var y = bytes(i)
++     var n = 0
++     for q in 0..<4:
++         x = bytes(i)
++         n += use(x, i)
++         x = first(h.d, 0)
++         n += seen(x, i)
++         y = bytes(i)
++     return n
+. run
+. narrow
+= a turn takes a window and leaves the loop before its list changes
+. common
++
++ func early(i: Int) -> Int
++ uses alloc, mem:
++     var x = bytes(i)
++     var w = bytes(i)
++     for q in 0..<4:
++         if q == 2:
++             w = x.window(0, x.len)
++             break
++         x = bytes(i)
++     return seen(w, i) + stir()
++
++ func other(i: Int) -> Int
++ uses alloc, mem:
++     var x = bytes(i)
++     var w = bytes(i)
++     for q in 0..<4:
++         x = bytes(i)
++         if q == 1:
++             w = x.window(0, 5)
++             break
++     stir()
++     return seen(w, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     return early(i) + other(i)
+. run
+. narrow

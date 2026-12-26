@@ -79,6 +79,7 @@ $ narrow
 = large blocks keep their alignment and their mappings merge
 . program heap_maps
 = the first span can lie at the address whose number in the map is zero
+* linux-x64 The address 0x7fff00000000 does not exist in a space of 32 bits.
 . program first_span
 = a large list grows in its place and stays whole where it has to move
 % NAME heap_growth heap_growth_plain

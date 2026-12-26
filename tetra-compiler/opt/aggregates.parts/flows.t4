@@ -475,7 +475,10 @@ uses io:
         if kind != PLACE:
             kind = kind | ALIEN
     drain(i)
-    push(kind, s, ty)
+    if kind & VIEW != 0 && sym.flat_slice(ty):
+        push(kind, s, window_type(sym.item(ty)))
+    else:
+        push(kind, s, ty)
     if s != 0 && flags & BORN != 0 && flags & FOREIGN == 0 && kind & VIEW == 0 && !parted &&
        words_of(ty) && word_count > 0:
         arrive_owned(s, kind, ty, tracked)
@@ -516,6 +519,9 @@ uses io:
         return push(names_of(key), holder(key), column.read(slot_type, key))
     take_off(1)
     if kind & PLACE == 0:
+        if word == 1 && width == 1 && ty <= WINDOWED:
+            // The descriptor behind the first word of the storage for a borrowed result.
+            return push(kind, s, ty)
         if inline && kind & (VIEW | OBJECT) != 0:
             return push(VIEW | kind & ALIEN, s, UNKNOWN)
         return push(ALIEN, 0, UNKNOWN)
@@ -961,7 +967,11 @@ uses io:
     if op == ir.FRAME_SLICE:
         return make_object(i, false)
     if op == ir.WINDOW:
-        return view_of(i)
+        let known = kind_at(2) & VIEW == 0 || type_at(2) <= WINDOWED
+        view_of(i)
+        if known:
+            pile_type[top - 1] = window_type(ir.arg(i))
+        return top
     if op == ir.RAW_SLICE:
         if ir.aux(i) == 1:
             return view_of(i)

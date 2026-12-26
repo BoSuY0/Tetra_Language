@@ -551,8 +551,11 @@ uses io:
         return name_share(ty)
     return id
 
+// A call puts the descriptor of a borrowed result into words of this frame, too.
 func window(i: Int) -> Bool:
-    return ir.op(i) == ir.WINDOW || ir.op(i) == ir.RAW_SLICE
+    return ir.op(i) == ir.WINDOW || ir.op(i) == ir.RAW_SLICE ||
+        ir.op(i) == ir.FIELD && ir.arg(i) == 1 && ir.aux(i) == 1 &&
+        (ir.op(i - 1) == ir.CALL || ir.op(i - 1) == ir.DYNAMIC) && sym.view_result(ir.arg(i - 1))
 
 // Whether the local that this operation reads has named a window so far.
 func names_window(i: Int) -> Bool:

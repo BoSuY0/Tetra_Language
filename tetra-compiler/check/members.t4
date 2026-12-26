@@ -475,6 +475,8 @@ uses io:
         leases.finalize(t, places.TRANSFER)
     if !views.private_result() || leases.region() != 0:
         return lex.ownership(t, "collection store requires an owned value")
+    if sym.flat_slice(ty):
+        views.give_inputs(t)
     if views.textual(ty, 0) && !whole:
         require_text(t)
     let value = sym.reserve(8)

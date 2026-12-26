@@ -1624,6 +1624,38 @@ step 2 o=inner:Own x=name w=name j=count
         n += dare({look|seen|shown|sent}_Own({w}, {x}m))
         {w} = {x}.window(0, {x}.len)
 
+// One variable gets windows of several lists and lists of its own, one after another.
+needs plain
+step 3 o=inner:Own x=name w=name z=name j=count
+    let {x}m = {mark}
+    let {x} = make({x}m)
+    let {z} = make({x}m)
+    var {w} = make({x}m)
+    for {j} in 0..<5:
+        if {j} == {0|1|2}:
+            {w} = {x}.window(0, {x}.len)
+        else if {j} == {3|4|9}:
+            {w} = make({x}m)
+        else if {j} == {1|3|4|9}:
+            {w} = {z}.window(0, {z}.len)
+        {w} = {w}
+        n += {look|shown}_Own({w}, {x}m)
+    {w} = {z}.window(0, {z}.len)
+    n += look_Own({w}, {x}m)
+
+// A name takes the value that an earlier turn can have left in another one.
+needs plain
+step 2 o=inner:Own x=name w=name y=name j=count
+    let {x}m = {mark}
+    let {x} = make({x}m)
+    var {w} = make({x}m)
+    for {j} in 0..<4:
+        let {y} = {w}
+        n += dare({look|seen|sent}_Own({y}, {x}m))
+        {w} = make({x}m)
+        if {j} == {1|3|9}:
+            {w} = {x}.window(0, {x}.len)
+
 // A value with a destructor lends a part to a name or to a call that changes another value.
 unless callback
 step 2 x=name w=name j=count

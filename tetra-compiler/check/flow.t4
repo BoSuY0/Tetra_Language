@@ -702,9 +702,11 @@ uses io:
             members.rebind(id, assigned)
         else:
             members.overwrite(id, ty)
+        if sym.flat_slice(ty) && (id <= 65536 || sym.inout_binding(id)):
+            views.give_inputs(assigned)
         views.rebind(id, ty)
         sensitive.escape(t, previous, ty)
-        places.replace(id, t)
+        places.supplant(id, t)
         views.attach(id, ty)
         if sym.inout_slice(id) && table:
             return ir.emit(ir.SETFIELD, 0, 0)
@@ -1248,6 +1250,8 @@ uses io:
     let saved = places.edge_mark()
     let base = places.loop_start(incoming, t)
     let turns = turn_count
+    let loans_before = turn_loans
+    turn_loans = sym.loan_count()
     let falls = block(indent) != 1
     if falls && runs == REPEATS:
         next_item()
@@ -1257,6 +1261,7 @@ uses io:
     if runs == REPEATS:
         late_reads(turns)
     turn_count = turns
+    turn_loans = loans_before
     places.next_path(incoming, sym.depth(), falls && runs != 0)
     places.join_paths(incoming, 2)
     places.loop_end(base, saved, lex.at(), runs == REPEATS)

@@ -10,6 +10,11 @@ pub const AT_ONCE: Int = -1
 pub const REPLACED: Int = -2
 // The list at this word of the reader changes in its place while the owner keeps it.
 pub const CHANGED: Int = -3
+// Nothing ends: the binding can hold the value that an earlier turn has left in the owner. The
+// offset is the outermost loop with such a turn.
+pub const HANDED: Int = -4
+// Nothing ends: on this path the binding has lenders up to the one that the offset names.
+const LENDERS: Int = -5
 const OWNER: Int = 0
 const NAME: Int = 1
 const KEY: Int = 2
@@ -32,10 +37,17 @@ const LATE_LOOP: Int = 4
 const LATE_ROW: Int = 5
 var late_count: Int
 var late_table: column.Table
+// A binding that gives its value to the present expression, the token and the loop.
+var handed_count: Int
+var handed_table: column.Table
+// The assignment that gives its binding a value now, or zero for a new binding.
+var supplanting: Int
 
 func forget_turns() -> Int:
     storage_count = 0
     late_count = 0
+    handed_count = 0
+    supplanting = 0
     return 0
 
 func storage(end: Int, name: Int) -> Int
@@ -71,6 +83,89 @@ uses io:
         i = previous[i] as Int
     return record(slot, -16384 - end, STALE, t)
 
+// The value of the present expression comes from this binding. Find what earlier turns can have
+// left in it, because an assignment can give it another value at once.
+pub func take_over(source: Int, t: Int) -> Int
+uses io:
+    if loop_depth == 0 || dead:
+        return 0
+    let d = reached(source, 0)
+    if d <= loop_depth:
+        hand_over(source, d, t)
+    var i = heads[source] as Int
+    while i > loop_marks[1] && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
+        if reasons[i] == STALE as u8 && storage(-16384 - paths[i], KEY) == HANDED:
+            let end = -16384 - paths[i]
+            hand_over(storage(end, OWNER), storage(end, OFFSET), t)
+        i = previous[i] as Int
+    return source
+
+func hand_over(owner: Int, d: Int, t: Int) -> Int
+uses io:
+    handed_count += 1
+    column.put(handed_table, handed_count * 3, owner)
+    column.put(handed_table, handed_count * 3 + 1, d)
+    column.put(handed_table, handed_count * 3 + 2, t)
+    return owner
+
+// The binding has its new value. The expression began behind its name.
+pub func taken_over(slot: Int, t: Int) -> Int
+uses io:
+    let lender = path_lender(slot)
+    if lender != 0:
+        add_lender(slot, lender, t)
+    var from = supplanting
+    if from == 0:
+        from = tokens[slot]
+    supplanting = 0
+    while handed_count != 0 && column.at(handed_table, handed_count * 3 + 2) > from:
+        let owner = column.at(handed_table, handed_count * 3)
+        let d = column.at(handed_table, handed_count * 3 + 1)
+        record(slot, -16384 - storage_ends(65536 + owner, tokens[owner], HANDED, d, 0, t), STALE, t)
+        handed_count -= 1
+    return slot
+
+// The binding has got this lender. Text behind a break or a continue of the present loop does not
+// have it on its way.
+pub func add_lender(slot: Int, lender: Int, t: Int) -> Int
+uses io:
+    if loop_depth == 0 || slot > repeated:
+        return slot
+    return record(slot, -16384 - storage_ends(65536, 0, LENDERS, lender, 0, t), STALE, t)
+
+// The newest lender that the binding has got in this loop on the present path, or zero.
+pub func path_lender(slot: Int) -> Int
+uses io:
+    var newest = 0
+    var i = heads[slot] as Int
+    while loop_depth != 0 && i > loop_base:
+        if reasons[i] == STALE as u8 && storage(-16384 - paths[i], KEY) == LENDERS:
+            let lender = storage(-16384 - paths[i], OFFSET)
+            if lender > newest:
+                newest = lender
+        i = previous[i] as Int
+    return newest
+
+// The value of the expression from this token on goes to a new owner.
+pub func give_taken(from: Int, t: Int) -> Int
+uses io:
+    while handed_count != 0 && column.at(handed_table, handed_count * 3 + 2) >= from:
+        note_late(column.at(handed_table, handed_count * 3), 0, t,
+            column.at(handed_table, handed_count * 3 + 1))
+        handed_count -= 1
+    return t
+
+// An assignment gives the binding another value. A later turn can still have an older one, so the
+// loop has to know the place.
+pub func supplant(id: Int, t: Int) -> Int
+uses io:
+    if id <= 65536:
+        return id
+    supplanting = t
+    if loop_depth != 0 && id - 65536 <= repeated && heads[id - 65536] == 0:
+        return record(id - 65536, t, RESTORE, t)
+    return replace(id, t)
+
 func same_end(a: Int, b: Int) -> Bool
 uses io:
     for name in OWNER..<TOKEN:
@@ -85,7 +180,7 @@ uses io:
         return slot
     var i = heads[slot] as Int
     while i > loop_marks[d] && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
-        if reasons[i] == STALE as u8:
+        if reasons[i] == STALE as u8 && storage(-16384 - paths[i], KEY) > HANDED:
             note_late(slot, -16384 - paths[i], t, d)
         i = previous[i] as Int
     return slot
@@ -114,20 +209,26 @@ uses io:
         way = WAY_OUT
     var i = heads[slot] as Int
     while i > loop_base && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
-        if reasons[i] == STALE as u8:
+        if reasons[i] == STALE as u8 && storage(-16384 - paths[i], KEY) != LENDERS:
             note_late(slot, -16384 - paths[i], way, loop_depth)
         i = previous[i] as Int
     return slot
 
-// A new owner takes the value that an earlier turn can have left in this binding.
+// A new owner takes a value that an earlier turn can have left in this binding or in another one.
 pub func give_away(slot: Int, t: Int) -> Int
 uses io:
     if loop_depth == 0 || dead:
         return slot
     let d = reached(slot, 0)
-    if d > loop_depth:
-        return slot
-    return note_late(slot, 0, t, d)
+    if d <= loop_depth:
+        note_late(slot, 0, t, d)
+    var i = heads[slot] as Int
+    while i > loop_marks[1] && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
+        if reasons[i] == STALE as u8 && storage(-16384 - paths[i], KEY) == HANDED:
+            let end = -16384 - paths[i]
+            note_late(storage(end, OWNER), 0, t, storage(end, OFFSET))
+        i = previous[i] as Int
+    return slot
 
 // A list in this binding changes here. An earlier turn can have left it the list of the owner.
 pub func change_late(slot: Int, owner: Int, name: Int, offset: Int, part: Int, t: Int) -> Int
@@ -170,6 +271,10 @@ uses io:
 pub func given_away(i: Int) -> Bool
 uses io:
     return late(i, LATE_END) == 0
+
+pub func handed_late(i: Int) -> Bool
+uses io:
+    return late(i, LATE_END) != 0 && storage(late(i, LATE_END), KEY) == HANDED
 
 pub func changed_late(i: Int) -> Bool
 uses io:

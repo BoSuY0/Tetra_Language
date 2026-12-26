@@ -41,6 +41,9 @@ const CHARGED: Int = 16 // one of its releases names a word that a cell can hold
 const CAPTURED: Int = 1 << 30
 const WORD: Int = -3 // one descriptor behind an address
 const UNKNOWN: Int = -1
+// This type and the ones below it stand for a slice with one element type each. The descriptor
+// can be a window: then its data lie in an object of the set, but it is not that object.
+const WINDOWED: Int = -16
 const SETS: Int = 16383
 const DEPTH: Int = 1024
 
@@ -266,6 +269,10 @@ func joined_type(a: Int, b: Int) -> Int:
         return a
     if a == 0:
         return b
+    if a <= WINDOWED && flat(b):
+        return a
+    if b <= WINDOWED && flat(a):
+        return b
     return UNKNOWN
 
 // A place can hold both of these values.
@@ -341,6 +348,17 @@ uses io:
             pile_from[top - 1] = join_from[at]
     return top
 
+func window_type(item: Int) -> Int:
+    return WINDOWED - item
+
+// Whether the data of a view in this set tell which object it needs.
+func located(ty: Int, s: Int) -> Bool:
+    return ty <= WINDOWED && set_flags[root(s)] & DERIVED == 0
+
+// Whether an address needs an object of its set, and nothing tells which one.
+func loose(kind: Int, ty: Int, s: Int) -> Bool:
+    return kind & VIEW != 0 && kind & ENCLOSED == 0 && !located(ty, s)
+
 func flat(ty: Int) -> Bool:
     return ty == 3 || sym.flat_slice(ty)
 
@@ -379,6 +397,10 @@ var parts_only: Int
 
 func collect_words(ty: Int, base: Int, level: Int) -> Bool
 uses io:
+    if ty <= WINDOWED:
+        word_list[0] = 0
+        word_count = 1
+        return true
     // Such a value has its own share of each part.
     if ty >= 32 && members.ends_parts(ty):
         return true

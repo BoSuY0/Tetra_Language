@@ -351,6 +351,16 @@ uses io:
             return false
     return true
 
+func given_loose(kind: Int, ty: Int, s: Int) -> Bool:
+    return kind & VIEW != 0 && !located(ty, s)
+
+// The same as add_words for a value that can be a window.
+func add_given(kind: Int, ty: Int, offset: Int) -> Bool
+uses io:
+    if ty <= WINDOWED && kind & PLACE == 0:
+        return add_root(3, offset, WINDOWED - ty)
+    return add_words(kind, offset)
+
 // The memory of a region goes away with it. What no live name can reach ends now, and
 // no cell may name one of its values afterwards. A value from outside that shares such a
 // cell stays alive, because nothing here can tell the two apart.
@@ -389,12 +399,12 @@ uses io:
     var safe = true
     let held = spare(0)
     if r != 0:
-        safe = kind & VIEW == 0 && (kind & PLACE == 0 ||
+        safe = !given_loose(kind, type_at(0), r) && (kind & PLACE == 0 ||
             set_flags[r] & DERIVED == 0 && words_of(type_at(0)))
         if safe:
             put(ir.SAVE, held, 0)
             root_count = 0
-            safe = add_words(kind, held)
+            safe = add_given(kind, type_at(0), held)
             let count = root_count
             for n in 0..<count:
                 give_away(r, n)
@@ -548,12 +558,13 @@ uses io:
         return 0
     let slot = spare(argument_base + given[n])
     if given_parts[n]:
-        if given_kind[n] & VIEW != 0 || !words_beside(given_type[n], 1):
+        if given_loose(given_kind[n], given_type[n], r) || !words_beside(given_type[n], 1):
             return disown(r)
-    else if given_kind[n] & VIEW != 0 || !words_of(given_type[n]) && given_kind[n] & PLACE != 0:
+    else if given_loose(given_kind[n], given_type[n], r) ||
+       !words_of(given_type[n]) && given_kind[n] & PLACE != 0:
         return disown(r)
     root_count = 0
-    if !add_words(given_kind[n], slot):
+    if !add_given(given_kind[n], given_type[n], slot):
         return disown(r)
     let count = root_count
     for w in 0..<count:

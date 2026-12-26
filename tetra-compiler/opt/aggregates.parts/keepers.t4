@@ -376,7 +376,8 @@ uses io:
 
 func load_root(n: Int) -> Int
 uses io:
-    if root_at(AT_WAY, n) == 0:
+    let way = root_at(AT_WAY, n)
+    if way == 0 || way == WINDOW:
         return put(ir.LOCAL, root_at(AT_OFFSET, n), 0)
     if root_at(AT_WAY, n) == 1:
         put(ir.REF, root_at(AT_OFFSET, n) + root_at(AT_WORD, n) * 8, 0)
@@ -384,13 +385,40 @@ uses io:
     put(ir.LOCAL, root_at(AT_OFFSET, n), 0)
     return put(ir.FIELD, root_at(AT_WORD, n), 0)
 
-// Continue after this code if the two words differ.
+// This root has a slice, perhaps a window. Its word is the type of an element.
+const WINDOW: Int = 3
+
+// Continue after this code if the two words differ. A window counts as the slice with its data.
 func when_equal(n: Int, slot: Int) -> Int
 uses io:
+    if root_at(AT_WAY, n) == WINDOW:
+        return when_inside(n, slot)
     load_root(n)
     put(ir.LOCAL, slot, 0)
     put(ir.BINARY, ir.EQUAL, 5)
     return put(ir.TRUE, 0, 0)
+
+func when_inside(n: Int, slot: Int) -> Int
+uses io:
+    load_root(n)
+    let empty = put(ir.FALSE, 0, 0)
+    load_root(n)
+    put(ir.DATA, 0, 0)
+    put(ir.LOCAL, slot, 0)
+    put(ir.DATA, 0, 0)
+    put(ir.BINARY, ir.AT_LEAST, 5)
+    load_root(n)
+    put(ir.DATA, 0, 0)
+    put(ir.LOCAL, slot, 0)
+    put(ir.DATA, 0, 0)
+    put(ir.LOCAL, slot, 0)
+    put(ir.LENGTH, 0, 0)
+    put(ir.OFFSET, root_at(AT_WORD, n), 0)
+    put(ir.BINARY, ir.AT_MOST, 5)
+    put(ir.BINARY, ir.AND, 1)
+    let inside = put(ir.TRUE, 0, 0)
+    land(empty)
+    return inside
 
 func cell_slot(r: Int, n: Int) -> Int:
     return -(base_frame + (set_cell[r] + n + 1) * 8)
@@ -510,10 +538,14 @@ uses io:
         let kind = names_of(key)
         let param = parameter_of(subject, offset)
         let shared = param >= 0 && sym.mode(subject, param) == 2
-        if !shared && waiting == 0 && !alive(key, mask):
-            continue
-        if kind & VIEW != 0 && kind & ENCLOSED == 0 ||
-           kind & PLACE != 0 && set_flags[r] & DERIVED != 0:
+        let ty = column.read(slot_type, key)
+        if !shared && !alive(key, mask):
+            if waiting == 0:
+                continue
+            if ty <= WINDOWED:
+                // The old descriptor in this slot can be gone.
+                return false
+        if loose(kind, ty, r) || kind & PLACE != 0 && set_flags[r] & DERIVED != 0:
             return false
         if kind & ENCLOSED != 0:
             // The record of the closure names what it has captured.
@@ -526,6 +558,9 @@ uses io:
                 for w in 0..<word_count:
                     if !add_root(2, offset, word_list[w]):
                         return false
+        else if ty <= WINDOWED:
+            if !add_root(WINDOW, offset, WINDOWED - ty):
+                return false
         else if kind & OBJECT != 0:
             if !add_root(0, offset, 0):
                 return false
@@ -660,6 +695,13 @@ uses io:
 func release_double(slot: Int, address: Bool) -> Int
 uses io:
     for w in 0..<root_count:
+        if root_at(AT_WAY, w) == WINDOW:
+            let equal = when_equal(w, slot)
+            let other = put(ir.JUMP, 0, 0)
+            land(equal)
+            put(ir.INC, spare(3), 0)
+            land(other)
+            continue
         load_root(w)
         put(ir.LOCAL, slot, 0)
         count_equal(spare(3))
@@ -827,26 +869,33 @@ func give_away(r: Int, n: Int) -> Int
 uses io:
     if stepped(r):
         let start = first_cell(r)
-        load_root(n)
-        put(ir.LOCAL, cursor(), 0)
-        put(ir.FIELD, 0, 0)
-        put(ir.BINARY, ir.EQUAL, 5)
-        let other = put(ir.FALSE, 0, 0)
+        load_present()
+        let other0 = put(ir.FALSE, 0, 0)
+        let equal0 = when_equal(n, present())
+        let other = put(ir.JUMP, 0, 0)
+        land(equal0)
         put(ir.LOCAL, cursor(), 0)
         put(ir.IMM, 0, 0)
         put(ir.SETFIELD, 0, 0)
         let given0 = put(ir.JUMP, 0, 0)
         land(other)
+        land(other0)
         next_cell(r, start)
         return land(given0)
     for c in 0..<set_cells[r]:
         let cell = cell_slot(r, c)
+        var vacant = 0
+        if root_at(AT_WAY, n) == WINDOW:
+            put(ir.LOCAL, cell, 0)
+            vacant = put(ir.FALSE, 0, 0)
         let equal = when_equal(n, cell)
         let next = put(ir.JUMP, 0, 0)
         land(equal)
         clear_cell(cell)
         skip_jumps[c] = put(ir.JUMP, 0, 0)
         land(next)
+        if vacant != 0:
+            land(vacant)
     for c in 0..<set_cells[r]:
         land(skip_jumps[c])
     return r

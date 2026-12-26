@@ -13,6 +13,8 @@ const TURN_START: Int = 5
 const TURN_ROW: Int = 6
 var turn_count: Int
 var turn_table: column.Table
+// The number of loans when the present loop began.
+var turn_loans: Int
 // Bindings with a value that can have ended before the loop does, the keys and the tokens.
 var ended_count: Int
 var ended_table: column.Table
@@ -30,7 +32,7 @@ uses io:
         turn_count += 1
         let row = turn_count * TURN_ROW
         column.put(turn_table, row + TURN_SLOT, slot)
-        column.put(turn_table, row + TURN_FIRST, sym.first_lender(slot))
+        column.put(turn_table, row + TURN_FIRST, sym.path_lender(slot, turn_loans))
         column.put(turn_table, row + TURN_LAST, sym.last_lender(slot))
         column.put(turn_table, row + TURN_VALUE, places.binding(slot))
         column.put(turn_table, row + TURN_VIEW, sym.view(65536 + slot) & loans.BORROWED)
@@ -42,14 +44,16 @@ uses io:
     ended_count = 0
     for turn in before + 1..<turn_count + 1:
         let slot = turn_of(turn, TURN_SLOT)
-        if turn_of(turn, TURN_FIRST) <= turn_of(turn, TURN_LAST):
-            continue
+        let lent = turn_of(turn, TURN_FIRST) > turn_of(turn, TURN_LAST)
         let outlasts = members.outlasts(65536 + slot)
         var i = places.next_late(slot, 0)
         while i != 0:
-            if places.changed_late(i):
+            if places.given_away(i):
+                if sym.slice(sym.typ(65536 + slot)) && borrows_late(turn, slot, before):
+                    lex.ownership(places.late_token(i), "cannot consume a borrowed slice")
+            else if lent && places.changed_late(i):
                 late_change(turn, slot, i)
-            else if !outlasts:
+            else if lent && !outlasts && !places.handed_late(i):
                 late_read(turn, slot, i)
             i = places.next_late(slot, i)
     turn_count = before
@@ -84,14 +88,30 @@ uses io:
     return lex.named_owner(t, sym.token(owner), sym.token(owner),
         "unaliased collection ownership required: an earlier turn took the collection from '", "'")
 
+// Whether the binding ends this turn with a borrowed value, or some turn hands it one that an
+// earlier turn has left in another binding.
+func borrows_late(turn: Int, slot: Int, before: Int) -> Bool
+uses io:
+    return turn_of(turn, TURN_VIEW) != 0 || handed_loan(slot, before, 0)
+
+func handed_loan(slot: Int, before: Int, depth: Int) -> Bool
+uses io:
+    var i = places.next_late(slot, 0)
+    while i != 0 && depth < 8:
+        if places.handed_late(i):
+            let owner = places.ended_owner(i) - 65536
+            for turn in before + 1..<turn_count + 1:
+                if turn_of(turn, TURN_SLOT) == owner && turn_of(turn, TURN_VIEW) != 0:
+                    return true
+            if owner != slot && handed_loan(owner, before, depth + 1):
+                return true
+        i = places.next_late(slot, i)
+    return false
+
 func late_read(turn: Int, slot: Int, i: Int) -> Int
 uses io:
     let t = places.late_token(i)
     let shared = turn_of(turn, TURN_VIEW) == 0
-    if places.given_away(i):
-        if shared || !sym.slice(sym.typ(65536 + slot)):
-            return 0
-        return lex.ownership(t, "cannot consume a borrowed slice")
     let owner = places.ended_owner(i)
     let last = turn_of(turn, TURN_LAST)
     if !sym.lent_from(turn_of(turn, TURN_FIRST), last, owner, places.ended_name(i)):

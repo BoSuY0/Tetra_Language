@@ -701,7 +701,10 @@ func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
                         return false
                     i += 1
                     continue
-                if at == 0 && ir.op(site) != ir.NEW && !reused(site, i, end) &&
+                if at == 0 && identity(i, end):
+                    i += 1
+                    continue
+                if at == 0 && ir.op(site) != ir.NEW && (single || !reused(site, i, end)) &&
                    (single && waiting(i, depth) || bound(head, end, i, depth + 1)):
                     i += 1
                     continue
