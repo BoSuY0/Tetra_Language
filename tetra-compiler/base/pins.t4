@@ -19,11 +19,11 @@ pub func digest(row: borrow String) -> wire.View:
 
 // Lists of files. The toolchain index holds every file that an installed compiler carries.
 pub const TOOLCHAIN = "tetra-compiler/runtime/toolchain.index
-e69efaa20ce0f1ae7aec830294d8f8468bf1349099c1a9c25f7f0ca9ae76976a"
+1407758e3fa76cbdf6332e2ca44aa15b8e6532e6d3d100d61b78897b0d5b1eec"
 pub const LIBRARY = "tetra-compiler/runtime/library.index
 d4d1c1a7f6935a027877bbffb09e235185323df31d751cc39ee99fecf3e20e62"
 pub const STANDARD = "tetra-compiler/runtime/standard.index
-3ca432056b4245ea415a0b860e700d4f9b8566292cba74427cceef95419fc90a"
+1764f38c7b73becbbc908f3c8630f908ddd58d04959ecdec7f0b1ea04b9cd678"
 pub const TEMPLATES = "tetra-compiler/runtime/templates.index
 38144a4061d3c37da674b8d6f39bad33dc4ba87f32896557ed9b9eac90ed91eb"
 

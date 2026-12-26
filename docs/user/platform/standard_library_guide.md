@@ -1087,6 +1087,9 @@ On Linux x86-64 with Memory Runtime V2, the sort can move initialized `String` v
 records with heap-owned fields. `core.collection_swap` moves their release records with them.
 It requires an `inout` slice and stops the program if an index is invalid or either owned
 element is empty. See `examples/cli/stdlib/owned_sort.tetra`.
+`core.collection_rotate(items, from, to)` moves the element at `from` to `to`, and every element
+between them one place towards `from`. It works for every element type and takes empty elements
+along.
 
 `lib.core.collections.storage.reallocate` allocates a new backing and moves the initialized
 prefix of a collection with flat heap-owned records. The caller can release the old backing

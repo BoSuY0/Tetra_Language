@@ -500,7 +500,8 @@ uses alloc, mem:
     return l
 
 // The list ends with elements that nobody has set and with one that somebody has taken. Before
-// that the others change places, and the list grows and goes through a function.
+// that the others change places, one goes to the end and back, and the list grows and goes
+// through a function.
 unless callback Couple Deep
 each
 func events_$y(m: Int, c: Int) -> Int
@@ -509,6 +510,8 @@ uses alloc, mem:
     for q in 0..<3:
         new[q] = make_$y(m)
     core.collection_swap(new, 0, 2)
+    core.collection_rotate(new, c % 3, 4)
+    core.collection_rotate(new, 4, c % 3)
     if c & 1 == 0:
         storage.resize<$Y>(new, 3, 7 + c)
     var l = passed_$y(new)
@@ -1043,7 +1046,7 @@ unless callback
 step 4 l=name
     var {l} = make_List({mark})
     core.collection_swap({l}, {0|1|2}, {0|1|2})
-    core.collection_swap({l}, {0|1|2}, {0|1|2})
+    core.collection_rotate({l}, {0|1|2}, {0|1|2})
     n += walked({l}, {mark})
 
 unless callback owner
@@ -1240,7 +1243,7 @@ step 4 l=name b=name
 unless callback
 step 4 l=name
     var {l} = make_List({mark})
-    core.collection_swap({l}, {0|1|2}, {0|1|2})
+    core.collection_rotate({l}, {0|1|2}, {0|1|2})
     n += look_List({l}, {mark})
 
 step 2

@@ -1,0 +1,446 @@
+# An element of a list moves to another place, and all between the two move one place towards the
+# old one. The machine code depends on the width of the element and on the target.
+( built TARGET STATUS
+$ tetra build --target {TARGET} -I @/. -o program main.t4
+$ program
+? {STATUS}
+"
+)
+( ends STATUS
+. built linux-x64 {STATUS}
+. built linux-x86 {STATUS}
+% TARGET linux-x32 windows-x64 macos-x64
+$ tetra build --target {TARGET} -I @/. -o image main.t4
+%
+)
+# A trap has its own number on x86, and a name in front of the trace on x64.
+( traps
+$ tetra build --target linux-x64 -I @/. -o program main.t4
+$ program
+? 1
+! tetra: bounds trap
+. built linux-x86 70
+)
+( common
+: turned.t4
++ module turned
++
++ pub func text(n: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefghijklmnopqrstuvwxyz"
++     return all.window(n % 23, 3).copy()
++
++ pub func named(name: borrow String, n: Int) -> Bool:
++     return name.len == 3 && name[0] as Int == 97 + n % 23
++
++ // Compare the list with a list of numbers after every step.
++ pub func check<T>(
++     count: Int,
++     good: fn(borrow T, Int) -> Bool,
++     make: fn(Int) -> T uses alloc, mem
++ ) -> Int
++ uses alloc, mem:
++     var items = core.collection_new<T>(count)
++     var numbers = core.make_i32(count)
++     for n in 0..<count:
++         items[n] = make(n)
++         numbers[n] = n
++     for step in 0..<count * 6:
++         let from = step * 17 % count
++         let to = (step * 23 + step / count) % count
++         core.collection_rotate(items, from, to)
++         let moved = numbers[from]
++         var k = from
++         while k != to:
++             var next = k - 1
++             if k < to:
++                 next = k + 1
++             numbers[k] = numbers[next]
++             k = next
++         numbers[to] = moved
++         for n in 0..<count:
++             if !good(items[n], numbers[n]):
++                 return 1
++     return 0
+)
+= an element of every width moves in both directions
+# A record that owns nothing has a byte more than its fields, and one with a text has eight.
+% BYTES 1 2 3 6 7 14 15 16 19 30 31 47 56 63 64 65 99 120 127 128 200 1000
+. common
+: main.t4
++ module main
++
++ import turned as turned
++
++ struct Cells:
++     list: [{BYTES}]u8
++
++ struct Row:
++     cells: Cells
++     name: String
++
++ var blank: Cells
++
++ func cells(n: Int) -> Cells
++ uses alloc, mem:
++     var c = blank
++     for k in 0..<{BYTES}:
++         c.list[k] = (n * 5 + k) as u8
++     return c
++
++ func right(c: borrow Cells, n: Int) -> Bool:
++     for k in 0..<{BYTES}:
++         if c.list[k] != (n * 5 + k) as u8:
++             return false
++     return true
++
++ func row(n: Int) -> Row
++ uses alloc, mem:
++     return Row(cells: cells(n), name: turned.text(n))
++
++ func right_row(r: borrow Row, n: Int) -> Bool:
++     return right(r.cells, n) && turned.named(r.name, n)
++
++ func main() -> Int
++ uses alloc, mem:
++     return turned.check<Cells>(41, right, cells) + turned.check<Row>(23, right_row, row) * 2 +
++         turned.check<Cells>(2, right, cells) * 4 + turned.check<Row>(1, right_row, row) * 8
+. ends 0
+%
+= numbers, texts, lists, functions and sums move
+# A list keeps these values themselves or a word for each of them.
+. common
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++ import turned as turned
++
++ typealias Adder = fn(Int) -> Int
++
++ enum Sum:
++     case none
++     case number(i64)
++     case name(String)
++
++ func byte(n: Int) -> u8
++ uses alloc, mem:
++     return (n * 7) as u8
++
++ func right_byte(v: borrow u8, n: Int) -> Bool:
++     return v == (n * 7) as u8
++
++ func short(n: Int) -> u16
++ uses alloc, mem:
++     return (n * 1001) as u16
++
++ func right_short(v: borrow u16, n: Int) -> Bool:
++     return v == (n * 1001) as u16
++
++ func number(n: Int) -> Int
++ uses alloc, mem:
++     return 0 - n * 70001
++
++ func right_number(v: borrow Int, n: Int) -> Bool:
++     return v == 0 - n * 70001
++
++ func flag(n: Int) -> Bool
++ uses alloc, mem:
++     return n % 3 == 0
++
++ func right_flag(v: borrow Bool, n: Int) -> Bool:
++     return v == (n % 3 == 0)
++
++ func list(n: Int) -> []Int
++ uses alloc, mem:
++     var l = core.make_i32(n % 4 + 1)
++     l[n % 4] = n
++     return l
++
++ func right_list(l: borrow []Int, n: Int) -> Bool:
++     return l.len == n % 4 + 1 && l[n % 4] == n
++
++ func adder(n: Int) -> Adder
++ uses alloc, mem:
++     let story = fn(x: Int) -> Int:
++         return x + n
++     return story
++
++ func right_adder(f: borrow Adder, n: Int) -> Bool:
++     return f(5) == n + 5
++
++ func sum(n: Int) -> Sum
++ uses alloc, mem:
++     if n % 3 == 0:
++         return Sum.none
++     if n % 3 == 1:
++         return Sum.number(n as i64 << 33i64)
++     return Sum.name(turned.text(n))
++
++ func right_sum(s: borrow Sum, n: Int) -> Bool:
++     match s:
++     case Sum.none:
++         return n % 3 == 0
++     case Sum.number(v):
++         return n % 3 == 1 && v == n as i64 << 33i64
++     case Sum.name(name):
++         return n % 3 == 2 && turned.named(name, n)
++
++ // The first element of a list goes, and another one comes in front of all.
++ func round() -> Int
++ uses alloc, mem:
++     var l = vec.new<String>()
++     for n in 0..<20:
++         vec.insert<String>(l, 0, turned.text(n))
++     for n in 0..<10:
++         if let name = vec.remove<String>(l, 0):
++             if !turned.named(name, 19 - n):
++                 return 1
++         vec.insert<String>(l, 9, turned.text(n))
++     return l.len - 20
++
++ func main() -> Int
++ uses alloc, mem:
++     if turned.check<u8>(70, right_byte, byte) != 0 || turned.check<Bool>(40, right_flag, flag) != 0:
++         return 1
++     if turned.check<u16>(45, right_short, short) != 0:
++         return 2
++     if turned.check<Int>(31, right_number, number) != 0:
++         return 3
++     if turned.check<String>(21, turned.named, turned.text) != 0:
++         return 4
++     if turned.check<[]Int>(19, right_list, list) != 0:
++         return 5
++     if turned.check<Adder>(11, right_adder, adder) != 0:
++         return 6
++     if turned.check<Sum>(17, right_sum, sum) != 0:
++         return 7
++     return round()
+. ends 0
+= an element that nobody has set moves like all others
+# A read of it ends the program at its new place, and its old place has the neighbor.
+( unset FROM TO PLACE END
+: main.t4
++ module main
++
++ struct Row:
++     n: Int
++     name: String
++
++ struct Plain:
++     n: Int
++
++ var place: Int
++
++ func at() -> Int:
++     return place
++
++ func main() -> Int
++ uses alloc, mem:
++     var rows = core.collection_new<Row>(6)
++     var plain = core.collection_new<Plain>(6)
++     for n in 0..<6:
++         if n != 2:
++             rows[n] = Row(n: n, name: "abc")
++             plain[n] = Plain(n: n)
++     core.collection_rotate(rows, {FROM}, {TO})
++     core.collection_rotate(plain, {FROM}, {TO})
++     place = {PLACE}
++     return rows[at()].n * 10 + plain[at()].n
+. {END}
+)
+. unset 2 5 2 ends 33
+. unset 2 5 5 traps
+. unset 2 0 0 traps
+. unset 0 4 1 traps
+. unset 0 4 4 ends 0
+. unset 4 1 3 traps
+. unset 4 1 1 ends 44
+= an element moves to a free place
+# Its old place is free then. The mark of a record is its first owner, or a byte if only a sum
+# owns something or nothing does.
+. common
+: main.t4
++ module main
++
++ import turned as turned
++
++ enum Sum:
++     case none
++     case name(String)
++
++ struct Row:
++     n: Int
++     name: String
++
++ struct Held:
++     n: i64
++     sum: Sum
++
++ struct Plain:
++     n: u16
++     k: Int
++
++ func row(n: Int) -> Row
++ uses alloc, mem:
++     return Row(n: n, name: turned.text(n))
++
++ func right_row(r: borrow Row, n: Int) -> Bool:
++     return r.n == n && turned.named(r.name, n)
++
++ func held(n: Int) -> Held
++ uses alloc, mem:
++     return Held(n: n as i64, sum: Sum.name(turned.text(n)))
++
++ func right_held(h: borrow Held, n: Int) -> Bool:
++     if let Sum.name(name) = h.sum:
++         return h.n == n as i64 && turned.named(name, n)
++     return false
++
++ func plain(n: Int) -> Plain
++ uses alloc, mem:
++     return Plain(n: n as u16, k: 0 - n)
++
++ func right_plain(p: borrow Plain, n: Int) -> Bool:
++     return p.n == n as u16 && p.k == 0 - n
++
++ func moved<T>(good: fn(borrow T, Int) -> Bool, make: fn(Int) -> T uses alloc, mem) -> Int
++ uses alloc, mem:
++     var items = core.collection_new<T>(4)
++     items[0] = make(1)
++     items[3] = make(2)
++     core.__collection_relocate_internal(items, 2, 0)
++     core.__collection_relocate_internal(items, 1, 3)
++     if core.__collection_slot_live_internal(items, 0) ||
++        core.__collection_slot_live_internal(items, 3):
++         return 1
++     if !good(items[2], 1) || !good(items[1], 2):
++         return 2
++     items[0] = make(3)
++     core.__collection_drop_span_internal(items, 1, 2)
++     if core.__collection_slot_live_internal(items, 1) || !good(items[0], 3):
++         return 3
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     return moved<Row>(right_row, row) + moved<Held>(right_held, held) * 4 +
++         moved<Plain>(right_plain, plain) * 16
+. ends 0
+= an index behind the end ends the program
+( outside TYPE VALUE FROM TO
+: main.t4
++ module main
++
++ func at(n: Int) -> Int:
++     return n
++
++ func main() -> Int
++ uses alloc, mem:
++     var items = core.collection_new<{TYPE}>(3)
++     for n in 0..<3:
++         items[n] = {VALUE}
++     core.collection_rotate(items, at({FROM}), at({TO}))
++     return 0
+. traps
+)
+. outside []u8 core.make_u8(n) 0 3
+. outside []u8 core.make_u8(n) 3 0
+. outside u8 7u8 -1 1
+. outside u8 7u8 1 -1
+. outside Int 5 3 3
+= a sort and a heap take every order
+# Few different keys, a sorted list and one that is sorted the other way round are the edges.
+. common
+: main.t4
++ module main
++
++ import lib.core.collections.order as order
++ import lib.core.collections.vector as vec
++ import turned as turned
++
++ struct Row:
++     name: String
++     key: Int
++     a: i64
++     b: i64
++
++ func key(kind: Int, n: Int, count: Int) -> Int:
++     if kind == 0:
++         return n * 7919 % 101
++     if kind == 1:
++         return n
++     if kind == 2:
++         return count - n
++     if kind == 3:
++         return 5
++     return n * 31 % 3
++
++ func before(a: borrow Row, b: borrow Row) -> Bool:
++     return a.key < b.key
++
++ func row(kind: Int, n: Int, count: Int) -> Row
++ uses alloc, mem:
++     let k = key(kind, n, count)
++     return Row(name: turned.text(k), key: k, a: n as i64, b: 0i64 - k as i64)
++
++ // The sum of the numbers tells whether every row is still there.
++ func right(r: borrow Row, last: Int) -> Bool:
++     return r.key >= last && turned.named(r.name, r.key) && r.b == 0i64 - r.key as i64
++
++ func sorted(kind: Int, count: Int) -> Int
++ uses alloc, mem:
++     var rows = core.collection_new<Row>(count)
++     var numbers = core.make_i32(count)
++     var heap = vec.new_heap<Int>(less)
++     for n in 0..<count:
++         rows[n] = row(kind, n, count)
++         numbers[n] = key(kind, n, count)
++         vec.heap_push<Int>(heap, numbers[n])
++     order.sort_by<Row>(rows, before)
++     order.sort<Int>(numbers)
++     var last = 0
++     var sum = 0
++     for n in 0..<count:
++         if !right(rows[n], last) || numbers[n] != rows[n].key:
++             return 1
++         last = rows[n].key
++         sum += rows[n].a as Int - n
++     for n in 0..<count:
++         if let top = vec.heap_pop<Int>(heap):
++             if top != numbers[count - 1 - n]:
++                 return 2
++         else:
++             return 3
++     return sum
++
++ func less(a: borrow Int, b: borrow Int) -> Bool:
++     return a < b
++
++ func main() -> Int
++ uses alloc, mem:
++     for count in 0..<40:
++         for kind in 0..<5:
++             if sorted(kind, count) != 0:
++                 return 1 + kind
++     return 0
+. ends 0
+= only the owner of a list turns it
+( refused MODE USE TEXT
+: main.t4
++ module main
++
++ func turn(l: {MODE} []String) -> Int
++ uses mem:
++     let part = l[0].window(0, 1)
++     core.collection_rotate(l, 0, 1)
++     return {USE}
++
++ func main() -> Int:
++     return 0
+$ tetra build main.t4 -o program
+? any
+! {TEXT}
+)
+. refused borrow 0 borrowed collection cannot be passed as inout
+. refused inout part.len use after move

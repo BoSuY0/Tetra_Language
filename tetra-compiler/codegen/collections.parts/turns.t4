@@ -1,0 +1,228 @@
+// Moves of whole elements inside one list. An element is a block of bytes here: its mark and its
+// owners are among them, so they arrive where the element does. The registers are AX, CX, DX, SI
+// and DI, and on x64 also XMM0 and XMM1.
+module codegen.collections
+
+const ACCUMULATOR: Int = 0
+const DATA: Int = 2
+const PLUS: Int = 0xc0
+const MINUS: Int = 0xe8
+
+// The longest piece that one move takes on x64, and the longest row of moves there.
+const VECTOR: Int = 16
+const ROW: Int = 128
+
+func largest(is_wide: Bool) -> Int:
+    if is_wide:
+        return VECTOR
+    return 4
+
+// Read a piece of 1, 2, 4, 8 or 16 bytes, or write it. One of 16 bytes is in this register of
+// the vectors and any other one in CX.
+func piece(size: Int, writes: Bool, vector: Int, address: Int, offset: Int) -> Int:
+    var op = 0x8b
+    if size == 1:
+        op = 0x8a
+    if writes:
+        op -= 2
+    if size == VECTOR:
+        bin.byte0(0xf)
+        if writes:
+            return memory(0x11, vector, address, offset)
+        return memory(0x10, vector, address, offset)
+    if size == 8:
+        bin.byte0(FULL)
+    if size == 2:
+        bin.byte0(0x66)
+    return memory(op, COUNT, address, offset)
+
+// Copy this many bytes with single moves.
+func pieces(bytes: Int, from: Int, first: Int, to: Int, second: Int, is_wide: Bool) -> Int:
+    var size = largest(is_wide)
+    var at = 0
+    while at < bytes:
+        while at + size > bytes:
+            size /= 2
+        piece(size, false, 0, from, first + at)
+        piece(size, true, 0, to, second + at)
+        at += size
+    return at
+
+// The first operand is in the second register here.
+func registers(op: Int, second: Int, first: Int, is_wide: Bool) -> Int:
+    if is_wide:
+        bin.byte0(FULL)
+    return bin.pair(op, 0xc0 + second * 8 + first)
+
+func add_bytes(kind: Int, register: Int, bytes: Int, is_wide: Bool) -> Int:
+    if is_wide:
+        bin.byte0(FULL)
+    if bytes < 128:
+        return bin.triple(0x83, kind + register, bytes)
+    bin.pair(0x81, kind + register)
+    return bin.word(bytes)
+
+// Move the elements between SI and DX one place back or ahead, this many bytes at a time. SI
+// stops where fewer bytes are left. The last loop leaves none.
+func shift(width: Int, step: Int, ahead: Bool, last: Bool, is_wide: Bool) -> Int:
+    var limit = DATA
+    if !last:
+        limit = ACCUMULATOR
+        if ahead:
+            load_address(limit, DATA, step, is_wide)
+        else:
+            load_address(limit, DATA, -step, is_wide)
+    bin.pair(0xeb, 0)
+    let again = bin.pos()
+    if ahead:
+        add_bytes(MINUS, SOURCE, step, is_wide)
+        pieces(step, SOURCE, 0, SOURCE, width, is_wide)
+    else:
+        pieces(step, SOURCE, width, SOURCE, 0, is_wide)
+        add_bytes(PLUS, SOURCE, step, is_wide)
+    bin.put(again - 1, bin.pos() - again)
+    registers(0x39, limit, SOURCE, is_wide)
+    // Below the limit, and above it in the other direction. The first loop includes the limit.
+    var condition = 0x76
+    if ahead:
+        condition = 0x73
+    if last:
+        condition = 0x72
+        if ahead:
+            condition = 0x77
+    return bin.pair(condition, again - bin.pos() - 2)
+
+// A row of moves for a whole element is the only loop, if the element is neither shorter than
+// a piece nor long. Others move in blocks first and in the rest of these at the end. All jumps
+// are short.
+func shift_all(width: Int, ahead: Bool, is_wide: Bool) -> Int:
+    let block = largest(is_wide)
+    var long = ROW
+    if !is_wide:
+        long = ROW / 2
+    var rest = width
+    if width < block:
+        shift(width, block, ahead, false, is_wide)
+    else if width > long:
+        rest = long / 2
+        if width % rest != 0:
+            shift(width, rest, ahead, false, is_wide)
+            rest = 8
+            while width % rest != 0:
+                rest /= 2
+    return shift(width, rest, ahead, true, is_wide)
+
+// Put the element at SI on the stack.
+func keep_element(width: Int, is_wide: Bool) -> Int:
+    var word = 4
+    if is_wide:
+        word = 8
+    var at = width
+    var size = 1
+    while size < word:
+        if width & size != 0:
+            at -= size
+            piece(size, false, 0, SOURCE, at)
+            bin.byte0(0x50 + COUNT)
+        size *= 2
+    let count = at / word
+    if count > STRAIGHT:
+        bin.byte0(0xb8 + COUNT)
+        bin.word(count)
+        // push [si + cx * word - word]
+        bin.pair(0xff, 0x74)
+        if is_wide:
+            bin.pair(0xce, -8)
+        else:
+            bin.pair(0x8e, -4)
+        bin.pair(0xff, 0xc9)
+        return bin.pair(0x75, -8)
+    while at > 0:
+        at -= word
+        memory(0xff, 6, SOURCE, at)
+    return bin.pos()
+
+// Take it from there and put it into its place at DX.
+func place_element(width: Int, is_wide: Bool) -> Int:
+    var word = 4
+    if is_wide:
+        word = 8
+    let count = width / word
+    var at = 0
+    if count > STRAIGHT:
+        bin.byte0(0xb8 + COUNT)
+        bin.word(count)
+        let again = bin.pos()
+        memory(0x8f, 0, DATA, 0)
+        add_bytes(PLUS, DATA, word, is_wide)
+        bin.pair(0xff, 0xc9)
+        bin.pair(0x75, again - bin.pos() - 2)
+    else:
+        while at < count * word:
+            memory(0x8f, 0, DATA, at)
+            at += word
+    var size = word / 2
+    while size > 0:
+        if width & size != 0:
+            bin.byte0(0x58 + COUNT)
+            piece(size, true, 0, DATA, at)
+            at += size
+        size /= 2
+    return at
+
+// SI has the address of an element and DX that of its new place. Every element between them
+// moves one place to where it was.
+pub func rotate(width: Int, is_wide: Bool) -> Int:
+    keep_element(width, is_wide)
+    registers(0x39, DATA, SOURCE, is_wide)
+    bin.pair(0xf, 0x87)
+    let ahead = bin.word(0)
+    shift_all(width, false, is_wide)
+    bin.byte0(0xe9)
+    let done = bin.word(0)
+    bin.patch(ahead, bin.pos() - ahead - 4)
+    shift_all(width, true, is_wide)
+    bin.patch(done, bin.pos() - done - 4)
+    return place_element(width, is_wide)
+
+// Exchange two elements at SI and DI on x64. The short part comes first.
+func exchange_long(width: Int) -> Int:
+    let first = width % VECTOR
+    if first != 0:
+        exchange(first, true)
+    let count = width / VECTOR
+    let repeats = count > PAIRS
+    var row = count
+    if repeats:
+        row = 1
+        bin.byte0(0xb8 + COUNT)
+        bin.word(count)
+    let again = bin.pos()
+    for i in 0..<row:
+        for side in 0..<2:
+            piece(VECTOR, false, side, SOURCE + side, first + i * VECTOR)
+        for side in 0..<2:
+            piece(VECTOR, true, side, TARGET - side, first + i * VECTOR)
+    if repeats:
+        forward(true, SOURCE, VECTOR)
+        forward(true, TARGET, VECTOR)
+        bin.pair(0xff, 0xc9)
+        bin.pair(0x75, again - bin.pos() - 2)
+    return bin.pos()
+
+// Move an element from SI to a free place at DI. The old place is free then.
+pub func relocate(width: Int, mark: Int, is_wide: Bool) -> Int:
+    if width > ROW:
+        return exchange(width, is_wide)
+    pieces(width, SOURCE, 0, TARGET, 0, is_wide)
+    if mark == 1:
+        memory(0xc6, 0, SOURCE, 0)
+        return bin.byte0(0)
+    if is_wide:
+        bin.byte0(FULL)
+    memory(0xc7, 0, SOURCE, 0)
+    bin.word(0)
+    if is_wide:
+        return bin.pos()
+    memory(0xc7, 0, SOURCE, 4)
+    return bin.word(0)

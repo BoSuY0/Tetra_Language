@@ -88,7 +88,8 @@ pub func crossed() -> Int:
 // allocation. So does a transfer if the elements own nothing.
 func ranged(detail: Int) -> Bool:
     let operation = ir.slot_operation(detail) / 16
-    return operation >= 1 && operation <= 6 || ir.slot_plain(detail) &&
+    return operation >= 1 && operation <= 6 || operation == ir.TURN / 16 ||
+        ir.slot_plain(detail) &&
         (operation == ir.OWNED_SWAP / 16 || operation == ir.OWNED_TRANSFER / 16)
 
 // The last use made a window for another owner or named an element. Both need the elements, but

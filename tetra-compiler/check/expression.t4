@@ -2330,6 +2330,8 @@ func collection_operation(t: Int) -> Int:
         return 5
     if lex.eq(t, "__collection_relocate_internal"):
         return 6
+    if lex.eq(t, "collection_rotate"):
+        return ir.TURN / 16
     return 0
 
 // Give a list more elements in its place, or say that it has to move. Without a heap that can
@@ -2394,6 +2396,8 @@ uses io:
             operation = ir.OWNED_SWAP / 16
         if op == 2:
             operation = ir.OWNED_TRANSFER / 16
+    if slots.managed(ty) && op == ir.TURN / 16:
+        operation = ir.OWNED_TURN / 16
     ir.emit(ir.COLLECTION, stored.slot(operation, ty), argc)
     if op == 5:
         return 2

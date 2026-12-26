@@ -99,7 +99,29 @@ func single(width: Int, mark: Int, checked: Bool, move: Bool, fail: Int) -> Int:
     bin.triple(0x48, 0x89, 0xc7)
     if checked:
         cells.both(move, true, mark, fail)
-    exchange(width, true)
+    if move:
+        relocate(width, mark, true)
+    else:
+        exchange_long(width)
+    return bin.pair(0x6a, 0)
+
+// Check an index in this register against the length in CX.
+func offset_of(register: Int, width: Int, fail: Int) -> Int:
+    registers(0x39, COUNT, register, true)
+    cells.reject(0x83, fail, true)
+    return addressing.multiply(register, width)
+
+// The stack has the descriptor, the place of the element and its new place.
+func turn(width: Int, fail: Int) -> Int:
+    bin.triple(0x5a, 0x5e, 0x58)
+    bin.pair(0x48, 0x8b)
+    bin.pair(0x48, 0xf8) // rcx = length
+    offset_of(DATA, width, fail)
+    offset_of(SOURCE, width, fail)
+    bin.triple(0x48, 0x8b, 0)
+    registers(1, ACCUMULATOR, DATA, true)
+    registers(1, ACCUMULATOR, SOURCE, true)
+    rotate(width, true)
     return bin.pair(0x6a, 0)
 
 pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
@@ -169,6 +191,8 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
         op = 3
     if op == 1 || op == 6 || detail == ir.OWNED_SWAP:
         return single(width, mark, op != 1, op == 6, fail)
+    if op == ir.TURN / 16 || op == ir.OWNED_TURN / 16:
+        return turn(width, fail)
     if detail == ir.OWNED_TRANSFER:
         op = 2
     if op == 5 || detail == ir.CELL || detail == ir.LIVE_CELL:

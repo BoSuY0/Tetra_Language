@@ -760,6 +760,10 @@ book owned_records
     limit 300
     needs jq
 
+book turned_lists
+    groups self-check language
+    limit 300
+
 book stored_layouts
     groups self-check language
     limit 300

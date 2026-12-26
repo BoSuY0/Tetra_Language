@@ -189,6 +189,10 @@ pub const LIVE_CELL: Int = 184
 // a live value, even when the scalar and descriptor have the same stride.
 pub const OWNED_SWAP: Int = 200
 pub const OWNED_TRANSFER: Int = 216
+// One element moves to another place, and all between the two move one place towards the old
+// one. Every element keeps its mark and its owners on the way, so none has to be set.
+pub const TURN: Int = 232
+pub const OWNED_TURN: Int = 248
 // Width zero reads an inline String. Plain slices pass their byte stride.
 pub const COPY_INTO: Int = 78
 pub const C_ENTRY: Int = 79

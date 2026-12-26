@@ -153,6 +153,6 @@ uses io:
     count = 0
     json.array()
     declarations()
-    if count != 482:
+    if count != 483:
         return errors.fail("unexpected builtin coverage")
     return json.close()

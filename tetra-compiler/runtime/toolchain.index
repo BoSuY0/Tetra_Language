@@ -136,7 +136,7 @@ lib/core/collections/deque.tetra
 lib/core/collections/hash.tetra
 00002843 4196f4661ddedf4f4ec47112951b25fe0cd906f2f7e04a18150d35ad64f6c053
 lib/core/collections/heap.tetra
-00003156 51535361c356d3a23fb8ea777c17a6d58f317f4b90ad367bfee67949d308f71c
+00002886 c1f3d06b0d26d9cae7fb6ee96b9c562deb5a7c886e0317b1d2098d2bfed3e663
 lib/core/collections/order.tetra
 00007560 e7140c2ca066d3c0c1a10b9fcbf0bbd7ec3abf6d89da75cbb25f416d10978619
 lib/core/collections/owned_btree.tetra
@@ -144,7 +144,7 @@ lib/core/collections/owned_btree.tetra
 lib/core/collections/owned_hash.tetra
 00005354 005211d2ef3cf5dffdfe0776c0ff9ceda4acc7e2d111add3c0920fdc01fc21c1
 lib/core/collections/storage.tetra
-00006680 6299bd8210492c0d964a38a756153824f09b52b70c186779a9b82fcf11f29974
+00006020 10a0d2de61cd9a264becbd04128ca325062ce66a9769c58684afaf49e558fa5f
 lib/core/collections/vector.tetra
 00001825 944391c504beeded40768abf8c663eb5943269bf93755cd27d36a8e7b3cdf712
 lib/core/crypto/aead.tetra
@@ -178,7 +178,7 @@ lib/core/crypto/sha1.tetra
 lib/core/crypto/sha256.tetra
 00015101 f5d34aac02c73c677d2463715a22e9c3f49a7bd7c4ec5ef61acd0b4e27457318
 lib/core/crypto/sha512.tetra
-00004128 0bcd4ac9b253caa1a39f80d528e87c784b0cf7d58bc879861b117e3cc434a5eb
+00005481 8d67c2ef36b590897679af78b22b6bcf0d84d61e490e17184471fea89e5ded1b
 lib/core/data/collections.tetra
 00001635 51a90202c305b505c695a5bd9a35ab3c951199bbe6f35b025a38be91880debed
 lib/core/data/crypto.tetra
@@ -644,7 +644,7 @@ tetra-compiler/runtime/heap.t4
 tetra-compiler/runtime/holders.t4
 00009696 d4d1c1a7f6935a027877bbffb09e235185323df31d751cc39ee99fecf3e20e62
 tetra-compiler/runtime/library.index
-00022225 3ca432056b4245ea415a0b860e700d4f9b8566292cba74427cceef95419fc90a
+00022225 1764f38c7b73becbbc908f3c8630f908ddd58d04959ecdec7f0b1ea04b9cd678
 tetra-compiler/runtime/standard.index
 00003499 e18c3b4ac3c9c58fdf2343c5a640d8f69a8f2e3467dd0932d92f1de95bdddc0e
 tetra-compiler/runtime/surface.t4

@@ -38,6 +38,7 @@ uses io:
     declare("cap_io", "", "cap.io", "capability io", ALWAYS)
     declare("cap_mem", "", "cap.mem", "capability mem", ALWAYS)
     declare("collection_new", "i32", "slice", "alloc mem", ALIAS)
+    declare("collection_rotate", "slice i32 i32", "void", "mem", NEVER)
     declare("collection_swap", "slice i32 i32", "void", "mem", NEVER)
     declare("collection_transfer", "slice i32 slice i32 i32", "void", "mem", NEVER)
     declare("consent_token", "", "consent.token", "privacy", ALIAS)
