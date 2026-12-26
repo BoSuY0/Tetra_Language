@@ -21,7 +21,7 @@ Without `.git`, as in the private copy of a test, every file belongs to it.
 | `skip NAME` | Leave out directories with this name. Hidden ones are always left out. |
 | `refuse .EXT` | No file with this ending may exist below the roots. |
 | `long PATH N` | This older file has exactly N long lines. Lower N when lines go away. |
-| `guard DIR TEXT` | Below this directory only a `direct` row permits the text. |
+| `guard DIR TEXT ...` | Below this directory only a `direct` row permits these texts. |
 | `direct PATH N` | This file has exactly N guarded texts. |
 | `workflows DIR` | Check the workflow files of this directory. |
 | `runner LABEL` | The only Linux runner that workflows may use. |
@@ -31,6 +31,10 @@ The guarded texts are the calls that open or examine a file by its name. A compi
 `open`, `read`, `source`, `input` or `directory` of `base/files.t4` for an input, because these
 record it for every cache. It uses `own`, `own_read`, `own_directory`, `open_mode` or `handle` for
 a file that no result depends on. A new direct call needs a row, and its reviewer sees it.
+
+The questions for the name of a target are also guarded: only `codegen` and `link` may ask them.
+Any other layer asks `base/targets.t4` for the fact that it needs, so a new target is one row
+of facts there.
 
 In Markdown files, table rows, code blocks and lines with a web address may be long.
 A container action needs a `sha256` digest. Local actions (`./…`) are free.

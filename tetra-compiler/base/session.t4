@@ -10,7 +10,9 @@ import base.clock as clock
 import base.process as process
 import base.resident as resident
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.timing as timing
+import base.errors as errors
 
 const IDLE: i64 = 30000i64
 var header: wire.Buffer
@@ -213,33 +215,33 @@ uses io:
 // never allow run, test, watch, stdin, targets with helper tools or scripts.
 // Parse the normal options again in the worker; this is only admission.
 func eligible() -> Int:
-    let op = host.next_arg(0)
+    let op = argv.next_arg(0)
     var kind = 0
-    if host.argument(op, "build"):
+    if argv.argument(op, "build"):
         kind = 1
-    else if host.argument(op, "check"):
+    else if argv.argument(op, "check"):
         kind = 2
     else:
         return 0
     var selected = false
     var source = false
-    var pos = host.next_arg(op)
-    while pos < host.end_args():
-        let next = host.next_arg(pos)
-        let paths = host.argument(pos, "-l") || host.argument(pos, "-I")
-        if host.argument(pos, "--incremental-daemon"):
+    var pos = argv.next_arg(op)
+    while pos < argv.end():
+        let next = argv.next_arg(pos)
+        let paths = argv.argument(pos, "-l") || argv.argument(pos, "-I")
+        if argv.argument(pos, "--incremental-daemon"):
             selected = true
-        else if paths || host.argument(pos, "--target") || host.argument(pos, "-o"):
-            if next >= host.end_args() || host.argument(next, "-") ||
-               host.argument(pos, "--target") && !host.argument(next, "linux-x64"):
+        else if paths || argv.argument(pos, "--target") || argv.argument(pos, "-o"):
+            if next >= argv.end() || argv.argument(next, "-") ||
+               argv.argument(pos, "--target") && !argv.argument(next, "linux-x64"):
                 return 0
-            pos = host.next_arg(next)
+            pos = argv.next_arg(next)
             continue
-        else if host.starts_with(pos, "-"):
-            if !host.argument(pos, "--incremental-profile"):
+        else if argv.starts_with(pos, "-"):
+            if !argv.argument(pos, "--incremental-profile"):
                 return 0
         else:
-            let name = host.argument_view(pos)
+            let name = argv.view(pos)
             if source || !files.ends(name, ".t4") && !files.ends(name, ".tetra"):
                 return 0
             source = true
@@ -259,7 +261,7 @@ uses io:
     if mask < 0i64:
         return -1
     linux.syscall1(95u64, mask as u64)
-    let args = host.command_line()
+    let args = argv.line()
     let fd = connect(1 + mask as Int, args)
     if fd < 0:
         return -1
@@ -271,26 +273,26 @@ uses io:
     let sent = clock.now()
     until = poll.now_ms(work) + 120000i64
     if !receive(fd, header, 0, 4):
-        return host.fail("compiler daemon disconnected during compilation; check the output")
+        return errors.fail("compiler daemon disconnected during compilation; check the output")
     let code = wire.u32be_at(header, 0)
-    var pos = host.next_arg(0)
-    while pos < host.end_args():
-        if host.argument(pos, "--incremental-profile"):
-            host.message("daemon client us admission=")
-            host.number(((sent - start) / 1000i64) as Int)
-            host.message(" service_wait=")
-            host.number(((clock.now() - sent) / 1000i64) as Int)
-            host.message("\n")
-        pos = host.next_arg(pos)
+    var pos = argv.next_arg(0)
+    while pos < argv.end():
+        if argv.argument(pos, "--incremental-profile"):
+            errors.message("daemon client us admission=")
+            errors.number(((sent - start) / 1000i64) as Int)
+            errors.message(" service_wait=")
+            errors.number(((clock.now() - sent) / 1000i64) as Int)
+            errors.message("\n")
+        pos = argv.next_arg(pos)
     if code < 0i64 || code > 255i64:
-        return host.fail("compiler daemon worker interrupted")
+        return errors.fail("compiler daemon worker interrupted")
     return code as Int
 
 pub func load(dst: inout wire.Buffer) -> Int
 uses io:
     if !resident.active():
         return -1
-    host.profile_counters(wire.text_view("daemon=server\n"))
+    timing.profile_counters(wire.text_view("daemon=server\n"))
     return resident.load(dst)
 
 pub func save(data: wire.View) -> Bool:
@@ -314,7 +316,7 @@ uses io:
         reply(fd, 1)
         return -1
     if op <= 0i64 || op > 512i64 || n <= 0i64 || n >= 16384i64 ||
-       !receive(fd, args0, 0, n as Int) || !host.accept_line(wire.view(args0, 0, n as Int)):
+       !receive(fd, args0, 0, n as Int) || !argv.accept(wire.view(args0, 0, n as Int)):
         return 0
     let kind = eligible()
     if kind == 0 || !reply(fd, 1):
@@ -356,30 +358,30 @@ uses io:
 pub func serve(stop: Bool) -> Int
 uses io:
     if !setup():
-        return host.fail("cannot allocate session buffers")
+        return errors.fail("cannot allocate session buffers")
     if stop:
         let fd = connect(0, wire.text_view(""))
         if fd < 0:
-            return host.fail("no matching compiler session")
+            return errors.fail("no matching compiler session")
         defer:
             files.close(fd)
         if !receive(fd, header, 0, 4) || wire.u32be_at(header, 0) != 1i64:
-            return host.fail("session did not acknowledge stop")
+            return errors.fail("session did not acknowledge stop")
         return 0
     let dir = trusted(true)
     if dir < 0:
-        return host.fail("expected a private project cache")
+        return errors.fail("expected a private project cache")
     defer:
         files.close(dir)
     if linux.syscall2(73u64, dir as u64, 6u64) != 0i64 || !clear(dir):
-        return host.fail("compiler session busy or socket occupied")
+        return errors.fail("compiler session busy or socket occupied")
     args0 = wire.allocate(16384)
     if args0.status != 0 || !resident.allocate():
-        return host.fail("cannot allocate session storage")
+        return errors.fail("cannot allocate session storage")
     linux.syscall1(95u64, 63u64)
     var listener = net.unix_listen(".tetra-incremental/session/units.sock\x00", 8, 500)
     if listener.status != 0:
-        return host.fail("cannot open compiler session")
+        return errors.fail("cannot open compiler session")
     defer:
         net.close_listener(listener)
         if !resident.active():

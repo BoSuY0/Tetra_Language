@@ -3,7 +3,7 @@ module check.scopes
 
 import check.lexer as lex
 import base.output as bin
-import base.host as host
+import base.corpus as corpus
 import base.limits.{ MODULES }
 import check.ipv6 as ipv6
 
@@ -58,7 +58,7 @@ func lower(c: Int) -> Int:
     return c
 
 pub func character(kind: Int, at: Int) -> Int:
-    let c = host.byte_at(at)
+    let c = corpus.byte_at(at)
     if kind == CONNECT:
         return lower(c)
     return c
@@ -74,7 +74,7 @@ func prefix(start: Int, end: Int, expected: borrow String) -> Bool:
         return false
     var i: Int = 0
     while i < expected.len:
-        if host.byte_at(start + i) != expected[i] as Int:
+        if corpus.byte_at(start + i) != expected[i] as Int:
             return false
         i += 1
     return true
@@ -83,15 +83,15 @@ func path(kind: Int, start: Int, end: Int) -> Bool:
     var part = start + 2
     if kind == FOREIGN:
         part = start + 8
-        if !prefix(start, end, "tetra://") || part >= end || host.byte_at(part) == 46:
+        if !prefix(start, end, "tetra://") || part >= end || corpus.byte_at(part) == 46:
             return false
     else if !prefix(start, end, "./"):
         return false
     var i = part
     while i <= end:
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if i == end || c == 47:
-            if i == part || i == part + 1 && host.byte_at(part) == 46:
+            if i == part || i == part + 1 && corpus.byte_at(part) == 46:
                 return false
             if i == part + 2 && prefix(part, i, ".."):
                 return false
@@ -102,12 +102,12 @@ func path(kind: Int, start: Int, end: Int) -> Bool:
     return true
 
 func port(at: Int, end: Int) -> Int:
-    if at == end || end - at > 5 || host.byte_at(at) == 48:
+    if at == end || end - at > 5 || corpus.byte_at(at) == 48:
         return 0
     var i = at
     var n: Int = 0
     while i < end:
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if !digit(c):
             return 0
         n = n * 10 + c - 48
@@ -118,21 +118,21 @@ func port(at: Int, end: Int) -> Int:
 
 func bracket(start: Int, end: Int) -> Int:
     var i = start + 1
-    while i < end && host.byte_at(i) != 93:
+    while i < end && corpus.byte_at(i) != 93:
         i += 1
     return i
 
 func endpoint(start: Int, end: Int) -> Bool:
-    if host.byte_at(start) == 91:
+    if corpus.byte_at(start) == 91:
         let close = bracket(start, end)
-        return close + 1 < end && host.byte_at(close + 1) == 58 &&
+        return close + 1 < end && corpus.byte_at(close + 1) == 58 &&
             port(close + 2, end) != 0 && ipv6.parse(start + 1, close)
     var i = start
     var label = start
     while i < end && i - start <= 253:
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if c == 46 || c == 58:
-            if i == label || i - label > 63 || host.byte_at(i - 1) == 45:
+            if i == label || i - label > 63 || corpus.byte_at(i - 1) == 45:
                 return false
             if c == 58:
                 return port(i + 1, end) != 0
@@ -148,7 +148,7 @@ pub func address(t: Int, with_port: Bool) -> Int
 uses io:
     let start = lex.begin(t) + 1
     let end = lex.end(t) - 1
-    if start >= end || host.byte_at(start) != 91:
+    if start >= end || corpus.byte_at(start) != 91:
         return t
     let close = bracket(start, end)
     if close >= end || !with_port && close + 1 != end || !ipv6.parse(start + 1, close):
@@ -156,11 +156,11 @@ uses io:
     let mark = bin.pos()
     bin.byte0(34)
     ipv6.emit()
-    bin.append(host.view(close + 1, end - close))
+    bin.append(corpus.view(close + 1, end - close))
     let value = bin.tail(mark)
     var result = t
-    if bin.compare(value, host.view(start - 1, end - start + 2)) != 0:
-        result = lex.span(host.generated(value), value.len, 3)
+    if bin.compare(value, corpus.view(start - 1, end - start + 2)) != 0:
+        result = lex.span(corpus.generated(value), value.len, 3)
     bin.rewind(mark)
     return result
 
@@ -177,7 +177,7 @@ pub func valid(kind: Int, t: Int) -> Bool:
         return path(kind, start, end)
     var i = start
     while i < end:
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if c != 95 && !letter(c) && (i == start || !digit(c)):
             return false
         i += 1
@@ -235,11 +235,11 @@ func contains(kind: Int, parent: Int, child: Int) -> Bool:
         return false
     let n = lex.end(parent) - lex.begin(parent) - 2
     let start = lex.begin(child) + 1
-    if start + n >= lex.end(child) - 1 || host.byte_at(start + n) != 47:
+    if start + n >= lex.end(child) - 1 || corpus.byte_at(start + n) != 47:
         return false
     var i: Int = 0
     while i < n:
-        if host.byte_at(start + i) != host.byte_at(lex.begin(parent) + 1 + i):
+        if corpus.byte_at(start + i) != corpus.byte_at(lex.begin(parent) + 1 + i):
             return false
         i += 1
     return true
@@ -272,7 +272,7 @@ uses io:
         bin.raw("env.read(")
     else:
         bin.raw("env.write(")
-    bin.append(host.view(lex.begin(start), lex.end(start) - lex.begin(start)))
+    bin.append(corpus.view(lex.begin(start), lex.end(start) - lex.begin(start)))
     return missing(start, mark)
 
 // Name the exact grant that would admit the operation.
@@ -296,11 +296,11 @@ func matches_endpoint(t: Int, hostname: Int, number: Int) -> Bool:
     else:
         var j = lex.begin(hostname) + 1
         while j < lex.end(hostname) - 1:
-            if i >= end || lower(host.byte_at(i)) != lower(host.byte_at(j)):
+            if i >= end || lower(corpus.byte_at(i)) != lower(corpus.byte_at(j)):
                 return false
             j += 1
             i += 1
-    return i < end && host.byte_at(i) == 58 && port(i + 1, end) == number
+    return i < end && corpus.byte_at(i) == 58 && port(i + 1, end) == number
 
 pub func connect(hostname: Int, start: Int, end: Int) -> Int
 uses io:
@@ -325,7 +325,7 @@ uses io:
     else if name0 == -1:
         bin.raw("[::1]")
     else:
-        bin.append(host.view(lex.begin(name0) + 1, lex.end(name0) - lex.begin(name0) - 2))
+        bin.append(corpus.view(lex.begin(name0) + 1, lex.end(name0) - lex.begin(name0) - 2))
     bin.byte0(58)
     bin.number(number)
     bin.byte0(34)

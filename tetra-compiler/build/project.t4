@@ -11,7 +11,8 @@ import base.spelling as str
 import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 import base.targets as targets
 
 var format: Int
@@ -195,24 +196,24 @@ uses io:
 pub func run(op: Int) -> Int
 uses io:
     str.start()
-    var index = host.next_arg(op)
-    let sync = host.argument(op, "sync")
+    var index = argv.next_arg(op)
+    let sync = argv.argument(op, "sync")
     var dry = false
     var target: Int = 0
     var all = false
     var jobs: Int = 1
-    if host.argument(op, "deps"):
+    if argv.argument(op, "deps"):
         if flags.help(index):
             bin.raw("usage: tetra project deps <list|add|remove|check> [options]\n")
             return bin.send(1)
-        if host.argument(index, "add") || host.argument(index, "remove"):
+        if argv.argument(index, "add") || argv.argument(index, "remove"):
             return dep_edit.run(index)
-        listing = host.argument(index, "list")
-        checking = host.argument(index, "check")
+        listing = argv.argument(index, "list")
+        checking = argv.argument(index, "check")
         if !listing && !checking:
             return output.invalid("usage: tetra project deps list|check|add|remove [path]")
-        index = host.next_arg(index)
-    else if !host.argument(op, "info") && !sync:
+        index = argv.next_arg(index)
+    else if !argv.argument(op, "info") && !sync:
         return output.invalid("usage: tetra project info|deps|sync [options] [path]")
     if flags.help(index):
         flags.reset()
@@ -222,22 +223,22 @@ uses io:
         flags.declare("format:")
         return flags.usage(index, "Inspect [PATH] and report in text, JSON or TOON.", 2)
     var dir: Int = 0
-    while index < host.end_args():
+    while index < argv.end():
         let index0 = output.format_arg(index)
-        let target0 = host.setting(index, "--target")
-        let jobs0 = host.setting(index, "--jobs")
-        if sync && host.argument(index, "--check"):
+        let target0 = argv.setting(index, "--target")
+        let jobs0 = argv.setting(index, "--jobs")
+        if sync && argv.argument(index, "--check"):
             dry = true
-        else if sync && host.argument(index, "--all-targets"):
+        else if sync && argv.argument(index, "--all-targets"):
             all = true
         else if sync && target0 != 0:
             index = target0
-            target = targets.parse(host.argument_view(index))
+            target = targets.parse(argv.view(index))
             if target == 0:
                 return output.invalid("unsupported target")
         else if sync && jobs0 != 0:
             index = jobs0
-            jobs = host.positive(index)
+            jobs = argv.positive(index)
             if jobs > 4:
                 return output.invalid("expected at most four parallel builds")
         else if !sync && index0 != 0:
@@ -246,15 +247,15 @@ uses io:
             if format < 0:
                 return output.invalid("invalid project report format")
         else:
-            let arg = host.argument_view(index)
+            let arg = argv.view(index)
             if dir != 0 || wire.view_byte(arg, 0) == 45:
                 return output.invalid("expected one project path")
             dir = paths.clean(arg)
-        index = host.next_arg(index)
+        index = argv.next_arg(index)
     let doc = graph.open(dir)
     if doc == 0:
         if format == output.TEXT:
-            return host.fail("project capsule not found")
+            return errors.fail("project capsule not found")
         json.object()
         json.boolean("found", false)
         json.close()
@@ -264,12 +265,12 @@ uses io:
     if checking || listing:
         return deps(doc, issue)
     if issue != 0:
-        return host.fail("unresolved project dependency; run project deps check")
+        return errors.fail("unresolved project dependency; run project deps check")
     if sync:
         if target != 0 && all:
             return output.invalid("choose --target or --all-targets")
         if !artifacts.sync(doc, target, all, jobs, dry):
-            return host.fail("missing or stale project lock; repair with project sync")
+            return errors.fail("missing or stale project lock; repair with project sync")
         if dry:
             row("Project current: ", cap.root(doc))
         else:

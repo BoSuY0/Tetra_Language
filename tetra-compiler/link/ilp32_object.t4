@@ -10,6 +10,7 @@ import base.output as bin
 import link.linux32 as platform
 import link.reloc as rel
 import base.host as host
+import base.errors as errors
 
 func section(name: Int, kind: Int, flags: Int, at: Int, size: Int, alignment: Int) -> Int:
     let row = bin.word(name)
@@ -132,7 +133,7 @@ uses io:
     if rel.place_divided():
         total = links.count()
     if total > (16777216 - bin.pos()) / 12:
-        return host.fail("ELF32 relocation table exceeds capacity")
+        return errors.fail("ELF32 relocation table exceeds capacity")
     let extra = rel.place_count() - 1
     let placed = rel.place_variables()
     let index = 6 + placed + extra * 2

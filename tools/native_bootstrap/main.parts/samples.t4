@@ -119,7 +119,7 @@ uses io:
         bin.raw("PASS last\nTetra tests: 3/4 passed\n")
     if result.stderr_len != 0 ||
        bin.compare(bin.tail(mark), wire.view(output, 0, result.stdout_len)) != 0:
-        return host.failure("unexpected sample streams: ", str.text(name))
+        return compiler_errors.failure("unexpected sample streams: ", str.text(name))
     return bin.rewind(mark)
 
 func run_sample(i: Int) -> Int

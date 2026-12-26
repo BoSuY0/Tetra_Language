@@ -14,7 +14,8 @@ import base.output as bin
 import base.digest as digest
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as compiler_errors
 import base.stream as stream
 
 const SAMPLE: String = "testdata/selfhost/isolation.t4src"
@@ -44,7 +45,7 @@ uses io:
         bin.number(calls)
         bin.raw(": ")
         stream.write(2, bin.tail(at))
-        return host.fail(why)
+        return compiler_errors.fail(why)
     return 0
 
 func source(dir: Int, name: Int, data: wire.View) -> Int
@@ -187,16 +188,16 @@ uses io:
 func main() -> Int
 uses io, link:
     str.start()
-    let end = host.read_args()
-    let at = host.next_arg(0)
-    let all = host.argument(at, "all")
-    let native = host.argument(at, "native")
-    let wasm = host.argument(at, "wasm")
-    let formatter = host.argument(at, "format")
-    let diagnostics = host.argument(at, "diagnostics")
-    let scopes = host.argument(at, "scopes")
+    let end = argv.read()
+    let at = argv.next_arg(0)
+    let all = argv.argument(at, "all")
+    let native = argv.argument(at, "native")
+    let wasm = argv.argument(at, "wasm")
+    let formatter = argv.argument(at, "format")
+    let diagnostics = argv.argument(at, "diagnostics")
+    let scopes = argv.argument(at, "scopes")
     require((native || wasm || all || formatter || diagnostics || scopes) &&
-        host.next_arg(at) == end, "native_core native|wasm|all|format|diagnostics|scopes")
+        argv.next_arg(at) == end, "native_core native|wasm|all|format|diagnostics|scopes")
     report = doc.allocate(12582912)
     errors = wire.allocate(3145728)
     scratch = wire.allocate(16777217)
@@ -226,7 +227,7 @@ uses io, link:
         target("wasm32-wasi")
         target("wasm32-web")
         benchmark("wasm32-web")
-    stream.write(1, host.argument_view(at))
+    stream.write(1, argv.view(at))
     stream.write(1, wire.text_view(": verified "))
     stream.write(1, str.text(number(calls)))
     return stream.write(1, wire.text_view(" native core invocations\n"))

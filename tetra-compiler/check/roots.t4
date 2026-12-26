@@ -41,7 +41,7 @@ uses io:
     if sym.owner(id) != 1:
         let empty = sym.slice(ty) && start == 0 || sym.record(ty) && sym.kind(ty - 32) == 15 &&
             sym.slice(sym.argtype(ty - 32, 1)) && start > 0 && limit == start + 1 &&
-            lex.eq(start, "none")
+            lex.is(start, lex.NONE)
         let full = (host.kind() == 1 || host.kind() == 2) && !host.check_only()
         if immutable || !empty || !full || host.mesh() || host.render_ir() ||
            host.spirv() || host.cpu_shader():
@@ -153,7 +153,7 @@ uses io:
         let op = ir.op(i)
         let call = op == ir.CALL || op == ir.DYNAMIC || op == ir.INVOKE || op == ir.C_INDIRECT
         let system = op == ir.SYSTEM || op == ir.FOREIGN || op == ir.WAIT_FD || op == ir.NOW
-        if call || system || op == ir.ATOMIC || op >= ir.SCOPE && op <= ir.CLOSE:
+        if call || system || op == ir.ATOMIC || ir.threads(op):
             if compound:
                 return lex.error(t, "compound index assignment target with side effects")
             return lex.ownership(t, "owned global index requires a pure expression")
@@ -219,7 +219,7 @@ uses io:
             let target = ir.arg(pc)
             if op == ir.ENTER:
                 caller = ir.aux(pc)
-            else if op == ir.FUNCTION || op == ir.THREAD || op == ir.C_ENTRY:
+            else if ir.lends_function(op):
                 address(target)
             else if op == ir.CALL:
                 if target == main_id:

@@ -6,10 +6,11 @@ import check.lexer as lex
 import check.services as links
 import base.output as bin
 import base.host as host
+import base.corpus as corpus
 import check.symbols as sym
 
 pub func token(t: Int) -> Int:
-    return bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    return bin.append(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
 
 pub func module_ref(id: Int) -> Int:
     bin.raw("service")

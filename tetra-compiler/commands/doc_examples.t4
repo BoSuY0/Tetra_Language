@@ -15,14 +15,16 @@ import lib.sys.linux as linux
 import base.output as bin
 import base.cases as cases
 import base.files as files
-import base.host as host
+import build.option_rules as rules
+import base.corpus as corpus
+import base.errors as errors
 import base.process as process
 
 func program(source: Int) -> Bool
 uses io:
-    host.reset_document()
-    host.generated(str.text(source))
-    host.append("\n")
+    corpus.reset_document()
+    corpus.generated(str.text(source))
+    corpus.append("\n")
     if outline.scan() != 0:
         return false
     var i: Int = 1
@@ -41,32 +43,32 @@ uses io:
     var out = fd
     if whole:
         out = process.copy(fd)
-    host.example_job(str.text(file), out, whole)
+    rules.example_job(str.text(file), out, whole)
     cases.example()
     let snippet = str.text(source)
     if whole:
-        host.generated(snippet)
+        corpus.generated(snippet)
     else:
-        host.generated(str.text(original))
-        host.append("\n\ntest \"__tetra_doc_example\":\n")
+        corpus.generated(str.text(original))
+        corpus.append("\n\ntest \"__tetra_doc_example\":\n")
         var i: Int = 0
         while i < snippet.len:
             let end = lines.end(snippet, i)
             if end > i:
-                host.append("    ")
-                host.generated(paths.slice(snippet, i, end))
-            host.append("\n")
+                corpus.append("    ")
+                corpus.generated(paths.slice(snippet, i, end))
+            corpus.append("\n")
             i = end + 1
-    host.append("\n")
+    corpus.append("\n")
     catalog.register(0)
     if pipeline.compile(-1) != 0 || !whole && suite.size() != 1:
-        return host.fail("expected one compiled documentation example")
+        return errors.fail("expected one compiled documentation example")
     return worker.example(fd)
 
 func run(file: Int, original: Int, source: Int, line: Int) -> Int
 uses io:
     if source == 0:
-        return host.fail("empty documentation example")
+        return errors.fail("empty documentation example")
     let child = process.fork()
     if child == 0:
         let rc = compile(file, original, source)
@@ -78,12 +80,12 @@ uses io:
         bin.number(line)
         bin.raw(": ")
         bin.send(2)
-        return host.fail("doctest failed")
+        return errors.fail("doctest failed")
     return line
 
 pub func check(file: Int) -> Int
 uses io:
-    let body = host.view(0, host.length())
+    let body = corpus.view(0, corpus.length())
     var original: Int = 0
     var start: Int = 0
     var count: Int = 0
@@ -96,7 +98,7 @@ uses io:
         let comment = lines.prefix(line, "///")
         if start != 0:
             if !comment:
-                return host.fail("unterminated Tetra doctest")
+                return errors.fail("unterminated Tetra doctest")
             let part = lines.doc(line)
             if files.equal(lines.trim(part), "```"):
                 if original == 0:
@@ -114,5 +116,5 @@ uses io:
         i = end + 1
         row += 1
     if start != 0:
-        return host.fail("unterminated Tetra doctest")
+        return errors.fail("unterminated Tetra doctest")
     return count

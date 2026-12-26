@@ -4,7 +4,6 @@ module codegen.scan
 
 import codegen.x64_fast as fast
 import codegen.x86_test as compare
-import check.lexer as lex
 import check.code as ir
 import link.fixups as links
 import base.output as bin
@@ -17,8 +16,8 @@ import base.host as host
 func local(i: Int, slot: Int) -> Bool:
     return ir.op(i) == ir.LOCAL && ir.arg(i) == slot
 
-func binary(i: Int, ty: Int, op: String) -> Bool:
-    return ir.op(i) == ir.BINARY && ir.aux(i) == ty && lex.eq(ir.arg(i), op)
+func binary(i: Int, ty: Int, operator: Int) -> Bool:
+    return ir.op(i) == ir.BINARY && ir.aux(i) == ty && ir.arg(i) == operator
 
 // A specialized trace can share its test or latch with another trace.
 func skip(pc: Int) -> Int:
@@ -104,18 +103,18 @@ func prefix(inc: Int) -> Int:
         return 0
     var save = start + 10
     var delta = 0
-    if ir.op(save) == ir.WIDE && binary(save + 1, 6, "-"):
+    if ir.op(save) == ir.WIDE && binary(save + 1, 6, ir.SUB):
         delta = ir.arg(save)
         save += 2
     let term = save + 1
     if term + 7 >= ir.pc() || ir.op(save) != ir.SAVE || !local(term, ir.arg(save)) ||
        ir.op(term + 1) != ir.WIDE || ir.aux(term + 1) != 0 || ir.arg(term + 1) < 0 ||
-       !binary(term + 2, 6, "<=") || ir.op(term + 3) != ir.FALSE ||
+       !binary(term + 2, 6, ir.AT_MOST) || ir.op(term + 3) != ir.FALSE ||
        !private_slot(save, index, length, base):
         return 0
     let guard = skip(term + 4)
     if guard + 3 >= ir.pc() || ir.op(guard) != ir.LOCAL || ir.op(guard + 1) != ir.IMM ||
-       ir.arg(guard + 1) < 0 || !binary(guard + 2, 1, ">"):
+       ir.arg(guard + 1) < 0 || !binary(guard + 2, 1, ir.ABOVE):
         return 0
     var update = 0
     if ir.op(guard + 3) == ir.FALSE:
@@ -126,9 +125,9 @@ func prefix(inc: Int) -> Int:
         return 0
     let acc = ir.arg(guard)
     if update + 6 >= ir.pc() || !local(update, acc) || ir.op(update + 1) != ir.IMM ||
-       !binary(update + 2, 1, "*") || !local(update + 3, ir.arg(term)) ||
+       !binary(update + 2, 1, ir.MUL) || !local(update + 3, ir.arg(term)) ||
        ir.op(update + 4) != ir.CAST || ir.arg(update + 4) != 1 ||
-       !binary(update + 5, 1, "+") || ir.op(update + 6) != ir.SAVE ||
+       !binary(update + 5, 1, ir.ADD) || ir.op(update + 6) != ir.SAVE ||
        ir.arg(update + 6) != acc || skip(update + 7) != inc || linear.register(acc) < 0 ||
        !private_slot(update, index, length, base) ||
        !distinct(acc, ir.arg(term), ir.arg(start + 7)):
@@ -324,7 +323,7 @@ func threshold(head: Int, pc: Int) -> Int:
 func paired(head: Int) -> Int
 uses io:
     if head + 12 >= ir.pc() || stack.height(head) != 0 || ir.op(head + 1) != ir.LOCAL ||
-       !binary(head + 2, 1, "<") || ir.op(head + 3) != ir.FALSE:
+       !binary(head + 2, 1, ir.BELOW) || ir.op(head + 3) != ir.FALSE:
         return head
     let exit = ir.arg(head + 3)
     let latch = exit - 5
@@ -334,7 +333,7 @@ uses io:
     if reg < 0 || linear.register(limit) < 0 || limit == i ||
        exit >= ir.pc() || exit > head + 80 || latch < head + 8 ||
        !local(latch, i) || ir.op(latch + 1) != ir.IMM || ir.arg(latch + 1) != 1 ||
-       !binary(latch + 2, 1, "+") || ir.op(latch + 3) != ir.SAVE ||
+       !binary(latch + 2, 1, ir.ADD) || ir.op(latch + 3) != ir.SAVE ||
        ir.arg(latch + 3) != i || ir.op(latch + 4) != ir.JUMP || ir.arg(latch + 4) != head:
         return head
     var pc = head + 1

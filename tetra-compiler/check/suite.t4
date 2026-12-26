@@ -9,6 +9,9 @@ import base.output as bin
 import check.product as product
 import base.cases as cases
 import base.host as host
+import base.finder as finder
+import base.corpus as corpus
+import base.errors as errors
 import base.pattern as pattern
 import check.symbols as sym
 
@@ -136,27 +139,27 @@ uses io:
     let mark = bin.pos()
     bin.raw("\"expect failed: ")
     let start = lex.begin(first)
-    quoted(host.view(start, lex.end(stop - 1) - start))
+    quoted(corpus.view(start, lex.end(stop - 1) - start))
     bin.raw("\\nstacktrace:\\n  ")
     // The label is already an escaped literal.
     let label0 = sym.token(sym.current())
-    bin.append(host.view(lex.begin(label0) + 1, lex.end(label0) - lex.begin(label0) - 2))
+    bin.append(corpus.view(lex.begin(label0) + 1, lex.end(label0) - lex.begin(label0) - 2))
     bin.raw(" (")
-    quoted(host.source_input())
+    quoted(finder.source_input())
     bin.byte0(58)
     bin.number(lex.line(t))
     bin.byte0(58)
     bin.number(lex.col(t))
     bin.raw(")\\n\"")
     let back = lex.at()
-    let message = lex.scan(host.generated(bin.tail(mark)))
+    let message = lex.scan(corpus.generated(bin.tail(mark)))
     lex.seek(back)
     bin.rewind(mark)
     ir.emit(ir.TEXT, message, 0)
     ir.emit(ir.OUTPUT, 0, 0)
     return ir.emit(ir.POP, 0, 0)
 
-func invoke(id: Int, minus: Int) -> Int
+func invoke(id: Int) -> Int
 uses io:
     if !cases.benchmark():
         ir.emit(ir.CALL, id, 0)
@@ -168,7 +171,7 @@ uses io:
     let failed = ir.emit(ir.TRUE, 0, 0)
     ir.emit(ir.LOCAL, -16, 0)
     ir.emit(ir.IMM, 1, 1)
-    ir.emit(ir.BINARY, minus, 1)
+    ir.emit(ir.BINARY, ir.SUB, 1)
     ir.emit(ir.SAVE, -16, 0)
     ir.emit(ir.LOCAL, -16, 0)
     ir.emit(ir.TRUE, repeat, 0)
@@ -181,22 +184,20 @@ uses io:
 pub func runner() -> Int
 uses io:
     if count == 0:
-        return host.fail("no tests found in entry module")
+        return errors.fail("no tests found in entry module")
     let id = sym.fresh(1, label(0), 3, false)
     sym.signature(id, 1, 1, 0)
     sym.select_entry(id)
     sym.bind(id, ir.emit(ir.ENTER, 16, id))
-    let minus = lex.span(host.append("-"), 1, 0)
-    let equals = lex.span(host.append("=="), 2, 0)
     ir.emit(ir.RUN_TEST, 0, 0)
     ir.emit(ir.SAVE, -8, 0)
     var index: Int = 0
     while index < count:
         ir.emit(ir.LOCAL, -8, 0)
         ir.emit(ir.IMM, index, 1)
-        ir.emit(ir.BINARY, equals, 1)
+        ir.emit(ir.BINARY, ir.EQUAL, 1)
         let skip = ir.emit(ir.FALSE, 0, 0)
-        invoke(tests[index], minus)
+        invoke(tests[index])
         ir.patch(skip, ir.pc())
         index += 1
     ir.emit(ir.IMM, 2, 1)

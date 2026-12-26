@@ -17,7 +17,7 @@ var replacements: [4096]Int
 var levels: [4096]Int
 
 pub func supported() -> Bool:
-    return host.native_scalars() && !host.windows() && !host.macos() && !host.kernel()
+    return host.complete_runtime()
 
 pub func open(id: Int) -> Int
 uses io:
@@ -55,15 +55,16 @@ uses io:
     let api = sym.exported(sym.current()) ||
         (host.listing() || host.object()) && sym.accessible(sym.current())
     if api && rights == leases.PARAMETER && sym.slice(ty) &&
-       (!sym.borrowed_result(sym.current()) || lex.eq(t, "throw")):
+       (!sym.borrowed_result(sym.current()) || lex.is(t, lex.THROW)):
         return lex.lifetime(t, "borrowed slice return requires a borrow result or '.copy()'")
     if rights == 0 || rights == leases.PARAMETER:
         return ty
     if !owner && rights == (leases.PARAMETER | leases.READ_ONLY) &&
-       sym.borrowed_result(sym.current()) && !lex.eq(t, "throw"):
+       sym.borrowed_result(sym.current()) && !lex.is(t, lex.THROW):
         return ty
-    if !owner || rights != leases.OWNED || !sym.island_result(sym.current()) || lex.eq(t, "throw"):
-        if rights == leases.SCOPED && !owner && lex.eq(t, "throw"):
+    if !owner || rights != leases.OWNED || !sym.island_result(sym.current()) ||
+       lex.is(t, lex.THROW):
+        if rights == leases.SCOPED && !owner && lex.is(t, lex.THROW):
             return lex.lifetime(t, "slice from scoped island cannot escape via throw")
         return lex.lifetime(t, "arena value cannot escape")
     leases.finalize(t, places.TRANSFER)

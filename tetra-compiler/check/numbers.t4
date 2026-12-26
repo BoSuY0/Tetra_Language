@@ -4,6 +4,7 @@ module check.numbers
 import check.lexer as lex
 import check.code as ir
 import base.host as host
+import base.corpus as corpus
 import check.symbols as sym
 import check.widths as widths
 
@@ -26,12 +27,12 @@ pub func grouped(start: Int) -> Bool:
     var depth = 1
     var i = start + 1
     while depth > 0 && lex.kind(i) != 0:
-        if lex.eq(i, "("):
+        if lex.is(i, lex.OPEN):
             depth += 1
-        if lex.eq(i, ")"):
+        if lex.is(i, lex.CLOSE):
             depth -= 1
         i += 1
-    return !lex.eq(i, "as")
+    return !lex.is(i, lex.AS)
 
 func overflow(t: Int, vector: Bool, msg: borrow String) -> Int
 uses io:
@@ -45,7 +46,7 @@ uses io:
     var kind = suffix
     if kind == 0:
         kind = 1
-        if !lex.eq(t + 1, "as") && sym.integer(expected):
+        if !lex.is(t + 1, lex.AS) && sym.integer(expected):
             if contextual(expected) || narrow && (expected == 4 || expected == 7):
                 kind = expected
     if kind == sym.I8 && !host.numeric():
@@ -84,11 +85,12 @@ uses io:
                 return false
         else if lex.kind(i) == 4:
             let suffix = lex.end(i) - 3
-            if lex.exact(i) == 0 && suffix >= lex.begin(i) && host.byte_at(suffix) == 102:
+            if lex.exact(i) == 0 && suffix >= lex.begin(i) && corpus.byte_at(suffix) == 102:
                 return false
             if lex.exact(i) > 1:
                 return false
-        else if !lex.eq(i, "(") && !lex.eq(i, ")") && !lex.eq(i, "~") && lex.precedence(i) < 5:
+        else if !lex.is(i, lex.OPEN) && !lex.is(i, lex.CLOSE) && !lex.is(i, lex.TILDE) &&
+           lex.precedence(i) < 5:
             return false
         i += 1
     return start != stop

@@ -14,7 +14,8 @@ import base.json_writer as json
 import base.digest as digest
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as compiler_errors
 import base.inflate as inflate
 import base.stream as stream
 import base.supervised_capture as supervised
@@ -37,7 +38,7 @@ var total: Int
 func require(ok: Bool, reason: borrow String) -> Int
 uses io:
     if !ok:
-        return host.fail(reason)
+        return compiler_errors.fail(reason)
     return 0
 
 func piece(name: borrow String) -> Int
@@ -121,26 +122,26 @@ func valid_attempt(s: wire.View) -> Bool:
 func main() -> Int
 uses io, link:
     str.start()
-    let end = host.read_args()
-    let mode = host.next_arg(0)
-    let dest = host.next_arg(mode)
-    if host.argument(mode, "--feed") && dest == end:
+    let end = argv.read()
+    let mode = argv.next_arg(0)
+    let dest = argv.next_arg(mode)
+    if argv.argument(mode, "--feed") && dest == end:
         return feed()
-    reference = host.argument(mode, "reference")
-    verify = host.argument(mode, "verify") || reference
-    let label = host.next_arg(dest)
-    let exe = host.next_arg(label)
-    let sha = host.next_arg(exe)
-    let seal_arg = host.next_arg(sha)
+    reference = argv.argument(mode, "reference")
+    verify = argv.argument(mode, "verify") || reference
+    let label = argv.next_arg(dest)
+    let exe = argv.next_arg(label)
+    let sha = argv.next_arg(exe)
+    let seal_arg = argv.next_arg(sha)
     if reference:
         require(label < end && exe == end, USAGE)
     else:
-        require(sha < end && (verify && seal_arg < end && host.next_arg(seal_arg) == end ||
-            host.argument(mode, "run") && seal_arg == end), USAGE)
-    require(valid_attempt(host.argument_view(label)), "invalid attempt ID")
-    attempt = str.intern(host.argument_view(label))
+        require(sha < end && (verify && seal_arg < end && argv.next_arg(seal_arg) == end ||
+            argv.argument(mode, "run") && seal_arg == end), USAGE)
+    require(valid_attempt(argv.view(label)), "invalid attempt ID")
+    attempt = str.intern(argv.view(label))
     var expected = 0
-    let target = str.intern(host.argument_view(dest))
+    let target = str.intern(argv.view(dest))
     require(target != 0 && paths.clean(str.text(target)) == target &&
         !lines.prefix(str.text(target), "../") && !str.is(target, ".."), "invalid evidence path")
     root = paths.absolute(target)
@@ -165,10 +166,10 @@ uses io, link:
         linux.close(dir as i64)
         return stream.write(1, wire.text_view("Reference only: 27 bidi and 13 line-break calls.\n"))
     if verify:
-        expected = str.intern(host.argument_view(seal_arg))
+        expected = str.intern(argv.view(seal_arg))
         require(str.text(expected).len == 64, USAGE)
-    let approved = str.intern(host.argument_view(sha))
-    let compiler = read(-100, str.intern(host.argument_view(exe)))
+    let approved = str.intern(argv.view(sha))
+    let compiler = read(-100, str.intern(argv.view(exe)))
     require(compiler.len > 0 && str.intern(digest.hex(compiler)) == approved,
         "unapproved compiler")
     let name = str.literal("tetra")

@@ -7,7 +7,7 @@ import codegen.x86_test as compare
 import check.code as ir
 import base.output as bin
 import check.layout as layout
-import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 // EDI addresses either the physical value (pointers) or a full logical slot.
@@ -151,10 +151,9 @@ uses io:
         return arena.buffer(a, b / 16, ir.frame_bytes(b))
     if tag == ir.STRING_COPY && a == ir.CONCAT:
         return arena.append_text(b, trap)
-    if tag == ir.NEW || tag == ir.SLICE_COPY || tag == ir.STRING_COPY ||
-       tag == ir.WINDOW || tag == ir.TEXT_WINDOW:
+    if ir.slices(tag):
         return arena.slice(tag, a, b, trap)
-    if tag >= ir.BOUND && tag <= ir.RELEASE:
+    if ir.spans(tag):
         return arena.span(tag, a, trap)
     if tag == ir.INDEX || tag == ir.PUT:
         return indexed(tag == ir.PUT, a, trap, b >= 0)
@@ -229,4 +228,4 @@ uses io:
         ops.pop()
         field(a)
         return write(8)
-    return host.fail("unsupported i386 memory operation")
+    return errors.fail("unsupported i386 memory operation")

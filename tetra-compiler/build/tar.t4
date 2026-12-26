@@ -7,7 +7,7 @@ import base.spelling as str
 import lib.core.wire as wire
 import base.output as bin
 import base.files as files
-import base.host as host
+import base.errors as errors
 
 pub struct Entry:
     pub name: Int
@@ -42,7 +42,7 @@ func header(dst: inout wire.Buffer, at: Int, path: Int, pax: Bool, body: wire.Vi
 uses io:
     let next = at + 512 + padded(body.len)
     if !wire.fits(dst, at, next - at):
-        return host.fail("package tar size limit exceeded")
+        return errors.fail("package tar size limit exceeded")
     let name = str.text(path)
     if name.len > 100:
         wire.put_view(dst, at, paths.slice(name, 0, 100))
@@ -106,7 +106,7 @@ uses io:
 pub func finish(dst: borrow wire.Buffer, at: Int) -> wire.View
 uses io:
     if !wire.fits(dst, at, 1024):
-        host.fail("package footer limit exceeded")
+        errors.fail("package footer limit exceeded")
     // The destination is a fresh zero-filled mapping.
     return wire.view(dst, 0, at + 1024)
 
@@ -122,7 +122,7 @@ uses io:
         if c == 0 || c == 32:
             break
         if c < 48 || c > 55 || n >= 134217728:
-            return host.fail("invalid tar number")
+            return errors.fail("invalid tar number")
         n = n * 8 + c - 48
         i += 1
     return n
@@ -144,26 +144,26 @@ uses io:
         while i < src.len && wire.view_byte(src, i) != 32:
             let digit = wire.view_byte(src, i) - 48
             if digit < 0 || digit > 9 || n >= 65536:
-                return host.fail("invalid PAX length")
+                return errors.fail("invalid PAX length")
             n = n * 10 + digit
             i += 1
         let end = start + n
         if end > src.len || end <= i + 2 || wire.view_byte(src, end - 1) != 10:
-            return host.fail("truncated PAX record")
+            return errors.fail("truncated PAX record")
         i += 1
         let first = i
         while i < end && wire.view_byte(src, i) != 61:
             i += 1
         if i >= end - 1:
-            return host.fail("invalid PAX field")
+            return errors.fail("invalid PAX field")
         let key = paths.slice(src, first, i)
         if files.equal(key, "path"):
             if result != 0 || i + 2 >= end:
-                return host.fail("duplicate or empty PAX path")
+                return errors.fail("duplicate or empty PAX path")
             result = str.intern(paths.slice(src, i + 1, end - 1))
         else if !files.equal(key, "atime") && !files.equal(key, "ctime") &&
            !files.equal(key, "mtime"):
-            return host.fail("unsupported PAX attribute")
+            return errors.fail("unsupported PAX attribute")
         i = end
     return result
 
@@ -175,26 +175,26 @@ uses io:
         let block = paths.slice(src, at, at + 512)
         if wire.view_byte(block, 0) == 0:
             if at != first || src.len - at < 1024:
-                host.fail("incomplete tar footer")
+                errors.fail("incomplete tar footer")
             while at < src.len:
                 if wire.view_byte(src, at) != 0:
-                    host.fail("nonzero bytes after final tar record")
+                    errors.fail("nonzero bytes after final tar record")
                 at += 1
             return Entry(name: 0, start: 0, length: 0, next: at)
         if integer(block, 148, 8) != sum(block):
-            host.fail("invalid tar header checksum")
+            errors.fail("invalid tar header checksum")
         let length = integer(block, 124, 12)
         let kind = wire.view_byte(block, 156)
         let start = at + 512
         if length > 67108864 || padded(length) > src.len - start:
-            host.fail("invalid tar payload length")
+            errors.fail("invalid tar payload length")
         let next = start + padded(length)
         if kind == 120 && at == first && length <= 65536:
             override = extension(paths.slice(src, start, start + length))
             at = next
             continue
         if kind != 0 && kind != 48:
-            host.fail("expected a regular tar file")
+            errors.fail("expected a regular tar file")
         var path = override
         if path == 0:
             path = field(block, 0, 100)
@@ -202,5 +202,5 @@ uses io:
             if prefix != 0:
                 path = str.join(prefix, "/", path)
         return Entry(name: path, start: start, length: length, next: next)
-    host.fail("truncated tar archive")
+    errors.fail("truncated tar archive")
     return Entry(name: 0, start: 0, length: 0, next: 0)

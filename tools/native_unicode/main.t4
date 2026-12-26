@@ -10,7 +10,8 @@ import lib.sys.linux as linux
 import base.output as bin
 import base.digest as digest
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 import base.inflate as inflate
 import base.stream as stream
 
@@ -26,20 +27,20 @@ var array: Int
 func require(ok: Bool, reason: borrow String) -> Int
 uses io:
     if !ok:
-        return host.fail(reason)
+        return errors.fail(reason)
     return 0
 
 func read(base: Int, name: Int) -> wire.View
 uses io:
     let n = files.read(base, str.text(name), buffer)
     if n <= 0:
-        host.failure("cannot read Unicode file: ", str.text(name))
+        errors.failure("cannot read Unicode file: ", str.text(name))
     return wire.view(buffer, 0, n)
 
 func check(base: Int, name: Int, id: Int) -> Int
 uses io:
     if bin.compare(read(base, name), str.text(id)) != 0:
-        return host.failure("stale Unicode file: ", str.text(name))
+        return errors.failure("stale Unicode file: ", str.text(name))
     return 0
 
 func receipt(name: Int, hash: wire.View) -> Int
@@ -53,7 +54,7 @@ func result(name: borrow String, pin: borrow String) -> Int
 uses io:
     let id = str.capture(0)
     if !files.equal(digest.hex(str.text(id)), pin):
-        return host.failure("unexpected generated Unicode bytes: ", wire.text_view(name))
+        return errors.failure("unexpected generated Unicode bytes: ", wire.text_view(name))
     return id
 
 func product(fd: Int, name: borrow String, id: Int, verify: Bool) -> Int
@@ -66,21 +67,21 @@ uses io:
 func main() -> Int
 uses io:
     str.start()
-    let end = host.read_args()
-    var mode = host.next_arg(0)
+    let end = argv.read()
+    var mode = argv.next_arg(0)
     var source = str.literal("tools/native_unicode/data/17.0.0")
-    if host.argument(mode, "--data"):
-        let arg = host.next_arg(mode)
+    if argv.argument(mode, "--data"):
+        let arg = argv.next_arg(mode)
         require(arg < end, USAGE)
-        source = str.intern(host.argument_view(arg))
-        mode = host.next_arg(arg)
-    let operand = host.next_arg(mode)
-    let emit = host.argument(mode, "--emit")
-    let generate = host.argument(mode, "generate")
-    let verify = host.argument(mode, "verify")
+        source = str.intern(argv.view(arg))
+        mode = argv.next_arg(arg)
+    let operand = argv.next_arg(mode)
+    let emit = argv.argument(mode, "--emit")
+    let generate = argv.argument(mode, "generate")
+    let verify = argv.argument(mode, "verify")
     if mode < end:
         require((emit || generate || verify) && operand < end &&
-            host.next_arg(operand) == end, USAGE)
+            argv.next_arg(operand) == end, USAGE)
     buffer = wire.allocate(2097152)
     require(buffer.status == 0, "cannot allocate Unicode input buffer")
     defer:
@@ -96,15 +97,15 @@ uses io:
     corpus = result("corpus",
         "4c425b42fc3f12215db1c4cee01a20cee3ac72b9144908de70d8b47476883d71")
     if emit:
-        if host.argument(operand, "surface"):
+        if argv.argument(operand, "surface"):
             return stream.write(1, str.text(surface))
-        if host.argument(operand, "engine"):
+        if argv.argument(operand, "engine"):
             return stream.write(1, str.text(engine))
-        if host.argument(operand, "rows"):
+        if argv.argument(operand, "rows"):
             bin.raw("module main\n\n")
             str.emit(array)
             return stream.write(1, bin.view())
-        require(host.argument(operand, "corpus"), USAGE)
+        require(argv.argument(operand, "corpus"), USAGE)
         return stream.write(1, str.text(corpus))
     str.emit(inputs)
     receipt(str.literal("grapheme_data.tetra"), digest.hex(str.text(surface)))
@@ -112,7 +113,7 @@ uses io:
     receipt(str.literal("engine_grapheme_corpus.t4"), digest.hex(str.text(corpus)))
     let manifest = str.capture(0)
     if generate || verify:
-        let dest = str.intern(host.argument_view(operand))
+        let dest = str.intern(argv.view(operand))
         require(dest != 0 && paths.clean(str.text(dest)) == dest && !str.is(dest, "..") &&
             !lines.prefix(str.text(dest), "../"), "invalid output directory")
         var fd = -1

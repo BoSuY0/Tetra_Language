@@ -6,7 +6,8 @@ import check.lexer as lex
 import check.quoted as quoted
 import base.output as bin
 import base.analysis as analysis
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import base.diagnostic as diagnostic
 
 var columns: [256]Int
@@ -25,7 +26,7 @@ var separated: Bool
 func copy(first: Int, end: Int) -> Int:
     var i = first
     while i < end:
-        bin.byte0(host.byte_at(i))
+        bin.byte0(corpus.byte_at(i))
         i += 1
     return end
 
@@ -67,7 +68,7 @@ uses io:
             floor = columns[scope] + 1
         if column >= floor:
             if scope == 255:
-                return host.fail("indentation limit")
+                return errors.fail("indentation limit")
             scope += 1
             if code:
                 columns[scope] = column
@@ -122,14 +123,14 @@ func hex_start(t: Int) -> Int:
     if lex.kind(t) != 2 || !lex.prefix(t, "0x0"):
         return start
     var i = start + 2
-    while i + 1 < lex.end(t) && host.byte_at(i) == 48 && quoted.hex(host.byte_at(i + 1)) >= 0:
+    while i + 1 < lex.end(t) && corpus.byte_at(i) == 48 && quoted.hex(corpus.byte_at(i + 1)) >= 0:
         i += 1
     return i
 
 // Keep line breaks and tabs in their original layout. Hex escapes have
 // no meaning in raw literals, and interpolations contain nested code.
 func ordinary(t: Int) -> Bool:
-    return lex.kind(t) == 3 && host.byte_at(lex.begin(t)) == 34 &&
+    return lex.kind(t) == 3 && corpus.byte_at(lex.begin(t)) == 34 &&
         quoted.width(lex.begin(t), lex.end(t)) == 1
 
 func control(c: Int) -> Bool:
@@ -139,7 +140,7 @@ func string_token(t: Int) -> Int:
     let digits = "0123456789abcdef"
     var i = lex.begin(t)
     while i < lex.end(t):
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if control(c):
             bin.raw("\\x")
             bin.byte0(digits[c >> 4] as Int)
@@ -154,15 +155,16 @@ func same_string(t: Int, formatted: Int) -> Bool:
     var i = lex.begin(t)
     var j = lex.begin(formatted)
     while i < lex.end(t):
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if control(c):
-            if j + 4 > lex.end(formatted) || host.byte_at(j) != 92 || host.byte_at(j + 1) != 120 ||
-               quoted.hex(host.byte_at(j + 2)) != c >> 4 ||
-               quoted.hex(host.byte_at(j + 3)) != (c & 15):
+            if j + 4 > lex.end(formatted) || corpus.byte_at(j) != 92 ||
+               corpus.byte_at(j + 1) != 120 ||
+               quoted.hex(corpus.byte_at(j + 2)) != c >> 4 ||
+               quoted.hex(corpus.byte_at(j + 3)) != (c & 15):
                 return false
             j += 4
         else:
-            if j >= lex.end(formatted) || host.byte_at(j) != c:
+            if j >= lex.end(formatted) || corpus.byte_at(j) != c:
                 return false
             j += 1
         i += 1
@@ -182,7 +184,7 @@ func same_token(t: Int, formatted: Int) -> Bool:
     if lex.end(t) - i != lex.end(formatted) - j:
         return false
     while i < lex.end(t):
-        if host.byte_at(i) != host.byte_at(j):
+        if corpus.byte_at(i) != corpus.byte_at(j):
             return false
         i += 1
         j += 1
@@ -241,7 +243,7 @@ func token(t: Int) -> Int:
 func literal(first: Int, end: Int) -> Int:
     let digits = "0123456789abcdef"
     for i in first..<end:
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if c < 32 && c != 9 && c != 10 && c != 13 || c == 127:
             bin.raw("\\x")
             bin.pair(digits[c >> 4] as Int, digits[c & 15] as Int)
@@ -250,7 +252,7 @@ func literal(first: Int, end: Int) -> Int:
     return end
 
 func horizontal(i: Int) -> Bool:
-    return host.byte_at(i) == 32 || host.byte_at(i) == 9 || host.byte_at(i) == 13
+    return corpus.byte_at(i) == 32 || corpus.byte_at(i) == 9 || corpus.byte_at(i) == 13
 
 // The lexer deliberately omits comments. Preserve the entire gap between
 // two tokens when it contains a comment, including nested-looking markers.
@@ -346,7 +348,7 @@ uses io:
         else:
             token(t)
         if brackets < 0:
-            return host.fail("unexpected closing delimiter")
+            return errors.fail("unexpected closing delimiter")
     while i < end && horizontal(i):
         i += 1
     if i != end && previous == 0:
@@ -363,20 +365,20 @@ uses io:
     lex.seek(scopes.prepare(lex.scan(0)))
     var first: Int = 0
     var blank: Int = 0
-    while first < host.length() - 1:
+    while first < corpus.length() - 1:
         var i = first
         var next = lex.at()
-        while i < host.length() && host.byte_at(i) != 10:
+        while i < corpus.length() && corpus.byte_at(i) != 10:
             // A quoted token may span several physical lines. Preserve
             // its interior byte for byte, including leading whitespace.
             if lex.kind(next) != 0 && lex.begin(next) == i:
                 i = lex.end(next)
                 next += 1
-            else if host.byte_at(i) == 47:
+            else if corpus.byte_at(i) == 47:
                 // Keep a block comment in one gap even if it spans lines.
-                let stop = quoted.comment_end(i, host.length())
+                let stop = quoted.comment_end(i, corpus.length())
                 if stop < 0:
-                    return host.fail("unterminated block comment")
+                    return errors.fail("unterminated block comment")
                 if stop == i:
                     i += 1
                 else:
@@ -384,7 +386,7 @@ uses io:
             else:
                 i += 1
         var end = i
-        while end > first && (host.byte_at(end - 1) == 32 || host.byte_at(end - 1) == 13):
+        while end > first && (corpus.byte_at(end - 1) == 32 || corpus.byte_at(end - 1) == 13):
             end -= 1
         if end > first:
             let before = bin.pos()
@@ -403,7 +405,7 @@ uses io:
             blank = 1
         first = i + 1
     if brackets != 0:
-        return host.fail("unclosed delimiter")
+        return errors.fail("unclosed delimiter")
     if analysis.active():
         return analysis.formatted(bin.view())
     return 0
@@ -413,10 +415,10 @@ uses io:
 pub func verify() -> Int
 uses io:
     var token0: Int = 1
-    let start = host.length()
+    let start = corpus.length()
     if bin.pos() > 0:
-        host.generated(bin.view())
-    host.append("\n")
+        corpus.generated(bin.view())
+    corpus.append("\n")
     var next = lex.scan(start)
     while lex.kind(token0) != 0 || lex.kind(next) != 0:
         let action = scopes.edit(token0)
@@ -425,15 +427,15 @@ uses io:
             continue
         if action == scopes.OPEN || action == scopes.MATCH:
             if !lex.eq(next, ":"):
-                return host.fail("missing formatted block delimiter")
+                return errors.fail("missing formatted block delimiter")
         else if action == scopes.DECLARATION:
             if !lex.eq(next, "func"):
-                return host.fail("missing formatted function declaration")
+                return errors.fail("missing formatted function declaration")
         else if action < 0:
             if lex.kind(-action) != lex.kind(next) || !lex.same(-action, next):
-                return host.fail("formatting would change the effect list")
+                return errors.fail("formatting would change the effect list")
         else if !same_token(token0, next):
-            return host.fail("formatting would change the token sequence")
+            return errors.fail("formatting would change the token sequence")
         next += 1
         token0 += 1
     return 0

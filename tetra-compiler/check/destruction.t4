@@ -243,7 +243,7 @@ pub func move_text(t: Int) -> Bool
 uses io:
     var root = t
     var stop = lex.at()
-    while lex.eq(root, "(") && lex.eq(stop - 1, ")"):
+    while lex.is(root, lex.OPEN) && lex.is(stop - 1, lex.CLOSE):
         root += 1
         stop -= 1
     if !sym.local_name(root) || !loans.path_to(root, stop):
@@ -286,7 +286,7 @@ pub func move_slice(t: Int, ty: Int) -> Bool
 uses io:
     var root = t
     var stop = lex.at()
-    while lex.eq(root, "(") && lex.eq(stop - 1, ")"):
+    while lex.is(root, lex.OPEN) && lex.is(stop - 1, lex.CLOSE):
         root += 1
         stop -= 1
     if !sym.slice(ty) || slots.managed(ty) || !sym.local_name(root) ||
@@ -345,7 +345,7 @@ uses io:
 func take_text(name: Int) -> Bool
 uses io:
     let id = sym.local_id(name)
-    if id != 65537 || !sym.inout_binding(id) || !lex.eq(name + 1, ".") ||
+    if id != 65537 || !sym.inout_binding(id) || !lex.is(name + 1, lex.DOT) ||
        gen.destructor(sym.typ(id)) != sym.current() || !members.keeps_text(sym.typ(id)):
         return false
     let field = sym.field_index(sym.typ(id) - 32, name + 2)
@@ -368,7 +368,7 @@ uses io:
         return 0
     var name = t
     var end = lex.at()
-    while lex.eq(name, "(") && lex.eq(end - 1, ")"):
+    while lex.is(name, lex.OPEN) && lex.is(end - 1, lex.CLOSE):
         name += 1
         end -= 1
     if ty == 3 && name + 3 == end && take_text(name):
@@ -489,7 +489,7 @@ uses io:
     let late = !gen.destroys(ty) && members.counts(ty) && members.lends_parts(id)
     views.ending(id, t, t, method != 0 || places.guard_slot(id) != 0 && !late || !sym.record(ty))
     places.expire(id, t, sym.depth(), t)
-    if lex.eq(t + 1, ")") && !members.shares_parts(ty):
+    if lex.is(t + 1, lex.CLOSE) && !members.shares_parts(ty):
         places.end_names(id, sym.depth(), t)
     if method == 0:
         if gen.destroys(ty):
@@ -509,7 +509,7 @@ uses io:
     var ty = sym.typ(id)
     var offset = 0
     var stop = t + 1
-    while lex.eq(stop, ".") && sym.record(ty):
+    while lex.is(stop, lex.DOT) && sym.record(ty):
         let field = sym.field(ty - 32, stop + 1)
         offset += sym.offset(ty - 32, field)
         ty = sym.argtype(ty - 32, field)

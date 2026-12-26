@@ -13,6 +13,7 @@ import link.fixups as links
 import base.output as bin
 import check.layout as layout
 import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 const RESULT: Int = 32
@@ -55,7 +56,7 @@ uses io:
         return result
     if sym.floating(ty):
         if host.no_sse():
-            return host.fail("floating-point ABI conflicts with --no-sse")
+            return errors.fail("floating-point ABI conflicts with --no-sse")
         return 2 << (base / 8 * 2)
     return 1 << (base / 8 * 2)
 

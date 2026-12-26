@@ -7,6 +7,7 @@ import check.catalog as catalog
 import check.lexer as lex
 import check.code as ir
 import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 pub func validate() -> Int
@@ -48,19 +49,19 @@ uses io:
         i += 1
     if restricted:
         if system_messages:
-            return host.fail("self-host runtime does not support actor system-message receive")
+            return errors.fail("self-host runtime does not support actor system-message receive")
         if catalog.headless() != 0:
-            return host.fail("self-host runtime does not support Tetra Surface")
+            return errors.fail("self-host runtime does not support Tetra Surface")
         if distributed:
-            return host.fail("self-host runtime does not support distributed actors")
+            return errors.fail("self-host runtime does not support distributed actors")
         if catalog.execution() != 0:
-            return host.fail("self-host runtime cannot replace execution kernel v1")
+            return errors.fail("self-host runtime cannot replace execution kernel v1")
         if groups && !host.ilp32():
-            return host.fail("self-host runtime does not support task groups")
+            return errors.fail("self-host runtime does not support task groups")
         if spawns > 1 && !host.ilp32():
-            return host.fail("self-host runtime supports at most one spawned actor")
+            return errors.fail("self-host runtime supports at most one spawned actor")
         if spawns > 2:
-            return host.fail("self-host runtime supports at most two spawned actors")
+            return errors.fail("self-host runtime supports at most two spawned actors")
     if async_calls:
-        return host.fail("async actors require the standalone Linux or macOS x64 builtin runtime")
+        return errors.fail("async actors require the standalone Linux or macOS x64 builtin runtime")
     return spawns

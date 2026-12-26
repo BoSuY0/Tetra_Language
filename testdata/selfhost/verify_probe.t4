@@ -8,7 +8,8 @@ import base.spelling as s
 import lib.core.wire as w
 import lib.sys.linux as linux
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 import base.stream as stream
 
 func pause(ms: Int) -> Int
@@ -57,7 +58,7 @@ func save(path: Int, text: Int) -> Int
 uses io:
     let fd = files.open_mode(-100, s.text(path), 1089, 384)
     if fd < 0:
-        return host.fail("cannot write")
+        return errors.fail("cannot write")
     stream.send(fd, s.text(text))
     return files.close(fd)
 
@@ -77,17 +78,17 @@ uses io:
 func main() -> Int
 uses io:
     s.start()
-    let end = host.read_args()
-    let at = host.next_arg(0)
-    let mode = host.argument_view(at)
-    var next = host.next_arg(at)
+    let end = argv.read()
+    let at = argv.next_arg(0)
+    let mode = argv.view(at)
+    var next = argv.next_arg(at)
     var name = 0
     if next < end:
-        name = s.intern(host.argument_view(next))
-        next = host.next_arg(next)
+        name = s.intern(argv.view(next))
+        next = argv.next_arg(next)
     var extra = 0
     if next < end:
-        extra = s.intern(host.argument_view(next))
+        extra = s.intern(argv.view(next))
     if files.equal(mode, "read"):
         // Passes while the first word of the file is good.
         let text = s.text(paths.read(name))

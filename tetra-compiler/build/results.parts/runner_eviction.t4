@@ -39,7 +39,7 @@ uses io:
         // Closing drops both locks before restoring the worker's SIGIO action.
         linux.close(fd as i64)
         if guarded && !lease_action(false):
-            host.fail("cannot restore runner worker signal action")
+            errors.fail("cannot restore runner worker signal action")
     if linux.syscall2(73u64, fd as u64, 6u64) != 0i64:
         return false
     let entry = files.cache_entry(fd)

@@ -23,7 +23,7 @@ pub func array_bytes(id: Int, stride: Int, count: Int) -> i64:
     if count < 0 || stride < 0:
         return -1i64
     let n = (count as i64) * (stride as i64)
-    if targets.word32(id) && n > 4294967295i64:
+    if targets.is(id, targets.WORD32) && n > 4294967295i64:
         return -1i64
     return n
 
@@ -101,7 +101,7 @@ func field_alignment(ty: Int, parent: Bool) -> Int:
     if ty == 3 || sym.slice(ty):
         return word()
     let width = bytes(ty)
-    if host.i386() && width == 8:
+    if targets.machine() == targets.X86 && width == 8:
         return 4
     return width
 

@@ -30,13 +30,13 @@ func source(id: Int, start: Int, destination: Int) -> Int:
     let ty = sym.argtype(id, index)
     var cursor = start + 1
     var field = -1
-    if lex.eq(cursor, ".") && sym.record(ty) && !variants.tagged(ty):
+    if lex.is(cursor, lex.DOT) && sym.record(ty) && !variants.tagged(ty):
         field = sym.field_index(ty - 32, cursor + 1)
         if field < 0:
             return 0
         cursor += 2
-    if lex.eq(cursor, ".") && lex.eq(cursor + 1, "borrow") &&
-       lex.eq(cursor + 2, "(") && lex.eq(cursor + 3, ")"):
+    if lex.is(cursor, lex.DOT) && lex.is(cursor + 1, lex.BORROW) &&
+       lex.is(cursor + 2, lex.OPEN) && lex.is(cursor + 3, lex.CLOSE):
         cursor += 4
     inputs[count] = index
     columns[count] = field
@@ -52,7 +52,7 @@ func constructor(id: Int, start: Int) -> Int:
     var tag = -1
     var size = sym.size(result)
     if sym.kind(result) == 14:
-        if !lex.eq(cursor, "."):
+        if !lex.is(cursor, lex.DOT):
             return 0
         tag = 0
         while tag < variants.count(result) &&
@@ -62,9 +62,9 @@ func constructor(id: Int, start: Int) -> Int:
             return 0
         size = variants.size(result, tag)
         cursor += 2
-        if size == 0 && !lex.eq(cursor, "("):
+        if size == 0 && !lex.is(cursor, lex.OPEN):
             return cursor
-    if !lex.eq(cursor, "("):
+    if !lex.is(cursor, lex.OPEN):
         return 0
     cursor += 1
     var i: Int = 0
@@ -72,7 +72,7 @@ func constructor(id: Int, start: Int) -> Int:
         var field = i
         if tag >= 0:
             field = key(tag, variants.column(result, tag, i + 1))
-        else if lex.eq(cursor + 1, ":"):
+        else if lex.is(cursor + 1, lex.COLON):
             field = sym.field_index(result, cursor)
             if field < 0:
                 return 0
@@ -81,11 +81,11 @@ func constructor(id: Int, start: Int) -> Int:
         if cursor == 0:
             return 0
         i += 1
-        if lex.eq(cursor, ","):
+        if lex.is(cursor, lex.COMMA):
             cursor += 1
         else if i < size:
             return 0
-    if !lex.eq(cursor, ")"):
+    if !lex.is(cursor, lex.CLOSE):
         return 0
     return cursor + 1
 
@@ -104,7 +104,7 @@ pub func destination(id: Int, input: Int) -> Int:
         return 0
     var ty = sym.argtype(id, target)
     var last = first
-    while lex.eq(last + 1, "."):
+    while lex.is(last + 1, lex.DOT):
         if !sym.record(ty) || sym.kind(ty - 32) != 6 || lex.kind(last + 2) != 1:
             return 0
         last += 2
@@ -112,12 +112,12 @@ pub func destination(id: Int, input: Int) -> Int:
         if field < 0:
             return 0
         ty = sym.argtype(ty - 32, field)
-    if ty != sym.argtype(id, input) || !lex.eq(last + 1, "=") ||
+    if ty != sym.argtype(id, input) || !lex.is(last + 1, lex.ASSIGN) ||
        !lex.same(last + 2, sym.argname(id, input)):
         return 0
     let end = last + 3
     if lex.kind(end) != 0 && lex.line(end) == lex.line(end - 1) &&
-       !lex.eq(end, ";") && !lex.eq(end, "}"):
+       !lex.is(end, lex.SEMICOLON) && !lex.is(end, lex.END):
         return 0
     return last
 
@@ -130,11 +130,11 @@ pub func describe(id: Int) -> Int:
     // Only permit tests of flags and returns. In particular, do not
     // confuse a shadowing binding or a later mutation with a parameter.
     while lex.kind(cursor) != 0 && lex.col(cursor) > sym.margin(id):
-        if lex.eq(cursor, "if") && lex.kind(cursor + 1) == 1 && lex.eq(cursor + 2, ":"):
+        if lex.is(cursor, lex.IF) && lex.kind(cursor + 1) == 1 && lex.is(cursor + 2, lex.COLON):
             cursor += 3
-        else if lex.eq(cursor, "else") && lex.eq(cursor + 1, ":"):
+        else if lex.is(cursor, lex.ELSE) && lex.is(cursor + 1, lex.COLON):
             cursor += 2
-        else if lex.eq(cursor, "return"):
+        else if lex.is(cursor, lex.RETURN):
             cursor = constructor(id, cursor + 1)
             if cursor == 0:
                 return 0
@@ -149,7 +149,7 @@ func path(id: Int, start: Int) -> Int:
         return 0
     var ty = sym.argtype(id, index)
     var cursor = start + 1
-    while lex.eq(cursor, "."):
+    while lex.is(cursor, lex.DOT):
         if !sym.record(ty) || variants.tagged(ty):
             return 0
         let field = sym.field_index(ty - 32, cursor + 1)
@@ -168,19 +168,20 @@ pub func region(id: Int) -> Int:
     var cursor = sym.body(id)
     if cursor == 0 || !sym.borrowed_result(id) || !sym.slice(sym.typ(id)):
         return 0
-    if lex.eq(cursor, "unsafe") && lex.eq(cursor + 1, ":"):
+    if lex.is(cursor, lex.UNSAFE) && lex.is(cursor + 1, lex.COLON):
         cursor += 2
     var name = 0
     var origin = 0
-    if lex.eq(cursor, "let") && lex.eq(cursor + 2, ":") && lex.eq(cursor + 3, "island") &&
-       lex.eq(cursor + 4, "="):
+    if lex.is(cursor, lex.LET) && lex.is(cursor + 2, lex.COLON) && lex.eq(cursor + 3, "island") &&
+       lex.is(cursor + 4, lex.ASSIGN):
         name = cursor + 1
         origin = cursor + 5
         cursor = path(id, origin)
         if cursor == 0:
             return 0
-    if !lex.eq(cursor, "return") || !lex.eq(cursor + 1, "core") || !lex.eq(cursor + 2, ".") ||
-       !lex.prefix(cursor + 3, "island_make_") || !lex.eq(cursor + 4, "("):
+    if !lex.is(cursor, lex.RETURN) || !lex.is(cursor + 1, lex.CORE) ||
+       !lex.is(cursor + 2, lex.DOT) ||
+       !lex.prefix(cursor + 3, "island_make_") || !lex.is(cursor + 4, lex.OPEN):
         return 0
     cursor += 5
     if name != 0:
@@ -190,7 +191,8 @@ pub func region(id: Int) -> Int:
     else:
         origin = cursor
         cursor = path(id, cursor)
-    if cursor == 0 || !lex.eq(cursor, ",") || lex.kind(cursor + 1) != 2 || !lex.eq(cursor + 2, ")"):
+    if cursor == 0 || !lex.is(cursor, lex.COMMA) || lex.kind(cursor + 1) != 2 ||
+       !lex.is(cursor + 2, lex.CLOSE):
         return 0
     if lex.kind(cursor + 3) != 0 && lex.col(cursor + 3) > sym.margin(id):
         return 0

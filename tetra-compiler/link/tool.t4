@@ -9,6 +9,7 @@ import base.output as bin
 import check.product as product
 import base.files as files
 import base.host as host
+import base.errors as errors
 import base.input_log as inputs
 import base.process as process
 import base.stream as stream
@@ -38,12 +39,12 @@ uses io:
 func append(value: wire.View) -> Int
 uses io:
     if value.len > 32767 - used:
-        return host.fail("system tool arguments exceed 32 KiB")
+        return errors.fail("system tool arguments exceed 32 KiB")
     var i: Int = 0
     while i < value.len:
         let c = wire.view_byte(value, i)
         if c == 0:
-            return host.fail("invalid system tool argument")
+            return errors.fail("invalid system tool argument")
         bytes[used] = c as u8
         used += 1
         i += 1
@@ -52,7 +53,7 @@ uses io:
 pub func option(prefix: borrow String, value: wire.View) -> Int
 uses io:
     if count >= 256:
-        return host.fail("too many system tool arguments")
+        return errors.fail("too many system tool arguments")
     let start = used
     append(wire.text_view(prefix))
     append(value)
@@ -109,7 +110,7 @@ uses io:
     if directory:
         kind = 4
     if !hand_over(path.data, kind):
-        return host.fail("invalid system linker input")
+        return errors.fail("invalid system linker input")
     if wire.view_byte(path, 0) == 47:
         return option("", path)
     // A name beginning with '-' or '@' must stay a filename.
@@ -122,13 +123,13 @@ uses io:
     unsafe:
         let address = limits.ptr as *mut u64
         if linux.syscall2(97u64, resource as u64, address as u64) != 0i64:
-            return host.fail("cannot read system tool limits")
+            return errors.fail("cannot read system tool limits")
         if address.read() > size:
             address.write(size)
         let hard = address.offset(1isize)
         hard.write(address.read())
         if linux.syscall2(160u64, resource as u64, address as u64) != 0i64:
-            return host.fail("cannot bound system tool")
+            return errors.fail("cannot bound system tool")
     return 0
 
 // Compile one C source into a sealed object. The linker opens it later
@@ -136,7 +137,7 @@ uses io:
 pub func add_source(path: wire.View) -> Int
 uses io:
     if member_count >= 32:
-        return host.fail("too many C sources")
+        return errors.fail("too many C sources")
     let object0 = process.memory()
     arg("-c")
     operand(path, false)
@@ -147,7 +148,7 @@ uses io:
         process.redirect(process.copy(object0), 4)
         return exec(true)
     if process.wait(pid, true) != 0:
-        return host.failure("cannot compile C source ", path)
+        return errors.failure("cannot compile C source ", path)
     process.seal(object0)
     members[member_count] = object0
     member_count += 1
@@ -195,7 +196,7 @@ uses io:
         argv.offset(count as isize).write(0u64)
         let vars = argv.offset((argc + 1) as isize)
         linux.syscall3(59u64, path as u64, argv as u64, vars as u64)
-    return host.fail("cannot start the browser")
+    return errors.fail("cannot start the browser")
 
 pub func exec(search: Bool) -> Int
 uses io:
@@ -225,12 +226,12 @@ uses io:
             let terminator = __method.offset(vars, 4isize)
             terminator.write(0u64)
         linux.syscall3(59u64, path as u64, argv as u64, vars as u64)
-    return host.fail("cannot start the requested system tool")
+    return errors.fail("cannot start the requested system tool")
 
 pub func rewind(fd: Int) -> Int
 uses io:
     if linux.lseek(fd as i64, 0i64, 0) != 0i64:
-        return host.fail("cannot seek system tool descriptor")
+        return errors.fail("cannot seek system tool descriptor")
     return fd
 
 pub func execute(src: Int, dst: Int, kind: Int) -> Int
@@ -273,18 +274,18 @@ uses io:
     if pid == 0:
         return child(input, output, src, dst, extra, bounded)
     if process.wait(pid, true) != 0:
-        return host.fail("system tool failed")
+        return errors.fail("system tool failed")
     process.seal(output)
     var result = wire.allocate(16777217)
     let n = files.contents(rewind(output), result)
     if n < 0 || result.status != 0 || n > 16777216 - start:
-        return host.fail("system tool result exceeds image capacity")
+        return errors.fail("system tool result exceeds image capacity")
     bin.rewind(start)
     bin.append(wire.view(result, 0, n))
     wire.close(result)
     if kind == 0:
         if n == 0:
-            return host.fail("empty freestanding image")
+            return errors.fail("empty freestanding image")
         return n
     var elf = "\x7fELF\x02\x01\x01"
     var machine = 62
@@ -293,10 +294,10 @@ uses io:
         elf = "\x7fELF\x01\x01\x01"
     let data = bin.tail(start)
     if n < 52 || wire.view_byte(data, 16) != kind || wire.view_byte(data, 18) != machine:
-        return host.fail("expected an x86 ELF image")
+        return errors.fail("expected an x86 ELF image")
     var j: Int = 0
     while j < elf.len:
         if wire.view_byte(data, j) != elf[j] as Int:
-            return host.fail("invalid system tool output header")
+            return errors.fail("invalid system tool output header")
         j += 1
     return n

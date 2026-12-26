@@ -1,57 +1,27 @@
-module base.host
+// How long the parts of a build take, for --incremental-profile.
+module base.timing
+
+import lib.core.wire as wire
+import base.digest as sha
+import base.errors as errors
+import base.resident as shared
+import base.settings.{ choose, has, PROFILE }
+import base.stream as stream
 
 var trace_start: i64
 
-func ordinary() -> Bool:
-    return target_id() == 1 && representation == 0 && !system_link() && !has_provider() &&
-        !sandboxed() && !bundling() && !multiple() && !project_paths && external_count == 0 &&
-        !mesh() && !kernel() && !debug() && !memory_holders() &&
-        !reports.requested()
-
-// Only these commands have a result that depends on nothing but the logged inputs.
-pub func result_cache() -> Bool:
-    return command == 1 && saving() && standalone_linux() && ordinary() && !cpu_receipt() &&
-        build_manifest() == 0 && !evidence()
-
-// Builds cache in the project by default. A bare check does not open a cache.
-func kept() -> Bool:
-    return incremental_at == 0 && !uncached && command == 1 && !checking &&
-        result_cache()
-
-// The log has to start before the first input is opened. Only the manifest shows whether the
-// result is really kept.
-pub func open_log() -> Int
+pub func profile() -> Int
 uses io:
-    if kept():
-        return log.for_cache()
-    return 0
+    sha.profile()
+    trace_start = sha.now()
+    return choose(PROFILE, 1)
 
-pub func select_cache() -> Int:
-    if kept():
-        incremental_at = -1
-    if incremental_at == 0 && command == 1 && !checking:
-        log.stop()
-    return incremental_at
-
-// Name the running compiler by its file: device, inode, size and both times. Every new or
-// changed compiler has another change time, which programs cannot set. A copy with the same
-// bytes only loses the old results.
-pub func image_identity() -> wire.View
-uses io:
-    return bundle.identity()
-
-pub func force_units() -> Bool:
-    return incremental_force
-
-pub func bypass() -> Int
-uses io:
-    if incremental_profile:
-        message("incremental bypass: unsupported target, mode or incomplete inputs\n")
-    return 0
+pub func profiling() -> Bool:
+    return has(PROFILE)
 
 pub func profile_counters(data: wire.View) -> Int
 uses io:
-    if incremental_profile:
+    if has(PROFILE):
         stream.write(2, data)
     return 0
 
@@ -65,14 +35,14 @@ uses io:
 
 func metric(label: borrow String, value: i64) -> Int
 uses io:
-    message(label)
-    number(value as Int)
+    errors.message(label)
+    errors.number(value as Int)
     return 0
 
 // Inclusive times: parsing includes source reads and input hashes.
 pub func timings() -> Int
 uses io:
-    if !incremental_profile:
+    if !has(PROFILE):
         return 0
     let interval = sha.now() - trace_start
     let cpu_time = sha.cpu()
@@ -107,4 +77,4 @@ uses io:
     metric(" bytes_read=", sha.total(11))
     metric(" hashed=", sha.total(12))
     metric(" written=", sha.total(13))
-    return message("\n")
+    return errors.message("\n")

@@ -1,7 +1,7 @@
 // Every Tetra value uses an i64 slot. Decode floating values only at an operation.
 module codegen.wasm_numbers
 
-import check.lexer as lex
+import base.errors as errors
 import check.code as ir
 import base.output as bin
 import link.wasm as out
@@ -101,17 +101,17 @@ pub func unary(operation: Int, ty: Int) -> Int:
 pub func binary(t: Int, ty: Int) -> Int
 uses io:
     var relation: Int = -1
-    if lex.eq(t, "=="):
+    if t == ir.EQUAL:
         relation = 0
-    if lex.eq(t, "!="):
+    if t == ir.UNEQUAL:
         relation = 1
-    if lex.eq(t, "<"):
+    if t == ir.BELOW:
         relation = 2
-    if lex.eq(t, ">"):
+    if t == ir.ABOVE:
         relation = 3
-    if lex.eq(t, "<="):
+    if t == ir.AT_MOST:
         relation = 4
-    if lex.eq(t, ">="):
+    if t == ir.AT_LEAST:
         relation = 5
     if relation >= 0:
         if ty == sym.F32:
@@ -120,14 +120,14 @@ uses io:
     var op: Int = 0x92
     if ty == sym.F64:
         op = 0xa0
-    if lex.eq(t, "-") || lex.eq(t, "-="):
+    if t == ir.SUB:
         op += 1
-    else if lex.eq(t, "*") || lex.eq(t, "*="):
+    else if t == ir.MUL:
         op += 2
-    else if lex.eq(t, "/"):
+    else if t == ir.DIV:
         op += 3
-    else if !lex.eq(t, "+") && !lex.eq(t, "+="):
-        return lex.error(t, "unknown floating point operator")
+    else if t != ir.ADD:
+        return errors.fail("unknown floating point operator")
     bin.byte0(op)
     return encode(ty)
 
@@ -207,9 +207,9 @@ pub func count(ty: Int, t: Int) -> Int:
         out.i64(-1)
         out.i64(64 - width)
         bin.pair(0x88, 0x83)
-    if lex.eq(t, "popcnt"):
+    if t == ir.COUNT_ONES:
         return bin.byte0(0x7b)
-    if lex.eq(t, "ctz"):
+    if t == ir.TRAILING_ZEROS:
         if width < 64:
             out.i64(1)
             out.i64(width)

@@ -10,7 +10,8 @@ import lib.core.wire as wire
 import lib.sys.linux as linux
 import link.tool as tool
 import base.control as control
-import base.host as host
+import base.launcher as launcher
+import base.errors as errors
 import base.input_log as log
 import base.process as process
 import base.termination as stop
@@ -44,16 +45,16 @@ func replace(image: Int, worker: Int, channel: Int) -> Int
 uses io:
     let file = content.consume(tool.rewind(process.seal(image)))
     if file.bytes == 0i64:
-        return host.fail("watch: empty program")
+        return errors.fail("watch: empty program")
     if last == file.hash:
         return 1
     terminate(running)
     running = 0
     if !control.send(channel, wire.text_view("\x01")):
-        return host.message("watch: worker exited before launch\n")
+        return errors.message("watch: worker exited before launch\n")
     running = worker
     last = file.hash
-    return host.message("watch: started new executable\n")
+    return errors.message("watch: started new executable\n")
 
 func observe(journal: Int) -> Bool
 uses io:
@@ -88,7 +89,7 @@ uses io:
             linux.close(channel as i64)
             stop.restore()
             log.journal(journal)
-            host.stage_watch(image, peer)
+            launcher.stage_watch(image, peer)
             return -1
         linux.close(peer as i64)
         let result = finished(worker, signals, channel)
@@ -97,7 +98,7 @@ uses io:
         let stale = observe(journal)
         var same = false
         if result != 0:
-            host.message("watch: build failed; waiting for changes\n")
+            errors.message("watch: build failed; waiting for changes\n")
         else if !stale && !control.poll(signals, 0):
             same = replace(image, worker, channel) == 1
         linux.close(channel as i64)
@@ -105,7 +106,7 @@ uses io:
             process.wait(worker, true)
         linux.close(image as i64)
         if same:
-            host.message("watch: unchanged executable\n")
+            errors.message("watch: unchanged executable\n")
         if !stale && !next(signals, result != 0, events):
             break
     wire.close(events)

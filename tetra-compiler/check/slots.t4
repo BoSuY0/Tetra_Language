@@ -55,9 +55,9 @@ uses io:
     var i = t + 1
     while lex.member(i):
         i += 2
-    if !lex.eq(i, "["):
+    if !lex.is(i, lex.LEFT):
         return 0
-    let direct = lex.eq(i + 2, "]")
+    let direct = lex.is(i + 2, lex.RIGHT)
     if direct && lex.kind(i + 1) == 2:
         let number = lex.number(i + 1)
         if number < 2147483647:
@@ -70,8 +70,8 @@ uses io:
     // An offset only separates slots when arithmetic stays in the
     // index width. Do not infer this for a narrowed type or conversion.
     if !direct:
-        if i != t + 1 || sym.typ(index) != 1 || !lex.eq(i + 4, "]") ||
-           !lex.eq(i + 2, "+") && !lex.eq(i + 2, "-") ||
+        if i != t + 1 || sym.typ(index) != 1 || !lex.is(i + 4, lex.RIGHT) ||
+           !lex.is(i + 2, lex.PLUS) && !lex.is(i + 2, lex.MINUS) ||
            lex.kind(i + 3) != 2 || lex.literal_suffix(i + 3) != 0:
             return 0
         let amount = lex.number(i + 3)
@@ -81,7 +81,7 @@ uses io:
         return -sym.token(index)
     if sym.kind(index) != 5 || sym.typ(index) != 1 || i != t + 1:
         return 0
-    if index <= 65536 + sym.size(sym.current()) || lex.eq(sym.token(index) - 1, "var"):
+    if index <= 65536 + sym.size(sym.current()) || lex.is(sym.token(index) - 1, lex.VAR):
         return -sym.token(index)
     return 0
 
@@ -111,9 +111,9 @@ uses io:
                 "' borrows a collection element")
         if moving:
             var at = t + 1
-            while lex.eq(at, "."):
+            while lex.is(at, lex.DOT):
                 at += 2
-            if lex.eq(at + 3, "[") || lex.eq(at + 4, "]") && lex.eq(at + 5, "["):
+            if lex.is(at + 3, lex.LEFT) || lex.is(at + 4, lex.RIGHT) && lex.is(at + 5, lex.LEFT):
                 return lex.ownership(t, "take the enclosing collection first")
         places.mutate(id)
     if !storing:
@@ -230,9 +230,9 @@ pub func bound_call(t: Int) -> Bool:
     if initializer == 0:
         return false
     var part = initializer
-    while part < t && lex.eq(part + 1, "."):
+    while part < t && lex.is(part + 1, lex.DOT):
         part += 2
-    return part == t && !lex.eq(lex.at(), ".") && !lex.eq(lex.at(), "[")
+    return part == t && !lex.is(lex.at(), lex.DOT) && !lex.is(lex.at(), lex.LEFT)
 
 pub func inherit() -> Int:
     inherited = true
@@ -278,7 +278,7 @@ uses io:
 
 pub func transfer(t: Int, source: Int, ty: Int) -> Int
 uses io:
-    if lex.at() != source + 1 || !sym.local_name(source) || !lex.eq(t + 1, "[") ||
+    if lex.at() != source + 1 || !sym.local_name(source) || !lex.is(t + 1, lex.LEFT) ||
        !managed(ty) && !sym.record(sym.item(ty)):
         return views.transfer(source, ty, 0)
     let target = sym.lookup(sym.owner(sym.current()), t)

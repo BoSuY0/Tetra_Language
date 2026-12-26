@@ -3,7 +3,7 @@
 module base.pattern
 
 import lib.core.wire as wire
-import base.host as host
+import base.errors as errors
 
 var chars: [1026]u8
 var length: Int
@@ -82,7 +82,7 @@ func accepts(i: Int, c: Int) -> Bool:
 
 func invalid() -> Int
 uses io:
-    return host.usage_error("invalid or unsupported --run regular expression")
+    return errors.usage_error("invalid or unsupported --run regular expression")
 
 func scan(start: Int) -> Int
 uses io:
@@ -124,7 +124,7 @@ uses io:
 func state(token: Int, next: Int, alt: Int) -> Int
 uses io:
     if states >= 4095:
-        return host.usage_error("--run pattern is too large")
+        return errors.usage_error("--run pattern is too large")
     states += 1
     at[states] = token
     out[states] = next
@@ -135,7 +135,7 @@ func atom(i: Int, tail: Int) -> Int
 uses io:
     expanded += 1
     if expanded > 16384:
-        return host.usage_error("test expression too complex")
+        return errors.usage_error("test expression too complex")
     if ch(i) == 40:
         var start = i + 1
         if ch(start) == 63 && ch(start + 1) == 58:

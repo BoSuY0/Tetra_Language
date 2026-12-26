@@ -12,7 +12,7 @@ import base.spelling as str
 import base.structured as doc
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.errors as errors
 
 var chain: Int
 
@@ -23,7 +23,7 @@ uses io:
        f.has(d, primitives, "button") || f.has(d, primitives, "card") ||
        f.has(d, primitives, "textfield") || f.has(d, primitives, "textbox") ||
        f.has(d, primitives, "sidebar") || f.has(d, primitives, "modal"):
-        return host.fail("invalid core Morph primitives")
+        return errors.fail("invalid core Morph primitives")
     let claims = f.list(d, 0, "nonclaims")
     f.require(d, claims, "no electron runtime claim")
     f.require(d, claims, "no react runtime claim")
@@ -47,7 +47,7 @@ uses io:
        !f.flag(d, g, "dirty_checkout_production_rejected") ||
        !f.flag(d, g, "unsupported_target_rejected") ||
        !f.flag(d, g, "renderer_owned_stable_proof_required"):
-        return host.fail("incomplete negative guards for Morph")
+        return errors.fail("incomplete negative guards for Morph")
     return primitives
 
 func header(d: borrow data.Document) -> Int
@@ -58,14 +58,14 @@ uses io:
     let target = f.lower(f.field(d, 0, "target"))
     if !str.is(target, "headless") && !str.is(target, "linux-x64-real-window") &&
        !str.is(target, "wasm32-web-browser-canvas"):
-        return host.fail("unsupported Morph target")
+        return errors.fail("unsupported Morph target")
     f.field(d, 0, "scenario_name")
     let commit = f.field(d, 0, "git_head")
     f.same(d, 0, "git_commit", commit)
     let claim = f.flag(d, 0, "product_claim")
     if !origins.hexadecimal(commit, 40) || claim && f.flag(d, 0, "git_dirty") ||
        !claim && f.flag(d, 0, "final_signoff"):
-        return host.fail("invalid Morph revision or product claim")
+        return errors.fail("invalid Morph revision or product claim")
     coverage(d)
     return scope
 
@@ -93,7 +93,7 @@ uses io:
     let count = end - list - 1
     if data.integer(d, m, "recipe_count") != count || data.integer(d, m, "token_count") < 1 ||
        data.integer(d, m, "recipe_expansion_count") < count:
-        return host.fail("invalid Morph token or recipe count")
+        return errors.fail("invalid Morph token or recipe count")
     return m
 
 func snapshot(d: borrow data.Document, scope: Int, m: Int, source: Int) -> Int
@@ -109,7 +109,7 @@ uses io:
     if !f.has(d, primitives, "block") || data.token(d, primitives).next != primitives + 2 ||
        f.flag(d, b, "compact_props_only") || data.integer(d, b, "node_count") <= 0 ||
        data.integer(d, b, "recipe_expansion_count") <= 0:
-        return host.fail("invalid block scene snapshot")
+        return errors.fail("invalid block scene snapshot")
     let c = f.section(d, b, "spec_coverage")
     if !f.flag(d, c, "layout") ||
        !f.flag(d, c, "paint") ||
@@ -120,7 +120,7 @@ uses io:
        !f.flag(d, c, "state") ||
        !f.flag(d, c, "motion") ||
        !f.flag(d, c, "accessibility"):
-        return host.fail("incomplete block scene coverage")
+        return errors.fail("incomplete block scene coverage")
     return b
 
 func pixels(d: borrow data.Document, s: Int, source: Int) -> Int
@@ -133,7 +133,7 @@ uses io:
        lines.contains_folded(path, "testdata/") || lines.contains_folded(path, "precomputed") ||
        lines.contains_folded(path, "synthetic") ||
        lines.contains_folded(path, "renderblocksystemframesizedrgba"):
-        return host.fail("Morph frame cannot be a precomputed fixture")
+        return errors.fail("Morph frame cannot be a precomputed fixture")
     f.exact(d, p, "frame_producer", "app")
     f.same(d, p, "app_source", source)
     f.hash(d, p, "morph_recipe_hash")
@@ -141,7 +141,7 @@ uses io:
     if name == f.path(f.field(d, p, "golden_artifact")) ||
        f.hash(d, p, "frame_artifact_sha256") == f.hash(d, p, "golden_artifact_sha256") ||
        checksum == f.hash(d, p, "golden_checksum"):
-        return host.fail("self-golden Morph pixels rejected")
+        return errors.fail("self-golden Morph pixels rejected")
     return p
 
 func component(d: borrow data.Document, i: Int, key: borrow String) -> Int
@@ -224,7 +224,7 @@ uses io:
     let m = tokens(d)
     let source = f.field(d, m, "source")
     if paths.absolute(f.path(source)) != input:
-        return host.fail("Morph evidence source does not match the inspected Surface source")
+        return errors.fail("Morph evidence source does not match the inspected Surface source")
     let b = snapshot(d, scope, m, source)
     let s = render.stream(d, source, doc.field(d, b, "block_scene_hash"), scope)
     render.proof(d, s, f.flag(d, 0, "product_claim"))

@@ -17,6 +17,8 @@ import check.layout as layout
 import check.stack as stack
 import base.column as columns
 import base.host as host
+import base.board as board
+import base.errors as errors
 import check.symbols as sym
 
 // The instruction of the stack machine that is being written.
@@ -228,7 +230,7 @@ uses io:
     settled = 0
     wanted = -1
     if operands != stack.height(i):
-        return host.fail("an operand is missing in the code for the chip")
+        return errors.fail("an operand is missing in the code for the chip")
     let next = instruction(i, tag, ir.arg(i), ir.aux(i))
     if next > i:
         return next
@@ -239,9 +241,9 @@ func instruction(i: Int, tag: Int, a: Int, b: Int) -> Int
 uses io:
     if tag == ir.IMM || tag == ir.WIDE:
         if tag == ir.WIDE && b != 0:
-            return host.fail("literal exceeds target word size")
+            return errors.fail("literal exceeds target word size")
         push(CONSTANT, a, 0)
-    else if tag == ir.LOCAL || tag == ir.SAVE || tag == ir.INC || tag == ir.REF:
+    else if ir.frame_word(tag):
         local(i, tag, a)
     else if tag == ir.BINARY:
         let unsigned = b == 4 || b == 6 || b == 7
@@ -367,7 +369,7 @@ uses io:
         if tag == ir.COMPLEMENT && has_type(a):
             cast(i, a)
         return 0
-    return host.fail("unsupported operation for a chip")
+    return errors.fail("unsupported operation for a chip")
 
 func array_at(offset: Int) -> Int
 uses io:
@@ -560,7 +562,7 @@ uses io:
         rigid = passes > 12
         write_program(storage, masked)
         if passes > 60:
-            return host.fail("the code for the chip does not become stable")
+            return errors.fail("the code for the chip does not become stable")
     finish_vectors()
     check_fit(elf32.size(), storage, stack_bytes)
     return elf32.save()
@@ -568,9 +570,9 @@ uses io:
 func check_fit(flash: Int, variables: Int, stack_need: Int) -> Int
 uses io:
     let ram = variables + greater(stack_need, 0)
-    var chip = host.chip_bytes(host.RAM)
-    if flash <= host.chip_bytes(host.FLASH) && ram <= chip:
-        return host.chip_result(flash, variables, stack_need)
+    var chip = board.chip_bytes(board.RAM)
+    if flash <= board.chip_bytes(board.FLASH) && ram <= chip:
+        return board.chip_result(flash, variables, stack_need)
     bin.rewind(0)
     bin.raw("the program does not fit: ")
     if ram > chip:
@@ -581,10 +583,10 @@ uses io:
         bin.number(ram)
         bin.raw(" bytes of RAM")
     else:
-        chip = host.chip_bytes(host.FLASH)
+        chip = board.chip_bytes(board.FLASH)
         bin.raw("it needs ")
         bin.number(flash)
         bin.raw(" bytes of flash")
     bin.raw(", the chip has ")
     bin.number(chip)
-    return host.failure("", bin.view())
+    return errors.failure("", bin.view())

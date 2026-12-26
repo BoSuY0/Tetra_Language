@@ -10,7 +10,8 @@ import lib.core.crypto.ed25519 as ed
 import lib.core.wire as w
 import base.output as bin
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 const LIMIT: Int = 1048576
 
@@ -18,8 +19,8 @@ var at: Int
 
 func argument() -> Int
 uses io:
-    at = host.next_arg(at)
-    let v = host.argument_view(at)
+    at = argv.next_arg(at)
+    let v = argv.view(at)
     let mark = bin.pos()
     var i = 0
     while i < v.len:
@@ -37,16 +38,16 @@ uses io:
     for i in 41..<(size - 64 - part.len + 1):
         if bin.compare(w.view(data, i, part.len), part) == 0:
             if found >= 0:
-                return host.fail("the changed place is not unique")
+                return errors.fail("the changed place is not unique")
             found = i
     if found < 0:
-        return host.fail("the changed place is missing")
+        return errors.fail("the changed place is missing")
     return found
 
 func main() -> Int
 uses io, alloc, mem, link:
     s.start()
-    host.read_args()
+    argv.read()
     let input = argument()
     let output = argument()
     let old = s.text(argument())
@@ -60,7 +61,7 @@ uses io, alloc, mem, link:
         ed.close(work)
     let size = files.read(-100, s.text(input), data)
     if size < 110 || old.len == 0 || old.len != next.len:
-        return host.fail("expected a bundle and two texts of one length")
+        return errors.fail("expected a bundle and two texts of one length")
     let place = position(data, size, old)
     for i in 0..<next.len:
         w.put_byte(data, place + i, w.view_byte(next, i) as u8)
@@ -69,6 +70,6 @@ uses io, alloc, mem, link:
     let key = w.view(seed, 0, 32)
     if !ed.public_key(key, data, 9, work) ||
        !ed.sign(key, w.view(data, 0, size - 64), data, size - 64, work):
-        return host.fail("cannot sign the bundle")
+        return errors.fail("cannot sign the bundle")
     let folder = files.directory(-100, w.text_view("."), false)
     return files.create(folder, s.terminated(output), w.view(data, 0, size))

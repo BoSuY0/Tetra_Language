@@ -10,6 +10,7 @@ import link.assembly as assembler
 import base.output as bin
 import base.files as files
 import base.host as host
+import base.targets as targets
 import check.symbols as sym
 
 func part(v: wire.View, start: Int, end: Int) -> wire.View:
@@ -38,7 +39,7 @@ func end(v: wire.View, first: Int) -> Int:
 // Leave displacement, SIB and multi-instruction templates to the platform
 // assembler. Do not emit any bytes until both operands have been checked.
 pub func encode_memory(text: wire.View) -> Bool:
-    if host.i386():
+    if targets.machine() == targets.X86:
         return false
     var at = skip(text, 0)
     let locked = has(files.suffix(text, at), "lock ")
@@ -106,7 +107,7 @@ pub func encode_memory(text: wire.View) -> Bool:
 // template. The normal instruction checks still enforce flags, memory and
 // register clobbers. Never consume a prefix of a longer byte sequence.
 func decode_memory(code: wire.View) -> Bool:
-    if host.i386() || code.len < 2 || code.len > 5:
+    if targets.machine() == targets.X86 || code.len < 2 || code.len > 5:
         return false
     var at = 0
     let locked = wire.view_byte(code, 0) == 0xf0
@@ -291,9 +292,10 @@ uses io:
         if host.thunk() && has(op, "ret"):
             return lex.error(t, "kernel code contains a plain return in a return-thunk build")
         return operands(t, op, args, options, allowed)
-    let gate = host.i386() && files.equal(op, "int") && files.equal(args, "0x80")
+    let gate = targets.machine() == targets.X86 && files.equal(op, "int") &&
+        files.equal(args, "0x80")
     if gate || files.equal(op, "syscall"):
-        if host.i386() && !gate || options & regs.C_ABI == 0 ||
+        if targets.machine() == targets.X86 && !gate || options & regs.C_ABI == 0 ||
            options & (regs.NOMEM | regs.PRESERVE) != 0:
             return lex.error(t, "syscall requires clobber_abi(\"C\") and memory and flags")
         sym.require(t, 1)
@@ -346,7 +348,7 @@ uses io:
     var allowed = writes
     if options & regs.C_ABI != 0:
         allowed = allowed | 7
-        if !host.i386():
+        if targets.machine() != targets.X86:
             allowed = allowed | 0xfc0
     var marks = wire.allocate(code.len + 1)
     defer:
@@ -357,10 +359,10 @@ uses io:
             return instruction(t, wire.text_view("cpuid"), options, allowed, marks, code.len)
         if code.len == 3 && next == 0x1 && wire.view_byte(code, 2) == 0xd0:
             return instruction(t, wire.text_view("xgetbv"), options, allowed, marks, code.len)
-    if host.i386() && code.len == 2 && wire.view_byte(code, 0) == 0xcd &&
+    if targets.machine() == targets.X86 && code.len == 2 && wire.view_byte(code, 0) == 0xcd &&
        wire.view_byte(code, 1) == 0x80:
         return instruction(t, wire.text_view("int 0x80"), options, allowed, marks, code.len)
-    if host.i386() && code.len == 4 && wire.view_byte(code, 0) == 0xf0 &&
+    if targets.machine() == targets.X86 && code.len == 4 && wire.view_byte(code, 0) == 0xf0 &&
        wire.view_byte(code, 1) == 0xf && wire.view_byte(code, 2) == 0xc7 &&
        wire.view_byte(code, 3) == 0xe:
         let line = wire.text_view("lock cmpxchg8b [esi]")

@@ -20,7 +20,7 @@ import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
 import base.files as files
-import base.host as host
+import base.errors as errors
 
 pub struct Identity:
     pub compiler: Int
@@ -46,7 +46,7 @@ uses io:
         wire.close(buf)
     let n = files.own_read(-100, wire.text_view("/proc/self/auxv"), buf)
     if n <= 0 || n % 16 != 0:
-        return host.fail("missing Linux auxiliary vector")
+        return errors.fail("missing Linux auxiliary vector")
     unsafe:
         let words = wire.read_ptr(buf, 0, n) as *const u64
         var i: Int = 0
@@ -61,7 +61,7 @@ uses io:
                 id.page = value as Int
             i += 2
     if id.page <= 0 || id.ticks <= 0:
-        return host.fail("missing Linux AT_PAGESZ or AT_CLKTCK")
+        return errors.fail("missing Linux AT_PAGESZ or AT_CLKTCK")
     return 0
 
 pub func identify(exe: Int, build: Int) -> Identity
@@ -119,24 +119,24 @@ uses io:
         var i = list + 1
         while i < token.next:
             if argc == 2048:
-                return host.fail("too many recorded arguments")
+                return errors.fail("too many recorded arguments")
             args[argc] = doc.text(d, i)
             argc += 1
             i = data.token(d, i).next
     else if token.kind != codec.NULL:
-        return host.fail("invalid recorded arguments")
+        return errors.fail("invalid recorded arguments")
     count = 0
     let notes = doc.array(d, 0, "nonclaims")
     let end = data.token(d, notes).next
     var j = notes + 1
     while j < end:
         if count == 64:
-            return host.fail("too many nonclaims")
+            return errors.fail("too many nonclaims")
         claims[count] = doc.text(d, j)
         count += 1
         j = data.token(d, j).next
     if count == 0:
-        return host.fail("missing measurement nonclaims")
+        return errors.fail("missing measurement nonclaims")
     return count
 
 pub func arguments() -> Int

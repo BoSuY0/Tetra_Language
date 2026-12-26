@@ -13,7 +13,10 @@ import base.output as bin
 import base.control as control
 import base.files as files
 import base.host as host
+import base.argv as argv
+import base.errors as errors
 import base.stream as stream
+import base.targets as targets
 
 pub struct Module:
     pub wasm: wire.View
@@ -26,7 +29,7 @@ pub func prefix() -> Int
 uses io:
     unsafe:
         if random.fill_raw(nonce.ptr as *mut u8, 24) != 24:
-            return host.fail("cannot create a private Web origin")
+            return errors.fail("cannot create a private Web origin")
     let alphabet = "0123456789abcdef"
     bin.rewind(0)
     bin.byte0(47)
@@ -137,7 +140,7 @@ uses io:
         if files.equal(name, "exit") && data.len == 1:
             http.status(204)
             return wire.view_byte(data, 0)
-        if files.equal(name, "file") && host.wasi():
+        if files.equal(name, "file") && targets.has(targets.PREVIEW1):
             wasi_call(data)
             http.response(200, "application/octet-stream", bin.view(), true)
         else if files.equal(name, "out"):
@@ -213,19 +216,19 @@ uses io:
         let option = host.wasi_option(i)
         if (option > 0) == directories:
             if directories:
-                let value = host.argument_view(option)
+                let value = argv.view(option)
                 let end = wasi_separator(value)
                 if end + 2 < value.len:
                     wasi_bytes(paths.slice(value, end + 2, value.len))
                 else:
                     wasi_bytes(wire.text_view("."))
             else:
-                let value = host.argument_view(-option)
+                let value = argv.view(-option)
                 var equals = 0
                 while equals < value.len && wire.view_byte(value, equals) != 61:
                     equals += 1
                 if equals == 0 || equals == value.len:
-                    return host.fail("--env requires NAME=VALUE")
+                    return errors.fail("--env requires NAME=VALUE")
                 wasi_bytes(value)
         i += 1
     return bin.raw("];\n")
@@ -237,9 +240,9 @@ uses io:
     wasi_list("environment", false)
     bin.raw("const parameters = [[116,101,116,114,97],")
     var arg = host.guest_args()
-    while arg < host.end_args():
-        wasi_bytes(host.argument_view(arg))
-        arg = host.next_arg(arg)
+    while arg < argv.end():
+        wasi_bytes(argv.view(arg))
+        arg = argv.next_arg(arg)
     bin.raw("];\n")
     bin.raw("class Exit { constructor(code) { this.code = code; } }\n")
     bin.raw("function request(words, tail = []) {\n")
@@ -418,7 +421,7 @@ uses io:
         if option > 0:
             if rank == index:
                 if wasi_roots[index] == 0:
-                    let value = host.argument_view(option)
+                    let value = argv.view(option)
                     let id = str.intern(paths.slice(value, 0, wasi_separator(value)))
                     let fd = linux.openat(-100i64, str.terminated(id).data, 0x90000u64, 0u32)
                     if fd < 0i64:

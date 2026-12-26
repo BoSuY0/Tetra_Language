@@ -8,6 +8,8 @@ import base.output as bin
 import base.diagnostic as diagnostic
 import base.digest as sha
 import base.host as host
+import base.errors as errors
+import base.targets as targets
 import check.signature as sig
 import check.symbols as sym
 
@@ -15,7 +17,7 @@ pub const DIRECT: Int = 10
 
 pub func require_adapter(t: Int, owners: Bool) -> Int
 uses io:
-    if !host.object() || host.target_id() == 1 || host.ilp32() && !owners:
+    if !host.object() || targets.has(targets.OWNED_HEAP) || host.ilp32() && !owners:
         return 0
     let start = bin.pos()
     bin.byte0(34)
@@ -202,10 +204,10 @@ pub func digest(id: Int, semantic: wire.View) -> wire.View
 uses io:
     if !memory(id) || !supported(id) || inputs(id) < 0 || results(id) < 0 ||
        inputs(id) + results(id) > 65536:
-        host.fail("unsupported physical memory contract")
+        errors.fail("unsupported physical memory contract")
     let start = bin.pos()
     if start > 12582912:
-        host.fail("TOBJ contract too large")
+        errors.fail("TOBJ contract too large")
     bin.raw("{\"namespace\":\"tetra.call-abi.physical-digest.linux-x64.v3\",")
     bin.raw("\"value\":{\"schema\":\"tetra.call-abi.linux-x64.v3\",")
     bin.raw("\"memory_call_abi_contract\":\"")

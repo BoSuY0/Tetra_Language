@@ -14,7 +14,7 @@ import commands.release_package as pkg
 import build.samples as samples
 import base.spelling as str
 import base.column as col
-import base.host as host
+import base.errors as errors
 
 pub struct Stats:
     pub rss: i64
@@ -57,13 +57,13 @@ uses io:
         let compiler = content.consume(source)
         input.check(source, a.identity.compiler, false)
         if compiler.mode & 73 == 0 || compiler.hash != a.identity.sampler:
-            return host.fail("sampler identity changed after measurement")
+            return errors.fail("sampler identity changed after measurement")
     let exe = a.identity.resolved
     let fd = input.open(exe, false)
     let binary = content.consume(fd)
     input.check(fd, exe, false)
     if binary.mode & 73 == 0 || binary.hash != a.binary:
-        return host.fail("executable changed after measurement")
+        return errors.fail("executable changed after measurement")
     record.verify(paths.leaf(exe), binary.hash, binary.bytes)
     var release = a.release
     release.requested = release.resolved
@@ -74,18 +74,18 @@ uses io:
     let w = a.work
     if a.build.dirty || a.build.commit == 0 || spec.electron(w) != (first == refs.N) ||
        !str.is(w.phase, "idle"):
-        return host.fail("expected paired idle runs built from a clean Git commit")
+        return errors.fail("expected paired idle runs built from a clean Git commit")
     let n = w.index
     let key = n + first / refs.N * 1001
     if slots[key] != 0:
-        return host.fail("duplicate run index")
+        return errors.fail("duplicate run index")
     var j = first
     while j < slot:
         if ids[j] == w.pair:
-            return host.fail("duplicate pair ID")
+            return errors.fail("duplicate pair ID")
         j += 1
     if first != 0 && (slots[n] == 0 || ids[slots[n] - 1] != w.pair):
-        return host.fail("unmatched pair ID or run index")
+        return errors.fail("unmatched pair ID or run index")
     ids[slot] = w.pair
     indexes[slot] = n
     slots[key] = slot + 1
@@ -95,7 +95,7 @@ uses io:
     let want = a.run.limit * 1000i64
     if want < 10000000000i64 || duration < want - want / 20i64 ||
        duration > want + want / 20i64:
-        return host.fail("invalid paired observation window")
+        return errors.fail("invalid paired observation window")
     let ticks = end.user + end.system - begin.user - begin.system
     let index = slot * 5
     col.store(series, index, medians.rss(begin.time, end.time))
@@ -114,7 +114,7 @@ uses io:
         let current = refs.read(i)
         observe(current, i, first)
         if !stable(baseline, current):
-            host.fail("unstable benchmark protocol, package or build identity")
+            errors.fail("unstable benchmark protocol, package or build identity")
         i += 1
     return baseline
 
@@ -124,7 +124,7 @@ uses io:
     let surface = variant(0)
     let electron = variant(refs.N)
     if !same(surface, electron) || surface.binary == electron.binary:
-        return host.fail("paired builds require identical workloads and distinct executables")
+        return errors.fail("paired builds require identical workloads and distinct executables")
     col.store(series, refs.N * 10, surface.release.bytes)
     return col.store(series, refs.N * 10 + 1, electron.release.bytes)
 

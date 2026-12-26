@@ -3,7 +3,6 @@
 // every constructor, including error paths and code outside the hot loop.
 module opt.column_widths
 
-import check.lexer as lex
 import check.code as ir
 import check.stack as stack
 import opt.row_updates as updates
@@ -89,20 +88,20 @@ func interval(pc: Int, first: Int) -> Bool:
     let n = ir.arg(pc - 1)
     if n < 0 || n > 65535:
         return false
-    if lex.eq(value, "&"):
+    if value == ir.AND:
         low = 0
         high = n
         return true
-    if ty == 6 && lex.eq(value, ">>") && n >= 16 && n < 32:
+    if ty == 6 && value == ir.SHIFT_RIGHT && n >= 16 && n < 32:
         low = 0
         high = 65535 >> (n - 16)
         return true
     if !interval(pc - 2, first):
         return false
-    if lex.eq(value, "-"):
+    if value == ir.SUB:
         low -= n
         high -= n
-    else if lex.eq(value, "+"):
+    else if value == ir.ADD:
         low += n
         high += n
     else:
@@ -131,12 +130,10 @@ func start(last: Int) -> Int:
     var pc = last
     while pc > 0 && last - pc < 96 && !stack.targeted(pc):
         let op = ir.op(pc)
-        if op == ir.BINARY:
-            need += 1
-        else if op == ir.IMM || op == ir.WIDE || op == ir.LOCAL || op == ir.GLOBAL:
-            need -= 1
-        else if op != ir.CAST && op != ir.NEG && op != 0:
+        if op != ir.BINARY && op != ir.IMM && op != ir.WIDE && op != ir.LOCAL &&
+           op != ir.GLOBAL && op != ir.CAST && op != ir.NEG && op != 0:
             return 0
+        need += stack.takes(pc) - stack.gives(pc)
         if need == 0:
             return pc
         pc -= 1

@@ -2,6 +2,7 @@ module main
 
 import build.pipeline as pipeline
 import build.context as context
+import build.options as options
 import commands.cli as cli
 import commands.format as format
 import commands.net as net
@@ -13,6 +14,9 @@ import check.catalog as catalog
 import base.analysis as analysis
 import base.files as files
 import base.host as host
+import base.cache_rules as cache_rules
+import base.finder as finder
+import base.errors as errors
 import base.resident as resident
 import base.session as daemon
 import base.process as process
@@ -27,15 +31,15 @@ uses alloc, io, islands, mem:
         early = cli.dispatch()
     if early >= 0:
         return early
-    let command = host.options()
+    options.read()
+    let command = host.kind()
     if host.session_cache() && !resident.active():
         let remote = daemon.forward()
         if remote >= 0:
             return remote
-    if resident.active() && (!host.session_cache() || command != 1 && command != 2):
-        return host.fail("invalid daemon operation")
-    if command == 0:
-        return 0
+    if resident.active() &&
+       (!host.session_cache() || command != host.BUILD && command != host.CHECK):
+        return errors.fail("invalid daemon operation")
     if host.watching():
         let status = watch.start()
         if status >= 0:
@@ -49,23 +53,23 @@ uses alloc, io, islands, mem:
         if service >= 0:
             return service
     var capsule: Int = -1
-    if command == 8:
+    if command == host.LSP:
         let session = lsp.serve()
         if !analysis.active():
             return session
         if analysis.formatting():
             return format.source()
-        catalog.register(host.editor_source())
+        catalog.register(finder.editor_source())
     else:
-        host.open_log()
+        cache_rules.open_log()
         if !context.prepare():
             if context.test_count() != 0:
-                return host.fail("test package lost its Capsule")
-            capsule = host.manifest()
+                return errors.fail("test package lost its Capsule")
+            capsule = finder.manifest()
         if host.history() && capsule < 0:
-            return host.fail("eco requires a Capsule directory")
+            return errors.fail("eco requires a Capsule directory")
         if host.mesh() && capsule < 0:
-            return host.fail("service builds require a Capsule directory")
+            return errors.fail("service builds require a Capsule directory")
         if capsule < 0 && !pipeline.configure():
             return 0
     let result = pipeline.compile(capsule)

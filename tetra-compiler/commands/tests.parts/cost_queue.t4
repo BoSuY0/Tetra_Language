@@ -68,7 +68,7 @@ uses io:
     requested_kib = table.wide(count)
     following = table.reserve(count)
     preceding = table.reserve(count)
-    if host.test_option(10) != 0:
+    if settings.has(settings.TEST_TIMINGS):
         trace = table.wide(128 * 4)
         bin.rewind(0)
         bin.raw("test schedule: ")
@@ -102,7 +102,9 @@ uses io:
         if request < reservation:
             request = reservation
         if request > memory_limit:
-            return host.usage_error("test request exceeds TETRA_TEST_MEMORY_KIB; raise the budget")
+            return errors.usage_error(
+                "test request exceeds TETRA_TEST_MEMORY_KIB; raise the budget"
+            )
         table.store(requested_kib, i, request)
     head = sort_ready(0, count)
     link_ready(-1, head)
@@ -169,7 +171,7 @@ uses io:
         skipped += 1
     in_use += request
     traced[slot] = -1
-    if host.test_option(10) != 0 && starts < 128:
+    if settings.has(settings.TEST_TIMINGS) && starts < 128:
         traced[slot] = starts * 4
         table.store(trace, traced[slot], choice as i64)
         table.store(trace, traced[slot] + 1, in_use)
@@ -189,12 +191,12 @@ uses io:
 func finish_costs() -> Int
 uses io:
     if starts != ready_total || in_use != 0i64:
-        return host.fail("incomplete test schedule")
-    if host.test_option(10) != 0:
+        return errors.fail("incomplete test schedule")
+    if settings.has(settings.TEST_TIMINGS):
         var i = 0
         while i < starts && i < 128:
             trace_start(i * 4)
             i += 1
-    if (interrupted_costs || !results.save_costs()) && host.test_option(10) != 0:
-        host.message("test schedule: history not published\n")
+    if (interrupted_costs || !results.save_costs()) && settings.has(settings.TEST_TIMINGS):
+        errors.message("test schedule: history not published\n")
     return 0

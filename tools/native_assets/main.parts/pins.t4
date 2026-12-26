@@ -93,7 +93,7 @@ uses io:
             units[i] = path
             used += 1
         else:
-            return host.failure("unexpected project template: ", str.text(path))
+            return errors.failure("unexpected project template: ", str.text(path))
     return linux.close(fd as i64) as Int
 
 // Every embedded file with its size and digest, in the order of the paths.

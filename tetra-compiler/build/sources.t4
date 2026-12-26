@@ -8,7 +8,7 @@ import base.analysis as analysis
 import base.column as column
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.errors as errors
 
 var prefix: [4096]u8
 var names: ptr
@@ -99,7 +99,7 @@ uses io:
         prefix[n] = 47u8
         n += 1
     if name.len == 0 || n + name.len >= 4096 || !wire.no_nul(name):
-        return host.fail("invalid or overlong input path")
+        return errors.fail("invalid or overlong input path")
     var i: Int = 0
     while i < name.len:
         prefix[n + i] = wire.view_byte(name, i) as u8
@@ -113,7 +113,7 @@ uses io:
         if analysis.serving():
             partial = true
             return count
-        return host.fail("too many input paths")
+        return errors.fail("too many input paths")
     if count == 0:
         names = column.reserve(1048576)
     unsafe:
@@ -135,7 +135,7 @@ uses io:
         if analysis.serving():
             partial = true
             return count
-        return host.fail("cannot open source directory")
+        return errors.fail("cannot open source directory")
     entries.start(level)
     while entries.advance(fd, level):
         let entry = entries.name(level)
@@ -159,9 +159,9 @@ uses io:
         files.close(fd)
         fd = files.source(input)
     if fd == -2:
-        return host.fail("no such file or directory")
+        return errors.fail("no such file or directory")
     if fd < 0:
-        return host.fail("cannot open source path")
+        return errors.fail("cannot open source path")
     let kind = files.kind(fd)
     files.close(fd)
     if kind == 8:
@@ -169,7 +169,7 @@ uses io:
             return add_file(input)
         return count
     if kind != 4:
-        return host.fail("expected a regular file or directory")
+        return errors.fail("expected a regular file or directory")
     if files.equal(input, "."):
         return visit(-100, input, 0, 0)
     return visit(-100, input, append(0, input), 0)

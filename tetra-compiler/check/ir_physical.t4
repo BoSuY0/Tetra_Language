@@ -12,28 +12,16 @@ import check.variants as variants
 var base: Int
 var data: Int
 var reading: Bool
-var equals: Int
-var times: Int
-var plus: Int
-
-func operators() -> Int
-uses io:
-    if equals == 0:
-        equals = lex.span(host.append("=="), 2, 5)
-        times = lex.span(host.append("*"), 1, 5)
-        plus = lex.span(host.append("+"), 1, 5)
-    return equals
 
 pub func offset(ty: Int) -> Int
 uses io:
     if !sym.record(ty):
         return ir.emit(ir.OFFSET, ty, 0)
-    operators()
     ir.emit(ir.IMM, layout.size(ty), 1)
     var word: Int = 5
     if host.word32():
         word = 1
-    ir.emit(ir.BINARY, times, word)
+    ir.emit(ir.BINARY, ir.MUL, word)
     return ir.emit(ir.OFFSET, 4, 0)
 
 func address(slot: Int, displacement: Int) -> Int
@@ -92,7 +80,7 @@ uses io:
         ir.emit(ir.LOCAL, data, 0)
         ir.emit(ir.LOCAL, temp, 0)
         ir.emit(ir.IMM, 3 - encoding, 1)
-        ir.emit(ir.BINARY, equals, 1)
+        ir.emit(ir.BINARY, ir.EQUAL, 1)
         return ir.emit(ir.SETFIELD, slot + 1, 0)
     load(slot)
     check(2)
@@ -100,7 +88,7 @@ uses io:
     if encoding == 1:
         load(slot + 1)
         ir.emit(ir.IMM, 1, 1)
-        ir.emit(ir.BINARY, plus, 1)
+        ir.emit(ir.BINARY, ir.ADD, 1)
     else:
         ir.emit(ir.IMM, 2, 1)
     let join = ir.emit(ir.JUMP, 0, 0)
@@ -138,7 +126,7 @@ uses io:
         if n != 0:
             load(slot)
             ir.emit(ir.IMM, arm, 1)
-            ir.emit(ir.BINARY, equals, 1)
+            ir.emit(ir.BINARY, ir.EQUAL, 1)
             let skip = ir.emit(ir.FALSE, 0, 0)
             var j: Int = 1
             while j <= n:
@@ -178,7 +166,6 @@ pub func pointer(op: Int, ty: Int, frame: Int) -> Int
 uses io:
     if !sym.record(ty) || !host.ilp32() && (host.native_scalars() || host.kernel()):
         return ir.emit(op, ty, frame)
-    operators()
     data = sym.reserve(8)
     base = sym.reserve(8)
     reading = op == ir.READPTR

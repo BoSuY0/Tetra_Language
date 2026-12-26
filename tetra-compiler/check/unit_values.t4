@@ -5,25 +5,25 @@ module check.unit_values
 import check.decimal as decimal
 import check.lexer as lex
 import check.unit as g
-import base.host as host
+import base.corpus as corpus
 
 var depth: Int
 var cast_token: Int
 
 pub func fixed(text: borrow String) -> Int
 uses io:
-    return lex.span(host.append(text), text.len, 4)
+    return lex.span(corpus.append(text), text.len, 4)
 
 pub func joined(first: Int, last: Int) -> Int
 uses io:
     if first == last:
         return first
     var t = first
-    let start = host.length()
+    let start = corpus.length()
     while t <= last:
-        host.generated(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+        corpus.generated(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
         t += 1
-    return lex.span(start, host.length() - start, 4)
+    return lex.span(start, corpus.length() - start, 4)
 
 pub func path() -> Int
 uses io:
@@ -47,10 +47,10 @@ uses io:
         // The wire has one spelling of an optional type.
         if lex.kind(t) != 1:
             return lex.error(t, "TSIR: unsupported optional type")
-        let start = host.append("?")
+        let start = corpus.append("?")
         for i in t..<(last + 1):
-            host.generated(host.view(lex.begin(i), lex.end(i) - lex.begin(i)))
-        return lex.span(start, host.length() - start, 4)
+            corpus.generated(corpus.view(lex.begin(i), lex.end(i) - lex.begin(i)))
+        return lex.span(start, corpus.length() - start, 4)
     return joined(t, last)
 
 func suffix(t: Int, decimal0: Bool) -> Int
@@ -63,7 +63,7 @@ uses io:
         return fixed("f64")
     var i = lex.begin(t)
     while i < lex.end(t):
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if decimal0 && c == 102 || !decimal0 && (c == 117 || c == 105):
             return lex.span(i, lex.end(t) - i, 4)
         i += 1
@@ -81,7 +81,7 @@ uses io:
 func call(first: Int, last: Int) -> Int
 uses io:
     let t = joined(first, last)
-    let c = host.byte_at(lex.begin(last))
+    let c = corpus.byte_at(lex.begin(last))
     let record = c >= 65 && c <= 90 && lex.kind(lex.at()) == 1 && lex.eq(lex.at() + 1, ":")
     let base = g.mark()
     let labels = g.annotation()

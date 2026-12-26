@@ -7,6 +7,8 @@ import check.catalog as catalog
 import check.lexer as lex
 import check.code as ir
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.symbols as sym
 
 var reporter: Int
@@ -45,10 +47,10 @@ pub func pool_table() -> Int:
 
 func table(unit: Int, name: borrow String) -> Int
 uses io:
-    let t = lex.span(host.append(name), name.len, 1)
+    let t = lex.span(corpus.append(name), name.len, 1)
     let id = sym.lookup_from(unit, unit, t)
     if sym.kind(id) != 2 || sym.size(id) == 0:
-        return host.fail("invalid scheduler stack table")
+        return errors.fail("invalid scheduler stack table")
     return id
 
 pub func select(allocates: Bool) -> Int

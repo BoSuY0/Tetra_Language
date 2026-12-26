@@ -18,7 +18,8 @@ import base.cases as cases
 import base.clock as clock
 import base.column as col
 import base.files as files
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import base.targets as targets
 
 var dir: Int
@@ -46,7 +47,7 @@ uses io:
     dir = stage.create(paths.absolute(parent))
     folder = files.directory(-100, str.text(dir), false)
     if folder < 0:
-        return host.fail("cannot open target suite directory")
+        return errors.fail("cannot open target suite directory")
     files.create_mode(folder, str.terminated(str.literal("exists.txt")), wire.text_view("ok"), 384)
     return dir
 
@@ -103,7 +104,7 @@ uses io:
     return str.join(str.literal(reason), ": ", detail)
 
 pub func bytes() -> wire.View:
-    return host.view(0, length)
+    return corpus.view(0, length)
 
 pub func size() -> Int:
     return length
@@ -111,12 +112,12 @@ pub func size() -> Int:
 pub func byte_at(pos: Int) -> Int:
     if pos < 0 || pos >= length:
         return -1
-    return host.byte_at(pos)
+    return corpus.byte_at(pos)
 
 pub func word(pos: Int) -> Int:
     if pos < 0 || pos > length - 2:
         return -1
-    return host.byte_at(pos) | host.byte_at(pos + 1) << 8
+    return corpus.byte_at(pos) | corpus.byte_at(pos + 1) << 8
 
 pub func dword(pos: Int) -> Int:
     if pos < 0 || pos > length - 4:
@@ -126,7 +127,7 @@ pub func dword(pos: Int) -> Int:
 pub func matches(pos: Int, value: wire.View) -> Bool:
     if pos < 0 || pos > length - value.len:
         return false
-    return bin.compare(host.view(pos, value.len), value) == 0
+    return bin.compare(corpus.view(pos, value.len), value) == 0
 
 pub func find(data: wire.View, value: wire.View) -> Int:
     var i: Int = 0
@@ -175,7 +176,7 @@ uses io:
     let fd = files.open(folder, str.text(name), 2048)
     if fd < 0 || files.kind(fd) != 8:
         return str.literal("target build did not produce a regular file")
-    length = host.read_document(fd)
+    length = corpus.read_document(fd)
     if length <= 0:
         return str.literal("target build emitted an empty artifact")
     return 0

@@ -11,6 +11,7 @@ import lib.core.wire as wire
 import base.output as bin
 import base.history as store
 import base.host as host
+import base.errors as errors
 
 var queue: [262144]u8
 var buckets: [8192]Int
@@ -35,20 +36,20 @@ uses io:
     let items = data.token(refs, at)
     let head = data.string(refs, data.field(refs, 0, "Head"))
     if root.kind != json.OBJECT || root.start != 0 || root.end != refs.size:
-        return host.fail("invalid history refs")
+        return errors.fail("invalid history refs")
     if at != 4 || items.kind != json.OBJECT || items.next != root.next || !branch(head):
-        return host.fail("invalid history branches")
+        return errors.fail("invalid history branches")
     var i = at + 1
     while i < items.next:
         let name = data.string(refs, i)
         let id = data.string(refs, i + 1)
         if !branch(name) || id.len != 0 && !store.object_id(id):
-            return host.fail("invalid branch or object id")
+            return errors.fail("invalid branch or object id")
         if i > at + 1 && data.compare(data.string(refs, i - 2), name) >= 0:
-            return host.fail("unsorted or duplicate branch")
+            return errors.fail("unsorted or duplicate branch")
         i += 2
     if data.find(refs, at, head) < 0:
-        return host.fail("unknown HEAD")
+        return errors.fail("unknown HEAD")
     return at
 
 func resolve(refs: borrow data.Document, at: Int, name: wire.View) -> wire.View:
@@ -100,7 +101,7 @@ uses io:
     bin.raw("}}")
     let before = wire.view(refs.body, 0, refs.size)
     if bin.pos() > 1048576 || !store.point(before, bin.view(), scratch):
-        return host.fail("could not atomically update refs; check the branch and lock")
+        return errors.fail("could not atomically update refs; check the branch and lock")
     return 0
 
 func queued(index: Int) -> wire.View:
@@ -111,7 +112,7 @@ func queued(index: Int) -> wire.View:
 func enqueue(id: wire.View) -> Int
 uses io:
     if !store.object_id(id):
-        return host.fail("unknown or empty revision")
+        return errors.fail("unknown or empty revision")
     var i: Int = 0
     var h: Int = 0
     while i < 64:
@@ -122,7 +123,7 @@ uses io:
             return 0
         h = h + 1 & 8191
     if total == 4096:
-        return host.fail("revision graph exceeds 4096 entries")
+        return errors.fail("revision graph exceeds 4096 entries")
     i = 0
     while i < 64:
         queue[total * 64 + i] = wire.view_byte(id, i) as u8
@@ -140,7 +141,7 @@ func read(
 uses io:
     let n = pack.object(source, id, doc.body)
     if data.parse(doc, n) != 0:
-        return host.fail("invalid revision JSON")
+        return errors.fail("invalid revision JSON")
     return revision.verify(doc, source, scratch)
 
 // The report format quotes log messages as text, while signed JSON escapes HTML delimiters.
@@ -242,10 +243,10 @@ uses io:
     let name = host.revision(0)
     let base = host.revision(1)
     if !branch(name):
-        return host.fail("invalid branch name")
+        return errors.fail("invalid branch name")
     let current = data.find(refs, at, name)
     if current >= 0 && base.len != 0:
-        return host.fail("branch already exists")
+        return errors.fail("branch already exists")
     var id = resolve(refs, at, base)
     if current >= 0:
         id = data.string(refs, current)
@@ -294,9 +295,9 @@ uses io:
         if !forward:
             if host.resolving():
                 return commit(refs, at, tip, scratch)
-            return host.fail("diverged history requires a resolved source merge")
+            return errors.fail("diverged history requires a resolved source merge")
         if !compatible(head, tip, false, refs, scratch):
-            return host.fail("unsafe merge")
+            return errors.fail("unsafe merge")
         id = tip
         point(refs, at, name, id, scratch)
     bin.rewind(0)
@@ -311,7 +312,7 @@ uses io:
     defer:
         data.close(doc)
     if doc.body.status != 0 || doc.tokens.status != 0:
-        return host.fail("unavailable pack buffer")
+        return errors.fail("unavailable pack buffer")
     let name = data.string(refs, data.field(refs, 0, "Head"))
     let head = resolve(refs, at, name)
     let other = pack.load(doc)
@@ -320,15 +321,15 @@ uses io:
         let forward = walk(other, head, false, doc, scratch)
         if head.len != 0:
             if !forward:
-                return host.fail("non-fast-forward pull")
+                return errors.fail("non-fast-forward pull")
             if !compatible(head, other, false, doc, scratch):
-                return host.fail("unsafe pull")
+                return errors.fail("unsafe pull")
         tip = other
         pack.install(doc, scratch)
         point(refs, at, name, tip, scratch)
     else:
         if !walk(head, other, false, doc, scratch) && other.len != 0:
-            return host.fail("refusing to replace unrelated history")
+            return errors.fail("refusing to replace unrelated history")
         pack.save(doc.body, head, scratch)
     bin.rewind(0)
     bin.append(tip)
@@ -346,7 +347,7 @@ uses io:
         store.close()
     let n = store.snapshot(refs.body)
     if n <= 0 || scratch.status != 0 || data.parse(refs, n) != 0:
-        return host.fail("unavailable history refs or buffers")
+        return errors.fail("unavailable history refs or buffers")
     let at = branches(refs)
     if host.syncing():
         return transfer(refs, at, scratch)
@@ -362,5 +363,5 @@ uses io:
         return merge(refs, at, tip, scratch)
     let other = resolve(refs, at, host.revision(1))
     if !compatible(tip, other, true, refs, scratch):
-        return host.fail("incompatible revision")
+        return errors.fail("incompatible revision")
     return 0

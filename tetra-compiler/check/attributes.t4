@@ -7,6 +7,8 @@ import lib.core.wire as wire
 import base.output as bin
 import base.column as column
 import base.host as host
+import base.corpus as corpus
+import base.targets as targets
 import check.symbols as sym
 import check.sensitive as sensitive
 
@@ -57,7 +59,7 @@ pub func read() -> Int
 uses io:
     let t = lex.ident()
     if lex.eq(t, "interrupt"):
-        if lex.accept("("):
+        if lex.skip(lex.OPEN):
             let nil: ptr = 0
             if vectors == nil:
                 vectors = column.reserve(65536)
@@ -120,10 +122,10 @@ pub func pending_export() -> Bool:
 func clause(start: Int, word: borrow String) -> Bool:
     var t = start
     var depth = 0
-    while lex.kind(t) != 0 && (depth != 0 || !lex.eq(t, ":")):
-        if lex.eq(t, "("):
+    while lex.kind(t) != 0 && (depth != 0 || !lex.is(t, lex.COLON)):
+        if lex.is(t, lex.OPEN):
             depth += 1
-        else if lex.eq(t, ")"):
+        else if lex.is(t, lex.CLOSE):
             depth -= 1
         else if depth == 0 && lex.eq(t, word):
             return true
@@ -158,7 +160,7 @@ uses io:
         return lex.syntax(t, "an interrupt handler of a chip takes and returns nothing")
     let place = vector(id)
     if place < 0:
-        if host.riscv():
+        if targets.machine() == targets.RISCV32:
             return lex.error(source,
                 "expected line 16 to 31, \"exception\", \"software\", \"timer\" or \"external\"")
         return lex.error(source, "expected a line from 0 to 239 or the name of an exception")
@@ -177,14 +179,14 @@ uses io:
         return -1
     if lex.kind(t) == 2:
         let line = lex.number(t)
-        if host.riscv():
+        if targets.machine() == targets.RISCV32:
             if line < 16 || line > 31:
                 return -1
             return line
         if line < 0 || line > 239:
             return -1
         return line + 16
-    if host.riscv():
+    if targets.machine() == targets.RISCV32:
         if lex.eq(t, "\"exception\""):
             return 0
         if lex.eq(t, "\"software\""):
@@ -247,7 +249,7 @@ uses io:
         return lex.error(t, "naked functions must have no arguments or result")
     if bits & EXPOSED != 0 && sym.kind(id) == 3:
         sensitive.exported(id)
-    if bits & EXPOSED != 0 && host.wasm() && sym.kind(id) != 3:
+    if bits & EXPOSED != 0 && targets.has(targets.MODULE) && sym.kind(id) != 3:
         return lex.error(t, "WebAssembly exports must be functions")
     if bits & NESTED != 0:
         column.write(nestings, id, column.read(nestings, 0))
@@ -304,15 +306,15 @@ uses io:
         let name = sym.token(id)
         let start = bin.pos()
         bin.raw("exported function '")
-        bin.append(host.view(lex.begin(name), lex.end(name) - lex.begin(name)))
+        bin.append(corpus.view(lex.begin(name), lex.end(name) - lex.begin(name)))
         if arg >= 0:
             bin.raw("' parameter '")
-            bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+            bin.append(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
             bin.byte0(39)
         else:
             bin.raw("' return")
         bin.raw(" type 'fnptr' requires the ")
-        if host.i386():
+        if targets.machine() == targets.X86:
             bin.raw("i386")
         else:
             bin.raw("x32")
@@ -344,14 +346,14 @@ uses io:
     if lex.eq(t, "\"core\"") || lex.prefix(t, "\"core."):
         return lex.error(t, "reserved core export namespace")
     let runtime_name = runtime_export(id)
-    let named = lex.eq(head, "module")
+    let named = lex.is(head, lex.MODULE)
     if runtime_name && (!named || !lex.prefix(head + 1, "__")):
         return lex.reserved_export(t)
     let trusted = runtime_name && named && lex.eq(head + 1, "__rt")
     var prior = first_export
     while prior != 0:
         if lex.same(t, names[prior]):
-            if host.wasm():
+            if targets.has(targets.MODULE):
                 return lex.error(t, "duplicate WebAssembly export")
             return lex.error(t, "duplicate native export")
         prior = following[prior]
@@ -404,14 +406,14 @@ pub func alignment(id: Int) -> Int:
 
 func literal(t: Int) -> wire.View:
     let start = lex.begin(t) + 1
-    return host.view(start, lex.end(t) - start - 1)
+    return corpus.view(start, lex.end(t) - start - 1)
 
 pub func exported(id: Int) -> wire.View:
     if names[id] != 0:
         return literal(names[id])
     if flags[id] & EXPOSED != 0:
         let t = sym.token(id)
-        return host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+        return corpus.view(lex.begin(t), lex.end(t) - lex.begin(t))
     return wire.text_view("")
 
 // Only a definition in the declaring module can satisfy a local C import.
@@ -425,7 +427,7 @@ uses io:
             let start = lex.begin(names[i]) + 1
             let size = lex.end(names[i]) - start - 1
             var j: Int = 0
-            while j < size && host.byte_at(start + j) == host.byte_at(lex.begin(t) + j):
+            while j < size && corpus.byte_at(start + j) == corpus.byte_at(lex.begin(t) + j):
                 j += 1
             if j == size && lex.end(t) - lex.begin(t) == size:
                 if found != 0 || !sym.same_signature(id, i) || sym.asynchronous(i):

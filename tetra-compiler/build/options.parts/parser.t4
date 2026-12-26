@@ -1,0 +1,575 @@
+// The parser: it rewrites the line with one spelling of each option and reads that line.
+module build.options
+
+// One for a switch that is on, less than zero for one that is off.
+var switches: [ROWS]Int
+// Facts about the whole line: its operands, the last output and format of the diagnostics, and
+// the options that do not go with a signed Todex.
+var inputs: Int
+var positional: Bool
+var help: Bool
+var bundle: Bool
+var signed: Bool
+var destination: Int
+var shown: Int
+var foreign: Int
+
+// Refuse an option. One that chose a level of optimization gets a hint.
+pub func unknown(token: wire.View) -> Int
+uses io:
+    var from = 0
+    while from < token.len && from < 2 && wire.view_byte(token, from) == 45:
+        from += 1
+    let name = str.intern(paths.slice(token, from, token.len))
+    let level = token.len > from && token.len <= from + 2 && wire.view_byte(token, from) == 79
+    if level || str.is(name, "release"):
+        return errors.error_status(2, "every build is optimized; unknown option: ", token)
+    return errors.error_status(2, "unknown option: ", token)
+
+func boolean(at: Int) -> Bool
+uses io:
+    if argv.argument(at, "true") || argv.argument(at, "True") || argv.argument(at, "TRUE") ||
+       argv.argument(at, "1") || argv.argument(at, "t") || argv.argument(at, "T"):
+        return true
+    if argv.argument(at, "false") || argv.argument(at, "False") || argv.argument(at, "FALSE") ||
+       argv.argument(at, "0") || argv.argument(at, "f") || argv.argument(at, "F"):
+        return false
+    errors.usage_error("expected a boolean flag value")
+    return false
+
+// Every spelling of a switch counts for its first row.
+func leader(index: Int) -> Int:
+    for i in 1..<index:
+        if ids[i] == ids[index] && forms[i] == forms[index] && on[i] == on[index]:
+            return i
+    return index
+
+// Two switches of the old memory interface can be given together if one is off. An explicit
+// memory-runtime-v2=false still selects the legacy route.
+func settle() -> Int:
+    var earlier = 0
+    for i in 1..<flags.size_spec() + 1:
+        if ids[i] == settings.ALLOCATOR && switches[i] != 0:
+            if earlier != 0:
+                if switches[i] < 0:
+                    switches[i] = 0
+                else if switches[earlier] < 0:
+                    switches[earlier] = 0
+            earlier = i
+    return earlier
+
+// Copy the value of an option to the canonical line. Return the position after it.
+func copy_value(index: Int, at: Int) -> Int
+uses io:
+    let id = ids[index]
+    if at >= argv.end():
+        return errors.error_status(2, "missing value for -", str.text(flags.name(index)))
+    let next = argv.next_arg(at)
+    if id == settings.OUTPUT:
+        destination = at
+        return next
+    if id == settings.DIAGNOSTICS:
+        shown = at
+        return next
+    let blank = argv.argument(at, "")
+    if text(index, GONE).len != 0 && !blank:
+        return refuse(index, GONE)
+    if id == settings.EMIT && argv.argument(at, "todex"):
+        signed = true
+    if blank && (marks[index] & BLANK != 0 || text(index, GONE).len != 0):
+        return next
+    flags.spelling(flags.name(index))
+    bin.byte0(0)
+    bin.append(argv.view(at))
+    bin.byte0(0)
+    if id != settings.PORT:
+        return next
+    if next >= argv.end():
+        return errors.usage_error("missing service port")
+    bin.append(argv.view(next))
+    bin.byte0(0)
+    return argv.next_arg(next)
+
+func allow(index: Int) -> Int:
+    if marks[index] & TODEX == 0:
+        foreign = index
+    return index
+
+func copy_option(at: Int) -> Int
+uses io:
+    let token = argv.view(at)
+    var begin = 1
+    if wire.view_byte(token, 1) == 45:
+        begin = 2
+    var end = begin
+    while end < token.len && wire.view_byte(token, end) != 61:
+        end += 1
+    let name = str.intern(paths.slice(token, begin, end))
+    var index = flags.lookup(name)
+    if index == 0 && begin == 1 && end > 2:
+        index = flags.lookup(str.intern(paths.slice(token, 1, 2)))
+        if index != 0 && marks[index] & ATTACHED != 0:
+            allow(index)
+            return copy_value(index, at + 2)
+        index = 0
+    if index == 0:
+        if str.is(name, "watch"):
+            return errors.usage_error("--watch requires run with a Linux x64 executable")
+        // Repeat the option as it was written, without its value.
+        return unknown(paths.slice(token, 0, end))
+    if ids[index] == settings.HELP:
+        help = true
+        return argv.end()
+    allow(index)
+    if forms[index] >= VALUE:
+        if end < token.len:
+            return copy_value(index, at + end + 1)
+        return copy_value(index, argv.next_arg(at))
+    if switches[index] != 0 && marks[index] & SINGLE != 0:
+        return errors.error_status(2, "duplicate --", str.text(flags.name(index)))
+    var state = 1
+    if end < token.len && !boolean(at + end + 1):
+        state = -1
+    switches[leader(index)] = state
+    return argv.next_arg(at)
+
+// The output and the switches follow the other options.
+func finish_line() -> Int
+uses io:
+    if shown != 0:
+        diagnostics(shown)
+    settle()
+    if signed && foreign != 0 && current & SOURCES != 0:
+        return errors.error_status(
+            2, "build --emit todex does not accept --", str.text(flags.name(foreign))
+        )
+    if bundle && foreign != 0:
+        return errors.error_status(
+            2, "Todex run does not accept --", str.text(flags.name(foreign))
+        )
+    let named = destination != 0 && !argv.argument(destination, "")
+    if current == MATERIALIZE && !named:
+        return errors.usage_error("usage: tetra materialize app.tdx --target triple -o output")
+    if named:
+        bin.raw("-o")
+        bin.byte0(0)
+        bin.append(argv.view(destination))
+        bin.byte0(0)
+    for i in 1..<flags.size_spec() + 1:
+        if switches[i] > 0 || switches[i] < 0 && forms[i] == SIDES:
+            flags.spelling(flags.name(i))
+            if switches[i] < 0:
+                bin.raw("=false")
+            bin.byte0(0)
+    return 0
+
+// Only an omitted operand can select a loose main file. Leave directories
+// and projects to the Capsule resolver, including any policy errors there.
+func default_source() -> Int
+uses io:
+    if paths.discover(str.literal("."), "Capsule.t4") != 0:
+        return 0
+    if paths.kind(str.literal("main.t4")) == 0 && paths.kind(str.literal("main.tetra")) == 8:
+        bin.raw("main.tetra")
+    else:
+        bin.raw("main.t4")
+    return bin.byte0(0)
+
+func named_command(op: Int) -> Int:
+    if argv.argument(op, commands.build_name()):
+        return BUILD
+    if argv.argument(op, commands.check_name()):
+        return CHECK
+    if argv.argument(op, commands.run_name()):
+        return RUN
+    if argv.argument(op, commands.test_name()):
+        return TEST
+    if argv.argument(op, "bench"):
+        return BENCH
+    if argv.argument(op, commands.interface_name()):
+        return INTERFACE
+    if argv.argument(op, "materialize"):
+        return MATERIALIZE
+    // The words after net and eco.
+    let inner = op != argv.next_arg(0)
+    if inner && argv.argument(op, "up"):
+        return NET
+    if inner && argv.argument(op, "pin"):
+        return PIN
+    return 0
+
+// Rewrite the line with one spelling of each option, before anybody keeps positions of it.
+// Leave values, source paths and the arguments of the program intact.
+// -1: another command, 0: done, 1: show usage.
+pub func prepare(op: Int) -> Int
+uses io:
+    let command = named_command(op)
+    if command == 0:
+        return -1
+    let start = argv.next_arg(op)
+    place = op
+    table(command)
+    bin.rewind(0)
+    var literal = false
+    var cursor = start
+    while cursor < argv.end():
+        let arg = argv.view(cursor)
+        if !literal && argv.argument(cursor, "--"):
+            if command == RUN:
+                break
+            literal = true
+        else if !literal && arg.len > 1 && wire.view_byte(arg, 0) == 45:
+            cursor = copy_option(cursor)
+            continue
+        else:
+            positional = true
+            if command == INTERFACE && !help:
+                // Like the reference FlagSet, stop at the first positional.
+                literal = true
+            if arg.len > 0 && wire.view_byte(arg, 0) == 45:
+                bin.raw("./")
+            if command == RUN && files.ends(arg, ".tdx"):
+                bundle = true
+            bin.append(arg)
+            bin.byte0(0)
+        cursor = argv.next_arg(cursor)
+    if help:
+        bin.rewind(0)
+        return 1
+    finish_line()
+    if !positional && command & (SOURCES | RUN) != 0 && op == argv.next_arg(0):
+        default_source()
+    while cursor < argv.end():
+        bin.append(argv.view(cursor))
+        bin.byte0(0)
+        cursor = argv.next_arg(cursor)
+    argv.replace(start, bin.view())
+    bin.rewind(0)
+    return 0
+
+pub func diagnostics(at: Int) -> Int
+uses io:
+    if argv.argument(at, "json"):
+        return diagnostic.set(1)
+    if argv.argument(at, "toon"):
+        return diagnostic.set(2)
+    if argv.argument(at, "text"):
+        return diagnostic.set(0)
+    return errors.usage_error("unsupported --diagnostics format")
+
+pub func integer(at: Int) -> Int
+uses io:
+    let digits = argv.view(at)
+    var i = 0
+    let negative = wire.view_byte(digits, 0) == 45
+    if negative:
+        i = 1
+    if i == digits.len:
+        return errors.usage_error("expected an Int argument")
+    var value = 0i64
+    while i < digits.len:
+        let digit = wire.view_byte(digits, i) - 48
+        if digit < 0 || digit > 9:
+            return errors.usage_error("invalid Int argument")
+        value = value * 10i64 + digit as i64
+        if value > 2147483648i64 || !negative && value == 2147483648i64:
+            return errors.usage_error("Int argument out of range")
+        i += 1
+    if negative:
+        return -value as Int
+    return value as Int
+
+func equal(a: wire.View, b: wire.View) -> Bool:
+    if a.len != b.len:
+        return false
+    for i in 0..<a.len:
+        if wire.view_byte(a, i) != wire.view_byte(b, i):
+            return false
+    return true
+
+// The number of a word in the lists of the row, or the first number that has no word.
+func ordinal(index: Int, value: wire.View) -> Int:
+    var n = first[index]
+    for kind in 0..<2:
+        let list = text(index, WORDS + kind * (REST - WORDS))
+        var at = 0
+        while at < list.len:
+            var end = at
+            while end < list.len && wire.view_byte(list, end) != 32 &&
+               wire.view_byte(list, end) != 124:
+                end += 1
+            if value.len != 0 && equal(value, paths.slice(list, at, end)):
+                return n
+            if end == list.len || wire.view_byte(list, end) == 32:
+                n += 1
+            at = end + 1
+    return n
+
+func words_end(index: Int) -> Int:
+    return ordinal(index, wire.text_view(""))
+
+func delay(at: Int) -> Int
+uses io:
+    let duration = argv.view(at)
+    if duration.len < 1 || duration.len > 10:
+        return errors.fail("expected 1 to 10 decimal digits for the clock offset")
+    var total = 0i64
+    for i in 0..<duration.len:
+        let digit = wire.view_byte(duration, i) - 48
+        if digit < 0 || digit > 9:
+            return errors.fail("expected a nonnegative clock offset in milliseconds")
+        total = total * 10i64 + digit as i64
+    return host.delay_clock(total)
+
+func shader_bytes(at: Int) -> Int
+uses io:
+    let digits = argv.view(at)
+    var total = 0i64
+    for i in 0..<digits.len:
+        let digit = wire.view_byte(digits, i) - 48
+        total = total * 10i64 + digit as i64
+        if digit < 0 || digit > 9 || total > 4294967295i64:
+            return errors.fail("invalid shader memory limit")
+    return total as Int
+
+func platform(at: Int) -> Int
+uses io:
+    let name = argv.view(at)
+    let target = targets.parse(name)
+    if target == 0:
+        if current == MATERIALIZE:
+            return errors.fail("unsupported target")
+        return errors.unsupported_target(name)
+    return target
+
+// Workspace drivers include the digest of their control files in the command. It can only
+// invalidate a result, never replace a compiler input.
+func workspace_digest(at: Int) -> Int
+uses io:
+    if settings.has(settings.CONTEXT) || !settings.has(settings.CACHE) ||
+       argv.view(at).len != 64:
+        return errors.fail("expected one workspace digest after --incremental")
+    return at
+
+pub func cache_directory(at: Int) -> Int
+uses io:
+    if settings.has(settings.UNCACHED) || settings.has(settings.CACHE) || argv.argument(at, ""):
+        return errors.fail("expected one incremental directory")
+    log.for_cache()
+    return settings.choose(settings.CACHE, at)
+
+// As in the reference build plan, a count that is not positive means one job. Bound the actual
+// number of compilers even on a large computer.
+func job_count(at: Int) -> Int
+uses io:
+    let n = integer(at)
+    if n > 4:
+        return 4
+    if n < 1:
+        return 1
+    return n
+
+func service_port(at: Int) -> Int
+uses io:
+    settings.add_use(settings.PORT, at)
+    let number = argv.next_arg(at)
+    settings.add_use(settings.PORT_NUMBER, argv.positive(number))
+    return argv.next_arg(number)
+
+func add_value(index: Int, at: Int) -> Int
+uses io:
+    let id = ids[index]
+    if settings.count(id) >= limit[index]:
+        return refuse(index, MANY)
+    if text(index, TWICE).len != 0:
+        for i in 0..<settings.count(id):
+            let other = argv.view(settings.use_at(id, i))
+            if equal(other, argv.view(at)):
+                return refuse(index, TWICE)
+    if id == settings.PORT:
+        return service_port(at)
+    if id == settings.LIBRARY:
+        link_inputs.add_library(at)
+    else if marks[index] & VARIABLE != 0:
+        settings.add_use(id, -at)
+    else:
+        settings.add_use(id, at)
+    return argv.next_arg(at)
+
+// Read one value. Return the position after it.
+func read_value(index: Int, at: Int) -> Int
+uses io:
+    let id = ids[index]
+    let next = argv.next_arg(at)
+    if text(index, EMPTY).len != 0 && argv.argument(at, ""):
+        return refuse(index, EMPTY)
+    if forms[index] == LIST:
+        return add_value(index, at)
+    if text(index, TWICE).len != 0 && (settings.given(id) || settings.has(id)):
+        // Two names of one option can repeat the same value.
+        let same = id == settings.TEST_REPORT &&
+            equal(argv.view(settings.chosen(id)), argv.view(at))
+        if !same:
+            return refuse(index, TWICE)
+    var value = at
+    if text(index, WORDS).len != 0:
+        value = ordinal(index, argv.view(at))
+        if value == words_end(index):
+            if id == settings.RUNTIME:
+                let word = diagnostic.option_value(argv.view(at), false)
+                return errors.error_status(2, "unsupported --runtime ", word)
+            return refuse(index, WRONG)
+        if id == settings.EMIT:
+            host.use_format(value)
+    else if high[index] != 0:
+        value = integer(at)
+        if value != 0 && (value < low[index] || value > high[index]):
+            return refuse(index, WRONG)
+    else if id == settings.TARGET:
+        targets.select(platform(at))
+    else if id == settings.JOBS:
+        value = job_count(at)
+    else if id == settings.OUTPUT:
+        host.name_output(argv.view(at))
+    else if id == settings.CACHE:
+        value = cache_directory(at)
+    else if id == settings.CONTEXT:
+        workspace_digest(at)
+    else if id == settings.CLOCK_OFFSET:
+        delay(at)
+    else if id == settings.SHADER_LIMIT:
+        value = shader_bytes(at)
+    else if id >= settings.FLASH && id <= settings.INTERRUPTS:
+        board.chip_argument(id - settings.FLASH, at)
+    else if id == settings.SIGNER && argv.starts_with(at, "sha256:"):
+        value = at + 7
+    else if id > settings.REPORT:
+        reports.set(id - settings.REPORT, at)
+    settings.mark(id, at)
+    settings.choose(id, value)
+    return next
+
+func read_switch(index: Int, at: Int, state: Bool) -> Int
+uses io:
+    let id = ids[index]
+    if text(index, TWICE).len != 0 && settings.given(id):
+        return refuse(index, TWICE)
+    var value = off[index]
+    if state:
+        value = on[index]
+    if id == settings.CACHE || id == settings.SESSION || id == settings.UNCACHED:
+        if settings.has(settings.CACHE) || settings.has(settings.UNCACHED):
+            return errors.fail("expected a single incremental mode for build or check")
+        if id != settings.UNCACHED:
+            // The cache of the project has no name on the line.
+            settings.choose(settings.CACHE, -1)
+            value = -1
+            log.for_cache()
+    else if id == settings.PROFILE:
+        timing.profile()
+    else if id == settings.CHECK_INPUTS:
+        log.begin()
+    else if id == settings.TEST_SUITES:
+        if current == BENCH:
+            return errors.usage_error("bench does not run target test suites")
+        value = settings.chosen(id) | value
+    else if id > settings.REPORT:
+        reports.set(id - settings.REPORT, at)
+    settings.mark(id, at)
+    settings.choose(id, value)
+    return argv.next_arg(at)
+
+func read_option(at: Int) -> Int
+uses io:
+    let token = argv.view(at)
+    var begin = 1
+    if wire.view_byte(token, 1) == 45:
+        begin = 2
+    var end = begin
+    while end < token.len && wire.view_byte(token, end) != 61:
+        end += 1
+    let index = flags.lookup(str.intern(paths.slice(token, begin, end)))
+    if index == 0:
+        return unknown(token)
+    var next = 0
+    if forms[index] >= VALUE:
+        next = read_value(index, argv.next_arg(at))
+    else:
+        next = read_switch(index, at, end == token.len)
+    if marks[index] & SAME != 0:
+        argv.skip(at, next)
+    return next
+
+func read_operand(at: Int) -> Int
+uses io:
+    if inputs > 0:
+        if current == INTERFACE:
+            return errors.usage_error("interface requires exactly one input path")
+        if current & BUILDS != 0:
+            return errors.usage_error("build accepts at most one input path")
+        if current & TESTS == 0:
+            return errors.usage_error("unsupported option or multiple inputs")
+    if current & TESTS != 0:
+        if inputs >= 1024:
+            return errors.fail("too many test paths")
+        settings.add_use(settings.TEST_PATH, at)
+    inputs += 1
+    finder.select_input(argv.view(at))
+    host.name_input(at)
+    return argv.next_arg(at)
+
+func start_command() -> Int
+uses io:
+    if current == BUILD || current == NET:
+        host.begin(host.BUILD)
+    if current == CHECK:
+        host.begin(host.CHECK)
+    if current == RUN:
+        host.begin(host.RUN)
+        if argv.argument(argv.next_arg(0), "surface"):
+            targets.select(targets.HERE)
+            settings.mark(settings.TARGET, place)
+    if current & TESTS != 0:
+        host.begin(host.TEST)
+    if current == BENCH:
+        settings.choose(settings.BENCH, 1)
+    if current == INTERFACE:
+        host.begin(host.INTERFACE)
+    if current == MATERIALIZE:
+        host.begin(host.MATERIALIZE)
+    if current == PIN:
+        host.begin(host.PIN)
+    if current == NET:
+        host.serve(host.UP)
+    return current
+
+// Read the prepared line into the settings.
+func read_line() -> Int
+uses io:
+    start_command()
+    var at = argv.next_arg(place)
+    while at < argv.end():
+        if current == RUN && argv.argument(at, "--"):
+            host.guest(argv.next_arg(at))
+            break
+        if argv.starts_with(at, "-"):
+            at = read_option(at)
+        else:
+            at = read_operand(at)
+    if inputs == 0:
+        if current == INTERFACE:
+            return errors.usage_error("interface requires exactly one input path")
+        if current & (MATERIALIZE | PIN) != 0:
+            return errors.usage_error("give one input path")
+        finder.select_input(wire.text_view("."))
+    return rules.combine()
+
+// Read the command line if one of these commands has it.
+pub func read() -> Int
+uses io:
+    argv.read()
+    if place == 0 && host.kind() == 0:
+        prepare(argv.next_arg(0))
+    if place != 0:
+        read_line()
+    return host.kind()

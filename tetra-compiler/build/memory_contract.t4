@@ -11,7 +11,9 @@ import base.structured as doc
 import check.lexer as lex
 import lib.core.wire as wire
 import base.diagnostic as diagnostic
-import base.host as host
+import base.argv as argv
+import base.corpus as corpus
+import base.errors as errors
 import base.reports as flags
 import check.symbols as sym
 
@@ -22,7 +24,9 @@ var deny_unknown: Bool
 
 func invalid() -> Int
 uses io:
-    return host.usage_error("invalid --memory-budget: expected a byte count with optional kb/mb/gb")
+    return errors.usage_error(
+        "invalid --memory-budget: expected a byte count with optional kb/mb/gb"
+    )
 
 func budget(s: wire.View) -> i64
 uses io:
@@ -66,7 +70,7 @@ uses io:
         if str.is(s, sites.grade_name(i)):
             return i
         i += 1
-    return host.fail("unknown RAM contract max_grade")
+    return errors.fail("unknown RAM contract max_grade")
 
 func read(path: Int, current: i64) -> i64
 uses io:
@@ -77,12 +81,12 @@ uses io:
         data.close(contract)
     let count = doc.members(contract, 0)
     if count < 0:
-        host.fail("expected a RAM contract object")
+        errors.fail("expected a RAM contract object")
     var n = 0
     let version = doc.field(contract, 0, "schema_version")
     if data.field(contract, 0, "schema_version") != -1:
         if !str.is(version, "tetra.ram-contract-file.v1"):
-            host.fail("unknown RAM contract schema_version")
+            errors.fail("unknown RAM contract schema_version")
         n += 1
     if data.field(contract, 0, "max_grade") != -1:
         maximum = grade(doc.required(contract, 0, "max_grade"))
@@ -102,7 +106,7 @@ uses io:
             limit0 = bytes
         n += 1
     if count != n:
-        host.fail("unknown or repeated RAM contract property")
+        errors.fail("unknown or repeated RAM contract property")
     return limit0
 
 func reject(row: Int, message: borrow String) -> Int
@@ -113,13 +117,13 @@ uses io:
     if t != 0:
         diagnostic.locate(lex.begin(t), sites.line(row), 1)
     if !diagnostic.enabled():
-        host.message("TETRA4100 ")
+        errors.message("TETRA4100 ")
         if t != 0:
-            host.excerpt(lex.begin(t), lex.end(t) - lex.begin(t))
-            host.message(":")
-            host.number(sites.line(row))
-            host.message(" ")
-    return host.fail(message)
+            corpus.excerpt(lex.begin(t), lex.end(t) - lex.begin(t))
+            errors.message(":")
+            errors.number(sites.line(row))
+            errors.message(" ")
+    return errors.fail(message)
 
 pub func enforce() -> Int
 uses io:
@@ -128,9 +132,9 @@ uses io:
     deny_unknown = flags.enabled(flags.DENY_UNKNOWN)
     var limit = 0i64
     if flags.enabled(flags.BUDGET):
-        limit = budget(lines.trim(host.argument_view(flags.value(flags.BUDGET))))
+        limit = budget(lines.trim(argv.view(flags.value(flags.BUDGET))))
     if flags.enabled(flags.CONTRACT):
-        limit = read(str.intern(host.argument_view(flags.value(flags.CONTRACT))), limit)
+        limit = read(str.intern(argv.view(flags.value(flags.CONTRACT))), limit)
     let total = sites.summary(0, sites.count())
     var used = 0i64
     var i = 0

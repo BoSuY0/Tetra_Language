@@ -2,7 +2,7 @@
 // is linear. A read view keeps its owner across edges and cannot extend its range.
 module check.memory
 
-import base.host as host
+import base.errors as errors
 
 pub const MAX_BYTES: Int = 16777216
 pub const NEW: Int = 19
@@ -32,7 +32,7 @@ pub func word(index: Int) -> Int:
 pub func record(f: Int, b: Int, pc: Int, bytes: Int) -> Int
 uses io:
     if used == 262144 || bytes < 0 || bytes > MAX_BYTES:
-        return host.fail("TSIR: invalid memory fact or fact limit")
+        return errors.fail("TSIR: invalid memory fact or fact limit")
     evidence[used] = f
     evidence[used + 1] = b
     evidence[used + 2] = pc
@@ -93,9 +93,9 @@ uses io:
     if i == 0:
         width0 = 1
     if k < 4 || item(k) != width0 || i == 2 && !owner(k):
-        return host.fail("TSIR: invalid Surface packet operand")
+        return errors.fail("TSIR: invalid Surface packet operand")
     if i == 2 && roots[incoming[1]] == roots[ref0]:
-        return host.fail("TSIR: aliased mutable buffer")
+        return errors.fail("TSIR: aliased mutable buffer")
     incoming[i] = ref0
     return ref0
 
@@ -125,7 +125,7 @@ pub func newest() -> Int:
 pub func release(ref0: Int) -> Int
 uses io:
     if live == 0 || newest() != ref0:
-        return host.fail("TSIR: release requires the newest live owner")
+        return errors.fail("TSIR: release requires the newest live owner")
     live -= 1
     lanes[ref0] = 0
     return ref0
@@ -139,21 +139,21 @@ uses io:
     let packed = entries[index]
     let k = packed & 15
     if k != 1 && (k < 4 || k > 9) || declared != 0 && declared != k:
-        return host.fail("TSIR: inconsistent block parameter")
+        return errors.fail("TSIR: inconsistent block parameter")
     define(i + 1, k, packed >> 4)
     return k
 
 pub func shape(b: Int, n: Int) -> Int
 uses io:
     if widths[b] >= 0 && widths[b] != n:
-        return host.fail("TSIR: inconsistent block width")
+        return errors.fail("TSIR: inconsistent block width")
     widths[b] = n
     return n
 
 pub func send(i: Int, ref0: Int) -> Int
 uses io:
     if ref0 == 0 || kind(ref0) == 0:
-        return host.fail("TSIR: unavailable edge argument")
+        return errors.fail("TSIR: unavailable edge argument")
     incoming[i] = ref0
     return ref0
 
@@ -164,7 +164,7 @@ uses io:
         if incoming[i] == root:
             return i + 1
         i += 1
-    return host.fail("TSIR: read view without its owner")
+    return errors.fail("TSIR: read view without its owner")
 
 pub func transfer(b: Int, n: Int) -> Int
 uses io:
@@ -177,15 +177,15 @@ uses io:
         var packed = kind(ref0)
         if owner(packed):
             if ordinal >= live || owners[ordinal] != ref0:
-                return host.fail("TSIR: duplicated or reordered owner")
+                return errors.fail("TSIR: duplicated or reordered owner")
             ordinal += 1
         else if roots[ref0] != 0:
             packed += position(roots[ref0], n) * 16
         let at = 256 * b + i
         if seen && entries[at] != packed:
-            return host.fail("TSIR: inconsistent type or buffer origin at join")
+            return errors.fail("TSIR: inconsistent type or buffer origin at join")
         entries[at] = packed
         i += 1
     if ordinal != live:
-        return host.fail("TSIR: owner lost on control-flow edge")
+        return errors.fail("TSIR: owner lost on control-flow edge")
     return n

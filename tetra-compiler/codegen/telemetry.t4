@@ -13,6 +13,8 @@ import base.json_writer as json
 import base.diagnostic as diagnostic
 import base.files as files
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.symbols as sym
 
 var filename: [4096]u8
@@ -23,7 +25,7 @@ var rows: Int
 pub func configure(path: wire.View) -> Int
 uses io:
     if path.len <= 0 || path.len >= 4096 || files.basename(path).len > 255:
-        return host.fail("invalid heap telemetry path")
+        return errors.fail("invalid heap telemetry path")
     while size < path.len:
         filename[size] = wire.view_byte(path, size) as u8
         size += 1
@@ -114,7 +116,7 @@ uses io:
         let id = ir.aux(i)
         let token = sym.token(id)
         bin.patch(row, links.offset(i))
-        text(row, 2, base, host.view(lex.begin(token), lex.end(token) - lex.begin(token)))
+        text(row, 2, base, corpus.view(lex.begin(token), lex.end(token) - lex.begin(token)))
         text(row, 4, base, diagnostic.filename(lex.begin(token)))
         if catalog.runtime_provider(sym.owner(id)):
             bin.patch(row + 24, 1)

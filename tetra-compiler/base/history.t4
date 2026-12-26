@@ -5,6 +5,7 @@ import lib.core.wire as wire
 import lib.sys.linux as linux
 import base.digest as sha
 import base.host as host
+import base.errors as errors
 import base.files as files
 
 var directory: Int
@@ -23,18 +24,18 @@ pub func start() -> Int
 uses io:
     let root = files.open(-100, host.history_root(), 65536)
     if root < 0:
-        return host.fail("cannot open Capsule directory")
+        return errors.fail("cannot open Capsule directory")
     let meta = child(root, ".tetra")
     linux.close(root as i64)
     if meta < 0:
-        return host.fail("missing .tetra directory")
+        return errors.fail("missing .tetra directory")
     directory = child(meta, "eco")
     linux.close(meta as i64)
     if directory < 0:
-        return host.fail("no EcoNet history")
+        return errors.fail("no EcoNet history")
     objects = child(directory, "objects")
     if objects < 0:
-        return host.fail("missing history objects")
+        return errors.fail("missing history objects")
     return 0
 
 pub func close() -> Int
@@ -74,12 +75,12 @@ pub func object_id(id: wire.View) -> Bool:
 pub func object(id: wire.View, buffer: inout wire.Buffer) -> Int
 uses io:
     if !object_id(id):
-        return host.fail("invalid history object name")
+        return errors.fail("invalid history object name")
     let n = files.read(objects, id, buffer)
     if n < 0:
-        return host.fail("missing or oversized history object")
+        return errors.fail("missing or oversized history object")
     if !matches(id, wire.view(buffer, 0, n)):
-        return host.fail("corrupt history object")
+        return errors.fail("corrupt history object")
     return n
 
 pub func matches(id: wire.View, input: wire.View) -> Bool
@@ -97,11 +98,11 @@ uses io:
 pub func install(id: wire.View, value: wire.View, scratch: inout wire.Buffer) -> Int
 uses io:
     if !matches(id, value):
-        return host.fail("invalid pack object")
+        return errors.fail("invalid pack object")
     let n = files.read(objects, id, scratch)
     if n != -2:
         if n != value.len || !matches(id, wire.view(scratch, 0, n)):
-            return host.fail("corrupt local object")
+            return errors.fail("corrupt local object")
         return 0
     unsafe:
         let dst = object_name.ptr as *const u8
@@ -111,7 +112,7 @@ uses io:
             i += 1
         object_name[64] = 0
         if files.publish(objects, "incoming.lock\x00", dst, value, false) != 0:
-            return host.fail("cannot install pack object")
+            return errors.fail("cannot install pack object")
     return 0
 
 pub func load_pack(buffer: inout wire.Buffer) -> Int
@@ -122,21 +123,21 @@ uses io:
     while i < path.len:
         let b = wire.view_byte(path, i)
         if b == 58 && first == 0:
-            return host.fail("expected a pack path or https:// or ssh:// endpoint")
+            return errors.fail("expected a pack path or https:// or ssh:// endpoint")
         if b == 47:
             first = i + 1
         i += 1
     let size = path.len - first
     if size <= 0 || size >= 256:
-        return host.fail("invalid pack filename")
+        return errors.fail("invalid pack filename")
     var parent = wire.text_view(".")
     if first != 0:
         parent = wire.View(data: path.data, len: first)
     pack_dir = files.open(-100, parent, 65536)
     if pack_dir < 0:
-        return host.fail("cannot open pack directory")
+        return errors.fail("cannot open pack directory")
     if !host.pulling() && linux.syscall2(73u64, pack_dir as u64, 6u64) != 0i64:
-        return host.fail("cannot lock pack directory")
+        return errors.fail("cannot lock pack directory")
     i = 0
     while i < size:
         pack_name[i] = wire.view_byte(path, first + i) as u8
@@ -148,7 +149,7 @@ uses io:
         if !host.pulling() && n == -2:
             return 0
         if n <= 0:
-            return host.fail("unavailable or oversized history pack")
+            return errors.fail("unavailable or oversized history pack")
         replacing = 1
         return n
 
@@ -157,7 +158,7 @@ uses io:
     unsafe:
         let dst = pack_name.ptr as *const u8
         if files.publish(pack_dir, ".eco-pack.lock\x00", dst, value, replacing == 1) != 0:
-            return host.fail("cannot publish history pack")
+            return errors.fail("cannot publish history pack")
     return 0
 
 // Compare the locked refs with the exact snapshot used to select the revision.

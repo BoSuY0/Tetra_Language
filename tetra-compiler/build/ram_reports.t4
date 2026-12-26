@@ -12,6 +12,7 @@ import base.output as bin
 import base.json_writer as json
 import base.host as host
 import base.reports as flags
+import base.targets as targets
 import check.symbols as sym
 
 func totals(s: borrow sites.Summary, artifact: Bool) -> Int:
@@ -239,12 +240,14 @@ func pipeline() -> Int:
     json.key("entries")
     json.array()
     route("driver.compiler.compile", true, "")
-    route("BuildFileWithStatsOpt", !host.wasm(), "A WebAssembly image uses the Wasm path.")
+    route("BuildFileWithStatsOpt", !targets.has(targets.MODULE),
+        "A WebAssembly image uses the Wasm path.")
     route("buildObjectFileWithStatsOpt", false, "This build did not emit a relocatable object.")
     route("buildLibraryObjectWithStatsOpt", false, "This build did not emit a library object.")
     route("InterfaceOnly", false, "")
-    route("wasm32-wasi-build", host.wasi(), "This target does not use the WASI backend.")
-    route("wasm32-web-build", host.wasm() && !host.wasi(), "This is not a browser image.")
+    route("wasm32-wasi-build", targets.has(targets.PREVIEW1),
+        "This target does not use the WASI backend.")
+    route("wasm32-web-build", targets.has(targets.BROWSER), "This is not a browser image.")
     route("explain-report-path", flags.enabled(flags.EXPLAIN), "")
     return json.close()
 

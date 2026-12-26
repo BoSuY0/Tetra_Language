@@ -23,12 +23,12 @@ uses io:
         if (ty > 0 || ty == mutations.NEGATION) && lex.begin(t) >= start &&
            lex.end(t) <= start + length:
             if bin.pos() > 4194304:
-                return host.fail("test mutation graph capacity exceeded")
+                return errors.fail("test mutation graph capacity exceeded")
             json.item()
             json.object()
             json.number("offset", lex.begin(t) - start)
             json.key("operator")
-            json.quoted(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+            json.quoted(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
             if ty == mutations.NEGATION:
                 json.field("node", "negation")
             else if lex.eq(t, "true") || lex.eq(t, "false"):
@@ -43,7 +43,7 @@ uses io:
 pub func record_graph() -> Int
 uses io:
     let root = files.current_dir()
-    let selected = host.test_option(14)
+    let selected = settings.chosen(settings.TEST_MUTATIONS)
     var start = -1
     var length = 0
     bin.rewind(0)
@@ -72,12 +72,12 @@ uses io:
         var part = 0
         while part < catalog.files(id):
             if bin.pos() > 4194304:
-                return host.fail("test graph capacity exceeded")
+                return errors.fail("test graph capacity exceeded")
             let data = catalog.unit_source(id, part)
             let path = graph_path(root, data)
-            if selected != 0 && bin.compare(path, host.argument_view(selected)) == 0:
+            if selected != 0 && bin.compare(path, argv.view(selected)) == 0:
                 if start >= 0 || wire.view_byte(path, 0) == 64:
-                    return host.fail("ambiguous or external mutation source")
+                    return errors.fail("ambiguous or external mutation source")
                 start = catalog.unit_offset(id, part)
                 length = data.len
             json.item()
@@ -105,10 +105,10 @@ uses io:
 func graph_document(n: Int) -> Int
 uses io:
     json.object()
-    if host.test_option(14) != 0:
+    if settings.has(settings.TEST_MUTATIONS):
         json.field("schema", "tetra.test.mutations.v1")
         json.key("file")
-        json.quoted(host.argument_view(host.test_option(14)))
+        json.quoted(argv.view(settings.chosen(settings.TEST_MUTATIONS)))
     else:
         json.field("schema", "tetra.test.graph.v1")
     json.key("units")

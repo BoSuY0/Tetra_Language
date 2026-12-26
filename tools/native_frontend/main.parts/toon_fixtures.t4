@@ -44,11 +44,11 @@ uses io:
     require(count >= 0, "TOON fixture exceeds workspace")
     if negative > 0 && doc.token(suite, negative).kind == codec.TRUE:
         if count > 0:
-            return host.failure("unexpected TOON acceptance: ", label)
+            return compiler_errors.failure("unexpected TOON acceptance: ", label)
         decode_rejections += 1
         return 0
     if count == 0:
-        return host.failure("unexpected TOON refusal: ", label)
+        return compiler_errors.failure("unexpected TOON refusal: ", label)
     let got = wire.view(json, 0, count)
     let want = doc.field(suite, row, "expected")
     require(owned_document(got) > 0, "invalid decoded fixture JSON")
@@ -57,7 +57,7 @@ uses io:
     let mark = bin.pos()
     check_ordered_node(1, got, mark)
     if bin.compare(bin.tail(mark), got) != 0:
-        return host.failure("TOON decoding differs: ", label)
+        return compiler_errors.failure("TOON decoding differs: ", label)
     return bin.rewind(0)
 
 func audit_toon() -> Int

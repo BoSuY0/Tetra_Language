@@ -111,6 +111,13 @@ suite backend_incremental
     pass the editor accepts a cache directory and answers the same
     pass refused edits, imports, layouts, tasks and heap keep the clean result
 
+suite option_keys
+    groups quick
+    groups native-ci
+    limit 180
+    pass a build uses a finished result only with options that keep the program
+    pass a test uses a finished program only with options that keep it
+
 suite code_units
     groups quick
     groups native-ci
@@ -1412,7 +1419,7 @@ suite backend_http
 suite backend_operators
     as probe
     link ssl crypto
-    pass prefixes, extensions, invalid pairs and nested blocks
+    pass prefixes, extensions, invalid pairs, numbers and nested blocks
 
 suite backend_queue
     as probe

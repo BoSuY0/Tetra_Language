@@ -2,10 +2,11 @@
 // s0 anchors the frame, t0-t2 are scratch, and t3 is reserved for long branches.
 module codegen.riscv
 
-import check.lexer as lex
+import check.code as ir
 import link.fixups as links
 import base.output as bin
 import base.host as host
+import base.errors as errors
 
 // The size of a register for a load or a store.
 const XLEN: Int = 3
@@ -184,52 +185,52 @@ uses io:
     var op = 0x33
     if ty != 5 && ty != 8:
         op = 0x3b
-    if lex.eq(t, "==") || lex.eq(t, "!="):
+    if t == ir.EQUAL || t == ir.UNEQUAL:
         reg(0x4033, 10, 10, 11)
-        if lex.eq(t, "=="):
+        if t == ir.EQUAL:
             imm(0x3013, 10, 10, 1)
         else:
             reg(0x3033, 10, 0, 10)
         return push(0)
-    if lex.eq(t, "<") || lex.eq(t, ">") || lex.eq(t, "<=") || lex.eq(t, ">="):
+    if t == ir.BELOW || t == ir.ABOVE || t == ir.AT_MOST || t == ir.AT_LEAST:
         var compare = 0x2033
         if unsigned:
             compare = 0x3033
-        if lex.eq(t, ">") || lex.eq(t, "<="):
+        if t == ir.ABOVE || t == ir.AT_MOST:
             reg(compare, 10, 11, 10)
         else:
             reg(compare, 10, 10, 11)
-        if lex.eq(t, "<=") || lex.eq(t, ">="):
+        if t == ir.AT_MOST || t == ir.AT_LEAST:
             imm(0x4013, 10, 10, 1)
         return push(0)
-    if lex.eq(t, "+") || lex.eq(t, "+="):
+    if t == ir.ADD:
         reg(op, 10, 10, 11)
-    else if lex.eq(t, "-") || lex.eq(t, "-="):
+    else if t == ir.SUB:
         reg(0x40000000 | op, 10, 10, 11)
-    else if lex.eq(t, "*") || lex.eq(t, "*="):
+    else if t == ir.MUL:
         reg(0x2000000 | op, 10, 10, 11)
-    else if lex.eq(t, "/") || lex.eq(t, "%"):
+    else if t == ir.DIV || t == ir.REM:
         branch(1, 11, 0, 8)
         bin.word(0x100073)
         if unsigned:
             op = op | 0x1000
-        if lex.eq(t, "%"):
+        if t == ir.REM:
             op = op | 0x2000
         reg(0x2004000 | op, 10, 10, 11)
-    else if lex.eq(t, "<<"):
+    else if t == ir.SHIFT_LEFT:
         reg(0x1000 | op, 10, 10, 11)
-    else if lex.eq(t, ">>"):
+    else if t == ir.SHIFT_RIGHT:
         if !unsigned:
             op = op | 0x40000000
         reg(0x5000 | op, 10, 10, 11)
-    else if lex.eq(t, "&"):
+    else if t == ir.AND:
         reg(0x7033, 10, 10, 11)
-    else if lex.eq(t, "|"):
+    else if t == ir.OR:
         reg(0x6033, 10, 10, 11)
-    else if lex.eq(t, "^"):
+    else if t == ir.XOR:
         reg(0x4033, 10, 10, 11)
     else:
-        return lex.error(t, "unsupported RISC-V binary operation")
+        return errors.fail("unsupported RISC-V binary operation")
     return narrow(ty)
 
 pub func copy(words: Int) -> Int:
@@ -274,7 +275,7 @@ uses io:
         bin.word(0x73)
         return push(0)
     if !host.semihosting():
-        return host.fail("firmware print requires --semihosting")
+        return errors.fail("firmware print requires --semihosting")
     let top = bin.pos()
     branch(0, 12, 0, 32)
     integer(10, 3)

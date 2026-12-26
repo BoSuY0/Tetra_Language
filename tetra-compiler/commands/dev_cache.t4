@@ -11,7 +11,7 @@ import lib.core.wire as wire
 import lib.sys.linux as linux
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.errors as errors
 import base.input_log as log
 
 // All inputs of the last build, also of a failed one: it depends on nothing else.
@@ -196,13 +196,13 @@ uses io:
     total = 0
     let fd = files.own_directory(-100, str.text(dir), false)
     if fd < 0:
-        return host.fail("missing Surface artifacts")
+        return errors.fail("missing Surface artifacts")
     entries.start(0)
     while entries.advance(fd, 0):
         let leaf = entries.name(0)
         if total == 16 || entries.kind(0) != 8 ||
            !files.equal(leaf, "app") && !files.equal(paths.slice(leaf, 0, 4), "app."):
-            return host.fail("unexpected staged Surface artifact")
+            return errors.fail("unexpected staged Surface artifact")
         let file = content.inspect(fd, leaf)
         names[total] = str.intern(leaf)
         hashes[total] = file.hash
@@ -210,19 +210,19 @@ uses io:
         total += 1
     linux.close(fd as i64)
     if total == 0:
-        return host.fail("missing staged Surface build")
+        return errors.fail("missing staged Surface build")
     return total
 
 func current(fd: Int, i: Int) -> Int
 uses io:
     let f = files.own(fd, str.text(names[i]), 2048)
     if f < 0:
-        return host.fail("missing live generation artifact")
+        return errors.fail("missing live generation artifact")
     let mode = files.snapshot(f)
     let item = content.consume(f)
     linux.close(f as i64)
     if item.hash != hashes[i] || mode != modes[i]:
-        return host.fail("live generation changed outside surface dev")
+        return errors.fail("live generation changed outside surface dev")
     return mode
 
 func copy(
@@ -236,12 +236,12 @@ uses io:
     let leaf = str.text(name)
     let f = files.own(src, leaf, 2048)
     if f < 0:
-        return host.fail("missing candidate generation artifact")
+        return errors.fail("missing candidate generation artifact")
     let mode = files.permissions(f)
     let n = files.contents(f, data0)
     linux.close(f as i64)
     if n < 0:
-        return host.fail("cannot read candidate generation artifact")
+        return errors.fail("cannot read candidate generation artifact")
     let bytes = wire.view(data0, 0, n)
     let item = index(name)
     let dest = str.terminated(name)
@@ -249,7 +249,7 @@ uses io:
         current(dst, item)
         return files.replace(dst, dest, bytes, mode)
     if !live && (item < 0 || modes[item] != mode || hashes[item] != content.hash(bytes)):
-        return host.fail("warm generation cache changed")
+        return errors.fail("warm generation cache changed")
     return files.create_mode(dst, dest, bytes, mode)
 
 pub func transfer(from: Int, into: Int, live: Bool) -> Int
@@ -257,7 +257,7 @@ uses io:
     let src = files.own_directory(-100, str.text(from), false)
     let dst = files.own_directory(-100, str.text(into), false)
     if src < 0 || dst < 0:
-        return host.fail("cannot open Surface generation directories")
+        return errors.fail("cannot open Surface generation directories")
     var buffer = wire.allocate(67108865)
     if live:
         // Publish the manifest last. HTTP requests see only complete builds.

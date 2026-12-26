@@ -9,6 +9,7 @@ import check.code as ir
 import check.island_headers as headers
 import check.slots as slots
 import base.host as host
+import base.link_inputs as link_inputs
 import check.generic as gen
 import check.loans as loans
 import check.places as places
@@ -249,11 +250,11 @@ uses io:
     ir.emit(ir.LOCAL, data, 0)
     ir.emit(ir.LENGTH, 0, 0)
     ir.emit(ir.LOCAL, index, 0)
-    ir.emit(ir.BINARY, lex.span(host.append("-"), 1, 0), 1)
+    ir.emit(ir.BINARY, ir.SUB, 1)
     ir.emit(ir.BOUND, 0, ir.CELL)
     ir.emit(ir.LOCAL, index, 0)
     ir.emit(ir.LOCAL, stop, 0)
-    ir.emit(ir.BINARY, lex.span(host.append("+"), 1, 0), 1)
+    ir.emit(ir.BINARY, ir.ADD, 1)
     ir.emit(ir.SAVE, stop, 0)
     retire_span(ty, 0, data, index, stop)
     ir.emit(ir.IMM, 0, 0)
@@ -497,7 +498,7 @@ uses io:
     let source = sym.lookup(sym.owner(sym.current()), t)
     let next = lex.at()
     return source == staged || sym.inout_slice(source) && lex.same(next, t) &&
-        lex.eq(next + 1, "=") && lex.col(next) == lex.col(t - 2)
+        lex.is(next + 1, lex.ASSIGN) && lex.col(next) == lex.col(t - 2)
 
 func rotation(id: Int, t: Int) -> Bool
 uses io:
@@ -511,7 +512,7 @@ uses io:
             rotating = false
             return true
         let next = lex.at()
-        if sym.inout_slice(source) && lex.same(next, t) && lex.eq(next + 1, "=") &&
+        if sym.inout_slice(source) && lex.same(next, t) && lex.is(next + 1, lex.ASSIGN) &&
            lex.col(next) == lex.col(t - 2):
             rotating = true
             staging_at = next
@@ -1364,7 +1365,7 @@ uses io:
         return false
     var offset = 0
     leases.read(id)
-    while lex.accept("."):
+    while lex.skip(lex.DOT):
         if !sym.record(ty):
             lex.syntax(t, "expected a nested record")
             return false

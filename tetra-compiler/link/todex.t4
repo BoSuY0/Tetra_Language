@@ -9,6 +9,8 @@ import base.output as bin
 import base.digest as sha
 import base.files as files
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 const IDENTITY: String = "todex-signing.seed"
 
@@ -31,7 +33,7 @@ uses io:
         return false
     if !ed.public_key(key, public, 0, work):
         return false
-    return bin.compare(wire.view(public, 0, ed.PUBLIC_BYTES), host.view(9, ed.PUBLIC_BYTES)) == 0
+    return bin.compare(wire.view(public, 0, ed.PUBLIC_BYTES), corpus.view(9, ed.PUBLIC_BYTES)) == 0
 
 // A supplied signer pin never grants the local, unsandboxed execution policy.
 func local_signer(dir: Int) -> Bool
@@ -69,13 +71,13 @@ uses io:
         local = local_signer(dir)
         linux.close(dir as i64)
     let pin = host.signer()
-    let digest = sha.hex(host.view(9, ed.PUBLIC_BYTES))
+    let digest = sha.hex(corpus.view(9, ed.PUBLIC_BYTES))
     if host.running() && !local:
         card(digest, stdout)
         if pin.len == 0:
-            return host.fail("untrusted Todex signer; supply the expected --trust-signer")
+            return errors.fail("untrusted Todex signer; supply the expected --trust-signer")
     if pin.len != 0 && bin.compare(pin, digest) != 0:
-        return host.fail("untrusted Todex signer: supplied signer pin does not match")
+        return errors.fail("untrusted Todex signer: supplied signer pin does not match")
     if host.running():
         return host.authorize(local, windows)
     return 0

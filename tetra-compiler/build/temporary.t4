@@ -10,7 +10,7 @@ import base.output as bin
 import base.clock as clock
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.errors as errors
 import base.targets as targets
 
 pub struct Owner:
@@ -37,7 +37,7 @@ pub func suspend() -> Owner:
 pub func finish(owner: borrow Owner) -> Int
 uses io:
     if active != 0:
-        return host.fail("cannot close an outer staging area before its child")
+        return errors.fail("cannot close an outer staging area before its child")
     active = owner.id
     parent = owner.dir
     leaf = owner.name
@@ -46,7 +46,7 @@ uses io:
 pub func create(root: Int) -> Int
 uses io:
     if active != 0:
-        return host.fail("staging area already in use")
+        return errors.fail("staging area already in use")
     let fd = paths.directories(root, false)
     defer:
         linux.close(fd as i64)
@@ -57,7 +57,7 @@ uses io:
     let name = str.terminated(leaf)
     unsafe:
         if linux.syscall3(258u64, fd as u64, name.data as u64, 448u64) != 0i64:
-            return host.fail("cannot reserve a private staging directory")
+            return errors.fail("cannot reserve a private staging directory")
     parent = root
     active = paths.join(root, leaf)
     return active
@@ -89,7 +89,7 @@ uses io:
         if sub == -2 && patience != 0i64:
             return true
         if sub < 0:
-            host.fail("cannot safely descend into directory")
+            errors.fail("cannot safely descend into directory")
         discard(sub, depth, cache)
         linux.close(sub as i64)
         let done = unlink(dir, name, 512u64)
@@ -105,25 +105,25 @@ uses io:
         let name = entries.name(depth)
         if entries.kind(depth) == 4:
             if !erase(dir, name, depth + 1, cache):
-                return host.fail("cannot remove directory entry")
+                return errors.fail("cannot remove directory entry")
             continue
         let done = unlink(dir, name, 0u64)
         if done != 0i64 && (done != -2i64 || patience == 0i64):
-            return host.fail("cannot remove directory entry")
+            return errors.fail("cannot remove directory entry")
     return 0
 
 pub func close(root: Int) -> Int
 uses io:
     if active == 0 || root != active:
-        return host.fail("invalid staging handle")
+        return errors.fail("invalid staging handle")
     let fd = files.directory(-100, str.text(parent), false)
     if fd < 0:
-        return host.fail("missing staging area")
+        return errors.fail("missing staging area")
     defer:
         linux.close(fd as i64)
     // The pool keeps a NUL after each name.
     if !erase(fd, str.text(leaf), 0, false):
-        return host.fail("cannot release staging directory")
+        return errors.fail("cannot release staging directory")
     active = 0
     return 0
 
@@ -142,7 +142,7 @@ uses io:
     if dir == -2:
         return 0
     if dir < 0:
-        return host.fail("cannot open cache directory safely")
+        return errors.fail("cannot open cache directory safely")
     if target != 0:
         purge(dir, target, 0)
         linux.close(dir as i64)
@@ -151,7 +151,7 @@ uses io:
     linux.close(dir as i64)
     unsafe:
         if linux.syscall3(263u64, parent0 as u64, name.data as u64, 512u64) != 0i64:
-            return host.fail("cannot remove cache directory")
+            return errors.fail("cannot remove cache directory")
     return 0
 
 pub func clean(platform: Int) -> Int
@@ -171,10 +171,10 @@ uses io:
 pub func publish(root: Int, target: Int) -> Bool
 uses io:
     if active == 0 || root != active || paths.leaf(target) != target:
-        host.fail("invalid staging handle or destination")
+        errors.fail("invalid staging handle or destination")
     let fd = files.directory(-100, str.text(parent), false)
     if fd < 0:
-        host.fail("missing staging directory")
+        errors.fail("missing staging directory")
     defer:
         linux.close(fd as i64)
     let a = str.terminated(leaf)

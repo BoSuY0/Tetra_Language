@@ -34,6 +34,7 @@ import link.reloc as place
 import codegen.tobj as tobj
 import opt.lifetime as lifetime
 import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 var bounds: Int
@@ -129,14 +130,13 @@ uses io:
         return threads.helper()
     if tag == ir.SWITCH:
         return linux.switch_context(a != 0)
-    if tag >= ir.SCOPE && tag <= ir.CLOSE:
+    if ir.threads(tag):
         return threads.generate(tag, a, b, bounds)
-    if tag == ir.RAW_LOOKUP || tag == ir.RAW_SLICE || tag == ir.ATOMIC ||
-       tag >= ir.RAW_ALLOC && tag <= ir.RAW_RANGE:
+    if ir.raws(tag) || tag == ir.ATOMIC:
         return raw_memory.generate(tag, a, b, bounds)
-    if tag >= ir.ISLAND_OPEN && tag <= ir.ISLAND_CLOSE:
+    if ir.islands(tag):
         if host.kernel():
-            return host.fail("island mappings require Linux")
+            return errors.fail("island mappings require Linux")
         return regions.generate(tag, a, b, bounds)
     if tag == ir.BARRIER:
         return atomic.barrier(a)
@@ -156,7 +156,7 @@ uses io:
         return collections.generate(tag, a, bounds)
     if tag == ir.DESCRIPTOR || tag == ir.TRANSFER:
         if host.kernel():
-            return host.fail("networking requires Linux")
+            return errors.fail("networking requires Linux")
         return net.generate(tag, a, b)
     if tag == ir.CAST && sym.floating(a) || (tag == ir.CAST || tag == ir.NEG ||
        tag == ir.BINARY || tag == ir.REAL) && sym.floating(b):
@@ -172,7 +172,7 @@ uses io:
     if tag == ir.SYSTEM || ir.output(tag) || tag == ir.RUN_TEST || tag == ir.EXISTS ||
        tag == ir.NOW || tag == ir.WAIT_FD:
         if host.kernel():
-            return host.fail("freestanding i386 code cannot depend on Linux")
+            return errors.fail("freestanding i386 code cannot depend on Linux")
         return linux.generate(tag, a, b, bounds)
     return memory.generate(tag, a, b, bounds)
 

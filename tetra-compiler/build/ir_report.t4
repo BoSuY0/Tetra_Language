@@ -18,227 +18,6 @@ import check.effects as effects
 import check.signature as sig
 import check.symbols as sym
 
-func opcode(tag: Int) -> String:
-    if tag == ir.IMM:
-        return "imm"
-    if tag == ir.LOCAL:
-        return "local"
-    if tag == ir.SAVE:
-        return "save"
-    if tag == ir.GLOBAL:
-        return "global"
-    if tag == ir.STORE:
-        return "store"
-    if tag == ir.ARRAY:
-        return "array"
-    if tag == ir.INDEX:
-        return "index"
-    if tag == ir.PUT:
-        return "put"
-    if tag == ir.LENGTH:
-        return "length"
-    if tag == ir.TEXT:
-        return "text"
-    if tag == ir.CAST:
-        return "cast"
-    if tag == ir.CALL:
-        return "call"
-    if tag == ir.RET:
-        return "ret"
-    if tag == ir.POP:
-        return "pop"
-    if tag == ir.UNWIND:
-        return "unwind"
-    if tag == ir.JUMP:
-        return "jump"
-    if tag == ir.FALSE:
-        return "false"
-    if tag == ir.TRUE:
-        return "true"
-    if tag == ir.NEG:
-        return "neg"
-    if tag == ir.NOT:
-        return "not"
-    if tag == ir.BINARY:
-        return "binary"
-    if tag == ir.ENTER:
-        return "enter"
-    if tag == ir.BUFFER:
-        return "buffer"
-    if tag == ir.SYSTEM:
-        return "system"
-    if tag == ir.OUTPUT:
-        return "output"
-    if tag == ir.OFFSET:
-        return "offset"
-    if tag == ir.RECORD:
-        return "record"
-    if tag == ir.FIELD:
-        return "field"
-    if tag == ir.INC:
-        return "inc"
-    if tag == ir.LESS:
-        return "less"
-    if tag == ir.REF:
-        return "ref"
-    if tag == ir.DEREF:
-        return "deref"
-    if tag == ir.WRITE:
-        return "write"
-    if tag == ir.SETFIELD:
-        return "setfield"
-    if tag == ir.WIDE:
-        return "wide"
-    if tag == ir.FUNCTION:
-        return "function"
-    if tag == ir.DYNAMIC:
-        return "dynamic"
-    if tag == ir.READPTR:
-        return "readptr"
-    if tag == ir.WRITEPTR:
-        return "writeptr"
-    if tag == ir.COMPLEMENT:
-        return "complement"
-    if tag == ir.SWAP:
-        return "swap"
-    if tag == ir.COPY:
-        return "copy"
-    if tag == ir.TAG:
-        return "tag"
-    if tag == ir.DATA:
-        return "data"
-    if tag == ir.NEW:
-        return "new"
-    if tag == ir.WINDOW:
-        return "window"
-    if tag == ir.STRING_COPY:
-        return "string_copy"
-    if tag == ir.SCOPE:
-        return "scope"
-    if tag == ir.THREAD:
-        return "thread"
-    if tag == ir.JOIN:
-        return "join"
-    if tag == ir.CLOSE:
-        return "close"
-    if tag == ir.FOREIGN:
-        return "foreign"
-    if tag == ir.NOW:
-        return "now"
-    if tag == ir.WAIT_FD:
-        return "wait_fd"
-    if tag == ir.TABLE:
-        return "table"
-    if tag == ir.SWITCH:
-        return "switch"
-    if tag == ir.INVOKE:
-        return "invoke"
-    if tag == ir.EQUAL_TAG:
-        return "equal_tag"
-    if tag == ir.ASSEMBLY || tag == ir.X86_TEMPLATE:
-        return "assembly"
-    if tag == ir.BARRIER:
-        return "barrier"
-    if tag == ir.EXISTS:
-        return "exists"
-    if tag == ir.DESCRIPTOR:
-        return "descriptor"
-    if tag == ir.ROW_BASE:
-        return "row_base"
-    if tag == ir.ROW:
-        return "row"
-    if tag == ir.PROJECT:
-        return "project"
-    if tag == ir.ROW_STORE:
-        return "row_store"
-    if tag == ir.BOUND:
-        return "bound"
-    if tag == ir.ACQUIRE:
-        return "acquire"
-    if tag == ir.RELEASE:
-        return "release"
-    if tag == ir.TRANSFER:
-        return "transfer"
-    if tag == ir.ROTATE:
-        return "rotate"
-    if tag == ir.ALIGN_WORD:
-        return "align_word"
-    if tag == ir.RAW_ALLOC:
-        return "raw_alloc"
-    if tag == ir.RAW_DROP:
-        return "raw_drop"
-    if tag == ir.RAW_RANGE:
-        return "raw_range"
-    if tag == ir.RUN_TEST:
-        return "run_test"
-    if tag == ir.COUNT_BITS:
-        return "count_bits"
-    if tag == ir.REAL:
-        return "real"
-    if tag == ir.REPLACE_SLICE:
-        return "replace_slice"
-    if tag == ir.COLLECTION:
-        return "collection"
-    if tag == ir.COPY_INTO:
-        return "copy_into"
-    if tag == ir.C_ENTRY:
-        return "c_entry"
-    if tag == ir.C_INDIRECT:
-        return "c_indirect"
-    if tag == ir.ATOMIC:
-        return "atomic"
-    if tag == ir.PANIC:
-        return "panic"
-    if tag == ir.CHANNEL_OPEN:
-        return "channel_open"
-    if tag == ir.CHANNEL_CONTROL:
-        return "channel_control"
-    if tag == ir.CHANNEL_SEND:
-        return "channel_send"
-    if tag == ir.CHANNEL_RECEIVE:
-        return "channel_receive"
-    if tag == ir.SHARED_RANGE:
-        return "shared_range"
-    if tag == ir.BROKER:
-        return "broker"
-    if tag == ir.PACK_TOKEN:
-        return "pack_token"
-    if tag == ir.TAKE_TOKEN:
-        return "take_token"
-    if tag == ir.REQUIRE_CONSENT:
-        return "require_consent"
-    if tag == ir.SEAL:
-        return "seal"
-    if tag == ir.WIPE:
-        return "wipe"
-    if tag == ir.SLICE_OUTPUT:
-        return "slice_output"
-    if tag == ir.RAW_LOOKUP:
-        return "raw_lookup"
-    if tag == ir.ISLAND_OPEN:
-        return "island_open"
-    if tag == ir.ISLAND_TAKE:
-        return "island_take"
-    if tag == ir.ISLAND_CLOSE:
-        return "island_close"
-    if tag == ir.ENCLOSE:
-        return "enclose"
-    if tag == ir.SLICE_COPY:
-        return "slice_copy"
-    if tag == ir.TEXT_WINDOW:
-        return "text_window"
-    if tag == ir.ZERO:
-        return "zero"
-    if tag == ir.WASI:
-        return "wasi"
-    if tag == ir.IMPORT:
-        return "import"
-    if tag == ir.RAW_SLICE:
-        return "raw_slice"
-    if tag == ir.FRAME_SLICE:
-        return "frame_slice"
-    return "nop"
-
 pub func type_id(ty: Int, token: Int) -> Int
 uses io:
     let start = bin.pos()
@@ -285,7 +64,7 @@ func block(first: Int, limit: Int, end: Int) -> Int:
     json.key("successors")
     json.array()
     let op = ir.op(limit - 1)
-    if op >= ir.JUMP && op <= ir.TRUE:
+    if ir.branches(op):
         json.item()
         bin.number(ir.arg(limit - 1))
     if limit < end && op != ir.RET && op != ir.JUMP:
@@ -341,7 +120,8 @@ uses io:
     else if tag == ir.STRING_COPY && ir.arg(i) == ir.CONCAT:
         json.field("kind", "string_concat")
     else:
-        json.field("kind", opcode(tag))
+        json.key("kind")
+        json.quoted(ir.title(tag))
     json.number("block", start)
     json.number("stack_before", stack.height(i))
     if line > 0:
@@ -421,7 +201,7 @@ uses io:
             bin.raw("    ")
             bin.number(i)
             bin.byte0(32)
-            bin.raw(opcode(ir.op(i)))
+            bin.append(ir.title(ir.op(i)))
             if ir.op(i) != 0:
                 bin.byte0(32)
                 bin.number(ir.arg(i))

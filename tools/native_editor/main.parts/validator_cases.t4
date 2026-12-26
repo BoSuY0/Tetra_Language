@@ -75,7 +75,7 @@ uses io, link:
             // The reference ran through a tool that adds its own status line.
             let captured = str.join(str.intern(err), "exit status 1\n", 0)
             if captured != verdicts[i]:
-                return host.failure("wrong validator refusal: ", str.text(name))
+                return compiler_errors.failure("wrong validator refusal: ", str.text(name))
     if smoke:
         require(passed == 2, "wrong smoke acceptance count")
     else:

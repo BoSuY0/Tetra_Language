@@ -5,7 +5,6 @@ module codegen.arm64
 import codegen.storage as storage
 import codegen.neon as neon
 import opt.lanes as lanes
-import check.lexer as lex
 import check.code as ir
 import check.scalar_trap as scalar
 import link.elf as elf
@@ -16,6 +15,7 @@ import link.macho as macho
 import link.tables as tables
 import opt.lifetime as lifetime
 import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 var bounds: Int
@@ -85,23 +85,23 @@ func slot(offset: Int) -> Int:
     return emit(0x8b0203a2u32) // add x2, x29, x2
 
 func condition(t: Int, unsigned: Bool) -> Int:
-    if lex.eq(t, "=="):
+    if t == ir.EQUAL:
         return 0
-    if lex.eq(t, "!="):
+    if t == ir.UNEQUAL:
         return 1
-    if lex.eq(t, "<"):
+    if t == ir.BELOW:
         if unsigned:
             return 3
         return 11
-    if lex.eq(t, ">="):
+    if t == ir.AT_LEAST:
         if unsigned:
             return 2
         return 10
-    if lex.eq(t, ">"):
+    if t == ir.ABOVE:
         if unsigned:
             return 8
         return 12
-    if lex.eq(t, "<="):
+    if t == ir.AT_MOST:
         if unsigned:
             return 9
         return 13
@@ -175,16 +175,16 @@ uses io:
         if cc == 13:
             return predicate(9)
         return predicate(cc)
-    if lex.eq(t, "+") || lex.eq(t, "+="):
+    if t == ir.ADD:
         emit(0x1e212800u32 | form)
-    else if lex.eq(t, "-") || lex.eq(t, "-="):
+    else if t == ir.SUB:
         emit(0x1e213800u32 | form)
-    else if lex.eq(t, "*") || lex.eq(t, "*="):
+    else if t == ir.MUL:
         emit(0x1e210800u32 | form)
-    else if lex.eq(t, "/"):
+    else if t == ir.DIV:
         emit(0x1e211800u32 | form)
     else:
-        return lex.error(t, "unsupported ARM64 floating operation")
+        return errors.fail("unsupported ARM64 floating operation")
     return packed(ty)
 
 func clamp(limit: Int, lower: Bool) -> Int:
@@ -241,13 +241,13 @@ func count_bits(ty: Int, t: Int) -> Int:
         width = 8
     if width < 64:
         emit(0xd3400000u32 | ((width - 1) << 10) as u32)
-    if lex.eq(t, "popcnt"):
+    if t == ir.COUNT_ONES:
         emit(0x9e670000u32)
         emit(0xe205800u32)
         emit(0xe31b800u32)
         emit(0xe013c00u32)
         return push(0)
-    if lex.eq(t, "ctz"):
+    if t == ir.TRAILING_ZEROS:
         if width < 64:
             integer(1, 1)
             emit(0xaa010000u32 | (width << 10) as u32)
@@ -268,41 +268,41 @@ uses io:
     let cc = condition(t, unsigned)
     if cc >= 0:
         return compare(cc)
-    if lex.eq(t, "+") || lex.eq(t, "+="):
+    if t == ir.ADD:
         emit(0x8b010000u32)
-    else if lex.eq(t, "-") || lex.eq(t, "-="):
+    else if t == ir.SUB:
         emit(0xcb010000u32)
-    else if lex.eq(t, "*") || lex.eq(t, "*="):
+    else if t == ir.MUL:
         emit(0x9b017c00u32)
-    else if lex.eq(t, "/") || lex.eq(t, "%"):
+    else if t == ir.DIV || t == ir.REM:
         emit(0xb5000041u32) // cbnz x1, +8
         failed(scalar_fail)
         var div = 0x9ac10c00u32
         if unsigned:
             div = 0x9ac10800u32
-        if lex.eq(t, "%"):
+        if t == ir.REM:
             emit(div | 2u32)
             emit(0x9b018040u32) // msub x0, x2, x1, x0
         else:
             emit(div)
-    else if lex.eq(t, "&"):
+    else if t == ir.AND:
         emit(0x8a010000u32)
-    else if lex.eq(t, "|"):
+    else if t == ir.OR:
         emit(0xaa010000u32)
-    else if lex.eq(t, "^"):
+    else if t == ir.XOR:
         emit(0xca010000u32)
-    else if lex.eq(t, "<<") || lex.eq(t, ">>"):
+    else if t == ir.SHIFT_LEFT || t == ir.SHIFT_RIGHT:
         var shift = 0x1ac12000u32
         if ty == 5 || ty == 8:
             shift = shift | 0x80000000u32
-        if lex.eq(t, ">>"):
+        if t == ir.SHIFT_RIGHT:
             if unsigned:
                 shift = shift | 0x400u32
             else:
                 shift = shift | 0x800u32
         emit(shift)
     else:
-        return lex.error(t, "unsupported ARM64 binary operation")
+        return errors.fail("unsupported ARM64 binary operation")
     return narrow(ty)
 
 func literal(t: Int) -> Int
@@ -392,7 +392,7 @@ func memory(write: Bool, ty: Int, mode: Int) -> Int
 uses io:
     let ordered = mode == 1
     if sym.record(ty):
-        return host.fail("ARM64 record pointers require an ABI layout")
+        return errors.fail("ARM64 record pointers require an ABI layout")
     if write:
         pop(1)
     pop(0)
@@ -715,7 +715,7 @@ uses io:
             return 0
         integer(1, a * 16)
         return emit(0x8b2163ffu32)
-    if tag == ir.LOCAL || tag == ir.SAVE || tag == ir.INC || tag == ir.REF:
+    if ir.frame_word(tag):
         slot(a)
         if tag == ir.REF:
             return push(2)
@@ -908,14 +908,14 @@ uses io:
         integer(0, 1)
         service(macho.WRITE, 64)
         return push(0)
-    return host.fail("unsupported operation for ARM64")
+    return errors.fail("unsupported operation for ARM64")
 
 pub func generate() -> Int
 uses io:
     var memory_bytes = storage.bytes()
     if host.bare():
         if memory_bytes > 0x4000000:
-            return host.fail("freestanding ARM64 data exceeds available memory")
+            return errors.fail("freestanding ARM64 data exceeds available memory")
         memory_bytes += 2097152
     if host.macos():
         macho.header()

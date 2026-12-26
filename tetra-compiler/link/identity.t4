@@ -10,7 +10,7 @@ import lib.core.wire as wire
 import lib.sys.linux as linux
 import base.output as bin
 import link.transport as transport
-import base.host as host
+import base.errors as errors
 import base.process as process
 
 var certs: [128]Int
@@ -48,7 +48,7 @@ func time(seconds: i64) -> Int
 uses io:
     let date = calendar.from_unix(seconds)
     if !date.valid || date.year < 2000:
-        return host.fail("invalid certificate clock")
+        return errors.fail("invalid certificate clock")
     if date.year < 2050:
         bin.pair(23, 13)
     else:
@@ -158,7 +158,7 @@ uses io:
     let data = bin.view()
     let n = base64.encode(data.data, data.len, wire.write_ptr(scratch, 0, 4096), 4096)
     if scratch.status != 0 || n <= 0:
-        return host.fail("cannot encode mesh identity")
+        return errors.fail("cannot encode mesh identity")
     bin.rewind(0)
     bin.raw("-----BEGIN ")
     label(kind)
@@ -184,7 +184,7 @@ uses io:
 func signed(root: wire.View, work: inout ed.Workspace, signature: inout wire.Buffer) -> Int
 uses io:
     if !ed.sign(root, bin.view(), signature, 0, work):
-        return host.fail("cannot sign mesh identity")
+        return errors.fail("cannot sign mesh identity")
     algorithm()
     bin.triple(3, 65, 0)
     bin.append(wire.view(signature, 0, 64))
@@ -193,10 +193,10 @@ uses io:
 pub func issue(count: Int) -> Int
 uses io:
     if count < 1 || count > 125:
-        return host.fail("cluster limit: 125 services")
+        return errors.fail("cluster limit: 125 services")
     unsafe:
         if linux.clock_gettime(0u64, now.ptr as *mut u8) != 0i64:
-            return host.fail("cannot read certificate clock")
+            return errors.fail("cannot read certificate clock")
     var work = ed.workspace()
     var secret = wire.allocate(64)
     var public = wire.allocate(32)
@@ -210,19 +210,19 @@ uses io:
         wire.close(scratch)
         ed.close(work)
     if work.status != 0 || scratch.status != 0 || secret.status != 0:
-        return host.fail("cannot allocate certificate workspace")
+        return errors.fail("cannot allocate certificate workspace")
     if public.status != 0 || proof.status != 0:
-        return host.fail("cannot allocate certificate workspace")
+        return errors.fail("cannot allocate certificate workspace")
     var node: Int = -1
     while node <= count:
         var offset: Int = 0
         if node >= 0:
             offset = 32
         if !ed.generate_seed(secret, offset):
-            return host.fail("cannot generate mesh identity")
+            return errors.fail("cannot generate mesh identity")
         let key = wire.view(secret, offset, 32)
         if !ed.public_key(key, public, 0, work):
-            return host.fail("cannot derive mesh public key")
+            return errors.fail("cannot derive mesh public key")
         certificate(node, wire.view(public, 0, 32))
         signed(wire.view(secret, 0, 32), work, proof)
         let fd = pem(1, scratch)

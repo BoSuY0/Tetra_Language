@@ -64,8 +64,7 @@ uses io:
     if axis == 1:
         return matches(value, arch.system(id))
     if axis == 2:
-        return matches(value, arch.cpu(id)) || host.i386() && matches(value, "i386") ||
-            arch.x64(id) && matches(value, "x86_64")
+        return matches(value, arch.cpu(id)) || matches(value, arch.cpu_alias(id))
     if axis == 4:
         return matches(value, arch.abi(id))
     if axis == 16:
@@ -77,7 +76,7 @@ uses io:
             return matches(value, "enabled")
         return matches(value, "disabled")
     if axis == 64:
-        if host.desktop_scheduler():
+        if arch.has(arch.SWITCHED):
             return matches(value, "local")
         return matches(value, "relay")
     if axis == 256:
@@ -103,24 +102,25 @@ uses io:
         seen = seen | axis
         if axis == 8:
             // The freestanding guard denotes Web. Bare metal uses target_os.
-            selected = selected && host.wasm() && !host.wasi()
+            selected = selected && arch.has(arch.BROWSER)
         else:
             lex.need("=")
             selected = enabled(axis, lex.take(), futures) && selected
-        if lex.accept(")"):
+        if lex.skip(lex.CLOSE):
             break
         lex.need(",")
-    lex.accept(";")
+    lex.skip(lex.SEMICOLON)
     let next = lex.at()
-    if lex.kind(next) == 0 || lex.eq(next, "module") || lex.eq(next, "import") || lex.eq(next, ";"):
+    if lex.kind(next) == 0 || lex.is(next, lex.MODULE) || lex.is(next, lex.IMPORT) ||
+       lex.is(next, lex.SEMICOLON):
         lex.syntax(next, "@cfg expects a declaration")
     return selected
 
 func modifier(t: Int) -> Bool:
-    return lex.eq(t, "uses") || lex.eq(t, "budget") || lex.eq(t, "consent") ||
+    return lex.is(t, lex.USES) || lex.eq(t, "budget") || lex.eq(t, "consent") ||
         lex.eq(t, "privacy") || lex.eq(t, "noblock") || lex.eq(t, "noalloc") ||
-        lex.eq(t, "realtime") || lex.eq(t, "nothrow") || lex.eq(t, "where") ||
-        lex.eq(t, "throws")
+        lex.eq(t, "realtime") || lex.eq(t, "nothrow") || lex.is(t, lex.WHERE) ||
+        lex.is(t, lex.THROWS)
 
 pub func skip_declaration() -> Int
 uses io:
@@ -135,18 +135,18 @@ uses io:
             if !attribute:
                 return t
             attribute = false
-        if lex.eq(t, "@") && lex.col(t) == 1:
+        if lex.is(t, lex.AT) && lex.col(t) == 1:
             attribute = true
-        if lex.eq(t, "("):
+        if lex.is(t, lex.OPEN):
             depth += 1
-        if lex.eq(t, ")"):
+        if lex.is(t, lex.CLOSE):
             depth -= 1
         if depth < 0:
             return lex.syntax(t, "unexpected closing delimiter")
         lex.take()
-        if depth == 0 && lex.eq(t, "{"):
+        if depth == 0 && lex.is(t, lex.BEGIN):
             return lex.skip_block(true, 1)
-        if depth == 0 && lex.eq(t, ":") && lex.line(t) != lex.line(t + 1):
+        if depth == 0 && lex.is(t, lex.COLON) && lex.line(t) != lex.line(t + 1):
             return lex.skip_block(false, 1)
     if depth != 0:
         return lex.syntax(lex.at(), "unclosed delimiter")

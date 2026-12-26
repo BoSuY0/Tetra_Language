@@ -35,7 +35,7 @@ func facility(name: Int) -> Int
 uses io:
     let fd = files.source(str.text(name))
     if fd < 0:
-        return host.failure("missing editor facility: ", str.text(name))
+        return compiler_errors.failure("missing editor facility: ", str.text(name))
     fingerprint(name, digest.measure(fd).hash)
     return linux.close(fd as i64) as Int
 
@@ -133,7 +133,7 @@ uses io, link:
     if result.status != 0 || result.exit.status != 0 || result.exit.signal != 0 ||
        !allowed || (comparing || code == 0 || code == 42) && err.len != 0:
         stream.write(2, err)
-        host.failure("unexpected editor process result: ", str.text(id))
+        compiler_errors.failure("unexpected editor process result: ", str.text(id))
     if code == 1 || code == 2:
         require(out.len == 0 && err.len > 0, "expected a diagnostic only")
         return err

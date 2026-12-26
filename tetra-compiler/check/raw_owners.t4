@@ -111,7 +111,7 @@ uses io:
 pub func parameters(id: Int) -> Int
 uses io:
     temporary = 0
-    if host.object() && !host.windows() && !host.macos() && sym.effect(id) & 2 != 0:
+    if host.object() && host.complete_runtime() && sym.effect(id) & 2 != 0:
         temporary_scope()
     var i: Int = 0
     while i < sym.size(id):

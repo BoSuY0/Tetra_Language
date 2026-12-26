@@ -7,7 +7,7 @@ import check.atomic as atomic
 import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.errors as errors
 
 const NEVER: Int = 0
 const ALWAYS: Int = 1
@@ -30,7 +30,7 @@ uses io:
             end += 1
         let value = paths.slice(text, start, end)
         if value.len == 0 || sorted && bin.compare(last, value) >= 0:
-            return host.failure("invalid builtin list: ", text)
+            return errors.failure("invalid builtin list: ", text)
         json.item()
         json.quoted(value)
         last = value
@@ -41,7 +41,7 @@ func entry(name: Int, params: wire.View, result: borrow String, effects: borrow 
     flags: Int) -> Int
 uses io:
     if str.compare(previous, name) >= 0 || result.len == 0:
-        return host.failure("invalid or unordered builtin: ", str.text(name))
+        return errors.failure("invalid or unordered builtin: ", str.text(name))
     previous = name
     count += 1
     json.item()
@@ -66,7 +66,7 @@ uses io:
     else if policy == NEVER:
         json.field("unsafe_policy", "never")
     else:
-        return host.failure("unknown builtin safety policy: ", str.text(name))
+        return errors.failure("unknown builtin safety policy: ", str.text(name))
     return json.close()
 
 func declare(
@@ -143,7 +143,7 @@ uses io:
     widths(atomic.LOAD, "load")
     widths(atomic.STORE, "store")
     if count - before != 235:
-        return host.fail("unexpected atomic builtin coverage")
+        return errors.fail("unexpected atomic builtin coverage")
     return count
 
 pub func emit() -> Int
@@ -154,5 +154,5 @@ uses io:
     json.array()
     declarations()
     if count != 482:
-        return host.fail("unexpected builtin coverage")
+        return errors.fail("unexpected builtin coverage")
     return json.close()

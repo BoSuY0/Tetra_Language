@@ -33,17 +33,17 @@
 : repo/unit/property.t4
 + module property
 +
-+ import base.host as host
++ import base.argv as argv
 +
 + func main() -> Int
 + uses io:
-+     let end = host.read_args()
-+     var at = host.next_arg(0)
++     let end = argv.read()
++     var at = argv.next_arg(0)
 +     while at < end:
-+         let v = host.argument_view(at)
++         let v = argv.view(at)
 +         if v.len > 2:
 +             return 1
-+         at = host.next_arg(at)
++         at = argv.next_arg(at)
 +     return 0
 : repo/tools/native_verify/tests.entries
 + source unit/shift.t4

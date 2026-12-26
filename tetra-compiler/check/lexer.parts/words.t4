@@ -1,0 +1,243 @@
+// The numbers of the signs and of the words of the language. The scanner stores the number of
+// each token in its row, so the parser compares numbers and not text.
+// A sign has the code of its first byte. A longer sign adds its last byte.
+module check.lexer
+
+pub const OPEN: Int = 40
+pub const CLOSE: Int = 41
+pub const LEFT: Int = 91
+pub const RIGHT: Int = 93
+pub const BEGIN: Int = 123
+pub const END: Int = 125
+pub const COMMA: Int = 44
+pub const DOT: Int = 46
+pub const COLON: Int = 58
+pub const SEMICOLON: Int = 59
+pub const QUESTION: Int = 63
+pub const AT: Int = 64
+pub const NOT: Int = 33
+pub const TILDE: Int = 126
+pub const ASSIGN: Int = 61
+pub const PLUS: Int = 43
+pub const MINUS: Int = 45
+pub const STAR: Int = 42
+pub const SLASH: Int = 47
+pub const PERCENT: Int = 37
+pub const AMPERSAND: Int = 38
+pub const BAR: Int = 124
+pub const CARET: Int = 94
+pub const LESS: Int = 60
+pub const MORE: Int = 62
+pub const ARROW: Int = 11582
+pub const EQUAL: Int = 15677
+pub const UNEQUAL: Int = 8509
+pub const AT_MOST: Int = 15421
+pub const AT_LEAST: Int = 15933
+pub const BOTH: Int = 9766
+pub const EITHER: Int = 31868
+pub const SHIFT_LEFT: Int = 15420
+pub const SHIFT_RIGHT: Int = 15934
+pub const UNTIL: Int = 11836
+pub const THROUGH: Int = 11837
+
+// The words follow the signs. All other words have the number 1.
+const WORDS: Int = 32768
+pub const AS: Int = 32768
+pub const ASYNC: Int = 32769
+pub const AWAIT: Int = 32770
+pub const BORROW: Int = 32771
+pub const BREAK: Int = 32772
+pub const CASE: Int = 32773
+pub const CATCH: Int = 32774
+pub const CONST: Int = 32775
+pub const CONSUME: Int = 32776
+pub const CONTINUE: Int = 32777
+pub const CORE: Int = 32778
+pub const DEFER: Int = 32779
+pub const ELSE: Int = 32780
+pub const ENUM: Int = 32781
+pub const EXPECT: Int = 32782
+pub const FALSE: Int = 32783
+pub const FN: Int = 32784
+pub const FOR: Int = 32785
+pub const FREE: Int = 32786
+pub const FUN: Int = 32787
+pub const FUNC: Int = 32788
+pub const IF: Int = 32789
+pub const IMPORT: Int = 32790
+pub const IN: Int = 32791
+pub const LET: Int = 32792
+pub const MATCH: Int = 32793
+pub const MODULE: Int = 32794
+pub const NONE: Int = 32795
+pub const PRINT: Int = 32796
+pub const PUB: Int = 32797
+pub const RETURN: Int = 32798
+pub const STRUCT: Int = 32799
+pub const TEST: Int = 32800
+pub const THROW: Int = 32801
+pub const THROWS: Int = 32802
+pub const TRUE: Int = 32803
+pub const TRY: Int = 32804
+pub const UNSAFE: Int = 32805
+pub const USES: Int = 32806
+pub const VAL: Int = 32807
+pub const VAR: Int = 32808
+pub const WHERE: Int = 32809
+pub const WHILE: Int = 32810
+pub const ALIGNOF: Int = 32811
+pub const ASM: Int = 32812
+pub const BSWAP16: Int = 32813
+pub const BSWAP32: Int = 32814
+pub const BSWAP64: Int = 32815
+pub const CLZ: Int = 32816
+pub const CTZ: Int = 32817
+pub const POPCNT: Int = 32818
+pub const DECLASSIFY: Int = 32819
+pub const DROP: Int = 32820
+pub const METHOD: Int = 32821
+pub const MAKE_U8: Int = 32822
+pub const MAKE_I32: Int = 32823
+pub const MAKE_U16: Int = 32824
+pub const MAKE_BOOL: Int = 32825
+pub const OFFSETOF: Int = 32826
+pub const PACK_BITS: Int = 32827
+pub const RAW: Int = 32828
+pub const ROTL: Int = 32829
+pub const ROTR: Int = 32830
+pub const SECRET: Int = 32831
+pub const SIZEOF: Int = 32832
+pub const SIMD: Int = 32833
+pub const VEC2: Int = 32834
+pub const VEC3: Int = 32835
+pub const VEC4: Int = 32836
+
+const SLOTS: Int = 512
+
+var slots: [512]u8
+var first_letter: [128]u16
+var letters: [1024]u8
+var listed: Int
+var used: Int
+
+func list(number: Int, text: borrow String) -> Int:
+    var h = 0
+    first_letter[number - WORDS] = used as u16
+    for i in 0..<text.len:
+        letters[used] = text[i]
+        used += 1
+        h = h * 31 + text[i] as Int & 131071
+    letters[used] = 0u8
+    used += 1
+    h = h & SLOTS - 1
+    while slots[h] != 0u8:
+        h = h + 1 & SLOTS - 1
+    listed += 1
+    slots[h] = (number - WORDS + 1) as u8
+    return number
+
+func learn() -> Int:
+    if listed != 0:
+        return listed
+    list(AS, "as")
+    list(ASYNC, "async")
+    list(AWAIT, "await")
+    list(BORROW, "borrow")
+    list(BREAK, "break")
+    list(CASE, "case")
+    list(CATCH, "catch")
+    list(CONST, "const")
+    list(CONSUME, "consume")
+    list(CONTINUE, "continue")
+    list(CORE, "core")
+    list(DEFER, "defer")
+    list(ELSE, "else")
+    list(ENUM, "enum")
+    list(EXPECT, "expect")
+    list(FALSE, "false")
+    list(FN, "fn")
+    list(FOR, "for")
+    list(FREE, "free")
+    list(FUN, "fun")
+    list(FUNC, "func")
+    list(IF, "if")
+    list(IMPORT, "import")
+    list(IN, "in")
+    list(LET, "let")
+    list(MATCH, "match")
+    list(MODULE, "module")
+    list(NONE, "none")
+    list(PRINT, "print")
+    list(PUB, "pub")
+    list(RETURN, "return")
+    list(STRUCT, "struct")
+    list(TEST, "test")
+    list(THROW, "throw")
+    list(THROWS, "throws")
+    list(TRUE, "true")
+    list(TRY, "try")
+    list(UNSAFE, "unsafe")
+    list(USES, "uses")
+    list(VAL, "val")
+    list(VAR, "var")
+    list(WHERE, "where")
+    list(WHILE, "while")
+    list(ALIGNOF, "alignof")
+    list(ASM, "asm")
+    list(BSWAP16, "bswap16")
+    list(BSWAP32, "bswap32")
+    list(BSWAP64, "bswap64")
+    list(CLZ, "clz")
+    list(CTZ, "ctz")
+    list(POPCNT, "popcnt")
+    list(DECLASSIFY, "declassify")
+    list(DROP, "drop")
+    list(METHOD, "__method")
+    list(MAKE_U8, "make_u8")
+    list(MAKE_I32, "make_i32")
+    list(MAKE_U16, "make_u16")
+    list(MAKE_BOOL, "make_bool")
+    list(OFFSETOF, "offsetof")
+    list(PACK_BITS, "pack_bits")
+    list(RAW, "raw")
+    list(ROTL, "rotl")
+    list(ROTR, "rotr")
+    list(SECRET, "secret")
+    list(SIZEOF, "sizeof")
+    list(SIMD, "simd")
+    list(VEC2, "vec2")
+    list(VEC3, "vec3")
+    list(VEC4, "vec4")
+    return listed
+
+// The number of a word. The scanner already knows the hash of its spelling.
+func numbered(start: Int, size: Int, hash: Int) -> Int:
+    var h = hash & SLOTS - 1
+    while slots[h] != 0u8:
+        let n = slots[h] as Int - 1
+        let first = first_letter[n] as Int
+        var i = 0
+        while i < size && letters[first + i] as Int == corpus.byte_at(start + i):
+            i += 1
+        if i == size && letters[first + i] == 0u8:
+            return WORDS + n
+        h = h + 1 & SLOTS - 1
+    return 1
+
+// The number of a sign.
+pub func signed(start: Int, size: Int) -> Int:
+    let c = corpus.byte_at(start)
+    if size == 1:
+        return c
+    if size == 2:
+        return c * 256 + corpus.byte_at(start + 1)
+    let last = c * 256 + corpus.byte_at(start + 2)
+    if c == DOT:
+        return last
+    return last + 128
+
+pub func sign(t: Int) -> Int:
+    return tape.tag(t)
+
+pub func is(t: Int, number: Int) -> Bool:
+    return tape.tag(t) == number

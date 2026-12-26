@@ -8,13 +8,17 @@ import base.output as bin
 import link.receipts as receipts
 import base.generated as generated
 import base.host as host
+import base.launcher as launcher
+import base.corpus as corpus
+import base.errors as errors
+import base.targets as targets
 
 pub func identifier(t: Int) -> Int:
     let length = lex.end(t) - lex.begin(t)
     bin.uleb(length)
     var i = lex.begin(t)
     while i < lex.end(t):
-        bin.byte0(host.byte_at(i))
+        bin.byte0(corpus.byte_at(i))
         i += 1
     return length
 
@@ -38,7 +42,7 @@ uses io:
     if lex.kind(t) == 4:
         var offset = lex.begin(t)
         while offset < lex.end(t):
-            bin.byte0(host.byte_at(offset))
+            bin.byte0(corpus.byte_at(offset))
             offset += 1
         return bin.pos() - start
     let first = quoted.quote(lex.begin(t))
@@ -47,22 +51,22 @@ uses io:
     var i = first + width
     let end = lex.end(t) - width
     while i < end:
-        var c = host.byte_at(i)
+        var c = corpus.byte_at(i)
         if c == 92 && !plain:
             i += 1
-            c = host.byte_at(i)
+            c = corpus.byte_at(i)
             if c == 117:
                 let value = quoted.unicode(i, end)
                 if value < 0:
                     return lex.syntax(t, "bad Unicode escape")
                 scalar(value)
-                while host.byte_at(i) != 125:
+                while corpus.byte_at(i) != 125:
                     i += 1
                 i += 1
                 continue
             if c == 120:
-                let high = lex.digit(host.byte_at(i + 1))
-                let low = lex.digit(host.byte_at(i + 2))
+                let high = lex.digit(corpus.byte_at(i + 1))
+                let low = lex.digit(corpus.byte_at(i + 2))
                 if low < 0 || high < 0 || i + 2 >= end:
                     return lex.error(t, "bad hexadecimal escape")
                 c = high * 16 + low
@@ -88,7 +92,7 @@ uses io:
     return length
 
 pub func same_source() -> Bool:
-    return bin.compare(bin.view(), host.view(0, host.length() - 1)) == 0
+    return bin.compare(bin.view(), corpus.view(0, corpus.length() - 1)) == 0
 
 pub func save() -> Int
 uses io:
@@ -100,14 +104,14 @@ uses io:
         receipts.remember(0, bin.tail(offset))
     if host.saving():
         generated.save(host.destination(), bin.tail(offset), host.mode(), false)
-        if !host.running() || host.wasm():
+        if !host.running() || targets.has(targets.MODULE):
             return 0
     let fd = host.create()
     bin.send_from(fd, offset)
     if host.testing() || host.kind() == 9:
         return host.retain(fd)
     if host.running() && !host.captured():
-        return host.launch(fd)
+        return launcher.run(fd)
     if linux.close(fd as i64) != 0i64:
-        return host.fail("output close failed")
+        return errors.fail("output close failed")
     return 0

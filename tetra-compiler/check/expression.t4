@@ -37,7 +37,9 @@ import check.ui as ui
 import check.layout as layout
 import base.diagnostic as diagnostic
 import base.host as host
+import base.corpus as corpus
 import base.output as bin
+import base.targets as targets
 import check.signature as sig
 import check.generic as gen
 import check.loans as loans
@@ -103,7 +105,7 @@ uses io:
     regions[level] = id
     capacities[level] = limit
     storage_base[level] = 0
-    if !host.bare() && !host.riscv() && !host.thumb():
+    if targets.has(targets.MANAGED):
         if islands.supported() && (host.islands_debug() || limit > ir.ISLAND_STACK):
             // A stack page may also contain unrelated live data. Only an
             // island with a private mapping can be protected on scope exit.
@@ -151,7 +153,7 @@ uses io:
     let address = sym.value(id)
     if kind == sym.ROWS:
         var direct: Int = 0
-        if lex.eq(lex.at(), "[") || lex.eq(lex.at(), ".") && lex.eq(lex.at() + 1, "len"):
+        if lex.is(lex.at(), lex.LEFT) || lex.is(lex.at(), lex.DOT) && lex.eq(lex.at() + 1, "len"):
             direct = 1
         ir.emit(ir.ROW_BASE, id, direct)
         return sym.typ(id)
@@ -191,14 +193,14 @@ uses io:
 func table_value(id: Int, name: Int, expected: Int) -> Int
 uses io:
     let next = lex.at()
-    if lex.eq(next, "[") || lex.eq(next, ".") &&
+    if lex.is(next, lex.LEFT) || lex.is(next, lex.DOT) &&
        (lex.eq(next + 1, "len") || lex.eq(next + 1, "copy")):
         return place(id)
     let ty = sym.typ(id)
     let n = sym.size(id)
     // A raw data pointer must also refer to a copy, never to read-only
     // image data. Use the same contiguous layout as an explicit slice.
-    let pointer = lex.eq(next, ".") && lex.eq(next + 1, "ptr")
+    let pointer = lex.is(next, lex.DOT) && lex.eq(next + 1, "ptr")
     if sym.margin(id) != 0 && !sym.slice(expected) && !pointer:
         let fixed = tuples.fixed(name, sym.item(ty), n)
         var i = 0
@@ -245,9 +247,9 @@ uses io:
         views.changed(id, t)
     if sensitive.borrowed(id) || sensitive.contains(ty, 0) != 0:
         return lex.confidential(t, "privacy storage cannot be passed inout")
-    if !lex.eq(lex.at(), "."):
+    if !lex.is(lex.at(), lex.DOT):
         islands.change(id, t, ty, writeback)
-    if lex.accept("."):
+    if lex.skip(lex.DOT):
         if !sym.record(ty):
             return lex.syntax(t, "expected a mutable record")
         if sym.overlay(ty - 32):
@@ -257,7 +259,7 @@ uses io:
         leases.project(leases.value(), field, t)
         var offset = sym.offset(ty - 32, field)
         var item = sym.argtype(ty - 32, field)
-        while lex.accept("."):
+        while lex.skip(lex.DOT):
             if !sym.record(item) || variants.tagged(item):
                 return lex.syntax(t, "expected a nested record")
             if sym.overlay(item - 32):
@@ -319,7 +321,7 @@ func arm_assembly() -> Int
 uses io:
     lex.need("(")
     arm.begin(lex.take())
-    while lex.accept(","):
+    while lex.skip(lex.COMMA):
         if lex.accept("options"):
             lex.need("(")
             lex.need("nostack")
@@ -331,7 +333,7 @@ uses io:
         lex.need("(")
         let reg = lex.take()
         lex.need(",")
-        if lex.eq(mode, "in"):
+        if lex.is(mode, lex.IN):
             arm.input(reg, parse(1))
         else if lex.eq(mode, "out") || lex.eq(mode, "lateout"):
             let id = sym.lookup(sym.owner(sym.current()), lex.ident())
@@ -363,13 +365,13 @@ uses io:
             if sym.kind(result) != 5 || sym.typ(result) != widths.USIZE || sym.indirect(result):
                 return lex.syntax(name, "expected a mutable usize output")
         else:
-            if !lex.eq(mode, "in"):
+            if !lex.is(mode, lex.IN):
                 return lex.syntax(mode, "expected in(\"a0\", value)")
             let ty = widths.storage(parse(1))
             if ty != 6 && ty != 8:
                 return lex.syntax(mode, "expected an unsigned machine word")
         lex.need(")")
-    if lex.accept(","):
+    if lex.skip(lex.COMMA):
         lex.need("options")
         lex.need("(")
         lex.need("nostack")
@@ -377,7 +379,7 @@ uses io:
         lex.need("volatile")
         lex.need(")")
     lex.need(")")
-    if host.thumb() && code >> 16 != 0:
+    if targets.machine() == targets.THUMB && code >> 16 != 0:
         ir.emit(ir.ASSEMBLY, code >> 16 & 65535, 0)
         ir.emit(ir.ASSEMBLY, code & 65535, 0)
     else:
@@ -389,35 +391,35 @@ uses io:
 
 func assembly(t: Int) -> Int
 uses io:
-    if unsafe_depth == 0 || host.wasm():
+    if unsafe_depth == 0 || targets.has(targets.MODULE):
         return lex.effects(t, "assembly requires unsafe native code")
-    if host.arm64():
+    if targets.machine() == targets.ARM64:
         return arm_assembly()
-    if (host.riscv() || host.thumb()) && host.bare():
+    if targets.has(targets.FIRMWARE):
         return chip_assembly()
-    if host.riscv():
+    if targets.machine() == targets.RISCV64:
         return lex.error(t, "unsupported target assembly")
     lex.need("(")
     let body = lex.take()
     x86.begin(body)
-    while lex.accept(",") && !lex.eq(lex.at(), ")"):
+    while lex.skip(lex.COMMA) && !lex.is(lex.at(), lex.CLOSE):
         let mode = lex.word()
         lex.need("(")
         if lex.eq(mode, "options") || lex.eq(mode, "clobber_abi"):
             x86.flags(mode)
             continue
         let reg = lex.take()
-        let inside = lex.accept(",")
+        let inside = lex.skip(lex.COMMA)
         if !inside:
             lex.need(")")
-        if lex.eq(mode, "in"):
+        if lex.is(mode, lex.IN):
             x86.input(reg, parse(1))
         else if lex.eq(mode, "out") || lex.eq(mode, "lateout"):
             x86.output(reg, lex.ident(), lex.eq(mode, "lateout"))
         else:
             return lex.syntax(mode, "unknown assembly constraint")
         if inside:
-            lex.accept(",")
+            lex.skip(lex.COMMA)
             lex.need(")")
     lex.need(")")
     return x86.lower()
@@ -434,7 +436,7 @@ uses io:
     ir.emit(ir.REF, addr, 0)
     ir.emit(ir.ZERO, words, 0)
     sym.compatible(t, item, parse(1))
-    lex.accept(",")
+    lex.skip(lex.COMMA)
     lex.need(")")
     physical.pointer(ir.WRITEPTR, item, 0)
     ir.emit(ir.POP, 0, 0)
@@ -567,7 +569,7 @@ uses io:
             column += 1
             i += 1
         lex.need(")")
-    else if lex.eq(lex.at(), "("):
+    else if lex.is(lex.at(), lex.OPEN):
         if gen.template_id(id) == 0:
             return lex.syntax(lex.at(), "empty enum case takes no arguments")
         lex.take()
@@ -614,7 +616,7 @@ uses io:
 // before allocating ABI registers so the backend sees the actual lane types.
 func variadic_arguments(id: Int) -> Int
 uses io:
-    if !lex.eq(lex.at(), ",") || lex.eq(lex.at() + 1, ")"):
+    if !lex.is(lex.at(), lex.COMMA) || lex.is(lex.at() + 1, lex.CLOSE):
         return id
     let expanded = sym.fresh(sym.owner(id), sym.token(id), 18, false)
     sym.attenuate(expanded, sym.restricted(id))
@@ -624,7 +626,7 @@ uses io:
     while j < sym.size(id):
         sym.parameter(expanded, sym.argname(id, j), sym.argtype(id, j))
         j += 1
-    while lex.eq(lex.at(), ",") && !lex.eq(lex.at() + 1, ")"):
+    while lex.is(lex.at(), lex.COMMA) && !lex.is(lex.at() + 1, lex.CLOSE):
         lex.take()
         let start = lex.at()
         let previous = sensitive.source()
@@ -644,9 +646,9 @@ uses io:
 // Report the resolved module for a normal call. A callback signature has
 // no declaration name; describe the actual binding or field at the call.
 func call_name(t: Int, target: Int, dynamic: Bool) -> Int:
-    if dynamic && lex.eq(t, "(") && lex.kind(t - 1) == 1:
+    if dynamic && lex.is(t, lex.OPEN) && lex.kind(t - 1) == 1:
         let name = t - 1
-        if lex.eq(name - 1, ".") && lex.kind(name - 2) == 1:
+        if lex.is(name - 1, lex.DOT) && lex.kind(name - 2) == 1:
             bin.raw("function-typed struct field call '")
             sig.token(name - 2)
             bin.byte0(46)
@@ -663,7 +665,7 @@ func call_name(t: Int, target: Int, dynamic: Bool) -> Int:
     let stop = catalog.name_end(unit)
     bin.byte0(39)
     if stop > first:
-        bin.append(host.view(first, stop - first))
+        bin.append(corpus.view(first, stop - first))
         bin.byte0(46)
     sig.token(sym.token(target))
     return bin.byte0(39)
@@ -693,13 +695,13 @@ func callback_overlap(site: Int, target: Int, index: Int, first: Int, t: Int,
     mark: Int,
     mode: Int) -> Int
 uses io:
-    if index == 0 || t != first + 2 * index || !lex.eq(site, "(") ||
+    if index == 0 || t != first + 2 * index || !lex.is(site, lex.OPEN) ||
        lex.kind(site - 1) != 1 || !sym.local_name(site - 1):
         return 0
     var prior = 0
     for i in 0..<index:
         let p = first + 2 * i
-        if lex.kind(p) != 1 || !lex.eq(p + 1, ","):
+        if lex.kind(p) != 1 || !lex.is(p + 1, lex.COMMA):
             return 0
         if lex.same(p, t) && sym.mode(target, i) != 0 && sym.mode(target, i) != mode:
             prior = sym.mode(target, i)
@@ -748,7 +750,7 @@ uses io:
     if suspend || sym.asynchronous(id):
         islands.suspends(t)
     awaiting = 0
-    if sym.kind(id) == 9 || sym.kind(id) == 7 && lex.eq(lex.at(), "<"):
+    if sym.kind(id) == 9 || sym.kind(id) == 7 && lex.is(lex.at(), lex.LESS):
         id = catalog.specialize(id)
     if outcome.checked(sym.typ(id)) != (handling != 0):
         if handling == 0:
@@ -790,7 +792,7 @@ uses io:
                     return lex.error(t, "a fixed C definition cannot satisfy a variadic call")
                 ir.emit(ir.C_ENTRY, definition, 0)
                 c_callback = true
-    let braces = sym.kind(id) == 6 && !dispatch && lex.accept("{")
+    let braces = sym.kind(id) == 6 && !dispatch && lex.skip(lex.BEGIN)
     var trailing = !dispatch && !braces && closures.trailing(lex.at())
     if trailing && (sym.size(id) == 0 || receiver != 0 && sym.size(id) == 1):
         return lex.error(lex.at(), "unexpected trailing closure")
@@ -826,7 +828,7 @@ uses io:
         receiver_mode = mode0
         var self_start = receiver
         var self_stop = t - 1
-        while lex.eq(self_start, "(") && lex.eq(self_stop - 1, ")"):
+        while lex.is(self_start, lex.OPEN) && lex.is(self_stop - 1, lex.CLOSE):
             self_start += 1
             self_stop -= 1
         if lex.kind(self_start) == 1 && mode0 == 2:
@@ -855,7 +857,7 @@ uses io:
                     return lex.lifetime(t, "borrowed result would outlive temporary receiver")
                 destruction.temporary(receiver, self_type, true)
         else if mode0 >= 2:
-            if lex.eq(receiver, "?"):
+            if lex.is(receiver, lex.QUESTION):
                 return lex.ownership(t, "optional payload does not allow inout or consume")
             return lex.error(receiver, "mutable method requires a binding")
         if mode0 == 3:
@@ -874,12 +876,12 @@ uses io:
     var spill: Int = 0
     var prefix: Int = 0
     while i < sym.size(id):
-        if comma && !trailing && !lex.eq(lex.at(), ")"):
+        if comma && !trailing && !lex.is(lex.at(), lex.CLOSE):
             lex.need(",")
-            if lex.eq(lex.at(), ")") && sym.kind(id) != 6:
+            if lex.is(lex.at(), lex.CLOSE) && sym.kind(id) != 6:
                 return lex.syntax(lex.at(), "expected argument after comma")
         comma = false
-        if !braces && lex.eq(lex.at(), ")") && closures.trailing(lex.at() + 1):
+        if !braces && lex.is(lex.at(), lex.CLOSE) && closures.trailing(lex.at() + 1):
             lex.take()
             trailing = true
         var index = i
@@ -899,7 +901,7 @@ uses io:
                 prefix = i
                 spill = sym.reserve((sym.size(id) - i) * 8)
             lex.need(":")
-        else if dynamic && lex.kind(lex.at()) == 1 && lex.eq(lex.at() + 1, ":"):
+        else if dynamic && lex.kind(lex.at()) == 1 && lex.is(lex.at() + 1, lex.COLON):
             // A function type has no parameter names. Labels are positional.
             if i > 0 && !named:
                 return lex.error(lex.at(), "cannot mix labeled and unlabeled callback arguments")
@@ -910,9 +912,9 @@ uses io:
             return lex.error(lex.at(), "cannot mix labeled and unlabeled callback arguments")
         else if !dynamic && sym.kind(id) != 18:
             let next = lex.at()
-            let label = lex.kind(next) == 1 && lex.eq(next + 1, ":")
+            let label = lex.kind(next) == 1 && lex.is(next + 1, lex.COLON)
             let skip = label && lex.name(next) != lex.name(sym.argname(id, i))
-            if lex.eq(next, ")") || skip:
+            if lex.is(next, lex.CLOSE) || skip:
                 defaults.supply(id, i)
                 i += 1
                 continue
@@ -934,7 +936,8 @@ uses io:
         var lent = false
         var parted = false
         var ty: Int = 0
-        let single = lex.kind(start) == 1 && (lex.eq(start + 1, ",") || lex.eq(start + 1, ")"))
+        let single = lex.kind(start) == 1 && (lex.is(start + 1, lex.COMMA) ||
+            lex.is(start + 1, lex.CLOSE))
         if single && dynamic && mode == 1 && index > 0:
             let local = sym.local_id(start)
             if local != 0:
@@ -954,7 +957,7 @@ uses io:
         else if mode == 2:
             if lex.kind(start) != 1:
                 return lex.ownership(start, "inout argument must be a mutable local value")
-            if lex.eq(start + 1, "."):
+            if lex.is(start + 1, lex.DOT):
                 let local = sym.local_id(start)
                 if local > 65536 && sym.kind(local) != 2 && sym.kind(local) != 5:
                     let owner = views.argument_source(parent_view, local, sym.typ(local))
@@ -969,8 +972,8 @@ uses io:
             views.exchanged(sym.local_id(start), id, index, start, ty, dynamic)
             views.stored_by(sym.lookup(sym.owner(sym.current()), start), id, index, start,
                 dynamic)
-            if !lex.eq(lex.at(), ",") && !lex.eq(lex.at(), ")"):
-                if lex.eq(lex.at(), "["):
+            if !lex.is(lex.at(), lex.COMMA) && !lex.is(lex.at(), lex.CLOSE):
+                if lex.is(lex.at(), lex.LEFT):
                     return lex.ownership(start,
                         "an element cannot be inout, change a variable and store it back")
                 return lex.ownership(start, "inout argument must be a mutable local value")
@@ -1034,7 +1037,7 @@ uses io:
                 sensitive.escape(start, origin0, ty)
             var root = start
             var stop = lex.at()
-            while lex.eq(root, "(") && lex.eq(stop - 1, ")"):
+            while lex.is(root, lex.OPEN) && lex.is(stop - 1, lex.CLOSE):
                 root += 1
                 stop -= 1
             let local_path = loans.path_to(root, stop)
@@ -1152,7 +1155,7 @@ uses io:
             ty = expected
         // A direct capture-free function literal has a plain code
         // address. An arbitrary function value may carry an environment.
-        if expected == 19 && mode == 0 && sym.kind(id) == 3 && lex.eq(start, "fn") &&
+        if expected == 19 && mode == 0 && sym.kind(id) == 3 && lex.is(start, lex.FN) &&
            sym.callable(ty) && !closures.captured(ty - 65568) && !sym.asynchronous(ty - 65568):
             ty = 19
         let lends = lent && members.lend_name(expected, ty, parent_view)
@@ -1196,7 +1199,7 @@ uses io:
         selected_count -= 1
         selected_fields[selected_count] = 0u8
     if i > 0 && !trailing && sym.kind(id) == 6:
-        lex.accept(",")
+        lex.skip(lex.COMMA)
     if braces:
         lex.need("}")
     else if !trailing:
@@ -1339,7 +1342,7 @@ uses io:
     let width = sym.stride(result)
     let limit = capacities[scope]
     let token = lex.at()
-    let fixed = scope > 0 && lex.kind(token) == 2 && lex.eq(token + 1, ")")
+    let fixed = scope > 0 && lex.kind(token) == 2 && lex.is(token + 1, lex.CLOSE)
     // The explicit v2 ABI reports exhaustion in the running program, even
     // when the length is constant. Keep early rejection for static arenas.
     let runtime_check = (host.explicit_memory_v2() || host.islands_debug()) && islands.supported()
@@ -1437,7 +1440,7 @@ uses io:
         if join:
             tuples.add(t, result)
         count += 1
-        if !lex.accept(","):
+        if !lex.skip(lex.COMMA):
             break
     lex.need(")")
     views.suspend(t)
@@ -1495,7 +1498,7 @@ uses io:
     if lex.eq(t, "fiber_call") && sym.owner(sym.current()) == unit:
         sym.compatible(t, 8, parse(1))
         var n: Int = 0
-        while lex.accept(","):
+        while lex.skip(lex.COMMA):
             sym.compatible(t, 8, parse(1))
             n += 1
         lex.need(")")
@@ -1565,7 +1568,7 @@ uses io:
 
 func thread(t: Int) -> Int
 uses io:
-    if host.wasm():
+    if targets.has(targets.MODULE):
         return lex.error(t, "native threads require Linux")
     sym.require(t, 256)
     lex.need("(")
@@ -1596,7 +1599,7 @@ uses io:
     sym.require(t, 8)
     var unit = sym.owner(sym.current())
     var name = lex.ident()
-    if lex.accept("."):
+    if lex.skip(lex.DOT):
         unit = catalog.resolve(unit, name)
         if unit <= 0:
             return lex.error(name, "unknown worker module")
@@ -1618,13 +1621,13 @@ uses io:
     lex.need("(")
     let number = lex.number(lex.take())
     var count: Int = 0
-    while lex.accept(","):
+    while lex.skip(lex.COMMA):
         let argument = parse(1)
         if count >= 6 || !sym.integer(argument) && !sym.pointer(argument):
             return lex.error(t, "invalid runtime operation")
         count += 1
     lex.need(")")
-    if host.desktop_scheduler() && sym.owner(sym.current()) == catalog.actor_unit():
+    if targets.has(targets.SWITCHED) && sym.owner(sym.current()) == catalog.actor_unit():
         return actors.desktop(catalog.actor_unit(), number, count)
     ir.emit(ir.SYSTEM, number, count)
     return 5
@@ -1648,7 +1651,7 @@ uses io:
     if sym.owner(sym.current()) == unit:
         if lex.eq(t, "fiber_syscall"):
             return fixed_system(t)
-        if lex.eq(t, "fiber_wait") && host.desktop_scheduler() && !kernel:
+        if lex.eq(t, "fiber_wait") && targets.has(targets.SWITCHED) && !kernel:
             lex.need("(")
             sym.compatible(t, 1, parse(1))
             lex.need(")")
@@ -1716,7 +1719,7 @@ uses io:
             ir.emit(ir.FUNCTION, fn_id, 0)
             return 8
     sym.require(t, actors.effects(t))
-    if host.desktop_scheduler() && (lex.eq(t, "actor_node_connect") ||
+    if targets.has(targets.SWITCHED) && (lex.eq(t, "actor_node_connect") ||
        lex.eq(t, "actor_node_status") || lex.eq(t, "actor_export") || lex.eq(t, "spawn_remote")):
         return lex.error(t, "distributed actors require the Linux relay")
     if lex.eq(t, "actor_node_connect") || lex.eq(t, "spawn") || lex.eq(t, "send_typed"):
@@ -1786,9 +1789,8 @@ func mmio(t: Int, width: Int, write: Bool, port: Bool) -> Int
 uses io:
     if unsafe_depth == 0:
         return lex.effects(t, "volatile access requires unsafe")
-    let linux = host.target_id() == 1 || host.ilp32()
-    if host.wasm() || !host.check_only() && (port && !host.kernel() && !linux ||
-       width != 0 && !host.bare() && !linux && !host.arm64()):
+    if targets.has(targets.MODULE) || !host.check_only() &&
+       (port && !targets.has(targets.PORTS) || width != 0 && !targets.has(targets.DEVICE)):
         return lex.error(t, "unsupported target for MMIO")
     sym.require(t, 1024)
     var ty = width
@@ -1798,7 +1800,7 @@ uses io:
         if !sym.integer(ty) && ty != 2 && ty != 19 && !sym.floating(ty):
             return lex.syntax(t, "expected a scalar volatile access width")
         lex.type_close()
-    if (host.small() || host.i386()) && (ty == 5 || ty == 8 || ty == sym.F64):
+    if targets.register_bits(host.target_id()) == 32 && (ty == 5 || ty == 8 || ty == sym.F64):
         return lex.error(t, "64-bit volatile access requires a 64-bit target")
     lex.need("(")
     var kind: Int = 1
@@ -1825,7 +1827,7 @@ uses io:
 
 func barrier(t: Int) -> Int
 uses io:
-    if unsafe_depth == 0 || host.wasm():
+    if unsafe_depth == 0 || targets.has(targets.MODULE):
         return lex.effects(t, "memory barrier requires unsafe native code")
     lex.need("(")
     lex.need(")")
@@ -1957,35 +1959,73 @@ uses io:
         let lo = lex.wide(start, ty) as u32 as u64
         if (lex.high_word() as u64 << 32 | lo) > mask:
             return lex.error(start, "packed field value does not fit")
-    let and_op = lex.span(host.append("&"), 1, 0)
     let field_slot = sym.reserve(8)
     ir.emit(ir.SAVE, field_slot, 0)
     pack_mask(~(mask << offset), ty)
-    ir.emit(ir.BINARY, and_op, ty)
+    ir.emit(ir.BINARY, ir.AND, ty)
     ir.emit(ir.LOCAL, field_slot, 0)
     pack_mask(mask, ty)
-    ir.emit(ir.BINARY, and_op, ty)
+    ir.emit(ir.BINARY, ir.AND, ty)
     if offset != 0:
         ir.emit(ir.IMM, offset, 1)
-        ir.emit(ir.BINARY, lex.span(host.append("<<"), 2, 0), ty)
-    ir.emit(ir.BINARY, lex.span(host.append("|"), 1, 0), ty)
+        ir.emit(ir.BINARY, ir.SHIFT_LEFT, ty)
+    ir.emit(ir.BINARY, ir.OR, ty)
     return ty
 
+// The number of a binary operator, also of the one in a compound assignment.
+pub func operator(t: Int) -> Int:
+    let start = lex.begin(t)
+    let first = corpus.byte_at(start) as u8 as char
+    var next = ' '
+    if lex.end(t) > start + 1:
+        next = corpus.byte_at(start + 1) as u8 as char
+    if first == '=':
+        return ir.EQUAL
+    if first == '!':
+        return ir.UNEQUAL
+    if first == '<':
+        if next == '<':
+            return ir.SHIFT_LEFT
+        if next == '=':
+            return ir.AT_MOST
+        return ir.BELOW
+    if first == '>':
+        if next == '>':
+            return ir.SHIFT_RIGHT
+        if next == '=':
+            return ir.AT_LEAST
+        return ir.ABOVE
+    if first == '+':
+        return ir.ADD
+    if first == '-':
+        return ir.SUB
+    if first == '*':
+        return ir.MUL
+    if first == '/':
+        return ir.DIV
+    if first == '%':
+        return ir.REM
+    if first == '&':
+        return ir.AND
+    if first == '|':
+        return ir.OR
+    return ir.XOR
+
 func bit_operation(t: Int) -> Bool:
-    if lex.eq(t, "clz") || lex.eq(t, "ctz") || lex.eq(t, "popcnt"):
+    if lex.is(t, lex.CLZ) || lex.is(t, lex.CTZ) || lex.is(t, lex.POPCNT):
         return true
-    return lex.eq(t, "bswap16") || lex.eq(t, "bswap32") || lex.eq(t, "bswap64")
+    return lex.is(t, lex.BSWAP16) || lex.is(t, lex.BSWAP32) || lex.is(t, lex.BSWAP64)
 
 func bits_call(t: Int) -> Int
 uses io:
     lex.need("(")
     let ty = integer(t)
     lex.need(")")
-    if lex.eq(t, "bswap16") || lex.eq(t, "bswap32") || lex.eq(t, "bswap64"):
+    if lex.is(t, lex.BSWAP16) || lex.is(t, lex.BSWAP32) || lex.is(t, lex.BSWAP64):
         var word: Int = 6
-        if lex.eq(t, "bswap64"):
+        if lex.is(t, lex.BSWAP64):
             word = 8
-        else if lex.eq(t, "bswap16"):
+        else if lex.is(t, lex.BSWAP16):
             word = 7
             if !host.numeric():
                 return lex.error(t, "bswap16 is unavailable for this target")
@@ -1997,7 +2037,12 @@ uses io:
         return ty
     if !host.numeric():
         return lex.error(t, "bit counts are unavailable for this target")
-    ir.emit(ir.COUNT_BITS, ty, t)
+    var count = ir.COUNT_ONES
+    if lex.is(t, lex.CLZ):
+        count = ir.LEADING_ZEROS
+    else if lex.is(t, lex.CTZ):
+        count = ir.TRAILING_ZEROS
+    ir.emit(ir.COUNT_BITS, ty, count)
     return ty
 
 func rotate(t: Int) -> Int
@@ -2008,7 +2053,7 @@ uses io:
     integer(t)
     lex.need(")")
     var right: Int = 0
-    if lex.eq(t, "rotr"):
+    if lex.is(t, lex.ROTR):
         right = 1
     ir.emit(ir.ROTATE, ty, right)
     return ty
@@ -2027,7 +2072,7 @@ uses io:
 func capability(t: Int, ty: Int) -> Int
 uses io:
     sym.compatible(t, ty, parse(1))
-    lex.accept(",")
+    lex.skip(lex.COMMA)
     lex.need(")")
     return ir.emit(ir.POP, 0, 0)
 
@@ -2046,12 +2091,12 @@ uses io:
     lex.need("(")
     let unit = sym.owner(sym.current())
     if lex.eq(t, "__shadow_stack_token_internal"):
-        if !host.native_scalars() || host.i386() || host.kernel():
+        if !host.native_scalars() || targets.machine() != targets.X64:
             return lex.error(t, "shadow stack token requires a hosted x64 target")
         sym.require(t, 2)
         sym.compatible(t, 1, parse(1))
         lex.need(")")
-        if host.target_id() == 1:
+        if targets.has(targets.SYSTEM):
             ir.emit(ir.SYSTEM, ir.SHADOW_TOKEN, 1)
         else:
             // The legacy context ABI ignores this slot. Still evaluate the size.
@@ -2060,7 +2105,7 @@ uses io:
         return 19
     if lex.eq(t, "__alloc_bytes_internal"):
         boundary.require_adapter(t, false)
-        if !host.native_scalars() || host.macos() || host.windows() || host.legacy():
+        if !host.complete_runtime() || host.legacy():
             return lex.error(t, "checked byte allocation requires the Linux native heap")
         sym.require(t, 2)
         sym.compatible(t, 1, parse(1))
@@ -2094,7 +2139,7 @@ uses io:
         sym.compatible(input, raw.OWNER, sym.typ(allocation))
         lex.need(",")
         sym.compatible(t, sym.CAP_MEM, parse(1))
-        lex.accept(",")
+        lex.skip(lex.COMMA)
         lex.need(")")
         sym.require_live(allocation, input)
         return owners.release(allocation, input)
@@ -2111,7 +2156,7 @@ uses io:
     if lex.prefix(t, "atomic_"):
         if atomic == 0:
             return lex.error(t, "invalid atomic operation, type or memory order")
-        if !host.native_scalars() || host.windows() || host.macos():
+        if !host.complete_runtime():
             return lex.error(t, "atomic operations require Linux x86")
         if atomic == atom.FENCE:
             memory_token(t)
@@ -2127,8 +2172,8 @@ uses io:
     lex.need(",")
     let item = raw.slice_item(t)
     if item != 0:
-        let lease = host.wasm() && !host.wasi() && catalog.presenter(unit) && !raw.view(pointer)
-        if !lease && (!host.native_scalars() || host.macos() || host.windows() || host.kernel()):
+        let lease = targets.has(targets.BROWSER) && catalog.presenter(unit) && !raw.view(pointer)
+        if !lease && !host.complete_runtime():
             return lex.error(t, "raw views require a Linux x86 owner or a pinned web presenter")
         sym.compatible(t, 1, parse(1))
         lex.need(",")
@@ -2185,7 +2230,7 @@ uses io:
             count = 3
         while operands < count:
             let operand = lex.at()
-            if ty == 19 && lex.eq(operand, "0") && lex.eq(operand + 1, ","):
+            if ty == 19 && lex.eq(operand, "0") && lex.is(operand + 1, lex.COMMA):
                 lex.take()
                 ir.emit(ir.IMM, 0, 19)
             else:
@@ -2202,7 +2247,7 @@ uses io:
     let store = lex.eq(t, "store_i32") || lex.eq(t, "store_u8") || pointer_write
     let write = store || lex.eq(t, "mmio_write_i32")
     if write:
-        if ty == 19 && lex.eq(lex.at(), "0") && lex.eq(lex.at() + 1, ","):
+        if ty == 19 && lex.eq(lex.at(), "0") && lex.is(lex.at() + 1, lex.COMMA):
             lex.take()
             ir.emit(ir.IMM, 0, 19)
         else:
@@ -2288,7 +2333,7 @@ uses io:
     let library = catalog.imported(unit, "lib.core.sync.mpsc.scoped")
     if unsafe_depth == 0 || sym.asynchronous(sym.current()) || host.legacy():
         return lex.effects(t, "scoped channel requires unsafe synchronous code and memory v2")
-    if host.target_id() != 1 || !host.native_scalars() || host.kernel():
+    if !targets.has(targets.OWNED_HEAP) || !host.native_scalars():
         return lex.error(t, "scoped channels require Linux x64")
     sym.require(t, 8)
     let slice = sym.collection(item)
@@ -2333,7 +2378,7 @@ uses io:
     let owner = sym.current()
     let at = lex.at()
     if catalog.legacy_surface(t) && !surface.packet(t) && lex.kind(at) == 1 &&
-       !lex.eq(at + 1, "."):
+       !lex.is(at + 1, lex.DOT):
         let id = sym.lookup(sym.owner(owner), at)
         var i: Int = 0
         while i < sym.size(owner):
@@ -2351,7 +2396,7 @@ uses io:
     if !lex.eq(t, "surface_host_v2_abi_version"):
         manifest.require(t, 2048)
     lex.need("(")
-    let web = host.wasm() && !host.wasi()
+    let web = targets.has(targets.BROWSER)
     if lex.eq(t, "surface_v2_abi_version") || !web && lex.eq(t, "surface_v2_text_capabilities"):
         lex.need(")")
         var version: Int = 2
@@ -2360,8 +2405,7 @@ uses io:
         ir.emit(ir.IMM, version, 1)
         return 1
     let portable = host.tsir() && surface.packet(t)
-    if !checking_unused && !web && !portable &&
-       (!host.native_scalars() || host.macos() || host.windows()):
+    if !checking_unused && !web && !portable && !host.complete_runtime():
         return lex.error(t, "Surface provider requires Linux x64 or wasm32-web")
     var result: Int = 1
     let unit = sym.owner(sym.current())
@@ -2425,7 +2469,7 @@ uses io:
     ir.emit(ir.LOCAL, base, 0)
     ir.emit(ir.LENGTH, 0, 0)
     ir.emit(ir.LOCAL, offset, 0)
-    ir.emit(ir.BINARY, lex.span(host.append("-"), 1, 0), 1)
+    ir.emit(ir.BINARY, ir.SUB, 1)
     // Keep a relative link to the following window, including in a
     // deferred expression copied to more than one exit.
     return ir.detail(saved, saved - ir.pc())
@@ -2462,7 +2506,7 @@ uses io:
             return 0
     if end <= start:
         return 0
-    let op = lex.placed(start, end - start, 0, lex.line(t), lex.col(t))
+    let op = lex.placed(start, end - start, 1, lex.line(t), lex.col(t))
     if !view_operation(op):
         return 0
     if item != 0 && !lex.eq(t, "slice_prefix"):
@@ -2471,19 +2515,19 @@ uses io:
     lex.need("(")
     let source = lex.at()
     sym.compatible(t, ty, require_bound(source, parse(1)))
-    if !lex.eq(op, "borrow") && !lex.eq(op, "copy"):
+    if !lex.is(op, lex.BORROW) && !lex.eq(op, "copy"):
         lex.need(",")
     return view_arguments(op, ty, before)
 
 func view_operation(t: Int) -> Bool:
-    return lex.eq(t, "copy_into") || lex.eq(t, "copy") || lex.eq(t, "borrow") ||
+    return lex.eq(t, "copy_into") || lex.eq(t, "copy") || lex.is(t, lex.BORROW) ||
            lex.eq(t, "prefix") || lex.eq(t, "suffix") || lex.eq(t, "window")
 
 func view_arguments(t: Int, ty: Int, before: u64) -> Int
 uses io:
     let source = leases.value()
     let pending = cleanup.mark()
-    let held = ty == 3 && !lex.eq(t, "borrow") && members.hold_text(before)
+    let held = ty == 3 && !lex.is(t, lex.BORROW) && members.hold_text(before)
     if lex.eq(t, "copy_into"):
         let scalar = copy_into(t, ty)
         if held:
@@ -2553,7 +2597,7 @@ uses io:
     ir.emit(ir.LOCAL, slot, 0)
     ir.emit(ir.LOCAL, slot, 0)
     ir.emit(ir.CAST, target, source)
-    ir.emit(ir.BINARY, lex.span(host.append("=="), 2, 0), 5)
+    ir.emit(ir.BINARY, ir.EQUAL, 5)
     let rejected = ir.emit(ir.FALSE, 0, 0)
     ir.emit(ir.IMM, 1, 1)
     ir.emit(ir.LOCAL, slot, 0)
@@ -2597,7 +2641,7 @@ uses io:
        sym.owner(sym.current()) == catalog.headless():
         return fixed_system(t)
     if lex.eq(t, "wasi_preview1"):
-        if unsafe_depth == 0 || !host.wasi() && !host.check_only():
+        if unsafe_depth == 0 || !targets.has(targets.PREVIEW1) && !host.check_only():
             return lex.effects(t, "WASI Preview 1 requires unsafe wasm32-wasi code")
         sym.require(t, 1)
         lex.need("(")
@@ -2610,7 +2654,7 @@ uses io:
         lex.need(")")
         ir.emit(ir.WASI, 0, 0)
         return 1
-    if lex.eq(t, "pack_bits"):
+    if lex.is(t, lex.PACK_BITS):
         return pack(t)
     if lex.eq(t, "consent_token"):
         return sensitive.issue(t)
@@ -2653,16 +2697,16 @@ uses io:
         return 1
     if raw.intrinsic(t) || lex.eq(t, "mmio_write_i32") || lex.eq(t, "mmio_read_i32"):
         return raw_call(t)
-    if lex.eq(t, "panic") && host.native_scalars() && !host.windows() && !host.macos():
+    if lex.eq(t, "panic") && host.complete_runtime():
         lex.need("(")
         sym.compatible(t, 3, parse(1))
         lex.need(")")
         ir.emit(ir.PANIC, 0, 0)
         return 0
     if catalog.legacy_surface(t) && catalog.headless() != 0:
-        if surface.packet(t) || host.wasm() && !host.wasi():
+        if surface.packet(t) || targets.has(targets.BROWSER):
             return surface_call(t)
-        if !checking_unused && (!host.native_scalars() || host.macos() || host.windows()):
+        if !checking_unused && !host.complete_runtime():
             return lex.error(t, "headless Surface requires Linux x64")
         return call(t, sym.lookup(catalog.headless(), t), false)
     if lex.eq(t, "surface_inspector_enabled"):
@@ -2693,7 +2737,7 @@ uses io:
             return integer
         sym.compatible(t, integer, operand_type)
         return fp
-    if lex.eq(t, "rotl") || lex.eq(t, "rotr"):
+    if lex.is(t, lex.ROTL) || lex.is(t, lex.ROTR):
         return rotate(t)
     if lex.eq(t, "net_read") || lex.eq(t, "net_write"):
         return transfer(t, lex.eq(t, "net_read"), false)
@@ -2704,16 +2748,17 @@ uses io:
     let socket_op = net.operation(t)
     if socket_op != 0:
         return descriptor(t, socket_op)
-    if lex.eq(t, "cpu_relax") && !host.wasm():
+    if lex.eq(t, "cpu_relax") && !targets.has(targets.MODULE):
         if unsafe_depth == 0:
             return lex.effects(t, "cpu_relax requires unsafe")
         lex.need("(")
         lex.need(")")
-        if host.arm64():
+        let machine = targets.machine()
+        if machine == targets.ARM64:
             ir.emit(ir.ASSEMBLY, 0xd503203fu32 as Int, 0)
-        else if host.riscv():
+        else if machine == targets.RISCV64 || machine == targets.RISCV32:
             ir.emit(ir.ASSEMBLY, 0x100000f, 0)
-        else if host.thumb():
+        else if machine == targets.THUMB:
             ir.emit(ir.ASSEMBLY, 0xbf10, 0)
         else:
             ir.emit(ir.ASSEMBLY, 0xf3, 0)
@@ -2763,7 +2808,7 @@ uses io:
         lex.need(")")
         if host.deterministic_clock():
             return actors.invoke(actors.routine(catalog.actor_unit(), "logical_deadline"))
-        if host.desktop_scheduler():
+        if targets.has(targets.SWITCHED):
             return actors.invoke(actors.adapter(catalog.actor_unit(), "desktop_deadline"))
         var request: Int = 0
         if host.has_provider() && lex.eq(t, "time_now_ms"):
@@ -2858,7 +2903,7 @@ uses io:
     if operation != 0:
         return collection_call(t, operation)
     var item: Int = 0
-    if lex.accept("<"):
+    if lex.skip(lex.LESS):
         item = catalog.type_id()
         lex.type_close()
     let view = intrinsic_view(t, item)
@@ -2892,13 +2937,13 @@ uses io:
         lex.need(")")
         ir.emit(ir.CAST, result, 0)
         return result
-    if lex.eq(t, "make_u8"):
+    if lex.is(t, lex.MAKE_U8):
         item = 4
-    if lex.eq(t, "make_i32"):
+    if lex.is(t, lex.MAKE_I32):
         item = 1
-    if lex.eq(t, "make_u16"):
+    if lex.is(t, lex.MAKE_U16):
         item = 7
-    if lex.eq(t, "make_bool"):
+    if lex.is(t, lex.MAKE_BOOL):
         item = 2
     if lex.eq(t, "collection_capacity_limit"):
         lex.need("(")
@@ -2936,8 +2981,8 @@ uses io:
        sym.nested_slice(slice) && !members.supported():
         return lex.error(t, "unsupported core operation or element")
     lex.need("(")
-    if !lex.eq(t, "make_u8") && !lex.eq(t, "make_u16") && !lex.eq(t, "make_i32") &&
-       !lex.eq(t, "make_bool") && !lex.eq(t, "collection_new") && !lex.eq(t, "slice_new"):
+    if !lex.is(t, lex.MAKE_U8) && !lex.is(t, lex.MAKE_U16) && !lex.is(t, lex.MAKE_I32) &&
+       !lex.is(t, lex.MAKE_BOOL) && !lex.eq(t, "collection_new") && !lex.eq(t, "slice_new"):
         return lex.error(t, "unknown collection primitive")
     sym.require(t, 10)
     sym.compatible(t, 1, parse(1))
@@ -2972,7 +3017,7 @@ uses io:
             if sym.record(item) || sym.nested_slice(ty) || item == 3 || sym.callable(item):
                 return lex.error(t, "copy requires a plain element type")
             members.project(ty, ir.SLICE_COPY, sym.stride(ty), mark)
-    else if lex.eq(t, "borrow"):
+    else if lex.is(t, lex.BORROW):
         let last = ir.pc() - 1
         if last > 0 && ir.op(last) == ir.DEREF && ir.op(last - 1) == ir.COLLECTION &&
            ir.arg(last - 1) == ir.LIVE_CELL:
@@ -3013,8 +3058,7 @@ uses io:
             return lex.ownership(t, "raw slice needs a *mut pointer")
         if element != 1 && element != 2 && element != 4 && element != 7:
             return lex.error(t, "unsupported raw slice element")
-        if host.bare() || host.kernel() || !host.native_scalars() && !host.wasm() &&
-           !host.arm64():
+        if !host.numeric():
             return lex.error(t, "raw slices require a hosted x86, ARM64 or Wasm target")
         sym.compatible(t, 1, parse(1))
         lex.need(")")
@@ -3043,16 +3087,17 @@ uses io:
     lex.need("(")
     let ty = catalog.type_id()
     var n = layout.size(ty)
-    if lex.eq(t, "alignof"):
+    if lex.is(t, lex.ALIGNOF):
         n = layout.alignment(ty)
-    if lex.eq(t, "offsetof"):
+    if lex.is(t, lex.OFFSETOF):
         if !sym.record(ty):
             return lex.error(t, "offsetof expects a record")
         lex.need(",")
         let field = lex.ident()
         let id = ty - 32
         let index = sym.field(id, field)
-        if sym.owner(id) != sym.owner(sym.current()) && !lex.eq(sym.argname(id, index) - 1, "pub"):
+        if sym.owner(id) != sym.owner(sym.current()) &&
+           !lex.is(sym.argname(id, index) - 1, lex.PUB):
             return lex.error(field, "private field")
         n = layout.offset(id, index)
     lex.need(")")
@@ -3066,7 +3111,7 @@ uses io:
     if item == actual:
         return item
     if actual == 1 && (item == sym.I8 || item == 15):
-        if lex.eq(start, "-") && lex.kind(start + 1) == 2 && lex.at() == start + 2:
+        if lex.is(start, lex.MINUS) && lex.kind(start + 1) == 2 && lex.at() == start + 2:
             let magnitude = lex.number(start + 1)
             if item == sym.I8 && magnitude <= 128 || item == 15 && magnitude <= 32768:
                 return item
@@ -3109,7 +3154,7 @@ uses io:
         else if !implicit_integer(start, item, actual):
             convert(start, item, actual)
         count += 1
-        if !lex.accept(","):
+        if !lex.skip(lex.COMMA):
             lex.need(end)
             break
     if count != sym.size(ty - 32):
@@ -3141,7 +3186,7 @@ uses io:
     if !inline_item(item, 0) && !(members.supported() && members.leaves(item, 0) > 0):
         return lex.error(t, "fixed array requires a plain value")
     ir.emit(ir.IMM, sym.returned(item), 1)
-    ir.emit(ir.BINARY, lex.span(host.append("*"), 1, 0), 1)
+    ir.emit(ir.BINARY, ir.MUL, 1)
     ir.emit(ir.OFFSET, 5, 0)
     return item
 
@@ -3190,7 +3235,7 @@ uses io:
     var size: Int = 0
     let before = views.mark()
     var foreign = false
-    while !lex.accept("]"):
+    while !lex.skip(lex.RIGHT):
         let token = lex.at()
         if ty != 0:
             callback_type(sym.item(ty))
@@ -3216,7 +3261,7 @@ uses io:
             ir.emit(ir.LOCAL, value_slot, 0)
         ir.emit(ir.PUT, ty, 0)
         length += 1
-        if !lex.accept(",") || lex.eq(lex.at(), "]"):
+        if !lex.skip(lex.COMMA) || lex.is(lex.at(), lex.RIGHT):
             lex.need("]")
             break
         ir.emit(ir.LOCAL, slice, 0)
@@ -3251,8 +3296,7 @@ uses io:
 
 pub func external_address(id: Int, name: Int) -> Int
 uses io:
-    let supported = host.native_abi() && (!host.windows() && !host.macos() ||
-        host.relocatable())
+    let supported = host.native_abi() && (targets.has(targets.STATICS) || host.relocatable())
     if unsafe_depth == 0 || !supported || sym.kind(id) != sym.C_STATIC:
         return lex.syntax(name, "expected an external static in unsafe x64 code")
     sym.require(name, 128)
@@ -3319,7 +3363,7 @@ uses io:
         at -= 1
     let last = ir.op(at)
     let call = last == ir.CALL || last == ir.DYNAMIC
-    let checked = lex.eq(first, "try") && last == ir.FIELD && ir.arg(at) == 1
+    let checked = lex.is(first, lex.TRY) && last == ir.FIELD && ir.arg(at) == 1
     let created = last == ir.NEW || members.slice_copy(ir.pc() - 1)
     if !host.native_scalars() || !sym.slice(ty) || !created && !call && !checked:
         return lex.ownership(t, "drop requires a fresh collection result")
@@ -3389,7 +3433,7 @@ uses io:
 // A later item can leave this function. Then this one ends.
 func hold_item(t: Int, ty: Int) -> Int
 uses io:
-    if !lex.eq(lex.at(), ",") || lex.eq(lex.at() + 1, ")") ||
+    if !lex.is(lex.at(), lex.COMMA) || lex.is(lex.at() + 1, lex.CLOSE) ||
        !outcome.checked(sym.typ(sym.current())):
         return 0
     if members.counts(ty) || owned_operand(ty):
@@ -3399,7 +3443,8 @@ uses io:
 func primary(negative: Bool) -> Int
 uses io:
     let t = lex.take()
-    if lex.kind(t) == 0 || lex.eq(t, "{") || lex.eq(t, "}"):
+    let sign = lex.sign(t)
+    if lex.kind(t) == 0 || sign == lex.BEGIN || sign == lex.END:
         return lex.syntax(t, "expected expression")
     let expected = expected_value
     expected_value = 0
@@ -3407,41 +3452,41 @@ uses io:
     expected_callback = 0
     if lex.kind(t) == quoted.INTERPOLATION:
         return format_text(t)
-    if lex.eq(t, "try"):
+    if sign == lex.TRY:
         return propagate(t)
-    if lex.eq(t, "&"):
+    if sign == lex.AMPERSAND:
         let symbol = lex.ident()
         let variable = sym.lookup(sym.owner(sym.current()), symbol)
         external_address(variable, symbol)
         return sym.address(sym.typ(variable), !sym.readonly_static(variable))
-    if lex.eq(t, "["):
+    if sign == lex.LEFT:
         return array_literal(t, expected)
-    if catalog.vector_name(t) && lex.eq(lex.at(), "<") && !sym.local_name(t):
+    if sign >= lex.SIMD && lex.is(lex.at(), lex.LESS) && !sym.local_name(t):
         let vector = catalog.vector_type(t)
         lex.need("(")
         return fixed_literal(t, vector, ")")
-    if lex.eq(t, "fn") && (lex.eq(lex.at(), "(") || lex.eq(lex.at(), "<")):
+    if sign == lex.FN && (lex.is(lex.at(), lex.OPEN) || lex.is(lex.at(), lex.LESS)):
         return closures.literal(t, signature)
-    if lex.eq(t, "sizeof") || lex.eq(t, "alignof") || lex.eq(t, "offsetof"):
+    if sign == lex.SIZEOF || sign == lex.ALIGNOF || sign == lex.OFFSETOF:
         return query(t)
-    if lex.eq(t, "pack_bits"):
+    if sign == lex.PACK_BITS:
         return pack(t)
-    if lex.eq(t, "await"):
-        if lex.eq(lex.at(), "try"):
+    if sign == lex.AWAIT:
+        if lex.is(lex.at(), lex.TRY):
             return lex.error(t, "use 'try await' for async typed-error propagation")
         if awaiting != 0 || !sym.asynchronous(sym.current()):
             return lex.error(t, "await requires async context")
         islands.suspends(t)
         awaiting = 1
         var result = primary(false)
-        if awaiting == 1 && sym.callable(result) && lex.eq(lex.at(), "("):
+        if awaiting == 1 && sym.callable(result) && lex.is(lex.at(), lex.OPEN):
             result = call(t, result - 65568, true)
         views.suspend(t)
         if awaiting != 0:
             awaiting = 0
             sym.require(t, 256)
             var ticket = result
-            if sym.future(result - sym.FUTURE_ARRAY) && lex.accept("["):
+            if sym.future(result - sym.FUTURE_ARRAY) && lex.skip(lex.LEFT):
                 sym.compatible(t, 1, parse(1))
                 lex.need("]")
                 ir.emit(ir.INDEX, sym.collection(8), 0)
@@ -3464,14 +3509,14 @@ uses io:
         views.literal()
         ir.emit(ir.TEXT, t, 0)
         return 3
-    if lex.eq(t, "("):
+    if sign == lex.OPEN:
         let contextual = sym.record(expected) && sym.kind(expected - 32) == sym.TUPLE
         if contextual:
             callback_type(sym.argtype(expected - 32, 0))
         else if (numbers.contextual(expected) || narrow_numbers) && numbers.grouped(t):
             expected_value = expected
         let inner = operators(1, true, 0, no_block)
-        if lex.eq(lex.at(), ","):
+        if lex.is(lex.at(), lex.COMMA):
             let mark = tuples.mark()
             let held = cleanup.mark()
             islands.begin_call(t)
@@ -3479,7 +3524,7 @@ uses io:
             tuple_item(t + 1, expected, 0, numbers.resolved(t, inner))
             var tree = leases.member(0, 0, t + 1)
             var position: Int = 1
-            while lex.accept(",") && !lex.eq(lex.at(), ")"):
+            while lex.skip(lex.COMMA) && !lex.is(lex.at(), lex.CLOSE):
                 let part = lex.at()
                 let prior = views.argument()
                 if contextual && position < sym.size(expected - 32):
@@ -3497,7 +3542,7 @@ uses io:
             return construct(tuples.finish(mark, t))
         lex.need(")")
         return inner
-    if lex.eq(t, "~"):
+    if sign == lex.TILDE:
         expected_value = expected
         let integer = sym.plain(postfix(false, false))
         if !sym.integer(integer) && integer != numbers.PENDING || widths.c_integer(integer):
@@ -3506,13 +3551,13 @@ uses io:
         return integer
     if bit_operation(t):
         return bits_call(t)
-    if lex.eq(t, "rotl") || lex.eq(t, "rotr"):
+    if sign == lex.ROTL || sign == lex.ROTR:
         return rotate(t)
-    if lex.eq(t, "-") || lex.eq(t, "!"):
-        if lex.eq(t, "-"):
+    if sign == lex.MINUS || sign == lex.NOT:
+        if sign == lex.MINUS:
             expected_value = expected
-        let ty = sym.plain(postfix(false, lex.eq(t, "-")))
-        if lex.eq(t, "!"):
+        let ty = sym.plain(postfix(false, sign == lex.MINUS))
+        if sign == lex.NOT:
             if sym.int32_like(ty):
                 let zero = ir.emit(ir.FALSE, 0, 0)
                 ir.emit(ir.IMM, 0, 2)
@@ -3535,55 +3580,56 @@ uses io:
             mutations.negation(t, ty)
             ir.emit(ir.NEG, 0, ty)
         return ty
-    if lex.eq(t, "true") || lex.eq(t, "false"):
+    if sign == lex.TRUE || sign == lex.FALSE:
         mutations.record(t, 2)
         var bit: Int = 0
-        if lex.eq(t, "true"):
+        if sign == lex.TRUE:
             bit = 1
         ir.emit(ir.IMM, bit, 0)
         return 2
-    if lex.eq(t, "core") && lex.eq(lex.at(), ".") && !sym.local_name(t) &&
+    if sign == lex.CORE && lex.is(lex.at(), lex.DOT) && !sym.local_name(t) &&
        catalog.resolve(sym.owner(sym.current()), t) == 0 &&
        !sym.defined(sym.owner(sym.current()), t):
         return builtin()
-    if lex.eq(t, "secret") && lex.eq(lex.at(), ".") && lex.eq(lex.at() + 1, "seal"):
+    if sign == lex.SECRET && lex.is(lex.at(), lex.DOT) && lex.eq(lex.at() + 1, "seal"):
         lex.take()
         lex.take()
         lex.need("(")
         let original = parse(1)
         lex.need(")")
         return sensitive.seal(t, original, false)
-    if lex.eq(t, "declassify") && lex.eq(lex.at(), "("):
+    if sign == lex.DECLASSIFY && lex.is(lex.at(), lex.OPEN):
         return sensitive.unseal(t, false)
     let type_name = lex.eq(t + 2, "Layout") || lex.eq(t + 2, "AllocateError")
-    if type_name && lex.eq(t, "raw") && lex.eq(t + 1, "."):
+    if type_name && sign == lex.RAW && lex.is(t + 1, lex.DOT):
         lex.take()
         let type_token = lex.ident()
         if lex.eq(type_token, "Layout"):
             return call(type_token, raw.layout_type() - 32, false)
         return variant(raw.error_type() - 32)
-    if lex.eq(t, "asm"):
+    if sign == lex.ASM:
         return assembly(t)
-    if lex.eq(t, "none"):
+    if sign == lex.NONE:
         ir.emit(ir.IMM, 0, 0)
         return 9
-    if (lex.eq(lex.at(), "<") || lex.eq(lex.at(), ".")) && !sym.local_name(t):
+    if (lex.is(lex.at(), lex.LESS) || lex.is(lex.at(), lex.DOT)) && !sym.local_name(t):
         let builtin_type = catalog.actor_type(t)
         if builtin_type != 0:
             if !variants.tagged(builtin_type):
                 return lex.error(t, "cannot construct an opaque actor or task handle")
             return variant(builtin_type - 32)
-    if lex.eq(lex.at(), "."):
+    if lex.is(lex.at(), lex.DOT):
         let closed = variants.actor_result(t)
         if closed != 0:
             return variant(closed - 32)
-    if lex.eq(t, "make_u8") || lex.eq(t, "make_i32") || lex.eq(t, "make_u16") ||
-       lex.eq(t, "make_bool"):
-        if lex.eq(lex.at(), "(") && !sym.local_name(t) && !sym.defined(sym.owner(sym.current()), t):
+    if sign == lex.MAKE_U8 || sign == lex.MAKE_I32 || sign == lex.MAKE_U16 ||
+       sign == lex.MAKE_BOOL:
+        if lex.is(lex.at(), lex.OPEN) && !sym.local_name(t) &&
+           !sym.defined(sym.owner(sym.current()), t):
             return intrinsic(t)
-    if lex.eq(t, "__method"):
+    if sign == lex.METHOD:
         lex.need(".")
-        if lex.accept("copy") || lex.accept("borrow"):
+        if lex.accept("copy") || lex.skip(lex.BORROW):
             let operation = lex.at() - 1
             let before_view = views.mark()
             lex.need("(")
@@ -3592,7 +3638,7 @@ uses io:
             lex.need(")")
             return view_method(operation, viewed, before_view)
         return pointer_method(lex.ident(), 0)
-    if lex.eq(t, "print"):
+    if sign == lex.PRINT:
         sym.require(t, 1)
         lex.need("(")
         sensitive.printing(lex.at())
@@ -3611,20 +3657,20 @@ uses io:
             ir.emit(ir.OUTPUT, 0, 0)
         cleanup.commit(printed)
         return 0
-    if lex.eq(t, "drop") && lex.accept("("):
-        if lex.eq(lex.at(), "core") && lex.eq(lex.at() + 2, "free_raw"):
+    if sign == lex.DROP && lex.skip(lex.OPEN):
+        if lex.is(lex.at(), lex.CORE) && lex.eq(lex.at() + 2, "free_raw"):
             sym.compatible(t, raw.free_result(), parse(1))
             lex.need(")")
             owners.discard_result()
             ir.emit(ir.IMM, 0, 0)
             return 0
         let token = lex.at()
-        if lex.kind(token) != 1 || lex.eq(token, "match"):
-            if lex.kind(token) == 2 && lex.eq(token + 1, ")") && lex.literal_type(token) == 1:
+        if lex.kind(token) != 1 || lex.is(token, lex.MATCH):
+            if lex.kind(token) == 2 && lex.is(token + 1, lex.CLOSE) && lex.literal_type(token) == 1:
                 return lex.ownership(t, "drop expects an owned value, got 'i32'")
             return lex.ownership(t, "drop requires an owned value")
-        if lex.eq(token, "try") || lex.eq(token, "await") || lex.eq(token + 1, "(") ||
-           lex.eq(token + 1, ".") && lex.eq(token + 3, "("):
+        if lex.is(token, lex.TRY) || lex.is(token, lex.AWAIT) || lex.is(token + 1, lex.OPEN) ||
+           lex.is(token + 1, lex.DOT) && lex.is(token + 3, lex.OPEN):
             return drop_temporary(t)
         let binding = lex.ident()
         let owner = sym.lookup(sym.owner(sym.current()), binding)
@@ -3690,11 +3736,11 @@ uses io:
         return 0
     var unit = sym.owner(sym.current())
     var name = t
-    if lex.eq(lex.at(), ".") && !sym.local_name(t) && catalog.resolve(unit, t) != 0:
+    if lex.is(lex.at(), lex.DOT) && !sym.local_name(t) && catalog.resolve(unit, t) != 0:
         unit = catalog.resolve(unit, t)
         lex.take()
         name = lex.ident()
-    if lex.eq(lex.at(), ".") && lex.kind(lex.at() + 1) == 1 && lex.eq(lex.at() + 2, "("):
+    if lex.is(lex.at(), lex.DOT) && lex.kind(lex.at() + 1) == 1 && lex.is(lex.at() + 2, lex.OPEN):
         if !sym.local_name(name) && !sym.defined(unit, name):
             let qualified = lex.span(lex.begin(name), lex.end(lex.at() + 1) - lex.begin(name), 1)
             if sym.defined(unit, qualified):
@@ -3702,7 +3748,7 @@ uses io:
                 lex.take()
                 lex.take()
     let receiver = gen.parameter(name)
-    if receiver != 0 && lex.accept("."):
+    if receiver != 0 && lex.skip(lex.DOT):
         let method = lex.ident()
         return call(method, gen.resolve(unit, receiver, method), false)
     var id = sym.lookup(unit, name)
@@ -3715,14 +3761,14 @@ uses io:
             return 1
     if sym.kind(id) == sym.ENUM_TEMPLATE || sym.kind(id) == 9:
         id = catalog.specialize(id)
-    let direct_call = lex.eq(lex.at(), "(") || closures.trailing(lex.at())
-    if sym.kind(id) == 7 && signature != 0 && !direct_call && !lex.eq(lex.at(), "<"):
+    let direct_call = lex.is(lex.at(), lex.OPEN) || closures.trailing(lex.at())
+    if sym.kind(id) == 7 && signature != 0 && !direct_call && !lex.is(lex.at(), lex.LESS):
         id = gen.contextual(id, signature, name)
     if sym.kind(id) == 16 && sym.record(sym.typ(id)):
         id = sym.typ(id) - 32
     if sym.kind(id) == 14:
         return variant(id)
-    if sym.kind(id) == 6 && lex.accept("."):
+    if sym.kind(id) == 6 && lex.skip(lex.DOT):
         let member = lex.ident()
         return call(member, gen.resolve(unit, id + 32, member), false)
     if sym.kind(id) == 3 && !direct_call:
@@ -3754,7 +3800,7 @@ uses io:
         return lex.lifetime(name, "island handle cannot escape")
     if raw.handle(sym.typ(id)):
         return owners.move(id, name, false, loans.mark())
-    if raw.pending(sym.typ(id)) && !lex.eq(name - 1, "match"):
+    if raw.pending(sym.typ(id)) && !lex.is(name - 1, lex.MATCH):
         return lex.ownership(name, "raw.FreeResult must be dropped or matched in its frame")
     if sym.direct_only(id) && !direct_call:
         return lex.lifetime(name, "a borrowed closure cannot escape")
@@ -3807,7 +3853,7 @@ uses io:
         return call_args(member, slot0, true, false, receiver)
     if sym.pointer(ty):
         return pointer_method(lex.ident(), ty)
-    let callable = lex.eq(lex.at() + 1, "(") || closures.trailing(lex.at() + 1)
+    let callable = lex.is(lex.at() + 1, lex.OPEN) || closures.trailing(lex.at() + 1)
     if callable && (ty == 3 || sym.slice(ty)):
         let view_name = lex.at()
         if view_operation(view_name):
@@ -3926,7 +3972,7 @@ uses io:
     let locals = sym.depth()
     let pending = cleanup.mark()
     var value = project_owned(t, item, t, view_mark)
-    if sym.callable(value) && (lex.eq(lex.at(), "(") || closures.trailing(lex.at())):
+    if sym.callable(value) && (lex.is(lex.at(), lex.OPEN) || closures.trailing(lex.at())):
         value = call(lex.at(), value - 65568, true)
     if raw.opaque(value) || value == 0:
         return lex.ownership(t, "cannot store the result in an optional")
@@ -3973,19 +4019,20 @@ uses io:
     var inside = false
     while true:
         let t = lex.at()
-        if inside && !(sym.record(ty) && lex.eq(t, ".") && sym.field_index(ty - 32, t + 1) >= 0):
+        if inside && !(sym.record(ty) && lex.is(t, lex.DOT) &&
+           sym.field_index(ty - 32, t + 1) >= 0):
             detach(ty)
             inside = false
         if !casts && outcome.checked(ty):
             break
         if sym.affine_editor(ty) && sym.owner(ty - 32) != sym.owner(sym.current()):
-            if lex.eq(t, ".") || lex.eq(t, "as"):
+            if lex.is(t, lex.DOT) || lex.is(t, lex.AS):
                 return lex.ownership(t, "opaque Surface Text owner")
-        if sensitive.opaque(ty) && (lex.eq(t, ".") || lex.eq(t, "as")):
+        if sensitive.opaque(ty) && (lex.is(t, lex.DOT) || lex.is(t, lex.AS)):
             return lex.confidential(t, "opaque privacy value")
-        if sym.callable(ty) && lex.eq(t, "<"):
+        if sym.callable(ty) && lex.is(t, lex.LESS):
             return lex.lifetime(t - 1, "explicit type arguments cannot specialize a function value")
-        if sym.callable(ty) && (lex.eq(t, "(") || closures.trailing(t)):
+        if sym.callable(ty) && (lex.is(t, lex.OPEN) || closures.trailing(t)):
             let pending = cleanup.mark()
             if !members.lend_parts(receiver, t, ty, view_mark):
                 members.lend_callback(ty - 65568, ty)
@@ -3998,9 +4045,9 @@ uses io:
             if views.plain_result(ty):
                 views.restore(view_mark)
             continue
-        if ty == 19 && lex.eq(t, "("):
+        if ty == 19 && lex.is(t, lex.OPEN):
             return lex.lifetime(t, "cannot call a raw pointer without a function signature")
-        if lex.accept("["):
+        if lex.skip(lex.LEFT):
             require_bound(receiver, ty)
             leases.verify(t)
             let element_mark = cleanup.mark()
@@ -4019,7 +4066,7 @@ uses io:
                 sym.compatible(t, 1, parse(1))
                 lex.need("]")
                 ty = sym.element(array)
-                if lex.accept("."):
+                if lex.skip(lex.DOT):
                     let projection = sym.field(ty - 32, lex.ident())
                     physical.row(ir.PROJECT, array, projection)
                     ty = sym.argtype(ty - 32, projection)
@@ -4055,7 +4102,7 @@ uses io:
                     detach(ty)
                     inside = false
                 cleanup.commit(element_mark)
-        else if lex.accept("."):
+        else if lex.skip(lex.DOT):
             require_bound(receiver, ty)
             let projection_mark = cleanup.mark()
             // A method uses the declared receiver mode in call_args. Only
@@ -4070,12 +4117,12 @@ uses io:
                 if !views.plain_result(ty):
                     return lex.lifetime(t, "projection would outlive temporary owner")
                 cleanup.commit(projection_mark)
-        else if lex.eq(t, "?") && lex.eq(t + 1, "."):
+        else if lex.is(t, lex.QUESTION) && lex.is(t + 1, lex.DOT):
             lex.take()
             lex.take()
             ty = optional_member(t, ty, view_mark)
         else:
-            if !casts || !lex.accept("as"):
+            if !casts || !lex.skip(lex.AS):
                 break
             let target = catalog.type_id()
             if witness.erased(target):
@@ -4130,7 +4177,7 @@ uses io:
     let shape = left - 32
     let lane = sym.argtype(shape, 0)
     let rank = lex.precedence(t)
-    if rank <= 4 || sym.floating(lane) && (rank <= 8 || lex.eq(t, "%")):
+    if rank <= 4 || sym.floating(lane) && (rank <= 8 || lex.is(t, lex.PERCENT)):
         return lex.error(t, "operator is not defined for this vector type")
     if sym.floating(lane):
         decimal.supported(t)
@@ -4145,7 +4192,7 @@ uses io:
         ir.emit(ir.FIELD, i, 0)
         ir.emit(ir.LOCAL, b, 0)
         ir.emit(ir.FIELD, i, 0)
-        ir.emit(ir.BINARY, t, lane)
+        ir.emit(ir.BINARY, operator(t), lane)
         i += 1
     return construct(left)
 
@@ -4210,7 +4257,7 @@ func chain(level: Int, ranges: Bool, indent: Int, recover: fn(Int) -> Int uses i
 uses io:
     let resource_start = lex.at()
     leases.set(0)
-    if lex.eq(resource_start, "catch"):
+    if lex.is(resource_start, lex.CATCH):
         expected_value = 0
         expected_callback = 0
         return recover(indent)
@@ -4220,19 +4267,19 @@ uses io:
     var compared = 0
     while lex.at() != numeric_stop:
         let t = lex.at()
-        if ranges && level == 1 && (lex.eq(t, "..=") || lex.eq(t, "..<")):
+        if ranges && level == 1 && (lex.is(t, lex.THROUGH) || lex.is(t, lex.UNTIL)):
             sym.compatible(t, 1, left)
             lex.take()
             sym.compatible(t, 1, operators(1, false, indent, recover))
-            if lex.eq(lex.at(), "..=") || lex.eq(lex.at(), "..<"):
+            if lex.is(lex.at(), lex.THROUGH) || lex.is(lex.at(), lex.UNTIL):
                 return lex.syntax(lex.at(), "range operators cannot be chained")
             var flag = 0
-            if lex.eq(t, "..="):
+            if lex.is(t, lex.THROUGH):
                 flag = 1
             ir.emit(ir.IMM, flag, 2)
             left = construct(variants.range_type())
             break
-        if level == 1 && lex.eq(t, "?") && lex.eq(t + 1, "?"):
+        if level == 1 && lex.is(t, lex.QUESTION) && lex.is(t + 1, lex.QUESTION):
             if left == 9:
                 lex.take()
                 lex.take()
@@ -4324,7 +4371,7 @@ uses io:
             if rank != 8 && (numbers.contextual(left) || narrow_numbers && sym.integer(left)):
                 expected_value = left
             let loan = loans.mark()
-            let adding = left == 3 && lex.eq(t, "+")
+            let adding = left == 3 && lex.is(t, lex.PLUS)
             var operand = 0
             if adding:
                 operand = strings.operand(resource_start, t)
@@ -4349,7 +4396,7 @@ uses io:
                 if rank < 5 || rank == 8 && right == numbers.PENDING ||
                    !numbers.untyped(resource_start, lex.at()):
                     return lex.error(t, "integer outside i32 range")
-                ir.emit(ir.BINARY, t, 1)
+                ir.emit(ir.BINARY, operator(t), 1)
                 left = numbers.PENDING
                 continue
             if sym.vector(left) || sym.vector(right):
@@ -4360,7 +4407,7 @@ uses io:
                 members.hold_text(right_view)
                 strings.equal()
                 cleanup.commit(comparison)
-                if lex.eq(t, "!="):
+                if lex.is(t, lex.UNEQUAL):
                     ir.emit(ir.NOT, 0, 0)
                 left = 2
                 continue
@@ -4390,7 +4437,7 @@ uses io:
                 else:
                     ir.emit(ir.POP, 0, 0)
                 var present: Int = 0
-                if lex.eq(t, "!="):
+                if lex.is(t, lex.UNEQUAL):
                     present = 1
                 ir.emit(ir.TAG, present, 0)
                 cleanup.commit(comparison)
@@ -4406,17 +4453,17 @@ uses io:
             else if !shift && !implicit_integer(start, left, right):
                 sym.compatible(t, left, right)
             if variants.tagged(left) && sym.size(left - 32) == 1 && rank == 3:
-                ir.emit(ir.EQUAL_TAG, t, 0)
+                ir.emit(ir.EQUAL_TAG, operator(t), 0)
                 left = 2
                 continue
             let handle = actors.handle(left) || left == sym.TASK_GROUP
             let equality = (sym.pointer(left) || handle) && rank == 3
             if sym.floating(left):
                 decimal.supported(t)
-                if rank >= 5 && rank <= 8 || lex.eq(t, "%") || left != right:
+                if rank >= 5 && rank <= 8 || lex.is(t, lex.PERCENT) || left != right:
                     return lex.error(t, "invalid floating point operation")
                 mutations.record(t, left)
-                ir.emit(ir.BINARY, t, left)
+                ir.emit(ir.BINARY, operator(t), left)
                 if rank <= 4:
                     left = 2
                 continue
@@ -4424,10 +4471,10 @@ uses io:
             let invalid = !sym.integer(left) && left != 2 && !equality && !compare_char
             if invalid || left == 0 || left == 3 || left == 2 && rank != 3:
                 return lex.error(t, "invalid binary operands")
-            if lex.eq(t, "/") || lex.eq(t, "%"):
+            if lex.is(t, lex.SLASH) || lex.is(t, lex.PERCENT):
                 constraints.divisor(start, lex.at())
             mutations.record(t, left)
-            ir.emit(ir.BINARY, t, left)
+            ir.emit(ir.BINARY, operator(t), left)
             if rank <= 4:
                 left = 2
     views.projected(source_view, left)

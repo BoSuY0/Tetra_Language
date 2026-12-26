@@ -1,0 +1,50 @@
+// Which builds keep their result in the cache of the project.
+module base.cache_rules
+
+import base.errors as errors
+import base.finder as finder
+import base.host as host
+import base.input_log as log
+import base.reports as reports
+import base.settings.{ choose, chosen, count, has, CACHE, FORCE, PROFILE, TOBJ_INPUT, UNCACHED }
+import base.targets as targets
+
+func ordinary() -> Bool:
+    let linked = host.system_link() || host.has_provider() || count(TOBJ_INPUT) != 0
+    let special = host.sandboxed() || host.bundling() || host.multiple() || host.mesh() ||
+        finder.by_project() || host.debug() || host.memory_holders() || reports.requested()
+    return targets.has(targets.LOCAL) && host.format() == host.EXE && !linked && !special
+
+// Only these commands have a result that depends on nothing but the logged inputs.
+pub func result_cache() -> Bool:
+    let build = host.kind() == host.BUILD || host.kind() == host.CHECK
+    return build && host.saving() && host.standalone_linux() && ordinary() && !host.cpu_receipt() &&
+        host.build_manifest() == 0 && !host.evidence()
+
+// Builds cache in the project by default. A bare check does not open a cache.
+func kept() -> Bool:
+    return !has(CACHE) && !has(UNCACHED) && host.kind() == host.BUILD && result_cache()
+
+// The log has to start before the first input is opened. Only the manifest shows whether the
+// result is really kept.
+pub func open_log() -> Int
+uses io:
+    if kept():
+        return log.for_cache()
+    return 0
+
+pub func select_cache() -> Int:
+    if kept():
+        choose(CACHE, -1)
+    if !has(CACHE) && host.kind() == host.BUILD:
+        log.stop()
+    return chosen(CACHE)
+
+pub func force_units() -> Bool:
+    return has(FORCE)
+
+pub func bypass() -> Int
+uses io:
+    if has(PROFILE):
+        errors.message("incremental bypass: unsupported target, mode or incomplete inputs\n")
+    return 0

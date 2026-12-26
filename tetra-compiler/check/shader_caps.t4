@@ -3,6 +3,7 @@ module check.shader_caps
 
 import check.lexer as lex
 import base.host as host
+import base.settings as settings
 
 const BOOL: Int = 1
 const WORD: Int = 2
@@ -19,17 +20,17 @@ func flag(set: Bool) -> Int:
 func primary() -> Int
 uses io:
     let t = lex.take()
-    if lex.eq(t, "("):
+    if lex.is(t, lex.OPEN):
         let value = expression(1)
         lex.need(")")
         return value
-    if lex.eq(t, "!"):
+    if lex.is(t, lex.NOT):
         let value0 = expression(11)
         if ty != BOOL:
             return lex.syntax(t, "expected a boolean capability")
         return flag(value0 == 0)
-    if lex.eq(t, "true") || lex.eq(t, "false"):
-        return flag(lex.eq(t, "true"))
+    if lex.is(t, lex.TRUE) || lex.is(t, lex.FALSE):
+        return flag(lex.is(t, lex.TRUE))
     if lex.kind(t) == 2:
         let suffix = lex.literal_type(t)
         if suffix != 1 && suffix != 6:
@@ -50,11 +51,11 @@ uses io:
     lex.need(".")
     let field = lex.ident()
     if lex.eq(field, "has_gpu"):
-        return flag(host.shader_cap(1))
+        return flag(host.shader_cap(settings.SHADER_GPU))
     if lex.eq(field, "has_compute"):
-        return flag(host.shader_cap(2))
+        return flag(host.shader_cap(settings.SHADER_COMPUTE))
     if lex.eq(field, "has_simd"):
-        return flag(host.shader_cap(4))
+        return flag(host.shader_cap(settings.SHADER_SIMD))
     if lex.eq(field, "pixel_format"):
         ty = TEXT
         return host.pixel_format()
@@ -65,25 +66,25 @@ uses io:
 
 func compare(t: Int, a: Int, b: Int) -> Int
 uses io:
-    if lex.eq(t, "==") || lex.eq(t, "!="):
+    if lex.is(t, lex.EQUAL) || lex.is(t, lex.UNEQUAL):
         var same = a == b
         if ty == TEXT && a < 0 && b < 0:
             same = lex.same(-a, -b)
-        return flag(same == lex.eq(t, "=="))
-    if ty == BOOL && lex.eq(t, "&&"):
+        return flag(same == lex.is(t, lex.EQUAL))
+    if ty == BOOL && lex.is(t, lex.BOTH):
         return flag(a != 0 && b != 0)
-    if ty == BOOL && lex.eq(t, "||"):
+    if ty == BOOL && lex.is(t, lex.EITHER):
         return flag(a != 0 || b != 0)
     if ty == WORD:
         let x = a as u32
         let y = b as u32
-        if lex.eq(t, "<"):
+        if lex.is(t, lex.LESS):
             return flag(x < y)
-        if lex.eq(t, ">"):
+        if lex.is(t, lex.MORE):
             return flag(x > y)
-        if lex.eq(t, "<="):
+        if lex.is(t, lex.AT_MOST):
             return flag(x <= y)
-        if lex.eq(t, ">="):
+        if lex.is(t, lex.AT_LEAST):
             return flag(x >= y)
     return lex.error(t, "incompatible comptime shader operands")
 

@@ -140,7 +140,7 @@ func token_name() -> wire.View:
         return wire.text_view("fun")
     if is("@") || is("free"):
         return wire.text_view("?")
-    return host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+    return corpus.view(lex.begin(t), lex.end(t) - lex.begin(t))
 
 func unexpected(want: borrow String) -> Bool:
     if failed:
@@ -182,7 +182,7 @@ func word() -> Bool:
 func qualified() -> Bool:
     if !word():
         return false
-    while lex.accept("."):
+    while lex.skip(lex.DOT):
         if !word():
             return false
     return true
@@ -193,7 +193,7 @@ func qualified_name(id: Int, first: Int) -> Bool:
     var pos = start
     for t in first..<lex.at():
         let n = lex.end(t) - lex.begin(t)
-        if !wire.put_view(names, pos, host.view(lex.begin(t), n)):
+        if !wire.put_view(names, pos, corpus.view(lex.begin(t), n)):
             return reject(BAD_TOKEN)
         pos += n
     lengths[id] = pos - start
@@ -214,15 +214,15 @@ func module_line(kind: Int) -> Bool:
     let t = lex.take()
     let i = begin(kind, lex.at(), -1)
     while true:
-        if !lex.accept("test") && !lex.accept("async") && !word():
+        if !lex.skip(lex.TEST) && !lex.skip(lex.ASYNC) && !word():
             return false
-        if !lex.accept("."):
+        if !lex.skip(lex.DOT):
             break
     if !qualified_name(i, t + 1):
         return false
     if kind == IMPORT:
         var alias = lex.at() - 1
-        if lex.accept("as"):
+        if lex.skip(lex.AS):
             alias = lex.at()
             if !word():
                 return false
@@ -240,12 +240,12 @@ func variants(i: Int) -> Bool:
         let item = begin(VARIANT, lex.at(), -1)
         if !word():
             return false
-        if lex.accept("("):
+        if lex.skip(lex.OPEN):
             while true:
                 if !type_ref(0):
                     return false
                 counts[item] += 1
-                if !lex.accept(","):
+                if !lex.skip(lex.COMMA):
                     break
             if !need(")"):
                 return false
@@ -259,14 +259,14 @@ func fields() -> Bool:
     while lex.kind(lex.at()) != 0 && !is("}"):
         if !word() || !need(":") || !type_ref(0):
             return false
-        lex.accept(",")
+        lex.skip(lex.COMMA)
     return need("}")
 
 func parameter_type(depth: Int, callable: Bool) -> Bool:
     if is("borrow") || is("consume") || is("inout"):
         let marker = lex.take()
         if is(")") || is(","):
-            let name = host.view(lex.begin(marker), lex.end(marker) - lex.begin(marker))
+            let name = corpus.view(lex.begin(marker), lex.end(marker) - lex.begin(marker))
             var text = wire.text_view("' must be followed by a parameter type")
             if callable:
                 text = wire.text_view("' must be followed by a function type parameter")
@@ -277,72 +277,72 @@ func parameter_type(depth: Int, callable: Bool) -> Bool:
 func type_ref(depth: Int) -> Bool:
     if depth >= 64:
         return reject(NESTING)
-    if lex.accept("*"):
-        if !lex.accept("const") && !lex.accept("mut"):
+    if lex.skip(lex.STAR):
+        if !lex.skip(lex.CONST) && !lex.accept("mut"):
             return unexpected("const or mut")
         return type_ref(depth + 1)
-    if lex.accept("fn"):
+    if lex.skip(lex.FN):
         if !need("("):
             return false
         if !is(")"):
             while true:
                 if !parameter_type(depth + 1, true):
                     return false
-                if !lex.accept(","):
+                if !lex.skip(lex.COMMA):
                     break
         return need(")") && need("->") && type_ref(depth + 1)
-    if lex.accept("("):
+    if lex.skip(lex.OPEN):
         if !type_ref(depth + 1):
             return false
-        while lex.accept(",") && !is(")"):
+        while lex.skip(lex.COMMA) && !is(")"):
             if !type_ref(depth + 1):
                 return false
         if !need(")"):
             return false
-    else if lex.accept("["):
+    else if lex.skip(lex.LEFT):
         if lex.kind(lex.at()) == 2:
             lex.take()
         return need("]") && type_ref(depth + 1)
     else:
         if !qualified():
             return false
-        if lex.accept("<"):
+        if lex.skip(lex.LESS):
             while true:
                 if !type_ref(depth + 1):
                     return false
-                if !lex.accept(","):
+                if !lex.skip(lex.COMMA):
                     break
             if !need(">"):
                 return false
-    while lex.accept("?"):
+    while lex.skip(lex.QUESTION):
         continue
     return true
 
 func signature(implicit: Bool) -> Bool:
     if !need("("):
         return false
-    if !lex.accept(")"):
+    if !lex.skip(lex.CLOSE):
         while true:
             if !word() || !need(":") || !parameter_type(0, false):
                 return false
-            if !lex.accept(","):
+            if !lex.skip(lex.COMMA):
                 break
         if !need(")"):
             return false
     unit_return = implicit
-    if lex.accept("->") || lex.accept(":"):
+    if lex.skip(lex.ARROW) || lex.skip(lex.COLON):
         unit_return = is("void") || is("Unit")
         if !type_ref(0):
             return false
     else if !implicit || !is("{") && !is("uses") && !is("throws"):
         return unexpected("-> or :")
-    if lex.accept("throws") && !type_ref(0):
+    if lex.skip(lex.THROWS) && !type_ref(0):
         return false
     while true:
-        if lex.accept("uses"):
+        if lex.skip(lex.USES):
             if !qualified():
                 return false
-            while lex.accept(","):
+            while lex.skip(lex.COMMA):
                 if !qualified():
                     return false
         else if lex.accept("budget"):
@@ -356,15 +356,15 @@ func signature(implicit: Bool) -> Bool:
     return false
 
 func declaration() -> Bool:
-    if lex.accept(";"):
+    if lex.skip(lex.SEMICOLON):
         return true
-    while lex.accept("@"):
+    while lex.skip(lex.AT):
         if !word():
             return false
-        if lex.accept("("):
+        if lex.skip(lex.OPEN):
             if !expression(1, 0, lex.at()) || !need(")"):
                 return false
-    lex.accept("pub")
+    lex.skip(lex.PUB)
     if planned():
         return false
     if is("module"):
@@ -398,7 +398,7 @@ func declaration() -> Bool:
         globals = true
         return global_decl()
     functions = true
-    if lex.accept("test"):
+    if lex.skip(lex.TEST):
         let test_id = begin(TEST, lex.at(), -1)
         if lex.kind(lex.at()) != 3:
             return unexpected("string")
@@ -407,17 +407,17 @@ func declaration() -> Bool:
         lengths[test_id] -= 2
         return block(test_id, 0) && finish(test_id)
     let implicit = is("func")
-    if !lex.accept("func") && !lex.accept("fn") && !lex.accept("fun"):
+    if !lex.skip(lex.FUNC) && !lex.skip(lex.FN) && !lex.skip(lex.FUN):
         return unexpected_declaration()
     let id = begin(FUNCTION, lex.at(), -1)
     if !word() || !signature(implicit):
         return false
-    if lex.accept("="):
+    if lex.skip(lex.ASSIGN):
         let body = begin(RETURN, lex.at(), 0)
         if !expression(1, 0, lex.at()):
             return false
         finish(body)
-        lex.accept(";")
+        lex.skip(lex.SEMICOLON)
         counts[id] = 1
         return finish(id)
     return block(id, 0) && finish(id)

@@ -10,36 +10,15 @@ var copy_ends: ptr
 var asked_copies: Int
 var finding: Bool
 
-// How many operands this operation takes off the stack. Minus one: unknown.
-func operands_of(k: Int) -> Int
-uses io:
-    let op = ir.op(k)
-    if op == 0 || op == ir.IMM || op == ir.LOCAL || op == ir.GLOBAL || op == ir.REF ||
-       op == ir.ARRAY || op == ir.TEXT || op == ir.FUNCTION || op == ir.JUMP || op == ir.INC ||
-       op == ir.WIDE:
-        return 0
-    if op == ir.FIELD || op == ir.DEREF || op == ir.COPY || op == ir.SAVE || op == ir.STORE ||
-       op == ir.POP || op == ir.TAG || op == ir.RET || op == ir.TRUE || op == ir.FALSE:
-        return 1
-    if op == ir.SETFIELD || op == ir.BINARY || op == ir.LESS:
-        return 2
-    if op == ir.CALL || op == ir.DYNAMIC || op == ir.COLLECTION:
-        return ir.aux(k)
-    if op == ir.RECORD:
-        return sym.size(ir.aux(k))
-    return -1
-
 // The address of a record is on the stack behind this operation. Whether nobody can write
 // through it, so that the address of a copy can take its place.
 func only_read(head: Int, at: Int, place: Int, limit: Int, depth: Int) -> Bool
 uses io:
     for k in at + 1..<limit:
         let height = stack.height(k)
-        let taken = operands_of(k)
-        // No unknown operation takes more than five operands.
-        if height - taken > place && taken >= 0 || height > place + 5 && taken < 0:
-            continue
         let op = ir.op(k)
+        if height - stack.takes(k) > place && op != ir.UNWIND:
+            continue
         if op == ir.FIELD:
             if ir.aux(k) == 0:
                 return true
@@ -232,7 +211,7 @@ func write_copies() -> Int
 uses io:
     let stop = ir.pc()
     moved = column.reserve(stop + 2)
-    moved_from = column.reserve(1048577)
+    old_numbers = column.reserve(1048577)
     var head = 0
     var wanted = false
     for i in 0..<stop + 1:
@@ -244,7 +223,7 @@ uses io:
         if i < stop && column.read(copy_types, i) != 0:
             wanted = true
     moved = column.release(moved)
-    moved_from = column.release(moved_from)
+    old_numbers = column.release(old_numbers)
     return stop
 
 func write_body(head: Int, stop: Int) -> Int
@@ -257,8 +236,9 @@ uses io:
         subject_limit -= 1
     base_frame = ir.arg(head)
     let first = ir.pc()
+    ir.route(head, subject_limit, 0, moved)
     for i in head..<subject_limit:
-        column.write(moved, i, ir.pc())
+        column.write(moved, i - head, ir.pc())
         copy_step(i)
         if stack.targeted(i):
             stack.mark_target(ir.pc() - 1)
@@ -272,10 +252,10 @@ uses io:
         else if ty != 0:
             filled = stack.height(i + 1)
             own_texts(i, ty)
-    column.write(moved, subject_limit, ir.pc())
+    column.write(moved, subject_limit - head, ir.pc())
     ir.patch(first, base_frame)
     if base_frame > 1048576:
-        return host.fail("stack arena limit")
+        return errors.fail("stack arena limit")
     relocate(first)
     for i in head..<subject_limit:
         ir.rewrite(i, 0, 0, 0)

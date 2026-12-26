@@ -5,7 +5,7 @@ module elf
 import base.spelling as str
 import lib.core.wire as wire
 import base.output as bin
-import base.host as host
+import base.errors as errors
 
 const SYMBOLS: Int = 65536
 const SECTIONS: Int = 4096
@@ -26,7 +26,7 @@ var remap: [65536]Int
 func require(ok: Bool, why: borrow String) -> Int
 uses io:
     if !ok:
-        return host.fail(why)
+        return errors.fail(why)
     return 0
 
 func number(at: Int, bytes: Int) -> Int
@@ -210,7 +210,7 @@ uses io:
             remap[i] = -1
             continue
         if section == 0:
-            return host.failure("native object: undefined symbol ", str.text(symbol_name(i)))
+            return errors.failure("native object: undefined symbol ", str.text(symbol_name(i)))
         if binding != 0:
             if listed(names, symbol_name(i)):
                 public0 += 1

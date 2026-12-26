@@ -200,7 +200,7 @@ uses io:
        mutable && (on_loan(0u64) || names_text(start, ty))):
         return name_share(ty)
     if ir.op(last) != ir.FIELD ||
-       !lex.eq(start, "(") && !loans.path_to(start, lex.at()) && !global_part(last):
+       !lex.is(start, lex.OPEN) && !loans.path_to(start, lex.at()) && !global_part(last):
         return ty
     let id = counted_root(start, lex.at())
     if id == 0:

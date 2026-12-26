@@ -142,7 +142,7 @@ func reject(sample: borrow String, bidi: Bool) -> Int
 uses io:
     let row = wire.text_view(sample)
     if bidi && bidi_row(row) || !bidi && break_row(row):
-        return host.failure("accepted malformed Unicode row: ", row)
+        return compiler_errors.failure("accepted malformed Unicode row: ", row)
     return bin.rewind(0)
 
 func controls() -> Int
@@ -181,7 +181,7 @@ uses io:
         if row.len > 0:
             require(rows < total, "extra Unicode row")
             if bidi && !bidi_row(row) || !bidi && !break_row(row):
-                return host.failure("invalid Unicode row: ", row)
+                return compiler_errors.failure("invalid Unicode row: ", row)
             rows += 1
             offsets[rows] = bin.pos()
         at = end + 1

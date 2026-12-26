@@ -9,6 +9,7 @@ import link.fixups as links
 import base.output as bin
 import link.reloc as rel
 import base.host as host
+import base.errors as errors
 
 // Kernel objtool needs a function boundary at each internal call target,
 // including the Tetra bodies reached through the exported C ABI thunks.
@@ -24,7 +25,7 @@ var variables: [512]Int
 pub func local_function(start: Int, end: Int) -> Int
 uses io:
     if bodies == 4096:
-        return host.fail("too many kernel functions")
+        return errors.fail("too many kernel functions")
     starts[bodies] = start - rel.START
     lengths[bodies] = end - start
     bodies += 1
@@ -150,7 +151,7 @@ uses io:
     if rel.place_divided():
         total = links.count()
     if total > (16777216 - bin.pos()) / 24:
-        return host.fail("ELF relocation table exceeds image capacity")
+        return errors.fail("ELF relocation table exceeds image capacity")
     bin.patch(0, 0x464c457f)
     bin.patch(4, 0x10102)
     bin.patch(16, 0x3e0001)

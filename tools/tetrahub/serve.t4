@@ -25,7 +25,7 @@ import base.json_writer as json
 import base.control as control
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.errors as errors
 import base.process as process
 import base.version as version
 import tools.tetrahub.transport as transport
@@ -236,7 +236,7 @@ uses io, link:
         let client = net.accept(listener)
         let fd = net.descriptor(client)
         if fd < 0:
-            return host.fail("could not accept registry connection")
+            return errors.fail("could not accept registry connection")
         let worker = process.fork()
         if worker == 0:
             linux.close(shared as i64)
@@ -261,14 +261,14 @@ uses io, link:
     store = paths.clean(str.text(flags.option("store", ".tetra_cache/hub")))
     var keys = doc.parse(paths.read(flags.path("publishers")))
     if data.token(keys, 0).kind != codec.OBJECT:
-        return host.fail("expected a publisher key map")
+        return errors.fail("expected a publisher key map")
     if secure:
         transport.prepare(flags.path("tls-cert"), flags.path("tls-key"))
     let bind = flags.option("listen", "127.0.0.1:8080")
     let listener = net.tcp_listen(endpoint.parse(bind, secure), 32, 0)
     let actual = net.local_port(listener)
     if actual <= 0:
-        return host.fail("cannot listen on registry address")
+        return errors.fail("cannot listen on registry address")
     bin.rewind(0)
     bin.raw("TetraHub listening on ")
     str.emit(endpoint.prefix())

@@ -189,7 +189,7 @@ uses io:
         else if kind == 2:
             bin.number(lex.number(t))
         else:
-            bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+            bin.append(source_corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
         bin.patch(at, bin.pos() - at - 4)
         t += 1
-    return host.fail("token trace missing EOF")
+    return compiler_errors.fail("token trace missing EOF")

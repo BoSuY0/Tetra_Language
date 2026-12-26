@@ -26,7 +26,7 @@ uses io:
     if i == 11:
         bin.word(-1)
         return bin.byte0(0)
-    return host.fail("unknown product case")
+    return compiler_errors.fail("unknown product case")
 
 func compiler_hash() -> Int
 uses io:

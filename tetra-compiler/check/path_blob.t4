@@ -4,7 +4,7 @@ module check.path_blob
 
 import lib.core.math.real as math
 import base.output as bin
-import base.host as host
+import base.errors as errors
 
 pub struct Point:
     pub x: f64
@@ -22,14 +22,14 @@ pub func fixed(value: f64) -> Int
 uses io:
     let scaled = math.round_f64(value * 64.0)
     if scaled != scaled || scaled < -2147483648.0 || scaled > 2147483647.0:
-        return host.fail("surface SVG coordinate is outside 26.6 range")
+        return errors.fail("surface SVG coordinate is outside 26.6 range")
     return scaled as Int
 
 func normalize(value: f64, origin: Int) -> Int
 uses io:
     let n = fixed(value) as i64 - origin as i64
     if n < -2147483648i64 || n > 2147483647i64:
-        return host.fail("surface SVG normalized coordinate is outside 26.6 range")
+        return errors.fail("surface SVG normalized coordinate is outside 26.6 range")
     return n as Int
 
 pub func aligned(p: Point) -> Point
@@ -45,7 +45,7 @@ uses io:
     let w = fixed(width)
     let h = fixed(height)
     if w <= 0 || h <= 0:
-        return host.fail("surface SVG viewBox is invalid")
+        return errors.fail("surface SVG viewBox is invalid")
     bin.rewind(0)
     bin.word(0x31425054)
     bin.word(1)
@@ -63,13 +63,13 @@ pub func next() -> Int
 uses io:
     source_count += 1
     if source_count > 65535:
-        return host.fail("surface SVG path command limit exceeded")
+        return errors.fail("surface SVG path command limit exceeded")
     return source_count
 
 pub func begin(op: Int, n: Int) -> Int
 uses io:
     if count >= 65535:
-        return host.fail("surface SVG path command limit exceeded after arc canonicalization")
+        return errors.fail("surface SVG path command limit exceeded after arc canonicalization")
     count += 1
     bin.word(op)
     return bin.word(n)
@@ -87,7 +87,7 @@ uses io:
 pub func finish() -> Int
 uses io:
     if count == 0:
-        return host.fail("surface SVG contains no path geometry")
+        return errors.fail("surface SVG contains no path geometry")
     bin.patch(24, count)
     bin.patch(28, bin.pos() / 4)
     return bin.pos()

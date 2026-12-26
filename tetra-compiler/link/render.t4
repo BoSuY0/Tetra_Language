@@ -10,6 +10,8 @@ import base.output as bin
 import check.product as product
 import base.json_writer as json
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 var order: [1024]Int
 var binary: Bool
@@ -18,7 +20,7 @@ func name(field: borrow String, t: Int) -> Int:
     if binary:
         return product.identifier(t)
     json.key(field)
-    return json.quoted(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    return json.quoted(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
 
 func text(field: borrow String, value: borrow String) -> Int:
     if binary:
@@ -180,11 +182,11 @@ uses io:
     while i < sig.size():
         if selected(i):
             if found >= 0:
-                return host.fail("--shader-entry is required for several kernels")
+                return errors.fail("--shader-entry is required for several kernels")
             found = i
         i += 1
     if found < 0:
-        return host.fail("missing shader entry")
+        return errors.fail("missing shader entry")
     return found
 
 pub func save() -> Int
@@ -201,7 +203,7 @@ uses io:
             n += 1
         i += 1
     if n == 0:
-        return host.fail("missing shader entry")
+        return errors.fail("missing shader entry")
     json.close()
     json.close()
     return product.save()

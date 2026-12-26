@@ -11,6 +11,8 @@ import link.fixups as links
 import base.output as bin
 import check.product as product
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.symbols as sym
 
 var page: Int
@@ -61,7 +63,7 @@ func name_at(i: Int) -> Int:
         bin.raw(rel.system_name(i))
     else:
         let t = ids[i]
-        bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+        bin.append(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
     return bin.byte0(0)
 
 pub func header() -> Int
@@ -238,7 +240,7 @@ func loader() -> Int:
 pub func save(memory: Int) -> Int
 uses io:
     if bin.pos() > 16777216 - 3 * page:
-        return host.fail("Mach-O image too large")
+        return errors.fail("Mach-O image too large")
     let length = bin.pos() - page
     let got = bin.align(page)
     links.resolve(got)
@@ -267,7 +269,7 @@ uses io:
     loader()
     let signature = command(0x1d, 16)
     if cursor > page:
-        return host.fail("Mach-O commands exceed header")
+        return errors.fail("Mach-O commands exceed header")
     bin.patch(0, 0xfeedfacfu32 as Int)
     if host.arm64():
         bin.patch(4, 0x100000c)

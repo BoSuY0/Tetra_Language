@@ -1,0 +1,150 @@
+// The text of everything that this compiler has read, one file after the other. A position in it
+// names a place in a source.
+module base.corpus
+
+import base.diagnostic as diagnostic
+import base.digest as sha
+import base.errors as errors
+import base.input_log as log
+import base.reports as reports
+import base.stream as stream
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+const LIMIT: Int = 16777216
+
+var source: [16781312]u8
+var used: Int
+// One more than the open file that holds a part of this compiler.
+var embedded_file: Int
+
+pub func byte_at(index: Int) -> Int:
+    return source[index] as Int
+
+pub func length() -> Int:
+    return used
+
+pub func view(start: Int, count: Int) -> wire.View:
+    unsafe:
+        let data = __method.offset(source.ptr as *const u8, start as isize)
+        return wire.View(data: data, len: count)
+
+// The text from a position to the next zero.
+pub func text_at(start: Int) -> wire.View:
+    var end = start
+    while source[end] != 0:
+        end += 1
+    return view(start, end - start)
+
+pub func append(text: borrow String) -> Int
+uses io:
+    if used + text.len >= 16781312:
+        return errors.fail("input storage limit")
+    let start = used
+    var i: Int = 0
+    while i < text.len:
+        source[used] = text[i]
+        used += 1
+        i += 1
+    return start
+
+pub func generated(text: wire.View) -> Int
+uses io:
+    if text.len <= 0 || text.len >= LIMIT - used:
+        return errors.fail("generated source exceeds arena limit")
+    let start = used
+    var i: Int = 0
+    while i < text.len:
+        source[used] = wire.view_byte(text, i) as u8
+        used += 1
+        i += 1
+    return start
+
+// Keep a text for text_at.
+pub func stored(text: wire.View) -> Int
+uses io:
+    let start = generated(text)
+    source[used] = 0
+    used += 1
+    return start
+
+// Forget everything from a position on.
+pub func shorten(end: Int) -> Int:
+    used = end
+    return end
+
+pub func excerpt(start: Int, count: Int) -> Int
+uses io:
+    if start < 0 || count < 0 || start + count > used:
+        return 0
+    return stream.write(2, view(start, count))
+
+// Name the source that begins at the end of the arena. A text diagnostic
+// can lose a name past the limit. Structured output and reports cannot.
+pub func locate_file(base: wire.View, leaf: wire.View) -> Int
+uses io:
+    if diagnostic.remember(used, base, leaf) < 0 &&
+       (diagnostic.enabled() || reports.analyzing()):
+        return errors.fail("diagnostic source path limit")
+    return used
+
+// Reuse the input arena only between independent tooling documents.
+pub func reset_document() -> Int:
+    used = 0
+    source[0] = 0u8
+    return 0
+
+pub func read_document(fd: Int) -> Int
+uses io:
+    reset_document()
+    read_source(fd)
+    source[used] = 0u8
+    return used - 1
+
+// A part of this compiler is no input. The mark lasts until the file is read.
+pub func mark_embedded(fd: Int) -> Int:
+    embedded_file = fd + 1
+    return fd
+
+pub func embedded(fd: Int) -> Bool:
+    return embedded_file == fd + 1
+
+pub func read_source(fd: Int) -> Int
+uses io:
+    let start = used
+    unsafe:
+        while used < LIMIT:
+            let dest = __method.offset(source.ptr as *mut u8, used as isize)
+            let cap = (LIMIT - used) as usize
+            let count = linux.read(fd as i64, dest, cap) as Int
+            if count == -4:
+                continue
+            if count < 0:
+                return errors.fail("source read failed")
+            if count == 0:
+                break
+            used += count
+    sha.count(11, used - start)
+    if embedded(fd):
+        embedded_file = 0
+    else if log.active():
+        let edits = log.observe(fd, view(start, used - start))
+        if edits != 0:
+            append("\n// tetra surface dev:")
+            if edits & 1 != 0:
+                append(" token")
+            if edits & 2 != 0:
+                append(" recipe")
+            if edits & 4 != 0:
+                append(" source")
+            if edits & 8 != 0:
+                append(" block")
+            if edits & 16 != 0:
+                append(" morph")
+            append("\n")
+    linux.close(fd as i64)
+    if used >= LIMIT:
+        return errors.fail("source arena exhausted")
+    source[used] = 10
+    used += 1
+    return start

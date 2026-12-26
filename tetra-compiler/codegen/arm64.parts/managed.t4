@@ -387,7 +387,7 @@ uses io:
     else if number == 28:
         service(0, 233)
     else:
-        return host.fail("unsupported ARM64 system operation")
+        return errors.fail("unsupported ARM64 system operation")
     return push(0)
 
 // Darwin accepts only whole pages of 16 KiB. A part of a page stays as it is.

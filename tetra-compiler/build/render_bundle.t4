@@ -17,7 +17,11 @@ import base.json_writer as json
 import link.shader_object as object
 import base.files as files
 import base.host as host
+import base.settings as settings
+import base.corpus as corpus
+import base.errors as errors
 import base.process as process
+import base.targets as targets
 
 var names: [1024]Int
 
@@ -38,7 +42,7 @@ uses io:
     return str.capture(start)
 
 func symbol(t: Int) -> Int:
-    return json.quoted(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    return json.quoted(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
 
 func manifest(native: Bool) -> Int
 uses io:
@@ -77,7 +81,7 @@ func emit(root: Int, native: Bool) -> Int
 uses io:
     let dir = files.directory(-100, str.text(root), false)
     if dir < 0:
-        return host.fail("cannot open private shader directory")
+        return errors.fail("cannot open private shader directory")
     var i: Int = 0
     while i < sig.size():
         names[i] = filename(i, native)
@@ -101,23 +105,23 @@ uses io:
 pub func begin() -> Bool
 uses io:
     let mode = host.rendering()
-    let web = host.wasm() && !host.wasi()
-    if web && host.structured() & 16 != 0 && mode > 2:
-        host.fail("TSIR: use --render auto or none for browser Surface")
+    let web = targets.has(targets.BROWSER)
+    if web && host.structured() & 16 != 0 && mode > settings.NO_SHADERS:
+        errors.fail("TSIR: use --render auto or none for browser Surface")
     if !host.embedded_shaders():
         graph.omit_exports()
-    if host.running() || sig.size() == 0 || mode == 2 || web && mode < 2:
+    if host.running() || sig.size() == 0 || mode == settings.NO_SHADERS || web && mode == 0:
         return true
-    let native = mode == 4
-    if native && (host.target_id() != 1 || caps.caps() & 5 != 0):
-        host.fail("TSIR: CPU rendering needs a compatible host target")
+    let native = mode == settings.CPU_SHADERS
+    if native && (!targets.has(targets.LOCAL) || caps.caps() & 5 != 0):
+        errors.fail("TSIR: CPU rendering needs a compatible host target")
     str.start()
     let dest = paths.absolute(str.intern(host.destination()))
     let parent = paths.parent(dest)
     let leaf = str.join(paths.leaf(dest), "", str.literal(".render"))
     if paths.kind(parent) != 4 || paths.kind(dest) != 0 ||
        paths.kind(paths.join(parent, leaf)) != 0:
-        host.fail("TSIR: render output already exists or is inaccessible")
+        errors.fail("TSIR: render output already exists or is inaccessible")
     let root = temp.create(parent)
     let child = process.fork()
     if child == 0:
@@ -125,7 +129,7 @@ uses io:
         return true
     if process.wait(child, true) != 0:
         temp.close(root)
-        host.fail("TSIR: could not materialize program and shaders")
+        errors.fail("TSIR: could not materialize program and shaders")
     if !temp.publish(root, leaf):
-        host.fail("TSIR: could not publish shader directory")
+        errors.fail("TSIR: could not publish shader directory")
     return false

@@ -8,7 +8,7 @@ import check.kernel as sig
 import check.render as render
 import lib.core.wire as wire
 import base.output as bin
-import base.host as host
+import base.corpus as corpus
 import check.symbols as sym
 
 var exports: [1024]Int
@@ -39,7 +39,7 @@ func reserved(name: wire.View) -> Bool:
     var k: Int = 0
     while k < render.export_count():
         let t = sig.token(render.export_id(k))
-        if bin.compare(name, host.view(lex.begin(t), lex.end(t) - lex.begin(t))) == 0:
+        if bin.compare(name, corpus.view(lex.begin(t), lex.end(t) - lex.begin(t))) == 0:
             return true
         k += 1
     return false

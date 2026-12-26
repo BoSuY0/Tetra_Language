@@ -5,7 +5,7 @@ module check.actor_symbols
 import check.lexer as lex
 import check.descriptor as net
 import lib.core.wire as wire
-import base.host as host
+import base.corpus as corpus
 
 pub const ENTRY: Int = 0
 pub const SPAWN: Int = 1
@@ -82,9 +82,9 @@ var outputs: [128]Int
 
 func add(i: Int, label: borrow String, local: borrow String, n: Int, m: Int) -> Int
 uses io:
-    labels[i] = lex.span(host.append(label), label.len, 1)
+    labels[i] = lex.span(corpus.append(label), label.len, 1)
     if local.len != 0:
-        local_names[i] = lex.name(lex.span(host.append(local), local.len, 1))
+        local_names[i] = lex.name(lex.span(corpus.append(local), local.len, 1))
     inputs[i] = n
     outputs[i] = m
     return i
@@ -211,7 +211,7 @@ uses io:
 
 pub func name(i: Int) -> wire.View:
     let start = lex.begin(labels[i])
-    return host.view(start, lex.end(labels[i]) - start)
+    return corpus.view(start, lex.end(labels[i]) - start)
 
 pub func operation(label: Int) -> Int:
     var i: Int = 0

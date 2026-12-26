@@ -12,7 +12,7 @@ import check.lexer as lex
 import lib.core.json.codec as codec
 import lib.core.wire as wire
 import check.actor_symbols as actor_api
-import base.host as host
+import base.corpus as corpus
 import base.targets as targets
 
 var required: [29]Int
@@ -120,9 +120,9 @@ uses io:
     if array.kind != codec.ARRAY:
         return 0
     let first = metadata.load(false)
-    let length = host.length() - first - 1
+    let length = corpus.length() - first - 1
     var catalog = data.allocate(length)
-    if !wire.put_view(catalog.body, 0, host.view(first, length)) ||
+    if !wire.put_view(catalog.body, 0, corpus.view(first, length)) ||
        data.parse(catalog, length) != 0:
         data.close(catalog)
         return 0

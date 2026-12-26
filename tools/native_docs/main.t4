@@ -18,7 +18,8 @@ import base.output as bin
 import base.children as children
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 const DOCUMENT: Int = 1
 const RECORD: Int = 2
@@ -54,7 +55,7 @@ uses io:
     bin.number(rule_line)
     bin.raw(": ")
     bin.raw(message)
-    return host.failure("invalid rule: ", bin.tail(mark))
+    return errors.failure("invalid rule: ", bin.tail(mark))
 
 func need(ok: Bool, message: borrow String) -> Int
 uses io:
@@ -209,10 +210,10 @@ uses io, link:
 func main() -> Int
 uses io, link:
     t.open("documentation", 3)
-    var at = host.next_arg(0)
+    var at = argv.next_arg(0)
     for i in 0..<2:
-        at = host.next_arg(at)
-    rules = intern(host.argument_view(at))
+        at = argv.next_arg(at)
+    rules = intern(argv.view(at))
     start_examples()
     read_rules()
     if findings > 0:

@@ -14,6 +14,7 @@ import check.code as ir
 import link.fixups as links
 import base.output as bin
 import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 pub const STACK: Int = 1048576
@@ -28,7 +29,7 @@ uses io:
     while i < count:
         words += sym.returned(sym.argtype(id, i))
         if words > (STACK - PAGE) / 8:
-            return host.fail("worker arguments exceed stack capacity")
+            return errors.fail("worker arguments exceed stack capacity")
         i += 1
     return words * 8
 

@@ -8,7 +8,6 @@ module check.members
 const LISTS: Int = 32
 const LENT_LISTS: Int = 48
 const CONDITIONS: Int = 12
-var equality: Int
 // The lists of the inspected type: their types and places.
 var list_count: Int
 var list_type: [32]Int
@@ -191,14 +190,14 @@ uses io:
     var ty = sym.typ(owner)
     var offset = 0
     var p = path + 1
-    while path > 0 && sym.record(ty) && !sym.fixed(ty) && lex.eq(p, "."):
+    while path > 0 && sym.record(ty) && !sym.fixed(ty) && lex.is(p, lex.DOT):
         let field = sym.field_index(ty - 32, p + 1)
         if field < 0 || sym.overlay(ty - 32):
             break
         offset += sym.offset(ty - 32, field)
         ty = sym.argtype(ty - 32, field)
         p += 2
-    if path > 0 && lex.eq(p, "[") && (sym.slice(ty) || sym.fixed(ty)):
+    if path > 0 && lex.is(p, lex.LEFT) && (sym.slice(ty) || sym.fixed(ty)):
         if holds_ours(sym.item(ty), 0):
             return block(condition)
         return id
@@ -220,18 +219,6 @@ uses io:
         weigh(views.loan_of(i), id, base)
         i = views.next_of(i)
     return lent_count
-
-func test_equal() -> Int
-uses io:
-    ir.emit(ir.BINARY, equal_token(), 5)
-    return equality
-
-// The operator that compares two words.
-pub func equal_token() -> Int
-uses io:
-    if equality == 0:
-        equality = lex.span(host.append("=="), 2, 0)
-    return equality
 
 func list_word(at: Int, ty: Int, offset: Int) -> Int
 uses io:
@@ -259,7 +246,7 @@ uses io:
         for i in 0..<list_count:
             lent_word(k)
             list_word(at, ty, list_at[i])
-            test_equal()
+            ir.emit(ir.BINARY, ir.EQUAL, 5)
             let other = ir.emit(ir.FALSE, 0, 0)
             ir.emit(ir.IMM, 0, 2)
             ir.emit(ir.SAVE, whole, 0)
@@ -314,7 +301,7 @@ uses io:
         for k in 0..<lent_count:
             ir.emit(ir.LOCAL, word, 0)
             lent_word(k)
-            test_equal()
+            ir.emit(ir.BINARY, ir.EQUAL, 5)
             skips[skip_count] = ir.emit(ir.TRUE, 0, 0)
             skip_count += 1
         // Two names of one list in the value have one owner.
@@ -322,14 +309,14 @@ uses io:
             if k != i && (k < i || list_at[k] < from || list_at[k] >= until):
                 ir.emit(ir.LOCAL, word, 0)
                 list_word(at, ty, list_at[k])
-                test_equal()
+                ir.emit(ir.BINARY, ir.EQUAL, 5)
                 skips[skip_count] = ir.emit(ir.TRUE, 0, 0)
                 skip_count += 1
         if own_lender:
             for k in 0..<list_count:
                 ir.emit(ir.LOCAL, word, 0)
                 ir.emit(ir.LOCAL, old_words + k * 8, 0)
-                test_equal()
+                ir.emit(ir.BINARY, ir.EQUAL, 5)
                 skips[skip_count] = ir.emit(ir.TRUE, 0, 0)
                 skip_count += 1
         set_flag(flags + i * 8, 1)
@@ -362,8 +349,8 @@ uses io:
     let margin = sym.margin(sym.current())
     var t = lex.at()
     while lex.kind(t) != 0 && (lex.line(t) == lex.line(t - 1) || lex.col(t) > margin):
-        if lex.kind(t) == 1 && lex.same(t, name) && !lex.eq(t - 1, ".") &&
-           lex.eq(places.end(t), "="):
+        if lex.kind(t) == 1 && lex.same(t, name) && !lex.is(t - 1, lex.DOT) &&
+           lex.is(places.end(t), lex.ASSIGN):
             return true
         t += 1
     return false
@@ -460,7 +447,7 @@ uses io:
             let empty = ir.emit(ir.FALSE, 0, 0)
             ir.emit(ir.LOCAL, cell, 0)
             list_word(sym.value(other), sym.typ(other), list_at[k])
-            test_equal()
+            ir.emit(ir.BINARY, ir.EQUAL, 5)
             let differs = ir.emit(ir.FALSE, 0, 0)
             var shut = 0
             if whole == 0:
@@ -535,7 +522,7 @@ uses io:
         for k in 0..<list_count:
             ir.emit(ir.LOCAL, old_owned + i * 8, 0)
             list_word(sym.value(id), ty, list_at[k])
-            test_equal()
+            ir.emit(ir.BINARY, ir.EQUAL, 5)
             let next = ir.emit(ir.FALSE, 0, 0)
             if whole != 0:
                 ir.emit(ir.LOCAL, whole, 0)

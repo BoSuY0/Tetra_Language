@@ -9,7 +9,6 @@ import check.code as ir
 import check.members as members
 import check.raw_owners as owners
 import check.strings as strings
-import base.host as host
 import check.generic as gen
 import check.loans as loans
 import check.places as places
@@ -42,10 +41,6 @@ var column_flags: Int
 // The flags in front of the matched field of the holder.
 var part_flags: Int
 var part_subject: Bool
-var equality: Int
-var minimum: Int
-var maximum: Int
-var exclusive: Int
 var lows: [4096]Int
 var keys: [4096]Int
 var count: Int
@@ -55,12 +50,12 @@ uses io:
     root = 0
     path = t
     shared = false
-    if lex.kind(t) != 1 || lex.eq(t, "catch") || lex.eq(t + 1, "("):
+    if lex.kind(t) != 1 || lex.is(t, lex.CATCH) || lex.is(t + 1, lex.OPEN):
         return t
     var last = t + 1
     while last + 1 < stop && lex.member(last):
         last += 2
-    if last != stop && !lex.eq(last, "["):
+    if last != stop && !lex.is(last, lex.LEFT):
         return t
     root = sym.local_id(t)
     shared = root <= 65536 || last != stop || sym.inout_binding(root) || sym.kind(root) == 5
@@ -197,9 +192,9 @@ uses io:
     return true
 
 func binding(t: Int) -> Bool:
-    if lex.kind(t) != 1 || lex.eq(t, "none") || lex.eq(t, "true") || lex.eq(t, "false"):
+    if lex.kind(t) != 1 || lex.is(t, lex.NONE) || lex.is(t, lex.TRUE) || lex.is(t, lex.FALSE):
         return false
-    return !lex.eq(t + 1, ".") && !lex.eq(t + 1, "<") && !lex.eq(t + 1, "(")
+    return !lex.is(t + 1, lex.DOT) && !lex.is(t + 1, lex.LESS) && !lex.is(t + 1, lex.OPEN)
 
 func declare(name: Int, ty: Int) -> Int
 uses io:
@@ -264,7 +259,7 @@ func payload(id: Int, slot: Int, index: Int, rich: Bool) -> Bool
 uses io:
     let t = lex.at()
     let ty = sym.argtype(id, index)
-    if binding(t) && !lex.eq(t + 1, "|"):
+    if binding(t) && !lex.is(t + 1, lex.BAR):
         if lex.accept("_"):
             if sym.affine_editor(ty):
                 capture(id, slot, index, t)
@@ -287,10 +282,10 @@ func variant(id: Int, slot: Int, top: Bool) -> Int
 uses io:
     if sym.kind(id) != 15:
         let t = lex.ident()
-        if lex.eq(lex.at(), "<") || lex.eq(t, "FutureResult") && sym.owner(id) == 0:
+        if lex.is(lex.at(), lex.LESS) || lex.eq(t, "FutureResult") && sym.owner(id) == 0:
             lex.seek(t)
             sym.compatible(t, id + 32, catalog.type_id())
-        else if lex.eq(t, "raw") && sym.owner(id) == 0:
+        else if lex.is(t, lex.RAW) && sym.owner(id) == 0:
             lex.need(".")
             sym.compatible(t, id + 32, raw.resolve(lex.ident()))
         else if lex.eq(t, "actor") && sym.owner(id) == catalog.actor_unit():
@@ -338,18 +333,18 @@ func operand(slot: Int, ty: Int, contextual: Bool, bound: Bool) -> Int
 uses io:
     let t = lex.at()
     var last = t
-    if lex.eq(t, "-"):
+    if lex.is(t, lex.MINUS):
         last += 1
     let kind = lex.kind(last)
     if bound && kind != 2 && kind != 5:
         return lex.syntax(t, "range bound must be an integer or character literal")
     if kind == 1 && last == t:
-        while lex.eq(last + 1, ".") && lex.kind(last + 2) == 1:
+        while lex.is(last + 1, lex.DOT) && lex.kind(last + 2) == 1:
             last += 2
     else if kind < 2 || kind > 5:
         return lex.syntax(t, "expected a pattern literal")
     var expected: Int = 0
-    if contextual || kind == 4 || lex.eq(t, "-"):
+    if contextual || kind == 4 || lex.is(t, lex.MINUS):
         expected = ty
     ir.emit(ir.LOCAL, slot, 0)
     expr.callback_type(expected)
@@ -363,40 +358,35 @@ uses io:
 
 func literal(slot: Int, ty: Int, rich: Bool) -> Int
 uses io:
-    if equality == 0:
-        equality = lex.span(host.append("=="), 2, 0)
-        minimum = lex.span(host.append(">="), 2, 0)
-        maximum = lex.span(host.append("<="), 2, 0)
-        exclusive = lex.span(host.append("<"), 1, 0)
     let token = lex.at()
     var next = token + 1
-    if lex.eq(token, "-"):
+    if lex.is(token, lex.MINUS):
         next += 1
-    let interval = lex.eq(next, "..=") || lex.eq(next, "..<")
+    let interval = lex.is(next, lex.THROUGH) || lex.is(next, lex.UNTIL)
     if interval:
         if ty != sym.CHAR && (!sym.integer(ty) || widths.c_integer(ty)):
             return lex.error(token, "range pattern requires an integer or character")
         let lane = operand(slot, ty, true, true)
-        ir.emit(ir.BINARY, minimum, lane)
+        ir.emit(ir.BINARY, ir.AT_LEAST, lane)
         reject()
-        var op = maximum
-        if lex.eq(lex.take(), "..<"):
-            op = exclusive
+        var op = ir.AT_MOST
+        if lex.is(lex.take(), lex.UNTIL):
+            op = ir.BELOW
         operand(slot, ty, true, true)
         ir.emit(ir.BINARY, op, lane)
         reject()
         return PARTIAL
-    let kind = operand(slot, ty, rich || lex.eq(next, "|"), false)
+    let kind = operand(slot, ty, rich || lex.is(next, lex.BAR), false)
     if ty == 3:
         strings.equal()
     else:
-        ir.emit(ir.BINARY, equality, kind)
+        ir.emit(ir.BINARY, ir.EQUAL, kind)
     reject()
     if lex.kind(token) == 2:
         return NUMBER
-    if lex.eq(token, "true"):
+    if lex.is(token, lex.TRUE):
         return YES
-    if lex.eq(token, "false"):
+    if lex.is(token, lex.FALSE):
         return NO
     return PARTIAL
 
@@ -405,7 +395,7 @@ uses io:
     if lex.accept("_"):
         return ANY
     let t = lex.at()
-    if (!top || retrying || lex.eq(t + 1, "|")) && binding(t):
+    if (!top || retrying || lex.is(t + 1, lex.BAR)) && binding(t):
         if !plain(ty, 0):
             return lex.ownership(t, "nested binding requires a plain value")
         let local = declare(lex.ident(), ty)
@@ -467,7 +457,7 @@ uses io:
         if done != 0:
             align(t, base, limit)
         leases.set(source)
-        if !lex.accept("|"):
+        if !lex.skip(lex.BAR):
             break
         if top && done == 0 && tag == ANY:
             return lex.syntax(t, "match default must be last")

@@ -11,7 +11,7 @@ import base.spelling as str
 import base.output as bin
 import base.json_writer as writer
 import base.analysis as analysis
-import base.host as host
+import base.finder as finder
 
 var versioned: Bool
 var libraries: Int
@@ -81,7 +81,7 @@ func child() -> Int
 uses io:
     if member:
         context.editor(str.intern(analysis.sheet_path(analysis.sheet_entry())))
-    return host.overlay(libraries)
+    return finder.overlay(libraries)
 
 func seed(pool: borrow wire.Buffer) -> Bool
 uses io:

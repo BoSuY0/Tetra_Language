@@ -9,6 +9,7 @@ import check.lexer as lex
 import check.surface as surface
 import lib.core.wire as wire
 import base.host as host
+import base.corpus as corpus
 import check.scopes as scopes
 
 func display() -> Bool:
@@ -46,6 +47,6 @@ uses io:
         while i != 0:
             if scopes.operation(i) == scopes.ENV_READ:
                 let t = scopes.target(i)
-                env.allow(host.view(lex.begin(t) + 1, lex.end(t) - lex.begin(t) - 2))
+                env.allow(corpus.view(lex.begin(t) + 1, lex.end(t) - lex.begin(t) - 2))
             i = scopes.after(i)
     return env.forward()

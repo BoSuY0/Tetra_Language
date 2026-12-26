@@ -6,12 +6,13 @@ import commands.outline as outline
 import base.spelling as str
 import check.lexer as lex
 import base.output as bin
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 var effects: [256]Int
 
 pub func name(t: Int) -> Int:
-    return bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    return bin.append(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
 
 func canonical(t: Int) -> Int:
     if lex.eq(t, "Int"):
@@ -76,7 +77,7 @@ uses io:
     var n: Int = 0
     while i < end && lex.kind(i) == 1:
         if n == 256:
-            return host.fail("too many effects")
+            return errors.fail("too many effects")
         let stop = outline.path_end(i)
         let key = str.path(i, stop)
         var j = n

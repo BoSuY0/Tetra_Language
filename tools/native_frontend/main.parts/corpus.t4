@@ -213,7 +213,7 @@ uses io:
     let file = wire.text_view(path)
     let fd = files.open(dir, file, 2048)
     if fd < 0 || files.kind(fd) != 8 || !files.equal(digest.measure(fd).hash, hash):
-        return host.failure("reference drift: ", file)
+        return compiler_errors.failure("reference drift: ", file)
     return linux.close(fd as i64) as Int
 
 func no_regressions(path: borrow String) -> Int

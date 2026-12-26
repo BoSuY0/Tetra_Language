@@ -10,7 +10,7 @@ import base.spelling as s
 import lib.core.wire as w
 import lib.sys.linux as linux
 import base.output as bin
-import base.host as host
+import base.argv as argv
 
 var fault: Int
 var frame: [10]Int
@@ -22,10 +22,10 @@ func argument(index: Int) -> Int
 uses io:
     var at = 0
     for i in 0..<index:
-        at = host.next_arg(at)
-    if at >= host.end_args():
+        at = argv.next_arg(at)
+    if at >= argv.end():
         return 0
-    return s.intern(host.argument_view(at))
+    return s.intern(argv.view(at))
 
 func pause(ms: Int) -> Int
 uses io:
@@ -210,7 +210,7 @@ uses io:
 func main() -> Int
 uses io:
     s.start()
-    host.read_args()
+    argv.read()
     let mode = argument(1)
     fault = argument(2)
     if s.is(mode, "quit"):

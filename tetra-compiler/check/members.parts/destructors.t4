@@ -300,8 +300,9 @@ uses io:
     let t = sym.token(id)
     return sym.size(here) == 1 && !ends_parts(sym.argtype(here, 0)) &&
         gen.destructor(sym.argtype(here, 0)) == here &&
-        lex.eq(t - 1, "let") && lex.eq(t + 1, "=") && lex.same(t + 2, sym.argname(here, 0)) &&
-        lex.eq(t + 3, ".") && lex.kind(t + 4) == 1 && lex.line(t + 5) != lex.line(t)
+        lex.is(t - 1, lex.LET) && lex.is(t + 1, lex.ASSIGN) &&
+        lex.same(t + 2, sym.argname(here, 0)) &&
+        lex.is(t + 3, lex.DOT) && lex.kind(t + 4) == 1 && lex.line(t + 5) != lex.line(t)
 
 // Whether all storage of this record is in slices of plain values.
 func buffers(ty: Int, depth: Int) -> Bool

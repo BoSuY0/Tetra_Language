@@ -5,7 +5,7 @@ module link.real_text
 
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.errors as errors
 
 // Little-endian decimal digits. Even the lowest subnormal needs fewer
 // than 800 digits for the exact lower and upper half-ULP boundaries.
@@ -120,7 +120,7 @@ uses io:
                     n += 1i64
             return render(n, drop + power)
         drop -= 1
-    return host.fail("cannot serialize floating point value")
+    return errors.fail("cannot serialize floating point value")
 
 // Append the exact decimal digits of the upper rounding boundary of a
 // finite nonnegative binary64 magnitude. Return the decimal point position
@@ -129,7 +129,7 @@ uses io:
 pub func upper_boundary(magnitude: u64) -> Int
 uses io:
     if magnitude > 0x7fefffffffffffffu64:
-        return host.fail("invalid binary64 magnitude")
+        return errors.fail("invalid binary64 magnitude")
     var exponent = (magnitude >> 52) as Int
     var fraction = (magnitude & 0xfffffffffffffu64) as i64
     if exponent == 0:
@@ -149,7 +149,7 @@ uses io:
     let bits = core.f64_bits(value)
     var exponent = (bits >> 52) as Int & 2047
     if exponent == 2047:
-        return host.fail("cannot encode non-finite JSON number")
+        return errors.fail("cannot encode non-finite JSON number")
     if bits >> 63 != 0u64:
         bin.byte0(45)
     var fraction = (bits & 0xfffffffffffffu64) as i64

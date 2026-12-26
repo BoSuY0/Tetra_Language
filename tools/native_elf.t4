@@ -4,7 +4,7 @@ import base.paths as paths
 import lib.core.wire as wire
 import base.bundle as bundle
 import base.files as files
-import base.host as host
+import base.errors as errors
 
 pub func little(v: wire.View, at: Int, n: Int) -> u64:
     var result = 0u64
@@ -73,21 +73,21 @@ pub func assets(bytes: wire.View) -> Assets
 uses io:
     let end = bytes.len - 12
     if end < 256 || !files.equal(files.suffix(bytes, end + 4), bundle.magic()):
-        host.fail("missing compiler assets")
+        errors.fail("missing compiler assets")
     let size = little(bytes, end, 4)
     if size > bundle.LIMIT as u64 || size > end as u64:
-        host.fail("bad asset index size")
+        errors.fail("bad asset index size")
     let start = end - size as Int
     let index = paths.slice(bytes, start, end)
     if !bundle.trusted(index):
-        host.fail("unexpected compiler asset index")
+        errors.fail("unexpected compiler asset index")
     var at = 0
     var offset = start
     while at < index.len:
         let item = bundle.entry(index, at)
         offset -= item.length
         if offset < 256:
-            host.fail("missing compiler asset payload")
+            errors.fail("missing compiler asset payload")
         at = item.next
     var pos = offset
     at = 0
@@ -95,7 +95,7 @@ uses io:
         let item = bundle.entry(index, at)
         let value = paths.slice(bytes, pos, pos + item.length)
         if !bundle.valid(item, value):
-            host.fail("compiler asset digest mismatch")
+            errors.fail("compiler asset digest mismatch")
         pos += item.length
         at = item.next
     return Assets(index: index, offset: offset)

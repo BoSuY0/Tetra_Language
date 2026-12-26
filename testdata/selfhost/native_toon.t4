@@ -15,7 +15,7 @@ import lib.core.json.codec as json
 import lib.core.process as proc
 import lib.core.wire as wire
 import base.output as bin
-import base.host as host
+import base.argv as argv
 
 const DECODED: Int = 176
 const REFUSED: Int = 33
@@ -241,10 +241,10 @@ uses io, link:
 func main() -> Int
 uses io, link:
     s.start()
-    host.read_args()
-    let first = host.next_arg(0)
-    if host.argument(first, "decode"):
-        let file = s.intern(host.argument_view(host.next_arg(first)))
+    argv.read()
+    let first = argv.next_arg(0)
+    if argv.argument(first, "decode"):
+        let file = s.intern(argv.view(argv.next_arg(first)))
         reader.decode(s.text(paths.read(file)))
         return 0
     t.open("toon", 2)

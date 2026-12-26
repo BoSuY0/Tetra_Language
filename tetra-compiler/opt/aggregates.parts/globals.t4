@@ -143,7 +143,7 @@ func use_end(head: Int, limit: Int, save: Int, depth: Int) -> Int:
     while again:
         again = false
         for i in last + 1..<limit:
-            if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE && ir.arg(i) <= last && ir.arg(i) > save:
+            if ir.branches(ir.op(i)) && ir.arg(i) <= last && ir.arg(i) > save:
                 last = i
                 again = true
     return last

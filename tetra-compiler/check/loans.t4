@@ -203,7 +203,7 @@ pub func path(t: Int) -> Bool:
     return path_to(t, lex.at())
 
 pub func path_to(t: Int, stop: Int) -> Bool:
-    if lex.kind(t) != 1 || lex.eq(t, "true") || lex.eq(t, "false"):
+    if lex.kind(t) != 1 || lex.is(t, lex.TRUE) || lex.is(t, lex.FALSE):
         return false
     var p = t + 1
     while p + 1 < stop && lex.member(p):
@@ -232,7 +232,7 @@ uses io:
     var p = t + 1
     var offset: Int = 0
     part_type = sym.typ(id)
-    while p + 1 < stop && lex.eq(p, ".") && sym.record(part_type):
+    while p + 1 < stop && lex.is(p, lex.DOT) && sym.record(part_type):
         let whole = part_type - 32
         let field = sym.field_index(whole, p + 1)
         if field < 0:

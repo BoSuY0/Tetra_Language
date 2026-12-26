@@ -16,6 +16,9 @@ import link.macho as macho
 import link.pe as pe
 import base.digest as sha
 import base.host as host
+import base.link_inputs as link_inputs
+import base.corpus as corpus
+import base.errors as errors
 import check.memory_symbols as memory_api
 import check.symbols as sym
 
@@ -78,26 +81,26 @@ pub func address(op: Int) -> Int:
 func take(n: Int) -> Int
 uses io:
     if n < 0 || n > limit - cursor:
-        return host.fail("invalid TOBJ extent")
+        return errors.fail("invalid TOBJ extent")
     let at = cursor
     cursor += n
     return at
 
 func byte0() -> Int
 uses io:
-    return host.byte_at(take(1))
+    return corpus.byte_at(take(1))
 
 func word() -> Int
 uses io:
     let at = take(4)
-    let lo = host.byte_at(at) | host.byte_at(at + 1) << 8
-    return lo | host.byte_at(at + 2) << 16 | host.byte_at(at + 3) << 24
+    let lo = corpus.byte_at(at) | corpus.byte_at(at + 1) << 8
+    return lo | corpus.byte_at(at + 2) << 16 | corpus.byte_at(at + 3) << 24
 
 func flag() -> Int
 uses io:
     let bit = byte0()
     if bit > 1:
-        return host.fail("invalid TOBJ flag")
+        return errors.fail("invalid TOBJ flag")
     return bit
 
 func string0(named: Bool) -> Int
@@ -107,8 +110,8 @@ uses io:
     let start = take(n)
     var i = start
     while i < cursor:
-        if host.byte_at(i) == 0:
-            return host.fail("invalid TOBJ string")
+        if corpus.byte_at(i) == 0:
+            return errors.fail("invalid TOBJ string")
         i += 1
     if named && n > 0:
         return lex.span(start, n, 1)
@@ -118,7 +121,7 @@ func matches(at: Int, expected: borrow String) -> Bool:
     let digits = "0123456789abcdef"
     var i: Int = 0
     while i < 32:
-        let x = host.byte_at(at + i)
+        let x = corpus.byte_at(at + i)
         if expected[i * 2] != digits[x >> 4] || expected[i * 2 + 1] != digits[x & 15]:
             return false
         i += 1
@@ -131,10 +134,10 @@ uses io:
         let at = take(32)
         var i = at
         while i < cursor:
-            if host.byte_at(i) != 0:
+            if corpus.byte_at(i) != 0:
                 return present
             i += 1
-        return host.fail("empty TOBJ symbol digest")
+        return errors.fail("empty TOBJ symbol digest")
     return present
 
 // ABI profile for the baseline Linux x64 calling convention. Do not combine
@@ -155,7 +158,7 @@ uses io:
             i += 2
         return kind
     if word() != kind || word() != 0 || !matches(take(32), hex):
-        return host.fail("incompatible TOBJ ABI profile")
+        return errors.fail("incompatible TOBJ ABI profile")
     return kind
 
 func x64_abi(windows: Bool) -> String:
@@ -207,7 +210,7 @@ uses io:
     if n == 0:
         return 16
     if n < 1 || n > 4096 || n & (n - 1) != 0:
-        return host.fail("invalid TOBJ alignment")
+        return errors.fail("invalid TOBJ alignment")
     return n
 
 func header() -> Int
@@ -217,37 +220,37 @@ uses io:
 func read_header(portable: Bool) -> Int
 uses io:
     if word() != 0x4a424f54 || byte0() != 10:
-        return host.fail("expected TOBJ v10")
+        return errors.fail("expected TOBJ v10")
     module_target = string0(false)
     if scheduler && !lex.eq(module_target, "linux-x64"):
-        return host.fail("runtime object target mismatch: expected linux-x64")
+        return errors.fail("runtime object target mismatch: expected linux-x64")
     let narrow = lex.eq(module_target, "linux-x32") || lex.eq(module_target, "linux-x86")
     let other = narrow || lex.eq(module_target, "windows-x64") || lex.eq(module_target, "macos-x64")
     if !other && !lex.eq(module_target, "linux-x64"):
-        return host.fail("unsupported TOBJ target")
+        return errors.fail("unsupported TOBJ target")
     if !inspecting && !lex.eq(module_target, host.triple()):
-        return host.fail("TOBJ target mismatch")
+        return errors.fail("TOBJ target mismatch")
     module_id = string0(false)
     if lex.eq(module_id, ""):
-        return host.fail("empty TOBJ module")
+        return errors.fail("empty TOBJ module")
     source_hash = take(64)
     var i: Int = 0
     while i < 8:
         let field = string0(false)
         if i == 0 && !lex.eq(field, "") && !lex.eq(field, "v1.0.0"):
-            return host.fail("TOBJ compiler version mismatch")
+            return errors.fail("TOBJ compiler version mismatch")
         if i == 1:
             module_api = field
         if portable && i >= 2 && i <= 5 && !lex.eq(field, ""):
-            return host.fail("unsupported TOBJ memory metadata")
+            return errors.fail("unsupported TOBJ memory metadata")
         let empty = scheduler || lex.eq(module_target, "linux-x86")
         let baseline = lex.eq(field, "portable") || empty && lex.eq(field, "")
         if i == 6 && !lex.eq(field, "") || i == 7 && !baseline:
-            return host.fail("expected a portable TOBJ codegen profile")
+            return errors.fail("expected a portable TOBJ codegen profile")
         i += 1
     while (cursor - base) & 7 != 0:
         if byte0() != 0:
-            return host.fail("invalid TOBJ padding")
+            return errors.fail("invalid TOBJ padding")
     let table_start = cursor
     let records = word()
     if portable && records == 0:
@@ -259,18 +262,18 @@ uses io:
     let expected = 4 + (requirements & 1) * 9 + (requirements & 4) / 4
     let local = narrow && requirements == 1
     if providers != 0 || word() != 0 || requirements != 0 && other && !local:
-        return host.fail("unsupported TOBJ ABI requirements")
+        return errors.fail("unsupported TOBJ ABI requirements")
     if scheduler && records == 29 && requirements == 0x3ea7f:
         // SHA-256 of the 29 ordered v10 contract rows for the full Linux
         // scheduler, including its actor, task, Memory and wire layouts.
         // No implementation bytes, symbol offsets or code sizes are pinned.
         let pin = "3481fee6c930b92750a1e24a2e6f5a1fbce61b90806b6ed09e47ca8b3861cb9a"
-        let table = host.view(take(records * 40), records * 40)
+        let table = corpus.view(take(records * 40), records * 40)
         if bin.compare(sha.hex(table), wire.text_view(pin)) != 0:
-            return host.fail("incompatible TOBJ scheduler ABI profile")
+            return errors.fail("incompatible TOBJ scheduler ABI profile")
     else:
         if records != expected || requirements & -6 != 0:
-            return host.fail("unsupported TOBJ ABI requirements")
+            return errors.fail("unsupported TOBJ ABI requirements")
         profile(false, memory_profile, turn_profile)
     code_size = word()
     code = take(code_size)
@@ -281,12 +284,12 @@ uses io:
     if portable:
         if word() != 0 || word() != 0 || word() != 0 || constant_size != 0 ||
            memory_profile || turn_profile || narrow || lex.eq(module_target, "macos-x64"):
-            return host.fail("unsupported portable TOBJ profile")
+            return errors.fail("unsupported portable TOBJ profile")
         return table_start
     boundary = alignment()
     zero_size = word()
     if zero_size < 0 || zero_size > 16777216:
-        return host.fail("invalid TOBJ zero-fill size")
+        return errors.fail("invalid TOBJ zero-fill size")
     return alignment()
 
 func index(t: Int) -> Int:
@@ -300,27 +303,27 @@ func bind(t: Int, section: Int, offset: Int, argc: Int, result: Int, metadata: I
 uses io:
     if lex.eq(t, "__tetra_privacy_token_current_v1"):
         if section != 1 || argc != 0 || result != 4:
-            return host.fail("invalid privacy token current signature")
+            return errors.fail("invalid privacy token current signature")
         current = offset
         provided = provided | 1
     if lex.eq(t, "__tetra_privacy_token_consume_v1"):
         if section != 1 || argc != 4 || result != 1:
-            return host.fail("invalid privacy token consume signature")
+            return errors.fail("invalid privacy token consume signature")
         consume = offset
         provided = provided | 2
     let purpose = lex.eq(t, "__tetra_privacy_purpose_registry_sha256_v1")
     if purpose || lex.eq(t, "__tetra_privacy_sink_policy_sha256_v1"):
         if section != 2 || offset > constant_size - 32 || metadata != 0:
-            return host.fail("invalid privacy registry binding")
+            return errors.fail("invalid privacy registry binding")
         let at = constants + offset
         if purpose:
             if !matches(at, "222774298b18a64bff8e4967efb566ef7d58a375ebcdab49ffce3a2960822017"):
-                return host.fail("stale privacy purpose registry")
+                return errors.fail("stale privacy purpose registry")
             registry = offset
             provided = provided | 4
         else:
             if !matches(at, "99e49daf23f892152ea1e776a34cd1c9380dbc2566a874cdfa98a2e171ae9db3"):
-                return host.fail("stale privacy sink policy")
+                return errors.fail("stale privacy sink policy")
             policy = offset
             provided = provided | 8
     return t
@@ -339,18 +342,18 @@ func symbol(portable: Bool) -> Int
 uses io:
     let name = string0(true)
     if portable && (lex.eq(name, "") || !valid_name(name)):
-        return host.fail("invalid symbol name")
+        return errors.fail("invalid symbol name")
     let i = index(name)
     if lex.eq(name, "") || names[i] != 0 || memory_api.operation(name) >= 0 ||
        lex.eq(name, links.runtime_symbol(links.AWAIT)):
-        return host.fail("empty or duplicate TOBJ symbol")
+        return errors.fail("empty or duplicate TOBJ symbol")
     let tag = byte0()
     let section = tag & 127
     if tag != section:
-        let alias = host.view(lex.begin(name), lex.end(name) - lex.begin(name))
+        let alias = corpus.view(lex.begin(name), lex.end(name) - lex.begin(name))
         if section != 1 || !c_name(alias) || lex.prefix(name, "__tetra_") ||
            scheduler || !inspecting && !collecting && linking == 0:
-            return host.fail("invalid TOBJ native export")
+            return errors.fail("invalid TOBJ native export")
     let offset = word()
     var size = code_size
     if section == 2:
@@ -358,11 +361,11 @@ uses io:
     else if section == 3:
         size = data_size
     else if section != 1:
-        return host.fail("unsupported TOBJ symbol section")
+        return errors.fail("unsupported TOBJ symbol section")
     if offset < 0 || offset >= size:
         if portable:
-            return host.fail("symbol offset out of range")
-        return host.fail("invalid TOBJ symbol offset")
+            return errors.fail("symbol offset out of range")
+        return errors.fail("invalid TOBJ symbol offset")
     let signature = flag()
     let parameters = word()
     let results = word()
@@ -371,14 +374,14 @@ uses io:
     let abi_at = cursor + 1
     let abi = digest()
     if parameters < 0 || results < 0 || signature == 0 && (parameters != 0 || results != 0):
-        return host.fail("invalid TOBJ call slots")
+        return errors.fail("invalid TOBJ call slots")
     if section != 1 && signature != 0:
-        return host.fail("unexpected data signature")
+        return errors.fail("unexpected data signature")
     if portable:
         if tag != 1 || contract != 0 || abi != 0 || lex.prefix(name, "__tetra_"):
-            return host.fail("unsupported portable TOBJ symbol")
+            return errors.fail("unsupported portable TOBJ symbol")
         if lex.eq(name, "main") && signature != 0 && (parameters != 0 || results != 1):
-            return host.fail("entry symbol \"main\" has incompatible signature")
+            return errors.fail("entry symbol \"main\" has incompatible signature")
     names[i] = lex.name(name)
     offsets[i] = offset
     sections[i] = section as u8
@@ -395,7 +398,7 @@ uses io:
     if linking != 0:
         if section == 1 && signature != 0:
             if abi != 0 && !memory_profile:
-                return host.fail("TOBJ call ABI requires a memory profile")
+                return errors.fail("TOBJ call ABI requires a memory profile")
             return interfaces.bind(linking, name, code_start + offset,
                 digest_at * contract, parameters, results, abi_at * abi, memory_profile)
         return name
@@ -405,7 +408,7 @@ func symbol_count(minimum: Int) -> Int
 uses io:
     let count = word()
     if count < minimum || count > 4096:
-        return host.fail("invalid TOBJ symbol count")
+        return errors.fail("invalid TOBJ symbol count")
     var i: Int = 0
     while i < 8192:
         names[i] = 0
@@ -425,13 +428,13 @@ uses io:
 // same immutable bytes for identity checks, storage layout and relocation.
 pub func read_inputs() -> Bool
 uses io:
-    while loaded < host.external_files():
-        base = host.external_file(loaded)
+    while loaded < link_inputs.external_files():
+        base = link_inputs.external_file(loaded)
         cursor = base
-        limit = host.length() - 1
+        limit = corpus.length() - 1
         header()
-        if host.optional_object(loaded) && !interfaces.requires(module_id):
-            host.drop_object(loaded)
+        if link_inputs.optional_object(loaded) && !interfaces.requires(module_id):
+            link_inputs.drop_object(loaded)
             continue
         inputs[loaded] = base
         stops[loaded] = limit
@@ -446,18 +449,18 @@ uses io:
     data_sizes[input] = data_size
     payloads[input] = data_pos
     if locations[input] > 536870912 - data_size:
-        return host.fail("TOBJ initialized data exceeds linker limit")
+        return errors.fail("TOBJ initialized data exceeds linker limit")
     ranges[input] = locations[input] + data_size + align - 1 & -align
     if ranges[input] > 536870912 - zero_size:
-        return host.fail("TOBJ data exceeds linker limit")
+        return errors.fail("TOBJ data exceeds linker limit")
     initialized += 1
     return ranges[input] + zero_size
 
 pub func prepare(memory: Int, required: Bool) -> Int
 uses io:
-    let n = host.external_files()
+    let n = link_inputs.external_files()
     if n != loaded || needs_turn && actors.linked_turn() == 0:
-        return host.fail("unresolved TOBJ runtime requirements")
+        return errors.fail("unresolved TOBJ runtime requirements")
     var end = memory
     var input: Int = 0
     while input < n:
@@ -489,13 +492,13 @@ uses io:
     if host.has_provider():
         scheduler = provider.plan()
         if !scheduler && !broker:
-            return host.fail("runtime object override requires runtime usage")
-    base = host.provider()
+            return errors.fail("runtime object override requires runtime usage")
+    base = link_inputs.provider()
     cursor = base
-    limit = host.length() - 1
+    limit = corpus.length() - 1
     let align = header()
     if broker && data_size != 0:
-        return host.fail("privacy broker cannot supply initialized writable data")
+        return errors.fail("privacy broker cannot supply initialized writable data")
     if scheduler:
         symbols(1)
         provider.verify()
@@ -507,15 +510,15 @@ uses io:
             return end
     else:
         if turn_profile:
-            return host.fail("privacy broker cannot require an actor scheduler")
+            return errors.fail("privacy broker cannot require an actor scheduler")
         symbols(4)
         zero_at = end + align - 1 & -align
         end = zero_at + zero_size
     if provided != 15 || registry < policy + 32 && policy < registry + 32:
-        return host.fail("incomplete or overlapping privacy broker bindings")
+        return errors.fail("incomplete or overlapping privacy broker bindings")
     slots = end + 63 & -64
     if slots < 0 || slots > 536870912 - 4097 * 64:
-        return host.fail("privacy broker exceeds linker limit")
+        return errors.fail("privacy broker exceeds linker limit")
     return slots + 4097 * 64
 
 struct Site:
@@ -531,7 +534,7 @@ uses io:
     let label = string0(true)
     let addend = word()
     if offset < 0 || offset > code_size - 4 || addend < 0:
-        host.fail("invalid TOBJ relocation")
+        errors.fail("invalid TOBJ relocation")
     return Site(op: op, offset: offset, label: label, addend: addend)
 
 func relocate(data_start: Int) -> Int
@@ -546,7 +549,7 @@ uses io:
     var target = addend
     let named = !lex.eq(label, "")
     if (op == 2 || op == 22) && addend == 0 && offset >= 2 &&
-       host.byte_at(code + offset - 2) == 0xff && host.byte_at(code + offset - 1) == 0x15:
+       corpus.byte_at(code + offset - 2) == 0xff && corpus.byte_at(code + offset - 1) == 0x15:
         if op == 2 && lex.eq(module_target, "windows-x64"):
             var slot = pe.EXIT_PROCESS
             if lex.eq(label, "kernel32.GetStdHandle"):
@@ -554,7 +557,7 @@ uses io:
             else if lex.eq(label, "kernel32.WriteFile"):
                 slot = pe.WRITE_FILE
             else if !lex.eq(label, "kernel32.ExitProcess"):
-                return host.fail("unsupported Windows TOBJ import")
+                return errors.fail("unsupported Windows TOBJ import")
             if inspecting:
                 return pe.require_import(slot)
             return pe.object_import(at, slot)
@@ -568,34 +571,34 @@ uses io:
     if scheduler && named && names[i] == 0:
         let glue = provider.resolve(label)
         if glue == 0 || op != 1 || addend != 0:
-            return host.fail("unresolved scheduler TOBJ relocation")
+            return errors.fail("unresolved scheduler TOBJ relocation")
         return bin.patch(at, glue - at - 4)
     if lex.eq(label, links.runtime_symbol(links.AWAIT)):
         if !turn_profile || op != 1 || addend != 0:
-            return host.fail("invalid TOBJ await reference")
+            return errors.fail("invalid TOBJ await reference")
         if inspecting:
             return 0
         if linking == 0 || turn_entry == 0:
-            return host.fail("missing TOBJ await binding")
+            return errors.fail("missing TOBJ await binding")
         return bin.patch(at, turn_entry - at - 4)
     let operation = memory_api.operation(label)
     if operation >= 0:
         if !memory_profile || !lex.eq(module_target, "linux-x64") || op != 1 || addend != 0 ||
            operation < memory_api.ALLOCATE || operation >= memory_api.ALLOCATE + 3:
-            return host.fail("invalid TOBJ heap reference")
+            return errors.fail("invalid TOBJ heap reference")
         if inspecting:
             return 0
         let binding = bridge.entry(operation)
         if linking == 0 || binding == 0:
-            return host.fail("missing TOBJ memory binding")
+            return errors.fail("missing TOBJ memory binding")
         return bin.patch(at, binding - at - 4)
     if named:
         if names[i] == 0:
-            return host.fail("missing TOBJ relocation symbol")
+            return errors.fail("missing TOBJ relocation symbol")
         target += offsets[i]
     if op == 1 || op == 4:
         if !named || sections[i] != 1 || addend != 0:
-            return host.fail("invalid TOBJ call")
+            return errors.fail("invalid TOBJ call")
         if inspecting:
             return 0
         return bin.patch(at, code_start + target - at - 4)
@@ -616,20 +619,20 @@ uses io:
             if inspecting:
                 return 0
             return bin.patch(at, links.I386_BASE + code_start + target)
-        return host.fail("unsupported i386 TOBJ relocation")
+        return errors.fail("unsupported i386 TOBJ relocation")
     if op == 13 && !named && target < zero_size:
         if inspecting:
             return 0
         return links.data_at(at, zero_at + target)
-    return host.fail("unsupported TOBJ relocation")
+    return errors.fail("unsupported TOBJ relocation")
 
 func place() -> Int
 uses io:
     if code_size + constant_size > 16773120 - code_start:
-        return host.fail("provider exceeds output capacity")
-    bin.append(host.view(code, code_size))
+        return errors.fail("provider exceeds output capacity")
+    bin.append(corpus.view(code, code_size))
     let data_start = bin.align(boundary)
-    bin.append(host.view(constants, constant_size))
+    bin.append(corpus.view(constants, constant_size))
     references(data_start)
     return code_start
 
@@ -637,13 +640,13 @@ func references(data_start: Int) -> Int
 uses io:
     let count = word()
     if count < 0 || count > 524288:
-        return host.fail("invalid TOBJ relocation count")
+        return errors.fail("invalid TOBJ relocation count")
     var i: Int = 0
     while i < count:
         relocate(data_start)
         i += 1
     if cursor != limit:
-        return host.fail("trailing TOBJ bytes")
+        return errors.fail("trailing TOBJ bytes")
     return count
 
 // Validate a lock input without binding its symbols or applying relocations.
@@ -666,7 +669,7 @@ pub func artifact_api() -> Int:
     return module_api
 
 pub func artifact_hash() -> wire.View:
-    return host.view(source_hash, 32)
+    return corpus.view(source_hash, 32)
 
 // Run once at process entry, before user code. Keep the template immutable
 // and relocate references to the separate writable mapping.
@@ -677,11 +680,11 @@ uses io:
         let n = data_sizes[i]
         if n != 0:
             if n > 16773120 - bin.pos():
-                return host.fail("TOBJ initialized data exceeds image capacity")
+                return errors.fail("TOBJ initialized data exceeds image capacity")
             bin.byte0(0xe9)
             bin.word(n)
             let template = bin.pos()
-            bin.append(host.view(payloads[i], n))
+            bin.append(corpus.view(payloads[i], n))
             if host.i386():
                 bin.byte0(0xbe)
                 bin.word(links.I386_BASE + template)
@@ -716,7 +719,7 @@ uses io:
         code_start = bin.align(16)
         broker_start = place()
     var i: Int = 0
-    while i < host.external_files():
+    while i < link_inputs.external_files():
         linking = owners[i]
         base = inputs[i]
         cursor = base

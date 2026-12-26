@@ -6,7 +6,8 @@ import base.spelling as str
 import lib.core.wire as wire
 import base.output as bin
 import base.files as files
-import base.host as host
+import base.launcher as launcher
+import base.errors as errors
 
 var selected: [4112]Int
 var count: Int
@@ -15,7 +16,7 @@ func read(buffer: inout wire.Buffer) -> Int
 uses io:
     let n = files.own_read(-100, wire.text_view("/proc/self/environ"), buffer)
     if n < 0:
-        return host.fail("cannot read compiler settings")
+        return errors.fail("cannot read compiler settings")
     return n
 
 pub func value(key: borrow String) -> Int
@@ -30,7 +31,7 @@ uses io:
 pub func allow(key: wire.View) -> Int
 uses io:
     if count >= 4112:
-        return host.fail("too many program environment names")
+        return errors.fail("too many program environment names")
     selected[count] = str.intern(key)
     count += 1
     return count
@@ -56,7 +57,7 @@ uses io:
         while pair && i < count:
             if bin.compare(key, str.text(selected[i])) == 0:
                 let id = str.intern(wire.view(buffer, start, at - start))
-                host.inherit(str.terminated(id), key)
+                launcher.inherit(str.terminated(id), key)
                 break
             i += 1
         at += 1

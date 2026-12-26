@@ -17,6 +17,8 @@ import link.receipts as receipts
 import link.tool as tool
 import base.files as files
 import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 var commit: Int
 var dirty: Bool
@@ -39,16 +41,16 @@ uses io:
     if invoke.execute(dir, 10) != 0:
         return 0
     if !origins.hexadecimal(invoke.text(), 40):
-        return host.fail("expected exact Git HEAD")
+        return errors.fail("expected exact Git HEAD")
     return invoke.text()
 
 pub func start() -> Int
 uses io:
     str.start()
-    manifest = paths.absolute(paths.clean(host.argument_view(host.build_manifest())))
+    manifest = paths.absolute(paths.clean(argv.view(host.build_manifest())))
     product = paths.absolute(paths.clean(host.destination()))
     if manifest == product || paths.kind(manifest) != 0:
-        return host.fail("expected a new and distinct --build-manifest file")
+        return errors.fail("expected a new and distinct --build-manifest file")
     let source = paths.absolute(paths.clean(host.input_path()))
     var dir = source
     if paths.kind(source) != 4:
@@ -60,7 +62,7 @@ uses io:
         tool.arg("--porcelain=v1")
         tool.arg("--untracked-files=normal")
         if invoke.execute(dir, 30) != 0:
-            return host.fail("cannot read Git worktree status")
+            return errors.fail("cannot read Git worktree status")
         dirty = invoke.text() != 0
     return manifest
 
@@ -75,7 +77,7 @@ uses io:
     let file = paths.join(paths.parent(product), leaf)
     let actual = content.file(file)
     if actual.bytes != receipts.size(i) as i64 || actual.hash != str.intern(receipts.hash(i)):
-        return host.fail("output changed after build")
+        return errors.fail("output changed after build")
     return record.output(str.literal(receipts.role(i)), leaf, actual.hash, receipts.size(i))
 
 pub func save() -> Int

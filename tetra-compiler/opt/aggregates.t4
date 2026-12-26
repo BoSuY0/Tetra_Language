@@ -14,7 +14,7 @@ import opt.placement as placement
 import opt.range_facts as facts
 import check.stack as stack
 import base.column as column
-import base.host as host
+import base.errors as errors
 import check.generic as gen
 import check.roots as roots
 import check.lexer as lex
@@ -208,10 +208,7 @@ func reader(id: Int, depth: Int) -> Bool:
             if !members.local_site(k) && (!members.site(k) ||
                ir.arg(k) & ~members.OMIT != members.LEAVE):
                 return false
-        else if op > ir.SAVE && (op < ir.RET || op > ir.BINARY) &&
-           op != ir.INDEX && op != ir.LENGTH && op != ir.FIELD && op != ir.RECORD &&
-           op != ir.COPY && op != ir.TAG && op != ir.REF && op != ir.DEREF &&
-           op != ir.WIDE && op != ir.TEXT:
+        else if !ir.looks(op):
             return false
         k += 1
     return true
@@ -239,7 +236,7 @@ func read_call(i: Int, call: Int) -> Bool:
         return false
     var k = call + 1
     while k < limit:
-        if ir.op(k) >= ir.JUMP && ir.op(k) <= ir.TRUE && ir.arg(k) <= call:
+        if ir.branches(ir.op(k)) && ir.arg(k) <= call:
             return false
         if ir.arg(k) == ir.arg(i) && !part_end(k):
             if ir.op(k) == ir.REF && members.local_site(k + 1):
@@ -503,8 +500,7 @@ uses io:
     while k < limit:
         if k < start || k >= next:
             let tag = ir.op(k)
-            if ir.arg(k) == temporary && (tag == ir.LOCAL || tag == ir.SAVE ||
-               tag == ir.INC || tag == ir.REF):
+            if ir.arg(k) == temporary && ir.frame_word(tag):
                 return 0
         k += 1
     k = start
@@ -746,7 +742,7 @@ uses io:
         if origin == head && ir.arg(k) == slot && (op == ir.REF || op == ir.SAVE):
             return false
         if ir.arg(k) == id:
-            if op == ir.FUNCTION || op == ir.C_ENTRY || op == ir.THREAD:
+            if ir.lends_function(op):
                 return false
             if op == ir.CALL:
                 let from = input(k, stack.height(k) - ir.aux(k), param, origin)
@@ -792,7 +788,7 @@ uses io:
                 saved = i
             else if op == ir.REF || op == ir.LOCAL && i != actual:
                 return false
-        if op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) <= call:
+        if ir.branches(op) && ir.arg(i) <= call:
             return false
         i += 1
     return saved > head && saved < actual && ir.op(saved - 1) == ir.COPY &&
@@ -825,7 +821,7 @@ uses io:
         if op == ir.ENTER:
             origin = k
         if ir.arg(k) == id:
-            if op == ir.FUNCTION || op == ir.C_ENTRY || op == ir.THREAD:
+            if ir.lends_function(op):
                 seen = false
                 break
             if op == ir.CALL:
@@ -862,7 +858,7 @@ func closed_initialization(head: Int, saved: Int, last: Int, limit: Int) -> Bool
     while i < limit:
         let op = ir.op(i)
         let inside = i > saved && i < last
-        if op >= ir.JUMP && op <= ir.TRUE:
+        if ir.branches(op):
             let target = ir.arg(i)
             if inside != (target > saved && target <= last):
                 return false
@@ -930,7 +926,7 @@ uses io:
     var i = head + 1
     while i < limit:
         let op = ir.op(i)
-        if op >= ir.JUMP && op <= ir.TRUE:
+        if ir.branches(op):
             if saved == head && ir.arg(i) > skipped:
                 skipped = ir.arg(i)
             if saved != head && ir.arg(i) <= saved:
@@ -969,7 +965,7 @@ uses io:
                             return false
                     var exit = value + 1
                     while exit < limit && ir.op(exit) != ir.RET && !stack.targeted(exit):
-                        if ir.op(exit) >= ir.JUMP && ir.op(exit) <= ir.TRUE:
+                        if ir.branches(ir.op(exit)):
                             return false
                         exit += 1
                     if exit == limit || stack.targeted(exit) || ir.aux(exit) != value + 1:
@@ -1615,15 +1611,11 @@ uses io:
            op == ir.GLOBAL || op == ir.ARRAY:
             at += 1
             continue
-        if stack.height(at) == base || op == ir.CALL &&
-           stack.height(at) - ir.aux(at) < base || op == ir.DYNAMIC ||
-           op == ir.RECORD && stack.height(at) - sym.size(ir.aux(at)) < base:
+        if stack.height(at) == base || stack.height(at) - stack.takes(at) < base:
             return false
         if op != ir.FIELD && op != ir.CAST && op != ir.NEG && op != ir.BINARY && op != ir.CALL &&
            op != ir.LENGTH && op != ir.DEREF && op != ir.RECORD && op != ir.COPY &&
            op != ir.INDEX && op != ir.SAVE && op != ir.REAL:
-            return false
-        if (op == ir.BINARY || op == ir.INDEX) && stack.height(at) < base + 2:
             return false
         at += 1
     return false
@@ -1717,7 +1709,7 @@ func in_use(head: Int, limit: Int, saved: Int, site: Int) -> Bool:
     let slot = ir.arg(saved)
     var from = limit
     for k in site + 1..<limit:
-        if ir.op(k) >= ir.JUMP && ir.op(k) <= ir.TRUE && ir.arg(k) <= site && ir.arg(k) < from:
+        if ir.branches(ir.op(k)) && ir.arg(k) <= site && ir.arg(k) < from:
             from = ir.arg(k)
     for k in head + 1..<limit:
         if ir.arg(k) == slot && (ir.op(k) == ir.LOCAL || ir.op(k) == ir.REF) &&
@@ -1804,7 +1796,7 @@ uses io:
     var i = head + 1
     while i < limit:
         let op = ir.op(i)
-        if i > after && op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) < after:
+        if i > after && ir.branches(op) && ir.arg(i) < after:
             return false
         if i < stop && ir.arg(i) == offset && !part_end(i):
             if op == ir.SAVE:
@@ -1833,7 +1825,7 @@ uses io:
         return false
     i = head + 1
     while i < saved:
-        if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE &&
+        if ir.branches(ir.op(i)) &&
            ir.arg(i) > saved && ir.arg(i) <= stop:
             return false
         i += 1
@@ -1898,7 +1890,7 @@ func lends_cell(head: Int, i: Int) -> Bool
 uses io:
     let limit = end(head)
     var k = stack.after(i)
-    while k < limit && (operands_of(k) < 0 || stack.height(k) - operands_of(k) > stack.height(i)):
+    while k < limit && stack.height(k) - stack.takes(k) > stack.height(i):
         k = stack.after(k)
     if k >= limit || ir.op(k) != ir.CALL && ir.op(k) != ir.DYNAMIC:
         return false

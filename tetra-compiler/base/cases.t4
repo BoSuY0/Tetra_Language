@@ -3,6 +3,9 @@ module base.cases
 import lib.core.wire as wire
 import base.output as bin
 import base.host as host
+import base.argv as argv
+import base.settings as settings
+import base.errors as errors
 import base.pattern as pattern
 
 var jobs: Int = 1
@@ -39,7 +42,7 @@ pub func identifier(name: wire.View, index: Int) -> Int:
     return bin.pos()
 
 pub func listing() -> Bool:
-    return host.testing() && host.test_option(9) != 0
+    return host.testing() && settings.has(settings.TEST_LIST)
 
 pub func file_worker() -> Int:
     jobs = 1
@@ -52,10 +55,10 @@ pub func iterations() -> Int:
     return repeats
 
 pub func benchmark() -> Bool:
-    return host.test_option(0) != 0
+    return settings.has(settings.BENCH)
 
 pub func show() -> Bool:
-    return host.test_option(6) != 0
+    return settings.has(settings.TEST_OUTPUT)
 
 pub func timeout() -> Int:
     return milliseconds
@@ -75,11 +78,11 @@ uses io:
     while i < value.len:
         let d = wire.view_byte(value, i) - 48
         if d < 0 || d > 9 || n > (bound - d) / 10:
-            return host.usage_error("test option outside permitted range")
+            return errors.usage_error("test option outside permitted range")
         n = n * 10 + d
         i += 1
     if n == 0 || n > bound:
-        return host.usage_error("expected a positive test option")
+        return errors.usage_error("expected a positive test option")
     return n
 
 func duration(text: wire.View) -> Int
@@ -97,7 +100,7 @@ uses io:
                 fraction = true
             else if next >= 48 && next <= 57:
                 if n > 100000000i64 || scale >= 1000000i64:
-                    return host.usage_error("test timeout out of range")
+                    return errors.usage_error("test timeout out of range")
                 n = n * 10i64 + (next - 48) as i64
                 if fraction:
                     scale = scale * 10i64
@@ -107,7 +110,7 @@ uses io:
         let unit = wire.view_byte(text, i)
         let seconds = wire.view_byte(text, i + 1) == 115
         if first == i:
-            return host.usage_error("invalid --timeout duration")
+            return errors.usage_error("invalid --timeout duration")
         i += 1
         if unit == 109 && seconds:
             i += 1
@@ -123,31 +126,32 @@ uses io:
             if unit == 110:
                 scale = scale * 1000i64
         else:
-            return host.usage_error("--timeout requires a duration with units")
+            return errors.usage_error("--timeout requires a duration with units")
         total = total + (n + scale - 1i64) / scale
         if total > 2147483647i64:
-            return host.usage_error("test timeout out of range")
+            return errors.usage_error("test timeout out of range")
     if total <= 0i64:
-        return host.usage_error("test timeout must be positive")
+        return errors.usage_error("test timeout must be positive")
     return total as Int
 
 pub func parse() -> Int
 uses io:
-    if host.test_option(1) != 0:
-        pattern.compile(host.argument_view(host.test_option(1)))
-    if host.test_option(2) != 0:
-        jobs = positive(host.argument_view(host.test_option(2)), 4)
-    if host.test_option(3) != 0:
-        milliseconds = duration(host.argument_view(host.test_option(3)))
-    let arg = host.test_option(4)
-    if host.argument(arg, "json"):
+    if settings.has(settings.TEST_RUN):
+        pattern.compile(argv.view(settings.chosen(settings.TEST_RUN)))
+    if settings.has(settings.TEST_JOBS):
+        jobs = positive(argv.view(settings.chosen(settings.TEST_JOBS)), 4)
+    if settings.has(settings.TEST_TIMEOUT):
+        milliseconds = duration(argv.view(settings.chosen(settings.TEST_TIMEOUT)))
+    let arg = settings.chosen(settings.TEST_REPORT)
+    if argv.argument(arg, "json"):
         report = 1
-    else if host.argument(arg, "toon"):
+    else if argv.argument(arg, "toon"):
         report = 2
-    else if arg != 0 && !host.argument(arg, "text"):
-        return host.usage_error("unsupported --report format")
+    else if arg != 0 && !argv.argument(arg, "text"):
+        return errors.usage_error("unsupported --report format")
     if benchmark():
         repeats = 1000
-        if host.test_option(5) != 0:
-            repeats = positive(host.argument_view(host.test_option(5)), 1000000000)
+        if settings.has(settings.TEST_ITERATIONS):
+            let count = argv.view(settings.chosen(settings.TEST_ITERATIONS))
+            repeats = positive(count, 1000000000)
     return 0

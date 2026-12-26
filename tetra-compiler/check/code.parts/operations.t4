@@ -1,0 +1,385 @@
+// What every pass may ask about an operation, once. A new operation needs its number in
+// check/code.t4 and one row here. `emit` refuses a number without a row.
+module check.code
+
+// Operands: a count, or where the instruction itself holds the count.
+const DETAIL: Int = 8
+const DETAIL_AND_ONE: Int = 9
+const RECORD_WORDS: Int = 10
+const BY_FORM: Int = 11
+
+// What kind of operation it is. Every operation has one kind.
+const OTHERS: Int = 0
+const CONSTANTS: Int = 1
+const WORDS: Int = 2
+const STATICS: Int = 3
+const SCALARS: Int = 4
+const MEMORY: Int = 5
+const SLICES: Int = 6
+const BRANCHES: Int = 7
+const CALLS: Int = 8
+const THREADS: Int = 9
+const CHANNELS: Int = 10
+const RAWS: Int = 11
+const ISLANDS: Int = 12
+const SPANS: Int = 13
+const SECRETS: Int = 14
+
+// What the operand or the detail names. A pass that moves code or renumbers something has to
+// change exactly these words.
+const NONE: Int = 0
+const TYPE: Int = 1
+const FUNCTIONS: Int = 2
+// The number of an instruction.
+const CODE: Int = 3
+// A word of the frame, or the first word of a block there that the operation fills.
+const HOME: Int = 4
+const BLOCK: Int = 5
+const STATIC: Int = 6
+const TOKEN: Int = 7
+// An operator or a count of check/code.parts/operators.t4.
+const OPERATOR: Int = 8
+
+// What it does besides its operands and its result: read or change memory or a device, stop the
+// program, or run code that can report a fault with the active functions.
+pub const READS: Int = 1
+pub const WRITES: Int = 2
+pub const FAULTS: Int = 4
+pub const REPORTS: Int = 8
+const TRAPS: Int = FAULTS | REPORTS
+const ANYTHING: Int = READS | WRITES | TRAPS
+
+// A budget charges it, and an arena can pause in front of it.
+const COSTS: Int = 1
+const PAUSES: Int = 2
+// It needs an operating system or a runtime.
+const HOSTED: Int = 4
+// Its x64 code can use registers that the register pass gives to variables.
+const HELPED: Int = 8
+// It means the same in the frame of a caller.
+const MOVES: Int = 16
+// The x64 code reads and writes a variable in its register.
+const HOMED: Int = 32
+// It keeps no address of the frame, so the function around it can end in a jump.
+const TAILED: Int = 64
+// A loop that remembers its state in a constant can have a copy of it for each state.
+const CLONED: Int = 128
+// It works with scalars and with slices that end with the function.
+const SCRATCHED: Int = 256
+// It gives no address of the heap to anybody else.
+const SEALED: Int = 512
+// It gives no closure to anybody else.
+const PRIVATE: Int = 1024
+// It only looks at a value that somebody lent to it.
+const LOOKS: Int = 2048
+const LEAF: Int = MOVES | HOMED | TAILED
+const LOCAL_ONLY: Int = SCRATCHED | SEALED | PRIVATE
+const SIMPLE: Int = LEAF | CLONED | LOCAL_ONLY | LOOKS
+const SERVICE: Int = COSTS | HOSTED | HELPED
+
+var taken: [256]u8
+var left: [256]u8
+var kinds: [256]u8
+var operands: [256]u8
+var details: [256]u8
+var effects: [256]u8
+var facts: [256]u16
+var titles: [256]u16
+var letters: [2048]u8
+var written: Int
+
+func row(tag: Int, title: borrow String, takes0: Int, gives0: Int, kind: Int, operand: Int,
+         detail0: Int,
+         effect0: Int,
+         facts0: Int) -> Int:
+    taken[tag] = takes0 as u8
+    left[tag] = gives0 as u8
+    kinds[tag] = kind as u8
+    operands[tag] = operand as u8
+    details[tag] = detail0 as u8
+    effects[tag] = effect0 as u8
+    facts[tag] = facts0 as u16
+    titles[tag] = written as u16
+    for i in 0..<title.len:
+        letters[written] = title[i]
+        written += 1
+    letters[written] = 0u8
+    written += 1
+    return tag
+
+// Operation, name, operands, results, kind, operand, detail, effect and facts.
+pub func describe() -> Int:
+    if written != 0:
+        return 0
+    row(0, "nop", 0, 0, OTHERS, NONE, NONE, 0, SIMPLE)
+    row(IMM, "imm", 0, 1, CONSTANTS, NONE, TYPE, 0, SIMPLE)
+    row(LOCAL, "local", 0, 1, WORDS, HOME, NONE, 0, SIMPLE)
+    row(SAVE, "save", 1, 0, WORDS, HOME, NONE, 0, SIMPLE)
+    row(GLOBAL, "global", 0, 1, STATICS, STATIC, NONE, READS, LEAF | CLONED)
+    row(STORE, "store", 1, 0, STATICS, STATIC, NONE, WRITES, LEAF)
+    row(ARRAY, "array", 0, 1, CONSTANTS, STATIC, NONE, 0, LEAF | CLONED)
+    row(INDEX, "index", 2, 1, MEMORY, TYPE, NONE, READS | TRAPS,
+        COSTS | LEAF | CLONED | SCRATCHED | SEALED | LOOKS)
+    row(PUT, "put", 3, 0, MEMORY, TYPE, NONE, WRITES | TRAPS, COSTS | LEAF | SCRATCHED | SEALED)
+    row(LENGTH, "length", 1, 1, MEMORY, NONE, NONE, READS,
+        LEAF | CLONED | SCRATCHED | SEALED | LOOKS)
+    row(TEXT, "text", 0, 1, CONSTANTS, TOKEN, NONE, 0, SIMPLE)
+    row(CAST, "cast", 1, 1, SCALARS, TYPE, TYPE, 0, LEAF | CLONED | LOCAL_ONLY)
+    row(CALL, "call", DETAIL, 1, CALLS, FUNCTIONS, NONE, ANYTHING,
+        COSTS | PAUSES | HELPED | LEAF | LOCAL_ONLY)
+    row(RET, "ret", 1, 0, OTHERS, NONE, CODE, 0, SIMPLE)
+    row(POP, "pop", 1, 0, OTHERS, NONE, NONE, 0, SIMPLE)
+    row(JUMP, "jump", 0, 0, BRANCHES, CODE, CODE, 0, SIMPLE)
+    row(FALSE, "false", 1, 0, BRANCHES, CODE, CODE, 0, SIMPLE)
+    row(TRUE, "true", 1, 0, BRANCHES, CODE, CODE, 0, SIMPLE)
+    row(NEG, "neg", 1, 1, SCALARS, NONE, TYPE, 0, SIMPLE)
+    row(NOT, "not", 1, 1, SCALARS, NONE, NONE, 0, SIMPLE)
+    row(BINARY, "binary", 2, 1, SCALARS, OPERATOR, TYPE, FAULTS, SIMPLE)
+    row(ENTER, "enter", 0, 0, OTHERS, NONE, NONE, ANYTHING, 0)
+    row(BUFFER, "buffer", 0, 1, OTHERS, BLOCK, NONE, WRITES, LOCAL_ONLY)
+    row(SYSTEM, "system", DETAIL, 1, CALLS, NONE, NONE, ANYTHING, SERVICE)
+    row(OUTPUT, "output", 1, 1, CALLS, NONE, NONE, ANYTHING, SERVICE | LOCAL_ONLY)
+    row(OFFSET, "offset", 2, 1, MEMORY, TYPE, NONE, 0, COSTS | MOVES | SEALED)
+    row(RECORD, "record", RECORD_WORDS, 1, MEMORY, BLOCK, NONE, WRITES,
+        HOMED | CLONED | SEALED | PRIVATE | LOOKS)
+    row(FIELD, "field", 1, 1, MEMORY, NONE, NONE, READS,
+        MOVES | HOMED | CLONED | SEALED | PRIVATE | LOOKS)
+    row(INC, "inc", 0, 0, WORDS, HOME, NONE, 0, LEAF | CLONED | LOCAL_ONLY)
+    row(LESS, "less", 2, 1, SCALARS, NONE, NONE, 0, LEAF | CLONED | LOCAL_ONLY)
+    row(REF, "ref", 0, 1, WORDS, HOME, NONE, 0, MOVES | HOMED | SEALED | PRIVATE | LOOKS)
+    row(DEREF, "deref", 1, 1, MEMORY, NONE, NONE, READS, LEAF | SEALED | PRIVATE | LOOKS)
+    row(WRITE, "write", 2, 0, MEMORY, NONE, NONE, WRITES, MOVES | SEALED | PRIVATE)
+    row(SETFIELD, "setfield", 2, 0, MEMORY, NONE, NONE, WRITES, MOVES | SEALED | PRIVATE)
+    row(WIDE, "wide", 0, 1, CONSTANTS, NONE, NONE, 0, SIMPLE)
+    row(FUNCTION, "function", 0, 1, CONSTANTS, FUNCTIONS, NONE, 0, COSTS | PRIVATE)
+    row(DYNAMIC, "dynamic", DETAIL_AND_ONE, 1, CALLS, NONE, NONE, ANYTHING,
+        COSTS | PAUSES | HELPED | MOVES)
+    row(READPTR, "readptr", 1, 1, MEMORY, TYPE, NONE, READS | WRITES, COSTS | MOVES | SEALED)
+    row(WRITEPTR, "writeptr", 2, 1, MEMORY, TYPE, NONE, WRITES, COSTS | MOVES)
+    row(COMPLEMENT, "complement", 1, 1, SCALARS, TYPE, NONE, 0, LEAF | CLONED | LOCAL_ONLY)
+    row(SWAP, "swap", 1, 1, SCALARS, NONE, NONE, 0, MOVES | HOMED | SEALED | PRIVATE)
+    row(COPY, "copy", 1, 1, MEMORY, BLOCK, NONE, READS | WRITES, HOMED | SEALED | PRIVATE | LOOKS)
+    row(TAG, "tag", 1, 1, MEMORY, NONE, NONE, READS, MOVES | SEALED | PRIVATE | LOOKS)
+    row(DATA, "data", 1, 1, MEMORY, NONE, NONE, 0, MOVES | SEALED)
+    row(NEW, "new", 1, 1, SLICES, TYPE, NONE, ANYTHING, SERVICE | PAUSES | HOMED | SEALED)
+    row(WINDOW, "window", 3, 1, SLICES, TYPE, NONE, ANYTHING, HOSTED | HELPED | SEALED)
+    row(STRING_COPY, "string_copy", BY_FORM, 1, SLICES, NONE, NONE, ANYTHING,
+        SERVICE | PAUSES | SEALED)
+    row(SCOPE, "scope", BY_FORM, 1, THREADS, NONE, NONE, ANYTHING, HOSTED | HELPED)
+    row(THREAD, "thread", DETAIL_AND_ONE, 1, THREADS, FUNCTIONS, NONE, ANYTHING, SERVICE)
+    row(JOIN, "join", 2, 1, THREADS, NONE, NONE, ANYTHING, SERVICE)
+    row(CLOSE, "close", 1, 1, THREADS, NONE, NONE, ANYTHING, SERVICE)
+    row(FOREIGN, "foreign", DETAIL, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
+    row(NOW, "now", 1, 1, CALLS, NONE, NONE, ANYTHING, SERVICE)
+    row(WAIT_FD, "wait_fd", 4, 1, CALLS, NONE, NONE, ANYTHING, SERVICE)
+    row(TABLE, "table", 0, 1, CONSTANTS, NONE, NONE, 0, HOSTED | HELPED)
+    row(SWITCH, "switch", BY_FORM, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
+    row(INVOKE, "invoke", 1, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
+    row(EQUAL_TAG, "equal_tag", 2, 1, MEMORY, OPERATOR, NONE, READS, HELPED | MOVES | SEALED)
+    row(ASSEMBLY, "assembly", BY_FORM, 0, OTHERS, NONE, NONE, ANYTHING, HELPED)
+    row(EXISTS, "exists", 1, 1, CALLS, NONE, NONE, ANYTHING, HELPED)
+    row(DESCRIPTOR, "descriptor", DETAIL, 1, CALLS, NONE, NONE, ANYTHING, HELPED)
+    row(ROW_BASE, "row_base", 0, 1, CONSTANTS, NONE, NONE, 0, HELPED)
+    row(ROW, "row", 2, 1, MEMORY, NONE, NONE, ANYTHING, HELPED)
+    row(PROJECT, "project", 2, 1, MEMORY, NONE, NONE, ANYTHING, HELPED)
+    row(ROW_STORE, "row_store", 3, 0, MEMORY, NONE, NONE, ANYTHING, HELPED)
+    row(BOUND, "bound", 2, 0, SPANS, NONE, NONE, TRAPS, HELPED | SEALED)
+    row(ACQUIRE, "acquire", 1, 1, SPANS, NONE, NONE, ANYTHING, HELPED)
+    row(RELEASE, "release", 1, 0, SPANS, NONE, NONE, ANYTHING, HELPED)
+    row(TRANSFER, "transfer", 4, 1, CALLS, NONE, NONE, ANYTHING, HELPED)
+    row(ROTATE, "rotate", 2, 1, SCALARS, TYPE, NONE, 0, HELPED | LEAF | CLONED)
+    row(ALIGN_WORD, "align_word", 1, 1, SCALARS, NONE, NONE, 0, HELPED)
+    row(RAW_ALLOC, "raw_alloc", 1, 1, RAWS, NONE, NONE, ANYTHING, COSTS | HELPED)
+    row(RAW_DROP, "raw_drop", 1, 0, RAWS, NONE, NONE, ANYTHING, HELPED)
+    row(RAW_RANGE, "raw_range", 2, 1, RAWS, NONE, NONE, ANYTHING, HELPED)
+    row(RUN_TEST, "run_test", 0, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
+    row(COUNT_BITS, "count_bits", 1, 1, SCALARS, TYPE, OPERATOR, 0, HELPED | LEAF)
+    row(REPLACE_SLICE, "replace_slice", 2, 0, MEMORY, NONE, NONE, ANYTHING, HELPED)
+    row(COLLECTION, "collection", DETAIL, 1, CALLS, NONE, NONE, ANYTHING,
+        HELPED | HOMED | SEALED)
+    row(COPY_INTO, "copy_into", 2, 1, MEMORY, NONE, NONE, ANYTHING, HELPED)
+    row(C_ENTRY, "c_entry", 0, 1, CONSTANTS, FUNCTIONS, NONE, 0, COSTS | HELPED)
+    row(C_INDIRECT, "c_indirect", DETAIL_AND_ONE, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
+    row(ATOMIC, "atomic", DETAIL, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
+    row(PANIC, "panic", 0, 0, CALLS, NONE, NONE, TRAPS, HELPED)
+    row(CHANNEL_OPEN, "channel_open", DETAIL, 1, CHANNELS, NONE, NONE, ANYTHING, COSTS | HELPED)
+    row(CHANNEL_CONTROL, "channel_control", DETAIL, 1, CHANNELS, NONE, NONE, ANYTHING,
+        COSTS | HELPED)
+    row(CHANNEL_SEND, "channel_send", DETAIL, 1, CHANNELS, NONE, NONE, ANYTHING, COSTS | HELPED)
+    row(CHANNEL_RECEIVE, "channel_receive", DETAIL, 1, CHANNELS, NONE, NONE, ANYTHING,
+        COSTS | HELPED)
+    row(SHARED_RANGE, "shared_range", 1, 1, CALLS, NONE, NONE, ANYTHING, HELPED)
+    row(BROKER, "broker", DETAIL, 1, SECRETS, NONE, NONE, ANYTHING, HELPED)
+    row(PACK_TOKEN, "pack_token", 1, 1, SECRETS, NONE, NONE, ANYTHING, HELPED)
+    row(TAKE_TOKEN, "take_token", 1, 4, SECRETS, NONE, NONE, ANYTHING, HELPED)
+    row(REQUIRE_CONSENT, "require_consent", 1, 0, SECRETS, NONE, NONE, ANYTHING, HELPED)
+    row(SEAL, "seal", 1, 1, SECRETS, NONE, NONE, ANYTHING, HELPED)
+    row(WIPE, "wipe", 1, 0, SECRETS, NONE, NONE, ANYTHING, HELPED)
+    row(SLICE_OUTPUT, "slice_output", 1, 1, CALLS, NONE, NONE, ANYTHING,
+        SERVICE | SCRATCHED | SEALED)
+    row(RAW_LOOKUP, "raw_lookup", DETAIL_AND_ONE, 1, RAWS, NONE, NONE, ANYTHING, HELPED | SEALED)
+    row(ISLAND_OPEN, "island_open", 1, 1, ISLANDS, NONE, NONE, ANYTHING, COSTS | HELPED)
+    row(ISLAND_TAKE, "island_take", 2, 1, ISLANDS, NONE, NONE, ANYTHING, HELPED)
+    row(ISLAND_CLOSE, "island_close", 1, 0, ISLANDS, NONE, NONE, ANYTHING, HELPED)
+    row(ENCLOSE, "enclose", 1, 1, CALLS, NONE, NONE, ANYTHING, HELPED)
+    row(SLICE_COPY, "slice_copy", 1, 1, SLICES, NONE, NONE, ANYTHING,
+        COSTS | PAUSES | HELPED | SEALED)
+    row(TEXT_WINDOW, "text_window", 3, 1, SLICES, NONE, NONE, ANYTHING, PAUSES | HELPED | SEALED)
+    row(ZERO, "zero", 1, 1, MEMORY, NONE, NONE, WRITES, HELPED | SEALED | PRIVATE)
+    row(WASI, "wasi", 4, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
+    row(IMPORT, "import", 0, 1, CALLS, NONE, NONE, ANYTHING, HELPED)
+    row(RAW_SLICE, "raw_slice", BY_FORM, 1, RAWS, TYPE, NONE, ANYTHING, HELPED | SEALED)
+    row(FRAME_SLICE, "frame_slice", 1, 1, OTHERS, BLOCK, NONE, ANYTHING,
+        HELPED | SCRATCHED | SEALED)
+    row(UNWIND, "unwind", 0, 0, OTHERS, NONE, NONE, 0, HELPED | SEALED | PRIVATE)
+    row(BARRIER, "barrier", BY_FORM, 0, OTHERS, NONE, NONE, ANYTHING, HELPED)
+    row(X86_TEMPLATE, "assembly", BY_FORM, 0, OTHERS, NONE, NONE, ANYTHING, HELPED)
+    row(AWAIT_TURN, "await_turn", 0, 0, CALLS, NONE, NONE, ANYTHING, HELPED)
+    row(REAL, "real", 1, 1, SCALARS, NONE, TYPE, 0, COSTS | HELPED | MOVES | LOCAL_ONLY)
+    return written
+
+// The name in reports.
+pub func title(tag: Int) -> wire.View:
+    let start = titles[tag] as Int
+    var end = start
+    while letters[end] != 0u8:
+        end += 1
+    unsafe:
+        let data = __method.offset(letters.ptr as *const u8, start as isize)
+        return wire.View(data: data, len: end - start)
+
+// How many operands an instruction takes, or a negative number if that needs the shape of its
+// record or its form. check.stack knows those.
+pub func takes(i: Int) -> Int:
+    let rule = taken[ops[i] as Int] as Int
+    if rule < DETAIL:
+        return rule
+    if rule == DETAIL:
+        return extra[i]
+    if rule == DETAIL_AND_ONE:
+        return extra[i] + 1
+    return -rule
+
+pub func gives(i: Int) -> Int:
+    return left[ops[i] as Int] as Int
+
+pub func effect(tag: Int) -> Int:
+    return effects[tag] as Int
+
+// JUMP, FALSE and TRUE. Their operand is the number of an instruction.
+pub func branches(tag: Int) -> Bool:
+    return kinds[tag] == BRANCHES as u8
+
+// The next instruction in the list is not always the next one that runs.
+pub func leaves(tag: Int) -> Bool:
+    return kinds[tag] == BRANCHES as u8 || tag == RET
+
+// A value that depends on the operands alone.
+pub func scalar(tag: Int) -> Bool:
+    return kinds[tag] == SCALARS as u8
+
+// It reads or changes one word of the frame, or takes its address.
+pub func frame_word(tag: Int) -> Bool:
+    return kinds[tag] == WORDS as u8
+
+// It makes a new slice or String, or a window into one.
+pub func slices(tag: Int) -> Bool:
+    return kinds[tag] == SLICES as u8
+
+pub func threads(tag: Int) -> Bool:
+    return kinds[tag] == THREADS as u8
+
+pub func channels(tag: Int) -> Bool:
+    return kinds[tag] == CHANNELS as u8
+
+// Manual memory and checked addresses.
+pub func raws(tag: Int) -> Bool:
+    return kinds[tag] == RAWS as u8
+
+pub func islands(tag: Int) -> Bool:
+    return kinds[tag] == ISLANDS as u8
+
+pub func spans(tag: Int) -> Bool:
+    return kinds[tag] == SPANS as u8
+
+pub func secrets(tag: Int) -> Bool:
+    return kinds[tag] == SECRETS as u8
+
+// Its operand is a function of the program.
+pub func names_function(tag: Int) -> Bool:
+    return operands[tag] == FUNCTIONS as u8
+
+// It makes a value or a thread out of a function, so somebody else calls that function.
+pub func lends_function(tag: Int) -> Bool:
+    return names_function(tag) && tag != CALL
+
+func fact(tag: Int, wanted: Int) -> Bool:
+    return (facts[tag] as Int) & wanted != 0
+
+pub func pausable(tag: Int) -> Bool:
+    return fact(tag, PAUSES)
+
+pub func hosted(tag: Int) -> Bool:
+    return fact(tag, HOSTED)
+
+pub func helped(tag: Int) -> Bool:
+    return fact(tag, HELPED)
+
+pub func moves(tag: Int) -> Bool:
+    return fact(tag, MOVES)
+
+pub func homed(tag: Int) -> Bool:
+    return fact(tag, HOMED)
+
+pub func tailed(tag: Int) -> Bool:
+    return fact(tag, TAILED)
+
+pub func cloned(tag: Int) -> Bool:
+    return fact(tag, CLONED)
+
+pub func scratched(tag: Int) -> Bool:
+    return fact(tag, SCRATCHED)
+
+pub func sealed(tag: Int) -> Bool:
+    return fact(tag, SEALED)
+
+pub func private(tag: Int) -> Bool:
+    return fact(tag, PRIVATE)
+
+pub func looks(tag: Int) -> Bool:
+    return fact(tag, LOOKS)
+
+// Code moves to a new place. The instructions from the first to the last one, and the place
+// behind them, get the numbers that a map gives or follow the first one.
+var route_first: Int
+var route_last: Int
+var route_to: Int
+var route_map: ptr
+
+pub func route(first: Int, last: Int, to: Int, map: ptr) -> Int:
+    route_first = first
+    route_last = last
+    route_to = to
+    route_map = map
+    return to
+
+// The new number of an instruction. All others keep theirs.
+pub func routed(n: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if n < route_first || n > route_last:
+        return n
+    if route_map == nil:
+        return n - route_first + route_to
+    return column.read(route_map, n - route_first)
+
+// Give the instruction the new numbers of the instructions that it names.
+pub func relocate(i: Int) -> Int
+uses io:
+    let tag = ops[i] as Int
+    if operands[tag] == CODE as u8:
+        args[i] = routed(args[i])
+    // Zero is no place. The first instruction of a program is not a target.
+    if details[tag] == CODE as u8 && extra[i] != 0:
+        extra[i] = routed(extra[i])
+    return i

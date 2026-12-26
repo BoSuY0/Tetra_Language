@@ -16,7 +16,7 @@ import base.output as bin
 import base.json_writer as json
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.errors as errors
 
 pub const N: Int = 30
 
@@ -33,7 +33,7 @@ uses io:
     while entries.advance(fd, 0):
         let leaf = entries.name(0)
         if n >= offset + N || entries.kind(0) != 8 || !files.ends(leaf, ".json"):
-            return host.fail("unexpected entry in paired report directory")
+            return errors.fail("unexpected entry in paired report directory")
         let file = paths.join(dir, str.intern(leaf))
         var j = n
         while j > offset && str.compare(names[j - 1], file) > 0:
@@ -44,7 +44,7 @@ uses io:
         n += 1
     input.check(fd, path, true)
     if n != offset + N:
-        return host.fail("expected exactly 30 files in each paired directory")
+        return errors.fail("expected exactly 30 files in each paired directory")
     return n
 
 pub func collect(out: Int) -> Int
@@ -53,7 +53,7 @@ uses io:
     let a = flags.value("surface-dir")
     let b = flags.value("electron-dir")
     if flags.value("root") == 0 || paths.parent(out) != root || a == b:
-        return host.fail("expected two paired directories and a new direct child of the root")
+        return errors.fail("expected two paired directories and a new direct child of the root")
     scan(a, 0)
     return scan(b, N)
 
@@ -88,20 +88,20 @@ uses io:
     var i = list + 1
     while i < end:
         if n >= offset + N:
-            return host.fail("too many paired reports")
+            return errors.fail("too many paired reports")
         names[n] = input.relative(doc.required(d, i, "file"))
         hashes[n] = doc.required(d, i, "sha256")
         if !origins.hexadecimal(hashes[n], 64):
-            return host.fail("invalid paired report digest")
+            return errors.fail("invalid paired report digest")
         var j = 0
         while j < n:
             if names[j] == names[n]:
-                return host.fail("duplicate report path in paired manifest")
+                return errors.fail("duplicate report path in paired manifest")
             j += 1
         n += 1
         i = data.token(d, i).next
     if n != offset + N:
-        return host.fail("expected 30 Surface and 30 Electron reports")
+        return errors.fail("expected 30 Surface and 30 Electron reports")
     return n
 
 pub func manifest(file: Int) -> Int

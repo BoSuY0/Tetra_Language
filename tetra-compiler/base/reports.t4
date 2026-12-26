@@ -21,39 +21,6 @@ var options: [15]Int
 var active: Bool
 var analysis: Bool
 
-pub func flag(id: Int) -> String:
-    if id == EXPLAIN:
-        return "--explain"
-    if id == PLIR:
-        return "--emit-plir"
-    if id == PROOF:
-        return "--emit-proof"
-    if id == ALLOCATION:
-        return "--emit-alloc-report"
-    if id == BOUNDS:
-        return "--emit-bounds-report"
-    if id == MEMORY:
-        return "--emit-memory-report"
-    if id == RAM:
-        return "--emit-ram-contract-report"
-    if id == DENY_HEAP:
-        return "--fail-if-heap"
-    if id == DENY_COPY:
-        return "--fail-if-copy"
-    if id == DENY_UNKNOWN:
-        return "--fail-if-unbounded"
-    if id == TELEMETRY:
-        return "--emit-runtime-heap-telemetry"
-    if id == CONTRACT:
-        return "--ram-contract"
-    if id == BUDGET:
-        return "--memory-budget"
-    return "--runtime-heap-telemetry-dir"
-
-// These options refuse a program. The others only describe it.
-pub func demand(id: Int) -> Bool:
-    return id >= DENY_HEAP && id <= DENY_UNKNOWN || id == CONTRACT || id == BUDGET
-
 pub func set(id: Int, position: Int) -> Int:
     if options[id] != 0:
         return -1

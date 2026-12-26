@@ -8,7 +8,7 @@ import base.printer as output
 import base.paths as paths
 import base.output as bin
 import base.files as files
-import base.host as host
+import base.argv as argv
 import tools.actor_net.broker as broker
 import tools.actor_net.link as link0
 import tools.actor_net.node as relay
@@ -38,15 +38,15 @@ func main() -> Int
 uses io, link:
     if files.standard() < 0:
         return 1
-    let end = host.read_args()
-    let at = host.next_arg(0)
-    if flags.help(at) && host.next_arg(at) == end:
+    let end = argv.read()
+    let at = argv.next_arg(0)
+    if flags.help(at) && argv.next_arg(at) == end:
         return usage(false)
-    let node = host.argument(at, "node")
+    let node = argv.argument(at, "node")
     var first = at
     flags.reset()
     if node:
-        first = host.next_arg(at)
+        first = argv.next_arg(at)
         if flags.help(first):
             return usage(true)
         flags.declare("addr: tls-cert: tls-key: broker-ca: broker-crl: server-name:")

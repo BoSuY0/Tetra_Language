@@ -17,11 +17,12 @@ import base.output as bin
 import base.json_writer as json
 import codegen.objects as objects
 import base.files as files
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 func token(t: Int) -> Int
 uses io:
-    return str.intern(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    return str.intern(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
 
 func artifact(doc: Int, i: Int) -> Int
 uses io:
@@ -34,26 +35,26 @@ uses io:
         let file = paths.join(cap.root(doc), cap.get(i, 2))
         let fd = files.open(-100, str.text(file), 2048)
         if fd < 0 || files.kind(fd) != 8:
-            return host.fail("missing declared project artifact")
-        start = host.read_source(fd)
-        end = host.length() - 1
+            return errors.fail("missing declared project artifact")
+        start = corpus.read_source(fd)
+        end = corpus.length() - 1
     else:
-        start = host.generated(str.text(staged))
-        end = host.length()
-    let raw = host.view(start, end - start)
+        start = corpus.generated(str.text(staged))
+        end = corpus.length()
+    let raw = corpus.view(start, end - start)
     cap.set(i, 6, docio.digest(raw))
     if str.is(cap.key(i), "interface"):
         let field0 = interfaces.fingerprint(start, end)
-        cap.set(i, 8, str.intern(host.view(field0 - 7, 71)))
+        cap.set(i, 8, str.intern(corpus.view(field0 - 7, 71)))
         fields.start(str.intern(raw))
         if !fields.next() || !str.is(fields.get(0), "module") || fields.get(1) == 0:
-            return host.fail("missing T4I module")
+            return errors.fail("missing T4I module")
         cap.set(i, 7, fields.get(1))
     else if str.is(cap.key(i), "object"):
         let id = objects.inspect(start, end)
         let platform = token(objects.artifact_target())
         if cap.get(i, 1) != 0 && cap.get(i, 1) != platform:
-            return host.fail("object artifact target mismatch")
+            return errors.fail("object artifact target mismatch")
         cap.set(i, 1, platform)
         cap.set(i, 7, token(id))
         cap.set(i, 8, token(objects.artifact_api()))
@@ -203,24 +204,24 @@ uses io:
     defer:
         data.close(parsed)
     if !wire.put_view(parsed.body, 0, bytes) || data.parse(parsed, bytes.len) != 0:
-        host.fail("invalid Tetra.lock JSON")
+        errors.fail("invalid Tetra.lock JSON")
     let schema = data.field(parsed, 0, "schema")
     let signed = data.matches(parsed, schema, "tetra.eco.resolution.v1")
     if !data.matches(parsed, schema, "tetra.eco.lock.v1") && !signed:
-        host.fail("refusing to replace a different lock format")
+        errors.fail("refusing to replace a different lock format")
     if signed && pins.size() == 0:
-        host.fail("orphaned resolution lock; run tetra update")
+        errors.fail("orphaned resolution lock; run tetra update")
     let expected = str.text(canonical)
     var generated = data.allocate(expected.len)
     defer:
         data.close(generated)
     if !wire.put_view(generated.body, 0, expected) || data.parse(generated, expected.len) != 0:
-        host.fail("cannot parse generated Tetra.lock")
+        errors.fail("cannot parse generated Tetra.lock")
     var i: Int = 1
     while i < parsed.count:
         let key = data.string(parsed, i)
         if data.find(generated, 0, key) < 0:
-            host.fail("refusing to replace a lock with unrecognized metadata")
+            errors.fail("refusing to replace a lock with unrecognized metadata")
         i = data.token(parsed, i + 1).next
     return docio.equal(parsed, 0, generated, 0, 0, !signed)
 
@@ -247,7 +248,7 @@ uses io:
     if !str.is(schema, "tetra.eco.lock.v1") || !str.is(format, "tetra.capsule.v1") ||
        !str.is(grants, "tetra.eco.permissions.v1") || docio.array(d, 0, "capsules") < 0 ||
        docio.members(d, 0) != 5:
-        return host.fail("refusing to replace unrecognized lock metadata")
+        return errors.fail("refusing to replace unrecognized lock metadata")
     return body
 
 pub func resolved() -> Int

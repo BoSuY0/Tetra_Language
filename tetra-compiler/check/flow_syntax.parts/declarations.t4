@@ -21,11 +21,11 @@ func methods() -> Bool:
     if !need("{"):
         return false
     while lex.kind(lex.at()) != 0 && !is("}"):
-        if lex.accept(";"):
+        if lex.skip(lex.SEMICOLON):
             continue
         if !requirements:
-            lex.accept("pub")
-        if !lex.accept("func") && !lex.accept("fn") && !lex.accept("fun"):
+            lex.skip(lex.PUB)
+        if !lex.skip(lex.FUNC) && !lex.skip(lex.FN) && !lex.skip(lex.FUN):
             return unexpected("fn/fun")
         let method = begin(FUNCTION, lex.at(), 0)
         if !word() || !signature(!requirements):
@@ -52,22 +52,22 @@ func global_decl() -> Bool:
     let i = begin(GLOBAL, lex.at(), -1)
     if !word():
         return false
-    if lex.eq(start, "var"):
+    if lex.is(start, lex.VAR):
         flags[i] = MUTABLE
-    if lex.eq(start, "const"):
+    if lex.is(start, lex.CONST):
         flags[i] = CONSTANT
-    if lex.accept(":"):
+    if lex.skip(lex.COLON):
         if !type_ref(0):
             return false
     else if flags[i] == MUTABLE:
         return reject(GLOBAL_TYPE)
-    if lex.accept("="):
+    if lex.skip(lex.ASSIGN):
         flags[i] = flags[i] | INITIALIZED
         if !expression(1, 0, start):
             return false
     else if flags[i] != MUTABLE:
         return reject(EXPECT_ASSIGN)
-    lex.accept(";")
+    lex.skip(lex.SEMICOLON)
     return finish(i)
 
 func same_key(text: wire.View, a: Int, b: Int) -> Bool:
@@ -86,7 +86,7 @@ func capsule_decl() -> Bool:
     if !need("{"):
         return false
     while lex.kind(lex.at()) != 0 && !is("}"):
-        if lex.accept(";"):
+        if lex.skip(lex.SEMICOLON):
             continue
         let at = lex.at()
         let entry = begin(ENTRY, at, -1)
@@ -99,7 +99,7 @@ func capsule_decl() -> Bool:
             if same_key(wire.view(names, 0, size), k, entry):
                 return report(DUPLICATE_KEY, row(at), column(at))
             k += 1
-        lex.accept(":")
+        lex.skip(lex.COLON)
         if !expression(1, 0, at):
             return false
         finish(entry)

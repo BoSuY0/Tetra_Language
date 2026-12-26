@@ -40,6 +40,12 @@ skip target
 # Go is not part of this repository.
 refuse .go
 
+# Only the modules that write the code and the files of a target ask for its name.
+guard tetra-compiler/check host.wasm() host.wasi() host.arm64() host.i386() host.x32() host.windows() host.macos() host.thumb() host.riscv()
+guard tetra-compiler/opt host.wasm() host.wasi() host.arm64() host.i386() host.x32() host.windows() host.macos() host.thumb() host.riscv()
+guard tetra-compiler/build host.wasm() host.wasi() host.arm64() host.i386() host.x32() host.windows() host.macos() host.thumb() host.riscv()
+guard tetra-compiler/commands host.wasm() host.wasi() host.arm64() host.i386() host.x32() host.windows() host.macos() host.thumb() host.riscv()
+
 # Every input of the compiler is opened by base.files or base.input_log, which record it, so
 # that no cache can miss it. These are the direct calls that open or examine a file by its name:
 # openat, open, stat, lstat, access, readlink, newfstatat, readlinkat, faccessat, statx, openat2.
@@ -70,7 +76,9 @@ direct tetra-compiler/base/cpu.t4 1
 direct tetra-compiler/base/digest.t4 1
 direct tetra-compiler/base/files.t4 7
 direct tetra-compiler/base/generated.t4 1
-direct tetra-compiler/base/host.t4 3
+direct tetra-compiler/base/errors.t4 1
+direct tetra-compiler/base/argv.t4 1
+direct tetra-compiler/base/finder.t4 1
 direct tetra-compiler/base/input_log.t4 8
 
 workflows .github/workflows

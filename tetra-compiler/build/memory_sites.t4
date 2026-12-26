@@ -11,7 +11,7 @@ import base.output as bin
 import opt.placement as placement
 import base.column as column
 import base.diagnostic as diagnostic
-import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 pub struct Summary:
@@ -250,7 +250,7 @@ uses io:
 func add(id: Int, site: Int, row: Int) -> Int
 uses io:
     if total == 65536:
-        return host.fail("too many allocation sites for a build report")
+        return errors.fail("too many allocation sites for a build report")
     owners[total] = id
     positions[total] = site
     column.store(payloads, total, measure(site))
@@ -280,14 +280,14 @@ uses io:
                 let bytes = ir.frame_bytes(ir.aux(i))
                 if ir.aux(i) < 0 || ir.scalar_width(ir.aux(i) % 16) == 0 ||
                    base >= 0 || base + bytes + 16 > 0 || -base > ir.arg(head):
-                    return host.fail("invalid frame allocation proof")
+                    return errors.fail("invalid frame allocation proof")
             if ir.local_copy(i):
                 let start = ir.aux(i)
                 let extent = ir.copy_bytes(ir.arg(i))
                 if extent < 0 || start + extent + 16 > 0 || -start > ir.arg(head):
-                    return host.fail("invalid frame copy proof")
+                    return errors.fail("invalid frame copy proof")
             if ir.local_view(i) && (ir.aux(i) > -16 || -ir.aux(i) > ir.arg(head)):
-                return host.fail("invalid view descriptor placement")
+                return errors.fail("invalid view descriptor placement")
             let island = tag == ir.ISLAND_OPEN && ir.aux(i) == 0
             if allocator.required(i) || external(i) || tag == ir.RAW_ALLOC || island ||
                copying(i) || ir.local_view(i) ||

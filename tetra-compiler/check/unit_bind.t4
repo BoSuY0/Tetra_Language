@@ -4,7 +4,7 @@ import check.lexer as lex
 import check.unit_tokens as out
 import check.unit as g
 import check.unit_check as check
-import base.host as host
+import base.errors as errors
 
 func annotation(i: Int) -> Int
 uses io:
@@ -228,7 +228,7 @@ uses io:
 pub func bind(name: Int, grants: Int) -> Int
 uses io:
     if !check.name(name, 0, true) || lex.prefix(name, "lib."):
-        return host.fail("TSIR: invalid application module")
+        return errors.fail("TSIR: invalid application module")
     let root = check.verify(grants)
     let head = out.begin(name)
     var service: Int = 0

@@ -98,7 +98,7 @@ uses io:
             count_birth(i, arrival, arrival_type)
             for w in 0..<lent_count:
                 count_birth(i, lent_set[w], lent_type[w])
-        if op >= ir.JUMP && op <= ir.TRUE:
+        if ir.branches(op):
             remember(ir.arg(i))
         // Nothing gets to the place of an erased instruction behind a jump.
         reached = op != ir.JUMP && op != ir.RET && (reached || op != 0)
@@ -289,13 +289,11 @@ uses io:
     while k < subject_limit && !stack.targeted(k):
         let op = ir.op(k)
         let above = stack.height(k) - base
-        if op == 0 || op == ir.IMM || op == ir.LOCAL || op == ir.REF || op == ir.TEXT ||
-           op == ir.WIDE || op == ir.FUNCTION || above > 0 && (op == ir.FIELD ||
-           op == ir.DEREF || op == ir.COPY || op == ir.LENGTH || op == ir.SAVE ||
-           op == ir.POP) || op == ir.RECORD && above >= sym.size(ir.aux(k)) ||
-           (op == ir.BINARY || op == ir.LESS || op == ir.SETFIELD) && above > 1:
-            k += 1
-        else if op == ir.CALL && above >= ir.aux(k):
+        if above >= stack.takes(k) && (op == 0 || op == ir.IMM || op == ir.LOCAL ||
+           op == ir.REF || op == ir.TEXT || op == ir.WIDE || op == ir.FUNCTION ||
+           op == ir.FIELD || op == ir.DEREF || op == ir.COPY || op == ir.LENGTH ||
+           op == ir.SAVE || op == ir.POP || op == ir.RECORD || op == ir.BINARY ||
+           op == ir.LESS || op == ir.SETFIELD || op == ir.CALL):
             k += 1
         else if op == ir.CALL:
             let q = ir.aux(k) - 1 - above

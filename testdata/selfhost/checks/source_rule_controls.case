@@ -166,6 +166,21 @@ e src/gone.t4
 . check 1
 ! src/core/b.t4: fewer guarded calls than the rule, lower it: 1, permitted 2
 
+= guarded texts belong to their own directories
+: src/core/a.t4
++ open(1) name()
+: src/user/b.t4
++ open(1) name() kind()
+: rules.entries
++ width 30
++ root src
++ ending .t4
++ guard src/core open(
++ guard src/user name() kind()
++ direct src/core/a.t4 1
+. check 1
+! src/user/b.t4: too many guarded calls: 2, permitted 0
+
 = workflows use fixed runners, actions and containers
 . rules
 : src/a.t4

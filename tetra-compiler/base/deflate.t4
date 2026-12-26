@@ -5,7 +5,7 @@ module base.deflate
 
 import lib.core.wire as wire
 import base.gzip as gzip
-import base.host as host
+import base.errors as errors
 
 var offset: Int
 var bits: Int
@@ -54,7 +54,7 @@ uses io:
     have += width
     while have >= 8:
         if !wire.put_byte(dst, offset, bits as u8):
-            return host.fail("compressed output too large")
+            return errors.fail("compressed output too large")
         offset += 1
         have -= 8
         bits = bits >> 8
@@ -143,7 +143,7 @@ uses io:
         unsafe:
             let p = src.data.offset(start as isize)
             if !wire.put_view(dst, offset, wire.View(data: p, len: length)):
-                return host.fail("gzip stored block exceeds output")
+                return errors.fail("gzip stored block exceeds output")
         offset += length
         start += length
         if start == src.len:

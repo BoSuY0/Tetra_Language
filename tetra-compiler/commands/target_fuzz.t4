@@ -153,7 +153,7 @@ uses io:
         return issue
     let marker = wire.text_view(" imm ")
     var machine = 56
-    if targets.word32(probe.id()):
+    if targets.is(probe.id(), targets.WORD32):
         machine = 54
     var i = 0
     var j = 0

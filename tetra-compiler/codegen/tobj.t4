@@ -23,6 +23,8 @@ import link.t4i as t4i
 import opt.lifetime as lifetime
 import base.digest as digest
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.methods as methods
 import check.sema_physical as physical
 import check.symbols as sym
@@ -39,12 +41,12 @@ var turn_profile: Bool
 
 func module_name() -> wire.View:
     let a = catalog.name_start(1)
-    return host.view(a, catalog.name_end(1) - a)
+    return corpus.view(a, catalog.name_end(1) - a)
 
 func field(value: wire.View) -> Int
 uses io:
     if value.len > 65535:
-        return host.fail("TOBJ string exceeds 65535 bytes")
+        return errors.fail("TOBJ string exceeds 65535 bytes")
     bin.pair(value.len, value.len >> 8)
     return bin.append(value)
 
@@ -123,9 +125,9 @@ uses io:
             return lex.error(sym.token(id), "async TOBJ requires an interface contract")
         id += 1
     if memory_profile && (!host.ilp32() && host.target_id() != 1 || !contract || host.legacy()):
-        return host.fail("TOBJ memory contracts require a checked Linux module")
+        return errors.fail("TOBJ memory contracts require a checked Linux module")
     if turn_profile && host.target_id() != 1:
-        return host.fail("TOBJ turn contracts require a checked Linux x64 module")
+        return errors.fail("TOBJ turn contracts require a checked Linux x64 module")
     if contract:
         let source = t4i.object_hash()
         var i: Int = 0
@@ -140,8 +142,8 @@ uses io:
         text("__entry")
     else:
         field(module_name())
-    bin.append(digest.bytes(host.view(catalog.root_offset(), catalog.root_size())))
-    bin.append(digest.bytes(host.view(0, host.length())))
+    bin.append(digest.bytes(corpus.view(catalog.root_offset(), catalog.root_size())))
+    bin.append(digest.bytes(corpus.view(0, corpus.length())))
     text("v1.0.0")
     if contract:
         bin.pair(71, 0)
@@ -180,12 +182,12 @@ func matches(alias: wire.View, id: Int) -> Bool:
     if alias.len == 0 || module_name().len != 0:
         return false
     let t = sym.token(id)
-    return bin.compare(alias, host.view(lex.begin(t), lex.end(t) - lex.begin(t))) == 0
+    return bin.compare(alias, corpus.view(lex.begin(t), lex.end(t) - lex.begin(t))) == 0
 
 func entry(id: Int, init: Int) -> Int
 uses io:
     if count >= 4096:
-        return host.fail("TOBJ function limit exceeded")
+        return errors.fail("TOBJ function limit exceeded")
     let t = sym.token(id)
     let alias = attrs.exported(id)
     if host.ilp32() && matches(alias, id):
@@ -223,7 +225,7 @@ uses io:
 pub func await_turn() -> Int
 uses io:
     if !turn_profile:
-        return host.fail("missing TOBJ scheduler profile")
+        return errors.fail("missing TOBJ scheduler profile")
     machine.preserve()
     bin.byte0(0x55)
     bin.triple(0x48, 0x89, 0xe5)
@@ -245,15 +247,15 @@ uses io:
             checked = false
         if !checked && (op == ir.RAW_LOOKUP || op == ir.RAW_ALLOC && ir.aux(pc) != 0):
             if head < 0 || !lifetime.object_scope(head):
-                return host.fail("TOBJ byte storage must remain local to its allocating function")
+                return errors.fail("TOBJ byte storage must remain local to its allocating function")
             checked = true
         if op == ir.AWAIT_TURN:
             turn_profile = true
         if op == ir.FOREIGN || op == ir.C_ENTRY || op == ir.C_INDIRECT:
-            return host.fail("TOBJ cannot contain unresolved C imports")
+            return errors.fail("TOBJ cannot contain unresolved C imports")
         let switch_frame = op == ir.SWITCH && ir.arg(pc) == 1 && checked && host.ilp32()
         if op == ir.THREAD || op == ir.SWITCH && !switch_frame || op == ir.BROKER:
-            return host.fail("TOBJ requires a standalone runtime profile")
+            return errors.fail("TOBJ requires a standalone runtime profile")
         pc += 1
     header()
     heap.emit(memory_profile)
@@ -274,7 +276,7 @@ uses io:
                 entry(id, init)
         id += 1
     if count == 0:
-        return host.fail("TOBJ has no callable entry points")
+        return errors.fail("TOBJ has no callable entry points")
     return bin.pos()
 
 pub func save(memory: Int) -> Int
@@ -285,7 +287,7 @@ uses io:
     if host.i386():
         // The i386 absolute relocation addresses Data, never NOBITS.
         if memory > 16773120 - bin.pos():
-            return host.fail("i386 TOBJ initialized data exceeds image capacity")
+            return errors.fail("i386 TOBJ initialized data exceeds image capacity")
         bin.word(memory)
         bin.fill_to(bin.pos() + memory)
         bin.word(0)
@@ -308,7 +310,7 @@ uses io:
             n += 1
         i += 1
     if n > 4096:
-        return host.fail("TOBJ symbol limit exceeded")
+        return errors.fail("TOBJ symbol limit exceeded")
     bin.patch(total, n)
     links.object_relocations(start, memory)
     return product.save()

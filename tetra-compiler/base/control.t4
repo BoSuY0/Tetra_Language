@@ -6,6 +6,7 @@ import lib.core.wire as wire
 import lib.sys.linux as linux
 import base.files as files
 import base.host as host
+import base.errors as errors
 
 var address: [32]u8
 var stat: [160]u8
@@ -36,13 +37,13 @@ pub func open(server: Bool, root: wire.View) -> Int
 uses io:
     let dir = files.own(-100, root, 65536)
     if dir < 0:
-        return host.fail("cannot open control workspace")
+        return errors.fail("cannot open control workspace")
     defer:
         linux.close(dir as i64)
     unsafe:
         let bytes = stat.ptr as *mut u8
         if linux.syscall2(5u64, dir as u64, bytes as u64) != 0i64:
-            return host.fail("cannot identify control workspace")
+            return errors.fail("cannot identify control workspace")
         address[0] = 1
         let prefix = "tetra.net"
         var i: Int = 0
@@ -58,16 +59,16 @@ uses io:
             i += 1
         let fd = linux.syscall3(41u64, 1u64, 0x80805u64, 0u64)
         if fd < 0i64:
-            return host.fail("cannot open net control socket")
+            return errors.fail("cannot open net control socket")
         if server:
             if linux.syscall3(49u64, fd as u64, ptr0 as u64, 32u64) != 0i64:
-                return host.fail("another mesh owns this workspace")
+                return errors.fail("another mesh owns this workspace")
             if linux.syscall2(50u64, fd as u64, 8u64) != 0i64:
-                return host.fail("cannot listen on control socket")
+                return errors.fail("cannot listen on control socket")
         else:
             let rc = linux.syscall3(42u64, fd as u64, ptr0 as u64, 32u64)
             if rc != 0i64 || !local(fd as Int):
-                return host.fail("start tetra net up in this workspace first")
+                return errors.fail("start tetra net up in this workspace first")
         return fd as Int
 
 pub func send(fd: Int, data: wire.View) -> Bool
@@ -147,7 +148,7 @@ uses io:
     if host.control() == 3:
         let key = host.method()
         if key.len == 0 || key.len > 128:
-            return host.fail("invalid method name")
+            return errors.fail("invalid method name")
         request[1] = host.word_count() as u8
         request[2] = key.len as u8
         var i: Int = 0
@@ -165,16 +166,16 @@ uses io:
     unsafe:
         let data = wire.View(data: request.ptr as *const u8, len: 184)
         if !send(fd, data):
-            return host.fail("control channel busy or timed out")
+            return errors.fail("control channel busy or timed out")
         var timeout: Int = 6000
         if host.control() == 5:
             timeout = 26000
         let n = reply(fd, timeout)
         if n < 2:
-            return host.fail("missing mesh response")
+            return errors.fail("missing mesh response")
         let ptr0 = __method.offset(response.ptr as *const u8, 1isize)
         let status = response[0] as Int
         let wrote = linux.write((1 + status) as i64, ptr0, (n - 1) as usize)
         if wrote != (n - 1) as i64:
-            return host.fail("cannot write mesh response")
+            return errors.fail("cannot write mesh response")
         return status

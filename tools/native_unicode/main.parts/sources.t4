@@ -30,7 +30,7 @@ uses io:
     names[index] = str.literal(file)
     let data = read(fd, names[index])
     if !files.equal(digest.hex(data), expected):
-        return host.failure("Unicode source digest mismatch: ", wire.text_view(file))
+        return errors.failure("Unicode source digest mismatch: ", wire.text_view(file))
     sources[index] = str.intern(data)
     hashes[index] = str.literal(expected)
     return receipt(names[index], str.text(hashes[index]))
@@ -50,7 +50,7 @@ uses io:
     let n = inflate.decompress(packed, plain)
     let data = wire.view(plain, 0, n)
     if !lines.prefix(data, header) || !files.equal(digest.hex(data), expected):
-        return host.failure("wrong Unicode fixture: ", str.text(name))
+        return errors.failure("wrong Unicode fixture: ", str.text(name))
     var at = 0
     var rows = 0
     while at < n:

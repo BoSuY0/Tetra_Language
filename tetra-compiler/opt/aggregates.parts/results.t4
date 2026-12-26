@@ -48,8 +48,7 @@ func result_mark(head: Int, i: Int) -> u8:
 func mark_results() -> Int:
     for i in 0..<ir.pc():
         let id = ir.arg(i)
-        if (ir.op(i) == ir.FUNCTION || ir.op(i) == ir.C_ENTRY || ir.op(i) == ir.THREAD) &&
-           id > 0 && sym.typ(id) == 3 && !sym.borrowed_result(id):
+        if ir.lends_function(ir.op(i)) && id > 0 && sym.typ(id) == 3 && !sym.borrowed_result(id):
             results[id] = GIVES_TEXT
     var again = true
     while again:

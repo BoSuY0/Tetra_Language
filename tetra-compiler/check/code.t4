@@ -1,7 +1,9 @@
 // Linear stack IR. All references are instruction indices, never machine addresses.
 module check.code
 
+import lib.core.wire as wire
 import base.host as host
+import base.errors as errors
 import base.reports as reports
 import base.column as column
 import check.widths as widths
@@ -418,21 +420,6 @@ pub func opened() -> Bool:
 pub func terminal() -> Bool:
     return custody
 
-// Arithmetic, locals, branches, literals and returns are free.
-func costs(tag: Int) -> Bool:
-    if tag >= THREAD && tag <= WAIT_FD || tag >= CHANNEL_OPEN && tag <= CHANNEL_RECEIVE:
-        return true
-    if tag == OUTPUT || tag == SLICE_OUTPUT || tag == CALL || tag == DYNAMIC || tag == INVOKE:
-        return true
-    if tag == INDEX || tag == PUT || tag == NEW || tag == STRING_COPY || tag == SLICE_COPY:
-        return true
-    if tag == FUNCTION || tag == C_ENTRY || tag == C_INDIRECT || tag == SYSTEM || tag == WASI:
-        return true
-    if tag == READPTR || tag == WRITEPTR || tag == OFFSET || tag == SWITCH || tag == ATOMIC:
-        return true
-    // A budget counts the call, whether the target has the instruction or not.
-    return tag == ISLAND_OPEN || tag == RAW_ALLOC || tag == RUN_TEST || tag == REAL
-
 pub func charge() -> Int
 uses io:
     if !charging:
@@ -446,15 +433,15 @@ pub func emit(tag: Int, operand: Int, detail: Int) -> Int
 uses io:
     // Zero reserves a patch site. Reject unknown operations before the
     // byte conversion can turn them into a valid instruction or a hole.
-    if tag < 0 || tag > REAL:
-        return host.fail("unknown IR instruction kind")
-    if charging && costs(tag):
+    if tag < 0 || tag > 255 || tag != 0 && titles[tag] == 0u16:
+        return errors.fail("unknown IR instruction kind")
+    if charging && fact(tag, COSTS):
         charge()
-    if regional && pausable(tag):
+    if regional && fact(tag, PAUSES):
         emit(0, ARENA_SITE, 0)
     if count >= 1048576:
-        return host.fail("instruction arena exhausted")
-    if tag == CALL || tag == FUNCTION || tag == THREAD || tag == C_ENTRY:
+        return errors.fail("instruction arena exhausted")
+    if operands[tag] == FUNCTIONS as u8:
         request(operand)
     let i = count
     // A speculative parse can rewind and reuse this instruction.
@@ -466,12 +453,9 @@ uses io:
     extra[i] = detail
     // Only type-bearing fields may change: other operands can contain
     // arbitrary integer bits, including values equal to a source type ID.
-    if operand >= widths.ISIZE:
-        if tag == CAST || tag == COMPLEMENT || tag == ROTATE || tag == COUNT_BITS ||
-           tag == READPTR || tag == WRITEPTR || tag == OFFSET || tag == RAW_SLICE ||
-           tag == NEW || tag == WINDOW || tag == INDEX || tag == PUT:
-            args[i] = widths.storage(operand)
-    if detail >= widths.ISIZE && (tag == CAST || tag == IMM || tag == NEG || tag == BINARY):
+    if operand >= widths.ISIZE && operands[tag] == TYPE as u8:
+        args[i] = widths.storage(operand)
+    if detail >= widths.ISIZE && details[tag] == TYPE as u8:
         extra[i] = widths.machine(detail)
     count += 1
     return i
@@ -482,10 +466,6 @@ pub func sites(active: Bool) -> Bool:
     let previous = regional
     regional = active
     return previous
-
-pub func pausable(tag: Int) -> Bool:
-    return tag == CALL || tag == DYNAMIC || tag == STRING_COPY || tag == SLICE_COPY ||
-        tag == TEXT_WINDOW || tag == NEW
 
 // The hole of the last instruction, or zero.
 pub func site() -> Int:
@@ -680,7 +660,7 @@ pub func copy_instruction(to: Int, from: Int) -> Int:
     extra[to] = extra[from]
     return to
 
-// Move instructions with everything that belongs to them. Their branches stay among them.
+// Move instructions with their lines. The caller has set the route.
 pub func slide(first: Int, end: Int, to: Int) -> Int
 uses io:
     let distance = to - first
@@ -690,13 +670,8 @@ uses io:
         step = -1
         i = end - 1
     for _ in first..<end:
-        let tag = ops[i]
-        ops[i + distance] = tag
-        extra[i + distance] = extra[i]
-        if tag >= JUMP as u8 && tag <= TRUE as u8:
-            args[i + distance] = args[i] + distance
-        else:
-            args[i + distance] = args[i]
+        copy_instruction(i + distance, i)
+        relocate(i + distance)
         i += step
     if lined():
         i = first

@@ -7,7 +7,7 @@ import check.lexer as lex
 import check.unit_flow as flow
 import check.unit_values as values
 import check.unit as g
-import base.host as host
+import base.corpus as corpus
 
 func visible() -> Int:
     if lex.accept("pub"):
@@ -16,9 +16,9 @@ func visible() -> Int:
 
 func prefix(text: borrow String, t: Int) -> Int
 uses io:
-    let start = host.append(text)
-    host.generated(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
-    return lex.span(start, host.length() - start, 4)
+    let start = corpus.append(text)
+    corpus.generated(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    return lex.span(start, corpus.length() - start, 4)
 
 func record(open: Int) -> Int
 uses io:

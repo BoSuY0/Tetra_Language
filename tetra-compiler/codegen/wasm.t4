@@ -2,7 +2,6 @@
 // operand values survive joins in typed locals, without an interpreter or host compiler.
 module codegen.wasm
 
-import check.lexer as lex
 import codegen.wasi as wasi
 import codegen.wasm_numbers as numbers
 import check.code as ir
@@ -14,6 +13,7 @@ import check.layout as layout
 import opt.lifetime as lifetime
 import check.stack as stack
 import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 var frame: Int
@@ -62,39 +62,39 @@ func narrow(ty: Int) -> Int:
 
 func opcode(t: Int) -> Int
 uses io:
-    if lex.eq(t, "=="):
+    if t == ir.EQUAL:
         return 0x51
-    if lex.eq(t, "!="):
+    if t == ir.UNEQUAL:
         return 0x52
-    if lex.eq(t, "<"):
+    if t == ir.BELOW:
         return 0x53
-    if lex.eq(t, ">"):
+    if t == ir.ABOVE:
         return 0x55
-    if lex.eq(t, "<="):
+    if t == ir.AT_MOST:
         return 0x57
-    if lex.eq(t, ">="):
+    if t == ir.AT_LEAST:
         return 0x59
-    if lex.eq(t, "+") || lex.eq(t, "+="):
+    if t == ir.ADD:
         return 0x7c
-    if lex.eq(t, "-") || lex.eq(t, "-="):
+    if t == ir.SUB:
         return 0x7d
-    if lex.eq(t, "*") || lex.eq(t, "*="):
+    if t == ir.MUL:
         return 0x7e
-    if lex.eq(t, "/"):
+    if t == ir.DIV:
         return 0x7f
-    if lex.eq(t, "%"):
+    if t == ir.REM:
         return 0x81
-    if lex.eq(t, "&"):
+    if t == ir.AND:
         return 0x83
-    if lex.eq(t, "|"):
+    if t == ir.OR:
         return 0x84
-    if lex.eq(t, "^"):
+    if t == ir.XOR:
         return 0x85
-    if lex.eq(t, "<<"):
+    if t == ir.SHIFT_LEFT:
         return 0x86
-    if lex.eq(t, ">>"):
+    if t == ir.SHIFT_RIGHT:
         return 0x87
-    return lex.error(t, "unknown WebAssembly operator")
+    return errors.fail("unknown WebAssembly operator")
 
 func binary(t: Int, ty: Int) -> Int
 uses io:
@@ -272,7 +272,7 @@ func frame_view(i: Int, item: Int, mode: Int) -> Int
 uses io:
     let placed = mode < 0 && !ir.checked_view(mode)
     if mode != 3 && !placed && (mode != 0 || host.wasi()):
-        return host.fail("WebAssembly raw views require a Surface frame lease")
+        return errors.fail("WebAssembly raw views require a Surface frame lease")
     let stride = sym.stride(sym.collection(item))
     value(i)
     bin.byte0(0x50)
@@ -567,13 +567,13 @@ uses io:
         bin.pair(0x51, 0xad)
     else if op == ir.READPTR:
         if sym.record(a):
-            return host.fail("record pointer reads require a native storage layout")
+            return errors.fail("record pointer reads require a native storage layout")
         dest -= 1
         address(dest)
         load(a)
     else if op == ir.WRITEPTR:
         if sym.record(a):
-            return host.fail("record pointer writes require a native storage layout")
+            return errors.fail("record pointer writes require a native storage layout")
         dest -= 2
         address(dest)
         value(dest + 1)
@@ -675,7 +675,7 @@ uses io:
         value(dest + 1)
         numbers.decode(b)
         numbers.binary(a, b)
-    else if op == ir.BINARY && b == 5 && lex.eq(a, "/"):
+    else if op == ir.BINARY && b == 5 && a == ir.DIV:
         // i64.div_s traps on MIN / -1. Select wrapping negation instead.
         dest -= 2
         value(dest + 1)
@@ -849,7 +849,7 @@ uses io:
         local(a + 8)
         bin.byte0(0xad)
     else:
-        return host.fail("operation unavailable for wasm32")
+        return errors.fail("operation unavailable for wasm32")
     return put(frame + 2 + dest)
 
 func branch(i: Int, current: Int, blocks: Int) -> Int:
@@ -933,7 +933,7 @@ uses io:
             current = labels.offset(i)
             bin.byte0(0xb)
         let op = ir.op(i)
-        if op >= ir.JUMP && op <= ir.TRUE:
+        if ir.branches(op):
             branch(i, current, blocks)
         else:
             if i == restart:

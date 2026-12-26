@@ -11,6 +11,7 @@ import base.json_writer as json
 import link.linux32 as elf32
 import base.diagnostic as diagnostic
 import base.host as host
+import base.errors as errors
 import base.process as process
 import base.targets as targets
 
@@ -26,16 +27,16 @@ pub func build_only(id: Int) -> Bool:
 
 pub func probe(id: Int) -> Bool
 uses io:
-    if id == 1:
+    if targets.is(id, targets.LOCAL):
         return true
-    if id == 2 || id == 12:
+    if targets.is(id, targets.MODULE):
         return runner.available(id)
-    if id != 14 && id != 15:
+    if !targets.is(id, targets.RUNTIME):
         return false
     let child = process.fork()
     if child == 0:
         bin.rewind(0)
-        elf32.probe(id == 15, 42)
+        elf32.probe(targets.machine_of(id) == targets.X64, 42)
         let fd = process.memory()
         bin.send(fd)
         process.seal(fd)
@@ -50,31 +51,31 @@ uses io:
 pub func require_host(action: borrow String) -> Int
 uses io:
     let id = host.target_id()
-    if host.wasm() || probe(id):
+    if targets.has(targets.MODULE) || probe(id):
         return id
     diagnostic.mark(3003)
     let detail = str.join(str.literal(host.triple()), ": ", caps.unavailable(id))
-    return host.error_status(2, action, str.text(detail))
+    return errors.error_status(2, action, str.text(detail))
 
 func mode(id: Int) -> String:
-    if targets.bare(id):
+    if targets.is(id, targets.BARE):
         return "unsupported"
-    if id == 14 || id == 15:
-        return "host_probed"
-    if id == 2:
+    if targets.is(id, targets.BROWSER):
         return "web_runner"
-    if id == 12:
+    if targets.is(id, targets.PREVIEW1):
         return "wasi_runner"
+    if targets.is(id, targets.RUNTIME) && !targets.is(id, targets.LOCAL):
+        return "host_probed"
     return "host_native"
 
 // State the native limitations here. The reference implementation lists checks
 // specific to that compiler in this free-form field.
 func limitation(id: Int) -> String:
-    if id == 14:
-        return "full runtime/stdlib/FFI not implemented yet; requires kernel i386 support"
-    if id == 15:
+    if targets.is(id, targets.RUNTIME) && !targets.is(id, targets.LOCAL):
+        if targets.machine_of(id) == targets.X86:
+            return "full runtime/stdlib/FFI not implemented yet; requires kernel i386 support"
         return "full runtime/stdlib/FFI not implemented yet; requires kernel x32 support"
-    if targets.bare(id):
+    if targets.is(id, targets.BARE):
         return "requires a boot environment"
     return ""
 
@@ -109,7 +110,7 @@ uses io:
     json.boolean("run_supported", available)
     if !available:
         doc.property("run_unsupported_reason", caps.unavailable(id))
-    else if id == 2 || id == 12:
+    else if targets.is(id, targets.MODULE):
         doc.property("run_runner", runner.program(id))
     caps.display(id)
     caps.layout(id)
@@ -118,7 +119,7 @@ uses io:
     caps.runtime_tier(id)
     caps.memory_tier(id)
     caps.syscalls(id)
-    json.boolean("supports_debug_info", id == 1)
+    json.boolean("supports_debug_info", targets.is(id, targets.DEBUG_DATA))
     return json.close()
 
 func attribute(name: borrow String, value: borrow String) -> Int:

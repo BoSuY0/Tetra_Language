@@ -4,7 +4,7 @@ module check.variants
 
 import check.lexer as lex
 import base.analysis as analysis
-import base.host as host
+import base.corpus as corpus
 import check.symbols as sym
 import check.threads as threads
 
@@ -22,7 +22,7 @@ var int_range: Int
 
 pub func case_token(text: borrow String) -> Int
 uses io:
-    return lex.span(host.append(text), text.len, 1)
+    return lex.span(corpus.append(text), text.len, 1)
 
 pub func range_type() -> Int
 uses io:
@@ -41,8 +41,8 @@ pub func range_value(ty: Int) -> Bool:
 // projection of a failure code must not bring any fibers into a program.
 pub func actor_result(t: Int) -> Int
 uses io:
-    if host.byte_at(lex.begin(t)) != 65 && host.byte_at(lex.begin(t)) != 83 &&
-       host.byte_at(lex.begin(t)) != 84:
+    if corpus.byte_at(lex.begin(t)) != 65 && corpus.byte_at(lex.begin(t)) != 83 &&
+       corpus.byte_at(lex.begin(t)) != 84:
         return 0
     if lex.eq(t, "ActorSpawnFailure"):
         return actor_enum(1, t)
@@ -216,7 +216,7 @@ uses io:
     if sym.kind(id) == 15:
         if lex.eq(t, "some"):
             return 1
-        if lex.eq(t, "none"):
+        if lex.is(t, lex.NONE):
             return 0
     else:
         var i: Int = 0

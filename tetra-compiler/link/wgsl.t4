@@ -8,7 +8,8 @@ import check.kernel as sig
 import check.render as graph
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 var order: [1024]Int
 var occupied: [4000]u8
@@ -367,7 +368,7 @@ func block(b: Int) -> Int:
 
 func label(field: borrow String, t: Int) -> Int:
     json.key(field)
-    return json.quoted(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    return json.quoted(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
 
 func key(group: Int, slot: Int) -> Int:
     json.number("Set", group)
@@ -493,7 +494,7 @@ uses io:
         id += 1
         if id % 1000 == 0:
             id -= 2000
-    return host.fail("no free WebGPU push binding")
+    return errors.fail("no free WebGPU push binding")
 
 pub func emit() -> Int
 uses io:

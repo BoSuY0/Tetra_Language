@@ -21,7 +21,8 @@ import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
 import base.files as files
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 func setting(key: borrow String, variable: borrow String) -> Int
 uses io:
@@ -39,8 +40,8 @@ uses io:
     let path = session_path()
     if paths.kind(path) == 0:
         return -1
-    let n = host.read_document(files.private_file(str.text(path)))
-    return str.intern(host.view(0, n))
+    let n = corpus.read_document(files.private_file(str.text(path)))
+    return str.intern(corpus.view(0, n))
 
 func token(origin: Int) -> Int
 uses io:
@@ -49,24 +50,24 @@ uses io:
         return explicit
     let previous = saved()
     if previous <= 0:
-        return host.fail("run tetrahub login or set TETRA_REGISTRY_TOKEN")
+        return errors.fail("run tetrahub login or set TETRA_REGISTRY_TOKEN")
     var d = doc.parse(previous)
     defer:
         data.close(d)
     if doc.required(d, 0, "origin") != origin || doc.members(d, 0) != 2:
-        return host.fail("registry session does not match origin")
+        return errors.fail("registry session does not match origin")
     return doc.required(d, 0, "token")
 
 func request(url: Int, method: borrow String, secret: Int, pin: Int, body: wire.View) -> Int
 uses io:
     let s = str.text(secret)
     if s.len == 0 || s.len > 8192:
-        return host.fail("expected a registry token")
+        return errors.fail("expected a registry token")
     var i: Int = 0
     while i < s.len:
         let c = wire.view_byte(s, i)
         if c <= 32 || c >= 127:
-            return host.fail("invalid registry token")
+            return errors.fail("invalid registry token")
         i += 1
     bin.rewind(0)
     bin.raw("Authorization: Bearer ")
@@ -85,7 +86,7 @@ uses io:
     let n = http.request(url, method, bin.view(), body, result)
     wire.close(result)
     if n < 0:
-        return host.fail("missing registry endpoint")
+        return errors.fail("missing registry endpoint")
     return bin.rewind(0)
 
 pub func login(at: Int) -> Int
@@ -128,14 +129,14 @@ uses io:
         start += begin_pem.len
         end -= end_pem.len
         if !files.equal(paths.slice(src, end, end + end_pem.len), end_pem):
-            host.fail("truncated publisher key")
+            errors.fail("truncated publisher key")
     var n: Int = 0
     var i = start
     while i < end:
         let c = wire.view_byte(src, i)
         if c != 10 && c != 13:
             if n == 64:
-                host.fail("unexpected publisher key format")
+                errors.fail("unexpected publisher key format")
             wire.put_byte(dst, n, c as u8)
             n += 1
         i += 1
@@ -145,10 +146,10 @@ uses io:
     if pem:
         let der = "\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x70\x04\x22\x04\x20"
         if length != 48 || !wire.equals_text(dst, 64, der):
-            host.fail("expected Ed25519 PKCS#8 publisher key")
+            errors.fail("expected Ed25519 PKCS#8 publisher key")
         return wire.view(dst, 80, 32)
     if length != 32:
-        host.fail("expected base64 Ed25519 publisher seed")
+        errors.fail("expected base64 Ed25519 publisher seed")
     return wire.view(dst, 64, 32)
 
 func sign(id: Int, origin: Int, body: wire.View, key: Int) -> Int
@@ -164,7 +165,7 @@ uses io:
     let n = files.contents(fd, src)
     files.close(fd)
     if n <= 0:
-        return host.fail("publisher key must fit within 4 KiB")
+        return errors.fail("publisher key must fit within 4 KiB")
     let seed = decode(wire.view(src, 0, n), dst)
     let name = cap.value(id, cap.ID)
     let version = cap.value(id, cap.VERSION)
@@ -177,7 +178,7 @@ uses io:
         return paths.clean(str.text(flags.at(0)))
     if flags.size() == 0 && flags.has("package"):
         return flags.path("package")
-    return host.fail("expected one package archive")
+    return errors.fail("expected one package archive")
 
 pub func publish(origin: Int) -> Int
 uses io:
@@ -194,7 +195,7 @@ uses io:
         wire.close(src)
     let n = files.read(-100, str.text(path), src)
     if n <= 0:
-        return host.fail("missing or oversized registry package")
+        return errors.fail("missing or oversized registry package")
     let body = wire.view(src, 0, n)
     let raw = archive.decode(body, dst)
     let id = packages.validate(archive.manifest(str.literal("Capsule.t4"), raw))

@@ -7,7 +7,8 @@ import base.spelling as s
 import lib.core.wire as w
 import base.output as bin
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 var data: w.Buffer
 var size: Int
@@ -15,7 +16,7 @@ var size: Int
 func byte(at: Int) -> Int
 uses io:
     if at < 0 || at >= size:
-        return host.fail("truncated image")
+        return errors.fail("truncated image")
     return w.byte_at(data, at)
 
 func half(at: Int) -> Int
@@ -326,7 +327,7 @@ uses io:
     files_at += 1
     let end = start + 4 + word(start)
     if half(start + 4) != 4 || end > start + length:
-        return host.fail("unexpected line table")
+        return errors.fail("unexpected line table")
     at_leb = program
     var source = 1
     var shown = file_name(files_at, 1)
@@ -372,7 +373,7 @@ uses io:
     // Tags and names of all debug entries of the first unit.
     let end = start + 4 + word(start)
     if half(start + 4) != 4 || end > start + length:
-        return host.fail("unexpected debug information")
+        return errors.fail("unexpected debug information")
     var at = start + 11
     while at < end:
         at_leb = at
@@ -385,7 +386,7 @@ uses io:
         while true:
             let known = leb(false)
             if known == 0:
-                return host.fail("missing debug abbreviation")
+                return errors.fail("missing debug abbreviation")
             tag = leb(false)
             at_leb += 1
             if known == code:
@@ -442,7 +443,7 @@ uses io:
         return used + n
     if form == 0xf || form == 0xd:
         return used
-    return host.fail("unknown debug form")
+    return errors.fail("unknown debug form")
 
 // Machine code. Report the presence of vector operations by their encoding.
 
@@ -523,14 +524,14 @@ uses io:
             let extent = long(at + 16)
             if at + 4 - word(at + 4) != start || begin < before || extent <= 0i64 ||
                begin + extent > first + code:
-                return host.fail("invalid frame record")
+                return errors.fail("invalid frame record")
             before = begin + extent
             n += 1
         else if at != start || byte(at + 8) != 1:
-            return host.fail("invalid frame header")
+            return errors.fail("invalid frame header")
         at += word(at) + 4
     if at + 4 != start + length || n == 0:
-        return host.fail("unterminated frame records")
+        return errors.fail("unterminated frame records")
     bin.raw("frames in .text\n")
     return n
 
@@ -545,7 +546,7 @@ uses io:
         let base = word(place + 12)
         if address >= base && address < base + word(place + 16):
             return address - base + word(place + 20)
-    return host.fail("address outside the image")
+    return errors.fail("address outside the image")
 
 // The system searches ordered rows; each names a version 1 record that
 // restores the caller from rbp, and starts at a matching prologue.
@@ -555,16 +556,16 @@ uses io:
     let limit = before + word(code_place + 8)
     var direct = 0
     if length == 0 || length % 12 != 0:
-        return host.fail("invalid function table")
+        return errors.fail("invalid function table")
     for i in 0..<(length / 12):
         let at = mapped(first, n, table) + i * 12
         let record = mapped(first, n, word(at + 8))
         if word(at) < before || word(at + 4) <= word(at) || word(at + 4) > limit ||
            byte(record) != 1 || byte(record + 3) & 15 != 5:
-            return host.fail("invalid function row")
+            return errors.fail("invalid function row")
         before = word(at + 4)
         if byte(record + 1) != 0 && big(mapped(first, n, word(at))) != 0x554889e5:
-            return host.fail("function row without its prologue")
+            return errors.fail("function row without its prologue")
         direct += 1
     bin.raw("functions unwind through rbp\n")
     return direct
@@ -678,9 +679,9 @@ uses io:
 func main() -> Int
 uses io:
     s.start()
-    host.read_args()
-    let first = host.next_arg(0)
-    let path = s.intern(host.argument_view(first))
+    argv.read()
+    let first = argv.next_arg(0)
+    let path = s.intern(argv.view(first))
     data = w.allocate(67108864)
     size = files.read(-100, s.text(path), data)
     bin.rewind(0)
@@ -700,6 +701,6 @@ uses io:
         field("version", word(4))
         line()
     else:
-        return host.fail("unknown image format")
+        return errors.fail("unknown image format")
     bin.send(1)
     return 0

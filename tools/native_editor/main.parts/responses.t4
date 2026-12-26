@@ -11,7 +11,7 @@ func field(parent: Int, key: borrow String) -> Int
 uses io:
     let index = doc.field(reply, parent, key)
     if index < 0:
-        return host.failure("missing or repeated editor field: ", wire.text_view(key))
+        return compiler_errors.failure("missing or repeated editor field: ", wire.text_view(key))
     return index
 
 func string(parent: Int, key: borrow String) -> Int
@@ -23,7 +23,7 @@ uses io:
 func same(parent: Int, key: borrow String, expected: borrow String) -> Int
 uses io:
     if !str.is(string(parent, key), expected):
-        return host.failure("wrong editor field: ", wire.text_view(key))
+        return compiler_errors.failure("wrong editor field: ", wire.text_view(key))
     return 0
 
 func next(index: Int) -> Int:

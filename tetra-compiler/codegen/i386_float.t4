@@ -3,7 +3,6 @@
 module codegen.i386_float
 
 import codegen.i386_ops as ops
-import check.lexer as lex
 import check.code as ir
 import link.fixups as links
 import base.output as bin
@@ -27,20 +26,20 @@ func compare(t: Int, ty: Int) -> Int:
     bin.triple(real(ty), 4, 0x24)
     bin.triple(real(ty), 0x44, 0x24)
     bin.byte0(8)
-    if lex.eq(t, "<") || lex.eq(t, "<="):
+    if t == ir.BELOW || t == ir.AT_MOST:
         bin.pair(0xd9, 0xc9)
     bin.pair(0xda, 0xe9)
     ops.adjust(16)
     bin.triple(0xdf, 0xe0, 0x9e)
-    if lex.eq(t, "=="):
+    if t == ir.EQUAL:
         bin.triple(0xf, 0x94, 0xc0)
         bin.triple(0xf, 0x9b, 0xc1)
         bin.pair(0x20, 0xc8)
-    else if lex.eq(t, "!="):
+    else if t == ir.UNEQUAL:
         bin.triple(0xf, 0x95, 0xc0)
         bin.triple(0xf, 0x9a, 0xc1)
         bin.pair(8, 0xc8)
-    else if lex.eq(t, ">") || lex.eq(t, "<"):
+    else if t == ir.ABOVE || t == ir.BELOW:
         bin.triple(0xf, 0x97, 0xc0)
     else:
         bin.triple(0xf, 0x93, 0xc0)
@@ -52,11 +51,11 @@ var routines: [8]Int
 
 func operation(t: Int, ty: Int) -> Int:
     var n = 0
-    if lex.eq(t, "-"):
+    if t == ir.SUB:
         n = 1
-    else if lex.eq(t, "*"):
+    else if t == ir.MUL:
         n = 2
-    else if lex.eq(t, "/"):
+    else if t == ir.DIV:
         n = 3
     if ty == sym.F32:
         n += 4
@@ -195,7 +194,7 @@ uses io:
     for n in 0..<8:
         routines[n] = 0
     for i in 0..<ir.pc():
-        if ir.op(i) == ir.BINARY && sym.floating(ir.aux(i)) && lex.precedence(ir.arg(i)) > 4:
+        if ir.op(i) == ir.BINARY && sym.floating(ir.aux(i)) && !ir.compares(ir.arg(i)):
             let n = operation(ir.arg(i), ir.aux(i))
             if routines[n] == 0:
                 routines[n] = bin.pos()
@@ -206,7 +205,7 @@ uses io:
     return bin.pos()
 
 func binary(t: Int, ty: Int) -> Int:
-    if lex.precedence(t) <= 4:
+    if ir.compares(t):
         return compare(t, ty)
     bin.byte0(0xe8)
     return links.relative(routines[operation(t, ty)])

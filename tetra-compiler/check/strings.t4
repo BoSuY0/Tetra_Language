@@ -8,8 +8,6 @@ import check.members as members
 import base.host as host
 import check.symbols as sym
 
-var equality: Int
-
 pub func concat(i: Int) -> Bool:
     return ir.op(i) == ir.STRING_COPY && ir.arg(i) == ir.CONCAT
 
@@ -30,7 +28,7 @@ pub func operand(first: Int, last: Int) -> Int
 uses io:
     var start = first
     var stop = last
-    while lex.eq(start, "(") && lex.eq(stop - 1, ")") && start + 1 < stop:
+    while lex.is(start, lex.OPEN) && lex.is(stop - 1, lex.CLOSE) && start + 1 < stop:
         start += 1
         stop -= 1
     if start + 1 == stop && lex.kind(start) == 1 && sym.local_name(start):
@@ -51,15 +49,13 @@ uses io:
         let key = lex.name(sym.token(id))
         var i = start
         while i < stop:
-            if lex.kind(i) == 1 && lex.name(i) == key && !lex.eq(i - 1, "."):
+            if lex.kind(i) == 1 && lex.name(i) == key && !lex.is(i - 1, lex.DOT):
                 return lex.ownership(i, "String addition requires distinct bindings")
             i += 1
     return id
 
 pub func equal() -> Int
 uses io:
-    if equality == 0:
-        equality = lex.span(host.append("=="), 2, 0)
     let right = sym.reserve(8)
     let left = sym.reserve(8)
     let index = sym.reserve(8)
@@ -72,7 +68,7 @@ uses io:
     ir.emit(ir.LENGTH, 0, 0)
     ir.emit(ir.LOCAL, right, 0)
     ir.emit(ir.LENGTH, 0, 0)
-    ir.emit(ir.BINARY, equality, 1)
+    ir.emit(ir.BINARY, ir.EQUAL, 1)
     let mismatch = ir.emit(ir.FALSE, 0, 0)
     ir.emit(ir.IMM, 0, 1)
     ir.emit(ir.SAVE, index, 0)
@@ -88,7 +84,7 @@ uses io:
     ir.emit(ir.LOCAL, right, 0)
     ir.emit(ir.LOCAL, index, 0)
     ir.emit(ir.INDEX, 3, 0)
-    ir.emit(ir.BINARY, equality, 4)
+    ir.emit(ir.BINARY, ir.EQUAL, 4)
     let different = ir.emit(ir.FALSE, 0, 0)
     ir.emit(ir.INC, index, 0)
     ir.emit(ir.JUMP, start, 0)

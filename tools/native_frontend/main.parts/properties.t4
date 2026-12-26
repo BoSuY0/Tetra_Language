@@ -57,7 +57,7 @@ uses io:
         return bin.raw("func f():\n    return 1\n\n    ;")
     if i == 15:
         return bin.raw("let raw = r\"\x08\"\nlet plain = \"\x01\x1f\x7f\"\n")
-    return host.fail("unknown formatter property")
+    return compiler_errors.fail("unknown formatter property")
 
 func at_error(row: Int, column: Int, reason: borrow String) -> Bool:
     return matches("code", "TETRA0001") && matches("message", reason) &&

@@ -18,6 +18,7 @@ import link.tsir as tsir
 import base.digest as sha
 import base.history as store
 import base.host as host
+import base.errors as errors
 
 func seed(buf: inout wire.Buffer) -> Bool
 uses io:
@@ -57,7 +58,7 @@ uses io:
         return bin.byte0(34)
     let value = host.commit_text()
     if value.len == 0 || value.len > 4096:
-        return host.fail("expected a commit message (1..4096 bytes)")
+        return errors.fail("expected a commit message (1..4096 bytes)")
     bin.byte0(34)
     var blank = true
     var i: Int = 0
@@ -86,12 +87,12 @@ uses io:
             bin.byte0(wire.view_byte(value, i + 2) - 112)
             i += 2
         else if c < 32:
-            return host.fail("invalid control character in commit message")
+            return errors.fail("invalid control character in commit message")
         else:
             bin.byte0(c)
         i += 1
     if blank:
-        return host.fail("empty commit message")
+        return errors.fail("empty commit message")
     return bin.byte0(34)
 
 func encoded(value: wire.View, scratch: inout wire.Buffer) -> Int
@@ -99,7 +100,7 @@ uses io:
     let dst = wire.write_ptr(scratch, 0, 88)
     let n = base64.encode(value.data, value.len, dst, 88)
     if n < 0:
-        return host.fail("cannot encode revision signature")
+        return errors.fail("cannot encode revision signature")
     return quoted(wire.view(scratch, 0, n))
 
 func sign(
@@ -146,13 +147,13 @@ uses io:
         wire.close(proof)
         ed.close(work)
     if proof.status != 0 || work.status != 0 || !ed.sign(key, bin.view(), proof, 0, work):
-        return host.fail("cannot sign revision")
+        return errors.fail("cannot sign revision")
     bin.rewind(offset)
     encoded(wire.view(proof, 0, ed.SIGNATURE_BYTES), scratch)
     bin.byte0(125)
     let raw = bin.tail(start)
     if raw.len > 1048576 || !wire.put_view(doc.body, 0, raw) || data.parse(doc, raw.len) != 0:
-        return host.fail("invalid revision")
+        return errors.fail("invalid revision")
     return 0
 
 func parent(id: wire.View, doc: borrow data.Document, scratch: inout wire.Buffer) -> Int
@@ -164,14 +165,14 @@ uses io:
         data.close(prior)
     let n = store.object(id, prior.body)
     if data.parse(prior, n) != 0:
-        return host.fail("invalid parent revision")
+        return errors.fail("invalid parent revision")
     revision.verify(prior, doc, scratch)
     let left = data.string(prior, data.field(prior, data.field(prior, 0, "Contract"), "ID"))
     let right = data.string(doc, data.field(doc, data.field(doc, 0, "Contract"), "ID"))
     if data.compare(left, right) != 0:
-        return host.fail("different capsule")
+        return errors.fail("different capsule")
     if host.resolving() && !diff.compatible(prior, doc, false):
-        return host.fail("unsafe merge")
+        return errors.fail("unsafe merge")
     return 0
 
 pub func seal(
@@ -191,20 +192,20 @@ uses io:
         wire.close(api)
         data.close(doc)
     if api.status != 0 || !wire.put_view(api, 0, bin.view()):
-        return host.fail("cannot stage interface")
+        return errors.fail("cannot stage interface")
     bin.rewind(0)
     tsir.encode()
     if secret.status != 0 || !seed(secret):
-        return host.fail("expected a 32-byte development seed")
+        return errors.fail("expected a 32-byte development seed")
     let key = wire.view(secret, 0, ed.SEED_BYTES)
     if !todex.sign(key):
-        return host.fail("cannot sign revision Todex")
+        return errors.fail("cannot sign revision Todex")
     let size = bin.pos()
     var image = wire.allocate(size)
     defer:
         wire.close(image)
     if image.status != 0 || !wire.put_view(image, 0, bin.view()):
-        return host.fail("cannot stage Todex")
+        return errors.fail("cannot stage Todex")
     let payload = wire.view(image, 0, size)
     let surface = wire.view(api, 0, length)
     sign(key, payload, surface, head, merge, doc, scratch)
@@ -214,7 +215,7 @@ uses io:
     let raw = wire.view(doc.body, 0, doc.size)
     let schema = data.bytes(doc, data.field(doc, 0, "Contract"))
     if !wire.put_view(result, 0, sha.hex(raw)) || !wire.put_view(result, 64, sha.hex(schema)):
-        return host.fail("cannot store revision identity")
+        return errors.fail("cannot store revision identity")
     store.install(data.string(doc, data.field(doc, 0, "Todex")), payload, scratch)
     store.install(data.string(doc, data.field(doc, 0, "Interface")), surface, scratch)
     store.install(wire.view(result, 0, 64), raw, scratch)

@@ -11,6 +11,8 @@ import link.reloc as rel
 import link.relocatable as obj
 import base.files as files
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 var requests: [4096]Int
 var types: [4096]Int
@@ -31,7 +33,7 @@ uses io:
     let token = requests[i]
     if token == 0:
         return obj.imported(i)
-    return host.view(lex.begin(token), lex.end(token) - lex.begin(token))
+    return corpus.view(lex.begin(token), lex.end(token) - lex.begin(token))
 
 pub func require(i: Int, token: Int, kind: Int) -> Int
 uses io:
@@ -80,16 +82,16 @@ uses io:
             versions = h
         i += 1
     if symbols == 0 || elf.offset(data, symbols + 56) != 24:
-        return host.fail("missing ELF dynamic symbols")
+        return errors.fail("missing ELF dynamic symbols")
     let start = elf.bytes(data, symbols)
     let size = elf.offset(data, symbols + 32)
     let strings = elf.header(data, table, elf.word(data, symbols + 40))
     if size % 24 != 0:
-        return host.fail("invalid ELF dynamic symbols")
+        return errors.fail("invalid ELF dynamic symbols")
     if versions != 0:
         if elf.offset(data, versions + 32) < size / 24 * 2 ||
            elf.word(data, versions + 40) != (symbols - table) / 64:
-            return host.fail("invalid ELF symbol versions")
+            return errors.fail("invalid ELF symbol versions")
         versions = elf.bytes(data, versions)
     i = 1
     while i < size / 24 && pending != 0:
@@ -113,7 +115,7 @@ uses io:
 func open_at(root: borrow String, library: borrow String, path: inout wire.Buffer) -> Int
 uses io:
     if !wire.put_text(path, 0, root) || !wire.put_text(path, root.len, library):
-        return host.fail("invalid system library path")
+        return errors.fail("invalid system library path")
     let name = wire.view(path, 0, root.len + library.len)
     if pending == 0:
         return files.input(name)
@@ -141,7 +143,7 @@ uses io:
         return 0
     let fd = open_library(name)
     if fd < 0:
-        return host.fail("missing system library for dynamic executable")
+        return errors.fail("missing system library for dynamic executable")
     if pending == 0:
         linux.close(fd as i64)
         return 0
@@ -149,7 +151,7 @@ uses io:
     let n = files.contents(fd, storage)
     linux.close(fd as i64)
     if n <= 0:
-        return host.fail("failed to read system library")
+        return errors.fail("failed to read system library")
     let result = definitions(wire.view(storage, 0, n))
     wire.close(storage)
     return result
@@ -168,4 +170,4 @@ uses io:
         if index != 0 && requests[index] != 0:
             return lex.error(requests[index], "unresolved C symbol; link its native definition")
         i += 1
-    return host.fail("unresolved C symbol in Surface provider")
+    return errors.fail("unresolved C symbol in Surface provider")

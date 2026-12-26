@@ -23,9 +23,16 @@ import base.clock as clock
 import base.column as table
 import base.files as files
 import base.host as host
+import base.argv as argv
+import base.finder as finder
+import base.launcher as launcher
+import base.settings as settings
+import base.corpus as corpus
+import base.errors as errors
 import base.input_log as log
 import base.process as process
 import base.stream as stream
+import base.targets as targets
 import base.termination as stop
 
 var selected: [32768]Int
@@ -63,7 +70,7 @@ uses io:
         if file_pids[i] == pid:
             return i
         i += 1
-    return host.fail("unknown test worker")
+    return errors.fail("unknown test worker")
 
 func launch(slot: Int, first: Int, end: Int, package: Bool, parallel: Bool) -> Int
 uses io:
@@ -92,10 +99,11 @@ uses io:
     if ordered:
         process.redirect(out[slot], 1)
         process.redirect(err[slot], 2)
-    host.reset_document()
-    if host.test_option(12) != 0:
+    corpus.reset_document()
+    if settings.has(settings.TEST_GRAPH):
         log.begin()
-    else if (host.test_option(11) != 0 || scheduled) && !cases.listing() && host.cacheable_test():
+    else if (settings.has(settings.TEST_CACHE) || scheduled) && !cases.listing() &&
+       host.cacheable_test():
         log.for_cache()
     var member = first
     results.select_file(selected[member], slot)
@@ -106,7 +114,7 @@ uses io:
         else:
             parts.test_input(sources.path(index), index)
         member += 1
-    if !host.wasm() && !cases.listing():
+    if !targets.has(targets.MODULE) && !cases.listing():
         host.image(process.memory())
     return 0
 
@@ -125,9 +133,9 @@ uses io:
     let slot = ready_file(width)
     let status = process.wait(file_pids[slot], true)
     if status & 127 != 0:
-        host.message("test file worker terminated by signal ")
-        host.number(status & 127)
-        host.message("\n")
+        errors.message("test file worker terminated by signal ")
+        errors.number(status & 127)
+        errors.message("\n")
         return stream.terminate(1)
     let peak = process.peak_kib()
     waited += clock.now() - before
@@ -146,7 +154,7 @@ uses io:
         retried[slot] = true
         linux.close(out[slot] as i64)
         linux.close(err[slot] as i64)
-        host.message("test package compilation failed; retrying files separately\n")
+        errors.message("test package compilation failed; retrying files separately\n")
         return retry_file(slot, index, parallel)
     let reported = table.load(metrics, base + 4)
     if ordered:
@@ -204,18 +212,18 @@ func declarations(name: wire.View, keyword: borrow String) -> Int
 uses io:
     let fd = files.source(name)
     if fd < 0 || files.kind(fd) != 8:
-        host.fail("cannot read test file")
-    let length = host.read_document(fd)
+        errors.fail("cannot read test file")
+    let length = corpus.read_document(fd)
     let count = lex.document_words(keyword)
     if scheduled && count > 0:
-        results.cost_input(name, host.view(0, length))
+        results.cost_input(name, corpus.view(0, length))
     return count
 
 // Never cross an intervening unit: the worker lanes publish contiguous
 // ranges, including failed diagnostics and captured test output.
 func plan(count: Int) -> Int
 uses io:
-    let group = host.test_option(16) != 0
+    let group = settings.has(settings.TEST_PACKAGE)
     var keyword = "test"
     if cases.benchmark():
         keyword = "bench"
@@ -254,7 +262,7 @@ uses io:
     if scheduled:
         for id in 0..<total:
             results.cost_group(boundaries[id], boundaries[id + 1], packages[id])
-    if group && host.test_option(10) != 0:
+    if group && settings.has(settings.TEST_TIMINGS):
         bin.rewind(0)
         bin.raw("test units: sources=")
         bin.number(members)
@@ -293,29 +301,33 @@ uses io:
 pub func prepare() -> Int
 uses io:
     cases.parse()
-    scheduled = host.test_option(17) != 0
+    scheduled = settings.has(settings.TEST_SCHEDULE)
     if scheduled:
-        if cases.listing() || host.test_option(7) != 0 || !host.cacheable_test():
-            return host.usage_error("--test-schedule requires Linux x64 source execution")
+        if cases.listing() || settings.has(settings.TEST_SUITES) || !host.cacheable_test():
+            return errors.usage_error("--test-schedule requires Linux x64 source execution")
         memory_limit = results.cost_limit()
         reservation = results.cost_reserve()
         if memory_limit <= 0i64 || reservation < 0i64 || reservation > memory_limit:
-            return host.usage_error("check TETRA_TEST_RESERVE_KIB and TETRA_TEST_MEMORY_KIB")
-    if host.test_option(16) != 0 && (cases.listing() || host.test_option(7) != 0 ||
+            return errors.usage_error("check TETRA_TEST_RESERVE_KIB and TETRA_TEST_MEMORY_KIB")
+    let suites = settings.has(settings.TEST_SUITES)
+    if settings.has(settings.TEST_PACKAGE) && (cases.listing() || suites ||
        !host.cacheable_test()):
-        return host.usage_error("--test-package requires cache-eligible Linux x64 source execution")
-    let sites = host.test_option(14)
-    if sites != 0 && (host.test_option(12) == 0 || host.argument(sites, "")):
-        return host.usage_error("--test-mutations FILE requires --test-graph")
-    if host.test_option(15) != 0 && (cases.listing() || cases.benchmark() ||
-       cases.format() != output.JSON || host.target_id() != 1 || host.test_option(7) != 0):
-        return host.usage_error("--test-products requires Linux x64 test --report=json")
-    if host.test_option(12) != 0 && (!cases.listing() || cases.benchmark() ||
-       cases.format() != output.JSON || host.test_option(1) != 0):
-        return host.usage_error("--test-graph requires unfiltered test --list --report=json")
-    let extra = host.test_option(10) != 0 || host.test_option(11) != 0 || host.test_option(13) != 0
-    if host.test_option(7) != 0 && (cases.listing() || extra):
-        return host.usage_error("source test options cannot select target suites")
+        return errors.usage_error(
+            "--test-package requires cache-eligible Linux x64 source execution"
+        )
+    let sites = settings.chosen(settings.TEST_MUTATIONS)
+    if sites != 0 && (!settings.has(settings.TEST_GRAPH) || argv.argument(sites, "")):
+        return errors.usage_error("--test-mutations FILE requires --test-graph")
+    if settings.has(settings.TEST_PRODUCTS) && (cases.listing() || cases.benchmark() ||
+       cases.format() != output.JSON || !targets.has(targets.LOCAL) || suites):
+        return errors.usage_error("--test-products requires Linux x64 test --report=json")
+    if settings.has(settings.TEST_GRAPH) && (!cases.listing() || cases.benchmark() ||
+       cases.format() != output.JSON || settings.has(settings.TEST_RUN)):
+        return errors.usage_error("--test-graph requires unfiltered test --list --report=json")
+    let extra = settings.has(settings.TEST_TIMINGS) || settings.has(settings.TEST_CACHE) ||
+        settings.has(settings.TEST_BUNDLE)
+    if suites && (cases.listing() || extra):
+        return errors.usage_error("source test options cannot select target suites")
     // Listing owns only source records. Never probe a runner or synthesize
     // target checks, which have neither source paths nor input fingerprints.
     if !cases.listing():
@@ -323,8 +335,8 @@ uses io:
         if status >= 0:
             return status
     let start = clock.now()
-    if host.test_option(13) != 0:
-        host.bound_tests(files.current_dir())
+    if settings.has(settings.TEST_BUNDLE):
+        finder.bound_tests(files.current_dir())
     sources.testing()
     str.start()
     if host.test_paths() == 0:
@@ -378,7 +390,7 @@ uses io:
                 return -1
             sent += 1
         if sent == done:
-            return host.fail("test schedule cannot admit pending work")
+            return errors.fail("test schedule cannot admit pending work")
         let status = collect_file(width, members)
         if status == -1:
             return -1
@@ -394,7 +406,7 @@ uses io:
             flush_diagnostics(members)
         else:
             finish_costs()
-    if host.test_option(10) != 0:
+    if settings.has(settings.TEST_TIMINGS):
         timings(start, discovered, width)
     if failed:
         return 1
@@ -409,7 +421,7 @@ uses io:
     var status: Int = 0
     var elapsed = 0i64
     if suite.size() != 0:
-        if host.test_option(12) != 0:
+        if settings.has(settings.TEST_GRAPH):
             results.record_graph()
         else if cases.listing():
             results.remember()
@@ -418,7 +430,7 @@ uses io:
                 results.record(i, 0, false, 0, 0i64)
                 i += 1
         else:
-            if host.test_option(15) != 0:
+            if settings.has(settings.TEST_PRODUCTS):
                 results.remember_product()
             status = execute_cases()
             elapsed = clock.now() - ready
@@ -438,7 +450,7 @@ uses io:
         stream.write(journals[lane], log.view())
         table.store(metrics, base + TRACKED, 1i64)
     if inline_file && status == 0:
-        if host.test_option(10) != 0:
+        if settings.has(settings.TEST_TIMINGS):
             compiled = ready - began
             executed = elapsed
             hits = hits0 as Int

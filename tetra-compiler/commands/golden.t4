@@ -15,7 +15,8 @@ import build.temporary as stage
 import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 import base.process as process
 
 const MISMATCH: Int = 4
@@ -23,7 +24,7 @@ const MISMATCH: Int = 4
 func approve(c: borrow inputs.Capture) -> Int
 uses io:
     if flags.value("expected-frame-sha256") != c.digest:
-        return host.fail("expected frame SHA-256 does not match candidate")
+        return errors.fail("expected frame SHA-256 does not match candidate")
     let reviewer = inputs.identity(flags.value("reviewer"))
     let approval = inputs.identity(flags.value("approval-id"))
     bin.rewind(0)
@@ -47,7 +48,7 @@ uses io:
        !str.is(doc.required(d, 0, "operation"), "approve") ||
        doc.required(d, 0, "capture_manifest_sha256") != content.hash(str.text(c.manifest)) ||
        doc.required(d, 0, "frame_sha256") != c.digest:
-        return host.fail("baseline approval does not match capture")
+        return errors.fail("baseline approval does not match capture")
     inputs.identity(doc.required(d, 0, "reviewer"))
     inputs.identity(doc.required(d, 0, "approval_id"))
     return content.hash(str.text(c.approval))
@@ -59,7 +60,7 @@ uses io:
        packet.word(c.frame, 7) != packet.word(base.frame, 7) ||
        packet.word(c.frame, 8) != packet.word(base.frame, 8) ||
        packet.word(c.frame, 9) != packet.word(base.frame, 9):
-        return host.fail("candidate and baseline identity or metrics differ")
+        return errors.fail("candidate and baseline identity or metrics differ")
     var changed: Int = 0
     var maximum: Int = 0
     var i: Int = 0
@@ -130,20 +131,20 @@ uses io:
 
 pub func run(op: Int) -> Int
 uses io:
-    if host.argument(op, "help") || flags.help(op):
+    if argv.argument(op, "help") || flags.help(op):
         bin.raw("usage: surface-golden <capture|approve|compare> [options]\n")
         return bin.send(1)
     flags.reset()
-    let comparing = host.argument(op, "compare")
+    let comparing = argv.argument(op, "compare")
     if comparing:
         flags.declare("capture: baseline: out:")
-    else if host.argument(op, "approve"):
+    else if argv.argument(op, "approve"):
         flags.declare("capture: expected-frame-sha256: reviewer: approval-id: out:")
-    else if op >= host.end_args() || !host.argument(op, "capture"):
+    else if op >= argv.end() || !argv.argument(op, "capture"):
         return output.invalid("usage: tetra surface golden <capture|approve|compare> [options]")
     else:
         flags.declare("frame-packet: host-packet: frame: provenance: case: target: out:")
-    let first = host.next_arg(op)
+    let first = argv.next_arg(op)
     if flags.help(first):
         flags.usage(first, "Write an immutable visual bundle into a new --out directory.", 2)
         return 1
@@ -153,10 +154,10 @@ uses io:
     let id = flags.path("capture")
     let baseline = flags.path("baseline")
     if flags.size() != 0 || out == 0 || comparing && baseline == 0 ||
-       !host.argument(op, "capture") && id == 0:
+       !argv.argument(op, "capture") && id == 0:
         return output.invalid("missing golden input or destination")
     if paths.kind(out) != 0:
-        return host.fail("golden output already exists")
+        return errors.fail("golden output already exists")
     let root = stage.create(paths.parent(out))
     let child = process.fork()
     if child == 0:
@@ -166,11 +167,11 @@ uses io:
         stage.close(root)
         return 1
     if !stage.publish(root, paths.leaf(out)):
-        return host.fail("cannot publish golden artifacts")
+        return errors.fail("cannot publish golden artifacts")
     if status != 0:
-        return host.fail("Surface 2 visual comparison mismatch")
+        return errors.fail("Surface 2 visual comparison mismatch")
     bin.rewind(0)
     bin.raw("surface-golden ")
-    bin.append(host.argument_view(op))
+    bin.append(argv.view(op))
     bin.raw(" completed\n")
     return bin.send(1)

@@ -31,7 +31,7 @@ func measure(name: Int) -> digest.File
 uses io:
     let fd = files.source(str.text(name))
     if fd < 0:
-        host.failure("missing host input: ", str.text(name))
+        compiler_errors.failure("missing host input: ", str.text(name))
     defer:
         linux.close(fd as i64)
     return digest.measure(fd)
@@ -113,7 +113,7 @@ uses io, link:
     if !ok || err.len != 0 || bin.compare(out, str.text(status)) != 0:
         stream.write(2, err)
         stream.write(2, out)
-        return host.failure("unexpected Unicode result: ", str.text(id))
+        return compiler_errors.failure("unexpected Unicode result: ", str.text(id))
     return 0
 
 func run_checker(source: Int) -> Int

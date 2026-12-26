@@ -5,6 +5,7 @@ import lib.core.crypto.sha256 as sha
 import lib.core.wire as wire
 import base.output as bin
 import base.host as host
+import base.errors as errors
 
 const PAGE: Int = 4096
 const DIRECTORY: Int = 88
@@ -24,7 +25,7 @@ uses io:
     let length = hashes + slots * 32
     let padded = 20 + length + 15 & -16
     if start > 16777216 - padded:
-        return host.fail("Mach-O signature exceeds image limit")
+        return errors.fail("Mach-O signature exceeds image limit")
     // CodeDirectory hashes use 4 KiB blocks even for 16 KiB arm64 segments.
     var alignment = PAGE
     if host.arm64():
@@ -60,7 +61,7 @@ uses io:
     defer:
         wire.close(work)
     if work.status != 0:
-        return host.fail("cannot allocate Mach-O digest workspace")
+        return errors.fail("cannot allocate Mach-O digest workspace")
     let view = bin.view()
     var i: Int = 0
     while i < slots:
@@ -71,7 +72,7 @@ uses io:
         unsafe:
             let p = __method.offset(view.data, offset as isize)
             if !sha.digest(p, n, digest.ptr as *mut u8, work):
-                return host.fail("Mach-O page digest failed")
+                return errors.fail("Mach-O page digest failed")
         var j: Int = 0
         while j < 32:
             bin.put(first + 32 * i + j, digest[j] as Int)

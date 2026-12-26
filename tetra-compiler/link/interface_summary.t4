@@ -5,7 +5,7 @@ module link.interface_summary
 import base.spelling as str
 import check.lexer as lex
 import base.output as bin
-import base.host as host
+import base.errors as errors
 
 pub const REGION: Int = 1
 pub const OWNER: Int = 2
@@ -53,7 +53,7 @@ uses io:
                     break
         i += 1
     if size >= 1024:
-        return host.fail("interface provenance limit")
+        return errors.fail("interface provenance limit")
     var j = size
     while j > i:
         slots[j] = slots[j - 1]

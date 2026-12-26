@@ -6,6 +6,8 @@ import lib.core.wire as wire
 import base.output as bin
 import check.product as product
 import base.host as host
+import base.board as board
+import base.errors as errors
 import check.memory_symbols as memory_api
 
 var labels: [1048577]Int
@@ -172,7 +174,7 @@ uses io:
         if destinations[i] < 0:
             let addend = -1 - destinations[i]
             if fixes[i] < start || fixes[i] > total - 4:
-                return host.fail("TOBJ fixup exceeds section")
+                return errors.fail("TOBJ fixup exceeds section")
             if addend >= LITERAL:
                 bin.byte0(7)
                 bin.word(fixes[i] - start)
@@ -194,7 +196,7 @@ uses io:
                 i += 1
                 continue
             if addend >= memory:
-                return host.fail("TOBJ data fixup exceeds section")
+                return errors.fail("TOBJ data fixup exceeds section")
             if host.i386():
                 bin.byte0(5)
             else:
@@ -251,7 +253,7 @@ pub func function_pair(id: Int) -> Int:
 pub func resolve(data_start: Int) -> Int
 uses io:
     if pending > 524288:
-        return host.fail("too many machine code fixups")
+        return errors.fail("too many machine code fixups")
     var i: Int = 0
     while i < pending:
         let at = fixes[i]
@@ -265,7 +267,7 @@ uses io:
         if (host.arm64() || host.riscv()) && id >= 200000000:
             let symbol = id - 200000000
             if symbol > 1048576 || labels[symbol] < 240 || labels[symbol] > bin.pos():
-                return host.fail("unresolved function reference")
+                return errors.fail("unresolved function reference")
             if host.riscv():
                 let delta = labels[symbol] - at
                 bin.patch(at, delta + 2048 & -4096 | 0x517)
@@ -300,15 +302,15 @@ uses io:
         if host.ilp32():
             minimum = 148
         if id > 1048576 || labels[id] < minimum || labels[id] > bin.pos():
-            return host.fail("undefined machine code label")
+            return errors.fail("undefined machine code label")
         let target = labels[id]
         if host.riscv():
             rv_pair(at, target, link)
         else if host.thumb():
-            bin.patch(at, host.chip_start(host.FLASH) + target - 4096 | 1)
+            bin.patch(at, board.chip_start(board.FLASH) + target - 4096 | 1)
         else if host.arm64():
             if target - at & 3 != 0:
-                return host.fail("unaligned AArch64 branch")
+                return errors.fail("unaligned AArch64 branch")
             bin.patch(at, branch | (target - at) / 4 & 0x3ffffff)
         else:
             bin.patch(at, target - at - 4)

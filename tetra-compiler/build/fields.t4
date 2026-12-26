@@ -7,7 +7,7 @@ import base.spelling as str
 import lib.core.string.utf8 as utf8
 import lib.core.wire as wire
 import base.output as bin
-import base.host as host
+import base.errors as errors
 
 var input: Int
 var cursor: Int
@@ -54,7 +54,7 @@ uses io:
     bin.number(row)
     bin.raw(": ")
     bin.send(2)
-    return host.fail(message)
+    return errors.fail(message)
 
 func space(c: Int) -> Bool:
     return c == 32 || c == 9 || c == 13
@@ -65,7 +65,7 @@ uses io:
     var i = at + 1
     while i < s.len:
         if bin.pos() > 16777212:
-            return host.fail("metadata string workspace exhausted")
+            return errors.fail("metadata string workspace exhausted")
         var c = wire.view_byte(s, i)
         i += 1
         if c == 34:

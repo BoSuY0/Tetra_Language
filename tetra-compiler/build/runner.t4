@@ -18,8 +18,13 @@ import link.web_assets as assets
 import link.web_imports as web
 import base.column as table
 import base.host as host
+import base.argv as argv
+import base.finder as finder
+import base.corpus as corpus
+import base.errors as errors
 import base.pins as pins
 import base.process as process
+import base.targets as targets
 
 var template: ptr
 var length: Int
@@ -67,13 +72,13 @@ uses io:
 // Name the host of a WebAssembly target in reports.
 pub func program(id: Int) -> Int
 uses io:
-    if id == 12 && has_node():
+    if targets.is(id, targets.PREVIEW1) && has_node():
         return str.literal("node-wasi")
     return chromium.executable()
 
 pub func available(id: Int) -> Bool
 uses io:
-    if id == 2 || !has_node():
+    if targets.is(id, targets.BROWSER) || !has_node():
         return chromium.probe()
     let pid = process.fork()
     if pid == 0:
@@ -90,21 +95,21 @@ uses io:
 
 func helper() -> Int
 uses io:
-    let at = host.verified(pins.WASI_RUNNER)
-    return tool.option("", host.view(at, host.length() - at - 1))
+    let at = finder.verified(pins.WASI_RUNNER)
+    return tool.option("", corpus.view(at, corpus.length() - at - 1))
 
 // Without Node, a private Chromium page implements the preview 1 calls.
 func launch_page(module0: wire.View) -> Int
 uses io:
     str.start()
     if chromium.executable() == 0:
-        return host.fail("cannot run target wasm32-wasi: missing WASI runner")
+        return errors.fail("cannot run target wasm32-wasi: missing WASI runner")
     bin.rewind(0)
     page.wasi_loader()
     let size = bin.pos()
     var code = wire.allocate(size)
     if !wire.put_view(code, 0, bin.view()):
-        return host.fail("cannot retain the WASI host page")
+        return errors.fail("cannot retain the WASI host page")
     let app = page.Module(wasm: module0, loader: wire.view(code, 0, size),
         text: wire.text_view(""))
     let result = chromium.run(app)
@@ -135,7 +140,7 @@ uses io:
         stage.suspend()
         let module0 = paths.bounded(file, 16777216)
         if module0 == 0:
-            return host.fail("empty WebAssembly module")
+            return errors.fail("empty WebAssembly module")
         let code = launch_page(str.text(module0))
         linux.syscall1(231u64, code as u64)
     return invoke.collect_split(pid, capture, second)
@@ -155,7 +160,7 @@ uses io:
             support = paths.bounded(text, 16777216)
         let module_id = paths.bounded(file, 16777216)
         if module_id == 0:
-            return host.fail("empty WebAssembly module")
+            return errors.fail("empty WebAssembly module")
         let app = page.Module(
             wasm: str.text(module_id),
             loader: str.text(paths.bounded(loader, 16777216)),
@@ -170,7 +175,7 @@ uses io:
     let n = bin.pos()
     var bytes = wire.allocate(n)
     if n == 0 || !wire.put_view(bytes, 0, bin.view()):
-        return host.fail("cannot retain the generated Web module")
+        return errors.fail("cannot retain the generated Web module")
     if host.saving():
         browser.finish(false)
     bin.rewind(0)
@@ -178,7 +183,7 @@ uses io:
     let size = bin.pos()
     var code = wire.allocate(size)
     if !wire.put_view(code, 0, bin.view()):
-        return host.fail("cannot retain the generated Web loader")
+        return errors.fail("cannot retain the generated Web loader")
     let app = page.Module(
         wasm: wire.view(bytes, 0, n),
         loader: wire.view(code, 0, size),
@@ -191,13 +196,13 @@ uses io:
 
 pub func launch() -> Int
 uses io:
-    if !host.wasi():
+    if !targets.has(targets.PREVIEW1):
         return launch_web()
     if !has_node():
         let n = bin.pos()
         var bytes = wire.allocate(n)
         if n == 0 || !wire.put_view(bytes, 0, bin.view()):
-            return host.fail("cannot retain the generated WASI module")
+            return errors.fail("cannot retain the generated WASI module")
         let status = launch_page(wire.view(bytes, 0, n))
         wire.close(bytes)
         return status
@@ -217,14 +222,14 @@ uses io:
         let option = host.wasi_option(i)
         if option > 0:
             tool.arg("--dir")
-            tool.option("", host.argument_view(option))
+            tool.option("", argv.view(option))
         else:
             tool.arg("--env")
-            tool.option("", host.argument_view(-option))
+            tool.option("", argv.view(-option))
         i += 1
     tool.arg("/proc/self/fd/3")
     var arg = host.guest_args()
-    while arg < host.end_args():
-        tool.option("", host.argument_view(arg))
-        arg = host.next_arg(arg)
+    while arg < argv.end():
+        tool.option("", argv.view(arg))
+        arg = argv.next_arg(arg)
     return tool.exec(false)

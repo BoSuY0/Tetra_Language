@@ -7,7 +7,7 @@ import check.lexer as lex
 import check.device as d
 import check.kernel as sig
 import check.spirv_ops as sp
-import base.host as host
+import base.corpus as corpus
 
 var inputs: [256]Int
 var outputs: [16]Int
@@ -143,7 +143,7 @@ uses io:
     var value: Int = 0
     var shift: Int = 0
     while offset < lex.end(t):
-        value = value | host.byte_at(offset) << shift
+        value = value | corpus.byte_at(offset) << shift
         shift += 8
         if shift == 32:
             out.word(value)

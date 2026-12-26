@@ -148,7 +148,7 @@ uses io:
             arguments[j] = values[frame + read()]
         for j in 0..<n:
             values[frame + j + 1] = arguments[j]
-    return host.fail("lowered program exceeded scalar step limit")
+    return compiler_errors.fail("lowered program exceeded scalar step limit")
 
 func inspect_lowering(data: wire.View, n: Int) -> Int
 uses io:

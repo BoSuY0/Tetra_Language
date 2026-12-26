@@ -18,7 +18,7 @@ uses io:
         return require(str.is(hash,
             "84fda93777f1bcd080353419c776d5225830fe858d1ad4f014d3cfb30a8b2afd"),
             "http registration drift")
-    return host.fail("unknown protocol")
+    return compiler_errors.fail("unknown protocol")
 
 func audit_protocols() -> Int
 uses io:

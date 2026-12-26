@@ -6,7 +6,8 @@ import check.decimal as decimal
 import check.ellipse as ellipse
 import check.lexer as lex
 import check.path_blob as path
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 var at: Int
 var limit: Int
@@ -14,7 +15,7 @@ var limit: Int
 func current() -> Int:
     if at >= limit:
         return -1
-    return host.byte_at(at)
+    return corpus.byte_at(at)
 
 func separators() -> Int:
     let first = at
@@ -43,13 +44,13 @@ uses io:
         at += 1
         n += digits()
     if n == 0:
-        host.fail("surface SVG path number is invalid")
+        errors.fail("surface SVG path number is invalid")
     if current() == 69 || current() == 101:
         at += 1
         if current() == 43 || current() == 45:
             at += 1
         if digits() == 0:
-            host.fail("surface SVG path exponent is invalid")
+            errors.fail("surface SVG path exponent is invalid")
     decimal.portable(lex.span(first, at - first, 4))
     let bits = decimal.low() as u32 as u64 | decimal.high() as u64 << 32
     let result = core.f64_from_bits(bits)
@@ -63,17 +64,17 @@ uses io:
     limit = end
     let x = number()
     if separators() == 0:
-        return host.fail("invalid surface SVG viewBox")
+        return errors.fail("invalid surface SVG viewBox")
     let y = number()
     if separators() == 0:
-        return host.fail("invalid surface SVG viewBox")
+        return errors.fail("invalid surface SVG viewBox")
     let width = number()
     if separators() == 0:
-        return host.fail("invalid surface SVG viewBox")
+        return errors.fail("invalid surface SVG viewBox")
     let height = number()
     separators()
     if at != limit:
-        return host.fail("invalid surface SVG viewBox")
+        return errors.fail("invalid surface SVG viewBox")
     return path.view_box(x, y, width, height)
 
 func point(origin: path.Point) -> path.Point
@@ -91,7 +92,7 @@ func flag() -> Bool
 uses io:
     let value = number()
     if value != 0.0 && value != 1.0:
-        host.fail("surface SVG arc flags must be zero or one")
+        errors.fail("surface SVG arc flags must be zero or one")
     return value == 1.0
 
 pub func data(first: Int, end: Int) -> Int
@@ -114,7 +115,7 @@ uses io:
             relative = c != upper
             at += 1
         if previous == 0 && cmd != 77:
-            return host.fail("surface SVG path must start with a move")
+            return errors.fail("surface SVG path must start with a move")
         path.next()
         var origin = zero
         if relative:
@@ -166,9 +167,9 @@ uses io:
             pen = start
             cmd = 0
         else:
-            return host.fail("unsupported surface SVG path command")
+            return errors.fail("unsupported surface SVG path command")
         previous = op
         separators()
     if previous == 0:
-        return host.fail("surface SVG path requires geometry")
+        return errors.fail("surface SVG path requires geometry")
     return at

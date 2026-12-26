@@ -56,8 +56,8 @@ uses io:
     require(data.len == 2 && id >= 0 && id < PAIRS && (mode == 0 || mode == 1),
         "invalid control selection")
     let bad = mode == 1
-    host.reset_document()
-    host.append("+\n")
+    source_corpus.reset_document()
+    source_corpus.append("+\n")
     let plus = lex.scan(0)
     stream.write(1, wire.text_view(control_name(id)))
     ir.emit(ir.ENTER, 0, 1)

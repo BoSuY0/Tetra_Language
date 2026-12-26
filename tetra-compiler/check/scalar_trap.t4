@@ -2,7 +2,6 @@
 // operations originating in a materialized unit. Floating division follows IEEE.
 module check.scalar_trap
 
-import check.lexer as lex
 import check.code as ir
 import check.symbols as sym
 
@@ -19,10 +18,7 @@ pub func mismatch() -> String:
     return "tetra: fatal scalar ABI_MISMATCH\n"
 
 pub func division(i: Int) -> Bool:
-    if ir.op(i) != ir.BINARY || sym.floating(ir.aux(i)):
-        return false
-    let t = ir.arg(i)
-    return lex.eq(t, "/") || lex.eq(t, "%")
+    return ir.op(i) == ir.BINARY && ir.divides(ir.arg(i)) && !sym.floating(ir.aux(i))
 
 pub func exhaustion(i: Int) -> Bool:
     return ir.op(i) == ir.PANIC && ir.arg(i) == ir.EXHAUSTED

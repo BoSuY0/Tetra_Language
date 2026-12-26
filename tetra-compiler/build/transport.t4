@@ -10,7 +10,7 @@ import lib.sys.linux as linux
 import base.output as bin
 import link.tool as tool
 import base.files as files
-import base.host as host
+import base.errors as errors
 import base.process as process
 import base.stream as stream
 
@@ -40,13 +40,13 @@ uses io:
         linux.close(sink as i64)
         linux.close(extra as i64)
     if !stream.send(source, input) || !stream.send(extra, headers):
-        return host.fail("cannot prepare transport request")
+        return errors.fail("cannot prepare transport request")
     tool.rewind(process.seal(source))
     tool.rewind(process.seal(extra))
     let pid = process.fork()
     if pid == 0:
         if dir >= 0 && linux.syscall1(81u64, dir as u64) != 0i64:
-            return host.fail("cannot enter transport directory")
+            return errors.fail("cannot enter transport directory")
         if limit > 0:
             tool.limit(1, limit as u64)
         let a = process.copy(source)
@@ -102,12 +102,12 @@ uses io:
     tool.option("", str.text(url))
     let n = capture_in(body, headers, dst, 35, -1, wire.capacity(dst))
     if n < 3:
-        return host.fail("failed transfer or oversized response")
+        return errors.fail("failed transfer or oversized response")
     let code = wire.view(dst, n - 3, 3)
     if files.equal(code, "404"):
         return -1
     if wire.view_byte(code, 0) != 50:
-        return host.fail("transport returned non-success status")
+        return errors.fail("transport returned non-success status")
     return n - 3
 
 pub func get(url: Int, dst: inout wire.Buffer) -> Int

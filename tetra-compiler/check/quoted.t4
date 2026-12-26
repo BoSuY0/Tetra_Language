@@ -2,7 +2,7 @@
 // Never treat a parenthesis inside a comment or a nested literal as a close.
 module check.quoted
 
-import base.host as host
+import base.corpus as corpus
 
 pub const INTERPOLATION: Int = 9
 var interpolated: Bool
@@ -11,17 +11,17 @@ pub func holes() -> Bool:
     return interpolated
 
 pub func verbatim(start: Int) -> Bool:
-    let first = host.byte_at(start)
+    let first = corpus.byte_at(start)
     return first == 96 || first == 114
 
 pub func quote(start: Int) -> Int:
-    if host.byte_at(start) == 114:
+    if corpus.byte_at(start) == 114:
         return start + 1
     return start
 
 pub func width(begin: Int, limit: Int) -> Int:
-    if begin + 2 < limit && host.byte_at(begin) == 34 && host.byte_at(begin + 1) == 34 &&
-       host.byte_at(begin + 2) == 34:
+    if begin + 2 < limit && corpus.byte_at(begin) == 34 && corpus.byte_at(begin + 1) == 34 &&
+       corpus.byte_at(begin + 2) == 34:
         return 3
     return 1
 
@@ -37,12 +37,12 @@ pub func hex(c: Int) -> Int:
 // Return the decoded scalar, or -1. Callers advance to the closing brace
 // only after checking that it lies within the current literal.
 pub func unicode(start: Int, end: Int) -> Int:
-    if start + 3 >= end || host.byte_at(start + 1) != 123:
+    if start + 3 >= end || corpus.byte_at(start + 1) != 123:
         return -1
     var i = start + 2
     var value = 0
-    while i < end && host.byte_at(i) != 125:
-        let digit = hex(host.byte_at(i))
+    while i < end && corpus.byte_at(i) != 125:
+        let digit = hex(corpus.byte_at(i))
         if digit < 0 || i >= start + 8:
             return -1
         value = value * 16 + digit
@@ -52,15 +52,15 @@ pub func unicode(start: Int, end: Int) -> Int:
     return value
 
 func escaped(at: Int, limit: Int) -> Int:
-    let c = host.byte_at(at)
+    let c = corpus.byte_at(at)
     if c == 92 || c == 34 || c == 39 || c == 48 || c == 110 || c == 114 || c == 116:
         return at + 1
-    if c == 120 && at + 2 < limit && hex(host.byte_at(at + 1)) >= 0 &&
-       hex(host.byte_at(at + 2)) >= 0:
+    if c == 120 && at + 2 < limit && hex(corpus.byte_at(at + 1)) >= 0 &&
+       hex(corpus.byte_at(at + 2)) >= 0:
         return at + 3
     if c == 117 && unicode(at, limit) >= 0:
         var end = at + 2
-        while host.byte_at(end) != 125:
+        while corpus.byte_at(end) != 125:
             end += 1
         return end + 1
     return -3
@@ -68,31 +68,31 @@ func escaped(at: Int, limit: Int) -> Int:
 // Return the original offset for ordinary text, -1 for an open block,
 // or the exclusive end. A line comment leaves its line ending intact.
 pub func comment_end(start: Int, limit: Int) -> Int:
-    if start + 1 >= limit || host.byte_at(start) != 47:
+    if start + 1 >= limit || corpus.byte_at(start) != 47:
         return start
-    let next = host.byte_at(start + 1)
+    let next = corpus.byte_at(start + 1)
     var i = start + 2
     if next == 47:
-        while i < limit && host.byte_at(i) != 10:
+        while i < limit && corpus.byte_at(i) != 10:
             i += 1
-        if i > start + 2 && host.byte_at(i - 1) == 13:
+        if i > start + 2 && corpus.byte_at(i - 1) == 13:
             i -= 1
         return i
     if next != 42:
         return start
     while i + 1 < limit:
-        if host.byte_at(i) == 42 && host.byte_at(i + 1) == 47:
+        if corpus.byte_at(i) == 42 && corpus.byte_at(i + 1) == 47:
             return i + 2
         i += 1
     return -1
 
 func starts(i: Int, limit: Int) -> Bool:
-    let c = host.byte_at(i)
-    if c != 114 || i + 1 >= limit || host.byte_at(i + 1) != 34:
+    let c = corpus.byte_at(i)
+    if c != 114 || i + 1 >= limit || corpus.byte_at(i + 1) != 34:
         return c == 34 || c == 39 || c == 96
     if i == 0:
         return true
-    let left = host.byte_at(i - 1)
+    let left = corpus.byte_at(i - 1)
     return !(left == 95 || left >= 48 && left <= 57 || left >= 65 && left <= 90 ||
         left >= 97 && left <= 122)
 
@@ -115,7 +115,7 @@ func scan_hole(start: Int, limit: Int, depth: Int, strict: Bool) -> Int:
     var nesting = 1
     var i = start
     while i < limit:
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if starts(i, limit):
             i = scan_literal(i, limit, depth + 1, strict)
             if i < 0:
@@ -142,13 +142,13 @@ pub func literal(start: Int, limit: Int, depth: Int) -> Int:
 
 func scan_literal(start: Int, limit: Int, depth: Int, strict: Bool) -> Int:
     let first = quote(start)
-    let delimiter = host.byte_at(first)
+    let delimiter = corpus.byte_at(first)
     let n = width(first, limit)
     let plain = verbatim(start)
     var found = false
     var i = first + n
     while i < limit:
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if c == delimiter && (n == 1 || width(i, limit) == 3):
             if strict:
                 interpolated = found
@@ -160,7 +160,7 @@ func scan_literal(start: Int, limit: Int, depth: Int, strict: Bool) -> Int:
         if c == 92 && !plain:
             if i + 1 >= limit:
                 return -1
-            if n == 1 && delimiter == 34 && host.byte_at(i + 1) == 40:
+            if n == 1 && delimiter == 34 && corpus.byte_at(i + 1) == 40:
                 let stop = scan_hole(i + 2, limit, depth, strict)
                 if stop < 0:
                     return stop

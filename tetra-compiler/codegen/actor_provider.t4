@@ -10,7 +10,8 @@ import check.code as ir
 import link.fixups as links
 import base.output as bin
 import check.actor_symbols as api
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.symbols as sym
 
 var enabled: Bool
@@ -90,11 +91,11 @@ uses io:
         let i = index[slot] - 1
         if keys[i] == key:
             if entries[i] != id || contracts[i] != layout:
-                return host.fail("actor entry ID collision")
+                return errors.fail("actor entry ID collision")
             return i
         slot = slot + 1 & 131071
     if count == 65536:
-        return host.fail("too many actor entries")
+        return errors.fail("too many actor entries")
     entries[count] = id
     keys[count] = key
     contracts[count] = layout
@@ -205,7 +206,7 @@ uses io:
         return end
     result_rows = end + 31 & -32
     if result_rows > 536870912 - 65536 * 32:
-        return host.fail("task extensions exceed linker limit")
+        return errors.fail("task extensions exceed linker limit")
     return result_rows + 65536 * 32
 
 pub func rows() -> Int:
@@ -231,7 +232,7 @@ pub func adapter(i: Int) -> Int:
 pub func bind(label: Int, section: Int, offset: Int, signed: Int, n: Int, m: Int) -> Int
 uses io:
     if lex.prefix(label, "__tetra_privacy_"):
-        return host.fail("scheduler cannot supply private broker symbols")
+        return errors.fail("scheduler cannot supply private broker symbols")
     let op = api.operation(label)
     if op >= 0:
         if section != 1 || signed != 0 && !api.accepts(op, n, m):
@@ -244,11 +245,11 @@ uses io:
     var i: Int = 0
     while i < api.COUNT:
         if required[i] && offsets[i] == 0:
-            let start = host.append("'")
-            host.generated(api.name(i))
-            host.append("'")
-            let detail = host.view(start, host.length() - start)
-            return host.failure("runtime object missing required symbol ", detail)
+            let start = corpus.append("'")
+            corpus.generated(api.name(i))
+            corpus.append("'")
+            let detail = corpus.view(start, corpus.length() - start)
+            return errors.failure("runtime object missing required symbol ", detail)
         i += 1
     return i
 

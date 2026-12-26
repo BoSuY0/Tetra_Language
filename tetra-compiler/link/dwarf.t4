@@ -11,7 +11,9 @@ import link.elf_sections as sections
 import base.output as bin
 import link.artifact as artifact
 import base.column as column
-import base.host as host
+import base.finder as finder
+import base.corpus as corpus
+import base.errors as errors
 import check.signature as signature
 import check.symbols as sym
 import check.widths as widths
@@ -25,9 +27,9 @@ const TYPES: Int = 65536
 var types: ptr
 
 func file(id: Int) -> Int:
-    var i = host.filename(id)
-    while host.byte_at(i) != 0:
-        bin.byte0(host.byte_at(i))
+    var i = finder.filename(id)
+    while corpus.byte_at(i) != 0:
+        bin.byte0(corpus.byte_at(i))
         i += 1
     return bin.byte0(0)
 
@@ -37,12 +39,12 @@ func name(id: Int) -> Int:
     var at = catalog.name_start(unit)
     if at != catalog.name_end(unit):
         while at < catalog.name_end(unit):
-            bin.byte0(host.byte_at(at))
+            bin.byte0(corpus.byte_at(at))
             at += 1
         bin.byte0(46)
     at = lex.begin(t)
     while at < lex.end(t):
-        bin.byte0(host.byte_at(at))
+        bin.byte0(corpus.byte_at(at))
         at += 1
     return bin.byte0(0)
 
@@ -99,7 +101,7 @@ func value() -> Int:
     return bin.pair(0, 0)
 
 func text(t: Int) -> Int:
-    bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    bin.append(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
     return bin.byte0(0)
 
 func described(ty: Int) -> Int
@@ -112,7 +114,7 @@ uses io:
             return column.read(types, h * 2 + 1)
         h = h + 1 & TYPES - 1
         if h == start:
-            return host.fail("debug type limit")
+            return errors.fail("debug type limit")
     return 0
 
 func remember(ty: Int, at: Int) -> Int
@@ -274,7 +276,7 @@ uses io:
     bin.triple(0, 0, 1)
     bin.byte0(0)
     var unit: Int = 1
-    while unit <= host.file_total():
+    while unit <= finder.file_total():
         file(unit)
         bin.triple(0, 0, 0)
         unit += 1

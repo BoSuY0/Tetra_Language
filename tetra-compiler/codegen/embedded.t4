@@ -3,7 +3,6 @@
 module codegen.embedded
 
 import codegen.riscv as rv
-import check.lexer as lex
 import check.code as ir
 import link.elf as elf
 import link.fixups as links
@@ -11,6 +10,7 @@ import base.output as bin
 import check.product as product
 import link.tables as tables
 import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 func push(src: Int) -> Int:
@@ -146,7 +146,7 @@ func fence() -> Int:
 func pointer(store: Bool, ty: Int, ordered: Bool) -> Int
 uses io:
     if sym.record(ty) || ty == 12:
-        return host.fail("expected a scalar pointer operation")
+        return errors.fail("expected a scalar pointer operation")
     if store:
         pop(1)
     pop(0)
@@ -219,7 +219,7 @@ uses io:
             pop(0)
             n -= 1
         return 0
-    if tag == ir.LOCAL || tag == ir.SAVE || tag == ir.INC || tag == ir.REF:
+    if ir.frame_word(tag):
         slot(a)
         if tag == ir.REF:
             return push(2)
@@ -262,7 +262,7 @@ uses io:
     if tag == ir.TAG || tag == ir.EQUAL_TAG:
         var operation = a
         if tag == ir.TAG:
-            operation = lex.span(host.append("=="), 2, 5)
+            operation = ir.EQUAL
             number(1, a)
         else:
             pop(1)
@@ -319,7 +319,7 @@ uses io:
         return push(0)
     if ir.output(tag):
         return rv.output(tag == ir.SLICE_OUTPUT)
-    return host.fail("unsupported operation for the embedded integer backend")
+    return errors.fail("unsupported operation for the embedded integer backend")
 
 pub func generate() -> Int
 uses io:
@@ -330,7 +330,7 @@ uses io:
             storage = tables.descriptor(ir.aux(entry), storage)
         entry += 1
     if host.bare() && storage > 16777216:
-        return host.fail("firmware static storage exceeds sixteen MiB")
+        return errors.fail("firmware static storage exceeds sixteen MiB")
     elf.header(storage)
     if host.riscv() && host.bare():
         rv.align_frame()

@@ -16,7 +16,8 @@ import base.column as tables
 import base.digest as digest
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as compiler_errors
 import base.stream as stream
 import base.supervised_capture as supervised
 
@@ -43,21 +44,21 @@ var libc: Int
 func require(ok: Bool, reason: borrow String) -> Int
 uses io:
     if !ok:
-        return host.fail(reason)
+        return compiler_errors.fail(reason)
     return 0
 
 func read_at(parent: Int, path: Int, buf: inout wire.Buffer) -> wire.View
 uses io:
     let n = files.read(parent, str.text(path), buf)
     if n <= 0:
-        host.failure("expected nonempty regular input: ", str.text(path))
+        compiler_errors.failure("expected nonempty regular input: ", str.text(path))
     return wire.view(buf, 0, n)
 
 func fixture(path: borrow String, expected: borrow String) -> Int
 uses io:
     let data = read_at(-100, str.literal(path), scratch)
     if !files.equal(digest.hex(data), expected):
-        host.failure("fixture changed: ", wire.text_view(path))
+        compiler_errors.failure("fixture changed: ", wire.text_view(path))
     return str.intern(data)
 
 func fixtures() -> Int
@@ -123,35 +124,35 @@ uses io, link:
 func main() -> Int
 uses io, link:
     str.start()
-    let end = host.read_args()
-    let mode = host.next_arg(0)
-    let first = host.next_arg(mode)
-    if host.argument(mode, "feed") && first == end:
+    let end = argv.read()
+    let mode = argv.next_arg(0)
+    let first = argv.next_arg(mode)
+    if argv.argument(mode, "feed") && first == end:
         return feed()
-    let second = host.next_arg(first)
-    let third = host.next_arg(second)
-    if host.argument(mode, "validate-lsp-smoke"):
+    let second = argv.next_arg(first)
+    let third = argv.next_arg(second)
+    if argv.argument(mode, "validate-lsp-smoke"):
         return smoke_args(first, end)
-    if host.argument(mode, "validate-lsp-stdio"):
-        if !host.argument(first, "--transcript") || second >= end || third != end:
-            return host.usage_error("error: --transcript is required")
-        return validate_transcript(str.intern(host.argument_view(second)))
-    let live = host.argument(first, "live")
-    let single = host.argument(first, "lifetime")
-    let distinct = host.argument(first, "distinct")
-    let checking = host.argument(mode, "inspect")
-    let packing = host.argument(mode, "pack")
-    let comparing = host.argument(mode, "compare")
-    let protocol = host.argument(mode, "protocol")
-    let edits = host.argument(mode, "edits")
-    let reading = host.argument(mode, "audit")
-    let smoke = host.argument(mode, "check-smoke")
-    let validating = host.argument(mode, "check-validator") || smoke
-    let execute = host.argument(mode, "run") || comparing || protocol || edits
-    let session = live || single || distinct || host.argument(first, "shared")
+    if argv.argument(mode, "validate-lsp-stdio"):
+        if !argv.argument(first, "--transcript") || second >= end || third != end:
+            return compiler_errors.usage_error("error: --transcript is required")
+        return validate_transcript(str.intern(argv.view(second)))
+    let live = argv.argument(first, "live")
+    let single = argv.argument(first, "lifetime")
+    let distinct = argv.argument(first, "distinct")
+    let checking = argv.argument(mode, "inspect")
+    let packing = argv.argument(mode, "pack")
+    let comparing = argv.argument(mode, "compare")
+    let protocol = argv.argument(mode, "protocol")
+    let edits = argv.argument(mode, "edits")
+    let reading = argv.argument(mode, "audit")
+    let smoke = argv.argument(mode, "check-smoke")
+    let validating = argv.argument(mode, "check-validator") || smoke
+    let execute = argv.argument(mode, "run") || comparing || protocol || edits
+    let session = live || single || distinct || argv.argument(first, "shared")
     let pair = checking && session || packing || reading || validating
     require(pair && second < end && third == end || execute && third < end &&
-        host.next_arg(third) == end, USAGE)
+        argv.next_arg(third) == end, USAGE)
     linux.syscall1(95u64, 63u64)
     scratch = wire.allocate(16777217)
     output = wire.allocate(1048577)
@@ -165,8 +166,8 @@ uses io, link:
     require(scratch.status == 0 && output.status == 0 && errors.status == 0 &&
         reply.body.status == 0 && reply.tokens.status == 0, "cannot allocate editor buffers")
     json.canonical()
-    let a = str.intern(host.argument_view(first))
-    let b = str.intern(host.argument_view(second))
+    let a = str.intern(argv.view(first))
+    let b = str.intern(argv.view(second))
     if packing:
         return pack(a, b)
     if reading:
@@ -188,7 +189,7 @@ uses io, link:
                 bin.rewind(0)
             inspect(live, read_at(-100, b, output))
         return stream.write(1, wire.text_view("Editor response structure only.\n"))
-    let dest = str.intern(host.argument_view(third))
+    let dest = str.intern(argv.view(third))
     require(dest != 0 && paths.clean(str.text(dest)) == dest, "expected a canonical path")
     setup(a, b, dest)
     if comparing:

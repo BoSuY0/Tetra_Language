@@ -8,7 +8,7 @@ import link.assembly as assembler
 import base.output as image
 import base.json_writer as json
 import base.files as files
-import base.host as host
+import base.errors as errors
 
 func main() -> Int
 uses io:
@@ -20,14 +20,14 @@ uses io:
     json.field("text", "<a>\n")
     json.close()
     if start != 7 || !files.equal(image.view(), "prefix:{\"line\":42,\"text\":\"<a>\\n\"}"):
-        return host.fail("writers did not share output or JSON state")
+        return errors.fail("writers did not share output or JSON state")
     image.rewind(start)
     json.reset()
     json.object()
     json.field("text", "<")
     json.close()
     if !files.equal(image.tail(start), "{\n  \"text\": \"\\u003c\"\n}\n"):
-        return host.fail("writer reset lost the shared prefix or escaping mode")
+        return errors.fail("writer reset lost the shared prefix or escaping mode")
 
     // mov r10, [rsp - 8] and mov [esp + 4], eax. Alternate public APIs.
     image.rewind(start)
@@ -39,11 +39,11 @@ uses io:
        wire.view_byte(data, 4) != 0xf8 || wire.view_byte(data, 8) != 0x89 ||
        wire.view_byte(data, 9) != 0x84 || wire.view_byte(data, 10) != 0x24 ||
        wire.view_byte(data, 11) != 4:
-        return host.fail("wrong register or stack operand")
+        return errors.fail("wrong register or stack operand")
     for i in 0..<3:
         if wire.view_byte(data, 5 + i) != 255 || wire.view_byte(data, 12 + i) != 0:
-            return host.fail("wrong signed displacement")
+            return errors.fail("wrong signed displacement")
     image.rewind(start)
     if !files.equal(image.view(), "prefix:"):
-        return host.fail("lost prefix after rewind")
+        return errors.fail("lost prefix after rewind")
     return 0

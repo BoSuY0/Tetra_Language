@@ -5,6 +5,7 @@ import codegen.x86_path as path_check
 import check.code as ir
 import base.output as bin
 import base.host as host
+import base.errors as errors
 
 const REGS: [6]i32 = [3, 1, 2, 6, 7, 5]
 
@@ -65,12 +66,12 @@ uses io:
         return 411
     if n >= 289 && n <= 291:
         return n + 38
-    return host.fail("unsupported Linux i386 system call")
+    return errors.fail("unsupported Linux i386 system call")
 
 func system(number: Int, count: Int) -> Int
 uses io:
     if number < 0 || count > 6:
-        return host.fail("x64 syscall assembly is not available on i386")
+        return errors.fail("x64 syscall assembly is not available on i386")
     bin.byte0(0x55)
     var i: Int = 0
     while i < count:
@@ -295,4 +296,4 @@ uses io:
         return ops.narrow(1)
     if tag == ir.WAIT_FD:
         return wait_fd(trap)
-    return host.fail("unsupported i386 Linux operation")
+    return errors.fail("unsupported i386 Linux operation")

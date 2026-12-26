@@ -42,7 +42,7 @@ uses io:
     if !sym.slice(sym.typ(id)):
         return true
     // An object file has no release of memory and lends every list.
-    return bare(ty) && host.external_files() == 0 && !sym.choose_view(id)
+    return bare(ty) && link_inputs.external_files() == 0 && !sym.choose_view(id)
 
 // A function value calls a function that lends a window. Its caller expects a share.
 pub func share_view(ty: Int) -> Int

@@ -54,7 +54,7 @@ pub func layout(id: Int) -> Int:
     return json.number("atomic_pointer_width_bits", targets.atomic_pointer_bits(id))
 
 pub func runtime_tier(id: Int) -> Int:
-    if targets.bare(id):
+    if targets.is(id, targets.BARE):
         json.field("runtime_status", "none")
         json.field("stdlib_status", "none")
     else if id == 1:
@@ -75,8 +75,11 @@ pub func runtime_tier(id: Int) -> Int:
     return 0
 
 func memory(
-    run: borrow String, raw: borrow String, region: borrow String,
-    alignment: borrow String, claim: borrow String
+    run: borrow String,
+    raw: borrow String,
+    region: borrow String,
+    alignment: borrow String,
+    claim: borrow String
 ) -> Int:
     json.field("memory_run", run)
     json.field("memory_raw_diagnostics", raw)
@@ -136,7 +139,7 @@ pub func probe_command(id: Int) -> String:
 pub func unavailable(id: Int) -> Int
 uses io:
     let at = bin.pos()
-    if targets.bare(id):
+    if targets.is(id, targets.BARE):
         bin.raw("requires a boot environment")
     else if id == 14 || id == 15:
         bin.raw("host linux/amd64 does not support Linux ")

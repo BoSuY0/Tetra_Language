@@ -3,7 +3,7 @@
 module check.x86_registers
 
 import lib.core.wire as wire
-import base.host as host
+import base.targets as targets
 
 pub const NOMEM: Int = 1
 pub const NOSTACK: Int = 2
@@ -62,7 +62,7 @@ pub func allowed(code: Int) -> Bool:
     let reg = code >> 2
     if code < 0 || code >= 64 || reg == 4 || reg == 5:
         return false
-    if host.i386():
+    if targets.machine() == targets.X86:
         return reg < 8 && code & 3 != 3 && (code & 3 != 0 || reg < 4)
     return true
 

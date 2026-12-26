@@ -10,6 +10,13 @@ import base.spelling as str
 import check.services as services
 import base.control as control
 import base.host as host
+import base.argv as argv
+import base.finder as finder
+import base.settings as settings
+import build.option_rules as rules
+import build.options as options
+import base.corpus as corpus
+import base.errors as errors
 
 var incoming: [512]Bool
 
@@ -20,22 +27,22 @@ uses io:
         if members.id(i) == id:
             return i
         i += 1
-    return host.failure("missing workspace service: ", str.text(id))
+    return errors.failure("missing workspace service: ", str.text(id))
 
 func ingress(root: Int) -> Int
 uses io:
     members.load(root)
     if members.root() != root || members.size() == 0 || members.size() >= 512:
-        return host.fail("expected 1 to 511 workspace services")
+        return errors.fail("expected 1 to 511 workspace services")
     members.resolve(true)
     if !members.valid():
-        return host.fail("missing or duplicate workspace service")
+        return errors.fail("missing or duplicate workspace service")
     var i = 1
     while i <= members.size():
         let doc = members.doc(i)
         let entry = cap.value(doc, cap.ENTRY)
         if entry == 0 || paths.kind(paths.join(members.dir(i), entry)) != 8:
-            return host.fail("service requires a regular entry file")
+            return errors.fail("service requires a regular entry file")
         services.register(members.id(i), members.dir(i), entry)
         var p = cap.first(doc, cap.SERVICE)
         while p != 0:
@@ -47,30 +54,79 @@ uses io:
     while i <= members.size():
         if !incoming[i]:
             if selected != 0:
-                return host.fail("workspace must have one ingress service")
+                return errors.fail("workspace must have one ingress service")
             selected = i
         i += 1
     if selected == 0:
-        return host.fail("workspace is not one closed service graph")
+        return errors.fail("workspace is not one closed service graph")
     if host.named_input() &&
        paths.absolute(paths.clean(host.input_path())) != members.dir(selected):
-        return host.fail("explicit service does not match the workspace ingress")
+        return errors.fail("explicit service does not match the workspace ingress")
     services.ingress(members.id(selected))
     return members.dir(selected)
+
+// Read a command for a running mesh.
+func control_command(op: Int) -> Int
+uses io:
+    let size = argv.end()
+    var kind = 0
+    if argv.argument(op, "status"):
+        kind = host.STATUS
+    if argv.argument(op, "trace"):
+        kind = host.TRACE
+    if argv.argument(op, "call"):
+        kind = host.CALL
+    if argv.argument(op, "deploy"):
+        kind = host.DEPLOY
+    if kind == 0:
+        return errors.usage_error(
+            "usage: tetra net up | status | trace | deploy | call METHOD [INT ...]"
+        )
+    host.serve(kind)
+    var at = argv.next_arg(op)
+    let directory = argv.setting(at, "--workspace") + argv.setting(at, "-workspace")
+    if directory != 0:
+        if argv.view(directory).len == 0:
+            return errors.usage_error("missing workspace")
+        settings.choose(settings.WORKSPACE, directory)
+        at = argv.next_arg(directory)
+    if argv.argument(at, "--"):
+        at = argv.next_arg(at)
+    else if argv.starts_with(at, "-"):
+        return errors.usage_error("unknown net option")
+    if kind == host.CALL:
+        if argv.view(at).len == 0:
+            return errors.fail("expected a service method")
+        settings.choose(settings.METHOD, at)
+        at = argv.next_arg(at)
+        while at < size:
+            if settings.count(settings.WORD) == 12:
+                return errors.fail("at most twelve Int arguments")
+            settings.add_use(settings.WORD, options.integer(at))
+            at = argv.next_arg(at)
+    if at != size:
+        return errors.usage_error("unexpected control arguments")
+    return kind
+
+pub func select(op: Int) -> Int
+uses io:
+    if argv.argument(op, "up"):
+        return options.prepare(op)
+    return control_command(op)
 
 pub func start() -> Int
 uses io:
     str.start()
     let file = paths.discover(paths.clean(host.workspace_path()), "Tetra.workspace")
     if file == 0:
-        return host.fail("net: workspace not found")
+        return errors.fail("net: workspace not found")
     let root = paths.parent(file)
     if !host.supervising():
         return control.client(str.text(root))
-    host.configure(1)
+    rules.configure(1)
     if !generation.serve(str.text(root)):
         return 1
     let dir = ingress(root)
-    host.reset_document()
-    host.select_input(str.text(dir))
+    corpus.reset_document()
+    finder.select_input(str.text(dir))
     return -1

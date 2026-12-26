@@ -14,7 +14,7 @@ import base.output as bin
 import base.json_writer as json
 import base.clock as clock
 import base.column as col
-import base.host as host
+import base.errors as errors
 
 var kinds: [4097]Int
 var targets: [4097]Int
@@ -41,7 +41,7 @@ uses io:
     if str.is(kinds[i], "launch") || str.is(kinds[i], "wait-ready") ||
        str.is(kinds[i], "wait-idle"):
         return 0
-    return host.fail("unknown performance action")
+    return errors.fail("unknown performance action")
 
 func steps() -> Int
 uses io:
@@ -81,27 +81,27 @@ uses io:
         count += 1
         if count > 4096 || doc.members(d, i) != 4 ||
            data.integer(d, i, "sequence") != count:
-            return host.fail("invalid action sequence")
+            return errors.fail("invalid action sequence")
         kinds[count] = doc.required(d, i, "kind")
         targets[count] = doc.required(d, i, "target")
         values[count] = doc.text(d, data.field(d, i, "value"))
         let value = str.text(values[count])
         kind(count)
         if !spec.identity(targets[count]) || value.len > 4096 || !wire.no_nul(value):
-            return host.fail("invalid action target or value")
+            return errors.fail("invalid action target or value")
         i = data.token(d, i).next
     if count == 0 || !str.is(kinds[1], "launch"):
-        return host.fail("action trace must start with launch")
+        return errors.fail("action trace must start with launch")
     if spec.interactive(w) || spec.idle(w):
         if count < 3 || !str.is(kinds[2], "wait-ready"):
-            return host.fail("missing target readiness action")
+            return errors.fail("missing target readiness action")
     if spec.interactive(w):
         if kind(count) != 5:
-            return host.fail("interaction must end with close")
+            return errors.fail("interaction must end with close")
         var j: Int = 3
         while j < count:
             if kind(j) < 1 || kind(j) > 4:
-                return host.fail("non-interactive intermediate action")
+                return errors.fail("non-interactive intermediate action")
             j += 1
     return canonical(w)
 
@@ -111,27 +111,27 @@ uses io:
     let id = load(d, 0, w)
     data.close(d)
     if id != raw:
-        return host.fail("expected a canonical action trace for this workload")
+        return errors.fail("expected a canonical action trace for this workload")
     if spec.idle(w):
         if !plan0.stop || plan0.warmup < 1000000000i64 || count != 3 ||
            !str.is(kinds[3], "wait-idle") || clock.duration(str.text(values[3])) != plan0.warmup:
-            return host.fail("idle action trace does not match measurement schedule")
+            return errors.fail("idle action trace does not match measurement schedule")
     if spec.interactive(w):
         if plan0.stop || plan0.warmup != 0i64:
-            return host.fail("interaction requires natural exit without warmup")
+            return errors.fail("interaction requires natural exit without warmup")
         receipts = col.shared(4097 * 4 + 161)
     return id
 
 func valid_driver(id: Int) -> Int
 uses io:
     if !spec.identity(id) || fields.starts(id, "runner-"):
-        return host.fail("invalid target driver")
+        return errors.fail("invalid target driver")
     return id
 
 pub func ready(file: Int, w: borrow spec.Work) -> Int
 uses io:
     if paths.kind(file) != 8:
-        return host.fail("missing target action acknowledgement")
+        return errors.fail("missing target action acknowledgement")
     let raw = paths.bounded(file, 4096)
     var d = doc.parse(raw)
     driver = valid_driver(doc.required(d, 0, "driver"))
@@ -145,7 +145,7 @@ uses io:
     doc.property("driver", driver)
     json.close()
     if str.capture(at) != raw:
-        return host.fail("target acknowledgement is not bound to the workload")
+        return errors.fail("target acknowledgement is not bound to the workload")
     return driver
 
 pub func command(i: Int) -> Int
@@ -180,7 +180,7 @@ uses io:
     let previous = col.load(receipts, i * 2 - 2)
     if micros <= col.load(receipts, i * 2 - 1) ||
        i == count && generation != previous || i < count && generation <= previous:
-        return host.fail("target receipt time or generation is out of order")
+        return errors.fail("target receipt time or generation is out of order")
     col.store(receipts, i * 2, generation)
     return col.store(receipts, i * 2 + 1, micros)
 
@@ -229,15 +229,15 @@ pub func decode(
 uses io:
     let canonical0 = load(d, root, w)
     if content.hash(str.text(canonical0)) != w.trace:
-        return host.fail("action trace does not match workload")
+        return errors.fail("action trace does not match workload")
     if spec.idle(w) || spec.interactive(w):
         driver = valid_driver(doc.required(d, root, "target_driver"))
     if spec.idle(w):
         if natural || warmup < 1000000i64:
-            return host.fail("incomplete raw idle trace")
+            return errors.fail("incomplete raw idle trace")
     if spec.interactive(w):
         if !natural || warmup != 0i64:
-            return host.fail("invalid raw interaction schedule")
+            return errors.fail("invalid raw interaction schedule")
         receipts = col.release(receipts)
         receipts = col.wide(4097 * 2)
         let list = doc.array(d, root, "target_receipts")
@@ -246,13 +246,13 @@ uses io:
         var step = 2
         while i < end:
             if step > count:
-                return host.fail("extra target receipts")
+                return errors.fail("extra target receipts")
             record(step, doc.natural(d, i, "generation"),
                 doc.natural(d, i, "target_monotonic_micros"))
             i = data.token(d, i).next
             step += 1
         if step != count + 1:
-            return host.fail("missing target receipts")
+            return errors.fail("missing target receipts")
     return driver
 
 pub func emit(w: borrow spec.Work) -> Int

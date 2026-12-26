@@ -7,7 +7,7 @@ import check.lexer as lex
 import lib.core.wire as wire
 import base.digest as digest
 import base.output as bin
-import base.host as host
+import base.corpus as corpus
 
 pub const COUNT: Int = 17
 pub const ALLOCATE: Int = 9
@@ -63,7 +63,7 @@ pub func implementation(token: Int, op: Int) -> Bool:
     if lex.end(token) - start != label.len - 15:
         return false
     for i in 15..<label.len:
-        if host.byte_at(start + i - 15) != label[i] as Int:
+        if corpus.byte_at(start + i - 15) != label[i] as Int:
             return false
     return true
 

@@ -17,6 +17,11 @@ import link.state_schema as schema
 import link.tool as tool
 import base.files as files
 import base.host as host
+import base.argv as argv
+import base.finder as finder
+import build.options as options
+import base.corpus as corpus
+import base.errors as errors
 import base.input_log as log
 import base.limits.{ MODULES }
 import base.process as process
@@ -50,7 +55,7 @@ uses io:
 func describe(fd: Int) -> Int
 uses io:
     if !log.complete():
-        return host.fail("requested change is not part of the compiled dependency closure")
+        return errors.fail("requested change is not part of the compiled dependency closure")
     bin.rewind(0)
     json.reset()
     json.object()
@@ -62,20 +67,20 @@ uses io:
 
 func compile(p: borrow plan.Plan, dest: Int, step: Int, fd: Int, journal: Int) -> Int
 uses io:
-    host.reset_document()
+    corpus.reset_document()
     host.develop()
-    host.begin_args()
-    host.push_arg(wire.text_view("build"))
-    host.push_arg(wire.text_view("--diagnostics=json"))
+    argv.begin()
+    argv.push(wire.text_view("build"))
+    argv.push(wire.text_view("--diagnostics=json"))
     // The modules and the schema of the state come from the compilation itself.
-    host.push_arg(wire.text_view("--no-incremental"))
-    host.push_arg(wire.text_view("--target"))
-    host.push_arg(str.text(p.target))
-    host.push_arg(wire.text_view("-o"))
-    host.push_arg(str.text(dest))
-    host.push_arg(str.text(p.input))
-    if host.options() != 1:
-        return host.fail("invalid internal compiler command")
+    argv.push(wire.text_view("--no-incremental"))
+    argv.push(wire.text_view("--target"))
+    argv.push(str.text(p.target))
+    argv.push(wire.text_view("-o"))
+    argv.push(str.text(dest))
+    argv.push(str.text(p.input))
+    if options.read() != host.BUILD:
+        return errors.fail("invalid internal compiler command")
     log.journal(journal)
     var i = 0
     while i + 2 <= step:
@@ -84,11 +89,11 @@ uses io:
         i += 1
     var capsule = -1
     if !context.prepare():
-        capsule = host.manifest()
+        capsule = finder.manifest()
     if capsule < 0 && !pipeline.configure():
-        return host.fail("expected one Surface target")
+        return errors.fail("expected one Surface target")
     if pipeline.compile(capsule) != 0:
-        return host.fail("Surface compilation failed")
+        return errors.fail("Surface compilation failed")
     return describe(fd)
 
 pub func build(p: borrow plan.Plan, dest: Int, step: Int) -> Bool

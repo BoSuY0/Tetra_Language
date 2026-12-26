@@ -7,7 +7,7 @@ import check.code as ir
 import check.memory as graph
 import check.product as product
 import check.stack as stack
-import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 pub const NUMERIC: Int = 64
@@ -96,14 +96,14 @@ uses io:
     if checking_flows && pc == limit:
         return 0
     if pc >= limit:
-        return host.fail("SSA: control leaves function")
+        return errors.fail("SSA: control leaves function")
     var i: Int = 1
     while i < blocks:
         if first[i] == pc:
             return i
         i += 1
     if blocks >= 2048:
-        return host.fail("SSA: too many blocks")
+        return errors.fail("SSA: too many blocks")
     first[blocks] = pc
     blocks += 1
     return blocks - 1
@@ -133,7 +133,7 @@ uses io:
         if pc < limit && stack.leader(pc):
             yes[b] = discover(pc)
             return b
-    return host.fail("SSA: missing terminator")
+    return errors.fail("SSA: missing terminator")
 
 pub func prepare(id: Int) -> Int
 uses io:
@@ -164,7 +164,7 @@ uses io:
 func emit(op0: Int, arg: Int, n: Int) -> Int
 uses io:
     if count >= 8192 || n > top - slots || used + n > 131072:
-        return host.fail("SSA: invalid operand count or block limit")
+        return errors.fail("SSA: invalid operand count or block limit")
     count += 1
     codes[count] = op0
     data[count] = arg
@@ -175,7 +175,7 @@ uses io:
     let dest = params + count
     if op0 == graph.NEW:
         if effects & 10 != 10:
-            return host.fail("SSA: new owner requires uses alloc, mem")
+            return errors.fail("SSA: new owner requires uses alloc, mem")
         k = arg
         extent[dest] = state[top]
     if op0 == graph.LITERAL:
@@ -188,11 +188,11 @@ uses io:
     while i < n:
         let ref0 = state[top + i]
         if ref0 < 1 || ref0 >= params + count:
-            return host.fail("SSA: invalid reference")
+            return errors.fail("SSA: invalid reference")
         let ty = graph.kind(ref0)
         if i == 0 && op0 >= graph.LOAD && op0 <= graph.WINDOW:
             if effects & 8 == 0 || ty < 4 || op0 == graph.STORE && !graph.owner(ty):
-                return host.fail("SSA: invalid access to portable buffer")
+                return errors.fail("SSA: invalid access to portable buffer")
             if op0 == graph.WINDOW:
                 k = (ty - 4) % 3 + 7
                 origin = graph.source(ref0)
@@ -200,7 +200,7 @@ uses io:
             if op0 == graph.DROP:
                 graph.release(ref0)
         else if ty != 1:
-            return host.fail("SSA: expected an integer operand")
+            return errors.fail("SSA: expected an integer operand")
         refs[used] = ref0
         used += 1
         i += 1
@@ -211,7 +211,7 @@ uses io:
 func invoke(id: Int, n: Int) -> Int
 uses io:
     if count >= 8192 || n > top - slots || used + n * 2 > 131072:
-        return host.fail("SSA: invalid operand count or block limit")
+        return errors.fail("SSA: invalid operand count or block limit")
     count += 1
     codes[count] = 14
     data[count] = id
@@ -226,7 +226,7 @@ uses io:
         if k == 1 && want == 1:
             continue
         if k < 4 || graph.view(k) != want:
-            return host.fail("SSA: call argument mismatch")
+            return errors.fail("SSA: call argument mismatch")
         refs[used] = extent[ref0]
         used += 1
     positions[count + 1] = used
@@ -241,7 +241,7 @@ uses io:
         if graph.carrier(sym.argtype(id, i), true) > 1:
             params += 1
     if params > 256:
-        return host.fail("SSA: too many block parameters")
+        return errors.fail("SSA: too many block parameters")
     var at = 0
     top = 0
     for i in 0..<arity:
@@ -266,7 +266,7 @@ uses io:
 func packet(op0: Int, dest: Int, n: Int) -> Int
 uses io:
     if effects & 2056 != 2056:
-        return host.fail("SSA: Surface exchange requires uses mem, surface")
+        return errors.fail("SSA: Surface exchange requires uses mem, surface")
     for i in 0..<n:
         let ref0 = state[top + i]
         graph.packet(i, ref0)
@@ -278,7 +278,7 @@ uses io:
 func push(ref0: Int) -> Int
 uses io:
     if top >= 256:
-        return host.fail("SSA: expression stack limit")
+        return errors.fail("SSA: expression stack limit")
     state[top] = ref0
     top += 1
     return ref0
@@ -288,53 +288,16 @@ func slot(offset: Int) -> Int:
         return arity - (offset - 8) / 8
     return arity - offset / 8 - 1
 
-func binary(t: Int) -> Int
-uses io:
-    if lex.eq(t, "+") || lex.eq(t, "+="):
-        return 2
-    if lex.eq(t, "-") || lex.eq(t, "-="):
-        return 3
-    if lex.eq(t, "*") || lex.eq(t, "*="):
-        return 4
-    if lex.eq(t, "/"):
-        return 5
-    if lex.eq(t, "%"):
-        return 6
-    if lex.eq(t, "=="):
-        return 8
-    if lex.eq(t, "!="):
-        return 9
-    if lex.eq(t, "<"):
-        return 10
-    if lex.eq(t, "<="):
-        return 11
-    if lex.eq(t, ">"):
-        return 12
-    if lex.eq(t, ">="):
-        return 13
-    // Numeric operations of the scalar family, from bitwise and to right shift.
-    if lex.eq(t, "&") || lex.eq(t, "&="):
-        return NUMERIC + 12
-    if lex.eq(t, "|") || lex.eq(t, "|="):
-        return NUMERIC + 13
-    if lex.eq(t, "^") || lex.eq(t, "^="):
-        return NUMERIC + 14
-    if lex.eq(t, "<<") || lex.eq(t, "<<="):
-        return NUMERIC + 15
-    if lex.eq(t, ">>") || lex.eq(t, ">>="):
-        return NUMERIC + 16
-    return lex.error(t, "unsupported portable integer operator")
-
 // Expand a source handle to the two operands required by TSIR: a bounded
 // span and a scalar count. The latter can restrict but never widen a range.
 func access(op0: Int, n: Int, item: Int) -> Int
 uses io:
     let slot0 = top - n
     if slot0 < slots || top >= 256:
-        return host.fail("SSA: invalid span argument list")
+        return errors.fail("SSA: invalid span argument list")
     let ref0 = state[slot0]
     if graph.kind(ref0) < 4 || graph.item(graph.kind(ref0)) != item:
-        return host.fail("SSA: buffer element width mismatch")
+        return errors.fail("SSA: buffer element width mismatch")
     var j = top
     while j > slot0 + 1:
         state[j] = state[j - 1]
@@ -357,7 +320,7 @@ uses io:
         top -= 1
         condition = state[top]
         if graph.kind(condition) != 1:
-            return host.fail("SSA: a buffer cannot escape as a scalar")
+            return errors.fail("SSA: a buffer cannot escape as a scalar")
         terminal = 3
         if op0 == ir.RET:
             terminal = 1
@@ -386,12 +349,12 @@ uses io:
     if op0 == ir.IMM && (b <= 2 || b == 4 || b == 7):
         return push(emit(1, a, 0))
     if op0 == ir.BINARY && (b <= 2 || b == 4 || b == 7):
-        let tag = binary(a)
-        if b > 2 && (tag < 8 || tag >= NUMERIC):
-            return host.fail("SSA: unsupported narrow arithmetic")
-        if tag >= NUMERIC:
-            return push(emit(18, tag, 2))
-        return push(emit(tag, 0, 2))
+        if b > 2 && !ir.compares(a):
+            return errors.fail("SSA: unsupported narrow arithmetic")
+        if a >= ir.AND:
+            // The numeric operations 12 to 16 of the scalar family.
+            return push(emit(18, NUMERIC + a - 2, 2))
+        return push(emit(a, 0, 2))
     if op0 == ir.CAST && (a == 1 || a == 4 || a == 7):
         var cast: Int = 3
         if a == 4:
@@ -415,7 +378,7 @@ uses io:
     if op0 == ir.LENGTH:
         top -= 1
         if graph.kind(state[top]) < 4:
-            return host.fail("SSA: length requires a live span")
+            return errors.fail("SSA: length requires a live span")
         return push(extent[state[top]])
     if op0 == ir.LESS:
         return push(emit(10, 0, 2))
@@ -439,14 +402,14 @@ uses io:
         return push(text)
     if op0 == ir.OUTPUT && ir.op(pc - 1) == ir.TEXT && ir.op(pc + 1) == ir.POP:
         return 0
-    return host.fail("SSA: operation requires a non-integer representation")
+    return errors.fail("SSA: operation requires a non-integer representation")
 
 func forward(b: Int) -> Int
 uses io:
     if top != slots + stack.height(first[yes[b]]):
-        return host.fail("SSA: branch shape mismatch")
+        return errors.fail("SSA: branch shape mismatch")
     if terminal == 3 && top != slots + stack.height(first[no[b]]):
-        return host.fail("SSA: conditional shape mismatch")
+        return errors.fail("SSA: conditional shape mismatch")
     let length0 = top
     var i: Int = 0
     while i < top:
@@ -473,7 +436,7 @@ uses io:
     let boundary = slots + stack.height(first[b])
     params = graph.width(b)
     if params > 256 || params < boundary:
-        return host.fail("SSA: too many block parameters")
+        return errors.fail("SSA: too many block parameters")
     top = 0
     var size_slot = boundary
     while top < boundary:
@@ -484,7 +447,7 @@ uses io:
             extent[top + 1] = size_slot
         push(top + 1)
     if size_slot != params:
-        return host.fail("SSA: inconsistent span parameter count")
+        return errors.fail("SSA: inconsistent span parameter count")
     var j = boundary
     while j < params:
         graph.parameter(b, j, 1)

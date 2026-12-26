@@ -13,7 +13,9 @@ import base.spelling as str
 import lib.sys.linux as linux
 import lib.core.wire as wire
 import base.output as bin
-import base.host as host
+import build.option_rules as rules
+import base.corpus as corpus
+import base.errors as errors
 import base.process as process
 import base.targets as targets
 
@@ -32,7 +34,7 @@ uses io:
     if all:
         let first = cap.first(doc, cap.TARGET)
         if first == 0:
-            return host.fail("--all-targets requires a declared target")
+            return errors.fail("--all-targets requires a declared target")
         var i = first
         while i != 0:
             let platform = targets.parse(str.text(cap.key(i)))
@@ -43,19 +45,19 @@ uses io:
         if choice == 0:
             choice = graph.default_target(doc)
         if !graph.target_allowed(doc, choice):
-            return host.fail("target not declared by project")
+            return errors.fail("target not declared by project")
         mask = 1 << choice
     return mask & ~((1 << 2) | (1 << 12))
 
 func add(doc: Int, i: Int, target: Int, path: Int) -> Int
 uses io:
     if count >= 8192:
-        return host.fail("too many project artifacts")
+        return errors.fail("too many project artifacts")
     let file = paths.join(cap.root(doc), path)
     var old: Int = -1
     if paths.kind(file) != 0:
         if modules.declaration(doc, path) == 0:
-            return host.fail("refusing to overwrite an undeclared project artifact")
+            return errors.fail("refusing to overwrite an undeclared project artifact")
         old = paths.read(file)
     previous[count] = old
     products[count] = i
@@ -73,7 +75,7 @@ uses io:
         while j <= targets.COUNT:
             if mask & (1 << j) != 0:
                 if !graph.target_allowed(modules.doc(i), j):
-                    return host.fail("target not declared by dependency")
+                    return errors.fail("target not declared by dependency")
                 add(doc, i, j, modules.path(i, j))
             j += 1
         i += 1
@@ -87,10 +89,10 @@ uses io:
     let doc = modules.doc(index)
     graph.subtree(doc)
     context.mount(doc, modules.source(index))
-    host.artifact_job(fd, platforms[i])
+    rules.artifact_job(fd, platforms[i])
     let status = pipeline.compile(-1)
     linux.syscall1(231u64, status as u64)
-    return host.fail("artifact worker could not exit")
+    return errors.fail("artifact worker could not exit")
 
 func batch(first: Int, limit: Int) -> Int
 uses io:
@@ -108,16 +110,16 @@ uses io:
             bad = true
         j += 1
     if bad:
-        return host.fail("dependency artifact compilation failed")
+        return errors.fail("dependency artifact compilation failed")
     j = 0
     while j < n:
         let fd = process.seal(files[j])
         if linux.lseek(fd as i64, 0i64, 0) != 0i64:
-            return host.fail("cannot rewind generated artifact")
-        let length = host.read_document(fd)
+            return errors.fail("cannot rewind generated artifact")
+        let length = corpus.read_document(fd)
         if length < 1:
-            return host.fail("empty generated artifact")
-        contents[first + j] = str.intern(host.view(0, length))
+            return errors.fail("empty generated artifact")
+        contents[first + j] = str.intern(corpus.view(0, length))
         j += 1
     return first + n
 
@@ -159,13 +161,13 @@ uses io:
     while i < count:
         let row = modules.declaration(updated, locations[i])
         if row == 0:
-            host.fail("missing artifact declaration")
+            errors.fail("missing artifact declaration")
         cap.set(row, 10, contents[i])
         i += 1
-    host.reset_document()
+    corpus.reset_document()
     let lock = locks.resolved()
     if !modules.current(updated, true, mask):
-        host.fail("generated object and interface contracts differ")
+        errors.fail("generated object and interface contracts differ")
     let existing = locks.current(updated, lock)
     i = 0
     while i < count:

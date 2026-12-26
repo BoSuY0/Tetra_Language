@@ -7,7 +7,7 @@ uses io:
         if str.is(string(i, "label"), "answer"):
             return 0
         i = next(i)
-    return host.fail("missing answer completion")
+    return compiler_errors.fail("missing answer completion")
 
 // Inputs are decoded JSON strings. Count UTF-16 units, but splice at a
 // UTF-8 boundary. A position between surrogate halves is not an edit site.

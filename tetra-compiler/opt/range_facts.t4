@@ -113,6 +113,6 @@ uses io:
         i = end - 1
     for _ in first..<end:
         if guard_of(i) != 0:
-            follow(i + to - first, i, guard_of(i) + to - first)
+            follow(i + to - first, i, ir.routed(guard_of(i)))
         i += step
     return to

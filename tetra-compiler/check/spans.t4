@@ -6,7 +6,7 @@ import check.lexer as lex
 import check.code as ir
 import check.memory as graph
 import check.reader as reader
-import base.host as host
+import base.errors as errors
 
 pub func base(ref0: Int) -> Int:
     return -16 * ref0
@@ -18,14 +18,14 @@ pub func operand(top: Int) -> Int
 uses io:
     let ref0 = reader.count(top)
     if ref0 == 0 || graph.kind(ref0) == 0:
-        return host.fail("TSIR: unavailable SSA operand")
+        return errors.fail("TSIR: unavailable SSA operand")
     return ref0
 
 pub func scalar(top: Int) -> Int
 uses io:
     let ref0 = operand(top)
     if graph.kind(ref0) != 1:
-        return host.fail("TSIR: buffer used as scalar")
+        return errors.fail("TSIR: buffer used as scalar")
     return ref0
 
 pub func load(ref0: Int) -> Int
@@ -52,7 +52,7 @@ pub func acquire(f: Int, b: Int, index: Int, top: Int) -> Int
 uses io:
     let k = reader.count(6)
     if !graph.owner(k):
-        return host.fail("TSIR: new buffer must return an owner")
+        return errors.fail("TSIR: new buffer must return an owner")
     reader.require_word(1)
     let n = scalar(top)
     let shift = k - 4
@@ -67,7 +67,7 @@ uses io:
     ir.emit(ir.SAVE, bound(top + 1), 0)
     return graph.define(top + 1, k, 0)
 
-pub func access(op: Int, top: Int, minus: Int) -> Int
+pub func access(op: Int, top: Int) -> Int
 uses io:
     if op == graph.DROP:
         reader.require_word(1)
@@ -83,7 +83,7 @@ uses io:
     let source = operand(top)
     let k = graph.kind(source)
     if k < 4 || op == graph.STORE && !graph.owner(k):
-        return host.fail("TSIR: invalid buffer access or write through a read view")
+        return errors.fail("TSIR: invalid buffer access or write through a read view")
     let n = scalar(top)
     let offset = scalar(top)
     load(n)
@@ -98,7 +98,7 @@ uses io:
         load(length)
         load(n)
         load(offset)
-        ir.emit(ir.BINARY, minus, 1)
+        ir.emit(ir.BINARY, ir.SUB, 1)
         ir.emit(ir.BOUND, 0, 0)
         load(length)
         ir.emit(ir.SAVE, bound(top + 1), 0)

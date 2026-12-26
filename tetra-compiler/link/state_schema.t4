@@ -8,7 +8,7 @@ import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
 import base.digest as sha
-import base.host as host
+import base.errors as errors
 import check.signature as sig
 import check.symbols as sym
 import check.variants as cases
@@ -23,7 +23,7 @@ func payload(id: Int, tag: Int, n: Int) -> Int:
 func width(ty: Int, depth: Int) -> Int
 uses io:
     if depth > 32:
-        return host.fail("recursive Surface state layout")
+        return errors.fail("recursive Surface state layout")
     if ty == 3 || sym.slice(ty):
         return 2
     if !sym.record(ty):
@@ -148,7 +148,7 @@ uses io:
         code = (code + 1) & 8191
         tries += 1
         if tries == 8192:
-            host.fail("too many Surface state types")
+            errors.fail("too many Surface state types")
     visited[code] = 1
     starts[code] = at
     lengths[code] = name.len
@@ -187,7 +187,7 @@ uses io:
 func describe(ty: Int, token: Int, depth: Int) -> Int
 uses io:
     if depth > 64 || bin.pos() >= 8388608:
-        return host.fail("Surface state schema exceeds the layout budget")
+        return errors.fail("Surface state schema exceeds the layout budget")
     bin.raw("type:")
     let seen = known(named(ty, token))
     if seen:

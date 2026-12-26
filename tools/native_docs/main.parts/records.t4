@@ -18,7 +18,7 @@ func open_record(name: Int) -> Int
 uses io:
     let path = paths.absolute(name)
     if paths.kind(path) != 8:
-        return host.failure("missing record: ", s.text(name))
+        return errors.failure("missing record: ", s.text(name))
     data = structured.parse(paths.read(path))
     chosen = 0
     columns = 0

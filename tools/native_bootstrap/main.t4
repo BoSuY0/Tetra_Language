@@ -17,7 +17,8 @@ import base.clock as clock
 import base.digest as digest
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as compiler_errors
 import base.inflate as inflate
 import base.stream as stream
 import base.supervised_capture as supervised
@@ -39,12 +40,12 @@ var release: Int
 func require(ok: Bool, reason: borrow String) -> Int
 uses io:
     if !ok:
-        return host.fail(reason)
+        return compiler_errors.fail(reason)
     return 0
 
 func argument(at: Int) -> Int
 uses io:
-    let s = host.argument_view(at)
+    let s = argv.view(at)
     let id = str.intern(s)
     require(s.len > 0 && id == paths.clean(s) && !str.is(id, "/") &&
         !str.is(id, ".") && !str.is(paths.leaf(id), ".."), "expected canonical path")
@@ -53,19 +54,19 @@ uses io:
 func main() -> Int
 uses io, link:
     str.start()
-    let end = host.read_args()
-    let action = host.next_arg(0)
-    let target = host.next_arg(action)
-    let prior = host.next_arg(target)
-    let hash = host.next_arg(prior)
-    let recover = host.argument(action, "recover")
-    let proving = host.argument(action, "prove")
-    let minimal = host.argument(action, "installed")
-    let samples = host.argument(action, "samples")
+    let end = argv.read()
+    let action = argv.next_arg(0)
+    let target = argv.next_arg(action)
+    let prior = argv.next_arg(target)
+    let hash = argv.next_arg(prior)
+    let recover = argv.argument(action, "recover")
+    let proving = argv.argument(action, "prove")
+    let minimal = argv.argument(action, "installed")
+    let samples = argv.argument(action, "samples")
     require(target < end && ((recover || minimal || samples) && hash < end &&
-        host.next_arg(hash) == end ||
+        argv.next_arg(hash) == end ||
         proving && prior < end && hash == end ||
-        host.argument(action, "build") && prior == end), USAGE)
+        argv.argument(action, "build") && prior == end), USAGE)
     linux.syscall1(95u64, 63u64)
     let dest = argument(target)
     let parent = directory(-100, paths.parent(dest), false)
@@ -108,7 +109,7 @@ uses io, link:
     else:
         var expected = str.literal(RAW)
         if recover:
-            expected = str.intern(host.argument_view(hash))
+            expected = str.intern(argv.view(hash))
             restore(argument(prior), expected)
         else:
             unpack()

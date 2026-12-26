@@ -6,7 +6,8 @@ import check.lexer as lex
 import check.token_data as tape
 import check.suite as suite
 import base.column as table
-import base.host as host
+import base.settings as settings
+import base.errors as errors
 import check.symbols as sym
 import check.widths as widths
 
@@ -19,24 +20,28 @@ pub const NEGATION: Int = -2
 // Use the reference edit only for Int and an enclosing expression boundary.
 pub func negation(t: Int, ty: Int) -> Int
 uses io:
-    if host.test_option(14) == 0 || ty != 1 || lex.precedence(lex.at()) > lex.precedence(t):
+    if !settings.has(settings.TEST_MUTATIONS) || ty != 1 ||
+       lex.precedence(lex.at()) > lex.precedence(t):
         return 0
     let p = t - 1
-    if lex.eq(p, "(") || lex.eq(p, ",") || lex.eq(p, "=") || lex.eq(p, "return") ||
-       lex.eq(p, "[") || lex.eq(p, ":") || lex.eq(p, "==") || lex.eq(p, "!="):
+    if lex.is(p, lex.OPEN) || lex.is(p, lex.COMMA) || lex.is(p, lex.ASSIGN) ||
+       lex.is(p, lex.RETURN) ||
+       lex.is(p, lex.LEFT) || lex.is(p, lex.COLON) || lex.is(p, lex.EQUAL) ||
+       lex.is(p, lex.UNEQUAL):
         return record(t, NEGATION)
     return 0
 
 pub func record(t: Int, ty: Int) -> Int
 uses io:
-    if host.test_option(14) == 0 || t <= 0 || t >= tape.LIMIT:
+    if !settings.has(settings.TEST_MUTATIONS) || t <= 0 || t >= tape.LIMIT:
         return 0
     if sym.current() != 0 && sym.kind(sym.current()) == suite.TEST:
         return 0
     if ty != NEGATION && ty != 2 && ty != 3 && !sym.integer(ty) && !sym.floating(ty):
         return 0
-    if !lex.eq(t, "==") && !lex.eq(t, "!=") && !lex.eq(t, "true") && !lex.eq(t, "false") &&
-       !lex.eq(t, "+") && !lex.eq(t, "-"):
+    if !lex.is(t, lex.EQUAL) && !lex.is(t, lex.UNEQUAL) && !lex.is(t, lex.TRUE) &&
+       !lex.is(t, lex.FALSE) &&
+       !lex.is(t, lex.PLUS) && !lex.is(t, lex.MINUS):
         return 0
     if last == 0:
         sites = table.reserve(tape.LIMIT)
@@ -88,5 +93,5 @@ uses io:
         return "c_int"
     if ty == widths.C_UINT:
         return "c_uint"
-    host.fail("unknown mutation operand type")
+    errors.fail("unknown mutation operand type")
     return ""

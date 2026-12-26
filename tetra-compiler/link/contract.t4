@@ -10,6 +10,8 @@ import lib.core.crypto.sha256 as sha
 import lib.core.wire as wire
 import base.output as bin
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.scopes as scopes
 import check.signature as sig
 import check.symbols as sym
@@ -24,7 +26,7 @@ var pins: [16384]u8
 func before(t: Int, word: borrow String) -> Bool:
     var i: Int = 0
     while i < word.len && lex.begin(t) + i < lex.end(t):
-        let c = host.byte_at(lex.begin(t) + i)
+        let c = corpus.byte_at(lex.begin(t) + i)
         if c != word[i] as Int:
             return c < word[i] as Int
         i += 1
@@ -57,7 +59,7 @@ uses io:
                 return lex.error(t, "unsupported public service declaration")
         id += 1
     if method_count == 0 && !host.writing():
-        return host.fail("no public service methods")
+        return errors.fail("no public service methods")
     return method_count
 
 func token(t: Int) -> Int:
@@ -195,13 +197,13 @@ pub func encode(id: Int) -> Int
 uses io:
     let module_name = links.module_token(id)
     if links.capsule_id(id) == 0:
-        return host.fail("expected a service Capsule")
+        return errors.fail("expected a service Capsule")
     // The signed service contract carries normalized scopes. The TSIR
     // payload has no corresponding host grants. Standalone builds must
     // still reject these scopes in manifest.portable.
     let standalone = host.structured() & 32 == 0
     if host.writing() && (manifest.allowance(id) & -2 != 0 || standalone && scopes.first(id) != 0):
-        return host.fail("unsupported standalone Todex permission")
+        return errors.fail("unsupported standalone Todex permission")
     collect(id)
     bin.raw("{\"ID\":\"tetra://")
     token(module_name)
@@ -253,7 +255,7 @@ uses io:
     let data = bin.view()
     unsafe:
         if work.status != 0 || !sha.digest(data.data, data.len, digest.ptr as *mut u8, work):
-            return host.fail("service contract hash failed")
+            return errors.fail("service contract hash failed")
     return bin.rewind(0)
 
 pub func verify() -> Int

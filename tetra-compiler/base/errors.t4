@@ -1,0 +1,133 @@
+// The end of a compiler that cannot do its work. Every module may report an error here: this one
+// knows neither the options nor the sources.
+module base.errors
+
+import base.analysis as analysis
+import base.diagnostic as diagnostic
+import base.stream as stream
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+const ENVIRONMENT: Int = 2097152
+const ARGUMENTS: Int = 512
+const VARIABLES: Int = 4112
+
+// The arguments of the attempt that an error starts, or nothing.
+var retry: [2]usize
+var digits: [16]u8
+
+pub func message(text: borrow String) -> Int
+uses io:
+    return stream.write(2, wire.text_view(text))
+
+pub func number(n: Int) -> Int
+uses io:
+    var x = n
+    var i: Int = 15
+    while true:
+        i -= 1
+        digits[i] = (48 + x % 10) as u8
+        x = x / 10
+        if x == 0:
+            break
+    unsafe:
+        let base = __method.offset(digits.ptr as *const u8, i as isize)
+        return stream.write(2, wire.View(data: base, len: 15 - i))
+
+pub func fail(text: borrow String) -> Int
+uses io:
+    return failure(text, wire.text_view(""))
+
+// Keep dynamic paths and expected tokens in the diagnostic itself. A
+// separate write before a JSON, TOON or editor response corrupts it.
+pub func failure(text: borrow String, detail: wire.View) -> Int
+uses io:
+    return error_status(1, text, detail)
+
+// Usage errors and compiler rejections have distinct CLI exit codes.
+pub func unsupported_target(value: wire.View) -> Int
+uses io:
+    return error_status(2, "unsupported target: ", diagnostic.option_value(value, true))
+
+pub func usage_error(text: borrow String) -> Int
+uses io:
+    return error_status(2, text, wire.text_view(""))
+
+pub func error_status(status: Int, text: borrow String, detail: wire.View) -> Int
+uses io:
+    if status == 1:
+        restart()
+    if analysis.active():
+        return analysis.failure(text, detail)
+    if diagnostic.enabled():
+        diagnostic.report(text, detail)
+    else:
+        message(text)
+        if detail.len > 0:
+            stream.write(2, detail)
+        message("\n")
+    return stream.terminate(status)
+
+// From now on an error starts the compiler again with these arguments and the name tetra-units.
+// The other attempt owns the diagnostic. The bytes have to stay where they are. A view without
+// bytes makes each error final again.
+pub func attempt(line: wire.View) -> Int:
+    unsafe:
+        retry[0] = line.data as usize
+    retry[1] = line.len as usize
+    return line.len
+
+// The words that begin at each zero-terminated text, as a table that ends with a zero.
+func table(slots: *mut u64, used: Int, texts: *const u8, size: Int, limit: Int) -> Int:
+    var n = used
+    var i = 0
+    unsafe:
+        while i < size && n < limit:
+            slots.offset(n as isize).write(texts.offset(i as isize) as u64)
+            n += 1
+            while i < size && texts.offset(i as isize).read() != 0u8:
+                i += 1
+            i += 1
+        slots.offset(n as isize).write(0u64)
+    return n
+
+// Nothing happens without another attempt. Otherwise this does not return.
+pub func restart() -> Int
+uses io:
+    if retry[1] == 0usize:
+        return 0
+    let exe = "/proc/self/exe\x00"
+    let environ = "/proc/self/environ\x00"
+    let name = "tetra-units\x00"
+    let space = (ENVIRONMENT + 65536) as usize
+    unsafe:
+        let block = linux.mmap(0usize, space + 65536usize, 3u64, 34u64, -1i64, 0u64)
+        if block > 0i64:
+            let texts = block as usize as *mut u8
+            let argv = (block as usize + space) as *mut u64
+            argv.write(name.ptr as *const u8 as u64)
+            // The first argument is the name of this attempt.
+            let line = retry[0] as *const u8
+            var skip = 0
+            while line.offset(skip as isize).read() != 0u8:
+                skip += 1
+            skip += 1
+            let words = line.offset(skip as isize)
+            let n = table(argv, 1, words, retry[1] as Int - skip, ARGUMENTS)
+            if n == ARGUMENTS:
+                return 0
+            let fd = linux.openat(-100i64, environ.ptr as *const u8, 0u64, 0u32)
+            var size = 0
+            while fd >= 0i64 && size < ENVIRONMENT:
+                let got = linux.read(fd, texts.offset(size as isize), 65536usize) as Int
+                if got == 0 || got < 0 && got != -4:
+                    break
+                if got > 0:
+                    size += got
+            let envp = argv.offset(ARGUMENTS as isize + 1isize)
+            table(envp, 0, texts as *const u8, size, VARIABLES)
+            let file = exe.ptr as *const u8
+            linux.syscall3(59u64, file as u64, argv as u64, envp as u64)
+    message("cannot restart the compiler\n")
+    linux.syscall1(231u64, 1u64)
+    return 0

@@ -14,7 +14,8 @@ import lib.core.wire as wire
 import lib.sys.linux as linux
 import base.output as bin
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 var kind: Int
 var layout: Int
@@ -48,7 +49,7 @@ uses io:
         upper = false
         bin.byte0(c)
     if bin.pos() == 0:
-        return host.fail("invalid project name")
+        return errors.fail("invalid project name")
     name = str.intern(bin.view())
     i = 0
     while i < bin.pos():
@@ -206,21 +207,21 @@ uses io:
         let out = leaf.data as u64
         let parent = dir as u64
         if linux.syscall5(316u64, parent, source, parent, out, 1u64) != 0i64:
-            return host.fail("could not publish project; destination must not exist")
+            return errors.fail("could not publish project; destination must not exist")
     linux.close(dir as i64)
     return 0
 
 pub func run(op: Int) -> Int
 uses io:
     str.start()
-    kind = str.intern(host.argument_view(op))
+    kind = str.intern(argv.view(op))
     let ui = str.is(kind, "surface-app")
     let app = str.is(kind, "app")
     if !ui && !app && !str.is(kind, "workspace") && !str.is(kind, "lib") &&
        !str.is(kind, "driver-linux") && !str.is(kind, "driver-freestanding"):
         return output.invalid("unknown project template")
     layout = str.literal("minimal")
-    var i = host.next_arg(op)
+    var i = argv.next_arg(op)
     if flags.help(i):
         bin.raw("usage: tetra new ")
         str.emit(kind)
@@ -232,22 +233,22 @@ uses io:
         if ui:
             bin.raw("templates: minimal studio dashboard settings\n")
         return bin.send(1)
-    while i < host.end_args():
-        let template0 = host.setting(i, "--template")
+    while i < argv.end():
+        let template0 = argv.setting(i, "--template")
         if template0 != 0 && ui:
             i = template0
-            layout = str.intern(host.argument_view(i))
+            layout = str.intern(argv.view(i))
             if !str.is(layout, "studio") && !str.is(layout, "minimal") &&
                !str.is(layout, "dashboard") && !str.is(layout, "settings"):
                 return output.invalid("unknown surface app template")
-        else if (app || ui) && host.argument(i, "--lock"):
+        else if (app || ui) && argv.argument(i, "--lock"):
             lock = true
         else:
-            let arg = host.argument_view(i)
+            let arg = argv.view(i)
             if dest != 0 || arg.len == 0 || wire.view_byte(arg, 0) == 45:
                 return output.invalid("new requires a single project path")
             dest = paths.clean(arg)
-        i = host.next_arg(i)
+        i = argv.next_arg(i)
     if dest == 0 || paths.kind(dest) != 0:
         return output.invalid("new requires a destination that does not already exist")
     identify()

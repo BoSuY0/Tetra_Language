@@ -26,7 +26,7 @@ uses io:
             if i > 7:
                 return str.intern(paths.slice(line, 7, i))
         at = end + 1
-    return host.failure("missing module declaration in ", str.text(id))
+    return errors.failure("missing module declaration in ", str.text(id))
 
 func source(path: Int, first: Bool) -> Int
 uses io:
@@ -63,7 +63,7 @@ uses io:
         if entries.kind(level) == 4:
             visit(path, first, level + 1)
         else if entries.kind(level) != 8:
-            return host.failure("unexpected provider file type: ", str.text(path))
+            return errors.failure("unexpected provider file type: ", str.text(path))
         else if files.ends(leaf, ".t4") || files.ends(leaf, ".tetra"):
             source(path, first)
     return linux.close(fd as i64) as Int
@@ -96,10 +96,10 @@ uses io:
     for i in start..<end:
         if find(str.text(units[i]), wire.text_view(".parts/")) < 0:
             if primary != 0:
-                return host.failure("expected one primary file for ", str.text(names[start]))
+                return errors.failure("expected one primary file for ", str.text(names[start]))
             primary = units[i]
     if primary == 0:
-        return host.failure("expected one primary file for ", str.text(names[start]))
+        return errors.failure("expected one primary file for ", str.text(names[start]))
     let path = str.text(primary)
     var suffix = 3
     if files.ends(path, ".tetra"):

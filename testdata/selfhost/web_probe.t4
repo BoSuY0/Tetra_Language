@@ -19,7 +19,7 @@ import base.output as bin
 import base.json_writer as json
 import base.children as children
 import base.files as files
-import base.host as host
+import base.argv as argv
 import base.stream as stream
 
 var input: Int
@@ -37,7 +37,7 @@ var deadline: i64
 func chromium() -> Int
 uses io, link:
     s.start()
-    let profile = s.intern(host.argument_view(host.next_arg(host.next_arg(0))))
+    let profile = s.intern(argv.view(argv.next_arg(argv.next_arg(0))))
     t.require(linux.syscall2(33u64, 0u64, 3u64) == 3i64 &&
         linux.syscall2(33u64, 1u64, 4u64) == 4i64, "browser pipes")
     var cmd = t.command(s.literal("/usr/lib/chromium/chromium"))
@@ -172,22 +172,22 @@ uses io:
     json.quoted(s.text(s.join(url(paths.absolute(s.literal("."))), "/", 0)))
     bin.raw(", [")
     var at = first
-    while at < host.end_args():
+    while at < argv.end():
         if at != first:
             bin.byte0(44)
-        json.quoted(host.argument_view(at))
-        at = host.next_arg(at)
+        json.quoted(argv.view(at))
+        at = argv.next_arg(at)
     bin.raw("])")
     return evaluate(s.capture(mark))
 
 func main() -> Int
 uses io, link:
-    host.read_args()
-    let page = host.next_arg(0)
-    if host.argument(page, "--chromium"):
+    argv.read()
+    let page = argv.next_arg(0)
+    if argv.argument(page, "--chromium"):
         return chromium()
     s.start()
-    t.require(host.next_arg(page) < host.end_args(), "expected a page and steps")
+    t.require(argv.next_arg(page) < argv.end(), "expected a page and steps")
     let profile = stage.create(paths.absolute(s.literal(".")))
     scratch = w.allocate(64)
     queue = w.allocate(65536)
@@ -200,8 +200,8 @@ uses io, link:
     input = proc.stdin(child)
     output = proc.stdout(child)
     deadline = poll.now_ms(scratch) + 60000i64
-    attach(paths.absolute(s.intern(host.argument_view(page))))
-    let said = observe(host.next_arg(page))
+    attach(paths.absolute(s.intern(argv.view(page))))
+    let said = observe(argv.next_arg(page))
     session = 0
     request("Browser.close", s.literal("{}"))
     let result = proc.wait(child)

@@ -7,6 +7,7 @@ import check.lexer as lex
 import base.output as bin
 import base.diagnostic as diagnostic
 import base.host as host
+import base.corpus as corpus
 import base.targets as targets
 
 pub const LOAD: Int = 1
@@ -74,7 +75,7 @@ uses io:
     let offset = bin.pos()
     bin.raw(message)
     bin.byte0(39)
-    bin.append(host.view(start, end - start))
+    bin.append(corpus.view(start, end - start))
     bin.byte0(39)
     return lex.detail(t, "invalid atomic operation: ", bin.tail(offset))
 
@@ -107,7 +108,7 @@ uses io:
         else:
             bin.raw("atomic store")
         bin.raw(" does not support memory order ")
-        bin.append(host.view(start, lex.end(t) - start))
+        bin.append(corpus.view(start, lex.end(t) - start))
         return lex.detail(t, "invalid atomic operation: ", bin.tail(mark))
     // Standalone i386 additionally implements 64-bit operations by
     // CMPXCHG8B. A portable object must honor the baseline target model.
@@ -117,7 +118,7 @@ uses io:
         let width_mark = bin.pos()
         bin.raw(host.triple())
         bin.raw(" atomic ")
-        bin.append(host.view(lex.begin(t) + 7, at - 8))
+        bin.append(corpus.view(lex.begin(t) + 7, at - 8))
         bin.raw(" (")
         bin.number(n * 8)
         bin.raw("-bit): unsupported atomic width ")
@@ -156,6 +157,6 @@ uses io:
         return signature(t, 13, FENCE)
     let start = lex.begin(t) + 7
     var end = start
-    while end < lex.end(t) && host.byte_at(end) != 95:
+    while end < lex.end(t) && corpus.byte_at(end) != 95:
         end += 1
     return invalid(t, start, end, "unsupported atomic operation ")

@@ -269,7 +269,7 @@ uses io:
        reaches_inside(sym.typ(writeback.lender(loan)), sym.typ(id), false, 0):
         return false
     let end = places.end(path)
-    return path <= 0 || !lex.eq(end, ".") && !lex.eq(end, "[") && !lex.eq(end, "(")
+    return path <= 0 || !lex.is(end, lex.DOT) && !lex.is(end, lex.LEFT) && !lex.is(end, lex.OPEN)
 
 // The next value of this place ends lists that other bindings can still name.
 pub func let_go_of(id: Int, t: Int) -> Int
@@ -317,14 +317,14 @@ uses io:
     var ty = sym.typ(id)
     var offset = 0
     var p = path + 1
-    while sym.record(ty) && lex.eq(p, "."):
+    while sym.record(ty) && lex.is(p, lex.DOT):
         let field = sym.field_index(ty - 32, p + 1)
         if field < 0:
             return false
         offset += sym.offset(ty - 32, field)
         ty = sym.argtype(ty - 32, field)
         p += 2
-    if p == path + 1 || lex.eq(p, ".") || lex.eq(p, "[") || lex.eq(p, "(") ||
+    if p == path + 1 || lex.is(p, lex.DOT) || lex.is(p, lex.LEFT) || lex.is(p, lex.OPEN) ||
        gen.destructor(ty) != 0 || !carries(ty):
         return false
     if sym.record(departing) && ir.op(ir.pc() - 1) != ir.RECORD:
@@ -489,7 +489,7 @@ func lends_callback(loan: Int) -> Bool
 uses io:
     var ty = sym.typ(writeback.lender(loan))
     var p = writeback.lent_path(loan) + 1
-    while p > 1 && lex.eq(p, ".") && sym.record(ty):
+    while p > 1 && lex.is(p, lex.DOT) && sym.record(ty):
         let field = sym.field_index(ty - 32, p + 1)
         if field < 0:
             break
@@ -559,7 +559,7 @@ uses io:
 // Whether the path of a loan of a list names one element.
 func element_path(path: Int) -> Bool
 uses io:
-    return path > 0 && lex.eq(path + 1, "[")
+    return path > 0 && lex.is(path + 1, lex.LEFT)
 
 func lists_of(ty: Int, list: Int, depth: Int) -> Bool:
     if ty == list:
@@ -630,8 +630,8 @@ uses io:
     var t = sym.body(id)
     while lex.kind(t) != 0 && (t == sym.body(id) || lex.line(t) == lex.line(t - 1) ||
        lex.col(t) > sym.margin(id)):
-        if lex.eq(t, "=") && lex.same(t + 1, value) && lex.eq(t + 2, ".") &&
-           lex.same(t + 3, sym.argname(owner, field)) && (record || !lex.eq(t + 4, ".")):
+        if lex.is(t, lex.ASSIGN) && lex.same(t + 1, value) && lex.is(t + 2, lex.DOT) &&
+           lex.same(t + 3, sym.argname(owner, field)) && (record || !lex.is(t + 4, lex.DOT)):
             return true
         t += 1
     return false
@@ -658,7 +658,7 @@ uses io:
         return lex.ownership(t, "two fields of the record have the same slice; use .copy()")
     var root = t
     var stop = lex.at()
-    while lex.eq(root, "(") && lex.eq(stop - 1, ")"):
+    while lex.is(root, lex.OPEN) && lex.is(stop - 1, lex.CLOSE):
         root += 1
         stop -= 1
     if sym.local_name(root) && loans.path_to(root, stop):

@@ -8,6 +8,7 @@ import link.fixups as links
 import base.output as bin
 import check.product as product
 import base.host as host
+import base.board as board
 
 const OFFSET: Int = 4096
 
@@ -16,7 +17,7 @@ pub func address() -> Int:
 
 // The address of a byte of the image file.
 pub func location(at: Int) -> Int:
-    return host.chip_start(host.FLASH) + at - OFFSET
+    return board.chip_start(board.FLASH) + at - OFFSET
 
 var top: Int
 
@@ -24,11 +25,11 @@ var top: Int
 // RAM: a stack that is too large leaves the RAM, and the chip stops instead of destroying
 // variables. Without a known size it takes the whole rest of the RAM.
 pub func place(stack_bytes: Int) -> Int:
-    let start0 = host.chip_start(host.RAM)
+    let start0 = board.chip_start(board.RAM)
     if stack_bytes >= 0:
         top = start0 + stack_bytes
         return elf.place_variables(top)
-    top = start0 + host.chip_bytes(host.RAM) & -16
+    top = start0 + board.chip_bytes(board.RAM) & -16
     return elf.place_variables(start0)
 
 pub func stack() -> Int:

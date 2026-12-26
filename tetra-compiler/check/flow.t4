@@ -36,7 +36,13 @@ import check.slots as slots
 import check.suite as suite
 import check.ui as ui
 import base.host as host
+import base.argv as argv
+import base.bundle as bundle
+import base.cache_rules as cache_rules
+import base.timing as timing
+import base.errors as errors
 import base.reports as reports
+import base.targets as targets
 import check.cleanup as cleanup
 import check.destruction as destruction
 import check.members as members
@@ -122,9 +128,9 @@ uses io:
 func value(indent: Int, expected: Int) -> Int
 uses io:
     expr.callback_type(expected)
-    if lex.eq(lex.at(), "catch"):
+    if lex.is(lex.at(), lex.CATCH):
         return recover(indent)
-    if lex.accept("match"):
+    if lex.skip(lex.MATCH):
         return match_body(indent, expected)
     return expr.operand_block(1, indent, recover)
 
@@ -132,14 +138,14 @@ func local(mutable: Bool, indent: Int) -> Int
 uses io:
     let t = lex.ident()
     var ty: Int = 0
-    let annotated = lex.accept(":")
+    let annotated = lex.skip(lex.COLON)
     if annotated:
         ty = catalog.checked_type()
         if mutable && sym.refined(ty):
             return lex.error(t, "use let for a refined binding; var does not prove where")
     lex.need("=")
     let start = lex.at()
-    if lex.eq(t - 1, "const") && (!annotated || ty != 0) && constants.foldable(ty):
+    if lex.is(t - 1, lex.CONST) && (!annotated || ty != 0) && constants.foldable(ty):
         let n = constants.read(sym.owner(sym.current()), ty)
         if !annotated:
             gen.hint_binding(t, constants.result())
@@ -153,7 +159,7 @@ uses io:
     let actual = members.name_array(value(indent, ty))
     if !annotated || ty == 19 && raw.view(actual):
         ty = sym.plain(actual)
-    if ty == 19 && sym.callable(actual) && lex.eq(start, "fn"):
+    if ty == 19 && sym.callable(actual) && lex.is(start, lex.FN):
         ty = actual
     if !annotated:
         gen.hint_binding(t, ty)
@@ -214,7 +220,7 @@ uses io:
 func owned_element(t: Int, record: Int) -> Int
 uses io:
     let id = sym.lookup(sym.owner(sym.current()), t)
-    if sym.ordinal(id) <= 0 || !lex.eq(lex.at(), "="):
+    if sym.ordinal(id) <= 0 || !lex.is(lex.at(), lex.ASSIGN):
         return lex.ownership(t, "owned fixed record put requires checked transfer authority")
     let address = sym.reserve(8)
     ir.emit(ir.SAVE, address, 0)
@@ -252,7 +258,7 @@ uses io:
         if members.leaves(record, 0) > 0:
             return owned_element(t, record)
         var offset = 0
-        while lex.accept("."):
+        while lex.skip(lex.DOT):
             if !sym.record(record):
                 return lex.error(t, "expected a record")
             let field = sym.field(record - 32, lex.ident())
@@ -348,7 +354,7 @@ uses io:
 // Only simple assignment narrows the RHS itself to the destination.
 func assignment_value(op: Int, indent: Int, ty: Int) -> Int
 uses io:
-    if lex.eq(op, "="):
+    if lex.is(op, lex.ASSIGN):
         return value(indent, ty)
     let start = lex.at()
     if lex.eq(op, "<<=") || lex.eq(op, ">>="):
@@ -371,7 +377,6 @@ uses io:
 
 func update(t: Int, start: Int, ty: Int) -> Int
 uses io:
-    let pos = lex.begin(t)
     if sym.floating(ty):
         if !lex.eq(t, "+=") && !lex.eq(t, "-=") && !lex.eq(t, "*=") && !lex.eq(t, "/="):
             return lex.error(t, "invalid floating point assignment")
@@ -379,7 +384,7 @@ uses io:
         return lex.syntax(t, "expected a numeric assignment")
     else if lex.eq(t, "/=") || lex.eq(t, "%="):
         constraints.divisor(start, lex.at())
-    return ir.emit(ir.BINARY, lex.span(pos, lex.end(t) - pos - 1, 0), ty)
+    return ir.emit(ir.BINARY, expr.operator(t), ty)
 
 func reinitialize(id: Int, start: Int, live_slice: Bool) -> Int
 uses io:
@@ -445,7 +450,7 @@ uses io:
         sensitive.escape(t, previous, sym.element(array))
         return physical.row(ir.ROW_STORE, array, 0)
     let external = sym.kind(id) == sym.C_STATIC
-    if lex.eq(lex.at(), "."):
+    if lex.is(lex.at(), lex.DOT):
         check_metadata(ty, lex.at() + 1)
     if !external && sym.kind(id) != 2 && sym.kind(id) != 5:
         return closures.readonly(id, t)
@@ -456,7 +461,7 @@ uses io:
         sensitive.escape(t, previous, ty)
         physical.pointer(ir.WRITEPTR, ty, 0)
         return ir.emit(ir.POP, 0, 0)
-    if lex.accept("."):
+    if lex.skip(lex.DOT):
         if !sym.record(ty):
             return lex.syntax(t, "expected a record")
         let repairing = id > 65536 && places.consumed(id - 65536)
@@ -468,7 +473,7 @@ uses io:
         leases.project(leases.value(), field, t)
         var offset = sym.offset(owner, field)
         var target = sym.argtype(owner, field)
-        while lex.accept("."):
+        while lex.skip(lex.DOT):
             check_metadata(target, lex.at())
             if sym.overlay(owner):
                 return lex.error(t, "assign the complete union member")
@@ -489,7 +494,7 @@ uses io:
             sensitive.escape(t, previous, target)
             physical.pointer(ir.WRITEPTR, target, 0)
             return ir.emit(ir.POP, 0, 0)
-        if lex.accept("["):
+        if lex.skip(lex.LEFT):
             ir.emit(ir.FIELD, offset, sym.returned(target))
             return element(t, target)
         expr.check_store(t, id, target)
@@ -574,7 +579,7 @@ uses io:
                 places.replace(id, 0)
         ir.emit(ir.SETFIELD, offset, sym.returned(target))
         return members.settle_lists(id, offset)
-    if lex.accept("["):
+    if lex.skip(lex.LEFT):
         expr.place(id)
         return element(t, ty)
     expr.check_store(t, id, ty)
@@ -620,7 +625,7 @@ uses io:
         if !table:
             loans.replace(id)
         if sym.inout_slice(id) && !table:
-            if host.riscv() || host.thumb() || host.arm64() && host.bare():
+            if !targets.has(targets.LISTS):
                 return lex.named_owner(t, t, t, "this target cannot replace the list '",
                     "' of the caller, change its elements")
             expr.place(id)
@@ -696,12 +701,12 @@ uses io:
         return lex.named_owner(t, t, t, "a handle has one binding for its whole life: '",
             "' cannot be replaced, bind a new name")
     let op = lex.take()
-    let text_cell = ty == 3 && sym.indirect(id) && members.supported() && lex.eq(op, "=")
+    let text_cell = ty == 3 && sym.indirect(id) && members.supported() && lex.is(op, lex.ASSIGN)
     if external:
         expr.external_address(id, t)
     else if sym.indirect(id) && !text_cell:
         ir.emit(ir.LOCAL, sym.value(id), 0)
-    if !lex.eq(op, "="):
+    if !lex.is(op, lex.ASSIGN):
         if sym.refined(ty):
             return lex.error(t, "compound assignment needs a new where proof")
         if external:
@@ -712,7 +717,7 @@ uses io:
     let actual = assignment_value(op, lex.col(t), ty)
     regions.assigned(id, start, ty)
     sensitive.escape(t, previous, ty)
-    if lex.eq(op, "=") && !expr.implicit_integer(start, ty, actual):
+    if lex.is(op, lex.ASSIGN) && !expr.implicit_integer(start, ty, actual):
         sym.compatible(t, ty, actual)
     if sym.callable(ty):
         members.moves(false)
@@ -727,7 +732,7 @@ uses io:
         views.renewed(id, t, true)
         members.retire_callbacks(sym.value(id), ty, 0, 0)
         views.released()
-    if ty == 3 && lex.eq(op, "="):
+    if ty == 3 && lex.is(op, lex.ASSIGN):
         loans.replace(id)
         if ir.op(ir.pc() - 1) == ir.TEXT_WINDOW && views.references(id) &&
            !views.explicit_borrow():
@@ -755,7 +760,7 @@ uses io:
     leases.bind(id, ty)
     sym.remember_callback(id, sym.callback_target(actual, start))
     constraints.check_alias(ty, t, start, lex.at())
-    if !lex.eq(op, "="):
+    if !lex.is(op, lex.ASSIGN):
         update(op, start, ty)
     places.replace(id, t)
     views.attach(id, ty)
@@ -763,7 +768,7 @@ uses io:
         physical.pointer(ir.WRITEPTR, ty, 0)
         return ir.emit(ir.POP, 0, 0)
     if sym.kind(id) == 2:
-        if ty == 3 && lex.eq(op, "="):
+        if ty == 3 && lex.is(op, lex.ASSIGN):
             members.overwrite_image(id)
         return ir.emit(ir.STORE, sym.value(id), 0)
     if text_cell:
@@ -835,7 +840,7 @@ func cases(indent: Int, expected: Int, t: Int, ty: Int, parent: Int, owner: Int)
 uses io:
     let tagged = variants.tagged(ty)
     let opaque = !patterns.scalar(ty) && !patterns.tuple(ty) && !tagged
-    if opaque && !lex.eq(t, "catch"):
+    if opaque && !lex.is(t, lex.CATCH):
         return lex.error(t, "expected an enum, optional, tuple or scalar")
     let base = patterns.mark()
     let controls = patterns.controls()
@@ -849,7 +854,7 @@ uses io:
     ir.emit(ir.SAVE, slot, 0)
     let error_scope = cleanup.mark()
     var temporary = false
-    if lex.eq(t, "catch") && owner == 0:
+    if lex.is(t, lex.CATCH) && owner == 0:
         members.caught(slot, ty)
     else if parent == 0 && owner == 0:
         temporary = members.matched(slot, ty)
@@ -878,10 +883,10 @@ uses io:
     // Both aligned arms and a single indented group are valid. The first
     // arm determines the margin; a dedented case belongs to an outer match.
     let margin = lex.col(lex.at())
-    if !lex.eq(lex.at(), "case") || !braces && margin < indent:
+    if !lex.is(lex.at(), lex.CASE) || !braces && margin < indent:
         return lex.syntax(lex.at(), "expected a match case")
     var truth: Int = 0
-    while (braces || margin >= indent && lex.col(lex.at()) == margin) && lex.accept("case"):
+    while (braces || margin >= indent && lex.col(lex.at()) == margin) && lex.skip(lex.CASE):
         let mark = sym.depth()
         let changes = places.checkpoint()
         var reaches = true
@@ -906,7 +911,7 @@ uses io:
         let rejected = patterns.rejected()
         let wildcard = tag == patterns.ANY
         fallback = wildcard
-        let guard = lex.accept("if")
+        let guard = lex.skip(lex.IF)
         if !guard:
             patterns.remember(base, tag, token)
             if wildcard:
@@ -996,12 +1001,12 @@ uses io:
         ir.patch(done, ir.pc())
         done = previous
     patterns.join(controls)
-    if temporary || lex.eq(t, "catch"):
+    if temporary || lex.is(t, lex.CATCH):
         cleanup.emit(error_scope)
         cleanup.leave(error_scope)
     if expected < 0:
         return stops
-    if lex.eq(t - 1, "match"):
+    if lex.is(t - 1, lex.MATCH):
         regions.joined(t - 1, results)
     views.set_loans(merged_loans)
     ir.emit(ir.LOCAL, output, 0)
@@ -1012,7 +1017,7 @@ func conditional_binding() -> Int
 uses io:
     let first = lex.at()
     while lex.kind(lex.at()) != 0 && lex.line(lex.at()) == lex.line(first):
-        if lex.eq(lex.at(), "="):
+        if lex.is(lex.at(), lex.ASSIGN):
             break
         lex.take()
     lex.need("=")
@@ -1036,7 +1041,7 @@ uses io:
     patterns.part_of(input, end)
     lex.seek(first)
     var tag: Int = 1
-    if variants.optional(ty) && !lex.eq(first, "none") && !lex.eq(first + 1, "("):
+    if variants.optional(ty) && !lex.is(first, lex.NONE) && !lex.is(first + 1, lex.OPEN):
         patterns.optional(ty - 32, slot, lex.ident())
         ir.emit(ir.LOCAL, slot, 0)
         ir.emit(ir.TAG, tag, 0)
@@ -1083,7 +1088,7 @@ uses io:
     lex.need("else")
     // The exit may follow the colon as one statement on the same line.
     let row = lex.line(lex.at())
-    let single = lex.eq(lex.at(), ":") && lex.kind(lex.at() + 1) != 0 &&
+    let single = lex.is(lex.at(), lex.COLON) && lex.kind(lex.at() + 1) != 0 &&
         lex.line(lex.at() + 1) == row
     if single:
         lex.need(":")
@@ -1128,7 +1133,7 @@ uses io:
     let locals = sym.depth()
     let subjects = cleanup.mark()
     let copies = views.copies_so_far()
-    if lex.accept("let"):
+    if lex.skip(lex.LET):
         conditional_binding()
     else:
         condition(t)
@@ -1146,18 +1151,18 @@ uses io:
     cleanup.leave(resources)
     constraints.leave(mark)
     sym.scope(locals)
-    let constant = lex.eq(t + 1, ":")
-    let reachable = !constant || !lex.eq(t, "false")
+    let constant = lex.is(t + 1, lex.COLON)
+    let reachable = !constant || !lex.is(t, lex.FALSE)
     let reaches_yes = yes != 1 && reachable
-    var reaches_no = !constant || !lex.eq(t, "true")
+    var reaches_no = !constant || !lex.is(t, lex.TRUE)
     let saved = places.next_path(incoming, locals, reaches_yes)
     places.arm(indent, 2)
-    if (braces || lex.col(lex.at()) == indent) && lex.accept("else"):
+    if (braces || lex.col(lex.at()) == indent) && lex.skip(lex.ELSE):
         let done = ir.emit(ir.JUMP, 0, 0)
         ir.patch(other, ir.pc())
         constraints.guard(t, stop, false)
         var no: Int = 0
-        if lex.accept("if"):
+        if lex.skip(lex.IF):
             no = branch(indent)
         else:
             lex.open_block()
@@ -1194,7 +1199,7 @@ var loop_items_at: Int
 func itself(first: Int, last: Int, id: Int) -> Bool:
     var t = first
     var stop = last
-    while lex.eq(t, "(") && lex.eq(stop - 1, ")"):
+    while lex.is(t, lex.OPEN) && lex.is(stop - 1, lex.CLOSE):
         t += 1
         stop -= 1
     return t + 1 == stop && lex.kind(t) == 1 && sym.local_id(t) == id
@@ -1244,7 +1249,7 @@ uses io:
     exits = 0
     let t = lex.at()
     var runs = REPEATS
-    if lex.eq(t, "false") && (lex.eq(t + 1, ":") || lex.eq(t + 1, "{")):
+    if lex.is(t, lex.FALSE) && (lex.is(t + 1, lex.COLON) || lex.is(t + 1, lex.BEGIN)):
         runs = 0
     condition(t)
     lex.open_block()
@@ -1255,25 +1260,25 @@ uses io:
     return 0
 
 func grouped_range() -> Bool:
-    if !lex.eq(lex.at(), "("):
+    if !lex.is(lex.at(), lex.OPEN):
         return false
     var depth: Int = 1
     var i = lex.at() + 1
     while depth > 0 && lex.kind(i) != 0:
-        if depth == 1 && (lex.eq(i, "..<") || lex.eq(i, "..=")):
+        if depth == 1 && (lex.is(i, lex.UNTIL) || lex.is(i, lex.THROUGH)):
             return true
-        if lex.eq(i, "("):
+        if lex.is(i, lex.OPEN):
             depth += 1
-        if lex.eq(i, ")"):
+        if lex.is(i, lex.CLOSE):
             depth -= 1
         i += 1
     return false
 
 func iterations(t: Int) -> Int
 uses io:
-    let inclusive = lex.eq(t + 1, "..=")
-    if lex.kind(t) != 2 || !inclusive && !lex.eq(t + 1, "..<") || lex.kind(t + 2) != 2 ||
-       !lex.eq(t + 3, ":") && !lex.eq(t + 3, "{") && !lex.eq(t + 3, ")"):
+    let inclusive = lex.is(t + 1, lex.THROUGH)
+    if lex.kind(t) != 2 || !inclusive && !lex.is(t + 1, lex.UNTIL) || lex.kind(t + 2) != 2 ||
+       !lex.is(t + 3, lex.COLON) && !lex.is(t + 3, lex.BEGIN) && !lex.is(t + 3, lex.CLOSE):
         return REPEATS
     var span = lex.number(t + 2) - lex.number(t)
     if inclusive:
@@ -1310,8 +1315,8 @@ uses io:
     var element: Int = 1
     var layout = source
     let records = expr.inline_record(source)
-    let inclusive = lex.accept("..=")
-    if inclusive || lex.accept("..<"):
+    let inclusive = lex.skip(lex.THROUGH)
+    if inclusive || lex.skip(lex.UNTIL):
         sym.compatible(name, 1, source)
         ir.emit(ir.SAVE, index, 0)
         sym.compatible(name, 1, expr.parse(1))
@@ -1530,13 +1535,13 @@ uses io:
     regions.start_statement()
     ir.mark(lex.line(t))
     let owner = sym.owner(sym.current())
-    if owner != 0 && lex.eq(t, "core") && lex.eq(t + 1, "."):
+    if owner != 0 && lex.is(t, lex.CORE) && lex.is(t + 1, lex.DOT):
         if owner == catalog.actor_unit() && lex.eq(t + 2, "actor_event"):
             return metric(true)
         if owner == catalog.allocator_unit() &&
            (lex.eq(t + 2, "heap_event") || lex.eq(t + 2, "owner_event")):
             return metric(false)
-    if lex.accept("expect"):
+    if lex.skip(lex.EXPECT):
         if sym.kind(sym.current()) != suite.TEST || deferring != 0:
             return lex.error(t, "expect requires a test body")
         let condition = lex.at()
@@ -1548,17 +1553,17 @@ uses io:
         outcome.finish(false)
         ir.patch(passed, ir.pc())
         return 0
-    if lex.eq(t, "free"):
+    if lex.is(t, lex.FREE):
         return lex.release_island(t)
     // A match is a value expression, not a place. Resolve its alternatives
     // before rejecting the drop so a common loan still has a source.
-    if lex.eq(t, "drop") && lex.eq(t + 1, "(") && lex.eq(t + 2, "match"):
+    if lex.is(t, lex.DROP) && lex.is(t + 1, lex.OPEN) && lex.is(t + 2, lex.MATCH):
         lex.take()
         lex.take()
         let result = value(indent, 0)
         lex.need(")")
         return leases.reject_temporary(t, result)
-    if lex.accept("defer"):
+    if lex.skip(lex.DEFER):
         if deferring != 0:
             return lex.error(t, "nested defer")
         lex.open_block()
@@ -1574,7 +1579,7 @@ uses io:
         repeat_at = outer
         cleanup.deferred(first)
         return 0
-    if lex.accept("throw"):
+    if lex.skip(lex.THROW):
         ui.validate(t)
         if deferring != 0:
             return lex.error(t, "throw inside defer")
@@ -1605,13 +1610,13 @@ uses io:
         views.leaving(t, failure)
         sensitive.escape(t, error_source, failure)
         return outcome.propagate(t, failure)
-    if lex.accept("return"):
+    if lex.skip(lex.RETURN):
         ui.validate(t)
         if deferring != 0:
             return lex.error(t, "return inside defer")
         let ty = outcome.result(sym.typ(sym.current()))
         let end = lex.at()
-        let bare = lex.kind(end) == 0 || lex.eq(end, ";") || lex.eq(end, "}") ||
+        let bare = lex.kind(end) == 0 || lex.is(end, lex.SEMICOLON) || lex.is(end, lex.END) ||
             lex.line(t) != lex.line(end)
         if ty == 0 && bare:
             ir.emit(ir.IMM, 0, 0)
@@ -1640,28 +1645,28 @@ uses io:
             sensitive.escape(t, source, ty)
             constraints.check_alias(ty, 0, start, lex.at())
         return outcome.finish(false)
-    if lex.accept("if"):
+    if lex.skip(lex.IF):
         return branch(indent)
-    if lex.eq(t + 1, "let") && lex.accept("guard"):
+    if lex.is(t + 1, lex.LET) && lex.accept("guard"):
         return guard_binding(indent)
-    if lex.accept("match"):
+    if lex.skip(lex.MATCH):
         return match_body(indent, -1)
-    if lex.accept("while"):
+    if lex.skip(lex.WHILE):
         return loop_body(indent)
-    if lex.accept("for"):
+    if lex.skip(lex.FOR):
         return iteration(indent)
-    if lex.accept("break") || lex.accept("continue"):
+    if lex.skip(lex.BREAK) || lex.skip(lex.CONTINUE):
         if repeat_at == 0:
             return lex.error(t, "loop control outside loop")
         places.stable(0, sym.depth(), 0, t)
         views.leave_scope(places.outer_slots(), t)
         places.loop_edge(t)
-        if !lex.eq(t, "break"):
+        if !lex.is(t, lex.BREAK):
             next_item()
             leases.repeats(t)
         places.settle(0)
         cleanup.emit(loop_mark)
-        if lex.eq(t, "break"):
+        if lex.is(t, lex.BREAK):
             exits = ir.emit(ir.JUMP, exits, 0)
         else:
             ir.emit(ir.JUMP, repeat_at, 0)
@@ -1671,22 +1676,23 @@ uses io:
     if lex.eq(t, "arena") && regions.opens(t + 1):
         lex.take()
         return arena_body(t, indent)
-    if lex.accept("unsafe"):
+    if lex.skip(lex.UNSAFE):
         manifest.foreign(t)
         lex.open_block()
         expr.safety(1)
         let stop = block(indent)
         expr.safety(-1)
         return stop
-    if lex.accept("var") || lex.accept("let") || lex.accept("val") || lex.accept("const"):
-        local(lex.eq(t, "var"), indent)
+    if lex.skip(lex.VAR) || lex.skip(lex.LET) || lex.skip(lex.VAL) || lex.skip(lex.CONST):
+        local(lex.is(t, lex.VAR), indent)
         return 0
     let next = t + 1
     var tail = next
     while lex.member(tail):
         tail += 2
-    let field = tail != next && (lex.eq(tail, "=") || lex.assignment(tail) || lex.eq(tail, "["))
-    if field || lex.assignment(next) || lex.eq(next, "=") || lex.eq(next, "["):
+    let field = tail != next && (lex.is(tail, lex.ASSIGN) || lex.assignment(tail) ||
+        lex.is(tail, lex.LEFT))
+    if field || lex.assignment(next) || lex.is(next, lex.ASSIGN) || lex.is(next, lex.LEFT):
         let written = sym.lookup(sym.owner(sym.current()), t)
         assign()
         views.stored_at(written, t)
@@ -1705,7 +1711,7 @@ uses io:
 
 func block(parent: Int) -> Int
 uses io:
-    let braces = lex.eq(lex.at() - 1, "{")
+    let braces = lex.is(lex.at() - 1, lex.BEGIN)
     // Function and closure bodies use the declaration margin even when
     // their parameter lists wrap. Use the same boundary as cataloging.
     var margin = parent
@@ -1724,12 +1730,13 @@ uses io:
     var prior_loop: Int = 0
     var reachable = false
     while lex.inside(braces, margin):
-        if lex.accept(";"):
+        if lex.skip(lex.SEMICOLON):
             continue
         let at = lex.at()
-        if lex.eq(at, "{"):
+        if lex.is(at, lex.BEGIN):
             return lex.syntax(at, "inconsistent indentation")
-        if lex.kind(at) != 1 || lex.eq(at, "true") || lex.eq(at, "false") || lex.eq(at, "none"):
+        if lex.kind(at) != 1 || lex.is(at, lex.TRUE) || lex.is(at, lex.FALSE) ||
+           lex.is(at, lex.NONE):
             return lex.syntax(at, "expected statement")
         let held = cleanup.watched()
         let ends = statement(lex.col(at))
@@ -2016,8 +2023,8 @@ uses io:
         partial_match = 0
         let counter = outcome.budget_enter(id)
         var stop: Int = 1
-        let trailing = lex.eq(sym.token(id), "{")
-        if trailing || lex.eq(sym.body(id) - 1, "="):
+        let trailing = lex.is(sym.token(id), lex.BEGIN)
+        if trailing || lex.is(sym.body(id) - 1, lex.ASSIGN):
             let result = outcome.result(sym.typ(id))
             let first = lex.at()
             views.restore(0)
@@ -2043,7 +2050,7 @@ uses io:
             else if defaults.end_of(id) != 0:
                 if lex.at() != defaults.end_of(id):
                     return lex.syntax(lex.at(), "unexpected token in default expression")
-            else if !lex.eq(sym.token(id), "fn") && lex.kind(lex.at()) != 0 &&
+            else if !lex.is(sym.token(id), lex.FN) && lex.kind(lex.at()) != 0 &&
                lex.col(lex.at()) > sym.margin(id):
                 return lex.error(lex.at(), "unexpected token after expression body")
             outcome.finish(false)

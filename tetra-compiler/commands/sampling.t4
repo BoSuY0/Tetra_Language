@@ -10,7 +10,7 @@ import build.samples as samples
 import commands.target_process as target
 import lib.core.wire as wire
 import base.clock as clock
-import base.host as host
+import base.errors as errors
 import base.process as process
 
 pub struct Run:
@@ -32,7 +32,7 @@ func fail(pid: Int, msg: borrow String) -> Int
 uses io:
     target.signal(pid, 9)
     target.reap(pid)
-    return host.fail(msg)
+    return errors.fail(msg)
 
 func stop(pid: Int, requested: Bool) -> Int
 uses io:
@@ -50,7 +50,7 @@ uses io:
         return GRACEFUL
     if status == 15:
         return SIGNAL
-    return host.fail("measured process failed after sampler SIGTERM")
+    return errors.fail("measured process failed after sampler SIGTERM")
 
 func collect(
     pid: Int, start: i64, w: borrow spec.Work, s: borrow spec.Schedule,
@@ -77,13 +77,13 @@ uses io:
         if process.ended(pid):
             let code = target.reap(pid)
             if code != 0 || ready != 0:
-                return host.fail("measured executable failed or exited before sampler stop")
+                return errors.fail("measured executable failed or exited before sampler stop")
             if interactive:
                 if !driver:
-                    return host.fail("missing first interaction sample")
+                    return errors.fail("missing first interaction sample")
                 while !actions.done():
                     if clock.now() >= deadline:
-                        return host.fail("incomplete action trace")
+                        return errors.fail("incomplete action trace")
                     clock.until(clock.now() + 1000000i64)
             return NATURAL
         let observed = group.sample(pid, buf)

@@ -10,7 +10,8 @@ import base.spelling as str
 import lib.core.wire as wire
 import base.output as bin
 import base.clock as clock
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 import base.targets as targets
 
 pub struct Plan:
@@ -50,7 +51,7 @@ uses io:
     if flags.has("diagnostics") && output.value(flags.position("diagnostics")) < 0:
         return output.invalid("expected --diagnostics text, json or toon")
     if flags.has("jobs"):
-        host.positive(flags.position("jobs"))
+        argv.positive(flags.position("jobs"))
     return 0
 
 pub func kind(i: Int) -> String:
@@ -74,17 +75,17 @@ uses io:
     while sep < s.len && wire.view_byte(s, sep) != 58:
         sep += 1
     if sep + 1 >= s.len:
-        return host.fail("expected --change-file kind:path")
+        return errors.fail("expected --change-file kind:path")
     let key = str.intern(lines.trim(paths.slice(s, 0, sep)))
     let name = lines.trim(paths.slice(s, sep + 1, s.len))
     var index = 0
     while index < 5 && !str.is(key, kind(index)):
         index += 1
     if index == 5 || changes[index] != 0 || name.len == 0:
-        return host.fail("invalid or duplicate --change-file kind")
+        return errors.fail("invalid or duplicate --change-file kind")
     let path = paths.absolute(paths.clean(name))
     if paths.kind(path) != 8 || pkg.resolve(path) != path:
-        return host.fail("expected a regular Surface input")
+        return errors.fail("expected a regular Surface input")
     changes[index] = path
     return index
 
@@ -102,7 +103,7 @@ uses io:
     let project = projects.open(path)
     if paths.kind(path) == 4:
         if project == 0:
-            host.fail("expected a Surface source or project")
+            errors.fail("expected a Surface source or project")
         path = projects.entry(project)
     var target = flags.value("target")
     if target == 0:
@@ -112,7 +113,7 @@ uses io:
         target = str.literal(targets.name(platform))
     let web = str.is(target, "wasm32-web")
     if !web && !str.is(target, "linux-x64"):
-        host.fail("surface dev supports linux-x64 and wasm32-web")
+        errors.fail("surface dev supports linux-x64 and wasm32-web")
     var change = flags.occurrence("change-file", 0)
     while change != 0:
         add(change)
@@ -125,10 +126,10 @@ uses io:
     let live = watch && web && count == 0
     let interval = clock.duration(str.text(flags.option("poll-interval", "100ms")))
     if live && (interval < 25000000i64 || interval > 5000000000i64):
-        host.fail("surface dev web watch requires a 25ms..5s polling interval")
+        errors.fail("surface dev web watch requires a 25ms..5s polling interval")
     let report = flags.path("report")
     if report != 0 && paths.kind(report) != 0:
-        host.fail("expected a new Surface dev report")
+        errors.fail("expected a new Surface dev report")
     return Plan(input: path, web: web, target: target, watch: watch, live: live,
         report: report, diagnostics: mode, interval: interval,
         listen: flags.option("listen", "127.0.0.1:0"),

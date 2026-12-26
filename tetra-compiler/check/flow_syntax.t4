@@ -9,7 +9,8 @@ import check.quoted as quoted
 import check.token_data as tape
 import lib.core.wire as wire
 import base.files as files
-import base.host as host
+import base.corpus as corpus
+import base.errors as compiler_errors
 
 pub const FILE: Int = 1
 pub const PROGRAM: Int = 2
@@ -134,7 +135,7 @@ pub func problems() -> Int:
 pub func node(i: Int) -> Node
 uses io:
     if i < 0 || i >= total:
-        host.fail("syntax node out of bounds")
+        compiler_errors.fail("syntax node out of bounds")
     var spelling = wire.view(original, starts[i], lengths[i])
     if kinds[i] == MODULE || kinds[i] == IMPORT || kinds[i] == ENTRY:
         spelling = wire.view(names, starts[i], lengths[i])
@@ -151,7 +152,7 @@ uses io:
 pub func diagnostic(i: Int) -> Diagnostic
 uses io:
     if i < 0 || i >= errors:
-        host.fail("syntax diagnostic out of bounds")
+        compiler_errors.fail("syntax diagnostic out of bounds")
     let k = order[i]
     return Diagnostic(code: wire.text_view("TETRA0001"), severity: wire.text_view("error"),
         file: path,
@@ -205,15 +206,15 @@ func finish(i: Int) -> Bool:
 
 func load(src: wire.View) -> Int
 uses io:
-    host.reset_document()
+    corpus.reset_document()
     if src.len > 0:
-        host.generated(src)
-    return host.append("\n")
+        corpus.generated(src)
+    return corpus.append("\n")
 
 pub func parse(src: wire.View, file: wire.View, mode: Int) -> Bool
 uses io:
     if !wire.valid_view(src) || src.len > LIMIT || mode < FILE || mode > RECOVER:
-        host.fail("invalid syntax document request")
+        compiler_errors.fail("invalid syntax document request")
     if !opened:
         original = wire.allocate(LIMIT)
         masked = wire.allocate(LIMIT)
@@ -222,10 +223,10 @@ uses io:
         names = wire.allocate(LIMIT)
         if original.status != 0 || masked.status != 0 || spans.status != 0 ||
            messages.status != 0 || names.status != 0:
-            host.fail("cannot allocate syntax buffers")
+            compiler_errors.fail("cannot allocate syntax buffers")
         opened = true
     if !wire.put_view(original, 0, src):
-        host.fail("cannot copy syntax document")
+        compiler_errors.fail("cannot copy syntax document")
     size = src.len
     path = file
     total = 0
@@ -267,7 +268,7 @@ uses io:
                 if !declaration() && !failed:
                     reject(DECLARATION)
                 if !failed && before == lex.at():
-                    host.fail("syntax parser did not advance")
+                    compiler_errors.fail("syntax parser did not advance")
             // The reference keeps one lookahead token. A failing lookahead
             // supersedes an error on the current token, not an earlier one.
             if bad != 0 && lex.at() + 1 >= bad:
@@ -284,5 +285,5 @@ uses io:
             return false
         if first != 0:
             first = compact(first)
-    host.fail("syntax recovery did not advance")
+    compiler_errors.fail("syntax recovery did not advance")
     return false

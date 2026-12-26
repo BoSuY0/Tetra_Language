@@ -28,13 +28,13 @@ uses io:
         "diagnostic corpus decisions differ from reference")
 
 func syntax_target(t: Int) -> Int:
-    if host.argument(t, "parser"):
+    if argv.argument(t, "parser"):
         return PARSER
-    if host.argument(t, "diagnostics"):
+    if argv.argument(t, "diagnostics"):
         return DIAGNOSTICS
-    if host.argument(t, "valid"):
+    if argv.argument(t, "valid"):
         return VALID
-    if host.argument(t, "errors"):
+    if argv.argument(t, "errors"):
         return ERRORS
     return 0
 

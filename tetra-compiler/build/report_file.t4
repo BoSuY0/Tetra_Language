@@ -9,6 +9,8 @@ import base.output as bin
 import base.json_writer as json
 import base.generated as generated
 import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 var fd: Int
 
@@ -21,8 +23,8 @@ uses io:
     if host.build_manifest() != 0:
         str.start()
         let name = paths.absolute(str.join(str.intern(host.destination()), suffix, 0))
-        if paths.absolute(str.intern(host.argument_view(host.build_manifest()))) == name:
-            return host.fail("build manifest conflicts with a compiler report")
+        if paths.absolute(str.intern(argv.view(host.build_manifest()))) == name:
+            return errors.fail("build manifest conflicts with a compiler report")
     return artifact.check(suffix)
 
 pub func open(suffix: borrow String, check: Bool) -> Bool

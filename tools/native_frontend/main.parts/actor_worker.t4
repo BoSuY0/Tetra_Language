@@ -93,7 +93,7 @@ uses io:
 func check_actor_api() -> Int
 uses io:
     let type_name = wire.text_view("RemoteMsg")
-    let start = host.generated(type_name)
+    let start = source_corpus.generated(type_name)
     let base = actor_api.entry_hash(start, start + type_name.len, -2128831035) & 0x7fffff00
     require(base == 0x31b33200 && base + 7 == 0x31b33207, "typed actor message tag changed")
     let old = packet.legacy_handle(2, 7)

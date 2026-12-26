@@ -10,7 +10,7 @@ import base.clock as clock
 import base.column as col
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.errors as errors
 
 var previous: ptr
 var current: ptr
@@ -119,10 +119,10 @@ uses io:
     let u = field(buf, user)
     let s = field(buf, system)
     if birth <= 0i64 || u < 0i64 || s < 0i64:
-        return host.fail("invalid process tick identity")
+        return errors.fail("invalid process tick identity")
     let index = slot(current, pass, pid, birth)
     if index >= 0:
-        return host.fail("duplicate process observation")
+        return errors.fail("duplicate process observation")
     let dst = (-index - 1) * 4
     col.store(current, dst, pass as i64 << 32 | pid as i64)
     col.store(current, dst + 1, birth)
@@ -147,7 +147,7 @@ pub func sample(group: Int, buf: inout wire.Buffer) -> Int
 uses io:
     let root = files.own_directory(-100, wire.text_view("/proc"), false)
     if root < 0:
-        return host.fail("cannot open procfs")
+        return errors.fail("cannot open procfs")
     defer:
         files.close(root)
     var p = samples.Point(time: 0i64, processes: 0, rss: 0i64, pss: 0i64, user: 0i64, system: 0i64)
@@ -166,7 +166,7 @@ uses io:
         if step == -5:
             continue
         if step < 0:
-            return host.fail("cannot list processes")
+            return errors.fail("cannot list processes")
         let name = entries.name(0)
         let pid = decimal(name, 0, name.len) as Int
         if pid > 0:
@@ -175,7 +175,7 @@ uses io:
                 if member(fd, group, buf):
                     count += 1
                     if count > 32768:
-                        return host.fail("measured process group too large")
+                        return errors.fail("measured process group too large")
                     observe(fd, pid, buf, p)
                     if pid == group:
                         seen = true

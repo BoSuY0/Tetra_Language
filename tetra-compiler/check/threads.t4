@@ -4,7 +4,7 @@ module check.threads
 
 import check.lexer as lex
 import check.code as ir
-import base.host as host
+import base.corpus as corpus
 import check.symbols as sym
 import check.turns as turns
 import check.widths as widths
@@ -66,8 +66,8 @@ pub func result(t: Int) -> Int
 uses io:
     if response == 0:
         response = sym.fresh(0, t, 6, false)
-        sym.parameter(response, lex.span(host.append("error"), 5, 1), 1)
-        sym.parameter(response, lex.span(host.append("value"), 5, 1), 1)
+        sym.parameter(response, lex.span(corpus.append("error"), 5, 1), 1)
+        sym.parameter(response, lex.span(corpus.append("value"), 5, 1), 1)
     return response + 32
 
 func enqueue(id: Int) -> Int:

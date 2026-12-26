@@ -11,7 +11,7 @@ import check.ssa as ssa
 import opt.lifetime as lifetime
 import check.stack as stack
 import base.column as column
-import base.host as host
+import base.errors as compiler_errors
 import check.sensitive as sensitive
 import check.symbols as sym
 
@@ -116,7 +116,7 @@ uses io:
     if offset > 0:
         index = arity + hidden - (offset - 8) / 8
     if index < 0 || index >= locals:
-        return host.fail("interface: invalid local")
+        return compiler_errors.fail("interface: invalid local")
     return index
 
 // Portable summaries have an arity limit. For wider native-only calls
@@ -129,7 +129,7 @@ func parameter(i: Int) -> Int:
 func pop(n: Int, filter: Int) -> Int
 uses io:
     if n < 0 || top < locals + n:
-        return host.fail("interface: invalid operands")
+        return compiler_errors.fail("interface: invalid operands")
     top -= n
     var mask: Int = 0
     var i: Int = 0
@@ -142,7 +142,7 @@ uses io:
 func push(mask: Int) -> Int
 uses io:
     if top >= 512:
-        return host.fail("interface: expression limit")
+        return compiler_errors.fail("interface: expression limit")
     values[top] = mask
     receivers[top] = -1
     top += 1
@@ -198,6 +198,11 @@ uses io:
                 targets[index] = -1
         pc += 1
     return pc
+
+// The sources of all operands of this instruction together.
+func drain(pc: Int) -> Int
+uses io:
+    return pop(stack.takes(pc), -1)
 
 func transfer(id: Int, pc: Int) -> Int
 uses io:
@@ -260,11 +265,11 @@ uses io:
             return pop(1, -1)
         if private_bytes:
             if tag == ir.RAW_LOOKUP:
-                return push(pop(1 + b, -1))
+                return push(drain(pc))
             if tag == ir.RAW_ALLOC && b != 0:
                 return 0
             if tag == ir.ATOMIC:
-                let sources0 = pop(b, -1) | control
+                let sources0 = drain(pc) | control
                 if sources0 != 0:
                     note(id, UNKNOWN | OUTPUT)
                 return push(sources0)
@@ -282,7 +287,7 @@ uses io:
         if tag == ir.TAG || tag == ir.EXISTS || tag == ir.SEAL:
             return 0
         if tag == ir.ISLAND_TAKE:
-            return push(pop(2, -1))
+            return push(drain(pc))
         if tag == ir.ISLAND_CLOSE || tag == ir.RELEASE:
             return pop(1, -1)
         if tag == ir.SETFIELD || tag == ir.REPLACE_SLICE:
@@ -321,14 +326,14 @@ uses io:
         if tag == ir.PUT || tag == ir.ROW_STORE:
             return assign(id, 3)
         if tag == ir.DYNAMIC || tag == ir.C_INDIRECT || tag == ir.THREAD:
-            visible(id, pop(b + 1, -1))
+            visible(id, drain(pc))
             return push(0)
         if tag == ir.FOREIGN || tag == ir.SYSTEM || tag == ir.BROKER ||
            tag == ir.DESCRIPTOR || tag == ir.ATOMIC || tag == ir.CHANNEL_SEND:
-            visible(id, pop(b, -1))
+            visible(id, drain(pc))
             return push(0)
         if tag == ir.WRITEPTR || tag == ir.COPY_INTO:
-            visible(id, pop(2, -1))
+            visible(id, drain(pc))
             return push(0)
         if tag == ir.CAST:
             // An unchecked scalar conversion cannot grant declassification.
@@ -342,16 +347,16 @@ uses io:
         visible(id, pop(1, -1))
         return push(0)
     if tag == ir.RECORD:
-        return push(pop(sym.size(b), -1))
+        return push(drain(pc))
     if tag == ir.INDEX:
-        let indexed = pop(2, -1) | IMPLICIT
+        let indexed = drain(pc) | IMPLICIT
         let base = receivers[top]
         push(indexed)
         receivers[top - 1] = base
         return indexed
     if tag == ir.BINARY || tag == ir.OFFSET || tag == ir.LESS || tag == ir.ROTATE ||
        tag == ir.EQUAL_TAG:
-        return push(pop(2, -1))
+        return push(drain(pc))
     if tag == ir.CAST:
         note(id, UNKNOWN | OUTPUT)
         return 0
@@ -361,13 +366,13 @@ uses io:
     if tag == ir.DEREF || tag == ir.COMPLEMENT || tag == ir.DATA || tag == ir.NEW:
         return 0
     if tag == ir.WINDOW || tag == ir.TEXT_WINDOW:
-        return push(pop(3, -1))
+        return push(drain(pc))
     if tag == ir.WRITE || tag == ir.SETFIELD:
-        return pop(2, -1)
+        return drain(pc)
     if tag == ir.PUT:
-        return pop(3, -1)
+        return drain(pc)
     if tag == ir.COLLECTION:
-        let combined = pop(b, -1)
+        let combined = drain(pc)
         if ir.slot_operation(a) / 16 == 5 || a == ir.CELL || a == ir.LIVE_CELL ||
            a == ir.RETAIN || a == ir.KEEP || a == ir.KEEP_TEXT || a == ir.KEEP_LIST ||
            a == ir.GIVEN || a == ir.INTERNAL_BYTES || a == ir.SHARE || a == ir.PIN ||
@@ -375,7 +380,7 @@ uses io:
             return push(combined)
         return push(0)
     if tag == ir.STRING_COPY && a == ir.CONCAT:
-        let combined_text = pop(2, -1)
+        let combined_text = drain(pc)
         if checking:
             return push(combined_text)
         return push(0)
@@ -385,7 +390,7 @@ uses io:
     note(id, UNKNOWN | OUTPUT)
     let next = locals + stack.height(pc + 1)
     if next < locals || next > 512:
-        return host.fail("interface: invalid expression depth")
+        return compiler_errors.fail("interface: invalid expression depth")
     if checking && tag != ir.WIPE && tag != ir.REQUIRE_CONSENT && tag != ir.TAKE_TOKEN &&
        tag != ir.PACK_TOKEN && tag != ir.FUNCTION && tag != ir.IMPORT:
         // Unclassified instructions must not silently erase a secret.
@@ -405,7 +410,7 @@ uses io:
     let value = transfer(id, pc)
     let tag = ir.op(pc)
     if tag != ir.RET && tag != ir.JUMP && top != locals + stack.height(pc + 1):
-        return host.fail("interface: wrong operands of an operation")
+        return compiler_errors.fail("interface: wrong operands of an operation")
     return value
 
 func visit(id: Int, b: Int, n: Int) -> Bool
@@ -419,7 +424,7 @@ uses io:
     var pc = ssa.start(b)
     top = locals + stack.height(pc)
     if top < locals || top > 512:
-        host.fail("interface: invalid entry stack")
+        compiler_errors.fail("interface: invalid entry stack")
     i = 0
     while i < top:
         values[i] = column.read(inputs, b * 512 + i)
@@ -461,7 +466,7 @@ func infer(id: Int) -> Bool
 uses io:
     arity = sym.size(id)
     if arity > 30 && !checking:
-        host.fail("interface: too many parameters")
+        compiler_errors.fail("interface: too many parameters")
     hidden = sym.parameter_base(id) - arity - 1
     locals = arity + ir.arg(sym.value(id)) / 8
     // Both privacy passes analyze flow, including exhaustive matches whose

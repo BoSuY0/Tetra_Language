@@ -12,7 +12,7 @@ import lib.core.net.socket as net
 import lib.sys.linux as linux
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.errors as compiler_errors
 import base.process as process
 import tools.actor_net.link as link0
 import tools.actor_net.packet as packet
@@ -195,7 +195,7 @@ uses io, link:
             if rc == -4i64:
                 continue
             if rc < 0i64:
-                return host.fail("actor-net: failed to poll sessions")
+                return compiler_errors.fail("actor-net: failed to poll sessions")
         if ready(1):
             break
         i = 2
@@ -225,7 +225,7 @@ uses io, link:
     let listener = net.tcp_listen(bind, 64, 0)
     let actual = net.local_port(listener)
     if actual <= 0:
-        return host.fail("actor-net: cannot listen at address")
+        return compiler_errors.fail("actor-net: cannot listen at address")
     let started = stamp.now()
     bin.rewind(0)
     str.emit(endpoint.prefix())

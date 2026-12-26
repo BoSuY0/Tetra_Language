@@ -10,6 +10,8 @@ import link.fixups as links
 import base.output as bin
 import base.column as column
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.symbols as sym
 import check.constants as constants
 import check.code as ir
@@ -86,7 +88,7 @@ func spelling(id: Int) -> wire.View:
     if sym.kind(id) == 3 || sym.global_storage(id):
         return attrs.exported(id)
     let t = sym.body(id)
-    return host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+    return corpus.view(lex.begin(t), lex.end(t) - lex.begin(t))
 
 pub func name(i: Int) -> wire.View:
     return spelling(ids[i])
@@ -172,7 +174,7 @@ uses io:
     while i < n:
         if bin.compare(name(i), key) == 0:
             if id == 0 || ids[i] == -1:
-                return host.fail("reserved kernel return symbol")
+                return errors.fail("reserved kernel return symbol")
             let same = sym.same_abi(sym.prototype(id), sym.prototype(ids[i]))
             if sym.kind(id) != sym.kind(ids[i]) || !same ||
                sym.variadic(id) != sym.variadic(ids[i]):
@@ -180,7 +182,7 @@ uses io:
             return sym.bind(id, i + 1)
         i += 1
     if n == 4096:
-        return host.fail("too many native imports")
+        return errors.fail("too many native imports")
     ids[n] = id
     n += 1
     if id == 0:
@@ -198,12 +200,12 @@ uses io:
     while i < n:
         if bin.compare(name(i), key) == 0:
             if i < exposed || sym.kind(ids[i]) == sym.C_STATIC:
-                return host.fail("conflicting desktop runtime symbol")
+                return errors.fail("conflicting desktop runtime symbol")
             system_ids[slot] = i + 1
             return i + 1
         i += 1
     if n == 4096:
-        return host.fail("too many native imports")
+        return errors.fail("too many native imports")
     ids[n] = SYSTEM + slot
     n += 1
     system_ids[slot] = n
@@ -234,18 +236,18 @@ uses io:
             if links.wide(i):
                 bytes = 8
             if links.wide(i) != host.large_model():
-                return host.fail("inconsistent native address model")
+                return errors.fail("inconsistent native address model")
             if links.site(i) < START || links.site(i) > bin.pos() - bytes:
-                return host.fail("native relocation outside text")
+                return errors.fail("native relocation outside text")
             if target >= links.EXTERNAL + SYSTEM:
                 let slot = target - links.EXTERNAL - SYSTEM
                 if slot >= 3 || !host.windows() && !host.macos():
-                    return host.fail("invalid desktop runtime relocation")
+                    return errors.fail("invalid desktop runtime relocation")
                 systems |= 1 << slot
             else if target >= links.EXTERNAL:
                 require_symbol(target - links.EXTERNAL)
             else if target >= memory:
-                return host.fail("native relocation outside BSS")
+                return errors.fail("native relocation outside BSS")
             total += 1
         i += 1
     // Bind explicit declarations first, so repeated names share one import.
@@ -308,7 +310,7 @@ uses io:
     if owner == 0 && place_owners[place_pieces - 1] == 0:
         return place_pieces
     if place_pieces == PLACE_PIECES:
-        return host.fail("too many object sections")
+        return errors.fail("too many object sections")
     if owner != 0 && attrs.used(owner):
         place_retained = 1
     place_starts[place_pieces] = bin.align(16)
@@ -491,11 +493,11 @@ uses io:
 
 func export_duplicate(t: Int) -> Int
 uses io:
-    let start = host.append("'")
-    host.generated(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
-    host.append("'")
-    let detail = host.view(start, host.length() - start)
-    return host.failure("duplicate symbol in link objects: ", detail)
+    let start = corpus.append("'")
+    corpus.generated(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    corpus.append("'")
+    let detail = corpus.view(start, corpus.length() - start)
+    return errors.failure("duplicate symbol in link objects: ", detail)
 
 // Every definition is unique across the inputs. A Tetra entry has another
 // calling convention, so only an adapter satisfies a C declaration.
@@ -506,7 +508,7 @@ uses io:
         return export_duplicate(t)
     export_used += 1
     if export_used > EXPORT_LIMIT:
-        return host.fail("TOBJ symbol limit exceeded")
+        return errors.fail("TOBJ symbol limit exceeded")
     export_write(i, 0, lex.name(t))
     export_write(i, 2, -1)
     if adapter:

@@ -15,8 +15,11 @@ import commands.target_probe as probe
 import commands.target_wasm as wasm
 import base.output as bin
 import base.cases as cases
-import base.diagnostic as diagnostic
 import base.host as host
+import base.argv as argv
+import base.settings as settings
+import base.errors as errors
+import base.targets as targets
 
 const SUITE_ORDER: [5]Int = [14, 1, 7, 6, 15]
 
@@ -53,27 +56,27 @@ uses io:
     bin.raw(host.triple())
     bin.raw(" is not implemented yet: no real target runner or oracle is wired; ")
     bin.raw("no fake or skipped tests will be emitted")
-    return host.error_status(2, "test suite ", str.text(str.capture(at)))
+    return errors.error_status(2, "test suite ", str.text(str.capture(at)))
 
 func selection(id: Int) -> Int
 uses io:
-    let explicit = host.test_option(7)
+    let explicit = settings.chosen(settings.TEST_SUITES)
     if explicit != 0:
         return explicit
-    if cases.benchmark() || !host.selected() || host.test_paths() > 0:
+    if cases.benchmark() || targets.selected() == 0 || host.test_paths() > 0:
         return 0
-    if host.test_option(1) != 0 && !host.argument(host.test_option(1), ""):
+    if settings.has(settings.TEST_RUN) && !argv.argument(settings.chosen(settings.TEST_RUN), ""):
         return 0
-    if (id == 1 || id == 14 || id == 15) && paths.discover(str.literal("."), "Capsule.t4") == 0:
+    if targets.is(id, targets.RUNTIME) && paths.discover(str.literal("."), "Capsule.t4") == 0:
         return host.ABI_SUITE
     return 0
 
 func abi(id: Int) -> Int
 uses io:
-    if id == 2 || id == 12:
+    if targets.is(id, targets.MODULE):
         return wasm.run(id)
     ffi.run(id)
-    if id == 6 || id == 7:
+    if !targets.is(id, targets.RUNTIME):
         return 0
     return linux.run(id)
 
@@ -102,14 +105,14 @@ uses io:
     if mask == 0:
         platforms.require_host("cannot run tests for target ")
         return -1
-    if host.test_option(17) != 0:
-        return host.usage_error("--test-schedule cannot select target suites")
-    if host.test_option(16) != 0:
-        return host.usage_error("--test-package cannot select target suites")
-    let hosted = id == 14 || id == 15 || id == 1 || id == 6 || id == 7
+    if settings.has(settings.TEST_SCHEDULE):
+        return errors.usage_error("--test-schedule cannot select target suites")
+    if settings.has(settings.TEST_PACKAGE):
+        return errors.usage_error("--test-package cannot select target suites")
+    let hosted = targets.is(id, targets.NATIVE)
     let all = mask & (host.ALL_SUITES | host.BRUTAL) != 0
     let single = mask == host.FUZZ_SUITE || mask == host.ATOMIC_SUITE || mask == host.ABI_SUITE
-    let portable = mask == host.ABI_SUITE && (id == 2 || id == 12)
+    let portable = mask == host.ABI_SUITE && targets.is(id, targets.MODULE)
     if !all && !portable && (!single || !hosted):
         return unsupported(mask)
     probe.open(all)

@@ -1,0 +1,539 @@
+// The options of the compiler commands: one row for each option and one parser for all of them.
+// A row has the name, the form, the commands that accept it and the help text. The calls after a
+// row say which values it accepts and what the compiler answers to other ones.
+module build.options
+
+import base.commands as commands
+import base.diagnostic as diagnostic
+import base.errors as errors
+import base.files as files
+import base.flags as flags
+import base.host as host
+import base.argv as argv
+import base.board as board
+import base.finder as finder
+import base.link_inputs as link_inputs
+import base.timing as timing
+import base.input_log as log
+import base.output as bin
+import base.paths as paths
+import base.reports as reports
+import base.settings as settings
+import base.spelling as str
+import base.targets as targets
+import build.option_rules as rules
+import lib.core.wire as wire
+
+// The commands.
+pub const CHECK: Int = 1
+pub const BUILD: Int = 2
+pub const RUN: Int = 4
+pub const TEST: Int = 8
+pub const BENCH: Int = 16
+pub const INTERFACE: Int = 32
+pub const MATERIALIZE: Int = 64
+pub const NET: Int = 128
+pub const PIN: Int = 256
+const TESTS: Int = 24
+const SOURCES: Int = 3
+const BUILDS: Int = 131
+const PROGRAMS: Int = 135
+const COMPILERS: Int = 159
+
+// The forms. A switch can have =true or =false. Only one with two sides keeps the =false.
+pub const SWITCH: Int = 0
+pub const SIDES: Int = 1
+pub const VALUE: Int = 2
+pub const LIST: Int = 3
+
+// Another value of this option gives the same program. Without this mark the option belongs to
+// the key of a finished result, so another value builds again.
+pub const SAME: Int = 1
+// An empty value means that the option was not given.
+const BLANK: Int = 2
+// This option can stand next to a signed Todex.
+const TODEX: Int = 4
+// A second use of this switch is an error.
+const SINGLE: Int = 8
+// The value can follow the letter directly.
+const ATTACHED: Int = 16
+// The value is the name of a variable and not a directory.
+const VARIABLE: Int = 32
+
+// The texts of a row.
+const HELP: Int = 0
+const WORDS: Int = 1
+const TWICE: Int = 2
+const EMPTY: Int = 3
+const WRONG: Int = 4
+const MANY: Int = 5
+const GONE: Int = 6
+const MORE: Int = 7
+const REST: Int = 8
+const TEXTS: Int = 9
+
+const ROWS: Int = 128
+var ids: [ROWS]Int
+var forms: [ROWS]Int
+var marks: [ROWS]Int
+// The value of a switch that is on and of one that is off.
+var on: [ROWS]Int
+var off: [ROWS]Int
+// The number of the first word, or the bounds of a number.
+var first: [ROWS]Int
+var low: [ROWS]Int
+var high: [ROWS]Int
+var limit: [ROWS]Int
+var texts: [1152]usize
+var sizes: [1152]Int
+var statuses: [1152]Int
+
+// The current command, its position and the row that the next calls describe. Row zero belongs
+// to no option.
+var current: Int
+var place: Int
+var row: Int
+
+func keep(kind: Int, status: Int, text: borrow String) -> Int:
+    let at = row * TEXTS + kind
+    let view = wire.text_view(text)
+    unsafe:
+        texts[at] = view.data as usize
+    sizes[at] = view.len
+    statuses[at] = status
+    return at
+
+func text(index: Int, kind: Int) -> wire.View:
+    let at = index * TEXTS + kind
+    unsafe:
+        return wire.View(data: texts[at] as *const u8, len: sizes[at])
+
+func refuse(index: Int, kind: Int) -> Int
+uses io:
+    return errors.error_status(statuses[index * TEXTS + kind], "", text(index, kind))
+
+func option(id: Int, name: borrow String, form: Int, accepted: Int, help: borrow String) -> Int
+uses io:
+    row = 0
+    if accepted & current == 0:
+        return 0
+    row = flags.add(str.literal(name), form >= VALUE, form == LIST)
+    ids[row] = id
+    forms[row] = form
+    marks[row] = 0
+    on[row] = 1
+    off[row] = 0
+    limit[row] = 0
+    high[row] = 0
+    for kind in 0..<TEXTS:
+        sizes[row * TEXTS + kind] = 0
+    return keep(HELP, 0, help)
+
+func mark(bits: Int) -> Int:
+    marks[row] = marks[row] | bits
+    return row
+
+// More words in the same count.
+func rest(list: borrow String) -> Int:
+    return keep(REST, 0, list)
+
+// The second line of the help.
+func more(line: borrow String) -> Int:
+    return keep(MORE, 0, line)
+
+// These commands accept the option for a signed Todex too.
+func todex(accepted: Int) -> Int:
+    if accepted & current != 0:
+        return mark(TODEX)
+    return row
+
+func sides(yes: Int, no: Int) -> Int:
+    on[row] = yes
+    off[row] = no
+    return row
+
+func once(status: Int, message: borrow String) -> Int:
+    return keep(TWICE, status, message)
+
+func filled(status: Int, message: borrow String) -> Int:
+    return keep(EMPTY, status, message)
+
+// The words are numbers from `base` on. A bar separates two names of one number. A number
+// without a name has only its space.
+func words(base: Int, list: borrow String, status: Int, message: borrow String) -> Int:
+    first[row] = base
+    keep(WORDS, 0, list)
+    return keep(WRONG, status, message)
+
+func gone(message: borrow String) -> Int:
+    return keep(GONE, 2, message)
+
+// Zero always means the default.
+func between(least: Int, most: Int, message: borrow String) -> Int:
+    low[row] = least
+    high[row] = most
+    return keep(WRONG, 1, message)
+
+func most(count: Int, message: borrow String) -> Int:
+    limit[row] = count
+    return keep(MANY, 1, message)
+
+// The rows of one command in the order of its help.
+pub func table(command: Int) -> Int
+uses io:
+    current = command
+    flags.reset()
+    sources()
+    results()
+    programs()
+    tests()
+    starts()
+    machine()
+    services()
+    return flags.size_spec()
+
+func sources() -> Int
+uses io:
+    let asking = SOURCES | RUN | TESTS | MATERIALIZE | INTERFACE
+    option(settings.TARGET, "target", VALUE, COMPILERS | MATERIALIZE,
+        " TRIPLE  select the output platform")
+    mark(BLANK)
+    todex(RUN)
+    once(1, "expected one target")
+    option(settings.HELP, "h", SWITCH, asking, "")
+    option(settings.HELP, "help", SWITCH, asking, "")
+    option(settings.SEARCH, "I", LIST, COMPILERS, " DIR           add a module search root")
+    mark(ATTACHED)
+    todex(SOURCES | RUN)
+    filled(1, "expected a module search directory")
+    most(512, "expected a module search directory")
+    option(settings.DIAGNOSTICS, "diagnostics", VALUE, COMPILERS | INTERFACE | PIN, "")
+    mark(SAME)
+    todex(SOURCES | RUN)
+    option(settings.ALLOCATOR, "memory-runtime-v2", SIDES, COMPILERS, "")
+    sides(settings.V2, settings.ARENA)
+    once(2, "conflicting allocator or memory runtime flags")
+    option(settings.ALLOCATOR, "legacy-memory-runtime", SIDES, COMPILERS, "")
+    sides(settings.ARENA, 0)
+    return once(2, "conflicting allocator or memory runtime flags")
+
+func results() -> Int
+uses io:
+    option(settings.INTERFACE_ONLY, "interface-only", SWITCH, BUILDS, "")
+    option(settings.CACHE, "incremental", VALUE, BUILDS,
+        " DIR    use a trusted private Linux x64 cache")
+    filled(1, "expected one incremental directory")
+    option(settings.CONTEXT, "incremental-context", VALUE, BUILDS, "")
+    option(settings.PROFILE, "incremental-profile", SWITCH, BUILDS,
+        "  report time, output and cache I/O")
+    mark(SAME)
+    option(settings.FORCE, "incremental-force", SWITCH, BUILDS, "")
+    mark(SAME)
+    option(settings.CACHE, "incremental-auto", SWITCH, BUILDS,
+        "   use a private .tetra-incremental in a trusted cwd")
+    option(settings.SESSION, "incremental-daemon", SWITCH, BUILDS,
+        " compile through the local cache-server if eligible")
+    more("                       otherwise use the project cache when available")
+    option(settings.UNCACHED, "no-incremental", SWITCH, BUILDS,
+        "     compile without reading or writing this cache")
+    option(settings.CHECK_INPUTS, "check-inputs", SWITCH, CHECK, "")
+    option(settings.OUTPUT, "o", VALUE, BUILD | NET | TESTS | MATERIALIZE | INTERFACE,
+        " PATH          write the artifact to PATH")
+    mark(SAME)
+    todex(BUILD)
+    option(settings.OUTPUT, "o", VALUE, RUN,
+        " PATH                also keep the compiled source program")
+    mark(SAME)
+    option(settings.COMPARE, "check", SWITCH, INTERFACE, "")
+    option(settings.RENDER, "render", VALUE, MATERIALIZE,
+        " BACKEND   auto, none, spirv, vulkan or cpu")
+    mark(BLANK)
+    once(1, "duplicate --render")
+    return words(0, "auto none spirv|vulkan cpu",
+        1, "expected --render auto, none, spirv, vulkan or cpu")
+
+func programs() -> Int
+uses io:
+    option(settings.CPU, "cpu", VALUE, BUILDS | TESTS | MATERIALIZE,
+        " TIER             baseline, native, sse4.1, avx2 or avx512f")
+    once(1, "expected one CPU tier")
+    words(0, "baseline sse4.1 avx2 avx512f native",
+        1, "unknown CPU tier; use baseline, native, sse4.1, avx2 or avx512f")
+    option(settings.ALLOCATOR, "allocator", VALUE, COMPILERS, "")
+    once(2, "conflicting allocator or memory runtime flags")
+    words(1, "global arena none", 2, "--allocator must be global, arena, or none")
+    option(settings.RUNTIME, "runtime", VALUE, COMPILERS, "")
+    mark(BLANK)
+    // The parser repeats a wrong word in the error.
+    words(0, "auto builtin selfhost", 2, "")
+    option(settings.RUNTIME_OBJECT, "runtime-object", VALUE, COMPILERS, "")
+    once(1, "expected one runtime object")
+    filled(1, "expected one runtime object")
+    option(settings.JOBS, "jobs", VALUE, SOURCES | RUN,
+        " N               up to four dependency or target builds at once")
+    once(2, "expected one --jobs value")
+    option(settings.TEST_JOBS, "jobs", VALUE, TESTS, "")
+    mark(SAME)
+    once(2, "missing or duplicate test option value")
+    option(settings.DEBUG, "g", SWITCH, COMPILERS,
+        "                     generate Linux x64 debug information")
+    option(settings.LOGICAL_CLOCK, "deterministic-clock", SWITCH, COMPILERS, "")
+    option(settings.MAILBOX_BYTES, "actor-mailbox-bytes", VALUE, COMPILERS, "")
+    between(4096, 67108864, "actor mailbox budget must be 4096 to 67108864 bytes")
+    option(settings.MAILBOX_DEPTH, "actor-mailbox-depth", VALUE, COMPILERS, "")
+    between(1, 699050, "actor mailbox depth must be 1 to 699050 messages")
+    option(settings.SLOTS, "actor-limit", VALUE, COMPILERS, "")
+    between(1, 2147483647, "actor limit must be a positive number of slots")
+    option(settings.WORKERS, "actor-workers", VALUE, COMPILERS, "")
+    between(1, 64, "actor worker count must be 0 to 64")
+    option(settings.TOBJ_INPUT, "link-object", LIST, COMPILERS, "")
+    filled(1, "expected at most 32 TOBJ inputs")
+    most(32, "expected at most 32 TOBJ inputs")
+    option(settings.LINK_OBJECT, "link-obj", LIST, COMPILERS, "")
+    filled(1, "expected a linker input path")
+    once(1, "duplicate native link object")
+    most(32, "too many native link objects")
+    option(settings.LIBRARY, "l", LIST, COMPILERS, "")
+    mark(ATTACHED)
+    filled(1, "missing library")
+    most(64, "missing library")
+    option(settings.LIBRARY_DIRECTORY, "L", LIST, COMPILERS, "")
+    mark(ATTACHED)
+    filled(1, "expected a linker input path")
+    most(32, "too many library directories")
+    option(settings.LINKER, "linker", VALUE, COMPILERS, "")
+    once(1, "expected only one linker")
+    words(-1, "internal  cc ld lld", 1, "expected --linker internal, cc, ld, or lld")
+    option(settings.ISLANDS, "islands-debug", SWITCH, COMPILERS,
+        "  protect released Linux island pages")
+    option(settings.HOLDERS, "memory-holders", SWITCH, PROGRAMS,
+        "       list the code that holds memory, at exit and")
+    more("                         after kill -URG")
+    return option(settings.CHECKING_HEAP, "checking-heap", SWITCH, PROGRAMS, "")
+
+func tests() -> Int
+uses io:
+    let twice = "missing or duplicate test option value"
+    let differ = "--format and --report must match when both are provided"
+    option(settings.TEST_RUN, "run", VALUE, TESTS, "")
+    once(2, twice)
+    option(settings.TEST_TIMEOUT, "timeout", VALUE, TESTS, "")
+    mark(SAME)
+    once(2, twice)
+    option(settings.TEST_REPORT, "report", VALUE, TESTS, "")
+    mark(SAME)
+    once(2, differ)
+    option(settings.TEST_REPORT, "format", VALUE, TESTS, "")
+    mark(SAME)
+    once(2, differ)
+    option(settings.TEST_OUTPUT, "nocapture", SWITCH, TESTS, "")
+    mark(SAME)
+    option(settings.TEST_REQUIRED, "require-tests", SWITCH, TESTS,
+        "   exit with status 2 if no cases match")
+    mark(SAME)
+    option(settings.TEST_LIST, "list", SWITCH, TESTS,
+        "            list selected cases without executing them")
+    option(settings.TEST_TIMINGS, "timings", SWITCH, TESTS,
+        "         write source test phase timings to stderr")
+    mark(SAME)
+    option(settings.TEST_CACHE, "test-cache", SWITCH, TESTS,
+        "      reuse compiled Linux x64 test programs")
+    option(settings.TEST_GRAPH, "test-graph", SWITCH, TESTS,
+        "      show resolved inputs with --list --report=json")
+    mark(SINGLE)
+    option(settings.TEST_BUNDLE, "test-bundle", SWITCH, TESTS,
+        "     use bundled assets instead of compiler ancestor paths")
+    mark(SINGLE)
+    option(settings.TEST_MUTATIONS, "test-mutations", VALUE, TESTS,
+        " FILE  add typed expression sites to the test graph")
+    once(2, twice)
+    option(settings.TEST_PRODUCTS, "test-products", SWITCH, TESTS,
+        "   include runner hashes in Linux x64 test JSON")
+    mark(SAME | SINGLE)
+    option(settings.TEST_PACKAGE, "test-package", SWITCH, TESTS,
+        "    share Linux x64 runners across compatible sources")
+    mark(SINGLE)
+    option(settings.TEST_SCHEDULE, "test-schedule", SWITCH, TESTS,
+        "   prioritize measured work within a memory budget")
+    mark(SAME | SINGLE)
+    option(settings.TEST_SUITES, "all-targets", SWITCH, TESTS, "")
+    sides(host.ALL_SUITES, 0)
+    option(settings.TEST_SUITES, "brutal", SWITCH, TESTS, "")
+    sides(host.BRUTAL, 0)
+    option(settings.TEST_SUITES, "abi", SWITCH, TESTS, "")
+    sides(host.ABI_SUITE, 0)
+    option(settings.TEST_SUITES, "atomic-stress", SWITCH, TESTS, "")
+    sides(host.ATOMIC_SUITE, 0)
+    option(settings.TEST_SUITES, "fuzz", SWITCH, TESTS, "")
+    sides(host.FUZZ_SUITE, 0)
+    option(settings.TEST_ITERATIONS, "iterations", VALUE, BENCH,
+        " N   run each benchmark N times (default 1000)")
+    return once(2, twice)
+
+func starts() -> Int
+uses io:
+    option(settings.WATCH, "watch", SWITCH, RUN,
+        "                restart after a successful Linux x64 rebuild")
+    todex(RUN)
+    option(settings.SANDBOX, "sandbox", VALUE, RUN,
+        " MODE         auto, on, or off (local Todex only)")
+    todex(RUN)
+    once(1, "duplicate --sandbox")
+    words(0, "auto on off", 1, "--sandbox must be auto, on, or off")
+    option(settings.SIGNER, "trust-signer", VALUE, RUN,
+        " SHA256  pin the signer of a foreign Todex")
+    todex(RUN)
+    once(1, "expected one Todex signer")
+    option(settings.WASI, "wasi-dir", LIST, RUN, "")
+    filled(1, "expected a WASI mapping (at most 64)")
+    most(64, "expected a WASI mapping (at most 64)")
+    option(settings.WASI, "wasi-env", LIST, RUN, "")
+    mark(VARIABLE)
+    filled(1, "expected a WASI mapping (at most 64)")
+    most(64, "expected a WASI mapping (at most 64)")
+    option(settings.SURFACE_HOST, "surface-host", VALUE, RUN, "")
+    gone("Surface 1 sidecars were removed; use the Surface 2 host ABI")
+    option(settings.SURFACE_HOST, "surface-host-report", VALUE, RUN, "")
+    return gone("Surface 1 sidecars were removed; use the Surface 2 host ABI")
+
+// A check takes each option that decides whether the build succeeds.
+func machine() -> Int
+uses io:
+    option(settings.ARTIFACTS, "artifacts", VALUE, BUILD,
+        " MODE       strict (default) or auto (sync dependencies)")
+    once(1, "duplicate --artifacts")
+    words(0, "strict auto", 2, "--artifacts must be strict or auto")
+    option(settings.MANIFEST, "build-manifest", VALUE, BUILD | NET, "")
+    once(1, "expected one build manifest path")
+    filled(1, "expected one build manifest path")
+    option(settings.SIGN_KEY, "sign-key", VALUE, BUILD,
+        " FILE        private 32-byte Ed25519 seed for --emit todex")
+    todex(BUILD)
+    once(1, "expected one signing key path")
+    filled(1, "expected one signing key path")
+    option(settings.TOOLCHAIN, "bundle-toolchain", SWITCH, BUILD, "")
+    option(settings.CLOCK_OFFSET, "clock-offset-ms", VALUE, BUILDS, "")
+    once(1, "expected one clock offset")
+    option(settings.DEBUG, "debug", SWITCH, BUILDS, "")
+    option(settings.ALL_TARGETS, "all-targets", SWITCH, BUILDS,
+        "          build every target in Capsule.t4")
+    option(settings.EMIT, "emit", VALUE, BUILDS,
+        " FORMAT    exe, obj, tobj, staticlib, sharedlib, tsir, todex,")
+    more("                   render-ir, spirv, shader-c, shader-obj or bin")
+    mark(BLANK)
+    todex(SOURCES)
+    once(1, "expected one build output format")
+    words(host.EXE,
+        "exe render-ir tsir todex tobj|object|library spirv shader-c shader-obj obj",
+        2, "unsupported output format")
+    rest("staticlib sharedlib bin")
+    option(settings.CODE_MODEL, "code-model", VALUE, SOURCES,
+        " MODEL     small, kernel or large for freestanding x86")
+    once(1, "duplicate --code-model")
+    words(0, "small kernel large", 1, "expected --code-model small, kernel or large")
+    option(settings.RETURN_THUNK, "kernel-return-thunk", SWITCH, SOURCES,
+        "  external Linux return thunk for kernel objects")
+    option(settings.NO_RED_ZONE, "no-red-zone", SWITCH, BUILDS, "")
+    option(settings.NO_PIE, "no-pie", SWITCH, BUILDS | TESTS, "")
+    option(settings.NO_SSE, "no-sse", SWITCH, BUILDS, "")
+    option(settings.NO_SSE, "soft-float", SWITCH, BUILDS, "")
+    option(settings.FREESTANDING, "freestanding", SWITCH, BUILDS, "")
+    option(settings.FREESTANDING, "no-std", SWITCH, BUILDS, "")
+    option(settings.SEMIHOSTING, "semihosting", SWITCH, BUILDS, "")
+    option(settings.NO_STDLIB, "nostdlib", SWITCH, BUILDS | TESTS, "")
+    option(settings.LINKER_SCRIPT, "linker-script", VALUE, BUILDS, "")
+    filled(1, "expected a linker input path")
+    once(1, "expected only one linker script")
+    option(settings.FLASH, "flash", VALUE, BUILDS, "")
+    option(settings.RAM, "ram", VALUE, BUILDS, "")
+    return option(settings.INTERRUPTS, "interrupts", VALUE, BUILDS, "")
+
+func services() -> Int
+uses io:
+    option(settings.TOPOLOGY, "topology", VALUE, BUILDS, "")
+    once(2, "duplicate topology")
+    words(1, "local cluster", 1, "expected local or cluster topology")
+    option(settings.WORKSPACE, "workspace", VALUE, NET, "")
+    once(2, "expected a workspace directory")
+    filled(2, "expected a workspace directory")
+    option(settings.NODE, "node", VALUE, BUILDS, "")
+    once(1, "expected a service name")
+    filled(1, "expected a service name")
+    option(settings.PORT, "port", LIST, BUILDS, "")
+    filled(1, "expected --port NAME NUMBER")
+    most(511, "expected --port NAME NUMBER")
+    shaders()
+    return report_rows()
+
+func shaders() -> Int
+uses io:
+    let twice = "unknown or duplicate shader option"
+    let empty = "missing shader option value"
+    option(settings.SHADER_ENTRY, "shader-entry", VALUE, BUILDS, "")
+    once(1, twice)
+    filled(1, empty)
+    option(settings.PIXEL_FORMAT, "shader-pixel-format", VALUE, BUILDS, "")
+    once(1, twice)
+    filled(1, empty)
+    words(1, "rgba8unorm rgba16f rgba32f", 1, "invalid shader pixel format")
+    option(settings.SHADER_LIMIT, "shader-memory-limit", VALUE, BUILDS, "")
+    once(1, twice)
+    filled(1, empty)
+    option(settings.SHADER_GPU, "shader-gpu", SIDES, BUILDS, "")
+    option(settings.SHADER_SIMD, "shader-simd", SIDES, BUILDS, "")
+    return option(settings.SHADER_COMPUTE, "shader-compute", SIDES, BUILDS, "")
+
+func report(kind: Int, name: borrow String, form: Int, accepted: Int) -> Int
+uses io:
+    option(settings.REPORT + kind, name, form, accepted, "")
+    once(1, "duplicate build report option")
+    return filled(1, "expected a build report option and its value")
+
+// A check accepts the ones that can refuse a program. The others only describe it.
+func report_rows() -> Int
+uses io:
+    report(reports.EXPLAIN, "explain", SWITCH, BUILD | NET)
+    report(reports.PLIR, "emit-plir", SWITCH, BUILD | NET)
+    report(reports.PROOF, "emit-proof", SWITCH, BUILD | NET)
+    report(reports.ALLOCATION, "emit-alloc-report", SWITCH, BUILD | NET)
+    report(reports.BOUNDS, "emit-bounds-report", SWITCH, BUILD | NET)
+    report(reports.MEMORY, "emit-memory-report", SWITCH, BUILD | NET)
+    report(reports.RAM, "emit-ram-contract-report", SWITCH, BUILD | NET)
+    report(reports.DENY_HEAP, "fail-if-heap", SWITCH, BUILDS)
+    report(reports.DENY_COPY, "fail-if-copy", SWITCH, BUILDS)
+    report(reports.DENY_UNKNOWN, "fail-if-unbounded", SWITCH, BUILDS)
+    report(reports.TELEMETRY, "emit-runtime-heap-telemetry", SWITCH, BUILD | NET)
+    report(reports.CONTRACT, "ram-contract", VALUE, BUILDS)
+    report(reports.BUDGET, "memory-budget", VALUE, BUILDS)
+    return report(reports.DIRECTORY, "runtime-heap-telemetry-dir", VALUE, BUILD | NET)
+
+// What the test of the table needs to know about a row.
+pub func form_of(index: Int) -> Int:
+    return forms[index]
+
+pub func is_same(index: Int) -> Bool:
+    return marks[index] & SAME != 0
+
+pub func id_of(index: Int) -> Int:
+    return ids[index]
+
+// The help of the named options of the current command, one line for each.
+pub func explain(names: borrow String) -> Int
+uses io:
+    let list = wire.text_view(names)
+    var at = 0
+    while at < list.len:
+        var end = at
+        while end < list.len && wire.view_byte(list, end) != 32:
+            end += 1
+        let name = str.intern(paths.slice(list, at, end))
+        let index = flags.lookup(name)
+        bin.raw("  ")
+        flags.spelling(name)
+        bin.append(text(index, HELP))
+        bin.byte0(10)
+        if text(index, MORE).len != 0:
+            bin.append(text(index, MORE))
+            bin.byte0(10)
+        at = end + 1
+    return at

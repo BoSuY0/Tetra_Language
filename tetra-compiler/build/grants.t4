@@ -8,7 +8,7 @@ import base.spelling as str
 import check.lexer as lex
 import lib.core.wire as wire
 import base.output as bin
-import base.host as host
+import base.corpus as corpus
 import check.scopes as scopes
 
 func effect(id: Int) -> Bool
@@ -40,7 +40,7 @@ uses io:
         if wire.view_byte(raw, j) == 34 || wire.view_byte(raw, j) == 92:
             return fields.fail("invalid scope argument")
         j += 1
-    let token = lex.span(host.generated(raw), raw.len, 3)
+    let token = lex.span(corpus.generated(raw), raw.len, 3)
     if !scopes.valid(kind, token):
         return fields.fail("invalid Capsule scope")
     if kind != scopes.CONNECT:

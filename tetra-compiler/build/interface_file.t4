@@ -11,6 +11,8 @@ import base.output as bin
 import check.product as product
 import link.t4i as t4i
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 func output_path() -> Int
 uses io:
@@ -43,8 +45,8 @@ uses io:
         // Encoding is complete. Reuse the source arena for the file on disk.
         let n = paths.load(name)
         let at = interfaces.fingerprint(0, n)
-        if bin.compare(host.view(at, 64), paths.slice(bin.view(), at, at + 64)) != 0:
-            return host.failure("public API mismatch: ", str.text(name))
+        if bin.compare(corpus.view(at, 64), paths.slice(bin.view(), at, at + 64)) != 0:
+            return errors.failure("public API mismatch: ", str.text(name))
         bin.rewind(0)
         bin.raw("Interface current: ")
     else:

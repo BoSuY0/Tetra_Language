@@ -14,7 +14,7 @@ import base.output as bin
 import base.json_writer as json
 import base.deflate as deflate
 import base.files as files
-import base.host as host
+import base.errors as errors
 
 pub func pack(at: Int) -> Int
 uses io:
@@ -33,11 +33,11 @@ uses io:
     if out == 0:
         let name = cap.value(id, cap.NAME)
         if paths.leaf(name) != name:
-            return host.fail("invalid package name")
+            return errors.fail("invalid package name")
         out = str.join(name, ".tdx", 0)
     let full = paths.absolute(out)
     if paths.kind(full) != 0:
-        return host.fail("package destination already exists")
+        return errors.fail("package destination already exists")
     var dst = wire.allocate(deflate.bound(archive.LIMIT))
     defer:
         wire.close(dst)
@@ -50,7 +50,7 @@ uses io:
     let id = archive.manifest(str.literal("Capsule.t4"), raw)
     let target = flags.value("target")
     if target != 0 && cap.first(id, cap.TARGET) != 0 && cap.find(id, cap.TARGET, target) == 0:
-        return host.fail("package target mismatch")
+        return errors.fail("package target mismatch")
     let trust = flags.path("trust")
     var digest: Int = 0
     if trust != 0:
@@ -59,7 +59,7 @@ uses io:
             data.close(d)
         let schema = doc.required(d, 0, "schema")
         if !str.is(schema, "tetra.eco.trust-snapshot.v1"):
-            return host.fail("expected a trust snapshot")
+            return errors.fail("expected a trust snapshot")
         doc.snapshot(d)
         digest = doc.field(d, 0, "lock_sha256")
         if digest != 0:
@@ -102,13 +102,13 @@ uses io:
         wire.close(dst)
     let size = files.read(-100, str.text(path), src)
     if size < 0:
-        return host.fail("cannot read package")
+        return errors.fail("cannot read package")
     let raw = archive.decode(wire.view(src, 0, size), dst)
     var meta: Int = 0
     if materialize:
         if reserved(dir, "tetra.materialization.json") ||
            reserved(dir, "tetra.materialization.toon"):
-            return host.fail("reserved materialization output path")
+            return errors.fail("reserved materialization output path")
         meta = report(path, dir, raw)
     archive.extract(dir, raw)
     if materialize:

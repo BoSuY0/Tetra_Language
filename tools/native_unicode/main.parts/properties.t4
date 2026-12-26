@@ -20,7 +20,7 @@ uses io:
         else if c >= 65 && c <= 70:
             value = value * 16 + c - 55
         else:
-            return host.fail("invalid Unicode digit")
+            return errors.fail("invalid Unicode digit")
     require(value < LIMIT, "Unicode number out of range")
     return value
 
@@ -89,7 +89,7 @@ uses io:
             return 2
         if str.is(id, "European_Terminator"):
             return 5
-    return host.failure("unknown Unicode property: ", str.text(id))
+    return errors.failure("unknown Unicode property: ", str.text(id))
 
 func parse_row(kind: Int, line: wire.View, count: Int) -> Int
 uses io:

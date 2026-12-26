@@ -454,4 +454,4 @@ uses io:
         return call_heap(plan.give_pages())
     if number == 28:
         return out.i64(0)
-    return host.fail("operation unavailable for wasm32")
+    return errors.fail("operation unavailable for wasm32")

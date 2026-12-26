@@ -7,7 +7,7 @@ import check.lexer as lex
 import check.device as d
 import check.kernel as sig
 import check.render as graph
-import base.host as host
+import base.corpus as corpus
 
 const IDENT: Int = 41
 const NUMBER: Int = 42
@@ -52,7 +52,7 @@ uses io:
 
 func element_type(ty: Int) -> Int
 uses io:
-    if ty < d.VEC2 || ty > d.VEC4 || !lex.accept("<"):
+    if ty < d.VEC2 || ty > d.VEC4 || !lex.skip(lex.LESS):
         return ty
     var shape = ty
     if ty == d.VEC3 && lex.accept("u32"):
@@ -72,31 +72,31 @@ uses io:
 
 func binary(t: Int) -> Int
 uses io:
-    if lex.eq(t, "+"):
+    if lex.is(t, lex.PLUS):
         return d.ADD
-    if lex.eq(t, "-"):
+    if lex.is(t, lex.MINUS):
         return d.SUB
-    if lex.eq(t, "*"):
+    if lex.is(t, lex.STAR):
         return d.MUL
-    if lex.eq(t, "/"):
+    if lex.is(t, lex.SLASH):
         return d.DIV
-    if lex.eq(t, "%"):
+    if lex.is(t, lex.PERCENT):
         return d.REM
-    if lex.eq(t, "=="):
+    if lex.is(t, lex.EQUAL):
         return d.EQ
-    if lex.eq(t, "!="):
+    if lex.is(t, lex.UNEQUAL):
         return d.NE
-    if lex.eq(t, "<"):
+    if lex.is(t, lex.LESS):
         return d.LT
-    if lex.eq(t, "<="):
+    if lex.is(t, lex.AT_MOST):
         return d.LE
-    if lex.eq(t, ">"):
+    if lex.is(t, lex.MORE):
         return d.GT
-    if lex.eq(t, ">="):
+    if lex.is(t, lex.AT_LEAST):
         return d.GE
-    if lex.eq(t, "&&"):
+    if lex.is(t, lex.BOTH):
         return d.AND
-    if lex.eq(t, "||"):
+    if lex.is(t, lex.EITHER):
         return d.OR
     return lex.error(t, "unsupported shader operator")
 
@@ -135,13 +135,13 @@ uses io:
     else if op < d.DOT:
         return lex.syntax(t, "expected a pure shader operation")
     let id = node(t, op, shape)
-    if !lex.accept(")"):
+    if !lex.skip(lex.CLOSE):
         while true:
             add(id, parse(1))
-            if lex.accept(")"):
+            if lex.skip(lex.CLOSE):
                 break
             lex.need(",")
-            if lex.accept(")"):
+            if lex.skip(lex.CLOSE):
                 break
     return id
 
@@ -152,19 +152,19 @@ uses io:
         return node(t, NUMBER, 0)
     if lex.kind(t) == 4:
         return node(t, DECIMAL, 0)
-    if lex.eq(t, "("):
+    if lex.is(t, lex.OPEN):
         let id = parse(1)
         lex.need(")")
         return id
-    if lex.eq(t, "-") || lex.eq(t, "!"):
+    if lex.is(t, lex.MINUS) || lex.is(t, lex.NOT):
         var op = d.NEG
-        if lex.eq(t, "!"):
+        if lex.is(t, lex.NOT):
             op = d.NOT
         return add(node(t, op, 0), parse(11))
     if lex.kind(t) != 1:
         return lex.syntax(t, "expected a shader value")
     let shape = element_type(d.type_id(t))
-    if lex.accept("("):
+    if lex.skip(lex.OPEN):
         return call(t, shape)
     return node(t, IDENT, 0)
 
@@ -176,13 +176,13 @@ uses io:
     var left = primary()
     while true:
         let t = lex.at()
-        if lex.accept("."):
+        if lex.skip(lex.DOT):
             left = add(node(lex.ident(), FIELD, 0), left)
-        else if lex.accept("["):
+        else if lex.skip(lex.LEFT):
             let element = parse(1)
             lex.need("]")
             left = add(add(node(t, INDEX, 0), left), element)
-        else if lex.accept("as"):
+        else if lex.skip(lex.AS):
             left = add(node(t, d.CAST, type_id()), left)
         else:
             let prec = lex.precedence(t)
@@ -196,9 +196,9 @@ uses io:
 
 func read(t: Int) -> Int
 uses io:
-    if lex.eq(t, "true"):
+    if lex.is(t, lex.TRUE):
         return graph.emit(d.LITERAL, d.BOOL, 1, 0, 0, 0, 0, 0)
-    if lex.eq(t, "false"):
+    if lex.is(t, lex.FALSE):
         return graph.emit(d.LITERAL, d.BOOL, 0, 0, 0, 0, 0, 0)
     let slot = lookup(t)
     if slot == 0:
@@ -228,7 +228,7 @@ func flexible(id: Int) -> Bool:
     let t = tokens[n]
     var i = lex.begin(t)
     while i < lex.end(t):
-        if host.byte_at(i) == 105 || host.byte_at(i) == 117:
+        if corpus.byte_at(i) == 105 || corpus.byte_at(i) == 117:
             return false
         i += 1
     return true
@@ -290,11 +290,11 @@ uses io:
     if n > 4 || ty < d.VEC2 || ty > d.UVEC3:
         return lex.error(t, "invalid shader component selection")
     var alphabet = "xyzw"
-    if lane(host.byte_at(lex.begin(t)), "rgba") >= 0:
+    if lane(corpus.byte_at(lex.begin(t)), "rgba") >= 0:
         alphabet = "rgba"
     var i: Int = 0
     while i < n:
-        let index = lane(host.byte_at(lex.begin(t) + i), alphabet)
+        let index = lane(corpus.byte_at(lex.begin(t) + i), alphabet)
         if index < 0 || index >= d.lanes(ty):
             return lex.error(t, "invalid shader component")
         resolved[id * 4 + i] = graph.emit(d.EXTRACT, 0, index, 1, x, 0, 0, 0) as u16
@@ -409,7 +409,7 @@ uses io:
         if widths[id] != 1 || shape < d.F32 || shape > d.U32:
             return lex.error(t, "invalid shader cast")
         var wanted = shape
-        if lex.eq(t, "as"):
+        if lex.is(t, lex.AS):
             wanted = 0
         let src = lower(x, wanted)
         if graph.value(src) == shape:

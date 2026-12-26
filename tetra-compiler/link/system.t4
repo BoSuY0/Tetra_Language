@@ -9,23 +9,25 @@ import base.output as bin
 import link.reloc as rel
 import link.tool as tool
 import base.host as host
+import base.link_inputs as link_inputs
+import base.errors as errors
 
 func libraries() -> Int
 uses io:
     var i: Int = 0
-    while host.link_argument(3, i).len != 0:
-        let name = host.link_argument(3, i)
+    while link_inputs.link_argument(3, i).len != 0:
+        let name = link_inputs.link_argument(3, i)
         var j: Int = 0
         while j < name.len:
             let c = wire.view_byte(name, j)
             let letter = c >= 65 && c <= 90 || c >= 97 && c <= 122
             let symbol = c == 43 || c == 45 || c == 46 || c == 95
             if j == 0 && (c == 45 || c == 46) || !letter && !symbol && (c < 48 || c > 57):
-                return host.fail("invalid native library name")
+                return errors.fail("invalid native library name")
             j += 1
         tool.option("-l", name)
         var k = 0
-        while tool.passes(host.link_argument(2, k), name):
+        while tool.passes(link_inputs.link_argument(2, k), name):
             k += 1
         i += 1
     return i
@@ -33,11 +35,11 @@ uses io:
 func operands(cc: Bool) -> Int
 uses io:
     var i: Int = 0
-    while host.link_argument(2, i).len != 0:
+    while link_inputs.link_argument(2, i).len != 0:
         tool.arg("-L")
-        tool.operand(host.link_argument(2, i), true)
+        tool.operand(link_inputs.link_argument(2, i), true)
         i += 1
-    let script = host.link_argument(4, 0)
+    let script = link_inputs.link_argument(4, 0)
     if script.len != 0:
         if cc:
             tool.arg("-Xlinker")
@@ -46,8 +48,8 @@ uses io:
             tool.arg("-Xlinker")
         tool.operand(script, false)
     i = 0
-    while host.link_argument(1, i).len != 0:
-        tool.operand(host.link_argument(1, i), false)
+    while link_inputs.link_argument(1, i).len != 0:
+        tool.operand(link_inputs.link_argument(1, i), false)
         i += 1
     tool.source_operands()
     return libraries()
@@ -55,17 +57,18 @@ uses io:
 // Every Capsule compiles its sources with its own include directories.
 func sources() -> Int
 uses io:
-    for i in 0..<host.native_inputs():
-        if host.native_kind(i) != host.C_SOURCE:
+    for i in 0..<link_inputs.native_inputs():
+        if link_inputs.native_kind(i) != link_inputs.C_SOURCE:
             continue
         tool.reset()
         tool.arg("/usr/bin/cc")
         tool.arg("-fPIC")
         for j in 0..<i:
-            if host.native_kind(j) == host.C_FLAG && host.native_owner(j) == host.native_owner(i):
-                tool.option("", host.native_input(j))
-        tool.add_source(host.native_input(i))
-    return host.native_inputs()
+            if link_inputs.native_kind(j) == link_inputs.C_FLAG &&
+               link_inputs.native_owner(j) == link_inputs.native_owner(i):
+                tool.option("", link_inputs.native_input(j))
+        tool.add_source(link_inputs.native_input(i))
+    return link_inputs.native_inputs()
 
 func kernel() -> Int
 uses io:
@@ -75,7 +78,7 @@ uses io:
     tool.arg("-static")
     tool.arg("--no-dynamic-linker")
     tool.arg("--build-id=none")
-    if host.link_argument(4, 0).len == 0:
+    if link_inputs.link_argument(4, 0).len == 0:
         if host.kernel_model():
             tool.arg("-Ttext=0xffffffff80000000")
         tool.arg("--fatal-warnings")
@@ -89,7 +92,8 @@ uses io:
             if bin.compare(rel.name(i), wire.text_view("kernel_main")) == 0:
                 main0 = true
             i += 1
-        if main0 && !start && host.link_argument(1, 0).len == 0 && !global_assembly.present():
+        if main0 && !start && link_inputs.link_argument(1, 0).len == 0 &&
+           !global_assembly.present():
             tool.arg("kernel_main")
         else:
             tool.arg("_start")
@@ -135,7 +139,7 @@ uses io:
             tool.arg("-e")
             tool.arg("_start")
         if !cc:
-            if host.nostdlib() && host.link_argument(3, 0).len == 0:
+            if host.nostdlib() && link_inputs.link_argument(3, 0).len == 0:
                 tool.arg("--no-dynamic-linker")
             else:
                 tool.arg("--dynamic-linker")

@@ -12,7 +12,7 @@ import check.catalog as catalog
 import check.lexer as lex
 import lib.core.wire as wire
 import base.output as bin
-import base.host as host
+import base.corpus as corpus
 
 func path(first: Int) -> Int:
     var t = first
@@ -21,7 +21,7 @@ func path(first: Int) -> Int:
     return t
 
 func append(t: Int) -> Int:
-    return bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    return bin.append(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
 
 func imports(t: Int) -> Int:
     var i = path(t + 1) + 1
@@ -101,7 +101,7 @@ uses io:
     let end = catalog.name_end(id)
     if end <= first:
         return str.literal("__entry")
-    return str.intern(host.view(first, end - first))
+    return str.intern(corpus.view(first, end - first))
 
 pub func collect() -> Int
 uses io:

@@ -11,7 +11,7 @@ uses io:
     if number == plan.FILL:
         return fill_words()
     if number != MAP_PAGES && number != UNMAP_PAGES && number != RENEW_PAGES:
-        return host.fail("operation requires the Linux runtime")
+        return errors.fail("operation requires the Linux runtime")
     if host.windows():
         return win.pages(number)
     if number == MAP_PAGES:

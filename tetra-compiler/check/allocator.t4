@@ -11,6 +11,8 @@ import opt.lifetime as lifetime
 import opt.snapshots as snapshots
 import check.stack as stack
 import base.host as host
+import base.errors as errors
+import base.targets as targets
 import check.memory_symbols as api
 import check.symbols as sym
 
@@ -171,7 +173,7 @@ uses io:
         if sym.kind(id) == kind && lex.eq(sym.token(id), name):
             return id
         id -= 1
-    return host.fail("allocator entry missing")
+    return errors.fail("allocator entry missing")
 
 func bind_quick(unit: Int) -> Int
 uses io:
@@ -445,11 +447,11 @@ uses io:
         snapshots.place()
         callback_cells.place()
         // WebAssembly has no threads. A host that calls back leaves its scopes in order.
-        serial = host.wasm() || lifetime.sequential()
+        serial = targets.has(targets.MODULE) || lifetime.sequential()
         byte_scopes = lifetime.analyze(serial && host.managed_memory())
     if host.check_only() || host.tsir() || host.object():
         return false
-    let linux = host.native_scalars() && !host.windows() && !host.macos()
+    let linux = host.complete_runtime()
     if !linux && !host.managed_memory() || host.legacy() && !host.standalone_linux():
         return false
     if host.materializing() && host.structured() == 0:
@@ -517,12 +519,12 @@ uses io:
         if tag == ir.SHARED_RANGE:
             shared = true
             released = true
-        if tag >= ir.SCOPE && tag <= ir.CLOSE && !host.ilp32():
+        if ir.threads(tag) && !host.ilp32():
             handles = true
             dynamic = true
             if tag == ir.JOIN:
                 joins = true
-        if tag >= ir.CHANNEL_OPEN && tag <= ir.CHANNEL_RECEIVE:
+        if ir.channels(tag):
             channels = true
             dynamic = true
             released = true
@@ -562,14 +564,14 @@ uses io:
         if sym.kind(id) == 3 && sym.exported(id) && lex.eq(sym.token(id), name):
             return ir.request(id)
         id -= 1
-    return host.fail("allocator entry missing")
+    return errors.fail("allocator entry missing")
 
 // Authenticate even a reduced, reachability-selected provider. A request
 // for the entire v2 ABI must retain every callable entry and its adapter.
 func bind_provider(unit: Int, complete: Bool) -> Int
 uses io:
     if !api.valid():
-        return host.fail("MEMRT1008 invalid memory provider registry")
+        return errors.fail("MEMRT1008 invalid memory provider registry")
     for i in 0..<api.COUNT:
         var id = sym.count()
         while id > 0 && sym.owner(id) == unit:
@@ -577,7 +579,7 @@ uses io:
                 break
             id -= 1
         if id == 0 || sym.owner(id) != unit || sym.size(id) != api.parameters(i) + api.extra(i):
-            return host.fail("MEMRT1008 missing or incompatible memory provider entry")
+            return errors.fail("MEMRT1008 missing or incompatible memory provider entry")
         if complete:
             operations[i] = ir.request(id)
     return unit
@@ -585,10 +587,10 @@ uses io:
 pub func bind(unit: Int) -> Int
 uses io:
     home = unit
-    if host.wasm():
+    if targets.has(targets.MODULE):
         take_id = root(unit, "take_pages")
         give_id = root(unit, "give_pages")
-        if !host.wasi():
+        if targets.has(targets.BROWSER):
             forget_id = root(unit, "forget_all")
     if arena_used:
         arena_ids[ARENA_OPEN] = root(unit, "arena_open")
@@ -600,7 +602,7 @@ uses io:
         bind_provider(unit, host.explicit_memory_v2() || interfaces.memory())
     if interfaces.memory():
         if !process_heap():
-            return host.fail("linked memory needs the Linux v2 provider")
+            return errors.fail("linked memory needs the Linux v2 provider")
         var id = sym.count()
         while id > 0 && sym.owner(id) == unit:
             if sym.kind(id) == 2 && sym.size(id) == 2 && lex.eq(sym.token(id), "process_pair"):
@@ -608,7 +610,7 @@ uses io:
                 break
             id -= 1
         if binding == 0:
-            return host.fail("allocator process pair missing")
+            return errors.fail("allocator process pair missing")
         operations[api.COUNT] = root(unit, "issue")
         operations[api.COUNT + 1] = root(unit, "receive")
     if dynamic:

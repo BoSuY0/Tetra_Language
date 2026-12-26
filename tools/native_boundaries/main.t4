@@ -10,7 +10,9 @@ import base.output as bin
 import base.digest as digest
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.corpus as corpus
+import base.errors as errors
 import base.stream as stream
 
 var core: Bool
@@ -23,7 +25,7 @@ var failures: Int
 func require(ok: Bool, why: borrow String) -> Int
 uses io:
     if !ok:
-        return host.fail(why)
+        return errors.fail(why)
     return 0
 
 func flush(mark: Int, fd: Int) -> Int
@@ -34,7 +36,7 @@ uses io:
 func discover(fd: Int, path: Int, level: Int) -> Int
 uses io:
     if fd < 0:
-        return host.failure("cannot read source directory: ", str.text(path))
+        return errors.failure("cannot read source directory: ", str.text(path))
     defer:
         linux.close(fd as i64)
     entries.start(level)
@@ -67,19 +69,19 @@ func qualified() -> Int
 uses io:
     let mark = bin.pos()
     var t = lex.word()
-    bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    bin.append(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
     while lex.eq(lex.at(), ".") && !lex.eq(lex.at() + 1, "{"):
         bin.byte0(46)
         lex.take()
         t = lex.word()
-        bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+        bin.append(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
     require(!lex.eq(lex.at(), "-"), "invalid module path")
     return str.capture(mark)
 
 func classify(path: Int) -> Int
 uses io:
     if lex.document() != 0 || !lex.accept("module"):
-        return host.failure("expected a Tetra source module: ", str.text(path))
+        return errors.failure("expected a Tetra source module: ", str.text(path))
     let owner = qualified()
     var issue = 0
     if core && surface(str.text(owner)):
@@ -88,7 +90,7 @@ uses io:
     if inventory:
         str.emit(path)
         bin.byte0(9)
-        bin.append(digest.hex(host.view(0, host.length() - 1)))
+        bin.append(digest.hex(corpus.view(0, corpus.length() - 1)))
         bin.byte0(9)
         str.emit(owner)
     let node = vertex(owner)
@@ -134,17 +136,17 @@ uses io:
 func main() -> Int
 uses alloc, io, mem:
     str.start()
-    let end = host.read_args()
-    let mode = host.next_arg(0)
-    let flag = host.next_arg(mode)
-    if host.argument(mode, "controls") && flag == end:
+    let end = argv.read()
+    let mode = argv.next_arg(0)
+    let flag = argv.next_arg(mode)
+    if argv.argument(mode, "controls") && flag == end:
         return controls()
-    core = host.argument(mode, "core")
-    let more = flag < end && host.next_arg(flag) == end
-    inventory = core && more && host.argument(flag, "--inventory")
-    let layered = host.argument(mode, "layers") && more
+    core = argv.argument(mode, "core")
+    let more = flag < end && argv.next_arg(flag) == end
+    inventory = core && more && argv.argument(flag, "--inventory")
+    let layered = argv.argument(mode, "layers") && more
     if !layered && !inventory && (!core || flag != end):
-        return host.usage_error("boundaries core [--inventory]; layers RULES; controls")
+        return errors.usage_error("boundaries core [--inventory]; layers RULES; controls")
     var root = str.literal("lib/core")
     if layered:
         root = str.literal("tetra-compiler")
@@ -154,11 +156,11 @@ uses alloc, io, mem:
         let path = paths_seen[i]
         let fd = files.open(-100, str.text(path), 2048)
         if fd < 0 || files.kind(fd) != 8:
-            return host.failure("missing source: ", str.text(path))
-        host.read_document(fd)
+            return errors.failure("missing source: ", str.text(path))
+        corpus.read_document(fd)
         record(classify(path))
     if layered:
-        return layers_check(str.intern(host.argument_view(flag)))
+        return layers_check(str.intern(argv.view(flag)))
     if report() != 0:
         return 1
     if !inventory:

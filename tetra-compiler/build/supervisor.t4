@@ -19,6 +19,9 @@ import base.clock as clock
 import base.control as control
 import base.files as files
 import base.host as host
+import base.launcher as launcher
+import base.corpus as corpus
+import base.errors as errors
 import base.process as process
 import check.symbols as sym
 
@@ -240,7 +243,7 @@ uses io:
             identity.install(node)
         process.redirect(channel, 0)
         process.redirect(channel, 1)
-        return host.launch(image)
+        return launcher.run(image)
     linux.close(child as i64)
     pids[node] = pid
     pipes[node] = parent
@@ -248,10 +251,10 @@ uses io:
         var i: Int = 1
         while i <= last:
             if !probe(i):
-                return host.fail("mesh health probe failed")
+                return errors.fail("mesh health probe failed")
             i += 1
     else if !read(parent, 4, 3000) || word(0) != 0:
-        return host.fail("service failed to become ready")
+        return errors.fail("service failed to become ready")
     record(node, 0)
     return pid
 
@@ -291,7 +294,7 @@ func matching(key: wire.View, args: Int) -> Int:
             let start = lex.begin(t)
             if lex.end(t) - start == key.len:
                 var i: Int = 0
-                while i < key.len && host.byte_at(start + i) == wire.view_byte(key, i):
+                while i < key.len && corpus.byte_at(start + i) == wire.view_byte(key, i):
                     i += 1
                 if i == key.len:
                     var count: Int = 0
@@ -394,7 +397,7 @@ uses io:
     last = 1
     if host.cluster():
         if units > 125:
-            return host.fail("cluster limit: 125 services")
+            return errors.fail("cluster limit: 125 services")
         first = 0
         last = units
         var i: Int = 1
@@ -402,7 +405,7 @@ uses io:
             let bound = net.tcp_listen(net.loopback4(0), 8, 0)
             let port = net.local_port(bound)
             if port <= 0:
-                return host.fail("cannot reserve service port")
+                return errors.fail("cannot reserve service port")
             ports[i] = net.listener_descriptor(bound)
             mesh.bind_port(i, port)
             i += 1
@@ -414,7 +417,7 @@ uses io:
             host.image(fd)
             return node
         if process.wait(pid, true) != 0:
-            return host.fail("native service compilation failed")
+            return errors.fail("native service compilation failed")
         images[node] = process.seal(fd)
         node -= 1
     return run()

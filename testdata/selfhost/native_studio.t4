@@ -18,7 +18,7 @@ import base.output as bin
 import base.json_writer as json
 import base.children as children
 import base.files as files
-import base.host as host
+import base.argv as argv
 import base.stream as stream
 import studio_window as desktop
 
@@ -39,7 +39,7 @@ var deadline: i64
 func browser() -> Int
 uses io, link:
     s.start()
-    let profile = s.intern(host.argument_view(host.next_arg(host.next_arg(0))))
+    let profile = s.intern(argv.view(argv.next_arg(argv.next_arg(0))))
     t.require(linux.syscall2(33u64, 0u64, 3u64) == 3i64 &&
         linux.syscall2(33u64, 1u64, 4u64) == 4i64, "browser pipes")
     var cmd = t.command(s.literal("/usr/lib/chromium/chromium"))
@@ -290,8 +290,8 @@ uses io, link:
 
 func main() -> Int
 uses io, link:
-    host.read_args()
-    if host.argument(host.next_arg(0), "--chromium"):
+    argv.read()
+    if argv.argument(argv.next_arg(0), "--chromium"):
         return browser()
     t.open("studio", 2)
     build()

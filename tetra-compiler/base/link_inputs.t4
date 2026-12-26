@@ -1,0 +1,165 @@
+// What a program links besides its own code: libraries, objects, scripts and the native inputs of
+// Capsules.
+module base.link_inputs
+
+import lib.core.wire as wire
+import base.argv as argv
+import base.corpus as corpus
+import base.errors as errors
+import base.host as host
+import base.input_log as log
+import base.settings.{
+add_use, chosen, count, drop_use, has, use_at, LIBRARY, LIBRARY_DIRECTORY, LINKER_SCRIPT,
+LINK_OBJECT, RUNTIME_OBJECT, TOBJ_INPUT
+}
+
+var native_values: [256]Int
+var native_kinds: [256]Int
+var native_total: Int
+var libraries: Int
+var custom_libraries: Bool
+
+// Whether the calls of OpenSSL can stay in the program. An object, a library or a check does not
+// know what another link step adds.
+pub func tls_linked() -> Bool:
+    let partial = host.object() || host.native_object() || host.system_link() ||
+        host.sharedlib() || host.check_only()
+    return partial || custom_libraries || host.tsir() || libraries & 3 == 3
+
+// Capsule rows live in the source arena; command-line inputs keep their
+// argument offsets. A negative index selects the first kind.
+func link_name(id: Int) -> wire.View:
+    if id >= 0:
+        return argv.view(id)
+    return corpus.text_at(-id)
+
+pub const C_FLAG: Int = 5
+pub const C_SOURCE: Int = 6
+
+pub func native_inputs() -> Int:
+    return native_total
+
+pub func native_kind(index: Int) -> Int:
+    return native_kinds[index] & 7
+
+pub func native_owner(index: Int) -> Int:
+    return native_kinds[index] >> 3
+
+pub func native_input(index: Int) -> wire.View:
+    return link_name(native_values[index])
+
+pub func add_native(group: Int, owner: Int, name: wire.View) -> Int
+uses io:
+    let at = -corpus.stored(name)
+    if group == 2:
+        if count(LIBRARY_DIRECTORY) >= 32:
+            return errors.fail("too many library directories")
+        add_use(LIBRARY_DIRECTORY, at)
+    else if group == 3:
+        if count(LIBRARY) >= 64:
+            return errors.fail("too many libraries")
+        add_use(LIBRARY, at)
+        custom_libraries = true
+    else:
+        if native_total >= 256:
+            return errors.fail("too many native build inputs")
+        native_values[native_total] = at
+        native_kinds[native_total] = owner * 8 + group
+        native_total += 1
+    return at
+
+pub func link_argument(group: Int, index: Int) -> wire.View:
+    var id = LINK_OBJECT
+    if group == 2:
+        id = LIBRARY_DIRECTORY
+    if group == 3:
+        id = LIBRARY
+    if group == 4:
+        if index == 0 && has(LINKER_SCRIPT):
+            return argv.view(chosen(LINKER_SCRIPT))
+    else if index < count(id):
+        return link_name(use_at(id, index))
+    return wire.text_view("")
+
+// The compiler knows these libraries. Another name needs the linker of the system.
+pub func add_library(at: Int) -> Int:
+    add_use(LIBRARY, at)
+    if argv.argument(at, "ssl"):
+        return add_libraries(1)
+    if argv.argument(at, "crypto"):
+        return add_libraries(2)
+    if argv.argument(at, "c"):
+        return add_libraries(4)
+    if argv.argument(at, "m"):
+        return add_libraries(8)
+    if argv.argument(at, "sqlite3"):
+        return add_libraries(16)
+    if argv.argument(at, "atomic"):
+        return add_libraries(32)
+    custom_libraries = true
+    return libraries
+
+pub func add_libraries(bits: Int) -> Int:
+    libraries = libraries | bits
+    return libraries
+
+pub func use_libraries(bits: Int) -> Int:
+    libraries = bits
+    return bits
+
+pub func linking() -> Bool:
+    return libraries != 0
+
+pub func linked(bits: Int) -> Bool:
+    return libraries & bits != 0
+
+pub func custom_link() -> Bool:
+    return custom_libraries
+
+pub func external_files() -> Int:
+    return count(TOBJ_INPUT)
+
+// A project may declare more objects than one program imports. The linker
+// drops the unused ones; an explicit --link-object is always required.
+pub func project_object(name: wire.View) -> Int
+uses io:
+    if count(TOBJ_INPUT) >= 32:
+        return errors.fail("expected at most 32 TOBJ inputs")
+    add_use(TOBJ_INPUT, -corpus.stored(name))
+    return count(TOBJ_INPUT)
+
+pub func optional_object(index: Int) -> Bool:
+    return use_at(TOBJ_INPUT, index) < 0
+
+pub func drop_object(index: Int) -> Int:
+    drop_use(TOBJ_INPUT, index)
+    return count(TOBJ_INPUT)
+
+pub func external_file(index: Int) -> Int
+uses io:
+    let fd = log.open(-100, link_name(use_at(TOBJ_INPUT, index)).data, 0)
+    if fd < 0:
+        return errors.fail("cannot open TOBJ input")
+    return corpus.read_source(fd)
+
+pub func provider() -> Int
+uses io:
+    if !has(RUNTIME_OBJECT):
+        return errors.fail("privacy broker runtime object is required for consent/token use")
+    let input = argv.view(chosen(RUNTIME_OBJECT))
+    let fd = log.open(-100, input.data, 0)
+    if fd < 0:
+        return errors.fail("cannot open runtime object")
+    return corpus.read_source(fd)
+
+// Append a linker input to the bounded source arena. Only the script is tokenized.
+pub func link_input(script: Bool) -> Int
+uses io:
+    var arg = use_at(LINK_OBJECT, count(LINK_OBJECT) - 1)
+    if script:
+        arg = chosen(LINKER_SCRIPT)
+    let input = argv.view(arg)
+    let fd = log.open(-100, input.data, 0)
+    if fd < 0:
+        return errors.fail("cannot open linker input")
+    return corpus.read_source(fd)

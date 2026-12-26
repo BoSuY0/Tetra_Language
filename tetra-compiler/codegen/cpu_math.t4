@@ -6,7 +6,7 @@ import codegen.cpu_source as out
 import check.device as d
 import check.render as graph
 import base.output as bin
-import base.host as host
+import base.errors as errors
 
 func function(op: Int) -> String:
     if op == d.ABS:
@@ -121,7 +121,7 @@ uses io:
         return bin.byte0(41)
     let symbol = d.operator(op)
     if symbol.len == 0:
-        return host.fail("unknown CPU shader operator")
+        return errors.fail("unknown CPU shader operator")
     member(a, lane)
     bin.raw(symbol)
     return member(graph.arg(row, 1), lane)

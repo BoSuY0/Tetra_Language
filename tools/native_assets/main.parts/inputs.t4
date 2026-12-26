@@ -30,7 +30,7 @@ uses io:
         fd = child
         at = end + 1
     if fd < 0:
-        host.failure("cannot open asset directory: ", path)
+        errors.failure("cannot open asset directory: ", path)
     return fd
 
 func remember(id: Int, data: wire.View) -> Int
@@ -38,7 +38,7 @@ uses io:
     let pin = hash(data)
     if col.at(hashes, id) != 0:
         if col.at(hashes, id) != pin || col.at(sizes, id) != data.len:
-            return host.failure("asset changed during generation: ", str.text(id))
+            return errors.failure("asset changed during generation: ", str.text(id))
         return id
     require(count < 8192, "asset file limit")
     var i = count
@@ -63,10 +63,10 @@ uses io:
     let leaf = paths.leaf(id)
     let fd = files.open(parent, str.text(leaf), 2048)
     if fd < 0 || files.kind(fd) != 8:
-        host.failure("expected regular asset: ", path)
+        errors.failure("expected regular asset: ", path)
     let n = files.contents(fd, buffer)
     if n <= 0 || !files.current(parent, str.terminated(leaf).data):
-        host.failure("empty, changed, unreadable or oversized asset: ", path)
+        errors.failure("empty, changed, unreadable or oversized asset: ", path)
     linux.close(fd as i64)
     linux.close(parent as i64)
     return wire.view(buffer, 0, n)
@@ -81,7 +81,7 @@ func text_file(id: Int) -> Int
 uses io:
     let data = read(id)
     if utf8.invalid_at(data.data, data.len) >= 0:
-        host.failure("invalid UTF-8: ", str.text(id))
+        errors.failure("invalid UTF-8: ", str.text(id))
     return str.intern(data)
 
 func replace(id: Int, data: wire.View) -> Int

@@ -16,6 +16,7 @@ import base.output as bin
 import base.column as column
 import base.diagnostic as diagnostic
 import base.host as host
+import base.corpus as corpus
 import check.environments as policy
 import check.generic as gen
 import check.loans as loans
@@ -100,7 +101,7 @@ pub func finish(id: Int) -> Int:
 func signature(id: Int, t: Int, indent: Int) -> Int
 uses io:
     lex.need("(")
-    if !lex.accept(")"):
+    if !lex.skip(lex.CLOSE):
         while true:
             let name = lex.ident()
             if sym.field_index(id, name) >= 0:
@@ -113,19 +114,19 @@ uses io:
             if ty == 0 || !safe_type(ty, 0) && ty != 19:
                 return lex.error(name, "invalid closure parameter")
             sym.pass(id, sym.parameter(id, name, ty), mode)
-            if lex.accept(")"):
+            if lex.skip(lex.CLOSE):
                 break
             lex.need(",")
     if !lex.result_marker():
         return lex.syntax(lex.at(), "expected closure result type")
-    if lex.accept("borrow"):
+    if lex.skip(lex.BORROW):
         sym.borrow_result(id)
     var result = catalog.type_id()
-    if lex.accept("throws"):
+    if lex.skip(lex.THROWS):
         result = outcome.declare(t, result, catalog.type_id())
     let mask = catalog.effects(id)
     let budget = sensitive.clauses(id, result, mask)
-    let inline0 = lex.accept("=")
+    let inline0 = lex.skip(lex.ASSIGN)
     let braces = !inline0 && lex.open_block()
     let first = lex.at()
     if lex.kind(first) == 0 || !inline0 && !lex.inside(braces, indent):
@@ -153,26 +154,27 @@ func safe_type(ty: Int, depth: Int) -> Bool:
 func end_of_body(id: Int) -> Int
 uses io:
     let start = sym.body(id)
-    let inline0 = lex.eq(start - 1, "=")
-    let braces = lex.eq(start - 1, "{")
+    let inline0 = lex.is(start - 1, lex.ASSIGN)
+    let braces = lex.is(start - 1, lex.BEGIN)
     var depth: Int = 0
     var t = start
     while lex.kind(t) != 0:
         if depth == 0:
-            if braces && lex.eq(t, "}"):
+            if braces && lex.is(t, lex.END):
                 break
             if !braces && lex.col(t) <= sym.margin(id) && lex.line(t) != lex.line(start):
                 break
-            if inline0 && (lex.eq(t, ",") || lex.eq(t, ")") || lex.eq(t, "]") || lex.eq(t, "}")):
+            if inline0 && (lex.is(t, lex.COMMA) || lex.is(t, lex.CLOSE) || lex.is(t, lex.RIGHT) ||
+               lex.is(t, lex.END)):
                 break
             if inline0 && lex.line(t) != lex.line(start):
                 break
-        if lex.eq(t, "(") || lex.eq(t, "[") || lex.eq(t, "{"):
+        if lex.is(t, lex.OPEN) || lex.is(t, lex.LEFT) || lex.is(t, lex.BEGIN):
             depth += 1
-        if lex.eq(t, ")") || lex.eq(t, "]") || lex.eq(t, "}"):
+        if lex.is(t, lex.CLOSE) || lex.is(t, lex.RIGHT) || lex.is(t, lex.END):
             depth -= 1
         t += 1
-    if t == start || depth != 0 || braces && !lex.eq(t, "}"):
+    if t == start || depth != 0 || braces && !lex.is(t, lex.END):
         return lex.error(start, "invalid closure body")
     return t
 
@@ -183,8 +185,8 @@ func immediate(t: Int, end: Int) -> Bool:
         return false
     var i = end
     while lex.kind(i) != 0 && lex.col(i) > sym.margin(sym.current()):
-        if lex.name(i) == lex.name(binding) && !lex.eq(i + 1, "("):
-            if !lex.eq(i - 2, "drop") || !lex.eq(i - 1, "(") || !lex.eq(i + 1, ")"):
+        if lex.name(i) == lex.name(binding) && !lex.is(i + 1, lex.OPEN):
+            if !lex.is(i - 2, lex.DROP) || !lex.is(i - 1, lex.OPEN) || !lex.is(i + 1, lex.CLOSE):
                 return false
         i += 1
     return true
@@ -197,8 +199,8 @@ func returned(t: Int, stop: Int) -> Bool:
     var i = stop
     var seen = false
     while lex.kind(i) != 0 && lex.col(i) > sym.margin(sym.current()):
-        if lex.name(i) == lex.name(binding) && !lex.eq(i + 1, "("):
-            if !lex.eq(i - 1, "return") || lex.line(i) == lex.line(i + 1):
+        if lex.name(i) == lex.name(binding) && !lex.is(i + 1, lex.OPEN):
+            if !lex.is(i - 1, lex.RETURN) || lex.line(i) == lex.line(i + 1):
                 return false
             seen = true
         i += 1
@@ -240,9 +242,9 @@ uses io:
                 "cannot capture task group: callable capture cannot be used after await suspension")
         if ty == 25 && initializer != 0 && binding != 0 && sym.callable(declared):
             let start = bin.pos()
-            bin.append(host.view(lex.begin(binding), lex.end(binding) - lex.begin(binding)))
+            bin.append(corpus.view(lex.begin(binding), lex.end(binding) - lex.begin(binding)))
             bin.raw("' captures unsupported local '")
-            bin.append(host.view(lex.begin(token), lex.end(token) - lex.begin(token)))
+            bin.append(corpus.view(lex.begin(token), lex.end(token) - lex.begin(token)))
             bin.raw("' of type 'island': cannot capture an island")
             diagnostic.mark(2102)
             return lex.detail(token, "function-typed storage '", bin.tail(start))
@@ -342,7 +344,7 @@ uses io:
         line -= 1
     let unit = sym.owner(sym.current())
     var id = sym.fresh(unit, t, 3, false)
-    let generic = lex.eq(lex.at(), "<")
+    let generic = lex.is(lex.at(), lex.LESS)
     if generic:
         gen.begin(id)
     signature(id, t, lex.col(line))
@@ -353,13 +355,13 @@ uses io:
         else if t != initializer || binding == 0 || declared != 19:
             return lex.lifetime(t, "generic closure needs a function type or let-bound ptr")
     let result = build(t, id, expected, generic, end_of_body(id))
-    lex.close_block(lex.eq(sym.body(id) - 1, "{"))
+    lex.close_block(lex.is(sym.body(id) - 1, lex.BEGIN))
     return result
 
 pub func trailing(t: Int) -> Bool:
-    if !lex.eq(t, "{") || lex.line(t) != lex.line(t - 1) || lex.eq(t + 1, "}"):
+    if !lex.is(t, lex.BEGIN) || lex.line(t) != lex.line(t - 1) || lex.is(t + 1, lex.END):
         return false
-    return lex.kind(t + 1) != 1 || !lex.eq(t + 2, ":")
+    return lex.kind(t + 1) != 1 || !lex.is(t + 2, lex.COLON)
 
 pub func contextual_literal(ty: Int, env: Int) -> Int
 uses io:
@@ -378,7 +380,7 @@ uses io:
         input = gen.substitute(formal, env)
         if input <= 0 || !safe_type(input, 0) && input != 19:
             return lex.error(t, "invalid closure parameter")
-        let it = lex.span(host.append("it"), 2, 1)
+        let it = lex.span(corpus.append("it"), 2, 1)
         sym.pass(id, sym.parameter(id, it, input), sym.mode(source, 0))
     if sym.borrowed_result(source):
         sym.borrow_result(id)
@@ -579,9 +581,9 @@ func shadowed(first: Int, use: Int) -> Bool:
     var margin = lex.col(use)
     while i > first:
         i -= 1
-        if lex.eq(i, "}"):
+        if lex.is(i, lex.END):
             depth += 1
-        else if lex.eq(i, "{") && depth > 0:
+        else if lex.is(i, lex.BEGIN) && depth > 0:
             depth -= 1
         if depth != 0:
             continue
@@ -589,14 +591,14 @@ func shadowed(first: Int, use: Int) -> Bool:
             margin = lex.col(i + 1)
         if lex.name(i) != lex.name(use) || i == first:
             continue
-        if lex.eq(i - 1, "let") || lex.eq(i - 1, "var") || lex.eq(i - 1, "const"):
+        if lex.is(i - 1, lex.LET) || lex.is(i - 1, lex.VAR) || lex.is(i - 1, lex.CONST):
             if lex.line(i) < lex.line(use) && lex.col(i - 1) <= margin:
                 return true
-        if lex.eq(i + 1, ":") && (lex.eq(i - 1, "(") || lex.eq(i - 1, ",")):
+        if lex.is(i + 1, lex.COLON) && (lex.is(i - 1, lex.OPEN) || lex.is(i - 1, lex.COMMA)):
             var j = i - 1
-            while j > first && !lex.eq(j, "(") && lex.line(j) == lex.line(i):
+            while j > first && !lex.is(j, lex.OPEN) && lex.line(j) == lex.line(i):
                 j -= 1
-            if j > first && lex.eq(j, "(") && lex.eq(j - 1, "fn"):
+            if j > first && lex.is(j, lex.OPEN) && lex.is(j - 1, lex.FN):
                 while j > first && lex.line(j - 1) == lex.line(i):
                     j -= 1
                 if lex.line(i) == lex.line(use) || lex.col(j) < margin:
@@ -616,10 +618,11 @@ uses io:
                 let next = lex.name(fragment)
                 record = captures(id, fragment + 1, next, record, generic, stack, snapshot)
                 fragment = next
-        else if lex.kind(i) == 1 && !lex.eq(i - 1, ".") && sym.local_name(i):
-            let label = lex.eq(i + 1, ":") && (lex.eq(i - 1, "(") || lex.eq(i - 1, ","))
-            let local_name = lex.eq(i - 1, "let") || lex.eq(i - 1, "var") ||
-                lex.eq(i - 1, "const")
+        else if lex.kind(i) == 1 && !lex.is(i - 1, lex.DOT) && sym.local_name(i):
+            let label = lex.is(i + 1, lex.COLON) && (lex.is(i - 1, lex.OPEN) ||
+                lex.is(i - 1, lex.COMMA))
+            let local_name = lex.is(i - 1, lex.LET) || lex.is(i - 1, lex.VAR) ||
+                lex.is(i - 1, lex.CONST)
             if !label && !local_name && sym.field_index(id, i) < 0 &&
                (record == 0 || sym.field_index(record, i) < 0) && !shadowed(first, i):
                 if generic:

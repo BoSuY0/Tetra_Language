@@ -9,7 +9,8 @@ import base.paths as paths
 import base.spelling as str
 import lib.core.wire as wire
 import base.output as bin
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 var names: [128]Int
 var values: [128]Int
@@ -46,7 +47,7 @@ pub func add(key: Int, required: Bool, repeat: Bool) -> Int
 uses io:
     entries += 1
     if entries > 127:
-        return host.fail("too many options")
+        return errors.fail("too many options")
     names[entries] = key
     values[entries] = 0
     disabled[entries] = false
@@ -79,7 +80,7 @@ uses io:
     return scan(first)
 
 pub func help(at: Int) -> Bool:
-    return host.argument(at, "--help") || host.argument(at, "-h")
+    return argv.argument(at, "--help") || argv.argument(at, "-h")
 
 pub func spelling(id: Int) -> Int
 uses io:
@@ -112,11 +113,11 @@ uses io:
 pub func usage(first: Int, summary: borrow String, fd: Int) -> Int
 uses io:
     bin.raw("Usage of")
-    var i = host.next_arg(0)
+    var i = argv.next_arg(0)
     while i < first:
         bin.byte0(32)
-        bin.append(host.argument_view(i))
-        i = host.next_arg(i)
+        bin.append(argv.view(i))
+        i = argv.next_arg(i)
     bin.raw(":\n  ")
     bin.raw(summary)
     bin.byte0(10)
@@ -156,9 +157,9 @@ pub func scan(first: Int) -> Int
 uses io:
     var options = true
     var i = first
-    while i < host.end_args():
-        let arg = host.argument_view(i)
-        if options && host.argument(i, "--"):
+    while i < argv.end():
+        let arg = argv.view(i)
+        if options && argv.argument(i, "--"):
             options = false
         else if options && arg.len > 1 && wire.view_byte(arg, 0) == 45:
             var begin: Int = 1
@@ -174,16 +175,16 @@ uses io:
                 if end < arg.len:
                     i += end + 1
                 else:
-                    i = host.next_arg(i)
-                if i >= host.end_args() || host.argument_view(i).len == 0:
+                    i = argv.next_arg(i)
+                if i >= argv.end() || argv.view(i).len == 0:
                     return output.invalid("expected option value")
             else if end < arg.len:
                 i += end + 1
-                if host.argument(i, "false"):
+                if argv.argument(i, "false"):
                     disabled[k] = true
-                    i = host.next_arg(i)
+                    i = argv.next_arg(i)
                     continue
-                if !host.argument(i, "true"):
+                if !argv.argument(i, "true"):
                     return output.invalid("expected true or false")
             if multiple[k]:
                 if total == 2048:
@@ -197,7 +198,7 @@ uses io:
                 return output.invalid("too many operands or empty operand")
             operands[count] = i
             count += 1
-        i = host.next_arg(i)
+        i = argv.next_arg(i)
     return 0
 
 pub func occurrence(key: borrow String, index: Int) -> Int
@@ -208,7 +209,7 @@ uses io:
     while i < total:
         if keys[i] == k:
             if n == index:
-                return str.intern(host.argument_view(repeated[i]))
+                return str.intern(argv.view(repeated[i]))
             n += 1
         i += 1
     return 0
@@ -230,7 +231,7 @@ uses io:
     let index = position(key)
     if index == 0:
         return 0
-    return str.intern(host.argument_view(index))
+    return str.intern(argv.view(index))
 
 pub func option(key: borrow String, fallback: borrow String) -> Int
 uses io:
@@ -244,13 +245,17 @@ uses io:
     let index = position(key)
     if index == 0:
         return 0
-    return paths.clean(host.argument_view(index))
+    return paths.clean(argv.view(index))
 
 pub func size() -> Int:
     return count
+
+// The place of an operand on the command line.
+pub func place(i: Int) -> Int:
+    return operands[i]
 
 pub func at(i: Int) -> Int
 uses io:
     if i < 0 || i >= count:
         return 0
-    return str.intern(host.argument_view(operands[i]))
+    return str.intern(argv.view(operands[i]))

@@ -7,6 +7,9 @@ import check.lexer as lex
 import base.limits.{ MODULES }
 import base.files as files
 import base.host as host
+import base.finder as finder
+import base.corpus as corpus
+import base.errors as errors
 import check.scopes as scopes
 
 var owners: [4096]Int
@@ -35,7 +38,7 @@ var selected: [512]Int
 pub func register(identity0: Int, dir: Int, entry0: Int) -> Int
 uses io:
     if total >= 511:
-        return host.fail("too many workspace services")
+        return errors.fail("too many workspace services")
     total += 1
     registered[total] = identity0
     directories[total] = dir
@@ -49,7 +52,7 @@ uses io:
         if registered[i] == identity0:
             return i
         i += 1
-    return host.fail("service is not a workspace member")
+    return errors.fail("service is not a workspace member")
 
 pub func ingress(identity0: Int) -> Int
 uses io:
@@ -61,7 +64,7 @@ uses io:
     let path = str.join(directories[slot], "/", name)
     let fd = files.open(-100, str.text(path), 2048)
     if fd < 0 || files.kind(fd) != 8:
-        return host.failure("cannot load workspace service: ", str.text(path))
+        return errors.failure("cannot load workspace service: ", str.text(path))
     return fd
 
 pub func ready() -> Bool:
@@ -107,14 +110,14 @@ uses io:
 func read(literal: borrow String) -> Bool:
     var i: Int = 0
     while i < literal.len:
-        if host.byte_at(cursor + i) != literal[i] as Int:
+        if corpus.byte_at(cursor + i) != literal[i] as Int:
             return false
         i += 1
     cursor += i
     return true
 
 func whitespace() -> Int:
-    while host.byte_at(cursor) == 32 || host.byte_at(cursor) == 9:
+    while corpus.byte_at(cursor) == 32 || corpus.byte_at(cursor) == 9:
         cursor += 1
     return cursor
 
@@ -123,10 +126,10 @@ uses io:
     let first = cursor
     var value: Int = 0
     while true:
-        let c = host.byte_at(cursor)
+        let c = corpus.byte_at(cursor)
         if c < 48 || c > 57:
             break
-        if cursor - first >= 8 || first != cursor && host.byte_at(first) == 48:
+        if cursor - first >= 8 || first != cursor && corpus.byte_at(first) == 48:
             return lex.error(t, "invalid version component")
         value = value * 10 + c - 48
         cursor += 1
@@ -138,7 +141,7 @@ func identifier(t: Int) -> Int
 uses io:
     let start = cursor
     while true:
-        let c = host.byte_at(cursor)
+        let c = corpus.byte_at(cursor)
         if c >= 97 && c <= 122 || cursor != start && c >= 48 && c <= 57:
             cursor += 1
         else:
@@ -179,13 +182,13 @@ uses io:
     pins[count] = cursor
     i = 0
     while i < 64:
-        let c = host.byte_at(cursor)
+        let c = corpus.byte_at(cursor)
         if lex.digit(c) < 0 || c >= 65 && c <= 70:
             return lex.error(t, "invalid service pin")
         cursor += 1
         i += 1
     whitespace()
-    if host.byte_at(cursor) != 10 && host.byte_at(cursor) != 13:
+    if corpus.byte_at(cursor) != 10 && corpus.byte_at(cursor) != 13:
         return lex.error(t, "unexpected characters after service pin")
     return count
 
@@ -225,7 +228,7 @@ uses io:
 pub func finish(id: Int) -> Int
 uses io:
     if (member(id) || outgoing[id] != 0) && modules[id] == 0:
-        return host.fail("missing service module name")
+        return errors.fail("missing service module name")
     var i: Int = 1
     while i <= count:
         if owners[i] == id && requested[i] == 0:
@@ -255,7 +258,7 @@ uses io:
         members[total] = name
         total += 1
     if lex.kind(lex.at()) != 0 || !contains(modules[1]):
-        return host.fail("invalid workspace or missing root service")
+        return errors.fail("invalid workspace or missing root service")
     return total
 
 pub func open(id: Int) -> Int
@@ -266,7 +269,7 @@ uses io:
         return source_file(selected[id], str.literal("Capsule.t4"))
     if !contains(name):
         return lex.error(name, "service is not a workspace member")
-    return host.member(lex.begin(name), lex.end(name), 0, 0)
+    return finder.member(lex.begin(name), lex.end(name), 0, 0)
 
 pub func entry(id: Int, t: Int) -> Int
 uses io:
@@ -295,7 +298,7 @@ uses io:
             return lex.error(t, "service entry changed during workspace loading")
         return source_file(selected[id], file)
     let name = names[bound[id]]
-    return host.member(lex.begin(name), lex.end(name), lex.begin(t) + 1, lex.end(t) - 1)
+    return finder.member(lex.begin(name), lex.end(name), lex.begin(t) + 1, lex.end(t) - 1)
 
 pub func verify(id: Int, digest: *const u8) -> Int
 uses io:
@@ -311,8 +314,8 @@ uses io:
             var j: Int = 0
             while j < 32:
                 let at = pins[i] + j * 2
-                let hi = lex.digit(host.byte_at(at))
-                let lo = lex.digit(host.byte_at(at + 1))
+                let hi = lex.digit(corpus.byte_at(at))
+                let lo = lex.digit(corpus.byte_at(at + 1))
                 unsafe:
                     let actual = __method.read(digest.offset(j as isize))
                     if hi * 16 + lo != actual as Int:

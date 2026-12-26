@@ -30,7 +30,7 @@ uses io, link:
         provider_receipt()
     if code == 0 && result.stderr_len != 0:
         stream.write(2, wire.view(errors, 0, result.stderr_len))
-        host.failure("unexpected diagnostic: ", str.text(id))
+        compiler_errors.failure("unexpected diagnostic: ", str.text(id))
     return result
 
 func user_run(tag: borrow String, args: borrow String) -> wire.View

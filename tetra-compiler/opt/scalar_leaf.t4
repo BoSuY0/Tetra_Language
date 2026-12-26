@@ -1,7 +1,6 @@
 // The integer operations that one x86 instruction can apply to the accumulator.
 module opt.scalar_leaf
 
-import check.lexer as lex
 import check.code as ir
 
 pub func machine_int(ty: Int) -> Bool:
@@ -9,17 +8,17 @@ pub func machine_int(ty: Int) -> Bool:
 
 // The first eight numbers are group 1 of the x86 ALU.
 pub func operation(token: Int) -> Int:
-    if lex.eq(token, "+") || lex.eq(token, "+="):
+    if token == ir.ADD:
         return 0
-    if lex.eq(token, "|"):
+    if token == ir.OR:
         return 1
-    if lex.eq(token, "&"):
+    if token == ir.AND:
         return 4
-    if lex.eq(token, "-") || lex.eq(token, "-="):
+    if token == ir.SUB:
         return 5
-    if lex.eq(token, "^"):
+    if token == ir.XOR:
         return 6
-    if lex.eq(token, "*") || lex.eq(token, "*="):
+    if token == ir.MUL:
         return 8
     return -1
 
@@ -29,8 +28,8 @@ pub func group(rhs: Int) -> Int:
     if ir.op(rhs + 1) != ir.BINARY || !machine_int(ir.aux(rhs + 1)):
         return -1
     let token = ir.arg(rhs + 1)
-    if lex.eq(token, "<<"):
+    if token == ir.SHIFT_LEFT:
         return 9
-    if lex.eq(token, ">>"):
+    if token == ir.SHIFT_RIGHT:
         return 10
     return operation(token)

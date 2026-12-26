@@ -13,6 +13,7 @@ import base.output as bin
 import base.digest as digest
 import base.files as files
 import base.host as host
+import base.errors as errors
 import base.input_log as log
 import base.process as process
 import base.stream as stream
@@ -42,7 +43,7 @@ uses io:
     unsafe:
         fd = linux.openat(-100i64, name.ptr as *const u8, 524288u64, 0u32)
     if fd < 0i64:
-        return host.fail("cannot identify the materializer")
+        return errors.fail("cannot identify the materializer")
     let result = content.consume(fd as Int)
     linux.close(fd)
     return result.hash
@@ -52,7 +53,7 @@ uses io:
     let fd = files.own_directory(parent, name, true)
     linux.close(parent as i64)
     if fd < 0 || !files.owned_directory(fd, true):
-        return host.fail("Todex: expected a private cache directory")
+        return errors.fail("Todex: expected a private cache directory")
     return fd
 
 pub func directory() -> Int
@@ -96,7 +97,7 @@ func open_file(dir: Int) -> Int
 uses io:
     let fd = files.own(dir, str.text(leaf), 2048)
     if fd != -2 && (fd < 0 || !files.owned_file(fd)):
-        return host.fail("Todex: invalid cache file or permissions")
+        return errors.fail("Todex: invalid cache file or permissions")
     return fd
 
 pub func lookup(dir: Int) -> Int
@@ -133,7 +134,7 @@ uses io:
     let first = HEADER + list.len
     var data = wire.allocate(first + LIMIT + 33)
     if linux.lseek(image as i64, 0i64, 0) != 0i64 || data.status != 0:
-        return host.fail("cannot read native program image")
+        return errors.fail("cannot read native program image")
     wire.put_text(data, 0, MAGIC)
     wire.put_view(data, 8, str.text(identity))
     wire.put_u32be(data, 40, list.len as u32)
@@ -146,12 +147,12 @@ uses io:
         if got == -4:
             continue
         if got < 0:
-            return host.fail("Todex: cannot read generated code")
+            return errors.fail("Todex: cannot read generated code")
         if got == 0:
             break
         n += got
     if n <= first || n > first + LIMIT:
-        return host.fail("Todex: invalid native image size")
+        return errors.fail("Todex: invalid native image size")
     let hash = digest.bytes(wire.view(data, 0, n))
     wire.put_view(data, n, hash)
     install(dir, wire.view(data, 0, n + 32))

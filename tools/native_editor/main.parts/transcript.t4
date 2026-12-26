@@ -15,7 +15,7 @@ var awaiting_change: Bool
 
 func reject(message: Int) -> Int
 uses io:
-    return host.failure("", str.text(message))
+    return compiler_errors.failure("", str.text(message))
 
 func header_line() -> wire.View
 uses io:
@@ -171,7 +171,7 @@ uses io:
     for i in 1..<11:
         require(request_keys[i] != key, "repeated LSP request ID")
         if !saw_request && observed[i]:
-            return host.fail("request after uncorrelated LSP response")
+            return compiler_errors.fail("request after uncorrelated LSP response")
     saw_request = true
     for i in 1..<11:
         if method_names[i] == method:

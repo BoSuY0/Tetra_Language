@@ -12,6 +12,8 @@ import base.output as bin
 import link.contract as contract
 import link.transport as transport
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.symbols as sym
 
 var units: Int
@@ -30,38 +32,38 @@ uses io:
         let t = links.module_token(id)
         if lex.end(t) - lex.begin(t) == name.len:
             var i: Int = 0
-            while i < name.len && wire.view_byte(name, i) == host.byte_at(lex.begin(t) + i):
+            while i < name.len && wire.view_byte(name, i) == corpus.byte_at(lex.begin(t) + i):
                 i += 1
             if i == name.len:
                 return id
         id += 1
-    return host.fail("unknown service in node or port selection")
+    return errors.fail("unknown service in node or port selection")
 
 func select() -> Int
 uses io:
     units = catalog.module_count()
     if !links.closed(units):
-        return host.fail("expected one closed service graph")
+        return errors.fail("expected one closed service graph")
     var i: Int = 1
     while i <= units:
         let t = links.module_token(i)
         if t == 0 || lex.eq(t, "control") || i > 1 && !links.member(i):
-            return host.fail("invalid mesh service")
+            return errors.fail("invalid mesh service")
         i += 1
     contract.verify()
     if !host.cluster() || host.supervising():
         return 1
     if host.binding_count() != units:
-        return host.fail("each service needs exactly one port")
+        return errors.fail("each service needs exactly one port")
     i = 0
     while i < units:
         let id = unit(host.binding(i))
         if ports[id] != 0:
-            return host.fail("duplicate service binding")
+            return errors.fail("duplicate service binding")
         var j: Int = 0
         while j < i:
             if host.port(j) == host.port(i):
-                return host.fail("services cannot share a port")
+                return errors.fail("services cannot share a port")
             j += 1
         ports[id] = host.port(i)
         i += 1
@@ -71,7 +73,7 @@ func update(hash: Int, token: Int) -> Int:
     var h = hash
     var i = lex.begin(token)
     while i < lex.end(token):
-        h = (h ^ host.byte_at(i)) * 16777619
+        h = (h ^ corpus.byte_at(i)) * 16777619
         i += 1
     return h
 
@@ -223,7 +225,7 @@ uses io:
             transport.destination(target, ports[target])
             target += 1
         transport.finish_client()
-        source = host.generated(bin.view())
+        source = corpus.generated(bin.view())
         bin.rewind(0)
         generated = catalog.inject(source)
         return generated
@@ -249,7 +251,7 @@ uses io:
             if methods[id] != 0 && links.calls(node, owner):
                 remote[id] = transport.proxy(id, methods[id], ports[owner])
             id += 1
-    source = host.generated(bin.view())
+    source = corpus.generated(bin.view())
     bin.rewind(0)
     generated = catalog.inject(source)
     return budgets.budget_uncharged(generated)
@@ -266,22 +268,22 @@ uses io:
             ir.request(id)
         id += 1
     if main_id == 0:
-        return host.fail("missing transport entry")
+        return errors.fail("missing transport entry")
     id = 1
     while id <= symbols:
         if remote[id] != 0:
             let begin = source + remote[id]
             var end = begin
-            while end < host.length() && host.byte_at(end) != 40:
+            while end < corpus.length() && corpus.byte_at(end) != 40:
                 end += 1
             let key = lex.span(begin, end - begin, 1)
             let target = sym.lookup_from(generated, generated, key)
             if sym.kind(target) != 3 || sym.size(target) != sym.size(id) || sym.typ(target) != 1:
-                return host.fail("invalid transport proxy")
+                return errors.fail("invalid transport proxy")
             var i: Int = 0
             while i < sym.size(id):
                 if sym.argtype(target, i) != sym.argtype(id, i):
-                    return host.fail("transport argument mismatch")
+                    return errors.fail("transport argument mismatch")
                 i += 1
             remote[id] = target
         id += 1
@@ -293,6 +295,6 @@ uses io:
     let owner = sym.owner(target)
     if host.cluster() && owner <= units && owner != node:
         if remote[target] == 0 || sym.owner(caller) != node:
-            return host.fail("undeclared mesh edge")
+            return errors.fail("undeclared mesh edge")
         return remote[target]
     return target

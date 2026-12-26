@@ -12,14 +12,14 @@ uses io:
     var format = 0
     var i = start
     while i < end:
-        let arg = host.argument_view(i)
-        let after = host.next_arg(i)
-        if host.argument(i, "--report") && after < end:
-            path = str.intern(host.argument_view(after))
-            i = host.next_arg(after)
-        else if host.argument(i, "--format") && after < end:
-            format = str.intern(host.argument_view(after))
-            i = host.next_arg(after)
+        let arg = argv.view(i)
+        let after = argv.next_arg(i)
+        if argv.argument(i, "--report") && after < end:
+            path = str.intern(argv.view(after))
+            i = argv.next_arg(after)
+        else if argv.argument(i, "--format") && after < end:
+            format = str.intern(argv.view(after))
+            i = argv.next_arg(after)
         else if find(arg, "--format=") == 0:
             format = str.intern(paths.slice(arg, 9, arg.len))
             i = after
@@ -27,9 +27,9 @@ uses io:
             path = str.intern(paths.slice(arg, 9, arg.len))
             i = after
         else:
-            return host.usage_error("expected --report PATH [--format=auto|json|toon]")
+            return compiler_errors.usage_error("expected --report PATH [--format=auto|json|toon]")
     if path == 0:
-        return host.usage_error("error: --report is required")
+        return compiler_errors.usage_error("error: --report is required")
     validation_buffers()
     defer:
         close_validation()

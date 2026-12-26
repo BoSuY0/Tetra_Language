@@ -18,6 +18,8 @@ import link.interface_summary as summary
 import link.releases as releases
 import base.digest as sha
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.callback_contract as callable
 import check.effects as grants
 import check.generic as gen
@@ -32,7 +34,7 @@ var explicit: Bool
 
 func module_name() -> wire.View:
     let start = catalog.name_start(1)
-    return host.view(start, catalog.name_end(1) - start)
+    return corpus.view(start, catalog.name_end(1) - start)
 
 pub func qualified(id: Int) -> Int
 uses io:
@@ -319,7 +321,7 @@ uses io:
         if i != 0:
             bin.byte0(44)
         if bin.pos() >= 4194304:
-            return host.fail("interface contract too large")
+            return errors.fail("interface contract too large")
         entry(order[i])
         i += 1
     return bin.pair(93, 125)
@@ -415,7 +417,7 @@ uses io:
 func register(id: Int) -> Int
 uses io:
     if count >= 1024 || funcs.arity(id) > 30:
-        return host.fail("interface: function or parameter limit")
+        return errors.fail("interface: function or parameter limit")
     var i = count
     while i > 0 && earlier(id, order[i - 1]):
         order[i] = order[i - 1]
@@ -629,7 +631,7 @@ pub func encode() -> Int
 uses io:
     // The interface and its contract block describe only the root module.
     if module_name().len == 0 || !signatures(false):
-        return host.fail("interface: unsupported public module or lifecycle")
+        return errors.fail("interface: unsupported public module or lifecycle")
     releases.reset(catalog.name_start(1), catalog.name_end(1))
     flows.analyze()
     find_imports()
@@ -644,13 +646,13 @@ uses io:
     let raw = bin.tail(start)
     let length = base64.encoded_length(raw.len)
     if raw.len > 4194304 || length < 0:
-        return host.fail("interface contract too large")
+        return errors.fail("interface contract too large")
     var data = wire.allocate(length)
     defer:
         wire.close(data)
     let dest = wire.write_ptr(data, 0, length)
     if data.status != 0 || base64.encode(raw.data, raw.len, dest, length) != length:
-        return host.fail("could not encode interface")
+        return errors.fail("could not encode interface")
     bin.rewind(start)
     bin.raw("// tetra-interface-contracts-v6-begin\n")
     var i: Int = 0

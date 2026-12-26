@@ -12,22 +12,22 @@ import base.structured as doc
 import base.output as bin
 import base.json_writer as json
 import link.real_text as real
-import base.host as host
+import base.errors as errors
 
 func validate(report: borrow saved.Report) -> i64
 uses io:
     if !str.is(report.work.phase, "soak") || spec.electron(report.work):
-        host.fail("soak validation requires a Surface phase=soak raw report")
+        errors.fail("soak validation requires a Surface phase=soak raw report")
     let first = samples.point(0).time
     let last = samples.point(samples.size() - 1).time
     if last - first < 1800000000000i64 || report.run.interval > 1000000i64:
-        host.fail("soak requires 30 minutes at intervals of at most one second")
+        errors.fail("soak requires 30 minutes at intervals of at most one second")
     var previous = first
     var i = 1
     while i < samples.size():
         let t = samples.point(i).time
         if t - previous > report.run.interval * 5000i64:
-            host.fail("soak sample gap exceeds five intervals")
+            errors.fail("soak sample gap exceeds five intervals")
         previous = t
         i += 1
     let warm = medians.rss(first + 300000000000i64, first + 600000000000i64)
@@ -36,7 +36,7 @@ uses io:
     if final0 > warm:
         growth = final0 - warm
     if growth > 2097152i64:
-        host.fail("soak post-warm RSS growth exceeds 2 MiB")
+        errors.fail("soak post-warm RSS growth exceeds 2 MiB")
     input.start()
     json.object()
     json.field("schema", "tetra.surface2.performance.soak.v1")

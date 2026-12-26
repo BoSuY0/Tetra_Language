@@ -10,7 +10,7 @@ import check.kernel as sig
 import check.render as graph
 import check.spirv_ops as sp
 import check.product as product
-import base.host as host
+import base.errors as errors
 
 var kernel: Int
 var values: [65536]Int
@@ -198,7 +198,7 @@ uses io:
     out.emit(out.BODY, sp.OpFunction, 4, nothing, fn0, 0, signature)
     out.label(out.id())
     if !block(graph.root(k)):
-        return host.fail("missing shader return")
+        return errors.fail("missing shader return")
     out.emit(out.BODY, sp.OpFunctionEnd, 0)
     return out.finish()
 

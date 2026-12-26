@@ -8,7 +8,7 @@ import check.shader_value as expr
 import check.device as d
 import check.kernel as sig
 import check.render as graph
-import base.host as host
+import base.corpus as corpus
 import check.symbols as sym
 
 var depth: Int
@@ -19,7 +19,7 @@ uses io:
     var set0: Int = 0
     var attr: Int = 0
     var origin: Int = 0
-    if lex.accept("@"):
+    if lex.skip(lex.AT):
         attr = lex.ident()
         lex.need("(")
         if lex.eq(attr, "binding"):
@@ -64,15 +64,15 @@ uses io:
 
 func skip(indent: Int) -> Int
 uses io:
-    if lex.accept("{"):
+    if lex.skip(lex.BEGIN):
         var n: Int = 1
         while n > 0:
             let t = lex.take()
             if lex.kind(t) == 0:
                 return lex.syntax(t, "unterminated shader block")
-            if lex.eq(t, "{"):
+            if lex.is(t, lex.BEGIN):
                 n += 1
-            if lex.eq(t, "}"):
+            if lex.is(t, lex.END):
                 n -= 1
     else:
         lex.need(":")
@@ -90,7 +90,7 @@ uses io:
     var no = active
     var branch: Int = 0
     if !active:
-        while !lex.eq(lex.at(), "{") && !lex.eq(lex.at(), ":"):
+        while !lex.is(lex.at(), lex.BEGIN) && !lex.is(lex.at(), lex.COLON):
             if lex.kind(lex.at()) == 0:
                 return lex.syntax(lex.at(), "expected a shader condition")
             lex.take()
@@ -105,8 +105,8 @@ uses io:
         skip(indent)
     if branch != 0:
         graph.otherwise(branch)
-    if (braced || lex.col(lex.at()) == indent) && lex.accept("else"):
-        if lex.accept("if"):
+    if (braced || lex.col(lex.at()) == indent) && lex.skip(lex.ELSE):
+        if lex.skip(lex.IF):
             selection(indent, braced, no)
         else if no:
             block(indent)
@@ -137,18 +137,18 @@ uses io:
     let t = graph.mark(lex.take())
     if graph.done():
         return lex.error(t, "unreachable shader statement")
-    if lex.eq(t, "let"):
+    if lex.is(t, lex.LET):
         let name = lex.ident()
         var ty: Int = 0
-        if lex.accept(":"):
+        if lex.skip(lex.COLON):
             ty = expr.type_id()
         lex.need("=")
         return expr.bind(name, expr.expression(ty))
-    if lex.eq(t, "if"):
+    if lex.is(t, lex.IF):
         return selection(indent, braced, true)
-    if lex.eq(t, "return"):
+    if lex.is(t, lex.RETURN):
         return result(graph.kernel())
-    if lex.eq(t, "var"):
+    if lex.is(t, lex.VAR):
         return lex.error(t, "shader locals must be immutable")
     let p = expr.storage(t)
     if p < 0:
@@ -162,7 +162,7 @@ uses io:
 
 func block(parent: Int) -> Int
 uses io:
-    let braced = lex.accept("{")
+    let braced = lex.skip(lex.BEGIN)
     if !braced:
         lex.need(":")
     let mark = expr.mark()
@@ -171,7 +171,7 @@ uses io:
         return lex.syntax(lex.at(), "expected an indented shader block")
     while true:
         if braced:
-            if lex.accept("}"):
+            if lex.skip(lex.END):
                 break
             if lex.kind(lex.at()) == 0:
                 return lex.syntax(lex.at(), "unterminated shader body")
@@ -213,7 +213,7 @@ uses io:
         else:
             return lex.syntax(key, "unknown declaration attribute")
         lex.need(")")
-        if !lex.accept("@"):
+        if !lex.skip(lex.AT):
             break
     if group != 0 && (stage == 0 || !lex.eq(stage, "compute")):
         return lex.syntax(group, "@workgroup_size requires @shader(compute)")
@@ -222,40 +222,41 @@ uses io:
         y = 0
         z = 0
     let indent = lex.col(lex.at())
-    if lex.eq(lex.at(), "var") || lex.eq(lex.at(), "val") || lex.eq(lex.at(), "const"):
+    if lex.is(lex.at(), lex.VAR) || lex.is(lex.at(), lex.VAL) || lex.is(lex.at(), lex.CONST):
         return lex.syntax(lex.at(), "invalid attributes on a global")
-    if !lex.accept("fn"):
+    if !lex.skip(lex.FN):
         lex.need("func")
     let t = lex.ident()
     var name = t
     if unit != 0:
         sym.declare(unit, t, 10, false)
         if unit > 1 && first < last:
-            let start = host.generated(host.view(first, last - first))
-            host.append(".")
-            host.generated(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
-            name = lex.span(start, host.length() - start, 1)
+            let start = corpus.generated(corpus.view(first, last - first))
+            corpus.append(".")
+            corpus.generated(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+            name = lex.span(start, corpus.length() - start, 1)
     let k = sig.begin(name, stage)
     sig.workgroup(k, x, y, z)
     expr.leave(0)
     lex.need("(")
-    if !lex.accept(")"):
+    if !lex.skip(lex.CLOSE):
         while true:
             parameter(k)
-            if lex.accept(")"):
+            if lex.skip(lex.CLOSE):
                 break
             lex.need(",")
-            if lex.accept(")"):
+            if lex.skip(lex.CLOSE):
                 break
     // A compute entry writes through its bindings and needs no result clause.
-    let plain = sig.kind(k) == sig.COMPUTE && (lex.eq(lex.at(), "{") || lex.eq(lex.at(), ":"))
+    let plain = sig.kind(k) == sig.COMPUTE && (lex.is(lex.at(), lex.BEGIN) ||
+        lex.is(lex.at(), lex.COLON))
     if !plain:
         lex.need("->")
-        if lex.accept("("):
+        if lex.skip(lex.OPEN):
             if sig.kind(k) != sig.VERTEX:
                 return lex.error(t, "only vertex shaders have multiple results")
             sig.output(k, expr.type_id())
-            while lex.accept(","):
+            while lex.skip(lex.COMMA):
                 sig.output(k, expr.type_id())
             lex.need(")")
         else if !lex.accept("void"):
@@ -273,7 +274,7 @@ uses io:
     lex.seek(lex.scan(start))
     while lex.kind(lex.at()) != 0:
         let t = lex.take()
-        if lex.col(t) == 1 && lex.eq(t, "@") &&
+        if lex.col(t) == 1 && lex.is(t, lex.AT) &&
            (lex.eq(lex.at(), "shader") || lex.eq(lex.at(), "workgroup_size")):
             parse(0, 0, 0)
     return sig.size()

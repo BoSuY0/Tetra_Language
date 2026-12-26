@@ -9,7 +9,7 @@ import lib.core.net.poll as clock
 import lib.core.net.socket as net
 import lib.core.wire as w
 import lib.sys.linux as linux
-import base.host as host
+import base.argv as argv
 import security_kit as kit
 
 // Zero from run means the module kept its contract for this input.
@@ -494,7 +494,7 @@ func replay(subject: borrow Target, argument: Int) -> Int
 uses io, link:
     prepare()
     cut = -1
-    let path = host.argument_view(argument)
+    let path = argv.view(argument)
     if path.len < 1 || path.len > 4000 || !w.put_view(scratch, 0, path):
         return fail("cannot use the input path")
     unsafe:
@@ -553,7 +553,7 @@ uses io, link:
 
 func integer(at: Int) -> Int
 uses io:
-    let value = host.argument_view(at)
+    let value = argv.view(at)
     var n = 0
     for i in 0..<value.len:
         let c = w.view_byte(value, i)
@@ -565,8 +565,8 @@ uses io:
 // True if the first program argument names the target.
 pub func selected(name: borrow String) -> Bool
 uses io:
-    host.read_args()
-    return host.argument(host.next_arg(0), name)
+    argv.read()
+    return argv.argument(argv.next_arg(0), name)
 
 pub func usage() -> Int
 uses io:
@@ -577,19 +577,19 @@ uses io, link:
     time = w.allocate(64)
     if !net.ignore_sigpipe():
         return 2
-    let end = host.read_args()
-    let action = host.next_arg(host.next_arg(0))
+    let end = argv.read()
+    let action = argv.next_arg(argv.next_arg(0))
     if action >= end:
         return usage()
     share()
-    let first = host.next_arg(action)
-    if host.argument(action, "explore") && first < end:
-        let second = host.next_arg(first)
+    let first = argv.next_arg(action)
+    if argv.argument(action, "explore") && first < end:
+        let second = argv.next_arg(first)
         if second < end:
             return explore(subject, integer(first) as i64, integer(second))
-    if host.argument(action, "replay") && first < end:
+    if argv.argument(action, "replay") && first < end:
         return replay(subject, first)
-    if host.argument(action, "splits") && first >= end:
+    if argv.argument(action, "splits") && first >= end:
         prepare()
         random_state = 88172645463325252u64
         if subject.open() != 0:

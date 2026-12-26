@@ -252,8 +252,8 @@ uses io:
         same = bin.compare(bin.view(), wire.view(first, 0, n)) == 0
     bin.rewind(0)
     if !same:
-        host.message("reference formatter differs at index ")
-        host.number(index)
-        host.message("\n")
+        compiler_errors.message("reference formatter differs at index ")
+        compiler_errors.number(index)
+        compiler_errors.message("\n")
         return 1
     return 0

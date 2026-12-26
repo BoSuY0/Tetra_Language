@@ -1,7 +1,7 @@
 module base.termination
 
 import lib.sys.linux as linux
-import base.host as host
+import base.errors as errors
 
 var mask: [4]Int
 var old: [2]Int
@@ -14,10 +14,10 @@ uses io:
         let input = mask.ptr as *const i32
         let output = old.ptr as *mut i32
         if linux.syscall4(14u64, 0u64, input as u64, output as u64, 8u64) != 0i64:
-            return host.fail("cannot set signal mask")
+            return errors.fail("cannot set signal mask")
         let fd = linux.syscall4(289u64, -1i64 as u64, input as u64, 8u64, 526336u64)
         if fd < 0i64:
-            return host.fail("cannot intercept termination")
+            return errors.fail("cannot intercept termination")
         return fd as Int
 
 pub func restore() -> Int
@@ -25,5 +25,5 @@ uses io:
     unsafe:
         let input = old.ptr as *const i32
         if linux.syscall4(14u64, 2u64, input as u64, 0u64, 8u64) != 0i64:
-            return host.fail("cannot restore the signal mask")
+            return errors.fail("cannot restore the signal mask")
     return 0

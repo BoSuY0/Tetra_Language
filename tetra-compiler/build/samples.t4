@@ -7,7 +7,7 @@ import build.spool as spool
 import base.structured as doc
 import base.json_writer as json
 import base.column as col
-import base.host as host
+import base.errors as errors
 
 pub struct Point:
     pub time: i64
@@ -24,7 +24,7 @@ var maximum: Int
 pub func open(capacity: Int) -> Int
 uses io:
     if capacity < 1 || capacity > 500004:
-        return host.fail("invalid sample capacity")
+        return errors.fail("invalid sample capacity")
     count = 0
     maximum = capacity
     series = col.release(series)
@@ -45,11 +45,11 @@ pub func add(p: borrow Point) -> Int
 uses io:
     if count == maximum || p.time <= 0i64 || p.rss <= 0i64 || p.pss < 0i64 || p.processes <= 0 ||
        p.user < 0i64 || p.system < 0i64 || p.user > 9223372036854775807i64 - p.system:
-        return host.fail("invalid raw performance point or sample count")
+        return errors.fail("invalid raw performance point or sample count")
     if count > 0:
         let last = point(count - 1)
         if p.time < last.time || p.user < last.user || p.system < last.system:
-            return host.fail("nonmonotonic performance samples")
+            return errors.fail("nonmonotonic performance samples")
     let k = count * 6
     col.store(series, k, p.time)
     col.store(series, k + 1, p.processes as i64)
@@ -63,7 +63,7 @@ uses io:
 pub func peak(wait4: i64, start: i64, finish: i64) -> i64
 uses io:
     if count == 0 || wait4 <= 0i64 || point(0).time < start || point(count - 1).time > finish:
-        host.fail("missing live sample, peak, or invalid measurement bounds")
+        errors.fail("missing live sample, peak, or invalid measurement bounds")
     var result = wait4
     var i: Int = 0
     while i < count:

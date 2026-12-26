@@ -39,7 +39,7 @@ pub func begin_portable() -> Int:
     return 0
 
 func spelling(t: Int) -> wire.View:
-    return host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+    return corpus.view(lex.begin(t), lex.end(t) - lex.begin(t))
 
 func valid_name(t: Int) -> Bool:
     return lex.invalid_utf8(spelling(t)) < 0
@@ -48,9 +48,9 @@ func valid_name(t: Int) -> Bool:
 // the caller ignores that result. All other malformed inputs fail directly.
 pub func stage_portable(start: Int, end: Int) -> Int
 uses io:
-    if start < 0 || end <= start || end > host.length() || units < 0 || units >= 32 ||
+    if start < 0 || end <= start || end > corpus.length() || units < 0 || units >= 32 ||
        end - start > 8388608 - staged:
-        return host.fail("invalid portable TOBJ set")
+        return errors.fail("invalid portable TOBJ set")
     base = start
     cursor = start
     limit = end
@@ -62,16 +62,16 @@ uses io:
         return module_id
     table_at = table
     if !valid_name(module_id):
-        return host.fail("invalid TOBJ module name")
+        return errors.fail("invalid TOBJ module name")
     let windows = lex.eq(module_target, "windows-x64")
     if units > 0 && windows_set != windows:
-        return host.fail("mixed TOBJ targets")
+        return errors.fail("mixed TOBJ targets")
     windows_set = windows
     var i = units
     while i > 0:
         let delta = bin.compare(spelling(module_id), spelling(modules[order[i - 1]]))
         if delta == 0:
-            return host.fail("duplicate TOBJ module")
+            return errors.fail("duplicate TOBJ module")
         if delta > 0:
             break
         order[i] = order[i - 1]
@@ -106,18 +106,18 @@ func place_unit(id: Int) -> Int
 uses io:
     select_unit(id)
     text_at[id] = bin.align(16)
-    bin.append(host.view(code, code_size))
+    bin.append(corpus.view(code, code_size))
     if data_size > 0:
         writable_bytes = writable_bytes + 63 & -64
     writable_at[id] = writable_bytes
     writable_bytes += data_size
     let count = symbol_count(0)
     if count > 4096 - definitions:
-        return host.fail("portable TOBJ symbol limit")
+        return errors.fail("portable TOBJ symbol limit")
     for i in 0..<count:
         let label = symbol(true)
         if lookup(label) >= 0:
-            return host.fail("duplicate TOBJ definition")
+            return errors.fail("duplicate TOBJ definition")
         identifiers[definitions] = label
         addresses[definitions] = text_at[id] + offsets[index(label)]
         definitions += 1
@@ -130,38 +130,38 @@ uses io:
     cursor = sites_at[id]
     let count = word()
     if count < 0 || count > 4096:
-        return host.fail("invalid portable TOBJ relocation count")
+        return errors.fail("invalid portable TOBJ relocation count")
     for i in 0..<count:
         let r = site()
         let at = text_at[id] + r.offset
         let named = !lex.eq(r.label, "")
         if named && !valid_name(r.label):
-            return host.fail("invalid TOBJ relocation name")
+            return errors.fail("invalid TOBJ relocation name")
         if r.op == 8:
             if named || r.addend >= data_size || displacements >= 4096:
-                return host.fail("invalid TOBJ data displacement")
+                return errors.fail("invalid TOBJ data displacement")
             patches[displacements] = at
             targets[displacements] = writable_at[id] + r.addend
             displacements += 1
         else if r.op == 2:
             if !windows_set || !named || r.addend != 0 || imports >= 4096:
-                return host.fail("IAT relocation has invalid name or addend")
+                return errors.fail("IAT relocation has invalid name or addend")
             import_sites[imports] = at
             import_names[imports] = r.label
             imports += 1
         else if r.op == 1 || r.op == 4:
             if !named || r.addend != 0:
                 if r.op == 1:
-                    return host.fail("code relocation kind 1 has invalid name or addend")
-                return host.fail("code relocation kind 4 has invalid name or addend")
+                    return errors.fail("code relocation kind 1 has invalid name or addend")
+                return errors.fail("code relocation kind 4 has invalid name or addend")
             let dest = lookup(r.label)
             if dest < 0:
-                return host.fail("unresolved TOBJ function")
+                return errors.fail("unresolved TOBJ function")
             bin.patch(at, dest - at - 4)
         else:
-            return host.fail("unsupported portable TOBJ relocation")
+            return errors.fail("unsupported portable TOBJ relocation")
     if cursor != limit:
-        return host.fail("trailing TOBJ bytes")
+        return errors.fail("trailing TOBJ bytes")
     return count
 
 // bin contains the entry stub on arrival. Leave text, the unified contract
@@ -170,7 +170,7 @@ pub func link_portable(call_at: Int, entry: Int) -> Int
 uses io:
     if units <= 0 || bin.pos() > 1048576 || call_at < 0 || call_at > bin.pos() - 4 ||
        entry < 0 || entry > bin.pos():
-        return host.fail("invalid portable TOBJ entry")
+        return errors.fail("invalid portable TOBJ entry")
     inspecting = true
     writable_bytes = 0
     for i in 0..<units:
@@ -181,17 +181,17 @@ uses io:
         if lex.eq(identifiers[i], "main"):
             main_offset = addresses[i]
     if main_offset < 0:
-        return host.fail("missing TOBJ entry")
+        return errors.fail("missing TOBJ entry")
     bin.patch(call_at, main_offset - call_at - 4)
     text_bytes = bin.pos()
     // Every unit has the same checked four-row profile.
-    bin.append(host.view(table_at, 176))
+    bin.append(corpus.view(table_at, 176))
     let start = bin.pos()
     for i in 0..<units:
         let id = order[i]
         patch_unit(id)
         bin.fill_to(start + writable_at[id])
-        bin.append(host.view(data_starts[id], data_size))
+        bin.append(corpus.view(data_starts[id], data_size))
     units = -2
     return entry
 
@@ -211,7 +211,7 @@ pub func portable_map() -> Int
 uses io:
     // The staged extents bound all names; allow 12 bytes per table entry.
     if units != -2 || bin.pos() > 16777216 - staged - 12 * (3 * 4096 + 1):
-        return host.fail("portable TOBJ map exceeds image limit")
+        return errors.fail("portable TOBJ map exceeds image limit")
     bin.word(definitions)
     for i in 0..<definitions:
         emit_name(identifiers[i])

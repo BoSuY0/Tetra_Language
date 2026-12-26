@@ -7,6 +7,8 @@ import check.cleanup as cleanup
 import check.code as ir
 import check.outcome as outcome
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.symbols as sym
 
 pub const PRIVACY: Int = 4096
@@ -263,8 +265,8 @@ uses io:
 func routine(label: borrow String) -> Int
 uses io:
     if gate_unit == 0:
-        return host.fail("missing privacy token gate")
-    let t = lex.span(host.append(label), label.len, 1)
+        return errors.fail("missing privacy token gate")
+    let t = lex.span(corpus.append(label), label.len, 1)
     return sym.lookup_from(0, gate_unit, t)
 
 pub func enter(id: Int) -> Int
@@ -327,7 +329,7 @@ uses io:
         return lex.confidential(t,
             "use declassify with the consent parameter before reading a secret")
     if contains(ty, 0) & 1 != 0:
-        if id == guard_parameter || lex.eq(lex.at(), "."):
+        if id == guard_parameter || lex.is(lex.at(), lex.DOT):
             return lex.confidential(t, "consent is opaque and already consumed at the guard")
         sym.consume(id, t)
     return id
@@ -392,7 +394,7 @@ uses io:
     else if !sym.record(item):
         ir.emit(ir.DEREF, 0, 0)
     if counts[ty - 32] != 0:
-        if direct == t && lex.eq(lex.at(), ")"):
+        if direct == t && lex.is(lex.at(), lex.CLOSE):
             return item
         if binding != t:
             return lex.confidential(t, "bind declassify to an immutable local with let")

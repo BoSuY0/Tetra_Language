@@ -5,7 +5,8 @@ module check.unit_tokens
 import check.lexer as lex
 import check.unit as g
 import base.output as bin
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 var row: Int
 var column: Int
@@ -23,14 +24,11 @@ uses io:
 
 func operator(start: Int, n: Int) -> Int
 uses io:
-    var tag = host.byte_at(start)
-    if n == 2:
-        tag = tag * 256 + host.byte_at(start + 1)
-    return emit(start, n, tag)
+    return emit(start, n, lex.signed(start, n))
 
 pub func word(text: borrow String) -> Int
 uses io:
-    let start = host.append(text)
+    let start = corpus.append(text)
     if text[0] >= 65u8:
         if text[0] != 91u8 && text[0] != 93u8:
             return emit(start, text.len, 1)
@@ -45,7 +43,7 @@ uses io:
     var first = lex.begin(t) + skip
     var i = first
     while i < lex.end(t):
-        if host.byte_at(i) == 46:
+        if corpus.byte_at(i) == 46:
             emit(first, i - first, 1)
             emit(i, 1, 46)
             first = i + 1
@@ -55,18 +53,18 @@ uses io:
 pub func type_name(t: Int, skip: Int) -> Int
 uses io:
     let first = lex.begin(t) + skip
-    if host.byte_at(first) == 91:
+    if corpus.byte_at(first) == 91:
         word("[")
         word("]")
         return path(t, skip + 2)
-    if host.byte_at(first) == 63:
+    if corpus.byte_at(first) == 63:
         path(t, skip + 1)
         return word("?")
     return path(t, skip)
 
 func literal(start: Int, tag: Int) -> Int
 uses io:
-    let offset = host.generated(bin.tail(start))
+    let offset = corpus.generated(bin.tail(start))
     let size = bin.pos() - start
     bin.rewind(start)
     return emit(offset, size, tag)
@@ -80,7 +78,7 @@ uses io:
     bin.hex32(g.lo(i))
     if g.op(i) == g.INTEGER && g.typ(i) != 0:
         let t = g.typ(i)
-        bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+        bin.append(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
     return literal(mark, 2)
 
 func floating(i: Int) -> Int
@@ -102,7 +100,7 @@ uses io:
     bin.byte0(34)
     var j = lex.begin(t)
     while j < lex.end(t):
-        let c = host.byte_at(j)
+        let c = corpus.byte_at(j)
         if c < 32 || c > 126 || c == 34 || c == 92:
             bin.pair(92, 120)
             bin.pair(hex[c >> 4] as Int, hex[c & 15] as Int)
@@ -198,7 +196,7 @@ uses io:
         return selection(i, indent)
     if k == g.CONSTRUCT || k == g.INVOKE:
         return call(i, indent)
-    return host.fail("TSIR: expected an expression")
+    return errors.fail("TSIR: expected an expression")
 
 pub func begin(t: Int) -> Int
 uses io:
@@ -211,4 +209,4 @@ uses io:
 pub func finish() -> Int
 uses io:
     line(1)
-    return emit(host.length(), 0, 0)
+    return emit(corpus.length(), 0, 0)

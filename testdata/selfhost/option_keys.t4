@@ -1,0 +1,189 @@
+// Walk over the table of the options. An option that changes the program must build again beside
+// a finished result, and an option with the mark SAME must use that result. A new option with a
+// value needs a sample here, or the test fails.
+module option_keys
+
+import backend_tool as t
+import base.errors as errors
+import base.flags as flags
+import base.output as bin
+import base.paths as paths
+import base.settings as settings
+import base.spelling as str
+import build.options as options
+import lib.core.process as proc
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+// The name or the value of the word at a position of a list. A list begins and ends with a space.
+func word(list: borrow String, at: Int, value: Bool) -> wire.View
+uses io:
+    let text = wire.text_view(list)
+    var end = at
+    while end < text.len && wire.view_byte(text, end) != 32 && wire.view_byte(text, end) != 61:
+        end += 1
+    if !value:
+        return paths.slice(text, at, end)
+    let first = end + 1
+    while end < text.len && wire.view_byte(text, end) != 32:
+        end += 1
+    return paths.slice(text, first, end)
+
+// The position of a name in a list, or zero.
+func find(list: borrow String, name: Int) -> Int
+uses io:
+    for i in 1..<list.len:
+        if list[i - 1] == 32u8 && bin.compare(word(list, i, false), str.text(name)) == 0:
+            return i
+    return 0
+
+func sample(name: Int) -> Int
+uses alloc, io, mem:
+    let list = " target=linux-x64 I=. incremental=other o=app diagnostics=json cpu=sse4.1" +
+        " incremental-context=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" +
+        " allocator=global runtime=builtin runtime-object=main.t4 jobs=2 link-object=main.t4" +
+        " actor-mailbox-bytes=8192 actor-mailbox-depth=16 actor-limit=8 actor-workers=2" +
+        " link-obj=main.t4 l=m L=. linker=internal artifacts=auto build-manifest=receipt.json" +
+        " sign-key=main.t4 clock-offset-ms=5 emit=obj code-model=small linker-script=main.t4" +
+        " flash=64K ram=16K interrupts=8 topology=local node=main port=main shader-entry=main" +
+        " shader-pixel-format=rgba16f shader-memory-limit=4096 ram-contract=main.t4" +
+        " memory-budget=64mb runtime-heap-telemetry-dir=. run=adds timeout=9s report=text" +
+        " format=text test-mutations=main.t4 iterations=2 "
+    let at = find(list, name)
+    if at == 0:
+        return errors.failure("no sample in option_keys.t4 for the option ", str.text(name))
+    return str.intern(word(list, at, true))
+
+// Add one row of the table to a command line.
+func add_option(cmd: inout proc.Command, row: Int) -> Int
+uses alloc, io, mem:
+    let at = bin.pos()
+    flags.spelling(flags.name(row))
+    t.path(cmd, str.capture(at))
+    if options.form_of(row) < options.VALUE:
+        return 0
+    t.path(cmd, sample(flags.name(row)))
+    if options.id_of(row) == settings.PORT:
+        t.arg(cmd, "8080")
+    return row
+
+// Build beside the cache, with one more option if there is one. Return what the compiler says
+// about the result, or zero if this build does not use the cache.
+func build(row: Int) -> Int
+uses alloc, io, link, mem:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    if row == 0 || options.id_of(row) != settings.OUTPUT:
+        t.arg(cmd, "-o")
+        t.arg(cmd, "warm")
+    t.arg(cmd, "--incremental")
+    t.arg(cmd, "cache")
+    if row != 0:
+        add_option(cmd, row)
+    t.arg(cmd, "main.t4")
+    t.run(cmd, t.ANY)
+    if t.status() != 0:
+        return 0
+    let name = t.nth(t.path_in("cache"), ".stats", 0)
+    if name == 0:
+        return 0
+    let text = paths.read(name)
+    unsafe:
+        let file = str.terminated(name)
+        t.require(linux.syscall1(87u64, file.data as u64) == 0i64, "cannot remove the counters")
+    return text
+
+func examine(row: Int) -> Bool
+uses alloc, io, link, mem:
+    var cmd = t.command(t.cc())
+    t.require(proc.env_view(cmd, "XDG_CACHE_HOME", str.text(t.root())) == 0, "cannot set a cache")
+    t.arg(cmd, "test")
+    t.arg(cmd, "--test-cache")
+    if row != 0:
+        add_option(cmd, row)
+    if row == 0 || options.id_of(row) != settings.TEST_TIMINGS:
+        t.arg(cmd, "--timings")
+    t.arg(cmd, "suite.t4")
+    t.run(cmd, t.ANY)
+    return t.occurrences(t.err(), "cache_hits=1") == 1
+
+func refuse(text: borrow String, row: Int) -> Int
+uses io:
+    return errors.failure(text, str.text(flags.name(row)))
+
+// With the sample these options leave the cache alone or need another input, so the key of the
+// result says nothing about them. The compiler still must not use the old result.
+func outside(name: Int) -> Bool
+uses alloc, io, mem:
+    let list = " interface-only incremental incremental-auto incremental-daemon no-incremental" +
+        " cpu runtime-object g link-object link-obj L memory-holders build-manifest sign-key" +
+        " bundle-toolchain debug all-targets emit code-model kernel-return-thunk freestanding" +
+        " no-std semihosting nostdlib linker-script flash ram interrupts topology node port" +
+        " shader-entry shader-pixel-format shader-memory-limit shader-gpu shader-simd" +
+        " shader-compute explain emit-plir emit-proof emit-alloc-report emit-bounds-report" +
+        " emit-memory-report emit-ram-contract-report fail-if-heap fail-if-copy" +
+        " fail-if-unbounded emit-runtime-heap-telemetry ram-contract memory-budget" +
+        " runtime-heap-telemetry-dir "
+    return find(list, name) != 0
+
+// A wrong mark would give old programs without an error. So a new option with the mark SAME has
+// to stand here too.
+func harmless(name: Int) -> Bool
+uses alloc, io, mem:
+    let list = " o diagnostics incremental-profile incremental-force jobs timeout report format" +
+        " nocapture require-tests timings test-products test-schedule "
+    return find(list, name) != 0
+
+func check_mark(row: Int) -> Bool
+uses alloc, io, mem:
+    let same = options.is_same(row)
+    if same && !harmless(flags.name(row)):
+        refuse("the table says that the program stays the same with the option ", row)
+    return same
+
+// The finished result of a build. Its key holds the arguments that are not marked.
+func builds() -> Int
+uses alloc, io, link, mem:
+    for row in 1..<options.table(options.BUILD) + 1:
+        if options.id_of(row) == settings.HELP:
+            continue
+        build(0)
+        t.require(t.occurrences(build(0), "path=unchanged") == 1, "the cache does not work")
+        let told = build(row)
+        let same = t.occurrences(told, "path=unchanged") == 1
+        let again = t.occurrences(told, "miss=context") == 1
+        if check_mark(row):
+            if !same && options.id_of(row) != settings.FORCE:
+                refuse("a build does not use the result with the option ", row)
+        else if same:
+            refuse("a build uses the result of another program with the option ", row)
+        else if !again && !outside(flags.name(row)):
+            refuse("a build does not come to the cache with the option ", row)
+    return 0
+
+func tests() -> Int
+uses alloc, io, link, mem:
+    for row in 1..<options.table(options.TEST) + 1:
+        let id = options.id_of(row)
+        if id == settings.HELP || id == settings.TEST_CACHE:
+            continue
+        examine(0)
+        t.require(examine(0), "the cache of the test programs does not work")
+        let hit = examine(row)
+        let same = check_mark(row)
+        if hit && !same:
+            refuse("a test uses the program of another command with the option ", row)
+        if !hit && same && t.status() == 0:
+            refuse("a test does not use its program with the option ", row)
+    return 0
+
+func main() -> Int
+uses alloc, io, islands, link, mem:
+    t.enter(t.open("option-keys", 2))
+    t.put("main.t4", "func main() -> Int:\n    return 0\n")
+    t.put("suite.t4", "test \"adds\":\n    expect 1 + 1 == 2\n")
+    builds()
+    print("PASS a build uses a finished result only with options that keep the program\n")
+    tests()
+    print("PASS a test uses a finished program only with options that keep it\n")
+    return t.close()

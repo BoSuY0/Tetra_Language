@@ -12,7 +12,8 @@ import base.structured as doc
 import lib.core.wire as wire
 import base.json_writer as json
 import base.clock as clock
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 pub struct Work:
     pub pair: Int
@@ -72,13 +73,13 @@ uses io:
 func validate(w: borrow Work) -> Int
 uses io:
     if !valid(w):
-        return host.fail("invalid Surface measurement workload")
+        return errors.fail("invalid Surface measurement workload")
     return w.id
 
 pub func decode(d: borrow data.Document, i: Int) -> Work
 uses io:
     if doc.members(d, i) != 11 || !doc.boolean(d, i, "release_mode"):
-        host.fail("expected a release measurement workload")
+        errors.fail("expected a release measurement workload")
     let w = Work(pair: doc.required(d, i, "pair_id"), index: data.integer(d, i, "run_index"),
         id: doc.required(d, i, "workload_id"),
         phase: doc.required(d, i, "phase"),
@@ -121,20 +122,20 @@ uses io:
        !flags.has("height") || !flags.has("run-index"):
         return output.invalid("surface measure requires artifacts and a workload identity")
     if paths.kind(flags.path("out")) != 0:
-        return host.fail("expected a new performance output")
+        return errors.fail("expected a new performance output")
     return 0
 
 pub func workload(hash: Int) -> Work
 uses io:
-    return Work(pair: flags.value("pair-id"), index: host.positive(flags.position("run-index")),
+    return Work(pair: flags.value("pair-id"), index: argv.positive(flags.position("run-index")),
         id: flags.value("workload-id"),
         phase: flags.value("phase"),
         variant: flags.value("variant"),
         dataset: flags.value("dataset-sha256"),
         font: flags.value("font-sha256"),
         trace: hash,
-        width: host.positive(flags.position("width")),
-        height: host.positive(flags.position("height")))
+        width: argv.positive(flags.position("width")),
+        height: argv.positive(flags.position("height")))
 
 pub func schedule() -> Schedule
 uses io:

@@ -22,7 +22,7 @@ uses io:
 func provider(caps: Int, name: borrow String) -> Int
 uses io:
     if !has_key(caps, name):
-        return host.failure("initialize capabilities missing ", wire.text_view(name))
+        return compiler_errors.failure("initialize capabilities missing ", wire.text_view(name))
     return 0
 
 func array_has(list: Int, name: borrow String) -> Bool

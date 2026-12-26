@@ -10,9 +10,10 @@ import check.spans as spans
 import check.surface as surface
 import base.column as column
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.symbols as sym
 
-var operators: [19]Int
 var labels: [2048]Int
 var inputs: [2048]Int
 var seen: [2048]Int
@@ -53,12 +54,6 @@ uses io:
         shapes = column.reserve(131072)
     return column.write(shapes, i, shape)
 
-func operator(op: Int, text: borrow String) -> Int
-uses io:
-    let t = lex.span(host.append(text), text.len, 5)
-    operators[op] = t
-    return t
-
 func reference() -> Int
 uses io:
     return spans.load(spans.scalar(top))
@@ -68,7 +63,7 @@ uses io:
     let t = reader.identifier()
     let argc = reader.count(16)
     if n_calls >= 65536:
-        return host.fail("TSIR: call limit")
+        return errors.fail("TSIR: call limit")
     var shape = 0
     var words = argc
     for i in 0..<argc:
@@ -106,34 +101,34 @@ uses io:
         return 4
     if k == 6:
         return 7
-    return host.fail("TSIR: unsupported scalar cast")
+    return errors.fail("TSIR: unsupported scalar cast")
 
 func instruction(f: Int, b: Int, index: Int) -> Int
 uses io:
     let op = reader.count(graph.WAIT)
     if op == 0 || op == 17:
-        return host.fail("TSIR: unknown opcode")
+        return errors.fail("TSIR: unknown opcode")
     let effects = sym.effect(active)
     if op == 15 || op == graph.LITERAL:
         if op == 15 && effects & 1 == 0:
-            return host.fail("TSIR: missing output permission")
+            return errors.fail("TSIR: missing output permission")
         spans.literal(f, b, index, top + 1, op == 15)
         top += 1
         return top
     if op >= graph.EXCHANGE:
         if effects & 10 != 10:
-            return host.fail("TSIR: missing Surface effects")
+            return errors.fail("TSIR: missing Surface effects")
         packet(op == graph.WAIT)
         top += 1
         graph.define(top, 1, 0)
         return ir.emit(ir.SAVE, spans.base(top), 0)
     if op >= graph.NEW:
         if effects & 2 == 0 || (op == graph.NEW || op == graph.DROP) && effects & 4 == 0:
-            return host.fail("TSIR: missing buffer effects")
+            return errors.fail("TSIR: missing buffer effects")
         if op == graph.NEW:
             spans.acquire(f, b, index, top)
         else:
-            spans.access(op, top, operators[3])
+            spans.access(op, top)
         top += 1
         return top
     if op == 1:
@@ -155,12 +150,12 @@ uses io:
             reader.require_word(2)
             reference()
             reference()
-            ir.emit(ir.BINARY, operators[numeric + 2], 1)
+            ir.emit(ir.BINARY, numeric + 2, 1)
             top += 1
             graph.define(top, 1, 0)
             return ir.emit(ir.SAVE, spans.base(top), 0)
         if numeric != 25:
-            return host.fail("TSIR: unsupported or inconsistent field")
+            return errors.fail("TSIR: unsupported or inconsistent field")
         let source = integer_kind()
         let target = integer_kind()
         reader.require_word(1)
@@ -175,7 +170,7 @@ uses io:
         reader.require_word(2)
         reference()
         reference()
-        ir.emit(ir.BINARY, operators[op], 1)
+        ir.emit(ir.BINARY, op, 1)
     top += 1
     graph.define(top, 1, 0)
     return ir.emit(ir.SAVE, spans.base(top), 0)
@@ -184,7 +179,7 @@ func edge() -> Int
 uses io:
     let dest = reader.count(blocks - 1)
     if dest == 0:
-        return host.fail("TSIR: jump to entry")
+        return errors.fail("TSIR: jump to entry")
     let n = reader.count(256)
     var i: Int = 0
     while i < n:
@@ -222,7 +217,7 @@ uses io:
     for i in 0..<declared:
         let k = reader.count(9)
         if k != 1 && k < 7:
-            return host.fail("TSIR: unsupported or inconsistent field")
+            return errors.fail("TSIR: unsupported or inconsistent field")
         if k != 1:
             shape = shape | (k - 6) << i * 2
             sym.parameter(active, name, 19)
@@ -239,13 +234,13 @@ uses io:
     top = reader.count(256)
     inputs[b] = top
     if b == 0 && top != declared:
-        return host.fail("TSIR: invalid entry arguments")
+        return errors.fail("TSIR: invalid entry arguments")
     var i: Int = 0
     var depth = sym.size(active) + 1
     while i < top:
         let k = reader.count(9)
         if k == 0 || b == 0 && k != carried(i):
-            return host.fail("TSIR: invalid entry carrier")
+            return errors.fail("TSIR: invalid entry carrier")
         graph.parameter(b, i, k)
         if b == 0:
             ir.emit(ir.LOCAL, 8 * depth, 0)
@@ -265,7 +260,7 @@ uses io:
     let term = reader.count(3)
     if term == 1:
         if graph.newest() != 0:
-            return host.fail("TSIR: unreleased buffer at return")
+            return errors.fail("TSIR: unreleased buffer at return")
         reference()
         ir.emit(ir.RET, 0, 0)
     else if term == 2:
@@ -278,7 +273,7 @@ uses io:
         ir.patch(jump, ir.pc())
         edge()
     else:
-        return host.fail("TSIR: invalid terminator")
+        return errors.fail("TSIR: invalid terminator")
     return top
 
 func resolve_edges() -> Int
@@ -294,7 +289,7 @@ uses io:
         while i < edges[b + 1]:
             let dest = targets[i]
             if inputs[dest] != sizes[i]:
-                return host.fail("TSIR: invalid edge arguments")
+                return errors.fail("TSIR: invalid edge arguments")
             ir.patch(jumps[i], labels[dest])
             if seen[dest] == 0:
                 queue[total] = dest
@@ -303,7 +298,7 @@ uses io:
             i += 1
         next += 1
     if total != blocks:
-        return host.fail("TSIR: unreachable block")
+        return errors.fail("TSIR: unreachable block")
     return total
 
 func generic(name: Int) -> Int
@@ -313,49 +308,49 @@ uses io:
     var at = lex.begin(name)
     var i = lex.begin(template)
     while i < lex.end(template):
-        if at >= lex.end(name) || host.byte_at(at) != host.byte_at(i):
-            return host.fail("TSIR: generic template mismatch")
+        if at >= lex.end(name) || corpus.byte_at(at) != corpus.byte_at(i):
+            return errors.fail("TSIR: generic template mismatch")
         i += 1
         at += 1
     var previous: Int = 0
     i = 0
     while i < n:
         let end = lex.end(name)
-        if at + 7 > end || host.byte_at(at) != 95 || host.byte_at(at + 1) != 95:
-            return host.fail("TSIR: missing type parameter")
+        if at + 7 > end || corpus.byte_at(at) != 95 || corpus.byte_at(at + 1) != 95:
+            return errors.fail("TSIR: missing type parameter")
         at += 2
         let start = at
         while at + 4 <= end:
-            if host.byte_at(at) == 95 && host.byte_at(at + 1) == 105:
-                if host.byte_at(at + 2) == 51 && host.byte_at(at + 3) == 50:
+            if corpus.byte_at(at) == 95 && corpus.byte_at(at + 1) == 105:
+                if corpus.byte_at(at + 2) == 51 && corpus.byte_at(at + 3) == 50:
                     break
-            if host.byte_at(at) == 46:
-                return host.fail("TSIR: invalid type parameter")
+            if corpus.byte_at(at) == 46:
+                return errors.fail("TSIR: invalid type parameter")
             at += 1
-        let first = host.byte_at(start)
+        let first = corpus.byte_at(start)
         if at == start || first >= 48 && first <= 57:
-            return host.fail("TSIR: invalid type parameter")
+            return errors.fail("TSIR: invalid type parameter")
         let param = lex.span(start, at - start, 1)
         if lex.name(param) == previous:
-            return host.fail("TSIR: duplicate type parameter")
+            return errors.fail("TSIR: duplicate type parameter")
         previous = lex.name(param)
         at += 4
         i += 1
     if n == 0 || at != lex.end(name):
-        return host.fail("TSIR: invalid type argument list")
+        return errors.fail("TSIR: invalid type argument list")
     return n
 
 func function(f: Int, previous: Int) -> Int
 uses io:
     let name = reader.identifier()
     if previous != 0 && !lex.before(previous, name):
-        return host.fail("TSIR: unordered functions")
+        return errors.fail("TSIR: unordered functions")
     active = sym.declare(2, name, 3, false)
     arguments(name)
     reader.require_word(1)
     let effects = reader.count(15)
     if effects & 9 & ~allowance != 0:
-        return host.fail("TSIR: undeclared capability")
+        return errors.fail("TSIR: undeclared capability")
     sym.signature(active, 1, effects, 0)
     if reader.count(1) == 1:
         generic(name)
@@ -365,7 +360,7 @@ uses io:
     sym.bind(active, head)
     blocks = reader.count(2048)
     if blocks == 0:
-        return host.fail("TSIR: empty function")
+        return errors.fail("TSIR: empty function")
     graph.prepare(blocks)
     n_edges = 0
     var maximum: Int = 0
@@ -387,7 +382,7 @@ uses io:
         let id = sym.lookup_from(2, 2, ir.arg(pc))
         if sym.size(id) != ir.aux(pc) || shape_of(65536 + id) != shape_of(i) ||
            sym.effect(id) & sym.effect(owners[i]) != sym.effect(id):
-            return host.fail("TSIR: call signature mismatch")
+            return errors.fail("TSIR: call signature mismatch")
         ir.patch(pc, id)
         i += 1
     return i
@@ -395,22 +390,6 @@ uses io:
 pub func load() -> Int
 uses io:
     reader.begin()
-    operator(2, "+")
-    operator(3, "-")
-    operator(4, "*")
-    operator(5, "/")
-    operator(6, "%")
-    operator(8, "==")
-    operator(9, "!=")
-    operator(10, "<")
-    operator(11, "<=")
-    operator(12, ">")
-    operator(13, ">=")
-    operator(14, "&")
-    operator(15, "|")
-    operator(16, "^")
-    operator(17, "<<")
-    operator(18, ">>")
     let entry = reader.identifier()
     entry_name = entry
     allowance = reader.count(65)
@@ -419,7 +398,7 @@ uses io:
         host.units(allowance)
         return entry
     if family != 0 && family != 8:
-        return host.fail("TSIR: invalid capabilities")
+        return errors.fail("TSIR: invalid capabilities")
     let count = reader.count(4096)
     var previous: Int = 0
     var i: Int = 0
@@ -428,7 +407,7 @@ uses io:
         i += 1
     let root = sym.lookup_from(2, 2, entry)
     if sym.size(root) != 0 || callable[root] == 0:
-        return host.fail("TSIR: invalid entry point")
+        return errors.fail("TSIR: invalid entry point")
     sym.select_entry(root)
     resolve_calls()
     reader.require_word(graph.facts())

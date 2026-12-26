@@ -11,7 +11,9 @@ import base.structured as doc
 import base.output as bin
 import base.json_writer as json
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.corpus as corpus
+import base.errors as errors
 
 var hashes: [16384]Int
 var kinds: [16384]Int
@@ -28,7 +30,7 @@ pub func size() -> Int:
 pub func digest() -> Int
 uses io:
     if previous < 0:
-        return host.fail("missing vault index")
+        return errors.fail("missing vault index")
     return doc.digest(str.text(previous))
 
 func object_path(hash: Int) -> Int
@@ -48,9 +50,9 @@ func add(hash: Int, kind: Int, source: Int, length: Int, replace: Bool) -> Int
 uses io:
     if !str.is(kind, "source") && !str.is(kind, "interface") && !str.is(kind, "build") &&
        !str.is(kind, "test"):
-        return host.fail("unsupported vault kind")
+        return errors.fail("unsupported vault kind")
     if length < 0 || count == 16384 || source == 0:
-        return host.fail("invalid vault record or index too large")
+        return errors.fail("invalid vault record or index too large")
     var left: Int = 0
     var right = count
     while left < right:
@@ -58,7 +60,7 @@ uses io:
         let cmp = compare(mid, hash, kind, source)
         if cmp == 0:
             if !replace || length != sizes[mid]:
-                return host.fail("conflicting vault record")
+                return errors.fail("conflicting vault record")
             return mid
         if cmp < 0:
             left = mid + 1
@@ -90,7 +92,7 @@ uses io:
         data.close(d)
     let rows = doc.array(d, 0, "records")
     if rows < 0:
-        return host.fail("missing vault records")
+        return errors.fail("missing vault records")
     var i = rows + 1
     while i < data.token(d, rows).next:
         let h = doc.sha256(doc.required(d, i, "hash"))
@@ -127,10 +129,10 @@ uses io:
     let path = object_path(hashes[i])
     let fd = files.open(-100, str.text(path), 2048)
     if fd < 0 || files.kind(fd) != 8:
-        return host.fail("missing vault object")
-    let length = host.read_document(fd)
-    if length != sizes[i] || doc.digest(host.view(0, length)) != hashes[i]:
-        return host.fail("vault object mismatch")
+        return errors.fail("missing vault object")
+    let length = corpus.read_document(fd)
+    if length != sizes[i] || doc.digest(corpus.view(0, length)) != hashes[i]:
+        return errors.fail("vault object mismatch")
     return length
 
 func display(i: Int, full: Bool) -> Int
@@ -162,11 +164,11 @@ uses io:
 
 pub func run(op: Int) -> Int
 uses io:
-    let write = host.argument(op, "add")
-    let verify = host.argument(op, "verify")
-    if !write && !verify && !host.argument(op, "list"):
+    let write = argv.argument(op, "add")
+    let verify = argv.argument(op, "verify")
+    if !write && !verify && !argv.argument(op, "list"):
         return output.invalid("usage: tetra eco vault add|list|verify [options]")
-    let first = host.next_arg(op)
+    let first = argv.next_arg(op)
     flags.reset()
     flags.declare("store:")
     if write:

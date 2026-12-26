@@ -14,7 +14,7 @@ import lib.sys.linux as linux
 import link.tool as tool
 import base.deflate as deflate
 import base.files as files
-import base.host as host
+import base.errors as errors
 import base.process as process
 import base.stream as stream
 
@@ -51,7 +51,7 @@ uses io:
     let empty = wire.text_view("")
     let n = transport.capture(empty, empty, out, 100)
     if n < 0:
-        return host.fail("Git dependency operation failed")
+        return errors.fail("Git dependency operation failed")
     if n > 0 && wire.byte_at(out, n - 1) == 10:
         return str.intern(wire.view(out, 0, n - 1))
     return str.intern(wire.view(out, 0, n))
@@ -88,7 +88,7 @@ uses io:
     let sha = invoke()
     if !(origins.hexadecimal(sha, 40) || origins.hexadecimal(sha, 64)) ||
        revision != 0 && revision != sha:
-        return host.fail("invalid Git commit")
+        return errors.fail("invalid Git commit")
     linux.close(paths.directories(tree, true) as i64)
     git(bare, tree)
     tool.arg("read-tree")
@@ -108,7 +108,7 @@ uses io:
     let n = archive.pack(path, 0, true, packed)
     if n > archive.MAX_FILE || !stream.send(fd, str.terminated(sha)) ||
        !stream.send(fd, wire.view(packed, 0, n)):
-        return host.fail("invalid Git package size")
+        return errors.fail("invalid Git package size")
     linux.syscall1(231u64, 0u64)
     return 0
 
@@ -122,16 +122,16 @@ uses io:
     let worker = process.fork()
     if worker == 0:
         snapshot(root, source, revision, fd)
-        host.fail("Git snapshot worker returned")
+        errors.fail("Git snapshot worker returned")
     let status = process.wait(worker, true)
     stage.close(root)
     if status != 0:
-        host.fail("could not obtain Git package")
+        errors.fail("could not obtain Git package")
     let n = files.contents(tool.rewind(process.seal(fd)), dst)
     var i: Int = 0
     while i < n && wire.byte_at(dst, i) != 0:
         i += 1
     if i >= n || i != 40 && i != 64:
-        host.fail("truncated Git package")
+        errors.fail("truncated Git package")
     head = str.intern(wire.view(dst, 0, i))
     return wire.view(dst, i + 1, n - i - 1)

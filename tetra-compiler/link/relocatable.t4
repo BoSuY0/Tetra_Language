@@ -7,7 +7,10 @@ import lib.core.wire as wire
 import link.elf_input as elf
 import base.output as bin
 import link.script as script
-import base.host as host
+import base.finder as finder
+import base.link_inputs as link_inputs
+import base.corpus as corpus
+import base.errors as errors
 import base.pins as pins
 import check.symbols as sym
 
@@ -30,7 +33,7 @@ var used: Int
 var bss_end: Int
 
 func input_bytes() -> wire.View:
-    return host.view(start, length)
+    return corpus.view(start, length)
 
 func half(at: Int) -> Int
 uses io:
@@ -68,13 +71,13 @@ func same(a: wire.View, b: wire.View) -> Bool:
 
 pub func load() -> Int
 uses io:
-    return parse(host.link_input(false))
+    return parse(link_inputs.link_input(false))
 
 func parse(input: Int) -> Int
 uses io:
     symbols = 0
     start = input
-    length = host.length() - start - 1
+    length = corpus.length() - start - 1
     table = elf.sections(input_bytes(), 1)
     count = half(60)
     let names = half(62)
@@ -92,11 +95,11 @@ uses io:
         let size = offset(h + 32)
         if kind == 2:
             if symbols != 0 || offset(h + 56) != 24 || size % 24 != 0:
-                return host.fail("invalid ELF symbol table")
+                return errors.fail("invalid ELF symbol table")
             symbols = i
         if flags & 2 != 0 && size > 0 && kind != 7:
             if kind != 1 && kind != 8 || flags & 5 == 5:
-                return host.fail("unsupported allocated ELF section")
+                return errors.fail("unsupported allocated ELF section")
             if hosted != 0:
                 groups[i] = 1 + (flags & 1)
                 if kind == 8:
@@ -106,17 +109,17 @@ uses io:
                 let group = script.group(name)
                 let writable = script.writable(group)
                 if flags & 1 != 0 && !writable || flags & 4 != 0 && writable:
-                    return host.fail("section flags conflict with program header")
+                    return errors.fail("section flags conflict with program header")
                 groups[i] = group
         i += 1
     if symbols == 0:
-        return host.fail("missing ELF symbol table")
+        return errors.fail("missing ELF symbol table")
     return count
 
 pub func pad(alignment: Int) -> Int
 uses io:
     if alignment < 1 || alignment > 1048576 || alignment & alignment - 1 != 0:
-        return host.fail("invalid section alignment")
+        return errors.fail("invalid section alignment")
     while (origin + bin.pos()) & (alignment - 1) != 0:
         bin.byte0(0)
     return bin.pos()
@@ -130,13 +133,13 @@ uses io:
             let size = offset(h + 32)
             pad(offset(h + 48))
             if size > 16777216 - bin.pos():
-                return host.fail("boot object section exceeds image limit")
+                return errors.fail("boot object section exceeds image limit")
             placed[i] = bin.pos()
             mapped[i] = origin + bin.pos()
             if word(h + 4) == 8:
                 bin.fill_to(bin.pos() + size)
             else:
-                bin.append(host.view(start + bytes(i), size))
+                bin.append(corpus.view(start + bytes(i), size))
         i += 1
     return bin.pos()
 
@@ -159,7 +162,7 @@ uses io:
                 selected = i
         i += 1
     if selected == 0:
-        return host.fail("unresolved external boot symbol")
+        return errors.fail("unresolved external boot symbol")
     return addresses[selected]
 
 func name(at: Int) -> wire.View
@@ -173,13 +176,13 @@ uses io:
         if hosted != 0:
             let index = (at - bytes(symbols)) / 24
             if index < 1 || index >= 65536 || stubs[index] == 0:
-                return host.fail("unresolved provider symbol")
+                return errors.fail("unresolved provider symbol")
             return stubs[index]
         return external(name(at))
     let h = header(section_id)
     let value = offset(at + 8)
     if mapped[section_id] == 0 || value > offset(h + 32):
-        return host.fail("invalid ELF symbol address")
+        return errors.fail("invalid ELF symbol address")
     return mapped[section_id] + value
 
 func relocate(h: Int, symtab: Int, n: Int) -> Int
@@ -190,7 +193,7 @@ uses io:
         return 0
     let size = offset(h + 32)
     if word(h + 40) != symbols || offset(h + 56) != 24 || size % 24 != 0:
-        return host.fail("invalid RELA section")
+        return errors.fail("invalid RELA section")
     var i = offset(h + 24)
     elf.check(input_bytes(), i, size)
     let end = i + size
@@ -202,16 +205,16 @@ uses io:
         if kind == 1:
             width = 8
         else if kind != 2 && kind != 4 && kind != 10 && kind != 11:
-            return host.fail("unsupported x64 ELF relocation")
+            return errors.fail("unsupported x64 ELF relocation")
         if key < 0 || key >= n || relative > offset(target + 32) - width:
-            return host.fail("ELF relocation out of bounds")
+            return errors.fail("ELF relocation out of bounds")
         let at = placed[index] + relative
         let addend = word(i + 16)
         if word(i + 20) != addend >> 31:
-            return host.fail("unsupported ELF addend")
+            return errors.fail("unsupported ELF addend")
         let value = symbol(symtab + key * 24)
         if addend > 2147483647 - value || addend < -value:
-            return host.fail("ELF relocation overflow")
+            return errors.fail("ELF relocation overflow")
         var result = value + addend
         if kind == 2 || kind == 4:
             result -= mapped[index] + relative
@@ -232,21 +235,21 @@ uses io:
         row = pins.OBJECT_ASSETS
     if provider == 4:
         row = pins.OBJECT_VULKAN
-    let input = host.verified(row)
+    let input = finder.verified(row)
     hosted = 1
     origin = base
     parse(input)
     let symtab = bytes(symbols)
     let n = offset(header(symbols) + 32) / 24
     if n > 65536:
-        return host.fail("too many provider symbols")
+        return errors.fail("too many provider symbols")
     var total = first
     var i: Int = 1
     while i < n:
         let at = symtab + i * 24
         if half(at + 6) == 0:
             if total >= 4095:
-                return host.fail("too many imports")
+                return errors.fail("too many imports")
             stubs[i] = origin + bin.pos()
             bin.pair(0xff, 0x25)
             bin.word(got + total * 8 - stubs[i] - 6)
@@ -260,11 +263,11 @@ uses io:
 
 pub func imported(i: Int) -> wire.View
 uses io:
-    return host.view(imports[i], import_sizes[i])
+    return corpus.view(imports[i], import_sizes[i])
 
 pub func exported(t: Int) -> Int
 uses io:
-    let requested = host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+    let requested = corpus.view(lex.begin(t), lex.end(t) - lex.begin(t))
     let symtab = bytes(symbols)
     let end = symtab + offset(header(symbols) + 32)
     var at = symtab + 24
@@ -282,7 +285,7 @@ uses io:
     origin = address0 + used - scratch
     section(2)
     if used + bin.pos() - scratch > 65536:
-        return host.fail("provider writable data limit")
+        return errors.fail("provider writable data limit")
     if bss_end == 0:
         bss_end = address0 + 65536
     var i: Int = 1
@@ -295,7 +298,7 @@ uses io:
             bss_end += offset(h + 32)
         i += 1
     if bss_end > 33554432:
-        return host.fail("Surface host overlaps program globals")
+        return errors.fail("Surface host overlaps program globals")
     resolve()
     let block0 = bin.tail(scratch)
     i = 0

@@ -1,8 +1,9 @@
 // Each type name that the compiler knows must stand in types.txt: in a line with "*" that
 // makes values of the type, or in a line with "." that says why there is none. So a new
 // type cannot miss the stories of places.txt.
-// Usage: names TYPES FILE FUNCTION [FILE FUNCTION]...
-//   Each function of a source file compares a token with the names, like lex.eq(t, "ptr").
+// Usage: names TYPES WORDS FILE FUNCTION [FILE FUNCTION]...
+//   Each function of a source file compares a token with the names, like lex.eq(t, "ptr") or
+//   lex.is(t, lex.VEC2). WORDS has the text of such a number, like list(VEC2, "vec2").
 module names
 
 import lib.core.os as os
@@ -13,6 +14,8 @@ const ROOM: Int = 1048576
 
 var types: w.Buffer
 var types_end: Int
+var words: w.Buffer
+var words_end: Int
 var code: w.Buffer
 var known: Int
 var missing: Int
@@ -44,7 +47,7 @@ func at_text(area: borrow w.Buffer, at: Int, text: borrow String) -> Bool:
     return true
 
 // Whether a line of types.txt with a mark has this word. The reason after ":" does not count.
-func listed(from: Int, size: Int) -> Bool:
+func listed(source: borrow w.Buffer, from: Int, size: Int) -> Bool:
     var marked = false
     for i in 0..<types_end - size:
         let c = w.byte_at(types, i)
@@ -56,22 +59,34 @@ func listed(from: Int, size: Int) -> Bool:
         if !marked || letter(w.byte_at(types, i + size)) || letter(w.byte_at(types, i - 1)):
             continue
         var k = 0
-        while k < size && w.byte_at(types, i + k) == w.byte_at(code, from + k):
+        while k < size && w.byte_at(types, i + k) == w.byte_at(source, from + k):
             k += 1
         if k == size:
             return true
     return false
 
-func say(from: Int, size: Int) -> Int
+func say(source: borrow w.Buffer, from: Int, size: Int) -> Int
 uses alloc, io, mem:
     var name = core.make_u8(size)
     for k in 0..<size:
-        name[k] = w.byte_at(code, from + k) as u8
+        name[k] = w.byte_at(source, from + k) as u8
     print("no line of types.txt has the type name ")
     print(name)
     print("\n")
     missing += 1
     return missing
+
+// The text of the number that a source file names here, or 0 for a sign.
+func spelled(from: Int, size: Int) -> Int:
+    for i in 0..<words_end - size - 8:
+        if !at_text(words, i, "list("):
+            continue
+        var k = 0
+        while k < size && w.byte_at(words, i + 5 + k) == w.byte_at(code, from + k):
+            k += 1
+        if k == size && at_text(words, i + 5 + k, ", \""):
+            return i + size + 8
+    return 0
 
 // The names in the comparisons of one function.
 func examine(function: String, end: Int) -> Int
@@ -93,14 +108,31 @@ uses alloc, io, mem:
             size = 12
         else if at_text(code, at, "lex.need(\""):
             size = 10
+        var number = false
+        if at_text(code, at, "lex.is(t, lex."):
+            size = 14
+            number = true
+        else if at_text(code, at, "lex.skip(lex."):
+            size = 13
+            number = true
         at += size
         let from = at
         while size > 0 && letter(w.byte_at(code, at)):
             at += 1
-        if at > from:
+        if at > from && !number:
             known += 1
-            if !listed(from, at - from):
-                say(from, at - from)
+            if !listed(code, from, at - from):
+                say(code, from, at - from)
+        var text = 0
+        if at > from && number:
+            text = spelled(from, at - from)
+        if text != 0:
+            var size0 = 0
+            while letter(w.byte_at(words, text + size0)):
+                size0 += 1
+            known += 1
+            if !listed(words, text, size0):
+                say(words, text, size0)
         if size == 0:
             at += 1
     if known == first:
@@ -115,8 +147,10 @@ uses alloc, io, mem:
     let args = os.args()
     types = w.allocate(ROOM + 64)
     code = w.allocate(ROOM + 64)
+    words = w.allocate(ROOM + 64)
     types_end = load(args[1], types)
-    var i = 2
+    words_end = load(args[2], words)
+    var i = 3
     while i + 1 < args.len:
         examine(args[i + 1], load(args[i], code))
         i += 2

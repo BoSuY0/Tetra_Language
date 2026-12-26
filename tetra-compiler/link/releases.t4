@@ -7,7 +7,8 @@ import lib.core.json.codec as json
 import lib.core.wire as wire
 import base.output as bin
 import base.digest as sha
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.signature as sig
 import check.symbols as sym
 import check.variants as variants
@@ -77,7 +78,7 @@ pub func projections(ty: Int) -> Bool
 uses io:
     let shape0 = leaves(ty, 0)
     if shape0 & INVALID != 0:
-        host.fail("interface: recursive or excessively nested type")
+        errors.fail("interface: recursive or excessively nested type")
     return shape0 != 0
 
 pub func parameter(id: Int, i: Int) -> Bool:
@@ -121,7 +122,7 @@ func arity(ty: Int) -> Int:
 
 func canonical(ty: Int, t: Int) -> Int
 uses io:
-    return sig.spelling(ty, t, host.view(root, length))
+    return sig.spelling(ty, t, corpus.view(root, length))
 
 func name(index: Int) -> wire.View:
     unsafe:
@@ -163,7 +164,7 @@ uses io:
         return prior
     let at = index_of(sym.argtype(id, field))
     if at < 0:
-        return host.fail("interface: unresolved release child")
+        return errors.fail("interface: unresolved release child")
     if prior > 0:
         bin.byte0(44)
     bin.raw("{\"path\":\"")
@@ -211,7 +212,7 @@ uses io:
             i -= 1
             total = child(id, -1, 0, i, total)
     if total == 0:
-        return host.fail("interface: missing release child")
+        return errors.fail("interface: missing release child")
     return total
 
 func descriptor(index: Int, include_id: Bool) -> Int
@@ -245,7 +246,7 @@ uses io:
 pub func register(ty: Int, t: Int) -> Int
 uses io:
     if leaves(ty, 0) & INVALID != 0:
-        return host.fail("interface: recursive or excessively nested release shape")
+        return errors.fail("interface: recursive or excessively nested release shape")
     let prior = index_of(ty)
     if prior >= 0:
         return prior
@@ -257,7 +258,7 @@ uses io:
                 register(member, sym.argname(ty - 32, field) + 2)
             field += 1
     if count == 256:
-        return host.fail("interface: release shape limit")
+        return errors.fail("interface: release shape limit")
     let index = count
     types[index] = ty
     spellings[index] = t
@@ -316,15 +317,15 @@ uses io:
     let ref0 = doc.field(tree, slot, "release_descriptor")
     if !owned:
         if ref0 != -1:
-            return host.fail("unexpected T4I release descriptor")
+            return errors.fail("unexpected T4I release descriptor")
         return 0
     if ref0 < 0:
-        return host.fail("missing T4I release descriptor")
+        return errors.fail("missing T4I release descriptor")
     let start = bin.pos()
     reference(ty, token)
     let skip = ",\"release_descriptor\":"
     if doc.compare(bin.tail(start + skip.len), doc.bytes(tree, ref0)) != 0:
-        return host.fail("noncanonical T4I release descriptor")
+        return errors.fail("noncanonical T4I release descriptor")
     bin.rewind(start)
     return 0
 
@@ -338,7 +339,7 @@ uses io:
     let entries = doc.token(tree, list)
     let schema = doc.field(tree, block, "schema")
     if entries.kind != json.ARRAY || !doc.matches(tree, schema, "tetra.release-descriptor-pool.v1"):
-        return host.fail("invalid T4I release descriptor pool")
+        return errors.fail("invalid T4I release descriptor pool")
     let start = bin.pos()
     bin.raw("{\"schema\":\"tetra.release-descriptor-pool.v1\",\"descriptors\":")
     bin.append(doc.bytes(tree, list))
@@ -348,7 +349,7 @@ uses io:
     bin.raw("release-pool:sha256:")
     bin.append(actual)
     if doc.compare(bin.tail(start), doc.string(tree, digest)) != 0:
-        return host.fail("T4I release descriptor pool digest mismatch")
+        return errors.fail("T4I release descriptor pool digest mismatch")
     bin.rewind(start)
     var i = list + 1
     var matched = 0
@@ -356,7 +357,7 @@ uses io:
     while i < entries.next:
         let id = doc.string(tree, doc.field(tree, i, "id"))
         if doc.compare(id, prior) <= 0:
-            return host.fail("invalid T4I descriptor ordering")
+            return errors.fail("invalid T4I descriptor ordering")
         prior = id
         if matched < count:
             let index = sorted[matched]
@@ -367,10 +368,10 @@ uses io:
             if found:
                 descriptor(index, true)
                 if doc.compare(bin.tail(start), doc.bytes(tree, i)) != 0:
-                    return host.fail("T4I release shape mismatch")
+                    return errors.fail("T4I release shape mismatch")
                 bin.rewind(start)
                 matched += 1
         i = doc.token(tree, i).next
     if matched != count:
-        return host.fail("incomplete T4I release descriptor pool")
+        return errors.fail("incomplete T4I release descriptor pool")
     return matched

@@ -1,9 +1,175 @@
-// A single target registry serves the compiler driver, metadata and TOBJ writer.
+// The registry of the targets: one row of facts for each, and what the driver, the reports and
+// the TOBJ writer say about them. The compiler asks for the fact that it needs, never for the
+// name of a target. Only `codegen` and `link` know a target by name, because they write its code
+// and its files.
 module base.targets
 
 import lib.core.wire as wire
 
 pub const COUNT: Int = 16
+
+// The computer of the compiler. A command line without a target means it.
+pub const HERE: Int = 1
+
+// The systems whose files differ from those of the others with the same machine.
+pub const WINDOWS: Int = 6
+pub const MACOS: Int = 7
+pub const MACOS_ARM64: Int = 13
+
+// There is no operating system.
+pub const BARE: Int = 1 << 0
+// A freestanding x86 machine: a linker script, a code model and flat images.
+pub const KERNEL: Int = 1 << 1
+// The image owns the chip from its reset: no heap is needed, and semihosting can write.
+pub const FIRMWARE: Int = 1 << 2
+// A 32-bit chip with stated memory and an interrupt table.
+pub const SMALL: Int = 1 << 3
+// Addresses have 32 bits.
+pub const WORD32: Int = 1 << 4
+// An x86 with 32-bit addresses.
+pub const ILP32: Int = 1 << 5
+// A host program loads the output and calls it. There are no threads and no instructions of a
+// processor in the source.
+pub const MODULE: Int = 1 << 6
+// The host program is a browser.
+pub const BROWSER: Int = 1 << 7
+// The host program offers WASI Preview 1.
+pub const PREVIEW1: Int = 1 << 8
+// Lists, strings and islands use the memory of the runtime.
+pub const MANAGED: Int = 1 << 9
+// A hosted x86 with the C calling convention, TOBJ units and linked objects.
+pub const NATIVE: Int = 1 << 10
+// The complete library of a hosted x86: byte heap, atomics, raw views, privacy and panic.
+pub const RUNTIME: Int = 1 << 11
+// The system switches between the actors through pinned platform functions.
+pub const SWITCHED: Int = 1 << 12
+// The actors wait for descriptors through kqueue.
+pub const KQUEUE: Int = 1 << 13
+// The actors wait for descriptors through epoll.
+pub const REACTOR: Int = 1 << 14
+// The source can read and write the registers of a device.
+pub const DEVICE: Int = 1 << 15
+// The source can use the ports of the processor.
+pub const PORTS: Int = 1 << 16
+// Rounding needs no processor above the baseline.
+pub const ROUNDS: Int = 1 << 17
+// A function can replace the list of its caller.
+pub const LISTS: Int = 1 << 18
+// The output is one static file without debug data, linked objects or a run here.
+pub const STATIC_ONLY: Int = 1 << 19
+// A Surface host answers packets.
+pub const SURFACE: Int = 1 << 20
+// The pinned execution kernel renders on the processor.
+pub const RENDERER: Int = 1 << 21
+// An executable owns its process: its start, signals, heap registers and page guards.
+pub const PROCESS: Int = 1 << 22
+// A frame can hold the views and the copies of slices.
+pub const FRAMES: Int = 1 << 23
+// The heap has owners, contracts between units and telemetry.
+pub const OWNED_HEAP: Int = 1 << 24
+// Actors run on several threads.
+pub const WORKERS: Int = 1 << 25
+// The compiler has instructions for the system call and the shadow stack.
+pub const SYSTEM: Int = 1 << 26
+// The system linker, position-independent executables and service images are available.
+pub const SYSTEM_LINK: Int = 1 << 27
+// The output runs on the computer of the compiler.
+pub const LOCAL: Int = 1 << 28
+// The compiler writes DWARF.
+pub const DEBUG_DATA: Int = 1 << 29
+// An executable can use the static variables of a linked object.
+pub const STATICS: Int = 1 << 30
+
+// The instruction sets.
+pub const X64: Int = 1
+pub const X86: Int = 2
+pub const ARM64: Int = 3
+pub const RISCV64: Int = 4
+pub const RISCV32: Int = 5
+pub const THUMB: Int = 6
+pub const WASM: Int = 7
+
+const LINUX_X64: Int = MANAGED | NATIVE | RUNTIME | STATICS | REACTOR | DEVICE | PORTS | LISTS |
+    SURFACE | RENDERER | PROCESS | FRAMES | OWNED_HEAP | WORKERS | SYSTEM | SYSTEM_LINK | LOCAL |
+    DEBUG_DATA
+
+// One row for each target, in the order of their numbers. The first one stands for a command line
+// without a target.
+const FACTS: [17]Int = [
+    LINUX_X64,
+    LINUX_X64,
+    // wasm32-web
+    WORD32 | MODULE | BROWSER | MANAGED | ROUNDS | LISTS | SURFACE,
+    // aarch64-freestanding
+    BARE | DEVICE | ROUNDS | STATIC_ONLY,
+    // linux-arm64
+    MANAGED | DEVICE | ROUNDS | LISTS | STATIC_ONLY,
+    // x86_64-freestanding
+    BARE | KERNEL | DEVICE | PORTS | LISTS,
+    // windows-x64
+    MANAGED | NATIVE | SWITCHED | LISTS | STATIC_ONLY,
+    // macos-x64
+    MANAGED | NATIVE | SWITCHED | KQUEUE | LISTS | STATIC_ONLY,
+    // linux-riscv64
+    STATIC_ONLY,
+    // riscv64-freestanding
+    BARE | FIRMWARE | DEVICE | STATIC_ONLY,
+    // riscv32-freestanding
+    BARE | FIRMWARE | SMALL | WORD32 | DEVICE | STATIC_ONLY,
+    // thumbv7em-freestanding
+    BARE | FIRMWARE | SMALL | WORD32 | DEVICE | STATIC_ONLY,
+    // wasm32-wasi
+    WORD32 | MODULE | PREVIEW1 | MANAGED | ROUNDS | LISTS,
+    // macos-arm64
+    MANAGED | DEVICE | ROUNDS | LISTS | STATIC_ONLY,
+    // linux-x86
+    WORD32 | ILP32 | MANAGED | NATIVE | RUNTIME | STATICS | REACTOR | DEVICE | PORTS | ROUNDS |
+        LISTS,
+    // linux-x32
+    WORD32 | ILP32 | MANAGED | NATIVE | RUNTIME | STATICS | DEVICE | PORTS | LISTS,
+    // i386-freestanding
+    BARE | KERNEL | WORD32 | ILP32 | DEVICE | PORTS | ROUNDS | LISTS
+]
+
+const MACHINES: [17]Int = [
+    X64, X64, WASM, ARM64, ARM64, X64, X64, X64, RISCV64, RISCV64, RISCV32, THUMB, WASM, ARM64, X86,
+    X64, X86
+]
+
+var chosen: Int
+var facts: Int = LINUX_X64
+var processor: Int = X64
+
+pub func select(id: Int) -> Int:
+    chosen = id
+    facts = FACTS[id]
+    processor = MACHINES[id]
+    return id
+
+// The selected target, or zero while the command line and the project named none.
+pub func selected() -> Int:
+    return chosen
+
+// Has the selected target at least one of these facts?
+pub func has(fact: Int) -> Bool:
+    return facts & fact != 0
+
+pub func machine() -> Int:
+    return processor
+
+pub func is(id: Int, fact: Int) -> Bool:
+    return FACTS[id] & fact != 0
+
+pub func machine_of(id: Int) -> Int:
+    return MACHINES[id]
+
+// The freestanding target of the same machine.
+pub func freestanding(id: Int) -> Int:
+    if id < 2:
+        return 5
+    if id == 14:
+        return 16
+    return id
 
 pub func name(id: Int) -> String:
     if id == 1:
@@ -40,54 +206,54 @@ pub func name(id: Int) -> String:
         return "i386-freestanding"
     return ""
 
-pub func bare(id: Int) -> Bool:
-    return id == 3 || id == 5 || id >= 9 && id <= 11 || id == 16
-
-pub func x64(id: Int) -> Bool:
-    return id == 1 || id == 5 || id == 6 || id == 7 || id == 15
-
-pub func word32(id: Int) -> Bool:
-    return id == 2 || id >= 10 && id <= 12 || id >= 14 && id <= 16
-
 pub func system(id: Int) -> String:
-    if bare(id):
+    if is(id, BARE):
         return "freestanding"
-    if id == 6:
+    if id == WINDOWS:
         return "windows"
-    if id == 7 || id == 13:
+    if id == MACOS || id == MACOS_ARM64:
         return "macos"
-    if id == 12:
+    if is(id, PREVIEW1):
         return "wasi"
-    if id == 2:
+    if is(id, BROWSER):
         return "web"
     return "linux"
 
 pub func cpu(id: Int) -> String:
-    if id == 14 || id == 16:
+    let set = machine_of(id)
+    if set == X86:
         return "x86"
-    if id == 11:
+    if set == THUMB:
         return "thumbv7em"
-    if id == 10:
+    if set == RISCV32:
         return "riscv32"
-    if id == 8 || id == 9:
+    if set == RISCV64:
         return "riscv64"
-    if id == 3 || id == 4 || id == 13:
+    if set == ARM64:
         return "arm64"
-    if id == 2 || id == 12:
+    if set == WASM:
         return "wasm32"
     return "x64"
+
+// The other spelling that a condition in the source may use.
+pub func cpu_alias(id: Int) -> String:
+    if machine_of(id) == X86:
+        return "i386"
+    if machine_of(id) == X64:
+        return "x86_64"
+    return cpu(id)
 
 pub func model(id: Int) -> String:
     if id == 15:
         return "x32"
-    if word32(id):
+    if is(id, WORD32):
         return "ilp32"
-    if id == 6:
+    if id == WINDOWS:
         return "llp64"
     return "lp64"
 
 pub func pointer_bits(id: Int) -> Int:
-    if word32(id):
+    if is(id, WORD32):
         return 32
     return 64
 
@@ -98,9 +264,10 @@ pub func register_bits(id: Int) -> Int:
 
 // Layout limits, independent of source-level runtime and backend restrictions.
 pub func atomic_bits(id: Int) -> Int:
-    if id == 14 || id == 16:
+    let set = machine_of(id)
+    if set == X86:
         return 32
-    if x64(id) || id == 2 || id == 12:
+    if set == X64 || set == WASM:
         return 64
     return 0
 
@@ -111,44 +278,89 @@ pub func atomic_pointer_bits(id: Int) -> Int:
     return bits
 
 pub func stack_alignment(id: Int) -> Int:
-    if id == 11:
+    if machine_of(id) == THUMB:
         return 8
     return 16
 
 pub func abi(id: Int) -> String:
-    if id == 14 || id == 16:
+    let set = machine_of(id)
+    if set == X86:
         return "i386-sysv"
+    if set == THUMB:
+        return "aapcs"
+    if set == RISCV64 || set == RISCV32:
+        return model(id)
+    if set == ARM64:
+        return "aapcs64"
+    if set == WASM:
+        return system(id)
     if id == 15:
         return "x32-sysv"
-    if id == 11:
-        return "aapcs"
-    if id >= 8 && id <= 10:
-        return model(id)
-    if id == 3 || id == 4 || id == 13:
-        return "aapcs64"
-    if id == 6:
+    if id == WINDOWS:
         return "win64"
-    if id == 2 || id == 12:
-        return system(id)
     return "sysv"
 
 pub func format(id: Int) -> String:
-    if id == 2 || id == 12:
+    if is(id, MODULE):
         return "wasm"
-    if id == 6:
+    if id == WINDOWS:
         return "pe"
-    if id == 7 || id == 13:
+    if id == MACOS || id == MACOS_ARM64:
         return "macho"
     return "elf"
 
 pub func extension(id: Int) -> String:
-    if id == 2 || id == 12:
+    if is(id, MODULE):
         return ".wasm"
-    if id == 6:
+    if id == WINDOWS:
         return ".exe"
-    if bare(id):
+    if is(id, BARE):
         return ".elf"
     return ""
+
+pub func object_ending(id: Int) -> String:
+    if id == WINDOWS:
+        return ".obj"
+    return ".o"
+
+pub func archive_ending(id: Int) -> String:
+    if id == WINDOWS:
+        return ".lib"
+    return ".a"
+
+pub func library_ending(id: Int) -> String:
+    if id == WINDOWS:
+        return ".dll"
+    if id == MACOS || id == MACOS_ARM64:
+        return ".dylib"
+    return ".so"
+
+pub func library_prefix(id: Int) -> String:
+    if id == WINDOWS:
+        return ""
+    return "lib"
+
+// Where the memory of a chip starts and how large it is, unless the command line says it.
+pub func flash_start(id: Int) -> Int:
+    if machine_of(id) == RISCV32:
+        return 0x80000000u32 as Int
+    return 0
+
+pub func ram_start(id: Int) -> Int:
+    if machine_of(id) == RISCV32:
+        return 0x82000000u32 as Int
+    return 0x20000000
+
+pub func chip_memory(id: Int) -> Int:
+    if machine_of(id) == RISCV32:
+        return 33554432
+    return 4194304
+
+// The vector table must start at a multiple of this.
+pub func vector_alignment(id: Int) -> Int:
+    if machine_of(id) == THUMB:
+        return 1024
+    return 1
 
 func matches(value: wire.View, text: borrow String) -> Bool:
     if value.len != text.len:

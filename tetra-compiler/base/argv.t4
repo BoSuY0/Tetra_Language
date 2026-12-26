@@ -1,0 +1,154 @@
+// The arguments of the process, one after another with a NUL behind each. A place is the offset
+// of an argument, so an option can keep it instead of a copy.
+module base.argv
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import base.errors as errors
+
+var arguments: [16385]u8
+// Record spans only as the test parser consumes them. A filter, include path
+// or other option value can itself look like a reporting flag.
+var skips: [16385]Int
+var argument_end: Int
+
+pub func starts_with(start: Int, text: borrow String) -> Bool:
+    if start < 0 || start >= argument_end || text.len > argument_end - start:
+        return false
+    var i: Int = 0
+    while i < text.len:
+        if arguments[start + i] != text[i]:
+            return false
+        i += 1
+    return true
+
+pub func argument(start: Int, text: borrow String) -> Bool:
+    return starts_with(start, text) && arguments[start + text.len] == 0
+
+pub func next_arg(start: Int) -> Int:
+    if start < 0 || start >= argument_end:
+        return argument_end
+    var i = start
+    while i < argument_end && arguments[i] != 0:
+        i += 1
+    return i + 1
+
+pub func view(at: Int) -> wire.View:
+    if at < 0 || at >= argument_end:
+        return wire.text_view("")
+    unsafe:
+        let base = __method.offset(arguments.ptr as *const u8, at as isize)
+        return wire.View(data: base, len: next_arg(at) - at - 1)
+
+pub func byte_at(at: Int) -> Int:
+    return arguments[at] as Int
+
+// The place after an option that does not change the program, or zero.
+pub func skipped(at: Int) -> Int:
+    return skips[at]
+
+pub func skip(at: Int, end: Int) -> Int:
+    skips[at] = end
+    return end
+
+pub func end() -> Int:
+    return argument_end
+
+// Return the offset of the value in either "--name value" or "--name=value".
+// A missing value points past the last argument, zero means a different flag.
+pub func setting(at: Int, name: borrow String) -> Int:
+    if !starts_with(at, name):
+        return 0
+    if arguments[at + name.len] == 61:
+        return at + name.len + 1
+    if arguments[at + name.len] == 0:
+        return next_arg(at)
+    return 0
+
+// Only use these methods in a freshly forked compiler before parsing options.
+pub func begin() -> Int
+uses io:
+    argument_end = 0
+    return push(wire.text_view("tetra"))
+
+pub func push(value: wire.View) -> Int
+uses io:
+    if value.len < 1 || value.len >= 16383 - argument_end || !wire.no_nul(value):
+        return errors.fail("invalid internal compiler argument")
+    var i = 0
+    while i < value.len:
+        arguments[argument_end] = wire.view_byte(value, i) as u8
+        argument_end += 1
+        i += 1
+    arguments[argument_end] = 0u8
+    argument_end += 1
+    return argument_end
+
+// Normalize flag spellings before retaining any argument positions. The
+// replacement is a complete NUL-delimited suffix, including empty guest args.
+pub func replace(at: Int, bytes: wire.View) -> Int
+uses io:
+    if at < 1 || at > argument_end || arguments[at - 1] != 0 ||
+       bytes.len >= 16384 - at || bytes.len > 0 && wire.view_byte(bytes, bytes.len - 1) != 0:
+        return errors.usage_error("invalid or oversized command line")
+    var i = 0
+    while i < bytes.len:
+        arguments[at + i] = wire.view_byte(bytes, i) as u8
+        i += 1
+    argument_end = at + bytes.len
+    arguments[argument_end] = 0u8
+    return argument_end
+
+pub func line() -> wire.View:
+    unsafe:
+        return wire.View(data: arguments.ptr as *const u8, len: argument_end)
+
+pub func accept(data: wire.View) -> Bool:
+    if data.len < 2 || data.len >= 16384 || wire.view_byte(data, data.len - 1) != 0:
+        return false
+    for i in 0..<data.len:
+        arguments[i] = wire.view_byte(data, i) as u8
+    arguments[data.len] = 0u8
+    argument_end = data.len
+    return true
+
+pub func read() -> Int
+uses io:
+    if argument_end != 0:
+        return argument_end
+    unsafe:
+        let filename = "/proc/self/cmdline\x00"
+        let fd = linux.openat(-100i64, filename.ptr as *const u8, 0u64, 0u32)
+        if fd < 0i64:
+            return errors.fail("cannot read command line")
+        var got: Int = 0
+        while got < 16384:
+            let start = __method.offset(arguments.ptr as *mut u8, got as isize)
+            let n = linux.read(fd, start, (16384 - got) as usize) as Int
+            if n == -4:
+                continue
+            if n < 0:
+                got = -1
+                break
+            if n == 0:
+                break
+            got += n
+        linux.close(fd)
+        if got <= 0 || got >= 16384 || arguments[got - 1] != 0:
+            return errors.fail("invalid command line")
+        argument_end = got
+        return got
+
+pub func positive(start: Int) -> Int
+uses io:
+    var i = start
+    var n: Int = 0
+    while i < 16384 && arguments[i] != 0:
+        let digit = arguments[i] as Int - 48
+        if digit < 0 || digit > 9 || n > 6553:
+            return errors.fail("expected an integer from 1 to 65535")
+        n = n * 10 + digit
+        i += 1
+    if n == 0 || n > 65535:
+        return errors.fail("expected an integer from 1 to 65535")
+    return n

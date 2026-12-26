@@ -30,7 +30,7 @@ uses io, link:
     t.require(parts == 4, "the checks are pinned for four parts")
     book.divide(part, parts)
     let path = s.literal("testdata/selfhost/obligations.entries")
-    let pin = "e9f09c0f23786ab09a15a65747bb0ab319448ce875e70534b23fffc67f61dfb3"
+    let pin = "a66b9403d8cbf657f49d334c1e74ad7b3aae86619bdfa9743ab5b55f6a22631d"
     let reviewed = s.is(content.hash(s.text(paths.read(path))), pin)
     let failures = book.run(path, false)
     t.log("obligation cases", book.count_cases())

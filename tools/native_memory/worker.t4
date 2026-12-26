@@ -6,7 +6,8 @@ import lib.core.wire as wire
 import base.output as bin
 import base.digest as digest
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 var pointers: [64]usize
 var tokens: [64]usize
@@ -22,9 +23,9 @@ func counters() -> Int:
 func release(slot: Int, phase: Int) -> Int
 uses io, mem, alloc:
     if heap.begin(pointers[slot], tokens[slot]) != 0usize:
-        return host.fail("drop begin failed")
+        return errors.fail("drop begin failed")
     if heap.finish(pointers[slot], tokens[slot]) != 0usize:
-        return host.fail("drop finish failed")
+        return errors.fail("drop finish failed")
     live -= 1
     logical -= sizes[slot]
     bin.pair(phase, origins[slot])
@@ -35,21 +36,21 @@ func acquire(i: Int, size: Int, alignment: Int) -> Int
 uses io, mem, alloc:
     let a = heap.allocate(size as usize, alignment as usize)
     if a.status > 255usize || a.usable > 65535usize:
-        return host.fail("invalid allocation result")
+        return errors.fail("invalid allocation result")
     if a.status != 0usize || size == 0:
         if (a.data | a.token | a.usable | a.domain | a.authority) != 0usize:
-            return host.fail("nonempty allocation without storage")
+            return errors.fail("nonempty allocation without storage")
     else:
         if alignment == 0 || a.data == 0usize || a.token == 0usize ||
            a.usable < size as usize || a.data % (alignment as usize) != 0usize:
-            return host.fail("invalid payload")
+            return errors.fail("invalid payload")
         let root = 0x100000001u64 as usize
         if a.domain != root || a.authority != root:
-            return host.fail("invalid root binding")
+            return errors.fail("invalid root binding")
         var j = 0
         while j < live:
             if pointers[j] == a.data || tokens[j] == a.token:
-                return host.fail("live allocation reused")
+                return errors.fail("live allocation reused")
             j += 1
         pointers[live] = a.data
         tokens[live] = a.token
@@ -82,32 +83,32 @@ uses io, mem, alloc:
         release(i, 3)
         i += 1
     if logical != 0:
-        return host.fail("unbalanced requests")
+        return errors.fail("unbalanced requests")
     return 0
 
 func main() -> Int
 uses io, mem, alloc:
-    let end = host.read_args()
-    let action = host.next_arg(0)
-    let key = host.next_arg(action)
-    let name = host.next_arg(key)
-    if !host.argument(action, "memory-trial") || name >= end || host.next_arg(name) != end:
-        return host.fail("invalid allocator trial")
+    let end = argv.read()
+    let action = argv.next_arg(0)
+    let key = argv.next_arg(action)
+    let name = argv.next_arg(key)
+    if !argv.argument(action, "memory-trial") || name >= end || argv.next_arg(name) != end:
+        return errors.fail("invalid allocator trial")
     var input = wire.allocate(16385)
     defer:
         wire.close(input)
     if input.status != 0:
-        return host.fail("cannot allocate input")
+        return errors.fail("cannot allocate input")
     let n = files.read(-100, wire.text_view("evidence/input"), input)
     if n < 0:
-        return host.fail("cannot read input")
+        return errors.fail("cannot read input")
     let src = wire.view(input, 0, n)
-    let expected = host.argument_view(key)
+    let expected = argv.view(key)
     if bin.compare(digest.hex(src), expected) != 0:
-        return host.fail("wrong input")
+        return errors.fail("wrong input")
     trial(src)
     if bin.compare(digest.hex(src), expected) != 0:
-        return host.fail("input changed")
+        return errors.fail("input changed")
     let hash = digest.hex(bin.view())
     bin.byte0(89)
     bin.append(expected)

@@ -13,7 +13,7 @@ import base.output as bin
 import base.json_writer as json
 import base.column as table
 import base.digest as sha
-import base.host as host
+import base.errors as errors
 import base.version as version
 
 var storage: ptr
@@ -71,9 +71,9 @@ uses io:
 func identity(id: Int, tag: Int, url: Int, checksum: Int) -> Int
 uses io:
     if !origin.valid(id) || !version.valid(str.text(tag)) || !origin.hexadecimal(checksum, 64):
-        return host.fail("invalid package identity, version or digest")
+        return errors.fail("invalid package identity, version or digest")
     if count == 65535:
-        return host.fail("too many package candidates")
+        return errors.fail("too many package candidates")
     count += 1
     set(count, 0, id)
     set(count, 1, tag)
@@ -85,7 +85,7 @@ pub func git(id: Int, tag: Int, url: Int, checksum: Int, head: Int) -> Int
 uses io:
     origin.git(url)
     if !origin.hexadecimal(head, 40) && !origin.hexadecimal(head, 64):
-        return host.fail("invalid Git commit pin")
+        return errors.fail("invalid Git commit pin")
     let index = identity(id, tag, url, checksum)
     set(index, 4, head)
     return index
@@ -109,7 +109,7 @@ uses io:
         wire.close(scratch)
     let target = wire.write_ptr(scratch, 0, capacity)
     if base64.encode(src.data, src.len, target, capacity) != capacity:
-        return host.fail("cannot encode publisher identity")
+        return errors.fail("cannot encode publisher identity")
     return str.intern(wire.view(scratch, 0, capacity))
 
 func decode(id: Int, dst: inout wire.Buffer, start: Int, length: Int) -> wire.View
@@ -117,10 +117,10 @@ uses io:
     let src = str.text(id)
     let target = wire.write_ptr(dst, start, length)
     if base64.decode(src.data, src.len, target, length) != length:
-        host.fail("invalid publisher key or signature encoding")
+        errors.fail("invalid publisher key or signature encoding")
     let result = wire.view(dst, start, length)
     if encode(result) != id:
-        host.fail("noncanonical publisher key or signature")
+        errors.fail("noncanonical publisher key or signature")
     return result
 
 pub func signed(id: Int, tag: Int, url: Int, checksum: Int, key: Int, proof: Int) -> Int
@@ -136,7 +136,7 @@ uses io:
     let public = decode(key, scratch, 0, 32)
     let bytes = decode(proof, scratch, 32, 64)
     if work.status != 0 || !ed.verify(public, message(record), bytes, work):
-        return host.fail("invalid TetraHub release signature")
+        return errors.fail("invalid TetraHub release signature")
     set(record, 5, key)
     set(record, 6, proof)
     return record
@@ -152,9 +152,9 @@ uses io:
         ed.close(work)
         bin.rewind(mark)
     if work.status != 0 || !ed.public_key(key, result, 0, work):
-        return host.fail("invalid publisher seed")
+        return errors.fail("invalid publisher seed")
     if !ed.sign(key, message(record), result, 32, work):
-        return host.fail("cannot sign package")
+        return errors.fail("cannot sign package")
     set(record, 5, encode(wire.view(result, 0, 32)))
     set(record, 6, encode(wire.view(result, 32, 64)))
     return record
@@ -162,7 +162,7 @@ uses io:
 pub func read(d: borrow data.Document, row: Int, url: Int) -> Int
 uses io:
     if doc.members(d, row) != 5:
-        return host.fail("unexpected release fields")
+        return errors.fail("unexpected release fields")
     let id = doc.required(d, row, "id")
     let tag = doc.required(d, row, "version")
     let checksum = doc.required(d, row, "sha256")

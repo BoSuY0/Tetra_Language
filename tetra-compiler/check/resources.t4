@@ -272,8 +272,8 @@ uses io:
             return lex.named_owner(t, t, t, "cannot use dropped resource '", ".$elem'")
         return lex.named_owner(t, t, t, "ambiguous resource provenance for '",
             ".$elem' after control-flow merge: payload may have been dropped")
-    if !view || t <= 4 || !lex.eq(t - 4, "if") || !lex.eq(t - 3, "let") ||
-       lex.kind(t - 2) != 1 || !lex.eq(t - 1, "=") || !lex.eq(t + 1, ":"):
+    if !view || t <= 4 || !lex.is(t - 4, lex.IF) || !lex.is(t - 3, lex.LET) ||
+       lex.kind(t - 2) != 1 || !lex.is(t - 1, lex.ASSIGN) || !lex.is(t + 1, lex.COLON):
         return 0
     let payload = sym.argtype(ty - 32, 1)
     let start = bin.pos()
@@ -459,7 +459,7 @@ uses io:
 pub func returning(t: Int, ty: Int) -> Int
 uses io:
     let rights = owners(t, ty)
-    if ty == 25 && sym.typ(sym.current()) == 25 && !lex.eq(t, "throw"):
+    if ty == 25 && sym.typ(sym.current()) == 25 && !lex.is(t, lex.THROW):
         if depends_on_self:
             recursion = t
         else:
@@ -505,9 +505,9 @@ pub func verify_returns() -> Int
 uses io:
     if recursion != 0 && !base_return:
         var name = recursion
-        if lex.eq(name, "return"):
+        if lex.is(name, lex.RETURN):
             name += 1
-        if lex.kind(name) == 1 && !lex.eq(name + 1, "("):
+        if lex.kind(name) == 1 && !lex.is(name + 1, lex.OPEN):
             return lex.named_owner(name, name, name, "ambiguous resource provenance for '",
                 "': no independent return source")
         return lex.ownership(name, "ambiguous resource provenance for recursive return")
@@ -568,7 +568,7 @@ uses io:
         return set(fresh(t, ty, 0, false))
     // A sum's discriminant stays readable. Check the selected payload
     // on use, without consulting an inactive arm's slice dependencies.
-    if mask == VIEW && variants.tagged(ty) && lex.eq(t - 1, "match"):
+    if mask == VIEW && variants.tagged(ty) && lex.is(t - 1, lex.MATCH):
         return current
     if variants.optional(ty):
         return validate(t, mask == VIEW, ty)
@@ -803,7 +803,7 @@ uses io:
 // Rebuild only the records on that path. Other fields keep their identities.
 func update(tree: Int, ty: Int, path: Int, item: Int, depth: Int) -> Int
 uses io:
-    if !lex.eq(path + 1, "."):
+    if !lex.is(path + 1, lex.DOT):
         return item
     if depth > 64:
         return lex.ownership(path, "resource projection limit")
@@ -877,7 +877,7 @@ uses io:
         let rights = region()
         if target <= 65536 + floor() || sym.inout_binding(target):
             return lex.lifetime(t, "cannot store an island view in an outer binding")
-        if lex.eq(t + 1, "."):
+        if lex.is(t + 1, lex.DOT):
             assign_field(target, t, target_types[write_count])
         else:
             bind(target, sym.typ(target))
@@ -1013,23 +1013,23 @@ uses io:
         if sym.field_index(id, place) != index:
             return tree
         var ty = sym.argtype(id, index)
-        while lex.eq(place + 1, "."):
+        while lex.is(place + 1, lex.DOT):
             place += 2
             let part = sym.field_index(ty - 32, place)
             ty = sym.argtype(ty - 32, part)
             project(current, part, t)
         return add(t, tree, CHOICE, current)
     let start = sym.body(id)
-    if start != 0 && lex.eq(start, "return") && lex.kind(start + 1) == 1:
+    if start != 0 && lex.is(start, lex.RETURN) && lex.kind(start + 1) == 1:
         let param = sym.field_index(id, start + 1)
         if param >= 0:
             if param != index:
                 return tree
-            if lex.eq(start + 2, ".") && sym.record(sym.argtype(id, index)):
+            if lex.is(start + 2, lex.DOT) && sym.record(sym.argtype(id, index)):
                 let part = sym.field_index(sym.argtype(id, index) - 32, start + 3)
                 if part >= 0:
                     project(current, part, t)
-        else if lex.eq(start + 1, "core") && lex.prefix(start + 3, "task_spawn"):
+        else if lex.is(start + 1, lex.CORE) && lex.prefix(start + 3, "task_spawn"):
             return tree
     return add(t, tree, CHOICE, current)
 

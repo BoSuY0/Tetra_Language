@@ -20,7 +20,7 @@ import base.output as bin
 import base.deflate as deflate
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.errors as errors
 import tools.tetrahub.metadata as entry
 import tools.tetrahub.publisher as publisher
 
@@ -40,7 +40,7 @@ uses io:
     if item.trust != 0:
         paths.install(paths.child(root, "trust.snapshot.json"), -1, str.text(item.trust))
     if !stage.publish(root, item.target):
-        return host.fail("package version and target already published")
+        return errors.fail("package version and target already published")
     return paths.child(target, "metadata.json")
 
 func capsule(raw: wire.View) -> Int
@@ -82,7 +82,7 @@ uses io:
         wire.close(src)
     let n = files.read(-100, str.text(file), src)
     if n < 1:
-        return host.fail("cannot read package")
+        return errors.fail("cannot read package")
     let raw = wire.view(src, 0, n)
     let m = capsule(raw)
     let target = entry.choose(m, flags.value("target"))
@@ -111,7 +111,7 @@ func available(path: Int) -> Int
 uses io:
     let fd = files.directory(-100, str.text(path), false)
     if fd < 0:
-        return host.fail("cannot open package index")
+        return errors.fail("cannot open package index")
     defer:
         files.close(fd)
     entries.start(0)
@@ -122,7 +122,7 @@ uses io:
            (first == 0 || str.compare(id, first) < 0):
             first = id
     if first == 0:
-        return host.fail("no targets available")
+        return errors.fail("no targets available")
     return first
 
 func bytes(dir: Int, file: borrow String, network: Bool, dst: inout wire.Buffer) -> Int
@@ -138,7 +138,7 @@ uses io:
     let n = bytes(dir, file, network, buf)
     if n <= 0:
         wire.close(buf)
-        return host.fail("missing package metadata or trust record")
+        return errors.fail("missing package metadata or trust record")
     let id = str.intern(wire.view(buf, 0, n))
     wire.close(buf)
     return id
@@ -187,10 +187,10 @@ uses io:
         trust: trust)
     let n = bytes(dir, "package.todex", network, src)
     if n <= 0:
-        return host.fail("missing published package")
+        return errors.fail("missing published package")
     let raw = wire.view(src, 0, n)
     if !same(d, entry.metadata(item, capsule(raw), raw)):
-        return host.fail("package identity, metadata or checksum mismatch")
+        return errors.fail("package identity, metadata or checksum mismatch")
     var out = flags.path("o")
     if dest != 0:
         if out == 0:
@@ -227,7 +227,7 @@ uses io:
     if fields.starts(id, "http://"):
         i = 7
     else if !fields.starts(id, "https://"):
-        return host.fail("expected a distribution store URL")
+        return errors.fail("expected a distribution store URL")
     while i < s.len && wire.view_byte(s, i) != 47:
         i += 1
     let origin = origins.registry(str.intern(paths.slice(s, 0, i)))
@@ -242,11 +242,11 @@ uses io:
         while i < end && wire.view_byte(s, i) != 47:
             let c = wire.view_byte(s, i)
             if c != 45 && c != 46 && c != 126 && !origins.word(c):
-                return host.fail("invalid distribution store path")
+                return errors.fail("invalid distribution store path")
             i += 1
         let name = paths.slice(s, first, i)
         if first == i || files.equal(name, ".") || files.equal(name, ".."):
-            return host.fail("invalid distribution store directory")
+            return errors.fail("invalid distribution store directory")
     return str.intern(paths.slice(s, 0, end))
 
 pub func mirror(at: Int, network: Bool) -> Int

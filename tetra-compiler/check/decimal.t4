@@ -5,6 +5,7 @@ module check.decimal
 import check.lexer as lex
 import check.code as ir
 import base.host as host
+import base.corpus as corpus
 import check.symbols as sym
 
 var digits: [512]Int
@@ -134,7 +135,7 @@ uses io:
     var i: Int = 8
     while i > 0:
         i -= 1
-        bits = bits << 8 | host.byte_at(start + i) as u64
+        bits = bits << 8 | corpus.byte_at(start + i) as u64
     lower = bits as Int
     upper = (bits >> 32) as Int
     if lex.exact(t) == 2:
@@ -158,7 +159,7 @@ uses io:
     var places: Int = 0
     var significant: Int = 0
     while cursor < stop:
-        let c = host.byte_at(cursor)
+        let c = corpus.byte_at(cursor)
         if c == 95:
             cursor += 1
             continue
@@ -176,14 +177,14 @@ uses io:
             break
         cursor += 1
     var power: Int = 0
-    if cursor < stop && (host.byte_at(cursor) == 101 || host.byte_at(cursor) == 69):
+    if cursor < stop && (corpus.byte_at(cursor) == 101 || corpus.byte_at(cursor) == 69):
         cursor += 1
-        let negative = host.byte_at(cursor) == 45
-        if negative || host.byte_at(cursor) == 43:
+        let negative = corpus.byte_at(cursor) == 45
+        if negative || corpus.byte_at(cursor) == 43:
             cursor += 1
         let first = cursor
         while cursor < stop:
-            let exponent_digit = host.byte_at(cursor)
+            let exponent_digit = corpus.byte_at(cursor)
             if exponent_digit == 95:
                 cursor += 1
                 continue
@@ -200,10 +201,10 @@ uses io:
     if cursor == stop && expected == sym.F32:
         ty = sym.F32
     if cursor < stop:
-        if stop - cursor != 3 || host.byte_at(cursor) != 102:
+        if stop - cursor != 3 || corpus.byte_at(cursor) != 102:
             return lex.error(t, "unknown floating point suffix")
-        let tens = host.byte_at(cursor + 1)
-        let ones = host.byte_at(cursor + 2)
+        let tens = corpus.byte_at(cursor + 1)
+        let ones = corpus.byte_at(cursor + 2)
         if tens == 51 && ones == 50:
             ty = sym.F32
         else if tens != 54 || ones != 52:

@@ -11,7 +11,7 @@ import lib.sys.linux as linux
 import link.tool as tool
 import base.clock as clock
 import base.control as control
-import base.host as host
+import base.errors as errors
 import base.process as process
 import tools.actor_net.link as link0
 import tools.actor_net.packet as packet
@@ -87,14 +87,14 @@ uses io:
                 if linux.syscall2(21u64, c.data as u64, 1u64) == 0i64:
                     return full
         i += 1
-    return host.fail("actor node: program not found in PATH")
+    return errors.fail("actor node: program not found in PATH")
 
 func launch() -> Int
 uses io:
     local = process.pair(true)
     let other = process.other()
     if !packet.send(local):
-        return host.fail("actor node: cannot deliver registration")
+        return errors.fail("actor node: cannot deliver registration")
     child = process.fork()
     if child == 0:
         link0.restore()
@@ -117,7 +117,7 @@ uses io:
         if seen == 0i64 || seen == -4i64:
             return -1
         if seen != child as i64:
-            return host.fail("actor node: cannot wait for program")
+            return errors.fail("actor node: cannot wait for program")
         if result[0] & 255 == 127:
             // Compiler evidence stops use SIGSTOP. Resume the program.
             linux.syscall2(62u64, child as u64, 18u64)
@@ -221,7 +221,7 @@ pub func run() -> Int
 uses io, link:
     let name = flags.value("server-name")
     if str.text(name).len > 253 || str.text(flags.value("addr")).len > 261 || dial(name) <= 0:
-        return host.fail("actor node: broker registration failed")
+        return errors.fail("actor node: broker registration failed")
     launch()
     let code = forward(name)
     if child > 0:

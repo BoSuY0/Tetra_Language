@@ -8,7 +8,9 @@ import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
 import base.files as files
-import base.host as host
+import base.finder as finder
+import base.corpus as corpus
+import base.errors as errors
 import base.pins as pins
 
 var names: [64]Int
@@ -30,19 +32,19 @@ uses io:
 
 func load() -> Int
 uses io:
-    let first = host.verified(pins.TEMPLATES)
-    let index = host.view(first, host.length() - 1 - first)
+    let first = finder.verified(pins.TEMPLATES)
+    let index = corpus.view(first, corpus.length() - 1 - first)
     let prefix = "assets/templates/"
     let suffix = ".tmpl"
     count = 0
     var at = 0
     while at < index.len:
         let path = next(index, at)
-        let start = host.checked(path, next(index, at))
+        let start = finder.checked(path, next(index, at))
         if count >= names.len:
-            return host.fail("too many project templates")
+            return errors.fail("too many project templates")
         names[count] = str.intern(paths.slice(path, prefix.len, path.len - suffix.len))
-        bodies[count] = str.intern(host.view(start, host.length() - 1 - start))
+        bodies[count] = str.intern(corpus.view(start, corpus.length() - 1 - start))
         count += 1
     return count
 
@@ -61,7 +63,7 @@ uses io:
         if names[i] == id:
             return bodies[i]
         i += 1
-    return host.fail("missing internal template")
+    return errors.fail("missing internal template")
 
 pub func surface(name0: borrow String) -> Int
 uses io:
@@ -70,7 +72,7 @@ uses io:
 pub func push(id: Int) -> Int
 uses io:
     if used >= 24:
-        return host.fail("template argument limit")
+        return errors.fail("template argument limit")
     params[used] = id
     used += 1
     return used
@@ -87,7 +89,7 @@ uses io:
         return str.emit(slug)
     if files.equal(token, "target"):
         return str.emit(target)
-    return host.fail("unknown template field")
+    return errors.fail("unknown template field")
 
 pub func render(id: Int) -> Int
 uses io:
@@ -104,13 +106,13 @@ uses io:
             while i < text.len && wire.view_byte(text, i) != 125:
                 i += 1
             if wire.view_byte(text, i + 1) != 125:
-                return host.fail("unclosed template field")
+                return errors.fail("unclosed template field")
             replace(paths.slice(text, start0, i))
             i += 2
         else if c == 37 && used != 0:
             let tag = wire.view_byte(text, i)
             if n >= used || tag != 115 && tag != 113 && tag != 100:
-                return host.fail("invalid template arguments")
+                return errors.fail("invalid template arguments")
             if tag == 113:
                 json.quoted(str.text(params[n]))
             else:
@@ -120,6 +122,6 @@ uses io:
         else:
             bin.byte0(c)
     if n != used:
-        return host.fail("unused template arguments")
+        return errors.fail("unused template arguments")
     used = 0
     return str.capture(at)

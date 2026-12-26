@@ -10,7 +10,7 @@ import lib.core.wire as wire
 import lib.sys.linux as linux
 import base.digest as digest
 import base.files as files
-import base.host as host
+import base.errors as compiler_errors
 import base.stream as stream
 
 var data: wire.Buffer
@@ -21,14 +21,14 @@ var proof: Int
 func require(ok: Bool, reason: borrow String) -> Int
 uses io:
     if !ok:
-        return host.fail(reason)
+        return compiler_errors.fail(reason)
     return 0
 
 func content(id: Int) -> wire.View
 uses io:
     let n = files.read(-100, str.text(id), data)
     if n <= 0:
-        host.failure("missing or empty product: ", str.text(id))
+        compiler_errors.failure("missing or empty product: ", str.text(id))
     return wire.view(data, 0, n)
 
 func identity(dir: Int, file: borrow String) -> Int

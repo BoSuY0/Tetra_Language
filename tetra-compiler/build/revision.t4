@@ -12,6 +12,7 @@ import base.output as bin
 import link.todex as todex
 import base.history as store
 import base.host as host
+import base.errors as errors
 
 func list(doc: borrow data.Document, at: Int, parents: Bool) -> Bool:
     let items = data.token(doc, at)
@@ -131,15 +132,15 @@ uses io:
     defer:
         wire.close(signer)
     if signer.status != 0 || !shape(doc) || !signed(doc, signer):
-        return host.fail("invalid signed revision")
+        return errors.fail("invalid signed revision")
     let api = data.string(doc, data.field(doc, 0, "Interface"))
     let bundle = data.string(doc, data.field(doc, 0, "Todex"))
     if host.syncing() && !store.matches(host.signer(), wire.view(signer, 0, 32)):
-        return host.fail("untrusted history signer")
+        return errors.fail("untrusted history signer")
     pack.object(source, api, scratch)
     let n = pack.object(source, bundle, scratch)
     if !todex.authentic(wire.view(scratch, 0, n)):
-        return host.fail("invalid history Todex signature")
+        return errors.fail("invalid history Todex signature")
     if data.compare(wire.view(signer, 0, 32), wire.view(scratch, 9, 32)) != 0:
-        return host.fail("Todex signer mismatch")
+        return errors.fail("Todex signer mismatch")
     return 0

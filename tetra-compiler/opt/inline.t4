@@ -19,7 +19,6 @@ import check.attributes as attrs
 import check.catalog as catalog
 import check.constants as constants
 import check.faults as faults
-import check.lexer as lex
 import check.allocator as allocator
 import check.code as ir
 import opt.lifetime as lifetime
@@ -27,7 +26,7 @@ import opt.range_facts as facts
 import check.stack as stack
 import base.column as column
 import base.host as host
-import base.reports as reports
+import base.errors as errors
 import check.sensitive as sensitive
 import check.symbols as sym
 
@@ -46,14 +45,9 @@ const CAPACITY: Int = 1048576
 // Moved arguments wait behind everything else.
 const WAITING: Int = CAPACITY - PARAMETERS * EXPRESSION
 
-// What instructions do: change memory or use a device, read memory, repeat themselves, branch, run
-// code that can end the program with a list of the active functions, or end it in another way.
-const WRITES: Int = 1
-const READS: Int = 2
-const REPEATS: Int = 4
-const BRANCHES: Int = 8
-const REPORTS: Int = 16
-const FAULTS: Int = 32
+// What instructions do besides the effects of the table: repeat themselves and branch.
+const REPEATS: Int = 16
+const BRANCHES: Int = 32
 
 // A template.
 const FIRST: Int = 0
@@ -153,9 +147,6 @@ func span(n: Int, name: Int) -> Int:
 func row(n: Int, name: Int) -> Int:
     return get(templates, n * ROW + name)
 
-func branches(tag: Int) -> Bool:
-    return tag >= ir.JUMP && tag <= ir.TRUE
-
 // Operations that mean the same in the frame of a caller. None of them allocates, changes an
 // owner or ends the program on purpose. The code for chips knows the size of a place behind an
 // address only in its own function.
@@ -171,45 +162,23 @@ uses io:
         return ir.arg(i) == 0 && detail == 0
     if tag == ir.RET:
         return ir.arg(i) == 0
-    if tag >= ir.IMM && tag <= ir.BINARY:
-        return true
     if tag == ir.REF || frame_record(tag, detail):
         return !host.small()
-    return tag == ir.INC || tag == ir.LESS || tag == ir.WIDE || tag == ir.COMPLEMENT ||
-        tag == ir.FIELD || tag == ir.WRITE || tag == ir.SETFIELD || tag == ir.READPTR ||
-        tag == ir.WRITEPTR || tag == ir.OFFSET || tag == ir.ROTATE || tag == ir.COUNT_BITS ||
-        tag == ir.SWAP || tag == ir.TAG || tag == ir.EQUAL_TAG || tag == ir.DYNAMIC ||
-        tag == ir.REAL
+    return ir.moves(tag)
 
 // An address can belong to a device: its read is as good as a write.
 func effect(k: Int) -> Int
 uses io:
     let tag = ir.op(k)
     let detail = ir.aux(k)
-    if tag == ir.CALL || tag == ir.DYNAMIC:
-        return WRITES | READS | FAULTS | REPORTS
-    if tag == ir.WRITEPTR || tag == ir.WRITE || tag == ir.SETFIELD || tag == ir.STORE:
-        return WRITES
-    if tag == ir.READPTR:
-        return WRITES | READS
-    if tag == ir.GLOBAL || tag == ir.FIELD || tag == ir.LENGTH || tag == ir.DEREF ||
-       tag == ir.TAG || tag == ir.EQUAL_TAG:
-        return READS
-    if tag == ir.BINARY && (lex.eq(ir.arg(k), "/") || lex.eq(ir.arg(k), "%")):
-        return FAULTS
-    var does = 0
-    if tag == ir.INDEX || tag == ir.PUT:
-        does = READS
-        if tag == ir.PUT:
-            does = WRITES
-        if detail >= 0:
-            does = does | FAULTS
-        if detail == ir.FIXED_CHECK:
-            does = does | REPORTS
+    let does = ir.effect(tag)
+    if tag == ir.BINARY && !ir.divides(ir.arg(k)):
+        return 0
+    if (tag == ir.INDEX || tag == ir.PUT) && detail != ir.FIXED_CHECK:
+        if detail < 0:
+            return does & (ir.READS | ir.WRITES)
+        return does & ~ir.REPORTS
     return does
-
-func frame_word(tag: Int) -> Bool:
-    return tag == ir.LOCAL || tag == ir.SAVE || tag == ir.INC || tag == ir.REF
 
 // A record read through an address stays in the frame. Its place is the detail.
 func frame_record(tag: Int, detail: Int) -> Bool:
@@ -286,7 +255,7 @@ uses io:
             nested = nested || tag == ir.CALL
             // A loop of its own function can keep its variables in registers.
             if n > limit || !movable(i) || tag == ir.CALL && ir.arg(i) == id ||
-               branches(tag) && ir.arg(i) <= i:
+               ir.branches(tag) && ir.arg(i) <= i:
                 return 1
         i += 1
     if n == 0 || limit == LEAF && n > SMALL && (nested || n * get(calls, id) > SPREAD):
@@ -328,7 +297,7 @@ uses io:
     for k in top..<count:
         let tag = ir.op(k)
         let a = ir.arg(k)
-        if frame_word(tag) && a >= 16:
+        if ir.frame_word(tag) && a >= 16:
             let p = (high - a) / 8
             set(templates, at + BEFORE + p, does)
             if tag == ir.LOCAL:
@@ -337,7 +306,7 @@ uses io:
                 let bits = get(templates, at + WRITTEN)
                 set(templates, at + WRITTEN, bits | 1 << p)
         does = does | effect(k)
-        if branches(tag):
+        if ir.branches(tag):
             does = does | BRANCHES
             if a - top < earliest:
                 earliest = a - top
@@ -388,7 +357,7 @@ func own(i: Int) -> Int
 uses io:
     let tag = ir.op(i)
     let operand = ir.arg(i)
-    if tag >= ir.RET && tag <= ir.TRUE && tag != ir.POP:
+    if ir.leaves(tag):
         if tag == ir.RET:
             return put(tag, operand, 0, stack.height(i))
         return branch_to(tag, operand, stack.height(i), 0)
@@ -409,9 +378,9 @@ func constant(k: Int) -> Bool:
 func folded(op: Int, ty: Int) -> Bool
 uses io:
     if ty != 1 || count < top + 2 || barrier > count - 2 || !constant(count - 1) ||
-       !constant(count - 2) || !stack.combines(op):
+       !constant(count - 2) || !ir.combines(op):
         return false
-    let value = stack.combine(op, ir.arg(count - 2), ir.arg(count - 1))
+    let value = ir.combine(op, ir.arg(count - 2), ir.arg(count - 1))
     count -= 1
     ir.patch(count - 1, value)
     return true
@@ -450,7 +419,7 @@ uses io:
         if tag == ir.RET && template:
             if i < last:
                 branch_to(ir.JUMP, end, stack.height(i), 0)
-        else if template && branches(tag) && ir.arg(i) > last:
+        else if template && ir.branches(tag) && ir.arg(i) > last:
             // The last test of a complete match never fails. Its branch leaves the function.
             put(ir.POP, 0, 0, stack.height(i))
         else if tag != 0:
@@ -459,15 +428,16 @@ uses io:
     while i <= end:
         set(place, i - first, count)
         i += 1
+    ir.route(first, end, 0, place)
     for n in 0..<jump_count:
         let k = get(jumps, n) / 2
         if get(jumps, n) & 1 == 0:
-            ir.patch(k, get(place, ir.arg(k) - first))
+            ir.relocate(k)
         stack.mark_target(ir.arg(k))
     if proofs:
         for k in top..<count:
             if proven(k) && facts.word(k, 2) < 0:
-                facts.record(k, 2, get(place, -facts.word(k, 2) - first))
+                facts.record(k, 2, ir.routed(-facts.word(k, 2)))
     return count - top
 
 // The call gets a copy. A pause of an arena belongs to the call behind it.
@@ -507,7 +477,7 @@ uses io:
     let tag = ir.op(from)
     let a = ir.arg(from)
     let height = ground + stack.height(from)
-    if frame_word(tag):
+    if ir.frame_word(tag):
         if a < 16:
             return put(tag, a - shift, 0, height)
         let p = words + 1 - a / 8
@@ -519,7 +489,7 @@ uses io:
         detail -= shift
     if tag == ir.BINARY && folded(a, detail):
         return count
-    if branches(tag):
+    if ir.branches(tag):
         return branch_to(tag, a, height, 1)
     let k = put(tag, a, detail, height)
     if proofs:
@@ -594,10 +564,10 @@ uses io:
         copy_step(from, ground)
         if ir.op(from) == ir.JUMP && ir.arg(from) != first + length:
             continue
-        if t == length || branches(ir.op(from)) && ir.arg(from) == first + length:
+        if t == length || ir.branches(ir.op(from)) && ir.arg(from) == first + length:
             arrives = true
     set(spots, length, count)
-    settle(begin, branches_before, first)
+    settle(begin, branches_before, first, length)
     follow(template, id, begin)
     if branch == 0 || arrives:
         return call + 1
@@ -606,19 +576,18 @@ uses io:
     return branch + 1
 
 // Branches and guards of the copy get their places.
-func settle(begin: Int, from: Int, first: Int) -> Int
+func settle(begin: Int, from: Int, first: Int, length: Int) -> Int
 uses io:
+    ir.route(first, first + length, 0, spots)
     for n in from..<jump_count:
         if get(jumps, n) & 1 != 0:
-            let k = get(jumps, n) / 2
-            let to = get(spots, ir.arg(k) - first)
-            ir.patch(k, to)
-            if to > barrier:
-                barrier = to
+            let k = ir.relocate(get(jumps, n) / 2)
+            if ir.arg(k) > barrier:
+                barrier = ir.arg(k)
     if proofs:
         for k in begin..<count:
             if proven(k) && facts.word(k, 2) > 0:
-                facts.record(k, 2, get(spots, facts.word(k, 2) - first))
+                facts.record(k, 2, ir.routed(facts.word(k, 2)))
     return count
 
 func note(id: Int, begin: Int, end: Int) -> Int
@@ -635,7 +604,7 @@ uses io:
 
 func follow(template: Int, id: Int, begin: Int) -> Int
 uses io:
-    if !traced || row(template, EFFECT) & REPORTS == 0 && faults.initialize() == 0:
+    if !traced || row(template, EFFECT) & ir.REPORTS == 0 && faults.initialize() == 0:
         return 0
     note(id, begin, count)
     for n in 0..<row(template, TRAILS):
@@ -707,7 +676,7 @@ uses io:
                 set(states, id, CLOSED)
             if ir.arg(i) & 7 != 0:
                 set(states, id, STILL)
-        else if tag == ir.FUNCTION || tag == ir.THREAD || tag == ir.C_ENTRY:
+        else if ir.lends_function(tag):
             set(fixed, ir.arg(i), 1)
             set(entered, ir.arg(i), 1)
         shared = shared || concurrent(tag)
@@ -789,6 +758,8 @@ uses io:
 
 func moved(first: Int, end: Int, to: Int) -> Int
 uses io:
+    let nil: ptr = 0
+    ir.route(first, end, to, nil)
     if proofs:
         facts.slide(first, end, to)
     ir.slide(first, end, to)
@@ -802,7 +773,7 @@ uses io:
     count = to + 1
     expand(first, end, false)
     if count > first:
-        return host.fail("a copy ran over its function")
+        return errors.fail("a copy ran over its function")
     ir.place(to, ir.ENTER, need, id)
     stack.set_height(to, 0)
     copy_count += trail_count
@@ -824,18 +795,16 @@ uses io:
     var behind = 0
     for i in 0..<ir.pc():
         let tag = ir.op(i)
-        if tag < ir.CALL:
-            continue
         if tag == ir.ENTER:
             if behind != 0 && behind != i:
-                return host.fail("a branch lost its function")
+                return errors.fail("a branch lost its function")
             first = i
             behind = 0
-        else if tag == ir.CALL || tag == ir.FUNCTION || tag == ir.THREAD || tag == ir.C_ENTRY:
+        else if ir.names_function(tag):
             let to = sym.value(ir.arg(i))
             if to < 0 || to >= ir.pc() || ir.op(to) != ir.ENTER || ir.aux(to) != ir.arg(i):
-                return host.fail("a call lost its function")
-        else if branches(tag):
+                return errors.fail("a call lost its function")
+        else if ir.branches(tag):
             let to = ir.arg(i)
             var height = stack.height(i)
             if tag != ir.JUMP:
@@ -845,7 +814,7 @@ uses io:
                 behind = to
             else if to != ir.pc() && (to <= first || to > ir.pc() || !stack.targeted(to) ||
                stack.height(to) != height):
-                return host.fail("a branch lost its target")
+                return errors.fail("a branch lost its target")
     return 0
 
 func open() -> Int

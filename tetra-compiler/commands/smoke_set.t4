@@ -5,8 +5,11 @@ module commands.smoke_set
 import build.fields as row
 import base.spelling as str
 import lib.core.wire as wire
-import base.host as host
+import base.finder as finder
+import base.corpus as corpus
+import base.errors as errors
 import base.pins as pins
+import base.targets as targets
 
 var names: [256]Int
 var paths: [256]Int
@@ -76,14 +79,14 @@ uses io:
 pub func load(target: Int) -> Int
 uses io:
     var group = "native"
-    desktop = target == 6 || target == 7
-    if target == 2:
+    desktop = targets.is(target, targets.SWITCHED)
+    if targets.is(target, targets.BROWSER):
         group = "wasm-build-only"
-    if target == 12:
+    if targets.is(target, targets.PREVIEW1):
         group = "wasm-wasi-build-only"
     count = 0
-    let at = host.verified(pins.SMOKE_LIST)
-    row.start(str.intern(host.view(at, host.length() - at - 1)))
+    let at = finder.verified(pins.SMOKE_LIST)
+    row.start(str.intern(corpus.view(at, corpus.length() - at - 1)))
     while row.next():
         if row.size() != 4 || count == 256:
             return row.fail("invalid smoke case")
@@ -106,5 +109,5 @@ uses io:
             features[count] = feature
             count += 1
     if count == 0:
-        return host.fail("empty smoke profile")
+        return errors.fail("empty smoke profile")
     return count

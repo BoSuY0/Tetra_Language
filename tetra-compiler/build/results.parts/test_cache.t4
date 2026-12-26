@@ -16,21 +16,21 @@ var publishable: Bool
 
 pub func start_cache() -> Int
 uses io:
-    if cases.listing() || host.test_option(15) != 0:
+    if cases.listing() || settings.has(settings.TEST_PRODUCTS):
         hashes = table.shared(32768 * 16)
-    if !cases.listing() && (host.test_option(11) != 0 || host.test_option(17) != 0) &&
-       host.cacheable_test():
+    let wanted = settings.has(settings.TEST_CACHE) || settings.has(settings.TEST_SCHEDULE)
+    if !cases.listing() && wanted && host.cacheable_test():
         str.start()
-        if host.test_option(11) != 0 && !cache_policy():
-            host.message("test cache: invalid limits; bypassing runner cache\n")
+        if settings.has(settings.TEST_CACHE) && !cache_policy():
+            errors.message("test cache: invalid limits; bypassing runner cache\n")
         else:
-            runner_cache = host.test_option(11) != 0
+            runner_cache = settings.has(settings.TEST_CACHE)
         let fd = files.source(wire.text_view("/proc/self/exe"))
         if fd >= 0:
             compiler = str.intern(digest.measure(fd).hash)
             linux.close(fd as i64)
         else:
-            host.message("test cache: cannot identify compiler; bypassing runner cache\n")
+            errors.message("test cache: cannot identify compiler; bypassing runner cache\n")
     return 0
 
 var runner_cache: Bool
@@ -63,10 +63,10 @@ pub func remember_product() -> Int
 uses io:
     let fd = host.retained()
     if linux.lseek(fd as i64, 0i64, 0) != 0i64:
-        return host.fail("cannot read test runner")
+        return errors.fail("cannot read test runner")
     let product0 = digest.measure(fd)
     if product0.bytes <= 0:
-        return host.fail("empty test runner")
+        return errors.fail("empty test runner")
     var i = 0
     while i < suite.size():
         file = suite.source(i)
@@ -112,13 +112,13 @@ uses io:
         bin.word(suite.ordinal(i))
         i += 1
     var arg: Int = 0
-    while arg < host.end_args():
-        let next = host.execution_option_end(arg)
+    while arg < argv.end():
+        let next = argv.skipped(arg)
         if next != 0:
             arg = next
         else:
-            frame(host.argument_view(arg))
-            arg = host.next_arg(arg)
+            frame(argv.view(arg))
+            arg = argv.next_arg(arg)
     key = str.intern(digest.hex(bin.tail(mark)))
     return bin.rewind(mark)
 

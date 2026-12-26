@@ -27,9 +27,15 @@ import lib.core.wire as wire
 import base.analysis as analysis
 import base.cpu as cpu
 import base.host as host
+import base.finder as finder
+import base.link_inputs as link_inputs
+import base.timing as timing
+import base.corpus as corpus
+import base.errors as errors
 import base.limits.{ MODULES }
 import base.pins as pins
 import base.resident as resident
+import base.targets as targets
 import check.generic as gen
 import check.methods as methods
 import check.turns as turns
@@ -119,7 +125,7 @@ pub func real_operation(id: Int) -> Int:
         return ir.MAGNITUDE
     if lex.prefix(t, "sqrt_f"):
         return ir.ROOT
-    if !host.arm64() && !host.wasm() && !host.i386() && host.isa() < cpu.SSE41:
+    if !targets.has(targets.ROUNDS) && host.isa() < cpu.SSE41:
         return 0
     if lex.prefix(t, "floor_f"):
         return ir.FLOOR
@@ -149,7 +155,7 @@ pub func module_count() -> Int:
 pub func module_request(id: Int) -> wire.View:
     if id == 1:
         return wire.text_view("@root")
-    return host.view(first[id], last[id] - first[id])
+    return corpus.view(first[id], last[id] - first[id])
 
 pub func files(id: Int) -> Int:
     return part_end[id] - part_start[id] + 1
@@ -162,9 +168,9 @@ pub func unit_offset(id: Int, index: Int) -> Int:
 pub func unit_source(id: Int, index: Int) -> wire.View:
     let start = unit_offset(id, index)
     if index == 0:
-        return host.view(start, source_sizes[id])
+        return corpus.view(start, source_sizes[id])
     let part = part_start[id] + index - 1
-    return host.view(start, part_sizes[part])
+    return corpus.view(start, part_sizes[part])
 
 pub func runtime_provider(id: Int) -> Bool:
     return id != 0 && (id == actors || id == token_gate || id == surface_unit ||
@@ -236,12 +242,15 @@ pub func interpolation() -> Int:
 pub func presenter(id: Int) -> Bool:
     return presenters[id] != 0u8
 
+func exporting() -> Bool:
+    return host.native_scalars() || targets.has(targets.MODULE)
+
 // The pinned CPU renderer and presenter consume every temporary descriptor
 // before the next tile and return only a status. Each invocation can keep
 // those descriptors on its own worker stack. Never trust a module name alone.
 pub func view_slot(fallback: Int) -> Int
 uses io:
-    if execution_unit == 0 || host.target_id() != 1 || host.object() || host.tsir():
+    if execution_unit == 0 || !targets.has(targets.RENDERER) || host.object() || host.tsir():
         return fallback
     let id = sym.owner(sym.current())
     let name = sym.token(sym.current())
@@ -289,7 +298,7 @@ pub func imported(id: Int, path0: borrow String) -> Bool:
         return false
     var i: Int = 0
     while i < path0.len:
-        if host.byte_at(first[id] + i) != path0[i] as Int:
+        if corpus.byte_at(first[id] + i) != path0[i] as Int:
             return false
         i += 1
     return true
@@ -314,7 +323,7 @@ uses io:
 func standard(a: Int, n: Int) -> Int:
     if n != a + 4 || !lex.eq(a, "lib"):
         return 0
-    let core0 = lex.eq(a + 2, "core")
+    let core0 = lex.is(a + 2, lex.CORE)
     if !core0 && !lex.eq(a + 2, "experimental"):
         return 0
     if lex.eq(n, "math") || lex.eq(n, "strings") || lex.eq(n, "sync"):
@@ -327,7 +336,7 @@ func standard(a: Int, n: Int) -> Int:
         return 3
     if lex.eq(n, "filesystem") || lex.eq(n, "io") || lex.eq(n, "networking"):
         return 4
-    if lex.eq(n, "memory") || lex.eq(n, "async"):
+    if lex.eq(n, "memory") || lex.is(n, lex.ASYNC):
         return 1
     if !core0:
         return 0
@@ -353,14 +362,14 @@ uses io:
 
 func path_part() -> Int
 uses io:
-    if lex.eq(lex.at(), "async") || lex.eq(lex.at(), "test"):
+    if lex.is(lex.at(), lex.ASYNC) || lex.is(lex.at(), lex.TEST):
         return lex.take()
     return lex.ident()
 
 func path() -> Int
 uses io:
     var t = path_part()
-    while lex.eq(lex.at(), ".") && !lex.eq(lex.at() + 1, "{"):
+    while lex.is(lex.at(), lex.DOT) && !lex.is(lex.at() + 1, lex.BEGIN):
         lex.take()
         t = path_part()
     return t
@@ -371,7 +380,7 @@ func same_path(id: Int, a: Int, z: Int) -> Bool:
         return false
     var i: Int = 0
     while i < n:
-        if host.byte_at(first[id] + i) != host.byte_at(lex.begin(a) + i):
+        if corpus.byte_at(first[id] + i) != corpus.byte_at(lex.begin(a) + i):
             return false
         i += 1
     return true
@@ -398,15 +407,15 @@ uses io:
 
 func import_next() -> Bool:
     let t = lex.at()
-    return lex.eq(t, "import") || lex.eq(t, "pub") && lex.eq(t + 1, "import")
+    return lex.is(t, lex.IMPORT) || lex.is(t, lex.PUB) && lex.is(t + 1, lex.IMPORT)
 
 func imports() -> Int
 uses io:
     while import_next():
-        let exposed = lex.accept("pub")
+        let exposed = lex.skip(lex.PUB)
         lex.need("import")
         dependency(exposed)
-        lex.accept(";")
+        lex.skip(lex.SEMICOLON)
     return lex.at()
 
 func dependency(exposed: Bool) -> Int
@@ -450,21 +459,21 @@ uses io:
     links.bind(unit, target, a, z)
     if exposed:
         sym.public_import(unit)
-    if lex.accept("."):
+    if lex.skip(lex.DOT):
         lex.need("{")
         while true:
             let item = lex.ident()
             if resolve(unit, item) != 0:
                 return lex.error(item, "duplicate import alias")
             sym.select_name(unit, item, target, exposed)
-            if !lex.accept(",") || lex.eq(lex.at(), "}"):
+            if !lex.skip(lex.COMMA) || lex.is(lex.at(), lex.END):
                 break
         lex.need("}")
-        if lex.eq(lex.at(), "as"):
+        if lex.is(lex.at(), lex.AS):
             return lex.syntax(lex.at(), "selective imports cannot use a module alias")
     else:
         var alias = z
-        if lex.accept("as"):
+        if lex.skip(lex.AS):
             alias = lex.ident()
         if resolve(unit, alias) != 0 || sym.defined(unit, alias):
             return lex.error(alias, "duplicate import alias")
@@ -485,13 +494,13 @@ uses io:
     return gen.apply(id, env)
 
 pub func parameter_mode() -> Int:
-    if lex.accept("borrow"):
+    if lex.skip(lex.BORROW):
         return 1
     if lex.accept("inout"):
         return 2
     if lex.accept("move"):
         return sym.MOVE
-    if lex.accept("consume"):
+    if lex.skip(lex.CONSUME):
         return 3
     return 0
 
@@ -502,7 +511,7 @@ uses io:
         kind = sym.C_CALLBACK
     let id = sym.fresh(unit, t, kind, false)
     lex.need("(")
-    if !lex.accept(")"):
+    if !lex.skip(lex.CLOSE):
         while true:
             let token = lex.at()
             let mode = parameter_mode()
@@ -514,16 +523,16 @@ uses io:
             raw.parameter(token, ty, mode)
             let i = sym.parameter(id, token, ty)
             sym.pass(id, i, mode)
-            if lex.accept(")"):
+            if lex.skip(lex.CLOSE):
                 break
             lex.need(",")
     lex.need("->")
-    if kind != sym.C_CALLBACK && lex.accept("borrow"):
+    if kind != sym.C_CALLBACK && lex.skip(lex.BORROW):
         sym.borrow_result(id)
     var result = type_id()
     if raw.pending(result) || raw.handle(result) && sym.borrowed_result(id):
         return lex.ownership(t, "invalid raw callback result")
-    if kind != sym.C_CALLBACK && lex.accept("throws"):
+    if kind != sym.C_CALLBACK && lex.skip(lex.THROWS):
         result = outcome.declare(t, result, type_id())
     if kind == sym.C_CALLBACK && !c_type(result, true):
         return lex.error(t, "invalid C callback result")
@@ -531,22 +540,22 @@ uses io:
     return 65568 + id
 
 pub func vector_name(t: Int) -> Bool:
-    return lex.eq(t, "simd") || lex.eq(t, "vec2") || lex.eq(t, "vec3") || lex.eq(t, "vec4")
+    return lex.is(t, lex.SIMD) || lex.is(t, lex.VEC2) || lex.is(t, lex.VEC3) || lex.is(t, lex.VEC4)
 
 pub func vector_type(t: Int) -> Int
 uses io:
     lex.need("<")
     let lane = type_id()
     var n = 2
-    if lex.eq(t, "simd"):
+    if lex.is(t, lex.SIMD):
         lex.need(",")
         let count = lex.take()
         if lex.kind(count) != 2 || lex.literal_type(count) != 1:
             return lex.error(count, "expected an unsuffixed vector lane count")
         n = lex.number(count)
-    else if lex.eq(t, "vec3"):
+    else if lex.is(t, lex.VEC3):
         n = 3
-    else if lex.eq(t, "vec4"):
+    else if lex.is(t, lex.VEC4):
         n = 4
     lex.type_close()
     return tuples.vector(t, lane, n)
@@ -560,7 +569,7 @@ pub func checked_type() -> Int
 uses io:
     let t = lex.at()
     let ty = value_type()
-    if sym.refined(ty) && (lex.eq(lex.at(), "?") || lex.eq(lex.at(), "??")):
+    if sym.refined(ty) && (lex.is(lex.at(), lex.QUESTION) || lex.eq(lex.at(), "??")):
         return lex.error(t, "where requires a parameter, result or let binding")
     return optional_tail(t, ty)
 
@@ -575,7 +584,7 @@ uses io:
     let n = schemas.arity(kind)
     if n == 0:
         return schemas.instance(t, kind, 0, 0)
-    if !lex.accept("<"):
+    if !lex.skip(lex.LESS):
         return 0
     let a = type_id()
     var b = 0
@@ -590,7 +599,7 @@ uses io:
 func optional_tail(t: Int, base: Int) -> Int
 uses io:
     var ty = base
-    while lex.accept("??") || lex.accept("?"):
+    while lex.accept("??") || lex.skip(lex.QUESTION):
         if raw.opaque(ty):
             return lex.ownership(t, "raw handles cannot be stored in optionals")
         let pair = lex.eq(lex.at() - 1, "??")
@@ -620,7 +629,7 @@ func actor_record(t: Int, name: borrow String) -> Int
 uses io:
     if actors == 0 || states[actors] != 2:
         return lex.error(t, "missing actor runtime")
-    let token = lex.span(host.append(name), name.len, 1)
+    let token = lex.span(corpus.append(name), name.len, 1)
     return sym.lookup_from(actors, actors, token) + 32
 
 func base_type() -> Int
@@ -638,24 +647,24 @@ uses io:
         let token_name = lex.at()
         lex.need("token")
         return sensitive.token(token_name)
-    if lex.accept("secret"):
+    if lex.skip(lex.SECRET):
         let wrapper = lex.at() - 1
         lex.need(".")
         return sensitive.sealed(type_id(), wrapper)
     if lex.accept("SecretInt"):
         return sensitive.sealed(1, lex.at() - 1)
-    if lex.accept("("):
+    if lex.skip(lex.OPEN):
         let opening = lex.at() - 1
         let item0 = type_id()
-        if !lex.accept(","):
+        if !lex.skip(lex.COMMA):
             lex.need(")")
             return item0
         let mark = tuples.mark()
         tuples.add(opening, item0)
-        while !lex.accept(")"):
+        while !lex.skip(lex.CLOSE):
             let part = lex.at()
             tuples.add(part, type_id())
-            if !lex.accept(","):
+            if !lex.skip(lex.COMMA):
                 lex.need(")")
                 break
         return tuples.finish(mark, opening)
@@ -664,9 +673,9 @@ uses io:
         lex.need("\"C\"")
         lex.need("fn")
         return callback(keyword)
-    if lex.accept("fn"):
+    if lex.skip(lex.FN):
         return callback(lex.at() - 1)
-    if lex.accept("borrow"):
+    if lex.skip(lex.BORROW):
         return type_id()
     if lex.accept("ptr"):
         return 19
@@ -690,7 +699,7 @@ uses io:
             return sym.FUTURE + sym.future_key(elem)
         return result_ty
     if lex.accept("actor"):
-        if lex.accept("."):
+        if lex.skip(lex.DOT):
             let member = lex.at()
             if lex.accept("node"):
                 return 327626
@@ -715,7 +724,7 @@ uses io:
             return sym.CAP_MEM
         lex.need("io")
         return 18
-    if lex.accept("*"):
+    if lex.skip(lex.STAR):
         let mutable = lex.accept("mut")
         if !mutable:
             lex.need("const")
@@ -725,7 +734,7 @@ uses io:
                 return sym.OPEN_MUTABLE + target_type
             return sym.OPEN_POINTER + target_type
         return sym.address(target_type, mutable)
-    if lex.accept("["):
+    if lex.skip(lex.LEFT):
         if lex.kind(lex.at()) == 2:
             let dimension = lex.take()
             lex.need("]")
@@ -742,29 +751,29 @@ uses io:
             return lex.error(lex.at() - 1, "unsupported slice element")
         return slice
     let t = lex.ident()
-    if vector_name(t) && lex.eq(lex.at(), "<"):
+    if vector_name(t) && lex.is(lex.at(), lex.LESS):
         return vector_type(t)
     if lex.eq(t, "IntRange"):
         return variants.range_type()
     if lex.eq(t, "Self"):
         if requirement != 0:
-            if lex.accept("."):
+            if lex.skip(lex.DOT):
                 return methods.reference(requirement, lex.ident())
             return sym.SELF_TYPE
         if binding_self != 0:
-            if lex.accept("."):
+            if lex.skip(lex.DOT):
                 return methods.bound_type(bound_types, lex.ident())
             return binding_self
         if sym.current() != 0:
             var method = sym.current()
             if gen.template_id(method) != 0:
                 method = gen.template_id(method)
-            if lex.accept("."):
+            if lex.skip(lex.DOT):
                 return methods.default_type(method, lex.ident())
             return methods.default_type(method, 0)
     let variable = gen.parameter(t)
     if variable != 0:
-        if lex.accept("."):
+        if lex.skip(lex.DOT):
             return gen.project(t, variable, lex.ident())
         return variable
     if lex.eq(t, "Int") || lex.eq(t, "i32"):
@@ -832,7 +841,7 @@ uses io:
         return 0
     if lex.eq(t, "fnptr"):
         return sym.FNPTR
-    if lex.eq(t, "raw") && lex.accept("."):
+    if lex.is(t, lex.RAW) && lex.skip(lex.DOT):
         return raw.resolve(lex.ident())
     var module_id = unit
     if sym.current() != 0:
@@ -846,7 +855,7 @@ uses io:
     let erased = lex.eq(t, "dyn")
     if erased:
         name = lex.ident()
-    if lex.accept("."):
+    if lex.skip(lex.DOT):
         target = resolve(module_id, name)
         if target <= 0:
             return lex.error(t, "unknown type namespace")
@@ -869,7 +878,7 @@ uses io:
     var mask: Int = 0
     var explicit: Int = 0
     var groups: Int = 0
-    if !lex.accept("uses"):
+    if !lex.skip(lex.USES):
         return mask
     while true:
         let t = lex.ident()
@@ -883,7 +892,7 @@ uses io:
                 return lex.effects(t, "unknown or duplicate effect")
             explicit = explicit | bit
         mask = mask | (bit & 16383)
-        if !lex.accept(","):
+        if !lex.skip(lex.COMMA):
             break
     if groups & 512 != 0:
         sym.attenuate(id, 9 & ~explicit)
@@ -907,14 +916,14 @@ uses io:
             "user-defined 'deinit' is reserved and unsupported in Memory Closure v2; use Drop")
     if actor_prefix != 0:
         let start = lex.begin(actor_prefix)
-        let at = host.generated(host.view(start, lex.end(actor_prefix) - start))
-        host.append(".")
-        host.generated(host.view(lex.begin(name), lex.end(name) - lex.begin(name)))
-        name = lex.span(at, host.length() - at, 1)
+        let at = corpus.generated(corpus.view(start, lex.end(actor_prefix) - start))
+        corpus.append(".")
+        corpus.generated(corpus.view(lex.begin(name), lex.end(name) - lex.begin(name)))
+        name = lex.span(at, corpus.length() - at, 1)
     let id = methods.declare(unit, name, receiver, exported)
     gen.begin(id)
     lex.need("(")
-    if !lex.accept(")"):
+    if !lex.skip(lex.CLOSE):
         while true:
             let arg = lex.ident()
             if sym.field_index(id, arg) >= 0:
@@ -929,19 +938,19 @@ uses io:
             sym.pass(id, index, mode)
             constraints.parameter(id, index, attrs.pending_export())
             defaults.parameter(id, index)
-            if lex.accept(")"):
+            if lex.skip(lex.CLOSE):
                 break
             lex.need(",")
     var result: Int = 0
     if lex.result_marker():
-        if lex.accept("borrow"):
+        if lex.skip(lex.BORROW):
             sym.borrow_result(id)
         result = checked_type()
         if sym.borrowed_result(id) && result == 0:
             return lex.error(name, "cannot borrow a void result")
         if raw.pending(result) || raw.handle(result) && sym.borrowed_result(id):
             return lex.lifetime(name, "raw result cannot escape the core.free_raw frame")
-    if lex.accept("throws"):
+    if lex.skip(lex.THROWS):
         result = outcome.declare(name, result, type_id())
     schemas.validate(id, result)
     let mask = effects(id)
@@ -953,11 +962,11 @@ uses io:
     let limit = sensitive.clauses(id, result, checked_effects)
     sym.policy(id, indent, limit)
     defaults.effects(id, mask, limit)
-    if receiver < 0 && !lex.eq(lex.at(), ":") && !lex.eq(lex.at(), "=") &&
-       !lex.eq(lex.at(), "{"):
+    if receiver < 0 && !lex.is(lex.at(), lex.COLON) && !lex.is(lex.at(), lex.ASSIGN) &&
+       !lex.is(lex.at(), lex.BEGIN):
         gen.finish()
         return sym.signature(id, result, mask, 0)
-    let braces = !lex.accept("=") && lex.open_block()
+    let braces = !lex.skip(lex.ASSIGN) && lex.open_block()
     if !lex.inside(braces, indent):
         return lex.syntax(name, "expected function body")
     sym.signature(id, result, mask, lex.at())
@@ -988,9 +997,9 @@ uses io:
     if lex.col(lex.at()) <= 1:
         return lex.syntax(lex.at(), "expected extern declarations")
     while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > 1:
-        let public = lex.accept("pub") || exported
+        let public = lex.skip(lex.PUB) || exported
         if lex.accept("static"):
-            let immutable = lex.accept("const")
+            let immutable = lex.skip(lex.CONST)
             let variable = lex.ident()
             lex.need(":")
             let item = type_id()
@@ -1000,7 +1009,7 @@ uses io:
             if immutable:
                 sym.policy(data, 1, 0)
             var linker_name = variable
-            if lex.accept("as"):
+            if lex.skip(lex.AS):
                 linker_name = lex.word()
             reserved_symbol(linker_name)
             sym.signature(data, item, 128, linker_name)
@@ -1009,7 +1018,7 @@ uses io:
         let name = lex.ident()
         let id = sym.declare(unit, name, 18, public)
         lex.need("(")
-        if !lex.accept(")"):
+        if !lex.skip(lex.CLOSE):
             while true:
                 if lex.accept("..."):
                     if sym.size(id) == 0:
@@ -1024,7 +1033,7 @@ uses io:
                     return lex.error(arg, "unsupported C parameter")
                 let index = sym.parameter(id, arg, ty)
                 constraints.parameter(id, index, false)
-                if lex.accept(")"):
+                if lex.skip(lex.CLOSE):
                     break
                 lex.need(",")
         lex.need("->")
@@ -1032,7 +1041,7 @@ uses io:
         if !c_type(result, true):
             return lex.error(name, "unsupported C result")
         var symbol = name
-        if lex.accept("as"):
+        if lex.skip(lex.AS):
             symbol = lex.word()
         reserved_symbol(symbol)
         if unit != token_gate:
@@ -1056,13 +1065,13 @@ uses io:
     if !lex.inside(braces, 1):
         return lex.syntax(lex.at(), "expected methods")
     while lex.inside(braces, 1):
-        if lex.accept(";"):
+        if lex.skip(lex.SEMICOLON):
             continue
         let indent = lex.col(lex.at())
         if is_protocol && lex.accept("type"):
             methods.associate(requirement, lex.ident())
             continue
-        let suspends = lex.accept("async")
+        let suspends = lex.skip(lex.ASYNC)
         lex.need("func")
         let method = function(exported, indent, receiver)
         if suspends:
@@ -1081,7 +1090,7 @@ uses io:
     binding_self = receiver
     bound_types = 0
     while lex.inside(braces, 1):
-        if lex.accept(";"):
+        if lex.skip(lex.SEMICOLON):
             continue
         lex.need("type")
         let member = lex.ident()
@@ -1159,9 +1168,9 @@ uses io:
     gen.begin(id)
     let braces = lex.open_block()
     while lex.inside(braces, 1):
-        if lex.accept(";") || lex.accept(","):
+        if lex.skip(lex.SEMICOLON) || lex.skip(lex.COMMA):
             continue
-        lex.accept("pub")
+        lex.skip(lex.PUB)
         let field = lex.ident()
         if sym.field_index(id, field) >= 0:
             return lex.error(field, "duplicate field")
@@ -1199,9 +1208,9 @@ uses io:
         var kind = ui.FIELD
         var mode: Int = 0
         if !view:
-            if lex.accept("var"):
+            if lex.skip(lex.VAR):
                 mode = 1
-            else if lex.accept("const"):
+            else if lex.skip(lex.CONST):
                 mode = 2
             else:
                 lex.need("val")
@@ -1241,19 +1250,19 @@ uses io:
     gen.begin(id)
     let braces = lex.open_block()
     while lex.inside(braces, 1):
-        if lex.accept(";") || lex.accept(","):
+        if lex.skip(lex.SEMICOLON) || lex.skip(lex.COMMA):
             continue
         lex.need("case")
         let label = lex.case_name()
         let index = variants.add(id, label)
         lex.declaration(label, 0)
-        if lex.accept("("):
+        if lex.skip(lex.OPEN):
             while true:
                 let item = type_id()
                 if raw.opaque(item):
                     return lex.ownership(t, "raw handle cannot be stored in an enum")
                 variants.parameter(id, index, item)
-                if lex.accept(")"):
+                if lex.skip(lex.CLOSE):
                     break
                 lex.need(",")
     lex.close_block(braces)
@@ -1304,7 +1313,7 @@ uses io:
         if options & flag != 0 || options | flag > 8:
             return lex.error(option, "duplicate or incompatible representation option")
         options = options | flag
-        if !lex.accept(","):
+        if !lex.skip(lex.COMMA):
             break
     lex.need(")")
     lex.need("struct")
@@ -1368,7 +1377,7 @@ uses io:
     lex.need("tls_linked")
     lex.need("(")
     lex.need(")")
-    tls_missing = !host.tls_linked()
+    tls_missing = !link_inputs.tls_linked()
     if tls_missing:
         return 0
     return 1
@@ -1380,30 +1389,30 @@ func global_decl(exported: Bool) -> Int
 uses io:
     let word = lex.take()
     var category: Int = 2
-    if lex.eq(word, "const") || lex.eq(word, "val"):
+    if lex.is(word, lex.CONST) || lex.is(word, lex.VAL):
         category = 1
     let name = lex.ident()
     let id = sym.declare(unit, name, category, exported)
     if attrs.pending():
         attrs.attach(id)
     if category == 1 && lex.eq(name, "POOL") && imported(unit, "lib.core.wire") &&
-       host.target_id() == 1 && !host.tsir():
+       targets.has(targets.OWNED_HEAP) && !host.tsir():
         buffer_pool = id
-    if category == 1 && lex.accept("="):
-        if lex.eq(word, "const") && lex.eq(lex.at(), "["):
+    if category == 1 && lex.skip(lex.ASSIGN):
+        if lex.is(word, lex.CONST) && lex.is(lex.at(), lex.LEFT):
             return constant_table(id, 0, 0)
         let initial = constants.read(unit, 0)
         return sym.variable(id, constants.result(), initial)
     lex.need(":")
     var n: Int = 0
     let start_type = lex.at()
-    if !lex.eq(start_type + 1, "]") && lex.accept("["):
+    if !lex.is(start_type + 1, lex.RIGHT) && lex.skip(lex.LEFT):
         n = constants.read(unit, 1)
         if n <= 0:
             return lex.error(name, "invalid array size")
         lex.need("]")
     var ty = base_type()
-    if n > 0 && (lex.eq(lex.at(), "?") || lex.eq(lex.at(), "??")):
+    if n > 0 && (lex.is(lex.at(), lex.QUESTION) || lex.eq(lex.at(), "??")):
         ty = tuples.fixed(start_type, ty, n)
         n = 0
     ty = global_type(name, optional_tail(start_type, ty))
@@ -1412,19 +1421,19 @@ uses io:
         sym.mark_property(id, ty)
     // Keep initialized owners out of the constant-data evaluator. The
     // initializer is checked once every function signature is available.
-    let assigned = lex.eq(lex.at(), "=")
+    let assigned = lex.is(lex.at(), lex.ASSIGN)
     let image = ty == 3 && n == 0 && (!assigned ||
-        lex.kind(lex.at() + 1) == 3 && !lex.eq(lex.at() + 2, "."))
+        lex.kind(lex.at() + 1) == 3 && !lex.is(lex.at() + 2, lex.DOT))
     // An initially empty record can acquire a backing through a later
     // whole or projected store. Give it the same lifetime as an initializer.
     let owned = sym.slice(ty) || ty == 3 && !image ||
         sym.record(ty) && (assigned || n != 0 || sym.carries_view(ty, 0)) &&
         members_ir.rooted(ty)
-    if owned && members_ir.supported() && !lex.eq(word, "const"):
+    if owned && members_ir.supported() && !lex.is(word, lex.CONST):
         if n > 0:
             ty = tuples.fixed(start_type, ty, n)
         var init_start = 0
-        if lex.accept("="):
+        if lex.skip(lex.ASSIGN):
             init_start = lex.at()
             while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > 1:
                 lex.take()
@@ -1436,11 +1445,11 @@ uses io:
         lex.need("=")
         if n > 0:
             return constant_table(id, ty, n)
-        if sym.slice(ty) && lex.eq(lex.at(), "["):
+        if sym.slice(ty) && lex.is(lex.at(), lex.LEFT):
             return constant_table(id, sym.item(ty), -1)
-        if unit == actors && ty == 1 && lex.eq(lex.at(), "core"):
+        if unit == actors && ty == 1 && lex.is(lex.at(), lex.CORE):
             n = actor_dimension()
-        else if ty == 2 && lex.eq(lex.at(), "core") && imported(unit, "lib.core.tls"):
+        else if ty == 2 && lex.is(lex.at(), lex.CORE) && imported(unit, "lib.core.tls"):
             n = tls_linked()
         else:
             n = constants.read(unit, ty)
@@ -1455,8 +1464,8 @@ uses io:
         while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > 1:
             lex.take()
         constants.initialize(id, start)
-    else if lex.accept("="):
-        if variants.optional(ty) && lex.accept("none"):
+    else if lex.skip(lex.ASSIGN):
+        if variants.optional(ty) && lex.skip(lex.NONE):
             // The all-zero tag and payload are already in static storage.
             return sym.variable(id, ty, 0)
         if n != 0 || ty < 1 || ty > 8 && ty != 19 && !widths.nominal(ty):
@@ -1472,12 +1481,12 @@ uses io:
     sym.table_data(id, lex.at())
     var n = 0
     var item = expected
-    while !lex.eq(lex.at(), "]"):
+    while !lex.is(lex.at(), lex.RIGHT):
         constants.element(unit, item)
         if n == 0 && item == 0:
             item = constants.result()
         n += 1
-        if !lex.accept(","):
+        if !lex.skip(lex.COMMA):
             break
     lex.need("]")
     if bound > 0 && n != bound:
@@ -1491,7 +1500,7 @@ uses io:
 pub func inject(offset: Int) -> Int
 uses io:
     if total >= MODULES - 1 || injected != 0:
-        return host.fail("cannot insert transport module")
+        return errors.fail("cannot insert transport module")
     unit = total
     total += 1
     injected = manifest.generated(total)
@@ -1508,13 +1517,13 @@ uses io:
     test_sources[1] = source + 1
     test_start = total + 1
     if files(1) != 1:
-        return host.fail("test package gained module parts")
+        return errors.fail("test package gained module parts")
     return test_start
 
 pub func package_member(offset: Int, source: Int) -> Int
 uses io:
     if total >= MODULES - 1:
-        return host.fail("test package module limit")
+        return errors.fail("test package module limit")
     total += 1
     test_sources[total] = source + 1
     let id = register(offset)
@@ -1523,7 +1532,7 @@ uses io:
     if id != total || files(id) != 1 || root == 0 || edge == 0 ||
        sym.next_import(edge) != 0 || sym.next_import(root) != 0 ||
        sym.import_target(edge) != sym.import_target(root):
-        return host.fail("test package dependency changed")
+        return errors.fail("test package dependency changed")
     return id
 
 pub func declare_package() -> Int
@@ -1537,7 +1546,7 @@ uses io:
 
 pub func bound(tokens0: Int) -> Int
 uses io:
-    return register_at(host.length() - 1, tokens0, 0)
+    return register_at(corpus.length() - 1, tokens0, 0)
 
 pub func provider(pack: Int) -> Int
 uses io:
@@ -1548,13 +1557,13 @@ uses io:
     if required[next_module()] != 0:
         provider(required[next_module()])
         return -1
-    var fd = host.open_application(start(), finish(), route())
+    var fd = finder.open_application(start(), finish(), route())
     if fd == -2:
         let pack = providers.installed(requested(next_module()))
         if pack != 0:
             provider(pack)
             return -1
-        fd = host.open_source(start(), finish(), route())
+        fd = finder.open_source(start(), finish(), route())
     if fd < 0:
         return lex.missing_module(import_sites[next_module()], finish())
     return fd
@@ -1563,53 +1572,53 @@ func register_at(offset: Int, tokens0: Int, pack: Int) -> Int
 uses io:
     unit += 1
     source_starts[unit] = offset
-    source_sizes[unit] = host.length() - 1 - offset
+    source_sizes[unit] = corpus.length() - 1 - offset
     if unit == 1:
         root_start = offset
-        root_bytes = host.length() - 1 - offset
+        root_bytes = corpus.length() - 1 - offset
     if pack != 0:
         manifest.generated(unit)
     else if tokens0 == 0:
-        interfaces.source(unit, offset, host.length() - 1)
+        interfaces.source(unit, offset, corpus.length() - 1)
     if unit == actors:
-        if !host.pinned(offset, pins.ACTORS):
-            return host.fail("unverified actor runtime")
+        if !finder.pinned(offset, pins.ACTORS):
+            return errors.fail("unverified actor runtime")
         // The scheduler and its verified parts have their own internal I/O.
         // Project code still needs authority for every actor/task operation.
         manifest.generated(unit)
     if unit == interpolation_unit:
-        if !host.pinned(offset, pins.INTERPOLATION):
-            return host.fail("unverified string interpolation runtime")
+        if !finder.pinned(offset, pins.INTERPOLATION):
+            return errors.fail("unverified string interpolation runtime")
         manifest.generated(unit)
     if unit == execution_unit:
-        if !host.pinned(offset, pins.EXECUTION):
-            return host.fail("unverified Surface execution runtime")
+        if !finder.pinned(offset, pins.EXECUTION):
+            return errors.fail("unverified Surface execution runtime")
         manifest.generated(unit)
     if unit == token_gate || unit == surface_unit:
         var pin = pins.PRIVACY_TOKEN
         if unit == surface_unit:
             pin = pins.SURFACE
-        if !host.pinned(offset, pin):
-            return host.fail("runtime source does not match its digest")
+        if !finder.pinned(offset, pin):
+            return errors.fail("runtime source does not match its digest")
         manifest.generated(unit)
     if host.standalone_linux() && imported(unit, "lib.core.crypto.sha256"):
-        if host.pinned(offset, pins.SHA256):
+        if finder.pinned(offset, pins.SHA256):
             digest_module = unit
     // A mapped frame belongs to the host, not to the raw allocator. Only the
     // checked presenter implementations can turn that lease into slice views.
     if imported(unit, "lib.core.surface_presenter_v2"):
-        if host.pinned(offset, pins.PRESENTER):
+        if finder.pinned(offset, pins.PRESENTER):
             presenters[unit] = 1u8
     if imported(unit, "lib.core.surface_presenter_vulkan_v2"):
-        if host.pinned(offset, pins.PRESENTER_VULKAN):
+        if finder.pinned(offset, pins.PRESENTER_VULKAN):
             presenters[unit] = 1u8
     let intrinsic = imported(unit, "lib.core.widgets.text_editor")
     let unicode = imported(unit, "lib.core.text")
     if unicode:
-        editor.codec(host.pinned(offset, pins.TEXT))
+        editor.codec(finder.pinned(offset, pins.TEXT))
     if intrinsic:
-        if !host.pinned(offset, pins.TEXT_EDITOR_API):
-            return host.fail("unverified Surface Text API")
+        if !finder.pinned(offset, pins.TEXT_EDITOR_API):
+            return errors.fail("unverified Surface Text API")
     manifest.register(unit)
     if unit == 1:
         total = 1
@@ -1619,7 +1628,7 @@ uses io:
     else if resident.active():
         resident.forget()
     lex.seek(heads[unit])
-    if lex.accept("module"):
+    if lex.skip(lex.MODULE):
         let module_start = lex.at()
         names[unit] = lex.begin(lex.at())
         let name = path()
@@ -1635,9 +1644,9 @@ uses io:
         else if unit != 1 && unit != injected && (origins[unit] != lex.name(name) ||
            import_sites[unit] != 0 && !same_path(unit, module_start, name)):
             return lex.error(name, "module name differs from import path")
-        lex.accept(";")
+        lex.skip(lex.SEMICOLON)
     else if test_sources[unit] != 0:
-        return host.fail("test package member lost its module declaration")
+        return errors.fail("test package member lost its module declaration")
     else if import_sites[unit] != 0:
         return lex.error(import_sites[unit], "module declaration required")
     else if unit == 1 && tokens0 == 0 && !analysis.active() &&
@@ -1647,7 +1656,7 @@ uses io:
     discover()
     part_start[unit] = part_count
     if intrinsic:
-        let provider = host.verified(pins.TEXT_EDITOR)
+        let provider = finder.verified(pins.TEXT_EDITOR)
         editor.begin(unit, provider)
         imports()
         editor.register()
@@ -1665,13 +1674,13 @@ uses io:
             more = 12
         else if blocks:
             more = 4
-            if host.wasm():
+            if targets.has(targets.MODULE):
                 more = 5
         else if handler:
             more = 1
         else if unit == actors:
             more = 1
-            if host.parallel_actors() || host.desktop_scheduler():
+            if host.parallel_actors() || targets.has(targets.SWITCHED):
                 more = 2
             if host.linux_reactor():
                 more += 1
@@ -1691,47 +1700,47 @@ uses io:
             var source: Int = 0
             let last_block = blocks && (more == 12 || more == 4 && !process)
             if last_block && regional_heap:
-                source = host.verified(pins.HEAP_ARENA)
+                source = finder.verified(pins.HEAP_ARENA)
             else if last_block:
-                source = host.verified(pins.HEAP_PLAIN)
+                source = finder.verified(pins.HEAP_PLAIN)
             else if blocks && more == 5 && !process:
-                source = host.verified(pins.HEAP_LINEAR)
+                source = finder.verified(pins.HEAP_LINEAR)
             else if blocks && more == 1:
-                source = host.verified(pins.HEAP_SPANS)
+                source = finder.verified(pins.HEAP_SPANS)
             else if blocks && more == 2:
-                source = host.verified(pins.HEAP_BLOCKS)
+                source = finder.verified(pins.HEAP_BLOCKS)
             else if blocks && more == 3 && thread_heaps:
-                source = host.verified(pins.HEAP_HEAPS)
+                source = finder.verified(pins.HEAP_HEAPS)
             else if blocks && more == 3:
-                source = host.verified(pins.HEAP_SINGLE)
+                source = finder.verified(pins.HEAP_SINGLE)
             else if process && more == 11:
-                source = host.verified(pins.HEAP_LEDGER)
+                source = finder.verified(pins.HEAP_LEDGER)
             else if process && more == 4:
-                source = host.verified(pins.HEAP_PROCESS)
+                source = finder.verified(pins.HEAP_PROCESS)
             else if process && more == 5:
-                source = host.verified(pins.HEAP_WORKERS)
+                source = finder.verified(pins.HEAP_WORKERS)
             else if process && more == 6:
-                source = host.verified(pins.HEAP_SYSTEM)
+                source = finder.verified(pins.HEAP_SYSTEM)
             else if process && more == 7:
-                source = host.verified(pins.HEAP_AUTHORITY)
+                source = finder.verified(pins.HEAP_AUTHORITY)
             else if process && more == 8:
-                source = host.verified(pins.HEAP_DOMAINS)
+                source = finder.verified(pins.HEAP_DOMAINS)
             else if process && more == 9:
-                source = host.verified(pins.HEAP_OWNERSHIP)
+                source = finder.verified(pins.HEAP_OWNERSHIP)
             else if process && more == 10:
-                source = host.verified(pins.HEAP_SNAPSHOT)
+                source = finder.verified(pins.HEAP_SNAPSHOT)
             else if handler:
-                source = host.verified(pins.FAULT_SIGNALS)
+                source = finder.verified(pins.FAULT_SIGNALS)
             else if unit == actors && more == 1:
-                source = host.verified(pins.ACTORS_FUTURES)
+                source = finder.verified(pins.ACTORS_FUTURES)
             else if more == wait_part:
-                source = host.verified(pins.ACTORS_DESCRIPTORS)
+                source = finder.verified(pins.ACTORS_DESCRIPTORS)
             else if more == reactor_part:
-                source = host.verified(pins.ACTORS_REACTOR)
-            else if unit == actors && host.desktop_scheduler():
-                source = host.verified(pins.ACTORS_DESKTOP)
+                source = finder.verified(pins.ACTORS_REACTOR)
+            else if unit == actors && targets.has(targets.SWITCHED):
+                source = finder.verified(pins.ACTORS_DESKTOP)
             else if unit == actors:
-                source = host.verified(pins.ACTORS_WORKERS)
+                source = finder.verified(pins.ACTORS_WORKERS)
             else if pack == 0:
                 source = parts.read()
             else:
@@ -1740,18 +1749,18 @@ uses io:
                 var part = pins.TEXT_BIDI
                 if more == 1:
                     part = pins.TEXT_GRAPHEMES
-                editor.codec(host.pinned(source, part))
+                editor.codec(finder.pinned(source, part))
             if part_count >= 4096:
                 return lex.error(lex.at(), "module parts limit")
             part_offsets[part_count] = source
-            part_sizes[part_count] = host.length() - 1 - source
+            part_sizes[part_count] = corpus.length() - 1 - source
             fragments[part_count] = lex.module_tokens(unit, source)
             lex.seek(fragments[part_count])
             lex.need("module")
             let start = lex.begin(lex.at())
             let end = lex.end(path())
             var at = names[unit]
-            while at < ends[unit] && host.byte_at(at) == host.byte_at(start + at - names[unit]):
+            while at < ends[unit] && corpus.byte_at(at) == corpus.byte_at(start + at - names[unit]):
                 at += 1
             if at != ends[unit] || end - start != ends[unit] - names[unit]:
                 return lex.error(lex.at() - 1, "module part has a different module name")
@@ -1761,19 +1770,19 @@ uses io:
             more -= 1
     part_end[unit] = part_count
     if unit == 1 && tokens0 == 0:
-        host.module_root(names[unit], ends[unit])
+        finder.module_root(names[unit], ends[unit])
     links.finish(unit)
     return unit
 
 func runtime_module(module_path: borrow String, leaf: borrow String, lane: Int) -> Int
 uses io:
     if total >= MODULES - 1:
-        return host.fail("module limit")
-    let position = host.append(module_path)
+        return errors.fail("module limit")
+    let position = corpus.append(module_path)
     total += 1
     first[total] = position
     last[total] = position + module_path.len
-    origins[total] = lex.name(lex.span(host.append(leaf), leaf.len, 1))
+    origins[total] = lex.name(lex.span(corpus.append(leaf), leaf.len, 1))
     routes[total] = lane
     return total
 
@@ -1784,7 +1793,7 @@ uses io:
     unit = total
     signal_part = signals
     fault_unit = runtime_module("runtime/selfhost/fault_linux_x64", "fault_linux_x64", 8)
-    let source = host.verified(pins.FAULT_TRACE)
+    let source = finder.verified(pins.FAULT_TRACE)
     manifest.generated(fault_unit)
     register(source)
     declare_module(fault_unit)
@@ -1800,7 +1809,7 @@ uses io:
         row = pins.HOLDERS
     else:
         counter_unit = runtime_module("tetra-compiler/runtime/telemetry", "telemetry", 7)
-    let source = host.verified(row)
+    let source = finder.verified(row)
     manifest.generated(counter_unit)
     register(source)
     declare_module(counter_unit)
@@ -1816,10 +1825,10 @@ uses io:
     regional_heap = regional
     unit = total
     heap_unit = runtime_module("tetra-compiler/runtime/heap", "heap", 7)
-    let fd = host.open_source(first[heap_unit], last[heap_unit], 7)
-    let start0 = host.read_source(fd)
-    if !host.pinned(start0, pins.HEAP):
-        return host.fail("unverified heap runtime")
+    let fd = finder.open_source(first[heap_unit], last[heap_unit], 7)
+    let start0 = corpus.read_source(fd)
+    if !finder.pinned(start0, pins.HEAP):
+        return errors.fail("unverified heap runtime")
     manifest.generated(heap_unit)
     register(start0)
     declare_module(heap_unit)
@@ -1833,9 +1842,9 @@ uses io:
 
 func discover() -> Int
 uses io:
-    let started = host.tick()
+    let started = timing.tick()
     defer:
-        host.took(24, started)
+        timing.took(24, started)
     if unit != actors:
         var t = lex.at()
         var scheduler = false
@@ -1858,20 +1867,20 @@ uses io:
                     discover()
                     fragment = lex.name(fragment)
                 lex.seek(saved)
-            let core_call = lex.eq(t - 1, ".") && t >= 3 && lex.eq(t - 2, "core")
-            if lex.eq(t, "uses"):
+            let core_call = lex.is(t - 1, lex.DOT) && t >= 3 && lex.is(t - 2, lex.CORE)
+            if lex.is(t, lex.USES):
                 in_effects = true
-            else if lex.kind(t) != 1 && !lex.eq(t, ","):
+            else if lex.kind(t) != 1 && !lex.is(t, lex.COMMA):
                 in_effects = false
             if in_effects && lex.eq(t, "actors"):
                 scheduler = true
-            if lex.eq(t, "actor") && lex.eq(t + 1, ".") && lex.eq(t + 2, "status"):
+            if lex.eq(t, "actor") && lex.is(t + 1, lex.DOT) && lex.eq(t + 2, "status"):
                 scheduler = true
-            let group = lex.eq(t, "effects") && lex.eq(t + 1, ".")
+            let group = lex.eq(t, "effects") && lex.is(t + 1, lex.DOT)
             let policy = group && (lex.eq(t + 2, "policy") || lex.eq(t + 2, "all"))
             let privacy0 = in_effects && (lex.eq(t, "privacy") || policy)
             if privacy0 && token_gate == 0 && !host.check_only():
-                if !host.native_scalars() || host.windows() || host.macos():
+                if !host.complete_runtime():
                     return lex.confidential(t, "privacy requires Linux x64")
                 if !host.omit_link(host.has_provider()):
                     let path0 = "runtime/selfhost/privacy_token_linux_x64"
@@ -1879,7 +1888,7 @@ uses io:
                     sensitive.gate(token_gate)
             if core_call:
                 if execution_unit == 0 && lex.prefix(t, "exec_v1_"):
-                    if host.target_id() != 1:
+                    if !targets.has(targets.RENDERER):
                         return lex.error(t, "the Surface execution kernel requires Linux x64")
                     let provider0 = "tetra-compiler/runtime/execution"
                     execution_unit = runtime_module(provider0, "execution", 7)
@@ -1893,7 +1902,7 @@ uses io:
                     scheduler = true
                 if (lex.eq(t, "shutdown_fd") || lex.eq(t, "live_tasks")) && host.linux_reactor():
                     scheduler = true
-                if (host.deterministic_clock() || host.desktop_scheduler()) && clock:
+                if (host.deterministic_clock() || targets.has(targets.SWITCHED)) && clock:
                     scheduler = true
                 if lex.eq(t, "task_spawn_i32") || lex.eq(t, "task_join_i32") ||
                    actor_api.task(t) || actor_api.typed(t):
@@ -1904,8 +1913,9 @@ uses io:
                 thread_scopes = true
             let launch = core_call && (lex.eq(t, "start_async") || lex.eq(t, "task_scope_cancel"))
             let scope = core_call && lex.eq(t, "task_scope_open")
-            let timed = scope && !(lex.eq(t + 2, "-") && lex.eq(t + 3, "1") && lex.eq(t + 4, ")"))
-            if launch || timed || lex.eq(t, "Future") && lex.eq(t + 1, "<"):
+            let timed = scope && !(lex.is(t + 2, lex.MINUS) && lex.eq(t + 3, "1") &&
+                lex.is(t + 4, lex.CLOSE))
+            if launch || timed || lex.eq(t, "Future") && lex.is(t + 1, lex.LESS):
                 scheduler = true
                 async_tasks = 1
             t += 1
@@ -1950,32 +1960,32 @@ uses io:
             lex.seek(part_bodies[part])
             part += 1
             continue
-        if lex.accept(";"):
+        if lex.skip(lex.SEMICOLON):
             continue
-        if test_sources[id] != 0 && !lex.eq(lex.at(), "test") &&
-           !lex.eq(lex.at(), "bench") && !lex.eq(lex.at(), "func"):
+        if test_sources[id] != 0 && !lex.is(lex.at(), lex.TEST) &&
+           !lex.eq(lex.at(), "bench") && !lex.is(lex.at(), lex.FUNC):
             return lex.error(lex.at(), "unsupported package test declaration")
-        let exposed = lex.eq(lex.at() + 1, "export") && (host.native_scalars() || host.wasm())
-        if lex.eq(lex.at(), "@") && lex.eq(lex.at() + 1, "surface_text_intrinsic"):
+        let exposed = lex.eq(lex.at() + 1, "export") && exporting()
+        if lex.is(lex.at(), lex.AT) && lex.eq(lex.at() + 1, "surface_text_intrinsic"):
             lex.take()
             editor.bind(id)
             continue
         let attr = host.kernel() || exposed || attrs.common(lex.at() + 1)
-        if attr && lex.eq(lex.at(), "@") && !lex.eq(lex.at() + 1, "cfg"):
+        if attr && lex.is(lex.at(), lex.AT) && !lex.eq(lex.at() + 1, "cfg"):
             lex.take()
             attrs.read()
             continue
-        if lex.accept("@"):
+        if lex.skip(lex.AT):
             if !lex.accept("cfg"):
                 shader.parse(unit, names[unit], ends[unit])
                 continue
             if !guards.read(unit == actors, futures()):
                 guards.skip_declaration()
                 continue
-        let exported = lex.accept("pub")
-        while exported && lex.eq(lex.at(), "@"):
+        let exported = lex.skip(lex.PUB)
+        while exported && lex.is(lex.at(), lex.AT):
             let key = lex.at() + 1
-            let publish = lex.eq(key, "export") && (host.native_scalars() || host.wasm())
+            let publish = lex.eq(key, "export") && exporting()
             if !host.kernel() && !publish && !attrs.common(key):
                 return lex.syntax(key, "expected a public declaration attribute")
             lex.take()
@@ -1983,27 +1993,27 @@ uses io:
         if !exported && !attrs.pending() && lex.accept("capsule"):
             manifest.capsule(id, 1)
             continue
-        if attrs.pending() && !lex.eq(lex.at(), "var") && !lex.eq(lex.at(), "func") &&
-           !lex.eq(lex.at(), "fun"):
+        if attrs.pending() && !lex.is(lex.at(), lex.VAR) && !lex.is(lex.at(), lex.FUNC) &&
+           !lex.is(lex.at(), lex.FUN):
             return lex.syntax(lex.at(), "expected an attributed function or variable")
-        if !exported && lex.accept("unsafe"):
+        if !exported && lex.skip(lex.UNSAFE):
             let declaration = lex.need("global_asm")
             manifest.require(declaration, 128)
             manifest.foreign(declaration)
             lex.need("(")
             global_assembly.declare(lex.take())
             lex.need(")")
-            lex.accept(";")
+            lex.skip(lex.SEMICOLON)
             continue
         if lex.accept("extern"):
             external(exported)
             continue
-        if lex.accept("async"):
+        if lex.skip(lex.ASYNC):
             lex.need("func")
             sensitive.asynchronous(function(exported, 1, 0))
             continue
         let benchmark = lex.accept("bench")
-        if benchmark || lex.accept("test"):
+        if benchmark || lex.skip(lex.TEST):
             let label = lex.take()
             if exported || lex.kind(label) != 3:
                 return lex.syntax(label, "expected a test name")
@@ -2043,13 +2053,13 @@ uses io:
             lex.need(":")
             var target = unit
             var protocol_name = lex.ident()
-            if lex.accept("."):
+            if lex.skip(lex.DOT):
                 target = resolve(unit, protocol_name)
                 if target == 0:
                     return lex.error(protocol_name, "unknown protocol namespace")
                 protocol_name = lex.ident()
             var list = 0
-            if lex.eq(lex.at(), ":") || lex.eq(lex.at(), "{"):
+            if lex.is(lex.at(), lex.COLON) || lex.is(lex.at(), lex.BEGIN):
                 list = type_bindings(receiver)
             gen.implementation(scope, receiver, target, protocol_name, list)
             gen.extension_end()
@@ -2066,10 +2076,10 @@ uses io:
         if lex.accept("state") || lex.accept("view"):
             ui_declaration(exported, lex.eq(lex.at() - 1, "view"))
             continue
-        if lex.accept("struct"):
+        if lex.skip(lex.STRUCT):
             record(exported, 0)
             continue
-        if lex.accept("enum"):
+        if lex.skip(lex.ENUM):
             enumeration(exported)
             continue
         if lex.accept("service"):
@@ -2083,9 +2093,9 @@ uses io:
                 return lex.syntax(actor_prefix, "expected an actor method")
             let state_base = actor_api.state_start()
             let msg = "actor declarations currently support state fields and func methods only"
-            while lex.col(lex.at()) == indent && !lex.eq(lex.at(), "func"):
-                let mutable = lex.accept("var")
-                if !mutable && !lex.accept("val") && !lex.accept("const"):
+            while lex.col(lex.at()) == indent && !lex.is(lex.at(), lex.FUNC):
+                let mutable = lex.skip(lex.VAR)
+                if !mutable && !lex.skip(lex.VAL) && !lex.skip(lex.CONST):
                     return lex.syntax(lex.at(), msg)
                 let field = lex.ident()
                 lex.need(":")
@@ -2095,7 +2105,7 @@ uses io:
             if lex.col(lex.at()) != indent:
                 return lex.syntax(actor_prefix, "expected an actor method")
             while lex.col(lex.at()) == indent && lex.kind(lex.at()) != 0:
-                if !lex.accept("func"):
+                if !lex.skip(lex.FUNC):
                     return lex.syntax(lex.at(), msg)
                 let member = function(exported, indent, 0)
                 if sym.size(member) != 0 && lex.eq(sym.argname(member, 0), "self"):
@@ -2104,12 +2114,12 @@ uses io:
                 actor_api.state_method(state_base, member)
             actor_prefix = 0
             continue
-        if lex.accept("func") || lex.accept("fun") || lex.accept("fn") || lex.accept("closure"):
+        if lex.skip(lex.FUNC) || lex.skip(lex.FUN) || lex.skip(lex.FN) || lex.accept("closure"):
             let fn_id = function(exported, 1, 0)
             if attrs.pending():
                 attrs.attach(fn_id)
-        else if lex.eq(lex.at(), "var") || lex.eq(lex.at(), "property") ||
-           lex.eq(lex.at(), "const") || lex.eq(lex.at(), "val"):
+        else if lex.is(lex.at(), lex.VAR) || lex.eq(lex.at(), "property") ||
+           lex.is(lex.at(), lex.CONST) || lex.is(lex.at(), lex.VAL):
             global_decl(exported)
         else:
             return lex.syntax(lex.at(), "expected declaration")

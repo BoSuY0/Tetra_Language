@@ -2,7 +2,6 @@
 // operation, so calls keep the same single-slot ABI as integer code.
 module codegen.float
 
-import check.lexer as lex
 import check.code as ir
 import base.output as bin
 import check.symbols as sym
@@ -140,19 +139,19 @@ func compare(t: Int, ty: Int) -> Int:
         bin.byte0(0x66)
     // Reverse the operands for < and <=. Above and above-or-equal both
     // exclude unordered comparisons. For equality, also test the parity flag.
-    if lex.eq(t, "<") || lex.eq(t, "<="):
+    if t == ir.BELOW || t == ir.AT_MOST:
         bin.triple(0xf, 0x2e, 0xc8)
     else:
         bin.triple(0xf, 0x2e, 0xc1)
-    if lex.eq(t, "=="):
+    if t == ir.EQUAL:
         bin.triple(0xf, 0x94, 0xc0)
         bin.triple(0xf, 0x9b, 0xc1)
         bin.pair(0x20, 0xc8)
-    else if lex.eq(t, "!="):
+    else if t == ir.UNEQUAL:
         bin.triple(0xf, 0x95, 0xc0)
         bin.triple(0xf, 0x9a, 0xc1)
         bin.pair(0x8, 0xc8)
-    else if lex.eq(t, ">") || lex.eq(t, "<"):
+    else if t == ir.ABOVE || t == ir.BELOW:
         bin.triple(0xf, 0x97, 0xc0)
     else:
         bin.triple(0xf, 0x93, 0xc0)
@@ -172,14 +171,14 @@ pub func binary_right(t: Int, ty: Int) -> Int:
     return combine(t, ty)
 
 func combine(t: Int, ty: Int) -> Int:
-    if lex.precedence(t) <= 4:
+    if ir.compares(t):
         return compare(t, ty)
     prefix(ty)
-    if lex.eq(t, "+"):
+    if t == ir.ADD:
         bin.triple(0xf, 0x58, 0xc1)
-    else if lex.eq(t, "-"):
+    else if t == ir.SUB:
         bin.triple(0xf, 0x5c, 0xc1)
-    else if lex.eq(t, "*"):
+    else if t == ir.MUL:
         bin.triple(0xf, 0x59, 0xc1)
     else:
         bin.triple(0xf, 0x5e, 0xc1)

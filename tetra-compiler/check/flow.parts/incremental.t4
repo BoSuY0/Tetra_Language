@@ -95,7 +95,7 @@ uses io:
         if n > 0:
             cache_state = DAMAGED
         if n < 0:
-            host.profile_counters(wire.text_view("daemon=unavailable fallback=project\n"))
+            timing.profile_counters(wire.text_view("daemon=unavailable fallback=project\n"))
     if n < 0:
         n = disk_generation()
     sha.elapsed(4, reading)
@@ -137,42 +137,41 @@ func context_key() -> Int
 uses io:
     let at = bin.pos()
     bin.raw("tetra-result-v11")
-    key_field(host.image_identity())
+    key_field(bundle.identity())
     key_field(files.executable())
     key_field(files.current_dir())
     bin.word(host.target_id())
     bin.word(host.isa())
     var pos = 0
-    while pos < host.end_args():
-        let next = host.next_arg(pos)
-        if host.argument(pos, "--incremental-profile") || host.argument(pos, "--incremental-force"):
+    while pos < argv.end():
+        let next = argv.skipped(pos)
+        if next != 0:
             pos = next
-            continue
-        if host.argument(pos, "-o"):
-            pos = host.next_arg(next)
-            continue
-        key_field(host.argument_view(pos))
-        pos = next
+        else:
+            key_field(argv.view(pos))
+            pos = argv.next_arg(pos)
     return snapshot(at)
 
 func decline_cache() -> Int
 uses io:
-    if host.force_units():
-        return host.fail("project cache unavailable")
-    return host.profile_counters(wire.text_view("incremental bypass: project cache unavailable\n"))
+    if cache_rules.force_units():
+        return errors.fail("project cache unavailable")
+    return timing.profile_counters(
+        wire.text_view("incremental bypass: project cache unavailable\n")
+    )
 
 func open_cache() -> Int
 uses io:
     let path = host.incremental()
     if path.len == 0:
-        if host.force_units():
-            return host.fail("--incremental-force requires --incremental")
+        if cache_rules.force_units():
+            return errors.fail("--incremental-force requires --incremental")
         return 0
-    if !host.result_cache() || analysis.active() || !inputs.cache_ready() ||
+    if !cache_rules.result_cache() || analysis.active() || !inputs.cache_ready() ||
        bin.pos() != 0:
-        if host.force_units():
-            return host.fail("incremental cache unavailable for this configuration")
-        return host.bypass()
+        if cache_rules.force_units():
+            return errors.fail("incremental cache unavailable for this configuration")
+        return cache_rules.bypass()
     if host.project_cache():
         let parent = files.own_directory(-100, wire.text_view("."), false)
         if parent < 0:
@@ -189,7 +188,7 @@ uses io:
             directory = -1
         if host.project_cache():
             return decline_cache()
-        return host.fail("expected an owner-only incremental cache directory")
+        return errors.fail("expected an owner-only incremental cache directory")
     str.start()
     old_result = wire.allocate(LIMIT + 1)
     if old_result.status != 0:
@@ -197,7 +196,7 @@ uses io:
         directory = -1
         if host.project_cache():
             return decline_cache()
-        return host.fail("cannot allocate incremental storage")
+        return errors.fail("cannot allocate incremental storage")
     names()
     return 0
 
@@ -216,7 +215,7 @@ uses io:
     let sum = sha.bytes(wire.view(old_result, 32, old_size - 32))
     if bin.compare(wire.view(old_result, 0, 32), sum) != 0:
         return false
-    if host.force_units():
+    if cache_rules.force_units():
         cache_state = FORCED
         return false
     cache_state = UNCHANGED
@@ -247,7 +246,7 @@ uses io:
         return true
     if !host.project_cache():
         return false
-    host.profile_counters(wire.text_view("incremental: skipped project cache write\n"))
+    timing.profile_counters(wire.text_view("incremental: skipped project cache write\n"))
     return true
 
 func save_result() -> Int
@@ -273,7 +272,7 @@ uses io:
     if memory_generation && session.save(wire.view(fresh, 0, n)):
         return 0
     if !publish(generation, wire.view(fresh, 0, n)):
-        return host.fail("cannot publish incremental result")
+        return errors.fail("cannot publish incremental result")
     return 0
 
 func stats_changed(data: wire.View) -> Bool
@@ -293,7 +292,7 @@ uses io:
 pub func finish_incremental() -> Int
 uses io:
     if directory < 0:
-        return host.timings()
+        return timing.timings()
     let writing = sha.now()
     if cache_state != UNCHANGED:
         save_result()
@@ -326,12 +325,12 @@ uses io:
                 bin.raw(" repeated_names=")
                 bin.number(resident.names(m))
             bin.byte0(10)
-    host.profile_counters(bin.tail(at))
+    timing.profile_counters(bin.tail(at))
     if stats_changed(bin.tail(at)) && !publish(stats, bin.tail(at)):
-        return host.fail("cannot publish incremental counters")
+        return errors.fail("cannot publish incremental counters")
     bin.rewind(at)
     wire.close(old_result)
     files.close(directory)
     directory = -1
     sha.elapsed(10, writing)
-    return host.timings()
+    return timing.timings()

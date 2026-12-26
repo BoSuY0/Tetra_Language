@@ -9,7 +9,8 @@ import lib.sys.linux as linux
 import base.output as bin
 import base.clock as clock
 import base.files as files
-import base.host as host
+import base.argv as compiler_argv
+import base.errors as compiler_errors
 
 var ends: [2]Int
 var argv: [2]u64
@@ -26,7 +27,7 @@ var errors: Int
 func require(good: Bool, why: borrow String) -> Int
 uses io:
     if !good:
-        return host.fail(why)
+        return compiler_errors.fail(why)
     return 0
 
 func call(number: u64, a: u64, b: u64, c: u64) -> Int
@@ -250,7 +251,7 @@ uses io:
                 n = n * 10 + digit(w.view_byte(data, j))
                 j += 1
             return n
-    return host.fail("missing process field")
+    return compiler_errors.fail("missing process field")
 
 // The program prints its first line before the runtime maps the stacks of its
 // first wait. Return the size that did not change for a while.
@@ -267,7 +268,7 @@ uses io:
         if clock.now() - since > 200000000i64:
             return size
         clock.until(clock.now() + 2000000i64)
-    return host.fail("the waiting program still maps memory")
+    return compiler_errors.fail("the waiting program still maps memory")
 
 func guards() -> Int
 uses io:
@@ -432,11 +433,11 @@ uses io:
 func main() -> Int
 uses io:
     s.start()
-    host.read_args()
+    compiler_argv.read()
     text = w.allocate(65536)
-    let first = host.next_arg(0)
-    let mode = s.intern(host.argument_view(first))
-    program = s.intern(host.argument_view(host.next_arg(first)))
+    let first = compiler_argv.next_arg(0)
+    let mode = s.intern(compiler_argv.view(first))
+    program = s.intern(compiler_argv.view(compiler_argv.next_arg(first)))
     // No observation may outlive the case that asked for it.
     linux.syscall1(37u64, 20u64)
     if s.is(mode, "signals"):
@@ -456,6 +457,6 @@ uses io:
     else if s.is(mode, "overlap"):
         overlap()
     else:
-        return host.fail("unknown mode")
+        return compiler_errors.fail("unknown mode")
     bin.send(1)
     return 0

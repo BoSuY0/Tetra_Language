@@ -2,7 +2,6 @@
 // UZP1 extracts the low words without reading an incomplete pair.
 module codegen.neon
 
-import check.lexer as lex
 import check.code as ir
 import base.output as bin
 import opt.lanes as lanes
@@ -25,16 +24,16 @@ func operation(t: Int, lane: Int) -> u32:
     if lanes.wide(lane):
         form = 0x400000u32
     if sym.floating(lane):
-        if lex.eq(t, "+"):
+        if t == ir.ADD:
             return 0x4e21d400u32 | form
-        if lex.eq(t, "-"):
+        if t == ir.SUB:
             return 0x4ea1d400u32 | form
-        if lex.eq(t, "*"):
+        if t == ir.MUL:
             return 0x6e21dc00u32 | form
         return 0x6e21fc00u32 | form
-    if lex.eq(t, "+"):
+    if t == ir.ADD:
         return 0x4ea18400u32 | form
-    if lex.eq(t, "-"):
+    if t == ir.SUB:
         return 0x6ea18400u32 | form
     return 0x4ea19c00u32
 
@@ -50,7 +49,7 @@ pub func generate(pc: Int, n: Int) -> Int:
         if wide:
             bin.word((0x4e083c00u32 | (i << 20) as u32) as Int)
         else:
-            bin.word((0x0e043c00u32 | (i << 19) as u32) as Int)
+            bin.word((0xe043c00u32 | (i << 19) as u32) as Int)
             if lane == 1:
                 bin.word(0x93407c00u32 as Int) // sxtw x0, w0
         bin.word(0xf81f0fe0u32 as Int)

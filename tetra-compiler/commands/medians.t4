@@ -4,7 +4,7 @@ module commands.medians
 
 import build.samples as samples
 import base.column as col
-import base.host as host
+import base.errors as errors
 
 var values: ptr
 var count: Int
@@ -13,7 +13,7 @@ var limit: Int
 pub func start(n: Int) -> Int
 uses io:
     if n < 1:
-        return host.fail("missing data for median")
+        return errors.fail("missing data for median")
     count = 0
     if n > limit:
         values = col.release(values)
@@ -24,7 +24,7 @@ uses io:
 pub func add(value: i64) -> Int
 uses io:
     if count >= limit || value < 0i64:
-        return host.fail("invalid measured value")
+        return errors.fail("invalid measured value")
     col.store(values, count, value)
     count += 1
     return count
@@ -34,7 +34,7 @@ pub func ratio(value: f64) -> Int
 uses io:
     let bits = core.f64_bits(value)
     if bits >> 52 >= 2047u64:
-        return host.fail("invalid performance ratio")
+        return errors.fail("invalid performance ratio")
     return add(bits as i64)
 
 func sink(root: Int, n: Int, value: i64) -> Int
@@ -54,7 +54,7 @@ uses io:
 pub func sort() -> Int
 uses io:
     if count == 0:
-        return host.fail("empty measurement window")
+        return errors.fail("empty measurement window")
     var i = count / 2
     while i > 0:
         i -= 1
@@ -70,7 +70,7 @@ uses io:
 pub func at(index: Int) -> f64
 uses io:
     if index < 0 || index >= count:
-        host.fail("measurement index out of range")
+        errors.fail("measurement index out of range")
     return core.f64_from_bits(col.load(values, index) as u64)
 
 pub func p95() -> f64

@@ -4,7 +4,7 @@
 module check.unit
 
 import check.lexer as lex
-import base.host as host
+import base.errors as errors
 
 pub const IMPORT: Int = 1
 pub const FIELD: Int = 2
@@ -198,7 +198,7 @@ pub func annotation() -> Int:
 pub func push(id: Int) -> Int
 uses io:
     if top == 65536:
-        return host.fail("TSIR: operand stack exhausted")
+        return errors.fail("TSIR: operand stack exhausted")
     refs[top] = id
     top += 1
     return id
@@ -206,7 +206,7 @@ uses io:
 pub func tag(t: Int) -> Int
 uses io:
     if tagged == 65536 || lex.end(t) - lex.begin(t) > 512:
-        return host.fail("TSIR: invalid label")
+        return errors.fail("TSIR: invalid label")
     tags[tagged] = t
     tagged += 1
     return t
@@ -221,11 +221,11 @@ uses io:
     let rows = top - base
     let cols = tagged - start
     if rows < 0 || rows > 4096 || cols < 0 || cols > 4096:
-        return host.fail("TSIR: invalid unit arity")
+        return errors.fail("TSIR: invalid unit arity")
     if kind != BYTES && lex.end(t) - lex.begin(t) > 512 || lex.end(ty) - lex.begin(ty) > 512:
-        return host.fail("TSIR: unit identifier too long")
+        return errors.fail("TSIR: unit identifier too long")
     if i > 125000 || cost + i + 1 + edges[i] + rows + annotations[i] + cols > 250000:
-        return host.fail("TSIR: unit storage exceeded")
+        return errors.fail("TSIR: unit storage exceeded")
     operations[i] = kind as u8
     names[i] = t
     types[i] = ty
@@ -241,12 +241,12 @@ uses io:
         operands[edges[i] + top - base] = child
         if child != 0:
             if child < 1 || child != root - 1:
-                return host.fail("TSIR: invalid operand order")
+                return errors.fail("TSIR: invalid operand order")
             root = first[child]
             if height[child] as Int >= depth:
                 depth = height[child] as Int + 1
                 if depth > 128:
-                    return host.fail("TSIR: unit nesting exceeds 128")
+                    return errors.fail("TSIR: unit nesting exceeds 128")
     while tagged > start:
         tagged -= 1
         operands[249999 - annotations[i] - tagged + start] = tags[tagged]
@@ -266,8 +266,8 @@ uses io:
 pub func finish() -> Int
 uses io:
     if used == 0 || op(used) != MODULE || first[used] != 1 || top != 0 || tagged != 0:
-        return host.fail("TSIR: expected one complete module root")
+        return errors.fail("TSIR: expected one complete module root")
     cost += used + edges[used + 1] + annotations[used + 1] + 1
     if cost > 250000:
-        return host.fail("TSIR: structured program exceeds node budget")
+        return errors.fail("TSIR: structured program exceeds node budget")
     return used

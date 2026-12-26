@@ -19,6 +19,12 @@ import base.json_writer as json
 import link.tool as tool
 import base.files as files
 import base.host as host
+import base.board as board
+import base.finder as finder
+import base.link_inputs as compiler_link_inputs
+import build.option_rules as rules
+import base.corpus as corpus
+import base.errors as errors
 import base.process as process
 import base.targets as targets
 
@@ -29,7 +35,7 @@ var checked: Int
 pub func remember_entry() -> Int
 uses io:
     if host.kind() == 2 || host.kind() == 1 && host.check_only():
-        checked = paths.absolute(str.intern(host.source_input()))
+        checked = paths.absolute(str.intern(finder.source_input()))
     return checked
 
 pub func checked_input() -> wire.View
@@ -60,8 +66,8 @@ uses io:
     let dir = cap.root(doc)
     let fd = files.open(-100, str.text(dir), 2162688)
     if fd < 0:
-        return host.fail("cannot open Capsule root")
-    host.project_root(index, fd)
+        return errors.fail("cannot open Capsule root")
+    finder.project_root(index, fd)
     linux.close(fd as i64)
     var item = cap.first(doc, cap.SOURCE)
     if item == 0:
@@ -69,10 +75,10 @@ uses io:
         while j < 7:
             let id = paths.join(dir, graph.default_root(j))
             if paths.kind(id) == 4:
-                host.project_source(index, str.text(id))
+                finder.project_source(index, str.text(id))
             j += 1
     while item != 0:
-        host.project_source(index, str.text(paths.join(dir, cap.key(item))))
+        finder.project_source(index, str.text(paths.join(dir, cap.key(item))))
         item = cap.next(item)
     return doc
 
@@ -95,7 +101,7 @@ uses io:
             str.emit(key)
             bin.byte0(10)
         p = cap.next(p)
-    let offset = host.generated(bin.tail(marker))
+    let offset = corpus.generated(bin.tail(marker))
     bin.rewind(marker)
     return manifest.project(index, offset, cap.strict(doc), deny)
 
@@ -116,7 +122,7 @@ func chip(doc: Int) -> Int
 uses io:
     var row = cap.first(doc, cap.CHIP)
     while row != 0:
-        host.chip_setting(str.text(cap.key(row)), str.text(cap.get(row, 1)))
+        board.chip_setting(str.text(cap.key(row)), str.text(cap.get(row, 1)))
         row = cap.next(row)
     return doc
 
@@ -136,7 +142,7 @@ uses io:
             linux.syscall1(231u64, 0u64)
         linux.syscall1(231u64, 1u64)
     if process.wait(worker, true) != 0:
-        return host.fail("missing or stale Tetra.lock; repair with tetra project sync")
+        return errors.fail("missing or stale Tetra.lock; repair with tetra project sync")
     return doc
 
 // Keep the dependency build separate: its workers must not inherit the root's
@@ -147,7 +153,7 @@ uses io:
     tool.arg("sync")
     if host.multiple():
         tool.arg("--all-targets")
-    else if host.selected():
+    else if targets.selected() != 0:
         tool.option("--target=", wire.text_view(host.triple()))
     let mark = bin.pos()
     bin.number(host.jobs())
@@ -158,7 +164,7 @@ uses io:
         str.emit(invoke.text())
         bin.byte0(10)
         bin.send(2)
-        return host.fail("dependency artifact repair failed")
+        return errors.fail("dependency artifact repair failed")
     bin.raw("Artifacts repaired: ")
     str.emit(cap.file(doc))
     bin.byte0(10)
@@ -171,16 +177,16 @@ pub func prepare() -> Bool
 uses io:
     if host.materializing() || host.history() || host.mesh() || host.pinning():
         return false
-    let raw = host.source_input()
+    let raw = finder.source_input()
     if raw.len == 0:
         return false
     str.start()
-    if host.kind() == 9 && host.selected():
+    if host.kind() == 9 && targets.selected() != 0:
         hosts.require_host("cannot run target ")
     let input = paths.absolute(paths.clean(raw))
     let kind = paths.source_kind(input)
     if host.listing() && kind == 4:
-        host.failure("interface requires a source file, not a directory: ", raw)
+        errors.failure("interface requires a source file, not a directory: ", raw)
     if kind != 4 && kind != 8:
         return false
     var dir = input
@@ -193,26 +199,26 @@ uses io:
        (host.kind() == 1 || host.kind() == 2 || host.kind() == 9):
         let main = str.literal("main.t4")
         if paths.kind(main) != 8:
-            host.fail("expected main.t4 or Capsule.t4 in the working directory")
-        host.select_input(str.text(main))
+            errors.fail("expected main.t4 or Capsule.t4 in the working directory")
+        finder.select_input(str.text(main))
         checked = main
         return true
     if file == 0 || kind == 4 && paths.parent(file) != input:
         return false
     let body = paths.read(file)
     if !full(body):
-        host.reset_document()
+        corpus.reset_document()
         return false
     var doc = cap.parse(file, body)
     let selected = kind == 8 && file != input
     if selected && graph.entry_path(doc) != input && !modules.member(doc, input) &&
        !(host.testing() && modules.borrows(doc, input)):
-        host.reset_document()
+        corpus.reset_document()
         return false
     var member = 0
     while member < test_count():
         if !modules.member(doc, test_files[member]):
-            host.fail("test package membership changed")
+            errors.fail("test package membership changed")
             return false
         member += 1
     if host.automatic():
@@ -233,12 +239,12 @@ uses io:
         return false
     let body = paths.read(file)
     if !full(body):
-        host.reset_document()
+        corpus.reset_document()
         return false
     let doc = cap.parse(file, body)
     graph.require(doc)
     if graph.entry_path(doc) != input && !modules.member(doc, input):
-        host.reset_document()
+        corpus.reset_document()
         return false
     return mount(doc, input)
 
@@ -260,7 +266,7 @@ uses io:
                 i += 1
             if root != 0 && i == count:
                 if count >= 128:
-                    return host.fail("too many artifact interface roots")
+                    return errors.fail("too many artifact interface roots")
                 roots[count] = root
                 count += 1
         item = cap.next(item)
@@ -272,9 +278,10 @@ uses io:
     while item != 0:
         let target = cap.get(item, 1)
         if str.is(cap.key(item), "object") && (target == 0 || str.is(target, host.triple())):
-            host.project_object(str.text(paths.join(cap.root(doc), cap.get(item, 2))))
+            compiler_link_inputs.project_object(str.text(paths.join(cap.root(doc), cap.get(item,
+                2))))
         item = cap.next(item)
-    return host.external_files()
+    return compiler_link_inputs.external_files()
 
 pub func mount(doc: Int, source: Int) -> Bool
 uses io:
@@ -282,8 +289,8 @@ uses io:
     var count = 0
     if !system_present() && !host.system_link():
         count = interfaces(doc)
-    host.reset_document()
-    host.project_input(str.text(source))
+    corpus.reset_document()
+    finder.project_input(str.text(source))
     remember_entry()
     platforms(doc)
     chip(doc)
@@ -297,7 +304,7 @@ uses io:
             bind(child, index)
         n += 1
     for i in 0..<count:
-        host.interface_source(str.text(roots[i]))
+        finder.interface_source(str.text(roots[i]))
     if count != 0 && host.links_objects():
         link_inputs(doc)
     if !host.check_only() && !host.materializing():
@@ -325,16 +332,16 @@ uses io:
     if text.len > 2 && wire.view_byte(text, 0) == 45:
         kind = wire.view_byte(text, 1)
     if bin.compare(text, wire.text_view("-pthread")) == 0:
-        host.add_native(host.C_FLAG, owner, text)
-        return host.add_native(3, owner, wire.text_view("pthread"))
+        compiler_link_inputs.add_native(compiler_link_inputs.C_FLAG, owner, text)
+        return compiler_link_inputs.add_native(3, owner, wire.text_view("pthread"))
     if compile && (kind == 73 || kind == 68):
-        return host.add_native(host.C_FLAG, owner, text)
+        return compiler_link_inputs.add_native(compiler_link_inputs.C_FLAG, owner, text)
     if !compile && kind == 108:
-        return host.add_native(3, owner, paths.slice(text, 2, text.len))
+        return compiler_link_inputs.add_native(3, owner, paths.slice(text, 2, text.len))
     if !compile && kind == 76:
         let dir = str.intern(paths.slice(text, 2, text.len))
-        return host.add_native(2, owner, str.text(paths.join(cap.root(doc), dir)))
-    return host.failure("unsupported pkg-config option ", text)
+        return compiler_link_inputs.add_native(2, owner, str.text(paths.join(cap.root(doc), dir)))
+    return errors.failure("unsupported pkg-config option ", text)
 
 func system_query(doc: Int, owner: Int, compile: Bool) -> Int
 uses io:
@@ -352,7 +359,7 @@ uses io:
         tool.option("", str.text(cap.get(row, 1)))
         row = system_following(doc, "pkg_config", row)
     if invoke.execute(cap.root(doc), 0) != 0:
-        return host.failure("pkg-config: ", str.text(invoke.text()))
+        return errors.failure("pkg-config: ", str.text(invoke.text()))
     let text = str.text(invoke.text())
     var at = 0
     while at < text.len:
@@ -369,10 +376,10 @@ func system_collect(doc: Int, owner: Int) -> Int
 uses io:
     if cap.first(doc, cap.NATIVE) == 0:
         return 0
-    host.native_link()
+    rules.native_link()
     var row = system_following(doc, "libs", 0)
     while row != 0:
-        host.add_native(3, owner, str.text(cap.get(row, 1)))
+        compiler_link_inputs.add_native(3, owner, str.text(cap.get(row, 1)))
         row = system_following(doc, "libs", row)
     row = system_following(doc, "include_dirs", 0)
     while row != 0:
@@ -380,7 +387,7 @@ uses io:
         let start = bin.pos()
         bin.raw("-I")
         str.emit(dir)
-        host.add_native(host.C_FLAG, owner, bin.tail(start))
+        compiler_link_inputs.add_native(compiler_link_inputs.C_FLAG, owner, bin.tail(start))
         bin.rewind(start)
         row = system_following(doc, "include_dirs", row)
     system_query(doc, owner, true)
@@ -388,7 +395,7 @@ uses io:
     row = system_following(doc, "c_sources", 0)
     while row != 0:
         let path = paths.join(cap.root(doc), cap.get(row, 1))
-        host.add_native(host.C_SOURCE, owner, str.text(path))
+        compiler_link_inputs.add_native(compiler_link_inputs.C_SOURCE, owner, str.text(path))
         row = system_following(doc, "c_sources", row)
     return owner
 

@@ -7,6 +7,7 @@ import link.fixups as links
 import link.dynamic as dynamic
 import link.toolchain as toolchain
 import base.host as host
+import base.errors as errors
 
 var origin: Int
 var first: Int
@@ -120,7 +121,7 @@ pub func save() -> Int
 uses io:
     if dynamic.active():
         if host.bundling():
-            return host.fail("cannot bundle the toolchain in a dynamic executable")
+            return errors.fail("cannot bundle the toolchain in a dynamic executable")
         links.resolve(writable() - base())
         return dynamic.finish()
     finish()

@@ -24,17 +24,17 @@ pub const NE: Int = 6
 
 pub func comparison(t: Int, truth: Bool) -> Int:
     var op = 0
-    if lex.eq(t, ">"):
+    if lex.is(t, lex.MORE):
         op = GT
-    else if lex.eq(t, ">="):
+    else if lex.is(t, lex.AT_LEAST):
         op = GE
-    else if lex.eq(t, "<"):
+    else if lex.is(t, lex.LESS):
         op = LT
-    else if lex.eq(t, "<="):
+    else if lex.is(t, lex.AT_MOST):
         op = LE
-    else if lex.eq(t, "=="):
+    else if lex.is(t, lex.EQUAL):
         op = EQ
-    else if lex.eq(t, "!="):
+    else if lex.is(t, lex.UNEQUAL):
         op = NE
     if truth || op == 0:
         return op

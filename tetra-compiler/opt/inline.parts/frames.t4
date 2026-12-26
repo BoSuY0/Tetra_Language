@@ -74,7 +74,7 @@ func values(tag: Int) -> Bool:
 func concurrent(tag: Int) -> Bool:
     return tag == ir.THREAD || tag == ir.SCOPE || tag == ir.C_ENTRY || tag == ir.C_INDIRECT ||
         tag == ir.FOREIGN || tag == ir.AWAIT_TURN || tag == ir.ATOMIC ||
-        tag > ir.PANIC && tag <= ir.SHARED_RANGE
+        tag == ir.SHARED_RANGE || ir.channels(tag)
 
 // The next function that `n` calls, or -1. The number behind the last function stands for all
 // values of functions.

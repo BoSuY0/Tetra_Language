@@ -76,7 +76,7 @@ uses io:
     var ty = sym.typ(id)
     var p = path + 1
     while path != 0:
-        if sym.record(ty) && lex.eq(p, "."):
+        if sym.record(ty) && lex.is(p, lex.DOT):
             var index = sym.field_index(ty - 32, p + 1)
             if lex.kind(p + 1) == 2:
                 index = lex.number(p + 1)
@@ -84,13 +84,13 @@ uses io:
                 return ty
             ty = sym.argtype(ty - 32, index)
             p += 2
-        else if (sym.slice(ty) || sym.fixed(ty)) && lex.eq(p, "["):
+        else if (sym.slice(ty) || sym.fixed(ty)) && lex.is(p, lex.LEFT):
             var depth = 1
             p += 1
             while depth > 0 && lex.kind(p) != 0:
-                if lex.eq(p, "["):
+                if lex.is(p, lex.LEFT):
                     depth += 1
-                if lex.eq(p, "]"):
+                if lex.is(p, lex.RIGHT):
                     depth -= 1
                 p += 1
             ty = sym.item(ty)
@@ -101,7 +101,7 @@ uses io:
 // Whether an index follows the fields of this path.
 func indexed_path(path: Int) -> Bool
 uses io:
-    return path > 0 && lex.eq(places.end(path), "[")
+    return path > 0 && lex.is(places.end(path), lex.LEFT)
 
 // The next value of a global always ends the values with a destructor, and everything in
 // a global that is an owner by itself. The ownership pass keeps the storage of any other
@@ -117,7 +117,7 @@ uses io:
     while true:
         if gen.destroys(ty) && (path == 0 || gen.destructor(ty) != 0):
             return true
-        if path == 0 || !sym.record(ty) || !lex.eq(p, "."):
+        if path == 0 || !sym.record(ty) || !lex.is(p, lex.DOT):
             break
         let index = sym.field_index(ty - 32, p + 1)
         if index < 0:
@@ -291,7 +291,7 @@ pub func follow(id: Int, first: Int, stop: Int) -> Bool
 uses io:
     var t = first
     var last = stop
-    while lex.eq(t, "(") && lex.eq(last - 1, ")"):
+    while lex.is(t, lex.OPEN) && lex.is(last - 1, lex.CLOSE):
         t += 1
         last -= 1
     if !loans.path_to(t, last):
@@ -463,7 +463,7 @@ uses io:
     if head != 0 && column.read(callers, EDGE_FROM + head) == from:
         return to
     if edge_total >= EDGES_LIMIT - 1:
-        return host.fail("too many calls in the program")
+        return errors.fail("too many calls in the program")
     edge_total += 1
     column.write(callers, EDGE_FROM + edge_total, from)
     column.write(callers, EDGE_NEXT + edge_total, head)

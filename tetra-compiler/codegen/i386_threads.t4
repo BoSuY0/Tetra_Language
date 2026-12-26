@@ -11,6 +11,7 @@ import check.code as ir
 import link.fixups as links
 import base.output as bin
 import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 // The scheduler starts its helper thread on a stack of its own and learns its number.
@@ -177,7 +178,7 @@ func close(fail: Int) -> Int:
 pub func generate(tag: Int, id: Int, args: Int, fail: Int) -> Int
 uses io:
     if host.kernel():
-        return host.fail("worker stacks require Linux")
+        return errors.fail("worker stacks require Linux")
     if tag == ir.THREAD:
         return start(id, args, fail)
     if tag == ir.JOIN:

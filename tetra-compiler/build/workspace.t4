@@ -3,7 +3,7 @@
 module build.workspace
 
 import build.artifacts as artifacts
-import build.command_flags as command_line
+import build.options as grammar
 import base.flags as flags
 import build.members as members
 import base.printer as output
@@ -15,7 +15,9 @@ import lib.core.wire as wire
 import lib.sys.linux as linux
 import base.output as bin
 import link.tool as tool
-import base.host as host
+import base.argv as argv
+import base.corpus as corpus
+import base.errors as errors
 import base.process as process
 import base.targets as targets
 
@@ -35,7 +37,7 @@ var arguments: [128]Int
 var size: Int
 
 func command(name: borrow String) -> Bool:
-    return host.argument(verb, name)
+    return argv.argument(verb, name)
 
 func usage(first: Int) -> Int
 uses io:
@@ -61,21 +63,21 @@ uses io:
 func forward(at: Int) -> Int
 uses io:
     if size >= 128:
-        return host.fail("too many workspace arguments")
+        return errors.fail("too many workspace arguments")
     arguments[size] = at
     size += 1
     return at
 
 func setting(at: Int) -> Int:
     if command("test"):
-        return host.setting(at, "--run") + host.setting(at, "-run") +
-            host.setting(at, "--timeout") + host.setting(at, "--diagnostics")
+        return argv.setting(at, "--run") + argv.setting(at, "-run") +
+            argv.setting(at, "--timeout") + argv.setting(at, "--diagnostics")
     if command("run") || command("build"):
-        let common = host.setting(at, "--runtime") + host.setting(at, "--runtime-object") +
-            host.setting(at, "--diagnostics") + host.setting(at, "--allocator") +
-            host.setting(at, "-I")
+        let common = argv.setting(at, "--runtime") + argv.setting(at, "--runtime-object") +
+            argv.setting(at, "--diagnostics") + argv.setting(at, "--allocator") +
+            argv.setting(at, "-I")
         if command("build"):
-            return common + host.setting(at, "--emit") + host.setting(at, "--link-object")
+            return common + argv.setting(at, "--emit") + argv.setting(at, "--link-object")
         return common
     return 0
 
@@ -84,19 +86,19 @@ uses io:
     let named = command("add") || command("remove") || command("run")
     let execute = command("build") || command("run") || command("test")
     let sync = command("sync")
-    var i = host.next_arg(verb)
-    while i < host.end_args():
-        let flag = host.argument_view(i)
-        let workspace = host.setting(i, "--workspace")
+    var i = argv.next_arg(verb)
+    while i < argv.end():
+        let flag = argv.view(i)
+        let workspace = argv.setting(i, "--workspace")
         let mode = output.format_arg(i)
-        let platform = host.setting(i, "--target")
-        let dir = host.setting(i, "--out-dir") + host.setting(i, "-o")
-        let count = host.setting(i, "--jobs")
-        let handling = host.setting(i, "--artifacts")
+        let platform = argv.setting(i, "--target")
+        let dir = argv.setting(i, "--out-dir") + argv.setting(i, "-o")
+        let count = argv.setting(i, "--jobs")
+        let handling = argv.setting(i, "--artifacts")
         let value = setting(i)
         if workspace != 0 && start == 0:
             i = workspace
-            start = paths.clean(host.argument_view(i))
+            start = paths.clean(argv.view(i))
         else if !named && !sync && mode != 0:
             i = mode
             format = output.value(i)
@@ -104,48 +106,48 @@ uses io:
                 return output.invalid("invalid workspace format")
         else if (execute || sync) && platform != 0:
             i = platform
-            target = targets.parse(host.argument_view(i))
+            target = targets.parse(argv.view(i))
             if target == 0:
                 return output.invalid("unsupported workspace target")
         else if command("build") && dir != 0:
             i = dir
-            root = paths.absolute(paths.clean(host.argument_view(i)))
+            root = paths.absolute(paths.clean(argv.view(i)))
         else if (sync || execute) && count != 0:
             i = count
-            jobs = host.positive(i)
+            jobs = argv.positive(i)
             if jobs > 4:
                 return output.invalid("at most four parallel builds")
         else if (command("build") || command("run")) && handling != 0:
             i = handling
-            auto = host.argument(i, "auto")
-            if !auto && !host.argument(i, "strict"):
+            auto = argv.argument(i, "auto")
+            if !auto && !argv.argument(i, "strict"):
                 return output.invalid("--artifacts must be strict or auto")
-        else if command("test") && host.argument(i, "--fail-fast"):
+        else if command("test") && argv.argument(i, "--fail-fast"):
             fail_fast = true
-        else if sync && host.argument(i, "--check"):
+        else if sync && argv.argument(i, "--check"):
             check = true
-        else if (sync || command("build")) && host.argument(i, "--all-targets"):
+        else if (sync || command("build")) && argv.argument(i, "--all-targets"):
             all = true
-        else if command("build") && host.argument(i, "--interface-only"):
+        else if command("build") && argv.argument(i, "--interface-only"):
             interface_only = true
         else if value != 0:
             forward(i)
-            if host.next_arg(i) == value:
+            if argv.next_arg(i) == value:
                 forward(value)
             i = value
-        else if execute && (host.argument(i, "--islands-debug") || host.argument(i, "-g")):
+        else if execute && (argv.argument(i, "--islands-debug") || argv.argument(i, "-g")):
             forward(i)
         else if wire.view_byte(flag, 0) == 45:
-            return command_line.unknown(flag)
+            return grammar.unknown(flag)
         else if named && member == 0:
             member = str.intern(flag)
         else if !named && start == 0:
             start = paths.clean(flag)
         else:
             return output.invalid("expected one workspace path")
-        if i >= host.end_args() || host.argument_view(i).len == 0:
+        if i >= argv.end() || argv.view(i).len == 0:
             return output.invalid("missing workspace option value")
-        i = host.next_arg(i)
+        i = argv.next_arg(i)
     if named && member == 0:
         return output.invalid("expected a workspace member")
     if all && target != 0:
@@ -193,7 +195,7 @@ uses io:
 func invoke(i: Int) -> Int
 uses io:
     tool.arg("/proc/self/exe")
-    tool.option("", host.argument_view(verb))
+    tool.option("", argv.view(verb))
     if target != 0:
         tool.option("--target=", wire.text_view(targets.name(target)))
     if all:
@@ -219,7 +221,7 @@ uses io:
         bin.rewind(first)
     var j: Int = 0
     while j < size:
-        tool.option("", host.argument_view(arguments[j]))
+        tool.option("", argv.view(arguments[j]))
         j += 1
     tool.option("", str.text(members.dir(i)))
     return tool.exec(false)
@@ -236,11 +238,11 @@ uses io:
         return invoke(i)
     let status = process.wait(pid, true)
     if linux.lseek(capture as i64, 0i64, 0) != 0i64:
-        return host.fail("cannot read member output")
-    var n = host.read_document(capture)
-    while n > 0 && host.byte_at(n - 1) <= 32:
+        return errors.fail("cannot read member output")
+    var n = corpus.read_document(capture)
+    while n > 0 && corpus.byte_at(n - 1) <= 32:
         n -= 1
-    let detail = str.intern(host.view(0, n))
+    let detail = str.intern(corpus.view(0, n))
     if status & 127 != 0:
         return report.record(i, 128 + (status & 127), detail)
     return report.record(i, status >> 8, detail)
@@ -271,7 +273,7 @@ uses io:
         label = str.literal(targets.name(target))
     if all:
         label = str.literal("all-targets")
-    return report.summary(str.intern(host.argument_view(verb)), label, format)
+    return report.summary(str.intern(argv.view(verb)), label, format)
 
 pub func run(op: Int) -> Int
 uses io:
@@ -281,7 +283,7 @@ uses io:
     let mutation = command("init") || command("add") || command("remove")
     if !inspect && !driving && !mutation:
         return output.invalid("workspace init|add|remove|list|check|graph|sync|build|run|test")
-    let first = host.next_arg(op)
+    let first = argv.next_arg(op)
     if flags.help(first) && !command("add") && !command("remove") && !command("run"):
         return usage(first)
     str.start()

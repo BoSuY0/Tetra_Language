@@ -1,171 +1,57 @@
-// Linux file and argument boundary for the native bootstrap.
+// What the command line asks for: the command, the program, the format of the output and the
+// questions that combine these with a fact of the target. The values of the options are in
+// base.settings, and only build.options reads them from the line.
 module base.host
 
-import lib.sys.linux as linux
 import lib.core.wire as wire
-import base.analysis as analysis
-import base.bundle as bundle
-import base.commands as commands
-import base.cpu as cpu
-import base.diagnostic as diagnostic
-import base.digest as sha
+import lib.sys.linux as linux
+import base.argv as argv
+import base.corpus as corpus
+import base.errors as errors
 import base.input_log as log
-import base.limits.{ MODULES }
-import base.pins as pins
 import base.reports as reports
-import base.resident as shared
+import base.settings.{
+choose, chosen, count, given, has, use_at, ALLOCATOR, ALL_TARGETS, ARENA, ARTIFACTS, CACHE,
+CHECKING_HEAP, CHECK_INPUTS, CODE_MODEL, COMPARE, CPU, DEBUG, GLOBAL, HISTORY_ROOT, HOLDERS,
+INTERFACE_ONLY, ISLANDS, JOBS, LIBRARY, LINKER, LINKER_SCRIPT, LINK_OBJECT, LOGICAL_CLOCK,
+MAILBOX_BYTES, MAILBOX_DEPTH, MANIFEST, MESSAGE, METHOD, NODE, NONE, NO_PIE, NO_RED_ZONE,
+NO_SSE, NO_STDLIB, PIXEL_FORMAT, PORT, PORT_NUMBER, RENDER, RETURN_THUNK, REVISION, RUNTIME,
+RUNTIME_OBJECT, SANDBOX, SEED_INPUT, SEMIHOSTING, SESSION, SHADER_COMPUTE, SHADER_ENTRY,
+SHADER_GPU, SHADER_LIMIT, SHADER_SIMD, SIGNER, SIGN_KEY, SLOTS, TEST_PATH, TOBJ_INPUT,
+TOOLCHAIN, TOPOLOGY, V2, WASI, WATCH, WORD, WORKERS, WORKSPACE
+}
 import base.stream as stream
 import base.targets as targets
 
-var arguments: [16385]u8
-var path: [4096]u8
 var output: [4096]u8
-var source: [16781312]u8
-var digits: [16]u8
+var representation: Int
 var command: Int
-var shader_flags: Int
-var shader_entry: Int
-var shader_caps: Int = 2
-var shader_format: Int = 3
-var shader_limit: Int
-var render_mode: Int
-var target: Int
-var all_targets: Bool
-var parallelism: Int
-var artifact_mode: Int
-var signing_key: Int
-var sandbox_mode: Int
+var operation: Int
 var sandbox_on: Bool
-var watch_requested: Bool
 var development: Bool
-var watch_output: Int
-var watch_channel: Int
-var permission: [1]u8
-var environment: [8226]Int
-var inherited: Int
 var capturing: Bool
-var code_model: Int
-var return_thunk: Bool
-var build_manifest_path: Int
 var checking: Bool
 var unlinked: Bool
-var check_inputs: Bool
-var incremental_at: Int
-var uncached: Bool
-var session_requested: Bool
-var incremental_context: Int
-var incremental_profile: Bool
-var incremental_force: Bool
-var arena: Bool
-var allocator_flag: Bool
-var interface_only: Bool
-var compare_interface: Bool
-var fixed_address: Bool
-var freestanding: Int
-var debugger_io: Int
-var no_heap: Int
-var object_path: Int
-var object_paths: [32]Int
-var object_total: Int
-var native_directories: [32]Int
-var directory_total: Int
-var library_names: [64]Int
-var library_total: Int
-var native_values: [256]Int
-var native_kinds: [256]Int
-var native_total: Int
-var link_driver: Int
 var object_driver: Int
-var red_zone_disabled: Bool
-var custom_libraries: Bool
-var no_stdlib: Bool
-var runtime_object: Int
-var externals: [32]Int
-var external_count: Int
-var interface_file: Bool
-var script_path: Int
-var representation: Int
-var portable_done: Bool
 var unit_grants: Int
-var paths: [512]Int
-var roots: Int
-var prefer_installed: Bool
-var module_path: [4096]u8
-var root_size: Int
-var dependency_start: [2048]Int
-var dependency_end: [2048]Int
-var owners: [2048]Int
-var capsule_base: [128]Int
-var capsule_size: [128]Int
-var capsule_count: Int
-var capsule_member: Bool
-var project_paths: Bool
-var artifact_root: Int = 2048
-var compiler_asset: Bool
-var toolchain_assets: Bool
-var embedded_file: Int
-var dependency_count: Int
-var dependency_origin: Int
-var prefix: Int
-var path_size: Int
-var root_scratch: [4096]u8
-var adjacent: Bool
-var used: Int
-var cpu_tier: Int
-var cpu_set: Bool
 var verified_cpu: Bool
-var scalar_only: Int
-var debug_info: Int
-var holders: Bool
-var strict_heap: Bool
-var runtime_profile: Int
-var memory_v2: Int
-var guard_islands: Bool
-var worker_limit: Int
-var slot_limit: Int
-var mailbox_bytes: Int
-var mailbox_depth: Int
-var logical_clock: Int
 var clock_offset: i64
 var realtime_io: Bool
-var resolved: Int
-var opened: Int
-var virtual_input: Int
-var file_count: Int
-var filenames: [MODULES + 1]Int
-var libraries: Int
 var program: Int
 var program_args: Int
-var case_options: [18]Int
-// Record spans only as the test parser consumes them. A filter, include path
-// or other option value can itself look like a reporting flag.
-var execution_end: [16385]Int
-var case_sources: [1024]Int
-var source_count: Int
 var program_fd: Int
-var test_path: [4096]u8
-var test_base: [4096]u8
-var test_base_size: Int
-var wasi_options: [64]Int
-var wasi_count: Int
-var argument_end: Int
-var vector: [1026]Int
-var eco_root: Int
-var signer_pin: Int
-var stdin_seed: Int
-var message_at: Int
-var revisions: [2]Int
-var topology: Int
-var service_name: Int
-var bindings: [512]Int
-var port_numbers: [512]Int
-var ports: Int
-var operation: Int
-var workspace_arg: Int
-var net_method: Int
-var net_args: [12]Int
-var net_count: Int
 var image_fd: Int
+
+// What a command does.
+pub const BUILD: Int = 1
+
+pub const CHECK: Int = 2
+pub const PROVE: Int = 3
+pub const MATERIALIZE: Int = 6
+pub const PIN: Int = 7
+pub const LSP: Int = 8
+pub const RUN: Int = 9
+pub const RUN_BUNDLE: Int = 10
 pub const LOG: Int = 11
 pub const DIFF: Int = 12
 pub const BRANCH: Int = 13
@@ -175,12 +61,80 @@ pub const PULL: Int = 16
 pub const INTERFACE: Int = 17
 pub const COMMIT: Int = 18
 pub const RESOLVED: Int = 19
-const TEST: Int = 20
+pub const TEST: Int = 20
+// What a build writes, in the order of the names of --emit.
+pub const EXE: Int = 0
+
+pub const RENDER_IR: Int = 1
+pub const TSIR: Int = 2
+pub const TODEX: Int = 3
+pub const TOBJ: Int = 4
+pub const SPIRV: Int = 5
+pub const SHADER_C: Int = 6
+pub const SHADER_OBJECT: Int = 7
+pub const OBJ: Int = 8
+pub const STATICLIB: Int = 9
+pub const SHAREDLIB: Int = 10
+pub const BIN: Int = 11
+// Operations of a service mesh.
+pub const STATUS: Int = 1
+
+pub const TRACE: Int = 2
+pub const CALL: Int = 3
+pub const UP: Int = 4
+pub const DEPLOY: Int = 5
 pub const ABI_SUITE: Int = 1
 pub const ATOMIC_SUITE: Int = 2
 pub const FUZZ_SUITE: Int = 4
 pub const ALL_SUITES: Int = 8
 pub const BRUTAL: Int = 16
+
+// The compiler asks for the format of the output so often that it is not in the common list of
+// the settings.
+pub func format() -> Int:
+    return representation
+
+pub func use_format(kind: Int) -> Int:
+    representation = kind
+    return kind
+
+// The parser of the command line starts here. A check is a build without an output.
+pub func begin(kind: Int) -> Int:
+    command = kind
+    checking = kind == CHECK
+    if checking:
+        command = BUILD
+    program_args = argv.end()
+    return kind
+
+pub func serve(kind: Int) -> Int:
+    operation = kind
+    return kind
+
+// The arguments from this place on belong to the program.
+pub func guest(at: Int) -> Int:
+    program_args = at
+    return at
+
+// The argument that names the source.
+pub func name_input(at: Int) -> Int:
+    let size = argv.view(at).len
+    program = at
+    if command == RUN && size >= 4 && argv.argument(at + size - 4, ".tdx"):
+        command = RUN_BUNDLE
+    return size
+
+pub func program_place() -> Int:
+    return program
+
+pub func name_output(name: wire.View) -> Int
+uses io:
+    if name.len >= 4095:
+        return errors.fail("output path too long")
+    for i in 0..<name.len:
+        output[i] = wire.view_byte(name, i) as u8
+    output[name.len] = 0u8
+    return name.len
 
 pub func writing() -> Bool:
     return command == COMMIT || command == RESOLVED
@@ -189,10 +143,10 @@ pub func resolving() -> Bool:
     return command == RESOLVED
 
 pub func commit_text() -> wire.View:
-    return argument_view(message_at)
+    return argv.view(chosen(MESSAGE))
 
 pub func seed_input() -> Bool:
-    return stdin_seed != 0
+    return has(SEED_INPUT)
 
 pub func history() -> Bool:
     return command >= LOG && command <= PULL || writing()
@@ -201,22 +155,10 @@ pub func listing() -> Bool:
     return command == INTERFACE
 
 pub func verifying_interface() -> Bool:
-    return listing() && compare_interface
+    return listing() && has(COMPARE)
 
 pub func stdout() -> Bool:
     return output[0] == 0 && image_fd == 0
-
-// A project worker and an ordinary invocation use the same compiler pipeline.
-// The worker's output belongs to the parent until every artifact is validated.
-pub func artifact_job(fd: Int, platform: Int) -> Int
-uses io:
-    image_fd = fd
-    command = INTERFACE
-    if platform != 0:
-        command = 1
-        representation = 4
-        target = platform
-    return configure(1)
 
 pub func syncing() -> Bool:
     return command == PUSH || command == PULL
@@ -225,72 +167,63 @@ pub func pulling() -> Bool:
     return command == PULL
 
 pub func signer() -> wire.View:
-    if signer_pin == 0:
+    if !has(SIGNER):
         return wire.text_view("")
-    return argument_view(signer_pin)
+    return argv.view(chosen(SIGNER))
 
 pub func sandboxed() -> Bool:
     return sandbox_on
 
 pub func authorize(local: Bool, windows: Bool) -> Int
 uses io:
-    if !local && sandbox_mode == 3:
-        return fail("Todex: a foreign signer requires the sandbox")
-    sandbox_on = !local || sandbox_mode == 2
+    if !local && chosen(SANDBOX) == 2:
+        return errors.fail("Todex: a foreign signer requires the sandbox")
+    sandbox_on = !local || chosen(SANDBOX) == 1
     let surface = windows || structured() & 16 != 0
     if sandbox_on && surface:
-        return fail("TSIR: the native sandbox does not support Surface")
+        return errors.fail("TSIR: the native sandbox does not support Surface")
     return 0
 
-pub func linked(bit: Int) -> Bool:
-    return libraries & bit != 0
-
-// Whether the calls of OpenSSL can stay in the program. An object, a library or a check does not
-// know what another link step adds.
-pub func tls_linked() -> Bool:
-    let partial = object() || native_object() || system_link() || sharedlib() || check_only()
-    return partial || custom_libraries || tsir() || libraries & 3 == 3
-
 pub func mesh() -> Bool:
-    return topology != 0
+    return chosen(TOPOLOGY) != 0
 
 pub func cluster() -> Bool:
-    return topology == 2
+    return chosen(TOPOLOGY) == 2
 
 pub func service() -> wire.View:
-    return argument_view(service_name)
+    return argv.view(chosen(NODE))
 
 pub func binding_count() -> Int:
-    return ports
+    return count(PORT)
 
 pub func binding(i: Int) -> wire.View:
-    return argument_view(bindings[i])
+    return argv.view(use_at(PORT, i))
 
 pub func port(i: Int) -> Int:
-    return port_numbers[i]
+    return use_at(PORT_NUMBER, i)
 
 pub func supervising() -> Bool:
-    return operation == 4
+    return operation == UP
 
 pub func control() -> Int:
     return operation
 
 pub func workspace_path() -> wire.View:
-    if workspace_arg == 0:
+    if !has(WORKSPACE):
         return input_path()
-    return argument_view(workspace_arg)
+    return argv.view(chosen(WORKSPACE))
 
 pub func named_input() -> Bool:
     return program != 0
 
 pub func method() -> wire.View:
-    return argument_view(net_method)
+    return argv.view(chosen(METHOD))
 
 pub func word_count() -> Int:
-    return net_count
+    return count(WORD)
 
 pub func word(i: Int) -> Int:
-    return net_args[i]
+    return use_at(WORD, i)
 
 pub func image(fd: Int) -> Int:
     image_fd = fd
@@ -304,122 +237,121 @@ pub func captured() -> Bool:
     return capturing
 
 pub func bundling() -> Bool:
-    return toolchain_assets
-
-// An inline example uses a test selector; a complete program keeps its
-// own entry point. Both write an executable into an anonymous descriptor.
-pub func example_job(name: wire.View, fd: Int, program0: Bool) -> Int
-uses io:
-    reset_document()
-    command = TEST
-    if program0:
-        command = 1
-    program_args = argument_end
-    target = 1
-    select_input(name)
-    image(fd)
-    return configure(1)
+    return has(TOOLCHAIN)
 
 pub func isa() -> Int:
-    return cpu_tier
+    return chosen(CPU)
 
 pub func cpu_receipt() -> Bool:
-    return verified_cpu && command == 1 && !checking
+    return verified_cpu && command == BUILD && !checking
+
+// The host has this tier.
+pub func use_cpu(tier: Int) -> Int:
+    verified_cpu = true
+    return choose(CPU, tier)
 
 pub func variant() -> Int:
     if sandbox_on:
-        return 1 + 2 * cpu_tier
-    return 2 * cpu_tier
+        return 1 + 2 * chosen(CPU)
+    return 2 * chosen(CPU)
 
 pub func no_sse() -> Bool:
-    return scalar_only != 0 || kernel_model()
+    return has(NO_SSE) || kernel_model()
 
 pub func no_red_zone() -> Bool:
-    return red_zone_disabled || kernel_model()
+    return has(NO_RED_ZONE) || kernel_model()
 
 pub func kernel_model() -> Bool:
-    return code_model == 2
+    return chosen(CODE_MODEL) == 1
 
 pub func large_model() -> Bool:
-    return code_model == 3
+    return chosen(CODE_MODEL) == 2
 
 pub func thunk() -> Bool:
-    return return_thunk
+    return has(RETURN_THUNK)
 
 pub func debug() -> Bool:
-    return debug_info == 1
+    return has(DEBUG)
 
 // Count heap blocks by the places that hold them and list these at run time.
 pub func memory_holders() -> Bool:
-    return holders
+    return has(HOLDERS)
 
 // Give no released block of the heap to a new owner, so each second release is refused.
 pub func checking_heap() -> Bool:
-    return strict_heap
+    return has(CHECKING_HEAP)
 
 pub func evidence() -> Bool:
     // The lifecycle harness requests the legacy v2 switch explicitly. Selecting
     // the global allocator alone must never suspend an ordinary executable.
-    return command == 1 && runtime_profile == 1 && memory_v2 == 2 && worker_limit > 0
+    return command == BUILD && chosen(RUNTIME) == 1 && chosen(ALLOCATOR) == V2 &&
+        chosen(WORKERS) > 0
 
 pub func selfhost_profile() -> Bool:
-    return runtime_profile == 2
+    return chosen(RUNTIME) == 2
 
 pub func explicit_memory_v2() -> Bool:
-    return memory_v2 != 0
+    return chosen(ALLOCATOR) == GLOBAL || chosen(ALLOCATOR) == V2
 
 pub func memory_policy() -> String:
     if explicit_memory_v2():
         return "v2"
-    if arena:
+    if chosen(ALLOCATOR) == ARENA:
         return "legacy"
-    if no_heap != 0:
+    if chosen(ALLOCATOR) == NONE:
         return "none"
     return "auto"
 
 pub func islands_debug() -> Bool:
-    return guard_islands
+    return has(ISLANDS)
 
 pub func legacy() -> Bool:
-    return arena
+    return chosen(ALLOCATOR) == ARENA
 
 pub func multiple() -> Bool:
-    return all_targets
+    return has(ALL_TARGETS)
 
 pub func jobs() -> Int:
-    if parallelism == 0:
+    if !has(JOBS):
         return 1
-    return parallelism
+    return chosen(JOBS)
 
 pub func automatic() -> Bool:
-    return artifact_mode == 2
-
-pub func selected() -> Bool:
-    return target != 0
+    return has(ARTIFACTS)
 
 pub func key_path() -> wire.View:
-    if signing_key == 0:
+    if !has(SIGN_KEY):
         return wire.text_view("")
-    return argument_view(signing_key)
+    return argv.view(chosen(SIGN_KEY))
 
 pub func build_manifest() -> Int:
-    return build_manifest_path
+    return chosen(MANIFEST)
 
 pub func workers() -> Int:
-    var n = worker_limit
+    var n = chosen(WORKERS)
     if n == 0:
         n = 64
-    if slot_limit > 0 && slot_limit < n:
-        n = slot_limit
+    if chosen(SLOTS) > 0 && chosen(SLOTS) < n:
+        n = chosen(SLOTS)
     return n - 1
+
+pub func logical_clock() -> Bool:
+    return has(LOGICAL_CLOCK)
 
 pub func deterministic_clock() -> Bool:
     // Without a reactor the ILP32 time is logical, except when waiting on another process.
-    return logical_clock != 0 || ilp32() && !kernel() && !realtime_io && !linux_reactor()
+    return has(LOGICAL_CLOCK) || ilp32() && !kernel() && !realtime_io && !linux_reactor()
 
 pub func external_clock() -> Bool:
     realtime_io = true
     return realtime_io
+
+pub func delay_clock(milliseconds: i64) -> Int:
+    clock_offset = milliseconds
+    return 0
+
+pub func delayed_clock() -> Bool:
+    return clock_offset != 0i64
 
 // A build-time origin for testing wrapped deadlines with real time and I/O.
 // Only the generated image sees it. No change to the compiler or OS clock.
@@ -428,28 +360,28 @@ pub func initial_elapsed_ns() -> i64:
 
 // Without a build option only memory bounds the number of actors.
 pub func actor_slots() -> Int:
-    if slot_limit == 0:
+    if chosen(SLOTS) == 0:
         return 2147483647
-    return slot_limit
+    return chosen(SLOTS)
 
 pub func parallel_actors() -> Bool:
-    if worker_limit != 0:
-        return worker_limit > 1 && target_id() == 1 && logical_clock == 0
-    return target_id() == 1 && linux_reactor() && !legacy() && actor_slots() > 1
+    if chosen(WORKERS) != 0:
+        return chosen(WORKERS) > 1 && targets.has(targets.WORKERS) && !has(LOGICAL_CLOCK)
+    return targets.has(targets.WORKERS) && linux_reactor() && !legacy() && actor_slots() > 1
 
 pub func linux_reactor() -> Bool:
-    return (target_id() == 1 || i386() && !kernel() && !object() && !relocatable()) &&
-        logical_clock == 0 && representation == 0 && !has_provider() && !system_link() &&
-        !sandboxed()
+    return targets.has(targets.REACTOR) && !has(LOGICAL_CLOCK) && format() == EXE &&
+        !has_provider() && !system_link() && !sandboxed()
 
 // A structured unit uses the same process ABI as its direct build. Foreign
 // hosts and the sandbox own their signal dispositions and failure protocol.
 pub func standalone_linux() -> Bool:
-    return target_id() == 1 && representation == 0 && !system_link() && !has_provider() &&
-        !check_only() && !sandboxed() && (!materializing() || structured() != 0)
+    return targets.has(targets.PROCESS) && format() == EXE && !system_link() &&
+        !has_provider() && !check_only() && !sandboxed() && (!materializing() || structured() != 0)
 
 pub func descriptor_reactor() -> Bool:
-    return linux_reactor() || target_id() == 7 && logical_clock == 0 && representation == 0
+    return linux_reactor() ||
+        targets.has(targets.KQUEUE) && !has(LOGICAL_CLOCK) && format() == EXE
 
 pub func actor_workers() -> Int:
     if parallel_actors():
@@ -457,253 +389,52 @@ pub func actor_workers() -> Int:
     return 1
 
 pub func actor_depth() -> Int:
-    if mailbox_depth == 0:
+    if chosen(MAILBOX_DEPTH) == 0:
         return 4096
-    return mailbox_depth
+    return chosen(MAILBOX_DEPTH)
 
 // Each message has 32 bytes of control data and eight 64-bit payload words.
 pub func actor_messages() -> Int:
-    if mailbox_bytes == 0:
+    if chosen(MAILBOX_BYTES) == 0:
         return 2147483647
-    return mailbox_bytes / 96
-
-pub func file_total() -> Int:
-    return file_count
-
-pub func library_source() -> Bool:
-    // Only an explicit search root can supply privileged library implementation code.
-    if roots == 0 || resolved != 1 || capsule_member || dependency_origin != 0 || prefix > 4091:
-        return false
-    return path[prefix] == 108 &&
-        path[prefix + 1] == 105 &&
-        path[prefix + 2] == 98 &&
-        path[prefix + 3] == 47
-
-pub func filename(id: Int) -> Int:
-    return filenames[id]
-
-// Name the source that begins at the end of the arena. A text diagnostic
-// can lose a name past the limit. Structured output and reports cannot.
-pub func locate_file(base: wire.View, leaf: wire.View) -> Int
-uses io:
-    if diagnostic.remember(used, base, leaf) < 0 &&
-       (diagnostic.enabled() || reports.analyzing()):
-        return fail("diagnostic source path limit")
-    return used
-
-pub func message(text: borrow String) -> Int
-uses io:
-    return stream.write(2, wire.text_view(text))
-
-pub func number(n: Int) -> Int
-uses io:
-    var x = n
-    var i: Int = 15
-    while true:
-        i -= 1
-        digits[i] = (48 + x % 10) as u8
-        x = x / 10
-        if x == 0:
-            break
-    unsafe:
-        let base = __method.offset(digits.ptr as *const u8, i as isize)
-        return stream.write(2, wire.View(data: base, len: 15 - i))
-
-pub func fail(text: borrow String) -> Int
-uses io:
-    return failure(text, wire.text_view(""))
-
-// Keep dynamic paths and expected tokens in the diagnostic itself. A
-// separate write before a JSON, TOON or editor response corrupts it.
-pub func failure(text: borrow String, detail: wire.View) -> Int
-uses io:
-    return error_status(1, text, detail)
-
-// Usage errors and compiler rejections have distinct CLI exit codes.
-pub func unsupported_target(value: wire.View) -> Int
-uses io:
-    return error_status(2, "unsupported target: ", diagnostic.option_value(value, true))
-
-pub func usage_error(text: borrow String) -> Int
-uses io:
-    return error_status(2, text, wire.text_view(""))
-
-// Replace the source of the abandoned attempt by the complete environment.
-func inherit_all() -> Int
-uses io:
-    var n: Int = 0
-    unsafe:
-        let name = "/proc/self/environ\x00"
-        let fd = linux.openat(-100i64, name.ptr as *const u8, 0u64, 0u32)
-        let base = source.ptr as *mut u8
-        while fd >= 0i64 && n < 2097152:
-            let got = linux.read(fd, __method.offset(base, n as isize), 65536usize) as Int
-            if got == 0 || got < 0 && got != -4:
-                break
-            if got > 0:
-                n += got
-        let table = environment.ptr as *mut u64
-        var used0: Int = 0
-        var i: Int = 0
-        while i < n && used0 < 4112:
-            __method.offset(table, used0 as isize).write(__method.offset(base, i as isize) as u64)
-            used0 += 1
-            while i < n && source[i] != 0:
-                i += 1
-            i += 1
-        __method.offset(table, used0 as isize).write(0u64)
-    return n
-
-// The scalar graph of a portable program carries integers and borrowed buffers
-// only. If it cannot express the program, start again with structured units.
-// The second attempt also owns the diagnostic of an invalid program. An error
-// after the complete encoding belongs to the output file and is final.
-pub func widen_portable() -> Int
-uses io:
-    if representation != 3 || command != 1 || unit_grants != 0 || portable_done:
-        return 0
-    let exe = "/proc/self/exe\x00"
-    let name = "tetra-units\x00"
-    unsafe:
-        let base = arguments.ptr as *const u8
-        let argv = vector.ptr as *mut u64
-        __method.write(argv, name.ptr as *const u8 as u64)
-        var i = next_arg(0)
-        var n: Int = 1
-        while i < argument_end && n < 512:
-            let slot = __method.offset(argv, n as isize)
-            slot.write(__method.offset(base, i as isize) as u64)
-            n += 1
-            i = next_arg(i)
-        if n == 512:
-            return 0
-        let end = __method.offset(argv, n as isize)
-        end.write(0u64)
-        let file = exe.ptr as *const u8
-        let table = environment.ptr as *const u64
-        inherit_all()
-        linux.syscall3(59u64, file as u64, argv as u64, table as u64)
-    message("cannot restart the compiler\n")
-    linux.syscall1(231u64, 1u64)
-    return 0
-
-pub func error_status(status: Int, text: borrow String, detail: wire.View) -> Int
-uses io:
-    if status == 1:
-        widen_portable()
-    if analysis.active():
-        return analysis.failure(text, detail)
-    if diagnostic.enabled():
-        diagnostic.report(text, detail)
-    else:
-        message(text)
-        if detail.len > 0:
-            stream.write(2, detail)
-        message("\n")
-    return stream.terminate(status)
-
-pub func excerpt(start: Int, count: Int) -> Int
-uses io:
-    if start < 0 || count < 0 || start + count > used:
-        return 0
-    return stream.write(2, view(start, count))
-
-pub func byte_at(index: Int) -> Int:
-    return source[index] as Int
-
-pub func length() -> Int:
-    return used
-
-pub func view(start: Int, count: Int) -> wire.View:
-    unsafe:
-        let data = __method.offset(source.ptr as *const u8, start as isize)
-        return wire.View(data: data, len: count)
-
-pub func append(text: borrow String) -> Int
-uses io:
-    if used + text.len >= 16781312:
-        return fail("input storage limit")
-    let start = used
-    var i: Int = 0
-    while i < text.len:
-        source[used] = text[i]
-        used += 1
-        i += 1
-    return start
-
-pub func generated(text: wire.View) -> Int
-uses io:
-    if text.len <= 0 || text.len >= 16777216 - used:
-        return fail("generated source exceeds arena limit")
-    let start = used
-    var i: Int = 0
-    while i < text.len:
-        source[used] = wire.view_byte(text, i) as u8
-        used += 1
-        i += 1
-    return start
+    return chosen(MAILBOX_BYTES) / 96
 
 pub func materializing() -> Bool:
-    return command == 6 || command == 10
+    return command == MATERIALIZE || command == RUN_BUNDLE
 
 pub func rendering() -> Int:
-    return render_mode
+    return chosen(RENDER)
 
 pub func embedded_shaders() -> Bool:
-    return !materializing() || render_mode <= 1
+    return !materializing() || chosen(RENDER) == 0
 
 pub func structured() -> Int:
     return unit_grants
 
+// An error after the complete encoding belongs to the output file and is final.
 pub func portable_encoded() -> Int:
-    portable_done = true
-    return 0
+    return errors.attempt(wire.text_view(""))
 
 pub func units(grants: Int) -> Int:
     unit_grants = grants
+    if grants != 0:
+        errors.attempt(wire.text_view(""))
     return grants
 
 pub func testing() -> Bool:
     return command == TEST
 
-pub func test_option(field: Int) -> Int:
-    return case_options[field]
-
 pub func cacheable_test() -> Bool:
-    return testing() && target_id() == 1 && runtime_object == 0 &&
-        external_count == 0 && object_total == 0 && library_total == 0 && script_path == 0 &&
-        !system_link() && !saving() && build_manifest_path == 0 && !reports.requested()
-
-pub func execution_option_end(at: Int) -> Int:
-    return execution_end[at]
+    return testing() && targets.has(targets.LOCAL) && !has(RUNTIME_OBJECT) &&
+        count(TOBJ_INPUT) == 0 && count(LINK_OBJECT) == 0 && count(LIBRARY) == 0 &&
+        !has(LINKER_SCRIPT) &&
+        !system_link() && !saving() && !has(MANIFEST) && !reports.requested()
 
 pub func test_paths() -> Int:
-    return source_count
+    return count(TEST_PATH)
 
 pub func test_input(index: Int) -> wire.View:
-    return argument_view(case_sources[index])
-
-// Capsule resolution changes a relative source path to an absolute one.
-// Its implicit provider and manifest searches must still stop at the image.
-pub func bound_tests(root: wire.View) -> Int
-uses io:
-    if root.len < 1 || root.len >= 4096 || wire.view_byte(root, 0) != 47:
-        return fail("invalid test image root")
-    test_base_size = root.len
-    for i in 0..<root.len:
-        test_base[i] = wire.view_byte(root, i) as u8
-    return root.len
-
-pub func inside_image(dir: wire.View) -> Bool:
-    if test_base_size == 0:
-        return true
-    if dir.len < test_base_size:
-        return false
-    for i in 0..<test_base_size:
-        if wire.view_byte(dir, i) != test_base[i] as Int:
-            return false
-    return test_base_size == 1 || dir.len == test_base_size ||
-        wire.view_byte(dir, test_base_size) == 47
+    return argv.view(use_at(TEST_PATH, index))
 
 pub func retained() -> Int:
     return program_fd
@@ -712,43 +443,14 @@ pub func retain(fd: Int) -> Int:
     program_fd = fd
     return 0
 
-pub func select_input(name: wire.View) -> Int
-uses io:
-    if name.len < 1 || name.len >= 4096 || !wire.no_nul(name):
-        return fail("invalid source path")
-    var i: Int = 0
-    prefix = 0
-    while i < name.len:
-        path[i] = wire.view_byte(name, i) as u8
-        if path[i] == 47:
-            prefix = i + 1
-        if testing():
-            test_path[i] = path[i]
-        i += 1
-    test_path[i] = 0u8
-    path[i] = 0u8
-    path_size = i
-    return i
-
-pub func source_input() -> wire.View:
-    unsafe:
-        return wire.View(data: path.ptr as *const u8, len: path_size)
-
-pub func project_input(name: wire.View) -> Int
-uses io:
-    select_input(name)
-    root_size = prefix
-    project_paths = true
-    return path_size
-
 pub func running() -> Bool:
-    return command == 9 || command == 10 || testing()
+    return command == RUN || command == RUN_BUNDLE || testing()
 
 pub func check_only() -> Bool:
-    return interface_only || unlinked || command != 1 && !materializing() && !running()
+    return has(INTERFACE_ONLY) || unlinked || command != BUILD && !materializing() && !running()
 
 pub func check_program() -> Bool:
-    return checking && !interface_only
+    return checking && !has(INTERFACE_ONLY)
 
 // A check judges the sources. What only a linker input could supply is no error of them, so
 // without that input a check ends before the machine code. A given input is checked completely.
@@ -758,1468 +460,233 @@ pub func omit_link(given: Bool) -> Bool:
     return unlinked
 
 pub func project_cache() -> Bool:
-    return incremental_at == -1
+    return chosen(CACHE) == -1
 
 pub func session_cache() -> Bool:
-    return session_requested
+    return has(SESSION)
 
 pub func incremental() -> wire.View:
     if project_cache():
         return wire.text_view(".tetra-incremental")
-    if incremental_at == 0:
+    if !has(CACHE):
         return wire.text_view("")
-    return argument_view(incremental_at)
-
-pub func incremental_directory(index: Int) -> Int
-uses io:
-    if uncached || incremental_at != 0 || argument_view(index).len == 0:
-        return fail("expected one incremental directory")
-    incremental_at = index
-    return log.for_cache()
+    return argv.view(chosen(CACHE))
 
 // A complete receipt is emitted only after the normal check succeeds.
 pub func checked_inputs() -> Bool
 uses io:
-    if !check_inputs:
+    if !has(CHECK_INPUTS):
         return false
     if !log.cache_ready():
-        fail("incomplete compiler input log")
+        errors.fail("incomplete compiler input log")
     stream.write(1, wire.text_view(log.RECEIPT))
     stream.write(1, log.view())
     return true
 
 pub func kind() -> Int:
     if checking:
-        return 2
+        return CHECK
     return command
 
 pub func input_path() -> wire.View:
     if program == 0:
         return wire.text_view(".")
-    return argument_view(program)
+    return argv.view(program)
 
 pub func proving() -> Bool:
-    return command == 3
+    return command == PROVE
 
 pub func pinning() -> Bool:
-    return command == 7
-
-pub func wasm() -> Bool:
-    return target == 2 || wasi()
-
-pub func wasi() -> Bool:
-    return target == 12
-
-pub func arm64() -> Bool:
-    return target == 3 || target == 4 || target == 13
-
-pub func bare() -> Bool:
-    return targets.bare(target)
-
-pub func riscv() -> Bool:
-    return target >= 8 && target <= 10
-
-pub func thumb() -> Bool:
-    return target == 11
-
-pub func small() -> Bool:
-    return target == 10 || target == 11
-
-// Wasm has 32-bit addresses but supports arithmetic on full-width i64 values.
-pub func word32() -> Bool:
-    return targets.word32(target)
-
-pub func i386() -> Bool:
-    return target == 14 || target == 16
-
-pub func x32() -> Bool:
-    return target == 15
-
-pub func ilp32() -> Bool:
-    return i386() || x32()
+    return command == PIN
 
 pub func target_id() -> Int:
-    if target == 0:
-        return 1
-    return target
+    if targets.selected() == 0:
+        return targets.HERE
+    return targets.selected()
 
 pub func triple() -> String:
     return targets.name(target_id())
 
-pub func semihosting() -> Bool:
-    return debugger_io == 1
-
-pub func kernel() -> Bool:
-    return target == 5 || target == 16
-
-pub func flat() -> Bool:
-    return representation == 11
-
+// What the target allows, together with the format of the output.
 pub func native_scalars() -> Bool:
-    return !wasm() && !arm64() && !riscv() && !bare() && (!tsir() || unit_grants != 0)
+    return targets.has(targets.NATIVE) && (!tsir() || unit_grants != 0)
+
+pub func complete_runtime() -> Bool:
+    return targets.has(targets.RUNTIME) && native_scalars()
+
+pub func numeric() -> Bool:
+    return native_scalars() || targets.has(targets.MANAGED) && !targets.has(targets.NATIVE)
 
 pub func managed_memory() -> Bool:
-    return (native_scalars() || wasm() || arm64() && !bare()) && !kernel() &&
-        !object() && !native_object() && !legacy() && !tsir()
+    return numeric() && !object() && !native_object() && !legacy() && !tsir()
 
 pub func native_abi() -> Bool:
     return native_scalars() || kernel() && relocatable()
 
-pub func numeric() -> Bool:
-    return native_scalars() || wasm() || arm64() && !bare()
+pub func flat() -> Bool:
+    return format() == BIN
+
+pub func semihosting() -> Bool:
+    return has(SEMIHOSTING)
+
+// Short questions for facts of the target that many modules need.
+pub func bare() -> Bool:
+    return targets.has(targets.BARE)
+
+pub func kernel() -> Bool:
+    return targets.has(targets.KERNEL)
+
+pub func small() -> Bool:
+    return targets.has(targets.SMALL)
+
+// Wasm has 32-bit addresses but supports arithmetic on full-width i64 values.
+pub func word32() -> Bool:
+    return targets.has(targets.WORD32)
+
+pub func ilp32() -> Bool:
+    return targets.has(targets.ILP32)
+
+// The names of targets, only for the modules that write their code and their files.
+pub func wasm() -> Bool:
+    return targets.machine() == targets.WASM
+
+pub func wasi() -> Bool:
+    return targets.has(targets.PREVIEW1)
+
+pub func arm64() -> Bool:
+    return targets.machine() == targets.ARM64
+
+pub func riscv() -> Bool:
+    return targets.machine() == targets.RISCV64 || targets.machine() == targets.RISCV32
+
+pub func thumb() -> Bool:
+    return targets.machine() == targets.THUMB
+
+pub func i386() -> Bool:
+    return targets.machine() == targets.X86
+
+pub func x32() -> Bool:
+    return targets.machine() == targets.X64 && ilp32()
 
 pub func windows() -> Bool:
-    return target == 6
+    return targets.selected() == targets.WINDOWS
 
 pub func macos() -> Bool:
-    return target == 7 || target == 13
+    return targets.selected() == targets.MACOS || targets.selected() == targets.MACOS_ARM64
 
-pub func desktop_scheduler() -> Bool:
-    return windows() || macos() && !arm64()
+pub func shader_options() -> Bool:
+    for id in SHADER_GPU..<SHADER_LIMIT + 1:
+        if given(id):
+            return true
+    return false
 
-pub func render_ir() -> Bool:
-    return representation == 1 || spirv() || cpu_shader()
-
-pub func cpu_shader() -> Bool:
-    return representation == 6 || shader_object()
-
-pub func shader_object() -> Bool:
-    return representation == 7
-
-pub func spirv() -> Bool:
-    return representation == 5
-
-pub func shader_cap(bit: Int) -> Bool:
-    if bit == 1 && spirv() && shader_flags & bit == 0:
+// Without an option a shader can use compute, and SPIR-V needs a GPU anyway.
+pub func shader_cap(id: Int) -> Bool:
+    if id == SHADER_GPU && spirv() && !given(id):
         return true
-    if wasm() && !wasi() && !tsir():
-        return bit != 4
-    return shader_caps & bit != 0
+    if targets.has(targets.BROWSER) && !tsir():
+        return id != SHADER_SIMD
+    return has(id) || id == SHADER_COMPUTE && !given(id)
 
 pub func pixel_format() -> Int:
-    if wasm() && !wasi() && !tsir():
+    if targets.has(targets.BROWSER) && !tsir():
         return 1
-    return shader_format
+    if given(PIXEL_FORMAT):
+        return chosen(PIXEL_FORMAT)
+    return 3
 
 pub func shader_memory() -> Int:
-    return shader_limit
+    return chosen(SHADER_LIMIT)
+
+pub func render_ir() -> Bool:
+    return format() == RENDER_IR || spirv() || cpu_shader()
+
+pub func cpu_shader() -> Bool:
+    return format() == SHADER_C || shader_object()
+
+pub func shader_object() -> Bool:
+    return format() == SHADER_OBJECT
+
+pub func spirv() -> Bool:
+    return format() == SPIRV
 
 pub func selected_shader(first: Int, last: Int) -> Bool:
-    if shader_entry == 0:
+    if !has(SHADER_ENTRY):
         return true
     var i: Int = 0
     while first + i < last:
-        if arguments[shader_entry + i] != source[first + i]:
+        if argv.byte_at(chosen(SHADER_ENTRY) + i) != corpus.byte_at(first + i):
             return false
         i += 1
-    return arguments[shader_entry + i] == 0
+    return argv.byte_at(chosen(SHADER_ENTRY) + i) == 0
 
 pub func tsir() -> Bool:
-    return representation == 2 || representation == 3
+    return format() == TSIR || format() == TODEX
 
 pub func object() -> Bool:
-    return representation == 4
+    return format() == TOBJ
 
 pub func native_object() -> Bool:
-    return representation >= 8 && representation <= 10
+    return format() >= OBJ && format() <= SHAREDLIB
 
 pub func archive() -> Bool:
-    return representation == 9
+    return format() == STATICLIB
 
 pub func sharedlib() -> Bool:
-    return representation == 10
+    return format() == SHAREDLIB
 
 pub func relocatable() -> Bool:
     return native_object() && !sharedlib() || system_link()
 
 pub func system_link() -> Bool:
-    return link_driver > 0
+    return chosen(LINKER) > 0
+
+// An object of a freestanding target meets the linker only for global assembly.
+pub func postpone_linker() -> Int:
+    object_driver = chosen(LINKER)
+    return choose(LINKER, 0)
 
 // A global assembly declaration contributes another ELF member. Preserve
 // an explicit linker choice even for a relocatable object merge.
 pub func assembly_link() -> Int
 uses io:
     if !kernel():
-        return fail("global_asm requires a freestanding x86 target")
+        return errors.fail("global_asm requires a freestanding x86 target")
     if native_object():
-        link_driver = object_driver
-    if link_driver < 0:
-        return fail("global_asm requires ld or lld")
-    if link_driver == 0:
-        link_driver = 2
-    return link_driver
+        choose(LINKER, object_driver)
+    if chosen(LINKER) < 0:
+        return errors.fail("global_asm requires ld or lld")
+    if chosen(LINKER) == 0:
+        choose(LINKER, 2)
+    return chosen(LINKER)
 
 pub func linker() -> Int:
-    return link_driver
+    return chosen(LINKER)
 
 pub func nostdlib() -> Bool:
-    return no_stdlib
+    return has(NO_STDLIB)
 
 pub func start_symbol() -> Bool:
-    return no_stdlib || link_driver > 1
-
-// Capsule rows live in the source arena; command-line inputs keep their
-// argument offsets. A negative index selects the first kind.
-func link_name(id: Int) -> wire.View:
-    if id >= 0:
-        return argument_view(id)
-    var end = -id
-    while source[end] != 0:
-        end += 1
-    unsafe:
-        let base = __method.offset(source.ptr as *const u8, -id as isize)
-        return wire.View(data: base, len: end + id)
-
-pub const C_FLAG: Int = 5
-pub const C_SOURCE: Int = 6
-
-pub func native_inputs() -> Int:
-    return native_total
-
-pub func native_kind(index: Int) -> Int:
-    return native_kinds[index] & 7
-
-pub func native_owner(index: Int) -> Int:
-    return native_kinds[index] >> 3
-
-pub func native_input(index: Int) -> wire.View:
-    return link_name(native_values[index])
-
-// Trusted Capsule inputs require the same tool as an explicit --linker cc.
-pub func native_link() -> Int
-uses io:
-    if target_id() != 1 || freestanding != 0 || link_driver != 0 && link_driver != 1:
-        return fail("native Capsule dependencies require linux-x64 and the cc linker")
-    if representation != 0 && !sharedlib():
-        return fail("native Capsule dependencies require executable or shared-library output")
-    if link_driver == 0:
-        link_driver = 1
-        link_options()
-    return link_driver
-
-pub func add_native(group: Int, owner: Int, name: wire.View) -> Int
-uses io:
-    let at = -generated(name)
-    source[used] = 0
-    used += 1
-    if group == 2:
-        if directory_total >= 32:
-            return fail("too many library directories")
-        native_directories[directory_total] = at
-        directory_total += 1
-    else if group == 3:
-        if library_total >= 64:
-            return fail("too many libraries")
-        library_names[library_total] = at
-        library_total += 1
-        custom_libraries = true
-    else:
-        if native_total >= 256:
-            return fail("too many native build inputs")
-        native_values[native_total] = at
-        native_kinds[native_total] = owner * 8 + group
-        native_total += 1
-    return at
-
-pub func link_argument(group: Int, index: Int) -> wire.View:
-    if group == 1 && index < object_total:
-        return argument_view(object_paths[index])
-    if group == 2 && index < directory_total:
-        return link_name(native_directories[index])
-    if group == 3 && index < library_total:
-        return link_name(library_names[index])
-    if group == 4 && index == 0 && script_path != 0:
-        return argument_view(script_path)
-    return wire.text_view("")
+    return has(NO_STDLIB) || chosen(LINKER) > 1
 
 pub func pie() -> Bool:
-    return target <= 1 && !fixed_address
+    return targets.has(targets.SYSTEM_LINK) && !has(NO_PIE)
 
 pub func todex() -> Bool:
-    return representation == 3 || writing()
-
-pub func starts_with(start: Int, text: borrow String) -> Bool:
-    if start < 0 || start >= argument_end || text.len > argument_end - start:
-        return false
-    var i: Int = 0
-    while i < text.len:
-        if arguments[start + i] != text[i]:
-            return false
-        i += 1
-    return true
-
-pub func argument(start: Int, text: borrow String) -> Bool:
-    return starts_with(start, text) && arguments[start + text.len] == 0
-
-pub func next_arg(start: Int) -> Int:
-    if start < 0 || start >= argument_end:
-        return argument_end
-    var i = start
-    while i < argument_end && arguments[i] != 0:
-        i += 1
-    return i + 1
-
-pub func argument_view(at: Int) -> wire.View:
-    if at < 0 || at >= argument_end:
-        return wire.text_view("")
-    unsafe:
-        let base = __method.offset(arguments.ptr as *const u8, at as isize)
-        return wire.View(data: base, len: next_arg(at) - at - 1)
-
-pub func end_args() -> Int:
-    return argument_end
+    return format() == TODEX || writing()
 
 pub func guest_args() -> Int:
     return program_args
 
-pub func wasi_option(i: Int) -> Int:
-    if i >= wasi_count:
-        return 0
-    return wasi_options[i]
-
-// Return the offset of the value in either "--name value" or "--name=value".
-// A missing value points past the last argument, zero means a different flag.
-pub func setting(at: Int, name: borrow String) -> Int:
-    if !starts_with(at, name):
-        return 0
-    if arguments[at + name.len] == 61:
-        return at + name.len + 1
-    if arguments[at + name.len] == 0:
-        return next_arg(at)
-    return 0
-
-func reporting(at: Int) -> Int
-uses io:
-    if arguments[at] != 45 || arguments[at + 1] != 45:
-        return 0
-    var i = reports.EXPLAIN
-    while i <= reports.DIRECTORY:
-        var pos = 0
-        if i >= reports.CONTRACT:
-            pos = setting(at, reports.flag(i))
-        else if argument(at, reports.flag(i)):
-            pos = at
-        if pos != 0:
-            if command != 1 || pos >= argument_end || arguments[pos] == 0:
-                return fail("expected a build report option and its value")
-            if reports.set(i, pos) < 0:
-                return fail("duplicate build report option")
-            return next_arg(pos)
-        i += 1
-    return 0
-
 pub func revision(i: Int) -> wire.View:
-    if revisions[i] == 0:
+    if i >= count(REVISION):
         return wire.text_view("")
-    return argument_view(revisions[i])
+    return argv.view(use_at(REVISION, i))
 
 pub func history_root() -> wire.View:
-    if eco_root == 0:
+    if !has(HISTORY_ROOT):
         return wire.text_view(".")
-    return argument_view(eco_root)
-
-func history_args(op: Int, size: Int) -> Int
-uses io:
-    if argument(op, "log"):
-        command = LOG
-    else if argument(op, "commit"):
-        command = COMMIT
-    else if argument(op, "diff"):
-        command = DIFF
-    else if argument(op, "branch"):
-        command = BRANCH
-    else if argument(op, "merge"):
-        command = MERGE
-    else if argument(op, "push") || argument(op, "mirror"):
-        command = PUSH
-    else if argument(op, "pull"):
-        command = PULL
-    else:
-        return usage_error("unknown eco command; run tetra eco --help")
-    var index = next_arg(op)
-    while index < size:
-        let directory = setting(index, "--root") + setting(index, "-root")
-        let trust = setting(index, "--trust-signer") + setting(index, "-trust-signer")
-        let description = setting(index, "-m") + setting(index, "--m")
-        let seed = argument(index, "--dev-seed-stdin") || argument(index, "-dev-seed-stdin")
-        if directory != 0 && eco_root == 0:
-            eco_root = directory
-            if eco_root >= size:
-                return fail("missing --root argument")
-            index = next_arg(eco_root)
-        else if syncing() && trust != 0 && signer_pin == 0:
-            index = trust
-            if index >= size || !starts_with(index, "sha256:") || next_arg(index) - index != 72:
-                return fail("expected --trust-signer sha256:PUBLIC_KEY_DIGEST")
-            signer_pin = index + 7
-            index = next_arg(index)
-        else if command == COMMIT && description != 0 && message_at == 0:
-            message_at = description
-            if message_at >= size:
-                return fail("missing commit message")
-            index = next_arg(message_at)
-        else if command == MERGE && (argument(index, "--resolved") || argument(index, "-resolved")):
-            command = RESOLVED
-            index = next_arg(index)
-        else if (writing() || command == MERGE) && seed:
-            if stdin_seed != 0:
-                return fail("duplicate signing option")
-            stdin_seed = 1
-            index = next_arg(index)
-        else:
-            break
-    let root = history_root()
-    if root.len == 0 || root.len >= 4080:
-        return fail("invalid history root")
-    while path_size < root.len:
-        path[path_size] = wire.view_byte(root, path_size) as u8
-        path_size += 1
-    var n: Int = 0
-    while index < size:
-        if n == 2 || arguments[index] == 0 || arguments[index] == 45:
-            return fail("expected a branch or object name")
-        revisions[n] = index
-        index = next_arg(index)
-        n += 1
-    if command == LOG && n > 1 || command == DIFF && n != 2:
-        return fail("expected log [REVISION] or diff BEFORE AFTER")
-    if command == BRANCH && n < 1 || command == MERGE && n != 1:
-        return fail("expected branch NAME [BASE] or merge REVISION")
-    if syncing() && (n != 1 || signer_pin == 0):
-        return fail("expected --trust-signer sha256:PUBLIC_KEY_DIGEST PACK")
-    if command == COMMIT && (message_at == 0 || n != 0):
-        return fail("expected commit -m MESSAGE")
-    if command == RESOLVED && n != 1 || stdin_seed != 0 && !writing():
-        return fail("expected merge --resolved REVISION")
-    return command
-
-// Only use these methods in a freshly forked compiler before parsing options.
-pub func begin_args() -> Int
-uses io:
-    argument_end = 0
-    return push_arg(wire.text_view("tetra"))
-
-pub func push_arg(value: wire.View) -> Int
-uses io:
-    if value.len < 1 || value.len >= 16383 - argument_end || !wire.no_nul(value):
-        return fail("invalid internal compiler argument")
-    var i = 0
-    while i < value.len:
-        arguments[argument_end] = wire.view_byte(value, i) as u8
-        argument_end += 1
-        i += 1
-    arguments[argument_end] = 0u8
-    argument_end += 1
-    return argument_end
-
-// Normalize flag spellings before retaining any argument positions. The
-// replacement is a complete NUL-delimited suffix, including empty guest args.
-pub func replace_args(at: Int, bytes: wire.View) -> Int
-uses io:
-    if at < 1 || at > argument_end || arguments[at - 1] != 0 ||
-       bytes.len >= 16384 - at || bytes.len > 0 && wire.view_byte(bytes, bytes.len - 1) != 0:
-        return usage_error("invalid or oversized command line")
-    var i = 0
-    while i < bytes.len:
-        arguments[at + i] = wire.view_byte(bytes, i) as u8
-        i += 1
-    argument_end = at + bytes.len
-    arguments[argument_end] = 0u8
-    return argument_end
-
-pub func command_line() -> wire.View:
-    unsafe:
-        return wire.View(data: arguments.ptr as *const u8, len: argument_end)
-
-pub func accept_line(data: wire.View) -> Bool:
-    if data.len < 2 || data.len >= 16384 || wire.view_byte(data, data.len - 1) != 0:
-        return false
-    for i in 0..<data.len:
-        arguments[i] = wire.view_byte(data, i) as u8
-    arguments[data.len] = 0u8
-    argument_end = data.len
-    return true
-
-pub func read_args() -> Int
-uses io:
-    if argument_end != 0:
-        return argument_end
-    unsafe:
-        let filename = "/proc/self/cmdline\x00"
-        let fd = linux.openat(-100i64, filename.ptr as *const u8, 0u64, 0u32)
-        if fd < 0i64:
-            return fail("cannot read command line")
-        var got: Int = 0
-        while got < 16384:
-            let start = __method.offset(arguments.ptr as *mut u8, got as isize)
-            let n = linux.read(fd, start, (16384 - got) as usize) as Int
-            if n == -4:
-                continue
-            if n < 0:
-                got = -1
-                break
-            if n == 0:
-                break
-            got += n
-        linux.close(fd)
-        if got <= 0 || got >= 16384 || arguments[got - 1] != 0:
-            return fail("invalid command line")
-        argument_end = got
-        return got
-
-pub func positive(start: Int) -> Int
-uses io:
-    var i = start
-    var n: Int = 0
-    while i < 16384 && arguments[i] != 0:
-        let digit = arguments[i] as Int - 48
-        if digit < 0 || digit > 9 || n > 6553:
-            return fail("expected an integer from 1 to 65535")
-        n = n * 10 + digit
-        i += 1
-    if n == 0 || n > 65535:
-        return fail("expected an integer from 1 to 65535")
-    return n
-
-func integer(start: Int) -> Int
-uses io:
-    var i = start
-    let negative = arguments[i] == 45
-    if negative:
-        i += 1
-    if arguments[i] == 0:
-        return usage_error("expected an Int argument")
-    var value: i64 = 0i64
-    while arguments[i] != 0:
-        let digit = arguments[i] as Int - 48
-        if digit < 0 || digit > 9:
-            return usage_error("invalid Int argument")
-        value = value * 10i64 + digit as i64
-        if value > 2147483648i64 || !negative && value == 2147483648i64:
-            return usage_error("Int argument out of range")
-        i += 1
-    if negative:
-        return -value as Int
-    return value as Int
-
-func net_options(op: Int, size: Int) -> Int
-uses io:
-    if argument(op, "status"):
-        operation = 1
-    else if argument(op, "trace"):
-        operation = 2
-    else if argument(op, "call"):
-        operation = 3
-    else if argument(op, "deploy"):
-        operation = 5
-    else:
-        return usage_error("usage: tetra net up | status | trace | deploy | call METHOD [INT ...]")
-    var index = next_arg(op)
-    if index < size:
-        workspace_arg = setting(index, "--workspace") + setting(index, "-workspace")
-    if workspace_arg != 0:
-        if workspace_arg >= size || arguments[workspace_arg] == 0:
-            return usage_error("missing workspace")
-        index = next_arg(workspace_arg)
-    if index < size && argument(index, "--"):
-        index = next_arg(index)
-    else if index < size && starts_with(index, "-"):
-        return usage_error("unknown net option")
-    if operation == 3:
-        if index >= size || arguments[index] == 0:
-            return fail("expected a service method")
-        net_method = index
-        index = next_arg(index)
-        while index < size:
-            if net_count == 12:
-                return fail("at most twelve Int arguments")
-            net_args[net_count] = integer(index)
-            net_count += 1
-            index = next_arg(index)
-    if index != size:
-        return usage_error("unexpected control arguments")
-    return 1
-
-func shader_option(start: Int, size: Int) -> Int
-uses io:
-    var bit: Int = 0
-    var i = start + 9
-    if starts_with(i, "gpu"):
-        bit = 1
-        i += 3
-    else if starts_with(i, "compute"):
-        bit = 2
-        i += 7
-    else if starts_with(i, "simd"):
-        bit = 4
-        i += 4
-    else if starts_with(i, "entry"):
-        bit = 8
-        i += 5
-    else if starts_with(i, "pixel-format"):
-        bit = 16
-        i += 12
-    else if starts_with(i, "memory-limit"):
-        bit = 32
-        i += 12
-    if command != 1 || bit == 0 || shader_flags & bit != 0:
-        return fail("unknown or duplicate shader option")
-    shader_flags = shader_flags | bit
-    if arguments[i] != 0 && arguments[i] != 61:
-        return fail("unknown shader option")
-    if bit < 8:
-        if arguments[i] == 0 || argument(i, "=true"):
-            shader_caps = shader_caps | bit
-        else if argument(i, "=false"):
-            shader_caps = shader_caps & (-1 ^ bit)
-        else:
-            return fail("shader capability requires true or false")
-        return next_arg(i)
-    i += 1
-    if i >= size || arguments[i] == 0:
-        return fail("missing shader option value")
-    if bit == 8:
-        shader_entry = i
-    if bit == 16:
-        if argument(i, "rgba8unorm"):
-            shader_format = 1
-        else if argument(i, "rgba16f"):
-            shader_format = 2
-        else if !argument(i, "rgba32f"):
-            return fail("invalid shader pixel format")
-    if bit == 32:
-        var bytes: i64 = 0i64
-        while arguments[i] != 0:
-            let digit = arguments[i] as Int - 48
-            bytes = bytes * 10i64 + digit as i64
-            if digit < 0 || digit > 9 || bytes > 4294967295i64:
-                return fail("invalid shader memory limit")
-            i += 1
-        shader_limit = bytes as Int
-    return next_arg(i)
-
-func link_file(index: Int, object0: Bool, directory: Bool) -> Int
-uses io:
-    if arguments[index] == 0:
-        return fail("expected a linker input path")
-    if object0:
-        if object_total >= 32:
-            return fail("too many native link objects")
-        var i: Int = 0
-        while i < object_total:
-            var j: Int = 0
-            while arguments[index + j] == arguments[object_paths[i] + j]:
-                if arguments[index + j] == 0:
-                    return fail("duplicate native link object")
-                j += 1
-            i += 1
-        object_path = index
-        object_paths[object_total] = index
-        object_total += 1
-    else if directory:
-        if directory_total >= 32:
-            return fail("too many library directories")
-        native_directories[directory_total] = index
-        directory_total += 1
-    else:
-        if script_path != 0:
-            return fail("expected only one linker script")
-        script_path = index
-    return next_arg(index)
-
-func select_linker(index: Int) -> Int
-uses io:
-    if link_driver != 0:
-        return fail("expected only one linker")
-    if argument(index, "internal"):
-        link_driver = -1
-    else if argument(index, "cc"):
-        link_driver = 1
-    else if argument(index, "ld"):
-        link_driver = 2
-    else if argument(index, "lld"):
-        link_driver = 3
-    else:
-        return fail("expected --linker internal, cc, ld, or lld")
-    return next_arg(index)
-
-func link_options() -> Int
-uses io:
-    let inputs = object_total > 0 || script_path != 0
-    let request = custom_libraries || directory_total > 0 || no_stdlib
-    if kernel():
-        if link_driver == 1 || directory_total > 0 || library_total > 0:
-            return fail("freestanding output requires a static ELF linker")
-        if native_object():
-            if inputs || archive() || sharedlib():
-                return fail("freestanding object output cannot include extra linker inputs")
-            object_driver = link_driver
-            link_driver = 0
-            return 0
-        if !i386() && object_total == 1 && script_path != 0 && !system_link():
-            return 0
-        if link_driver < 0:
-            return fail("internal kernel linking requires one object and a linker script")
-        if link_driver == 0:
-            link_driver = 3
-        return 0
-    // Explicit internal linking excludes every -l input. Only automatic
-    // selection may satisfy known libraries with the built-in providers.
-    if link_driver < 0 && (inputs || request || library_total > 0):
-        return fail("native linker inputs require a system linker")
-    if link_driver == 0 && (inputs || request):
-        link_driver = 1
-    if system_link():
-        if target > 1 || command != 1 && command != 9 || representation != 0 && !sharedlib():
-            return fail("system link requires a Linux x64 executable or shared library")
-        if runtime_object != 0:
-            return fail("the system linker cannot consume authenticated runtime inputs")
-        if debug() || external_count != 0:
-            return fail("debug and runtime object inputs require the internal linker")
-    return 0
-
-pub func diagnostics(at: Int) -> Int
-uses io:
-    let index = setting(at, "--diagnostics")
-    if index == 0:
-        return 0
-    return diagnostic_value(index)
-
-pub func diagnostic_value(index: Int) -> Int
-uses io:
-    if argument(index, "json"):
-        diagnostic.set(1)
-    else if argument(index, "toon"):
-        diagnostic.set(2)
-    else if argument(index, "text"):
-        diagnostic.set(0)
-    else:
-        return usage_error("unsupported --diagnostics format")
-    return next_arg(index)
-
-func build_option(at: Int) -> Int
-uses io:
-    if argument(at, "--bundle-toolchain"):
-        toolchain_assets = true
-        return next_arg(at)
-    if argument(at, "--kernel-return-thunk"):
-        return_thunk = true
-        return next_arg(at)
-    let model = setting(at, "--code-model")
-    if model != 0:
-        if code_model != 0:
-            return fail("duplicate --code-model")
-        if argument(model, "small"):
-            code_model = 1
-        else if argument(model, "kernel"):
-            code_model = 2
-        else if argument(model, "large"):
-            code_model = 3
-        else:
-            return fail("expected --code-model small, kernel or large")
-        return next_arg(model)
-    let count = setting(at, "--jobs")
-    if count != 0:
-        if parallelism != 0 || count >= argument_end:
-            return usage_error("expected one --jobs value")
-        // As in the reference build plan, nonpositive requests use the
-        // fallback. Bound actual compiler concurrency even on large hosts.
-        parallelism = integer(count)
-        if parallelism <= 0:
-            parallelism = 1
-        if parallelism > 4:
-            parallelism = 4
-        return next_arg(count)
-    let policy = setting(at, "--artifacts")
-    if policy != 0:
-        if artifact_mode != 0:
-            return fail("duplicate --artifacts")
-        if argument(policy, "strict"):
-            artifact_mode = 1
-        else if argument(policy, "auto"):
-            artifact_mode = 2
-        else:
-            return usage_error("--artifacts must be strict or auto")
-        return next_arg(policy)
-    let key = setting(at, "--sign-key")
-    if key != 0:
-        if signing_key != 0 || key >= argument_end || arguments[key] == 0:
-            return fail("expected one signing key path")
-        signing_key = key
-        return next_arg(key)
-    return 0
-
-func execution_option(i: Int, value: Int) -> Int:
-    execution_end[i] = next_arg(value)
-    return execution_end[i]
-
-func case_option(i: Int) -> Int
-uses io:
-    if argument(i, "--test-schedule"):
-        case_options[17] = i
-        return execution_option(i, i)
-    if argument(i, "--test-package"):
-        case_options[16] = i
-        return next_arg(i)
-    if argument(i, "--test-products"):
-        case_options[15] = i
-        return execution_option(i, i)
-    if argument(i, "--test-bundle"):
-        case_options[13] = i
-        return next_arg(i)
-    if argument(i, "--test-graph"):
-        case_options[12] = i
-        return next_arg(i)
-    if argument(i, "--list"):
-        case_options[9] = i
-        return next_arg(i)
-    if argument(i, "--timings"):
-        case_options[10] = i
-        return execution_option(i, i)
-    if argument(i, "--test-cache"):
-        case_options[11] = i
-        return next_arg(i)
-    if argument(i, "--require-tests"):
-        case_options[8] = i
-        return execution_option(i, i)
-    if argument(i, "--nocapture"):
-        case_options[6] = i
-        return execution_option(i, i)
-    var suite: Int = 0
-    if argument(i, "--all-targets"):
-        suite = ALL_SUITES
-    else if argument(i, "--brutal"):
-        suite = BRUTAL
-    else if argument(i, "--abi"):
-        suite = ABI_SUITE
-    else if argument(i, "--atomic-stress"):
-        suite = ATOMIC_SUITE
-    else if argument(i, "--fuzz"):
-        suite = FUZZ_SUITE
-    if suite != 0:
-        if case_options[0] != 0:
-            return usage_error("bench does not run target test suites")
-        case_options[7] = case_options[7] | suite
-        return next_arg(i)
-    var key: Int = 1
-    var value = setting(i, "--run") + setting(i, "-run")
-    if value == 0:
-        key = 2
-        value = setting(i, "--jobs")
-    if value == 0:
-        key = 3
-        value = setting(i, "--timeout")
-    if value == 0:
-        key = 4
-        value = setting(i, "--report") + setting(i, "--format")
-    if value == 0 && case_options[0] != 0:
-        key = 5
-        value = setting(i, "--iterations")
-    if value == 0:
-        key = 14
-        value = setting(i, "--test-mutations")
-    if value == 0:
-        return 0
-    if key == 4 && value < argument_end && case_options[key] != 0:
-        let a = argument_view(case_options[key])
-        let b = argument_view(value)
-        var j: Int = 0
-        while j < a.len && j < b.len && wire.view_byte(a, j) == wire.view_byte(b, j):
-            j += 1
-        if j == a.len && j == b.len:
-            return execution_option(i, value)
-        return usage_error("--format and --report must match when both are provided")
-    if value >= argument_end || case_options[key] != 0:
-        return usage_error("missing or duplicate test option value")
-    case_options[key] = value
-    if key >= 2 && key <= 4:
-        return execution_option(i, value)
-    return next_arg(value)
-
-pub func options() -> Int
-uses io:
-    let size = read_args()
-    var op = next_arg(0)
-    if argument(op, "surface"):
-        op = next_arg(op)
-        if argument(op, commands.run_name()):
-            target = 1
-    if argument(op, commands.build_name()):
-        command = 1
-    else if argument(op, "net"):
-        op = next_arg(op)
-        if op >= size || !argument(op, "up"):
-            return net_options(op, size)
-        command = 1
-        operation = 4
-    else if argument(op, commands.run_name()):
-        command = 9
-    else if argument(op, commands.test_name()) || argument(op, "bench"):
-        command = TEST
-        if argument(op, "bench"):
-            case_options[0] = op
-    else if argument(op, commands.check_name()):
-        // A check is the whole build. Only its output goes nowhere.
-        command = 1
-        checking = true
-    else if argument(op, "prove"):
-        command = 3
-        // The CLI already validated the single operand and handled help.
-        // Prove has no switches, even when the path starts with a dash.
-        program = next_arg(op)
-        program_args = size
-        select_input(argument_view(program))
-        return command
-    else if argument(op, commands.interface_name()):
-        command = INTERFACE
-    else if argument(op, "materialize"):
-        command = 6
-    else if argument(op, commands.lsp_name()):
-        command = 8
-        return command
-    else if argument(op, commands.eco_name()):
-        op = next_arg(op)
-        if op >= size:
-            return usage_error("expected an eco operation")
-        if !argument(op, "pin"):
-            return history_args(op, size)
-        command = 7
-    else:
-        return fail("unknown command; run tetra --help")
-    var index = next_arg(op)
-    var files: Int = 0
-    var explicit_emit = false
-    program_args = size
-    while index < size:
-        if testing():
-            let next_test = case_option(index)
-            if next_test != 0:
-                index = next_test
-                continue
-        if command == 1 && !supervising() || command == 9 && setting(index, "--jobs") != 0:
-            let next_build = build_option(index)
-            if next_build != 0:
-                index = next_build
-                continue
-        if running() && !testing() && argument(index, "--"):
-            program_args = next_arg(index)
-            break
-        let diag_end = diagnostics(index)
-        if diag_end != 0:
-            index = diag_end
-            continue
-        let dir = setting(index, "--wasi-dir")
-        let env = setting(index, "--wasi-env")
-        if dir != 0 || env != 0:
-            index = dir + env
-            if index >= size || arguments[index] == 0 || wasi_count == 64:
-                return fail("expected a WASI mapping (at most 64)")
-            if dir != 0:
-                wasi_options[wasi_count] = dir
-            else:
-                wasi_options[wasi_count] = -env
-            wasi_count += 1
-            index = next_arg(index)
-            continue
-        if starts_with(index, "--shader-"):
-            index = shader_option(index, size)
-            continue
-        if listing() && argument(index, "--check"):
-            compare_interface = true
-            index = next_arg(index)
-            continue
-        if argument(index, "--incremental-auto") || argument(index, "--no-incremental") ||
-           argument(index, "--incremental-daemon"):
-            if command != 1 || incremental_at != 0 || uncached:
-                return fail("expected a single incremental mode for build or check")
-            uncached = argument(index, "--no-incremental")
-            session_requested = argument(index, "--incremental-daemon")
-            if !uncached:
-                incremental_at = -1
-                log.for_cache()
-            index = next_arg(index)
-            continue
-        if argument(index, "--incremental-profile") || argument(index, "--incremental-force"):
-            if command != 1:
-                return fail("incremental options require build or check")
-            if argument(index, "--incremental-profile"):
-                incremental_profile = true
-                sha.profile()
-                trace_start = sha.now()
-            else:
-                incremental_force = true
-            index = next_arg(index)
-            continue
-        // Workspace drivers include their control-file digest in the command
-        // identity. It can only invalidate, never replace actual compiler inputs.
-        let controls = setting(index, "--incremental-context")
-        if controls != 0:
-            if incremental_context != 0 || incremental_at == 0 || argument_view(controls).len != 64:
-                return fail("expected one workspace digest after --incremental")
-            incremental_context = controls
-            index = next_arg(controls)
-            continue
-        let reuse = setting(index, "--incremental")
-        if reuse != 0:
-            if command != 1:
-                return fail("--incremental requires build or check")
-            incremental_directory(reuse)
-            index = next_arg(reuse)
-            continue
-        if argument(index, "--check-inputs"):
-            if !checking || check_inputs:
-                return fail("--check-inputs requires one check")
-            check_inputs = true
-            log.begin()
-            index = next_arg(index)
-            continue
-        if argument(index, "--interface-only"):
-            if command != 1:
-                return fail("--interface-only requires build or check")
-            interface_only = true
-            index = next_arg(index)
-            continue
-        let report_arg = reporting(index)
-        if report_arg != 0:
-            index = report_arg
-            continue
-        let manifest_file = setting(index, "--build-manifest")
-        if manifest_file != 0:
-            if command != 1 || build_manifest_path != 0 || manifest_file >= size ||
-               arguments[manifest_file] == 0:
-                return fail("expected one build manifest path")
-            build_manifest_path = manifest_file
-            index = next_arg(manifest_file)
-            continue
-        if argument(index, "--all-targets"):
-            all_targets = true
-            index = next_arg(index)
-            continue
-        if command == 6 && setting(index, "--render") != 0:
-            index = setting(index, "--render")
-            if render_mode != 0:
-                return fail("duplicate --render")
-            if argument(index, "auto"):
-                render_mode = 1
-            else if argument(index, "none"):
-                render_mode = 2
-            else if argument(index, "spirv") || argument(index, "vulkan"):
-                render_mode = 3
-            else if argument(index, "cpu"):
-                render_mode = 4
-            else:
-                return fail("expected --render auto, none, spirv, vulkan or cpu")
-            index = next_arg(index)
-            continue
-        let mode = setting(index, "--topology") + setting(index, "-topology")
-        if mode != 0:
-            if topology != 0:
-                return usage_error("duplicate topology")
-            index = mode
-            if argument(index, "local"):
-                topology = 1
-            else if argument(index, "cluster"):
-                topology = 2
-            else:
-                return fail("expected local or cluster topology")
-            index = next_arg(index)
-            continue
-        let directory = setting(index, "--workspace") + setting(index, "-workspace")
-        if supervising() && directory != 0:
-            index = directory
-            if index >= size || arguments[index] == 0 || workspace_arg != 0:
-                return usage_error("expected a workspace directory")
-            workspace_arg = index
-            index = next_arg(index)
-            continue
-        if argument(index, "--node"):
-            index = next_arg(index)
-            if index >= size || service_name != 0 || arguments[index] == 0:
-                return fail("expected a service name")
-            service_name = index
-            index = next_arg(index)
-            continue
-        if argument(index, "--port"):
-            index = next_arg(index)
-            if index >= size || ports >= 511 || arguments[index] == 0:
-                return fail("expected --port NAME NUMBER")
-            bindings[ports] = index
-            index = next_arg(index)
-            if index >= size:
-                return fail("missing service port")
-            port_numbers[ports] = positive(index)
-            ports += 1
-            index = next_arg(index)
-            continue
-        if starts_with(index, "-l"):
-            if argument(index, "-l"):
-                index = next_arg(index)
-            else:
-                index += 2
-                if arguments[index] == 61:
-                    index += 1
-            if index >= size || arguments[index] == 0 || library_total >= 64:
-                return fail("missing library")
-            library_names[library_total] = index
-            library_total += 1
-            if argument(index, "ssl"):
-                libraries = libraries | 1
-            else if argument(index, "crypto"):
-                libraries = libraries | 2
-            else if argument(index, "c"):
-                libraries = libraries | 4
-            else if argument(index, "m"):
-                libraries = libraries | 8
-            else if argument(index, "sqlite3"):
-                libraries = libraries | 16
-            else if argument(index, "atomic"):
-                libraries = libraries | 32
-            else:
-                custom_libraries = true
-            index = next_arg(index)
-            continue
-        let tier_arg = setting(index, "--cpu")
-        if tier_arg != 0:
-            if cpu_set || tier_arg >= size:
-                return fail("expected one CPU tier")
-            cpu_set = true
-            if argument(tier_arg, "native"):
-                cpu_tier = cpu.NATIVE
-            else if argument(tier_arg, "sse4.1"):
-                cpu_tier = cpu.SSE41
-            else if argument(tier_arg, "avx2"):
-                cpu_tier = cpu.AVX2
-            else if argument(tier_arg, "avx512f"):
-                cpu_tier = cpu.AVX512
-            else if !argument(tier_arg, "baseline"):
-                return fail("unknown CPU tier; use baseline, native, sse4.1, avx2 or avx512f")
-            index = next_arg(tier_arg)
-            continue
-        if argument(index, "-g") || argument(index, "--debug"):
-            debug_info = 1
-            index = next_arg(index)
-            continue
-        if argument(index, "--checking-heap"):
-            strict_heap = true
-            index = next_arg(index)
-            continue
-        if argument(index, "--memory-holders"):
-            holders = true
-            index = next_arg(index)
-            continue
-        if argument(index, "--freestanding") || argument(index, "--no-std"):
-            freestanding = 1
-            index = next_arg(index)
-            continue
-        if argument(index, "--semihosting"):
-            debugger_io = 1
-            index = next_arg(index)
-            continue
-        if argument(index, "--islands-debug") || argument(index, "--islands-debug=true"):
-            guard_islands = true
-            index = next_arg(index)
-            continue
-        if argument(index, "--islands-debug=false"):
-            guard_islands = false
-            index = next_arg(index)
-            continue
-        let chip_arg = chip_argument(index)
-        if chip_arg != 0:
-            index = chip_arg
-            continue
-        let choice = setting(index, "--allocator")
-        let modern = argument(index, "--memory-runtime-v2")
-        let global_heap = modern || argument(index, "--memory-runtime-v2=true")
-        let legacy = argument(index, "--legacy-memory-runtime")
-        let legacy_heap = legacy || argument(index, "--legacy-memory-runtime=true")
-        let old_heap = argument(index, "--memory-runtime-v2=false")
-        let automatic_heap = argument(index, "--legacy-memory-runtime=false")
-        if choice != 0 || global_heap || legacy_heap || old_heap || automatic_heap:
-            if allocator_flag:
-                return usage_error("conflicting allocator or memory runtime flags")
-            allocator_flag = true
-            if choice != 0:
-                index = choice
-            if global_heap:
-                memory_v2 = 2
-            else if argument(index, "global"):
-                memory_v2 = 1
-            else if legacy_heap || old_heap || argument(index, "arena"):
-                arena = true
-            else if automatic_heap:
-                arena = false
-            else if argument(index, "none"):
-                no_heap = 1
-            else:
-                return usage_error("--allocator must be global, arena, or none")
-            index = next_arg(index)
-            continue
-        if argument(index, "--no-red-zone") || argument(index, "--no-sse") ||
-           argument(index, "--soft-float"):
-            if !argument(index, "--no-red-zone"):
-                scalar_only = 1
-            else:
-                red_zone_disabled = true
-            index = next_arg(index)
-            continue
-        if argument(index, "--link-object") || starts_with(index, "--link-object="):
-            if argument(index, "--link-object"):
-                index = next_arg(index)
-            else:
-                index += 14
-            if index >= size || arguments[index] == 0 || external_count >= 32:
-                return fail("expected at most 32 TOBJ inputs")
-            externals[external_count] = index
-            external_count += 1
-            index = next_arg(index)
-            continue
-        if argument(index, "--runtime-object") || starts_with(index, "--runtime-object="):
-            if argument(index, "--runtime-object"):
-                index = next_arg(index)
-            else:
-                index += 17
-            if index >= size || arguments[index] == 0 || runtime_object != 0:
-                return fail("expected one runtime object")
-            runtime_object = index
-            index = next_arg(index)
-            continue
-        if argument(index, "--nostdlib"):
-            no_stdlib = true
-            index = next_arg(index)
-            continue
-        if argument(index, "--linker") || starts_with(index, "--linker="):
-            if argument(index, "--linker"):
-                index = next_arg(index)
-            else:
-                index += 9
-            if index >= size:
-                return fail("expected a linker")
-            index = select_linker(index)
-            continue
-        let obj = argument(index, "--link-obj") || starts_with(index, "--link-obj=")
-        let script = argument(index, "--linker-script") || starts_with(index, "--linker-script=")
-        if obj || script || starts_with(index, "-L"):
-            if starts_with(index, "--link-obj="):
-                index += 11
-            else if starts_with(index, "--linker-script="):
-                index += 16
-            else if !obj && !script && !argument(index, "-L"):
-                index += 2
-                if arguments[index] == 61:
-                    index += 1
-            else:
-                index = next_arg(index)
-            if index >= size:
-                return fail("expected a linker input")
-            index = link_file(index, obj, !obj && !script)
-            continue
-        if setting(index, "--runtime") != 0:
-            index = setting(index, "--runtime")
-            if argument(index, "builtin"):
-                runtime_profile = 1
-            else if argument(index, "selfhost"):
-                runtime_profile = 2
-            else if argument(index, "auto"):
-                runtime_profile = 0
-            else:
-                let value = diagnostic.option_value(argument_view(index), false)
-                return error_status(2, "unsupported --runtime ", value)
-            index = next_arg(index)
-            continue
-        if argument(index, "--no-pie"):
-            fixed_address = true
-            index = next_arg(index)
-            continue
-        if argument(index, "--deterministic-clock"):
-            logical_clock = 1
-            index = next_arg(index)
-            continue
-        let offset_arg = setting(index, "--clock-offset-ms")
-        if offset_arg != 0:
-            if offset_arg >= size || clock_offset != 0i64:
-                return fail("expected one clock offset")
-            let duration = argument_view(offset_arg)
-            if duration.len < 1 || duration.len > 10:
-                return fail("expected 1 to 10 decimal digits for the clock offset")
-            for pos in 0..<duration.len:
-                let c = wire.view_byte(duration, pos) - 48
-                if c < 0 || c > 9:
-                    return fail("expected a nonnegative clock offset in milliseconds")
-                clock_offset = clock_offset * 10i64 + c as i64
-            index = next_arg(offset_arg)
-            continue
-        let workers_arg = setting(index, "--actor-workers")
-        let limit_arg = setting(index, "--actor-limit")
-        let bytes_arg = setting(index, "--actor-mailbox-bytes")
-        let depth_arg = setting(index, "--actor-mailbox-depth")
-        if workers_arg != 0 || limit_arg != 0 || bytes_arg != 0 || depth_arg != 0:
-            index = workers_arg + limit_arg + bytes_arg + depth_arg
-            if index >= size:
-                return fail("expected an actor runtime limit")
-            let bound = integer(index)
-            if workers_arg != 0:
-                if bound < 0 || bound > 64:
-                    return fail("actor worker count must be 0 to 64")
-                worker_limit = bound
-            else if limit_arg != 0:
-                if bound < 0:
-                    return fail("actor limit must be a positive number of slots")
-                slot_limit = bound
-            else if bytes_arg != 0:
-                if bound != 0 && (bound < 4096 || bound > 67108864):
-                    return fail("actor mailbox budget must be 4096 to 67108864 bytes")
-                mailbox_bytes = bound
-            else:
-                if bound < 0 || bound > 699050:
-                    return fail("actor mailbox depth must be 1 to 699050 messages")
-                mailbox_depth = bound
-            index = next_arg(index)
-            continue
-        if starts_with(index, "-I"):
-            let rooted = setting(index, "-I")
-            if rooted != 0:
-                index = rooted
-            else:
-                index += 2
-            if index >= size || roots >= 512 || arguments[index] == 0:
-                return fail("expected a module search directory")
-            paths[roots] = index
-            roots += 1
-            index = next_arg(index)
-            continue
-        if argument(index, "--watch"):
-            watch_requested = true
-        else if setting(index, "--sandbox") != 0:
-            index = setting(index, "--sandbox")
-            if sandbox_mode != 0:
-                return fail("duplicate --sandbox")
-            if argument(index, "auto"):
-                sandbox_mode = 1
-            else if argument(index, "on"):
-                sandbox_mode = 2
-            else if argument(index, "off"):
-                sandbox_mode = 3
-            else:
-                return fail("--sandbox must be auto, on, or off")
-        else if setting(index, "--trust-signer") != 0:
-            index = setting(index, "--trust-signer")
-            if index >= size || signer_pin != 0:
-                return fail("expected one Todex signer")
-            signer_pin = index
-            if starts_with(index, "sha256:"):
-                signer_pin += 7
-        else if setting(index, "-o") != 0:
-            index = setting(index, "-o")
-            if index >= size || output[0] != 0 || arguments[index] == 0:
-                return fail("expected one output path")
-            var j: Int = 0
-            while arguments[index + j] != 0 && j < 4095:
-                output[j] = arguments[index + j]
-                j += 1
-            if j == 4095:
-                return fail("output path too long")
-        else if argument(index, "--emit") || starts_with(index, "--emit="):
-            if argument(index, "--emit"):
-                index = next_arg(index)
-            else:
-                index += 7
-            if index >= size || explicit_emit || command != 1:
-                return fail("expected one build output format")
-            explicit_emit = true
-            let tobj = argument(index, "tobj") || argument(index, "object")
-            if argument(index, "render-ir"):
-                representation = 1
-            else if argument(index, "tsir"):
-                representation = 2
-            else if argument(index, "todex"):
-                representation = 3
-            else if tobj || argument(index, "library"):
-                representation = 4
-            else if argument(index, "spirv"):
-                representation = 5
-            else if argument(index, "shader-c"):
-                representation = 6
-            else if argument(index, "shader-obj"):
-                representation = 7
-            else if argument(index, "obj"):
-                representation = 8
-            else if argument(index, "staticlib"):
-                representation = 9
-            else if argument(index, "sharedlib"):
-                representation = 10
-            else if argument(index, "exe"):
-                representation = 0
-            else if argument(index, "bin"):
-                representation = 11
-            else:
-                return usage_error("unsupported output format")
-        else if argument(index, "--target") || starts_with(index, "--target="):
-            if argument(index, "--target"):
-                index = next_arg(index)
-            else:
-                index += 9
-            if index >= size || target != 0:
-                return fail("expected one target")
-            target = targets.parse(argument_view(index))
-            if target == 0:
-                if command == 6:
-                    return fail("unsupported target")
-                return unsupported_target(argument_view(index))
-
-        else:
-            if listing() && files > 0:
-                return usage_error("interface requires exactly one input path")
-            if files > 0 && command == 1 && arguments[index] != 45:
-                return usage_error("build accepts at most one input path")
-            if arguments[index] == 45 || files > 0 && !testing():
-                return usage_error("unsupported option or multiple inputs")
-            if testing():
-                if source_count >= 1024:
-                    return fail("too many test paths")
-                case_sources[source_count] = index
-                source_count += 1
-            files += 1
-            let i = select_input(argument_view(index))
-            program = index
-            if command == 9 && i >= 4 && argument(index + i - 4, ".tdx"):
-                command = 10
-            path_size = i
-        index = next_arg(index)
-    if files == 0:
-        if listing():
-            return usage_error("interface requires exactly one input path")
-        if command != 1 && command != 3 && command != 9 && !testing():
-            return usage_error("give one input path")
-        path[0] = 46u8
-        path_size = 1
-    else if path_size == 0:
-        return fail("empty input path")
-    if all_targets && (command != 1 || target != 0 || supervising()):
-        return usage_error("--all-targets requires build without an explicit target")
-    if representation == 3 && command == 1 && argument(0, "tetra-units"):
-        units(64)
-    if signing_key != 0 && !todex():
-        return usage_error("--sign-key requires --emit todex")
-    if automatic() && (todex() || mesh()):
-        return fail("--artifacts=auto requires an ordinary project build")
-    if interface_only:
-        if supervising() || mesh() || render_ir() || build_manifest_path != 0:
-            return usage_error("an interface-only check cannot emit an artifact")
-        representation = 0
-        output[0] = 0u8
-    if command == 9 && no_heap != 0:
-        return usage_error("run does not support --allocator=none")
-    if all_targets && (build_manifest_path != 0 || cpu_tier != cpu.BASELINE):
-        return usage_error("--build-manifest and --cpu require a single target")
-    if supervising() && topology == 0:
-        topology = 1
-    if watch_requested:
-        if output[0] != 0 || debug():
-            return usage_error("--watch does not write output or debug files")
-        if command != 9 && command != 10 || target_id() != 1 || freestanding != 0:
-            return usage_error("--watch requires run with a Linux x64 executable")
-        target = 1
-    return command
+    return argv.view(chosen(HISTORY_ROOT))
 
 func suffix() -> String:
     if flat():
@@ -2227,24 +694,16 @@ func suffix() -> String:
     if object():
         return ".tobj"
     if archive():
-        if windows():
-            return ".lib"
-        return ".a"
+        return targets.archive_ending(target_id())
     if sharedlib():
-        if windows():
-            return ".dll"
-        if macos():
-            return ".dylib"
-        return ".so"
+        return targets.library_ending(target_id())
     if native_object():
-        if windows():
-            return ".obj"
-        return ".o"
-    if representation == 1:
+        return targets.object_ending(target_id())
+    if format() == RENDER_IR:
         return ".render.json"
-    if representation == 2:
+    if format() == TSIR:
         return ".tsir"
-    if representation == 3:
+    if format() == TODEX:
         return ".tdx"
     if spirv():
         return ".spv"
@@ -2257,7 +716,7 @@ func suffix() -> String:
 func part(at: Int, value: borrow String) -> Int
 uses io:
     if at + value.len >= 4096:
-        return fail("output path too long")
+        return errors.fail("output path too long")
     var i: Int = 0
     while i < value.len:
         output[at + i] = value[i]
@@ -2265,1071 +724,42 @@ uses io:
     output[at + i] = 0u8
     return at + i
 
-func default_name() -> Int
+// Complete the name of the output from the stem of the input and the target.
+pub func default_name(stem: wire.View) -> Int
 uses io:
     var n: Int = 0
     while output[n] != 0:
         n += 1
     if n != 0:
-        if !all_targets && output[n - 1] != 47:
+        if !has(ALL_TARGETS) && output[n - 1] != 47:
             return n
         if output[n - 1] != 47:
             n = part(n, "/")
-    if (archive() || sharedlib()) && !windows():
-        n = part(n, "lib")
+    if archive() || sharedlib():
+        n = part(n, targets.library_prefix(target_id()))
     if todex():
-        // The signed bundle defaults to the selected entry's stem, even
-        // when the user named a Capsule directory instead of a file.
-        var cursor = prefix
-        var dot = -1
-        while path[cursor] != 0:
-            if path[cursor] == 46:
-                dot = cursor
-            cursor += 1
-        if dot > prefix:
-            cursor = dot
-        if cursor <= prefix || n + cursor - prefix >= 4096:
-            return fail("invalid Todex output name")
-        var j = prefix
-        while j < cursor:
-            output[n] = path[j]
-            n += 1
-            j += 1
+        // The signed bundle defaults to the stem of the selected entry, even when the user named
+        // a Capsule directory instead of a file.
+        if stem.len < 1 || n + stem.len >= 4096:
+            return errors.fail("invalid Todex output name")
+        for i in 0..<stem.len:
+            output[n + i] = wire.view_byte(stem, i) as u8
+        n += stem.len
     else:
         n = part(n, "app")
-    if all_targets:
+    if has(ALL_TARGETS):
         n = part(part(n, "-"), triple())
     return part(n, suffix())
 
-// Target-specific options must be checked after reading the root Capsule.
-pub func check_allocator(id: Int) -> Int
-uses io:
-    if explicit_memory_v2() && id > 1 && id != 14 && id != 15:
-        return usage_error("the global allocator requires Linux x64, x86 or x32")
-    return id
-
-pub func configure(project: Int) -> Int
-uses io:
-    if target == 0 && (command == 1 || command == 9 || testing()):
-        target = project
-    if freestanding != 0 && target <= 1:
-        target = 5
-    if freestanding != 0 && target == 14:
-        target = 16
-    if bare():
-        // The target names the mode. The flag is not needed again.
-        freestanding = 1
-    chip_configure()
-    if toolchain_assets && (command != 1 || target_id() != 1 || representation != 0 ||
-       interface_only || all_targets || debug() || automatic() || system_link() || mesh()):
-        return usage_error("--bundle-toolchain requires a static Linux x64 compiler build")
-    check_allocator(target)
-    if guard_islands && (target_id() != 1 && !ilp32() || materializing() || tsir()):
-        return fail("--islands-debug requires native Linux x64, x86 or x32 source")
-    if code_model != 0 && !kernel():
-        return fail("--code-model requires a freestanding x86 target")
-    if code_model > 1 && i386():
-        return fail("--code-model=kernel and large require x86-64")
-    if return_thunk && (!kernel_model() || representation != 8):
-        return fail("--kernel-return-thunk requires --code-model=kernel and --emit obj")
-    if holders:
-        if target_id() != 1 || representation != 0 || interface_only || all_targets || mesh() ||
-           runtime_object != 0 || external_count != 0 || no_stdlib || arena:
-            return fail("--memory-holders requires a native Linux x64 executable")
-        if reports.enabled(reports.TELEMETRY):
-            return fail("--memory-holders excludes heap telemetry")
-    if reports.requested():
-        if interface_only || all_targets || representation != 0 || mesh():
-            return fail("build reports require one executable output")
-        if reports.enabled(reports.TELEMETRY) != reports.enabled(reports.DIRECTORY):
-            return usage_error(
-                "expected --emit-runtime-heap-telemetry and --runtime-heap-telemetry-dir"
-            )
-        if reports.enabled(reports.TELEMETRY) && (target_id() != 1 || system_link() ||
-           runtime_object != 0 || external_count != 0 || no_stdlib || arena):
-            return fail("runtime heap telemetry requires a native Linux x64 executable")
-    if cpu_tier != cpu.BASELINE:
-        if target_id() != 1 || representation != 0 || interface_only || system_link() ||
-           no_sse() || all_targets:
-            return fail("--cpu requires a Linux x64 executable and the internal linker")
-        let limit = cpu.maximum()
-        if limit < 0:
-            return fail("--cpu requires a verified Intel x64 host")
-        if cpu_tier == cpu.NATIVE:
-            cpu_tier = limit
-        if cpu_tier > limit:
-            return fail("requested ISA tier exceeds host tier")
-        verified_cpu = true
-    if flat() && !kernel():
-        return fail("binary emission requires a freestanding x86 target")
-    if bare() != (freestanding != 0):
-        return fail("--freestanding requires a matching freestanding target")
-    link_options()
-    if build_manifest_path != 0 && (runtime_object != 0 || external_count != 0 ||
-       object_total != 0):
-        let why = "cannot verify the exact consumed bytes of external objects"
-        return error_status(2, "--build-manifest requires one internally linked executable: ",
-            wire.text_view(why))
-    if build_manifest_path != 0 && (all_targets || representation != 0 || supervising() ||
-       system_link()):
-        return usage_error("--build-manifest requires one internally linked executable")
-    if kernel() && !check_only():
-        if command != 1 || debug() || representation != 0 && !native_object() && !flat():
-            return fail("expected a static freestanding build")
-    let micro = bare() && (riscv() || thumb())
-    if (semihosting() || no_heap != 0) && !micro:
-        return fail("allocator=none and semihosting need a freestanding RISC-V or Thumb image")
-    if micro && (command != 1 || memory_v2 != 0 || representation != 0):
-        return fail("expected a static firmware build without a heap")
-    let cross = arm64() || windows() || macos() || riscv() || thumb()
-    if fixed_address && (target > 1 || representation != 0):
-        return fail("--no-pie requires a Linux x64 executable")
-    if object() && (!native_scalars() || kernel()):
-        return fail("TOBJ requires a hosted x86 family target")
-    if native_object() && !native_scalars() && !kernel():
-        return fail("native object output requires an x86 family target")
-    if ilp32() && (debug() || libraries != 0 || runtime_object != 0):
-        return fail("32-bit Linux builds require static output")
-    if ilp32() && sharedlib():
-        return fail("ILP32 supports executables, objects and static libraries")
-    if external_count != 0:
-        if !native_scalars() || kernel() || representation != 0 || command != 1 && command != 9:
-            return fail("--link-object requires a hosted x86 executable")
-    if runtime_object != 0:
-        if cross || wasm() || kernel() || representation != 0 || command != 1 && command != 9:
-            return fail("--runtime-object requires a native Linux x64 build or run")
-        if worker_limit != 0 || slot_limit != 0 || mailbox_bytes != 0 || mailbox_depth != 0:
-            return fail("actor limits require the Linux x64 builtin scheduler")
-    if supervising():
-        if output[0] != 0 || service_name != 0 || ports != 0:
-            return fail("net up selects its own images and ports")
-    if mesh():
-        if command != 1 || target > 1 || representation != 0 || debug():
-            return fail("service builds require a Linux x64 executable")
-        if cluster():
-            if !supervising() && (service_name == 0 || ports == 0):
-                return fail("cluster builds require --node NAME and --port NAME NUMBER")
-            libraries = libraries | 3
-    if !cluster() && (service_name != 0 || ports != 0):
-        return fail("--node and --port require --topology=cluster")
-    if cross && (debug() || libraries != 0 || running() || evidence()):
-        return fail("cross builds require static output without -g")
-    if wasi_count != 0 && (!running() || !wasi()):
-        return fail("--wasi-dir and --wasi-env require run --target=wasm32-wasi")
-    if running() && (output[0] != 0 && command != 9 || bare() || representation != 0):
-        return fail("run requires an executable for a runnable target")
-    if running() && wasm() && !wasi() && program_args < argument_end:
-        return usage_error("wasm32-web has no program arguments; use wasm32-wasi")
-    if command == 6 && output[0] == 0:
-        return usage_error("materialize requires -o FILE")
-    if !running() && !check_only() && !supervising() || command == 9 && saving():
-        default_name()
-    if debug() && (command != 1 && command != 9 || wasm() || representation != 0):
-        return fail("-g requires a Linux executable")
-    if libraries != 0 && (command != 1 && command != 9 || wasm() || representation != 0 &&
-       !sharedlib()):
-        return fail("-l requires a Linux executable or shared library")
-    if worker_limit > slot_limit && slot_limit != 0:
-        return fail("worker count exceeds the actor limit")
-    if worker_limit > 1 && logical_clock != 0:
-        return fail("parallel actors require a monotonic clock")
-    let placed = target_id() == 1 && linux_reactor() && !kernel() && !mesh()
-    if clock_offset != 0i64 && (command != 1 || !placed):
-        return fail("clock offset requires a standalone Linux x64 reactor build")
-    if materializing() && (roots != 0 || representation != 0):
-        return fail("materialize requires one signed Todex and a target")
-    if signer_pin != 0 && !materializing():
-        return usage_error("--trust-signer requires a signed Todex")
-    if signer_pin != 0 && next_arg(signer_pin) - signer_pin != 65:
-        return fail("expected a SHA-256 signer fingerprint")
-    if sandbox_mode > 1 && command != 10:
-        return usage_error("--sandbox requires run with a signed Todex")
-    if command == 10 && target_id() != 1:
-        return usage_error("Todex: run requires the host target; use materialize to cross-build")
-    if command == 10 && (allocator_flag || fixed_address || no_stdlib || scalar_only != 0 ||
-       runtime_object != 0 || worker_limit != 0 || mailbox_bytes != 0 || slot_limit != 0 ||
-       mailbox_depth != 0 || libraries != 0 || external_count != 0 || system_link() ||
-       logical_clock != 0 || runtime_profile != 0):
-        return fail("Todex: build-specific runtime and linker flags are not accepted")
-    if shader_flags != 0 && !render_ir():
-        return usage_error("--shader options require shader emission")
-    if pinning() && (output[0] != 0 || target != 0 || roots != 0):
-        return fail("eco pin accepts a single Capsule directory")
-    return command
-
-// An explicit entry file must not bypass the service pins and effect limits
-// of the Capsule next to it. Other files in the directory remain standalone.
-func nearby() -> Int
-uses io:
-    if history() || mesh() || materializing() || prefix > 4080:
-        return -1
-    path[bucket(prefix, "Capsule.t4")] = 0
-    unsafe:
-        let fd = log.open(-100, path.ptr as *const u8, 133120)
-        if fd >= 0:
-            locate_file(path_view(), wire.text_view(""))
-        var i = prefix
-        while i <= path_size:
-            if testing():
-                path[i] = test_path[i]
-            else:
-                path[i] = arguments[program + i]
-            i += 1
-        if fd == -2:
-            return -1
-        if fd < 0:
-            return fail("cannot read adjacent Capsule.t4")
-        adjacent = true
-        return fd
-
-pub func discovering() -> Bool:
-    return adjacent
-
-pub func matches_entry(start: Int, end: Int) -> Bool:
-    if end - start != path_size - prefix:
-        return false
-    var i = start
-    while i < end:
-        if source[i] != path[prefix + i - start]:
-            return false
-        i += 1
-    root_size = prefix
-    return true
-
-pub func manifest() -> Int
-uses io:
-    unsafe:
-        let dir = log.open(-100, path.ptr as *const u8, 65536)
-        if dir < 0:
-            return nearby()
-        linux.close(dir as i64)
-    if materializing():
-        return fail("materialize requires one signed file")
-    if path_size == 0 || path_size >= 4080:
-        return fail("invalid project directory")
-    prefix = path_size
-    if path[prefix - 1] != 47:
-        path[prefix] = 47
-        prefix += 1
-    root_size = prefix
-    path[bucket(prefix, "Capsule.t4")] = 0
-    let fd = candidate(false)
-    if fd < 0:
-        return fail("project requires Capsule.t4")
-    locate_file(path_view(), wire.text_view(""))
-    return fd
-
 pub func has_provider() -> Bool:
-    return runtime_object != 0
-
-pub func external_files() -> Int:
-    return external_count
-
-// A project may declare more objects than one program imports. The linker
-// drops the unused ones; an explicit --link-object is always required.
-pub func project_object(name: wire.View) -> Int
-uses io:
-    if external_count >= 32:
-        return fail("expected at most 32 TOBJ inputs")
-    externals[external_count] = -generated(name)
-    source[used] = 0
-    used += 1
-    external_count += 1
-    return external_count
-
-pub func optional_object(index: Int) -> Bool:
-    return externals[index] < 0
-
-pub func drop_object(index: Int) -> Int:
-    external_count -= 1
-    for i in index..<external_count:
-        externals[i] = externals[i + 1]
-    return external_count
-
-pub func external_file(index: Int) -> Int
-uses io:
-    var input = argument_view(0)
-    if externals[index] < 0:
-        unsafe:
-            input = wire.View(data: __method.offset(source.ptr as *const u8,
-                -externals[index] as isize), len: 1)
-    else:
-        input = argument_view(externals[index])
-    let fd = log.open(-100, input.data, 0)
-    if fd < 0:
-        return fail("cannot open TOBJ input")
-    return read_source(fd)
-
-pub func reading_interface() -> Bool:
-    return interface_file
-
-pub func provider() -> Int
-uses io:
-    if runtime_object == 0:
-        return fail("privacy broker runtime object is required for consent/token use")
-    let input = argument_view(runtime_object)
-    let fd = log.open(-100, input.data, 0)
-    if fd < 0:
-        return fail("cannot open runtime object")
-    return read_source(fd)
-
-// Append a linker input to the bounded source arena. Only the script is tokenized.
-pub func link_input(script: Bool) -> Int
-uses io:
-    var arg = object_path
-    if script:
-        arg = script_path
-    let input = argument_view(arg)
-    let fd = log.open(-100, input.data, 0)
-    if fd < 0:
-        return fail("cannot open linker input")
-    return read_source(fd)
-
-pub func entry(first: Int, last: Int) -> Int
-uses io:
-    if first >= last || first + 4095 - prefix <= last || source[first] == 47:
-        return fail("expected a relative entry path")
-    var i = first
-    var at = prefix
-    while i < last:
-        let c = source[i]
-        if c == 92 || c == 0 || c == 46 && source[i + 1] == 46:
-            return fail("invalid entry path")
-        path[at] = c
-        at += 1
-        if c == 47:
-            prefix = at
-        i += 1
-    path[at] = 0
-    path_size = at
-    return at
-
-// A file whose declared name matches its path can import siblings from
-// the module root (app/main.t4 importing lib.worker, for example). Unnamed
-// entries and Capsule paths retain their own resolution rules.
-pub func module_root(first: Int, end: Int) -> Int
-uses io:
-    if root_size != 0 || first == end || path_size == 0:
-        return prefix
-    var start = placed(first, end)
-    if start < 0 && complete_path():
-        start = placed(first, end)
-    if start >= 0:
-        prefix = start
-    return prefix
-
-// The offset where the declared module path begins in the entry path, or
-// -1 if the file is not where that module must be.
-pub func placed(first: Int, end: Int) -> Int:
-    var stem = path_size
-    while stem > 0 && path[stem - 1] != 46:
-        stem -= 1
-    let start = stem - 1 - (end - first)
-    if start < 0 || start > 0 && path[start - 1] != 47:
-        return -1
-    var i = first
-    while i < end:
-        var c = source[i]
-        if c == 46:
-            c = 47u8
-        if path[start + i - first] != c:
-            return -1
-        i += 1
-    return start
-
-// The current directory can lie inside the module root.
-func complete_path() -> Bool
-uses io:
-    if path_size == 0 || path[0] == 47:
-        return false
-    var n = 0
-    unsafe:
-        n = linux.syscall2(79u64, root_scratch.ptr as u64, 4096u64) as Int
-    if n <= 1 || n + path_size >= 4095:
-        return false
-    root_scratch[n - 1] = 47
-    var first = 0
-    while first + 1 < path_size && path[first] == 46 && path[first + 1] == 47:
-        first += 2
-    let moved = n - first
-    var i = path_size
-    while i >= first:
-        path[i + moved] = path[i]
-        i -= 1
-    i = 0
-    while i < n:
-        path[i] = root_scratch[i]
-        i += 1
-    path_size += moved
-    prefix += moved
-    return true
-
-// Whether the entry file is where its declared module must be.
-// Reuse the input arena only between independent tooling documents.
-pub func reset_document() -> Int:
-    used = 0
-    source[0] = 0u8
-    return 0
-
-pub func read_document(fd: Int) -> Int
-uses io:
-    reset_document()
-    read_source(fd)
-    source[used] = 0u8
-    return used - 1
-
-pub func read_source(fd: Int) -> Int
-uses io:
-    let start = used
-    unsafe:
-        while used < 16777216:
-            let dest = __method.offset(source.ptr as *mut u8, used as isize)
-            let cap = (16777216 - used) as usize
-            let count = linux.read(fd as i64, dest, cap) as Int
-            if count == -4:
-                continue
-            if count < 0:
-                return fail("source read failed")
-            if count == 0:
-                break
-            used += count
-    sha.count(11, used - start)
-    if embedded_file == fd + 1:
-        embedded_file = 0
-    else if log.active():
-        let edits = log.observe(fd, view(start, used - start))
-        if edits != 0:
-            append("\n// tetra surface dev:")
-            if edits & 1 != 0:
-                append(" token")
-            if edits & 2 != 0:
-                append(" recipe")
-            if edits & 4 != 0:
-                append(" source")
-            if edits & 8 != 0:
-                append(" block")
-            if edits & 16 != 0:
-                append(" morph")
-            append("\n")
-    linux.close(fd as i64)
-    if used >= 16777216:
-        return fail("source arena exhausted")
-    source[used] = 10
-    used += 1
-    return start
-
-// Application modules and their ordered parts can have live editor versions.
-// Compiler assets always take the original read and digest-verification paths.
-func live_source(id: Int) -> Int
-uses io:
-    let doc = analysis.sheet_proposed(id)
-    if doc.len < 0 || used >= 16777216 - doc.len || !analysis.sheet_bind(id, used, doc.len):
-        return fail("editor source limit")
-    let start = used
-    if doc.len > 0:
-        generated(doc)
-    append("\n")
-    return start
-
-pub func read_module(fd: Int) -> Int
-uses io:
-    if !analysis.workspace() || embedded_file == fd + 1:
-        return read_source(fd)
-    if virtual_input != 0:
-        let live = virtual_input
-        virtual_input = 0
-        linux.close(fd as i64)
-        return live_source(live)
-    let name = log.resolve(fd)
-    let id = analysis.sheet_lookup(name)
-    if id > 0 && analysis.sheet_version(id) >= 0:
-        linux.close(fd as i64)
-        return live_source(id)
-    let offset = read_source(fd)
-    let doc = view(offset, used - offset - 1)
-    if analysis.validating():
-        if id == 0 || analysis.sheet_text(id).len != doc.len:
-            return fail("dependency changed during rename")
-        let before = analysis.sheet_text(id)
-        for i in 0..<doc.len:
-            if wire.view_byte(before, i) != wire.view_byte(doc, i):
-                return fail("dependency changed during rename")
-        used = offset
-        return live_source(id)
-    if !analysis.sheet_bind(analysis.sheet_add(name, doc, -1), offset, doc.len):
-        return fail("editor workspace exhausted")
-    return offset
-
-var editor_start: Int
-
-pub func overlay(libs: Int) -> Int
-uses io:
-    let id = analysis.sheet_entry()
-    let name = analysis.sheet_path(id)
-    if name.len > 0:
-        select_input(name)
-        opened = 1
-    libraries = libs
-    editor_start = live_source(id)
-    return editor_start
-
-pub func editor_source() -> Int:
-    return editor_start
-
-// Default standard library lookup walks the source ancestors. Explicit -I roots take
-// precedence and restrict this search. Never resolve a relative user import this way.
-func open_module() -> Int
-uses io:
-    unsafe:
-        return log.open(-100, module_path.ptr as *const u8, 0)
-
-func open_below(dir: Int) -> Int
-uses io:
-    var i = dir
-    var j = prefix
-    while path[j] != 0:
-        if i == 4095:
-            return -1
-        module_path[i] = path[j]
-        j += 1
-        i += 1
-    module_path[i] = 0
-    return open_module()
-
-// Only digest-checked compiler resources can use this path. An application
-// with its own -I list must not need to add the compiler's implementation
-// directory to the set of importable packages.
-func declared_source() -> Int
-uses io:
-    compiler_asset = true
-    let declared = search_paths()
-    compiler_asset = false
-    return declared
-
-// An installed compiler carries its own files and looks here only for what it lacks. So a compiler
-// in or below a checkout does not depend on the state of its sources.
-func nearby_source() -> Int
-uses io:
-    // Preserve pinned providers under the source roots. Never probe the
-    // compiler's ancestors for assets missing from a retained test image.
-    if testing() && case_options[13] != 0:
-        return standard_source(true)
-    var dir: Int = 0
-    unsafe:
-        let exe = "/proc/self/exe\x00"
-        let file = exe.ptr as *const u8
-        let dst = module_path.ptr as *mut u8
-        dir = linux.syscall3(89u64, file as u64, dst as u64, 4096u64) as Int
-    if dir > 0 && dir < 4096:
-        while dir > 1:
-            dir -= 1
-            while dir > 0 && module_path[dir - 1] != 47:
-                dir -= 1
-            if dir <= 1:
-                break
-            let fd = open_below(dir)
-            if fd >= 0:
-                return fd
-    return standard_source(true)
-
-func standard_source(provider: Bool) -> Int
-uses io:
-    if roots != 0 || prefix > 4091:
-        return -1
-    let lib = path[prefix] == 108 && path[prefix + 1] == 105
-    if !provider && (!lib || path[prefix + 2] != 98 || path[prefix + 3] != 47):
-        return -1
-    var dir = prefix
-    var floor = 0
-    if test_base_size != 0 && dir > 0 && path[0] == 47:
-        unsafe:
-            if !inside_image(wire.View(data: path.ptr as *const u8, len: dir)):
-                return -1
-        floor = test_base_size
-    while dir > 0:
-        dir -= 1
-        while dir > 0 && path[dir - 1] != 47:
-            dir -= 1
-        if dir < floor || dir == 0 && path[0] == 47:
-            break
-        var i: Int = 0
-        while i < dir:
-            module_path[i] = path[i]
-            i += 1
-        let fd = open_below(i)
-        if fd >= 0:
-            return fd
-    return -1
-
-// Only the requested resource can become part of generated code. Always
-// validate the full SHA-256, even when a search root provides the asset.
-pub func verified(row: borrow String) -> Int
-uses io:
-    return checked(pins.path(row), pins.digest(row))
-
-pub func checked(name: wire.View, digest: wire.View) -> Int
-uses io:
-    let start = asset_view(name)
-    if !bundle.same(sha.hex(view(start, length() - 1 - start)), digest):
-        return failure("unexpected compiler asset digest: ", name)
-    return start
-
-// Whether the source that was read last, from an offset on, is the pinned file of a row.
-pub func pinned(offset: Int, row: borrow String) -> Bool
-uses io:
-    return bundle.same(sha.hex(view(offset, length() - 1 - offset)), pins.digest(row))
-
-pub func asset_view(name: wire.View) -> Int
-uses io:
-    if prefix + name.len >= 4096:
-        return fail("compiler asset path too long")
-    var i: Int = 0
-    while i < name.len:
-        path[prefix + i] = wire.view_byte(name, i) as u8
-        i += 1
-    path[prefix + i] = 0
-    var fd = declared_source()
-    var data = wire.text_view("")
-    if fd < 0:
-        data = bundle.lookup(name)
-    if fd < 0 && data.len == 0:
-        fd = nearby_source()
-    locate_file(name, wire.text_view(""))
-    if fd >= 0:
-        return read_source(fd)
-    if data.len == 0:
-        return failure("compiler asset not found; supply the Tetra root with -I: ", name)
-    let start = generated(data)
-    append("\n")
-    return start
-
-pub func package_id() -> Int:
-    return dependency_origin
-
-pub func project_root(id: Int, fd: Int) -> Int
-uses io:
-    if id != capsule_count || id >= 128:
-        return fail("too many or unordered package roots")
-    let dir = log.resolve(fd)
-    for i in 0..<id:
-        if capsule_size[i] == dir.len && within(i, dir):
-            return fail("two Capsule identities share one directory")
-    capsule_base[id] = generated(dir)
-    capsule_size[id] = dir.len
-    capsule_count += 1
-    return id
-
-func within(id: Int, file: wire.View) -> Bool:
-    let size = capsule_size[id]
-    if size > file.len || size > 1 && size < file.len && wire.view_byte(file, size) != 47:
-        return false
-    let start = capsule_base[id]
-    var i = 0
-    while i < size:
-        if source[start + i] as Int != wire.view_byte(file, i):
-            return false
-        i += 1
-    return true
-
-// A dependency can live below another source root. Neither the module
-// spelling nor the search path that found it determines its permissions.
-func choose_owner(fd: Int) -> Int
-uses io:
-    let file = log.resolve(fd)
-    var best = 0
-    for i in 0..<capsule_count:
-        if capsule_size[i] > best && within(i, file):
-            best = capsule_size[i]
-            dependency_origin = i
-    capsule_member = best != 0
-    if !capsule_member && resolved != 1:
-        return fail("source resolved outside its Capsule graph")
-    return dependency_origin
-
-pub func project_source(id: Int, root: wire.View) -> Int
-uses io:
-    if root.len == 0 || root.len > 4090 || wire.view_byte(root, 0) != 47:
-        return fail("expected an absolute project source root")
-    if dependency_count >= 2047:
-        return fail("too many project source roots")
-    dependency_count += 1
-    owners[dependency_count] = id
-    dependency_start[dependency_count] = generated(root)
-    dependency_end[dependency_count] = used
-    return dependency_count
-
-// Declared interfaces are a fallback for modules without project sources.
-pub func interface_source(root: wire.View) -> Int
-uses io:
-    let id = project_source(0, root)
-    if artifact_root > id:
-        artifact_root = id
-    return id
+    return has(RUNTIME_OBJECT)
 
 pub func links_objects() -> Bool:
-    return native_scalars() && !kernel() && representation == 0 && (command == 1 || command == 9)
+    return native_scalars() && format() == EXE && (command == BUILD || command == RUN)
 
-func package_path(id: Int) -> Int:
-    var n: Int = 0
-    while !project_paths && n < root_size:
-        module_path[n] = path[n]
-        n += 1
-    var i = dependency_start[id]
-    while i < dependency_end[id]:
-        module_path[n] = source[i]
-        n += 1
-        i += 1
-    module_path[n] = 47
-    return n + 1
-
-pub func dependency(first: Int, end: Int) -> Int
-uses io:
-    if dependency_count >= 127 || root_size + end - first > 4079 || source[first] == 47:
-        return fail("expected a local dependency path")
-    var i = first
-    while i < end:
-        if source[i] == 92 || source[i] == 0:
-            return fail("invalid local dependency path")
-        i += 1
-    dependency_count += 1
-    owners[dependency_count] = dependency_count
-    dependency_start[dependency_count] = first
-    dependency_end[dependency_count] = end
-    let n = package_path(dependency_count)
-    let name = "Capsule.t4"
-    i = 0
-    while i < name.len:
-        module_path[n + i] = name[i]
-        i += 1
-    module_path[n + i] = 0
-    let fd = open_module()
-    if fd < 0:
-        return fail("cannot open dependency Capsule.t4")
-    return read_source(fd)
-
-func from_root(id: Int) -> Int
-uses io:
-    var n = package_path(id)
-    var j = prefix
-    while path[j] != 0:
-        if n >= 4095:
-            return fail("dependency module path too long")
-        module_path[n] = path[j]
-        n += 1
-        j += 1
-    module_path[n] = 0
-    return open_module()
-
-func package_module() -> Int
-uses io:
-    var id: Int = 1
-    while id <= dependency_count:
-        let fd = from_root(id)
-        if fd >= 0:
-            resolved = 2
-            dependency_origin = owners[id]
-            return fd
-        id += 1
-    return -1
-
-func search_paths() -> Int
-uses io:
-    resolved = 1
-    // Never turn a declared package into trusted library code by also passing
-    // its directory with -I. Compiler-provided files use explicit roots only.
-    if !compiler_asset && !project_paths && dependency_count != 0:
-        let lib = prefix <= 4091 && path[prefix] == 108 && path[prefix + 1] == 105 &&
-            path[prefix + 2] == 98 && path[prefix + 3] == 47
-        if lib:
-            let package_fd = package_module()
-            if package_fd >= 0:
-                return package_fd
-    var i: Int = 0
-    while i < roots:
-        let start = paths[i]
-        var n: Int = 0
-        while arguments[start + n] != 0 && n < 4094:
-            module_path[n] = arguments[start + n]
-            n += 1
-        module_path[n] = 47
-        n += 1
-        var j = prefix
-        while path[j] != 0 && n < 4095:
-            module_path[n] = path[j]
-            j += 1
-            n += 1
-        if n == 4095:
-            return fail("module search path too long")
-        module_path[n] = 0
-        let fd = open_module()
-        if fd >= 0:
-            return fd
-        i += 1
-    // compiler_source must try the compiler's own pinned files before
-    // falling back to implicit source ancestors. A historical lib/ can
-    // contain another revision of the same installed module.
-    if prefer_installed || compiler_asset:
-        return -1
-    return standard_source(false)
-
-func candidate(allow_roots: Bool) -> Int
-uses io:
-    resolved = 0
-    unsafe:
-        let fd = log.open(-100, path.ptr as *const u8, 0)
-        if fd >= 0 || !allow_roots:
-            return fd
-        if fd == -2 && analysis.workspace():
-            let id = analysis.sheet_lookup(path_view())
-            if id > 0 && analysis.sheet_version(id) >= 0:
-                let handle = linux.syscall2(319u64, path.ptr as u64, 1u64) as Int
-                if handle >= 0:
-                    virtual_input = id
-                    return handle
-    return search_paths()
-
-func extension(i: Int, ending: borrow String, root: Int) -> Int
-uses io:
-    if i + ending.len >= 4096:
-        return fail("module path too long")
-    var j: Int = 0
-    while j < ending.len:
-        path[i + j] = ending[j]
-        j += 1
-    path[i + j] = 0
-    if root != 0:
-        return from_root(root)
-    if project_paths:
-        return search_paths()
-    // A service must not shadow the generated transport's trusted imports.
-    if mesh() && i >= prefix + 4 && path[prefix] == 108 && path[prefix + 1] == 105:
-        if path[prefix + 2] == 98 && path[prefix + 3] == 47:
-            return search_paths()
-    return candidate(true)
-
-pub func workspace() -> Int
-uses io:
-    if prefix > 4060:
-        return fail("workspace path too long")
-    let end = bucket(prefix, "../Tetra.workspace")
-    path[end] = 0
-    let fd = candidate(false)
-    if fd < 0:
-        return fail("service link requires Tetra.workspace")
-    return fd
-
-pub func member(first: Int, last: Int, entry0: Int, end: Int) -> Int
-uses io:
-    if prefix + last - first + end - entry0 >= 4060:
-        return fail("service module path too long")
-    var at = bucket(prefix, "../")
-    var i = first
-    while i < last:
-        path[at] = source[i]
-        at += 1
-        i += 1
-    path[at] = 47
-    at += 1
-    if entry0 == 0:
-        at = bucket(at, "Capsule.t4")
-    else:
-        i = entry0
-        while i < end:
-            let c = source[i]
-            if c == 47 || c == 92 || c == 0 || c == 46 && source[i + 1] == 46:
-                return fail("unsafe service entry path")
-            path[at] = c
-            at += 1
-            i += 1
-    path[at] = 0
-    let fd = candidate(false)
-    if fd < 0:
-        return fail("cannot load workspace service")
-    if entry0 != 0:
-        remember_path()
-    return fd
-
-func bucket(at: Int, name: borrow String) -> Int:
-    var i: Int = 0
-    while i < name.len:
-        path[at + i] = name[i]
-        i += 1
-    return at + i
-
-pub func open_application(start: Int, end: Int, route: Int) -> Int
-uses io:
-    if roots == 0 && end - start >= 4 && route < 7 && source[start] == 108 &&
-       source[start + 1] == 105 && source[start + 2] == 98 && source[start + 3] == 46:
-        prefer_installed = true
-    let fd = open_source(start, end, route)
-    prefer_installed = false
-    return fd
-
-func variants(start: Int, end: Int, route: Int, root: Int) -> Int
-uses io:
-    var fd: Int = -1
-    if prefix + end - start >= 4091:
-        return fail("module name too long")
-    var i = prefix
-    var j = start
-    var leaf = start
-    while j < end:
-        var c = source[j]
-        if c == 46:
-            c = 47
-            leaf = j + 1
-        path[i] = c
-        i += 1
-        j += 1
-    if route == 7 || route == 8:
-        // Compiler-injected runtime modules are not application-relative imports.
-        if route == 7:
-            path[bucket(i, ".t4")] = 0
-        else:
-            if i >= 4090:
-                return fail("runtime path too long")
-            path[bucket(i, ".tetra")] = 0
-        fd = declared_source()
-        if fd < 0:
-            // This route is only for runtime modules injected by the compiler.
-            // A bundled module has no user-supplied sibling .parts directory.
-            var n = 0
-            while path[prefix + n] != 0:
-                module_path[n] = path[prefix + n]
-                n += 1
-            module_path[n] = 0u8
-            fd = bundle.open(path_view())
-            if fd >= 0:
-                embedded_file = fd + 1
-        if fd < 0:
-            fd = nearby_source()
-        if fd < 0:
-            return fail("compiler runtime not found; supply its parent with -I")
-        remember_path()
-        if embedded_file == fd + 1:
-            opened = 0
-        return fd
-    fd = extension(i, ".t4", root)
-    if fd < 0:
-        fd = extension(i, ".tetra", root)
-    if fd < 0 && route == 0:
-        fd = extension(i, ".t4i", root)
-        interface_file = fd >= 0
-    if fd < 0 && route != 0:
-        if i + end - leaf >= 4080:
-            return fail("module path too long")
-        let at = i - (end - leaf)
-        if route == 2:
-            i = bucket(at, "base")
-        if route == 3:
-            i = bucket(at, "data")
-        if route == 4:
-            i = bucket(at, "io")
-        if route == 5:
-            i = bucket(at, "surface")
-        if route == 6:
-            i = bucket(at, "widgets")
-        path[i] = 47
-        i += 1
-        while leaf < end:
-            path[i] = source[leaf]
-            i += 1
-            leaf += 1
-        fd = extension(i, ".t4", root)
-        if fd < 0:
-            fd = extension(i, ".tetra", root)
-    return fd
-
-// Try spellings in priority order within a root. A match in another
-// project root is ambiguous, even if the two suffixes are different.
-func project_module(start: Int, end: Int, route: Int) -> Int
-uses io:
-    var found = -1
-    var selected_interface = false
-    var id = 1
-    while id <= dependency_count && (found < 0 || id < artifact_root):
-        interface_file = false
-        let fd = variants(start, end, route, id)
-        if fd >= 0:
-            if found >= 0:
-                return failure("duplicate module: ", view(start, end - start))
-            found = fd
-            selected_interface = interface_file
-        id += 1
-    if found >= 0:
-        resolved = 2
-        interface_file = selected_interface
-        let file = log.resolve(found)
-        for i in 0..<file.len:
-            module_path[i] = wire.view_byte(file, i) as u8
-        module_path[file.len] = 0
-    return found
-
-pub func open_source(start: Int, end: Int, route: Int) -> Int
-uses io:
-    dependency_origin = 0
-    capsule_member = false
-    interface_file = false
-    var fd: Int = -1
-    if end > start:
-        if route == 7 || route == 8:
-            return variants(start, end, route, 0)
-        if project_paths:
-            fd = project_module(start, end, route)
-        if fd < 0:
-            fd = variants(start, end, route, 0)
-    else:
-        fd = candidate(false)
-    if fd < 0 && prefer_installed:
-        return -2
-    // The catalog can point at the import and name it, even when no
-    // search root supplied a candidate path.
-    if fd < 0 && end > start:
-        return -1
-    if fd < 0:
-        return failure("cannot open ", path_view())
-    if project_paths:
-        choose_owner(fd)
-    remember_path()
-    return fd
-
-pub func current_path() -> wire.View:
-    if opened == 0:
-        return wire.text_view("")
-    opened = 0
-    return path_view()
-
-func path_view() -> wire.View:
-    var n: Int = 0
-    unsafe:
-        if resolved != 0:
-            while module_path[n] != 0:
-                n += 1
-            return wire.View(data: module_path.ptr as *const u8, len: n)
-        while path[n] != 0:
-            n += 1
-        return wire.View(data: path.ptr as *const u8, len: n)
-
-func remember_path() -> Int
-uses io:
-    opened = 1
-    locate_file(path_view(), wire.text_view(""))
-    if debug():
-        if file_count == MODULES || used > 16777216 - 4096:
-            return fail("debug source path limit")
-        file_count += 1
-        filenames[file_count] = used
-        var at0: Int = 0
-        while true:
-            var value = path[at0]
-            if resolved != 0:
-                value = module_path[at0]
-            source[used] = value
-            used += 1
-            if value == 0:
-                break
-            at0 += 1
-    return file_count
+// One directory or, with a negative value, one variable for a WASI program. Zero is the end.
+pub func wasi_option(i: Int) -> Int:
+    return use_at(WASI, i)
 
 pub func destination() -> wire.View:
     var n: Int = 0
@@ -3342,7 +772,8 @@ pub func saving() -> Bool:
     return output[0] != 0 && image_fd == 0 && !testing()
 
 pub func mode() -> Int:
-    if wasm() || render_ir() || tsir() || listing() || native_object() || flat():
+    if targets.has(targets.MODULE) || render_ir() || tsir() || listing() || native_object() ||
+       flat():
         return 420
     return 493
 
@@ -3355,12 +786,12 @@ uses io:
         unsafe:
             let image = linux.memfd_create(name.ptr as *const u8, linux.MFD_CLOEXEC as u32)
             if image < 0i64:
-                return fail("cannot allocate a temporary executable")
+                return errors.fail("cannot allocate a temporary executable")
             return image as Int
-    return fail("missing output destination")
+    return errors.fail("missing output destination")
 
 pub func watching() -> Bool:
-    return watch_requested
+    return has(WATCH)
 
 // Build for the development loop of a Surface program.
 pub func develop() -> Int:
@@ -3369,78 +800,4 @@ pub func develop() -> Int:
 
 // The author of the program looks at it: its Surface inspector is there.
 pub func inspected() -> Bool:
-    return development || watch_requested || debug()
-
-pub func stage_watch(fd: Int, channel: Int) -> Int:
-    watch_output = fd
-    watch_channel = channel
-    return fd
-
-// A NUL-terminated key=value pair in stable storage. Include names, never
-// values, in the fingerprint so changing a grant can restart a watched app.
-pub func inherit(pair: wire.View, key: wire.View) -> Int
-uses io:
-    if inherited >= 4112 || pair.len < key.len + 2 || wire.view_byte(pair, pair.len - 1) != 0:
-        return fail("invalid program environment")
-    if watch_output > 0:
-        stream.write(watch_output, key)
-        stream.write(watch_output, wire.text_view("\x00"))
-    unsafe:
-        let slot = __method.offset(environment.ptr as *mut u64, inherited as isize)
-        slot.write(pair.data as u64)
-    inherited += 1
-    return inherited
-
-// Only a worker that reached the ordinary launch point may stage an image.
-func stage_image(fd: Int) -> Int
-uses io:
-    if linux.lseek(fd as i64, 0i64, 0) != 0i64:
-        return fail("cannot rewind watch image")
-    while true:
-        let n = linux.syscall4(40u64, watch_output as u64, fd as u64, 0u64, 16777216u64)
-        if n == 0i64:
-            break
-        if n < 0i64 && n != -4i64:
-            return fail("cannot stage watch image")
-    linux.close(watch_output as i64)
-    stream.write(watch_channel, wire.text_view("\x01"))
-    unsafe:
-        let dst = permission.ptr as *mut u8
-        if linux.read(watch_channel as i64, dst, 1usize) != 1i64 || permission[0] != 1:
-            linux.close(fd as i64)
-            return 0
-    linux.close(watch_channel as i64)
-    return 1
-
-// The kernel loads the final ELF, including its normal dynamic linker when needed.
-// Forward program arguments and only the environment selected by the driver.
-pub func launch(fd: Int) -> Int
-uses io:
-    if watch_output > 0 && stage_image(fd) == 0:
-        return 0
-    let empty = "\x00"
-    unsafe:
-        let base = arguments.ptr as *const u8
-        let argv = vector.ptr as *mut u64
-        var name = __method.offset(base, program as isize)
-        if testing():
-            name = test_path.ptr as *const u8
-        __method.write(argv, name as u64)
-        var i = program_args
-        var n: Int = 1
-        while i < argument_end:
-            if n >= 512:
-                return fail("too many program arguments")
-            let next = __method.offset(base, i as isize)
-            let slot = __method.offset(argv, n as isize)
-            slot.write(next as u64)
-            n += 1
-            i = next_arg(i)
-        let end = __method.offset(argv, n as isize)
-        end.write(0u64)
-        // execveat(fd, "", argv, envp, AT_EMPTY_PATH).
-        let path0 = empty.ptr as *const u8
-        let envp = environment.ptr as *const u64
-        linux.syscall5(322u64, fd as u64, path0 as u64, argv as u64, envp as u64, 4096u64)
-    linux.close(fd as i64)
-    return fail("cannot launch Linux program")
+    return development || has(WATCH) || debug()

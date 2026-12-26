@@ -18,6 +18,11 @@ import commands.vault as vault
 import base.output as bin
 import base.files as files
 import base.host as host
+import base.argv as argv
+import base.finder as finder
+import base.settings as settings
+import build.options as options
+import base.errors as errors
 import base.targets as targets
 
 func target() -> Int
@@ -26,7 +31,7 @@ uses io:
         return 0
     let id = targets.parse(str.text(flags.value("target")))
     if id == 0:
-        return host.fail("invalid Capsule target")
+        return errors.fail("invalid Capsule target")
     return id
 
 func input(id: Int) -> Int
@@ -89,10 +94,10 @@ uses io:
 
 func produce(at: Int) -> Int
 uses io:
-    let build = host.argument(at, "build")
-    if !build && !host.argument(at, "check"):
+    let build = argv.argument(at, "build")
+    if !build && !argv.argument(at, "check"):
         return output.invalid("usage: tetra eco artifacts build|check [options] [Capsule.t4]")
-    let result = flags.command(host.next_arg(at), "target: all-targets jobs: check lock:",
+    let result = flags.command(argv.next_arg(at), "target: all-targets jobs: check lock:",
         "Build or check library artifacts for a Capsule and its dependencies.")
     if result >= 0:
         return result
@@ -102,18 +107,18 @@ uses io:
         return output.invalid("expected one project and --target or --all-targets")
     var jobs: Int = 1
     if flags.has("jobs"):
-        jobs = host.positive(flags.position("jobs"))
+        jobs = argv.positive(flags.position("jobs"))
         if jobs > 4:
             return output.invalid("expected at most four parallel builds")
     let path = input(flags.at(0))
     let id = graph.require(cap.load(paths.absolute(path)))
     let mask = artifacts.select_targets(id, platform, all)
     if mask == 0:
-        return host.fail("artifacts require a native object target")
+        return errors.fail("artifacts require a native object target")
     graph.select_lock(flags.path("lock"))
     let dry = !build || flags.has("check")
     if !artifacts.sync(id, platform, all, jobs, dry):
-        return host.fail("missing or stale artifacts; repair with eco artifacts build")
+        return errors.fail("missing or stale artifacts; repair with eco artifacts build")
     if dry:
         return doc.done("Artifacts current: ", path)
     return doc.done("Artifacts built: ", path)
@@ -175,64 +180,131 @@ uses io:
     doc.write(out, needs.encode(raw), kind)
     return doc.done("NeedMap written: ", out)
 
-func history_help(op: Int) -> Int
+// The options of one history command. Return its number, or zero for another command.
+func history_command(op: Int) -> Int
 uses io:
-    let at = host.next_arg(op)
     flags.reset()
     flags.declare("root:")
-    if host.argument(op, "commit"):
+    if argv.argument(op, "log"):
+        return host.LOG
+    if argv.argument(op, "branch"):
+        return host.BRANCH
+    if argv.argument(op, "diff"):
+        return host.DIFF
+    if argv.argument(op, "commit"):
         flags.declare("m: dev-seed-stdin")
-        return flags.usage(at, "Commit the current content with -m MESSAGE.", 1)
-    if host.argument(op, "branch"):
-        return flags.usage(at, "Create branch NAME [BASE].", 1)
-    if host.argument(op, "diff"):
-        return flags.usage(at, "Compare revisions BEFORE AFTER.", 1)
-    if host.argument(op, "merge"):
+        return host.COMMIT
+    if argv.argument(op, "merge"):
         flags.declare("resolved dev-seed-stdin")
-        return flags.usage(at, "Merge REVISION into the current branch.", 1)
-    if host.argument(op, "log"):
-        return flags.usage(at, "List history starting at [REVISION].", 1)
-    if host.argument(op, "push") || host.argument(op, "pull") || host.argument(op, "mirror"):
+        return host.MERGE
+    if argv.argument(op, "push") || argv.argument(op, "mirror"):
         flags.declare("trust-signer:")
-        return flags.usage(at, "Synchronize PACK with --trust-signer sha256:PUBLIC_KEY_DIGEST.", 1)
+        return host.PUSH
+    if argv.argument(op, "pull"):
+        flags.declare("trust-signer:")
+        return host.PULL
+    return 0
+
+func history_help(op: Int) -> Int
+uses io:
+    let at = argv.next_arg(op)
+    let command = history_command(op)
+    if command == host.COMMIT:
+        return flags.usage(at, "Commit the current content with -m MESSAGE.", 1)
+    if command == host.BRANCH:
+        return flags.usage(at, "Create branch NAME [BASE].", 1)
+    if command == host.DIFF:
+        return flags.usage(at, "Compare revisions BEFORE AFTER.", 1)
+    if command == host.MERGE:
+        return flags.usage(at, "Merge REVISION into the current branch.", 1)
+    if command == host.LOG:
+        return flags.usage(at, "List history starting at [REVISION].", 1)
+    return flags.usage(at, "Synchronize PACK with --trust-signer sha256:PUBLIC_KEY_DIGEST.", 1)
+
+// Read a history command. The compiler driver runs it, because it needs the project.
+func history(op: Int) -> Int
+uses io:
+    if op >= argv.end():
+        return errors.usage_error("expected an eco operation")
+    var command = history_command(op)
+    if command == 0:
+        return errors.usage_error("unknown eco command; run tetra eco --help")
+    if flags.scan(argv.next_arg(op)) != 0:
+        return 2
+    let n = flags.size()
+    if n > 2:
+        return errors.fail("expected a branch or object name")
+    for i in 0..<n:
+        settings.add_use(settings.REVISION, flags.place(i))
+    settings.choose(settings.HISTORY_ROOT, flags.position("root"))
+    if command == host.MERGE:
+        if flags.has("resolved"):
+            command = host.RESOLVED
+        else if flags.has("dev-seed-stdin"):
+            return errors.fail("expected merge --resolved REVISION")
+    if command == host.RESOLVED && n != 1:
+        return errors.fail("expected merge --resolved REVISION")
+    if command == host.PUSH || command == host.PULL:
+        let trust = flags.position("trust-signer")
+        if n != 1 || !argv.starts_with(trust, "sha256:") || argv.next_arg(trust) - trust != 72:
+            return errors.fail("expected --trust-signer sha256:PUBLIC_KEY_DIGEST PACK")
+        settings.choose(settings.SIGNER, trust + 7)
+    if command == host.COMMIT:
+        settings.choose(settings.MESSAGE, flags.position("m"))
+        if n != 0 || !settings.has(settings.MESSAGE):
+            return errors.fail("expected commit -m MESSAGE")
+    if command == host.LOG && n > 1 || command == host.DIFF && n != 2:
+        return errors.fail("expected log [REVISION] or diff BEFORE AFTER")
+    if command == host.BRANCH && n < 1 || command == host.MERGE && n != 1:
+        return errors.fail("expected branch NAME [BASE] or merge REVISION")
+    settings.choose(settings.SEED_INPUT, flags.position("dev-seed-stdin"))
+    let root = host.history_root()
+    if root.len >= 4080:
+        return errors.fail("invalid history root")
+    host.begin(command)
+    finder.select_input(root)
     return -1
 
 pub func run(op: Int) -> Int
 uses io:
-    let at = host.next_arg(op)
+    let at = argv.next_arg(op)
     if flags.help(at):
-        if host.argument(op, "pack"):
+        if argv.argument(op, "pack"):
             bin.raw("usage: tetra eco pack [--project] [-o PATH] [Capsule.t4]\n")
             return bin.send(1)
-        if host.argument(op, "unpack"):
+        if argv.argument(op, "unpack"):
             bin.raw("usage: tetra eco unpack PACKAGE [-C DIR]\n")
             return bin.send(1)
-        if host.argument(op, "artifacts"):
+        if argv.argument(op, "artifacts"):
             bin.raw("usage: tetra eco artifacts <build|check> [options]\n")
             return bin.send(1)
-        if host.argument(op, "vault"):
+        if argv.argument(op, "vault"):
             bin.raw("usage: tetra eco vault <add|list|verify> [options]\n")
             return bin.send(1)
-    if host.argument(op, "verify"):
+    if argv.argument(op, "verify"):
         return verify(at)
-    if host.argument(op, "pack"):
+    if argv.argument(op, "pack"):
         return packages.pack(at)
-    if host.argument(op, "unpack") || host.argument(op, "materialize"):
-        return packages.unpack(at, host.argument(op, "materialize"))
-    if host.argument(op, "artifacts"):
+    if argv.argument(op, "unpack") || argv.argument(op, "materialize"):
+        return packages.unpack(at, argv.argument(op, "materialize"))
+    if argv.argument(op, "artifacts"):
         return produce(at)
-    if host.argument(op, "seed"):
-        if host.argument(at, "export"):
-            return export_seed(host.next_arg(at))
-        if host.argument(at, "import"):
-            return import_seed(host.next_arg(at))
+    if argv.argument(op, "seed"):
+        if argv.argument(at, "export"):
+            return export_seed(argv.next_arg(at))
+        if argv.argument(at, "import"):
+            return import_seed(argv.next_arg(at))
         return output.invalid("usage: tetra eco seed export|import [options]")
-    if host.argument(op, "needmap"):
+    if argv.argument(op, "needmap"):
         return needmap(at)
-    if host.argument(op, "vault"):
+    if argv.argument(op, "vault"):
         return vault.run(at)
-    if host.argument(op, "trust"):
+    if argv.argument(op, "trust"):
         return trust.run(at)
-    if flags.help(at):
+    if argv.argument(op, "pin"):
+        if options.prepare(op) != 0:
+            return errors.usage_error("unsupported option or multiple inputs")
+        return -1
+    if flags.help(at) && history_command(op) != 0:
         return history_help(op)
-    return -1
+    return history(op)

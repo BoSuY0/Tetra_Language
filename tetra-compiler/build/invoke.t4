@@ -8,7 +8,7 @@ import lib.core.wire as wire
 import lib.sys.linux as linux
 import link.tool as tool
 import base.files as files
-import base.host as host
+import base.errors as compiler_errors
 import base.process as process
 
 var detail: Int
@@ -53,7 +53,7 @@ uses io:
             let cwd = str.terminated(dir)
             unsafe:
                 if linux.syscall1(80u64, cwd.data as u64) != 0i64:
-                    return host.fail("cannot enter working directory")
+                    return compiler_errors.fail("cannot enter working directory")
         linux.syscall1(37u64, timeout as u64)
         return tool.exec(false)
     return finish(pid, capture, second)
@@ -74,7 +74,7 @@ uses io:
     let n = files.contents(tool.rewind(capture), output)
     linux.close(capture as i64)
     if n < 0:
-        return host.fail("system tool output exceeds 16 MiB")
+        return compiler_errors.fail("system tool output exceeds 16 MiB")
     var value = 0
     if trim:
         value = str.intern(lines.trim(wire.view(output, 0, n)))

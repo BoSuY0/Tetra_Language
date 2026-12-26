@@ -5,7 +5,7 @@ module link.web_imports
 import check.lexer as lex
 import check.code as ir
 import check.surface as surface
-import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 var functions: [66]Int
@@ -66,7 +66,7 @@ uses io:
     if binding(id) < n:
         return n
     if n == 66:
-        return host.fail("too many Surface host imports")
+        return errors.fail("too many Surface host imports")
     if kind <= 2:
         uses_adapter = true
     else if kind == 3:

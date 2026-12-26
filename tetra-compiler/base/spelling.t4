@@ -6,7 +6,8 @@ import check.lexer as lex
 import lib.core.wire as wire
 import base.output as bin
 import base.column as col
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 // Positions of the ends of all names. A name is never moved, because callers keep views. So
 // the text grows by blocks, and a name that does not fit into a block begins the next one.
@@ -74,9 +75,9 @@ uses io:
 func next_block(size: Int) -> Int
 uses io:
     if size >= BLOCK:
-        return host.fail("a name needs more than 32 MiB")
+        return errors.fail("a name needs more than 32 MiB")
     if limit > LAST:
-        return host.fail("all names together need more than 2016 MiB")
+        return errors.fail("all names together need more than 2016 MiB")
     if floor == 0:
         blocks = col.wide(64)
     floor = limit
@@ -96,7 +97,7 @@ pub func terminated(id: Int) -> wire.View
 uses io:
     let name = text(id)
     if name.len == 0 || !wire.no_nul(name):
-        host.fail("expected a nonempty name without embedded NULs")
+        errors.fail("expected a nonempty name without embedded NULs")
     return wire.View(data: name.data, len: name.len + 1)
 
 func bucket(name: wire.View) -> Int
@@ -186,8 +187,8 @@ uses io:
 pub func token(t: Int) -> Int
 uses io:
     if lex.kind(t) == 3:
-        return intern(host.view(lex.begin(t) + 1, lex.end(t) - lex.begin(t) - 2))
-    return intern(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+        return intern(corpus.view(lex.begin(t) + 1, lex.end(t) - lex.begin(t) - 2))
+    return intern(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
 
 pub func path(t: Int, end: Int) -> Int
 uses io:
@@ -196,7 +197,7 @@ uses io:
     let pos = bin.pos()
     var i = t
     while i < end:
-        bin.append(host.view(lex.begin(i), lex.end(i) - lex.begin(i)))
+        bin.append(corpus.view(lex.begin(i), lex.end(i) - lex.begin(i)))
         i += 1
     return capture(pos)
 

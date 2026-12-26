@@ -14,7 +14,8 @@ import build.temporary as stage
 import lib.core.wire as wire
 import base.output as bin
 import link.tool as tool
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 import base.targets as targets
 
 var target: Int
@@ -41,7 +42,7 @@ uses io:
     // Each program is built once. The project cache would only lose its own entries.
     tool.arg("--no-incremental")
     tool.option("--target=", wire.text_view(targets.name(target)))
-    if target == 1 || target == 14 || target == 15:
+    if targets.is(target, targets.RUNTIME):
         tool.arg("--memory-runtime-v2")
         if flags.has("islands-debug") && flags.enabled("islands-debug"):
             tool.arg("--islands-debug")
@@ -74,7 +75,7 @@ uses io:
     if !execute:
         return report.record(i, path, -1, 0, 0)
     var code: Int = 0
-    if target == 2:
+    if targets.is(target, targets.BROWSER):
         code = runner.web_file(directory, file, stem)
     else if wasm:
         code = runner.wasi_file(file, root, 30, false)
@@ -111,7 +112,7 @@ uses io:
         parent = paths.absolute(paths.parent(out))
         leaf = artifacts(out)
         if paths.kind(paths.join(parent, leaf)) != 0:
-            return host.fail("smoke artifact directory already exists")
+            return errors.fail("smoke artifact directory already exists")
     directory = stage.create(parent)
     published = directory
     if leaf != 0:
@@ -123,7 +124,7 @@ uses io:
     if leaf == 0:
         stage.close(directory)
     else if !stage.publish(directory, leaf):
-        return host.fail("cannot publish smoke artifacts")
+        return errors.fail("cannot publish smoke artifacts")
     return report.finish(target, n, debug, out, format)
 
 pub func run(at: Int) -> Int
@@ -136,8 +137,8 @@ uses io:
     let value = str.text(flags.option("target", "linux-x64"))
     target = targets.parse(value)
     if target == 0:
-        return host.unsupported_target(value)
-    if targets.bare(target):
+        return errors.unsupported_target(value)
+    if targets.is(target, targets.BARE):
         return output.invalid("smoke requires a hosted target")
     var format = output.TEXT
     if flags.has("format"):
@@ -147,22 +148,22 @@ uses io:
     let runtime = flags.option("runtime", "auto")
     if !str.is(runtime, "auto") && !str.is(runtime, "builtin") && !str.is(runtime, "selfhost"):
         return output.invalid("unknown runtime")
-    if flags.has("jobs") && host.positive(flags.position("jobs")) > 4:
+    if flags.has("jobs") && argv.positive(flags.position("jobs")) > 4:
         return output.invalid("use one to four parallel build jobs")
     root = paths.tool_root()
     let n = profile.load(target)
     let debug = flags.has("islands-debug") && flags.enabled("islands-debug")
     // Wasm reports the requested scope as not_run_nonclaim. Only native
     // Linux builds receive the flag that installs page guards.
-    wasm = target == 2 || target == 12
-    if debug && !wasm && target != 1 && target != 14 && target != 15:
+    wasm = targets.is(target, targets.MODULE)
+    if debug && !wasm && !targets.is(target, targets.RUNTIME):
         return output.invalid("--islands-debug requires a native Linux x86 target")
     if flags.has("list"):
         return report.list(target, n, debug, format, root)
     if root == 0:
-        return host.fail("smoke requires a source checkout")
+        return errors.fail("smoke requires a source checkout")
     let requested = flags.enabled("run")
     execute = requested && platforms.probe(target)
     if requested && wasm && !execute:
-        return host.fail("WebAssembly runner unavailable")
+        return errors.fail("WebAssembly runner unavailable")
     return test_all(n, debug, flags.path("report"))

@@ -7,7 +7,7 @@ import base.paths as paths
 import base.spelling as str
 import lib.core.wire as wire
 import base.files as files
-import base.host as host
+import base.errors as errors
 
 pub func word(c: Int) -> Bool:
     return c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 95
@@ -73,44 +73,44 @@ uses io:
     if http:
         start = 7
     else if !fields.starts(id, "https://"):
-        return host.fail("expected HTTPS registry origin")
+        return errors.fail("expected HTTPS registry origin")
     var end = s.len
     if wire.view_byte(s, end - 1) == 47:
         end -= 1
     var i = start
     if i >= end:
-        return host.fail("missing registry host")
+        return errors.fail("missing registry host")
     if wire.view_byte(s, i) == 91:
         i += 1
         while i < end && wire.view_byte(s, i) != 93:
             let h = wire.view_byte(s, i)
             if h != 58 && h != 46 && !word(h):
-                return host.fail("invalid IPv6 registry host")
+                return errors.fail("invalid IPv6 registry host")
             i += 1
         if i == end || i == start + 1:
-            return host.fail("invalid registry host")
+            return errors.fail("invalid registry host")
         i += 1
     else:
         while i < end && wire.view_byte(s, i) != 58:
             let c = wire.view_byte(s, i)
             if !word(c) && c != 45 && c != 46:
-                return host.fail("invalid registry host")
+                return errors.fail("invalid registry host")
             i += 1
     if i == start || http && !local(paths.slice(s, start, i)):
-        return host.fail("registry requires HTTPS except on loopback")
+        return errors.fail("registry requires HTTPS except on loopback")
     if i < end:
         if wire.view_byte(s, i) != 58:
-            return host.fail("invalid registry authority")
+            return errors.fail("invalid registry authority")
         i += 1
         var port: Int = 0
         while i < end:
             let digit = wire.view_byte(s, i) - 48
             if digit < 0 || digit > 9 || port > 6553:
-                return host.fail("invalid registry port")
+                return errors.fail("invalid registry port")
             port = port * 10 + digit
             i += 1
         if port == 0 || port > 65535:
-            return host.fail("invalid registry port")
+            return errors.fail("invalid registry port")
     return str.intern(paths.slice(s, 0, end))
 
 // A distribution store can be mounted below a service origin. Keep tokens
@@ -120,7 +120,7 @@ uses io:
     let s = str.text(id)
     let file = fields.starts(id, "git+file:///")
     if !file && !fields.starts(id, "git+https://"):
-        return host.fail("expected git+https:// or git+file:/// and a ref")
+        return errors.fail("expected git+https:// or git+file:/// and a ref")
     var i: Int = 12
     if !file:
         while i < s.len && wire.view_byte(s, i) != 47:
@@ -131,17 +131,17 @@ uses io:
     while i < s.len && wire.view_byte(s, i) != 35:
         let c = wire.view_byte(s, i)
         if c <= 32 || c == 127 || c == 63 || c == 92 || c == 34:
-            return host.fail("invalid Git origin")
+            return errors.fail("invalid Git origin")
         i += 1
     if i <= start || !word(wire.view_byte(s, i + 1)):
-        return host.fail("missing Git path or ref")
+        return errors.fail("missing Git path or ref")
     let hash = i
     i += 1
     while i < s.len:
         let b = wire.view_byte(s, i)
         if b == 46 && wire.view_byte(s, i + 1) == 46:
-            return host.fail("invalid Git ref")
+            return errors.fail("invalid Git ref")
         if !word(b) && b != 45 && b != 47 && b != 46:
-            return host.fail("invalid Git ref")
+            return errors.fail("invalid Git ref")
         i += 1
     return hash

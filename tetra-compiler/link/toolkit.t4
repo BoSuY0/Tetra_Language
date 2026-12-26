@@ -6,7 +6,7 @@ import check.ui as ui
 import base.json_writer as json
 import link.ui as bundle
 import base.output as bin
-import base.host as host
+import base.corpus as corpus
 
 func words(values: borrow String) -> Int:
     var i: Int = 0
@@ -120,7 +120,7 @@ func contains(i: Int, text: borrow String) -> Bool:
     var at = lex.begin(t)
     while at + text.len <= lex.end(t):
         var k: Int = 0
-        while k < text.len && (host.byte_at(at + k) | 32) == text[k] as Int:
+        while k < text.len && (corpus.byte_at(at + k) | 32) == text[k] as Int:
             k += 1
         if k == text.len:
             return true

@@ -14,6 +14,8 @@ import base.output as bin
 import check.product as product
 import check.layout as layout
 import base.host as host
+import base.corpus as corpus
+import base.targets as targets
 import check.symbols as sym
 import check.widths as lanes
 
@@ -65,7 +67,7 @@ uses io:
         lex.need("\"C\"")
         lex.need(")")
         return option(t, regs.C_ABI)
-    while !lex.accept(")"):
+    while !lex.skip(lex.CLOSE):
         let id = lex.ident()
         if lex.eq(id, "nomem"):
             option(id, regs.NOMEM)
@@ -77,7 +79,7 @@ uses io:
             option(id, regs.VOLATILE)
         else:
             return lex.syntax(id, "unknown assembly option")
-        if !lex.accept(","):
+        if !lex.skip(lex.COMMA):
             lex.need(")")
             break
     return options
@@ -93,7 +95,7 @@ uses io:
         return 1
     if bytes == 4:
         return 2
-    if bytes != 8 || host.i386():
+    if bytes != 8 || targets.machine() == targets.X86:
         return lex.error(t, "asm operand is wider than a target register")
     return 3
 
@@ -101,9 +103,10 @@ func bind(i: Int, alias: Int) -> Int
 uses io:
     let reg = alias >> 2
     // The sixth argument of a Linux call on i386 is in ebp.
-    let sixth = alias == 22 && host.i386() && modes[i] == INPUT &&
+    let sixth = alias == 22 && targets.machine() == targets.X86 && modes[i] == INPUT &&
         lex.eq(template, "\"int 0x80\"")
-    if !regs.allowed(alias) && !sixth || host.i386() && widths[i] == 0 && reg > 3:
+    if !regs.allowed(alias) && !sixth ||
+       targets.machine() == targets.X86 && widths[i] == 0 && reg > 3:
         return lex.error(names[i], "invalid asm register")
     let bit = 1 << reg
     if modes[i] & INPUT != 0:
@@ -129,7 +132,7 @@ uses io:
     bindings[count] = -1
     if lex.kind(t) == 3:
         let start = lex.begin(t) + 1
-        let word = host.view(start, lex.end(t) - start - 1)
+        let word = corpus.view(start, lex.end(t) - start - 1)
         let alias = regs.lookup(word, false)
         // Like the reference, target-independent check accepts a fixed
         // register of another architecture. A build must resolve every name.
@@ -196,7 +199,7 @@ uses io:
         return 0
     if c == 119:
         return 1
-    if c == 101 || c == 114 && host.i386():
+    if c == 101 || c == 114 && targets.machine() == targets.X86:
         return 2
     if c == 113 || c == 114:
         return 3
@@ -232,9 +235,9 @@ uses io:
         bin.pair(0xf, 0xa2)
     else if lex.eq(template, "\"xgetbv\""):
         bin.triple(0xf, 0x1, 0xd0)
-    else if host.i386() && lex.eq(template, "\"int 0x80\""):
+    else if targets.machine() == targets.X86 && lex.eq(template, "\"int 0x80\""):
         bin.pair(0xcd, 0x80)
-    else if host.i386() && lex.eq(template, "\"lock cmpxchg8b [esi]\""):
+    else if targets.machine() == targets.X86 && lex.eq(template, "\"lock cmpxchg8b [esi]\""):
         bin.pair(0xf0, 0xf)
         bin.pair(0xc7, 0xe)
     if bin.pos() != start:
@@ -269,7 +272,7 @@ uses io:
     return handle
 
 func saved(r: Int) -> Bool:
-    if host.i386():
+    if targets.machine() == targets.X86:
         return r == 3 || r >= 5
     return r == 3 || r == 6 || r == 7 || r >= 12
 
@@ -277,7 +280,7 @@ func saved(r: Int) -> Bool:
 // The saved-register area is private to the wrapper. Reuse input slots for
 // results, preserving every register that an external caller may own.
 func stack(op: Int, r: Int, offset: Int) -> Int:
-    if host.i386():
+    if targets.machine() == targets.X86:
         return assembler.address(op, r, 4, offset)
     return assembler.mem(op, r, 4, offset)
 
@@ -290,7 +293,7 @@ func wrap(code: wire.View) -> Int:
         skip = 0
     var word = 8
     var registers = 16
-    if host.i386():
+    if targets.machine() == targets.X86:
         word = 4
         registers = 8
     var below = 0
@@ -316,7 +319,7 @@ func wrap(code: wire.View) -> Int:
         if values[i] != 0:
             let offset = below + skip + slot * 8
             stack(0x89, bindings[i] >> 2, offset)
-            if host.i386():
+            if targets.machine() == targets.X86:
                 stack(0xc7, 0, offset + 4)
                 bin.word(0)
             slot += 1
@@ -347,7 +350,7 @@ func system_register(index: Int) -> Int:
 // Keep the Linux intrinsic for the normal system call ABI. Other templates
 // use the machine assembler, including calls with a nonstandard register set.
 func system_call() -> Bool:
-    if host.target_id() != 1 || inputs == 0 || inputs > 7 || count != inputs + 1 ||
+    if !targets.has(targets.SYSTEM) || inputs == 0 || inputs > 7 || count != inputs + 1 ||
        outputs != 1 || options != (regs.NOSTACK | regs.VOLATILE | regs.C_ABI):
         return false
     var i = 0

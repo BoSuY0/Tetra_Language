@@ -2,7 +2,6 @@
 // complete groups of pure operations. The original IR handles the tail.
 module opt.lanes
 
-import check.lexer as lex
 import check.code as ir
 import base.cpu as cpu
 import base.host as host
@@ -20,11 +19,11 @@ func available(t: Int, ty: Int, x64: Bool) -> Int:
         return 4
     if !wide(ty) && ty != 1 && ty != 6:
         return 0
-    if lex.eq(t, "+") || lex.eq(t, "-"):
+    if t == ir.ADD || t == ir.SUB:
         if wide(ty):
             return 2
         return 4
-    if wide(ty) || !lex.eq(t, "*"):
+    if wide(ty) || t != ir.MUL:
         return 0
     if !x64:
         return 4

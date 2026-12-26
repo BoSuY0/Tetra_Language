@@ -247,8 +247,8 @@ uses io:
     if unlimited != 0:
         stack_bytes = -1
         let name = sym.token(unlimited)
-        host.chip_unlimited(lex.begin(name), lex.end(name) - lex.begin(name))
-        if host.chip_stated():
+        board.chip_unlimited(lex.begin(name), lex.end(name) - lex.begin(name))
+        if board.chip_stated():
             return lex.error(sym.token(unlimited),
                 "calls itself without a limit; state the most nested calls with @recursion(N)")
     return stack_bytes

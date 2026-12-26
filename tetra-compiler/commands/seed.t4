@@ -14,7 +14,7 @@ import base.structured as doc
 import lib.core.json.codec as codec
 import lib.core.wire as wire
 import base.output as bin
-import base.host as host
+import base.errors as errors
 
 func safe_name(id: Int) -> Int
 uses io:
@@ -24,7 +24,7 @@ uses io:
         let c = wire.view_byte(s, i)
         if !(c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57 ||
            c == 95 || i > 0 && (c == 45 || c == 46)):
-            return host.fail("invalid Capsule name in lock")
+            return errors.fail("invalid Capsule name in lock")
         i += 1
     return id
 
@@ -32,13 +32,13 @@ func quote(id: Int) -> Int
 uses io:
     let s = str.text(id)
     if s.len == 0 || !wire.no_nul(s):
-        return host.fail("expected a nonempty Capsule value")
+        return errors.fail("expected a nonempty Capsule value")
     bin.pair(32, 34)
     var i: Int = 0
     while i < s.len:
         let c = wire.view_byte(s, i)
         if c < 32:
-            return host.fail("control byte in imported Capsule value")
+            return errors.fail("control byte in imported Capsule value")
         if c == 34 || c == 92:
             bin.byte0(92)
         bin.byte0(c)
@@ -97,7 +97,7 @@ uses io:
         let record = modules.declaration(capsule, path)
         if record == 0 || cap.key(record) != doc.required(d, i, "kind") ||
            cap.get(record, 1) != doc.field(d, i, "target"):
-            return host.fail("invalid artifact path or target in lock")
+            return errors.fail("invalid artifact path or target in lock")
         let digest = doc.field(d, i, "sha256")
         let api = doc.field(d, i, "public_api_hash")
         if digest != 0:
@@ -154,7 +154,7 @@ uses io:
     var simple = false
     if seed:
         if !str.is(doc.required(d, 0, "schema"), "tetra.eco.seed.v1"):
-            return host.fail("unsupported seed schema")
+            return errors.fail("unsupported seed schema")
         root = doc.collection(d, 0, "lock", codec.OBJECT)
         if root < 0 || doc.array(d, root, "capsules") < 0:
             root = 0
@@ -165,10 +165,10 @@ uses io:
         if !str.is(doc.required(d, root, "schema"), "tetra.eco.lock.v1") ||
            !str.is(doc.required(d, root, "manifest_schema"), "tetra.capsule.v1") ||
            !str.is(doc.required(d, root, "permissions_model"), "tetra.eco.permissions.v1"):
-            return host.fail("unsupported lock format")
+            return errors.fail("unsupported lock format")
     let capsules = doc.array(d, root, "capsules")
     if capsules < 0:
-        return host.fail("missing capsules in lock")
+        return errors.fail("missing capsules in lock")
     var i = capsules + 1
     while i < data.token(d, capsules).next:
         manifest(d, i, simple)
@@ -177,7 +177,7 @@ uses io:
     let actual = locks.digest_graph(0, false)
     let expected = doc.field(d, root, "graph_sha256")
     if expected != 0 && actual != expected:
-        return host.fail("lock graph_sha256 mismatch")
+        return errors.fail("lock graph_sha256 mismatch")
     return actual
 
 pub func extract(dir: Int) -> Int

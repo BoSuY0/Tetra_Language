@@ -1,0 +1,346 @@
+// Which options go together. The parser reads one option at a time; the rules here see all of
+// them, first without the target of a project and then with it.
+module build.option_rules
+
+import base.corpus as corpus
+import base.cpu as cpu
+import base.errors as errors
+import base.finder as finder
+import base.host as host
+import base.argv as argv
+import base.board as board
+import base.link_inputs as link_inputs
+import base.reports as reports
+import base.settings.{
+ALLOCATOR, ALL_TARGETS, ARENA, ARTIFACTS, CODE_MODEL, CPU, FREESTANDING, HOLDERS,
+INTERFACE_ONLY, ISLANDS, LIBRARY, LIBRARY_DIRECTORY, LINKER, LINKER_SCRIPT, LINK_OBJECT,
+MAILBOX_BYTES, MAILBOX_DEPTH, MANIFEST, NODE, NONE, NO_PIE, NO_STDLIB, PORT, RETURN_THUNK,
+RUNTIME_OBJECT, SANDBOX, SEARCH, SIGNER, SIGN_KEY, SLOTS, TOBJ_INPUT, TOOLCHAIN,
+TOPOLOGY, WASI, WATCH, WORKERS, choose, chosen, count, given, has
+}
+import base.targets as targets
+import lib.core.wire as wire
+
+func building() -> Bool:
+    return host.kind() == host.BUILD || host.kind() == host.CHECK
+
+func ordinary_run() -> Bool:
+    return host.kind() == host.RUN
+
+func signed_run() -> Bool:
+    return host.kind() == host.RUN_BUNDLE
+
+// What the line decides without the project.
+pub func combine() -> Int
+uses io:
+    let several = has(ALL_TARGETS)
+    if several && (!building() || targets.selected() != 0 || host.supervising()):
+        return errors.usage_error("--all-targets requires build without an explicit target")
+    let portable = host.format() == host.TODEX && building()
+    if portable && argv.argument(0, "tetra-units"):
+        host.units(64)
+    if has(SIGN_KEY) && !host.todex():
+        return errors.usage_error("--sign-key requires --emit todex")
+    if has(ARTIFACTS) && (host.todex() || host.mesh()):
+        return errors.fail("--artifacts=auto requires an ordinary project build")
+    if has(INTERFACE_ONLY):
+        if host.supervising() || host.mesh() || host.render_ir() || has(MANIFEST):
+            return errors.usage_error("an interface-only check cannot emit an artifact")
+        host.use_format(host.EXE)
+        host.name_output(wire.text_view(""))
+    if ordinary_run() && chosen(ALLOCATOR) == NONE:
+        return errors.usage_error("run does not support --allocator=none")
+    if several && (has(MANIFEST) || has(CPU)):
+        return errors.usage_error("--build-manifest and --cpu require a single target")
+    if host.supervising() && !has(TOPOLOGY):
+        choose(TOPOLOGY, 1)
+    if has(WATCH):
+        if host.destination().len != 0 || host.debug():
+            return errors.usage_error("--watch does not write output or debug files")
+        if !ordinary_run() && !signed_run() || !targets.has(targets.LOCAL) || has(FREESTANDING):
+            return errors.usage_error("--watch requires run with a Linux x64 executable")
+        targets.select(targets.HERE)
+    if portable && host.structured() == 0:
+        // The scalar graph of a portable program carries integers and borrowed buffers only. If
+        // it cannot express the program, the compiler starts again with structured units.
+        errors.attempt(argv.line())
+    return 0
+
+pub func check_allocator(id: Int) -> Int
+uses io:
+    if host.explicit_memory_v2() && !targets.is(id, targets.RUNTIME):
+        return errors.usage_error("the global allocator requires Linux x64, x86 or x32")
+    return id
+
+// The target of the project is known now.
+pub func configure(project: Int) -> Int
+uses io:
+    if targets.selected() == 0 && (building() || ordinary_run() || host.testing()):
+        targets.select(project)
+    if has(FREESTANDING):
+        targets.select(targets.freestanding(targets.selected()))
+    if host.bare():
+        // The target names the mode. The flag is not needed again.
+        choose(FREESTANDING, 1)
+    board.chip_configure()
+    memory()
+    code()
+    link_options()
+    receipt()
+    freestanding()
+    outputs()
+    runtime()
+    mesh()
+    return programs()
+
+func memory() -> Int
+uses io:
+    let executable = host.format() == host.EXE && !has(INTERFACE_ONLY)
+    let plain = executable && !has(ALL_TARGETS) && !host.mesh()
+    if has(TOOLCHAIN) && (!building() || !targets.has(targets.LOCAL) || !plain || host.debug() ||
+       has(ARTIFACTS) || host.system_link()):
+        return errors.usage_error("--bundle-toolchain requires a static Linux x64 compiler build")
+    check_allocator(targets.selected())
+    let native = targets.has(targets.RUNTIME) || host.ilp32()
+    if has(ISLANDS) && (!native || host.materializing() || host.tsir()):
+        return errors.fail("--islands-debug requires native Linux x64, x86 or x32 source")
+    if given(CODE_MODEL) && !host.kernel():
+        return errors.fail("--code-model requires a freestanding x86 target")
+    if has(CODE_MODEL) && targets.machine() == targets.X86:
+        return errors.fail("--code-model=kernel and large require x86-64")
+    if has(RETURN_THUNK) && (!host.kernel_model() || host.format() != host.OBJ):
+        return errors.fail("--kernel-return-thunk requires --code-model=kernel and --emit obj")
+    let provided = has(RUNTIME_OBJECT) || count(TOBJ_INPUT) != 0
+    let replaced = provided || has(NO_STDLIB) || chosen(ALLOCATOR) == ARENA
+    if has(HOLDERS):
+        if !targets.has(targets.OWNED_HEAP) || !plain || replaced:
+            return errors.fail("--memory-holders requires a native Linux x64 executable")
+        if reports.enabled(reports.TELEMETRY):
+            return errors.fail("--memory-holders excludes heap telemetry")
+    if reports.requested():
+        if !plain:
+            return errors.fail("build reports require one executable output")
+        if reports.enabled(reports.TELEMETRY) != reports.enabled(reports.DIRECTORY):
+            return errors.usage_error(
+                "expected --emit-runtime-heap-telemetry and --runtime-heap-telemetry-dir"
+            )
+        if reports.enabled(reports.TELEMETRY) &&
+           (!targets.has(targets.OWNED_HEAP) || host.system_link() || replaced):
+            return errors.fail("runtime heap telemetry requires a native Linux x64 executable")
+    return 0
+
+func code() -> Int
+uses io:
+    if has(CPU):
+        if !targets.has(targets.LOCAL) || host.format() != host.EXE || has(INTERFACE_ONLY) ||
+           host.system_link() || host.no_sse() || has(ALL_TARGETS):
+            return errors.fail("--cpu requires a Linux x64 executable and the internal linker")
+        let limit = cpu.maximum()
+        if limit < 0:
+            return errors.fail("--cpu requires a verified Intel x64 host")
+        if chosen(CPU) == cpu.NATIVE:
+            choose(CPU, limit)
+        if chosen(CPU) > limit:
+            return errors.fail("requested ISA tier exceeds host tier")
+        host.use_cpu(chosen(CPU))
+    if host.flat() && !host.kernel():
+        return errors.fail("binary emission requires a freestanding x86 target")
+    if host.bare() != has(FREESTANDING):
+        return errors.fail("--freestanding requires a matching freestanding target")
+    return 0
+
+func link_options() -> Int
+uses io:
+    let inputs = count(LINK_OBJECT) > 0 || has(LINKER_SCRIPT)
+    let request = link_inputs.custom_link() || count(LIBRARY_DIRECTORY) > 0 || has(NO_STDLIB)
+    if host.kernel():
+        if chosen(LINKER) == 1 || count(LIBRARY_DIRECTORY) > 0 || count(LIBRARY) > 0:
+            return errors.fail("freestanding output requires a static ELF linker")
+        if host.native_object():
+            if inputs || host.archive() || host.sharedlib():
+                return errors.fail("freestanding object output cannot include extra linker inputs")
+            return host.postpone_linker()
+        if targets.machine() != targets.X86 && count(LINK_OBJECT) == 1 && has(LINKER_SCRIPT) &&
+           !host.system_link():
+            return 0
+        if chosen(LINKER) < 0:
+            return errors.fail("internal kernel linking requires one object and a linker script")
+        if !has(LINKER):
+            choose(LINKER, 3)
+        return 0
+    // Explicit internal linking excludes every -l input. Only automatic
+    // selection may satisfy known libraries with the built-in providers.
+    if chosen(LINKER) < 0 && (inputs || request || count(LIBRARY) > 0):
+        return errors.fail("native linker inputs require a system linker")
+    if !has(LINKER) && (inputs || request):
+        choose(LINKER, 1)
+    if host.system_link():
+        if !targets.has(targets.SYSTEM_LINK) || !building() && !ordinary_run() ||
+           host.format() != host.EXE && !host.sharedlib():
+            return errors.fail("system link requires a Linux x64 executable or shared library")
+        if has(RUNTIME_OBJECT):
+            return errors.fail("the system linker cannot consume authenticated runtime inputs")
+        if host.debug() || count(TOBJ_INPUT) != 0:
+            return errors.fail("debug and runtime object inputs require the internal linker")
+    return 0
+
+func receipt() -> Int
+uses io:
+    if !has(MANIFEST):
+        return 0
+    if has(RUNTIME_OBJECT) || count(TOBJ_INPUT) != 0 || count(LINK_OBJECT) != 0:
+        let why = "cannot verify the exact consumed bytes of external objects"
+        return errors.error_status(2,
+            "--build-manifest requires one internally linked executable: ",
+            wire.text_view(why))
+    if has(ALL_TARGETS) || host.format() != host.EXE || host.supervising() || host.system_link():
+        return errors.usage_error("--build-manifest requires one internally linked executable")
+    return 0
+
+func freestanding() -> Int
+uses io:
+    if host.kernel() && !host.check_only():
+        let written = host.format() == host.EXE || host.native_object() || host.flat()
+        if !building() || host.debug() || !written:
+            return errors.fail("expected a static freestanding build")
+    let micro = targets.has(targets.FIRMWARE)
+    if (host.semihosting() || chosen(ALLOCATOR) == NONE) && !micro:
+        return errors.fail(
+            "allocator=none and semihosting need a freestanding RISC-V or Thumb image"
+        )
+    if micro && (!building() || host.explicit_memory_v2() || host.format() != host.EXE):
+        return errors.fail("expected a static firmware build without a heap")
+    return 0
+
+func outputs() -> Int
+uses io:
+    let executable = host.format() == host.EXE
+    if has(NO_PIE) && (!targets.has(targets.SYSTEM_LINK) || !executable):
+        return errors.fail("--no-pie requires a Linux x64 executable")
+    if host.object() && (!host.native_scalars() || host.kernel()):
+        return errors.fail("TOBJ requires a hosted x86 family target")
+    if host.native_object() && !host.native_scalars() && !host.kernel():
+        return errors.fail("native object output requires an x86 family target")
+    if host.ilp32() && (host.debug() || link_inputs.linking() || has(RUNTIME_OBJECT)):
+        return errors.fail("32-bit Linux builds require static output")
+    if host.ilp32() && host.sharedlib():
+        return errors.fail("ILP32 supports executables, objects and static libraries")
+    return 0
+
+func runtime() -> Int
+uses io:
+    let started = host.format() == host.EXE && (building() || ordinary_run()) && !host.kernel()
+    if count(TOBJ_INPUT) != 0 && (!host.native_scalars() || !started):
+        return errors.fail("--link-object requires a hosted x86 executable")
+    if has(RUNTIME_OBJECT):
+        if targets.has(targets.STATIC_ONLY | targets.MODULE) || !started:
+            return errors.fail("--runtime-object requires a native Linux x64 build or run")
+        if has(WORKERS) || has(SLOTS) || has(MAILBOX_BYTES) || has(MAILBOX_DEPTH):
+            return errors.fail("actor limits require the Linux x64 builtin scheduler")
+    return 0
+
+func mesh() -> Int
+uses io:
+    let node = has(NODE) || count(PORT) != 0
+    if host.supervising() && (host.destination().len != 0 || node):
+        return errors.fail("net up selects its own images and ports")
+    if host.mesh():
+        if !building() || !targets.has(targets.SYSTEM_LINK) || host.format() != host.EXE ||
+           host.debug():
+            return errors.fail("service builds require a Linux x64 executable")
+        if host.cluster():
+            if !host.supervising() && (!has(NODE) || count(PORT) == 0):
+                return errors.fail("cluster builds require --node NAME and --port NAME NUMBER")
+            link_inputs.add_libraries(3)
+    if !host.cluster() && node:
+        return errors.fail("--node and --port require --topology=cluster")
+    return 0
+
+func programs() -> Int
+uses io:
+    let executable = host.format() == host.EXE
+    let named = host.destination().len != 0
+    let running = host.running()
+    if targets.has(targets.STATIC_ONLY) && (host.debug() || link_inputs.linking() || running ||
+       host.evidence()):
+        return errors.fail("cross builds require static output without -g")
+    if count(WASI) != 0 && (!running || !targets.has(targets.PREVIEW1)):
+        return errors.fail("--wasi-dir and --wasi-env require run --target=wasm32-wasi")
+    if running && (named && !ordinary_run() || host.bare() || !executable):
+        return errors.fail("run requires an executable for a runnable target")
+    if running && targets.has(targets.BROWSER) && host.guest_args() < argv.end():
+        return errors.usage_error("wasm32-web has no program arguments; use wasm32-wasi")
+    if host.kind() == host.MATERIALIZE && !named:
+        return errors.usage_error("materialize requires -o FILE")
+    if !running && !host.check_only() && !host.supervising() || ordinary_run() && host.saving():
+        host.default_name(finder.entry_stem())
+    let started = (building() || ordinary_run()) && !targets.has(targets.MODULE)
+    if host.debug() && (!started || !executable):
+        return errors.fail("-g requires a Linux executable")
+    if link_inputs.linking() && (!started || !executable && !host.sharedlib()):
+        return errors.fail("-l requires a Linux executable or shared library")
+    if chosen(WORKERS) > chosen(SLOTS) && has(SLOTS):
+        return errors.fail("worker count exceeds the actor limit")
+    if chosen(WORKERS) > 1 && host.logical_clock():
+        return errors.fail("parallel actors require a monotonic clock")
+    let reactor = targets.has(targets.WORKERS) && host.linux_reactor() && !host.mesh()
+    if host.delayed_clock() && (!building() || !reactor):
+        return errors.fail("clock offset requires a standalone Linux x64 reactor build")
+    return portable()
+
+func portable() -> Int
+uses io:
+    if host.materializing() && (count(SEARCH) != 0 || host.format() != host.EXE):
+        return errors.fail("materialize requires one signed Todex and a target")
+    if has(SIGNER) && !host.materializing():
+        return errors.usage_error("--trust-signer requires a signed Todex")
+    if has(SIGNER) && host.signer().len != 64:
+        return errors.fail("expected a SHA-256 signer fingerprint")
+    if has(SANDBOX) && !signed_run():
+        return errors.usage_error("--sandbox requires run with a signed Todex")
+    if signed_run() && !targets.has(targets.LOCAL):
+        return errors.usage_error(
+            "Todex: run requires the host target; use materialize to cross-build"
+        )
+    if host.shader_options() && !host.render_ir():
+        return errors.usage_error("--shader options require shader emission")
+    return 0
+
+// Trusted Capsule inputs require the same tool as an explicit --linker cc.
+pub func native_link() -> Int
+uses io:
+    if !targets.has(targets.SYSTEM_LINK) || has(FREESTANDING) || has(LINKER) && chosen(LINKER) != 1:
+        return errors.fail("native Capsule dependencies require linux-x64 and the cc linker")
+    if host.format() != host.EXE && !host.sharedlib():
+        return errors.fail(
+            "native Capsule dependencies require executable or shared-library output"
+        )
+    if !has(LINKER):
+        choose(LINKER, 1)
+        link_options()
+    return chosen(LINKER)
+
+// A project worker and an ordinary invocation use the same compiler pipeline.
+// The worker's output belongs to the parent until every artifact is validated.
+pub func artifact_job(fd: Int, platform: Int) -> Int
+uses io:
+    host.image(fd)
+    host.begin(host.INTERFACE)
+    if platform != 0:
+        host.begin(host.BUILD)
+        host.use_format(host.TOBJ)
+        targets.select(platform)
+    return configure(1)
+
+// An inline example uses a test selector; a complete program keeps its
+// own entry point. Both write an executable into an anonymous descriptor.
+pub func example_job(name: wire.View, fd: Int, program: Bool) -> Int
+uses io:
+    corpus.reset_document()
+    host.begin(host.TEST)
+    if program:
+        host.begin(host.BUILD)
+    targets.select(targets.HERE)
+    finder.select_input(name)
+    host.image(fd)
+    return configure(1)

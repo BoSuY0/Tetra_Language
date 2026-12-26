@@ -8,6 +8,8 @@ import base.analysis as analysis
 import base.column as column
 import base.diagnostic as diagnostic
 import base.host as host
+import base.link_inputs as link_inputs
+import base.corpus as corpus
 import base.limits.{ IMPORTS, MODULES }
 import check.environments as environments
 import check.places as places
@@ -582,7 +584,7 @@ uses io:
         let start = image.pos()
         image.raw(edge)
         image.raw(" '")
-        image.append(host.view(lex.begin(name), lex.end(name) - lex.begin(name)))
+        image.append(corpus.view(lex.begin(name), lex.end(name) - lex.begin(name)))
         image.raw("' requires caller budget at least ")
         image.number(budgets[id])
         image.raw(", got ")
@@ -1366,7 +1368,7 @@ func names_storage(root0: Int, t: Int) -> Bool
 uses io:
     var ty = root0
     var p = t + 1
-    while record(ty) && lex.eq(p, "."):
+    while record(ty) && lex.is(p, lex.DOT):
         var index = field_index(ty - 32, p + 1)
         if lex.kind(p + 1) == 2:
             index = lex.number(p + 1)
@@ -1514,7 +1516,7 @@ pub func field_index(id: Int, t: Int) -> Int:
         // The elements have numbers for names.
         var index = -1
         for at in lex.begin(t)..<lex.end(t):
-            let digit = host.byte_at(at)
+            let digit = corpus.byte_at(at)
             if digit < 48 || digit > 57 || index >= lengths[id]:
                 return -1
             if index < 0:
@@ -1575,11 +1577,11 @@ uses io:
     if kind(id) == TUPLE:
         let index = lex.number(t)
         let first = lex.begin(t)
-        if index >= size(id) || lex.end(t) > first + 1 && host.byte_at(first) == 48:
+        if index >= size(id) || lex.end(t) > first + 1 && corpus.byte_at(first) == 48:
             return lex.error(t, "invalid tuple index")
         var pos = first
         while pos < lex.end(t):
-            let digit = host.byte_at(pos)
+            let digit = corpus.byte_at(pos)
             if digit < 48 || digit > 57:
                 return lex.error(t, "invalid tuple index")
             pos += 1
@@ -1623,11 +1625,11 @@ pub func suggest_fields(id: Int) -> Int:
 
 // A struct that marks any field 'pub' keeps the others in its module.
 func hidden(id: Int, field0: Int) -> Bool:
-    if kinds[id] != 6u8 || argname(id, field0) < 2 || lex.eq(argname(id, field0) - 1, "pub"):
+    if kinds[id] != 6u8 || argname(id, field0) < 2 || lex.is(argname(id, field0) - 1, lex.PUB):
         return false
     var i = 0
     while i < lengths[id]:
-        if argname(id, i) > 1 && lex.eq(argname(id, i) - 1, "pub"):
+        if argname(id, i) > 1 && lex.is(argname(id, i) - 1, lex.PUB):
             return true
         i += 1
     return false
@@ -1641,20 +1643,20 @@ pub func unit_is(unit: Int, name: borrow String) -> Bool:
     if unit_sizes[unit] != name.len:
         return false
     for i in 0..<name.len:
-        if host.byte_at(unit_starts[unit] + i) != name[i] as Int:
+        if corpus.byte_at(unit_starts[unit] + i) != name[i] as Int:
             return false
     return true
 
 func private_field(id: Int, t: Int) -> Int
 uses io:
     let start = image.pos()
-    image.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    image.append(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
     image.raw("' of '")
     let unit = owners[id]
     if unit_sizes[unit] != 0:
-        image.append(host.view(unit_starts[unit], unit_sizes[unit]))
+        image.append(corpus.view(unit_starts[unit], unit_sizes[unit]))
         image.byte0(46)
-    image.append(host.view(lex.begin(ids[id]), lex.end(ids[id]) - lex.begin(ids[id])))
+    image.append(corpus.view(lex.begin(ids[id]), lex.end(ids[id]) - lex.begin(ids[id])))
     image.raw("' is private")
     return lex.detail(t, "field '", image.tail(start))
 
@@ -1955,9 +1957,9 @@ uses io:
     if t > 1 && lex.eq(t - 1, "style"):
         return lex.named(t, t, t, "style '", "' type mismatch")
     if expected == 2:
-        if lex.eq(t, "!"):
+        if lex.is(t, lex.NOT):
             return lex.error(t, "type mismatch: unary '!' expects bool or i32/u8")
-        if lex.eq(t, "&&") || lex.eq(t, "||"):
+        if lex.is(t, lex.BOTH) || lex.is(t, lex.EITHER):
             return lex.error(t, "type mismatch: logical operators require bool")
         if actual == 1:
             return lex.error(t, "type mismatch: expected 'bool', got 'i32'")
@@ -1969,7 +1971,7 @@ uses io:
         if analysis.active() && mask == 1 && budgets[active] == 0:
             let name = ids[active]
             let colon = bodies[active] - 1
-            if colon > name && lex.eq(colon, ":"):
+            if colon > name && lex.is(colon, lex.COLON):
                 let insert = lex.begin(colon)
                 analysis.missing_io(lex.begin(name), lex.end(name), insert, actions[active] != 0)
         if mask == 1:

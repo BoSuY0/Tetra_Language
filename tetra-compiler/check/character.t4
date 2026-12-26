@@ -2,7 +2,7 @@ module check.character
 
 import check.lexer as lex
 import check.quoted as quoted
-import base.host as host
+import base.corpus as corpus
 
 func scalar(t: Int, value: Int) -> Int
 uses io:
@@ -12,7 +12,7 @@ uses io:
 
 func escaped(t: Int, pos: Int, end: Int) -> Int
 uses io:
-    let c = host.byte_at(pos)
+    let c = corpus.byte_at(pos)
     if pos + 1 == end:
         if c == 39 || c == 34 || c == 92:
             return c
@@ -25,14 +25,14 @@ uses io:
         if c == 48:
             return 0
     if c == 120 && pos + 3 == end:
-        let hi = lex.digit(host.byte_at(pos + 1))
-        let lo = lex.digit(host.byte_at(pos + 2))
+        let hi = lex.digit(corpus.byte_at(pos + 1))
+        let lo = lex.digit(corpus.byte_at(pos + 2))
         if hi >= 0 && lo >= 0:
             return hi * 16 + lo
-    if c == 117 && host.byte_at(end - 1) == 125:
+    if c == 117 && corpus.byte_at(end - 1) == 125:
         let value = quoted.unicode(pos, end)
         var i = pos + 2
-        while i < end && host.byte_at(i) != 125:
+        while i < end && corpus.byte_at(i) != 125:
             i += 1
         if value >= 0 && i == end - 1:
             return value
@@ -42,7 +42,7 @@ pub func read(t: Int) -> Int
 uses io:
     let start = lex.begin(t) + 1
     let end = lex.end(t) - 1
-    let first = host.byte_at(start)
+    let first = corpus.byte_at(start)
     if first == 92:
         return escaped(t, start + 1, end)
     if first < 128 && end == start + 1:
@@ -59,7 +59,7 @@ uses io:
     var value = first & (127 >> size)
     var i = start + 1
     while i < end:
-        let next = host.byte_at(i)
+        let next = corpus.byte_at(i)
         if next & 192 != 128:
             return lex.error(t, "invalid UTF-8 continuation")
         value = value << 6 | next & 63

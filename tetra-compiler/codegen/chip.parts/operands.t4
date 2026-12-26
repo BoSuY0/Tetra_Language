@@ -105,7 +105,7 @@ uses io:
             spill(at)
             return lock(r)
     if pool_size > 3:
-        return host.fail("the program needs too many registers at once")
+        return errors.fail("the program needs too many registers at once")
     // Leave more registers to the operands in the next pass.
     raise_state(function, ROOMY, 1)
     return pool[0]

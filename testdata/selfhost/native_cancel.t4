@@ -11,7 +11,8 @@ import base.output as bin
 import base.clock as clock
 import base.control as control
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 import base.process as worker
 import base.stream as stream
 
@@ -23,7 +24,7 @@ var limits: [2]i64
 func require(ok: Bool, why: borrow String) -> Int
 uses io:
     if !ok:
-        return host.fail(why)
+        return errors.fail(why)
     return 0
 
 func save(name: borrow String, bytes: wire.View) -> Int
@@ -109,9 +110,9 @@ uses io:
     if fd >= 0:
         linux.close(fd as i64)
     if fd != -2:
-        host.message("surviving PID ")
-        host.number(pid)
-        host.message("\n")
+        errors.message("surviving PID ")
+        errors.number(pid)
+        errors.message("\n")
     return fd == -2
 
 // Restrict only the live test child, after both initial cases started.
@@ -169,17 +170,17 @@ uses io:
 func main() -> Int
 uses io, link:
     str.start()
-    let end = host.read_args()
-    let action = host.next_arg(0)
-    let interrupt = host.argument(action, "inline")
-    let term = host.argument(action, "files")
-    let fault = host.argument(action, "worker")
-    let pressure = host.argument(action, "launch")
-    let collect = host.argument(action, "collect")
-    let file_launch = host.argument(action, "file-launch")
-    let file_poll = host.argument(action, "file-collect")
+    let end = argv.read()
+    let action = argv.next_arg(0)
+    let interrupt = argv.argument(action, "inline")
+    let term = argv.argument(action, "files")
+    let fault = argv.argument(action, "worker")
+    let pressure = argv.argument(action, "launch")
+    let collect = argv.argument(action, "collect")
+    let file_launch = argv.argument(action, "file-launch")
+    let file_poll = argv.argument(action, "file-collect")
     let multi = term || fault || file_launch || file_poll
-    require((interrupt || multi || pressure || collect) && host.next_arg(action) == end,
+    require((interrupt || multi || pressure || collect) && argv.next_arg(action) == end,
         "native_cancel inline|files|worker|launch|collect|file-launch|file-collect")
     linux.syscall1(95u64, 63u64)
     dir = files.create_dir(-100, wire.text_view("cases"))
@@ -265,5 +266,5 @@ uses io, link:
                 "expected file worker death")
     else:
         require(exit.signal == signal && exit.code == -1, "lost terminating signal")
-    stream.write(1, host.argument_view(action))
+    stream.write(1, argv.view(action))
     return stream.write(1, wire.text_view(": tree reclaimed, sibling alive, no report\n"))

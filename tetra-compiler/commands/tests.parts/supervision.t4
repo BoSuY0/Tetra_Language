@@ -9,7 +9,7 @@ var events: [10]Int
 func supervise() -> Int
 uses io:
     if !children.begin():
-        return host.fail("cannot supervise test descendants")
+        return errors.fail("cannot supervise test descendants")
     signal_fd = stop.intercept()
     events[0] = signal_fd
     events[1] = 1
@@ -31,7 +31,7 @@ uses io:
 func finish_supervision() -> Int
 uses io:
     if !children.finish():
-        return host.fail("cannot reclaim test descendants")
+        return errors.fail("cannot reclaim test descendants")
     linux.close(signal_fd as i64)
     signal_fd = -1
     return stop.restore()
@@ -41,7 +41,7 @@ uses io:
     // Restoring an unblocked signal terminates this process with the
     // original signal. Never fall through to a retry or report otherwise.
     finish_supervision()
-    return host.fail("test run interrupted")
+    return errors.fail("test run interrupted")
 
 func check_stop() -> Int
 uses io:
@@ -51,7 +51,7 @@ uses io:
         let p = events.ptr as *mut i32
         let rc = linux.syscall3(7u64, p as u64, 1u64, 0u64)
         if rc < 0i64 && rc != -4i64:
-            return host.fail("cannot poll test interruption")
+            return errors.fail("cannot poll test interruption")
         if rc > 0i64:
             return cancel()
     return 0
@@ -61,7 +61,7 @@ uses io:
     // The parent has not waited, so even an already dead worker is pinned.
     let fd = linux.syscall2(434u64, pid as u64, 0u64)
     if fd < 0i64:
-        return host.fail("cannot supervise test file worker")
+        return errors.fail("cannot supervise test file worker")
     events[2 + 2 * slot] = fd as Int
     return 0
 
@@ -76,7 +76,7 @@ uses io:
             if rc == -4i64:
                 continue
             if rc < 0i64:
-                return host.fail("cannot poll test file workers")
+                return errors.fail("cannot poll test file workers")
             if events[1] != 1:
                 return cancel()
             for i in 0..<width:
@@ -86,5 +86,5 @@ uses io:
                     events[at] = -1
                     return i
                 if events[at + 1] != 1:
-                    return host.fail("invalid test file worker descriptor")
-    return host.fail("missing test file worker")
+                    return errors.fail("invalid test file worker descriptor")
+    return errors.fail("missing test file worker")

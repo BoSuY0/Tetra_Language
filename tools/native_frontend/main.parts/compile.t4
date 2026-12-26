@@ -60,7 +60,7 @@ uses io:
             if kind == ir.JUMP:
                 continue
         else:
-            return host.fail("unexpected scalar instruction")
+            return compiler_errors.fail("unexpected scalar instruction")
         require(height >= need && i + 1 < end && stack.height(i + 1) == height - need + produced,
             "inconsistent scalar stack")
     return end
@@ -93,14 +93,14 @@ uses io:
 
 func compile_input(bytes: wire.View) -> Int
 uses io:
-    host.configure(1)
+    rules.configure(1)
     program(bytes)
     let n = bin.pos()
     require(analysis.sheet_reset() == 0, "cannot reserve the program source")
     let sheet = analysis.sheet_add(wire.text_view(""), bin.view(), 0)
     require(sheet > 0, "program source is too large")
     analysis.sheet_choose(sheet, sheet)
-    host.overlay(0)
+    finder.overlay(0)
     bin.rewind(0)
     catalog.register(0)
     require(!catalog.pending(), "unexpected dependency")
@@ -112,7 +112,7 @@ uses io:
     require(entry > 0 && entry <= functions && functions <= 2 && ir.pc() > 0,
         "missing entry or unexpected symbols")
     bin.rewind(0)
-    bin.append(host.view(0, n))
+    bin.append(source_corpus.view(0, n))
     octet(entry)
     octet(functions)
     octet(ir.pc())

@@ -10,7 +10,8 @@ import lib.core.base64 as base64
 import lib.core.wire as w
 import base.output as bin
 import base.digest as sha
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 const BEGIN: String = "// tetra-interface-contracts-v6-begin\n"
 const END: String = "// tetra-interface-contracts-v6-end\n"
@@ -19,8 +20,8 @@ var argument: Int
 
 func next() -> Int
 uses io:
-    argument = host.next_arg(argument)
-    return s.intern(host.argument_view(argument))
+    argument = argv.next_arg(argument)
+    return s.intern(argv.view(argument))
 
 func edit() -> Int
 uses io:
@@ -40,7 +41,7 @@ uses io:
     for i in 0..<(v.len - text.len + 1):
         if bin.compare(paths.slice(v, i, i + text.len), text) == 0:
             return i
-    return host.fail("missing edit anchor")
+    return errors.fail("missing edit anchor")
 
 func replace(id: Int, old: Int, new: Int) -> Int
 uses io:
@@ -75,7 +76,7 @@ uses io:
         w.close(data)
     let n = base64.decode(input.data, input.len, w.write_ptr(data, 0, input.len), input.len)
     if n < 0:
-        return host.fail("invalid contract block")
+        return errors.fail("invalid contract block")
     return s.intern(w.view(data, 0, n))
 
 func encoded(id: Int) -> Int
@@ -104,7 +105,7 @@ uses io:
 func main() -> Int
 uses io:
     s.start()
-    host.read_args()
+    argv.read()
     let mode = next()
     let name = next()
     let out = next()

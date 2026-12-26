@@ -5,7 +5,7 @@ module base.entries
 import lib.core.wire as wire
 import lib.sys.linux as linux
 import base.files as files
-import base.host as host
+import base.errors as errors
 import base.input_log as inputs
 
 var block: [524288]u8
@@ -18,7 +18,7 @@ var types: [64]Int
 pub func start(level: Int) -> Int
 uses io:
     if level < 0 || level >= 64:
-        return host.fail("directory recursion limit")
+        return errors.fail("directory recursion limit")
     cursor[level] = 0
     limit[level] = 0
     return level
@@ -44,15 +44,15 @@ pub func advance(dir: Int, level: Int) -> Bool
 uses io:
     let status = try_advance(dir, level)
     if status == -1:
-        host.fail("cannot read directory")
+        errors.fail("cannot read directory")
     if status == -2:
-        host.fail("truncated directory entry")
+        errors.fail("truncated directory entry")
     if status == -3:
-        host.fail("invalid directory entry")
+        errors.fail("invalid directory entry")
     if status == -4:
-        host.fail("invalid directory name")
+        errors.fail("invalid directory name")
     if status == -5:
-        host.fail("cannot inspect directory entry")
+        errors.fail("cannot inspect directory entry")
     return status > 0
 
 // Optional caches must never turn a directory read error into EOF.

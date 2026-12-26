@@ -12,7 +12,7 @@ var memory_cleaned: Int
 
 func bind_worker(key: Int, name: borrow String) -> Int
 uses io:
-    require(key < host.end_args() && host.argument_view(key).len == 64,
+    require(key < argv.end() && argv.view(key).len == 64,
         "expected SHA-256 of external worker")
     var storage = wire.allocate(16777217)
     defer:
@@ -21,7 +21,7 @@ uses io:
     let n = files.read(-100, wire.text_view(name), storage)
     require(n > 0, "cannot read external worker")
     let image = wire.view(storage, 0, n)
-    require(bin.compare(digest.hex(image), host.argument_view(key)) == 0,
+    require(bin.compare(digest.hex(image), argv.view(key)) == 0,
         "external worker digest mismatch")
     // Execute the checked bytes for every sample, never reopen the path.
     let fd = channel.memory()
@@ -31,7 +31,7 @@ uses io:
         "cannot reserve worker descriptor")
     linux.close(fd as i64)
     worker_key = key
-    return host.next_arg(key)
+    return argv.next_arg(key)
 
 func audit_memory() -> Int
 uses io:

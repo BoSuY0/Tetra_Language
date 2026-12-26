@@ -27,7 +27,7 @@ uses io:
         fd = next
         start = end + 1
     if fd < 0:
-        host.failure("cannot open directory: ", path)
+        compiler_errors.failure("cannot open directory: ", path)
     return fd
 
 func read(root: Int, id: Int, buf: inout wire.Buffer) -> wire.View
@@ -36,10 +36,10 @@ uses io:
     let name = paths.leaf(id)
     let fd = files.open(parent, str.text(name), 2048)
     if fd < 0 || files.kind(fd) != 8:
-        host.failure("expected a regular file: ", str.text(id))
+        compiler_errors.failure("expected a regular file: ", str.text(id))
     let n = files.contents(fd, buf)
     if n < 0 || !files.current(parent, str.terminated(name).data):
-        host.failure("changed, unreadable or oversized file: ", str.text(id))
+        compiler_errors.failure("changed, unreadable or oversized file: ", str.text(id))
     linux.close(fd as i64)
     linux.close(parent as i64)
     return wire.view(buf, 0, n)
@@ -81,7 +81,7 @@ uses io:
                 collect(root, child, level + 1, suite)
         else if kind != 8:
             if !suite || kind != 10 || !suite_alias(dir, child, str.intern(leaf)):
-                return host.failure("unexpected special input: ", str.text(child))
+                return compiler_errors.failure("unexpected special input: ", str.text(child))
         else if suite:
             if suite_input(leaf):
                 sources.add_file(str.text(child))

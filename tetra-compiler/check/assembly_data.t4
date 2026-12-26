@@ -4,7 +4,7 @@ module check.assembly_data
 
 import lib.core.wire as wire
 import base.column as col
-import base.host as host
+import base.errors as errors
 
 var storage: ptr
 var used: Int
@@ -16,7 +16,7 @@ uses io:
         used = 1
     let at = used
     if data.len < 0 || data.len > (4194304 - at - 1) * 4:
-        return host.fail("assembly exceeds image capacity")
+        return errors.fail("assembly exceeds image capacity")
     col.write(storage, at, data.len)
     unsafe:
         let dest = col.bytes(storage).offset(((at + 1) * 4) as isize)
@@ -30,7 +30,7 @@ uses io:
 pub func load(at: Int) -> wire.View
 uses io:
     if at <= 0 || at >= used:
-        host.fail("missing assembled code")
+        errors.fail("missing assembled code")
     let size = col.read(storage, at)
     unsafe:
         let p = col.bytes(storage).offset(((at + 1) * 4) as isize)

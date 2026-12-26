@@ -16,7 +16,7 @@ import lib.sys.linux as linux
 import base.output as bin
 import base.column as col
 import base.files as files
-import base.host as host
+import base.errors as errors
 import base.process as process
 
 var vector: [4200]Int
@@ -33,7 +33,7 @@ uses io:
 func arg(id: Int) -> Int
 uses io:
     if length >= 2100:
-        return host.fail("measurement argument vector too long")
+        return errors.fail("measurement argument vector too long")
     unsafe:
         let base = vector.ptr as *mut u64
         let slot = base.offset(length as isize)
@@ -83,11 +83,11 @@ uses io:
 func execute(file: Int, exe: Int, w: borrow spec.Work, ready: Int) -> Int
 uses io:
     if linux.syscall2(109u64, 0u64, 0u64) != 0i64:
-        return host.fail("cannot create measurement process group")
+        return errors.fail("cannot create measurement process group")
     let fd = process.copy(file)
     let null0 = files.own(-100, wire.text_view("/dev/null"), 2)
     if null0 < 0:
-        return host.fail("cannot isolate target I/O")
+        return errors.fail("cannot isolate target I/O")
     let high = process.copy(null0)
     process.redirect(high, 0)
     process.redirect(high, 1)
@@ -107,7 +107,7 @@ uses io:
         let argv = vector.ptr as *const u64
         let vars = argv.offset(start as isize)
         linux.syscall5(322u64, fd as u64, empty.ptr as u64, argv as u64, vars as u64, 4096u64)
-    return host.fail("cannot execute measured image")
+    return errors.fail("cannot execute measured image")
 
 pub func signal(group: Int, code: Int) -> i64
 uses io:
@@ -133,7 +133,7 @@ uses io:
     let name = str.terminated(link)
     let live = linux.openat(-100i64, name.data, 524288u64, 0u32) as Int
     if live < 0 || !files.same(fd, live) || pkg.resolve(link) != exe:
-        return host.fail("cannot bind measured executable identity")
+        return errors.fail("cannot bind measured executable identity")
     let actual = content.consume(live)
     linux.close(live as i64)
     return record.verify(paths.leaf(exe), actual.hash, actual.bytes)
@@ -160,10 +160,10 @@ uses io:
         while rc == -4i64:
             rc = linux.read(reader as i64, byte, 1usize)
         if rc != 0i64:
-            return host.fail("cannot synchronize measured process")
+            return errors.fail("cannot synchronize measured process")
     linux.close(reader as i64)
     if linux.syscall1(121u64, pid as u64) != pid as i64:
-        return host.fail("missing isolated process group")
+        return errors.fail("missing isolated process group")
     col.write(active, 0, pid)
     bind(pid, fd, exe)
     linux.close(fd as i64)
@@ -180,7 +180,7 @@ uses io:
         while rc == -4i64:
             rc = linux.syscall4(61u64, pid as u64, dst as u64, 0u64, stats as u64)
         if rc != pid as i64:
-            return host.fail("cannot collect measured process")
+            return errors.fail("cannot collect measured process")
     return result[0]
 
 pub func peak() -> i64:

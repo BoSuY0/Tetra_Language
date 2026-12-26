@@ -8,7 +8,7 @@ import base.spelling as str
 import lib.core.wire as wire
 import lib.sys.linux as linux
 import base.files as files
-import base.host as host
+import base.errors as errors
 
 var location: Int
 
@@ -16,7 +16,7 @@ pub func root() -> Int
 uses io:
     let path = optional_root()
     if path < 0:
-        return host.fail("expected an absolute user cache directory")
+        return errors.fail("expected an absolute user cache directory")
     return path
 
 func optional_root() -> Int
@@ -108,7 +108,7 @@ uses io:
         if fd == -2:
             return -1
     if fd < 0 || !files.owned_directory(fd, false):
-        return host.fail("invalid Tetra cache directory or permissions")
+        return errors.fail("invalid Tetra cache directory or permissions")
     return fd
 
 pub func lock(fd: Int) -> Int
@@ -118,5 +118,5 @@ uses io:
         if rc == 0i64:
             return 0
         if rc != -4i64:
-            return host.fail("cannot lock Tetra cache directory")
+            return errors.fail("cannot lock Tetra cache directory")
     return -1

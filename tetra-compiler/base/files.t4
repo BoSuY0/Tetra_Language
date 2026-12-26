@@ -9,6 +9,8 @@ module base.files
 import lib.core.wire as wire
 import lib.sys.linux as linux
 import base.host as host
+import base.timing as timing
+import base.errors as errors
 import base.input_log as inputs
 import base.stream as stream
 
@@ -30,7 +32,7 @@ uses io:
         let dst = executable_path.ptr as *mut u8
         let n = linux.syscall3(89u64, file as u64, dst as u64, 4096u64) as Int
         if n <= 0 || n >= 4096:
-            host.fail("cannot determine compiler path")
+            errors.fail("cannot determine compiler path")
         executable_path[n] = 0
         return wire.View(data: dst as *const u8, len: n)
 
@@ -60,7 +62,7 @@ pub func open(parent: Int, path: wire.View, flags: Int) -> Int
 uses io:
     // The flags that write or create.
     if flags & 67 != 0:
-        return host.fail("an input is only read; open an output with files.own")
+        return errors.fail("an input is only read; open an output with files.own")
     if !copy_name(path):
         return -1
     unsafe:
@@ -113,7 +115,7 @@ pub func private_file(path: wire.View) -> Int
 uses io:
     let fd = open(-100, path, 2048)
     if fd < 0 || snapshot(fd) & 63 != 0:
-        return host.fail("expected a private, owner-only credential file")
+        return errors.fail("expected a private, owner-only credential file")
     return fd
 
 // Leave a byte of headroom to distinguish a full read from truncation.
@@ -174,21 +176,21 @@ uses io:
 pub func create_dir(parent: Int, name: wire.View) -> Int
 uses io:
     if !copy_name(name):
-        return host.fail("invalid directory name")
+        return errors.fail("invalid directory name")
     unsafe:
         let target = filename.ptr as *const u8
         if linux.syscall3(258u64, parent as u64, target as u64, 493u64) != 0i64:
-            return host.fail("cannot create directory; destination must not exist")
+            return errors.fail("cannot create directory; destination must not exist")
     let fd = own_directory(parent, name, false)
     if fd < 0:
-        return host.fail("cannot open new directory")
+        return errors.fail("cannot open new directory")
     return fd
 
 pub func root(name: wire.View) -> wire.View
 uses io:
     let fd = directory(-100, name, false)
     if fd < 0 || linux.syscall1(81u64, fd as u64) != 0i64:
-        host.fail("cannot open project root")
+        errors.fail("cannot open project root")
     linux.close(fd as i64)
     return current_dir()
 
@@ -198,7 +200,7 @@ uses io:
         let dst = cwd.ptr as *mut u8
         let n = linux.syscall2(79u64, dst as u64, 4096u64) as Int
         if n <= 1:
-            host.fail("cannot determine project root")
+            errors.fail("cannot determine project root")
         return wire.View(data: dst as *const u8, len: n - 1)
 
 pub func suffix(s: wire.View, from: Int) -> wire.View:
@@ -339,14 +341,14 @@ uses io:
 pub func permissions(fd: Int) -> Int
 uses io:
     if kind(fd) != 8:
-        return host.fail("expected a regular file")
+        return errors.fail("expected a regular file")
     return data0[6] & 511
 
 pub func input_mode(fd: Int) -> Int
 uses io:
     let k = kind(fd)
     if k != 4 && k != 8:
-        return host.fail("expected a regular file or directory")
+        return errors.fail("expected a regular file or directory")
     return data0[6]
 
 pub func same(a: Int, b: Int) -> Bool
@@ -358,7 +360,7 @@ uses io:
 pub func snapshot(fd: Int) -> Int
 uses io:
     if kind(fd) != 8 || data0[4] != 1 || data0[5] != 0 || data0[6] & 3584 != 0:
-        return host.fail("expected a regular file with a single link and no special mode bits")
+        return errors.fail("expected a regular file with a single link and no special mode bits")
     return data0[6] & 511
 
 pub func current(parent: Int, leaf: *const u8) -> Bool
@@ -430,14 +432,14 @@ uses io:
         let dir = parent as u64
         let slot = tmp.data
         if ready:
-            let rename_start = host.tick()
+            let rename_start = timing.tick()
             let out = linux.syscall5(316u64, dir, slot as u64, dir, name as u64, flags)
-            host.took(21, rename_start)
+            timing.took(21, rename_start)
             if out == 0i64:
-                let start = host.tick()
+                let start = timing.tick()
                 let status = linux.fsync(parent as i64) as Int
-                host.took(22, start)
-                host.took(17, start)
+                timing.took(22, start)
+                timing.took(17, start)
                 return status
         linux.syscall3(263u64, dir, slot as u64, 0u64)
     return -1
@@ -506,11 +508,11 @@ uses io:
         return false
     // A competing compiler can populate the cache. Never make its lock
     // part of this build's critical path. Readers use immutable snapshots.
-    let start = host.tick()
+    let start = timing.tick()
     let lock = linux.syscall2(73u64, parent as u64, 6u64)
-    host.took(15, start)
+    timing.took(15, start)
     if lock == -11i64:
-        host.profile_counters(wire.text_view("incremental: cache writer busy\n"))
+        timing.profile_counters(wire.text_view("incremental: cache writer busy\n"))
         return true
     if lock != 0i64:
         return false
@@ -570,9 +572,9 @@ pub func edit_lock(leaf: wire.View) -> wire.View:
 pub func replace(parent: Int, leaf: wire.View, data: wire.View, mode: Int) -> Int
 uses io:
     if !wire.c_string(leaf) || mode < 0 || mode > 511:
-        return host.fail("invalid file update")
+        return errors.fail("invalid file update")
     if install(parent, edit_lock(leaf), leaf.data, data, true, mode) != 0:
-        return host.fail("cannot update file; check for concurrent edits")
+        return errors.fail("cannot update file; check for concurrent edits")
     return 0
 
 pub func create(parent: Int, leaf: wire.View, data: wire.View) -> Int
@@ -582,7 +584,7 @@ uses io:
 pub func create_mode(parent: Int, leaf: wire.View, data: wire.View, mode: Int) -> Int
 uses io:
     if !wire.c_string(leaf) || mode < -1 || mode > 511:
-        return host.fail("invalid new file path")
+        return errors.fail("invalid new file path")
     if install(parent, edit_lock(leaf), leaf.data, data, false, mode) != 0:
-        return host.fail("cannot create file; destination must not exist")
+        return errors.fail("cannot create file; destination must not exist")
     return 0

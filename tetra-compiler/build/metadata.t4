@@ -8,14 +8,16 @@ import lib.core.json.codec as codec
 import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.finder as finder
+import base.corpus as corpus
+import base.errors as errors
 import base.pins as pins
 
 pub func load(features: Bool) -> Int
 uses io:
     if features:
-        return host.verified(pins.FEATURES)
-    return host.verified(pins.FORMATS)
+        return finder.verified(pins.FEATURES)
+    return finder.verified(pins.FORMATS)
 
 func text(doc: borrow data.Document, row: Int, name: borrow String) -> Int:
     return bin.append(data.string(doc, data.field(doc, row, name)))
@@ -65,7 +67,7 @@ uses io:
             while j < field.next:
                 let n = data.decode(doc, j, scratch, 0)
                 if n < 0:
-                    return host.fail("invalid feature description")
+                    return errors.fail("invalid feature description")
                 if docs:
                     json.item()
                     json.quoted(wire.view(scratch, 0, n))
@@ -102,14 +104,14 @@ func header(features: Bool, format: Int) -> Int:
 pub func show(features: Bool, format: Int) -> Int
 uses io:
     let start = load(features)
-    let size = host.length() - start - 1
+    let size = corpus.length() - start - 1
     var doc = data.allocate(size)
     var scratch = wire.allocate(256)
     defer:
         wire.close(scratch)
         data.close(doc)
-    if !wire.put_view(doc.body, 0, host.view(start, size)) || data.parse(doc, size) != 0:
-        return host.fail("invalid compiler metadata")
+    if !wire.put_view(doc.body, 0, corpus.view(start, size)) || data.parse(doc, size) != 0:
+        return errors.fail("invalid compiler metadata")
     header(features, format)
     var row: Int = 1
     while row < doc.count:

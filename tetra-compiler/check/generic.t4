@@ -6,6 +6,7 @@ import check.outcome as outcome
 import base.output as bin
 import base.diagnostic as diagnostic
 import base.host as host
+import base.corpus as corpus
 import check.signature as sig
 import check.constraints as constraints
 import check.methods as methods
@@ -40,11 +41,11 @@ var pending_count: Int
 
 func bound(id: Int, index: Int) -> Int
 uses io:
-    if lex.accept(":"):
+    if lex.skip(lex.COLON):
         let owner = sym.owner(id)
         var t = lex.ident()
         var target = owner
-        if lex.accept("."):
+        if lex.skip(lex.DOT):
             target = sym.namespace(owner, t)
             if target == 0:
                 return lex.error(t, "unknown protocol namespace")
@@ -57,10 +58,10 @@ uses io:
 
 pub func begin(id: Int) -> Int
 uses io:
-    if enclosing != 0 && !lex.eq(lex.at(), "<"):
+    if enclosing != 0 && !lex.is(lex.at(), lex.LESS):
         binder = id
         return sym.template(id, -sym.formal_start(enclosing), sym.arity(enclosing))
-    if !lex.accept("<"):
+    if !lex.skip(lex.LESS):
         return id
     binder = id
     let first = used_formals + 1
@@ -78,7 +79,7 @@ uses io:
         used_formals += 1
         formals[used_formals] = lex.name(t)
         bound(id, used_formals)
-        if !lex.accept(","):
+        if !lex.skip(lex.COMMA):
             break
     lex.type_close()
     return sym.template(id, first, used_formals - first + 1)
@@ -137,7 +138,7 @@ func constraint(id: Int, i: Int) -> Int:
 
 pub func extension_start(unit: Int) -> Int
 uses io:
-    if lex.eq(lex.at(), "<"):
+    if lex.is(lex.at(), lex.LESS):
         return begin(sym.fresh(unit, lex.at(), 3, false))
     return 0
 

@@ -4,11 +4,14 @@
 module main
 
 import build.context as context
+import build.options as options
 import build.pipeline as pipeline
 import check.catalog as catalog
 import base.output as bin
 import base.json_writer as json
 import base.host as host
+import base.finder as finder
+import base.errors as errors
 import base.process as process
 import check.symbols as sym
 
@@ -16,7 +19,7 @@ func measure() -> Int
 uses io:
     let count = catalog.module_count()
     if count <= 0 || count > 511:
-        return host.fail("unexpected compiler module count")
+        return errors.fail("unexpected compiler module count")
     var parts = 0
     var imports = 0
     bin.rewind(0)
@@ -29,7 +32,7 @@ uses io:
     for i in 1..<count + 1:
         let files = catalog.files(i)
         if files <= 0 || files - 1 > 4096 - parts:
-            return host.fail("unexpected fragment count")
+            return errors.fail("unexpected fragment count")
         parts += files - 1
         json.item()
         json.object()
@@ -42,7 +45,7 @@ uses io:
         while edge != 0:
             let target = sym.import_target(edge)
             if target < 1 || target > count || imports >= 8191:
-                return host.fail("invalid import table")
+                return errors.fail("invalid import table")
             json.item()
             bin.number(target)
             imports += 1
@@ -60,15 +63,16 @@ uses io:
 func main() -> Int
 uses alloc, io, islands, mem:
     process.enter()
-    let command = host.options()
-    if (command != 1 && command != 2) || host.multiple() || host.testing() ||
+    options.read()
+    let command = host.kind()
+    if command != host.BUILD && command != host.CHECK || host.multiple() || host.testing() ||
        host.running() || host.watching():
-        return host.fail("expected a single-target compiler check or build")
+        return errors.fail("expected a single-target compiler check or build")
     var capsule = -1
     if !context.prepare():
-        capsule = host.manifest()
+        capsule = finder.manifest()
     if capsule < 0 && !pipeline.configure():
-        return host.fail("expected one compilation")
+        return errors.fail("expected one compilation")
     let status = pipeline.compile(capsule)
     if status != 0:
         return status

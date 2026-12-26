@@ -76,7 +76,7 @@ pub func bytes() -> Int:
         i += 1
     i = 0
     while i < ir.pc():
-        let channel = ir.op(i) >= ir.CHANNEL_OPEN && ir.op(i) <= ir.CHANNEL_RECEIVE
+        let channel = ir.channels(ir.op(i))
         if channel && channel_table == 0:
             // Sequence, empty slice and 64 recyclable five-word channel rows.
             channel_table = space

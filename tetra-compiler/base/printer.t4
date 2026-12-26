@@ -2,7 +2,8 @@ module base.printer
 
 import base.toon as toon
 import base.output as bin
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 pub const TEXT: Int = 0
 pub const JSON: Int = 1
@@ -12,19 +13,19 @@ pub func version() -> String:
     return "v1.0.0"
 
 pub func value(index: Int) -> Int:
-    if host.argument(index, "text"):
+    if argv.argument(index, "text"):
         return TEXT
-    if host.argument(index, "json"):
+    if argv.argument(index, "json"):
         return JSON
-    if host.argument(index, "toon"):
+    if argv.argument(index, "toon"):
         return TOON
     return -1
 
 pub func format_arg(at: Int) -> Int:
-    let i = host.setting(at, "--format")
+    let i = argv.setting(at, "--format")
     if i > 0:
         return i
-    return host.setting(at, "-format")
+    return argv.setting(at, "-format")
 
 pub func send(format: Int) -> Int
 uses io:
@@ -34,6 +35,6 @@ uses io:
 
 pub func invalid(text: borrow String) -> Int
 uses io:
-    host.message(text)
-    host.message("\n")
+    errors.message(text)
+    errors.message("\n")
     return 2

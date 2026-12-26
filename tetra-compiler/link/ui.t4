@@ -9,7 +9,7 @@ import lib.core.wire as wire
 import base.output as bin
 import check.product as product
 import base.json_writer as json
-import base.host as host
+import base.corpus as corpus
 import check.signature as sig
 import check.symbols as sym
 
@@ -21,7 +21,7 @@ pub func after(i: Int) -> Int:
 pub func module_name(i: Int) -> wire.View:
     let unit = ui.detail(i)
     let at = catalog.name_start(unit)
-    return host.view(at, catalog.name_end(unit) - at)
+    return corpus.view(at, catalog.name_end(unit) - at)
 
 func before(a: Int, b: Int) -> Bool:
     if ui.kind(a) <= ui.VIEW && ui.detail(a) != ui.detail(b):
@@ -68,7 +68,7 @@ pub func select(parent: Int, tag: Int, sorted: Bool) -> Int:
     return head
 
 pub func token(t: Int) -> wire.View:
-    return host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+    return corpus.view(lex.begin(t), lex.end(t) - lex.begin(t))
 
 pub func name(i: Int) -> Int:
     if ui.kind(i) <= ui.VIEW:

@@ -12,7 +12,7 @@ import build.release as rel
 import build.resolution as pins
 import base.spelling as str
 import base.structured as doc
-import base.host as host
+import base.errors as errors
 import base.version as version
 
 var names: [2049]Int
@@ -42,7 +42,7 @@ uses io:
             return i
         i += 1
     if count == 2048:
-        return host.fail("too many package requirements")
+        return errors.fail("too many package requirements")
     count += 1
     names[count] = id
     local[count] = 0
@@ -68,7 +68,7 @@ uses io:
     var i = cap.first(id, cap.DEP)
     while i != 0:
         if pending == 65536:
-            return host.fail("too many dependency edges")
+            return errors.fail("too many dependency edges")
         requirements[pending] = i
         pending += 1
         i = cap.next(i)
@@ -84,7 +84,7 @@ uses io:
         let source = cap.get(i, 2)
         if source != 0 && cap.get(i, 9) == 0:
             if sources[slot] != 0 && sources[slot] != source:
-                return host.fail("conflicting package sources")
+                return errors.fail("conflicting package sources")
             sources[slot] = source
         i = cap.next(i)
     return append(id)
@@ -97,10 +97,10 @@ uses io:
     let prev = pins.lookup(id)
     if locked:
         if prev == 0:
-            return host.fail("missing lock entry; run tetra update")
+            return errors.fail("missing lock entry; run tetra update")
         if sources[slot] == 0 && rel.commit(prev) != 0 ||
            sources[slot] != 0 && rel.source(prev) != sources[slot]:
-            return host.fail("locked package source changed")
+            return errors.fail("locked package source changed")
         choices[slot] = prev
     else if sources[slot] != 0:
         choices[slot] = packages.resolve_git(cache, id, sources[slot])
@@ -117,7 +117,7 @@ uses io:
         let wanted = str.text(cap.get(edge, 1))
         if local[item] != 0:
             if sources[item] != 0:
-                host.fail("conflicting local and remote package source")
+                errors.fail("conflicting local and remote package source")
             if !version.matches(str.text(cap.value(local[item], cap.VERSION)), wanted):
                 return false
         else if selected[item] != 0:
@@ -125,13 +125,13 @@ uses io:
                 return false
         else:
             if depth >= 1023:
-                host.fail("package selection depth exceeded")
+                errors.fail("package selection depth exceeded")
             var candidate = list(item)
             while candidate != 0:
                 if version.matches(str.text(rel.revision(candidate)), wanted):
                     attempts += 1
                     if attempts > 10000:
-                        host.fail("package resolution exceeds 10000 choices")
+                        errors.fail("package resolution exceeds 10000 choices")
                     if loaded[candidate] == 0:
                         loaded[candidate] = packages.load(cache, candidate)
                         if candidate > highest:
@@ -151,7 +151,7 @@ uses io:
 pub func solve() -> Int
 uses io:
     if !search(0, 0):
-        return host.fail("incompatible package constraints; run tetra update")
+        return errors.fail("incompatible package constraints; run tetra update")
     let old = pins.size()
     pins.clear()
     var i: Int = 1
@@ -160,7 +160,7 @@ uses io:
             pins.insert(selected[i])
         i += 1
     if locked && old != pins.size():
-        return host.fail("unreachable lock entries; run tetra update")
+        return errors.fail("unreachable lock entries; run tetra update")
     return pins.size()
 
 pub func at(i: Int) -> Int:

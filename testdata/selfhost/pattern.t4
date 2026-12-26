@@ -6,7 +6,8 @@ import base.spelling as s
 import lib.core.wire as w
 import lib.sys.linux as linux
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 func number(v: w.View) -> Int:
     var n = 0
@@ -17,31 +18,31 @@ func number(v: w.View) -> Int:
 func main() -> Int
 uses io, alloc, mem:
     s.start()
-    host.read_args()
-    let name = host.next_arg(0)
-    let size = host.next_arg(name)
-    let step = host.next_arg(size)
-    let hard = host.next_arg(step)
-    let soft = host.next_arg(hard)
-    let target = host.next_arg(soft)
-    let count = number(host.argument_view(size))
-    let factor = number(host.argument_view(step))
+    argv.read()
+    let name = argv.next_arg(0)
+    let size = argv.next_arg(name)
+    let step = argv.next_arg(size)
+    let hard = argv.next_arg(step)
+    let soft = argv.next_arg(hard)
+    let target = argv.next_arg(soft)
+    let count = number(argv.view(size))
+    let factor = number(argv.view(step))
     var data = w.allocate(count)
     defer:
         w.close(data)
     for i in 0..<count:
         w.put_byte(data, i, (i * factor & 255) as u8)
-    let fd = files.open_mode(-100, host.argument_view(name), 577, 384)
+    let fd = files.open_mode(-100, argv.view(name), 577, 384)
     if fd < 0 || !files.write(fd, w.view(data, 0, count)):
-        return host.fail("cannot write the pattern")
+        return errors.fail("cannot write the pattern")
     files.close(fd)
-    if host.argument_view(target).len == 0:
+    if argv.view(target).len == 0:
         return 0
     unsafe:
-        let from = host.argument_view(name).data as u64
-        let to = host.argument_view(hard).data as u64
-        let link0 = host.argument_view(soft).data as u64
-        let real = host.argument_view(target).data as u64
+        let from = argv.view(name).data as u64
+        let to = argv.view(hard).data as u64
+        let link0 = argv.view(soft).data as u64
+        let real = argv.view(target).data as u64
         if linux.syscall2(86u64, from, to) != 0i64 || linux.syscall2(88u64, real, link0) != 0i64:
-            return host.fail("cannot link the pattern")
+            return errors.fail("cannot link the pattern")
     return 0

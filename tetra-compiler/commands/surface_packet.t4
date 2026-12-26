@@ -9,7 +9,7 @@ import lib.core.wire as wire
 import base.output as bin
 import base.digest as sha
 import base.files as files
-import base.host as host
+import base.errors as errors
 
 pub const LIMIT: Int = 16777216
 
@@ -19,7 +19,7 @@ uses io:
         return wire.text_view("")
     let n = files.read(-100, str.text(file), storage)
     if n <= 0 || n > LIMIT:
-        host.fail("invalid or oversized Surface packet")
+        errors.fail("invalid or oversized Surface packet")
     return wire.view(storage, 0, n)
 
 pub func hash(file: Int) -> Int
@@ -30,7 +30,7 @@ uses io:
 pub func word(raw: wire.View, index: Int) -> Int
 uses io:
     if index < 0 || index >= raw.len / 4:
-        return host.fail("malformed Surface 2 packet: truncated word")
+        return errors.fail("malformed Surface 2 packet: truncated word")
     unsafe:
         let base = raw.data as *const i32
         return __method.read(base.offset(index as isize))
@@ -64,31 +64,31 @@ uses io:
     if packet.len < 256 || word(packet, 0) != 843600724 || word(packet, 1) != 2 ||
        word(packet, 2) != 256 || word(packet, 3) != packet.len || word(packet, 4) != 0 ||
        word(packet, 10) <= 0 || word(packet, 11) != 5 || word(packet, 12) != 0:
-        return host.fail("malformed Surface 2 Host packet header")
+        return errors.fail("malformed Surface 2 Host packet header")
     var i: Int = 5
     while i <= 9:
         if word(frame, i) != word(packet, i):
-            return host.fail("canonical Surface frame and Host packet identity mismatch")
+            return errors.fail("canonical Surface frame and Host packet identity mismatch")
         i += 1
     i = 48
     while i < 64:
         if word(packet, i) != 0:
-            return host.fail("nonzero reserved Surface Host word")
+            return errors.fail("nonzero reserved Surface Host word")
         i += 1
     var pos: Int = 256
     i = 0
     while i < 5:
         let n = word(packet, 14 + i * 2)
         if word(packet, 13 + i * 2) != pos || n < 0 || n > packet.len - pos:
-            return host.fail("invalid Surface Host section extent")
+            return errors.fail("invalid Surface Host section extent")
         pos += n
         while pos & 7 != 0:
             if wire.view_byte(packet, pos) != 0:
-                return host.fail("invalid Surface Host padding")
+                return errors.fail("invalid Surface Host padding")
             pos += 1
         i += 1
     if pos != packet.len || !metrics(section(packet, 3), word(packet, 6)):
-        return host.fail("invalid Surface Host runtime metrics or total size")
+        return errors.fail("invalid Surface Host runtime metrics or total size")
     return pos
 
 pub func display(packet: wire.View) -> wire.View
@@ -98,29 +98,29 @@ uses io:
     if damage.len < 24 || word(damage, 0) != 843924564 || word(damage, 1) != 2 ||
        word(damage, 2) != generation || word(damage, 4) != 64 ||
        word(damage, 3) as i64 * 8i64 + 24i64 != damage.len as i64:
-        host.fail("canonical Surface Host damage section is malformed")
+        errors.fail("canonical Surface Host damage section is malformed")
     let data = section(packet, 0)
     if data.len < 24 || word(data, 0) != 843859028 || word(data, 1) != 2 ||
        word(data, 2) != generation || word(data, 5) != 0:
-        host.fail("malformed Surface Host DisplayList")
+        errors.fail("malformed Surface Host DisplayList")
     let words = word(data, 3)
     let spans = word(data, 4)
     if words < 11 || spans < 2 || 24i64 + (words as i64 + spans as i64) * 4i64 != data.len as i64:
-        host.fail("malformed DisplayList extent")
+        errors.fail("malformed DisplayList extent")
     let list = paths.slice(data, 24, 24 + words * 4)
     if word(list, 0) != 1145850956 || word(list, 1) != generation ||
        word(list, 2) != words || word(list, 3) < 0 || word(list, 4) != 0:
-        host.fail("malformed DisplayList header")
+        errors.fail("malformed DisplayList header")
     var at: Int = 11
     var i: Int = 0
     while i < word(list, 3):
         let step = word(list, at + 1)
         if step < 12 || step > words - at:
-            host.fail("malformed DisplayList command extent")
+            errors.fail("malformed DisplayList command extent")
         at += step
         i += 1
     if at != words:
-        host.fail("trailing DisplayList commands")
+        errors.fail("trailing DisplayList commands")
     return list
 
 pub func scene_hash(frame: wire.View, raw: wire.View) -> Int
@@ -143,5 +143,5 @@ uses io:
         bin.pair(alphabet[c >> 4] as Int, alphabet[c & 15] as Int)
         i += 1
     if str.capture(mark) != digest:
-        return host.fail("Surface provenance Host hashes do not match canonical artifacts")
+        return errors.fail("Surface provenance Host hashes do not match canonical artifacts")
     return digest

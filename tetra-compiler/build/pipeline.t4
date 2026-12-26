@@ -3,14 +3,20 @@ module build.pipeline
 import build.compiler as driver
 import build.context as context
 import build.history as history
+import build.option_rules as rules
 import build.supervisor as supervisor
 import check.catalog as catalog
+import check.code as ir
 import check.manifest as manifest
 import check.services as links
 import check.suite as suite
 import link.mesh as mesh
 import codegen.objects as objects
 import base.host as host
+import base.cache_rules as cache_rules
+import base.finder as finder
+import base.timing as timing
+import base.errors as errors
 import base.input_log as inputs
 import base.resident as resident
 import base.process as process
@@ -24,14 +30,14 @@ uses io:
     if host.supervising() || host.history():
         return true
     if !host.multiple():
-        host.configure(manifest.platform_at(0))
+        rules.configure(manifest.platform_at(0))
         return true
     let count = manifest.count_targets()
     if count == 0:
-        host.usage_error("--all-targets requires targets in Capsule.t4")
+        errors.usage_error("--all-targets requires targets in Capsule.t4")
     // Every target must accept the allocator before the first artifact exists.
     for k in 0..<count:
-        host.check_allocator(manifest.platform_at(k))
+        rules.check_allocator(manifest.platform_at(k))
     var i: Int = 0
     while i < count:
         var n: Int = 0
@@ -39,7 +45,7 @@ uses io:
             let pid = process.fork()
             if pid == 0:
                 inputs.part()
-                host.configure(manifest.platform_at(i))
+                rules.configure(manifest.platform_at(i))
                 return true
             builders[n] = pid
             n += 1
@@ -50,22 +56,23 @@ uses io:
             if process.wait(builders[n], true) != 0:
                 failed = true
         if failed:
-            host.fail("target build failed")
+            errors.fail("target build failed")
     return false
 
 pub func compile(initial: Int) -> Int
 uses io:
-    let started = host.tick()
+    let started = timing.tick()
     if initial < 0:
-        host.select_cache()
+        cache_rules.select_cache()
         if driver.unchanged():
             return 0
+    ir.describe()
     var capsule = initial
     var injected = false
     var source: Int = -1
     while true:
         if resident.active() && resident.cancelled():
-            return host.fail("compiler client disconnected")
+            return errors.fail("compiler client disconnected")
         if !catalog.pending():
             if injected:
                 mesh.bind()
@@ -113,11 +120,11 @@ uses io:
                     continue
             else if !links.ready():
                 workspace = true
-                fd = host.workspace()
+                fd = finder.workspace()
             else:
                 child = true
                 fd = links.open(id)
-        let start = host.read_module(fd)
+        let start = finder.read_module(fd)
         if host.render_ir() && capsule < 0:
             catalog.standalone_shader(start)
             return driver.compile()
@@ -137,5 +144,5 @@ uses io:
             capsule = -1
         else:
             catalog.register(start)
-    host.took(2, started)
+    timing.took(2, started)
     return driver.compile()

@@ -13,6 +13,7 @@ import base.output as bin
 import opt.inline as inliner
 import base.column as column
 import base.host as host
+import base.corpus as corpus
 import check.symbols as sym
 
 const HEADER: Int = 136
@@ -260,7 +261,7 @@ uses io:
         let length = lex.end(token) - lex.begin(token)
         bin.patch(rows + n * 8, bin.pos() - base)
         bin.patch(rows + n * 8 + 4, length)
-        bin.append(host.view(lex.begin(token), length))
+        bin.append(corpus.view(lex.begin(token), length))
     return name_count
 
 pub func finish() -> Int
@@ -305,7 +306,7 @@ uses io:
         bin.patch(row + 8, bin.pos() - base)
         let length = lex.end(token) - lex.begin(token)
         bin.patch(row + 12, length)
-        bin.append(host.view(lex.begin(token), length))
+        bin.append(corpus.view(lex.begin(token), length))
         bin.patch(row + 16, 1)
         i += 1
         while i < ir.pc() && ir.op(i) != ir.ENTER:

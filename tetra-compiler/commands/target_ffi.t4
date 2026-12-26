@@ -19,8 +19,12 @@ pub func shape(name: borrow String, bytes: Int, align: Int) -> Int:
     return layout.require(align)
 
 func definition(
-    cpu: borrow String, abi: borrow String, model: borrow String,
-    format: borrow String, pointer: Int, registers: Int
+    cpu: borrow String,
+    abi: borrow String,
+    model: borrow String,
+    format: borrow String,
+    pointer: Int,
+    registers: Int
 ) -> Bool:
     let id = probe.id()
     return probe.same(targets.cpu(id), cpu) && probe.same(targets.abi(id), abi) &&
@@ -198,7 +202,7 @@ uses io:
     if issue != 0:
         return issue
     let name = str.join(str.literal("ffi_"), ty, str.literal("_c"))
-    if !object.signature(name, 1, 1, !targets.word32(probe.id())):
+    if !object.signature(name, 1, 1, !targets.is(probe.id(), targets.WORD32)):
         return str.literal("incorrect FFI identity signature")
     return 0
 
@@ -259,7 +263,7 @@ uses io:
     let issue = scalar("uint", false)
     if issue != 0:
         return issue
-    if targets.word32(probe.id()):
+    if targets.is(probe.id(), targets.WORD32):
         return scalar("uint", true)
     let param = scalar("size_t", false)
     if param != 0:

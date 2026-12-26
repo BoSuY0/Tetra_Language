@@ -10,7 +10,8 @@ import base.spelling as s
 import check.quoted as quoted
 import lib.core.wire as w
 import base.output as bin
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 var raw: Int
 var at: Int
@@ -18,15 +19,15 @@ var argument: Int
 
 func next() -> Int
 uses io:
-    argument = host.next_arg(argument)
-    return s.intern(host.argument_view(argument))
+    argument = argv.next_arg(argument)
+    return s.intern(argv.view(argument))
 
 func number(size: Int) -> Int
 uses io:
     var n = 0
     for i in 0..<size:
         if at >= s.text(raw).len:
-            host.fail("truncated object")
+            errors.fail("truncated object")
         n = n | w.view_byte(s.text(raw), at) << (8 * i)
         at += 1
     return n
@@ -49,7 +50,7 @@ uses io:
 func insist(good: Bool, what: borrow String) -> Int
 uses io:
     if !good:
-        host.fail(what)
+        errors.fail(what)
     return 0
 
 func describe(target: Int, adapter: Int) -> Int
@@ -119,12 +120,12 @@ uses io:
             bin.byte0(w.view_byte(v, i + offset) ^ 1)
             bin.append(paths.slice(v, i + offset + 1, v.len))
             return paths.install(out, paths.prior(out), s.text(s.capture(mark)))
-    return host.fail("the object does not hold these bytes")
+    return errors.fail("the object does not hold these bytes")
 
 func main() -> Int
 uses io:
     s.start()
-    host.read_args()
+    argv.read()
     let mode = next()
     raw = paths.read(next())
     let first = next()

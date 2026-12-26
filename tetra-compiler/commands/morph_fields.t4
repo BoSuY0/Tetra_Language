@@ -9,27 +9,27 @@ import base.structured as doc
 import lib.core.json.codec as codec
 import lib.core.wire as wire
 import base.output as bin
-import base.host as host
+import base.errors as errors
 
 pub func section(d: borrow data.Document, i: Int, key: borrow String) -> Int
 uses io:
     let j = doc.collection(d, i, key, codec.OBJECT)
     if j < 0:
-        return host.fail("missing Morph evidence section")
+        return errors.fail("missing Morph evidence section")
     return j
 
 pub func list(d: borrow data.Document, i: Int, key: borrow String) -> Int
 uses io:
     let j = doc.array(d, i, key)
     if j < 0 || data.token(d, j).next <= j + 1:
-        return host.fail("missing Morph coverage list")
+        return errors.fail("missing Morph coverage list")
     return j
 
 pub func field(d: borrow data.Document, i: Int, key: borrow String) -> Int
 uses io:
     let value = doc.field(d, i, key)
     if lines.trim(str.text(value)).len <= 0:
-        return host.fail("missing Morph evidence field")
+        return errors.fail("missing Morph evidence field")
     return value
 
 pub func hash(d: borrow data.Document, i: Int, key: borrow String) -> Int
@@ -43,7 +43,7 @@ uses io:
 pub func same(d: borrow data.Document, i: Int, key: borrow String, value: Int) -> Int
 uses io:
     if field(d, i, key) != value:
-        return host.fail("inconsistent Morph evidence chain")
+        return errors.fail("inconsistent Morph evidence chain")
     return value
 
 pub func exact(d: borrow data.Document, i: Int, key: borrow String, value: borrow String) -> Int
@@ -92,5 +92,5 @@ uses io:
 pub func require(d: borrow data.Document, array: Int, name: borrow String) -> Int
 uses io:
     if !has(d, array, name):
-        return host.fail("missing Morph coverage or nonclaim")
+        return errors.fail("missing Morph coverage or nonclaim")
     return array

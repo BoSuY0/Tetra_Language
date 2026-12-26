@@ -12,7 +12,7 @@ func read(fd: Int, name: Int) -> wire.View
 uses io:
     let n = files.read(fd, str.text(name), scratch)
     if n < 0:
-        host.failure("cannot read: ", str.text(name))
+        compiler_errors.failure("cannot read: ", str.text(name))
     return wire.view(scratch, 0, n)
 
 func remember(name: Int, hash: wire.View) -> Int
@@ -31,7 +31,7 @@ func file(fd: Int, name: Int, data: wire.View, mode: Int) -> Int
 uses io:
     if verify:
         if bin.compare(read(fd, name), data) != 0:
-            return host.failure("changed Unicode evidence: ", str.text(name))
+            return compiler_errors.failure("changed Unicode evidence: ", str.text(name))
         return 0
     return files.create_mode(fd, str.terminated(name), data, mode)
 
@@ -64,7 +64,7 @@ uses io:
         bin.number(n)
         bin.raw(" entries; expected ")
         bin.number(count)
-        return host.failure("unexpected evidence inventory: ", bin.tail(at))
+        return compiler_errors.failure("unexpected evidence inventory: ", bin.tail(at))
     require(verify || linux.fsync(fd as i64) == 0i64, "cannot sync evidence directory")
     return linux.close(fd as i64) as Int
 

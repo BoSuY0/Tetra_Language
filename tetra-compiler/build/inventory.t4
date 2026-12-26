@@ -11,7 +11,8 @@ import lib.core.wire as wire
 import base.output as bin
 import base.digest as sha
 import base.files as local
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import base.targets as targets
 
 var inputs: [4096]Int
@@ -40,11 +41,11 @@ uses io:
         let c = wire.view_byte(s, i)
         let letter = c == 95 || c >= 65 && c <= 90 || c >= 97 && c <= 122
         if !letter && (first || c != 46 && (c < 48 || c > 57)):
-            return host.fail("invalid dependency module name")
+            return errors.fail("invalid dependency module name")
         first = c == 46
         i += 1
     if first:
-        return host.fail("empty dependency module name")
+        return errors.fail("empty dependency module name")
     return id
 
 // Skip comments and unnamed entry/test files without interpreting source
@@ -80,14 +81,14 @@ uses io:
         return 0
     var i = count
     if i >= 4096:
-        return host.fail("too many dependency modules")
+        return errors.fail("too many dependency modules")
     while i > 0 && str.compare(names[i - 1], id) > 0:
         names[i] = names[i - 1]
         inputs[i] = inputs[i - 1]
         documents[i] = documents[i - 1]
         i -= 1
     if i > 0 && names[i - 1] == id:
-        return host.fail("duplicate dependency module")
+        return errors.fail("duplicate dependency module")
     names[i] = id
     inputs[i] = file
     documents[i] = owner
@@ -189,7 +190,7 @@ uses io:
     let fd = local.source(str.text(file))
     if fd < 0:
         return false
-    let s = host.view(0, host.read_document(fd))
+    let s = corpus.view(0, corpus.read_document(fd))
     if header(s) != 0:
         return false
     let key = "import "
@@ -229,7 +230,7 @@ uses io:
     let fd = local.source(str.text(file))
     if fd < 0:
         return false
-    let id = header(host.view(0, host.read_document(fd)))
+    let id = header(corpus.view(0, corpus.read_document(fd)))
     if id == 0:
         return false
     if local.ends(str.text(file), ".tetra"):
@@ -283,7 +284,7 @@ uses io:
     while item != 0:
         if cap.get(item, 2) == relative:
             if result != 0:
-                return host.fail("duplicate artifact destination")
+                return errors.fail("duplicate artifact destination")
             result = item
         item = cap.next(item)
     return result

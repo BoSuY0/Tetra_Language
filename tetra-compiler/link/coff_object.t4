@@ -6,6 +6,7 @@ import link.fixups as links
 import base.output as bin
 import link.reloc as rel
 import base.host as host
+import base.errors as errors
 
 func section(at: Int, name: borrow String, size: Int, data: Int, flags: Int) -> Int:
     bin.name(at, name)
@@ -64,7 +65,7 @@ pub func emit(memory: Int) -> Int
 uses io:
     let total = rel.collect(memory)
     if total > 65535:
-        return host.fail("too many COFF relocations")
+        return errors.fail("too many COFF relocations")
     bin.patch(0, 0x28664)
     section(20, ".text", rel.length(), rel.START, 0x60500020)
     section(60, ".bss", memory, 0, 0xc0500080u32 as Int)

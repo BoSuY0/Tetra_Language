@@ -12,6 +12,7 @@ import link.elf_input as elf
 import base.output as bin
 import check.product as product
 import base.host as host
+import base.errors as errors
 
 var tokens: [4096]Int
 var count: Int
@@ -83,7 +84,7 @@ uses io:
         return 0
     let mark = bin.pos()
     if mark > 16777215 - bytes:
-        return host.fail("assembly exceeds image capacity")
+        return errors.fail("assembly exceeds image capacity")
     var i = 0
     while i < count:
         product.string_data(tokens[i])

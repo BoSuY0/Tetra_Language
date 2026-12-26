@@ -29,9 +29,9 @@ uses io:
     unsafe:
         let fds = pair.ptr as *mut Int
         if linux.syscall2(293u64, fds as u64, 524288u64) != 0i64:
-            return host.fail("cannot create test output pipe")
+            return errors.fail("cannot create test output pipe")
     if linux.syscall3(72u64, pair[0] as u64, 4u64, 2048u64) != 0i64:
-        return host.fail("cannot configure test output pipe")
+        return errors.fail("cannot configure test output pipe")
     channel[i * 2] = pair[0]
     channel[i * 2 + 1] = 1
     writer[i] = pair[1]
@@ -66,7 +66,7 @@ uses io:
         if n == -4:
             continue
         if n < 0:
-            return host.fail("cannot read test output")
+            return errors.fail("cannot read test output")
         if n == 0:
             return close(i)
         if sizes[i] == LIMIT:
@@ -88,24 +88,24 @@ func child(i: Int, index: Int) -> Int
 uses io:
     leave_parent()
     if linux.syscall2(109u64, 0u64, 0u64) != 0i64:
-        return host.fail("cannot isolate test process group")
+        return errors.fail("cannot isolate test process group")
     let input = process.memory()
-    if !host.wasm() && host.testing():
+    if !targets.has(targets.MODULE) && host.testing():
         bin.rewind(0)
         bin.word(index)
         bin.word(cases.iterations())
         bin.send(input)
         if linux.lseek(input as i64, 0i64, 0) != 0i64:
-            return host.fail("cannot rewind test selector")
+            return errors.fail("cannot rewind test selector")
     process.seal(input)
     process.redirect(input, 0)
     process.redirect(writer[2 * i], 1)
     process.redirect(writer[2 * i + 1], 2)
-    if host.wasm():
+    if targets.has(targets.MODULE):
         return runner.run_test(index)
     if context.test_count() != 0:
         context.test_entry(suite.source(index))
-    return host.launch(host.retained())
+    return launcher.run(host.retained())
 
 func start(i: Int, index: Int) -> Int
 uses io:
@@ -116,7 +116,7 @@ uses io:
     let pid = process.fork_program()
     if pid == 0:
         child(i, index)
-        return host.fail("test process did not execute")
+        return errors.fail("test process did not execute")
     pids[i] = pid
     // Both sides install the group before exec or a possible timeout.
     linux.syscall2(109u64, pid as u64, pid as u64)
@@ -142,7 +142,7 @@ uses io:
     let group = (0i64 - pid as i64) as u64
     let stopped = linux.syscall2(62u64, group, 9u64)
     if stopped != 0i64 && stopped != -3i64:
-        host.fail("cannot stop test process group")
+        errors.fail("cannot stop test process group")
     if !ended:
         linux.syscall2(62u64, pid as u64, 9u64)
     let status = process.wait(pid, true)
@@ -155,7 +155,7 @@ uses io:
         if reaped == -10i64:
             break
         if reaped < 0i64 && reaped != -4i64:
-            host.fail("cannot reap test descendants")
+            errors.fail("cannot reap test descendants")
     pids[i] = 0
     save_time(i, elapsed)
     codes[i] = status >> 8 & 255
@@ -219,7 +219,7 @@ uses io:
             let fds = channel.ptr as *mut Int
             let rc = linux.syscall3(7u64, fds as u64, (width * 2 + 1) as u64, 2u64)
             if rc < 0i64 && rc != -4i64:
-                return host.fail("cannot poll test output")
+                return errors.fail("cannot poll test output")
         if channel[4 * width + 1] != 1:
             cancel()
         i = 0
@@ -246,7 +246,7 @@ uses io:
 
 func execute_cases() -> Int
 uses io:
-    if !host.wasm():
+    if !targets.has(targets.MODULE):
         process.seal(host.retained())
     var width = cases.parallel()
     if suite.size() < width:

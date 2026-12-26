@@ -9,6 +9,7 @@ import link.fixups as links
 import base.output as bin
 import check.layout as layout
 import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 pub func push() -> Int:
@@ -62,7 +63,7 @@ pub func scale(reg: Int, width: Int) -> Int:
     return bin.word(width)
 
 pub func copy(words: Int) -> Int:
-    move(1, words * 2)
+    move (1, words * 2)
     return bin.pair(0xf3, 0xa5)
 
 pub func call(id: Int) -> Int:
@@ -136,7 +137,7 @@ pub func narrow(ty: Int) -> Int:
         bin.word(2048)
         bin.pair(0x73, 5)
         bind(large)
-        move(0, 65533)
+        move (0, 65533)
     return word(0)
 
 func compare_pair(cc: Int) -> Int:
@@ -164,13 +165,13 @@ func multiply() -> Int:
 
 func divide(signed: Bool, remainder: Bool, trap: Int) -> Int:
     bin.pair(0x89, 0xde)
-    bin.pair(0x09, 0xce)
+    bin.pair(0x9, 0xce)
     bin.pair(0xf, 0x84)
     links.relative(trap)
     if signed:
         bin.byte0(0x52)
         if !remainder:
-            bin.triple(0x31, 0x0c, 0x24)
+            bin.triple(0x31, 0xc, 0x24)
         bin.pair(0x85, 0xd2)
         bin.pair(0x79, 7)
         negate()
@@ -244,27 +245,27 @@ uses io:
         if ty == 8:
             cc = compare.unsigned(cc)
         return compare_pair(cc)
-    if lex.eq(t, "+") || lex.eq(t, "+="):
+    if t == ir.ADD:
         bin.pair(1, 0xd8)
         bin.pair(0x11, 0xca)
-    else if lex.eq(t, "-") || lex.eq(t, "-="):
+    else if t == ir.SUB:
         bin.pair(0x29, 0xd8)
         bin.pair(0x19, 0xca)
-    else if lex.eq(t, "*") || lex.eq(t, "*="):
+    else if t == ir.MUL:
         multiply()
-    else if lex.eq(t, "/") || lex.eq(t, "%"):
-        divide(ty != 8, lex.eq(t, "%"), trap)
-    else if lex.eq(t, "|"):
+    else if t == ir.DIV || t == ir.REM:
+        divide(ty != 8, t == ir.REM, trap)
+    else if t == ir.OR:
         bin.pair(9, 0xd8)
         bin.pair(9, 0xca)
-    else if lex.eq(t, "&"):
+    else if t == ir.AND:
         bin.pair(0x21, 0xd8)
         bin.pair(0x21, 0xca)
-    else if lex.eq(t, "^"):
+    else if t == ir.XOR:
         bin.pair(0x31, 0xd8)
         bin.pair(0x31, 0xca)
-    else if lex.eq(t, "<<") || lex.eq(t, ">>"):
-        shift(lex.eq(t, "<<"), ty != 8)
+    else if t == ir.SHIFT_LEFT || t == ir.SHIFT_RIGHT:
+        shift(t == ir.SHIFT_LEFT, ty != 8)
     else:
         return lex.error(t, "unrecognized integer operator")
     return narrow(ty)
@@ -296,13 +297,13 @@ func rotate(ty: Int, right: Int) -> Int:
 func count_bits(ty: Int, t: Int) -> Int
 uses io:
     let width = layout.size(ty) * 8
-    let leading = lex.eq(t, "clz")
-    let population = lex.eq(t, "popcnt")
+    let leading = t == ir.LEADING_ZEROS
+    let population = t == ir.COUNT_ONES
     pop()
     if leading && width <= 32:
         bin.pair(0x89, 0xc2)
         bin.triple(0xc1, 0xe2, 32 - width)
-    move(1, width)
+    move (1, width)
     bin.pair(0x31, 0xdb)
     let loop = bin.pos()
     if leading:
@@ -363,9 +364,9 @@ uses io:
                 bin.pair(0xf, 0xca)
                 bin.byte0(0x92)
     else if tag != ir.CAST:
-        return host.fail("unsupported i386 integer operation")
+        return errors.fail("unsupported i386 integer operation")
     else if a == sym.CHAR && (b == 5 || b == 8):
         bin.pair(0x85, 0xd2)
         bin.pair(0x74, 5)
-        move(0, 65533)
+        move (0, 65533)
     return narrow(a)

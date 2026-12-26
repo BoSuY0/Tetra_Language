@@ -13,7 +13,7 @@ import lib.core.tls as tls
 import lib.core.wire as w
 import base.output as bin
 import base.files as files
-import base.host as host
+import base.argv as argv
 
 var data: w.Buffer
 var used: Int
@@ -105,10 +105,10 @@ uses io, link:
 func main() -> Int
 uses io, link:
     s.start()
-    host.read_args()
+    argv.read()
     data = w.allocate(16777216)
     var ctx = tls.closed_context()
-    if host.next_arg(0) == host.end_args():
+    if argv.next_arg(0) == argv.end():
         ctx = tls.server_context("ca.pem\x00", "private.pem\x00")
     else:
         ctx = tls.server_context("untrusted.pem\x00", "private.pem\x00")

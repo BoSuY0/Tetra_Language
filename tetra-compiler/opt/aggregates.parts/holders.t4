@@ -239,6 +239,10 @@ func take_off(n: Int) -> Int:
         top = 0
     return top
 
+// Everything that this instruction takes off the stack.
+func drain(i: Int) -> Int:
+    return take_off(stack.takes(i))
+
 func kind_at(depth: Int) -> Int:
     if depth >= top:
         refused = true

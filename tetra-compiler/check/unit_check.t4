@@ -4,7 +4,8 @@ module check.unit_check
 
 import check.lexer as lex
 import check.unit as g
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import base.diagnostic as diagnostic
 
 var mask: Int
@@ -14,11 +15,11 @@ pub func name(t: Int, start: Int, qualified: Bool) -> Bool:
     var i = lex.begin(t) + start
     var head = true
     while i < lex.end(t):
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if !head && qualified && c == 46:
             head = true
         else:
-            if head && c == 95 && i + 1 < lex.end(t) && host.byte_at(i + 1) == 95:
+            if head && c == 95 && i + 1 < lex.end(t) && corpus.byte_at(i + 1) == 95:
                 return false
             let letter = c == 95 || c >= 65 && c <= 90 || c >= 97 && c <= 122
             if !letter && (head || c < 48 || c > 57):
@@ -33,9 +34,9 @@ func ident(t: Int) -> Bool:
 func type_id(t: Int, offset: Int) -> Bool:
     let at = lex.begin(t) + offset
     let size = lex.end(t) - at
-    if size > 0 && host.byte_at(at) == 63:
+    if size > 0 && corpus.byte_at(at) == 63:
         return name(t, offset + 1, true)
-    if size >= 2 && host.byte_at(at) == 91 && host.byte_at(at + 1) == 93:
+    if size >= 2 && corpus.byte_at(at) == 91 && corpus.byte_at(at + 1) == 93:
         return name(t, offset + 2, true)
     return name(t, offset, true)
 
@@ -289,12 +290,12 @@ uses io:
     while i <= g.size():
         if !valid(i):
             if diagnostic.enabled():
-                return host.fail("TSIR: invalid definition")
-            host.message("TSIR: definition ")
-            host.number(i)
-            host.message(" ")
-            return host.fail(g.spelling(g.op(i)))
+                return errors.fail("TSIR: invalid definition")
+            errors.message("TSIR: definition ")
+            errors.number(i)
+            errors.message(" ")
+            return errors.fail(g.spelling(g.op(i)))
         i += 1
     if grants & 32 != 0 && endpoint == 0:
-        return host.fail("TSIR: missing service declaration")
+        return errors.fail("TSIR: missing service declaration")
     return g.size()

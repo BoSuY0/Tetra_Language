@@ -19,7 +19,7 @@ import build.spool as spool
 import base.structured as doc
 import lib.core.wire as wire
 import base.output as bin
-import base.host as host
+import base.errors as errors
 
 pub struct Report:
     pub identity: report.Identity
@@ -47,7 +47,7 @@ uses io:
         ticks: data.integer(d, env, "clock_ticks_per_second"))
     if !origins.hexadecimal(id.sampler, 64) || paths.absolute(id.compiler) != id.compiler ||
        !origins.hexadecimal(id.cpu, 64) || id.page <= 0 || id.ticks <= 0:
-        host.fail("invalid measurement sampler or environment")
+        errors.fail("invalid measurement sampler or environment")
     return id
 
 func release(d: borrow data.Document, exe: Int) -> pkg.Package
@@ -61,7 +61,7 @@ uses io:
     if !origins.hexadecimal(p.hash, 64) || p.bytes == 0i64 || p.count <= 0 ||
        p.directory && !pkg.belongs(p.resolved, exe) ||
        !p.directory && (p.count != 1 || p.resolved != exe):
-        host.fail("invalid release package or executable outside package")
+        errors.fail("invalid release package or executable outside package")
     return p
 
 func process(d: borrow data.Document) -> sampling.Run
@@ -83,7 +83,7 @@ uses io:
     if r.pid < 1 || r.start <= 0i64 || r.interval == 0i64 ||
        r.limit < 1000000i64 || r.limit > 3600000000i64 ||
        r.peak < samples.peak(r.wait4, r.start, r.finish):
-        host.fail("invalid process, duration or peak memory evidence")
+        errors.fail("invalid process, duration or peak memory evidence")
     return r
 
 pub func read(file: Int, expected: Int) -> Report
@@ -91,13 +91,13 @@ uses io:
     var d = input.read(file)
     let digest = input.hash(d)
     if expected != 0 && expected != digest:
-        host.fail("raw performance report digest mismatch")
+        errors.fail("raw performance report digest mismatch")
     let id = identity(d)
     let p = release(d, id.resolved)
     let w = spec.decode(d, data.field(d, 0, "workload"))
     let b = record.decode(d, data.field(d, 0, "build_manifest"), spec.electron(w))
     if content.hash(str.text(record.canonical(b))) != id.build:
-        host.fail("raw performance embedded build manifest hash mismatch")
+        errors.fail("raw performance embedded build manifest hash mismatch")
     let r = process(d)
     let driver = trace.decode(d, data.field(d, 0, "action_trace"), w, r.warmup,
         r.termination == sampling.NATURAL)

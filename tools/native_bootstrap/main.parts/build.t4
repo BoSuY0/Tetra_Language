@@ -25,7 +25,7 @@ uses io, link:
     if code == 0 && err.len != 0 || code != 0 && (out.len != 0 ||
        !files.equal(err, "../empty.json: missing, invalid or oversized document\n")):
         stream.write(2, err)
-        return host.failure("unexpected process result: ", str.text(id))
+        return compiler_errors.failure("unexpected process result: ", str.text(id))
     return out.len
 
 func tokens(cmd: inout process.Command, args: borrow String, log: Bool) -> Int
@@ -73,8 +73,8 @@ uses io, link:
             bin.number(code)
             bin.raw(", got ")
             bin.number(result.exit.code)
-            host.failure("", bin.tail(mark))
-        host.failure("unexpected process result: ", str.text(id))
+            compiler_errors.failure("", bin.tail(mark))
+        compiler_errors.failure("unexpected process result: ", str.text(id))
     return result
 
 func stage(name: borrow String, compare: Bool) -> Int
@@ -87,7 +87,7 @@ uses io:
     if compare:
         let expected = read(work, str.literal("stage2"), reference)
         if bin.compare(data, expected) != 0:
-            return host.failure("compiler differs from stage2: ", str.text(id))
+            return compiler_errors.failure("compiler differs from stage2: ", str.text(id))
     let hash = str.intern(digest.hex(data))
     fingerprint(id, hash)
     return hash

@@ -7,7 +7,9 @@ import check.lexer as lex
 import lib.core.wire as wire
 import base.output as bin
 import base.digest as sha
-import base.host as host
+import base.finder as finder
+import base.corpus as corpus
+import base.errors as errors
 import base.limits.{ MODULES }
 import base.pins as pins
 
@@ -27,10 +29,10 @@ var limit: Int
 func field(separator: Int) -> Int
 uses io:
     let first = cursor
-    while cursor < limit && host.byte_at(cursor) != separator:
+    while cursor < limit && corpus.byte_at(cursor) != separator:
         cursor += 1
     if cursor >= limit || cursor == first:
-        return host.fail("invalid library index entry")
+        return errors.fail("invalid library index entry")
     cursor += 1
     return first
 
@@ -38,30 +40,30 @@ func digest() -> Int
 uses io:
     let start = field(10)
     if cursor - start != 65:
-        return host.fail("invalid library digest")
+        return errors.fail("invalid library digest")
     return start
 
 func load(standard: Bool) -> Int
 uses io:
     var separator: Int = 32
     if standard:
-        cursor = host.verified(pins.STANDARD)
+        cursor = finder.verified(pins.STANDARD)
         separator = 10
     else:
-        cursor = host.verified(pins.LIBRARY)
-    limit = host.length() - 1
+        cursor = finder.verified(pins.LIBRARY)
+    limit = corpus.length() - 1
     while cursor < limit:
         if total == MODULES:
-            return host.fail("provider module limit")
+            return errors.fail("provider module limit")
         total += 1
         let at = field(separator)
         names[total] = lex.span(at, cursor - at - 1, 4)
         if !standard:
             digests[total] = digest()
         files[total] = count
-        while cursor < limit && host.byte_at(cursor) == 43:
+        while cursor < limit && corpus.byte_at(cursor) == 43:
             if count >= MODULES:
-                return host.fail("provider file limit")
+                return errors.fail("provider file limit")
             cursor += 1
             starts[count] = field(10)
             lengths[count] = cursor - 1 - starts[count]
@@ -105,17 +107,17 @@ pub func size(id: Int) -> Int:
 pub func verify(id: Int, index: Int, first: Int, n: Int) -> Int
 uses io:
     if index >= size(id):
-        return host.fail("TSIR: unexpected library fragment")
-    let hash = sha.hex(host.view(first, n))
-    if bin.compare(hash, host.view(sums[files[id] + index], 64)) != 0:
+        return errors.fail("TSIR: unexpected library fragment")
+    let hash = sha.hex(corpus.view(first, n))
+    if bin.compare(hash, corpus.view(sums[files[id] + index], 64)) != 0:
         return lex.error(names[id], "TSIR: provider content mismatch")
     return first
 
 pub func open(id: Int, i: Int) -> Int
 uses io:
     let f = files[id] + i
-    let at = host.asset_view(host.view(starts[f], lengths[f]))
-    return verify(id, i, at, host.length() - 1 - at)
+    let at = finder.asset_view(corpus.view(starts[f], lengths[f]))
+    return verify(id, i, at, corpus.length() - 1 - at)
 
 // Index order is byte order of the complete module name. The ID commits
 // to canonical merged sources, including all transitive provider fragments.
@@ -126,9 +128,9 @@ uses io:
     while i <= total:
         if active[i] != 0:
             let start = lex.begin(names[i])
-            bin.append(host.view(start, lex.end(names[i]) - start))
+            bin.append(corpus.view(start, lex.end(names[i]) - start))
             bin.byte0(58)
-            bin.append(host.view(digests[i], 64))
+            bin.append(corpus.view(digests[i], 64))
             bin.byte0(10)
         i += 1
     let id = sha.hex(bin.tail(mark))

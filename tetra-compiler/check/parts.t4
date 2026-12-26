@@ -7,7 +7,9 @@ import lib.core.wire as wire
 import base.output as bin
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.finder as finder
+import base.corpus as corpus
+import base.errors as errors
 import base.input_log as inputs
 
 var path: [4096]u8
@@ -56,14 +58,14 @@ pub func test_input(input: wire.View, source: Int) -> Int
 uses io:
     if requests == 0 && owners[0] == 0:
         let mark = bin.pos()
-        host.select_input(primary(input))
+        finder.select_input(primary(input))
         bin.rewind(mark)
     if !fragment(input):
         owners[0] = source + 1
         return source
     let leaf = files.basename(input)
     if requests == 1024 || length + leaf.len >= 65536:
-        return host.fail("module parts directory is too large")
+        return errors.fail("module parts directory is too large")
     requested[requests] = source + 1
     requests += 1
     var i = 0
@@ -84,7 +86,7 @@ uses io:
     var i = 0
     while next < requests:
         if i >= count:
-            return host.fail("test fragment not found in primary module")
+            return errors.fail("test fragment not found in primary module")
         var j = 0
         while selected[start + j] != 0 && names[offsets[i] + j] == selected[start + j]:
             j += 1
@@ -118,7 +120,7 @@ uses io:
     if !legacy && !files.ends(name, ".t4"):
         return 0
     if count == 1024 || used + name.len >= 65536:
-        return host.fail("module parts directory is too large")
+        return errors.fail("module parts directory is too large")
     let pos = used
     var at: Int = 0
     while at < name.len:
@@ -140,7 +142,7 @@ uses io:
     count = 0
     used = 0
     current = 0
-    let input = host.current_path()
+    let input = finder.current_path()
     if input.len < 4:
         return 0
     var stem = input.len - 3
@@ -157,7 +159,7 @@ uses io:
             legacy = true
         let suffix = ".parts"
         if stem + suffix.len >= 4096:
-            return host.fail("module parts path too long")
+            return errors.fail("module parts path too long")
         i = 0
         while i < suffix.len:
             path[stem + i] = suffix[i]
@@ -167,7 +169,7 @@ uses io:
         if directory == -2:
             return 0
         if directory < 0:
-            return host.fail("cannot open module parts directory")
+            return errors.fail("cannot open module parts directory")
     entries.start(0)
     while entries.advance(directory, 0):
         if entries.kind(0) == 8:
@@ -183,7 +185,7 @@ uses io:
         let name = __method.offset(names.ptr as *const u8, offsets[current] as isize)
         let fd = inputs.open(directory, name, 0x20800)
         if fd < 0:
-            return host.fail("cannot open module part")
+            return errors.fail("cannot open module part")
         var n: Int = 0
         while path[n] != 0:
             n += 1
@@ -192,8 +194,8 @@ uses io:
             len0 += 1
         let base = wire.View(data: path.ptr as *const u8, len: n)
         let leaf = wire.View(data: name, len: len0)
-        host.locate_file(base, leaf)
-        start = host.read_module(fd)
+        corpus.locate_file(base, leaf)
+        start = finder.read_module(fd)
     current += 1
     if current == count:
         linux.close(directory as i64)

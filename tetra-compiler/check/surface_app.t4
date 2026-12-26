@@ -7,7 +7,8 @@ import check.lexer as lex
 import check.outcome as outcome
 import lib.core.wire as wire
 import base.files as files
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.symbols as sym
 
 var state_id: Int
@@ -21,7 +22,7 @@ pub func action() -> Int:
 
 pub func module_name(id: Int) -> wire.View:
     let start = catalog.name_start(id)
-    return host.view(start, catalog.name_end(id) - start)
+    return corpus.view(start, catalog.name_end(id) - start)
 
 func scene(ty: Int, name: borrow String) -> Bool:
     if !sym.record(ty):
@@ -49,7 +50,7 @@ uses io:
 func check_functions(init0: Int, update: Int, view: Int) -> Int
 uses io:
     if init0 == 0 || update == 0 || view == 0:
-        return host.fail("surface app convention: expected static init, update and view")
+        return errors.fail("surface app convention: expected static init, update and view")
     synchronous(init0)
     synchronous(update)
     synchronous(view)
@@ -108,6 +109,6 @@ uses io:
     var j = 1
     while j <= catalog.module_count():
         if blocked(module_name(j)):
-            return host.fail("legacy Surface dependency; use lib.core.scene and Morph 2 recipes")
+            return errors.fail("legacy Surface dependency; use lib.core.scene and Morph 2 recipes")
         j += 1
     return check_functions(init0, update, view)

@@ -12,13 +12,13 @@ import commands.surface_packet as packet
 import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.errors as errors
 
 func separate(name: borrow String, dest: Int) -> Int
 uses io:
     let input = flags.path(name)
     if input != 0 && dest != 0 && paths.absolute(input) == paths.absolute(dest):
-        return host.fail("Surface output conflicts with input")
+        return errors.fail("Surface output conflicts with input")
     return input
 
 func provenance(frame: wire.View, raw: wire.View, file: Int) -> Int

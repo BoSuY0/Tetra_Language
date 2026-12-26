@@ -18,6 +18,8 @@ import link.web_exports as api
 import link.web_imports as web
 import link.wgsl as wgsl
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.symbols as sym
 
 var indices: [65536]Int
@@ -54,7 +56,7 @@ pub func test_selector() -> Int:
 pub func select_test(index: Int) -> Int
 uses io:
     if selector == 0 || selector + 1 >= bin.pos() || index < 0 || index > 4095:
-        return host.fail("invalid WebAssembly test selector")
+        return errors.fail("invalid WebAssembly test selector")
     bin.put(selector, 128 | (index & 127))
     return bin.put(selector + 1, index >> 7)
 
@@ -176,7 +178,7 @@ func host_imports(base: Int) -> Int:
         let t = web.symbol(i)
         let len = lex.end(t) - lex.begin(t)
         u(len)
-        bin.append(host.view(lex.begin(t), len))
+        bin.append(corpus.view(lex.begin(t), len))
         bin.byte0(0)
         u(base + writes + trap_import + i)
         i += 1
@@ -404,7 +406,7 @@ uses io:
                 arities = arity + 1
             count += 1
         if ir.op(i) == ir.CALL && ir.aux(i) != parameters(ir.arg(i)):
-            return host.fail("WebAssembly call ABI mismatch")
+            return errors.fail("WebAssembly call ABI mismatch")
         if ir.op(i) == ir.DYNAMIC && ir.aux(i) + 1 >= arities:
             arities = ir.aux(i) + 2
         if ir.op(i) == ir.ENCLOSE:
@@ -417,12 +419,12 @@ uses io:
             writes = 1
         if ir.op(i) == ir.NOW || ir.op(i) == ir.WAIT_FD || ir.op(i) == ir.SWITCH ||
            ir.op(i) == ir.INVOKE:
-            return host.fail("actor and time runtime not supported on wasm32")
+            return errors.fail("actor and time runtime not supported on wasm32")
         if ir.op(i) == ir.FOREIGN && web.binding(ir.arg(i)) >= web.count():
-            return host.fail("unsupported WebAssembly import")
+            return errors.fail("unsupported WebAssembly import")
         if ir.op(i) == ir.WASI:
             if !host.wasi():
-                return host.fail("WASI Preview 1 requires wasm32-wasi")
+                return errors.fail("WASI Preview 1 requires wasm32-wasi")
             writes = 1
             preview = 1
         if ir.op(i) == ir.FUNCTION || ir.op(i) == ir.DYNAMIC:
@@ -667,11 +669,11 @@ func debug_names() -> Int:
         u(f + imports)
         if size > 0:
             u(size + 1 + length)
-            bin.append(host.view(start, size))
+            bin.append(corpus.view(start, size))
             bin.byte0(46)
         else:
             u(length)
-        bin.append(host.view(lex.begin(token), length))
+        bin.append(corpus.view(lex.begin(token), length))
     u(count + imports + preview)
     if host.wasi():
         name("_start")

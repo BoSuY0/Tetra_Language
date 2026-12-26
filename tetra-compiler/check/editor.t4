@@ -3,7 +3,7 @@
 module check.editor
 
 import check.lexer as lex
-import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 var unit: Int
@@ -26,7 +26,7 @@ pub func trusted(id: Int) -> Bool:
 pub func begin(id: Int, source: Int) -> Int
 uses io:
     if unit != 0:
-        return host.fail("duplicate Surface Text module")
+        return errors.fail("duplicate Surface Text module")
     unit = id
     sym.editor(id)
     lex.seek(lex.scan(source))
@@ -44,7 +44,7 @@ uses io:
     implementation = lex.at()
     var t = implementation
     while lex.kind(t) != 0:
-        if lex.eq(t, "struct"):
+        if lex.is(t, lex.STRUCT):
             if lex.eq(t + 1, "Document"):
                 handles[0] = t + 1
             if lex.eq(t + 1, "LayoutRequest"):
@@ -58,7 +58,7 @@ uses io:
 
 pub func handle(id: Int, name: Int) -> Int
 uses io:
-    if !trusted(id) || !lex.eq(lex.at(), "."):
+    if !trusted(id) || !lex.is(lex.at(), lex.DOT):
         return 0
     var k: Int = -1
     let t = lex.at() + 1
@@ -85,7 +85,7 @@ uses io:
     if !trusted(id) || implementation == 0:
         return lex.error(lex.at(), "reserved Surface Text intrinsic")
     if verified != 3:
-        return host.fail("unverified Surface Text codec")
+        return errors.fail("unverified Surface Text codec")
     var t = implementation
     var n: Int = 0
     while true:
@@ -93,21 +93,21 @@ uses io:
         lex.need("(")
         lex.take()
         lex.need(")")
-        while lex.kind(lex.at()) != 0 && !lex.eq(lex.at(), "@"):
+        while lex.kind(lex.at()) != 0 && !lex.is(lex.at(), lex.AT):
             if !lex.same(t, lex.at()):
                 return lex.error(lex.at(), "Surface Text provider signature mismatch")
             t += 1
             lex.take()
-        if !lex.eq(t, ":"):
+        if !lex.is(t, lex.COLON):
             return lex.error(t, "missing Surface Text provider body")
         t += 1
         while lex.kind(t) != 0 && lex.col(t) > 1:
             t += 1
         n += 1
-        if !lex.accept("@"):
+        if !lex.skip(lex.AT):
             break
     if n != 20:
-        return host.fail("incomplete Surface Text registry")
+        return errors.fail("incomplete Surface Text registry")
     lex.seek(implementation)
     implementation = 0
     return n

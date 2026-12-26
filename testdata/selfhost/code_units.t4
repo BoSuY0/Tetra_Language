@@ -34,6 +34,7 @@ uses io:
 
 func main() -> Int
 uses alloc, io, mem:
+    ir.describe()
     var unit = wire.allocate(256)
     defer:
         wire.close(unit)

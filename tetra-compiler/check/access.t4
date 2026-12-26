@@ -72,7 +72,8 @@ uses io:
 func endpoint(t: Int, end: Int) -> Int
 uses io:
     let owner = sym.owner(sym.current())
-    if end == t + 6 && lex.eq(t + 1, ".") && lex.eq(t + 3, "(") && lex.eq(t + 5, ")"):
+    if end == t + 6 && lex.is(t + 1, lex.DOT) && lex.is(t + 3, lex.OPEN) &&
+       lex.is(t + 5, lex.CLOSE):
         let unit = catalog.resolve(owner, t)
         if unit > 0 && catalog.imported(unit, "lib.core.net.socket"):
             if lex.eq(t + 2, "loopback4"):

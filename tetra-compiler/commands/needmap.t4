@@ -6,7 +6,7 @@ import build.projects as graph
 import base.spelling as str
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.errors as errors
 
 var marked: [1024]Int
 var targets: [64]Int
@@ -15,13 +15,13 @@ var count: Int
 func collect(root: Int, id: Int, depth: Int) -> Int
 uses io:
     if depth > 128:
-        return host.fail("dependency graph too deep")
+        return errors.fail("dependency graph too deep")
     var i = cap.first(id, cap.DEP)
     var n: Int = 0
     while i != 0:
         let child = cap.get(i, 9)
         if child == root:
-            return host.fail("circular dependency")
+            return errors.fail("circular dependency")
         if marked[child] != root:
             marked[child] = root
             n += 1 + collect(root, child, depth + 1)
@@ -35,7 +35,7 @@ uses io:
         j += 1
     if j == count || targets[j] != name:
         if count == 64:
-            return host.fail("too many targets")
+            return errors.fail("too many targets")
         var i = count
         while i > j:
             targets[i] = targets[i - 1]

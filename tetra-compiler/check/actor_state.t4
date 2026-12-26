@@ -6,7 +6,7 @@ import check.constants as constants
 import check.lexer as lex
 import check.code as ir
 import base.output as bin
-import base.host as host
+import base.corpus as corpus
 import check.symbols as sym
 import check.variants as variants
 
@@ -92,7 +92,7 @@ func inspect(ty: Int, depth: Int) -> Int:
 func refuse(name: Int, reason: Int) -> Int
 uses io:
     let start = bin.pos()
-    bin.append(host.view(lex.begin(name), lex.end(name) - lex.begin(name)))
+    bin.append(corpus.view(lex.begin(name), lex.end(name) - lex.begin(name)))
     var i = 0
     while i < 32 && owners[i] != 0:
         let id = owners[i]
@@ -111,7 +111,7 @@ uses io:
         else:
             let field = sym.argname(id, step)
             bin.raw(".")
-            bin.append(host.view(lex.begin(field), lex.end(field) - lex.begin(field)))
+            bin.append(corpus.view(lex.begin(field), lex.end(field) - lex.begin(field)))
         i += 1
     if reason == ITEMS:
         bin.raw(": descriptor item cap exceeded")

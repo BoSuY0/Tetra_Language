@@ -192,7 +192,7 @@ uses io:
 
 pub func exported(name: borrow String, inputs: Int, outputs: Int) -> Bool
 uses io:
-    return signature(str.literal(name), inputs, outputs, !targets.word32(probe.id()))
+    return signature(str.literal(name), inputs, outputs, !targets.is(probe.id(), targets.WORD32))
 
 pub func has(kind: Int, name: borrow String) -> Bool
 uses io:
@@ -233,7 +233,7 @@ func native_text(id: Int) -> Bool:
         if probe.dword(0) != 0x464c457f || probe.byte_at(5) != 1 ||
            probe.word(16) != 1 || probe.word(18) != machine:
             return false
-        if targets.word32(id):
+        if targets.is(id, targets.WORD32):
             if probe.byte_at(4) != 1 || probe.word(46) != 40 || probe.word(48) < 2:
                 return false
             let section = probe.dword(32) + 40

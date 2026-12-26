@@ -11,11 +11,12 @@ import check.lexer as lex
 import lib.core.wire as wire
 import base.output as bin
 import base.files as files
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 func comment(row: Int, method: Bool) -> Int
 uses io:
-    let text = host.view(0, host.length())
+    let text = corpus.view(0, corpus.length())
     let t = outline.field(row, 3)
     var i = lex.begin(t)
     while i > 0 && wire.view_byte(text, i - 1) != 10:
@@ -211,8 +212,8 @@ pub func read(path: Int) -> Int
 uses io:
     let fd = files.open(-100, str.text(path), 2048)
     if fd < 0 || files.kind(fd) != 8:
-        return host.fail("cannot open document")
-    host.read_document(fd)
+        return errors.fail("cannot open document")
+    corpus.read_document(fd)
     let bad = outline.scan()
     if bad != 0:
         return lex.syntax(bad, outline.message())

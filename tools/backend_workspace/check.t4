@@ -13,7 +13,8 @@ import base.output as bin
 import base.digest as sha
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as compiler_errors
 import base.input_log as inputs
 import base.stream as stream
 import base.supervised_capture as capture
@@ -43,7 +44,7 @@ var known: Int
 func require(ok: Bool, why: borrow String) -> Int
 uses io:
     if !ok:
-        return host.fail(why)
+        return compiler_errors.fail(why)
     return 0
 
 func below(path: Int, base: Int) -> Bool
@@ -282,8 +283,8 @@ uses io, link:
 
 func main() -> Int
 uses io, link:
-    host.read_args()
-    if flags.parse(host.next_arg(0), "target: interface-only legacy-memory-runtime") != 0:
+    argv.read()
+    if flags.parse(argv.next_arg(0), "target: interface-only legacy-memory-runtime") != 0:
         return 2
     require(flags.size() >= 4 && flags.size() <= 259, "check COMPILER WORKSPACE CACHE ENTRY...")
     compiler = paths.absolute(flags.at(0))

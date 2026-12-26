@@ -7,7 +7,8 @@ import link.fixups as fixups
 import base.output as bin
 import base.digest as digest
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 const CONTROL: String = "53431b07e10bb65fb574541bb76e61ac5d5150a032c0c29af83b8f078570f755"
 
@@ -50,17 +51,17 @@ func adapter(op: Int) -> Int:
 
 func main() -> Int
 uses io, link:
-    let end = host.read_args()
-    let path = host.next_arg(0)
-    if path >= end || host.next_arg(path) != end:
-        return host.fail("expected the heap_calls control object")
+    let end = argv.read()
+    let path = argv.next_arg(0)
+    if path >= end || argv.next_arg(path) != end:
+        return errors.fail("expected the heap_calls control object")
     var control = wire.allocate(2037)
     defer:
         wire.close(control)
-    if control.status != 0 || files.read(-100, host.argument_view(path), control) != 2036:
-        return host.fail("cannot read heap_calls control")
+    if control.status != 0 || files.read(-100, argv.view(path), control) != 2036:
+        return errors.fail("cannot read heap_calls control")
     if !files.equal(digest.hex(wire.view(control, 0, 2036)), CONTROL):
-        return host.fail("heap_calls ABI changed; review TOBJ layout")
+        return errors.fail("heap_calls ABI changed; review TOBJ layout")
     // Pinned TOBJ v10: header + 13 contracts, 970 code bytes, empty
     // constants/data and three typed definitions, then no relocations.
     bin.append(wire.view(control, 0, 736))

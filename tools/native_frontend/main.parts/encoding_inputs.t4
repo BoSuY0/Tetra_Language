@@ -7,23 +7,23 @@ var encoding: Int
 var encoding_log: Int
 
 func encoding_mode(arg: Int) -> Int:
-    if host.argument(arg, "manifest"):
+    if argv.argument(arg, "manifest"):
         return MANIFEST
-    if host.argument(arg, "capsule"):
+    if argv.argument(arg, "capsule"):
         return CAPSULE
-    if host.argument(arg, "toon"):
+    if argv.argument(arg, "toon"):
         return TOON
-    if host.argument(arg, "ordered-json"):
+    if argv.argument(arg, "ordered-json"):
         return ORDERED
-    if host.argument(arg, "strict-json"):
+    if argv.argument(arg, "strict-json"):
         return STRICT
-    if host.argument(arg, "json-scan"):
+    if argv.argument(arg, "json-scan"):
         return JSON_SCAN
-    if host.argument(arg, "http"):
+    if argv.argument(arg, "http"):
         return HTTP
-    if host.argument(arg, "json-string"):
+    if argv.argument(arg, "json-string"):
         return JSON_STRING
-    if host.argument(arg, "json-view"):
+    if argv.argument(arg, "json-view"):
         return JSON_VIEW
     return 0
 

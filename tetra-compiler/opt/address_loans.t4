@@ -3,7 +3,6 @@
 // cast. Unknown calls, pointer stores, returns and joins fail the proof.
 module opt.address_loans
 
-import check.lexer as lex
 import check.code as ir
 import check.stack as stack
 import base.host as host
@@ -88,7 +87,7 @@ func local(head: Int, end: Int, slot: Int, saved: Int, depth: Int) -> Bool:
         let op = ir.op(i)
         if op == ir.ASSEMBLY || op == ir.X86_TEMPLATE:
             return false
-        if saved != head && op >= ir.JUMP && op <= ir.TRUE:
+        if saved != head && ir.branches(op):
             let target = ir.arg(i)
             if i < saved && target > saved && target < skipped:
                 skipped = target
@@ -109,6 +108,7 @@ func consumed(head: Int, end: Int, site: Int, depth: Int) -> Bool:
         budget -= 1
         let op = ir.op(i)
         let above = stack.height(i) - base
+        let taken = stack.takes(i)
         if above < 0:
             return false
         if op == ir.LOCAL || op == ir.IMM || op == ir.WIDE || op == ir.CAST ||
@@ -123,16 +123,16 @@ func consumed(head: Int, end: Int, site: Int, depth: Int) -> Bool:
         else if op == ir.WRITEPTR:
             return above == 1
         else if op == ir.OFFSET:
-            if above < 1:
+            if above == 0:
                 return false
         else if op == ir.BINARY:
-            if above < 2:
-                return above == 1 && (lex.eq(ir.arg(i), "==") || lex.eq(ir.arg(i), "!="))
+            if above < taken:
+                return above == 1 && (ir.arg(i) == ir.EQUAL || ir.arg(i) == ir.UNEQUAL)
         else if op == ir.FIELD || op == ir.LENGTH || op == ir.DEREF || op == ir.NEG:
             if above == 0:
                 return false
         else if op == ir.CALL:
-            if above < ir.aux(i):
+            if above < taken:
                 return forwarded(site, i, depth)
         else:
             return false

@@ -37,7 +37,11 @@ import base.diagnostic as diagnostic
 import base.digest as digest
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.finder as finder
+import build.option_rules as rules
+import base.corpus as source_corpus
+import base.errors as compiler_errors
 import base.json_view as view
 import base.ordered_json as ordered_json
 import base.process as channel
@@ -83,7 +87,7 @@ var filename: wire.View
 func require(ok: Bool, reason: borrow String) -> Int
 uses io:
     if !ok:
-        return host.fail(reason)
+        return compiler_errors.fail(reason)
     return 0
 
 func manifest(action: Int, value: Int) -> Int
@@ -101,13 +105,13 @@ uses io:
         encoding_registration(seeds, false)
         if encoding == MEMORY:
             bin.raw("\nmemory-worker\t")
-            bin.append(host.argument_view(worker_key))
+            bin.append(argv.view(worker_key))
             bin.raw("\nlifecycle-vectors-v1\tlifecycle-oracle-v1\t")
         else if encoding == MANIFEST:
             bin.raw("\nmanifest-vectors-v1\tmanifest-oracle-v1\t")
         else if encoding == BROKER:
             bin.raw("\nbroker-worker\t")
-            bin.append(host.argument_view(worker_key))
+            bin.append(argv.view(worker_key))
             bin.raw("\nbroker-vectors-v1\tbroker-oracle-v1\t")
         else if encoding == CAPSULE:
             bin.raw("\ncapsule-vectors-v1\tcapsule-oracle-v1\t")
@@ -165,7 +169,7 @@ uses io:
             bin.raw("\nscalar-ssa-v1\t")
         else:
             bin.raw("\nbyte-mutations-v1\t")
-    bin.append(host.argument_view(action))
+    bin.append(argv.view(action))
     field(value)
     field(TIMEOUT)
     bin.byte0(10)
@@ -212,17 +216,17 @@ uses io:
 
 func campaign(action: Int, arg: Int) -> Int
 uses io, link:
-    let timed = host.argument(action, "explore")
-    let single = host.argument(action, "case")
-    let replay = host.argument(action, "replay")
-    decisions_only = host.argument(action, "decisions")
+    let timed = argv.argument(action, "explore")
+    let single = argv.argument(action, "case")
+    let replay = argv.argument(action, "replay")
+    decisions_only = argv.argument(action, "decisions")
     require(!decisions_only || parse_target == PARSER || parse_target == DIAGNOSTICS,
         "decisions requires parser or diagnostics")
-    let reference = host.argument(action, "compare") || decisions_only
-    let properties = host.argument(action, "properties")
-    sweeping = host.argument(action, "sweep")
-    controls = host.argument(action, "controls")
-    let fixed = reference || properties || sweeping || controls || host.argument(action, "seeds")
+    let reference = argv.argument(action, "compare") || decisions_only
+    let properties = argv.argument(action, "properties")
+    sweeping = argv.argument(action, "sweep")
+    controls = argv.argument(action, "controls")
+    let fixed = reference || properties || sweeping || controls || argv.argument(action, "seeds")
     require(fixed || timed || single || replay,
         "expected seeds, properties, compare, decisions, sweep, controls, explore, case or replay")
     require(lowering || encoding == CAPSULE || !controls, "controls requires lower or capsule")
@@ -242,24 +246,24 @@ uses io, link:
     if token_table || archive:
         verify_token_inputs(archive)
     mask_reference = masking && reference
-    mask_seeds = masking && host.argument(action, "seeds")
+    mask_seeds = masking && argv.argument(action, "seeds")
     if mask_reference:
         verify_mask_inputs()
     var value = 0
     var length = 0
     if fixed:
-        require(arg == host.end_args(), "unexpected argument")
+        require(arg == argv.end(), "unexpected argument")
     else:
-        require(arg < host.end_args() && host.next_arg(arg) == host.end_args(),
+        require(arg < argv.end() && argv.next_arg(arg) == argv.end(),
             "expected one budget, ordinal or input path")
         if replay:
-            length = files.read(-100, host.argument_view(arg), input)
+            length = files.read(-100, argv.view(arg), input)
             if encoding == STRICT:
                 require(length >= 0, "expected regular input up to 1048577 bytes")
             else:
                 require(length >= 0, "expected regular input up to 16384 bytes")
         else:
-            value = host.positive(arg)
+            value = argv.positive(arg)
     linux.syscall1(95u64, 63u64)
     dir = files.create_dir(-100, wire.text_view("evidence"))
     if fixed:
@@ -327,7 +331,7 @@ uses io, link:
             compare_product(wire.view(input, 0, length))
         else if reference && formatting:
             differences += compare(n)
-        if lexer && host.argument(action, "seeds"):
+        if lexer && argv.argument(action, "seeds"):
             let bad = index == 4 || index == 10 || index == 11
             require((n < 0) == bad, "unexpected lexer seed result")
         if properties && formatting:
@@ -409,46 +413,47 @@ func sample_capacity(mode: Int) -> Int:
 
 func main() -> Int
 uses alloc, io, link, mem:
-    let end = host.read_args()
-    let action = host.next_arg(0)
-    let target = host.next_arg(action)
-    if host.argument(action, "scan") || host.argument(action, "format") ||
+    ir.describe()
+    let end = argv.read()
+    let action = argv.next_arg(0)
+    let target = argv.next_arg(action)
+    if argv.argument(action, "scan") || argv.argument(action, "format") ||
        encoding_mode(action) > 0 ||
-       host.argument(action, "actor-frame") || host.argument(action, "actor-identity") ||
-       host.argument(action, "parse-flow") || host.argument(action, "link-set") ||
-       host.argument(action, "tokens") ||
-       host.argument(action, "mask") || host.argument(action, "remask") ||
-       host.argument(action, "ir-control") ||
-       host.argument(action, "again") || host.argument(action, "lower"):
-        let name = host.next_arg(target)
-        require(name < end && host.next_arg(name) == end && host.argument_view(target).len == 64,
+       argv.argument(action, "actor-frame") || argv.argument(action, "actor-identity") ||
+       argv.argument(action, "parse-flow") || argv.argument(action, "link-set") ||
+       argv.argument(action, "tokens") ||
+       argv.argument(action, "mask") || argv.argument(action, "remask") ||
+       argv.argument(action, "ir-control") ||
+       argv.argument(action, "again") || argv.argument(action, "lower"):
+        let name = argv.next_arg(target)
+        require(name < end && argv.next_arg(name) == end && argv.view(target).len == 64,
             "missing worker identity")
         return worker(action, target)
     str.start()
-    if host.argument(action, "audit"):
+    if argv.argument(action, "audit"):
         require(target == end, "audit takes no arguments")
         return audit()
-    formatting = host.argument(target, "format")
+    formatting = argv.argument(target, "format")
     encoding = encoding_mode(target)
-    var arg = host.next_arg(target)
-    if host.argument(target, "memory"):
+    var arg = argv.next_arg(target)
+    if argv.argument(target, "memory"):
         encoding = MEMORY
         arg = bind_worker(arg, "memory-worker")
-    if host.argument(target, "broker"):
+    if argv.argument(target, "broker"):
         encoding = BROKER
         arg = bind_worker(arg, "broker-worker")
-    linking = host.argument(target, "link")
-    if host.argument(target, "frame"):
+    linking = argv.argument(target, "link")
+    if argv.argument(target, "frame"):
         actor_target = FRAME
-    if host.argument(target, "identity"):
+    if argv.argument(target, "identity"):
         actor_target = IDENTITY
-    lowering = host.argument(target, "lower")
-    masking = host.argument(target, "comments")
+    lowering = argv.argument(target, "lower")
+    masking = argv.argument(target, "comments")
     parse_target = syntax_target(target)
     let frontend = formatting || lowering || masking || parse_target > 0
     require(encoding > 0 || actor_target > 0 || frontend || linking ||
-        host.argument(target, "lexer"), "unknown campaign target")
-    if host.argument(target, "lexer") && host.argument(action, "compare"):
+        argv.argument(target, "lexer"), "unknown campaign target")
+    if argv.argument(target, "lexer") && argv.argument(action, "compare"):
         input = wire.allocate(86017)
     else:
         input = wire.allocate(sample_capacity(encoding))

@@ -12,7 +12,7 @@ func facility(path: Int) -> Int
 uses io:
     let fd = files.source(str.text(path))
     if fd < 0:
-        return host.failure("missing isolation facility: ", str.text(path))
+        return compiler_errors.failure("missing isolation facility: ", str.text(path))
     let hash = str.intern(digest.measure(fd).hash)
     linux.close(fd as i64)
     return fingerprint(path, hash)
@@ -107,7 +107,7 @@ uses io:
     let err = wire.view(errors, 0, result.stderr_len)
     if result.stdout_len != 0 || !observed(err, expected):
         stream.write(2, err)
-        return host.fail("expected diagnostic was absent or stdout was not empty")
+        return compiler_errors.fail("expected diagnostic was absent or stdout was not empty")
     return 0
 
 // Both bootstrap and source-gate print exactly one generated path on success.

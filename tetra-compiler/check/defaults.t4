@@ -30,17 +30,18 @@ func generic_call(at: Int) -> Int:
     var depth = 1
     var i = at + 1
     while lex.kind(i) != 0:
-        if lex.eq(i, "<"):
+        if lex.is(i, lex.LESS):
             depth += 1
-        if lex.eq(i, ">"):
+        if lex.is(i, lex.MORE):
             depth -= 1
-        if lex.eq(i, ">>"):
+        if lex.is(i, lex.SHIFT_RIGHT):
             depth -= 2
         if depth <= 0:
-            if depth == 0 && (lex.eq(i + 1, "(") || lex.eq(i + 1, ".") || lex.eq(i + 1, "{")):
+            if depth == 0 && (lex.is(i + 1, lex.OPEN) || lex.is(i + 1, lex.DOT) ||
+               lex.is(i + 1, lex.BEGIN)):
                 return i + 1
             break
-        if lex.eq(i, ":") || lex.eq(i, "=") || lex.eq(i, ")"):
+        if lex.is(i, lex.COLON) || lex.is(i, lex.ASSIGN) || lex.is(i, lex.CLOSE):
             break
         i += 1
     return at + 1
@@ -51,16 +52,16 @@ uses io:
     var i = first
     while lex.kind(i) != 0:
         if depth == 0:
-            if lex.eq(i, ",") || lex.eq(i, ")"):
+            if lex.is(i, lex.COMMA) || lex.is(i, lex.CLOSE):
                 if i == first:
                     return lex.syntax(i, "missing default value")
                 return i
-            if lex.eq(i, "<") && lex.kind(i - 1) == 1:
+            if lex.is(i, lex.LESS) && lex.kind(i - 1) == 1:
                 i = generic_call(i)
                 continue
-        if lex.eq(i, "(") || lex.eq(i, "[") || lex.eq(i, "{"):
+        if lex.is(i, lex.OPEN) || lex.is(i, lex.LEFT) || lex.is(i, lex.BEGIN):
             depth += 1
-        if lex.eq(i, ")") || lex.eq(i, "]") || lex.eq(i, "}"):
+        if lex.is(i, lex.CLOSE) || lex.is(i, lex.RIGHT) || lex.is(i, lex.END):
             depth -= 1
         if depth < 0:
             break
@@ -70,7 +71,7 @@ uses io:
 pub func parameter(id: Int, index: Int) -> Int
 uses io:
     let name = sym.argname(id, index)
-    if !lex.accept("="):
+    if !lex.skip(lex.ASSIGN):
         return 0
     let slot = bucket(name)
     if count == 16383:
@@ -82,7 +83,7 @@ uses io:
         return lex.ownership(name, "default requires a value or borrow parameter")
     let first = lex.at()
     let stop = boundary(first)
-    let negative = lex.accept("-")
+    let negative = lex.skip(lex.MINUS)
     let t = lex.take()
     if stop != lex.at():
         stops[slot] = stop
@@ -99,10 +100,10 @@ uses io:
                 lows[slot] = lows[slot] ^ (1 << 31)
             else:
                 highs[slot] = highs[slot] ^ (1 << 31)
-    else if variants.optional(ty) && !negative && lex.eq(t, "none"):
+    else if variants.optional(ty) && !negative && lex.is(t, lex.NONE):
         lows[slot] = 0
-    else if ty == 2 && !negative && (lex.eq(t, "false") || lex.eq(t, "true")):
-        if lex.eq(t, "true"):
+    else if ty == 2 && !negative && (lex.is(t, lex.FALSE) || lex.is(t, lex.TRUE)):
+        if lex.is(t, lex.TRUE):
             lows[slot] = 1
     else if lex.kind(t) == 2 && sym.integer(ty) && ty != 5 && ty != 6 && ty != 8 &&
        !widths.nominal(ty):

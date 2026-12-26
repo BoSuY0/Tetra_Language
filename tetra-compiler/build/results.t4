@@ -23,6 +23,10 @@ import base.clock as clock
 import base.column as table
 import base.entries as entries
 import base.host as host
+import base.argv as argv
+import base.settings as settings
+import base.corpus as corpus
+import base.errors as errors
 import base.input_log as log
 import base.targets as targets
 import check.symbols as sym
@@ -79,7 +83,7 @@ uses io:
     let offset = table.read(records, 1)
     if count > 32768 - first || length > 4194304 - offset:
         // Let the parent reap the other admitted workers before returning.
-        host.message("test result capacity exceeded\n")
+        errors.message("test result capacity exceeded\n")
         return -1
     var i: Int = 0
     while i < count * 8:
@@ -124,7 +128,7 @@ uses io:
             at += 1
         seq += 1
     if at != n:
-        return host.fail("incomplete test result order")
+        return errors.fail("incomplete test result order")
     reordered = true
     return n
 
@@ -179,9 +183,9 @@ uses io:
         return str.emit(get(i, 6))
     if get(i, 6) != 0:
         bin.raw("timed out after ")
-        if host.test_option(3) == 0:
+        if !settings.has(settings.TEST_TIMEOUT):
             return bin.raw("1m")
-        return bin.append(host.argument_view(host.test_option(3)))
+        return bin.append(argv.view(settings.chosen(settings.TEST_TIMEOUT)))
     if get(i, 7) != 0:
         bin.raw("terminated by signal ")
         return bin.number(get(i, 7))
@@ -241,7 +245,7 @@ pub func check_result(path: Int, name: Int, index: Int, issue: Int, elapsed: i64
 uses io:
     let n = table.read(records, 0)
     if n >= 32768:
-        return host.fail("test result capacity exceeded")
+        return errors.fail("test result capacity exceeded")
     // Group the structured report by filename without changing execution order.
     var i = n
     while i > 0 && str.compare(get(i - 1, 0), path) > 0:
@@ -269,7 +273,7 @@ uses io:
     let i = table.read(records, 0)
     let offset = table.read(records, 1)
     if i == 32768 || name.len > 4194304 - offset:
-        return host.fail("test result capacity exceeded")
+        return errors.fail("test result capacity exceeded")
     unsafe:
         let dst = table.bytes(text)
         var j: Int = 0
@@ -349,7 +353,7 @@ uses io:
         if detail0:
             need += 7 * saved(i).len
         if need > 16777216 - bin.pos():
-            return host.fail("test report capacity exceeded")
+            return errors.fail("test report capacity exceeded")
     return 0
 
 func structured(total: Int, passed: Int, elapsed: i64) -> Int
@@ -376,7 +380,7 @@ uses io:
         json.item()
         json.object()
         filename(first)
-        if host.test_option(15) != 0:
+        if settings.has(settings.TEST_PRODUCTS):
             json.key("product_sha256")
             json.quoted(fingerprint(get(first, 0)))
         counts(i - first, n)
@@ -401,7 +405,7 @@ uses io:
     if cases.format() == output.TEXT:
         while i < total:
             if sources.path(get(i, 0)).len + saved(i).len + 16 > 16777216 - bin.pos():
-                return host.fail("test report capacity exceeded")
+                return errors.fail("test report capacity exceeded")
             bin.append(sources.path(get(i, 0)))
             bin.byte0(58)
             bin.number(get(i, 3))
@@ -443,7 +447,7 @@ uses io:
             passed += 1
         i += 1
     bin.rewind(0)
-    if host.test_option(12) != 0:
+    if settings.has(settings.TEST_GRAPH):
         graph_document(n)
     else if cases.listing():
         inventory(n)
@@ -456,8 +460,8 @@ uses io:
         bin.send(1)
     else:
         structured(n, passed, elapsed)
-    if n == 0 && host.test_option(8) != 0:
-        return host.usage_error("no cases matched the required test selection")
+    if n == 0 && settings.has(settings.TEST_REQUIRED):
+        return errors.usage_error("no cases matched the required test selection")
     if n != passed:
         return 1
     return 0

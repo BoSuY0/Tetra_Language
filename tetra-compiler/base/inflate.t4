@@ -4,7 +4,7 @@ module base.inflate
 
 import lib.core.wire as wire
 import base.gzip as gzip
-import base.host as host
+import base.errors as errors
 
 var cursor: Int
 var end: Int
@@ -20,7 +20,7 @@ func byte0(src: wire.View, i: Int) -> Int
 uses io:
     let n = wire.view_byte(src, i)
     if n < 0:
-        return host.fail("truncated gzip member")
+        return errors.fail("truncated gzip member")
     return n
 
 func pair(src: wire.View, i: Int) -> Int
@@ -35,7 +35,7 @@ func read(src: wire.View, width: Int) -> Int
 uses io:
     while have < width:
         if cursor >= end:
-            return host.fail("truncated DEFLATE stream")
+            return errors.fail("truncated DEFLATE stream")
         bits = bits | wire.view_byte(src, cursor) << have
         cursor += 1
         have += 8
@@ -66,12 +66,12 @@ uses io:
     while i < 16:
         next = (next + counts[i - 1]) << 1
         if next + counts[i] > (1 << i):
-            return host.fail("invalid Huffman lengths")
+            return errors.fail("invalid Huffman lengths")
         codes[i] = next
         i += 1
     if next + counts[15] != 32768 && next + counts[15] != 0 &&
        !(counts[1] == 1 && next == 16384):
-        return host.fail("incomplete Huffman alphabet")
+        return errors.fail("incomplete Huffman alphabet")
     var stop = reset(root) + 2
     i = 0
     while i < n:
@@ -85,17 +85,17 @@ uses io:
                 let slot = node + (value >> k & 1)
                 if k == 0:
                     if tree[slot] != 0:
-                        return host.fail("duplicate Huffman code")
+                        return errors.fail("duplicate Huffman code")
                     tree[slot] = -i - 1
                 else:
                     if tree[slot] == 0:
                         if stop >= root + 2 * n + 32 || stop >= 2048:
-                            return host.fail("oversized Huffman tree")
+                            return errors.fail("oversized Huffman tree")
                         tree[slot] = reset(stop)
                         stop += 2
                     node = tree[slot]
                     if node < 0:
-                        return host.fail("overlapping Huffman codes")
+                        return errors.fail("overlapping Huffman codes")
         i += 1
     return stop
 
@@ -105,7 +105,7 @@ uses io:
     while node >= 0:
         let next = tree[node + read(src, 1)]
         if next == 0:
-            return host.fail("missing Huffman code")
+            return errors.fail("missing Huffman code")
         node = next
     return -node - 1
 
@@ -133,7 +133,7 @@ uses io:
     let distances = read(src, 5) + 1
     let initial = read(src, 4) + 4
     if literals > 286 || distances > 32:
-        return host.fail("invalid dynamic Huffman header")
+        return errors.fail("invalid dynamic Huffman header")
     let order = "\x10\x11\x12\x00\x08\x07\x09\x06\x0a\x05\x0b\x04\x0c\x03\x0d\x02\x0e\x01\x0f"
     var i: Int = 0
     while i < 19:
@@ -150,7 +150,7 @@ uses io:
         var count: Int = 1
         if n == 16:
             if i == 0:
-                return host.fail("no Huffman length to repeat")
+                return errors.fail("no Huffman length to repeat")
             count = 3 + read(src, 2)
             n = length[i - 1]
         else if n == 17:
@@ -160,13 +160,13 @@ uses io:
             count = 11 + read(src, 7)
             n = 0
         if count > literals + distances - i:
-            return host.fail("too many Huffman lengths")
+            return errors.fail("too many Huffman lengths")
         while count > 0:
             length[i] = n
             i += 1
             count -= 1
     if length[256] == 0:
-        return host.fail("missing DEFLATE end marker")
+        return errors.fail("missing DEFLATE end marker")
     build(0, literals, 0)
     return build(literals, distances, 1024)
 
@@ -180,20 +180,20 @@ uses io:
         let value = symbol(src, 0)
         if value < 256:
             if !wire.put_byte(dst, written, value as u8):
-                return host.fail("gzip output limit exceeded")
+                return errors.fail("gzip output limit exceeded")
             written += 1
         else if value == 256:
             return written
         else:
             if value > 285:
-                return host.fail("invalid DEFLATE length")
+                return errors.fail("invalid DEFLATE length")
             let n = number(src, value - 257, 2)
             let code = symbol(src, 1024)
             if code > 29:
-                return host.fail("invalid DEFLATE distance")
+                return errors.fail("invalid DEFLATE distance")
             let distance = number(src, code, 1)
             if distance > written || !wire.fits(dst, written, n):
-                return host.fail("DEFLATE backreference out of bounds")
+                return errors.fail("DEFLATE backreference out of bounds")
             let stop = written + n
             // Forward byte order permits matches longer than the distance.
             while written < stop:
@@ -208,11 +208,11 @@ uses io:
     have = 0
     let count = read(src, 16)
     if read(src, 16) + count != 65535 || count > end - cursor:
-        return host.fail("invalid stored DEFLATE block")
+        return errors.fail("invalid stored DEFLATE block")
     unsafe:
         let data = src.data.offset(cursor as isize)
         if !wire.put_view(dst, written, wire.View(data: data, len: count)):
-            return host.fail("gzip output limit exceeded")
+            return errors.fail("gzip output limit exceeded")
     written += count
     cursor += count
     return written
@@ -223,16 +223,16 @@ uses io:
         cursor += 1
         if wire.view_byte(src, cursor - 1) == 0:
             return cursor
-    return host.fail("unterminated gzip header")
+    return errors.fail("unterminated gzip header")
 
 pub func decompress(src: wire.View, dst: inout wire.Buffer) -> Int
 uses io:
     if src.len < 18 || pair(src, 0) != 0x8b1f || byte0(src, 2) != 8:
-        return host.fail("invalid gzip member")
+        return errors.fail("invalid gzip member")
     end = src.len - 8
     let flags = byte0(src, 3)
     if flags & 224 != 0:
-        return host.fail("invalid gzip flags")
+        return errors.fail("invalid gzip flags")
     cursor = 10
     if flags & 4 != 0:
         cursor += pair(src, cursor) + 2
@@ -242,10 +242,10 @@ uses io:
         skip(src)
     if flags & 2 != 0:
         if cursor > end:
-            return host.fail("truncated gzip header")
+            return errors.fail("truncated gzip header")
         let expected = pair(src, cursor)
         if gzip.checksum(wire.View(data: src.data, len: cursor)) & 65535 != expected:
-            return host.fail("gzip header checksum mismatch")
+            return errors.fail("gzip header checksum mismatch")
         cursor += 2
     written = 0
     have = 0
@@ -257,7 +257,7 @@ uses io:
         if kind == 0:
             stored(src, dst)
         else if kind == 3:
-            return host.fail("unsupported DEFLATE block")
+            return errors.fail("unsupported DEFLATE block")
         else:
             if kind == 1:
                 fixed()
@@ -265,7 +265,7 @@ uses io:
                 dynamic(src)
             expand(src, dst)
     if cursor != end || written != word(src, end + 4):
-        return host.fail("gzip length mismatch")
+        return errors.fail("gzip length mismatch")
     if word(src, end) != gzip.checksum(wire.view(dst, 0, written)):
-        return host.fail("gzip checksum mismatch")
+        return errors.fail("gzip checksum mismatch")
     return written

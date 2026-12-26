@@ -39,55 +39,55 @@ uses io:
 
 func operation(op: Int, unsigned: Bool) -> Int
 uses io:
-    if lex.eq(op, "+") || lex.eq(op, "+="):
+    if op == ir.ADD:
         return ADD
-    if lex.eq(op, "-") || lex.eq(op, "-="):
+    if op == ir.SUB:
         return SUB
-    if lex.eq(op, "*") || lex.eq(op, "*="):
+    if op == ir.MUL:
         return MUL
-    if lex.eq(op, "&"):
+    if op == ir.AND:
         return AND
-    if lex.eq(op, "|"):
+    if op == ir.OR:
         return OR
-    if lex.eq(op, "^"):
+    if op == ir.XOR:
         return XOR
-    if lex.eq(op, "<<"):
+    if op == ir.SHIFT_LEFT:
         return SHL
-    if lex.eq(op, ">>"):
+    if op == ir.SHIFT_RIGHT:
         if unsigned:
             return SHR
         return SAR
-    if lex.eq(op, "/"):
+    if op == ir.DIV:
         if unsigned:
             return UDIV
         return SDIV
-    if lex.eq(op, "%"):
+    if op == ir.REM:
         if unsigned:
             return UREM
         return SREM
-    return lex.error(op, "unsupported operation for a chip")
+    return errors.fail("unsupported operation for a chip")
 
 // The condition of a comparison, or -1.
 func comparison(op: Int, unsigned: Bool) -> Int
 uses io:
-    if lex.eq(op, "=="):
+    if op == ir.EQUAL:
         return EQ
-    if lex.eq(op, "!="):
+    if op == ir.UNEQUAL:
         return NE
     var cc = -1
-    if lex.eq(op, "<"):
+    if op == ir.BELOW:
         cc = LT
         if unsigned:
             cc = LO
-    if lex.eq(op, ">="):
+    if op == ir.AT_LEAST:
         cc = GE
         if unsigned:
             cc = HS
-    if lex.eq(op, ">"):
+    if op == ir.ABOVE:
         cc = GT
         if unsigned:
             cc = HI
-    if lex.eq(op, "<="):
+    if op == ir.AT_MOST:
         cc = LE
         if unsigned:
             cc = LS
@@ -749,7 +749,7 @@ uses io:
 func pointer(i: Int, saving: Bool, ty: Int, ordered: Bool) -> Int
 uses io:
     if sym.record(ty) || ty == 12:
-        return host.fail("expected a scalar pointer operation")
+        return errors.fail("expected a scalar pointer operation")
     var size = width(ty)
     if saving:
         let source = take()
@@ -904,7 +904,7 @@ uses io:
 func output(slice: Bool) -> Int
 uses io:
     if !host.semihosting():
-        return host.fail("firmware print requires --semihosting")
+        return errors.fail("firmware print requires --semihosting")
     for at in 0..<(operands - 1):
         if source_register(at) >= 0:
             park(at)

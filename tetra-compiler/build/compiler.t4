@@ -48,8 +48,13 @@ import opt.placement as placement
 import opt.columns as columns
 import opt.inline as inliner
 import base.host as host
+import base.launcher as launcher
+import base.timing as timing
+import base.corpus as corpus
+import base.errors as errors
 import base.generated as generated
 import base.reports as reports
+import base.targets as targets
 import check.constraints as constraints
 import check.symbols as sym
 
@@ -59,9 +64,9 @@ uses io:
     if !flow.unchanged():
         return false
     if !host.check_program():
-        let publishing = host.tick()
+        let publishing = timing.tick()
         generated.save(host.destination(), flow.linked_image(), host.mode(), false)
-        host.took(9, publishing)
+        timing.took(9, publishing)
     flow.finish_incremental()
     return true
 
@@ -78,10 +83,10 @@ uses io:
     if host.render_ir():
         return shaders.save()
     if host.materializing():
-        if !todex.authentic(host.view(0, host.length() - 1)):
-            return host.fail("invalid Todex signature or header")
+        if !todex.authentic(corpus.view(0, corpus.length() - 1)):
+            return errors.fail("invalid Todex signature or header")
         if host.running():
-            store.identify(host.view(0, host.length() - 1))
+            store.identify(corpus.view(0, corpus.length() - 1))
         let entry = decoder.load()
         var cache_fd: Int = -1
         if host.running():
@@ -90,7 +95,7 @@ uses io:
         if host.structured() != 0:
             units.load(entry)
             if sym.entry() == 0:
-                return host.fail("TSIR: missing main")
+                return errors.fail("TSIR: missing main")
             flow.check()
             units.verify()
     else:
@@ -100,11 +105,11 @@ uses io:
         if !host.mesh():
             contract.verify()
             app.validate()
-        started = host.tick()
+        started = timing.tick()
         flow.check()
         // The errors of a library come first, then the missing program.
         if sym.entry() == 0 && needs_main && standalone:
-            return host.fail("missing main")
+            return errors.fail("missing main")
     if cases.listing():
         return 0
     stack.verify()
@@ -121,7 +126,7 @@ uses io:
     let user_ir = inliner.run(runtime_ir)
     columns.plan()
     if started != 0i64:
-        host.took(7, started)
+        timing.took(7, started)
     if host.pinning():
         return contract.print_pin()
     if host.listing():
@@ -139,7 +144,7 @@ uses io:
                 cache.lock(directory)
         return tsir.save(directory)
     sym.lower_widths()
-    if host.running() && !host.testing() && host.target_id() == 1 && !host.sandboxed():
+    if host.running() && !host.testing() && targets.has(targets.LOCAL) && !host.sandboxed():
         application.prepare()
     if host.materializing() && host.running():
         return materialized.execute()
@@ -155,7 +160,7 @@ uses io:
         artifact.prepare_full()
         artifact.check(".debug")
     let views = ui.present() && image && !host.running() && !host.supervising()
-    let web = host.wasm() && !host.wasi()
+    let web = targets.has(targets.BROWSER)
     if web && (!host.running() || host.saving()) || views:
         artifact.prepare()
     if views:
@@ -167,7 +172,7 @@ uses io:
     if views:
         artifact.check(".ui.json")
         artifact.check(".ui.toolkit.json")
-        if !host.wasm():
+        if !targets.has(targets.MODULE):
             artifact.check(".ui.shell.txt")
             artifact.check(".ui.shell.json")
     if host.build_manifest() != 0:
@@ -179,7 +184,7 @@ uses io:
     let result = generate()
     if host.testing() && result == 0:
         test_cache.save()
-    if host.wasm() && host.running() && result == 0:
+    if targets.has(targets.MODULE) && host.running() && result == 0:
         if host.testing():
             return runner.remember()
         return runner.launch()
@@ -190,7 +195,7 @@ uses io:
         artifact.save(".ui.json")
         toolkit.encode()
         artifact.save(".ui.toolkit.json")
-        if !host.wasm():
+        if !targets.has(targets.MODULE):
             shell.encode(false)
             artifact.save(".ui.shell.txt")
             shell.encode(true)
@@ -203,19 +208,20 @@ uses io:
         evidence.emit(false)
         flow.finish_incremental()
     if result == 0 && host.kind() == 9:
-        return host.launch(host.retained())
+        return launcher.run(host.retained())
     return result
 
 func generate() -> Int
 uses io:
-    if host.wasm():
+    let machine = targets.machine()
+    if machine == targets.WASM:
         return wasm.generate()
-    if host.i386():
+    if machine == targets.X86:
         return i386.generate()
-    if host.arm64():
+    if machine == targets.ARM64:
         return arm64.generate()
-    if host.small():
+    if targets.has(targets.SMALL):
         return chip.generate()
-    if host.riscv():
+    if machine == targets.RISCV64:
         return embedded.generate()
     return x64.generate()

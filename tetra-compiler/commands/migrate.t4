@@ -11,7 +11,8 @@ import base.spelling as str
 import lib.core.wire as wire
 import base.output as bin
 import base.files as files
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 var needles: [32]Int
 var codes: [32]Int
@@ -134,10 +135,10 @@ func check(root: Int, name: wire.View) -> Int
 uses io:
     let fd = files.open(-100, name, 2048)
     if fd < 0 || files.kind(fd) != 8:
-        return host.fail("surface migration check: cannot open source")
-    let size = host.read_document(fd)
+        return errors.fail("surface migration check: cannot open source")
+    let size = corpus.read_document(fd)
     let file = paths.relative(root, str.intern(name))
-    let src = host.view(0, size)
+    let src = corpus.view(0, size)
     var i: Int = 0
     var line: Int = 1
     while i < size:

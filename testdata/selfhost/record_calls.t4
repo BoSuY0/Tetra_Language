@@ -8,7 +8,8 @@ import base.spelling as s
 import lib.core.wire as w
 import base.output as bin
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 const SIZES: Int = 64
 
@@ -82,47 +83,47 @@ uses io:
         var at = word(data, header + 24)
         let stop = at + word(data, header + 32)
         if stop > size:
-            return host.fail("truncated relocation table")
+            return errors.fail("truncated relocation table")
         while at + 24 <= stop:
             let kind = word(data, at + 8)
             if kind == 2 || kind == 4:
                 let addend = word(data, at + 16)
                 if addend != 0 && addend != -4:
-                    return host.fail("unexpected relocation addend")
+                    return errors.fail("unexpected relocation addend")
                 w.put_byte(data, at + 16, 252u8)
                 for i in 1..<8:
                     w.put_byte(data, at + 16 + i, 255u8)
                 changed += 1
             at += 24
     if changed == 0:
-        return host.fail("the object has no calls")
+        return errors.fail("the object has no calls")
     return changed
 
 func save(path: w.View, data: w.View) -> Int
 uses io:
     let fd = files.open_mode(-100, path, 577, 384)
     if fd < 0 || !files.write(fd, data):
-        return host.fail("cannot write the file")
+        return errors.fail("cannot write the file")
     files.close(fd)
     return 0
 
 func main() -> Int
 uses io, alloc, mem:
     s.start()
-    host.read_args()
-    let mode = host.next_arg(0)
-    let path = host.argument_view(host.next_arg(mode))
-    if files.equal(host.argument_view(mode), "addends"):
+    argv.read()
+    let mode = argv.next_arg(0)
+    let path = argv.view(argv.next_arg(mode))
+    if files.equal(argv.view(mode), "addends"):
         var data = w.allocate(4194304)
         defer:
             w.close(data)
         let size = files.read(-100, path, data)
         if size < 64:
-            return host.fail("expected an ELF object")
+            return errors.fail("expected an ELF object")
         addends(data, size)
         return save(path, w.view(data, 0, size))
     let mark = bin.pos()
-    if files.equal(host.argument_view(mode), "source"):
+    if files.equal(argv.view(mode), "source"):
         source()
     else:
         client()

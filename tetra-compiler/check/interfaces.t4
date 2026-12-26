@@ -12,7 +12,12 @@ import link.interface_claims as claims
 import link.releases as releases
 import base.digest as sha
 import base.host as host
+import base.finder as finder
+import base.link_inputs as link_inputs
+import base.corpus as corpus
+import base.errors as errors
 import base.limits.{ MODULES }
+import base.targets as arch
 import check.callback_contract as callable
 import check.effects as grants
 import check.imported_paths as paths
@@ -52,7 +57,7 @@ uses io:
             return i
         i += 1
     if missing >= 256:
-        return host.fail("too many T4I owned error types")
+        return errors.fail("too many T4I owned error types")
     pending[missing] = ty
     missing += 1
     return missing
@@ -94,7 +99,7 @@ uses io:
                 i += 1
         id += 1
     if missing != 0:
-        return host.fail("T4I owned throw is missing an authenticated local release descriptor")
+        return errors.fail("T4I owned throw is missing an authenticated local release descriptor")
     return 0
 
 func matches(at: Int, limit: Int, text: borrow String) -> Bool:
@@ -102,7 +107,7 @@ func matches(at: Int, limit: Int, text: borrow String) -> Bool:
         return false
     var i: Int = 0
     while i < text.len:
-        if host.byte_at(at + i) != text[i] as Int:
+        if corpus.byte_at(at + i) != text[i] as Int:
             return false
         i += 1
     return true
@@ -111,12 +116,12 @@ pub func source(unit: Int, at: Int, end: Int) -> Int
 uses io:
     let prefix = "// t4i-hash: sha256:"
     if !matches(at, end, prefix):
-        if host.reading_interface():
-            return host.fail("missing T4I identity")
+        if finder.reading_interface():
+            return errors.fail("missing T4I identity")
         return 0
     if unit == 1 || host.object() || !host.check_only() && !host.native_scalars():
-        return host.fail("T4I requires an imported module on a hosted x86 target")
-    host.omit_link(host.external_files() != 0)
+        return errors.fail("T4I requires an imported module on a hosted x86 target")
+    host.omit_link(link_inputs.external_files() != 0)
     hashes[unit] = fingerprint(at, end)
     ends[unit] = end
     count += 1
@@ -126,14 +131,14 @@ pub func fingerprint(at: Int, end: Int) -> Int
 uses io:
     let prefix = "// t4i-hash: sha256:"
     if !matches(at, end, prefix):
-        return host.fail("missing T4I identity")
+        return errors.fail("missing T4I identity")
     let field = at + prefix.len
-    if field + 65 >= end || host.byte_at(field + 64) != 10:
-        return host.fail("invalid T4I identity")
+    if field + 65 >= end || corpus.byte_at(field + 64) != 10:
+        return errors.fail("invalid T4I identity")
     let body = field + 65
-    let hash = sha.hex(host.view(body, end - body))
-    if doc.compare(host.view(field, 64), hash) != 0:
-        return host.fail("T4I content hash mismatch")
+    let hash = sha.hex(corpus.view(body, end - body))
+    if doc.compare(corpus.view(field, 64), hash) != 0:
+        return errors.fail("T4I content hash mismatch")
     return field
 
 pub func name(unit: Int, begin: Int, end: Int) -> Int:
@@ -142,10 +147,10 @@ pub func name(unit: Int, begin: Int, end: Int) -> Int:
     return unit
 
 func module_name(unit: Int) -> wire.View:
-    return host.view(starts[unit], lengths[unit])
+    return corpus.view(starts[unit], lengths[unit])
 
 func identifier(t: Int) -> wire.View:
-    return host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+    return corpus.view(lex.begin(t), lex.end(t) - lex.begin(t))
 
 func unpack(unit: Int, output: *mut u8, bound: Int) -> Int
 uses io:
@@ -157,24 +162,24 @@ uses io:
     while p < stop && !matches(p, stop, begin):
         p += 1
     if p == stop || !matches(stop, end, finish):
-        return host.fail("expected T4I v6 contract block")
+        return errors.fail("expected T4I v6 contract block")
     p += begin.len
     let scratch = bin.pos()
     if stop - p > 16777212 - scratch:
-        return host.fail("T4I contract too large")
+        return errors.fail("T4I contract too large")
     var n: Int = 0
     while p < stop:
         if !matches(p, stop, "// "):
-            return host.fail("invalid T4I contract line")
+            return errors.fail("invalid T4I contract line")
         p += 3
-        while p < stop && host.byte_at(p) != 10:
-            var c = host.byte_at(p)
+        while p < stop && corpus.byte_at(p) != 10:
+            var c = corpus.byte_at(p)
             if c == 45:
                 c = 43
             else if c == 95:
                 c = 47
             else if c == 61 || c == 43 || c == 47:
-                return host.fail("expected unpadded base64url in T4I")
+                return errors.fail("expected unpadded base64url in T4I")
             bin.byte0(c)
             p += 1
             n += 1
@@ -280,7 +285,7 @@ uses io:
     let present = sig.bounds(id, position, false)
     if present != (clause >= 0) || present && doc.compare(doc.bytes(tree, clause),
        bin.tail(start)) != 0:
-        host.fail("T4I where contract mismatch")
+        errors.fail("T4I where contract mismatch")
     bin.rewind(start)
     return valid
 
@@ -289,20 +294,20 @@ uses io:
     let key = doc.string(tree, doc.field(tree, index, "name"))
     let id = find(unit, key)
     if id == 0 || id > 0 && digest_at[id] != 0:
-        return host.fail("unknown or duplicate T4I contract")
+        return errors.fail("unknown or duplicate T4I contract")
     let claim = doc.field(tree, index, "contract")
     let digest = doc.string(tree, doc.field(tree, index, "digest"))
     let nested = doc.string(tree, doc.field(tree, claim, "digest"))
     let symbol = doc.string(tree, doc.field(tree, claim, "name"))
     if digest.len != 71 || doc.compare(digest, nested) != 0 || doc.compare(key, symbol) != 0:
-        return host.fail("invalid T4I function contract")
-    let hash = host.generated(digest)
+        return errors.fail("invalid T4I function contract")
+    let hash = corpus.generated(digest)
     if !matches(hash, hash + 71, "sha256:"):
-        return host.fail("invalid T4I digest scheme")
+        return errors.fail("invalid T4I digest scheme")
     var digit: Int = 7
     while digit < 71:
-        if lex.digit(host.byte_at(hash + digit)) < 0:
-            return host.fail("invalid T4I digest")
+        if lex.digit(corpus.byte_at(hash + digit)) < 0:
+            return errors.fail("invalid T4I digest")
         digit += 1
     claims.authenticate(tree, index, hash + 7)
     if id < 0:
@@ -311,59 +316,59 @@ uses io:
     let params = doc.field(tree, claim, "params")
     let args = doc.token(tree, params)
     if !typed(tree, result, id, -1) || args.kind != json.ARRAY:
-        return host.fail("invalid T4I result or parameter list")
+        return errors.fail("invalid T4I result or parameter list")
     let value = sig.value(id)
     let owned = !sym.borrowed_result(id) && releases.tracked(value)
     releases.check(tree, result, value, sig.result(id), owned)
     if !doc.matches(tree, doc.field(tree, claim, "schema"), "tetra.semantic.function-contract.v4"):
-        return host.fail("unsupported T4I function contract")
+        return errors.fail("unsupported T4I function contract")
     let generic = doc.token(tree, doc.field(tree, claim, "generic")).kind
     if generic != json.TRUE && generic != json.FALSE ||
        (sym.kind(id) == 7) != (generic == json.TRUE) ||
        doc.integer(tree, claim, "generic_arity") != sym.method_arity(id):
-        return host.fail("T4I generic signature mismatch")
+        return errors.fail("T4I generic signature mismatch")
     let failure = doc.field(tree, claim, "throws")
     let raised = sig.raised(id)
     if raised == 0:
         if doc.token(tree, failure).kind != json.NULL:
-            return host.fail("unexpected T4I throws contract")
+            return errors.fail("unexpected T4I throws contract")
     else:
         let pos = bin.pos()
         sig.spelling(raised, sig.error_at(id), module_name(unit))
         let declared = doc.string(tree, doc.field(tree, failure, "type"))
         if doc.compare(declared, bin.tail(pos)) != 0:
-            return host.fail("T4I throws contract mismatch")
+            return errors.fail("T4I throws contract mismatch")
         bin.rewind(pos)
         releases.check(tree, failure, raised, sig.error_at(id), releases.tracked(raised))
         if sym.slice(raised):
             require_root(raised)
     let domain = doc.token(tree, doc.field(tree, index, "requires_mem_domain")).kind
     if (domain == json.TRUE) != (sym.effect(id) & 8 != 0):
-        return host.fail("T4I memory domain mismatch")
+        return errors.fail("T4I memory domain mismatch")
     let async_kind = doc.token(tree, doc.field(tree, claim, "async")).kind
     if async_kind != json.TRUE && async_kind != json.FALSE ||
        sym.asynchronous(id) != (async_kind == json.TRUE):
-        return host.fail("T4I async mismatch")
+        return errors.fail("T4I async mismatch")
     let at = bin.pos()
     grants.emit(sym.effect(id), true)
     let effects = doc.bytes(tree, doc.field(tree, claim, "effects"))
     if doc.compare(effects, bin.tail(at)) != 0:
-        return host.fail("T4I effect mismatch")
+        return errors.fail("T4I effect mismatch")
     bin.rewind(at)
     var i = params + 1
     var n: Int = 0
     while i < args.next:
         let label = doc.string(tree, doc.field(tree, i, "name"))
         if n >= sym.size(id) || !typed(tree, i, id, n):
-            return host.fail("invalid T4I parameter")
+            return errors.fail("invalid T4I parameter")
         if doc.compare(label, identifier(sym.argname(id, n))) != 0:
-            return host.fail("T4I parameter mismatch")
+            return errors.fail("T4I parameter mismatch")
         let ty = sym.argtype(id, n)
         releases.check(tree, i, ty, sig.argument(id, n), releases.parameter(id, n))
         i = doc.token(tree, i).next
         n += 1
     if n != sym.size(id):
-        return host.fail("T4I arity mismatch")
+        return errors.fail("T4I arity mismatch")
     paths.load(tree, id, result, failure)
     digest_at[id] = hash + 7
     return id
@@ -374,29 +379,29 @@ uses io:
     last[unit] = sym.count()
     let size = ends[unit] - hashes[unit]
     if size <= 65 || size > 8388608 || lengths[unit] <= 0:
-        return host.fail("invalid T4I module")
+        return errors.fail("invalid T4I module")
     var tree = doc.allocate(size)
     defer:
         doc.close(tree)
     if tree.body.status != 0 || tree.tokens.status != 0:
-        return host.fail("cannot allocate T4I decoder")
+        return errors.fail("cannot allocate T4I decoder")
     let size0 = unpack(unit, wire.write_ptr(tree.body, 0, size), size)
     if size0 <= 0 || doc.parse(tree, size0) != 0:
-        return host.fail("invalid T4I contract document")
+        return errors.fail("invalid T4I contract document")
     let schema = doc.field(tree, 0, "schema")
     let identity = doc.string(tree, doc.field(tree, 0, "module"))
     let list = doc.field(tree, 0, "functions")
     if !doc.matches(tree, schema, "tetra.interface.function-contracts.v6"):
-        return host.fail("unsupported T4I schema")
+        return errors.fail("unsupported T4I schema")
     let pos = bin.pos()
     claims.header(module_name(unit))
     if !claims.prefix(doc.bytes(tree, 0), bin.tail(pos)):
-        return host.fail("T4I runtime ABI mismatch")
+        return errors.fail("T4I runtime ABI mismatch")
     bin.rewind(pos)
     let shape = doc.token(tree, list).kind
     if doc.compare(identity, module_name(unit)) != 0 || list < 0 ||
        shape != json.ARRAY && shape != json.NULL:
-        return host.fail("T4I module identity mismatch")
+        return errors.fail("T4I module identity mismatch")
     var i = list + 1
     let stop = doc.token(tree, list).next
     releases.reset(starts[unit], starts[unit] + lengths[unit])
@@ -404,7 +409,7 @@ uses io:
     while i < stop:
         let key = doc.string(tree, doc.field(tree, i, "name"))
         if doc.compare(prior, key) >= 0:
-            return host.fail("duplicate or unordered T4I contracts")
+            return errors.fail("duplicate or unordered T4I contracts")
         prior = key
         function(unit, tree, i)
         i = doc.token(tree, i).next
@@ -420,7 +425,7 @@ uses io:
             if !host.check_only() && (sym.effect(id) & 4096 != 0 ||
                physical.inputs(id) < 0 || physical.results(id) < 0 || !physical.supported(id)):
                 return lex.error(sym.token(id), "unsupported T4I call ABI")
-            if !host.check_only() && memory_domain && (host.legacy() || host.target_id() != 1):
+            if !host.check_only() && memory_domain && (host.legacy() || !arch.has(arch.OWNED_HEAP)):
                 return lex.error(sym.token(id), "linked memory contracts require Linux x64 heap")
         id += 1
     return unit
@@ -436,7 +441,7 @@ pub func require_inputs() -> Int
 uses io:
     for unit in 1..<MODULES:
         if imported(unit) && claimed[unit] == 0:
-            return host.fail("each imported T4I requires exactly one --link-object")
+            return errors.fail("each imported T4I requires exactly one --link-object")
     return count
 
 pub func claim(module0: Int, api: Int) -> Int
@@ -446,14 +451,14 @@ uses io:
     while unit < MODULES:
         if imported(unit) && doc.compare(owner, module_name(unit)) == 0:
             if claimed[unit] != 0:
-                return host.fail("duplicate TOBJ module")
-            let expected = host.view(hashes[unit] - 7, 71)
+                return errors.fail("duplicate TOBJ module")
+            let expected = corpus.view(hashes[unit] - 7, 71)
             if doc.compare(expected, identifier(api)) != 0:
-                return host.fail("TOBJ public API hash mismatch")
+                return errors.fail("TOBJ public API hash mismatch")
             claimed[unit] = 1u8
             return unit
         unit += 1
-    return host.fail("TOBJ module has no matching T4I")
+    return errors.fail("TOBJ module has no matching T4I")
 
 pub func bind(unit: Int, t: Int, at: Int, hash: Int, params: Int, result: Int,
               abi: Int,
@@ -463,26 +468,26 @@ uses io:
     if id == 0:
         return 0
     if targets[id] != 0 || params != physical.inputs(id) || result != physical.results(id):
-        return host.fail("TOBJ signature mismatch")
+        return errors.fail("TOBJ signature mismatch")
     if hash <= 0:
-        return host.fail("missing TOBJ function digest")
+        return errors.fail("missing TOBJ function digest")
     var n: Int = 0
     while n < 32:
-        let high = lex.digit(host.byte_at(digest_at[id] + n * 2))
-        let low = lex.digit(host.byte_at(digest_at[id] + n * 2 + 1))
-        if host.byte_at(hash + n) != high * 16 + low:
-            return host.fail("TOBJ function digest mismatch")
+        let high = lex.digit(corpus.byte_at(digest_at[id] + n * 2))
+        let low = lex.digit(corpus.byte_at(digest_at[id] + n * 2 + 1))
+        if corpus.byte_at(hash + n) != high * 16 + low:
+            return errors.fail("TOBJ function digest mismatch")
         n += 1
     if (abi != 0) != physical.memory(id) || physical.profile(id) && !profile:
-        return host.fail("TOBJ memory ABI mismatch")
+        return errors.fail("TOBJ memory ABI mismatch")
     if abi != 0:
-        let expected = physical.digest(id, host.view(digest_at[id], 64))
+        let expected = physical.digest(id, corpus.view(digest_at[id], 64))
         var j: Int = 0
         while j < 32:
             let a = lex.digit(wire.view_byte(expected, j * 2))
             let b = lex.digit(wire.view_byte(expected, j * 2 + 1))
-            if host.byte_at(abi + j) != a * 16 + b:
-                return host.fail("TOBJ physical ABI digest mismatch")
+            if corpus.byte_at(abi + j) != a * 16 + b:
+                return errors.fail("TOBJ physical ABI digest mismatch")
             j += 1
     targets[id] = at
     return id

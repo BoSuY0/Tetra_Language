@@ -479,7 +479,7 @@ uses io:
     if at < parameters && at >= register_arguments() && !addressed(at):
         return frame_bytes() + saved_bytes() + (at - register_arguments()) * 4
     if columns.read(cell_home, at) == 0:
-        return host.fail("a local value has no place")
+        return errors.fail("a local value has no place")
     let first = (greater(0, outgoing) + state(function, SPILLS)) * 4
     return first + columns.read(cell_home, at) - 1
 

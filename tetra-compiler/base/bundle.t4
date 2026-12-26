@@ -106,8 +106,9 @@ uses io:
     file_size = length as Int
     return true
 
-// The words of struct stat that name one state of a file: device, inode, size, change time and
-// modification time. The access time and the link count say nothing about the bytes.
+// Name the running compiler by its file: device, inode, size and both times. The access time and
+// the link count say nothing about the bytes. Every new or changed compiler has another change
+// time, which programs cannot set. A copy with the same bytes only loses the old results.
 pub func identity() -> wire.View
 uses io:
     let exe = "/proc/self/exe\x00"

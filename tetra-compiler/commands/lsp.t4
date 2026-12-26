@@ -14,7 +14,11 @@ import lib.core.wire as wire
 import base.output as bin
 import base.analysis as analysis
 import base.diagnostic as diagnostic
-import base.host as host
+import base.argv as argv
+import base.finder as finder
+import build.options as options
+import base.corpus as corpus
+import base.errors as errors
 
 var state: Int
 var closed: [65536]Int
@@ -521,7 +525,7 @@ uses io:
         if found > 0:
             let slot = close_slot(uri)
             if slot < 0:
-                return host.fail("editor closed document history exhausted")
+                return errors.fail("editor closed document history exhausted")
             closed[slot] = str.intern(uri)
         docs.close(pool, found)
         due[found] = false
@@ -542,7 +546,7 @@ uses io:
         return 0
     let saved = docs.update(pool, found, uri, wire.view(temp, n, bytes), version)
     if saved < 0:
-        return host.fail("editor document storage exhausted")
+        return errors.fail("editor document storage exhausted")
     if saved == 0:
         return 0
     if docs.project(uri) || docs.configures(uri):
@@ -625,26 +629,26 @@ uses io:
 func file_report(file: Int, format: Int) -> Int
 uses io:
     diagnostic.set(1)
-    host.select_input(str.text(file))
+    finder.select_input(str.text(file))
     let size = paths.load(file)
     let status = analysis.start(-1, size, 0)
     if status == 0:
         // The child continues through the normal loader and type checker.
         return 0
     if status < 0:
-        return host.fail("analysis worker failed")
+        return errors.fail("analysis worker failed")
     let at = bin.pos()
     if analysis.length() > 0:
-        message(host.view(0, size))
+        message(corpus.view(0, size))
     return report.write(file, format, str.capture(at))
 
 pub func serve() -> Int
 uses io:
-    let start = host.next_arg(host.next_arg(0))
+    let start = argv.next_arg(argv.next_arg(0))
     if flags.parse(start, "stdio stdio-smoke: format: incremental:") != 0:
         return 2
     if flags.has("incremental"):
-        host.incremental_directory(flags.position("incremental"))
+        options.cache_directory(flags.position("incremental"))
     if flags.size() != 0:
         return output.invalid("lsp does not accept positional arguments")
     var format = output.JSON
@@ -668,7 +672,7 @@ uses io:
     var temp = wire.allocate(EDITOR_TEXT)
     var pool = wire.allocate(docs.CAPACITY)
     if req.body.status != 0 || req.tokens.status != 0 || temp.status != 0 || pool.status != 0:
-        return host.fail("cannot allocate editor buffers")
+        return errors.fail("cannot allocate editor buffers")
     str.start()
     analysis.serve()
     defer:
@@ -678,7 +682,7 @@ uses io:
     while true:
         let n = rpc.read(req.body)
         if n < 0:
-            return host.fail("invalid Content-Length framing")
+            return errors.fail("invalid Content-Length framing")
         if n == 0:
             break
         if data.parse(req, n) != 0:

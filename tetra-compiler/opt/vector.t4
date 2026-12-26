@@ -2,7 +2,6 @@
 // backend must guard descriptor bounds and overlapping ranges before using lanes.
 module opt.vector
 
-import check.lexer as lex
 import check.code as ir
 import check.stack as stack
 
@@ -57,7 +56,7 @@ func descriptor(pc: Int) -> Bool:
 func plus(pc: Int) -> Bool:
     if ir.op(pc) != ir.BINARY || ir.aux(pc) != 1:
         return false
-    return lex.eq(ir.arg(pc), "+") || lex.eq(ir.arg(pc), "+=")
+    return ir.arg(pc) == ir.ADD
 
 func sum(at: Int, size: Int, index: Int, collection: Int) -> Int:
     if !plus(at + size - 2) || ir.op(at + size - 1) != ir.SAVE:
@@ -141,7 +140,7 @@ func dot(start: Int, size: Int) -> Int:
     if dst == counter || !local(start, dst) || !invariant(bound_pc, dst):
         return 0
     let times = last - 2
-    if ir.op(times) != ir.BINARY || ir.aux(times) != 1 || !lex.eq(ir.arg(times), "*"):
+    if ir.op(times) != ir.BINARY || ir.aux(times) != 1 || ir.arg(times) != ir.MUL:
         return 0
     input = start + 1
     right_input = factor(input, 0, dst)
@@ -155,7 +154,7 @@ func dot(start: Int, size: Int) -> Int:
 func counted(pc: Int) -> Int:
     if !stack.targeted(pc) || ir.op(pc + 3) != ir.FALSE:
         return 0
-    if ir.op(pc + 2) != ir.BINARY || ir.aux(pc + 2) != 1 || !lex.eq(ir.arg(pc + 2), "<"):
+    if ir.op(pc + 2) != ir.BINARY || ir.aux(pc + 2) != 1 || ir.arg(pc + 2) != ir.BELOW:
         return 0
     let back = ir.arg(pc + 3) - 1
     let size = back - pc - 8

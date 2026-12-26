@@ -11,6 +11,9 @@ import link.elf_sections as sections
 import link.reloc as rel
 import link.relocatable as obj
 import base.host as host
+import base.link_inputs as link_inputs
+import base.corpus as corpus
+import base.errors as errors
 import check.symbols as sym
 
 var fixed: Bool
@@ -89,12 +92,12 @@ uses io:
             // Pinned Surface providers include absolute 32-bit relocations.
             if provider(sym.body(id)) != 0:
                 if host.sharedlib():
-                    host.fail("the Surface host requires a fixed executable")
+                    errors.fail("the Surface host requires a fixed executable")
                     return false
                 fixed = true
             if sym.value(id) == 0:
                 if count >= 4095:
-                    host.fail("too many shared symbols")
+                    errors.fail("too many shared symbols")
                     return false
                 count += 1
                 ids[count] = id
@@ -270,19 +273,19 @@ uses io:
     let libc = soname(strings, "libc.so.6")
     let packaged = !host.sharedlib() && count == original && resolved()
     var libs: Int = 0
-    if host.linked(1):
+    if link_inputs.linked(1):
         needed[libs] = soname(strings, "libssl.so.3")
         libs += 1
-    if host.linked(2):
+    if link_inputs.linked(2):
         needed[libs] = soname(strings, "libcrypto.so.3")
         libs += 1
-    if host.linked(8):
+    if link_inputs.linked(8):
         needed[libs] = soname(strings, "libm.so.6")
         libs += 1
-    if host.linked(16):
+    if link_inputs.linked(16):
         needed[libs] = soname(strings, "libsqlite3.so.0")
         libs += 1
-    if host.linked(32):
+    if link_inputs.linked(32):
         needed[libs] = soname(strings, "libatomic.so.1")
         libs += 1
     if providers & 2 != 0:
@@ -298,7 +301,7 @@ uses io:
             bin.append(obj.imported(i))
         else if direct[i] == 0:
             let symbol = sym.body(ids[i])
-            bin.append(host.view(lex.begin(symbol), lex.end(symbol) - lex.begin(symbol)))
+            bin.append(corpus.view(lex.begin(symbol), lex.end(symbol) - lex.begin(symbol)))
         bin.byte0(0)
         i += 1
     let length = rel.strings(strings, false)

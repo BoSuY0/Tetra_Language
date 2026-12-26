@@ -6,7 +6,7 @@ import base.flags as flags
 import base.printer as output
 import base.output as bin
 import base.files as files
-import base.host as host
+import base.argv as argv
 import tools.tetrahub.publisher as publisher
 import tools.tetrahub.serve as hub
 import tools.tetrahub.store as store
@@ -27,32 +27,32 @@ uses io:
 
 func stored(at: Int) -> Int
 uses io:
-    let first = host.next_arg(at)
-    if host.argument(at, "publish"):
+    let first = argv.next_arg(at)
+    if argv.argument(at, "publish"):
         return store.publish(first, true)
-    if host.argument(at, "download"):
+    if argv.argument(at, "download"):
         return store.download(first, true)
-    if host.argument(at, "mirror") || host.argument(at, "fetch"):
-        return store.mirror(first, host.argument(at, "fetch"))
+    if argv.argument(at, "mirror") || argv.argument(at, "fetch"):
+        return store.mirror(first, argv.argument(at, "fetch"))
     return output.invalid(STORE)
 
 func main() -> Int
 uses io, link:
     if files.standard() < 0:
         return 1
-    let end = host.read_args()
-    let op = host.next_arg(0)
-    let at = host.next_arg(op)
+    let end = argv.read()
+    let op = argv.next_arg(0)
+    let at = argv.next_arg(op)
     if flags.help(op) && at == end:
         return usage()
-    if host.argument(op, "login"):
+    if argv.argument(op, "login"):
         return publisher.login(at)
-    if host.argument(op, "publish"):
+    if argv.argument(op, "publish"):
         return store.publish(at, false)
-    if host.argument(op, "download"):
+    if argv.argument(op, "download"):
         return store.download(at, false)
-    if host.argument(op, "serve"):
+    if argv.argument(op, "serve"):
         return hub.run(at)
-    if host.argument(op, "store"):
+    if argv.argument(op, "store"):
         return stored(at)
     return output.invalid("unknown command; run tetrahub --help")

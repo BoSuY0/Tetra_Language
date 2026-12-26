@@ -8,7 +8,8 @@ import check.lexer as lex
 import lib.core.json.codec as json
 import lib.core.wire as wire
 import base.column as column
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.projections as projections
 import check.signature as sig
 import check.symbols as sym
@@ -22,7 +23,7 @@ var count: Int
 
 func error() -> Int
 uses io:
-    return host.fail("invalid T4I resource projection")
+    return errors.fail("invalid T4I resource projection")
 
 pub func first(id: Int) -> Int
 uses io:
@@ -73,7 +74,7 @@ uses io:
     var i = 0
     while i < sym.size(record):
         let t = sym.argname(record, i)
-        if doc.compare(name, host.view(lex.begin(t), lex.end(t) - lex.begin(t))) == 0:
+        if doc.compare(name, corpus.view(lex.begin(t), lex.end(t) - lex.begin(t))) == 0:
             return i
         i += 1
     return error()

@@ -179,12 +179,12 @@ pub func validate(t: Int) -> Int
 uses io:
     if active == 0:
         return t
-    if lex.eq(t, "return"):
+    if lex.is(t, lex.RETURN):
         return lex.error(t, "return is not allowed inside view commands")
-    if lex.eq(t, "throw"):
+    if lex.is(t, lex.THROW):
         return lex.error(t, "throw is not allowed inside view commands")
     if lex.eq(t, "state"):
-        if !lex.eq(t + 1, "."):
+        if !lex.is(t + 1, lex.DOT):
             return lex.error(t, "cannot assign to the whole state")
         let field = find(active_state, FIELD, t + 2)
         if field != 0 && flags[field] != 1:
@@ -197,9 +197,9 @@ pub func after_group(first: Int, limit: Int) -> Int:
     var depth = 0
     var t = first
     while t < limit:
-        if lex.eq(t, "(") || lex.eq(t, "[") || lex.eq(t, "{"):
+        if lex.is(t, lex.OPEN) || lex.is(t, lex.LEFT) || lex.is(t, lex.BEGIN):
             depth += 1
-        else if lex.eq(t, ")") || lex.eq(t, "]") || lex.eq(t, "}"):
+        else if lex.is(t, lex.CLOSE) || lex.is(t, lex.RIGHT) || lex.is(t, lex.END):
             depth -= 1
         t += 1
         if depth == 0:
@@ -209,7 +209,8 @@ pub func after_group(first: Int, limit: Int) -> Int:
 pub func inner(first: Int, limit: Int) -> Int:
     var t = first
     var end = limit
-    while t + 1 < end && lex.eq(t, "(") && lex.eq(end - 1, ")") && after_group(t, end) == end:
+    while t + 1 < end && lex.is(t, lex.OPEN) && lex.is(end - 1, lex.CLOSE) &&
+       after_group(t, end) == end:
         t += 1
         end -= 1
     return t
@@ -229,21 +230,21 @@ func delta(field: Int, operator: Int, limit: Int) -> Int:
     let first = operator + 1
     if lex.eq(operator, "+=") || lex.eq(operator, "-="):
         return literal(first, limit)
-    if !lex.eq(operator, "="):
+    if !lex.is(operator, lex.ASSIGN):
         return 0
     let t = inner(first, limit)
     let end = limit - (t - first)
     var middle = t + 3
-    if lex.eq(t, "("):
+    if lex.is(t, lex.OPEN):
         middle = after_group(t, end)
-    if middle >= end || !lex.eq(middle, "+") && !lex.eq(middle, "-"):
+    if middle >= end || !lex.is(middle, lex.PLUS) && !lex.is(middle, lex.MINUS):
         return 0
     let left = inner(t, middle)
     if left + 3 != middle - (left - t) || !lex.eq(left, "state") ||
-       !lex.eq(left + 1, ".") || !lex.same(left + 2, field):
+       !lex.is(left + 1, lex.DOT) || !lex.same(left + 2, field):
         return 0
     let n = literal(middle + 1, end)
-    if n != 0 && lex.eq(middle, "-"):
+    if n != 0 && lex.is(middle, lex.MINUS):
         return -n
     return n
 
@@ -252,10 +253,10 @@ uses io:
     if active == 0 || depth != 1:
         return t
     flags[active] += 1
-    if !lex.eq(t, "state") || !lex.eq(t + 1, "."):
+    if !lex.eq(t, "state") || !lex.is(t + 1, lex.DOT):
         return t
     let operator = t + 3
-    if !lex.assignment(operator) && !lex.eq(operator, "="):
+    if !lex.assignment(operator) && !lex.is(operator, lex.ASSIGN):
         return t
     var value = operator + 1
     var end = lex.at()

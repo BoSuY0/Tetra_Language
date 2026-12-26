@@ -8,6 +8,8 @@ import check.kernel as sig
 import check.reader as reader
 import check.render as graph
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 var args: [4]Int
 var target_caps: Int
@@ -28,14 +30,14 @@ uses io:
     let t = reader.bytes(32)
     let ty = d.type_id(t)
     if ty == 0 && !lex.eq(t, ""):
-        return host.fail("TSIR: unsupported shader type")
+        return errors.fail("TSIR: unsupported shader type")
     return ty
 
 func instruction() -> Int
 uses io:
     let op = d.operation(reader.bytes(64))
     if op == 0:
-        return host.fail("TSIR: unsupported shader operation")
+        return errors.fail("TSIR: unsupported shader operation")
     let id = reader.count(65535)
     let ty = type_id()
     let n = reader.count(4)
@@ -47,7 +49,7 @@ uses io:
     let selected = reader.count(1)
     if op == d.SELECT:
         if id != 0 || ty != 0 || bits != 0 || n != 1 || selected != 1:
-            return host.fail("TSIR: invalid shader selection")
+            return errors.fail("TSIR: invalid shader selection")
         let branch = graph.selection(args[0])
         block()
         graph.otherwise(branch)
@@ -55,7 +57,7 @@ uses io:
         return graph.merge(branch)
     let actual = graph.emit(op, ty, bits, n, args[0], args[1], args[2], args[3])
     if selected != 0 || actual != id || id == 0 && ty != 0 || id != 0 && graph.value(id) != ty:
-        return host.fail("TSIR: invalid shader definition")
+        return errors.fail("TSIR: invalid shader definition")
     return id
 
 func block() -> Int
@@ -79,8 +81,8 @@ uses io:
     let t = reader.identifier()
     var i = lex.begin(t)
     while i < lex.end(t):
-        if host.byte_at(i) == 46:
-            return host.fail("TSIR: shader parameter must be a simple name")
+        if corpus.byte_at(i) == 46:
+            return errors.fail("TSIR: shader parameter must be a simple name")
         i += 1
     return t
 
@@ -88,7 +90,7 @@ func kernel(previous: Int) -> Int
 uses io:
     let name = reader.identifier()
     if previous != 0 && !lex.before(previous, name):
-        return host.fail("TSIR: unordered shader names")
+        return errors.fail("TSIR: unordered shader names")
     let id = sig.begin(name, reader.bytes(16))
     let inputs = reader.count(256)
     var i: Int = 0
@@ -99,7 +101,7 @@ uses io:
         let builtin = reader.bytes(32)
         let role = d.kind(builtin)
         if !lex.eq(builtin, "") && role < d.FRAGMENT_COORD:
-            return host.fail("TSIR: invalid shader builtin")
+            return errors.fail("TSIR: invalid shader builtin")
         sig.parameter(id, t, ty, role, 0, location)
         i += 1
     let outputs = reader.count(16)
@@ -113,7 +115,7 @@ uses io:
         let resource = parameter()
         let kind = d.kind(reader.bytes(32))
         if kind < d.UNIFORM || kind > d.FILTER:
-            return host.fail("TSIR: unknown resource binding")
+            return errors.fail("TSIR: unknown resource binding")
         let item = type_id()
         let set0 = reader.count(2147483647)
         sig.parameter(id, resource, item, kind, set0, reader.count(2147483647))
@@ -146,18 +148,18 @@ uses io:
     memory_limit = limit
     if host.structured() != 0:
         if gpu + compute + simd != 0 || limit != 0 || !lex.eq(pixel, ""):
-            return host.fail("TSIR: structured units cannot specialize TargetCaps")
+            return errors.fail("TSIR: structured units cannot specialize TargetCaps")
     let n = reader.count(1024)
     if !lex.eq(pixel, "") && !lex.eq(pixel, "rgba8unorm"):
         if !lex.eq(pixel, "rgba16f") && !lex.eq(pixel, "rgba32f"):
-            return host.fail("TSIR: invalid pixel format")
+            return errors.fail("TSIR: invalid pixel format")
     if n == 0 && (gpu + compute + simd != 0 || limit != 0 || !lex.eq(pixel, "")):
-        return host.fail("TSIR: capabilities without shaders")
+        return errors.fail("TSIR: capabilities without shaders")
     var i: Int = 0
     var previous: Int = 0
     while i < n:
         previous = kernel(previous)
         if sig.kind(i) == sig.COMPUTE && compute == 0:
-            return host.fail("TSIR: compute kernel requires TargetCaps.has_compute")
+            return errors.fail("TSIR: compute kernel requires TargetCaps.has_compute")
         i += 1
     return reader.require_word(0)

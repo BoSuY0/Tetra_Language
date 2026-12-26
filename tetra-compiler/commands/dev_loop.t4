@@ -10,7 +10,7 @@ import base.spelling as str
 import base.structured as doc
 import build.temporary as stage
 import base.clock as clock
-import base.host as host
+import base.errors as errors
 
 func publish(
     p: borrow plan.Plan, temp: Int, dest: Int, folder: Int, step: Int
@@ -39,7 +39,7 @@ uses io:
     if step < 0:
         stage.close(temp)
     else if !stage.publish(temp, folder):
-        return host.fail("Surface generation already exists")
+        return errors.fail("Surface generation already exists")
     return 0
 
 pub func rebuild(p: borrow plan.Plan, root: Int, step: Int) -> Int
@@ -72,7 +72,7 @@ uses io:
             return 1
         i += 1
     if !report.save(p):
-        return host.fail("Surface changes require token, recipe and source evidence")
+        return errors.fail("Surface changes require token, recipe and source evidence")
     var label = p.report
     if label == 0:
         label = str.literal("(not written)")

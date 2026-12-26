@@ -2,7 +2,6 @@
 // the storage planner must agree on exactly which fields the update may change.
 module opt.row_updates
 
-import check.lexer as lex
 import check.code as ir
 import check.stack as stack
 import check.symbols as sym
@@ -27,17 +26,17 @@ func field(record: Int, pc: Int) -> Bool:
 // checked division, other indices or indirect loads may appear here.
 pub func operation(pc: Int) -> Int:
     let token = ir.arg(pc)
-    if lex.eq(token, "+"):
+    if token == ir.ADD:
         return 1
-    if lex.eq(token, "-"):
+    if token == ir.SUB:
         return 2
-    if lex.eq(token, "&"):
+    if token == ir.AND:
         return 3
-    if lex.eq(token, "|"):
+    if token == ir.OR:
         return 4
-    if lex.eq(token, "^"):
+    if token == ir.XOR:
         return 5
-    if lex.eq(token, "*"):
+    if token == ir.MUL:
         return 6
     return 0
 
@@ -134,7 +133,7 @@ pub func full_loop(pc: Int) -> Int:
     while j < ir.pc() && ir.op(j) != ir.ENTER:
         if (j < pc + 6 || j > store) && ir.arg(j) == slot:
             let op = ir.op(j)
-            if op == ir.LOCAL || op == ir.SAVE || op == ir.REF || op == ir.INC:
+            if ir.frame_word(op):
                 return 0
         j += 1
     return store

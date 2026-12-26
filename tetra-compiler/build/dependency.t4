@@ -17,7 +17,8 @@ import base.structured as docio
 import lib.core.wire as wire
 import lib.sys.linux as linux
 import base.output as bin
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 import base.process as process
 import base.version as version
 
@@ -29,12 +30,12 @@ func token(id: Int) -> Int
 uses io:
     let s = str.text(id)
     if id == 0:
-        return host.fail("missing dependency argument")
+        return errors.fail("missing dependency argument")
     var i: Int = 0
     while i < s.len:
         let c = wire.view_byte(s, i)
         if c <= 32 || c == 127 || c == 34 || c == 35 || c == 92:
-            return host.fail("unsupported character in dependency argument")
+            return errors.fail("unsupported character in dependency argument")
         i += 1
     return id
 
@@ -42,7 +43,7 @@ func normalize(id: Int) -> Int
 uses io:
     if line.starts(id, "tetra://"):
         if str.text(id).len == 8:
-            return host.fail("empty dependency ID")
+            return errors.fail("empty dependency ID")
         return token(id)
     let mark = bin.pos()
     bin.raw("tetra://")
@@ -105,7 +106,7 @@ uses io:
     if add:
         let dep = graph.open(paths.join(cap.root(doc), location))
         if dep == 0 || cap.root(dep) == cap.root(doc):
-            return host.fail("expected a different project at --path")
+            return errors.fail("expected a different project at --path")
         location = token(paths.relative(cap.root(doc), cap.root(dep)))
         if name == 0:
             name = normalize(cap.value(dep, cap.ID))
@@ -114,10 +115,10 @@ uses io:
     let old = cap.find(doc, cap.DEP, name)
     if add:
         if old != 0:
-            return host.fail("duplicate dependency")
+            return errors.fail("duplicate dependency")
         return append(doc)
     if old == 0 || revision != 0 && cap.get(old, 1) != revision:
-        return host.fail("dependency not found")
+        return errors.fail("dependency not found")
     revision = cap.get(old, 1)
     let body = str.text(cap.source(doc))
     bin.append(paths.slice(body, 0, cap.get(old, 4)))
@@ -152,11 +153,11 @@ uses io:
 func external(doc: Int, add: Bool) -> Int
 uses io:
     if name == cap.value(doc, cap.ID):
-        return host.fail("invalid dependency identity")
+        return errors.fail("invalid dependency identity")
     if !add:
         return change(doc, false)
     if cap.find(doc, cap.DEP, name) != 0:
-        return host.fail("dependency already exists")
+        return errors.fail("dependency already exists")
     return append(doc)
 
 func publish(doc: Int, next: Int, lock: Int, old: Int, bytes: Int) -> Int
@@ -172,19 +173,19 @@ uses io:
         linux.syscall1(231u64, 0u64)
     if process.wait(worker, true) != 0:
         paths.install(file, next, str.text(prior))
-        return host.fail("cannot publish lock; restored previous Capsule")
+        return errors.fail("cannot publish lock; restored previous Capsule")
     return 0
 
 pub func edit(op: Int) -> Int
 uses io:
-    let add = host.argument(op, "add")
-    let at = host.next_arg(op)
+    let add = argv.argument(op, "add")
+    let at = argv.next_arg(op)
     if add:
         if flags.parse(at, "project: version: git:") != 0:
             return 2
     else if flags.parse(at, "project:") != 0:
         return 2
-    let update = host.argument(op, "update")
+    let update = argv.argument(op, "update")
     if update:
         if flags.size() != 0:
             return output.invalid("tetra update accepts no package arguments")
@@ -192,7 +193,7 @@ uses io:
         return 2
     let doc = graph.open(flags.path("project"))
     if doc == 0:
-        return host.fail("no Capsule.t4 found for project")
+        return errors.fail("no Capsule.t4 found for project")
     var next = cap.source(doc)
     if !update:
         next = external(doc, add)
@@ -209,8 +210,8 @@ uses io:
 
 pub func run(op: Int) -> Int
 uses io:
-    let add = host.argument(op, "add")
-    var index = host.next_arg(op)
+    let add = argv.argument(op, "add")
+    var index = argv.next_arg(op)
     if flags.help(index):
         flags.reset()
         flags.declare("id: version:")
@@ -219,37 +220,37 @@ uses io:
             return flags.usage(index, "Add a local project with --path DIR.", 2)
         return flags.usage(index, "Remove a dependency by --id ID.", 2)
     var dir: Int = 0
-    while index < host.end_args():
-        let file = host.setting(index, "--path")
-        let id = host.setting(index, "--id")
-        let rev = host.setting(index, "--version")
+    while index < argv.end():
+        let file = argv.setting(index, "--path")
+        let id = argv.setting(index, "--id")
+        let rev = argv.setting(index, "--version")
         if file != 0 && add && location == 0:
             index = file
-            location = token(str.intern(host.argument_view(file)))
+            location = token(str.intern(argv.view(file)))
         else if id != 0 && name == 0:
             index = id
-            name = normalize(str.intern(host.argument_view(id)))
+            name = normalize(str.intern(argv.view(id)))
         else if rev != 0 && revision == 0:
             index = rev
-            revision = str.intern(host.argument_view(rev))
+            revision = str.intern(argv.view(rev))
             if !version.valid(str.text(revision)):
                 return output.invalid("dependency version must use semver x.y.z")
         else:
-            let arg = host.argument_view(index)
+            let arg = argv.view(index)
             if dir != 0 || wire.view_byte(arg, 0) == 45:
                 return output.invalid("expected at most one project path")
             dir = paths.clean(arg)
-        index = host.next_arg(index)
+        index = argv.next_arg(index)
     if add && location == 0 || !add && name == 0:
         return output.invalid("project deps add requires --path and remove requires --id")
     let doc = graph.open(dir)
     if doc == 0:
-        return host.fail("project capsule not found")
+        return errors.fail("project capsule not found")
     let updated = change(doc, add)
     let file0 = cap.file(doc)
     let parsed = cap.parse(file0, updated)
     if add != (cap.find(parsed, cap.DEP, name) != 0):
-        return host.fail("invalid dependency edit")
+        return errors.fail("invalid dependency edit")
     paths.install(file0, cap.source(doc), str.text(updated))
     if add:
         bin.raw("Added dependency: ")

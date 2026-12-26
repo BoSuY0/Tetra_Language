@@ -7,7 +7,7 @@ import check.device as d
 import check.kernel as sig
 import check.render as graph
 import base.output as bin
-import base.host as host
+import base.corpus as corpus
 
 var active: Int
 var depth: Int
@@ -34,7 +34,7 @@ uses io:
     bin.raw("tetra_shader_entry_")
     var i = lex.begin(t)
     while i < lex.end(t):
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if c == 46:
             bin.raw("_d_")
         else if c == 95:

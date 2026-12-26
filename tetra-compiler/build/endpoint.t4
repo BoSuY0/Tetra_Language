@@ -7,7 +7,7 @@ import lib.core.net.poll as poll
 import lib.core.net.socket as net
 import lib.core.wire as wire
 import base.files as files
-import base.host as host
+import base.errors as errors
 
 var address: Int
 
@@ -21,11 +21,11 @@ uses io:
     while i < end:
         let d = wire.view_byte(s, i) - 48
         if d < 0 || d > 9 || n > 6553:
-            return host.fail("invalid listener address")
+            return errors.fail("invalid listener address")
         n = n * 10 + d
         i += 1
     if begin >= end || n > 65535:
-        return host.fail("invalid address or port")
+        return errors.fail("invalid address or port")
     return n
 
 pub func parse(id: Int, tls: Bool) -> net.SocketAddr
@@ -35,7 +35,7 @@ uses io:
     while mark > 0 && wire.view_byte(s, mark - 1) != 58:
         mark -= 1
     if mark < 2:
-        host.fail("expected a listener address and port")
+        errors.fail("expected a listener address and port")
     let n = decimal(s, mark, s.len)
     address = str.intern(paths.slice(s, 0, mark))
     let name = paths.slice(s, 0, mark - 1)
@@ -54,10 +54,10 @@ uses io:
             end += 1
         let octet = decimal(name, begin, end)
         if octet > 255 || part == 0 && octet != 127 && !tls:
-            host.fail("invalid listener or missing TLS outside loopback")
+            errors.fail("invalid listener or missing TLS outside loopback")
         addr = addr << 8 | octet as u32
         part += 1
         begin = end + 1
     if begin != name.len + 1:
-        host.fail("invalid listener address")
+        errors.fail("invalid listener address")
     return net.ipv4(addr, n)

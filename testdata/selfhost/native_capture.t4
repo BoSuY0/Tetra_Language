@@ -10,7 +10,8 @@ import base.output as bin
 import base.children as children
 import base.clock as clock
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as compiler_errors
 import base.process as worker
 import base.stream as stream
 import base.supervised_capture as supervised
@@ -22,18 +23,18 @@ var errors: wire.Buffer
 func require(ok: Bool, reason: borrow String) -> Int
 uses io:
     if !ok:
-        return host.fail(reason)
+        return compiler_errors.fail(reason)
     return 0
 
 func validate(at: Int, end: Int) -> Int
 uses io:
-    let blank = host.next_arg(at)
-    let symbols = host.next_arg(blank)
-    let path = host.next_arg(symbols)
-    let cwd = host.next_arg(path)
-    require(host.argument(blank, "") && host.argument(symbols, " \t$*;'\"|&") &&
-        host.argument(path, "a b/δ.t4") && host.next_arg(cwd) == end &&
-        bin.compare(host.argument_view(cwd), files.current_dir()) == 0, "argv or cwd mismatch")
+    let blank = argv.next_arg(at)
+    let symbols = argv.next_arg(blank)
+    let path = argv.next_arg(symbols)
+    let cwd = argv.next_arg(path)
+    require(argv.argument(blank, "") && argv.argument(symbols, " \t$*;'\"|&") &&
+        argv.argument(path, "a b/δ.t4") && argv.next_arg(cwd) == end &&
+        bin.compare(argv.view(cwd), files.current_dir()) == 0, "argv or cwd mismatch")
     let n = files.read(-100, wire.text_view("/proc/self/environ"), errors)
     require(n > 0 && files.equal(wire.view(errors, 0, n), "FLAG=one two\x00"),
         "environment mismatch")
@@ -50,18 +51,18 @@ uses io:
 func child(at: Int, end: Int) -> Int
 uses io:
     validate(at, end)
-    if host.argument(at, "flood"):
+    if argv.argument(at, "flood"):
         let writer = worker.fork()
         if writer == 0:
             return flood(2)
         flood(1)
         require(worker.wait(writer, true) == 0, "stderr writer failed")
         return 17
-    if host.argument(at, "overflow"):
+    if argv.argument(at, "overflow"):
         flood(1)
         return stream.write(1, wire.text_view("!"))
-    let orphan = host.argument(at, "orphan")
-    require(orphan || host.argument(at, "hang"), "unknown child mode")
+    let orphan = argv.argument(at, "orphan")
+    require(orphan || argv.argument(at, "hang"), "unknown child mode")
     if orphan:
         // A normal worker binds its lifetime to the parent. This fixture
         // models a subprocess that keeps both pipes after the leader exits.
@@ -111,8 +112,8 @@ uses io, link:
 
 func main() -> Int
 uses io, link:
-    let end = host.read_args()
-    let first = host.next_arg(0)
+    let end = argv.read()
+    let first = argv.next_arg(0)
     output = wire.allocate(SIZE)
     errors = wire.allocate(SIZE)
     defer:

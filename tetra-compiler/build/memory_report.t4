@@ -11,11 +11,13 @@ import base.structured as doc
 import check.code as ir
 import base.json_writer as json
 import base.host as host
+import base.corpus as corpus
+import base.targets as targets
 
 func route() -> String:
     if host.bare():
         return "none"
-    if host.target_id() != 1:
+    if !targets.has(targets.OWNED_HEAP):
         return "unchanged-target"
     if host.legacy():
         return "legacy"
@@ -163,7 +165,7 @@ pub func emit(check: Bool) -> Int
 uses io:
     if !out.open(".memory.json", check):
         return 0
-    let digest = doc.digest(host.view(0, host.length()))
+    let digest = doc.digest(corpus.view(0, corpus.length()))
     let program = str.join(str.literal("program"), ":", digest)
     json.canonical()
     json.object()

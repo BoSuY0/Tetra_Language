@@ -22,6 +22,9 @@ import link.todex as todex
 import link.unit_wire as format
 import base.digest as sha
 import base.host as host
+import base.finder as finder
+import base.corpus as corpus
+import base.errors as errors
 
 var labels: [512]Int
 var order: [256]Int
@@ -38,9 +41,9 @@ uses io:
     let first = catalog.name_start(id)
     let n = catalog.name_end(id) - first
     if n == 0 && id == 1 && host.structured() & 64 != 0:
-        return lex.span(host.append("program"), 7, 4)
+        return lex.span(corpus.append("program"), 7, 4)
     if n <= 0 || n > 512:
-        return host.fail("TSIR: expected a named module")
+        return errors.fail("TSIR: expected a named module")
     let name = lex.span(first, n, 4)
     if !check.name(name, 0, true):
         return lex.error(name, "TSIR: invalid module name")
@@ -70,7 +73,7 @@ uses io:
                 surface = true
         else:
             if n == 256:
-                return host.fail("TSIR: application unit limit")
+                return errors.fail("TSIR: application unit limit")
             var j = n
             while j > 0 && lex.before(name, labels[order[j - 1]]):
                 order[j] = order[j - 1]
@@ -81,7 +84,7 @@ uses io:
             n += 1
         i += 1
     if host.structured() & 16 != 0 && !surface:
-        return host.fail("TSIR: missing Surface library")
+        return errors.fail("TSIR: missing Surface library")
     return n
 
 func unit(i: Int) -> Int
@@ -156,9 +159,9 @@ uses io:
     let a = lex.begin(labels[1])
     let len0 = lex.end(labels[1]) - a
     if len0 + 5 > 512:
-        return host.fail("TSIR: entry name too long")
+        return errors.fail("TSIR: entry name too long")
     bin.uleb(len0 + 5)
-    bin.append(host.view(a, len0))
+    bin.append(corpus.view(a, len0))
     bin.raw(".main")
     bin.uleb(host.structured())
     // No mixed scalar graph or specialized TargetCaps.
@@ -175,7 +178,7 @@ uses io:
         unit(i)
         i += 1
     if bin.pos() > 16777152:
-        return host.fail("payload exceeds Todex size limit")
+        return errors.fail("payload exceeds Todex size limit")
     return plans(start, n)
 
 func application(name: Int) -> Int
@@ -195,13 +198,13 @@ func bind(entry: Int) -> Int
 uses io:
     let n = lex.end(entry) - lex.begin(entry) - 5
     if n < 1 || !lex.eq(lex.span(lex.end(entry) - 5, 5, 4), ".main"):
-        return host.fail("TSIR: invalid structured entry")
+        return errors.fail("TSIR: invalid structured entry")
     application(lex.span(lex.begin(entry), n, 4))
     while catalog.pending():
         let id = catalog.next_module()
         if catalog.runtime_provider(id):
-            let fd = host.open_source(catalog.start(), catalog.finish(), catalog.route())
-            catalog.register(host.read_source(fd))
+            let fd = finder.open_source(catalog.start(), catalog.finish(), catalog.route())
+            catalog.register(corpus.read_source(fd))
         else:
             let name = catalog.requested(id)
             if lex.prefix(name, "lib."):
@@ -229,10 +232,10 @@ uses io:
     while i < count:
         let name = reader.identifier()
         if i > 0 && !lex.before(names[i - 1], name):
-            return host.fail("TSIR: duplicate or unordered modules")
+            return errors.fail("TSIR: duplicate or unordered modules")
         let digest = reader.bytes(67)
         if !lex.prefix(digest, "p1:") || lex.end(digest) - lex.begin(digest) != 67:
-            return host.fail("TSIR: expected a portable p1 memory plan")
+            return errors.fail("TSIR: expected a portable p1 memory plan")
         format.read()
         names[i] = name
         heads[i] = binder.bind(name, host.structured())
@@ -241,14 +244,14 @@ uses io:
     limit = reader.position()
     bind(entry)
     let start = lex.begin(library)
-    let expected = host.view(start, lex.end(library) - start)
+    let expected = corpus.view(start, lex.end(library) - start)
     if bin.compare(expected, providers.identity()) != 0:
-        return host.fail("TSIR: provider content mismatch")
+        return errors.fail("TSIR: provider content mismatch")
     return count
 
 pub func verify() -> Int
 uses io:
     encode()
-    if bin.compare(host.view(41, limit - 41), bin.view()) != 0:
-        return host.fail("TSIR: memory plan, RenderIR or canonical unit differs")
+    if bin.compare(corpus.view(41, limit - 41), bin.view()) != 0:
+        return errors.fail("TSIR: memory plan, RenderIR or canonical unit differs")
     return bin.rewind(0)

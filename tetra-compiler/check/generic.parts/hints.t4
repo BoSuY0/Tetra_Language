@@ -10,7 +10,7 @@ func hint_word(value: borrow String) -> Bool:
 
 func hint_name(t: Int) -> Bool:
     let first = lex.begin(t)
-    analysis.note(host.view(first, lex.end(t) - first))
+    analysis.note(corpus.view(first, lex.end(t) - first))
     return t > 0
 
 // A type without a source spelling gets no hint.
@@ -60,7 +60,7 @@ uses io:
 // The name of the parameter adds nothing to an argument with the same name.
 pub func hint_argument(next: Int, parameter: Int) -> Int:
     let at = lex.begin(next)
-    if parameter < 3 || !analysis.hinting(at) || lex.kind(next) != 1 && lex.eq(next, ")"):
+    if parameter < 3 || !analysis.hinting(at) || lex.kind(next) != 1 && lex.is(next, lex.CLOSE):
         return next
     if lex.kind(next) == 1 && lex.name(next) == lex.name(parameter):
         return next

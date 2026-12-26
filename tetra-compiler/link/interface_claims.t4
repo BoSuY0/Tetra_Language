@@ -7,7 +7,8 @@ import lib.core.json.codec as json
 import lib.core.wire as wire
 import base.output as bin
 import base.digest as sha
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.sema_physical as physical
 
 pub func header(unit: wire.View) -> Int:
@@ -47,7 +48,7 @@ func field(tree: borrow doc.Document, claim: Int, name: borrow String, key: borr
 uses io:
     let index = doc.field(tree, claim, name)
     if index < 0:
-        return host.fail("missing or duplicate T4I semantic field")
+        return errors.fail("missing or duplicate T4I semantic field")
     bin.byte0(34)
     bin.raw(key)
     bin.pair(34, 58)
@@ -60,7 +61,7 @@ uses io:
     if index == -1:
         return bin.raw(empty)
     if index < 0:
-        return host.fail("duplicate T4I lifecycle claim")
+        return errors.fail("duplicate T4I lifecycle claim")
     return bin.append(doc.bytes(tree, index))
 
 // V6 omits absent optional fields and uses snake case on the wire. The
@@ -92,9 +93,9 @@ uses io:
     extra(tree, claim, "inout_slice_owner_summary", "null")
     bin.byte0(125)
     let expected = sha.hex(bin.tail(first))
-    let digest = host.view(hash, 64)
+    let digest = corpus.view(hash, 64)
     if doc.compare(expected, digest) != 0:
-        return host.fail("T4I function contract digest mismatch")
+        return errors.fail("T4I function contract digest mismatch")
     bin.rewind(first)
     let memory = doc.field(tree, entry, "requires_mem_domain")
     let kind = doc.token(tree, memory).kind
@@ -103,8 +104,8 @@ uses io:
         logical(digest)
         let offset = first + ",\"logical_call_abi_digest\":".len
         if abi < 0 || doc.compare(bin.tail(offset), doc.bytes(tree, abi)) != 0:
-            return host.fail("T4I logical call ABI mismatch")
+            return errors.fail("T4I logical call ABI mismatch")
         bin.rewind(first)
     else if kind != json.FALSE || abi != -1:
-        return host.fail("invalid T4I memory domain")
+        return errors.fail("invalid T4I memory domain")
     return hash

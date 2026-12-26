@@ -15,7 +15,7 @@ import commands.web_metrics as metrics
 import base.output as bin
 import base.json_writer as json
 import link.real_text as real
-import base.host as host
+import base.errors as errors
 
 var paths0: [30]Int
 var digests: [31]Int
@@ -24,7 +24,7 @@ var fields: [15]Int
 func bind(index: Int, value: Int) -> Int
 uses io:
     if fields[index] != 0 && fields[index] != value:
-        return host.fail("Web trace identity changed across runs")
+        return errors.fail("Web trace identity changed across runs")
     fields[index] = value
     return value
 
@@ -32,14 +32,14 @@ func hash(d: borrow data.Document, i: Int, key: borrow String, index: Int) -> In
 uses io:
     let value = doc.required(d, i, key)
     if !origins.hexadecimal(value, 64):
-        return host.fail("invalid Web trace SHA-256")
+        return errors.fail("invalid Web trace SHA-256")
     return bind(index, value)
 
 func text(d: borrow data.Document, i: Int, key: borrow String, index: Int) -> Int
 uses io:
     let value = doc.required(d, i, key)
     if lines.trim(str.text(value)).len == 0:
-        return host.fail("missing Web trace environment")
+        return errors.fail("missing Web trace environment")
     return bind(index, value)
 
 func identify(d: borrow data.Document) -> Int
@@ -49,7 +49,7 @@ uses io:
     let w = data.field(d, 0, "workload_identity")
     if doc.members(d, a) != 5 || doc.members(d, e) != 5 || doc.members(d, w) != 7 ||
        !data.matches(d, data.field(d, e, "runtime"), "node-browser-harness"):
-        return host.fail("invalid Web artifact, environment or workload")
+        return errors.fail("invalid Web artifact, environment or workload")
     hash(d, a, "package_sha256", 0)
     hash(d, a, "wasm_sha256", 1)
     hash(d, a, "loader_sha256", 2)
@@ -66,7 +66,7 @@ uses io:
     let name = text(d, w, "workload_id", 13)
     if !spec.identity(name) || !doc.boolean(d, w, "release_mode") || width < 1 ||
        height < 1 || width > 8192 || height > 8192:
-        return host.fail("invalid Web workload identity")
+        return errors.fail("invalid Web workload identity")
     return data.integer(d, w, "run_index")
 
 func read(file: Int) -> Int
@@ -84,10 +84,10 @@ uses io:
        !data.matches(d, data.field(d, 0, "schema"), "tetra.surface.web-runner-trace.v1") ||
        !data.matches(d, data.field(d, 0, "stage"), "complete") ||
        data.integer(d, 0, "exit_code") != 0:
-        return host.fail("expected a successful complete Web runner trace")
+        return errors.fail("expected a successful complete Web runner trace")
     let n = identify(d)
     if n < 1 || n > 30 || digests[n] != 0:
-        return host.fail("Web traces require contiguous run indices 1..30")
+        return errors.fail("Web traces require contiguous run indices 1..30")
     metrics.read(d, n)
     digests[n] = input.hash(d)
     return data.close(d)
@@ -97,7 +97,7 @@ uses io:
     var d = input.read(file)
     let schema = "tetra.surface2.performance.web-latency-manifest.v1"
     if doc.members(d, 0) != 2 || !data.matches(d, data.field(d, 0, "schema"), schema):
-        return host.fail("expected Web latency manifest")
+        return errors.fail("expected Web latency manifest")
     let list = doc.array(d, 0, "traces")
     let end = data.token(d, list).next
     var i = list + 1
@@ -105,17 +105,17 @@ uses io:
     let root = paths.parent(file)
     while i < end:
         if n >= 30:
-            return host.fail("too many Web traces")
+            return errors.fail("too many Web traces")
         paths0[n] = paths.join(root, input.relative(doc.text(d, i)))
         var j = 0
         while j < n:
             if paths0[j] == paths0[n]:
-                return host.fail("duplicate Web trace path")
+                return errors.fail("duplicate Web trace path")
             j += 1
         n += 1
         i = data.token(d, i).next
     if n != 30:
-        return host.fail("expected exactly 30 Web traces")
+        return errors.fail("expected exactly 30 Web traces")
     let digest = input.hash(d)
     data.close(d)
     metrics.start()
@@ -134,7 +134,7 @@ uses io:
         i += 1
     let p = medians.p95()
     if p > limit:
-        return host.fail("Web latency budget exceeded")
+        return errors.fail("Web latency budget exceeded")
     return real.field(key, p)
 
 func emit(digest: Int) -> Int

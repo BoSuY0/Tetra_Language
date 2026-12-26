@@ -12,7 +12,8 @@ import lib.core.process as proc
 import lib.core.wire as w
 import base.output as bin
 import base.control as control
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 const FOREIGN: Int = -8
 
@@ -22,8 +23,8 @@ var program: proc.Child
 
 func next() -> Int
 uses io:
-    argument = host.next_arg(argument)
-    let id = s.intern(host.argument_view(argument))
+    argument = argv.next_arg(argument)
+    let id = s.intern(argv.view(argument))
     if s.is(id, "-"):
         return 0
     return id
@@ -47,14 +48,14 @@ uses io, link:
         print("foreign\n")
         return false
     if program.status != 0:
-        host.fail("cannot start the program")
+        errors.fail("cannot start the program")
     return true
 
 func stop(detail: borrow String) -> Int
 uses io:
     proc.kill(program, 9)
     proc.wait(program)
-    return host.fail(detail)
+    return errors.fail(detail)
 
 func say(stream: borrow net.TcpStream, text: Int) -> Int
 uses io:
@@ -83,7 +84,7 @@ uses io:
         return stop("program did not finish")
     let status = proc.wait(program)
     if status.signal != 0:
-        return host.fail("program ended by a signal")
+        return errors.fail("program ended by a signal")
     if status.code == 0:
         print("done\n")
     return status.code
@@ -91,7 +92,7 @@ uses io:
 func main() -> Int
 uses io, link:
     s.start()
-    host.read_args()
+    argv.read()
     data = w.allocate(65536)
     let mode = next()
     if s.is(mode, "port"):
@@ -118,7 +119,7 @@ uses io, link:
         return stop("program did not listen")
     var listener = net.tcp_listen(net.loopback4(port), 4, 0)
     if listener.status != 0:
-        return host.fail("cannot listen for the program")
+        return errors.fail("cannot listen for the program")
     if !launch(path):
         return 0
     if !control.poll(net.listener_descriptor(listener), 5000):

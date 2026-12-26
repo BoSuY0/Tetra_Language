@@ -1,0 +1,49 @@
+// The operators of BINARY and EQUAL_TAG, and the counts of COUNT_BITS. The portable format
+// has the same numbers up to AT_LEAST, and the bitwise operators in the same order.
+module check.code
+
+pub const ADD: Int = 2
+pub const SUB: Int = 3
+pub const MUL: Int = 4
+pub const DIV: Int = 5
+pub const REM: Int = 6
+pub const EQUAL: Int = 8
+pub const UNEQUAL: Int = 9
+pub const BELOW: Int = 10
+pub const AT_MOST: Int = 11
+pub const ABOVE: Int = 12
+pub const AT_LEAST: Int = 13
+pub const AND: Int = 14
+pub const OR: Int = 15
+pub const XOR: Int = 16
+pub const SHIFT_LEFT: Int = 17
+pub const SHIFT_RIGHT: Int = 18
+
+pub const COUNT_ONES: Int = 1
+pub const LEADING_ZEROS: Int = 2
+pub const TRAILING_ZEROS: Int = 3
+
+// The result is a Bool, whatever the type of the operands.
+pub func compares(operator: Int) -> Bool:
+    return operator >= EQUAL && operator <= AT_LEAST
+
+// It ends the program if the right operand is zero. Floating point numbers divide freely.
+pub func divides(operator: Int) -> Bool:
+    return operator == DIV || operator == REM
+
+// Two constants of the type Int have a result that is known now.
+pub func combines(operator: Int) -> Bool:
+    return operator >= ADD && operator <= MUL || operator >= AND && operator <= XOR
+
+pub func combine(operator: Int, a: Int, b: Int) -> Int:
+    if operator == ADD:
+        return a + b
+    if operator == SUB:
+        return a - b
+    if operator == MUL:
+        return a * b
+    if operator == AND:
+        return a & b
+    if operator == OR:
+        return a | b
+    return a ^ b

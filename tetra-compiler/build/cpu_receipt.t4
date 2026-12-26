@@ -14,6 +14,7 @@ import base.json_writer as json
 import link.receipts as receipts
 import base.cpu as cpu
 import base.host as host
+import base.errors as errors
 
 func number(key: borrow String, n: u64) -> Int:
     json.key(key)
@@ -83,7 +84,7 @@ uses io:
     let file = str.intern(host.destination())
     let image = content.file(file)
     if image.bytes != receipts.size(0) as i64 || image.hash != str.intern(receipts.hash(0)):
-        return host.fail("CPU selection: executable changed after linking")
+        return errors.fail("CPU selection: executable changed after linking")
     let snapshot = fingerprint()
     let schema = "tetra.native_artifact_codegen.v2"
     begin(schema)
@@ -94,7 +95,7 @@ uses io:
     artifact.save(".tcodegen.json")
     let written = content.file(str.join(file, ".tcodegen.json", 0))
     if written.hash != manifest:
-        return host.fail("CPU selection: artifact manifest changed after publication")
+        return errors.fail("CPU selection: artifact manifest changed after publication")
     begin("tetra.intel_artifact_compatibility.v2")
     json.field("artifact_manifest_schema_version", schema)
     fields()

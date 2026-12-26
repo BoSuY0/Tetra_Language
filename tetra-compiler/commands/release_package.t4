@@ -16,7 +16,7 @@ import base.column as col
 import base.digest as digest
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.errors as errors
 import base.input_log as log
 
 pub struct Package:
@@ -34,7 +34,7 @@ uses io:
     let name = str.terminated(file)
     let fd = linux.openat(-100i64, name.data, 0x280000u64, 0u32)
     if fd < 0i64:
-        return host.fail("cannot resolve measurement input")
+        return errors.fail("cannot resolve measurement input")
     defer:
         linux.close(fd)
     return str.intern(log.resolve(fd as Int))
@@ -72,7 +72,7 @@ uses io:
     while entries.advance(fd, depth):
         let kind = entries.kind(depth)
         if end >= 1000064 || kind != 4 && kind != 8:
-            return host.fail("package is too large or contains a link or special file")
+            return errors.fail("package is too large or contains a link or special file")
         var leaf = str.intern(entries.name(depth))
         if kind == 4:
             leaf = -leaf
@@ -107,13 +107,13 @@ uses io:
         if col.read(names, i) < 0:
             let child = files.directory(fd, str.text(name), false)
             if child < 0:
-                return host.fail("release directory changed")
+                return errors.fail("release directory changed")
             visit(child, depth + 1, end, path, p, state, work)
             linux.close(child as i64)
         else:
             let f = content.inspect(fd, str.text(name))
             if p.count >= 1000000 || f.bytes > 9223372036854775807i64 - p.bytes:
-                return host.fail("package size or file count overflow")
+                return errors.fail("package size or file count overflow")
             let at = bin.pos()
             bin.number(str.text(path).len)
             bin.byte0(58)
@@ -126,7 +126,7 @@ uses io:
             str.emit(f.hash)
             bin.byte0(0)
             if !sha.update(state, bin.tail(at), work):
-                return host.fail("cannot hash release package")
+                return errors.fail("cannot hash release package")
             bin.rewind(at)
             p.bytes += f.bytes
             p.count += 1
@@ -152,21 +152,21 @@ uses io:
     else if kind == 4 && belongs(root, exe):
         let fd = files.directory(-100, str.text(root), false)
         if fd < 0:
-            host.fail("cannot open package directory")
+            errors.fail("cannot open package directory")
         names = col.reserve(1000064)
         var work = wire.allocate(sha.WORK_BYTES)
         var state = sha.stream()
         if !sha.update(state, wire.text_view("tetra.surface2.package-tree.v1\x00"), work):
-            host.fail("cannot initialize package hash")
+            errors.fail("cannot initialize package hash")
         visit(fd, 0, 0, 0, p, state, work)
         linux.close(fd as i64)
         p.hash = str.intern(digest.finish(state, work))
         wire.close(work)
         names = col.release(names)
     else:
-        host.fail("executable is outside the release package")
+        errors.fail("executable is outside the release package")
     if p.bytes <= 0i64:
-        host.fail("empty release package")
+        errors.fail("empty release package")
     return p
 
 pub func verify(p: borrow Package, exe: Int) -> Int
@@ -174,7 +174,7 @@ uses io:
     let final = inspect(p.requested, exe)
     if p.hash != final.hash || p.bytes != final.bytes || p.directory != final.directory ||
        p.resolved != final.resolved || p.count != final.count:
-        return host.fail("release package changed during measurement")
+        return errors.fail("release package changed during measurement")
     return p.hash
 
 pub func emit(p: borrow Package) -> Int

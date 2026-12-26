@@ -8,6 +8,7 @@ import check.members as members
 import opt.snapshots as snapshots
 import check.stack as stack
 import base.host as host
+import base.link_inputs as link_inputs
 import check.environments as policy
 import check.symbols as sym
 import check.views as views
@@ -198,7 +199,7 @@ func projected(head: Int, site: Int) -> Bool:
     return true
 
 pub func place() -> Int:
-    if !host.managed_memory() || host.external_files() != 0 || host.system_link():
+    if !host.managed_memory() || link_inputs.external_files() != 0 || host.system_link():
         return 0
     var i = 0
     var head = -1

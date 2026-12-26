@@ -5,7 +5,8 @@ module check.token_data
 
 import base.column as col0
 import base.resident as resident
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 pub const LIMIT: Int = 2097144
 
@@ -64,7 +65,7 @@ uses io:
 pub func init(t: Int, start: Int, row: Int, column: Int) -> Int
 uses io:
     if t <= 0 || t >= LIMIT:
-        return host.fail("token arena exhausted")
+        return errors.fail("token arena exhausted")
     // One checked row rather than four independent indexed stores.
     prepare()
     unsafe:
@@ -84,7 +85,7 @@ pub func word_hash(t: Int) -> Int:
     var i = begin(t)
     let limit = i + size(t)
     while i < limit:
-        h = h * 31 + host.byte_at(i) & 131071
+        h = h * 31 + corpus.byte_at(i) & 131071
         i += 1
     return h
 
@@ -107,7 +108,7 @@ pub func retain(first: Int, count: Int, offset: Int) -> Int:
             // Negative: first probe for a full content lookup in the new worker.
             // Never persist identities assigned in the previous worker.
             var hint = 0
-            if kind0 & 65535 == 1:
+            if plain(kind0) == 1:
                 let key = __method.read(src.offset(3isize))
                 let prev = local_names[key & 8191]
                 if key > 0 && prev >= first && prev < first + j && name(prev) == key:
@@ -141,7 +142,7 @@ uses io:
             // Rebind in source order while the packed rows are hot. Previously
             // the lexer scanned every row a second time just to find names.
             var key = 0
-            if tag & 65535 == 1:
+            if plain(tag) == 1:
                 let hint = __method.read(src.offset(3isize))
                 if hint > 0 && hint <= j:
                     let delta = 3 - 4 * hint
@@ -176,7 +177,7 @@ pub func candidate(t: Int, count: Int, interpolation: Int) -> Int:
         while i <= count:
             let start = base.offset((i * 4 + 1) as isize)
             let tag = __method.read(start.offset(1isize))
-            let k = tag & 65535
+            let k = plain(tag)
             if k == 0 || k == interpolation:
                 return i
             if k == 46:
@@ -184,7 +185,7 @@ pub func candidate(t: Int, count: Int, interpolation: Int) -> Int:
             if k == 1:
                 let len = tag >> 16 & 65535
                 if len >= 4 && len <= 6:
-                    let c = host.byte_at(start.read())
+                    let c = corpus.byte_at(start.read())
                     if c == 117 || c == 97 || c == 70:
                         return i
             i += 1
@@ -197,7 +198,7 @@ uses io:
         extended()
         col0.write(wide, t * 3, n)
         len = 65535
-    return write(t, 1, kind(t) | len << 16)
+    return write(t, 1, tag(t) | len << 16)
 
 pub func set_kind(t: Int, value: Int) -> Int:
     return write(t, 1, value & 65535)
@@ -208,14 +209,41 @@ pub func set_name(t: Int, value: Int) -> Int:
 pub func begin(t: Int) -> Int:
     return read(records, t * 4)
 
-pub func kind(t: Int) -> Int:
+// The number of a sign or of a word of the language, or the kind of another token.
+pub func tag(t: Int) -> Int:
     return read(records, t * 4 + 1) & 65535
+
+pub func kind(t: Int) -> Int:
+    let value = read(records, t * 4 + 1) & 65535
+    if value >= 32768:
+        return 1
+    return value
+
+// All words have the kind 1.
+func plain(tag: Int) -> Int:
+    if tag & 65535 >= 32768:
+        return 1
+    return tag & 65535
 
 pub func size(t: Int) -> Int:
     let n = read(records, t * 4 + 1) >> 16 & 65535
     if n == 65535:
         return read(wide, t * 3)
     return n
+
+// Where a token with this many bytes starts, or -1 for a token of another size.
+pub func sized(t: Int, n: Int) -> Int:
+    let nil: ptr = 0
+    if records == nil || t < 0:
+        return -1
+    unsafe:
+        let base = records as *const Int
+        if t * 4 >= base.read():
+            return -1
+        let row = base.offset((t * 4 + 1) as isize)
+        if __method.read(row.offset(1isize)) >> 16 & 65535 != n:
+            return -1
+        return __method.read(row)
 
 pub func line(t: Int) -> Int:
     let code = read(records, t * 4 + 2)

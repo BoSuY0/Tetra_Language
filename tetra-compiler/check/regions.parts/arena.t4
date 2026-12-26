@@ -73,7 +73,7 @@ uses io:
 
 // The word is a keyword only in `arena(limit):`. A function of this name stays legal.
 pub func opens(t: Int) -> Bool:
-    return lex.eq(t, "(") && lex.eq(brackets(t, t + 65536), ":")
+    return lex.is(t, lex.OPEN) && lex.is(brackets(t, t + 65536), lex.COLON)
 
 // The limit is on the operand stack. A target without regions drops it.
 pub func open_arena() -> Int
@@ -192,7 +192,7 @@ func project(first: Int) -> Int
 uses io:
     // A call begins at its own name, behind the module or the receiver.
     var name = first
-    while lex.kind(name) == 1 && lex.eq(name + 1, ".") && lex.kind(name + 2) == 1:
+    while lex.kind(name) == 1 && lex.is(name + 1, lex.DOT) && lex.kind(name + 2) == 1:
         name += 2
     var n = nodes
     while n > 0 && column.read(node_first, n) > name:
@@ -203,7 +203,7 @@ uses io:
     if p >= lex.at():
         return nodes
     while p < lex.at():
-        if !lex.eq(p, ".") || lex.kind(p + 1) != 1:
+        if !lex.is(p, lex.DOT) || lex.kind(p + 1) != 1:
             return nodes
         p += 2
     var made = false
@@ -222,9 +222,9 @@ func brackets(first: Int, stop: Int) -> Int:
     var deep = 0
     var p = first
     while p < stop && lex.kind(p) != 0:
-        if lex.eq(p, "(") || lex.eq(p, "[") || lex.eq(p, "{"):
+        if lex.is(p, lex.OPEN) || lex.is(p, lex.LEFT) || lex.is(p, lex.BEGIN):
             deep += 1
-        else if lex.eq(p, ")") || lex.eq(p, "]") || lex.eq(p, "}"):
+        else if lex.is(p, lex.CLOSE) || lex.is(p, lex.RIGHT) || lex.is(p, lex.END):
             deep -= 1
         p += 1
         if deep == 0:
@@ -235,9 +235,9 @@ func place_level(first: Int, stop: Int) -> Int
 uses io:
     var p = first + 1
     while p < stop:
-        if lex.eq(p, "["):
+        if lex.is(p, lex.LEFT):
             p = brackets(p, stop)
-        else if lex.eq(p, ".") && p + 1 < stop && lex.kind(p + 1) == 1:
+        else if lex.is(p, lex.DOT) && p + 1 < stop && lex.kind(p + 1) == 1:
             p += 2
         else:
             return CAPTIVE
@@ -263,16 +263,16 @@ uses io:
     var first = first0
     var stop = stop0
     var n = known(first, stop)
-    while n == 0 && lex.eq(first, "(") && brackets(first, stop) == stop:
+    while n == 0 && lex.is(first, lex.OPEN) && brackets(first, stop) == stop:
         first += 1
         stop -= 1
         n = known(first, stop)
     if n != 0:
         return n
-    if stop == first + 1 && (lex.kind(first) == 3 || lex.eq(first, "none")):
+    if stop == first + 1 && (lex.kind(first) == 3 || lex.is(first, lex.NONE)):
         return 0
-    if lex.kind(first) == 1 && !lex.eq(first, "match") && !lex.eq(first, "try") &&
-       !lex.eq(first, "fn") && !lex.eq(first, "catch"):
+    if lex.kind(first) == 1 && !lex.is(first, lex.MATCH) && !lex.is(first, lex.TRY) &&
+       !lex.is(first, lex.FN) && !lex.is(first, lex.CATCH):
         return place_level(first, stop)
     return CAPTIVE
 

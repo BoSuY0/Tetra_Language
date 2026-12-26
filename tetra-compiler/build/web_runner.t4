@@ -17,7 +17,7 @@ import link.tool as tool
 import base.clock as clock
 import base.control as control
 import base.files as files
-import base.host as host
+import base.errors as errors
 import base.process as process
 import base.stream as stream
 import base.termination as stop
@@ -157,7 +157,7 @@ uses io:
     let folder = profile()
     let dir = files.directory(-100, str.text(folder), false)
     if dir < 0:
-        return host.fail("cannot open private browser profile")
+        return errors.fail("cannot open private browser profile")
     redirect(dir, port, root)
     // Keep the browser's Unix socket names short even in a deep workspace.
     bin.rewind(0)
@@ -193,7 +193,7 @@ uses io:
         let n = linux.read(tool.rewind(log) as i64, wire.write_ptr(detail, 0, 2048), 2048usize)
         if n > 0i64:
             stream.write(2, wire.view(detail, 0, n as Int))
-            host.message("\n")
+            errors.message("\n")
         wire.close(detail)
     linux.close(log as i64)
     return code
@@ -203,12 +203,12 @@ uses io:
     str.start()
     let exe = executable()
     if exe == 0:
-        return host.fail("cannot run target wasm32-web: missing Chromium browser")
+        return errors.fail("cannot run target wasm32-web: missing Chromium browser")
     let result = session(exe, app)
     if result == -2:
-        return host.fail("cannot run target wasm32-web: browser result timeout after 12s")
+        return errors.fail("cannot run target wasm32-web: browser result timeout after 12s")
     if result < 0:
-        return host.fail("cannot run target wasm32-web: browser did not return an exit status")
+        return errors.fail("cannot run target wasm32-web: browser did not return an exit status")
     return result
 
 pub func probe() -> Bool

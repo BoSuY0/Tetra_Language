@@ -7,6 +7,7 @@ import link.receipts as receipts
 import base.files as files
 import base.generated as generated
 import base.host as host
+import base.errors as errors
 
 var path: [4096]u8
 var end: Int
@@ -38,7 +39,7 @@ pub func prepare_full() -> Int
 uses io:
     let output = host.destination()
     if output.len == 0 || output.len >= 4096:
-        return host.fail("missing output path for companion files")
+        return errors.fail("missing output path for companion files")
     leaf = 0
     end = 0
     full = output.len
@@ -60,7 +61,7 @@ pub func filename(stem: Bool) -> wire.View:
 func destination(suffix: borrow String) -> wire.View
 uses io:
     if end + suffix.len >= 4096:
-        host.fail("companion path too long")
+        errors.fail("companion path too long")
     var i: Int = 0
     while i < suffix.len:
         path[end + i] = suffix[i]

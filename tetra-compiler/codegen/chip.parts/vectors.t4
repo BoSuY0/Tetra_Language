@@ -60,15 +60,15 @@ uses io:
     if !constant_at(lower_operand(i), depth + 1):
         return false
     let op = ir.arg(i)
-    if lex.eq(op, "+"):
+    if op == ir.ADD:
         known += b
-    else if lex.eq(op, "-"):
+    else if op == ir.SUB:
         known -= b
-    else if lex.eq(op, "*"):
+    else if op == ir.MUL:
         known *= b
-    else if lex.eq(op, "<<") && b >= 0 && b < 32:
+    else if op == ir.SHIFT_LEFT && b >= 0 && b < 32:
         known = known << b
-    else if lex.eq(op, "|"):
+    else if op == ir.OR:
         known = known | b
     else:
         return false
@@ -102,10 +102,10 @@ uses io:
 func thumb_entries() -> Int
 uses io:
     var everything = 127
-    if host.interrupt_lines() >= 0:
-        everything = host.interrupt_lines() + 15
-    if last_handler > 15 && last_handler > everything && host.interrupt_lines() >= 0:
-        return host.fail("the chip has fewer interrupt lines than a handler expects")
+    if board.interrupt_lines() >= 0:
+        everything = board.interrupt_lines() + 15
+    if last_handler > 15 && last_handler > everything && board.interrupt_lines() >= 0:
+        return errors.fail("the chip has fewer interrupt lines than a handler expects")
     if last_handler > everything:
         everything = last_handler
     var last = 3
@@ -148,10 +148,10 @@ uses io:
     if last_handler < 0:
         return 0
     table_size = 32
-    if host.interrupt_lines() >= 0:
-        table_size = 16 + host.interrupt_lines()
+    if board.interrupt_lines() >= 0:
+        table_size = 16 + board.interrupt_lines()
         if table_size > 32 || last_handler >= table_size:
-            return host.fail("the chip has fewer interrupt lines than a handler expects")
+            return errors.fail("the chip has fewer interrupt lines than a handler expects")
     bin.align(128)
     table_at = bin.pos()
     bin.fill_to(table_at + table_size * 4)
@@ -178,7 +178,7 @@ uses io:
             let at = table_at + i * 4
             let n = target - at
             if n < -1048576 || n >= 1048576:
-                return host.fail("an interrupt handler is too far from the vector table")
+                return errors.fail("an interrupt handler is too far from the vector table")
             bin.patch(at, (n & 0x100000) << 11 | (n & 0x7fe) << 20 | (n & 0x800) << 9 |
                 (n & 0xff000) | 0x6f)
     return table_size

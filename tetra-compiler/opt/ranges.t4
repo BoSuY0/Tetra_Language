@@ -10,6 +10,7 @@ import check.members as members
 import opt.range_facts as facts
 import check.stack as stack
 import base.host as host
+import base.targets as targets
 import check.symbols as sym
 
 var head: Int
@@ -18,8 +19,8 @@ var end: Int
 func local(pc: Int, offset: Int) -> Bool:
     return ir.op(pc) == ir.LOCAL && ir.arg(pc) == offset
 
-func binary(pc: Int, name: borrow String) -> Bool:
-    return ir.op(pc) == ir.BINARY && ir.aux(pc) == 1 && lex.eq(ir.arg(pc), name)
+func binary(pc: Int, operator: Int) -> Bool:
+    return ir.op(pc) == ir.BINARY && ir.aux(pc) == 1 && ir.arg(pc) == operator
 
 func literal(pc: Int, value: Int) -> Bool:
     return ir.op(pc) == ir.IMM && ir.arg(pc) == value
@@ -189,7 +190,7 @@ func enclosed(first: Int, stop: Int) -> Bool:
             i = stop
             continue
         let op = ir.op(i)
-        if op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) > first && ir.arg(i) < stop:
+        if ir.branches(op) && ir.arg(i) > first && ir.arg(i) < stop:
             return false
         i += 1
     return true
@@ -214,7 +215,7 @@ uses io:
     if setup <= head + 1 || constant(setup - 1) != 0 || !straight(setup - 1, test_at):
         return false
     if ir.op(back - 1) != ir.SAVE || ir.arg(back - 1) != offset ||
-       !binary(back - 2, "+") || !straight(back - 4, back):
+       !binary(back - 2, ir.ADD) || !straight(back - 4, back):
         return false
     let a = back - 4
     let forward = local(a, offset) && constant(a + 1) == 1
@@ -315,8 +316,7 @@ uses io:
         i += 1
         while i < end:
             let tag = ir.op(i)
-            if ir.arg(i) == id && (tag == ir.CALL || tag == ir.FUNCTION ||
-               tag == ir.THREAD || tag == ir.C_ENTRY):
+            if ir.arg(i) == id && ir.names_function(tag):
                 if !safe || tag != ir.CALL || sym.owner(ir.aux(head)) != sym.owner(id) ||
                    !arguments_fit(i, id, count, add):
                     head = original
@@ -351,16 +351,16 @@ uses io:
             return false
         b = saved - 1
         a = b - 2
-        if binary(b - 2, "*"):
+        if binary(b - 2, ir.MUL):
             a -= 2
-    if a <= head || !local(a, counter) || !binary(b, "%") || !straight(a, b + 1):
+    if a <= head || !local(a, counter) || !binary(b, ir.REM) || !straight(a, b + 1):
         return false
     let divisor = constant(b - 1)
     if divisor <= 0 || divisor != capacity:
         return false
     if b == a + 2:
         return true
-    if b != a + 4 || !binary(a + 2, "*"):
+    if b != a + 4 || !binary(a + 2, ir.MUL):
         return false
     let factor = constant(a + 1)
     return factor >= 0 && (limit - 1) as i64 * factor as i64 <= 2147483647i64
@@ -390,12 +390,12 @@ uses io:
         return 0
     let simple = last == descriptor_at + 1 && local(last, counter)
     let op = branch - 1
-    let strict = binary(op, "<")
+    let strict = binary(op, ir.BELOW)
     if simple:
         var length = op - 1
-        if binary(op, "<=") && binary(op - 1, "-") && literal(op - 2, 1):
+        if binary(op, ir.AT_MOST) && binary(op - 1, ir.SUB) && literal(op - 2, 1):
             length -= 2
-        else if !strict && !binary(op, "!="):
+        else if !strict && !binary(op, ir.UNEQUAL):
             return 0
         let direct = length == start + 2 && ir.op(length) == ir.LENGTH
         let alias = length == start + 1 && ir.op(length) == ir.LOCAL
@@ -430,9 +430,9 @@ uses io:
         upper = first
         middle = first + 4
         lower = first + 5
-    if !local(lower, index) || !literal(lower + 1, 0) || !binary(lower + 2, ">=") ||
+    if !local(lower, index) || !literal(lower + 1, 0) || !binary(lower + 2, ir.AT_LEAST) ||
        ir.op(middle) != ir.FALSE || ir.arg(middle) != branch - 1 || !local(upper, index) ||
-       !local(upper + 1, slot) || ir.op(upper + 2) != ir.LENGTH || !binary(upper + 3, "<"):
+       !local(upper + 1, slot) || ir.op(upper + 2) != ir.LENGTH || !binary(upper + 3, ir.BELOW):
         return 0
     let stop = ir.arg(branch)
     if site >= stop:
@@ -469,7 +469,7 @@ uses io:
         // length and data. Never certify malformed literal constructors.
         if ir.op(pc - 3) == ir.LOCAL && constant(pc - 2) >= 0 && constant(pc - 1) >= 0:
             return facts.VIEW
-        if pc > head + 6 && binary(pc - 1, "-") && ir.op(pc - 3) == ir.LENGTH &&
+        if pc > head + 6 && binary(pc - 1, ir.SUB) && ir.op(pc - 3) == ir.LENGTH &&
            ir.op(pc - 6) == ir.LOCAL && local(pc - 4, ir.arg(pc - 6)) &&
            ir.op(pc - 5) == ir.LOCAL && local(pc - 2, ir.arg(pc - 5)):
             let saved = stable(ir.arg(pc - 6), pc - 6)
@@ -507,7 +507,7 @@ uses io:
             return 0
         // A continue edge targets the same private increment as the
         // latch. It cannot reach the read without another length test.
-        if op >= ir.JUMP && op <= ir.TRUE && ir.arg(pc) != inc &&
+        if ir.branches(op) && ir.arg(pc) != inc &&
            ir.arg(pc) > save && ir.arg(pc) <= site:
             return 0
         pc += 1
@@ -548,7 +548,7 @@ uses io:
     while guard > head + 3:
         let first = guard - 3
         if ir.op(guard) == ir.FALSE && ir.arg(guard) > site && local(first, counter) &&
-           binary(guard - 1, "<") && ir.op(guard - 2) == ir.IMM:
+           binary(guard - 1, ir.BELOW) && ir.op(guard - 2) == ir.IMM:
             let back = ir.arg(guard) - 1
             if back > site && back < end && ir.op(back) == ir.JUMP && ir.arg(back) == first &&
                straight(first, guard + 1) && induction(first, back, counter):
@@ -559,7 +559,7 @@ uses io:
 func affine(site: Int, base: Int) -> Int
 uses io:
     if ir.op(base + 1) != ir.LOCAL || ir.op(base + 2) != ir.IMM ||
-       !binary(base + 3, "*") || ir.op(base + 4) != ir.LOCAL || !binary(base + 5, "+"):
+       !binary(base + 3, ir.MUL) || ir.op(base + 4) != ir.LOCAL || !binary(base + 5, ir.ADD):
         return 0
     let row = ir.arg(base + 1)
     let col = ir.arg(base + 4)
@@ -637,7 +637,7 @@ uses io:
                 return 0
         else if tag != ir.DEREF && tag != ir.LOCAL && tag != ir.SAVE && tag != ir.IMM &&
            tag != ir.WIDE && tag != ir.BINARY && tag != ir.CAST &&
-           (tag < ir.JUMP || tag > ir.TRUE):
+           !ir.branches(tag):
             return 0
         i -= 1
     return 0
@@ -665,7 +665,7 @@ uses io:
             return facts.prove(site, facts.FIRST, 0, label(slot), origin)
         return 0
     if last == start + 3 && slot > 0 && ir.op(start + 1) == ir.LOCAL &&
-       ir.op(start + 2) == ir.IMM && binary(last, "+"):
+       ir.op(start + 2) == ir.IMM && binary(last, ir.ADD):
         let pos = ir.arg(start + 1)
         let extra = ir.arg(start + 2)
         if extra >= 0 && extra < 2147483647 && all_calls(slot, pos, extra + 1):
@@ -684,7 +684,7 @@ uses io:
                     return site
                 if ir.aux(site) == 0 && ir.arg(branch) > site && branch > head + 4 &&
                    local(branch - 4, index) && local(branch - 3, slot) &&
-                   ir.op(branch - 2) == ir.LENGTH && binary(branch - 1, "<"):
+                   ir.op(branch - 2) == ir.LENGTH && binary(branch - 1, ir.BELOW):
                     let init = stable(index, branch - 4)
                     if init > head + 1 && literal(init - 1, 0) && integer(index) &&
                        stable(slot, branch - 4) >= 0 && straight(branch - 4, branch + 1) &&
@@ -698,7 +698,7 @@ uses io:
 func analyze() -> Int
 uses io:
     if host.check_only() || host.tsir() || host.materializing() && host.structured() == 0 ||
-       host.kernel() || host.bare() || host.riscv() || host.thumb() || host.object() ||
+       !targets.has(targets.MANAGED) || host.object() ||
        host.native_object() || host.system_link():
         return 0
     facts.start()

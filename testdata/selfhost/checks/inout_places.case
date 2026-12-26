@@ -4,6 +4,7 @@
 # known refusals: lower it after a repair, never raise it for an old type.
 = every type name of the compiler stands in the list of types
 $ {names} @/testdata/selfhost/shapes/types.txt \
+  @/tetra-compiler/check/lexer.parts/words.t4 \
   @/tetra-compiler/check/catalog.t4 value_type \
   @/tetra-compiler/check/catalog.t4 vector_name \
   @/tetra-compiler/check/catalog.t4 reserved_type \

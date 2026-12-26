@@ -4,7 +4,10 @@ import check.token_data as tape
 import check.quoted as quoted
 import lib.core.string.utf8 as utf8
 import lib.core.wire as wire
-import base.host as host
+import base.timing as timing
+import base.settings as settings
+import base.corpus as corpus
+import base.errors as errors
 import base.resident as resident
 import base.analysis as analysis
 import base.diagnostic as diagnostic
@@ -34,6 +37,12 @@ pub func take() -> Int:
     cursor += 1
     return t
 
+pub func skip(number: Int) -> Bool:
+    if is(cursor, number):
+        cursor += 1
+        return true
+    return false
+
 pub func accept(text: borrow String) -> Bool:
     if eq(cursor, text):
         cursor += 1
@@ -45,21 +54,21 @@ uses io:
     if !accept(text):
         diagnostic.mark(1)
         position(cursor)
-        return host.failure("expected ", wire.text_view(text))
+        return errors.failure("expected ", wire.text_view(text))
     return cursor - 1
 
 // Legacy headers can use a colon for the result type. Only a colon at
 // the end of the line opens an indented body.
 pub func result_marker() -> Bool:
-    if accept("->"):
+    if skip(ARROW):
         return true
-    return eq(cursor, ":") && line(cursor + 1) == line(cursor) && accept(":")
+    return is(cursor, COLON) && line(cursor + 1) == line(cursor) && skip(COLON)
 
 // Both legacy braces and Flow indentation delimit lexical scopes. The
 // parser chooses the delimiter at the header and the body must match it.
 pub func open_block() -> Bool
 uses io:
-    if accept("{"):
+    if skip(BEGIN):
         return true
     let colon = need(":")
     if line(colon) == line(cursor):
@@ -70,14 +79,14 @@ pub func inside(braces: Bool, parent: Int) -> Bool:
     if kind(cursor) == 0:
         return false
     if braces:
-        return !eq(cursor, "}")
+        return !is(cursor, END)
     return col(cursor) > parent
 
 // The row ending in ':' sets the statement margin. Use token positions:
 // a verified TSIR tree has no contiguous source or physical whitespace.
 pub func body_margin(parent: Int) -> Int:
     let t = cursor - 1
-    if t <= 0 || !eq(t, ":") || line(t) == 0:
+    if t <= 0 || !is(t, COLON) || line(t) == 0:
         return parent
     var first = t
     while first > 1 && kind(first - 1) != 0 && line(first - 1) == line(t):
@@ -99,7 +108,7 @@ uses io:
         if depth == 0 && !braces && col(cursor) <= parent:
             return cursor
         if tape.size(cursor) == 1:
-            let c = host.byte_at(tape.begin(cursor))
+            let c = corpus.byte_at(tape.begin(cursor))
             if c == 123:
                 depth += 1
             if c == 125:
@@ -117,7 +126,7 @@ uses io:
 // each generic specialization parses the same source again.
 pub func type_close() -> Int
 uses io:
-    if eq(cursor, ">>"):
+    if is(cursor, SHIFT_RIGHT):
         if half_close == cursor:
             half_close = 0
             return take()
@@ -130,22 +139,22 @@ uses io:
 func reserved(t: Int) -> Bool:
     let n = tape.size(t)
     if n == 2:
-        return eq(t, "as") || eq(t, "fn") || eq(t, "if") || eq(t, "in")
+        return is(t, AS) || is(t, FN) || is(t, IF) || is(t, IN)
     if n == 3:
-        return eq(t, "for") || eq(t, "fun") || eq(t, "let") || eq(t, "pub") || eq(t, "try") ||
-               eq(t, "val") || eq(t, "var")
+        return is(t, FOR) || is(t, FUN) || is(t, LET) || is(t, PUB) || is(t, TRY) ||
+               is(t, VAL) || is(t, VAR)
     if n == 4:
-        return eq(t, "case") || eq(t, "else") || eq(t, "enum") || eq(t, "free") || eq(t, "func") ||
-               eq(t, "none") || eq(t, "test") || eq(t, "true") || eq(t, "uses")
+        return is(t, CASE) || is(t, ELSE) || is(t, ENUM) || is(t, FREE) || is(t, FUNC) ||
+               is(t, NONE) || is(t, TEST) || is(t, TRUE) || is(t, USES)
     if n == 5:
-        return eq(t, "async") || eq(t, "await") || eq(t, "break") || eq(t, "catch") ||
-               eq(t, "const") || eq(t, "false") || eq(t, "match") || eq(t, "print") ||
-               eq(t, "throw") || eq(t, "while")
+        return is(t, ASYNC) || is(t, AWAIT) || is(t, BREAK) || is(t, CATCH) ||
+               is(t, CONST) || is(t, FALSE) || is(t, MATCH) || is(t, PRINT) ||
+               is(t, THROW) || is(t, WHILE)
     if n == 6:
-        return eq(t, "expect") || eq(t, "import") || eq(t, "module") || eq(t, "return") ||
-               eq(t, "struct") || eq(t, "throws") || eq(t, "unsafe")
+        return is(t, EXPECT) || is(t, IMPORT) || is(t, MODULE) || is(t, RETURN) ||
+               is(t, STRUCT) || is(t, THROWS) || is(t, UNSAFE)
     if n == 8:
-        return eq(t, "continue")
+        return is(t, CONTINUE)
     return false
 
 pub func word() -> Int
@@ -163,7 +172,7 @@ uses io:
 // A qualified enum tag cannot shadow the optional literal.
 pub func case_name() -> Int
 uses io:
-    if eq(cursor, "none"):
+    if is(cursor, NONE):
         return take()
     return ident()
 
@@ -171,7 +180,7 @@ pub func missing_module(t: Int, stop: Int) -> Int
 uses io:
     diagnostic.mark(1)
     position(t)
-    return host.failure("cannot open module ", host.view(begin(t), stop - begin(t)))
+    return errors.failure("cannot open module ", corpus.view(begin(t), stop - begin(t)))
 
 pub func begin(t: Int) -> Int:
     return tape.begin(t)
@@ -239,49 +248,50 @@ uses io:
 
 pub func named(t: Int, first: Int, last: Int, prefix: borrow String, suffix: borrow String) -> Int
 uses io:
-    let start = host.generated(host.view(begin(first), end(last) - begin(first)))
-    host.append(suffix)
-    let size = host.length() - start
+    let start = corpus.generated(corpus.view(begin(first), end(last) - begin(first)))
+    corpus.append(suffix)
+    let size = corpus.length() - start
     position(t)
-    return host.failure(prefix, host.view(start, size))
+    return errors.failure(prefix, corpus.view(start, size))
 
 pub func reserved_export(t: Int) -> Int
 uses io:
-    let start = host.generated(host.view(begin(t) + 1, end(t) - begin(t) - 2))
-    host.append("' is reserved for runtime modules")
-    let size = host.length() - start
+    let start = corpus.generated(corpus.view(begin(t) + 1, end(t) - begin(t) - 2))
+    corpus.append("' is reserved for runtime modules")
+    let size = corpus.length() - start
     position(t)
-    return host.failure("reserved internal runtime symbol: @export name '", host.view(start, size))
+    return errors.failure("reserved internal runtime symbol: @export name '", corpus.view(start,
+        size))
 
 pub func reset_loan(t: Int, loan: Int) -> Int
 uses io:
     let name = t + 2
-    if !eq(t + 1, "(") || kind(name) != 1 || !eq(name + 1, ")") || kind(loan) != 1:
+    if !is(t + 1, OPEN) || kind(name) != 1 || !is(name + 1, CLOSE) || kind(loan) != 1:
         return ownership(t, "cannot reset island while a borrowed view is alive")
     diagnostic.mark(2101)
-    let start = host.generated(host.view(begin(name), end(name) - begin(name)))
-    host.append("' while borrowed slice '")
-    host.generated(host.view(begin(loan), end(loan) - begin(loan)))
-    host.append("' is alive")
-    let size = host.length() - start
+    let start = corpus.generated(corpus.view(begin(name), end(name) - begin(name)))
+    corpus.append("' while borrowed slice '")
+    corpus.generated(corpus.view(begin(loan), end(loan) - begin(loan)))
+    corpus.append("' is alive")
+    let size = corpus.length() - start
     position(t)
-    return host.failure("cannot reset island '", host.view(start, size))
+    return errors.failure("cannot reset island '", corpus.view(start, size))
 
 // Plain text already includes the offending token. Structured diagnostics
 // must identify the unresolved call and the function missing an effect.
 pub func readonly(t: Int, decl: Int) -> Int
 uses io:
-    if decl > 0 && eq(decl - 1, "const"):
+    if decl > 0 && is(decl - 1, CONST):
         return error(t, "assignment to read-only binding: cannot assign to const")
-    if analysis.active() && decl > 0 && eq(decl - 1, "let"):
+    if analysis.active() && decl > 0 && is(decl - 1, LET):
         analysis.mutable(begin(decl - 1))
     return error(t, "assignment to read-only binding")
 
 pub func unresolved(t: Int, same_unit: Bool) -> Int
 uses io:
-    if analysis.active() && same_unit && eq(t + 1, "."):
+    if analysis.active() && same_unit && is(t + 1, DOT):
         analysis.qualifier()
-    if diagnostic.enabled() && same_unit && cursor == t + 1 && eq(cursor, "("):
+    if diagnostic.enabled() && same_unit && cursor == t + 1 && is(cursor, OPEN):
         return named(t, t, t, "unknown function '", "'")
     return error(t, "unknown identifier")
 
@@ -325,19 +335,19 @@ uses io:
 pub func error(t: Int, msg: borrow String) -> Int
 uses io:
     position(t)
-    return host.fail(msg)
+    return errors.fail(msg)
 
 // The diagnostic renderer reuses the image buffer. Preserve any generated
 // detail before emitting text, structured diagnostics or an editor reply.
 pub func detail(t: Int, msg: borrow String, data: wire.View) -> Int
 uses io:
-    let at0 = host.generated(data)
+    let at0 = corpus.generated(data)
     position(t)
-    return host.failure(msg, host.view(at0, data.len))
+    return errors.failure(msg, corpus.view(at0, data.len))
 
 func position(t: Int) -> Int
 uses io:
-    host.widen_portable()
+    errors.restart()
     if analysis.active():
         return analysis.location(begin(t), end(t), line(t), col(t), diagnostic.number())
     if diagnostic.enabled():
@@ -345,13 +355,13 @@ uses io:
     let file = diagnostic.filename(tape.begin(t))
     if file.len > 0:
         stream.write(2, file)
-        host.message(":")
-    host.number(tape.line(t))
-    host.message(":")
-    host.number(tape.col(t))
-    host.message(": '")
-    host.excerpt(tape.begin(t), tape.size(t))
-    return host.message("': ")
+        errors.message(":")
+    errors.number(tape.line(t))
+    errors.message(":")
+    errors.number(tape.col(t))
+    errors.message(": '")
+    corpus.excerpt(tape.begin(t), tape.size(t))
+    return errors.message("': ")
 
 pub func reference(t: Int, origin: Int, id: Int) -> Int:
     if analysis.active():
@@ -369,30 +379,31 @@ pub func completing(t: Int) -> Bool:
 // The detail of a completion item is the line that declares it.
 pub func suggest(t: Int, kind0: Int) -> Int:
     var first = begin(t)
-    while first > 0 && host.byte_at(first - 1) != 10:
+    while first > 0 && corpus.byte_at(first - 1) != 10:
         first -= 1
-    while host.byte_at(first) == 32:
+    while corpus.byte_at(first) == 32:
         first += 1
     var last = end(t)
-    while last - first < 240 && host.byte_at(last) >= 32:
+    while last - first < 240 && corpus.byte_at(last) >= 32:
         last += 1
-    return analysis.suggest(host.view(begin(t), end(t) - begin(t)), kind0,
-        host.view(first, last - first))
+    return analysis.suggest(corpus.view(begin(t), end(t) - begin(t)), kind0,
+        corpus.view(first, last - first))
 
 pub func consume_type(name: Int) -> Int:
-    if analysis.active() && eq(name + 1, ":"):
+    if analysis.active() && is(name + 1, COLON):
         let at0 = begin(name + 2)
         analysis.rewrite(at0, at0, analysis.CONSUME, begin(name), end(name))
     return name
 
 pub func release_island(t: Int) -> Int
 uses io:
-    if analysis.active() && eq(t + 1, "("):
+    if analysis.active() && is(t + 1, OPEN):
         analysis.rewrite(begin(t), end(t), analysis.DROP, begin(t), end(t))
     return ownership(t, "free(island) is no longer accepted; use drop(island)")
 
 pub func eq(t: Int, text: borrow String) -> Bool:
-    return tape.size(t) == text.len && matches(tape.begin(t), text)
+    let first = tape.sized(t, text.len)
+    return first >= 0 && matches(first, text)
 
 pub func prefix(t: Int, text: borrow String) -> Bool:
     return tape.size(t) >= text.len && matches(tape.begin(t), text)
@@ -405,7 +416,7 @@ pub func part(t: Int, offset: Int, text: borrow String) -> Bool:
 func matches(at0: Int, text: borrow String) -> Bool:
     var i: Int = 0
     while i < text.len:
-        if host.byte_at(at0 + i) != text[i] as Int:
+        if corpus.byte_at(at0 + i) != text[i] as Int:
             return false
         i += 1
     return true
@@ -418,14 +429,14 @@ pub func same(a: Int, b: Int) -> Bool:
     let y = tape.begin(b)
     var i: Int = 0
     while i < n:
-        if host.byte_at(x + i) != host.byte_at(y + i):
+        if corpus.byte_at(x + i) != corpus.byte_at(y + i):
             return false
         i += 1
     return true
 
 // The dot here selects a field or an element of a tuple.
 pub func member(t: Int) -> Bool:
-    return eq(t, ".") && (kind(t + 1) == 1 || kind(t + 1) == 2)
+    return is(t, DOT) && (kind(t + 1) == 1 || kind(t + 1) == 2)
 
 pub func before(a: Int, b: Int) -> Bool:
     var i: Int = 0
@@ -434,8 +445,8 @@ pub func before(a: Int, b: Int) -> Bool:
     let n = tape.size(a)
     let m = tape.size(b)
     while i < n && i < m:
-        let x = host.byte_at(left + i)
-        let y = host.byte_at(right + i)
+        let x = corpus.byte_at(left + i)
+        let y = corpus.byte_at(right + i)
         if x != y:
             return x < y
         i += 1
@@ -472,14 +483,17 @@ pub func known(text: borrow String) -> Bool:
 
 pub func span(start: Int, size: Int, tag: Int) -> Int
 uses io:
-    if count >= tape.LIMIT - 1 || start < 0 || size < 0 || start > host.length() - size:
-        return host.fail("invalid token span")
+    if count >= tape.LIMIT - 1 || start < 0 || size < 0 || start > corpus.length() - size:
+        return errors.fail("invalid token span")
     count += 1
     tape.prepare()
     tape.init(count, start, 0, start + 1)
     tape.set_kind(count, tag)
     tape.set_size(count, size)
     if tag == 1:
+        learn()
+        tape.set_kind(count, numbered(start, size, tape.word_hash(count)))
+        tape.set_size(count, size)
         tape.set_name(count, intern(count))
     return count
 
@@ -503,7 +517,7 @@ func suffix_matches(start: Int, stop: Int, s: borrow String) -> Bool:
         return false
     var i: Int = 0
     while i < s.len:
-        if host.byte_at(start + i) != s[i] as Int:
+        if corpus.byte_at(start + i) != s[i] as Int:
             return false
         i += 1
     return true
@@ -538,7 +552,7 @@ pub func literal_suffix(t: Int) -> Int
 uses io:
     var i = tape.begin(t)
     while i < end(t):
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if c == 105 || c == 117:
             return suffix(t, i)
         i += 1
@@ -561,8 +575,8 @@ uses io:
     return value
 
 func radix(start: Int) -> Int:
-    if host.byte_at(start) == 48:
-        let prefix0 = host.byte_at(start + 1)
+    if corpus.byte_at(start) == 48:
+        let prefix0 = corpus.byte_at(start + 1)
         if prefix0 == 120:
             return 16
         if prefix0 == 98:
@@ -585,7 +599,7 @@ uses io:
         i += 2
     let start = i
     while i < end(t):
-        let c = host.byte_at(i)
+        let c = corpus.byte_at(i)
         if c == 105 || c == 117:
             suffix(t, i)
             break
@@ -631,11 +645,11 @@ pub func assignment(t: Int) -> Bool:
     if n != 2 && n != 3:
         return false
     let start = tape.begin(t)
-    if host.byte_at(start + n - 1) != 61:
+    if corpus.byte_at(start + n - 1) != 61:
         return false
-    let c = host.byte_at(start)
+    let c = corpus.byte_at(start)
     if n == 3:
-        return (c == 60 || c == 62) && host.byte_at(start + 1) == c
+        return (c == 60 || c == 62) && corpus.byte_at(start + 1) == c
     return c == 38 || c == 124 || c == 94 || c == 47 || c == 37 ||
            c == 43 || c == 45 || c == 42
 
@@ -646,9 +660,9 @@ pub func precedence(t: Int) -> Int:
     if n != 1 && n != 2:
         return 0
     let start = tape.begin(t)
-    let c = host.byte_at(start)
+    let c = corpus.byte_at(start)
     if n == 2:
-        let d = host.byte_at(start + 1)
+        let d = corpus.byte_at(start + 1)
         if d == 61:
             if c == 61 || c == 33:
                 return 3
@@ -684,21 +698,21 @@ uses io:
     tape.set_kind(t, 2)
     let base = radix(start)
     if base == 10:
-        while i < limit && (decimal(host.byte_at(i)) || host.byte_at(i) == 95):
+        while i < limit && (decimal(corpus.byte_at(i)) || corpus.byte_at(i) == 95):
             i += 1
-        if tape.kind(t - 1) != 46 && host.byte_at(i) == 46 && decimal(host.byte_at(i + 1)):
+        if tape.kind(t - 1) != 46 && corpus.byte_at(i) == 46 && decimal(corpus.byte_at(i + 1)):
             tape.set_kind(t, 4)
             i += 1
-            while i < limit && (decimal(host.byte_at(i)) || host.byte_at(i) == 95):
+            while i < limit && (decimal(corpus.byte_at(i)) || corpus.byte_at(i) == 95):
                 i += 1
-        if host.byte_at(i) == 101 || host.byte_at(i) == 69:
+        if corpus.byte_at(i) == 101 || corpus.byte_at(i) == 69:
             tape.set_kind(t, 4)
             i += 1
-            if host.byte_at(i) == 43 || host.byte_at(i) == 45:
+            if corpus.byte_at(i) == 43 || corpus.byte_at(i) == 45:
                 i += 1
-        if host.byte_at(i) == 102:
+        if corpus.byte_at(i) == 102:
             tape.set_kind(t, 4)
-    while i < limit && (letter(host.byte_at(i)) || decimal(host.byte_at(i))):
+    while i < limit && (letter(corpus.byte_at(i)) || decimal(corpus.byte_at(i))):
         i += 1
     // Keep the spelling for diagnostics. Conversion ignores only checked separators.
     var j = start
@@ -706,9 +720,9 @@ uses io:
         j += 2
     let first = j
     while j < i:
-        if host.byte_at(j) == 95:
-            let before0 = digit(host.byte_at(j - 1))
-            let after = digit(host.byte_at(j + 1))
+        if corpus.byte_at(j) == 95:
+            let before0 = digit(corpus.byte_at(j - 1))
+            let after = digit(corpus.byte_at(j + 1))
             if j == first || before0 < 0 || before0 >= base || after < 0 || after >= base:
                 tape.set_size(t, i - start)
                 return syntax(t, "digit separator must appear between digits")
@@ -760,17 +774,17 @@ var test_import: Int
 pub func test_dependency() -> wire.View:
     if test_import == 0:
         return wire.text_view("")
-    return host.view(begin(5), test_import - begin(5))
+    return corpus.view(begin(5), test_import - begin(5))
 
 func package_header() -> Int:
-    if count < 10 || !eq(1, "module") || !eq(2, "tests") || !eq(3, ".") ||
-       kind(4) != 1 || !eq(5, "import") || kind(6) != 1 || !eq(7, "as") || kind(8) != 1:
+    if count < 10 || !is(1, MODULE) || !eq(2, "tests") || !is(3, DOT) ||
+       kind(4) != 1 || !is(5, IMPORT) || kind(6) != 1 || !is(7, AS) || kind(8) != 1:
         return 0
     var t = 9
     while t < count:
-        if eq(t, ";") || eq(t, "@") || eq(t, "import") || eq(t, "main"):
+        if is(t, SEMICOLON) || is(t, AT) || is(t, IMPORT) || eq(t, "main"):
             return 0
-        if col(t) == 1 && !eq(t, "test") && !eq(t, "bench") && !eq(t, "func"):
+        if col(t) == 1 && !is(t, TEST) && !eq(t, "bench") && !is(t, FUNC):
             return 0
         t += 1
     return end(8)
@@ -781,7 +795,7 @@ pub func document_words(word: borrow String) -> Int
 uses io:
     test_import = 0
     var offset = 0
-    let limit = host.length() - word.len
+    let limit = corpus.length() - word.len
     while offset <= limit && !matches(offset, word):
         offset += 1
     if offset > limit:
@@ -791,7 +805,7 @@ uses io:
     var found = 0
     if document() != 0:
         found = 4097
-    else if host.test_option(16) != 0 && host.length() <= 65536:
+    else if settings.has(settings.TEST_PACKAGE) && corpus.length() <= 65536:
         test_import = package_header()
     var t = 1
     while found <= 4096 && t < count:
@@ -824,13 +838,13 @@ pub func next_provider(t: Int) -> Int:
 
 pub func module_tokens(unit: Int, start: Int) -> Int
 uses io:
-    let started = host.tick()
+    let started = timing.tick()
     defer:
-        host.took(23, started)
+        timing.took(23, started)
     if !resident.active():
         return scan(start)
     let first = count + 1
-    let data = host.view(start, host.length() - start)
+    let data = corpus.view(start, corpus.length() - start)
     let n = resident.open(unit, first, tape.kind(count), data)
     if n > 0 && n < tape.LIMIT - count:
         count += n
@@ -842,19 +856,20 @@ uses io:
 
 pub func scan(start: Int) -> Int
 uses io:
+    learn()
     // The source arena appends one separator between documents. Do not
     // expose it as a new line or as part of the last token to the editor.
-    var limit = host.length()
-    if limit > start && host.byte_at(limit - 1) == 10:
+    var limit = corpus.length()
+    if limit > start && corpus.byte_at(limit - 1) == 10:
         limit -= 1
-    let text = host.view(start, limit - start)
+    let text = corpus.view(start, limit - start)
     let bad = invalid_utf8(text)
     if bad >= 0:
         var row = 1
         var margin = start
         var i = start
         while i < start + bad:
-            if host.byte_at(i) == 10:
+            if corpus.byte_at(i) == 10:
                 row += 1
                 margin = i + 1
             i += 1
@@ -879,8 +894,8 @@ uses io:
     while start <= limit:
         var i = start + 1
         while i < limit:
-            if host.byte_at(i) == 92:
-                if host.byte_at(i + 1) == 40:
+            if corpus.byte_at(i) == 92:
+                if corpus.byte_at(i + 1) == 40:
                     break
                 i += 1
             i += 1
@@ -897,7 +912,7 @@ uses io:
                 let at0 = scan_range(k, finish, row, margin)
                 if kind(at0) == 0:
                     return syntax(t, "empty string interpolation")
-            if host.byte_at(k) == 10:
+            if corpus.byte_at(k) == 10:
                 row += 1
                 margin = k + 1
             k += 1
@@ -918,7 +933,7 @@ uses io:
         // The arena may still contain bytes from a longer metadata file.
         var c: Int = 0
         if i < limit:
-            c = host.byte_at(i)
+            c = corpus.byte_at(i)
         if c == 10:
             row += 1
             i += 1
@@ -926,18 +941,18 @@ uses io:
             continue
         if c == 9:
             var left = i
-            while left > margin && host.byte_at(left - 1) == 32:
+            while left > margin && corpus.byte_at(left - 1) == 32:
                 left -= 1
             if left == margin:
                 var right = i + 1
-                while right < limit && (host.byte_at(right) == 32 || host.byte_at(right) == 9):
+                while right < limit && (corpus.byte_at(right) == 32 || corpus.byte_at(right) == 9):
                     right += 1
-                let comment = right + 1 < limit && host.byte_at(right) == 47 &&
-                    host.byte_at(right + 1) == 47
-                if !comment && right < limit && host.byte_at(right) != 10 &&
-                   host.byte_at(right) != 13:
+                let comment = right + 1 < limit && corpus.byte_at(right) == 47 &&
+                    corpus.byte_at(right + 1) == 47
+                if !comment && right < limit && corpus.byte_at(right) != 10 &&
+                   corpus.byte_at(right) != 13:
                     if count >= tape.LIMIT - 1:
-                        return host.fail("token arena exhausted")
+                        return errors.fail("token arena exhausted")
                     tape.init(count + 1, i, row, i - margin + 1)
                     tape.set_size(count + 1, 1)
                     return syntax(count + 1, "tabs are not supported in Flow indentation")
@@ -948,14 +963,14 @@ uses io:
             let stop = quoted.comment_end(i, limit)
             if stop < 0:
                 if count >= tape.LIMIT - 1:
-                    return host.fail("token arena exhausted")
+                    return errors.fail("token arena exhausted")
                 tape.init(count + 1, i, row, i - margin + 1)
                 tape.set_size(count + 1, 2)
                 return syntax(count + 1, "unterminated block comment")
             if stop != i:
-                if host.byte_at(i + 1) == 42:
+                if corpus.byte_at(i + 1) == 42:
                     while i < stop:
-                        if host.byte_at(i) == 10:
+                        if corpus.byte_at(i) == 10:
                             row += 1
                             margin = i + 1
                         i += 1
@@ -963,7 +978,7 @@ uses io:
                 continue
         count += 1
         if count >= tape.LIMIT:
-            return host.fail("token arena exhausted")
+            return errors.fail("token arena exhausted")
         let t = count
         tape.init(t, i, row, i - margin + 1)
         if i == limit:
@@ -973,7 +988,7 @@ uses io:
             i = numeric(t, i - 1, limit)
             if i == 0:
                 return 0
-        else if c == 34 || c == 39 || c == 96 || c == 114 && i < limit && host.byte_at(i) == 34:
+        else if c == 34 || c == 39 || c == 96 || c == 114 && i < limit && corpus.byte_at(i) == 34:
             let stop = quoted.literal(i - 1, limit, 0)
             if stop < 0:
                 tape.set_size(t, 1)
@@ -991,7 +1006,7 @@ uses io:
             else:
                 tape.set_kind(t, 3)
             while i < stop:
-                if host.byte_at(i) == 10:
+                if corpus.byte_at(i) == 10:
                     row += 1
                     margin = i + 1
                 i += 1
@@ -999,12 +1014,12 @@ uses io:
             let start0 = i - 1
             var hash = c
             while i < limit:
-                let next = host.byte_at(i)
+                let next = corpus.byte_at(i)
                 if !letter(next) && !decimal(next):
                     break
                 hash = hash * 31 + next & 131071
                 i += 1
-            tape.set_kind(t, 1)
+            tape.set_kind(t, numbered(start0, i - start0, hash))
             tape.set_size(t, i - start0)
             if !preview:
                 tape.set_name(t, lookup(t, hash))
@@ -1013,16 +1028,17 @@ uses io:
             if c < 33 || c > 126:
                 return syntax(t, "invalid source byte")
             tape.set_kind(t, c)
-            let range_end = host.byte_at(i + 1)
+            let range_end = corpus.byte_at(i + 1)
             let range = range_end == 60 || range_end == 61 || range_end == 46
-            let assign = syntax_only && host.byte_at(i) == 61 && c != 33 && (c < 60 || c > 62)
-            if c == 46 && host.byte_at(i) == 46 && range:
+            let assign = syntax_only && corpus.byte_at(i) == 61 && c != 33 && (c < 60 || c > 62)
+            if c == 46 && corpus.byte_at(i) == 46 && range:
                 i += 2
-            else if !assign && pair(c, host.byte_at(i)):
-                tape.set_kind(t, c * 256 + host.byte_at(i))
+                tape.set_kind(t, signed(i - 3, 3))
+            else if !assign && pair(c, corpus.byte_at(i)):
                 i += 1
-                if !syntax_only && (c == 60 || c == 62) && host.byte_at(i - 1) == c &&
-                   host.byte_at(i) == 61:
+                if !syntax_only && (c == 60 || c == 62) && corpus.byte_at(i - 1) == c &&
+                   corpus.byte_at(i) == 61:
                     i += 1
+                tape.set_kind(t, signed(tape.begin(t), i - tape.begin(t)))
         tape.set_size(t, i - tape.begin(t))
-    return host.fail("truncated module")
+    return errors.fail("truncated module")

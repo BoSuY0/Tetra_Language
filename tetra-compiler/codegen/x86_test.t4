@@ -1,22 +1,21 @@
 module codegen.x86_test
 
-import check.lexer as lex
+import check.code as ir
 
 pub func condition(t: Int) -> Int:
-    if lex.eq(t, "=="):
+    if t == ir.EQUAL:
         return 0x94
-    if lex.eq(t, "!="):
+    if t == ir.UNEQUAL:
         return 0x95
-    if lex.eq(t, "<"):
+    if t == ir.BELOW:
         return 0x9c
-    if lex.eq(t, ">="):
+    if t == ir.AT_LEAST:
         return 0x9d
-    if lex.eq(t, "<="):
+    if t == ir.AT_MOST:
         return 0x9e
-    if lex.eq(t, ">"):
+    if t == ir.ABOVE:
         return 0x9f
     return 0
-
 
 pub func unsigned(cc: Int) -> Int:
     if cc == 0x9c || cc == 0x9d:

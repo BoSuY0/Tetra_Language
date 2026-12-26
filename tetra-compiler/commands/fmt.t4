@@ -9,7 +9,9 @@ import base.output as bin
 import check.product as product
 import base.diagnostic as diagnostic
 import base.files as files
-import base.host as host
+import build.options as options
+import base.corpus as corpus
+import base.errors as errors
 import base.process as process
 import base.stream as stream
 
@@ -17,27 +19,28 @@ func dirty(name: wire.View) -> Int
 uses io:
     if !diagnostic.enabled():
         stream.write(2, name)
-        return host.fail(": not formatted")
+        return errors.fail(": not formatted")
     let target = bin.view()
     var row: Int = 1
     var column: Int = 1
     var i: Int = 0
-    while i < host.length() - 1 && i < target.len && host.byte_at(i) == wire.view_byte(target, i):
-        if host.byte_at(i) == 10:
+    while i < corpus.length() - 1 && i < target.len &&
+       corpus.byte_at(i) == wire.view_byte(target, i):
+        if corpus.byte_at(i) == 10:
             row += 1
             column = 0
         column += 1
         i += 1
     diagnostic.mark(4002)
     diagnostic.locate(i, row, column)
-    return host.fail("not formatted")
+    return errors.fail("not formatted")
 
 func one(name: wire.View, mode: Int) -> Int
 uses io:
     diagnostic.remember(0, name, wire.text_view(""))
     let parent = files.parent_dir(name)
     if parent < 0:
-        return host.fail("cannot open source directory")
+        return errors.fail("cannot open source directory")
     defer:
         files.close(parent)
     let leaf = files.basename(name)
@@ -46,11 +49,11 @@ uses io:
         flags += 2
     let fd = files.own(parent, leaf, flags)
     if fd < 0 || files.kind(fd) != 8:
-        return host.fail("cannot open regular source file")
+        return errors.fail("cannot open regular source file")
     var permissions: Int = 0
     if mode == 2:
         permissions = files.snapshot(fd)
-    host.read_source(fd)
+    corpus.read_source(fd)
     format.source()
     if mode == 0:
         return bin.send(1)
@@ -68,16 +71,16 @@ uses io:
     if flags.parse(first, "check write diagnostics:") != 0:
         return 2
     if flags.has("diagnostics"):
-        host.diagnostic_value(flags.position("diagnostics"))
+        options.diagnostics(flags.position("diagnostics"))
     var mode: Int = 0
     if flags.has("check"):
         mode = 1
     if flags.has("write"):
         if mode != 0:
-            return host.usage_error("fmt accepts only one of --check or --write")
+            return errors.usage_error("fmt accepts only one of --check or --write")
         mode = 2
     if flags.size() == 0:
-        return host.usage_error("fmt requires at least one path")
+        return errors.usage_error("fmt requires at least one path")
     var i = 0
     while i < flags.size():
         sources.add(str.text(flags.at(i)))
@@ -86,7 +89,7 @@ uses io:
     if n == 1:
         return one(sources.path(0), mode)
     if mode == 0:
-        return host.usage_error("fmt stdout mode accepts exactly one file")
+        return errors.usage_error("fmt stdout mode accepts exactly one file")
     var status: Int = 0
     i = 0
     while i < n:

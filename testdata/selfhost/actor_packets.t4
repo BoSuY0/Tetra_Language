@@ -11,7 +11,8 @@ import base.clock as clock
 import base.control as control
 import base.digest as digest
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 import base.process as process
 import base.stream as stream
 import tools.actor_net.packet as packet
@@ -34,7 +35,7 @@ const TRACE: String = "54abad5df35ef4a76ec124129b5d4461aaf5908b94e912a811e5a9c49
 func require(ok: Bool, reason: borrow String) -> Int
 uses io:
     if !ok:
-        return host.fail(reason)
+        return errors.fail(reason)
     return 0
 
 func emit() -> Int
@@ -93,7 +94,7 @@ uses io:
         let args = vector.ptr as *const u64
         let env = args.offset(2isize)
         linux.syscall5(322u64, fd as u64, empty.ptr as u64, args as u64, env as u64, 4096u64)
-    return host.fail("cannot launch actor fixture")
+    return errors.fail("cannot launch actor fixture")
 
 func epoch(node: Int) -> Int:
     return 2 + node * 11
@@ -235,13 +236,13 @@ uses io:
 
 func main() -> Int
 uses io:
-    let end = host.read_args()
-    let first = host.next_arg(0)
-    let second = host.next_arg(first)
-    require(second < end && host.next_arg(second) == end, "actor_packets SENDER RECEIVER")
+    let end = argv.read()
+    let first = argv.next_arg(0)
+    let second = argv.next_arg(first)
+    require(second < end && argv.next_arg(second) == end, "actor_packets SENDER RECEIVER")
     require(children.begin(), "cannot supervise actor fixtures")
-    programs[1] = snapshot(host.argument_view(first), 1)
-    programs[2] = snapshot(host.argument_view(second), 2)
+    programs[1] = snapshot(argv.view(first), 1)
+    programs[2] = snapshot(argv.view(second), 2)
     let start = line
     run()
     require(children.finish(), "cannot reclaim actor fixtures")

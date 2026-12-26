@@ -15,14 +15,19 @@ import base.children as children
 import base.clock as clock
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as compiler_errors
 import base.stream as stream
+
+// Instead of an expected exit status.
+pub const ANY: Int = -1
 
 var stdout: wire.Buffer
 var stderr: wire.Buffer
 var output: Int
 var errors: Int
 var elapsed: Int
+var code: Int
 var home: Int
 var compiler: Int
 var repository: Int
@@ -30,7 +35,7 @@ var repository: Int
 pub func require(ok: Bool, message: borrow String) -> Int
 uses io:
     if !ok:
-        return host.fail(message)
+        return compiler_errors.fail(message)
     return 0
 
 pub func root() -> Int:
@@ -51,12 +56,12 @@ uses io:
 pub func open(name: borrow String, args: Int) -> Int
 uses io:
     str.start()
-    let end = host.read_args()
+    let end = argv.read()
     var count = 0
-    var at = host.next_arg(0)
+    var at = argv.next_arg(0)
     while at < end:
         count += 1
-        at = host.next_arg(at)
+        at = argv.next_arg(at)
     require(count == args && count >= 2, "expected COMPILER PRIVATE_DIR and test inputs")
     compiler = parameter(0)
     let parent = parameter(1)
@@ -75,10 +80,10 @@ uses io:
 
 pub func parameter(index: Int) -> Int
 uses io:
-    var at = host.next_arg(0)
+    var at = argv.next_arg(0)
     for i in 0..<index:
-        at = host.next_arg(at)
-    return paths.absolute(str.intern(host.argument_view(at)))
+        at = argv.next_arg(at)
+    return paths.absolute(str.intern(argv.view(at)))
 
 pub func close() -> Int
 uses io:
@@ -119,6 +124,10 @@ pub func err() -> Int:
 pub func micros() -> Int:
     return elapsed
 
+// The exit status of the last program.
+pub func status() -> Int:
+    return code
+
 pub func since(start: i64) -> Int
 uses io:
     return ((clock.now() - start) / 1000i64) as Int
@@ -134,7 +143,9 @@ uses io, link:
     require(children.finish(), "orphaned test child")
     output = str.intern(wire.view(stdout, 0, run.stdout_len))
     errors = str.intern(wire.view(stderr, 0, run.stderr_len))
-    if run.status != 0 || run.exit.status != 0 || run.exit.signal != 0 || run.exit.code != expected:
+    code = run.exit.code
+    if run.status != 0 || run.exit.status != 0 || run.exit.signal != 0 ||
+       expected != ANY && code != expected:
         let at = bin.pos()
         bin.raw("worker I/O, signal, status, expected: ")
         bin.number(run.status)
@@ -148,7 +159,7 @@ uses io, link:
         bin.send_from(2, at)
         bin.rewind(at)
         stream.write(2, str.text(errors))
-        return host.fail("unexpected worker outcome")
+        return compiler_errors.fail("unexpected worker outcome")
     return output
 
 pub func run(cmd: inout proc.Command, expected: Int) -> Int

@@ -4,7 +4,7 @@ module check.ipv6
 
 import check.quoted as quoted
 import base.output as bin
-import base.host as host
+import base.corpus as corpus
 
 var words: [8]Int
 
@@ -15,13 +15,13 @@ func dotted(first: Int, end: Int, offset: Int) -> Bool:
     for i in 0..<4:
         let start = at
         var byte = 0
-        while at < end && host.byte_at(at) != 46:
-            let c = host.byte_at(at)
+        while at < end && corpus.byte_at(at) != 46:
+            let c = corpus.byte_at(at)
             if c < 48 || c > 57 || at - start >= 3:
                 return false
             byte = 10 * byte + c - 48
             at += 1
-        if at == start || byte > 255 || at > start + 1 && host.byte_at(start) == 48:
+        if at == start || byte > 255 || at > start + 1 && corpus.byte_at(start) == 48:
             return false
         let j = offset + i / 2
         if i % 2 == 0:
@@ -39,8 +39,8 @@ pub func parse(start: Int, end: Int) -> Bool:
     var at = start
     var count = 0
     var gap = -1
-    if host.byte_at(at) == 58:
-        if at + 1 >= end || host.byte_at(at + 1) != 58:
+    if corpus.byte_at(at) == 58:
+        if at + 1 >= end || corpus.byte_at(at + 1) != 58:
             return false
         gap = 0
         at += 2
@@ -49,15 +49,15 @@ pub func parse(start: Int, end: Int) -> Bool:
             return false
         let first = at
         var word = 0
-        while at < end && host.byte_at(at) != 58 && host.byte_at(at) != 46:
-            let digit = quoted.hex(host.byte_at(at))
+        while at < end && corpus.byte_at(at) != 58 && corpus.byte_at(at) != 46:
+            let digit = quoted.hex(corpus.byte_at(at))
             if digit < 0 || at - first >= 4:
                 return false
             word = 16 * word + digit
             at += 1
         if at == first:
             return false
-        if at < end && host.byte_at(at) == 46:
+        if at < end && corpus.byte_at(at) == 46:
             if !dotted(first, end, count):
                 return false
             count += 2
@@ -69,7 +69,7 @@ pub func parse(start: Int, end: Int) -> Bool:
         at += 1
         if at == end:
             return false
-        if host.byte_at(at) == 58:
+        if corpus.byte_at(at) == 58:
             if gap >= 0:
                 return false
             gap = count

@@ -4,7 +4,7 @@ module check.ellipse
 
 import check.path_blob as path
 import lib.core.math.real as math
-import base.host as host
+import base.errors as errors
 
 struct Ellipse:
     cx: f64
@@ -68,7 +68,7 @@ uses io:
     if n < 1:
         n = 1
     if n > 4:
-        return host.fail("surface SVG arc is outside the angular range")
+        return errors.fail("surface SVG arc is outside the angular range")
     let step = delta / n as f64
     let alpha = 4.0 / 3.0 * math.tan_f64(step / 4.0)
     var i: Int = 0

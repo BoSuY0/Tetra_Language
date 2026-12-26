@@ -4,7 +4,7 @@ module check.raw
 
 import check.lexer as lex
 import check.outcome as outcome
-import base.host as host
+import base.corpus as corpus
 import check.symbols as sym
 import check.variants as variants
 
@@ -18,7 +18,7 @@ var released: Int
 
 func token(text: borrow String) -> Int
 uses io:
-    return lex.span(host.append(text), text.len, 1)
+    return lex.span(corpus.append(text), text.len, 1)
 
 pub func error_type() -> Int
 uses io:
@@ -130,7 +130,7 @@ uses io:
 
 pub func validate(t: Int, index: Int, end: Int) -> Int
 uses io:
-    if t + 2 == end && lex.eq(t, "-") && lex.kind(t + 1) == 2:
+    if t + 2 == end && lex.is(t, lex.MINUS) && lex.kind(t + 1) == 2:
         return lex.error(t, "invalid raw.Layout: negative size or alignment")
     if t + 1 == end && lex.kind(t) == 2:
         let n = lex.number(t)

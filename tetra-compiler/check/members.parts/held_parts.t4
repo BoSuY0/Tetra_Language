@@ -15,10 +15,10 @@ func counted_root(first: Int, stop: Int) -> Int
 uses io:
     var t = first
     var limit = stop
-    while lex.eq(t, "(") && lex.eq(limit - 1, ")"):
+    while lex.is(t, lex.OPEN) && lex.is(limit - 1, lex.CLOSE):
         t += 1
         limit -= 1
-    if lex.kind(t) != 1 || t + 1 < limit && !lex.eq(t + 1, ".") && !lex.eq(t + 1, "["):
+    if lex.kind(t) != 1 || t + 1 < limit && !lex.is(t + 1, lex.DOT) && !lex.is(t + 1, lex.LEFT):
         return 0
     let id = sym.known(t)
     if id <= 0 || !shares_parts(sym.typ(id)) ||
@@ -33,14 +33,15 @@ func changes(id: Int) -> Bool:
     let name = lex.name(sym.token(id))
     var i = lex.at()
     while lex.kind(i) != 0 && lex.col(i) > sym.margin(sym.current()):
-        if lex.eq(i, "fn"):
+        if lex.is(i, lex.FN):
             return true
-        if lex.name(i) == name && lex.kind(i) == 1 && !lex.eq(i - 1, "."):
+        if lex.name(i) == name && lex.kind(i) == 1 && !lex.is(i - 1, lex.DOT):
             var p = i + 1
             while lex.member(p):
                 p += 2
-            if lex.eq(p, "[") || lex.eq(p, "(") || lex.eq(p, ",") || lex.eq(p, ")") ||
-               lex.eq(p, "=") || p == i + 1:
+            if lex.is(p, lex.LEFT) || lex.is(p, lex.OPEN) || lex.is(p, lex.COMMA) ||
+               lex.is(p, lex.CLOSE) ||
+               lex.is(p, lex.ASSIGN) || p == i + 1:
                 return true
         i += 1
     return false
@@ -92,7 +93,7 @@ uses io:
         return 0
     var t = first
     var limit = stop
-    while lex.eq(t, "(") && lex.eq(limit - 1, ")"):
+    while lex.is(t, lex.OPEN) && lex.is(limit - 1, lex.CLOSE):
         t += 1
         limit -= 1
     if t + 1 == limit:
@@ -122,9 +123,9 @@ func matching(from: Int) -> Int:
     var depth = 0
     var i = from
     while lex.kind(i) != 0:
-        if lex.eq(i, "(") || lex.eq(i, "[") || lex.eq(i, "{"):
+        if lex.is(i, lex.OPEN) || lex.is(i, lex.LEFT) || lex.is(i, lex.BEGIN):
             depth += 1
-        if lex.eq(i, ")") || lex.eq(i, "]") || lex.eq(i, "}"):
+        if lex.is(i, lex.CLOSE) || lex.is(i, lex.RIGHT) || lex.is(i, lex.END):
             depth -= 1
             if depth == 0:
                 return i
@@ -142,33 +143,34 @@ uses io:
     while i > 0 && lex.line(i - 1) == lex.line(from):
         i -= 1
         margin = lex.col(i)
-    if lex.eq(i, "else"):
+    if lex.is(i, lex.ELSE):
         i += 1
     // The value of a plain condition ends before its block starts.
-    let condition = (lex.eq(i, "while") || lex.eq(i, "if")) && !lex.eq(i + 1, "let")
+    let condition = (lex.is(i, lex.WHILE) || lex.is(i, lex.IF)) && !lex.is(i + 1, lex.LET)
     var stop = 0
     if brackets:
         i = from - 1
         stop = matching(i)
     i = from
     while lex.kind(i) != 0 && i != stop:
-        if lex.line(i) != lex.line(i - 1) && lex.col(i) <= margin && !lex.eq(i, ")") &&
-           !lex.eq(i, "]") && !lex.eq(i - 1, ",") && !lex.eq(i - 1, "(") &&
-           !lex.eq(i - 1, "["):
+        if lex.line(i) != lex.line(i - 1) && lex.col(i) <= margin && !lex.is(i, lex.CLOSE) &&
+           !lex.is(i, lex.RIGHT) && !lex.is(i - 1, lex.COMMA) && !lex.is(i - 1, lex.OPEN) &&
+           !lex.is(i - 1, lex.LEFT):
             return false
-        if condition && lex.eq(i, ":") && lex.line(i + 1) != lex.line(i):
+        if condition && lex.is(i, lex.COLON) && lex.line(i + 1) != lex.line(i):
             return false
-        if lex.name(i) == name && lex.kind(i) == 1 && !lex.eq(i - 1, "."):
+        if lex.name(i) == name && lex.kind(i) == 1 && !lex.is(i - 1, lex.DOT):
             var p = i + 1
             while lex.member(p):
                 p += 2
-            if lex.eq(p, "["):
+            if lex.is(p, lex.LEFT):
                 p = matching(p) + 1
                 while lex.member(p):
                     p += 2
-                if lex.eq(p, "="):
+                if lex.is(p, lex.ASSIGN):
                     return true
-            else if lex.eq(p, "(") || lex.eq(p, ",") || lex.eq(p, ")") || lex.eq(p, "="):
+            else if lex.is(p, lex.OPEN) || lex.is(p, lex.COMMA) || lex.is(p, lex.CLOSE) ||
+               lex.is(p, lex.ASSIGN):
                 return true
         i += 1
     return false
@@ -501,19 +503,19 @@ func renamed(declared: Int) -> Bool:
     var looping = places.looping()
     var i = declared + 1
     while lex.kind(i) != 0 && lex.col(i) > sym.margin(sym.current()):
-        looping = looping || lex.eq(i, "for") || lex.eq(i, "while")
+        looping = looping || lex.is(i, lex.FOR) || lex.is(i, lex.WHILE)
         if lex.name(i) == name && lex.kind(i) == 1:
-            again = again || lex.eq(i - 1, "=") && lex.line(i + 1) != lex.line(i) ||
-                lex.eq(i + 1, "=") && lex.kind(i + 2) == 1 && lex.line(i + 3) != lex.line(i)
+            again = again || lex.is(i - 1, lex.ASSIGN) && lex.line(i + 1) != lex.line(i) ||
+                lex.is(i + 1, lex.ASSIGN) && lex.kind(i + 2) == 1 && lex.line(i + 3) != lex.line(i)
         i += 1
     return again && looping
 
 // Whether this is the first value of a variable that shares its windows with other names.
 func first_window(start: Int) -> Bool:
     var t = start
-    while t > 0 && !lex.eq(t - 1, "var") && lex.line(t - 1) == lex.line(start):
+    while t > 0 && !lex.is(t - 1, lex.VAR) && lex.line(t - 1) == lex.line(start):
         t -= 1
-    return window(ir.pc() - 1) && lex.eq(t - 1, "var") && renamed(t)
+    return window(ir.pc() - 1) && lex.is(t - 1, lex.VAR) && renamed(t)
 
 // A result has its own share of the part that it names, and of a String if the function can also
 // return a new one. The caller cannot tell the one from the other.
@@ -525,7 +527,7 @@ uses io:
         leaving = false
         return kept
     // The caller of a function that can fail takes the value out of a counted outcome.
-    if counts(sym.typ(sym.current())) || gives(sym.current()) && !lex.eq(first - 1, "throw"):
+    if counts(sym.typ(sym.current())) || gives(sym.current()) && !lex.is(first - 1, lex.THROW):
         return own_branch(ty, before)
     let taken = moving
     moving = false
@@ -534,7 +536,7 @@ uses io:
         return 0
     var t = first
     var stop = lex.at()
-    while lex.eq(t, "(") && lex.eq(stop - 1, ")"):
+    while lex.is(t, lex.OPEN) && lex.is(stop - 1, lex.CLOSE):
         t += 1
         stop -= 1
     var part = lent_part_of(before) || global_part(last)
@@ -575,16 +577,16 @@ func global_path() -> Bool
 uses io:
     var t = lex.at() - 1
     while t > 0:
-        if lex.eq(t, "]") || lex.eq(t, ")"):
+        if lex.is(t, lex.RIGHT) || lex.is(t, lex.CLOSE):
             let open = opening(t)
-            if lex.eq(t, ")") && (lex.kind(open - 1) == 1 || lex.eq(open - 1, "]") ||
-               lex.eq(open - 1, ">")):
+            if lex.is(t, lex.CLOSE) && (lex.kind(open - 1) == 1 || lex.is(open - 1, lex.RIGHT) ||
+               lex.is(open - 1, lex.MORE)):
                 return false
-            if lex.eq(t, ")"):
+            if lex.is(t, lex.CLOSE):
                 t -= 1
             else:
                 t = open - 1
-        else if lex.eq(t - 1, "."):
+        else if lex.is(t - 1, lex.DOT):
             t -= 2
         else:
             break
@@ -597,9 +599,9 @@ func opening(from: Int) -> Int:
     var depth = 0
     var i = from
     while i > 0:
-        if lex.eq(i, ")") || lex.eq(i, "]") || lex.eq(i, "}"):
+        if lex.is(i, lex.CLOSE) || lex.is(i, lex.RIGHT) || lex.is(i, lex.END):
             depth += 1
-        if lex.eq(i, "(") || lex.eq(i, "[") || lex.eq(i, "{"):
+        if lex.is(i, lex.OPEN) || lex.is(i, lex.LEFT) || lex.is(i, lex.BEGIN):
             depth -= 1
             if depth == 0:
                 return i
@@ -729,7 +731,7 @@ func used_later(id: Int) -> Bool:
     let name = lex.name(sym.token(id))
     var i = lex.at()
     while lex.kind(i) != 0 && lex.col(i) > sym.margin(sym.current()):
-        if lex.name(i) == name && lex.kind(i) == 1 && !lex.eq(i - 1, "."):
+        if lex.name(i) == name && lex.kind(i) == 1 && !lex.is(i - 1, lex.DOT):
             return true
         i += 1
     return false
@@ -747,7 +749,7 @@ uses io:
     let last = ir.pc() - 1
     let t = lex.at() - 1
     return counting() && ir.op(last) == ir.LOCAL && ir.aux(last) == 0 && sym.local_name(t) &&
-        !lex.eq(t - 1, ".") && names_part(sym.local_id(t)) &&
+        !lex.is(t - 1, lex.DOT) && names_part(sym.local_id(t)) &&
         sym.value(sym.local_id(t)) == ir.arg(last)
 
 // Whether this binding is a name for the payload of a value that somebody else owns.

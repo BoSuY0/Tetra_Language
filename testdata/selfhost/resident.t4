@@ -8,14 +8,15 @@ import lib.core.process as proc
 import lib.core.wire as w
 import lib.sys.linux as linux
 import base.output as bin
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 func parameter(index: Int) -> w.View
 uses io:
-    var at = host.next_arg(0)
+    var at = argv.next_arg(0)
     for i in 0..<index:
-        at = host.next_arg(at)
-    return host.argument_view(at)
+        at = argv.next_arg(at)
+    return argv.view(at)
 
 func limit(kib: Int, area: inout w.Buffer) -> Int
 uses io:
@@ -26,7 +27,7 @@ uses io:
         let p = w.write_ptr(area, 0, 16)
         let known = linux.syscall2(97u64, 9u64, p as u64)
         if known != 0i64:
-            return host.fail("cannot read the address-space limit")
+            return errors.fail("cannot read the address-space limit")
     var rest = kib as i64 * 1024i64
     for i in 0..<8:
         w.put_byte(area, i, (rest & 255i64) as u8)
@@ -34,7 +35,7 @@ uses io:
     unsafe:
         let p = w.write_ptr(area, 0, 16)
         if linux.syscall2(160u64, 9u64, p as u64) != 0i64:
-            return host.fail("cannot set the address-space limit")
+            return errors.fail("cannot set the address-space limit")
     return 0
 
 // The kernel keeps page counts per processor and adds them up in batches. On
@@ -44,17 +45,17 @@ uses io:
     unsafe:
         let at = w.write_ptr(area, 1024, 8) as u64
         if linux.syscall3(309u64, at, 0u64, 0u64) != 0i64:
-            return host.fail("cannot read the processor number")
+            return errors.fail("cannot read the processor number")
     let cpu = word(area, 1024)
     if cpu < 0 || cpu >= 8192:
-        return host.fail("unsupported processor number")
+        return errors.fail("unsupported processor number")
     for i in 0..<1024:
         w.put_byte(area, 2048 + i, 0u8)
     w.put_byte(area, 2048 + cpu / 8, (1 << (cpu % 8)) as u8)
     unsafe:
         let mask = w.write_ptr(area, 2048, 1024) as u64
         if linux.syscall3(203u64, 0u64, 1024u64, mask) != 0i64:
-            return host.fail("cannot select one processor")
+            return errors.fail("cannot select one processor")
     return 0
 
 // A fixed address layout keeps the number of touched stack and file pages.
@@ -62,7 +63,7 @@ func fixed_layout() -> Int
 uses io:
     unsafe:
         if linux.syscall1(135u64, 0x40000u64) < 0i64:
-            return host.fail("cannot fix the address layout")
+            return errors.fail("cannot fix the address layout")
     return 0
 
 func word(area: borrow w.Buffer, at: Int) -> Int:
@@ -73,7 +74,7 @@ func word(area: borrow w.Buffer, at: Int) -> Int:
 
 func main() -> Int
 uses io, link:
-    host.read_args()
+    argv.read()
     var area = w.allocate(4096)
     var kib = 0
     let digits = parameter(0)
@@ -81,13 +82,13 @@ uses io, link:
         kib = kib * 10 + w.view_byte(digits, i) - 48
     var cmd = proc.command_view(parameter(1))
     if proc.inherit_environment(cmd, false) != 0 || proc.env(cmd, "PATH", "") != 0:
-        return host.fail("cannot isolate the environment")
+        return errors.fail("cannot isolate the environment")
     limit(kib, area)
     settle(area)
     fixed_layout()
     var child = proc.spawn(cmd, 0)
     if child.status != 0:
-        return host.fail("cannot start the program")
+        return errors.fail("cannot start the program")
     unsafe:
         let status = w.write_ptr(area, 0, 8) as u64
         let usage = w.write_ptr(area, 64, 256) as u64
@@ -95,7 +96,7 @@ uses io, link:
         while rc == -4i64:
             rc = linux.syscall4(61u64, proc.pid(child) as u64, status, 0u64, usage)
         if rc < 0i64:
-            return host.fail("cannot wait for the program")
+            return errors.fail("cannot wait for the program")
     let result = word(area, 0)
     bin.raw("\nresident ")
     if result % 128 != 0:

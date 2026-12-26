@@ -6,7 +6,7 @@ import base.paths as paths
 import base.spelling as str
 import lib.core.wire as wire
 import base.output as bin
-import base.host as host
+import base.argv as argv
 
 var cursor: Int
 var values: [280]Int
@@ -157,10 +157,10 @@ uses io:
 func main() -> Int
 uses io:
     str.start()
-    let limit = host.read_args()
-    var at = host.next_arg(0)
+    let limit = argv.read()
+    var at = argv.next_arg(0)
     t.require(at < limit, "expected SSD logs")
     while at < limit:
-        analyze(str.text(paths.read(str.intern(host.argument_view(at)))))
-        at = host.next_arg(at)
+        analyze(str.text(paths.read(str.intern(argv.view(at)))))
+        at = argv.next_arg(at)
     return 0

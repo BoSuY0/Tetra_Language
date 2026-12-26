@@ -5,6 +5,9 @@ module check.surface
 import check.lexer as lex
 import check.code as ir
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
+import base.targets as targets
 import check.symbols as sym
 
 var functions: [64]Int
@@ -16,24 +19,26 @@ var poller: Int
 // Each descriptor repeats the digest of its entry in this registry.
 pub func registry() -> Int
 uses io:
-    let start = host.append("tetra.exec.program-dispatch-registry.v1\nentry_count|3\n")
+    let start = corpus.append("tetra.exec.program-dispatch-registry.v1\nentry_count|3\n")
     for i in 1..=3:
-        host.append("entry|0000000")
+        corpus.append("entry|0000000")
         if i == 1:
-            host.append("1")
+            corpus.append("1")
         else if i == 2:
-            host.append("2")
+            corpus.append("2")
         else:
-            host.append("3")
-        host.append("|1|58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2|lanes=4\n")
-    let token = lex.span(start, host.length() - start, 4)
+            corpus.append("3")
+        corpus.append(
+            "|1|58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2|lanes=4\n"
+        )
+    let token = lex.span(start, corpus.length() - start, 4)
     ir.emit(ir.TEXT, token, 0)
     return 3
 
 // Only these two fixed C signatures can cross the browser boundary. Validate
 // the link symbol, not its local alias. The caller still checks unsafe and link.
 pub func web_import(id: Int) -> Int:
-    if !host.wasm() || host.wasi() || sym.kind(id) != 18:
+    if !targets.has(targets.BROWSER) || sym.kind(id) != 18:
         return 0
     var i: Int = 0
     while i < count:
@@ -179,12 +184,12 @@ uses io:
             poller = sym.fresh(0, t, 18, false)
             let label = "tetra_surface_web_poll_frame"
             sym.parameter(poller, t, 1)
-            sym.signature(poller, 1, 2056, lex.span(host.append(label), label.len, 1))
+            sym.signature(poller, 1, 2056, lex.span(corpus.append(label), label.len, 1))
         return poller
     if dispatcher == 0:
         dispatcher = sym.fresh(0, t, 18, false)
         var name = "tetra_surface_linux"
-        if host.wasm():
+        if targets.has(targets.BROWSER):
             name = "tetra_surface_web"
         sym.parameter(dispatcher, t, 28)
         sym.parameter(dispatcher, t, 1)
@@ -192,7 +197,7 @@ uses io:
         sym.parameter(dispatcher, t, 1)
         sym.parameter(dispatcher, t, 21)
         sym.parameter(dispatcher, t, 1)
-        sym.signature(dispatcher, 1, 2056, lex.span(host.append(name), name.len, 1))
+        sym.signature(dispatcher, 1, 2056, lex.span(corpus.append(name), name.len, 1))
     return dispatcher
 
 func operand(base: Int, present: Bool) -> Int
@@ -206,9 +211,9 @@ uses io:
 // Bind a decoded packet. The bases and bounds come from the verified spans.
 pub func attach(t: Int, words: Int, bytes: Int, reply: Int, wait: Bool) -> Int
 uses io:
-    if host.target_id() != 1 && (!host.wasm() || host.wasi()):
-        return host.fail("Surface exchange requires Linux x64 or wasm32-web")
-    let poll = wait && host.wasm()
+    if !targets.has(targets.SURFACE):
+        return errors.fail("Surface exchange requires Linux x64 or wasm32-web")
+    let poll = wait && targets.has(targets.BROWSER)
     let id = packet_entry(t, poll)
     ir.emit(ir.LOCAL, words + 8, 0)
     let size = guard(wait, 3, 9)
@@ -244,25 +249,25 @@ func guard(wait: Bool, exact: Int, upper: Int) -> Int
 uses io:
     if wait:
         ir.emit(ir.IMM, exact, 1)
-        ir.emit(ir.BINARY, lex.span(host.append("=="), 2, 0), 1)
+        ir.emit(ir.BINARY, ir.EQUAL, 1)
     else:
         // Unsigned (value - 1) <= (upper - 1) excludes zero and negatives.
         ir.emit(ir.IMM, 1, 6)
-        ir.emit(ir.BINARY, lex.span(host.append("-"), 1, 0), 6)
+        ir.emit(ir.BINARY, ir.SUB, 6)
         ir.emit(ir.IMM, upper - 1, 6)
-        ir.emit(ir.BINARY, lex.span(host.append("<="), 2, 0), 6)
+        ir.emit(ir.BINARY, ir.AT_MOST, 6)
     return ir.emit(ir.FALSE, 0, 0)
 
 pub func exchange(t: Int, args: borrow String, slot: Int) -> Int
 uses io:
-    if host.target_id() != 1 && (!host.wasm() || host.wasi()):
+    if !targets.has(targets.SURFACE):
         return lex.error(t, "Surface exchange requires Linux x64 or wasm32-web")
     let wait = args.len == 1
     if host.tsir():
         // The evaluated spans are operands. Each target adds its own host call.
         ir.emit(ir.FOREIGN, packet_entry(t, false), args.len)
         return 1
-    let poll = wait && host.wasm()
+    let poll = wait && targets.has(targets.BROWSER)
     let id = packet_entry(t, poll)
     ir.emit(ir.LOCAL, slot, 0)
     ir.emit(ir.LENGTH, 0, 0)
@@ -309,7 +314,7 @@ uses io:
         // Zero is a valid offset into WebAssembly memory. Pass an invalid
         // offset to the bounded JS adapter and a null pointer to C providers.
         var missing: Int = 0
-        if host.wasm():
+        if targets.has(targets.BROWSER):
             missing = -1
         ir.emit(ir.IMM, missing, 19)
         ir.patch(stop, ir.pc())
@@ -328,9 +333,9 @@ uses io:
         i += 1
     if count == 64:
         return lex.error(t, "too many Surface operations")
-    let name = host.append("__tetra_")
-    host.generated(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
-    let symbol = lex.span(name, host.length() - name, 1)
+    let name = corpus.append("__tetra_")
+    corpus.generated(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    let symbol = lex.span(name, corpus.length() - name, 1)
     let id = sym.fresh(0, t, 18, false)
     functions[count] = id
     count += 1

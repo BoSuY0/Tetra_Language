@@ -75,7 +75,7 @@ uses io:
     let last = ir.pc() - 1
     var t = first
     var limit = stop
-    while lex.eq(t, "(") && lex.eq(limit - 1, ")"):
+    while lex.is(t, lex.OPEN) && lex.is(limit - 1, lex.CLOSE):
         t += 1
         limit -= 1
     if counts(ty) || !sym.record(ty) || sym.fixed(ty) || last < 1 || !loans.path_to(t, limit) ||

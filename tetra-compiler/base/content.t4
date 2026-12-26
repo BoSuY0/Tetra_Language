@@ -6,7 +6,7 @@ import base.spelling as str
 import lib.core.wire as wire
 import base.digest as digest
 import base.files as files
-import base.host as host
+import base.errors as errors
 
 pub struct File:
     pub hash: Int
@@ -27,7 +27,7 @@ pub func inspect(parent: Int, name: wire.View) -> File
 uses io:
     let fd = files.open(parent, name, 2048)
     if fd < 0:
-        host.fail("cannot open artifact")
+        errors.fail("cannot open artifact")
     let result = consume (fd)
     files.close(fd)
     return result

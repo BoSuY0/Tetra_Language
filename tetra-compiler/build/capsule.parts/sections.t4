@@ -52,7 +52,7 @@ uses io:
         data.close(list)
     if list.body.status != 0 || list.tokens.status != 0 || decoded.status != 0 ||
        !wire.put_view(list.body, 0, raw):
-        return host.fail("cannot allocate native field workspace")
+        return errors.fail("cannot allocate native field workspace")
     if data.parse(list, raw.len) != 0 || !data.is_array(list, 0):
         return line.fail("expected a native string list")
     for i in 1..<list.count:

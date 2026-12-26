@@ -77,7 +77,7 @@ uses io:
         require(bad_id || outside || duplicate, "wrong strict Capsule refusal")
     if !capsule_diagnostic(src, err):
         stream.write(2, err)
-        return host.fail("unexpected Capsule failure")
+        return compiler_errors.fail("unexpected Capsule failure")
     return record_encoding(src, wire.text_view("\x00"), -1)
 
 // Accepted manifests contain grouped fields. Check the original required

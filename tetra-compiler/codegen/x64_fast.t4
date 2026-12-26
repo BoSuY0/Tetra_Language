@@ -4,7 +4,6 @@ module codegen.x64_fast
 
 import codegen.x86_test as compare
 import codegen.abi as abi
-import check.lexer as lex
 import check.code as ir
 import base.output as bin
 import link.fixups as links
@@ -239,11 +238,11 @@ func combine(rhs: Int) -> Int:
     if !leaf.machine_int(ir.aux(rhs + 1)):
         return -1
     if tag != ir.LOCAL:
-        if lex.eq(x, "<<"):
+        if x == ir.SHIFT_LEFT:
             return 9
-        if lex.eq(x, ">>"):
+        if x == ir.SHIFT_RIGHT:
             return 10
-        if lex.eq(x, "/") && (tag == ir.IMM || ir.aux(rhs) == 0):
+        if x == ir.DIV && (tag == ir.IMM || ir.aux(rhs) == 0):
             let n = ir.arg(rhs)
             if n > 0 && (n & (n - 1)) == 0:
                 return 13
@@ -382,7 +381,7 @@ func by_local(pc: Int) -> Int:
         op += 1
     if ir.op(op) != ir.BINARY || !leaf.machine_int(ir.aux(op)):
         return 0
-    if lex.eq(ir.arg(op), "<<") || lex.eq(ir.arg(op), ">>"):
+    if ir.arg(op) == ir.SHIFT_LEFT || ir.arg(op) == ir.SHIFT_RIGHT:
         return op
     return 0
 
@@ -390,7 +389,7 @@ func amount(pc: Int, op: Int) -> Int:
     right_value(pc)
     let ty = ir.aux(op)
     var bits = 0xe0
-    if lex.eq(ir.arg(op), ">>"):
+    if ir.arg(op) == ir.SHIFT_RIGHT:
         bits = 0xf8
         if ty == 8:
             bits = 0xe8

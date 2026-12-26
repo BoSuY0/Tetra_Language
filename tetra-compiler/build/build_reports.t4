@@ -4,6 +4,8 @@ import codegen.telemetry as telemetry
 import base.paths as paths
 import base.spelling as str
 import base.host as host
+import base.argv as argv
+import base.errors as errors
 import build.ram_reports as ram
 import build.allocation_report as allocation
 import build.memory_report as memory
@@ -18,14 +20,14 @@ uses io:
     if !flags.enabled(flags.TELEMETRY):
         return 0
     str.start()
-    let root = paths.absolute(str.intern(host.argument_view(flags.value(flags.DIRECTORY))))
+    let root = paths.absolute(str.intern(argv.view(flags.value(flags.DIRECTORY))))
     if paths.kind(root) != 4:
-        return host.fail("expected an existing heap telemetry directory")
+        return errors.fail("expected an existing heap telemetry directory")
     let output = paths.absolute(str.intern(host.destination()))
     let leaf = str.join(paths.leaf(output), "", str.literal(".heap.json"))
     let path = paths.join(root, leaf)
     if path == output:
-        return host.fail("heap telemetry output conflicts with another build path")
+        return errors.fail("heap telemetry output conflicts with another build path")
     return telemetry.configure(str.text(path))
 
 pub func emit(check: Bool) -> Int

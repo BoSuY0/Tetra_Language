@@ -33,11 +33,11 @@ uses io:
 func copy(d: inout Download, out: inout wire.Buffer, at: Int, size: Int) -> Int
 uses io:
     if !wire.fits(out, at, size):
-        return host.fail("registry response too large")
+        return errors.fail("registry response too large")
     var i = at
     while i < at + size:
         if d.start == d.end && receive(d) <= 0:
-            return host.fail("truncated registry response")
+            return errors.fail("truncated registry response")
         var n = at + size - i
         if n > d.end - d.start:
             n = d.end - d.start
@@ -52,7 +52,7 @@ uses io:
     while end == msg.NOT_FOUND && receive(d) > 0:
         end = msg.line_end(d.bytes, d.start, d.end)
     if end < 0:
-        return host.fail("invalid registry response line")
+        return errors.fail("invalid registry response line")
     return end
 
 func chunks(d: inout Download, out: inout wire.Buffer) -> Int
@@ -63,21 +63,21 @@ uses io:
         let n = msg.chunk_size(d.bytes, d.start, end, wire.capacity(out) - at)
         d.start = end + 2
         if n < 0:
-            return host.fail("invalid registry chunk")
+            return errors.fail("invalid registry chunk")
         if n == 0:
             for j in 0..<128:
                 let last = line(d)
                 if last == d.start:
                     return at
                 if msg.read_header(d.bytes, d.start, last).next < 0:
-                    return host.fail("invalid registry trailer")
+                    return errors.fail("invalid registry trailer")
                 d.start = last + 2
-            return host.fail("too many registry trailers")
+            return errors.fail("too many registry trailers")
         at = copy(d, out, at, n)
         if line(d) != d.start:
-            return host.fail("missing registry chunk delimiter")
+            return errors.fail("missing registry chunk delimiter")
         d.start += 2
-    return host.fail("too many registry chunks")
+    return errors.fail("too many registry chunks")
 
 func response(d: inout Download, out: inout wire.Buffer) -> Int
 uses io:
@@ -85,24 +85,24 @@ uses io:
     var scan = 0
     while end == 0:
         if receive(d) <= 0:
-            return host.fail("missing registry response")
+            return errors.fail("missing registry response")
         end = msg.head_end(d.bytes, scan, d.end)
         if d.end > 3:
             scan = d.end - 3
     let head = msg.parse_response(d.bytes, end, false)
     if head.status != 0:
-        return host.fail("invalid registry response")
+        return errors.fail("invalid registry response")
     if head.code == 404:
         return -1
     if head.code != 200:
-        return host.fail("transport returned non-success status")
+        return errors.fail("transport returned non-success status")
     d.start = end
     if head.framing == msg.FIXED:
         return copy(d, out, 0, head.length)
     if head.framing == msg.CHUNKED:
         return chunks(d, out)
     if head.framing != msg.CLOSE_DELIMITED:
-        return host.fail("unsupported registry response")
+        return errors.fail("unsupported registry response")
     var at = 0
     while at <= wire.capacity(out):
         at = copy(d, out, at, d.end - d.start)
@@ -110,8 +110,8 @@ uses io:
         if n == 0:
             return at
         if n < 0:
-            return host.fail("cannot read registry response")
-    return host.fail("registry response too large")
+            return errors.fail("cannot read registry response")
+    return errors.fail("registry response too large")
 
 pub func download(url: wire.View, out: inout wire.Buffer) -> Int
 uses io:
@@ -121,10 +121,10 @@ uses io:
     let authority = paths.slice(url, 7, slash)
     let path = files.suffix(url, slash)
     if authority.len < 5 || authority.len > 64 || path.len == 0 || path.len > 4096:
-        return host.fail("invalid registry URL")
+        return errors.fail("invalid registry URL")
     for i in 0..<path.len:
         if wire.view_byte(path, i) < 33 || wire.view_byte(path, i) > 126:
-            return host.fail("invalid registry path")
+            return errors.fail("invalid registry path")
     var id = str.intern(authority)
     var colon = false
     for i in 0..<authority.len:
@@ -148,7 +148,7 @@ uses io:
     if d.socket.status == net.CONNECTING && wait(d, poll.WRITE):
         net.finish_connect(d.socket)
     if d.socket.status != 0 || d.bytes.status != 0:
-        return host.fail("cannot connect to loopback registry")
+        return errors.fail("cannot connect to loopback registry")
     let header = " HTTP/1.1\r\nHost: "
     let finish = "\r\nConnection: close\r\n\r\n"
     wire.put_text(d.bytes, 0, "GET ")
@@ -167,5 +167,5 @@ uses io:
             break
         sent += n
     if sent != size:
-        return host.fail("cannot send registry request")
+        return errors.fail("cannot send registry request")
     return response(d, out)

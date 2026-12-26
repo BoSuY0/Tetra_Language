@@ -44,14 +44,14 @@ uses io:
     for i in 0..<layer_count:
         if layers[i] == name:
             return i
-    host.failure("unknown layer: ", str.text(name))
+    errors.failure("unknown layer: ", str.text(name))
     return -1
 
 func member(name: Int) -> Int
 uses io:
     for i in 0..<member_count:
         if members[i] == name:
-            host.failure("a second layer for ", str.text(name))
+            errors.failure("a second layer for ", str.text(name))
     require(member_count < members.len && layer_count > 0, "too many rows or no layer")
     members[member_count] = name
     member_layer[member_count] = layer_count - 1
@@ -75,7 +75,7 @@ uses io:
         let to = layer(next_word(line, at))
         allowed[from * 32 + to] = numeral(next_word(line, at))
     else:
-        return host.failure("unknown layer row: ", line)
+        return errors.failure("unknown layer row: ", line)
     require(next_word(line, at) == 0, "unexpected text after a layer row")
     return 0
 

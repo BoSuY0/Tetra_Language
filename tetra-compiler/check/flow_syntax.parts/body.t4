@@ -3,10 +3,10 @@ module check.flow_syntax
 func initializer(level: Int, start: Int, trailing: Bool) -> Bool:
     let open = lex.take()
     if trailing && !is("}") && row(open) == row(open - 1) &&
-       (lex.kind(lex.at()) != 1 || reserved() || !lex.eq(lex.at() + 1, ":")):
+       (lex.kind(lex.at()) != 1 || reserved() || !lex.is(lex.at() + 1, lex.COLON)):
         return expression(1, level + 1, start) && need("}")
     while !is("}") && lex.kind(lex.at()) != 0:
-        if lex.accept(",") || lex.accept(";"):
+        if lex.skip(lex.COMMA) || lex.skip(lex.SEMICOLON):
             continue
         if !word() || !need(":") || !expression(1, level + 1, start):
             return false
@@ -18,15 +18,15 @@ func match_expression(level: Int) -> Bool:
         return false
     var found = false
     while lex.kind(lex.at()) != 0 && !is("}"):
-        if lex.accept(";"):
+        if lex.skip(lex.SEMICOLON):
             continue
         if !need("case") || !pattern(0):
             return false
-        if lex.accept("if") && !expression(1, level + 1, lex.at() - 1):
+        if lex.skip(lex.IF) && !expression(1, level + 1, lex.at() - 1):
             return false
         if !need("{") || !expression(1, level + 1, lex.at()):
             return false
-        lex.accept(";")
+        lex.skip(lex.SEMICOLON)
         if !need("}"):
             return false
         found = true
@@ -54,7 +54,7 @@ func expression(rank: Int, level: Int, start: Int) -> Bool:
         if !expression(1, level + 1, lex.at() - 1):
             return false
         finish(result)
-        lex.accept(";")
+        lex.skip(lex.SEMICOLON)
         if !need("}"):
             return false
         // Nested closures complete before the surrounding expression.
@@ -68,10 +68,11 @@ func expression(rank: Int, level: Int, start: Int) -> Bool:
     if is("match") || is("catch"):
         if !match_expression(level):
             return false
-    else if lex.accept("("):
+    else if lex.skip(lex.OPEN):
         if !expression(1, level + 1, lex.at()) || !need(")"):
             return false
-    else if lex.accept("-") || lex.accept("!") || lex.accept("~") || lex.accept("&"):
+    else if lex.skip(lex.MINUS) || lex.skip(lex.NOT) || lex.skip(lex.TILDE) ||
+       lex.skip(lex.AMPERSAND):
         if !expression(11, level + 1, start):
             return false
     else if kind == 1 && reserved() && !is("true") && !is("false") && !is("none"):
@@ -81,40 +82,40 @@ func expression(rank: Int, level: Int, start: Int) -> Bool:
     else:
         return unexpected("expression")
     var previous = 0
-    let condition = lex.eq(start, "if") || lex.eq(start, "match") || lex.eq(start, "for") ||
-        lex.eq(start, "while") || lex.eq(start, "catch")
+    let condition = lex.is(start, lex.IF) || lex.is(start, lex.MATCH) || lex.is(start, lex.FOR) ||
+        lex.is(start, lex.WHILE) || lex.is(start, lex.CATCH)
     while lex.kind(lex.at()) != 0:
-        if is("{") && (callable || lex.eq(lex.at() - 1, ")") && kind == 1) && !condition:
-            let c = host.byte_at(lex.begin(lex.at() - 1))
+        if is("{") && (callable || lex.is(lex.at() - 1, lex.CLOSE) && kind == 1) && !condition:
+            let c = corpus.byte_at(lex.begin(lex.at() - 1))
             if !initializer(level, start, c == 95 || c == 41 || c >= 97 && c <= 122):
                 return false
             callable = false
             continue
-        if rank < 11 && lex.accept("as"):
+        if rank < 11 && lex.skip(lex.AS):
             if !type_ref(0):
                 return false
             continue
-        if can_index && lex.accept("["):
+        if can_index && lex.skip(lex.LEFT):
             if !expression(1, level + 1, start) || !need("]"):
                 return false
             continue
-        if can_index && lex.accept("."):
+        if can_index && lex.skip(lex.DOT):
             callable = true
             if lex.kind(lex.at()) == 2:
                 lex.take()
             else if !word():
                 return false
             continue
-        if callable && lex.accept("("):
+        if callable && lex.skip(lex.OPEN):
             callable = false
-            if !lex.accept(")"):
+            if !lex.skip(lex.CLOSE):
                 while true:
-                    if lex.kind(lex.at()) == 1 && !reserved() && lex.eq(lex.at() + 1, ":"):
+                    if lex.kind(lex.at()) == 1 && !reserved() && lex.is(lex.at() + 1, lex.COLON):
                         lex.take()
                         lex.take()
                     if !expression(1, level + 1, start):
                         return false
-                    if !lex.accept(","):
+                    if !lex.skip(lex.COMMA):
                         break
                 if !need(")"):
                     return false
@@ -143,7 +144,7 @@ func binding() -> Bool:
     let start = lex.at() - 1
     if !word():
         return false
-    if lex.accept(":") && !type_ref(0):
+    if lex.skip(lex.COLON) && !type_ref(0):
         return false
     return need("=") && expression(1, 0, start)
 
@@ -152,7 +153,7 @@ func binding() -> Bool:
 func pattern_atom(depth: Int) -> Bool:
     if depth >= 64:
         return reject(NESTING)
-    if lex.accept("-"):
+    if lex.skip(lex.MINUS):
         if lex.kind(lex.at()) != 2:
             return unexpected("expression")
     if lex.kind(lex.at()) >= 2 && lex.kind(lex.at()) <= 5 ||
@@ -164,7 +165,7 @@ func pattern_atom(depth: Int) -> Bool:
     let first = lex.at()
     if !qualified():
         return false
-    if !lex.accept("("):
+    if !lex.skip(lex.OPEN):
         return true
     let open = lex.at() - 1
     if open == first + 1 && !lex.eq(first, "some"):
@@ -174,7 +175,7 @@ func pattern_atom(depth: Int) -> Bool:
     while true:
         if !pattern(depth + 1):
             return false
-        if !lex.accept(","):
+        if !lex.skip(lex.COMMA):
             break
     return need(")")
 
@@ -182,9 +183,9 @@ func pattern(depth: Int) -> Bool:
     while true:
         if !pattern_atom(depth):
             return false
-        if (lex.accept("..<") || lex.accept("..=")) && !pattern_atom(depth):
+        if (lex.skip(lex.UNTIL) || lex.skip(lex.THROUGH)) && !pattern_atom(depth):
             return false
-        if !lex.accept("|"):
+        if !lex.skip(lex.BAR):
             break
     return true
 
@@ -206,7 +207,7 @@ func statement(depth: Int) -> Bool:
     if depth >= 64:
         return reject(NESTING)
     let start = lex.at()
-    if lex.accept("let") || lex.accept("var") || lex.accept("val"):
+    if lex.skip(lex.LET) || lex.skip(lex.VAR) || lex.skip(lex.VAL):
         let id = begin(LET, start, depth)
         return binding() && finish(id)
     if is("return") || is("expect") || is("throw"):
@@ -220,11 +221,11 @@ func statement(depth: Int) -> Bool:
         if result == RETURN && unit_return && (!remaining(row(start)) || is("}") || is(";")):
             return finish(value)
         return expression(1, 0, start) && finish(value)
-    if lex.accept("continue"):
+    if lex.skip(lex.CONTINUE):
         return finish(begin(CONTINUE, start, depth))
-    if lex.accept("break"):
+    if lex.skip(lex.BREAK):
         return finish(begin(BREAK, start, depth))
-    if lex.accept("match"):
+    if lex.skip(lex.MATCH):
         let match_id = begin(MATCH, start, depth)
         return expression(1, 0, start) && arms(match_id, depth + 1) && finish(match_id)
     if is("if") || is("while") || is("for"):
@@ -235,7 +236,7 @@ func statement(depth: Int) -> Bool:
             kind = FOR
         lex.take()
         let branch = begin(kind, start, depth)
-        if kind == IF && lex.accept("let"):
+        if kind == IF && lex.skip(lex.LET):
             kinds[branch] = IF_LET
             if lex.kind(lex.at()) != 1 || reserved():
                 return unexpected("match pattern")
@@ -245,7 +246,7 @@ func statement(depth: Int) -> Bool:
             return false
         if !expression(1, 0, start) || !block(branch, depth + 1):
             return false
-        if kind == IF && lex.accept("else"):
+        if kind == IF && lex.skip(lex.ELSE):
             if is("if"):
                 if !statement(depth + 1):
                     return false
@@ -260,11 +261,11 @@ func statement(depth: Int) -> Bool:
     let other = begin(EXPR, start, depth)
     if !expression(11, 0, start):
         return false
-    if lex.eq(lex.at() - 1, ")") || lex.eq(lex.at() - 1, "}"):
+    if lex.is(lex.at() - 1, lex.CLOSE) || lex.is(lex.at() - 1, lex.END):
         return finish(other)
     let split = is("+") || is("-") || is("*") || is("/") || is("%") || is("&") ||
         is("|") || is("^") || is("<<") || is(">>")
-    if split && lex.eq(lex.at() + 1, "="):
+    if split && lex.is(lex.at() + 1, lex.ASSIGN):
         lex.take()
     if is("=") || lex.assignment(lex.at()):
         kinds[other] = ASSIGN
@@ -284,5 +285,5 @@ func block(parent: Int, depth: Int) -> Bool:
         if !statement(depth) || lex.at() <= before:
             return false
         counts[parent] += 1
-        lex.accept(";")
+        lex.skip(lex.SEMICOLON)
     return need("}")

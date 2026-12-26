@@ -9,7 +9,7 @@ import base.paths as paths
 import base.spelling as s
 import lib.core.wire as w
 import base.files as files
-import base.host as host
+import base.argv as argv
 
 func divided(given: Int) -> Bool
 uses io:
@@ -25,21 +25,21 @@ uses io:
 
 func main() -> Int
 uses io, link:
-    let end = host.read_args()
+    let end = argv.read()
     var count = 0
-    var at = host.next_arg(0)
+    var at = argv.next_arg(0)
     while at < end:
         count += 1
-        at = host.next_arg(at)
+        at = argv.next_arg(at)
     t.open("book", count)
-    at = host.next_arg(host.next_arg(host.next_arg(0)))
-    let path = s.intern(host.argument_view(at))
-    at = host.next_arg(at)
+    at = argv.next_arg(argv.next_arg(argv.next_arg(0)))
+    let path = s.intern(argv.view(at))
+    at = argv.next_arg(at)
     while at < end:
-        let given = s.intern(host.argument_view(at))
+        let given = s.intern(argv.view(at))
         if !divided(given):
             book.define(given)
-        at = host.next_arg(at)
+        at = argv.next_arg(at)
     let failures = book.run(path, true)
     t.require(failures == 0 && book.count_cases() > 0, "failed cases")
     return 0

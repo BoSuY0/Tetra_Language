@@ -10,7 +10,7 @@ import base.spelling as str
 import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.errors as errors
 import base.version as version
 
 var file: Int
@@ -78,11 +78,11 @@ uses io:
     while i < s.len:
         let c = wire.view_byte(s, i)
         if c < 32 || c == 92 || c == 127:
-            return host.fail("invalid workspace member path")
+            return errors.fail("invalid workspace member path")
         i += 1
     let relative = paths.clean(s)
     if str.is(relative, ".") || cap.fields_external(relative):
-        return host.fail("member path must stay inside workspace root")
+        return errors.fail("member path must stay inside workspace root")
     return relative
 
 pub func argument(value: Int) -> Int
@@ -93,7 +93,7 @@ pub func init(input: Int) -> Int
 uses io:
     let path = paths.child(paths.absolute(input), "Tetra.workspace")
     if paths.kind(path) != 0:
-        host.message("Tetra.workspace already exists\n")
+        errors.message("Tetra.workspace already exists\n")
         return 2
     paths.install(path, -1, wire.text_view("workspace \"tetra.workspace.v1\"\n"))
     bin.raw("Created workspace: ")
@@ -105,7 +105,7 @@ pub func load(input: Int) -> Int
 uses io:
     file = paths.discover(input, "Tetra.workspace")
     if file == 0:
-        return host.fail("workspace not found")
+        return errors.fail("workspace not found")
     home = paths.parent(file)
     body = paths.read(file)
     line.start(body)
@@ -132,7 +132,7 @@ uses io:
         else:
             return line.fail("unknown workspace field")
     if !header:
-        return host.fail("missing workspace declaration")
+        return errors.fail("missing workspace declaration")
     return count
 
 pub func edit(value: Int, add: Bool) -> Int
@@ -142,10 +142,10 @@ uses io:
     let bytes = str.text(body)
     if add:
         if i != 0:
-            return host.fail("duplicate workspace member")
+            return errors.fail("duplicate workspace member")
         let capsule = paths.capsule(paths.join(home, path))
         if paths.kind(capsule) != 8:
-            return host.fail("workspace member has no Capsule.t4")
+            return errors.fail("workspace member has no Capsule.t4")
         bin.append(bytes)
         if wire.view_byte(bytes, bytes.len - 1) != 10:
             bin.byte0(10)
@@ -154,7 +154,7 @@ uses io:
         bin.byte0(10)
     else:
         if i == 0:
-            return host.fail("workspace member not found")
+            return errors.fail("workspace member not found")
         bin.append(paths.slice(bytes, 0, starts[i]))
         bin.append(paths.slice(bytes, ends[i], bytes.len))
     paths.install(file, body, bin.view())

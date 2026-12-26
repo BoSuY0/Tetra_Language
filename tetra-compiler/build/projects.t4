@@ -9,7 +9,7 @@ import base.paths as paths
 import build.resolution as pins
 import build.solver as solver
 import base.spelling as str
-import base.host as host
+import base.errors as errors
 import base.targets as targets
 import base.version as version
 
@@ -52,7 +52,7 @@ uses io:
     while i > 0:
         let cmp = str.compare(cap.value(order[i - 1], cap.ID), name)
         if cmp == 0:
-            return host.fail("project contains duplicate Capsule identities")
+            return errors.fail("project contains duplicate Capsule identities")
         if cmp < 0:
             break
         order[i] = order[i - 1]
@@ -81,24 +81,24 @@ uses io:
 pub func validate(target: Int) -> Int
 uses io:
     if count == 0:
-        return host.fail("empty Capsule graph")
+        return errors.fail("empty Capsule graph")
     var n: Int = 0
     while n < count:
         let doc = order[n]
         if target != 0 && !target_allowed(doc, target):
-            return host.fail("target mismatch in Capsule graph")
+            return errors.fail("target mismatch in Capsule graph")
         var i = cap.first(doc, cap.DEP)
         while i != 0:
             let child = lookup(cap.key(i))
             if child == 0:
-                return host.failure("missing dependency ", str.text(cap.key(i)))
+                return errors.failure("missing dependency ", str.text(cap.key(i)))
             let actual = str.text(cap.value(child, cap.VERSION))
             if !version.matches(actual, str.text(cap.get(i, 1))):
-                return host.fail("dependency version mismatch")
+                return errors.fail("dependency version mismatch")
             let missing = missing_grant(doc, child)
             if missing != 0:
                 let detail = str.join(cap.key(missing), " for dependency ", cap.key(i))
-                return host.failure("missing required permission ", str.text(detail))
+                return errors.failure("missing required permission ", str.text(detail))
             cap.set(i, 9, child)
             i = cap.next(i)
         n += 1
@@ -164,7 +164,7 @@ uses io:
 func visit(doc: Int, depth: Int) -> Int
 uses io:
     if depth > 128:
-        return host.fail("project dependency depth exceeds 128")
+        return errors.fail("project dependency depth exceeds 128")
     register(doc)
     busy[doc] = true
     var i = cap.first(doc, cap.DEP)
@@ -198,7 +198,7 @@ uses io:
     let expected = count
     subtree(root)
     if count != expected:
-        return host.fail("unreachable packages in resolved graph")
+        return errors.fail("unreachable packages in resolved graph")
     return n
 
 pub func resolve(doc: Int) -> Int
@@ -217,7 +217,7 @@ uses io:
 func retain(doc: Int, depth: Int) -> Int
 uses io:
     if depth > 128 || busy[doc]:
-        return host.fail("circular or too deep package graph")
+        return errors.fail("circular or too deep package graph")
     if find(cap.file(doc)) != 0:
         return doc
     register(doc)
@@ -241,8 +241,8 @@ uses io:
         let reason = str.join(cap.key(i), ": ", cap.get(i, 8))
         if paths.kind(lock_path(doc)) == 8 && str.is(cap.get(i, 8), "dependency version mismatch"):
             let hint = str.join(reason, "; align versions and run tetra project sync", 0)
-            return host.failure("cannot validate Tetra.lock: ", str.text(hint))
-        return host.failure("cannot resolve project: ", str.text(reason))
+            return errors.failure("cannot validate Tetra.lock: ", str.text(hint))
+        return errors.failure("cannot resolve project: ", str.text(reason))
     return doc
 
 // The implicit executable is a project member even without a module header.
@@ -265,7 +265,7 @@ pub func entry(doc: Int) -> Int
 uses io:
     let file = entry_path(doc)
     if paths.source_kind(file) != 8:
-        return host.fail("project entry not found")
+        return errors.fail("project entry not found")
     return file
 
 pub func default_root(i: Int) -> Int

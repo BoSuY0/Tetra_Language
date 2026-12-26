@@ -19,7 +19,7 @@ uses io:
     if kept_count > 0:
         lives = column.wide(ir.pc() + 2)
         moved = column.reserve(ir.pc() + 2)
-        moved_from = column.reserve(1048577)
+        old_numbers = column.reserve(1048577)
     for n in 0..<kept_count:
         let head = column.read(kept_heads, n)
         if ir.pc() < 900000 && trace(head):
@@ -30,7 +30,7 @@ uses io:
             stack.remove(i, i + 1)
     lives = column.release(lives)
     moved = column.release(moved)
-    moved_from = column.release(moved_from)
+    old_numbers = column.release(old_numbers)
     join_at = column.release(join_at)
     born_set = column.release(born_set)
     region = column.release(region)
@@ -153,7 +153,7 @@ uses io:
 // Whether a later branch leads back to this instruction or before it.
 func repeats(i: Int) -> Bool:
     for j in i..<subject_limit:
-        if ir.op(j) >= ir.JUMP && ir.op(j) <= ir.TRUE && ir.arg(j) <= i:
+        if ir.branches(ir.op(j)) && ir.arg(j) <= i:
             return true
     return false
 
@@ -198,9 +198,9 @@ uses io:
             var mask = 0i64
             if op != ir.RET && op != ir.JUMP:
                 mask = column.load(lives, i + 1)
-            if op >= ir.JUMP && op <= ir.TRUE:
+            if ir.branches(op):
                 mask = mask | column.load(lives, ir.arg(i))
-            if (op == ir.SAVE || op == ir.LOCAL || op == ir.REF || op == ir.INC) &&
+            if ir.frame_word(op) &&
                column.read(slot_epoch, place_key(ir.arg(i))) == visit:
                 let bit = column.read(slot_bit, place_key(ir.arg(i)))
                 if bit != 0:
@@ -225,6 +225,7 @@ uses io:
     filled = 0
     swept_set = 0
     let first = ir.pc()
+    ir.route(subject_head, subject_limit, 0, moved)
     copy_step(head)
     for s in 1..<sets + 1:
         if set_cells[s] != 0:
@@ -244,13 +245,13 @@ uses io:
             while top < stack.height(i):
                 push(0, 0, 0)
         filled = stack.height(i)
-        column.write(moved, i, ir.pc())
+        column.write(moved, i - subject_head, ir.pc())
         if stack.targeted(i):
             stack.mark_target(ir.pc())
         let n = release_length(i)
         if n != 0:
             for k in i..<i + n:
-                column.write(moved, k, ir.pc())
+                column.write(moved, k - subject_head, ir.pc())
                 copy_step(k)
             i += n
             continue
@@ -272,10 +273,10 @@ uses io:
         surround(i)
         reached = op != ir.JUMP && op != ir.RET && (reached || op != 0)
         i += 1
-    column.write(moved, subject_limit, ir.pc())
+    column.write(moved, subject_limit - subject_head, ir.pc())
     ir.patch(first, base_frame + (cell_words + spare_words) * 8)
     if base_frame + (cell_words + spare_words) * 8 > 1048576:
-        return host.fail("stack arena limit")
+        return errors.fail("stack arena limit")
     relocate(first)
     i = head
     while i < subject_limit:
@@ -290,34 +291,29 @@ uses io:
     ir.mark(ir.line(i))
     let n = ir.emit(0, 0, 0)
     ir.copy_instruction(n, i)
-    if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE || ir.op(i) == ir.RET:
-        column.write(moved_from, n, i + 1)
+    if ir.leaves(ir.op(i)):
+        column.write(old_numbers, n, 1)
+        // The last test of a complete match has a branch to the end of the function.
+        if ir.branches(ir.op(i)) && ir.arg(i) > subject_limit:
+            ir.patch(n, subject_limit)
     let guard0 = facts.guard_of(i)
     if guard0 > subject_head && guard0 < i:
-        facts.follow(n, i, column.read(moved, guard0))
+        facts.follow(n, i, ir.routed(guard0))
     return stack.set_height(n, stack.height(i))
 
-var moved_from: ptr
+// The instructions with numbers of the old body.
+var old_numbers: ptr
 
 // Point the copied branches at the copied instructions.
 func relocate(first: Int) -> Int
 uses io:
     for i in first..<ir.pc():
-        let from = column.read(moved_from, i)
-        if from != 0:
-            column.write(moved_from, i, 0)
-            if ir.op(i) != ir.RET:
-                // The last test of a complete match has a branch to the end of the function.
-                var to = ir.arg(from - 1)
-                if to > subject_limit:
-                    to = subject_limit
-                ir.patch(i, column.read(moved, to))
-            let detail = ir.aux(from - 1)
-            if detail > subject_head && detail <= subject_limit:
-                ir.detail(i, column.read(moved, detail))
+        if column.read(old_numbers, i) != 0:
+            column.write(old_numbers, i, 0)
+            ir.relocate(i)
     // The instruction that followed a new branch target has erased its mark.
     for i in first..<ir.pc():
-        if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE:
+        if ir.branches(ir.op(i)):
             stack.mark_target(ir.arg(i))
     return first
 
@@ -508,7 +504,7 @@ uses io:
     if compared:
         deepest = ir.aux(i) - 1
     if deepest >= height:
-        return host.fail("invalid operand of a hidden owner")
+        return errors.fail("invalid operand of a hidden owner")
     argument_base = 4
     argument_count = ir.aux(i)
     known_words = 0
@@ -523,7 +519,7 @@ uses io:
         while d >= 0:
             put(ir.LOCAL, spare(argument_base + d), 0)
             d -= 1
-    if op >= ir.JUMP && op <= ir.TRUE:
+    if ir.branches(op):
         remember(ir.arg(i))
     if paused:
         copy_step(i - 1)

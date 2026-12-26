@@ -35,7 +35,7 @@ uses io:
     if spool >= 0:
         end = linux.lseek(spool as i64, 0i64, 1)
         if end < stored:
-            return host.fail("cannot measure buffered test output")
+            return errors.fail("cannot measure buffered test output")
     let base = index * FIELDS
     if field == 1:
         table.store(pending, base, stored)
@@ -61,7 +61,7 @@ uses io:
     if end == first:
         return 0
     if linux.lseek(fd as i64, first, 0) != first:
-        return host.fail("cannot rewind test output")
+        return errors.fail("cannot rewind test output")
     var remaining = end - first
     unsafe:
         let ptr0 = buffer.ptr as *mut u8
@@ -73,7 +73,7 @@ uses io:
             if n == -4:
                 continue
             if n <= 0:
-                return host.fail("cannot read test output")
+                return errors.fail("cannot read test output")
             stream.write(target, wire.View(data: ptr0 as *const u8, len: n))
             remaining -= n as i64
     return 0
@@ -82,7 +82,7 @@ func file_output(index: Int, fd: Int, target: Int) -> Int
 uses io:
     let end = linux.lseek(fd as i64, 0i64, 2)
     if end < 0i64:
-        return host.fail("cannot measure test output")
+        return errors.fail("cannot measure test output")
     if index == prefix:
         copy_output(fd, target, 0i64, end)
     else:
@@ -106,7 +106,7 @@ uses io:
         spool = -1
         stored = 0i64
     else if linux.lseek(spool as i64, stored, 0) != stored:
-        return host.fail("cannot restore buffered test output")
+        return errors.fail("cannot restore buffered test output")
     return 0
 
 // After a compiler error, an unstarted earlier unit must not hide the
@@ -132,7 +132,7 @@ uses io:
             let signal = table.load(pending, base + 4) as Int
             let timeout = table.load(pending, base + 6) != 0i64
             results.record(prefix, code, timeout, signal, table.load(pending, base + 5))
-        if code != 0 && first_diagnostic == 0i64 && host.test_option(10) != 0:
+        if code != 0 && first_diagnostic == 0i64 && settings.has(settings.TEST_TIMINGS):
             first_diagnostic = clock.now()
         prefix += 1
     return prefix

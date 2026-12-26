@@ -14,7 +14,9 @@ import link.tool as tool
 import base.column as col
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.corpus as corpus
+import base.errors as errors
 
 const LONGEST: Int = 8388608
 
@@ -37,8 +39,8 @@ var allowance: [1024]Int
 var direct: [1024]Bool
 var used: [1024]Bool
 var allowed_count: Int
-var guarded: Int
-var guards: [16]Int
+var guards: [64]Int
+var guard_places: [64]Int
 var guard_count: Int
 var actions: [64]Int
 var action_count: Int
@@ -57,7 +59,7 @@ uses io:
     bin.number(row)
     bin.raw(": ")
     bin.raw(message)
-    return host.failure("invalid rule: ", bin.tail(mark))
+    return errors.failure("invalid rule: ", bin.tail(mark))
 
 func finding(file: Int, line: Int, message: borrow String, detail: w.View) -> Int
 uses io:
@@ -119,12 +121,14 @@ uses io:
         skipped[skipped_count] = value
         skipped_count += 1
     else if s.is(key, "guard"):
-        need(guard_count < 16, "too many guarded texts")
-        need(guarded == 0 || guarded == value, "guarded texts need one directory")
-        guarded = value
-        guards[guard_count] = word(line, at)
-        need(guards[guard_count] != 0, "expected a guarded text")
-        guard_count += 1
+        var text = word(line, at)
+        need(text != 0, "expected a guarded text")
+        while text != 0:
+            need(guard_count < 64, "too many guarded texts")
+            guard_places[guard_count] = value
+            guards[guard_count] = text
+            guard_count += 1
+            text = word(line, at)
     else if s.is(key, "long") || s.is(key, "direct"):
         need(allowed_count < 1024, "too many exceptions")
         allowed[allowed_count] = value
@@ -205,12 +209,12 @@ func points(v: w.View) -> Int:
 func open_text(fd: Int, path: Int, limit: Int) -> w.View
 uses io:
     if fd < 0 || files.kind(fd) != 8:
-        host.failure("expected a regular file: ", s.text(path))
-    host.read_document(fd)
-    let n = host.length() - 1
+        errors.failure("expected a regular file: ", s.text(path))
+    corpus.read_document(fd)
+    let n = corpus.length() - 1
     if n > limit:
-        host.failure("the file is too large: ", s.text(path))
-    return host.view(0, n)
+        errors.failure("the file is too large: ", s.text(path))
+    return corpus.view(0, n)
 
 func check_lines(parent: Int, leaf: w.View, path: Int) -> Int
 uses io:
@@ -264,12 +268,11 @@ uses io:
 func check_guards(text: w.View, path: Int) -> Int
 uses io:
     let name = s.text(path)
-    let dir = s.text(guarded)
-    if guarded == 0 || name.len <= dir.len || w.view_byte(name, dir.len) != 47 ||
-       find(name, dir, 0) != 0:
-        return 0
     var count = 0
     for i in 0..<guard_count:
+        let dir = s.text(guard_places[i])
+        if name.len <= dir.len || w.view_byte(name, dir.len) != 47 || find(name, dir, 0) != 0:
+            continue
         var at = find(text, s.text(guards[i]), 0)
         while at >= 0:
             count += 1
@@ -305,7 +308,7 @@ uses io:
     tool.arg("--others")
     tool.arg("--exclude-standard")
     if invoke.exact(0, 60) != 0:
-        return host.failure("git cannot list the files: ", s.text(invoke.stderr()))
+        return errors.failure("git cannot list the files: ", s.text(invoke.stderr()))
     let names = s.text(invoke.text())
     var from = 0
     for i in 0..<names.len:
@@ -321,7 +324,7 @@ uses io:
 func walk(fd: Int, path: Int, level: Int) -> Int
 uses io:
     if fd < 0:
-        return host.failure("cannot read a directory: ", s.text(path))
+        return errors.failure("cannot read a directory: ", s.text(path))
     entries.start(level)
     while entries.advance(fd, level):
         let leaf = entries.name(level)
@@ -416,7 +419,7 @@ func check_workflows() -> Int
 uses io:
     let fd = files.directory(-100, s.text(workflows), false)
     if fd < 0:
-        return host.failure("cannot read the workflows: ", s.text(workflows))
+        return errors.failure("cannot read the workflows: ", s.text(workflows))
     var count = 0
     entries.start(0)
     while entries.advance(fd, 0):
@@ -433,11 +436,11 @@ uses io:
 func main() -> Int
 uses io:
     s.start()
-    let end = host.read_args()
-    let name = host.next_arg(0)
-    if name >= end || host.next_arg(name) != end:
-        return host.usage_error("source_rules RULES")
-    read_rules(s.intern(host.argument_view(name)))
+    let end = argv.read()
+    let name = argv.next_arg(0)
+    if name >= end || argv.next_arg(name) != end:
+        return errors.usage_error("source_rules RULES")
+    read_rules(s.intern(argv.view(name)))
     list_repository()
     for i in 0..<root_count:
         walk(files.directory(-100, s.text(roots[i]), false), roots[i], 0)

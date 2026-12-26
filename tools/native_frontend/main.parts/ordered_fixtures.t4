@@ -41,7 +41,7 @@ uses io:
     let end = toon.encode_with(source, decoded, delimiter, width, fold)
     if n < 0 || end != n || bin.compare(bin.view(), wire.view(expected, 0, n)) != 0:
         let label = doc.string(suite, doc.field(suite, row, "name"))
-        return host.failure("TOON encoding differs: ", label)
+        return compiler_errors.failure("TOON encoding differs: ", label)
     return bin.rewind(0)
 
 func toon_cases(

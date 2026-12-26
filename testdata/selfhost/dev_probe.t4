@@ -12,7 +12,8 @@ import lib.core.wire as w
 import lib.sys.linux as linux
 import base.output as bin
 import base.control as control
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 const REPORT: String = "watch.json"
 const GENERATION: String = "app.wasm-web-generation.json"
@@ -29,7 +30,7 @@ uses io:
         if proc.pid(server) > 0:
             proc.kill(server, 9)
             proc.wait(server)
-        return host.fail(why)
+        return errors.fail(why)
     return 0
 
 func occurrences(text: w.View, want: borrow String) -> Int:
@@ -136,9 +137,9 @@ uses io:
 func main() -> Int
 uses io, link:
     s.start()
-    host.read_args()
+    argv.read()
     data = w.allocate(16777216)
-    var cmd = proc.command_view(host.argument_view(host.next_arg(0)))
+    var cmd = proc.command_view(argv.view(argv.next_arg(0)))
     proc.inherit_environment(cmd, false)
     for i in 0..<12:
         proc.arg(cmd, option(i))

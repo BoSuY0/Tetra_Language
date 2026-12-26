@@ -17,7 +17,8 @@ import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
 import base.files as files
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 pub struct Capture:
     pub name: Int
@@ -34,7 +35,7 @@ pub func identity(id: Int) -> Int
 uses io:
     let s = str.text(id)
     if s.len == 0 || s.len > 160 || wire.view_byte(s, 0) == 47 || str.is(id, "."):
-        return host.fail("invalid golden identity")
+        return errors.fail("invalid golden identity")
     var i: Int = 0
     var last: Int = 0
     while i < s.len:
@@ -42,7 +43,7 @@ uses io:
         let alpha = c >= 97 && c <= 122 || c >= 65 && c <= 90
         if !(alpha || c >= 48 && c <= 57 || c == 46 && last != 46 ||
            c == 95 || c == 58 || c == 64 || c == 47 || c == 45):
-            return host.fail("invalid golden identity")
+            return errors.fail("invalid golden identity")
         last = c
         i += 1
     return id
@@ -68,7 +69,7 @@ uses io:
     let height = extent(c.frame, 8)
     if width > 16777216i64 || height > 16777216i64 ||
        width * height * 4i64 != c.pixels.len as i64:
-        return host.fail("presented frame byte length does not match packet metrics")
+        return errors.fail("presented frame byte length does not match packet metrics")
     var p = doc.parse(c.proof)
     defer:
         data.close(p)
@@ -82,7 +83,7 @@ uses io:
        doc.required(p, 0, "scene_sha256") != packet.scene_hash(c.frame, c.raw) ||
        doc.required(p, 0, "display_list_sha256") != packet.display_hash(c.raw) ||
        doc.required(p, 0, "frame_sha256") != packet.checked(c.raw, 2, c.digest):
-        return host.fail("provenance does not bind canonical visual artifacts")
+        return errors.fail("provenance does not bind canonical visual artifacts")
     return 0
 
 func artifact(key: borrow String, name: borrow String, bytes: wire.View, hash: Int) -> Int
@@ -98,7 +99,7 @@ func manifest(c: borrow Capture) -> Int
 uses io:
     let head = attestation.head(0)
     if head == 0:
-        return host.fail("golden capture requires an exact Git HEAD")
+        return errors.fail("golden capture requires an exact Git HEAD")
     bin.rewind(0)
     json.object()
     json.field("schema", "tetra.surface2.golden-capture.v1")
@@ -149,16 +150,16 @@ uses io:
        !bound(d, "host_packet", "host.packet", c.raw, content.hash(c.raw)) ||
        !bound(d, "frame", "frame.bin", c.pixels, c.digest) ||
        !bound(d, "provenance", "provenance.json", proof, content.hash(proof)):
-        return host.fail("capture manifest identity or artifact mismatch")
+        return errors.fail("capture manifest identity or artifact mismatch")
     return 0
 
 func read(fd: Int, name: borrow String) -> Int
 uses io:
     let file = files.open(fd, wire.text_view(name), 2048)
     if file < 0 || files.kind(file) != 8:
-        return host.fail("expected a regular golden document")
-    let n = host.read_document(file)
-    return str.intern(host.view(0, n))
+        return errors.fail("expected a regular golden document")
+    let n = corpus.read_document(file)
+    return str.intern(corpus.view(0, n))
 
 func bytes(fd: Int, flag: borrow String, file: borrow String, buf: inout wire.Buffer) -> wire.View
 uses io:
@@ -167,7 +168,7 @@ uses io:
         name = str.text(flags.path(flag))
     let n = files.read(fd, name, buf)
     if n <= 0:
-        host.fail("missing or oversized golden input")
+        errors.fail("missing or oversized golden input")
     return wire.view(buf, 0, n)
 
 pub func load(
@@ -182,7 +183,7 @@ uses io:
     if root != 0:
         fd = files.directory(-100, str.text(root), false)
         if fd < 0:
-            host.fail("missing golden bundle directory")
+            errors.fail("missing golden bundle directory")
     let frame = bytes(fd, "frame-packet", "frame.packet", a)
     let raw = bytes(fd, "host-packet", "host.packet", b)
     let pixels = bytes(fd, "frame", "frame.bin", rgba)
@@ -212,5 +213,5 @@ uses io:
     identity(c.name)
     if !str.is(c.target, "headless") && !str.is(c.target, "linux-x64") &&
        !str.is(c.target, "wasm32-web"):
-        host.fail("invalid golden target")
+        errors.fail("invalid golden target")
     return c

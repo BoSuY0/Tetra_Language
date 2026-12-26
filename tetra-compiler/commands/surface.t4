@@ -12,7 +12,7 @@ import base.spelling as str
 import commands.surface_inspect as inspect
 import check.svg as svg
 import base.output as bin
-import base.host as host
+import base.argv as argv
 
 pub func usage() -> Int
 uses io:
@@ -56,21 +56,21 @@ uses io:
 
 pub func run(op: Int) -> Int
 uses io:
-    if op == host.end_args():
+    if op == argv.end():
         return output.invalid("surface requires a subcommand")
-    let first = host.next_arg(op)
-    if host.argument(op, "dev"):
+    let first = argv.next_arg(op)
+    if argv.argument(op, "dev"):
         return dev.run(first)
-    if host.argument(op, "golden"):
+    if argv.argument(op, "golden"):
         return golden.run(first)
-    if host.argument(op, "measure"):
+    if argv.argument(op, "measure"):
         if flags.help(first):
             return measure.help()
         return measure.run(first)
-    if host.argument(op, "migrate"):
+    if argv.argument(op, "migrate"):
         return migrate.run(first)
-    if host.argument(op, "compile-svg"):
+    if argv.argument(op, "compile-svg"):
         return compile_svg(first)
-    if host.argument(op, "inspect") || host.argument(op, "provenance"):
-        return inspect.run(first, host.argument(op, "provenance"))
+    if argv.argument(op, "inspect") || argv.argument(op, "provenance"):
+        return inspect.run(first, argv.argument(op, "provenance"))
     return output.invalid("unknown surface command")

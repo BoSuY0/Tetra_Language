@@ -11,7 +11,7 @@ import base.structured as doc
 import base.output as bin
 import base.json_writer as json
 import link.real_text as real
-import base.host as host
+import base.errors as errors
 
 func ratio(left: borrow pairs.Stats, right: borrow pairs.Stats, kind: Int) -> f64
 uses io:
@@ -21,7 +21,7 @@ uses io:
         return left.peak as f64 / right.peak as f64
     if kind == 2:
         if right.ticks == 0i64:
-            host.fail("missing comparable Electron CPU activity")
+            errors.fail("missing comparable Electron CPU activity")
         return (left.ticks as f64 / left.elapsed as f64) /
             (right.ticks as f64 / right.elapsed as f64)
     return left.fraction
@@ -80,7 +80,7 @@ uses io:
         bin.raw(key)
         bin.byte0(10)
         bin.send(2)
-        return host.fail("paired evidence did not meet performance thresholds")
+        return errors.fail("paired evidence did not meet performance thresholds")
     return json.boolean(key, true)
 
 func summary(hash: Int) -> Int

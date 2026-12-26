@@ -23,7 +23,8 @@ import commands.web_latency as latency
 import base.output as bin
 import base.json_writer as json
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 import base.process as process
 
 pub func help() -> Int
@@ -56,17 +57,17 @@ uses io:
     let exe = pkg.resolve(file)
     let fd = files.open(-100, str.text(exe), 2048)
     if fd < 0 || files.permissions(fd) & 73 == 0:
-        return host.fail("expected a regular executable")
+        return errors.fail("expected a regular executable")
     let actual = content.consume(fd)
     let release = pkg.inspect(flags.value("package"), exe)
     if release.directory && pkg.belongs(release.resolved, out):
-        return host.fail("measurement output must be outside the release package")
+        return errors.fail("measurement output must be outside the release package")
     let raw = paths.read(flags.path("build-manifest"))
     var d = doc.parse(raw)
     let build = record.decode(d, 0, spec.electron(w))
     data.close(d)
     if record.canonical(build) != raw:
-        return host.fail("noncanonical build manifest")
+        return errors.fail("noncanonical build manifest")
     record.verify(paths.leaf(exe), actual.hash, actual.bytes)
     let id = report.identify(exe, raw)
     let r = sampling.run(fd, exe, w, schedule, ready)
@@ -84,14 +85,14 @@ uses io:
 
 pub func run(first: Int) -> Int
 uses io:
-    if host.argument(first, "soak"):
-        return soak.run(host.next_arg(first))
-    if host.argument(first, "web-latency"):
-        return latency.run(host.next_arg(first))
-    if host.argument(first, "compare"):
-        return comparison.compare(host.next_arg(first))
-    if host.argument(first, "freeze-pairs"):
-        return comparison.freeze(host.next_arg(first))
+    if argv.argument(first, "soak"):
+        return soak.run(argv.next_arg(first))
+    if argv.argument(first, "web-latency"):
+        return latency.run(argv.next_arg(first))
+    if argv.argument(first, "compare"):
+        return comparison.compare(argv.next_arg(first))
+    if argv.argument(first, "freeze-pairs"):
+        return comparison.freeze(argv.next_arg(first))
     if spec.parse(first) != 0:
         return misused()
     let raw = paths.bounded(flags.path("action-trace"), 1048576)
@@ -104,7 +105,7 @@ uses io:
     let out = paths.absolute(flags.path("out"))
     let dir = paths.parent(out)
     if paths.kind(dir) != 4 || pkg.resolve(dir) != dir:
-        return host.fail("expected an existing measurement directory without symlinks")
+        return errors.fail("expected an existing measurement directory without symlinks")
     var temp: Int = 0
     var ready: Int = 0
     if spec.idle(w):

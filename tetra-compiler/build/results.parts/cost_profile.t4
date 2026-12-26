@@ -59,9 +59,9 @@ uses io:
     bin.word(host.variant())
     bin.word(cases.parallel())
     var arg = 0
-    while arg < host.end_args():
-        frame(host.argument_view(arg))
-        arg = host.next_arg(arg)
+    while arg < argv.end():
+        frame(argv.view(arg))
+        arg = argv.next_arg(arg)
     if cost_cases:
         bin.raw("cases")
         // The compiler has already loaded this unit's complete graph.

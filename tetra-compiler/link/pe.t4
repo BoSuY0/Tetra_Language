@@ -10,6 +10,8 @@ import check.scalar_trap as scalar
 import check.attributes as attrs
 import check.lexer as lex
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.symbols as sym
 
 const OPT: Int = 152
@@ -43,7 +45,7 @@ pub func require_import(index: Int) -> Int:
 pub func object_import(at: Int, index: Int) -> Int
 uses io:
     if addresses[index] == 0:
-        return host.fail("missing Windows object import")
+        return errors.fail("missing Windows object import")
     return bin.patch(at, addresses[index] - at - 4)
 
 func directory(index: Int, address: Int, size: Int) -> Int:
@@ -101,7 +103,7 @@ func import_name(k: Int) -> Int:
         bin.raw(rel.system_name(k))
     else:
         let t = tokens[k]
-        bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+        bin.append(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
     return bin.byte0(0)
 
 func imports() -> Int
@@ -175,7 +177,7 @@ uses io:
             desc += 20
         dll += 1
     if bin.pos() > TEXT:
-        return host.fail("PE import directory exceeds one page")
+        return errors.fail("PE import directory exceeds one page")
     return 0
 
 pub func call(index: Int) -> Int:
@@ -283,7 +285,7 @@ func export_directory() -> Int:
 pub func adapter(start: Int) -> Int
 uses io:
     if adapted >= ADAPTERS:
-        return host.fail("too many Windows entry adapters")
+        return errors.fail("too many Windows entry adapters")
     adapters[adapted * 2] = start
     adapters[adapted * 2 + 1] = bin.pos()
     adapted += 1

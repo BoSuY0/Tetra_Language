@@ -12,6 +12,8 @@ import link.render as render
 import link.todex as todex
 import link.units as units
 import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 import check.generic as gen
 import check.symbols as sym
 
@@ -29,7 +31,7 @@ uses io:
     while i < lex.end(t):
         if p >= (functions + 1) * 512:
             return lex.error(t, "TSIR name too long")
-        names[p] = host.byte_at(i) as u8
+        names[p] = corpus.byte_at(i) as u8
         p += 1
         i += 1
     return p
@@ -246,7 +248,7 @@ uses io:
         bin.uleb(0)
     render.wire()
     if bin.pos() > 16777152:
-        return host.fail("payload exceeds Todex size limit")
+        return errors.fail("payload exceeds Todex size limit")
     return bin.pos()
 
 pub func save(directory: Int) -> Int
@@ -254,5 +256,5 @@ uses io:
     encode()
     host.portable_encoded()
     if host.todex() && !host.check_program() && !todex.seal(directory):
-        return host.fail("could not sign and verify the development Todex")
+        return errors.fail("could not sign and verify the development Todex")
     return product.save()

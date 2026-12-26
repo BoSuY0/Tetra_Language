@@ -4,7 +4,7 @@ import base.document as data
 import commands.morph_fields as f
 import base.spelling as str
 import base.structured as doc
-import base.host as host
+import base.errors as errors
 
 func command(name: Int) -> Int
 uses io:
@@ -28,7 +28,7 @@ uses io:
         return 8
     if str.is(name, "icon"):
         return 9
-    return host.fail("unsupported Morph render command")
+    return errors.fail("unsupported Morph render command")
 
 func raster(d: borrow data.Document, i: Int, kind: Int) -> Int
 uses io:
@@ -40,7 +40,7 @@ uses io:
     let h = data.integer(d, i, "raster_height")
     let n = doc.natural(d, i, "raster_coverage")
     if f.flag(d, i, "marker_only") || w <= 0 || h <= 0 || n == 0i64 || n > w as i64 * h as i64:
-        return host.fail("invalid Morph raster proof")
+        return errors.fail("invalid Morph raster proof")
     return f.hash(d, i, "raster_hash")
 
 func commands(d: borrow data.Document, list: Int, source: Int) -> Int
@@ -54,7 +54,7 @@ uses io:
         let kind = command(f.normalize(f.field(d, i, "command"), true, false))
         seen |= 1 << kind
         if data.integer(d, i, "order") != count || data.integer(d, i, "block_id") <= 0:
-            return host.fail("invalid render command order or block")
+            return errors.fail("invalid render command order or block")
         f.same(d, i, "source", source)
         f.field(d, i, "source_node_id")
         f.field(d, i, "recipe")
@@ -67,7 +67,7 @@ uses io:
         f.hash(d, i, "checksum")
         i = data.token(d, i).next
     if seen != 1023:
-        return host.fail("incomplete Morph render commands")
+        return errors.fail("incomplete Morph render commands")
     return count
 
 pub func stream(d: borrow data.Document, source: Int, scene: Int, scope: Int) -> Int
@@ -85,16 +85,16 @@ uses io:
     let name = f.lower(renderer)
     if !str.is(name, "software-rgba-headless") && !str.is(name, "wayland-shm-rgba") &&
        !str.is(name, "browser-canvas-rgba"):
-        return host.fail("invalid Morph renderer")
+        return errors.fail("invalid Morph renderer")
     if !f.flag(d, s, "derived_from_block_scene_snapshot") || !f.flag(d, s, "source_linked") ||
        f.flag(d, s, "handcrafted_fixture"):
-        return host.fail("expected source-linked Morph commands")
+        return errors.fail("expected source-linked Morph commands")
     let count = commands(d, f.list(d, s, "commands"), source)
     let e = f.section(d, 0, "render_evidence")
     f.same(d, e, "renderer", renderer)
     f.same(d, e, "command_stream_hash", hash)
     if count != data.integer(d, s, "command_count") || count != data.integer(d, e, "command_count"):
-        return host.fail("inconsistent Morph command count")
+        return errors.fail("inconsistent Morph command count")
     return s
 
 pub func linked(d: borrow data.Document, i: Int, s: Int) -> Int
@@ -115,8 +115,8 @@ uses io:
     let stable = f.flag(d, i, "stable_promotion_eligible")
     if !str.is(name, "surface-renderer") && !str.is(name, "morph-evidence-bridge") ||
        renderer && bridge || claim && !stable:
-        return host.fail("invalid Morph pixel owner or promotion")
+        return errors.fail("invalid Morph pixel owner or promotion")
     if stable && (!renderer || bridge || !f.flag(d, i, "block_first") ||
        !f.flag(d, i, "derived_from_render_command_stream") || !str.is(owner, "surface-renderer")):
-        return host.fail("expected renderer-owned stable proof")
+        return errors.fail("expected renderer-owned stable proof")
     return i

@@ -8,7 +8,7 @@ import lib.sys.linux as linux
 import base.output as bin
 import base.control as control
 import base.files as files
-import base.host as host
+import base.errors as errors
 import base.pins as pins
 import base.process as process
 import base.termination as stop
@@ -22,7 +22,7 @@ func snapshot(path: Int) -> Int
 uses io:
     let fd = files.open(-100, str.text(path), 2048)
     if fd < 0 || files.kind(fd) != 8:
-        return host.fail("actor-net: cannot read TLS inputs")
+        return errors.fail("actor-net: cannot read TLS inputs")
     defer:
         linux.close(fd as i64)
     let target = process.memory()
@@ -32,9 +32,9 @@ uses io:
         if n == 0i64 && size > 0:
             return process.seal(target)
         if n <= 0i64:
-            return host.fail("actor-net: invalid TLS input")
+            return errors.fail("actor-net: invalid TLS input")
         size += n as Int
-    return host.fail("actor-net: TLS input exceeds 8 MiB")
+    return errors.fail("actor-net: TLS input exceeds 8 MiB")
 
 pub func signal_fd() -> Int:
     return signals
@@ -69,7 +69,7 @@ uses io, link:
             i += 1
         // Close the listener, other sessions and the originals of the copies.
         if linux.syscall3(436u64, 9u64, 0xffffffffu64, 0u64) != 0i64:
-            return host.fail("actor-net: cannot isolate a session")
+            return errors.fail("actor-net: cannot isolate a session")
         if conn < 0:
             linux.close(4i64)
         // Bound handshake and first frame, including a stalled TCP peer.

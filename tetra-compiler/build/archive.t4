@@ -15,7 +15,7 @@ import base.json_writer as json
 import base.deflate as deflate
 import base.entries as entries
 import base.files as files
-import base.host as host
+import base.errors as errors
 import base.inflate as inflate
 
 pub const LIMIT: Int = 301989888
@@ -42,7 +42,7 @@ uses io:
 func account(n: Int) -> Int
 uses io:
     if n < 0 || n > MAX_FILE || n > TOTAL - total:
-        return host.fail("package file or total size exceeds limit")
+        return errors.fail("package file or total size exceeds limit")
     total += n
     return n
 
@@ -68,26 +68,26 @@ uses io:
 pub func body(raw: wire.View, index: Int) -> wire.View
 uses io:
     if index < 0 || index >= count:
-        host.fail("missing file in package")
+        errors.fail("missing file in package")
     return paths.slice(raw, starts[index], starts[index] + sizes[index])
 
 func register(path: Int, start: Int, n: Int) -> Int
 uses io:
     if count == 4095:
-        return host.fail("too many package entries")
+        return errors.fail("too many package entries")
     if path == 0 || path == info || path != cap.local(path) || str.is(path, ".") ||
        fields.starts(path, "..") || fields.starts(path, ".git/"):
-        return host.fail("invalid or reserved package name")
+        return errors.fail("invalid or reserved package name")
     let text = str.text(path)
     var j: Int = 0
     while j < text.len:
         let c = wire.view_byte(text, j)
         if c == 92 || c < 32:
-            return host.fail("invalid byte in package name")
+            return errors.fail("invalid byte in package name")
         j += 1
     let index = position(path)
     if index < count && names[index] == path:
-        return host.fail("duplicate package entry")
+        return errors.fail("duplicate package entry")
     var i = count
     while i > index:
         starts[i] = starts[i - 1]
@@ -110,11 +110,11 @@ uses io:
             if wire.view_byte(path, j) == 47:
                 let parent = str.intern(paths.slice(path, 0, j))
                 if parent == info || find(parent) >= 0:
-                    return host.fail("package path is both a file and a directory")
+                    return errors.fail("package path is both a file and a directory")
             j += 1
         i += 1
     if find(str.literal("Capsule.t4")) < 0 && find(str.literal("Tetra.capsule")) < 0:
-        return host.fail("package has no Capsule manifest")
+        return errors.fail("package has no Capsule manifest")
     return count
 
 func fingerprint() -> Int
@@ -177,7 +177,7 @@ uses io:
                 continue
             let child = files.directory(dir, name, false)
             if child < 0:
-                return host.fail("cannot open package subdirectory")
+                return errors.fail("cannot open package subdirectory")
             visit(child, level + 1, id, exclude)
             files.close(child)
         else if kind == 8 && !files.ends(name, ".todex") && !files.ends(name, ".tdx"):
@@ -194,7 +194,7 @@ uses io:
         if wire.view_byte(s, i) == 47:
             let child = files.directory(current, paths.slice(s, start, i), false)
             if child < 0:
-                return host.fail("cannot reopen package subdirectory")
+                return errors.fail("cannot reopen package subdirectory")
             if current != dir:
                 files.close(current)
             current = child
@@ -204,7 +204,7 @@ uses io:
     if current != dir:
         files.close(current)
     if n < 0:
-        return host.fail("cannot read regular package file")
+        return errors.fail("cannot read regular package file")
     return account(n)
 
 pub func pack(capsule: Int, out: Int, project: Bool, dst: inout wire.Buffer) -> Int
@@ -213,7 +213,7 @@ uses io:
     let root = paths.parent(capsule)
     let dir = files.directory(-100, str.text(root), false)
     if dir < 0:
-        return host.fail("cannot open project directory")
+        return errors.fail("cannot open project directory")
     defer:
         files.close(dir)
     if project:
@@ -243,7 +243,7 @@ uses io:
 func validate(raw: wire.View) -> Int
 uses io:
     if metadata == 0:
-        return host.fail("package metadata missing")
+        return errors.fail("package metadata missing")
     parents()
     var d = doc.parse(metadata)
     defer:
@@ -255,24 +255,24 @@ uses io:
        schema != 0 && !str.is(schema, "tetra.capsule.v1") ||
        permissions != 0 && !str.is(permissions, "tetra.eco.permissions.v1") ||
        data.integer(d, 0, "mtime_unix") != 0 || data.integer(d, 0, "file_count") != count:
-        return host.fail("invalid package metadata")
+        return errors.fail("invalid package metadata")
     let entries0 = doc.array(d, 0, "files")
     if entries0 < 0:
-        return host.fail("missing package file list")
+        return errors.fail("missing package file list")
     var item = entries0 + 1
     var i: Int = 0
     while item < data.token(d, entries0).next:
         if i >= count || doc.required(d, item, "path") != names[i]:
-            return host.fail("unsorted or inconsistent package file list")
+            return errors.fail("unsorted or inconsistent package file list")
         digests[i] = doc.digest(body(raw, i))
         if data.integer(d, item, "size") != sizes[i] ||
            doc.required(d, item, "sha256") != digests[i]:
-            return host.fail("package payload mismatch")
+            return errors.fail("package payload mismatch")
         item = data.token(d, item).next
         i += 1
     let expected = doc.field(d, 0, "build_inputs_sha256")
     if i != count || expected != 0 && fingerprint() != expected:
-        return host.fail("inconsistent package inputs")
+        return errors.fail("inconsistent package inputs")
     return count
 
 pub func decode(input: wire.View, dst: inout wire.Buffer) -> wire.View
@@ -290,11 +290,11 @@ uses io:
         account(e.length)
         if e.name == info:
             if metadata != 0 || e.length == 0:
-                host.fail("duplicate or empty package index")
+                errors.fail("duplicate or empty package index")
             metadata = str.intern(paths.slice(raw, e.start, e.start + e.length))
         else:
             register(e.name, e.start, e.length)
-    host.fail("missing tar footer")
+    errors.fail("missing tar footer")
     return raw
 
 pub func extract(root: Int, raw: wire.View) -> Int
@@ -302,10 +302,10 @@ uses io:
     var i: Int = 0
     while i < count:
         if paths.kind(paths.join(root, names[i])) != 0:
-            return host.fail("refusing to replace a file during package extraction")
+            return errors.fail("refusing to replace a file during package extraction")
         i += 1
     if paths.kind(paths.join(root, info)) != 0:
-        return host.fail("package metadata already exists")
+        return errors.fail("package metadata already exists")
     i = 0
     while i < count:
         paths.install(paths.join(root, names[i]), -1, body(raw, i))
@@ -328,18 +328,18 @@ uses io:
         if entries.kind(level) == 4:
             let child = files.directory(dir, name, false)
             if child < 0:
-                return host.fail("invalid package cache directory")
+                return errors.fail("invalid package cache directory")
             visited += compare_tree(child, level + 1, path, raw, temp)
             files.close(child)
         else:
             let i = find(path)
             if entries.kind(level) != 8 || i < 0 && path != info:
-                return host.fail("unexpected file in package cache")
+                return errors.fail("unexpected file in package cache")
             let length = files.read(dir, name, temp)
             let bytes = wire.view(temp, 0, length)
             if length < 0 || path == info && bin.compare(bytes, str.text(metadata)) != 0 ||
                path != info && bin.compare(bytes, body(raw, i)) != 0:
-                return host.fail("cached package content changed")
+                return errors.fail("cached package content changed")
             visited += 1
     return visited
 
@@ -347,13 +347,13 @@ pub func compare(root: Int, raw: wire.View) -> Int
 uses io:
     let dir = files.directory(-100, str.text(root), false)
     if dir < 0:
-        return host.fail("missing package cache directory")
+        return errors.fail("missing package cache directory")
     var temp = wire.allocate(MAX_FILE + 1)
     defer:
         wire.close(temp)
         files.close(dir)
     if compare_tree(dir, 0, 0, raw, temp) != count + 1:
-        return host.fail("cached package is missing files")
+        return errors.fail("cached package is missing files")
     return count
 
 pub func manifest(path: Int, raw: wire.View) -> Int
@@ -362,6 +362,6 @@ uses io:
     if i < 0:
         i = find(str.literal("Tetra.capsule"))
         if i < 0:
-            return host.fail("package has no Capsule manifest")
+            return errors.fail("package has no Capsule manifest")
         return cap.parse(paths.join(paths.parent(path), names[i]), str.intern(body(raw, i)))
     return cap.parse(path, str.intern(body(raw, i)))

@@ -12,6 +12,7 @@ import link.mesh as mesh
 import check.stack as stack
 import base.column as column
 import base.host as host
+import base.errors as errors
 import check.sensitive as sensitive
 import check.symbols as sym
 
@@ -49,13 +50,13 @@ func visit(id: Int) -> Int
 uses io:
     let start = sym.value(id)
     if ir.op(start) != ir.ENTER || ir.aux(start) != id:
-        return host.fail("missing reachable function body")
+        return errors.fail("missing reachable function body")
     enqueue(start)
     while pending >= 0:
         let i = pending
         pending = column.read(visits, i) - 2
         var op = ir.op(i)
-        if op == ir.CALL || op == ir.FUNCTION || op == ir.THREAD || op == ir.C_ENTRY:
+        if ir.names_function(op):
             if host.mesh():
                 ir.patch(i, mesh.target_for(id, ir.arg(i)))
             ir.request(ir.arg(i))
@@ -65,7 +66,7 @@ uses io:
             continue
         if op == ir.FALSE || op == ir.TRUE:
             op = simplify(i, op)
-        if op >= ir.JUMP && op <= ir.TRUE:
+        if ir.branches(op):
             enqueue(ir.arg(i))
         if op != ir.JUMP && op != ir.RET:
             enqueue(i + 1)

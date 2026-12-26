@@ -12,7 +12,7 @@ import build.toon_reader as reader
 import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.errors as errors
 import base.targets as targets
 import base.version as version
 
@@ -28,7 +28,7 @@ pub func directory(id: Int) -> Int
 uses io:
     let s = str.text(id)
     if s.len <= 8 || bin.compare(paths.slice(s, 0, 8), wire.text_view("tetra://")) != 0:
-        return host.fail("expected a Capsule ID")
+        return errors.fail("expected a Capsule ID")
     let start = bin.pos()
     bin.raw("tetra_")
     var i: Int = 8
@@ -45,14 +45,14 @@ uses io:
 pub func base(id: Int, revision: Int) -> Int
 uses io:
     if !version.valid(str.text(revision)):
-        return host.fail("invalid Capsule version")
+        return errors.fail("invalid Capsule version")
     let dir = paths.join(str.literal("packages"), directory(id))
     return paths.join(dir, revision)
 
 pub func relative(id: Int, revision: Int, target: Int) -> Int
 uses io:
     if !str.is(target, "any") && targets.parse(str.text(target)) == 0:
-        return host.fail("invalid package target")
+        return errors.fail("invalid package target")
     return paths.join(base(id, revision), target)
 
 pub func choose(id: Int, target: Int) -> Int
@@ -63,7 +63,7 @@ uses io:
             return str.literal("any")
         return cap.key(i)
     if i != 0 && cap.find(id, cap.TARGET, target) == 0:
-        return host.fail("package target mismatch")
+        return errors.fail("package target mismatch")
     return target
 
 func tier(item: Item) -> Int
@@ -83,7 +83,7 @@ uses io:
 pub func metadata(item: Item, capsule: Int, raw: wire.View) -> Int
 uses io:
     if cap.value(capsule, cap.ID) != item.id || cap.value(capsule, cap.VERSION) != item.revision:
-        return host.fail("package identity mismatch")
+        return errors.fail("package identity mismatch")
     let target = choose(capsule, item.target)
     let path = relative(item.id, item.revision, target)
     bin.rewind(0)
@@ -94,7 +94,7 @@ uses io:
     else if str.is(item.channel, "beta"):
         json.field("schema", "tetra.eco.publish.v1beta")
     else:
-        return host.fail("expected beta or stable channel")
+        return errors.fail("expected beta or stable channel")
     doc.property("channel", item.channel)
     doc.property("hub", item.hub)
     json.number("published_at_unix", 0)

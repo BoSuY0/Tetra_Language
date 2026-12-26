@@ -6,7 +6,7 @@ import base.spelling as names
 import check.lexer as lex
 import base.output as bin
 import base.column as table
-import base.host as host
+import base.errors as errors
 
 pub const FILE: Int = 1
 pub const MODULE: Int = 2
@@ -191,7 +191,7 @@ uses io:
             connect(owner, CONTAINS, existing, at, 0)
         return existing
     if node_count >= 262143:
-        return host.fail("symbol graph node limit")
+        return errors.fail("symbol graph node limit")
     node_count += 1
     let id = node_count
     let first = id * 16
@@ -241,7 +241,7 @@ uses io:
     if i < n && effect(base + i) == name:
         return id
     if base + n != effect_count:
-        return host.fail("non-contiguous symbol effects")
+        return errors.fail("non-contiguous symbol effects")
     var j = effect_count
     while j > base + i:
         table.write(effects, j, effect(j - 1))

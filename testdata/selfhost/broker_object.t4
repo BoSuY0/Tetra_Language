@@ -9,7 +9,8 @@ import base.spelling as s
 import check.quoted as quoted
 import lib.core.wire as w
 import base.output as bin
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 const PURPOSES: Int = 0
 const SINKS: Int = 1
@@ -20,13 +21,13 @@ var argument: Int
 
 func next() -> Int
 uses io:
-    argument = host.next_arg(argument)
-    return s.intern(host.argument_view(argument))
+    argument = argv.next_arg(argument)
+    return s.intern(argv.view(argument))
 
 func byte(i: Int) -> Int
 uses io:
     if i < 0 || i >= s.text(raw).len:
-        host.fail("truncated object")
+        errors.fail("truncated object")
     return w.view_byte(s.text(raw), i)
 
 func word() -> Int
@@ -78,7 +79,7 @@ func symbol(kind: Int) -> Int:
 func seal() -> Int
 uses io:
     if byte(0) != 84 || byte(4) != 10:
-        return host.fail("expected a version 10 object")
+        return errors.fail("expected a version 10 object")
     at = 5
     skip_text(2)
     at += 64
@@ -90,7 +91,7 @@ uses io:
     at += size
     let data = at
     if word() != 0 || word() != 0:
-        return host.fail("expected an issuer without static data")
+        return errors.fail("expected an issuer without static data")
     at += 12
     let count = word()
     let symbols = at
@@ -110,7 +111,7 @@ uses io:
     for i in 0..<v.len - text.len + 1:
         if bin.compare(paths.slice(v, i, i + text.len), w.text_view(text)) == 0:
             return i
-    return host.fail("missing object field")
+    return errors.fail("missing object field")
 
 func replace(first: Int, size: Int, value: Int) -> Int
 uses io:
@@ -135,7 +136,7 @@ uses io:
         for i in 0..<v.len - 31:
             if bin.compare(paths.slice(v, i, i + 32), s.text(text)) == 0:
                 return replace(i, 32, 0)
-        return host.fail("missing registry digest")
+        return errors.fail("missing registry digest")
     let name = "__tetra_privacy_token_current_v1"
     if s.is(kind, "section"):
         return replace(find(name) + name.len, 1, 129)
@@ -146,7 +147,7 @@ uses io:
         part(0, i)
         bin.raw("linux-arm")
         return part(i + 9, size)
-    return host.fail("unknown change")
+    return errors.fail("unknown change")
 
 func same(alias: borrow String, entry: borrow String) -> Int
 uses io:
@@ -154,13 +155,13 @@ uses io:
     let b = find(entry) + entry.len
     for i in 0..<14:
         if byte(a) != 1 || byte(a + i) != byte(b + i):
-            return host.fail("export names another body")
+            return errors.fail("export names another body")
     return 0
 
 func main() -> Int
 uses io:
     s.start()
-    host.read_args()
+    argv.read()
     let kind = next()
     raw = paths.read(next())
     if s.is(kind, "aliases"):

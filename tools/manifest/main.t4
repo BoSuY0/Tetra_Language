@@ -10,7 +10,8 @@ import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 import base.stream as stream
 import base.targets as targets
 import tools.manifest.builtins as builtins
@@ -24,7 +25,7 @@ func decoded(index: Int) -> wire.View
 uses io:
     let size = doc.decode(source, index, scratch, 0)
     if size < 0:
-        host.fail("cannot decode catalog text")
+        errors.fail("cannot decode catalog text")
     return wire.view(scratch, 0, size)
 
 func field(key: Int, catalog: Bool) -> Int
@@ -61,17 +62,17 @@ uses io:
 func record(row: Int, catalog: Bool) -> Int
 uses io:
     if doc.token(source, row).kind != codec.OBJECT:
-        return host.fail("expected release record")
+        return errors.fail("expected release record")
     var n = 0
     var key = row + 1
     while key < doc.token(source, row).next:
         if n == 64:
-            return host.fail("release record has too many fields")
+            return errors.fail("release record has too many fields")
         var slot = n
         while slot > 0:
             let cmp = bin.compare(doc.string(source, order[slot - 1]), doc.string(source, key))
             if cmp == 0:
-                return host.fail("duplicate release field")
+                return errors.fail("duplicate release field")
             if cmp < 0:
                 break
             order[slot] = order[slot - 1]
@@ -88,9 +89,9 @@ func catalog(path: borrow String) -> Int
 uses io:
     let n = files.read(-100, wire.text_view(path), source.body)
     if n <= 0:
-        return host.failure("missing catalog of the compiler: ", wire.text_view(path))
+        return errors.failure("missing catalog of the compiler: ", wire.text_view(path))
     if doc.parse(source, n) != 0 || !doc.is_array(source, 0):
-        return host.fail("invalid compiler catalog")
+        return errors.fail("invalid compiler catalog")
     json.array()
     var row = 1
     while row < source.count:
@@ -100,7 +101,7 @@ uses io:
     return json.close()
 
 func mode(id: Int) -> String:
-    if targets.bare(id):
+    if targets.is(id, targets.BARE):
         return "unsupported"
     if id == 14 || id == 15:
         return "host_probed"
@@ -129,7 +130,7 @@ uses io:
     json.field("run_mode", mode(id))
     caps.display(id)
     caps.layout(id)
-    if targets.bare(id):
+    if targets.is(id, targets.BARE):
         json.field("unsupported_reason", "requires a boot environment")
     else if id == 14 || id == 15:
         json.key("unsupported_reason")
@@ -141,17 +142,17 @@ uses io:
     json.close()
     let raw = bin.tail(at)
     if !wire.put_view(source.body, 0, raw) || doc.parse(source, raw.len) != 0:
-        return host.fail("invalid release target")
+        return errors.fail("invalid release target")
     bin.rewind(at)
     return record(0, false)
 
 func main() -> Int
 uses io:
-    let end = host.read_args()
-    let option = host.next_arg(0)
-    let check = option < end && host.argument(option, "--check")
-    if option < end && (!check || host.next_arg(option) != end):
-        return host.usage_error("manifest [--check], from the root of the repository")
+    let end = argv.read()
+    let option = argv.next_arg(0)
+    let check = option < end && argv.argument(option, "--check")
+    if option < end && (!check || argv.next_arg(option) != end):
+        return errors.usage_error("manifest [--check], from the root of the repository")
     source = doc.allocate(1048576)
     scratch = wire.allocate(65536)
     defer:
@@ -180,7 +181,7 @@ uses io:
         stream.write(1, wire.text_view("The manifest matches the compiler.\n"))
         return 0
     if check:
-        return host.fail("docs/generated/manifest.json is out of date: run tools/manifest")
+        return errors.fail("docs/generated/manifest.json is out of date: run tools/manifest")
     let folder = files.directory(-100, wire.text_view("docs/generated"), false)
     let leaf = wire.text_view("manifest.json\x00")
     if n < 0:

@@ -50,7 +50,7 @@ uses io:
     let id = str.literal(name)
     let actual = measured(paths.join(dir, id))
     if hash != 0 && hash != actual:
-        return host.failure("unexpected product digest: ", str.text(id))
+        return compiler_errors.failure("unexpected product digest: ", str.text(id))
     return fingerprint(id, actual)
 
 func check_build(root: Int, result: capture.Output, inputs: Int, initial: Int) -> Int

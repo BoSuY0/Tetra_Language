@@ -10,7 +10,8 @@ import lib.sys.linux as linux
 import base.output as bin
 import link.tool as tool
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 func write_file(path: borrow String, text: Int) -> Int
 uses io:
@@ -19,7 +20,7 @@ uses io:
         let fd = linux.openat(-100i64, s.terminated(name).data, 1u64, 0u32)
         let v = s.text(text)
         if fd < 0i64 || linux.write(fd, v.data, v.len as usize) != v.len as i64:
-            return host.fail("cannot prepare a private namespace")
+            return errors.fail("cannot prepare a private namespace")
         linux.close(fd)
     return 0
 
@@ -38,7 +39,7 @@ uses io:
     let user = linux.syscall0(102u64)
     let team = linux.syscall0(104u64)
     if linux.syscall1(272u64, 0x10020000u64) != 0i64:
-        return host.fail("cannot create a private namespace")
+        return errors.fail("cannot create a private namespace")
     write_file("/proc/self/setgroups", s.literal("deny"))
     write_file("/proc/self/uid_map", identity(user))
     return write_file("/proc/self/gid_map", identity(team))
@@ -49,7 +50,7 @@ uses io:
     while i < v.len && w.view_byte(v, i) != 61:
         i += 1
     if i + 1 >= v.len:
-        return host.fail("expected FILE=REPLACEMENT")
+        return errors.fail("expected FILE=REPLACEMENT")
     let target = s.terminated(s.intern(paths.slice(v, 0, i)))
     let source = s.terminated(s.intern(paths.slice(v, i + 1, v.len)))
     unsafe:
@@ -58,21 +59,21 @@ uses io:
         let done = linux.syscall5(165u64, source.data as u64, target.data as u64,
             0u64, 4096u64, 0u64)
         if done != 0i64:
-            return host.fail("cannot replace a file in the private namespace")
+            return errors.fail("cannot replace a file in the private namespace")
     return 1
 
 func main() -> Int
 uses io:
     s.start()
-    host.read_args()
+    argv.read()
     isolate()
-    var at = host.next_arg(0)
-    while !files.equal(host.argument_view(at), "--"):
-        hide(host.argument_view(at))
-        at = host.next_arg(at)
-    at = host.next_arg(at)
+    var at = argv.next_arg(0)
+    while !files.equal(argv.view(at), "--"):
+        hide(argv.view(at))
+        at = argv.next_arg(at)
+    at = argv.next_arg(at)
     tool.reset()
-    while host.argument_view(at).len > 0:
-        tool.option("", host.argument_view(at))
-        at = host.next_arg(at)
+    while argv.view(at).len > 0:
+        tool.option("", argv.view(at))
+        at = argv.next_arg(at)
     return tool.exec(false)

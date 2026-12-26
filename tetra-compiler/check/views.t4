@@ -10,6 +10,7 @@ import base.column as column
 import base.output as bin
 import base.diagnostic as diagnostic
 import base.host as host
+import base.errors as errors
 import check.environments as environments
 import check.generic as gen
 import check.loans as loans
@@ -464,7 +465,7 @@ uses io:
 pub func read(id: Int) -> Int
 uses io:
     lend(id, lex.at() - 1)
-    if !lex.eq(lex.at(), "("):
+    if !lex.is(lex.at(), lex.OPEN):
         escapes(id)
     let ty = sym.typ(id)
     if sym.ordinal(id) != 0:
@@ -559,7 +560,7 @@ func forwards(id: Int, ty: Int) -> Bool:
         return false
     let start = sym.body(id)
     let input = ir.arg(ir.pc() - 1)
-    if start == 0 || !lex.eq(start, "return") || !sym.callable(sym.typ(input)) ||
+    if start == 0 || !lex.is(start, lex.RETURN) || !sym.callable(sym.typ(input)) ||
        sym.borrowed_result(input) || !lex.same(start + 1, sym.argname(id, 0)):
         return false
     let next = start + 2
@@ -720,7 +721,7 @@ uses io:
         var p = moved_fields[i] + 1
         var q = t + 1
         var disjoint = false
-        while lex.eq(p, ".") && lex.eq(q, "."):
+        while lex.is(p, lex.DOT) && lex.is(q, lex.DOT):
             if lex.name(p + 1) != lex.name(q + 1):
                 disjoint = true
                 break
@@ -770,7 +771,7 @@ uses io:
         return 0
     var name = t
     var stop = lex.at()
-    while lex.eq(name, "(") && lex.eq(stop - 1, ")"):
+    while lex.is(name, lex.OPEN) && lex.is(stop - 1, lex.CLOSE):
         name += 1
         stop -= 1
     if target > 65536 && sym.view(target) == 0 && sym.origin(target) == 0:
@@ -1103,7 +1104,7 @@ uses io:
 func slice_result(t: Int, ty: Int) -> Int
 uses io:
     var first = t
-    if lex.eq(t, "return"):
+    if lex.is(t, lex.RETURN):
         first += 1
     let fn_id = sym.current()
     if sources >> INPUT_SHIFT == 1 && lex.at() == first + 1:
@@ -1182,7 +1183,7 @@ uses io:
             places.reserved(inputs[n], 0, t)
             n += 1
     if sym.borrowed_result(sym.current()):
-        if contains(ty, 0) && !lex.eq(t + 1, "none"):
+        if contains(ty, 0) && !lex.is(t + 1, lex.NONE):
             if leases.region() & leases.PARAMETER != 0:
                 leases.returning(t, 25)
                 return ty
@@ -1193,7 +1194,7 @@ uses io:
                     let root = inputs[0]
                     var p = t
                     while p + 2 < lex.at():
-                        if lex.same(p, sym.token(root)) && lex.eq(p + 1, ".") &&
+                        if lex.same(p, sym.token(root)) && lex.is(p + 1, lex.DOT) &&
                            sym.carrier(sym.typ(root)):
                             return lex.named_owner(t, p, p + 2,
                                 "borrowed slice return derives from local owner '", "'")

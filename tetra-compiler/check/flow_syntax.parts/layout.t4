@@ -29,7 +29,7 @@ uses io:
     lines = 1
     rows[1] = 0
     for i in 0..<size:
-        if host.byte_at(i) == 10:
+        if corpus.byte_at(i) == 10:
             lines += 1
             rows[lines] = i + 1
     rows[lines + 1] = size
@@ -40,10 +40,10 @@ uses io:
         hidden[line] = false
         continued[line] = skip > start
         var i = start
-        while i < end && host.byte_at(i) == 32:
+        while i < end && corpus.byte_at(i) == 32:
             i += 1
         margins[line] = i - start
-        top[line] = i == start && !continued[line] && (i == end || host.byte_at(i) != 9)
+        top[line] = i == start && !continued[line] && (i == end || corpus.byte_at(i) != 9)
         i = start
         while i < end && space(at_byte(i)):
             i += 1
@@ -107,7 +107,7 @@ func case_sibling(header: Int, line: Int) -> Bool:
 func copy_line(start: Int, stop: Int) -> Int
 uses io:
     if stop > start:
-        host.generated(wire.view(masked, start, stop - start))
+        corpus.generated(wire.view(masked, start, stop - start))
     return stop
 
 func emit_line(line: Int) -> Int
@@ -119,14 +119,14 @@ uses io:
     if continued[line] || !flow_layout:
         if !continued[line]:
             while i < first && (at_byte(i) == 32 || at_byte(i) == 9):
-                host.append(" ")
+                corpus.append(" ")
                 i += 1
         return copy_line(i, end)
     while depth0 > 0:
         let head = headers[depth0]
         if margins[line] > margins[head] || case_sibling(head, line):
             break
-        host.append("} ")
+        corpus.append("} ")
         prefixes[line] += 2
         depth0 -= 1
     while i < first && at_byte(i) == 32:
@@ -140,16 +140,16 @@ uses io:
         while stop > first && space(at_byte(stop - 1)):
             stop -= 1
         copy_line(first, stop)
-        host.append(" {")
+        corpus.append(" {")
         depth0 += 1
         headers[depth0] = line
     else:
         copy_line(first, right[line])
-    return host.append("\n")
+    return corpus.append("\n")
 
 func layout() -> Bool
 uses io:
-    host.reset_document()
+    corpus.reset_document()
     layout_witness = first_flow_header()
     flow_layout = layout_witness != 0
     last = 0
@@ -161,7 +161,7 @@ uses io:
         preceding[line] = last
         if hidden[line] || flow_layout && blank(line) && !continued[line]:
             if line < lines || flow_layout:
-                host.append("\n")
+                corpus.append("\n")
             continue
         if flow_layout && !continued[line]:
             let start = rows[line]
@@ -180,9 +180,9 @@ uses io:
     if pending > 0:
         return report(MISSING, lines, 1)
     while depth0 > 0:
-        host.append("}\n")
+        corpus.append("}\n")
         depth0 -= 1
-    host.append("\n")
+    corpus.append("\n")
     return true
 
 // An inserted close refers to the last physical source line. Its exclusive
@@ -203,7 +203,7 @@ func row(t: Int) -> Int:
 
 func column(t: Int) -> Int:
     let line = lex.line(t)
-    if lex.kind(t) == 0 && lex.begin(t) == host.length() - 1:
+    if lex.kind(t) == 0 && lex.begin(t) == corpus.length() - 1:
         if hidden[lines]:
             return 1
         return size - rows[lines] + 1

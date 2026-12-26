@@ -2,7 +2,8 @@ module backend_operators
 
 import check.lexer as lex
 import lib.core.string.utf8 as utf8
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 func rank(t: Int) -> Int:
     if lex.eq(t, "||"):
@@ -35,22 +36,22 @@ func compound(t: Int) -> Bool:
 // Include prefixes, extensions, invalid pairs and a non-operator byte.
 func spellings(chars: borrow String) -> Int
 uses io:
-    let base = host.append(chars)
+    let base = corpus.append(chars)
     var limit = 1
     var n = 0
     while n <= 3:
         var i = 0
         while i < limit:
-            let start = host.length()
+            let start = corpus.length()
             var k = i
             var j = 0
             while j < n:
-                host.generated(host.view(base + k % chars.len, 1))
+                corpus.generated(corpus.view(base + k % chars.len, 1))
                 k /= chars.len
                 j += 1
             let token = lex.span(start, n, 0)
             if lex.precedence(token) != rank(token) || lex.assignment(token) != compound(token):
-                return host.failure("unexpected operator: ", host.view(start, n))
+                return errors.failure("unexpected operator: ", corpus.view(start, n))
             i += 1
         limit *= chars.len
         n += 1
@@ -61,28 +62,48 @@ uses io:
 func boundaries() -> Int
 uses io:
     let bytes = "abcdefghijklmnopqrstuvwxyzΩ☀\xf0\x90\x80\x80\x80"
-    let base = host.append(bytes)
+    let base = corpus.append(bytes)
     for start in 0..<bytes.len:
         for end in start..<(bytes.len + 1):
-            let text = host.view(base + start, end - start)
+            let text = corpus.view(base + start, end - start)
             if lex.invalid_utf8(text) != utf8.invalid_at(text.data, text.len):
-                return host.fail("incorrect UTF-8 error offset")
+                return errors.fail("incorrect UTF-8 error offset")
+    return 0
+
+// Signs with the same start and words with the same start keep apart.
+func numbers() -> Int
+uses io:
+    let text = "<< <<= <= < > >= >> >>= ..< ..= .. . -> while whil whiles none __method x 7"
+    let base = corpus.append(text)
+    let first = lex.scan(base)
+    let signs: []Int = [lex.SHIFT_LEFT, 0, lex.AT_MOST, lex.LESS, lex.MORE, lex.AT_LEAST,
+        lex.SHIFT_RIGHT, 0, lex.UNTIL, lex.THROUGH, lex.DOT, lex.DOT, lex.DOT, lex.ARROW,
+        lex.WHILE, 1, 1, lex.NONE, lex.METHOD, 1, 2]
+    for i in 0..<signs.len:
+        let number = lex.sign(first + i)
+        if signs[i] == 0 && (number == lex.SHIFT_LEFT || number == lex.SHIFT_RIGHT):
+            return errors.fail("a compound assignment has the number of a shift")
+        if signs[i] != 0 && number != signs[i]:
+            return errors.fail("wrong number of a sign or a word")
+        if (lex.kind(first + i) == 1) != (i > 13 && i < 20):
+            return errors.fail("a number changes the kind of a word")
     return 0
 
 func main() -> Int
-uses io:
+uses alloc, io, mem:
     boundaries()
+    numbers()
     spellings("|&=!<>^+-*/%x")
-    let base = host.append("{}}x")
+    let base = corpus.append("{}}x")
     let first = lex.placed(base, 1, 2, 1, 5)
     lex.placed(base + 1, 1, 2, 2, 1)
     let last = lex.placed(base + 2, 1, 2, 3, 1)
     let next = lex.placed(base + 3, 1, 1, 4, 1)
     lex.seek(first)
     if lex.skip_block(false, 1) != last || lex.at() != last:
-        return host.fail("dedent within nested braces")
+        return errors.fail("dedent within nested braces")
     lex.seek(first)
     if lex.skip_block(true, 1) != last || lex.at() != next:
-        return host.fail("wrong closing delimiter")
-    print("PASS prefixes, extensions, invalid pairs and nested blocks\n")
+        return errors.fail("wrong closing delimiter")
+    print("PASS prefixes, extensions, invalid pairs, numbers and nested blocks\n")
     return 0

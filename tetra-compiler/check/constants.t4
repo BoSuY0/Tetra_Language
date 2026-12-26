@@ -9,6 +9,8 @@ import check.code as ir
 import check.dynamic as witness
 import check.members as members
 import base.host as host
+import base.errors as errors
+import base.targets as targets
 import check.roots as roots
 import check.symbols as sym
 import check.widths as widths
@@ -69,8 +71,8 @@ uses io:
     // by a discarded body has no emitted code and must not reach the entry.
     if on_exit != 0 && !ir.needed(on_exit):
         on_exit = 0
-    if on_exit != 0 && host.wasm():
-        return host.fail("actor and time runtime not supported on wasm32")
+    if on_exit != 0 && targets.has(targets.MODULE):
+        return errors.fail("actor and time runtime not supported on wasm32")
     if count == 0 && on_exit == 0 && roots.size() == 0 || main_id == 0 && !library:
         return 0
     var origin = main_id
@@ -78,7 +80,7 @@ uses io:
         origin = initialized[0]
     let id = sym.fresh(1, sym.token(origin), 3, false)
     sym.signature(id, 1, sym.effect(main_id), 0)
-    let standalone = host.wasm() || library
+    let standalone = targets.has(targets.MODULE) || library
     if standalone:
         initializer = id
     else:
@@ -132,9 +134,9 @@ uses io:
     let first = lex.at()
     let unit = sym.owner(sym.current())
     var i = first
-    while lex.kind(i) != 0 && !lex.eq(i, ";") && !lex.eq(i, "}"):
+    while lex.kind(i) != 0 && !lex.is(i, lex.SEMICOLON) && !lex.is(i, lex.END):
         if i != first && lex.line(i) != lex.line(i - 1):
-            if lex.precedence(i - 1) > 0 || lex.eq(i - 1, "(") || lex.precedence(i) > 0:
+            if lex.precedence(i - 1) > 0 || lex.is(i - 1, lex.OPEN) || lex.precedence(i) > 0:
                 return false
             break
         if lex.kind(i) == 2:
@@ -146,7 +148,8 @@ uses io:
             let id = sym.lookup(unit, i)
             if sym.kind(id) != 1 || sym.typ(id) != 1:
                 return false
-        else if !lex.eq(i, "(") && !lex.eq(i, ")") && !lex.eq(i, "~") && lex.precedence(i) < 5:
+        else if !lex.is(i, lex.OPEN) && !lex.is(i, lex.CLOSE) && !lex.is(i, lex.TILDE) &&
+           lex.precedence(i) < 5:
             return false
         i += 1
     return i > first
@@ -166,17 +169,17 @@ func boolean(value: Bool) -> Int:
 func atom(unit: Int) -> Int
 uses io:
     let t = lex.take()
-    if lex.eq(t, "("):
+    if lex.is(t, lex.OPEN):
         let grouped = evaluate(unit, 1)
         lex.need(")")
         return grouped
-    if lex.eq(t, "!"):
+    if lex.is(t, lex.NOT):
         let flag = atom(unit)
         if current_type != 2:
             return lex.syntax(t, "expected a boolean constant")
         return boolean(flag == 0)
-    if lex.eq(t, "-") || lex.eq(t, "~"):
-        if lex.eq(t, "-") && lex.kind(lex.at()) == 2 && lex.literal_type(lex.at()) == 1:
+    if lex.is(t, lex.MINUS) || lex.is(t, lex.TILDE):
+        if lex.is(t, lex.MINUS) && lex.kind(lex.at()) == 2 && lex.literal_type(lex.at()) == 1:
             if lex.wide(lex.at(), 6) == 0x80000000u32 as Int:
                 lex.take()
                 current_type = 1
@@ -184,13 +187,13 @@ uses io:
         let n = atom(unit)
         if current_type != 1:
             return lex.syntax(t, "expected a signed integer constant")
-        if lex.eq(t, "-"):
+        if lex.is(t, lex.MINUS):
             mutations.negation(t, current_type)
             return checked(t, -(n as i64))
         return ~n
-    if lex.eq(t, "true") || lex.eq(t, "false"):
+    if lex.is(t, lex.TRUE) || lex.is(t, lex.FALSE):
         mutations.record(t, 2)
-        return boolean(lex.eq(t, "true"))
+        return boolean(lex.is(t, lex.TRUE))
     if lex.kind(t) == 2:
         current_type = lex.literal_type(t)
         return lex.number(t)
@@ -231,42 +234,42 @@ uses io:
             continue
         if rank == 3 && current_type == left && (left == 1 || left == 2):
             mutations.record(op, left)
-            n = boolean((n == rhs) == lex.eq(op, "=="))
+            n = boolean((n == rhs) == lex.is(op, lex.EQUAL))
             continue
         if left != 1 || current_type != 1:
             return lex.syntax(op, "expected i32 constant operands")
         mutations.record(op, left)
-        if lex.eq(op, "<"):
+        if lex.is(op, lex.LESS):
             n = boolean(n < rhs)
-        else if lex.eq(op, ">"):
+        else if lex.is(op, lex.MORE):
             n = boolean(n > rhs)
-        else if lex.eq(op, "<="):
+        else if lex.is(op, lex.AT_MOST):
             n = boolean(n <= rhs)
-        else if lex.eq(op, ">="):
+        else if lex.is(op, lex.AT_LEAST):
             n = boolean(n >= rhs)
-        else if lex.eq(op, "+"):
+        else if lex.is(op, lex.PLUS):
             n = checked(op, n as i64 + rhs as i64)
-        else if lex.eq(op, "-"):
+        else if lex.is(op, lex.MINUS):
             n = checked(op, n as i64 - rhs as i64)
-        else if lex.eq(op, "*"):
+        else if lex.is(op, lex.STAR):
             n = checked(op, n as i64 * rhs as i64)
-        else if lex.eq(op, "/") || lex.eq(op, "%"):
+        else if lex.is(op, lex.SLASH) || lex.is(op, lex.PERCENT):
             if rhs == 0:
                 return lex.error(op, "constant division by zero")
-            if lex.eq(op, "/"):
+            if lex.is(op, lex.SLASH):
                 n = checked(op, n as i64 / rhs as i64)
             else:
                 n = n % rhs
-        else if lex.eq(op, "&"):
+        else if lex.is(op, lex.AMPERSAND):
             n = n & rhs
-        else if lex.eq(op, "|"):
+        else if lex.is(op, lex.BAR):
             n = n | rhs
-        else if lex.eq(op, "^"):
+        else if lex.is(op, lex.CARET):
             n = n ^ rhs
-        else if lex.eq(op, "<<") || lex.eq(op, ">>"):
+        else if lex.is(op, lex.SHIFT_LEFT) || lex.is(op, lex.SHIFT_RIGHT):
             if rhs < 0 || rhs >= 32:
                 return lex.error(op, "constant shift outside i32")
-            if lex.eq(op, "<<"):
+            if lex.is(op, lex.SHIFT_LEFT):
                 n = checked(op, n as i64 << rhs)
             else:
                 n = n >> rhs
@@ -279,11 +282,11 @@ uses io:
 pub func element(unit: Int, expected: Int) -> Int
 uses io:
     let start = lex.at()
-    let negative = lex.eq(start, "-")
+    let negative = lex.is(start, lex.MINUS)
     var token = start
     if negative:
         token += 1
-    if lex.kind(token) == 2 && (lex.eq(token + 1, ",") || lex.eq(token + 1, "]")):
+    if lex.kind(token) == 2 && (lex.is(token + 1, lex.COMMA) || lex.is(token + 1, lex.RIGHT)):
         let suffix = lex.literal_suffix(token)
         var item = expected
         if item == 0:
@@ -327,7 +330,7 @@ uses io:
         if lex.kind(i) == 2:
             if lex.literal_type(i) != 1:
                 return false
-        else if !lex.eq(i, "(") && !lex.eq(i, ")") && !lex.eq(i, "~") &&
+        else if !lex.is(i, lex.OPEN) && !lex.is(i, lex.CLOSE) && !lex.is(i, lex.TILDE) &&
            lex.precedence(i) < 5:
             return false
         i += 1

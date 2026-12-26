@@ -16,7 +16,8 @@ import lib.core.wire as w
 import lib.sys.linux as linux
 import base.output as bin
 import reference_text as ops
-import base.host as host
+import base.argv as argv
+import base.errors as errors
 
 const RUNS: Int = 30
 
@@ -30,10 +31,10 @@ func argument(index: Int) -> Int
 uses io:
     var at = 0
     for i in 0..<index:
-        at = host.next_arg(at)
-    if at >= host.end_args():
+        at = argv.next_arg(at)
+    if at >= argv.end():
         return 0
-    return s.intern(host.argument_view(at))
+    return s.intern(argv.view(at))
 
 func save(path: Int, text: Int, mode: Int) -> Int
 uses io:
@@ -41,14 +42,14 @@ uses io:
     unsafe:
         let fd = linux.syscall3(2u64, s.terminated(path).data as u64, 524865u64, mode as u64)
         if fd < 0i64:
-            return host.fail("cannot create a measurement fixture")
+            return errors.fail("cannot create a measurement fixture")
         let data = s.text(text)
         var done = 0
         while done < data.len:
             let n = linux.syscall3(1u64, fd as u64, data.data as u64 + done as u64,
                 (data.len - done) as u64)
             if n <= 0i64:
-                return host.fail("cannot write a measurement fixture")
+                return errors.fail("cannot write a measurement fixture")
             done += n as Int
         linux.syscall1(3u64, fd as u64)
     return 0
@@ -85,7 +86,7 @@ uses io:
         let first = ops.find(edit, s.literal(":"), 2)
         let arrow = ops.find(edit, s.literal("=>"), 0)
         if first < 3 || arrow < first + 3:
-            return host.fail("invalid measurement edit")
+            return errors.fail("invalid measurement edit")
         let files = w.view_byte(v, 0)
         var number = 0
         for k in 2..<first:
@@ -95,7 +96,7 @@ uses io:
             let next = ops.replaced(result, ops.cut(edit, first + 3, arrow),
                 ops.cut(edit, arrow + 2, v.len), 1)
             if next == result:
-                return host.fail("a measurement edit does not apply")
+                return errors.fail("a measurement edit does not apply")
             result = next
         i += 1
     return result
@@ -219,13 +220,13 @@ uses io:
 func main() -> Int
 uses io:
     s.start()
-    host.read_args()
+    argv.read()
     let mode = argument(1)
     root = argument(2)
     templates = argument(3)
     sampler = argument(4)
     if sampler == 0:
-        return host.fail("expected a mode, a directory, the templates and the compiler")
+        return errors.fail("expected a mode, a directory, the templates and the compiler")
     digest = content.file(sampler).hash
     edits = 5
     if s.is(mode, "pairs"):
@@ -235,4 +236,4 @@ uses io:
     edits = 6
     if s.is(mode, "soak"):
         return soak(w.view_byte(s.text(argument(5)), 0) - 48)
-    return host.fail("unknown measurement fixture")
+    return errors.fail("unknown measurement fixture")

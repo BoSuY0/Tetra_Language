@@ -5,7 +5,7 @@ module check.places
 import check.lexer as lex
 import base.output as bin
 import base.diagnostic as diagnostic
-import base.host as host
+import base.corpus as corpus
 import check.writeback as writeback
 
 const RESTORE: Int = 0
@@ -410,7 +410,7 @@ pub func loop_scope(limit: Int) -> Int:
 
 pub func end(path: Int) -> Int:
     var i = path + 1
-    while lex.member(i) && !lex.eq(i + 2, "("):
+    while lex.member(i) && !lex.is(i + 2, lex.OPEN):
         i += 2
     return i
 
@@ -427,7 +427,7 @@ pub func covers(a: Int, b: Int) -> Bool:
     var j = b + 1
     let stop = end(a)
     while i < stop:
-        if b == 0 || !lex.eq(j, ".") || !lex.same(i + 1, j + 1):
+        if b == 0 || !lex.is(j, lex.DOT) || !lex.same(i + 1, j + 1):
             return false
         i += 2
         j += 2
@@ -507,12 +507,12 @@ func initialized(slot: Int, t: Int, key: Int, store: Bool) -> Int
 uses io:
     let cell = CELLS + slot
     var i = heads[cell] as Int
-    if i == 0 || !lex.eq(t + 1, "["):
+    if i == 0 || !lex.is(t + 1, lex.LEFT):
         return slot
     if store:
         // A mutable index does not prove a particular slot was filled.
         // Preserve the live-cell check when the loop or branch rejoins.
-        if key < 0 && (lex.eq(-key - 1, "var") || !lex.eq(t + 3, "]")):
+        if key < 0 && (lex.is(-key - 1, lex.VAR) || !lex.is(t + 3, lex.RIGHT)):
             return record(cell, 0, FILLED, t)
         return record(cell, key, FILLED, t)
     while i != 0:
@@ -538,7 +538,7 @@ uses io:
         while i != 0:
             if reasons[i] == EMPTY as u8:
                 let key = -indices[-paths[i]]
-                if key > 0 && (key == token || token == 0 && lex.eq(key - 1, "var")) &&
+                if key > 0 && (key == token || token == 0 && lex.is(key - 1, lex.VAR)) &&
                    !restored(i):
                     return lex.ownership(t, "collection element take requires a stable index")
             i = previous[i] as Int
@@ -570,9 +570,9 @@ pub func exposed(id: Int) -> Bool:
 func displacement(t: Int) -> Int
 uses io:
     let op = end(t) + 2
-    if lex.eq(op, "]"):
+    if lex.is(op, lex.RIGHT):
         return 0
-    if lex.eq(op, "-"):
+    if lex.is(op, lex.MINUS):
         return -lex.number(op + 1)
     return lex.number(op + 1)
 
@@ -652,11 +652,11 @@ uses io:
         return lex.named_owner(t, t, t, "resource '", "' consumed more than once in this call")
     var first = t
     var last = t
-    let projection = lex.eq(t, "[") || lex.eq(t, ".")
+    let projection = lex.is(t, lex.LEFT) || lex.is(t, lex.DOT)
     if projection && t > 1 && lex.kind(t - 1) == 1:
         last -= 1
         first = last
-        while first > 2 && lex.eq(first - 1, ".") && lex.kind(first - 2) == 1:
+        while first > 2 && lex.is(first - 1, lex.DOT) && lex.kind(first - 2) == 1:
             first -= 2
     else if lex.kind(t) == 1:
         last = end(t) - 1
@@ -703,9 +703,9 @@ uses io:
 pub func ambiguous(t: Int) -> Int
 uses io:
     var first = t
-    if lex.eq(t, "return") || lex.eq(t, "throw"):
+    if lex.is(t, lex.RETURN) || lex.is(t, lex.THROW):
         first += 1
-    if lex.kind(first) == 1 && !lex.eq(first + 1, "("):
+    if lex.kind(first) == 1 && !lex.is(first + 1, lex.OPEN):
         return lex.named_owner(t, first, end(first) - 1, "ambiguous resource provenance for '",
             "' after control-flow merge")
     return lex.ownership(t, "ambiguous island provenance after control-flow merge")
@@ -797,7 +797,7 @@ uses io:
     if part > 0:
         let start = bin.pos()
         bin.raw("use after move: cannot use consumed value '")
-        bin.append(host.view(lex.begin(name), lex.end(name) - lex.begin(name)))
+        bin.append(corpus.view(lex.begin(name), lex.end(name) - lex.begin(name)))
         bin.raw(".$case")
         bin.number((part - 1) / 32)
         bin.raw(".payload")
@@ -807,7 +807,7 @@ uses io:
         return lex.detail(t, "", bin.tail(start))
     if part == MERGED:
         let start = bin.pos()
-        let local = host.view(lex.begin(name), lex.end(name) - lex.begin(name))
+        let local = corpus.view(lex.begin(name), lex.end(name) - lex.begin(name))
         bin.append(local)
         bin.raw("': value '")
         bin.append(local)
@@ -842,7 +842,7 @@ pub func recipient(id: Int) -> Int:
 
 pub func observation(slot: Int, t: Int) -> Int:
     let size = lengths[heads[slot] as Int]
-    if size == 0 || !lex.eq(t + 1, ".") || !lex.eq(t + 2, "len"):
+    if size == 0 || !lex.is(t + 1, lex.DOT) || !lex.eq(t + 2, "len"):
         return 0
     var source = slot
     var depth = 0
@@ -919,12 +919,12 @@ pub func read(slot: Int, t: Int, text: Bool) -> Int
 uses io:
     if dead:
         return slot
-    if loop_depth != 0 && !lex.eq(t + 1, "="):
+    if loop_depth != 0 && !lex.is(t + 1, lex.ASSIGN):
         touch(slot, t)
         if text:
             touch_text(slot, t)
     if heads[slot] != 0:
-        if !lex.eq(t + 1, "="):
+        if !lex.is(t + 1, lex.ASSIGN):
             var i = heads[slot] as Int
             while i != 0:
                 if reasons[i] == RESTORE as u8 && covers(paths[i], -16384):
@@ -932,7 +932,7 @@ uses io:
                 if reasons[i] == WATCH as u8:
                     writeback.preserve(-16384 - paths[i], t)
                 i = previous[i] as Int
-        if text && lends && !lex.eq(end(t), "="):
+        if text && lends && !lex.is(end(t), lex.ASSIGN):
             var k = heads[slot] as Int
             while k != 0 && !(reasons[k] == RESTORE as u8 && covers(paths[k], -16384)):
                 if reasons[k] == ENDED as u8 && given_part(slot, k, t):
@@ -942,8 +942,8 @@ uses io:
         if cause == SUSPEND:
             return -SUSPEND
         let replaceable = cause != CONDITIONAL &&
-            (cause != CONSUMED || lex.eq(t + 1, ".") || owners[slot] != 0)
-        let repair = lex.eq(end(t), "=") && replaceable
+            (cause != CONSUMED || lex.is(t + 1, lex.DOT) || owners[slot] != 0)
+        let repair = lex.is(end(t), lex.ASSIGN) && replaceable
         if cause != 0 && !repair && observation(slot, t) == 0:
             // The symbol table knows the source of a revoked loan.
             return 0
@@ -987,7 +987,7 @@ uses io:
     var i = 0
     while i < count:
         if releases[i] != 0 && held[i] as Int == id - 65536 && overlaps(held_path[i], path):
-            if lex.kind(t) == 1 && lex.eq(end(t), "="):
+            if lex.kind(t) == 1 && lex.is(end(t), lex.ASSIGN):
                 return lex.named_owner(t, t, end(t) - 1, "cannot overwrite '",
                     "' because it is scheduled for drop by defer")
             return lex.ownership(t, "value is scheduled for drop by defer")
@@ -1046,7 +1046,7 @@ uses io:
     while i < count:
         if held[i] as Int == slot && overlaps(held_path[i], path):
             if !registering || i < prior:
-                if releases[i] == MOVE as u8 && registering && t > 2 && lex.eq(t - 2, "drop"):
+                if releases[i] == MOVE as u8 && registering && t > 2 && lex.is(t - 2, lex.DROP):
                     return lex.ownership(t, "deferred cleanup: already scheduled for drop by defer")
                 return lex.ownership(t, "deferred cleanup would use a moved value")
             releases[i] = MOVE as u8
@@ -1063,7 +1063,7 @@ uses io:
     while h < count:
         let t = held_path[h]
         var i = heads[held[h] as Int] as Int
-        while i != 0 && !(lex.eq(t + 1, ".") && lex.eq(t + 2, "len")):
+        while i != 0 && !(lex.is(t + 1, lex.DOT) && lex.eq(t + 2, "len")):
             if reasons[i] == EMPTY as u8 && !restored(i) && lex.kind(t) == 1:
                 let base = receivers[-paths[i]]
                 if covers(base, t) || covers(t, base):
@@ -1081,13 +1081,13 @@ uses io:
     if path != 0:
         keep_lenders(slot)
     while index > 0:
-        let exits = lex.eq(t - 1, "return") && !registering
+        let exits = lex.is(t - 1, lex.RETURN) && !registering
         // A whole value passed by consume may exit the loop on this path.
         // Keep the move in the branch journal until we see the actual edge.
         let whole = index == slot && field == t && t != 0 && end(t) == t + 1 &&
             owners[index] == 0 && !registering
         if index <= repeated && !exits && !whole &&
-           (field == 0 || owners[index] == 0 || !lex.eq(t - 1, "=")):
+           (field == 0 || owners[index] == 0 || !lex.is(t - 1, lex.ASSIGN)):
             if lex.kind(t) == 1:
                 return lex.named_owner(t, t, end(t) - 1, "cannot use consumed value '",
                     "' on the next iteration: cannot consume an outer owner in a repeated block")
@@ -1253,8 +1253,9 @@ uses io:
         return false
     let i = end(a)
     let j = end(b)
-    return i - a == j - b && lex.eq(i, "[") && lex.eq(j, "[") && lex.eq(i + 2, "]") &&
-        lex.eq(j + 2, "]") && lex.kind(i + 1) == 2 && lex.kind(j + 1) == 2 &&
+    return i - a == j - b && lex.is(i, lex.LEFT) && lex.is(j, lex.LEFT) &&
+           lex.is(i + 2, lex.RIGHT) &&
+        lex.is(j + 2, lex.RIGHT) && lex.kind(i + 1) == 2 && lex.kind(j + 1) == 2 &&
         lex.number(i + 1) != lex.number(j + 1)
 
 pub func lent_by(loan: Int, owner: Int, name: Int, path: Int) -> Bool
@@ -1470,10 +1471,10 @@ uses io:
     while i < changes:
         i += 1
         let slot = slots[i] as Int
-        if slot < ALIASES && !(explicit && lex.eq(t, "break")):
+        if slot < ALIASES && !(explicit && lex.is(t, lex.BREAK)):
             carried(i)
         if slot <= repeated && reasons[i] == CONSUMED as u8 && !restored(i) &&
-           !(explicit && lex.eq(t, "break")):
+           !(explicit && lex.is(t, lex.BREAK)):
             let source = paths[i]
             if explicit:
                 return lex.named_owner(t, source, source, "cannot use consumed value '",
@@ -1496,7 +1497,7 @@ uses io:
         i += 1
         let slot = slots[i] as Int
         if slot < ALIASES:
-            let moved = lex.eq(t, "break") && (reasons[i] == CONSUMED as u8 ||
+            let moved = lex.is(t, lex.BREAK) && (reasons[i] == CONSUMED as u8 ||
                 reasons[i] == MOVE as u8 && paths[i] == 0 && owners[slot] == 0)
             let kept = reasons[i] == WATCH as u8 || reasons[i] == LEND as u8 ||
                 reasons[i] == ENDED as u8 || reasons[i] == SHARED as u8

@@ -31,9 +31,10 @@ uses io:
 // `before` is what the copy does in front of the last use, `later` what the moved arguments
 // behind this one do. Those can come first now.
 func quiet(before: Int, later: Int, times: Int) -> Bool:
-    if shared && (times > 1 || before & (READS | BRANCHES | REPEATS) != 0 || later & READS != 0):
+    let read = later & ir.READS != 0 || before & (ir.READS | BRANCHES | REPEATS) != 0
+    if shared && (times > 1 || read):
         return false
-    return before & WRITES == 0
+    return before & ir.WRITES == 0
 
 func moves(k: Int, before: Int, later: Int, times: Int) -> Bool
 uses io:
@@ -50,8 +51,8 @@ uses io:
     if tag == ir.FIELD || tag == ir.LENGTH || tag == ir.DEREF:
         return quiet(before, later, times)
     if tag == ir.INDEX:
-        if detail >= 0 && (detail == ir.FIXED_CHECK || times != 1 || later & FAULTS != 0 ||
-           before & (FAULTS | BRANCHES | REPEATS) != 0):
+        if detail >= 0 && (detail == ir.FIXED_CHECK || times != 1 || later & ir.FAULTS != 0 ||
+           before & (ir.FAULTS | BRANCHES | REPEATS) != 0):
             return false
         return quiet(before, later, times)
     if tag == ir.BINARY:

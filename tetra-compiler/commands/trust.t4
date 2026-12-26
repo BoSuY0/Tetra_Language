@@ -14,7 +14,7 @@ import build.toon_reader as reader
 import commands.vault as vault
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.argv as argv
 
 func entry(id: Int) -> Int
 uses io:
@@ -55,9 +55,9 @@ uses io:
 
 pub func run(op: Int) -> Int
 uses io:
-    if !host.argument(op, "snapshot"):
+    if !argv.argument(op, "snapshot"):
         return output.invalid("usage: tetra eco trust snapshot --lock FILE [options]")
-    let result = flags.command(host.next_arg(op), "lock: store: o: format:",
+    let result = flags.command(argv.next_arg(op), "lock: store: o: format:",
         "Write a trust snapshot from --lock FILE and the local vault.")
     if result >= 0:
         return result

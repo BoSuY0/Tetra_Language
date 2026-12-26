@@ -3,7 +3,7 @@
 module base.column
 
 import lib.sys.linux as linux
-import base.host as host
+import base.errors as errors
 
 // The size of a mapping is an Int.
 const MOST: Int = 536870910
@@ -19,13 +19,13 @@ uses io:
 func allocate(n: Int, mode: u64) -> ptr
 uses io:
     if n < 1 || n > MOST:
-        host.fail("a table holds 1 to 536870910 entries")
+        errors.fail("a table holds 1 to 536870910 entries")
     let bytes = ((n + 1) * 4) as usize
     let flags = mode | linux.MAP_ANONYMOUS as u64
     let access = (linux.PROT_READ | linux.PROT_WRITE) as u64
     let rc = linux.mmap(0usize, bytes, access, flags, -1i64, 0u64)
     if rc <= 0i64:
-        host.fail("cannot allocate compiler column")
+        errors.fail("cannot allocate compiler column")
     unsafe:
         __method.write(rc as *mut Int, n)
         return rc as ptr
@@ -39,14 +39,14 @@ func count(handle: ptr) -> Int
 uses io:
     let nil: ptr = 0
     if handle == nil:
-        return host.fail("missing compiler column")
+        return errors.fail("missing compiler column")
     unsafe:
         return __method.read(handle as *const Int)
 
 func slot(handle: ptr, i: Int) -> *mut Int
 uses io:
     if i < 0 || i >= count(handle):
-        host.fail("compiler column index out of range")
+        errors.fail("compiler column index out of range")
     unsafe:
         return __method.offset(handle as *mut Int, (i + 1) as isize)
 
@@ -64,19 +64,19 @@ uses io:
 pub func wide(n: Int) -> ptr
 uses io:
     if n <= 0 || n > 8388608:
-        host.fail("invalid 64-bit column size")
+        errors.fail("invalid 64-bit column size")
     return reserve(n * 2)
 
 pub func load(handle: ptr, index: Int) -> i64
 uses io:
     if index < 0 || index >= 8388608:
-        host.fail("64-bit column index out of range")
+        errors.fail("64-bit column index out of range")
     return read(handle, index * 2) as u32 as i64 | read(handle, index * 2 + 1) as i64 << 32
 
 pub func store(handle: ptr, index: Int, value: i64) -> Int
 uses io:
     if index < 0 || index >= 8388608:
-        return host.fail("64-bit column index out of range")
+        return errors.fail("64-bit column index out of range")
     write(handle, index * 2, value as Int)
     write(handle, index * 2 + 1, (value >> 32) as Int)
     return index
@@ -88,7 +88,7 @@ uses io:
         let bytes = ((count(handle) + 1) * 4) as usize
         unsafe:
             if linux.munmap(handle as usize, bytes) != 0i64:
-                host.fail("cannot release compiler column")
+                errors.fail("cannot release compiler column")
     return nil
 
 // Tables that grow with their entries. An entry that was never put is zero, also in a table
@@ -134,7 +134,7 @@ uses io:
             break
         room *= 2
     if room <= i || room <= n:
-        host.fail("a table needs more than 536870910 entries")
+        errors.fail("a table needs more than 536870910 entries")
     let next = reserve(room)
     for k in 0..<n:
         write(next, k, read(handle, k))

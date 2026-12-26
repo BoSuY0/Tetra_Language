@@ -30,7 +30,7 @@ uses io:
     var i: Int = 0
     while i < count:
         let id = methods[i]
-        if receivers[i] == ty && sym.owner(id) == unit && lex.eq(sym.token(id), "drop"):
+        if receivers[i] == ty && sym.owner(id) == unit && lex.is(sym.token(id), lex.DROP):
             if sym.size(id) != 1 || sym.mode(id, 0) != 2 || sym.argtype(id, 0) != ty:
                 return lex.ownership(t, "drop requires an inout receiver")
             if sym.typ(id) != 0 || sym.asynchronous(id):

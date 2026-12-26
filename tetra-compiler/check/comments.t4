@@ -4,7 +4,8 @@ module check.comments
 import check.quoted as quoted
 import lib.core.string.utf8 as utf8
 import lib.core.wire as wire
-import base.host as host
+import base.corpus as corpus
+import base.errors as errors
 
 // A span stores start and exclusive end as big-endian u32, then 1 for
 // a block or 0 for a line. Only read the output buffers on success.
@@ -24,7 +25,7 @@ func problem(file: wire.View, offset: Int, message: borrow String, hint: borrow 
     var row = 1
     var margin = 0
     for i in 0..<offset:
-        if host.byte_at(i) == 10:
+        if corpus.byte_at(i) == 10:
             row += 1
             margin = i + 1
     return Result(count: -1, file: file, code: wire.text_view("TETRA0001"),
@@ -37,15 +38,15 @@ func problem(file: wire.View, offset: Int, message: borrow String, hint: borrow 
 pub func mask(limit: Int, file: wire.View, output: inout wire.Buffer,
     spans: inout wire.Buffer) -> Result
 uses io:
-    if limit < 0 || limit > host.length():
-        host.fail("invalid comment mask range")
-    let source = host.view(0, limit)
+    if limit < 0 || limit > corpus.length():
+        errors.fail("invalid comment mask range")
+    let source = corpus.view(0, limit)
     let bad = utf8.invalid_at(source.data, source.len)
     if bad >= 0:
         return problem(file, bad, "invalid UTF-8 encoding",
             "Save the source as UTF-8 before parsing.")
     if !wire.put_view(output, 0, source):
-        host.fail("comment mask output limit")
+        errors.fail("comment mask output limit")
     var count = 0
     var i = 0
     while i < limit:
@@ -61,17 +62,17 @@ uses io:
             continue
         let at = count * SPAN
         var block = 0
-        if host.byte_at(i + 1) == 42:
+        if corpus.byte_at(i + 1) == 42:
             block = 1
         if !wire.put_u32be(spans, at, i as u32) ||
            !wire.put_u32be(spans, at + 4, end as u32) ||
            !wire.put_byte(spans, at + 8, block as u8):
-            host.fail("comment span output limit")
+            errors.fail("comment span output limit")
         count += 1
         while i < end:
-            let c = host.byte_at(i)
+            let c = corpus.byte_at(i)
             if c != 10 && c != 13 && !wire.put_byte(output, i, 32u8):
-                host.fail("comment mask output limit")
+                errors.fail("comment mask output limit")
             i += 1
     let empty = wire.text_view("")
     return Result(count: count, file: file, code: empty, severity: empty,

@@ -3,7 +3,6 @@
 module codegen.x64_lanes
 
 import codegen.abi as abi
-import check.lexer as lex
 import check.code as ir
 import base.output as bin
 import opt.lanes as lanes
@@ -43,14 +42,14 @@ func calculate(t: Int, lane: Int, n: Int) -> Int:
     if sym.floating(lane):
         if lane == sym.F64:
             bin.byte0(0x66)
-        if lex.eq(t, "+"):
+        if t == ir.ADD:
             return bin.triple(0xf, 0x58, 0xc1)
-        if lex.eq(t, "-"):
+        if t == ir.SUB:
             return bin.triple(0xf, 0x5c, 0xc1)
-        if lex.eq(t, "*"):
+        if t == ir.MUL:
             return bin.triple(0xf, 0x59, 0xc1)
         return bin.triple(0xf, 0x5e, 0xc1)
-    if lex.eq(t, "*"):
+    if t == ir.MUL:
         if n == 16:
             bin.triple(0x62, 0xf2, 0x7d)
             bin.byte0(0x48)
@@ -62,9 +61,9 @@ func calculate(t: Int, lane: Int, n: Int) -> Int:
     var code = 0xfe
     if lanes.wide(lane):
         code = 0xd4
-        if lex.eq(t, "-"):
+        if t == ir.SUB:
             code = 0xfb
-    else if lex.eq(t, "-"):
+    else if t == ir.SUB:
         code = 0xfa
     bin.triple(0x66, 0xf, code)
     return bin.byte0(0xc1)

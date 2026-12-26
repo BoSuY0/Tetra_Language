@@ -13,7 +13,7 @@ import base.output as bin
 import base.json_writer as json
 import base.column as table
 import base.files as files
-import base.host as host
+import base.errors as errors
 import base.targets as targets
 import base.version as version
 
@@ -113,7 +113,7 @@ uses io:
                 return i
             if kind == DEP:
                 let item = str.join(a, " ", b)
-                return host.failure("duplicate dependency ", str.text(item))
+                return errors.failure("duplicate dependency ", str.text(item))
             return line.fail("duplicate Capsule value")
         if order > 0:
             break
@@ -147,7 +147,7 @@ func platform(id: Int) -> Int
 uses io:
     let target = targets.parse(str.text(id))
     if target == 0:
-        return host.failure("unsupported target ", str.text(id))
+        return errors.failure("unsupported target ", str.text(id))
     return str.literal(targets.name(target))
 
 func artifact(doc: Int, a: Int, b: Int, c: Int) -> Int
@@ -343,7 +343,7 @@ uses io:
 func complete(doc: Int) -> Int
 uses io:
     if value(doc, NAME) == 0 || value(doc, ID) == 0 || value(doc, VERSION) == 0:
-        return host.fail("Capsule must declare a name, ID and version")
+        return errors.fail("Capsule must declare a name, ID and version")
     var i = first(doc, EFFECT)
     while i != 0:
         if find(doc, PERMISSION, key(i)) == 0:
@@ -353,7 +353,7 @@ uses io:
         i = first(doc, PERMISSION)
         while i != 0:
             if line.starts(key(i), "ffi.allow("):
-                return host.fail("ffi.deny conflicts with delegated foreign access")
+                return errors.fail("ffi.deny conflicts with delegated foreign access")
             i = next(i)
     return doc
 
@@ -363,7 +363,7 @@ uses io:
         rows = table.reserve(65536 * 12)
         heads = table.reserve(1024 * 16)
     if count == 1023:
-        return host.fail("too many project manifests")
+        return errors.fail("too many project manifests")
     count += 1
     locations[count] = path
     documents[count] = body

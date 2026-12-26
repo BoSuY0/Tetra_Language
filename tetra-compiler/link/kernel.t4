@@ -13,6 +13,7 @@ import check.product as product
 import link.relocatable as obj
 import link.script as script
 import base.host as host
+import base.errors as errors
 import check.symbols as sym
 
 var groups: [65536]Int
@@ -48,7 +49,7 @@ uses io:
 pub func reference(offset: Int) -> Int
 uses io:
     if pending >= 65536:
-        return host.fail("too many static address relocations")
+        return errors.fail("too many static address relocations")
     uses_at[pending] = bin.word(0)
     offsets[pending] = offset
     pending += 1
@@ -69,7 +70,7 @@ uses io:
             high = mid
         else:
             low = mid + 1
-    return host.fail("unresolved static address")
+    return errors.fail("unresolved static address")
 
 func variable(id: Int) -> Int
 uses io:
@@ -179,7 +180,7 @@ uses io:
     let base = script.base()
     let data = base + data_start - 4096
     if data_start == 0 || entry < base || entry >= data:
-        return host.fail("kernel entry outside executable segment")
+        return errors.fail("kernel entry outside executable segment")
     var end = elf.address()
     if reserved_end > end:
         end = reserved_end

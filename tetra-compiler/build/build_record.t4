@@ -14,7 +14,7 @@ import lib.core.json.codec as codec
 import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
-import base.host as host
+import base.errors as errors
 
 pub struct Build:
     pub target: Int
@@ -44,7 +44,7 @@ pub func start() -> Int:
 pub func add(name: Int, hash: Int, sorted: Bool) -> Int
 uses io:
     if units >= 4096 || lines.trim(str.text(name)).len == 0 || !origins.hexadecimal(hash, 64):
-        return host.fail("invalid build source unit")
+        return errors.fail("invalid build source unit")
     var i = units
     if !sorted:
         while i > 0 && str.compare(names[i - 1], name) > 0:
@@ -52,7 +52,7 @@ uses io:
             hashes[i] = hashes[i - 1]
             i -= 1
     if i > 0 && str.compare(names[i - 1], name) >= 0:
-        return host.fail("duplicate or unordered build source unit")
+        return errors.fail("duplicate or unordered build source unit")
     names[i] = name
     hashes[i] = hash
     units += 1
@@ -63,7 +63,7 @@ uses io:
     if count >= 8 || file == 0 || file != paths.leaf(file) || str.is(file, ".") ||
        str.is(file, "..") || !origins.hexadecimal(hash, 64) || size <= 0 ||
        count == 0 && !str.is(role, "app") || count > 0 && str.compare(roles[count - 1], role) >= 0:
-        return host.fail("invalid build output identity")
+        return errors.fail("invalid build output identity")
     roles[count] = role
     files[count] = file
     contents[count] = hash
@@ -77,7 +77,7 @@ pub func binary() -> Int:
 pub func verify(file: Int, hash: Int, bytes: i64) -> Int
 uses io:
     if count != 1 || file != files[0] || hash != contents[0] || bytes != sizes[0] as i64:
-        return host.fail("measured executable does not match build output")
+        return errors.fail("measured executable does not match build output")
     return hash
 
 func array(sources: Bool) -> Int
@@ -117,7 +117,7 @@ uses io:
     if units == 0 || count == 0 || !origins.hexadecimal(b.compiler, 64) ||
        !origins.hexadecimal(b.input, 64) || b.commit == 0 && b.dirty ||
        b.commit != 0 && !origins.hexadecimal(b.commit, 40):
-        return host.fail("incomplete build identity")
+        return errors.fail("incomplete build identity")
     b.sources = digest(true)
     b.outputs = digest(false)
     return binary()
@@ -189,13 +189,13 @@ uses io:
         let id = doc.required(d, i, "module")
         if doc.members(d, i) != 2 || electron && (!fields.starts(id, "electron-app/") ||
            str.is(id, "electron-app/")):
-            return host.fail("invalid source closure")
+            return errors.fail("invalid source closure")
         if str.is(id, "electron-app/main.js"):
             entry = true
         add(id, doc.required(d, i, "sha256"), true)
         i = data.token(d, i).next
     if electron && !entry:
-        return host.fail("missing Electron entry")
+        return errors.fail("missing Electron entry")
     return units
 
 pub func decode(d: borrow data.Document, root: Int, electron: Bool) -> Build
@@ -207,25 +207,25 @@ uses io:
        !str.is(doc.required(d, root, "schema"), "tetra.surface2.build-manifest.v2") ||
        !str.is(doc.required(d, root, "emit"), "exe") ||
        !doc.boolean(d, root, "release_optimize") || lines.trim(str.text(producer)).len == 0:
-        host.fail("expected a release build manifest")
+        errors.fail("expected a release build manifest")
     if electron:
         if !str.is(target, "electron-linux-x64") || !version(producer):
-            host.fail("invalid Electron producer")
+            errors.fail("invalid Electron producer")
     else if !str.is(target, "linux-x64") ||
        fields.starts(producer, "tetra.surface2.electron-producer.v1 "):
-        host.fail("invalid Surface Linux producer")
+        errors.fail("invalid Surface Linux producer")
     let vcs = doc.collection(d, root, "vcs", codec.OBJECT)
     let kind = doc.required(d, vcs, "kind")
     let commit = doc.field(d, vcs, "commit")
     if commit == 0 && (!str.is(kind, "none") || doc.members(d, vcs) != 2) ||
        commit != 0 && (!str.is(kind, "git") || doc.members(d, vcs) != 3):
-        host.fail("invalid build VCS identity")
+        errors.fail("invalid build VCS identity")
     read_sources(d, root, electron)
     let index = doc.array(d, root, "output_artifacts")
     let first = index + 1
     if index < 0 || doc.members(d, first) != 4 ||
        data.token(d, first).next != data.token(d, index).next:
-        host.fail("expected exactly one Linux executable")
+        errors.fail("expected exactly one Linux executable")
     output(doc.required(d, first, "role"), doc.required(d, first, "file"),
         doc.required(d, first, "sha256"), data.integer(d, first, "bytes"))
     var b = Build(target: target, release: true, input: doc.required(d, root, "input_sha256"),
@@ -235,5 +235,5 @@ uses io:
     if b.sources != doc.required(d, root, "source_closure_sha256") ||
        b.outputs != doc.required(d, root, "output_set_sha256") ||
        binary() != doc.required(d, root, "binary_sha256"):
-        host.fail("build manifest digest mismatch")
+        errors.fail("build manifest digest mismatch")
     return b

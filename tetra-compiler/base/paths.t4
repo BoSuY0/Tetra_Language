@@ -7,7 +7,9 @@ import lib.core.wire as wire
 import base.output as bin
 import base.digest as sha
 import base.files as files
-import base.host as host
+import base.finder as finder
+import base.corpus as corpus
+import base.errors as errors
 
 var ends: [2048]Int
 var fixed: [2048]Bool
@@ -21,7 +23,7 @@ pub func slice(s: wire.View, first: Int, end: Int) -> wire.View:
 pub func clean(s: wire.View) -> Int
 uses io:
     if s.len > 4095 || !wire.no_nul(s):
-        return host.fail("invalid path")
+        return errors.fail("invalid path")
     let first = bin.pos()
     let absolute0 = wire.view_byte(s, 0) == 47
     if absolute0:
@@ -161,9 +163,9 @@ uses io:
     if t == 8:
         dir = parent(dir)
     else if t != 4:
-        return host.fail("cannot open input path")
+        return errors.fail("cannot open input path")
     let project = files.equal(wire.text_view(file), "Capsule.t4")
-    while host.inside_image(str.text(dir)):
+    while finder.inside_image(str.text(dir)):
         var item: Int = 0
         if project:
             item = capsule(dir)
@@ -173,7 +175,7 @@ uses io:
         if mode == 8:
             return item
         if mode != 0:
-            return host.fail("expected a regular project file")
+            return errors.fail("expected a regular project file")
         let up = parent(dir)
         if dir == up:
             break
@@ -186,9 +188,9 @@ pub func directories(id: Int, exclusive: Bool) -> Int
 uses io:
     let fd = try_directories(id, exclusive)
     if fd == -2:
-        return host.fail("invalid project directory")
+        return errors.fail("invalid project directory")
     if fd < 0:
-        return host.fail("cannot open directory")
+        return errors.fail("cannot open directory")
     return fd
 
 pub func try_directories(id: Int, exclusive: Bool) -> Int
@@ -227,24 +229,24 @@ pub func load(id: Int) -> Int
 uses io:
     let fd = files.open(-100, str.text(id), 2048)
     if fd < 0 || files.kind(fd) != 8:
-        return host.fail("cannot open regular project file")
-    return host.read_document(fd)
+        return errors.fail("cannot open regular project file")
+    return corpus.read_document(fd)
 
 pub func read(id: Int) -> Int
 uses io:
     let size = load(id)
-    return str.intern(host.view(0, size))
+    return str.intern(corpus.view(0, size))
 
 // A virtual file can allocate kernel memory proportional to the read
 // request. Bound it before reading and leave the source arena unchanged.
 pub func bounded(id: Int, limit: Int) -> Int
 uses io:
     if limit <= 0 || limit > 16777216:
-        return host.fail("invalid file size limit")
+        return errors.fail("invalid file size limit")
     var buffer = wire.allocate(limit + 1)
     let n = files.read(-100, str.text(id), buffer)
     if n < 0:
-        return host.fail("cannot read file within size limit")
+        return errors.fail("cannot read file within size limit")
     let result = str.intern(wire.view(buffer, 0, n))
     wire.close(buffer)
     return result
@@ -285,15 +287,15 @@ uses io:
     else:
         let fd = files.open(dir, str.text(file), 2048)
         if fd < 0:
-            return host.fail("cannot read file for replacement")
+            return errors.fail("cannot read file for replacement")
         let mode = files.snapshot(fd)
-        let size = host.read_document(fd)
-        let previous = host.view(0, size)
+        let size = corpus.read_document(fd)
+        let previous = corpus.view(0, size)
         var check = previous
         if digest:
             check = sha.hex(previous)
         if bin.compare(check, str.text(expected)) != 0:
-            return host.fail("file changed during update")
+            return errors.fail("file changed during update")
         if bin.compare(previous, data) != 0:
             files.replace(dir, name, data, mode)
     files.close(dir)

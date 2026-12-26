@@ -4,6 +4,10 @@ module check.manifest
 import check.lexer as lex
 import check.services as links
 import base.host as host
+import base.board as board
+import base.finder as finder
+import base.corpus as corpus
+import base.errors as errors
 import base.limits.{ MODULES }
 import base.targets as targets
 import check.scopes as scopes
@@ -33,7 +37,7 @@ uses io:
     let t = lex.ident()
     var at = lex.begin(t)
     while at < lex.end(t):
-        let c = host.byte_at(at)
+        let c = corpus.byte_at(at)
         if c < 97 || c > 122:
             if at == lex.begin(t) || c != 95 && (c < 48 || c > 57):
                 return lex.syntax(t, "invalid capsule metadata key")
@@ -106,8 +110,8 @@ pub func generated(id: Int) -> Int:
     return id
 
 pub func register(id: Int) -> Int:
-    origins[id] = host.package_id()
-    if id > 1 && !links.member(id) && host.library_source():
+    origins[id] = finder.package_id()
+    if id > 1 && !links.member(id) && finder.library_source():
         standard[id] = 1
     return activate(id)
 
@@ -352,7 +356,7 @@ uses io:
         explicit_policy = strict
     else:
         if index > 127:
-            return host.fail("too many package dependencies")
+            return errors.fail("too many package dependencies")
         id = 128 + index
         packages[index] = name
     while lex.kind(lex.at()) != 0:
@@ -387,7 +391,7 @@ uses io:
 func project_target() -> Int
 uses io:
     let target = text()
-    let name = host.view(lex.begin(target) + 1, lex.end(target) - lex.begin(target) - 2)
+    let name = corpus.view(lex.begin(target) + 1, lex.end(target) - lex.begin(target) - 2)
     let id = targets.parse(name)
     if id == 0:
         return lex.error(target, "unsupported project target")
@@ -398,7 +402,7 @@ uses io:
 func verify_package(index: Int) -> Int
 uses io:
     let path = paths[index]
-    let offset = host.dependency(lex.begin(path) + 1, lex.end(path) - 1)
+    let offset = finder.dependency(lex.begin(path) + 1, lex.end(path) - 1)
     lex.seek(lex.scan(offset))
     lex.need("manifest")
     lex.need("\"tetra.capsule.v1\"")
@@ -461,13 +465,13 @@ uses io:
     grants = 0
     foreign_deny = 0
     let start = lex.scan(offset)
-    if id == 1 && host.discovering():
+    if id == 1 && finder.discovering():
         var key = start
         while lex.kind(key) != 0 && !lex.eq(key, "entry"):
             key += 1
         if lex.kind(key) == 0 || lex.kind(key + 1) != 3:
-            return host.fail("invalid adjacent Capsule.t4 entry")
-        if !host.matches_entry(lex.begin(key + 1) + 1, lex.end(key + 1) - 1):
+            return errors.fail("invalid adjacent Capsule.t4 entry")
+        if !finder.matches_entry(lex.begin(key + 1) + 1, lex.end(key + 1) - 1):
             return -1
     lex.seek(start)
     if lex.accept("manifest"):
@@ -508,10 +512,10 @@ uses io:
             while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > lex.col(t):
                 let name = lex.ident()
                 let value = text()
-                let part = host.view(lex.begin(name), lex.end(name) - lex.begin(name))
+                let part = corpus.view(lex.begin(name), lex.end(name) - lex.begin(name))
                 let first = lex.begin(value) + 1
-                let setting = host.view(first, lex.end(value) - first - 1)
-                if id == 1 && !host.chip_setting(part, setting):
+                let setting = corpus.view(first, lex.end(value) - first - 1)
+                if id == 1 && !board.chip_setting(part, setting):
                     return lex.error(name, "a chip has flash, ram and interrupts")
         else if lex.accept("services"):
             explicit_policy = true
@@ -526,7 +530,7 @@ uses io:
         else:
             return lex.error(t, "unsupported Capsule.t4 field")
     if entry == 0:
-        return host.fail("missing Capsule.t4 entry")
+        return errors.fail("missing Capsule.t4 entry")
     var i = scopes.first(id)
     while i != 0:
         let kind = scopes.operation(i)
@@ -546,4 +550,4 @@ uses io:
     while index <= dependencies:
         verify_package(index)
         index += 1
-    return host.entry(lex.begin(entry) + 1, lex.end(entry) - 1)
+    return finder.entry(lex.begin(entry) + 1, lex.end(entry) - 1)

@@ -1,0 +1,883 @@
+// Find the sources: the entry, the modules of its project and of the search roots, and the files
+// of the compiler with their pinned digests.
+module base.finder
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import base.analysis as analysis
+import base.argv as argv
+import base.bundle as bundle
+import base.corpus as corpus
+import base.digest as sha
+import base.errors as errors
+import base.host as host
+import base.input_log as log
+import base.limits.{ MODULES }
+import base.link_inputs as link_inputs
+import base.pins as pins
+import base.settings.{ count, has, use_at, SEARCH, TEST_BUNDLE }
+
+var path: [4096]u8
+var interface_file: Bool
+var prefer_installed: Bool
+var module_path: [4096]u8
+var root_size: Int
+var dependency_start: [2048]Int
+var dependency_end: [2048]Int
+var owners: [2048]Int
+var capsule_base: [128]Int
+var capsule_size: [128]Int
+var capsule_count: Int
+var capsule_member: Bool
+var project_paths: Bool
+var artifact_root: Int = 2048
+var compiler_asset: Bool
+var dependency_count: Int
+var dependency_origin: Int
+var prefix: Int
+var path_size: Int
+var root_scratch: [4096]u8
+var adjacent: Bool
+var resolved: Int
+var opened: Int
+var virtual_input: Int
+var file_count: Int
+var filenames: [MODULES + 1]Int
+var test_path: [4096]u8
+var test_base: [4096]u8
+var test_base_size: Int
+var editor_start: Int
+
+pub func file_total() -> Int:
+    return file_count
+
+pub func library_source() -> Bool:
+    // Only an explicit search root can supply privileged library implementation code.
+    if count(SEARCH) == 0 || resolved != 1 || capsule_member || dependency_origin != 0 ||
+       prefix > 4091:
+        return false
+    return path[prefix] == 108 &&
+        path[prefix + 1] == 105 &&
+        path[prefix + 2] == 98 &&
+        path[prefix + 3] == 47
+
+pub func filename(id: Int) -> Int:
+    return filenames[id]
+
+// Capsule resolution changes a relative source path to an absolute one.
+// Its implicit provider and manifest searches must still stop at the image.
+pub func bound_tests(root: wire.View) -> Int
+uses io:
+    if root.len < 1 || root.len >= 4096 || wire.view_byte(root, 0) != 47:
+        return errors.fail("invalid test image root")
+    test_base_size = root.len
+    for i in 0..<root.len:
+        test_base[i] = wire.view_byte(root, i) as u8
+    return root.len
+
+pub func inside_image(dir: wire.View) -> Bool:
+    if test_base_size == 0:
+        return true
+    if dir.len < test_base_size:
+        return false
+    for i in 0..<test_base_size:
+        if wire.view_byte(dir, i) != test_base[i] as Int:
+            return false
+    return test_base_size == 1 || dir.len == test_base_size ||
+        wire.view_byte(dir, test_base_size) == 47
+
+pub func select_input(name: wire.View) -> Int
+uses io:
+    if name.len < 1 || name.len >= 4096 || !wire.no_nul(name):
+        return errors.fail("invalid source path")
+    var i: Int = 0
+    prefix = 0
+    while i < name.len:
+        path[i] = wire.view_byte(name, i) as u8
+        if path[i] == 47:
+            prefix = i + 1
+        if host.testing():
+            test_path[i] = path[i]
+        i += 1
+    test_path[i] = 0u8
+    path[i] = 0u8
+    path_size = i
+    return i
+
+pub func source_input() -> wire.View:
+    unsafe:
+        return wire.View(data: path.ptr as *const u8, len: path_size)
+
+pub func by_project() -> Bool:
+    return project_paths
+
+// The name of the selected entry without its directory and its ending.
+pub func entry_stem() -> wire.View:
+    var cursor = prefix
+    var dot = -1
+    while path[cursor] != 0:
+        if path[cursor] == 46:
+            dot = cursor
+        cursor += 1
+    if dot > prefix:
+        cursor = dot
+    unsafe:
+        let start = __method.offset(path.ptr as *const u8, prefix as isize)
+        return wire.View(data: start, len: cursor - prefix)
+
+// The path of the test that runs, as its program sees it.
+pub func test_name() -> wire.View:
+    unsafe:
+        return wire.View(data: test_path.ptr as *const u8, len: path_size)
+
+pub func project_input(name: wire.View) -> Int
+uses io:
+    select_input(name)
+    root_size = prefix
+    project_paths = true
+    return path_size
+
+// An explicit entry file must not bypass the service pins and effect limits
+// of the Capsule next to it. Other files in the directory remain standalone.
+func nearby() -> Int
+uses io:
+    if host.history() || host.mesh() || host.materializing() || prefix > 4080:
+        return -1
+    path[bucket(prefix, "Capsule.t4")] = 0
+    unsafe:
+        let fd = log.open(-100, path.ptr as *const u8, 133120)
+        if fd >= 0:
+            corpus.locate_file(path_view(), wire.text_view(""))
+        var i = prefix
+        while i <= path_size:
+            if host.testing():
+                path[i] = test_path[i]
+            else:
+                path[i] = argv.byte_at(host.program_place() + i) as u8
+            i += 1
+        if fd == -2:
+            return -1
+        if fd < 0:
+            return errors.fail("cannot read adjacent Capsule.t4")
+        adjacent = true
+        return fd
+
+pub func discovering() -> Bool:
+    return adjacent
+
+pub func matches_entry(start: Int, end: Int) -> Bool:
+    if end - start != path_size - prefix:
+        return false
+    var i = start
+    while i < end:
+        if corpus.byte_at(i) != path[prefix + i - start] as Int:
+            return false
+        i += 1
+    root_size = prefix
+    return true
+
+pub func manifest() -> Int
+uses io:
+    unsafe:
+        let dir = log.open(-100, path.ptr as *const u8, 65536)
+        if dir < 0:
+            return nearby()
+        linux.close(dir as i64)
+    if host.materializing():
+        return errors.fail("materialize requires one signed file")
+    if path_size == 0 || path_size >= 4080:
+        return errors.fail("invalid project directory")
+    prefix = path_size
+    if path[prefix - 1] != 47:
+        path[prefix] = 47
+        prefix += 1
+    root_size = prefix
+    path[bucket(prefix, "Capsule.t4")] = 0
+    let fd = candidate(false)
+    if fd < 0:
+        return errors.fail("project requires Capsule.t4")
+    corpus.locate_file(path_view(), wire.text_view(""))
+    return fd
+
+pub func reading_interface() -> Bool:
+    return interface_file
+
+pub func entry(first: Int, last: Int) -> Int
+uses io:
+    if first >= last || first + 4095 - prefix <= last ||
+       corpus.byte_at(first) == 47:
+        return errors.fail("expected a relative entry path")
+    var i = first
+    var at = prefix
+    while i < last:
+        let c = corpus.byte_at(i)
+        if c == 92 || c == 0 || c == 46 && corpus.byte_at(i + 1) == 46:
+            return errors.fail("invalid entry path")
+        path[at] = c as u8
+        at += 1
+        if c == 47:
+            prefix = at
+        i += 1
+    path[at] = 0
+    path_size = at
+    return at
+
+// A file whose declared name matches its path can import siblings from
+// the module root (app/main.t4 importing lib.worker, for example). Unnamed
+// entries and Capsule paths retain their own resolution rules.
+pub func module_root(first: Int, end: Int) -> Int
+uses io:
+    if root_size != 0 || first == end || path_size == 0:
+        return prefix
+    var start = placed(first, end)
+    if start < 0 && complete_path():
+        start = placed(first, end)
+    if start >= 0:
+        prefix = start
+    return prefix
+
+// The offset where the declared module path begins in the entry path, or
+// -1 if the file is not where that module must be.
+pub func placed(first: Int, end: Int) -> Int:
+    var stem = path_size
+    while stem > 0 && path[stem - 1] != 46:
+        stem -= 1
+    let start = stem - 1 - (end - first)
+    if start < 0 || start > 0 && path[start - 1] != 47:
+        return -1
+    var i = first
+    while i < end:
+        var c = corpus.byte_at(i)
+        if c == 46:
+            c = 47
+        if path[start + i - first] as Int != c:
+            return -1
+        i += 1
+    return start
+
+// The current directory can lie inside the module root.
+func complete_path() -> Bool
+uses io:
+    if path_size == 0 || path[0] == 47:
+        return false
+    var n = 0
+    unsafe:
+        n = linux.syscall2(79u64, root_scratch.ptr as u64, 4096u64) as Int
+    if n <= 1 || n + path_size >= 4095:
+        return false
+    root_scratch[n - 1] = 47
+    var first = 0
+    while first + 1 < path_size && path[first] == 46 && path[first + 1] == 47:
+        first += 2
+    let moved = n - first
+    var i = path_size
+    while i >= first:
+        path[i + moved] = path[i]
+        i -= 1
+    i = 0
+    while i < n:
+        path[i] = root_scratch[i]
+        i += 1
+    path_size += moved
+    prefix += moved
+    return true
+
+// Application modules and their ordered parts can have live editor versions.
+// Compiler assets always take the original read and digest-verification paths.
+func live_source(id: Int) -> Int
+uses io:
+    let doc = analysis.sheet_proposed(id)
+    let start = corpus.length()
+    if doc.len < 0 || start >= 16777216 - doc.len || !analysis.sheet_bind(id, start, doc.len):
+        return errors.fail("editor source limit")
+    if doc.len > 0:
+        corpus.generated(doc)
+    corpus.append("\n")
+    return start
+
+pub func read_module(fd: Int) -> Int
+uses io:
+    if !analysis.workspace() || corpus.embedded(fd):
+        return corpus.read_source(fd)
+    if virtual_input != 0:
+        let live = virtual_input
+        virtual_input = 0
+        linux.close(fd as i64)
+        return live_source(live)
+    let name = log.resolve(fd)
+    let id = analysis.sheet_lookup(name)
+    if id > 0 && analysis.sheet_version(id) >= 0:
+        linux.close(fd as i64)
+        return live_source(id)
+    let offset = corpus.read_source(fd)
+    let doc = corpus.view(offset, corpus.length() - offset - 1)
+    if analysis.validating():
+        if id == 0 || analysis.sheet_text(id).len != doc.len:
+            return errors.fail("dependency changed during rename")
+        let before = analysis.sheet_text(id)
+        for i in 0..<doc.len:
+            if wire.view_byte(before, i) != wire.view_byte(doc, i):
+                return errors.fail("dependency changed during rename")
+        corpus.shorten(offset)
+        return live_source(id)
+    if !analysis.sheet_bind(analysis.sheet_add(name, doc, -1), offset, doc.len):
+        return errors.fail("editor workspace exhausted")
+    return offset
+
+pub func overlay(libs: Int) -> Int
+uses io:
+    let id = analysis.sheet_entry()
+    let name = analysis.sheet_path(id)
+    if name.len > 0:
+        select_input(name)
+        opened = 1
+    link_inputs.use_libraries(libs)
+    editor_start = live_source(id)
+    return editor_start
+
+pub func editor_source() -> Int:
+    return editor_start
+
+// Default standard library lookup walks the source ancestors. Explicit -I roots take
+// precedence and restrict this search. Never resolve a relative user import this way.
+func open_module() -> Int
+uses io:
+    unsafe:
+        return log.open(-100, module_path.ptr as *const u8, 0)
+
+func open_below(dir: Int) -> Int
+uses io:
+    var i = dir
+    var j = prefix
+    while path[j] != 0:
+        if i == 4095:
+            return -1
+        module_path[i] = path[j]
+        j += 1
+        i += 1
+    module_path[i] = 0
+    return open_module()
+
+// Only digest-checked compiler resources can use this path. An application
+// with its own -I list must not need to add the compiler's implementation
+// directory to the set of importable packages.
+func declared_source() -> Int
+uses io:
+    compiler_asset = true
+    let declared = search_paths()
+    compiler_asset = false
+    return declared
+
+// An installed compiler carries its own files and looks here only for what it lacks. So a compiler
+// in or below a checkout does not depend on the state of its sources.
+func nearby_source() -> Int
+uses io:
+    // Preserve pinned providers under the source roots. Never probe the
+    // compiler's ancestors for assets missing from a retained test image.
+    if host.testing() && has(TEST_BUNDLE):
+        return standard_source(true)
+    var dir: Int = 0
+    unsafe:
+        let exe = "/proc/self/exe\x00"
+        let file = exe.ptr as *const u8
+        let dst = module_path.ptr as *mut u8
+        dir = linux.syscall3(89u64, file as u64, dst as u64, 4096u64) as Int
+    if dir > 0 && dir < 4096:
+        while dir > 1:
+            dir -= 1
+            while dir > 0 && module_path[dir - 1] != 47:
+                dir -= 1
+            if dir <= 1:
+                break
+            let fd = open_below(dir)
+            if fd >= 0:
+                return fd
+    return standard_source(true)
+
+func standard_source(provider: Bool) -> Int
+uses io:
+    if count(SEARCH) != 0 || prefix > 4091:
+        return -1
+    let lib = path[prefix] == 108 && path[prefix + 1] == 105
+    if !provider && (!lib || path[prefix + 2] != 98 || path[prefix + 3] != 47):
+        return -1
+    var dir = prefix
+    var floor = 0
+    if test_base_size != 0 && dir > 0 && path[0] == 47:
+        unsafe:
+            if !inside_image(wire.View(data: path.ptr as *const u8, len: dir)):
+                return -1
+        floor = test_base_size
+    while dir > 0:
+        dir -= 1
+        while dir > 0 && path[dir - 1] != 47:
+            dir -= 1
+        if dir < floor || dir == 0 && path[0] == 47:
+            break
+        var i: Int = 0
+        while i < dir:
+            module_path[i] = path[i]
+            i += 1
+        let fd = open_below(i)
+        if fd >= 0:
+            return fd
+    return -1
+
+// Only the requested resource can become part of generated code. Always
+// validate the full SHA-256, even when a search root provides the asset.
+pub func verified(row: borrow String) -> Int
+uses io:
+    return checked(pins.path(row), pins.digest(row))
+
+pub func checked(name: wire.View, digest: wire.View) -> Int
+uses io:
+    let start = asset_view(name)
+    if !bundle.same(sha.hex(corpus.view(start, corpus.length() - 1 - start)), digest):
+        return errors.failure("unexpected compiler asset digest: ", name)
+    return start
+
+// Whether the source that was read last, from an offset on, is the pinned file of a row.
+pub func pinned(offset: Int, row: borrow String) -> Bool
+uses io:
+    return bundle.same(sha.hex(corpus.view(offset, corpus.length() - 1 - offset)), pins.digest(row))
+
+pub func asset_view(name: wire.View) -> Int
+uses io:
+    if prefix + name.len >= 4096:
+        return errors.fail("compiler asset path too long")
+    var i: Int = 0
+    while i < name.len:
+        path[prefix + i] = wire.view_byte(name, i) as u8
+        i += 1
+    path[prefix + i] = 0
+    var fd = declared_source()
+    var data = wire.text_view("")
+    if fd < 0:
+        data = bundle.lookup(name)
+    if fd < 0 && data.len == 0:
+        fd = nearby_source()
+    corpus.locate_file(name, wire.text_view(""))
+    if fd >= 0:
+        return corpus.read_source(fd)
+    if data.len == 0:
+        return errors.failure("compiler asset not found; supply the Tetra root with -I: ", name)
+    let start = corpus.generated(data)
+    corpus.append("\n")
+    return start
+
+pub func package_id() -> Int:
+    return dependency_origin
+
+pub func project_root(id: Int, fd: Int) -> Int
+uses io:
+    if id != capsule_count || id >= 128:
+        return errors.fail("too many or unordered package roots")
+    let dir = log.resolve(fd)
+    for i in 0..<id:
+        if capsule_size[i] == dir.len && within(i, dir):
+            return errors.fail("two Capsule identities share one directory")
+    capsule_base[id] = corpus.generated(dir)
+    capsule_size[id] = dir.len
+    capsule_count += 1
+    return id
+
+func within(id: Int, file: wire.View) -> Bool:
+    let size = capsule_size[id]
+    if size > file.len || size > 1 && size < file.len && wire.view_byte(file, size) != 47:
+        return false
+    let start = capsule_base[id]
+    var i = 0
+    while i < size:
+        if corpus.byte_at(start + i) != wire.view_byte(file, i):
+            return false
+        i += 1
+    return true
+
+// A dependency can live below another source root. Neither the module
+// spelling nor the search path that found it determines its permissions.
+func choose_owner(fd: Int) -> Int
+uses io:
+    let file = log.resolve(fd)
+    var best = 0
+    for i in 0..<capsule_count:
+        if capsule_size[i] > best && within(i, file):
+            best = capsule_size[i]
+            dependency_origin = i
+    capsule_member = best != 0
+    if !capsule_member && resolved != 1:
+        return errors.fail("source resolved outside its Capsule graph")
+    return dependency_origin
+
+pub func project_source(id: Int, root: wire.View) -> Int
+uses io:
+    if root.len == 0 || root.len > 4090 || wire.view_byte(root, 0) != 47:
+        return errors.fail("expected an absolute project source root")
+    if dependency_count >= 2047:
+        return errors.fail("too many project source roots")
+    dependency_count += 1
+    owners[dependency_count] = id
+    dependency_start[dependency_count] = corpus.generated(root)
+    dependency_end[dependency_count] = corpus.length()
+    return dependency_count
+
+// Declared interfaces are a fallback for modules without project sources.
+pub func interface_source(root: wire.View) -> Int
+uses io:
+    let id = project_source(0, root)
+    if artifact_root > id:
+        artifact_root = id
+    return id
+
+func package_path(id: Int) -> Int:
+    var n: Int = 0
+    while !project_paths && n < root_size:
+        module_path[n] = path[n]
+        n += 1
+    var i = dependency_start[id]
+    while i < dependency_end[id]:
+        module_path[n] = corpus.byte_at(i) as u8
+        n += 1
+        i += 1
+    module_path[n] = 47
+    return n + 1
+
+pub func dependency(first: Int, end: Int) -> Int
+uses io:
+    if dependency_count >= 127 || root_size + end - first > 4079 ||
+       corpus.byte_at(first) == 47:
+        return errors.fail("expected a local dependency path")
+    var i = first
+    while i < end:
+        if corpus.byte_at(i) == 92 || corpus.byte_at(i) == 0:
+            return errors.fail("invalid local dependency path")
+        i += 1
+    dependency_count += 1
+    owners[dependency_count] = dependency_count
+    dependency_start[dependency_count] = first
+    dependency_end[dependency_count] = end
+    let n = package_path(dependency_count)
+    let name = "Capsule.t4"
+    i = 0
+    while i < name.len:
+        module_path[n + i] = name[i]
+        i += 1
+    module_path[n + i] = 0
+    let fd = open_module()
+    if fd < 0:
+        return errors.fail("cannot open dependency Capsule.t4")
+    return corpus.read_source(fd)
+
+func from_root(id: Int) -> Int
+uses io:
+    var n = package_path(id)
+    var j = prefix
+    while path[j] != 0:
+        if n >= 4095:
+            return errors.fail("dependency module path too long")
+        module_path[n] = path[j]
+        n += 1
+        j += 1
+    module_path[n] = 0
+    return open_module()
+
+func package_module() -> Int
+uses io:
+    var id: Int = 1
+    while id <= dependency_count:
+        let fd = from_root(id)
+        if fd >= 0:
+            resolved = 2
+            dependency_origin = owners[id]
+            return fd
+        id += 1
+    return -1
+
+func search_paths() -> Int
+uses io:
+    resolved = 1
+    // Never turn a declared package into trusted library code by also passing
+    // its directory with -I. Compiler-provided files use explicit roots only.
+    if !compiler_asset && !project_paths && dependency_count != 0:
+        let lib = prefix <= 4091 && path[prefix] == 108 && path[prefix + 1] == 105 &&
+            path[prefix + 2] == 98 && path[prefix + 3] == 47
+        if lib:
+            let package_fd = package_module()
+            if package_fd >= 0:
+                return package_fd
+    var i: Int = 0
+    let roots = count(SEARCH)
+    while i < roots:
+        let start = use_at(SEARCH, i)
+        var n: Int = 0
+        while argv.byte_at(start + n) != 0 && n < 4094:
+            module_path[n] = argv.byte_at(start + n) as u8
+            n += 1
+        module_path[n] = 47
+        n += 1
+        var j = prefix
+        while path[j] != 0 && n < 4095:
+            module_path[n] = path[j]
+            j += 1
+            n += 1
+        if n == 4095:
+            return errors.fail("module search path too long")
+        module_path[n] = 0
+        let fd = open_module()
+        if fd >= 0:
+            return fd
+        i += 1
+    // compiler_source must try the compiler's own pinned files before
+    // falling back to implicit source ancestors. A historical lib/ can
+    // contain another revision of the same installed module.
+    if prefer_installed || compiler_asset:
+        return -1
+    return standard_source(false)
+
+func candidate(allow_roots: Bool) -> Int
+uses io:
+    resolved = 0
+    unsafe:
+        let fd = log.open(-100, path.ptr as *const u8, 0)
+        if fd >= 0 || !allow_roots:
+            return fd
+        if fd == -2 && analysis.workspace():
+            let id = analysis.sheet_lookup(path_view())
+            if id > 0 && analysis.sheet_version(id) >= 0:
+                let handle = linux.syscall2(319u64, path.ptr as u64, 1u64) as Int
+                if handle >= 0:
+                    virtual_input = id
+                    return handle
+    return search_paths()
+
+func extension(i: Int, ending: borrow String, root: Int) -> Int
+uses io:
+    if i + ending.len >= 4096:
+        return errors.fail("module path too long")
+    var j: Int = 0
+    while j < ending.len:
+        path[i + j] = ending[j]
+        j += 1
+    path[i + j] = 0
+    if root != 0:
+        return from_root(root)
+    if project_paths:
+        return search_paths()
+    // A service must not shadow the generated transport's trusted imports.
+    if host.mesh() && i >= prefix + 4 && path[prefix] == 108 && path[prefix + 1] == 105:
+        if path[prefix + 2] == 98 && path[prefix + 3] == 47:
+            return search_paths()
+    return candidate(true)
+
+pub func workspace() -> Int
+uses io:
+    if prefix > 4060:
+        return errors.fail("workspace path too long")
+    let end = bucket(prefix, "../Tetra.workspace")
+    path[end] = 0
+    let fd = candidate(false)
+    if fd < 0:
+        return errors.fail("service link requires Tetra.workspace")
+    return fd
+
+pub func member(first: Int, last: Int, entry0: Int, end: Int) -> Int
+uses io:
+    if prefix + last - first + end - entry0 >= 4060:
+        return errors.fail("service module path too long")
+    var at = bucket(prefix, "../")
+    var i = first
+    while i < last:
+        path[at] = corpus.byte_at(i) as u8
+        at += 1
+        i += 1
+    path[at] = 47
+    at += 1
+    if entry0 == 0:
+        at = bucket(at, "Capsule.t4")
+    else:
+        i = entry0
+        while i < end:
+            let c = corpus.byte_at(i)
+            if c == 47 || c == 92 || c == 0 || c == 46 && corpus.byte_at(i + 1) == 46:
+                return errors.fail("unsafe service entry path")
+            path[at] = c as u8
+            at += 1
+            i += 1
+    path[at] = 0
+    let fd = candidate(false)
+    if fd < 0:
+        return errors.fail("cannot load workspace service")
+    if entry0 != 0:
+        remember_path()
+    return fd
+
+func bucket(at: Int, name: borrow String) -> Int:
+    var i: Int = 0
+    while i < name.len:
+        path[at + i] = name[i]
+        i += 1
+    return at + i
+
+pub func open_application(start: Int, end: Int, route: Int) -> Int
+uses io:
+    if count(SEARCH) == 0 && end - start >= 4 && route < 7 &&
+       bundle.same(corpus.view(start, 4), wire.text_view("lib.")):
+        prefer_installed = true
+    let fd = open_source(start, end, route)
+    prefer_installed = false
+    return fd
+
+func variants(start: Int, end: Int, route: Int, root: Int) -> Int
+uses io:
+    var fd: Int = -1
+    if prefix + end - start >= 4091:
+        return errors.fail("module name too long")
+    var i = prefix
+    var j = start
+    var leaf = start
+    while j < end:
+        var c = corpus.byte_at(j)
+        if c == 46:
+            c = 47
+            leaf = j + 1
+        path[i] = c as u8
+        i += 1
+        j += 1
+    if route == 7 || route == 8:
+        // Compiler-injected runtime modules are not application-relative imports.
+        if route == 7:
+            path[bucket(i, ".t4")] = 0
+        else:
+            if i >= 4090:
+                return errors.fail("runtime path too long")
+            path[bucket(i, ".tetra")] = 0
+        fd = declared_source()
+        if fd < 0:
+            // This route is only for runtime modules injected by the compiler.
+            // A bundled module has no user-supplied sibling .parts directory.
+            var n = 0
+            while path[prefix + n] != 0:
+                module_path[n] = path[prefix + n]
+                n += 1
+            module_path[n] = 0u8
+            fd = bundle.open(path_view())
+            if fd >= 0:
+                corpus.mark_embedded(fd)
+        if fd < 0:
+            fd = nearby_source()
+        if fd < 0:
+            return errors.fail("compiler runtime not found; supply its parent with -I")
+        remember_path()
+        if corpus.embedded(fd):
+            opened = 0
+        return fd
+    fd = extension(i, ".t4", root)
+    if fd < 0:
+        fd = extension(i, ".tetra", root)
+    if fd < 0 && route == 0:
+        fd = extension(i, ".t4i", root)
+        interface_file = fd >= 0
+    if fd < 0 && route != 0:
+        if i + end - leaf >= 4080:
+            return errors.fail("module path too long")
+        let at = i - (end - leaf)
+        if route == 2:
+            i = bucket(at, "base")
+        if route == 3:
+            i = bucket(at, "data")
+        if route == 4:
+            i = bucket(at, "io")
+        if route == 5:
+            i = bucket(at, "surface")
+        if route == 6:
+            i = bucket(at, "widgets")
+        path[i] = 47
+        i += 1
+        while leaf < end:
+            path[i] = corpus.byte_at(leaf) as u8
+            i += 1
+            leaf += 1
+        fd = extension(i, ".t4", root)
+        if fd < 0:
+            fd = extension(i, ".tetra", root)
+    return fd
+
+// Try spellings in priority order within a root. A match in another
+// project root is ambiguous, even if the two suffixes are different.
+func project_module(start: Int, end: Int, route: Int) -> Int
+uses io:
+    var found = -1
+    var selected_interface = false
+    var id = 1
+    while id <= dependency_count && (found < 0 || id < artifact_root):
+        interface_file = false
+        let fd = variants(start, end, route, id)
+        if fd >= 0:
+            if found >= 0:
+                return errors.failure("duplicate module: ", corpus.view(start, end - start))
+            found = fd
+            selected_interface = interface_file
+        id += 1
+    if found >= 0:
+        resolved = 2
+        interface_file = selected_interface
+        let file = log.resolve(found)
+        for i in 0..<file.len:
+            module_path[i] = wire.view_byte(file, i) as u8
+        module_path[file.len] = 0
+    return found
+
+pub func open_source(start: Int, end: Int, route: Int) -> Int
+uses io:
+    dependency_origin = 0
+    capsule_member = false
+    interface_file = false
+    var fd: Int = -1
+    if end > start:
+        if route == 7 || route == 8:
+            return variants(start, end, route, 0)
+        if project_paths:
+            fd = project_module(start, end, route)
+        if fd < 0:
+            fd = variants(start, end, route, 0)
+    else:
+        fd = candidate(false)
+    if fd < 0 && prefer_installed:
+        return -2
+    // The catalog can point at the import and name it, even when no
+    // search root supplied a candidate path.
+    if fd < 0 && end > start:
+        return -1
+    if fd < 0:
+        return errors.failure("cannot open ", path_view())
+    if project_paths:
+        choose_owner(fd)
+    remember_path()
+    return fd
+
+pub func current_path() -> wire.View:
+    if opened == 0:
+        return wire.text_view("")
+    opened = 0
+    return path_view()
+
+func path_view() -> wire.View:
+    var n: Int = 0
+    unsafe:
+        if resolved != 0:
+            while module_path[n] != 0:
+                n += 1
+            return wire.View(data: module_path.ptr as *const u8, len: n)
+        while path[n] != 0:
+            n += 1
+        return wire.View(data: path.ptr as *const u8, len: n)
+
+func remember_path() -> Int
+uses io:
+    opened = 1
+    corpus.locate_file(path_view(), wire.text_view(""))
+    if host.debug():
+        if file_count == MODULES || corpus.length() > 16777216 - 4096:
+            return errors.fail("debug source path limit")
+        file_count += 1
+        filenames[file_count] = corpus.stored(path_view())
+    return file_count

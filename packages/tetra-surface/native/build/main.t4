@@ -11,7 +11,8 @@ import lib.core.process.capture as capture
 import lib.core.wire as wire
 import base.output as bin
 import base.files as files
-import base.host as host
+import base.argv as argv
+import base.errors as compiler_errors
 import base.stream as stream
 
 const LIMIT: Int = 33554432
@@ -35,7 +36,7 @@ uses io:
     bin.raw(": ")
     bin.raw(why)
     str.emit(what)
-    return host.failure("native recipe ", str.text(str.capture(mark)))
+    return compiler_errors.failure("native recipe ", str.text(str.capture(mark)))
 
 func assign(name: Int, value: Int) -> Int
 uses io:
@@ -394,15 +395,15 @@ func main() -> Int
 uses io, link:
     str.start()
     buffer = wire.allocate(LIMIT)
-    let end = host.read_args()
-    var at = host.next_arg(0)
+    let end = argv.read()
+    var at = argv.next_arg(0)
     if at >= end:
-        return host.usage_error("surface-native RECIPE [--check] NAME=VALUE...")
-    let recipe = str.intern(host.argument_view(at))
-    at = host.next_arg(at)
+        return compiler_errors.usage_error("surface-native RECIPE [--check] NAME=VALUE...")
+    let recipe = str.intern(argv.view(at))
+    at = argv.next_arg(at)
     while at < end:
-        let text = host.argument_view(at)
-        if host.argument(at, "--check"):
+        let text = argv.view(at)
+        if argv.argument(at, "--check"):
             check = true
         else:
             var equal = 0
@@ -410,7 +411,7 @@ uses io, link:
                 equal += 1
             assign(str.intern(paths.slice(text, 0, equal)),
                 str.intern(paths.slice(text, equal + 1, text.len)))
-        at = host.next_arg(at)
+        at = argv.next_arg(at)
     let source = str.text(paths.read(recipe))
     block(source, 0, source.len)
     if check && changed:

@@ -2,9 +2,9 @@ module main
 
 func sample(input: borrow String) -> Int
 uses io:
-    host.reset_document()
-    host.append(input)
-    host.append("\n")
+    corpus.reset_document()
+    corpus.append(input)
+    corpus.append("\n")
     return classify(str.literal("lib/core/invalid.t4"))
 
 func controls() -> Int

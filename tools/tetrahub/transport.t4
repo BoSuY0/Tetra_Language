@@ -8,7 +8,7 @@ import lib.core.tls as tls
 import lib.core.wire as wire
 import lib.sys.linux as linux
 import base.files as files
-import base.host as host
+import base.errors as errors
 import base.process as process
 import base.stream as stream
 
@@ -35,7 +35,7 @@ uses io, link:
         process.redirect(cert, 4)
         process.redirect(private0, 5)
         if linux.syscall3(436u64, 6u64, 0xffffffffu64, 0u64) != 0i64:
-            return host.fail("cannot isolate a TLS session")
+            return errors.fail("cannot isolate a TLS session")
         linux.syscall1(37u64, 32u64)
         linux.syscall1(231u64, serve() as u64)
     linux.close(peer as i64)
@@ -46,11 +46,11 @@ uses io, link:
     certificate = files.open(-100, str.text(cert), 2048)
     key = files.open(-100, str.text(private0), 2048)
     if certificate < 0 || key < 0 || files.kind(certificate) != 8 || files.kind(key) != 8:
-        return host.fail("cannot open TLS identity")
+        return errors.fail("cannot open TLS identity")
     secure = true
     open(certificate)
     if !stream.send(channel, wire.text_view("\x00")) || process.wait(worker, true) != 0:
-        return host.fail("invalid TLS identity")
+        return errors.fail("invalid TLS identity")
     return linux.close(channel as i64) as Int
 
 pub func connect(fd: Int) -> Int
@@ -59,7 +59,7 @@ uses io, link:
     if secure:
         open(fd)
         if !stream.send(channel, wire.text_view("\x01")):
-            return host.fail("cannot connect TLS worker")
+            return errors.fail("cannot connect TLS worker")
     return channel
 
 func receive(dst: *mut u8, size: Int, complete: Bool) -> Int
@@ -151,7 +151,7 @@ func serve() -> Int
 uses io, link:
     var ctx = tls.server_context("/proc/self/fd/4\x00", "/proc/self/fd/5\x00")
     if ctx.status == tls.UNAVAILABLE:
-        return host.fail("this program has no TLS; build it with -l ssl -l crypto")
+        return errors.fail("this program has no TLS; build it with -l ssl -l crypto")
     if ctx.status != 0:
         return 1
     defer:

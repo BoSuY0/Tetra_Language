@@ -6,6 +6,7 @@ import check.code as ir
 import check.members as members
 import check.stack as stack
 import base.host as host
+import base.targets as targets
 import check.symbols as sym
 import check.views as views
 
@@ -102,6 +103,7 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
     while k < end && !stack.targeted(k):
         let op = ir.op(k)
         let above = stack.height(k) - base
+        let taken = stack.takes(k)
         if op == 0 || op == ir.IMM || op == ir.LOCAL || op == ir.GLOBAL || op == ir.WIDE ||
            op == ir.REF || op == ir.ARRAY || op == ir.TEXT || op == ir.FUNCTION:
             k += 1
@@ -110,50 +112,47 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
             if above == 0:
                 return k
         else if op == ir.COPY_INTO:
-            if above == 0 || above == 1:
+            if above < taken:
                 return k
         else if op == ir.COLLECTION && (ir.arg(k) == ir.SHARE || ir.keeping(k) || ir.given(k)):
             // From here on another owner has a share.
             if above == 0:
                 return k
         else if op == ir.COLLECTION && ranged(ir.arg(k)):
-            if above < ir.aux(k):
+            if above < taken:
                 // A transfer has five operands. Its source is the third.
-                if above == ir.aux(k) - 1 || ir.aux(k) == 5 && above == 2:
+                if above == taken - 1 || taken == 5 && above == 2:
                     return k
                 return 0
-        else if op == ir.COLLECTION && ir.aux(k) > 0 && above >= ir.aux(k):
+        else if op == ir.COLLECTION && taken > 0 && above >= taken:
             // A release beside the value.
             k += 1
             continue
         else if op == ir.STRING_COPY:
-            if above == 0 || above == 1 && ir.arg(k) == ir.CONCAT:
+            if above < taken:
                 return k
         else if op == ir.PUT || op == ir.INDEX:
-            let n = 1 + (op - ir.INDEX)
-            if above <= n:
-                if above == n:
+            if above < taken:
+                if above == taken - 1:
                     return k
                 return 0
-        else if op == ir.BINARY || op == ir.LESS:
-            if above < 2:
-                return 0
-        else if op == ir.CAST || op == ir.NEG || op == ir.COMPLEMENT || op == ir.NOT ||
-           op == ir.DEREF || op == ir.FIELD || op == ir.COPY || op == ir.REAL:
-            if above < 1:
+        else if op == ir.BINARY || op == ir.LESS || op == ir.CAST || op == ir.NEG ||
+           op == ir.COMPLEMENT || op == ir.NOT || op == ir.DEREF || op == ir.FIELD ||
+           op == ir.COPY || op == ir.REAL:
+            if above < taken:
                 return 0
         else if op == ir.RECORD:
             // Borrowed closure fields can only be called in this lexical
             // scope. The closure never retires a borrowed field.
             let record = ir.aux(k)
-            let field = sym.size(record) - 1 - above
-            if field >= 0 && field < sym.size(record):
+            let field = taken - 1 - above
+            if field >= 0:
                 if k + 1 < end && ir.op(k + 1) == ir.ENCLOSE && sym.mode(record, field) == 1:
                     return k
                 return 0
         else if op == ir.WINDOW || op == ir.TEXT_WINDOW:
-            if above <= 2:
-                if above == 2:
+            if above < taken:
+                if above == taken - 1:
                     if op == ir.TEXT_WINDOW:
                         return k
                     if k + 1 < end && shared(k + 1):
@@ -169,8 +168,8 @@ pub func terminal(i: Int, end: Int, base: Int) -> Int:
                 if views.plain_result(sym.typ(ir.arg(k))):
                     return k
                 return 0
-        else if op >= ir.CHANNEL_OPEN && op <= ir.CHANNEL_RECEIVE:
-            if above < ir.aux(k):
+        else if ir.channels(op):
+            if above < taken:
                 return -k
         else if op == ir.POP:
             if above == 0:
@@ -288,7 +287,7 @@ pub func overwritten(head: Int, slot: Int) -> Bool:
     i += 1
     while i < ir.pc() && ir.op(i) != ir.ENTER:
         let op = ir.op(i)
-        if op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) <= store:
+        if ir.branches(op) && ir.arg(i) <= store:
             return false
         if ir.arg(i) == slot && (op == ir.LOCAL || op == ir.REF || op == ir.SAVE):
             return false
@@ -484,7 +483,7 @@ func local_alias(head: Int, end: Int, site: Int, parameter: Bool) -> Bool:
     var i = head + 1
     while i < end:
         let op = ir.op(i)
-        if !parameter && op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) <= i:
+        if !parameter && ir.branches(op) && ir.arg(i) <= i:
             return false
         if ir.arg(i) == slot:
             if op == ir.SAVE && i != site + 1 || op == ir.INC || op == ir.REF:
@@ -543,7 +542,7 @@ func reused(site: Int, read: Int, end: Int) -> Bool:
     if read > site:
         return false
     for i in site + 1..<end:
-        if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE && ir.arg(i) <= read:
+        if ir.branches(ir.op(i)) && ir.arg(i) <= read:
             return true
     return false
 
@@ -557,7 +556,7 @@ var single: Bool
 
 func repeats(site: Int, end: Int) -> Bool:
     for i in site + 1..<end:
-        if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE && ir.arg(i) <= site:
+        if ir.branches(ir.op(i)) && ir.arg(i) <= site:
             return true
     return false
 
@@ -612,11 +611,11 @@ func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
     var i = head + 1
     while i < end:
         let op = ir.op(i)
-        if op >= ir.JUMP && op <= ir.TRUE && i < site:
+        if ir.branches(op) && i < site:
             let target = ir.arg(i)
             if target > site && target < skipped:
                 skipped = target
-        if op >= ir.JUMP && op <= ir.TRUE && i >= skipped:
+        if ir.branches(op) && i >= skipped:
             if ir.arg(i) > site && ir.arg(i) < skipped && !steady:
                 return false
         if ir.arg(i) == offset:
@@ -812,13 +811,13 @@ pub func repeated(head: Int, end: Int, site: Int) -> Bool:
     var i = site + 2
     while i < end:
         let op = ir.op(i)
-        if op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) <= site:
+        if ir.branches(op) && ir.arg(i) <= site:
             return local(head, end, site)
         i += 1
     return false
 
 func view(i: Int) -> Bool:
-    if host.target_id() != 1:
+    if !targets.has(targets.FRAMES):
         return false
     if ir.op(i) == ir.WINDOW:
         return ir.aux(i) == 0
@@ -846,7 +845,7 @@ func origin(head: Int, at: Int) -> Int:
     var k = at
     while k > head + 2 && at - k < 256:
         k -= 1
-        if stack.targeted(k) || ir.op(k) >= ir.JUMP && ir.op(k) <= ir.TRUE:
+        if stack.targeted(k) || ir.branches(ir.op(k)):
             return 0
         if ir.arg(k) == slot:
             if ir.op(k) == ir.REF || ir.op(k) == ir.INC:
@@ -953,7 +952,7 @@ uses io:
                         ir.frame_slice(i, -frame, count)
                         if immutable_length(i):
                             bounds(i, end, count)
-        else if ir.op(i) == ir.SLICE_COPY && host.target_id() == 1:
+        else if ir.op(i) == ir.SLICE_COPY && targets.has(targets.FRAMES):
             attempts += 1
             frame = place_copy(head, end, i, frame)
         else if view(i):
@@ -971,14 +970,13 @@ pub func plan() -> Int
 uses io:
     if host.check_only() || host.tsir() || host.materializing() && host.structured() == 0:
         return 0
-    if host.kernel() || host.bare() || host.riscv() || host.thumb() || host.object():
+    if !targets.has(targets.MANAGED) || host.object():
         return 0
     if host.native_object() || host.system_link():
         return 0
     var i = 0
     while i < ir.pc():
-        let tag = ir.op(i)
-        if tag == ir.CALL || tag == ir.THREAD || tag == ir.FUNCTION || tag == ir.C_ENTRY:
+        if ir.names_function(ir.op(i)):
             invoked[ir.arg(i)] = 1u8
         i += 1
     i = 0

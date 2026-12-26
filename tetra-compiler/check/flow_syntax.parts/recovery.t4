@@ -57,7 +57,7 @@ func planned_code(key: wire.View) -> Int:
 
 func planned() -> Bool:
     let t = lex.at()
-    let code = planned_code(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    let code = planned_code(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
     if code > 0:
         reject(code)
         return true

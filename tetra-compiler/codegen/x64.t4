@@ -65,6 +65,8 @@ import opt.linear as linear
 import check.stack as stack
 import opt.state_paths as paths
 import base.host as host
+import base.timing as timing
+import base.errors as errors
 import check.symbols as sym
 import check.sensitive as sensitive
 
@@ -95,7 +97,7 @@ func count_bits(ty: Int, t: Int) -> Int:
     else if ty == 1 || ty == 6:
         bin.pair(0x89, 0xc0)
         width = 32
-    if lex.eq(t, "popcnt"):
+    if t == ir.COUNT_ONES:
         // Baseline x64 does not require the POPCNT extension.
         bin.pair(0x31, 0xd2)
         bin.triple(0x48, 0x85, 0xc0)
@@ -109,7 +111,7 @@ func count_bits(ty: Int, t: Int) -> Int:
         bin.pair(0x75, loop_at - bin.pos() - 2)
         bin.patch(empty, bin.pos() - empty - 4)
         return bin.byte0(0x52)
-    let leading = lex.eq(t, "clz")
+    let leading = t == ir.LEADING_ZEROS
     if leading:
         bin.triple(0x48, 0xf, 0xbd)
     else:
@@ -136,17 +138,17 @@ uses io:
         bin.triple(0x48, 0x39, 0xc8)
         bin.triple(0xf, cc, 0xc0)
         return narrow(4)
-    if lex.eq(t, "+") || lex.eq(t, "+="):
+    if t == ir.ADD:
         bin.triple(0x48, 0x1, 0xc8)
         return narrow(ty)
-    if lex.eq(t, "-") || lex.eq(t, "-="):
+    if t == ir.SUB:
         bin.triple(0x48, 0x29, 0xc8)
         return narrow(ty)
-    if lex.eq(t, "*") || lex.eq(t, "*="):
+    if t == ir.MUL:
         bin.byte0(0x48)
         bin.triple(0xf, 0xaf, 0xc1)
         return narrow(ty)
-    if lex.eq(t, "/") || lex.eq(t, "%"):
+    if t == ir.DIV || t == ir.REM:
         if !host.kernel():
             bin.triple(0x48, 0x85, 0xc9)
             bin.pair(0xf, 0x84)
@@ -164,28 +166,28 @@ uses io:
                 bin.pair(0xeb, 5)
             bin.pair(0x48, 0x99)
             bin.triple(0x48, 0xf7, 0xf9)
-        if lex.eq(t, "%"):
+        if t == ir.REM:
             bin.triple(0x48, 0x89, 0xd0)
         return narrow(ty)
-    if lex.eq(t, "|"):
+    if t == ir.OR:
         bin.triple(0x48, 0x9, 0xc8)
         return narrow(ty)
-    if lex.eq(t, "&"):
+    if t == ir.AND:
         bin.triple(0x48, 0x21, 0xc8)
         return narrow(ty)
-    if lex.eq(t, "^"):
+    if t == ir.XOR:
         bin.triple(0x48, 0x31, 0xc8)
         return narrow(ty)
-    if lex.eq(t, "<<"):
+    if t == ir.SHIFT_LEFT:
         bin.triple(0x48, 0xd3, 0xe0)
         return narrow(ty)
-    if lex.eq(t, ">>"):
+    if t == ir.SHIFT_RIGHT:
         if ty == 8:
             bin.triple(0x48, 0xd3, 0xe8)
         else:
             bin.triple(0x48, 0xd3, 0xf8)
         return narrow(ty)
-    return lex.error(t, "unknown binary operator")
+    return errors.fail("unknown binary operator")
 
 func text(t: Int) -> Int
 uses io:
@@ -604,7 +606,9 @@ func take() -> Int:
 // Instructions that end with `push rax`, and instructions that begin with take(). Between
 // two of them, with no jump to the second one, neither the push nor the pop is needed.
 func gives(tag: Int, a: Int, b: Int) -> Bool:
-    if tag == ir.BINARY || tag == ir.CAST || tag == ir.NEG:
+    if tag == ir.BINARY || tag == ir.NEG:
+        return !sym.floating(b)
+    if tag == ir.CAST:
         return !sym.floating(a) && !sym.floating(b)
     return tag == ir.CALL || tag == ir.REF || tag == ir.LESS || tag == ir.NOT ||
         tag == ir.COMPLEMENT || tag == ir.OFFSET || tag == ir.TAG || tag == ir.EQUAL_TAG ||
@@ -626,7 +630,7 @@ uses io:
     if host.no_sse():
         let math = tag == ir.CAST || tag == ir.NEG || tag == ir.BINARY || tag == ir.REAL
         if tag == ir.CAST && sym.floating(a) || math && sym.floating(b):
-            return host.fail("floating-point operations conflict with --no-sse")
+            return errors.fail("floating-point operations conflict with --no-sse")
     if tag == ir.RUN_TEST:
         return test_selector()
     if tag == ir.IMPORT:
@@ -640,22 +644,22 @@ uses io:
     if tag == ir.X86_TEMPLATE:
         if a == ir.DIGEST_BLOCKS_TEMPLATE:
             if b != -3 || !host.standalone_linux():
-                return host.fail("invalid digest block template")
+                return errors.fail("invalid digest block template")
             return compression.blocks()
         return bin.append(assembly_data.load(a))
     if tag == ir.ASSEMBLY && b == 0 && (a == 0xf3 || a == 0x90):
         return bin.byte0(a)
-    if tag >= ir.BROKER && tag <= ir.WIPE:
+    if ir.secrets(tag):
         return confidential.generate(tag, a, b, bounds)
     if tag == ir.RAW_LOOKUP:
         return owner.lookup(a, b != 0, memory_fail)
     if tag == ir.RAW_SLICE:
         return owner.slice(a, b, memory_fail)
-    if tag >= ir.ISLAND_OPEN && tag <= ir.ISLAND_CLOSE:
+    if ir.islands(tag):
         return regions.generate(tag, a, b, bounds)
     if tag == ir.RAW_ALLOC || tag == ir.RAW_DROP || tag == ir.RAW_RANGE:
         if host.windows() || host.macos() || host.kernel():
-            return host.fail("raw ownership requires Linux x64")
+            return errors.fail("raw ownership requires Linux x64")
         if tag == ir.RAW_ALLOC:
             owner.allocate(a)
             if b != 0:
@@ -671,7 +675,7 @@ uses io:
         return scheduler.direct(tag, a, b)
     if tag == ir.EXISTS || tag == ir.DESCRIPTOR || tag == ir.TRANSFER:
         if host.windows() || host.macos() || host.kernel():
-            return host.fail("scoped I/O requires Linux")
+            return errors.fail("scoped I/O requires Linux")
         if tag == ir.TRANSFER:
             return transfer(a, b)
         if tag == ir.EXISTS:
@@ -681,8 +685,8 @@ uses io:
     if host.windows() || host.macos():
         if tag == ir.SYSTEM:
             return desktop_system(a)
-        if tag >= ir.SCOPE && tag <= ir.WAIT_FD && tag != ir.FOREIGN:
-            return host.fail("operation requires the Linux runtime")
+        if ir.threads(tag) || tag == ir.NOW || tag == ir.WAIT_FD:
+            return errors.fail("operation requires the Linux runtime")
     if tag == ir.ENTER:
         bin.triple(0x55, 0x48, 0x89)
         bin.byte0(0xe5)
@@ -723,7 +727,7 @@ uses io:
         bin.pair(0x59, 0x58)
         bin.triple(0x48, 0x39, 0xc8)
         return fault.require(0x76, 1)
-    if tag >= ir.BOUND && tag <= ir.RELEASE:
+    if ir.spans(tag):
         return storage.portable(tag, a, bounds)
     if tag == ir.C_ENTRY:
         if host.windows():
@@ -769,14 +773,14 @@ uses io:
         return static_value(ir.ARRAY, sym.value(a))
     if tag == ir.ROW || tag == ir.ROW_STORE || tag == ir.PROJECT:
         return rows.emit(tag, a, b, bounds)
-    if tag >= ir.SCOPE && tag <= ir.CLOSE:
+    if ir.threads(tag):
         return threads.generate(tag, a, b, bounds)
     if tag == ir.ATOMIC || tag == ir.SHARED_RANGE:
         return channels.generate(tag, a, memory_fail)
     if tag == ir.PANIC && a == ir.EXHAUSTED:
         bin.byte0(0xe9)
         return links.relative(exhausted_fail)
-    if tag > ir.ATOMIC && tag < ir.SHARED_RANGE:
+    if tag == ir.PANIC || ir.channels(tag):
         return channels.generate(tag, a, bounds)
     if tag == ir.TAG:
         take()
@@ -1059,7 +1063,7 @@ uses io:
         return system(a, b)
     if ir.output(tag):
         if host.relocatable() && (host.windows() || host.macos()):
-            return host.fail("this library needs a target console provider")
+            return errors.fail("this library needs a target console provider")
         return output(tag == ir.SLICE_OUTPUT, 1)
     if tag == ir.OFFSET:
         bin.pair(0x59, 0x58)
@@ -1077,7 +1081,7 @@ uses io:
                 bin.byte0(3)
         bin.triple(0x48, 0x1, 0xc8)
         return bin.byte0(0x50)
-    return host.fail("unknown instruction")
+    return errors.fail("unknown instruction")
 
 func interrupt_entry(code: Bool) -> Int:
     // Save all GPRs except rsp, then pass the hardware frame using the native ABI.
@@ -1150,8 +1154,7 @@ uses io:
         else if irq && tag == ir.RET:
             interrupt_exit(sym.size(id) == 2)
         else:
-            let service = tag >= ir.NEW && tag <= ir.TABLE && tag != ir.FOREIGN
-            if tag == ir.SYSTEM || ir.output(tag) || service:
+            if ir.hosted(tag):
                 return lex.error(sym.token(id), "operation requires a hosted runtime")
             if irq && tag == ir.ENTER:
                 interrupt_entry(sym.size(id) == 2)
@@ -1243,9 +1246,7 @@ uses io:
     let entry = sym.value(id)
     i = entry + 1
     while i < ir.pc() && ir.op(i) != ir.ENTER:
-        let tag = ir.op(i)
-        if tag > ir.BINARY && tag != ir.DEREF && tag != ir.INC && tag != ir.LESS &&
-           tag != ir.WIDE && tag != ir.COMPLEMENT && tag != ir.ROTATE && tag != ir.COUNT_BITS:
+        if !ir.tailed(ir.op(i)):
             return false
         i += 1
     // The top of the expression stack is the last argument, at rbp+16
@@ -1301,7 +1302,7 @@ uses io:
     let tag = ir.op(i)
     if tag != ir.CALL && tag != ir.DYNAMIC && tag != ir.STRING_COPY && tag != ir.SLICE_COPY &&
        tag != ir.TEXT_WINDOW && tag != ir.NEW:
-        return host.fail("a pause of an arena lost its instruction")
+        return errors.fail("a pause of an arena lost its instruction")
     links.label(i)
     plan.site(i)
     heap.pause(false)
@@ -1337,7 +1338,7 @@ uses io:
 
 pub func generate() -> Int
 uses io:
-    let started = host.tick()
+    let started = timing.tick()
     if host.kernel() && !host.relocatable():
         return bare_image()
     let ordinary = objects.prepare(owner.prepare(storage.bytes()), sensitive.required())
@@ -1510,7 +1511,7 @@ uses io:
                 joined = true
             instruction(ir.op(i), ir.arg(i), ir.aux(i))
             if joined:
-                return host.fail("an instruction did not take its operand")
+                return errors.fail("an instruction did not take its operand")
             if gives(ir.op(i), ir.arg(i), ir.aux(i)):
                 fast.ends(bin.pos())
         if (scoped || byte_scope) && ir.op(i) == ir.ENTER:
@@ -1526,10 +1527,10 @@ uses io:
     links.label(ir.pc())
     fault.finish()
     telemetry.finish()
-    host.took(8, started)
-    let linking = host.tick()
+    timing.took(8, started)
+    let linking = timing.tick()
     defer:
-        host.took(9, linking)
+        timing.took(9, linking)
     if object_output:
         return library.finish(memory)
     if host.object():

@@ -8,6 +8,7 @@ import check.code as ir
 import link.fixups as links
 import base.output as bin
 import base.host as host
+import base.errors as errors
 
 var descriptors: Bool
 var owners: Bool
@@ -193,9 +194,9 @@ uses io:
     if !active():
         return 0
     if host.target_id() != 1:
-        return host.fail("TOBJ heap descriptors require Linux x64")
+        return errors.fail("TOBJ heap descriptors require Linux x64")
     if drops && !domain:
-        return host.fail("TOBJ allocations require a memory contract")
+        return errors.fail("TOBJ allocations require a memory contract")
     fault = bin.pos()
     bin.byte0(0xbf)
     bin.word(70)

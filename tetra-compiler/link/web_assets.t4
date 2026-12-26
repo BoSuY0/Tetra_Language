@@ -6,7 +6,8 @@ import check.surface_app as app
 import lib.core.wire as wire
 import base.output as bin
 import link.web_imports as web
-import base.host as host
+import base.finder as finder
+import base.corpus as corpus
 import base.pins as pins
 
 var offsets: [14]Int
@@ -17,8 +18,8 @@ pub func text_digest() -> wire.View:
 
 func read(i: Int, row: borrow String) -> Int
 uses io:
-    let start = host.verified(row)
-    let n = host.length() - start - 1
+    let start = finder.verified(row)
+    let n = corpus.length() - start - 1
     offsets[i] = start
     sizes[i] = n
     return n
@@ -51,7 +52,7 @@ uses io:
     return 0
 
 func append(i: Int) -> Int:
-    return bin.append(host.view(offsets[i], sizes[i]))
+    return bin.append(corpus.view(offsets[i], sizes[i]))
 
 pub func support() -> Int:
     append(12)
@@ -72,7 +73,7 @@ pub func text_runtime() -> Int:
     return bin.append(text_bytes())
 
 pub func text_bytes() -> wire.View:
-    return host.view(offsets[8], sizes[8])
+    return corpus.view(offsets[8], sizes[8])
 
 pub func ui_runtime() -> Int:
     return append(9)
