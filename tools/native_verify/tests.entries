@@ -1267,7 +1267,6 @@ book measurement
     limit 180
     arg seed={seed}
     needs jq chromium
-    exclusive
     arg page={program:testdata/selfhost/web_probe.t4}
 
 book contracts
@@ -1468,9 +1467,7 @@ book verify_runs
 book verify_images
     as core
 
-# It measures written data and free memory, which tests at the same time would change.
 book verify_writes
-    exclusive
     as core
     disk its stores must be on a disk, because the core compares memory with disk
 

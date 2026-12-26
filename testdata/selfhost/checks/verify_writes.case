@@ -136,7 +136,7 @@
 + verify="$1 $2/store $2/repo"
 + ram=$(mktemp -d /dev/shm/tetra-verify-test.XXXXXX)
 + trap 'rm -rf -- "$ram"' EXIT
-+ export TETRA_VERIFY_RAM=$ram TETRA_VERIFY_RAM_MIB=450
++ export TETRA_VERIFY_RAM=$ram TETRA_VERIFY_RAM_MIB=450 TETRA_VERIFY_FREE_MEMORY_GIB=0
 + left() { find $ram -mindepth 1 -type d | wc -l; }
 )
 = a private directory lies in memory, and a row can ask for the disk
@@ -401,7 +401,7 @@ $ /usr/bin/bash session {verify} {dir}
 + export PATH=/usr/bin HOME=$2
 + mkdir ram
 + mount -t tmpfs -o size=1400M,mode=700 tmpfs $2/ram
-+ export TETRA_VERIFY_RAM=$2/ram
++ export TETRA_VERIFY_RAM=$2/ram TETRA_VERIFY_FREE_MEMORY_GIB=0
 + $1 $2/store $2/repo run holds 2>&1 &
 + until [ -e ram/1/w/file ]; do sleep 0.02; done
 + fallocate -l 1360M ram/others
@@ -419,7 +419,7 @@ T ok      where
 + export PATH=/usr/bin HOME=$2
 + mkdir ram
 + mount -t tmpfs -o size=1000M,mode=700 tmpfs $2/ram
-+ export TETRA_VERIFY_RAM=$2/ram
++ export TETRA_VERIFY_RAM=$2/ram TETRA_VERIFY_FREE_MEMORY_GIB=0
 + $1 $2/store $2/repo run demands 2>&1
 + $1 $2/store $2/repo run wants 2>&1 &
 + until [ -e ram/1/w/file ]; do sleep 0.02; done

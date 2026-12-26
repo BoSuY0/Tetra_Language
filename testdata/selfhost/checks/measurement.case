@@ -205,9 +205,9 @@ $ /usr/bin/bash measured.sh {NAME} {COMPILER}
 % NAME first control
 . trace {NAME} launch
 %
-. measure tetra first startup --max-duration 1s
+. measure tetra first startup --max-duration 30s
 . facts_of first {compiler}
-. measure {seed} control startup --max-duration 1s
+. measure {seed} control startup --max-duration 30s
 . facts_of control {seed}
 # The program starts a second process that touches two mebibytes.
 : child.jq
@@ -217,7 +217,7 @@ $ /usr/bin/jq -c -f child.jq {NAME}.json
 " "natural_exit"\ntrue\n
 %
 . trace live launch,wait-ready,text,close
-. measure tetra live interaction --max-duration 1s
+. measure tetra live interaction --max-duration 30s
 . facts_of live {compiler}
 : live.jq
 + .action_trace | .target_driver, (.target_receipts | map(.completion), map(.generation))
@@ -255,13 +255,13 @@ f beside3.json
 # Receipts that the program did not write, a trace without its last line end, a time that
 # does not fit, and another build.
 . trace stale launch,wait-ready,text,close
-. measure tetra stale interaction --max-duration 1s
+. measure tetra stale interaction --max-duration 30s
 ? any
 _ target receipt time or generation is out of order
 x stale.json
 . trace bad launch
 $ /usr/bin/truncate -s -1 bad.trace
-. measure tetra bad startup --max-duration 1s
+. measure tetra bad startup --max-duration 30s
 ? any
 _ expected a canonical action trace for this workload
 x bad.json
@@ -272,7 +272,7 @@ _ duration overflow
 x long.json
 ~ target.manifest|"binary_sha256": "|"binary_sha256": "0
 . trace wrong launch
-. measure tetra wrong startup --max-duration 1s
+. measure tetra wrong startup --max-duration 30s
 ? any
 _ build manifest digest mismatch
 x wrong.json

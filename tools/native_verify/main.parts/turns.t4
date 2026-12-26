@@ -1,0 +1,202 @@
+module main
+
+// The order in which the tests of all runs on this machine start. A waiting test holds one byte
+// of a file with a lock of the kernel, and the number of the byte is its place in the queue. So
+// a killed run gives its place back at once.
+//
+// Tests start in the order of the queue. A test that needs the whole machine waits until every
+// earlier test has its slot and the running ones have ended. Until then a later test may start
+// only if it should end before the last of the running ones. So it costs no time, and the wait
+// ends with the tests that run already.
+const TURN_GET: Int = 36
+const TURN_SET: Int = 37
+const TURN_HELD: Int = 1
+const TURN_FREE: Int = 2
+
+// Every waiting test has a byte from zero on. One that needs the machine has a second byte.
+var turn_range: [4]i64
+var turn_place: i64
+
+func alone_bytes() -> i64:
+    return 1i64 << 40i64
+
+func turn_call(queue_lock: Int, command: Int, kind: Int, first: i64, count: i64) -> Bool
+uses io:
+    turn_range[0] = kind as i64
+    turn_range[1] = first
+    turn_range[2] = count
+    turn_range[3] = 0i64
+    unsafe:
+        let range = turn_range.ptr as u64
+        return linux.syscall3(72u64, queue_lock as u64, command as u64, range) == 0i64
+
+// Is a byte of this range held by another test? Then turn_range describes the lock.
+func turn_taken(queue_lock: Int, first: i64, count: i64) -> Bool
+uses io:
+    if count <= 0i64:
+        return false
+    if !turn_call(queue_lock, TURN_GET, TURN_HELD, first, count):
+        broken("cannot read the queue of the tests", root)
+    return turn_range[0] & 65535i64 != TURN_FREE as i64
+
+// Join the queue behind everybody who waits.
+func join_queue(alone: Bool) -> Int
+uses io:
+    let queue_lock = lock(s.join(root, "/slots/", lit("queue")), false, true)
+    turn_place = 0i64
+    while turn_taken(queue_lock, turn_place, alone_bytes() - turn_place):
+        turn_place = turn_range[1] + turn_range[2]
+    if !turn_call(queue_lock, TURN_SET, TURN_HELD, turn_place, 1i64) ||
+       alone && !turn_call(queue_lock, TURN_SET, TURN_HELD, alone_bytes() + turn_place, 1i64):
+        broken("cannot join the queue of the tests", root)
+    linux.syscall2(73u64, queue_lock as u64, 8u64)
+    return queue_lock
+
+func wall_ms() -> i64
+uses io:
+    return clock.wall() / 1000000i64
+
+// A holder of a lock file writes the time at which it expects to end into it.
+func announce(fd: Int, end: i64) -> Int
+uses io:
+    let at = bin.pos()
+    bin.decimal64(end as u64)
+    linux.syscall2(77u64, fd as u64, 0u64)
+    linux.syscall3(8u64, fd as u64, 0u64, 0u64)
+    stream.send(fd, bin.tail(at))
+    return bin.rewind(at)
+
+func announced(path: Int) -> i64
+uses io:
+    return parsed(s.text(paths.bounded(path, 64)))
+
+// When should the last running test end? One that is overdue says nothing about its end.
+func last_end() -> i64
+uses io:
+    var end = wall_ms()
+    for i in 0..<machine_slots:
+        let path = s.join(root, "/slots/", decimal(i as i64))
+        let unused = lock(path, true, false)
+        if unused >= 0:
+            files.close(unused)
+        else if announced(path) > end:
+            end = announced(path)
+    return end
+
+func free_slot(dir: Int) -> Int
+uses io:
+    for i in 0..<(2 * machine_slots):
+        // Prefer a slot whose copy of the checkout needs few changes.
+        let number = i % machine_slots
+        if i < machine_slots && !familiar(lane_path(lane_view, number)):
+            continue
+        slot_lock = lock(s.join(dir, "/", decimal(number as i64)), false, false)
+        if slot_lock >= 0:
+            return number
+    return -1
+
+var slot_lock: Int
+
+// Take a slot beside other tests, or return -1.
+func start_beside(dir: Int) -> Int
+uses io:
+    let number = free_slot(dir)
+    if number >= 0 && lock(cat(dir, "/gate"), true, false) < 0:
+        // A test has the whole machine.
+        files.close(slot_lock)
+        return -1
+    return number
+
+// Wait for a slot of this machine and hold it until the process ends. The row is -1 for work
+// that is not in the table. The cost is the expected time in milliseconds.
+func take_slot(row: Int, begin: i64, cost: Int) -> Int
+uses io:
+    let alone = row >= 0 && has_field(row, "exclusive")
+    let dir = s.join(root, "/", lit("slots"))
+    files.close(folder(dir))
+    let queue_lock = join_queue(alone)
+    let place = turn_place
+    // The holder of this lock is next. If it needs the machine, the file says until when a
+    // later test may use the free slots.
+    let next = cat(dir, "/turn")
+    var held = -1
+    var empty = false
+    var number = -1
+    var noted = begin + 2000000000i64
+    while number < 0:
+        if alone:
+            if held < 0 && !turn_taken(queue_lock, 0i64, place):
+                held = lock(next, false, false)
+                if held >= 0:
+                    announce(held, last_end())
+            if held >= 0 && !empty:
+                empty = lock(cat(dir, "/gate"), false, false) >= 0
+            if empty:
+                announce(held, 0i64)
+                number = free_slot(dir)
+        else if turn_taken(queue_lock, alone_bytes(), place):
+            if wall_ms() + cost as i64 / 4i64 * 5i64 < announced(next):
+                number = start_beside(dir)
+        else if !turn_taken(queue_lock, 0i64, place):
+            let turn = lock(next, false, false)
+            if turn >= 0:
+                number = start_beside(dir)
+                files.close(turn)
+        if number >= 0:
+            break
+        if clock.now() > noted:
+            noted += 60000000000i64
+            if alone:
+                tell_alone(row, held >= 0, begin)
+            else:
+                tell_waiting(turn_taken(queue_lock, alone_bytes(), place))
+        pause_ms(10)
+    if held >= 0:
+        files.close(held)
+    files.close(queue_lock)
+    announce(slot_lock, wall_ms() + cost as i64)
+    lock_wait = clock.now() - begin
+    return number
+
+// One worker says it for the whole run.
+func tell_waiting(behind: Bool) -> Int
+uses io:
+    let note = cat(run_dir, "/waiting")
+    if exists(note):
+        return 0
+    create_file(note, w.text_view(""))
+    let at = bin.pos()
+    if behind:
+        bin.raw("waiting: a test of another run needs the whole machine and comes first\n")
+    else:
+        bin.raw("waiting: other runs use all test slots of this machine\n")
+    return flush(2, at)
+
+// All other tests of the run have ended, so the answer so far is complete.
+func tell_alone(row: Int, next: Bool, begin: i64) -> Int
+uses io:
+    let first = clock.now() < begin + 60000000000i64
+    if first && !options.jsonl:
+        show_reasons()
+    let at = bin.pos()
+    bin.raw("waiting: ")
+    s.emit(col.at(names, row))
+    bin.raw(" needs the whole machine; ")
+    let left = announced(s.join(root, "/slots/", lit("turn"))) - wall_ms()
+    if !next:
+        bin.raw("tests of other runs that came earlier start first")
+    else if left <= 0i64:
+        bin.raw("it is next, and the running tests take longer than expected")
+    else:
+        bin.raw("it is next, and the running tests should end in ")
+        bin.decimal64((left / 1000i64 + 1i64) as u64)
+        bin.raw(" s")
+    bin.raw("; this run has ")
+    var comma = false
+    count_text(tally[FAILED], " failed", comma)
+    count_text(tally[PASSED] + tally[SKIPPED], " passed", comma)
+    count_text(tally[NOT_RUN], " not run", comma)
+    count_text(planned - tally[FAILED] - tally[PASSED] - tally[SKIPPED] - tally[NOT_RUN],
+        " open", comma)
+    bin.byte0(10)
+    return flush(2, at)

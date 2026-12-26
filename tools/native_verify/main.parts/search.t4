@@ -125,7 +125,7 @@ uses io:
     let begin = clock.now()
     let at = bin.pos()
     if role == RETRY:
-        take_slot(false, begin, 5000)
+        take_slot(-1, begin, 5000)
         retry_kept(kept_path[value])
         bin.rewind(at)
     else if role == REDUCE:
@@ -135,7 +135,7 @@ uses io:
         keep_header = s.join(decimal(search_seed as i64), "\t", decimal(n as i64))
         wanted_fault = fail_fault[value]
         tale_strict = starts(wanted_fault, CHECKED)
-        take_slot(false, begin, 5000)
+        take_slot(-1, begin, REDUCE_SECONDS * 1000)
         reduce_until = least_time(deadline, clock.now() + REDUCE_SECONDS as i64 * 1000000000i64)
         if search_case >= 0:
             // Nothing else waits for the time.
@@ -295,7 +295,7 @@ uses io:
         let k = add_tale(case_story(n))
         for p in 1..<piece_count:
             batch_has[k * PIECES + p] = piece_drawn[p] == drawn_story
-    take_slot(false, begin, 5000)
+    take_slot(-1, begin, 5000)
     examine_tales(compiler, false)
     with_registers = search_case >= 0 || b % 4 == 0
     examine_strictly()

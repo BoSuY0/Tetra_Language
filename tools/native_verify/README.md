@@ -177,7 +177,7 @@ and private temporary directories, never a display.
 | `private [DIRECTORY]` | run in the private directory |
 | `needs` | programs or files without which the test is `not run` |
 | `uses` | a named resource that one test at a time may hold |
-| `exclusive` | no other test runs at the same time on this machine |
+| `exclusive` | no other test runs at the same time on this machine; measure your own process instead if you can |
 | `tier`, `optional VARIABLE` | run only on request, or if the variable is 1 |
 | `skip unset:NAME TEXT` | an approved skip and its condition, also `no:TOOL` or `absent:PATH` |
 | `forbidden REASON` | never run here, for example because it publishes |
@@ -233,8 +233,8 @@ says so first.
 4. **Run.** Every worker owns a copy with the declared inputs only. At most 8 tests run at once on
    the machine, over all checkouts. The private directory of a test lies in memory, see below. Tests
    that failed last time in this checkout, or whose own file changed, start first. Of the rest, half
-   of the workers take the longest test and half the shortest. An `exclusive` test comes last. It
-   holds other runs back only if all running tests should end within half a minute. The core records
+   of the workers take the longest test and half the shortest. An `exclusive` test comes last. Tests
+   of all runs and searches start in the order in which they asked, see below. The core records
    which files a test opened, listed or missed. A traced test gets no io_uring, whose reads would
    stay unseen. A test without a tracer (`untraced`, `exclusive`) gets a shorter record: the kernel
    names the files that anybody opened in the copy. It serves `--affected` and proves nothing.
@@ -251,6 +251,19 @@ A failure is reported as new, known or unstable, with the run that shows it and 
 that the test read. Images of the newest pass and failure of the last four users stay for `repro`,
 `--own` and `bisect`. Other images leave after 24 newer ones, or when less than 60 GiB are free.
 Runs keep their logs for 200 newer runs and their results for 600.
+
+### Who starts next
+
+All runs and searches of all checkouts share one queue for the 8 test slots. A place in it is a lock
+of the kernel on one byte of `slots/queue`, so a killed run gives its place back at once.
+
+- Without an `exclusive` test the first in the queue gets the next free slot.
+- An `exclusive` test waits until all earlier tests have a slot and the running ones have ended.
+  Later tests wait behind it. One of them may still start if it should end before the last of the
+  running tests, so the free slots are not lost. The wait is as long as the running tests need, not
+  as long as other people start new ones.
+- A run that has only such a test left says so after two seconds and then once per minute: its
+  results so far, the reasons of its failures and when the running tests should end.
 
 ### Memory instead of the disk
 

@@ -124,6 +124,95 @@ $ {v} run quick nap --jobs=1 --fresh
 $ /usr/bin/bash session {verify} {dir}
 n 2 6 passed
 ^ 6 passed in (1\.[4-9]|[2-9]\.)
+( queue
+: repo/tools/native_verify/tests.entries
++ command alone
++     bare
++     exclusive
++     run ./probe sleep 300
++
++ command slow
++     bare
++     cost 5
++     run ./probe sleep 5000 {home}/slow
++
++ command brief
++     bare
++     cost 1
++     run ./probe sleep 100
++
++ command later
++     bare
++     cost 20
++     run ./probe sleep 100
++
++ command broken
++     bare
++     run ./probe failed
++     pass one
++
++ command nap
++     bare
++     parts 8
++     run ./probe sleep {part}00
+: start.sh
++ # The runs share a machine that is busy with the test slow.
++ export PATH=/usr/bin HOME=$2
++ verify="$1 $2/store $2/repo"
++ verdicts() { $verify run "$@" 2>&1 | sed -un 's/^\(ok  *[a-z]*\) .*/\1/p' >>order; }
++ verdicts slow &
++ until pgrep -f "5000 $2/slow" >/dev/null; do sleep 0.05; done
+)
+= a test that needs the machine starts soon although other runs never pause
+. checkout
+. queue
+: session
++ export PATH=/usr/bin HOME=$2
++ for other in second third; do
++     cp -r repo $other
++     echo $other >$other/input.txt
++     until [ -e done ]; do $1 $2/store $2/$other run nap --fresh --jobs=8; done >$other.log 2>&1 &
++ done
++ until grep -q "8 passed" second.log && grep -q "8 passed" third.log; do sleep 0.05; done
++ $1 $2/store $2/repo run alone --budget=30s
++ touch done
++ wait
++ echo "failures $(cat second.log third.log | grep -c FAIL)"
+$ /usr/bin/bash session {verify} {dir}
+T ok      alone
+^ 1 passed in [0-9]\.
+T failures 0
+= a later test uses the wait for the machine only if it ends in time
+. checkout
+. queue
+: session
++ . ./start.sh
++ verdicts alone &
++ until [ -s store/slots/turn ]; do sleep 0.05; done
++ verdicts later &
++ sleep 0.3
++ verdicts brief
++ wait
++ cat order
+$ /usr/bin/bash session {verify} {dir}
+" ok      brief\nok      slow\nok      alone\nok      later\n
+= a run that waits for the machine tells what it has, and its place is free after a kill
+. checkout
+. queue
+: session
++ . ./start.sh
++ $verify run broken alone --keep-going >answer 2>&1 &
++ until grep waiting: answer; do sleep 0.05; done
++ grep "why" answer
++ pkill -9 -f "^$verify run broken alone"
++ verdicts later
++ wait
++ cat order
+$ /usr/bin/bash session {verify} {dir}
+^ waiting: alone needs the whole machine; it is next, .* in [1-5] s; this run has 1 failed, 1 open
+T why broken failed
+T ok      later
+T ok      slow
 = a run without its caller can be awaited and answers later
 . checkout
 . table
