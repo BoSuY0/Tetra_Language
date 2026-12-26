@@ -102,11 +102,24 @@ uses mem:
 func export_size(state: usize) -> usize:
     return 0usize
 
+// The state without the size.
+@cfg(target_arch = "x64 | arm64")
+func flags_of(state: usize) -> usize:
+    return state & ~beyond()
+
+@cfg(target_arch = "x86 | wasm32")
+func flags_of(state: usize) -> usize:
+    return state
+
 // How far the payload is from the header.
 func distance_of(state: usize) -> usize:
     if has(state, BOXED):
         return HEAD
     return BLOCK
+
+// The mapping of a large block with this room behind its header.
+func extent_for(room: usize) -> usize:
+    return (2usize * BLOCK + room + UNIT + 14usize) & ~(UNIT - 1usize)
 
 // Every range starts and ends at a multiple of eight bytes.
 func clear_words(start: usize, stop: usize) -> Int
@@ -164,13 +177,40 @@ uses mem:
     core.heap_event(1, total, at)
     return at + HEAD
 
+// A list that had to move while it grows goes to a place with free addresses behind it, so many
+// times the size of its new block. They cost nothing, and it can grow into them without a copy.
+const LEEWAY: usize = 15usize
+
+// Let the system find such a place, which becomes the ceiling. The result is its end, or the
+// old ceiling if that one is higher. Zero means that there is no such place.
+@cfg(target_os = "linux | macos")
+func find_leeway(extent: usize) -> usize
+uses io:
+    let bytes = (LEEWAY + 1usize) * extent + UNIT
+    if extent > ~0usize / (2usize * LEEWAY):
+        return 0usize
+    let found = core.heap_syscall(9, 0, bytes, 0, 34, -1, 0)
+    if found <= 0i64 || !unmap_memory(found as usize, bytes):
+        return 0usize
+    let base = (found as usize + UNIT - 1usize) & ~(UNIT - 1usize)
+    var roof = base + bytes - UNIT
+    if ceiling > roof:
+        roof = ceiling
+    ceiling = base + extent
+    return roof
+
+// Here the system or the end of the memory chooses every place.
+@cfg(target_os = "windows | wasi | web")
+func find_leeway(extent: usize) -> usize:
+    return 0usize
+
 // A block above 32 KiB has a mapping of its own. Its units decide which kept
 // mapping can serve it.
 func single(room: usize, total: usize, boxed: Bool) -> usize
 uses io, mem:
     if room > (~0usize >> 1usize) - 2usize * UNIT || !open_map():
         return 0usize
-    let extent = (2usize * BLOCK + room + UNIT + 14usize) & ~(UNIT - 1usize)
+    let extent = extent_for(room)
     var span = 0usize
     var i = note(KEPT) as Int
     while i > 0 && span == 0usize:
@@ -180,9 +220,13 @@ uses io, mem:
            word(item & ~WHOLE, EXTENT) == extent:
             span = forget(i) & ~WHOLE
     if span == 0usize:
+        var roof = 0usize
+        if moving:
+            roof = find_leeway(extent)
         span = open_span(extent)
         if span == 0usize:
             return 0usize
+        set(span, ROOF, roof)
         set(span, FIRST, word(span, FIRST) + 40usize)
         set(span, SLOT, extent)
         set(span, LEAD, 40usize)
@@ -190,9 +234,91 @@ uses io, mem:
         set(span, LIMIT, 1usize)
         set(span, BIN, SOLE)
         touch(extent)
+    moving = false
     set(span, USED, 1usize)
     set(span, STATE, SINGLE)
     return occupy(word(span, FIRST), total, boxed)
+
+// Take the addresses behind a large block, if nobody has them.
+@cfg(target_os = "linux | macos")
+func widen(span: usize, extent: usize) -> Bool
+uses io, mem:
+    let before = word(span, EXTENT)
+    let more = extent - before
+    let place = base_of(span) + before
+    let found = map_memory(place, more)
+    if found == 0usize:
+        return false
+    if found != place || !bind_units(place, more, span):
+        unmap_memory(found, more)
+        if found == place:
+            forget_units(place, more, span)
+        return false
+    core.heap_event(5, more, place)
+    set(span, EXTENT, extent)
+    set(span, SLOT, extent)
+    touch(more)
+    return true
+
+@cfg(target_os = "windows | wasi | web")
+func widen(span: usize, extent: usize) -> Bool:
+    return false
+
+// Only a large block can grow in its place. With other owners, a loan or a window the list
+// has to move, and so has a list of an arena, which counts its bytes, or of another thread.
+func can_extend(at: usize, state: usize) -> Bool
+uses mem:
+    let span = span_of(at)
+    return word(span, BIN) == SOLE && !foreign(span) && state & shares() == 0usize &&
+        !has(state, LENT) && !has(state, EXPORTED) && !has(state, WIDE) && !has(state, INSIDE) &&
+        !has(state, BOXED) && !has(state, WINDOWED)
+
+// Count a block of the account with its new size, unless a limit forbids it.
+@cfg(heap = "process")
+func recount(state: usize, old: usize, total: usize) -> Bool
+uses io, mem:
+    if !has(state, CLAIMED):
+        return true
+    if !lease(charged(total)):
+        return false
+    core.owner_event(1, charged(old))
+    core.owner_event(2, charged(old))
+    // The end of the old size can give a part of the lease back.
+    lease(charged(total))
+    core.owner_event(0, charged(total))
+    return true
+
+@cfg(heap = "no process")
+func recount(state: usize, old: usize, total: usize) -> Bool:
+    return true
+
+// Give a list room for this many elements in its place. Zero means that it has to move.
+// The new elements are zero: nobody has written behind the old ones. A list whose count does
+// not match its block stays as it is, and its release stops the program.
+pub func extend(descriptor: usize, count: usize, stride: usize) -> Int
+uses io, mem:
+    let at = lookup(descriptor + 8usize)
+    if at == 0usize || word(descriptor, 0isize) != descriptor + 8usize ||
+       count > ((~0usize >> 1usize) - 2usize * UNIT) / stride:
+        return 0
+    let state = state_of(at)
+    let old = size_of(at, state)
+    let total = count * stride + 16usize
+    if total <= old || word(at + HEAD, 0isize) * stride + 16usize != old:
+        return 0
+    moving = bin_for(total, false) == SOLE as Int
+    if !can_extend(at, state):
+        return 0
+    let span = span_of(at)
+    let extent = extent_for(total)
+    if extent > word(span, EXTENT) && !widen(span, extent) || !recount(state, old, total):
+        return 0
+    moving = false
+    core.heap_event(4, old, at)
+    begin_block(at, total, flags_of(state))
+    set(at + HEAD, 0isize, count)
+    core.heap_event(1, total, at)
+    return 1
 
 func lowest(mask: usize) -> usize:
     var i = 0usize

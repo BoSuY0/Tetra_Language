@@ -306,7 +306,7 @@ uses io:
     return false
 
 func reusable(ty: Int, depth: Int) -> Bool:
-    if named_elsewhere(ty) || sym.inline_items(ty) || sym.fixed(ty) && !slots.managed(ty):
+    if named_elsewhere(ty) || sym.plain_items(ty) || sym.fixed(ty) && !slots.managed(ty):
         return true
     if !sym.record(ty) || depth > 31:
         return false

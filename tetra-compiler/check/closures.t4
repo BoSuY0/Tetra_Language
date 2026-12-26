@@ -434,8 +434,9 @@ uses io:
     return ir.emit(ir.IMM, n, 1)
 
 // One stored element: 0 is a buffer, 1 a callable, 2 a slice followed by the
-// shape of its elements, and n * 4 + 3 a boxed record with n owned leaves. The place of a leaf
-// in the box, in bytes, stands in front of its shape.
+// shape of its elements, and n * 4 + 3 a record with n owned leaves. The next word is 0 for a
+// record in a box. Otherwise it is the size of the element, times 16, and the width of its mark.
+// The place of a leaf in the record, in bytes, stands in front of its shape.
 func shape(record: Int, ty: Int) -> Int
 uses io:
     if sym.callable(ty):
@@ -446,16 +447,20 @@ uses io:
     if !sym.record(ty):
         return word(record, 0)
     word(record, members.leaves(ty, 0) * 4 + 3)
-    return boxed(record, ty, ty, 0)
+    if stored.inside(sym.collection(ty)):
+        word(record, stored.size(ty) * 16 + stored.mark(ty))
+    else:
+        word(record, 0)
+    return parts(record, ty, ty, 0)
 
-func boxed(record: Int, item: Int, ty: Int, offset: Int) -> Int
+func parts(record: Int, item: Int, ty: Int, offset: Int) -> Int
 uses io:
     var i = 0
     while i < sym.size(ty - 32):
         let field = sym.argtype(ty - 32, i)
         let at = offset + sym.offset(ty - 32, i)
         if sym.record(field):
-            boxed(record, item, field, at)
+            parts(record, item, field, at)
         else if sym.slice(field) || field == 3 || sym.callable(field):
             var place = at * 8
             if !elements.boxed_islands(item):

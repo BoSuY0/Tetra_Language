@@ -1,0 +1,712 @@
+# Records that own something stand in their list, one behind the other. Every program runs with
+# words of 64 and of 32 bits, and with a heap that notices a second release. The images for x32,
+# Windows and macOS are built, because the code for a list depends on the target.
+( common
+: usage.t4
++ module usage
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ // Pages of memory that this process uses.
++ pub func pages() -> Int
++ uses alloc, io, mem:
++     var page = wire.allocate(4096)
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         var word = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 word += 1
++             else if word == 1:
++                 total = total * 10 + c - 48
++         return total
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vec
++ import usage as usage
++
++ typealias Story = fn(Int) -> Int uses alloc, mem
++
++ func text(n: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefghij"
++     return all.window(n & 7, 3).copy()
++
++ func named(name: borrow String, n: Int) -> Bool:
++     return name.len == 3 && name[0] as Int == 97 + (n & 7)
++
++ // Take the place of memory that is free too early.
++ func stir() -> Int
++ uses alloc, mem:
++     var a = core.make_u8(100)
++     var b = core.make_u8(39)
++     for i in 0..<39:
++         a[i] = 238u8
++         b[i] = 238u8
++     return a[7] as Int - b[9] as Int
++
++ // A story ends its values, so many repetitions need no more memory.
++ func repeated(story: Story, limit: Int) -> Int
++ uses alloc, io, mem:
++     var before = 0
++     for i in 0..<limit * 2:
++         if i == limit:
++             before = usage.pages()
++         let result = story(i)
++         if result != 0:
++             return result
++     if usage.pages() - before > 16:
++         return 99
++     return 0
+)
+( built WORDS
+$ tetra build {WORDS} -I @/. -o program main.t4
+$ program
+? 0
+"
+)
+( ends
+. built --target linux-x64
+. built --target linux-x86
+# The checking heap never uses a block again, so nobody counts its pages.
+: usage.t4
++ module usage
++
++ pub func pages() -> Int
++ uses alloc, io, mem:
++     return 0
+. built --checking-heap
+% TARGET linux-x32 windows-x64 macos-x64
+$ tetra build --target {TARGET} -I @/. -o image main.t4
+%
+)
+( layout BYTES BOXED
+: show.jq
++ .decisions[] | select(.type == "Row") | .list_element | "\(.bytes) \(.boxed)"
+$ tetra build --explain -I @/. -o out main.t4
+$ /usr/bin/jq -r -f show.jq out.layout.json
+T {BYTES} {BOXED}
+)
+= a list is one block
+# A box for each record would take 1200 pages more.
+. common
++
++ struct Row:
++     name: String
++     id: Int
++     next: Int
++
++ func main() -> Int
++ uses alloc, io, mem:
++     let before = usage.pages()
++     var rows = core.collection_new<Row>(100000)
++     for n in 0..<rows.len:
++         rows[n] = Row(name: "abc", id: n, next: 0 - n)
++     if usage.pages() - before > 420:
++         return 1
++     var sum = 0
++     for row in rows:
++         sum += row.id + row.next + row.name.len
++     return sum - 300000
+. ends
+= records of every size change places
+# The texts of a record are its mark. If only a sum owns something, the mark is a byte. A list holds
+# records of up to 128 bytes, and a larger one has a box.
+. common
++
++ struct Cells:
++     list: [1]i64
++
++ struct Row:
++     cells: Cells
++     name: String
++
++ var blank: Cells
++
++ func row(n: Int) -> Row
++ uses alloc, mem:
++     var cells = blank
++     for k in 0..<1:
++         cells.list[k] = (n * 100 + k) as i64
++     return Row(cells: cells, name: text(n))
++
++ func right(r: borrow Row, n: Int) -> Bool:
++     for k in 0..<1:
++         if r.cells.list[k] != (n * 100 + k) as i64:
++             return false
++     return named(r.name, n)
++
++ func passed(l: consume []Row) -> []Row:
++     return l
++
++ func story(i: Int) -> Int
++ uses alloc, mem:
++     var v = vec.with_capacity<Row>(1)
++     for k in 0..<7:
++         vec.push<Row>(v, row(i + k))
++     vec.insert<Row>(v, 3, row(i + 7))
++     stir()
++     if let r = vec.remove<Row>(v, 0):
++         if !right(r, i):
++             return 1
++     if let r = vec.pop<Row>(v):
++         if !right(r, i + 6):
++             return 2
++     let want: [6]Int = [1, 2, 7, 3, 4, 5]
++     for k in 0..<6:
++         if let r = vec.get<Row>(v, k):
++             if !right(r, i + want[k]):
++                 return 3
++     // Places 3 and 4 never have a value.
++     var some = core.collection_new<Row>(5)
++     for k in 0..<3:
++         some[k] = row(i + k)
++     core.collection_swap(some, 0, 2)
++     core.collection_swap(some, 1, 1)
++     some[1] = row(i + 5)
++     let l = passed(some)
++     let shown = fn(k: Int) -> Int:
++         if right(l[k], i + 2 + k * 3):
++             return 0
++         return 4
++     var rest = core.collection_new<Row>(3)
++     rest[1] = row(i)
++     rest[2] = row(i + 1)
++     let taken = rest[1]
++     stir()
++     if !right(taken, i) || !right(rest[2], i + 1):
++         return 5
++     return shown(0) + shown(1)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return repeated(story, 600)
+. ends
+. layout 16 false
+. common
++
++ struct Cells:
++     list: [4]i64
++
++ struct Row:
++     cells: Cells
++     name: String
++
++ var blank: Cells
++
++ func row(n: Int) -> Row
++ uses alloc, mem:
++     var cells = blank
++     for k in 0..<4:
++         cells.list[k] = (n * 100 + k) as i64
++     return Row(cells: cells, name: text(n))
++
++ func right(r: borrow Row, n: Int) -> Bool:
++     for k in 0..<4:
++         if r.cells.list[k] != (n * 100 + k) as i64:
++             return false
++     return named(r.name, n)
++
++ func passed(l: consume []Row) -> []Row:
++     return l
++
++ func story(i: Int) -> Int
++ uses alloc, mem:
++     var v = vec.with_capacity<Row>(1)
++     for k in 0..<7:
++         vec.push<Row>(v, row(i + k))
++     vec.insert<Row>(v, 3, row(i + 7))
++     stir()
++     if let r = vec.remove<Row>(v, 0):
++         if !right(r, i):
++             return 1
++     if let r = vec.pop<Row>(v):
++         if !right(r, i + 6):
++             return 2
++     let want: [6]Int = [1, 2, 7, 3, 4, 5]
++     for k in 0..<6:
++         if let r = vec.get<Row>(v, k):
++             if !right(r, i + want[k]):
++                 return 3
++     // Places 3 and 4 never have a value.
++     var some = core.collection_new<Row>(5)
++     for k in 0..<3:
++         some[k] = row(i + k)
++     core.collection_swap(some, 0, 2)
++     core.collection_swap(some, 1, 1)
++     some[1] = row(i + 5)
++     let l = passed(some)
++     let shown = fn(k: Int) -> Int:
++         if right(l[k], i + 2 + k * 3):
++             return 0
++         return 4
++     var rest = core.collection_new<Row>(3)
++     rest[1] = row(i)
++     rest[2] = row(i + 1)
++     let taken = rest[1]
++     stir()
++     if !right(taken, i) || !right(rest[2], i + 1):
++         return 5
++     return shown(0) + shown(1)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return repeated(story, 600)
+. ends
+. layout 40 false
+. common
++
++ struct Cells:
++     list: [15]i64
++
++ struct Row:
++     cells: Cells
++     name: String
++
++ var blank: Cells
++
++ func row(n: Int) -> Row
++ uses alloc, mem:
++     var cells = blank
++     for k in 0..<15:
++         cells.list[k] = (n * 100 + k) as i64
++     return Row(cells: cells, name: text(n))
++
++ func right(r: borrow Row, n: Int) -> Bool:
++     for k in 0..<15:
++         if r.cells.list[k] != (n * 100 + k) as i64:
++             return false
++     return named(r.name, n)
++
++ func passed(l: consume []Row) -> []Row:
++     return l
++
++ func story(i: Int) -> Int
++ uses alloc, mem:
++     var v = vec.with_capacity<Row>(1)
++     for k in 0..<7:
++         vec.push<Row>(v, row(i + k))
++     vec.insert<Row>(v, 3, row(i + 7))
++     stir()
++     if let r = vec.remove<Row>(v, 0):
++         if !right(r, i):
++             return 1
++     if let r = vec.pop<Row>(v):
++         if !right(r, i + 6):
++             return 2
++     let want: [6]Int = [1, 2, 7, 3, 4, 5]
++     for k in 0..<6:
++         if let r = vec.get<Row>(v, k):
++             if !right(r, i + want[k]):
++                 return 3
++     // Places 3 and 4 never have a value.
++     var some = core.collection_new<Row>(5)
++     for k in 0..<3:
++         some[k] = row(i + k)
++     core.collection_swap(some, 0, 2)
++     core.collection_swap(some, 1, 1)
++     some[1] = row(i + 5)
++     let l = passed(some)
++     let shown = fn(k: Int) -> Int:
++         if right(l[k], i + 2 + k * 3):
++             return 0
++         return 4
++     var rest = core.collection_new<Row>(3)
++     rest[1] = row(i)
++     rest[2] = row(i + 1)
++     let taken = rest[1]
++     stir()
++     if !right(taken, i) || !right(rest[2], i + 1):
++         return 5
++     return shown(0) + shown(1)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return repeated(story, 600)
+. ends
+. layout 128 false
+. common
++
++ struct Cells:
++     list: [16]i64
++
++ struct Row:
++     cells: Cells
++     name: String
++
++ var blank: Cells
++
++ func row(n: Int) -> Row
++ uses alloc, mem:
++     var cells = blank
++     for k in 0..<16:
++         cells.list[k] = (n * 100 + k) as i64
++     return Row(cells: cells, name: text(n))
++
++ func right(r: borrow Row, n: Int) -> Bool:
++     for k in 0..<16:
++         if r.cells.list[k] != (n * 100 + k) as i64:
++             return false
++     return named(r.name, n)
++
++ func passed(l: consume []Row) -> []Row:
++     return l
++
++ func story(i: Int) -> Int
++ uses alloc, mem:
++     var v = vec.with_capacity<Row>(1)
++     for k in 0..<7:
++         vec.push<Row>(v, row(i + k))
++     vec.insert<Row>(v, 3, row(i + 7))
++     stir()
++     if let r = vec.remove<Row>(v, 0):
++         if !right(r, i):
++             return 1
++     if let r = vec.pop<Row>(v):
++         if !right(r, i + 6):
++             return 2
++     let want: [6]Int = [1, 2, 7, 3, 4, 5]
++     for k in 0..<6:
++         if let r = vec.get<Row>(v, k):
++             if !right(r, i + want[k]):
++                 return 3
++     // Places 3 and 4 never have a value.
++     var some = core.collection_new<Row>(5)
++     for k in 0..<3:
++         some[k] = row(i + k)
++     core.collection_swap(some, 0, 2)
++     core.collection_swap(some, 1, 1)
++     some[1] = row(i + 5)
++     let l = passed(some)
++     let shown = fn(k: Int) -> Int:
++         if right(l[k], i + 2 + k * 3):
++             return 0
++         return 4
++     var rest = core.collection_new<Row>(3)
++     rest[1] = row(i)
++     rest[2] = row(i + 1)
++     let taken = rest[1]
++     stir()
++     if !right(taken, i) || !right(rest[2], i + 1):
++         return 5
++     return shown(0) + shown(1)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return repeated(story, 600)
+. ends
+. layout 136 true
+. common
++
++ struct Cells:
++     list: [1]i64
++
++ struct Row:
++     cells: Cells
++     perhaps: String?
++
++ var blank: Cells
++
++ func row(n: Int) -> Row
++ uses alloc, mem:
++     var cells = blank
++     for k in 0..<1:
++         cells.list[k] = (n * 100 + k) as i64
++     return Row(cells: cells, perhaps: text(n))
++
++ func right(r: borrow Row, n: Int) -> Bool:
++     for k in 0..<1:
++         if r.cells.list[k] != (n * 100 + k) as i64:
++             return false
++     return named(r.perhaps ?? "", n)
++
++ func passed(l: consume []Row) -> []Row:
++     return l
++
++ func story(i: Int) -> Int
++ uses alloc, mem:
++     var v = vec.with_capacity<Row>(1)
++     for k in 0..<7:
++         vec.push<Row>(v, row(i + k))
++     vec.insert<Row>(v, 3, row(i + 7))
++     stir()
++     if let r = vec.remove<Row>(v, 0):
++         if !right(r, i):
++             return 1
++     if let r = vec.pop<Row>(v):
++         if !right(r, i + 6):
++             return 2
++     let want: [6]Int = [1, 2, 7, 3, 4, 5]
++     for k in 0..<6:
++         if let r = vec.get<Row>(v, k):
++             if !right(r, i + want[k]):
++                 return 3
++     // Places 3 and 4 never have a value.
++     var some = core.collection_new<Row>(5)
++     for k in 0..<3:
++         some[k] = row(i + k)
++     core.collection_swap(some, 0, 2)
++     core.collection_swap(some, 1, 1)
++     some[1] = row(i + 5)
++     let l = passed(some)
++     let shown = fn(k: Int) -> Int:
++         if right(l[k], i + 2 + k * 3):
++             return 0
++         return 4
++     var rest = core.collection_new<Row>(3)
++     rest[1] = row(i)
++     rest[2] = row(i + 1)
++     let taken = rest[1]
++     stir()
++     if !right(taken, i) || !right(rest[2], i + 1):
++         return 5
++     return shown(0) + shown(1)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return repeated(story, 600)
+. ends
+. layout 24 false
+. common
++
++ struct Cells:
++     list: [14]i64
++
++ struct Row:
++     cells: Cells
++     perhaps: String?
++
++ var blank: Cells
++
++ func row(n: Int) -> Row
++ uses alloc, mem:
++     var cells = blank
++     for k in 0..<14:
++         cells.list[k] = (n * 100 + k) as i64
++     return Row(cells: cells, perhaps: text(n))
++
++ func right(r: borrow Row, n: Int) -> Bool:
++     for k in 0..<14:
++         if r.cells.list[k] != (n * 100 + k) as i64:
++             return false
++     return named(r.perhaps ?? "", n)
++
++ func passed(l: consume []Row) -> []Row:
++     return l
++
++ func story(i: Int) -> Int
++ uses alloc, mem:
++     var v = vec.with_capacity<Row>(1)
++     for k in 0..<7:
++         vec.push<Row>(v, row(i + k))
++     vec.insert<Row>(v, 3, row(i + 7))
++     stir()
++     if let r = vec.remove<Row>(v, 0):
++         if !right(r, i):
++             return 1
++     if let r = vec.pop<Row>(v):
++         if !right(r, i + 6):
++             return 2
++     let want: [6]Int = [1, 2, 7, 3, 4, 5]
++     for k in 0..<6:
++         if let r = vec.get<Row>(v, k):
++             if !right(r, i + want[k]):
++                 return 3
++     // Places 3 and 4 never have a value.
++     var some = core.collection_new<Row>(5)
++     for k in 0..<3:
++         some[k] = row(i + k)
++     core.collection_swap(some, 0, 2)
++     core.collection_swap(some, 1, 1)
++     some[1] = row(i + 5)
++     let l = passed(some)
++     let shown = fn(k: Int) -> Int:
++         if right(l[k], i + 2 + k * 3):
++             return 0
++         return 4
++     var rest = core.collection_new<Row>(3)
++     rest[1] = row(i)
++     rest[2] = row(i + 1)
++     let taken = rest[1]
++     stir()
++     if !right(taken, i) || !right(rest[2], i + 1):
++         return 5
++     return shown(0) + shown(1)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return repeated(story, 600)
+. ends
+. layout 128 false
+. common
++
++ struct Cells:
++     list: [15]i64
++
++ struct Row:
++     cells: Cells
++     perhaps: String?
++
++ var blank: Cells
++
++ func row(n: Int) -> Row
++ uses alloc, mem:
++     var cells = blank
++     for k in 0..<15:
++         cells.list[k] = (n * 100 + k) as i64
++     return Row(cells: cells, perhaps: text(n))
++
++ func right(r: borrow Row, n: Int) -> Bool:
++     for k in 0..<15:
++         if r.cells.list[k] != (n * 100 + k) as i64:
++             return false
++     return named(r.perhaps ?? "", n)
++
++ func passed(l: consume []Row) -> []Row:
++     return l
++
++ func story(i: Int) -> Int
++ uses alloc, mem:
++     var v = vec.with_capacity<Row>(1)
++     for k in 0..<7:
++         vec.push<Row>(v, row(i + k))
++     vec.insert<Row>(v, 3, row(i + 7))
++     stir()
++     if let r = vec.remove<Row>(v, 0):
++         if !right(r, i):
++             return 1
++     if let r = vec.pop<Row>(v):
++         if !right(r, i + 6):
++             return 2
++     let want: [6]Int = [1, 2, 7, 3, 4, 5]
++     for k in 0..<6:
++         if let r = vec.get<Row>(v, k):
++             if !right(r, i + want[k]):
++                 return 3
++     // Places 3 and 4 never have a value.
++     var some = core.collection_new<Row>(5)
++     for k in 0..<3:
++         some[k] = row(i + k)
++     core.collection_swap(some, 0, 2)
++     core.collection_swap(some, 1, 1)
++     some[1] = row(i + 5)
++     let l = passed(some)
++     let shown = fn(k: Int) -> Int:
++         if right(l[k], i + 2 + k * 3):
++             return 0
++         return 4
++     var rest = core.collection_new<Row>(3)
++     rest[1] = row(i)
++     rest[2] = row(i + 1)
++     let taken = rest[1]
++     stir()
++     if !right(taken, i) || !right(rest[2], i + 1):
++         return 5
++     return shown(0) + shown(1)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return repeated(story, 600)
+. ends
+. layout 136 true
+= a destructor changes the list of its element
+# The new record is in its place before the old one ends, and at the end of a list each element has
+# left it. So the destructor finds only whole records. It gives its own text to a new record, which
+# can replace the one that ends.
+. common
++
++ struct Bell:
++     name: String
++     n: Int
++
++ var bells: []Bell
++ var ringing: Int
++ var wrong: Int
++ var ended: Int
++
++ func bell(n: Int) -> Bell
++ uses alloc, mem:
++     return Bell(name: text(n), n: n)
++
++ func look() -> Int:
++     for b in bells:
++         if !named(b.name, b.n):
++             wrong += 1
++     return wrong
++
++ extension Bell:
++     func drop(self: inout Bell) -> void:
++         ended += 1
++         if !named(self.name, self.n):
++             wrong += 1
++         if ringing > 0:
++             ringing -= 1
++             look()
++             bells[(self.n + ringing) % 3] = Bell(name: self.name, n: self.n)
++             look()
++
++ impl Bell: Drop
++
++ func rung(m: Int, k: Int) -> Int
++ uses alloc, mem:
++     bells = core.collection_new<Bell>(3)
++     for q in 0..<3:
++         bells[q] = bell(m + q)
++     ringing = 1 + m % 4
++     bells[k] = bell(m + 1)
++     bells[2 - k] = bell(m)
++     ringing = 0
++     return look()
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var before = 0
++     for m in 0..<1200:
++         if m == 600:
++             before = usage.pages()
++         for k in 0..<3:
++             if rung(m, k) != 0:
++                 return 1
++     if usage.pages() - before > 16:
++         return 2
++     // Each record that ended began before, and three are still there.
++     let made = 1200 * 3 * 5
++     let moved = 300 * 3 * 10
++     if ended != made + moved - 3:
++         return 3
++     return 0
+. ends
+= the end of a list whose destructor fills it again
+# Each element leaves the list before it ends, also the one that its destructor has put there.
+. common
++
++ struct Bell:
++     name: String
++     n: Int
++
++ var bells: []Bell
++ var ended: Int
++
++ extension Bell:
++     func drop(self: inout Bell) -> void:
++         ended = ended * 10 + self.n
++         if self.n > 1:
++             bells[0] = Bell(name: self.name, n: self.n - 1)
++
++ impl Bell: Drop
++
++ func main() -> Int
++ uses alloc, mem:
++     bells = core.collection_new<Bell>(2)
++     bells[0] = Bell(name: text(1), n: 3)
++     bells[1] = Bell(name: text(2), n: 1)
++     bells = core.collection_new<Bell>(0)
++     return ended - 3211
+. ends

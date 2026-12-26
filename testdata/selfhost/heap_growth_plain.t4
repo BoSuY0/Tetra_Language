@@ -1,0 +1,74 @@
+// Lists of numbers that grow side by side. While the addresses behind a large list are free it
+// stays in its place. Its old values stay in any case, and the new elements are zero.
+module heap_growth_plain
+
+import lib.core.collections.storage as storage
+
+const MANY: Int = 200000
+
+func address(items: borrow []Int) -> usize:
+    unsafe:
+        return items.ptr as usize
+
+// A large block between the lists that ends at once.
+func block(i: Int) -> Int
+uses alloc, mem:
+    let list = core.make_u8(40000 + i)
+    return list[i] as Int
+
+func push<T>(items: inout []T, used: Int, value: T) -> Int
+uses alloc, mem:
+    if used == items.len:
+        let size = storage.capacity_for(used, used + 1, MANY * 2)
+        if !storage.extend<T>(items, used, size):
+            items = storage.copy_packed<T>(items, used, size)
+    items[used] = value
+    return used + 1
+
+func lists() -> Int
+uses alloc, mem:
+    var numbers = core.make_i32(4)
+    var small = core.make_u8(4)
+    var moves = 0
+    for i in 0..<MANY:
+        let before = address(numbers)
+        push<Int>(numbers, i, i)
+        push<u8>(small, i, i as u8)
+        if i > 20000 && address(numbers) != before:
+            moves += 1
+        if i % 10000 == 0 && block(i) != 0:
+            return -1
+    for i in 0..<MANY:
+        if numbers[i] != i || small[i] != i as u8:
+            return -2
+    return moves
+
+func bytes() -> Int
+uses alloc, mem:
+    var list = core.make_u8(70000)
+    for i in 0..<list.len:
+        list[i] = 255u8
+    // The rest of the last unit is enough.
+    if !storage.extend<u8>(list, 70000, 100000) || list.len != 100000:
+        return 11
+    if storage.extend<u8>(list, 70000, 110000) || storage.extend<u8>(list, 100000, 100000):
+        return 12
+    for i in 0..<list.len:
+        if (list[i] != 0u8) != (i < 70000):
+            return 13
+    return 0
+
+func main() -> Int
+uses alloc, mem:
+    let moves = lists()
+    if moves < 0:
+        return 1
+    if FREE && moves > 3:
+        return 2
+    return bytes()
+
+// Elsewhere the system or the end of the memory chooses every place.
+@cfg(target_os = "linux | macos")
+const FREE: Bool = true
+@cfg(target_os = "windows | wasi | web")
+const FREE: Bool = false

@@ -1,0 +1,125 @@
+// A large list of owners grows in its place while the addresses behind it are free. A list with
+// a second name moves, and so does a ring without room for its wrapped part.
+module heap_growth
+
+import lib.core.collections.deque as deque
+import lib.core.collections.storage as storage
+
+struct Row:
+    id: Int
+    kind: u8
+    name: String
+
+struct Shelf:
+    items: []Int
+    tag: Int
+
+const MANY: Int = 200000
+
+func name_of(i: Int) -> String
+uses alloc, mem:
+    if i & 1 == 0:
+        return "an even name of a row".copy()
+    return "an odd name of a row".copy()
+
+func row_of(i: Int) -> Row
+uses alloc, mem:
+    return Row(id: i, kind: i as u8, name: name_of(i))
+
+func whole(row: borrow Row, i: Int) -> Bool
+uses mem:
+    return row.id == i && row.kind == i as u8 && row.name.len == 21 - (i & 1)
+
+// The new elements are empty, and a list that gives some of its elements back can grow again.
+func empty() -> Int
+uses alloc, mem:
+    var rows = core.collection_new<Row>(3000)
+    // The rest of the last unit is enough.
+    if !storage.extend<Row>(rows, 3000, 4000):
+        return 11
+    for i in 0..<4000:
+        rows[i] = row_of(i)
+    if storage.resize<Row>(rows, 4000, 15000) != 15000 || rows.len != 15000:
+        return 12
+    // A mapping of this size is new and has free addresses behind it.
+    if storage.extend<Row>(rows, 15000, 20000) != FREE:
+        return 13
+    if storage.resize<Row>(rows, 4000, 22000) != 22000:
+        return 14
+    for i in 4000..<22000:
+        if core.__collection_slot_live_internal(rows, i):
+            return 15
+    core.__collection_drop_span_internal(rows, 1000, 3000)
+    if storage.extend<Row>(rows, 1000, 24000) || rows.len != 22000:
+        return 16
+    for i in 0..<1000:
+        if !whole(rows[i], i):
+            return 17
+    return 0
+
+func shelf_of(items: inout []Int, tag: Int) -> Shelf
+uses alloc, mem:
+    return Shelf(items: items, tag: tag)
+
+// A list with a second name. This one keeps its length and its values.
+func shared(items: inout []Int) -> Int
+uses alloc, mem:
+    let shelf = shelf_of(items, 1)
+    storage.resize<Int>(items, 20000, 50000)
+    items[0] = 7
+    items[40000] = 8
+    if shelf.items.len != 20000 || shelf.items[0] != 0 || items[19999] != 19999:
+        return 21
+    let other = shelf_of(items, 2)
+    if storage.extend<Int>(items, 50000, 60000) || other.items.len != 50000:
+        return 22
+    return 0
+
+// A ring with a wrapped part.
+func ring() -> Int
+uses alloc, mem:
+    var words = deque.new<String>()
+    var numbers = deque.new<Int>()
+    var first = 0
+    for i in 0..<MANY:
+        deque.push_back<String>(words, name_of(i))
+        deque.push_back<Int>(numbers, i)
+        if i % 3 == 0:
+            let word = deque.pop_front<String>(words)
+            let number = deque.pop_front<Int>(numbers)
+            if !same(word, number, first):
+                return 31
+            first += 1
+    while first < MANY:
+        let last = deque.pop_front<String>(words)
+        let end = deque.pop_front<Int>(numbers)
+        if !same(last, end, first):
+            return 32
+        first += 1
+    return 0
+
+func same(word: borrow String?, number: borrow Int?, i: Int) -> Bool
+uses mem:
+    if let text = word:
+        if let n = number:
+            return n == i && text.len == 21 - (i & 1)
+    return false
+
+func main() -> Int
+uses alloc, mem:
+    let found = empty()
+    if found != 0:
+        return found
+    var items = core.make_i32(20000)
+    for i in 0..<20000:
+        items[i] = i
+    let kept = shared(items)
+    if kept != 0:
+        return kept
+    return ring()
+
+// Elsewhere the system or the end of the memory chooses every place.
+@cfg(target_os = "linux | macos")
+const FREE: Bool = true
+@cfg(target_os = "windows | wasi | web")
+const FREE: Bool = false

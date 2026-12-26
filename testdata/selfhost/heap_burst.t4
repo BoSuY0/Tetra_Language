@@ -44,7 +44,7 @@ uses alloc, io, mem:
     page = wire.allocate(4096)
     let before = pages()
     // Small blocks, blocks with pages of their own and large blocks.
-    var full = burst(50000, 20)
+    var full = burst(60000, 20)
     let small = pages()
     full += burst(400, 9000)
     let paged = pages()

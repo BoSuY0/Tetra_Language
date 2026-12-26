@@ -50,7 +50,8 @@ uses alloc, mem:
 
 func grow_packed<T>(vec: inout Vec<T>, size: Int) -> Bool
 uses alloc, mem:
-    vec = copy_to<T>(vec, size)
+    if !storage.extend<T>(vec.items, vec.len, size):
+        vec = copy_to<T>(vec, size)
     return true
 
 func grow_owned<T>(vec: inout Vec<T>, size: Int) -> Bool
@@ -194,7 +195,8 @@ uses alloc, mem:
 
 func heap_grow<T>(heap: inout BinaryHeap<T>, size: Int) -> Bool
 uses alloc, mem:
-    heap = heap_copy<T>(heap, size)
+    if !storage.extend<T>(heap.items, heap.len, size):
+        heap = heap_copy<T>(heap, size)
     return true
 
 pub func heap_push<T>(heap: inout BinaryHeap<T>, value: T) -> Bool

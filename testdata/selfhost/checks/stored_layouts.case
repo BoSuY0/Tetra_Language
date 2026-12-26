@@ -5,12 +5,13 @@
 = places of fields
 # One line for a type: its name, the bytes of an element and of the mark, then the rows of
 # fields. In `1@20:-4x3/2/8` field 1 is at byte 20 and has 4 bytes and a sign. Two more follow
-# after 2 fields and 8 bytes each.
+# after 2 fields and 8 bytes each. An element with a box of its own ends with `box`.
 : show.jq
 + .decisions[] | select(.type | test("^[A-Z]")) | .list_element as $e |
 +   [.type, $e.bytes, $e.mark_bytes, ($e.fields[] |
 +   "\(.slot)@\(.offset):\(if .signed then "-" else "" end)\(.bytes)" +
-+   if .count == 1 then "" else "x\(.count)/\(.slot_step)/\(.byte_step)" end)] | join(" ")
++   if .count == 1 then "" else "x\(.count)/\(.slot_step)/\(.byte_step)" end),
++   if $e.boxed then "box" else empty end] | join(" ")
 : main.t4
 + module main
 +
@@ -265,7 +266,7 @@ o {TARGET}
 + Edge 128 1 0@4:-4x31/1/4
 + Above 132 1 0@4:-4x32/1/4
 + TextEdge 128 8 0@0:8 1@8:8x15/1/8
-+ TextAbove 136 8 0@0:8 16@128:1 1@8:8x15/1/8
++ TextAbove 136 8 0@0:8 16@128:1 1@8:8x15/1/8 box
 m expected linux-x64
 # Only the integers for addresses are shorter with 32 bits.
 ~ expected|Size 16 1 0@8:8|Size 8 1 0@4:4
@@ -323,8 +324,8 @@ $ client/app
 + sed -n 's|^// \([A-Za-z0-9+/=]*\)$|\1|p' "$1" | base64 -d |
 +   sed -n 's/.*"stored_records_abi":"\([^"]*\)".*/\1/p' | tr -d '\n'
 $ /usr/bin/bash version.sh interfaces/rows.t4i
-" tetra.stored-records.v2
-$ /usr/bin/bash -c "printf tetra.stored-records.v2 | /usr/bin/sha256sum"
+" tetra.stored-records.v3
+$ /usr/bin/bash -c "printf tetra.stored-records.v3 | /usr/bin/sha256sum"
 c DIGEST|
 $ {object} flip rows.tobj changed.tobj {DIGEST} 8
 $ tetra build -o client/bad --link-object changed.tobj client/main.t4

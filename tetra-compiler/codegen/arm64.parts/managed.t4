@@ -95,6 +95,13 @@ func address_result() -> Int:
     guard(UNEQUAL)
     return push(0)
 
+func extend_list() -> Int:
+    if plan.extend_list() == 0:
+        emit(0x9100c3ffu32) // add sp, sp, #48
+        return push(31)
+    call_heap(plan.extend_list(), 3)
+    return push(0)
+
 func keep(text: Int) -> Int:
     top(0)
     test_image()
@@ -179,6 +186,8 @@ func collection(encoded: Int) -> Int:
     if detail == ir.LAST_OWNER:
         call_heap(plan.last_owner(), 1)
         return address_result()
+    if detail == ir.EXTEND_LIST:
+        return extend_list()
     if detail == ir.RETIRE_PART:
         invoke_owner(plan.retire_part(), 1)
         return push(31)

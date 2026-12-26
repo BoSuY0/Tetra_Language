@@ -40,6 +40,13 @@ func result(fail: Int) -> Int:
     ops.guard(0x84, fail)
     return ops.word(0)
 
+func extend_list() -> Int:
+    if plan.extend_list() == 0:
+        ops.adjust(24)
+        return ops.zero()
+    heap.call(plan.extend_list(), 3)
+    return ops.word(0)
+
 // Program text has no owner.
 func keep(text: Int) -> Int:
     ops.constant(0)
@@ -98,6 +105,8 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
     if detail == ir.LAST_OWNER:
         heap.call(plan.last_owner(), 1)
         return result(faults.damage())
+    if detail == ir.EXTEND_LIST:
+        return extend_list()
     if detail == ir.RETIRE_PART:
         return heap.retire_part(faults.damage())
     if op == 8 || op == 9:

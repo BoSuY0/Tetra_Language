@@ -52,6 +52,8 @@ const NEXT: isize = 11isize
 const PRIOR: isize = 12isize
 const HOT: isize = 13isize
 const COLD: isize = 14isize
+// For a large block, which has no slots: the ceiling after its end, or zero.
+const ROOF: isize = 14isize
 // The bins, one bit each, whose small blocks take slots of this span for now.
 const GUESTS: isize = 15isize
 
@@ -124,6 +126,8 @@ var chunks: usize
 var next_record: usize
 // Where the last span is. The next one goes below it.
 var ceiling: usize
+// The next large block is for a list that grows and had no room behind it.
+var moving: Bool
 // The place of the first mapping in the image. Zero asks the system for it.
 var ground: usize
 var closed: Bool
@@ -262,6 +266,15 @@ uses io, mem:
         at += UNIT
     return true
 
+func forget_units(base: usize, bytes: usize, span: usize) -> Int
+uses io, mem:
+    var at = base
+    while at != base + bytes:
+        if span_of(at) == span:
+            bind_units(at, UNIT, 0usize)
+        at += UNIT
+    return 1
+
 // Whole units let the kernel merge neighbours. Ask for the place below the last
 // span or in the highest gap: usually one call gives an aligned mapping.
 func map_units(bytes: usize) -> usize
@@ -342,15 +355,14 @@ uses io, mem:
     if !unmap_memory(base, bytes):
         return false
     core.heap_event(6, bytes, base)
-    var at = base
-    while at != base + bytes:
-        if span_of(at) == span:
-            bind_units(at, UNIT, 0usize)
-        at += UNIT
+    forget_units(base, bytes, span)
     // The highest gap comes first. A heap that always went on below the last closed span
     // would move down through new addresses, and the page map would grow with them.
-    if base + bytes > ceiling:
-        ceiling = base + bytes
+    var top = base + bytes
+    if word(span, BIN) == SOLE && word(span, ROOF) > top:
+        top = word(span, ROOF)
+    if top > ceiling:
+        ceiling = top
     return drop_record(span) != 0
 
 // Four classes for each doubling after 16, as in the telemetry. Class 45 holds

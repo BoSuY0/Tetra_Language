@@ -346,7 +346,7 @@ uses io:
         return 0
     for i in first..<(ir.pc() - 1):
         if ir.op(i) == 0 && ir.arg(i) == ir.ARENA_SITE && ir.aux(i) == 0 &&
-           (ir.op(i + 1) == ir.STORE_ELEMENT ||
+           (elements.boxed(i + 1) ||
            ir.op(i + 1) == ir.NEW && ir.aux(i + 1) == ir.CELL_BOX):
             ir.detail(i, new_node(lex.at(), 0))
             make_outside(nodes)

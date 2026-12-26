@@ -32,6 +32,8 @@ _ ^tetra: fatal memory MEMRT2006 double_drop_or_invalid_block_state\n$
 = the same memory after a million builds and drops of each kind
 $ tetra run --target wasm32-wasi @/testdata/selfhost/constant_memory.t4
 " texts 499838\nlists 499256\nrecords 499292\nchoices 999873\nclosures 999910\nborrowed 499820\naddresses 666201\n
+= a list grows into the rest of its last unit
+$ tetra run --target wasm32-wasi -I @/. @/testdata/selfhost/heap_growth_plain.t4
 = combinations of owned values and stories
 p wasi.mjs @/scripts/tools/wasi_run_module.mjs
 : run.sh

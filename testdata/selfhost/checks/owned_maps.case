@@ -1,0 +1,476 @@
+# A map and a set of the library keep their entries in one list, and a table holds their numbers.
+# Every operation has the result that a plain array says, with long chains and with owners.
+( built WORDS
+$ tetra build {WORDS} -I @/. -o program main.t4
+$ program
+? 0
+"
+)
+= plain entries
+: main.t4
++ module main
++
++ import lib.core.collections.hash as hashing
++ import lib.core.collections.owned_hash as hash
++
++ struct Key:
++     n: Int
++     tag: Bool
++
++ extension Key:
++     // Four homes for all keys, so the chains are long and meet each other.
++     func hash_value(self: borrow Key) -> u64:
++         return (self.n & 3) as u64
++
++     func key_equals(self: borrow Key, other: borrow Key) -> Bool:
++         return self.n == other.n && self.tag == other.tag
++
++ impl Key: hashing.HashKey
++
++ struct Value:
++     half: u16
++     n: Int
++
++ struct Next:
++     by: Int
++
++ func text(n: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefghijklmnopqrstuvwxyz"
++     return all.window(n % 20, 5).copy()
++
++ func key(n: Int) -> Key
++ uses alloc, mem:
++     return Key(n: n, tag: n & 1 == 0)
++
++ func value(n: Int) -> Value
++ uses alloc, mem:
++     return Value(half: (n & 65535) as u16, n: n)
++
++ func right(v: borrow Value, n: Int) -> Bool:
++     return v.n == n && v.half as Int == (n & 65535)
++
++ extension Next:
++     func edit(self: borrow Next, old: borrow Value) -> Value
++     uses alloc, mem:
++         return value(old.n + self.by)
++
++ impl Next: hash.ValueEditor:
++     type Value = Value
++
++ const KEYS: Int = 60
++
++ // What the map and the set must hold.
++ var known: [60]Int
++ var count: Int
++ var seen: [60]Int
++
++ func check(map: borrow hash.HashMap<Key, Value>, set: borrow hash.HashSet<Key>) -> Int
++ uses mem:
++     for k in 0..<KEYS:
++         seen[k] = 0
++     var cursor = hash.iter()
++     var rows = 0
++     while rows <= count:
++         if let row = hash.next<Key, Value>(map, cursor):
++             let n = hash.key<Key, Value>(row).n
++             if seen[n] != 0 || known[n] == 0 || !right(row.value, known[n]):
++                 return 11
++             seen[n] = 1
++             rows += 1
++         else:
++             break
++     if rows != count || hash.len<Key, Value>(map) != count || set.len != count:
++         return 12
++     cursor = hash.iter()
++     while true:
++         if let item = hash.set_next<Key>(set, cursor):
++             let m = hash.key<Key, Bool>(item).n
++             if seen[m] != 1:
++                 return 13
++             seen[m] = 2
++             rows -= 1
++         else:
++             break
++     return rows
++
++ func work(steps: Int, seed: Int) -> Int
++ uses alloc, mem:
++     var map = hash.new<Key, Value>()
++     var set = hash.new_set<Key>()
++     var x = seed
++     count = 0
++     for k in 0..<KEYS:
++         known[k] = 0
++     for step in 0..<steps:
++         x = (x * 1103 + 12345) & 1048575
++         // The map fills up and empties in turns.
++         let n = x / 16 % KEYS
++         var what = x / 4096 % 8
++         if step / 200 & 1 == 1 && what < 3:
++             what += 3
++         if what < 4:
++             if known[n] == 0:
++                 count += 1
++             known[n] = step + 1
++             if !hash.insert<Key, Value>(map, hash.entry<Key, Value>(key(n), value(step + 1))):
++                 return 1
++             if !hash.set_insert<Key>(set, key(n)):
++                 return 2
++         else if what < 6:
++             var gone = 0
++             if let row = hash.remove<Key, Value>(map, key(n)):
++                 if !right(row.value, known[n]):
++                     return 3
++                 gone = 1
++             if (known[n] != 0) != (gone == 1) || hash.set_remove<Key>(set, key(n)) != (gone == 1):
++                 return 4
++             known[n] = 0
++             count -= gone
++         else if what == 6:
++             if hash.get_mut<Key, Value, Next>(map, key(n), Next(by: 1)):
++                 known[n] += 1
++             else if known[n] != 0:
++                 return 5
++         else:
++             let before = hash.capacity<Key, Value>(map)
++             if !hash.reserve<Key, Value>(map, n / 8) ||
++                hash.capacity<Key, Value>(map) < before ||
++                hash.capacity<Key, Value>(map) < count + n / 8:
++                 return 6
++         if let found = hash.get<Key, Value>(map, key(n)):
++             if !right(found.value, known[n]):
++                 return 7
++         else:
++             if known[n] != 0:
++                 return 8
++         if hash.set_contains<Key>(set, key(n)) != (known[n] != 0):
++             return 9
++         if step % 16 == 0:
++             let wrong = check(map, set)
++             if wrong != 0:
++                 return wrong
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     for seed in 1..<9:
++         let wrong = work(1000, seed * 4001)
++         if wrong != 0:
++             return wrong
++     return 0
+. built --target linux-x64
+. built --target linux-x86
+. built --checking-heap
+= entries that own texts
+: main.t4
++ module main
++
++ import lib.core.collections.hash as hashing
++ import lib.core.collections.owned_hash as hash
++
++ struct Key:
++     n: Int
++     name: String
++
++ extension Key:
++     // Each key has a home of its own, unless two of them meet by accident.
++     func hash_value(self: borrow Key) -> u64:
++         return (self.n * 77) as u64
++
++     func key_equals(self: borrow Key, other: borrow Key) -> Bool:
++         return self.n == other.n && self.name == other.name
++
++ impl Key: hashing.HashKey
++
++ struct Value:
++     name: String
++     n: Int
++
++ struct Next:
++     by: Int
++
++ func text(n: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefghijklmnopqrstuvwxyz"
++     return all.window(n % 20, 5).copy()
++
++ func key(n: Int) -> Key
++ uses alloc, mem:
++     return Key(n: n, name: text(n))
++
++ func value(n: Int) -> Value
++ uses alloc, mem:
++     return Value(name: text(n), n: n)
++
++ func right(v: borrow Value, n: Int) -> Bool:
++     return v.n == n && v.name[0] as Int == 97 + n % 20
++
++ extension Next:
++     func edit(self: borrow Next, old: borrow Value) -> Value
++     uses alloc, mem:
++         return value(old.n + self.by)
++
++ impl Next: hash.ValueEditor:
++     type Value = Value
++
++ const KEYS: Int = 60
++
++ // What the map and the set must hold.
++ var known: [60]Int
++ var count: Int
++ var seen: [60]Int
++
++ func check(map: borrow hash.HashMap<Key, Value>, set: borrow hash.HashSet<Key>) -> Int
++ uses mem:
++     for k in 0..<KEYS:
++         seen[k] = 0
++     var cursor = hash.iter()
++     var rows = 0
++     while rows <= count:
++         if let row = hash.next<Key, Value>(map, cursor):
++             let n = hash.key<Key, Value>(row).n
++             if seen[n] != 0 || known[n] == 0 || !right(row.value, known[n]):
++                 return 11
++             seen[n] = 1
++             rows += 1
++         else:
++             break
++     if rows != count || hash.len<Key, Value>(map) != count || set.len != count:
++         return 12
++     cursor = hash.iter()
++     while true:
++         if let item = hash.set_next<Key>(set, cursor):
++             let m = hash.key<Key, Bool>(item).n
++             if seen[m] != 1:
++                 return 13
++             seen[m] = 2
++             rows -= 1
++         else:
++             break
++     return rows
++
++ func work(steps: Int, seed: Int) -> Int
++ uses alloc, mem:
++     var map = hash.new<Key, Value>()
++     var set = hash.new_set<Key>()
++     var x = seed
++     count = 0
++     for k in 0..<KEYS:
++         known[k] = 0
++     for step in 0..<steps:
++         x = (x * 1103 + 12345) & 1048575
++         // The map fills up and empties in turns.
++         let n = x / 16 % KEYS
++         var what = x / 4096 % 8
++         if step / 200 & 1 == 1 && what < 3:
++             what += 3
++         if what < 4:
++             if known[n] == 0:
++                 count += 1
++             known[n] = step + 1
++             if !hash.insert<Key, Value>(map, hash.entry<Key, Value>(key(n), value(step + 1))):
++                 return 1
++             if !hash.set_insert<Key>(set, key(n)):
++                 return 2
++         else if what < 6:
++             var gone = 0
++             if let row = hash.remove<Key, Value>(map, key(n)):
++                 if !right(row.value, known[n]):
++                     return 3
++                 gone = 1
++             if (known[n] != 0) != (gone == 1) || hash.set_remove<Key>(set, key(n)) != (gone == 1):
++                 return 4
++             known[n] = 0
++             count -= gone
++         else if what == 6:
++             if hash.get_mut<Key, Value, Next>(map, key(n), Next(by: 1)):
++                 known[n] += 1
++             else if known[n] != 0:
++                 return 5
++         else:
++             let before = hash.capacity<Key, Value>(map)
++             if !hash.reserve<Key, Value>(map, n / 8) ||
++                hash.capacity<Key, Value>(map) < before ||
++                hash.capacity<Key, Value>(map) < count + n / 8:
++                 return 6
++         if let found = hash.get<Key, Value>(map, key(n)):
++             if !right(found.value, known[n]):
++                 return 7
++         else:
++             if known[n] != 0:
++                 return 8
++         if hash.set_contains<Key>(set, key(n)) != (known[n] != 0):
++             return 9
++         if step % 16 == 0:
++             let wrong = check(map, set)
++             if wrong != 0:
++                 return wrong
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     for seed in 1..<9:
++         let wrong = work(1000, seed * 4001)
++         if wrong != 0:
++             return wrong
++     return 0
+. built --target linux-x64
+. built --target linux-x86
+. built --checking-heap
+= one home for all keys
+: main.t4
++ module main
++
++ import lib.core.collections.hash as hashing
++ import lib.core.collections.owned_hash as hash
++
++ struct Key:
++     n: Int
++     name: String
++
++ extension Key:
++     // All keys want the same bucket.
++     func hash_value(self: borrow Key) -> u64:
++         return (self.n * 0) as u64
++
++     func key_equals(self: borrow Key, other: borrow Key) -> Bool:
++         return self.n == other.n && self.name == other.name
++
++ impl Key: hashing.HashKey
++
++ struct Value:
++     name: String?
++     n: Int
++
++ struct Next:
++     by: Int
++
++ func text(n: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefghijklmnopqrstuvwxyz"
++     return all.window(n % 20, 5).copy()
++
++ func key(n: Int) -> Key
++ uses alloc, mem:
++     return Key(n: n, name: text(n))
++
++ func value(n: Int) -> Value
++ uses alloc, mem:
++     return Value(name: text(n), n: n)
++
++ func right(v: borrow Value, n: Int) -> Bool:
++     return v.n == n && (v.name ?? "?")[0] as Int == 97 + n % 20
++
++ extension Next:
++     func edit(self: borrow Next, old: borrow Value) -> Value
++     uses alloc, mem:
++         return value(old.n + self.by)
++
++ impl Next: hash.ValueEditor:
++     type Value = Value
++
++ const KEYS: Int = 60
++
++ // What the map and the set must hold.
++ var known: [60]Int
++ var count: Int
++ var seen: [60]Int
++
++ func check(map: borrow hash.HashMap<Key, Value>, set: borrow hash.HashSet<Key>) -> Int
++ uses mem:
++     for k in 0..<KEYS:
++         seen[k] = 0
++     var cursor = hash.iter()
++     var rows = 0
++     while rows <= count:
++         if let row = hash.next<Key, Value>(map, cursor):
++             let n = hash.key<Key, Value>(row).n
++             if seen[n] != 0 || known[n] == 0 || !right(row.value, known[n]):
++                 return 11
++             seen[n] = 1
++             rows += 1
++         else:
++             break
++     if rows != count || hash.len<Key, Value>(map) != count || set.len != count:
++         return 12
++     cursor = hash.iter()
++     while true:
++         if let item = hash.set_next<Key>(set, cursor):
++             let m = hash.key<Key, Bool>(item).n
++             if seen[m] != 1:
++                 return 13
++             seen[m] = 2
++             rows -= 1
++         else:
++             break
++     return rows
++
++ func work(steps: Int, seed: Int) -> Int
++ uses alloc, mem:
++     var map = hash.new<Key, Value>()
++     var set = hash.new_set<Key>()
++     var x = seed
++     count = 0
++     for k in 0..<KEYS:
++         known[k] = 0
++     for step in 0..<steps:
++         x = (x * 1103 + 12345) & 1048575
++         // The map fills up and empties in turns.
++         let n = x / 16 % KEYS
++         var what = x / 4096 % 8
++         if step / 200 & 1 == 1 && what < 3:
++             what += 3
++         if what < 4:
++             if known[n] == 0:
++                 count += 1
++             known[n] = step + 1
++             if !hash.insert<Key, Value>(map, hash.entry<Key, Value>(key(n), value(step + 1))):
++                 return 1
++             if !hash.set_insert<Key>(set, key(n)):
++                 return 2
++         else if what < 6:
++             var gone = 0
++             if let row = hash.remove<Key, Value>(map, key(n)):
++                 if !right(row.value, known[n]):
++                     return 3
++                 gone = 1
++             if (known[n] != 0) != (gone == 1) || hash.set_remove<Key>(set, key(n)) != (gone == 1):
++                 return 4
++             known[n] = 0
++             count -= gone
++         else if what == 6:
++             if hash.get_mut<Key, Value, Next>(map, key(n), Next(by: 1)):
++                 known[n] += 1
++             else if known[n] != 0:
++                 return 5
++         else:
++             let before = hash.capacity<Key, Value>(map)
++             if !hash.reserve<Key, Value>(map, n / 8) ||
++                hash.capacity<Key, Value>(map) < before ||
++                hash.capacity<Key, Value>(map) < count + n / 8:
++                 return 6
++         if let found = hash.get<Key, Value>(map, key(n)):
++             if !right(found.value, known[n]):
++                 return 7
++         else:
++             if known[n] != 0:
++                 return 8
++         if hash.set_contains<Key>(set, key(n)) != (known[n] != 0):
++             return 9
++         if step % 16 == 0:
++             let wrong = check(map, set)
++             if wrong != 0:
++                 return wrong
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     for seed in 1..<9:
++         let wrong = work(1000, seed * 4001)
++         if wrong != 0:
++             return wrong
++     return 0
+. built --target linux-x64
+. built --target linux-x86
+. built --checking-heap

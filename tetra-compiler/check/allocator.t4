@@ -12,6 +12,7 @@ import opt.callback_cells as callback_cells
 import opt.lifetime as lifetime
 import opt.snapshots as snapshots
 import check.stack as stack
+import check.stored as stored
 import base.host as host
 import base.errors as errors
 import base.targets as targets
@@ -58,10 +59,12 @@ var retire_id: Int
 var retain_id: Int
 var keep_id: Int
 var last_id: Int
+var extend_id: Int
 var part_id: Int
 var retained: Bool
 // Some value can get more owners than one, or stay on loan in a record.
 var kept: Bool
+var growing: Bool
 var parted: Bool
 var closure_id: Int
 var share_id: Int
@@ -452,6 +455,10 @@ pub func keep() -> Int:
 pub func last_owner() -> Int:
     return last_id
 
+// Zero in a program whose heap never takes a block back. Its lists always move.
+pub func extend_list() -> Int:
+    return extend_id
+
 pub func retire_part() -> Int:
     return part_id
 
@@ -541,7 +548,7 @@ uses io:
     if tag == ir.ENCLOSE && ir.aux(i) > 0:
         return true
     if tag == ir.PUT && ir.arg(i) >= 700000:
-        return sym.record(sym.item(ir.arg(i))) && !sym.inline_items(ir.arg(i))
+        return sym.record(sym.item(ir.arg(i))) && !stored.inside(ir.arg(i))
     return tag == ir.STORE_ELEMENT && elements.boxed(i)
 
 pub func aligned_records() -> Bool:
@@ -612,6 +619,7 @@ uses io:
             released = true
             pooled = true
         parted = parted || tag == ir.COLLECTION && ir.arg(i) == ir.RETIRE_PART
+        growing = growing || tag == ir.COLLECTION && ir.arg(i) == ir.EXTEND_LIST
         shared_closures = shared_closures ||
             tag == ir.COLLECTION && (ir.arg(i) == ir.SHARE || ir.arg(i) == ir.PIN)
         if tag == ir.NEW && ir.aux(i) == ir.CELL_BOX ||
@@ -748,6 +756,8 @@ uses io:
         if pooled && boxes:
             boxed_id = root(unit, "boxed")
         release_id = root(unit, "release")
+        if pooled && growing:
+            extend_id = root(unit, "extend")
     if aggregates:
         retire_id = root(unit, "retire")
     if retained:

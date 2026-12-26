@@ -1,4 +1,4 @@
-// Robin Hood hashing for flat entries with a heap-owned key or value.
+// A hash map and a hash set whose entries can own their keys and values.
 // Effects: alloc, mem
 // ```tetra doctest
 // func sample(map: borrow lib.core.collections.owned_hash.HashMap<Int, Int>) -> Int:
@@ -14,12 +14,20 @@ pub struct Entry<K, V>:
     pub value: V
     digest: Int
 
+// The entries stand side by side at the start of `rows`. A bucket is zero or holds the number of
+// an entry plus one in its lower `bits`, and above them a part of the digest. So an empty bucket
+// costs four bytes, whatever the size of an entry is, and a search reads only the entries whose
+// digests agree. An entry has the first free bucket from its home on.
 pub struct HashMap<K, V>:
-    slots: []Entry<K, V>
+    rows: []Entry<K, V>
+    buckets: []i32
+    bits: Int
     pub len: Int
 
 pub struct HashSet<K>:
-    slots: []Entry<K, Bool>
+    rows: []Entry<K, Bool>
+    buckets: []i32
+    bits: Int
     pub len: Int
 
 pub struct Iter:
@@ -31,9 +39,18 @@ pub protocol ValueEditor:
 
 const MAX_BUCKETS: Int = 134217728
 
+// Four buckets belong to three entries, which is the greatest load.
+const GROUP: Int = 4
+const FULL_GROUP: Int = 3
+const FIRST_GROUPS: Int = 2
+const FIRST_BITS: Int = 3
+
 pub func new<K: hash.HashKey, V>() -> HashMap<K, V>
 uses alloc, mem:
-    let table = HashMap<K, V>(slots: core.collection_new<Entry<K, V>>(9), len: 0)
+    let table = HashMap<K, V>(rows: core.collection_new<Entry<K, V>>(FIRST_GROUPS * FULL_GROUP),
+        buckets: core.make_i32(FIRST_GROUPS * GROUP),
+        bits: FIRST_BITS,
+        len: 0)
     return table
 
 pub func len<K, V>(table: borrow HashMap<K, V>) -> Int:
@@ -41,7 +58,7 @@ pub func len<K, V>(table: borrow HashMap<K, V>) -> Int:
 
 // Number of entries that fit before the table needs to grow.
 pub func capacity<K, V>(table: borrow HashMap<K, V>) -> Int:
-    return (table.slots.len - 1) / 4 * 3
+    return table.rows.len
 
 func digest<K: hash.HashKey>(key: borrow K) -> Int:
     return (hash.mix(K.hash_value(key)) & 0x7fffffffu64) as Int
@@ -56,95 +73,101 @@ uses mem:
 pub func key<K, V>(row: borrow Entry<K, V>) -> borrow K:
     return row.key
 
-func locate<K: hash.HashKey, V>(slots: borrow []Entry<K, V>, key: borrow K, code: Int) -> Int
+// The part of the digest that a bucket has. It says nothing about the home.
+func part(code: Int, bits: Int) -> Int:
+    return code << bits & 0x7fffffff
+
+func number(word: Int, bits: Int) -> Int:
+    return (word & (1 << bits) - 1) - 1
+
+// The bucket of the key. Without the key it is -1 minus the first free bucket.
+func locate<K: hash.HashKey, V>(
+    rows: borrow []Entry<K, V>,
+    buckets: borrow []i32,
+    bits: Int,
+    key: borrow K,
+    code: Int
+) -> Int
 uses mem:
-    let size = slots.len - 1
+    let size = buckets.len
+    let wanted = part(code, bits)
     var index = bucket(code, size)
-    var distance = 0
-    while core.__collection_slot_live_internal(slots, index):
-        var probe = index - bucket(slots[index].digest, size)
-        if probe < 0:
-            probe += size
-        if probe < distance:
-            return -1
-        if slots[index].digest == code && K.key_equals(slots[index].key, key):
-            return index
+    var word = buckets[index]
+    while word != 0:
+        if (word ^ wanted) >> bits == 0:
+            let row = number(word, bits)
+            if rows[row].digest == code && K.key_equals(rows[row].key, key):
+                return index
         index = hash.bucket_after(index, size)
-        distance += 1
-    return -1
+        word = buckets[index]
+    return -1 - index
 
-// The last slot holds the incoming record. At least one bucket is vacant.
-func place<K, V>(slots: inout []Entry<K, V>, held: Int, found: Int) -> Int
+func link(buckets: inout []i32, bits: Int, code: Int, row: Int) -> Int
 uses mem:
-    if found >= 0:
-        core.__collection_drop_span_internal(slots, found, 1)
-        core.__collection_relocate_internal(slots, found, held)
-        return 0
-    // Keep the bucket calculation inline for the sparse edit proof.
-    var index = (slots[held].digest as u64 * held as u64 >> 31) as Int
-    var distance = 0
-    while core.__collection_slot_live_internal(slots, index):
-        let home = (slots[index].digest as u64 * held as u64 >> 31) as Int
-        var probe = index - home
-        if probe < 0:
-            probe += held
-        if probe < distance:
-            core.collection_swap(slots, index, held)
-            distance = probe
-        index += 1
-        if index == held:
-            index = 0
-        distance += 1
-    core.__collection_relocate_internal(slots, index, held)
-    return 1
+    let size = buckets.len
+    var index = bucket(code, size)
+    while buckets[index] != 0:
+        index = hash.bucket_after(index, size)
+    buckets[index] = part(code, bits) | row + 1
+    return index
 
-func rehash<K, V>(source: inout []Entry<K, V>, size: Int) -> []Entry<K, V>
+func bits_for(count: Int) -> Int:
+    var bits = FIRST_BITS
+    while count >> bits != 0:
+        bits += 1
+    return bits
+
+func link_all<K, V>(rows: borrow []Entry<K, V>, used: Int, groups: Int) -> []i32
 uses alloc, mem:
-    var destination = core.collection_new<Entry<K, V>>(size + 1)
-    for index in 0..<source.len - 1:
-        if core.__collection_slot_live_internal(source, index):
-            core.collection_transfer(destination, size, source, index, 1)
-            place<K, V>(destination, size, -1)
-    return destination
+    let bits = bits_for(groups * FULL_GROUP)
+    var buckets = core.make_i32(groups * GROUP)
+    for row in 0..<used:
+        link(buckets, bits, rows[row].digest, row)
+    return buckets
 
-func resize<K, V>(slots: inout []Entry<K, V>, size: Int) -> Bool
-uses alloc, mem:
-    slots = rehash<K, V>(slots, size)
-    return slots.len == size + 1
-
+// The buckets for this many more entries, or -1 if they do not fit.
 func required_buckets<K, V>(current: Int, used: Int, additional: Int) -> Int:
-    let limit = storage.capacity_limit<Entry<K, V>>(MAX_BUCKETS + 1) - 1
+    let limit = storage.capacity_limit<Entry<K, V>>(MAX_BUCKETS)
     let size = hash.reserve_buckets(current, used, additional, limit)
-    if size == current || storage.arena_fits(size + 1, storage.element_bytes<Entry<K, V>>()):
+    // A row and its share of the buckets, which is less than six bytes.
+    let bytes = storage.element_bytes<Entry<K, V>>() + 6
+    if size == current || storage.arena_fits(size / GROUP * FULL_GROUP, bytes):
         return size
     return -1
 
 func reserve_table<K, V, Table>(table: inout Table, additional: Int) -> Bool
 uses alloc, mem:
-    let current = table.slots.len - 1
+    let current = table.buckets.len
     let size = required_buckets<K, V>(current, table.len, additional)
     if size < 0:
         return false
     if size == current:
         return true
-    return resize<K, V>(table.slots, size)
+    let groups = size / GROUP
+    table.buckets = link_all<K, V>(table.rows, table.len, groups)
+    table.bits = bits_for(groups * FULL_GROUP)
+    let rows = storage.resize<Entry<K, V>>(table.rows, table.len, groups * FULL_GROUP)
+    return rows == groups * FULL_GROUP
 
 pub func reserve<K, V>(table: inout HashMap<K, V>, additional: Int) -> Bool
 uses alloc, mem:
     return reserve_table<K, V, HashMap<K, V>>(table, additional)
 
-func insertion_cost(found: Int) -> Int:
-    return core.bool_to_i32(found < 0)
-
 func insert_into<K: hash.HashKey, V, Table>(table: inout Table, row: consume Entry<K, V>) -> Bool
 uses alloc, mem:
-    let found = locate<K, V>(table.slots, row.key, row.digest)
-    let additional = insertion_cost(found)
-    if !reserve_table<K, V, Table>(table, additional):
-        return false
-    table.slots[table.slots.len - 1] = row
-    let added = place<K, V>(table.slots, table.slots.len - 1, found)
-    table.len += added
+    let code = row.digest
+    let found = locate<K, V>(table.rows, table.buckets, table.bits, row.key, code)
+    if found >= 0:
+        table.rows[number(table.buckets[found], table.bits)] = row
+        return true
+    if table.len < table.rows.len:
+        table.buckets[-1 - found] = part(code, table.bits) | table.len + 1
+    else:
+        if !reserve_table<K, V, Table>(table, 1):
+            return false
+        link(table.buckets, table.bits, code, table.len)
+    table.rows[table.len] = row
+    table.len += 1
     return true
 
 // Move the entry into the table. An equal key replaces and drops the old entry.
@@ -154,21 +177,21 @@ uses alloc, mem:
 
 pub func get<K: hash.HashKey, V>(table: borrow HashMap<K, V>, key: borrow K) -> borrow Entry<K, V>?
 uses mem:
-    let found = locate<K, V>(table.slots, key, digest<K>(key))
+    let found = locate<K, V>(table.rows, table.buckets, table.bits, key, digest<K>(key))
     if found < 0:
         return none
-    return table.slots[found]
+    return table.rows[number(table.buckets[found], table.bits)]
 
 pub func contains<K: hash.HashKey, V>(table: borrow HashMap<K, V>, key: borrow K) -> Bool
 uses mem:
-    return locate<K, V>(table.slots, key, digest<K>(key)) >= 0
+    return locate<K, V>(table.rows, table.buckets, table.bits, key, digest<K>(key)) >= 0
 
-func edit_at<K, V, E: ValueEditor>(slots: inout []Entry<K, V>, at: Int, editor: borrow E) -> Bool
+func edit_at<K, V, E: ValueEditor>(rows: inout []Entry<K, V>, at: Int, editor: borrow E) -> Bool
 uses alloc, mem:
-    let replacement: V = E.edit(editor, slots[at].value)
-    var row: Entry<K, V> = slots[at]
+    let replacement: V = E.edit(editor, rows[at].value)
+    var row: Entry<K, V> = rows[at]
     row.value = replacement
-    slots[at] = row
+    rows[at] = row
     return true
 
 // If the key exists, compute a new value while borrowing the old value.
@@ -180,77 +203,92 @@ pub func get_mut<K: hash.HashKey, V, E: ValueEditor>(
 ) -> Bool
 uses alloc, mem:
     let code = digest<K>(key)
-    let found = locate<K, V>(table.slots, key, code)
+    let found = locate<K, V>(table.rows, table.buckets, table.bits, key, code)
     if found < 0:
         return false
-    return edit_at<K, V, E>(table.slots, found, editor)
+    return edit_at<K, V, E>(table.rows, number(table.buckets[found], table.bits), editor)
 
-// Retire a record and keep the probe chain continuous.
-func close_gap<K, V>(slots: inout []Entry<K, V>, found: Int, held: Int, drop: Bool) -> Int
+// The steps from one bucket to another one.
+func steps(from: Int, to: Int, size: Int) -> Int:
+    if to < from:
+        return to - from + size
+    return to - from
+
+// Empty a bucket. Each later entry of the chain moves into the gap, unless its home is behind it.
+func unlink<K, V>(rows: borrow []Entry<K, V>, buckets: inout []i32, bits: Int, found: Int) -> Int
 uses mem:
-    if drop:
-        core.__collection_drop_span_internal(slots, found, 1)
-    else:
-        // A plain row that an earlier removal copied out still fills the spare slot.
-        core.__collection_drop_span_internal(slots, held, 1)
-        core.__collection_relocate_internal(slots, held, found)
+    let size = buckets.len
     var gap = found
-    var index = gap + 1
-    if index == held:
-        index = 0
-    while core.__collection_slot_live_internal(slots, index):
-        let home = (slots[index].digest as u64 * held as u64 >> 31) as Int
-        if index == home:
-            break
-        core.__collection_relocate_internal(slots, gap, index)
-        gap = index
-        index += 1
-        if index == held:
-            index = 0
-    return 0
+    var index = hash.bucket_after(gap, size)
+    var word = buckets[index]
+    while word != 0:
+        let home = bucket(rows[number(word, bits)].digest, size)
+        if steps(home, index, size) >= steps(gap, index, size):
+            buckets[gap] = word
+            gap = index
+        index = hash.bucket_after(index, size)
+        word = buckets[index]
+    buckets[gap] = 0
+    return gap
+
+// Empty the bucket and bring its entry behind all others. The last one takes its place.
+func detach<K, V>(
+    rows: inout []Entry<K, V>,
+    buckets: inout []i32,
+    bits: Int,
+    found: Int,
+    last: Int
+) -> Int
+uses mem:
+    let row = number(buckets[found], bits)
+    unlink<K, V>(rows, buckets, bits, found)
+    if row == last:
+        return last
+    let size = buckets.len
+    var index = bucket(rows[last].digest, size)
+    while number(buckets[index], bits) != last:
+        index = hash.bucket_after(index, size)
+    buckets[index] -= last - row
+    core.collection_swap(rows, row, last)
+    return last
 
 // Move the key and value out together. Leave all other entries in the table.
 pub func remove<K: hash.HashKey, V>(table: inout HashMap<K, V>, key: borrow K) -> Entry<K, V>?
 uses mem:
     if table.len <= 0:
         return none
-    let code = digest<K>(key)
-    let found = locate<K, V>(table.slots, key, code)
+    let found = locate<K, V>(table.rows, table.buckets, table.bits, key, digest<K>(key))
     if found < 0:
         return none
-    let held = table.slots.len - 1
-    close_gap<K, V>(table.slots, found, held, false)
-    if !core.__collection_slot_live_internal(table.slots, held):
-        return none
     let count = table.len - 1
-    let removed: Entry<K, V> = table.slots[held]
+    detach<K, V>(table.rows, table.buckets, table.bits, found, count)
+    let removed: Entry<K, V> = table.rows[count]
     table.len = count
     return removed
 
 pub func iter() -> Iter:
     return Iter(index: 0)
 
-func next_index<K, V>(slots: borrow []Entry<K, V>, iterator: inout Iter) -> Int
-uses mem:
-    let limit = slots.len - 1
-    while iterator.index < limit:
-        let at = iterator.index
-        iterator.index += 1
-        if core.__collection_slot_live_internal(slots, at):
-            return at
-    return -1
+func next_row(used: Int, iterator: inout Iter) -> Int:
+    if iterator.index >= used:
+        return -1
+    iterator.index += 1
+    return iterator.index - 1
 
 // An insertion, removal, or reserve ends an iteration. Start a new cursor after a change.
 pub func next<K, V>(table: borrow HashMap<K, V>, iterator: inout Iter) -> borrow Entry<K, V>?
 uses mem:
-    let index = next_index<K, V>(table.slots, iterator)
-    if index < 0:
+    let row = next_row(table.len, iterator)
+    if row < 0:
         return none
-    return table.slots[index]
+    return table.rows[row]
 
 pub func new_set<K: hash.HashKey>() -> HashSet<K>
 uses alloc, mem:
-    let set = HashSet<K>(slots: core.collection_new<Entry<K, Bool>>(9), len: 0)
+    let set = HashSet<K>(rows: core.collection_new<Entry<K, Bool>>(FIRST_GROUPS * FULL_GROUP),
+        buckets: core.make_i32(FIRST_GROUPS * GROUP),
+        bits: FIRST_BITS,
+        len: 0)
     return set
 
 pub func set_reserve<K>(set: inout HashSet<K>, additional: Int) -> Bool
@@ -264,22 +302,22 @@ uses alloc, mem:
 
 pub func set_contains<K: hash.HashKey>(set: borrow HashSet<K>, key: borrow K) -> Bool
 uses mem:
-    return locate<K, Bool>(set.slots, key, digest<K>(key)) >= 0
+    return locate<K, Bool>(set.rows, set.buckets, set.bits, key, digest<K>(key)) >= 0
 
 // Drop the matching key. Return false if it is absent.
 pub func set_remove<K: hash.HashKey>(set: inout HashSet<K>, key: borrow K) -> Bool
 uses mem:
-    let code = digest<K>(key)
-    let found = locate<K, Bool>(set.slots, key, code)
+    let found = locate<K, Bool>(set.rows, set.buckets, set.bits, key, digest<K>(key))
     if found < 0:
         return false
-    close_gap<K, Bool>(set.slots, found, set.slots.len - 1, true)
     set.len -= 1
+    detach<K, Bool>(set.rows, set.buckets, set.bits, found, set.len)
+    core.__collection_drop_span_internal(set.rows, set.len, 1)
     return true
 
 pub func set_next<K>(set: borrow HashSet<K>, iterator: inout Iter) -> borrow Entry<K, Bool>?
 uses mem:
-    let index = next_index<K, Bool>(set.slots, iterator)
-    if index < 0:
+    let row = next_row(set.len, iterator)
+    if row < 0:
         return none
-    return set.slots[index]
+    return set.rows[row]

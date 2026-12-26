@@ -1,0 +1,131 @@
+// Lists that grow on several threads and in an arena. A list from another thread moves to the
+// heap of the thread that lets it grow, and from then on it can grow in its place.
+module heap_growth_lanes
+
+import lib.core.collections.storage as storage
+import lib.core.collections.vector as v
+import lib.core.sync.mpsc.scoped as mpsc
+
+struct Parcel:
+    mark: Int
+    bytes: []u8
+
+struct Exchange:
+    each: Int
+
+func filled(size: Int, mark: Int) -> []u8
+uses alloc, mem:
+    var bytes = core.make_u8(size)
+    for i in 0..<size:
+        bytes[i] = (mark + i) as u8
+    return bytes
+
+// The old bytes stay, and the new ones are zero.
+func grow(bytes: inout []u8, mark: Int, size: Int) -> Bool
+uses alloc, mem:
+    let before = bytes.len
+    if storage.resize<u8>(bytes, before, size) != size || bytes.len != size:
+        return false
+    for i in 0..<size:
+        if bytes[i] != ((mark + i) as u8) && i < before || i >= before && bytes[i] != 0u8:
+            return false
+        bytes[i] = (mark + i) as u8
+    return true
+
+func numbers(count: Int) -> Bool
+uses alloc, mem:
+    var list = v.new<Int>()
+    for i in 0..<count:
+        v.push<Int>(list, i)
+    var sum: i64 = 0
+    for n in v.as_slice<Int>(list):
+        sum += n as i64
+    return sum == (count as i64) * ((count - 1) as i64) / 2
+
+func produce(sender: mpsc.Sender<Parcel>, count: Int) -> Int
+uses alloc, capability, io, mem:
+    var slot = mpsc.staging<Parcel>()
+    for n in 0..<count:
+        slot[0] = Parcel(mark: n, bytes: filled(30000 + n % 5 * 20000, n))
+        if mpsc.send<Parcel>(sender, slot) != 0:
+            return 1
+        if !numbers(5000 + n * 500):
+            return 2
+    return 0
+
+func accept(slot: inout []Parcel) -> Bool
+uses alloc, mem:
+    var parcel = slot[0]
+    slot[0] = Parcel(mark: 0, bytes: core.make_u8(1))
+    let mark = parcel.mark
+    let size = parcel.bytes.len
+    for times in 2..<9:
+        if !grow(parcel.bytes, mark, size * times):
+            return false
+    return true
+
+func consume(receiver: mpsc.Receiver<Parcel>) -> Int
+uses alloc, capability, io, mem:
+    var slot = mpsc.staging<Parcel>()
+    var n = 0
+    while true:
+        let status = mpsc.receive<Parcel>(receiver, slot)
+        if status == mpsc.END:
+            return n
+        if status != 0:
+            return -1000000
+        if !accept(slot):
+            return -2000000
+        core.__collection_drop_span_internal(slot, 0, 1)
+        n += 1
+    return n
+
+extension Exchange:
+    func run(self: borrow Exchange, scope: TaskScope, channel: mpsc.Channel<Parcel>) -> Int
+    uses alloc, capability, io, mem, tasks:
+        let c1 = core.start_thread(scope, consume (channel.receiver))
+        let c2 = core.start_thread(scope, consume (channel.receiver))
+        let p1 = core.start_thread(scope, produce(channel.sender, self.each))
+        let p2 = core.start_thread(scope, produce(channel.sender, self.each))
+        let r1 = core.join_thread(scope, p1)
+        let r2 = core.join_thread(scope, p2)
+        if r1.error + r2.error != 0 || r1.value + r2.value != 0:
+            return 10
+        if mpsc.close_send<Parcel>(channel.receiver) != 0:
+            return 11
+        let a = core.join_thread(scope, c1)
+        let b = core.join_thread(scope, c2)
+        if a.value + b.value != 2 * self.each:
+            return 12
+        return 0
+
+impl Exchange: mpsc.Runner:
+    type Channel = mpsc.Channel<Parcel>
+
+// A list from outside grows in the block, one from inside moves in it, and one leaves it.
+func arenas() -> Int
+uses alloc, mem:
+    var outer = filled(40000, 3)
+    if !grow(outer, 3, 100000):
+        return 21
+    arena(4000000):
+        let left = core.arena_left()
+        var inner = filled(40000, 5)
+        if !grow(inner, 5, 90000) || !grow(inner, 5, 200000):
+            return 22
+        drop(inner)
+        if core.arena_left() != left:
+            return 25
+        if !grow(outer, 3, 300000):
+            return 23
+    if !grow(outer, 3, 700000) || !grow(outer, 3, 900000):
+        return 24
+    return 0
+
+func main() -> Int
+uses alloc, capability, io, mem, tasks:
+    let found = arenas()
+    if found != 0:
+        return found
+    let job = Exchange(each: 60)
+    return mpsc.with_channel<Parcel, Exchange>(4, job)

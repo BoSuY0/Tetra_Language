@@ -15,11 +15,11 @@ import check.symbols as sym
 import check.variants as variants
 import check.widths as widths
 
-pub const VERSION: Int = 2
+pub const VERSION: Int = 3
 
-// A longer record stays in a box of its own, because the peak of a growing list would rise more
-// than the box costs.
-pub const LARGEST: Int = 128
+// A longer record that owns something has a box of its own, and its place in the list holds the
+// address of the box. The peak of a growing list would rise more than the box costs.
+const LARGEST: Int = 128
 
 const PARTS: Int = 4096
 const DEPTH: Int = 32
@@ -315,18 +315,30 @@ pub func words(ty: Int) -> Int
 uses io:
     return (size(ty) + 7) / 8
 
+// Whether the elements of a list of records lie in the list itself. A record that keeps islands
+// has their headers behind its words, and its fields lead there, so it cannot move.
+pub func inside(ty: Int) -> Bool
+uses io:
+    if !sym.slice(ty) || !sym.record(sym.item(ty)):
+        return false
+    let item = sym.item(ty)
+    return !sym.managed_collection(ty) || sym.island_fields(item) == 0 && size(item) <= LARGEST
+
 // The bytes from one element of a list to the next.
 pub func stride(ty: Int) -> Int
 uses io:
-    if sym.inline_items(ty):
+    if inside(ty):
         return size(sym.item(ty))
     return sym.scalar_stride(ty)
 
 // The detail of a COLLECTION operation on the elements of this list.
 pub func slot(operation: Int, ty: Int) -> Int
 uses io:
-    if sym.inline_items(ty):
-        return ir.slot_detail(operation, stride(ty), mark(sym.item(ty)))
+    if inside(ty):
+        let detail = ir.slot_detail(operation, stride(ty), mark(sym.item(ty)))
+        if sym.managed_collection(ty):
+            return ir.slot_owners(detail)
+        return detail
     return ir.slot_detail(operation, stride(ty), 0)
 
 pub func write_version() -> Int:

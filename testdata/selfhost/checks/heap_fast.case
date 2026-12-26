@@ -75,6 +75,36 @@ $ narrow
 . program heap_pace
 = large blocks keep their alignment and their mappings merge
 . program heap_maps
+= a large list grows in its place and stays whole where it has to move
+% NAME heap_growth heap_growth_plain
+$ tetra build -I @/. --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \
+  @/testdata/selfhost/{NAME}.t4 -o {NAME}
+$ {NAME}
+r {NAME}.heap.json
+j heap_current_bytes 0
+j bytes_reserved 0
+$ tetra run --target linux-x86 -I @/. @/testdata/selfhost/{NAME}.t4
+$ tetra run --checking-heap -I @/. @/testdata/selfhost/{NAME}.t4
+%
+: miscounted.t4
++ module miscounted
++
++ import lib.core.collections.storage as storage
++
++ // Somebody has changed the count of the list. It cannot grow, and its release stops the program.
++ func main() -> Int
++ uses alloc, mem:
++     var a = core.make_u8(70000)
++     unsafe:
++         let count = (a.ptr as *mut usize).offset(-2isize)
++         count.write(60000usize)
++     if storage.extend<u8>(a, a.len, 80000):
++         return 1
++     drop(a)
++     return 2
+$ tetra run -I @/. miscounted.t4
+? 70
+_ ^tetra: fatal memory MEMRT2006 [a-z_]+\n$
 = a heap that gives memory back does not move through new addresses
 . program heap_drift
 = the memory of a burst goes back to the system

@@ -1411,7 +1411,7 @@ uses io:
             ir.emit(ir.COPY, sym.reserve(words * 8), words)
         else:
             ir.emit(ir.INDEX, layout, 0)
-            if sym.inline_items(layout):
+            if sym.plain_items(layout):
                 expr.detach(element)
         ir.emit(ir.SAVE, sym.value(binding), 0)
         if owner != 0:

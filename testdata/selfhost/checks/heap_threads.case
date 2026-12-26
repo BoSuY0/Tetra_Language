@@ -10,6 +10,9 @@ $ {FILE}
 . program heap_threads
 = several threads end shares of the same blocks
 . program shared_parcels
+= lists grow on several threads and in an arena
+. program heap_growth_lanes
+$ tetra run --memory-runtime-v2 -I @/. @/testdata/selfhost/heap_growth_lanes.t4
 = threads with blocks of their own do not wait for each other
 . program heap_scale
 ( race FIRST SECOND

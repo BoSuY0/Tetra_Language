@@ -1105,7 +1105,8 @@ their backing slices.
 On Linux x86-64 with Memory Runtime V2, `vector.new` and `vector.with_capacity`
 also construct a vector for `String` or for a flat record with heap-owned fields. Bind the
 result to a local. `vector.capacity` reads its capacity, and `vector.as_slice` borrows the
-initialized prefix. `vector.reserve` moves that prefix to a larger backing when needed.
+initialized prefix. `vector.reserve` moves that prefix to a larger backing when needed. A backing
+above 32 KiB grows in its place while the addresses behind it are free.
 It returns false if the requested capacity exceeds the limit for the record layout.
 `vector.push` and `vector.insert` copy scalars and consume owned elements. Insertion moves
 existing records to make room and keeps their order. If either call returns false, it drops the
@@ -1129,9 +1130,11 @@ capacity. See `examples/cli/stdlib/owned_heap.tetra`.
 
 Use `lib.core.collections.owned_hash` for a hash map with a flat heap-owned key or value.
 Construct an entry with `owned_hash.entry(key, value)` and move it into the map with
-`owned_hash.insert`. Inserting an equal key drops the old entry. The map moves entries
-when it grows or fills gaps left by a removal. `get` and `next` borrow an entry, and
-`remove` transfers the whole entry to the caller. Use `owned_hash.key` to read its key.
+`owned_hash.insert`. Inserting an equal key drops the old entry. The entries stand side by
+side in one list, and a table of `i32` finds them, so free room of the table costs little.
+The map moves entries when it grows, and a removal puts the last entry into the free place.
+`get` and `next` borrow an entry, and `remove` transfers the whole entry to the caller.
+Use `owned_hash.key` to read its key.
 `get_mut` runs a `ValueEditor` for an existing key. The editor borrows the old value and
 returns a replacement. The map drops the old value and leaves the key in place.
 `capacity` gives the number of entries the current table can hold before it grows.

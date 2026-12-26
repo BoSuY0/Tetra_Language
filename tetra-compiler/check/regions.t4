@@ -6,6 +6,7 @@ module check.regions
 import check.lexer as lex
 import check.cleanup as cleanup
 import check.code as ir
+import check.elements as elements
 import check.island_headers as headers
 import check.members as members
 import base.host as host

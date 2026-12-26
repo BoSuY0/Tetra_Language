@@ -583,7 +583,7 @@ uses mem:
             return shape_end(record, at + 1usize, last, depth + 1)
         if kind & 3u64 != 3u64:
             return at + 1usize
-        var next = at + 1usize
+        var next = at + 2usize
         var i = 0u64
         while i < kind >> 2u64:
             next = shape_end(record, next + 1usize, last, depth + 1)
@@ -605,9 +605,14 @@ uses io, mem:
         if state_of(at0) & shares() != 0usize:
             return retire(cell)
         let n = ((value - 8usize) as *mut u32).read() as usize
+        var width = 8usize
+        if record.offset(at as isize).read() & 3u64 == 3u64:
+            let inside = record.offset((at + 1usize) as isize).read() as usize >> 4usize
+            if inside != 0usize:
+                width = inside
         var i = 0usize
         while i < n:
-            if retire_shape(value + 8usize + i * 8usize, record, at, last) == 0:
+            if retire_shape(value + 8usize + i * width, record, at, last) == 0:
                 return 0
             i += 1usize
         return retire(cell)
@@ -621,22 +626,35 @@ uses io, mem:
             return retire_buffer(cell)
         if kind == 1u64:
             return retire_environment(cell)
-        let value = (cell as *mut usize).read()
-        if value == 0usize:
-            return 1
         if kind == 2u64:
             return retire_items(cell, record, at + 1usize, last)
-        var next = at + 1usize
+        return retire_record(cell, record, at, last)
+
+// Release the owned leaves of a record in a list, and its box if it has one.
+func retire_record(cell: usize, record: *mut u64, at: usize, last: usize) -> Int
+uses io, mem:
+    unsafe:
+        let slot = cell as *mut usize
+        let inside = record.offset((at + 1usize) as isize).read()
+        var data = slot.read()
+        if inside & 15u64 == 1u64:
+            data = (cell as *mut u8).read() as usize
+        if data == 0usize:
+            return 1
+        if inside != 0u64:
+            data = cell
+        var next = at + 2usize
         var i = 0u64
-        while i < kind >> 2u64:
+        while i < record.offset(at as isize).read() >> 2u64:
             let offset = record.offset(next as isize).read() as usize
-            if retire_shape(value + offset, record, next + 1usize, last) == 0:
+            if retire_shape(data + offset, record, next + 1usize, last) == 0:
                 return 0
             next = shape_end(record, next + 1usize, last, 0)
             i += 1u64
+        if inside != 0u64:
+            return 1
         // A cell with a slice names the word in front of the first element.
-        let slot = cell as *mut usize
-        slot.write(value - 8usize)
+        slot.write(data - 8usize)
         return retire(cell)
 
 // The range of the program image. An element of an array literal can name its text.

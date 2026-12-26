@@ -98,6 +98,16 @@ func address_result(i: Int) -> Int:
     bin.byte0(0x51)
     return trap_if()
 
+func extend_list(i: Int) -> Int:
+    if plan.extend_list() == 0:
+        out.i64(0)
+        return deliver(i)
+    value(i)
+    value(i + 1)
+    value(i + 2)
+    call_heap(plan.extend_list())
+    return deliver(i)
+
 func keep(i: Int, text: Int) -> Int:
     outside(i)
     bin.pair(4, 0x40)
@@ -292,6 +302,8 @@ uses io:
         if detail == ir.LIVE_CELL:
             occupied(i, -1, true)
         return i
+    if detail == ir.EXTEND_LIST:
+        return extend_list(i)
     if detail == ir.RETIRE_PART:
         value(i)
         invoke_owner(plan.retire_part())

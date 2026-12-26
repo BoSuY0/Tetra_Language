@@ -66,7 +66,7 @@ uses io:
         if op == ir.COLLECTION:
             let slot = ir.slot_operation(ir.arg(i))
             needed = needed || slot / 16 < 7 || slot >= ir.CELL
-        if ir.elements(op) && elements.boxed(i):
+        if ir.elements(op) && elements.owned(i):
             needed = true
         if op == ir.PANIC && ir.arg(i) == 0 ||
            op == ir.BOUND && (ir.arg(i) == 1 || ir.aux(i) == ir.CELL) ||

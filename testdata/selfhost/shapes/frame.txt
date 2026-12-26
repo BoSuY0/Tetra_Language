@@ -1,6 +1,8 @@
 // The common part of every generated program.
+import lib.core.collections.order as order
 import lib.core.collections.owned_btree as tree
 import lib.core.collections.owned_hash as hash
+import lib.core.collections.storage as storage
 import lib.core.collections.vector as vec
 import lib.core.string as text
 import lib.core.wire as wire

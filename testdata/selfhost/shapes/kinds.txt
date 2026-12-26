@@ -162,6 +162,102 @@ func weigh$N(v: borrow Narrow$N) -> Int:
         return -3
     return m
 
+// Owners only inside of a sum, beside single bytes: such a record has a byte as its mark.
+- small Small$N
+struct Small$N:
+    low: u8
+    flag: Bool
+    text: String?
+
+func make$N(i: Int) -> Small$N
+uses alloc, mem:
+    return Small$N(low: want(i) as u8, flag: i & 1 == 0, text: pick(i).copy())
+
+func weigh$N(v: borrow Small$N) -> Int:
+    let m = v.low as Int
+    if v.flag != (m & 1 == 1):
+        return -1
+    if let text = v.text:
+        if text_mark(text) == m:
+            return m
+    return -2
+
+// Single bytes only.
+- bits Bits$N
+struct Bits$N:
+    a: u8
+    b: Bool
+    c: i8
+
+func make$N(i: Int) -> Bits$N:
+    return Bits$N(a: want(i) as u8, b: i & 1 == 0, c: (0 - want(i)) as i8)
+
+func weigh$N(v: Bits$N) -> Int:
+    if v.a as Int + v.c as Int != 0 || v.b != (v.a & 1u8 == 1u8):
+        return -1
+    return v.a as Int
+
+// Records of 120, 128 and 136 stored bytes. The last one is too large to stand in a list.
+- below Below$N
+struct Below$N:
+    cells: [14]i64
+    text: String
+
+func make$N(i: Int) -> Below$N
+uses alloc, mem:
+    var v = Below$N(cells: [0i64, 1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64, 9i64, 10i64, 11i64, 12i64, 13i64],
+        text: pick(i).copy())
+    v.cells[13] = want(i) as i64
+    return v
+
+func weigh$N(v: borrow Below$N) -> Int:
+    for k in 0..<13:
+        if v.cells[k] != k as i64:
+            return -1
+    if v.cells[13] as Int != text_mark(v.text):
+        return -2
+    return text_mark(v.text)
+
+- largest Largest$N
+struct Largest$N:
+    cells: [15]i64
+    text: String
+
+func make$N(i: Int) -> Largest$N
+uses alloc, mem:
+    var v = Largest$N(cells: [0i64, 1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64, 9i64, 10i64, 11i64, 12i64, 13i64, 14i64],
+        text: pick(i).copy())
+    v.cells[14] = want(i) as i64
+    return v
+
+func weigh$N(v: borrow Largest$N) -> Int:
+    for k in 0..<14:
+        if v.cells[k] != k as i64:
+            return -1
+    if v.cells[14] as Int != text_mark(v.text):
+        return -2
+    return text_mark(v.text)
+
+- above Above$N
+struct Above$N:
+    cells: [16]i64
+    text: String
+
+func make$N(i: Int) -> Above$N
+uses alloc, mem:
+    var v = Above$N(cells: [0i64, 1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64, 9i64, 10i64, 11i64, 12i64, 13i64, 14i64, 15i64],
+        text: pick(i).copy())
+    v.cells[15] = want(i) as i64
+    return v
+
+func weigh$N(v: borrow Above$N) -> Int:
+    for k in 0..<15:
+        if v.cells[k] != k as i64:
+            return -1
+    if v.cells[15] as Int != text_mark(v.text):
+        return -2
+    return text_mark(v.text)
+
 - handled Handled$N
 struct Handle$N:
     number: Int
@@ -268,15 +364,15 @@ uses alloc, mem:
             return -2
         return want(n)
 
-+ slice []$I
-func make$N(i: Int) -> []$I
++ slice []($I)
+func make$N(i: Int) -> []($I)
 uses alloc, mem:
     var v = core.collection_new<$I>(3)
     for k in 0..<3:
         v[k] = make$J(i + k)
     return v
 
-func weigh$N(v: borrow []$I) -> Int
+func weigh$N(v: borrow []($I)) -> Int
 uses alloc, mem:
     let n = weigh$J(v[0])
     if v.len != 3 || weigh$J(v[1]) != want(n) || weigh$J(v[2]) != want(n + 1):

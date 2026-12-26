@@ -8,6 +8,9 @@ module lib.core.collections.storage
 
 const COMPACT_GROWTH_START: Int = 1024
 
+// The heap keeps nothing free behind a block up to this many bytes.
+const SMALL_BLOCK: Int = 32768
+
 pub func capacity_limit<T>(maximum: Int) -> Int:
     let limit = core.collection_capacity_limit<T>()
     if limit < maximum:
@@ -64,6 +67,12 @@ uses alloc, mem:
         i += 1
     return items
 
+// Give a full backing more elements in its place. On false, the caller has to move it.
+pub func extend<T>(items: inout []T, used: Int, capacity: Int) -> Bool
+uses alloc, mem:
+    return used == items.len && capacity > SMALL_BLOCK / element_bytes<T>() &&
+        core.__collection_extend_internal(items, capacity)
+
 // Allocate a backing of the requested capacity and move the initialized prefix.
 // The caller keeps the old backing and can release it independently.
 pub func reallocate<T>(source: inout []T, used: Int, capacity: Int) -> []T
@@ -76,7 +85,8 @@ uses alloc, mem:
 // The result is the new capacity. Both backings must fit the used count.
 pub func resize<T>(items: inout []T, used: Int, capacity: Int) -> Int
 uses alloc, mem:
-    items = reallocate<T>(items, used, capacity)
+    if !extend<T>(items, used, capacity):
+        items = reallocate<T>(items, used, capacity)
     return items.len
 
 // Count the elements before the circular range reaches the end of the backing.
@@ -100,9 +110,24 @@ uses alloc, mem:
     core.collection_transfer(destination, 0, source, extended, wrapped - extended)
     return destination
 
+// Give a ring more elements in its place, if the new ones have room for the wrapped part. The
+// caller moves this part, whose length is the result. It is -1 if the backing has to move.
+pub func extend_ring<T>(items: inout []T, first: Int, used: Int, capacity: Int) -> Int
+uses alloc, mem:
+    let previous = items.len
+    let wrapped = used - ring_tail(first, used, previous)
+    if wrapped > capacity - previous || !extend<T>(items, previous, capacity):
+        return -1
+    return wrapped
+
 // Replace a backing without moving its head index. Capacity must not shrink,
 // and the given circular range must contain live elements.
 pub func resize_ring<T>(items: inout []T, first: Int, used: Int, capacity: Int) -> Int
 uses alloc, mem:
-    items = reallocate_ring<T>(items, first, used, capacity)
+    let previous = items.len
+    let wrapped = extend_ring<T>(items, first, used, capacity)
+    if wrapped < 0:
+        items = reallocate_ring<T>(items, first, used, capacity)
+    for i in 0..<wrapped:
+        core.__collection_relocate_internal(items, previous + i, i)
     return items.len

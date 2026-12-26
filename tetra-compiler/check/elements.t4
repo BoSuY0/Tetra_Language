@@ -11,6 +11,7 @@ module check.elements
 import base.column as column
 import base.errors as errors
 import check.code as ir
+import check.stored as stored
 import check.symbols as sym
 
 // A wrong index or an element that is not set is a trap, or a fault with a report. Or the
@@ -122,7 +123,12 @@ pub func operates(i: Int) -> Bool:
 // Each element of the list has a box of its own.
 pub func boxed(i: Int) -> Bool
 uses io:
-    return operates(i) && !sym.inline_items(list(ir.aux(i)))
+    return operates(i) && !stored.inside(list(ir.aux(i)))
+
+// The element owns something.
+pub func owned(i: Int) -> Bool
+uses io:
+    return operates(i) && sym.managed_collection(list(ir.aux(i)))
 
 // Its code calls the heap, which keeps no register.
 pub func calls(i: Int) -> Bool

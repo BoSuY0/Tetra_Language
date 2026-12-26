@@ -2332,6 +2332,29 @@ func collection_operation(t: Int) -> Int:
         return 6
     return 0
 
+// Give a list more elements in its place, or say that it has to move. Without a heap that can
+// do it, the answer is known here.
+func collection_extend(t: Int) -> Int
+uses io:
+    sym.require(t, 10)
+    lex.need("(")
+    let mark = loans.mark()
+    let ty = reference(lex.ident(), mark)
+    if !sym.slice(ty):
+        return lex.syntax(t, "expected a slice")
+    lex.need(",")
+    sym.compatible(t, 1, parse(1))
+    lex.need(")")
+    loans.release(mark)
+    if !host.managed_memory() || host.bare():
+        ir.emit(ir.POP, 0, 0)
+        ir.emit(ir.POP, 0, 0)
+        ir.emit(ir.IMM, 0, 0)
+        return 2
+    ir.emit(ir.IMM, stored.stride(ty), 0)
+    ir.emit(ir.COLLECTION, ir.EXTEND_LIST, 3)
+    return 2
+
 func collection_call(t: Int, op: Int) -> Int
 uses io:
     if !host.native_scalars():
@@ -2948,6 +2971,8 @@ uses io:
         return island_buffer(t)
     if lex.eq(t, "island_make_u16") || lex.eq(t, "island_make_bool"):
         return island_buffer(t)
+    if lex.eq(t, "__collection_extend_internal"):
+        return collection_extend(t)
     let operation = collection_operation(t)
     if operation != 0:
         return collection_call(t, operation)
@@ -4113,7 +4138,7 @@ uses io:
             require_bound(receiver, ty)
             leases.verify(t)
             let element_mark = cleanup.mark()
-            let held = (ty == 3 || sym.inline_items(ty) || sym.slice(ty) &&
+            let held = (ty == 3 || sym.plain_items(ty) || sym.slice(ty) &&
                 sym.scalar(sym.item(ty)) && sym.item(ty) != 3) && members.hold(ty, view_mark)
             // A value with a destructor has one owner. Its list can have more of them.
             let ends = !held && slots.managed(ty) && members.counts(ty) &&
@@ -4159,7 +4184,7 @@ uses io:
                 slots.read(receiver, element_type(ty))
             else:
                 index_op(ir.INDEX, layout, ty)
-                inside = sym.inline_items(ty)
+                inside = sym.plain_items(ty)
             ty = element_type(ty)
             if held:
                 if inside:

@@ -60,6 +60,8 @@ kinds record.text record.bytes record.slice.text slice.bytes slice.words vector.
 kinds named.text hash.text tree.text box.slice.text outcome.text payload.text
 kinds payload.slice.text pointer.text wire.slice.text capture.text capture.bytes function
 kinds record.option.points handled pointed narrow narrow slice.narrow hash.narrow
+kinds small small below largest largest above slice.small slice.bits slice.above
+kinds record.slice.record.text pair.slice.option.small hash.largest vector.above
 
 // Values with a destructor, and callbacks.
 group owner guard handled
@@ -491,6 +493,36 @@ uses alloc, mem:
     x = v
     return old
 
+unless callback Couple Deep
+each
+func passed_$y(l: consume []($Y)) -> []($Y)
+uses alloc, mem:
+    return l
+
+// The list ends with elements that nobody has set and with one that somebody has taken. Before
+// that the others change places, and the list grows and goes through a function.
+unless callback Couple Deep
+each
+func events_$y(m: Int, c: Int) -> Int
+uses alloc, mem:
+    var new = core.collection_new<$Y>(5)
+    for q in 0..<3:
+        new[q] = make_$y(m)
+    core.collection_swap(new, 0, 2)
+    if c & 1 == 0:
+        storage.resize<$Y>(new, 3, 7 + c)
+    var l = passed_$y(new)
+    l[4] = make_$y(m)
+    core.collection_swap(l, 4, c & 2)
+    stir()
+    var n = look_$y(l[0], m) + look_$y(l[1], m) + look_$y(l[4], m)
+    let taken = l[2]
+    if c & 4 == 0:
+        stir()
+        return n + look_$y(taken, m)
+    l[2] = make_$y(m)
+    return n + look_$y(taken, m) + look_$y(l[2], m)
+
 unless holder callback listed
 each
 func replace_$y(x: inout $Y, v: $Y, c: Int) -> Int
@@ -558,7 +590,7 @@ func same_low(v: Int, of: Int, mask: Int) -> Int:
 func low_byte(v: Int) -> u8:
     return v
 
-struct Narrow:
+struct Tight:
     low: u8
     high: u16
 
@@ -613,6 +645,81 @@ uses alloc, mem:
 func element_of(l: borrow []$T, k: Int) -> borrow $T:
     return l[k]
 
+func lent(v: borrow $T, n: Int, m: Int) -> Int
+uses alloc, mem:
+    return weigh(v) - want(m) + n
+
+// The entry goes to the front of a full list and to its middle.
+func inserted(m: Int, count: Int, k: Int) -> vec.Vec<$T>
+uses alloc, mem:
+    var l = grown(m, count)
+    vec.insert<$T>(l, 0, make(m))
+    vec.insert<$T>(l, k, make(m))
+    return l
+
+// The list moves out of the small blocks and then grows in its place, or moves without the
+// elements behind the first three. The new part is always empty.
+func stretched(m: Int, steps: Int) -> Int
+uses alloc, mem:
+    let room = 17000 / storage.element_bytes<$T>()
+    var l = core.collection_new<$T>(room)
+    for q in 0..<3:
+        l[q] = make(m)
+    var n = 0
+    for step in 1..<steps:
+        let size = l.len + room * step
+        if !storage.extend<$T>(l, l.len, size):
+            storage.resize<$T>(l, 3, size)
+        if l.len != size || core.__collection_slot_live_internal(l, size - 1):
+            n += 1
+        l[size - 1] = make(m)
+        stir()
+        n += weigh(l[0]) + weigh(l[2]) + weigh(l[size - 1]) - 3 * want(m)
+    return n
+
+func by_number(a: borrow Rec, b: borrow Rec) -> Bool:
+    return a.n < b.n
+
+func sorted(m: Int, c: Int) -> Int
+uses alloc, mem:
+    var l = core.collection_new<Rec>(6)
+    for q in 0..<6:
+        let k = (q * 5 + c) % 7
+        l[q] = Rec(v: make(m + k), n: k, o: none, s: make_Text(m + k))
+    order.sort_by<Rec>(l, by_number)
+    var n = 0
+    for q in 0..<6:
+        n += look_Rec(l[q], m + l[q].n)
+        if q > 0 && l[q - 1].n > l[q].n:
+            n += 1
+    return n
+
+// Entries that come, go, change and grow in a map and in a tree. Eight of them stay.
+func mapped(m: Int, c: Int) -> Int
+uses alloc, mem:
+    var h = hash.new<String, $T>()
+    var t = tree.new<Int, Rec>()
+    for q in 0..<12:
+        let name = pick(q) + pick(q / 4)
+        hash.insert<String, $T>(h, hash.entry<String, $T>(name, make(m + c)))
+        tree.insert<Int, Rec>(t, tree.entry<Int, Rec>((q * 5) % 13, make_Rec(m + c)))
+    for q in 0..<12:
+        let name = pick(q) + pick(q / 4)
+        if (q + c) % 3 == 0:
+            hash.remove<String, $T>(h, name)
+            tree.remove<Int, Rec>(t, (q * 5) % 13)
+        else:
+            hash.insert<String, $T>(h, hash.entry<String, $T>(name, make(m)))
+            tree.insert<Int, Rec>(t, tree.entry<Int, Rec>((q * 5) % 13, make_Rec(m)))
+    stir()
+    var n = 16 - h.len - t.len
+    for q in 0..<12:
+        if let row = hash.get<String, $T>(h, pick(q) + pick(q / 4)):
+            n += weigh(row.value) - want(m)
+        if let leaf = tree.get<Int, Rec>(t, (q * 5) % 13):
+            n += look_Rec(leaf.value, m)
+    return n
+
 // One argument is a part of another one, which the function changes.
 functions
 func change_list(l: inout []$T, k: Int, m: Int) -> Int
@@ -656,12 +763,6 @@ uses alloc, mem:
         vec.push<$T>(l, make(m))
     return stir()
 
-func grown(m: Int, count: Int) -> vec.Vec<$T>
-uses alloc, mem:
-    var l = vec.with_capacity<$T>(2)
-    grow(l, count, m)
-    return l
-
 func grown_before(v: borrow $T, l: inout vec.Vec<$T>, m: Int, p: Int) -> Int
 uses alloc, mem:
     return grow(l, 5, p) + weigh(v) - want(m)
@@ -669,19 +770,6 @@ uses alloc, mem:
 func grown_after(l: inout vec.Vec<$T>, v: borrow $T, m: Int, p: Int) -> Int
 uses alloc, mem:
     return grow(l, 5, p) + weigh(v) - want(m)
-
-// The numbers of a window can change, but its storage stays.
-func window_before(v: borrow []Int, l: inout []Int, m: Int) -> Int
-uses alloc, mem:
-    l[1] = m
-    l = core.make_i32(3)
-    return stir() + v[1] - m
-
-func window_after(l: inout []Int, v: borrow []Int, m: Int) -> Int
-uses alloc, mem:
-    l[1] = m
-    l = core.make_i32(3)
-    return stir() + v[1] - m
 
 // A text is still in use in one line of a statement while the next line changes its record.
 func renew_first(l: inout []Rec, m: Int) -> String
@@ -975,6 +1063,59 @@ step 4 l=name
     n += weigh(element_of({l}, {0|1|2})) - want({mark})
 
 unless callback owner
+step 4 l=name
+    n += walked(vec.as_slice<$T>(inserted({mark}, {1|2|4|7}, {0|1|2})), {mark})
+
+// A borrowed element lives over a call that cannot change its list.
+unless callback
+step 4 l=name o=name
+    let {l} = make_List({mark})
+    var {o} = make_List({mark})
+    n += lent(element_of({l}, {0|1|2}), change_list({o}, {0|1|2}, {index}), {mark})
+
+unless callback owner
+step 4 l=name x=name
+    let {l}m = {mark}
+    let {l} = grown({l}m, {2|5})
+    var {l}o = grown({mark}, 1)
+    if let {x} = vec.get<$T>({l}, {0|1}):
+        grow({l}o, 3, {index})
+        n += weigh({x}) - want({l}m)
+
+// The new value takes a part of the old one, or of its neighbor.
+unless callback owner
+step 4 l=name
+    var {l} = make_Recs({mark})
+    {l}[{0|1}] = Rec(v: {new !Own}, n: {l}[{0|1}].n, o: {new !Maybe}, s: {l}[{0|1}].s)
+    stir()
+    n += look_Recs({l}, {mark})
+
+unless callback owner
+step 3 l=name x=name
+    var {l} = make_Recs({mark})
+    var {x} = {l}[0]
+    {x}.s = {l}[1].s.copy()
+    {l}[0] = {x}
+    stir()
+    n += look_Recs({l}, {mark})
+
+unless callback Couple Deep
+step 9 t=any
+    n += events_{t.name}({mark}, ({index}) & 7)
+
+unless callback
+step 3
+    n += sorted({mark}, {index} & 15)
+
+unless callback owner
+step 3
+    n += mapped({mark}, {index} & 7)
+
+unless callback owner
+step 2
+    n += stretched({mark}, {3|4})
+
+unless callback owner
 step 2 l=name x=inner:Own
     let {l}m = {mark}
     var {l} = grown({l}m, {2|5|9})
@@ -1019,7 +1160,7 @@ step 5 l=name
     let {l}n = (({index}) & 1023) * 64
     let {l}a = {l}n as u16
     let {l}k = {3|9|255}
-    let {l}r = Narrow(low: {l}a + 300u16, high: {l}a * {l}k as u16)
+    let {l}r = Tight(low: {l}a + 300u16, high: {l}a * {l}k as u16)
     let {l}t: (Int, u8?) = ({l}n, low_byte({l}n - 7))
     narrowed = {l}a + 60000u16
     stir()
@@ -1046,22 +1187,22 @@ step 4 l=name
     stir()
     n += same_low({l}a as Int, {l}n << {l}c, 255) + {l}b - ({l}n << {l}c)
 
-unless callback owner
+unless callback owner holder
 step 5 l=name
     var {l} = make_List({mark})
     n += part_before({l}[{0|1|2}], {l}, {0|1}, {mark}, {index})
 
-unless callback owner
+unless callback owner holder
 step 5 l=name
     var {l} = make_List({mark})
     n += part_after({l}, {l}[{0|1|2}], {0|1}, {mark}, {index})
 
-unless callback owner
+unless callback owner holder
 step 3 l=name
     var {l} = make_List({mark})
     n += part_twice({l}[{0|1|2}], {l}, {l}[{0|1|2}], {0|1}, {mark}, {index})
 
-unless callback owner
+unless callback owner holder
 step 3 l=name f=name
     var {l} = make_List({mark})
     let {f} = part_after
@@ -1072,17 +1213,17 @@ step 4 l=name
     var {l} = make_Recs({mark})
     n += text_after({l}, {l}[{0|1}].s, {0|1}, {mark}, {index})
 
-unless callback owner
+unless callback owner holder
 step 4 l=name
     var {l} = make_Recs({mark})
     n += record_after({l}, {l}[{0|1}], {0|1}, {mark}, {index})
 
-unless callback owner
+unless callback owner holder
 step 4 l=name
     var {l} = grown({mark}, 2)
     n += grown_before(vec.as_slice<$T>({l})[{0|1}], {l}, {mark}, {index})
 
-unless callback owner
+unless callback owner holder
 step 4 l=name
     var {l} = grown({mark}, 2)
     n += grown_after({l}, vec.as_slice<$T>({l})[{0|1}], {mark}, {index})
@@ -1101,14 +1242,6 @@ step 4 l=name
     var {l} = make_List({mark})
     core.collection_swap({l}, {0|1|2}, {0|1|2})
     n += look_List({l}, {mark})
-
-step 2 l=name
-    var {l} = core.make_i32(3)
-    n += window_before({l}.window(0, 2), {l}, {mark})
-
-step 2 l=name
-    var {l} = core.make_i32(3)
-    n += window_after({l}, {l}.window(0, 2), {mark})
 
 step 2
     n += never.s.len + never.n

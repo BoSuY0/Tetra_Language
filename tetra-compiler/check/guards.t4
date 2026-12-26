@@ -15,11 +15,11 @@ pub const WINDOWS: Int = 2
 pub const REGIONS: Int = 4
 pub const BYTES: Int = 8
 pub const MEASURED: Int = 16
-// These choose whole files of the heap, not declarations.
+// These choose whole files of the heap. Declarations can only ask for the first one.
 pub const PROCESS: Int = 32
 pub const THREADS: Int = 64
 pub const ARENAS: Int = 128
-const ABILITIES: Int = 5
+const ABILITIES: Int = 6
 var abilities: Int
 
 pub func heap(parts: Int) -> Int:
@@ -36,8 +36,10 @@ func ability(i: Int) -> String:
         return "regions"
     case 3:
         return "bytes"
-    case _:
+    case 4:
         return "measured"
+    case _:
+        return "process"
 
 // The value "no regions" chooses the declaration for a program without them.
 func able(t: Int, value: wire.View) -> Bool

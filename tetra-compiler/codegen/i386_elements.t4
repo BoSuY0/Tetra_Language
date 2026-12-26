@@ -12,7 +12,6 @@ import check.code as ir
 import check.elements as elements
 import check.stored as stored
 import check.symbols as sym
-import base.errors as errors
 import base.host as host
 import base.output as bin
 
@@ -34,10 +33,15 @@ uses io:
 // that is not set, if that is no fault, with zero in ESI.
 func reach(detail: Int, fail: Int) -> Int
 uses io:
-    let inline = sym.inline_items(elements.list(detail))
-    if inline:
+    let list = elements.list(detail)
+    let inline = stored.inside(list)
+    if inline && stored.mark(sym.item(list)) == 1:
         bin.pair(0x31, 0xf6)
         bin.triple(0x80, 0x3f, 0)
+    else if inline:
+        // A callable can have its address in either half.
+        bin.pair(0x8b, 0x37)
+        bin.triple(0xb, 0x77, 4)
     else:
         bin.pair(0x8b, 0x37)
         bin.pair(0x85, 0xf6)
@@ -89,8 +93,9 @@ uses io:
     let list = elements.list(detail)
     ops.take(6)
     find(detail, fail)
-    if sym.inline_items(list):
-        bin.triple(0xc6, 7, 1)
+    if stored.inside(list):
+        if stored.mark(sym.item(list)) == 1:
+            bin.triple(0xc6, 7, 1)
         return moves.fields(detail, 7, 0, false, false)
     let words = stored.words(sym.item(list))
     bin.pair(0x8b, 7)
@@ -113,12 +118,26 @@ uses io:
     bin.pair(0x89, 0xc7)
     return moves.fields(detail, 7, 0, false, false)
 
-// The words go to the frame, and the heap gets the box back.
+// The words of an element inside of the list go to the frame, and its place is not set any more.
+func take_inside(block: Int, detail: Int, fail: Int) -> Int
+uses io:
+    let empty = reach(detail, fail)
+    gather(detail, block)
+    if stored.mark(sym.item(elements.list(detail))) == 1:
+        bin.triple(0xc6, 6, 0)
+    else:
+        bin.pair(0xc7, 6)
+        bin.word(0)
+        bin.triple(0xc7, 0x46, 4)
+        bin.word(0)
+    return finish(empty, block)
+
+// The same for an element with a box. The heap gets the box back.
 func take(block: Int, detail: Int, fail: Int) -> Int
 uses io:
-    if sym.inline_items(elements.list(detail)):
-        return errors.fail("an element without a box cannot leave its list")
     find(detail, fail)
+    if stored.inside(elements.list(detail)):
+        return take_inside(block, detail, fail)
     bin.pair(0x89, 0xf8)
     let empty = reach(detail, fail)
     gather(detail, block)

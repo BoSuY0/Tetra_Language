@@ -1,6 +1,7 @@
 // The x64 code of the operations on elements of lists of records. All of it uses only AX, CX,
 // DX, SI and DI. A store or a take of an element with a box of its own can also call the heap.
 // A field in a list or in a box has the bytes of its type, so each read and store translates it.
+// The start of an element inside of a list says if the element is set, see check/stored.t4.
 module codegen.elements
 
 import codegen.addressing as addressing
@@ -15,7 +16,6 @@ import check.code as ir
 import check.elements as elements
 import check.stored as stored
 import check.symbols as sym
-import base.errors as errors
 import base.host as host
 import base.output as bin
 import link.fixups as links
@@ -45,21 +45,27 @@ uses io:
     bin.pair(0xf, 0x84)
     return links.relative(fail)
 
-// The first byte of a record without an owner says that it is set.
-func test_mark(detail: Int, fail: Int) -> Int
+// Compare the start of an element with zero. This ModRM byte names its address, and a scale byte
+// can follow.
+func test_mark(list: Int, address: Int, scale: Int) -> Int
 uses io:
-    bin.pair(0x80, 0x3c)
-    bin.pair(8, 0)
-    return unset(detail, fail)
+    if stored.mark(sym.item(list)) == 1:
+        bin.pair(0x80, address)
+    else:
+        bin.triple(0x48, 0x83, address)
+    if scale >= 0:
+        bin.byte0(scale)
+    return bin.byte0(0)
 
 func field(detail: Int, fail: Int) -> Int
 uses io:
     let list = elements.list(detail)
-    let inline = sym.inline_items(list)
+    let inline = stored.inside(list)
     find(detail, inline, fail)
     var address = 0
     if inline:
-        test_mark(detail, fail)
+        test_mark(list, 0x3c, 8)
+        unset(detail, fail)
         address = collections.SUM
     else:
         bin.triple(0x48, 0x8b, 4)
@@ -79,14 +85,15 @@ func reach(detail: Int, inline: Bool, fail: Int) -> Int
 uses io:
     find(detail, inline, fail)
     if inline && !elements.loose(detail):
-        test_mark(detail, fail)
+        test_mark(elements.list(detail), 0x3c, 8)
+        unset(detail, fail)
         bin.triple(0x48, 0x8d, 0x34)
         bin.byte0(8)
         return 0
     if inline:
         bin.triple(0x48, 0x1, 0xc1)
         bin.pair(0x31, 0xf6)
-        bin.triple(0x80, 0x39, 0)
+        test_mark(elements.list(detail), 0x39, -1)
     else:
         bin.triple(0x48, 0x8b, 0x34)
         bin.byte0(0xc8)
@@ -107,7 +114,7 @@ uses io:
 
 func load(block: Int, detail: Int, fail: Int) -> Int
 uses io:
-    let empty = reach(detail, sym.inline_items(elements.list(detail)), fail)
+    let empty = reach(detail, stored.inside(elements.list(detail)), fail)
     gather(detail, block)
     if empty == 0:
         bin.byte0(0x48)
@@ -123,10 +130,11 @@ func store(detail: Int, fail: Int) -> Int
 uses io:
     let list = elements.list(detail)
     bin.byte0(0x5e)
-    if sym.inline_items(list):
+    if stored.inside(list):
         find(detail, true, fail)
-        bin.pair(0xc6, 4)
-        bin.pair(8, 1)
+        if stored.mark(sym.item(list)) == 1:
+            bin.pair(0xc6, 4)
+            bin.pair(8, 1)
         bin.triple(0x48, 0x8d, 0x3c)
         bin.byte0(8)
         return collections.fields(detail, 7, 0, false, true)
@@ -154,11 +162,27 @@ uses io:
     bin.patch(present, bin.pos() - present - 4)
     return collections.fields(detail, 7, 0, false, true)
 
-// The words go to the frame, and the heap gets the box back.
+// The words of an element inside of the list go to the frame, and its place is not set any more.
+func take_inside(block: Int, detail: Int, fail: Int) -> Int
+uses io:
+    let empty = reach(detail, true, fail)
+    gather(detail, block)
+    if stored.mark(sym.item(elements.list(detail))) == 1:
+        bin.triple(0xc6, 6, 0)
+    else:
+        bin.triple(0x48, 0xc7, 6)
+        bin.word(0)
+    bin.byte0(0x48)
+    fast.frame(0x8d, 0xb5, block)
+    if empty != 0:
+        bin.patch(empty, bin.pos() - empty - 4)
+    return bin.byte0(0x56)
+
+// The same for an element with a box. The heap gets the box back.
 func take(block: Int, detail: Int, fail: Int) -> Int
 uses io:
-    if sym.inline_items(elements.list(detail)):
-        return errors.fail("an element without a box cannot leave its list")
+    if stored.inside(elements.list(detail)):
+        return take_inside(block, detail, fail)
     find(detail, false, fail)
     bin.triple(0x48, 0x8d, 4)
     bin.byte0(0xc8)

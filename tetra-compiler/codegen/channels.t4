@@ -82,8 +82,8 @@ uses io:
         bin.triple(0x48, 0x8b, 0x3f)
         if tag == ir.CHANNEL_SEND:
             bin.triple(0x48, 0x87, 0xf7)
-        if sym.inline_items(sym.collection(item)):
-            // One byte says that a record is set which owns nothing.
+        let list = sym.collection(item)
+        if stored.inside(list) && stored.mark(item) == 1:
             bin.triple(0x80, 0x3f, 0)
             guard(0x85, fail)
             bin.triple(0x80, 0x3e, 0)

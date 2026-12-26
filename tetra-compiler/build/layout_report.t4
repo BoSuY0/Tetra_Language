@@ -85,7 +85,7 @@ uses io:
     json.number("version", stored.VERSION)
     json.number("bytes", stored.size(ty))
     json.number("mark_bytes", stored.mark(ty))
-    json.number("largest_without_box", stored.LARGEST)
+    json.boolean("boxed", !stored.inside(sym.collection(ty)))
     json.key("fields")
     json.array()
     for part in 0..<stored.open(ty):

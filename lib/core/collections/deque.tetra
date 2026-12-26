@@ -29,16 +29,21 @@ func physical<T>(deque: borrow VecDeque<T>, index: Int) -> Int:
 
 func rebuild<T>(deque: borrow VecDeque<T>, capacity: Int) -> VecDeque<T>
 uses alloc, mem:
-    var storage = core.slice_new<T>(capacity)
+    var items = core.slice_new<T>(capacity)
     var i: Int = 0
     while i < deque.len:
-        storage[i] = deque.items[physical<T>(deque, i)]
+        items[i] = deque.items[physical<T>(deque, i)]
         i += 1
-    return VecDeque<T>(items: storage, first: 0, len: deque.len)
+    return VecDeque<T>(items: items, first: 0, len: deque.len)
 
 func grow_packed<T>(deque: inout VecDeque<T>, capacity: Int) -> Bool
 uses alloc, mem:
-    deque = rebuild<T>(deque, capacity)
+    let previous = deque.items.len
+    let wrapped = storage.extend_ring<T>(deque.items, deque.first, deque.len, capacity)
+    for i in 0..<wrapped:
+        deque.items[previous + i] = deque.items[i]
+    if wrapped < 0:
+        deque = rebuild<T>(deque, capacity)
     return true
 
 func grow_owned<T>(deque: inout VecDeque<T>, capacity: Int) -> Bool

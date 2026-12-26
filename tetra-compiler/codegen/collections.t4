@@ -50,6 +50,14 @@ func failed(fail: Int) -> Int:
     bin.triple(1, 0xf, 0x84)
     return links.relative(fail)
 
+func extend_list() -> Int:
+    if plan.extend_list() == 0:
+        bin.triple(0x48, 0x83, 0xc4)
+        bin.byte0(24)
+        return bin.pair(0x6a, 0)
+    heap.call(plan.extend_list(), 3, 0)
+    return bin.byte0(0x50)
+
 // Program text has no owner.
 func keep(text: Int, fail: Int) -> Int:
     bin.triple(0x48, 0x8b, 0x4)
@@ -123,6 +131,8 @@ pub func generate(tag: Int, encoded: Int, fail: Int) -> Int:
         heap.call(plan.last_owner(), 1, fail)
         failed(faults.damage())
         return bin.byte0(0x50)
+    if detail == ir.EXTEND_LIST:
+        return extend_list()
     if detail == ir.RETIRE_PART:
         heap.invoke(plan.retire_part(), 1, faults.damage())
         return bin.pair(0x6a, 0)

@@ -19,11 +19,11 @@ pub func digest(row: borrow String) -> wire.View:
 
 // Lists of files. The toolchain index holds every file that an installed compiler carries.
 pub const TOOLCHAIN = "tetra-compiler/runtime/toolchain.index
-d504e470baa559bb9f3ea6517e995e7f7c11e358aaad084efe85917c2d171742"
+e69efaa20ce0f1ae7aec830294d8f8468bf1349099c1a9c25f7f0ca9ae76976a"
 pub const LIBRARY = "tetra-compiler/runtime/library.index
 d4d1c1a7f6935a027877bbffb09e235185323df31d751cc39ee99fecf3e20e62"
 pub const STANDARD = "tetra-compiler/runtime/standard.index
-4882b97050754a63d90b5d0e301863090b2d26d84c00f58d9ee6455184bdf157"
+3ca432056b4245ea415a0b860e700d4f9b8566292cba74427cceef95419fc90a"
 pub const TEMPLATES = "tetra-compiler/runtime/templates.index
 38144a4061d3c37da674b8d6f39bad33dc4ba87f32896557ed9b9eac90ed91eb"
 
@@ -61,13 +61,13 @@ pub const ACTORS_WORKERS = "tetra-compiler/runtime/actors.parts/workers.t4
 0ecdc0949e480537c1cdb3e92d9aea97f6fd32f4e4a647148277ce6f5297434e"
 
 pub const HEAP = "tetra-compiler/runtime/heap.t4
-178dd578d183040353d17279a6b4cbc13579c4cee7a65a7817d80020185a1244"
+30e91c3602942e329d360822c7645d98fbed0d5a427f333bad320e58180ba2b2"
 pub const HEAP_ARENA = "tetra-compiler/runtime/heap.parts/arena.t4
 62f96e9014163a4fe4e221253224d779f6022b330ad5fa75af583102613172d9"
 pub const HEAP_AUTHORITY = "tetra-compiler/runtime/heap.parts/authority.t4
 0884ce1d549b875748e7112fe25370698117930826a856faf0581d64057be97b"
 pub const HEAP_BLOCKS = "tetra-compiler/runtime/heap.parts/blocks.t4
-7e913c6469035d0f7a7a9160cfc3d62ec18f30451e803d41667d30b96292c24a"
+46d9d828fae9c8c958fc8b7646d8ad6179f067cf6babce339b04b4e5b1d73949"
 pub const HEAP_DOMAINS = "tetra-compiler/runtime/heap.parts/domains.t4
 0d3626ecfdf1555e929881284999d3707acc59c2a5e905671c8fa5ed13fd1eb7"
 pub const HEAP_HEAPS = "tetra-compiler/runtime/heap.parts/heaps.t4
@@ -89,7 +89,7 @@ b7ad8c5884b6f66f65088637cfb18c54e74fc4903ce27adf89f01d0d65708fd8"
 pub const HEAP_SNAPSHOT = "tetra-compiler/runtime/heap.parts/snapshot.t4
 b0a5d560d5f91d4ba5280aa1cb0360cea17d6e18e2aab0bb6ec5339bac88b30e"
 pub const HEAP_SPANS = "tetra-compiler/runtime/heap.parts/spans.t4
-888574e336da1771a0832c877655c1d0002e776ad4cfe6a617f3e4272cff72f3"
+32ca6f06521f8c6acbb72e4776c89b92ff21a177704555ee254fc87279b58248"
 pub const HEAP_SYSTEM = "tetra-compiler/runtime/heap.parts/system.t4
 5bd449d740f79c841291ccdf6a796477fe7ae431bcd02ceca6d3621bef11ccd3"
 pub const HEAP_WORKERS = "tetra-compiler/runtime/heap.parts/workers.t4

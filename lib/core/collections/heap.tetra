@@ -29,7 +29,8 @@ uses alloc, mem:
 
 func grow_packed<T>(heap: inout BinaryHeap<T>, size: Int) -> Bool
 uses alloc, mem:
-    heap = copy_to<T>(heap, size)
+    if !storage.extend<T>(heap.items, heap.len, size):
+        heap = copy_to<T>(heap, size)
     return true
 
 func grow_owned<T>(heap: inout BinaryHeap<T>, size: Int) -> Bool
