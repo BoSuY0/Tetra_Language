@@ -4,16 +4,17 @@ module frontend.manifest
 import frontend.lexer as lex
 import frontend.services as links
 import runtime.host as host
+import runtime.limits.{ MODULES }
 import runtime.targets as targets
 import sema.scopes as scopes
 
 var active: Int
 var grants: Int
 var foreign_deny: Int
-var permissions: [512]Int
-var deny: [512]Int
-var standard: [512]Int
-var origins: [512]Int
+var permissions: [MODULES]Int
+var deny: [MODULES]Int
+var standard: [MODULES]Int
+var origins: [MODULES]Int
 var packages: [128]Int
 var versions: [128]Int
 var paths: [128]Int
@@ -23,8 +24,8 @@ var explicit_policy: Bool
 var platforms: [16]Int
 var platform_count: Int
 var project_graph: Bool
-var local_buffers: [512]Bool
-var local_grants: [512]Int
+var local_buffers: [MODULES]Bool
+var local_grants: [MODULES]Int
 var metadata: [1024]Int
 
 func key_part() -> Int

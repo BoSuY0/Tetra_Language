@@ -556,7 +556,7 @@ uses io:
 pub func export_reject_imports() -> Int
 uses io:
     for pc in 0..<ir.pc():
-        if ir.op(pc) == ir.FOREIGN:
+        if ir.op(pc) == ir.FOREIGN && !host.check_program():
             return lex.error(sym.body(ir.arg(pc)),
                 "unresolved C symbol; link its native definition")
     return 0

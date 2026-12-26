@@ -7,6 +7,8 @@ Release packaging helpers for installable Tetra distributions.
   ignores `TETRA_STAGE0` and reads the version from the resulting compiler
   unless given `--version`. It never installs the binaries in the checkout.
   Use `bash scripts/dev/bootstrap.sh --self-host -o FILE` for uncommitted code.
+  Before a release run `bash scripts/dev/bootstrap.sh --second-seed`. It shows that an older seed
+  gives the same compiler.
 - `render-homebrew-formula.sh` renders a Linux x86-64 Homebrew formula from a
   release source archive URL and SHA256. The formula runs the native bootstrap.
 

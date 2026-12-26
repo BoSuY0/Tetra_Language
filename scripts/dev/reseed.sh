@@ -5,22 +5,28 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../.." && pwd)"
 cd "$repo_root"
 
-if [[ $# -gt 1 || ${1:-} == -* ]]; then
+usage() {
   cat << 'USAGE'
-Usage: bash scripts/dev/reseed.sh [COMPILER]
+Usage: bash scripts/dev/reseed.sh [--renew-seed] [COMPILER]
 
-Bring the library indexes, their pins and the bundled seed in line with the sources. Run it after
-a change in lib/ or in a file that the compiler embeds, then run scripts/dev/bootstrap.sh.
-COMPILER builds the first stage. The default is ./tetra. A file changes only if its bytes do.
+Bring the indexes and the pins of all embedded files in line with the sources. Run it after a
+change in lib/ or in a file that the compiler embeds, then run scripts/dev/bootstrap.sh.
+A file changes only if its bytes do.
+
+The seed stays as long as it builds the sources, however old it is. Otherwise COMPILER builds a new
+one from them. --renew-seed asks for a new seed. COMPILER is an installed compiler, ./tetra by
+default.
 USAGE
   exit 2
+}
+renew=
+if [[ ${1:-} == --renew-seed ]]; then
+  renew=1
+  shift
 fi
-compiler="$(realpath -- "${1:-./tetra}")"
+[[ $# -le 1 && ${1:-} != -* ]] || usage
+compiler="${1:-./tetra}"
 
-runtime=tetra-compiler/runtime
-providers=tetra-compiler/frontend/providers.t4
-catalog=tetra-compiler/frontend/catalog.t4
-bundle=$runtime/bundle.t4
 seed=tetra-compiler/seed/linux-x64
 
 # The stages are built in memory. The disk is the fallback.
@@ -52,70 +58,56 @@ put() {
   mv -fT -- "$old.new$$" "$old"
 }
 
-# repin FILE TEXT DIGEST: replace the digest that follows the only place of TEXT.
-repin() {
-  local file="$1" text="$2" sum="$3"
-  if [[ "$(grep -cE "$text\"[0-9a-f]{64}\"" "$file")" != 1 ]]; then
-    echo "reseed: expected one pin after '$text' in $file" >&2
-    exit 1
-  fi
-  sed -E "s/($text\")[0-9a-f]{64}\"/\\1$sum\"/" "$file" > "$work/pinned"
-  put "$work/pinned" "$file"
+# Both compilers may be older than the sources. They get only their library, so they add their own
+# runtime to the first stage. A copy keeps them from finding the checkout above themselves.
+cp -- "$compiler" "$work/compiler"
+mkdir "$work/roots"
+ln -s "$repo_root/lib" "$work/roots/lib"
+build() { # build COMPILER ROOT OUTPUT SOURCE [OPTION]
+  env -i PATH= TMPDIR="$work" "$work/$1" build --no-incremental -I tetra-compiler -I "$2" \
+    -o "$work/$3" "$4" "${@:5}"
 }
 
-index() {
-  python3 -B scripts/tools/selfhost_assets.py --emit "$1" > "$work/index"
-  test -s "$work/index"
-  put "$work/index" "$runtime/$1.index"
-}
+# The tool finds every embedded file and every pin by itself: there is no second list here.
+build compiler "$work/roots" assets tools/native_assets/main.t4
+"$work/assets" renew
+"$work/assets" > "$work/log"
 
-# Every other pin stands beside its host.verified(FILE, PIN). A name holds the nearest text above.
-awk '
-  function text(value) {
-    if (value ~ /^"/) return substr(value, 2, length(value) - 2)
-    return (value in words) ? words[value] : ""
-  }
-  match($0, /let [a-z0-9_]+ = "[^"]*"$/) {
-    split(substr($0, RSTART + 4), part, " = ")
-    words[part[1]] = substr(part[2], 2, length(part[2]) - 2)
-    line[part[1]] = NR
-  }
-  match($0, /host\.verified\(.*\)$/) {
-    split(substr($0, RSTART + 14, RLENGTH - 15), part, ", ")
-    if (part[2] != "stats_pin") print line[part[2]], text(part[1])
-  }
-' "$catalog" > "$work/verified"
-cp -- "$catalog" "$work/catalog"
-while read -r at file; do
-  if [[ -z $at || ! -f $file ]]; then
-    echo "reseed: a verified file or its pin was not found in $catalog: $at $file" >&2
+# The stored seed has to build the compiler and the programs that scripts build with it.
+if [[ -z $renew ]]; then
+  gzip -dc "$seed.gz" > "$work/seed" 2> /dev/null || true
+  if ! printf '%s  linux-x64.gz\n%s  linux-x64\n' "$(digest "$seed.gz")" "$(digest "$work/seed")" |
+    cmp -s - "$seed.sha256"; then
+    echo "reseed: the seed is damaged; restore it from Git or renew it with --renew-seed" >&2
     exit 1
   fi
-  sed -i -E "${at}s/\"[0-9a-f]{64}\"/\"$(digest "$file")\"/" "$work/catalog"
-done < "$work/verified"
-put "$work/catalog" "$catalog"
-repin "$catalog" 'let heap_pin = ' "$(digest $runtime/heap.t4)"
-repin "$catalog" 'let actor_pin = ' "$(digest $runtime/actors.t4)"
-repin "$catalog" 'var stats_pin = ' "$(digest $runtime/telemetry.t4)"
-repin "$catalog" '        stats_pin = ' "$(digest $runtime/holders.t4)"
-index library
-repin "$providers" 'let pin = ' "$(digest $runtime/library.index)"
-index standard
-repin "$providers" 'let extra = ' "$(digest $runtime/standard.index)"
-index toolchain
-repin "$bundle" 'const PIN: String = ' "$(digest $runtime/toolchain.index)"
-python3 -B scripts/tools/selfhost_assets.py
+  chmod 700 "$work/seed"
+  for source in tetra-compiler tools/native_verify/main.t4; do
+    if ! build seed "$work/roots" probe "$source" > "$work/log" 2>&1; then
+      echo "The seed does not build $source:"
+      head -n 3 "$work/log"
+      renew=1
+      break
+    fi
+    rm -f "$work/probe"
+  done
+fi
+if [[ -z $renew ]]; then
+  echo "Indexes and pins match the sources. The seed builds them and stays."
+  exit 0
+fi
 
-# The third stage must equal the second one.
-for stage in 0 1 2; do
-  env -i PATH= TMPDIR="$work" "$compiler" build --no-incremental -I . -o "$work/stage$stage" \
-    tetra-compiler
-  compiler="$work/stage$stage"
-done
-cmp "$work/stage1" "$work/stage2"
+# The new seed is the installed compiler of these sources. The third stage must equal it.
+build compiler "$work/roots" stage1 tetra-compiler
+build stage1 . stage2 tetra-compiler --bundle-toolchain
+build stage2 . stage3 tetra-compiler --bundle-toolchain
+cmp "$work/stage2" "$work/stage3"
+# A test core that this compiler refuses too has an error of its own.
+build stage2 "$work/roots" probe tools/native_verify/main.t4
 gzip -n -9 -c "$work/stage2" > "$work/seed.gz"
 printf '%s  linux-x64.gz\n%s  linux-x64\n' "$(digest "$work/seed.gz")" \
   "$(digest "$work/stage2")" > "$work/sums"
 put "$work/seed.gz" "$seed.gz"
 put "$work/sums" "$seed.sha256"
-echo "Seed, indexes and pins match the sources."
+echo "Indexes and pins match the sources. The seed is new: compare it with an older one, see"
+echo "bash scripts/dev/bootstrap.sh --second-seed."

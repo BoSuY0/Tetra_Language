@@ -8,6 +8,7 @@ import runtime.analysis as analysis
 import runtime.column as column
 import runtime.diagnostic as diagnostic
 import runtime.host as host
+import runtime.limits.{ IMPORTS, MODULES }
 import runtime.output as bin
 import sema.environments as environments
 import sema.places as places
@@ -28,13 +29,13 @@ var kinds: [69632]u8
 var formal_starts: [65536]Int
 var formal_counts: [65536]u16
 var visible: [69632]u8
-var unit_starts: [512]Int
-var unit_sizes: [512]Int
-var import_heads: [512]u16
-var import_tails: [512]u16
-var successors: [8192]u16
-var targets: [8192]u16
-var aliases: [8192]Int
+var unit_starts: [MODULES]Int
+var unit_sizes: [MODULES]Int
+var import_heads: [MODULES]u16
+var import_tails: [MODULES]u16
+var successors: [IMPORTS]u16
+var targets: [IMPORTS]u16
+var aliases: [IMPORTS]Int
 var edges: Int
 var table: [131072]Int
 var actions: [65536]Int
@@ -70,7 +71,7 @@ var active: Int
 var root: Int
 var process_roots: ptr
 var has_roots: Bool
-var explicit_public: [512]Int
+var explicit_public: [MODULES]Int
 var editor_module: Int
 var region_masks: [4096]Int
 var direct: [4096]u8
@@ -110,7 +111,7 @@ pub const C_STATIC: Int = 25
 pub const ENUM_TEMPLATE: Int = 26
 pub const OPAQUE: Int = 28
 pub const SELECTED: Int = 29
-var selections: [512]Int
+var selections: [MODULES]Int
 pub const FUTURE: Int = 600000
 pub const FUTURE_ARRAY: Int = 400000
 pub const TUPLE: Int = 21
@@ -911,7 +912,7 @@ uses io:
     if imported(unit, target):
         return lex.error(t, "duplicate import path")
     edges += 1
-    if edges >= 8192:
+    if edges >= IMPORTS:
         return lex.error(t, "import limit")
     let prior = import_tails[unit] as Int
     if prior == 0:

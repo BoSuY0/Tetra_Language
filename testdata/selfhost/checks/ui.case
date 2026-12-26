@@ -149,10 +149,10 @@ p edited.t4 @/examples/apps/ui/ui_web_smoke.tetra
 $ /usr/bin/sed -i "0,/{OLD}/s//{NEW}/" edited.t4
 $ /usr/bin/cmp edited.t4 @/examples/apps/ui/ui_web_smoke.tetra
 ? 1
-$ tetra check edited.t4
 )
 ( invalid OLD NEW
 . edited {OLD} {NEW}
+$ tetra check edited.t4
 ? any
 _ edited.t4:[0-9]+:[0-9]+:
 )
@@ -163,6 +163,9 @@ _ edited.t4:[0-9]+:[0-9]+:
 . invalid width:\sInt width: Bool
 . invalid state.count\s=\sstate.count\s+\s1 return 1
 . edited state.count\s=\sstate.count\s+\s1 let x = state.count
+$ tetra check edited.t4
+? any
+! unsupported UI toolkit command
 $ tetra build -o refused edited.t4
 ? any
 ! unsupported UI toolkit command

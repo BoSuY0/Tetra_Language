@@ -10,6 +10,8 @@ import runtime.cpu as cpu
 import runtime.diagnostic as diagnostic
 import runtime.digest as sha
 import runtime.input_log as log
+import runtime.limits.{ MODULES }
+import runtime.pins as pins
 import runtime.reports as reports
 import runtime.resident as shared
 import runtime.stream as stream
@@ -45,6 +47,8 @@ var capturing: Bool
 var code_model: Int
 var return_thunk: Bool
 var build_manifest_path: Int
+var checking: Bool
+var unlinked: Bool
 var check_inputs: Bool
 var incremental_at: Int
 var uncached: Bool
@@ -128,7 +132,7 @@ var resolved: Int
 var opened: Int
 var virtual_input: Int
 var file_count: Int
-var filenames: [513]Int
+var filenames: [MODULES + 1]Int
 var libraries: Int
 var program: Int
 var program_args: Int
@@ -320,7 +324,7 @@ pub func isa() -> Int:
     return cpu_tier
 
 pub func cpu_receipt() -> Bool:
-    return verified_cpu && command == 1
+    return verified_cpu && command == 1 && !checking
 
 pub func variant() -> Int:
     if sandbox_on:
@@ -741,10 +745,17 @@ pub func running() -> Bool:
     return command == 9 || command == 10 || testing()
 
 pub func check_only() -> Bool:
-    return interface_only || command != 1 && !materializing() && !running()
+    return interface_only || unlinked || command != 1 && !materializing() && !running()
 
 pub func check_program() -> Bool:
-    return command == 2 && !interface_only
+    return checking && !interface_only
+
+// A check judges the sources. What only a linker input could supply is no error of them, so
+// without that input a check ends before the machine code. A given input is checked completely.
+pub func omit_link(given: Bool) -> Bool:
+    if check_program() && !given:
+        unlinked = true
+    return unlinked
 
 pub func project_cache() -> Bool:
     return incremental_at == -1
@@ -778,6 +789,8 @@ uses io:
     return true
 
 pub func kind() -> Int:
+    if checking:
+        return 2
     return command
 
 pub func input_path() -> wire.View:
@@ -1646,7 +1659,9 @@ uses io:
         if argument(op, "bench"):
             case_options[0] = op
     else if argument(op, commands.check_name()):
-        command = 2
+        // A check is the whole build. Only its output goes nowhere.
+        command = 1
+        checking = true
     else if argument(op, "prove"):
         command = 3
         // The CLI already validated the single operand and handled help.
@@ -1715,7 +1730,7 @@ uses io:
             continue
         if argument(index, "--incremental-auto") || argument(index, "--no-incremental") ||
            argument(index, "--incremental-daemon"):
-            if command != 1 && command != 2 || incremental_at != 0 || uncached:
+            if command != 1 || incremental_at != 0 || uncached:
                 return fail("expected a single incremental mode for build or check")
             uncached = argument(index, "--no-incremental")
             session_requested = argument(index, "--incremental-daemon")
@@ -1725,7 +1740,7 @@ uses io:
             index = next_arg(index)
             continue
         if argument(index, "--incremental-profile") || argument(index, "--incremental-force"):
-            if command != 1 && command != 2:
+            if command != 1:
                 return fail("incremental options require build or check")
             if argument(index, "--incremental-profile"):
                 incremental_profile = true
@@ -1746,20 +1761,20 @@ uses io:
             continue
         let reuse = setting(index, "--incremental")
         if reuse != 0:
-            if command != 1 && command != 2:
+            if command != 1:
                 return fail("--incremental requires build or check")
             incremental_directory(reuse)
             index = next_arg(reuse)
             continue
         if argument(index, "--check-inputs"):
-            if command != 2 || check_inputs:
+            if !checking || check_inputs:
                 return fail("--check-inputs requires one check")
             check_inputs = true
             log.begin()
             index = next_arg(index)
             continue
         if argument(index, "--interface-only"):
-            if command != 1 && command != 2:
+            if command != 1:
                 return fail("--interface-only requires build or check")
             interface_only = true
             index = next_arg(index)
@@ -2173,7 +2188,7 @@ uses io:
     if files == 0:
         if listing():
             return usage_error("interface requires exactly one input path")
-        if command != 1 && command != 2 && command != 3 && command != 9 && !testing():
+        if command != 1 && command != 3 && command != 9 && !testing():
             return usage_error("give one input path")
         path[0] = 46u8
         path_size = 1
@@ -2295,7 +2310,7 @@ uses io:
 
 pub func configure(project: Int) -> Int
 uses io:
-    if target == 0 && (command == 1 || command == 2 || command == 9 || testing()):
+    if target == 0 && (command == 1 || command == 9 || testing()):
         target = project
     if freestanding != 0 && target <= 1:
         target = 5
@@ -2784,13 +2799,17 @@ uses io:
 // Only digest-checked compiler resources can use this path. An application
 // with its own -I list must not need to add the compiler's implementation
 // directory to the set of importable packages.
-func compiler_source() -> Int
+func declared_source() -> Int
 uses io:
     compiler_asset = true
     let declared = search_paths()
     compiler_asset = false
-    if declared >= 0:
-        return declared
+    return declared
+
+// An installed compiler carries its own files and looks here only for what it lacks. So a compiler
+// in or below a checkout does not depend on the state of its sources.
+func nearby_source() -> Int
+uses io:
     // Preserve pinned providers under the source roots. Never probe the
     // compiler's ancestors for assets missing from a retained test image.
     if testing() && case_options[13] != 0:
@@ -2842,35 +2861,23 @@ uses io:
             return fd
     return -1
 
-pub func surface_object(provider: Int) -> Int
-uses io:
-    var name = "packages/tetra-surface/objects/surface_host_wayland_linux_x64.o"
-    if provider == 2:
-        name = "packages/tetra-surface/objects/surface_v2_text_linux_x64.o"
-    if provider == 3:
-        name = "packages/tetra-surface/objects/surface_v2_assets_linux_x64.o"
-    if provider == 4:
-        name = "packages/tetra-surface/objects/surface_v2_vulkan_linux_x64.o"
-    return asset(name)
-
 // Only the requested resource can become part of generated code. Always
 // validate the full SHA-256, even when a search root provides the asset.
-pub func verified(path: borrow String, expected: borrow String) -> Int
+pub func verified(row: borrow String) -> Int
 uses io:
-    let start = asset(path)
-    let digest = sha.hex(view(start, length() - 1 - start))
-    if expected.len != digest.len:
-        return fail("invalid compiler asset pin")
-    var i: Int = 0
-    while i < expected.len:
-        if wire.view_byte(digest, i) != expected[i] as Int:
-            return fail("unexpected compiler asset digest")
-        i += 1
+    return checked(pins.path(row), pins.digest(row))
+
+pub func checked(name: wire.View, digest: wire.View) -> Int
+uses io:
+    let start = asset_view(name)
+    if !bundle.same(sha.hex(view(start, length() - 1 - start)), digest):
+        return failure("unexpected compiler asset digest: ", name)
     return start
 
-pub func asset(name: borrow String) -> Int
+// Whether the source that was read last, from an offset on, is the pinned file of a row.
+pub func pinned(offset: Int, row: borrow String) -> Bool
 uses io:
-    return asset_view(wire.text_view(name))
+    return bundle.same(sha.hex(view(offset, length() - 1 - offset)), pins.digest(row))
 
 pub func asset_view(name: wire.View) -> Int
 uses io:
@@ -2881,11 +2888,15 @@ uses io:
         path[prefix + i] = wire.view_byte(name, i) as u8
         i += 1
     path[prefix + i] = 0
-    let fd = compiler_source()
+    var fd = declared_source()
+    var data = wire.text_view("")
+    if fd < 0:
+        data = bundle.lookup(name)
+    if fd < 0 && data.len == 0:
+        fd = nearby_source()
     locate_file(name, wire.text_view(""))
     if fd >= 0:
         return read_source(fd)
-    let data = bundle.lookup(name)
     if data.len == 0:
         return failure("compiler asset not found; supply the Tetra root with -I: ", name)
     let start = generated(data)
@@ -3178,7 +3189,7 @@ uses io:
             if i >= 4090:
                 return fail("runtime path too long")
             path[bucket(i, ".tetra")] = 0
-        fd = compiler_source()
+        fd = declared_source()
         if fd < 0:
             // This route is only for runtime modules injected by the compiler.
             // A bundled module has no user-supplied sibling .parts directory.
@@ -3187,11 +3198,13 @@ uses io:
                 module_path[n] = path[prefix + n]
                 n += 1
             module_path[n] = 0u8
-            resolved = 1
             fd = bundle.open(path_view())
-            if fd < 0:
-                return fail("compiler runtime not found; supply its parent with -I")
-            embedded_file = fd + 1
+            if fd >= 0:
+                embedded_file = fd + 1
+        if fd < 0:
+            fd = nearby_source()
+        if fd < 0:
+            return fail("compiler runtime not found; supply its parent with -I")
         remember_path()
         if embedded_file == fd + 1:
             opened = 0
@@ -3302,7 +3315,7 @@ uses io:
     opened = 1
     locate_file(path_view(), wire.text_view(""))
     if debug():
-        if file_count == 512 || used > 16777216 - 4096:
+        if file_count == MODULES || used > 16777216 - 4096:
             return fail("debug source path limit")
         file_count += 1
         filenames[file_count] = used

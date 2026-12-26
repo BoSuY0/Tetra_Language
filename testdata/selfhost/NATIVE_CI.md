@@ -105,12 +105,9 @@ The workspace and package suites use a verified, byte-identical compiler copy in
 the private directory. This isolates the compiler from undeclared library roots.
 The source and asset tests use the checkout directly.
 
-The unbundled recovery seed must reproduce itself with the default allocator.
-Only stage 1 uses `--memory-runtime-v2`. Never store stage 1 as the recovery seed:
-its heap shutdown checks require the original process, and a child of
-`surface golden` cannot finalize that heap. The native gate builds the ordinary
-unbundled compiler with stage 3 and compares it byte for byte with the decoded seed.
-See the [seed procedure](../../docs/plans/b10-incremental-linux-x64.md#bootstrap-seed).
+The seed is an installed compiler and may be older than the sources. `native_rebuild` builds the
+compiler from it and from the present installed compiler and compares the bytes. The
+[compiler guide](../../tetra-compiler/README.md#seed) says when to renew the seed.
 
 ## Structured input
 

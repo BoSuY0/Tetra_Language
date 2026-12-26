@@ -321,3 +321,30 @@ $ tetra build -o bad app/main.t4
 + func main() -> Int:
 +     return update(n)
 . refuse inout requires a mutable binding
+= a program of a thousand modules, and the limit
+: many.sh
++ # many.sh COUNT: a program of COUNT modules below main, each with up to nine imports.
++ mkdir -p many/part
++ for ((i = 1; i <= $1; i++)); do
++   {
++     echo "module part.m$i"
++     for ((j = i - 1; j > 0 && j > i - 10; j--)); do echo "import part.m$j as last$((i - j))"; done
++     echo "pub func value(x: Int) -> Int:"
++     if ((i > 1)); then echo "    return last1.value(x + 1)"; else echo "    return x"; fi
++   } >many/part/m$i.t4
++ done
++ printf 'module main\nimport part.m%s as last\nfunc main() -> Int:\n    return last.value(-900)\n' \
++   "$1" >many/main.t4
+& PATH=/usr/bin
+$ /usr/bin/bash many.sh 1000
+$ tetra check -I many many/main.t4
+$ tetra build --no-incremental -I many many/main.t4 -o app
+$ app
+? 99
+& PATH=/usr/bin
+$ /usr/bin/bash many.sh 1023
+% COMMAND check build
+$ tetra {COMMAND} -I many many/main.t4
+? 1
+! 'part': module limit
+%

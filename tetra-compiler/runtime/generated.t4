@@ -99,6 +99,8 @@ uses io:
 
 pub func check(path: wire.View) -> Int
 uses io:
+    if host.check_program():
+        return 0
     let fd = existing(-100, path, true)
     if fd >= 0:
         linux.close(fd as i64)
@@ -108,6 +110,8 @@ uses io:
 // user edited or that another tool wrote.
 pub func discard(path: wire.View) -> Int
 uses io:
+    if host.check_program():
+        return 0
     let dir = files.parent_dir(path)
     if dir < 0:
         return host.fail("cannot open output directory")
@@ -131,8 +135,18 @@ pub func begin(path: wire.View, permissions: Int, companion: Bool) -> Int
 uses io:
     return prepare(path, permissions, companion, wire.text_view(""))
 
+// A check runs the whole build. What it writes is never seen, and files next to it do not count.
+func nowhere() -> Int
+uses io:
+    pending = files.own(-100, wire.text_view("/dev/null"), 1)
+    if pending < 0:
+        return host.fail("cannot open /dev/null")
+    return pending
+
 func prepare(path: wire.View, permissions: Int, companion: Bool, expected: wire.View) -> Int
 uses io:
+    if host.check_program():
+        return nowhere()
     if resident.cancelled():
         return host.fail("build cancelled before publication")
     let name = files.basename(path)
@@ -193,6 +207,9 @@ uses io:
 
 func commit(fd: Int, hash: wire.View) -> Int
 uses io:
+    if host.check_program():
+        pending = 0
+        return files.close(fd)
     var ok = hash.len == 64 && mark(fd, hash)
     if ok:
         let start = digest.now()
@@ -226,6 +243,8 @@ uses io:
 
 pub func finish(fd: Int) -> Int
 uses io:
+    if host.check_program():
+        return commit(fd, wire.text_view(""))
     if fd != pending || linux.lseek(fd as i64, 0i64, 0) != 0i64:
         return host.fail("cannot finish compiler output")
     let file = digest.measure(fd)
@@ -233,6 +252,8 @@ uses io:
 
 pub func save(path: wire.View, data: wire.View, mode: Int, companion: Bool) -> Int
 uses io:
+    if host.check_program():
+        return 0
     let start = digest.now()
     defer:
         digest.elapsed(16, start)

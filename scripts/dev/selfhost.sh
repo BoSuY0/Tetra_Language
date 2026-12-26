@@ -98,7 +98,7 @@ if [[ -z $memory ]] || ! room 256 || ! open_work "$memory" || [[ ! -x $work/prob
   remove_work
   open_work "$repo/.cache"
 fi
-mkdir "$work"/{tmp,cache,stage1,stage2,stage3,empty,units}
+mkdir "$work"/{tmp,cache,stage1,stage2,stage3,empty,units,roots}
 export TMPDIR="$work/tmp" XDG_CACHE_HOME="$work/cache"
 stage0="$work/tetra-seed"
 stage1="$work/stage1/tetra"
@@ -144,7 +144,6 @@ native() {
   timeout 30s env PATH="$work/empty" "$@"
 }
 
-unset TETRA_SELFHOST_SEED_TYPE
 seed="${TETRA_STAGE0:-}"
 if [[ -n $seed ]]; then
   if [[ ! -f $seed || ! -x $seed ]]; then
@@ -158,9 +157,11 @@ else
 fi
 
 inspect_native "$stage0"
-export TETRA_SELFHOST_SEED_TYPE=native
 echo "Bootstrap: native Tetra"
-native "$stage0" build --memory-runtime-v2 -I . -o "$stage1" tetra-compiler
+# The seed is an installed compiler and may be older than the sources. It gets their library, but
+# its own embedded runtime: only stage 1 knows the pins of the present one.
+ln -s "$repo/lib" "$work/roots/lib"
+native "$stage0" build --no-incremental -I "$work/roots" -o "$stage1" tetra-compiler
 
 # No system assembler or linker may be on the child PATH.
 inspect_native "$stage1"

@@ -1,0 +1,23 @@
+# The folders of the compiler, lowest layer first. A folder may import the layers above it here.
+layer runtime
+in runtime lib.core.tls lib.core.widgets.text_editor __rt
+layer check
+in frontend sema ir
+layer opt
+in opt
+layer link
+in link
+layer codegen
+in codegen
+layer driver
+in driver main
+
+# Known imports in the wrong direction. These numbers only go down.
+knots runtime check 3
+knots runtime link 5
+knots runtime driver 1
+knots check opt 11
+knots check link 29
+knots check driver 4
+knots link codegen 11
+knots link driver 6

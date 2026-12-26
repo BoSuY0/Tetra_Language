@@ -221,7 +221,9 @@ uses io:
             bin.raw("/t")
             i += 7
         else if lines.prefix(part, "{seed}"):
-            s.emit(unpack_seed())
+            // The key of the test names this compiler as well.
+            used_programs = s.join(used_programs, " ", measured(-100, stage_one))
+            s.emit(stage_one)
             i += 6
         else if lines.prefix(part, "{work}"):
             s.emit(work)

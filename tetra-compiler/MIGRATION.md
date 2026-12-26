@@ -2295,6 +2295,27 @@ every TLS context has the status UNAVAILABLE. The case book small_images checks 
 0100 3924 4981 5223 5224 5225 5247
 ```
 
+### Decision check-is-the-build
+
+`tetra check` is the build without its output. It accepts what only its own earlier rules refused:
+Strings joined with `+`, the scoped channel, and an exported function with a Bool. The builds of
+these programs were accepted before. The C prototype of a Bool has to say `_Bool`: then the C ABI
+gives it the value 0 or 1.
+
+```cases
+1000 255 295 1018 2071 2091 2390 2579 2668 4095 4380 4496 5139
+```
+
+### Decision check-target
+
+A check without `--target` judges a program for Linux x64, as the build does. It refuses the
+registers of another processor and the calls of WASI there. With the right target both accept.
+
+```cases
+0111 5171 6133 | WASI Preview 1 requires unsafe wasm32-wasi code
+0111 5261 6132 | invalid asm register
+```
+
 ## Pinned verdicts
 
 These maps preserve the exact reference decisions and starting failures. Keys sort by ascending

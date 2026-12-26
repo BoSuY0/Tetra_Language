@@ -28,6 +28,8 @@ p repeated.t4 main.t4
 . issuer {MAKER}
 $ tetra build --runtime-object approved.tobj main.t4 -o review
 " Built: review\n
+$ tetra check --runtime-object approved.tobj main.t4
+" Checked: main.t4\n
 $ review
 " approvedgreenOK
 _ ^$

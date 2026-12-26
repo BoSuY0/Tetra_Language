@@ -5,11 +5,10 @@ var count: Int
 var hashes: col.Table
 var sizes: col.Table
 var included: col.Table
-var derived: col.Table
 
 // Open every component relative to the preceding descriptor. Asset paths
 // must not escape through a symlink in an otherwise ordinary directory.
-func directory(base: Int, id: Int, create: Bool) -> Int
+func directory(base: Int, id: Int) -> Int
 uses io:
     let path = str.text(id)
     require(path.len > 0 && paths.clean(path) == id, "expected a canonical directory")
@@ -26,7 +25,7 @@ uses io:
         let component = paths.slice(path, at, end)
         require(fd >= 0 && component.len > 0 && !files.equal(component, ".."),
             "invalid asset directory")
-        let child = files.directory(fd, component, create)
+        let child = files.directory(fd, component, false)
         linux.close(fd as i64)
         fd = child
         at = end + 1
@@ -52,7 +51,7 @@ uses io:
     col.put(sizes, id, data.len)
     return id
 
-func read(id: Int) -> wire.View
+func disk(id: Int) -> wire.View
 uses io:
     let path = str.text(id)
     require(path.len > 0 && path.len <= 100 && wire.view_byte(path, 0) != 47 &&
@@ -60,7 +59,7 @@ uses io:
     for i in 0..<path.len:
         let c = wire.view_byte(path, i)
         require(c >= 32 && c < 127 && c != 92, "unsupported asset path byte")
-    let parent = directory(root, paths.parent(id), false)
+    let parent = directory(root, paths.parent(id))
     let leaf = paths.leaf(id)
     let fd = files.open(parent, str.text(leaf), 2048)
     if fd < 0 || files.kind(fd) != 8:
@@ -70,7 +69,11 @@ uses io:
         host.failure("empty, changed, unreadable or oversized asset: ", path)
     linux.close(fd as i64)
     linux.close(parent as i64)
-    let data = wire.view(buffer, 0, n)
+    return wire.view(buffer, 0, n)
+
+func read(id: Int) -> wire.View
+uses io:
+    let data = disk(id)
     remember(id, data)
     return data
 
@@ -81,65 +84,17 @@ uses io:
         host.failure("invalid UTF-8: ", str.text(id))
     return str.intern(data)
 
-func store_file(base: Int, id: Int, data: wire.View) -> Int
+func replace(id: Int, data: wire.View) -> Int
 uses io:
-    let parent = directory(base, paths.parent(id), true)
-    files.create_mode(parent, str.terminated(paths.leaf(id)), data, 256)
+    let parent = directory(root, paths.parent(id))
+    let leaf = paths.leaf(id)
+    let fd = files.open(parent, str.text(leaf), 2048)
+    let mode = files.permissions(fd)
+    linux.close(fd as i64)
+    files.replace(parent, str.terminated(leaf), data, mode)
     return linux.close(parent as i64) as Int
 
-func output(base: Int, name: borrow String, data: Int, verify: Bool) -> Int
+func include(id: Int) -> wire.View
 uses io:
-    if verify:
-        let n = files.read(base, wire.text_view(name), buffer)
-        if n <= 0 || bin.compare(wire.view(buffer, 0, n), str.text(data)) != 0:
-            return host.failure("missing or different generated file: ", wire.text_view(name))
-        return 0
-    return store_file(base, str.literal(name), str.text(data))
-
-func row(name: Int, pin: Int) -> Int
-uses io:
-    str.emit(pin)
-    bin.raw("  ")
-    str.emit(name)
-    return bin.byte0(10)
-
-func publish(dest: Int, snapshot: Bool, verify: Bool, summary: Int) -> Int
-uses io:
-    require(dest != 0 && paths.clean(str.text(dest)) == dest, "invalid asset destination")
-    var fd = -1
-    if verify:
-        fd = directory(-100, dest, false)
-    else:
-        require(!str.is(dest, ".") && !str.is(dest, "/"), "invalid destination")
-        let parent = directory(-100, paths.parent(dest), false)
-        fd = files.create_dir(parent, str.text(paths.leaf(dest)))
-        linux.close(parent as i64)
-    let mark = bin.pos()
-    for i in 0..<count:
-        let id = roster[i]
-        if col.at(derived, id) != 0:
-            continue
-        let bytes = read(id)
-        if snapshot:
-            store_file(fd, id, bytes)
-        row(id, col.at(hashes, id))
-    let inputs = str.capture(mark)
-    output(fd, "inputs.sha256", inputs, verify)
-    output(fd, "pins.txt", summary, verify)
-    if !snapshot:
-        output(fd, "library.index", library, verify)
-        output(fd, "standard.index", standard, verify)
-        output(fd, "toolchain.index", toolchain, verify)
-        row(str.literal("library.index"), hash(str.text(library)))
-        row(str.literal("standard.index"), hash(str.text(standard)))
-        row(str.literal("toolchain.index"), hash(str.text(toolchain)))
-    row(str.literal("inputs.sha256"), hash(str.text(inputs)))
-    row(str.literal("pins.txt"), hash(str.text(summary)))
-    let program = files.source(wire.text_view("/proc/self/exe"))
-    require(program >= 0, "cannot identify generator")
-    row(str.literal("generator"), str.intern(digest.measure(program).hash))
-    linux.close(program as i64)
-    output(fd, "evidence.sha256", str.capture(mark), verify)
-    if !verify:
-        require(linux.fsync(fd as i64) == 0i64, "cannot sync generated assets")
-    return linux.close(fd as i64) as Int
+    col.put(included, id, 1)
+    return read(id)

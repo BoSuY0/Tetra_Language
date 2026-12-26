@@ -3,6 +3,9 @@ module main
 // Build the compiler under test and the test programs from the captured sources.
 var root: Int
 var seed: Int
+// The directory that holds only a link to the library, and stage 1 of the captured sources.
+var library: Int
+var stage_one: Int
 var compiler: Int
 var compiler_hash: Int
 var compiler_key: Int
@@ -79,14 +82,28 @@ uses io:
     let pid = start(cwd, lit("/dev/null"), log, cat(log, ".err"))
     return finish(pid, 120000, log) == 0
 
+// The seed can be older than the sources. It gets their library, but uses its own runtime.
+func library_root() -> Int
+uses io:
+    if library == 0:
+        library = cat(scratch, "/roots")
+        remove_tree(-100, library, 0)
+        files.close(folder(library))
+        if !make_link(cat(base, "/lib"), -100, cat(library, "/lib")):
+            broken("cannot link the library for the seed", 0)
+    return library
+
 func compile(cc: Int, out: Int, source: Int) -> Int
 uses io:
+    var from = lit(".")
+    if cc == seed:
+        from = library_root()
     begin_command()
     arg(cc)
     option("build")
     option("--no-incremental")
     option("-I")
-    option(".")
+    arg(from)
     option("-o")
     arg(out)
     return arg(source)
@@ -119,6 +136,25 @@ uses io:
     rename_to(temporary, seed)
     return seed
 
+// Stage 1 has the behaviour of the captured sources and the instructions that the seed chose. Books
+// use it as a second compiler, {seed}. It lives in memory as long as the run.
+func first_stage() -> Bool
+uses io:
+    if stage_one != 0:
+        return true
+    unpack_seed()
+    let place = cat(scratch, "/cc")
+    remove_tree(-100, place, 0)
+    files.close(folder(place))
+    let out = cat(place, "/stage1")
+    let log = cat(place, "/log")
+    compile(seed, out, lit("tetra-compiler"))
+    if !build_step(base, log):
+        build_failure = log
+        return false
+    stage_one = out
+    return true
+
 // Seed -> stage 1 -> bundled stage 2, as scripts/dev/selfhost.sh builds ./tetra.
 // Equal sources give the finished compiler from an earlier run. The stages are built in
 // memory. The compiler of a mutation trial stays there, because no later run needs it.
@@ -132,28 +168,18 @@ uses io:
         if measured(-100, compiler) == compiler_hash:
             return true
         remove_tree(-100, dir, 0)
-    unpack_seed()
+    if !first_stage():
+        return false
     let place = cat(scratch, "/cc")
-    remove_tree(-100, place, 0)
-    files.close(folder(place))
-    let stage1 = cat(place, "/stage1")
     let stage2 = cat(place, "/stage2")
     let log = cat(place, "/log")
-    let source = lit("tetra-compiler")
-    compile(seed, stage1, source)
-    option("--memory-runtime-v2")
-    env("TETRA_SELFHOST_SEED_TYPE", lit("native"))
-    var done = build_step(base, log)
-    if done:
-        compile(stage1, stage2, source)
-        option("--bundle-toolchain")
-        done = build_step(base, log)
-    if !done:
+    compile(stage_one, stage2, lit("tetra-compiler"))
+    option("--bundle-toolchain")
+    if !build_step(base, log):
         build_failure = log
         return false
     compiler_hash = measured(-100, stage2)
     change_mode(stage2, 365)
-    unlink_at(-100, stage1, false)
     if options.trial && in_memory(scratch):
         compiler = stage2
         return true

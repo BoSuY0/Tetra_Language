@@ -18,6 +18,7 @@ import link.web_assets as assets
 import link.web_imports as web
 import runtime.column as table
 import runtime.host as host
+import runtime.pins as pins
 import runtime.process as process
 
 var template: ptr
@@ -89,8 +90,7 @@ uses io:
 
 func helper() -> Int
 uses io:
-    let at = host.verified("scripts/tools/wasi_run_module.mjs",
-        "cfefe58afc65b56c25b0335adb03a4f1e55ff4603e4c50a0937b772500161f44")
+    let at = host.verified(pins.WASI_RUNNER)
     return tool.option("", host.view(at, host.length() - at - 1))
 
 // Without Node, a private Chromium page implements the preview 1 calls.
@@ -157,7 +157,8 @@ uses io:
         if module_id == 0:
             return host.fail("empty WebAssembly module")
         let app = page.Module(
-            wasm: str.text(module_id), loader: str.text(paths.bounded(loader, 16777216)),
+            wasm: str.text(module_id),
+            loader: str.text(paths.bounded(loader, 16777216)),
             text: str.text(support)
         )
         let code = chromium.run(app)
@@ -179,7 +180,9 @@ uses io:
     if !wire.put_view(code, 0, bin.view()):
         return host.fail("cannot retain the generated Web loader")
     let app = page.Module(
-        wasm: wire.view(bytes, 0, n), loader: wire.view(code, 0, size), text: assets.text_bytes()
+        wasm: wire.view(bytes, 0, n),
+        loader: wire.view(code, 0, size),
+        text: assets.text_bytes()
     )
     let result = chromium.run(app)
     wire.close(code)

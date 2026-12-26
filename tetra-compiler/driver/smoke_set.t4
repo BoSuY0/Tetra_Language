@@ -6,6 +6,7 @@ import driver.fields as row
 import driver.spelling as str
 import lib.core.wire as wire
 import runtime.host as host
+import runtime.pins as pins
 
 var names: [256]Int
 var paths: [256]Int
@@ -81,8 +82,7 @@ uses io:
     if target == 12:
         group = "wasm-wasi-build-only"
     count = 0
-    let hash = "fabb12536338ba6b2c75617752e643ca9f7f45ac83486ba7ffc1b7e35f284790"
-    let at = host.verified("assets/compiler/smoke.list", hash)
+    let at = host.verified(pins.SMOKE_LIST)
     row.start(str.intern(host.view(at, host.length() - at - 1)))
     while row.next():
         if row.size() != 4 || count == 256:

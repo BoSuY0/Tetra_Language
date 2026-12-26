@@ -53,7 +53,7 @@ uses io:
 
 func visit(dir: Int, first: Bool, level: Int) -> Int
 uses io:
-    let fd = directory(root, dir, false)
+    let fd = directory(root, dir)
     entries.start(level)
     while entries.advance(fd, level):
         let leaf = entries.name(level)

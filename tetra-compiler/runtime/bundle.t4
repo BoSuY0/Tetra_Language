@@ -6,6 +6,8 @@ module runtime.bundle
 import lib.core.wire as wire
 import lib.sys.linux as linux
 import runtime.digest as digest
+import runtime.limits.{ MODULES }
+import runtime.pins as pins
 import runtime.stream as stream
 
 pub struct Entry:
@@ -15,15 +17,14 @@ pub struct Entry:
     pub next: Int
 
 pub const LIMIT: Int = 65535
-const PIN: String = "e11a0a4e890faee04ffca29d9190f8e9112660b9498bbe4b30477b5bf2d21a21"
 
 var address: ptr
 var file_size: Int
 var contents: Int
 var index_start: Int
 var count: Int
-var records: [512]Int
-var positions: [512]Int
+var records: [MODULES]Int
+var positions: [MODULES]Int
 var tried: Bool
 var stamp: [18]i64
 
@@ -36,7 +37,7 @@ func region(v: wire.View, begin: Int, length: Int) -> wire.View:
     unsafe:
         return wire.View(data: v.data.offset(begin as isize), len: length)
 
-func same(a: wire.View, b: wire.View) -> Bool:
+pub func same(a: wire.View, b: wire.View) -> Bool:
     if a.len != b.len:
         return false
     for i in 0..<a.len:
@@ -46,7 +47,8 @@ func same(a: wire.View, b: wire.View) -> Bool:
 
 pub func trusted(index: wire.View) -> Bool
 uses io:
-    return index.len > 0 && index.len <= LIMIT && same(digest.hex(index), wire.text_view(PIN))
+    return index.len > 0 && index.len <= LIMIT &&
+        same(digest.hex(index), pins.digest(pins.TOOLCHAIN))
 
 // Parse only after checking the complete index against the compiler's pin.
 // Each row has an eight-digit size, one space, the SHA-256 and a separate path line.
@@ -139,7 +141,7 @@ uses io:
     var i = 0
     while at < index.len:
         let item = entry(index, at)
-        if i == 512 || item.length > index_start - size:
+        if i == MODULES || item.length > index_start - size:
             return false
         records[i] = at
         positions[i] = size

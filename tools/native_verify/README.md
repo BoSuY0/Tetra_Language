@@ -65,7 +65,7 @@ answer says so.
 - `property PROGRAM [seed=N] [cases=N]` draws lists of integers for a program that exits with 0
   or 1. It shrinks the first failing list.
 - `search memory` tries random programs for one minute. See [below](#search-for-memory-errors).
-- `restamp --plan` lists stale library indexes, pins and seed digests. It changes nothing.
+- `restamp --plan` lists stale library indexes and pins. It changes nothing.
 - `list --check` fails for a test file without a row and for a row without a file.
   `list --base=REF` shows rows that were added, removed or changed since a commit.
 
@@ -182,9 +182,10 @@ and runs every N-th case. Another program takes its share from the arguments `{p
 and must check that all parts together cover everything exactly once.
 
 `{tetra}`, `{seed}`, `{work}`, `{disk}`, `{checkout}`, `{home}`, `{name}` and `{program:FILE.t4}`
-stand for the compiler under test, the trusted seed, the private directory, the checkout, the home
-directory, the row name and a program built from that file. `{disk}` is a second private directory
-that is always on a disk.
+stand for the compiler under test, stage 1 of its build, the private directory, the checkout, the
+home directory, the row name and a program built from that file. `{disk}` is a second private
+directory that is always on a disk. Stage 1 has the behaviour of the sources, but its instructions
+come from the stored seed. A test that compares both compilers therefore needs no new seed.
 
 ### Add a test
 

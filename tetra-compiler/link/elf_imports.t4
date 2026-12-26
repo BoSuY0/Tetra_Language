@@ -136,7 +136,8 @@ uses io:
 
 pub func library(name: borrow String) -> Int
 uses io:
-    if host.sharedlib():
+    // A check does not ask which library has the symbol, so it opens none of the machine.
+    if host.sharedlib() || host.check_program():
         return 0
     let fd = open_library(name)
     if fd < 0:
@@ -159,7 +160,7 @@ uses io:
     while pending != 0 && i < rel.exports():
         provide(rel.name(i), 2)
         i += 1
-    if pending == 0:
+    if pending == 0 || host.check_program():
         return 0
     i = 0
     while i < 4096:

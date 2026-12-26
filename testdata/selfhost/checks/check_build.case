@@ -1,0 +1,177 @@
+# `tetra check` is the whole build without its output. Both commands accept the same programs and
+# refuse the same programs with the same message, for the same target and options. There are two
+# differences: a check accepts a program whose native code nobody named, and it reads the tests.
+( agree
+: agree.sh
++ # agree.sh COMPILER ROOT WANT OPTION SOURCES...: WANT is accepted, refused, both or unlinked:
++ # the build misses only an input of the linker, so the check accepts. SOURCES are
++ # patterns below ROOT or the own "texts". OPTION is one option for both commands, none, or
++ # build:NAME for the build only.
++ shopt -s globstar nullglob
++ export PATH=/usr/bin
++ compiler=$1 root=$2 want=$3 both=(-I "$2") only=() files=()
++ for pattern in "${@:5}"; do
++   case $pattern in
++     texts/*) files+=($pattern) ;;
++     *) files+=("$root"/$pattern) ;;
++   esac
++ done
++ case $4 in
++   none) ;;
++   build:*) only=("${4#build:}") ;;
++   *) both+=("$4") ;;
++ esac
++ # A signed program takes no option of the cache.
++ [ $4 = --emit=todex ] || only+=(--no-incremental)
++ mkdir -p out
++ accepted=0 refused=0 unlinked=0 status=0
++ missing='unresolved C symbol|exactly one --link-object|broker runtime object is required'
++ for source in "${files[@]}"; do
++   "$compiler" check "${both[@]}" "$source" >check.out 2>check.err
++   check=$?
++   "$compiler" build "${both[@]}" "${only[@]}" -o "$PWD/out/program" \
++     "$source" >build.out 2>build.err
++   build=$?
++   if [ $check$build = 01 ] && grep -qE "$missing" build.err; then
++     unlinked=$((unlinked + 1))
++   elif [ $check != $build ] || ! cmp -s check.err build.err; then
++     status=1
++     echo "different: $source ${both[*]:2}"
++     echo "check $check: $(head -n 2 check.err)"
++     echo "build $build: $(head -n 2 build.err)"
++   elif [ $build = 0 ]; then
++     accepted=$((accepted + 1))
++     grep -q '^Checked: ' check.out || echo "a check without a result: $source"
++   else
++     refused=$((refused + 1))
++     [ -s check.err ] || echo "no message: $source"
++   fi
++   rm -rf out/*
++ done
++ if [ $want = unlinked ]; then
++   [ $((accepted + refused)) = 0 ] && [ $unlinked != 0 ] || echo "not only unlinked programs"
++   exit $status
++ fi
++ [ $want = both ] || [ $unlinked = 0 ] || echo "unlinked programs: $unlinked"
++ [ $want = refused ] || [ $accepted != 0 ] || echo "nothing accepted"
++ [ $want = accepted ] || [ $refused != 0 ] || echo "nothing refused"
++ [ $want != accepted ] || [ $refused = 0 ] || echo "refused programs: $refused"
++ [ $want != refused ] || [ $accepted = 0 ] || echo "accepted programs: $accepted"
++ exit $status
+)
+( same WANT OPTION SOURCES
+$ /usr/bin/bash agree.sh {compiler} @/. {WANT} {OPTION} {SOURCES}
+" 
+'
+)
+( files
+: texts/join.t4
++ func main() -> Int
++ uses alloc, mem:
++     let a = "x"
++     let b = "GET " + a + " y"
++     return b.len
+: texts/number.t4
++ func main() -> Int:
++     return 7 / 2
+: texts/library.t4
++ func half(a: Int) -> Int:
++     return a / 2
+: texts/unlinked.t4
++ extern "C":
++     func tetra_no_such_function(a: c_int) -> c_int
++
++ func main() -> Int
++ uses link:
++     unsafe:
++         return tetra_no_such_function(1)
+)
+= joined texts and libraries
+. agree
+. files
+. same accepted none texts/join.t4 texts/number.t4
+. same refused none texts/library.t4
+. same both --legacy-memory-runtime texts/*.t4
+. same both --allocator=global texts/*.t4
+. same both --fail-if-heap texts/*.t4
+= programs without their native code
+. agree
+. files
+. same unlinked none texts/unlinked.t4 examples/cli/ffi/system_libraries.tetra \
+  examples/cli/stdlib/synchronization.tetra
+. same unlinked none examples/cli/privacy/main.t4
+. same accepted -latomic examples/cli/stdlib/synchronization.tetra
+= an exported function with a Bool is a C function with a _Bool
+: flags.t4
++ module flags
++ @export("tetra_opposite")
++ func opposite(flag: Bool) -> Bool:
++     return !flag
+: caller.c
++ extern _Bool tetra_opposite(_Bool flag);
++ int main(void) {
++     return tetra_opposite(0) * 100 + tetra_opposite(1) * 10 + tetra_opposite(2) * 2;
++ }
+$ tetra check --emit=obj flags.t4
+" Checked: flags.t4\n
+$ tetra build --emit=obj -o flags.o flags.t4
+" Built: flags.o\n
+$ /usr/bin/env PATH=/usr/bin cc -no-pie -o caller caller.c flags.o
+$ caller
+? 100
+= a check reads the tests, which a build leaves out
+: tested.t4
++ test "a name":
++     expect missing == 1
++ func main() -> Int:
++     return 0
+$ tetra build -o tested tested.t4
+" Built: tested\n
+$ tetra check tested.t4
+? 1
+! tested.t4:2:12: 'missing': unknown identifier
+= the comparison finds a difference
+. agree
+. files
+$ /usr/bin/bash agree.sh {compiler} @/. accepted build:--fail-if-heap texts/join.t4
+? 1
+> different: texts/join.t4
+> check 0:
+> build 1:
+= every target
+. agree
+. files
+% TARGET linux-x64 linux-x86 linux-x32 linux-arm64 windows-x64 macos-x64 macos-arm64 \
+  wasm32-wasi wasm32-web
+. same both --target={TARGET} texts/*.t4 examples/cli/smoke/basic/hello.tetra
+%
+. same refused --target=x86_64-freestanding texts/*.t4
+= every output format and the options of the linker
+. agree
+. files
+% FORMAT obj tobj staticlib sharedlib tsir todex
+. same both --emit={FORMAT} texts/*.t4 examples/cli/smoke/basic/hello.tetra
+%
+% FORMAT render-ir spirv shader-c bin
+. same refused --emit={FORMAT} texts/*.t4
+%
+% OPTION --linker=cc --linker=ld -lm -g --memory-holders --runtime=selfhost --no-pie \
+  --actor-workers=4
+. same both {OPTION} texts/*.t4 examples/cli/smoke/basic/hello.tetra
+%
+. same accepted --interface-only texts/*.t4 examples/cli/smoke/basic/hello.tetra
+= programs with errors in types, effects and loans
+. agree
+. same both none testdata/selfhost/invalid_*.t4
+= programs with lifetimes
+. agree
+. same accepted none testdata/selfhost/lifetime_cases/*.t4
+= the programs of the examples
+. agree
+. same both none examples/cli/smoke/**/*.tetra examples/cli/core/**/*.tetra examples/cli/ffi/*.tetra
+= examples of tasks, actors and memory
+. agree
+. same both none examples/actors/**/*.tetra examples/cli/memory/**/*.tetra
+= projects and chips
+. agree
+. same both none testdata/selfhost/chips/*.t4 examples/cli/projects/*

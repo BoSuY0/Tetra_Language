@@ -7,8 +7,7 @@ uses io, link:
     require(process.inherit_environment(cmd, false) == 0 &&
         process.env_view(cmd, "PATH", str.text(empty)) == 0 &&
         process.env_view(cmd, "TMPDIR", str.text(temporary)) == 0 &&
-        process.env_view(cmd, "XDG_CACHE_HOME", str.text(cache)) == 0 &&
-        process.env(cmd, "TETRA_SELFHOST_SEED_TYPE", "native") == 0, "invalid environment")
+        process.env_view(cmd, "XDG_CACHE_HOME", str.text(cache)) == 0, "invalid environment")
     let line = wire.text_view(args)
     tokens(cmd, args, false)
     let id = str.literal(tag)
@@ -124,7 +123,7 @@ uses io:
     save(release, name, data, 320)
     return fingerprint(id, expected)
 
-func build(recover: Bool, expected: Int) -> Int
+func build(expected: Int) -> Int
 uses io, link:
     let mark = bin.pos()
     bin.raw("PATH=")
@@ -133,14 +132,11 @@ uses io, link:
     str.emit(temporary)
     bin.raw("\nXDG_CACHE_HOME=")
     str.emit(cache)
-    bin.raw("\nTETRA_SELFHOST_SEED_TYPE=native\n")
+    bin.raw("\n")
     save(logs, "environment", bin.tail(mark), 256)
     bin.rewind(mark)
     require(stage("stage0", false) == expected, "staged seed checksum mismatch")
-    if recover:
-        run("first", "../stage0", "build -I . -o ../stage1 tetra-compiler", 0)
-    else:
-        run("first", "../stage0", "build --memory-runtime-v2 -I . -o ../stage1 tetra-compiler", 0)
+    run("first", "../stage0", "build -I . -o ../stage1 tetra-compiler", 0)
     stage("stage1", false)
     run("second", "../stage1", "build --bundle-toolchain -I . tetra-compiler -o ../stage2", 0)
     let compiler = stage("stage2", false)

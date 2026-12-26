@@ -7295,6 +7295,16 @@
 >error = cannot open TOBJ input
 !none
 =object layout of the Go linker; native images have their own checks
+@TestPlan250RuntimeAllowsOpaqueHandlesOnlyForInternalRuntimeExports
+<export cannot expose unnormalized Bool
+>Checked: test.tetra
+!run
+=check is the build, and the C ABI gives a _Bool the value 0 or 1 (book check_build)
+@TestPlan250RuntimeRejectsBoolValuesInExportedSignatures
+<export cannot expose unnormalized Bool
+>Checked: test.tetra
+!run
+=check is the build, and the C ABI gives a _Bool the value 0 or 1 (book check_build)
 :compiler/tests/safety/privacy_token_runtime_test.go
 @TestLinuxX64PrivacyRuntimeConsumesBrokerGrantOnce
 &native_obligations A consent broker grants protected output once

@@ -1,0 +1,173 @@
+// A module may import its own layer and the layers above it in the rules, never one below.
+// The rules name the layers from the ground up. `knots` rows count the known imports in the
+// wrong direction; a smaller count in the sources has to be written down, a larger one fails.
+module main
+
+import driver.lines as lines
+
+var layers: [32]Int
+var layer_count: Int
+// Nobody may import a sealed layer. It holds code for the compiled programs.
+var sealed: [32]Bool
+var members: [512]Int
+var member_layer: [512]Int
+var member_count: Int
+var wrong: Int
+var knots: [1024]Int
+var allowed: [1024]Int
+// Modules with a source in the tree. Imports of other packages have no layer.
+var present: [8192]Bool
+var level: [8192]Int
+
+func next_word(line: wire.View, at: inout Int) -> Int
+uses io:
+    while at < line.len && wire.view_byte(line, at) == 32:
+        at += 1
+    let from = at
+    while at < line.len && wire.view_byte(line, at) != 32:
+        at += 1
+    return str.intern(paths.slice(line, from, at))
+
+func numeral(id: Int) -> Int
+uses io:
+    let text = str.text(id)
+    require(text.len > 0 && text.len < 7, "expected a number in the layer rules")
+    var n = 0
+    for i in 0..<text.len:
+        let digit = wire.view_byte(text, i) - 48
+        require(digit >= 0 && digit < 10, "expected a number in the layer rules")
+        n = n * 10 + digit
+    return n
+
+func layer(name: Int) -> Int
+uses io:
+    for i in 0..<layer_count:
+        if layers[i] == name:
+            return i
+    host.failure("unknown layer: ", str.text(name))
+    return -1
+
+func member(name: Int) -> Int
+uses io:
+    for i in 0..<member_count:
+        if members[i] == name:
+            host.failure("a second layer for ", str.text(name))
+    require(member_count < members.len && layer_count > 0, "too many rows or no layer")
+    members[member_count] = name
+    member_layer[member_count] = layer_count - 1
+    member_count += 1
+    return member_count
+
+func rule(line: wire.View) -> Int
+uses io:
+    var at = 0
+    let key = next_word(line, at)
+    if str.is(key, "layer") || str.is(key, "sealed"):
+        require(layer_count < layers.len, "too many layers")
+        layers[layer_count] = next_word(line, at)
+        sealed[layer_count] = str.is(key, "sealed")
+        layer_count += 1
+    else if str.is(key, "in"):
+        while at < line.len:
+            member(next_word(line, at))
+    else if str.is(key, "knots"):
+        let from = layer(next_word(line, at))
+        let to = layer(next_word(line, at))
+        allowed[from * 32 + to] = numeral(next_word(line, at))
+    else:
+        return host.failure("unknown layer row: ", line)
+    require(next_word(line, at) == 0, "unexpected text after a layer row")
+    return 0
+
+func read_layers(text: wire.View) -> Int
+uses io:
+    var at = 0
+    while at < text.len:
+        let end = lines.end(text, at)
+        let line = paths.slice(text, at, end)
+        at = end + 1
+        if line.len > 0 && wire.view_byte(line, 0) != 35:
+            rule(line)
+    return require(layer_count > 1, "expected at least two layers")
+
+// The row with the longest name around the module decides.
+func layer_of(name: wire.View) -> Int
+uses io:
+    var best = -1
+    var length = 0
+    for i in 0..<member_count:
+        let prefix = str.text(members[i])
+        if prefix.len > length && name.len >= prefix.len &&
+           bin.compare(paths.slice(name, 0, prefix.len), prefix) == 0 &&
+           (name.len == prefix.len || wire.view_byte(name, prefix.len) == 46):
+            best = member_layer[i]
+            length = prefix.len
+    return best
+
+func imported_before(from: Int, last: Int) -> Bool:
+    var e = heads[from]
+    while e != last:
+        if targets[e] == targets[last]:
+            return true
+        e = links[e]
+    return false
+
+func complain(first: Int, message: borrow String, second: Int) -> Int
+uses io:
+    return record(str.join(first, message, second))
+
+func wrong_way(show: Bool) -> Int
+uses io:
+    var total = 0
+    for v in 1..<vertices + 1:
+        let from = level[v]
+        var e = heads[v]
+        while e > 0 && from >= 0:
+            let to = level[targets[e]]
+            if (to > from || to >= 0 && to != from && sealed[to]) && !imported_before(v, e):
+                let pair = from * 32 + to
+                total += 1
+                if !show:
+                    knots[pair] += 1
+                else if knots[pair] > allowed[pair]:
+                    complain(names[v], " must not import ", names[targets[e]])
+            e = links[e]
+    return total
+
+// Return the number of imports between modules of the tree.
+func judge() -> Int
+uses io:
+    var total_edges = 0
+    for v in 1..<vertices + 1:
+        level[v] = layer_of(str.text(names[v]))
+        if present[v] && level[v] < 0:
+            complain(names[v], " has no layer", 0)
+        var e = heads[v]
+        while e > 0:
+            if present[targets[e]] && !imported_before(v, e):
+                total_edges += 1
+            e = links[e]
+    wrong = wrong_way(false)
+    wrong_way(true)
+    for pair in 0..<knots.len:
+        if knots[pair] < allowed[pair]:
+            let pair_name = str.join(layers[pair / 32], " imports less from ", layers[pair % 32])
+            complain(pair_name, ": lower its knots row", 0)
+    return total_edges
+
+func layers_check(rules: Int) -> Int
+uses io:
+    read_layers(str.text(paths.read(paths.absolute(rules))))
+    let imports = judge()
+    if report() != 0:
+        return 1
+    let mark = bin.pos()
+    bin.raw("Checked ")
+    bin.number(imports)
+    bin.raw(" imports in ")
+    bin.number(layer_count)
+    bin.raw(" layers, ")
+    bin.number(wrong)
+    bin.raw(" known in the wrong direction.\n")
+    flush(mark, 1)
+    return 0

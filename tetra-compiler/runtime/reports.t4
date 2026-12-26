@@ -50,6 +50,10 @@ pub func flag(id: Int) -> String:
         return "--memory-budget"
     return "--runtime-heap-telemetry-dir"
 
+// These options refuse a program. The others only describe it.
+pub func demand(id: Int) -> Bool:
+    return id >= DENY_HEAP && id <= DENY_UNKNOWN || id == CONTRACT || id == BUDGET
+
 pub func set(id: Int, position: Int) -> Int:
     if options[id] != 0:
         return -1

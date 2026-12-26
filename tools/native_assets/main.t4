@@ -1,5 +1,6 @@
-// Generate the installed compiler's provider catalogs without importing
-// installed indexes as a source roster. No compiler subprocess is used.
+// Write the indexes of the files that the compiler embeds, and the digest of every file that it
+// trusts by name. tetra-compiler/runtime/pins.t4 is the only list of these files. No compiler
+// subprocess is used, and no existing index is an input.
 module main
 
 import driver.lines as lines
@@ -14,22 +15,16 @@ import runtime.digest as digest
 import runtime.entries as entries
 import runtime.files as files
 import runtime.host as host
+import runtime.pins as pins
 import runtime.stream as stream
 
-const USAGE: String = "assets [--root DIR] [--emit NAME | snapshot DIR | generate DIR | verify DIR]"
-const LIB: String = "tetra-compiler/runtime/library.index"
-const STD: String = "tetra-compiler/runtime/standard.index"
-const TOOL: String = "tetra-compiler/runtime/toolchain.index"
-const PROVIDERS: String = "tetra-compiler/frontend/providers.t4"
-const BUNDLE: String = "tetra-compiler/runtime/bundle.t4"
-const TEMPLATES: String = "tetra-compiler/driver/templates.t4"
+const USAGE: String = "assets [--root DIR] [renew | --emit LIST]"
+const PINS: String = "tetra-compiler/runtime/pins.t4"
+const TEMPLATES: String = "assets/templates"
 var root: Int
 var buffer: wire.Buffer
-var library: Int
-var standard: Int
-var toolchain: Int
-var template_hash: Int
 var stale: Int
+var named: col.Table
 
 func require(ok: Bool, reason: borrow String) -> Int
 uses io:
@@ -50,45 +45,30 @@ func hash(data: wire.View) -> Int
 uses io:
     return str.intern(digest.hex(data))
 
-func report(name: borrow String, value: Int) -> Int
+func outdated(name: Int) -> Int
 uses io:
-    bin.raw(name)
-    bin.raw(": ")
-    str.emit(value)
-    return bin.byte0(10)
-
-func failure(name: Int) -> Int
-uses io:
+    if col.at(named, name) != 0:
+        return stale
+    col.put(named, name, 1)
     if stale == 0:
         stale = name
     else:
         stale = str.join(stale, ", ", name)
-    return 0
+    return stale
 
-func review(label: borrow String, path: borrow String, owner: Int, content: Int, check: Bool) -> Int
+// Compare one generated file with the checkout, or bring the checkout up to date.
+func settle(label: borrow String, path: Int, content: Int, renew: Bool) -> Int
 uses io:
-    let pin = hash(str.text(content))
-    report(label, pin)
-    if find(str.text(owner), str.text(pin)) < 0 ||
-       check && bin.compare(read(str.literal(path)), str.text(content)) != 0:
-        failure(str.literal(label))
-    return 0
-
-func check_pins(check: Bool) -> Int
-uses io:
-    let providers = text_file(str.literal(PROVIDERS))
-    review("library", LIB, providers, library, check)
-    review("standard", STD, providers, standard, check)
-    review("toolchain", TOOL, text_file(str.literal(BUNDLE)), toolchain, check)
-    report("templates", template_hash)
-    let code = str.text(text_file(str.literal(TEMPLATES)))
-    if find(code, str.text(template_hash)) < 0:
-        failure(str.literal("templates"))
-    runtime_pins()
-    if stale != 0:
-        bin.send(1)
-        host.failure("stale native compiler assets: ", str.text(stale))
-    return str.capture(0)
+    let old = hash(disk(path))
+    let new = hash(str.text(content))
+    if old != new:
+        outdated(path)
+        if renew:
+            replace(path, str.text(content))
+    bin.raw(label)
+    bin.raw(": ")
+    str.emit(new)
+    return bin.byte0(10)
 
 func main() -> Int
 uses io:
@@ -102,32 +82,52 @@ uses io:
         origin = str.intern(host.argument_view(arg))
         mode = host.next_arg(arg)
     let operand = host.next_arg(mode)
-    let emit = host.argument(mode, "--emit")
-    let snapshot = host.argument(mode, "snapshot")
-    let generate = host.argument(mode, "generate")
-    let verify = host.argument(mode, "verify")
-    if mode < end:
-        require((emit || snapshot || generate || verify) && operand < end &&
-            host.next_arg(operand) == end, USAGE)
-    root = directory(-100, origin, false)
+    let emit = host.argument(mode, "--emit") && operand < end && host.next_arg(operand) == end
+    let renew = host.argument(mode, "renew") && operand == end
+    require(mode == end || emit || renew, USAGE)
+    root = directory(-100, origin)
     buffer = wire.allocate(16777216)
     require(buffer.status == 0, "cannot allocate asset buffer")
     defer:
         wire.close(buffer)
         linux.close(root as i64)
-    library = catalog(true)
-    standard = catalog(false)
+    let library = catalog(true)
+    let standard = catalog(false)
+    let templates = template_index()
+    generated(pins.LIBRARY, library)
+    generated(pins.STANDARD, standard)
+    generated(pins.TEMPLATES, templates)
+    let old = text_file(str.literal(PINS))
+    pinned_files(old)
+    let toolchain = inventory()
+    generated(pins.TOOLCHAIN, toolchain)
+    let new = renewed_pins(old)
     if emit:
-        if host.argument(operand, "library"):
-            return stream.write(1, str.text(library))
-        if host.argument(operand, "standard"):
-            return stream.write(1, str.text(standard))
-        require(host.argument(operand, "toolchain"), USAGE)
-    toolchain = installed(generate)
-    if emit:
-        return stream.write(1, str.text(toolchain))
-    let summary = check_pins(!generate)
-    if snapshot || generate || verify:
-        linux.syscall1(95u64, 63u64)
-        publish(str.intern(host.argument_view(operand)), snapshot, verify, summary)
-    return stream.write(1, str.text(summary))
+        let wanted = str.intern(host.argument_view(operand))
+        var content = 0
+        if str.is(wanted, "library"):
+            content = library
+        else if str.is(wanted, "standard"):
+            content = standard
+        else if str.is(wanted, "templates"):
+            content = templates
+        else if str.is(wanted, "toolchain"):
+            content = toolchain
+        else if str.is(wanted, "pins"):
+            content = new
+        require(content != 0, USAGE)
+        return stream.write(1, str.text(content))
+    settle("library", place(pins.LIBRARY), library, renew)
+    settle("standard", place(pins.STANDARD), standard, renew)
+    settle("templates", place(pins.TEMPLATES), templates, renew)
+    settle("toolchain", place(pins.TOOLCHAIN), toolchain, renew)
+    // The digests come last: until then an interrupted run leaves a refusal behind.
+    settle("pins", str.literal(PINS), new, renew)
+    if stale != 0 && renew:
+        bin.raw("renewed: ")
+        str.emit(stale)
+        bin.byte0(10)
+    bin.send(1)
+    if stale != 0 && !renew:
+        return host.failure("stale native compiler assets: ", str.text(stale))
+    return 0

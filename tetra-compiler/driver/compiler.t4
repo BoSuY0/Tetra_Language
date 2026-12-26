@@ -94,16 +94,16 @@ uses io:
             flow.check()
             units.verify()
     else:
-        let needs_main = !host.check_only() && !host.testing() || host.writing()
+        let program = !host.check_only() && !host.testing() || host.check_program()
+        let needs_main = program || host.writing()
         let standalone = !host.kernel() && !host.object() && !host.native_object()
-        if sym.entry() == 0 && needs_main && standalone:
-            return host.fail("missing main")
         if !host.mesh():
             contract.verify()
             app.validate()
         started = host.tick()
         flow.check()
-        if host.check_program() && sym.entry() == 0:
+        // The errors of a library come first, then the missing program.
+        if sym.entry() == 0 && needs_main && standalone:
             return host.fail("missing main")
     if cases.listing():
         return 0
@@ -133,7 +133,7 @@ uses io:
         return status
     if host.tsir():
         var directory: Int = -1
-        if host.todex() && host.key_path().len == 0:
+        if host.todex() && host.key_path().len == 0 && !host.check_program():
             directory = cache.open(true)
             if directory >= 0:
                 cache.lock(directory)

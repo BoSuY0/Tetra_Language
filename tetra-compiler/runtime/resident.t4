@@ -3,6 +3,7 @@
 // the two slot maps, after successful exit. There are no persisted pointers.
 module runtime.resident
 
+import runtime.limits.{ MODULES }
 import lib.core.wire as wire
 import lib.sys.linux as linux
 
@@ -26,9 +27,9 @@ var rows: Int
 var prior: Int
 var edge: Int
 var owner: Int
-var hits: [512]Int
-var routes: [512]Int
-var duplicates: [512]Int
+var hits: [MODULES]Int
+var routes: [MODULES]Int
+var duplicates: [MODULES]Int
 var connection: Int
 var state: [2]Int
 var pages: [24577]u8
@@ -185,7 +186,7 @@ uses io:
     prior = 0
     rows = 0
     document += 1
-    if document >= DOCS || id < 1 || id >= 512 || !wire.valid_view(data):
+    if document >= DOCS || id < 1 || id >= MODULES || !wire.valid_view(data):
         return 0
     put(writing, document)
     put(writing + document, 0)

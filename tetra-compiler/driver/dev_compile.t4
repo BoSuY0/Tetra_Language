@@ -18,9 +18,10 @@ import link.tool as tool
 import runtime.files as files
 import runtime.host as host
 import runtime.input_log as log
+import runtime.limits.{ MODULES }
 import runtime.process as process
 
-var names: [512]Int
+var names: [MODULES]Int
 var detail: Int
 
 pub func result() -> Int:

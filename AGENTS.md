@@ -15,7 +15,8 @@
 - After every change in `tetra-compiler/`, run `bash scripts/dev/bootstrap.sh`. It rebuilds and
   checks `./tetra` and `./t` in about 5 seconds. Without it you test the old
   compiler. After a change in `lib/` or in a file that the compiler embeds, run
-  `bash scripts/dev/reseed.sh` first and commit the changed indexes, pins and seed.
+  `bash scripts/dev/reseed.sh` first and commit the changed indexes and pins. The seed changes
+  only when the script says that the old one cannot build the sources any more.
 - Run at most 8 Tetra compiler processes at once (about 50 MiB each).
 - Do not use `/tmp`. Repository scripts own their environment.
 - Keep lines within 100 characters and run `./tetra fmt --check` on changed Tetra files. Existing

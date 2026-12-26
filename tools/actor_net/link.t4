@@ -9,6 +9,7 @@ import link.image as bin
 import runtime.control as control
 import runtime.files as files
 import runtime.host as host
+import runtime.pins as pins
 import runtime.process as process
 import runtime.termination as stop
 import tools.actor_net.session as session

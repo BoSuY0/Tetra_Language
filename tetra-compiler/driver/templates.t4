@@ -1,5 +1,5 @@
-// The native driver and the seed render the same installed templates.
-// Verify the length-framed paths and bodies before creating a directory.
+// The compiler embeds the project templates and an index of them. Each template is verified against
+// its row before a directory is created. A new template is a new file: reseed.sh writes the index.
 module driver.templates
 
 import driver.paths as paths
@@ -7,9 +7,9 @@ import driver.spelling as str
 import lib.core.wire as wire
 import link.image as bin
 import link.json as json
-import runtime.digest as sha
 import runtime.files as files
 import runtime.host as host
+import runtime.pins as pins
 
 var names: [64]Int
 var bodies: [64]Int
@@ -20,24 +20,30 @@ var name: Int
 var slug: Int
 var target: Int
 
-func add(path: borrow String) -> Int
+func next(index: wire.View, at: inout Int) -> wire.View
 uses io:
-    let pos = bin.pos()
-    bin.raw("assets/templates/")
-    bin.raw(path)
-    bin.raw(".tmpl")
-    let start = host.asset_view(bin.tail(pos))
-    let bytes = host.view(start, host.length() - start - 1)
-    if count >= 64 || host.length() > 1048576:
-        return host.fail("project templates exceed capacity")
-    bin.rewind(pos)
-    bin.word(path.len)
-    bin.raw(path)
-    bin.word(bytes.len)
-    bin.append(bytes)
-    names[count] = str.literal(path)
-    bodies[count] = str.intern(bytes)
-    count += 1
+    let from = at
+    while at < index.len && wire.view_byte(index, at) != 10:
+        at += 1
+    at += 1
+    return paths.slice(index, from, at - 1)
+
+func load() -> Int
+uses io:
+    let first = host.verified(pins.TEMPLATES)
+    let index = host.view(first, host.length() - 1 - first)
+    let prefix = "assets/templates/"
+    let suffix = ".tmpl"
+    count = 0
+    var at = 0
+    while at < index.len:
+        let path = next(index, at)
+        let start = host.checked(path, next(index, at))
+        if count >= names.len:
+            return host.fail("too many project templates")
+        names[count] = str.intern(paths.slice(path, prefix.len, path.len - suffix.len))
+        bodies[count] = str.intern(host.view(start, host.length() - 1 - start))
+        count += 1
     return count
 
 pub func start(title: Int, lower: Int, triple: Int) -> Int
@@ -45,44 +51,7 @@ uses io:
     name = title
     slug = lower
     target = triple
-    bin.rewind(0)
-    add("app/Capsule.t4")
-    add("app/README.md")
-    add("app/src/main.t4")
-    add("app/tests/main_test.t4")
-    add("driver-freestanding/Capsule.t4")
-    add("driver-freestanding/README.md")
-    add("driver-freestanding/src/driver.t4")
-    add("driver-linux/Capsule.t4")
-    add("driver-linux/README.md")
-    add("driver-linux/src/driver.t4")
-    add("lib/Capsule.t4")
-    add("lib/README.md")
-    add("lib/src/api.t4")
-    add("surface/capsule")
-    add("surface/context")
-    add("surface/extra_import")
-    add("surface/imports")
-    add("surface/labels.uk")
-    add("surface/main")
-    add("surface/metadata")
-    add("surface/readme")
-    add("surface/recipes")
-    add("surface/state")
-    add("surface/studio_context")
-    add("surface/studio_imports")
-    add("surface/studio_nodes")
-    add("surface/studio_run_trace")
-    add("surface/studio_state")
-    add("surface/tests")
-    add("surface/tokens")
-    add("workspace/README.md")
-    add("workspace/Tetra.workspace")
-    add("workspace/app/Capsule.t4")
-    add("workspace/app/src/main.t4")
-    let pin = "692cfab86f3d834aa3f2f6c0e157d18f50ca78a0c76838885d66682ca7c9c9cb"
-    if !files.equal(sha.hex(bin.view()), pin):
-        return host.fail("unexpected project template digest")
+    load()
     return bin.rewind(0)
 
 pub func body(id: Int) -> Int

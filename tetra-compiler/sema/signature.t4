@@ -6,6 +6,7 @@ import frontend.lexer as lex
 import lib.core.wire as wire
 import runtime.output as bin
 import runtime.host as host
+import runtime.limits.{ MODULES }
 import sema.effects as grants
 import sema.intervals as spans
 import sema.symbols as sym
@@ -301,8 +302,8 @@ uses io:
 // contract always uses the name of the module that declares the type.
 var foreign: [512]Int
 var foreign_count: Int
-var name_start: [512]Int
-var name_size: [512]Int
+var name_start: [MODULES]Int
+var name_size: [MODULES]Int
 
 pub func module_name(unit: Int, start: Int, end: Int) -> Int:
     name_start[unit] = start

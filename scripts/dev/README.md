@@ -18,4 +18,6 @@ Use `bash scripts/dev/format.sh --check PATH...` to check Tetra formatting.
 Omit `--check` to write the selected files.
 
 Run `bash scripts/dev/reseed.sh` after a change in `lib/` or in a file that the compiler embeds. It
-updates the library indexes, the pins and the native seed.
+updates the library indexes and the pins. The native seed stays as long as it builds the sources.
+After a new seed and before a release run `bash scripts/dev/bootstrap.sh --second-seed`. The
+[compiler guide](../../tetra-compiler/README.md#seed) explains why.

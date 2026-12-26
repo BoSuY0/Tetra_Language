@@ -5,8 +5,6 @@ var heads: [8192]Int
 var tails: [8192]Int
 var targets: [65536]Int
 var links: [65536]Int
-var parent: [8192]Int
-var queue: [8192]Int
 var vertices: Int
 var edges: Int
 
@@ -55,45 +53,3 @@ uses io:
         links[tails[a]] = edges
     tails[a] = edges
     return edges
-
-// Breadth first, in file and declaration order. Once the search stops the
-// queue can hold the reverse witness without a recursive walk.
-func witness(last: Int) -> Int
-uses io:
-    var n = 0
-    var v = last
-    while v > 0:
-        queue[n] = v
-        v = parent[v]
-        n += 1
-    let mark = bin.pos()
-    bin.raw("compiler boundary: ")
-    while n > 0:
-        n -= 1
-        str.emit(names[queue[n]])
-        if n > 0:
-            bin.raw(" -> ")
-    return str.capture(mark)
-
-func reaches(start: Int, limit: borrow String) -> Int
-uses io:
-    for i in 1..<vertices + 1:
-        parent[i] = 0
-    parent[start] = -1
-    queue[0] = start
-    var used = 1
-    var at = 0
-    while at < used:
-        let id = queue[at]
-        var e = heads[id]
-        while e > 0:
-            let next = targets[e]
-            if parent[next] == 0:
-                parent[next] = id
-                if inside(str.text(names[next]), limit):
-                    return witness(next)
-                queue[used] = next
-                used += 1
-            e = links[e]
-        at += 1
-    return 0

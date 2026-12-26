@@ -153,6 +153,8 @@ uses io:
             bin.raw("  --trust-signer SHA256  pin the signer of a foreign Todex\n")
             bin.raw("  --sandbox MODE         auto, on, or off (local Todex only)\n")
             bin.raw("  --watch                restart after a successful Linux x64 rebuild\n")
+        if host.argument(op, commands.check_name()):
+            bin.raw("Check runs the whole build and writes no output.\n")
         if host.argument(op, commands.build_name()):
             bin.raw("  -o PATH          write the artifact to PATH\n")
             bin.raw("  --emit FORMAT    exe, obj, tobj, staticlib, sharedlib, tsir, todex,\n")
@@ -179,18 +181,16 @@ uses io:
     if host.checked_inputs():
         return 0
     bin.rewind(0)
-    if host.kind() == 6 || host.todex():
-        bin.append(host.destination())
-    else if host.kind() == 2:
+    if host.kind() == 2:
         bin.raw("Checked: ")
         bin.append(context.checked_input())
+        target_name()
+    else if host.kind() == 6 || host.todex():
+        bin.append(host.destination())
     else if host.check_only():
         bin.raw("Interface-only build checked: ")
         bin.append(context.checked_input())
-        if host.multiple():
-            bin.raw(" (")
-            bin.raw(host.triple())
-            bin.byte0(41)
+        target_name()
     else:
         bin.raw("Built: ")
         bin.append(host.destination())
@@ -198,6 +198,13 @@ uses io:
     if host.small() && host.kind() == 1 && !host.check_only():
         chip_memory()
     return bin.send(1)
+
+func target_name() -> Int:
+    if host.multiple():
+        bin.raw(" (")
+        bin.raw(host.triple())
+        bin.byte0(41)
+    return 0
 
 func chip_memory() -> Int:
     let variables = host.chip_need(1)

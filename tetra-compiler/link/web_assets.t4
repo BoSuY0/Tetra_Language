@@ -7,16 +7,17 @@ import lib.core.wire as wire
 import link.image as bin
 import link.web_imports as web
 import runtime.host as host
+import runtime.pins as pins
 
 var offsets: [14]Int
 var sizes: [14]Int
 
-pub func text_digest() -> String:
-    return "67e1b46874d106c88c09f37d603cf123842311f4c9be61a73fcc3ddb708fd888"
+pub func text_digest() -> wire.View:
+    return pins.digest(pins.WEB_TEXT)
 
-func read(i: Int, name: borrow String, expected: borrow String) -> Int
+func read(i: Int, row: borrow String) -> Int
 uses io:
-    let start = host.verified(name, expected)
+    let start = host.verified(row)
     let n = host.length() - start - 1
     offsets[i] = start
     sizes[i] = n
@@ -25,42 +26,28 @@ uses io:
 pub func load(views: Bool) -> Int
 uses io:
     if app.state() != 0:
-        read(11, "assets/web/surface_dev.js",
-            "eb42810265b14e328bcc51ae0198c6be070b3170f4d0d53284cfac742735be4d")
+        read(11, pins.WEB_DEV)
     if web.runtime() || app.state() != 0:
-        read(12, "assets/web/surface_crypto.js",
-            "ae5a856edf7bde2929c94c3c3a9c7633f07e697139797d064118c50cdfc14665")
+        read(12, pins.WEB_CRYPTO)
     if web.bridge() || app.state() != 0:
-        read(13, "assets/web/surface_options.js",
-            "4ee8d500c770df8ad733c2ab6a0c6b53dca7102b2e006f00332bb579e32ce433")
+        read(13, pins.WEB_OPTIONS)
     if web.headless():
-        read(10, "assets/web/surface_headless.js",
-            "9eb7cf8e65f36d4f1fd66b36da9167e8c9455299974e53d11708cb73de66ee6a")
+        read(10, pins.WEB_HEADLESS)
     if web.adapter():
-        read(0, "packages/tetra-surface/web/present.js",
-            "2231238e10468f74a533bd445aa306edfea4d451acef434e5db330c3c389f0c8")
-        read(1, "packages/tetra-surface/web/render_graph.js",
-            "8c003cfcaaaf1f1cf1a068b871b794cd0554dd866259f90ba73bb7e3824248c7")
-        read(2, "packages/tetra-surface/web/atlas.js",
-            "c8614cdd5b5c18a75ca2fd8f3a8be8b486bee4a2cfb0fda939a032a032d19794")
-        read(3, "packages/tetra-surface/web/batch.js",
-            "2ce1d4e7ec59ba600a67241780c30fb13b7cd18b8e3f6c1ef2c0e8952e1a5236")
-        read(4, "packages/tetra-surface/web/semantics.js",
-            "11c5629867076dfef9a604b721953b37861bccbc22fb6e4b624a06723277116a")
-        read(5, "packages/tetra-surface/web/host.js",
-            "14b897253682fb5c4ee7230cd8117f79d91502f99ee186025b78e86357c21e24")
+        read(0, pins.WEB_PRESENT)
+        read(1, pins.WEB_RENDER_GRAPH)
+        read(2, pins.WEB_ATLAS)
+        read(3, pins.WEB_BATCH)
+        read(4, pins.WEB_SEMANTICS)
+        read(5, pins.WEB_HOST)
     if web.runtime():
-        read(6, "assets/web/surface_runtime.js",
-            "bc7f2c87a83c8c4f5743620838fea9c5525f1b42e21eb0228dcaa0664b56af96")
+        read(6, pins.WEB_RUNTIME)
     if web.bridge():
-        read(7, "assets/web/surface_host.js",
-            "28ab01be42fd93e01848f67f77b07f229944c1133c807731aae9b4412968b8d4")
+        read(7, pins.WEB_BRIDGE)
     if web.text():
-        read(8, "packages/tetra-surface/web/surface_v2_text_web.wasm",
-            text_digest())
+        read(8, pins.WEB_TEXT)
     if views:
-        read(9, "assets/web/ui_runtime.js",
-            "2606346c7220c7d6a63c2f932ffa23a71062f627b7001beefb2475e2a5272882")
+        read(9, pins.WEB_VIEWS)
     return 0
 
 func append(i: Int) -> Int:

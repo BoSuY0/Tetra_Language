@@ -19,6 +19,11 @@
 + state() { stat -c '%i %z' tetra t; }
 + left() { find $1/ram .cache . -maxdepth 1 -name '*tetra-*.*' -o -maxdepth 1 -name '.tetra-*'; }
 + fake() { cat >$1/fake/$2; chmod 755 $1/fake/$2; }
+: sources
++ # What reseed.sh needs beyond the bootstrap.
++ cp $1/scripts/dev/reseed.sh scripts/dev
++ mkdir tools
++ cp -r $1/tools/native_assets $1/tools/native_verify tools
 )
 = equal launchers stay, and only a different one is written
 . session
@@ -123,28 +128,118 @@ T Unchanged: ./tetra ./t
 T on the disk
 T Unchanged: ./tetra ./t
 
-= reseed restores a damaged index, its pins and the seed
+= reseed restores a damaged index and its pins, and renews a damaged seed only on request
 . session
 : run
 + . ./setup
-+ mkdir -p scripts/tools
-+ cp $2/scripts/tools/selfhost_assets.py scripts/tools
-+ cp $2/scripts/dev/reseed.sh scripts/dev
++ . $1/sources $2
 + boot | short
 + seed=tetra-compiler/seed/linux-x64
 + find tetra-compiler -type f | sort | xargs sha256sum >$1/right
++ stat -c '%i %z' $seed.gz >$1/first
 + sed -i 1d tetra-compiler/runtime/library.index
-+ sed -i -E 's/((heap|units|tls)_pin = ")[0-9a-f]{4}/\10000/' tetra-compiler/frontend/catalog.t4
++ sed -i -E '/^[0-9a-f]{64}"$/s/^..../0000/' tetra-compiler/runtime/pins.t4
 + echo damaged >$seed.sha256
 + sha256sum --quiet -c $1/right 2>/dev/null | wc -l
++ bash scripts/dev/reseed.sh 2>&1 | tail -1
++ grep -v seed/ $1/right | sha256sum --quiet -c && echo "indexes and pins restored"
++ grep seed/ $1/right | sha256sum -c 2>/dev/null
++ bash scripts/dev/reseed.sh --renew-seed | tail -1
++ (cd tetra-compiler/seed && sha256sum <../../tetra | cut -d' ' -f1 | grep -c -f - *.sha256)
 + bash scripts/dev/reseed.sh | tail -1
-+ sha256sum --quiet -c $1/right && echo restored
-+ stat -c '%i %z' $seed.gz >$1/first
-+ bash scripts/dev/reseed.sh >/dev/null
-+ stat -c '%i %z' $seed.gz | cmp - $1/first && echo "nothing written"
++ boot | short
 $ /usr/bin/bash run {dir} @/.
 T Built: ./tetra ./t
 T 3
-T Seed, indexes and pins match the sources.
-T restored
-T nothing written
+T reseed: the seed is damaged; restore it from Git or renew it with --renew-seed
+T indexes and pins restored
+T tetra-compiler/seed/linux-x64.gz: OK
+T tetra-compiler/seed/linux-x64.sha256: FAILED
+T bash scripts/dev/bootstrap.sh --second-seed.
+T 1
+T Indexes and pins match the sources. The seed builds them and stays.
+T Unchanged: ./tetra ./t
+
+= a seed that cannot build the sources is renewed, and an older one checks it
+. session
+: run
++ . ./setup
++ . $1/sources $2
++ seed=tetra-compiler/seed/linux-x64
++ digest() { sha256sum <$1 | cut -d' ' -f1; }
++ store() { printf '%s  linux-x64.gz\n%s  linux-x64\n' $(digest $seed.gz) $(digest $1) >$seed.sha256; }
++ keep() { git add tetra-compiler/seed && git -c user.name=t -c user.email=t@localhost commit -qm $1; }
++ boot | short
++ git init -q
++ keep first
++ bash scripts/dev/bootstrap.sh --second-seed 2>&1
++ echo '// changed' >>tetra-compiler/runtime/surface.t4
++ bash scripts/dev/reseed.sh | tail -1
++ # An error of the sources is no reason for a new seed.
++ cp tools/native_verify/main.t4 $1/main.t4
++ echo "func broken(" >>tools/native_verify/main.t4
++ digest $seed.gz >$1/kept
++ bash scripts/dev/reseed.sh >$1/log 2>&1
++ echo "status $?"
++ grep -c "expected identifier" $1/log
++ digest $seed.gz | cmp - $1/kept && echo "the seed is kept"
++ cp $1/main.t4 tools/native_verify/main.t4
++ gzip -nc /usr/bin/false >$seed.gz
++ store /usr/bin/false
++ keep broken
++ boot | short
++ bash scripts/dev/reseed.sh | grep -v '^compiler'
++ boot | short
++ digest tetra | grep -c -f - $seed.sha256
++ git log --format=%H | tail -1 >$1/first
++ bash scripts/dev/bootstrap.sh --second-seed | sed -E 's/[0-9a-f]{64}//'
++ bash scripts/dev/bootstrap.sh --second-seed | grep -c -f $1/first
+$ /usr/bin/bash run {dir} @/.
+T Built: ./tetra ./t
+T bootstrap: the history has no other seed; name an older compiler
+T Indexes and pins match the sources. The seed builds them and stays.
+T status 1
+T 2
+T the seed is kept
+T The seed does not build tetra-compiler:
+T Indexes and pins match the sources. The seed is new: compare it with an older one, see
+T bash scripts/dev/bootstrap.sh --second-seed.
+T Built: ./tetra ./t
+T 1
+T Older seed: 
+T Both seeds give the same compiler: 
+T 1
+
+= a change in every pinned source reaches the compiler and its programs
+. session
+: run
++ . ./setup
++ . $1/sources $2
++ cp $2/testdata/selfhost/{execution,text_editor,actor_state}.t4 .
++ boot | short
++ names() { sed -nE 's/^pub const .*"(.*\.(t4|tetra))$/\1/p' tetra-compiler/runtime/pins.t4; }
++ names | while read -r name; do
++     echo '// changed' >>$name
++ done
++ names | sed -E 's/.*\///' | sort | uniq | wc -l | awk '$1 > 35 { print "all pinned sources changed" }'
++ boot | tail -1 | grep -c Artifact
++ bash scripts/dev/reseed.sh | tail -1
++ boot | short
++ # The disk lies below the changed sources. The seed must not find them.
++ TETRA_BOOTSTRAP_RAM=off boot | short
++ ./tetra build --allocator=global --emit-runtime-heap-telemetry --runtime-heap-telemetry-dir . \
++     execution.t4 -o execution
++ ./tetra build text_editor.t4 -o text_editor
++ ./tetra build actor_state.t4 -o actor_state
++ ./execution && ./actor_state && echo "programs run"
+$ /usr/bin/bash run {dir} @/.
+T Built: ./tetra ./t
+T all pinned sources changed
+T 0
+T Indexes and pins match the sources. The seed builds them and stays.
+T Built: ./tetra ./t
+T Unchanged: ./tetra ./t
+T Built: execution
+T Built: text_editor
+T Built: actor_state
+T programs run

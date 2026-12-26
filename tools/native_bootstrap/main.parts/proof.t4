@@ -34,7 +34,7 @@ uses io, link:
     var cmd = namespace_command(root, available)
     mount(cmd, paths.child(proof_root, "source"), "/src")
     mount(cmd, paths.child(proof_root, "stage0"), "/seed")
-    tokens(cmd, "--chdir /src -- /seed build --memory-runtime-v2 -I tetra-compiler -I .", true)
+    tokens(cmd, "--chdir /src -- /seed build -I tetra-compiler -I .", true)
     tokens(cmd, "tools/native_bootstrap/main.t4 -o /project/driver", true)
     let id = str.join(root, "-seed", 0)
     if !available:

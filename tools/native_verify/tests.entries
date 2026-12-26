@@ -463,10 +463,12 @@ command scripts/dev/selfhost.sh
     limit 900
     run bash {name}
 
-command scripts/tools/selfhost_assets.py
-    groups self-check native
-    limit 120
-    run python3 -B {name}
+command compiler_assets
+    groups self-check native source quick
+    limit 60
+    run {program:tools/native_assets/main.t4}
+    evidence toolchain:
+    evidence pins:
 
 command scripts/release/portfolio/phase9-tgrep.sh
     groups self-check native
@@ -544,11 +546,18 @@ command core_boundaries
     run {program:tools/native_boundaries/main.t4} core
     evidence Checked imports in
 
+command compiler_layers
+    groups source quick
+    limit 60
+    run {program:tools/native_boundaries/main.t4} layers
+    arg tools/native_boundaries/layers.entries
+    evidence known in the wrong direction.
+
 command boundary_controls
     groups quick
     limit 60
     run {program:tools/native_boundaries/main.t4} controls
-    evidence Core and compiler boundary controls passed.
+    evidence Core and layer controls passed.
 
 command manifest
     groups quick
@@ -1037,6 +1046,13 @@ book dev
     arg probe={program:testdata/selfhost/dev_probe.t4}
     covers testdata/selfhost/dev_present.t4 testdata/selfhost/dev_probe.t4
 
+book check_build
+    groups quick
+    groups self-check language
+    limit 180
+    parts 3
+    needs bash cc ld
+
 book usage
     groups quick
     groups self-check native
@@ -1361,7 +1377,8 @@ book verify_search
 book bootstrap
     groups self-check
     limit 300
-    cost 45
+    cost 30
+    parts 6
     untraced
     covers scripts/dev/bootstrap.sh scripts/dev/selfhost.sh scripts/dev/reseed.sh
 

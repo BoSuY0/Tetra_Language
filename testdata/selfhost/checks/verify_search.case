@@ -159,9 +159,10 @@ $ /usr/bin/bash session {verify} {dir} @/. {compiler} all
 + cat planted >> repo/testdata/selfhost/shapes/pieces.txt
 + $search seed=7 compiler=$PWD/cc failures=2 --budget=60s > out
 + echo "status $?"
-+ grep '^FAIL' out
++ # Both reductions run at the same time, so either failure can come first.
++ grep '^FAIL' out | sort
 + grep -c 'spill(' out
-+ story out
++ story out | sort
 + again=$(sed -n '/^FAIL    mem/,$s/^  | scripts.dev.verify search memory //p' out | head -1)
 + mv store first
 + $search $again > again
@@ -169,10 +170,10 @@ $ /usr/bin/bash session {verify} {dir} @/. {compiler} all
 + grep '^FAIL' again
 $ /usr/bin/bash session {verify} {dir} @/. {compiler}
 T status 1
-T FAIL    memory grows: grows
 T FAIL    a check of the runtime stops it
-T   |       n += spill(
+T FAIL    memory grows: grows
 T   |       n += burst(
+T   |       n += spill(
 T status 1
 T FAIL    memory grows: grows
 - var x

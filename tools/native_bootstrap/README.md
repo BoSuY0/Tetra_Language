@@ -29,7 +29,7 @@ printf '%s  %s\n' "$packed" "$work/seed.gz" | sha256sum -c -
 gzip -dc "$work/seed.gz" >"$work/seed"
 printf '%s  %s\n' "$raw" "$work/seed" | sha256sum -c -
 chmod 500 "$work/seed"
-env PATH='' "$work/seed" build --memory-runtime-v2 -I tetra-compiler -I . \
+env PATH='' "$work/seed" build -I tetra-compiler -I . \
   tools/native_bootstrap/main.t4 -o "$work/driver"
 env PATH='' "$work/driver" build "$work/first"
 ```

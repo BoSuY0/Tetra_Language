@@ -67,7 +67,7 @@ x two words
 . refused {COMPILER} 2 build --debug=maybe sample.t4
 . refused {COMPILER} 2 build --all-targets sample.t4
 . refused {COMPILER} 2 build --interface-only --build-manifest=manifest.json sample.t4
-. refused {COMPILER} 2 check --emit=exe sample.t4
+. refused {COMPILER} 2 check --emit-plir sample.t4
 . refused {COMPILER} 2 bench --abi
 . refused {COMPILER} 2 bench --brutal
 . refused {COMPILER} 2 test --fuzz --atomic-stress

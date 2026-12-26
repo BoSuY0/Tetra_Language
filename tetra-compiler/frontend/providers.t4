@@ -8,14 +8,16 @@ import lib.core.wire as wire
 import link.image as bin
 import runtime.digest as sha
 import runtime.host as host
+import runtime.limits.{ MODULES }
+import runtime.pins as pins
 
-var names: [513]Int
-var digests: [513]Int
-var files: [514]Int
-var active: [513]u8
-var starts: [512]Int
-var lengths: [512]Int
-var pins: [512]Int
+var names: [MODULES + 1]Int
+var digests: [MODULES + 1]Int
+var files: [MODULES + 2]Int
+var active: [MODULES + 1]u8
+var starts: [MODULES]Int
+var lengths: [MODULES]Int
+var sums: [MODULES]Int
 var total: Int
 var portable: Int
 var count: Int
@@ -43,15 +45,13 @@ func load(standard: Bool) -> Int
 uses io:
     var separator: Int = 32
     if standard:
-        let extra = "4882b97050754a63d90b5d0e301863090b2d26d84c00f58d9ee6455184bdf157"
-        cursor = host.verified("tetra-compiler/runtime/standard.index", extra)
+        cursor = host.verified(pins.STANDARD)
         separator = 10
     else:
-        let pin = "d4d1c1a7f6935a027877bbffb09e235185323df31d751cc39ee99fecf3e20e62"
-        cursor = host.verified("tetra-compiler/runtime/library.index", pin)
+        cursor = host.verified(pins.LIBRARY)
     limit = host.length() - 1
     while cursor < limit:
-        if total == 512:
+        if total == MODULES:
             return host.fail("provider module limit")
         total += 1
         let at = field(separator)
@@ -60,12 +60,12 @@ uses io:
             digests[total] = digest()
         files[total] = count
         while cursor < limit && host.byte_at(cursor) == 43:
-            if count >= 512:
+            if count >= MODULES:
                 return host.fail("provider file limit")
             cursor += 1
             starts[count] = field(10)
             lengths[count] = cursor - 1 - starts[count]
-            pins[count] = digest()
+            sums[count] = digest()
             count += 1
     files[total + 1] = count
     if !standard:
@@ -107,7 +107,7 @@ uses io:
     if index >= size(id):
         return host.fail("TSIR: unexpected library fragment")
     let hash = sha.hex(host.view(first, n))
-    if bin.compare(hash, host.view(pins[files[id] + index], 64)) != 0:
+    if bin.compare(hash, host.view(sums[files[id] + index], 64)) != 0:
         return lex.error(names[id], "TSIR: provider content mismatch")
     return first
 

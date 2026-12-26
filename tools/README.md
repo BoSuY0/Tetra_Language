@@ -11,7 +11,7 @@ them as their guides show.
 - [Compiler manifest](manifest/README.md): writes `docs/generated/manifest.json`.
 - [Source boundaries](native_boundaries/README.md): imports of the core library and the compiler.
 - [WebAssembly imports](wasm_imports/main.t4): programs import only the functions of their host.
-- [Compiler assets](native_assets/README.md): reproduces the embedded catalogs and pins.
+- [Compiler assets](native_assets/README.md): writes the indexes and digests of the embedded files.
 - [Unicode generator](native_unicode/README.md): checks the Surface tables and tests.
 - [Editor driver](native_editor/README.md): checks LSP sessions and reports.
 - [Input search](native_frontend/README.md): generated inputs for parsers, codecs and the linker.

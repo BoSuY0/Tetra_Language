@@ -36,9 +36,10 @@ Use the tracked hello example as the first smoke input:
 ./tetra build --target linux-x64 -o app examples/cli/flow/flow_hello.tetra
 ```
 
-`check` and `build` are the normal user loop. `check` gives parser and semantic feedback without
-writing an artifact; `build` applies the same safety contract and emits the program. Use `run` as a
-convenience command when you want build plus host execution in one step.
+`check` and `build` are the normal user loop. `check` runs the whole build without
+writing an artifact, so it refuses what `build` refuses for the same target and options. It also
+checks the `test` blocks, and it does not need the native libraries that a program links.
+Use `run` as a convenience command when you want build plus host execution in one step.
 
 ## Daily Commands
 

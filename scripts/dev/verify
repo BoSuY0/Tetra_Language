@@ -28,8 +28,11 @@ build() {
   gzip -dc "$work/seed.gz" > "$work/seed"
   sha256sum --status --check <<< "$raw  $work/seed"
   chmod 700 "$work/seed"
+  # The seed may be older than the sources, so it uses the runtime that it carries.
+  mkdir "$work/roots"
+  ln -s "$checkout/lib" "$work/roots/lib"
   env -i PATH= "$(command -v env)" -C "$checkout" "$work/seed" build --no-incremental \
-    -I tetra-compiler -I . -o "$work/verify" tools/native_verify/main.t4 > /dev/null
+    -I tetra-compiler -I "$work/roots" -o "$work/verify" tools/native_verify/main.t4 > /dev/null
   "$work/verify" "$store" "$checkout" self-test > "$work/sources"
   xargs -d '\n' sha256sum < "$work/sources" > "$work/sums"
 }

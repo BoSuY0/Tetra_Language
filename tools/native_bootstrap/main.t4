@@ -117,7 +117,7 @@ uses io, link:
             prove(base, count, argument(prior))
         else:
             require(linux.syscall1(81u64, image as u64) == 0i64, "cannot enter source snapshot")
-            build(recover, expected)
+            build(expected)
     // Publish a release or a proof in a single no-replace rename.
     let from = str.terminated(str.literal("release"))
     let to = str.terminated(leaf)

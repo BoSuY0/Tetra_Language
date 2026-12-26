@@ -12,10 +12,13 @@ contract.
 
 The `tetra` CLI command surface is:
 
-The core user compiler workflow is `check` and `build`: `check` validates source without writing
-artifacts, and `build` applies the same language safety contract while emitting or linking
-artifacts. The remaining commands are release-covered tooling around that workflow, not optional
-safety levels.
+The core user compiler workflow is `check` and `build`: `check` runs the whole build and
+discards its output, so both accept the same programs and refuse the others with the same message.
+There are two exceptions. `check` accepts a program that lacks only native code: the definition of
+an `extern "C"` symbol, the object of a T4I import or the privacy broker. And it reads the `test`
+blocks, which a build leaves out.
+The remaining commands are release-covered tooling around that workflow, not optional safety
+levels.
 
 On native Linux x64, `check`, `build` and `lsp --stdio` accept `--incremental DIR`.
 This opts into a private local cache of complete results. A check can write a cache entry
@@ -51,7 +54,9 @@ Command records:
   - Behavior: scaffold a local T4 app project, optionally with `--lock`.
   - Structured output: text only.
 - `check`:
-  - Behavior: load and type-check one input or discovered project entry.
+  - Behavior: run the whole build of one input or discovered project entry and write no output.
+    It takes the options of `build` except those that name or describe an output, for example
+    `-o`, `--sign-key`, `--build-manifest` and `--emit-memory-report`.
   - Extra behavior: `--interface-only` checks an API graph without `main`.
   - Structured output: `--diagnostics=json`; `--diagnostics=toon` on failure.
 - `build`:

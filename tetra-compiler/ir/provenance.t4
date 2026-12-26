@@ -349,12 +349,14 @@ uses io:
         push(indexed)
         receivers[top - 1] = base
         return indexed
-    if tag == ir.BINARY || tag == ir.OFFSET || tag == ir.LESS:
+    if tag == ir.BINARY || tag == ir.OFFSET || tag == ir.LESS || tag == ir.ROTATE ||
+       tag == ir.EQUAL_TAG:
         return push(pop(2, -1))
     if tag == ir.CAST:
         note(id, UNKNOWN | OUTPUT)
         return 0
-    if tag == ir.LENGTH || tag == ir.FIELD || tag == ir.NEG || tag == ir.NOT || tag == ir.REAL:
+    if tag == ir.LENGTH || tag == ir.FIELD || tag == ir.NEG || tag == ir.NOT || tag == ir.REAL ||
+       tag == ir.SWAP || tag == ir.COUNT_BITS || tag == ir.ALIGN_WORD:
         return 0
     if tag == ir.DEREF || tag == ir.COMPLEMENT || tag == ir.DATA || tag == ir.NEW:
         return 0
@@ -379,16 +381,6 @@ uses io:
         return push(0)
     if tag == ir.SLICE_COPY || tag == ir.STRING_COPY:
         return 0
-    if tag == ir.SWAP:
-        let x = pop(1, -1)
-        let right = receivers[top]
-        let y = pop(1, -1)
-        let left = receivers[top]
-        push(x)
-        push(y)
-        receivers[top - 2] = right
-        receivers[top - 1] = left
-        return y
     // Unclassified operations must not produce an optimistic public claim.
     note(id, UNKNOWN | OUTPUT)
     let next = locals + stack.height(pc + 1)
@@ -405,6 +397,16 @@ uses io:
         push(0)
     top = next
     return 0
+
+// The stack map and this walk must agree about the operands of each operation. Without this check
+// a wrong count would give the claims of one value to another one.
+func step(id: Int, pc: Int) -> Int
+uses io:
+    let value = transfer(id, pc)
+    let tag = ir.op(pc)
+    if tag != ir.RET && tag != ir.JUMP && top != locals + stack.height(pc + 1):
+        return host.fail("interface: wrong operands of an operation")
+    return value
 
 func visit(id: Int, b: Int, n: Int) -> Bool
 uses io:
@@ -428,9 +430,9 @@ uses io:
                 receivers[i] = source - 1
         i += 1
     while pc < ssa.stop(b):
-        transfer(id, pc)
+        step(id, pc)
         pc += 1
-    let value = transfer(id, pc)
+    let value = step(id, pc)
     if short_value[b] != 0 && top > locals:
         values[top - 1] = values[top - 1] | short_value[b]
     if ir.op(pc) == ir.RET:

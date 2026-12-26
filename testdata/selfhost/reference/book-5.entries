@@ -44981,13 +44981,13 @@ NTestPlan250RuntimeRejectsAggregateFixedArrayViewsInExportedSignatures
 !m $0
 !w $1 $65 i420
 !x $3 $0 $4 i0 $5 $6 $7
-?0 (eq o3.0 i0)
-?0 (not (contains (diagnostic o3.2) $66))
+?1 (eq o3.0 i0)
+?1 (not (contains (diagnostic o3.2) $66))
 !m $11
 !w $12 $67 i420
 !x $3 $11 $4 i0 $5 $6 $7
-?0 (eq o6.0 i0)
-?0 (not (contains (diagnostic o6.2) $66))
+?1 (eq o6.0 i0)
+?1 (not (contains (diagnostic o6.2) $66))
 NTestPlan250RuntimeRejectsBoolValuesInExportedSignatures
 :TestPlan250RuntimeRejectsAggregateBoolValuesInExportedSignatures
 @compiler/tests/safety/plan250_runtime_exports_test.go:606
@@ -45164,8 +45164,8 @@ NTestPlan250RuntimeRejectsOwnershipMarkedParametersWithExport
 !m $106
 !w $107 $108 i420
 !x $3 $14 $4 i0 $5 $6 $102
-?0 (eq o12.0 i0)
-?0 (not (contains (diagnostic o12.2) $66))
+?1 (eq o12.0 i0)
+?1 (not (contains (diagnostic o12.2) $66))
 NTestPlan250RuntimeAllowsOpaqueHandlesOnlyForInternalRuntimeExports
 :TestPlan250LinkObjectRejectsWrongCompilerVersionMetadata
 @compiler/tests/safety/plan250_runtime_exports_test.go:1057

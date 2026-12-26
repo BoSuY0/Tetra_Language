@@ -330,3 +330,36 @@ $ tetra interface -o same.t4i same.t4
 " Wrote interface: same.t4i\n
 $ tetra interface --check same.t4
 " Interface current: same.t4i\n
+= operations on bits pass the claims of their operands on
+. tools
+: producer/lib/api.t4
++ module lib.api
++
++ pub func order16(x: u16) -> u16:
++     return bswap16(x)
++
++ pub func order32(key: u32, x: u32) -> u32:
++     return key ^ bswap32(x)
++
++ pub func order64(x: u64) -> u64:
++     return bswap64(x)
++
++ pub func bits(x: u32) -> u32:
++     return popcnt(x) + clz(x) + ctz(x)
++
++ pub func turn(x: u32, n: u32) -> u32:
++     return rotl(x, n) ^ rotr(x, 3u32)
+$ tetra interface -o consumer/lib/api.t4i producer/lib/api.t4
+$ /usr/bin/bash decode.sh
+o contracts
+( claims INDEX NAME SOURCES
+j functions/{INDEX}/name lib.api.{NAME}
+j functions/{INDEX}/contract/privacy/result/class Public
+j functions/{INDEX}/contract/privacy/result/parameter_sources {SOURCES}
+j functions/{INDEX}/contract/privacy/has_observable_effects false
+)
+. claims 0 bits [0]
+. claims 1 order16 [0]
+. claims 2 order32 [0,1]
+. claims 3 order64 [0]
+. claims 4 turn [0,1]

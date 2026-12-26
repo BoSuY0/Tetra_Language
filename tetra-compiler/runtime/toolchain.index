@@ -648,5 +648,7 @@ tetra-compiler/runtime/standard.index
 tetra-compiler/runtime/surface.t4
 00005817 bbc71f6669ebdb5c449576f85f9559cb877900d43ca50666513f11dfda324b8a
 tetra-compiler/runtime/telemetry.t4
+00003640 38144a4061d3c37da674b8d6f39bad33dc4ba87f32896557ed9b9eac90ed91eb
+tetra-compiler/runtime/templates.index
 00018730 2350ae77bf0aba106019458699cc45d721a34f46972888f323508b9ec44f3a75
 tetra-compiler/runtime/text_editor.t4

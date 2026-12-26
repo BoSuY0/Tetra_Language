@@ -47,13 +47,13 @@ uses io:
         flags.declare("o:")
     if materialize:
         flags.declare("render:")
-    if build || materialize:
+    if build || check || materialize:
         flags.declare("cpu:")
-    if build || run || testing:
+    if build || check || run || testing:
         flags.declare("allocator: runtime: runtime-object: jobs: g deterministic-clock")
         flags.declare("actor-mailbox-bytes: actor-mailbox-depth: actor-limit: actor-workers:")
         flags.declare("link-object* link-obj* l* L* linker: islands-debug")
-    if build || run:
+    if build || check || run:
         flags.declare("memory-holders checking-heap")
     if testing:
         flags.declare("run: timeout: report: format: nocapture require-tests")
@@ -66,10 +66,11 @@ uses io:
     if run:
         flags.declare("watch sandbox: trust-signer: wasi-dir* wasi-env*")
         flags.declare("surface-host: surface-host-report:")
+    // A check takes each option that decides whether the build succeeds.
     if build:
-        flags.declare("clock-offset-ms:")
-        flags.declare("debug all-targets artifacts: build-manifest: emit: sign-key:")
-        flags.declare("bundle-toolchain")
+        flags.declare("artifacts: build-manifest: sign-key: bundle-toolchain")
+    if build || check:
+        flags.declare("clock-offset-ms: debug all-targets emit:")
         flags.declare("code-model: kernel-return-thunk no-red-zone no-pie no-sse soft-float")
         flags.declare("freestanding no-std semihosting nostdlib linker-script:")
         flags.declare("flash: ram: interrupts:")
@@ -78,9 +79,10 @@ uses io:
         flags.declare("shader-gpu shader-simd shader-compute")
         var i = reports.EXPLAIN
         while i <= reports.DIRECTORY:
-            let flag = reports.flag(i)
-            let key = str.intern(files.suffix(wire.text_view(flag), 2))
-            flags.add(key, i >= reports.CONTRACT, false)
+            if build || reports.demand(i):
+                let flag = reports.flag(i)
+                let key = str.intern(files.suffix(wire.text_view(flag), 2))
+                flags.add(key, i >= reports.CONTRACT, false)
             i += 1
     return 0
 
@@ -110,7 +112,7 @@ func remember(name: Int) -> Int
 uses io:
     if str.is(name, "diagnostics") || str.is(name, "I"):
         return 0
-    if build && !str.is(name, "o") && !str.is(name, "sign-key") && !str.is(name, "emit"):
+    if (build || check) && !str.is(name, "o") && !str.is(name, "sign-key") && !str.is(name, "emit"):
         build_only = name
     if run && !str.is(name, "target") && !str.is(name, "trust-signer") &&
        !str.is(name, "watch") && !str.is(name, "sandbox"):

@@ -10,14 +10,13 @@ func ordinary() -> Bool:
 
 // Only these commands have a result that depends on nothing but the logged inputs.
 pub func result_cache() -> Bool:
-    if check_program():
-        return ordinary()
     return command == 1 && saving() && standalone_linux() && ordinary() && !cpu_receipt() &&
         build_manifest() == 0 && !evidence()
 
 // Builds cache in the project by default. A bare check does not open a cache.
 func kept() -> Bool:
-    return incremental_at == 0 && !uncached && command == 1 && result_cache()
+    return incremental_at == 0 && !uncached && command == 1 && !checking &&
+        result_cache()
 
 // The log has to start before the first input is opened. Only the manifest shows whether the
 // result is really kept.
@@ -30,7 +29,7 @@ uses io:
 pub func select_cache() -> Int:
     if kept():
         incremental_at = -1
-    if incremental_at == 0 && command == 1:
+    if incremental_at == 0 && command == 1 && !checking:
         log.stop()
     return incremental_at
 

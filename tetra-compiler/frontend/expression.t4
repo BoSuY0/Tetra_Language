@@ -2286,9 +2286,7 @@ func channel_call(t: Int, item: Int, op: Int) -> Int
 uses io:
     let unit = sym.owner(sym.current())
     let library = catalog.imported(unit, "lib.core.sync.mpsc.scoped")
-    let explicit = !host.check_program() || host.explicit_memory_v2()
-    if unsafe_depth == 0 || sym.asynchronous(sym.current()) || host.legacy() ||
-       !library && !explicit:
+    if unsafe_depth == 0 || sym.asynchronous(sym.current()) || host.legacy():
         return lex.effects(t, "scoped channel requires unsafe synchronous code and memory v2")
     if host.target_id() != 1 || !host.native_scalars() || host.kernel():
         return lex.error(t, "scoped channels require Linux x64")
@@ -4366,8 +4364,7 @@ uses io:
                     ir.emit(ir.NOT, 0, 0)
                 left = 2
                 continue
-            if adding && right == 3 && members.supported() &&
-               (!host.check_program() || host.explicit_memory_v2()):
+            if adding && right == 3 && members.supported():
                 strings.distinct(operand, start, lex.at())
                 strings.distinct(strings.operand(start, lex.at()), resource_start, t)
                 sym.require(t, 10)

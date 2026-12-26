@@ -12,6 +12,7 @@ import link.interface_claims as claims
 import link.releases as releases
 import runtime.digest as sha
 import runtime.host as host
+import runtime.limits.{ MODULES }
 import sema.callback_contract as callable
 import sema.effects as grants
 import sema.imported_paths as paths
@@ -20,15 +21,15 @@ import sema.physical as physical
 import sema.signature as sig
 import sema.symbols as sym
 
-var starts: [512]Int
-var lengths: [512]Int
-var hashes: [512]Int
-var ends: [512]Int
-var first: [512]Int
-var last: [512]Int
+var starts: [MODULES]Int
+var lengths: [MODULES]Int
+var hashes: [MODULES]Int
+var ends: [MODULES]Int
+var first: [MODULES]Int
+var last: [MODULES]Int
 var digest_at: [65536]Int
 var targets: [65536]Int
-var claimed: [512]u8
+var claimed: [MODULES]u8
 var count: Int
 var memory_domain: Bool
 var pending: [256]Int
@@ -39,7 +40,7 @@ pub func memory() -> Bool:
     return memory_domain
 
 pub func imported(unit: Int) -> Bool:
-    return unit > 0 && unit < 512 && hashes[unit] != 0
+    return unit > 0 && unit < MODULES && hashes[unit] != 0
 
 // Owned error payloads use the caller's release root. A matching
 // descriptor in an interface alone cannot create one in this world.
@@ -115,6 +116,7 @@ uses io:
         return 0
     if unit == 1 || host.object() || !host.check_only() && !host.native_scalars():
         return host.fail("T4I requires an imported module on a hosted x86 target")
+    host.omit_link(host.external_files() != 0)
     hashes[unit] = fingerprint(at, end)
     ends[unit] = end
     count += 1
@@ -425,14 +427,14 @@ uses io:
 
 pub func requires(module0: Int) -> Bool
 uses io:
-    for unit in 1..<512:
+    for unit in 1..<MODULES:
         if imported(unit) && doc.compare(identifier(module0), module_name(unit)) == 0:
             return true
     return false
 
 pub func require_inputs() -> Int
 uses io:
-    for unit in 1..<512:
+    for unit in 1..<MODULES:
         if imported(unit) && claimed[unit] == 0:
             return host.fail("each imported T4I requires exactly one --link-object")
     return count
@@ -441,7 +443,7 @@ pub func claim(module0: Int, api: Int) -> Int
 uses io:
     let owner = identifier(module0)
     var unit: Int = 1
-    while unit < 512:
+    while unit < MODULES:
         if imported(unit) && doc.compare(owner, module_name(unit)) == 0:
             if claimed[unit] != 0:
                 return host.fail("duplicate TOBJ module")
@@ -454,7 +456,8 @@ uses io:
     return host.fail("TOBJ module has no matching T4I")
 
 pub func bind(unit: Int, t: Int, at: Int, hash: Int, params: Int, result: Int,
-              abi: Int, profile: Bool) -> Int
+              abi: Int,
+              profile: Bool) -> Int
 uses io:
     let id = find(unit, identifier(t))
     if id == 0:

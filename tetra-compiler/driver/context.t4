@@ -28,7 +28,7 @@ var checked: Int
 
 pub func remember_entry() -> Int
 uses io:
-    if host.check_only() && (host.kind() == 1 || host.kind() == 2):
+    if host.kind() == 2 || host.kind() == 1 && host.check_only():
         checked = paths.absolute(str.intern(host.source_input()))
     return checked
 

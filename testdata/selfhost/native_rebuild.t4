@@ -45,18 +45,30 @@ uses io, link:
     files.close(parent)
     return exe
 
-func compile(exe: Int, file: borrow String, bundled: Bool, first: Bool) -> Int
+// A seed can be older than the sources. It gets only their library and adds its own runtime.
+func library() -> Int
+uses io, link:
+    let folder = t.path_in("roots")
+    files.close(files.directory(-100, s.text(folder), true))
+    var cmd = t.command(s.literal("/usr/bin/ln"))
+    t.arg(cmd, "-s")
+    t.path(cmd, paths.child(t.repo(), "lib"))
+    t.path(cmd, folder)
+    t.run(cmd, 0)
+    return folder
+
+func compile(exe: Int, file: borrow String, sources: Int) -> Int
 uses io, link:
     let dst = t.path_in(file)
     var cmd = t.command(exe)
     t.arg(cmd, "build")
     t.arg(cmd, "--no-incremental")
-    if bundled:
-        t.arg(cmd, "--bundle-toolchain")
-    else if first:
-        t.arg(cmd, "--memory-runtime-v2")
     t.arg(cmd, "-I")
-    t.arg(cmd, ".")
+    if sources == 0:
+        t.arg(cmd, ".")
+        t.arg(cmd, "--bundle-toolchain")
+    else:
+        t.path(cmd, sources)
     t.arg(cmd, "-o")
     t.path(cmd, dst)
     t.arg(cmd, "tetra-compiler")
@@ -82,14 +94,14 @@ uses io, link:
     defer:
         t.close()
     let bootstrap = seed()
-    let first = compile(bootstrap, "stage1", false, true)
-    let second = compile(first, "stage2", true, false)
-    let third = compile(second, "stage3", true, false)
+    let roots = library()
+    let first = compile(bootstrap, "stage1", roots)
+    let second = compile(first, "stage2", 0)
+    let third = compile(second, "stage3", 0)
     same(second, third)
     same(second, t.cc())
-    // A stage-one heap belongs to its creator. A forked CLI operation
-    // such as Surface golden cannot finalize that heap in the child.
-    // Rebuild the seed with the ordinary allocator, without the bundle.
-    same(bootstrap, compile(third, "recovery", false, false))
+    // The installed compiler is the next seed. It has to give the same bytes as the stored one.
+    let fresh = compile(t.cc(), "fresh", roots)
+    same(second, compile(fresh, "recovery", 0))
     print("PASS verified seed, identical stages 2 and 3, launcher and recovery build\n")
     return 0

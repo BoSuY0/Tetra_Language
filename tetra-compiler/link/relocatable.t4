@@ -7,8 +7,8 @@ import lib.core.wire as wire
 import link.elf_input as elf
 import link.image as bin
 import link.script as script
-import runtime.digest as digest
 import runtime.host as host
+import runtime.pins as pins
 import sema.symbols as sym
 
 var start: Int
@@ -225,17 +225,14 @@ uses io:
 // use read-only GOT slots populated by the loader, just like native C calls.
 pub func surface(base: Int, got: Int, first: Int, provider: Int, rw: Int) -> Int
 uses io:
-    let input = host.surface_object(provider)
-    let view = host.view(input, host.length() - input - 1)
-    var pin = "800182dd9a0791c7fd7e21314597017db61d3c6f84897b28b75651062c107acf"
+    var row = pins.OBJECT_WAYLAND
     if provider == 2:
-        pin = "f399569f5e3a2def6e3007fa8bebe59cba178cb0a824015c6daf83238c84f849"
+        row = pins.OBJECT_TEXT
     if provider == 3:
-        pin = "d96613051b3883acd23f116e3f9957b18770d4eb337e65c4a1c95a8c2e0be5c7"
+        row = pins.OBJECT_ASSETS
     if provider == 4:
-        pin = "a239e9fc5890197640caf1651f85509aaacbeef0150a82b5242a70444a91bb32"
-    if !same(digest.hex(view), wire.text_view(pin)):
-        return host.fail("unexpected Surface host object digest")
+        row = pins.OBJECT_VULKAN
+    let input = host.verified(row)
     hosted = 1
     origin = base
     parse(input)

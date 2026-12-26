@@ -1,5 +1,4 @@
 // Source dependency checks of the compiler and the core library.
-// Report a real path, never suppress a known violation.
 module main
 
 import driver.paths as paths
@@ -93,6 +92,7 @@ uses io:
         bin.byte0(9)
         str.emit(owner)
     let node = vertex(owner)
+    present[node] = true
     while lex.kind(lex.at()) != 0:
         if lex.accept("import"):
             let name = qualified()
@@ -122,8 +122,17 @@ uses io:
         failures += 1
     return 0
 
-func main() -> Int
+func report() -> Int
 uses io:
+    for i in 0..<failures:
+        let mark = bin.pos()
+        str.emit(issues[i])
+        bin.byte0(10)
+        flush(mark, 2)
+    return failures
+
+func main() -> Int
+uses alloc, io, mem:
     str.start()
     let end = host.read_args()
     let mode = host.next_arg(0)
@@ -131,12 +140,14 @@ uses io:
     if host.argument(mode, "controls") && flag == end:
         return controls()
     core = host.argument(mode, "core")
-    inventory = flag < end && host.argument(flag, "--inventory") && host.next_arg(flag) == end
-    if (!core && !host.argument(mode, "compiler")) || (flag != end && !inventory):
-        return host.usage_error("boundaries core|compiler [--inventory]; boundaries controls")
-    var root = str.literal("tetra-compiler")
-    if core:
-        root = str.literal("lib/core")
+    let more = flag < end && host.next_arg(flag) == end
+    inventory = core && more && host.argument(flag, "--inventory")
+    let layered = host.argument(mode, "layers") && more
+    if !layered && !inventory && (!core || flag != end):
+        return host.usage_error("boundaries core [--inventory]; layers RULES; controls")
+    var root = str.literal("lib/core")
+    if layered:
+        root = str.literal("tetra-compiler")
     discover(files.directory(-100, str.text(root), false), root, 0)
     require(count > 0, "empty source root")
     for i in 0..<count:
@@ -146,18 +157,9 @@ uses io:
             return host.failure("missing source: ", str.text(path))
         host.read_document(fd)
         record(classify(path))
-    if !core:
-        for i in 1..<vertices + 1:
-            if inside(str.text(names[i]), "frontend"):
-                record(reaches(i, "codegen"))
-            if inside(str.text(names[i]), "sema"):
-                record(reaches(i, "link"))
-    for i in 0..<failures:
-        let mark = bin.pos()
-        str.emit(issues[i])
-        bin.byte0(10)
-        flush(mark, 2)
-    if failures != 0:
+    if layered:
+        return layers_check(str.intern(host.argument_view(flag)))
+    if report() != 0:
         return 1
     if !inventory:
         let mark = bin.pos()

@@ -42,7 +42,7 @@ uses io:
         let empty = sym.slice(ty) && start == 0 || sym.record(ty) && sym.kind(ty - 32) == 15 &&
             sym.slice(sym.argtype(ty - 32, 1)) && start > 0 && limit == start + 1 &&
             lex.eq(start, "none")
-        let full = host.check_program() || host.kind() == 1 && !host.check_only()
+        let full = (host.kind() == 1 || host.kind() == 2) && !host.check_only()
         if immutable || !empty || !full || host.mesh() || host.render_ir() ||
            host.spirv() || host.cpu_shader():
             return storage_error(id)

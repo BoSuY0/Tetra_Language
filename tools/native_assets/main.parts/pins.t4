@@ -1,0 +1,115 @@
+module main
+
+// A row of the list is a text of a path, a line end and 64 hexadecimal digits.
+func row_end(data: wire.View, at: Int) -> Int:
+    if wire.view_byte(data, at) != 34:
+        return 0
+    var i = at + 1
+    while i < data.len && wire.view_byte(data, i) > 32 && wire.view_byte(data, i) != 34:
+        i += 1
+    if i == at + 1 || wire.view_byte(data, i) != 10 || wire.view_byte(data, i + 65) != 34:
+        return 0
+    for k in i + 1..<i + 65:
+        let c = wire.view_byte(data, k)
+        if !(c >= 48 && c <= 57 || c >= 97 && c <= 102):
+            return 0
+    return i
+
+func place(row: borrow String) -> Int
+uses io:
+    return str.intern(pins.path(row))
+
+func generated(row: borrow String, content: Int) -> Int
+uses io:
+    let path = place(row)
+    col.put(included, path, 1)
+    return remember(path, str.text(content))
+
+func pinned_files(list: Int) -> Int
+uses io:
+    let data = str.text(list)
+    let index = place(pins.TOOLCHAIN)
+    var found = 0
+    for at in 0..<data.len:
+        let end = row_end(data, at)
+        if end > 0:
+            let path = str.intern(paths.slice(data, at + 1, end))
+            found += 1
+            // The toolchain index cannot hold its own digest.
+            if path != index && col.at(hashes, path) == 0:
+                include(path)
+    return require(found > 4, "missing rows of pinned files")
+
+func renewed_pins(list: Int) -> Int
+uses io:
+    let data = str.text(list)
+    let mark = bin.pos()
+    var at = 0
+    while at < data.len:
+        let end = row_end(data, at)
+        if end == 0:
+            bin.byte0(wire.view_byte(data, at))
+            at += 1
+            continue
+        let path = str.intern(paths.slice(data, at + 1, end))
+        let new = col.at(hashes, path)
+        bin.append(paths.slice(data, at, end + 1))
+        str.emit(new)
+        if bin.compare(paths.slice(data, end + 1, end + 65), str.text(new)) != 0:
+            outdated(path)
+        at = end + 65
+    return str.capture(mark)
+
+func template_index() -> Int
+uses io:
+    used = 0
+    collect_templates(str.literal(TEMPLATES), 0)
+    let mark = bin.pos()
+    for i in 0..<used:
+        str.emit(units[i])
+        bin.byte0(10)
+        str.emit(col.at(hashes, units[i]))
+        bin.byte0(10)
+    return str.capture(mark)
+
+func collect_templates(dir: Int, level: Int) -> Int
+uses io:
+    let fd = directory(root, dir)
+    entries.start(level)
+    while entries.advance(fd, level):
+        let leaf = entries.name(level)
+        if wire.view_byte(leaf, 0) == 46:
+            continue
+        let path = paths.join(dir, str.intern(leaf))
+        if entries.kind(level) == 4:
+            collect_templates(path, level + 1)
+        else if files.ends(leaf, ".tmpl"):
+            include(path)
+            require(used < 64, "too many project templates")
+            var i = used
+            while i > 0 && str.compare(units[i - 1], path) > 0:
+                units[i] = units[i - 1]
+                i -= 1
+            units[i] = path
+            used += 1
+        else:
+            return host.failure("unexpected project template: ", str.text(path))
+    return linux.close(fd as i64) as Int
+
+// Every embedded file with its size and digest, in the order of the paths.
+func inventory() -> Int
+uses io:
+    let mark = bin.pos()
+    for i in 0..<count:
+        let id = roster[i]
+        if col.at(included, id) != 0:
+            var scale = 10000000
+            while scale > 0:
+                bin.byte0(48 + col.at(sizes, id) / scale % 10)
+                scale = scale / 10
+            bin.byte0(32)
+            str.emit(col.at(hashes, id))
+            bin.byte0(10)
+            str.emit(id)
+            bin.byte0(10)
+    return str.capture(mark)

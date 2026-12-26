@@ -253,6 +253,6 @@ pub func save(directory: Int) -> Int
 uses io:
     encode()
     host.portable_encoded()
-    if host.todex() && !todex.seal(directory):
+    if host.todex() && !host.check_program() && !todex.seal(directory):
         return host.fail("could not sign and verify the development Todex")
     return product.save()

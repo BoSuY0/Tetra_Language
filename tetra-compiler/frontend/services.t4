@@ -4,6 +4,7 @@ module frontend.services
 
 import driver.spelling as str
 import frontend.lexer as lex
+import runtime.limits.{ MODULES }
 import runtime.files as files
 import runtime.host as host
 import sema.scopes as scopes
@@ -14,12 +15,12 @@ var names: [4096]Int
 var majors: [4096]Int
 var minors: [4096]Int
 var pins: [4096]Int
-var bound: [512]Int
-var identities: [512]Int
-var versions: [512]Int
-var modules: [512]Int
-var members: [512]Int
-var outgoing: [512]Int
+var bound: [MODULES]Int
+var identities: [MODULES]Int
+var versions: [MODULES]Int
+var modules: [MODULES]Int
+var members: [MODULES]Int
+var outgoing: [MODULES]Int
 var count: Int
 var total: Int
 var cursor: Int

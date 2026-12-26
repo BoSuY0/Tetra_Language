@@ -19,6 +19,7 @@ $ /usr/bin/mkdir host seed
 $ /usr/bin/cp {seed} host/seed
 $ /usr/bin/ln -s @/assets host/assets
 $ /usr/bin/ln -s @/lib host/lib
+$ /usr/bin/ln -s @/tetra-compiler host/tetra-compiler
 )
 # The dependency roots name the place of the compiler.
 ( both ARGS

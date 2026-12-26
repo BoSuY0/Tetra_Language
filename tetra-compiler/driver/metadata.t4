@@ -9,14 +9,13 @@ import lib.core.wire as wire
 import link.image as bin
 import link.json as json
 import runtime.host as host
+import runtime.pins as pins
 
 pub func load(features: Bool) -> Int
 uses io:
     if features:
-        let key = "8047709d5b6860c22c6e9896f36679a4fcd813c1dddec6726f42ae7efbd66776"
-        return host.verified("assets/compiler/features.json", key)
-    let formats = "21dac82b1698b18dd9a158bbcd8c2488745a5f253e45e6d340de2cb6672710c1"
-    return host.verified("assets/compiler/formats.json", formats)
+        return host.verified(pins.FEATURES)
+    return host.verified(pins.FORMATS)
 
 func text(doc: borrow data.Document, row: Int, name: borrow String) -> Int:
     return bin.append(data.string(doc, data.field(doc, row, name)))

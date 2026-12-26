@@ -199,7 +199,7 @@ uses io:
         return 1
     return 0
 
-// Generated indexes, pins and the seed, compared with their sources.
+// Generated indexes and pins, compared with their sources.
 func restamp() -> Int
 uses io, link:
     if options.plan_only == false:
@@ -223,7 +223,7 @@ uses io, link:
     bin.append(s.text(paths.bounded(log, 1048576)))
     bin.append(s.text(paths.bounded(cat(log, ".err"), 1048576)))
     if status == 0:
-        bin.raw("seed, indexes and pins match their sources\n")
+        bin.raw("indexes and pins match their sources\n")
     flush(1, at)
     if status != 0:
         return 1

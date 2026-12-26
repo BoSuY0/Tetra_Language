@@ -1,0 +1,24 @@
+# The eight folders after the move A4, lowest layer first. Then this file replaces layers.entries
+# and test compiler_layers checks it. Until then no test uses it.
+sealed runtime
+in lib.core.tls lib.core.widgets.text_editor __rt runtime
+layer base
+in base
+layer check
+in check
+layer opt
+in opt
+layer link
+in link
+layer codegen
+in codegen
+layer build
+in build
+layer commands
+in commands main
+
+# Known imports in the wrong direction. These numbers only go down.
+knots check link 7
+knots check opt 4
+knots base check 1
+knots commands runtime 1

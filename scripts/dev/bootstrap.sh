@@ -17,9 +17,14 @@ the same fixed point as ./tetra and ./t.
 --self-host -o FILE   Write a new native executable without changing either launcher.
 --self-host-check     Verify a bootstrap without installing, then run the self-check tests
                       of the native test core.
+--second-seed [COMPILER]
+                      Check that an older compiler gives the bytes of the seed. The default is
+                      the seed before the stored one in the history of Git. Do it before a release
+                      and after each new seed: only an older seed shows a defect that copies itself
+                      from compiler to compiler.
 --compact             Pack the verified compiler with UPX before installation.
                       Override UPX with TETRA_BOOTSTRAP_UPX.
-TETRA_STAGE0 may name a trusted native Tetra executable instead of the bundled seed.
+TETRA_STAGE0 may name a trusted installed Tetra compiler instead of the stored seed.
 The stages are built in memory. TETRA_BOOTSTRAP_RAM names another tmpfs directory than
 /dev/shm, or is off. Launchers that already have the right bytes are not written again.
 USAGE
@@ -28,6 +33,39 @@ USAGE
 self_check() {
   bash "$script_dir/selfhost.sh"
   exec bash "$script_dir/verify" run group:self-check
+}
+
+second_seed() {
+  local older="$1" revision seed=tetra-compiler/seed/linux-x64.gz stored
+  if ! second="$(mktemp -d /dev/shm/tetra-second.XXXXXXXX 2> /dev/null)"; then
+    mkdir -p .cache
+    second="$(mktemp -d "$repo_root/.cache/tetra-second.XXXXXXXX")"
+  fi
+  trap 'rm -rf -- "$second"' EXIT
+  if [[ -z $older ]]; then
+    for revision in $(git log --format=%H -- "$seed"); do
+      git show "$revision:$seed" > "$second/older.gz" 2> /dev/null || continue
+      if cmp -s "$second/older.gz" "$seed"; then continue; fi
+      # A seed without its own runtime (before 2026-12-26) builds only the sources of its time.
+      if [[ $(gzip -dc "$second/older.gz" | tail -c 8 | tr -d "\0") == T4ASSET1 ]]; then
+        older="$second/older"
+        break
+      fi
+    done
+    if [[ -z $older ]]; then
+      echo "bootstrap: the history has no other seed; name an older compiler" >&2
+      exit 1
+    fi
+    gzip -dc "$older.gz" > "$older"
+    chmod 700 "$older"
+    echo "Older seed: $revision"
+  fi
+  env -u TETRA_STAGE0 bash "$script_dir/selfhost.sh" -o "$second/stored" > /dev/null &
+  stored=$!
+  TETRA_STAGE0="$older" bash "$script_dir/selfhost.sh" -o "$second/tetra" > /dev/null
+  wait "$stored"
+  cmp "$second/stored" "$second/tetra"
+  echo "Both seeds give the same compiler: $(sha256sum < "$second/tetra" | cut -d' ' -f1)"
 }
 
 invalid() {
@@ -167,6 +205,10 @@ case "$1" in
   --self-host-check)
     (( $# == 1 )) || invalid
     self_check
+    ;;
+  --second-seed)
+    (( $# <= 2 )) || invalid
+    second_seed "${2:-}"
     ;;
   --self-host)
     [[ $# == 3 && $2 == -o && -n $3 ]] || invalid

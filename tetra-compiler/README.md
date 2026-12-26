@@ -17,7 +17,8 @@ bash scripts/dev/bootstrap.sh
 ```
 
 The script checks both SHA-256 values in `tetra-compiler/seed/linux-x64.sha256` before
-running the unpacked Tetra compiler. It builds stage 1 from source. Stages 2 and 3 also
+running the unpacked Tetra compiler. The seed may be [older](#seed) than the sources. It builds
+stage 1 with their library and its own runtime. Stages 2 and 3 also
 use `--bundle-toolchain` to include the standard library, templates and runtime providers.
 The compiler processes have an empty `PATH`. The script checks the static ELF images,
 compares stages 2 and 3 byte for byte, runs a compiled program and runs a native test.
@@ -29,7 +30,7 @@ The compiler syncs every output, so files that live for seconds would still wear
 script therefore builds in `/dev/shm` and uses `.cache/` only without enough memory. Do the same
 with programs of your own that you delete afterwards, and remove their directory at the end.
 
-To rebuild from an existing trusted native compiler without changing the launchers:
+To rebuild from a trusted installed compiler without changing the launchers:
 
 ```sh
 work=$(mktemp -d /dev/shm/tetra-native-XXXXXXXX)
@@ -44,12 +45,38 @@ a trusted executable: ELF checks do not authenticate its origin.
 
 The installed compiler verifies bundled assets on access. A plain `build tetra-compiler`
 creates a compiler for use with the source tree. A standalone build needs the bundle.
-For asset maintenance, the [Tetra generator](../tools/native_assets/README.md) checks the
-catalogs and pins. The reference remains `python3 -B scripts/tools/selfhost_assets.py`.
-After reviewing changed inputs, use `--emit library`, `--emit standard` or
-`--emit toolchain` to print the corresponding index. Update the matching SHA-256 in
-`frontend/providers.t4` or `runtime/bundle.t4`. Regenerate the toolchain index last.
-Run the check again before rebuilding.
+`runtime/pins.t4` lists the embedded files with their digests. After a change in one of them run
+`bash scripts/dev/reseed.sh`. The [asset tool](../tools/native_assets/README.md) explains the rows.
+The compiler looks for these files below the `-I` roots, then in itself, then in the checkout that
+holds it.
+
+## Seed
+
+The seed is an installed compiler of an earlier state. It stays while it builds the sources, so
+most changes do not touch it and parallel branches do not conflict in it. An older and a newer seed
+give the same `./tetra`, because stage 1 already behaves as the sources say, and it builds
+stage 2.
+
+`reseed.sh` tries the seed and renews it only when it fails. This happens when the compiler, its
+library or the test core start to use something that the seed does not know: new syntax or a new
+name that only the compiler provides. Commit such a seed together with its cause. If two branches
+renew it, merge the sources, take either seed and run `reseed.sh` again. `--renew-seed` asks for a
+new one.
+
+Equal stages 2 and 3 do not prove that a compiler is right. A defect that copies itself, such as a
+wrong value of a character that the compiler also uses to read that character, gives equal
+stages. A compiler from before the defect does not have it. So run this after each new seed and
+before each release:
+
+```sh
+bash scripts/dev/bootstrap.sh --second-seed
+bash scripts/dev/bootstrap.sh --second-seed /path/to/older/tetra
+```
+
+The first command takes the last other seed from the history of Git, the second one an installed
+compiler of your choice. Different bytes stop with an error. Then find the first commit whose
+compiler differs and do not release. Seeds from before 2026-12-26 carry no runtime and cannot be
+used.
 
 ## Test the checkout
 
@@ -248,7 +275,7 @@ verdicts of the reference compiler and every reviewed difference from it. The su
 ## Recovery
 
 The seed is the only way to build the compiler from nothing. Restore a damaged seed and its
-checksum file from Git. Another trusted native compiler can replace the seed:
+checksum file from Git. Another trusted installed compiler can replace the seed:
 
 ```sh
 TETRA_STAGE0=/path/to/tetra bash scripts/dev/bootstrap.sh

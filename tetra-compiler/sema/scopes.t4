@@ -4,6 +4,7 @@ module sema.scopes
 import frontend.lexer as lex
 import runtime.output as bin
 import runtime.host as host
+import runtime.limits.{ MODULES }
 import sema.ipv6 as ipv6
 
 pub const ENV_READ: Int = 1
@@ -12,7 +13,7 @@ pub const FOREIGN: Int = 3
 pub const FS_READ: Int = 4
 pub const FS_WRITE: Int = 5
 pub const CONNECT: Int = 6
-var heads: [512]Int
+var heads: [MODULES]Int
 var next: [4096]Int
 var op: [4096]Int
 var targets: [4096]Int

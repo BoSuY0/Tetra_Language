@@ -414,13 +414,24 @@ uses io, link:
     flush(2, at)
     return 2
 
+// A cached compiler needs no stage 1, but some rows hand it to their tests.
+func prepare_second() -> Bool
+uses io:
+    for i in 0..<planned:
+        var at = next_field(col.at(plan, i), "arg", 0)
+        while at != 0:
+            if contains(field_value, "{seed}"):
+                return first_stage()
+            at = next_field(col.at(plan, i), "arg", at)
+    return true
+
 func engine(begin: i64, asked: Int) -> Int
 uses io, link:
     let signals = signal_file(CHILD | 16384i64)
     var need_compiler = false
     for i in 0..<planned:
         need_compiler = need_compiler || needs_compiler(col.at(plan, i))
-    if need_compiler && !prepare_compiler():
+    if need_compiler && (!prepare_compiler() || !prepare_second()):
         let at = bin.pos()
         bin.raw("FAIL    the compiler does not build from the copied sources\n")
         flush(1, at)

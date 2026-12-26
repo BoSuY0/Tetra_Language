@@ -8,7 +8,7 @@ uses io:
     return classify(str.literal("lib/core/invalid.t4"))
 
 func controls() -> Int
-uses io:
+uses alloc, io, mem:
     core = true
     // TestRejectsSurfaceImportFromCore and neighboring names.
     let issue = sample("module lib.core.invalid\n\nimport lib.core.surface as ui\n")
@@ -25,30 +25,37 @@ uses io:
         "comment or unrelated prefix classified as a dependency")
     require(external(wire.text_view("packages.tetra-surface.ui")), "missed package marker")
 
-    // TestRejectsTransitiveCompilerDependency, including its back edge.
     core = false
-    let src = vertex(str.literal("frontend"))
-    let mid = vertex(str.literal("ir"))
-    edge(src, mid)
-    edge(mid, src)
-    edge(mid, vertex(str.literal("codegenerator")))
-    require(reaches(src, "codegen") == 0, "cycle or prefix is not a boundary")
-    edge(mid, vertex(str.literal("codegen.x64")))
-    require(str.is(reaches(src, "codegen"), "compiler boundary: frontend -> ir -> codegen.x64"),
-        "wrong transitive compiler path")
-    edge(src, vertex(str.literal("codegen")))
-    require(str.is(reaches(src, "codegen"), "compiler boundary: frontend -> codegen"),
-        "not a shortest path")
-    let check = vertex(str.literal("sema.types"))
-    edge(check, vertex(str.literal("link.object")))
-    require(str.is(reaches(check, "link"), "compiler boundary: sema.types -> link.object"),
-        "missed semantic dependency")
-    // The compatibility modules re-export selected names. A public import
-    // still adds a real edge, even across a line break or a module fragment.
-    sample("module sema.example\nimport shared.writer as w")
-    sample("module shared.writer\npub import link.image.{\n    pos, rewind\n}")
-    let example = vertex(str.literal("sema.example"))
-    require(str.is(reaches(example, "link"),
-        "compiler boundary: sema.example -> shared.writer -> link.image"),
-        "missed transitive re-export")
-    return stream.write(1, wire.text_view("Core and compiler boundary controls passed.\n"))
+    failures = 0
+    for i in 0..<edges + 1:
+        links[i] = 0
+    edges = 0
+    for i in 1..<vertices + 1:
+        heads[i] = 0
+        present[i] = false
+    vertices = 0
+    let rules = "sealed program\nin program\nlayer ground\nin ground top.shared\n" +
+        "layer top\nin top\nknots ground top 1\nknots top ground 1\n"
+    read_layers(wire.text_view(rules))
+    // A module of several files counts each import once, also a re-export across lines.
+    sample("module ground.known\nimport top.a as a")
+    sample("module ground.known\npub import top.a.{\n    one, two\n}")
+    sample("module top.a\nimport ground.known as g\nimport lib.core.wire as w\nimport program.heap")
+    sample("module top.sharedness\nimport ground.known as g")
+    sample("module program.heap")
+    judge()
+    require(failures == 2 && wrong == 2, "wrong number of layer violations")
+    require(str.is(issues[0], "top imports less from ground: lower its knots row"),
+        "missed a lower number of knots")
+    require(str.is(issues[1], "top.a must not import program.heap"), "missed a sealed layer")
+    // The longest row decides: top.shared belongs to the ground.
+    sample("module top.shared\nimport top.a as a")
+    sample("module other.new")
+    failures = 0
+    for i in 0..<knots.len:
+        knots[i] = 0
+    judge()
+    require(failures == 5 && str.is(issues[0], "ground.known must not import top.a") &&
+        str.is(issues[1], "other.new has no layer") &&
+        str.is(issues[4], "top.shared must not import top.a"), "missed a new module or knot")
+    return stream.write(1, wire.text_view("Core and layer controls passed.\n"))

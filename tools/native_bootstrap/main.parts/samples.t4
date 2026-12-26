@@ -104,7 +104,7 @@ uses io:
     var cmd = namespace_command(project, false)
     mount(cmd, paths.child(proof_root, "tetra"), "/bin/tetra")
     mount(cmd, paths.child(proof_root, "source"), "/src")
-    tokens(cmd, "--setenv TETRA_SELFHOST_SEED_TYPE native --chdir /src --", true)
+    tokens(cmd, "--chdir /src --", true)
     launches += 1
     return cmd
 

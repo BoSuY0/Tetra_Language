@@ -76,10 +76,10 @@ Run `./t test lib examples packages` for the checkout's Tetra tests.
 See [the native compiler guide](tetra-compiler/README.md) for reproducible
 rebuilds and target tools.
 
-`check` and `build` are the core user workflow: `check` gives the same
-semantic safety feedback without writing an artifact, and `build` emits the
-program. `run`, `test`, `smoke`, metadata, and release commands remain tooling
-around that workflow, not extra safety levels.
+`check` and `build` are the core user workflow: `check` runs the whole
+build without writing an artifact, and `build` also emits the program. `run`,
+`test`, `smoke`, metadata, and release commands remain tooling around that
+workflow, not extra safety levels.
 
 Use `./tetra prove examples/cli/contracts/main.t4` to check integer contracts
 and nonzero divisors. See [static checks](docs/spec/static_checks.md) for
