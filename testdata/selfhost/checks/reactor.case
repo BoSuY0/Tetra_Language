@@ -82,6 +82,20 @@ _ ^$
 +     unsafe:
 +         return await probe(core.cap_io())
 )
+( stopper
+: signal.sh
++ # signal.sh PROGRAM NAME...: send the signals to the program and wait for a line before each.
++ program=$1
++ shift
++ [[ $program != ignoring ]] || program=sleeps
++ exec 3< <([[ $program != sleeps ]] || trap "" INT TERM; exec ./$program 2>errors)
++ for name; do
++     read -r line <&3
++     kill -s "$name" $!
++ done
++ wait $!
++ echo "$line $?" "$(/usr/bin/cat errors - <&3)"
+)
 = waits for descriptors let other actors run
 . waits
 % WORKERS 1 2
@@ -152,19 +166,95 @@ $ /usr/bin/llvm-objdump --macho --dyld-info waits
 + uses io, runtime:
 +     print("ready\n")
 +     return core.sleep_ms(5000)
-: signal.sh
-+ # signal.sh NAME: stop the waiting program.
-+ exec 3< <(exec ./sleeps 2>errors)
-+ read -r line <&3
-+ kill -s "$1" $!
-+ wait $!
-+ echo "$line $?" "$(/usr/bin/cat errors - <&3)"
+. stopper
 % TARGET linux-x64 linux-x86
 $ tetra build --target={TARGET} -o sleeps sleeps.t4
-$ /usr/bin/bash signal.sh TERM
+$ /usr/bin/bash signal.sh sleeps TERM
 ^ ^ready 143\s*$
-$ /usr/bin/bash signal.sh INT
+$ /usr/bin/bash signal.sh ignoring INT
 ^ ^ready 130\s*$
+%
+= a signal ends a busy program, also one without any stack left
+: busy.t4
++ module busy
++
++ import lib.core.os as os
++ import lib.core.string as string
++
++ func dig(depth: Int, spins: Bool) -> Int
++ uses io, runtime:
++     if depth > 0:
++         return dig(depth - 1, spins) + depth % 3
++     print("ready\n")
++     var n = 1
++     while spins && n != 0:
++         n = n * 5 + 2 & 65535 | 1
++     return 0
++
++ func main() -> Int
++ uses alloc, io, mem, runtime:
++     let args = os.args()
++     var depth = 0
++     for i in 0..<args[1].len:
++         depth = depth * 10 + args[1][i] as Int - 48
++     core.sleep_ms(1)
++     return dig(depth, args.len > 2) & 0
+: deepest.sh
++ # Find the greatest depth that the stack has room for, and stop the program there.
++ ulimit -c 0
++ low=0
++ high=65536
++ while ((high - low > 1)); do
++     middle=$(((low + high) / 2))
++     if ./busy $middle >ready 2>errors; then low=$middle; else high=$middle; fi
++ done
++ ((low > 100 && high < 65536)) || exit 1
++ for depth in 0 $low; do
++     exec 3< <(exec ./busy $depth spins 2>errors)
++     read -r line <&3
++     kill -TERM $!
++     wait $!
++     echo "$line $?" "$(/usr/bin/cat errors - <&3)"
++ done
+% TARGET linux-x64 linux-x86
+$ tetra build -I @/. --target={TARGET} -o busy busy.t4
+$ /usr/bin/bash deepest.sh
+^ ^ready 143\s*\nready 143\s*$
+%
+= the first signal asks a server to stop, and its calls go on
+: drains.t4
++ module drains
++
++ import lib.sys.linux as linux
++
++ var word: [1]u64
++
++ func beat() -> Int
++ uses actors, io, runtime:
++     var n = 0
++     while n < 1000000:
++         core.sleep_ms(1)
++         n += 1
++     return n
++
++ func main() -> Int
++ uses actors, capability, io, runtime:
++     unsafe:
++         let fd = core.shutdown_fd(core.cap_io())
++         core.spawn("beat")
++         print("ready\n")
++         if core.wait_fd(fd, 1, -1, core.cap_io()) != 1:
++             return 1
++         if linux.read(fd as i64, word.ptr as *mut u8, 8usize) != 8i64 || word[0] != 2u64:
++             return 2
++         core.sleep_ms(20)
++         print("stopping\n")
++         return core.sleep_ms(5000)
+. stopper
+% TARGET linux-x64 linux-x86
+$ tetra build -I @/. --target={TARGET} --actor-workers=1 -o drains drains.t4
+$ /usr/bin/bash signal.sh drains INT TERM
+^ ^stopping 143\s*$
 %
 # The program ends when the observer closes descriptor 3.
 : closed.t4
@@ -175,4 +265,4 @@ $ /usr/bin/bash signal.sh INT
 +         return core.wait_fd(3, 1, -1, core.cap_io()) - 16
 $ tetra build -o closed closed.t4
 $ {live} guards ./closed
-" actor and reactor stacks lie between guard pages\n
+" actor and signal stacks lie between guard pages\n

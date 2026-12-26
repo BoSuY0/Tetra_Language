@@ -1,0 +1,84 @@
+// Deep calls use many pages of a stack. When the program waits, the pages below the waiting
+// frames go back, and the frames keep their values.
+module deep_calls
+
+import lib.sys.linux as linux
+
+var report: [2048]u8
+var letters: [5]u8
+
+// The KiB of the process that no file holds.
+func own() -> Int
+uses io:
+    unsafe:
+        let name = "/proc/self/smaps_rollup\x00"
+        let fd = linux.openat(-100i64, name.ptr, 0u64, 0u32)
+        let count = linux.read(fd, report.ptr as *mut u8, 2048usize) as Int
+        linux.close(fd)
+        return field(letters, count)
+
+// The number after the word that starts with these letters.
+func field(start: borrow []u8, count: Int) -> Int:
+    for i in 0..<count - 64:
+        var same = 0
+        while same < start.len && report[i + same] == start[same]:
+            same += 1
+        if same == start.len:
+            var at = i
+            var number = 0
+            while report[at] < 48u8 || report[at] > 57u8:
+                at += 1
+            while report[at] >= 48u8 && report[at] <= 57u8:
+                number = number * 10 + report[at] as Int - 48
+                at += 1
+            return number
+    return -1
+
+func deep(n: Int, step: Int) -> Int:
+    if n == 0:
+        return step
+    let below = deep(n - 1, step + 1)
+    return below + n - step
+
+// Answer each number from a deep call. Zero ends the actor.
+func diver() -> Int
+uses actors:
+    var sum = 0
+    while true:
+        let n = core.recv()
+        if n == 0:
+            return sum
+        sum += deep(n, 0)
+        core.send(core.sender(), sum)
+    return sum
+
+func main() -> Int
+uses actors, io, runtime:
+    letters[0] = 65u8
+    letters[1] = 110u8
+    letters[2] = 111u8
+    letters[3] = 110u8
+    letters[4] = 121u8
+    let expected = deep(800, 0)
+    let first = core.spawn("diver")
+    let second = core.spawn("diver")
+    core.send(first, 800)
+    let one = core.recv()
+    core.send(second, 800)
+    if core.recv() != expected || one != expected:
+        return 1
+    core.send(second, 0)
+    let before = own()
+    core.sleep_ms(400)
+    let calm = own()
+    // Three stacks had 800 frames each. One actor waits, and one ended.
+    if before - calm < 72:
+        return 2
+    for round in 2..<5:
+        core.send(first, 800)
+        if core.recv() != round * expected:
+            return 3
+        core.sleep_ms(150)
+    if own() > calm + 12:
+        return 4
+    return 0

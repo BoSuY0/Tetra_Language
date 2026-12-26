@@ -31,6 +31,7 @@ var shared: Bool
 var exposed: Bool
 var cache_lines: Bool
 var serial: Bool
+var alone: Bool
 var local_heaps: Bool
 var arena_used: Bool
 var lasting: Bool
@@ -126,9 +127,12 @@ pub const TAKEN_BYTES: Int = 8
 pub const GROUND: Int = 9
 pub const CEILING: Int = 10
 pub const LOCK: Int = 11
+pub const LEAF: Int = 12
+pub const ORIGIN: Int = 13
 var quick_ids: [11]Int
-var cells: [12]Int
+var cells: [14]Int
 var ground_bytes: Int
+var leaf_bytes: Int
 var collect_id: Int
 var first_id: Int
 var thread_id: Int
@@ -190,8 +194,12 @@ func cell_name(i: Int) -> String:
         return "ground"
     case 10:
         return "ceiling"
-    case _:
+    case 11:
         return "lock"
+    case 12:
+        return "first_leaf"
+    case _:
+        return "origin"
 
 func find(unit: Int, kind: Int, name: borrow String) -> Int
 uses io:
@@ -216,6 +224,8 @@ uses io:
     bind_cell(unit, GROUND)
     bind_cell(unit, CEILING)
     bind_cell(unit, LOCK)
+    bind_cell(unit, LEAF)
+    bind_cell(unit, ORIGIN)
     bind_ground(unit)
     if whole():
         bind_cell(unit, PHASE)
@@ -269,17 +279,15 @@ pub const ARENA_FITS: Int = 3
 pub func arena(i: Int) -> Int:
     return arena_ids[i]
 
-// Only this compiler can give a new thread its heap. A thread made by C, by linked objects
-// or by assembly shares one heap with the others, behind a lock. C can only run a thread
-// here if it holds the address of a function of the program.
-// Without any thread one heap serves a program that only makes system calls.
-func one_heap_each() -> Bool:
-    if !process_heap() || interfaces.memory() || host.large_model():
-        arena_used = false
-        return false
-    if serial && !arena_used:
-        return false
-    var threads = false
+// The threads that can use the heap. This compiler makes the known ones. Others come from C, from
+// linked objects or from assembly. C can only run a thread here if it holds the address of a
+// function of the program.
+const ONE_THREAD: Int = 0
+const KNOWN_THREADS: Int = 1
+const OTHER_THREADS: Int = 2
+
+func thread_kind() -> Int:
+    var kind = ONE_THREAD
     var caller = 0
     var i = 0
     while i < ir.pc():
@@ -287,15 +295,27 @@ func one_heap_each() -> Bool:
         if tag == ir.ENTER:
             caller = ir.aux(i)
         if tag == ir.THREAD || tag == ir.SWITCH && ir.arg(i) == 2:
-            threads = true
-        if tag == ir.IMPORT || tag == ir.C_ENTRY || tag == ir.ASSEMBLY ||
-           tag == ir.X86_TEMPLATE && ir.arg(i) != ir.DIGEST_BLOCKS_TEMPLATE &&
-           !sym.unit_is(sym.owner(caller), "lib.core.wire") ||
-           tag == ir.SYSTEM && ir.arg(i) == -1 && !sym.unit_is(sym.owner(caller), "lib.sys.linux"):
-            arena_used = false
-            return false
+            kind = KNOWN_THREADS
+        if tag == ir.IMPORT || tag == ir.C_ENTRY ||
+           (tag == ir.ASSEMBLY || tag == ir.SYSTEM && ir.arg(i) == -1 ||
+           tag == ir.X86_TEMPLATE && ir.arg(i) != ir.DIGEST_BLOCKS_TEMPLATE) &&
+           !sym.unit_is(sym.owner(caller), "lib.core.wire") &&
+           !sym.unit_is(sym.owner(caller), "lib.sys.linux"):
+            return OTHER_THREADS
         i += 1
-    return threads
+    return kind
+
+// Only this compiler can give a new thread its heap. Other threads share one heap, behind a
+// lock. Without any thread one heap serves the program.
+func one_heap_each(kind: Int) -> Bool:
+    if !process_heap() || interfaces.memory() || host.large_model():
+        arena_used = false
+        return false
+    if serial && !arena_used:
+        return false
+    if kind == OTHER_THREADS:
+        arena_used = false
+    return kind == KNOWN_THREADS
 
 pub func process_pair() -> Int:
     return binding
@@ -312,6 +332,10 @@ pub func enabled() -> Bool:
 pub func sequential() -> Bool:
     return serial
 
+// No other thread can use the heap at the same time. Actors can still take turns.
+pub func unshared() -> Bool:
+    return serial || alone
+
 pub func process_heap() -> Bool:
     return pooled && released && !host.legacy() && host.standalone_linux()
 
@@ -324,28 +348,32 @@ pub func whole() -> Bool:
 pub func regions() -> Bool:
     return whole() || extended && nested
 
-// The bytes that an image has in front of its variables for the first mapping of the heap:
-// a leaf of the map, a gap, the root of the map, the book and two records. So the used parts
-// of all these share a page with the variables.
+// The bytes that an image has around its variables for the first mapping of the heap: a gap, the
+// root of the map, the book and the first records in front of them, and a leaf of the map
+// behind the small ones. So the used parts of all these share a page.
 pub func ground() -> Int:
     if !process_heap() || host.large_model():
         return 0
     return ground_bytes
 
+pub func leaf() -> Int:
+    return leaf_bytes
+
 func constant(unit: Int, name: borrow String) -> Int
 uses io:
     return sym.value(find(unit, 1, name))
 
-// The same steps as in open_map() in runtime/heap.parts/spans.t4.
+// The same steps as in front_bytes() in runtime/heap.parts/spans.t4.
 func bind_ground(unit: Int) -> Int
 uses io:
     let record = constant(unit, "RECORD_BYTES")
-    let map = (constant(unit, "LEAF_WORDS") + constant(unit, "ROOT_WORDS")) * 8
+    let map = constant(unit, "ROOT_GAP") + constant(unit, "ROOT_WORDS") * 8
     var book = constant(unit, "TABLES")
     if constant(unit, "BOOK_END") > book:
         book = constant(unit, "BOOK_END")
-    ground_bytes = map + constant(unit, "HALF_PAGE") + (book * 8 + 15 + record & -record) +
-        2 * record
+    ground_bytes = (map + book * 8 + 15 + record & -record) +
+        constant(unit, "FIRST_RECORDS") * record
+    leaf_bytes = constant(unit, "LEAF_WORDS") * 8
     return ground_bytes
 
 // What the runtime of this program has to do, for the choice of its declarations.
@@ -670,7 +698,10 @@ uses io:
         released = true
     if pooled && !released:
         dynamic = true
-    local_heaps = one_heap_each()
+    let kind = thread_kind()
+    alone = kind == ONE_THREAD && host.format() == host.EXE && !host.system_link() &&
+        !host.has_provider() && !interfaces.memory()
+    local_heaps = one_heap_each(kind)
     return enabled()
 
 func root(unit: Int, name: borrow String) -> Int

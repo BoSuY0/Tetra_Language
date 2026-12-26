@@ -76,9 +76,9 @@ const SLOTS: Int = core.fiber_limit()
 const DEPTH: Int = core.fiber_depth()
 const CAPACITY: Int = core.fiber_messages()
 
-// The state of an actor is one number in each column below. The columns of 64 neighbours stand
-// together in one block, so a few actors use a few pages. A block never moves. The fault
-// reporter reads the first column, so TOP must stay there.
+// The state of an actor is a row with one number in each column below. A block has the rows of
+// 64 neighbours, so a few actors use one page. A block never moves. The fault reporter reads the
+// first column of each row, so TOP must stay there.
 const BLOCK: Int = 64
 const TOP: Int = 0
 const STACK: Int = 1
@@ -129,11 +129,16 @@ const TAIL: Int = 65
 // The first monitor that the actor owns and the first one that watches it.
 const WATCHES: Int = 67
 const WATCHED: Int = 68
+// The next stack that a waiting program looks at, see calm. Zero for a stack that is not listed.
+const USED: Int = 69
+// The size of a row in columns of 32 bits, which is even.
+const ROW: Int = 70
 // Each completed typed task owns up to 32 widened result slots until join.
-const RESULT_AT: Int = 17664
-const BLOCK_BYTES: Int = 34048
-const DIRECTORY: Int = 64
-var first_block: [4256]i64
+const RESULT_AT: Int = BLOCK * ROW * 4
+const BLOCK_BYTES: Int = RESULT_AT + BLOCK * 256
+// A directory starts among the small variables. Its first copy fills a page.
+const DIRECTORY: Int = 8
+var first_block: [4288]i64
 var first_directory: [DIRECTORY]i64
 // The directory of blocks. A larger copy replaces it. The old one stays readable, because a
 // worker or the fault reporter can still use it.
@@ -182,6 +187,8 @@ var option_bytes: [1]Int
 var session_epoch: Int
 var connected: Int
 var logical_time: Int
+// Whether nothing had a turn since the last wait began.
+var quiet: Bool
 var node: Int
 var epochs: [128]Int
 
@@ -200,7 +207,7 @@ func place(slot: Int, column: Int) -> *mut u64:
             let directory = tops[0] as usize as *const i64
             base = directory.offset((slot / BLOCK) as isize).read() as usize
         let first = base as *mut u64
-        return first.offset((column * BLOCK + (slot & BLOCK - 1)) as isize)
+        return first.offset(((slot & BLOCK - 1) * (ROW / 2) + column) as isize)
 
 func load(slot: Int, column: Int) -> u64:
     unsafe:
@@ -218,7 +225,7 @@ func get(slot: Int, column: Int) -> Int:
             let directory = tops[0] as usize as *const i64
             base = directory.offset((slot / BLOCK) as isize).read() as usize
         let first = base as *const i32
-        return first.offset((column * BLOCK + (slot & BLOCK - 1)) as isize).read()
+        return first.offset(((slot & BLOCK - 1) * ROW + column) as isize).read()
 
 func put(slot: Int, column: Int, value: Int) -> Int:
     unsafe:
@@ -227,7 +234,7 @@ func put(slot: Int, column: Int, value: Int) -> Int:
             let directory = tops[0] as usize as *const i64
             base = directory.offset((slot / BLOCK) as isize).read() as usize
         let first = base as *mut i32
-        first.offset((column * BLOCK + (slot & BLOCK - 1)) as isize).write(value)
+        first.offset(((slot & BLOCK - 1) * ROW + column) as isize).write(value)
     return slot
 
 // The payload stands first in a group. Local payloads are wider than the wire frame.
@@ -269,11 +276,11 @@ func set_note(at: Int, value: Int) -> Int:
         notes(at).write(value)
     return at
 
-// The first 32-bit column of one actor. The next column is BLOCK cells further.
+// The row of one actor in columns of 32 bits.
 func cells(slot: Int) -> *mut i32:
     unsafe:
         let base = block_of(slot) as *mut i32
-        return base.offset((slot & BLOCK - 1) as isize)
+        return base.offset(((slot & BLOCK - 1) * ROW) as isize)
 
 func abort() -> Int
 uses io:
@@ -287,13 +294,18 @@ uses io:
         return 0i64
     return base
 
+func wider(size: Int) -> Int:
+    if size == DIRECTORY:
+        return 512
+    return size * 2
+
 // Add an address to a directory. Return the directory, or zero if there is no memory.
 func enter(directory: i64, size: Int, index: Int, item: i64) -> i64
 uses io:
     var base = directory
     unsafe:
         if index == size:
-            base = map_area(size * 16)
+            base = map_area(wider(size) * 8)
             if base == 0i64:
                 return base
             let old = directory as usize as *const i64
@@ -320,7 +332,7 @@ uses io:
         core.fiber_syscall(11, block, BLOCK_BYTES)
         return false
     if index == directory_size:
-        directory_size *= 2
+        directory_size = wider(directory_size)
     tops[0] = base
     tops[1] = (index + 1) as i64
     return true
@@ -338,7 +350,7 @@ uses io:
         core.fiber_syscall(11, room, ROOM_BYTES)
         return false
     if room_count == rooms_size:
-        rooms_size *= 2
+        rooms_size = wider(rooms_size)
     rooms = base
     room_count += 1
     return true
@@ -362,6 +374,7 @@ func init() -> Int:
         core.actor_event(0, 1, 0)
         put(0, STARTED, 1)
         put(0, GENERATION, 1)
+        note_turn(0)
         put(0, AWAITED, -1)
     return current
 
@@ -565,15 +578,15 @@ func reserve(slot: Int, channel: Int) -> Int
 uses io:
     unsafe:
         let mine = cells(slot)
-        let state = mine.offset((STATE * BLOCK) as isize).read()
+        let state = mine.offset(STATE as isize).read()
         if state == 0:
             return -3
         if state == EXITED || state == STOPPING:
             return -4
         if channel == 0:
-            if mine.offset((CANCELED * BLOCK) as isize).read() != 0:
+            if mine.offset(CANCELED as isize).read() != 0:
                 return -4
-            if mine.offset((LENGTH * BLOCK) as isize).read() >= DEPTH:
+            if mine.offset(LENGTH as isize).read() >= DEPTH:
                 return -2
     return allocate(channel)
 
@@ -609,11 +622,11 @@ func publish(row: Int, slot: Int, channel: Int, source: actor, kind: Int, tag: I
         line.offset(3isize).write(tag)
         line.offset(4isize).write(words)
         line.offset(7isize).write(0)
-        let mine = cells(slot).offset((channel * BLOCK) as isize)
-        let length = mine.offset((LENGTH * BLOCK) as isize)
-        let tail = mine.offset((TAIL * BLOCK) as isize)
+        let mine = cells(slot).offset(channel as isize)
+        let length = mine.offset(LENGTH as isize)
+        let tail = mine.offset(TAIL as isize)
         if length.read() == 0:
-            mine.offset((HEAD * BLOCK) as isize).write(row)
+            mine.offset(HEAD as isize).write(row)
         else:
             set_note(tail.read() + 7, row)
         tail.write(row)
@@ -625,11 +638,11 @@ func publish(row: Int, slot: Int, channel: Int, source: actor, kind: Int, tag: I
 // The scheduler owns the queue until the caller copies out the result.
 func remove(slot: Int, channel: Int) -> Int:
     unsafe:
-        let mine = cells(slot).offset((channel * BLOCK) as isize)
-        let length = mine.offset((LENGTH * BLOCK) as isize)
+        let mine = cells(slot).offset(channel as isize)
+        let length = mine.offset(LENGTH as isize)
         if length.read() == 0:
             return -1
-        let head = mine.offset((HEAD * BLOCK) as isize)
+        let head = mine.offset(HEAD as isize)
         let row = head.read()
         let line = notes(row)
         let link = line.offset(7isize)
@@ -1838,6 +1851,16 @@ uses io, runtime:
             return away(id << 16 | epochs[id], low, frame[4] >> 24 & 255)
     return 0u64 as actor
 
+// Other hosts keep the memory of a stack until its actor ends.
+@cfg(reactor = "off | kqueue")
+func note_turn(slot: Int) -> Int:
+    return slot
+
+@cfg(reactor = "off | kqueue")
+func patience(timeout: Int) -> Int
+uses io, runtime:
+    return timeout
+
 @cfg(reactor = "epoll")
 func scheduler_time() -> i64
 uses runtime:
@@ -1920,10 +1943,17 @@ uses io, runtime:
         var retired = false
         var slot = next_turn(old)
         while slot >= 0:
-            let state = get(slot, STATE)
+            var state = 0
+            unsafe:
+                let mine = cells(slot)
+                state = mine.offset(STATE as isize).read()
+                if state == RUNNING:
+                    mine.offset(STARTED as isize).write(1)
+                    if mine.offset(USED as isize).read() == 0:
+                        note_turn(slot)
             if state == RUNNING:
                 current = slot
-                put(slot, STARTED, 1)
+                quiet = false
                 if slot != old:
                     core.fiber_switch(place(old, STACK), place(slot, STACK))
                 return 0
@@ -1942,7 +1972,7 @@ uses io, runtime:
         if core.fiber_logical_clock() && timeout >= 0:
             logical_time = logical_deadline(timeout)
         else:
-            pump(timeout)
+            pump(patience(timeout))
     return 0
 
 func park(reason: Int, until: Int, bounded: Bool) -> Int

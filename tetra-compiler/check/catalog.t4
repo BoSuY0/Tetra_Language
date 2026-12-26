@@ -209,8 +209,8 @@ pub func allocator_unit() -> Int:
 pub func telemetry_unit() -> Int:
     return counter_unit
 
-// The null pointer that lib.core.wire declares for the state of its buffer pool. In a Linux
-// x64 image it is the address of 24 zeroed words that change only through atomic exchanges.
+// The null pointer that lib.core.wire declares for the state of its buffer pool. In an image for
+// Linux on x86 it is the address of 24 zeroed words that change only through atomic exchanges.
 pub func pool() -> Int:
     return buffer_pool
 
@@ -1394,7 +1394,7 @@ uses io:
     if attrs.pending():
         attrs.attach(id)
     if category == 1 && lex.eq(name, "POOL") && imported(unit, "lib.core.wire") &&
-       targets.has(targets.OWNED_HEAP) && !host.tsir():
+       targets.has(targets.REACTOR) && !host.tsir():
         buffer_pool = id
     if category == 1 && lex.skip(lex.ASSIGN):
         if lex.is(word, lex.CONST) && lex.is(lex.at(), lex.LEFT):

@@ -14,7 +14,7 @@ pub func scope(local: Bool) -> Bool:
 
 // The result is in eax.
 pub func call(id: Int, args: Int) -> Int:
-    if !plan.sequential():
+    if !plan.unshared():
         ops.data(sym.storage())
         bin.pair(0x89, 0xc7)
         let retry = bin.pos()
@@ -26,7 +26,7 @@ pub func call(id: Int, args: Int) -> Int:
         bin.pair(0xeb, retry - bin.pos() - 2)
     ops.call(id)
     ops.adjust(args * 8)
-    if !plan.sequential():
+    if !plan.unshared():
         bin.pair(0x89, 0xc7)
         ops.data(sym.storage())
         bin.pair(0xc7, 0)

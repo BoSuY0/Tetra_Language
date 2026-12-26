@@ -1,0 +1,61 @@
+# The memory that a program has while it waits: only what it uses now.
+( program FILE
+$ tetra build -I @/. @/testdata/selfhost/{FILE}.t4 -o {FILE}
+$ {FILE}
+$ tetra build --target linux-x86 -I @/. @/testdata/selfhost/{FILE}.t4 -o {FILE}.narrow
+$ {FILE}.narrow
+)
+= a long array takes no page before its first use
+. program still_arrays
+= buffers share pages, and closed ones give their memory back
+. program quiet_buffers
+= the first list costs a page, and the records of the heap share theirs
+. program first_list
+= deep calls give their pages back when the program waits
+. program deep_calls
+$ tetra build --actor-workers=1 -I @/. @/testdata/selfhost/deep_calls.t4 -o one_worker
+$ one_worker
+= the elements of long arrays keep their places on every target with pages
+: places.t4
++ module places
++
++ var first: Int = 5
++ var bytes: [70001]u8
++ var words: [300]Int
++ var near: [32]Int
++ var last: Int = 6
++
++ func main() -> Int:
++     var wrong = 0
++     for i in 0..<bytes.len:
++         if bytes[i] != 0u8:
++             wrong += 1
++         bytes[i] = (i % 199) as u8
++     for i in 0..<words.len:
++         if words[i] != 0:
++             wrong += 1
++         words[i] = i
++     for i in 0..<near.len:
++         near[i] = -i
++     for i in 0..<bytes.len:
++         if bytes[i] as Int != i % 199:
++             wrong += 1
++     for i in 0..<words.len:
++         if words[i] != i:
++             wrong += 1
++     for i in 0..<near.len:
++         if near[i] != -i:
++             wrong += 1
++     return wrong + first + last - 4
+% TARGET linux-x64 linux-x86
+$ tetra run --target {TARGET} places.t4
+? 7
+%
+$ tetra build --target linux-arm64 places.t4 -o arm
+$ /usr/bin/qemu-aarch64 ./arm
+? 7
+$ tetra run --target wasm32-wasi places.t4
+? 7
+$ tetra build --target linux-x32 places.t4 -o places.x32
+$ tetra build --target windows-x64 places.t4 -o places.exe
+$ tetra build --target macos-arm64 places.t4 -o places.mac

@@ -731,6 +731,8 @@ uses io:
     if tag == ir.SWITCH:
         if a == 2:
             return threads.actor_worker()
+        if a == 3:
+            return threads.catch_signal()
         if a != 0:
             return context_switch()
         // The native ABI keeps temporaries on the stack. Save the frame pointer and
@@ -1174,9 +1176,9 @@ uses io:
 // Array descriptors sit beside sparse zero-fill storage. Under transparent huge
 // pages, initializing one descriptor can otherwise fault in 2 MiB per array.
 // This Linux hint is local to the static segment; the kernel may ignore it.
-func sparse_storage() -> Int:
+func sparse_storage(memory: Int) -> Int:
     let ahead = elf.leading()
-    if ahead + sym.storage() < 2097152:
+    if ahead + memory < 2097152:
         return 0
     bin.triple(0x48, 0x8d, 0x3d)
     links.data(0)
@@ -1184,7 +1186,7 @@ func sparse_storage() -> Int:
         bin.triple(0x48, 0x81, 0xef)
         bin.word(ahead)
     bin.byte0(0xbe)
-    bin.word(ahead + sym.storage())
+    bin.word(ahead + memory)
     bin.byte0(0xba)
     bin.word(15)
     bin.byte0(0xb8)
@@ -1360,6 +1362,10 @@ uses io:
     else if host.object():
         tobj.begin()
     else:
+        memory = dynamic.inherit(memory)
+        if !host.windows() && !host.macos() && !host.x32():
+            memory = heap.settle(memory)
+        memory = sym.place_elements(memory)
         if host.windows():
             pe.header()
         else if host.macos():
@@ -1368,12 +1374,11 @@ uses io:
             rel.export_reject_imports()
             elf32.header(memory)
         else:
-            memory = dynamic.inherit(memory)
             elf.report(fault.active())
-            elf.lead(plan.ground())
+            elf.lead(heap.leading())
             elf.header(memory)
             sysv.keep_environment()
-            sparse_storage()
+            sparse_storage(memory)
             if provider.active():
                 shadow.enable()
         storage.initialize()

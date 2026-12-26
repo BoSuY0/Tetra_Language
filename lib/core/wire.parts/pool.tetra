@@ -46,13 +46,27 @@ func word_of(base: ptr, index: Int) -> *mut u64:
         let words = base as *mut u64
         return words.offset(index as isize)
 
-// The blocks that hold the head of a chunk are never free.
-func reserved(rank: Int, group: Int) -> u64:
-    if group != 0:
-        return 0u64
-    let head = (TAKEN + (64 >> rank)) * 8
-    let blocks = (head + (1 << (SMALLEST + rank)) - 1) >> (SMALLEST + rank)
-    return (1u64 << (blocks as u64)) - 1u64
+// One bit at the start of each aligned run of free lines that is long enough for a block. The
+// argument has one bit per free line of a page.
+func runs(vacant: u64, rank: Int) -> u64:
+    if rank == 0:
+        return vacant
+    var starts = vacant & (vacant >> 1u64) & 0x5555555555555555u64
+    if rank > 1:
+        starts = starts & (starts >> 2u64) & 0x1111111111111111u64
+    if rank > 2:
+        starts = starts & (starts >> 4u64) & 0x101010101010101u64
+    if rank > 3:
+        starts = starts & (starts >> 8u64) & 0x1000100010001u64
+    if rank > 4:
+        starts = starts & (starts >> 16u64) & 0x100000001u64
+    if rank > 5:
+        starts = starts & (starts >> 32u64) & 1u64
+    return starts
+
+// The lines of a block at the start of a page.
+func lines_of(rank: Int) -> u64:
+    return ~0u64 >> ((64 - (1 << rank)) as u64)
 
 // The number of zeroes below the only set bit. Every shift of the de Bruijn number has
 // other upper six bits, and the table maps them back to the shift, written from '0' on.
@@ -63,30 +77,53 @@ func lowest(bit: u64) -> Int:
 @cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func claim(chunk: u64, rank: Int) -> usize
 uses io:
-    let groups = 64 >> rank
+    let lines = lines_of(rank)
     unsafe:
         let head = chunk as usize as *mut u64
-        let first = head.offset(FIRST as isize)
+        if __method.read(head.offset(FULL as isize)) >> (rank as u64) & 1u64 != 0u64:
+            return 0usize
+        let first = head.offset((FIRST + rank) as isize)
         let start = __method.read(first) as Int
-        var group = start
-        var left = groups
+        var page = start
+        var left = PAGES
         while left > 0:
-            let word = head.offset((TAKEN + group) as isize)
+            let word = head.offset((TAKEN + page) as isize)
             var old = __method.read(word)
-            while old != ~0u64:
-                let bit = ~old & (old + 1u64)
-                let seen = swap(word, old, old | bit)
+            var starts = runs(~old, rank)
+            while starts != 0u64:
+                let line = lowest(starts & (0u64 - starts))
+                let seen = swap(word, old, old | (lines << (line as u64)))
                 if seen == old:
-                    if group != start:
-                        first.write(group as u64)
-                    let block = group * 64 + lowest(bit)
-                    return chunk as usize + ((block as usize) << ((SMALLEST + rank) as usize))
+                    if page != start:
+                        first.write(page as u64)
+                    return chunk as usize + (page * PAGE + (line << SMALLEST)) as usize
                 old = seen
-            group = group + 1
-            if group == groups:
-                group = 0
+                starts = runs(~old, rank)
+            page = page + 1
+            if page == PAGES:
+                page = 0
             left = left - 1
+    fill(chunk, rank)
     return 0usize
+
+// Let the next searches for this size skip the chunk until one of its blocks is free again.
+// A block that became free during the search either sees the mark or is seen here.
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
+func fill(chunk: u64, rank: Int) -> void
+uses io:
+    unsafe:
+        let head = chunk as usize as *mut u64
+        let full = head.offset(FULL as isize)
+        var old = __method.read(full)
+        while true:
+            let seen = swap(full, old, old | (1u64 << (rank as u64)))
+            if seen == old:
+                break
+            old = seen
+        for page in 0..<PAGES:
+            if runs(~__method.read(head.offset((TAKEN + page) as isize)), rank) != 0u64:
+                full.write(0u64)
+                return
 
 // Private zeroed memory, or a negative Linux status.
 @cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
@@ -143,7 +180,7 @@ func take(size: Int) -> i64
 uses io:
     let kind = rank(size)
     unsafe:
-        let place = word_of(POOL, RINGS + kind)
+        let place = word_of(POOL, RING)
         let start = __method.read(place)
         var chunk = start
         var last = start
@@ -164,42 +201,76 @@ uses io:
         if fresh < 0i64:
             return fresh
         let head = fresh as usize as *mut u64
-        let blocks = head.offset(TAKEN as isize)
-        blocks.write(reserved(kind, 0))
+        let lines = head.offset(TAKEN as isize)
+        lines.write(HEAD)
         let own = claim(fresh as u64, kind)
         join(fresh as u64, last, place)
         return own as i64
 
-// Keep the pages of the group that became free last. Return those of the one before,
-// unless one of its blocks is in use again.
+// Give one free page back to Linux, unless one of its lines is in use again.
 @cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
-func rest(word: u64, rank: Int) -> void
+func return_page(place: usize) -> void
+uses io:
+    let chunk = place & ~((CHUNK - 1) as usize)
+    let page = ((place - chunk) / PAGE as usize) as Int
+    unsafe:
+        let head = chunk as *mut u64
+        let word = head.offset((TAKEN + page) as isize)
+        if swap(word, 0u64, ~0u64) == 0u64:
+            linux.syscall3(MADVISE as u64, place as u64, PAGE as u64, MADV_DONTNEED as u64)
+            swap(word, ~0u64, 0u64)
+            let full = head.offset(FULL as isize)
+            if __method.read(full) != 0u64:
+                full.write(0u64)
+
+// Keep the memory of a page that became free, and give the one back that waits longest. So a
+// loop that needs a few pages in every turn keeps them, and all others go back.
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
+func rest(place: usize) -> void
 uses io:
     unsafe:
-        let place = word_of(POOL, RESTING + rank)
-        var old = __method.read(place)
-        while old != word:
-            let seen = swap(place, old, word)
+        for i in 0..<RESTS:
+            if __method.read(word_of(POOL, RESTING + i)) == place as u64:
+                return
+        let cursor = word_of(POOL, CURSOR)
+        let turn = __method.read(cursor)
+        cursor.write(turn + 1u64)
+        let slot = word_of(POOL, RESTING + (turn & (RESTS - 1) as u64) as Int)
+        var old = __method.read(slot)
+        while true:
+            let seen = swap(slot, old, place as u64)
             if seen == old:
                 break
             old = seen
-        if old == word || old == 0u64:
-            return
-        let chunk = old as usize & ~((CHUNK - 1) as usize)
-        let group = (old as usize - chunk) as Int / 8 - TAKEN
-        let extent = 64usize << ((SMALLEST + rank) as usize)
-        var from = chunk + group as usize * extent
-        let end = from + extent
-        if group == 0:
-            from = from + PAGE as usize
-        if from >= end:
-            return
-        let unused = reserved(rank, group)
-        let target = old as usize as *mut u64
-        if swap(target, unused, ~0u64) == unused:
-            let bytes = (end - from) as u64
-            linux.syscall3(MADVISE as u64, from as u64, bytes, MADV_DONTNEED as u64)
-            target.write(unused)
+        if old != 0u64 && old != place as u64:
+            return_page(old as usize)
+
+func blank(line: *const u64) -> Bool:
+    unsafe:
+        let first = __method.read(line) | __method.read(line.offset(1isize)) |
+            __method.read(line.offset(2isize)) | __method.read(line.offset(3isize))
+        let second = __method.read(line.offset(4isize)) | __method.read(line.offset(5isize)) |
+            __method.read(line.offset(6isize)) | __method.read(line.offset(7isize))
+        return first | second == 0u64
+
+// Clear the lines of a large block that are not zero: a page that nobody has used stays without
+// memory. A small block costs less without the question.
+func erase(base: usize, size: Int) -> void:
+    unsafe:
+        let words = base as *mut u64
+        var i: Int = 0
+        while i << 3 < size:
+            let line = words.offset(i as isize)
+            if size <= SMALL || !blank(line as *const u64):
+                line.write(0u64)
+                line.offset(1isize).write(0u64)
+                line.offset(2isize).write(0u64)
+                line.offset(3isize).write(0u64)
+                line.offset(4isize).write(0u64)
+                line.offset(5isize).write(0u64)
+                line.offset(6isize).write(0u64)
+                line.offset(7isize).write(0u64)
+            i = i + 8
 
 // Return the block of an open buffer. Refuse a block that is free already.
 @cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
@@ -207,34 +278,31 @@ func give(base: usize, size: Int) -> Int
 uses io:
     let kind = rank(size)
     let chunk = base & ~((CHUNK - 1) as usize)
-    let block = ((base - chunk) >> ((SMALLEST + kind) as usize)) as Int
-    let group = block >> 6
-    let bit = 1u64 << ((block & 63) as u64)
+    let place = (base - chunk) as Int
+    let page = place / PAGE
+    let mine = lines_of(kind) << (((place & (PAGE - 1)) >> SMALLEST) as u64)
     unsafe:
         let head = chunk as *mut u64
-        let word = head.offset((TAKEN + group) as isize)
+        let word = head.offset((TAKEN + page) as isize)
         var old = __method.read(word)
-        if old & bit == 0u64:
+        if old & mine != mine:
             return -linux.EINVAL
-        let lines = base as *mut Line
-        let blank = head.offset(ZEROES as isize) as *const Line
-        var i: Int = 0
-        while i << SMALLEST < size:
-            let next = lines.offset(i as isize)
-            next.write(__method.read(blank))
-            i = i + 1
+        erase(base, size)
         while true:
-            if old & bit == 0u64:
+            if old & mine != mine:
                 return -linux.EINVAL
-            let seen = swap(word, old, old & ~bit)
+            let seen = swap(word, old, old & ~mine)
             if seen == old:
                 break
             old = seen
-        let first = head.offset(FIRST as isize)
-        if (group as u64) < __method.read(first):
-            first.write(group as u64)
-        if old & ~bit == reserved(kind, group):
-            rest(word as usize as u64, kind)
+        let first = head.offset((FIRST + kind) as isize)
+        if (page as u64) < __method.read(first):
+            first.write(page as u64)
+        let full = head.offset(FULL as isize)
+        if __method.read(full) != 0u64:
+            full.write(0u64)
+        if old == mine:
+            rest(base & ~((PAGE - 1) as usize))
     return 0
 
 // Like `allocate`, for a large buffer that is needed often and for a short time. It takes one
@@ -268,14 +336,7 @@ uses io:
         return close(buffer)
     unsafe:
         let base = buffer.base as usize
-        let lines = base as *mut Line
-        let zero = 0usize
-        let blank = Line(words: [zero, zero, zero, zero, zero, zero, zero, zero])
-        var i: Int = 0
-        while i << SMALLEST < used:
-            let next = lines.offset(i as isize)
-            next.write(blank)
-            i = i + 1
+        erase(base, used)
         let value = base as u64 | ((size + PAGE - 1) / PAGE) as u64
         note(base, 0)
         for slot in 0..<SPARE_COUNT:

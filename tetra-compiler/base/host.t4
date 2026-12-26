@@ -378,6 +378,11 @@ pub func linux_reactor() -> Bool:
     return targets.has(targets.REACTOR) && !has(LOGICAL_CLOCK) && format() == EXE &&
         !has_provider() && !system_link() && !sandboxed()
 
+// The image has its own zeroed pages, and the system gives one only when the program uses it.
+pub func sparse_image() -> Bool:
+    return targets.has(targets.MANAGED) && !targets.has(targets.MODULE) && format() == EXE &&
+        !system_link() && !has_provider() && (!materializing() || structured() != 0)
+
 // A structured unit uses the same process ABI as its direct build. Foreign
 // hosts and the sandbox own their signal dispositions and failure protocol.
 pub func standalone_linux() -> Bool:

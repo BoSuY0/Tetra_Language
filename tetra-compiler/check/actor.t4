@@ -147,6 +147,7 @@ pub func builtin(t: Int) -> Bool:
        lex.eq(t, "fiber_worker") ||
        lex.eq(t, "fiber_release") ||
        lex.eq(t, "fiber_swap") ||
+       lex.eq(t, "fiber_catch") ||
        lex.eq(t, "fiber_syscall") ||
        lex.eq(t, "fiber_switch") ||
        lex.eq(t, "fiber_invoke") ||

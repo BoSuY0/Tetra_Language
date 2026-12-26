@@ -1,0 +1,123 @@
+// Small wire buffers of all sizes share pages, a buffer that nobody writes takes no memory, and
+// the memory of closed buffers goes back to the system.
+module quiet_buffers
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+const SLOTS: Int = 200
+
+var report: wire.Buffer
+
+// The private memory of this process in KiB.
+func private() -> Int
+uses io:
+    unsafe:
+        let name = wire.text_view("/proc/self/smaps_rollup\x00")
+        let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
+        let n = linux.read(fd, wire.write_ptr(report, 0, 8192), 8192usize) as Int
+        linux.close(fd)
+        let key = "\nAnonymous:"
+        for at in 0..<n - key.len:
+            var same = 0
+            while same < key.len && wire.byte_at(report, at + same) == key[same] as Int:
+                same += 1
+            if same == key.len:
+                var value = 0
+                for k in at + same..<n:
+                    let c = wire.byte_at(report, k)
+                    if c == 10:
+                        return value
+                    if c >= 48 && c < 58:
+                        value = value * 10 + c - 48
+    return -1
+
+func paint(buffer: inout wire.Buffer, size: Int, mark: Int) -> void:
+    for i in 0..<size:
+        wire.put_byte(buffer, i, (mark + i & 255) as u8)
+
+func painted(buffer: borrow wire.Buffer, size: Int, mark: Int) -> Bool:
+    for i in 0..<size:
+        if wire.byte_at(buffer, i) != (mark + i & 255):
+            return false
+    return true
+
+func wave(table: *mut wire.Buffer, size: Int, used: Int) -> Bool
+uses io:
+    unsafe:
+        for i in 0..<SLOTS:
+            var one = wire.allocate(size)
+            if one.status != 0 || !painted(one, 0, 0):
+                return false
+            paint(one, used, i)
+            table.offset(i as isize).write(one)
+        for i in 0..<SLOTS:
+            var one = table.offset(i as isize).read()
+            if !painted(one, used, i) || wire.close(one) != 0:
+                return false
+    return true
+
+// Buffers of all sizes come and go in a mixed order. Two owners of one byte notice each other,
+// and a new buffer holds zeroes.
+func mixed(table: *mut wire.Buffer) -> Bool
+uses io:
+    var random = 7
+    unsafe:
+        for i in 0..<SLOTS:
+            var closed = wire.empty()
+            table.offset(i as isize).write(closed)
+        for turn in 0..<30000:
+            random = random * 1103 + 12345 & 0xfffff
+            let slot = (random >> 3) % SLOTS
+            let place = table.offset(slot as isize)
+            var old = place.read()
+            let size = wire.capacity(old)
+            if size != 0 && (!painted(old, size, slot) || wire.close(old) != 0):
+                return false
+            random = random * 1103 + 12345 & 0xfffff
+            var one = wire.allocate(random >> 7 & (64 << (random >> 3 & 7) % 7) - 1 | 1)
+            for i in 0..<wire.capacity(one):
+                if wire.byte_at(one, i) != 0:
+                    return false
+            paint(one, wire.capacity(one), slot)
+            place.write(one)
+        for i in 0..<SLOTS:
+            var one = table.offset(i as isize).read()
+            if wire.close(one) != 0:
+                return false
+    return true
+
+func main() -> Int
+uses alloc, io, mem:
+    let bytes = SLOTS * sizeof(wire.Buffer) as Int
+    var hold = wire.allocate(8192)
+    report = wire.allocate(8192)
+    wire.put_byte(hold, 8191, 1u8)
+    unsafe:
+        let table = wire.write_ptr(hold, 0, bytes) as *mut wire.Buffer
+        if !wave(table, 64, 64) || private() < 0:
+            return 1
+        let start = private()
+        // One buffer of each size below a page.
+        var parts = 0
+        while parts < 6:
+            var one = wire.allocate(64 << parts)
+            wire.put_byte(one, 0, 1u8)
+            table.offset(parts as isize).write(one)
+            parts += 1
+        if private() > start + 4:
+            return 2
+        while parts > 0:
+            parts -= 1
+            var one = table.offset(parts as isize).read()
+            var copy = table.offset(parts as isize).read()
+            if wire.close(one) != 0 || wire.close(copy) != -linux.EINVAL:
+                return 3
+        // 200 pages that nobody writes, and 200 pages that are full.
+        if !wave(table, 4096, 0) || private() > start + 16:
+            return 4
+        if !wave(table, 4096, 4096) || private() > start + 48:
+            return 5
+        if !mixed(table) || private() > start + 64:
+            return 6
+    return 0

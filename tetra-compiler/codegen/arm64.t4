@@ -419,10 +419,14 @@ uses io:
         return push(31)
     return narrow(ty)
 
-func descriptor(bytes: Int) -> Int:
+func descriptor(bytes: Int, distance: Int) -> Int:
     integer(0, bytes)
     emit(0xf9000040u32) // length
-    emit(0x91004041u32) // backing starts after the length and pointer
+    if distance == 16:
+        emit(0x91004041u32) // backing starts after the length and pointer
+    else:
+        integer(1, distance)
+        emit(0x8b010041u32) // add x1, x2, x1
     return emit(0xf9000441u32)
 
 func table(id: Int) -> Int
@@ -609,7 +613,7 @@ uses io:
 
 func buffer(offset: Int, length: Int, bytes: Int) -> Int:
     slot(offset)
-    descriptor(length)
+    descriptor(length, 16)
     if bytes != 0:
         if length != bytes:
             integer(0, bytes)
@@ -923,7 +927,7 @@ uses io:
 
 pub func generate() -> Int
 uses io:
-    var memory_bytes = storage.bytes()
+    var memory_bytes = sym.place_elements(storage.bytes())
     if host.bare():
         if memory_bytes > 0x4000000:
             return errors.fail("freestanding ARM64 data exceeds available memory")
@@ -941,7 +945,7 @@ uses io:
             table(id)
         if sym.kind(id) == 2 && sym.size(id) > 0:
             writable(sym.value(id))
-            descriptor(sym.size(id))
+            descriptor(sym.size(id), sym.backing(id) - sym.value(id))
         id += 1
     links.call_link(sym.value(sym.entry()))
     if host.bare():

@@ -106,7 +106,7 @@ uses io:
                 bin.triple(0x48, 0x8d, 5)
                 links.relative(start)
             else:
-                addressing.address(slot + 16, 0)
+                addressing.address(sym.backing(id), 0)
             addressing.accumulator(slot + 8, 0x89, true)
         id += 1
     return bin.pos()

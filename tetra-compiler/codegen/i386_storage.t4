@@ -32,7 +32,8 @@ uses io:
             if table:
                 ops.constant(storage.constant(id))
             else:
-                bin.triple(0x8d, 0x47, 16)
+                bin.pair(0x8d, 0x87)
+                bin.word(sym.backing(id) - slot)
             bin.triple(0x89, 0x47, 8)
         if last >= 0 && owner.fixed(id):
             ops.data(last)
@@ -40,7 +41,7 @@ uses io:
             ops.data(at)
             bin.pair(0x89, 7)
             bin.pair(0x89, 0xc7)
-            ops.data(sym.value(id) + 16)
+            ops.data(sym.backing(id))
             bin.pair(0x89, 7)
             bin.triple(0xc7, 0x47, 8)
             bin.word(sym.size(id) * stored.stride(sym.typ(id)))

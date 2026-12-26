@@ -77,14 +77,14 @@ uses io, link:
         actor = line(child)
         if actor != 1 && actor != 2:
             return false
-    let mask = blocked(child)
+    let mask = caught(child)
     var watched = 0
     if system:
         watched = watch(child)
     else:
         watched = awaited(child, 64)
     t.log("actor before data (0 absent, 1 local, 2 remote)", actor)
-    t.log("blocked signals (low bits)", mask)
+    t.log("caught signals (low bits)", mask)
     t.log("socket read watch", watched)
     if mask < 0 || watched < 0:
         return false

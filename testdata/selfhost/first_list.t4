@@ -1,0 +1,72 @@
+// The first list of a program costs one page for its elements and one for the records of the
+// heap, which share the page of the variables on a chip of 64 bits. Later lists of the same
+// kind need no more pages.
+module first_list
+
+import lib.core.collections.vector as vector
+import lib.sys.linux as linux
+
+@cfg(target_arch = "x64")
+const PAGES: Int = 1
+@cfg(target_arch = "x86")
+const PAGES: Int = 2
+
+var report: [2048]u8
+var letters: [5]u8
+
+// The KiB of the process that no file holds.
+func own() -> Int
+uses io:
+    unsafe:
+        let name = "/proc/self/smaps_rollup\x00"
+        let fd = linux.openat(-100i64, name.ptr, 0u64, 0u32)
+        let count = linux.read(fd, report.ptr as *mut u8, 2048usize) as Int
+        linux.close(fd)
+        return field(letters, count)
+
+// The number after the word that starts with these letters.
+func field(start: borrow []u8, count: Int) -> Int:
+    for i in 0..<count - 64:
+        var same = 0
+        while same < start.len && report[i + same] == start[same]:
+            same += 1
+        if same == start.len:
+            var at = i
+            var number = 0
+            while report[at] < 48u8 || report[at] > 57u8:
+                at += 1
+            while report[at] >= 48u8 && report[at] <= 57u8:
+                number = number * 10 + report[at] as Int - 48
+                at += 1
+            return number
+    return -1
+
+// Use the pages of the stack that the calls below need.
+func deep(n: Int) -> Int:
+    if n == 0:
+        return 0
+    return deep(n - 1) + 1
+
+func main() -> Int
+uses alloc, io, mem:
+    letters[0] = 65u8
+    letters[1] = 110u8
+    letters[2] = 111u8
+    letters[3] = 110u8
+    letters[4] = 121u8
+    own()
+    if deep(200) != 200:
+        return 1
+    let before = own()
+    if before <= 0:
+        return 1
+    var numbers = vector.new<Int>()
+    vector.push<Int>(numbers, 7)
+    let one = own()
+    if one > before + PAGES * 4:
+        return 2
+    var others = vector.new<Int>()
+    vector.push<Int>(others, 8)
+    if own() != one:
+        return 3
+    return vector.as_slice<Int>(numbers)[0] + vector.as_slice<Int>(others)[0] - 15

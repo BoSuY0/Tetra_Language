@@ -22,6 +22,7 @@ const LOAD: Int = 0x8b
 const STORE: Int = 0x89
 const ADD: Int = 0x3
 const SUB: Int = 0x2b
+const XOR: Int = 0x33
 const COMPARE: Int = 0x3b
 const LEA: Int = 0x8d
 
@@ -387,6 +388,8 @@ func charge() -> Int:
 // Leave the span record of the address in rcx in rdx.
 func record() -> Int:
     registers(STORE, CX, AX)
+    global(XOR, AX, plan.cell(plan.ORIGIN))
+    bin.pair(STORE, 0xc2) // mov edx, eax
     shift(5, AX, 32)
     constant(7, AX, 32767)
     miss(ABOVE)
@@ -395,10 +398,9 @@ func record() -> Int:
     bin.pair(0x48, LOAD)
     bin.pair(0x3c, 0xc7)
     miss_empty(DI)
-    bin.pair(STORE, 0xc8)
-    bin.triple(0xc1, 0xe8, 16)
+    bin.triple(0xc1, 0xea, 16) // shr edx, 16
     bin.pair(0x48, LOAD)
-    bin.pair(0x14, 0xc7)
+    bin.pair(0x14, 0xd7) // mov rdx, [rdi + rdx * 8]
     return miss_empty(DX)
 
 // Find the slot of the payload in rcx through the page map. Only then read its header.

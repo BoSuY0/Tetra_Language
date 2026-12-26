@@ -129,6 +129,8 @@ uses io:
         return invoke(tag, a, b)
     if tag == ir.SWITCH && a == 2:
         return threads.helper()
+    if tag == ir.SWITCH && a == 3:
+        return threads.catch_signal()
     if tag == ir.SWITCH:
         return linux.switch_context(a != 0)
     if ir.threads(tag):
@@ -221,7 +223,7 @@ uses io:
     else if host.object():
         tobj.begin()
     else:
-        size = dynamic.inherit(linux.reserve_clock(size))
+        size = sym.place_elements(dynamic.inherit(linux.reserve_clock(size)))
         if !dynamic.inherits():
             place.export_reject_imports()
         elf.header(size)

@@ -31,6 +31,28 @@ pub func helper() -> Int:
     ops.bind(parent)
     return ops.narrow(1)
 
+// Like the function of the x64 threads. A call leaves the address of the code behind it, where
+// the kernel returns to after the handler.
+pub func catch_signal() -> Int:
+    ops.take(1)
+    ops.take(3)
+    bin.pair(0x6a, 0)
+    bin.byte0(0x68)
+    bin.word(0x4002)
+    bin.byte0(0xe8)
+    let after = bin.word(0)
+    linux.syscall(173)
+    ops.bind(after)
+    bin.byte0(0x68)
+    bin.word(0x1c000004)
+    bin.byte0(0x51)
+    bin.pair(0x89, 0xe1)
+    bin.pair(0x31, 0xd2)
+    ops.move(6, 8)
+    linux.syscall(174)
+    ops.adjust(20)
+    return ops.narrow(1)
+
 func arguments(id: Int, count: Int) -> Int
 uses io:
     let frame = workers.frame_size(id, count)

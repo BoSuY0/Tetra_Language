@@ -73,7 +73,7 @@ uses io, link:
         if i == 1:
             signal = 2
         var child = t.launch("child")
-        let ok = t.expects(child, "ready\n", 3000) && t.measure(child, "Threads:") >= 2 &&
+        let ok = t.expects(child, "ready\n", 3000) && t.measure(child, "Threads:") == 1 &&
             guarded(child)
         proc.kill(child, signal)
         t.require(t.stopped(child, 128 + signal, 4000) && ok, "stack guards and signal exit")

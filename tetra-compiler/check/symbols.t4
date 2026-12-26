@@ -67,6 +67,8 @@ var live: Int
 var local_epoch: Int
 var declarations: ptr
 var space: Int
+// The bytes of the elements that stand apart from the other variables.
+var apart: Int
 var frame: Int
 var active: Int
 var root: Int
@@ -674,6 +676,46 @@ pub func storage() -> Int:
 pub func global_storage(id: Int) -> Bool:
     return kinds[id] == 2 || kinds[id] == ROWS
 
+// The largest array that stands among the other variables. A longer one leaves only its length
+// and its address there, so a few pages hold everything small, and no page of its elements is
+// in use before the program uses it.
+const NEAR: Int = 256
+
+func array_bytes(id: Int) -> Int:
+    if types[id] > FUTURE_ARRAY:
+        return lengths[id] * scalar_stride(collection(8))
+    return lengths[id] * scalar_stride(types[id])
+
+// Only a function has island headers, so their column keeps the place of these elements.
+func set_apart(id: Int, bytes: Int) -> Bool:
+    if bytes <= NEAR || !host.sparse_image():
+        return false
+    apart += bytes + 15 & -16
+    island_headers[id] = -1
+    return true
+
+func stands_apart(id: Int) -> Bool:
+    return kinds[id] == 2 && lengths[id] > 0 && island_headers[id] != 0
+
+// The place of the first element of a fixed array.
+pub func backing(id: Int) -> Int:
+    if stands_apart(id):
+        return island_headers[id]
+    return values[id] + 16
+
+// Put these elements behind `bytes` bytes of variables, the arrays below a page first. Return
+// the size of all.
+pub func place_elements(bytes: Int) -> Int:
+    if apart == 0:
+        return bytes
+    var at = bytes + 15 & -16
+    for long in 0..<2:
+        for id in 1..<count() + 1:
+            if stands_apart(id) && (array_bytes(id) >= 4096) == (long == 1):
+                island_headers[id] = at
+                at += array_bytes(id) + 15 & -16
+    return at
+
 // Reserve optional process storage only after laying out source globals.
 // Unlike an explicit declaration, a failed placement can stay on the heap.
 pub func place_snapshot(words: Int) -> Int:
@@ -1138,12 +1180,15 @@ uses io:
         if future(ty):
             types[id] = ty + FUTURE_ARRAY
             width = scalar_stride(collection(8))
-        if length > (134217728 - space - 16) / width:
+        if length > (134217728 - space - apart - 16) / width:
             return lex.error(ids[id], "static data exceeds 128 MiB")
-        space += length * width + 23 & -8
+        if set_apart(id, length * width):
+            space += 16
+        else:
+            space += length * width + 23 & -8
     else if !record(ty):
         space += 8
-    if space > 134217728:
+    if space > 134217728 - apart:
         return lex.error(ids[id], "static data exceeds 128 MiB")
     return bind(id, base)
 

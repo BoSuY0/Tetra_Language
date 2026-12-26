@@ -83,6 +83,31 @@ pub func checkpoint() -> Int:
     syscall(234)
     return bin.byte0(0x58)
 
+// Let the function at the address on the stack run when the signal below it comes: on the
+// alternate stack, with both signals of the scheduler blocked. An interrupted system call starts
+// again if Linux can do this.
+pub func catch_signal() -> Int:
+    bin.pair(0x59, 0x5f)
+    bin.byte0(0x68)
+    bin.word(0x4002)
+    bin.triple(0x48, 0x8d, 5)
+    let restorer = bin.word(0)
+    bin.pair(0x50, 0x68)
+    bin.word(0x1c000000)
+    bin.byte0(0x51)
+    bin.triple(0x48, 0x89, 0xe6)
+    bin.pair(0x31, 0xd2)
+    bin.pair(0x41, 0xba)
+    bin.word(8)
+    syscall(13)
+    bin.triple(0x48, 0x83, 0xc4)
+    bin.pair(32, 0xe9)
+    let end = bin.word(0)
+    bind(restorer)
+    syscall(15)
+    bind(end)
+    return bin.byte0(0x50)
+
 // The pinned scheduler supplies a guarded, empty stack and a stable tid
 // word. Child code never returns through the parent's Tetra stack frame.
 pub func actor_worker() -> Int:

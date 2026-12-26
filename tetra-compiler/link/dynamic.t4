@@ -81,6 +81,16 @@ pub func inherits() -> Bool:
 pub func cell() -> Int:
     return environment
 
+// Whether the system loads C libraries into the process.
+pub func loads() -> Bool
+uses io:
+    if environment != 0:
+        return false
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.FOREIGN && !rel.export_defines(ir.arg(i)):
+            return true
+    return host.sharedlib()
+
 pub func prepare(memory: Int) -> Bool
 uses io:
     if environment != 0:

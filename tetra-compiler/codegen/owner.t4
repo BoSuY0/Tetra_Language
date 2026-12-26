@@ -58,7 +58,7 @@ uses io:
         if fixed(id):
             addressing.address(at, 0)
             addressing.accumulator(last, 0x89, true)
-            addressing.address(sym.value(id) + 16, 0)
+            addressing.address(sym.backing(id), 0)
             addressing.accumulator(at, 0x89, true)
             bin.byte0(0xb8)
             bin.word(sym.size(id) * stored.stride(sym.typ(id)))

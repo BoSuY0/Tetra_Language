@@ -56,7 +56,7 @@ func table(id: Int, words: Int) -> Int:
         bin.pair(0x6a, 0)
         return bin.pair(0x6a, 0)
     bin.triple(0x48, 0x8d, 5)
-    links.data(sym.value(id) + 16)
+    links.data(sym.backing(id))
     bin.pair(0x50, 0x68)
     return bin.word(sym.size(id) / words)
 

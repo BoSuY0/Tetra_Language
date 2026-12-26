@@ -19,11 +19,11 @@ pub func digest(row: borrow String) -> wire.View:
 
 // Lists of files. The toolchain index holds every file that an installed compiler carries.
 pub const TOOLCHAIN = "tetra-compiler/runtime/toolchain.index
-35128be599290751ae09ba25373a31eca60a546a676ddeb08f336fc80d3fcf4b"
+e96197fa6740c6fcefe61bb03a19abc05486f8613f006314a8942df0a6988983"
 pub const LIBRARY = "tetra-compiler/runtime/library.index
 d4d1c1a7f6935a027877bbffb09e235185323df31d751cc39ee99fecf3e20e62"
 pub const STANDARD = "tetra-compiler/runtime/standard.index
-1764f38c7b73becbbc908f3c8630f908ddd58d04959ecdec7f0b1ea04b9cd678"
+6b508ffff3e214b8d3a98501491d1356f76584a6bf6b304129519a698aaefef9"
 pub const TEMPLATES = "tetra-compiler/runtime/templates.index
 38144a4061d3c37da674b8d6f39bad33dc4ba87f32896557ed9b9eac90ed91eb"
 
@@ -35,7 +35,7 @@ pub const PRIVACY_TOKEN = "runtime/selfhost/privacy_token_linux_x64.tetra
 pub const FAULT_TRACE = "runtime/selfhost/fault_linux_x64.tetra
 6afeddead27808610126ea607c12008d047c04532ce37e1b4c7f789d920038ed"
 pub const FAULT_SIGNALS = "tetra-compiler/runtime/fault_signals.t4
-cc55bf3eacb2ca3201f99adb8223a0f7d44862205dabaabb084de0dd48a07abf"
+0a503cca4166a74e8b3517e7dc26de02f5ff15dd60a0fb859c2d58d627a3cd60"
 pub const TELEMETRY = "tetra-compiler/runtime/telemetry.t4
 bbc71f6669ebdb5c449576f85f9559cb877900d43ca50666513f11dfda324b8a"
 pub const HOLDERS = "tetra-compiler/runtime/holders.t4
@@ -48,7 +48,7 @@ pub const TEXT_EDITOR = "tetra-compiler/runtime/text_editor.t4
 2350ae77bf0aba106019458699cc45d721a34f46972888f323508b9ec44f3a75"
 
 pub const ACTORS = "tetra-compiler/runtime/actors.t4
-8a5d0381c2bb8242b6095236b2fec25366e92951ab96e2a6262cc197ac6633cc"
+854d0e4e7750b5b674bc2ada690c2b8454906febaaa497802ab7881b99457414"
 pub const ACTORS_DESCRIPTORS = "tetra-compiler/runtime/actors.parts/descriptors.t4
 55f1f82bc677f8b11905bf1a9a1cff96e6744918b884b4533a4fa629b33cbdb0"
 pub const ACTORS_DESKTOP = "tetra-compiler/runtime/actors.parts/desktop.t4
@@ -56,9 +56,9 @@ a2aa0dc3515d1c814e537e5a9569d9d2735ca1528ee39e272a43e2eb32268e58"
 pub const ACTORS_FUTURES = "tetra-compiler/runtime/actors.parts/futures.t4
 2081c37f75fd3ec276b047d20c5bdac002c7070c7a45a99b2353fa7eaac73353"
 pub const ACTORS_REACTOR = "tetra-compiler/runtime/actors.parts/reactor.t4
-1f1818e9b50ff8bf6687ea1a142be20e22cf0a86277cd65e1d6387fae0611099"
+ac750ac89adf7c3a90c6580b2674bfbce1a5ce4a97a4141a4b223f8310e567e3"
 pub const ACTORS_WORKERS = "tetra-compiler/runtime/actors.parts/workers.t4
-0ecdc0949e480537c1cdb3e92d9aea97f6fd32f4e4a647148277ce6f5297434e"
+b2bf43e27721a4310e32b9f123cb5df5ec509740319a23567f220c6a8ebf8a4b"
 
 pub const HEAP = "tetra-compiler/runtime/heap.t4
 30e91c3602942e329d360822c7645d98fbed0d5a427f333bad320e58180ba2b2"
@@ -77,7 +77,7 @@ pub const HEAP_LEDGER = "tetra-compiler/runtime/heap.parts/ledger.t4
 pub const HEAP_LIGHT = "tetra-compiler/runtime/heap.parts/light.t4
 f9d749eda388a5e128ba89b2bb9ff5d59361f81f485adcabe2d9791de71d66ce"
 pub const HEAP_LINEAR = "tetra-compiler/runtime/heap.parts/linear.t4
-77b7a1a63163afbf16bb642a44faed3d233345ec672c2ed301bf855c66bac562"
+2e675a73e871fbfc44c330a32b2a78d9cdb56612de5af699c5ac4e8f0576e15e"
 pub const HEAP_OWNERSHIP = "tetra-compiler/runtime/heap.parts/ownership.t4
 c116f6d16613662f7fef87fac0c628a43466ef8dbf36cbc532630d9ae0957507"
 pub const HEAP_PLAIN = "tetra-compiler/runtime/heap.parts/plain.t4
@@ -89,7 +89,7 @@ b7ad8c5884b6f66f65088637cfb18c54e74fc4903ce27adf89f01d0d65708fd8"
 pub const HEAP_SNAPSHOT = "tetra-compiler/runtime/heap.parts/snapshot.t4
 b0a5d560d5f91d4ba5280aa1cb0360cea17d6e18e2aab0bb6ec5339bac88b30e"
 pub const HEAP_SPANS = "tetra-compiler/runtime/heap.parts/spans.t4
-32ca6f06521f8c6acbb72e4776c89b92ff21a177704555ee254fc87279b58248"
+bdac637aa3b24f50bd5950505fe2ea8110fa66227e402509304c805d7b88405c"
 pub const HEAP_SYSTEM = "tetra-compiler/runtime/heap.parts/system.t4
 5bd449d740f79c841291ccdf6a796477fe7ae431bcd02ceca6d3621bef11ccd3"
 pub const HEAP_WORKERS = "tetra-compiler/runtime/heap.parts/workers.t4

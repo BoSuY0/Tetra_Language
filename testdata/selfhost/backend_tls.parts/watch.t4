@@ -39,11 +39,11 @@ func number(at: Int, stop: Int, radix: Int) -> Int:
         return -1
     return value
 
-func blocked(child: borrow proc.Child) -> Int
+func caught(child: borrow proc.Child) -> Int
 uses io:
     let n = files.read(-100, str.text(t.proc_file(child, "status")), buf)
     for i in 0..<n:
-        if w.equals_text(buf, i, "SigBlk:"):
+        if w.equals_text(buf, i, "SigCgt:"):
             let value = number(i + 7, n, 16)
             if value != -1:
                 return value & 65535

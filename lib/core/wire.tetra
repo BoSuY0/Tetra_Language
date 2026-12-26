@@ -18,34 +18,36 @@ pub struct View:
     pub data: *const u8
     pub len: Int
 
-// The unit of clearing in the pool, as large as its smallest block.
-struct Line:
-    words: [8]usize
-
-// Buffers of up to one page share chunks of memory instead of taking a mapping each.
-// A chunk holds blocks of one size, and one bit per block says that the block is taken.
+// Buffers of up to one page share chunks of memory instead of taking a mapping each. A page of
+// a chunk holds blocks of all sizes, and one bit per line of 64 bytes says that it is taken.
 // Every change of these bits is one atomic exchange. There is no lock that a stopped
 // thread, a signal handler or a forked child could wait for.
 // A free block holds zeroes. Chunks stay mapped, their unused pages go back to Linux.
 const POOLED: Int = 4096
 const PAGE: Int = 4096
+const PAGES: Int = 64
 const CHUNK: Int = 262144
 const SMALLEST: Int = 6
+const SMALL: Int = 256
 const MADVISE: Int = 28
 const MADV_DONTNEED: Int = 4
-// Words in the head of a chunk: 0 is the next chunk of the ring, FIRST the first group that may
-// have a free block, ZEROES a line for clearing. From TAKEN on there is one bit per block, in
-// groups of 64 blocks.
+// Words in the head of a chunk: 0 is the next chunk of the ring. From FIRST on, one word per
+// block size names the first page that may have room. FULL has one bit per block size that the
+// chunk has no room for. From TAKEN on there is one word per page with a bit per line, and HEAD
+// is the first of them in an empty chunk: the head itself takes ten lines.
 const FIRST: Int = 1
-const ZEROES: Int = 8
+const FULL: Int = 8
 const TAKEN: Int = 16
+const HEAD: u64 = 0x3ffu64
 // Chunks to look at before a new one joins the ring. The next search goes on from there.
 const SEARCH: Int = 32
 
-// Words of the pool: one chunk of the ring of each block size, and the group of each block
-// size that became free last and keeps its pages.
-const RINGS: Int = 0
+// Words of the pool: a chunk of the ring, and the pages that became free last and keep their
+// memory, with the turn of the next one.
+const RING: Int = 0
+const CURSOR: Int = 1
 const RESTING: Int = 8
+const RESTS: Int = 8
 // Free mappings for `lend`, one per word: the address, and the number of pages in its low bits.
 const SPARES: Int = 16
 const SPARE_COUNT: Int = 8

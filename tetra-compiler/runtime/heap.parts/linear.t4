@@ -61,6 +61,8 @@ pub func forget_all() -> Int:
     map = 0usize
     book = 0usize
     leaves = 0usize
+    first_leaf = 0usize
+    origin = 0usize
     chunks = 0usize
     next_record = 0usize
     ceiling = 0usize

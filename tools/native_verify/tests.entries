@@ -701,6 +701,12 @@ book heap_fast
     covers testdata/selfhost/heap_growth_plain.t4
     covers testdata/selfhost/heap_locked.t4 testdata/selfhost/heap_maps.t4 testdata/selfhost/heap_pace.t4 testdata/selfhost/heap_quiet.t4
 
+book working_set
+    groups self-check native
+    limit 180
+    needs qemu-aarch64
+    covers testdata/selfhost/quiet_buffers.t4 testdata/selfhost/still_arrays.t4
+
 book arena
     groups self-check native
     limit 180

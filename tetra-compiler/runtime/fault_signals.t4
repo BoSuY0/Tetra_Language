@@ -60,9 +60,11 @@ func install_signals(
     actors: usize, slots: usize, workers: usize, pool: usize
 ) -> void
 uses io, link:
-    actor_tops = actors
-    worker_tops = workers
-    worker_count = pool
+    // A variable that stays zero needs no memory.
+    if actors != 0usize || pool != 0usize:
+        actor_tops = actors
+        worker_tops = workers
+        worker_count = pool
     install_alt(scratch, 0usize)
     store_word(scratch, entry)
     // SA_RESTORER | SA_ONSTACK | SA_SIGINFO. Block reentry during the trace.
@@ -96,12 +98,13 @@ uses link:
     if hit(initial_top, initial_bytes, address):
         return 4usize
     var i = 0usize
-    // Each block of the scheduler starts with the stack tops of 64 actors.
+    // Each block of the scheduler starts with the rows of 64 actors, and each row with the top
+    // of a stack.
     if actor_tops != 0usize:
         let blocks = load_word(actor_tops)
         while i < load_word(actor_tops + 8usize) * 64usize:
             let block = load_word(blocks + i / 64usize * 8usize)
-            let saved = load_word(block + i % 64usize * 8usize)
+            let saved = load_word(block + i % 64usize * 280usize)
             if saved != 0usize && hit(saved + 8usize, ACTOR_BYTES, address):
                 return 4usize
             i = i + 1usize

@@ -265,11 +265,13 @@ uses io:
 // in between is visible as EAGAIN, so there is no check-to-sleep race.
 // A worker without actors has no deadline to keep.
 func idle(timeout: Int) -> Int
-uses io:
+uses io, runtime:
     let worker = owner_index
     var ms = timeout
     if residents[worker] == 0:
         ms = -1
+    if executing == 0:
+        ms = patience(ms)
     if connected != 0 && watcher == 0:
         watcher = worker + 1
     signal_work()
@@ -448,6 +450,9 @@ uses io, runtime:
                     occupied += 1
                 residents[owner_index] += 1
             put(next, STARTED, owner_index + 1)
+            quiet = false
+            if get(next, USED) == 0:
+                note_turn(next)
             current = next
             selected[owner_index] = next
             executing += 1

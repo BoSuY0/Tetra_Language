@@ -6,10 +6,10 @@ module runtime.heap
 
 const PAGE: usize = 4096usize
 const UNIT: usize = 65536usize
-// The first mapping holds one leaf of the map, its root, the book, the first records and the
-// ring of kept memory. The system gives addresses from the top, so the used words of the
-// root are its last ones. Together with the book and two records they fill one page. An
-// image can have this memory in front of its variables.
+// The first mapping holds a gap, the root of the map, the book, the first records and a leaf of
+// the map. The first spans use the last words of the root and the first ones of the leaf, so
+// the used parts of all these stand together and fill about one page. An image can have this
+// memory itself, with its variables in front of the leaf.
 @cfg(target_arch = "x64")
 const ROOT_WORDS: usize = 32768usize
 @cfg(target_arch = "arm64")
@@ -33,7 +33,12 @@ const LEAF_SHIFT: usize = 8usize
 @cfg(target_arch = "wasm32")
 const LEAF_MASK: usize = 255usize
 const CHUNK_WORDS: usize = 8192usize
-const HALF_PAGE: usize = 2048usize
+// The gap puts this many bytes of the root at the start of a page.
+const ROOT_GAP: usize = 256usize
+@cfg(target_arch = "x64 | x86 | arm64")
+const FIRST_RECORDS: usize = 8usize
+@cfg(target_arch = "wasm32")
+const FIRST_RECORDS: usize = 256usize
 
 // Words of a span record. The number of a slot fits into the low bits of its address.
 // FIRST is the header of the first slot, and LEAD the room in front of every header.
@@ -122,13 +127,17 @@ const WHOLE: usize = 127usize
 var map: usize
 var book: usize
 var leaves: usize
+// The first leaf, and the bits that differ between an address and its number in the map.
+var first_leaf: usize
+var origin: usize
 var chunks: usize
 var next_record: usize
 // Where the last span is. The next one goes below it.
 var ceiling: usize
 // The next large block is for a list that grows and had no room behind it.
 var moving: Bool
-// The place of the first mapping in the image. Zero asks the system for it.
+// The place of the first mapping in the image, which then sets the first leaf too. Zero asks the
+// system for it.
 var ground: usize
 var closed: Bool
 var deserted: Bool
@@ -183,9 +192,13 @@ func leaf_bytes() -> usize:
 func chunk_bytes() -> usize:
     return CHUNK_WORDS * sizeof(usize) as usize
 
+// The size of the gap, the root, the book and the first records.
+func front_bytes() -> usize:
+    let words = ROOT_WORDS + book_words()
+    return first_record(ROOT_GAP + words * sizeof(usize) as usize) + FIRST_RECORDS * RECORD_BYTES
+
 func first_bytes() -> usize:
-    let words = LEAF_WORDS + ROOT_WORDS + CHUNK_WORDS
-    return (words * sizeof(usize) as usize + HALF_PAGE + PAGE - 1usize) & ~(PAGE - 1usize)
+    return (front_bytes() + leaf_bytes() + PAGE - 1usize) & ~(PAGE - 1usize)
 
 // A chunk of records starts with the address of the next older one and with its own end.
 func open_chunk(at: usize, end: usize) -> Int
@@ -213,35 +226,37 @@ uses io, mem:
             return false
         core.heap_event(5, bytes, base)
         ceiling = base
+        first_leaf = base + front_bytes()
     ceiling = ceiling & ~(UNIT - 1usize)
-    map = base + leaf_bytes() + HALF_PAGE
+    map = base + ROOT_GAP
     book = map + ROOT_WORDS * sizeof(usize) as usize
     record_note(SELF, book)
     let chunk = book + book_words() * sizeof(usize) as usize
-    var end = base + bytes
-    if ground != 0usize:
-        end = first_record(chunk) + 2usize * RECORD_BYTES
-    return open_chunk(chunk, end) != 0
+    return open_chunk(chunk, base + front_bytes()) != 0
 
 // The record of the span that holds an address, or zero. The two shifts also
 // work for a word of 32 bits. No user address of Linux x64 has bit 47 set.
 func span_of(at: usize) -> usize
 uses mem:
-    let high_part = at >> 16usize >> LEAF_SHIFT
+    let number = at ^ origin
+    let high_part = number >> 16usize >> LEAF_SHIFT
     if map == 0usize || high_part >= ROOT_WORDS:
         return 0usize
     let leaf = word(map, high_part as isize)
     if leaf == 0usize:
         return 0usize
-    return word(leaf, (at >> 16usize & LEAF_MASK) as isize)
+    return word(leaf, (number >> 16usize & LEAF_MASK) as isize)
 
 func leaf_for(at: usize) -> usize
 uses io, mem:
-    let index = (at >> 16usize >> LEAF_SHIFT) as isize
+    // The first span gets the last word of the root and the first word of its leaf.
+    if origin == 0usize:
+        origin = (at & ~(UNIT - 1usize)) ^ ((ROOT_WORDS - 1usize) << 16usize << LEAF_SHIFT)
+    let index = ((at ^ origin) >> 16usize >> LEAF_SHIFT) as isize
     var leaf = word(map, index)
     if leaf == 0usize:
         if leaves == 0usize:
-            leaf = map - HALF_PAGE - leaf_bytes()
+            leaf = first_leaf
             leaves = 1usize
         else:
             // The word after an extra leaf links all of them for the shutdown.
@@ -262,7 +277,7 @@ uses io, mem:
         let leaf = leaf_for(at)
         if leaf == 0usize:
             return false
-        set(leaf, (at >> 16usize & LEAF_MASK) as isize, span)
+        set(leaf, ((at ^ origin) >> 16usize & LEAF_MASK) as isize, span)
         at += UNIT
     return true
 
@@ -809,7 +824,7 @@ uses io, mem:
         chunk = word(chunk, 0isize)
     if !close_books():
         return false
-    let base = map - HALF_PAGE - leaf_bytes()
+    let base = map - ROOT_GAP
     let first = book + book_words() * sizeof(usize) as usize
     var last = chunks
     map = 0usize

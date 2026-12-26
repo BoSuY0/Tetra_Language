@@ -7,7 +7,7 @@ module codegen.heap
 import check.allocator as plan
 import codegen.abi as abi
 import codegen.fault_abi as fault
-import link.elf as elf
+import link.dynamic as dynamic
 import link.fixups as links
 import base.output as bin
 import check.symbols as sym
@@ -15,6 +15,9 @@ import check.symbols as sym
 var scoped: Bool
 var enter_at: Int
 var leave_at: Int
+// The memory of the image in front of its variables, and its first leaf of the map.
+var front: Int
+var leaf_at: Int
 
 pub func scope(local: Bool) -> Bool:
     scoped = local
@@ -27,7 +30,7 @@ func lock_at() -> Int:
     return sym.storage()
 
 func lock() -> Int:
-    if plan.sequential():
+    if plan.unshared():
         return bin.pos()
     let loop = bin.pos()
     bin.byte0(0xb8)
@@ -40,7 +43,7 @@ func lock() -> Int:
     return bin.pair(0xeb, loop - bin.pos() - 2)
 
 func unlock() -> Int:
-    if plan.sequential():
+    if plan.unshared():
         return bin.pos()
     bin.pair(0x31, 0xd2)
     bin.pair(0x89, 0x15)
@@ -226,14 +229,34 @@ pub func stop() -> Int:
         unlock()
     return bin.byte0(0x58)
 
+// Give the heap its first memory in an image without a loader. The leaf stands behind `bytes`
+// bytes of variables. Return the size of both.
+pub func settle(bytes: Int) -> Int
+uses io:
+    front = 0
+    if dynamic.loads():
+        return bytes
+    front = plan.ground()
+    if front == 0:
+        return bytes
+    leaf_at = bytes + 63 & -64
+    return leaf_at + plan.leaf()
+
+pub func leading() -> Int:
+    return front
+
 // Tell the heap of the memory that the image has for its book. Spans go below the image.
 func ground() -> Int:
-    if elf.leading() == 0:
+    if front == 0:
         return bin.pos()
+    bin.triple(0x48, 0x8d, 5)
+    links.data(leaf_at)
+    bin.triple(0x48, 0x89, 5)
+    links.data(plan.cell(plan.LEAF))
     bin.triple(0x48, 0x8d, 5)
     links.data(0)
     bin.pair(0x48, 0x2d)
-    bin.word(elf.leading())
+    bin.word(front)
     bin.triple(0x48, 0x89, 5)
     links.data(plan.cell(plan.GROUND))
     if !host.pie():

@@ -49,9 +49,11 @@ uses io:
         return 201
     if n == 110:
         return 64
+    if n == 131:
+        return 186
     if n == 186:
         return 224
-    // The futex, the timer and the clock take 64-bit seconds.
+    // The futex takes 64-bit seconds.
     if n == 202:
         return 422
     if n == 204:
@@ -60,11 +62,7 @@ uses io:
         return 252
     if n == 232 || n == 233:
         return 488 - n
-    if n == 283:
-        return 322
-    if n == 286:
-        return 411
-    if n >= 289 && n <= 291:
+    if n == 290 || n == 291:
         return n + 38
     return errors.fail("unsupported Linux i386 system call")
 

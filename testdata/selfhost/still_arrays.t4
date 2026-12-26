@@ -1,0 +1,82 @@
+// A long global array leaves only its length and its address among the other variables. Its
+// elements stand apart, so they take no page of memory before the program uses them.
+module still_arrays
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+struct Pair:
+    left: Int
+    right: Int
+
+var first: Int = 11
+var bytes: [300001]u8
+var words: [5000]Int
+var few: [33]Int
+var near: [32]Int
+var pairs: [700]Pair
+var halves: [900]u16
+var last: Int = 12
+var page: wire.Buffer
+
+// The pages of these bytes that are in memory.
+func present(start: usize, bytes: Int) -> Int
+uses io:
+    unsafe:
+        let name = wire.text_view("/proc/self/pagemap\x00")
+        let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
+        let last_page = (start + bytes as usize - 1usize) / 4096usize
+        var total = 0
+        var at = start / 4096usize
+        while at <= last_page:
+            if linux.pread(fd, wire.write_ptr(page, 0, 8), 8usize, at as u64 * 8u64) != 8i64:
+                return -1
+            if wire.byte_at(page, 7) >= 128:
+                total += 1
+            at += 1usize
+        linux.close(fd)
+        return total
+
+func touched() -> Int
+uses io:
+    unsafe:
+        let one = present(bytes.ptr as usize, bytes.len)
+        return one + present(words.ptr as usize + 4096usize, words.len * 8 - 4096)
+
+func main() -> Int
+uses alloc, io, mem:
+    page = wire.allocate(64)
+    if touched() != 0:
+        return 1
+    for i in 0..<words.len:
+        if words[i] != 0:
+            return 2
+        words[i] = i + 1
+    for i in 0..<bytes.len:
+        if bytes[i] != 0u8:
+            return 3
+        bytes[i] = (i % 251) as u8
+    for i in 0..<few.len:
+        few[i] = -i
+    for i in 0..<near.len:
+        near[i] = i * 3
+    for i in 0..<halves.len:
+        halves[i] = i as u16
+    for i in 0..<pairs.len:
+        pairs[i] = Pair(left: i, right: -i)
+    for i in 0..<words.len:
+        if words[i] != i + 1:
+            return 4
+    for i in 0..<bytes.len:
+        if bytes[i] as Int != i % 251:
+            return 5
+    for i in 0..<few.len:
+        if few[i] != -i || i < near.len && near[i] != i * 3:
+            return 6
+    for i in 0..<halves.len:
+        if halves[i] != i as u16:
+            return 7
+    for i in 0..<pairs.len:
+        if pairs[i].left != i || pairs[i].right != -i:
+            return 8
+    return first + last - 23

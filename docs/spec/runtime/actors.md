@@ -226,7 +226,11 @@ reclamation and false readiness are forbidden.
 - A busy worker never delays an event of another worker. An idle worker sleeps until the next
   deadline of its own actors, and it also watches their descriptors. One idle worker watches the
   relay of a connected node for all actors. If it takes a turn, another idle worker takes over at
-  once. An idle worker without a deadline does not wake up on its own.
+  once. An idle worker without a deadline does not wake up on its own, except once for the rule
+  below.
+- A deep call leaves pages of the stack below the frames that wait. If the program has no work for
+  100 ms, these pages of all stacks that had a turn go back to the system, once for each such
+  pause. This holds on Linux x64 and x86 with the builtin runtime. Under load nothing goes back.
 - Cooperative: actors yield only when:
   - explicitly calling `core.yield()`,
   - entering a direct `await` or parking in `core.wait_fd()` on Linux x64,
@@ -238,13 +242,13 @@ reclamation and false readiness are forbidden.
 - Deterministic-clock, host-bound, dynamic, and explicit owned-mailbox images use one worker.
   The single-worker policy selects runnable actors in round-robin order.
 - If no actor is ready but one or more actors have timed sleep, receive, or join deadlines, the
-  Linux x64 builtin runtime waits on a monotonic timer and wakes due actors. A separate Linux
-  reactor thread owns the timer and polls it with epoll. In a standalone static image, the
-  reactor also handles SIGINT and SIGTERM, exiting with status 130 or 143 respectively. Use
+  Linux builtin runtime waits for the earliest one and wakes the due actors. A program with one
+  worker has one thread. In a standalone static image, a signal handler of the runtime ends the
+  program at SIGINT and SIGTERM with status 130 or 143, also if an actor never yields. Use
   `--deterministic-clock` with `tetra build` or `tetra run` to advance a virtual clock
   instead. Tests that check exact logical deadlines use this option.
 - On the standalone Linux reactor (x64 or x86), the primary actor can call `core.shutdown_fd(cap)`
-  once to opt into graceful shutdown. The runtime still owns the signal mask and signalfd.
+  once to opt into graceful shutdown. The runtime still owns both signals.
   The first SIGINT or SIGTERM makes the returned nonblocking eventfd readable. Its counter
   is the signal number. The caller owns that descriptor. Close it after removing its watch.
   A second signal exits immediately. A second subscription returns -16. An unrelated program
@@ -519,7 +523,9 @@ It prints function names and offsets without allocating memory. The compiler cop
 functions into their callers. The report names such a copy like a call, with the offset from the
 start of the copy. With `-g`, the same linker input also produces `.symtab` and `.eh_frame` for a
 debugger. The report stops if the next frame is unreadable or uses an unsupported layout.
-The Linux reactor handles `SIGINT` and `SIGTERM` through `signalfd`.
+On Linux a program with timers or descriptor waits handles `SIGINT` and `SIGTERM` on its
+alternate signal stack. A system call that the first signal interrupts starts again, if Linux
+can do this.
 Frozen Island images retain their separate entry and link contract.
 
 ### Native scheduler and platform adapters

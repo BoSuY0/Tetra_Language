@@ -1710,6 +1710,14 @@ uses io:
             lex.need(")")
             ir.emit(ir.ATOMIC, 3, 2)
             return 1
+        if lex.eq(t, "fiber_catch") && host.linux_reactor() && !kernel:
+            lex.need("(")
+            sym.compatible(t, 1, parse(1))
+            lex.need(",")
+            sym.compatible(t, 8, parse(1))
+            lex.need(")")
+            ir.emit(ir.SWITCH, 3, 2)
+            return 1
         if lex.eq(t, "fiber_switch"):
             lex.need("(")
             sym.compatible(t, 27, parse(1))
