@@ -1,4 +1,5 @@
-// ELF64 with distinct RX code, RW zero-fill and a non-executable stack.
+// ELF64 with distinct RX code, RW zero-fill and a non-executable stack. The tables for the
+// report of a fault have a segment of their own, so that they stay in the file until then.
 module link.elf
 
 import base.output as bin
@@ -54,11 +55,51 @@ pub func entry() -> Int:
 pub func location(i: Int) -> Int:
     return base() + links.offset(i)
 
+// The bytes of a segment header, and how far the tables lie behind their place in the file.
+const SEGMENT: Int = 56
+const APART: Int = 4096
+
+// The zero bytes in front of the first variable.
+var ahead: Int
+// Whether the image has these tables, and the first byte of their segment.
+var reporting: Bool
+var tables: Int
+
+// The next image has tables for the report of a fault.
+pub func report(present: Bool) -> Bool:
+    reporting = present
+    return present
+
+// The next image has this much zero memory in front of its variables.
+pub func lead(bytes: Int) -> Int:
+    ahead = bytes
+    return bytes
+
+pub func leading() -> Int:
+    return ahead
+
+// The header of the segment for the variables.
+func zero_fill() -> Int:
+    if reporting:
+        return 120 + SEGMENT
+    return 120
+
+func describe(at: Int, offset: Int, address: Int, bytes: Int) -> Int
+uses io:
+    bin.patch(at + 8, offset)
+    bin.patch(at + 16, address)
+    bin.patch(at + 24, address)
+    bin.patch(at + 32, bytes)
+    return bin.patch(at + 40, bytes)
+
 pub func header(memory: Int) -> Int
 uses io:
     if !host.bare() && !host.arm64() && !host.riscv() && dynamic.prepare(memory):
+        reporting = false
+        ahead = 0
         return bin.pos()
-    bin.fill_to(240)
+    let data = zero_fill()
+    bin.fill_to(data + 2 * SEGMENT + 8)
     bin.patch(0, 0x464c457f)
     bin.patch(4, 0x10102)
     var alignment: Int = 4096
@@ -79,7 +120,7 @@ uses io:
     bin.patch(24, first)
     bin.patch(32, 64)
     bin.patch(52, 0x380040)
-    bin.patch(56, 3)
+    bin.patch(56, (data + 2 * SEGMENT - 64) / SEGMENT)
     bin.patch(64, 1)
     bin.patch(68, 5)
     bin.patch(80, base())
@@ -88,30 +129,40 @@ uses io:
         bin.patch(80, address())
         bin.patch(88, address())
     bin.patch(112, alignment)
-    bin.patch(120, 1)
-    bin.patch(124, 6)
-    bin.patch(136, writable())
-    bin.patch(144, writable())
-    bin.patch(160, memory + 4096)
-    bin.patch(168, alignment)
-    bin.patch(176, 0x6474e551)
-    bin.patch(180, 6)
-    bin.patch(224, 16)
+    if reporting:
+        bin.patch(120, 1)
+        bin.patch(124, 4)
+        bin.patch(168, alignment)
+    bin.patch(data, 1)
+    bin.patch(data + 4, 6)
+    bin.patch(data + 16, writable())
+    bin.patch(data + 24, writable())
+    bin.patch(data + 40, ahead + memory + 4096)
+    bin.patch(data + 48, alignment)
+    bin.patch(data + SEGMENT, 0x6474e551)
+    bin.patch(data + SEGMENT + 4, 6)
+    bin.patch(data + SEGMENT + 48, 16)
     return bin.pos()
 
 // Linux keeps the pages of a file in groups of 64 KiB. A large image starts at such a bound,
 // so its place in memory does not change how many groups the running code touches.
 const WINDOW: Int = 65536
 
-// A small image stays small: its rarely used end shares a group with the code.
 pub func wide() -> Bool:
     return host.pie() && !dynamic.active() && bin.pos() > 2 * WINDOW
 
-// The start of the tables that only a report of a fault reads.
+// The start of the tables that only a report of a fault reads. They are the end of the image.
+// Linux maps the pages of a file around the one that the program touches, but only of the
+// same segment.
 pub func rare() -> Int:
-    if wide():
-        return bin.align(WINDOW)
-    return bin.align(8)
+    tables = bin.align(8)
+    return tables
+
+// Memory has the tables this far behind the place that they have in the file.
+pub func apart() -> Int:
+    if reporting:
+        return APART
+    return 0
 
 // A static image can carry data after its load segments.
 pub func extensible() -> Bool:
@@ -133,13 +184,16 @@ uses io:
     // Linux reserves the whole span of a PIE while loading it. Keep zero-fill
     // next to the last RX page, including under a small address-space limit.
     if host.pie():
-        storage = bin.pos() + 4095 & -4096
+        storage = bin.pos() + apart() + 4095 & -4096
         if wide():
             bin.patch(112, WINDOW)
-        bin.patch(136, storage)
-        bin.patch(144, storage)
-    links.resolve(storage - base())
+        bin.patch(zero_fill() + 16, storage)
+        bin.patch(zero_fill() + 24, storage)
+    links.resolve(storage + ahead - base())
     var n = bin.pos()
+    if reporting:
+        describe(120, tables, base() + tables + APART, n - tables)
+        n = tables
     if host.riscv() && host.bare():
         n -= 4096
     bin.patch(96, n)

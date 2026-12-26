@@ -152,7 +152,7 @@ uses io:
     if lex.eq(t, "@") && lex.eq(t + 1, "cfg"):
         let saved = lex.at()
         lex.seek(t + 2)
-        guards.read(true, false)
+        guards.read(true, true, false)
         lex.seek(saved)
     if lex.eq(t, "{"):
         let init = lex.kind(t + 1) == 1 && lex.eq(t + 2, ":")

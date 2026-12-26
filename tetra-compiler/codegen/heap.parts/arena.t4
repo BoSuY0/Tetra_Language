@@ -5,20 +5,20 @@ module codegen.heap
 
 import check.code as ir
 
-const ARENA: Int = 46
-const ACTIVE_ARENA: Int = 3800
-const PAUSES: Int = 3808
+const ARENA: Int = 50
+const ACTIVE_ARENA: Int = 48
+const PAUSES: Int = 56
 const HOME: Int = 8
 const CURSOR: Int = 24
 const END: Int = 32
 const BITS: Int = 128
-const FIRST_PAYLOAD: Int = 672
+const CHUNK_HEAD: Int = 648
 
 // Add one to the pauses of this thread, or take one away. No register changes.
 func count_pause(done: Bool) -> Int:
-    var mode = 0x04
+    var mode = 0x4
     if done:
-        mode = 0x0c
+        mode = 0xc
     if plan.local():
         bin.byte0(0x65)
         bin.triple(0x48, 0xff, mode)
@@ -69,119 +69,143 @@ pub func region(kind: Int, fail: Int) -> Int:
 func absent(kind: Int) -> Int:
     if kind == ir.ARENA_LEFT:
         bin.pair(0x48, 0xc7)
-        bin.pair(0x04, 0x24)
+        bin.pair(0x4, 0x24)
         return bin.word(2147483647)
     if kind == ir.ARENA_FITS:
         bin.byte0(0x58)
         bin.pair(0x48, 0xc7)
-        bin.pair(0x04, 0x24)
+        bin.pair(0x4, 0x24)
         return bin.word(1)
     return bin.pos()
 
-// Take a block of a small class from the active region of the book in r11.
-func take_region() -> Int:
+// Take a block of a small class from the active region of the book in r11. Every header
+// lies in the middle of 16 bytes, and they belong to it alone.
+func take_region(boxed: Bool) -> Int:
     memory(LOAD, R10, R11, ACTIVE_ARENA)
     registers(0x85, R10, R10)
     let unpaused = ahead(EQUAL)
     against(R11, PAUSES, 0)
     let paused = ahead(UNEQUAL)
-    phase()
+    if plan.whole():
+        phase()
     memory(LOAD, DX, SP, 8)
-    constant(7, DX, 17)
+    if boxed:
+        constant(7, DX, 8)
+    else:
+        constant(7, DX, 9)
     miss(BELOW)
     constant(7, DX, 3600)
     miss(ABOVE)
     memory(LOAD, AX, R10, CURSOR)
-    memory(LEA, CX, DX, 31)
+    memory(LEA, CX, DX, 23)
     constant(4, CX, -16)
-    registers(0x01, AX, CX)
+    registers(0x1, AX, CX)
     memory(COMPARE, CX, R10, END)
     miss(ABOVE)
     memory(STORE, CX, R10, CURSOR)
+    var state = OCCUPIED
+    if boxed:
+        state = OCCUPIED | BOXED
+    wide(R8, 0, state)
+    registers(0x9, R8, DX)
     memory(STORE, DX, AX, 0)
-    wide(R8, 0, OCCUPIED)
-    memory(STORE, R8, AX, 8)
-    memory(LEA, DI, AX, 32)
+    registers(STORE, AX, DI)
     chunk_bit(0xab)
-    constant(0, AX, 16)
+    constant(0, AX, 8)
     bin.byte0(0xc3)
     here(unpaused)
     return here(paused)
 
-// Set, clear or test the bit of the payload in rdi. The base of the chunk is then in
+// Set, clear or test the bit of the header in rdi. The base of the chunk is then in
 // rdi and the number of the bit in rcx.
 func chunk_bit(op: Int) -> Int:
-    bin.triple(0x0f, 0xb7, 0xcf)
+    bin.triple(0xf, 0xb7, 0xcf)
     shift(5, CX, 4)
     constant(4, DI, -65536)
     bin.byte0(0x48)
-    bin.pair(0x0f, op)
+    bin.pair(0xf, op)
     return operand(CX, DI, BITS)
 
+// Look for a live header this far in front of the payload in rsi. Its address is then in r9
+// and its expected state in r8.
+func marked(distance: Int, state: Int) -> Int:
+    memory(LEA, R9, SI, 0 - distance)
+    bin.pair(0x41, 0xb8) // mov r8d
+    bin.word(state)
+    registers(STORE, R9, DI)
+    return chunk_bit(0xa3)
+
 // Release the payload in rcx of the chunk with the record in rdx. The state must be
-// exactly that of a private block.
+// exactly that of a private block. The two headers that can lead to a payload are never
+// both live, because the bytes between them belong to the first one.
 func give_region(retiring: Bool) -> Int:
-    registers(STORE, CX, DI)
     registers(STORE, CX, SI)
-    memory(LOAD, AX, DX, BASE)
-    registers(0x29, AX, CX)
-    constant(7, CX, FIRST_PAYLOAD)
-    miss(BELOW)
     bin.triple(0xf6, 0xc1, 15)
     miss(UNEQUAL)
-    chunk_bit(0xa3)
+    bin.triple(0xf, 0xb7, 0xc9)
+    constant(7, CX, CHUNK_HEAD)
+    miss(BELOW)
+    var found = 0
+    if retiring:
+        marked(8, OCCUPIED | BOXED)
+        found = ahead(BELOW)
+    marked(24, OCCUPIED)
     miss(ABOVE_EQUAL)
     if retiring:
-        memory(LOAD, R10, SI, TOTAL)
-        constant(5, R10, 16)
-        miss(NOT_ABOVE)
-    else:
-        memory(LOAD, R10, SP, 8)
-        registers(0x85, R10, R10)
+        // An empty text has more room than its size tells.
+        bin.triple(0x41, 0x83, 0x39) // cmp dword [r9]
+        bin.byte0(8)
         miss(EQUAL)
-        memory(LEA, AX, R10, 16)
-        memory(COMPARE, AX, SI, TOTAL)
+        here(found)
+    memory(LOAD, AX, R9, 0)
+    bin.triple(0x41, 0x89, 0xc2) // mov r10d, eax
+    registers(STORE, AX, DX)
+    shift(5, DX, 32)
+    registers(0x39, R8, DX)
+    miss(UNEQUAL)
+    if !retiring:
+        memory(LOAD, DX, SP, 8)
+        constant(0, DX, 16)
+        registers(0x39, R10, DX)
         miss(UNEQUAL)
-    wide(AX, 0, OCCUPIED)
     bin.pair(0x31, 0xd2)
     if plan.local():
         bin.byte0(0xf0)
-        bin.triple(0x48, 0x0f, 0xb1)
-        operand(DX, SI, FLAGS)
-        miss(UNEQUAL)
-    else:
-        memory(COMPARE, AX, SI, FLAGS)
+        bin.pair(0x49, 0xf)
+        bin.byte0(0xb1)
+        operand(DX, R9, 0)
         miss(UNEQUAL)
     if retiring:
         memory(LOAD, AX, SP, 8)
         memory(STORE, DX, AX, 0)
     bin.byte0(0x48)
-    bin.pair(0x0f, 0xb3)
+    bin.pair(0xf, 0xb3)
     operand(CX, DI, BITS)
-    memory(LEA, DX, SI, TOTAL)
-    memory(LEA, CX, R10, 47)
+    memory(LEA, CX, R10, 23)
     constant(4, CX, -16)
     memory(LOAD, R8, DI, HOME)
-    bin.byte0(0x48)
-    bin.triple(0x8d, 0x04, 0x0a)
+    registers(STORE, R9, DI)
+    registers(STORE, R9, AX)
+    registers(0x1, CX, AX)
     memory(COMPARE, AX, R8, CURSOR)
     let inner = ahead(UNEQUAL)
-    memory(STORE, DX, R8, CURSOR)
+    memory(STORE, DI, R8, CURSOR)
     here(inner)
-    registers(STORE, DX, DI)
     clear(false)
     bin.byte0(0xb8)
     bin.word(1)
     return bin.byte0(0xc3)
 
-// The payload of the chunk in rdx that holds the address in rcx. The nearest set bit
-// at or below it leads there. Leaves the payload in rdi. Keeps rcx and rsi.
+// The header of the chunk that holds the address in rcx. The nearest set bit at or below
+// it leads there. Leaves the header in rdi. Keeps rcx and rsi.
 func near() -> Int:
-    memory(LOAD, DI, DX, BASE)
+    registers(STORE, CX, DI)
+    constant(4, DI, -65536)
     registers(STORE, CX, R8)
     registers(0x29, DI, R8)
-    constant(7, R8, FIRST_PAYLOAD)
+    constant(7, R8, CHUNK_HEAD)
     miss(BELOW)
+    constant(5, R8, 8)
     registers(STORE, CX, R10)
     shift(5, R8, 4)
     registers(STORE, R8, R9)
@@ -203,12 +227,13 @@ func near() -> Int:
     bin.pair(0x74, again - bin.pos() - 2)
     here(found)
     bin.byte0(0x48)
-    bin.triple(0x0f, 0xbd, 0xc2)
+    bin.triple(0xf, 0xbd, 0xc2)
     bin.triple(0x83, 0xe1, 63)
     registers(0x29, CX, AX)
-    registers(0x01, R8, AX)
+    registers(0x1, R8, AX)
     shift(4, AX, 4)
-    registers(0x01, AX, DI)
+    registers(0x1, AX, DI)
+    constant(0, DI, 8)
     return registers(STORE, R10, CX)
 
 // rdx = the word of bits with the number in r9.

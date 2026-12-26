@@ -83,6 +83,12 @@ pub func buffer(offset: Int, length: Int, bytes: Int) -> Int:
 
 // Check the element count before scaling it to avoid wrapping a 32-bit size.
 func extent(width: Int, prefix: Int, fail: Int) -> Int:
+    measure(width, prefix, fail)
+    if plan.enabled() && prefix == 16:
+        return heap.reserve(true, fail)
+    return reserve(fail)
+
+func measure(width: Int, prefix: Int, fail: Int) -> Int:
     bin.pair(0x81, 0xf9)
     var limit = storage.capacity()
     if plan.enabled():
@@ -91,15 +97,15 @@ func extent(width: Int, prefix: Int, fail: Int) -> Int:
     ops.guard(0x87, fail)
     bin.pair(0x89, 0xca)
     ops.scale(2, width)
-    bin.triple(0x83, 0xc2, prefix)
-    if plan.enabled() && prefix == 16:
-        return heap.reserve(true, fail)
-    return reserve(fail)
+    if prefix == 0:
+        return bin.pos()
+    return bin.triple(0x83, 0xc2, prefix)
 
 func text_extent(fail: Int) -> Int:
+    measure(1, 8, fail)
     if plan.owned_text():
-        return extent(1, 16, fail)
-    return extent(1, 8, fail)
+        return heap.reserve(true, fail)
+    return reserve(fail)
 
 func window(item: Int, text: Bool, slot: Int, fail: Int) -> Int:
     ops.take(1)
@@ -168,6 +174,9 @@ pub func slice(op: Int, item: Int, slot: Int, fail: Int) -> Int:
             text_extent(fail)
     else:
         ops.take(1)
+        if slot == ir.CELL_BOX && heap.boxing():
+            measure(storage.width(item), 0, fail)
+            return heap.box(fail)
         extent(storage.width(item), 16, fail)
         bin.triple(0x8d, 0x77, 16)
     bin.pair(0x89, 0xf)

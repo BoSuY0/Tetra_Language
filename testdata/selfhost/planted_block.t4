@@ -1,0 +1,58 @@
+// A program that plants the address of another place into a list of lists. The release of the
+// element finds no live block there, stops the program with status 70 and says why, on every
+// target. The case books also plant other addresses.
+module planted_block
+
+var other: [128]u8
+
+func make(tag: Int) -> []u8
+uses alloc, mem:
+    var a = core.make_u8(40)
+    a[3] = tag as u8
+    return a
+
+// An element of a list keeps the address of the last word in front of the values.
+func owner(a: borrow []u8) -> usize
+uses mem:
+    unsafe:
+        return a.ptr as usize - 8usize
+
+func dead() -> usize
+uses alloc, mem:
+    let a = make(9)
+    let at = owner(a)
+    return at
+
+// The first small blocks of a program share one page. Find the word of the list there.
+func plant(old: usize, fresh: usize) -> Int
+uses mem:
+    unsafe:
+        let page = (old & ~4095usize) as *mut usize
+        for i in 1..<512:
+            let place = page.offset(i as isize)
+            if place as usize & 4095usize != 0usize && place.read() == old:
+                place.write(fresh)
+                return 7
+    return 90
+
+func work() -> Int
+uses alloc, mem:
+    var kept = core.collection_new<[]u8>(1)
+    var list = core.collection_new<[]u8>(1)
+    kept[0] = make(1)
+    let gone = dead()
+    list[0] = make(2)
+    var foreign = 0usize
+    unsafe:
+        foreign = other.ptr as usize
+    let live = owner(list[0])
+    let done = plant(live, owner(kept[0]))
+    list[0] = make(3)
+    if foreign == gone:
+        return 91
+    return done
+
+func main() -> Int
+uses alloc, mem:
+    let done = work()
+    return done

@@ -39,6 +39,33 @@ uses mem:
         field.write(n)
     return offset
 
+// The limits of the process and what its ordinary owners took of them.
+func process_owners() -> usize
+uses mem:
+    return load(root, LIVE)
+
+func process_bytes() -> usize
+uses mem:
+    return load(root, LOGICAL)
+
+func most_owners() -> usize
+uses mem:
+    return load(root, MAX_OWNERS)
+
+func most_bytes() -> usize
+uses mem:
+    return load(root, MAX_BYTES)
+
+func charge_process(owners: usize, bytes: usize) -> Int
+uses mem:
+    add(root, LIVE, owners)
+    add(root, LOGICAL, bytes)
+    return 1
+
+func ready() -> Bool
+uses mem:
+    return valid_process()
+
 func pair(a: Int, b: Int) -> usize:
     return (b as usize << 32usize) | (a as u32 as usize)
 
@@ -292,53 +319,6 @@ uses io, mem:
     let bucket0 = base + ((size_class(bytes) + 1) * STRIDE) as usize
     return record_event(bucket0, op, bytes, usable)
 
-pub func acquire(total: usize) -> usize
-uses io, mem:
-    return claim(total, 0usize)
-
-// A block without a lexical home that a nested scope can release. It gets links.
-pub func region_acquire(total: usize) -> usize
-uses io, mem:
-    if active_arena() != 0usize:
-        return claim(total, 1usize)
-    if region_ticket == ~0usize:
-        return 0usize
-    let descriptor = claim(total, 1usize)
-    if descriptor != 0usize:
-        let at = descriptor + 16usize - BLOCK
-        mark_state(at, state_of(at) | flag(REGION))
-        link_member(descriptor + 16usize)
-    return descriptor
-
-// The same block in a program whose only region is the process scope.
-pub func process_acquire(total: usize) -> usize
-uses io, mem:
-    let descriptor = claim(total, 0usize)
-    if descriptor != 0usize && active_arena() == 0usize:
-        let at = descriptor + 16usize - BLOCK
-        mark_state(at, state_of(at) | flag(REGION))
-    return descriptor
-
-func claim(total: usize, kind: usize) -> usize
-uses io, mem:
-    if total < 16usize || !valid_process():
-        return 0usize
-    if active_arena() != 0usize:
-        return arena_take(total)
-    let bytes = total - 16usize
-    if several():
-        if bytes != 0usize && !lease(bytes):
-            return 0usize
-    else if bytes != 0usize && (load(root, LIVE) >= load(root, MAX_OWNERS) ||
-       bytes > load(root, MAX_BYTES) - load(root, LOGICAL)):
-        return 0usize
-    let descriptor = reserve(total, kind)
-    if descriptor != 0usize && bytes != 0usize:
-        let at = descriptor + 16usize - BLOCK
-        mark_state(at, state_of(at) | flag(CLAIMED))
-        owner_event(0, bytes)
-    return descriptor
-
 pub func stop_process() -> Int
 uses io, mem:
     if !valid_process() || load(root, NONPROCESS) != 0usize:
@@ -350,12 +330,12 @@ uses io, mem:
     if trim_v1() != 0i64 || load(root, 152) != 0usize || load(root, 160) != 0usize:
         return fault(2011)
     deserted = still_running()
-    if region_leave(0usize) == 0 || !leave_process():
+    if region_leave(0usize) == 0:
         return fault(2011)
-    var level = load(root, LIVE) == 0usize && load(root, LOGICAL) == 0usize
     if several():
-        level = balanced()
-    if !level:
+        if !balanced():
+            return fault(2011)
+    else if !leave_process() || load(root, LIVE) != 0usize || load(root, LOGICAL) != 0usize:
         return fault(2011)
     // A running thread reads the root and its own heap without the lock. All
     // memory stays until the process ends, and nothing can check moving counters.

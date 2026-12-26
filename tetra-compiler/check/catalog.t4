@@ -85,9 +85,7 @@ var execution_unit: Int
 var interpolation_unit: Int
 var required: [MODULES]Int
 var heap_unit: Int
-var process_heap: Bool
-var thread_heaps: Bool
-var regional_heap: Bool
+var heap_abilities: Int
 var counter_unit: Int
 var buffer_pool: Int
 var tls_missing: Bool
@@ -1663,19 +1661,14 @@ uses io:
     let runtime = unit != actors && runtime_provider(unit)
     let pinned = runtime || presenter(unit) || intrinsic
     let handler = unit == fault_unit && signal_part
-    let process = unit == heap_unit && process_heap
     let blocks = unit == heap_unit
     if tokens0 == 0 && unit != injected && (!pinned || handler || blocks) &&
        !interfaces.imported(unit):
         var more: Int = 0
         var reactor_part = 0
         var wait_part = 0
-        if process:
-            more = 12
-        else if blocks:
-            more = 4
-            if targets.has(targets.MODULE):
-                more = 5
+        if blocks:
+            more = heap_parts()
         else if handler:
             more = 1
         else if unit == actors:
@@ -1698,37 +1691,8 @@ uses io:
             editor.codec(false)
         while more > 0:
             var source: Int = 0
-            let last_block = blocks && (more == 12 || more == 4 && !process)
-            if last_block && regional_heap:
-                source = finder.verified(pins.HEAP_ARENA)
-            else if last_block:
-                source = finder.verified(pins.HEAP_PLAIN)
-            else if blocks && more == 5 && !process:
-                source = finder.verified(pins.HEAP_LINEAR)
-            else if blocks && more == 1:
-                source = finder.verified(pins.HEAP_SPANS)
-            else if blocks && more == 2:
-                source = finder.verified(pins.HEAP_BLOCKS)
-            else if blocks && more == 3 && thread_heaps:
-                source = finder.verified(pins.HEAP_HEAPS)
-            else if blocks && more == 3:
-                source = finder.verified(pins.HEAP_SINGLE)
-            else if process && more == 11:
-                source = finder.verified(pins.HEAP_LEDGER)
-            else if process && more == 4:
-                source = finder.verified(pins.HEAP_PROCESS)
-            else if process && more == 5:
-                source = finder.verified(pins.HEAP_WORKERS)
-            else if process && more == 6:
-                source = finder.verified(pins.HEAP_SYSTEM)
-            else if process && more == 7:
-                source = finder.verified(pins.HEAP_AUTHORITY)
-            else if process && more == 8:
-                source = finder.verified(pins.HEAP_DOMAINS)
-            else if process && more == 9:
-                source = finder.verified(pins.HEAP_OWNERSHIP)
-            else if process && more == 10:
-                source = finder.verified(pins.HEAP_SNAPSHOT)
+            if blocks:
+                source = finder.verified(heap_part(more))
             else if handler:
                 source = finder.verified(pins.FAULT_SIGNALS)
             else if unit == actors && more == 1:
@@ -1774,6 +1738,50 @@ uses io:
     links.finish(unit)
     return unit
 
+// The heap of an ordinary program has the account of light.t4. The whole provider for
+// objects of other languages and for snapshots has eight files instead.
+func heap_parts() -> Int:
+    if heap_abilities & guards.ABI != 0:
+        return 12
+    if targets.has(targets.MODULE) || heap_abilities & guards.PROCESS != 0:
+        return 5
+    return 4
+
+func heap_part(i: Int) -> String:
+    match i:
+    case 1:
+        return pins.HEAP_SPANS
+    case 2:
+        return pins.HEAP_BLOCKS
+    case 3:
+        if heap_abilities & guards.THREADS != 0:
+            return pins.HEAP_HEAPS
+        return pins.HEAP_SINGLE
+    case 4:
+        if heap_abilities & guards.ARENAS != 0:
+            return pins.HEAP_ARENA
+        return pins.HEAP_PLAIN
+    case 5:
+        if heap_abilities & guards.ABI != 0:
+            return pins.HEAP_PROCESS
+        if targets.has(targets.MODULE):
+            return pins.HEAP_LINEAR
+        return pins.HEAP_LIGHT
+    case 6:
+        return pins.HEAP_WORKERS
+    case 7:
+        return pins.HEAP_SYSTEM
+    case 8:
+        return pins.HEAP_AUTHORITY
+    case 9:
+        return pins.HEAP_DOMAINS
+    case 10:
+        return pins.HEAP_OWNERSHIP
+    case 11:
+        return pins.HEAP_SNAPSHOT
+    case _:
+        return pins.HEAP_LEDGER
+
 func runtime_module(module_path: borrow String, leaf: borrow String, lane: Int) -> Int
 uses io:
     if total >= MODULES - 1:
@@ -1817,12 +1825,10 @@ uses io:
 
 // Resolve this compiler-owned leaf only after checking the application. The
 // heap module has no imports, no global initializer and no dynamic allocations.
-pub func allocator(process: Bool, several: Bool, regional: Bool) -> Int
+pub func allocator(abilities: Int) -> Int
 uses io:
     sym.enter(0)
-    process_heap = process
-    thread_heaps = several
-    regional_heap = regional
+    heap_abilities = guards.heap(abilities)
     unit = total
     heap_unit = runtime_module("tetra-compiler/runtime/heap", "heap", 7)
     let fd = finder.open_source(first[heap_unit], last[heap_unit], 7)
@@ -1979,7 +1985,7 @@ uses io:
             if !lex.accept("cfg"):
                 shader.parse(unit, names[unit], ends[unit])
                 continue
-            if !guards.read(unit == actors, futures()):
+            if !guards.read(unit == actors, unit == heap_unit, futures()):
                 guards.skip_declaration()
                 continue
         let exported = lex.skip(lex.PUB)

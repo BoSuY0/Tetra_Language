@@ -278,10 +278,11 @@ uses io:
     name_ids = column.reserve(65536)
     name_count = 0
     let base = elf.rare()
-    bin.patch(address_slot, base - address_slot - 4)
+    bin.patch(address_slot, base + elf.apart() - address_slot - 4)
     bin.word(0x54465254)
     bin.word(rows)
-    bin.word(base)
+    // How far the image starts in front of this table, and the end of its code.
+    bin.word(base + elf.apart())
     bin.word(0)
     bin.word(base)
     bin.word(0)

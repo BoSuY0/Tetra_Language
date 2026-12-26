@@ -83,8 +83,8 @@ func audit_rested() -> Bool
 uses io, mem:
     var chunk = chunks
     while chunk != 0usize:
-        var span = chunk + RECORD_BYTES
-        while span != chunk + word(chunk, 1isize):
+        var span = first_record(chunk)
+        while span != word(chunk, 1isize):
             if word(span, STATE) != 0usize && word(word(span, OWNER), MODE as isize) == ASLEEP &&
                (word(span, STATE) == CURRENT || word(span, PARKED) != 0usize ||
                word(span, USED) == 0usize && word(span, STATE) == FULL ||

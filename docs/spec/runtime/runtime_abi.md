@@ -217,7 +217,10 @@ The Linux backend emits a minimal ELF64 executable:
 
 - ELF magic/version identify a little-endian x86-64 executable.
 - The file has two `PT_LOAD` program headers: one RX segment for headers/text and one RW segment for
-  data.
+  data. A program that reports faults has a third one, read-only, for the tables of that report.
+  No code shares a page with them, so they stay in the file until a fault.
+- In a program with the heap of the process the RW segment starts with zero memory for the first
+  page map and the first book of the heap. Both stay reserved, and only the used pages count.
 - The current writer intentionally does not emit an ELF section header table; release validation
   treats the program headers as the executable layout contract.
 - String/data relocations point into the RW segment, not the RX text bytes.

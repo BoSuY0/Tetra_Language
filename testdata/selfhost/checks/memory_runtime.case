@@ -6,7 +6,8 @@
 : assemble.sh
 + # assemble.sh CHECKOUT TEST [UNUSED [ARENAS]]: write main.t4 with the provider and the
 + # program TEST. A program has the part for one heap or the part for a heap of each thread,
-+ # and the part with arenas or the part without them.
++ # and the part with arenas or the part without them. The whole provider needs no light.t4,
++ # and it has every other ability that a declaration can ask for.
 + export PATH=/usr/bin LC_ALL=C
 + calls=
 + for n in {0..6}; do
@@ -27,13 +28,18 @@
 + {
 +   printf 'module app\nimport lib.sys.linux as linux\nimport metrics as metrics\n'
 +   for part in "$heap.t4" "$heap".parts/*.t4; do
-+     [ "$part" = "$unused" ] || [ "$part" = "$without" ] || sed '$a\' "$part"
++     case "$part" in
++       "$unused" | "$without" | "$heap".parts/light.t4) ;;
++       *) sed '$a\' "$part" ;;
++     esac
 +   done |
 +     sed -zE "$calls" | sed -E -f local.sed
 +   cat "$2"
 + } >main.t4
 : local.sed
 + /^module runtime\.heap$/d
++ /^@cfg[(]heap = "no /,/^$/d
++ /^@cfg[(]heap = /d
 + s/core\.heap_checking\(\)/false/g
 + s/core\.heap_cas\(/compare_control(/g
 + s/core\.heap_event\(/metrics.heap_event(/g

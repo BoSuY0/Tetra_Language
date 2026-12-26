@@ -1511,7 +1511,7 @@ uses io:
     var unit = catalog.telemetry_unit()
     if lex.eq(t, "owner_event"):
         unit = 0
-        if allocator.startup() != 0:
+        if allocator.process_heap():
             unit = catalog.allocator_unit()
     if unit == 0:
         ir.rewind(first)
@@ -1972,8 +1972,7 @@ uses io:
     let first = ir.pc()
     let uses_heap = allocator.plan(catalog.execution() != 0)
     if uses_heap:
-        let process = allocator.process_heap()
-        allocator.bind(catalog.allocator(process, allocator.local(), allocator.arenas()))
+        allocator.bind(catalog.allocator(allocator.abilities(catalog.telemetry_unit() != 0)))
     if catalog.telemetry_unit() != 0:
         allocator.observe(actors.routine(catalog.telemetry_unit(), "flush"))
         if host.memory_holders():

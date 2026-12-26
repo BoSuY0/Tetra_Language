@@ -1177,12 +1177,16 @@ uses io:
 // pages, initializing one descriptor can otherwise fault in 2 MiB per array.
 // This Linux hint is local to the static segment; the kernel may ignore it.
 func sparse_storage() -> Int:
-    if sym.storage() < 2097152:
+    let ahead = elf.leading()
+    if ahead + sym.storage() < 2097152:
         return 0
     bin.triple(0x48, 0x8d, 0x3d)
     links.data(0)
+    if ahead != 0:
+        bin.triple(0x48, 0x81, 0xef)
+        bin.word(ahead)
     bin.byte0(0xbe)
-    bin.word(sym.storage())
+    bin.word(ahead + sym.storage())
     bin.byte0(0xba)
     bin.word(15)
     bin.byte0(0xb8)
@@ -1358,6 +1362,8 @@ uses io:
             elf32.header(memory)
         else:
             memory = dynamic.inherit(memory)
+            elf.report(fault.active())
+            elf.lead(plan.ground())
             elf.header(memory)
             sysv.keep_environment()
             sparse_storage()
@@ -1368,7 +1374,7 @@ uses io:
         objects.initialize()
         fault.start(actors.reactor_entry() != 0)
         telemetry.start()
-        heap.lifecycle(plan.startup())
+        heap.start()
         reactor.start()
         fault.main_stack(actors.reactor_entry())
         if host.sandboxed():
@@ -1380,7 +1386,7 @@ uses io:
             links.fix(sym.value(sym.entry()))
         if threads.observed():
             threads.checkpoint()
-        heap.lifecycle(plan.shutdown())
+        heap.stop()
     let exit_at = bin.pos()
     telemetry.flush()
     if object_output:
@@ -1525,8 +1531,8 @@ uses io:
     ir.rewind(stop)
     rel.place_enter(0)
     links.label(ir.pc())
-    fault.finish()
     telemetry.finish()
+    fault.finish()
     timing.took(8, started)
     let linking = timing.tick()
     defer:

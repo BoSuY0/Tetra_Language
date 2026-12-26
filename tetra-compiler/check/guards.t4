@@ -9,7 +9,51 @@ import check.product as product
 import base.host as host
 import base.targets as arch
 
-func flag(t: Int, internal: Bool) -> Int
+// What the heap of this program has to do, as bits. Only its own source can ask for them.
+pub const ABI: Int = 1
+pub const WINDOWS: Int = 2
+pub const REGIONS: Int = 4
+pub const BYTES: Int = 8
+pub const MEASURED: Int = 16
+// These choose whole files of the heap, not declarations.
+pub const PROCESS: Int = 32
+pub const THREADS: Int = 64
+pub const ARENAS: Int = 128
+const ABILITIES: Int = 5
+var abilities: Int
+
+pub func heap(parts: Int) -> Int:
+    abilities = parts
+    return parts
+
+func ability(i: Int) -> String:
+    match i:
+    case 0:
+        return "abi"
+    case 1:
+        return "windows"
+    case 2:
+        return "regions"
+    case 3:
+        return "bytes"
+    case _:
+        return "measured"
+
+// The value "no regions" chooses the declaration for a program without them.
+func able(t: Int, value: wire.View) -> Bool
+uses io:
+    var start = 0
+    if value.len > 3 && wire.view_byte(value, 0) == 110 && wire.view_byte(value, 2) == 32:
+        start = 3
+    unsafe:
+        let name = wire.View(data: value.data.offset(start as isize), len: value.len - start)
+        for i in 0..<ABILITIES:
+            if matches(name, ability(i)):
+                return (abilities >> i & 1 != 0) == (start == 0)
+    lex.syntax(t, "unknown part of the heap")
+    return false
+
+func flag(t: Int, internal: Bool, heaping: Bool) -> Int
 uses io:
     if lex.eq(t, "target_os"):
         return 1
@@ -29,6 +73,8 @@ uses io:
         return 128
     if internal && lex.eq(t, "reactor"):
         return 256
+    if heaping && lex.eq(t, "heap"):
+        return 512
     return lex.syntax(t, "unknown @cfg key")
 
 func matches(value: wire.View, name: borrow String) -> Bool:
@@ -85,18 +131,20 @@ uses io:
         if host.descriptor_reactor():
             return matches(value, "kqueue")
         return matches(value, "off")
+    if axis == 512:
+        return able(t, value)
     if host.parallel_actors():
         return matches(value, "parallel")
     return matches(value, "serial")
 
-pub func read(internal: Bool, futures: Bool) -> Bool
+pub func read(internal: Bool, heaping: Bool, futures: Bool) -> Bool
 uses io:
     lex.need("(")
     var seen = 0
     var selected = true
     while true:
         let key = lex.ident()
-        let axis = flag(key, internal)
+        let axis = flag(key, internal, heaping)
         if seen & axis != 0:
             lex.syntax(key, "duplicate @cfg key")
         seen = seen | axis

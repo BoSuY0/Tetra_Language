@@ -15,7 +15,6 @@ var byte_head: usize
 var region_head: usize
 var region_ticket: usize
 var issued: usize
-var handles: [128]usize
 
 func mapping(bytes: usize) -> usize
 uses io:
@@ -167,9 +166,8 @@ uses io, mem:
         let at = lookup(data)
         if at == 0usize:
             return 0
-        let total = word(at, 0isize)
         byte_head = word(byte_head, 0isize)
-        if total < 16usize || release(data, total - 16usize) == 0:
+        if dismiss(at) == 0:
             return 0
     return 1
 
@@ -239,7 +237,7 @@ uses io, mem:
     let next = issued + 2usize
     if next == 0usize:
         return 0usize
-    let at = reserve(80usize, 0usize)
+    let at = reserve(80usize, false, false)
     if at == 0usize:
         return 0usize
     issued = next
@@ -301,7 +299,7 @@ uses io, mem:
         else:
             let before = prior as *mut usize
             before.offset(9isize).write(tail)
-    return release(at + 16usize, 64usize)
+    return dismiss(at - HEAD)
 
 // Channel control and slot buffers are lent together until the last
 // worker has joined. Never register a view, an object token or an
@@ -318,7 +316,7 @@ uses mem:
         if count == 0usize || count > 2147483647usize / stride ||
            view.read() != descriptor + 8usize || has(state, LENT) || has(state, EXPORTED) ||
            has(state, INSIDE) || arena_span(span_of(at)) ||
-           state & SHARES != 0usize || word(at, 0isize) != count * stride + 16usize:
+           state & shares() != 0usize || size_of(at, state) != count * stride + 16usize:
             return 0usize
     return at
 
@@ -416,9 +414,8 @@ uses mem:
     if at == 0usize:
         return 0usize
     let state = state_of(at)
-    if has(state, LENT) || has(state, EXPORTED) || state & SHARES == SHARES ||
-       word(at, 0isize) < 16usize || word(descriptor, 0isize) != data ||
-       !change_state(at, state, state + 1usize):
+    if has(state, LENT) || has(state, EXPORTED) || state & shares() == shares() ||
+       word(descriptor, 0isize) != data || !change_state(at, state, state + share()):
         return 0usize
     return descriptor
 
@@ -430,14 +427,14 @@ uses io, mem:
     if descriptor == 0usize:
         return 0usize
     let at = lookup(descriptor + 8usize)
-    if at != 0usize && word(at, 0isize) >= 16usize &&
+    if at != 0usize &&
        (text != 0usize || word(descriptor, 0isize) == descriptor + 8usize ||
        has(state_of(at), WINDOWED)):
         while true:
             let state = state_of(at)
             if has(state, LENT) || has(state, EXPORTED):
                 break
-            if state & SHARES == SHARES || change_state(at, state, state + 1usize):
+            if state & shares() == shares() || change_state(at, state, state + share()):
                 return descriptor
     if text == 0usize:
         if at != 0usize:
@@ -447,7 +444,7 @@ uses io, mem:
         return keep_window(descriptor)
     unsafe:
         let count = ((descriptor - 8usize) as *mut u32).read() as usize
-        let block = owned(count + 16usize)
+        let block = owned(count + text_head())
         if block == 0usize:
             return 1usize
         set(block, 0isize, count)
@@ -458,6 +455,16 @@ uses io, mem:
             to.offset(i).write(from.offset(i).read())
             i += 1isize
         return block + 8usize
+
+// The bytes of a text block without its characters. A snapshot of the memory counts the
+// characters as the payload behind a whole descriptor.
+@cfg(heap = "abi")
+func text_head() -> usize:
+    return 16usize
+
+@cfg(heap = "no abi")
+func text_head() -> usize:
+    return 8usize
 
 // A window lies in a frame. Its new owner can live longer than the frame and than the
 // name of the whole slice.
@@ -474,13 +481,13 @@ uses io, mem:
         if count != 0usize:
             let base = around(start)
             while base != 0usize:
-                let shares = state_of(base)
-                if has(shares, LENT) || has(shares, EXPORTED):
+                let owners = state_of(base)
+                if has(owners, LENT) || has(owners, EXPORTED):
                     break
-                if shares & SHARES == SHARES || change_state(base, shares, shares + 1usize):
+                if owners & shares() == shares() || change_state(base, owners, owners + share()):
                     set(block + 16usize, 0isize, base)
                     break
-    let at = block - 16usize
+    let at = block - HEAD
     var state = state_of(at)
     while !change_state(at, state, state | flag(WINDOWED)):
         state = state_of(at)
@@ -488,22 +495,27 @@ uses io, mem:
 
 // One owner of a window leaves. The last one leaves its share of the whole slice in the
 // cell, or nothing if the elements have no owner.
+@cfg(heap = "windows")
 func leave_window(cell: usize, at: usize) -> usize
 uses io, mem:
     let base = word(at + BLOCK, 0isize)
     while true:
         let state = state_of(at)
-        if state & SHARES == 0usize:
+        if state & shares() == 0usize:
             break
-        if state & SHARES == SHARES || change_state(at, state, state - 1usize):
+        if state & shares() == shares() || change_state(at, state, state - share()):
             set(cell, 0isize, 0usize)
             return 0usize
-    release(at + BLOCK, 8usize)
+    dismiss(at)
     var whole = 0usize
     if base != 0usize:
         whole = base + BLOCK - 8usize
     set(cell, 0isize, whole)
     return whole
+
+@cfg(heap = "no windows")
+func leave_window(cell: usize, at: usize) -> usize:
+    return 0usize
 
 // The slice in this cell, if this is its last owner. Any other owner leaves its share
 // here and empties the cell. The number one reports a failure.
@@ -518,7 +530,7 @@ uses io, mem:
         if value == 0usize:
             return 0usize
         at = lookup(value + 8usize)
-    if at != 0usize && state_of(at) & SHARES == 0usize:
+    if at != 0usize && state_of(at) & shares() == 0usize:
         return value
     if retire_part(cell) == 0:
         return 1usize
@@ -557,12 +569,8 @@ uses io, mem:
             address = lookup(descriptor + 8usize)
             if address == 0usize:
                 return 0
-        let data = descriptor + 8usize
-        let bytes = word(address, 0isize)
-        if bytes < 16usize:
-            return 0
         field.write(0usize)
-        return release(data, bytes - 16usize)
+        return dismiss(address)
 
 // Skip one encoded element shape. Zero reports a malformed trailer.
 func shape_end(record: *mut u64, at: usize, last: usize, depth: Int) -> usize
@@ -594,7 +602,7 @@ uses io, mem:
         let at0 = lookup(value + 8usize)
         if at0 == 0usize:
             return 0
-        if state_of(at0) & SHARES != 0usize:
+        if state_of(at0) & shares() != 0usize:
             return retire(cell)
         let n = ((value - 8usize) as *mut u32).read() as usize
         var i = 0usize
@@ -626,7 +634,7 @@ uses io, mem:
                 return 0
             next = shape_end(record, next + 1usize, last, 0)
             i += 1u64
-        // The private descriptor of a box is one word below its first field.
+        // A cell with a slice names the word in front of the first element.
         let slot = cell as *mut usize
         slot.write(value - 8usize)
         return retire(cell)
@@ -651,10 +659,10 @@ uses mem:
         return 0
     while true:
         let state = state_of(at)
-        var next = (state | flag(CLOSURE)) + 1usize
+        var next = (state | flag(CLOSURE)) + share()
         if forever != 0:
-            next = state | flag(CLOSURE) | SHARES
-        if state & SHARES == SHARES || change_state(at, state, next):
+            next = state | flag(CLOSURE) | shares()
+        if state & shares() == shares() || change_state(at, state, next):
             return 1
     return 0
 
@@ -663,9 +671,9 @@ func keeps_closure(at: usize) -> Bool
 uses mem:
     while true:
         let state = state_of(at)
-        if state & SHARES == 0usize:
+        if state & shares() == 0usize:
             return false
-        if state & SHARES == SHARES || change_state(at, state, state - 1usize):
+        if state & shares() == shares() || change_state(at, state, state - share()):
             return true
     return false
 
@@ -695,7 +703,7 @@ uses io, mem:
         if keeps_closure(address):
             field.write(0u64)
             return 1
-        let total = word(address, 0isize)
+        let total = size_of(address, state_of(address))
         if total < 40usize || total & 7usize != 0usize:
             return 0
         let words = (total - 16usize) / 8usize

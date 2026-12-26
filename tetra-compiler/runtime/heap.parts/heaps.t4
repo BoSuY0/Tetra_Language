@@ -9,7 +9,10 @@
 // and notes the counters as mail. The owner collects both when it next has the lock.
 module runtime.heap
 
-// The part of a span record that other threads write.
+// The book of the heap that made the span. Only its thread takes slots from it.
+const OWNER: isize = 16isize
+// The part of a span record that other threads write has a cache line of its own.
+const RECORD_BYTES: usize = 256usize
 const REMOTE: isize = 24isize
 const TAIL: isize = 25isize
 const PARKED: isize = 26isize
@@ -18,22 +21,19 @@ const QUEUED: isize = 28isize
 // An empty span without pages, in a span record or a queue. Its thread unmaps it.
 const HOLLOW: usize = 6usize
 
-// More words of the book. The native fast path uses the same offsets.
-const OWNERS: Int = 448
-const BYTES: Int = 449
-const OWNER_ROOM: Int = 450
-const BYTE_ROOM: Int = 451
-const OWNER_FLOOR: Int = 452
-const BYTE_FLOOR: Int = 453
-// Other threads write these words, but only under the lock.
-const QUEUE: Int = 464
-const MAIL_OWNERS: Int = 465
-const MAIL_BYTES: Int = 466
-const MODE: Int = 472
-const FOLLOWING: Int = 473
-const RESTED: Int = 474
-// Releases by other threads: count and bytes for each class, on a page of their own.
-const MAIL: Int = 512
+// More words of the book. The native fast path uses the same offsets. Other threads write
+// these words, but only under the lock.
+const QUEUE: Int = 280
+const MAIL_OWNERS: Int = 281
+const MAIL_BYTES: Int = 282
+const MODE: Int = 283
+const FOLLOWING: Int = 284
+const RESTED: Int = 285
+@cfg(heap = "abi")
+const BOOK_END: usize = 566usize
+
+@cfg(heap = "no abi")
+const BOOK_END: usize = 288usize
 
 // The owner reads its mail when this much has arrived, and at its end.
 const FULL_OWNERS: usize = 64usize
@@ -57,24 +57,30 @@ var holder: usize
 func several() -> Bool:
     return true
 
+func foreign(span: usize) -> Bool
+uses mem:
+    return word(span, OWNER) != book
+
+func adopt(span: usize) -> Int
+uses mem:
+    return set(span, OWNER, book)
+
+func book_bytes() -> usize:
+    return (book_words() * 8usize + PAGE - 1usize) & ~(PAGE - 1usize)
+
 func exchange(at: usize, before: usize, after: usize) -> Bool
 uses mem:
     return core.heap_cas(at, before as i64, after as i64) as usize == before
 
 func change_state(at: usize, before: usize, after: usize) -> Bool
 uses mem:
-    return exchange(at + 8usize, before, after)
+    return exchange(at, before, after)
 
-// The one exchange that ends a block. Its size cannot change after that. A wrong
-// size means that the slot got a new block since the caller read the state.
-func end_block(at: usize, state: usize, total: usize) -> Bool
+// The one exchange that ends a block. The header has its size too, so the slot cannot have
+// got a block of another size since the caller read the state.
+func end_block(at: usize, state: usize) -> Bool
 uses mem:
-    if !change_state(at, state, 0usize):
-        return false
-    if word(at, 0isize) == total:
-        return true
-    mark_state(at, state)
-    return false
+    return exchange(at, state, 0usize)
 
 // Only its own thread can release a block without the lock.
 func steady(span: usize, at: usize, state: usize) -> Bool
@@ -83,13 +89,13 @@ uses mem:
 
 // Release a block of another heap. If that thread has ended, this one acts as the
 // owner. Otherwise it may change everything that only a lock holder uses.
-func visit(span: usize, data: usize, bytes: usize, state: usize) -> Int
+func visit(span: usize, at: usize, state: usize) -> Int
 uses io, mem:
     let mine = book
     book = word(span, OWNER)
     visiting = note(MODE) == RUNNING
     resting = !visiting
-    let done = finish_release(span, data, bytes, state)
+    let done = finish_release(span, at, state)
     visiting = false
     resting = false
     book = mine
@@ -106,13 +112,13 @@ uses mem:
 // Hand a wiped slot of a small block to its owner. The exchange orders the new
 // count before the look at the live blocks. The owner counts its own release
 // first and looks at the parked slots then, so one of the two finds an empty span.
-func park(span: usize, data: usize) -> Bool
+func park(span: usize, at: usize) -> Bool
 uses io, mem:
     let first = word(span, REMOTE)
-    set(data - BLOCK, 0isize, first)
-    set(span, REMOTE, data)
+    set(at, 0isize, first)
+    set(span, REMOTE, at)
     if first == 0usize:
-        set(span, TAIL, data)
+        set(span, TAIL, at)
     enqueue(span)
     let parked = word(span, PARKED) + 1usize
     if !exchange(span + PARKED as usize * 8usize, parked - 1usize, parked):
@@ -125,7 +131,7 @@ uses io, mem:
 
 func absorb(span: usize) -> Int
 uses mem:
-    set(word(span, TAIL) - BLOCK, 0isize, word(span, FREE))
+    set(word(span, TAIL), 0isize, word(span, FREE))
     set(span, FREE, word(span, REMOTE))
     set(span, REMOTE, 0usize)
     set(span, TAIL, 0usize)
@@ -144,7 +150,7 @@ uses io, mem:
 // that the program locked stay until then.
 func hollow(span: usize) -> Bool
 uses io, mem:
-    let base = word(span, BASE)
+    let base = base_of(span)
     let bytes = word(span, EXTENT)
     core.heap_syscall(28, base, bytes, 4)
     set(span, CARVED, 0usize)
@@ -181,20 +187,30 @@ func read_mail() -> Int
 uses mem:
     if note(MAIL_OWNERS) == 0usize:
         return 0
-    for class_id in 0..<CLASS_COUNT:
-        let n = note(MAIL + class_id * 2)
-        if n != 0usize:
-            let row = class_id * ROW_WORDS
-            record_note(row + GIVEN, note(row + GIVEN) + n)
-            record_note(row + LEVEL, note(row + LEVEL) - note(MAIL + class_id * 2 + 1))
-            record_note(MAIL + class_id * 2, 0usize)
-            record_note(MAIL + class_id * 2 + 1, 0usize)
+    read_classes()
     // The other threads returned these amounts to the process already.
     drop_room(note(MAIL_OWNERS), note(MAIL_BYTES))
     record_note(OWNERS, note(OWNERS) - note(MAIL_OWNERS))
     record_note(BYTES, note(BYTES) - note(MAIL_BYTES))
     record_note(MAIL_OWNERS, 0usize)
     return record_note(MAIL_BYTES, 0usize)
+
+@cfg(heap = "abi")
+func read_classes() -> Int
+uses mem:
+    for class_id in 0..<CLASS_COUNT:
+        let n = note(MAIL + class_id * 2)
+        if n != 0usize:
+            let row = class_row(class_id)
+            record_note(row + GIVEN, note(row + GIVEN) + n)
+            record_note(row + LEVEL, note(row + LEVEL) - note(MAIL + class_id * 2 + 1))
+            record_note(MAIL + class_id * 2, 0usize)
+            record_note(MAIL + class_id * 2 + 1, 0usize)
+    return 1
+
+@cfg(heap = "no abi")
+func read_classes() -> Int:
+    return 1
 
 func floor_of(room: usize, step: usize) -> usize:
     if room > step + step:
@@ -208,29 +224,23 @@ uses mem:
     record_note(OWNER_FLOOR, floor_of(note(OWNER_ROOM), OWNER_STEP))
     return record_note(BYTE_FLOOR, floor_of(note(BYTE_ROOM), BYTE_STEP))
 
-func charge_root(owners: usize, bytes: usize) -> Int
-uses mem:
-    add(root, LIVE, owners)
-    add(root, LOGICAL, bytes)
-    return 1
-
 // Make sure that one more block of this size stays within the limits.
 func lease(bytes: usize) -> Bool
 uses mem:
     var owners = 0usize
     if note(OWNERS) == note(OWNER_ROOM):
-        if load(root, LIVE) >= load(root, MAX_OWNERS):
+        if process_owners() >= most_owners():
             return false
-        owners = 1usize + advance(load(root, MAX_OWNERS) - load(root, LIVE) - 1usize, OWNER_STEP)
+        owners = 1usize + advance(most_owners() - process_owners() - 1usize, OWNER_STEP)
     var more = 0usize
     let unused = note(BYTE_ROOM) - note(BYTES)
     if bytes > unused:
-        if load(root, LOGICAL) > load(root, MAX_BYTES) ||
-           bytes - unused > load(root, MAX_BYTES) - load(root, LOGICAL):
+        let left = most_bytes() - process_bytes()
+        if process_bytes() > most_bytes() || bytes - unused > left:
             return false
         more = bytes - unused
-        more += advance(load(root, MAX_BYTES) - load(root, LOGICAL) - more, BYTE_STEP)
-    charge_root(owners, more)
+        more += advance(left - more, BYTE_STEP)
+    charge_process(owners, more)
     return drop_room(0usize - owners, 0usize - more) != 0
 
 func advance(left: usize, step: usize) -> usize:
@@ -251,45 +261,58 @@ uses mem:
         spare_bytes -= bytes
     else:
         spare_bytes = 0usize
-    charge_root(0usize - spare_owners, 0usize - spare_bytes)
+    charge_process(0usize - spare_owners, 0usize - spare_bytes)
     return drop_room(spare_owners, spare_bytes)
 
 // The counters of one event, like owner_event for a single heap.
 func count_owner(op: Int, bytes: usize) -> Int
 uses io, mem:
-    let class_id = size_class(bytes)
-    let row = class_id * ROW_WORDS
     if op == 0:
         record_note(OWNERS, note(OWNERS) + 1usize)
-        let live = note(BYTES) + bytes
-        record_note(BYTES, live)
-        if live > note(TOP):
-            record_note(TOP, live)
+        record_note(BYTES, note(BYTES) + bytes)
+        return count_class(op, bytes)
+    if note(OWNERS) <= note(MAIL_OWNERS) || note(BYTES) - note(MAIL_BYTES) < bytes ||
+       process_owners() == 0usize || process_bytes() < bytes:
+        return fatal()
+    if op != 2:
+        return 1
+    count_class(op, bytes)
+    if visiting:
+        record_note(MAIL_OWNERS, note(MAIL_OWNERS) + 1usize)
+        record_note(MAIL_BYTES, note(MAIL_BYTES) + bytes)
+        return charge_process(0usize - 1usize, 0usize - bytes)
+    record_note(OWNERS, note(OWNERS) - 1usize)
+    record_note(BYTES, note(BYTES) - bytes)
+    if resting:
+        return yield_lease(0usize, 0usize)
+    if note(OWNERS) < note(OWNER_FLOOR) || note(BYTES) < note(BYTE_FLOOR):
+        yield_lease(OWNER_STEP, BYTE_STEP)
+    return 1
+
+// Only a snapshot reads the rows of the classes and the peaks.
+@cfg(heap = "abi")
+func count_class(op: Int, bytes: usize) -> Int
+uses mem:
+    let class_id = size_class(bytes)
+    let row = class_row(class_id)
+    if op == 0:
+        if note(BYTES) > note(TOP):
+            record_note(TOP, note(BYTES))
         record_note(row + TAKEN, note(row + TAKEN) + 1usize)
         let level = note(row + LEVEL) + bytes
         record_note(row + LEVEL, level)
         if level as isize > note(row + CREST) as isize:
             record_note(row + CREST, level)
-        return 1
-    if note(OWNERS) <= note(MAIL_OWNERS) || note(BYTES) - note(MAIL_BYTES) < bytes ||
-       load(root, LIVE) == 0usize || load(root, LOGICAL) < bytes:
-        return fatal()
-    if op != 2:
-        return 1
-    if visiting:
+    else if visiting:
         record_note(MAIL + class_id * 2, note(MAIL + class_id * 2) + 1usize)
         record_note(MAIL + class_id * 2 + 1, note(MAIL + class_id * 2 + 1) + bytes)
-        record_note(MAIL_OWNERS, note(MAIL_OWNERS) + 1usize)
-        record_note(MAIL_BYTES, note(MAIL_BYTES) + bytes)
-        return charge_root(0usize - 1usize, 0usize - bytes)
-    record_note(OWNERS, note(OWNERS) - 1usize)
-    record_note(BYTES, note(BYTES) - bytes)
-    record_note(row + GIVEN, note(row + GIVEN) + 1usize)
-    record_note(row + LEVEL, note(row + LEVEL) - bytes)
-    if resting:
-        return yield_lease(0usize, 0usize)
-    if note(OWNERS) < note(OWNER_FLOOR) || note(BYTES) < note(BYTE_FLOOR):
-        yield_lease(OWNER_STEP, BYTE_STEP)
+    else:
+        record_note(row + GIVEN, note(row + GIVEN) + 1usize)
+        record_note(row + LEVEL, note(row + LEVEL) - bytes)
+    return 1
+
+@cfg(heap = "no abi")
+func count_class(op: Int, bytes: usize) -> Int:
     return 1
 
 // The heap of the first thread. The program start puts its address in GS.
@@ -312,10 +335,10 @@ uses io, mem:
         rested = word(next, RESTED as isize)
         warm -= word(next, HELD as isize)
     else:
-        next = map_memory(0usize, BOOK_WORDS * 8usize)
+        next = map_memory(0usize, book_bytes())
         if next == 0usize:
             return 0usize
-        core.heap_event(5, BOOK_WORDS * 8usize, next)
+        core.heap_event(5, book_bytes(), next)
         set(next, SELF as isize, next)
         set(next, FOLLOWING as isize, books)
         books = next
@@ -339,12 +362,10 @@ uses io, mem:
     // that ended on another thread, and no block looks at it without a region.
     if active_arena() != 0usize:
         return fault(2011)
-    for bin in 0..<45:
-        if bin_of(bin) == bin:
-            for kind in 0..<2:
-                let span = note(seat(bin, CHOSEN, kind as usize))
-                if span != 0usize && !unseat(bin, span):
-                    return fault(2008)
+    for i in DOORS + 2..<TABLES as Int:
+        let span = note(i)
+        if span != 0usize && word(span, STATE) == CURRENT && !unseat(span):
+            return fault(2008)
     while note(KEPT) != 0usize && (!rests(0usize) || warm + note(HELD) > MOST_KEPT):
         if !lose():
             return fault(2008)
@@ -353,9 +374,11 @@ uses io, mem:
     return heap_cancel(book)
 
 // No thread takes slots from this span any more.
-func unseat(bin: Int, span: usize) -> Bool
+func unseat(span: usize) -> Bool
 uses io, mem:
-    choose(bin, word(span, KIND), 0usize)
+    let bin = word(span, BIN) as Int
+    part(span)
+    choose(bin, chained(span), 0usize)
     if word(span, USED) == 0usize && !paged(bin):
         set(span, STATE, IDLE)
         return keep(span | WHOLE)
@@ -410,10 +433,12 @@ uses mem:
 // before looked at the blocks of the threads that still run, whose counters move.
 // With all threads ended, the process gave out what the heaps hold.
 func balanced() -> Bool
-uses mem:
+uses io, mem:
+    if !leave_process():
+        return false
     if !deserted:
         yield_lease(0usize, 0usize)
-        if load(root, LIVE) != 0usize || load(root, LOGICAL) != 0usize:
+        if process_owners() != 0usize || process_bytes() != 0usize:
             return false
     let mine = book
     var level = true
@@ -445,7 +470,7 @@ uses io, mem:
     raise(base, delta, crest)
     raise(main_counters(), delta, crest)
     for class_id in 0..<CLASS_COUNT:
-        settle_class(class_id * ROW_WORDS, base, base + ((class_id + 1) * STRIDE) as usize)
+        settle_class(class_row(class_id), base, base + ((class_id + 1) * STRIDE) as usize)
     book = mine
     return 1
 
@@ -461,7 +486,7 @@ uses mem:
         crest += note(row + CREST)
         taken += note(row + TAKEN)
         given += note(row + GIVEN)
-        for field in TAKEN..<CHOSEN:
+        for field in 0..<ROW_WORDS:
             record_note(row + field, 0usize)
         book = note(FOLLOWING)
     raise(scope, delta, crest)
@@ -475,9 +500,9 @@ uses io, mem:
     var at = books
     while at != 0usize && at != book:
         let next = word(at, FOLLOWING as isize)
-        if !unmap_memory(at, BOOK_WORDS * 8usize):
+        if !unmap_memory(at, book_bytes()):
             return false
-        core.heap_event(6, BOOK_WORDS * 8usize, at)
+        core.heap_event(6, book_bytes(), at)
         at = next
     books = 0usize
     return true

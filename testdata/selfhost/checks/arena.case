@@ -31,7 +31,7 @@ $ {FILE}
 +             var copy = core.make_u8(32)
 +             copy[i % 32] = 1u8
 +             sum += word.len + copy[i % 32] as Int
-+             if core.arena_left() > 65536 - 50 || core.arena_left() < 60000:
++             if core.arena_left() > 65536 - 40 || core.arena_left() < 60000:
 +                 sum += 100000
 +     return sum
 +

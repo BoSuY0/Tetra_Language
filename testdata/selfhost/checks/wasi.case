@@ -24,9 +24,11 @@ r guest/output.txt
 . wasi 0 testdata/selfhost/real_functions.t4
 . wasi 0 testdata/selfhost/real_arithmetic.t4
 = a refused release names its reason
-$ tetra run --target wasm32-wasi @/testdata/selfhost/refused_block.t4
+% NAME refused_block planted_block
+$ tetra run --target wasm32-wasi @/testdata/selfhost/{NAME}.t4
 ? 70
 _ ^tetra: fatal memory MEMRT2006 double_drop_or_invalid_block_state\n$
+%
 = the same memory after a million builds and drops of each kind
 $ tetra run --target wasm32-wasi @/testdata/selfhost/constant_memory.t4
 " texts 499838\nlists 499256\nrecords 499292\nchoices 999873\nclosures 999910\nborrowed 499820\n

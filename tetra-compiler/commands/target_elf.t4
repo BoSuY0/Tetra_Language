@@ -12,16 +12,24 @@ func headers() -> Bool:
         return false
     let entry = probe.dword(24)
     if id == 1:
+        // The tables for the report of a fault have a segment of their own, for reading only.
+        let count = probe.word(56)
+        let code = probe.dword(96)
         if probe.dword(4) != 0x10102 || probe.word(18) != 62 || probe.dword(28) != 0 ||
            probe.dword(32) != 64 || probe.dword(36) != 0 || probe.dword(52) != 0x380040 ||
-           probe.word(56) != 3 || probe.dword(64) != 1 || probe.dword(68) != 5 ||
+           count != 3 && count != 4 || probe.dword(64) != 1 || probe.dword(68) != 5 ||
            probe.dword(72) != 0 || probe.dword(76) != 0 || probe.dword(84) != 0 ||
-           probe.dword(96) != probe.size() || probe.dword(100) != 0:
+           probe.dword(100) != 0:
+            return false
+        if count == 3 && code != probe.size() || count == 4 && (probe.dword(120) != 1 ||
+           probe.dword(124) != 4 || probe.dword(128) != code || probe.dword(132) != 0 ||
+           probe.dword(152) != probe.size() - code || probe.dword(156) != 0):
             return false
         let offset = entry - probe.dword(80)
-        return (probe.word(16) == 2 || probe.word(16) == 3) && offset >= 232 &&
-            offset < probe.size() && probe.dword(120) == 1 && probe.dword(124) == 6 &&
-            probe.dword(176) == 0x6474e551 && probe.dword(180) == 6
+        let data = 120 + (count - 3) * 56
+        return (probe.word(16) == 2 || probe.word(16) == 3) && offset >= data + 112 &&
+            offset < code && probe.dword(data) == 1 && probe.dword(data + 4) == 6 &&
+            probe.dword(data + 56) == 0x6474e551 && probe.dword(data + 60) == 6
     if probe.dword(4) != 0x10101 || probe.word(16) != 2 ||
        probe.word(18) != 3 && id == 14 || probe.word(18) != 62 && id == 15:
         return false
@@ -45,7 +53,7 @@ pub func syscall(i386: Int, amd64: Int) -> Bool:
             bin.word(amd64 | 0x40000000)
         else:
             bin.word(amd64)
-        bin.pair(0x0f, 5)
+        bin.pair(0xf, 5)
     let found = probe.find(probe.bytes(), bin.tail(at)) >= 0
     bin.rewind(at)
     return found

@@ -579,6 +579,8 @@ func allocate(tag: Int, item: Int, mode: Int) -> Int:
             integer(3, 0)
         else:
             make_bytes(shift)
+        if tag == ir.NEW && mode == ir.CELL_BOX && plan.box(scoped) != 0:
+            return heap_box()
         if view && mode < 0:
             slot(ir.view_slot(mode))
             emit(0xaa0203e6u32)

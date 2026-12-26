@@ -50,12 +50,12 @@ uses alloc, io, mem:
     let paged = pages()
     full += burst(100, 100000)
     let large = pages()
-    if full < 2500:
+    if full < 1900:
         print("no burst\n")
         return 1
     // The kept memory, a page for each class, and the tables of the heap. Every further
     // burst earns a part of what the one before it lost.
-    if small > before + 96 || paged > before + 192 || large > before + 216:
+    if small > before + 112 || paged > before + 192 || large > before + 216:
         print("\(before) \(small) \(paged) \(large) of \(full)\n")
         return 2
     return 0

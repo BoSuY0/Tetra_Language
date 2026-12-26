@@ -4,6 +4,22 @@
 // peaks. An event of an exported object settles its class first.
 module runtime.heap
 
+// These words of the book follow all others: the owned bytes at the last fold and their
+// peak since then, a row for each class, and with a heap for each thread the count and the
+// bytes of releases by other threads. The native fast path uses the same offsets.
+const MARK: Int = 288
+const TOP: Int = 289
+const ROWS: Int = 290
+const ROW_WORDS: Int = 4
+const TAKEN: Int = 0
+const GIVEN: Int = 1
+const LEVEL: Int = 2
+const CREST: Int = 3
+const MAIL: Int = 474
+
+func class_row(class_id: Int) -> Int:
+    return ROWS + class_id * ROW_WORDS
+
 // A drop starts after the exact address, size, loan state and last share
 // have been checked. Completion follows successful recycling or munmap.
 pub func owner_event(op: Int, bytes: usize) -> Int
@@ -13,7 +29,7 @@ uses io, mem:
         return account(main_tls, op - 4, bytes, usable_bytes(bytes))
     if several():
         return count_owner(op, bytes)
-    let row = size_class(bytes) * ROW_WORDS
+    let row = class_row(size_class(bytes))
     if op == 0:
         add(root, LIVE, 1usize)
         let live = add(root, LOGICAL, bytes)
@@ -65,7 +81,7 @@ uses io, mem:
         raise(worker, delta, crest)
     record_note(MARK, now)
     record_note(TOP, now)
-    let row = class_id * ROW_WORDS
+    let row = class_row(class_id)
     raise(base + ((class_id + 1) * STRIDE) as usize, note(row + LEVEL), note(row + CREST))
     record_note(row + LEVEL, 0usize)
     return record_note(row + CREST, 0usize)
@@ -90,7 +106,7 @@ uses io, mem:
     let worker = main_counters()
     for i in 0..<CLASS_COUNT:
         fold(i)
-        let row = i * ROW_WORDS
+        let row = class_row(i)
         let taken = note(row + TAKEN)
         let given = note(row + GIVEN)
         record_note(row + TAKEN, 0usize)

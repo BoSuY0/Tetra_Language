@@ -36,12 +36,26 @@ func room_limit() -> Int:
 
 // Leave the address of a new block of zeros on the stack and in the dispatch local.
 func reserved(size: Int, shift: Int, header: Int, owned: Bool) -> Int:
+    return reserved_by(plan.allocate(owned, scoped), size, shift, header)
+
+// The box of a record. It leads to itself until the fields arrive.
+func reserved_box(size: Int, shift: Int) -> Int:
+    reserved_by(plan.box(scoped), size, shift, 0)
+    bin.byte0(0x1a)
+    get(frame + 1)
+    get(frame + 1)
+    bin.byte0(0xad)
+    bin.triple(0x37, 3, 0)
+    get(frame + 1)
+    return bin.byte0(0xad)
+
+func reserved_by(allocator: Int, size: Int, shift: Int, header: Int) -> Int:
     out.i64(header)
     if shift >= 0:
         value(size)
         out.i64(shift)
         bin.pair(0x86, 0x7c)
-    call_heap(plan.allocate(owned, scoped))
+    call_heap(allocator)
     bin.pair(0xa7, 0x22)
     out.u(frame + 1)
     bin.byte0(0x45)
@@ -325,7 +339,7 @@ func append_text(i: Int, mask: Int) -> Int:
     bin.byte0(0x56)
     trap_if()
     if plan.enabled():
-        reserved(scratch, 0, text_header(), plan.owned_text())
+        reserved(scratch, 0, 8, plan.owned_text())
         bin.byte0(0x1a)
     else:
         acquire(scratch, 0, 8, false)
@@ -359,12 +373,6 @@ func append_text(i: Int, mask: Int) -> Int:
     get(frame + 1)
     out.i32(8)
     return bin.pair(0x6a, 0xad)
-
-// The heap needs room for a trailer behind a text that it can take back.
-func text_header() -> Int:
-    if plan.owned_text():
-        return 16
-    return 8
 
 func frame_copy(i: Int, offset: Int, detail: Int) -> Int:
     length(i)

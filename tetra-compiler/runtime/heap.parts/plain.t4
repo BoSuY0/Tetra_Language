@@ -12,20 +12,17 @@ func arena_ready() -> Bool:
 func arena_span(span: usize) -> Bool:
     return false
 
-func arena_take(total: usize) -> usize:
+func arena_take(total: usize, boxed: Bool) -> usize:
     return 0usize
 
-func arena_unlink(data: usize, total: usize) -> Bool:
+func arena_unlink(at: usize, total: usize) -> Bool:
     return false
 
 func arena_lookup(span: usize, data: usize) -> usize:
     return 0usize
 
-func arena_near(span: usize, at: usize) -> usize:
+func arena_near(span: usize, address: usize) -> usize:
     return 0usize
 
-func arena_covers(span: usize, probe0: usize, start: usize, bytes: usize) -> Bool:
-    return false
-
-func arena_give(span: usize, data: usize, total: usize, state: usize) -> Int:
+func arena_give(span: usize, at: usize, state: usize) -> Int:
     return 0

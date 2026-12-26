@@ -146,7 +146,8 @@ a main.t4         let _time = core.time_now_ms()\n    return 1\n
 . ran {FLAG}
 . guarded actor descend
 %
-# Only an image above 128 KiB starts at a bound of 64 KiB, and so does its table of functions.
+# The table of functions has a segment and pages of its own. A start reads the code in large
+# parts, but never the table with it.
 = the place of a small and of a large image
 . limited
 : many.sh
@@ -164,20 +165,23 @@ a main.t4         let _time = core.time_now_ms()\n    return 1\n
 + printf '    return last(3 + (sum & 1)) + 1\n'
 : place.sh
 + export PATH=/usr/bin LC_ALL=C
-+ readelf -lW "$1" | awk '$1 == "LOAD" && $7 == "R" { print $NF }'
-+ grep -abo TRFT "$1" | tail -1 | awk -F: '{ print $1 % 65536 == 0 }'
-( image COUNT BOUND PLACED
++ rows=$(readelf -lW "$1" | awk '$1 == "LOAD"')
++ read -r _ _ code _ _ size _ < <(grep ' R E ' <<<"$rows")
++ read -r _ from table _ _ _ _ < <(grep ' R  *0x' <<<"$rows")
++ mark=$(grep -abo TRFT "$1" | tail -1)
++ echo $((from == ${mark%%:*})) $((table / 4096 > (code + size - 1) / 4096))
+( image COUNT
 $ /usr/bin/bash many.sh {COUNT}
 o main.t4
 $ tetra build main.t4 -o main
 $ /usr/bin/bash place.sh main
-" {BOUND}\n{PLACED}\n
+" 1 1\n
 $ /usr/bin/bash run.sh ./main
 ? 1
 . traced bounds\strap last
 )
-. image 3 0x1000 0
-. image 1500 0x10000 1
+. image 3
+. image 1500
 = large frames
 . limited
 : frame.sh

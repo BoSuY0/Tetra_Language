@@ -3,24 +3,38 @@
 // serve programs in which each thread has a heap of its own.
 module runtime.heap
 
+const RECORD_BYTES: usize = 128usize
+// The book ends with the rows of the classes, or with its tables.
+@cfg(heap = "abi")
+const BOOK_END: usize = 474usize
+
+@cfg(heap = "no abi")
+const BOOK_END: usize = 0usize
+
 func several() -> Bool:
     return false
+
+func foreign(span: usize) -> Bool:
+    return false
+
+func adopt(span: usize) -> Int:
+    return 1
 
 func change_state(at: usize, before: usize, after: usize) -> Bool
 uses mem:
     return mark_state(at, after) != 0
 
 // The wipe that follows clears the state together with the slot.
-func end_block(at: usize, state: usize, total: usize) -> Bool:
+func end_block(at: usize, state: usize) -> Bool:
     return true
 
 func steady(span: usize, at: usize, state: usize) -> Bool:
     return true
 
-func visit(span: usize, data: usize, bytes: usize, state: usize) -> Int:
+func visit(span: usize, at: usize, state: usize) -> Int:
     return 0
 
-func park(span: usize, data: usize) -> Bool:
+func park(span: usize, at: usize) -> Bool:
     return false
 
 func hollow(span: usize) -> Bool:
@@ -42,14 +56,48 @@ uses mem:
 func in_use(span: usize) -> Bool:
     return false
 
+// Make sure that one more block of this size stays within the limits.
+@cfg(heap = "abi")
+func lease(bytes: usize) -> Bool
+uses mem:
+    return process_owners() < most_owners() && bytes <= most_bytes() - process_bytes()
+
+@cfg(heap = "no abi")
+func lease(bytes: usize) -> Bool
+uses mem:
+    if note(OWNER_ROOM) == 0usize:
+        record_note(OWNER_ROOM, most_owners())
+        record_note(BYTE_ROOM, most_bytes())
+    return note(OWNERS) < note(OWNER_ROOM) && bytes <= note(BYTE_ROOM) - note(BYTES)
+
+@cfg(heap = "abi")
+func count_owner(op: Int, bytes: usize) -> Int:
+    return 0
+
+@cfg(heap = "no abi")
+func count_owner(op: Int, bytes: usize) -> Int
+uses io, mem:
+    if op == 0:
+        record_note(OWNERS, note(OWNERS) + 1usize)
+        return record_note(BYTES, note(BYTES) + bytes)
+    if note(OWNERS) == 0usize || note(BYTES) < bytes:
+        return fatal()
+    if op == 2:
+        record_note(OWNERS, note(OWNERS) - 1usize)
+        record_note(BYTES, note(BYTES) - bytes)
+    return 1
+
+@cfg(heap = "abi")
 func balanced() -> Bool:
     return false
 
-func lease(bytes: usize) -> Bool:
-    return false
-
-func count_owner(op: Int, bytes: usize) -> Int:
-    return 0
+// Only blocks of the process scope can still have an owner.
+@cfg(heap = "no abi")
+func balanced() -> Bool
+uses io, mem:
+    if note(OWNERS) != 0usize && !leave_process():
+        return false
+    return note(OWNERS) == 0usize && note(BYTES) == 0usize
 
 func settle_books() -> Int:
     return 0

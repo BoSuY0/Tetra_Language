@@ -40,9 +40,21 @@ func invoke(id: Int, args: Int, fail: Int) -> Int:
     return ops.guard(0x84, fail)
 
 pub func reserve(owned: Bool, fail: Int) -> Int:
+    return storage(plan.allocate(owned, scoped), fail)
+
+// The box of a record with edx bytes. It leads to itself until the fields arrive.
+pub func box(fail: Int) -> Int:
+    storage(plan.box(scoped), fail)
+    bin.pair(0x89, 0x3f)
+    return ops.word(7)
+
+pub func boxing() -> Bool:
+    return plan.box(scoped) != 0
+
+func storage(allocator: Int, fail: Int) -> Int:
     bin.triple(0x56, 0x51, 0x53)
     ops.word(2)
-    invoke(plan.allocate(owned, scoped), 1, fail)
+    invoke(allocator, 1, fail)
     bin.triple(0x5b, 0x59, 0x5e)
     return bin.pair(0x89, 0xc7)
 

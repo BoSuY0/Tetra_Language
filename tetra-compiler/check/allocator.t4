@@ -5,6 +5,7 @@ module check.allocator
 import check.interfaces as interfaces
 import check.lexer as lex
 import check.code as ir
+import check.guards as guards
 import check.members as members
 import opt.callback_cells as callback_cells
 import opt.lifetime as lifetime
@@ -39,6 +40,7 @@ var validate_id: Int
 var locate_id: Int
 var grow_id: Int
 var owned_id: Int
+var boxed_id: Int
 var process_id: Int
 var shutdown_id: Int
 var acquire_id: Int
@@ -104,16 +106,25 @@ pub const WIPE: Int = 6
 pub const OWNED: Int = 7
 pub const CONTAINS: Int = 8
 pub const LOCATE: Int = 9
-pub const PHASE: Int = 0
-pub const ROOT: Int = 1
-pub const MAP: Int = 2
-pub const BOOK: Int = 3
-pub const REGION_HEAD: Int = 4
-pub const REGION_TICKET: Int = 5
+pub const BOXED: Int = 10
+pub const MAP: Int = 0
+pub const BOOK: Int = 1
+pub const REGION_HEAD: Int = 2
+pub const REGION_TICKET: Int = 3
 // With a heap for each thread the generated code also needs this.
-pub const HOLDER: Int = 6
-var quick_ids: [10]Int
-var cells: [7]Int
+pub const HOLDER: Int = 4
+// The whole provider keeps its account in a root record, and light.t4 in two variables.
+pub const PHASE: Int = 5
+pub const ROOT: Int = 6
+pub const TAKEN_OWNERS: Int = 7
+pub const TAKEN_BYTES: Int = 8
+// The memory that the image has for the first book, and the address of the image.
+pub const GROUND: Int = 9
+pub const CEILING: Int = 10
+pub const LOCK: Int = 11
+var quick_ids: [11]Int
+var cells: [12]Int
+var ground_bytes: Int
 var collect_id: Int
 var first_id: Int
 var thread_id: Int
@@ -146,25 +157,37 @@ func routine_name(i: Int) -> String:
         return "owned"
     case 8:
         return "contains"
-    case _:
+    case 9:
         return "locate"
+    case _:
+        return "boxed"
 
 func cell_name(i: Int) -> String:
     match i:
     case 0:
-        return "phase"
-    case 1:
-        return "root"
-    case 2:
         return "map"
-    case 3:
+    case 1:
         return "book"
-    case 4:
+    case 2:
         return "region_head"
-    case 5:
+    case 3:
         return "region_ticket"
-    case _:
+    case 4:
         return "holder"
+    case 5:
+        return "phase"
+    case 6:
+        return "root"
+    case 7:
+        return "taken_owners"
+    case 8:
+        return "taken_bytes"
+    case 9:
+        return "ground"
+    case 10:
+        return "ceiling"
+    case _:
+        return "lock"
 
 func find(unit: Int, kind: Int, name: borrow String) -> Int
 uses io:
@@ -175,14 +198,29 @@ uses io:
         id -= 1
     return errors.fail("allocator entry missing")
 
+func bind_cell(unit: Int, i: Int) -> Int
+uses io:
+    cells[i] = sym.value(find(unit, 2, cell_name(i)))
+    return cells[i]
+
 func bind_quick(unit: Int) -> Int
 uses io:
-    for i in 0..<10:
+    for i in 0..<11:
         quick_ids[i] = find(unit, 3, routine_name(i))
     for i in 0..<HOLDER:
-        cells[i] = sym.value(find(unit, 2, cell_name(i)))
+        bind_cell(unit, i)
+    bind_cell(unit, GROUND)
+    bind_cell(unit, CEILING)
+    bind_cell(unit, LOCK)
+    bind_ground(unit)
+    if whole():
+        bind_cell(unit, PHASE)
+        bind_cell(unit, ROOT)
+    else:
+        bind_cell(unit, TAKEN_OWNERS)
+        bind_cell(unit, TAKEN_BYTES)
     if local_heaps:
-        cells[HOLDER] = sym.value(find(unit, 2, cell_name(HOLDER)))
+        bind_cell(unit, HOLDER)
         collect_id = root(unit, "collect")
         first_id = root(unit, "heap_first")
         thread_id = root(unit, "heap_open")
@@ -273,6 +311,60 @@ pub func sequential() -> Bool:
 pub func process_heap() -> Bool:
     return pooled && released && !host.legacy() && host.standalone_linux()
 
+// Objects of other languages and snapshots need every routine of the provider. Any other
+// program has a small account of its owners instead.
+pub func whole() -> Bool:
+    return process_heap() && (interfaces.memory() || host.explicit_memory_v2())
+
+// Some block of the heap belongs to a region that can end before the program.
+pub func regions() -> Bool:
+    return whole() || extended && nested
+
+// The bytes that an image has in front of its variables for the first mapping of the heap:
+// a leaf of the map, a gap, the root of the map, the book and two records. So the used parts
+// of all these share a page with the variables.
+pub func ground() -> Int:
+    if !process_heap() || host.large_model():
+        return 0
+    return ground_bytes
+
+func constant(unit: Int, name: borrow String) -> Int
+uses io:
+    return sym.value(find(unit, 1, name))
+
+// The same steps as in open_map() in runtime/heap.parts/spans.t4.
+func bind_ground(unit: Int) -> Int
+uses io:
+    let record = constant(unit, "RECORD_BYTES")
+    let map = (constant(unit, "LEAF_WORDS") + constant(unit, "ROOT_WORDS")) * 8
+    var book = constant(unit, "TABLES")
+    if constant(unit, "BOOK_END") > book:
+        book = constant(unit, "BOOK_END")
+    ground_bytes = map + constant(unit, "HALF_PAGE") + (book * 8 + 15 + record & -record) +
+        2 * record
+    return ground_bytes
+
+// What the runtime of this program has to do, for the choice of its declarations.
+pub func abilities(measured: Bool) -> Int:
+    var parts = 0
+    if process_heap():
+        parts = guards.PROCESS
+    if whole():
+        parts = parts | guards.ABI | guards.BYTES
+    if local_heaps:
+        parts = parts | guards.THREADS
+    if arena_used:
+        parts = parts | guards.ARENAS
+    if kept:
+        parts = parts | guards.WINDOWS
+    if regions():
+        parts = parts | guards.REGIONS
+    if byte_scopes:
+        parts = parts | guards.BYTES
+    if measured:
+        parts = parts | guards.MEASURED
+    return parts
+
 pub func startup() -> Int:
     return process_id
 
@@ -296,8 +388,8 @@ pub func site(i: Int) -> Bool:
         (ir.op(i + 1) == ir.DATA || ir.op(i + 1) == ir.COLLECTION)
     return implicit
 
-pub func allocation(local: Bool, internal: Bool) -> Int:
-    if !local && !internal && acquire_id != 0:
+pub func allocation(local: Bool) -> Int:
+    if !local && acquire_id != 0:
         if implicit:
             return extended_id
         return acquire_id
@@ -330,6 +422,19 @@ pub func allocate(own: Bool, scoped: Bool) -> Int:
     if own && released:
         return owned_id
     return grow_id
+
+// The routine for the box of a record, without a descriptor, or zero.
+pub func box(scoped: Bool) -> Int:
+    if scoped:
+        return 0
+    return boxed_id
+
+// The bytes in front of the characters of a new text. A snapshot of the memory counts the
+// characters as the payload behind a whole descriptor.
+pub func text_head() -> Int:
+    if whole():
+        return 16
+    return 8
 
 pub func release() -> Int:
     return release_id
@@ -566,9 +671,8 @@ uses io:
         id -= 1
     return errors.fail("allocator entry missing")
 
-// Authenticate even a reduced, reachability-selected provider. A request
-// for the entire v2 ABI must retain every callable entry and its adapter.
-func bind_provider(unit: Int, complete: Bool) -> Int
+// The v2 ABI must retain every callable entry and its adapter.
+func bind_provider(unit: Int) -> Int
 uses io:
     if !api.valid():
         return errors.fail("MEMRT1008 invalid memory provider registry")
@@ -580,8 +684,7 @@ uses io:
             id -= 1
         if id == 0 || sym.owner(id) != unit || sym.size(id) != api.parameters(i) + api.extra(i):
             return errors.fail("MEMRT1008 missing or incompatible memory provider entry")
-        if complete:
-            operations[i] = ir.request(id)
+        operations[i] = ir.request(id)
     return unit
 
 pub func bind(unit: Int) -> Int
@@ -599,7 +702,8 @@ uses io:
         arena_ids[ARENA_FITS] = root(unit, "arena_fits")
     if process_heap():
         bind_quick(unit)
-        bind_provider(unit, host.explicit_memory_v2() || interfaces.memory())
+        if whole():
+            bind_provider(unit)
     if interfaces.memory():
         if !process_heap():
             return errors.fail("linked memory needs the Linux v2 provider")
@@ -624,7 +728,9 @@ uses io:
         locate_id = root(unit, "locate")
     if released:
         if process_heap():
-            process_id = root(unit, "start_process")
+            // The heap of a program without regions starts with its first block.
+            if whole() || arena_used && !local_heaps:
+                process_id = root(unit, "start_process")
             shutdown_id = root(unit, "stop_process")
             acquire_id = root(unit, "acquire")
             if extended:
@@ -634,8 +740,10 @@ uses io:
                     region_leave = root(unit, "region_leave")
                 else:
                     extended_id = root(unit, "process_acquire")
-        if pooled && (acquire_id == 0 || boxes || closures):
+        if pooled && acquire_id == 0:
             owned_id = root(unit, "owned")
+        if pooled && boxes:
+            boxed_id = root(unit, "boxed")
         release_id = root(unit, "release")
     if aggregates:
         retire_id = root(unit, "retire")

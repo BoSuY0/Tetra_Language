@@ -41,12 +41,21 @@ func top(reg: Int) -> Int:
 
 // Reserve x3 bytes behind a header. Return the address in x6 and keep x1, x3 and x4.
 func heap_reserve(header: Int, owned: Bool) -> Int:
+    return heap_block(plan.allocate(owned, scoped), header)
+
+// The box of a record with x3 bytes. It leads to itself until the fields arrive.
+func heap_box() -> Int:
+    heap_block(plan.box(scoped), 0)
+    emit(0xf90000c6u32) // str x6, [x6]
+    return push(6)
+
+func heap_block(allocator: Int, header: Int) -> Int:
     push(1)
     push(3)
     push(4)
     emit(0x91000060u32 | (header << 10) as u32)
     push(0)
-    invoke_heap(plan.allocate(owned, scoped), 1)
+    invoke_heap(allocator, 1)
     emit(0xaa0003e6u32)
     pop(4)
     pop(3)
@@ -292,10 +301,9 @@ func append_text(mask: Int) -> Int:
     emit(0x910083ffu32) // add sp, sp, #32
     return push(0)
 
-// The heap needs room for a trailer behind a text that it can take back.
 func text_reserve() -> Int:
     if plan.owned_text():
-        return heap_reserve(16, true)
+        return heap_reserve(8, true)
     return reserve(8)
 
 func frame_copy(offset: Int, detail: Int) -> Int:
@@ -366,8 +374,11 @@ uses io:
         reg -= 1
         pop(reg)
     if number == plan.FILL:
-        // x0 is aligned and x1 is a multiple of 16.
-        emit(0xb4000081u32)
+        // x0 is aligned and x1 is a multiple of eight.
+        emit(0x36180041u32) // tbz x1, #3, +8
+        emit(0xf800841fu32) // str xzr, [x0], #8
+        emit(0xf27cec21u32) // ands x1, x1, #~15
+        emit(0x54000080u32)
         emit(0xa8817c1fu32) // stp xzr, xzr, [x0], #16
         emit(0xf1004021u32)
         emit(0x54ffffc1u32)

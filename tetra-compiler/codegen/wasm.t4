@@ -353,8 +353,10 @@ uses io:
         out.i64(room_limit() >> shift)
         bin.byte0(0x56)
         trap_if()
+        if op == ir.NEW && mode == ir.CELL_BOX && plan.box(scoped) != 0:
+            return reserved_box(size, shift)
         if plan.enabled() && text:
-            reserved(size, shift, text_header(), plan.owned_text())
+            reserved(size, shift, header, plan.owned_text())
         else if plan.enabled():
             reserved(size, shift, header, true)
         else:

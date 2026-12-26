@@ -23,7 +23,7 @@ func bucket(address: usize) -> Int:
     return ((address >> 6usize ^ address >> 12usize) & 127usize) as Int
 
 func record_mask() -> usize:
-    return 0x0000ffffffffffffu64 as usize
+    return 0xffffffffffffu64 as usize
 
 // The state of an exported block names its record instead of counting owners.
 func export_at(data: usize) -> usize
@@ -38,17 +38,23 @@ uses mem:
 
 func unexport(at: usize) -> Int
 uses mem:
-    return mark_state(at, state_of(at) & ~record_mask() & ~flag(EXPORTED))
+    let state = state_of(at)
+    return begin_block(at, size_of(at, state), state & ~record_mask() & ~flag(EXPORTED))
+
+func export_size(state: usize) -> usize
+uses mem:
+    return load(state & record_mask(), SIZE_AT) + 16usize
 
 func register_export(data: usize, n: usize, usable: usize, domain: usize,
-                     auth: usize, worker: usize) -> usize
+                     auth: usize,
+                     worker: usize) -> usize
 uses io, mem:
     let at = lookup(data)
-    if at == 0usize || word(at, 0isize) != n + 16usize || has(state_of(at), LENT) ||
-       has(state_of(at), EXPORTED) || state_of(at) & SHARES != 0usize ||
+    if at == 0usize || size_of(at, state_of(at)) != n + 16usize || has(state_of(at), LENT) ||
+       has(state_of(at), EXPORTED) || state_of(at) & shares() != 0usize ||
        object_epoch >= 0xffffffffu64 as usize:
         return 0usize
-    let meta = reserve(96usize, 0usize)
+    let meta = reserve(96usize, false, false)
     if meta == 0usize:
         return 0usize
     let row = meta + 16usize
@@ -64,7 +70,7 @@ uses io, mem:
     put(row, SHARD_AT, worker)
     put(row, DROP_AT, 0usize)
     put(row, NEXT_AT, 0usize)
-    mark_state(at, state_of(at) & ~flag(CLAIMED) | flag(EXPORTED) | row)
+    mark_state(at, state_of(at) & ~record_mask() & ~flag(CLAIMED) | flag(EXPORTED) | row)
     return token
 
 func remove_export(row: usize) -> Int
@@ -138,7 +144,7 @@ uses io, mem:
        load(row, AUTH_AT) != load(root, AUTHORITY):
         return 0usize
     let at = lookup(data)
-    if word(at, 0isize) != bytes + 16usize || has(state_of(at), LENT):
+    if size_of(at, state_of(at)) != bytes + 16usize || has(state_of(at), LENT):
         return 0usize
     // An imported result has no earlier lexical home. Reuse its reserved
     // links until an explicit drop takes it out of this region.
@@ -149,14 +155,15 @@ uses io, mem:
     if bytes != 0usize:
         mark_state(at, state_of(at) | flag(CLAIMED))
     if linking:
-        link_member(data)
+        link_member(at)
         mark_state(at, state_of(at) | flag(REGION))
     put(data - 8usize, 0, data)
     remove_export(row)
     return data - 8usize
 
 pub func allocate_v2(n: usize, alignment: usize, domain: usize,
-                     auth: usize, out: usize) -> usize
+                     auth: usize,
+                     out: usize) -> usize
 uses io, mem:
     let status = admission()
     if status == 6usize:
@@ -192,7 +199,8 @@ uses io, mem:
         return 4usize
     if n > load(root, MAX_BYTES) - load(root, LOGICAL):
         return 5usize
-    let descriptor = reserve(n + 16usize, 1usize)
+    // The slot has room for the class of the size, which the caller may use.
+    let descriptor = reserve_room(usable + 16usize, n + 16usize, true, false)
     if descriptor == 0usize:
         return 4usize
     let data = descriptor + 16usize
@@ -220,7 +228,7 @@ uses io, mem:
     let usable = load(row, USABLE_AT)
     let worker = load(row, SHARD_AT)
     let at = lookup(data)
-    if at == 0usize || export_at(data) != row || word(at, 0isize) != bytes + 16usize:
+    if at == 0usize || export_at(data) != row:
         return fault(2008)
     unexport(at)
     if release(data, bytes) == 0:
@@ -441,7 +449,8 @@ uses io, mem:
     return 0usize
 
 func commit_move(size: Int, target: usize, domain: usize, auth: usize,
-                 kind: usize, logical: usize) -> usize
+                 kind: usize,
+                 logical: usize) -> usize
 uses io, mem:
     var requested = 0usize
     var usable = 0usize
@@ -487,7 +496,9 @@ uses io, mem:
     return 0usize
 
 pub func domain_move_v2(entries: usize, count: usize, domain: usize, auth: usize,
-                        kind: usize, logical: usize, flags: usize) -> usize
+                        kind: usize,
+                        logical: usize,
+                        flags: usize) -> usize
 uses io, mem:
     let status = admission()
     if status != 0usize:

@@ -6,6 +6,7 @@ module codegen.heap
 
 import check.allocator as plan
 import codegen.fault_abi as fault
+import link.elf as elf
 import link.fixups as links
 import base.output as bin
 import check.symbols as sym
@@ -18,6 +19,12 @@ pub func scope(local: Bool) -> Bool:
     scoped = local
     return local
 
+// The word of the lock, close to the other variables of the heap.
+func lock_at() -> Int:
+    if plan.process_heap():
+        return plan.cell(plan.LOCK)
+    return sym.storage()
+
 func lock() -> Int:
     if plan.sequential():
         return bin.pos()
@@ -25,7 +32,7 @@ func lock() -> Int:
     bin.byte0(0xb8)
     bin.word(1)
     bin.pair(0x87, 5)
-    links.data(sym.storage())
+    links.data(lock_at())
     bin.pair(0x85, 0xc0)
     bin.pair(0x74, 4)
     bin.pair(0xf3, 0x90)
@@ -36,7 +43,7 @@ func unlock() -> Int:
         return bin.pos()
     bin.pair(0x31, 0xd2)
     bin.pair(0x89, 0x15)
-    return links.data(sym.storage())
+    return links.data(lock_at())
 
 // The lock of the slow path, as a routine. The holder works on its own heap and
 // first collects what other threads released. A waiting thread lets others run.
@@ -50,7 +57,7 @@ func gates() -> Int:
     bin.byte0(0xb8)
     bin.word(1)
     bin.pair(0x87, 5)
-    links.data(sym.storage())
+    links.data(lock_at())
     bin.pair(0x85, 0xc0)
     let taken = ahead(EQUAL)
     let wait = bin.pos()
@@ -58,14 +65,14 @@ func gates() -> Int:
     bin.pair(0xff, 0xc9)
     let long = ahead(EQUAL)
     bin.pair(0x8b, 5)
-    links.data(sym.storage())
+    links.data(lock_at())
     bin.pair(0x85, 0xc0)
     bin.pair(0x75, wait - bin.pos() - 2)
     bin.pair(0xeb, again - bin.pos() - 2)
     here(long)
     bin.byte0(0xb8)
     bin.word(24)
-    bin.pair(0x0f, 0x05)
+    bin.pair(0xf, 0x5)
     bin.byte0(0xe9)
     links.relative(enter_at)
     here(taken)
@@ -88,7 +95,7 @@ func gates() -> Int:
     bin.pair(0x31, 0xd2)
     global(STORE, DX, plan.cell(plan.HOLDER))
     bin.pair(0x89, 0x15)
-    links.data(sym.storage())
+    links.data(lock_at())
     bin.byte0(0xc3)
     here(skip)
     return enter_at
@@ -103,7 +110,7 @@ func bind_thread() -> Int:
     bin.word(0x1001)
     bin.byte0(0xb8)
     bin.word(158)
-    bin.pair(0x0f, 0x05)
+    bin.pair(0xf, 0x5)
     bin.triple(0x48, 0x85, 0xc0)
     bin.pair(0x74, 12)
     return refuse()
@@ -113,7 +120,7 @@ func refuse() -> Int:
     bin.word(70)
     bin.byte0(0xb8)
     bin.word(231)
-    return bin.pair(0x0f, 0x05)
+    return bin.pair(0xf, 0x5)
 
 // Leaves the book for a new thread in rax, or zero.
 pub func thread_heap(fail: Int) -> Int:
@@ -164,9 +171,20 @@ pub func invoke(id: Int, n: Int, fail: Int) -> Int:
 // rdx = byte count, rdi = allocation. Preserve length, source and the
 // interval registers even for allocations implicit in a record element store.
 pub func reserve(own: Bool, fail: Int) -> Int:
-    return storage(own, false, fail)
+    if own:
+        return storage(plan.allocation(scoped), fail)
+    return storage(plan.allocate(false, scoped), fail)
 
-pub func storage(own: Bool, internal: Bool, fail: Int) -> Int:
+// The box of a record with rdx bytes. It leads to itself until the fields arrive.
+pub func box(fail: Int) -> Int:
+    storage(plan.box(scoped), fail)
+    bin.triple(0x48, 0x89, 0x3f)
+    return bin.byte0(0x57)
+
+pub func boxing() -> Bool:
+    return plan.box(scoped) != 0
+
+func storage(allocator: Int, fail: Int) -> Int:
     if plan.outlasting():
         pause(false)
     bin.triple(0x56, 0x51, 0x53)
@@ -175,9 +193,6 @@ pub func storage(own: Bool, internal: Bool, fail: Int) -> Int:
     bin.pair(0x41, 0x52)
     bin.pair(0x41, 0x53)
     bin.byte0(0x52)
-    var allocator = plan.allocate(false, scoped)
-    if own:
-        allocator = plan.allocation(scoped, internal)
     if fault.active():
         call(allocator, 1, fail)
         bin.triple(0x48, 0x85, 0xc0)
@@ -198,34 +213,57 @@ pub func storage(own: Bool, internal: Bool, fail: Int) -> Int:
 // Failure during startup or teardown is never a successful application exit.
 // A thread of an open scope can still run. The lock keeps it out of the heap
 // until every check and unmapping of the teardown is done.
-pub func lifecycle(id: Int) -> Int:
-    if id == 0:
+pub func stop() -> Int:
+    if plan.shutdown() == 0:
         return bin.pos()
-    let ending = plan.local() && id == plan.shutdown()
     bin.byte0(0x50)
-    if ending:
+    if plan.local():
         gate(enter_at)
     else:
         lock()
-    bin.byte0(0xe8)
-    links.fix(sym.value(id))
-    if ending:
+    demand(plan.shutdown())
+    if plan.local():
         gate(leave_at)
     else:
         unlock()
+    return bin.byte0(0x58)
+
+// Tell the heap of the memory that the image has for its book. Spans go below the image.
+func ground() -> Int:
+    if elf.leading() == 0:
+        return bin.pos()
+    bin.triple(0x48, 0x8d, 5)
+    links.data(0)
+    bin.pair(0x48, 0x2d)
+    bin.word(elf.leading())
+    bin.triple(0x48, 0x89, 5)
+    links.data(plan.cell(plan.GROUND))
+    if !host.pie():
+        return bin.pos()
+    bin.triple(0x48, 0x8d, 5)
+    bin.word(-4 - bin.pos())
+    bin.triple(0x48, 0x89, 5)
+    return links.data(plan.cell(plan.CEILING))
+
+// Only one thread runs at the start. A failure ends the process.
+pub func start() -> Int:
+    ground()
+    if plan.startup() != 0:
+        demand(plan.startup())
+    if plan.local():
+        gates()
+        demand(plan.first_heap())
+        bin.triple(0x48, 0x89, 0xc6)
+        bind_thread()
+    return bin.pos()
+
+// Call a routine without arguments. Zero ends the process.
+func demand(id: Int) -> Int:
+    bin.byte0(0xe8)
+    links.fix(sym.value(id))
     bin.triple(0x48, 0x85, 0xc0)
     bin.pair(0x75, 12)
-    refuse()
-    if plan.local() && !ending:
-        gates()
-        bin.byte0(0xe8)
-        links.fix(sym.value(plan.first_heap()))
-        bin.triple(0x48, 0x89, 0xc6)
-        bin.triple(0x48, 0x85, 0xc0)
-        bin.pair(0x75, 12)
-        refuse()
-        bind_thread()
-    return bin.byte0(0x58)
+    return refuse()
 
 pub func reset(fail: Int, returning: Bool, bytes: Bool) -> Int:
     // Push the caller's saved scratch head without disturbing the result.

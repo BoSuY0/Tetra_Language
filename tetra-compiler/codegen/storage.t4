@@ -239,12 +239,11 @@ func descriptor(slot: Int, fail: Int) -> Int:
     bin.word(16)
     return reserve(fail)
 
-// A copied subrange has the same String layout as a full copy. Keep
-// the length at -8 and reserve the trailer needed by heap.retire.
+// A copied subrange has the same String layout as a full copy, with the length at -8.
 func text_extent(fail: Int) -> Int:
     bin.triple(0x48, 0x8d, 0x51)
     if plan.owned_text():
-        bin.byte0(16)
+        bin.byte0(plan.text_head())
         return owned(fail)
     bin.byte0(8)
     return reserve(fail)
@@ -290,12 +289,7 @@ func append_text(mask: Int, fail: Int) -> Int:
     bin.word(2147483647 - 16)
     bin.pair(0xf, 0x87)
     links.relative(fail)
-    bin.triple(0x48, 0x8d, 0x51)
-    bin.byte0(16)
-    if plan.owned_text():
-        owned(fail)
-    else:
-        reserve(fail)
+    text_extent(fail)
     bin.triple(0x48, 0x89, 0xf)
     bin.triple(0x48, 0x83, 0xc7)
     bin.pair(8, 0x57)
@@ -354,12 +348,11 @@ pub func at(op: Int, item: Int, slot: Int, fail: Int) -> Int:
         links.relative(fail)
         bin.triple(0x48, 0x89, 0xca)
         addressing.multiply(2, width(item))
+        if slot == ir.CELL_BOX && heap.boxing():
+            return heap.box(fail)
         bin.triple(0x48, 0x83, 0xc2)
         bin.byte0(16)
-        if slot == ir.CELL_BOX && plan.enabled():
-            heap.storage(true, true, fail)
-        else:
-            owned(fail)
+        owned(fail)
         bin.triple(0x48, 0x8d, 0x77)
         bin.byte0(16)
     bin.triple(0x48, 0x89, 0xf)

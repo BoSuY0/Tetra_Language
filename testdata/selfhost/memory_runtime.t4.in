@@ -394,32 +394,32 @@ uses mem:
 func audit_span(span: usize) -> Int
 uses io, mem:
     let bin = word(span, BIN) as Int
-    let size = word(span, SLOT)
-    let lead = word(span, LEAD)
+    let sole = bin == SOLE as Int
+    let base = base_of(span)
     let carved = word(span, CARVED)
     let state = word(span, STATE)
     var live = 0usize
-    if span_of(word(span, BASE)) != span || carved > word(span, LIMIT) ||
-       span_of(word(span, BASE) + word(span, EXTENT) - 1usize) != span:
+    if span_of(base) != span || carved > word(span, LIMIT) ||
+       span_of(base + word(span, EXTENT) - 1usize) != span:
         return -1
     for i in 0..<(carved as Int):
-        let data = slot_data(span, i as usize)
-        if has(state_of(data - BLOCK), OCCUPIED):
+        let at = slot_at(span, i as usize)
+        let start = at - word(span, LEAD)
+        let stop = start + word(span, SLOT)
+        if has(state_of(at), OCCUPIED):
             live += 1usize
         else:
-            let link = data - BLOCK
-            let stop = data - lead + size
             // A cold slot has no pages. Reading it would give it some again.
-            let cold = paged(bin) && word(span, COLD) & 1usize << i as usize != 0usize
-            if !cold && bin != 45 && (!empty_words(data - lead, link) ||
-               !empty_words(link + 8usize, stop) || paged(bin) && load(link, 0) != 0usize):
+            let cold = !sole && paged(bin) && word(span, COLD) & 1usize << i as usize != 0usize
+            if !cold && !sole && (!empty_words(start, at) || !empty_words(at + HEAD, stop) ||
+               paged(bin) && load(at, 0) != 0usize):
                 return -2
-            if bin == 45 && !empty_words(word(span, BASE), word(span, BASE) + size):
+            if sole && !empty_words(base, base + word(span, EXTENT)):
                 return -3
     if live != word(span, USED) - parked_slots(span):
         return -4
     var vacant = 0usize
-    if bin == 45:
+    if sole:
         vacant = 1usize - live
     else if paged(bin):
         let hot = word(span, HOT)
@@ -429,17 +429,17 @@ uses io, mem:
     else:
         var at = word(span, FREE)
         while at != 0usize && vacant <= carved:
-            if lookup(at) != 0usize || span_of(at) != span:
+            if lookup(at + BLOCK) == at || lookup(at + HEAD) == at || span_of(at) != span:
                 return -6
             vacant += 1usize
-            at = load(at - BLOCK, 0)
+            at = load(at, 0)
         at = first_parked(span)
         var parked = 0usize
         while at != 0usize && parked <= carved:
-            if lookup(at) != 0usize || span_of(at) != span:
+            if lookup(at + BLOCK) == at || lookup(at + HEAD) == at || span_of(at) != span:
                 return -11
             parked += 1usize
-            at = load(at - BLOCK, 0)
+            at = load(at, 0)
         if parked != parked_slots(span):
             return -12
         vacant += parked
@@ -455,9 +455,28 @@ uses io, mem:
 // All live blocks, or a negative code. The kept bytes stay within their bound.
 func touched(span: usize) -> usize
 uses mem:
-    if word(span, BIN) < 45usize && paged(word(span, BIN) as Int):
+    if word(span, BIN) < SOLE && paged(word(span, BIN) as Int):
         return (word(span, USED) + bit_count(word(span, HOT))) * word(span, SLOT)
     return weight(span | WHOLE)
+
+// A door leads to a current span with slots of its own size, or to one that lodges its bin.
+func doors_hold(linked: Bool) -> Bool
+uses mem:
+    var guests = 0
+    for bin in 2..<BINS:
+        let span = note(door(bin, linked))
+        let own = !linked && bin <= SMALL && snug(bin, true) == bin
+        if span != 0usize && (own || leads(bin, bin)):
+            if word(span, STATE) != CURRENT || word(span, BIN) < bin as usize:
+                return false
+            if word(span, BIN) != bin as usize:
+                if word(span, GUESTS) & hosted(bin, false) == 0usize:
+                    return false
+                guests += 1
+    let host = note(door(SMALL, linked))
+    if host == 0usize:
+        return guests == 0
+    return bit_count(word(host, GUESTS)) == guests as usize
 
 func audit() -> Int
 uses io, mem:
@@ -465,14 +484,14 @@ uses io, mem:
     var used = 0usize
     var chunk = chunks
     while map != 0usize && chunk != 0usize:
-        var span = chunk + RECORD_BYTES
-        while span != chunk + word(chunk, 1isize):
+        var span = first_record(chunk)
+        while span != word(chunk, 1isize):
             if word(span, STATE) != 0usize:
                 let n = audit_span(span)
                 if n < 0:
                     return n
                 total += n
-                if word(span, OWNER) == book:
+                if !foreign(span):
                     used += touched(span)
             span += RECORD_BYTES
         chunk = word(chunk, 0isize)
@@ -480,24 +499,33 @@ uses io, mem:
         return total
     if used != note(TOUCHED):
         return -12
+    if !doors_hold(false) || !doors_hold(true):
+        return -13
     var held = 0usize
     for i in 0..<(note(KEPT) as Int):
         let item = note(RING + i)
         held += weight(item)
-        if span_of(word(item & ~WHOLE, BASE)) != item & ~WHOLE:
+        if span_of(base_of(item & ~WHOLE)) != item & ~WHOLE:
             return -9
     if held != note(HELD) || held > MOST_KEPT:
         return -10
     return total
+
+// The smallest slots lie 16 bytes apart, so an address close to a block can name another one.
+func neighbour(data: usize) -> Bool:
+    for i in 0..<256:
+        if places[i] == data:
+            return true
+    return false
 
 // Every wrong way to release a live block, and every one after its release.
 func refuses(data: usize, n: usize, live: Bool) -> Bool
 uses io, mem:
     for step in 1..<48:
         let away = step as usize
-        if release(data + away, n) != 0 || release(data - away, n) != 0 ||
-           lookup(data + away) != 0usize || lookup(data - away) != 0usize:
-            return false
+        for other in [data + away, data - away]:
+            if !neighbour(other) && (release(other, n) != 0 || lookup(other) != 0usize):
+                return false
     if release(data, n + 1usize) != 0 || release(data, n - 1usize) != 0 ||
        release(data, n + 16usize) != 0 || release(data, 0usize) != 0:
         return false
@@ -618,7 +646,104 @@ uses io, mem:
             return 134
     return 0
 
+var one_cell: [1]usize
+
+func retire_at(value: usize) -> Int
+uses io, mem:
+    one_cell[0] = value
+    unsafe:
+        return retire(one_cell.ptr as usize)
+
+// Boxes of records have no descriptor. They share spans with other blocks, and neither kind
+// goes back in the way of the other one.
+func check_boxes() -> Int
+uses io, mem:
+    var live = 0
+    for step in 0..<6000:
+        let i = chance(256)
+        let data = places[i]
+        if data == 0usize:
+            var n = 8usize * chance(26) as usize
+            if step % 500 == 0:
+                n = any_size() + 7usize & ~7usize
+            let both = owned(n + 16usize)
+            let box = boxed(n)
+            if both == 0usize || box == 0usize || box & 7usize != 0usize ||
+               !empty_words(box, box + n):
+                return 170
+            if release(both + 16usize, n) != 1:
+                return 171
+            places[i] = box
+            lengths[i] = n
+            fill(box, n)
+            live += 1
+        else:
+            let n = lengths[i]
+            if !filled(data, n) || release(data, n) != 0 || n >= 16usize &&
+               (release(data, n - 16usize) != 0 || contains(data, n) != 1 ||
+               contains(data, n + 1usize) != 0 || contains(data - 1usize, 1usize) != 0):
+                return 172
+            for away in 1..<95:
+                let other = data - 47usize + away as usize
+                if step % 16 == 0 && other != data && !neighbour(other) &&
+                   (retire_at(other - 8usize) != 0 || release(other, n) != 0):
+                    return 173
+            if retire_at(data - 8usize) != 1 || retire_at(data - 8usize) != 0:
+                return 174
+            places[i] = 0usize
+            live -= 1
+        if step % 200 == 0 && audit() != live:
+            return 175
+    for i in 0..<256:
+        if places[i] != 0usize && retire_at(places[i] - 8usize) != 1:
+            return 176
+        places[i] = 0usize
+    if audit() != 0:
+        return 177
+    return 0
+
 // Loans, extra owners and unknown addresses. No check may fault.
+// Small blocks of all sizes share the first page. A size that finds it full gets a span.
+func check_guests() -> Int
+uses io, mem:
+    if audit() != 0 || !drop_idle():
+        return 190
+    for linked in 0..<2:
+        record_note(HOSTED, 0usize)
+        var host = 0usize
+        for words in 3..<SMALL + 1:
+            lengths[words] = words as usize * 8usize - 8usize
+            let data = reserve(lengths[words], linked == 1, linked == 0 && words != 3)
+            if host == 0usize:
+                host = span_of(data)
+            if data == 0usize || span_of(data) != host || word(host, BIN) != SMALL as usize:
+                return 191
+            places[words] = data
+        if audit() != SMALL - 2 || word(host, SLOT) * word(host, CARVED) > PAGE:
+            return 192
+        var last = SMALL + 1
+        while span_of(places[last - 1]) == host:
+            lengths[last] = 24usize
+            places[last] = reserve(24usize, linked == 1, linked == 0)
+            last += 1
+        if last < 32 || last > 64 || word(host, GUESTS) != 0usize:
+            return 193
+        let span = span_of(places[last - 1])
+        if word(span, BIN) != 4usize || note(door(4, linked == 1)) != span:
+            return 194
+        lengths[last] = 40usize
+        places[last] = reserve(40usize, linked == 1, linked == 0)
+        if word(span_of(places[last]), BIN) != 6usize || audit() != last - 2:
+            return 195
+        for i in 3..<last + 1:
+            if linked == 0 && i != 3 && retire_at(places[i] - 8usize) != 1 ||
+               (linked == 1 || i == 3) && release(places[i] + 16usize, lengths[i] - 16usize) != 1:
+                return 196
+            places[i] = 0usize
+        if audit() != 0 || !drop_idle() || audit() != 0:
+            return 197
+    return 0
+
 func check_owners(p: usize) -> Int
 uses io, mem:
     let descriptor = acquire(56usize)
@@ -626,7 +751,7 @@ uses io, mem:
     // A descriptor holds the element count and the data pointer.
     put(descriptor, 0, 40usize)
     put(descriptor, 8, data)
-    if descriptor == 0usize || load(data - BLOCK, 0) != 56usize:
+    if descriptor == 0usize || size_of(data - BLOCK, state_of(data - BLOCK)) != 56usize:
         return 110
     for i in 0..<4095:
         if retain(data - 8usize) != data - 8usize:
@@ -645,9 +770,9 @@ uses io, mem:
         return 115
     mark_state(at, state)
     // The highest count stays, and so does the block.
-    mark_state(at, state | SHARES)
+    mark_state(at, state | shares())
     if retain(data - 8usize) != 0usize || release(data, 40usize) != 1 ||
-       state_of(at) & SHARES != SHARES:
+       state_of(at) & shares() != shares():
         return 111
     mark_state(at, state)
     if release(data, 40usize) != 1 || release(data, 40usize) != 0:
@@ -795,6 +920,12 @@ uses io, mem:
     let classes = check_classes()
     if classes != 0:
         return classes
+    let boxes = check_boxes()
+    if boxes != 0:
+        return boxes
+    let guests = check_guests()
+    if guests != 0:
+        return guests
     let owners = check_owners(p)
     if owners != 0:
         return owners

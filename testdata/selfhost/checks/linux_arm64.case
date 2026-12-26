@@ -23,9 +23,11 @@ $ /usr/bin/qemu-aarch64 ./program
 . build testdata/selfhost/{NAME}.t4
 ? 70
 %
-. build testdata/selfhost/refused_block.t4
+% NAME refused_block planted_block
+. build testdata/selfhost/{NAME}.t4
 ? 70
 _ ^tetra: fatal memory MEMRT2006 double_drop_or_invalid_block_state\n$
+%
 : main.t4
 + func zero() -> Int:
 +     return 0

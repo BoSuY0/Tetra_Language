@@ -1,0 +1,108 @@
+// The account of an ordinary program on Linux x64. The book of each heap counts the blocks
+// and bytes that have an owner, within limits for the whole process. None of them may be
+// left at the end. A program with objects of other languages or with snapshots of its
+// memory has the whole provider instead, which begins in process.t4.
+module runtime.heap
+
+const MOST_OWNERS: usize = 16842752usize
+
+// What the heaps of all threads took of the limits.
+var taken_owners: usize
+var taken_bytes: usize
+
+func process_owners() -> usize:
+    return taken_owners
+
+func process_bytes() -> usize:
+    return taken_bytes
+
+func most_owners() -> usize:
+    return MOST_OWNERS
+
+func most_bytes() -> usize:
+    return 1usize << 32usize
+
+func charge_process(owners: usize, bytes: usize) -> Int:
+    taken_owners += owners
+    taken_bytes += bytes
+    return 1
+
+func ready() -> Bool
+uses io, mem:
+    return open_map()
+
+func diagnosis(code: Int) -> String:
+    if code == 2008:
+        return "tetra: fatal memory MEMRT2008 page_map_or_metadata_corruption\n"
+    if code == 2010:
+        return "tetra: fatal memory MEMRT2010 lifecycle_authority_control_violation\n"
+    return "tetra: fatal memory MEMRT2011 lifecycle_freeze_transaction_violation\n"
+
+func fault(code: Int) -> Int
+uses io:
+    let message = diagnosis(code)
+    unsafe:
+        core.heap_syscall(1, 2, message.ptr, message.len)
+    core.heap_syscall(231, 70)
+    return 0
+
+func fatal() -> Int
+uses io:
+    return fault(2010)
+
+pub func owner_event(op: Int, bytes: usize) -> Int
+uses io, mem:
+    return count_owner(op, bytes)
+
+// The generated code for regions reads the book without a check.
+pub func start_process() -> Int
+uses io, mem:
+    if open_map():
+        return 1
+    return 0
+
+@cfg(heap = "bytes")
+func leave_bytes() -> Bool
+uses io, mem:
+    return byte_head == 0usize || byte_leave(0usize) != 0
+
+@cfg(heap = "no bytes")
+func leave_bytes() -> Bool:
+    return true
+
+@cfg(heap = "regions")
+func leave_regions() -> Bool
+uses io, mem:
+    return region_leave(0usize) != 0
+
+@cfg(heap = "no regions")
+func leave_regions() -> Bool:
+    return true
+
+// An observer of the heap wants to see that every byte goes back to the system. Any other
+// program ends and leaves that to the system.
+@cfg(heap = "measured")
+func return_all() -> Bool
+uses io, mem:
+    return drop_scratch() && close_map()
+
+@cfg(heap = "no measured")
+func return_all() -> Bool:
+    return true
+
+pub func stop_process() -> Int
+uses io, mem:
+    if map != 0usize:
+        if !leave_bytes():
+            return fatal()
+        if active_arena() != 0usize:
+            return fault(2011)
+        deserted = still_running()
+        if !leave_regions() || !balanced():
+            return fault(2011)
+    // A running thread reads its own heap without the lock. All memory stays until the
+    // process ends.
+    closed = true
+    if !(several() && deserted) && !return_all():
+        return fault(2011)
+    return 1
