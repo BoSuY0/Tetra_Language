@@ -5,9 +5,9 @@
 # stories that give it two. Two stories of the kinds record.points and option.points give a
 # value and the same value as inout to one call: growth there empties the old list of records.
 = short combinations of values and stories
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 6 short.0 0 3547
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 6 short.0 0 3501
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 6 short.1 0 3388
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 6 short.1 0 3329
 > 0 broken
 = plain records in a slice, pointers and destructors beside an owner
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 points 0 39
@@ -20,11 +20,11 @@ $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 option.points
 > 0 broken
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 pointed 0 16
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 handled 0 127
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 handled 0 126
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 option.handled 0 145
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 option.handled 0 144
 > 0 broken
-$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 pointer.slice.text 0 48
+$ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x64 3 pointer.slice.text 0 47
 > 0 broken
 = the stories of one kind on 32 bits
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-x86 8 record.slice.text 0 60

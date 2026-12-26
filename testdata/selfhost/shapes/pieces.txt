@@ -21,6 +21,10 @@
 //   moves, unique, stuck WORD... what happens to a variable of these kinds and types that the
 //                               program uses as a value: a copy ends it; every use ends it, even
 //                               one that only reads; it cannot be copied
+//   shares WORD...              such a variable has its lists together with the variable that it
+//                               got them from, and ends with it
+//   refusal TEXT                the compiler may refuse a program with a message that begins so,
+//                               without the names in quotes. Any other refusal is a failure
 //   unless WORD...              the next piece does not suit these kinds and types
 //   group NAME WORD...          a name for several words. A word can also be the beginning of the
 //                               written type, such as [] or :String
@@ -43,7 +47,7 @@
 //   any       one of the types of this program    part      a part of this type or variable
 //   old       a variable that exists              open      ... and may change
 //   own       ... that a step may end: no parameter, and not from outside of the present loop
-//   mine      ... own and open
+//   mine      ... own and open                    fixed     ... own and never changed
 //   let, var  a new variable for later steps      new       one of the two; {x.let} says which
 //   inner     a variable for the named blocks     count     a loop variable
 //   name      only a new name
@@ -68,18 +72,30 @@ group owner guard handled
 group callback function capture
 // Owned lists of bytes and numbers, and collections of other values.
 group buffer bytes page words builder
-group holder slice vector named hash tree wire
+group holder slice vector named hash tree wire points
 // Types that contain a list.
 group listed Sum MaybeSum List Nest Recs Many Wide
+group lists buffer holder listed
 group pointers pointer pointed wire
 
 // A variable ends when it becomes a part of something else, or when a function only reads it.
 moves holder callback guard handled listed Fun
 unless Couple Rec Boxed BoxMaybe Deep
 moves buffer
+needs buffer
+shares Couple Rec Boxed BoxMaybe Deep
+needs pointed pointer
+shares Own Maybe Couple Rec Boxed BoxMaybe Deep
 unless List Recs
 unique owner
 stuck :Call
+
+// The compiler gives these messages also where no condition of a piece can avoid them.
+// A record with a closure moves as a whole. A list that a record lends cannot change.
+// Nothing takes a text from a constant that a call may have made of another variable.
+refusal managed callback requires whole-root transfer
+refusal borrow cannot survive an inout replacement
+refusal the String can belong to an argument of the call
 
 type Own 100 $T
 func make_Own(k: Int) -> $T
@@ -332,25 +348,31 @@ value any 12 make_{same.name}({mark})
 value any 3 make_{same.name}(crowded({mark}, {index}))
 unless callback
 value any 1 keep_{same.name}({!same})
-unless callback
+unless callback Fun
 value any 1 through<{same.type}>({!same})
 needs top
-unless callback [] :String
+unless callback [] :String Fun
 value any 1 lend_{same.name}({&same})
 needs top
-unless callback [] :String
+unless callback [] :String Fun
 value any 1 either_{same.name}({&same}, {!same}, {index})
+// A closure that has captured a list has one owner.
+needs top
+unless lists callback
+value Fun 1 through<Call>({!Fun})
+unless lists callback
+value Fun 1 either_Fun({&Fun}, {!Fun}, {index})
 unless callback
 value any 1 last_{same.name}({!same}, {!same})
-unless callback [] :String
+unless callback [] :String Fun
 value any 1 mixed_{same.name}({&same}, {index}, {mark})
-unless callback [] :String
+unless callback [] :String Fun
 value any 1 choose_{same.name}({&same}, {&same}, {index})
 needs top
-unless callback [] :String
+unless callback [] :String Fun
 value any 1 copied<{same.type}>({&same})
 needs top
-unless callback [] :String
+unless callback [] :String Fun
 value any 1 one_of<{same.type}>({&same}, {!same}, {index})
 value any 1 exchange_{same.name}({variable}, {!same})
 needs throws
@@ -359,7 +381,10 @@ value any 1 try risky_{same.name}({!same}, {index})
 value Own 2 ({=Maybe} ?? {Own})
 value Rec 2 ({=MaybeRec} ?? {Rec})
 value Sum 2 ({=MaybeSum} ?? {Sum})
+// A variable that owns such a new text gives it away like a list.
+unless top
 value Text 1 ({&Text} + "")
+unless top
 value Text 1 {&Text}.copy()
 value Text 1 pick({mark})
 needs top
@@ -461,7 +486,7 @@ uses alloc, mem:
     return make_$y(k)
 
 // The place gives its value up twice, and a variable has the old values.
-unless [] callback
+unless [] callback owner Fun
 each
 func rename_$y(x: inout $Y, m: Int, k: Int) -> Int
 uses alloc, mem:
@@ -486,7 +511,7 @@ uses alloc, mem:
         let y = x
     return stir()
 
-unless [] :String owner callback
+unless [] :String owner callback Fun
 each
 func exchange_$y(x: inout $Y, v: consume $Y) -> $Y
 uses alloc, mem:
@@ -527,7 +552,7 @@ uses alloc, mem:
     l[2] = make_$y(m)
     return n + look_$y(taken, m) + look_$y(l[2], m)
 
-unless holder callback listed
+unless holder callback listed Fun
 each
 func replace_$y(x: inout $Y, v: $Y, c: Int) -> Int
 uses alloc, mem:
@@ -535,7 +560,7 @@ uses alloc, mem:
         x = v
     return 0
 
-unless holder callback listed
+unless holder callback listed Fun
 each
 func replace_both_$y(x: inout $Y, y: inout $Y, v: $Y, w: $Y, c: Int) -> Int
 uses alloc, mem:
@@ -547,7 +572,7 @@ uses alloc, mem:
 
 // With a destructor, a type that contains a list can replace another one too.
 needs owner listed
-unless holder callback
+unless holder callback []
 each
 func replace_$y(x: inout $Y, v: $Y, c: Int) -> Int
 uses alloc, mem:
@@ -659,6 +684,13 @@ uses alloc, mem:
     for x in l:
         n += weigh(x) - want(m)
     return n
+
+func grown(m: Int, count: Int) -> vec.Vec<$T>
+uses alloc, mem:
+    var l = vec.with_capacity<$T>(1)
+    for q in 0..<count:
+        vec.push<$T>(l, make(m))
+    return l
 
 func changed_beside(l: borrow []$T, other: inout []$T, m: Int, k: Int) -> Int
 uses alloc, mem:
@@ -809,6 +841,9 @@ uses alloc, mem:
 // Nobody gives this global a value.
 var never: Rec
 
+func unset() -> Int:
+    return never.s.len + never.n
+
 step 20 t=any x=new:t
     {x.let} {x.mark} = {mark}
     {x.let} {x}: {x.type} = {new x}
@@ -888,7 +923,7 @@ step 4 a=own
 step 6 a=open
     replace_{a.name}({a}, {like &a a}, {index})
 
-step 5 t=any x=new:t y=new:t
+step 5 t=any x=var:t y=var:t
     var {x.mark} = {mark}
     var {x}: {x.type} = {new x}
     var {y.mark} = {mark}
@@ -909,7 +944,7 @@ step 4 t=any
 
 // A function that captures a variable. The capture ends some variables.
 unless holder buffer callback owner pointers listed Fun
-step 5 a=own f=name
+step 5 a=fixed f=name
     let {f}m = {a.mark}
     let {f} = fn(q: Int) -> Int uses alloc, mem:
         return look_{a.name}({a}, {f}m) + q
@@ -917,7 +952,16 @@ step 5 a=own f=name
     n += {f}(0)
 
 unless owner pointers
-step 4 a=own f=name
+step 3 a=fixed f=name
+    let {f}m = {a.mark}
+    let {f} = fn(q: Int) -> Int uses alloc, mem:
+        return look_{a.name}({a}, {f}m) + q
+    stir()
+    n += {f}(0){end a}
+
+needs lists
+unless owner pointers
+step 2 a=own f=name
     let {f}m = {a.mark}
     let {f} = fn(q: Int) -> Int uses alloc, mem:
         return look_{a.name}({a}, {f}m) + q
@@ -936,6 +980,7 @@ step 4 a=old f=name
             n += byte_at({f}) - {f}b
 
 needs buffer Own []
+unless holder
 step 6 a=old f=name
     if {a}.len > 0:
         unsafe:
@@ -1019,7 +1064,7 @@ step 10 j=count
 
 step 4 l=name
     var {l} = make_List({mark})
-    {l}[{0|1|2}] = {new !Own}
+    {l}[{0|1|2}] = {new *Own}
     n += look_List({l}, {mark})
 
 step 5 l=name x=new:Own
@@ -1031,7 +1076,7 @@ step 5 l=name x=new:Own
     var {l} = make_List({mark})
     {x.let} {x.mark} = {mark}
     {x.let} {x} = {l}[1]
-    {l}[1] = {new !Own}
+    {l}[1] = {new *Own}
     {l}[{0|2}] = {l}[1]
 
 step 4 l=name x=let:Own
@@ -1041,13 +1086,6 @@ step 4 l=name x=let:Own
     {l}[1] = {x}s
     let {x.mark} = {mark}
     let {x} = {l}[{0|1}]
-
-needs buffer
-step 1 a=open:Own l=name j=count
-    var {l} = make_List({mark})
-    for {j} in 0..<3:
-        {a} = {l}[{j}]
-        {a.mark} = {mark}
 
 unless []
 step 3 a=open:Own l=name j=count
@@ -1271,8 +1309,9 @@ step 4 l=name
     core.collection_rotate({l}, {0|1|2}, {0|1|2})
     n += look_List({l}, {mark})
 
+unless throws
 step 2
-    n += never.s.len + never.n
+    n += unset()
 
 needs :String
 step 2 l=name

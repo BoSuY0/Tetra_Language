@@ -880,7 +880,8 @@ uses io:
     keep_progress()
     run_limit = 2000
     reduce_rounds()
-    if frame != 0:
+    // What a variable may do after a use depends on its kind, so a refusal keeps the kind.
+    if frame != 0 && !refused_fault(wanted_fault):
         reduce_kind(frame)
         reduce_rounds()
     if fails_alone(tale):

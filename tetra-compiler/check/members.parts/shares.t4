@@ -28,6 +28,10 @@ pub func join() -> Int:
     joined = ir.pc() - 1
     return joined
 
+// Whether the value on the stack has made its place an owner on every way to it.
+pub func owned_join() -> Bool:
+    return joined != 0 && ir.pc() - 1 == joined
+
 pub func moves(value: Bool) -> Bool:
     moving = value
     return value
@@ -114,9 +118,14 @@ pub func own_callbacks(ty: Int, before: u64) -> Int
 uses io:
     if counts(ty):
         return own_counted(ty, before)
-    if kept_elsewhere(ty, before):
-        return share(ty, ir.SHARE)
-    return 0
+    let in_list = sym.callable(ty) && counting() && ir.op(ir.pc() - 1) == ir.DEREF &&
+        ir.op(ir.pc() - 2) == ir.COLLECTION
+    if !kept_elsewhere(ty, before):
+        return 0
+    if in_list:
+        // No closure in a list borrows a local, so the share does not need the list.
+        views.own(before)
+    return share(ty, ir.SHARE)
 
 // The same for a consume argument. The callee clears the closures that it releases, so a
 // record that keeps its own ones passes a copy.

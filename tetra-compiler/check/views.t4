@@ -115,6 +115,12 @@ pub func extract(ty: Int) -> Int:
         return owned_environment()
     return state(TAKEN)
 
+// The value will have shares of all its texts. It still tells where they come from.
+pub func own_texts() -> Int:
+    let known = sources & (LITERAL | COPIED_TEXT)
+    detach(3)
+    return state(sources | known)
+
 // The value has storage of its own, like the result of a call.
 pub func detach(ty: Int) -> Int:
     if ty != 3:
@@ -159,6 +165,10 @@ pub func private_result() -> Bool:
 // Whether the value can name storage of a caller, which the heap may not know.
 pub func from_outside() -> Bool:
     return sources & (PARAMETER | loans.BORROWED | ALLOCATION) != 0
+
+// The same without the storage that this function has made and nobody owns yet.
+pub func lent_from_outside() -> Bool:
+    return sources & (PARAMETER | loans.BORROWED) != 0
 
 // Whether the value belongs to the caller of this function, which has only lent it.
 pub func from_caller() -> Bool:

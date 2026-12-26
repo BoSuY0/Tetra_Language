@@ -200,6 +200,7 @@ uses io:
     ir.binding(saved, t, mutable, sym.plain(ty) == 1)
     slots.finish(id, ty)
     sensitive.bind(id, start, origin)
+    members.bind_texts(id)
     views.bind(id, ty)
     members.own_binding(id)
     members.begin_value(depth)
@@ -261,7 +262,7 @@ uses io:
         while lex.skip(lex.DOT):
             if !sym.record(record):
                 return lex.error(t, "expected a record")
-            let field = sym.field(record - 32, lex.ident())
+            let field = sym.field(record - 32, lex.take())
             offset += sym.offset(record - 32, field)
             record = sym.argtype(record - 32, field)
         let operation = lex.at()
@@ -332,8 +333,10 @@ uses io:
     let filled = ir.pc()
     if cell != 0 && sym.slice(item):
         slots.transfer(t, source, item)
-        members.keep_named(item)
+        members.keep_named(item, source)
     destruction.transfer(source, item, 0)
+    // A value with a destructor takes all its fields along, unless it is made right here.
+    let whole = gen.destroys(item) && !members.assembled()
     if cell != 0:
         members.keep_text(item, source)
         members.own_callbacks(item, 0)
@@ -341,7 +344,9 @@ uses io:
     if cell != 0:
         if sym.record(item) && leases.region() == 0:
             views.given(0, item, source)
-            if members.counts(item):
+            if whole:
+                views.transferred()
+            else if members.counts(item):
                 // The record has its own share of all that it names.
                 views.distinct_fields(source)
                 views.transferred()
@@ -350,7 +355,7 @@ uses io:
         loans.release(mark0)
         slots.publish(t)
         views.ended(sym.local_id(t), t, t)
-        let stored = members.store(cell, source, item)
+        let stored = members.store(cell, source, item, whole)
         regions.boxed(holder, filled)
         return stored
     return expr.index_op(ir.PUT, layout, ty)
@@ -391,6 +396,14 @@ uses io:
         constraints.divisor(start, lex.at())
     return expr.binary(expr.operator(t), ty)
 
+// Whether the value on the stack is the whole result of a call that did not fail.
+func tried(start: Int, last: Int) -> Bool:
+    var at = last
+    if ir.given(at):
+        at -= 1
+    return lex.is(start, lex.TRY) && lex.is(lex.at() - 1, lex.CLOSE) && ir.op(at) == ir.FIELD &&
+        ir.arg(at) == 1
+
 func reinitialize(id: Int, start: Int, live_slice: Bool) -> Int
 uses io:
     if !places.reinitializing(id):
@@ -398,6 +411,10 @@ uses io:
     // In xs = renew(xs), authority passed to the callee on this very
     // RHS. Only a fresh owned result can re-arm the destination.
     let last = ir.pc() - 1
+    if live_slice && members.owned_join() && !views.from_outside() && leases.region() == 0:
+        return id
+    if live_slice && tried(start, last) && views.private_result() && leases.region() == 0:
+        return id
     if live_slice && ir.op(last) == ir.CALL && views.private_result() && leases.region() == 0:
         let callee = ir.arg(last)
         if !sym.borrowed_result(callee) && sym.typ(callee) == sym.typ(id):
@@ -485,7 +502,7 @@ uses io:
             if !sym.record(target) || variants.tagged(target):
                 return lex.syntax(t, "expected a nested record")
             owner = target - 32
-            field = sym.field(owner, lex.ident())
+            field = sym.field(owner, lex.take())
             leases.project(leases.value(), field, t)
             offset += sym.offset(owner, field)
             target = sym.argtype(owner, field)
@@ -605,6 +622,7 @@ uses io:
             sym.inout_binding(id) && views.callable(ty, 0) && !views.retains(id) ||
             slots.contains(ty, 0))
         members.own_stored(id, ty, sym.typ(id))
+        members.settle_texts(ty)
         if id <= 65536 && members.counts(ty):
             // The global has a share of each closure and gives it back.
             views.settle_callbacks()
@@ -661,7 +679,7 @@ uses io:
             // A share would hand on what the parameter only borrows.
             views.destination(id, ty, t)
         if id > 65536:
-            members.keep_named(ty)
+            members.keep_named(ty, assigned)
             members.assign_window(id, ty)
             members.assign_part(id, assigned, ty)
         views.destination(id, ty, t)

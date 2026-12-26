@@ -466,7 +466,7 @@ uses io:
     return stored
 
 // Keep the replacement live while destroying the previous occupant.
-pub func store(cell: Int, t: Int, ty: Int) -> Int
+pub func store(cell: Int, t: Int, ty: Int, whole: Bool) -> Int
 uses io:
     let count = sym.island_fields(ty)
     if count != 0 && leases.region() != 0:
@@ -475,7 +475,7 @@ uses io:
         leases.finalize(t, places.TRANSFER)
     if !views.private_result() || leases.region() != 0:
         return lex.ownership(t, "collection store requires an owned value")
-    if views.textual(ty, 0):
+    if views.textual(ty, 0) && !whole:
         require_text(t)
     let value = sym.reserve(8)
     ir.emit(ir.SAVE, value, 0)
@@ -1365,6 +1365,10 @@ uses io:
         lex.ownership(t, "cannot drop a process root")
         return false
     var ty = sym.typ(id)
+    if supported() && sym.slice(ty) && leaves_payload(id) && sym.view(id) == 0:
+        loans.take(id, t, 3, loans.mark())
+        ir.emit(ir.IMM, 0, 0)
+        return true
     if supported() && sym.slice(ty) && slots.managed(ty):
         if places.guard_slot(id) == 0:
             lex.ownership(t, "cannot drop a borrowed collection")
@@ -1426,7 +1430,7 @@ uses io:
         if !sym.record(ty):
             lex.syntax(t, "expected a nested record")
             return false
-        let field = sym.field(ty - 32, lex.ident())
+        let field = sym.field(ty - 32, lex.take())
         leases.project(leases.value(), field, t)
         offset += sym.offset(ty - 32, field)
         ty = sym.argtype(ty - 32, field)

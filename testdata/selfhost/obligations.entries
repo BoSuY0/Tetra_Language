@@ -14364,10 +14364,9 @@ $ tetra run s_alias_outerw.t4
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 50
-$ tetra check p_optg_field.t4
-? 1
-! p_optg_field.t4:8:25: 
-! String field replacement requires an owned String; use .copy()
+$ tetra build --no-incremental -o app p_optg_field.t4
+$ ./app
+? 42
 : p_pass_field.t4
 + struct Bag:
 +     items: String
@@ -14525,10 +14524,9 @@ $ tetra check p_pass_iodst.t4
 +             return 99
 +         i = i + 1
 +     return bad / 50
-$ tetra check p_lvarp_field.t4
-? 1
-! p_lvarp_field.t4:14:15: 
-! cannot move 'q': its String can belong to another owner; use .copy()
+$ tetra build --no-incremental -o app p_lvarp_field.t4
+$ ./app
+? 42
 
 = A consumed argument belongs to its caller
 : s_lit_eat.t4

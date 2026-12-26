@@ -678,6 +678,10 @@ book part_names
     groups self-check language
     limit 180
 
+book kept_names
+    groups self-check language
+    limit 180
+
 book foreign_memory
     groups self-check language
     limit 180

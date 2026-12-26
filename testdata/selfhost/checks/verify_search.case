@@ -264,3 +264,88 @@ T status 1
 T 0
 T FAIL    with checks: a check of the runtime
 T n += twice(
+= a refusal that the pieces do not declare is a failure
+. faulty
+: lost
++
++ // The compiler takes this step only with one of its numbers.
++ functions
++ func short(k: u8) -> Int:
++     return k as Int - k as Int
++
++ step 3
++     n += short({7|300})
+: session
++ . ./setup.sh
++ pieces=repo/testdata/selfhost/shapes/pieces.txt
++ cat lost >> $pieces
++ touch repaired
++ options="compiler=$PWD/cc cases=64 --budget=60s"
++ $search seed=7 $options > out
++ echo "status $?"
++ grep '^FAIL\|^search' out
++ story out
++ sed -n "s/^FAIL    the compiler refuses it, \([^:]*\): .*/refusal \1/p" out >> $pieces
++ $search seed=7 $options > out
++ echo "declared $?"
++ grep '^FAIL\|^search' out
+$ /usr/bin/bash session {verify} {dir} @/. {compiler}
+T status 1
+T FAIL    the compiler refuses it,
+T search memory: 1 different failure(s); 64 programs tried in
+T n += short(300)
+T declared 0
+T search memory: no failure; 64 programs tried in
+- var x
+- let x
+- for j
+- , 0 refused
+= a piece that never compiles and a second helper of the same name are errors
+. faulty
+: lost
++
++ // The compiler never takes this step.
++ functions
++ func broken(k: Int) -> Int:
++     return k + 300u8
++
++ step 3
++     n += broken({mark})
+: session
++ . ./setup.sh
++ pieces=repo/testdata/selfhost/shapes/pieces.txt
++ cp $pieces whole
++ cat lost >> $pieces
++ touch repaired
++ options="compiler=$PWD/cc --budget=60s"
++ $search seed=7 $options cases=16 > out
++ sed -n "s/^FAIL    the compiler refuses it, \([^:]*\): .*/refusal \1/p" out >> $pieces
++ $search seed=7 $options cases=160 > out
++ echo "status $?"
++ grep '^FAIL\|more than one in ten' out
++ cat whole - > $pieces << END
++
++ functions
++ func look_Own(k: Int) -> Int:
++     return k
++ END
++ $search seed=7 $options cases=16 2>&1
++ echo "twice $?"
+$ /usr/bin/bash session {verify} {dir} @/. {compiler}
+T status 1
+T FAIL    a piece never compiles: line
+T of pieces.txt, n += broken({mark})
+T the compiler refused more than one in ten programs
+T two declarations of the pieces have the same name
+T look_Own
+- twice 0
+= without a tried program the search does not pass
+. faulty
+: session
++ . ./setup.sh
++ printf '#!/usr/bin/bash\n/usr/bin/sleep 3\n' > cc
++ $search seed=7 compiler=$PWD/cc --budget=1s
++ echo "status $?"
+$ /usr/bin/bash session {verify} {dir} @/. {compiler}
+T search memory: no failure; 0 programs tried in
+T status 2

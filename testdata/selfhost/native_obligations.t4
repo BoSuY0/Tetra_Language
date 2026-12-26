@@ -11,7 +11,7 @@ import base.paths as paths
 import base.spelling as s
 
 // The checks of each part. Together they are all checks of the table.
-const CHECKS: Int = 4483
+const CHECKS: Int = 4481
 
 func pinned(part: Int) -> Int:
     if part == 1:
@@ -30,7 +30,7 @@ uses io, link:
     t.require(parts == 4, "the checks are pinned for four parts")
     book.divide(part, parts)
     let path = s.literal("testdata/selfhost/obligations.entries")
-    let pin = "a66b9403d8cbf657f49d334c1e74ad7b3aae86619bdfa9743ab5b55f6a22631d"
+    let pin = "893ffc95446fc1697b196f342abf1516c1c3e6035735497de70c8ddfdab3aa67"
     let reviewed = s.is(content.hash(s.text(paths.read(path))), pin)
     let failures = book.run(path, false)
     t.log("obligation cases", book.count_cases())

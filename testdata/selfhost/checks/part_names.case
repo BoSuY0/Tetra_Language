@@ -2701,10 +2701,10 @@ $ /usr/bin/prlimit --stack=65536 run
 + func step(i: Int) -> Int
 + uses alloc, mem:
 +     return opened(i).len - 4
-. refuse cannot consume 'second': its storage belongs to another owner
-~ main.t4|eat(second)|look(second)
 . run
 . narrow
+~ main.t4|eat(second)|look(second)
+. run
 = guard let on a part of a parameter leaves the part with its owner
 . common
 +

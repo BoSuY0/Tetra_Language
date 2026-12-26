@@ -193,11 +193,11 @@ uses io:
         // The matched value loses this list to the new name.
         return ty
     if sym.flat_slice(ty) && payload_name():
-        return keep_named(ty)
+        return keep_named(ty, start)
     if mutable && sym.flat_slice(ty) && counting() && first_window(start):
         return name_share(ty)
     if bare(ty) && (handed_on(start, lex.at(), 0u64) || names_place(start) ||
-       mutable && (on_loan(0u64) || names_text(start, ty))):
+       mutable && on_loan(0u64) || (mutable || names_variable(start)) && names_text(start, ty)):
         return name_share(ty)
     if ir.op(last) != ir.FIELD ||
        !lex.is(start, lex.OPEN) && !loans.path_to(start, lex.at()) && !global_part(last):
@@ -222,6 +222,14 @@ func names_place(start: Int) -> Bool
 uses io:
     return counting() && start + 1 == lex.at() && ir.op(ir.pc() - 1) == ir.DEREF &&
         sym.local_name(start) && sym.inout_binding(sym.local_id(start))
+
+// Whether a later call can give the variable with this name another value.
+func names_variable(start: Int) -> Bool
+uses io:
+    if start + 1 != lex.at() || !sym.local_name(start):
+        return false
+    let id = sym.local_id(start)
+    return !lasting(id) && changes(id)
 
 // Whether the value is a String that another name keeps, or that a call can have handed on from
 // one. A callee can replace the String of a variable while the old name is in use. A name with
@@ -252,6 +260,9 @@ uses io:
 func name_share(ty: Int) -> Int
 uses io:
     own_share_of(ty, 0)
+    if ty == 3 && !views.from_outside():
+        // Nobody can change a String, so its old owner can go or get another one.
+        views.detach(ty)
     return give()
 
 // Whether this local can have a share of its String or plain slice without a guard for it.
@@ -283,6 +294,72 @@ uses io:
 // This binding owns a value with a destructor in one of its parts.
 var sole_owner: Int
 
+// Whether the value on the stack is a new record of parts that can have other names.
+pub func assembled() -> Bool:
+    return assembled_at(ir.pc() - 1)
+
+func assembled_at(last: Int) -> Bool:
+    return ir.op(last) == ir.RECORD ||
+        last > 0 && ir.op(last) == ir.COPY && ir.op(last - 1) == ir.RECORD
+
+// Whether the name of a value that somebody else owns takes no share of it.
+func stays_on_loan(id: Int, last: Int) -> Bool
+uses io:
+    // The guard of a name with closures ends them, on loan or not.
+    // A new optional around a lent value is no name of its lender, so it needs a share.
+    if !assembled_at(last) && steady(id) && !views.callable(sym.typ(id), 0):
+        return true
+    // The end of the function wipes what declassify has made, so the name takes no share or copy.
+    return ir.op(last) != ir.RECORD && sensitive.borrowed(id)
+
+// The binding will have shares of all texts in this record. Nobody can change a text, so its
+// old owner can go or get another one while the name is in use.
+pub func bind_texts(id: Int) -> Int
+uses io:
+    let ty = sym.typ(id)
+    let last = ir.pc() - 2
+    if sym.value(id) >= 0 || last < 0 || ir.op(last + 1) != ir.SAVE ||
+       ir.arg(last + 1) != sym.value(id) || stays_on_loan(id, last) ||
+       wraps_part(ty, last) && lent_somewhere(0u64):
+        return 0
+    return settle_texts(ty)
+
+// Whether the value can name storage that is no list of its own.
+func lends_storage(ty: Int, depth: Int) -> Bool:
+    if slots.managed(ty):
+        return false
+    if !sym.record(ty) || depth > 32:
+        return sym.carries_view(ty, depth)
+    for i in 0..<sym.size(ty - 32):
+        if lends_storage(sym.argtype(ty - 32, i), depth + 1):
+            return true
+    return false
+
+// Whether a list, or a value with lists, lends the value on the stack.
+func lists_on_loan() -> Bool
+uses io:
+    var i = views.loans_of()
+    while i != 0:
+        let owner = writeback.lender(views.loan_of(i))
+        if slots.contains(sym.typ(owner), 0) || lends_storage(sym.typ(owner), 0):
+            return true
+        i = views.next_of(i)
+    for k in 0..<views.inputs_now():
+        let ty = sym.typ(views.input(k))
+        if slots.contains(ty, 0) || lends_storage(ty, 0):
+            return true
+    return false
+
+// The record on the stack has shares of all its texts.
+pub func settle_texts(ty: Int) -> Int
+uses io:
+    let listed = slots.contains(ty, 0)
+    if !counts(ty) && !listed || !sym.record(ty) || gen.destroys(ty) || lends_storage(ty, 0) ||
+       views.callable(ty, 0) || views.lent_from_outside() ||
+       listed && lists_on_loan() || !listed && views.from_outside():
+        return 0
+    return views.own_texts()
+
 func bind_counted(id: Int) -> Int
 uses io:
     sole_owner = 0
@@ -295,14 +372,7 @@ uses io:
         return 0
     let foreign = wraps_part(ty, last) && lent_somewhere(0u64)
     let home = taken || made_here(last) && !foreign
-    // The guard of a name with closures ends them, on loan or not.
-    // A new optional around a lent value is no name of its lender, so it needs a share.
-    let wraps_loan = ir.op(last) == ir.RECORD ||
-        ir.op(last) == ir.COPY && ir.op(last - 1) == ir.RECORD
-    if !home && !wraps_loan && steady(id) && !views.callable(ty, 0):
-        return 0
-    // The end of the function wipes what declassify has made, so the name takes no share or copy.
-    if !home && ir.op(last) != ir.RECORD && sensitive.borrowed(id):
+    if !home && stays_on_loan(id, last):
         return 0
     if !home:
         if sym.record(ty):

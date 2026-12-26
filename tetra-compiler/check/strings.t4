@@ -6,6 +6,7 @@ import check.lexer as lex
 import check.code as ir
 import check.members as members
 import base.host as host
+import check.loans as loans
 import check.symbols as sym
 
 pub func concat(i: Int) -> Bool:
@@ -31,14 +32,15 @@ uses io:
     while lex.is(start, lex.OPEN) && lex.is(stop - 1, lex.CLOSE) && start + 1 < stop:
         start += 1
         stop -= 1
-    if start + 1 == stop && lex.kind(start) == 1 && sym.local_name(start):
+    // A part of a named value lives as long as the value.
+    if sym.local_name(start) && loans.path_to(start, stop):
         let id = sym.lookup(sym.owner(sym.current()), start)
         if sym.inout_binding(id):
             return lex.ownership(start, "String addition cannot read an inout binding")
         return id
     let made = producer()
     let last_op = ir.op(made)
-    if last_op == ir.TEXT || last_op == ir.STRING_COPY ||
+    if last_op == ir.TEXT || members.text(made) ||
        last_op == ir.CALL && !sym.borrowed_result(ir.arg(made)):
         return 0
     return lex.ownership(start, "String addition requires a literal, owner or direct result")

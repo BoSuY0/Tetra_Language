@@ -60,7 +60,7 @@ uses io:
     for k in 0..<tale_count:
         if tale_on[k]:
             reach_text(s.text(tale_text[k]))
-    reach_text(w.text_view("wire page line selected measure repeat note"))
+    reach_text(w.text_view("wire page line selected pages note REPEATS"))
     let at = bin.pos()
     bin.raw("module main\n\n")
     put_units(false, at)
@@ -80,22 +80,53 @@ uses io:
             bin.raw("    if index == ")
             bin.number(k)
             if strict:
-                bin.raw(":\n        wrong = repeat(s")
+                bin.raw(":\n        wrong = rounds")
                 bin.number(k)
-                bin.raw(", 0, 64)\n")
+                bin.raw("(0, 64)\n")
             else:
-                bin.raw(":\n        measure(s")
-                bin.number(k)
-                bin.raw(")\n    if index == ")
-                bin.number(k + BRIEF)
-                bin.raw(":\n        repeat(s")
-                bin.number(k)
-                bin.raw(", 0, 64)\n")
+                bin.raw(":\n")
+                put_measure(k)
             put_partners(k)
     if strict:
         bin.raw("    if wrong != 0:\n        note(\"wrong \", wrong)\n")
     bin.raw("    return 0\n")
+    for k in 0..<tale_count:
+        if tale_on[k]:
+            put_rounds(k)
     return s.capture(at)
+
+// The program calls each story by its name. The compiler refuses a function that uses an owned
+// global as a value, so a story behind a function value could not have such globals.
+func put_rounds(k: Int) -> Int
+uses io:
+    bin.raw("\nfunc rounds")
+    bin.number(k)
+    bin.raw("(from: Int, count: Int) -> Int\nuses alloc, mem:\n")
+    bin.raw("    for i in from..<from + count:\n        let result = s")
+    bin.number(k)
+    bin.raw("(i)\n        if result != 0:\n            return result\n")
+    return bin.raw("    return 0\n")
+
+// A line with a call of the rounds of program k.
+func put_call(text: borrow String, k: Int, numbers: borrow String) -> Int
+uses io:
+    bin.raw(text)
+    bin.raw("rounds")
+    bin.number(k)
+    return bin.raw(numbers)
+
+// A suspicion counts only after many more repetitions show the same growth.
+func put_measure(k: Int) -> Int
+uses io:
+    put_call("        var result = ", k, "(0, 16)\n        var before = pages()\n")
+    put_call("        if result == 0:\n            result = ", k, "(16, 256)\n")
+    bin.raw("        var after = pages()\n        if result == 0 && after > before:\n")
+    put_call("            before = after\n            result = ", k, "(1024, REPEATS)\n")
+    bin.raw("            after = pages()\n            if after - before >= REPEATS / 256:\n")
+    bin.raw("                note(\"grows \", (after - before) / 2 * 4096 / REPEATS)\n")
+    bin.raw("        if result != 0:\n            note(\"wrong \", result)\n    if index == ")
+    bin.number(k + BRIEF)
+    return put_call(":\n        ", k, "(0, 64)\n")
 
 // A program can hold parts of others: the functions $Sp1, $Sp2 and so on. They never run,
 // but the compiler must see them in use.
@@ -111,11 +142,11 @@ uses io:
             bin.raw("    if index == ")
             bin.number(1000)
             bin.append(paths.slice(v, from, end))
-            bin.raw(":\n        repeat(s")
+            bin.raw(":\n        s")
             bin.number(k)
             bin.byte0(112)
             bin.append(paths.slice(v, from, end))
-            bin.raw(", 0, 1)\n")
+            bin.raw("(0)\n")
         at = find(v, sign, end)
     return at
 
@@ -183,11 +214,41 @@ func set_fault(k: Int, fault: Int, note: Int) -> Int:
     tale_on[k] = false
     return k
 
+const REFUSES: String = "the compiler refuses it, "
+
+// Messages that differ only in quoted names count together.
+func refusal_sort(v: w.View) -> Int
+uses io:
+    let mark = bin.pos()
+    var quoted = false
+    for i in 0..<v.len:
+        let c = w.view_byte(v, i)
+        if c == 39:
+            quoted = !quoted
+        else if !quoted && (bin.pos() > mark || c != 58 && c != 32):
+            bin.byte0(c)
+    return s.capture(mark)
+
+// A refusal that the pieces declare is no failure. Any other one is.
+func refusal_fault(said: w.View) -> Int
+uses io:
+    let sort = refusal_sort(said)
+    for p in 1..<piece_count:
+        if piece_role[p] == REFUSAL && find(s.text(sort), s.text(piece_name[p]), 0) == 0:
+            return fault_refused
+    return s.join(lit(REFUSES), "", sort)
+
+func refused_fault(fault: Int) -> Bool
+uses io:
+    return fault == fault_refused || starts(fault, REFUSES)
+
 // Drop the programs that the compiler refuses. False: the message names none of them.
 func drop_refused(v: w.View, from: Int) -> Bool
 uses io:
+    let said = lines.trim(paths.slice(v, from, lines.end(v, from)))
+    let fault = refusal_fault(said)
     let at = bin.pos()
-    bin.append(lines.trim(paths.slice(v, from, lines.end(v, from))))
+    bin.append(said)
     bin.raw(" | ")
     if said_line > 0:
         bin.append(lines.trim(line_number(s.text(paths.read(cat(job_home, "/p.t4"))), said_line)))
@@ -200,7 +261,7 @@ uses io:
         if tale_on[k] && said_line >= tale_line[k]:
             owner0 = k
     if owner0 >= 0:
-        set_fault(owner0, fault_refused, note)
+        set_fault(owner0, fault, note)
         return true
     if said_line == 0:
         return false
@@ -214,7 +275,7 @@ uses io:
             visit_mark += 1
             reach_text(s.text(tale_text[k]))
             if unit_seen[helper] == visit_mark:
-                set_fault(k, fault_refused, note)
+                set_fault(k, fault, note)
                 hit = true
     return hit
 
@@ -313,7 +374,8 @@ uses io:
             if tale_on[k]:
                 let said = s.intern(paths.slice(v, 0, least(lines.end(v, 0), 160)))
                 if refused:
-                    set_fault(k, fault_refused, said)
+                    let words0 = paths.slice(v, end, lines.end(v, end))
+                    set_fault(k, refusal_fault(lines.trim(words0)), said)
                 else:
                     set_fault(k, compiler_fault(status, said, strict), said)
     return 0

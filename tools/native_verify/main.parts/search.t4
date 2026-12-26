@@ -9,6 +9,9 @@ const BATCH: Int = 3
 // One failure must not use up the time of the others.
 const REDUCE_SECONDS: Int = 20
 const FAILURES: Int = 4096
+const REFUSED_FILE: String = "refused-"
+// So many programs show how much of its work the search loses to refusals.
+const ENOUGH: Int = 100
 
 var search_seed: Int
 var search_case: Int = -1
@@ -240,13 +243,58 @@ func batch_start(b: Int) -> Int:
         return search_case
     return b * TALES
 
+// How often the programs of this batch had a piece or a function of the pieces, and how often the
+// compiler took such a program.
+var batch_has: [16384]Bool
+var tried_piece: [1024]Int
+var taken_piece: [1024]Int
+var tried_unit: [4096]Int
+var taken_unit: [4096]Int
+
+func count_uses() -> Int
+uses io:
+    for k in 0..<tale_count:
+        var taken = 1
+        if refused_fault(tale_fault[k]):
+            taken = 0
+        for p in 1..<piece_count:
+            if batch_has[k * PIECES + p]:
+                tried_piece[p] += 1
+                taken_piece[p] += taken
+        visit_mark += 1
+        reach_text(s.text(tale_text[k]))
+        for u in 1..<unit_count:
+            if unit_helps[u] && unit_seen[u] == visit_mark:
+                tried_unit[u] += 1
+                taken_unit[u] += taken
+    for p in 1..<piece_count:
+        if tried_piece[p] > 0:
+            put_uses(decimal(p as i64), tried_piece[p], taken_piece[p])
+    for u in 1..<unit_count:
+        if tried_unit[u] > 0:
+            put_uses(unit_label[u], tried_unit[u], taken_unit[u])
+    return tale_count
+
+func put_uses(name: Int, tried: Int, taken: Int) -> Int
+uses io:
+    bin.byte0(43)
+    tab()
+    s.emit(name)
+    tab()
+    bin.number(tried)
+    tab()
+    bin.number(taken)
+    return bin.byte0(10)
+
 func try_batch(b: Int, begin: i64) -> Int
 uses io:
     let first = batch_start(b)
     open_batch(first / TALES)
     begin_tales()
     for n in first..<batch_end(b):
-        add_tale(case_story(n))
+        let k = add_tale(case_story(n))
+        for p in 1..<piece_count:
+            batch_has[k * PIECES + p] = piece_drawn[p] == drawn_story
     take_slot(false, begin, 5000)
     examine_tales(compiler, false)
     with_registers = search_case >= 0 || b % 4 == 0
@@ -267,6 +315,8 @@ uses io:
             tab()
             s.emit(tale_note[k])
             bin.byte0(10)
+    if search_case < 0:
+        count_uses()
     return tale_count
 
 // Read a kept file: a comment with facts, the frame, the marker, the helpers, the program.
@@ -346,7 +396,7 @@ uses io:
     begin_tales()
     add_tale(tale)
     examine_same()
-    return tale_fault[0] == fault_refused
+    return refused_fault(tale_fault[0])
 
 func leave_word(text: borrow String) -> Int
 uses io:
@@ -416,25 +466,13 @@ uses io:
     start_search_job(BATCH, next_batch - 1)
     return true
 
-// Messages that differ only in quoted names and numbers count together.
-func refusal_sort(note: Int) -> Int
-uses io:
-    let v = s.text(note)
-    let mark = bin.pos()
-    var quoted = false
-    for i in 0..<v.len:
-        let c = w.view_byte(v, i)
-        if c == 124:
-            break
-        if c == 39:
-            quoted = !quoted
-        else if !quoted:
-            bin.byte0(c)
-    return s.capture(mark)
-
 func note_refusal(note: Int) -> Int
 uses io:
-    let sort = refusal_sort(note)
+    let v = s.text(note)
+    var end = find(v, w.text_view(" | "), 0)
+    if end < 0:
+        end = v.len
+    let sort = refusal_sort(paths.slice(v, 0, end))
     for i in 0..<refusals:
         if refusal_name[i] == sort:
             refusal_count[i] += 1
@@ -446,6 +484,53 @@ uses io:
     refusal_count[refusals] = 1
     refusals += 1
     return refusals
+
+// One program shows a refusal. The others add nothing.
+func known_refusal(fault: Int) -> Bool
+uses io:
+    if !starts(fault, REFUSES):
+        return false
+    for i in 0..<fail_count:
+        if fail_fault[i] == fault:
+            return true
+    return false
+
+// A piece that is in so many programs and in none that the compiler takes tests nothing.
+const BLIND: Int = 24
+
+var used_tried: col.Table
+var used_taken: col.Table
+
+func take_uses(name: Int, tried: Int, taken: Int) -> Int
+uses io:
+    let before = col.at(used_tried, name)
+    col.put(used_tried, name, before + tried)
+    col.put(used_taken, name, col.at(used_taken, name) + taken)
+    if before >= BLIND || before + tried < BLIND || col.at(used_taken, name) != 0:
+        return 0
+    found_shape[found_count] = 0
+    found_count += 1
+    let at = bin.pos()
+    bin.raw("FAIL    a piece never compiles: ")
+    put_piece_name(name)
+    bin.raw("\n  | the compiler refused all ")
+    bin.number(before + tried)
+    bin.raw(" programs that have it; refused lists the reasons\n")
+    return flush(1, at)
+
+// A number names a piece, any other name one of their functions.
+func put_piece_name(name: Int) -> Int
+uses io:
+    let p = natural(name)
+    if p <= 0 || p >= piece_count:
+        return s.emit(name)
+    bin.raw("line ")
+    bin.number(piece_line[p])
+    bin.raw(" of pieces.txt, ")
+    if piece_role[p] == VALUE || piece_role[p] == PART:
+        return s.emit(piece_name[p])
+    let v = s.text(piece_body[p])
+    return bin.append(lines.trim(paths.slice(v, 0, lines.end(v, 0))))
 
 func take_batch(k: Int, b: Int) -> Int
 uses io:
@@ -460,14 +545,20 @@ uses io:
         let line = paths.slice(v, at, end)
         at = end + 1
         var i = 0
-        let n = parsed(column(line, i)) as Int
+        let first = column(line, i)
+        if first.len == 1 && w.view_byte(first, 0) == 43:
+            let name = s.intern(column(line, i))
+            let tried = parsed(column(line, i)) as Int
+            take_uses(name, tried, parsed(column(line, i)) as Int)
+            continue
+        let n = parsed(first) as Int
         let fault = s.intern(column(line, i))
         let note = s.intern(column(line, i))
-        if fault == fault_refused:
+        if refused_fault(fault):
             refused_count += 1
             if show_refused:
                 note_refusal(s.join(note, " | case ", decimal(n as i64)))
-        else if fail_count < FAILURES:
+        if fault != fault_refused && fail_count < FAILURES && !known_refusal(fault):
             fail_case[fail_count] = n
             fail_fault[fail_count] = fault
             fail_state[fail_count] = 0
@@ -566,6 +657,8 @@ uses io:
     return s.join(kept_dir, "/", cat(shape, ".t4"))
 
 // Report a failure unless an equal one is known. Keep both files for the next search.
+// A refusal does not come back in the next search: after a change of the pieces the old program
+// says nothing.
 func add_failure(home: Int, kept: Bool) -> Bool
 uses io:
     let small = cat(home, ".small")
@@ -579,7 +672,9 @@ uses io:
     found_shape[found_count] = shape
     found_more[found_count] = 0
     found_count += 1
-    let place = kept_file(shape)
+    var place = kept_file(shape)
+    if contains(paths.read(small), REFUSES):
+        place = kept_file(s.join(lit(REFUSED_FILE), "", shape))
     let whole = cat(home, ".whole")
     files.close(folder(kept_dir))
     if exists(whole):
@@ -646,7 +741,9 @@ uses io:
     entries.start(0)
     while entries.advance(dir, 0) && kept_count < FAILURES:
         let name = s.intern(entries.name(0))
-        if ends(name, ".t4"):
+        if starts(name, REFUSED_FILE):
+            unlink_at(dir, name, false)
+        else if ends(name, ".t4"):
             kept_path[kept_count] = s.join(kept_dir, "/", name)
             kept_count += 1
     files.close(dir)
@@ -801,13 +898,32 @@ uses io:
         bin.byte0(10)
     if checker == 0:
         bin.raw("second releases were not checked: this compiler has no checking heap\n")
+    let blind = tried_count >= ENOUGH && refused_count * 10 > tried_count
+    if blind:
+        bin.raw("the compiler refused more than one in ten programs; refused lists the reasons\n")
     flush(1, at)
-    if found_count > 0 || fail_count > settled_count:
+    if found_count > 0 || fail_count > settled_count || blind:
         return 1
-    if !complete && search_cases != 0:
-        // The caller asked for a number of programs that were not all tried.
+    if !complete && (search_cases != 0 || tried_count == 0):
+        // The caller asked for programs that were not all tried, or nothing was tested at all.
         return 2
     return 0
+
+// Two pieces with one name for the same kind of value would spoil every program of this kind.
+func check_names() -> Int
+uses io:
+    for p in 1..<piece_count:
+        if piece_role[p] != KINDS:
+            continue
+        let v = s.text(piece_name[p])
+        var at = 0
+        while at < v.len:
+            let name = word(v, at)
+            if name != 0:
+                if !set_kind(name):
+                    refuse("unknown kind of value", name)
+                build_units(search_frame)
+    return forget_units()
 
 func search_command() -> Int
 uses io, link:
@@ -823,6 +939,7 @@ uses io, link:
     load_pieces(cat(place, "/pieces.txt"))
     load_kinds(cat(place, "/kinds.txt"))
     search_frame = paths.read(cat(place, "/frame.txt"))
+    check_names()
     if options.plan_only:
         return show_case()
     kept_dir = s.join(cat(root, "/kept/"), "", place_name())

@@ -662,6 +662,11 @@ pub func fresh(node: Int) -> Int:
     heads[RESOURCES + node] = 0u16
     return node
 
+// No name on this path has the old value any more.
+pub func revive(node: Int, t: Int) -> Int
+uses io:
+    return record(RESOURCES + node, 0, RESTORE, t)
+
 pub func transferred(node: Int) -> Bool:
     return reasons[heads[RESOURCES + node] as Int] == TRANSFER as u8
 
@@ -1111,6 +1116,13 @@ uses io:
         h += 1
     return from
 
+// Whether the statement on the line of this name gives the variable another value.
+func renewing(t: Int) -> Bool:
+    var first = t
+    while first > 0 && lex.line(first - 1) == lex.line(t):
+        first -= 1
+    return first != t && lex.name(first) == lex.name(t) && lex.is(first + 1, lex.ASSIGN)
+
 pub func consume(slot: Int, path: Int, t: Int) -> Int
 uses io:
     var index = slot
@@ -1122,14 +1134,15 @@ uses io:
     while index > 0:
         let exits = lex.is(t - 1, lex.RETURN) && !registering
         // A whole value passed by consume may exit the loop on this path.
-        // Keep the move in the branch journal until we see the actual edge.
-        let whole = index == slot && field == t && t != 0 && end(t) == t + 1 &&
-            owners[index] == 0 && !registering
+        // Keep the move in the branch journal until we see the actual edge. A name that only
+        // loses its storage counts there if the next iteration reads it.
+        let whole = index == slot && !registering &&
+            (path == 0 && owners[index] == 0 || field == t && t != 0 && end(t) == t + 1 ||
+            t != 0 && renewing(t))
         if index <= repeated && !exits && !whole &&
            (field == 0 || owners[index] == 0 || !lex.is(t - 1, lex.ASSIGN)):
             if lex.kind(t) == 1:
-                return lex.named_owner(t, t, end(t) - 1, "cannot use consumed value '",
-                    "' on the next iteration: cannot consume an outer owner in a repeated block")
+                return next_turn(t)
             return lex.ownership(t, "cannot consume an outer owner in a repeated block")
         pending(index, field, t)
         var reason = MOVE
@@ -1510,6 +1523,11 @@ pub func outer_slots() -> Int:
 pub func edge_mark() -> Int:
     return edge_count
 
+func next_turn(name: Int) -> Int
+uses io:
+    return lex.named_owner(name, name, end(name) - 1, "cannot use consumed value '",
+        "' on the next iteration: cannot consume an outer owner in a repeated block")
+
 // A loop-local handoff can use an incoming owner only if every back
 // edge restores it. Checking at lookup alone misses a final continue.
 pub func loop_ready(t: Int, explicit: Bool) -> Int
@@ -1526,11 +1544,12 @@ uses io:
             if explicit:
                 return lex.named_owner(t, source, source, "cannot use consumed value '",
                     "' on the next iteration (continue: consumed)")
-            return lex.named_owner(source, source, source, "cannot use consumed value '",
-                "' on the next iteration: cannot consume an outer owner in a repeated block")
+            return next_turn(source)
         if slot <= repeated && reasons[i] == EMPTY as u8 && !restored(i):
             return lex.ownership(t, "collection element must be restored on every loop path")
         if slot <= repeated && owners[slot] != 0 && gone(slot):
+            if reasons[i] == CONSUMED as u8 && lex.kind(paths[i]) == 1:
+                return next_turn(paths[i])
             return lex.ownership(t, "outer owner must be reinitialized on every loop path")
     return t
 
@@ -1584,7 +1603,8 @@ pub func next_path(mark: Int, locals: Int, reaches: Bool) -> Int:
     var i = changes
     while i > mark:
         let slot = slots[i] as Int
-        if slot < ALIASES && slot <= locals && reasons[i] != 0 && restored(i):
+        let known = slot < ALIASES && slot <= locals || slot >= RESOURCES && slot < CELLS
+        if known && reasons[i] != 0 && restored(i):
             reasons[i] = 0u8
         i -= 1
     // This takes back every entry of the path, also those of bindings that end with it. The

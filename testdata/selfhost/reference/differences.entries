@@ -4942,6 +4942,10 @@
 >check error=closure_environment_v7.tetra:6:9: function 'main
 !refused
 =the native check refuses the same source for an earlier reason
+<cannot consume an outer owner in a repeated block
+>missing uses effect
+!refused
+=the native check refuses the same source for an earlier reason
 :compiler/sema/semantics/closure_erased_test.go
 @TestClosureErasedV8AdmissionAndLifetime*
 <error=closure_environment_v7.tetra:2:15: unknown identifier,
@@ -5028,6 +5032,11 @@
 !run
 =the native front end proves this program; the reference refuses it
 :compiler/sema/semantics/collection_nested_consumed_observation_test.go
+@TestCollectionNestedOptionalOwnerMovesOnceV12
+<cannot use consumed value
+>build error = <nil>
+!run
+=the native front end gives the place a share, so the name keeps its value
 @TestCollectionNestedConsumedLengthAdmissionV12
 <default lane check = <nil>
 >default lane check = <nil>
@@ -6420,6 +6429,11 @@
 !run
 =the native front end proves this program; the reference refuses it
 :compiler/tests/memory/collection_optional_string_test.go
+@TestCollectionOptionalStringV16KeepsRefusals*
+<cannot use consumed value
+>build error = <nil>
+!run
+=the native front end gives the place a share, so the name keeps its value
 @TestCollectionOptionalStringV16KeepsRefusals
 <legacy build error = <nil>
 >legacy build error = <nil>
@@ -7097,6 +7111,10 @@
 >build error = <nil>
 !run
 =the native front end proves this program; the reference refuses it
+<cannot use consumed value
+>build error = <nil>
+!run
+=the result of the native call has its own share, so it lives on without the argument
 :compiler/tests/ownership/actor_task/actor_task_traceability_test.go
 @TestReleaseTraceabilityLifetimeAndRaceSafetyNegativeActorTaskOwnership*
 <task_spawn_i32_typed target 'worker' touches mutable global

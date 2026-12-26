@@ -28063,7 +28063,8 @@ NTestClosureEnvironmentV7ExplicitGateAndPrivateWorld
 !w $72 $70 i420
 !x $4 $71 $5 i0 $6 $7 $23 $27
 ?0 (eq o56.0 i0)
-?0 (not (contains (diagnostic o56.2) $73))
+?1 (not (contains (diagnostic o56.2) $73))
+?1 (eq o56.0 i1)
 !m $74
 !w $75 $76 i420
 !x $4 $74 $5 i0 $6 $7 $27
@@ -32509,8 +32510,14 @@ NTestCollectionNestedConsumedLengthAdmissionV12
 !m $10
 !w $11 $32 i420
 !x $3 $10 $4 i0 $5 $6 $12 $7
-?0 (eq o7.0 i0)
-?0 (not (contains (diagnostic o7.2) $33))
+?1 (eq o7.0 i0)
+!x $3 $10 $4 i0 $25 $6 $12 $27 $30 $7
+?1 (eq o8.0 i0)
+!x $30 $10 $4 i0
+?1 (not (eq o9.0 i-1))
+?1 (not (eq o9.0 i-2))
+?1 (not (eq o9.0 i-3))
+?1 (not (eq o9.0 i70))
 NTestCollectionNestedOptionalOwnerMovesOnceV12
 :TestCollectionNestedConsumedLengthRequiresLiveSinkV12
 @compiler/sema/semantics/collection_nested_consumed_observation_test.go:112
@@ -181590,18 +181597,22 @@ NTestCollectionOptionalStringV16KeepsRSSFlat
 !w $72 $73 i420
 ?0 (not (eq o2.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $10 $11 $12 $13 $74 $72
-?0 (eq o3.0 i0)
-?0 (not (contains (diagnostic o3.2) $75))
+?1 (eq o3.0 i0)
+!x $74 $4 $5 i0
+?1 (not (eq o4.0 i-1))
+?1 (not (eq o4.0 i-2))
+?1 (not (eq o4.0 i-3))
+?1 (not (eq o4.0 i70))
 !m $15
 !w $16 $2 i384
-?0 (not (eq o5.0 i0))
+?0 (not (eq o6.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $11 $12 $76 $13 $77 $16
-?1 (eq o6.0 i0)
+?1 (eq o7.0 i0)
 !x $77 $4 $5 i0
-?1 (not (eq o7.0 i-1))
-?1 (not (eq o7.0 i-2))
-?1 (not (eq o7.0 i-3))
-?1 (not (eq o7.0 i70))
+?1 (not (eq o8.0 i-1))
+?1 (not (eq o8.0 i-2))
+?1 (not (eq o8.0 i-3))
+?1 (not (eq o8.0 i70))
 ~4
 NTestCollectionOptionalStringV16KeepsRefusals/maybe_consumed_source
 NTestCollectionOptionalStringV16KeepsRefusals

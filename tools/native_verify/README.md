@@ -111,8 +111,14 @@ operation that may fail by definition, so every trap is an error of the compiler
 - `kinds=slice.text,bytes` chooses the owned values; the names stand in
   [kinds.txt](../../testdata/selfhost/shapes/kinds.txt).
 - `target=linux-x86` builds 32-bit programs. It takes any target whose programs run here.
-- `compiler=PATH` takes another compiler. `refused` lists why the compiler refused programs, which
-  helps after a change of the pieces.
+- `compiler=PATH` takes another compiler. `refused` lists all refusals of the compiler by message
+  and by kind of value.
+- A refused program tests nothing. A message of the compiler that no line `refusal` of the pieces
+  declares is therefore a failure like any other, with its smallest program. Either the compiler
+  is wrong, or the pieces break a rule of the language and need a condition. Declare only a rule
+  that no condition can express. A piece that is in 24 programs and in none that the compiler
+  takes is a failure, too, and so are refusals of more than one in ten programs. Two declarations
+  with the same name stop the search at once.
 - A normal heap does not notice every second release: the block can have a new owner by then. The
   search therefore builds each program again with the hidden option `build --checking-heap`. That
   heap gives a released block to nobody again, so every second release stops the program. Every
@@ -131,8 +137,9 @@ also tries the batch. A line `unclear` names a program that did not fail a secon
 Growth of this kind is no failure; a crash or a wrong value is.
 
 It exits with 0 without a failure, with 1 after a failure, and with 2 if `cases=N` programs did not
-fit into the time. To cover another feature of the language, add a piece: the head of `pieces.txt`
-describes the format. The search uses the same slots as the tests of all checkouts.
+fit into the time or if the time ended before the first program. To cover another feature of the
+language, add a piece: the head of `pieces.txt` describes the format. The search uses the same slots
+as the tests of all checkouts.
 
 ## The table of tests
 

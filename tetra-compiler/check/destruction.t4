@@ -330,6 +330,8 @@ uses io:
         if root + 1 < stop && members.counts(sym.typ(id)) && !gen.destroys(ty):
             // The callee gets a share of this part.
             return 0
+        if ty == 3 && root + 1 == stop && members.share_name(id, before):
+            return 0
         return lex.named_owner(root, root, root, "cannot consume '",
             "': its storage belongs to another owner; use .copy()")
     if members.counts(ty) && (ir.op(ir.pc() - 1) == ir.RECORD || members.produced(ir.pc() - 1)):
@@ -390,11 +392,20 @@ uses io:
             return 0
         if !parted && (sym.view(id) != 0 || sym.origin(id) != 0 && sym.island_fields(ty) == 0):
             return 0
+        if !parted && members.names_lists(id) && !views.from_outside() &&
+           !loans.changing(name, end):
+            // The hidden owner keeps its share to the end, but no name reads it any more.
+            places.complete(id, name)
+            sym.consume(id, name)
+            views.moved_out(id, 0)
+            return views.transferred()
         if !parted && (places.guard_slot(id) == 0 && places.payload_base(id) == 0 ||
            loans.changing(name, end)):
             return 0
         if target == id:
             return lex.ownership(name, "cannot move an owner over itself")
+        if !result && members.stays_named(id):
+            return 0
         if views.textual(ty, 0) && views.shared_text(id):
             if !result:
                 return lex.named_owner(name, name, name, "cannot move '",

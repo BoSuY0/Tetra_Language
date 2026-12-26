@@ -265,7 +265,7 @@ uses io:
                 return lex.syntax(t, "expected a nested record")
             if sym.overlay(item - 32):
                 return lex.error(t, "union members cannot be passed inout")
-            let member = sym.field(item - 32, lex.ident())
+            let member = sym.field(item - 32, lex.take())
             leases.project(leases.value(), member, t)
             offset += sym.offset(item - 32, member)
             item = sym.argtype(item - 32, member)
@@ -850,7 +850,7 @@ uses io:
             islands.remember_keeper(sym.lookup(sym.owner(sym.current()), self_start), self_type)
         islands.argument(self_start, self_stop, self_type, mode0)
         propagated = leases.flow(propagated, id, 0, mode0, self_start)
-        handles = leases.argument(handles, id, 0, mode0, self_start)
+        handles = lent_through(handles, id, 0, mode0, self_start)
         if lex.kind(self_start) == 1 && self_start + 1 == self_stop:
             let local0 = sym.lookup(sym.owner(sym.current()), self_start)
             if destructor == id && sym.kind(local0) != 5:
@@ -1193,7 +1193,7 @@ uses io:
         if (mode == 1 || mode == 0) && sym.slice(ty) && sym.kind(id) != 6:
             loans.hold(leases.value(), mode - 2, start)
         propagated = leases.flow(propagated, id, index, mode, start)
-        handles = leases.argument(handles, id, index, mode, start)
+        handles = lent_through(handles, id, index, mode, start)
         if (mode == 0 || mode == 3) && i + 1 < sym.size(id) &&
            outcome.checked(sym.typ(sym.current())):
             destruction.pending(start, converted(expected, ty))
@@ -1915,6 +1915,16 @@ uses io:
         ir.emit(ir.POP, 0, 0)
         ir.emit(ir.EXISTS, 0, 0)
     return 2
+
+// What the result of the call can name of an argument. A counted result has its own share of all
+// storage in it, so the end of the result says nothing about the variable that it came from.
+func lent_through(tree: Int, id: Int, index: Int, mode: Int, t: Int) -> Int
+uses io:
+    let reads = mode == 0 || mode == 2
+    if reads && sym.kind(id) != 6 && sym.kind(id) != 7 && members.counts(sym.typ(id)) &&
+       !sym.borrowed_result(id) && leases.lists_only():
+        return tree
+    return leases.argument(tree, id, index, mode, t)
 
 func transfer(t: Int, receive: Bool, socket: Bool) -> Int
 uses io:
@@ -3501,12 +3511,12 @@ uses io:
     islands.formatted(t, at)
     return 3
 
-func tuple_item(t: Int, expected: Int, position: Int, actual: Int) -> Int
+func tuple_item(t: Int, expected: Int, position: Int, actual: Int, before: u64) -> Int
 uses io:
     members.moves(false)
     if gen.destroys(actual):
         destruction.transfer(t, actual, 0)
-    members.own_item(actual, 0)
+    members.own_item(actual, before)
     if sym.record(expected) && sym.kind(expected - 32) == sym.TUPLE &&
        position < sym.size(expected - 32):
         let item = sym.argtype(expected - 32, position)
@@ -3602,13 +3612,14 @@ uses io:
             callback_type(sym.argtype(expected - 32, 0))
         else if (numbers.contextual(expected) || narrow_numbers) && numbers.grouped(t):
             expected_value = expected
+        let outside = views.mark()
         let inner = operators(1, true, 0, no_block)
         if lex.is(lex.at(), lex.COMMA):
             let mark = tuples.mark()
             let held = cleanup.mark()
             islands.begin_call(t)
             islands.argument(t + 1, lex.at(), inner, 0)
-            tuple_item(t + 1, expected, 0, numbers.resolved(t, inner))
+            tuple_item(t + 1, expected, 0, numbers.resolved(t, inner), outside)
             var tree = leases.member(0, 0, t + 1)
             var position: Int = 1
             while lex.skip(lex.COMMA) && !lex.is(lex.at(), lex.CLOSE):
@@ -3618,7 +3629,7 @@ uses io:
                     callback_type(sym.argtype(expected - 32, position))
                 let made = parse(1)
                 islands.argument(part, lex.at(), made, 0)
-                tuple_item(part, expected, position, made)
+                tuple_item(part, expected, position, made, prior)
                 tree = leases.member(tree, position, part)
                 views.combine(prior)
                 position += 1
@@ -4161,7 +4172,7 @@ uses io:
                 lex.need("]")
                 ty = sym.element(array)
                 if lex.skip(lex.DOT):
-                    let projection = sym.field(ty - 32, lex.ident())
+                    let projection = sym.field(ty - 32, lex.take())
                     physical.row(ir.PROJECT, array, projection)
                     ty = sym.argtype(ty - 32, projection)
                 else:
@@ -4388,11 +4399,12 @@ uses io:
             if !variants.optional(left):
                 return lex.syntax(t, "expected an optional before ??")
             let parted = gen.destroys(left)
-            if parted:
+            if parted || sym.record(left) && !members.only_owner(resource_start):
                 destruction.transfer(resource_start, left, 0)
             lex.take()
             lex.take()
-            let given = parted && members.has_moved() || members.unnamed(left, source_view)
+            let given = members.has_moved() || members.unnamed(left, source_view)
+            members.moves(false)
             let slot = sym.reserve(8)
             ir.emit(ir.SAVE, slot, 0)
             ir.emit(ir.LOCAL, slot, 0)
@@ -4409,8 +4421,11 @@ uses io:
             let locals = sym.depth()
             let pending = cleanup.mark()
             let other = operand_block(1, indent, recover)
-            if parted:
+            if parted || sym.record(other):
                 destruction.transfer(argument, other, 0)
+            else:
+                members.keep_named(other, argument)
+                views.transfer(argument, other, 0)
             members.forsake(pending, locals)
             let preserve = other == left || other == 9
             if !preserve:
@@ -4418,7 +4433,7 @@ uses io:
             if !implicit_integer(argument, left, other):
                 convert(t, left, other)
             if !parted || members.counts(left):
-                members.own_branch(left, 0)
+                members.own_branch(left, source_view)
             places.next_path(incoming, sym.depth(), true)
             places.join_paths(incoming, 2)
             let done = ir.emit(ir.JUMP, 0, 0)
@@ -4432,10 +4447,11 @@ uses io:
             leases.set(leases.combine(fallback, t))
             if !parted || members.counts(left):
                 members.moves(given)
-                members.own_branch(left, 0)
+                members.own_branch(left, source_view)
             ir.patch(done, ir.pc())
             members.join()
             views.projected(source_view, left)
+            members.settle_join(left, source_view)
             leases.finish(resource_start, left)
             return left
         let rank = lex.precedence(t)
@@ -4477,6 +4493,8 @@ uses io:
                 operand = strings.operand(resource_start, t)
                 loans.take(operand, resource_start, 1, loan)
             let comparison = cleanup.mark()
+            // A part that has left an unnamed value waits for the copy and ends then.
+            var held = adding && ir.given(ir.pc() - 1) && members.hold_text(source_view)
             if left == 3 && !members.lend_parts(resource_start, t, left, source_view) &&
                rank == 3:
                 members.hold_text(source_view)
@@ -4514,11 +4532,15 @@ uses io:
             if adding && right == 3 && members.supported():
                 strings.distinct(operand, start, lex.at())
                 strings.distinct(strings.operand(start, lex.at()), resource_start, t)
+                if ir.given(ir.pc() - 1) && members.hold_text(right_view):
+                    held = true
                 sym.require(t, 10)
                 views.restore(source_view)
                 views.text_copy()
                 leases.set(0)
                 members.concatenate()
+                if held:
+                    members.finish(comparison, 3)
                 islands.fresh(resource_start)
                 continue
             let reversed = left == 9 && variants.optional(right)

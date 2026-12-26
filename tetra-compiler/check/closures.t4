@@ -235,6 +235,9 @@ uses io:
     ir.emit(ir.LOCAL, sym.value(outer), 0)
     return members.duplicate(sym.typ(outer))
 
+// The end of the function that captures.
+var body_stop: Int
+
 func capture(record: Int, token: Int, stack: Bool, snapshot: Bool) -> Int
 uses io:
     let outer = sym.lookup(sym.owner(sym.current()), token)
@@ -261,8 +264,9 @@ uses io:
     if !stack && gen.destroys(ty):
         // The release of an environment does not run destructors.
         return lex.lifetime(token, "cannot capture a value with a destructor in one of its parts")
-    let copied = !stack && views.textual(ty, 0) && !sym.carries_view(ty, 0) &&
+    let texts = views.textual(ty, 0) && !sym.carries_view(ty, 0) &&
         members.supported() && members.leaves(ty, 0) > 0 && releasable(ty, 0)
+    let copied = texts && !stack
     if copied && views.captured(outer):
         return copy_value(record, field, outer)
     if sym.view(outer) != 0 || sym.origin(outer) != 0:
@@ -280,6 +284,8 @@ uses io:
         sym.record(ty) && sym.carries_view(ty, 0)
     if resource && gen.destroys(ty):
         return lex.lifetime(token, "cannot capture a value with a destructor in one of its parts")
+    if resource && texts && members.read_again(outer, body_stop):
+        return copy_value(record, field, outer)
     if resource:
         let index = outer - 65537
         if sym.record(ty) && index < sym.size(sym.current()) &&
@@ -485,6 +491,7 @@ uses io:
     else:
         ir.emit(ir.FUNCTION, id, 0)
     let first_capture = ir.pc()
+    body_stop = stop
     let record = captures(id, sym.body(id), stop, 0, generic, stack, snapshot)
     if record != 0:
         if !host.numeric():

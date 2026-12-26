@@ -385,6 +385,17 @@ uses io:
         return leave_name(ty)
     return ty
 
+// The callee gets a share of the String that this local names. Every name of it stays good.
+pub func share_name(id: Int, before: u64) -> Bool
+uses io:
+    let last = ir.pc() - 1
+    if !counting() || views.parameter(id) || leases.region() != 0 || ir.op(last) != ir.LOCAL ||
+       ir.arg(last) != sym.value(id):
+        return false
+    own_share_of(3, before)
+    views.extract(3)
+    return give() != 0
+
 // An implicit optional goes around the plain value of a name. The name keeps its share.
 pub func wrap_name(whole: Int, ty: Int) -> Int
 uses io:
@@ -652,6 +663,19 @@ uses io:
     let id = sym.known(t)
     return id > 0 && id <= 65536 && sym.kind(id) == 2
 
+// Every way to this value has made it an owner, so its old owners can go or change. A list of
+// lists has a single owner, which has moved.
+pub func settle_join(ty: Int, before: u64) -> Int
+uses io:
+    let list = sym.slice(ty) && !sym.flat_slice(ty)
+    if before != 0u64 || !counting() || leases.region() != 0 || !bare(ty) && !counts(ty) ||
+       list || slots.contains(ty, 0) || views.callable(ty, 0):
+        return ty
+    if ty == 3:
+        views.own_texts()
+        return ty
+    return views.detach(ty)
+
 func opening(from: Int) -> Int:
     var depth = 0
     var i = from
@@ -665,12 +689,21 @@ func opening(from: Int) -> Int:
         i -= 1
     return i
 
-// The next place of this list ends it. The matched value or the global keeps its own share.
-pub func keep_named(ty: Int) -> Int
+// Whether the value on the stack is a part of a local that has a share of it.
+func local_part(start: Int) -> Bool
+uses io:
+    let last = ir.pc() - 1
+    return counting() && ir.op(last) == ir.FIELD && ir.aux(last) == 0 && sym.local_name(start) &&
+        counted_root(start, lex.at()) != 0 && !views.parameter(sym.local_id(start))
+
+// The next place of this list ends it. The matched value, the global or the local with this
+// part keeps its own share.
+pub func keep_named(ty: Int, start: Int) -> Int
 uses io:
     if !sym.slice(ty) || !bare(ty) && !counts(ty):
         return ty
-    if !global_part(ir.pc() - 1) && (!payload_name() || views.from_outside()):
+    if !global_part(ir.pc() - 1) && (!payload_name() && !(bare(ty) && local_part(start)) ||
+       views.from_outside()):
         return ty
     take_share(ty)
     if !bare(ty):
@@ -678,11 +711,17 @@ uses io:
     views.extract(ty)
     return give()
 
-// The String of a local name goes into a list, which gets a share of it. The name keeps its own.
+// The String of a local, or of a part of it, goes into a list, which gets a share of it. The
+// local keeps its own.
 pub func keep_text(ty: Int, start: Int) -> Int
 uses io:
-    if ty != 3 || !counting() || views.private_result() || start + 1 != lex.at() ||
-       !sym.local_name(start) || views.parameter(sym.local_id(start)):
+    if (ty == 3 || sym.callable(ty)) && counting() && !views.private_result() &&
+       ir.pc() - 1 == joined:
+        // Every way to this text or closure has made it an owner.
+        views.extract(ty)
+        return give()
+    if ty != 3 || !counting() || views.private_result() || !local_part(start) &&
+       (start + 1 != lex.at() || !sym.local_name(start) || views.parameter(sym.local_id(start))):
         return ty
     take_share(ty)
     views.extract(ty)
@@ -785,20 +824,44 @@ func payload_of(name: Int, id: Int) -> Bool:
         (places.refers(name, id) || places.pattern_binding(name) && sym.depends_on(name, id))
 
 func used_later(id: Int) -> Bool:
+    return used_after(id, lex.at())
+
+func used_after(id: Int, at: Int) -> Bool:
     let name = lex.name(sym.token(id))
-    var i = lex.at()
+    var i = at
     while lex.kind(i) != 0 && lex.col(i) > sym.margin(sym.current()):
         if lex.name(i) == name && lex.kind(i) == 1 && !lex.is(i - 1, lex.DOT):
             return true
         i += 1
     return false
 
+// Whether the program can read this name behind the token, also in the next turn of a loop.
+pub func read_again(id: Int, at: Int) -> Bool:
+    return id - 65536 <= places.outer_slots() || used_after(id, at)
+
+// Whether the program reads this name of a record again, which can get no shares for a new place.
+pub func only_owner(start: Int) -> Bool
+uses io:
+    if start + 1 != lex.at() || !sym.local_name(start):
+        return false
+    let id = sym.local_id(start)
+    return read_again(id, lex.at()) && !stays_named(id)
+
+// The program reads this record of texts again after its name goes to a new place. The place
+// gets shares of its own, and the name keeps the old ones. A list or a closure would have two
+// owners that see each other.
+pub func stays_named(id: Int) -> Bool
+uses io:
+    let ty = sym.typ(id)
+    return sym.record(ty) && counts(ty) && !gen.destroys(ty) && !sym.carries_view(ty, 0) &&
+        !views.callable(ty, 0) && places.guard_slot(id) != 0 && read_again(id, lex.at())
+
 // The matched value ends its payload later. Nothing happens at the drop of such a name.
 pub func leaves_payload(id: Int) -> Bool
 uses io:
     let ty = sym.typ(id)
-    return counting() && (ty == 3 || sym.flat_slice(ty)) && places.pattern_binding(id) &&
-        places.guard_slot(id) == 0
+    return counting() && (bare(ty) || sym.slice(ty) && counts(ty)) &&
+        places.pattern_binding(id) && places.guard_slot(id) == 0
 
 // Whether the value on the stack is such a name. Its value keeps the payload.
 func payload_name() -> Bool
@@ -813,6 +876,12 @@ uses io:
 func names_part(id: Int) -> Bool:
     return places.pattern_binding(id) && places.payload_base(id) == 0 &&
         places.guard_slot(id) == 0
+
+// The same for a record with lists. Two names for such a value would see each other's changes.
+pub func names_lists(id: Int) -> Bool
+uses io:
+    let ty = sym.typ(id)
+    return counting() && names_part(id) && sym.record(ty) && counts(ty) && slots.contains(ty, 0)
 
 // A global gets a share of the text on the stack. The ownership pass takes the share back if
 // it can prove that nobody else owns the text.
