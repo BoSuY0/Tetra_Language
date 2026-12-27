@@ -53,6 +53,7 @@ func still_running() -> Bool
 uses mem:
     return working()
 
+// The lock keeps every other thread out of this heap.
 func in_use(span: usize) -> Bool:
     return false
 
@@ -91,13 +92,14 @@ uses io, mem:
 func balanced() -> Bool:
     return false
 
-// Only blocks of the process scope can still have an owner.
+// Only blocks of the process scope can still have an owner. A thread that still runs keeps
+// its blocks, and the book has exactly those that the sweep has met.
 @cfg(heap = "no abi")
 func balanced() -> Bool
 uses io, mem:
     if note(OWNERS) != 0usize && !leave_process():
         return false
-    return note(OWNERS) == 0usize && note(BYTES) == 0usize
+    return note(OWNERS) == left_owners && note(BYTES) == left_bytes
 
 func settle_books() -> Int:
     return 0

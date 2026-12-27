@@ -267,11 +267,15 @@ $ tetra run --checking-heap --target {TARGET} two.t4
 . reach 70 core.ptr_add(place as ptr, -4, memory)
 . reach 70 core.ptr_add(place as ptr, 2147483647, memory)
 . reach 70 core.ptr_add(big as ptr, 100000, memory)
-= a thread of an open scope can still run while the program ends
+= threads of an open scope can still own blocks while the program ends
 : late.t4
 + module late
 +
-+ func churn(k: Int) -> Int
++ func word(k: Int) -> String
++ uses alloc, mem:
++     return "ab" + "cdefgh".window(k % 3, 2).copy()
++
++ func bytes(k: Int) -> Int
 + uses alloc, mem:
 +     var n = k
 +     while n > 0:
@@ -281,17 +285,55 @@ $ tetra run --checking-heap --target {TARGET} two.t4
 +         drop(a)
 +     return 0
 +
++ func texts(k: Int) -> Int
++ uses alloc, mem:
++     var n = k
++     while n > 0:
++         let a = word(n)
++         n += a.len - 3
++     return 0
++
++ func rows(k: Int) -> Int
++ uses alloc, mem:
++     var n = k
++     while n > 0:
++         arena(65536):
++             let a = word(n) + "x"
++             n += a.len - 4
++     return 0
++
++ func work(k: Int) -> Int
++ uses alloc, mem:
++     return WORK(k)
++
++ func plain() -> Int
++ uses capability, mem:
++     return 3
++
 + func main() -> Int
-+ uses alloc, tasks, mem, runtime:
++ uses alloc, capability, tasks, mem, runtime:
 +     let scope = core.task_scope_open(-1)
-+     let t = core.start_thread(scope, churn(1))
++     let a = core.start_thread(scope, work(1))
++     let b = core.start_thread(scope, work(1))
++     let c = core.start_thread(scope, work(1))
++     let d = core.start_thread(scope, work(1))
++     let e = core.start_thread(scope, work(1))
++     let f = core.start_thread(scope, work(1))
 +     core.sleep_ms(3)
-+     var b = core.make_u8(40)
-+     b[2] = 4u8
-+     return b[2] as Int + 3
-$ tetra build late.t4 -o late
-% N 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 \
-  31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60
-$ late
++     var last = core.make_u8(40)
++     last[2] = 4u8
++     return last[2] as Int + plain()
+p shared.t4 late.t4
+# Threads of a program with inline assembly share one heap on every target.
+~ shared.t4|    return 3|    unsafe:\n        asm("nop")\n    return 3
+% WORK bytes texts rows
+% FILE late shared
+p one.t4 {FILE}.t4
+~ one.t4|WORK|{WORK}
+$ tetra build one.t4 -o one
+% N 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30
+$ one
 ? 7
+%
+%
 %

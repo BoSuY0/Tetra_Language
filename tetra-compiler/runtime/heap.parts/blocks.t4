@@ -717,38 +717,50 @@ uses mem:
     return !has(state, BOXED) && !has(state, EXPORTED) && size_of(at, state) <= 16usize &&
         word(at + HEAD, 0isize) == 0usize
 
-// A thread that still runs at the end keeps its blocks and frees them without the
-// lock. None of them may be an owner outside of a region, shared, lent or exported.
-func harmless(at: usize, state: usize) -> Bool
+// The live blocks that the sweep at the end left to threads that still run.
+var left_owners: usize
+var left_bytes: usize
+
+func leave_block(at: usize, state: usize) -> Int
 uses mem:
-    if !has(state, OCCUPIED):
-        return true
-    if has(state, REGION) || has(state, INSIDE):
-        return !has(state, LENT) && !has(state, EXPORTED)
-    return !has(state, CLAIMED) || vain(at, state)
+    if has(state, OCCUPIED) && has(state, CLAIMED):
+        left_owners += 1usize
+        left_bytes += charged(size_of(at, state))
+    return 1
 
 // Without nested scopes the process scope owns every region block. Such a block
-// has the flag but no links: find all of them once, at the end.
+// has the flag but no links: find all of them once, at the end. If another thread still
+// runs, any block can be its own, also one that this thread has made. The sweep releases
+// none of them then, and counts them for the check of the books.
 func leave_process() -> Bool
 uses io, mem:
     var chunk = chunks
     while map != 0usize && chunk != 0usize:
         var span = first_record(chunk)
         while span != word(chunk, 1isize):
-            var index = 0usize
-            let busy = in_use(span)
-            while word(span, USED) != 0usize && index < word(span, CARVED):
-                let at = slot_at(span, index)
-                let state = state_of(at)
-                if busy:
-                    if !harmless(at, state):
-                        return false
-                else if has(state, OCCUPIED) &&
-                   (has(state, REGION) || has(state, CLAIMED) && vain(at, state)):
-                    forget_owners(at)
-                    if !release_member(at):
-                        return false
-                index += 1usize
+            if word(span, USED) != 0usize && !in_use(span) && !sweep(span):
+                return false
             span += RECORD_BYTES
         chunk = word(chunk, 0isize)
+    return true
+
+func sweep(span: usize) -> Bool
+uses io, mem:
+    if arena_span(span):
+        // The account has a whole chunk of an open arena.
+        left_owners += 1usize
+        left_bytes += UNIT
+        return deserted
+    var index = 0usize
+    while word(span, USED) != 0usize && index < word(span, CARVED):
+        let at = slot_at(span, index)
+        let state = state_of(at)
+        if deserted:
+            leave_block(at, state)
+        else if has(state, OCCUPIED) &&
+           (has(state, REGION) || has(state, CLAIMED) && vain(at, state)):
+            forget_owners(at)
+            if !release_member(at):
+                return false
+        index += 1usize
     return true

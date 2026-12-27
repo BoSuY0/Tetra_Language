@@ -424,14 +424,15 @@ uses mem:
         at = word(at, FOLLOWING as isize)
     return false
 
+// The thread of this span changes it without the lock.
 func in_use(span: usize) -> Bool
 uses mem:
     let at = word(span, OWNER)
     return deserted && at != book && at != 0usize && word(at, MODE as isize) == RUNNING
 
-// No live owner is left in the heaps of this thread and of all ended ones. The sweep
-// before looked at the blocks of the threads that still run, whose counters move.
-// With all threads ended, the process gave out what the heaps hold.
+// No live owner is left in the heaps of this thread and of all ended ones. With all threads
+// ended, the process gave out what the heaps hold. Beside a thread that still runs, these
+// heaps can hold blocks of it, and their books have exactly those that the sweep has met.
 func balanced() -> Bool
 uses io, mem:
     if !leave_process():
@@ -442,14 +443,18 @@ uses io, mem:
             return false
     let mine = book
     var level = true
+    var owners = 0usize
+    var bytes = 0usize
     book = books
     while book != 0usize:
-        if (book == mine || note(MODE) != RUNNING) &&
-           (note(OWNERS) != note(MAIL_OWNERS) || note(BYTES) != note(MAIL_BYTES)):
-            level = false
+        if book == mine || note(MODE) != RUNNING:
+            owners += note(OWNERS) - note(MAIL_OWNERS)
+            bytes += note(BYTES) - note(MAIL_BYTES)
+            if !deserted && (note(OWNERS) != note(MAIL_OWNERS) || note(BYTES) != note(MAIL_BYTES)):
+                level = false
         book = note(FOLLOWING)
     book = mine
-    return level
+    return level && owners == left_owners && bytes == left_bytes
 
 // Add up all heaps when only one thread is left. The peak of the process and of
 // each class is the sum of the peaks of the threads: exact for one, never too low.

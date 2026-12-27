@@ -335,11 +335,12 @@ uses io, mem:
     if several():
         if !balanced():
             return fault(2011)
-    else if !leave_process() || load(root, LIVE) != 0usize || load(root, LOGICAL) != 0usize:
+    else if !leave_process() || load(root, LIVE) != left_owners ||
+       load(root, LOGICAL) != left_bytes:
         return fault(2011)
-    // A running thread reads the root and its own heap without the lock. All
-    // memory stays until the process ends, and nothing can check moving counters.
-    if several() && deserted:
+    // A running thread reads the root and still uses its blocks. All memory stays
+    // until the process ends, and nothing can check moving counters.
+    if deserted:
         closed = true
         return 1
     settle()
