@@ -4,6 +4,8 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../.." && pwd)"
 cd "$repo_root"
+tool_label="release/v1_0/binary-size"
+source "$script_dir/tool-common.sh"
 
 report_path=""
 source_path="examples/cli/flow/flow_struct_smoke.tetra"
@@ -16,34 +18,6 @@ Usage: bash scripts/release/binary-size.sh --report PATH [--source
 
 Builds the v1 release target matrix and records soft/hard binary-size threshold evidence.
 USAGE
-}
-
-require_flag_value() {
-  local flag="$1"
-  local value="${2:-}"
-  if [[ -z "$value" ]]; then
-    echo "release/v1_0/binary-size: ${flag} requires a path" >&2
-    exit 2
-  fi
-}
-
-normalize_relative_dash_path() {
-  local path="$1"
-  if [[ "$path" == -* ]]; then
-    printf './%s' "$path"
-  else
-    printf '%s' "$path"
-  fi
-}
-
-prepare_output_file_path() {
-  if [[ -d "$report_path" || -L "$report_path" ]]; then
-    echo "release/v1_0/binary-size: refusing to use directory report path: $report_path" >&2
-    exit 2
-  fi
-  local parent_dir
-  parent_dir="$(dirname "$report_path")"
-  mkdir -p -- "$parent_dir"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -84,46 +58,6 @@ fi
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
-
-json_escape() {
-  local s="${1-}"
-  s="${s//\\/\\\\}"
-  s="${s//\"/\\\"}"
-  s="${s//$'\n'/\\n}"
-  printf '%s' "$s"
-}
-
-sha256_file() {
-  local file="$1"
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$file" | awk '{print $1}'
-    return 0
-  fi
-  if command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$file" | awk '{print $1}'
-    return 0
-  fi
-  if command -v openssl >/dev/null 2>&1; then
-    openssl dgst -sha256 "$file" | awk '{print $NF}'
-    return 0
-  fi
-  echo "release/v1_0/binary-size: no sha256 tool found (expected sha256sum, shasum, or openssl)" >&2
-  exit 1
-}
-
-target_ext() {
-  case "$1" in
-    windows-x64)
-      printf '.exe'
-      ;;
-    wasm32-wasi | wasm32-web)
-      printf '.wasm'
-      ;;
-    *)
-      printf ''
-      ;;
-  esac
-}
 
 soft_limit() {
   case "$1" in

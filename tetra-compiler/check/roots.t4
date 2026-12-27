@@ -22,32 +22,11 @@ var callbacks: ptr
 var text_proofs: ptr
 var proofs: Int
 
-// For a private empty slice, check the assignments before diagnosing its
-// storage. A borrow escaping here is invalid even in the entry module.
-// Keep other initializers and all declaration-only paths fail-fast.
-var invalid_storage: Int
-
-pub func pending_storage_error() -> Bool:
-    return invalid_storage != 0
-
-func storage_error(id: Int) -> Int
-uses io:
-    return lex.ownership(sym.token(id), "owned globals require private entry-module storage")
-
 pub func declare(id: Int, ty: Int, start: Int, limit: Int, immutable: Bool) -> Int
 uses io:
     if sym.exported(id):
-        return storage_error(id)
-    if sym.owner(id) != 1:
-        let empty = sym.slice(ty) && start == 0 || sym.record(ty) && sym.kind(ty - 32) == 15 &&
-            sym.slice(sym.argtype(ty - 32, 1)) && start > 0 && limit == start + 1 &&
-            lex.is(start, lex.NONE)
-        let full = (host.kind() == 1 || host.kind() == 2) && !host.check_only()
-        if immutable || !empty || !full || host.mesh() || host.render_ir() ||
-           host.spirv() || host.cpu_shader():
-            return storage_error(id)
-        if invalid_storage == 0:
-            invalid_storage = id
+        return lex.ownership(sym.token(id),
+            "a global that owns its value must be private; export functions that use it")
     if count == 0:
         bindings = column.reserve(65536)
         starts = column.reserve(65536)
@@ -123,13 +102,18 @@ uses io:
     if sym.borrowed_result(factory):
         return lex.ownership(t, "borrowed result cannot initialize an owned global")
     var i = 0
+    var given = false
     while i < sym.size(factory):
         let item = sym.argtype(factory, i)
         // A borrowed flat slice cannot leave through an owning result.
         let flat = sym.flat_slice(item)
-        if !sym.scalar(item) && !flat || (item == 3 || flat) && sym.mode(factory, i) != 1:
+        given = given || sym.callable(item)
+        if !sym.scalar(item) && !flat && !sym.callable(item) ||
+           (item == 3 || flat) && sym.mode(factory, i) != 1:
             return lex.ownership(t, "global producer requires scalar or borrowed inputs")
         i += 1
+    if given:
+        views.global_callback(t)
     if ty == 3:
         if proofs == 0:
             text_proofs = column.reserve(65536)
@@ -140,25 +124,15 @@ uses io:
         ir.emit(ir.STRING_COPY, 3, -factory)
     return t
 
-pub func index(t: Int, first_op: Int, compound: Bool) -> Int
-uses io:
-    if !compound:
-        if count == 0 || sym.local_name(t):
-            return t
-        let id = sym.lookup(sym.owner(sym.current()), t)
-        if sym.ordinal(id) == 0:
-            return t
-    var i = first_op
-    while i < ir.pc():
+// Whether the operations from this one on run other code, which can do anything.
+pub func runs(first: Int) -> Bool:
+    for i in first..<ir.pc():
         let op = ir.op(i)
         let call = op == ir.CALL || op == ir.DYNAMIC || op == ir.INVOKE || op == ir.C_INDIRECT
         let system = op == ir.SYSTEM || op == ir.FOREIGN || op == ir.WAIT_FD || op == ir.NOW
         if call || system || op == ir.ATOMIC || ir.threads(op):
-            if compound:
-                return lex.error(t, "compound index assignment target with side effects")
-            return lex.ownership(t, "owned global index requires a pure expression")
-        i += 1
-    return t
+            return true
+    return false
 
 pub func finish() -> Int
 uses io:
@@ -197,22 +171,28 @@ uses io:
         column.write(callbacks, id, 1)
     return id
 
-// The highest declaration a callee can read also constrains every caller.
-// Reject cycles through main and access through exported or indirect entry
-// points, including tasks, actors and callback constants.
+func unknown_callee(op: Int) -> Bool:
+    return op == ir.DYNAMIC || op == ir.INVOKE || op == ir.C_INDIRECT || op == ir.FOREIGN
+
+// The highest declaration a callee can read also constrains every caller. An indirect call can
+// reach each function that some code names as a value. So a function may use a global in every
+// module and behind a callback, but no initializer may reach a global that is not there yet. The
+// checks of workers refuse globals in other threads and tasks.
 pub func verify() -> Int
 uses io:
-    if pending_storage_error():
-        return storage_error(invalid_storage)
     if count == 0:
         return 0
     let main_id = sym.entry()
     if main_id == 0:
         return lex.ownership(sym.token(binding(1)), "owned globals require an executable entry")
     var caller = 0
+    var indirect = 0
     var changed = true
     while changed:
         changed = false
+        for called in 1..<sym.count() + 1:
+            if column.read(callbacks, called) != 0 && column.read(access, called) > indirect:
+                indirect = column.read(access, called)
         var pc = 0
         while pc < ir.pc():
             let op = ir.op(pc)
@@ -220,11 +200,15 @@ uses io:
             if op == ir.ENTER:
                 caller = ir.aux(pc)
             else if ir.lends_function(op):
+                changed = changed || column.read(callbacks, target) == 0
                 address(target)
-            else if op == ir.CALL:
-                if target == main_id:
-                    return lex.ownership(sym.token(caller), "recursive entry cannot own globals")
-                let required = column.read(access, target)
+            else if op == ir.CALL || unknown_callee(op):
+                var required = indirect
+                if op == ir.CALL:
+                    if target == main_id:
+                        return lex.ownership(sym.token(caller),
+                            "recursive entry cannot own globals")
+                    required = column.read(access, target)
                 if required > column.read(access, caller):
                     column.write(access, caller, required)
                     changed = true
@@ -238,11 +222,7 @@ uses io:
     while id <= sym.count():
         if sym.owner(id) == 1 && lex.prefix(sym.token(id), "__tetra_global_replace_"):
             return lex.ownership(sym.token(id), "reserved global replacement name")
-        if column.read(access, id) != 0:
-            if column.read(callbacks, id) != 0 || sym.asynchronous(id) || sym.exported(id) ||
-               gen.template_id(id) != 0 || sym.owner(id) != 1:
-                return lex.ownership(sym.token(id), "indirect or exported access to owned global")
-            if sym.typ(id) != 0 && (!sym.scalar(sym.typ(id)) || sym.typ(id) == 3):
-                return lex.ownership(sym.token(id), "global access requires a scalar result")
+        if column.read(access, id) != 0 && sym.asynchronous(id):
+            return lex.ownership(sym.token(id), "async function uses a global that owns its value")
         id += 1
     return count

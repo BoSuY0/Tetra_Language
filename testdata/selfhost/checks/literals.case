@@ -53,12 +53,12 @@ $ tetra check main.t4
 + func main() -> Int:
 +     let x = 1i8 - 128i8
 +     return 0
-. refuse outside i8
+. refuse 128 does not fit i8, which holds -128 to 127
 : main.t4
 + func main() -> Int:
 +     let x = 3i16 - 32768i16
 +     return 0
-. refuse outside i16
+. refuse 32768 does not fit i16, which holds -32768 to 32767
 : main.t4
 + func main() -> Int:
 +     let x = 1i64 - 9223372036854775808i64
@@ -68,7 +68,7 @@ $ tetra check main.t4
 + func main() -> Int:
 +     let x = 1u8 & 256
 +     return 0
-. refuse integer outside
+. refuse 256 does not fit u8, which holds 0 to 255
 : main.t4
 + func main() -> Int:
 +     let x = 4294967296
@@ -545,7 +545,7 @@ $ tetra run main.t4
 +     return values[1] - 5
 )
 . base
-. refuse compound index assignment target with side effects
+$ tetra run main.t4
 . base
 ~ main.t4|next()] +=|0] +=
 $ {seed} run -I @/. main.t4

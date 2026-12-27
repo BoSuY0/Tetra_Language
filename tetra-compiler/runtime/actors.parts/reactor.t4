@@ -157,7 +157,7 @@ uses io:
     if slot != 0:
         low = load(slot, TOP)
         if low != 0u64:
-            low = low + 8u64 - STACK_BYTES as u64
+            low = low + STACK_ENTRY - STACK_BYTES as u64
     var high = load(slot, STACK)
     if slot == current:
         // This is the stack of the caller. Leave room for its own last words.

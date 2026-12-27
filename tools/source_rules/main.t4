@@ -1,5 +1,5 @@
-// Check the length of source lines, the places of guarded texts and the fixed versions in GitHub
-// workflows.
+// Check the length of source lines, the places of guarded texts and digests, and the fixed
+// versions in GitHub workflows.
 // Usage: source_rules RULES, from the root of the repository. README.md describes the rows.
 module main
 
@@ -10,7 +10,7 @@ import base.spelling as s
 import lib.core.wire as w
 import lib.sys.linux as linux
 import base.output as bin
-import link.tool as tool
+import base.tool as tool
 import base.column as col
 import base.entries as entries
 import base.files as files
@@ -42,6 +42,12 @@ var allowed_count: Int
 var guards: [64]Int
 var guard_places: [64]Int
 var guard_count: Int
+// Below this directory only the files of `digest` rows hold 64-digit values in their sources.
+var digest_root: Int
+var digest_ending: Int
+var digest_files: [16]Int
+var digest_used: [16]Bool
+var digest_count: Int
 var actions: [64]Int
 var action_count: Int
 var runner: Int
@@ -139,6 +145,15 @@ uses io:
             need(allowed[i] != value || direct[i] != direct[allowed_count],
                 "a second exception for one file")
         allowed_count += 1
+    else if s.is(key, "digests"):
+        need(digest_root == 0, "a second row for digests")
+        digest_root = value
+        digest_ending = word(line, at)
+        need(digest_ending != 0, "expected the ending of the sources")
+    else if s.is(key, "digest"):
+        need(digest_count < digest_files.len, "too many files with digests")
+        digest_files[digest_count] = value
+        digest_count += 1
     else if s.is(key, "workflows"):
         workflows = value
     else if s.is(key, "runner"):
@@ -168,6 +183,7 @@ uses io:
         rule(key, word(line, i), line, i)
     row += 1
     need(width > 0 && root_count > 0 && ending_count > 0, "expected width, root and ending rows")
+    need(digest_count == 0 || digest_root != 0, "digest files need a digests row")
     return need(workflows == 0 || runner != 0, "workflows need a runner row")
 
 func find(v: w.View, part: w.View, start: Int) -> Int:
@@ -187,11 +203,16 @@ func has(v: w.View, part: borrow String) -> Bool:
 func begins(v: w.View, part: borrow String) -> Bool:
     return lines.prefix(v, part)
 
+func ends(leaf: w.View, tail: w.View) -> Bool:
+    return leaf.len > tail.len && find(leaf, tail, leaf.len - tail.len) >= 0
+
+func below(name: w.View, dir: w.View) -> Bool:
+    return name.len > dir.len && w.view_byte(name, dir.len) == 47 && find(name, dir, 0) == 0
+
 func maintained(leaf: w.View) -> Bool
 uses io:
     for i in 0..<ending_count:
-        let tail = s.text(endings[i])
-        if leaf.len > tail.len && find(leaf, tail, leaf.len - tail.len) >= 0:
+        if ends(leaf, s.text(endings[i])):
             return true
     return false
 
@@ -247,6 +268,7 @@ uses io:
         finding(path, first, "too many long lines: ", balance(long, permitted))
     else if long < permitted:
         finding(path, 0, "fewer long lines than the rule, lower it: ", balance(long, permitted))
+    check_digests(text, path)
     return check_guards(text, path)
 
 func permission(path: Int, guard: Bool) -> Int:
@@ -264,6 +286,33 @@ uses io:
     bin.number(permitted)
     return s.text(s.capture(mark))
 
+// A digest in the middle of other code is easy to miss when the thing that it names changes.
+func check_digests(text: w.View, path: Int) -> Int
+uses io:
+    let name = s.text(path)
+    if digest_root == 0 || !below(name, s.text(digest_root)) || !ends(name, s.text(digest_ending)):
+        return 0
+    var place = -1
+    for i in 0..<digest_count:
+        if digest_files[i] == path:
+            place = i
+    var digits = 0
+    var number = 1
+    for i in 0..<text.len:
+        let c = w.view_byte(text, i)
+        if c == 10:
+            number += 1
+        if c >= 48 && c <= 57 || (c | 32) >= 97 && (c | 32) <= 102:
+            digits += 1
+        else:
+            digits = 0
+        if digits == 64:
+            if place < 0:
+                finding(path, number, "a digest outside of the files for digests", blank())
+            else:
+                digest_used[place] = true
+    return digits
+
 // Some calls belong to few places. Any other place needs a decision, so its number must match.
 func check_guards(text: w.View, path: Int) -> Int
 uses io:
@@ -271,7 +320,7 @@ uses io:
     var count = 0
     for i in 0..<guard_count:
         let dir = s.text(guard_places[i])
-        if name.len <= dir.len || w.view_byte(name, dir.len) != 47 || find(name, dir, 0) != 0:
+        if !below(name, dir):
             continue
         var at = find(text, s.text(guards[i]), 0)
         while at >= 0:
@@ -338,7 +387,7 @@ uses io:
             continue
         for i in 0..<refused_count:
             let tail = s.text(refused[i])
-            if leaf.len > tail.len && find(leaf, tail, leaf.len - tail.len) >= 0:
+            if ends(leaf, tail):
                 finding(id, 0, "refused kind of file: ", tail)
         if maintained(leaf):
             check_lines(fd, leaf, id)
@@ -447,6 +496,9 @@ uses io:
     for i in 0..<allowed_count:
         if !used[i]:
             finding(allowed[i], 0, "exception for a file that is not checked", blank())
+    for i in 0..<digest_count:
+        if !digest_used[i]:
+            finding(digest_files[i], 0, "a file for digests without a digest", blank())
     var count = 0
     if workflows != 0:
         count = check_workflows()

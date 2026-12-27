@@ -9,9 +9,15 @@
 (parameter name: (identifier) @variable.parameter)
 (field_declaration name: (identifier) @variable.member)
 (annotation (identifier) @attribute)
-["module" "import" "as" "pub" "func" "let" "var" "const" "type" "struct" "enum" "state"
- "actor" "protocol" "impl" "extend" "extension" "unsafe" "uses" "test" "bench" "expect" "mut"
- "ref" "move" "fn" "fun" "async" "val" "manifest" "workspace" "member" "capsule"] @keyword
-["if" "elif" "else" "for" "in" "while" "loop" "break" "continue" "return"
+["module" "import" "as" "pub" "func" "let" "var" "const" "type" "typealias" "struct" "union"
+ "enum" "state" "view" "service" "actor" "protocol" "impl" "extension" "extern" "static" "repr"
+ "unsafe" "uses" "test" "bench" "expect" "mut" "move" "borrow" "consume" "inout" "fn" "fun"
+ "closure" "async" "val" "property" "capsule"] @keyword
+["manifest" "workspace" "member"] @keyword.manifest
+["if" "else" "case" "for" "in" "while" "break" "continue" "return"
  "throws" "throw" "try"] @keyword.control
+; Words that no rule of the grammar uses yet. `tools/editor_words` writes this list.
+((identifier) @keyword (#any-of? @keyword
+    "await" "catch" "defer" "false" "free" "match" "none" "print"
+    "true"))
 ["+" "-" "*" "/" "=" "==" "!=" "->" "<" ">" "<=" ">=" "&&" "||"] @operator

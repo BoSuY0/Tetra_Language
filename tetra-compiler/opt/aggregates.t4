@@ -11,6 +11,7 @@ import check.elements as elements
 import check.members as members
 import check.strings as strings
 import opt.address_loans as addresses
+import check.escape as escape
 import opt.placement as placement
 import opt.range_facts as facts
 import check.stack as stack
@@ -103,8 +104,8 @@ func argument(i: Int, limit: Int) -> Int:
     let base = stack.height(i) + 1
     var from = i
     while true:
-        let at = placement.terminal(from, limit, base)
-        let saved = placement.crossed()
+        let at = escape.terminal(from, limit, base)
+        let saved = escape.crossed()
         if at != 0 || saved == 0 || saved + 4 >= limit:
             return at
         if ir.op(saved + 3) != ir.TRUE:
@@ -145,7 +146,7 @@ func projection(i: Int, limit: Int) -> Bool:
     var at = i + 1
     while at < limit && ir.op(at) == ir.FIELD && !stack.targeted(at):
         if ir.aux(at) == 0:
-            return placement.use(at, limit, stack.height(i) + 1) != 0
+            return escape.use(at, limit, stack.height(i) + 1) != 0
         at += 1
     return false
 
@@ -167,9 +168,9 @@ uses io:
         var head = i
         while head > 0 && ir.op(head) != ir.ENTER:
             head -= 1
-        if placement.observed(head, limit, ir.arg(at + 1), depth + 1):
+        if escape.observed(head, limit, ir.arg(at + 1), depth + 1):
             return true
-    let terminal = placement.terminal(at, limit, stack.height(i) + 1)
+    let terminal = escape.terminal(at, limit, stack.height(i) + 1)
     if terminal >= 0:
         return false
     if ir.aux(at) == 0 && ir.op(-terminal) == ir.WINDOW:
@@ -233,7 +234,7 @@ func read_call(i: Int, call: Int) -> Bool:
     if saved < limit && ir.op(saved) == ir.COPY && !stack.targeted(saved):
         saved += 1
     if saved >= limit || ir.op(saved) != ir.SAVE || stack.targeted(saved) ||
-       !placement.inspect(head, limit, ir.arg(saved), 0, sym.typ(id)):
+       !escape.inspect(head, limit, ir.arg(saved), 0, sym.typ(id)):
         return false
     var k = call + 1
     while k < limit:
@@ -281,11 +282,11 @@ uses io:
         return false
     if !sym.slice(ty) && ty != 3 || sym.mode(id, param) == 3:
         return false
-    if sym.borrowed_result(id) && placement.borrowed(i, call, depth):
+    if sym.borrowed_result(id) && escape.borrowed(i, call, depth):
         return true
     // A synchronous explicit borrow with a scalar result is already
     // confined, even if its body inspects nested records and sum cases.
-    if placement.temporary_loan(i, call):
+    if escape.temporary_loan(i, call):
         return true
     if tag == ir.DYNAMIC:
         return false
@@ -624,8 +625,8 @@ uses io:
                     lent = true
                     i += 1
                     continue
-                if initialized && slot < 0 && (placement.identity(i, limit) ||
-                   placement.borrowed_alias(head, limit, i)):
+                if initialized && slot < 0 && (escape.identity(i, limit) ||
+                   escape.borrowed_alias(head, limit, i)):
                     lent = true
                     i += 2
                     continue
@@ -657,7 +658,7 @@ uses io:
                     // A value that nobody uses.
                     i = receiver + 2
                     continue
-                var at = placement.terminal(receiver, limit, stack.height(i) + 1)
+                var at = escape.terminal(receiver, limit, stack.height(i) + 1)
                 if at == 0 && initialized && receiver == i:
                     at = argument(i, limit)
                 if initialized && slot < 0 && at == 0 && field_loan(head, limit, i, depth):
@@ -716,7 +717,7 @@ uses io:
             else if op == ir.LOCAL:
                 if saved == head:
                     return false
-                let use = placement.terminal(i, limit, stack.height(i) + 1)
+                let use = escape.terminal(i, limit, stack.height(i) + 1)
                 if use == 0 || use > 0 && ir.op(use) == ir.RECORD:
                     return false
                 if use < 0 && (ir.op(-use) != ir.CALL || ir.arg(-use) != id ||
@@ -807,7 +808,7 @@ uses io:
         return false
     let mode = sym.mode(id, param)
     let temporary = mode == 0 && !mutable && sym.record(sym.argtype(id, param))
-    let replaced = mutable && placement.overwritten(head, offset)
+    let replaced = mutable && escape.overwritten(head, offset)
     if mode != 3 && !temporary && (!mutable || mode != 2):
         return false
     // The caller gives the place of a String, and the text there has a share for that place.
@@ -893,7 +894,7 @@ uses io:
                    ir.arg(k + 1) == ir.RETIRE && ir.op(k + 2) == ir.POP:
                     k += 3
                     continue
-                let call = placement.terminal(k, limit, stack.height(k) + 1)
+                let call = escape.terminal(k, limit, stack.height(k) + 1)
                 if k >= i || call >= 0 || !loan(k, -call, depth):
                     return false
             if ir.op(k) == ir.SAVE:
@@ -901,7 +902,7 @@ uses io:
                     return false
                 saved = k
             if ir.op(k) == ir.LOCAL && k != i:
-                let use = placement.terminal(k, limit, stack.height(k) + 1)
+                let use = escape.terminal(k, limit, stack.height(k) + 1)
                 let ty = record_type(head, offset, saved)
                 if k > i || !projection(k, limit) && !independent(ty, k, limit) &&
                    !projected_loan(k, limit, depth) && !assignment(head, k, limit, depth) &&
@@ -956,7 +957,7 @@ uses io:
                 if wrapped && passed(i, limit, depth + 1):
                     i += 1
                     continue
-                let at = placement.use(i, limit, stack.height(i) + 1)
+                let at = escape.use(i, limit, stack.height(i) + 1)
                 if at == 0 || ir.op(at) == ir.RECORD:
                     var value = i
                     if wrapped:
@@ -1001,7 +1002,10 @@ uses io:
             return incoming(head, slot, depth, false)
         return slot < 0
     if sym.typ(ir.aux(head)) == 3:
-        return owned_text(stop - 1, depth)
+        var made = stop - 1
+        while members.waiting(made) && !stack.targeted(made):
+            made = waited(head, made)
+        return made > head && owned_text(made, depth)
     if ir.op(stop - 1) == ir.LOCAL && returned_buffer(head, ir.arg(stop - 1), depth, false):
         return true
     return fresh(head, stop - 1, depth)
@@ -1256,7 +1260,7 @@ uses io:
     // A numeric payload of another case never retains the error record.
     let outcome = sym.typ(ir.arg(call)) - 32
     return ir.arg(saved - 1) == sym.offset(outcome, 2) &&
-        placement.inspect(head, limit, slot, 0, sym.argtype(outcome, 2))
+        escape.inspect(head, limit, slot, 0, sym.argtype(outcome, 2))
 
 // Converting a moved value to an optional puts the payload in a
 // temporary before constructing the record. The transfer disarms its
@@ -1484,7 +1488,7 @@ uses io:
     if depth > 32:
         return false
     let base = stack.height(i + 1)
-    let k = -placement.terminal(i, limit, base)
+    let k = -escape.terminal(i, limit, base)
     if k <= i || ir.op(k) != ir.CALL:
         return false
     let id = ir.arg(k)
@@ -1492,7 +1496,7 @@ uses io:
     if param < 0 || param >= sym.size(id) || !sym.record(sym.argtype(id, param)) ||
        ir.aux(k) != sym.parameter_base(id) - 1:
         return false
-    if read_call(i, k) || placement.temporary_loan(i, k) || placement.borrowed(i, k, depth):
+    if read_call(i, k) || escape.temporary_loan(i, k) || escape.borrowed(i, k, depth):
         return true
     if sym.mode(id, param) == 1 && !sym.asynchronous(id) &&
        members.leaves(sym.typ(id), 0) > 0 && maker(id, depth + 1):
@@ -1556,7 +1560,7 @@ func snapshot(head: Int, limit: Int, i: Int, depth: Int) -> Bool:
        !ir.share_site(i + 2) || ir.op(i + 3) != ir.SAVE || stack.targeted(i + 1) ||
        stack.targeted(i + 2) || stack.targeted(i + 3):
         return false
-    return placement.observed(head, limit, ir.arg(i + 3), depth + 1)
+    return escape.observed(head, limit, ir.arg(i + 3), depth + 1)
 
 // A numeric field of an owning aggregate carries no descriptor. Resolve
 // its logical offset within the exact type, including nested records.
@@ -1696,7 +1700,7 @@ func rewritten(i: Int, limit: Int) -> Int:
             return i + 2
         return 0
     let base = stack.height(i + 1)
-    let k = -placement.terminal(i, limit, base)
+    let k = -escape.terminal(i, limit, base)
     if k <= i || ir.op(k) != ir.CALL:
         return 0
     let id = ir.arg(k)
@@ -1722,9 +1726,9 @@ func in_use(head: Int, limit: Int, saved: Int, site: Int) -> Bool:
 // private, non-aliased binding. Reject recursion and unknown callers.
 func confined(head: Int, limit: Int, offset: Int, depth: Int) -> Bool
 uses io:
-    if offset > 0 && placement.overwritten(head, offset):
+    if offset > 0 && escape.overwritten(head, offset):
         return incoming(head, offset, depth, true)
-    if offset < 0 && placement.observed(head, limit, offset, depth):
+    if offset < 0 && escape.observed(head, limit, offset, depth):
         var i = head + 1
         while i < limit:
             if ir.op(i) == ir.SAVE && ir.arg(i) == offset:
@@ -1754,7 +1758,7 @@ uses io:
 // after a successful construction. The unwind already owns the other path.
 func pending_field(head: Int, limit: Int, offset: Int, site: Int) -> Bool
 uses io:
-    if offset >= 0 || !placement.observed(head, limit, offset, 0):
+    if offset >= 0 || !escape.observed(head, limit, offset, 0):
         return false
     let record = stored_at(head, site, offset) - 2
     if record <= head || ir.op(record) != ir.RECORD || ir.op(record + 1) != ir.COPY ||
@@ -1814,7 +1818,7 @@ uses io:
                 // Element access and a synchronous loan leave the
                 // descriptor in place. Publication before the exit
                 // would share it with a value the caller can reach.
-                let at = placement.terminal(i, limit, stack.height(i) + 1)
+                let at = escape.terminal(i, limit, stack.height(i) + 1)
                 if at == 0 || at > 0 && ir.op(at) == ir.RECORD || at < 0 && !loan(i, -at, 0):
                     return false
             else if op == ir.LOCAL || op == ir.REF || op == ir.INC:
@@ -1987,6 +1991,18 @@ func hands_on(id: Int) -> Bool:
             return true
     return false
 
+// The function whose result is this value, or zero. The place for the value can already be
+// computed above it.
+func called(head: Int, last: Int) -> Int:
+    let level = stack.height(last + 1)
+    var i = last
+    while i > head && !stack.targeted(i + 1) && (ir.op(i) == ir.LOCAL || ir.op(i) == ir.IMM ||
+       ir.op(i) == ir.SAVE && ir.aux(i) == 0 && stack.height(i) > level):
+        i -= 1
+    if i > head && ir.op(i) == ir.CALL && stack.height(i + 1) == level && !stack.targeted(i + 1):
+        return ir.arg(i)
+    return 0
+
 // Whether a call in this value can return text with another owner. A record
 // can also hold a slice of an argument.
 func foreign(head: Int, last: Int, slices: Bool, depth: Int) -> Bool
@@ -1997,6 +2013,10 @@ uses io:
     if made != 0 && ir.op(made) == ir.CALL && lends(ir.arg(made), slices) &&
        hands_on(ir.arg(made)):
         return true
+    let callee = called(head, last)
+    if callee != 0 && !lends(callee, slices):
+        // It has read its arguments, and its result has nothing of them.
+        return false
     if given_guard(last) != 0 && lent_under(head, given_guard(last), slices, depth + 1):
         return true
     if !disarmed(last) && fresh(head, last, 0):
@@ -2235,7 +2255,7 @@ uses io:
             let id = ir.arg(scan)
             let ty = sym.typ(id)
             if sym.record(ty) && members.leaves(ty, 0) > 0 && maker(id, 0):
-                placement.owned_result(id)
+                escape.owned_result(id)
                 learned = true
         scan += 1
     if learned:

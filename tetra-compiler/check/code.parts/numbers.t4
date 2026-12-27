@@ -1,0 +1,115 @@
+// The number that the last instructions leave, if they hold nothing but constants.
+module check.code
+
+var settled_number: i64
+var beyond: Bool
+
+pub func number() -> i64:
+    return settled_number
+
+// Whether the last instructions are one constant expression. number() is its exact value, also
+// where the program would take only the low bits of a sum.
+pub func settled() -> Bool:
+    beyond = false
+    return constant(count - 1) >= 0
+
+// Whether a sum in the constant expression leaves the type of its operands.
+pub func overflows() -> Bool:
+    return settled() && beyond
+
+// The first instruction of the constant expression that ends here, or -1. A jump to any place
+// behind it could bring another value.
+func constant(end: Int) -> Int:
+    if end < 0 || landing > end:
+        return -1
+    let tag = op(end)
+    if tag == IMM:
+        settled_number = args[end] as i64
+        return end
+    if tag == WIDE:
+        settled_number = extra[end] as i64 << 32 | args[end] as i64 & 4294967295i64
+        return end
+    if tag == NEG:
+        let from = constant(end - 1)
+        let value = settled_number
+        // The literal of the smallest number stands here without its sign, but with these bits.
+        if from >= 0 && extra[end] != 8 && value == widths.lowest(extra[end]):
+            return from
+        return reckon(from, SUB, extra[end], 0i64, value)
+    if tag == CAST:
+        let from = constant(end - 1)
+        if from >= 0 && widths.holds(args[end], settled_number):
+            return from
+        return -1
+    if tag != BINARY || compares(args[end]):
+        return -1
+    let second = constant(end - 1)
+    let b = settled_number
+    if second < 1:
+        return -1
+    let first = constant(second - 1)
+    return reckon(first, args[end], extra[end], settled_number, b)
+
+func reckon(from: Int, operator: Int, ty: Int, a: i64, b: i64) -> Int:
+    if from < 0 || !widths.counts(ty) || divides(operator) && b == 0i64:
+        return -1
+    if ty == 8:
+        return reckon_unsigned(from, operator, a as u64, b as u64)
+    var n = a ^ b
+    var wraps = false
+    if operator == ADD:
+        n = a + b
+        wraps = (a ^ n) & (b ^ n) < 0i64
+    else if operator == SUB:
+        n = a - b
+        wraps = (a ^ b) & (a ^ n) < 0i64
+    else if operator == MUL:
+        n = a * b
+        wraps = a != 0i64 && (n / a != b || a == -1i64 && b != 0i64 && b == n)
+    else if operator == DIV || operator == REM:
+        if b == -1i64:
+            return -1
+        n = a / b
+        if operator == REM:
+            n = a % b
+    else if operator == AND:
+        n = a & b
+    else if operator == OR:
+        n = a | b
+    else if operator == SHIFT_LEFT:
+        n = a << (b as Int)
+        wraps = n >> (b as Int) != a
+    else if operator == SHIFT_RIGHT:
+        n = a >> (b as Int)
+    beyond = beyond || wraps || !widths.holds(ty, n)
+    settled_number = n
+    return from
+
+func reckon_unsigned(from: Int, operator: Int, a: u64, b: u64) -> Int:
+    var n = a ^ b
+    var wraps = false
+    if operator == ADD:
+        n = a + b
+        wraps = n < a
+    else if operator == SUB:
+        n = a - b
+        wraps = a < b
+    else if operator == MUL:
+        n = a * b
+        wraps = b != 0u64 && n / b != a
+    else if operator == DIV:
+        n = a / b
+    else if operator == REM:
+        n = a % b
+    else if operator == AND:
+        n = a & b
+    else if operator == OR:
+        n = a | b
+    else if operator == SHIFT_LEFT:
+        n = a << (b as Int)
+        wraps = n >> (b as Int) != a
+    else if operator == SHIFT_RIGHT:
+        n = a >> (b as Int)
+    beyond = beyond || wraps
+    settled_number = n as i64
+    return from

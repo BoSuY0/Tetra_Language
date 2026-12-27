@@ -2,7 +2,7 @@
 module lib.engine.text_metrics
 
 import lib.core.string as utf8
-import lib.engine.grapheme_data as data
+import lib.core.base.unicode as unicode
 
 // An invalid offset, malformed sequence, or end of text returns valid=false.
 pub func next_codepoint(bytes: borrow []u8, start: Int) -> Scalar
@@ -25,13 +25,9 @@ uses mem:
         return -1
     return start
 
+// The grapheme break, the pictographic bit and the Indic conjunct break of a code point.
 func properties(codepoint: Int) -> Int:
-    // Compute the precomposed Hangul syllable properties directly.
-    if codepoint >= 0xac00 && codepoint <= 0xd7a3:
-        if (codepoint - 0xac00) % 28 == 0:
-            return HANGUL_LV
-        return HANGUL_LVT
-    return data.lookup(codepoint)
+    return unicode.properties(codepoint) & 127
 
 func control(kind: Int) -> Bool:
     return kind == CR || kind == LF || kind == CONTROL

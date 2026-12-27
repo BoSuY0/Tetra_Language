@@ -1,0 +1,21 @@
+# The fixed inputs of the input search (tools/native_frontend) and the recorded results.
+( search MODE TARGET
+$ {search} {MODE} {TARGET}
+> elapsed_ns
+)
+= tokens of the recorded inputs
+. search compare lexer
+= tokens of the archived failures
+. search properties lexer
+= changed inputs for the second parser
+. search compare parser
+= changed inputs for its diagnostics
+. search compare diagnostics
+= recovery after a wrong declaration
+. search properties parser
+= diagnostics after a wrong declaration
+. search properties diagnostics
+= the formatter and the recorded seeds
+. search compare format
+= escapes, comments and empty statements in the formatter
+. search properties format

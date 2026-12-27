@@ -8,6 +8,7 @@ import build.metadata as metadata
 import base.paths as paths
 import build.platforms as platforms
 import base.spelling as str
+import check.labels as labels
 import check.lexer as lex
 import lib.core.json.codec as codec
 import lib.core.wire as wire
@@ -48,7 +49,7 @@ uses io:
     while lex.kind(t) != 0:
         if lex.eq(t, "@") && lex.eq(t + 1, "export") && lex.eq(t + 2, "(") &&
            lex.kind(t + 3) == 3 && lex.eq(t + 4, ")"):
-            let id = str.token(t + 3)
+            let id = labels.token(t + 3)
             i = first
             while i < end:
                 if id == required[i]:

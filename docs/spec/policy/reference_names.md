@@ -33,3 +33,10 @@ See [the test core](../../../tools/native_verify/README.md) and
 On 2026-12-25 the old audits, plans, contracts and release records left `docs`. The last revision
 with them is `456663311`. A frozen record, such as an architecture decision or a contract in
 JSON, can still name one of them as its source. Read it with `git show 456663311:PATH`.
+
+On 2026-12-26 the documents without a reader followed: Surface evidence records, memory successors
+and old release records. Read them with `git show 77ab7c017:PATH`.
+
+Later that day the documents went that only recorded tests compared: contracts and architecture
+of the reference compiler, the bootstrap recipes, the design of an actor broker in Rust and
+`.workflow`. Read them with `git show 4dbe72d1e:PATH`.

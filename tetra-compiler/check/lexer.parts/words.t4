@@ -107,21 +107,74 @@ pub const ROTL: Int = 32829
 pub const ROTR: Int = 32830
 pub const SECRET: Int = 32831
 pub const SIZEOF: Int = 32832
-pub const SIMD: Int = 32833
-pub const VEC2: Int = 32834
-pub const VEC3: Int = 32835
-pub const VEC4: Int = 32836
+pub const ACTOR: Int = 32833
+pub const BENCH: Int = 32834
+pub const CAPSULE: Int = 32835
+pub const CLOSURE: Int = 32836
+pub const EXTENSION: Int = 32837
+pub const EXTERN: Int = 32838
+pub const IMPL: Int = 32839
+pub const PROPERTY: Int = 32840
+pub const PROTOCOL: Int = 32841
+pub const REPR: Int = 32842
+pub const SERVICE: Int = 32843
+pub const STATE: Int = 32844
+pub const STATIC: Int = 32845
+pub const TYPE: Int = 32846
+pub const TYPEALIAS: Int = 32847
+pub const UNION: Int = 32848
+pub const VIEW: Int = 32849
+pub const INOUT: Int = 32850
+pub const MOVE: Int = 32851
+pub const MUT: Int = 32852
+pub const SIMD: Int = 32853
+pub const VEC2: Int = 32854
+pub const VEC3: Int = 32855
+pub const VEC4: Int = 32856
+
+// What a word does. The parser, the outline, the formatter and the editors ask here, so a new
+// word needs one row in learn() and no reader of its own.
+// The lowest byte is the kind of declaration that the word starts.
+pub const IS_MODULE: Int = 2
+pub const IS_CAPSULE: Int = 3
+pub const IS_STRUCT: Int = 4
+pub const IS_ENUM: Int = 5
+pub const IS_ACTOR: Int = 6
+pub const IS_PROTOCOL: Int = 7
+pub const IS_EXTENSION: Int = 8
+pub const IS_IMPL: Int = 9
+pub const IS_GLOBAL: Int = 10
+pub const IS_FUNCTION: Int = 11
+pub const IS_TEST: Int = 12
+pub const IS_IMPORT: Int = 15
+pub const IS_ALIAS: Int = 16
+pub const IS_SERVICE: Int = 17
+pub const IS_STATE: Int = 18
+pub const IS_VIEW: Int = 19
+// The next byte is the kind of scope that the word opens.
+pub const OPENS_BLOCK: Int = 256
+pub const OPENS_FIELDS: Int = 512
+pub const OPENS_ARMS: Int = 768
+pub const OPENS_CONDITION: Int = 1024
+// The word stands before the word that starts a declaration.
+pub const MODIFIER: Int = 65536
+// A value or a type follows the word, so a bracket behind it opens no argument list.
+pub const LEADS: Int = 262144
+// No name may have this spelling.
+pub const RESERVED: Int = 131072
 
 const SLOTS: Int = 512
 
 var slots: [512]u8
 var first_letter: [128]u16
 var letters: [1024]u8
+var roles: [128]Int
 var listed: Int
 var used: Int
 
-func list(number: Int, text: borrow String) -> Int:
+func list(number: Int, text: borrow String, role: Int) -> Int:
     var h = 0
+    roles[number - WORDS] = role
     first_letter[number - WORDS] = used as u16
     for i in 0..<text.len:
         letters[used] = text[i]
@@ -139,75 +192,95 @@ func list(number: Int, text: borrow String) -> Int:
 func learn() -> Int:
     if listed != 0:
         return listed
-    list(AS, "as")
-    list(ASYNC, "async")
-    list(AWAIT, "await")
-    list(BORROW, "borrow")
-    list(BREAK, "break")
-    list(CASE, "case")
-    list(CATCH, "catch")
-    list(CONST, "const")
-    list(CONSUME, "consume")
-    list(CONTINUE, "continue")
-    list(CORE, "core")
-    list(DEFER, "defer")
-    list(ELSE, "else")
-    list(ENUM, "enum")
-    list(EXPECT, "expect")
-    list(FALSE, "false")
-    list(FN, "fn")
-    list(FOR, "for")
-    list(FREE, "free")
-    list(FUN, "fun")
-    list(FUNC, "func")
-    list(IF, "if")
-    list(IMPORT, "import")
-    list(IN, "in")
-    list(LET, "let")
-    list(MATCH, "match")
-    list(MODULE, "module")
-    list(NONE, "none")
-    list(PRINT, "print")
-    list(PUB, "pub")
-    list(RETURN, "return")
-    list(STRUCT, "struct")
-    list(TEST, "test")
-    list(THROW, "throw")
-    list(THROWS, "throws")
-    list(TRUE, "true")
-    list(TRY, "try")
-    list(UNSAFE, "unsafe")
-    list(USES, "uses")
-    list(VAL, "val")
-    list(VAR, "var")
-    list(WHERE, "where")
-    list(WHILE, "while")
-    list(ALIGNOF, "alignof")
-    list(ASM, "asm")
-    list(BSWAP16, "bswap16")
-    list(BSWAP32, "bswap32")
-    list(BSWAP64, "bswap64")
-    list(CLZ, "clz")
-    list(CTZ, "ctz")
-    list(POPCNT, "popcnt")
-    list(DECLASSIFY, "declassify")
-    list(DROP, "drop")
-    list(METHOD, "__method")
-    list(MAKE_U8, "make_u8")
-    list(MAKE_I32, "make_i32")
-    list(MAKE_U16, "make_u16")
-    list(MAKE_BOOL, "make_bool")
-    list(OFFSETOF, "offsetof")
-    list(PACK_BITS, "pack_bits")
-    list(RAW, "raw")
-    list(ROTL, "rotl")
-    list(ROTR, "rotr")
-    list(SECRET, "secret")
-    list(SIZEOF, "sizeof")
-    list(SIMD, "simd")
-    list(VEC2, "vec2")
-    list(VEC3, "vec3")
-    list(VEC4, "vec4")
+    list(AS, "as", RESERVED | LEADS)
+    list(ASYNC, "async", RESERVED | MODIFIER)
+    list(AWAIT, "await", RESERVED)
+    list(BORROW, "borrow", LEADS)
+    list(BREAK, "break", RESERVED)
+    list(CASE, "case", RESERVED | OPENS_BLOCK | LEADS)
+    list(CATCH, "catch", RESERVED | OPENS_ARMS)
+    list(CONST, "const", RESERVED | IS_GLOBAL | LEADS)
+    list(CONSUME, "consume", LEADS)
+    list(CONTINUE, "continue", RESERVED)
+    list(CORE, "core", 0)
+    list(DEFER, "defer", OPENS_BLOCK)
+    list(ELSE, "else", RESERVED | OPENS_BLOCK)
+    list(ENUM, "enum", RESERVED | IS_ENUM | OPENS_FIELDS)
+    list(EXPECT, "expect", RESERVED)
+    list(FALSE, "false", RESERVED)
+    list(FN, "fn", RESERVED | IS_FUNCTION | OPENS_BLOCK)
+    list(FOR, "for", RESERVED | OPENS_CONDITION)
+    list(FREE, "free", RESERVED)
+    list(FUN, "fun", RESERVED | IS_FUNCTION | OPENS_BLOCK)
+    list(FUNC, "func", RESERVED | IS_FUNCTION | OPENS_BLOCK)
+    list(IF, "if", RESERVED | OPENS_CONDITION | LEADS)
+    list(IMPORT, "import", RESERVED | IS_IMPORT)
+    list(IN, "in", RESERVED | LEADS)
+    list(LET, "let", RESERVED)
+    list(MATCH, "match", RESERVED | OPENS_ARMS)
+    list(MODULE, "module", RESERVED | IS_MODULE)
+    list(NONE, "none", RESERVED)
+    list(PRINT, "print", RESERVED)
+    list(PUB, "pub", RESERVED | MODIFIER)
+    list(RETURN, "return", RESERVED | LEADS)
+    list(STRUCT, "struct", RESERVED | IS_STRUCT | OPENS_FIELDS)
+    list(TEST, "test", RESERVED | IS_TEST | OPENS_BLOCK)
+    list(THROW, "throw", RESERVED)
+    list(THROWS, "throws", RESERVED)
+    list(TRUE, "true", RESERVED)
+    list(TRY, "try", RESERVED)
+    list(UNSAFE, "unsafe", RESERVED | MODIFIER | OPENS_BLOCK)
+    list(USES, "uses", RESERVED)
+    list(VAL, "val", RESERVED | IS_GLOBAL)
+    list(VAR, "var", RESERVED | IS_GLOBAL)
+    list(WHERE, "where", 0)
+    list(WHILE, "while", RESERVED | OPENS_CONDITION | LEADS)
+    list(ALIGNOF, "alignof", 0)
+    list(ASM, "asm", 0)
+    list(BSWAP16, "bswap16", 0)
+    list(BSWAP32, "bswap32", 0)
+    list(BSWAP64, "bswap64", 0)
+    list(CLZ, "clz", 0)
+    list(CTZ, "ctz", 0)
+    list(POPCNT, "popcnt", 0)
+    list(DECLASSIFY, "declassify", 0)
+    list(DROP, "drop", 0)
+    list(METHOD, "__method", 0)
+    list(MAKE_U8, "make_u8", 0)
+    list(MAKE_I32, "make_i32", 0)
+    list(MAKE_U16, "make_u16", 0)
+    list(MAKE_BOOL, "make_bool", 0)
+    list(OFFSETOF, "offsetof", 0)
+    list(PACK_BITS, "pack_bits", 0)
+    list(RAW, "raw", 0)
+    list(ROTL, "rotl", 0)
+    list(ROTR, "rotr", 0)
+    list(SECRET, "secret", 0)
+    list(SIZEOF, "sizeof", 0)
+    list(ACTOR, "actor", IS_ACTOR)
+    list(BENCH, "bench", IS_TEST | OPENS_BLOCK)
+    list(CAPSULE, "capsule", IS_CAPSULE)
+    list(CLOSURE, "closure", IS_FUNCTION | OPENS_BLOCK)
+    list(EXTENSION, "extension", IS_EXTENSION | OPENS_BLOCK)
+    list(EXTERN, "extern", MODIFIER)
+    list(IMPL, "impl", IS_IMPL | OPENS_BLOCK)
+    list(PROPERTY, "property", IS_GLOBAL)
+    list(PROTOCOL, "protocol", IS_PROTOCOL | OPENS_BLOCK)
+    list(REPR, "repr", MODIFIER)
+    list(SERVICE, "service", IS_SERVICE)
+    list(STATE, "state", IS_STATE)
+    list(STATIC, "static", IS_GLOBAL)
+    list(TYPE, "type", IS_ALIAS)
+    list(TYPEALIAS, "typealias", IS_ALIAS)
+    list(UNION, "union", IS_STRUCT | OPENS_FIELDS)
+    list(VIEW, "view", IS_VIEW)
+    list(INOUT, "inout", LEADS)
+    list(MOVE, "move", LEADS)
+    list(MUT, "mut", LEADS)
+    list(SIMD, "simd", 0)
+    list(VEC2, "vec2", 0)
+    list(VEC3, "vec3", 0)
+    list(VEC4, "vec4", 0)
     return listed
 
 // The number of a word. The scanner already knows the hash of its spelling.
@@ -223,6 +296,40 @@ func numbered(start: Int, size: Int, hash: Int) -> Int:
             return WORDS + n
         h = h + 1 & SLOTS - 1
     return 1
+
+// The row of a word, 0 for any other token.
+func role(t: Int) -> Int:
+    let n = tape.tag(t) - WORDS
+    if n < 0:
+        return 0
+    return roles[n]
+
+// The token tape retains every word, including keywords, for source tools.
+// Only identifier productions can introduce a name into a user scope.
+func reserved(t: Int) -> Bool:
+    return role(t) & RESERVED != 0
+
+pub func modifier(t: Int) -> Bool:
+    return role(t) & MODIFIER != 0
+
+pub func leads(t: Int) -> Bool:
+    return role(t) & LEADS != 0
+
+pub func declares(t: Int) -> Int:
+    return role(t) & 255
+
+pub func opens(t: Int) -> Int:
+    return role(t) & 65280
+
+pub func words() -> Int:
+    return learn()
+
+// The spelling of each word ends with 0. The grammars of the editors read it.
+pub func spelling(index: Int, offset: Int) -> Int:
+    return letters[first_letter[index] as Int + offset] as Int
+
+pub func meaning(index: Int) -> Int:
+    return roles[index]
 
 // The number of a sign.
 pub func signed(start: Int, size: Int) -> Int:

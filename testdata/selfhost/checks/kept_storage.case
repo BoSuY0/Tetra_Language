@@ -1,8 +1,9 @@
 # A value that a turn of a loop leaves in a variable can lose its storage in the next turn, before
 # somebody reads it there or behind the loop. A list with two owners must not change in place for
-# one of them. A global can lose its value in a call that gets it as an inout argument. The
-# checker refuses such a program or the value has a share of its own. Each accepted program
-# repeats its steps, checks what every name reads, must not grow and runs every destructor once.
+# one of them, also inside of an element. A global can lose its value in a call that gets it as an
+# inout argument. The checker refuses such a program or the value has a share of its own. Each
+# accepted program repeats its steps, checks what every name reads, must not grow and runs every
+# destructor once.
 ( common
 : main.t4
 + module main
@@ -460,7 +461,7 @@ $ tetra check main.t4
 +     return later(top, i)
 . run
 . narrow
-= a payload loses an element and its owner is read
+= a payload gives a text to a variable and its owner is read
 . common
 +
 + func step(i: Int) -> Int
@@ -472,8 +473,8 @@ $ tetra check main.t4
 +     if let y = o:
 +         return look(y.rows[1], i) + look(s, i)
 +     return 1
-. refuse use after move
-= the name of a part loses an element and the owner is read
+. run
+= the name of a part gives a text away and the owner is read
 . common
 +
 + func step(i: Int) -> Int
@@ -482,8 +483,8 @@ $ tetra check main.t4
 +     let x = h.shelf
 +     let s = x.rows[1]
 +     return look(s, i) + look(h.shelf.rows[1], i)
-. refuse use after move
-= one of two names of a part loses an element
+. run
+= one of two names of a part gives a text away
 . common
 +
 + func step(i: Int) -> Int
@@ -493,7 +494,7 @@ $ tetra check main.t4
 +     let y = h.shelf
 +     let s = y.rows[1]
 +     return look(s, i) + look(x.rows[1], i)
-. refuse use after move
+. run
 = a record with a list of another one gets a new element
 . common
 +
@@ -767,3 +768,1535 @@ $ tetra check main.t4
 +     return early(i) + other(i)
 . run
 . narrow
+= a change ends only the lists that it can reach
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func touch(t: inout Two, i: Int) -> Int
++ uses alloc, mem:
++     t.c[1] = text(i + 1)
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = put(i)
++     var b = a.t
++     let rows = a.t.d
++     b.c[1] = text(i + 1)
++     let e = put(i)
++     var f = e.t
++     touch(f, i)
++     return look(a.t.d[1], i) + look(a.n, i) + look(b.c[1], i + 1) + look(rows[1], i) +
++         look(e.t.d[1], i)
+. run
+. narrow
+= a list that a value has got since it was a second name changes alone
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = put(i)
++     var b = a.t
++     b.c = texts(i)
++     b.c[1] = text(i + 1)
++     var e = Two(c: texts(i), d: a.t.d, n: a.n)
++     e.c[1] = text(i + 1)
++     return look(a.t.c[1], i) + look(b.c[1], i + 1) + look(e.d[1], i)
+. run
+. narrow
+= a call that only gives an argument a new value reaches no other name
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func renew(t: inout Two, i: Int) -> Int
++ uses alloc, mem:
++     t = two(i)
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = put(i)
++     var b = a.t
++     var n = 0
++     for q in 0..<3:
++         renew(b, i + 1)
++         n += look(a.t.c[1], i) + look(b.c[1], i + 1)
++         b = same(a.t)
++     return n
+. run
+. narrow
+= a variable keeps a part of a tuple that ends with the turn
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func pair(i: Int) -> (Int, Two)
++ uses alloc, mem:
++     return (1, two(i))
++
++ func touch(t: inout Two, i: Int) -> Int
++ uses alloc, mem:
++     t.c[1] = text(i + 1)
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var b = two(i)
++     var n = 0
++     for q in 0..<3:
++         touch(b, i)
++         let c = pair(i)
++         b = c.1
++         n += look(b.c[1], i) + look(b.n, i)
++     return n + stir() + look(b.d[0], i)
+. run
+. narrow
+= a call returns a new list and a text of its argument
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func fresh(t: Two, i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: t.n)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = two(i)
++     var b = fresh(a, i)
++     b.c[1] = text(i + 1)
++     return look(a.c[1], i) + look(a.n, i) + look(b.n, i)
+. run
+. narrow
+= a list that a call returns changes in both owners
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = two(i)
++     var b = same(a)
++     b.c[1] = text(i + 1)
++     return look(a.c[1], i)
+. refuse cannot use consumed value 'a'
+= a list that a call returns under another field changes in both owners
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func swapped(t: Two) -> Two
++ uses alloc, mem:
++     return Two(c: t.d, d: t.c, n: t.n)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = two(i)
++     var b = swapped(a)
++     b.c[1] = text(i + 1)
++     return look(a.d[1], i)
+. refuse cannot use consumed value 'a'
+= the owner of a list that a call has returned changes it
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var a = two(i)
++     let b = same(a)
++     a.c[1] = text(i + 1)
++     return look(b.c[1], i)
+. refuse cannot use consumed value 'b'
+= two calls return the same list
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = two(i)
++     var b = same(a)
++     let e = same(a)
++     b.c[1] = text(i + 1)
++     return look(e.c[1], i)
+. refuse cannot use consumed value 'e'
+= the next turn changes a list that a call has returned
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = two(i)
++     var b = two(i)
++     var n = 0
++     for q in 0..<2:
++         b.c[1] = text(i + 1)
++         n += look(a.c[1], i) * q
++         b = same(a)
++     return n
+. refuse cannot use consumed value 'a'
+= a callee changes a list of an argument that it has only read
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func bad(t: Two, i: Int) -> Int
++ uses alloc, mem:
++     var b = t
++     b.c[1] = text(i + 1)
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = two(i)
++     bad(a, i)
++     return look(a.c[1], i)
+. refuse the change would reach a list of 't', which belongs to the caller
+= a callee changes a list of an inout argument under another name
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func bad(t: inout Two, i: Int) -> Int
++ uses alloc, mem:
++     var b = t
++     b.c[1] = text(i + 1)
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var a = two(i)
++     bad(a, i)
++     return look(a.c[1], i)
+. refuse a list of the inout argument 't' has changed under another name
+= a callee consumes a second owner of a list and changes it
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func eat(t: consume Two, i: Int) -> Int
++ uses alloc, mem:
++     var b = t
++     b.c[1] = text(i + 1)
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = two(i)
++     eat(same(a), i)
++     return look(a.c[1], i)
+. refuse cannot use consumed value 'a'
+= a call returns a value with the same list twice
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func part(t: Two) -> []String
++ uses alloc, mem:
++     return t.c
++
++ func pair(a: Two, b: Two) -> Two
++ uses alloc, mem:
++     return Two(c: part(a), d: b.c, n: a.n)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = two(i)
++     var b = pair(a, a)
++     b.c[1] = text(i + 1)
++     return look(b.d[1], i)
+. refuse the change would reach two lists of 'b'
+= a callee changes one of two lists of its argument that are the same
+. common
++
++ struct Two:
++     c: []String
++     d: []String
++     n: String
++
++ func two(i: Int) -> Two
++ uses alloc, mem:
++     return Two(c: texts(i), d: texts(i), n: text(i))
++
++ func same(t: Two) -> Two
++ uses alloc, mem:
++     return t
++
++ struct In:
++     t: Two
++     n: String
++
++ func put(i: Int) -> In
++ uses alloc, mem:
++     return In(t: two(i), n: text(i))
++
++ func pair(a: Two, b: Two) -> Two
++ uses alloc, mem:
++     return Two(c: a.c, d: b.c, n: a.n)
++
++ func touch(t: inout Two, i: Int) -> Int
++ uses alloc, mem:
++     t.c[1] = text(i + 1)
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = two(i)
++     var b = pair(a, a)
++     touch(b, i)
++     return look(b.d[1], i)
+. refuse the change would reach two lists of 'b'
+= a value that a call consumes comes from a call with an argument, next to a part of a variable
+. common
++
++ struct Pack:
++     o: []String
++     s: String
++
++ func pack(i: Int) -> Pack
++ uses alloc, mem:
++     return Pack(o: texts(i), s: text(i))
++
++ func choose(x: String, y: String, c: Int) -> String
++ uses alloc, mem:
++     if c & 1 == 0:
++         return x
++     return y
++
++ func hand(x: consume String) -> String
++ uses alloc, mem:
++     return x
++
++ func see(x: Pack, i: Int) -> Int
++ uses alloc, mem:
++     return look(x.s, i) + look(x.o[1], i)
++
++ func both(o: []String, s: String, i: Int) -> Int
++ uses alloc, mem:
++     return look(s, i) + look(o[1], i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let x = pack(i)
++     let n = see(Pack(o: x.o, s: hand(choose(x.s, x.s, i))), i)
++     return n + both(x.o, hand(choose(x.s, x.s, i)), i) + see(x, i)
+= an element and a variable have the same list, and nothing changes it
+. common
++
++ struct Pair:
++     words: []String
++     name: String
++
++ func pair(i: Int) -> Pair
++ uses alloc, mem:
++     return Pair(words: texts(i), name: text(i))
++
++ func pairs(i: Int) -> []Pair
++ uses alloc, mem:
++     var l = core.collection_new<Pair>(2)
++     l[0] = pair(i)
++     l[1] = pair(i)
++     return l
++
++ func put(l: inout []Pair, p: Pair) -> Int
++ uses alloc, mem:
++     l[0] = p
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = pairs(i)
++     var b = pair(i)
++     l[0] = Pair(words: b.words, name: b.name)
++     put(l, Pair(words: b.words, name: b.name))
++     b.name = text(i + 1)
++     let n = look(l[0].words[0], i) + look(b.words[0], i)
++     b = pair(i)
++     b.words[0] = text(i + 1)
++     return n + look(l[0].words[0], i)
+. run
+. narrow
+= a variable changes a list that an element has, too
+. common
++
++ struct Pair:
++     words: []String
++     name: String
++
++ func pair(i: Int) -> Pair
++ uses alloc, mem:
++     return Pair(words: texts(i), name: text(i))
++
++ func pairs(i: Int) -> []Pair
++ uses alloc, mem:
++     var l = core.collection_new<Pair>(2)
++     l[0] = pair(i)
++     l[1] = pair(i)
++     return l
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = pairs(i)
++     var b = pair(i)
++     l[0] = Pair(words: b.words, name: b.name)
++     b.words[0] = text(i + 1)
++     return look(l[0].words[0], i)
+. refuse cannot use consumed value 'l'
+= a callee keeps a list of one argument in an element of another one
+. common
++
++ struct Pair:
++     words: []String
++     name: String
++
++ func pair(i: Int) -> Pair
++ uses alloc, mem:
++     return Pair(words: texts(i), name: text(i))
++
++ func pairs(i: Int) -> []Pair
++ uses alloc, mem:
++     var l = core.collection_new<Pair>(2)
++     l[0] = pair(i)
++     l[1] = pair(i)
++     return l
++
++ func put(l: inout []Pair, p: Pair) -> Int
++ uses alloc, mem:
++     l[0] = p
++     return 0
++
++ func turn(l: inout []Pair, p: Pair) -> Int
++ uses alloc, mem:
++     return put(l, p)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = pairs(i)
++     var b = pair(i)
++     turn(l, Pair(words: b.words, name: b.name))
++     b.words[0] = text(i + 1)
++     return look(l[0].words[0], i)
+. refuse cannot use consumed value 'l': its list has changed
+= a function value keeps a list of one argument in an element of another one
+. common
++
++ struct Pair:
++     words: []String
++     name: String
++
++ func pair(i: Int) -> Pair
++ uses alloc, mem:
++     return Pair(words: texts(i), name: text(i))
++
++ func pairs(i: Int) -> []Pair
++ uses alloc, mem:
++     var l = core.collection_new<Pair>(2)
++     l[0] = pair(i)
++     l[1] = pair(i)
++     return l
++
++ func put(l: inout []Pair, p: Pair) -> Int
++ uses alloc, mem:
++     l[0] = p
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = pairs(i)
++     var b = pair(i)
++     let f: fn(inout []Pair, Pair) -> Int uses alloc, mem = put
++     f(l, Pair(words: b.words, name: b.name))
++     b.words[0] = text(i + 1)
++     return look(l[0].words[0], i)
+. refuse cannot use consumed value 'l': its list has changed
+= a callee gives an inout argument the value of another one
+. common
++
++ struct Pair:
++     words: []String
++     name: String
++
++ func pair(i: Int) -> Pair
++ uses alloc, mem:
++     return Pair(words: texts(i), name: text(i))
++
++ func pairs(i: Int) -> []Pair
++ uses alloc, mem:
++     var l = core.collection_new<Pair>(2)
++     l[0] = pair(i)
++     l[1] = pair(i)
++     return l
++
++ func replace(old: inout Pair, p: consume Pair) -> Int
++ uses alloc, mem:
++     old = p
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var a = pair(i)
++     var b = pair(i)
++     replace(a, Pair(words: b.words, name: b.name))
++     b.words[0] = text(i + 1)
++     return look(a.words[0], i)
+. refuse cannot use consumed value 'a': its list has changed
+= an element of a global has a list of a variable that changes
+. common
++
++ struct Pair:
++     words: []String
++     name: String
++
++ func pair(i: Int) -> Pair
++ uses alloc, mem:
++     return Pair(words: texts(i), name: text(i))
++
++ func pairs(i: Int) -> []Pair
++ uses alloc, mem:
++     var l = core.collection_new<Pair>(2)
++     l[0] = pair(i)
++     l[1] = pair(i)
++     return l
++
++ var stock: []Pair
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     stock = pairs(i)
++     var b = pair(i)
++     stock[0] = Pair(words: b.words, name: b.name)
++     b.words[0] = text(i + 1)
++     return look(stock[0].words[0], i)
+. refuse the change would reach two lists of 'b'
+= a closure has a list of a variable that changes
+. common
++
++ struct Pair:
++     words: []String
++     name: String
++
++ func pair(i: Int) -> Pair
++ uses alloc, mem:
++     return Pair(words: texts(i), name: text(i))
++
++ func pairs(i: Int) -> []Pair
++ uses alloc, mem:
++     var l = core.collection_new<Pair>(2)
++     l[0] = pair(i)
++     l[1] = pair(i)
++     return l
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = pairs(i)
++     var b = pair(i)
++     l[0] = Pair(words: b.words, name: b.name)
++     let f = fn(q: Int) -> Int uses alloc, mem:
++         return look(l[0].words[0], q)
++     b.words[0] = text(i + 1)
++     return f(i)
+. refuse the change would reach two lists of 'b'
+= a call returns a value with the same list twice
+. common
++
++ struct Pair:
++     words: []String
++     name: String
++
++ func pair(i: Int) -> Pair
++ uses alloc, mem:
++     return Pair(words: texts(i), name: text(i))
++
++ func pairs(i: Int) -> []Pair
++ uses alloc, mem:
++     var l = core.collection_new<Pair>(2)
++     l[0] = pair(i)
++     l[1] = pair(i)
++     return l
++
++ func same(p: Pair) -> Pair
++ uses alloc, mem:
++     return p
++
++ struct Twins:
++     a: []String
++     b: []String
++
++ func back(t: Twins) -> Twins
++ uses alloc, mem:
++     return t
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let b = pair(i)
++     var t = back(Twins(a: b.words, b: b.words))
++     t.a[0] = text(i + 1)
++     return look(t.b[0], i)
+. refuse the change would reach two lists of 't'
+= a function value with lists in its type next to a call that changes one list
+. common
++
++ struct Four:
++     n: Int
++     a: []String
++     b: []String
++     c: []String
++     d: []String
++ func four(i: Int) -> Four
++ uses alloc, mem:
++     return Four(n: i, a: texts(i), b: texts(i), c: texts(i), d: texts(i))
++ func first(h: inout Four, i: Int) -> Int
++ uses alloc, mem:
++     h.a[0] = text(i + 1)
++     return 0
++ func quiet(h: borrow Four, i: Int) -> Int:
++     return h.n - i
++ func call(f: fn(borrow Four, Int) -> Int, h: borrow Four, i: Int) -> Int:
++     return f(h, i)
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let t = (i, four(i))
++     var u = t.1
++     u.a = texts(i)
++     var n = first(u, i)
++     n += look(t.1.a[0], i) + look(t.1.b[0], i) + look(t.1.c[0], i) + look(t.1.d[0], i)
++     n += call(quiet, t.1, i)
++     stir()
++     return n + look(t.1.a[0], i) + look(t.1.b[0], i) + look(t.1.c[0], i) + look(t.1.d[0], i)
+. run
+. narrow
+= a copied record changes a list in an element
+. common
++
++ struct Tree:
++     n: Int
++     kids: []House
++ func tree(i: Int) -> Tree
++ uses alloc, mem:
++     var l = core.collection_new<House>(2)
++     l[0] = house(i)
++     l[1] = house(i)
++     return Tree(n: i, kids: l)
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let p = (i, tree(i))
++     var u = p.1
++     u.kids[1].shelf.rows[1] = text(i + 1)
++     stir()
++     return look(p.1.kids[1].shelf.rows[1], i)
+. refuse cannot use consumed value 'p'
+= a callee changes a list in an element of its argument
+. common
++
++ func change(l: inout []Shelf, i: Int) -> Int
++ uses alloc, mem:
++     l[0].rows[0] = text(i + 1)
++     return 0
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     let h = house(i)
++     l[0] = h.shelf
++     change(l, i)
++     stir()
++     return look(h.shelf.rows[0], i)
+. refuse cannot use consumed value 'h': its list has changed under another name
+= a callee changes a list in an element of a global
+. common
++
++ var g: []Shelf
++ func change(i: Int) -> Int
++ uses alloc, mem:
++     g[0].rows[0] = text(i + 1)
++     return 0
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     g = core.collection_new<Shelf>(2)
++     let h = house(i)
++     g[0] = h.shelf
++     change(i)
++     stir()
++     return look(h.shelf.rows[0], i)
+. refuse cannot use consumed value 'h': its list has changed under another name
+= a consumed list changes in an element
+. common
++
++ func f(l: consume []String, i: Int) -> Int
++ uses alloc, mem:
++     var m = l
++     m[0] = text(i + 1)
++     return 0
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = house(i)
++     let s = (1, h.shelf)
++     f(s.1.rows, i)
++     stir()
++     return look(h.shelf.rows[0], i)
+. refuse cannot use consumed value 'h': its list has changed under another name
+= a loop changes a list in an element
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     l[0] = shelf(i)
++     let h = house(i)
++     var n = 0
++     for k in 0..<2:
++         l[0].rows[0] = text(i + k)
++         n += look(h.shelf.rows[0], i)
++         l[0] = h.shelf
++     return n
+. refuse cannot use consumed value 'h': its list has changed under another name
+= another field of an element changes
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     let h = house(i)
++     l[0] = h.shelf
++     l[0].name = text(i + 1)
++     l[0].rows[0] = text(i + 1)
++     stir()
++     return look(h.shelf.name, i) + look(h.name, i) + look(l[0].rows[0], i + 1)
+. run
+. narrow
+= a consumed list changes, and the lists in its elements do not
+. common
++
++ func f(l: consume []Shelf, i: Int) -> Int
++ uses alloc, mem:
++     var m = l
++     m[0] = shelf(i + 1)
++     return look(m[0].rows[0], i + 1)
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     let h = house(i)
++     l[0] = h.shelf
++     let n = f(l, i)
++     stir()
++     return n + look(h.shelf.rows[0], i)
+. run
+. narrow
+= a list moves into a global beside its other owner
+. common
++
++ var g: []Shelf
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     l[1] = shelf(i)
++     let h = house(i)
++     l[0] = h.shelf
++     g = l
++     g[0].rows[0] = text(i + 1)
++     stir()
++     return look(h.shelf.rows[0], i)
+. refuse cannot use consumed value 'h': its list has changed under another name
+= two calls put one list into two elements
+. common
++
++ func put(l: inout []Shelf, k: Int, s: Shelf) -> Int
++ uses alloc, mem:
++     l[k] = s
++     return 0
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     let h = house(i)
++     put(l, 0, h.shelf)
++     put(l, 1, h.shelf)
++     l[0].rows[0] = text(i + 1)
++     stir()
++     return look(l[1].rows[0], i)
+. refuse the change would reach two lists of 'l', which can be the same one
+= a loop puts one list into two elements of a global
+. common
++
++ var g: []Shelf
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     g = core.collection_new<Shelf>(2)
++     let h = house(i)
++     for k in 0..<2:
++         g[k] = h.shelf
++     g[0].rows[0] = text(i + 1)
++     stir()
++     return look(g[1].rows[0], i)
+. refuse the change would reach two lists of 'h', which can be the same one
+= two elements of a global have one list, and nothing changes it
+. common
++
++ var g: []Shelf
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     g = core.collection_new<Shelf>(2)
++     let h = house(i)
++     g[0] = h.shelf
++     g[1] = h.shelf
++     g[0] = shelf(i + 1)
++     stir()
++     return look(g[1].rows[0], i) + look(h.shelf.rows[0], i)
+. run
+. narrow
+= a callee keeps a list in a global that changes later
+. common
++
++ var g: []Shelf
++ func f(h: House, i: Int) -> Int
++ uses alloc, mem:
++     g[0] = h.shelf
++     g[0].rows[0] = text(i + 1)
++     return 0
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     g = core.collection_new<Shelf>(2)
++     let h = house(i)
++     f(h, i)
++     stir()
++     return look(h.shelf.rows[0], i)
+. refuse cannot use consumed value 'h': its list has changed under another name
+= an element is taken, changed and put back
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     l[0] = shelf(i)
++     var e = l[0]
++     e.name = text(i + 1)
++     l[0] = e
++     l[0].rows[0] = text(i + 1)
++     stir()
++     return look(l[0].rows[0], i + 1) + look(l[0].name, i + 1)
+. run
+. narrow
+= two elements change places
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     l[0] = shelf(i)
++     l[1] = shelf(i + 1)
++     let a = l[0]
++     let b = l[1]
++     l[0] = b
++     l[1] = a
++     l[0].rows[0] = text(i)
++     stir()
++     return look(l[0].rows[0], i) + look(l[1].rows[0], i)
+. run
+. narrow
+= ordinary changes of lists in elements
+. common
++
++ struct Tree:
++     n: Int
++     kids: []House
++ func tree(i: Int) -> Tree
++ uses alloc, mem:
++     var l = core.collection_new<House>(2)
++     l[0] = house(i)
++     l[1] = house(i)
++     return Tree(n: i, kids: l)
++ func edit(t: inout Tree, i: Int) -> Int
++ uses alloc, mem:
++     t.kids[0].shelf.rows[1] = text(i + 1)
++     t.kids[1].name = t.kids[0].name + "x"
++     t.kids[1].shelf = shelf(i + 1)
++     t.n += 1
++     return 0
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var t = tree(i)
++     for k in 0..<3:
++         edit(t, i)
++         t.kids[k & 1].shelf.rows[0] = text(i + k)
++     stir()
++     let rows = look(t.kids[0].shelf.rows[1], i + 1) + look(t.kids[0].shelf.rows[0], i)
++     return rows + look(t.kids[1].name, i)
+. run
+. narrow
+= a record gets a list of an element and changes it
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     l[0] = shelf(i)
++     var o = Shelf(name: text(i), rows: l[0].rows)
++     o.rows[0] = text(i + 1)
++     stir()
++     return look(l[0].rows[0], i)
+. refuse cannot use consumed value 'l'
+= two names have a list of an old value of a third one
+. common
++
++ func wrap(c: []String) -> Shelf
++ uses alloc, mem:
++     return Shelf(name: "x", rows: c)
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var a = texts(i)
++     var b = wrap(a)
++     var d = wrap(a)
++     a = texts(i + 1)
++     b.rows[0] = text(i + 1)
++     stir()
++     return look(d.rows[0], i) + look(a[0], i + 1)
+. refuse cannot use consumed value 'd': its list has changed under another name
+= a list moves into a record beside its other owner
+. common
++
++ func wrap(c: []String) -> Shelf
++ uses alloc, mem:
++     return Shelf(name: "x", rows: c)
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var a = texts(i)
++     var b = wrap(a)
++     var d = Shelf(name: text(i), rows: a)
++     b.rows[0] = text(i + 1)
++     stir()
++     return look(d.rows[0], i)
+. refuse cannot use consumed value 'd': its list has changed under another name
+= a variable with a new value changes, and the old one stays
+. common
++
++ func wrap(c: []String) -> Shelf
++ uses alloc, mem:
++     return Shelf(name: "x", rows: c)
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var a = texts(i)
++     var b = wrap(a)
++     a = texts(i)
++     a[0] = text(i + 1)
++     stir()
++     return look(b.rows[0], i) + look(a[0], i + 1)
+. run
+. narrow
+= a call returns a record with a list of an element
+. common
++
++ func same(s: Shelf) -> Shelf
++ uses alloc, mem:
++     return s
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     l[0] = shelf(i)
++     var o = same(l[0])
++     o.rows[0] = text(i + 1)
++     stir()
++     return look(l[0].rows[0], i)
+. refuse cannot use consumed value 'l': its list has changed under another name
+= a record with a new value lends its list
+. common
++
++ func part(t: Shelf) -> []String
++ uses alloc, mem:
++     return t.rows
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var a = Shelf(name: text(i), rows: part(shelf(i)))
++     a = shelf(i)
++     var b = Shelf(name: text(i), rows: a.rows)
++     b.rows[0] = text(i + 1)
++     stir()
++     return look(a.rows[0], i)
+. refuse cannot use consumed value 'a'
+= a consuming call returns one list in two fields
+. common
++
++ struct Pair:
++     left: []String
++     right: []String
++ func pair(i: Int) -> Pair
++ uses alloc, mem:
++     return Pair(left: shelf(i).rows, right: shelf(i).rows)
++ func same(t: Pair) -> Pair
++ uses alloc, mem:
++     return t
++ func keep(t: consume Pair) -> Pair
++ uses alloc, mem:
++     return t
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var a = pair(i)
++     a = keep(Pair(left: a.left, right: a.left))
++     a.left[0] = text(i + 1)
++     stir()
++     return look(a.right[0], i)
+. refuse the change would reach two lists of 'a', which can be the same one
+= an entry leaves a table, and a new one with its value comes back
+: main.t4
++ module main
++
++ import lib.core.collections.owned_hash as hash
++
++ struct Store:
++     rows: hash.HashMap<Int, []String>
++
++ func update(s: inout Store) -> Int
++ uses alloc, mem:
++     if let row = hash.remove<Int, []String>(s.rows, 3):
++         hash.insert<Int, []String>(s.rows, hash.entry<Int, []String>(3, row.value))
++         return 1
++     return 0
++
++ func names() -> []String
++ uses alloc, mem:
++     var l = core.collection_new<String>(1)
++     l[0] = "a" + "b"
++     return l
++
++ func main() -> Int
++ uses alloc, mem:
++     var s = Store(rows: hash.new<Int, []String>())
++     hash.insert<Int, []String>(s.rows, hash.entry<Int, []String>(3, names()))
++     if update(s) + update(s) != 2:
++         return 1
++     if let row = hash.get<Int, []String>(s.rows, 3):
++         if row.value[0] == "ab":
++             return 0
++     return 2
+. run
+= an element leaves by a call, and its list comes back in a new one
+. common
++
++ func pop(l: inout []Shelf) -> Shelf
++ uses alloc, mem:
++     let a = l[0]
++     l[0] = Shelf(name: "x", rows: core.collection_new<String>(1))
++     return a
++ func turn(l: inout []Shelf) -> Int
++ uses alloc, mem:
++     let j = pop(l)
++     let again = Shelf(name: j.name, rows: j.rows)
++     l[0] = again
++     return 0
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     l[0] = shelf(i)
++     l[1] = shelf(i)
++     turn(l)
++     turn(l)
++     l[0].rows[0] = text(i + 1)
++     stir()
++     return look(l[1].rows[0], i) + look(l[0].rows[0], i + 1)
+. run
+. narrow
+= two elements leave by calls
+. common
++
++ func pop(l: inout []Shelf, k: Int) -> Shelf
++ uses alloc, mem:
++     let a = l[k]
++     l[k] = Shelf(name: "x", rows: core.collection_new<String>(1))
++     return a
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     l[0] = shelf(i)
++     l[1] = shelf(i)
++     var a = pop(l, 0)
++     let b = pop(l, 1)
++     a.rows[0] = text(i + 1)
++     stir()
++     return look(b.rows[0], i) + look(a.rows[0], i + 1)
+. run
+. narrow
+= an element leaves by a call in a call
+. common
++
++ func pop(l: inout []Shelf) -> Shelf
++ uses alloc, mem:
++     let a = l[0]
++     l[0] = Shelf(name: "x", rows: core.collection_new<String>(1))
++     return a
++ func pop2(l: inout []Shelf) -> Shelf
++ uses alloc, mem:
++     return pop(l)
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     l[0] = shelf(i)
++     l[1] = shelf(i)
++     var a = pop2(l)
++     a.rows[0] = text(i + 1)
++     stir()
++     return look(l[1].rows[0], i)
+. run
+. narrow
+= a call returns a list that its argument keeps
+. common
++
++ func peek(l: inout []Shelf) -> Shelf
++ uses alloc, mem:
++     return Shelf(name: "x", rows: l[0].rows)
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     l[0] = shelf(i)
++     var a = peek(l)
++     a.rows[0] = text(i + 1)
++     stir()
++     return look(l[0].rows[0], i)
+. refuse cannot use consumed value 'l': its list has changed under another name
+= a call returns an element or a share of it
+. common
++
++ func either(l: inout []Shelf, k: Int) -> Shelf
++ uses alloc, mem:
++     if k % 2 == 0:
++         return Shelf(name: "x", rows: l[0].rows)
++     let a = l[0]
++     l[0] = Shelf(name: "x", rows: core.collection_new<String>(1))
++     return a
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     l[0] = shelf(i)
++     var a = either(l, 0)
++     a.rows[0] = text(i + 1)
++     stir()
++     return look(l[0].rows[0], i)
+. refuse cannot use consumed value 'l': its list has changed under another name
+= an element leaves, and another one keeps its list
+. common
++
++ func pop(l: inout []Shelf) -> Shelf
++ uses alloc, mem:
++     let a = l[0]
++     l[0] = Shelf(name: "x", rows: core.collection_new<String>(1))
++     return a
++ func pop2(l: inout []Shelf) -> Shelf
++ uses alloc, mem:
++     let a = pop(l)
++     l[1] = Shelf(name: "x", rows: a.rows)
++     return a
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Shelf>(2)
++     l[0] = shelf(i)
++     l[1] = shelf(i)
++     var a = pop2(l)
++     a.rows[0] = text(i + 1)
++     stir()
++     return look(l[1].rows[0], i)
+. refuse cannot use consumed value 'l': its list has changed under another name
+= an element leaves by a call beside another owner of its list
+. common
++
++ func pop(l: inout []Shelf, k: Int) -> Shelf
++ uses alloc, mem:
++     let a = l[k]
++     l[k] = Shelf(name: "x", rows: core.collection_new<String>(1))
++     return a
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = shelf(i)
++     var l = core.collection_new<Shelf>(2)
++     l[0] = Shelf(name: text(i), rows: h.rows)
++     var a = pop(l, 0)
++     a.rows[0] = text(i + 1)
++     stir()
++     return look(h.rows[0], i)
+. refuse cannot use consumed value 'h': its list has changed under another name
+= two elements with one list leave by calls
+. common
++
++ func pop(l: inout []Shelf, k: Int) -> Shelf
++ uses alloc, mem:
++     let a = l[k]
++     l[k] = Shelf(name: "x", rows: core.collection_new<String>(1))
++     return a
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = shelf(i)
++     var l = core.collection_new<Shelf>(2)
++     l[0] = Shelf(name: text(i), rows: h.rows)
++     l[1] = Shelf(name: text(i), rows: h.rows)
++     var a = pop(l, 0)
++     let b = pop(l, 1)
++     a.rows[0] = text(i + 1)
++     stir()
++     return look(b.rows[0], i)
+. refuse the change would reach two lists of 'a'
+= a record names a list of an argument, and the variable changes it
+. common
++
++ func wrap(v: inout []String, i: Int) -> House
++ uses alloc, mem:
++     return House(shelf: Shelf(name: text(i), rows: v), name: text(i))
++ func edit(v: inout []String, i: Int) -> Int
++ uses alloc, mem:
++     v[0] = text(i + 1)
++     return 0
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var v = texts(i)
++     let h = wrap(v, i)
++     v[0] = text(i + 1)
++     return look(h.shelf.rows[0], i)
+. refuse cannot use consumed value 'h': its list has changed under another name
+= a record names a list of an argument, and a call changes it
+. common
++
++ func wrap(v: inout []String, i: Int) -> House
++ uses alloc, mem:
++     return House(shelf: Shelf(name: text(i), rows: v), name: text(i))
++ func edit(v: inout []String, i: Int) -> Int
++ uses alloc, mem:
++     v[0] = text(i + 1)
++     return 0
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var v = texts(i)
++     let h = wrap(v, i)
++     edit(v, i)
++     return look(h.shelf.rows[0], i)
+. refuse cannot use consumed value 'h': its list has changed under another name
+= a list in an element changes, and another field is read
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = shelf(i)
++     var l = core.collection_new<Shelf>(2)
++     l[0] = Shelf(name: text(i), rows: h.rows)
++     var k = Shelf(name: text(i), rows: h.rows)
++     k.rows[0] = text(i + 1)
++     stir()
++     return look(l[0].name, i)
+. run
+. narrow
+= a list in an element changes, and the element is read
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = shelf(i)
++     var l = core.collection_new<Shelf>(2)
++     l[0] = Shelf(name: text(i), rows: h.rows)
++     var k = Shelf(name: text(i), rows: h.rows)
++     k.rows[0] = text(i + 1)
++     stir()
++     let e = l[0]
++     return look(e.rows[0], i)
+. refuse cannot use consumed value 'l': its list has changed under another name
+= a list in an element changes, and a call gets the list around it
+. common
++
++ func sum(l: borrow []Shelf, i: Int) -> Int:
++     return look(l[0].rows[0], i)
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = shelf(i)
++     var l = core.collection_new<Shelf>(1)
++     l[0] = Shelf(name: text(i), rows: h.rows)
++     var k = Shelf(name: text(i), rows: h.rows)
++     k.rows[0] = text(i + 1)
++     stir()
++     return sum(l, i)
+. refuse cannot use consumed value 'l': its list has changed under another name
+
+= a callee keeps a new text of its caller in a global
+: main.t4
++ module main
++
++ var last: String
++
++ func place(who: String) -> Int uses alloc, mem:
++     last = who
++     return last.len
++
++ func main() -> Int uses alloc, mem:
++     var n = 0
++     for i in 0..<300:
++         n += place("quite a long text " + "with a tail")
++     if last != "quite a long text with a tail":
++         return 1
++     return n / 300 - last.len
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+%

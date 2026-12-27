@@ -8,9 +8,9 @@ import check.code as ir
 import check.elements as elements
 import check.guards as guards
 import check.members as members
-import opt.callback_cells as callback_cells
-import opt.lifetime as lifetime
-import opt.snapshots as snapshots
+import check.callback_cells as callback_cells
+import check.lifetime as lifetime
+import check.snapshots as snapshots
 import check.stack as stack
 import check.stored as stored
 import base.host as host

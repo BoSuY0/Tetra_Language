@@ -35,7 +35,7 @@ uses alloc, io, mem:
         present[i] = false
     vertices = 0
     let rules = "sealed program\nin program\nlayer ground\nin ground top.shared\n" +
-        "layer top\nin top\nknots ground top 1\nknots top ground 1\n"
+        "layer top\nin top\n"
     read_layers(wire.text_view(rules))
     // A module of several files counts each import once, also a re-export across lines.
     sample("module ground.known\nimport top.a as a")
@@ -43,19 +43,15 @@ uses alloc, io, mem:
     sample("module top.a\nimport ground.known as g\nimport lib.core.wire as w\nimport program.heap")
     sample("module top.sharedness\nimport ground.known as g")
     sample("module program.heap")
-    judge()
-    require(failures == 2 && wrong == 2, "wrong number of layer violations")
-    require(str.is(issues[0], "top imports less from ground: lower its knots row"),
-        "missed a lower number of knots")
+    require(judge() == 4, "wrong number of imports")
+    require(failures == 2, "wrong number of layer violations")
+    require(str.is(issues[0], "ground.known must not import top.a"), "missed an import upwards")
     require(str.is(issues[1], "top.a must not import program.heap"), "missed a sealed layer")
     // The longest row decides: top.shared belongs to the ground.
     sample("module top.shared\nimport top.a as a")
     sample("module other.new")
     failures = 0
-    for i in 0..<knots.len:
-        knots[i] = 0
     judge()
-    require(failures == 5 && str.is(issues[0], "ground.known must not import top.a") &&
-        str.is(issues[1], "other.new has no layer") &&
-        str.is(issues[4], "top.shared must not import top.a"), "missed a new module or knot")
+    require(failures == 4 && str.is(issues[1], "other.new has no layer") &&
+        str.is(issues[3], "top.shared must not import top.a"), "missed a new module or its import")
     return stream.write(1, wire.text_view("Core and layer controls passed.\n"))

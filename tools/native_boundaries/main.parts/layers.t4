@@ -1,20 +1,15 @@
 // A module may import its own layer and the layers above it in the rules, never one below.
-// The rules name the layers from the ground up. `knots` rows count the known imports in the
-// wrong direction; a smaller count in the sources has to be written down, a larger one fails.
+// The rules name the layers from the ground up. There are no exceptions.
 module main
 
 import base.lines as lines
 
-var layers: [32]Int
 var layer_count: Int
 // Nobody may import a sealed layer. It holds code for the compiled programs.
 var sealed: [32]Bool
 var members: [512]Int
 var member_layer: [512]Int
 var member_count: Int
-var wrong: Int
-var knots: [1024]Int
-var allowed: [1024]Int
 // Modules with a source in the tree. Imports of other packages have no layer.
 var present: [8192]Bool
 var level: [8192]Int
@@ -27,25 +22,6 @@ uses io:
     while at < line.len && wire.view_byte(line, at) != 32:
         at += 1
     return str.intern(paths.slice(line, from, at))
-
-func numeral(id: Int) -> Int
-uses io:
-    let text = str.text(id)
-    require(text.len > 0 && text.len < 7, "expected a number in the layer rules")
-    var n = 0
-    for i in 0..<text.len:
-        let digit = wire.view_byte(text, i) - 48
-        require(digit >= 0 && digit < 10, "expected a number in the layer rules")
-        n = n * 10 + digit
-    return n
-
-func layer(name: Int) -> Int
-uses io:
-    for i in 0..<layer_count:
-        if layers[i] == name:
-            return i
-    errors.failure("unknown layer: ", str.text(name))
-    return -1
 
 func member(name: Int) -> Int
 uses io:
@@ -63,17 +39,13 @@ uses io:
     var at = 0
     let key = next_word(line, at)
     if str.is(key, "layer") || str.is(key, "sealed"):
-        require(layer_count < layers.len, "too many layers")
-        layers[layer_count] = next_word(line, at)
+        require(layer_count < sealed.len, "too many layers")
+        require(next_word(line, at) != 0, "expected the name of a layer")
         sealed[layer_count] = str.is(key, "sealed")
         layer_count += 1
     else if str.is(key, "in"):
         while at < line.len:
             member(next_word(line, at))
-    else if str.is(key, "knots"):
-        let from = layer(next_word(line, at))
-        let to = layer(next_word(line, at))
-        allowed[from * 32 + to] = numeral(next_word(line, at))
     else:
         return errors.failure("unknown layer row: ", line)
     require(next_word(line, at) == 0, "unexpected text after a layer row")
@@ -116,44 +88,26 @@ func complain(first: Int, message: borrow String, second: Int) -> Int
 uses io:
     return record(str.join(first, message, second))
 
-func wrong_way(show: Bool) -> Int
-uses io:
-    var total = 0
-    for v in 1..<vertices + 1:
-        let from = level[v]
-        var e = heads[v]
-        while e > 0 && from >= 0:
-            let to = level[targets[e]]
-            if (to > from || to >= 0 && to != from && sealed[to]) && !imported_before(v, e):
-                let pair = from * 32 + to
-                total += 1
-                if !show:
-                    knots[pair] += 1
-                else if knots[pair] > allowed[pair]:
-                    complain(names[v], " must not import ", names[targets[e]])
-            e = links[e]
-    return total
-
 // Return the number of imports between modules of the tree.
 func judge() -> Int
 uses io:
-    var total_edges = 0
     for v in 1..<vertices + 1:
         level[v] = layer_of(str.text(names[v]))
         if present[v] && level[v] < 0:
             complain(names[v], " has no layer", 0)
+    var total = 0
+    for v in 1..<vertices + 1:
+        let from = level[v]
         var e = heads[v]
         while e > 0:
-            if present[targets[e]] && !imported_before(v, e):
-                total_edges += 1
+            let to = level[targets[e]]
+            if !imported_before(v, e):
+                if present[targets[e]]:
+                    total += 1
+                if from >= 0 && (to > from || to >= 0 && to != from && sealed[to]):
+                    complain(names[v], " must not import ", names[targets[e]])
             e = links[e]
-    wrong = wrong_way(false)
-    wrong_way(true)
-    for pair in 0..<knots.len:
-        if knots[pair] < allowed[pair]:
-            let pair_name = str.join(layers[pair / 32], " imports less from ", layers[pair % 32])
-            complain(pair_name, ": lower its knots row", 0)
-    return total_edges
+    return total
 
 func layers_check(rules: Int) -> Int
 uses io:
@@ -166,8 +120,6 @@ uses io:
     bin.number(imports)
     bin.raw(" imports in ")
     bin.number(layer_count)
-    bin.raw(" layers, ")
-    bin.number(wrong)
-    bin.raw(" known in the wrong direction.\n")
+    bin.raw(" layers.\n")
     flush(mark, 1)
     return 0

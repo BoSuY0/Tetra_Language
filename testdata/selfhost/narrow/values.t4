@@ -535,7 +535,11 @@ func add_folded(op: Int, ty: Int) -> Int:
             fill("const CONSTANT_$N: $T = ")
             put_plain(a, b)
             put("\n\n")
+        // The same rule holds here, but a cast may cut a constant.
+        let cut = (ty == U8 || ty == U16) && goal == ty && compute(op, ty, a, b) != n
         fill("func $N(a: $A, b: $A) -> Int\nuses io:\n    let x: $T = ")
+        if cut:
+            put("(")
         if op >= NEGATE:
             put_word(OPERATORS, 2, op)
             put("(")
@@ -547,6 +551,8 @@ func add_folded(op: Int, ty: Int) -> Int:
             put_word(OPERATORS, 2, op)
             put(" ")
             put_value(ty, b)
+        if cut:
+            fill(") as $T")
         fill("\n    see(\"literals\", read_$T(x), ")
         put_value(3, n)
         put(")\n")

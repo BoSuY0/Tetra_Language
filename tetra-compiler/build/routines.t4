@@ -2,6 +2,7 @@
 module build.routines
 
 import base.spelling as str
+import check.labels as labels
 import check.surface_app as app
 import check.code as ir
 import check.symbols as sym
@@ -48,7 +49,7 @@ uses io:
             var unit = 0
             if owner > 0:
                 unit = str.intern(app.module_name(owner))
-            names[fn_id] = str.qualified(unit, str.token(sym.token(fn_id)))
+            names[fn_id] = str.qualified(unit, labels.token(sym.token(fn_id)))
             order[count] = i
             count += 1
         i += 1

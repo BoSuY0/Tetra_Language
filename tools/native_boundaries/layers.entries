@@ -15,8 +15,3 @@ layer build
 in build
 layer commands
 in commands main
-
-# Known imports in the wrong direction. These numbers only go down.
-knots check link 7
-knots check opt 4
-knots base check 1

@@ -63,10 +63,15 @@ default_md = default
 default_days = 1
 default_crl_days = 1
 crl_extensions = crl
+x509_extensions = leaf
 policy = names
 copy_extensions = copy
 [ names ]
 commonName = supplied
+# Strict clients ask for both identifiers. OpenSSL 4 does not add them by itself.
+[ leaf ]
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always
 [ crl ]
 authorityKeyIdentifier = keyid:always
 CONFIG

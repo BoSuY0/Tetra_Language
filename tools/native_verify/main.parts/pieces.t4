@@ -1191,6 +1191,13 @@ uses io:
     return inner && !has_lists(t) && matched >= 0 && !var_given[matched] &&
         lines.prefix(written_type(t), "String")
 
+// Whether this variable is the other one or depends on it.
+func leads_to(from: Int, target: Int) -> Bool:
+    var k = from
+    while k >= 0 && k != target:
+        k = var_from[k]
+    return k >= 0
+
 // The variable that the value of a new name depends on, or -1.
 func lent_from(t: Int, inner: Bool, open: Bool) -> Int
 uses io:
@@ -1432,7 +1439,10 @@ uses io:
     if target >= 0:
         var_gone[target] = false
         var_built[target] = var_built[target] || spelled
-        var_from[target] = lent_from(var_type[target], false, true)
+        let from = lent_from(var_type[target], false, true)
+        // A variable that gets a part of its own value keeps the owner of that value.
+        if !leads_to(from, target):
+            var_from[target] = from
         var_keeps[target] = false
         var_behind[target] = -1
     if fresh >= 0:

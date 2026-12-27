@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+tool_label="release/v1_0/reproducible-build"
+source "$(dirname "${BASH_SOURCE[0]}")/tool-common.sh"
+
 report_path=""
 source_path="examples/apps/ui/ui_web_smoke.tetra"
 targets=("linux-x64" "macos-x64" "windows-x64" "wasm32-wasi" "wasm32-web")
@@ -12,34 +15,6 @@ Usage: bash scripts/release/reproducible-build.sh --report PATH [--source
 
 Produces a reproducibility proof JSON for every v1 build-only/release target.
 USAGE
-}
-
-require_flag_value() {
-  local flag="$1"
-  local value="${2:-}"
-  if [[ -z "$value" ]]; then
-    echo "release/v1_0/reproducible-build: ${flag} requires a path" >&2
-    exit 2
-  fi
-}
-
-normalize_relative_dash_path() {
-  local path="$1"
-  if [[ "$path" == -* ]]; then
-    printf './%s' "$path"
-  else
-    printf '%s' "$path"
-  fi
-}
-
-prepare_output_file_path() {
-  if [[ -d "$report_path" || -L "$report_path" ]]; then
-    echo "release/v1_0/reproducible-build: refusing to use directory report path: $report_path" >&2
-    exit 2
-  fi
-  local parent_dir
-  parent_dir="$(dirname "$report_path")"
-  mkdir -p -- "$parent_dir"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -84,48 +59,6 @@ trap 'rm -rf "$tmp_dir"' EXIT
 build_a_dir="$tmp_dir/a"
 build_b_dir="$tmp_dir/b"
 mkdir -p "$build_a_dir" "$build_b_dir"
-
-json_escape() {
-  local s="${1-}"
-  s="${s//\\/\\\\}"
-  s="${s//\"/\\\"}"
-  s="${s//$'\n'/\\n}"
-  printf '%s' "$s"
-}
-
-sha256_file() {
-  local file="$1"
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$file" | awk '{print $1}'
-    return 0
-  fi
-  if command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$file" | awk '{print $1}'
-    return 0
-  fi
-  if command -v openssl >/dev/null 2>&1; then
-    openssl dgst -sha256 "$file" | awk '{print $NF}'
-    return 0
-  fi
-  echo \
-    "release/v1_0/reproducible-build: no sha256 tool found (expected sha256sum, shasum, or \
-openssl)" >&2
-  exit 1
-}
-
-target_ext() {
-  case "$1" in
-    windows-x64)
-      printf '.exe'
-      ;;
-    wasm32-wasi | wasm32-web)
-      printf '.wasm'
-      ;;
-    *)
-      printf ''
-      ;;
-  esac
-}
 
 artifact_base_path() {
   local path="$1"

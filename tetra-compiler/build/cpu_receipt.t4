@@ -11,7 +11,7 @@ import lib.core.wire as wire
 import link.artifact as artifact
 import base.output as bin
 import base.json_writer as json
-import link.receipts as receipts
+import base.receipts as receipts
 import base.cpu as cpu
 import base.host as host
 import base.errors as errors

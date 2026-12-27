@@ -94,3 +94,11 @@ uses io:
     files.close(watcher)
     watcher = -1
     return 1
+
+func little(data: borrow w.Buffer, at: Int, size: Int) -> Int:
+    var n = 0i64
+    var i = size
+    while i > 0:
+        i -= 1
+        n = n * 256i64 + w.byte_at(data, at + i) as i64
+    return n as Int

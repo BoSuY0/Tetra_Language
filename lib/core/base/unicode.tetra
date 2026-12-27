@@ -1,0 +1,28 @@
+// Unicode 17 properties of a code point, from one table for all text code.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Bool:
+//     // CR and LF have the grapheme breaks 1 and 2.
+//     return lib.core.base.unicode.properties(10) & 15 == 2
+// ```
+module lib.core.base.unicode
+
+// What a value outside of Unicode gets: only the category of an unassigned code point.
+const OUTSIDE: Int = 5 << 23
+
+// Return all properties of a code point in one number. From the lowest bit:
+//  0, 4 bits  grapheme break, in the order of UAX #29: Other, CR, LF, Control, Extend, ZWJ,
+//             Regional_Indicator, Prepend, SpacingMark, L, V, T, LV, LVT
+//  4, 1 bit   Extended_Pictographic
+//  5, 2 bits  Indic conjunct break: None, Consonant, Linker, Extend
+//  7, 5 bits  bidi class
+// 12, 2 bits  paired bracket: none, open, close
+// 14, 3 bits  distance to the other bracket of the pair, plus 3
+// 17, 6 bits  line break
+// 23, 3 bits  category: other, Pi, Pf, Mn, Mc, Cn
+// 26, 1 bit   wide in East Asian text
+pub func properties(codepoint: Int) -> Int:
+    if codepoint < 0 || codepoint > 0x10ffff:
+        return OUTSIDE
+    let block = BLOCKS[PAGES[codepoint >> 9] as Int * 32 + (codepoint >> 4 & 31)] as Int
+    return RECORDS[NUMBERS[block * 16 + (codepoint & 15)] as Int]

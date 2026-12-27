@@ -1,0 +1,26 @@
+// The interned text of tokens: names of several source files can be compared by their number.
+module check.labels
+
+import base.corpus as corpus
+import base.output as bin
+import base.spelling as str
+import check.lexer as lex
+
+// A string literal gives its text without the quotes.
+pub func token(t: Int) -> Int
+uses io:
+    if lex.kind(t) == 3:
+        return str.intern(corpus.view(lex.begin(t) + 1, lex.end(t) - lex.begin(t) - 2))
+    return str.intern(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+
+// The text of all tokens up to `end`, without the spaces between them.
+pub func path(t: Int, end: Int) -> Int
+uses io:
+    if end <= t + 1:
+        return token(t)
+    let pos = bin.pos()
+    var i = t
+    while i < end:
+        bin.append(corpus.view(lex.begin(i), lex.end(i) - lex.begin(i)))
+        i += 1
+    return str.capture(pos)

@@ -21,7 +21,7 @@ import check.layout as layout
 import check.stack as stack
 import check.stored as stored
 import codegen.fault_abi as fault
-import opt.lifetime as lifetime
+import check.lifetime as lifetime
 import check.symbols as sym
 
 // The nodes. A memory operand is the base, the index with its scale and the value as offset.

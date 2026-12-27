@@ -40,7 +40,6 @@ var given_next: ptr
 var nest: Int
 var nest_given: [1024]Int
 var nest_level: [1024]Int
-var nest_token: [1024]Int
 
 pub func in_arena() -> Bool:
     return arena_depth > 0 && arena_owner == sym.current()
@@ -443,7 +442,6 @@ uses io:
         level = arena_level(id)
     if level < arena_depth && (nest_level[nest] < 0 || level < nest_level[nest]):
         nest_level[nest] = level
-        nest_token[nest] = first
     return give(-level, first)
 
 func check_given(from: Int, level: Int) -> Int

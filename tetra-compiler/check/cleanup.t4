@@ -94,7 +94,7 @@ pub func transfer(id: Int) -> Int
 uses io:
     disturb(id)
     let base = places.payload_base(id)
-    if base != 0 && dropping != 2:
+    if base != 0 && dropping != 2 && !places.subject_kept():
         // The new owner takes every column. The matched value keeps none,
         // or its cleanup would release the payload once more.
         var words = 1

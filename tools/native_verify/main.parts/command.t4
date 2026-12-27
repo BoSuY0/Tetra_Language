@@ -259,6 +259,9 @@ uses io, link:
     load_changes()
     load_past()
     if options.affected:
+        if !options.budget_given:
+            // The tests that read a changed file decide. See likely.t4 for the others.
+            options.budget = 600
         keep_affected()
     load_costs()
     make_plan()

@@ -76,7 +76,7 @@ lib.core.collections.storage
 005211d2ef3cf5dffdfe0776c0ff9ceda4acc7e2d111add3c0920fdc01fc21c1
 lib.core.collections.vector
 +lib/core/collections/vector.tetra
-10a0d2de61cd9a264becbd04128ca325062ce66a9769c58684afaf49e558fa5f
+67a79d0d87ffafa4212863453478f42ee155b5d1c8a4347d2a41badea64c8b8a
 lib.core.component
 +packages/tetra-surface/lib/core/surface/component.tetra
 f0295145fb723e16cb56169229a37095b684309d60e3a441a6c86449e1d3a151
@@ -131,6 +131,9 @@ fefa40a0cfc9c1d4442a27f671d73bbcfb1d5a931f99a671f6d3f289b538905e
 lib.core.crypto.sha512
 +lib/core/crypto/sha512.tetra
 f5d34aac02c73c677d2463715a22e9c3f49a7bd7c4ec5ef61acd0b4e27457318
+lib.core.data.text_output
++lib/core/data/text_output.tetra
+66ced85d6e012c617297791c5a54857961696539e162ac6419a6cfdf87d2ab28
 lib.core.draw
 +packages/tetra-surface/lib/core/surface/draw.tetra
 2bfd96b61345de4ee79289f73846e62253e5c6ad6d1a22b13b2b848d6ee9e420
@@ -154,7 +157,7 @@ lib.core.fs.path
 9d5af9b10fa24d74ab646715109606c2ffb34efc79759b4a1d6489c2fa3670db
 lib.core.http
 +lib/core/io/http.tetra
-5b091cc13f2efb9bc3b924921fd483cbadf61745263c343d67143f9293d85afb
+1cf6ecb8f71375fe98ab4fc9b45b6938d3ab78a34529f44e1afc409d7bb84de7
 lib.core.http.client
 +lib/core/http/client.tetra
 f6b43d49572765fd3eaf822d7f1f7da545c65517f2db5e93f06b1ae84b391f33
@@ -226,7 +229,7 @@ lib.core.io.buffered
 e157c95599a02d736df16c1ecbb45c34d964f53f821aa6d561c0e13694b14b93
 lib.core.json
 +lib/core/data/json.tetra
-4421a92556bd6c3611b5444b0dd27168d7d3d93ef24fb849550a881ac8eeae30
+056812d73cd2232dd990a2a79f7b54b6e56bd68824b592343aa02fad512631dc
 lib.core.json.codec
 +lib/core/json/codec.tetra
 a0115b9529d1ae8fcf7345a43174a7ebbb69d9cd979d2611521151440b23b667
@@ -427,7 +430,7 @@ b2b16faf923b53946f7819104351ffe1d995918d2b3bce397b998af16a7c55a7
 +packages/tetra-surface/lib/core/surface/text.parts/bidi_linebreak.tetra
 7db9b651962d4f8776fa86523528e1a147bcbcbe96d3fea808b5b51c9e3223e9
 +packages/tetra-surface/lib/core/surface/text.parts/grapheme_data.tetra
-88c9d86862ae9ad7e37f762f9d5271718e133469fecaab82eb29418ef83e2577
+b81bef1d259b8992650fe3fe8a788f495a4395358db0ca89eea74142a56e7e35
 lib.core.time
 +lib/core/base/time.tetra
 5d4cd4cee58ac40621e71c6b24d09cd32686033d9e9692cbfbfca5d013c52d7e

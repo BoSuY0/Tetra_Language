@@ -95,7 +95,7 @@ books" below means these runs. They do not promote the target.
   - **Current evidence and boundary:** x64 has a scheduler-restriction regression smoke for broader
     multi-spawn plus staged typed-task behavior. x32 has self-host actors/task/task-group smokes
     for two spawned actors/tasks, plus typed-task, staged typed-task, typed task-group, and
-    actor-state runtime smokes, and keeps the ABI-report diagnostics for actor fanout above 2. The
+    actor-state runtime smokes. The
     address space of x86 ends the 70,000 living actors of the largest case.
 
 - **Surface:** Tetra Surface runtime

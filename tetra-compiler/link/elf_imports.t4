@@ -5,7 +5,7 @@ module link.elf_imports
 import check.lexer as lex
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.elf_input as elf
+import base.elf_input as elf
 import base.output as bin
 import link.reloc as rel
 import link.relocatable as obj
@@ -13,6 +13,7 @@ import base.files as files
 import base.host as host
 import base.corpus as corpus
 import base.errors as errors
+import base.spelling as str
 
 var requests: [4096]Int
 var types: [4096]Int
@@ -151,31 +152,70 @@ func library_place(i: Int) -> String:
         return "/usr/lib/"
 
 // A library without open requests only has to exist. Nobody reads it, so its bytes do not count.
-func open_at(root: borrow String, library: borrow String, path: inout wire.Buffer) -> Int
+func open_at(root: borrow String, library: wire.View, whole: Bool, path: inout wire.Buffer) -> Int
 uses io:
-    if !wire.put_text(path, 0, root) || !wire.put_text(path, root.len, library):
+    if !wire.put_text(path, 0, root) || !wire.put_view(path, root.len, library):
         return errors.fail("invalid system library path")
     let name = wire.view(path, 0, root.len + library.len)
-    if pending == 0:
+    if !whole:
         return files.input(name)
     return files.source(name)
 
-func open_library(name: borrow String) -> Int
+func open_library(name: wire.View, whole: Bool) -> Int
 uses io:
     var path = wire.allocate(512)
     var fd = -1
     for i in 0..<PLACES:
         if fd < 0:
-            fd = open_at(library_place(i), name, path)
+            fd = open_at(library_place(i), name, whole, path)
     wire.close(path)
     return fd
 
-pub func library(name: borrow String) -> Int
+// The name that a library gives itself, or 0.
+func own_name(data: wire.View) -> Int
+uses io:
+    // A script for the linker can stand in the place of a library.
+    if data.len < 64 || elf.word(data, 0) != 0x464c457f:
+        return 0
+    let table = elf.sections(data, 3)
+    var width = 16
+    if host.i386():
+        width = 8
+    for i in 1..<elf.count(data):
+        let h = table + i * elf.stride()
+        if elf.word(data, h + 4) == 6:
+            let start = elf.bytes(data, h)
+            let strings = elf.header(data, table, elf.owner(data, h))
+            for row in 0..<elf.size(data, h) / width:
+                let at = start + row * width
+                if elf.word(data, at) == 14:
+                    return str.intern(elf.text(data, strings, elf.word(data, at + width / 2)))
+    return 0
+
+// A library with several versions has the name that the linker finds on this computer. A computer
+// without the file for the linker gets the usual name.
+pub func version(file: borrow String, usual: borrow String) -> wire.View
+uses io:
+    var id = 0
+    if !host.check_program():
+        let fd = open_library(wire.text_view(file), true)
+        if fd >= 0:
+            var storage = wire.allocate(33554432)
+            let n = files.contents(fd, storage)
+            linux.close(fd as i64)
+            if n > 0:
+                id = own_name(wire.view(storage, 0, n))
+            wire.close(storage)
+    if id == 0:
+        id = str.literal(usual)
+    return str.text(id)
+
+pub func library(name: wire.View) -> Int
 uses io:
     // A check does not ask which library has the symbol, so it opens none of the machine.
     if host.sharedlib() || host.check_program():
         return 0
-    let fd = open_library(name)
+    let fd = open_library(name, pending != 0)
     if fd < 0:
         return errors.fail("missing system library for dynamic executable")
     if pending == 0:

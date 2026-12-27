@@ -58,6 +58,8 @@ var producer: Int
 // The low bits describe the result. The high bits are a stack mark
 // so that an index, scalar subexpression or deep copy can discard its inputs.
 var inputs: [4096]Int
+// The name of each input in the text, or zero.
+var input_names: [4096]Int
 var moved_fields: [256]Int
 var moved: Int
 var return_parameter: Int
@@ -165,7 +167,7 @@ pub func unknown_text(id: Int) -> Bool:
         sym.view(id) == 0 && sym.origin(id) == 0
 
 pub func private_result() -> Bool:
-    return sources & (REFERENCES | LITERAL) == 0 && sources >> INPUT_SHIFT == 0
+    return sources & (REFERENCES | GLOBAL | LITERAL) == 0 && sources >> INPUT_SHIFT == 0
 
 // The same, and no other owner has lent a part of it.
 pub func new_result() -> Bool:
@@ -185,18 +187,26 @@ pub func from_caller() -> Bool:
 
 // Program text needs no owner, so a literal can take an owned place.
 pub func private_text() -> Bool:
-    return sources & REFERENCES == 0 && sources >> INPUT_SHIFT == 0
+    return sources & (REFERENCES | GLOBAL) == 0 && sources >> INPUT_SHIFT == 0
 
 pub func new_text() -> Bool:
     return private_text() && sources & SHARED == 0
 
-// The same for one argument,  next to the inputs of the earlier ones.
+// Whether the value since this mark names nothing. A value that has got storage of its own also
+// drops the inputs of the arguments before it, until combine() puts them back.
+func names_nothing(before: u64) -> Bool:
+    return sources >> INPUT_SHIFT <= before as Int >> INPUT_SHIFT
+
+// The same for one argument, next to the inputs of the earlier ones.
 pub func unowned_text(before: u64) -> Bool:
-    return sources & REFERENCES == 0 &&
-        sources >> INPUT_SHIFT == before as Int >> INPUT_SHIFT
+    return sources & (REFERENCES | GLOBAL) == 0 && names_nothing(before)
 
 // The record keeps the String that one of its fields names.
 pub func text_field() -> Int:
+    if sources & REFERENCES == loans.BORROWED && sources >> INPUT_SHIFT == 1 &&
+       sym.source_flags(inputs[0]) & ELEMENT != 0:
+        // The variable of a loop has a list of its function. A new owner of the text gets a share.
+        unborrow()
     if sources & REFERENCES != 0:
         return sources
     return state(sources | LOCAL)
@@ -228,8 +238,7 @@ pub func returns_record(ty: Int) -> Bool:
 
 // Whether an argument has no owner outside of the call.
 pub func ownerless(before: u64) -> Bool:
-    return sources & (REFERENCES | LITERAL) == 0 &&
-        sources >> INPUT_SHIFT == before as Int >> INPUT_SHIFT
+    return sources & (REFERENCES | LITERAL) == 0 && names_nothing(before)
 
 pub func private_callbacks() -> Bool:
     return sources & CALLBACK_INPUT == 0
@@ -237,8 +246,7 @@ pub func private_callbacks() -> Bool:
 // Whether the closures of this value came from a call or left their owner.
 pub func fresh_callbacks(before: u64) -> Bool:
     return sources & ENVIRONMENT != 0 &&
-        sources & (CALLBACK_INPUT | PARAMETER | loans.BORROWED) == 0 &&
-        sources >> INPUT_SHIFT == before as Int >> INPUT_SHIFT
+        sources & (CALLBACK_INPUT | PARAMETER | loans.BORROWED) == 0 && names_nothing(before)
 
 // Whether the value can have a closure with storage of its own.
 pub func holds_closures() -> Bool:
@@ -258,8 +266,8 @@ uses io:
     for k in inputs_at(before)..<inputs_now():
         if inputs[k] != id && sym.derived(inputs[k], id):
             return true
-    var i = carried
-    while i != 0 && i != list(before):
+    var i = first_loan()
+    while i > list(before):
         let loan = loan_of(i)
         if places.lent_by(loan, id, sym.token(id), path) && reads_name(id, path, start):
             // The result of a call can turn out to name nothing of its argument.
@@ -369,6 +377,7 @@ uses io:
     if count >= 4096:
         return lex.error(sym.token(id), "too many inputs to a raw view")
     inputs[count] = id
+    input_names[count] = 0
     sources += 1 << INPUT_SHIFT
     if id <= 65536 + sym.size(sym.current()) && sym.mode(sym.current(), id - 65537) == 1:
         sources = sources | PARAMETER
@@ -479,6 +488,7 @@ uses io:
     if count >= 4096:
         return lex.error(sym.token(id), "too many closure inputs")
     inputs[count] = id
+    input_names[count] = 0
     return state((sources | loans.BORROWED) + (1 << INPUT_SHIFT))
 
 // The next place of the value has its own share of every closure in it.
@@ -543,8 +553,20 @@ uses io:
         if count >= 4096:
             return lex.error(sym.token(id), "too many inputs to a view")
         inputs[count] = id
+        input_names[count] = lex.at() - 1
         sources += 1 << INPUT_SHIFT
     return id
+
+// The path from this input to its part that the value names, for the loan of a binding.
+func path_of(i: Int) -> Int:
+    let name = input_names[i]
+    if name == 0 || sym.local_id(name) != inputs[i]:
+        return 0
+    if lex.is(name - 1, lex.ASSIGN) && places.end(name) == lex.at():
+        return name * 2 + 1
+    if !lex.member(name + 1):
+        return 0
+    return name * 2
 
 // Check each argument or result arm with its own flags. Keep earlier
 // inputs on the stack so this expression cannot overwrite them.
@@ -633,6 +655,10 @@ func forwards(id: Int, ty: Int) -> Bool:
     let next = start + 2
     return lex.kind(next) == 0 || lex.line(next) != lex.line(next - 1) &&
         lex.col(next) <= sym.margin(id)
+
+// The value goes to a global. A closure with storage in it needs an owner there.
+pub func global_callback(t: Int) -> Int:
+    return environments.require_copy(producer, t, true)
 
 // A non-consuming parameter may pass a callback through to a result only
 // if the caller supplied a shareable snapshot. A projection of that value
@@ -756,9 +782,9 @@ uses io:
     if !contains(ty, 0):
         return id
     for i in 0..<sources >> INPUT_SHIFT:
-        sym.depend(id, inputs[i])
+        sym.depend(id, inputs[i], 0)
     sym.track_source(id, ELEMENT)
-    return capture(id)
+    return sym.set_view(id, loans.BORROWED | sources & PARAMETER)
 
 // A loop reads every element, so none may be missing.
 pub func whole_items(t: Int) -> Int
@@ -865,6 +891,8 @@ uses io:
         // The matched value can have the list from somebody else on one path.
         carried = lent
         extract(ty)
+    else:
+        second_owners(lent)
     cleanup.transfer(id)
     return sym.consume(id, name)
 
@@ -1040,8 +1068,10 @@ uses io:
     var site = sym.token(id)
     if id <= 65536 || sym.inout_binding(id):
         site = lex.at() - 1
-    if sources & GLOBAL != 0:
-        return lex.ownership(sym.token(id), "process root cannot escape via a local alias")
+    // A local name only lends the storage, and the loan ends with a new value of the global.
+    if sources & GLOBAL != 0 && (id <= 65536 || sym.inout_binding(id)):
+        return lex.ownership(sym.token(id),
+            "storage of a global cannot get a second owner; use .copy()")
     if id > 65536 && sources & (LITERAL | COPIED_TEXT) != 0 && contains(ty, 0):
         sym.track_source(id, sources & (LITERAL | COPIED_TEXT))
     if id > 65536 && sources & LITERAL == 0 && sources & LOCAL != 0 && textual(ty, 0):
@@ -1084,7 +1114,7 @@ uses io:
         while at < sources >> INPUT_SHIFT:
             if sym.record(ty) && sym.derived(id, inputs[at]) && id != inputs[at]:
                 sym.track_source(id, REPEATED)
-            sym.depend(id, inputs[at])
+            sym.depend(id, inputs[at], path_of(at))
             if sym.flat_slice(ty):
                 places.take_over(inputs[at] - 65536, lex.at() - 1)
             at += 1
@@ -1231,6 +1261,24 @@ func value_source(ty: Int) -> Bool:
     return_parameter = owner
     return true
 
+// Whether the value of the present expression is storage that only the environment keeps.
+pub func of_capture(before: u64) -> Bool
+uses io:
+    if sources & loans.BORROWED != 0:
+        return false
+    return names_capture(before)
+
+// The same, also for a part that the value has only borrowed.
+pub func names_capture(before: u64) -> Bool
+uses io:
+    let first = inputs_at(before)
+    if sources & PARAMETER == 0 || sources >> INPUT_SHIFT <= first:
+        return false
+    for i in first..<sources >> INPUT_SHIFT:
+        if !captured(inputs[i]):
+            return false
+    return true
+
 // The environment keeps a captured String. The caller gets a copy of it.
 pub func detach_capture(ty: Int) -> Bool
 uses io:
@@ -1241,12 +1289,8 @@ uses io:
         restore(0)
         text_copy()
         return true
-    if ty != 3 || sym.borrowed_result(sym.current()) || sources & PARAMETER == 0 ||
-       sources & loans.BORROWED != 0 || sources >> INPUT_SHIFT == 0:
+    if ty != 3 || sym.borrowed_result(sym.current()) || !of_capture(0u64):
         return false
-    for i in 0..<sources >> INPUT_SHIFT:
-        if !captured(inputs[i]):
-            return false
     ir.emit(ir.STRING_COPY, 3, 0)
     leases.set(0)
     restore(0)

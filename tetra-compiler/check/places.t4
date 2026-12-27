@@ -35,6 +35,10 @@ const FREED: Int = 20
 const RENEWED: Int = 21
 // The value that an earlier turn has left in the binding can have ended.
 const STALE: Int = 22
+// The binding has a share of a list that this loan names.
+const ALIAS: Int = 23
+// This part of the value of the binding has no other owner from the start.
+const OWN_PART: Int = 24
 
 // Store bindings, resource state and slot initialization in the same
 // branch journal as moves. Positive facts require all paths to agree.
@@ -82,7 +86,6 @@ var closed: [4096]u8
 var receivers: [16384]Int
 var indices: [16384]Int
 var unstable: [4096]u8
-var repeated_name: Int
 var holes: Int
 var repeated: Int
 var loop_base: Int
@@ -128,6 +131,8 @@ var held_path: [8192]Int
 var held_write: [8192]Int
 var inherited: [4096]u8
 var renamed: [4096]u8
+// How the leases follow the lists of the binding.
+var listed: [4096]u8
 var releases: [8192]u8
 var count: Int
 var registering: Bool
@@ -142,7 +147,6 @@ pub func enter() -> Int:
     changes = 0
     direct_argument = 0
     holes = 0
-    repeated_name = 0
     repeated = 0
     loop_base = 0
     asked = 0
@@ -151,6 +155,7 @@ pub func enter() -> Int:
     dead = false
     end_count = 0
     lends = false
+    aliased = false
     frees = false
     forget_turns()
     count = 0
@@ -166,8 +171,6 @@ uses io:
     touched[slot] = 0
     set_note(TEXT_TOUCHED + slot, 0)
     set_note(CARRIES + slot, 0)
-    if t == repeated_name:
-        unstable[slot] = 1u8
     heads[slot] = 0u16
     heads[slot + ALIASES] = 0u16
     heads[slot + CELLS] = 0u16
@@ -184,6 +187,15 @@ uses io:
     inherited[slot] = 0u8
     renamed[slot] = 0u8
     return slot
+
+pub func lists(slot: Int, how: Int) -> Int:
+    listed[slot] = how as u8
+    return slot
+
+// Whether the leases judge what the binding in the slot has of this owner. They know which of the
+// lists has gone where, and a loan does not.
+func judged(slot: Int, owner: Int) -> Bool:
+    return listed[slot] != 0 && owner > 65536 && listed[owner - 65536] == 3u8
 
 // The scope of this binding ends. Its entries belong to a path that is over, so its slot must
 // not lead to them any more. A loan can still ask whether the value had moved out.
@@ -593,18 +605,6 @@ uses io:
         slot -= 1
     return t
 
-// Independent pattern scopes may reuse a binding name. Do not let
-// either occurrence serve as a proof of a stable element index.
-pub func redeclare(t: Int) -> Int
-uses io:
-    repeated_name = t
-    var i = holes
-    while i > 0:
-        if indices[i] < 0 && lex.name(-indices[i]) == lex.name(t):
-            return lex.ownership(receivers[i], "collection element take requires a stable index")
-        i -= 1
-    return t
-
 pub func expose(id: Int, token: Int, live: Int, t: Int) -> Int
 uses io:
     stable(0, live, token, t)
@@ -887,6 +887,20 @@ pub func gone(slot: Int) -> Bool:
         return closed[slot] == LEAVES as u8
     return blocked(slot, 0) != 0
 
+// Whether no part of the binding can be read any more.
+pub func wholly_gone(slot: Int) -> Bool:
+    if closed[slot] != 0:
+        return closed[slot] == LEAVES as u8
+    var i = heads[slot] as Int
+    while i != 0:
+        let whole = paths[i] == 0 || paths[i] > 0 && end(paths[i]) == paths[i] + 1
+        if reasons[i] == RESTORE as u8 && whole:
+            return false
+        if whole && reasons[i] != 0 && !restored(i):
+            return true
+        i = previous[i] as Int
+    return false
+
 pub func mutate(id: Int) -> Int:
     if id > 65536:
         updates[id - 65536] += 1
@@ -1098,6 +1112,20 @@ uses io:
     pending(slot, 0, t)
     return record(slot, 0, MOVE, t)
 
+// The same for one part of the binding.
+pub func invalidate_part(slot: Int, path: Int, t: Int) -> Int
+uses io:
+    pending(slot, path, t)
+    return record(slot, path, MOVE, t)
+
+// Whether this path leads into an element. Nobody knows which elements have the same storage.
+pub func inside_element(path: Int) -> Bool:
+    return path > 0 && lex.is(end(path), lex.LEFT) && !whole_element(path)
+
+// An element with lists leaves its list when a binding gets it.
+pub func whole_element(path: Int) -> Bool:
+    return path > 0 && lex.is(place_end(path) - 1, lex.RIGHT)
+
 // The same for the part that this loan of the binding names, if it is known.
 pub func invalidate_lent(slot: Int, holder: Int, t: Int) -> Int
 uses io:
@@ -1110,7 +1138,7 @@ uses io:
                 return invalidate(slot, t)
             path = writeback.lent_path(loan)
         i = next_loan(holder, i)
-    if path <= 0:
+    if path <= 0 || inside_element(path):
         return invalidate(slot, t)
     pending(slot, path, t)
     return record(slot, path, MOVE, t)
@@ -1162,6 +1190,16 @@ func renewing(t: Int) -> Bool:
         first -= 1
     return first != t && lex.name(first) == lex.name(t) && lex.is(first + 1, lex.ASSIGN)
 
+// The next move takes a name of a part away, but the value keeps the part.
+var subject_stays: Bool
+
+pub func keep_subject(keeps: Bool) -> Int:
+    subject_stays = keeps
+    return changes
+
+pub func subject_kept() -> Bool:
+    return subject_stays
+
 pub func consume(slot: Int, path: Int, t: Int) -> Int
 uses io:
     var index = slot
@@ -1189,6 +1227,8 @@ uses io:
             reason = CONSUMED
         record(index, field, reason, t)
         revoked[changes] = part
+        if subject_stays:
+            break
         part = labels[index]
         index = parents[index] as Int
         field = 0
@@ -1340,6 +1380,28 @@ pub func next_loan(slot: Int, after: Int) -> Int:
         i = previous[i] as Int
     return 0
 
+// The next loan of a list of which the binding has its own share.
+pub func next_alias(slot: Int, after: Int) -> Int:
+    var i = heads[slot] as Int
+    if after != 0:
+        i = previous[after] as Int
+    while aliased && i != 0 && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
+        if reasons[i] == ALIAS as u8:
+            return i
+        i = previous[i] as Int
+    return 0
+
+// Whether any binding has such a loan.
+var aliased: Bool
+
+pub func aliasing() -> Bool:
+    return aliased
+
+pub func lend_alias(slot: Int, loan: Int, t: Int) -> Int
+uses io:
+    aliased = true
+    return record(slot, -16384 - loan, ALIAS, t)
+
 pub func loan_at(i: Int) -> Int:
     return -16384 - paths[i]
 
@@ -1347,6 +1409,18 @@ pub func loan_at(i: Int) -> Int:
 func stands(slot: Int, owner: Int, name: Int) -> Bool:
     return owner == 65536 + slot && closed[slot] == 0 &&
         (tokens[slot] == name || tokens[slot] == -name)
+
+// Two paths lead to different fields of an element, whatever its index is.
+func other_field(a: Int, b: Int) -> Bool:
+    if a <= 0 || b <= 0:
+        return false
+    let i = end(a)
+    let j = end(b)
+    if i - a != j - b || !lex.is(i, lex.LEFT) || !lex.is(j, lex.LEFT):
+        return false
+    let p = behind(i)
+    let q = behind(j)
+    return lex.is(p, lex.DOT) && lex.is(q, lex.DOT) && !lex.same(p + 1, q + 1)
 
 // Two literal indices select different elements.
 func apart(a: Int, b: Int) -> Bool
@@ -1360,6 +1434,74 @@ uses io:
         lex.is(j + 2, lex.RIGHT) && lex.kind(i + 1) == 2 && lex.kind(j + 1) == 2 &&
         lex.number(i + 1) != lex.number(j + 1)
 
+// Whether these tokens name a place: a binding with fields and elements of it.
+pub func place_to(t: Int, stop: Int) -> Bool:
+    return lex.kind(t) == 1 && t < stop && place_end(t) == stop
+
+// The token behind the longest place that starts here.
+pub func place_end(t: Int) -> Int:
+    var p = t + 1
+    while lex.member(p) || lex.is(p, lex.LEFT):
+        if lex.is(p, lex.LEFT):
+            p = behind(p)
+        else:
+            p += 2
+    return p
+
+// The token behind the index that starts with this bracket.
+pub func behind(bracket: Int) -> Int:
+    var open = 1
+    var p = bracket + 1
+    while lex.kind(p) != 0 && open != 0:
+        if lex.is(p, lex.LEFT):
+            open += 1
+        else if lex.is(p, lex.RIGHT):
+            open -= 1
+        p += 1
+    return p
+
+// Whether a loop goes over a list inside of an element of this binding.
+pub func loops_inside(owner: Int, limit: Int) -> Bool
+uses io:
+    for slot in 1..<limit + 1:
+        var i = next_loan(slot, 0)
+        while i != 0:
+            let loan = loan_at(i)
+            let part = writeback.lent_path(loan)
+            if writeback.lender(loan) == owner && writeback.lender_name(loan) < 0 && part > 0 &&
+               lex.is(end(part), lex.LEFT):
+                return true
+            i = next_loan(slot, i)
+    return false
+
+// Whether a new value for the place at a path ends storage of the place at another one. They are
+// different from the first step that differs. A loop goes over a list, which stays the same when
+// its elements change.
+func reaches(path: Int, part: Int, looped: Bool) -> Bool
+uses io:
+    if path <= 0 || part <= 0:
+        return overlaps(part, path)
+    var i = part + 1
+    var j = path + 1
+    while true:
+        let field = lex.member(j) && !lex.is(j + 2, lex.OPEN)
+        if !field && !lex.is(j, lex.LEFT):
+            break
+        if lex.is(i, lex.LEFT) && !field:
+            if lex.is(i + 2, lex.RIGHT) && lex.is(j + 2, lex.RIGHT) && lex.kind(i + 1) == 2 &&
+               lex.kind(j + 1) == 2 && lex.number(i + 1) != lex.number(j + 1):
+                return false
+            i = behind(i)
+            j = behind(j)
+        else if field && lex.member(i) && !lex.is(i + 2, lex.OPEN):
+            if !lex.same(i + 1, j + 1):
+                return false
+            i += 2
+            j += 2
+        else:
+            return field || !looped
+    return true
+
 pub func lent_by(loan: Int, owner: Int, name: Int, path: Int) -> Bool
 uses io:
     let part = writeback.lent_path(loan)
@@ -1367,7 +1509,7 @@ uses io:
         return part == path && writeback.lender(loan) == owner &&
             writeback.lender_name(loan) == name
     return part >= 0 && writeback.lender(loan) == owner && writeback.lender_name(loan) == name &&
-        overlaps(part, path) && !apart(part, path)
+        reaches(path, part, name < 0)
 
 // The storage at this path of the owner is gone. Every loan of it ends in
 // the bindings up to the limit. A read of such a binding is an error.
@@ -1384,7 +1526,7 @@ uses io:
     var slot = 0
     while lends && slot < limit:
         slot += 1
-        if stands(slot, owner, name):
+        if stands(slot, owner, name) || judged(slot, owner):
             continue
         var i = next_loan(slot, 0)
         while i != 0:
@@ -1431,6 +1573,101 @@ uses io:
             writeback.outlived(last, held_path[h])
     return record(id - 65536, -16384 - last, ENDED, t)
 
+// The list at this path of a binding changes under another name, if the condition holds.
+pub func change_under(slot: Int, path: Int, condition: Int, t: Int) -> Int
+uses io:
+    lends = true
+    let last = writeback.loan(65536 + slot, tokens[slot], path, condition)
+    for h in 0..<count:
+        if held[h] as Int == slot && note(TEXT_HELD + h) != 0 &&
+           (!registering || h < prior) && shares(last, held_path[h]):
+            writeback.outlived(last, held_path[h])
+    if ended_before(slot, last):
+        return slot
+    return record(slot, -16384 - last, ENDED, t)
+
+// The last note that a part of the binding with this path got a new value, or zero.
+pub func renewed_part(slot: Int, path: Int) -> Int:
+    var i = heads[slot] as Int
+    while i != 0 && !(renews_part(i) && covers(part_at(i), path)):
+        i = previous[i] as Int
+    return i
+
+func renews_part(i: Int) -> Bool:
+    return reasons[i] == RESTORE as u8 && paths[i] > 0 || reasons[i] == OWN_PART as u8
+
+func part_at(i: Int) -> Int:
+    if reasons[i] == OWN_PART as u8:
+        return -16384 - paths[i]
+    return paths[i]
+
+pub func own_part(slot: Int, path: Int, t: Int) -> Int
+uses io:
+    return record(slot, -16384 - path, OWN_PART, t)
+
+// Whether single fields of the binding got new values.
+pub func partly_renewed(slot: Int) -> Bool:
+    var i = heads[slot] as Int
+    while i != 0:
+        if renews_part(i) && end(part_at(i)) != part_at(i) + 1:
+            return true
+        if reasons[i] == RESTORE as u8 && covers(paths[i], -16384):
+            return false
+        i = previous[i] as Int
+    return false
+
+// Whether the binding has something from this one since the note.
+pub func lent_since(slot: Int, owner: Int, note0: Int) -> Bool
+uses io:
+    var i = heads[slot] as Int
+    while i > note0:
+        if (reasons[i] == LEND as u8 || reasons[i] == ALIAS as u8) &&
+           (writeback.lender(loan_at(i)) == owner || writeback.lender(loan_at(i)) == 65536 &&
+           writeback.lent_under(loan_at(i)) == 0):
+            return true
+        i = previous[i] as Int
+    return false
+
+// The argument that the present function ends as its destructor, or zero.
+var ending_argument: Int
+
+pub func ends_argument(slot: Int) -> Int:
+    ending_argument = slot
+    return slot
+
+// The caller sees this inout argument again. No list in it may have changed under another name,
+// except if the argument has got another value for it since.
+pub func returned_whole(slot: Int, t: Int) -> Int
+uses io:
+    if dead || slot == ending_argument:
+        return slot
+    if blocked(slot, 0) == MOVE:
+        return writeback.claim(0, t, tokens[slot], writeback.TAKEN_LIST)
+    var i = heads[slot] as Int
+    while i != 0 && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
+        if reasons[i] == ENDED as u8:
+            let loan = loan_at(i)
+            let part = writeback.lent_path(loan)
+            if part > 0 && lex.eq(part, "_") && !given_back(slot, i, part):
+                writeback.claim(writeback.lent_under(loan), t, tokens[slot],
+                    writeback.TAKEN_LIST)
+        i = previous[i] as Int
+    return slot
+
+func given_back(slot: Int, at: Int, part: Int) -> Bool:
+    var i = heads[slot] as Int
+    while i > at:
+        if reasons[i] == RESTORE as u8 && paths[i] >= 0 && covers(paths[i], part):
+            return true
+        i = previous[i] as Int
+    return false
+
+// Whether the binding that this loan names is still there.
+pub func lender_stands(loan: Int) -> Bool
+uses io:
+    let owner = writeback.lender(loan)
+    return owner > 65536 && stands(owner - 65536, owner, writeback.lender_name(loan))
+
 // An assignment that found nothing to repair still ends the loans of slices.
 pub func renew(id: Int, path: Int) -> Int
 uses io:
@@ -1471,9 +1708,10 @@ pub func shares_text(id: Int) -> Bool:
 pub func replaced(owner: Int, loan: Int) -> Bool
 uses io:
     var last = changes
-    while last > 0 && !(reasons[last] == LEND as u8 && paths[last] == -16384 - loan):
+    while last > 0 && (reasons[last] != LEND as u8 && reasons[last] != ALIAS as u8 ||
+       paths[last] != -16384 - loan):
         last -= 1
-    var part = writeback.lent_path(loan)
+    var part = writeback.part_path(loan)
     if part == writeback.LIST:
         part = 0
     var i = heads[owner - 65536] as Int
@@ -1487,7 +1725,8 @@ uses io:
 pub func shares(loan: Int, t: Int) -> Bool
 uses io:
     let part = writeback.lent_path(loan)
-    return part == 0 || part == writeback.LIST || part > 0 && overlaps(part, t) && !apart(part, t)
+    return part == 0 || part == writeback.LIST || part > 0 && overlaps(part, t) &&
+        !apart(part, t) && !other_field(part, t)
 
 // Whether a read at this token still sees the part that a binding gave away.
 func given_part(slot: Int, at: Int, t: Int) -> Bool
@@ -1496,7 +1735,8 @@ uses io:
     let part = writeback.lent_path(loan)
     if !stands(slot, writeback.lender(loan), writeback.lender_name(loan)):
         return true
-    if part > 0 && (!overlaps(part, t) || apart(part, t)) || blocked(slot, t) != 0:
+    if part > 0 && (!overlaps(part, t) || apart(part, t) || other_field(part, t)) ||
+       blocked(slot, t) != 0:
         return false
     var i = heads[slot] as Int
     while i != 0 && i != at:
@@ -1522,7 +1762,7 @@ uses io:
         let token = note(END_TOKEN + k)
         let owner = note(END_OWNER + k)
         if token >= loop_tokens[loop_depth] && token < t && owner <= 65536 + repeated &&
-           lent_by(loan, owner, note(END_NAME + k), note(END_PATH + k)):
+           !judged(slot, owner) && lent_by(loan, owner, note(END_NAME + k), note(END_PATH + k)):
             writeback.outlived(writeback.ended_at(loan, note(END_FACT + k)), t)
     return 0
 
@@ -1612,11 +1852,16 @@ uses io:
         if slot <= repeated && reasons[i] == EMPTY as u8 && !restored(i):
             return lex.ownership(t, "collection element must be restored on every loop path")
         if slot <= repeated && owners[slot] != 0 && gone(slot) && reasons[i] != STALE as u8 &&
-           !(paths[i] == 0 && unread(slot)):
+           !about_lenders(i) && !(paths[i] == 0 && unread(slot)):
             if reasons[i] == CONSUMED as u8 && lex.kind(paths[i]) == 1:
                 return next_turn(paths[i])
             return lex.ownership(t, "outer owner must be reinitialized on every loop path")
     return t
+
+// Whether the note tells only whose storage the binding names.
+func about_lenders(i: Int) -> Bool:
+    let reason = reasons[i] as Int
+    return reason == LEND || reason == ENDED || reason == ALIAS || reason == OWN_PART
 
 // A break or continue leaves its current branch. Keep the states that
 // can reach the loop exit without applying them to a sibling branch.
@@ -1632,6 +1877,7 @@ uses io:
                 reasons[i] == MOVE as u8 && paths[i] == 0 && owners[slot] == 0
             let kept = reasons[i] == WATCH as u8 || reasons[i] == LEND as u8 ||
                 reasons[i] == ENDED as u8 || reasons[i] == SHARED as u8 ||
+                reasons[i] == ALIAS as u8 ||
                 reasons[i] == STALE as u8
             if slot > repeated || !moved && !kept || restored(i):
                 continue
@@ -1805,7 +2051,11 @@ uses io:
         if slot < ALIASES && ways > 1 && reasons[i] == CONSUMED as u8:
             revoked[i] = MERGED
         if reasons[i] == FILLED as u8 && paths[i] != 0 && ways > 1 && !all_filled(mark, i, ways):
-            reasons[i] = 0u8
+            if paths[i] < 0:
+                // The name of an index says nothing about the element that a way has filled.
+                paths[i] = 0
+            else:
+                reasons[i] = 0u8
         // A finalization observed on an incoming path may reach the use.
         // There is no projection path in a resource entry. Keep this flag
         // for the diagnostic without scanning sibling arms at every join.

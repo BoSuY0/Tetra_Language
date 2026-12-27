@@ -1,0 +1,46 @@
+# The words of the editor grammars and the word table of the compiler (tools/editor_words).
+( grammars
+$ /usr/bin/mkdir -p editors/vscode/syntaxes editors/tree-sitter-tetra/queries
+p editors/vscode/syntaxes/tetra.tmLanguage.json @/editors/vscode/syntaxes/tetra.tmLanguage.json
+p editors/tree-sitter-tetra/queries/highlights.scm \
+  @/editors/tree-sitter-tetra/queries/highlights.scm
+p editors/tree-sitter-tetra/grammar.js @/editors/tree-sitter-tetra/grammar.js
+)
+= the grammars of the repository know every word
+. grammars
+$ {words} editors
+> know the words of the compiler
+= a forgotten word is found and written
+. grammars
+~ editors/vscode/syntaxes/tetra.tmLanguage.json|async|union
+~ editors/tree-sitter-tetra/queries/highlights.scm| "await"|
+$ {words} editors
+? 1
+! tetra.tmLanguage.json: missing word async
+! highlights.scm: missing word await
+! the generated list is old
+$ {words} editors --write
+$ {words} editors
+q editors/tree-sitter-tetra/queries/highlights.scm "loop"
+i editors/tree-sitter-tetra/queries/highlights.scm "await"
+i editors/vscode/syntaxes/tetra.tmLanguage.json |async|
+= a word that the language does not have
+. grammars
+~ editors/vscode/syntaxes/tetra.tmLanguage.json|(if|(elif
+~ editors/tree-sitter-tetra/queries/highlights.scm|"break"|"loop"
+$ {words} editors
+? 1
+! does not know the word elif
+! does not know the word loop
+! no rule uses the word loop
+= a declaration without a rule
+. grammars
+~ editors/tree-sitter-tetra/grammar.js|'closure'|'procedure'
+$ {words} editors
+? 1
+! grammar.js: missing declaration closure
+! no rule uses the word closure
+= wrong arguments
+$ {words}
+? any
+! editor_words DIR

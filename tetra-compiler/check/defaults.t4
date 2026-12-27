@@ -114,11 +114,8 @@ uses io:
         var n = ir.arg(before)
         ir.rewind(before)
         if negative:
-            if ty != 1 && ty != 15 && ty != sym.I8:
-                return lex.error(t, "negative unsigned default")
             n = -n
-        if ty == 4 && n > 255 || ty == 7 && n > 65535:
-            return lex.error(t, "unsigned default out of range")
+        sym.within(t, ty, n as i64)
         lows[slot] = n
         highs[slot] = n >> 31
     else:

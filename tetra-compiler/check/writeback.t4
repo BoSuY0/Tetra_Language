@@ -39,6 +39,13 @@ uses io:
     column.write(fields, 1048576 + used, head)
     return 524288 + used
 
+// Facts name the word of a field by its number, so the numbers stay until the last fact is known.
+func forget_fields() -> Int
+uses io:
+    fields = column.release(fields)
+    used = 0
+    return used
+
 // Replacing a record detaches borrowed fields. Only an owning record
 // retires its old fields. A direct slice cell replacement always retires
 // the old descriptor and therefore requires exclusive ownership.
@@ -97,8 +104,6 @@ uses io:
 
 pub func verify() -> Int
 uses io:
-    fields = column.release(fields)
-    used = 0
     if count == 0:
         changed = column.release(changed)
         return 0

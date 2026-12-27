@@ -16,11 +16,9 @@ import base.inflate as inflate
 import base.stream as stream
 
 const USAGE: String = "unicode [--data DIR] [generate NEW_DIR | verify DIR | --emit NAME]"
-const SURFACE: String = "packages/tetra-surface/lib/core/surface/text.parts/grapheme_data.tetra"
-const ENGINE: String = "packages/tetra-surface/lib/engine/grapheme_data.t4"
+const TABLES: String = "lib/core/base/unicode.parts/tables.tetra"
 var buffer: wire.Buffer
-var surface: Int
-var engine: Int
+var tables: Int
 var corpus: Int
 var array: Int
 
@@ -87,20 +85,15 @@ uses io:
     defer:
         wire.close(buffer)
     let inputs = load_sources(source)
-    make_surface()
-    surface = result("surface",
-        "88c9d86862ae9ad7e37f762f9d5271718e133469fecaab82eb29418ef83e2577")
-    make_engine()
-    engine = result("engine",
-        "e5c01dbb7a63835a856d54b8b8ffade0745312979e151f6506ecd40e72054d61")
+    make_tables()
+    tables = result("tables",
+        "31e61af54ebf88e6cb0a2f6e6e0a69069e67ddf86c43db7330931b0e183a82e6")
     make_corpus()
     corpus = result("corpus",
         "4c425b42fc3f12215db1c4cee01a20cee3ac72b9144908de70d8b47476883d71")
     if emit:
-        if argv.argument(operand, "surface"):
-            return stream.write(1, str.text(surface))
-        if argv.argument(operand, "engine"):
-            return stream.write(1, str.text(engine))
+        if argv.argument(operand, "tables"):
+            return stream.write(1, str.text(tables))
         if argv.argument(operand, "rows"):
             bin.raw("module main\n\n")
             str.emit(array)
@@ -108,8 +101,7 @@ uses io:
         require(argv.argument(operand, "corpus"), USAGE)
         return stream.write(1, str.text(corpus))
     str.emit(inputs)
-    receipt(str.literal("grapheme_data.tetra"), digest.hex(str.text(surface)))
-    receipt(str.literal("grapheme_data.t4"), digest.hex(str.text(engine)))
+    receipt(str.literal("tables.tetra"), digest.hex(str.text(tables)))
     receipt(str.literal("engine_grapheme_corpus.t4"), digest.hex(str.text(corpus)))
     let manifest = str.capture(0)
     if generate || verify:
@@ -122,12 +114,10 @@ uses io:
         else:
             fd = files.directory(-100, str.text(dest), false)
         require(fd >= 0, "cannot open Unicode output directory")
-        product(fd, "grapheme_data.tetra", surface, verify)
-        product(fd, "grapheme_data.t4", engine, verify)
+        product(fd, "tables.tetra", tables, verify)
         product(fd, "engine_grapheme_corpus.t4", corpus, verify)
         product(fd, "unicode.sha256", manifest, verify)
         linux.close(fd as i64)
     else:
-        check(-100, str.literal(SURFACE), surface)
-        check(-100, str.literal(ENGINE), engine)
+        check(-100, str.literal(TABLES), tables)
     return stream.write(1, str.text(manifest))

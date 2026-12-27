@@ -137,7 +137,7 @@ uses io:
                 i = first + 1
                 while lex.eq(i, ".") && lex.kind(i + 1) == 1:
                     i += 2
-                add_effect(s.path(first, i))
+                add_effect(labels.path(first, i))
         else:
             i += 1
     return effects

@@ -108,6 +108,10 @@ uses io:
             return lex.ownership(t, "collection element requires consume, inout or local ownership")
         if sym.aliased(id) && !(storing && views.only_elements(id)):
             let name = sym.token(65536 + sym.dependent(id, 0))
+            if sym.flat_slice(sym.typ(65536 + sym.dependent(id, 0))):
+                return lex.named_owner(t, name, name,
+                    "unaliased collection ownership required: '",
+                    "' borrows a collection element; use .copy()")
             return lex.named_owner(t, name, name, "unaliased collection ownership required: '",
                 "' borrows a collection element")
         if moving:
@@ -137,10 +141,10 @@ uses io:
         i += 2
     if !sym.slice(ty) || sym.fixed(ty):
         return id
-    return leases.unshare(id, offset, ty, t)
+    return leases.unshare(id, offset, ty, 0, t)
 
 // The pass opt.elements finds the type of a record in the instruction that opens its box.
-func observe_cell(item: Int) -> Int
+pub func observe_cell(item: Int) -> Int
 uses io:
     ir.emit(ir.COLLECTION, ir.LIVE_CELL, 2)
     if sym.record(item):
@@ -230,21 +234,25 @@ uses io:
     views.extract(ty)
     return true
 
-// The place of the new element: a frame word with the address of its cell, or for a record
-// two words with the list and the index.
-pub func destination(t: Int, item: Int) -> Int
+// The statement that begins with this path changes the list. Its value can read the list.
+pub func changes(t: Int) -> Int
 uses io:
-    let id = access(t, false, true)
-    loans.take(id, t, 2, loans.mark())
+    return loans.take(access(t, false, true), t, 2, loans.mark())
+
+// The place of an element, whose list and index the operations up to this one have put on the
+// stack: a frame word with the address of its cell, or for a record two words with the list and
+// the index.
+pub func cell(last: Int, item: Int) -> Int
+uses io:
     if sym.record(item) && !elements.boxed_islands(item):
         let place = sym.reserve(16)
         ir.emit(ir.SAVE, place + 8, 0)
         ir.emit(ir.SAVE, place, 0)
         return place
     ir.emit(ir.COLLECTION, ir.CELL, 2)
-    let cell = sym.reserve(8)
-    ir.emit(ir.SAVE, cell, 0)
-    return cell
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    return slot
 
 // Save only a scalar. Never load through a transferred pointer, even
 // when the caller asks for the header after a nested handoff.
@@ -344,3 +352,14 @@ uses io:
     if views.only_elements(id):
         sym.revoke_views(id, t)
     return places.element(id - 65536, t, key(t), false, true)
+
+// A part of an element has got a new value, so the element must be there. Names of the old
+// part end if it owned anything.
+pub func changed(t: Int, owned: Bool) -> Int
+uses io:
+    let id = sym.lookup(sym.owner(sym.current()), t)
+    if sym.ordinal(id) != 0:
+        return id
+    if owned && views.only_elements(id):
+        sym.revoke_views(id, t)
+    return places.element(id - 65536, t, key(t), false, false)

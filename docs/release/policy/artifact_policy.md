@@ -113,8 +113,8 @@ report directory.
 - Regenerate command:
   `TETRA_SECURITY_REVIEW_SIGNOFF=<path> bash scripts/release/v0_2_0/gate.sh`.
 - Required flags: `--report-dir <dir>`.
-- Notes: the archive must satisfy
-  `docs/checklists/v0_2_0_release_gate.md#final-verification-matrix`.
+- Notes: the archive must satisfy the final verification matrix of the `v0.2.0` release
+  checklist, see [removed documents](../../spec/policy/reference_names.md#removed-documents).
 
 ### v0.2.0 Quick-Wrapper Evidence
 
@@ -130,7 +130,8 @@ report directory.
 - Artifact: `v0.3.0` release gate artifacts.
 - Tracked: report artifact by default.
 - Regenerate command: `bash scripts/release/v0_3_0/gate.sh --report-dir <dir>`.
-- Notes: the archive must satisfy `docs/checklists/v0_3_0_release_gate.md`.
+- Notes: the archive must satisfy the release checklist of v0.3.0, see
+  [removed documents](../../spec/policy/reference_names.md#removed-documents).
 
 ## Timestamp Policy
 

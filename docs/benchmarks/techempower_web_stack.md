@@ -55,7 +55,7 @@ remain owned by P20.
   clients are separate packages, so it has no database endpoints.
 - `compiler/cmd/tetra-techempower`: deprecated Go server for historical comparisons.
 
-The backend API surface is summarized in `docs/user/backend_web_platform.md`.
+The backend API surface is summarized in `docs/user/platform/backend_web_platform.md`.
 
 ## Endpoints
 

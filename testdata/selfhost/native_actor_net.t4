@@ -14,7 +14,7 @@ import lib.core.tls as tls
 import lib.core.wire as w
 import lib.sys.linux as linux
 import base.output as bin
-import link.tool as tool
+import base.tool as tool
 import base.control as control
 import base.files as files
 import base.process as process
@@ -22,6 +22,7 @@ import base.process as process
 const PEERS: Int = 3
 const WORDS: Int = 15
 const LOCAL: Int = 0
+const CROWD: Int = 160
 
 var title: w.View
 var row: w.View
@@ -44,6 +45,7 @@ var descriptors: [3]Int
 var node_a: proc.Child
 var node_b: proc.Child
 var active: [3]Bool
+var waiting: [160]Int
 var broker: proc.Child
 var serving: Bool
 var address: Int
@@ -469,7 +471,13 @@ uses io, link:
     defer:
         proc.close_command(cmd)
     words(cmd, "--tls-cert broker.pem --tls-key broker.key --client-ca ca.pem")
-    words(cmd, "--client-crl bundle.pem --report")
+    words(cmd, "--client-crl")
+    let list = token()
+    if list.len == 0:
+        t.arg(cmd, "bundle.pem")
+    else:
+        t.path(cmd, s.intern(list))
+    t.arg(cmd, "--report")
     t.path(cmd, report)
     broker = proc.spawn_group(cmd, proc.PIPE_STDOUT)
     serving = broker.status == 0
@@ -712,6 +720,35 @@ uses io, link:
     observe(write(paths.slice(whole, finished, whole.len)), "cannot send a packet tail")
     return whole.len
 
+// Send or receive a series. Its packets differ only in their sequence number.
+func series(sent: Bool) -> Int
+uses io, link:
+    let count = decimal(token())
+    packet(false)
+    let first = frame[3]
+    for i in 0..<count:
+        frame[3] = first + i
+        if sent:
+            if !observe(write(store()), "cannot send a series"):
+                return i
+        else if !observe(read(5000) == 1 && matches(0), "different packet of a series"):
+            return i
+    return count
+
+// Fill the relay with unfinished sessions. It must close only the last one.
+func crowd() -> Int
+uses io, link:
+    let count = decimal(token())
+    t.require(count <= CROWD, "too many sessions")
+    for i in 0..<count:
+        waiting[i] = dial()
+    let refused = control.poll(waiting[count - 1], 5000)
+    observe(refused, "a session over the limit stayed open")
+    observe(!control.poll(waiting[count - 2], 0), "a session under the limit was closed")
+    for i in 0..<count:
+        linux.close(waiting[i] as i64)
+    return count
+
 func step(kind: Int) -> Int
 uses io, link:
     if kind == 43:
@@ -764,6 +801,10 @@ uses io, link:
         return adopt()
     if kind == 97:
         return accept_node()
+    if kind == 98 || kind == 99:
+        return series(kind == 98)
+    if kind == 102:
+        return crowd()
     if kind == 116:
         return plain()
     if kind == 111:
@@ -840,8 +881,8 @@ uses alloc, io, link, mem:
     t.log("actor network cases", cases)
     t.log("actor network checks", checks)
     let pinned = s.is(content.hash(s.text(book)),
-        "0a891f522b3c93834bba91349ccebdb4601ec32f95fd8694e724e5a9d32275ab")
-    if !pinned || cases != 28 || checks != 295:
+        "40d65b24f68f701898c0ab0394eba78c6ddd84dac11bed75a77ccb50cc98ab0e")
+    if !pinned || cases != 31 || checks != 734:
         return t.require(false, "unreviewed actor network cases")
     t.require(failures == 0, "different actor network behavior")
     print("PASS actor packets, broker identity, routing and reconnection\n")

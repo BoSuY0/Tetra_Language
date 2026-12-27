@@ -2,7 +2,7 @@ module build.layout_report
 
 import build.ir_report as plir
 import build.report_file as out
-import base.spelling as str
+import check.labels as labels
 import base.structured as doc
 import check.attributes as attrs
 import check.catalog as catalog
@@ -50,7 +50,7 @@ uses io:
     json.array()
     var i = 0
     while i < sym.size(id):
-        out.entry(str.token(sym.argname(id, i)))
+        out.entry(labels.token(sym.argname(id, i)))
         i += 1
     json.close()
     let addressable = layout.addressable(id + 32, 0)
@@ -62,7 +62,7 @@ uses io:
         let ty = sym.argtype(id, i)
         json.item()
         json.object()
-        doc.property("name", str.token(token))
+        doc.property("name", labels.token(token))
         doc.property("type", plir.type_id(ty, token + 2))
         let next = sym.offset(id, i)
         json.number("offset", next)
@@ -108,7 +108,7 @@ uses io:
     let owner = sym.owner(id)
     json.item()
     json.object()
-    doc.property("type", str.token(sym.token(id)))
+    doc.property("type", labels.token(sym.token(id)))
     if owner > 0:
         json.key("module")
         json.quoted(app.module_name(owner))

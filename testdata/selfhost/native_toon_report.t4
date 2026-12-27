@@ -1,6 +1,6 @@
 module main
 
-import commands.toon_decode as toon
+import tools.native_frontend.toon_decode as toon
 import lib.core.wire as wire
 import base.output as bin
 import base.files as files

@@ -990,7 +990,7 @@ compiler-owned JavaScript boot is not user application logic. The report artifac
 
 The wasm32-web browser canvas/input gate builds
 `examples/apps/surface/runtime/surface_browser_counter.tetra` and runs it in a real Chromium- compatible
-browser canvas through `scripts/tools/surface_browser_canvas_host.mjs`, a compiler/smoke-owned host
+browser canvas through a compiler/smoke-owned host
 runner rather than user JavaScript application logic. The pure-Tetra app opens a Surface, presents
 Tetra-owned RGBA framebuffer bytes to a real `HTMLCanvasElement`, reads the canvas pixels back,
 consumes pointer, key, resize, and text-input browser events through

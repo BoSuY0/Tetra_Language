@@ -224,7 +224,7 @@ $ tetra check main.t4
 +     if bad(s):
 +         return 3
 +     return 0
-. refuse use after the storage of 'a' ended; use .copy()
+. run
 . common
 +
 + func main() -> Int
@@ -459,7 +459,7 @@ $ tetra check main.t4
 +     if bad(c):
 +         return 3
 +     return 0
-. refuse use after the storage of 't' ended; use .copy()
+. run
 . common
 +
 + typealias Call = fn(Int) -> Int uses alloc, mem

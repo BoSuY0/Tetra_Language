@@ -61,37 +61,9 @@ uses io:
 
 pub func spelling(ty: Int) -> String
 uses io:
-    if ty == 1 || ty == NEGATION:
+    let name = sym.scalar_name(ty)
+    if ty == NEGATION:
         return "Int"
-    if ty == 2:
-        return "Bool"
-    if ty == 3:
-        return "String"
-    if ty == 4:
-        return "u8"
-    if ty == 5:
-        return "i64"
-    if ty == 6:
-        return "u32"
-    if ty == 7:
-        return "u16"
-    if ty == 8:
-        return "u64"
-    if ty == 15:
-        return "i16"
-    if ty == sym.I8:
-        return "i8"
-    if ty == sym.F32:
-        return "f32"
-    if ty == sym.F64:
-        return "f64"
-    if ty == widths.ISIZE:
-        return "isize"
-    if ty == widths.USIZE:
-        return "usize"
-    if ty == widths.C_INT:
-        return "c_int"
-    if ty == widths.C_UINT:
-        return "c_uint"
-    errors.fail("unknown mutation operand type")
-    return ""
+    if name == "":
+        errors.fail("unknown mutation operand type")
+    return name

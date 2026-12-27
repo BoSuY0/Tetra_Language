@@ -1,0 +1,123 @@
+// The builtins that tetra-compiler/runtime/builtins.t4 declares. The outline of the compiler finds
+// the functions, and this file reads their heads.
+module tools.manifest.builtins
+
+const SOURCE: String = "tetra-compiler/runtime/builtins.t4"
+// Rows in byte order: the name, the parameters, the result, the effects and the flags.
+var declared: [5120]Int
+var known: Int
+var written: Int
+
+func load_declared() -> Int
+uses io:
+    let fd = files.open(-100, wire.text_view(SOURCE), 0)
+    if fd < 0:
+        return errors.failure("missing declarations: ", wire.text_view(SOURCE))
+    corpus.read_document(fd)
+    files.close(fd)
+    if outline.scan() != 0:
+        return errors.failure("invalid declarations: ", wire.text_view(SOURCE))
+    known = 0
+    written = 0
+    for row in 1..<(outline.count() + 1):
+        if outline.field(row, 0) == lex.IS_FUNCTION:
+            add_declared(row)
+    return known
+
+// A function with a condition can stand in the file twice, but only with one signature.
+func add_declared(function: Int) -> Int
+uses io:
+    let name = outline.field(function, 1)
+    var t = name + 2
+    let params = parameters(t)
+    while !lex.is(t, lex.ARROW):
+        t += 1
+    var policy = NEVER
+    if lex.is(outline.field(function, 3), lex.UNSAFE):
+        policy = ALWAYS
+    // Only these names mean something without `core.` in front.
+    if lex.is(name, lex.MAKE_U8) || lex.is(name, lex.MAKE_U16) || lex.is(name, lex.MAKE_I32) ||
+       lex.is(name, lex.MAKE_BOOL):
+        policy = policy | ALIAS
+    let id = str.intern(words_of(name, name + 1))
+    var at = known * 5
+    while at > 0 && str.compare(declared[at - 5], id) > 0:
+        at -= 5
+    let repeated = at > 0 && declared[at - 5] == id
+    if repeated:
+        at -= 5
+    else:
+        if known == 1024:
+            return errors.fail("too many declared builtins")
+        for i in 0..<(known * 5 - at):
+            declared[known * 5 + 4 - i] = declared[known * 5 - 1 - i]
+        known += 1
+    let row = [id, params, type_name(t + 1, outline.field(function, 5)),
+        effects_of(t, outline.field(function, 6)), policy]
+    for k in 0..<5:
+        if repeated && declared[at + k] != row[k]:
+            return errors.failure("two signatures of the builtin ", str.text(id))
+        declared[at + k] = row[k]
+    return known
+
+func words_of(first: Int, end: Int) -> wire.View:
+    return corpus.view(lex.begin(first), lex.end(end - 1) - lex.begin(first))
+
+// The types of all parameters, from the token behind the opening bracket.
+func parameters(first: Int) -> Int
+uses io:
+    let at = bin.pos()
+    var t = first
+    while !lex.is(t, lex.CLOSE):
+        t += 2
+        if lex.is(t, lex.INOUT):
+            t += 1
+        var end = t
+        while !lex.is(end, lex.COMMA) && !lex.is(end, lex.CLOSE):
+            end += 1
+        if bin.pos() != at:
+            bin.byte0(32)
+        str.emit(type_name(t, end))
+        t = end
+        if lex.is(t, lex.COMMA):
+            t += 1
+    return str.capture(at)
+
+// The manifest names the basic types as machines do. A permission limits an ordinary value.
+func type_name(first: Int, limit: Int) -> Int
+uses io:
+    var end = first + 1
+    while end < limit && !lex.is(end, lex.USES):
+        end += 1
+    let name = str.intern(words_of(first, end))
+    if str.is(name, "Int") || str.is(name, "net.connect"):
+        return str.literal("i32")
+    if str.is(name, "Bool"):
+        return str.literal("bool")
+    if str.is(name, "String") || str.is(name, "fs.read"):
+        return str.literal("str")
+    return name
+
+func effects_of(first: Int, end: Int) -> Int
+uses io:
+    let at = bin.pos()
+    var t = first
+    while t < end && !lex.is(t, lex.USES):
+        t += 1
+    t += 1
+    while t < end && lex.line(t) == lex.line(t - 1):
+        if bin.pos() != at:
+            bin.byte0(32)
+        bin.append(words_of(t, t + 1))
+        t += 2
+    return str.capture(at)
+
+// Write the declared builtins in front of this name. Zero writes all that are left.
+func write_declared(name: Int) -> Int
+uses io:
+    while written < known && (name == 0 || str.compare(declared[written * 5], name) < 0):
+        let at = written * 5
+        written += 1
+        row(declared[at], str.text(declared[at + 1]), str.text(declared[at + 2]),
+            str.text(declared[at + 3]), declared[at + 4])
+    return written

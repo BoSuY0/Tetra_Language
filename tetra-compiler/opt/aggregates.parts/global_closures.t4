@@ -114,7 +114,7 @@ func copied_out(at: Int, limit: Int, id: Int) -> Bool:
 // share of the ones that it reads.
 func changed_closures(site: Int, limit: Int, base: Int, ty: Int) -> Bool
 uses io:
-    let call = -placement.terminal(site, limit, base)
+    let call = -escape.terminal(site, limit, base)
     if call <= 0 || ir.op(call) != ir.CALL || !members.counted(ty, 0):
         return false
     let id = ir.arg(call)

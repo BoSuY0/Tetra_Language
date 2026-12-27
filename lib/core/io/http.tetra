@@ -15,6 +15,7 @@
 // ```
 module lib.core.http
 
+import lib.core.data.text_output as text_output
 import lib.core.http.request_line as request_line
 import lib.core.json as json
 import lib.core.strings as strings
@@ -116,7 +117,7 @@ uses mem:
 
 func route_tech_empower_bytes_at(request: []u8, start: Int, request_len: Int) -> Int
 uses mem:
-    if !has_u8_window(request, start, request_len):
+    if !text_output.fits(request, start, request_len):
         return route_bad_request()
     if !contains_http11_marker_bytes_at(request, start, request_len):
         return route_bad_request()
@@ -195,7 +196,7 @@ uses mem:
 
 func request_keep_alive_bytes_at(request: []u8, start: Int, request_len: Int) -> Bool
 uses mem:
-    if !has_u8_window(request, start, request_len):
+    if !text_output.fits(request, start, request_len):
         return false
     var _8 = contains_http11_marker_bytes_at(request, start, request_len)
     if _8:
@@ -208,7 +209,7 @@ uses mem:
 
 func request_head_len_bytes_at(request: []u8, start: Int, request_len: Int) -> Int
 uses mem:
-    if !has_u8_window(request, start, request_len):
+    if !text_output.fits(request, start, request_len):
         return 0
     var pos: Int = 0
     var state: Int = 0
@@ -304,7 +305,7 @@ func write_plaintext_response(
     keep_alive: Bool
 ) -> Int
 uses mem:
-    if !has_u8_window(dst, 0, plaintext_response_len(server, date, keep_alive)):
+    if !text_output.fits(dst, 0, plaintext_response_len(server, date, keep_alive)):
         return -1
     let _4 = plaintext_body_len()
     var i: Int = write_response_head(dst, 200, "OK", server, date, "text/plain", _4, keep_alive)
@@ -320,7 +321,7 @@ func write_json_message_response(
 ) -> Int
 uses mem:
     let body_len: Int = json.message_object_len(message)
-    if !has_u8_window(dst, 0, json_message_response_len(server, date, message, keep_alive)):
+    if !text_output.fits(dst, 0, json_message_response_len(server, date, message, keep_alive)):
         return -1
     let _5 = 200
     let _6 = "OK"
@@ -340,7 +341,7 @@ func write_response_head(
 ) -> Int
 uses mem:
     let n = response_head_len(status, reason, server, date, content_type, content_len, keep_alive)
-    if !has_u8_window(dst, 0, n):
+    if !text_output.fits(dst, 0, n):
         return -1
     var i: Int = write_ascii_at(dst, 0, "HTTP/1.1 ")
     i = write_decimal_i32_at(dst, i, status)
@@ -372,7 +373,7 @@ uses mem:
     if start < 0:
         return -1
     let total: Int = header_line_len(name, value)
-    if !has_u8_window(dst, start, total):
+    if !text_output.fits(dst, start, total):
         return -1
     var i: Int = write_ascii_at(dst, start, name)
     if i < 0:
@@ -389,7 +390,7 @@ func write_crlf_at(dst: inout []u8, start: Int) -> Int
 uses mem:
     if start < 0:
         return -1
-    if !has_u8_window(dst, start, 2):
+    if !text_output.fits(dst, start, 2):
         return -1
     dst[start] = 13
     dst[start + 1] = 10
@@ -399,7 +400,7 @@ func write_ascii_at(dst: inout []u8, start: Int, text: String) -> Int
 uses mem:
     if start < 0:
         return -1
-    if !has_u8_window(dst, start, strings.ascii_len(text)):
+    if !text_output.fits(dst, start, strings.ascii_len(text)):
         return -1
     var i: Int = start
     for ch in text:
@@ -407,30 +408,11 @@ uses mem:
         i = i + 1
     return i
 
-func has_u8_window(src: []u8, start: Int, count: Int) -> Bool
-uses mem:
-    if start < 0:
-        return false
-    if count < 0:
-        return false
-    if count == 0:
-        return true
-    let end: Int = start + count
-    if end < start:
-        return false
-    var seen: Int = 0
-    var index: Int = 0
-    for ch in src:
-        if index >= start && index < end:
-            seen = seen + 1
-        index = index + 1
-    return seen == count
-
 func write_decimal_i32_at(dst: inout []u8, start: Int, value: Int) -> Int
 uses mem:
     if start < 0:
         return -1
-    if !has_u8_window(dst, start, digits_i32(value)):
+    if !text_output.fits(dst, start, digits_i32(value)):
         return -1
     if value == -2147483648:
         return write_ascii_at(dst, start, "-2147483648")
@@ -457,19 +439,7 @@ uses mem:
     return i
 
 func digits_i32(value: Int) -> Int:
-    if value == 0:
-        return 1
-    if value == -2147483648:
-        return 11
-    var n: Int = value
-    var digits: Int = 0
-    if n < 0:
-        digits = 1
-        n = 0 - n
-    while n > 0:
-        digits = digits + 1
-        n = n / 10
-    return digits
+    return text_output.digits(value)
 
 func route_path_len(route: Int) -> Int:
     if route == route_plaintext():
@@ -614,7 +584,7 @@ uses mem:
 
 func contains_http11_marker_bytes_at(request: []u8, start: Int, request_len: Int) -> Bool
 uses mem:
-    if !has_u8_window(request, start, request_len):
+    if !text_output.fits(request, start, request_len):
         return false
     var state = request_line.START
     var pos: Int = 0
@@ -645,7 +615,7 @@ uses mem:
 
 func contains_connection_close_bytes_at(request: []u8, start: Int, request_len: Int) -> Bool
 uses mem:
-    if !has_u8_window(request, start, request_len):
+    if !text_output.fits(request, start, request_len):
         return false
     var state: Int = 0
     var head_state: Int = 0

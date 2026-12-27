@@ -3,6 +3,7 @@
 module link.interface_callbacks
 
 import base.spelling as str
+import check.labels as labels
 import check.closures as closures
 import check.lexer as lex
 import lib.core.wire as wire
@@ -118,7 +119,7 @@ uses io:
 
 pub func project(ty: Int, path: Int, index: Int, source: Int) -> Int
 uses io:
-    let name = values.field(str.token(sym.argname(owner, index)), source)
+    let name = values.field(labels.token(sym.argname(owner, index)), source)
     return insert(ty, path, 0, key(name))
 
 func zero(ty: Int) -> Int:
@@ -166,7 +167,7 @@ uses io:
         if param == 0:
             return 0
         insert(ty, dest, 0, param)
-        return str.token(t)
+        return labels.token(t)
     insert(ty, dest, symbol, 0)
     if direct && funcs.synthetic(symbol) && lex.eq(t - 1, "return"):
         binding = symbol

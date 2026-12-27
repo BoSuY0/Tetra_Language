@@ -8,14 +8,15 @@ import check.provenance as flows
 import lib.core.base64 as base64
 import lib.core.wire as wire
 import link.api_surface as surface
+import base.contracts as contracts
 import base.output as bin
 import link.interface_callbacks as callbacks
-import link.interface_claims as claims
+import check.interface_claims as claims
 import link.interface_closures as funcs
 import link.interface_paths as paths
 import link.interface_rules as rules
 import link.interface_summary as summary
-import link.releases as releases
+import check.releases as releases
 import base.digest as sha
 import base.host as host
 import base.corpus as corpus
@@ -65,15 +66,15 @@ func provenance(id: Int, role: borrow String, index: Int, mask: Int) -> Int
 uses io:
     if index < 0 && flows.unknown(id):
         bin.raw("{\"class\":\"Credential\",\"flags\":[\"DYNAMIC\"],\"purpose_mask\":\"")
-        bin.raw("0000000000000000000000000000000000000000000000000000000000000000")
+        bin.raw(contracts.NO_PURPOSE)
         bin.raw("\",\"provenance_sha256\":\"sha256:")
-        bin.raw("7ce34b99284ba7788d143511699e2465cda439c76f5a985b84383b2fab4537f6")
+        bin.raw(contracts.UNKNOWN_ORIGIN)
         return bin.raw("\",\"parameter_sources\":[]}")
     bin.raw("{\"class\":\"Public\",\"flags\":[")
     if mask & flows.IMPLICIT != 0:
         bin.raw("\"IMPLICIT_FLOW\"")
     bin.raw("],\"purpose_mask\":\"")
-    bin.raw("00000000007fffff000000000000000000000000000000000000000000000000")
+    bin.raw(contracts.ANY_PURPOSE)
     bin.raw("\",\"provenance_sha256\":\"sha256:")
     let at = bin.pos()
     bin.raw("tetra.semantic.privacy.provenance-summary.v1\x00")
@@ -105,9 +106,9 @@ uses io:
     let start = bin.pos()
     bin.raw("{\"schema\":\"tetra.semantic.function-privacy-summary.v1\",")
     bin.raw("\"purpose_registry_sha256\":\"")
-    bin.raw("222774298b18a64bff8e4967efb566ef7d58a375ebcdab49ffce3a2960822017")
+    bin.raw(contracts.PURPOSES)
     bin.raw("\",\"sink_policy_sha256\":\"")
-    bin.raw("99e49daf23f892152ea1e776a34cd1c9380dbc2566a874cdfa98a2e171ae9db3")
+    bin.raw(contracts.SINKS)
     bin.raw("\",\"parameters\":")
     let params = bin.pos()
     if funcs.arity(id) == 0:

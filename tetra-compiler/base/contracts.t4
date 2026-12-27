@@ -1,0 +1,70 @@
+// Fixed values of 64 digits in published formats. Nearly all are names of interfaces: the SHA-256
+// of a text that says how a part must behave. Objects, .t4i files and the browser host of other
+// builds repeat them, so an interface that changes gets a new name here by hand. No file of this
+// repository has one of these digests; the digests of files stand in pins.t4.
+module base.contracts
+
+// Calls into the heap, one name for each. docs/architecture/memory_light_exit_successor_v1.md
+// lists them, and HEAP_PROVIDER is the digest of that list.
+pub const HEAP_RESERVE = "f05acdec46f4c8ac65de443177422dd1f9b3195faa4ee1bc0818bfd051c5a5d9"
+pub const HEAP_COMMIT = "5db85405821f40762538339a11b263c903b649b551391e5246fc2262050c84ba"
+pub const HEAP_DECOMMIT = "706a5c85e9e5529820aa6e89654eda903df49b05df7f4d8c3359ded5d2740dd3"
+pub const HEAP_RELEASE = "bce22d2fbb3bba7a33c32fa2e400397b766c98d79ffabc405e6d71502f980b62"
+pub const HEAP_TRIM_PAGES = "2e7d2c66640583b1bd24479dd5ef92a2e3d5439c505ce3a1fea9a016227e9a9c"
+pub const HEAP_FOOTPRINT = "83c7a813e4fec6542323a1bd266aa47884dcd308de21192c5716ec94b540347f"
+pub const HEAP_INIT = "fbf11399b2c958f2efc5c62fcd4f56bbff9cb54e3a3ab17a07eae09dbc0449e7"
+pub const HEAP_ATTACH = "e947f9d158651645fcfbbb815e1ced3a88f743aea2c972779a9ff1ec86d6bb86"
+pub const HEAP_DETACH = "4ed8b7c10415bd6dd6a4987e5ac2954b03677eceac530807945917639baae27b"
+pub const HEAP_ALLOCATE = "c2f0746b3dd8bb166f2dcaa45f23947e90c3efca9aec63b2388f3abc56628f97"
+pub const HEAP_DROP_BEGIN = "41d492f671c837735279a41a62c920de89978c771ff454983d6b8e3a7359c423"
+pub const HEAP_DROP_FINISH = "de3fbc2eba183460570e0e8ac7b74d6190a5d87f076e2ebac76a7d9eb53323ec"
+pub const HEAP_DOMAIN_OPEN = "0b134adf1d5af73426588b95d77dc8d9f552c703f91a010239fa1698095f5dbb"
+pub const HEAP_DOMAIN_MOVE = "0ee78c3f5c1b13442bffd4b2ef173ff5420177244fb1f39ebda429282d907688"
+pub const HEAP_DOMAIN_CLOSE = "dab602fe857c984f5d851d638a44d9df845c10ca57e0d21a9bfd9ffe96c8c741"
+pub const HEAP_TRIM = "a6a320e2587d665fe0fd8326c37fcb35b9cab9486f6cb295935dde6890930cd4"
+pub const HEAP_TELEMETRY = "f4325ddb22b7908d0291f11445ec83eb0b023f04bcce752fe8de68f8d1531cdf"
+pub const HEAP_STATUS = "422e7d3a6716ee4d5de577473226a9d9cda99490bc95ebcc570f000de263bf4e"
+pub const HEAP_PROVIDER = "028ae1108b711ec0fe0288812bce1cab8a028b180e79ae444125e0e54347513d"
+
+// Rows of the table in a TOBJ file, in the order of their numbers. The linker refuses an object
+// that was built for another interface.
+pub const SCALARS = "c2b351cfd1e87f5bea6dfa312671d0a5b6fc09e0ac438df5d51d204ba5cde87e"
+// Row 2: calls and values on each machine, docs/architecture/scalar_abi_v1.md.
+pub const CALLS_LINUX_X64 = "8211f85401d37de51375a81e1bfcd9b936f566b25660af352f804f1e8e234521"
+pub const CALLS_LINUX_X86 = "ef85fadedcd0af1d2c3be96f218acacb271e726dcbc843819f37ca2494485762"
+pub const CALLS_LINUX_X32 = "ca01d3c0d1e3efbd674a920d9cd5472f840e00d6b3267d62a794ed14c9696eec"
+pub const CALLS_MACOS_X64 = "94649934257980b69c4ea970fe07c6dba509fb5651544e370b2a890fcf5983f0"
+pub const CALLS_WINDOWS_X64 = "4cd25f614a87e8cd39ff1af3058a6ed4c0a9a96f5c07b6f76b16609a051aa1cf"
+// Row 3: the result of a task.
+pub const TASK_RESULT = "591668f1d210e217c10f75cf769453a8b49746b8eceb10d17fc1d10831dcd4aa"
+// Rows 4 to 12: the names of memory operations in sources, their data, the calls with hidden
+// memory arguments, and the records of domains and owners. .t4i files repeat MEMORY_CALLS.
+pub const MEMORY_SOURCE = "adf9b83af6b75c1a95b54953e240f183afe16aef8f4c1f88d99a442f495b3634"
+pub const MEMORY_RECORDS = "ff8383db607e7469528706d73eff60f491ed13ad5f8a55cae3f9cdbb10ecb867"
+pub const MEMORY_CALLS = "a3528d2dd68563f9976dc4e3c297a1fda5a92e360363bf220c5e1ba337877064"
+pub const MEMORY_PROVIDER = "7388830e6fa9f9604bf27fcd935db87bb25f2e93cbc1f536717709b7d8a05c61"
+pub const DOMAIN_BINDING = "6d939bb4dc0bd3e41fd4c0c9b8c28c21fa6d564f93f9c0f427c7d78750a9d3df"
+pub const DOMAIN_OWNER = "2dc4ba34e8a91e8ee9bd3776a72e08577696ee5cee88ed25447a65a57ec044d8"
+pub const ALLOCATOR = "c0f3f64bee3187b08918adfec21ffc12f3c069e8dbfcb96850a06fff6f53b273"
+pub const PROCESS_ROOT = "e4c96c549e46bbf59a11aa6b1dc043b6975c836cbea7608aa1bb320958c76260"
+pub const OWNER_DIRECTORY = "91baf082ea2cf652bf8bb26c8254469ea360f6afdddbe0498a1bfec2f1ff6ab0"
+// Rows 20 and 21: the table itself and the traps.
+pub const OBJECT_TABLE = "c846939b1700003f0730eeb9baf1a4db15ebaefa5050eaba4da3519523a26997"
+pub const TRAPS = "4a150112d20a9d47111971435bf459eeabd15cd6b55a39ce29f805e28e0fd727"
+// The digest of the 29 rows of a TOBJ with the full Linux scheduler: its actor, task, memory and
+// network layouts. It covers no code, offset or size.
+pub const SCHEDULER_TABLE = "3481fee6c930b92750a1e24a2e6f5a1fbce61b90806b6ed09e47ca8b3861cb9a"
+
+// Fields of .t4i files that every compiler writes and compares.
+pub const ACTOR_RELATIONS = "2f6799bd477f351a531f97122f9869141313a87db690dd0ed9e73e201cf7aee4"
+pub const ACTOR_SOURCE = "0fd516062ea487887cfbf2e5482d90b27158c43478272b373cc4b391edb09bb9"
+// Privacy. The object of a broker carries the first two as well. A mask has one bit for each
+// purpose, and the last name stands for a value whose origin is unknown.
+pub const PURPOSES = "222774298b18a64bff8e4967efb566ef7d58a375ebcdab49ffce3a2960822017"
+pub const SINKS = "99e49daf23f892152ea1e776a34cd1c9380dbc2566a874cdfa98a2e171ae9db3"
+pub const NO_PURPOSE = "0000000000000000000000000000000000000000000000000000000000000000"
+pub const ANY_PURPOSE = "00000000007fffff000000000000000000000000000000000000000000000000"
+pub const UNKNOWN_ORIGIN = "7ce34b99284ba7788d143511699e2465cda439c76f5a985b84383b2fab4537f6"
+
+// The entry of a surface program that draws in lanes, docs/architecture/surface_text_editing_v1.md.
+pub const SURFACE_LANES = "58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2"

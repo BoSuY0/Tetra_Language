@@ -18,7 +18,6 @@ var data: Int
 var zero: Int
 var total: Int
 var names: [4096]Int
-var addresses: [4096]Int
 var arguments: [4096]Int
 var returns: [4096]Int
 var aliases: [4096]Bool
@@ -124,7 +123,6 @@ uses io:
                 return false
             j += 1
         names[i] = name
-        addresses[i] = offset
         aliases[i] = section == 129
         arguments[i] = word()
         returns[i] = word()

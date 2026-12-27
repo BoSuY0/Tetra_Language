@@ -8,7 +8,7 @@ import base.paths as paths
 import base.spelling as str
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.tool as tool
+import base.tool as tool
 import base.clock as clock
 import base.control as control
 import base.errors as errors

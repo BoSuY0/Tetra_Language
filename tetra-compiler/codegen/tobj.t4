@@ -20,7 +20,7 @@ import base.output as bin
 import check.product as product
 import codegen.objects as objects
 import link.t4i as t4i
-import opt.lifetime as lifetime
+import check.lifetime as lifetime
 import base.digest as digest
 import base.host as host
 import base.corpus as corpus

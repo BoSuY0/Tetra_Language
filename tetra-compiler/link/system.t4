@@ -5,10 +5,11 @@ module link.system
 import lib.core.wire as wire
 import check.assembly_data as data
 import link.elf_imports as imports
-import link.global_assembly as global_assembly
+import check.global_assembly as global_assembly
 import base.output as bin
+import check.product as product
 import link.reloc as rel
-import link.tool as tool
+import base.tool as tool
 import base.host as host
 import base.link_inputs as link_inputs
 import base.errors as errors
@@ -174,5 +175,7 @@ uses io:
             tool.arg("-L/usr/lib")
         tool.arg("-lc")
     if member != 0:
-        return tool.link_member(output, kind, data.load(member))
-    return tool.execute(3, output, kind)
+        tool.link_member(output, kind, data.load(member))
+    else:
+        tool.compile(3, output, kind)
+    return product.save()

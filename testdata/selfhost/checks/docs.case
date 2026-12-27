@@ -70,3 +70,122 @@ $ tetra new app Sample
 w Sample
 $ tetra doc
 > func main() -> i32
+= every word that declares something
+: words.t4
++ module words
++
++ /// One.
++ pub fun one() -> Int:
++     return 1
++
++ closure two(x: Int) -> Int:
++     return x
++
++ /// The limit.
++ pub property limit: Int = 4
++
++ typealias Size = u32
++ type Small = i8
++
++ func main() -> Int:
++     return one() + two(limit)
+$ tetra check words.t4
+$ tetra doc words.t4
+T - `var limit: i32`
+T The limit.
+T - `func one() -> i32`
+T One.
+T - `func two(x: i32) -> i32`
+T - `func main() -> i32`
+$ tetra inspect symbols words.t4 --format=json
+> "name": "limit"
+> "name": "main"
+> "name": "one"
+> "name": "two"
+= members between braces
+: braces.t4
++ module braces
++ 
++ /// A point.
++ repr(C) struct Point { x: i32, y: Pair<i32, Pair<i32, i32>> pub z: fn(i32, i32) -> i32 }
++ 
++ pub repr(C) struct Lines {
++     x: i32
++     pub y: [2]i32
++ }
++ 
++ enum Shape { case circle(Int), case pair(Int, Int) case empty }
++ 
++ protocol Reader { func a() -> Int; func b() -> Int }
++ 
++ extension Lines {
++     func size() -> Int { let n = 1; return n }
++ }
+$ tetra doc braces.t4
+T - `Point`
+T A point.
+T - `x: i32`
+T - `y: Pair<i32, Pair<i32, i32>>`
+T - `z: fn(i32, i32) -> i32`
+T - `Lines`
+T - `x: i32`
+T - `y: [2]i32`
+T - `Shape`: circle, pair, empty
+T - `protocol Reader`
+T - `func a() -> i32`
+T - `func b() -> i32`
+T - `Lines`
+T - `func Lines.size() -> i32`
+$ tetra fmt braces.t4
+> module braces
+> /// A point.
+> repr(C) struct Point:
+>     x: i32
+>     y: Pair<i32, Pair<i32, i32>>
+>     pub z: fn(i32, i32) -> i32
+> pub repr(C) struct Lines:
+>     x: i32
+>     pub y: [2]i32
+> enum Shape:
+>     case circle(Int)
+>     case pair(Int, Int)
+>     case empty
+> protocol Reader:
+>     func a() -> Int
+>     func b() -> Int
+> extension Lines:
+>     func size() -> Int:
+>         let n = 1
+>         return n
+= an empty statement ends nothing
+: empty.t4
++ func main() -> Int:
++     var x = 1; ; x = 2
++     ;
++     return x
++ 
++     /* the end */ ;
+$ tetra check empty.t4
+$ tetra fmt --write empty.t4
+$ tetra fmt --check empty.t4
+i empty.t4 x = 2
+q empty.t4 ;
+= the formatter keeps the lines of a function literal in a call
+: closure.t4
++ func apply(n: Int, f: fn(Int) -> Int) -> Int:
++     return f(n)
++
++ func main() -> Int:
++     let known = apply(5, fn(n: Int) -> Int:
++         var m = 1
++         if n > 3:
++             m = 2
++         while m < 42:
++             m += 40
++         return m)
++     if (known > 40 &&
++         known < 50):
++         return known - 42
++     return 1
+$ tetra fmt --write closure.t4
+$ tetra run closure.t4

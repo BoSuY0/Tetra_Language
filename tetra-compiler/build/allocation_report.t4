@@ -6,6 +6,7 @@ import build.ram_reports as ram
 import build.report_file as out
 import build.routines as routines
 import base.spelling as str
+import check.labels as labels
 import base.structured as doc
 import check.code as ir
 import base.output as bin
@@ -177,7 +178,7 @@ uses io:
                 seen[callee] = id
                 var name = routines.name(callee)
                 if external:
-                    name = str.token(sym.token(callee))
+                    name = labels.token(sym.token(callee))
                 if name != 0:
                     var k = n
                     while k > 0 && str.compare(edges[k - 1], name) > 0:

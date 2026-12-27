@@ -181,6 +181,33 @@ e src/gone.t4
 . check 1
 ! src/user/b.t4: too many guarded calls: 2, permitted 0
 
+= digests stand only in the files for them
+: src/core/a.t4
++ short
++ "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+: src/core/b.t4
++ 0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF
+: src/core/c.t4
++ 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde
+: src/core/d.md
++ 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+: src/e.t4
++ 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+: rules.entries
++ width 70
++ root src
++ ending .t4
++ ending .md
++ digests src/core .t4
++ digest src/core/b.t4
++ digest src/core/c.t4
+. check 1
+! src/core/a.t4:2: a digest outside of the files for digests
+! src/core/c.t4: a file for digests without a digest
+- src/core/b.t4
+- src/core/d.md
+- src/e.t4
+
 = workflows use fixed runners, actions and containers
 . rules
 : src/a.t4

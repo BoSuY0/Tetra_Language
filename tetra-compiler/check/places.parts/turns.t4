@@ -21,7 +21,9 @@ const KEY: Int = 2
 const OFFSET: Int = 3
 const PART: Int = 4
 const TOKEN: Int = 5
-const END_ROW: Int = 6
+// The condition of a change in its place.
+const CONDITION: Int = 6
+const END_ROW: Int = 7
 var storage_count: Int
 var storage_table: column.Table
 // A read that can see such a value: its binding, the end, the token and the outermost loop with
@@ -231,12 +233,27 @@ uses io:
     return slot
 
 // A list in this binding changes here. An earlier turn can have left it the list of the owner.
-pub func change_late(slot: Int, owner: Int, name: Int, offset: Int, part: Int, t: Int) -> Int
+pub func change_late(slot: Int, owner: Int, offset: Int, part: Int, condition: Int, t: Int) -> Int
 uses io:
     let d = reached(slot, 0)
     if d > loop_depth || reached(owner, 0) > loop_depth:
         return slot
-    return note_late(slot, storage_ends(65536 + owner, name, CHANGED, offset, part, t), t, d)
+    let end = storage_ends(65536 + owner, tokens[owner], CHANGED, offset, part, t)
+    column.put(storage_table, end * END_ROW + CONDITION, condition)
+    return note_late(slot, end, t, d)
+
+pub func change_condition(i: Int) -> Int
+uses io:
+    return storage(late(i, LATE_END), CONDITION)
+
+// The last read of the binding in the present loop that can see what an earlier turn has left.
+// Zero if there is none.
+pub func turn_read(slot: Int) -> Int
+uses io:
+    let t = note(TEXT_TOUCHED + slot)
+    if t < loop_tokens[loop_depth] || note(TEXT_REACH + slot) > loop_depth:
+        return 0
+    return t
 
 // The next fact about this binding that belongs to the turns of the present loop.
 pub func next_late(slot: Int, after: Int) -> Int

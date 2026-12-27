@@ -124,6 +124,7 @@ reference also accepts another letter case.
 holds the public behavior of the legacy tests as data. F/H name a test file and its
 revision. `=` rows hold the inputs and `%` rows the reasons of that file. Below each test,
 `!` rows are actions, `?` rows assertions and `&` rows expressions that later rows share.
+A `*N|` row in an input repeats the text row before it N more times.
 Actions write files below a private directory, run the compiler or a finished program, and
 read results. An assertion compares observations of this run with a constant, or with
 each other. A changed observation fails the test. No book holds expected output that was
@@ -137,16 +138,16 @@ copied from the native compiler. Each test ends with its decisions:
 - L: the test has no assertion about an observation.
 
 A test that never runs a native program or reads a repository file has no native evidence.
-It needs a reviewed reason. `reference/differences.entries` is the reviewed table. A row
-names a reference assertion, the native result and one proof: `!run` runs the accepted
-program, `!refused` requires a refusal of the
-same source, and `!none` marks a difference in wording or in a private report. The
-decisions behind these reasons are in [the migration record](../../tetra-compiler/MIGRATION.md).
+It needs a reviewed reason. The reasons and the decisions behind them are in
+[the migration record](../../tetra-compiler/MIGRATION.md#behavior-decisions).
 
 `obligations.entries` holds the ports. The comment in `native_obligations.t4` defines its
 rows. An `@` row names the covered reference test. `scheduler.object` is an object file of
 the reference compiler (SHA-256 `73b98abeb397d17c4d4ff30998fa61e4ba843a6a4b5967938c6a3871e4e140d5`).
 The native linker must accept it.
+
+The books hold only tests that can fail. Tests without an action and an assertion, and tests that
+only compared a document that no program uses, are in revision `4dbe72d1e` and before it.
 
 The books are finished. The reference compiler and its tests were written in Go and have left this
 repository, so no new book can be recorded; the last revision with them is `5c8c34e18`. Test names

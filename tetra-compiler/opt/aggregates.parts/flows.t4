@@ -666,11 +666,25 @@ uses io:
     drain(i)
     return push(PLACE, copied, frame_type[place0])
 
+// The word of the variable that the address on the stack names goes to another owner.
+func leave_slot() -> Bool
+uses io:
+    let offset = type_at(0)
+    if kind_at(0) & SLOT == 0 || covered(offset) >= 0:
+        return false
+    let key = slot_at(offset)
+    let s = holder(key)
+    if s == 0 || names_of(key) != OBJECT || !give_slot(0, s):
+        return false
+    mark_set(s, PUBLISHED)
+    return true
+
 // The words of an element of a list. The list, or whoever takes them, owns what they name.
 func element_step(i: Int, op: Int) -> Int
 uses io:
     if op == ir.STORE_ELEMENT:
-        publish(0)
+        if !leave_slot():
+            publish(0)
         return drain(i)
     let place0 = frame_at(ir.arg(i), elements.count(ir.aux(i)), UNKNOWN)
     if refused:
@@ -734,7 +748,9 @@ uses io:
         drain(i)
         return push(0, 0, 0)
     for d in 0..<n:
-        if d < n - 1 || action == 7 || action == 8 || kind_at(d) & (SLOT | PLACE) != 0:
+        // The list that gives its elements away stays with its owner.
+        let source = d == 2 && (action == 2 || action == ir.OWNED_TRANSFER / 16)
+        if d < n - 1 && !source || action == 7 || action == 8 || kind_at(d) & (SLOT | PLACE) != 0:
             publish(d)
     drain(i)
     if detail == ir.CELL || detail == ir.LIVE_CELL:

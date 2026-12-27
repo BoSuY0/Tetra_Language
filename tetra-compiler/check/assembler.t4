@@ -1,0 +1,95 @@
+// Only explicit assembly uses the platform assembler. Source and object bytes
+// travel on sealed descriptors. No filenames or flags come from the template.
+module check.assembler
+
+import check.lexer as lex
+import check.assembly_data as data
+import lib.core.wire as wire
+import base.elf_input as elf
+import base.output as bin
+import base.tool as tool
+import base.targets as targets
+
+// Shared by the inline assembly wrapper and the x64 ABI. Encode a
+// base register and a signed 32-bit displacement, with a SIB for SP.
+pub func address(op: Int, reg: Int, base: Int, offset: Int) -> Int:
+    bin.pair(op, 128 + (reg & 7) * 8 + base)
+    if base == 4:
+        bin.byte0(0x24)
+    return bin.word(offset)
+
+pub func mem(op: Int, reg: Int, base: Int, offset: Int) -> Int:
+    bin.byte0(0x48 + (reg >> 3) * 4)
+    return address(op, reg, base, offset)
+
+pub func assemble(t: Int, start: Int) -> Int
+uses io:
+    if bin.pos() - start > 1048576:
+        return lex.error(t, "assembly must fit in 1 MiB")
+    bin.byte0(10)
+    tool.reset()
+    tool.arg("/usr/bin/as")
+    if targets.machine() == targets.X86:
+        tool.arg("--32")
+    else:
+        tool.arg("--64")
+    tool.arg("--fatal-warnings")
+    tool.arg("--noexecstack")
+    tool.arg("-o")
+    tool.arg("/proc/self/fd/3")
+    tool.arg("-")
+    return tool.transform(start, 0, 3, 1)
+
+pub func section_data(obj: wire.View, header: Int) -> wire.View
+uses io:
+    let offset = elf.bytes(obj, header)
+    unsafe:
+        return wire.View(data: obj.data.offset(offset as isize), len: elf.size(obj, header))
+
+// No unresolved address, relocation or second section may escape into the
+// enclosing function. The assembler must have emitted a single code range.
+pub func extract(t: Int, start: Int) -> Int
+uses io:
+    let obj = bin.tail(start)
+    let table = elf.sections(obj, 1)
+    var code = 0
+    var i = 1
+    while i < elf.count(obj):
+        let h = table + elf.stride() * i
+        let kind = elf.word(obj, h + 4)
+        if kind == 4 || kind == 9:
+            return lex.error(t, "inline asm cannot reference external symbols; use global_asm")
+        if kind == 1 && elf.word(obj, h + 8) & 2 != 0:
+            let view = section_data(obj, h)
+            if elf.word(obj, h + 8) & 4 != 0:
+                if code != 0:
+                    return lex.error(t, "multiple inline assembly code sections")
+                code = data.store(view)
+            else if view.len != 0:
+                return lex.error(t, "unexpected inline assembly data")
+        i += 1
+    if code == 0:
+        return lex.error(t, "missing inline assembly text")
+    bin.rewind(start)
+    return code
+
+// Disassemble only the extracted bytes, with no symbol names or source
+// annotations. The verifier checks coverage byte-for-byte before lowering.
+pub func decode(start: Int, code: wire.View) -> Int
+uses io:
+    bin.append(code)
+    tool.reset()
+    tool.arg("/usr/bin/objdump")
+    tool.arg("-D")
+    tool.arg("-w")
+    tool.arg("-z")
+    tool.arg("-Mintel")
+    tool.arg("-b")
+    tool.arg("binary")
+    tool.arg("-m")
+    if targets.machine() == targets.X86:
+        tool.arg("i386")
+    else:
+        tool.arg("i386:x86-64")
+    tool.arg("/proc/self/fd/3")
+    return tool.transform(start, 3, 1, 0)

@@ -65,7 +65,7 @@ import check.product as product
 import link.macho as macho
 import link.reloc as rel
 import check.layout as layout
-import opt.lifetime as lifetime
+import check.lifetime as lifetime
 import opt.linear as linear
 import check.stack as stack
 import opt.state_paths as paths
@@ -1573,4 +1573,6 @@ uses io:
             elf.save()
         return dwarf.save()
     elf.save()
+    if host.function_list():
+        return dwarf.list_functions()
     return 0

@@ -66,6 +66,9 @@ const STOPPING: Int = 9
 const FUTURE: Int = 10
 const DESCRIPTOR_WAIT: Int = 11
 const STACK_BYTES: Int = 131072
+// The entry of an actor lies this far below the end of its stack. The words above stay zero. They
+// tell a walk over the frames that nobody has called this function.
+const STACK_ENTRY: u64 = 24u64
 const WARM_STACKS: Int = 8
 const MASK: Int = 65535
 const FRAME_BYTES: Int = 60
@@ -1388,7 +1391,7 @@ uses io:
             let end = stack_end()
             if end == 0u64:
                 return -1
-            base = end - 8u64
+            base = end - STACK_ENTRY
             store(slot, TOP, base)
         store(slot, STACK, base)
         let address0 = base as usize as *mut u64
@@ -1566,7 +1569,7 @@ uses io:
         let top = load(slot, TOP)
         if top == 0u64:
             return slot
-        let base = top + 8u64 - (STACK_BYTES + 4096) as u64
+        let base = top + STACK_ENTRY - (STACK_BYTES + 4096) as u64
         if core.fiber_syscall(11, base, STACK_BYTES + 8192) == 0i64:
             store(slot, TOP, 0u64)
             core.actor_event(slot, 5, STACK_BYTES)

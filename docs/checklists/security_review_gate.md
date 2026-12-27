@@ -50,7 +50,7 @@ not close the row.
     reviewer/date
 
 - **Item:** WASM/WASI/web host threat model is reviewed
-  - **Evidence source:** `docs/backend/wasm_backend_plan.md`; `docs/user/wasm_ui_guide.md`
+  - **Evidence source:** `docs/backend/wasm_backend_plan.md`; `docs/user/surface/wasm_ui_guide.md`
   - **Command:** `bash scripts/dev/verify run documentation`
   - **Required evidence fields:** commit, command exit code, WASI report path, web UI report path,
     reviewer/date

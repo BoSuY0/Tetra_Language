@@ -154,11 +154,11 @@ pub func builtin(t: Int) -> Bool:
        lex.eq(t, "fiber_time_ms") ||
        lex.eq(t, "fiber_logical_clock"):
         return true
-    if lex.eq(t, "sender") || lex.eq(t, "self") || timer(t) || lex.eq(t, "recv_msg"):
+    if lex.eq(t, "sender") || timer(t) || lex.eq(t, "recv_msg"):
         return true
     if lex.eq(t, "spawn") || lex.eq(t, "spawn_remote") || lex.eq(t, "send_typed"):
         return true
-    if lex.eq(t, "send") || lex.eq(t, "send_msg") || lex.eq(t, "recv") || lex.eq(t, "recv_typed"):
+    if lex.eq(t, "send_msg") || lex.eq(t, "recv_typed"):
         return true
     if lex.eq(t, "recv_until") || lex.eq(t, "recv_poll") || lex.eq(t, "recv_msg_until"):
         return true

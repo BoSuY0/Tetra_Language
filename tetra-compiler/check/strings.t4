@@ -2,67 +2,12 @@
 // Use ordinary checked IR so all targets observe the same length and NULs.
 module check.strings
 
-import check.lexer as lex
 import check.code as ir
-import check.members as members
-import check.places as places
 import base.host as host
-import check.loans as loans
 import check.symbols as sym
 
 pub func concat(i: Int) -> Bool:
     return ir.op(i) == ir.STRING_COPY && ir.arg(i) == ir.CONCAT
-
-// The operation that made the value on the stack. An argument without a name
-// ends before the result is used, and the result then waits in a slot.
-func producer() -> Int:
-    let last = ir.pc() - 1
-    var i = last
-    if members.waiting(last):
-        while i > 0 && (ir.op(i) != ir.SAVE || ir.arg(i) != ir.arg(last)):
-            i -= 1
-        return ir.made(i - 1)
-    return last
-
-// The copy reads both strings after evaluating both operands. The other
-// operand must not move or mutate a named input, including inside a call.
-pub func operand(first: Int, last: Int) -> Int
-uses io:
-    var start = first
-    var stop = last
-    while lex.is(start, lex.OPEN) && lex.is(stop - 1, lex.CLOSE) && start + 1 < stop:
-        start += 1
-        stop -= 1
-    // A part of a named value lives as long as the value.
-    if sym.local_name(start) && loans.path_to(start, stop):
-        let id = sym.lookup(sym.owner(sym.current()), start)
-        if sym.inout_binding(id):
-            return lex.ownership(start, "String addition cannot read an inout binding")
-        return id
-    let made = producer()
-    let last_op = ir.op(made)
-    if last_op == ir.TEXT || members.text(made) ||
-       last_op == ir.CALL && !sym.borrowed_result(ir.arg(made)):
-        return 0
-    return lex.ownership(start, "String addition requires a literal, owner or direct result")
-
-// Neither operand can name the text of the other one, or a value with that text. Two parts of
-// one value are different texts.
-pub func distinct(id: Int, first: Int, start: Int, stop: Int) -> Int
-uses io:
-    if id == 0:
-        return id
-    var path = first
-    while lex.is(path, lex.OPEN):
-        path += 1
-    let key = lex.name(sym.token(id))
-    var i = start
-    while i < stop:
-        if lex.kind(i) == 1 && lex.name(i) == key && !lex.is(i - 1, lex.DOT) &&
-           (lex.is(places.end(i), lex.OPEN) || places.overlaps(i, path)):
-            return lex.ownership(i, "String addition requires distinct bindings")
-        i += 1
-    return id
 
 pub func equal() -> Int
 uses io:

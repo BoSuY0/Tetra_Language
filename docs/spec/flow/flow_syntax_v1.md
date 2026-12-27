@@ -482,13 +482,13 @@ func add1(value: Int) -> Int:
     return value + 1
 ```
 
-Current MVP limits for top-level `var` initializers:
+Rules for top-level `var` initializers:
 
-- initializer must be a compile-time constant expression;
-- non-constant forms (for example function calls) are rejected;
+- a scalar needs a constant expression;
+- a record, an optional, a list, a map or a String can also come from a constructor or a call. These
+  initializers run before `main`, in the order of the source, and a later variable is refused there.
+  A variable whose value owns storage is private to its module;
 - `ptr` initializers on mutable globals are explicitly rejected in this phase;
-- `String`/`str` globals are supported only with string-literal initializers; non-literal string
-  initializers remain diagnostics in this phase.
 - function-typed globals are limited to compatible symbol-backed direct function initializers,
   namespace/selective imported public immutable direct calls, and same-module direct-symbol
   reassignment. Imported mutable function-typed globals are rejected with a boundary diagnostic
@@ -513,7 +513,36 @@ func main() -> Int:
 ```
 
 `+=`, `-=`, `*=`, `/=`, and `%=` lower through the existing assignment and binary-expression path.
-They do not introduce a separate IR operation.
+They do not introduce a separate IR operation. They need a number at the place.
+
+The left side is a place: a variable, followed by any number of fields and indices.
+
+```tetra
+struct Row:
+    name: String
+    count: Int
+
+func rename(rows: inout []Row, i: Int) -> Int
+uses alloc, mem:
+    rows[i].name = rows[i].name + "!"
+    rows[i].count += 1
+    return rows[i].count
+```
+
+- The indices come first, from left to right, each of them once. A compound assignment reads the old
+  number next. Then comes the value. The program finds the list last, so the index and the value may
+  call functions.
+- The value can read the list of the place, but nothing in the statement can change or move it.
+- The old part ends once, after the new one has taken its place. The other parts of the element stay
+  as they are. A destructor of the element does not run.
+- The variable needs the right to change: `var`, `inout`, `consume` or a global.
+- No place are a byte of a String, a member such as `len`, the result of a call, a field behind a
+  `case` or an optional, and one member of a union. Store a whole new value there.
+
+`+` joins two Strings into a new one. Both sides can name the same text, as in `s + s`.
+
+A name belongs to the block that declares it. Behind the block it is free again, also for a value of
+another type. A block cannot declare a name that an outer block or the function still uses.
 
 Booleans:
 
@@ -654,6 +683,29 @@ payload error values. Throwing functions return a success tag plus success slots
 compatible error type, and bare calls to throwing functions are rejected. A `catch <throwing-call>:`
 expression is supported for exhaustive local recovery over optional or enum error cases, including
 enum payload bindings and guards. Throwing `main` wrappers remain post-v1.
+
+An arm of a value `match` or `catch` gives a value, or it leaves with `return`, `throw`, `break` or
+`continue` on every path. At least one arm of a `match` has a value. An arm can leave only if the
+`match` or `catch` is the whole value of its statement:
+
+```tetra
+enum ReadError:
+    case eof
+
+func read(flag: Bool) -> Int throws ReadError:
+    if flag:
+        return 1
+    throw ReadError.eof
+
+func total(flags: []Bool) -> Int:
+    var sum = 0
+    for flag in flags:
+        let n = catch read(flag):
+        case _:
+            continue
+        sum += n
+    return sum
+```
 
 Async syntax:
 
@@ -878,8 +930,10 @@ Arithmetic on `u8` and `u16` has the type `i32`. Every other integer type keeps 
 wraps modulo its width. A place of type `u8` or `u16` also accepts an `i32`, and a place of type
 `u8` a `u16`: it keeps the low bits, as `as` does. So 44 is the value of `let x: u8 = a + b`
 for the `u8` values 200 and 100. This holds for each variable, field, element, argument, result,
-capture and payload. A literal number that does not fit is an error. An `inout` argument must have
-exactly the type of its parameter.
+capture and payload. A number that the compiler knows must fit: a literal, a named constant and
+arithmetic of both are errors otherwise (`300 does not fit u8, which holds 0 to 255`), and
+`as u8` states that the low bits are meant. The value of a `const` also must not leave its type
+on the way. An `inout` argument must have exactly the type of its parameter.
 
 Bitwise AND, OR, and XOR use operands of the same integer type. Shift and rotate counts
 can use any integer type and are reduced modulo the width of the left operand. A signed

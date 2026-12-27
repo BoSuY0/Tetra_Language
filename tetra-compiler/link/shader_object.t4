@@ -2,7 +2,7 @@
 module link.shader_object
 
 import check.product as product
-import link.tool as tool
+import base.tool as tool
 
 pub func save() -> Int
 uses io:

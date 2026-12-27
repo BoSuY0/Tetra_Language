@@ -31,12 +31,6 @@ pub func set_height(dest: Int, depth: Int) -> Int:
     heights[dest] = (depth + 1) as u16
     return dest
 
-pub func place(dest: Int, depth: Int, target: Bool) -> Int:
-    set_height(dest, depth)
-    if target:
-        targets[dest] = 1u8
-    return dest
-
 pub func slide(first: Int, end: Int, to: Int) -> Int:
     var step = 1
     var i = first
@@ -204,6 +198,7 @@ pub func gives(i: Int) -> Int:
 func inspect(first: Int, optimize: Bool) -> Int
 uses io:
     var i = first
+    var ended = false
     while i < ir.pc():
         let kind = ir.op(i)
         // A positive diagnostic tag still requires the unsigned comparison.
@@ -226,7 +221,7 @@ uses io:
         let tag = ir.op(i)
         if tag == ir.ENTER:
             depth = 0
-        if i > 0 && (ir.op(i - 1) == ir.JUMP || ir.op(i - 1) == ir.RET) && heights[i] != 0:
+        if ended && heights[i] != 0:
             depth = height(i)
         reach(i, depth)
         if tag == ir.UNWIND:
@@ -247,5 +242,8 @@ uses io:
             reach(ir.arg(i), depth)
         if optimize && tag == ir.BINARY:
             fold(i)
+        // A pass can erase the code behind a jump.
+        if tag != 0:
+            ended = tag == ir.JUMP || tag == ir.RET
         i += 1
     return 0

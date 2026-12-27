@@ -31,15 +31,6 @@ pub func name(level: Int) -> wire.View:
 pub func kind(level: Int) -> Int:
     return types[level]
 
-// The caller may check that an opened file is the one returned by
-// getdents64. Only valid until the next advance at this level.
-pub func inode(level: Int) -> i64:
-    let offset = first[level] - 19
-    var result = 0i64
-    for i in 0..<8:
-        result = result | (block[offset + i] as i64 << (8 * i))
-    return result
-
 pub func advance(dir: Int, level: Int) -> Bool
 uses io:
     let status = try_advance(dir, level)

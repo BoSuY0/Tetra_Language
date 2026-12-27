@@ -234,3 +234,49 @@ _ cache_hits={HITS}
 . test 1 1
 $ /usr/bin/rm first/value.t4
 . test 0 0
+= a library with several versions has the name that the linker finds on this computer
+. root
+& PATH=/usr/bin
+$ /usr/bin/cc -shared -fPIC -nostdlib -Wl,-soname,libssl.so.9 -DVALUE=1 -o nine.so probe.c
+& PATH=/usr/bin
+$ /usr/bin/cc -shared -fPIC -nostdlib -Wl,-soname,libssl.so.3 -DVALUE=2 -o usual.so probe.c
+( secure RESULT NAME
+$ /usr/bin/bash private.sh {compiler} /tetra build --incremental-profile -l ssl -o main main.t4
+$ /usr/bin/grep -c -a {NAME} work/main
+. program {RESULT}
+)
+$ /usr/bin/cp usual.so root/usr/lib/libssl.so.3
+. secure 2 libssl\.so\.3
+$ /usr/bin/cp nine.so root/usr/lib/libssl.so.9
+. secure 2 libssl\.so\.3
+$ /usr/bin/ln -s libssl.so.9 root/usr/lib/libssl.so
+. secure 1 libssl\.so\.9
+$ /usr/bin/rm root/usr/lib/libssl.so
+# A script for the linker has no name of its own.
+: root/usr/lib/libssl.so
++ INPUT(libssl.so.9)
+. secure 2 libssl\.so\.3
+$ /usr/bin/cp nine.so root/usr/lib/libssl.so
+. secure 1 libssl\.so\.9
+= a build for another computer keeps the usual name of a library
+. root
+& PATH=/usr/bin
+$ /usr/bin/cc -shared -fPIC -nostdlib -Wl,-soname,libssl.so.9 -DVALUE=1 -o nine.so probe.c
+$ /usr/bin/cp nine.so root/usr/lib/libssl.so
+( library_for TARGET NAME
+$ /usr/bin/bash private.sh {compiler} /tetra build --target {TARGET} --emit sharedlib -l ssl \
+  -o shared main.t4
+$ /usr/bin/grep -c -a {NAME} work/shared
+)
+: work/main.t4
++ module main
++ extern "C":
++     func probe() -> c_int
++
++ @export("ask")
++ func ask() -> i32
++ uses link:
++     unsafe:
++         return probe()
+. library_for linux-x64 libssl\.so\.9
+. library_for linux-x86 libssl\.so\.3

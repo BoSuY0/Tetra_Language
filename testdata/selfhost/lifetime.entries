@@ -1022,6 +1022,8 @@ capsule App:
     id "tetra://app"
     version "0.1.0"
     entry "src/app/main.t4"
+    permission "mem"
+    permission "alloc"
     sources:
         src
 @4
@@ -1050,6 +1052,8 @@ capsule App:
     id "tetra://app"
     version "0.1.0"
     entry "src/app/main.t4"
+    permission "mem"
+    permission "alloc"
     sources:
         src
 @4

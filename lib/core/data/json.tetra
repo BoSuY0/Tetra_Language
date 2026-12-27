@@ -9,6 +9,8 @@
 // ```
 module lib.core.json
 
+import lib.core.data.text_output as text_output
+
 func encoded_string_len(text: String) -> Int:
     var total: Int = 2
     for ch in text:
@@ -26,19 +28,7 @@ func message_object_len(message: String) -> Int:
     return 12 + encoded_string_len(message)
 
 func digits_i32(value: Int) -> Int:
-    if value == 0:
-        return 1
-    if value == -2147483648:
-        return 11
-    var n: Int = value
-    var digits: Int = 0
-    if n < 0:
-        digits = 1
-        n = 0 - n
-    while n > 0:
-        digits = digits + 1
-        n = n / 10
-    return digits
+    return text_output.digits(value)
 
 func world_object_len(id: Int, random_number: Int) -> Int:
     return 23 + digits_i32(id) + digits_i32(random_number)
@@ -51,7 +41,7 @@ func write_message_object_at(dst: inout []u8, start: Int, message: String) -> In
 uses mem:
     if start < 0:
         return -1
-    if !has_u8_window(dst, start, message_object_len(message)):
+    if !text_output.fits(dst, start, message_object_len(message)):
         return -1
     var i: Int = start
     dst[i] = 123
@@ -90,7 +80,7 @@ func write_json_string_at(dst: inout []u8, start: Int, text: String) -> Int
 uses mem:
     if start < 0:
         return -1
-    if !has_u8_window(dst, start, encoded_string_len(text)):
+    if !text_output.fits(dst, start, encoded_string_len(text)):
         return -1
     var i: Int = start
     dst[i] = 34
@@ -137,25 +127,6 @@ uses mem:
             i = i + 1
     dst[i] = 34
     return i + 1
-
-func has_u8_window(src: []u8, start: Int, count: Int) -> Bool
-uses mem:
-    if start < 0:
-        return false
-    if count < 0:
-        return false
-    if count == 0:
-        return true
-    let end: Int = start + count
-    if end < start:
-        return false
-    var seen: Int = 0
-    var index: Int = 0
-    for ch in src:
-        if index >= start && index < end:
-            seen = seen + 1
-        index = index + 1
-    return seen == count
 
 func hex_digit_lower(value: Int) -> Int:
     if value < 0:

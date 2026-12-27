@@ -75,7 +75,7 @@ passes. Headless Surface is a release evidence target.
   exit code explicitly. Signing, notarization, automatic runtime updates, and
   network update fetching remain nonclaims without platform/runtime evidence.
 - Surface/Electron comparison guidance:
-  `docs/user/surface_electron_comparison.md` defines the bounded green/amber/red
+  `docs/user/surface/surface_electron_comparison.md` defines the bounded green/amber/red
   product-slice story and keeps Electron API compatibility, all-platform parity,
   GPU renderer parity, native widgets, signing/notarization, and automatic
   network updates as explicit nonclaims.

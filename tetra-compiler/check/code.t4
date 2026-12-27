@@ -4,6 +4,7 @@ module check.code
 import lib.core.wire as wire
 import base.host as host
 import base.errors as errors
+import base.output as bin
 import base.reports as reports
 import base.column as column
 import check.widths as widths

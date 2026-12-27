@@ -1,0 +1,24 @@
+// What the writers of JSON and HTTP text in byte buffers share. Not a public module.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Bool:
+//     return lib.core.data.text_output.digits(-17) == 3
+// ```
+module lib.core.data.text_output
+
+// Return the length of a number in decimal, with its sign.
+pub func digits(value: Int) -> Int:
+    var count = 1
+    if value < 0:
+        count = 2
+    var rest = value / 10
+    while rest != 0:
+        count += 1
+        rest = rest / 10
+    return count
+
+// Whether count bytes from start on are inside the buffer. No bytes fit at every start.
+pub func fits(bytes: borrow []u8, start: Int, count: Int) -> Bool:
+    if start < 0 || count < 0:
+        return false
+    return count == 0 || count <= bytes.len - start

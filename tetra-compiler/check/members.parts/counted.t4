@@ -97,11 +97,30 @@ uses io:
         return 0
     if slots.contains(ty, 0):
         // An element that changes under one name of a list also changes for the other names.
-        views.own(before)
+        views.own(ty, before)
     else:
-        views.stand_alone(before)
+        views.stand_alone(ty, before)
     share_value(ty)
     return join()
+
+// Whether the value has nothing but texts and numbers, so shares of the texts make it another one.
+pub func only_texts(ty: Int) -> Bool
+uses io:
+    return !sym.carries_view(ty, 0) && !slots.contains(ty, 0) && !views.callable(ty, 0) &&
+        !gen.destroys(ty) && sym.island_fields(ty) == 0
+
+// Give the value on the stack shares of all its texts, so it depends on no other value. Two
+// records with one list would see each other's changes, so a list needs a copy of its own.
+pub func copy_record(t: Int, ty: Int, before: u64) -> Int
+uses io:
+    if !only_texts(ty):
+        return lex.error(t,
+            "copy requires a record of texts and numbers; copy its other parts one by one")
+    if counts(ty):
+        own_counted(ty, before)
+        views.restore(before)
+        join()
+    return ty
 
 // The value on the stack is the result of the present function.
 var leaving: Bool
@@ -182,11 +201,11 @@ uses io:
         ir.op(ir.pc() - 1) == ir.RAW_SLICE
     if ty == 3 && !named && views.unowned_text(before):
         // The new owner has this text or a copy of it.
-        views.own(before)
+        views.own(ty, before)
         return require_text(0)
     if ty == 3:
         take_share(ty)
-        return views.stand_alone(before)
+        return views.stand_alone(ty, before)
     if sym.flat_slice(ty) && lent:
         return own_share_of(ty, before)
     if sym.flat_slice(ty):
@@ -220,7 +239,8 @@ uses io:
     if mutable && sym.flat_slice(ty) && counting() && first_window(start):
         return name_share(ty)
     if bare(ty) && (handed_on(start, lex.at(), 0u64) || names_place(start) ||
-       mutable && on_loan(0u64) || (mutable || names_variable(start)) && names_text(start, ty)):
+       mutable && on_loan(0u64) || (mutable || names_variable(start)) && names_text(start, ty) ||
+       ty == 3 && (element_root(start, lex.at()) != 0 || mutable && names_element(start))):
         return name_share(ty)
     if ir.op(last) != ir.FIELD ||
        !lex.is(start, lex.OPEN) && !loans.path_to(start, lex.at()) && !global_part(last):
@@ -239,6 +259,13 @@ uses io:
         return ty
     return name_share(ty)
 
+// Whether the value is an element or a part of one. A variable with its text needs a share, because
+// a callee can end the old text of the variable.
+func names_element(start: Int) -> Bool
+uses io:
+    return keeps_elements() && lex.is(places.end(start), lex.LEFT) &&
+        places.place_to(start, lex.at())
+
 // Whether the value is the whole String or plain slice in a place of the caller. This function
 // can give the place another value and end the old one, so another name needs its own share.
 func names_place(start: Int) -> Bool
@@ -256,7 +283,7 @@ uses io:
 
 // Whether the value is a String that another name keeps, or that a call can have handed on from
 // one. A callee can replace the String of a variable while the old name is in use. A name with
-// a guard hands its String on.
+// a guard hands its String on, unless the program reads the name again.
 func names_text(start: Int, ty: Int) -> Bool
 uses io:
     let op = ir.op(ir.pc() - 1)
@@ -265,12 +292,13 @@ uses io:
     if op == ir.CALL || op == ir.DYNAMIC || op == ir.LOCAL && !loans.path_to(start, lex.at()):
         return lent_text()
     return start + 1 == lex.at() && op == ir.LOCAL && sym.local_name(start) &&
-        !views.constant_text(sym.local_id(start)) && places.guard_slot(sym.local_id(start)) == 0
+        !views.constant_text(sym.local_id(start)) &&
+        (places.guard_slot(sym.local_id(start)) == 0 || text_read_again(sym.local_id(start)))
 
 // Whether a local String lends the value.
 func lent_text() -> Bool
 uses io:
-    var i = views.loans_of()
+    var i = views.first_loan()
     while i != 0:
         let owner = writeback.lender(views.loan_of(i))
         if owner > 65536 && sym.typ(owner) == 3:
@@ -304,7 +332,7 @@ func steady(id: Int) -> Bool
 uses io:
     if sym.kind(id) != 4:
         return false
-    var i = views.loans_of()
+    var i = views.first_loan()
     if i == 0:
         return false
     while i != 0:
@@ -320,6 +348,11 @@ var sole_owner: Int
 // Whether the value on the stack is a new record of parts that can have other names.
 pub func assembled() -> Bool:
     return assembled_at(ir.pc() - 1)
+
+// Whether each part of the record on the stack has got a share of its own right here.
+pub func has_shares(ty: Int) -> Bool
+uses io:
+    return counts(ty) && (assembled() || ir.pc() - 1 == joined)
 
 func assembled_at(last: Int) -> Bool:
     return ir.op(last) == ir.RECORD ||
@@ -361,7 +394,7 @@ func lends_storage(ty: Int, depth: Int) -> Bool:
 // Whether a list, or a value with lists, lends the value on the stack.
 func lists_on_loan() -> Bool
 uses io:
-    var i = views.loans_of()
+    var i = views.first_loan()
     while i != 0:
         let owner = writeback.lender(views.loan_of(i))
         if slots.contains(sym.typ(owner), 0) || lends_storage(sym.typ(owner), 0):
@@ -404,7 +437,7 @@ uses io:
             ir.emit(ir.LOCAL, sym.value(id), 0)
             take_share(ty)
             ir.emit(ir.SAVE, sym.value(id), 0)
-    views.own(0u64)
+    views.own(ty, 0u64)
     if home && gen.destroys(ty):
         // A move takes such a value away from its name.
         sole_owner = id

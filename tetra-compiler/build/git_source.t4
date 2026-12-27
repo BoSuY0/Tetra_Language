@@ -11,7 +11,7 @@ import build.temporary as stage
 import build.transport as transport
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.tool as tool
+import base.tool as tool
 import base.deflate as deflate
 import base.files as files
 import base.errors as errors

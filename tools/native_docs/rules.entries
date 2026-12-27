@@ -461,7 +461,6 @@ document README.md
     with docs/spec/core/current_supported_surface.md
     with docs/spec/memory/islands.md
     with docs/spec/surface/surface_v1.md
-    with docs/spec/flow/v0_2_scope.md
     with docs/spec/policy/v1_feature_status.md
     with docs/spec/flow/v1_scope.md
     with docs/user/platform/async_actors_guide.md
@@ -553,41 +552,6 @@ document README.md
     has no production object memory claim
     has no production persistent memory claim
     has not a clean release-candidate checkout claim
-
-document docs/audits/memory/islands/memory-islands-surface-final-production-readiness.md
-    never {audit claims} unless {denials}
-    has memory/islands/surface final production readiness audit
-    has git head:
-    has dirty working tree
-    has memory verdict: `prod_stable_scoped`
-    has islands verdict: `prod_stable_scoped`
-    has surface verdict: `prod_stable_scoped`
-    has integrated verdict: `prod_stable_scoped`
-    has go test -buildvcs=false ./tools/internal/repocmd/verify-docs -run
-    has 'final|production|audit|overclaim' -count=1
-    has git diff --check
-    has git status --short
-    has verify-docs --manifest docs/generated/manifest.json
-    has reports/mis-ideal/p13/integrated
-    has reports/mis-ideal/p15/docs-manifest-overclaim.md
-    has changed files
-    has .github/workflows/ci.yml
-    has docs/generated/manifest.json
-    has docs/release/surface/memory_islands_surface_scope.md
-    has scripts/release/post_v0_4/memory-islands-surface-production-gate.sh
-    has validate-island-proof
-    has validate-memory-islands-surface-production
-    has residual risks
-    has remote github actions
-    has dump-project
-    has validators/postv04prod
-    has no memory 100% claim
-    has no arbitrary unsafe external pointer safety
-    has no full formal proof
-    has no full target parity
-    has no all-target surface claim
-    hex 40
-    hex 64
 
 document docs/audits/memory/islands/memory-islands-final-production-readiness.md
     never {audit claims} unless {denials}
@@ -1034,25 +998,7 @@ document docs/architecture/memory_language_api_v1.md
     exact ff8383db607e7469528706d73eff60f491ed13ad5f8a55cae3f9cdbb10ecb867
     exact b20981d996e1cae64c91e0fdb9a17f7aadcb07addae7e01eccc4990eaee9075e
 
-document docs/architecture/memory_callabi_raw_bounds_successor_v1.md
-    exact Status: `DECIDED`
-    exact Predecessor hidden-call-ABI SHA-256
-    exact raw_bounds_identity|source_parameter_index_plus_flattened_value_slot
-    exact raw_bounds_order|canonical_parameter_then_value_slot_order_after_memory_binding_before_
-    exact a3528d2dd68563f9976dc4e3c297a1fda5a92e360363bf220c5e1ba337877064
-    exact no compatibility adapter
-
 document docs/user/platform/standard_library_guide.md
-    exact core.memrt_allocator
-    exact core.allocate_raw
-    exact core.borrow_raw
-    exact raw.Layout(bytes: 4, alignment: 4)
-    exact raw.Allocation
-    exact deterministic implicit CFG cleanup
-    lacks core.alloc_bytes
-    lacks core.__alloc_bytes_internal
-
-document docs/user/standard_library_guide.md
     exact core.memrt_allocator
     exact core.allocate_raw
     exact core.borrow_raw

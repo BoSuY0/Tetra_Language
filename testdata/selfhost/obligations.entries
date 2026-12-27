@@ -6242,7 +6242,7 @@ $ tetra eco log --root copy/billing
 + module limited
 +
 + import lib.sys.linux as linux
-+ import link.tool as tool
++ import base.tool as tool
 + import base.argv as argv
 +
 + var limits: [2]u64
@@ -7527,17 +7527,17 @@ $ ./sign_bundle built.tdx current.tdx main.main main.main
 m tracked.tdx current.tdx
 $ tetra materialize --render=none -o studio tracked.tdx
 f studio
-$ ./sign_bundle studio.tdx provider.tdx 432a90ed442b76b655b4d83fa5e768013b6568fe5b530e087118367f88762d4a 032a90ed442b76b655b4d83fa5e768013b6568fe5b530e087118367f88762d4a
+$ ./sign_bundle studio.tdx provider.tdx 71a4f911c0bca927e59a5f0e7949731c31111906b0516ef7f47227181b70063a 01a4f911c0bca927e59a5f0e7949731c31111906b0516ef7f47227181b70063a
 $ tetra materialize -o refused provider.tdx
 ? 1
 ! provider content mismatch
 x refused
-$ ./sign_bundle studio.tdx plan.tdx p1:ea9d009d366f47904098f2eb4a65da429db97c3ffc180ab850382e1eb5b48994 p1:0a9d009d366f47904098f2eb4a65da429db97c3ffc180ab850382e1eb5b48994
+$ ./sign_bundle studio.tdx plan.tdx p1:c9056cc5695ecd63a14d1c9e3c327d223ed6d1ab7b2c0d30c0993525b15cfbbc p1:09056cc5695ecd63a14d1c9e3c327d223ed6d1ab7b2c0d30c0993525b15cfbbc
 $ tetra materialize -o refused plan.tdx
 ? 1
 ! memory plan, RenderIR or canonical unit differs
 x refused
-$ ./sign_bundle studio.tdx future.tdx p1:ea9d009d366f47904098f2eb4a65da429db97c3ffc180ab850382e1eb5b48994 p9:ea9d009d366f47904098f2eb4a65da429db97c3ffc180ab850382e1eb5b48994
+$ ./sign_bundle studio.tdx future.tdx p1:c9056cc5695ecd63a14d1c9e3c327d223ed6d1ab7b2c0d30c0993525b15cfbbc p9:c9056cc5695ecd63a14d1c9e3c327d223ed6d1ab7b2c0d30c0993525b15cfbbc
 $ tetra materialize -o refused future.tdx
 ? 1
 ! expected a portable p1 memory plan
@@ -9339,8 +9339,8 @@ t part6
 t part7
 t part8
 t part9
-> "unsupported_reason": "full runtime/stdlib/FFI not implemented yet; requires kernel i386 support"
-> "unsupported_reason": "full runtime/stdlib/FFI not implemented yet; requires kernel x32 support"
+> "unsupported_reason": "no Surface windows; requires kernel i386 support"
+> "unsupported_reason": "no lib.sys.linux, threads or C libraries; requires kernel x32 support"
 
 = Smoke lists follow the available runners
 @ cli/internal/cmd/smoke_test.go TestSmokeCommandListWASIRunSupportedTracksRunnerAvailability
@@ -9745,7 +9745,7 @@ $ ./lanes4
 + module limited
 +
 + import lib.sys.linux as linux
-+ import link.tool as tool
++ import base.tool as tool
 + import base.argv as argv
 +
 + var limits: [2]u64
@@ -9931,7 +9931,7 @@ $ ./limited ./app
 + module limited
 +
 + import lib.sys.linux as linux
-+ import link.tool as tool
++ import base.tool as tool
 + import base.argv as argv
 +
 + var limits: [2]u64
@@ -12419,6 +12419,14 @@ $ tetra test -run capture
 > capture.t4:3
 $ tetra bench --iterations 5
 > BENCH measure: 5 iterations
+# A runtime that the test loads does not change the name of the test.
+: tests/capture.t4
++ test "capture":
++     let late = core.sleep_ms(1)
++     expect late == 9
+$ tetra test
+? 1
+> capture.t4:3
 
 = Repository projects check, build, run and test from a module file
 @ cli/internal/cmd/build_test.go TestBuildCheckRunCommandsAcceptExplicitProjectSourceFile
@@ -13719,10 +13727,9 @@ $ ./app
 +         bad = bad + step()
 +         i = i + 1
 +     return bad / 200
-$ tetra check field_field.t4
-? 1
-! field_field.t4:24:20: 
-! collection replacement requires an owned allocation
+$ tetra build --no-incremental -o app field_field.t4
+$ ./app
+? 42
 : nested_f.t4
 + struct Bag:
 +     items: [][]u8
@@ -13798,7 +13805,7 @@ $ tetra check nested_f.t4
 +     return bad / 200
 $ tetra check swap.t4
 ? 1
-! swap.t4:24:13: 
+! swap.t4:25:11: 
 ! replacement borrows the old owner
 
 = A String field takes over its new value
@@ -14780,10 +14787,9 @@ $ ./app
 +             return 99
 +         i = i + 1
 +     return bad / 50
-$ tetra check s_param_eat.t4
-? 1
-! s_param_eat.t4:10:18: 
-! cannot consume 'q': its storage belongs to another owner; use .copy()
+$ tetra build --no-incremental -o app s_param_eat.t4
+$ ./app
+? 42
 : s_pfield_eat.t4
 + struct Bag:
 +     items: String
@@ -18938,7 +18944,7 @@ $ tetra run --target wasm32-web big.t4
 + module limited
 +
 + import lib.sys.linux as linux
-+ import link.tool as tool
++ import base.tool as tool
 + import base.argv as argv
 +
 + var limits: [2]u64
@@ -18984,7 +18990,7 @@ $ ./huge
 + module limited
 +
 + import lib.sys.linux as linux
-+ import link.tool as tool
++ import base.tool as tool
 + import base.argv as argv
 +
 + var limits: [2]u64
@@ -19089,7 +19095,7 @@ $ tetra run --allocator=arena @/testdata/selfhost/heap_iteration.t4
 + module limited
 +
 + import lib.sys.linux as linux
-+ import link.tool as tool
++ import base.tool as tool
 + import base.argv as argv
 +
 + var limits: [2]u64
@@ -19627,7 +19633,7 @@ $ tetra run -I @/ --actor-workers=2 @/testdata/selfhost/invalid_actor_capture.t4
 + module limited
 +
 + import lib.sys.linux as linux
-+ import link.tool as tool
++ import base.tool as tool
 + import base.argv as argv
 +
 + var limits: [2]u64
@@ -19707,7 +19713,7 @@ $ ./limited ./rounds
 + module limited
 +
 + import lib.sys.linux as linux
-+ import link.tool as tool
++ import base.tool as tool
 + import base.argv as argv
 +
 + var limits: [2]u64

@@ -241,7 +241,9 @@ $ --actor-mailbox-depth=2
 # program in slot N, h reads a line of its output, w waits for its status, l listens
 # as a broker, a accepts a node with the broker certificate, t sends plain text, o
 # runs OpenSSL with an exact status and j compares a number of the final report. d
-# starts a program with an invalid descriptor 3 and compares its status.
+# starts a program with an invalid descriptor 3 and compares its status. & with a name
+# starts the broker with this revocation list. b sends and c expects N packets with
+# rising sequence numbers. f opens N unfinished sessions; only the last may be refused.
 = Only the packet socket of the direct parent is adopted
 d missing 17
 d stream 17
@@ -397,6 +399,48 @@ p 1 client1
 > 1 1 1 1 0 0 0
 < 2 1 1 1 0 0 0 1
 j routed_frames 0
+= Every packet of a series arrives once and in order
+&
+p 1 client1
+> 1 1 1 1 0 1 0
+< 2 1 1 1 0 0 0 1
+p 2 client2
+> 1 2 2 1 0 1 0
+< 2 2 2 1 0 0 0 1
+< 10 1 2 0 0 0 0 1
+@ 1
+< 10 2 1 0 0 0 0 1
+b 100 5 1 2 1 0 0 1:0 7
+@ 2
+c 100 5 1 2 1 0 0 1:0 7
+b 100 5 2 1 501 0 0 1:0 8
+@ 1
+c 100 5 2 1 501 0 0 1:0 8
+q 50
+@ 2
+q 50
+j routed_frames 200
+j dropped_frames 0
+= A session over the limit is closed and the others stay
+&
+p 1 client1
+> 1 1 1 1 0 0 0
+< 2 1 1 1 0 0 0 1
+f 158
+> 5 1 2 88 3 0 0 99
+< 8 2 1 88 3 0 1
+j accepted_connections 159
+j connected_nodes 0
+= An expired revocation list ends a running session
+o 0 ca -batch -config ca.conf -gencrl -crlsec 4 -out short.pem
+& short.pem
+p 1 client1
+> 1 1 1 1 0 0 0
+< 2 1 1 1 0 0 0 1
+> 5 1 2 88 3 0 0 99
+< 8 2 1 88 3 0 1
+x
+j dropped_frames 1
 = An unfinished handshake cannot delay the shutdown
 &
 t 1

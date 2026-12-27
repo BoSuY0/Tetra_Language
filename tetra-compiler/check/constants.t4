@@ -107,12 +107,15 @@ uses io:
         ir.emit(ir.STORE, sym.value(variable), 0)
         i += 1
     store_unset()
+    roots.initialize()
     if standalone:
+        // The host can call main again, so the globals of a module keep their values.
+        if roots.size() != 0:
+            roots.finish()
         if on_exit != 0:
             return lex.error(sym.token(on_exit), "this format cannot install an exit hook")
         ir.emit(ir.IMM, 0, 1)
         return ir.emit(ir.RET, 0, 0)
-    roots.initialize()
     ir.emit(ir.CALL, main_id, 0)
     if on_exit != 0:
         ir.emit(ir.CALL, on_exit, 1)
@@ -358,11 +361,5 @@ uses io:
             if expected != 19 || current_type != 1 || n != 0:
                 return lex.error(start, "constant type mismatch")
         current_type = expected
-    if current_type == 4 && (n < 0 || n > 255):
-        return lex.error(start, "byte out of range")
-    if current_type == 7 && (n < 0 || n > 65535):
-        return lex.error(start, "u16 out of range")
-    if n < 0 && (current_type == 6 || current_type == 8 || current_type == widths.C_UINT ||
-       current_type == widths.USIZE):
-        return lex.error(start, "negative unsigned constant")
+    sym.within(start, current_type, n as i64)
     return n

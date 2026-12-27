@@ -13,6 +13,7 @@ them as their guides show.
 - [WebAssembly imports](wasm_imports/main.t4): programs import only the functions of their host.
 - [Compiler assets](native_assets/README.md): writes the indexes and digests of the embedded files.
 - [Unicode generator](native_unicode/README.md): checks the Surface tables and tests.
+- [Editor words](editor_words/README.md): the words of the editor grammars.
 - [Editor driver](native_editor/README.md): checks LSP sessions and reports.
 - [Input search](native_frontend/README.md): generated inputs for parsers, codecs and the linker.
 - [Memory driver](native_memory/README.md): long runs of the allocators.

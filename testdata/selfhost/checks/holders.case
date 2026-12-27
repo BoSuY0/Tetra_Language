@@ -88,6 +88,34 @@ $ ./app
   deep (app.t4:8) < main (app.t4:22)\n
 )
 . peak
+= an actor gets a text while the list is on
+# The entry of an actor has no caller, so the walk over the frames ends there.
+: app.t4
++ module app
++
++ enum Mail:
++     case one(String)
++
++ func worker() -> Int
++ uses actors:
++     match core.recv_typed<Mail>():
++     case Mail.one(text):
++         return core.send(core.sender(), text.len) - 3
++
++ func main() -> Int
++ uses actors, alloc, mem, runtime:
++     for i in 0..<50:
++         let peer = core.spawn("worker")
++         if core.send_typed(peer, Mail.one("abc".copy())) != 0 || core.recv() != 3:
++             return 1
++         if core.actor_wait(peer).reason != 0 || core.actor_reap(peer) != 0:
++             return 2
++     return 0
+% OPTION --target=linux-x64 --target=linux-x86 --actor-workers=2
+$ tetra run --memory-holders {OPTION} app.t4
+^ ^$
+_ nothing is in use at the end
+%
 = a request while the program runs, also in a forked child
 : app.t4
 + module app

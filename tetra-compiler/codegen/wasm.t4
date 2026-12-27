@@ -10,7 +10,7 @@ import link.fixups as labels
 import base.output as bin
 import link.wasm as out
 import check.layout as layout
-import opt.lifetime as lifetime
+import check.lifetime as lifetime
 import check.stack as stack
 import base.host as host
 import base.errors as errors

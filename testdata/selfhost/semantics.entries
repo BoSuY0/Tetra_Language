@@ -6704,9 +6704,8 @@
 @
 +compiler/tests/semantics/compound_assignment_test.go:56-69|
 =
-+RequireCheckErrorContains|
++RequireCheckOK|
 !
-+compound index assignment target with side effects|
 >
 -|
 -func next() -> Int:|

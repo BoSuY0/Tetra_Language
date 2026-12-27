@@ -93,7 +93,7 @@ $ /usr/bin/cmp page.wasm "studio #1.wasm"
 + say('drawn', drawn.putImageData > 0, drawn.drawImage > 0, drawn.fill + drawn.fillRect > 0);
 $ {page} @/testdata/selfhost/web_probe.html "script page.js"
 ^ ^fetch page.surface-v2-text.wasm\nrun throws Error: .*SHA-256 mismatch.*\n\
-  instance 8 65536 0.0625\n\
+  instance 8 131072 0.125\n\
   tetra.runtime.scalar_trap_v1\n\
   tetra_surface_runtime_v2.__tetra_surface_v2_text_capabilities\n\
   tetra_surface_web_v1.tetra_surface_web\n\

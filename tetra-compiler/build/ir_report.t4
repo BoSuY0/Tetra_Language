@@ -6,6 +6,7 @@ import build.memory_sites as sites
 import build.report_file as out
 import build.routines as routines
 import base.spelling as str
+import check.labels as labels
 import base.structured as doc
 import check.surface_app as app
 import check.code as ir
@@ -42,7 +43,7 @@ uses io:
     while i < sym.size(id):
         json.item()
         json.object()
-        doc.property("name", str.token(sym.argname(id, i)))
+        doc.property("name", labels.token(sym.argname(id, i)))
         doc.property("type", type_id(sym.argtype(id, i), sig.argument(id, i)))
         json.field("ownership", sig.qualifier(sym.mode(id, i)))
         json.close()

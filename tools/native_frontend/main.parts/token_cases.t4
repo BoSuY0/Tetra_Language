@@ -178,7 +178,11 @@ uses io:
     var t = 1
     while t <= n + 1:
         let kind = lex.kind(t)
-        bin.word(kind)
+        // The recorded streams know this sign by its first byte.
+        if kind == lex.UNTIL:
+            bin.word(lex.DOT)
+        else:
+            bin.word(kind)
         bin.word(lex.line(t))
         bin.word(lex.col(t))
         let at = bin.word(0)

@@ -13,7 +13,7 @@ import base.structured as doc
 import build.temporary as stage
 import lib.core.wire as wire
 import base.output as bin
-import link.tool as tool
+import base.tool as tool
 import base.argv as argv
 import base.errors as errors
 import base.targets as targets

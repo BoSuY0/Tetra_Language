@@ -2,6 +2,7 @@
 // ./tetra run -l ssl -l crypto examples/cli/stdlib/module_contracts.tetra
 module examples.cli.stdlib.module_contracts
 
+import lib.core.base.unicode as unicode
 import lib.core.base64 as base64
 import lib.core.collections.btree_pages as pages
 import lib.core.collections.owned_btree as tree
@@ -14,6 +15,7 @@ import lib.core.crypto.random as random
 import lib.core.crypto.scalar25519 as scalar
 import lib.core.crypto.scratch as scratch
 import lib.core.crypto.sha1 as sha1
+import lib.core.data.text_output as text_output
 import lib.core.econet.channel as channel
 import lib.core.econet.mesh as mesh
 import lib.core.http.client as pooled
@@ -267,4 +269,6 @@ uses alloc, capability, io, link, mem, runtime:
         return 8
     if !header_contracts():
         return 9
+    if text_output.digits(-17) != 3 || unicode.properties(10) & 15 != 2:
+        return 10
     return services()

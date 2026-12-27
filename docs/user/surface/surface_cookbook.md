@@ -90,6 +90,10 @@ The stack is Block-first. A button-like or card-like shape is a configured Block
 expansion, not a required core widget primitive and not a platform-native widget. `lib.core.widgets`
 remains a Surface v1 compatibility layer for the release subset and the migration example.
 
+To move a widget to Morph, use the recipe `region_panel` for `Panel`, `control_action` for `Button`,
+`field_text` for `TextBox` and `status_message` for `StatusText`. See
+`examples/apps/surface_migration_widgets_to_block.tetra`.
+
 ## Block Primitives
 
 Use `lib.core.block` for the primitive model:

@@ -16,7 +16,8 @@ browser_flags=(
 automation="browser-discovery ${browser_flags[*]} --dump-dom"
 browser_candidates=("chromium" "chromium-browser" "google-chrome" "chrome")
 
-source "$(dirname "${BASH_SOURCE[0]}")/web-smoke/helpers.sh"
+tool_label="release/v1_0/web-smoke"
+source "$(dirname "${BASH_SOURCE[0]}")/tool-common.sh"
 
 usage() {
   cat <<'USAGE'
@@ -34,34 +35,6 @@ Browser discovery order: TETRA_WEB_SMOKE_BROWSER/--browser, chromium,
 chromium-browser, google-chrome, chrome.
 Default report: docs/generated/v1_0/web-ui-smoke.json
 USAGE
-}
-
-require_flag_value() {
-  local flag="$1"
-  local value="${2:-}"
-  if [[ -z "$value" ]]; then
-    echo "release/v1_0/web-smoke: ${flag} requires a path" >&2
-    exit 2
-  fi
-}
-
-normalize_relative_dash_path() {
-  local path="$1"
-  if [[ "$path" == -* ]]; then
-    printf './%s' "$path"
-  else
-    printf '%s' "$path"
-  fi
-}
-
-prepare_output_file_path() {
-  if [[ -d "$report_path" || -L "$report_path" ]]; then
-    echo "release/v1_0/web-smoke: refusing to use directory report path: $report_path" >&2
-    exit 2
-  fi
-  local parent_dir
-  parent_dir="$(dirname "$report_path")"
-  mkdir -p -- "$parent_dir"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -272,22 +245,6 @@ cleanup_web_smoke() {
 }
 trap cleanup_web_smoke EXIT
 
-smoke_source_for_case() {
-  local list_path="$1"
-  local case_name="$2"
-  node - "$list_path" "$case_name" <<'JS'
-const fs = require('fs');
-const listPath = process.argv[2];
-const caseName = process.argv[3];
-const report = JSON.parse(fs.readFileSync(listPath, 'utf8'));
-const found = (report.cases || []).find((item) => item.name === caseName);
-if (!found || !found.src_path) {
-  process.exit(1);
-}
-process.stdout.write(found.src_path);
-JS
-}
-
 smoke_list="$tmp_dir/wasm32-web-smoke-list.json"
 ./tetra smoke --list --target wasm32-web --format=json >"$smoke_list"
 ./tetra build --no-incremental -I tetra-compiler -I . -o "$tmp_dir/wasm_imports" \
@@ -314,15 +271,15 @@ if [[ -n "$source_override" ]]; then
   source_path="$source_override"
   scope_active="true"
 else
-  ui_candidate="$(smoke_source_for_case "$smoke_list" "dogfood_web_ui" || true)"
+  ui_candidate="$(smoke_source_for_case "$smoke_list" "dogfood_web_ui" 2>/dev/null || true)"
   if [[ -z "$ui_candidate" ]]; then
-    ui_candidate="$(smoke_source_for_case "$smoke_list" "ui_web_smoke" || true)"
+    ui_candidate="$(smoke_source_for_case "$smoke_list" "ui_web_smoke" 2>/dev/null || true)"
   fi
   if [[ -n "$ui_candidate" && -f "$ui_candidate" ]]; then
     source_path="$ui_candidate"
     scope_active="true"
   else
-    source_path="$(smoke_source_for_case "$smoke_list" "legacy_hello" || true)"
+    source_path="$(smoke_source_for_case "$smoke_list" "legacy_hello" 2>/dev/null || true)"
     if [[ -z "$source_path" ]]; then
       source_path="examples/cli/flow/flow_hello.tetra"
     fi

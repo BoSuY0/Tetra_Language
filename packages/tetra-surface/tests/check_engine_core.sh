@@ -36,8 +36,8 @@ if [[ "$mode" == all || "$mode" == demo ]]; then
     "$stage/demo"
 fi
 if [[ "$mode" == all || "$mode" == unicode ]]; then
-    python3 packages/tetra-surface/tests/generate_engine_graphemes.py corpus \
-        >"$stage/tests/engine_grapheme_corpus.t4"
+    ./tetra build -I tetra-compiler -I . -o "$stage/tables" tools/native_unicode/main.t4
+    "$stage/tables" --emit corpus >"$stage/tests/engine_grapheme_corpus.t4"
     ./tetra build --target linux-x64 --allocator=global -o "$stage/unicode" \
         "$stage/tests/engine_grapheme_corpus.t4"
     "$stage/unicode"

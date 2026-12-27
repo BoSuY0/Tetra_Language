@@ -13,7 +13,7 @@ import base.output as bin
 import check.product as product
 import link.macho as macho
 import link.tables as tables
-import opt.lifetime as lifetime
+import check.lifetime as lifetime
 import base.host as host
 import base.errors as errors
 import check.stored as stored

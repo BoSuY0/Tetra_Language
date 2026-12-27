@@ -4,6 +4,7 @@
 module link.dynamic
 
 import check.lexer as lex
+import lib.core.wire as wire
 import check.code as ir
 import link.elf_imports as imports
 import base.output as bin
@@ -209,13 +210,17 @@ func align(n: Int) -> Int:
         bin.byte0(0)
     return bin.pos()
 
-func soname(start: Int, text: borrow String) -> Int
+func needs(start: Int, name: wire.View) -> Int
 uses io:
-    imports.library(text)
+    imports.library(name)
     let offset = bin.pos() - start
-    bin.raw(text)
+    bin.append(name)
     bin.byte0(0)
     return offset
+
+func soname(start: Int, text: borrow String) -> Int
+uses io:
+    return needs(start, wire.text_view(text))
 
 func dependencies(strings: Int, first: Int) -> Int
 uses io:
@@ -378,19 +383,19 @@ uses io:
     let packaged = !host.sharedlib() && count == original && resolved()
     var libs: Int = 0
     if link_inputs.linked(1):
-        needed[libs] = soname(strings, "libssl.so.3")
+        needed[libs] = needs(strings, imports.version("libssl.so", "libssl.so.3"))
         libs += 1
     if link_inputs.linked(2):
-        needed[libs] = soname(strings, "libcrypto.so.3")
+        needed[libs] = needs(strings, imports.version("libcrypto.so", "libcrypto.so.3"))
         libs += 1
     if link_inputs.linked(8):
-        needed[libs] = soname(strings, "libm.so.6")
+        needed[libs] = needs(strings, imports.version("libm.so", "libm.so.6"))
         libs += 1
     if link_inputs.linked(16):
-        needed[libs] = soname(strings, "libsqlite3.so.0")
+        needed[libs] = needs(strings, imports.version("libsqlite3.so", "libsqlite3.so.0"))
         libs += 1
     if link_inputs.linked(32):
-        needed[libs] = soname(strings, "libatomic.so.1")
+        needed[libs] = needs(strings, imports.version("libatomic.so", "libatomic.so.1"))
         libs += 1
     if providers & 2 != 0:
         libs = dependencies(strings, libs)

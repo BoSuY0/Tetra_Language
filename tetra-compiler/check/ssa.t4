@@ -16,7 +16,6 @@ var last: [2048]Int
 var yes: [2048]Int
 var no: [2048]Int
 var state: [256]Int
-var written: [256]Int
 var codes: [8193]Int
 var data: [8193]Int
 var positions: [8194]Int
@@ -50,9 +49,6 @@ pub func inside(b: Int, branch: Int) -> Bool:
         return false
     let guard = last[branch]
     return ir.op(guard) == ir.FALSE && first[b] > guard && first[b] < ir.aux(guard)
-
-pub func assigned(i: Int) -> Bool:
-    return i < slots && written[i] != 0
 
 pub func inputs() -> Int:
     return params
@@ -246,7 +242,6 @@ uses io:
     top = 0
     for i in 0..<arity:
         let k = graph.carrier(sym.argtype(id, i), true)
-        written[i] = 0
         graph.parameter(0, at, k)
         at += 1
         state[top] = at
@@ -339,7 +334,6 @@ uses io:
     if op0 == ir.SAVE:
         top -= 1
         state[slot(a)] = state[top]
-        written[slot(a)] = 1
         return top
     if op0 == ir.INC:
         push(state[slot(a)])
@@ -440,7 +434,6 @@ uses io:
     top = 0
     var size_slot = boundary
     while top < boundary:
-        written[top] = 0
         let k = graph.parameter(b, top, 0)
         if k != 1:
             size_slot += 1

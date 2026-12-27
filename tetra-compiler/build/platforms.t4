@@ -73,8 +73,8 @@ func mode(id: Int) -> String:
 func limitation(id: Int) -> String:
     if targets.is(id, targets.RUNTIME) && !targets.is(id, targets.LOCAL):
         if targets.machine_of(id) == targets.X86:
-            return "full runtime/stdlib/FFI not implemented yet; requires kernel i386 support"
-        return "full runtime/stdlib/FFI not implemented yet; requires kernel x32 support"
+            return "no Surface windows; requires kernel i386 support"
+        return "no lib.sys.linux, threads or C libraries; requires kernel x32 support"
     if targets.is(id, targets.BARE):
         return "requires a boot environment"
     return ""

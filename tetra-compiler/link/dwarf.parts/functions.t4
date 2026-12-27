@@ -1,0 +1,29 @@
+// The places of the functions in a program without debug data. Its code stays the same, so an
+// observer can watch the program that people use.
+module link.dwarf
+
+// "ADDRESS NAME" for each function that has code of its own, then "+HOST NAME" for each copy that
+// the optimizer put into another function.
+pub func list_functions() -> Int
+uses io:
+    bin.rewind(0)
+    var i = ir.first_function()
+    while i < ir.pc():
+        if ir.op(i) == ir.ENTER:
+            bin.number(elf.location(i))
+            bin.byte0(32)
+            word_of(ir.aux(i), 10)
+        i += 1
+    for n in 0..<ir.copied():
+        bin.byte0(43)
+        word_of(ir.copy_host(n), 32)
+        word_of(ir.copy_of(n), 10)
+    artifact.prepare_full()
+    return artifact.save(".functions")
+
+// The name of a debug symbol ends with a zero byte. Here another one follows it.
+func word_of(id: Int, end: Int) -> Int
+uses io:
+    name(id)
+    bin.rewind(bin.pos() - 1)
+    return bin.byte0(end)

@@ -76,7 +76,8 @@ $ tetra check -I @/. main.t4
 ! {TEXT}
 )
 = writing through an element
-# A program changes a variable and stores it back. An element is never a place to write to.
+# A part of an element is a place to write to (element_parts.case). An element or a part of one
+# is no inout argument: a program changes a variable and stores it back.
 . common
 +
 + func main() -> Int
@@ -84,7 +85,7 @@ $ tetra check -I @/. main.t4
 +     var l = rows3()
 +     l[0].id = 4
 +     return l[0].id
-. refused '.': expected =
+. gives 4
 . common
 +
 + func main() -> Int
@@ -92,7 +93,7 @@ $ tetra check -I @/. main.t4
 +     var l = spots3()
 +     l[0].x = 4
 +     return l[0].x
-. refused '.': expected =
+. gives 4
 . common
 +
 + func main() -> Int
@@ -100,7 +101,7 @@ $ tetra check -I @/. main.t4
 +     var l = spots3()
 +     l[0].x += 4
 +     return l[0].x
-. refused '.': expected =
+. gives 4
 . common
 +
 + func f(r: inout Row) -> Int:
@@ -134,7 +135,7 @@ $ tetra check -I @/. main.t4
 +     var l = rows3()
 +     l[0].up()
 +     return l[0].id
-. refused '.': expected =
+. refused 'l': mutable method requires a binding
 . common
 +
 + func main() -> Int
@@ -143,7 +144,7 @@ $ tetra check -I @/. main.t4
 +     l[0] = Box(rows: rows3(), tag: 1)
 +     l[0].rows[1] = row(9)
 +     return l[0].rows[1].id
-. refused '.': expected =
+. gives 9
 . common
 +
 + func f(l: inout []Row) -> Int
@@ -168,7 +169,7 @@ $ tetra check -I @/. main.t4
 +     l[0] = Data(cells: core.make_i32(3), n: 2)
 +     l[0].cells[1] = 7
 +     return l[0].cells[1]
-. refused '.': expected =
+. gives 7
 . common
 +
 + struct Data:
@@ -577,7 +578,7 @@ $ tetra check -I @/. main.t4
 +         return k + l[0].n
 +     case Kind.none:
 +         return 1
-. refused 's': use after the storage of 'l' ended; use .copy()
+. gives 8 bcdefghijklmn
 . common
 +
 + func main() -> Int
@@ -679,7 +680,7 @@ $ tetra check -I @/. main.t4
 +     stir()
 +     print(s)
 +     return s.len
-. refused 's': use after the storage of 'l' ended; use .copy()
+. gives 13 bcdefghijklmn
 . common
 +
 + func main() -> Int
@@ -855,7 +856,7 @@ $ tetra check -I @/. main.t4
 + uses alloc, mem, io:
 +     var l = rows3()
 +     return f(l.window(0, 2), l)
-. refused 'w': String addition requires a literal, owner or direct result
+. refused 'l': overlapping mutable borrow: another argument is a view into 'l'
 . common
 +
 + func h(r: borrow Spot, l: inout []Spot) -> Int:

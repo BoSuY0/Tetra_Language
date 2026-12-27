@@ -12,10 +12,10 @@ import base.board as board
 import base.link_inputs as link_inputs
 import base.reports as reports
 import base.settings.{
-ALLOCATOR, ALL_TARGETS, ARENA, ARTIFACTS, CODE_MODEL, CPU, FREESTANDING, HOLDERS,
-INTERFACE_ONLY, ISLANDS, LIBRARY, LIBRARY_DIRECTORY, LINKER, LINKER_SCRIPT, LINK_OBJECT,
-MAILBOX_BYTES, MAILBOX_DEPTH, MANIFEST, NODE, NONE, NO_PIE, NO_STDLIB, PORT, RETURN_THUNK,
-RUNTIME_OBJECT, SANDBOX, SEARCH, SIGNER, SIGN_KEY, SLOTS, TOBJ_INPUT, TOOLCHAIN,
+ALLOCATOR, ALL_TARGETS, ARENA, ARTIFACTS, CODE_MODEL, CPU, FREESTANDING,
+FUNCTION_LIST, HOLDERS, INTERFACE_ONLY, ISLANDS, LIBRARY, LIBRARY_DIRECTORY, LINKER, LINKER_SCRIPT,
+LINK_OBJECT, MAILBOX_BYTES, MAILBOX_DEPTH, MANIFEST, NODE, NONE, NO_PIE, NO_STDLIB, PORT,
+RETURN_THUNK, RUNTIME_OBJECT, SANDBOX, SEARCH, SIGNER, SIGN_KEY, SLOTS, TOBJ_INPUT, TOOLCHAIN,
 TOPOLOGY, WASI, WATCH, WORKERS, choose, chosen, count, given, has
 }
 import base.targets as targets
@@ -102,6 +102,9 @@ uses io:
         return errors.usage_error("--bundle-toolchain requires a static Linux x64 compiler build")
     check_allocator(targets.selected())
     let native = targets.has(targets.RUNTIME) || host.ilp32()
+    if has(FUNCTION_LIST) && (!building() || !targets.has(targets.LOCAL) || !plain ||
+       host.debug() || host.system_link()):
+        return errors.usage_error("--function-list requires a static Linux x64 executable")
     if has(ISLANDS) && (!native || host.materializing() || host.tsir()):
         return errors.fail("--islands-debug requires native Linux x64, x86 or x32 source")
     if given(CODE_MODEL) && !host.kernel():

@@ -38,6 +38,8 @@ var direct: Int
 var snapshots: Bool
 // Whether the literal took over the owner of a value.
 var moved: Bool
+// Whether the literal takes over the owner of any value.
+var keeper: Bool
 
 func pending() -> Bool:
     let nil: ptr = 0
@@ -164,6 +166,9 @@ uses io:
         if depth == 0:
             if braces && lex.is(t, lex.END):
                 break
+            if lex.is(t, lex.CLOSE) || lex.is(t, lex.RIGHT):
+                // It closes the call or the list around the literal.
+                break
             if !braces && lex.col(t) <= sym.margin(id) && lex.line(t) != lex.line(start):
                 break
             if inline0 && (lex.is(t, lex.COMMA) || lex.is(t, lex.CLOSE) || lex.is(t, lex.RIGHT) ||
@@ -235,8 +240,16 @@ uses io:
     ir.emit(ir.LOCAL, sym.value(outer), 0)
     return members.duplicate(sym.typ(outer))
 
-// The end of the function that captures.
+// The place behind the first token and the end of the function that captures.
+var body_start: Int
 var body_stop: Int
+
+// Whether the storage of a literal takes this value over from its name.
+func owner(outer: Int, ty: Int) -> Bool
+uses io:
+    return sym.view(outer) == 0 && sym.origin(outer) == 0 && (sym.slice(ty) ||
+        views.owns_text(outer) || views.environment(outer) ||
+        sym.record(ty) && sym.carries_view(ty, 0))
 
 func capture(record: Int, token: Int, stack: Bool, snapshot: Bool) -> Int
 uses io:
@@ -266,8 +279,11 @@ uses io:
         return lex.lifetime(token, "cannot capture a value with a destructor in one of its parts")
     let texts = views.textual(ty, 0) && !sym.carries_view(ty, 0) &&
         members.supported() && members.leaves(ty, 0) > 0 && releasable(ty, 0)
+    // Storage with an owner ends on its own, so each text in it has a share of its own.
+    let sharing = texts && stack && keeper && !owner(outer, ty) && sym.kind(outer) != 5 &&
+        sym.kind(outer) != 1 && !views.constant_text(outer)
     let copied = texts && !stack
-    if copied && views.captured(outer):
+    if copied && views.captured(outer) || sharing:
         return copy_value(record, field, outer)
     if sym.view(outer) != 0 || sym.origin(outer) != 0:
         if !stack || !sym.slice(ty) && ty != 3:
@@ -280,11 +296,10 @@ uses io:
             // The parameter has the address of the variable of the caller.
             ir.emit(ir.DEREF, 0, 0)
         return ir.pc() - 1
-    let resource = sym.slice(ty) || views.owns_text(outer) || views.environment(outer) ||
-        sym.record(ty) && sym.carries_view(ty, 0)
+    let resource = owner(outer, ty)
     if resource && gen.destroys(ty):
         return lex.lifetime(token, "cannot capture a value with a destructor in one of its parts")
-    if resource && texts && members.read_again(outer, body_stop):
+    if resource && texts && members.read_behind(outer, body_start, body_stop):
         return copy_value(record, field, outer)
     if resource:
         let index = outer - 65537
@@ -483,6 +498,7 @@ uses io:
     // this frame exits. Capture scalar values now, never stack addresses.
     let snapshot = initializer != 0 && binding != 0 && initializer < t && expected != 0
     moved = false
+    keeper = stack && !generic && takes_over(id, sym.body(id), stop)
     if sym.kind(id) == 7:
         // This binding names a template. Each direct call selects its own
         // specialization; the binding never has a callable address.
@@ -491,6 +507,7 @@ uses io:
     else:
         ir.emit(ir.FUNCTION, id, 0)
     let first_capture = ir.pc()
+    body_start = t + 1
     body_stop = stop
     let record = captures(id, sym.body(id), stop, 0, generic, stack, snapshot)
     if record != 0:
@@ -626,6 +643,34 @@ func shadowed(first: Int, use: Int) -> Bool:
                     return true
     return false
 
+// Whether this token of a literal is the name of a local of the function around it.
+func outside(i: Int, first: Int) -> Bool
+uses io:
+    if lex.kind(i) != 1 || lex.is(i - 1, lex.DOT) || !sym.local_name(i):
+        return false
+    let label = lex.is(i + 1, lex.COLON) && (lex.is(i - 1, lex.OPEN) || lex.is(i - 1, lex.COMMA))
+    return !label && !lex.is(i - 1, lex.LET) && !lex.is(i - 1, lex.VAR) &&
+        !lex.is(i - 1, lex.CONST) && !shadowed(first, i)
+
+// Whether the literal gets a value that ends with it.
+func takes_over(id: Int, first: Int, stop: Int) -> Bool
+uses io:
+    var i = first
+    while i < stop && lex.kind(i) != 0:
+        if lex.kind(i) == quoted.INTERPOLATION:
+            var fragment = lex.expand(i)
+            while lex.name(fragment) != 0:
+                let next = lex.name(fragment)
+                if takes_over(id, fragment + 1, next):
+                    return true
+                fragment = next
+        else if outside(i, first) && sym.field_index(id, i) < 0:
+            let outer = sym.lookup(sym.owner(sym.current()), i)
+            if owner(outer, sym.typ(outer)):
+                return true
+        i += 1
+    return false
+
 func captures(id: Int, first: Int, stop: Int, initial: Int, generic: Bool,
        stack: Bool,
        snapshot: Bool) -> Int
@@ -639,13 +684,8 @@ uses io:
                 let next = lex.name(fragment)
                 record = captures(id, fragment + 1, next, record, generic, stack, snapshot)
                 fragment = next
-        else if lex.kind(i) == 1 && !lex.is(i - 1, lex.DOT) && sym.local_name(i):
-            let label = lex.is(i + 1, lex.COLON) && (lex.is(i - 1, lex.OPEN) ||
-                lex.is(i - 1, lex.COMMA))
-            let local_name = lex.is(i - 1, lex.LET) || lex.is(i - 1, lex.VAR) ||
-                lex.is(i - 1, lex.CONST)
-            if !label && !local_name && sym.field_index(id, i) < 0 &&
-               (record == 0 || sym.field_index(record, i) < 0) && !shadowed(first, i):
+        else if outside(i, first):
+            if sym.field_index(id, i) < 0 && (record == 0 || sym.field_index(record, i) < 0):
                 if generic:
                     return lex.lifetime(i, "generic closures cannot capture locals")
                 if record == 0:
@@ -671,7 +711,8 @@ uses io:
         let slot = sym.slot(name, ty, mutable, 0)
         if mutable:
             sym.reference_slot(slot)
-        else if sym.mode(record, i) != 0:
+        else if sym.mode(record, i) != 0 || views.textual(ty, 0):
+            // Each call reads the text of the environment, also one that nobody has to release.
             views.captured_field(slot)
         ir.emit(ir.LOCAL, base, 0)
         ir.emit(ir.FIELD, sym.offset(record, i), sym.returned(ty))

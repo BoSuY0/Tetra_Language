@@ -146,6 +146,9 @@ uses io:
     let place = cat(scratch, "/cc")
     remove_tree(-100, place, 0)
     files.close(folder(place))
+    // The first stage carries no runtime files. It looks for them in the folders above itself.
+    if !make_link(cat(base, "/tetra-compiler"), -100, cat(place, "/tetra-compiler")):
+        broken("cannot link the runtime for the first stage", 0)
     let out = cat(place, "/stage1")
     let log = cat(place, "/log")
     compile(seed, out, lit("tetra-compiler"))
@@ -175,9 +178,14 @@ uses io:
     let log = cat(place, "/log")
     compile(stage_one, stage2, lit("tetra-compiler"))
     option("--bundle-toolchain")
+    option("--function-list")
     if !build_step(base, log):
-        build_failure = log
-        return false
+        // The sources of an earlier commit do not know this option.
+        compile(stage_one, stage2, lit("tetra-compiler"))
+        option("--bundle-toolchain")
+        if !build_step(base, log):
+            build_failure = log
+            return false
     compiler_hash = measured(-100, stage2)
     change_mode(stage2, 365)
     if options.trial && in_memory(scratch):
@@ -186,6 +194,8 @@ uses io:
     // The checksum names a complete file, so neither needs to wait for the disk.
     files.close(folder(dir))
     keep_file(stage2, compiler, 365)
+    if exists(list_path(stage2)):
+        publish(list_path(compiler), s.text(paths.read(list_path(stage2))))
     unlink_at(-100, stage2, false)
     publish(mark, s.text(compiler_hash))
     return true
@@ -199,27 +209,6 @@ uses io:
         broken("cannot store the copy of", from)
     return to
 
-// The same compiler with symbols, for coverage.
-func debug_compiler() -> Int
-uses io:
-    let plain = compiler
-    compiler = cat(compiler, ".debug")
-    if exists(compiler):
-        compiler_hash = measured(-100, compiler)
-        return compiler_hash
-    let temporary = scratch_name(compiler)
-    compile(plain, temporary, lit("tetra-compiler"))
-    // It reads its libraries from the checkout: -g excludes a bundle.
-    option("-g")
-    build_failure = cat(scratch, "/debug.log")
-    if !build_step(base, build_failure):
-        show_tail(cat(build_failure, ".err"))
-        return broken("the compiler does not build with symbols", 0)
-    compiler_hash = measured(-100, temporary)
-    change_mode(temporary, 365)
-    rename_to(temporary, compiler)
-    return compiler_hash
-
 // Build a program with the compiler under test. The key names everything
 // that can change the result, so an equal key is the same program.
 func program(source: Int, row: Int) -> Int
@@ -228,6 +217,8 @@ uses io:
     s.emit(compiler_hash)
     s.emit(code_digest)
     s.emit(source)
+    if observing:
+        bin.raw(" observed")
     var links = 0
     if row >= 0:
         links = field(row, "link")
@@ -241,15 +232,16 @@ uses io:
     if exists(out) && exists(mark) && measured(-100, out) == paths.read(mark):
         return out
     files.close(folder(cat(root, "/bin")))
-    var place = cat(slot, "/build")
+    // The random search keeps the output of the compiler in `build`.
+    var place = cat(slot, "/programs")
     if claim_dir != 0:
-        place = cat(claim_dir, "/build")
+        place = cat(claim_dir, "/programs")
     files.close(folder(place))
     let temporary = s.join(place, "/", decimal(linux.syscall0(39u64)))
     let log = cat(temporary, ".log")
     compile(compiler, temporary, source)
-    if covering:
-        option("-g")
+    if observing && links == 0:
+        option("--function-list")
     option("-I")
     option("tetra-compiler")
     option("-I")
@@ -263,6 +255,9 @@ uses io:
         build_failure = log
         return 0
     keep_file(temporary, out, 493)
+    if exists(list_path(temporary)):
+        publish(list_path(out), s.text(paths.read(list_path(temporary))))
+        unlink_at(-100, list_path(temporary), false)
     publish(mark, s.text(measured(-100, temporary)))
     unlink_at(-100, temporary, false)
     unlink_at(-100, log, false)

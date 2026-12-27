@@ -292,27 +292,12 @@ uses io:
     if !lex.accept("."):
         return grant(t)
     let action = lex.ident()
-    var kind: Int = 0
-    if lex.eq(t, "ffi"):
-        if lex.eq(action, "deny"):
-            if foreign_deny != 0:
-                return lex.error(t, "duplicate ffi.deny")
-            foreign_deny = 1
-            return 0
-        if lex.eq(action, "allow"):
-            kind = scopes.FOREIGN
-    else if lex.eq(t, "fs"):
-        if lex.eq(action, "read"):
-            kind = scopes.FS_READ
-        if lex.eq(action, "write"):
-            kind = scopes.FS_WRITE
-    else if lex.eq(t, "env"):
-        if lex.eq(action, "read"):
-            kind = scopes.ENV_READ
-        if lex.eq(action, "write"):
-            kind = scopes.ENV_WRITE
-    else if lex.eq(t, "net") && lex.eq(action, "connect"):
-        kind = scopes.CONNECT
+    if lex.eq(t, "ffi") && lex.eq(action, "deny"):
+        if foreign_deny != 0:
+            return lex.error(t, "duplicate ffi.deny")
+        foreign_deny = 1
+        return 0
+    let kind = scopes.named(t, action)
     if kind == 0:
         return lex.effects(action, "unknown Capsule permission")
     var target: Int = 0

@@ -1311,9 +1311,10 @@ $ tetra check main.t4
 + uses alloc, mem:
 +     var v = names(i + 1)
 +     let h = wrap(v, i)
++     let n = h.first[0].len - v[0].len
 +     v[0] = "a new text of the list".copy()
 +     stir()
-+     return h.first[0].len - 22
++     return n + v[0].len - 22
 +
 + func outer(v: inout []String, i: Int) -> Int throws Int
 + uses alloc, mem:
@@ -1583,7 +1584,7 @@ $ tetra check main.t4
 +     var v = names(0)
 +     return user(v)
 . gives 120
-= a record names a list of an argument while the elements change
+= a record names a list of an argument between changes of the elements
 . lent_list
 + func bind(v: inout []String, n: Int) -> Lists
 + uses alloc, mem:
@@ -1593,11 +1594,11 @@ $ tetra check main.t4
 +
 + func user(v: inout []String) -> Int
 + uses alloc, mem:
-+     let h = bind(v, 1)
-+     let g = bind(v, 0)
 +     var n = 0
 +     for i in 0..<4:
 +         edit(v)
++         let h = bind(v, 1)
++         let g = bind(v, 0)
 +         n += weigh(h) + weigh(g)
 +     renew(v)
 +     return n

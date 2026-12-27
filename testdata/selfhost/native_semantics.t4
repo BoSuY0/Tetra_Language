@@ -245,7 +245,7 @@ uses io, link:
         w.close(errors)
         t.close()
     book = paths.read(s.literal("testdata/selfhost/semantics.entries"))
-    let pin = "62a34e23f3482b6385833da97f601536c2e7bd69edf67719fb9f21a5a917a49c"
+    let pin = "c8198b8758f35b1526a4314356679695877494f9457e791ad9dc8fcf3a4531d5"
     t.require(s.is(content.hash(s.text(book)), pin), "unreviewed semantic fixtures")
     var count = 0
     var positives = 0
@@ -260,7 +260,7 @@ uses io, link:
     t.log("additional controls", regressions())
     t.log("semantic parity errors", parity_errors)
     t.log("semantic mismatches", failures)
-    t.require(count == 418 && positives == 55 && paired == 3 && controls == 12 &&
+    t.require(count == 418 && positives == 56 && paired == 3 && controls == 12 &&
         failures == 0 && parity_errors == 0, "semantic contracts")
     print("PASS 418 direct semantic checks with reference expectations\n")
     return 0

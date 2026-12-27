@@ -81,13 +81,17 @@ direct tetra-compiler/base/argv.t4 1
 direct tetra-compiler/base/finder.t4 1
 direct tetra-compiler/base/input_log.t4 8
 
+# base.pins has the digests of files, base.contracts the names of published interfaces.
+digests tetra-compiler .t4
+digest tetra-compiler/base/pins.t4
+digest tetra-compiler/base/contracts.t4
+
 workflows .github/workflows
 runner ubuntu-24.04
 action actions/attest@a1948c3f048ba23858d222213b7c278aabede763
 action actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
 action actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
 action actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-
 
 # Older files with long lines.
 long assets/web/surface_host.js 415
@@ -111,7 +115,6 @@ long examples/cli/projects/tetra_control_center/tests/test_ui_contract.py 1
 long examples/cli/todex_portable/verify.py 1
 long .github/ISSUE_TEMPLATE/config.yml 1
 long packages/tetra-surface/lib/core/block/block.tetra 1
-long packages/tetra-surface/lib/core/surface/text.parts/grapheme_data.tetra 3
 long packages/tetra-surface/native/surface_host_v2_linux_x64.c 363
 long packages/tetra-surface/native/surface_v2_assets.c 15
 long packages/tetra-surface/native/surface_v2_builtin_fonts.h 3

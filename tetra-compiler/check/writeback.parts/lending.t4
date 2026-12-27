@@ -73,8 +73,23 @@ pub const REPLACED_GLOBAL: Int = 12
 const LOOPED: Int = 13
 pub const OF_GLOBAL: Int = 14
 pub const NOT_OWNED: Int = 15
+pub const LENT_LIST: Int = 16
+pub const TAKEN_LIST: Int = 17
+pub const LATE_LIST: Int = 18
+pub const CHANGED: Int = 19
+pub const TWIN_LIST: Int = 20
+pub const TWIN_ARGUMENT: Int = 21
 // No parameter has this key.
+const ALIAS: Int = -16
 const FOREIGN: Int = 1073741824
+const LISTED: Int = 1073741825
+const CHANGING: Int = 1073741826
+const TWINNED: Int = 1073741827
+const PLACING: Int = 1073741828
+const RETAINED: Int = 1073741830
+const FIRST_CALL: Int = 1073741831
+// The place of a list that no binding names, such as an element of a global.
+pub const OUTSIDE: Int = 1073741829
 
 pub func note(i: Int) -> Int
 uses io:
@@ -121,6 +136,27 @@ uses io:
 pub func lender(i: Int) -> Int
 uses io:
     return note(LOAN_OWNER + i)
+
+// The value has a share of the lent list and not only its name. A change of an element in its
+// place still reaches both owners, and nothing else does. The path of such a loan is negative.
+pub func alias_loan(i: Int) -> Int
+uses io:
+    var path = lent_path(i)
+    if path < 0:
+        path = 0
+    return loan(lender(i), lender_name(i), ALIAS - path, lent_under(i))
+
+pub func alias(i: Int) -> Bool
+uses io:
+    return lent_path(i) <= ALIAS
+
+// The path of the lent part, whether the loan is an alias or not.
+pub func part_path(i: Int) -> Int
+uses io:
+    let path = lent_path(i)
+    if path <= ALIAS:
+        return ALIAS - path
+    return path
 
 pub func lender_name(i: Int) -> Int
 uses io:
@@ -184,6 +220,120 @@ pub func foreign(id: Int) -> Int
 uses io:
     return installing(id, FOREIGN)
 
+// The fact that the result has a list of this argument, not only text or a closure of it.
+func listed(key: Int) -> Int
+uses io:
+    return installing(key, LISTED)
+
+// The fact that this argument still has a list that the result has, too. A callee that takes an
+// element out of its argument and returns it leaves nothing of it there.
+func retained(key: Int) -> Int
+uses io:
+    return installing(key, RETAINED)
+
+// The condition of a loan that a call makes from the lender itself, not from another loan. It
+// always holds and only tells the call that decides whether the lender still has the list.
+pub func first_call(key: Int) -> Int
+uses io:
+    return hand_out(installing(key, FIRST_CALL), 0)
+
+// A condition that always holds, for a note about a part that only a condition can name.
+pub func certain() -> Int
+uses io:
+    return under(hand_out(installing(LISTED, FIRST_CALL), 0), 0)
+
+// The key of the call that such a fact names, or zero.
+func called_first(fact: Int) -> Int
+uses io:
+    if fact <= INSTALLED:
+        return 0
+    let pair = fact - INSTALLED
+    let next = note(CONDITION_NEXT + pair)
+    if next == 0 || note(CONDITION_KEY + next) != FIRST_CALL:
+        return 0
+    return note(CONDITION_KEY + pair)
+
+// The condition under which the value of such a loan has a list of its lender.
+pub func under_lists(condition: Int) -> Int
+uses io:
+    return under_calls(condition, false)
+
+// The condition under which the lender has this list as well.
+pub func under_shares(condition: Int) -> Int
+uses io:
+    return under_calls(condition, true)
+
+func under_calls(condition: Int, shares: Bool) -> Int
+uses io:
+    if condition == 0:
+        return 0
+    var key = note(CONDITION_KEY + condition)
+    let rest = under_calls(note(CONDITION_NEXT + condition), shares)
+    let first = called_first(key)
+    if first != 0 && !shares:
+        return rest
+    if first != 0:
+        key = retained(first)
+    else if key > 0 && key < REPLACED:
+        key = listed(key)
+    return under(key, rest)
+
+// Both conditions hold.
+pub func joined(condition: Int, other: Int) -> Int
+uses io:
+    if other == 0:
+        return condition
+    return under(note(CONDITION_KEY + other), joined(condition, note(CONDITION_NEXT + other)))
+
+// The result has a list of this parameter if the condition holds.
+pub func hand_list(key: Int, condition: Int) -> Int
+uses io:
+    return hand_out(listed(key), under_lists(condition))
+
+// The parameter keeps it as well.
+pub func retain_list(key: Int, condition: Int) -> Int
+uses io:
+    return hand_out(retained(key), condition)
+
+// A function value hands out what a function with its type does.
+pub func forward_list(to: Int, from: Int) -> Int
+uses io:
+    hand_out(retained(to), under(retained(from), 0))
+    return hand_out(listed(to), under(listed(from), 0))
+
+// The fact that the result of this function can have the same list twice.
+pub func twinned(id: Int) -> Int
+uses io:
+    return installing(id, TWINNED)
+
+// Two parts of a value can be the same list. The name of such a loan is the type around it.
+pub func twin_loan(ty: Int, condition: Int) -> Int
+uses io:
+    return loan(65536, -ty, ALIAS, condition)
+
+// The type with the list, or zero if the loan is no such one.
+pub func twin_type(i: Int) -> Int
+uses io:
+    if lender(i) != 65536 || !alias(i):
+        return 0
+    return -lender_name(i)
+
+// The fact that the callee changes an element of this list in its place.
+pub func changing(key: Int) -> Int
+uses io:
+    return installing(key, CHANGING)
+
+// The fact that some function changes a list with this type in an element of a global.
+pub func changing_outside(part: Int) -> Int
+uses io:
+    return INSTALLED + under(OUTSIDE, under(part, 0))
+
+// The fact that the callee keeps a list of one parameter in another inout one, or outside. Both
+// have a share of it then, and a change of an element in its place reaches both.
+pub func placing(source: Int, dest: Int) -> Int
+uses io:
+    return INSTALLED + under(PLACING, under(source, under(dest, 0)))
+
 // The fact holds if the condition does, such as that a result can name the
 // storage of the parameter with this key.
 pub func hand_out(key: Int, condition: Int) -> Int
@@ -241,6 +391,25 @@ uses io:
     if kind == NOT_OWNED:
         return lex.named_owner(t, name, name, "the call can replace the list of '",
             "', which this binding does not own; use .copy()")
+    if kind == LENT_LIST:
+        return lex.named_owner(t, name, name, "the change would reach a list of '",
+            "', which belongs to the caller; use .copy()")
+    if kind == LATE_LIST:
+        return lex.named_owner(t, name, name,
+            "unaliased collection ownership required: an earlier turn took the collection from '",
+            "'")
+    if kind == TWIN_ARGUMENT:
+        return lex.ownership(t,
+            "the call would change two lists that can be the same one; use .copy()")
+    if kind == TWIN_LIST:
+        return lex.named_owner(t, name, name, "the change would reach two lists of '",
+            "', which can be the same one; use .copy()")
+    if kind == CHANGED:
+        return lex.named_owner(t, name, name, "use after move: cannot use consumed value '",
+            "': its list has changed under another name; use .copy()")
+    if kind == TAKEN_LIST:
+        return lex.named_owner(t, name, name, "a list of the inout argument '",
+            "' has changed under another name; assign it back or use .copy()")
     if kind == SHARED_CALLBACK:
         return lex.named_owner(t, name, name, "the call can replace the closure of '",
             "', which this binding does not own")
@@ -272,6 +441,8 @@ pub func outlived(i: Int, t: Int) -> Int
 uses io:
     if note(LOAN_NAME + i) < 0:
         return claim(note(LOAN_CONDITION + i), t, -note(LOAN_NAME + i), LOOPED)
+    if lent_path(i) > 0 && lex.eq(lent_path(i), "_"):
+        return claim(note(LOAN_CONDITION + i), t, note(LOAN_NAME + i), CHANGED)
     return claim(note(LOAN_CONDITION + i), t, note(LOAN_NAME + i), USED)
 
 // The releases from this instruction on belong to one drop or assignment.
@@ -393,4 +564,4 @@ uses io:
         let moves = note(CLAIM_UNLESS + k)
         if exists(note(CLAIM_CONDITION + k)) && (moves == 0 || !holds(moves)):
             expired(note(CLAIM_TOKEN + k), note(CLAIM_NAME + k), note(CLAIM_KIND + k))
-    return claims
+    return forget_fields()

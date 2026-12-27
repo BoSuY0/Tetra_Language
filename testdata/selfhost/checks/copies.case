@@ -150,6 +150,49 @@ _ ^tetra: {TITLE}\n{FUNCTIONS}  at main \+0x[0-9a-f]+\n  at _start \+0x[0-9a-f]+
 +         return 2
 +     return 0
 . ends 0
+= a test of a function that gives its argument back, and answers that leave code without a way
+: main.t4
++ module main
++
++ func same(b: Bool) -> Bool:
++     return b
++
++ func always(n: Int) -> Bool:
++     if n < 0:
++         return true
++     return true
++
++ func never(n: Int) -> Bool:
++     if n > 3:
++         return false
++     else:
++         return false
++
++ func bit(b: Bool) -> Int:
++     if b:
++         return 1
++     return 0
++
++ func main() -> Int:
++     var n = 0
++     for i in 0..<10:
++         if same(i % 3 == 0):
++             n += 1
++         if !same(i % 5 == 0):
++             n += 1
++         n = n + bit(always(i) || i == n) + 10 * bit(never(i) || i == 4)
++         if never(i):
++             while n > 0:
++                 n -= 1
++         n += 2 * bit(!always(i) && n == i) + bit(never(i))
++     return n
+$ tetra build -o main main.t4
+$ main
+? 32
+$ tetra build --target linux-x86 -o small main.t4
+$ small
+? 32
+$ tetra build --target wasm32-wasi -o main.wasm main.t4
 = functions that call themselves and each other
 : main.t4
 + module main

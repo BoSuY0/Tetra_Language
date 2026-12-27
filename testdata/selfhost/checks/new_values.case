@@ -254,7 +254,7 @@ $ tetra check main.t4
 . run
 . narrow
 )
-( not_each_way
+( each_way
 + func step(i: Int) -> Int
 + uses alloc, mem:
 +     var u = make(i)
@@ -264,9 +264,12 @@ $ tetra check main.t4
 +     else if i % 3 == 1:
 +         u = make(i + 2)
 +     return seen(u, i)
+)
+( not_each_way
+. each_way
 . refuse use after move: cannot use consumed value 'u'
 )
-( not_inside
+( inside
 + func step(i: Int) -> Int
 + uses alloc, mem:
 +     var u = make(i)
@@ -277,9 +280,12 @@ $ tetra check main.t4
 +     else:
 +         u = make(i + 2)
 +     return seen(u, i)
+)
+( not_inside
+. inside
 . refuse use after move: cannot use consumed value 'u'
 )
-( given_again
+( again
 + func step(i: Int) -> Int
 + uses alloc, mem:
 +     var u = make(i)
@@ -290,6 +296,9 @@ $ tetra check main.t4
 +     else:
 +         u = make(i + 2)
 +     return seen(u, i)
+)
+( given_again
+. again
 . refuse use after move: cannot use consumed value 'u'
 )
 ( other_name TEXT
@@ -449,18 +458,24 @@ $ tetra check main.t4
 . common
 . words
 . steps
-= a text comes back on two ways of three
+= a text goes away and stays: its variable is read again, so the function gets a share
 . common
 . words
-. not_each_way
-= a text comes back on a part of a way
+. each_way
+. run
+. narrow
+= the same with a new text on a part of a way
 . common
 . words
-. not_inside
-= a text comes back and goes again on one way
+. inside
+. run
+. narrow
+= the same with a text that goes again on one way
 . common
 . words
-. given_again
+. again
+. run
+. narrow
 = another name of a record does not get the new value
 . common
 . record
@@ -888,7 +903,8 @@ $ tetra check main.t4
 +     var h = house(i)
 +     let s = h.name + h.change(i)
 +     return look(s, i)
-. refuse overlapping mutable borrow: owner used more than once
+. run
+. narrow
 = each turn of a loop hands the record on
 . common
 +

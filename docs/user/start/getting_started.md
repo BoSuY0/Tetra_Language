@@ -5,8 +5,8 @@ root.
 
 ## Bootstrap
 
-If you are new to this repository, first read `docs/user/reference/status.md` and follow the ordered
-path in `docs/user/start/tutorial_path.md`.
+If you are new to this repository, first read
+`docs/spec/core/current_supported_surface.md` and follow the ordered path in `docs/user/start/tutorial_path.md`.
 
 On Linux x86-64, build or rebuild the CLI from the repository's verified Tetra seed.
 The compiler, test runner and rebuild need no other compiler. See the

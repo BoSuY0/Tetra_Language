@@ -13,16 +13,17 @@ PATH='' "$work/unicode" generate "$work/out"
 PATH='' "$work/unicode" verify "$work/out"
 ```
 
-The default check compares both installed tables. Generation needs no
-installed table. Supply `--data DIR` before the operation to use a clean
-copy of `tools/native_unicode/data/17.0.0`. Keep the copies separate.
-The ten plain inputs must match the pinned hashes in `tools/unicodegen`.
+The default check compares the installed table,
+`lib/core/base/unicode.parts/tables.tetra`, which `lib.core.base.unicode` reads.
+Generation needs no installed table. Supply `--data DIR` before the
+operation to use a clean copy of `tools/native_unicode/data/17.0.0`.
+Keep the copies separate.
+The ten plain inputs must match the hashes in `main.parts/sources.t4`.
 The two gzip inputs must decompress to the approved text, header and
 row count. The manifest identifies the compressed bytes as read.
 
-The three products are pinned to the accepted reference and Python outputs,
-including their existing header comments. Use `--emit surface`, `--emit engine`
-or `--emit corpus` for one product on stdout. Generation creates a fresh
+Both products are pinned in `main.t4`. Use `--emit tables` or
+`--emit corpus` for one product on stdout. Generation creates a fresh
 directory and writes `unicode.sha256` last. Verification recomputes and
 compares every product and the manifest. Discard any incomplete directory.
 Changing Unicode versions needs a separate review of the inputs, property
@@ -35,12 +36,12 @@ can resolve those modules first even with another include directory.
 
 ```sh
 root="$work/consumer"
-mkdir -p "$root/lib/engine" "$root/tests/surface.parts"
+mkdir -p "$root/lib/core" "$root/lib/engine" "$root/tests/surface.parts"
 src=packages/tetra-surface/lib
-cp -R "$src/core" "$root/lib/core"
-cp "$work/out/grapheme_data.tetra" "$root/lib/core/surface/text.parts/"
+cp -R "$src/core/." lib/core/base "$root/lib/core/"
+cp "$work/out/tables.tetra" "$root/lib/core/base/unicode.parts/"
 cp -R "$src/engine/storage.t4" "$src/engine/text_metrics.t4" \
-    "$src/engine/text_metrics.parts" "$work/out/grapheme_data.t4" "$root/lib/engine/"
+    "$src/engine/text_metrics.parts" "$root/lib/engine/"
 cp "$work/out/engine_grapheme_corpus.t4" "$root/tests/"
 cp tools/native_unicode/testdata/surface.t4.in "$root/tests/surface.t4"
 PATH='' "$work/unicode" --emit rows >"$root/tests/surface.parts/rows.t4"
@@ -62,8 +63,8 @@ For failure controls, work on separate copies:
 
 - Replace the grapheme property input with the grapheme test file or the
   bidi gzip file with the line-break gzip file. Expect exit 1 before creation.
-- Change the grapheme class for code point 13 from 1 to 0 in both staged
-  tables. Rebuild using the tests inside that changed root. Engine must print
+- Give code point 13 the number of code point 65 in the
+  staged table. Rebuild using the tests inside that changed root. Engine must print
   `Unicode grapheme corpus failed`; Surface must emit `F000001000001`
   (zero-based row 1, assertion 1). Both exit 1.
 
@@ -113,5 +114,5 @@ For negative controls, use a separate copy of the reference. Remove the
 last line-break batch or truncate its record. Both must exit 1. Never
 substitute reference facts for fresh execution. Neither mode implements
 admission or the shared time budget for exact cold verification.
-- Substitute the changed engine table in a copy of the generated directory.
+- Substitute the changed table in a copy of the generated directory.
   Verification must reject the stale file. Generation must refuse reuse.

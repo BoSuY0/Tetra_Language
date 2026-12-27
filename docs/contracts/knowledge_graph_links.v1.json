@@ -6,7 +6,7 @@
         "path": "docs/spec/core/current_supported_surface.md"
       },
       "target": {
-        "path": "tetra-compiler/frontend/flow.t4"
+        "path": "tetra-compiler/check/flow.t4"
       },
       "relation": "implemented_by",
       "rationale": "The Flow parser implements the supported Tetra syntax surface."
@@ -16,7 +16,7 @@
         "path": "docs/spec/policy/cli_contracts.md"
       },
       "target": {
-        "path": "tetra-compiler/driver/cli.t4"
+        "path": "tetra-compiler/commands/cli.t4"
       },
       "relation": "implemented_by",
       "rationale": "The command dispatcher implements the documented command contract."
@@ -36,7 +36,7 @@
         "path": "examples/cli/flow/flow_grammar_surface_smoke.tetra"
       },
       "target": {
-        "path": "tetra-compiler/frontend/flow.t4"
+        "path": "tetra-compiler/check/flow.t4"
       },
       "relation": "implemented_by",
       "rationale": "The Flow grammar smoke is parsed by the canonical frontend implementation."

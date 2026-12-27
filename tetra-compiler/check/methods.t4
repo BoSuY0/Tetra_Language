@@ -190,7 +190,8 @@ uses io:
         return find(sym.owner(ty - 32), ty, name)
     return id
 
-pub func resolve(unit: Int, ty: Int, name: Int) -> Int
+// The method of this name that the program calls for the type, or zero.
+pub func known(unit: Int, ty: Int, name: Int) -> Int
 uses io:
     let caller = sym.owner(sym.current())
     var id = extension_method(caller, ty, name)
@@ -209,9 +210,14 @@ uses io:
                     return lex.error(name, "ambiguous protocol method")
                 id = actual
             i += 1
+    return id
+
+pub func resolve(unit: Int, ty: Int, name: Int) -> Int
+uses io:
+    let id = known(unit, ty, name)
     if id == 0:
         return lex.error(name, "unknown method")
-    if caller != sym.owner(id) && !sym.accessible(id):
+    if sym.owner(sym.current()) != sym.owner(id) && !sym.accessible(id):
         return lex.error(name, "private method")
     return id
 

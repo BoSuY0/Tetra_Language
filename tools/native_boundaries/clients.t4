@@ -4,7 +4,7 @@ module main
 
 import codegen.abi as abi
 import lib.core.wire as wire
-import link.assembly as assembler
+import check.assembler as assembler
 import base.output as image
 import base.json_writer as json
 import base.files as files

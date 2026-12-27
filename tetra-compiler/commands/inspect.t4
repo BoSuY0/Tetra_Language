@@ -6,6 +6,7 @@ import commands.outline as outline
 import base.printer as output
 import build.sources as sources
 import base.spelling as names
+import check.labels as labels
 import check.lexer as lex
 import lib.core.wire as wire
 import base.output as bin
@@ -32,14 +33,14 @@ func assignment(t: Int) -> Bool:
 
 func call(src: Int, t: Int, end: Int, arg: Int) -> Int
 uses io:
-    let name = names.path(t, end)
+    let name = labels.path(t, end)
     if end != t + 3 || !lex.eq(t, "core"):
         return graph.reference(src, graph.CALLS, name, end > t + 1, t, 0)
     let builtin = graph.add(0, graph.BUILTIN, name, name, 0, 0)
     graph.connect(src, graph.CALLS, builtin, t, 0)
     if spawn(t + 2):
         if lex.kind(arg) == 3:
-            let peer = names.token(arg)
+            let peer = labels.token(arg)
             var dot = false
             var i = lex.begin(arg) + 1
             while i < lex.end(arg) - 1:
@@ -85,7 +86,7 @@ uses io:
             var last = after
             if lex.eq(after - 1, "ptr") && after > i + 1:
                 last -= 2
-            let target = names.path(i, last)
+            let target = labels.path(i, last)
             // V1 walks the entire assignment target, including its index expression.
             if i >= assignment_end:
                 let stop = lvalue(after, end)
@@ -107,7 +108,7 @@ uses io:
     let at = outline.field(row, 2)
     let colon = outline.field(row, 5)
     while i > 0 && i < colon && lex.kind(i) == 1:
-        graph.uses_effect(id, names.token(i), at)
+        graph.uses_effect(id, labels.token(i), at)
         if !lex.eq(i + 1, ","):
             break
         i += 2
@@ -116,30 +117,30 @@ uses io:
 func declaration(scope: Int, row: Int) -> Int
 uses io:
     let tag = outline.field(row, 0)
-    if tag > outline.IMPORT:
+    if tag > lex.IS_IMPORT:
         return 0
     let label = outline.field(row, 1)
     let at = outline.field(row, 2)
     let flags = outline.field(row, 8)
     let owner = outline.field(row, 7)
-    if tag == outline.IMPORT:
-        let path = names.path(label, outline.path_end(label))
+    if tag == lex.IS_IMPORT:
+        let path = labels.path(label, outline.path_end(label))
         return graph.reference(scope, graph.IMPORTS, path, true, at, 0)
-    var name = names.token(label)
+    var name = labels.token(label)
     var local = name
     var receiver = scope
     var protocol_id: Int = 0
-    if tag == graph.EXTENSION:
+    if tag == lex.IS_EXTENSION:
         let saved = bin.pos()
         bin.raw("extension[")
         bin.append(names.text(name))
         bin.byte0(93)
         local = names.capture(saved)
-    else if tag == graph.IMPL:
+    else if tag == lex.IS_IMPL:
         let first = outline.field(row, 5) + 1
         if first >= outline.field(row, 6):
             return 0
-        protocol_id = names.path(first, outline.path_end(first))
+        protocol_id = labels.path(first, outline.path_end(first))
         name = names.join(name, ":", protocol_id)
         local = name
     else if owner != 0:
@@ -147,20 +148,20 @@ uses io:
         let base = graph.node(receiver, 2)
         // V1 includes both the lowered module function and the member declaration
         // for method bodies. Protocol requirements have no lowered body.
-        if graph.node(receiver, 1) != graph.PROTOCOL:
+        if graph.node(receiver, 1) != lex.IS_PROTOCOL:
             name = names.join(base, ".", name)
             if !lex.eq(outline.field(owner, 4) + 1, "<"):
                 function(graph.add(scope, tag, name, name, at, flags), row)
         local = names.join(base, ".", name)
     let id = graph.add(receiver, tag, name, local, at, flags)
     table.write(ids, row, id)
-    if tag == graph.EXTENSION:
+    if tag == lex.IS_EXTENSION:
         graph.reference(id, graph.EXTENDS, name, false, at, 0)
-    else if tag == graph.IMPL:
+    else if tag == lex.IS_IMPL:
         let first_protocol = outline.field(row, 5) + 1
         let qualified = outline.path_end(first_protocol) > first_protocol + 1
         graph.reference(id, graph.IMPLEMENTS, protocol_id, qualified, at, 0)
-    else if tag == graph.FUNCTION || tag == graph.TEST:
+    else if tag == lex.IS_FUNCTION || tag == lex.IS_TEST:
         function(id, row)
     return id
 
@@ -176,7 +177,7 @@ uses io:
         return graph.problem(bad, outline.message())
     let t = outline.module_token()
     if t != 0:
-        scope = graph.namespace(scope, names.path(t, outline.path_end(t)))
+        scope = graph.namespace(scope, labels.path(t, outline.path_end(t)))
     var i: Int = 1
     while i <= outline.count():
         declaration(scope, i)

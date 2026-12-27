@@ -2,11 +2,9 @@
 // files and compare by content, including inputs with the same hash.
 module base.spelling
 
-import check.lexer as lex
 import lib.core.wire as wire
 import base.output as bin
 import base.column as col
-import base.corpus as corpus
 import base.errors as errors
 
 // Positions of the ends of all names. A name is never moved, because callers keep views. So
@@ -182,23 +180,6 @@ uses io:
     bin.append(text(a))
     bin.raw(separator)
     bin.append(text(b))
-    return capture(pos)
-
-pub func token(t: Int) -> Int
-uses io:
-    if lex.kind(t) == 3:
-        return intern(corpus.view(lex.begin(t) + 1, lex.end(t) - lex.begin(t) - 2))
-    return intern(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
-
-pub func path(t: Int, end: Int) -> Int
-uses io:
-    if end <= t + 1:
-        return token(t)
-    let pos = bin.pos()
-    var i = t
-    while i < end:
-        bin.append(corpus.view(lex.begin(i), lex.end(i) - lex.begin(i)))
-        i += 1
     return capture(pos)
 
 pub func qualified(owner: Int, name: Int) -> Int

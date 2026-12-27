@@ -117,6 +117,7 @@ func outside(name: Int) -> Bool
 uses alloc, io, mem:
     let list = " interface-only incremental incremental-auto incremental-daemon no-incremental" +
         " cpu runtime-object g link-object link-obj L memory-holders build-manifest sign-key" +
+        " function-list" +
         " bundle-toolchain debug all-targets emit code-model kernel-return-thunk freestanding" +
         " no-std semihosting nostdlib linker-script flash ram interrupts topology node port" +
         " shader-entry shader-pixel-format shader-memory-limit shader-gpu shader-simd" +

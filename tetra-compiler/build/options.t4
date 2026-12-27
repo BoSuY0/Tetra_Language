@@ -310,7 +310,8 @@ uses io:
         "       list the code that holds memory, at exit and")
     more("                         after kill -URG")
     option(settings.CHECKING_HEAP, "checking-heap", SWITCH, PROGRAMS, "")
-    return option(settings.CHECKING_REGISTERS, "checking-registers", SWITCH, PROGRAMS, "")
+    option(settings.CHECKING_REGISTERS, "checking-registers", SWITCH, PROGRAMS, "")
+    return option(settings.FUNCTION_LIST, "function-list", SWITCH, COMPILERS, "")
 
 func tests() -> Int
 uses io:

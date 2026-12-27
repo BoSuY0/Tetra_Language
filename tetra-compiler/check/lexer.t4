@@ -134,29 +134,6 @@ uses io:
         return cursor
     return need(">")
 
-// The token tape retains every word, including keywords, for source tools.
-// Only identifier productions can introduce a name into a user scope.
-func reserved(t: Int) -> Bool:
-    let n = tape.size(t)
-    if n == 2:
-        return is(t, AS) || is(t, FN) || is(t, IF) || is(t, IN)
-    if n == 3:
-        return is(t, FOR) || is(t, FUN) || is(t, LET) || is(t, PUB) || is(t, TRY) ||
-               is(t, VAL) || is(t, VAR)
-    if n == 4:
-        return is(t, CASE) || is(t, ELSE) || is(t, ENUM) || is(t, FREE) || is(t, FUNC) ||
-               is(t, NONE) || is(t, TEST) || is(t, TRUE) || is(t, USES)
-    if n == 5:
-        return is(t, ASYNC) || is(t, AWAIT) || is(t, BREAK) || is(t, CATCH) ||
-               is(t, CONST) || is(t, FALSE) || is(t, MATCH) || is(t, PRINT) ||
-               is(t, THROW) || is(t, WHILE)
-    if n == 6:
-        return is(t, EXPECT) || is(t, IMPORT) || is(t, MODULE) || is(t, RETURN) ||
-               is(t, STRUCT) || is(t, THROWS) || is(t, UNSAFE)
-    if n == 8:
-        return is(t, CONTINUE)
-    return false
-
 pub func word() -> Int
 uses io:
     if tape.kind(cursor) != 1:
@@ -784,7 +761,7 @@ func package_header() -> Int:
     while t < count:
         if is(t, SEMICOLON) || is(t, AT) || is(t, IMPORT) || eq(t, "main"):
             return 0
-        if col(t) == 1 && !is(t, TEST) && !eq(t, "bench") && !is(t, FUNC):
+        if col(t) == 1 && declares(t) != IS_TEST && !is(t, FUNC):
             return 0
         t += 1
     return end(8)

@@ -19,11 +19,11 @@ pub func digest(row: borrow String) -> wire.View:
 
 // Lists of files. The toolchain index holds every file that an installed compiler carries.
 pub const TOOLCHAIN = "tetra-compiler/runtime/toolchain.index
-03c2fd5476ed0451a3bc912480239b817e0120d1d90e5f03cb11c434ba9babbf"
+e4ae58f42a0579035c261769795e31a2af42093c1416ebb06c615c759ddd0d64"
 pub const LIBRARY = "tetra-compiler/runtime/library.index
-0823f8a27b4c5fb18fc64c277f263e71aaea27e5020697869ebbf9418882a33c"
+87e8d4eac121e80ab690f3ba6d9139e63c6ef9f8aeb7c29bcce5a0599522d9e5"
 pub const STANDARD = "tetra-compiler/runtime/standard.index
-29c6d0b503107f9dd4cc93fc18e82c8d1ff819430355349950dfa8ee93bdbd6f"
+3fb2a6a1cbc6654baaec75593a7bb3cb7c7f9ad1efe6fa59dc5a90d53d95d5c2"
 pub const TEMPLATES = "tetra-compiler/runtime/templates.index
 38144a4061d3c37da674b8d6f39bad33dc4ba87f32896557ed9b9eac90ed91eb"
 
@@ -32,14 +32,16 @@ pub const INTERPOLATION = "assets/compiler/interpolation.t4
 bdffcd2d2ff6548a0fe69e823c9baf069d479a333a0635f334fa6507d6c36282"
 pub const PRIVACY_TOKEN = "runtime/selfhost/privacy_token_linux_x64.tetra
 70ef6a9465781f8852feb560583d9f85a3dc941ba8c47f66e5953e9995a083b4"
+pub const BUILTINS = "tetra-compiler/runtime/builtins.t4
+e845fe77e2d7189596aa7d494ca8aeea51634094c3f6ba6dc3f2b6e7d5fda044"
 pub const FAULT_TRACE = "runtime/selfhost/fault_linux_x64.tetra
 7b1926c5e9c30fd8ac96161b02ad985988ff7acce69a2ba3b6474f94e260c659"
 pub const FAULT_SIGNALS = "tetra-compiler/runtime/fault_signals.t4
-c12ef9644ff21b38c8b4451d3aae43ad581f4c9e34a5e65a1f33708d44cbe34f"
+4e352a4d82d7ed8a9fe24c4f6fa26d04dd985afa41fef01624f982434fe86bf5"
 pub const TELEMETRY = "tetra-compiler/runtime/telemetry.t4
 5f733994f295ff4bd61003f0c011f6ef35de465cd06353b2a50681c44ccfd0a4"
 pub const HOLDERS = "tetra-compiler/runtime/holders.t4
-167fff35dd0b9528e284c79408b141c7372500adefc0d19cdb8d68f7662f87e6"
+8a08aaa312d1e7286b6eb4bc716a3d88b6fa05c32a2890a6d55cf4fa8c17986a"
 pub const EXECUTION = "tetra-compiler/runtime/execution.t4
 ebf0c8b7f33d635f16fcfebeb0e263d07aa90c4773dc00b830d15d7e614b3e2a"
 pub const SURFACE = "tetra-compiler/runtime/surface.t4
@@ -48,7 +50,7 @@ pub const TEXT_EDITOR = "tetra-compiler/runtime/text_editor.t4
 2350ae77bf0aba106019458699cc45d721a34f46972888f323508b9ec44f3a75"
 
 pub const ACTORS = "tetra-compiler/runtime/actors.t4
-854d0e4e7750b5b674bc2ada690c2b8454906febaaa497802ab7881b99457414"
+4095fd9e2540e1027718897b458992d0d13f484d888250782f45e92fd718696f"
 pub const ACTORS_DESCRIPTORS = "tetra-compiler/runtime/actors.parts/descriptors.t4
 55f1f82bc677f8b11905bf1a9a1cff96e6744918b884b4533a4fa629b33cbdb0"
 pub const ACTORS_DESKTOP = "tetra-compiler/runtime/actors.parts/desktop.t4
@@ -56,7 +58,7 @@ a2aa0dc3515d1c814e537e5a9569d9d2735ca1528ee39e272a43e2eb32268e58"
 pub const ACTORS_FUTURES = "tetra-compiler/runtime/actors.parts/futures.t4
 2081c37f75fd3ec276b047d20c5bdac002c7070c7a45a99b2353fa7eaac73353"
 pub const ACTORS_REACTOR = "tetra-compiler/runtime/actors.parts/reactor.t4
-7a6c0e98753c16b71ccbe469a5ac322022a9132d5b14a3debcab7ed703eab4de"
+46746eefb844d89c0bb8fcaae26acad09cbed6b4fe5c7defbd98a85c9dcd0ecb"
 pub const ACTORS_WORKERS = "tetra-compiler/runtime/actors.parts/workers.t4
 b2bf43e27721a4310e32b9f123cb5df5ec509740319a23567f220c6a8ebf8a4b"
 
@@ -107,7 +109,7 @@ b2b16faf923b53946f7819104351ffe1d995918d2b3bce397b998af16a7c55a7"
 pub const TEXT_BIDI = "packages/tetra-surface/lib/core/surface/text.parts/bidi_linebreak.tetra
 7db9b651962d4f8776fa86523528e1a147bcbcbe96d3fea808b5b51c9e3223e9"
 pub const TEXT_GRAPHEMES = "packages/tetra-surface/lib/core/surface/text.parts/grapheme_data.tetra
-88c9d86862ae9ad7e37f762f9d5271718e133469fecaab82eb29418ef83e2577"
+b81bef1d259b8992650fe3fe8a788f495a4395358db0ca89eea74142a56e7e35"
 pub const TEXT_EDITOR_API = "packages/tetra-surface/lib/core/widgets/text_editor.tetra
 c5f31586f9dea2488fd814585849aa674cc1274e89ce7ec01c6f72aa60d7166a"
 

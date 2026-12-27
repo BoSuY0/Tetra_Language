@@ -4,6 +4,7 @@ module check.surface
 
 import check.lexer as lex
 import check.code as ir
+import base.contracts as contracts
 import base.host as host
 import base.corpus as corpus
 import base.errors as errors
@@ -28,9 +29,9 @@ uses io:
             corpus.append("2")
         else:
             corpus.append("3")
-        corpus.append(
-            "|1|58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2|lanes=4\n"
-        )
+        corpus.append("|1|")
+        corpus.append(contracts.SURFACE_LANES)
+        corpus.append("|lanes=4\n")
     let token = lex.span(start, corpus.length() - start, 4)
     ir.emit(ir.TEXT, token, 0)
     return 3

@@ -8,8 +8,8 @@ import lib.core.base64 as base64
 import lib.core.json.codec as json
 import lib.core.wire as wire
 import base.output as bin
-import link.interface_claims as claims
-import link.releases as releases
+import check.interface_claims as claims
+import check.releases as releases
 import base.digest as sha
 import base.host as host
 import base.finder as finder

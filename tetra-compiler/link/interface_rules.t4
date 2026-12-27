@@ -5,7 +5,7 @@ module link.interface_rules
 
 import check.lexer as lex
 import base.output as bin
-import link.releases as releases
+import check.releases as releases
 import check.signature as sig
 import check.symbols as sym
 import check.variants as variants

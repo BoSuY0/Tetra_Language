@@ -83,13 +83,6 @@ uses io:
     at += n
     return lex.span(start, n, 4)
 
-pub func text(s: borrow String) -> Int
-uses io:
-    let t = bytes(512)
-    if !lex.eq(t, s):
-        return errors.fail("TSIR: unexpected type")
-    return t
-
 func reserved(i: Int, last: Int) -> Bool:
     let prefix = "__tetra_"
     if last - i < prefix.len:

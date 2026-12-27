@@ -23,7 +23,7 @@ func maker_mark(head: Int, last: Int) -> u8:
     var i = unerased(last)
     while members.waiting(i):
         i = waited(head, i)
-    if ir.keeping(i):
+    if ir.keeping(i) || members.text(i):
         return GIVES_TEXT
     if ir.op(i) == ir.POP && lent_result(i - 1):
         if ir.arg(i - 1) == 1:

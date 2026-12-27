@@ -203,7 +203,7 @@ manifests remain JSON unless a command explicitly documents a TOON mirror or inp
   `run_unsupported_reason`. `run_runner` records the selected runner only when `run_supported`
   is true. Linux native target promotion is additionally guarded by
   `validate-linux-native-targets`: `linux-x64` must remain the runnable LP64 baseline,
-  `linux-x86` must remain i386 SysV build-only until full runtime/stdlib/FFI evidence passes, and
+  `linux-x86` must remain i386 SysV build-only until its release gate passes, and
   `linux-x32` must remain x32 SysV build-only with x86_64 registers plus 32-bit pointer/native-int
   facts until its own evidence passes. The validator rejects premature `supported` status,
   x32-to-x64/x86 collapse, host fallback, and fake/skipped/report-only target suite evidence, and

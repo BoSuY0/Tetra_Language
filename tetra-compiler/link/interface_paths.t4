@@ -4,6 +4,7 @@
 module link.interface_paths
 
 import base.spelling as str
+import check.labels as labels
 import check.lexer as lex
 import base.output as bin
 import link.interface_callbacks as callbacks
@@ -11,7 +12,7 @@ import link.interface_closures as funcs
 import link.interface_rules as rules
 import link.interface_summary as summary
 import link.interface_values as values
-import link.releases as releases
+import check.releases as releases
 import check.signature as sig
 import check.symbols as sym
 import check.variants as cases
@@ -56,7 +57,7 @@ uses io:
         return 0
     var i = 0
     while i < sym.size(id):
-        let key = str.token(sym.argname(id, i))
+        let key = labels.token(sym.argname(id, i))
         let src = values.field(source, key)
         let dest = values.field(path, key)
         project(sym.argtype(id, i), dest, role, index, src, depth + 1)
@@ -68,7 +69,7 @@ uses io:
     let arg = sym.argname(id, index)
     var key = 0
     if field != 0:
-        key = str.token(field)
+        key = labels.token(field)
     var origin = values.Source(index: index, path: key, ty: ty)
     var t = sym.body(id)
     while t < stop:
@@ -127,7 +128,7 @@ uses io:
     let end = rules.closing(name + 1, stop)
     let length = values.argument(name + 1, end, 1)
     let start = bin.pos()
-    str.emit(str.path(t, name + 1))
+    str.emit(labels.path(t, name + 1))
     bin.byte0(40)
     str.emit(values.spelling(root, source))
     bin.raw(", ")
@@ -154,7 +155,7 @@ uses io:
         return 0
     let end = rules.closing(open, rules.end(id))
     let start = bin.pos()
-    str.emit(str.path(t, open))
+    str.emit(labels.path(t, open))
     bin.byte0(40)
     var arg = open + 1
     var ordinal = 0
@@ -175,7 +176,7 @@ uses io:
             let field = sym.argname(record, i)
             sig.token(field)
             bin.raw(": ")
-            path = values.field(dest, str.token(field))
+            path = values.field(dest, labels.token(field))
             item = sym.argtype(record, i)
         else:
             if ordinal >= cases.size(record, tag):
@@ -228,7 +229,7 @@ uses io:
     let strict = cases.optional(ty) && releases.tracked(ty)
     let t = values.concrete(id, expr, strict)
     if lex.eq(t, "none") || lex.eq(t, "true") || lex.eq(t, "false") || lex.kind(t) == 2:
-        return str.token(t)
+        return labels.token(t)
     if lex.eq(t, "try"):
         return propagated(id, t + 1, dest, depth)
     let source = values.source(id, t)

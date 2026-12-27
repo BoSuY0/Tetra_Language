@@ -7,7 +7,8 @@ current support. The current support boundary is `docs/spec/core/current_support
 
 ## Path
 
-1. Read `docs/user/reference/status.md` to understand what is current, next-cycle, and future.
+1. Read `docs/spec/core/current_supported_surface.md` to understand what is current,
+   next-cycle, and future.
 2. Build the CLI with `bash scripts/dev/bootstrap.sh` from `docs/user/start/getting_started.md`.
 3. Run `./tetra check examples/cli/flow/flow_hello.tetra` and
    `./tetra build --target linux-x64 -o app examples/cli/flow/flow_hello.tetra`.

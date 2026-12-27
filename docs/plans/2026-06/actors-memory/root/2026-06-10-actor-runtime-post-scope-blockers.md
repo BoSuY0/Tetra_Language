@@ -111,7 +111,7 @@ runtime foundation to a full production actor runtime.
 ## Source Anchors
 
 - `docs/spec/actors.md`
-- `docs/user/async_actors_guide.md`
+- `docs/user/platform/async_actors_guide.md`
 - `docs/design/actor_region_transfer.md`
 - `docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md`
 - `docs/audits/runtime/actors/actor-runtime-production-foundation-final.md`

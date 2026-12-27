@@ -4,15 +4,13 @@ module main
 
 // Runs that are read, the newest ones first.
 const PAST: Int = 300
-// Tests that failed lately and that a compiler change runs again.
-const SUSPECTS: Int = 30
 
 // The newest result of the test in this checkout is a failure.
 var fell: col.Table
 var judged: col.Table
-// The test failed in one of the runs, in any checkout.
-var suspect: col.Table
-var suspects: Int
+// The passes and failures in these runs, of any checkout.
+var trials: col.Table
+var flops: col.Table
 // The longest pass in milliseconds.
 var slowest: col.Table
 var past_known: Bool
@@ -20,7 +18,7 @@ var past_known: Bool
 func load_past() -> Int
 uses io:
     if past_known:
-        return suspects
+        return run_count
     past_known = true
     list_runs()
     var i = run_count
@@ -35,7 +33,7 @@ uses io:
             note_past(paths.slice(all, from, end), own)
             from = end + 1
         w.close(data)
-    return suspects
+    return run_count
 
 func note_past(line: w.View, own: Bool) -> Int
 uses io:
@@ -48,9 +46,9 @@ uses io:
         return 0
     if good:
         col.put(slowest, row, most(col.at(slowest, row), parsed(column(line, i)) as Int))
-    else if !on(suspect, row) && suspects < SUSPECTS:
-        put_on(suspect, row, true)
-        suspects += 1
+    else:
+        col.put(flops, row, col.at(flops, row) + 1)
+    col.put(trials, row, col.at(trials, row) + 1)
     if own && !on(judged, row):
         put_on(judged, row, true)
         put_on(fell, row, !good)

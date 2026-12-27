@@ -1,8 +1,8 @@
 # Rules of source files
 
-`source_rules RULES` checks the length of source lines, the places of guarded texts and the
-fixed versions in GitHub workflows. Run it from the root of the repository, or through the
-test core:
+`source_rules RULES` checks the length of source lines, the places of guarded texts and
+digests, and the fixed versions in GitHub workflows. Run it from the root of the repository, or
+through the test core:
 
 ```sh
 scripts/dev/verify run source_rules
@@ -23,6 +23,8 @@ Without `.git`, as in the private copy of a test, every file belongs to it.
 | `long PATH N` | This older file has exactly N long lines. Lower N when lines go away. |
 | `guard DIR TEXT ...` | Below this directory only a `direct` row permits these texts. |
 | `direct PATH N` | This file has exactly N guarded texts. |
+| `digests DIR .EXT` | Below this directory a source with this ending holds no value of 64 hexadecimal digits. |
+| `digest PATH` | This file may hold them and must hold one. |
 | `workflows DIR` | Check the workflow files of this directory. |
 | `runner LABEL` | The only Linux runner that workflows may use. |
 | `action NAME@REVISION` | An action that workflows may use, with its only revision. |
@@ -35,6 +37,11 @@ a file that no result depends on. A new direct call needs a row, and its reviewe
 The questions for the name of a target are also guarded: only `codegen` and `link` may ask them.
 Any other layer asks `base/targets.t4` for the fact that it needs, so a new target is one row
 of facts there.
+
+Digests stand in two lists of the compiler. `base/pins.t4` has the digests of files in this
+repository, and `scripts/dev/reseed.sh` writes them. `base/contracts.t4` has the names of published
+interfaces, which change only by hand. Imports against the layers of the compiler are refused by
+[native_boundaries](../native_boundaries/README.md).
 
 In Markdown files, table rows, code blocks and lines with a web address may be long.
 A container action needs a `sha256` digest. Local actions (`./…`) are free.

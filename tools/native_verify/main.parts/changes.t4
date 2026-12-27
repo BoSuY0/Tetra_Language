@@ -323,32 +323,39 @@ uses io:
         k = col.at(miss_next, k)
     return false
 
-// Choose every test that reads, imports or covers a changed file. A change of the
-// compiler reaches nearly all tests, so there the recorded coverage decides. Without a
-// record the quick tests that use the compiler run, and those that failed lately. A test
-// of which nobody knows what it reads is always chosen, if it can run here.
+// Choose every test that reads, imports or covers a changed file, and those that failed last
+// time. A change of the compiler reaches nearly all tests, so likely.t4 chooses among them. A
+// test of which nobody knows what it reads is always chosen, if it can run here.
 func keep_affected() -> Int
 uses io:
     if !changes_known:
         refuse("--affected needs a Git checkout or --base", 0)
+    for k in 0..<touched_count:
+        let file = col.at(touched, k)
+        compiler_changed = compiler_changed || compiler_source(file)
+        reaches_all = reaches_all || starts(file, "tetra-compiler/runtime/") &&
+            ends(file, ".t4")
+    if compiler_changed:
+        weigh_records()
     let at = bin.pos()
     var unknown = 0
     for row in 0..<tests:
         if !runnable(row):
             continue
         var level = NONE
-        var through = false
-        var compiled = false
+        var through = NONE
         for i in 0..<touched_count:
-            let now = reaches(row, col.at(touched, i))
-            if now == COMPILER:
-                compiled = true
-                through = through || compiler_change_reached(row, col.at(touched, i))
+            let file = col.at(touched, i)
+            let now = reaches(row, file)
+            if missed(row, file):
+                level = DIRECT
+            else if compiler_source(file) && needs_compiler(row) && now != NONE:
+                through = most(through, now)
+                if now == UNKNOWN:
+                    through = most(through, COMPILER)
             else if now > level || now == UNKNOWN && level == NONE:
                 level = now
-            if missed(row, col.at(touched, i)):
-                level = DIRECT
-        if level >= READ || through:
+        if level >= READ || through != NONE && on(fell, row):
             choose(row)
         else if level == UNKNOWN:
             let why = unavailable(row)
@@ -362,8 +369,10 @@ uses io:
             bin.raw("  ")
             s.emit(col.at(names, row))
             bin.byte0(10)
-        else if compiled:
-            left_compiled += 1
+        else if through != NONE:
+            let value = rate(row, through >= READ)
+            if value != 0 && unavailable(row) == 0:
+                col.put(likely, row, value)
     let list = s.capture(at)
     if unknown != 0 && !options.jsonl:
         let head = bin.pos()
@@ -372,6 +381,8 @@ uses io:
         bin.raw(" test(s) read, so they run too:\n")
         s.emit(list)
         flush(2, head)
+    if compiler_changed:
+        choose_likely()
     if picked == 0:
         let mark = bin.pos()
         bin.raw("no registered test reaches the ")
@@ -380,12 +391,12 @@ uses io:
         flush(1, mark)
     return picked
 
+var compiler_changed: Bool
+
 // Tests that the change could reach, but that cannot run here, and the reasons.
 var kept_away: col.Table
 var away_why: col.Table
 var away_count: Int
-// Tests that use the changed compiler, but that no rule chose.
-var left_compiled: Int
 
 // The answer names what --affected left out.
 func report_left() -> Int
@@ -407,38 +418,8 @@ uses io:
         bin.raw("  ")
         s.emit(col.at(away_why, i0))
         bin.byte0(10)
-    if left_compiled != 0:
-        bin.raw("not chosen: ")
-        bin.number(left_compiled)
-        bin.raw(" tests that use the changed compiler, are not in group:quick and have no coverage")
-        bin.raw(" record of the change\n")
+    report_time()
     return flush(1, at)
-
-func compiler_change_reached(row: Int, file: Int) -> Bool
-uses io:
-    let v = s.text(file)
-    if on(fell, row) || on(suspect, row) && estimate(row) <= 30000:
-        return true
-    if !ends(file, ".t4"):
-        return in_group(row, lit("quick"))
-    // tetra-compiler/build/x.t4 and its fragments are the module build.x.
-    let at = bin.pos()
-    for i in 15..<v.len:
-        let part = paths.slice(v, i, v.len)
-        if lines.prefix(part, ".parts/") || files.equal(part, ".t4"):
-            break
-        let c = w.view_byte(v, i)
-        if c == 47:
-            bin.byte0(46)
-        else:
-            bin.byte0(c)
-    bin.byte0(46)
-    let module0 = s.capture(at)
-    let path = coverage_file(col.at(names, row))
-    if !exists(path):
-        return in_group(row, lit("quick"))
-    let record = s.text(paths.bounded(path, 16777216))
-    return find(record, s.text(s.join(lit("\n"), "", module0)), 0) >= 0
 
 func coverage_file(name: Int) -> Int
 uses io:
@@ -537,23 +518,28 @@ uses io:
         file = paths.relative(checkout, file)
     if col.at(row_of, file) == 0:
         refuse("this file is not part of the checkout", file)
+    tree = base
+    var number = 0
+    if function != 0:
+        read_functions(file)
+        number = function_number(s.text(full_name(file_module, function)))
     let at = bin.pos()
     var known = 0
-    var silent = 0
+    var quiet = 0
     var through = 0
     for row in 0..<tests:
         if !runnable(row):
             continue
         var level = reaches(row, file)
         if function != 0:
-            if function_covered(row, function):
+            if function_covered(row, number):
                 level = DIRECT
             else if level != UNKNOWN:
                 level = NONE
         if missed(row, file):
             level = DIRECT
         if level == UNKNOWN:
-            silent += 1
+            quiet += 1
         if level == COMPILER:
             through += 1
         if level < READ:
@@ -574,21 +560,21 @@ uses io:
         bin.raw("; ")
         bin.number(through)
         bin.raw(" more use a compiler that contains it")
-    if silent != 0:
+    if quiet != 0:
         bin.raw("; ")
-        bin.number(silent)
+        bin.number(quiet)
         bin.raw(" have no record yet")
     bin.byte0(10)
     flush(1, at)
     return 0
 
-func function_covered(row: Int, function: Int) -> Bool
+func function_covered(row: Int, number: Int) -> Bool
 uses io:
     let path = coverage_file(col.at(names, row))
     if !exists(path):
         return false
-    let v = s.text(paths.bounded(path, 16777216))
-    // A program without a module line has plain names.
-    let part = cat(s.join(lit("."), "", function), "\n")
-    let plain = cat(s.join(lit("\n"), "", function), "\n")
-    return find(v, s.text(part), 0) >= 0 || find(v, s.text(plain), 0) >= 0
+    var data = load(path)
+    defer:
+        w.close(data)
+    let line = s.join(numbered("\n", number, ""), "", lit("\n"))
+    return find(w.view(data, 0, loaded), s.text(line), 0) >= 0

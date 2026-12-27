@@ -24,9 +24,6 @@ pub func start(source: Int) -> Int:
     row = 0
     return source
 
-pub func index() -> Int:
-    return row
-
 pub func first() -> Int:
     return begin
 

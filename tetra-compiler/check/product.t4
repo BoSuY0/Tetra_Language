@@ -5,7 +5,7 @@ import check.lexer as lex
 import check.quoted as quoted
 import lib.sys.linux as linux
 import base.output as bin
-import link.receipts as receipts
+import base.receipts as receipts
 import base.generated as generated
 import base.host as host
 import base.launcher as launcher

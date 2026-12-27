@@ -146,11 +146,12 @@ registry-limited scope and do not imply full v1.0 closure.
 
 ## Spec Alignment
 
-- Canonical Flow grammar/source surface is documented in [flow_syntax_v1.md](./flow_syntax_v1.md).
-  The previous [flow_syntax_mvp.md](./flow_syntax_mvp.md) path is retained only as an alias.
+- Canonical Flow grammar/source surface is documented in
+  [flow_syntax_v1.md](../flow/flow_syntax_v1.md).
 - UI syntax, lowered metadata, web preview artifacts, and native shell sidecars are documented in
-  [ui_v0.4.0.md](./ui_v0.4.0.md).
+  [ui_v0.4.0.md](../ui/ui_v0.4.0.md).
 - `unsafe`, capability, privacy, consent, and budget behavior remain as documented in
-  [unsafe.md](./unsafe.md), [capabilities.md](./capabilities.md), and
-  [effects_capabilities_privacy_v1.md](./effects_capabilities_privacy_v1.md). The v1 guarantee is
-  the static checked MVP; runtime-wide/distributed policy enforcement remains explicitly post-v1.
+  [unsafe.md](../runtime/unsafe.md), [capabilities.md](../runtime/capabilities.md), and
+  [effects_capabilities_privacy_v1.md](../runtime/effects_capabilities_privacy_v1.md). The v1
+  guarantee is the static checked MVP; runtime-wide/distributed policy enforcement remains
+  explicitly post-v1.

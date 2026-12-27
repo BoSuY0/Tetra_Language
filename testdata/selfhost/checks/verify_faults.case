@@ -84,6 +84,41 @@ T functions executed
 T small  executed the function
 T 1 test(s) reach it directly
 T 0 test(s) reach it directly
+= a changed function of the compiler chooses the tests that execute it
+. checkout
+: session
++ . ./setup.sh
++ git="git -c user.name=Test -c user.email=test@example.invalid"
++ $git init -q
++ $git add -A
++ $git commit -qm first
++ $verify run small version | grep -c "^ok"
++ change() {
++     echo "$1"
++     sed -i "$3" "$2"
++     $verify run --affected --plan
++     git checkout -q "$2"
++ }
++ cli=tetra-compiler/commands/cli.t4
++ change "executed" $cli 's/version does not accept/version takes no/'
++ change "a remark" $cli '1a // A remark.'
++ change "elsewhere" tetra-compiler/build/archive.t4 's/too many package/many package/'
++ echo "short of time"
++ sed -i 's/version does not accept/version takes no/' $cli
++ $verify run --affected --plan --budget=1s
+$ /usr/bin/bash session {verify} {dir} @/.
+n 2 s  version
+T 2
+T executed
+T s  version
+T a remark
+T plan: 0 tests
+T elsewhere
+T plan: 3 tests
+T short of time
+T s  version
+T more tests that the changed compiler can break
+T add --budget=10m to run all
 = mutation shows faults that the named tests do not notice
 . checkout
 : session

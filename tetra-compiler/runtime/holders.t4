@@ -102,7 +102,7 @@ func mix(value: usize) -> usize:
     return product ^ product >> MIX
 
 // The return addresses lie behind the saved frame pointers. Stop at the first pointer that
-// does not lead further up in the same stack.
+// does not lead further up in the same stack. The first function of an actor has no caller.
 func collect(frame: usize) -> usize
 uses mem:
     var at = frame
@@ -114,7 +114,8 @@ uses mem:
             calls[i] = load(at, 1)
             hash = mix(hash ^ calls[i])
             let next = load(at, 0)
-            if next <= at || next - at > STACK || next & (WORD - 1usize) != 0usize:
+            if calls[i] == 0usize || next <= at || next - at > STACK ||
+               next & (WORD - 1usize) != 0usize:
                 at = 0usize
             else:
                 at = next

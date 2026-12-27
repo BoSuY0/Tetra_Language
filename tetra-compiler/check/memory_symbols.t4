@@ -5,6 +5,7 @@ module check.memory_symbols
 
 import check.lexer as lex
 import lib.core.wire as wire
+import base.contracts as contracts
 import base.digest as digest
 import base.output as bin
 import base.corpus as corpus
@@ -80,39 +81,39 @@ pub func extra(op: Int) -> Int:
 // semantics. Changing the registry must fail before emitting a provider.
 func contract(op: Int) -> String:
     if op == 0:
-        return "f05acdec46f4c8ac65de443177422dd1f9b3195faa4ee1bc0818bfd051c5a5d9"
+        return contracts.HEAP_RESERVE
     if op == 1:
-        return "5db85405821f40762538339a11b263c903b649b551391e5246fc2262050c84ba"
+        return contracts.HEAP_COMMIT
     if op == 2:
-        return "706a5c85e9e5529820aa6e89654eda903df49b05df7f4d8c3359ded5d2740dd3"
+        return contracts.HEAP_DECOMMIT
     if op == 3:
-        return "bce22d2fbb3bba7a33c32fa2e400397b766c98d79ffabc405e6d71502f980b62"
+        return contracts.HEAP_RELEASE
     if op == 4:
-        return "2e7d2c66640583b1bd24479dd5ef92a2e3d5439c505ce3a1fea9a016227e9a9c"
+        return contracts.HEAP_TRIM_PAGES
     if op == 5:
-        return "83c7a813e4fec6542323a1bd266aa47884dcd308de21192c5716ec94b540347f"
+        return contracts.HEAP_FOOTPRINT
     if op == 6:
-        return "fbf11399b2c958f2efc5c62fcd4f56bbff9cb54e3a3ab17a07eae09dbc0449e7"
+        return contracts.HEAP_INIT
     if op == 7:
-        return "e947f9d158651645fcfbbb815e1ced3a88f743aea2c972779a9ff1ec86d6bb86"
+        return contracts.HEAP_ATTACH
     if op == 8:
-        return "4ed8b7c10415bd6dd6a4987e5ac2954b03677eceac530807945917639baae27b"
+        return contracts.HEAP_DETACH
     if op == 9:
-        return "c2f0746b3dd8bb166f2dcaa45f23947e90c3efca9aec63b2388f3abc56628f97"
+        return contracts.HEAP_ALLOCATE
     if op == 10:
-        return "41d492f671c837735279a41a62c920de89978c771ff454983d6b8e3a7359c423"
+        return contracts.HEAP_DROP_BEGIN
     if op == 11:
-        return "de3fbc2eba183460570e0e8ac7b74d6190a5d87f076e2ebac76a7d9eb53323ec"
+        return contracts.HEAP_DROP_FINISH
     if op == 12:
-        return "0b134adf1d5af73426588b95d77dc8d9f552c703f91a010239fa1698095f5dbb"
+        return contracts.HEAP_DOMAIN_OPEN
     if op == 13:
-        return "0ee78c3f5c1b13442bffd4b2ef173ff5420177244fb1f39ebda429282d907688"
+        return contracts.HEAP_DOMAIN_MOVE
     if op == 14:
-        return "dab602fe857c984f5d851d638a44d9df845c10ca57e0d21a9bfd9ffe96c8c741"
+        return contracts.HEAP_DOMAIN_CLOSE
     if op == 15:
-        return "a6a320e2587d665fe0fd8326c37fcb35b9cab9486f6cb295935dde6890930cd4"
+        return contracts.HEAP_TRIM
     if op == 16:
-        return "f4325ddb22b7908d0291f11445ec83eb0b023f04bcce752fe8de68f8d1531cdf"
+        return contracts.HEAP_TELEMETRY
     return ""
 
 pub func valid() -> Bool
@@ -122,7 +123,7 @@ uses io:
     bin.raw("target=linux-x64\nmodule=__memrt\nsymbol_count=")
     bin.number(COUNT)
     bin.raw("\nstatus_abi_sha256=")
-    bin.raw("422e7d3a6716ee4d5de577473226a9d9cda99490bc95ebcc570f000de263bf4e")
+    bin.raw(contracts.HEAP_STATUS)
     for i in 0..<COUNT:
         bin.raw("\nsymbol=")
         bin.raw(name(i))
@@ -131,5 +132,5 @@ uses io:
     bin.byte0(10)
     let id = digest.hex(bin.tail(start))
     bin.rewind(start)
-    let pin = "028ae1108b711ec0fe0288812bce1cab8a028b180e79ae444125e0e54347513d"
+    let pin = contracts.HEAP_PROVIDER
     return bin.compare(id, wire.text_view(pin)) == 0

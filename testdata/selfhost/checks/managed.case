@@ -369,7 +369,8 @@ z {peak}*50 < {total}
 : main.t4
 + func grow(text: inout String) -> Int uses alloc, mem:
 +     let result = text + "!"
-+     return result.len
++     text = result + text
++     return result.len + text.len
 +
 + func main() -> Int uses alloc, mem:
 +     var text = "initial".copy()
@@ -379,9 +380,14 @@ $ tetra build main.t4 -o run
 ? 1
 ! {TEXT}
 )
-. refuse3 String addition cannot read an inout binding
+( gives3 STATUS
+$ tetra build --checking-heap main.t4 -o run
+$ run
+? {STATUS}
+)
+. gives3 23
 ~ main.t4|text + "!"|"!" + text
-. refuse3 String addition cannot read an inout binding
+. gives3 23
 = environments of closures and errors
 : main.t4
 + func inc(n: Int) -> Int:
@@ -925,14 +931,14 @@ $ tetra build main.t4 -o run
 +     return size()
 + func main() -> Int:
 +     let alias = data
-+     return alias.len
-. refuse3 cannot escape
-~ main.t4|let alias = data\n    return alias.len|let data = 0\n    return data
++     return alias.len - 2
+. build
+~ main.t4|let alias = data\n    return alias.len - 2|let data = 0\n    return data
 . refuse3 shadows
 ~ main.t4|let data = 0\n    return data|return main()
 . refuse3 recursive entry
-~ main.t4|return main()|let f: fn() -> Int = forward\n    return f()
-. refuse3 indirect
+~ main.t4|return main()|let f: fn() -> Int = forward\n    return f() - 2
+. build
 : main.t4
 + var first: []u8 = core.make_u8(read())
 + var second: []u8 = core.make_u8(12)
@@ -975,9 +981,16 @@ $ tetra build main.t4 -o run
 +     table.len = count
 +     return removed
 +
-+ func main() -> Int:
-+     return 0
-. refuse3 must be restored
++ func main() -> Int uses alloc, mem:
++     var table = Table(slots: core.collection_new<String>(2), len: 2)
++     table.slots[0] = "first".copy()
++     table.slots[1] = "second".copy()
++     let a = take(table, 0, 1)
++     table.slots[0] = "another".copy()
++     guard let first = a else:
++         return 1
++     return first.len * 10 + table.slots[0].len
+. gives3 57
 = refused captures and moves
 ( base5
 : main.t4
@@ -985,13 +998,13 @@ $ tetra build main.t4 -o run
 +     i += 1
 +     return i
 +
-+ func modify(xs: inout [2]String) -> Int uses alloc, mem:
++ func modify(xs: inout [2][]u8) -> Int uses alloc, mem:
 +     let first = xs[0]
 +     return xs[0x0].len
 +
 + func main() -> Int uses alloc, mem:
-+     var xs: [2]String = core.collection_new<String>(2)
-+     xs[0] = "word".copy()
++     var xs: [2][]u8 = core.collection_new<[]u8>(2)
++     xs[0] = core.make_u8(4)
 +     return modify(xs)
 )
 . base5
@@ -1014,10 +1027,22 @@ $ tetra build main.t4 -o run
 ~ main.t4|return xs[1].len|let changed = advance(i)\n    xs[i] = a\n    return changed
 . refuse3 stable index
 . base5
-~ main.t4|return xs[0x0].len|xs[0] = first\n    return first.len
+~ main.t4|return xs[0x0].len|let n = first.len\n    xs[0] = first\n    return n
 $ tetra build main.t4 -o run
 $ run
 ? 4
+: main.t4
++ func modify(xs: inout [2]String) -> Int uses alloc, mem:
++     let first = xs[0]
++     let n = xs[0x0].len
++     xs[0] = "another".copy()
++     return first.len * 100 + n * 10 + xs[0].len
++
++ func main() -> Int uses alloc, mem:
++     var xs: [2]String = core.collection_new<String>(2)
++     xs[0] = "one".copy()
++     return modify(xs) - 300
+. gives3 37
 : main.t4
 + func take(xs: consume []u8) -> Int:
 +     return xs.len

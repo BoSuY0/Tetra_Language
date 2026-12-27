@@ -1,0 +1,477 @@
+# A part of an element is a place like any other: `l[i].name = x`, `l[i].count += 1`,
+# `l[i][k] = none`. The indices come first, then the value, and then the program finds the list.
+# The old part ends once, after the store.
+( common
+: main.t4
++ module trial
++
++ struct Row:
++     name: String
++     count: Int
++
++ struct Spot:
++     x: Int
++     y: Int
++
++ struct Box:
++     row: Row
++     cells: []Int
++     grid: [2]Spot
++     small: u8
++
++ func text(k: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefghijklmnopqrstuvwxyz0123456789"
++     return all.window(k % 20, 13).copy()
++
++ func rows() -> []Row
++ uses alloc, mem:
++     var l = core.collection_new<Row>(3)
++     for k in 0..<3:
++         l[k] = Row(name: text(k), count: k)
++     return l
++
++ func spots() -> []Spot
++ uses alloc, mem:
++     var l = core.collection_new<Spot>(3)
++     for k in 0..<3:
++         l[k] = Spot(x: k, y: 10 + k)
++     return l
++
++ func cells(k: Int) -> []Int
++ uses alloc, mem:
++     var v = make_i32(3)
++     for i in 0..<3:
++         v[i] = k + i
++     return v
++
++ func is(s: borrow String, k: Int) -> Int
++ uses alloc, mem:
++     if s == text(k):
++         return 1
++     return 0
+)
+( built TARGET FLAGS
+$ tetra build --target {TARGET} {FLAGS} -I @/. -o program main.t4
+$ program
+? 0
+"
+)
+( works
+. built linux-x64 --checking-heap
+. built linux-x86 --checking-heap
+. built linux-x64
+$ tetra build --target linux-arm64 -I @/. -o program main.t4
+$ /usr/bin/qemu-aarch64 ./program
+? 0
+"
+$ tetra run --target wasm32-wasi -I @/. main.t4
+? 0
+"
+)
+( refused TEXT
+$ tetra check -I @/. main.t4
+? 1
+! {TEXT}
+)
+= every kind of part gets a new value
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = rows()
++     l[0].count += 5
++     l[0].count <<= 1
++     l[1].name = text(7)
++     l[2].name = l[1].name
++     l[1].name = text(8)
++     let s = text(9)
++     l[0].name = s
++     var p = spots()
++     p[1].x = p[0].y
++     p[1].y -= p[1].x
++     let n = is(l[0].name, 9) + is(l[1].name, 8) + is(l[2].name, 7) + is(s, 9)
++     return n + l[0].count + p[1].x + p[1].y - 4 - 10 - 10 - 1
+. works
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Box>(2)
++     for k in 0..<2:
++         let r = Row(name: text(k), count: k)
++         let g: [2]Spot = [Spot(x: 1, y: 2), Spot(x: 3, y: 4)]
++         l[k] = Box(row: r, cells: cells(k), grid: g, small: 250u8)
++     l[1].row.name = text(4)
++     l[1].row.count = 6
++     l[1].cells[2] += 10
++     l[0].cells = cells(20)
++     l[0].row = l[1].row
++     l[1].row = Row(name: text(5), count: 0)
++     l[1].small += 10u8
++     var last = l[0].small as Int - 249
++     l[1].grid[last].y = 9
++     l[1].grid[last].x += l[1].grid[0].y
++     l[0].grid[last] = l[1].grid[last]
++     l[1].grid = [Spot(x: 0, y: 0), Spot(x: 0, y: 1)]
++     let n = is(l[0].row.name, 4) + is(l[1].row.name, 5) + l[0].row.count
++     last = l[0].grid[last].x + l[0].grid[last].y + l[1].grid[1].y
++     return n + last + l[1].cells[2] + l[0].cells[0] + l[1].small as Int - 8 - 15 - 13 - 20 - 4
+. works
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Row?>(2)
++     l[0] = Row(name: text(1), count: 1)
++     l[1] = none
++     l[0] = none
++     l[1] = Row(name: text(2), count: 2)
++     var n = 0
++     if let r = l[0]:
++         n = 100
++     if let r = l[1]:
++         n += is(r.name, 2)
++     var t = core.collection_new<[]String>(2)
++     for k in 0..<2:
++         t[k] = core.collection_new<String>(2)
++         for i in 0..<2:
++             t[k][i] = "none"
++     t[1][0] = text(3)
++     t[0][1] = t[1][0] + ""
++     t[1][0] = text(4)
++     return n + is(t[0][1], 3) + is(t[1][0], 4) - 3
+. works
+= the place follows a variable, a part of one, a global or an inout argument
+. common
++
++ struct Table:
++     head: Int
++     rows: []Row
++ var kept: []Row
++
++ func change(l: inout []Row, t: inout Table) -> Int
++ uses alloc, mem:
++     l[2].name = text(5)
++     l[2].count = 5
++     t.rows[0].name = l[2].name
++     t.rows[0].count += t.head
++     return 0
++ func main() -> Int
++ uses alloc, mem:
++     var l = rows()
++     var t = Table(head: 3, rows: rows())
++     change(l, t)
++     t.rows[1].name = text(6)
++     kept = rows()
++     kept[1].name = text(7)
++     kept[1].count += 1
++     let n = is(l[2].name, 5) + is(t.rows[0].name, 5) + is(t.rows[1].name, 6)
++     return n + is(kept[1].name, 7) + l[2].count + t.rows[0].count + kept[1].count - 14
+. works
+. common
++
++ struct Table:
++     head: Int
++     more: Int
++     rows: []Row
++ struct Office:
++     size: Int
++     name: String
++     table: Table
++
++ func made(k: Int) -> Row
++ uses alloc, mem:
++     return Row(name: text(k), count: k)
++ func fill(o: inout Office) -> Int
++ uses alloc, mem:
++     o.table.rows[0] = made(o.size)
++     return 1
++ func main() -> Int
++ uses alloc, mem:
++     var o = Office(size: 4, name: text(9), table: Table(head: 3, more: 2, rows: rows()))
++     o.table.rows[2] = made(8)
++     o.table.rows[fill(o)].name = o.name
++     o.table.rows[1].count = o.table.head
++     let n = is(o.table.rows[0].name, 4) + is(o.table.rows[2].name, 8)
++     return n + is(o.table.rows[1].name, 9) + o.table.rows[1].count + o.table.more - 8
+. works
+= first the indices, then the old number, then the value, then the store
+. common
++
++ var log: Int
++ func at(k: Int) -> Int:
++     log = log * 10 + k
++     return k
++ func main() -> Int
++ uses alloc, mem:
++     var l = core.collection_new<[]Int>(3)
++     for k in 0..<3:
++         l[k] = cells(10 * k)
++     l[at(1)][at(2)] = at(3)
++     l[at(2)][at(0)] += at(4)
++     return log - 123204 + l[1][2] - 3 + l[2][0] - 24
+. works
+# The value or the index can give the variable another list. The store finds the new one.
+. common
++
++ var kept: []Row
++ var plain: []Int
++ func renew(k: Int) -> Int
++ uses alloc, mem:
++     kept = rows()
++     plain = cells(40)
++     return k
++ func renew_list(l: inout []Int, k: Int) -> Int
++ uses alloc, mem:
++     l = cells(50)
++     return k
++ func main() -> Int
++ uses alloc, mem:
++     kept = rows()
++     kept[1].count = renew(8)
++     kept[renew(0)].count = 9
++     kept[2] = Row(name: "new", count: renew(7))
++     let m = kept[0].count + kept[1].count + kept[2].count
++     plain = cells(1)
++     plain[1] = renew(5)
++     plain[renew(0)] = 6
++     plain[2] += renew(1)
++     var l = cells(1)
++     l[1] = renew_list(l, 3)
++     l[renew_list(l, 0)] = 4
++     let n = m + plain[0] + plain[1] + plain[2]
++     return n + l[0] + l[1] - 8 - 40 - 41 - 43 - 4 - 51
+. works
+= the old part ends once
+. common
++
++ var ends: Int
++ struct File:
++     id: Int
++     name: String
++ extension File:
++     func drop(self: inout File) -> void:
++         ends = ends * 10 + self.id
++ impl File: Drop
++ struct Job:
++     file: File
++     maybe: File?
++     count: Int
++
++ func job(k: Int) -> Job
++ uses alloc, mem:
++     return Job(file: File(id: k, name: text(k)), maybe: none, count: k)
++ func work() -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Job>(2)
++     l[0] = job(1)
++     l[1] = job(2)
++     l[0].file = File(id: 3, name: text(3))
++     if ends != 1:
++         return 1
++     l[0].file.name = text(4)
++     l[0].file.id = 4
++     l[0].count += 1
++     l[1].maybe = File(id: 5, name: text(5))
++     if ends != 1:
++         return 2
++     l[1].maybe = none
++     if ends != 15:
++         return 3
++     l[1] = job(6)
++     if ends != 152:
++         return 4
++     return 0
++ func main() -> Int
++ uses alloc, mem:
++     let n = work()
++     if n != 0:
++         return n
++     if ends != 15246 && ends != 15264:
++         return 5
++     return 0
+. works
+= an element that is not there has no parts
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Row>(2)
++     l[0].count = 4
++     return 0
+. refused 'l': read requires an initialized collection slot
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = rows()
++     let r = l[0]
++     l[0].count = 4
++     return r.count
+. refused 'l': collection element is already empty
+= the value cannot work on the list that the statement changes
+. common
++
++ func change(l: inout []Row) -> Int:
++     l[0].count = 9
++     return 1
++ func main() -> Int
++ uses alloc, mem:
++     var l = rows()
++     l[1].count = change(l)
++     return 0
+. refused 'l': overlapping mutable borrow: owner used more than once
+= a name or a window of the text keeps it
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = rows()
++     let s = l[0].name
++     l[0].name = text(3)
++     l[0] = Row(name: text(4), count: 1)
++     return 1 - is(s, 0)
+. works
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = rows()
++     let s = l[0].name.window(1, 2)
++     l[0].name = text(3)
++     l[0].name = text(4)
++     if s == "bc":
++         return 0
++     return 1
+. works
+= what is no place
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     let l = rows()
++     l[0].count = 4
++     return 0
+. refused 'l': assignment to read-only binding
+. common
++
++ func change(l: borrow []Row) -> Int:
++     l[0].count = 4
++     return 0
++ func main() -> Int
++ uses alloc, mem:
++     return change(rows())
+. refused 'l': assignment to read-only binding
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = rows()
++     l[0].name[1] = 4u8
++     return 0
+. refused 'l': not a mutable array
+. common
++
++ func main() -> Int
++ uses alloc, mem:
++     var l = rows()
++     l[0].name += "x"
++     return 0
+. refused 'l': compound assignment requires a number
+= what goes over or matches a part of an element keeps its text
+. common
++ struct Note:
++     title: String?
++     marks: []Int
++ func notes() -> []Note
++ uses alloc, mem:
++     var l = core.collection_new<Note>(2)
++     for k in 0..<2:
++         l[k] = Note(title: text(k), marks: cells(k))
++     return l
++ func shut(l: inout []Note) -> Int
++ uses alloc, mem:
++     l[0].title = none
++     return 1
++ func leave(l: inout []Note) -> Int
++ uses alloc, mem:
++     guard let s = l[1].title else:
++         return 1
++     l[1] = Note(title: text(8), marks: cells(8))
++     return 1 - is(s, 1)
++ func main() -> Int
++ uses alloc, mem:
++     var l = notes()
++     match l[0].title:
++     case some(s):
++         shut(l)
++         if is(s, 0) == 0:
++             return 1
++     case none:
++         return 2
++     var last = ""
++     if let s = l[1].title:
++         l[1].title = text(5)
++         last = s
++     if is(last, 1) == 0:
++         return 3
++     l[1].title = text(1)
++     if leave(l) != 0:
++         return 4
++     var rows0 = rows()
++     var sum = 0
++     for c in rows0[1].name:
++         rows0[1].name = "q"
++         sum += c as Int
++     if sum != 1352:
++         return 5
++     // Another list of the same owner can change in the loop, and an element of this one.
++     for k in l[1].marks:
++         l[1].title = none
++         l[0].marks = cells(k)
++         l[1].marks[2] = 1
++         sum += k
++     if sum != 1370 || l[0].marks[0] != 1:
++         return 6
++     return 0
+. works
+= a loop needs its list to the end
+. common
++ func main() -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Box>(1)
++     l[0] = Box(row: Row(name: "", count: 0), cells: cells(1), grid: [spot(), spot()], small: 1u8)
++     for k in l[0].cells:
++         l[0].cells = cells(k)
++     return 0
++ func spot() -> Spot:
++     return Spot(x: 1, y: 1)
+. refused 'l': the loop goes on after the storage of 'l' ended
+. common
++ func change(l: inout []Box) -> Int
++ uses alloc, mem:
++     l[0].cells = cells(3)
++     return 0
++ func walk(l: inout []Box) -> Int
++ uses alloc, mem:
++     for k in l[0].cells:
++         change(l)
++     return 0
++ func main() -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Box>(1)
++     return walk(l)
+. refused 'l': the loop goes on after the storage of 'l' ended
+= the name of a list in an element is no copy
+. common
++ func main() -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Box>(1)
++     l[0] = Box(row: Row(name: "", count: 0), cells: cells(1), grid: [spot(), spot()], small: 1u8)
++     let k = l[0].cells
++     l[0].cells = cells(1)
++     return k[0]
++ func spot() -> Spot:
++     return Spot(x: 1, y: 1)
+. refused 'k' borrows a collection element; use .copy()

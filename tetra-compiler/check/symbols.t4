@@ -11,6 +11,7 @@ import base.host as host
 import base.link_inputs as link_inputs
 import base.corpus as corpus
 import base.limits.{ IMPORTS, MODULES }
+import check.code as ir
 import check.environments as environments
 import check.places as places
 import check.widths as widths
@@ -87,6 +88,9 @@ var view_state: [4096]Int
 var provenance: [4096]u32
 var dependents: [4096]u16
 var borrowed_slot: [16384]u16
+// Twice the name of the owner in the text, if a path of fields follows it there. It is odd if the
+// whole value of that path went to the binding.
+var borrowed_path: [16384]Int
 var borrowed_token: [16384]Int
 var next_loan: [16384]u16
 var loans: Int
@@ -114,6 +118,8 @@ pub const C_STATIC: Int = 25
 pub const ENUM_TEMPLATE: Int = 26
 pub const OPAQUE: Int = 28
 pub const SELECTED: Int = 29
+// A function that runtime/builtins.t4 declares.
+pub const BUILTIN: Int = 30
 var selections: [MODULES]Int
 pub const FUTURE: Int = 600000
 pub const FUTURE_ARRAY: Int = 400000
@@ -510,6 +516,15 @@ pub func holds_slice(ty: Int, depth0: Int) -> Bool:
             return true
     return false
 
+// How the leases know this type: they follow every list of the value (1), and also what its
+// elements name (2).
+func list_parts(ty: Int) -> Int:
+    if !slice(ty) && (!record(ty) || !holds_slice(ty, 0)) || borrowing(ty, 0):
+        return 0
+    if managed_collection(ty) && !record(ty) && borrowing(item(ty), 0):
+        return 1
+    return 3
+
 pub func offset(id: Int, field: Int) -> Int
 uses io:
     return layout(id, field, 0)
@@ -774,24 +789,21 @@ pub func scope(mark: Int) -> Int:
 
 // On fallthrough the cleanup destroys guarded locals. Invalidate only
 // their surviving borrowers, so an earlier last use is still legal.
-pub func finish_scope(mark: Int, t: Int) -> Int
+// Whether this binding names something of an owner that ends with the scope.
+pub func leaves_owner(slot: Int, mark: Int) -> Bool
 uses io:
-    places.stable(mark, live, 0, t)
-    if loans == 0 || mark == 0:
-        return mark
-    var i = mark
-    while i > 0:
-        var p = dependents[i] as Int
-        let last = replaced(i)
-        while p > last:
-            let owner0 = borrowed_slot[p] as Int
-            if owner0 > mark && owner0 <= live && borrowed_token[p] == ids[65536 + owner0] &&
-               places.guard_slot(65536 + owner0) != 0 && !places.gone(i):
-                places.invalidate(i, t)
-                break
-            p = next_loan[p] as Int
-        i -= 1
-    return mark
+    var p = dependents[slot] as Int
+    let last = replaced(slot)
+    while p > last:
+        let owner0 = borrowed_slot[p] as Int
+        if owner0 > mark && owner0 <= live && borrowed_token[p] == ids[65536 + owner0] &&
+           places.guard_slot(65536 + owner0) != 0:
+            return true
+        p = next_loan[p] as Int
+    return false
+
+pub func lending() -> Bool:
+    return loans != 0
 
 pub func bind(id: Int, value0: Int) -> Int:
     values[id] = value0
@@ -823,9 +835,7 @@ pub func local_id(t: Int) -> Int:
 pub func local_name(t: Int) -> Bool:
     return local_id(t) != 0
 
-// Root names stay reserved for the function. Keep the native language's
-// disjoint block bindings: two arms may each bind a value of the same
-// type, but they must never share the same slot or ownership state.
+// A name is free again behind the block that has declared it. No name hides a live one.
 pub func local_declaration(t: Int, ty: Int, nested: Bool) -> Int
 uses io:
     if nested:
@@ -853,7 +863,7 @@ uses io:
     if kind(global) == SELECTED:
         global = values[global]
     if global != 0 && (kind(global) == 1 || kind(global) == 2 || kind(global) == C_STATIC):
-        if has_roots && owners[active] == 1 && ordinal(global) != 0:
+        if has_roots && ordinal(global) != 0:
             return lex.ownership(t, "binding shadows process-root storage")
         return lex.error(t, "local binding conflicts with a global")
     let nil: ptr = 0
@@ -865,17 +875,16 @@ uses io:
     while column.read(declarations, h * 3) == local_epoch:
         if column.read(declarations, h * 3 + 1) == name:
             let prior = column.read(declarations, h * 3 + 2)
-            if base < 0 && ty < -1 && same_binding(ty, prior) && !local_name(t):
-                column.write(declarations, h * 3 + 2, ty)
-                return places.redeclare(t)
-            if base < 0 || !same_binding(ty, prior):
-                return lex.error(t, "duplicate local")
-            var i = live
-            while i > base:
-                if lex.name(ids[65536 + i]) == name:
-                    return lex.error(t, "duplicate local in pattern")
-                i -= 1
-            return places.redeclare(t)
+            if local_name(t):
+                if base < 0 || !same_binding(ty, prior):
+                    return lex.error(t, "duplicate local")
+                var i = live
+                while i > base:
+                    if lex.name(ids[65536 + i]) == name:
+                        return lex.error(t, "duplicate local in pattern")
+                    i -= 1
+            column.write(declarations, h * 3 + 2, ty)
+            return t
         h = h + 1 & 131071
         if h == start:
             return lex.error(t, "local name table exhausted")
@@ -1088,10 +1097,19 @@ pub func exported(id: Int) -> Bool:
 pub func accessible(id: Int) -> Bool:
     return exported(id) || kind(id) != SELECTED && explicit_public[owners[id]] == 0
 
+// The declarations of core have the last numbers. Those of a program do not depend on them, and
+// nobody who asks for all symbols of a program gets them. Gives the last number before.
+pub const APART: Int = 64480
+
+pub func continue_at(last: Int) -> Int:
+    let before = globals
+    globals = last
+    return before
+
 pub func fresh(unit: Int, t: Int, category: Int, public0: Bool) -> Int
 uses io:
     globals += 1
-    if globals >= 65504:
+    if globals >= 65504 || globals == APART:
         return lex.error(t, "symbol limit reached")
     let id = globals
     callback_targets[id] = 0
@@ -1506,7 +1524,7 @@ uses io:
         places.vacate(id - 65536, loans, t)
     return id
 
-func add_loan(slot0: Int, owner0: Int) -> Int
+func add_loan(slot0: Int, owner0: Int, path: Int) -> Int
 uses io:
     if slot0 == owner0:
         return slot0
@@ -1514,6 +1532,8 @@ uses io:
     let last = replaced(slot0)
     while p > last:
         if borrowed_slot[p] as Int == owner0 && borrowed_token[p] == ids[65536 + owner0]:
+            if borrowed_path[p] != path:
+                borrowed_path[p] = 0
             return places.add_lender(slot0, p, ids[65536 + slot0])
         p = next_loan[p] as Int
     if loans == 16383:
@@ -1523,6 +1543,7 @@ uses io:
     next_loan[loans] = dependents[slot0]
     borrowed_slot[loans] = owner0 as u16
     borrowed_token[loans] = ids[65536 + owner0]
+    borrowed_path[loans] = path
     dependents[slot0] = loans as u16
     return places.add_lender(slot0, loans, ids[65536 + slot0])
 
@@ -1556,6 +1577,24 @@ pub func cousins(id: Int, other: Int) -> Bool:
             return true
         p = next_loan[p] as Int
     return false
+
+// The next loan of the first binding from an owner that has lent both a value, or zero.
+pub func common_loan(id: Int, other: Int, after: Int) -> Int:
+    var p = dependents[id - 65536] as Int
+    if after != 0:
+        p = next_loan[after] as Int
+    while p > replaced(id - 65536):
+        if lent_from(first_lender(other - 65536), replaced(other - 65536),
+           65536 + borrowed_slot[p] as Int, borrowed_token[p]):
+            return p
+        p = next_loan[p] as Int
+    return 0
+
+pub func loan_path(loan: Int) -> Int:
+    return borrowed_path[loan]
+
+pub func loan_owner(loan: Int) -> Int:
+    return 65536 + borrowed_slot[loan] as Int
 
 // The newest lender of the value of this binding, or zero, and the last one that lent it an
 // older value.
@@ -1602,7 +1641,17 @@ pub func dependent(id: Int, after: Int) -> Int:
         i += 1
     return 0
 
-pub func depend(id: Int, source: Int) -> Int
+// The path to the value that the owner lent to this binding, or zero if it can be any part.
+pub func lent_path(id: Int, owner: Int) -> Int:
+    var p = dependents[id - 65536] as Int
+    let last = replaced(id - 65536)
+    while p > last:
+        if borrowed_slot[p] as Int == owner - 65536 && borrowed_token[p] == ids[owner]:
+            return borrowed_path[p]
+        p = next_loan[p] as Int
+    return 0
+
+pub func depend(id: Int, source: Int, path: Int) -> Int
 uses io:
     if id == source || source <= 65536 || source > live + 65536:
         return id
@@ -1610,13 +1659,16 @@ uses io:
         return id
     let dest = id - 65536
     let owner0 = source - 65536
-    add_loan(dest, owner0)
+    add_loan(dest, owner0, path)
     var p = dependents[owner0] as Int
     let last = replaced(owner0)
     while p > last:
         let original = borrowed_slot[p] as Int
         if borrowed_token[p] == ids[65536 + original]:
-            add_loan(dest, original)
+            var lent = borrowed_path[p]
+            if path & 1 == 0 || lex.is(path / 2 + 1, lex.DOT):
+                lent = lent & ~1
+            add_loan(dest, original, lent)
         p = next_loan[p] as Int
     return id
 
@@ -1899,13 +1951,14 @@ pub func reference_slot(id: Int) -> Int:
 
 pub func slot(t: Int, ty: Int, mutable: Bool, at: Int) -> Int
 uses io:
-    if has_roots && owners[active] == 1 && ordinal(table[bucket(1, t)]) != 0:
+    if has_roots && ordinal(table[bucket(owners[active], t)]) != 0:
         return lex.ownership(t, "binding shadows process-root storage")
     live += 1
     if live >= 4096:
         return lex.error(t, "local symbol limit")
     let id = 65536 + live
     places.declare(live, t)
+    places.lists(live, list_parts(ty))
     attach(id, 0)
     direct[live] = 0u8
     view_state[live] = 0
@@ -2055,6 +2108,69 @@ pub func same_type(a: Int, b: Int) -> Bool:
     return (kind(left) == C_CALLBACK) == (kind(right) == C_CALLBACK) &&
         same_signature(left, right) && same_signature(right, left)
 
+// The name of a type without parts, or no text.
+pub func scalar_name(ty: Int) -> String:
+    if ty == 1:
+        return "Int"
+    if ty == 2:
+        return "Bool"
+    if ty == 3:
+        return "String"
+    if ty == 4:
+        return "u8"
+    if ty == 5:
+        return "i64"
+    if ty == 6:
+        return "u32"
+    if ty == 7:
+        return "u16"
+    if ty == 8:
+        return "u64"
+    if ty == 15:
+        return "i16"
+    if ty == I8:
+        return "i8"
+    if ty == F32:
+        return "f32"
+    if ty == F64:
+        return "f64"
+    if ty == widths.ISIZE:
+        return "isize"
+    if ty == widths.USIZE:
+        return "usize"
+    if ty == widths.C_INT:
+        return "c_int"
+    if ty == widths.C_UINT:
+        return "c_uint"
+    return ""
+
+// A constant gets its type here or in the evaluator of the constants. Neither lets it take a
+// type that does not have its number.
+pub func within(t: Int, ty: Int, n: i64) -> Bool
+uses io:
+    if !widths.counts(ty) || widths.holds(ty, n):
+        return true
+    let mark = image.pos()
+    signed(n)
+    image.raw(" does not fit ")
+    image.raw(scalar_name(ty))
+    image.raw(", which holds ")
+    signed(widths.lowest(ty))
+    image.raw(" to ")
+    if ty == 8 || ty == widths.USIZE:
+        image.decimal64(~0u64)
+    else:
+        signed(widths.highest(ty))
+    lex.detail(t, "", image.tail(mark))
+    image.rewind(mark)
+    return false
+
+func signed(n: i64) -> Int:
+    if n < 0i64:
+        image.byte0(45)
+        return image.decimal64(0u64 - n as u64)
+    return image.decimal64(n as u64)
+
 pub func compatible(t: Int, expected: Int, actual: Int) -> Int
 uses io:
     if expected == 19 && actual > RAW_VIEW + 65536 && actual < RAW_VIEW + 69632:
@@ -2086,6 +2202,8 @@ uses io:
     if plain(expected) == plain(actual):
         return actual
     if int32_like(expected) && int32_like(actual):
+        if ir.settled():
+            within(t, expected, ir.number())
         return expected
     if t > 1 && lex.eq(t - 1, "style"):
         return lex.named(t, t, t, "style '", "' type mismatch")

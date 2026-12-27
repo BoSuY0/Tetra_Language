@@ -39,6 +39,8 @@ const SAVED_FRAME: usize = 44usize
 const PAGE: usize = 4096usize
 const ALT_BYTES: usize = 65536usize
 const ACTOR_BYTES: usize = 131072usize
+// The distance STACK_ENTRY of the scheduler.
+const ACTOR_ENTRY: usize = 24usize
 var initial_top: usize
 var initial_bytes: usize
 var actor_tops: usize
@@ -140,7 +142,7 @@ uses link:
         while i < load_word(actor_tops + 8usize) * 64usize:
             let block = load_word(blocks + i / 64usize * 8usize)
             let saved = load_word(block + i % 64usize * 280usize)
-            if saved != 0usize && hit(saved + 8usize, ACTOR_BYTES, address):
+            if saved != 0usize && hit(saved + ACTOR_ENTRY, ACTOR_BYTES, address):
                 return 4usize
             i = i + 1usize
     i = 0usize

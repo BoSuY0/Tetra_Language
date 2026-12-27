@@ -49,7 +49,7 @@
       ],
       "expected_anchors": [
         "cli_contracts.md",
-        "tetra-compiler/driver/cli.t4",
+        "tetra-compiler/commands/cli.t4",
         "implemented_by"
       ]
     },
@@ -64,7 +64,7 @@
       ],
       "expected_anchors": [
         "current_supported_surface.md",
-        "tetra-compiler/frontend/flow.t4",
+        "tetra-compiler/check/flow.t4",
         "implemented_by"
       ]
     },
@@ -94,7 +94,7 @@
       ],
       "expected_anchors": [
         "flow_grammar_surface_smoke.tetra",
-        "tetra-compiler/frontend/flow.t4",
+        "tetra-compiler/check/flow.t4",
         "implemented_by"
       ]
     },

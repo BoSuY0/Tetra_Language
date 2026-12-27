@@ -34,12 +34,6 @@ pub func grouped(start: Int) -> Bool:
         i += 1
     return !lex.is(i, lex.AS)
 
-func overflow(t: Int, vector: Bool, msg: borrow String) -> Int
-uses io:
-    if vector:
-        return lex.error(t, "vector lane literal out of range")
-    return lex.error(t, msg)
-
 pub func literal(t: Int, expected: Int, negative: Bool, narrow: Bool, vector: Bool) -> Int
 uses io:
     let suffix = lex.literal_suffix(t)
@@ -64,13 +58,15 @@ uses io:
             if suffix == 0 && kind == 1:
                 ir.emit(ir.WIDE, n, lex.high_word())
                 return PENDING
-            return overflow(t, vector, "integer outside i32 range")
-        if kind == 4 && n > 255 || kind == 7 && n > 65535:
-            return overflow(t, vector, "integer outside its declared range")
-        if kind == 15 && n > 32767 && (n != 32768 || !negative):
-            return overflow(t, vector, "integer outside i16 range")
-        if kind == sym.I8 && n > 127 && (n != 128 || !negative):
-            return overflow(t, vector, "integer outside i8 range")
+            if vector:
+                return lex.error(t, "vector lane literal out of range")
+            return lex.error(t, "integer outside i32 range")
+        var value = n as i64
+        if negative && (kind == 15 || kind == sym.I8):
+            value = -value
+        if vector && !widths.holds(kind, value):
+            return lex.error(t, "vector lane literal out of range")
+        sym.within(t, kind, value)
         ir.emit(ir.IMM, n, kind)
     return kind
 

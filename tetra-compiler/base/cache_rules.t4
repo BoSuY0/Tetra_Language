@@ -12,7 +12,8 @@ import base.targets as targets
 func ordinary() -> Bool:
     let linked = host.system_link() || host.has_provider() || count(TOBJ_INPUT) != 0
     let special = host.sandboxed() || host.bundling() || host.multiple() || host.mesh() ||
-        finder.by_project() || host.debug() || host.memory_holders() || reports.requested()
+        finder.by_project() || host.debug() || host.function_list() ||
+        host.memory_holders() || reports.requested()
     return targets.has(targets.LOCAL) && host.format() == host.EXE && !linked && !special
 
 // Only these commands have a result that depends on nothing but the logged inputs.

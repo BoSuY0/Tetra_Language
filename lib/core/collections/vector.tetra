@@ -16,9 +16,9 @@ pub struct Vec<T>:
 pub struct Iter:
     index: Int
 
+// The greatest element comes first. For the least first, give the heap the opposite of `less`.
 pub struct BinaryHeap<T>:
-    items: []T
-    len: Int
+    items: Vec<T>
     less: fn(borrow T, borrow T) -> Bool
 
 // Keep the byte count in range for the largest admitted scalar, i32.
@@ -158,49 +158,28 @@ uses mem:
 
 pub func new_heap<T>(less: fn(borrow T, borrow T) -> Bool) -> BinaryHeap<T>
 uses alloc, mem:
-    let items = core.slice_new<T>(0)
-    return BinaryHeap<T>(items: items, len: 0, less: less)
+    return BinaryHeap<T>(items: new<T>(), less: less)
 
 pub func heap_len<T>(heap: borrow BinaryHeap<T>) -> Int:
-    return heap.len
+    return heap.items.len
 
-func heap_copy<T>(heap: borrow BinaryHeap<T>, size: Int) -> BinaryHeap<T>
+pub func heap_push<T>(heap: inout BinaryHeap<T>, value: move T) -> Bool
 uses alloc, mem:
-    let items = storage.copy_packed<T>(heap.items, heap.len, size)
-    return BinaryHeap<T>(items: items, len: heap.len, less: heap.less)
-
-func heap_grow<T>(heap: inout BinaryHeap<T>, size: Int) -> Bool
-uses alloc, mem:
-    if !storage.extend<T>(heap.items, heap.len, size):
-        heap = heap_copy<T>(heap, size)
-    return true
-
-pub func heap_push<T>(heap: inout BinaryHeap<T>, value: T) -> Bool
-uses alloc, mem:
-    if heap.len >= MAX_CAPACITY:
+    if !push<T>(heap.items, value):
         return false
-    if heap.len == heap.items.len:
-        let size = storage.capacity_for(heap.items.len, heap.len + 1, MAX_CAPACITY)
-        if !storage.arena_fits(size, storage.element_bytes<T>()):
-            return false
-        heap_grow<T>(heap, size)
-    heap.items[heap.len] = value
-    order.sift_up<T>(heap.items, heap.len, heap.less)
-    heap.len += 1
+    order.sift_up<T>(heap.items.items, heap.items.len - 1, heap.less)
     return true
 
-pub func heap_peek<T>(heap: borrow BinaryHeap<T>) -> T?
+// The heap keeps the element. Bind the result before reading an owned one.
+pub func heap_peek<T>(heap: borrow BinaryHeap<T>) -> borrow T?
 uses mem:
-    if heap.len == 0:
+    if heap.items.len == 0:
         return none
-    return heap.items[0]
+    return heap.items.items[0]
 
 pub func heap_pop<T>(heap: inout BinaryHeap<T>) -> T?
 uses mem:
-    if heap.len == 0:
+    if heap.items.len == 0:
         return none
-    let last = heap.len - 1
-    order.move_max_to_tail_by<T>(heap.items, last, heap.less)
-    let result: T = heap.items[last]
-    heap.len = last
-    return result
+    order.move_max_to_tail_by<T>(heap.items.items, heap.items.len - 1, heap.less)
+    return pop<T>(heap.items)

@@ -3,6 +3,7 @@
 module check.services
 
 import base.spelling as str
+import check.labels as labels
 import check.lexer as lex
 import base.limits.{ MODULES }
 import base.files as files
@@ -83,9 +84,6 @@ pub func closed(units: Int) -> Bool:
 
 pub func member(id: Int) -> Bool:
     return bound[id] != 0
-
-pub func pin(id: Int) -> Int:
-    return pins[bound[id]]
 
 pub func module_token(id: Int) -> Int:
     return modules[id]
@@ -221,7 +219,7 @@ uses io:
     let key = identifier(name)
     if cursor != lex.end(t) - 1 || lex.name(key) != lex.name(name):
         return lex.error(name, "service identity differs from module")
-    if host.supervising() && registered[selected[id]] != str.token(t):
+    if host.supervising() && registered[selected[id]] != labels.token(t):
         return lex.error(name, "service identity changed during workspace loading")
     return name
 
@@ -265,7 +263,7 @@ pub func open(id: Int) -> Int
 uses io:
     let name = names[bound[id]]
     if host.supervising():
-        selected[id] = index_of(str.join(0, "tetra://", str.token(name)))
+        selected[id] = index_of(str.join(0, "tetra://", labels.token(name)))
         return source_file(selected[id], str.literal("Capsule.t4"))
     if !contains(name):
         return lex.error(name, "service is not a workspace member")
@@ -294,7 +292,7 @@ uses io:
         i += 1
     if host.supervising():
         let file = entries[selected[id]]
-        if str.token(t) != file:
+        if labels.token(t) != file:
             return lex.error(t, "service entry changed during workspace loading")
         return source_file(selected[id], file)
     let name = names[bound[id]]

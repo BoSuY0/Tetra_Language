@@ -19,9 +19,16 @@ var turn_loans: Int
 var ended_count: Int
 var ended_table: column.Table
 
+// Two bindings from outside of the loop that have a list in common at the end of a turn, because a
+// call has returned it, and the condition for that.
+var pair_count: Int
+var pair_table: column.Table
+
 func turn_ends(leaves: Bool) -> Int
 uses io:
     var lent = false
+    if !leaves:
+        turn_pairs()
     for slot in 1..=places.outer_slots():
         places.hand_on(slot, leaves)
         lent = lent || sym.depends(65536 + slot)
@@ -38,6 +45,70 @@ uses io:
         column.put(turn_table, row + TURN_VIEW, sym.view(65536 + slot) & loans.BORROWED)
         column.put(turn_table, row + TURN_START, start)
     return turn_count
+
+func turn_pairs() -> Int
+uses io:
+    for slot in 1..=places.outer_slots():
+        var i = places.next_alias(slot, 0)
+        while i != 0:
+            let loan = places.loan_at(i)
+            var owner = writeback.lender(loan) - 65536
+            if writeback.twin_type(loan) != 0:
+                owner = -writeback.twin_type(loan)
+            if owner < 0 || places.lender_stands(loan) && owner <= places.outer_slots():
+                pair_count += 1
+                column.put(pair_table, pair_count * 3, slot)
+                column.put(pair_table, pair_count * 3 + 1, owner)
+                column.put(pair_table, pair_count * 3 + 2,
+                    writeback.under_lists(writeback.lent_under(loan)))
+            i = places.next_alias(slot, i)
+    return pair_count
+
+// The next turn changes a list of one of these bindings. Each other one that has it as well ends.
+func late_pairs(before: Int) -> Int
+uses io:
+    let stop = pair_count + 1
+    for i in before + 1..<stop:
+        let slot = column.at(pair_table, i * 3)
+        let owner = column.at(pair_table, i * 3 + 1)
+        let condition = column.at(pair_table, i * 3 + 2)
+        if owner < 0:
+            late_twin(slot, -owner, condition)
+            continue
+        late_pair(slot, owner, condition)
+        late_pair(owner, slot, condition)
+        for k in before + 1..<stop:
+            let other = column.at(pair_table, k * 3)
+            if other != slot && column.at(pair_table, k * 3 + 1) == owner:
+                late_pair(slot, other,
+                    writeback.joined(condition, column.at(pair_table, k * 3 + 2)))
+    pair_count = before
+    return before
+
+// The next turn changes a list of this binding, which can have it twice since this one.
+func late_twin(slot: Int, ty: Int, condition: Int) -> Int
+uses io:
+    var i = places.next_late(slot, 0)
+    while i != 0:
+        if places.changed_late(i) && places.ended_owner(i) == 65536 + slot &&
+           leases.holds_list(ty, places.ended_part(i), 0):
+            writeback.claim(writeback.joined(condition, places.change_condition(i)),
+                places.ended_at(i), sym.token(65536 + slot), writeback.TWIN_LIST)
+        i = places.next_late(slot, i)
+    return slot
+
+func late_pair(slot: Int, victim: Int, condition: Int) -> Int
+uses io:
+    var i = places.next_late(slot, 0)
+    while i != 0:
+        if places.changed_late(i) && places.ended_owner(i) == 65536 + victim:
+            let both = writeback.joined(condition, places.change_condition(i))
+            let t = places.turn_read(victim)
+            if t != 0:
+                writeback.claim(both, t, sym.token(65536 + victim), writeback.CHANGED)
+            leases.end_under(65536 + victim, places.ended_part(i), both, places.ended_at(i))
+        i = places.next_late(slot, i)
+    return slot
 
 func late_reads(before: Int) -> Int
 uses io:
@@ -85,8 +156,7 @@ uses io:
     let part = places.ended_part(i)
     if !leases.names_part(state, held, sym.typ(65536 + slot), offset, part, t):
         return 0
-    return lex.named_owner(t, sym.token(owner), sym.token(owner),
-        "unaliased collection ownership required: an earlier turn took the collection from '", "'")
+    return writeback.claim(places.change_condition(i), t, sym.token(owner), writeback.LATE_LIST)
 
 // Whether the binding ends this turn with a borrowed value, or some turn hands it one that an
 // earlier turn has left in another binding.

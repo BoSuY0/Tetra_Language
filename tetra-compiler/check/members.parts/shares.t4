@@ -124,7 +124,7 @@ uses io:
         return 0
     if in_list:
         // No closure in a list borrows a local, so the share does not need the list.
-        views.own(before)
+        views.own(ty, before)
     return share(ty, ir.SHARE)
 
 // The same for a consume argument. The callee clears the closures that it releases, so a
@@ -141,7 +141,10 @@ uses io:
     return share(ty, ir.SHARE)
 
 // Whether a use of the whole value of this binding is a move.
-pub func moved(id: Int) -> Bool:
+pub func moved(id: Int) -> Bool
+uses io:
+    if names_text_in(id):
+        return false
     return places.guard_slot(id) != 0 || places.payload_base(id) != 0
 
 // A record that also names storage of others has no guard. Each binding of it

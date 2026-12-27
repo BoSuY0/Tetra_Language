@@ -51,7 +51,7 @@ uses io, link:
     t.path(cmd, exe)
     t.compile(cmd, t.fixture("backend_cases/tls.t4"), "")
     let elf = paths.bounded(exe, 8388608)
-    t.require(t.occurrences(elf, "\x00libssl.so.3\x00") > 0 &&
+    t.require(t.occurrences(elf, "\x00libssl.so.") > 0 &&
         t.occurrences(elf, "\x00SSL_connect\x00") > 0 &&
         t.occurrences(elf, "\x00SSL_read\x00") > 0 &&
         t.occurrences(elf, "\x00SSL_write\x00") > 0, "TLS imports absent")

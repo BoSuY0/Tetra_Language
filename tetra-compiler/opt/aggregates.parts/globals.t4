@@ -122,14 +122,14 @@ uses io:
     if ir.op(next) == ir.COPY:
         next += 1
     if ir.op(next) == ir.SAVE && !stack.targeted(next):
-        if !placement.observed(head, limit, ir.arg(next), 0):
+        if !escape.observed(head, limit, ir.arg(next), 0):
             return false
         // All reads of the slot follow this store, in the same scope.
         for k in next + 1..<use_end(limit, next) + 1:
             if assigns(k) || writes(k):
                 return false
         return true
-    let at = placement.terminal(last, limit, stack.height(i) + 1)
+    let at = escape.terminal(last, limit, stack.height(i) + 1)
     var stop = at
     if at < 0:
         stop = -at
@@ -142,7 +142,7 @@ uses io:
        ir.op(stop) != ir.CALL && writes(stop):
         return false
     return at > 0 || ir.op(stop) == ir.CALL &&
-        (placement.temporary_loan(last, stop) || read_call(last, stop))
+        (escape.temporary_loan(last, stop) || read_call(last, stop))
 
 // The slots that hold the value or a part of it, and the first operation behind which each of
 // them does.

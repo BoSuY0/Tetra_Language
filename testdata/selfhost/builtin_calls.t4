@@ -1,0 +1,296 @@
+// Call every function that runtime/builtins.t4 declares, on each target that serves its effects.
+// Nothing else looks at a declaration that no program uses, so a mistake in one shows here.
+// A declaration with another type of argument needs a sample here, or the test fails.
+module builtin_calls
+
+import backend_tool as t
+import base.column as col
+import base.corpus as corpus
+import base.errors as errors
+import base.files as files
+import base.output as bin
+import base.paths as paths
+import base.spelling as str
+import check.lexer as lex
+import commands.outline as outline
+import lib.core.process as proc
+import lib.core.wire as wire
+
+// One bit for each effect word.
+var words: [32]Int
+var word_count: Int
+
+// The declarations. The types of the arguments of row i begin at places[i], and the first of them
+// is behind the type of the result.
+var names: [1024]Int
+var places: [1025]Int
+var types: [8192]Int
+// The effects of the function and of the sample values.
+var effects: [1024]Int
+// A condition hides this name from the target.
+var hidden: [1024]Bool
+var count: Int
+
+func bit(name: Int) -> Int
+uses io:
+    for i in 0..<word_count:
+        if words[i] == name:
+            return 1 << i
+    t.require(word_count < 31, "too many effects")
+    words[word_count] = name
+    word_count += 1
+    return 1 << word_count - 1
+
+func spelled(first: Int, end: Int) -> Int
+uses io:
+    return str.intern(corpus.view(lex.begin(first), lex.end(end - 1) - lex.begin(first)))
+
+// A value for an argument of this type. `needs` are the effects of the value.
+struct Sample:
+    text: String
+    needs: String
+
+func sample(ty: Int) -> Sample
+uses alloc, io, mem:
+    if str.is(ty, "Int") || str.is(ty, "net.connect"):
+        return Sample(text: "1", needs: "")
+    if str.is(ty, "u32"):
+        return Sample(text: "1u32", needs: "")
+    if str.is(ty, "u64"):
+        return Sample(text: "1u64", needs: "")
+    if str.is(ty, "f32"):
+        return Sample(text: "(1.0 as f32)", needs: "")
+    if str.is(ty, "f64"):
+        return Sample(text: "1.0", needs: "")
+    if str.is(ty, "Bool"):
+        return Sample(text: "true", needs: "")
+    if str.is(ty, "String") || str.is(ty, "fs.read"):
+        return Sample(text: "\"text\"", needs: "")
+    if str.is(ty, "[]u8"):
+        return Sample(text: "bytes", needs: "alloc mem")
+    if str.is(ty, "[]i32"):
+        return Sample(text: "items", needs: "alloc mem")
+    if str.is(ty, "cap.io"):
+        return Sample(text: "core.cap_io()", needs: "capability io")
+    if str.is(ty, "actor"):
+        return Sample(text: "core.self()", needs: "actors")
+    errors.failure("no sample in builtin_calls.t4 for the type ", str.text(ty))
+    return Sample(text: "", needs: "")
+
+func bits(list: borrow String) -> Int
+uses io:
+    let text = wire.text_view(list)
+    var all = 0
+    var at = 0
+    while at < text.len:
+        var end = at
+        while end < text.len && wire.view_byte(text, end) != 32:
+            end += 1
+        all = all | bit(str.intern(paths.slice(text, at, end)))
+        at = end + 1
+    return all
+
+// Another file replaces the tokens later, so keep everything as text.
+func load(path: Int) -> Int
+uses alloc, io, mem:
+    let fd = files.open(-100, str.text(path), 0)
+    t.require(fd >= 0, "cannot open the declarations")
+    corpus.read_document(fd)
+    files.close(fd)
+    t.require(outline.scan() == 0, "cannot read the declarations")
+    var known = col.Table(handle: 0)
+    for row in 1..<(outline.count() + 1):
+        if outline.field(row, 0) != lex.IS_FUNCTION:
+            continue
+        let at = outline.field(row, 1)
+        let name = spelled(at, at + 1)
+        // A function with a condition can stand in the file twice.
+        if col.at(known, name) == 0:
+            col.put(known, name, 1)
+            keep(name, at + 2, outline.field(row, 6))
+    col.release(known.handle)
+    return count
+
+func keep(name: Int, first: Int, end: Int) -> Int
+uses alloc, io, mem:
+    t.require(count < 1024, "too many declarations")
+    names[count] = name
+    let place = places[count]
+    var last = place + 1
+    var at = first
+    while !lex.is(at, lex.CLOSE):
+        at += 2
+        if lex.is(at, lex.INOUT):
+            at += 1
+        let begin = at
+        while !lex.is(at, lex.COMMA) && !lex.is(at, lex.CLOSE):
+            at += 1
+        types[last] = spelled(begin, at)
+        effects[count] = effects[count] | bits(sample(types[last]).needs)
+        last += 1
+        if lex.is(at, lex.COMMA):
+            at += 1
+    // The arrow stands behind the bracket, and one token is enough to know a call without result.
+    types[place] = spelled(at + 2, at + 3)
+    while at < end && !lex.is(at, lex.USES):
+        at += 1
+    at += 1
+    while at < end && lex.line(at) == lex.line(at - 1):
+        effects[count] = effects[count] | bit(spelled(at, at + 1))
+        at += 2
+    count += 1
+    places[count] = last
+    return count
+
+// Write the call of one declaration as a function of its own.
+func write_call(i: Int) -> Int
+uses alloc, io, mem:
+    let at = bin.pos()
+    var list = false
+    var numbers = false
+    bin.raw("        ")
+    if !str.is(types[places[i]], "void"):
+        bin.raw("let value = ")
+    bin.raw("core.")
+    str.emit(names[i])
+    bin.byte0(40)
+    let first = places[i] + 1
+    for k in first..<places[i + 1]:
+        let value = sample(types[k])
+        list = list || value.text == "bytes"
+        numbers = numbers || value.text == "items"
+        if k != first:
+            bin.raw(", ")
+        bin.raw(value.text)
+    bin.raw(")\n")
+    let call = str.capture(at)
+    bin.raw("func call_")
+    str.emit(names[i])
+    bin.raw("() -> Int")
+    write_effects(effects[i])
+    if list:
+        bin.raw("    var bytes = core.make_u8(64)\n")
+    if numbers:
+        bin.raw("    var items = core.make_i32(64)\n")
+    bin.raw("    unsafe:\n")
+    str.emit(call)
+    return bin.raw("    return 0\n\n")
+
+func write_effects(needs: Int) -> Int
+uses io:
+    var first = true
+    for i in 0..<word_count:
+        if needs & 1 << i == 0:
+            continue
+        if first:
+            bin.raw("\nuses ")
+        else:
+            bin.raw(", ")
+        first = false
+        str.emit(words[i])
+    return bin.raw(":\n")
+
+// Build one program with all calls that the target serves. Return their number.
+func build(target: Int, served: Int, all: Bool) -> Int
+uses alloc, io, link, mem:
+    let at = bin.pos()
+    var needs = 0
+    var calls = 0
+    for i in 0..<count:
+        if !hidden[i] && (all || effects[i] & ~served == 0):
+            needs = needs | effects[i]
+            write_call(i)
+            calls += 1
+    bin.raw("func main() -> Int")
+    write_effects(needs)
+    bin.raw("    var sum = 0\n")
+    for k in 0..<count:
+        if !hidden[k] && (all || effects[k] & ~served == 0):
+            bin.raw("    sum += call_")
+            str.emit(names[k])
+            bin.raw("()\n")
+    bin.raw("    return sum\n")
+    t.write("calls.t4", str.capture(at))
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--target")
+    t.path(cmd, target)
+    if str.is(target, "x86_64-freestanding") || str.is(target, "i386-freestanding"):
+        // A complete program for a bare PC needs a boot loader and an external linker.
+        t.arg(cmd, "--emit=obj")
+    t.arg(cmd, "-o")
+    t.arg(cmd, "calls")
+    t.arg(cmd, "calls.t4")
+    t.run(cmd, t.ANY)
+    return calls
+
+// The compiler says that a condition hides one of the names from this target.
+func conceal() -> Bool
+uses io:
+    if t.occurrences(t.err(), "' is not available for this target") != 1:
+        return false
+    let text = str.text(t.err())
+    var at = 0
+    while bin.compare(paths.slice(text, at, at + 6), wire.text_view("'core.")) != 0:
+        at += 1
+    var end = at + 6
+    while wire.view_byte(text, end) != 39:
+        end += 1
+    let name = str.intern(paths.slice(text, at + 6, end))
+    for i in 0..<count:
+        if names[i] == name && !hidden[i]:
+            hidden[i] = true
+            return true
+    return false
+
+func try_target(target: borrow String, served: borrow String) -> Int
+uses alloc, io, link, mem:
+    let all = served == "*"
+    var list = 0
+    if !all:
+        list = bits(served)
+    for i in 0..<count:
+        hidden[i] = false
+    let name = str.literal(target)
+    var calls = build(name, list, all)
+    while t.status() != 0 && !all && conceal():
+        calls = build(name, list, all)
+    if t.status() != 0:
+        t.log(target, 0)
+        errors.failure("the calls for this target do not build: ", str.text(t.err()))
+    return t.log(target, calls)
+
+// A program with a runtime of its own uses the declarations of the condition `linked`.
+func linked() -> Int
+uses alloc, io, link, mem:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "check")
+    t.arg(cmd, "--runtime-object")
+    t.path(cmd, paths.join(t.repo(), str.literal("testdata/selfhost/scheduler.object")))
+    t.arg(cmd, "calls.t4")
+    return t.run(cmd, 0)
+
+func main() -> Int
+uses alloc, io, islands, link, mem:
+    t.enter(t.open("builtin-calls", 2))
+    load(paths.join(t.repo(), str.literal("tetra-compiler/runtime/builtins.t4")))
+    // The effects that a target serves. Linux serves everything.
+    try_target("linux-x64", "*")
+    linked()
+    try_target("linux-x86", "*")
+    try_target("linux-x32", "*")
+    try_target("windows-x64", "alloc mem actors runtime")
+    try_target("macos-x64", "alloc mem actors runtime")
+    try_target("linux-arm64", "alloc mem")
+    try_target("macos-arm64", "alloc mem")
+    try_target("linux-riscv64", "")
+    try_target("wasm32-wasi", "alloc mem")
+    try_target("wasm32-web", "alloc mem")
+    try_target("x86_64-freestanding", "")
+    try_target("i386-freestanding", "")
+    try_target("aarch64-freestanding", "")
+    try_target("riscv64-freestanding", "")
+    try_target("riscv32-freestanding", "")
+    try_target("thumbv7em-freestanding", "")
+    print("PASS every declared builtin can be called on the targets that serve its effects\n")
+    return t.close()

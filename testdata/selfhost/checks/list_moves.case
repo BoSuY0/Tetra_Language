@@ -1,0 +1,197 @@
+# A list with owners in its elements has one owner. An assignment moves it out of a variable or
+# out of a field of a local record. The field is empty then, until it gets another list.
+( common
+: main.t4
++ module trial
++
++ struct Row:
++     name: String
++     count: Int
++
++ struct Table:
++     rows: []Row
++     n: Int
++
++ struct Pair:
++     a: []Row
++     inner: Table
++
++ func text(k: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefghijklmnopqrstuvwxyz0123456789"
++     return all.window(k % 20, 13).copy()
++
++ func rows(k: Int) -> []Row
++ uses alloc, mem:
++     var l = core.collection_new<Row>(2)
++     for i in 0..<2:
++         l[i] = Row(name: text(k + i), count: k)
++     return l
++
++ func table(k: Int) -> Table
++ uses alloc, mem:
++     return Table(rows: rows(k), n: k)
++
++ func holds(l: borrow []Row, k: Int) -> Bool
++ uses alloc, mem:
++     return l.len == 2 && l[0].name == text(k) && l[1].name == text(k + 1) && l[1].count == k
+)
+( built TARGET FLAGS
+$ tetra build --target {TARGET} {FLAGS} -I @/. -o program main.t4
+$ program
+? 0
+"
+)
+( works
+. built linux-x64 --checking-heap
+. built linux-x86 --checking-heap
+. built linux-x64
+$ tetra build --target linux-arm64 -I @/. -o program main.t4
+$ /usr/bin/qemu-aarch64 ./program
+? 0
+"
+$ tetra run --target wasm32-wasi -I @/. main.t4
+? 0
+"
+)
+( refused TEXT
+$ tetra check -I @/. main.t4
+? 1
+! {TEXT}
+)
+= a list moves from field to field
+. common
++ func fill(t: inout Table, k: Int) -> Int
++ uses alloc, mem:
++     var made = table(k)
++     t.rows = made.rows
++     return made.n
++ func last(t: consume Table) -> Int
++ uses alloc, mem:
++     var l = rows(0)
++     l = t.rows
++     return l[1].count
++ func turn(k: Int) -> Int
++ uses alloc, mem:
++     var x = table(k)
++     var y = table(k + 2)
++     x.rows = y.rows
++     if !holds(x.rows, k + 2) || y.n != k + 2:
++         return 1
++     y.rows = rows(k + 3)
++     x.rows[0].name = "changed"
++     if !holds(y.rows, k + 3):
++         return 2
++     var l = rows(k)
++     if k % 2 == 0:
++         l = y.rows
++         if !holds(l, k + 3):
++             return 3
++     for i in 0..<3:
++         l = x.rows
++         x.rows = rows(i)
++     if !holds(l, 1) || !holds(x.rows, 2):
++         return 4
++     var p = Pair(a: rows(5), inner: table(6))
++     l = p.a
++     p.a = p.inner.rows
++     p.inner.rows = l
++     if !holds(p.a, 6) || !holds(p.inner.rows, 5) || p.inner.n != 6:
++         return 5
++     var many = core.collection_new<Table>(2)
++     many[0] = table(1)
++     many[1] = table(2)
++     many[0].rows = p.a
++     if !holds(many[0].rows, 6) || !holds(many[1].rows, 2):
++         return 6
++     if fill(x, 7) != 7 || !holds(x.rows, 7) || last(x) != 7:
++         return 7
++     return 0
++ func main() -> Int
++ uses alloc, mem:
++     for k in 0..<4:
++         let wrong = turn(k)
++         if wrong != 0:
++             return wrong
++     return 0
+. works
+= the field is empty
+. common
++ func main() -> Int
++ uses alloc, mem:
++     var x = table(1)
++     var y = table(2)
++     x.rows = y.rows
++     return y.rows.len
+. refused 'y': use after move: cannot use consumed value 'y.rows'
+. common
++ func main() -> Int
++ uses alloc, mem:
++     var x = table(1)
++     var y = table(2)
++     x.rows = y.rows
++     x = y
++     return x.n
+. refused 'y': use after move: cannot use consumed value 'y.rows'
+= the record is no owner of the list
+. common
++ func main() -> Int
++ uses alloc, mem:
++     var y = table(2)
++     let h = Table(rows: y.rows, n: 1)
++     var l = rows(1)
++     l = h.rows
++     return l.len
+. refused 'h': collection replacement requires an owned allocation: a new or a moved list
+. common
++ func move(t: Table) -> Int
++ uses alloc, mem:
++     var l = rows(1)
++     l = t.rows
++     return l.len
++ func main() -> Int
++ uses alloc, mem:
++     var y = table(2)
++     return move(y)
+. refused 't': cannot move 't.rows': it belongs to the caller
+. common
++ func move(t: borrow Table) -> Int
++ uses alloc, mem:
++     var l = rows(1)
++     l = t.rows
++     return l.len
++ func main() -> Int
++ uses alloc, mem:
++     var y = table(2)
++     return move(y)
+. refused 't': cannot move 't.rows': it belongs to the caller
+. common
++ func move(t: inout Table) -> Int
++ uses alloc, mem:
++     var l = rows(1)
++     l = t.rows
++     return l.len
++ func main() -> Int
++ uses alloc, mem:
++     var y = table(2)
++     return move(y)
+. refused 't': cannot move 't.rows': it belongs to the caller
+= nor is an element
+. common
++ func main() -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Table>(1)
++     l[0] = table(1)
++     var k = rows(1)
++     k = l[0].rows
++     return k.len
+. refused 'l': collection replacement requires an owned allocation: a new or a moved list
+= a name of the list is no variable for another one
+. common
++ func main() -> Int
++ uses alloc, mem:
++     var y = table(2)
++     var l = y.rows
++     l = rows(1)
++     return l.len
+. refused cannot replace a borrowed collection; name the new list

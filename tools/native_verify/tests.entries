@@ -118,6 +118,12 @@ suite option_keys
     pass a build uses a finished result only with options that keep the program
     pass a test uses a finished program only with options that keep it
 
+suite builtin_calls
+    groups quick
+    groups native-ci
+    limit 60
+    pass every declared builtin can be called on the targets that serve its effects
+
 suite code_units
     groups quick
     groups native-ci
@@ -542,6 +548,22 @@ book source_rule_controls
     limit 60
     arg rules={program:tools/source_rules/main.t4}
 
+command editor_words
+    groups source quick
+    limit 60
+    run {program:tools/editor_words/main.t4} editors
+    evidence The editor grammars know the words of the compiler.
+
+book editor_word_controls
+    groups quick
+    limit 60
+    arg words={program:tools/editor_words/main.t4}
+
+book input_search
+    groups quick
+    limit 300
+    arg search={program:tools/native_frontend/main.t4}
+
 book wasm_imports
     groups quick
     limit 60
@@ -558,7 +580,7 @@ command compiler_layers
     limit 60
     run {program:tools/native_boundaries/main.t4} layers
     arg tools/native_boundaries/layers.entries
-    evidence known in the wrong direction.
+    evidence imports in
 
 command boundary_controls
     groups quick
@@ -581,6 +603,12 @@ command surface_fonts
     arg --check
     arg work={work}
     evidence same packages/tetra-surface/native/surface_v2_builtin_fonts.h
+
+command unicode_table
+    groups quick
+    limit 60
+    run {program:tools/native_unicode/main.t4}
+    evidence tables.tetra
 
 book documentation_rules
     groups quick
@@ -715,6 +743,10 @@ book kept_storage
     groups self-check language
     limit 180
 
+book waiting_owners
+    groups self-check language
+    limit 180
+
 book foreign_memory
     groups self-check language
     target linux-x86 x86 self-check
@@ -812,6 +844,10 @@ book record_slices
     limit 300
     needs qemu-aarch64 /usr/bin/node
 
+book constant_ranges
+    groups quick self-check language
+    limit 120
+
 book narrow_values
     groups self-check language
     target linux-x86 x86 self-check
@@ -819,6 +855,24 @@ book narrow_values
     limit 120
     arg values={program:testdata/selfhost/narrow/values.t4}
     needs cc qemu-aarch64
+
+book arms_and_names
+    groups self-check language
+    limit 300
+    needs qemu-aarch64 /usr/bin/node
+book module_state
+    groups self-check language
+    limit 300
+    needs /usr/bin/node
+
+book list_moves
+    groups self-check language
+    limit 300
+    needs qemu-aarch64 /usr/bin/node
+book element_parts
+    groups self-check language
+    limit 300
+    needs qemu-aarch64 /usr/bin/node
 
 book stored_records
     groups self-check language
@@ -1945,7 +1999,6 @@ family smoke
     groups release
     limit 1800
     untraced
-    env CARGO_HOME={home}/.cargo
     env RUSTUP_HOME={home}/.rustup
     uses release
     run bash {name} --report-dir {work}/report
@@ -1954,7 +2007,6 @@ family smoke1
     groups release
     limit 1800
     untraced
-    env CARGO_HOME={home}/.cargo
     env RUSTUP_HOME={home}/.rustup
     uses release
     run bash {name} --report {work}/report.json
@@ -2005,7 +2057,6 @@ aside testdata/selfhost/register_checker.t4 the compiler with a proof, which reg
 aside testdata/selfhost/native_closure.t4 prints the modules that one build loads
 aside testdata/selfhost/native_bootstrap.t4 checks a trial tool against a retained compiler
 aside testdata/selfhost/backend_cases/replay_test.t4 backend_consumer runs it
-aside packages/tetra-surface/tests/generate_engine_graphemes.py generates a data table
 aside packages/tetra-surface/tests/ programs that the checks of this directory build
 aside testdata/selfhost/performance/ input of the performance suites
 aside tetra-compiler/codegen/x86_test.t4 a module of the compiler

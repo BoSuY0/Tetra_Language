@@ -1,12 +1,12 @@
 module commands.doc_outline
 
 import commands.doc_examples as examples
-import build.graph as graph
 import base.lines as lines
 import commands.outline as outline
 import base.paths as paths
 import commands.signatures as sig
 import base.spelling as str
+import check.labels as labels
 import check.lexer as lex
 import lib.core.wire as wire
 import base.output as bin
@@ -44,23 +44,23 @@ uses io:
     return i
 
 func title(tag: Int) -> String:
-    if tag == graph.STRUCT:
+    if tag == lex.IS_STRUCT:
         return "Structs"
-    if tag == outline.STATE:
+    if tag == lex.IS_STATE:
         return "States"
-    if tag == outline.VIEW:
+    if tag == lex.IS_VIEW:
         return "Views"
-    if tag == graph.ENUM:
+    if tag == lex.IS_ENUM:
         return "Enums"
-    if tag == graph.PROTOCOL:
+    if tag == lex.IS_PROTOCOL:
         return "Protocols"
-    if tag == graph.GLOBAL:
+    if tag == lex.IS_GLOBAL:
         return "Globals"
-    if tag == graph.IMPL:
+    if tag == lex.IS_IMPL:
         return "Implementations"
-    if tag == graph.FUNCTION:
+    if tag == lex.IS_FUNCTION:
         return "Functions"
-    if tag == graph.EXTENSION:
+    if tag == lex.IS_EXTENSION:
         return "Extensions"
     return "Tests"
 
@@ -77,18 +77,48 @@ func view_group(i: Int) -> Int:
         return 4
     return -1
 
+// Members between braces also end at a separator, or where the next one begins.
+func braced_end(t: Int, end: Int) -> Int:
+    var i = t
+    if lex.eq(i, "pub") || lex.eq(i, "case"):
+        i += 1
+    i += 1
+    var depth: Int = 0
+    while i < end:
+        if depth == 0:
+            if lex.eq(i, ",") || lex.eq(i, ";") || lex.eq(i, "}") || lex.eq(i, "pub") ||
+               lex.eq(i, "case") || lex.kind(i) == 1 && lex.eq(i + 1, ":"):
+                return i
+        if lex.eq(i, "(") || lex.eq(i, "[") || lex.eq(i, "<"):
+            depth += 1
+        if lex.eq(i, ")") || lex.eq(i, "]") || lex.eq(i, ">"):
+            depth -= 1
+        if lex.eq(i, ">>"):
+            depth -= 2
+        i += 1
+    return i
+
 func members(first: Int, end: Int, tag: Int, group: Int) -> Int:
+    let braced = lex.eq(first - 1, "{")
     var i = first
     var n: Int = 0
     while i < end:
         let token = i
-        i += 1
-        while i < end && (lex.line(i) == lex.line(i - 1) || lex.col(i) > lex.col(first)):
+        if braced:
+            if lex.eq(i, "}"):
+                break
+            if lex.eq(i, ",") || lex.eq(i, ";"):
+                i += 1
+                continue
+            i = braced_end(i, end)
+        else:
             i += 1
+            while i < end && (lex.line(i) == lex.line(i - 1) || lex.col(i) > lex.col(first)):
+                i += 1
         var key = token
         if lex.eq(key, "pub"):
             key += 1
-        if tag == graph.ENUM:
+        if tag == lex.IS_ENUM:
             if lex.eq(key, "case"):
                 key += 1
             if n != 0:
@@ -96,10 +126,10 @@ func members(first: Int, end: Int, tag: Int, group: Int) -> Int:
             sig.name(key)
             n += 1
             continue
-        if tag == outline.VIEW && view_group(key) != group:
+        if tag == lex.IS_VIEW && view_group(key) != group:
             continue
         bin.raw("  - `")
-        if tag == outline.VIEW || tag == outline.STATE:
+        if tag == lex.IS_VIEW || tag == lex.IS_STATE:
             sig.name(key)
             bin.byte0(32)
             key += 1
@@ -108,7 +138,7 @@ func members(first: Int, end: Int, tag: Int, group: Int) -> Int:
         if lex.eq(key, "->") && key + 1 < i:
             bin.raw(" -> ")
             sig.name(key + 1)
-        else if lex.eq(key, ":") && !(tag == outline.VIEW && group == 2):
+        else if lex.eq(key, ":") && !(tag == lex.IS_VIEW && group == 2):
             var stop = key + 1
             while stop < i && !lex.eq(stop, "="):
                 stop += 1
@@ -123,7 +153,7 @@ uses io:
         bin.raw("  - `")
         sig.function(i)
         bin.raw("`\n")
-        if tag == graph.EXTENSION:
+        if tag == lex.IS_EXTENSION:
             comment(i, true)
         i += 1
     return i
@@ -134,17 +164,17 @@ uses io:
     let colon = outline.field(row, 5)
     let end = outline.field(row, 6)
     bin.raw("- `")
-    if tag == graph.STRUCT:
+    if tag == lex.IS_STRUCT:
         sig.name(t)
         bin.raw("`\n")
         comment(row, false)
         return members(colon + 1, end, tag, 0)
-    if tag == outline.STATE:
+    if tag == lex.IS_STATE:
         bin.raw("state ")
         sig.name(t)
         bin.raw("`\n")
         return members(colon + 1, end, tag, 0)
-    if tag == outline.VIEW:
+    if tag == lex.IS_VIEW:
         bin.raw("view ")
         sig.name(t)
         sig.type_text(t + 1, colon)
@@ -154,34 +184,34 @@ uses io:
             members(colon + 1, end, tag, group)
             group += 1
         return end
-    if tag == graph.ENUM:
+    if tag == lex.IS_ENUM:
         sig.name(t)
         bin.raw("`: ")
         members(colon + 1, end, tag, 0)
         return bin.byte0(10)
-    if tag == graph.EXTENSION || tag == graph.PROTOCOL:
-        if tag == graph.PROTOCOL:
+    if tag == lex.IS_EXTENSION || tag == lex.IS_PROTOCOL:
+        if tag == lex.IS_PROTOCOL:
             bin.raw("protocol ")
             sig.name(t)
         else:
             sig.type_text(t, colon)
         bin.raw("`\n")
         return methods(row, tag)
-    if tag == graph.IMPL:
+    if tag == lex.IS_IMPL:
         bin.raw("impl ")
         if colon + 1 >= end:
             return lex.syntax(t, "missing protocol on implementation")
         sig.type_text(t, colon)
         bin.raw(": ")
         sig.type_text(colon + 1, outline.after_type(outline.path_end(colon + 1), end))
-    else if tag == graph.GLOBAL:
+    else if tag == lex.IS_GLOBAL:
         sig.global(row)
-    else if tag == graph.FUNCTION:
+    else if tag == lex.IS_FUNCTION:
         sig.function(row)
     else:
-        str.emit(str.token(t))
+        str.emit(labels.token(t))
     bin.raw("`\n")
-    if tag == graph.FUNCTION || tag == graph.GLOBAL:
+    if tag == lex.IS_FUNCTION || tag == lex.IS_GLOBAL:
         comment(row, false)
     return end
 
@@ -192,9 +222,9 @@ uses io:
     while row <= outline.count():
         if outline.field(row, 0) == tag:
             let parent = outline.field(row, 7)
-            let actor = parent != 0 && outline.field(parent, 0) == graph.ACTOR
-            if parent == 0 || actor || tag == graph.FUNCTION &&
-               outline.field(parent, 0) == graph.EXTENSION &&
+            let actor = parent != 0 && outline.field(parent, 0) == lex.IS_ACTOR
+            if parent == 0 || actor || tag == lex.IS_FUNCTION &&
+               outline.field(parent, 0) == lex.IS_EXTENSION &&
                !lex.eq(outline.field(parent, 4) + 1, "<"):
                 if !header:
                     bin.raw("### ")
@@ -219,23 +249,23 @@ uses io:
         return lex.syntax(bad, outline.message())
     let t = outline.module_token()
     if t != 0:
-        return str.path(t, outline.path_end(t))
+        return labels.path(t, outline.path_end(t))
     return path
 
 pub func render(file: Int) -> Int
 uses io:
     let mark = bin.pos()
     let count = examples.check(file)
-    section(graph.STRUCT)
-    section(outline.STATE)
-    section(outline.VIEW)
-    section(graph.ENUM)
-    section(graph.PROTOCOL)
-    section(graph.GLOBAL)
-    section(graph.IMPL)
-    section(graph.FUNCTION)
-    section(graph.EXTENSION)
-    section(graph.TEST)
+    section(lex.IS_STRUCT)
+    section(lex.IS_STATE)
+    section(lex.IS_VIEW)
+    section(lex.IS_ENUM)
+    section(lex.IS_PROTOCOL)
+    section(lex.IS_GLOBAL)
+    section(lex.IS_IMPL)
+    section(lex.IS_FUNCTION)
+    section(lex.IS_EXTENSION)
+    section(lex.IS_TEST)
     if count > 0:
         bin.raw("### Doctests\n\n")
         var i: Int = 1

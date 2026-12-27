@@ -258,6 +258,8 @@ uses io:
         return vacate(root, stop, false) != 0
     if !views.sole_text(id) || places.guard_slot(id) != 0:
         return false
+    if root + 1 == stop && members.names_text_in(id):
+        return false
     if root + 1 < stop:
         places.complete(id, root)
         sym.consume_field(id, root)
@@ -324,20 +326,22 @@ uses io:
         let guard = places.guard_slot(id) != 0
         if places.payload_base(id) != 0:
             return id
+        if root + 1 == stop && members.names_text_in(id):
+            return 0
         if !text && (!views.parameter(id) || gen.destructor(sym.typ(id)) != 0):
             return id
         if guard && !(text && views.shared_text(id)):
             return id
+        if root + 1 == stop && members.counts(ty) && (guard || places.owns_share(id)):
+            // This name has a share of the whole value. A guard hands it on, and without one the
+            // callee gets one more.
+            return 0
         if !guard && (views.sole_text(id) || views.constant_text(id)):
             return members.require_text(root)
         if root + 1 < stop && members.counts(sym.typ(id)) && !gen.destroys(ty):
             // The callee gets a share of this part.
             return 0
         if ty == 3 && root + 1 == stop && members.share_name(id, before):
-            return 0
-        if root + 1 == stop && members.counts(ty) && (guard || places.owns_share(id)):
-            // This name has a share of the whole value. A guard hands it on, and without one the
-            // callee gets one more.
             return 0
         return lex.named_owner(root, root, root, "cannot consume '",
             "': its storage belongs to another owner; use .copy()")
@@ -364,10 +368,17 @@ uses io:
     members.moves(true)
     return true
 
+// An element leaves its list. The list keeps a text, and the next owner gets a share.
+pub func take_element(t: Int, ty: Int) -> Bool
+uses io:
+    if ty == 3 && members.keeps_elements():
+        return false
+    return slots.take(t, ty)
+
 func move_value(t: Int, ty: Int, target: Int, result: Bool) -> Int
 uses io:
     members.moves(false)
-    if slots.take(t, ty):
+    if take_element(t, ty):
         members.moves(true)
         return 0
     let destructor = gen.destructor(ty) != 0 || sym.affine_editor(ty)
@@ -411,7 +422,7 @@ uses io:
             return 0
         if target == id:
             return lex.ownership(name, "cannot move an owner over itself")
-        if !result && members.stays_named(id):
+        if !result && (members.stays_named(id) || members.names_text_in(id)):
             return 0
         if views.textual(ty, 0) && views.shared_text(id):
             if !result:

@@ -1,95 +1,133 @@
 module main
 
-// Which functions does a test execute? Programs built with -g carry a symbol
-// table. The tracer writes a breakpoint to every function of a new process. The
-// first hit restores the byte, so later calls run at full speed.
+// Which functions does a test execute? A build with --function-list names the places of the
+// functions of a program and leaves the program itself as it is, so the compiler under test is
+// observed and no copy of it. The tracer writes a breakpoint to every function of a new process.
+// The first hit removes it for the rest of the test, so later calls and later processes run at
+// full speed.
 var covering: Bool
 var exe_count: Int
-var exe_path: [32]Int
-var exe_first: [32]Int
-var exe_last: [32]Int
-var exe_text: [32]Int
-var exe_size: [32]Int
+var exe_path: [16]Int
+var exe_first: [16]Int
+var exe_last: [16]Int
+// The code between the first and the last function, with the breakpoints that are left.
+var exe_place: [16]Int
+var exe_from: [16]Int
+var exe_size: [16]Int
+// The code of all these programs, one after another. Only used pages cost memory.
+const CODE: Int = 134217728
+var observed_code: ptr
+var observed_size: Int
 var symbol_count: Int
 var symbol_at: [262144]Int
 var symbol_name: [262144]Int
 var symbol_hit: [262144]u8
+// Function copies: the optimizer put the second function into the first one.
+var copy_count: Int
+var copy_host: col.Table
+var copy_name: col.Table
 var registers: [32]i64
 
-func little(data: borrow w.Buffer, at: Int, size: Int) -> Int:
-    var n = 0i64
-    var i = size
-    while i > 0:
-        i -= 1
-        n = n * 256i64 + w.byte_at(data, at + i) as i64
-    return n as Int
+// Seconds.
+const WEEK: Int = 604800
 
-// Read .text and .symtab of one program. Programs without symbols have none.
+func list_path(program0: Int) -> Int
+uses io:
+    return cat(program0, ".functions")
+
+// Read the list of functions of one program.
 func read_symbols(path: Int) -> Int
 uses io:
-    let slot0 = exe_count
+    let e = exe_count
     exe_count += 1
-    exe_path[slot0] = path
-    exe_first[slot0] = symbol_count
-    exe_last[slot0] = symbol_count
-    var data = load(path)
-    defer:
-        w.close(data)
-    if loaded < 64 || w.byte_at(data, 0) != 127:
-        return slot0
-    let table = little(data, 40, 8)
-    let count = little(data, 60, 2)
-    if table == 0 || table + count * 64 > loaded:
-        return slot0
-    var symbols = -1
-    for i in 0..<count:
-        let at = table + i * 64
-        if little(data, at + 4, 4) == 2:
-            symbols = at
-        if little(data, at + 4, 4) == 1 && little(data, at + 8, 8) & 4 != 0 &&
-           exe_size[slot0] == 0:
-            exe_text[slot0] = little(data, at + 16, 8)
-            exe_size[slot0] = little(data, at + 32, 8)
-    if symbols < 0:
-        return slot0
-    let names0 = little(data, table + little(data, symbols + 40, 4) * 64 + 24, 8)
-    let first = little(data, symbols + 24, 8)
-    let size = little(data, symbols + 32, 8)
-    var at0 = first
-    while at0 < first + size && symbol_count < 262144:
-        let kind = w.byte_at(data, at0 + 4) & 15
-        let place = little(data, at0 + 8, 8)
-        if kind == 2 && place >= exe_text[slot0] && place < exe_text[slot0] + exe_size[slot0]:
-            let from = names0 + little(data, at0, 4)
-            var end = from
-            while w.byte_at(data, end) != 0:
-                end += 1
-            // The table is in address order. Keep it so for the binary search.
-            var k = symbol_count
-            while k > exe_first[slot0] && symbol_at[k - 1] > place:
-                symbol_at[k] = symbol_at[k - 1]
-                symbol_name[k] = symbol_name[k - 1]
-                k -= 1
-            symbol_at[k] = place
-            symbol_name[k] = s.intern(w.view(data, from, end - from))
+    exe_path[e] = path
+    exe_first[e] = symbol_count
+    exe_last[e] = symbol_count
+    var data = load(list_path(path))
+    let all = w.view(data, 0, loaded)
+    var at = 0
+    while at < all.len:
+        let end = lines.end(all, at)
+        let line = paths.slice(all, at, end)
+        at = end + 1
+        let space = find(line, w.text_view(" "), 0)
+        if space < 1:
+            continue
+        let name = s.intern(paths.slice(line, space + 1, line.len))
+        if w.view_byte(line, 0) == 43:
+            col.put(copy_host, copy_count, s.intern(paths.slice(line, 1, space)))
+            col.put(copy_name, copy_count, name)
+            copy_count += 1
+        else if symbol_count < 262144:
+            // The list has the order of the addresses.
+            symbol_at[symbol_count] = parsed(paths.slice(line, 0, space)) as Int
+            symbol_name[symbol_count] = name
             symbol_count += 1
-        at0 += 24
-    exe_last[slot0] = symbol_count
-    return slot0
+    w.close(data)
+    exe_last[e] = symbol_count
+    if exe_first[e] < symbol_count:
+        read_code(e, path)
+    return e
 
-func exe_of(pid: Int) -> Int
+func code_bytes(e: Int) -> *mut u8:
+    unsafe:
+        return col.bytes(observed_code).offset(exe_place[e] as isize)
+
+func read_code(e: Int, program0: Int) -> Int
 uses io:
-    let path = process_link(pid, lit("/exe"))
+    let from = symbol_at[exe_first[e]]
+    exe_from[e] = from
+    exe_size[e] = symbol_at[exe_last[e] - 1] + 8 - from
+    if exe_size[e] > CODE - 8 - observed_size:
+        broken("too much code to observe in", program0)
+    if observed_size == 0:
+        observed_code = col.reserve(CODE / 4)
+    exe_place[e] = observed_size
+    observed_size += exe_size[e] + 8
+    let fd = files.open(-100, s.text(program0), 0)
+    var got = 0i64
+    unsafe:
+        let bytes = code_bytes(e)
+        got = linux.syscall4(17u64, fd as u64, bytes as u64, exe_size[e] as u64, from as u64)
+        if got == exe_size[e] as i64:
+            for i in exe_first[e]..<exe_last[e]:
+                __method.write(bytes.offset((symbol_at[i] - from) as isize), 204u8)
+    files.close(fd)
+    if got != exe_size[e] as i64:
+        broken("cannot read the code of", program0)
+    return e
+
+// The entry of a program, or -1. The compiler has another path in every copy of the checkout.
+func exe_of(path: Int) -> Int
+uses io:
     if path == 0 || starts(path, "/usr/"):
         return -1
     for i in 0..<exe_count:
         if exe_path[i] == path:
             return i
-    if exe_count == 32:
+    if exe_count == 16 || !exists(path):
+        return -1
+    let size = file_bytes()
+    if path != compiler && stat_at(-100, compiler) && file_bytes() == size &&
+       measured(-100, path) == compiler_hash:
+        let known = exe_of(compiler)
+        let e = exe_count
+        if known < 0 || e == 16:
+            return -1
+        exe_count += 1
+        exe_path[e] = path
+        exe_first[e] = exe_first[known]
+        exe_last[e] = exe_last[known]
+        exe_place[e] = exe_place[known]
+        exe_from[e] = exe_from[known]
+        exe_size[e] = exe_size[known]
+        return e
+    if !exists(list_path(path)):
         return -1
     return read_symbols(path)
 
-// The kernel may place its own pages below the program, so look for its file.
+// The kernel may place its own pages below the program, and the compiler maps its own file once
+// more to read it. So look for the code of the file.
 func load_base(pid: Int, exe: Int) -> i64
 uses io:
     let v = s.text(paths.bounded(numbered("/proc/", pid, "/maps"), 1048576))
@@ -98,7 +136,7 @@ uses io:
         let end = lines.end(v, from)
         let line = paths.slice(v, from, end)
         from = end + 1
-        if find(line, s.text(exe), 0) < 0:
+        if find(line, w.text_view(" r-xp 00000000 "), 0) < 0 || find(line, s.text(exe), 0) < 0:
             continue
         var n = 0i64
         var i = 0
@@ -113,26 +151,35 @@ uses io:
     broken("a program is not mapped", exe)
     return 0i64
 
-func memory_file(pid: Int) -> Int
+// What is known about a process. A new process with the number of an old one starts a program
+// or is a copy of an observed one, and only the first case needs a new answer.
+var seen_pid: [1024]Int
+var seen_exe: [1024]Int
+var seen_base: [1024]i64
+
+func look(pid: Int, again: Bool) -> Int
 uses io:
-    return files.open_mode(-100, s.text(numbered("/proc/", pid, "/mem")), 2, 0)
+    let k = pid & 1023
+    if seen_pid[k] == pid && !again:
+        return k
+    let path = process_link(pid, lit("/exe"))
+    seen_pid[k] = pid
+    seen_exe[k] = exe_of(path)
+    if seen_exe[k] >= 0 && exe_first[seen_exe[k]] != exe_last[seen_exe[k]]:
+        seen_base[k] = load_base(pid, path)
+    return k
 
 func plant(pid: Int) -> Int
 uses io:
-    let e = exe_of(pid)
+    let k = look(pid, true)
+    let e = seen_exe[k]
     if e < 0 || exe_first[e] == exe_last[e]:
         return 0
-    var data = load(exe_path[e])
-    defer:
-        w.close(data)
-    for i in exe_first[e]..<exe_last[e]:
-        w.put_byte(data, symbol_at[i], 204u8)
-    let fd = memory_file(pid)
+    let fd = files.open_mode(-100, s.text(numbered("/proc/", pid, "/mem")), 2, 0)
     var done = 0i64
     unsafe:
-        let from = w.read_ptr(data, exe_text[e], exe_size[e])
-        done = linux.syscall4(18u64, fd as u64, from as u64, exe_size[e] as u64,
-            (load_base(pid, exe_path[e]) + exe_text[e] as i64) as u64)
+        done = linux.syscall4(18u64, fd as u64, code_bytes(e) as u64,
+            exe_size[e] as u64, (seen_base[k] + exe_from[e] as i64) as u64)
     files.close(fd)
     if done != exe_size[e] as i64:
         broken("cannot place the coverage points", exe_path[e])
@@ -141,12 +188,13 @@ uses io:
 // A SIGTRAP can be a coverage point or belong to the program. Return true for ours.
 func covered(pid: Int) -> Bool
 uses io:
-    let e = exe_of(pid)
+    let k = look(pid, false)
+    let e = seen_exe[k]
     if e < 0:
         return false
     unsafe:
         linux.syscall4(101u64, 12u64, pid as u64, 0u64, registers.ptr as u64)
-    let place = (registers[16] - 1i64 - load_base(pid, exe_path[e])) as Int
+    let place = (registers[16] - 1i64 - seen_base[k]) as Int
     var low = exe_first[e]
     var high = exe_last[e]
     while low < high:
@@ -157,64 +205,136 @@ uses io:
             high = mid
     if low == exe_last[e] || symbol_at[low] != place:
         return false
-    symbol_hit[low] = 1u8
-    let source = files.open(-100, s.text(exe_path[e]), 0)
-    let fd = memory_file(pid)
+    if symbol_hit[low] == 0u8:
+        symbol_hit[low] = 1u8
+        let source = files.open(-100, s.text(exe_path[e]), 0)
+        unsafe:
+            let to = code_bytes(e).offset((place - exe_from[e]) as isize)
+            linux.syscall4(17u64, source as u64, to as u64, 1u64, place as u64)
+        files.close(source)
+    // Write the whole word. Other points in it are left only if nobody hit them yet.
+    let word0 = (place - exe_from[e]) / 8 * 8
+    var data = 0i64
+    var i = 8
+    while i > 0:
+        i -= 1
+        unsafe:
+            let part = __method.read(code_bytes(e).offset((word0 + i) as isize))
+            data = data << 8i64 | part as i64
+    registers[16] = registers[16] - 1i64
     unsafe:
-        let byte0 = path_bytes.ptr as u64
-        linux.syscall4(17u64, source as u64, byte0, 1u64, place as u64)
-        linux.syscall4(18u64, fd as u64, byte0, 1u64, (registers[16] - 1i64) as u64)
-        registers[16] = registers[16] - 1i64
+        linux.syscall4(101u64, 5u64, pid as u64,
+            (seen_base[k] + (exe_from[e] + word0) as i64) as u64, data as u64)
         linux.syscall4(101u64, 13u64, pid as u64, 0u64, registers.ptr as u64)
-    files.close(source)
-    files.close(fd)
     return true
 
-func save_coverage(row: Int) -> Int
+// A record serves until the test itself changes, but at most one week.
+func record_key(row: Int) -> Int
+uses io:
+    let at = bin.pos()
+    s.emit(definition(row))
+    inherited(row)
+    for file in [col.at(programs, row), col.at(books, row)]:
+        let k = col.at(row_of, file) - 1
+        if file != 0 && k >= 0:
+            s.emit(col.at(item_hash, k))
+    let id = hash(bin.tail(at))
+    bin.rewind(at)
+    return id
+
+func record_fresh(row: Int) -> Bool
 uses io:
     let path = coverage_file(col.at(names, row))
-    files.close(folder(paths.parent(path)))
-    let at = bin.pos()
-    s.emit(col.at(names, row))
-    bin.byte0(10)
-    var count = 0
-    for i in 0..<symbol_count:
-        // Programs share modules. Write each name once.
-        if symbol_hit[i] != 0u8 && col.at(checked_mark, symbol_name[i]) == 0:
-            col.put(checked_mark, symbol_name[i], 1)
-            s.emit(symbol_name[i])
-            bin.byte0(10)
-            count += 1
-    publish(path, bin.tail(at))
-    bin.rewind(at)
-    let mark = bin.pos()
-    s.emit(col.at(names, row))
-    bin.raw(": ")
-    bin.number(count)
-    bin.raw(" of ")
-    bin.number(symbol_count)
-    bin.raw(" functions executed; scripts/dev/verify explain FILE:FUNCTION uses this record\n")
-    return flush(1, mark)
+    if !stat_at(-100, path) || clock.wall() - modified() > WEEK as i64 * 1000000000i64:
+        return false
+    var data = load(path)
+    defer:
+        w.close(data)
+    let all = w.view(data, 0, loaded)
+    return s.intern(paths.slice(all, 0, lines.end(all, 0))) == record_key(row)
 
-// Run one test with observed functions. It proves nothing about the test, and a
-// later run cannot reuse it as a pass.
+// Every pass of a test that is recorded anyway also renews its list of functions when it is old.
+// A test that fails again and again is observed only once.
+func wants_record(row: Int) -> Bool
+uses io:
+    return needs_compiler(row) && traced(row) && exists(list_path(compiler)) &&
+        !(on(fell, row) && exists(coverage_file(col.at(names, row)))) && !record_fresh(row)
+
+// A name as a number of 31 bits. A record has thousands of names, and numbers keep it small.
+func function_number(v: w.View) -> Int:
+    var h = -2128831035
+    for i in 0..<v.len:
+        h = (h ^ w.view_byte(v, i)) * 16777619
+    return h & 2147483647
+
+// Whoever runs a function also runs the copies in it, and the copies in these.
+func add_copies() -> Int
+uses io:
+    var ran = col.Table(handle: 0)
+    for i in 0..<symbol_count:
+        if symbol_hit[i] != 0u8:
+            col.put(ran, symbol_name[i], 1)
+    var more = true
+    while more:
+        more = false
+        for k in 0..<copy_count:
+            if col.at(ran, col.at(copy_host, k)) != 0 && col.at(ran, col.at(copy_name, k)) == 0:
+                col.put(ran, col.at(copy_name, k), 1)
+                more = true
+    var count = 0
+    for i0 in 0..<symbol_count:
+        count += write_function(ran, symbol_name[i0])
+    for k0 in 0..<copy_count:
+        count += write_function(ran, col.at(copy_name, k0))
+    col.release(ran.handle)
+    return count
+
+func write_function(ran: inout col.Table, name: Int) -> Int
+uses io:
+    if col.at(ran, name) != 1:
+        return 0
+    col.put(ran, name, 2)
+    bin.number(function_number(s.text(name)))
+    bin.byte0(10)
+    return 1
+
+// The tests of one source file share their process, so they share the record. The record of a
+// failure may be short, so it adds to the likelihood of the test and never lowers it. It serves
+// until the next pass.
+func save_coverage(first: Int, end: Int, passed: Bool) -> Int
+uses io:
+    let at = bin.pos()
+    let count = add_copies()
+    let list = s.intern(bin.tail(at))
+    bin.rewind(at)
+    if count == 0:
+        return 0
+    for i in first..<end:
+        let row = col.at(plan, i)
+        let path = coverage_file(col.at(names, row))
+        files.close(folder(paths.parent(path)))
+        if passed:
+            publish(path, s.text(s.join(record_key(row), "\n", list)))
+        else if !exists(path):
+            publish(path, s.text(s.join(lit("failed"), "\n", list)))
+    return count
+
+// Run one test with observed functions, also those of its own program.
 func coverage_command() -> Int
 uses io, link:
     if selector_count != 1:
         refuse("usage: coverage TEST", 0)
-    let begin = clock.now()
     open_image()
     select(col.at(selectors, 0))
     if picked != 1:
         refuse("coverage needs exactly one test", col.at(selectors, 0))
     make_plan()
     let row = col.at(plan, 0)
-    if has_field(row, "exclusive") || has_field(row, "untraced"):
+    if !traced(row):
         refuse("this test cannot be observed", col.at(names, row))
-    covering = true
-    if !prepare_compiler():
+    observing = true
+    if !prepare_compiler() || !prepare_second():
         broken("the compiler does not build", 0)
-    debug_compiler()
     new_run()
     retain_image()
     write_plan()
@@ -232,10 +352,19 @@ uses io, link:
     sync_lane(true, group_path(0))
     log_out = job_file(".out")
     log_err = job_file(".err")
+    covering = true
     if run_once(row, 0) != PASSED:
         show_tail(log_err)
         return refuse("the test does not pass under observation", reason)
-    save_coverage(row)
+    let count = save_coverage(0, 1, true)
     remove_tree(-100, work, 0)
     publish(cat(run_dir, "/end"), w.text_view("0"))
-    return elapsed(begin) * 0
+    let mark = bin.pos()
+    s.emit(col.at(names, row))
+    bin.raw(": ")
+    bin.number(count)
+    bin.raw(" functions executed; scripts/dev/verify explain FILE:FUNCTION uses this record\n")
+    return flush(1, mark)
+
+// The `coverage` command also observes the programs of the test.
+var observing: Bool

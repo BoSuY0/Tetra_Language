@@ -301,7 +301,7 @@ uses alloc, io, mem:
         linux.close(memory)
     return found
 
-// Whether the loop ends within a second.
+// Whether the loop ends within a few seconds.
 func ends(n: Int) -> Bool
 uses alloc, io, mem:
     var status = core.make_i32(1)
@@ -310,14 +310,16 @@ uses alloc, io, mem:
         if pid == 0:
             form(n)
             linux.syscall1(231u64, 0u64)
-        pause()
-        if change_all(pid) == 0:
-            print("nothing to change in form \(n)\n")
+        var found = 0
         for turn in 0..<500:
+            // The child may still be on its way to the loop, so look again every time.
+            found += change_all(pid)
             // Do not wait for the child.
             if linux.syscall4(61u64, pid as u64, status.ptr as u64, 1u64, 0u64) != 0i64:
                 return status[0] == 0
             pause()
+        if found == 0:
+            print("nothing to change in form \(n)\n")
         linux.syscall2(62u64, pid as u64, 9u64)
         linux.syscall4(61u64, pid as u64, status.ptr as u64, 0u64, 0u64)
     return false

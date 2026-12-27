@@ -1,0 +1,132 @@
+# A constant never gets a type that does not have its number.
+( head
++ const LARGE: Int = 300
++ const NEGATIVE: Int = -1
++ const BYTE: u8 = 200
++ struct Row:
++     x: u8
++ enum Choice:
++     case one(u8)
++ func take(x: u8) -> Int:
++     return x
+)
+( refuse NUMBER TYPE RANGE
+$ tetra check main.t4
+? 1
+! {NUMBER} does not fit {TYPE}, which holds {RANGE}
+)
+# The statement stands in main, the declaration in front of it.
+( body NUMBER STATEMENT
+: main.t4
+. head
++ func main() -> Int:
+\     {STATEMENT}\n
++     return 0
+. refuse {NUMBER} u8 0 to 255
+)
+( function NUMBER VALUE HEAD
+: main.t4
+. head
++ func give{HEAD}
++     return {VALUE}
++ func main() -> Int:
++     return 0
+. refuse {NUMBER} u8 0 to 255
+)
+= module constants
+: main.t4
++ const X: u8 = 300
++ func main() -> Int:
++     return 0
+. refuse 300 u8 0 to 255
+: main.t4
++ const Y: Int = 100000
++ const X: [2]u16 = [1, Y]
++ func main() -> Int:
++     return 0
+. refuse 100000 u16 0 to 65535
+: main.t4
++ val X: usize = 3 - 4
++ func main() -> Int:
++     return 0
+. refuse -1 usize 0 to 18446744073709551615
+: main.t4
++ var x: u32 = -5
++ func main() -> Int:
++     return 0
+. refuse -5 u32 0 to 4294967295
+= a named constant in every place of a program
+. body 300 let x: u8 = LARGE
+. body 300 const X: u8 = LARGE
+. body 300 let x: u8? = LARGE
+. body 300 let x: (u8, Int) = (LARGE, 1)
+. body 300 let x: [2]u8 = [1, LARGE]
+. body 300 let x = Row(x: LARGE)
+. body 300 let x = Choice.one(LARGE)
+. body 300 let x = take(LARGE)
+. body -1 let x = take(NEGATIVE)
+. body 300 var x: u8 = 1\n    x = LARGE
+. body 300 var x: [2]u8 = [1, 2]\n    x[1] = LARGE
+. body 300 var x = Row(x: 1)\n    x.x = LARGE
+. body 300 const LOCAL = 300\n    let x: u8 = LOCAL
+. function 300 LARGE () -> u8:
+. function 300 x (x: u8 = LARGE) -> Int:
+. function 300 LARGE () -> u8?:
+= arithmetic of constants
+. body 301 let x: u8 = LARGE + 1
+. body 400 let x: u8 = BYTE + BYTE
+. body -200 let x: u8 = -BYTE
+. body 4800 let x: u8 = (LARGE << 4) - 0
+. body 299 var x: [2]u8 = [1, 2]\n    x[1] = 200 + 99
+( leaves TYPE VALUE
+: main.t4
++ func main() -> Int:
++     const X: {TYPE} = {VALUE}
++     return 0
+$ tetra check main.t4
+? 1
+! overflow in constant expression
+)
+= a sum that leaves its type
+. leaves Int 2147483647 + 1
+. leaves u32 4294967295u32 + 1u32
+. leaves u32 0u32 - 1u32
+. leaves i64 9223372036854775807i64 + 1i64
+. leaves i64 4294967296i64 * 4294967296i64
+. leaves i64 1i64 << 63
+. leaves u64 18446744073709551615u64 + 1u64
+. leaves u64 3u64 - 4u64
+. leaves u64 18446744073709551615u64 * 2u64
+= the ends of each range and what stays allowed
+: main.t4
++ const LARGE: Int = 300
++ const TOP: Int = 255
++ const BYTE: u8 = 255
++ const ZERO: u8 = 0
++ func main() -> Int
++ uses alloc, io, mem:
++     const A: i64 = -9223372036854775808
++     const B: u64 = 18446744073709551614u64 + 1u64
++     const C: i64 = -2147483648
++     const D: u32 = ~0u32
++     let e: i16 = -32768
++     let f: i8 = -128
++     let g: u8 = TOP
++     let h: u16 = LARGE * 200
++     let i: u8 = LARGE - 45
++     let j = LARGE as u8
++     var k: u8 = 250
++     k += 10
++     var m: u8 = BYTE
++     m = m + 1
++     let n: u8 = if_none(LARGE)
++     print("\(A) \(B) \(C) \(D as u64) \(e as Int) \(f as Int) ")
++     print("\(g as Int) \(h as Int) \(i as Int) \(j as Int) ")
++     print("\(k as Int) \(m as Int) \(n as Int) \(m == LARGE)")
++     return ZERO
++ // A number that only the running program knows still gives its low bits.
++ func if_none(x: Int) -> u8:
++     return x
+$ tetra run main.t4
+" -9223372036854775808 18446744073709551615 -2147483648 4294967295 -32768 -128 \
+  255 60000 255 44 4 0 44 false

@@ -3,7 +3,11 @@ module tools.manifest.builtins
 
 import base.paths as paths
 import base.spelling as str
+import base.corpus as corpus
+import base.files as files
 import check.atomic as atomic
+import check.lexer as lex
+import commands.outline as outline
 import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
@@ -40,6 +44,11 @@ uses io:
 func entry(name: Int, params: wire.View, result: borrow String, effects: borrow String,
     flags: Int) -> Int
 uses io:
+    write_declared(name)
+    return row(name, params, wire.text_view(result), wire.text_view(effects), flags)
+
+func row(name: Int, params: wire.View, result: wire.View, effects: wire.View, flags: Int) -> Int
+uses io:
     if str.compare(previous, name) >= 0 || result.len == 0:
         return errors.failure("invalid or unordered builtin: ", str.text(name))
     previous = name
@@ -48,14 +57,15 @@ uses io:
     json.object()
     if flags & ALIAS != 0:
         words("aliases", str.text(name), true)
-    words("effects", wire.text_view(effects), true)
+    words("effects", effects, true)
     json.key("name")
     let at = bin.pos()
     bin.raw("core.")
     str.emit(name)
     json.quote(at)
     words("param_types", params, false)
-    json.field("return_type", result)
+    json.key("return_type")
+    json.quoted(result)
     let policy = flags & ~ALIAS
     if policy == SCOPED:
         json.field("unsafe_details",
@@ -152,7 +162,9 @@ uses io:
     previous = 0
     count = 0
     json.array()
+    load_declared()
     declarations()
-    if count != 483:
+    write_declared(0)
+    if count != 486:
         return errors.fail("unexpected builtin coverage")
     return json.close()

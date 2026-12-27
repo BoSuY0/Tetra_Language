@@ -182,6 +182,13 @@ memory only through the four ownership-bearing Memory source operations above.
 - Required effects: `io`, `mmio`.
 - Capability argument: `cap.io`.
 
+### Memory barriers
+
+`core.compiler_fence`, `core.memory_barrier_read`, `core.memory_barrier_write` and
+`core.memory_barrier_full` order the memory accesses around them. The first one only stops the
+compiler from moving accesses, and the others also emit the barrier of the processor. They take no
+argument, return nothing and need no effect. WebAssembly targets do not have them.
+
 ### `core.sym_addr`
 
 - Unsafe policy: always.

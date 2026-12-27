@@ -2,15 +2,9 @@
 // not need to load imports, select one cfg branch, or instantiate generics.
 module commands.outline
 
-import build.graph as graph
 import check.lexer as lex
 import base.column as table
 
-pub const IMPORT: Int = 15
-pub const TYPE_ALIAS: Int = 16
-pub const SERVICE: Int = 17
-pub const STATE: Int = 18
-pub const VIEW: Int = 19
 var rows: ptr
 var n: Int
 var unit: Int
@@ -37,63 +31,27 @@ pub func path_end(t: Int) -> Int:
 func start(t: Int) -> Bool:
     return t == 1 || lex.line(t - 1) < lex.line(t)
 
-func modifier(t: Int) -> Bool:
-    return lex.eq(t, "pub") || lex.eq(t, "async") || lex.eq(t, "unsafe") ||
-        lex.eq(t, "extern") || lex.eq(t, "mut") || lex.eq(t, "repr") && lex.eq(t + 1, "(")
-
-func keyword(t: Int) -> Int:
+// The word that says what a declaration is, behind its modifiers and their arguments.
+pub func keyword(t: Int) -> Int:
     var i = t
-    while modifier(i):
-        if lex.eq(i, "repr"):
-            i += 2
-            var nested: Int = 0
-            while lex.kind(i) != 0:
-                if lex.eq(i, ")"):
-                    if nested == 0:
-                        break
-                    nested -= 1
-                else if lex.eq(i, "("):
-                    nested += 1
-                i += 1
-            if lex.kind(i) == 0:
-                return i
+    while lex.modifier(i):
+        let arguments = lex.is(i, lex.REPR)
         i += 1
-        if lex.kind(i) == 3 && lex.eq(i - 1, "extern"):
+        if arguments:
+            if !lex.is(i, lex.OPEN):
+                return i
+            var depth: Int = 0
+            while lex.kind(i) != 0:
+                if lex.is(i, lex.OPEN):
+                    depth += 1
+                else if lex.is(i, lex.CLOSE):
+                    depth -= 1
+                i += 1
+                if depth == 0:
+                    break
+        else if lex.kind(i) == 3 && lex.is(i - 1, lex.EXTERN):
             i += 1
     return i
-
-func classify(i: Int) -> Int:
-    if lex.eq(i, "func") || lex.eq(i, "fn"):
-        return graph.FUNCTION
-    if lex.eq(i, "struct") || lex.eq(i, "union"):
-        return graph.STRUCT
-    if lex.eq(i, "enum"):
-        return graph.ENUM
-    if lex.eq(i, "var") || lex.eq(i, "const") || lex.eq(i, "static") || lex.eq(i, "val"):
-        return graph.GLOBAL
-    if lex.eq(i, "actor"):
-        return graph.ACTOR
-    if lex.eq(i, "test") || lex.eq(i, "bench"):
-        return graph.TEST
-    if lex.eq(i, "capsule"):
-        return graph.CAPSULE
-    if lex.eq(i, "protocol"):
-        return graph.PROTOCOL
-    if lex.eq(i, "extension"):
-        return graph.EXTENSION
-    if lex.eq(i, "impl"):
-        return graph.IMPL
-    if lex.eq(i, "import"):
-        return IMPORT
-    if lex.eq(i, "typealias"):
-        return TYPE_ALIAS
-    if lex.eq(i, "service"):
-        return SERVICE
-    if lex.eq(i, "state"):
-        return STATE
-    if lex.eq(i, "view"):
-        return VIEW
-    return 0
 
 func opener(t: Int) -> Bool:
     return lex.eq(t, "(") || lex.eq(t, "[") || lex.eq(t, "{")
@@ -144,14 +102,18 @@ func balanced() -> Int:
         return error(stack[depth - 1], 4)
     return i
 
-func next(start0: Int, limit: Int, margin: Int) -> Int:
+// Functions between the braces of their owner may share a line.
+func beside(t: Int, owner: Int) -> Bool:
+    return owner != 0 && (lex.is(t - 1, lex.BEGIN) || lex.is(t - 1, lex.SEMICOLON)) &&
+        lex.declares(keyword(t)) == lex.IS_FUNCTION
+
+func next(start0: Int, limit: Int, margin: Int, owner: Int) -> Int:
     var i = start0 + 1
     var depth: Int = 0
     while i < limit:
-        if depth == 0 && lex.col(i) <= margin && start(i):
+        if depth == 0 && (lex.col(i) <= margin && start(i) || beside(i, owner)):
             let key = keyword(i)
-            if classify(key) != 0 || lex.eq(key, "@") || lex.eq(key, "module") ||
-               lex.eq(i, "extern"):
+            if lex.declares(key) != 0 || lex.eq(key, "@") || lex.eq(i, "extern"):
                 return i
         if opener(i):
             depth += 1
@@ -183,9 +145,9 @@ pub func after_type(t: Int, end: Int) -> Int:
 func declaration(first: Int, key: Int, tag: Int, end: Int, owner: Int) -> Int
 uses io:
     var label = key + 1
-    if tag == graph.EXTENSION || tag == graph.IMPL:
+    if tag == lex.IS_EXTENSION || tag == lex.IS_IMPL:
         label = after_type(label, end)
-    if label >= end || lex.kind(label) != 1 && !(tag == graph.TEST && lex.kind(label) == 3):
+    if label >= end || lex.kind(label) != 1 && !(tag == lex.IS_TEST && lex.kind(label) == 3):
         return error(label, 5)
     var flags: Int = 0
     var i = first
@@ -195,27 +157,29 @@ uses io:
         if lex.eq(i, "async"):
             flags = flags | 2
         i += 1
-    if tag == graph.FUNCTION:
-        if owner != 0 && field(owner, 0) == graph.EXTENSION:
+    if tag == lex.IS_FUNCTION:
+        if owner != 0 && field(owner, 0) == lex.IS_EXTENSION:
             flags = flags | (field(owner, 8) & 1)
         let args = after_type(path_end(label), end)
         if !lex.eq(args, "("):
             return error(label, 6)
     var at = key
-    if tag == graph.FUNCTION || tag == graph.STRUCT || lex.eq(key, "static"):
+    if tag == lex.IS_FUNCTION || tag == lex.IS_STRUCT || lex.eq(key, "static"):
         at = label
     var depth: Int = 0
     var effects: Int = 0
     i = after_type(path_end(label), end)
     while i < end:
-        if depth == 0 && (lex.eq(i, ":") || tag == graph.FUNCTION &&
-           (lex.eq(i, "as") || lex.eq(i, "{"))):
+        if depth == 0 && (lex.eq(i, ":") || lex.eq(i, "{") && lex.opens(key) != 0 ||
+           tag == lex.IS_FUNCTION && (lex.eq(i, "as") || lex.eq(i, ";"))):
             break
         if depth == 0 && lex.eq(i, "uses"):
             effects = i + 1
         if opener(i):
             depth += 1
         else if closer(i):
+            if depth == 0:
+                break
             depth -= 1
         i += 1
     n += 1
@@ -241,29 +205,29 @@ uses io:
         margin = lex.col(begin)
     var i = begin
     while i < end:
-        if lex.col(i) != margin || !start(i):
+        if (lex.col(i) != margin || !start(i)) && !beside(i, owner):
             i += 1
             continue
         let key = keyword(i)
-        let tag = classify(key)
+        let tag = lex.declares(key)
         if lex.eq(i, "extern") && lex.eq(key, ":"):
-            let boundary = next(i, end, margin)
+            let boundary = next(i, end, margin, owner)
             if key + 1 < boundary && body(key + 1, boundary, 0) == 0:
                 return 0
             i = boundary
             continue
-        if lex.eq(key, "module") && owner == 0:
+        if tag == lex.IS_MODULE && owner == 0:
             if lex.kind(key + 1) != 1:
                 return error(key + 1, 5)
             unit = key + 1
-        if tag == 0 || owner != 0 && tag != graph.FUNCTION:
+        if tag == 0 || tag == lex.IS_MODULE || owner != 0 && tag != lex.IS_FUNCTION:
             i += 1
             continue
-        let stop = next(i, end, margin)
+        let stop = next(i, end, margin, owner)
         let id = declaration(i, key, tag, stop, owner)
         if id == 0:
             return 0
-        if tag == graph.PROTOCOL || tag == graph.ACTOR || tag == graph.EXTENSION:
+        if tag == lex.IS_PROTOCOL || tag == lex.IS_ACTOR || tag == lex.IS_EXTENSION:
             let first = field(id, 5) + 1
             if first < stop && body(first, stop, id) == 0:
                 return 0

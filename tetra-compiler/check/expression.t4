@@ -536,12 +536,6 @@ uses io:
     if expected == 9:
         return lex.error(t, "none needs an optional type")
     if !variants.optional(expected) || expected == actual:
-        if actual == 1 && (expected == 4 || expected == 7):
-            let last = lex.at() - 1
-            if ir.pc() > 0 && ir.op(ir.pc() - 1) == ir.IMM && lex.kind(last) == 2:
-                let number = ir.arg(ir.pc() - 1)
-                if expected == 4 && number > 255 || number > 65535:
-                    return lex.error(last, "integer literal does not fit the destination type")
         return fitted(t, expected, actual)
     let inner = sym.argtype(expected - 32, 1)
     if actual == 9:
@@ -678,10 +672,10 @@ uses io:
         return false
     if ty == 15:
         return lex.number(start) <= 32767
-    if ty == 7 && lex.number(start) > 65535 || ty == 4 && lex.number(start) > 255:
-        return lex.error(start, "unsigned integer literal out of range") != 0
     if ty == 7:
-        return true
+        return sym.within(start, ty, lex.number(start) as i64)
+    if ty == 4:
+        sym.within(start, ty, lex.number(start) as i64)
     if ty == sym.I8:
         return lex.number(start) <= 127
     return ty == 5 || ty == 6 || ty == 8 || ty == widths.ISIZE || ty == widths.USIZE
@@ -1021,6 +1015,8 @@ uses io:
         let code = ir.pc()
         var lent = false
         var parted = false
+        var stays = false
+        var lasting = false
         var ty: Int = 0
         let single = lex.kind(start) == 1 && (lex.is(start + 1, lex.COMMA) ||
             lex.is(start + 1, lex.CLOSE))
@@ -1072,7 +1068,10 @@ uses io:
             ty = sensitive.argument(id, lex.ident(), sym.argtype(id, index))
         else:
             let origin0 = sensitive.source()
-            callback_type(sym.argtype(id, index))
+            var wanted = sym.argtype(id, index)
+            if sym.kind(id) == 7 && sym.callable(wanted) && !gen.unbound(wanted, env):
+                wanted = gen.substitute(wanted, env)
+            callback_type(wanted)
             if single && mode == 3:
                 places.taking(start, transfers)
             let adopting = views.adopts()
@@ -1138,25 +1137,43 @@ uses io:
                     let local = sym.lookup(caller, root)
                     if mode == 3 && gen.destroys(ty):
                         destruction.movable(local, root, stop)
-                    loans.project_to(local, root, mode, mark, stop)
-                    if mode == 3:
+                    stays = mode == 3 && members.place_read_again(local, ty, root + 1 == stop)
+                    let payload = mode == 3 && members.names_text_in(local)
+                    lasting = mode == 3 && members.divides(ty) &&
+                        (local <= 65536 || views.captured(local)) && members.keeps_elements()
+                    if lasting:
+                        // The callee gets a share, and the global or the closure keeps its text.
+                        stays = true
+                    else if stays:
+                        places.complete(local, root)
+                        members.part_argument(local, ty, parent_view)
+                    else:
+                        places.keep_subject(payload)
+                        loans.project_to(local, root, mode, mark, stop)
+                        places.keep_subject(false)
+                    if mode == 3 && !stays:
                         views.ended(local, root, start)
                         if gen.destroys(ty) && root + 1 < stop:
                             // A payload of this part ends with it.
                             places.expire(local, root, sym.depth(), root)
-                        places.leave_subject(local, sym.depth(), root)
+                        if !payload:
+                            places.leave_subject(local, sym.depth(), root)
                         parted = root + 1 < stop && members.keeps_payload(local, ty)
                         if !parted:
                             destruction.vacate(root, stop, true)
                         members.part_argument(local, ty, parent_view)
-                    if mode == 3 && (sym.slice(ty) && !views.carries(sym.typ(id)) || ty == 3) &&
+                    if mode == 3 && !stays &&
+                       (sym.slice(ty) && !views.carries(sym.typ(id)) || ty == 3) &&
                        root + 1 == stop && members.supported():
                         members.handoff(local)
+            if mode != 1 && mode != 2:
+                // The callee can keep the text or change the global.
+                members.leave_global(start, ty, parent_view)
             if mode == 3 && members.supported():
-                if local_path || !members.element_argument(root, ty, parent_view):
+                if !lasting && (local_path || !members.element_argument(root, ty, parent_view)):
                     destruction.take_argument(ty, root, stop, parent_view)
                 members.text_argument(ty)
-                members.moves(local_path && members.moved(sym.local_id(root)))
+                members.moves(local_path && !stays && members.moved(sym.local_id(root)))
                 if parted:
                     members.moves(false)
                 if local_path && root + 1 == stop:
@@ -1184,12 +1201,17 @@ uses io:
             var use = mode
             if members.only_lent(ty, mode):
                 use = 0
+            var callee = id
+            if mode < 2 && sym.kind(id) == 7:
+                gen.match_types(env, sym.argtype(id, index), ty)
+                callee = gen.decided(id, env)
             // The caller ends the optional that goes around a plain value.
-            lent = mode < 2 && (dynamic || sym.kind(id) == 3 && !sym.asynchronous(id)) &&
-                members.lends_optional(sym.argtype(id, index), ty)
+            lent = mode < 2 &&
+                (dynamic || sym.kind(callee) == 3 && !sym.asynchronous(callee)) &&
+                members.lends_optional(sym.argtype(callee, index), ty)
             if !lent && (use > 1 ||
-               members.lend_value(lex.at(), id, ty, use, parent_view, dynamic) == 0):
-                members.lend(t, id, ty, mode, dynamic)
+               members.lend_value(lex.at(), callee, ty, use, parent_view, dynamic) == 0):
+                members.lend(t, callee, ty, mode, dynamic)
         // An unsafe call into the C ABI passes an opaque pointer by value,
         // without transferring its owner to another Tetra routine.
         let foreign = (sym.kind(id) == 18 || c_callback) && ty == 19 && mode == 0
@@ -1931,68 +1953,6 @@ uses io:
     lex.need(")")
     ir.emit(ir.READPTR, ty, kind)
     return ty
-
-func barrier(t: Int) -> Int
-uses io:
-    if unsafe_depth == 0 || targets.has(targets.MODULE):
-        return lex.effects(t, "memory barrier requires unsafe native code")
-    lex.need("(")
-    lex.need(")")
-    var mode = 0
-    if lex.eq(t, "memory_barrier_read"):
-        mode = 1
-    else if lex.eq(t, "memory_barrier_write"):
-        mode = 2
-    else if lex.eq(t, "memory_barrier_full"):
-        mode = 3
-    ir.emit(ir.BARRIER, mode, 0)
-    ir.emit(ir.IMM, 0, 1)
-    return 0
-
-func descriptor(t: Int, op: Int) -> Int
-uses io:
-    sym.require(t, 1)
-    lex.need("(")
-    let mark = loans.mark()
-    let args = net.arguments(op)
-    var i: Int = 0
-    while i < args:
-        if op == net.WAIT_INTO && i == 1:
-            sym.require(t, 8)
-            sym.compatible(t, 11, reference(lex.ident(), mark))
-        else:
-            let number = lex.at()
-            sym.compatible(t, 1, parse(1))
-            if op == net.CONNECT && i == 1:
-                scopes.connect(0, number, lex.at())
-        lex.need(",")
-        i += 1
-    sym.compatible(t, 18, parse(1))
-    lex.need(")")
-    loans.release(mark)
-    if host.has_provider():
-        ir.emit(ir.DESCRIPTOR, op, args + 1)
-    else:
-        ir.emit(ir.POP, 0, 0)
-        ir.emit(ir.DESCRIPTOR, op, args)
-    return 1
-
-func exists(t: Int) -> Int
-uses io:
-    sym.require(t, 1)
-    lex.need("(")
-    let path = lex.at()
-    sym.compatible(t, 3, parse(1))
-    scopes.require(scopes.FS_READ, path, lex.at())
-    lex.need(",")
-    sym.compatible(t, 18, parse(1))
-    lex.need(")")
-    if host.has_provider():
-        ir.emit(ir.DESCRIPTOR, net.EXISTS, 2)
-    else:
-        ir.emit(ir.POP, 0, 0)
-        ir.emit(ir.EXISTS, 0, 0)
-    return 2
 
 // What the result of the call can name of an argument. A counted result has its own share of all
 // storage in it, so the end of the result says nothing about the variable that it came from.
@@ -2774,6 +2734,9 @@ uses io:
 
 func intrinsic(t: Int) -> Int
 uses io:
+    let described = catalog.builtin(t)
+    if described != 0:
+        return declared(t, described)
     if catalog.execution() != 0:
         if lex.prefix(t, "exec_v1_"):
             return call(t, sym.lookup(catalog.execution(), t), false)
@@ -2833,9 +2796,6 @@ uses io:
         return sensitive.unseal(t, true)
     if lex.eq(t, "volatile_read") || lex.eq(t, "volatile_write"):
         return mmio(t, 0, lex.eq(t, "volatile_write"), false)
-    if lex.eq(t, "memory_barrier_read") || lex.eq(t, "memory_barrier_write") ||
-       lex.eq(t, "memory_barrier_full") || lex.eq(t, "compiler_fence"):
-        return barrier(t)
     if lex.eq(t, "ctx_switch") || lex.eq(t, "sym_addr"):
         if unsafe_depth == 0 || !host.native_scalars():
             return lex.error(t, "context primitives require unsafe hosted x64")
@@ -2885,33 +2845,12 @@ uses io:
         return surface_call(t)
     if bit_operation(t):
         return bits_call(t)
-    let bits = lex.eq(t, "f64_bits") || lex.eq(t, "f32_bits")
-    if bits || lex.eq(t, "f64_from_bits") || lex.eq(t, "f32_from_bits"):
-        decimal.supported(t)
-        var fp = sym.F64
-        var integer: Int = 8
-        if lex.eq(t, "f32_bits") || lex.eq(t, "f32_from_bits"):
-            fp = sym.F32
-            integer = 6
-        lex.need("(")
-        let operand_type = parse(1)
-        lex.need(")")
-        if bits:
-            sym.compatible(t, fp, operand_type)
-            return integer
-        sym.compatible(t, integer, operand_type)
-        return fp
     if lex.is(t, lex.ROTL) || lex.is(t, lex.ROTR):
         return rotate(t)
     if lex.eq(t, "net_read") || lex.eq(t, "net_write"):
         return transfer(t, lex.eq(t, "net_read"), false)
     if lex.eq(t, "net_recv") || lex.eq(t, "net_send"):
         return transfer(t, lex.eq(t, "net_recv"), true)
-    if lex.eq(t, "fs_exists"):
-        return exists(t)
-    let socket_op = net.operation(t)
-    if socket_op != 0:
-        return descriptor(t, socket_op)
     if lex.eq(t, "cpu_relax") && !targets.has(targets.MODULE):
         if unsafe_depth == 0:
             return lex.effects(t, "cpu_relax requires unsafe")
@@ -3084,15 +3023,13 @@ uses io:
         return channel_call(t, item, ir.CHANNEL_SEND)
     if lex.eq(t, "__channel_receive_internal"):
         return channel_call(t, item, ir.CHANNEL_RECEIVE)
-    if lex.eq(t, "bool_to_i32"):
-        item = 2
     let packed_scalar = lex.eq(t, "slice_pack") || lex.eq(t, "slice_unpack")
     if lex.eq(t, "slice_new") || packed_scalar:
         if item == 0:
             return lex.error(t, "expects one explicit element type")
         if item != 1 && item != 2 && item != 4 && item != 7:
             return lex.error(t, "supports only i32, u8, u16, and bool elements")
-    if packed_scalar || lex.eq(t, "bool_to_i32"):
+    if packed_scalar:
         lex.need("(")
         var input = item
         var result: Int = 1
@@ -3103,14 +3040,6 @@ uses io:
         lex.need(")")
         ir.emit(ir.CAST, result, 0)
         return result
-    if lex.is(t, lex.MAKE_U8):
-        item = 4
-    if lex.is(t, lex.MAKE_I32):
-        item = 1
-    if lex.is(t, lex.MAKE_U16):
-        item = 7
-    if lex.is(t, lex.MAKE_BOOL):
-        item = 2
     if lex.eq(t, "collection_capacity_limit"):
         lex.need("(")
         lex.need(")")
@@ -3121,14 +3050,6 @@ uses io:
             limit = 2147483647 / stored.stride(sym.collection(item))
         ir.emit(ir.IMM, limit, 1)
         return 1
-    if lex.eq(t, "string_view_u8_unchecked"):
-        if unsafe_depth == 0:
-            return lex.effects(t, "unchecked string requires unsafe")
-        lex.need("(")
-        sym.compatible(t, 14, parse(1))
-        lex.need(")")
-        ir.emit(ir.STRING_COPY, 14, 0)
-        return 3
     if lex.eq(t, "collection_dispatch"):
         lex.need("(")
         let packed = lex.ident()
@@ -3140,6 +3061,8 @@ uses io:
         let id = sym.lookup(sym.owner(sym.current()), selected)
         let target = gen.single(id, item)
         return call_args(selected, target, false, true, 0)
+    if catalog.elsewhere(t):
+        return lex.named(t, t, t, "'core.", "' is not available for this target")
     let slice = sym.collection(item)
     if item == 3 && host.legacy():
         return lex.ownership(t, "slice element type 'str' is not supported by the legacy runtime")
@@ -3147,8 +3070,7 @@ uses io:
        sym.nested_slice(slice) && !members.supported():
         return lex.error(t, "unsupported core operation or element")
     lex.need("(")
-    if !lex.is(t, lex.MAKE_U8) && !lex.is(t, lex.MAKE_U16) && !lex.is(t, lex.MAKE_I32) &&
-       !lex.is(t, lex.MAKE_BOOL) && !lex.eq(t, "collection_new") && !lex.eq(t, "slice_new"):
+    if !lex.eq(t, "collection_new") && !lex.eq(t, "slice_new"):
         return lex.error(t, "unknown collection primitive")
     sym.require(t, 10)
     sym.compatible(t, 1, parse(1))
@@ -3339,6 +3261,11 @@ uses io:
     sym.compatible(t, 1, parse(1))
     lex.need("]")
     ir.emit(ir.SAVE, index, 0)
+    return element_address(t, ty, index)
+
+// The address of an element is behind that of its array on the stack.
+pub func element_address(t: Int, ty: Int, index: Int) -> Int
+uses io:
     ir.emit(ir.LOCAL, index, 0)
     ir.emit(ir.IMM, sym.size(ty - 32), 1)
     ir.emit(ir.BOUND, 1, 0)
@@ -3635,7 +3562,7 @@ uses io:
         return sym.address(sym.typ(variable), !sym.readonly_static(variable))
     if sign == lex.LEFT:
         return array_literal(t, expected)
-    if sign >= lex.SIMD && lex.is(lex.at(), lex.LESS) && !sym.local_name(t):
+    if lex.is(lex.at(), lex.LESS) && catalog.vector_name(t) && !sym.local_name(t):
         let vector = catalog.vector_type(t)
         lex.need("(")
         return fixed_literal(t, vector, ")")
@@ -4036,6 +3963,14 @@ uses io:
             lex.take()
             lex.need("(")
             return view_arguments(view_name, ty, view_mark)
+    if callable && sym.record(ty) && lex.eq(lex.at(), "copy") && !variants.tagged(ty) &&
+       sym.field_index(ty - 32, lex.at()) < 0 &&
+       !gen.has_method(sym.owner(sym.current()), ty, lex.at()):
+        let copying = lex.take()
+        lex.need("(")
+        lex.need(")")
+        sym.require(copying, 10)
+        return members.copy_record(copying, ty, view_mark)
     if callable && (!sym.record(ty) || sym.field_index(ty - 32, lex.at()) < 0):
         let method = lex.ident()
         let owner = sym.owner(sym.current())
@@ -4265,7 +4200,9 @@ uses io:
             let layout = indexed_type(t, ty)
             if layout != 3 && !sym.slice(layout):
                 return lex.error(t, "index needs an array, slice or string")
+            let lent = views.lend_list(receiver, ty)
             sym.compatible(t, 1, parse(1))
+            views.set_loans(lent)
             lex.need("]")
             if ends:
                 ty = element_type(ty)
@@ -4455,6 +4392,8 @@ uses io:
     var compared = 0
     while lex.at() != numeric_stop:
         let t = lex.at()
+        // The next operand can replace what this one has read, unless its value still names it.
+        views.projected(source_view, left)
         if ranges && level == 1 && (lex.is(t, lex.THROUGH) || lex.is(t, lex.UNTIL)):
             sym.compatible(t, 1, left)
             lex.take()
@@ -4567,23 +4506,14 @@ uses io:
                 narrow_numbers = true
             if rank != 8 && (numbers.contextual(left) || narrow_numbers && sym.integer(left)):
                 expected_value = left
-            let loan = loans.mark()
             let adding = left == 3 && lex.is(t, lex.PLUS)
-            var operand = 0
-            if adding:
-                operand = strings.operand(resource_start, t)
-                loans.take(operand, resource_start, 1, loan)
             let comparison = cleanup.mark()
-            // A part that has left an unnamed value waits for the copy and ends then.
-            var held = adding && ir.given(ir.pc() - 1) && members.hold_text(source_view)
-            if left == 3 && !members.lend_parts(resource_start, t, left, source_view) &&
-               rank == 3:
+            // The operator reads the text after the right operand, which can end every name of it.
+            if left == 3 && !members.lend_parts(resource_start, t, left, source_view):
                 members.hold_text(source_view)
             let right_view = views.mark()
             let right = operators(rank + 1, true, indent, recover)
             narrow_numbers = narrow
-            if adding:
-                loans.release(loan)
             left = sym.plain(left)
             let contextual = numbers.contextual(right) || bitwise && (right == 4 || right == 7)
             let integer = (left == 1 || left == numbers.PENDING) && sym.integer(right)
@@ -4611,18 +4541,15 @@ uses io:
                 left = 2
                 continue
             if adding && right == 3 && members.supported():
-                strings.distinct(operand, resource_start, start, lex.at())
-                strings.distinct(strings.operand(start, lex.at()), start, resource_start, t)
-                if ir.given(ir.pc() - 1) && members.hold_text(right_view):
-                    held = true
+                members.hold_text(right_view)
                 sym.require(t, 10)
                 views.restore(source_view)
                 views.text_copy()
                 leases.set(0)
                 members.concatenate()
-                if held:
-                    members.finish(comparison, 3)
+                // An arena finds the request in front of the end of the operands.
                 islands.fresh(resource_start)
+                members.finish(comparison, 3)
                 continue
             let reversed = left == 9 && variants.optional(right)
             if rank == 3 && (reversed || variants.optional(left) && right == 9):

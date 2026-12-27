@@ -160,16 +160,53 @@ $ tetra check main.t4
 + func main() -> Int:
 +     let y = E.value(255 + 1)
 +     return 0
-. refuse range
+. refuse does not fit u8, which holds 0 to 255
 : main.t4
 +
 + func main() -> Int:
 +     let y: u8? = -1
 +     return 0
-. refuse range
+. refuse does not fit u8, which holds 0 to 255
 : main.t4
 +
 + func main() -> Int:
 +     let y = (1, 2).00
 +     return 0
 . refuse tuple index
+= words that start a declaration are also names
+: main.t4
++ module names
++
++ var state: i64
++ var view: Int = 3
++
++ struct Words:
++     actor: Int
++     capsule: Int
++     type: Int
++     static: Int
++
++ func service(bench: Int, closure: Int) -> Int:
++     return bench * closure
++
++ func union(extension: Int, impl: Int, property: Int) -> Bool:
++     return extension < impl && property < impl
++
++ func main() -> Int:
++     let protocol = Words(actor: 1, capsule: 2, type: 3, static: 4)
++     var repr = protocol.actor
++     var extern = protocol.capsule
++     let typealias = protocol.type
++     let inout = protocol.static
++     let move = 5
++     let mut = 6
++     if state < 0i64 || view < typealias || mut < move || inout < extern:
++         return 1
++     if !union(repr, extern, 1) || repr < 1 || view < 3:
++         return 2
++     while repr < extern:
++         repr += 1
++     extern = service(repr, 21)
++     return extern
+$ tetra run main.t4
+? 42

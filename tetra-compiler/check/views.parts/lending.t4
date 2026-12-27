@@ -19,6 +19,8 @@ const WHOLE: Int = 65535
 // A field of a new record names this part itself, or a second field does.
 const FIELD: Int = 65534
 const TWIN: Int = 65533
+// A loan of a field without a list in the value under construction.
+const LISTLESS: Int = 65532
 var lists: ptr
 var cells: Int
 // The loans of the current expression, the newest first.
@@ -75,9 +77,20 @@ func slicing(ty: Int) -> Bool:
 // The leases of slices follow every part of this type, and know better than a
 // loan which part of a record names which owner.
 func leased(ty: Int) -> Bool:
-    if sym.managed_collection(ty) && !sym.record(ty):
-        return !tracked(sym.item(ty))
-    return slicing(ty) && !tracked(ty)
+    return slicing(ty) && !names_more(ty, 0)
+
+// Whether a list in this type, or an element of one, has a String or a closure.
+func names_more(ty: Int, depth: Int) -> Bool:
+    if sym.slice(ty):
+        return names_more(sym.item(ty), depth + 1)
+    if !sym.record(ty):
+        return tracked(ty)
+    if depth > 4:
+        return slicing(ty) || tracked(ty)
+    for i in 0..<sym.size(ty - 32):
+        if names_more(sym.argtype(ty - 32, i), depth + 1):
+            return true
+    return false
 
 func push(loan: Int, stamp: Int) -> Int
 uses io:
@@ -114,9 +127,47 @@ pub func release_inputs(first: Int) -> Int:
     held_inputs = first
     return first
 
-func after(cell: Int) -> Int
+func below(cell: Int) -> Int
 uses io:
     return column.read(lists, LINKS + cell)
+
+// The first loan from this cell on. An alias is none: the value has its own share of the list
+// then, and only a change of an element in its place still reaches both owners.
+func loan_from(cell: Int) -> Int
+uses io:
+    var i = cell
+    while i != 0 && writeback.alias(column.read(lists, i)):
+        i = below(i)
+    return i
+
+func after(cell: Int) -> Int
+uses io:
+    return loan_from(below(cell))
+
+pub func first_loan() -> Int
+uses io:
+    return loan_from(carried)
+
+// What is left of this loan if the value gets a share of all its lists.
+func alias_of(loan: Int) -> Int
+uses io:
+    if writeback.alias(loan):
+        return loan
+    if writeback.lent_path(loan) == WINDOW || writeback.lender(loan) <= 65536 || sheltered(loan) ||
+       !sym.listing(leases.lent_type(loan), 0):
+        return 0
+    return writeback.alias_loan(loan)
+
+// A list goes to a new name as it is. Other owners of it, or of lists in its elements, stay.
+func second_owners(before: Int) -> Int
+uses io:
+    carried = 0
+    var i = before
+    while i != 0:
+        if writeback.alias(column.read(lists, i)):
+            push(column.read(lists, i), column.read(lists, STAMPS + i))
+        i = below(i)
+    return carried
 
 func list(value: u64) -> Int:
     return (value >> 49) as Int
@@ -228,7 +279,7 @@ uses io:
 // Whether the value names one of the lists that a gate protects.
 pub func names_gated() -> Bool
 uses io:
-    var i = carried
+    var i = first_loan()
     while softened && i != 0:
         if gated(column.read(lists, i)):
             return true
@@ -311,7 +362,7 @@ pub func enclosed_local(id: Int) -> Bool:
 // The value has a list, but nothing tells whose it is.
 pub func unexplained(before: Int, ty: Int, owned: Bool) -> Int
 uses io:
-    if !owned && carried == before && sym.listing(ty, 0):
+    if !owned && first_loan() <= before && sym.listing(ty, 0):
         push(writeback.loan(UNKNOWN, 0, 0, 0), 0)
     return carried
 
@@ -343,8 +394,8 @@ uses io:
 // The value goes to a place that no hidden owner from this one on outlives.
 pub func give_up(first: Int, before: Int) -> Int
 uses io:
-    var i = carried
-    while (sheltering || softened) && i != 0 && i != before:
+    var i = first_loan()
+    while (sheltering || softened) && i > before:
         let loan = column.read(lists, i)
         if gated(loan) && writeback.lender(loan) >= first:
             let_go(loan, writeback.lent_under(loan))
@@ -358,24 +409,25 @@ uses io:
 pub func shed(before: u64) -> Int
 uses io:
     let last = list(before)
-    var i = carried
-    while sheltering && i != 0 && i != last && !sheltered(column.read(lists, i)):
+    var i = first_loan()
+    while sheltering && i > last && !sheltered(column.read(lists, i)):
         i = after(i)
-    if !sheltering || i == 0 || i == last:
+    if !sheltering || i <= last:
         return carried
     i = carried
     carried = last
     while i != 0 && i != last:
         if !sheltered(column.read(lists, i)):
             push(column.read(lists, i), column.read(lists, STAMPS + i))
-        i = after(i)
+        i = below(i)
     return carried
 
 // The value has a share of all its storage. Only a window of something that is no slice
-// still needs its source.
-pub func own(before: u64) -> Int
+// still needs its source. A text and a record of texts have no list that could change.
+pub func own(ty: Int, before: u64) -> Int
 uses io:
     let last = list(before)
+    let named = sym.listing(ty, 0) || callable(ty, 0)
     var i = carried
     if i == last:
         return carried
@@ -386,19 +438,21 @@ uses io:
         if writeback.lent_path(loan) == WINDOW && (owner <= 65536 ||
            !sym.slice(sym.typ(owner)) || sym.island_fields(sym.typ(owner)) != 0):
             push(loan, column.read(lists, STAMPS + i))
-        i = after(i)
+        else if named && alias_of(loan) != 0:
+            push(alias_of(loan), column.read(lists, STAMPS + i))
+        i = below(i)
     return carried
 
 // The value has a share of all its storage, and no part of it can change under another name.
 // So it depends on no binding from which it has come.
-pub func stand_alone(before: u64) -> Int
+pub func stand_alone(ty: Int, before: u64) -> Int
 uses io:
     if !from_outside():
         var kept = sources & (CALLABLES | LITERAL | COPIED_TEXT | TAKEN | SHARED)
         if !ownerless(before):
             kept = kept | SHARED
         state(before as Int >> INPUT_SHIFT << INPUT_SHIFT | kept)
-    return own(before)
+    return own(ty, before)
 
 // A value of this type can name storage, whatever kind it is.
 func stores(ty: Int) -> Bool:
@@ -408,14 +462,14 @@ func join_loans(before: Int) -> Int
 uses io:
     var i = carried
     while i != 0 && i != before:
-        i = after(i)
+        i = below(i)
     if i == before:
         return carried
     i = carried
     carried = before
     while i != 0:
         push(column.read(lists, i), column.read(lists, STAMPS + i))
-        i = after(i)
+        i = below(i)
     return carried
 
 // The storage of these bindings ends without any proof about its users.
@@ -462,6 +516,10 @@ uses io:
         while i != 0:
             push(places.loan_at(i), 0)
             i = places.next_loan(id - 65536, i)
+        i = places.next_alias(id - 65536, 0)
+        while i != 0:
+            push(places.loan_at(i), 0)
+            i = places.next_alias(id - 65536, i)
     // A consumer, a new record or drop can end a String without a guard.
     if id <= captures || owning(id) || retiring(id) ||
        ty == 3 && !constant_text(id):
@@ -518,7 +576,7 @@ uses io:
 // Whether the record under construction has a closure of another owner.
 func second_owner() -> Bool
 uses io:
-    var i = carried
+    var i = first_loan()
     while i != 0:
         let loan = column.read(lists, i)
         if direct(loan) && owning(writeback.lender(loan)) && lends_callback(loan):
@@ -531,6 +589,7 @@ pub func capture_owner(id: Int, t: Int) -> Int
 uses io:
     if places.gate_of(id) != 0:
         writeback.claim(0, places.gate_of(id), t, writeback.KEPT)
+    hide_lists(id)
     var i = places.next_loan(id - 65536, 0)
     while i != 0:
         let loan = places.loan_at(i)
@@ -558,14 +617,23 @@ pub func succeed(id: Int) -> Int
 uses io:
     let count = sources >> INPUT_SHIFT
     var kept = 0
-    for i in 0..<count:
-        if inputs[i] != id:
-            inputs[kept] = inputs[i]
+    for k in 0..<count:
+        if inputs[k] != id:
+            inputs[kept] = inputs[k]
             kept += 1
     if kept == count:
         return id
     state(kept << INPUT_SHIFT | sources & FLAGS | SHARED)
-    return apart_from(id, 0)
+    let before = carried
+    apart_from(id, 0)
+    // Another name can still have a list of the old value that the new one has, too.
+    var i = before
+    while i != 0:
+        let loan = column.read(lists, i)
+        if writeback.lender(loan) == id && alias_of(loan) != 0:
+            push(alias_of(loan), 0)
+        i = below(i)
+    return id
 
 // The value depends on neither of these bindings.
 pub func apart_from(id: Int, parent: Int) -> Int
@@ -577,7 +645,7 @@ uses io:
         let owner = writeback.lender(loan)
         if !direct(loan) || owner != id && (parent == 0 || owner != parent):
             push(loan, column.read(lists, STAMPS + i))
-        i = after(i)
+        i = below(i)
     return id
 
 // The value of the expression gets an owner that no binding of this function
@@ -587,8 +655,8 @@ pub func given(before: Int, ty: Int, t: Int) -> Int
 uses io:
     if !slicing(ty):
         return t
-    var i = carried
-    while i != 0 && i != before:
+    var i = first_loan()
+    while i > before:
         give(whole_list(column.read(lists, i), ty), t)
         i = after(i)
     return t
@@ -706,7 +774,7 @@ uses io:
         if slicing(ty) && sym.record(ty) && root + 1 == stop && paired(id):
             return lex.named_owner(t, root, root, "cannot consume '",
                 "': two of its fields have the same slice; use .copy()")
-        var k = list(before)
+        var k = loan_from(list(before))
         while slicing(ty) && k != 0:
             let loan = column.read(lists, k)
             if writeback.lender(loan) == id && places.shares(loan, root):
@@ -717,8 +785,8 @@ uses io:
             return t
         if root + 1 < stop:
             var owner = 0
-            var i = carried
-            while i != 0 && i != list(before):
+            var i = first_loan()
+            while i > list(before):
                 let next = writeback.lender(column.read(lists, i))
                 if owner != 0 && next != owner && next != UNKNOWN:
                     return given_leaf(list(before), id, ty, t)
@@ -730,8 +798,8 @@ uses io:
 // The list of this record can come from any lender that has such a list.
 func given_leaf(before: Int, id: Int, ty: Int, t: Int) -> Int
 uses io:
-    var i = carried
-    while i != 0 && i != before:
+    var i = first_loan()
+    while i > before:
         let loan = column.read(lists, i)
         let owner = writeback.lender(loan)
         if owner > 65536 && owner != id && sym.managed_collection(ty) &&
@@ -740,10 +808,27 @@ uses io:
         i = after(i)
     return t
 
+// Whether another binding has a list that this one has, too.
+func shared_name(id: Int) -> Bool
+uses io:
+    if !places.aliasing():
+        return false
+    for slot in 1..=sym.depth():
+        var i = places.next_alias(slot, 0)
+        while i != 0 && 65536 + slot != id:
+            if writeback.lender(places.loan_at(i)) == id && places.lender_stands(places.loan_at(i)):
+                return true
+            i = places.next_alias(slot, i)
+    return false
+
 // The value takes the storage of its owner over.
 pub func moved_out(id: Int, path: Int) -> Int
 uses io:
     independent_of(id)
+    let argument = id <= 65536 + sym.size(sym.current())
+    if sym.listing(sym.typ(id), 0) && (argument || shared_name(id)):
+        // The caller, or a binding here, can still have a list of it under another name.
+        push(writeback.alias_loan(writeback.loan(id, sym.token(id), path, 0)), 0)
     if path == 0:
         handed = id
         handed_name = sym.token(id)
@@ -761,6 +846,7 @@ uses io:
         given(0, ty, lex.at() - 1)
     else if sym.record(ty) && slicing(ty) && twins(0):
         places.share_text(id, sym.token(id))
+    place(id, ty)
     if textual(ty, 0) && (id <= 65536 || sym.inout_binding(id)):
         share_texts(id)
     if id <= 65536 || sym.inout_binding(id):
@@ -779,6 +865,17 @@ uses io:
                     let next = writeback.loan(id, sym.token(id), 0, condition)
                     places.lend(slot, next, sym.token(id))
                 i = places.next_loan(slot, i)
+            i = places.next_alias(slot, 0)
+            while i != 0:
+                let loan = places.loan_at(i)
+                if writeback.lender(loan) == from && writeback.lender_name(loan) == handed_name:
+                    places.lend_alias(slot, writeback.loan(id, sym.token(id),
+                        writeback.lent_path(loan), writeback.lent_under(loan)), sym.token(id))
+                i = places.next_alias(slot, i)
+    // A value for a part of the binding, not for all of it.
+    let part = ty != sym.typ(id)
+    if !part && places.aliasing():
+        succeed_aliases(id)
     // Another owner, or a longer life, ends the proof for a hidden owner.
     let exposed = (sheltering || softened) &&
         (sym.kind(id) == 5 || sym.inout_binding(id) || owning(id))
@@ -786,6 +883,17 @@ uses io:
         var i = carried
         while i != 0:
             let loan = column.read(lists, i)
+            if part && writeback.lender(loan) == id && alias_of(loan) != 0 && sym.listing(ty, 0):
+                places.lend_alias(id - 65536, writeback.twin_loan(ty,
+                    writeback.under_shares(writeback.lent_under(loan))), sym.token(id))
+            if writeback.alias(loan):
+                if sym.listing(ty, 0) && writeback.lender(loan) != id:
+                    places.lend_alias(id - 65536, loan, sym.token(id))
+                i = below(i)
+                continue
+            let left = alias_of(loan)
+            if left != 0 && writeback.lender(loan) != id && sym.listing(ty, 0):
+                places.lend_alias(id - 65536, left, sym.token(id))
             let shared = writeback.lender(loan) < id && takes_over(id, loan)
             if gated(loan) && !shared && (exposed || writeback.lender(loan) > id):
                 if writeback.lender(loan) != id:
@@ -800,13 +908,279 @@ uses io:
                 places.lend(id - 65536, whole_list(loan, ty), sym.token(id))
                 if sym.inout_binding(id):
                     install(loan, id)
-            i = after(i)
+            i = below(i)
+    own_fields(id, ty)
+    return id
+
+// An element of this binding gets the value and has its own shares of the lists in it. A change of
+// such a list in its place still reaches the element, and nobody knows which element it is.
+pub func attach_element(id: Int, ty: Int) -> Int
+uses io:
+    place(id, ty)
+    if id <= 65536 || !sym.listing(ty, 0):
+        return id
+    value_start = places.checkpoint()
+    var i = carried
+    while i != 0:
+        let left = alias_of(column.read(lists, i))
+        if left != 0 && writeback.lender(left) == id && writeback.lent_under(left) == 0 &&
+           places.whole_element(writeback.part_path(left)):
+            // The element has left the list and comes back.
+            i = below(i)
+            continue
+        if left != 0 && writeback.lender(left) == id:
+            places.lend_alias(id - 65536, writeback.twin_loan(ty,
+                writeback.under_shares(writeback.lent_under(left))), sym.token(id))
+        else if left != 0:
+            twin_part(id, left)
+            places.lend_alias(id - 65536, left, sym.token(id))
+        i = below(i)
+    return id
+
+// The journal before the present value came. One value can name the same list through several
+// loans, and its own twins stand in loans of their own.
+var value_start: Int
+
+// The binding gets this list in a part of it, and it can have the same one in another part. In a
+// loop an earlier turn can have done that.
+func twin_part(id: Int, loan: Int) -> Int
+uses io:
+    let owner = writeback.lender(loan)
+    let ty = leases.lent_type(loan)
+    if owner <= UNKNOWN || !leases.room_for_twins(sym.typ(id), ty):
+        return id
+    if places.looping() && owner - 65536 <= places.outer_slots() &&
+       id - 65536 <= places.outer_slots():
+        keep_twin(id, writeback.twin_loan(ty, writeback.under_shares(writeback.lent_under(loan))))
+    var i = places.next_alias(id - 65536, 0)
+    while i != 0:
+        let next = places.next_alias(id - 65536, i)
+        for shared in 0..<2:
+            var twin = 0
+            if i <= value_start:
+                twin = twin_of(loan, places.loan_at(i), shared == 1)
+            if twin != 0:
+                keep_twin(id, twin)
+        i = next
+    return id
+
+func keep_twin(id: Int, twin: Int) -> Int
+uses io:
+    places.lend_alias(id - 65536, twin, sym.token(id))
+    if place_key(id) != 0:
+        writeback.hand_out(writeback.placing(place_key(id), place_key(id)),
+            writeback.lent_under(twin))
+    return id
+
+// The place of an inout argument or of a global that a function can change.
+func place_key(id: Int) -> Int:
+    if id <= 65536:
+        return writeback.OUTSIDE
+    if sym.inout_binding(id) && id <= 65536 + sym.size(sym.current()):
+        return leases.formal_key(sym.current(), id - 65537)
+    return 0
+
+// The value goes to a place that outlives this call. The caller learns which lists of its other
+// arguments are there now.
+func place(id: Int, ty: Int) -> Int
+uses io:
+    let dest = place_key(id)
+    var i = carried
+    while dest != 0 && sym.listing(ty, 0) && i != 0:
+        let left = alias_of(column.read(lists, i))
+        if left != 0 && (writeback.lender(left) == id || writeback.twin_type(left) != 0):
+            if dest == writeback.OUTSIDE && writeback.twin_type(left) != 0:
+                leases.twins_outside(writeback.twin_type(left), sym.token(id),
+                    writeback.under_lists(writeback.lent_under(left)), lex.at() - 1)
+            writeback.hand_out(writeback.placing(dest, dest),
+                writeback.under_shares(writeback.lent_under(left)))
+        else if left != 0:
+            place_list(left, dest, writeback.under_lists(writeback.lent_under(left)))
+        i = below(i)
+    return id
+
+func place_list(loan: Int, dest: Int, condition: Int) -> Int
+uses io:
+    let owner = writeback.lender(loan)
+    let here = sym.current()
+    if dest == writeback.OUTSIDE && writeback.twin_type(loan) != 0:
+        leases.twins_outside(writeback.twin_type(loan), lex.at() - 1, condition, lex.at() - 1)
+    if owner <= UNKNOWN:
+        return loan
+    if owner <= 65536 + sym.size(here):
+        writeback.hand_out(writeback.placing(leases.formal_key(here, owner - 65537), dest),
+            condition)
+    if dest == writeback.OUTSIDE:
+        again_outside(loan, condition)
+        // No name leads to the other place, so the list cannot change under this one.
+        places.lend_alias(owner - 65536, writeback.twin_loan(leases.lent_type(loan), condition),
+            sym.token(owner))
+        share_outside(loan, condition)
+        leases.left_outside(loan, condition, lex.at() - 1)
+    return loan
+
+// The other owners of this list share it with the place outside as well.
+func share_outside(loan: Int, condition: Int) -> Int
+uses io:
+    let owner = writeback.lender(loan)
+    for slot in 1..=sym.depth():
+        var i = places.next_alias(slot, 0)
+        while i != 0:
+            let next = places.next_alias(slot, i)
+            let other = places.loan_at(i)
+            var holder = 0
+            if writeback.lender(other) == owner && 65536 + slot != owner:
+                holder = slot
+            else if 65536 + slot == owner && writeback.lender(other) > UNKNOWN:
+                holder = writeback.lender(other) - 65536
+            if holder != 0 && places.lender_stands(other):
+                places.lend_alias(holder, writeback.twin_loan(leases.lent_type(other),
+                    writeback.joined(condition, writeback.under_lists(
+                    writeback.lent_under(other)))), sym.token(65536 + holder))
+            i = next
+    return loan
+
+// A global can have got this list before, so two parts of globals have it now.
+func again_outside(loan: Int, condition: Int) -> Int
+uses io:
+    let owner = writeback.lender(loan)
+    let ty = leases.lent_type(loan)
+    if places.looping() && owner - 65536 <= places.outer_slots():
+        leases.twins_outside(ty, sym.token(owner), condition, lex.at() - 1)
+    var i = places.next_alias(owner - 65536, 0)
+    while i != 0:
+        let next = places.next_alias(owner - 65536, i)
+        let twin = places.loan_at(i)
+        if writeback.twin_type(twin) == ty:
+            leases.twins_outside(ty, sym.token(owner), writeback.joined(condition,
+                writeback.lent_under(twin)), lex.at() - 1)
+        i = next
+    return loan
+
+// A closure takes the lists of this binding along, and no name leads to them any more.
+func hide_lists(id: Int) -> Int
+uses io:
+    var i = places.next_alias(id - 65536, 0)
+    while i != 0:
+        let next = places.next_alias(id - 65536, i)
+        let loan = places.loan_at(i)
+        if writeback.lender(loan) != UNKNOWN && writeback.lender(loan) != id:
+            place_list(loan, writeback.OUTSIDE, writeback.under_lists(writeback.lent_under(loan)))
+        i = next
+    for slot in 1..=sym.depth():
+        i = places.next_alias(slot, 0)
+        while i != 0 && slot != id - 65536:
+            let next = places.next_alias(slot, i)
+            let loan = places.loan_at(i)
+            if writeback.lender(loan) == id && places.lender_stands(loan):
+                places.lend_alias(slot, writeback.twin_loan(leases.lent_type(loan),
+                    writeback.under_lists(writeback.lent_under(loan))), sym.token(65536 + slot))
+            i = next
+    return id
+
+// The callee can keep lists of its arguments in others of them, or outside.
+func placed(id: Int, first: Int, mode: Int, dynamic: Bool) -> Int
+uses io:
+    var i = carried
+    var before = WHOLE
+    while i != 0 && i != first:
+        let left = alias_of(column.read(lists, i))
+        let from = column.read(lists, STAMPS + i)
+        if from != before:
+            value_start = places.checkpoint()
+            before = from
+        if from >= 0 && writes_to(id, from, mode, column.read(lists, i)):
+            place_twice(leases.formal_key(id, from), column.read(lists, i))
+        if left != 0 && from >= 0 && from < sym.size(id):
+            if dynamic:
+                signature(id)
+            let source = leases.formal_key(id, from)
+            let condition = writeback.under_lists(writeback.lent_under(left))
+            place_list(left, writeback.OUTSIDE,
+                writeback.under(writeback.placing(source, writeback.OUTSIDE), condition))
+            var k = carried
+            while k != 0 && k != first:
+                let index = column.read(lists, STAMPS + k)
+                let target = column.read(lists, k)
+                let dest = writeback.lender(target)
+                if index != from && index >= 0 && writes_to(id, index, mode, target):
+                    let fact = writeback.placing(source, leases.formal_key(id, index))
+                    var both = writeback.under(fact, condition)
+                    if writeback.lender(left) == dest:
+                        both = writeback.under(fact,
+                            writeback.under_shares(writeback.lent_under(left)))
+                    place_in(left, dest, both)
+                k = below(k)
+        i = below(i)
+    return id
+
+// The callee can change this binding, which it gets as the argument with this number.
+func writes_to(id: Int, index: Int, mode: Int, loan: Int) -> Bool
+uses io:
+    return index < sym.size(id) && writeback.lender(loan) > UNKNOWN &&
+        (sym.mode(id, index) == 2 || index == 0 && mode == 2) && direct(loan)
+
+// The callee can keep one list in two places of this argument.
+func place_twice(key: Int, loan: Int) -> Int
+uses io:
+    let owner = writeback.lender(loan)
+    let ty = leases.lent_type(loan)
+    let condition = writeback.under(writeback.placing(key, key), 0)
+    if sym.listing(ty, 0):
+        places.lend_alias(owner - 65536, writeback.twin_loan(ty, condition), sym.token(owner))
+        move_lists(owner, condition)
+        if place_key(owner) != 0:
+            writeback.hand_out(writeback.placing(place_key(owner), place_key(owner)), condition)
+    return loan
+
+// The binding gets a share of this list under the condition.
+func place_in(loan: Int, dest: Int, condition: Int) -> Int
+uses io:
+    let own = writeback.loan(writeback.lender(loan), writeback.lender_name(loan),
+        writeback.lent_path(loan), condition)
+    if dest > 65536 && writeback.lender(loan) != dest && writeback.twin_type(loan) == 0:
+        twin_part(dest, own)
+    if writeback.lender(loan) == dest || writeback.twin_type(loan) != 0:
+        if place_key(dest) != 0:
+            writeback.hand_out(writeback.placing(place_key(dest), place_key(dest)), condition)
+        var ty = writeback.twin_type(loan)
+        if ty == 0:
+            ty = leases.lent_type(loan)
+        return places.lend_alias(dest - 65536, writeback.twin_loan(ty, condition), sym.token(dest))
+    if place_key(dest) != 0:
+        place_list(loan, place_key(dest), condition)
+    return places.lend_alias(dest - 65536, own, sym.token(dest))
+
+// The new value of this binding can have lists of the old one. Then the names of these stay
+// second owners.
+func succeed_aliases(id: Int) -> Int
+uses io:
+    var k = carried
+    while k != 0:
+        let own = column.read(lists, k)
+        if writeback.lender(own) == id && alias_of(own) != 0:
+            move_lists(id, writeback.under_lists(writeback.lent_under(own)))
+        k = below(k)
+    return id
+
+// Lists of this binding can stand in other parts of it from now on.
+func move_lists(id: Int, condition: Int) -> Int
+uses io:
+    for slot in 1..<sym.depth() + 1:
+        var i = places.next_alias(slot, 0)
+        while i != 0 && slot != id - 65536:
+            let next = places.next_alias(slot, i)
+            let loan = places.loan_at(i)
+            if writeback.lender(loan) == id && places.lender_stands(loan):
+                places.lend_alias(slot, writeback.alias_loan(writeback.loan(id, sym.token(id), 0,
+                    writeback.joined(condition, writeback.lent_under(loan)))), sym.token(id))
+            i = next
     return id
 
 // A global or a variable of the caller names these Strings from now on.
 func share_texts(id: Int) -> Int
 uses io:
-    var i = carried
+    var i = first_loan()
     while i != 0:
         let loan = column.read(lists, i)
         let owner = writeback.lender(loan)
@@ -829,15 +1203,15 @@ uses io:
 // argument, or the value would end before that argument.
 func installed(id: Int, first: Int, mode: Int, t: Int) -> Int
 uses io:
-    var i = carried
-    while i != 0 && i != first:
+    var i = first_loan()
+    while i > first:
         let index = column.read(lists, STAMPS + i)
         let target = column.read(lists, i)
         let dest = writeback.lender(target)
         let writes = index < sym.size(id) && (sym.mode(id, index) == 2 || index == 0 && mode == 2)
         if dest > 65536 && writes && direct(target) && (dest <= captures || owning(dest)):
-            var k = carried
-            while k != 0 && k != first:
+            var k = first_loan()
+            while k > first:
                 let from = column.read(lists, STAMPS + k)
                 if from != index && from < sym.size(id):
                     install_from(column.read(lists, k), dest,
@@ -965,7 +1339,7 @@ uses io:
 // stay alive then.
 pub func retains(id: Int) -> Bool
 uses io:
-    var i = carried
+    var i = first_loan()
     while i != 0:
         if writeback.lender(column.read(lists, i)) == id:
             return true
@@ -976,7 +1350,7 @@ uses io:
 pub func released() -> Int
 uses io:
     let before = ending_site
-    var i = carried
+    var i = first_loan()
     while renewing != 0 && i != 0:
         let loan = column.read(lists, i)
         if places.lent_by(loan, renewing, sym.token(renewing), renewing_at):
@@ -1017,6 +1391,8 @@ uses io:
     let first = carried
     let stop = list(before)
     if sym.kind(callee) == 6:
+        fresh_field(callee, index, ty, before)
+        twin_field(index, ty, before)
         if slicing(ty) && destroys(callee, index):
             given(stop, ty, lex.at() - 1)
         if slicing(ty) && first != stop:
@@ -1028,7 +1404,18 @@ uses io:
         give_up(0, stop)
         carried = stop
     if mode == 3:
-        return surrender(lex.at() - 1, true)
+        surrender(lex.at() - 1, true)
+        var k = first
+        while k != 0 && k != stop && sym.listing(ty, 0):
+            let left = alias_of(column.read(lists, k))
+            if writeback.twin_type(column.read(lists, k)) != 0:
+                leases.twin_passed(left, ty, 0, leases.formal_key(callee, index), lex.at() - 1)
+            else if left != 0:
+                leases.consumed(left, ty, 0, leases.formal_key(callee, index), lex.at() - 1)
+            if left != 0:
+                push(left, index)
+            k = below(k)
+        return ty
     if !holding(ty) && !sheltering:
         return ty
     // A callee cannot return a borrowed argument, except in a borrowed result.
@@ -1037,24 +1424,136 @@ uses io:
     var i = first
     while i != 0 && i != stop:
         let loan = column.read(lists, i)
+        if writeback.alias(loan):
+            if sym.listing(ty, 0):
+                push(loan, index)
+            i = below(i)
+            continue
         if tracked(ty) || slicing(ty) && !sheltered(loan):
             push(loan, index)
         if sheltering && result && sheltered(loan):
             push(loan, WHOLE)
             if slicing(ty) && writeback.lent_path(loan) != WINDOW:
                 push(window_of(loan, parameter_key(callee, index)), WHOLE)
-        i = after(i)
+        i = below(i)
     return ty
+
+// The fields of the newest record under construction with lists that no binding names, each with
+// the last token of its value.
+var fresh_count: Int
+var fresh_fields: [64]Int
+var fresh_tokens: [64]Int
+
+func fresh_field(record: Int, index: Int, ty: Int, before: u64) -> Int
+uses io:
+    if !sym.listing(ty, 0) || !ownerless(before):
+        return index
+    var i = carried
+    while i != 0 && i != list(before):
+        let loan = column.read(lists, i)
+        if writeback.lender(loan) != UNKNOWN || writeback.lent_under(loan) == 0:
+            return index
+        i = below(i)
+    if fresh_count >= 64:
+        fresh_count = 0
+    fresh_fields[fresh_count] = record * 65536 + index
+    fresh_tokens[fresh_count] = lex.at()
+    fresh_count += 1
+    return index
+
+// This field can have a list that an earlier field of the same record has, too.
+func twin_field(index: Int, ty: Int, before: u64) -> Int
+uses io:
+    let stop = list(before)
+    var i = carried
+    while index != 0 && sym.listing(ty, 0) && i != 0 && i != stop:
+        let loan = column.read(lists, i)
+        var k = stop
+        while alias_of(loan) != 0 && k != 0:
+            if column.read(lists, STAMPS + k) != LISTLESS:
+                pair_lists(loan, column.read(lists, k))
+            k = below(k)
+        i = below(i)
+    while !sym.listing(ty, 0) && !slicing(ty) && i != 0 && i != stop:
+        column.write(lists, STAMPS + i, LISTLESS)
+        i = below(i)
+    return index
+
+// Two parts of a new value name these lists.
+func pair_lists(loan: Int, other: Int) -> Int
+uses io:
+    for shared in 0..<2:
+        let twin = twin_of(loan, other, shared == 1)
+        if twin != 0:
+            push(twin, 0)
+    return loan
+
+// The loan for a value that has the lists of both loans, or zero if none can be in both. The first
+// loan has the list from the lender, and with the flag the second one. The other one must have
+// left the list with the lender then.
+func twin_of(loan: Int, other: Int, second_kept: Bool) -> Int
+uses io:
+    let owner = writeback.lender(loan)
+    let a = writeback.part_path(loan)
+    let b = writeback.part_path(other)
+    if owner <= UNKNOWN || writeback.lender(other) != owner ||
+       writeback.lender_name(other) != writeback.lender_name(loan) || alias_of(other) == 0 ||
+       a > 0 && b > 0 && !places.overlaps(a, b):
+        return 0
+    var first = writeback.under_lists(writeback.lent_under(loan))
+    var second = writeback.under_lists(writeback.lent_under(other))
+    if second_kept && second == writeback.under_shares(writeback.lent_under(other)):
+        return 0
+    if second_kept:
+        second = writeback.under_shares(writeback.lent_under(other))
+    else:
+        first = writeback.under_shares(writeback.lent_under(loan))
+    var ty = leases.lent_type(loan)
+    if a == 0 || b > 0 && places.covers(a, b):
+        ty = leases.lent_type(other)
+    return writeback.twin_loan(ty, writeback.joined(first, second))
+
+func nesting(first: Int, last: Int) -> Int:
+    var open = 0
+    for t in first..<last:
+        if lex.is(t, lex.OPEN) || lex.is(t, lex.LEFT):
+            open += 1
+        if lex.is(t, lex.CLOSE) || lex.is(t, lex.RIGHT):
+            open -= 1
+    return open
+
+// The binding gets a record that the text makes here. A list of a fresh field has no other owner.
+func own_fields(id: Int, ty: Int) -> Int
+uses io:
+    var from = lex.at() - 1
+    var open = 0
+    // Find the start of a construction that is the whole value.
+    while from > sym.token(id) && (open > 0 || from == lex.at() - 1):
+        if lex.is(from, lex.CLOSE):
+            open += 1
+        if lex.is(from, lex.OPEN):
+            open -= 1
+        from -= 1
+    if open == 0 && sym.record(ty) && lex.is(from - 1, lex.ASSIGN):
+        for i in 0..<fresh_count:
+            if fresh_tokens[i] > from && fresh_tokens[i] < lex.at() &&
+               fresh_fields[i] / 65536 == ty - 32 && nesting(from, fresh_tokens[i]) == 1:
+                leases.own_field(id, ty, fresh_fields[i] % 65536, lex.at() - 1)
+    fresh_count = 0
+    return id
 
 // Remember which part of a binding a field of the new record names.
 func pair_fields(first: Int, stop: Int) -> Int
 uses io:
-    let loan = column.read(lists, first)
+    let cell = loan_from(first)
+    if cell <= stop:
+        return first
+    let loan = column.read(lists, cell)
     let path = writeback.lent_path(loan)
     if path <= 0 || places.end(path) != lex.at():
         return first
     var stamp = FIELD
-    var i = after(first)
+    var i = after(cell)
     while i != 0:
         let other = column.read(lists, STAMPS + i)
         if (other == FIELD || other == TWIN) &&
@@ -1062,14 +1561,14 @@ uses io:
            writeback.lender_name(loan), path):
             stamp = TWIN
         i = after(i)
-    return column.write(lists, STAMPS + first, stamp)
+    return column.write(lists, STAMPS + cell, stamp)
 
 // Whether two fields of the value name the same slice of a binding that this
 // function owns. A consumer would release it twice.
 pub func twins(stop: Int) -> Bool
 uses io:
-    var i = carried
-    while i != 0 && i != stop:
+    var i = first_loan()
+    while i > stop:
         if column.read(lists, STAMPS + i) == TWIN:
             let owner = writeback.lender(column.read(lists, i))
             if owner > captures || !parameter(owner):
@@ -1105,7 +1604,7 @@ uses io:
     var i = first
     while i != 0 && i != stop:
         push(column.read(lists, i), sym.size(id))
-        i = after(i)
+        i = below(i)
     return receive(before)
 
 // Where the receiver of the present call starts.
@@ -1137,11 +1636,49 @@ uses io:
     signature_count += 1
     return id
 
+func loan_under(loan: Int, key: Int) -> Int
+uses io:
+    return writeback.loan(writeback.lender(loan), writeback.lender_name(loan),
+        writeback.lent_path(loan), writeback.under(key, writeback.lent_under(loan)))
+
+// The loan of the result by an argument. The callee can take a list out of an inout argument, and
+// then only the result has it. This says nothing of the other owners that lent the argument a list.
+func result_loan(id: Int, i: Int, mode: Int) -> Int
+uses io:
+    let loan = column.read(lists, i)
+    let index = column.read(lists, STAMPS + i)
+    let key = parameter_key(id, index)
+    if writeback.alias(loan) || !sym.listing(sym.typ(id), 0) ||
+       !writes_to(id, index, mode, loan) || !named_in_call(writeback.lender(loan)):
+        return loan_under(loan, key)
+    let condition = writeback.under(writeback.first_call(key), writeback.lent_under(loan))
+    return writeback.loan(writeback.lender(loan), writeback.lender_name(loan),
+        writeback.lent_path(loan), writeback.under(key, condition))
+
+// Whether the call that ends here has the name of this binding, which can be a receiver.
+func named_in_call(id: Int) -> Bool
+uses io:
+    var t = lex.at() - 1
+    var open = 0
+    while t > 0:
+        if lex.is(t, lex.CLOSE) || lex.is(t, lex.RIGHT):
+            open += 1
+        if lex.is(t, lex.OPEN) || lex.is(t, lex.LEFT):
+            open -= 1
+        if sym.local_name(t) && !lex.is(t - 1, lex.DOT) && sym.local_id(t) == id:
+            return true
+        if open == 0 && lex.kind(t - 1) != 1 && !lex.is(t - 1, lex.DOT) &&
+           !lex.is(t - 1, lex.RIGHT):
+            return false
+        t -= 1
+    return false
+
 // The result can name what an argument names if the callee hands it out.
 pub func lent_result(id: Int, before: u64, first: Int, mode: Int, dynamic: Bool) -> Int
 uses io:
     if sym.kind(id) != 18 && sym.kind(id) != sym.C_CALLBACK:
         installed(id, first, mode, lex.at() - 1)
+        placed(id, first, mode, dynamic)
     let last = carried
     let stop = list(before)
     carried = first
@@ -1161,12 +1698,13 @@ uses io:
             if (column.read(lists, STAMPS + k) == WHOLE || inside && (whole || dynamic)) &&
                sheltered(column.read(lists, k)):
                 push(column.read(lists, k), 0)
-            k = after(k)
+            k = below(k)
     if !holding(sym.typ(id)) || sym.kind(id) == 18 || sym.kind(id) == sym.C_CALLBACK:
         return id
     if dynamic:
         signature(id)
     if sym.listing(sym.typ(id), 0):
+        push(writeback.twin_loan(sym.typ(id), writeback.under(writeback.twinned(id), 0)), 0)
         var condition = writeback.under(writeback.foreign(id), 0)
         if sym.asynchronous(id):
             condition = 0
@@ -1178,17 +1716,45 @@ uses io:
         if i == stop && mode == 3:
             break
         let loan = column.read(lists, i)
-        if column.read(lists, STAMPS + i) == WHOLE:
-            i = after(i)
+        if column.read(lists, STAMPS + i) == WHOLE ||
+           writeback.alias(loan) && !sym.listing(sym.typ(id), 0):
+            i = below(i)
             continue
         let key = parameter_key(id, column.read(lists, STAMPS + i))
-        let condition = writeback.under(key, writeback.lent_under(loan))
-        push(writeback.loan(writeback.lender(loan), writeback.lender_name(loan),
-            writeback.lent_path(loan), condition), 0)
-        if slicing(sym.typ(id)):
+        let lent = result_loan(id, i, mode)
+        push(lent, 0)
+        var k = i
+        while k != first && sym.listing(sym.typ(id), 0) && alias_of(loan) != 0:
+            // Two arguments can bring the same list.
+            k = below(k)
+            let index = column.read(lists, STAMPS + k)
+            if k != 0 && k != first && index != WHOLE && index != column.read(lists, STAMPS + i):
+                pair_lists(lent, result_loan(id, k, mode))
+            if k == 0:
+                break
+        if slicing(sym.typ(id)) && !writeback.alias(loan):
             push(window_of(loan, key), 0)
-        i = after(i)
+        i = below(i)
     return id
+
+// The parameter can still have the list that goes out here. An element that a binding has taken
+// has left it, unless something of it has come back.
+func retain(id: Int, index: Int, loan: Int) -> Int
+uses io:
+    let key = parameter_key(id, index)
+    let condition = writeback.lent_under(loan)
+    if condition != 0 || !places.whole_element(writeback.part_path(loan)):
+        writeback.retain_list(key, writeback.under_shares(condition))
+    var i = places.next_alias(index + 1, 0)
+    while i != 0:
+        let back = places.loan_at(i)
+        let from = writeback.lender(back)
+        // A value of another parameter is no part of the element.
+        if from <= UNKNOWN || from > captures || !places.lender_stands(back) ||
+           places.next_alias(from - 65536, 0) != 0:
+            writeback.retain_list(key, writeback.under_lists(writeback.lent_under(back)))
+        i = places.next_alias(index + 1, i)
+    return loan
 
 // A result can name a parameter, but nothing that ends with this call.
 pub func leaving(t: Int, ty: Int) -> Int
@@ -1205,11 +1771,22 @@ uses io:
         let owner = writeback.lender(loan)
         let condition = writeback.lent_under(loan)
         let index = owner - 65537
+        if writeback.twin_type(loan) != 0 && sym.listing(ty, 0):
+            writeback.hand_out(writeback.twinned(id), writeback.under_lists(condition))
+        if owner > UNKNOWN && owner <= captures && sym.listing(ty, 0) &&
+           writeback.lent_path(loan) != WINDOW && sym.listing(leases.lent_type(loan), 0):
+            writeback.hand_list(parameter_key(id, index), condition)
+            retain(id, index, loan)
+        if writeback.alias(loan):
+            i = below(i)
+            continue
         if writeback.lent_path(loan) == WINDOW || slicing(ty) && explicit_borrow():
-            if index < sym.size(id) && sym.mode(id, index) != 3:
+            if owner < UNKNOWN:
+                writeback.claim(condition, t, sym.token(owner), writeback.OF_GLOBAL)
+            else if index >= 0 && index < sym.size(id) && sym.mode(id, index) != 3:
                 writeback.hand_out(writeback.windowed(parameter_key(id, index)), condition)
         if sheltered(loan) || writeback.lent_path(loan) == WINDOW:
-            i = after(i)
+            i = below(i)
             continue
         if owner == UNKNOWN:
             writeback.hand_out(writeback.foreign(id), condition)
@@ -1230,8 +1807,32 @@ uses io:
                     sym.lend_slice(id)
         else if owner <= captures:
             writeback.hand_out(id, condition)
-        i = after(i)
+        i = below(i)
     return ty
+
+// What one of these functions does with the lists of an argument, the function value can do.
+func forward_lists(id: Int, target: Int, index: Int) -> Int
+uses io:
+    let ty = sym.argtype(id, index)
+    if !sym.listing(ty, 0):
+        return id
+    let from = leases.formal_key(target, index)
+    let to = leases.formal_key(id, index)
+    writeback.hand_out(writeback.placing(to, writeback.OUTSIDE),
+        writeback.under(writeback.placing(from, writeback.OUTSIDE), 0))
+    for m in 0..<sym.size(id):
+        if sym.mode(id, m) == 2:
+            writeback.hand_out(writeback.placing(to, leases.formal_key(id, m)),
+                writeback.under(writeback.placing(from, leases.formal_key(target, m)), 0))
+    var words = 1
+    if sym.record(ty):
+        words = sym.returned(ty)
+    for offset in 0..<words:
+        let change = writeback.changing(writeback.field(from, offset, 0))
+        writeback.hand_out(writeback.changing(writeback.field(to, offset, 0)),
+            writeback.under(change, 0))
+    leases.forward_inner(ty, from, to)
+    return id
 
 // A function value can be any function of that type whose address is taken.
 pub func settle_loans() -> Int
@@ -1250,16 +1851,21 @@ uses io:
                 if sym.same_abi(id, target):
                     writeback.hand_out(writeback.foreign(id),
                         writeback.under(writeback.foreign(target), 0))
+                    writeback.hand_out(writeback.twinned(id),
+                        writeback.under(writeback.twinned(target), 0))
                     for k in 0..<sym.size(id) + 1:
                         let from = parameter_key(target, k)
                         let to = parameter_key(id, k)
                         writeback.hand_out(to, writeback.under(from, 0))
+                        writeback.forward_list(to, from)
                         writeback.hand_out(writeback.replacing(to),
                             writeback.under(writeback.replacing(from), 0))
                         writeback.hand_out(storing(to, false),
                             writeback.under(storing(from, false), 0))
                         writeback.hand_out(storing(to, true),
                             writeback.under(storing(from, true), 0))
+                        if k < sym.size(id):
+                            forward_lists(id, target, k)
                         for m in 0..<sym.size(id):
                             if k < sym.size(id) && sym.mode(id, m) == 2:
                                 let pair = writeback.installing(from, sym.key(target, m))

@@ -622,3 +622,152 @@ $ tetra run main.t4
 +         return x[0].len
 +     return 0
 . refuse use after move: cannot use consumed value 'x'
+= the text of a payload gets more owners, and the matched value keeps it
+. common
++
++ func maybe(i: Int) -> String?
++ uses alloc, mem:
++     return text(i)
++
++ func beside(v: String, n: Int, i: Int) -> Int
++ uses alloc, mem:
++     stir()
++     return look(v, i) + n
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let s = Sum.one(text(i))
++     let m = maybe(i)
++     var v = ""
++     var n = 0
++     match s:
++     case Sum.one(y):
++         for j in 0..<3:
++             v = y
++         if i % 3 == 0:
++             n += gone(y, i)
++     case _:
++         return 1
++     guard let t = m else:
++         return 1
++     n += beside(t, gone(t, i), i)
++     stir()
++     match s:
++     case Sum.one(y):
++         n += look(y, i)
++     case _:
++         return 1
++     if let u = m:
++         n += look(u, i)
++     return n + look(v, i)
+. run
+. narrow
+= a local hides the module with the same name
+: main.t4
++ module main
++
++ import lib.core.collections.order as order
++
++ struct Order:
++     ids: []Int
++     n: Int
++
++ func keep(ids: consume []Int) -> Int:
++     return ids.len
++
++ func main() -> Int uses alloc, mem:
++     var list = [3, 1, 2]
++     order.sort(list)
++     let order = Order(ids: [1, 2], n: list[0])
++     let n = keep(order.ids)
++     return n - order.ids.len
+$ tetra check -I @/. main.t4
+? 1
+_ main.t4:17:16: 'order': use after move: cannot use consumed value 'order.ids'
+= a text goes to a callee in each arm, and only what runs later reads it
+. common
++
++ func arms(v: consume String, i: Int) -> Int:
++     if i % 5 == 0:
++         return gone(v, i)
++     else if i % 5 == 1:
++         let n = gone(v, i)
++         return n + look(v, i)
++     match i % 5:
++     case 2:
++         return gone(v, v[0] as Int - 65 + i - i % 2)
++     case 3:
++         gone(v, i)
++     case _:
++         return gone(v, i)
++     return look(v, i)
++
++ func turns(v: consume String, i: Int) -> Int
++ uses alloc, mem:
++     var n = 0
++     for k in 0..<3:
++         let t = text(i).copy()
++         while n == 0:
++             n += gone(t, i)
++             break
++         if k == 2:
++             return n + gone(v, i) + look(t, i)
++         n += gone(v, i)
++     return n + 1
++
++ func risk(v: consume String, i: Int) -> Int throws String:
++     if i % 2 == 0:
++         throw v
++     return gone(v, i)
++
++ func fails(v: consume String, i: Int) -> Int:
++     return catch risk(v, i):
++     case _:
++         look(v, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     return arms(text(i).copy(), i) + turns(text(i).copy(), i) + fails(text(i).copy(), i)
+. run
+. narrow
+= a function value gives its text away, and the program reads the name again
+. common
++
++ func inside(v: consume String, i: Int) -> Int
++ uses alloc, mem:
++     let f = fn(q: Int) -> Int uses alloc, mem:
++         return gone(v, i) + q
++     let n = f(0) + f(0)
++     stir()
++     return n + look(v, i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = text(i)
++     let f = fn(q: Int) -> Int uses alloc, mem:
++         return gone(a, i) + q
++     let n = f(0) + f(0)
++     stir()
++     return n + look(a, i) + inside(text(i).copy(), i)
+. run
+. narrow
+= a function value takes a list or a text over and also has the text of a callee
+. common
++
++ func lent(a: borrow String, b: consume String, i: Int) -> Int
++ uses alloc, mem:
++     let f = fn(q: Int) -> Int uses alloc, mem:
++         return look(a, i) + gone(b, i) + q
++     return f(0) + f(0)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = text(i)
++     let l = bytes(i)
++     let f = fn(q: Int) -> Int uses alloc, mem:
++         return gone(a, i) + l[0] as Int - 65 - i % 2 + q
++     let n = f(0) + f(0)
++     stir()
++     return n + lent(a, text(i).copy(), i)
+. run
+. narrow

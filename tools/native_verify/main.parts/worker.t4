@@ -691,7 +691,16 @@ uses io:
 func run_once(row: Int, job: Int) -> Int
 uses io:
     make_work(row)
-    let code = attempt_kind(row, job)
+    var code = attempt_kind(row, job)
+    if covering && !observing && (code == FAILED || code == INCOMPLETE):
+        // The verdict belongs to the test alone, so a failure counts only without an observer.
+        if code == FAILED:
+            save_coverage(col.at(job_from, job), col.at(job_to, job), false)
+        covering = false
+        if settle(row, PASSED) != PASSED:
+            return FAILED
+        make_work(row)
+        code = attempt_kind(row, job)
     let short = code == FAILED && memory_was_short()
     if code != MOVED && !short:
         return settle(row, code)
@@ -708,6 +717,7 @@ uses io:
     if settle(row, PASSED) != PASSED:
         return FAILED
     leave_memory(row)
+    covering = false
     let begin = clock.now()
     if !prepare(row):
         return FAILED
@@ -813,6 +823,9 @@ uses io:
 
 func record_pass(row: Int) -> Int
 uses io:
+    if covering && !observing:
+        save_coverage(col.at(job_from, job_number), col.at(job_to, job_number), true)
+        covering = false
     let map = save_map(row, lane_view, used_programs)
     record_proof(product_key(row, lane_view, used_programs), row, map)
     return record_proof(source_key(row, lane_view), row, map)
@@ -927,6 +940,7 @@ uses io, link:
                     open_lane(lane_view, own_slot)
                     sync_lane(compiler_hash != 0, group_path(job))
                 settle_place(row)
+                covering = wants_record(row)
                 if col.at(kinds, row) == SOURCE:
                     run_source(job)
                 else:

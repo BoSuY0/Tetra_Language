@@ -3,6 +3,7 @@
 module link.interface_values
 
 import base.spelling as str
+import check.labels as labels
 import check.lexer as lex
 import base.output as bin
 import link.interface_rules as rules
@@ -171,7 +172,7 @@ uses io:
         let n = sym.field_index(ty - 32, t + 1)
         if n < 0:
             return absent()
-        path = field(path, str.token(t + 1))
+        path = field(path, labels.token(t + 1))
         ty = sym.argtype(ty - 32, n)
         t += 2
     return Source(index: base.index, path: path, ty: ty)
@@ -182,5 +183,5 @@ uses io:
 
 pub func spelling(id: Int, ref0: Source) -> Int
 uses io:
-    let name = str.token(sym.argname(id, ref0.index))
+    let name = labels.token(sym.argname(id, ref0.index))
     return field(name, ref0.path)

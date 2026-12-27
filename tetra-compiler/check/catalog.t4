@@ -11,7 +11,7 @@ import check.dynamic as dynamic
 import check.members as members_ir
 import check.suite as suite
 import check.ui as ui
-import link.global_assembly as global_assembly
+import check.global_assembly as global_assembly
 import check.layout as layout
 import check.constants as constants
 import check.defaults as defaults
@@ -43,6 +43,7 @@ import check.variants as variants
 import check.actor_types as schemas
 import check.raw as raw
 import check.roots as roots
+import check.scopes as scopes
 import check.regions as regions
 import check.tuples as tuples
 import check.symbols as sym
@@ -51,6 +52,8 @@ import check.signature as sig
 import check.constraints as constraints
 import check.widths as widths
 
+// The declarations of core have a number behind all modules, so nobody counts them as one.
+const BUILTINS: Int = MODULES - 1
 var first: [MODULES]Int
 var last: [MODULES]Int
 var origins: [MODULES]Int
@@ -88,7 +91,6 @@ var heap_unit: Int
 var heap_abilities: Int
 var counter_unit: Int
 var buffer_pool: Int
-var tls_missing: Bool
 var fault_unit: Int
 var signal_part: Bool
 var presenters: [MODULES]u8
@@ -354,8 +356,21 @@ func standard(a: Int, n: Int) -> Int:
         return 6
     return 0
 
+// An initializer goes on while the lines are indented. A line can also close its list or call.
+func pass_initializer() -> Int
+uses io:
+    while lex.kind(lex.at()) != 0:
+        let t = lex.at()
+        if lex.col(t) <= 1 && !lex.is(t, lex.CLOSE) && !lex.is(t, lex.RIGHT):
+            break
+        lex.take()
+    return 0
+
+// The module with this name, or zero. A local value can have the name of a module and hides it.
 pub func resolve(owner: Int, alias: Int) -> Int
 uses io:
+    if sym.local_name(alias):
+        return 0
     return sym.namespace(owner, alias)
 
 func path_part() -> Int
@@ -443,7 +458,7 @@ uses io:
     if resident.active():
         resident.remember(a, z - a + 1, target, width > 0 && target == resident.target())
     if target > total:
-        if target >= MODULES:
+        if target >= BUILTINS:
             return lex.error(a, "module limit")
         total = target
         routes[target] = standard(a, z)
@@ -989,6 +1004,8 @@ uses io:
 
 func external(exported: Bool) -> Int
 uses io:
+    if unit == BUILTINS:
+        return builtin_block()
     manifest.external(lex.at())
     lex.need("\"C\"")
     lex.need(":")
@@ -996,7 +1013,7 @@ uses io:
         return lex.syntax(lex.at(), "expected extern declarations")
     while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > 1:
         let public = lex.skip(lex.PUB) || exported
-        if lex.accept("static"):
+        if lex.skip(lex.STATIC):
             let immutable = lex.skip(lex.CONST)
             let variable = lex.ident()
             lex.need(":")
@@ -1066,7 +1083,7 @@ uses io:
         if lex.skip(lex.SEMICOLON):
             continue
         let indent = lex.col(lex.at())
-        if is_protocol && lex.accept("type"):
+        if is_protocol && lex.skip(lex.TYPE):
             methods.associate(requirement, lex.ident())
             continue
         let suspends = lex.skip(lex.ASYNC)
@@ -1375,13 +1392,9 @@ uses io:
     lex.need("tls_linked")
     lex.need("(")
     lex.need(")")
-    tls_missing = !link_inputs.tls_linked()
-    if tls_missing:
+    if !link_inputs.tls_linked():
         return 0
     return 1
-
-pub func without_tls() -> Bool:
-    return tls_missing
 
 func global_decl(exported: Bool) -> Int
 uses io:
@@ -1427,14 +1440,16 @@ uses io:
     let owned = sym.slice(ty) || ty == 3 && !image ||
         sym.record(ty) && (assigned || n != 0 || sym.carries_view(ty, 0)) &&
         members_ir.rooted(ty)
-    if owned && members_ir.supported() && !lex.is(word, lex.CONST):
+    // The first instructions of the program also make a record without storage of its own.
+    let made = assigned && n == 0 && sym.record(ty) && !sym.fixed(ty) &&
+        !lex.is(lex.at() + 1, lex.NONE)
+    if (owned || made) && members_ir.supported() && !lex.is(word, lex.CONST):
         if n > 0:
             ty = tuples.fixed(start_type, ty, n)
         var init_start = 0
         if lex.skip(lex.ASSIGN):
             init_start = lex.at()
-            while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > 1:
-                lex.take()
+            pass_initializer()
             if lex.at() == init_start:
                 return lex.syntax(name, "expected a global initializer")
         roots.declare(id, ty, init_start, lex.at(), category == 1 || immutable)
@@ -1461,8 +1476,7 @@ uses io:
         if lex.kind(start) != 1 || sym.kind(ty - 65568) == sym.C_CALLBACK:
             return lex.syntax(start, "expected a named Tetra function or a closure")
         lex.take()
-        while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > 1:
-            lex.take()
+        pass_initializer()
         constants.initialize(id, start)
     else if lex.skip(lex.ASSIGN):
         if variants.optional(ty) && lex.skip(lex.NONE):
@@ -1501,7 +1515,7 @@ uses io:
 
 pub func inject(offset: Int) -> Int
 uses io:
-    if total >= MODULES - 1 || injected != 0:
+    if total >= BUILTINS - 1 || injected != 0:
         return errors.fail("cannot insert transport module")
     unit = total
     total += 1
@@ -1524,7 +1538,7 @@ uses io:
 
 pub func package_member(offset: Int, source: Int) -> Int
 uses io:
-    if total >= MODULES - 1:
+    if total >= BUILTINS - 1:
         return errors.fail("test package module limit")
     total += 1
     test_sources[total] = source + 1
@@ -1587,6 +1601,10 @@ uses io:
             return errors.fail("unverified actor runtime")
         // The scheduler and its verified parts have their own internal I/O.
         // Project code still needs authority for every actor/task operation.
+        manifest.generated(unit)
+    if unit == BUILTINS:
+        if !finder.pinned(offset, pins.BUILTINS):
+            return errors.fail("unverified declarations of the builtins")
         manifest.generated(unit)
     if unit == interpolation_unit:
         if !finder.pinned(offset, pins.INTERPOLATION):
@@ -1788,15 +1806,19 @@ func heap_part(i: Int) -> String:
 
 func runtime_module(module_path: borrow String, leaf: borrow String, lane: Int) -> Int
 uses io:
-    if total >= MODULES - 1:
+    if total >= BUILTINS - 1:
         return errors.fail("module limit")
-    let position = corpus.append(module_path)
     total += 1
-    first[total] = position
-    last[total] = position + module_path.len
-    origins[total] = lex.name(lex.span(corpus.append(leaf), leaf.len, 1))
-    routes[total] = lane
-    return total
+    return runtime_name(total, module_path, leaf, lane)
+
+func runtime_name(id: Int, module_path: borrow String, leaf: borrow String, lane: Int) -> Int
+uses io:
+    let position = corpus.append(module_path)
+    first[id] = position
+    last[id] = position + module_path.len
+    origins[id] = lex.name(lex.span(corpus.append(leaf), leaf.len, 1))
+    routes[id] = lane
+    return id
 
 // Only this pinned leaf can lower the trace table and signal-safe calls.
 pub func faults(signals: Bool) -> Int
@@ -1855,7 +1877,8 @@ uses io:
     let started = timing.tick()
     defer:
         timing.took(24, started)
-    if unit != actors:
+    // A declaration of a builtin needs no runtime. Its call does.
+    if unit != actors && unit != BUILTINS:
         var t = lex.at()
         var scheduler = false
         var in_effects = false
@@ -1972,8 +1995,8 @@ uses io:
             continue
         if lex.skip(lex.SEMICOLON):
             continue
-        if test_sources[id] != 0 && !lex.is(lex.at(), lex.TEST) &&
-           !lex.eq(lex.at(), "bench") && !lex.is(lex.at(), lex.FUNC):
+        if test_sources[id] != 0 && lex.declares(lex.at()) != lex.IS_TEST &&
+           !lex.is(lex.at(), lex.FUNC):
             return lex.error(lex.at(), "unsupported package test declaration")
         let exposed = lex.eq(lex.at() + 1, "export") && exporting()
         if lex.is(lex.at(), lex.AT) && lex.eq(lex.at() + 1, "surface_text_intrinsic"):
@@ -1989,7 +2012,7 @@ uses io:
             if !lex.accept("cfg"):
                 shader.parse(unit, names[unit], ends[unit])
                 continue
-            if !guards.read(unit == actors, unit == heap_unit, futures()):
+            if !guards.read(unit == actors || unit == BUILTINS, unit == heap_unit, futures()):
                 guards.skip_declaration()
                 continue
         let exported = lex.skip(lex.PUB)
@@ -2000,7 +2023,10 @@ uses io:
                 return lex.syntax(key, "expected a public declaration attribute")
             lex.take()
             attrs.read()
-        if !exported && !attrs.pending() && lex.accept("capsule"):
+        // The table of words decides what is a declaration, so the tools know it too.
+        let declares = lex.declares(lex.at())
+        if !exported && !attrs.pending() && declares == lex.IS_CAPSULE:
+            lex.take()
             manifest.capsule(id, 1)
             continue
         if attrs.pending() && !lex.is(lex.at(), lex.VAR) && !lex.is(lex.at(), lex.FUNC) &&
@@ -2015,15 +2041,15 @@ uses io:
             lex.need(")")
             lex.skip(lex.SEMICOLON)
             continue
-        if lex.accept("extern"):
+        if lex.skip(lex.EXTERN):
             external(exported)
             continue
         if lex.skip(lex.ASYNC):
             lex.need("func")
             sensitive.asynchronous(function(exported, 1, 0))
             continue
-        let benchmark = lex.accept("bench")
-        if benchmark || lex.skip(lex.TEST):
+        if declares == lex.IS_TEST:
+            let benchmark = lex.is(lex.take(), lex.BENCH)
             let label = lex.take()
             if exported || lex.kind(label) != 3:
                 return lex.syntax(label, "expected a test name")
@@ -2040,7 +2066,10 @@ uses io:
                     suite.register(label, manifest.test_effects(), benchmark, owner, unit)
             lex.skip_block(braces, 1)
             continue
-        if lex.accept("typealias"):
+        if declares == lex.IS_ALIAS:
+            if lex.is(lex.take(), lex.TYPE):
+                type_alias(exported)
+                continue
             let name = type_name()
             if lex.eq(name, "Int"):
                 return lex.error(name, "reserved type name")
@@ -2051,13 +2080,16 @@ uses io:
                 lex.take()
             sym.bind(alias, lex.at())
             continue
-        if lex.accept("extension"):
+        if declares == lex.IS_EXTENSION:
+            lex.take()
             members(exported, false)
             continue
-        if lex.accept("protocol"):
+        if declares == lex.IS_PROTOCOL:
+            lex.take()
             members(exported, true)
             continue
-        if lex.accept("impl"):
+        if declares == lex.IS_IMPL:
+            lex.take()
             let scope = gen.extension_start(unit)
             let receiver = gen.extension_type(scope, type_id())
             lex.need(":")
@@ -2074,28 +2106,29 @@ uses io:
             gen.implementation(scope, receiver, target, protocol_name, list)
             gen.extension_end()
             continue
-        if lex.accept("type"):
-            type_alias(exported)
-            continue
-        if lex.accept("repr"):
+        if lex.skip(lex.REPR):
             representation(exported)
             continue
-        if lex.accept("union"):
-            record(exported, sym.UNION)
+        if declares == lex.IS_STRUCT:
+            var layout0 = 0
+            if lex.is(lex.take(), lex.UNION):
+                layout0 = sym.UNION
+            record(exported, layout0)
             continue
-        if lex.accept("state") || lex.accept("view"):
-            ui_declaration(exported, lex.eq(lex.at() - 1, "view"))
+        if declares == lex.IS_STATE || declares == lex.IS_VIEW:
+            lex.take()
+            ui_declaration(exported, declares == lex.IS_VIEW)
             continue
-        if lex.skip(lex.STRUCT):
-            record(exported, 0)
-            continue
-        if lex.skip(lex.ENUM):
+        if declares == lex.IS_ENUM:
+            lex.take()
             enumeration(exported)
             continue
-        if lex.accept("service"):
+        if declares == lex.IS_SERVICE:
+            lex.take()
             service(exported)
             continue
-        if lex.accept("actor"):
+        if declares == lex.IS_ACTOR:
+            lex.take()
             actor_prefix = lex.ident()
             lex.need(":")
             let indent = lex.col(lex.at())
@@ -2124,12 +2157,12 @@ uses io:
                 actor_api.state_method(state_base, member)
             actor_prefix = 0
             continue
-        if lex.skip(lex.FUNC) || lex.skip(lex.FUN) || lex.skip(lex.FN) || lex.accept("closure"):
+        if declares == lex.IS_FUNCTION:
+            lex.take()
             let fn_id = function(exported, 1, 0)
             if attrs.pending():
                 attrs.attach(fn_id)
-        else if lex.is(lex.at(), lex.VAR) || lex.eq(lex.at(), "property") ||
-           lex.is(lex.at(), lex.CONST) || lex.is(lex.at(), lex.VAL):
+        else if declares == lex.IS_GLOBAL && !lex.is(lex.at(), lex.STATIC):
             global_decl(exported)
         else:
             return lex.syntax(lex.at(), "expected declaration")

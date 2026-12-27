@@ -9,7 +9,7 @@ import check.allocator as allocator
 import check.code as ir
 import check.elements as elements
 import base.output as bin
-import opt.placement as placement
+import check.escape as escape
 import base.column as column
 import base.diagnostic as diagnostic
 import base.errors as errors
@@ -136,7 +136,7 @@ uses io:
             return -b as i64 * 8i64
         return b as i64 * 8i64
     if tag == ir.NEW:
-        let count0 = placement.length(i)
+        let count0 = escape.length(i)
         if count0 < 0:
             return -1i64
         var width = ir.scalar_width(a)
@@ -144,7 +144,7 @@ uses io:
             width = stored.stride(sym.collection(a))
         return width as i64 * count0 as i64
     if tag == ir.ISLAND_OPEN:
-        return placement.length(i) as i64
+        return escape.length(i) as i64
     if tag == ir.RAW_SLICE || tag == ir.WINDOW || tag == ir.REPLACE_SLICE:
         return 16i64
     if tag == ir.ENCLOSE:

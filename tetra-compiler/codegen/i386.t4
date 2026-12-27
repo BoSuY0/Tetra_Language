@@ -37,7 +37,7 @@ import link.linux32 as elf
 import codegen.objects as objects
 import link.reloc as place
 import codegen.tobj as tobj
-import opt.lifetime as lifetime
+import check.lifetime as lifetime
 import check.stack as stack
 import base.host as host
 import base.errors as errors

@@ -51,7 +51,7 @@ _ {REASON}
 + func main() -> Int:
 +     {CALL}
 +     return 0
-. refused requires unsafe
+. refused unsafe
 %
 : access.t4
 + func main() -> Int uses mmio:

@@ -112,6 +112,10 @@ needs dare(
 refusal use after move
 needs dare(
 refusal use after the storage
+// A String that a call returns can be a part of its argument. The function mixed_Text() returns
+// its argument every other time, so its result ends with the variable that it got.
+needs mixed_Text(
+refusal use after the storage
 needs dare(
 refusal unaliased collection ownership required: an earlier turn
 needs dare(
@@ -124,6 +128,10 @@ needs dare(
 refusal outer owner must be reinitialized
 needs dare(
 refusal cannot consume a borrowed slice
+needs dare(
+refusal the change would reach two lists
+needs dare(
+refusal the call would change two lists
 
 type Own 100 $T
 func make_Own(k: Int) -> $T
@@ -915,6 +923,43 @@ uses alloc, mem:
     stir()
     return weigh(taken) - want(m)
 
+func hand_Many(t: Many<$T>, m: Int) -> Many<$T>
+uses alloc, mem:
+    if m == 0:
+        return make_Many(m)
+    return t
+
+func wrap_Many(t: Many<$T>, m: Int) -> Many<$T>
+uses alloc, mem:
+    return Many<$T>(a: make(m), b: make_Boxed(m), c: t.c)
+
+func give_Many(t: consume Many<$T>, m: Int) -> Many<$T>
+uses alloc, mem:
+    var b = t
+    return b
+
+func late_Many(t: Many<$T>, m: Int) -> Many<$T>
+uses alloc, mem:
+    let b = hand_Many(t, m)
+    return wrap_Many(b, m)
+
+func ends_Many(t: consume Many<$T>, m: Int) -> Int
+uses alloc, mem:
+    var b = t
+    return pull(b, 1, m)
+
+func room_Many(m: Int) -> []Many<$T>
+uses alloc, mem:
+    var l = core.collection_new<Many<$T>>(2)
+    l[0] = make_Many(m)
+    l[1] = make_Many(m)
+    return l
+
+func shelve_Many(l: inout []Many<$T>, t: Many<$T>) -> Int
+uses alloc, mem:
+    l[0] = t
+    return 0
+
 func pack(m: Int) -> (Int, Many<$T>)
 uses alloc, mem:
     return (m, make_Many(m))
@@ -1367,6 +1412,170 @@ step 4 l=name x=name
         grow({l}o, 3, {index})
         n += weigh({x}) - want({l}m)
 
+// A part of an element is a place. The value can read the old part, and the index can call.
+unless callback
+step 6 a=open:Recs
+    {a}[{0|1}].v = {like *Own a}
+
+unless callback
+step 6 a=open:Recs
+    {a}[{0|1}].o = {like *Maybe a}
+    {a}[{0|1}].n += {index}
+    {a}[{0|1}].o = none
+
+step 6 a=open:Recs
+    {a}[{0|1}].s = {a}[{0|1}].s + ""
+    stir()
+
+step 6 a=open:Recs
+    {a}[stir() + {0|1}].s = {like *Text a}
+
+unless callback
+step 6 a=open:List
+    {a}[{0|1|2}] = {like *Own a}
+
+unless callback
+step 5 a=open:Many
+    {a}.c[stir() + {0|1|2}] = {like *Own a}
+
+unless callback
+step 4 a=open:Wide
+    {a}.h.c[{0|1|2}] = {like *Own a}
+
+unless callback
+step 4 l=name
+    var {l} = core.collection_new<Many<$T>>(2)
+    {l}[0] = make_Many({mark})
+    {l}[1] = make_Many({mark})
+    {l}[{0|1}].b.value = {new !Own}
+    {l}[{0|1}].c[{0|1|2}] = {new !Own}
+    {l}[{0|1}].c = make_List({mark})
+    stir()
+    n += look_Many({l}[0], {mark}) + look_Many({l}[1], {mark})
+
+// The name of a text in an element keeps the text.
+step 6 a=open:Recs x=let:Text
+    let {x.mark} = {a.mark}
+    let {x} = {a}[{0|1}].s
+    {a}[{0|1}].s = {like *Text a}
+
+step 4 a=old:Recs x=let:Text
+    let {x.mark} = {a.mark}
+    let {x} = {a}[{0|1}].s
+
+needs :String
+step 4 x=inner:Own a=open:Recs
+    let {x.mark} = {a.mark}
+    if let {x} = {a}[{0|1}].o:
+        {block 3 x}
+
+needs :String
+step 3 x=let:Own a=open:List
+    let {x.mark} = {a.mark}
+    let {x} = {a}[{0|1|2}]
+    {a}[{0|1|2}] = {like *Own a}
+
+// The loop goes over the old text.
+step 4 a=open:Recs j=name c=name
+    var {j} = 0
+    var {j}n = 0
+    for {c} in {a}[{0|1}].s:
+        if {j} == 0:
+            {a}[{0|1}].s = {like *Text a}
+            stir()
+            {j}n = {c} as Int
+        {j} += 1
+        if {j} == 25:
+            n += {j}n - {c} as Int
+
+step 3 a=open:Rec j=name c=name
+    var {j} = 0
+    var {j}n = 0
+    for {c} in {a}.s:
+        if {j} == 0:
+            {a}.s = {like *Text a}
+            stir()
+            {j}n = {c} as Int
+        {j} += 1
+        if {j} == 25:
+            n += {j}n - {c} as Int
+
+// A list leaves the field of a record, which can get another one.
+unless callback
+step 4 l=name o=name
+    var {l} = make_Many({mark})
+    var {o} = make_Many({mark})
+    {l}.c = {o}.c
+    n += look_Boxed({o}.b, {mark}) + look_Many({l}, {mark})
+
+unless callback
+step 4 l=name o=name
+    let {l}m = {index}
+    var {l} = make_Many({mark})
+    var {o} = make_Many({mark})
+    {l}.c = {o}.c
+    {o}.c = make_List({l}m)
+    stir()
+    n += look_List({o}.c, {l}m) + look_Many({l}, {mark})
+
+unless callback
+step 3 l=name o=name j=count
+    var {l} = make_List({mark})
+    for {j} in 0..<3:
+        var {o} = make_Many({mark})
+        if {j} == ({index}) & 1:
+            {l} = {o}.c
+        stir()
+        n += look_Boxed({o}.b, {mark})
+    n += look_List({l}, {mark})
+
+// Both operands are one text.
+step 5 a=old:Text
+    n += ({a} + {a}).len - {a}.len * 2
+
+step 3 a=open:Text
+    {a} = "" + {a} + ""
+
+// A name is free again behind its block, also for another type.
+unless callback
+step 4 l=name
+    if {index} & 1 == 0:
+        let {l} = make({mark})
+        stir()
+        n += weigh({l}) - want({mark})
+    else:
+        let {l} = pick({index}) + ""
+        stir()
+        n += {l}.len - 25
+    let {l} = {mark}
+    n += {l} - ({mark})
+
+// An arm leaves the block instead of giving a value.
+unless callback
+step 6 x=let:Own
+    let {x.mark} = {mark}
+    let {x} = catch risky_Own({new !Own}, {index}):
+    case _:
+        {block 1}
+        {stop}
+
+step 4 x=let:Text
+    let {x.mark} = {mark}
+    let {x} = catch risky_Text({new !Text}, {index}):
+    case _:
+        {stop}
+
+unless callback
+step 4 x=let:Own y=inner:Own
+    let {x.mark} = {mark}
+    let {y.mark} = {mark}
+    let {x} = match {new =Maybe}:
+    case some({y}):
+        {y}
+    case none:
+        {block 1}
+        {stop}
+
 // The new value takes a part of the old one, or of its neighbor.
 unless callback owner
 step 4 l=name
@@ -1719,6 +1928,72 @@ step 1 x=name j=count
         n += dare(look_Own({x}a.1.{a|c[1]}, {x}m))
         {x}b = {x}a.1
         {stir()|break|break}
+
+// A call returns a list of its argument, and one of the two owners changes it.
+unless callback
+step 2 x=name
+    let {x}m = {mark}
+    let {x}a = pack({x}m)
+    var {x}b = {hand|wrap|late}_Many({x}a.1, {x}m)
+    n += pull({x}b, 1, {x}m)
+    n += dare(look_Own({x}{a.1.c[1]|a.1.c[1]|a.1.a|b.a|b.c[0]}, {x}m))
+
+unless callback
+step 1 x=name
+    let {x}m = {mark}
+    let {x}a = pack({x}m)
+    n += ends_Many({hand|wrap|late}_Many({x}a.1, {x}m), {x}m)
+    n += dare(look_Own({x}{a.1.c[1]|a.1.a|a.1.c[0]}, {x}m))
+
+unless callback guard handled
+step 1 x=name j=count
+    let {x}m = {mark}
+    let {x}a = pack({x}m)
+    var {x}b = make_Many({x}m)
+    for {j} in 0..<3:
+        n += pull({x}b, 1, {x}m)
+        n += dare(look_Own({x}{a.1.c[1]|b.c[0]}, {x}m))
+        {x}b = {hand|wrap|late}_Many({x}a.1, {x}m)
+        {stir()|stir()|break}
+
+// An element of a list has a list of a variable, and one of the two owners changes it.
+unless callback
+step 2 x=name
+    let {x}m = {mark}
+    var {x}a = make_Many({x}m)
+    var {x}l = room_Many({x}m)
+    shelve_Many({x}l, {x}a)
+    n += pull({x}a, 1, {x}m)
+    n += dare(look_Own({x}{l[0].c[1]|l[0].c[1]|l[0].a|l[1].c[1]|a.a|a.c[0]}, {x}m))
+
+unless callback
+step 2 x=name
+    let {x}m = {mark}
+    var {x}a = make_Many({x}m)
+    var {x}l = room_Many({x}m)
+    {x}l[0] = {x}a
+    var {x}e = {x}l[{0|0|1}]
+    n += pull({x}e, 1, {x}m)
+    n += dare(look_Own({x}{a.c[1]|a.a|l[0].c[1]|l[0].a|l[1].c[1]|e.c[0]}, {x}m))
+
+// Only one of two owners gets a list of its own and changes it.
+unless callback guard handled
+step 2 x=name
+    let {x}m = {mark}
+    let {x}a = pack({x}m)
+    var {x}b = {x}a.1
+    {x}b.c = make_List({x}m)
+    n += pull({x}b, 1, {x}m) + look_Many({x}a.1, {x}m)
+
+unless callback
+step 2 x=name j=count
+    let {x}m = {mark}
+    var {x}b = make_Many({x}m)
+    for {j} in 0..<3:
+        n += pull({x}b, 1, {x}m)
+        let {x}a = pack({x}m)
+        {x}b = {x}a.1
+        n += look_Many({x}b, {x}m)
 
 last a=old
     n += look_{a.name}({a}, {a.mark})

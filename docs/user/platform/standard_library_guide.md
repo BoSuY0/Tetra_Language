@@ -177,6 +177,11 @@ generated docs run.
   - **Example:** `examples/cli/stdlib/crypto_digests.tetra`
   - **Effects:** `none`
 
+- **Need:** Bounds and digits for the JSON and HTTP writers of byte buffers
+  - **Import:** `import lib.core.data.text_output as text_output`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
+
 - **Need:** Decode and construct service replies
   - **Import:** `import lib.core.econet.channel as channel`
   - **Example:** `examples/cli/stdlib/module_contracts.tetra`
@@ -376,6 +381,11 @@ generated docs run.
   - **Import:** `import lib.core.string as string`
   - **Example:** `examples/cli/stdlib/data.tetra`
   - **Effects:** `alloc, mem`
+
+- **Need:** Unicode 17 properties of a code point
+  - **Import:** `import lib.core.base.unicode as unicode`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `none`
 
 - **Need:** UTF-8 scalar validation shared by slices and native wire buffers
   - **Import:** `import lib.core.string.utf8 as utf8`
@@ -1503,6 +1513,9 @@ Entries:
   - Pass status: `0` when both `i32` values are equal
   - Fail status: `1` when they differ
 
+Use `assert_eq<T>` and `assert_ne<T>` for types with equality. Use `assert_ok`
+and `assert_err` to check for a zero or nonzero `Int` status, respectively.
+
 Use `testing.combine(lhs, rhs)` to merge status values. It returns `lhs` when `lhs` is non-zero,
 otherwise it returns `rhs`, so the first failing status is preserved and later checks run only as
 far as the caller chooses to evaluate them.
@@ -1523,6 +1536,47 @@ or seconds and has no effects.
   negative, it returns `0`; if a positive result would overflow `Int`, it returns `2147483647`;
   otherwise it returns the summed millisecond duration. A negative `base` can still recover when a
   positive `delta` makes the sum non-negative.
+
+## Native Library Examples
+
+On Linux x86-64, build the file tools with:
+
+```sh
+./tetra build -o .cache/tfind examples/cli/stdlib/tfind.tetra
+./tetra build -o .cache/tgrep examples/cli/stdlib/tgrep.tetra
+```
+
+`tfind [--] ROOT [NAME]` walks directories without following symbolic links.
+If you supply `NAME`, it compares each entry's full name. `tgrep [-i] [--]
+NEEDLE [FILE]` searches a file or standard input. `-i` ignores ASCII letter
+case. The tool returns `1` if no line matches and `2` on error. It rejects
+lines longer than 1 MiB.
+
+`lib.core.os.args_into` reads NUL-separated arguments from Linux procfs into a caller
+buffer. `lib.core.cli` reads byte ranges from that buffer and respects `--`.
+`lib.core.fs` accepts NUL-terminated paths as byte slices, including paths with
+non-UTF-8 bytes. Pair each successful `open` with `close`. Use separate storage
+for each directory cursor and output buffer. For `read_all`, supply one byte
+beyond the maximum accepted length so the function can detect excess input.
+Use `mmap_read` only while the file size is stable. It unmaps before returning.
+
+`lib.core.string.StringBuf` owns its UTF-8 bytes. Its append operations return
+`false` when the input is malformed or does not fit. Use `copy_with_capacity`
+to make a larger buffer. `lib.core.fmt` writes decimal integers and substitutes
+string arguments into `{}` slots in a caller buffer. `lib.core.json.value`
+validates a complete JSON document and indexes it in a caller token table.
+It keeps numbers as source bytes. It does not reject duplicate object keys.
+
+On Linux x86-64, `instant_now` reads the monotonic clock and `system_time_now`
+reads UTC. Use `duration_between` with monotonic samples and `format_iso8601`
+with UTC samples. `lib.core.crypto.fill_random` fills a caller buffer with
+bytes from the Linux kernel. If it returns an error, discard the partial data.
+
+`lib.core.tls` uses system OpenSSL. Build programs that use this module with `-l ssl -l crypto`.
+Without these options every context has the status `UNAVAILABLE`. The client uses the system trust
+store by default and verifies the server DNS name. Close each context and stream once, and close the
+underlying socket separately. Configure socket timeouts and handle SIGPIPE before using the blocking
+transport.
 
 ## Experimental Mirrors
 

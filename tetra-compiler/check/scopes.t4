@@ -24,6 +24,25 @@ pub func activate(id: Int) -> Int:
     active = id
     return id
 
+// The kind with this name, or zero.
+pub func named(group: Int, action: Int) -> Int
+uses io:
+    if lex.eq(group, "fs"):
+        if lex.eq(action, "read"):
+            return FS_READ
+        if lex.eq(action, "write"):
+            return FS_WRITE
+    if lex.eq(group, "env"):
+        if lex.eq(action, "read"):
+            return ENV_READ
+        if lex.eq(action, "write"):
+            return ENV_WRITE
+    if lex.eq(group, "net") && lex.eq(action, "connect"):
+        return CONNECT
+    if lex.eq(group, "ffi") && lex.eq(action, "allow"):
+        return FOREIGN
+    return 0
+
 pub func policy() -> Int:
     return active
 
@@ -251,6 +270,15 @@ pub func covers(owner: Int, kind: Int, t: Int) -> Bool:
             return true
         i = next[i]
     return false
+
+// One argument of a builtin. Kind zero has no limit.
+pub func argument(kind: Int, start: Int, end: Int) -> Int
+uses io:
+    if kind == 0:
+        return 0
+    if kind == CONNECT:
+        return connect(0, start, end)
+    return require(kind, start, end)
 
 pub func require(kind: Int, start: Int, end: Int) -> Int
 uses io:

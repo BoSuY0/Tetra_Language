@@ -15,11 +15,11 @@ const CHECKS: Int = 4479
 
 func pinned(part: Int) -> Int:
     if part == 1:
-        return 1057
+        return 1056
     if part == 2:
-        return 1112
+        return 1114
     if part == 3:
-        return 1175
+        return 1174
     return CHECKS - pinned(1) - pinned(2) - pinned(3)
 
 func main() -> Int
@@ -30,7 +30,7 @@ uses io, link:
     t.require(parts == 4, "the checks are pinned for four parts")
     book.divide(part, parts)
     let path = s.literal("testdata/selfhost/obligations.entries")
-    let pin = "a66b9f71d9454a0868f386fa9320d36dc682a3ddb60f2025418f2c24207c3493"
+    let pin = "501aa94324242fa330cd21338e5c6ffbbbbe6aab18b67538c8d30ceecb8a40d7"
     let reviewed = s.is(content.hash(s.text(paths.read(path))), pin)
     let failures = book.run(path, false)
     t.log("obligation cases", book.count_cases())

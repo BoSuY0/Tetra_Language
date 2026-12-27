@@ -2,7 +2,6 @@
 // separately so graph traversal never depends on the current input buffer.
 module build.capsule
 
-import base.document as data
 import build.fields as line
 import build.grants as grants
 import base.paths as paths

@@ -7,7 +7,7 @@
       ],
       "docs_refs": [
         "docs/spec/runtime/actors.md",
-        "docs/user/async_actors_guide.md"
+        "docs/user/platform/async_actors_guide.md"
       ],
       "evidence_refs": [
         "docs/spec/runtime/actors.md",
@@ -35,12 +35,11 @@
       ],
       "docs_refs": [
         "docs/spec/runtime/actors.md",
-        "docs/user/async_actors_guide.md"
+        "docs/user/platform/async_actors_guide.md"
       ],
       "evidence_refs": [
         "scripts/release/native-actor-platform-linux-x64-gate.sh",
-        "testdata/selfhost/native_actor_net.t4",
-        "runtime/actorbroker/tests/remote_lifecycle.rs"
+        "testdata/selfhost/native_actor_net.t4"
       ],
       "id": "distributed_actor_runtime_linux_x64",
       "nonclaims": [
@@ -115,7 +114,7 @@
       ],
       "docs_refs": [
         "docs/spec/runtime/actors.md",
-        "docs/user/async_actors_guide.md"
+        "docs/user/platform/async_actors_guide.md"
       ],
       "evidence_refs": [
         "docs/spec/runtime/actors.md"
@@ -138,7 +137,7 @@
       ],
       "docs_refs": [
         "docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md",
-        "docs/user/async_actors_guide.md"
+        "docs/user/platform/async_actors_guide.md"
       ],
       "evidence_refs": [
         "docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md",
@@ -506,7 +505,7 @@
   ],
   "docs_refs": [
     "docs/spec/runtime/actors.md",
-    "docs/user/async_actors_guide.md",
+    "docs/user/platform/async_actors_guide.md",
     "docs/audits/runtime/actors/actor-runtime-production-boundary-v1.md",
     "docs/design/actor_region_transfer.md"
   ],
@@ -565,7 +564,6 @@
       "native-soak",
       "parity-fixtures",
       "native-tests",
-      "broker-unit-tests",
       "claims",
       "manifest"
     ],

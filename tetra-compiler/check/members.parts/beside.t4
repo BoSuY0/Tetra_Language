@@ -24,8 +24,8 @@ uses io:
 func lending_owner(before: u64) -> Int
 uses io:
     let last = views.loans_at(before)
-    var i = views.loans_of()
-    while counting() && i != 0 && i != last:
+    var i = views.first_loan()
+    while counting() && i > last:
         let owner = writeback.lender(views.loan_of(i))
         if owner > 65536 && endangered(owner, false):
             return owner

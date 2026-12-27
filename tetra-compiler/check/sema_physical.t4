@@ -4,6 +4,7 @@ module check.sema_physical
 
 import check.lexer as lex
 import lib.core.wire as wire
+import base.contracts as contracts
 import base.output as bin
 import base.diagnostic as diagnostic
 import base.digest as sha
@@ -28,7 +29,7 @@ uses io:
     return lex.detail(t, "target ", bin.tail(start))
 
 pub func memory_abi() -> Int:
-    return bin.raw("a3528d2dd68563f9976dc4e3c297a1fda5a92e360363bf220c5e1ba337877064")
+    return bin.raw(contracts.MEMORY_CALLS)
 
 pub func owned(id: Int, index: Int) -> Bool:
     let mode = sym.mode(id, index)

@@ -14,7 +14,7 @@ import lib.sys.linux as linux
 import base.output as bin
 import base.json_writer as json
 import link.state_schema as schema
-import link.tool as tool
+import base.tool as tool
 import base.files as files
 import base.host as host
 import base.argv as argv

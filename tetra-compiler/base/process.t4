@@ -167,10 +167,6 @@ pub func ended(pid: Int) -> Bool
 uses io:
     return pid > 0 && observe(pid) == pid
 
-pub func next_child() -> Int
-uses io:
-    return observe(0)
-
 // Read immediately after a successful wait4. Linux reports the largest
 // individual RSS in the reaped tree, not a sum of descendant allocations.
 pub func peak_kib() -> i64:

@@ -8,7 +8,7 @@ import commands.dev_cache as cache
 import base.spelling as str
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import link.tool as tool
+import base.tool as tool
 import base.control as control
 import base.launcher as launcher
 import base.errors as errors

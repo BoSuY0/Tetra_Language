@@ -398,9 +398,6 @@ pub func weak(id: Int) -> Bool:
 pub func inline_hint(id: Int) -> Bool:
     return flags[id] & INLINE != 0
 
-pub func outline(id: Int) -> Bool:
-    return flags[id] & OUTLINE != 0
-
 pub func alignment(id: Int) -> Int:
     return alignments[id]
 

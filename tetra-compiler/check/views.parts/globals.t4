@@ -138,6 +138,18 @@ uses io:
         push(writeback.loan(UNKNOWN, 0, 0, 0), 0)
     return id
 
+// The index of this list comes next. Where the list belongs to a global whose old value ends
+// at once, no call in the index may replace it.
+pub func lend_list(t: Int, ty: Int) -> Int
+uses io:
+    let before = carried
+    let id = sym.known(t)
+    if lex.kind(t) == 1 && id > 0 && id <= 65536 && sym.kind(id) == 2 && sym.size(id) == 0 &&
+       sym.ordinal(id) != 0 && ends_storage(ty):
+        lent_globals = true
+        push(writeback.loan(id, sym.token(id), t, 0), 0)
+    return before
+
 // The fact that the callee ends storage of an inout argument, or only that of the
 // argument as a whole.
 func storing(key: Int, whole: Bool) -> Int
@@ -182,7 +194,7 @@ uses io:
 // A loop goes on with the storage that it has started with.
 func restarted(id: Int, path: Int, fact: Int) -> Int
 uses io:
-    if lent_loops && !indexed_path(path):
+    if lent_loops:
         places.release(id, -sym.token(id), path, sym.depth(), path, fact)
     return id
 
@@ -212,7 +224,8 @@ uses io:
         let here = parameter_key(sym.current(), id - 65537)
         writeback.hand_out(storing(here, false), writeback.under(storing(key, false), 0))
         writeback.hand_out(storing(here, true), writeback.under(storing(key, true), 0))
-    return restarted(id, path, storing(key, true))
+    let whole = !places.loops_inside(id, sym.depth())
+    return restarted(id, path, storing(key, whole))
 
 // The fact that a call of this function ends storage at this path of a global.
 func asked(callee: Int, id: Int, path: Int) -> Int
@@ -256,7 +269,7 @@ uses io:
         callee = FROM_C
     if dynamic:
         signature(callee)
-    var i = carried
+    var i = first_loan()
     while i != 0:
         let loan = column.read(lists, i)
         let owner = writeback.lender(loan)
@@ -294,7 +307,7 @@ uses io:
     while lex.is(t, lex.OPEN) && lex.is(last - 1, lex.CLOSE):
         t += 1
         last -= 1
-    if !loans.path_to(t, last):
+    if !places.place_to(t, last):
         return false
     let owner = sym.lookup(sym.owner(sym.current()), t)
     if owner <= 65536 && (sym.kind(owner) != 2 || sym.size(owner) > 0) ||
@@ -310,8 +323,8 @@ uses io:
 // the function gets a copy.
 func lent_by_global(before: Int) -> Bool
 uses io:
-    var i = carried
-    while i != 0 && i != before:
+    var i = first_loan()
+    while i > before:
         if writeback.lender(column.read(lists, i)) < UNKNOWN:
             return true
         i = after(i)
@@ -320,7 +333,7 @@ uses io:
 // The new owner of the value outlives the loan of a global.
 func keeps_global(ty: Int, t: Int) -> Int
 uses io:
-    var i = carried
+    var i = first_loan()
     while lent_globals && holding(ty) && i != 0:
         let loan = column.read(lists, i)
         let owner = writeback.lender(loan)
@@ -443,7 +456,6 @@ uses io:
 // function whose address is taken and for any function that C can call.
 const ANYONE: Int = 65536
 const FROM_C: Int = 65537
-const NODES_END: Int = 65538
 // Offsets in the table of the calls.
 const EDGE_HEADS: Int = 0
 const MARKS: Int = 65538

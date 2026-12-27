@@ -169,8 +169,8 @@ uses io, link:
         t.enter(t.repo())
     return t.require(count - first == rows, "missing diagnostic fixtures")
 
-// The more specific store diagnostic must not legalize the declaration
-// when no borrow escapes. Check both compilation paths and all cache modes.
+// Another module cannot reach a global that owns its value. Check both compilation paths and all
+// cache modes.
 func storage(project: Int, declaration: borrow String) -> Int
 uses io, link:
     let path = paths.child(project, "src/lib/leaks.t4")
@@ -199,7 +199,7 @@ uses io, link:
             t.arg(cmd, "src/app/main.t4")
             t.require(t.run(cmd, 1) == 0, "unexpected storage result")
             let text = t.err()
-            let reason = "owned globals require private entry-module storage"
+            let reason = "a global that owns its value must be private"
             t.require(t.occurrences(text, reason) == 1 && t.occurrences(text, "TETRA2101") == 1,
                 "missing storage diagnostic")
             t.require(mode == 0 || text == prior, "changed storage diagnostic")
@@ -214,8 +214,7 @@ uses io, link:
     files.close(paths.directories(paths.child(project, "src/app"), true))
     let src = "module app.main\nimport lib.leaks as leaks\nfunc main() -> Int:\n    return 0\n"
     paths.install(paths.child(project, "src/app/main.t4"), -1, w.text_view(src))
-    storage(project, "var leaked: []u8")
-    storage(project, "var leaked: []u8? = none")
+    storage(project, "pub var leaked: []u8? = none")
     return storage(project, "pub var leaked: []u8")
 
 func slice_identity() -> Int
@@ -250,7 +249,7 @@ uses io, link:
 func main() -> Int
 uses io, link:
     t.open("lifetimes", 2)
-    let lifetime = "f2a2af868b296d2d565153eaceaa237143ad79e1bb2c9754c774514797a8749b"
+    let lifetime = "98768e061269f9d55d7a1be271e2674804991b9b69e42af50ec36956f09cff21"
     let ownership = "fa1c60f1fed4981e9bc3ea6f791f3b23b9c578221f8bf8a52da8a146351e125f"
     output = w.allocate(65536)
     errors = w.allocate(65536)

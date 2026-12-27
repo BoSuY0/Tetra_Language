@@ -123,6 +123,9 @@ uses io:
 // list from a call that returns storage of its arguments.
 func own_lists(id: Int, key: Int, t: Int) -> Int
 uses io:
+    if id <= 65536:
+        // A global owns its lists.
+        return id
     var fact = 0
     var i = places.next_loan(id - 65536, 0)
     while i != 0:
@@ -156,10 +159,16 @@ uses io:
             else if !forwarded:
                 own_lists(id, key, t)
             places.delayed(id - 65536, key)
+        if source >= 0 && id <= 65536 && sym.managed_collection(ty):
+            leases.unshare_inner(id, ty, source, t)
         if source >= 0 && sym.slice(ty):
             sym.ends_in_loop(id, key, base + offset, ty, t)
             if id > 65536 && sym.managed_collection(ty):
-                leases.unshare(id, base + offset, ty, t)
+                var condition = 0
+                if key > 0:
+                    condition = writeback.under(writeback.changing(key), 0)
+                leases.unshare(id, base + offset, ty, condition, t)
+                leases.unshare_inner(id, ty, source, t)
         return leaf(id, t, tree, key, base + offset)
     if !sym.record(ty) || sym.kind(ty - 32) != 6 || sym.fixed(ty):
         return id

@@ -1,0 +1,719 @@
+# Owned values that live over a wait: in async functions, closures, scopes, actors, messages and
+# channels. Every program repeats its steps, checks what each name reads, must not grow and runs
+# every destructor once.
+( common
+: main.t4
++ module main
++
++ import lib.core.wire as wire
++ import lib.core.sync.mpsc.scoped as mpsc
++ import lib.sys.linux as linux
++
++ struct Row:
++     name: String
++     count: Int
++
++ struct Shelf:
++     name: String
++     rows: []String
++
++ struct House:
++     shelf: Shelf
++     name: String
++
++ struct Guard:
++     name: String
++     rows: []String
++
++ extension Guard:
++     func drop(self: inout Guard):
++         made -= 1
++
++ impl Guard: Drop
++
++ struct Held:
++     guard: Guard
++     count: Int
++
++ var page: wire.Buffer
++ var made: Int
++
++ func text(i: Int) -> String
++ uses alloc, mem:
++     if i % 2 == 0:
++         return "A" + " and some more words"
++     return "B" + " and some more words"
++
++ func bytes(i: Int) -> []u8
++ uses alloc, mem:
++     var v = core.make_u8(30)
++     v[0] = (65 + i % 2) as u8
++     return v
++
++ func texts(i: Int) -> []String
++ uses alloc, mem:
++     var l = core.collection_new<String>(2)
++     l[0] = text(i)
++     l[1] = text(i)
++     return l
++
++ func shelf(i: Int) -> Shelf
++ uses alloc, mem:
++     return Shelf(name: text(i), rows: texts(i))
++
++ func house(i: Int) -> House
++ uses alloc, mem:
++     return House(shelf: shelf(i), name: text(i))
++
++ func guard(i: Int) -> Guard
++ uses alloc, mem:
++     made += 1
++     return Guard(name: text(i), rows: texts(i))
++
++ func look(v: borrow String, i: Int) -> Int:
++     return v[0] as Int - 65 - i % 2
++
++ func seen(v: borrow []u8, i: Int) -> Int:
++     return v[0] as Int - 65 - i % 2
++
++ func stir() -> Int
++ uses alloc, mem:
++     let a = "zzzzzzzzzz" + "zzzzzzzzzzz"
++     let b = "yyyyyyyyyy" + "yyyyyyyyyyyyyyyyyyyy"
++     return a.len + b.len - 51
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 break
++             total = total * 10 + c - 48
++         return total
++
++ async func main() -> Int
++ uses capability, actors, alloc, io, mem, runtime, tasks:
++     page = wire.allocate(4096)
++     var before = 0
++     for i in 0..<30000:
++         if (await step(i)) != 0:
++             return 1
++         if made != 0:
++             return 3
++         if i == 2000:
++             before = pages()
++     if pages() > before + 40:
++         return 2
++     return 0
+)
+( run
+$ tetra run -I @/. main.t4
+"
+)
+( narrow
+$ tetra build --target linux-x86 -I @/. -o narrow main.t4
+$ narrow
+"
+)
+= await inout record
+. common
++
++ async func change(h: inout House, i: Int) -> Int
++ uses alloc, mem, actors, runtime:
++     h.shelf.rows[0] = text(i + 1)
++     core.yield()
++     h.name = text(i + 1)
++     return 0
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     var h = house(i)
++     let n = await change(h, i)
++     stir()
++     return n + look(h.shelf.rows[0], i + 1) + look(h.name, i + 1) + look(h.shelf.name, i)
+. run
+. narrow
+= await consume and Drop
+. common
++
++ async func end(g: consume Guard, i: Int) -> Int
++ uses alloc, mem, actors, runtime:
++     core.yield()
++     return look(g.name, i)
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     let g = guard(i)
++     let n = await end(g, i)
++     if made != 0:
++         return 9
++     return n
+. run
+. narrow
+= await gives back one argument
+. common
++
++ async func pick(a: String, b: String, c: Int) -> String
++ uses actors, runtime:
++     core.yield()
++     if c & 1 == 0:
++         return a
++     return b
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     var a = text(i)
++     let b = text(i)
++     let r = await pick(a, b, i)
++     a = text(i + 1)
++     stir()
++     return look(r, i) + look(a, i + 1) + look(b, i)
+. run
+. narrow
+= throwing async
+. common
++
++ enum Bad:
++     case one(String)
++     case two
++ async func risky(i: Int, g: consume Guard) -> String throws Bad
++ uses alloc, mem, actors, runtime:
++     core.yield()
++     if i % 3 == 0:
++         throw Bad.one(text(i))
++     if i % 3 == 1:
++         throw Bad.two
++     return g.name.copy()
++ async func outer(i: Int) -> String throws Bad
++ uses alloc, mem, actors, runtime:
++     let s = texts(i)
++     let k = text(i)
++     let r = try await risky(i, guard(i))
++     return k + r
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     let s = catch await outer(i):
++     case Bad.one(t):
++         t
++     case Bad.two:
++         text(i)
++     if made != 0:
++         return 7
++     return look(s, i)
+. run
+. narrow
+= loop of awaits with rebinding
+. common
++
++ async func next(s: consume String, i: Int) -> String
++ uses alloc, mem, actors, runtime:
++     core.yield()
++     return s + "x"
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     var s = text(i)
++     let old = s
++     for k in 0..<3:
++         s = await next(s, i)
++     stir()
++     if s.len != old.len + 3:
++         return 5
++     return look(s, i) + look(old, i)
+. run
+. narrow
+= optional result over await
+. common
++
++ async func maybe(i: Int) -> House?
++ uses alloc, mem, actors, runtime:
++     core.yield()
++     if i & 1 == 0:
++         return none
++     return house(i)
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     var n = 0
++     if let h = await maybe(i):
++         n += look(h.shelf.rows[1], i)
++         let rows = h.shelf.rows
++         core.yield()
++         stir()
++         n += look(rows[0], i)
++     let k = (await maybe(i)) ?? house(i)
++     return n + look(k.name, i)
+. run
+. narrow
+= returned closure over await
+. common
++
++ async func maker(i: Int) -> fn(Int) -> Int uses alloc, mem
++ uses alloc, mem, actors, runtime:
++     let rows = text(i)
++     core.yield()
++     return fn(q: Int) -> Int uses alloc, mem:
++         return look(rows, q)
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     let f = await maker(i)
++     core.yield()
++     stir()
++     return f(i)
+. run
+. narrow
+= an argument beside inout
+. common
++
++ async func both(l: inout []String, s: String, i: Int) -> Int
++ uses alloc, mem, actors, runtime:
++     l[0] = text(i + 1)
++     core.yield()
++     stir()
++     return look(s, i)
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     var l = texts(i)
++     let n = await both(l, l[0], i)
++     return n + look(l[0], i + 1)
+. run
+. narrow
+= message kept
+. common
++
++ enum Mail:
++     case pair([]u8, String)
++     case one(String)
++ func get(i: Int) -> Mail
++ uses alloc, mem, actors:
++     core.send_typed(core.self(), Mail.pair(bytes(i), text(i)))
++     return core.recv_typed<Mail>()
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     var last = get(i)
++     let old = last
++     last = get(i + 1)
++     stir()
++     var n = 0
++     match old:
++     case Mail.pair(d, t):
++         n += seen(d, i) + look(t, i)
++     case Mail.one(t):
++         n += 50
++     if let Mail.pair(d, t) = last:
++         n += look(t, i + 1) + seen(d, i + 1)
++     return n
+. run
+. narrow
+= received text stored in a list
+. common
++
++ enum Mail:
++     case one(String, Int)
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     var l = texts(i)
++     core.send_typed(core.self(), Mail.one(text(i + 1), 1))
++     match core.recv_typed<Mail>():
++     case Mail.one(t, k):
++         l[k] = t
++     stir()
++     return look(l[1], i + 1) + look(l[0], i)
+. run
+. narrow
+= actor ends before it reads its mail
+. common
++
++ enum Mail:
++     case one(String, []u8)
++ func worker() -> Int
++ uses actors, runtime:
++     core.yield()
++     return 0
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     let peer = core.spawn("worker")
++     core.send_typed(peer, Mail.one(text(i), bytes(i)))
++     core.send_typed(peer, Mail.one(text(i), bytes(i)))
++     let r = core.actor_wait(peer).reason
++     core.actor_reap(peer)
++     return r
+. run
+. narrow
+= actor echoes a text
+. common
++
++ enum Mail:
++     case one(String)
++     case stop
++ func worker() -> Int
++ uses actors, runtime:
++     while true:
++         match core.recv_typed<Mail>():
++         case Mail.one(s):
++             core.send_typed(core.sender(), Mail.one(s))
++         case Mail.stop:
++             return 0
++     return 1
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     let peer = core.spawn("worker")
++     var n = 0
++     for k in 0..<4:
++         core.send_typed(peer, Mail.one(text(i + k)))
++     for k in 0..<4:
++         match core.recv_typed<Mail>():
++         case Mail.one(s):
++             n += look(s, i + k)
++         case Mail.stop:
++             return 5
++     core.send_typed(peer, Mail.stop)
++     n += core.actor_wait(peer).reason
++     core.actor_reap(peer)
++     return n
+. run
+. narrow
+= actor state and closures of a second worker
+. common
++
++ enum Mail:
++     case one(String, []u8)
++     case stop
++ actor Keeper:
++     var total: Int = 0
++     var seen: Bool = false
++     func run() -> Int
++     uses actors, runtime:
++         while true:
++             match core.recv_typed<Mail>():
++             case Mail.one(s, b):
++                 total += s.len + b.len
++                 let before = total
++                 core.yield()
++                 if before != total || s[0] as Int != b[0] as Int:
++                     return 9
++                 core.send(core.sender(), total)
++                 seen = true
++             case Mail.stop:
++                 if !seen:
++                     return 8
++                 return 0
++         return 1
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     let a = core.spawn("Keeper.run")
++     let b = core.spawn("Keeper.run")
++     for k in 1..<4:
++         core.send_typed(a, Mail.one(text(i + k), bytes(i + k)))
++         core.send_typed(b, Mail.one(text(i), bytes(i)))
++         let x = core.recv()
++         let y = core.recv()
++         if x != y || x != k * 51:
++             return 3 + x % 100
++     core.send_typed(a, Mail.stop)
++     core.send_typed(b, Mail.stop)
++     let r = core.actor_wait(a).reason + core.actor_wait(b).reason
++     core.actor_reap(a)
++     core.actor_reap(b)
++     return r
+. run
+. narrow
+= last value of a var in an actor
+. common
++
++ enum Mail:
++     case one(String)
++     case stop
++ func worker() -> Int
++ uses actors, runtime:
++     var last: String = "none"
++     var n = 0
++     while true:
++         match core.recv_typed<Mail>():
++         case Mail.one(s):
++             let old = last
++             last = s
++             core.yield()
++             n += old.len
++         case Mail.stop:
++             break
++     return n + last.len
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     let a = core.spawn("worker")
++     for k in 0..<3:
++         core.send_typed(a, Mail.one(text(i + k)))
++     core.send_typed(a, Mail.stop)
++     let r = core.actor_wait(a).reason
++     core.actor_reap(a)
++     return r - 4 - 63
+. run
+. narrow
+= message kept in optional and returned from a function in an actor
+. common
++
++ enum Mail:
++     case one(String, Int)
++     case stop
++ func next() -> Mail
++ uses actors:
++     return core.recv_typed<Mail>()
++ func pick(m: Mail) -> String?
++ uses actors:
++     match m:
++     case Mail.one(s, k):
++         if k == 1:
++             return s
++         return none
++     case Mail.stop:
++         return none
++ func worker() -> Int
++ uses actors, runtime:
++     let a = next()
++     let b = next()
++     core.yield()
++     let x = pick(a) ?? "abc"
++     let y = pick(b)
++     if let t = y:
++         return x.len + t.len
++     return x.len
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     let a = core.spawn("worker")
++     core.send_typed(a, Mail.one(text(i), i & 1))
++     core.send_typed(a, Mail.one(text(i), 1))
++     let r = core.actor_wait(a).reason
++     core.actor_reap(a)
++     if i & 1 == 1:
++         return r - 42
++     return r - 24
+. run
+. narrow
+= typed task with error
+. common
++
++ enum Oops:
++     case bad(Int)
++ func job() -> Int throws Oops
++ uses actors, runtime:
++     core.yield()
++     if core.task_group_current() == core.task_group_current():
++         throw Oops.bad(7)
++     return 5
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     let t = core.task_spawn_i32_typed<Oops>("job")
++     let n = catch core.task_join_i32_typed<Oops>(t):
++     case Oops.bad(k):
++         k
++     return n * 0
+. run
+. narrow
+= return out of an open scope with owners
+. common
++
++ async func slow() -> Int
++ uses runtime:
++     return core.sleep_ms(1)
++ async func inner(i: Int) -> String
++ uses alloc, mem, actors, runtime, tasks:
++     let h = house(i)
++     let g = guard(i)
++     let s = core.task_scope_open(-1)
++     let f = core.start_async(s, slow())
++     if i % 2 == 0:
++         return h.shelf.rows[1]
++     let r = await f
++     core.task_scope_close(s)
++     return h.name
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks:
++     if i % 100 > 1:
++         return 0
++     let s = await inner(i)
++     return look(s, i) + made
+. run
+. narrow
+= all taken, slot overwritten
+. common
++
++ struct Parcel:
++     words: []UInt8
++     name: String
++     k: Int
++ struct Exchange:
++     each: Int
++ func fresh(k: Int) -> Parcel
++ uses alloc, mem:
++     var w = core.make_u8(100)
++     w[0] = 7u8
++     return Parcel(words: w, name: text(k), k: k)
++ func good(p: borrow Parcel) -> Bool:
++     return p.words.len == 100 && p.words[0] == 7u8 && look(p.name, p.k) == 0
++ func produce(sender: mpsc.Sender<Parcel>, count: Int) -> Int
++ uses alloc, capability, io, mem:
++     var source = mpsc.staging<Parcel>()
++     for i in 0..<count:
++         source[0] = fresh(i)
++         let r = mpsc.send<Parcel>(sender, source)
++         if r != 0:
++             if !good(source[0]):
++                 return -5
++             return i
++     return count
++ func collect(receiver: mpsc.Receiver<Parcel>, most: Int) -> Int
++ uses alloc, capability, io, mem:
++     var slot = mpsc.staging<Parcel>()
++     var n = 0
++     while n < most:
++         let s = mpsc.receive<Parcel>(receiver, slot)
++         if s != 0:
++             return n
++         if !good(slot[0]):
++             return -9
++         core.__collection_drop_span_internal(slot, 0, 1)
++         n += 1
++     return n
++ extension Exchange:
++     func run(self: borrow Exchange, scope: TaskScope, channel: mpsc.Channel<Parcel>) -> Int
++     uses alloc, capability, io, mem, tasks:
++         let p1 = core.start_thread(scope, produce(channel.sender, self.each))
++         let p2 = core.start_thread(scope, produce(channel.sender, self.each))
++         let c1 = core.start_thread(scope, collect(channel.receiver, 1000000))
++         let r1 = core.join_thread(scope, p1)
++         let r2 = core.join_thread(scope, p2)
++         mpsc.close_send<Parcel>(channel.receiver)
++         let a = core.join_thread(scope, c1)
++         if r1.value + r2.value != a.value || r1.value != self.each:
++             return 4
++         return 0
++ impl Exchange: mpsc.Runner:
++     type Channel = mpsc.Channel<Parcel>
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks, capability:
++     if i % 100 != 0:
++         return 0
++     let job = Exchange(each: 60)
++     return mpsc.with_channel<Parcel, Exchange>(8, job)
+. run
+. narrow
+= values stay in the channel
+. common
++
++ struct Parcel:
++     words: []UInt8
++     name: String
++     k: Int
++ struct Exchange:
++     each: Int
++ func fresh(k: Int) -> Parcel
++ uses alloc, mem:
++     var w = core.make_u8(100)
++     w[0] = 7u8
++     return Parcel(words: w, name: text(k), k: k)
++ func good(p: borrow Parcel) -> Bool:
++     return p.words.len == 100 && p.words[0] == 7u8 && look(p.name, p.k) == 0
++ func produce(sender: mpsc.Sender<Parcel>, count: Int) -> Int
++ uses alloc, capability, io, mem:
++     var source = mpsc.staging<Parcel>()
++     for i in 0..<count:
++         source[0] = fresh(i)
++         let r = mpsc.send<Parcel>(sender, source)
++         if r != 0:
++             if !good(source[0]):
++                 return -5
++             return i
++     return count
++ func collect(receiver: mpsc.Receiver<Parcel>, most: Int) -> Int
++ uses alloc, capability, io, mem:
++     var slot = mpsc.staging<Parcel>()
++     var n = 0
++     while n < most:
++         let s = mpsc.receive<Parcel>(receiver, slot)
++         if s != 0:
++             return n
++         if !good(slot[0]):
++             return -9
++         core.__collection_drop_span_internal(slot, 0, 1)
++         n += 1
++     return n
++ extension Exchange:
++     func run(self: borrow Exchange, scope: TaskScope, channel: mpsc.Channel<Parcel>) -> Int
++     uses alloc, capability, io, mem, tasks:
++         let p1 = core.start_thread(scope, produce(channel.sender, 6))
++         let r1 = core.join_thread(scope, p1)
++         if r1.value != 6:
++             return 4
++         return 0
++ impl Exchange: mpsc.Runner:
++     type Channel = mpsc.Channel<Parcel>
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks, capability:
++     if i % 100 != 0:
++         return 0
++     let job = Exchange(each: 6)
++     return mpsc.with_channel<Parcel, Exchange>(8, job)
+. run
+. narrow
+= receiver leaves early
+. common
++
++ struct Parcel:
++     words: []UInt8
++     name: String
++     k: Int
++ struct Exchange:
++     each: Int
++ func fresh(k: Int) -> Parcel
++ uses alloc, mem:
++     var w = core.make_u8(100)
++     w[0] = 7u8
++     return Parcel(words: w, name: text(k), k: k)
++ func good(p: borrow Parcel) -> Bool:
++     return p.words.len == 100 && p.words[0] == 7u8 && look(p.name, p.k) == 0
++ func produce(sender: mpsc.Sender<Parcel>, count: Int) -> Int
++ uses alloc, capability, io, mem:
++     var source = mpsc.staging<Parcel>()
++     for i in 0..<count:
++         source[0] = fresh(i)
++         let r = mpsc.send<Parcel>(sender, source)
++         if r != 0:
++             if !good(source[0]):
++                 return -5
++             return i
++     return count
++ func collect(receiver: mpsc.Receiver<Parcel>, most: Int) -> Int
++ uses alloc, capability, io, mem:
++     var slot = mpsc.staging<Parcel>()
++     var n = 0
++     while n < most:
++         let s = mpsc.receive<Parcel>(receiver, slot)
++         if s != 0:
++             return n
++         if !good(slot[0]):
++             return -9
++         core.__collection_drop_span_internal(slot, 0, 1)
++         n += 1
++     return n
++ extension Exchange:
++     func run(self: borrow Exchange, scope: TaskScope, channel: mpsc.Channel<Parcel>) -> Int
++     uses alloc, capability, io, mem, tasks:
++         let c1 = core.start_thread(scope, collect(channel.receiver, 5))
++         let p1 = core.start_thread(scope, produce(channel.sender, self.each))
++         let a = core.join_thread(scope, c1)
++         mpsc.close_send<Parcel>(channel.receiver)
++         let r1 = core.join_thread(scope, p1)
++         if a.value != 5 || r1.value < 5:
++             return 4
++         return 0
++ impl Exchange: mpsc.Runner:
++     type Channel = mpsc.Channel<Parcel>
++ async func step(i: Int) -> Int
++ uses alloc, mem, actors, runtime, io, tasks, capability:
++     if i % 100 != 0:
++         return 0
++     let job = Exchange(each: 60)
++     return mpsc.with_channel<Parcel, Exchange>(8, job)
+. run
+. narrow

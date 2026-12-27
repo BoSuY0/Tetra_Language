@@ -264,17 +264,34 @@ pub func title(tag: Int) -> wire.View:
 // How many operands an instruction takes, or a negative number if that needs the shape of its
 // record or its form. check.stack knows those.
 pub func takes(i: Int) -> Int:
-    let rule = taken[ops[i] as Int] as Int
+    return wants(ops[i] as Int, extra[i])
+
+pub func wants(tag: Int, detail0: Int) -> Int:
+    let rule = taken[tag] as Int
     if rule < DETAIL:
         return rule
     if rule == DETAIL:
-        return extra[i]
+        return detail0
     if rule == DETAIL_AND_ONE:
-        return extra[i] + 1
+        return detail0 + 1
     return -rule
 
 pub func gives(i: Int) -> Int:
-    return left[ops[i] as Int] as Int
+    return results(ops[i] as Int)
+
+pub func results(tag: Int) -> Int:
+    return left[tag] as Int
+
+// The operation with this name in reports, or zero.
+pub func titled(name: wire.View) -> Int:
+    for tag in 1..<256:
+        if (taken[tag] | left[tag] | kinds[tag]) != 0u8 && bin.compare(title(tag), name) == 0:
+            return tag
+    return 0
+
+// Its operand is a type.
+pub func names_type(tag: Int) -> Bool:
+    return operands[tag] == TYPE as u8
 
 // How many operands it takes, and 16 times how many it leaves, or -1 if that depends on more
 // than the operation.
@@ -293,10 +310,6 @@ pub func branches(tag: Int) -> Bool:
 // The next instruction in the list is not always the next one that runs.
 pub func leaves(tag: Int) -> Bool:
     return kinds[tag] == BRANCHES as u8 || tag == RET
-
-// A value that depends on the operands alone.
-pub func scalar(tag: Int) -> Bool:
-    return kinds[tag] == SCALARS as u8
 
 // It reads or changes one word of the frame, or takes its address.
 pub func frame_word(tag: Int) -> Bool:

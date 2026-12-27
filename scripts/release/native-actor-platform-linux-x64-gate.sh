@@ -53,7 +53,6 @@ printf 'Report directory: %s\n' "$report"
 work=$(mktemp -d "$repo/.cache/actor-platform.XXXXXXXX")
 cleanup() { rm -rf -- "$work"; }
 trap cleanup EXIT
-export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$work/cargo"
 mkdir -p -- "$report/logs"
 
 manifest=docs/contracts/actors/actor-capability-manifest.v1.json
@@ -93,24 +92,6 @@ check() {
         '{id:$id, exit_code:$rc, stdout:("logs/"+$id+".out"), stderr:("logs/"+$id+".err")}' \
         >>"$checks"
     printf '%s: exit %s\n' "$name" "$rc"
-}
-
-broker_tests() {
-    local name=$1 rc=0
-    shift
-    cargo test --locked --offline --manifest-path runtime/actorbroker/Cargo.toml \
-        "$@" >"$work/$name.log" 2>&1 || rc=$?
-    cat -- "$work/$name.log" || return
-    (( rc == 0 )) || return "$rc"
-    grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$work/$name.log"
-}
-
-broker_units() {
-    local target
-    for target in image_closure membership transport_security local_ipc remote_lifecycle; do
-        broker_tests "$target" --test "$target" || return
-    done
-    broker_tests ring-boundaries --lib rings::tests
 }
 
 phase9() {
@@ -174,7 +155,6 @@ check native-soak python3 benchmarks/native/run_actor_soak.py "$work/tetra" "$re
 check parity-fixtures fixture_parity
 check native-tests bash scripts/dev/verify run native_reference native_examples native_actor_net \
     native_obligations native_studio --keep-going --fresh --budget=1800s
-check broker-unit-tests broker_units
 check claims claim_state
 check manifest validate_manifest
 

@@ -36,29 +36,51 @@ func changes(id: Int) -> Bool:
         if lex.is(i, lex.FN):
             return true
         if lex.name(i) == name && lex.kind(i) == 1 && !lex.is(i - 1, lex.DOT):
-            var p = i + 1
-            while lex.member(p):
-                p += 2
-            if lex.is(p, lex.LEFT) || lex.is(p, lex.OPEN) || lex.is(p, lex.COMMA) ||
-               lex.is(p, lex.CLOSE) ||
+            let p = places.place_end(i)
+            // A call can change what it gets, but it never gets an element to change.
+            let given = lex.is(p, lex.COMMA) || lex.is(p, lex.CLOSE)
+            if lex.is(p, lex.OPEN) || given && !lex.is(p - 1, lex.RIGHT) ||
                lex.is(p, lex.ASSIGN) || p == i + 1:
                 return true
         i += 1
     return false
 
-// A statement works with the parts of this value.
-pub func keep_parts(first: Int, stop: Int, ty: Int) -> Bool
+// The binding whose element has the part between these tokens, if the element can change while
+// the part is in use. Zero for any other value.
+func element_root(first: Int, stop: Int) -> Int
 uses io:
-    let id = losing_root(first, stop)
-    if id == 0 || !changes(id):
-        return false
-    return hold_shares(id, ty, true, false)
+    var t = first
+    var limit = stop
+    while lex.is(t, lex.OPEN) && lex.is(limit - 1, lex.CLOSE):
+        t += 1
+        limit -= 1
+    if !counting() || !lex.is(places.end(t), lex.LEFT) || !places.place_to(t, limit):
+        return 0
+    let id = sym.known(t)
+    if id <= 0 || id <= 65536 && sym.kind(id) != 2 || lasting(id) || !changes(id):
+        return 0
+    return id
 
-// A loop goes over this list of a global. Its body can give the global another value.
+// A statement works with the parts of this value. The mark is from before the value.
+pub func keep_parts(first: Int, stop: Int, ty: Int, before: u64) -> Bool
+uses io:
+    let list = element_root(first, stop)
+    let id = losing_root(first, stop)
+    if list == 0 || slots.contains(ty, 0) || gen.destroys(ty):
+        return id != 0 && changes(id) && hold_shares(id, ty, true, false)
+    if hold_shares(list, ty, true, false):
+        views.own(ty, before)
+        return true
+    return false
+
+// A loop goes over this list of a global, or over this text. Its body can give the owner
+// another value.
 pub func keep_items(first: Int, stop: Int, ty: Int) -> Bool
 uses io:
-    let id = losing_root(first, stop)
-    return id > 0 && id <= 65536 && hold_shares(id, ty, true, false)
+    var id = losing_root(first, stop)
+    if ty == 3 && id == 0:
+        id = element_root(first, stop)
+    return id > 0 && (id <= 65536 || ty == 3 && changes(id)) && hold_shares(id, ty, true, false)
 
 // The same for one use in an expression. Only another function can change a global meanwhile,
 // and only a later operand can change a local value, or move it away.
@@ -119,8 +141,8 @@ uses io:
     if op != ir.CALL && op != ir.DYNAMIC && op != ir.LOCAL:
         return 0
     let last = views.loans_at(before)
-    var i = views.loans_of()
-    while i != 0 && i != last:
+    var i = views.first_loan()
+    while i > last:
         let owner = writeback.lender(views.loan_of(i))
         if owner > 65536 && passing(owner):
             return owner
@@ -241,7 +263,9 @@ uses io:
     var kept = raw
     var skip = 0
     if id <= 65536:
-        if !scoped && (loans.changing_now(id) || named_later(id, lex.at(), false)):
+        // A new value for a part of a process root ends the old one at once.
+        if sym.ordinal(id) != 0 ||
+           !scoped && (loans.changing_now(id) || named_later(id, lex.at(), false)):
             ir.emit(ir.IMM, ir.HELD_FIRMLY, ir.HOLD_PART)
         else:
             ir.emit(ir.IMM, ir.HELD_LOOSELY, ir.HOLD_PART)
@@ -307,7 +331,7 @@ uses io:
 func own_share_of(ty: Int, before: u64) -> Int
 uses io:
     take_share(ty)
-    return views.own(before)
+    return views.own(ty, before)
 
 // Whether the value on the stack can be a part of a counted binding.
 var part_lender: Int
@@ -330,8 +354,8 @@ uses io:
     if !counting():
         return false
     let stop = views.loans_at(before)
-    var i = views.loans_of()
-    while i != 0 && i != stop:
+    var i = views.first_loan()
+    while i > stop:
         let owner = writeback.lender(views.loan_of(i))
         if owner > 65536 && (shares_parts(sym.typ(owner)) ||
            sym.inout_binding(owner) && bare(sym.typ(owner))):
@@ -346,6 +370,33 @@ func bare(ty: Int) -> Bool:
 pub func counting() -> Bool
 uses io:
     return supported() && !host.tsir()
+
+// Whether an element of a list can stay there when its text gets another owner.
+pub func keeps_elements() -> Bool
+uses io:
+    return counting() && leases.region() == 0
+
+// Whether each owner of such a value can have its own shares of the texts in it.
+pub func divides(ty: Int) -> Bool
+uses io:
+    return ty == 3 || sym.record(ty) && counts(ty) && only_texts(ty)
+
+// A global or the environment of a closure keeps the value on the stack. The next owner gets
+// shares of its texts.
+pub func leave_global(t: Int, ty: Int, before: u64) -> Int
+uses io:
+    if ty == 3 && (views.of_global() || views.of_capture(before)) && keeps_elements():
+        if ir.keeping(ir.pc() - 1):
+            views.extract(ty)
+        else:
+            own_text(t)
+        views.own(ty, before)
+    else if ty != 3 && divides(ty) &&
+       (views.of_global() || views.names_capture(before)) && keeps_elements():
+        copy_record(t, ty, before)
+        views.extract(ty)
+        views.own(ty, before)
+    return ty
 
 // Nobody owns the bare value on the stack until its next place takes it.
 func give() -> Int
@@ -389,7 +440,9 @@ uses io:
 pub func share_name(id: Int, before: u64) -> Bool
 uses io:
     let last = ir.pc() - 1
-    if !counting() || views.parameter(id) || leases.region() != 0 || ir.op(last) != ir.LOCAL ||
+    // A new owner can also store a plain parameter, so it takes the same share here.
+    let lent = views.parameter(id) && sym.mode(sym.current(), id - 65537) != 0
+    if !counting() || lent || leases.region() != 0 || ir.op(last) != ir.LOCAL ||
        ir.arg(last) != sym.value(id):
         return false
     own_share_of(3, before)
@@ -838,9 +891,116 @@ func used_after(id: Int, at: Int) -> Bool:
         i += 1
     return false
 
-// Whether the program can read this name behind the token, also in the next turn of a loop.
+// Whether the program can read this name behind the token, also in the next turn of a loop. Only
+// what can run after the token counts: not the other arms, and nothing behind a statement that
+// leaves the block of the token.
 pub func read_again(id: Int, at: Int) -> Bool:
-    return id - 65536 <= places.outer_slots() || used_after(id, at)
+    return read_behind(id, at, at)
+
+// The same for a closure literal, which is a part of its statement from the first token to the
+// second one. A statement inside of the literal leaves only the literal.
+pub func read_behind(id: Int, begin: Int, at: Int) -> Bool:
+    if id - 65536 <= places.outer_slots():
+        return true
+    if !used_after(id, at):
+        return false
+    let margin = sym.margin(sym.current())
+    let name = lex.name(sym.token(id))
+    let start = statement_start(begin, margin)
+    var column = lex.col(start)
+    var leaves = leaves_block(start)
+    var open = 0
+    for t in start..<at:
+        open += nesting(t)
+    var i = at
+    while lex.kind(i) != 0 && lex.col(i) > margin:
+        let first = lex.line(i) != lex.line(i - 1)
+        if first && lex.col(i) < column && other_arm(i, begin, margin):
+            i = behind_arm(i, margin)
+            continue
+        let arm = lex.is(i, lex.CASE) || lex.is(i, lex.ELSE)
+        if first && leaves && open <= 0 && lex.col(i) <= column &&
+           !(arm && lex.col(i) == column):
+            return false
+        if first && lex.col(i) < column:
+            column = lex.col(i)
+        if first && lex.col(i) == column && leaves_block(i):
+            leaves = true
+            open = 0
+        if lex.name(i) == name && lex.kind(i) == 1 && !lex.is(i - 1, lex.DOT):
+            return true
+        open += nesting(i)
+        i += 1
+    return false
+
+func leaves_block(t: Int) -> Bool:
+    return lex.is(t, lex.RETURN) || lex.is(t, lex.THROW) || lex.is(t, lex.BREAK) ||
+        lex.is(t, lex.CONTINUE)
+
+func nesting(t: Int) -> Int:
+    if lex.is(t, lex.OPEN) || lex.is(t, lex.LEFT):
+        return 1
+    if lex.is(t, lex.CLOSE) || lex.is(t, lex.RIGHT):
+        return -1
+    return 0
+
+// The first token of the line that is the header of the block around this line, or zero.
+func line_above(t: Int, margin: Int) -> Int:
+    var i = t - 1
+    while i > 0 && lex.col(i) > margin:
+        if lex.line(i) != lex.line(i - 1) && lex.col(i) < lex.col(t):
+            return i
+        i -= 1
+    return 0
+
+// The colon behind the header of a block that starts here, or zero.
+func header_end(t: Int, margin: Int) -> Int:
+    var open = 0
+    var i = t
+    while lex.kind(i) != 0 && lex.col(i) > margin:
+        if open == 0 && lex.is(i, lex.COLON):
+            return i
+        open += nesting(i)
+        i += 1
+    return 0
+
+// The first token of the statement with the token before this one. A statement can have several
+// lines, and then the line above is no header that ends before it.
+func statement_start(at: Int, margin: Int) -> Int:
+    var t = at - 1
+    while t > 0 && lex.line(t - 1) == lex.line(at - 1):
+        t -= 1
+    while true:
+        let above = line_above(t, margin)
+        if above == 0:
+            return t
+        let stop = header_end(above, margin)
+        if stop != 0 && stop < t:
+            return t
+        t = above
+    return t
+
+// Whether this line starts another arm of the choice that has the token in one of its arms.
+func other_arm(i: Int, at: Int, margin: Int) -> Bool:
+    if !lex.is(i, lex.CASE) && !lex.is(i, lex.ELSE):
+        return false
+    var t = at - 1
+    while t > 0 && lex.col(t) > margin:
+        if lex.line(t) != lex.line(t - 1) && lex.col(t) <= lex.col(i):
+            let stop = header_end(t, margin)
+            return lex.col(t) == lex.col(i) && stop != 0 && stop < at &&
+                (lex.is(t, lex.IF) || lex.is(t, lex.ELSE) || lex.is(t, lex.CASE))
+        t -= 1
+    return false
+
+// The first line behind this arm.
+func behind_arm(i: Int, margin: Int) -> Int:
+    var t = i + 1
+    while lex.kind(t) != 0 && lex.col(t) > margin:
+        if lex.line(t) != lex.line(t - 1) && lex.col(t) <= lex.col(i):
+            return t
+        t += 1
+    return t
 
 // Whether the program reads this name of a record again, which can get no shares for a new place.
 pub func only_owner(start: Int) -> Bool
@@ -855,9 +1015,13 @@ uses io:
 // owners that see each other.
 pub func stays_named(id: Int) -> Bool
 uses io:
+    return places.guard_slot(id) != 0 && record_read_again(id)
+
+func record_read_again(id: Int) -> Bool
+uses io:
     let ty = sym.typ(id)
     return sym.record(ty) && counts(ty) && !gen.destroys(ty) && !sym.carries_view(ty, 0) &&
-        !views.callable(ty, 0) && places.guard_slot(id) != 0 && read_again(id, lex.at())
+        !views.callable(ty, 0) && read_again(id, lex.at())
 
 // The matched value ends its payload later. Nothing happens at the drop of such a name.
 pub func leaves_payload(id: Int) -> Bool
@@ -872,13 +1036,41 @@ uses io:
     let last = ir.pc() - 1
     let t = lex.at() - 1
     return counting() && ir.op(last) == ir.LOCAL && ir.aux(last) == 0 && sym.local_name(t) &&
-        !lex.is(t - 1, lex.DOT) && names_part(sym.local_id(t)) &&
+        !lex.is(t - 1, lex.DOT) &&
+        (names_part(sym.local_id(t)) || names_text_in(sym.local_id(t))) &&
         sym.value(sym.local_id(t)) == ir.arg(last)
 
 // Whether this binding is a name for the payload of a value that somebody else owns.
 func names_part(id: Int) -> Bool:
     return places.pattern_binding(id) && places.payload_base(id) == 0 &&
         places.guard_slot(id) == 0
+
+// Whether this binding is a name for a text in a matched value. A new owner of the text gets a
+// share, so the value stays complete.
+func names_payload_text(id: Int) -> Bool
+uses io:
+    return counting() && sym.typ(id) == 3 && places.pattern_binding(id) &&
+        places.guard_slot(id) == 0
+
+// Whether the program reads this name of a text again after the text gets another owner. The
+// owner gets a share then, and the name keeps its own.
+func text_read_again(id: Int) -> Bool
+uses io:
+    return counting() && sym.typ(id) == 3 && id > 65536 && sym.view(id) == 0 &&
+        leases.region() == 0 && read_again(id, lex.at())
+
+// The same for a record of texts and for the text at a path of names, which can be a field of a
+// record with counted parts.
+pub func place_read_again(id: Int, ty: Int, whole: Bool) -> Bool
+uses io:
+    if whole:
+        return text_read_again(id) || id > 65536 && sym.view(id) == 0 && record_read_again(id)
+    return counting() && ty == 3 && id > 65536 && sym.view(id) == 0 && leases.region() == 0 &&
+        shares_parts(sym.typ(id)) && !gen.destroys(sym.typ(id)) && read_again(id, lex.at())
+
+pub func names_text_in(id: Int) -> Bool
+uses io:
+    return names_payload_text(id) || text_read_again(id)
 
 // The same for a record with lists. Two names for such a value would see each other's changes.
 pub func names_lists(id: Int) -> Bool

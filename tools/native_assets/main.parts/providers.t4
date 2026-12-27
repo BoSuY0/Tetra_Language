@@ -79,6 +79,8 @@ uses io:
         visit(str.literal("lib/core/math"), true, 0)
         visit(str.literal("lib/core/string"), true, 0)
         source(str.literal("lib/core/base/math.tetra"), true)
+        source(str.literal("lib/core/base/unicode.tetra"), true)
+        source(str.literal("lib/core/base/unicode.parts/tables.tetra"), true)
         source(str.literal("lib/core/base64.tetra"), true)
         source(str.literal("lib/sys/linux.t4"), true)
     else:

@@ -404,6 +404,10 @@ uses io:
     sensitive.specialize(id, source)
     return release(env, specialize_signature(source, id, env))
 
+pub func has_method(unit: Int, ty: Int, name: Int) -> Bool
+uses io:
+    return methods.known(unit, prepare(ty), name) != 0
+
 pub func resolve(unit: Int, ty: Int, name: Int) -> Int
 uses io:
     let id = methods.resolve(unit, prepare(ty), name)
@@ -686,6 +690,17 @@ uses io:
 pub func apply(source: Int, env: Int) -> Int
 uses io:
     return release(env, instance(source, env))
+
+// The instance that this call will use if its arguments up to now decide every type, or else the
+// template.
+pub func decided(source: Int, env: Int) -> Int
+uses io:
+    for i in 0..<sym.arity(source):
+        if bindings[env + i] == 0:
+            return source
+    if !allowed(source, env):
+        return source
+    return instance(source, env)
 
 func allowed(source: Int, env: Int) -> Bool
 uses io:

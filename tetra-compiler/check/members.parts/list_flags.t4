@@ -212,10 +212,10 @@ uses io:
     condition_count = 0
     unknown_lender = false
     own_lender = false
-    var i = views.loans_of()
+    var i = views.first_loan()
     if i == 0 && !views.private_result():
         unknown_lender = true
-    while i != 0 && i != stop:
+    while i > stop:
         weigh(views.loan_of(i), id, base)
         i = views.next_of(i)
     return lent_count
@@ -369,7 +369,7 @@ uses io:
 // The unnamed owners of the parts of a new value hand them to its binding.
 func take_parts(base: Int) -> Int
 uses io:
-    var i = views.loans_of()
+    var i = views.first_loan()
     while i != 0 && !unknown_lender:
         let loan = views.loan_of(i)
         if writeback.lender(loan) >= 65536 + base && writeback.lent_under(loan) == 0 &&
@@ -563,11 +563,3 @@ uses io:
     let flags = sym.reserve(list_count * 8)
     judge(slot, ty, flags, whole, gate, 0, 65536)
     return flags
-
-func release_flagged(slot: Int, ty: Int, flags: Int) -> Int
-uses io:
-    if flags == 0:
-        return 0
-    list_count = 0
-    find_lists(ty, 0)
-    return release_lists(slot, ty, flags, 0, 0)

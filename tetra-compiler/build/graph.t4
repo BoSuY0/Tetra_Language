@@ -8,18 +8,8 @@ import base.output as bin
 import base.column as table
 import base.errors as errors
 
+// Nodes that no word declares. The others have the numbers of the word table.
 pub const FILE: Int = 1
-pub const MODULE: Int = 2
-pub const CAPSULE: Int = 3
-pub const STRUCT: Int = 4
-pub const ENUM: Int = 5
-pub const ACTOR: Int = 6
-pub const PROTOCOL: Int = 7
-pub const EXTENSION: Int = 8
-pub const IMPL: Int = 9
-pub const GLOBAL: Int = 10
-pub const FUNCTION: Int = 11
-pub const TEST: Int = 12
 pub const EFFECT: Int = 13
 pub const BUILTIN: Int = 14
 
@@ -64,25 +54,25 @@ uses io:
 pub func kind(tag: Int) -> String:
     if tag == FILE:
         return "file"
-    if tag == MODULE:
+    if tag == lex.IS_MODULE:
         return "module"
-    if tag == CAPSULE:
+    if tag == lex.IS_CAPSULE:
         return "capsule"
-    if tag == STRUCT:
+    if tag == lex.IS_STRUCT:
         return "struct"
-    if tag == ENUM:
+    if tag == lex.IS_ENUM:
         return "enum"
-    if tag == ACTOR:
+    if tag == lex.IS_ACTOR:
         return "actor"
-    if tag == PROTOCOL:
+    if tag == lex.IS_PROTOCOL:
         return "protocol"
-    if tag == EXTENSION:
+    if tag == lex.IS_EXTENSION:
         return "extension"
-    if tag == IMPL:
+    if tag == lex.IS_IMPL:
         return "implementation"
-    if tag == GLOBAL:
+    if tag == lex.IS_GLOBAL:
         return "global"
-    if tag == TEST:
+    if tag == lex.IS_TEST:
         return "test"
     if tag == EFFECT:
         return "effect"
@@ -168,7 +158,7 @@ uses io:
 func identity(tag: Int, qualified: Int) -> Int
 uses io:
     let saved = bin.pos()
-    if tag >= CAPSULE && tag <= TEST:
+    if tag >= lex.IS_CAPSULE && tag <= lex.IS_TEST:
         bin.append(names.text(document))
         bin.pair(58, 58)
     if tag == BUILTIN:
@@ -182,7 +172,7 @@ uses io:
 pub func add(owner: Int, tag: Int, name: Int, local: Int, at: Int, flags: Int) -> Int
 uses io:
     var qualified = local
-    if tag >= CAPSULE && tag <= TEST:
+    if tag >= lex.IS_CAPSULE && tag <= lex.IS_TEST:
         qualified = names.qualified(unit, local)
     let key = identity(tag, qualified)
     let existing = table.at(by_id, key)
@@ -208,7 +198,7 @@ uses io:
         table.write(nodes, first + 6, lex.line(at) + number(at == 0))
         table.write(nodes, first + 7, lex.col(at) + number(at == 0))
         table.write(nodes, first + 8, flags)
-    if tag >= MODULE && tag <= FUNCTION:
+    if tag >= lex.IS_MODULE && tag <= lex.IS_FUNCTION:
         table.write(nodes, first + 12, table.at(by_name, qualified))
         table.put(by_name, qualified, id)
         table.write(nodes, first + 13, table.at(by_short, name))
@@ -226,7 +216,7 @@ uses io:
 pub func namespace(file_id: Int, name: Int) -> Int
 uses io:
     unit = name
-    return add(file_id, MODULE, name, name, 0, 0)
+    return add(file_id, lex.IS_MODULE, name, name, 0, 0)
 
 pub func uses_effect(id: Int, name: Int, at: Int) -> Int
 uses io:
@@ -261,14 +251,14 @@ uses io:
 
 func accepts(rel: Int, tag: Int) -> Bool:
     if rel == IMPORTS:
-        return tag == MODULE
+        return tag == lex.IS_MODULE
     if rel == EXTENDS:
-        return tag == STRUCT || tag == ACTOR || tag == ENUM
+        return tag == lex.IS_STRUCT || tag == lex.IS_ACTOR || tag == lex.IS_ENUM
     if rel == IMPLEMENTS:
-        return tag == PROTOCOL
+        return tag == lex.IS_PROTOCOL
     if rel == READS || rel == WRITES:
-        return tag == GLOBAL
-    return tag == FUNCTION
+        return tag == lex.IS_GLOBAL
+    return tag == lex.IS_FUNCTION
 
 func resolve(rel: Int, target: Int, short_name: Bool) -> Int
 uses io:

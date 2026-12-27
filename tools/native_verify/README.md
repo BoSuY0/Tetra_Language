@@ -32,19 +32,18 @@ answer says so.
 
 - `run` accepts a test ID, a file, a directory, the label of a source test or
   `group:NAME`. An unknown name is refused with the nearest names. `--plan` shows the
-  selection and its estimated time. If the estimate exceeds `--budget` (120 s), the run does not
-  start. The budget is also the time limit of the run.
+  selection and its estimated time. If the estimate exceeds `--budget` (120 s, with
+  `--affected` 600 s), the run does not start. The budget is also the time limit of the run.
 - After the first failure a run goes on for ten seconds, or for a quarter of its time until then
   if that is longer. In this time it starts only tests that should end within it. Then it stops,
   names the tests without a result and exits with 1. `--keep-going` runs all tests, and
   `--fail-fast` stops at once. Complete runs and runs with `--repeat` always try every test.
 - `--affected` compares the checkout with the last commit, or with `--base=REF`. It chooses tests
-  whose last pass read a changed file, tests that import it, and tests with recorded coverage of
-  a changed compiler module. A changed compiler module without records selects `group:quick`
-  and up to 30 tests that failed lately.
+  whose last pass read a changed file, tests that import it, and tests that failed last time.
+  Nearly every test uses the compiler, so a change of the compiler goes another way, see
+  [Changes of the compiler](#changes-of-the-compiler).
   A test of which nobody recorded what it reads always runs, until its first pass records it. If
-  such a test cannot run here, or if a changed compiler reaches tests that no record connects with
-  the change, the end of the answer says so.
+  such a test cannot run here, the end of the answer says so.
   `--commit=REF` tests the files of a commit instead of the checkout.
 - `--fresh` uses no earlier pass and joins no equal run. `--repeat=N` needs N passes in a row.
 - `--own PATH` takes the last green image and replaces only the named paths. Use it when somebody
@@ -61,7 +60,7 @@ answer says so.
   run IDs. Every step is a fresh run.
 - `watch SELECTOR...` runs the selection after every save.
 - `explain FILE` and `explain FILE:FUNCTION` name the tests that reach it and the reason.
-  `coverage TEST` records the functions that a test executes.
+  `coverage TEST` records the functions of a test at once, also those of its own program.
 - `mutate FILE TEST...` puts small faults into a file and reports which ones the tests miss.
   `--detection-matrix` also shows tests that catch nothing that another test does not catch.
   `run --mutate` tries faults in the changed lines after a pass.
@@ -71,6 +70,28 @@ answer says so.
 - `restamp --plan` lists stale library indexes and pins. It changes nothing.
 - `list --check` fails for a test file without a row and for a row without a file.
   `list --base=REF` shows rows that were added, removed or changed since a commit.
+
+### Changes of the compiler
+
+`run --affected` maps the changed lines of `tetra-compiler` to functions and asks which tests
+execute them. Comments, empty lines and lines with a digest change nothing. A changed constant,
+variable or type counts for every function of its file.
+
+- **Records.** A test that passes under the tracer also records which functions of the compiler it
+  executed, inlined ones too. The core plants a trap at the start of every function and removes it
+  at the first hit, so the shipped compiler runs unchanged and the test takes about a tenth
+  longer. A record serves until the test changes, for one week at most. A failure counts only
+  without these traps: the core repeats such a test. `build --function-list` writes the list of
+  functions beside a program, `OUT.functions`.
+- **Order.** A changed function that few tests execute says much about them, and one that all
+  execute says little. The share of each test in the changed functions, its share in the other
+  functions of the same files and its earlier failures give the likelihood of a failure. The core
+  takes the tests with the best likelihood for their time until the run is full. A test without a
+  record can break, too, and gets a middle likelihood.
+- **Time.** Tests that read a changed file always run. The others fill the run up to about three
+  minutes. If the first ones need most of this time, the others still get a good minute. With
+  `--budget` they fill that time. The last line says how many tests that the change can break
+  were left out, how much work they are, and the option that runs them all.
 
 ### Complete runs
 
@@ -243,7 +264,8 @@ says so first.
 4. **Run.** Every worker owns a copy with the declared inputs only. At most 8 tests run at once on
    the machine, over all checkouts. The private directory of a test lies in memory, see below. Tests
    that failed last time in this checkout, or whose own file changed, start first. Of the rest, half
-   of the workers take the longest test and half the shortest. An `exclusive` test comes last. Tests
+   of the workers take the longest test and half the shortest, or after a change of the compiler the
+   test that promises most for its time. An `exclusive` test comes last. Tests
    of all runs and searches start in the order in which they asked, see below. The core records
    which files a test opened, listed or missed. A traced test gets no io_uring, whose reads would
    stay unseen. A test without a tracer (`untraced`, `exclusive`) gets a shorter record: the kernel

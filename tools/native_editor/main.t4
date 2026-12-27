@@ -5,7 +5,7 @@ module main
 import base.document as doc
 import base.paths as paths
 import base.spelling as str
-import commands.toon_decode as decoder
+import tools.native_frontend.toon_decode as decoder
 import lib.core.json.codec as codec
 import lib.core.process as process
 import lib.core.wire as wire

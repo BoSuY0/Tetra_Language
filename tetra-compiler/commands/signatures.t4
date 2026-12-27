@@ -1,9 +1,9 @@
 // Format source types without resolving imports or compiling dependencies.
 module commands.signatures
 
-import build.graph as graph
 import commands.outline as outline
 import base.spelling as str
+import check.labels as labels
 import check.lexer as lex
 import base.output as bin
 import base.corpus as corpus
@@ -79,7 +79,7 @@ uses io:
         if n == 256:
             return errors.fail("too many effects")
         let stop = outline.path_end(i)
-        let key = str.path(i, stop)
+        let key = labels.path(i, stop)
         var j = n
         while j > 0 && str.compare(key, effects[j - 1]) < 0:
             effects[j] = effects[j - 1]
@@ -108,9 +108,9 @@ uses io:
     if (outline.field(row, 8) & 2) != 0:
         bin.raw("async ")
     bin.raw("func ")
-    if parent != 0 && outline.field(parent, 0) != graph.PROTOCOL:
+    if parent != 0 && outline.field(parent, 0) != lex.IS_PROTOCOL:
         let owner = outline.field(parent, 1)
-        str.emit(str.path(owner, outline.path_end(owner)))
+        str.emit(labels.path(owner, outline.path_end(owner)))
         bin.byte0(46)
     let after = outline.path_end(t)
     var i = t
@@ -131,10 +131,10 @@ uses io:
     let key = outline.field(row, 4)
     if lex.eq(key, "const"):
         bin.raw("const ")
-    else if lex.eq(key, "var") || lex.eq(key, "static"):
-        bin.raw("var ")
-    else:
+    else if lex.eq(key, "val"):
         bin.raw("val ")
+    else:
+        bin.raw("var ")
     name(t)
     let end = outline.field(row, 6)
     if lex.eq(t + 1, ":"):

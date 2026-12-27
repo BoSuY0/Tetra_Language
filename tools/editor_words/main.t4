@@ -1,0 +1,283 @@
+// Compare the words of the editor grammars with the word table of the compiler.
+// `editor_words DIR` reports differences. `editor_words DIR --write` puts each word that a grammar
+// does not name yet into its generated list, and takes out what another list names.
+module main
+
+import base.argv as argv
+import base.errors as errors
+import base.lines as lines
+import base.output as bin
+import base.paths as paths
+import base.spelling as s
+import base.stream as stream
+import check.lexer as lex
+import lib.core.wire as w
+
+// Three grammars name words in different ways.
+const COLOURS: Int = 0
+const QUERY: Int = 1
+const RULES: Int = 2
+
+var table: [256]Int
+var needed: [256]Bool
+var words: Int
+var named: [1024]Int
+var names: Int
+var findings: Int
+
+func byte(v: w.View, at: Int) -> Int:
+    if at < 0 || at >= v.len:
+        return 0
+    return w.view_byte(v, at)
+
+func letter(c: Int) -> Bool:
+    return c == 95 || c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122
+
+func finds(v: w.View, at: Int, text: borrow String) -> Bool:
+    return at >= 0 && at <= v.len && lines.prefix(paths.slice(v, at, v.len), text)
+
+func locate(v: w.View, from: Int, text: borrow String) -> Int:
+    var i = from
+    while i < v.len:
+        if finds(v, i, text):
+            return i
+        i += 1
+    return -1
+
+func finding(file: Int, message: borrow String, word: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    s.emit(file)
+    bin.raw(": ")
+    bin.raw(message)
+    if word != 0:
+        bin.byte0(32)
+        s.emit(word)
+    bin.byte0(10)
+    stream.write(2, bin.tail(mark))
+    bin.rewind(mark)
+    findings += 1
+    return findings
+
+// Every word with a meaning in the table must be in a grammar. The others are names of
+// functions and marks of single constructs, which a grammar may leave out.
+func read_table() -> Int
+uses io:
+    words = lex.words()
+    for i in 0..<words:
+        let mark = bin.pos()
+        var k = 0
+        while lex.spelling(i, k) != 0:
+            bin.byte0(lex.spelling(i, k))
+            k += 1
+        table[i] = s.capture(mark)
+        needed[i] = lex.meaning(i) != 0
+    return words
+
+func known(word: Int) -> Bool:
+    for i in 0..<words:
+        if table[i] == word:
+            return true
+    return false
+
+func holds(word: Int) -> Bool:
+    for i in 0..<names:
+        if named[i] == word:
+            return true
+    return false
+
+func add(word: Int) -> Int
+uses io:
+    if !holds(word):
+        if names == named.len:
+            return errors.fail("too many words in a grammar")
+        named[names] = word
+        names += 1
+    return names
+
+// The words of `(a|b|c)`. Anything else in the brackets is a pattern and no list.
+func alternatives(v: w.View, first: Int) -> Int
+uses io:
+    var end = first
+    while letter(byte(v, end)) || byte(v, end) == 124:
+        end += 1
+    if byte(v, end) != 41:
+        return end
+    var i = first
+    while i < end:
+        var stop = i
+        while letter(byte(v, stop)):
+            stop += 1
+        add(s.intern(paths.slice(v, i, stop)))
+        i = stop + 1
+    return end
+
+// Words between quotes up to a closing mark.
+func quoted(v: w.View, first: Int, quote: Int, close: Int) -> Int
+uses io:
+    var i = first
+    while i < v.len && byte(v, i) != close:
+        if byte(v, i) == quote:
+            var stop = i + 1
+            while letter(byte(v, stop)):
+                stop += 1
+            if stop > i + 1 && byte(v, stop) == quote:
+                add(s.intern(paths.slice(v, i + 1, stop)))
+            i = stop
+        i += 1
+    return i
+
+// Capsules have words of their own, and names of types are no words of the table.
+func foreign(line: w.View) -> Bool:
+    return locate(line, 0, "manifest") >= 0 || locate(line, 0, "support.type") >= 0
+
+func colours(v: w.View, skip_from: Int, skip_to: Int) -> Int
+uses io:
+    var at = 0
+    var skipping = false
+    while at < v.len:
+        let end = lines.end(v, at)
+        let line = paths.slice(v, at, end)
+        if locate(line, 0, "\"name\"") >= 0:
+            skipping = foreign(line)
+        var i = locate(v, at, "\\\\b(")
+        while !skipping && i >= 0 && i < end:
+            if i < skip_from || i >= skip_to:
+                alternatives(v, i + 4)
+            i = locate(v, i + 4, "\\\\b(")
+        at = end + 1
+    return names
+
+func query(v: w.View, skip_from: Int, skip_to: Int) -> Int
+uses io:
+    var i = 0
+    while i < v.len:
+        if byte(v, i) == 91:
+            let close = locate(v, i, "]")
+            if close < 0:
+                return errors.fail("open list in a query")
+            let colour = paths.slice(v, close, lines.end(v, close))
+            if locate(colour, 0, "@keyword") >= 0 && !foreign(colour):
+                quoted(v, i + 1, 34, 93)
+            i = close
+        i += 1
+    return names
+
+func path_of(dir: Int, grammar: Int) -> Int
+uses io:
+    if grammar == COLOURS:
+        return paths.child(dir, "vscode/syntaxes/tetra.tmLanguage.json")
+    if grammar == QUERY:
+        return paths.child(dir, "tree-sitter-tetra/queries/highlights.scm")
+    return paths.child(dir, "tree-sitter-tetra/grammar.js")
+
+func opening(grammar: Int) -> String:
+    if grammar == COLOURS:
+        return "\"keyword.other.tetra\",\n        \"match\": \"\\\\b("
+    return "(#any-of? @keyword"
+
+// The words that no other list of the file names, in the order of the table.
+func missing(grammar: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    var n = 0
+    for i in 0..<words:
+        if !needed[i] || holds(table[i]):
+            continue
+        if grammar == COLOURS:
+            if n > 0:
+                bin.byte0(124)
+            s.emit(table[i])
+        else:
+            if n % 8 == 0:
+                bin.raw("\n   ")
+            bin.raw(" \"")
+            s.emit(table[i])
+            bin.byte0(34)
+        n += 1
+    return s.capture(mark)
+
+func judge(file: Int) -> Int
+uses io:
+    for i in 0..<names:
+        if !known(named[i]):
+            finding(file, "the compiler does not know the word", named[i])
+    return findings
+
+func generated(file: Int, grammar: Int, write: Bool) -> Int
+uses io:
+    let old = paths.read(paths.absolute(file))
+    let v = s.text(old)
+    let mark = opening(grammar)
+    let start = locate(v, 0, mark)
+    if start < 0:
+        return finding(file, "missing generated list", 0)
+    let first = start + mark.len
+    let last = locate(v, first, ")")
+    if last < 0:
+        return finding(file, "open generated list", 0)
+    names = 0
+    if grammar == COLOURS:
+        colours(v, start, last)
+    else:
+        query(v, start, last)
+    judge(file)
+    let list = missing(grammar)
+    if s.intern(paths.slice(v, first, last)) == list:
+        return 0
+    if write:
+        let at = bin.pos()
+        bin.append(paths.slice(v, 0, first))
+        s.emit(list)
+        bin.append(paths.slice(v, last, v.len))
+        let text = s.capture(at)
+        return paths.install(paths.absolute(file), old, s.text(text))
+    let other = names
+    if grammar == COLOURS:
+        alternatives(v, first)
+    else:
+        quoted(v, first, 34, 41)
+    let complete = names
+    for i in 0..<words:
+        if needed[i] && !holds(table[i]):
+            finding(file, "missing word", table[i])
+    for i in other..<complete:
+        if !known(named[i]):
+            finding(file, "the compiler does not know the word", named[i])
+    return finding(file, "the generated list is old; run editor_words with --write", 0)
+
+// A query may only name what the rules use, and the rules must know each declaration.
+func rules(file: Int, query_file: Int) -> Int
+uses io:
+    names = 0
+    let v = s.text(paths.read(paths.absolute(file)))
+    quoted(v, 0, 39, 0)
+    for i in 0..<words:
+        if lex.meaning(i) & 255 != 0 && !holds(table[i]):
+            finding(file, "missing declaration", table[i])
+    let used = names
+    query(s.text(paths.read(paths.absolute(query_file))), 0, 0)
+    for i in used..<names:
+        finding(query_file, "no rule uses the word", named[i])
+    return findings
+
+func main() -> Int
+uses io:
+    s.start()
+    let end = argv.read()
+    let dir = argv.next_arg(0)
+    let flag = argv.next_arg(dir)
+    let write = flag < end && argv.argument(flag, "--write") && argv.next_arg(flag) == end
+    if dir >= end || flag < end && !write:
+        return errors.usage_error("editor_words DIR [--write]")
+    let root = s.intern(argv.view(dir))
+    read_table()
+    generated(path_of(root, COLOURS), COLOURS, write)
+    generated(path_of(root, QUERY), QUERY, write)
+    rules(path_of(root, RULES), path_of(root, QUERY))
+    if findings > 0:
+        return 1
+    let mark = bin.pos()
+    bin.raw("The editor grammars know the words of the compiler.\n")
+    stream.write(1, bin.tail(mark))
+    return 0

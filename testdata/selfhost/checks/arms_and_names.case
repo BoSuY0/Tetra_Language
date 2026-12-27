@@ -1,0 +1,256 @@
+# A name belongs to its block: behind the block it is free again, also with another type. An arm of
+# a value match or catch needs no value when it leaves the function or the turn of the loop.
+( common
+: main.t4
++ module trial
++
++ enum Bad:
++     case low
++     case text(String)
++
++ struct Row:
++     name: String
++     count: Int
++
++ func text(k: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefghijklmnopqrstuvwxyz0123456789"
++     return all.window(k % 20, 13).copy()
++
++ func number(i: Int) -> Int throws Bad
++ uses alloc, mem:
++     if i == 1:
++         throw Bad.low
++     if i == 3:
++         throw Bad.text(text(i))
++     return i * 10
++
++ func name(i: Int) -> String throws Bad
++ uses alloc, mem:
++     if i == 1:
++         throw Bad.low
++     if i == 3:
++         throw Bad.text(text(i))
++     return text(i)
++
++ func maybe(i: Int) -> Int?:
++     if i == 1:
++         return none
++     return i * 10
+)
+( built TARGET FLAGS
+$ tetra build --target {TARGET} {FLAGS} -I @/. -o program main.t4
+$ program
+? 0
+"
+)
+( works
+. built linux-x64 --checking-heap
+. built linux-x86 --checking-heap
+. built linux-x64
+$ tetra build --target linux-arm64 -I @/. -o program main.t4
+$ /usr/bin/qemu-aarch64 ./program
+? 0
+"
+$ tetra run --target wasm32-wasi -I @/. main.t4
+? 0
+"
+)
+( refused TEXT
+$ tetra check -I @/. main.t4
+? 1
+! {TEXT}
+)
+= a name is free again behind its block
+. common
++ func arms(v: Int?) -> Int
++ uses alloc, mem:
++     match v:
++     case some(k):
++         let found = k
++         return found
++     case none:
++         let found = text(1)
++         return found.len
++ func main() -> Int
++ uses alloc, mem:
++     var total = 0
++     for k in 0..<3:
++         let part = k
++         total += part
++     if total == 3:
++         let part = text(1)
++         total += part.len
++     else:
++         let part = make_i32(2)
++         total += part.len
++     let k = text(2)
++     let part = Row(name: k, count: total)
++     if part.name != text(2) || part.count != 16:
++         return 1
++     if arms(4) != 4 || arms(none) != 13:
++         return 2
++     return 0
+. works
+= a living name is not free
+. common
++ func main() -> Int:
++     let part = 1
++     if part == 1:
++         let part = 2
++         return part
++     return 0
+. refused duplicate local
+. common
++ func main() -> Int:
++     let part = 1
++     for part in 0..<2:
++         return part
++     return 0
+. refused duplicate local
+. common
++ func main() -> Int:
++     let part = 1
++     let part = 2
++     return part
+. refused duplicate local
+= arms that leave
+. common
++ func outcome(i: Int) -> Int
++ uses alloc, mem:
++     let own = text(9)
++     let v = catch number(i):
++     case Bad.low:
++         return 1
++     case Bad.text(s):
++         let n = s.len
++         return n - 10
++     if own != text(9):
++         return 99
++     return v / 10
++ func again(i: Int) -> Int throws Bad
++ uses alloc, mem:
++     let own = text(i)
++     let v = catch number(i):
++     case Bad.text(s):
++         throw Bad.text(s)
++     case _:
++         throw Bad.low
++     return v + own.len
++ func turns() -> Int
++ uses alloc, mem:
++     var sum = 0
++     var last = ""
++     var row = Row(name: "", count: 0)
++     var l = make_i32(5)
++     for k in 0..<5:
++         let own = text(k)
++         l[k] = 7
++         l[k] = catch number(k):
++         case _:
++             continue
++         sum += catch number(k):
++         case _:
++             break
++         last = catch name(k):
++         case Bad.text(s):
++             return s.len
++         case _:
++             continue
++         row.count = match maybe(k):
++         case some(v):
++             v
++         case none:
++             break
++         row.name = catch name(k):
++         case _:
++             break
++         if own != last || own != row.name || row.count != k * 10:
++             return 1
++     if sum != 60 || last != text(4) || l[1] != 7 || l[3] != 7 || l[4] != 40:
++         return 2
++     return 0
++ func half(i: Int) -> Int
++ uses alloc, mem:
++     let v = match maybe(i):
++     case none:
++         if i == 1:
++             return 5
++         else:
++             return 6
++     case some(k):
++         k
++     return v / 10
++ func main() -> Int
++ uses alloc, mem:
++     if outcome(0) != 0 || outcome(1) != 1 || outcome(2) != 2 || outcome(3) != 3:
++         return 1
++     if turns() != 0:
++         return 2
++     let a = catch again(3):
++     case Bad.text(s):
++         s.len
++     case _:
++         0
++     let b = catch again(1):
++     case Bad.text(s):
++         s.len
++     case _:
++         8
++     let c = catch again(2):
++     case _:
++         0
++     if a != 13 || b != 8 || c != 33 || half(1) != 5 || half(3) != 3:
++         return 3
++     return 0
+. works
+= an arm has a value or leaves
+. common
++ func main() -> Int
++ uses alloc, mem:
++     let v = catch number(1):
++     case _:
++         let k = 3
++     return v
+. refused 'let': this arm needs a value, or it leaves on every path
+. common
++ func main() -> Int
++ uses alloc, mem:
++     let v = catch number(1):
++     case _:
++         if text(1).len == 2:
++             return 3
++     return v
+. refused 'if': this arm needs a value, or it leaves on every path
+. common
++ func main() -> Int
++ uses alloc, mem:
++     let v = match maybe(1):
++     case none:
++         return 9
++     case some(k):
++         return 8
++     return v
+. refused 'maybe': one arm of a match must have a value
+= something else waits for the value
+. common
++ func main() -> Int
++ uses alloc, mem:
++     let v = 1 + catch number(1):
++     case _:
++         return 9
++     return v
+. refused 'return': an arm leaves only from the whole value of a statement
+= the list belongs to the whole statement
+. common
++ func main() -> Int
++ uses alloc, mem:
++     var l = core.collection_new<Row>(1)
++     l[0] = Row(name: "", count: 0)
++     for k in 0..<2:
++         l[0].count += catch number(k):
++         case _:
++             l[0].name = text(1)
++             continue
++     return 0
+. refused 'l': overlapping mutable borrow: owner used more than once

@@ -1,7 +1,7 @@
 // Shared x64 ABI encodings for an unaligned native stack and C call frames.
 module codegen.abi
 
-pub import link.assembly.{ address, mem }
+pub import check.assembler.{ address, mem }
 import base.output as bin
 import link.fixups as links
 import base.host as host

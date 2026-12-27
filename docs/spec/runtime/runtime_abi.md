@@ -91,11 +91,8 @@ The vectors and their strings remain in their original process storage.
 
 - `linux-x64`, `macos-x64`: SysV AMD64 ABI (first args in `rdi, rsi, rdx, rcx, r8, r9`)
 - `windows-x64`: Windows x64 ABI (first args in `rcx, rdx, r8, r9`, plus 32-byte shadow space)
-- `linux-x86`: i386 SysV ABI for no-runtime executable/object paths (stack arguments, caller
-  cleanup, scalar returns in `eax`/`edx:eax` as applicable, including stdout write/string-literal
-  executable and `core.net_write(2)` stderr fd runtime smoke coverage plus allocator
-  success/failure, raw memory bounds, raw pointer-slot, and island/free executable ABI smoke
-  coverage)
+- `linux-x86`: i386 SysV ABI (stack arguments, caller cleanup, scalar returns in `eax`/`edx:eax`
+  as applicable). It has the runtime of `linux-x64` except the Surface host
 - `linux-x32`: x32 SysV ABI for no-runtime executable/object paths (x86_64 registers with 32-bit
   pointer/native-integer ABI facts, including stdout write/string-literal executable and
   `core.net_write(2)` stderr fd runtime smoke coverage plus allocator success/failure, raw memory
@@ -125,8 +122,8 @@ target-specific evidence.
     actors with several scheduler threads, tasks, sockets, files, `extern "C"` calls with records,
     floating point and C function pointers, callbacks, shared objects, fault reports and `-g`
   - **Pointer/native-int facts:** 32-bit pointers, native ints, and registers
-  - **Promotion requirement:** Full i386 runtime startup, syscall bridge, stdlib, function-pointer
-    FFI, aggregate/float ABI, atomics, executable smoke, and no-host-fallback evidence
+  - **Promotion requirement:** A decision on the missing Surface host, Tetra objects that pass
+    Strings and lists, and the release gate with its no-host-fallback evidence
 
 - **Target:** `linux-x32`
   - **Runtime ABI status:** Build-only x32 slices with canonical pointer/rawptr/nullable_ptr/ref,
@@ -636,14 +633,11 @@ include arithmetic, allocator/raw-memory, filesystem, stderr fd, time, network s
 network options, and task-join smoke results for the target. The ABI/report path keeps canonical
 pointer `@export` object smokes for `linux-x86`, `linux-x64`, and `linux-x32`; `linux-x64` also
 keeps explicit filesystem+scheduler composition and scheduler-restriction regression smokes so
-build-only target restrictions cannot become production Linux behavior. `linux-x86` has a narrow
-self-host logical time runtime for time-only programs, validated as an ELF32 `EM_386` smoke and run
-only when the host can execute i386 binaries. When a program uses the supported actor/task surface,
-`linux-x86` can also build and run the i386 self-host runtime for two spawned
-actors/tasks/task-group workers, actor-state method, `task.i32`, typed-task handles through the
-8-slot staged envelope, or typed task-group composition, including filesystem+scheduler composition;
-`linux-x32` has matching build-only ABI-report smokes for no-runtime stdout/string-literal
-executables, self-host time, two spawned actors/tasks/task-group workers, actor-state method,
+build-only target restrictions cannot become production Linux behavior. `linux-x86` runs actors and
+tasks with several scheduler threads, clocks, files and sockets as `linux-x64` does, on a host that
+can execute i386 binaries; `linux-x32` has build-only ABI-report smokes for no-runtime
+stdout/string-literal executables, self-host time, two spawned actors/tasks/task-group workers,
+actor-state method,
 `task.i32`, typed-task handles through the 8-slot staged envelope, typed task-group composition, and
 filesystem+scheduler composition. A pure filesystem existence probe can build and run through
 minimal target-specific `__tetra_fs_exists` runtime objects on `linux-x86` and `linux-x32`. The x86
@@ -652,11 +646,9 @@ same ABI path also builds allocator executables for `core.alloc_bytes` success p
 `store_i32`/`load_i32`, checked invalid-size and post-`mmap` error exit lowering, raw memory bounds
 executables for `ptr_add` plus byte store/load, raw pointer-slot base/offset executables for
 `store_ptr`/`load_ptr`, and scoped island/free executables using the target syscall bridge. These
-slices do not include actor fanout above 2, surface, distributed actors, full allocator/free parity,
-panic, or broad syscall/stdlib parity, so those surfaces remain target-aware diagnostics on
-`linux-x86` and `linux-x32`. The ABI suite records Surface and distributed-actor diagnostics as
-explicit x86/x32 evidence so those unsupported surfaces cannot be promoted by omission. x86/x32
-staged typed tasks and typed task-group composition remain build-only/host-probed evidence.
+slices do not include Surface on either target. On `linux-x32` they also leave out distributed
+actors, the system calls of `lib.sys.linux` and the modules built on them. The ABI suite records
+these diagnostics as explicit evidence, so an unsupported surface cannot be promoted by omission.
 Distributed actors, networked mailboxes, and multi-process actor placement are post-v1 and not part
 of this ABI.
 
@@ -1120,15 +1112,6 @@ save `r15`, or emit executable dispatch code. Program-registry identity,
 physical slot authentication, and executable lifecycle belong to later
 full-v1 runtime phases.
 
-## Internal runtime helpers
-
-The toolchain may expose a small set of `core.*` builtins for internal runtime modules (modules
-whose name starts with `__`) to call program-provided glue symbols without requiring explicit
-declarations:
-
-- `core.actor_dispatch(entryID: i32) -> i32` (calls `__tetra_actor_dispatch`)
-- `core.actor_main_entry_id() -> i32` (calls `__tetra_actor_main_entry_id`)
-
 ## Actor entry functions (user code)
 
 Actor entry functions are regular Tetra functions with the shape:
@@ -1165,23 +1148,13 @@ TOBJ producers.
 the bounded two-spawn actor/task/task-group slices on build-only targets that do not have a builtin
 runtime. On `linux-x86` and `linux-x32`, a pure `core.fs_exists` or target-supported `core.net`
 networking program uses the minimal target-specific filesystem/networking runtime object. On
-`linux-x86`, `--runtime=auto` and explicit `--runtime=selfhost` can also use the i386 self-host
-runtime for supported typed-task and typed task-group envelopes, including staged typed-task joins.
+`linux-x86`, actors and tasks use the same scheduler as on `linux-x64`.
 On `linux-x32`, the same modes can use the SysV self-host runtime for supported typed-task and typed
 task-group envelopes; both targets can append the target-supported networking object to those
 supported self-host runtime compositions. Other targets switch to the built-in runtime when task
 groups, typed-task, networking, surface, or distributed actor builtins require a broader supported
 runtime surface. `--runtime=builtin` keeps the emitted runtime available as a compatibility
 fallback on targets with a builtin runtime and remains an explicit diagnostic on linux-x32.
-
-Linux x86 and x32 are stricter because builtin runtimes are not yet available for those ABIs.
-`--runtime=auto` may use the i386 or SysV self-host runtime for surfaces that fit each contract,
-including up to two spawned actors/tasks/task-group workers, target-supported typed-task handles,
-x86/x32 typed task-group composition, current `core.net` networking, and actor state where the
-target capability table permits it. Actor/task programs with fanout above 2 fail before runtime
-selection with target-aware diagnostics
-(`actor fanout above 2 runtime not supported on linux-x86`/`linux-x32`) instead of falling through
-to a generic builtin-runtime error.
 
 Native execution is only supported when `host == target`; cross-target builds are build-verified but
 not run on non-matching hosts.

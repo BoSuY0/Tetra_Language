@@ -63,7 +63,9 @@ diagnostics at the first unsafe use.
   struct field cannot be reused before reinitialization; sibling fields remain usable. A consumed
   enum payload binding marks the matched enum payload path unavailable, so the matched enum value
   cannot be used as a whole while sibling payload bindings remain usable. Reassigning the mutable
-  matched enum value as a whole reinitializes its payload ownership paths. When multiple consumed
+  matched enum value as a whole reinitializes its payload ownership paths. A String payload is
+  shared instead: the callee gets a share of the text and the matched value stays whole. When
+  multiple consumed
   descendants block a whole-value use, diagnostics report the first unavailable leaf in stable
   sorted path order.
 
@@ -74,6 +76,20 @@ both `inout` and `consume`. Parent/child paths alias, so `pair` aliases `pair.le
 aliases `msg.$case0.payload0` while a matching enum payload binding is live; sibling field or
 payload paths do not alias. The same ownership path cannot satisfy two `consume` parameters in one
 call.
+
+## Names And Moves Of Parts
+
+- The name of a String in a list element, `let s = rows[i].name`, keeps the text. It stays correct
+  when the element, the list or the text behind the place gets another value. The same holds for the
+  text that a `for` loop goes over and for a String that `match` or `if let` finds in an element.
+- The name of a list or a buffer in an element is no copy. While the name is in use, the element
+  cannot change; take a `.copy()`.
+- `x.rows = y.rows` and `rows = y.rows` move a list of owned elements out of a field, as `x = y`
+  moves a whole one. The field `y.rows` is empty then, and a later read of it is an error until it
+  gets a new list. The record must be a local or a `consume` parameter. A field of another
+  parameter, of a global or of an element cannot lose its list.
+- `var x = y.rows` only names the list, so `x` cannot get another one.
+- A record that is built with a named buffer takes the buffer: the old name is consumed.
 
 ## Resource Lifetime Production Slice
 

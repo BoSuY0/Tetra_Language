@@ -2,12 +2,7 @@ module main
 
 const LIMIT: Int = 1114112
 var dense: [1114112]Int
-var flags: [1114112]Int
-var low: [8192]Int
-var high: [8192]Int
-var values: [8192]Int
 var classes: [64]Int
-var size: Int
 
 func scalar(token: wire.View) -> Int
 uses io:
@@ -143,39 +138,4 @@ uses io:
     require(rows > 0, "empty Unicode property table")
     if kind == BREAK:
         require(dense[0x1f8ff] == 0 && dense[0x1fffd] == 28, "wrong XX or ID line break")
-    // The engine computes Hangul syllables arithmetically and packs two
-    // independent properties above the four grapheme bits.
-    if kind == GRAPHEME:
-        for i in 0..<LIMIT:
-            if dense[i] < 12:
-                flags[i] = dense[i]
-    if kind == EMOJI || kind == INDIC:
-        var mask = 16
-        if kind == INDIC:
-            mask = 32
-        for i in 0..<LIMIT:
-            flags[i] += mask * dense[i]
     return rows
-
-func compact(fallback: Int, brackets: Bool) -> Int
-uses io:
-    size = 0
-    var first = 0
-    while first < LIMIT:
-        let value = dense[first]
-        var end = first + 1
-        while end < LIMIT && dense[end] == value && !brackets:
-            end += 1
-        if value != fallback:
-            require(size < 8192, "Unicode range capacity")
-            if size > 0:
-                let prev = high[size - 1]
-                require(prev < first && (prev + 1 != first || values[size - 1] != value ||
-                    brackets), "overlapping or unmerged ranges")
-            low[size] = first
-            high[size] = end - 1
-            values[size] = value
-            size += 1
-        first = end
-    require(size > 0, "no Unicode ranges")
-    return size

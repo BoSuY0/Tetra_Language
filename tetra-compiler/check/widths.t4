@@ -38,6 +38,42 @@ pub func machine(ty: Int) -> Int:
         return 19
     return ty
 
+// The types whose numbers have a range. The number of i8 stands in the symbol table too.
+const I8: Int = 327629
+
+pub func counts(ty: Int) -> Bool:
+    return ty == 1 || ty >= 4 && ty <= 8 || ty == 15 || ty == I8 || nominal(ty)
+
+pub func lowest(ty: Int) -> i64:
+    if ty == I8:
+        return -128i64
+    if ty == 15:
+        return -32768i64
+    if ty == 1 || ty == C_INT:
+        return -2147483648i64
+    if ty == 5 || ty == ISIZE:
+        return -9223372036854775808i64
+    return 0i64
+
+// The largest number of a type, as far as i64 can count.
+pub func highest(ty: Int) -> i64:
+    if ty == I8:
+        return 127i64
+    if ty == 4:
+        return 255i64
+    if ty == 15:
+        return 32767i64
+    if ty == 7:
+        return 65535i64
+    if ty == 1 || ty == C_INT:
+        return 2147483647i64
+    if ty == 6 || ty == C_UINT:
+        return 4294967295i64
+    return 9223372036854775807i64
+
+pub func holds(ty: Int, n: i64) -> Bool:
+    return n >= lowest(ty) && n <= highest(ty)
+
 pub func slice(ty: Int) -> Bool:
     return ty >= 700009 && ty <= 700012
 

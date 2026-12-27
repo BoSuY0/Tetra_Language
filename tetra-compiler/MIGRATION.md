@@ -1719,8 +1719,8 @@ Evidence below is relative to `.cache/tetra-cutover-ZRuZKEoX/logs/`.
 
 ## Behavior decisions
 
-These differences from the retained Go compiler are intended. The reviewed table in
-testdata/selfhost/reference/differences.entries names the affected reference assertions.
+These differences from the retained Go compiler are intended. Revision `4d75ddee1` is the last one
+with a table of the affected reference assertions (testdata/selfhost/reference/differences.entries).
 Every accepted program must still build, run and agree at -O0 and -O3.
 
 - constructor-order: record fields initialize in source order, not in declaration order.
@@ -1774,6 +1774,35 @@ Every accepted program must still build, run and agree at -O0 and -O3.
 - async entry: an async main is accepted by check and build, as in the reference build.
 - web launch page: a web build writes index.html beside the module and its loader.
 
+- own shares: the native check accepts these programs, which the reference refuses. Each name,
+  place and variable has its own share of the value, and the check proves it:
+  - A name stays valid after its value went into a field, a list or a variable.
+  - A global of each module owns its value. A local name lends it, also behind a callback.
+  - The result of a call and a borrowed String result stay valid without the argument or the key.
+  - A list may be resized while another name holds it. It needs no named owner.
+  - A variable whose payload is in use takes a new value. The stale payload behind it is refused.
+  - Both texts of an addition stay until the copy, so `a + a` and an `inout` text are fine.
+  - The list of a place is found after the value and its index, so the index may run code.
+  - A list leaves the field of a local record like a named list. The field is empty then.
+- host text: a host operation of a Surface program lends its text for the call and never keeps it
+  (runtime/surface.t4), so a borrowed text is accepted there.
+- exports: an export cannot declare privacy; every secret sink is refused. A C `_Bool` argument has
+  the value 0 or 1, so an export may take and return Bool.
+- inout arguments: the argument needs a mutable binding. The escape itself is also refused.
+
+### Reference assertions without a native counterpart
+
+Some assertions of the reference have no replay. These are the reviewed reasons:
+
+- The native check proves a program that the reference refuses, or it refuses the same source for an
+  earlier reason or in its own words. Parsing and checking are one step on a whole program.
+- The assertion read a private part of the Go compiler: analysis packages, assembler, linker,
+  machine code, runtime image, provider objects, trust records, build ledgers, module caches or
+  report fields. Programs in `native_examples`, `native_obligations`, `native_projects` and
+  `native_lifetimes` check the behavior behind them.
+- The assertion belonged to the Go tools, their gate, their fuzzers or their test processes.
+- The input is now in another repository (`tetra-pg`), or needs macOS or a kernel with x32 support.
+
 ## Compatibility decisions
 
 Each row starts with Go check, Go build, native check, native build. Zero means success.
@@ -1795,7 +1824,7 @@ reinit_after_move_test.go, owned_slice_release_test.go, send_typed_owned_test.go
 selfhost managed, island_guard and actor_capacity tests.
 
 ```cases
-0111 4 464 1639 2026 2234 2310 2691 2752 3652 5787 6067 | use after move
+0111 464 1639 2026 2234 2310 2691 2752 6067 | use after move
 0111 5858 | use after the storage of 'box' ended
 0111 614 3615 4386 | cannot use consumed value
 ```
@@ -2432,4 +2461,27 @@ b5fe28715d57e4d7af709104ac7a660c126c3901080200020020fffe0700c0ff7f00000000000040
 000000000000000000000000000000000000000000000000000080dd2a9e4f3b32b7c5483597db1a
 6d29646561da52af6990c637b3dcf4c076202916eb99d26f1f25f303000081010000fc7fffffff7f
 00a00100000030
+```
+
+### Decision places-and-texts
+
+A compound assignment finds the list of its place after the value and evaluates the index once,
+so the index may call a function. The two texts of a String addition stay alive until the copy:
+one name can stand on both sides, and a parameter that the function changes can stand there too.
+Every program exits with the value that its tests name. See element_parts.case and new_values.case.
+
+```cases
+1100 296 366 530 1267 1540 4763
+```
+
+### Decision globals-and-shares
+
+A private global can own its storage in every module, also behind a callback, and a local name lends
+it. A String is counted and never changes, so a text that the program reads again after it went to
+a new owner has a share for each. Every program exits with the value of its text, under the checking
+heap too. See module_state.case.
+
+```cases
+1100 1389 2734 2925 4065 5748
+0100 4 3652 5787
 ```

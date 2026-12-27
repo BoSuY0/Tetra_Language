@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+tool_label="release/v1_0/wasi-smoke"
+source "$(dirname "${BASH_SOURCE[0]}")/tool-common.sh"
+
 report_path=""
 
 usage() {
@@ -12,34 +15,6 @@ Also records an artifact/import preflight report; that report is not runtime
 proof and must not be used as the production WASI claim.
 Default report: docs/generated/v1_0/wasi-smoke.json
 USAGE
-}
-
-require_flag_value() {
-  local flag="$1"
-  local value="${2:-}"
-  if [[ -z "$value" ]]; then
-    echo "release/v1_0/wasi-smoke: ${flag} requires a path" >&2
-    exit 2
-  fi
-}
-
-normalize_relative_dash_path() {
-  local path="$1"
-  if [[ "$path" == -* ]]; then
-    printf './%s' "$path"
-  else
-    printf '%s' "$path"
-  fi
-}
-
-prepare_output_file_path() {
-  if [[ -d "$report_path" || -L "$report_path" ]]; then
-    echo "release/v1_0/wasi-smoke: refusing to use directory report path: $report_path" >&2
-    exit 2
-  fi
-  local parent_dir
-  parent_dir="$(dirname "$report_path")"
-  mkdir -p -- "$parent_dir"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -74,23 +49,6 @@ fi
 
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
-
-smoke_source_for_case() {
-  local list_path="$1"
-  local case_name="$2"
-  node - "$list_path" "$case_name" <<'JS'
-const fs = require('fs');
-const listPath = process.argv[2];
-const caseName = process.argv[3];
-const report = JSON.parse(fs.readFileSync(listPath, 'utf8'));
-const found = (report.cases || []).find((item) => item.name === caseName);
-if (!found || !found.src_path) {
-  console.error(`smoke case ${caseName} not found in ${listPath}`);
-  process.exit(1);
-}
-process.stdout.write(found.src_path);
-JS
-}
 
 smoke_list="$tmp_dir/wasm32-wasi-smoke-list.json"
 ./tetra smoke --list --target wasm32-wasi --format=json >"$smoke_list"

@@ -83,11 +83,9 @@ final release audit proves that separate checkout state.
   build-only/host-probed x32 SysV with x86_64 registers and 32-bit pointer/native-int facts. The
   current stdlib/runtime capability matrix lives in
   `docs/spec/standard_library/linux_native_target_stdlib_matrix.md`. The test group `x86` runs the
-  case books of `linux-x64` for `linux-x86` too, with the same programs and results; the smokes
-  below are the older evidence of both 32-bit targets. `linux-x86` now has a build-verified
-  self-host logical time-runtime smoke for time-only programs, bounded two-spawn
-  actor/task/task-group smokes, single-spawn typed-task/staged typed-task/typed
-  task-group/actor-state smokes, and an x86 filesystem+scheduler composition smoke. x86/x32
+  case books of `linux-x64` for `linux-x86` too, with the same programs and results. Only the
+  Surface host is missing there. The smokes below are the older evidence of both 32-bit targets.
+  x86/x32
   no-runtime executable ABI smokes cover stdout writes plus string-literal data, and the ABI
   reports now include `core.net_write(2)` stderr fd runtime smokes and allocator success/failure
   executable smokes for `core.alloc_bytes` plus raw store/load and checked invalid-size/post-`mmap`
@@ -111,9 +109,9 @@ final release audit proves that separate checkout state.
   emit target-aware diagnostics with no output artifact on x32. `linux-x64` also has explicit
   filesystem+scheduler composition, networking runtime, and scheduler-restriction regression smokes
   so build-only target restrictions cannot leak into the production baseline. Surface still fails
-  with target-aware diagnostics on x86/x32, distributed actors and actor fanout above 2 on x32; the
+  with target-aware diagnostics on x86/x32, and distributed actors on x32; the
   ABI reports include Surface/distributed no-output evidence instead of counting these as
-  production support. Full x86/x32 allocator/free/panic parity is also still unpromoted; the
+  production support. Full x32 allocator/free/panic parity is also still unpromoted; the
   allocator success/failure, raw memory bounds, raw pointer-slot base/offset, and island/free
   smokes are target-specific build evidence, not a production memory-runtime claim. `linux-x86` and
   `linux-x32` must not be described as production targets until runtime, stdlib, FFI, ABI, linker,
@@ -1403,8 +1401,8 @@ final release audit proves that separate checkout state.
 - Build-only Linux x86/x32 target metadata uses `run_mode: "host_probed"`: `run_supported` is true
   only when the current host can execute that exact ABI (`i386` compatibility for x86, Linux x32 ABI
   support for x32), and false results must carry an explicit `run_unsupported_reason` with the host
-  identity, `runner_probe_command`, and no-host-fallback reason. Their broader runtime/stdlib/FFI
-  limitations remain in `unsupported_reason`. Linux native target metadata also records explicit
+  identity, `runner_probe_command`, and no-host-fallback reason. What a
+  target lacks stays in `unsupported_reason`. Linux native target metadata also records explicit
   promotion-gate fields: `runtime_status`, `stdlib_status`, `ffi_status`, `runner_probe_command`,
   `release_gate`, and `evidence_artifacts`. The current x86/x32 values are `partial_build_only` for
   runtime/stdlib and `ilp32_scalar_object_smokes_partial` for FFI, while `linux-x64` remains the

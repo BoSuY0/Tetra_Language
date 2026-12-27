@@ -8,6 +8,7 @@ import check.token_data as tape
 import base.column as column
 import base.corpus as corpus
 import base.errors as errors
+import commands.outline as outline
 
 pub const OPEN: Int = 1
 pub const CLOSE: Int = 2
@@ -17,9 +18,6 @@ pub const MEMBER: Int = 5
 pub const MATCH: Int = 6
 pub const MODIFIER: Int = 10
 
-const BLOCK: Int = 7
-const FIELDS: Int = 8
-const CONDITION: Int = 9
 var edits: ptr
 var scopes: [256]Int
 var depth: Int
@@ -30,23 +28,6 @@ var fields: Int
 var angles: Int
 var effects: [64]Int
 var separators: [64]Int
-
-func word(t: Int) -> Int:
-    if lex.eq(t, "struct") || lex.eq(t, "enum") || lex.eq(t, "union"):
-        return FIELDS
-    if lex.eq(t, "match") || lex.eq(t, "catch"):
-        return MATCH
-    if lex.eq(t, "if") || lex.eq(t, "while") || lex.eq(t, "for"):
-        return CONDITION
-    if lex.eq(t, "func") || lex.eq(t, "fn") || lex.eq(t, "fun") || lex.eq(t, "closure"):
-        return BLOCK
-    if lex.eq(t, "unsafe") || lex.eq(t, "defer") || lex.eq(t, "test") || lex.eq(t, "bench"):
-        return BLOCK
-    if lex.eq(t, "protocol") || lex.eq(t, "extension") || lex.eq(t, "impl"):
-        return BLOCK
-    if lex.eq(t, "case") || lex.eq(t, "else"):
-        return BLOCK
-    return 0
 
 func mark(t: Int, action: Int) -> Int
 uses io:
@@ -156,8 +137,9 @@ uses io:
         lex.seek(saved)
     if lex.eq(t, "{"):
         let init = lex.kind(t + 1) == 1 && lex.eq(t + 2, ":")
+        let headed = pending == lex.OPENS_CONDITION || pending == lex.OPENS_ARMS
         if expressions > 0 || brackets != 0 || pending == 0 || lex.eq(t + 1, "}") ||
-           (pending == CONDITION || pending == MATCH) && (init || argument(t)):
+           headed && (init || argument(t)):
             expressions += 1
             return 0
         if depth == 255:
@@ -167,7 +149,7 @@ uses io:
         fields = 0
         first = t + 1
         pending = 0
-        if scopes[depth] == MATCH:
+        if scopes[depth] == lex.OPENS_ARMS:
             return mark(t, MATCH)
         return mark(t, OPEN)
     if lex.eq(t, "}"):
@@ -182,7 +164,7 @@ uses io:
         return mark(t, CLOSE)
     if expressions > 0 || brackets != 0:
         return 0
-    let record = depth > 0 && scopes[depth] == FIELDS
+    let record = depth > 0 && scopes[depth] == lex.OPENS_FIELDS
     if record && lex.eq(t, "<"):
         angles += 1
     if angles > 0:
@@ -199,22 +181,28 @@ uses io:
        !lex.eq(t, "throws") && !lex.eq(t, "where") && !lex.eq(t, "budget"):
         first = t
         pending = 0
-    if t == first && (lex.eq(t, "pub") || lex.eq(t, "async")):
-        first += 1
-        return 0
+    if t == first && lex.modifier(t):
+        let key = outline.keyword(t)
+        // `unsafe` also opens a block of its own.
+        if lex.declares(key) != 0 || lex.opens(t) == 0:
+            first = key
+            return 0
     if record:
+        if lex.eq(t, "pub"):
+            first = t + 1
+            return mark(t, MEMBER)
         if lex.eq(t, "case") || lex.kind(t) == 1 && lex.eq(t + 1, ":"):
             fields += 1
-            if fields > 1 && t != first && !lex.eq(t - 1, "pub"):
+            if fields > 1 && t != first:
                 return mark(t, MEMBER)
         return 0
-    if lex.eq(t, "uses") && (pending == BLOCK || first == t):
+    if lex.eq(t, "uses") && (pending == lex.OPENS_BLOCK || first == t):
         return modifiers(t)
-    if pending == BLOCK && lex.eq(t, "="):
+    if pending == lex.OPENS_BLOCK && lex.eq(t, "="):
         pending = 0
     if t == first || lex.eq(t, "match") || lex.eq(t, "catch") ||
        lex.eq(t, "fn") && lex.eq(t - 1, "="):
-        pending = word(t)
+        pending = lex.opens(t)
         if t == first && (lex.eq(t, "fn") || lex.eq(t, "fun")) && lex.kind(t + 1) == 1:
             return mark(t, DECLARATION)
     if lex.eq(t, ":") && lex.line(t + 1) != lex.line(t):
@@ -233,8 +221,6 @@ uses io:
         return lex.error(t, "expected an attribute name")
     if nested || lex.line(t) == lex.line(t - 1):
         return 0
-    if lex.eq(t, ";"):
-        return lex.error(t, "expected a statement")
     if !compound(t):
         return 0
     var next = t + 1

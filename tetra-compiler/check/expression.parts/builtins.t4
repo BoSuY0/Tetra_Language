@@ -1,0 +1,41 @@
+// A call of a function that runtime/builtins.t4 declares. This rule reads only its declaration.
+module check.expression
+
+func declared(t: Int, id: Int) -> Int
+uses io:
+    if catalog.needs_unsafe(id) && unsafe_depth == 0:
+        return lex.named_effect(t, t, "'core.", "' is only allowed in unsafe blocks")
+    sym.require(t, sym.effect(id))
+    let result = sym.typ(id)
+    let mark = loans.mark()
+    let pending = cleanup.mark()
+    lex.need("(")
+    for i in 0..<sym.size(id):
+        if i > 0:
+            lex.need(",")
+        let start = lex.at()
+        let ty = sym.argtype(id, i)
+        if sym.mode(id, i) == 2:
+            sym.compatible(t, ty, reference(lex.ident(), mark))
+        else:
+            let before = views.mark()
+            fitted(t, ty, parse(1))
+            // A number cannot name the argument, so a value without a name ends with the call.
+            if (result == 0 || sym.scalar(result)) && (ty == 3 || sym.slice(ty)):
+                members.hold(ty, before)
+        scopes.argument(catalog.scope_of(id, i), start, lex.at())
+    lex.need(")")
+    loans.release(mark)
+    let tag = catalog.becomes(id)
+    if tag == catalog.ROUTINE:
+        actors.invoke(catalog.operand(id))
+    else if tag != 0:
+        let detail = catalog.detail(id)
+        // The capability at the end is a permission and no operand.
+        if ir.wants(tag, detail) == sym.size(id) - 1:
+            ir.emit(ir.POP, 0, 0)
+        ir.emit(tag, catalog.operand(id), detail)
+        if ir.results(tag) == 0:
+            ir.emit(ir.IMM, 0, 1)
+    cleanup.commit(pending)
+    return result

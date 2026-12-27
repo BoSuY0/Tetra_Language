@@ -9,6 +9,7 @@ import base.lines as lines
 import base.paths as paths
 import base.spelling as s
 import base.structured as structured
+import check.labels as labels
 import check.lexer as lex
 import lib.core.json.codec as json
 import lib.core.process as proc

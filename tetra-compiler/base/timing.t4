@@ -16,9 +16,6 @@ uses io:
     trace_start = sha.now()
     return choose(PROFILE, 1)
 
-pub func profiling() -> Bool:
-    return has(PROFILE)
-
 pub func profile_counters(data: wire.View) -> Int
 uses io:
     if has(PROFILE):

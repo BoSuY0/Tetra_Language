@@ -1,0 +1,156 @@
+// The declarations of runtime/builtins.t4. The first call of any builtin reads their signatures,
+// and only a call looks at what its builtin becomes.
+module check.catalog
+
+// The call becomes a call of a function in a runtime module. Its number is the operand.
+pub const ROUTINE: Int = 256
+// One more than the operation, or zero before the first call.
+var becoming: [1024]Int
+var operands: [1024]Int
+var details: [1024]Int
+var strict: [1024]u8
+// The kind of permission that limits an argument, and the number of that argument.
+var scope_kinds: [1024]u8
+var scope_places: [1024]u8
+
+// The first call loads the file, so a program without such a call never needs it.
+func load_builtins() -> Int
+uses io:
+    let back = lex.at()
+    let caller = unit
+    let program = sym.continue_at(sym.APART)
+    unit = BUILTINS - 1
+    runtime_name(BUILTINS, "tetra-compiler/runtime/builtins", "builtins", 7)
+    let fd = finder.open_source(first[BUILTINS], last[BUILTINS], 7)
+    register(corpus.read_source(fd))
+    declare_module(BUILTINS)
+    manifest.activate(sym.owner(sym.current()))
+    unit = caller
+    lex.seek(back)
+    return sym.continue_at(program)
+
+func builtin_block() -> Int
+uses io:
+    lex.need("\"tetra\"")
+    lex.need(":")
+    while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > 1:
+        let guarded = lex.skip(lex.UNSAFE)
+        lex.need("func")
+        let name = lex.ident()
+        let id = sym.declare(unit, name, sym.BUILTIN, false)
+        let row = id - sym.APART
+        if guarded:
+            strict[row] = 1u8
+        lex.need("(")
+        while !lex.skip(lex.CLOSE):
+            if sym.size(id) != 0:
+                lex.need(",")
+            let argument = lex.ident()
+            lex.need(":")
+            let mode = parameter_mode()
+            sym.pass(id, sym.parameter(id, argument, builtin_type(row, sym.size(id))), mode)
+        lex.need("->")
+        let result = type_id()
+        var target = 0
+        if lex.skip(lex.AS):
+            target = lex.word()
+            if lex.skip(lex.DOT):
+                lex.word()
+            else if lex.is(lex.at(), lex.OPEN):
+                while !lex.skip(lex.CLOSE):
+                    lex.take()
+        sym.signature(id, result, effects(id), target)
+    return unit
+
+// The type fs.read or net.connect: the permission of the capsule has to cover this argument.
+func builtin_type(row: Int, place: Int) -> Int
+uses io:
+    let kind = scopes.named(lex.at(), lex.at() + 2)
+    if kind == 0 || !lex.is(lex.at() + 1, lex.DOT):
+        return type_id()
+    lex.seek(lex.at() + 3)
+    scope_kinds[row] = kind as u8
+    scope_places[row] = place as u8
+    if kind == scopes.CONNECT:
+        return 1
+    return 3
+
+// The declaration with this name, or zero.
+pub func builtin(t: Int) -> Int
+uses io:
+    if states[BUILTINS] == 0:
+        load_builtins()
+    if !sym.defined(BUILTINS, t):
+        return 0
+    return sym.lookup_from(BUILTINS, BUILTINS, t)
+
+pub func needs_unsafe(id: Int) -> Bool:
+    return strict[id - sym.APART] != 0
+
+pub func scope_of(id: Int, place: Int) -> Int:
+    if scope_places[id - sym.APART] as Int != place:
+        return 0
+    return scope_kinds[id - sym.APART] as Int
+
+pub func operand(id: Int) -> Int:
+    return operands[id - sym.APART]
+
+pub func detail(id: Int) -> Int:
+    return details[id - sym.APART]
+
+// The operation of the declaration, ROUTINE, or zero if the call is only its argument.
+pub func becomes(id: Int) -> Int
+uses io:
+    let row = id - sym.APART
+    if becoming[row] == 0:
+        let back = lex.at()
+        becoming[row] = 1
+        if sym.body(id) != 0:
+            becoming[row] = settle(id, row) + 1
+        lex.seek(back)
+    return becoming[row] - 1
+
+func settle(id: Int, row: Int) -> Int
+uses io:
+    lex.seek(sym.body(id))
+    let t = lex.word()
+    if lex.skip(lex.DOT):
+        operands[row] = runtime_function(t, lex.word())
+        return ROUTINE
+    let tag = ir.titled(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    if tag == 0:
+        return lex.syntax(t, "unknown operation")
+    if ir.names_type(tag):
+        operands[row] = sym.typ(id)
+        if sym.slice(sym.typ(id)):
+            operands[row] = sym.item(sym.typ(id))
+    if lex.skip(lex.OPEN):
+        operands[row] = constants.read(BUILTINS, 1)
+        if lex.skip(lex.COMMA):
+            details[row] = constants.read(BUILTINS, 1)
+        lex.need(")")
+    let wanted = ir.wants(tag, details[row])
+    let final = sym.size(id) - 1
+    let given = wanted < 0 || wanted == final + 1
+    if !given && (wanted != final || sym.argtype(id, final) != 18 &&
+       sym.argtype(id, final) != sym.CAP_MEM):
+        return lex.syntax(t, "the operation takes another number of operands")
+    return tag
+
+func runtime_function(name: Int, member: Int) -> Int
+uses io:
+    for id in 1..<(total + 1):
+        if routes[id] >= 7 && origins[id] == lex.name(name):
+            let target = sym.lookup_from(0, id, member)
+            if sym.kind(target) == 3:
+                return target
+    return lex.error(name, "unsupported core operation or element")
+
+// Only a condition hides a declaration, so its name still stands in the file.
+pub func elsewhere(t: Int) -> Bool:
+    var at = heads[BUILTINS]
+    while lex.kind(at) != 0:
+        if lex.is(at, lex.FUNC) && lex.name(at + 1) == lex.name(t):
+            return true
+        at += 1
+    return false

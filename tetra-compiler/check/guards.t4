@@ -77,6 +77,8 @@ uses io:
         return 256
     if heaping && lex.eq(t, "heap"):
         return 512
+    if internal && lex.eq(t, "runtime"):
+        return 1024
     return lex.syntax(t, "unknown @cfg key")
 
 func matches(value: wire.View, name: borrow String) -> Bool:
@@ -135,6 +137,10 @@ uses io:
         return matches(value, "off")
     if axis == 512:
         return able(t, value)
+    if axis == 1024:
+        if host.has_provider():
+            return matches(value, "linked")
+        return matches(value, "own")
     if host.parallel_actors():
         return matches(value, "parallel")
     return matches(value, "serial")

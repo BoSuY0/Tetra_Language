@@ -52,9 +52,9 @@ still requires integrated runtime evidence. The C, Rust, and Tetra fixtures
 check equal model output. Tier 2 also needs live benchmarks from independent hosts. The native
 soak checks RSS while 10,240 Actors run. It does not replace the full P21 campaign.
 
-The Rust broker tests exercise fixed queues with four native workers. They verify result
-reservations, session generation binding, and control service during drain. They do not
-boot the pinned broker image or verify its network admission.
+The relay tests cover the order and the single delivery of packets, the limit of sessions and the
+end of a session whose revocation list expires. They do not cover the rollout, upgrade, or drain of
+a deployed relay.
 
 ## External CI and post-release evidence
 

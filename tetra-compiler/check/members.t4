@@ -448,6 +448,16 @@ uses io:
         return false
     return views.taken() || views.owns_text(id) || variants.tagged(ty) && sym.carries_view(ty, 0)
 
+// End a part of an element that has left its place. The variable names its words in the frame.
+// The type of the element decides whether its lists have shares.
+pub func end_former(base: Int, ty: Int, element: Int) -> Int
+uses io:
+    if gen.destroys(ty):
+        destroy(base, ty, 0, false, lex.at() - 1)
+    if gen.destructor(ty) != 0:
+        return base
+    return fields(base, ty, 0, ending(element), 1)
+
 // The new record takes its place before the parts of the old one end, so the element is alive
 // at every moment and a destructor sees the new value.
 func store_record(place: Int, value: Int, ty: Int) -> Int
@@ -465,6 +475,23 @@ uses io:
     ir.patch(end_element(ty, 0), ir.pc())
     return stored
 
+// The value goes into a list, which owns it. Program text needs no owner.
+pub func require_owner(t: Int, ty: Int, whole: Bool) -> Int
+uses io:
+    let literal = ty == 3 && !views.private_result() && views.private_text()
+    if !literal && !views.private_result() || leases.region() != 0:
+        return lex.ownership(t, "collection store requires an owned value")
+    if sym.flat_slice(ty):
+        views.give_inputs(t)
+    if literal && ir.op(ir.pc() - 1) != ir.TEXT:
+        return require_text(0)
+    if !literal && views.textual(ty, 0) && !whole:
+        if ty == 3 && counting():
+            // The list gets a copy of a text that a call only lends.
+            return require_text(0)
+        return require_text(t)
+    return ty
+
 // Keep the replacement live while destroying the previous occupant.
 pub func store(cell: Int, t: Int, ty: Int, whole: Bool) -> Int
 uses io:
@@ -473,12 +500,7 @@ uses io:
         if leases.owners(t, ty) != leases.OWNED:
             return lex.ownership(t, "collection cannot retain a borrowed island")
         leases.finalize(t, places.TRANSFER)
-    if !views.private_result() || leases.region() != 0:
-        return lex.ownership(t, "collection store requires an owned value")
-    if sym.flat_slice(ty):
-        views.give_inputs(t)
-    if views.textual(ty, 0) && !whole:
-        require_text(t)
+    require_owner(t, ty, whole)
     let value = sym.reserve(8)
     ir.emit(ir.SAVE, value, 0)
     if sym.record(ty) && count == 0:
@@ -575,10 +597,11 @@ pub func rebind(id: Int, t: Int) -> Int
 uses io:
     let exchange = rotation(id, t)
     if id <= 65536 || !exchange && !views.private_result() || leases.region() != 0:
-        return lex.ownership(t, "collection replacement requires an owned allocation")
+        return lex.ownership(t,
+            "collection replacement requires an owned allocation: a new or a moved list")
     if !sym.inout_slice(id):
         if places.guard_slot(id) == 0:
-            return lex.ownership(t, "cannot replace a borrowed collection")
+            return lex.ownership(t, "cannot replace a borrowed collection; name the new list")
         return replace(id, sym.typ(id), 0)
     let value = sym.reserve(8)
     ir.emit(ir.SAVE, value, 0)
@@ -1166,6 +1189,20 @@ uses io:
         i = sym.dependent(id, i)
     return id
 
+// The bindings of a scope end. A name from outside of it that has no share of its own loses the
+// storage that they have lent it.
+pub func finish_scope(mark: Int, t: Int) -> Int
+uses io:
+    places.stable(mark, sym.depth(), 0, t)
+    var slot = mark
+    while sym.lending() && slot > 0:
+        let borrowed = sym.view(65536 + slot) & loans.BORROWED != 0
+        if sym.leaves_owner(slot, mark) && (borrowed || !outlasts(65536 + slot)) &&
+           !places.gone(slot):
+            places.invalidate(slot, t)
+        slot -= 1
+    return mark
+
 // Whether this name has a share of its own of all storage in its value.
 pub func outlasts(id: Int) -> Bool
 uses io:
@@ -1221,7 +1258,7 @@ uses io:
             // storage of another record would have two owners.
             if collected(ty, 0) && (!views.private_result() || leases.region() != 0):
                 return lex.ownership(lex.at() - 1,
-                    "collection replacement requires an owned allocation")
+                    "collection replacement requires an owned allocation: a new or a moved list")
             if views.textual(ty, 0) && !(kept && shares_parts(ty)):
                 if !views.private_text():
                     return lex.ownership(lex.at() - 1,
@@ -1242,7 +1279,8 @@ uses io:
     if places.owns_share(id):
         // The caller would only borrow the new collection.
         if sym.view(id) != 0 && sym.borrowed_result(sym.current()) && collected(ty, 0):
-            return lex.ownership(lex.at() - 1, "cannot replace a borrowed collection")
+            return lex.ownership(lex.at() - 1,
+                "cannot replace a borrowed collection; name the new list")
         if kept:
             leave_fields(sym.value(id), ty, offset, false)
         else:
@@ -1255,7 +1293,8 @@ uses io:
         // The old collection of a borrowed copy still belongs to its lender.
         if !sym.inout_binding(id) && sym.view(id) != 0 &&
            collected(ty, 0):
-            return lex.ownership(lex.at() - 1, "cannot replace a borrowed collection")
+            return lex.ownership(lex.at() - 1,
+                "cannot replace a borrowed collection; name the new list")
         // A fresh backing takes the place of the old one. Require the
         // caller to own that field, even through another inout argument.
         // Transferred slots are empty; retire any that were left behind.
@@ -1266,7 +1305,7 @@ uses io:
         if sym.inout_binding(id) && collected(ty, 0):
             if !views.private_result() || leases.region() != 0 || views.references(id):
                 return lex.ownership(lex.at() - 1,
-                    "collection replacement requires an owned allocation")
+                    "collection replacement requires an owned allocation: a new or a moved list")
             return exchange_fields(id, ty, offset, 0, kept)
         if sym.inout_binding(id) && sym.flat_slice(ty) &&
            ir.pc() > 0 && ir.op(ir.pc() - 1) == ir.LOCAL && ir.arg(ir.pc() - 1) > 0:

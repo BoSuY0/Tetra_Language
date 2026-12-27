@@ -1,0 +1,1174 @@
+# A private variable outside of functions can own its value in every module. All functions of the
+# module use it, also behind a callback. A local name only lends its storage. A text that the
+# program reads again after it went to a new owner stays, and a record of texts can be copied.
+( common
+: usage.t4
++ module usage
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ pub func pages() -> Int
++ uses alloc, io, mem:
++     var page = wire.allocate(4096)
++     defer:
++         wire.close(page)
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 break
++             total = total * 10 + c - 48
++         return total
+: store.t4
++ module store
++
++ import lib.core.collections.owned_hash as hash
++
++ pub struct Item:
++     pub name: String
++     pub note: String
++     pub count: Int
++
++ pub enum Refusal:
++     case unknown(String)
++
++ var items: hash.HashMap<String, Item> = hash.new<String, Item>()
++ var log: []String = core.collection_new<String>(4)
++ var last: String = "nothing".copy()
++ var logged: Int
++
++ func note(text: String) -> Int
++ uses alloc, mem:
++     log[logged % 4] = text
++     last = text
++     logged += 1
++     return text.len
++
++ pub func put(name: String, count: Int) -> Int
++ uses alloc, mem:
++     let item = Item(name: name, note: name + " is here", count: count)
++     hash.insert<String, Item>(items, hash.entry<String, Item>(name, item))
++     return note(name)
++
++ pub func find(name: borrow String) -> Item throws Refusal
++ uses alloc, mem:
++     if let found = hash.get(items, name):
++         return found.value.copy()
++     throw Refusal.unknown(name.copy())
++
++ pub func latest() -> String
++ uses alloc, mem:
++     return last
++
++ pub func clear() -> Int
++ uses alloc, mem:
++     let old = log
++     var texts = 0
++     for text in old:
++         texts += text.len
++     items = hash.new<String, Item>()
++     log = core.collection_new<String>(4)
++     last = "nothing".copy()
++     logged = 0
++     return texts
+)
+( program
+: main.t4
++ module main
++
++ import store as store
++ import usage as usage
++
++ typealias Handler = fn(String) -> Int uses alloc, mem
++
++ func added(name: String) -> Int
++ uses alloc, mem:
++     return store.put(name, 3)
++
++ func counted(name: String) -> Int
++ uses alloc, mem:
++     let item = catch store.find(name):
++     case store.Refusal.unknown(missing):
++         return 0 - missing.len
++     if item.name != name || item.note != name + " is here":
++         return 1000
++     return item.count
++
++ func title(k: Int) -> String:
++     return match k:
++     case 0:
++         "a first name"
++     case 1:
++         "a second name"
++     case 2:
++         "the third name"
++     case _:
++         "a fourth one"
++
++ func serve(handler: Handler, name: borrow String) -> Int
++ uses alloc, mem:
++     return handler(name.copy())
++
++ func turn(i: Int) -> Int
++ uses alloc, mem:
++     for k in 0..<4:
++         let name = title(k)
++         if serve(counted, name) != 0 - name.len || serve(added, name) != name.len:
++             return 1
++     let name = title(i % 4)
++     let kept = store.latest()
++     if serve(counted, name) != 3 || kept != "a fourth one":
++         return 2
++     if store.clear() != 51 || kept != "a fourth one" || store.latest() != "nothing":
++         return 3
++     return 0
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var before = 0
++     for i in 0..<20000:
++         let wrong = turn(i)
++         if wrong != 0:
++             return wrong
++         if i == 2000:
++             before = usage.pages()
++     if usage.pages() > before + 8:
++         return 4
++     return 0
+)
+= a module keeps its state, also behind callbacks
+. common
+. program
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} -I @/. -o program main.t4
+$ program
+? 0
+"
+$ tetra build --target {TARGET} --checking-heap -I @/. -o checked main.t4
+$ /usr/bin/timeout 60 ./checked
+? 4
+%
+( refused TEXT
+$ tetra check -I @/. main.t4
+? 1
+! {TEXT}
+)
+= a local name keeps the old value when the variable gets a new one
+: main.t4
++ module main
++ var texts: []String = core.collection_new<String>(1)
++ func main() -> Int
++ uses alloc, mem:
++     for i in 0..<300:
++         texts[0] = "a longer first text".copy()
++         let old = texts
++         texts = core.collection_new<String>(1)
++         texts[0] = "another text there".copy()
++         if old.len != 1 || old[0].len != 19 || old[0][2] != 108:
++             return 1
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a second variable cannot own the storage
+: main.t4
++ module main
++ var texts: []String = core.collection_new<String>(1)
++ var others: []String = core.collection_new<String>(1)
++ func main() -> Int
++ uses alloc, mem:
++     let old = texts
++     others = old
++     return others.len
+. refused 'old'
+= other modules use the functions and not the variable
+: main.t4
++ module main
++ pub var texts: []String = core.collection_new<String>(1)
++ func main() -> Int
++ uses alloc, mem:
++     return texts.len
+. refused 'texts': a global that owns its value must be private; export functions that use it
+= an initializer cannot read a later variable behind a callback
+: main.t4
++ module main
++ var first: []u8 = core.make_u8(call(length))
++ var texts: []String = core.collection_new<String>(1)
++ func length() -> Int:
++     return texts.len
++ func call(f: fn() -> Int) -> Int:
++     return f()
++ func main() -> Int
++ uses alloc, mem:
++     return first.len
+. refused before initialization
+= a record with a list is no copy of its texts
+: main.t4
++ module main
++ struct Row:
++     name: String
++     cells: []Int
++ func main() -> Int
++ uses alloc, mem:
++     let row = Row(name: "a", cells: core.make_i32(2))
++     let other = row.copy()
++     return other.cells.len
+. refused copy requires a record of texts and numbers; copy its other parts one by one
+= a function returns a text of a global
+: main.t4
++ module main
++ struct Shop:
++     name: String
++     n: Int
++ var last: String = "nothing at all".copy()
++ var shop: Shop = Shop(name: "the shop name".copy(), n: 1)
++ func latest() -> String uses alloc, mem:
++     return last
++ func title() -> String uses alloc, mem:
++     return shop.name
++ func pick(k: Int) -> String uses alloc, mem:
++     if k == 1:
++         return shop.name
++     return last
++ func main() -> Int
++ uses alloc, mem:
++     for i in 0..<100:
++         let a = latest()
++         let b = title()
++         let c = pick(i % 2)
++         last = "something" + " else"
++         shop = Shop(name: "another" + " name", n: 2)
++         let z = "zzzzzz" + "yyyyyyyyyyyyy"
++         if a[0] != 110 && a[1] != 111 || b.len != 13 && b[0] != 97 || c.len < 12:
++             return 1
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a global text goes into others and into plain, borrow and consume parameters
+: main.t4
++ module main
++ var last: String = "nothing at all".copy()
++ var prev: String = "nothing at all"
++ func set(s: String) -> Int uses alloc, mem:
++     prev = last
++     last = s
++     return s.len
++ func lend(s: borrow String) -> Int uses alloc, mem:
++     last = s
++     return s.len
++ func eat(s: consume String) -> Int uses alloc, mem:
++     last = s
++     return 0
++ func made() -> Int uses alloc, mem:
++     var a = "something" + " new"
++     last = a
++     a = a + "!"
++     last = last + a
++     last = last
++     return last.len
++ func main() -> Int
++ uses alloc, mem:
++     for i in 0..<100:
++         let t = "one text" + " and more"
++         set(t)
++         if last != t || prev.len == 0:
++             return 1
++         eat(t)
++         set("literal")
++         eat("abc" + "def")
++         if prev != "one text and more" || last != "abcdef":
++             return 2
++         lend(prev)
++         lend(t)
++         if last != t || made() != 27:
++             return 3
++         last = prev
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a global text goes into fields, elements, cases, optionals and consume parameters
+: main.t4
++ module main
++ struct Rec:
++     name: String
++     n: Int
++ struct Tab:
++     rows: []Int
++     n: Int
++ enum Ev:
++     case named(String)
++ var last: String = "nothing at all".copy()
++ var nums: []Int = core.make_i32(4)
++ var rec: Rec = Rec(name: "a rec name".copy(), n: 1)
++ var log: []String = core.collection_new<String>(3)
++ var opt: String? = none
++ func eat(s: consume String) -> Int:
++     return s.len
++ func eatr(r: consume Rec) -> Int:
++     return r.name.len
++ func one(i: Int) -> Int uses alloc, mem:
++     log[0] = last
++     log[1] = rec.name
++     log[2] = log[1]
++     var r = Rec(name: last, n: 2)
++     let ev = Ev.named(last)
++     opt = last
++     let n = eat(last) + eat(rec.name)
++     var l = core.collection_new<Rec>(2)
++     l[0] = Rec(name: rec.name, n: 3)
++     l[1] = rec
++     rec.name = last
++     let k = rec
++     rec = Rec(name: "x" + "yzw", n: i)
++     last = "again" + " new"
++     if l[0].name.len != l[1].name.len || r.name != k.name || log[1] != log[2]:
++         return 1
++     match ev:
++     case Ev.named(s):
++         if s != r.name || log[0] != s:
++             return 2
++     if let o = opt:
++         if o != r.name:
++             return 3
++     return 0
++ func main() -> Int
++ uses alloc, mem:
++     for i in 0..<100:
++         let r = one(i)
++         if r != 0:
++             return r
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a text of a list goes to other owners and stays in its list
+: main.t4
++ module main
++ struct Rec:
++     name: String
++     n: Int
++ struct Box2:
++     texts: []String
++     first: String
++ func eat(s: consume String) -> Int:
++     return s.len
++ func pick(l: borrow []String) -> String uses alloc, mem:
++     return l[0].copy()
++ func give(l: inout []String) -> String uses alloc, mem:
++     return l[0]
++ func one(i: Int) -> Int uses alloc, mem:
++     var log = core.collection_new<String>(3)
++     log[0] = "abc" + "def"
++     log[1] = log[0]
++     var s = log[0]
++     s = log[1]
++     let r = Rec(name: log[0], n: 1)
++     var b = Box2(texts: log, first: "x")
++     b.first = b.texts[1]
++     let n = eat(b.texts[0])
++     let g = give(b.texts)
++     if b.texts[0] != "abcdef" || b.first != g || n != 6 || r.name != s:
++         return 1
++     return 0
++ func main() -> Int
++ uses alloc, mem:
++     for i in 0..<100:
++         let r = one(i)
++         if r != 0:
++             return r
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a call can replace a global after a comparison has read it
+: main.t4
++ module main
++ var last: String = "nothing at all".copy()
++ var nums: []Int = core.make_i32(4)
++ func made() -> Int uses alloc, mem:
++     last = "some" + "thing"
++     nums = core.make_i32(5)
++     return last.len
++ func main() -> Int
++ uses alloc, mem:
++     if last == "x" || made() != 9:
++         return 2
++     let t = last
++     if t == "x" || last != "something" || made() != 9:
++         return 3
++     if nums[1] == 9 || nums.len != 5 || made() != 9:
++         return 4
++     return last.len + made() - 18
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= texts change their places in variables, records and lists
+: main.t4
++ module main
++ struct R:
++     s: String
++     n: Int
++ func step(i: Int) -> Int uses alloc, mem:
++     var a: String = "ab".copy()
++     var b: String = "cde".copy()
++     let t: String = a
++     a = b
++     b = t
++     var c = R(s: "abc" + "d", n: 1)
++     var d = R(s: "xbc" + "de", n: 1)
++     let u = c
++     c = d
++     d = u
++     var v = c
++     c = d
++     d = v
++     var l = core.collection_new<String>(2)
++     l[0] = a
++     l[1] = b
++     let w = l[0]
++     l[0] = l[1]
++     l[1] = w
++     var rows = core.collection_new<R>(2)
++     rows[0] = c
++     rows[1] = d
++     let r = rows[0].s
++     var q = rows[1].s
++     q = q + r
++     return a.len - b.len - 1 + c.s.len - 4 + d.s.len - 5 + l[0].len - 2 + l[1].len - 3 + q.len - 9
++ func main() -> Int uses alloc, mem:
++     for i in 0..<100:
++         let r = step(i)
++         if r != 0:
++             return r
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a text of the element of a loop leaves the function
+: main.t4
++ module main
++ struct Line:
++     sku: String
++     n: Int
++ enum No:
++     case gone(String, Int)
++     case other
++ func ret(lines: []Line) -> String uses alloc, mem:
++     for line in lines:
++         if line.n > 1:
++             return line.sku
++     return ""
++ func opt(lines: []Line) -> String? uses alloc, mem:
++     for line in lines:
++         if line.n > 1:
++             return line.sku
++     return none
++ func en(lines: []Line) -> No uses alloc, mem:
++     for line in lines:
++         if line.n > 1:
++             return No.gone(line.sku, 1)
++     return No.other
++ func thr(lines: inout []Line) -> Int throws No uses alloc, mem:
++     for line in lines:
++         if line.n > 1:
++             throw No.gone(line.sku, 1)
++     return 0
++ func one() -> Int uses alloc, mem:
++     var l = core.collection_new<Line>(2)
++     l[0] = Line(sku: "a" + "b", n: 1)
++     l[1] = Line(sku: "a" + "bc", n: 2)
++     let a = ret(l)
++     let b = opt(l)
++     let c = en(l)
++     let d = catch thr(l):
++         case No.gone(s, n):
++             s.len
++         case _:
++             0
++     return a.len + d - 6
++ func main() -> Int uses alloc, mem:
++     for i in 0..<100:
++         let r = one()
++         if r != 0:
++             return r
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a list on loan keeps its texts
+: main.t4
++ module main
++ struct R:
++     s: String
++     n: Int
++ func first(r: borrow []R) -> String:
++     for x in r:
++         return x.s
++     return ""
++ func main() -> Int:
++     return 0
+. refused borrowed String return requires
+= a closure lends its texts and records to every kind of parameter
+: main.t4
++ module main
++
++ struct L:
++     s: String
++     n: Int
++
++ enum No:
++     case bad(String)
++
++ var last: String = ""
++ var kept: []String = core.collection_new<String>(2)
++
++ func place(who: String, lines: borrow []L, n: Int) -> String throws No uses alloc, mem:
++     if n < 0:
++         throw No.bad(who)
++     last = who
++     kept[0] = lines[0].s.copy()
++     return who
++
++ func eat(s: consume String) -> Int:
++     return s.len
++
++ func run(f: fn() -> String throws No uses alloc, mem) -> Int uses alloc, mem:
++     let a = catch f():
++         case No.bad(s):
++             return 0 - s.len
++     let b = catch f():
++         case No.bad(s):
++             return 0 - s.len
++     return a.len + b.len
++
++ func one(i: Int) -> Int uses alloc, mem:
++     let who = "ab" + "cd"
++     var lines = core.collection_new<L>(1)
++     lines[0] = L(s: "x" + "yz", n: 1)
++     let n = run(fn() -> String throws No uses alloc, mem:
++         return try place(who, lines, i))
++     let m = run(fn() -> String throws No uses alloc, mem:
++         kept[1] = who
++         let r = L(s: who, n: 1)
++         eat(who)
++         return r.s)
++     return n + m - 16
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         if one(i) != 0 || one(-1) != -12:
++             return 1
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a closure and a global give records and optionals of texts to other owners
+: main.t4
++ module main
++
++ struct R:
++     a: String
++     b: String?
++     n: Int
++
++ var last: R
++ var note: String = ""
++
++ func keep(r: R, t: String?) -> Int uses alloc, mem:
++     last = r
++     if let x = t:
++         note = x
++     return r.n
++
++ func eat(r: consume R) -> Int:
++     return r.a.len
++
++ func only(t: String?) -> Int:
++     if let x = t:
++         return x.len
++     return 0
++
++ func made(n: Int) -> String? uses alloc, mem:
++     if n % 3 == 0:
++         return none
++     return "ab" + "c"
++
++ func run(f: fn() -> Int uses alloc, mem) -> Int uses alloc, mem:
++     return f() + f()
++
++ func one(i: Int) -> Int uses alloc, mem:
++     let t = made(i)
++     let r = R(a: "q" + "r", b: made(i + 1), n: 1)
++     let n = run(fn() -> Int uses alloc, mem:
++         return keep(r, t) + only(t))
++     let k = keep(last, r.b) + only(last.b)
++     let m = eat(last)
++     var want = 2
++     if i % 3 != 0:
++         want += 6
++     if (i + 1) % 3 != 0:
++         want += 3
++     if n + k + m != want + 3 || last.a != "qr":
++         return 1
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         if one(i) != 0:
++             return 1
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a captured optional stands beside a borrowed argument
+: main.t4
++ module main
++
++ func only(z: borrow String, t: String?) -> Int:
++     if let x = t:
++         return x.len
++     return z.len - 5
++
++ func made(n: Int) -> String? uses alloc, mem:
++     if n % 3 == 0:
++         return none
++     return "ab" + "c"
++
++ func run(f: fn() -> Int uses alloc, mem) -> Int uses alloc, mem:
++     return f() + f()
++
++ func one(i: Int) -> Int uses alloc, mem:
++     let zz = "abc" + "de"
++     let t = made(i)
++     let n = run(fn() -> Int uses alloc, mem:
++         return only(zz, t))
++     return n % 6
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         if one(i) != 0:
++             return 1
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a page of records takes the names from a map with lists
+: main.t4
++ module main
++
++ import lib.core.collections.owned_hash as hash
++
++ struct Room:
++     name: String
++     seats: []String
++     n: Int
++
++ struct Sum:
++     name: String
++     n: Int
++
++ var rooms: hash.HashMap<String, Room> = hash.new<String, Room>()
++
++ func list() -> []Sum
++ uses alloc, mem:
++     var found = core.collection_new<Sum>(rooms.len)
++     var cursor = hash.iter()
++     for i in 0..<found.len:
++         if let row = hash.next(rooms, cursor):
++             let room = row.value
++             found[i] = Sum(name: room.name, n: room.n)
++     return found
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         let k = "ab" + "cd"
++         let seats = core.collection_new<String>(1)
++         hash.insert(rooms, hash.entry(k, Room(name: k, seats: seats, n: 2)))
++         let l = list()
++         if l.len != 1 || l[0].name != "abcd":
++             return 1
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a list takes texts of a map inside a map
+: main.t4
++ module main
++
++ import lib.core.collections.owned_hash as hash
++
++ struct M:
++     user: String
++     n: Int
++
++ struct Room:
++     name: String
++     members: hash.HashMap<String, M>
++
++ var rooms: hash.HashMap<String, Room> = hash.new<String, Room>()
++
++ func people(k: borrow String) -> []String
++ uses alloc, mem:
++     if let row = hash.get(rooms, k):
++         var names = core.collection_new<String>(row.value.members.len)
++         var cursor = hash.iter()
++         for i in 0..<names.len:
++             if let m = hash.next(row.value.members, cursor):
++                 names[i] = m.value.user
++         return names
++     return core.collection_new<String>(0)
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         let k = "ab" + "cd"
++         var room = Room(name: k, members: hash.new<String, M>())
++         let u = "us" + "er"
++         hash.insert(room.members, hash.entry(u, M(user: u, n: 2)))
++         hash.insert(rooms, hash.entry(k, room))
++         let l = people(k)
++         if l.len != 1 || l[0] != "user":
++             return 1
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a function makes a new record from an element of a map
+: main.t4
++ module main
++
++ import lib.core.collections.owned_hash as hash
++
++ struct D:
++     id: Int
++     title: String
++     tags: []String
++
++ struct P:
++     items: []D
++     n: Int
++
++ var all: hash.HashMap<Int, D> = hash.new<Int, D>()
++
++ func copy(old: borrow D) -> D uses alloc, mem:
++     return D(id: old.id, title: old.title.copy(), tags: tags_of(old.tags))
++
++ func tags_of(tags: borrow []String) -> []String uses alloc, mem:
++     var list = core.collection_new<String>(tags.len)
++     for i in 0..<list.len:
++         list[i] = tags[i].copy()
++     return list
++
++ func page(n: Int) -> P uses alloc, mem:
++     var items = core.collection_new<D>(n)
++     for i in 0..<n:
++         if let one = hash.get(all, i):
++             items[i] = copy(one.value)
++     return P(items: items, n: n)
++
++ func one(i: Int) -> Int uses alloc, mem:
++     for k in 0..<3:
++         var tags = core.collection_new<String>(1)
++         tags[0] = "t" + "g"
++         hash.insert(all, hash.entry(k, D(id: k, title: "a" + "bc", tags: tags)))
++     let p = page(3)
++     var sum = 0
++     for d in p.items:
++         sum += d.title.len + d.tags[0].len
++     if sum != 15:
++         return 1
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         if one(i) != 0:
++             return 1
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a global heap keeps records in their order
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vector
++
++ struct Place:
++     due: i64
++     id: String
++
++ func before(a: borrow Place, b: borrow Place) -> Bool:
++     return a.due > b.due
++
++ func least(a: borrow Int, b: borrow Int) -> Bool:
++     return a > b
++
++ var ready: vector.BinaryHeap<Place> = vector.new_heap<Place>(before)
++
++ func one(i: Int) -> Int uses alloc, mem:
++     vector.heap_push(ready, Place(due: 5i64, id: "a" + "5"))
++     vector.heap_push(ready, Place(due: 3i64, id: "a" + "3"))
++     vector.heap_push(ready, Place(due: 4i64, id: "a" + "4"))
++     var h = vector.new_heap<Int>(least)
++     for n in [4, 1, 3]:
++         vector.heap_push(h, n)
++     var code = 0
++     if let first = vector.heap_peek(h):
++         code = first
++     while vector.heap_len(h) > 0:
++         if let n = vector.heap_pop(h):
++             code = code * 10 + n
++     if code != 1134:
++         return 1
++     if let p = vector.heap_peek(ready):
++         if p.id != "a3":
++             return 2
++     var all = ""
++     while vector.heap_len(ready) > 0:
++         if let p = vector.heap_pop(ready):
++             all = all + p.id
++     if all != "a3a4a5":
++         return 3
++     vector.heap_push(ready, Place(due: 9i64, id: "a" + "9"))
++     if let p = vector.heap_pop(ready):
++         if p.id != "a9":
++             return 4
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         let r = one(i)
++         if r != 0:
++             return r
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a local hides the module with the same name
+: main.t4
++ module main
++
++ import lib.core.collections.order as order
++ import lib.core.collections.owned_hash as hash
++
++ struct Order:
++     id: String
++     key: String
++     customer: String
++
++ var keys: hash.HashMap<String, String> = hash.new<String, String>()
++
++ func place(customer: String, key: String) -> Order uses alloc, mem:
++     let order = Order(id: "ord_" + "1", key: key, customer: customer)
++     hash.insert(keys, hash.entry(key, order.id))
++     return order
++
++ func one(i: Int) -> Int uses alloc, mem:
++     let a = place("c" + "1", "k" + "ey")
++     var list = [3, 1, 2]
++     order.sort(list)
++     if let row = hash.get(keys, "key"):
++         return row.value.len - a.id.len + list[0] - 1
++     return 1
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         if one(i) != 0:
++             return 1
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a global record of lists is an inout argument
+: main.t4
++ module main
++
++ import lib.core.collections.owned_hash as hash
++
++ struct Shop:
++     names: hash.HashMap<String, Int>
++     log: []String
++     count: Int
++
++ var shop: Shop = Shop(
++     names: hash.new<String, Int>(),
++     log: core.collection_new<String>(3),
++     count: 0
++ )
++
++ func note(to: inout Shop, text: String) -> Int uses alloc, mem:
++     hash.insert(to.names, hash.entry(text, to.count))
++     to.log[to.count % 3] = text
++     to.count += 1
++     return to.names.len
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         if note(shop, "ab" + "c") != 1:
++             return 1
++     if shop.count != 300 || shop.log[2] != "abc":
++         return 2
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a callee that can throw keeps a new text in a global
+: main.t4
++ module main
++
++ var last: String = ""
++
++ enum No:
++     case bad(Int)
++
++ func place(who: String) -> String throws No uses alloc, mem:
++     last = who
++     return "z" + "abc"
++
++ func one(i: Int) -> Int uses alloc, mem:
++     let a = catch via():
++         case No.bad(s):
++             return s
++     return a.len - 4
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         if one(i) != 0:
++             return 1
++     return 0
++
++ func via() -> String throws No uses alloc, mem:
++     return try place("q" + "rst")
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a generic function is a handler without its types
+: main.t4
++ module main
++
++ struct N<W>:
++     n: Int
++
++ struct W0:
++     n: Int
++
++ func reg<W>(w: inout W, f: fn(inout W) -> N<W> ) -> Int:
++     let r = f(w)
++     return r.n
++
++ func h<W>(w: inout W) -> N<W>:
++     return N<W>(n: 3)
++
++ func main() -> Int
++ uses alloc, mem:
++     var w = W0(n: 1)
++     return reg(w, h) - 3
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a generic call without types ends the closure that it gets
+. common
+: main.t4
++ module main
++
++ import usage as usage
++
++ enum No:
++     case bad(Int)
++
++ enum Ho:
++     case bad(Int)
++
++ func answer<T>(run: fn() -> T throws No uses alloc, mem) -> T throws Ho uses alloc, mem:
++     return catch run():
++         case No.bad(n):
++             throw Ho.bad(n)
++
++ func work(i: Int) -> Int throws Ho uses alloc, mem:
++     let who = "ab" + "c"
++     let left = try answer(fn() -> String throws No uses alloc, mem:
++         if i < 0:
++             throw No.bad(1)
++         return who)
++     return left.len
++
++ func one(i: Int) -> Int uses alloc, mem:
++     let a = catch work(i):
++         case Ho.bad(n):
++             return 1
++     return a - 3
++
++ func main() -> Int uses alloc, io, mem:
++     var before = 0
++     for i in 0..<20000:
++         if i == 2000:
++             before = usage.pages()
++         if one(i) != 0:
++             return 1
++     if usage.pages() > before + 8:
++         return 4
++     return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= plain records, enums and optionals of a module have first values
+: main.t4
++ module main
++
++ struct C:
++     a: Int
++     b: i64
++     f: Bool
++
++ enum K:
++     case one(Int)
++     case two
++
++ struct D:
++     c: C
++     x: f64
++
++ var c: C = C(a: 3, b: 4i64, f: true)
++ var d: D = D(c: C(a: 1, b: 2i64, f: false), x: 1.5)
++ var k: K = K.one(7)
++ var o: Int? = 5
++ var u: C = made(8)
++
++ func made(a: Int) -> C:
++     return C(a: a, b: 1i64, f: false)
++
++ func bump() -> Int:
++     c.a += 1
++     d.c.b += 2i64
++     k = K.two
++     return c.a
++
++ func set(to: C) -> C:
++     let old = c
++     c = to
++     return old
++
++ func change(to: inout C) -> Int:
++     to.a += 10
++     return to.a
++
++ func main() -> Int uses alloc, mem:
++     if let n = o:
++         if n != 5:
++             return 6
++     o = none
++     if o != none || u.a != 8:
++         return 7
++     match k:
++         case K.one(n):
++             if n != 7:
++                 return n
++         case K.two:
++             return 5
++     bump()
++     if c.a != 4 || c.b != 4i64 || d.c.b != 4i64 || d.x != 1.5:
++         return 1
++     let old = set(C(a: 9, b: 1i64, f: false))
++     if old.a != 4 || c.a != 9 || change(c) != 19 || c.a != 19 || old.a != 4:
++         return 2
++     match k:
++         case K.one(n):
++             return n
++         case K.two:
++             return 0
+% TARGET linux-x64 linux-x86
+$ tetra build --target {TARGET} --checking-heap -I @/. -o program main.t4
+$ program
+? 0
+"
+%
+= a WebAssembly module has the values before its first call
+: main.t4
++ module main
++
++ import lib.core.collections.owned_hash as hash
++
++ var tenants: hash.HashMap<String, Int> = hash.new<String, Int>()
++ var texts: []String = core.collection_new<String>(3)
++ var number: Int = 7
++
++ func main() -> Int uses alloc, mem:
++     if number != 7:
++         return 1
++     if texts.len != 3:
++         return 2
++     texts[1] = "a" + "b"
++     if texts[1].len != 2:
++         return 3
++     hash.insert(tenants, hash.entry("a" + "b", 3))
++     return hash.len(tenants) - 1
+$ tetra run --target wasm32-wasi -I @/. main.t4
+? 0
+"

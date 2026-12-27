@@ -13,7 +13,7 @@ import base.structured as doc
 import lib.core.wire as wire
 import base.output as bin
 import base.json_writer as json
-import link.tool as tool
+import base.tool as tool
 import base.bundle as bundle
 import base.commands as commands
 import base.targets as targets

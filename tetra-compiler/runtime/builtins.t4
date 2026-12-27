@@ -1,0 +1,114 @@
+// What core.NAME means. Each line is an ordinary signature: types, effects, `inout` for what the
+// call changes. A function after `unsafe` needs an unsafe block. The compiler has one rule for
+// all of them and knows no name of this file.
+//
+//     as OPERATION(operand, detail)   the call becomes this operation of the compiler; without an
+//                                     operand it is the type of the result
+//     as MODULE.NAME                  the call goes to this function of a runtime module
+//     nothing                         the result is the argument, with another type
+//
+// The type cap.io or cap.mem asks for the capability. fs.read is a String and net.connect an Int
+// that a permission of the capsule has to cover.
+// An operation with one operand less than the function has does not get the capability at the end.
+module runtime.builtins
+
+@cfg(target_os = "linux | macos | windows | wasi | web", target_arch = "x64 | x86 | arm64 | wasm32")
+extern "tetra":
+    // The bits of a floating-point number stay as they are.
+    func f64_bits(value: f64) -> u64
+    func f64_from_bits(bits: u64) -> f64
+    func f32_bits(value: f32) -> u32
+    func f32_from_bits(bits: u32) -> f32
+
+extern "tetra":
+    func bool_to_i32(value: Bool) -> Int as cast
+
+    // Lists and text.
+    func make_u8(count: Int) -> []u8 as new
+    uses alloc, mem
+    func make_u16(count: Int) -> []u16 as new
+    uses alloc, mem
+    func make_i32(count: Int) -> []i32 as new
+    uses alloc, mem
+    func make_bool(count: Int) -> []bool as new
+    uses alloc, mem
+    unsafe func string_view_u8_unchecked(bytes: []u8) -> String as string_copy(14)
+
+    // Actors.
+    func self() -> actor as actors.self
+    uses actors
+    func send(peer: actor, value: Int) -> Int as actors.send
+    uses actors
+    func recv() -> Int as actors.recv
+    uses actors
+    func sleep_ms(delay: Int) -> Int as actors.sleep_ms
+    uses runtime
+
+// The order of memory accesses. The runtime of a WebAssembly program has no such operation.
+@cfg(target_arch = "x64 | x86 | arm64 | riscv64 | riscv32 | thumbv7em")
+extern "tetra":
+    unsafe func compiler_fence() -> void as barrier(0)
+    unsafe func memory_barrier_read() -> void as barrier(1)
+    unsafe func memory_barrier_write() -> void as barrier(2)
+    unsafe func memory_barrier_full() -> void as barrier(3)
+
+// Files and sockets. A linked runtime gets the capability as an argument of its own.
+@cfg(runtime = "own")
+const TOKENS: Int = 0
+@cfg(runtime = "linked")
+const TOKENS: Int = 1
+
+@cfg(runtime = "own")
+extern "tetra":
+    func fs_exists(path: fs.read, access: cap.io) -> Bool as exists
+    uses io
+
+@cfg(runtime = "linked")
+extern "tetra":
+    func fs_exists(path: fs.read, access: cap.io) -> Bool as descriptor(22, 2)
+    uses io
+
+extern "tetra":
+    func net_socket_tcp4(access: cap.io) -> Int as descriptor(1, TOKENS)
+    uses io
+    func net_epoll_create(access: cap.io) -> Int as descriptor(2, TOKENS)
+    uses io
+    func net_close(socket: Int, access: cap.io) -> Int as descriptor(3, 1 + TOKENS)
+    uses io
+    func net_set_nonblocking(socket: Int, access: cap.io) -> Int as descriptor(4, 1 + TOKENS)
+    uses io
+    func net_set_reuseport(socket: Int, access: cap.io) -> Int as descriptor(5, 1 + TOKENS)
+    uses io
+    func net_set_tcp_nodelay(socket: Int, access: cap.io) -> Int as descriptor(6, 1 + TOKENS)
+    uses io
+    func net_bind_tcp4_loopback(socket: Int, port: Int, access: cap.io) -> Int
+    as descriptor(7, 2 + TOKENS)
+    uses io
+    func net_connect_tcp4_loopback(socket: Int, port: net.connect, access: cap.io) -> Int
+    as descriptor(8, 2 + TOKENS)
+    uses io
+    func net_listen(socket: Int, backlog: Int, access: cap.io) -> Int as descriptor(9, 2 + TOKENS)
+    uses io
+    func net_accept4(socket: Int, flags: Int, access: cap.io) -> Int as descriptor(10, 2 + TOKENS)
+    uses io
+    func net_epoll_ctl_add_read(epoll: Int, socket: Int, access: cap.io) -> Int
+    as descriptor(11, 2 + TOKENS)
+    uses io
+    func net_epoll_ctl_add_read_write(epoll: Int, socket: Int, access: cap.io) -> Int
+    as descriptor(12, 2 + TOKENS)
+    uses io
+    func net_epoll_ctl_mod_read(epoll: Int, socket: Int, access: cap.io) -> Int
+    as descriptor(13, 2 + TOKENS)
+    uses io
+    func net_epoll_ctl_mod_read_write(epoll: Int, socket: Int, access: cap.io) -> Int
+    as descriptor(14, 2 + TOKENS)
+    uses io
+    func net_epoll_ctl_delete(epoll: Int, socket: Int, access: cap.io) -> Int
+    as descriptor(15, 2 + TOKENS)
+    uses io
+    func net_epoll_wait_one(epoll: Int, timeout: Int, access: cap.io) -> Int
+    as descriptor(16, 2 + TOKENS)
+    uses io
+    func net_epoll_wait_one_into(epoll: Int, event: inout []i32, timeout: Int, access: cap.io)
+    -> Int as descriptor(17, 3 + TOKENS)
+    uses io, mem

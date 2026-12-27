@@ -68,7 +68,7 @@ uses io:
         let end = lines.end(data, cursor)
         t.require(end < data.len, "truncated field")
         cursor = end + 1
-        if tag() != 43 && tag() != 45:
+        if tag() != 43 && tag() != 45 && tag() != 42:
             break
     return cursor
 
@@ -117,6 +117,7 @@ uses io:
             i += 1
     return 0
 
+// A row *N| repeats the row before it N more times.
 pub func field(kind: Int) -> Int
 uses io:
     let data = body()
@@ -124,13 +125,23 @@ uses io:
         w.view_byte(data, cursor + 1) == 10, "missing case field")
     cursor += 2
     let start = bin.pos()
-    while tag() == 43 || tag() == 45:
+    var last = paths.slice(data, cursor, cursor)
+    var ending = false
+    while tag() == 43 || tag() == 45 || tag() == 42 && last.len > 0:
         let end = lines.end(data, cursor)
         t.require(end >= cursor + 2 && end < data.len &&
             w.view_byte(data, end - 1) == 124, "invalid case line")
-        bin.append(paths.slice(data, cursor + 1, end - 1))
-        if tag() == 45:
-            bin.byte0(10)
+        var count = 1
+        if tag() == 42:
+            count = decimal(s.intern(paths.slice(data, cursor + 1, end - 1)))
+            t.require(count > 0, "invalid repeat row")
+        else:
+            last = paths.slice(data, cursor + 1, end - 1)
+            ending = tag() == 45
+        for i in 0..<count:
+            bin.append(last)
+            if ending:
+                bin.byte0(10)
         cursor = end + 1
     return s.capture(start)
 

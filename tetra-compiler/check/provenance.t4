@@ -8,7 +8,7 @@ import check.closures as closures
 import check.lexer as lex
 import check.code as ir
 import check.ssa as ssa
-import opt.lifetime as lifetime
+import check.lifetime as lifetime
 import check.stack as stack
 import base.column as column
 import base.errors as compiler_errors

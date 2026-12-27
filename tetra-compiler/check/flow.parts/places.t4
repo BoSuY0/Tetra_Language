@@ -1,0 +1,514 @@
+// A place behind an index: `root step* op value`, where a step is a field or an index. The
+// indices come first, each of them once. Then comes the value, and only then the walk from the
+// root to the last list on the way. The walk runs no code of the program, so the list that it
+// finds cannot end or grow before the store. An element is always complete: the new part takes
+// the place of the old one, which ends afterwards from the frame.
+module check.flow
+
+const STEPS: Int = 512
+const INDEXED: Int = -1
+
+// The words in front of a field, or INDEXED with the variable of the index. Then the type of
+// what the step leads to.
+var offsets: [STEPS]Int
+var indices: [STEPS]Int
+var parts: [STEPS]Int
+var steps: Int
+// The field that comes last, for its condition.
+var last_owner: Int
+var last_field: Int
+// The list that holds the place and the index in it, after a walk.
+var holder_list: Int
+var holder_index: Int
+
+// The first token behind the bracket that opens at this one.
+func behind_index(open: Int) -> Int:
+    var depth = 1
+    var p = open + 1
+    while depth > 0 && lex.kind(p) != 0:
+        if lex.is(p, lex.LEFT):
+            depth += 1
+        if lex.is(p, lex.RIGHT):
+            depth -= 1
+        p += 1
+    return p
+
+// The first token behind the place that this name begins.
+func behind_place(t: Int) -> Int:
+    var p = t + 1
+    while lex.member(p) || lex.is(p, lex.LEFT):
+        if lex.is(p, lex.LEFT):
+            p = behind_index(p)
+        else:
+            p += 2
+    return p
+
+// Whether a step follows the first index of this place.
+func reaches_inside(t: Int) -> Bool:
+    var p = t + 1
+    while lex.member(p):
+        p += 2
+    if !lex.is(p, lex.LEFT):
+        return false
+    p = behind_index(p)
+    return lex.is(p, lex.DOT) || lex.is(p, lex.LEFT)
+
+// Whether the general way takes this place. An element of a plain list is the only place with an
+// index that has a shorter one.
+func by_steps(t: Int, id: Int) -> Bool
+uses io:
+    if reaches_inside(t):
+        return true
+    var ty = sym.typ(id)
+    var p = t + 1
+    while sym.record(ty) && lex.is(p, lex.DOT):
+        let field = sym.field_index(ty - 32, p + 1)
+        if field < 0:
+            return false
+        ty = sym.argtype(ty - 32, field)
+        p += 2
+    if !lex.is(p, lex.LEFT):
+        return false
+    if expr.inline_record(ty):
+        return members.leaves(expr.element_type(ty), 0) == 0
+    return slots.managed(ty) && members.supported()
+
+func step(t: Int, offset: Int, index: Int, ty: Int) -> Int
+uses io:
+    if steps >= STEPS:
+        return lex.error(t, "too many steps to one place")
+    offsets[steps] = offset
+    indices[steps] = index
+    parts[steps] = ty
+    steps += 1
+    return ty
+
+// Read the steps up to the operator. Give the type of the place.
+func follow(t: Int, root: Int) -> Int
+uses io:
+    var ty = root
+    while lex.is(lex.at(), lex.DOT) || lex.is(lex.at(), lex.LEFT):
+        if lex.skip(lex.LEFT):
+            if !sym.slice(ty) && !sym.fixed(ty):
+                return lex.error(t, "not a mutable array")
+            sym.compatible(t, 1, expr.parse(1))
+            lex.need("]")
+            let index = sym.reserve(8)
+            ir.emit(ir.SAVE, index, 0)
+            ty = step(t, INDEXED, index, expr.element_type(ty))
+        else:
+            check_metadata(ty, lex.at() + 1)
+            lex.take()
+            if !sym.record(ty) || variants.tagged(ty):
+                return lex.syntax(t, "expected a nested record")
+            if sym.overlay(ty - 32):
+                return lex.error(t, "assign the complete union member")
+            last_owner = ty - 32
+            last_field = sym.field(last_owner, lex.take())
+            ty = step(t, sym.offset(last_owner, last_field), 0,
+                sym.argtype(last_owner, last_field))
+    return ty
+
+// The type of what this step begins with.
+func before_step(at: Int, first: Int, root: Int) -> Int:
+    if at == first:
+        return root
+    return parts[at - 1]
+
+// Whether this step enters a list. An array of texts, lists or functions has the cells of one.
+func from_list(at: Int, first: Int, root: Int) -> Bool
+uses io:
+    let ty = before_step(at, first, root)
+    return offsets[at] == INDEXED &&
+        (!sym.fixed(ty) || slots.managed(ty) && members.supported())
+
+// Go on from the value on the stack.
+func walk(t: Int, start: Int, from: Int, stop: Int) -> Int
+uses io:
+    var ty = start
+    var offset = 0
+    for i in from..<stop:
+        if offsets[i] == INDEXED:
+            ty = enter_element(t, ty, indices[i])
+            continue
+        offset += offsets[i]
+        ty = parts[i]
+        if i + 1 == stop || offsets[i + 1] == INDEXED:
+            ir.emit(ir.FIELD, offset, sym.returned(ty))
+            offset = 0
+    return ty
+
+// The operations from the first one on have found a list and then the index and the value of an
+// element. Whether other code ran after that, which can give the variable another list.
+func moved_since(id: Int, ty: Int, first: Int) -> Bool
+uses io:
+    let steady = sym.fixed(ty) || sym.kind(id) == 2 && sym.size(id) > 0
+    return !steady && roots.runs(first)
+
+// Find the list of a path without an index once more. It goes under the words on the stack.
+func list_again(t: Int, id: Int, words: Int) -> Int
+uses io:
+    let kept = sym.reserve(words * 8)
+    for i in 0..<words:
+        ir.emit(ir.SAVE, kept + i * 8, 0)
+    ir.emit(ir.POP, 0, 0)
+    let known = views.mark()
+    expr.place(id)
+    var ty = sym.typ(id)
+    var offset = 0
+    var p = t + 1
+    while lex.is(p, lex.DOT):
+        let field = sym.field(ty - 32, p + 1)
+        offset += sym.offset(ty - 32, field)
+        ty = sym.argtype(ty - 32, field)
+        p += 2
+    if p > t + 1:
+        ir.emit(ir.FIELD, offset, sym.returned(ty))
+    leases.verify(t)
+    for i in 0..<words:
+        ir.emit(ir.LOCAL, kept + (words - 1 - i) * 8, 0)
+    return views.restore(known)
+
+func enter_element(t: Int, ty: Int, index: Int) -> Int
+uses io:
+    if expr.inline_record(ty):
+        return expr.element_address(t, ty, index)
+    let layout = expr.indexed_type(t, ty)
+    ir.emit(ir.LOCAL, index, 0)
+    if slots.managed(ty) && members.supported():
+        slots.observe_cell(expr.element_type(ty))
+    else:
+        expr.index_op(ir.INDEX, layout, ty)
+    return expr.element_type(ty)
+
+// Find the list that holds the place.
+func find_list(t: Int, id: Int, first: Int, list: Int) -> Int
+uses io:
+    // What is known of the value does not come from the list.
+    let known = views.mark()
+    let lease = leases.value()
+    holder_list = sym.reserve(8)
+    holder_index = indices[list]
+    walk(t, expr.place(id), first, list)
+    leases.verify(t)
+    expr.indexed_type(t, before_step(list, first, sym.typ(id)))
+    ir.emit(ir.SAVE, holder_list, 0)
+    leases.set(lease)
+    return views.restore(known)
+
+func push_element() -> Int
+uses io:
+    ir.emit(ir.LOCAL, holder_list, 0)
+    return ir.emit(ir.LOCAL, holder_index, 0)
+
+// Give this value, which is a word or the address of a record, to a place in the frame or in a
+// global. The base is the address of what the first step begins with.
+func store_at(t: Int, base: Int, start: Int, from: Int, stop: Int, value: Int) -> Int
+uses io:
+    let last = stop - 1
+    let ty = parts[last]
+    ir.emit(ir.LOCAL, base, 0)
+    if offsets[last] == INDEXED:
+        let array = walk(t, start, from, last)
+        if !expr.inline_record(array):
+            let layout = expr.indexed_type(t, array)
+            ir.emit(ir.LOCAL, indices[last], 0)
+            ir.emit(ir.LOCAL, value, 0)
+            return expr.index_op(ir.PUT, layout, array)
+        expr.element_address(t, array, indices[last])
+        ir.emit(ir.LOCAL, value, 0)
+        return ir.emit(ir.SETFIELD, 0, sym.returned(ty))
+    var fields = last
+    var offset = 0
+    while fields >= from && offsets[fields] != INDEXED:
+        offset += offsets[fields]
+        fields -= 1
+    walk(t, start, from, fields + 1)
+    ir.emit(ir.LOCAL, value, 0)
+    return ir.emit(ir.SETFIELD, offset, sym.returned(ty))
+
+func words_of(ty: Int) -> Int
+uses io:
+    if sym.record(ty):
+        return sym.returned(ty)
+    return 1
+
+// The new value of an element of a list on the way of others.
+func store_element(t: Int, id: Int, first: Int, list: Int, source: Int, whole: Bool) -> Int
+uses io:
+    let ty = parts[list]
+    if slots.managed(before_step(list, first, sym.typ(id))) && members.supported():
+        let filled = ir.pc()
+        find_list(t, id, first, list)
+        let stored = members.store(slots.cell(push_element(), ty), source, ty, whole)
+        regions.boxed(id, filled)
+        return stored
+    let value = sym.reserve(8)
+    ir.emit(ir.SAVE, value, 0)
+    find_list(t, id, first, list)
+    push_element()
+    ir.emit(ir.LOCAL, value, 0)
+    let array = before_step(list, first, sym.typ(id))
+    return expr.index_op(ir.PUT, array, array)
+
+// The new value of a part of an element. The other words of the element stay as they are.
+func store_part(t: Int, id: Int, first: Int, list: Int, stop: Int, owned: Bool,
+    found: Bool) -> Int
+uses io:
+    let ty = parts[stop - 1]
+    let array = before_step(list, first, sym.typ(id))
+    let value = sym.reserve(8)
+    ir.emit(ir.SAVE, value, 0)
+    if !found:
+        find_list(t, id, first, list)
+    var offset = 0
+    var block_type = parts[list]
+    var next = list + 1
+    while next < stop && offsets[next] != INDEXED:
+        offset += offsets[next]
+        block_type = parts[next]
+        next += 1
+    let words = words_of(block_type)
+    var missing = elements.TRAPS
+    if slots.managed(array):
+        missing = elements.REPORTS
+    if words == 0:
+        return value
+    if next < stop:
+        // Nobody knows the word before the program runs, so the whole array goes to the frame
+        // and comes back.
+        let block = sym.reserve(8)
+        let all = elements.row(array, offset, words, elements.all(), missing, 0)
+        push_element()
+        ir.emit(ir.LOAD_ELEMENT, sym.reserve(words * 8), all)
+        ir.emit(ir.SAVE, block, 0)
+        store_at(t, block, block_type, next, stop, value)
+        push_element()
+        ir.emit(ir.LOCAL, block, 0)
+        return ir.emit(ir.STORE_ELEMENT, 0, all)
+    let old = sym.reserve(8)
+    let detail = elements.row(array, offset, words, elements.all(), missing, 0)
+    if owned:
+        push_element()
+        ir.emit(ir.LOAD_ELEMENT, sym.reserve(words * 8), detail)
+        ir.emit(ir.SAVE, old, 0)
+    else if !found:
+        // An element that is not set has no parts.
+        push_element()
+        ir.emit(ir.LOAD_FIELD, 0, elements.row(array, offset, 1, 1u64, missing, 0))
+        ir.emit(ir.POP, 0, 0)
+    push_element()
+    if sym.record(ty):
+        ir.emit(ir.LOCAL, value, 0)
+    else:
+        ir.emit(ir.REF, value, 0)
+    let stored = ir.emit(ir.STORE_ELEMENT, 0, detail)
+    if owned:
+        members.end_former(old, ty, parts[list])
+    return stored
+
+// Take the operator. A compound one needs a number that no condition limits.
+func compound_type(t: Int, operation: Int, ty: Int, stop: Int) -> Int
+uses io:
+    if !lex.assignment(operation):
+        return lex.need("=")
+    if !sym.integer(ty) && !sym.floating(ty):
+        return lex.error(t, "compound assignment requires a number")
+    let named = offsets[stop - 1] != INDEXED
+    if sym.refined(ty) || named && constraints.active(sym.key(last_owner, last_field)):
+        return lex.error(t, "compound assignment needs a new where proof")
+    return lex.take()
+
+func assign_inside(t: Int, id: Int) -> Int
+uses io:
+    let root = sym.typ(id)
+    let first = steps
+    let ty = follow(t, root)
+    let stop = steps
+    let owner = last_owner
+    let field = last_field
+    let named = offsets[stop - 1] != INDEXED
+    var list = stop - 1
+    while list >= first && !from_list(list, first, root):
+        list -= 1
+    // Everything on the way must belong to the root, or it cannot change.
+    var ours = false
+    for i in first..<stop:
+        if offsets[i] == INDEXED && slots.managed(before_step(i, first, root)):
+            ours = true
+    let owned = members.supported() &&
+        (gen.destroys(ty) || members.leaves(ty, 0) != 0 || sym.island_fields(ty) != 0)
+    if owned && (list < first || inside_array(list + 1, stop) ||
+       sym.fixed(before_step(list, first, root)) && inside_array(first, list)):
+        return lex.ownership(t,
+            "an array in a record owns its elements for good, replace the whole array")
+    if list >= first && list + 1 < stop && elements.boxed_islands(parts[list]):
+        return lex.ownership(t, "a record with an island changes only as a whole")
+    let mark0 = loans.mark()
+    if ours && members.supported():
+        slots.changes(t)
+    else:
+        expr.check_store(t, id, ty)
+    let operation = lex.at()
+    let compound = lex.assignment(operation)
+    var base = 0
+    let origin = sensitive.source()
+    if list < first:
+        // The storage of a variable never moves, so its address can wait for the value.
+        base = sym.reserve(8)
+        expr.place(id)
+        leases.verify(t)
+        ir.emit(ir.SAVE, base, 0)
+    if compound:
+        if list < first:
+            ir.emit(ir.LOCAL, base, 0)
+            walk(t, root, first, stop)
+        else:
+            find_list(t, id, first, list)
+            ir.emit(ir.LOCAL, holder_list, 0)
+            walk(t, before_step(list, first, root), list, stop)
+    compound_type(t, operation, ty, stop)
+    let list0 = holder_list
+    let index0 = holder_index
+    let value_at = ir.pc()
+    let source = lex.at()
+    views.restore(0)
+    whole_value(0)
+    expr.convert(t, ty, assignment_value(operation, lex.col(t), ty))
+    regions.assigned(id, source, ty)
+    if named:
+        constraints.argument(owner, field, source, lex.at())
+    var whole = false
+    if owned:
+        whole = take_over(t, source, ty, origin)
+    else:
+        sensitive.escape(t, origin, ty)
+    loans.release(mark0)
+    if ours && list + 1 == stop && !inside_array(first, list):
+        slots.publish(t)
+    else if ours:
+        slots.changed(t, owned)
+    if inside_array(first, list):
+        leases.change_inner(id, before_step(list, first, root), 0, t)
+    if owned:
+        views.ended(sym.local_id(t), t, t)
+        views.attach_element(id, ty)
+    if compound:
+        update(operation, source, ty)
+    let found = compound && !roots.runs(value_at)
+    holder_list = list0
+    holder_index = index0
+    if list < first:
+        let value = sym.reserve(8)
+        ir.emit(ir.SAVE, value, 0)
+        store_at(t, base, root, first, stop, value)
+    else if list + 1 == stop:
+        store_element(t, id, first, list, source, whole)
+    else:
+        if owned:
+            members.require_owner(source, ty, whole)
+        store_part(t, id, first, list, stop, owned, found)
+    steps = first
+    return stop
+
+// An element of a global array of records, or a part of one. The array keeps every field in a
+// column of its own, so a part changes in a copy of the element.
+func assign_row(t: Int, id: Int) -> Int
+uses io:
+    let array = sym.typ(id) - sym.ROW_TYPE
+    let item = sym.element(array)
+    let first = steps
+    let base = sym.reserve(8)
+    let index = sym.reserve(8)
+    let block = sym.reserve(8)
+    let row = sym.reserve(sym.returned(item) * 8)
+    let origin = sensitive.source()
+    expr.place(id)
+    lex.need("[")
+    sym.compatible(t, 1, expr.parse(1))
+    lex.need("]")
+    if lex.skip(lex.ASSIGN):
+        sym.compatible(t, item, expr.parse(1))
+        sensitive.escape(t, origin, item)
+        return physical.row(ir.ROW_STORE, array, 0)
+    ir.emit(ir.SAVE, index, 0)
+    ir.emit(ir.SAVE, base, 0)
+    let ty = follow(t, item)
+    let stop = steps
+    let operation = lex.at()
+    let compound = lex.assignment(operation)
+    if compound:
+        load_row(array, base, index, row, block)
+        walk(t, item, first, stop)
+    compound_type(t, operation, ty, stop)
+    let source = lex.at()
+    let field = last_field
+    let owner = last_owner
+    whole_value(0)
+    expr.convert(t, ty, assignment_value(operation, lex.col(t), ty))
+    if offsets[stop - 1] != INDEXED:
+        constraints.argument(owner, field, source, lex.at())
+    sensitive.escape(t, origin, ty)
+    if compound:
+        update(operation, source, ty)
+    let value = sym.reserve(8)
+    ir.emit(ir.SAVE, value, 0)
+    load_row(array, base, index, row, block)
+    ir.emit(ir.POP, 0, 0)
+    store_at(t, block, item, first, stop, value)
+    ir.emit(ir.LOCAL, base, 0)
+    ir.emit(ir.LOCAL, index, 0)
+    ir.emit(ir.LOCAL, block, 0)
+    steps = first
+    return physical.row(ir.ROW_STORE, array, 0)
+
+func load_row(array: Int, base: Int, index: Int, row: Int, block: Int) -> Int
+uses io:
+    ir.emit(ir.LOCAL, base, 0)
+    ir.emit(ir.LOCAL, index, 0)
+    physical.row(ir.ROW, array, row)
+    ir.emit(ir.SAVE, block, 0)
+    return ir.emit(ir.LOCAL, block, 0)
+
+func inside_array(from: Int, stop: Int) -> Bool:
+    for i in from..<stop:
+        if offsets[i] == INDEXED:
+            return true
+    return false
+
+// A text in the value on the stack goes to a new owner outside of the frame.
+func own_text(source: Int, item: Int) -> Int
+uses io:
+    destruction.transfer(source, item, 0)
+    members.keep_text(item, source)
+    if item == 3 && !views.private_text() && leases.region() == 0:
+        // A text of the caller, or a part of one, that nobody can hand on.
+        members.own_text(source)
+        views.own(item, 0u64)
+    return source
+
+// The value on the stack goes to a new owner in a list. True if a value with a destructor
+// takes everything along that it has, or if each part of a new record has a share of its own.
+func take_over(t: Int, source: Int, item: Int, origin: Int) -> Bool
+uses io:
+    let made = members.has_shares(item)
+    move_list(source, item)
+    if sym.slice(item):
+        slots.transfer(t, source, item)
+        members.keep_named(item, source)
+    own_text(source, item)
+    // A value with a destructor takes all its fields along, unless it is made right here.
+    let whole = gen.destroys(item) && !members.assembled()
+    members.own_callbacks(item, 0)
+    sensitive.escape(t, origin, item)
+    if sym.record(item) && leases.region() == 0:
+        views.given(0, item, source)
+        if whole:
+            views.transferred()
+        else if members.counts(item):
+            // The record has its own share of all that it names.
+            views.distinct_fields(source)
+            views.transferred()
+        else:
+            views.claim_record(source)
+    return whole || made

@@ -21,7 +21,7 @@ import check.constants as constants
 import check.faults as faults
 import check.allocator as allocator
 import check.code as ir
-import opt.lifetime as lifetime
+import check.lifetime as lifetime
 import opt.range_facts as facts
 import check.stack as stack
 import base.column as column
@@ -559,6 +559,8 @@ uses io:
         own(call)
         return call + 1
     need = greater(need, shift + row(template, FRAME))
+    if host.function_list():
+        ir.note_copy(ir.aux(head), id)
     let begin = count
     carry_places(template)
     let branches_before = jump_count
@@ -572,7 +574,8 @@ uses io:
             carry((words + 1 - p) * 8 - 16 - above, 8)
     let branch = test_of(call)
     // Some path brings a value behind the copy, or another one of the caller does.
-    var arrives = false
+    // A template without instructions behind its start is such a path: it gives its argument back.
+    var arrives = skip == length
     for i in (call + 1)..<(branch + 1):
         arrives = arrives || stack.targeted(i)
     for n in 0..<skip:

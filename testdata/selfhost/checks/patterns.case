@@ -236,9 +236,8 @@ $ tetra run main.t4
 +     case optional(Int?)
 +     case empty
 + func fail_case(flag: Bool) -> Int:
++     let n = 1
 +     if flag:
-+         let n = 1
-+     else:
 +         let n = true
 +     return 0
 + func main() -> Int:

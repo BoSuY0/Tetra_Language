@@ -145,7 +145,7 @@ uses io:
     let label0 = sym.token(sym.current())
     bin.append(corpus.view(lex.begin(label0) + 1, lex.end(label0) - lex.begin(label0) - 2))
     bin.raw(" (")
-    quoted(finder.source_input())
+    quoted(finder.test_name())
     bin.byte0(58)
     bin.number(lex.line(t))
     bin.byte0(58)

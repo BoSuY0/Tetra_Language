@@ -649,9 +649,18 @@ uses io:
     return col.at(job_cost, job) <= space ||
         col.at(cost_of, col.at(names, row)) <= 0 && !has_field(row, "cost")
 
-// Exclusive tests come last, and urgent ones first, the shortest at the front. Of the others,
-// half of the workers take the longest, which keeps the run short, and half the shortest,
-// which finds failures early.
+// Does the first job promise an earlier failure than the second one?
+func sooner(a: Int, b: Int) -> Bool
+uses io:
+    let left = col.at(worth, col.at(plan, col.at(job_from, a)))
+    let right = col.at(worth, col.at(plan, col.at(job_from, b)))
+    if left != right:
+        return left > right
+    return col.at(job_cost, a) < col.at(job_cost, b)
+
+// Exclusive tests come last, and urgent ones first. Of the others, half of the workers take the
+// longest, which keeps the run short, and half those that promise most for their time, which
+// finds failures early. Without a promise these are the shortest.
 func next_job(k: Int, space: Int) -> Int
 uses io:
     var best = -1
@@ -669,7 +678,7 @@ uses io:
         let long = class0 == 2 || class0 == 1 && k * 2 < options.jobs
         if best < 0 || class0 < best_class ||
            long && col.at(job_cost, i) > col.at(job_cost, best) ||
-           !long && col.at(job_cost, i) < col.at(job_cost, best):
+           !long && sooner(i, best):
             best = i
             best_class = class0
     return best

@@ -182,7 +182,7 @@ uses io:
 | [Developer tools](docs/tooling/developer_workflows.md) | CLI, editors, and package management |
 | Memory/Islands evidence | `MemoryFactGraph`, `tetra.memory-report.v1`, `validate-island-proof`, `--islands-debug`, proof-fuzz, leak/resource, and integrated `memory-islands-surface-production-gate.sh` evidence; no broad "Memory 100%" claim |
 | Async/tasks/actors | current local async/task/actor behavior with explicit support boundaries |
-| Targets | `linux-x64` is the production Linux baseline; macOS/Windows are build-only unless target evidence says otherwise |
+| Targets | `linux-x64` is the production Linux baseline; `linux-x86` builds the same programs except Surface windows and runs where the kernel executes i386 programs; macOS/Windows are build-only unless target evidence says otherwise |
 | Standard library | release-covered `lib.core.*` helpers plus explicit experimental surfaces |
 
 ---

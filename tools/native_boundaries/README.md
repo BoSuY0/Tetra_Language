@@ -22,12 +22,11 @@ Check each exit status. A violation exits 1. The tests `core_boundaries`, `compi
   of the four families. An alias does not change the dependency.
 - `layers RULES` checks the imports of the compiler. `layers.entries` names the layers from the
   ground up, each with its folders or modules; the longest matching name decides. A module may
-  import its own layer and the ones above it in the file, but no `sealed` layer. A `knots FROM TO N`
-  row allows the N known imports in the wrong direction. More of them fail, and fewer fail until the
-  number is lowered. A module without a layer fails too. Files that declare the same module count
+  import its own layer and the ones above it in the file, but no `sealed` layer. There is no
+  list of exceptions. A module without a layer fails too. Files that declare the same module count
   each import once.
 - `controls` checks both rules on small sources: near matches, named imports, public re-exports,
-  modules of several files, sealed layers, new modules and changed numbers.
+  modules of several files, sealed layers and new modules.
 - The separate client checks a shared cursor across output APIs, JSON
   escaping and nesting state, and exact x64 and i386 stack operand bytes.
 
@@ -41,5 +40,5 @@ and directories without links. Limits: 4,096 files, 8,191 module names,
 
 This tool reads tokens, not a full syntax tree. Run syntax checks separately.
 The dependency graph records declarations, not resolved imports, generated
-dependencies or dynamic effects. A new module or import needs no `knots` row:
-put it where its imports are allowed. The numbers only go down.
+dependencies or dynamic effects. A shared part belongs to the lowest
+layer that needs it.
