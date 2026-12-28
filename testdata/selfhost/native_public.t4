@@ -15,6 +15,7 @@ func build(source: Int, target: borrow String, output: Int, status: Int) -> Int
 uses io, link:
     var cmd = t.command(t.cc())
     t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
     t.arg(cmd, "--target")
     t.arg(cmd, target)
     t.arg(cmd, "-o")

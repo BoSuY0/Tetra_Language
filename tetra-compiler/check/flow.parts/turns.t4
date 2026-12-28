@@ -20,7 +20,9 @@ var ended_count: Int
 var ended_table: column.Table
 
 // Two bindings from outside of the loop that have a list in common at the end of a turn, because a
-// call has returned it, and the condition for that.
+// call has returned it, the condition for that, and the outermost loop with a turn that began with
+// that list in the second one, which can have got another one since: then the last word is one.
+const PAIR_ROW: Int = 5
 var pair_count: Int
 var pair_table: column.Table
 
@@ -57,42 +59,83 @@ uses io:
                 owner = -writeback.twin_type(loan)
             if owner < 0 || places.lender_stands(loan) && owner <= places.outer_slots():
                 pair_count += 1
-                column.put(pair_table, pair_count * 3, slot)
-                column.put(pair_table, pair_count * 3 + 1, owner)
-                column.put(pair_table, pair_count * 3 + 2,
+                column.put(pair_table, pair_count * PAIR_ROW, slot)
+                column.put(pair_table, pair_count * PAIR_ROW + 1, owner)
+                column.put(pair_table, pair_count * PAIR_ROW + 2,
                     writeback.under_lists(writeback.lent_under(loan)))
+                column.put(pair_table, pair_count * PAIR_ROW + 3, 0)
+                column.put(pair_table, pair_count * PAIR_ROW + 4, 0)
+                if owner > 0 && places.replaced(65536 + owner, loan) && !places.keeps_own(owner):
+                    column.put(pair_table, pair_count * PAIR_ROW + 4, 1)
+                if owner > 0 && places.from_earlier(owner, i):
+                    column.put(pair_table, pair_count * PAIR_ROW + 3, places.from_loop(owner, i))
             i = places.next_alias(slot, i)
     return pair_count
+
+// A list goes from one binding to the next with each turn, and the last one changes it.
+func pass_changes(before: Int) -> Int
+uses io:
+    // A list needs no more turns than there are bindings to reach each of them.
+    var turns = places.outer_slots()
+    while turns > 0:
+        turns -= 1
+        var again = false
+        for i in before + 1..<pair_count + 1:
+            let slot = column.at(pair_table, i * PAIR_ROW)
+            let owner = column.at(pair_table, i * PAIR_ROW + 1)
+            var k = 0
+            if column.at(pair_table, i * PAIR_ROW + 3) != 0 && owner != slot:
+                k = places.next_late(slot, 0)
+            while k != 0:
+                if places.passes_on(k) && leases.holds_list(sym.typ(65536 + owner),
+                   places.ended_part(k), 0):
+                    var offset = 0
+                    if sym.typ(65536 + owner) == sym.typ(65536 + slot):
+                        offset = places.ended_offset(k)
+                    again = places.pass_change(k, owner, offset,
+                        column.at(pair_table, i * PAIR_ROW + 2),
+                        column.at(pair_table, i * PAIR_ROW + 3)) || again
+                k = places.next_late(slot, k)
+        if !again:
+            return before
+    return before
 
 // The next turn changes a list of one of these bindings. Each other one that has it as well ends.
 func late_pairs(before: Int) -> Int
 uses io:
     let stop = pair_count + 1
+    pass_changes(before)
     for i in before + 1..<stop:
-        let slot = column.at(pair_table, i * 3)
-        let owner = column.at(pair_table, i * 3 + 1)
-        let condition = column.at(pair_table, i * 3 + 2)
+        let slot = column.at(pair_table, i * PAIR_ROW)
+        let owner = column.at(pair_table, i * PAIR_ROW + 1)
+        let condition = column.at(pair_table, i * PAIR_ROW + 2)
         if owner < 0:
             late_twin(slot, -owner, condition)
             continue
-        late_pair(slot, owner, condition)
-        late_pair(owner, slot, condition)
+        if column.at(pair_table, i * PAIR_ROW + 4) == 0:
+            late_pair(slot, owner, condition)
+            late_pair(owner, slot, condition)
         for k in before + 1..<stop:
-            let other = column.at(pair_table, k * 3)
-            if other != slot && column.at(pair_table, k * 3 + 1) == owner:
+            let other = column.at(pair_table, k * PAIR_ROW)
+            if other != slot && column.at(pair_table, k * PAIR_ROW + 1) == owner:
                 late_pair(slot, other,
-                    writeback.joined(condition, column.at(pair_table, k * 3 + 2)))
+                    writeback.joined(condition, column.at(pair_table, k * PAIR_ROW + 2)))
     pair_count = before
     return before
 
-// The next turn changes a list of this binding, which can have it twice since this one.
+// The next turn changes a list of this binding, which can have it twice since this one. A call can
+// keep the list outside only for a function value, which often ends with its turn. Then it counts
+// only for a change under the name of the binding itself.
 func late_twin(slot: Int, ty: Int, condition: Int) -> Int
 uses io:
     var i = places.next_late(slot, 0)
     while i != 0:
-        if places.changed_late(i) && places.ended_owner(i) == 65536 + slot &&
+        if places.ends_other(i, slot) &&
            leases.holds_list(ty, places.ended_part(i), 0):
-            writeback.claim(writeback.joined(condition, places.change_condition(i)),
+            var kept = condition
+            if places.ended_owner(i) == 65536:
+                kept = writeback.under_names(condition)
+            writeback.claim(writeback.joined(kept, places.change_condition(i)),
                 places.ended_at(i), sym.token(65536 + slot), writeback.TWIN_LIST)
         i = places.next_late(slot, i)
     return slot
@@ -101,7 +144,9 @@ func late_pair(slot: Int, victim: Int, condition: Int) -> Int
 uses io:
     var i = places.next_late(slot, 0)
     while i != 0:
-        if places.changed_late(i) && places.ended_owner(i) == 65536 + victim:
+        // The change of a list around the shared one does not reach the victim.
+        if places.ends_other(i, victim) &&
+           leases.holds_list(sym.typ(65536 + victim), places.ended_part(i), 0):
             let both = writeback.joined(condition, places.change_condition(i))
             let t = places.turn_read(victim)
             if t != 0:
@@ -119,11 +164,15 @@ uses io:
         let outlasts = members.outlasts(65536 + slot)
         var i = places.next_late(slot, 0)
         while i != 0:
+            if places.passed_late(i):
+                // Only the lists of other bindings can end.
+                i = places.next_late(slot, i)
+                continue
             if places.given_away(i):
                 if sym.slice(sym.typ(65536 + slot)) && borrows_late(turn, slot, before):
                     lex.ownership(places.late_token(i), "cannot consume a borrowed slice")
             else if lent && places.changed_late(i):
-                late_change(turn, slot, i)
+                late_changes(turn, slot, i)
             else if lent && !outlasts && !places.handed_late(i):
                 late_read(turn, slot, i)
             i = places.next_late(slot, i)
@@ -142,12 +191,20 @@ uses io:
         return 0
     return turn_of(row, TURN_VALUE)
 
-// The next turn changes a list of this binding, which can still belong to an owner from outside.
-func late_change(turn: Int, slot: Int, i: Int) -> Int
+func late_changes(turn: Int, slot: Int, i: Int) -> Int
 uses io:
-    let owner = places.ended_owner(i)
+    if places.ended_owner(i) != 65536:
+        return late_change(turn, slot, i, places.ended_owner(i), places.ended_name(i))
+    for owner in 1..=places.outer_slots():
+        if places.ends_other(i, owner):
+            late_change(turn, slot, i, 65536 + owner, sym.token(65536 + owner))
+    return slot
+
+// The next turn changes a list of this binding, which can still belong to an owner from outside.
+func late_change(turn: Int, slot: Int, i: Int, owner: Int, name: Int) -> Int
+uses io:
     let first = turn_of(turn, TURN_FIRST)
-    if !sym.lent_from(first, turn_of(turn, TURN_LAST), owner, places.ended_name(i)):
+    if !sym.lent_from(first, turn_of(turn, TURN_LAST), owner, name):
         return 0
     let t = places.late_token(i)
     let state = state_then(turn, owner)

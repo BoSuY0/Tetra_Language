@@ -137,15 +137,13 @@ func demand(id: Int) -> Int:
     return ops.bind(done)
 
 // Keep the status of the program across the checks of the heap at its end. A thread of an
-// open scope can still run, so the lock keeps it out.
+// open scope can still run, so the lock keeps it out until the process ends.
 pub func stop() -> Int:
     if plan.shutdown() == 0:
         return bin.pos()
     bin.byte0(0x50)
     gate(enter_at)
     demand(plan.shutdown())
-    if !plan.unshared():
-        unlock()
     return bin.byte0(0x58)
 
 // The words of the book for the active region and for its pauses, as in heap.parts/arena.t4.
@@ -246,15 +244,6 @@ func storage(allocator: Int, fail: Int) -> Int:
     if plan.outlasting():
         pause(true)
     return bin.pos()
-
-pub func reset(fail: Int, returning: Bool, bytes: Bool) -> Int:
-    if returning:
-        bin.triple(0x8b, 0x44, 0x24)
-        bin.byte0(8)
-        ops.word(0)
-    else:
-        ops.zero()
-    return invoke(plan.reset(bytes), 1, fail)
 
 pub func check(width: Int, fail: Int) -> Int:
     bin.triple(0x8b, 4, 0x24)

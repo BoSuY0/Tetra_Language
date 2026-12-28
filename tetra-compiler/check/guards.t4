@@ -79,6 +79,10 @@ uses io:
         return 512
     if internal && lex.eq(t, "runtime"):
         return 1024
+    if internal && lex.eq(t, "clock"):
+        return 2048
+    if internal && lex.eq(t, "inspector"):
+        return 4096
     return lex.syntax(t, "unknown @cfg key")
 
 func matches(value: wire.View, name: borrow String) -> Bool:
@@ -141,6 +145,16 @@ uses io:
         if host.has_provider():
             return matches(value, "linked")
         return matches(value, "own")
+    if axis == 2048:
+        if host.deterministic_clock():
+            return matches(value, "logical")
+        if arch.has(arch.SWITCHED):
+            return matches(value, "desktop")
+        return matches(value, "system")
+    if axis == 4096:
+        if host.inspected():
+            return matches(value, "on")
+        return matches(value, "off")
     if host.parallel_actors():
         return matches(value, "parallel")
     return matches(value, "serial")

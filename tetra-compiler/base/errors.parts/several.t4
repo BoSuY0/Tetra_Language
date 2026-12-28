@@ -1,0 +1,86 @@
+// Several errors in one run. The compiler ends at its first error. If a function body holds it, the
+// compiler starts again without that body, so the next body with an error can report its own.
+module base.errors
+
+const MOST: Int = 10
+const ATTEMPT: String = "tetra-errors:"
+
+// The arguments of the run, or nothing if the first error is the last one.
+var line: [2]usize
+// The names of the functions whose errors are known, by their places in the sources.
+var known: [10]Int
+var found: Int
+var inside: Int
+
+// The caller reads its sources from files and has written nothing yet.
+pub func several(args: wire.View) -> Int:
+    unsafe:
+        line[0] = args.data as usize
+    line[1] = args.len as usize
+    for i in 0..<ATTEMPT.len:
+        if i >= args.len || wire.view_byte(args, i) != ATTEMPT[i] as Int:
+            return 0
+    var at = ATTEMPT.len
+    var place = 0
+    while found < MOST && at < args.len && wire.view_byte(args, at) != 0:
+        let c = wire.view_byte(args, at)
+        if c == 58:
+            known[found] = place
+            found += 1
+            place = 0
+        else:
+            place = place * 10 + c - 48
+        at += 1
+    return found
+
+// Checking of this body begins. False if an earlier run has reported its error.
+pub func enter(place: Int) -> Bool:
+    inside = place + 1
+    for i in 0..<found:
+        if known[i] == place:
+            return false
+    return true
+
+// An error outside of the bodies is final. Behind the last body the known errors end the run.
+pub func leave() -> Int:
+    inside = 0
+    return found
+
+pub func finish() -> Int
+uses io:
+    leave()
+    if found != 0:
+        stream.terminate(1)
+    return 0
+
+// What a missing body does with its arguments is unknown, so an error about owners and loans that
+// comes after another one may be wrong. It waits for a run with every body.
+pub func doubtful(code: Int) -> Int
+uses io:
+    if found != 0 && (code == 2101 || code == 2102):
+        next()
+        stream.terminate(1)
+    return code
+
+// Without another run this returns.
+func next() -> Int
+uses io:
+    if inside == 0 || line[1] == 0usize || found == MOST - 1:
+        return 0
+    known[found] = inside - 1
+    var at = 0
+    while at < ATTEMPT.len:
+        name[at] = ATTEMPT[at]
+        at += 1
+    for i in 0..<(found + 1):
+        var scale = 1000000000
+        while scale > 1 && known[i] / scale == 0:
+            scale /= 10
+        while scale > 0:
+            name[at] = (48 + known[i] / scale % 10) as u8
+            scale /= 10
+            at += 1
+        name[at] = 58u8
+        at += 1
+    name[at] = 0u8
+    return start(line[0], line[1])

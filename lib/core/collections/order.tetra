@@ -16,6 +16,14 @@ pub extension Int:
     func less(self: borrow Int, other: borrow Int) -> Bool:
         return self < other
 
+pub extension i64:
+    func less(self: borrow i64, other: borrow i64) -> Bool:
+        return self < other
+
+pub extension u64:
+    func less(self: borrow u64, other: borrow u64) -> Bool:
+        return self < other
+
 pub extension UInt8:
     func less(self: borrow UInt8, other: borrow UInt8) -> Bool:
         return self < other
@@ -29,18 +37,14 @@ pub extension Bool:
         return !self && other
 
 pub extension String:
-    // Compare UTF-8 bytes in order. A prefix comes before the longer string.
     func less(self: borrow String, other: borrow String) -> Bool:
-        var i = 0
-        for byte in self:
-            if i == other.len:
-                return false
-            if byte != other[i]:
-                return byte < other[i]
-            i += 1
-        return i < other.len
+        return self < other
 
 impl Int: Ord
+
+impl i64: Ord
+
+impl u64: Ord
 
 impl UInt8: Ord
 
@@ -49,6 +53,17 @@ impl UInt16: Ord
 impl Bool: Ord
 
 impl String: Ord
+
+// The first one of two equal values.
+pub func min<T: Ord>(a: T, b: T) -> T:
+    if T.less(b, a):
+        return b
+    return a
+
+pub func max<T: Ord>(a: T, b: T) -> T:
+    if T.less(a, b):
+        return b
+    return a
 
 // Repair a max heap after appending an initialized element.
 pub func sift_up<T>(items: inout []T, start: Int, less: fn(borrow T, borrow T) -> Bool) -> Int

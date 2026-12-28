@@ -1,6 +1,6 @@
 // Build and drop values of each owned kind many times. The sums are the same on
 // every target, and the memory of the program must not grow.
-module main
+module testdata.selfhost.constant_memory
 
 // Bytes. One lost block of 16 bytes in each round is more on every target.
 const LIMIT: Int = 2000000
@@ -198,13 +198,13 @@ uses alloc, mem:
         let block = core.make_u8(1000000)
         return block.ptr as usize as Int
 
-func measure(name: borrow String, step: fn(Int) -> Int uses alloc, mem) -> Int
+func measure(name: borrow String, count: Int, step: fn(Int) -> Int uses alloc, mem) -> Int
 uses alloc, io, mem:
     var sum = 0
     for i in 0..<1000:
         sum = (sum + step(i)) % 1000003
     let before = room()
-    for i in 1000..<rounds():
+    for i in 1000..<count:
         sum = (sum + step(i)) % 1000003
     var moved = room() - before
     if moved < 0:
@@ -219,12 +219,29 @@ uses alloc, io, mem:
     print("\n")
     return 0
 
+const KINDS: Int = 7
+
+pub func measure_kind(kind: Int, count: Int) -> Int
+uses alloc, io, mem:
+    match kind:
+    case 0:
+        return measure("texts", count, texts)
+    case 1:
+        return measure("lists", count, lists)
+    case 2:
+        return measure("records", count, records)
+    case 3:
+        return measure("choices", count, choices)
+    case 4:
+        return measure("closures", count, closures)
+    case 5:
+        return measure("borrowed", count, borrowed)
+    case _:
+        return measure("addresses", count, addresses)
+
 func main() -> Int
 uses alloc, io, mem:
-    var bad = measure("texts", texts)
-    bad += measure("lists", lists)
-    bad += measure("records", records)
-    bad += measure("choices", choices)
-    bad += measure("closures", closures)
-    bad += measure("borrowed", borrowed)
-    return bad + measure("addresses", addresses)
+    var bad = 0
+    for kind in 0..<KINDS:
+        bad += measure_kind(kind, rounds())
+    return bad

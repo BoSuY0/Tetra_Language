@@ -9,7 +9,6 @@
 module check.elements
 
 import base.column as column
-import base.errors as errors
 import check.code as ir
 import check.stored as stored
 import check.symbols as sym
@@ -20,13 +19,13 @@ pub const TRAPS: Int = 0
 pub const REPORTS: Int = 1
 pub const LOOKS: Int = 2
 
-const ROWS: Int = 262144
 const FIELDS: Int = 7
-// Twice as many places as rows, so that a search ends soon.
-const PLACES: Int = 524287
+// Rows with the same hash form a chain.
+const PLACES: Int = 65535
 
-var table: ptr
-var places: ptr
+var table: column.Table
+var places: column.Table
+var chain: column.Table
 var rows: Int
 var wanted: [7]Int
 
@@ -36,17 +35,13 @@ pub func all() -> u64:
 func same(n: Int) -> Bool
 uses io:
     for i in 0..<FIELDS:
-        if column.read(table, n * FIELDS + i) != wanted[i]:
+        if column.at(table, n * FIELDS + i) != wanted[i]:
             return false
     return true
 
 // Equal operations share a row, so a row never changes.
 pub func row(list0: Int, first0: Int, count0: Int, needs0: u64, missing0: Int, check0: Int) -> Int
 uses io:
-    let nil: ptr = 0
-    if table == nil:
-        table = column.reserve(ROWS * FIELDS)
-        places = column.reserve(PLACES + 1)
     wanted[0] = list0
     wanted[1] = first0
     wanted[2] = count0
@@ -57,34 +52,34 @@ uses io:
     var at = 0
     for i in 0..<FIELDS:
         at = (at * 31 + wanted[i]) & PLACES
-    while column.read(places, at) != 0:
-        if same(column.read(places, at)):
-            return column.read(places, at)
-        at = (at + 1) & PLACES
-    if rows + 1 >= ROWS:
-        return errors.fail("too many operations on lists of records")
+    var equal = column.at(places, at)
+    while equal != 0:
+        if same(equal):
+            return equal
+        equal = column.at(chain, equal)
     rows += 1
-    column.write(places, at, rows)
-    for i in 0..<FIELDS:
-        column.write(table, rows * FIELDS + i, wanted[i])
+    column.put(chain, rows, column.at(places, at))
+    column.put(places, at, rows)
+    for k in 0..<FIELDS:
+        column.put(table, rows * FIELDS + k, wanted[k])
     return rows
 
 pub func list(detail: Int) -> Int
 uses io:
-    return column.read(table, detail * FIELDS)
+    return column.at(table, detail * FIELDS)
 
 pub func first(detail: Int) -> Int
 uses io:
-    return column.read(table, detail * FIELDS + 1)
+    return column.at(table, detail * FIELDS + 1)
 
 pub func count(detail: Int) -> Int
 uses io:
-    return column.read(table, detail * FIELDS + 2)
+    return column.at(table, detail * FIELDS + 2)
 
 func needs(detail: Int) -> u64
 uses io:
-    let low = column.read(table, detail * FIELDS + 3) as u32 as u64
-    return low | column.read(table, detail * FIELDS + 4) as u32 as u64 << 32u64
+    let low = column.at(table, detail * FIELDS + 3) as u32 as u64
+    return low | column.at(table, detail * FIELDS + 4) as u32 as u64 << 32u64
 
 // Whether the program reads this word of the record, counted from the first one.
 pub func needed(detail: Int, word: Int) -> Bool
@@ -102,7 +97,7 @@ uses io:
 
 pub func missing(detail: Int) -> Int
 uses io:
-    return column.read(table, detail * FIELDS + 5)
+    return column.at(table, detail * FIELDS + 5)
 
 pub func loose(detail: Int) -> Bool
 uses io:
@@ -110,7 +105,7 @@ uses io:
 
 pub func check(detail: Int) -> Int
 uses io:
-    return column.read(table, detail * FIELDS + 6)
+    return column.at(table, detail * FIELDS + 6)
 
 // The same operation for a program that reads only these words.
 pub func narrowed(detail: Int, needs0: u64) -> Int

@@ -447,7 +447,7 @@ uses io:
     return forget()
 
 func forget() -> Int:
-    for id in 0..<65536:
+    for id in 0..=sym.count():
         results[id] = 0u8
         indirect[id] = 0u8
     return 0

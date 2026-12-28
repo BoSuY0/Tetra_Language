@@ -1,0 +1,913 @@
+// Values for a processor with registers of 32 bits. The walks before work with values of 64 bits
+// everywhere. This one replaces each of their nodes by nodes for the halves. The lower half keeps
+// the number of the value. The upper one is another value, or it is known: zero, or the sign of
+// the lower half. Halves that nobody reads disappear like every other value.
+module codegen.x64_select
+
+// The upper half of a value.
+const NONE: Int = 0
+const SIGNS: Int = -1
+// Words of 32 bits: whether this function has them.
+var halved: Bool
+// Of each value: what is known about its upper half, its lower half and its upper one.
+var forms: ptr
+var lowers: ptr
+var uppers: ptr
+// The number of the instruction that a loop adds, which never leaves the type.
+const STEPS: Int = 64
+// How the readers of a comparison change their condition.
+const MIRRORED: Int = 1
+const WITHOUT_SIGN: Int = 2
+const NEXT_NUMBER: Int = 4
+var turned: Int
+
+// The upper half of every value of a type.
+func form_of_type(ty: Int) -> Int
+uses io:
+    return abi.form_of_type(ty)
+
+// The same for what a function gives. Without a type it can be anything.
+func form_of_result(ty: Int) -> Int
+uses io:
+    if ty == 0:
+        return 0
+    return form_of_type(ty)
+
+// The type has more than 32 bits, or all of its values fit into one register.
+func paired(ty: Int) -> Bool
+uses io:
+    return halved && form_of_type(ty) == 0
+
+func single(ty: Int) -> Bool
+uses io:
+    return halved && form_of_type(ty) != 0
+
+// The size of an operation on addresses.
+func address_size() -> Int:
+    if halved:
+        return 0
+    return WIDE
+
+// A condition for operands of a type.
+func typed_condition(cc: Int, ty: Int) -> Int
+uses io:
+    if ty == 8 || halved && form_of_type(ty) == abi.CLEAR:
+        return conditions.unsigned(cc)
+    return cc
+
+func form_of_number(low0: Int, high0: Int) -> Int:
+    var form = 0
+    if high0 == 0:
+        form = abi.CLEAR
+    if high0 == low0 >> 31:
+        form = form | abi.SIGNED
+    return form
+
+func form_of(v: Int) -> Int:
+    if v <= 0:
+        return abi.CLEAR
+    return get(forms, v)
+
+func form_of_kind(kind: Int) -> Int:
+    if kind == BYTE || kind == HALF:
+        return abi.CLEAR | abi.SIGNED
+    if kind == SIGNED_BYTE || kind == SIGNED_HALF || kind == SIGNED_WORD:
+        return abi.SIGNED
+    if kind == WORD:
+        return abi.CLEAR
+    return 0
+
+// Nodes that say with WIDE whether they work with 64 bits.
+func calculates(tag: Int) -> Bool:
+    return tag == WITH_CONSTANT || tag == ARITHMETIC || tag == COMMUTATIVE || tag == SHIFT_BY ||
+        tag == SHIFT || tag == NEGATE || tag == INVERT || tag == DIVIDE || tag == REMAIN ||
+        tag == REVERSE
+
+// What is known about the result of this node.
+func form_of_node(n: Int) -> Int
+uses io:
+    let tag = machine.node(n, machine.CODE)
+    let kind = machine.node(n, machine.KIND)
+    let left = machine.node(n, machine.LEFT)
+    let number = machine.node(n, machine.VALUE)
+    if tag == MOVE:
+        return form_of(left)
+    if tag == LOAD || tag == FETCH || tag == EXTEND || tag == SIGN:
+        return form_of_kind(kind & 7)
+    if tag == CONSTANT:
+        return form_of_number(number, kind)
+    if tag == VERDICT:
+        return abi.CLEAR | abi.SIGNED
+    if tag == SELECT:
+        return form_of(left) & form_of(machine.node(n, machine.BASE))
+    if tag == POP:
+        return 0
+    if tag == CALL:
+        return form_of_result(sym.typ(number))
+    if tag == CALL_VALUE:
+        if number % TYPES == 0:
+            return 0
+        return form_of_result(sym.typ(number % TYPES))
+    let operation = kind & 15
+    if tag == WITH_CONSTANT && operation == AND && number >= 0:
+        return abi.CLEAR | abi.SIGNED
+    if kind & WIDE == 0 && calculates(tag):
+        return abi.CLEAR
+    if tag == WITH_CONSTANT && (kind & STEPS != 0 || operation == AND):
+        return form_of(left)
+    if tag == WITH_CONSTANT && (operation == OR || operation == XOR):
+        return form_of(left) & form_of_number(number, number >> 31)
+    if (tag == ARITHMETIC || tag == COMMUTATIVE) &&
+       (operation == AND || operation == OR || operation == XOR):
+        let both = form_of(left) & form_of(machine.node(n, machine.BASE))
+        let some = form_of(left) | form_of(machine.node(n, machine.BASE))
+        if operation == AND:
+            return both | some & abi.CLEAR
+        return both
+    if tag == SHIFT_BY && operation == SHIFT_SIGNED:
+        return form_of(left)
+    if tag == SHIFT_BY && operation == SHIFT_RIGHT:
+        if number >= 32:
+            return abi.CLEAR
+        return form_of(left) & abi.CLEAR
+    if tag == INVERT:
+        return form_of(left) & abi.SIGNED
+    if tag == WITH_MEMORY:
+        if kind & 7 == LONG:
+            return 0
+        return abi.CLEAR
+    if tag == ADDRESS || tag == LITERAL || tag == ROUTINE || tag == OPEN_REGION:
+        return abi.CLEAR
+    return 0
+
+// What all definitions of each variable have in common. A definition can take the value of
+// another variable, so the walk starts with everything and goes on until nothing changes.
+func find_forms(count: Int) -> Int
+uses io:
+    forms = fitted(forms, count + 1)
+    lowers = fitted(lowers, count + 1)
+    uppers = fitted(uppers, count + 1)
+    for v in 0..<(count + 1):
+        set(forms, v, abi.CLEAR | abi.SIGNED)
+        set(lowers, v, v)
+        set(uppers, v, NONE)
+    for j in -1..<ir.arguments():
+        let own = variable(ir.argument_place(j))
+        if own != 0:
+            set(forms, own, abi.form_of_word(caller, j))
+    if host.debug():
+        // A debugger looks at whole words.
+        for v in 1..<(commons + 1):
+            set(forms, v, 0)
+    var changing = true
+    while changing:
+        changing = false
+        for n in 0..<machine.count():
+            let v = machine.node(n, machine.RESULT)
+            if v <= 0 || machine.rule(n) & machine.GIVES == 0:
+                continue
+            let before = get(forms, v)
+            let form = before & form_of_node(n)
+            if form != before:
+                set(forms, v, form)
+                changing = changing || v <= commons
+    return count
+
+func upper_of(v: Int) -> Int:
+    if v <= 0:
+        return NONE
+    if v > commons:
+        return get(uppers, v)
+    let form = get(forms, v)
+    if form & abi.CLEAR != 0:
+        return NONE
+    if form != 0:
+        return SIGNS
+    return v + commons
+
+func low_of(v: Int) -> Int:
+    if v <= 0:
+        return v
+    return get(lowers, v)
+
+// The upper half as a value of its own. It comes in front of a node that changes the flags.
+func upper_value(v: Int) -> Int
+uses io:
+    return as_value(upper_of(v), low_of(v))
+
+func as_value(upper: Int, lower0: Int) -> Int
+uses io:
+    if upper > 0:
+        return upper
+    if upper == NONE:
+        return make(CONSTANT, 0, 0, 0, 0, 0)
+    return make(SIGN_HALF, lower0, 0, 0, 0, 0)
+
+// The upper half of this result comes from a node.
+func upper_result(v: Int) -> Int
+uses io:
+    if v > 0 && v <= commons && get(forms, v) == 0:
+        return v + commons
+    let own = machine.value()
+    if v > commons:
+        set(uppers, v, own)
+    return own
+
+// The lower half of this result is there now, and this is its upper one.
+func give_upper(v: Int, upper: Int) -> Int
+uses io:
+    if v <= 0:
+        return upper
+    if v > commons:
+        var own = upper
+        if upper > 0 && upper <= commons * 2:
+            // The variable can change before somebody reads this value.
+            own = make(MOVE, upper, 0, 0, 0, 0)
+        return set(uppers, v, own)
+    if get(forms, v) != 0:
+        return upper
+    let to = v + commons
+    if upper > 0 && upper != to:
+        return emit(MOVE, to, upper, 0, 0, 0, 0)
+    if upper == NONE:
+        return emit(CONSTANT, to, 0, 0, 0, 0, 0)
+    if upper == SIGNS:
+        return emit(SIGN_HALF, to, v, 0, 0, 0, 0)
+    return to
+
+// The result is this lower half. Two values of one block that never change can be the same.
+func give_lower(v: Int, lower0: Int) -> Int
+uses io:
+    if v > commons && lower0 > commons * 2:
+        return set(lowers, v, lower0)
+    if v != lower0:
+        emit(MOVE, v, lower0, 0, 0, 0, 0)
+    return v
+
+func give_number(v: Int, low0: Int, high0: Int) -> Int
+uses io:
+    emit(CONSTANT, v, 0, 0, 0, 0, low0)
+    if high0 == 0:
+        return give_upper(v, NONE)
+    if high0 == low0 >> 31:
+        return give_upper(v, SIGNS)
+    return emit(CONSTANT, upper_result(v), 0, 0, 0, 0, high0)
+
+// The offset of a memory operand. The words of a call start behind two words of four bytes.
+// The place 0 is the frame itself.
+func place_offset(base0: Int, offset: Int) -> Int:
+    if base0 == ARGUMENTS && offset > 0:
+        return offset - 8
+    return offset
+
+func halve_bits(v: Int, left: Int, right: Int, operation: Int) -> Int
+uses io:
+    let one = upper_of(left)
+    let other = upper_of(right)
+    var upper = NONE
+    var known = one <= 0 && one == other || operation == AND && (one == NONE || other == NONE)
+    if operation == AND && known && one == SIGNS && other == SIGNS:
+        upper = SIGNS
+    else if operation != AND && known:
+        upper = one
+    else if !known && operation != AND && (one == NONE || other == NONE):
+        // The other half stays what it is.
+        known = true
+        if one == NONE:
+            upper = upper_value(right)
+        else:
+            upper = upper_value(left)
+    var a = 0
+    var b = 0
+    if !known:
+        a = upper_value(left)
+        b = upper_value(right)
+    emit(COMMUTATIVE, v, low_of(left), low_of(right), 0, operation, 0)
+    if known:
+        return give_upper(v, upper)
+    return emit(COMMUTATIVE, upper_result(v), a, b, 0, operation, 0)
+
+// A sum or a difference of all 64 bits.
+func halve_sum(v: Int, left0: Int, right0: Int, operation: Int, low_code: Int) -> Int
+uses io:
+    var left = left0
+    var right = right0
+    if operation == ADD && upper_of(left) <= 0 && upper_of(right) > 0:
+        left = right0
+        right = left0
+    let a = upper_value(left)
+    if upper_of(right) == NONE:
+        emit(low_code, v, low_of(left), low_of(right), 0, operation, 0)
+        return emit(CONSTANT_CARRY, upper_result(v), a, 0, 0, carried(operation), 0)
+    let b = upper_value(right)
+    emit(low_code, v, low_of(left), low_of(right), 0, operation, 0)
+    return emit(PAIR_CARRY, upper_result(v), a, b, 0, carried(operation), 0)
+
+func carried(operation: Int) -> Int:
+    if operation == ADD:
+        return ADD_CARRY
+    return SUBTRACT_BORROW
+
+// The product of two lower halves has 64 bits. Each upper half adds one with 32 bits, unless both
+// are the signs, which the processor can multiply itself.
+func halve_product(v: Int, left: Int, right: Int) -> Int
+uses io:
+    let signs = upper_of(left) == SIGNS && upper_of(right) == SIGNS
+    var more = 0
+    for side0 in 0..<2:
+        var one = left
+        var other = right
+        if side0 == 1:
+            one = right
+            other = left
+        if !signs && upper_of(one) != NONE:
+            let part = make(COMMUTATIVE, upper_value(one), low_of(other), 0, MULTIPLY, 0)
+            if more == 0:
+                more = part
+            else:
+                more = make(COMMUTATIVE, more, part, 0, ADD, 0)
+    var how = 0
+    if signs:
+        how = 1
+    emit(LONG_PRODUCT, 0, low_of(left), low_of(right), 0, how, 0)
+    emit(TAKE, v, 0, 0, 0, 0, 0)
+    if more == 0:
+        return emit(TAKE + 1, upper_result(v), 0, 0, 0, 0, 0)
+    let first = machine.value()
+    emit(TAKE + 1, first, 0, 0, 0, 0, 0)
+    return emit(COMMUTATIVE, upper_result(v), first, more, 0, ADD, 0)
+
+// All 64 bits and a constant whose sign fills its upper half.
+func halve_constant(v: Int, left: Int, operation: Int, n: Int) -> Int
+uses io:
+    let low0 = low_of(left)
+    let upper = upper_of(left)
+    if operation == MULTIPLY:
+        let by = machine.value()
+        // The numbers of new values stand behind the tables.
+        lowers = with_word(lowers, by, by)
+        uppers = with_word(uppers, by, NONE)
+        give_number(by, n, n >> 31)
+        if n >= 0 && upper == SIGNS:
+            // The sign of a positive number is zero too.
+            set(uppers, by, SIGNS)
+        return halve_product(v, left, by)
+    if operation == ADD || operation == SUBTRACT:
+        let a = as_value(upper, low0)
+        emit(WITH_CONSTANT, v, low0, 0, 0, operation, n)
+        return emit(CONSTANT_CARRY, upper_result(v), a, 0, 0, carried(operation), n >> 31)
+    emit(WITH_CONSTANT, v, low0, 0, 0, operation, n)
+    if operation == AND && n >= 0:
+        return give_upper(v, NONE)
+    if operation == AND || n >= 0 || operation == XOR && upper == SIGNS:
+        return give_upper(v, upper)
+    if operation == OR || upper == NONE:
+        return emit(CONSTANT, upper_result(v), 0, 0, 0, 0, -1)
+    return emit(INVERT, upper_result(v), upper, 0, 0, 0, 0)
+
+func halve_memory(v: Int, left: Int, base0: Int, index: Int, kind: Int, offset: Int) -> Int
+uses io:
+    let operation = kind / OPERATION
+    let place = kind & (OPERATION - 1) - 7
+    let half0 = place + WORD
+    let a = upper_value(left)
+    var next = operation
+    var code = WITH_MEMORY
+    if operation == ADD || operation == SUBTRACT:
+        next = carried(operation)
+        code = PLACE_CARRY
+    emit(WITH_MEMORY, v, low_of(left), base0, index, half0 + operation * OPERATION, offset)
+    return emit(code, upper_result(v), a, base0, index, half0 + next * OPERATION, offset + 4)
+
+func shift_low(to: Int, from: Int, operation: Int, count: Int) -> Int
+uses io:
+    if count == 0:
+        return emit(MOVE, to, from, 0, 0, 0, 0)
+    return emit(SHIFT_BY, to, from, 0, 0, operation, count)
+
+func halve_shift(v: Int, left: Int, operation: Int, count: Int) -> Int
+uses io:
+    let low0 = low_of(left)
+    var upper = upper_of(left)
+    if operation == SHIFT_LEFT:
+        if count >= 32:
+            shift_low(upper_result(v), low0, SHIFT_LEFT, count - 32)
+            return emit(CONSTANT, v, 0, 0, 0, 0, 0)
+        if upper == NONE:
+            shift_low(upper_result(v), low0, SHIFT_RIGHT, 32 - count)
+        else if upper == SIGNS:
+            shift_low(upper_result(v), low0, SHIFT_SIGNED, 32 - count)
+        else:
+            emit(SHIFT_PAIR, upper_result(v), upper, low0, 0, SHIFT_LEFT, count)
+        return shift_low(v, low0, SHIFT_LEFT, count)
+    if upper == NONE:
+        if count >= 32:
+            emit(CONSTANT, v, 0, 0, 0, 0, 0)
+        else:
+            shift_low(v, low0, SHIFT_RIGHT, count)
+        return give_upper(v, NONE)
+    if upper == SIGNS && operation == SHIFT_SIGNED:
+        if count >= 32:
+            shift_low(v, low0, SHIFT_SIGNED, 31)
+        else:
+            shift_low(v, low0, SHIFT_SIGNED, count)
+        return give_upper(v, SIGNS)
+    upper = as_value(upper, low0)
+    if count >= 32:
+        shift_low(v, upper, operation, count - 32)
+        if operation == SHIFT_SIGNED:
+            return give_upper(v, SIGNS)
+        return give_upper(v, NONE)
+    emit(SHIFT_PAIR, v, low0, upper, 0, SHIFT_RIGHT, count)
+    return shift_low(upper_result(v), upper, operation, count)
+
+// The count is a value. The processor shifts by its lower five bits, and the sixth one moves a
+// half to the place of the other.
+func halve_shift_by(v: Int, left: Int, count0: Int, operation: Int) -> Int
+uses io:
+    let low0 = low_of(left)
+    let count = low_of(count0)
+    let upper = upper_value(left)
+    if operation == SHIFT_LEFT:
+        let high0 = make(SHIFT_PAIR_BY, upper, count, low0, SHIFT_LEFT, 0)
+        let moved0 = make(SHIFT, low0, count, 0, SHIFT_LEFT, 0)
+        let nothing = make(CONSTANT, 0, 0, 0, 0, 0)
+        emit(TEST, 0, count, 0, 0, 0, 32)
+        emit(SELECT, upper_result(v), high0, moved0, 0, 0, 0x95)
+        return emit(SELECT, v, moved0, nothing, 0, 0, 0x95)
+    let lower0 = make(SHIFT_PAIR_BY, low0, count, upper, SHIFT_RIGHT, 0)
+    let high1 = make(SHIFT, upper, count, 0, operation, 0)
+    var rest = 0
+    if operation == SHIFT_SIGNED:
+        rest = make(SHIFT_BY, upper, 0, 0, SHIFT_SIGNED, 31)
+    else:
+        rest = make(CONSTANT, 0, 0, 0, 0, 0)
+    emit(TEST, 0, count, 0, 0, 0, 32)
+    emit(SELECT, v, lower0, high1, 0, 0, 0x95)
+    return emit(SELECT, upper_result(v), high1, rest, 0, 0, 0x95)
+
+// The shift of both halves that a rotation needs.
+func rotating(operation: Int) -> Int:
+    if operation == RIGHT_ROTATE:
+        return SHIFT_RIGHT
+    return SHIFT_LEFT
+
+// The bits that leave one half enter the other. From 32 on the halves have changed places.
+func halve_rotation(v: Int, left: Int, way: Int, count: Int) -> Int
+uses io:
+    var low0 = low_of(left)
+    var high0 = upper_value(left)
+    if count >= 32:
+        let other = low0
+        low0 = high0
+        high0 = other
+    let rest = count & 31
+    if rest == 0:
+        // The result can be the variable that this value is.
+        let kept = make(MOVE, high0, 0, 0, 0, 0)
+        emit(MOVE, v, low0, 0, 0, 0, 0)
+        return give_upper(v, kept)
+    let upper = make(SHIFT_PAIR, high0, low0, 0, way, rest)
+    emit(SHIFT_PAIR, v, low0, high0, 0, way, rest)
+    return give_upper(v, upper)
+
+func halve_rotation_by(v: Int, left: Int, count0: Int, way: Int) -> Int
+uses io:
+    let low0 = low_of(left)
+    let count = low_of(count0)
+    let high0 = upper_value(left)
+    emit(TEST, 0, count, 0, 0, 0, 32)
+    let lower0 = make(SELECT, low0, high0, 0, 0, 0x95)
+    let higher = make(SELECT, high0, low0, 0, 0, 0x95)
+    let upper = make(SHIFT_PAIR_BY, higher, count, lower0, way, 0)
+    emit(SHIFT_PAIR_BY, v, lower0, count, higher, way, 0)
+    return give_upper(v, upper)
+
+// The condition of the nodes that read the flags of this one.
+func condition_behind(n: Int, end: Int) -> Int:
+    for k in (n + 1)..<end:
+        let tag = machine.node(k, machine.CODE)
+        if tag == BRANCH:
+            return machine.node(k, machine.KIND)
+        if tag == VERDICT || tag == SELECT:
+            return machine.node(k, machine.VALUE)
+    return 0
+
+func turned_condition(cc0: Int) -> Int:
+    var cc = cc0
+    if turned & MIRRORED != 0:
+        cc = mirrored(cc)
+    if turned & NEXT_NUMBER != 0:
+        // At most a number means below the next one.
+        if cc >= 0x9c:
+            cc = cc ^ 2
+        else:
+            cc = cc ^ 4
+    if turned & WITHOUT_SIGN != 0:
+        cc = conditions.unsigned(cc)
+    return cc
+
+func equality(cc: Int) -> Bool:
+    return cc == 0x94 || cc == 0x95
+
+// Below or at least, with or without a sign. The carry of a difference decides these.
+func by_carry(cc: Int) -> Bool:
+    return cc == 0x9c || cc == 0x9d || cc == 0x92 || cc == 0x93
+
+func compare_halves(left: Int, right: Int, cc: Int) -> Int
+uses io:
+    let one = upper_of(left)
+    let other = upper_of(right)
+    if one <= 0 && one == other:
+        if one == NONE:
+            turned = WITHOUT_SIGN
+        return emit(COMPARE, 0, low_of(left), low_of(right), 0, 0, 0)
+    return compare_pairs(low_of(left), upper_value(left), low_of(right), upper_value(right), cc)
+
+func compare_pairs(a: Int, a_upper: Int, b: Int, b_upper: Int, cc: Int) -> Int
+uses io:
+    if equality(cc):
+        emit(UPPER, 0, a_upper, 0, 0, 0, 0)
+        emit(UPPER, 0, b_upper, 0, 0, 0, 0)
+        return emit(COMPARE_BOTH, 0, a, b, 0, 0, 0)
+    if by_carry(cc):
+        emit(COMPARE, 0, a, b, 0, 0, 0)
+        return emit(COMPARE_CARRY, 0, a_upper, b_upper, 0, 0, 0)
+    turned = MIRRORED
+    emit(COMPARE, 0, b, a, 0, 0, 0)
+    return emit(COMPARE_CARRY, 0, b_upper, a_upper, 0, 0, 0)
+
+// A value and a constant whose sign fills its upper half.
+func compare_number(low0: Int, upper: Int, n: Int, cc: Int) -> Int
+uses io:
+    if upper == SIGNS || upper == NONE && n >= 0:
+        if upper == NONE:
+            turned = WITHOUT_SIGN
+        return emit(COMPARE_CONSTANT, 0, low0, 0, 0, 0, n)
+    let own = as_value(upper, low0)
+    if equality(cc):
+        emit(UPPER, 0, own, 0, 0, 0, 0)
+        return emit(COMPARE_BOTH_CONSTANT, 0, low0, 0, 0, 0, n)
+    var limit = n as i64
+    if !by_carry(cc):
+        if n == -1 && (cc == 0x96 || cc == 0x97):
+            // No number without a sign is larger.
+            let ones = make(CONSTANT, 0, 0, 0, 0, -1)
+            return compare_pairs(low0, own, ones, ones, cc)
+        limit += 1i64
+        turned = NEXT_NUMBER
+    let above = (limit >> 32i64) as Int
+    if limit as Int == 0:
+        return emit(COMPARE_CONSTANT, 0, own, 0, 0, 0, above)
+    emit(COMPARE_CONSTANT, 0, low0, 0, 0, 0, limit as Int)
+    return emit(COMPARE_CARRY_CONSTANT, 0, own, 0, 0, 0, above)
+
+func halve_comparison(n: Int, end: Int, tag: Int, kind: Int, left: Int, base0: Int, index: Int,
+    number: Int) -> Int
+uses io:
+    turned = 0
+    let cc = condition_behind(n, end)
+    if tag == COMPARE && kind & WIDE != 0:
+        return compare_halves(left, base0, cc)
+    if tag == COMPARE_CONSTANT && kind & WIDE != 0:
+        return compare_number(low_of(left), upper_of(left), number, cc)
+    if tag == COMPARE_PLACE && kind & 7 == LONG:
+        // The constant stands in the place of the left operand.
+        let half0 = kind - LONG + WORD
+        let base1 = low_of(base0)
+        let index1 = low_of(index)
+        let offset = place_offset(base0, number)
+        if equality(cc) || cc == 0:
+            return emit(COMPARE_BOTH_PLACE, 0, left, base1, index1, half0, offset)
+        let upper = make(LOAD, 0, base1, index1, half0, offset + 4)
+        let lower0 = make(LOAD, 0, base1, index1, half0, offset)
+        return compare_number(lower0, upper, left, cc)
+    if tag == COMPARE_PLACE:
+        return emit(tag, 0, left, low_of(base0), low_of(index), kind, place_offset(base0, number))
+    if tag == COMPARE_MEMORY:
+        if kind & 7 == LONG:
+            return errors.fail("a comparison with two words of memory")
+        return emit(tag, 0, low_of(left), low_of(base0), low_of(index), kind,
+                    place_offset(base0, number))
+    if tag == TEST && kind & WIDE != 0 && number < 0:
+        return errors.fail("a test of two halves")
+    return emit(tag, 0, low_of(left), low_of(base0), 0, kind & ~WIDE, number)
+
+func halve_access(tag: Int, v: Int, left: Int, base1: Int, index: Int, kind: Int,
+    offset1: Int) -> Int
+uses io:
+    let base0 = low_of(base1)
+    let offset = place_offset(base1, offset1)
+    let half0 = kind - LONG + WORD
+    if tag == STORE_CONSTANT:
+        emit(tag, 0, left, base0, index, half0, offset)
+        return emit(tag, 0, left >> 31, base0, index, half0, offset + 4)
+    if tag == PUSH_MEMORY:
+        emit(tag, 0, 0, base0, index, half0, offset + 4)
+        return emit(tag, 0, 0, base0, index, half0, offset)
+    if tag == STORE:
+        emit(tag, 0, low_of(left), base0, index, half0, offset)
+        let upper = upper_of(left)
+        if upper == NONE:
+            return emit(STORE_CONSTANT, 0, 0, base0, index, half0, offset + 4)
+        if upper == SIGNS:
+            return emit(STORE_SIGN, 0, low_of(left), base0, index, half0, offset + 4)
+        return emit(tag, 0, upper, base0, index, half0, offset + 4)
+    // The base can be the lower half of the result.
+    emit(tag, upper_result(v), 0, base0, index, half0, offset + 4)
+    return emit(tag, v, 0, base0, index, half0, offset)
+
+// The upper halves of the words of the next call that have the sign of the lower ones, and that of
+// its function value.
+var signs_of_words: [6]Int
+var goal_upper: Int
+var prepared: Bool
+
+// The words of a call in front of its node, and what a function value needs. The nodes for upper
+// halves come before all of them.
+func halve_words(n0: Int, end: Int) -> Int
+uses io:
+    var call0 = n0
+    while call0 < end && machine.rule(call0) & machine.BEFORE != 0:
+        call0 += 1
+    var id = machine.node(call0, machine.VALUE)
+    if machine.node(call0, machine.CODE) == CALL_VALUE:
+        id = id % TYPES
+        prepare_goal(machine.node(call0, machine.LEFT))
+    for n in n0..<call0:
+        let j = machine.node(n, machine.CODE) - PASS
+        let left = machine.node(n, machine.LEFT)
+        if left > 0 && abi.form_of_word(id, j) == 0 && upper_of(left) == SIGNS:
+            signs_of_words[j] = make(SIGN_HALF, low_of(left), 0, 0, 0, 0)
+    for n in n0..<call0:
+        let j = machine.node(n, machine.CODE) - PASS
+        let left = machine.node(n, machine.LEFT)
+        let kind = machine.node(n, machine.KIND)
+        let base0 = machine.node(n, machine.BASE)
+        let number = machine.node(n, machine.VALUE)
+        let place = PASS + abi.half_place(id, j, false)
+        emit(place, 0, low_of(left), base0, 0, kind, place_offset(base0, number))
+        if abi.form_of_word(id, j) != 0:
+            continue
+        let above = PASS + abi.half_place(id, j, true)
+        var upper = upper_of(left)
+        if upper == SIGNS:
+            upper = signs_of_words[j]
+        if kind == NUMBER_WORD:
+            emit(above, 0, 0, 0, 0, NUMBER_WORD, machine.node(n, machine.INDEX))
+        else if kind == PLACE_WORD || upper == NONE:
+            emit(above, 0, 0, 0, 0, NUMBER_WORD, 0)
+        else:
+            emit(above, 0, upper, 0, 0, 0, 0)
+    return call0
+
+func prepare_goal(v: Int) -> Int
+uses io:
+    prepared = true
+    goal_upper = upper_of(v)
+    if goal_upper == SIGNS:
+        goal_upper = upper_value(v)
+    return goal_upper
+
+// The words that a function finds in registers. All of them arrive before the first one of the
+// known upper halves gets a value.
+func halve_arrivals(n0: Int, end: Int) -> Int
+uses io:
+    var behind = n0
+    while behind < end && machine.rule(behind) & machine.BEHIND != 0:
+        let tag = machine.node(behind, machine.CODE)
+        let v = machine.node(behind, machine.RESULT)
+        let j = tag - TAKE
+        if tag == TAKE_LAST:
+            emit(tag, v, 0, 0, 0, 0, 0)
+        else:
+            emit(TAKE + abi.half_place(caller, j, false), v, 0, 0, 0, 0, 0)
+            if abi.form_of_word(caller, j) == 0:
+                emit(TAKE + abi.half_place(caller, j, true), upper_result(v), 0, 0, 0, 0, 0)
+        behind += 1
+    for n in n0..<behind:
+        let tag = machine.node(n, machine.CODE)
+        var form = abi.CLEAR
+        if tag != TAKE_LAST:
+            form = abi.form_of_word(caller, tag - TAKE)
+        if form & abi.CLEAR != 0:
+            give_upper(machine.node(n, machine.RESULT), NONE)
+        else if form != 0:
+            give_upper(machine.node(n, machine.RESULT), SIGNS)
+    return behind
+
+func halve_call(tag: Int, v: Int, left: Int, piled: Int, kind: Int, number: Int, form: Int) -> Int
+uses io:
+    var upper = 0
+    if left != 0:
+        if !prepared:
+            prepare_goal(left)
+        upper = goal_upper
+    prepared = false
+    if form != 0:
+        emit(tag, v, left, upper, piled, kind, number)
+        if form & abi.CLEAR != 0:
+            return give_upper(v, NONE)
+        return give_upper(v, SIGNS)
+    emit(tag, 0, left, upper, piled, kind, number)
+    emit(TAKE, v, 0, 0, 0, 0, 0)
+    return emit(TAKE + 1, upper_result(v), 0, 0, 0, 0, 0)
+
+// Every function gives the lower half in the first register and the upper one in the second.
+func halve_return(v: Int) -> Int
+uses io:
+    var upper = upper_of(v)
+    let form = form_of_result(sym.typ(caller))
+    if form & abi.CLEAR != 0:
+        upper = NONE
+    else if form != 0:
+        upper = SIGNS
+    emit(PASS, 0, low_of(v), 0, 0, 0, 0)
+    if upper == NONE:
+        emit(PASS + 1, 0, 0, 0, 0, NUMBER_WORD, 0)
+    else if upper == SIGNS:
+        emit(PASS + 1, 0, 0, 0, 0, SIGN_WORD, 0)
+    else:
+        emit(PASS + 1, 0, upper, 0, 0, 0, 0)
+    return emit(RETURN, 0, 0, 0, 0, 2, 0)
+
+func halve_select(v: Int, left: Int, right: Int, cc: Int) -> Int
+uses io:
+    let one = upper_of(left)
+    let other = upper_of(right)
+    if one <= 0 && one == other:
+        emit(SELECT, v, low_of(left), low_of(right), 0, 0, cc)
+        return give_upper(v, one)
+    if v > commons || get(forms, v) == 0:
+        let a = upper_value(left)
+        let b = upper_value(right)
+        emit(SELECT, v, low_of(left), low_of(right), 0, 0, cc)
+        return emit(SELECT, upper_result(v), a, b, 0, 0, cc)
+    return emit(SELECT, v, low_of(left), low_of(right), 0, 0, cc)
+
+func halve_push(v: Int) -> Int
+uses io:
+    let upper = upper_of(v)
+    if upper == NONE:
+        emit(PUSH_CONSTANT, 0, 0, 0, 0, 0, 0)
+    else if upper == SIGNS:
+        emit(PUSH_SIGN, 0, low_of(v), 0, 0, 0, 0)
+    else:
+        emit(PUSH, 0, upper, 0, 0, 0, 0)
+    return emit(PUSH, 0, low_of(v), 0, 0, 0, 0)
+
+// Arithmetic with 64 bits.
+func halve_wide(tag: Int, v: Int, left: Int, base0: Int, index: Int, kind: Int, number: Int) -> Int
+uses io:
+    let operation = kind & 15
+    if tag == WITH_CONSTANT && kind & STEPS != 0 && upper_of(left) <= 0:
+        emit(WITH_CONSTANT, v, low_of(left), 0, 0, operation, number)
+        return give_upper(v, upper_of(left))
+    if tag == WITH_CONSTANT:
+        return halve_constant(v, left, operation, number)
+    if tag == SHIFT_BY && operation >= SHIFT_LEFT:
+        return halve_shift(v, left, operation, number)
+    if tag == SHIFT && operation >= SHIFT_LEFT:
+        return halve_shift_by(v, left, base0, operation)
+    if tag == SHIFT_BY:
+        return halve_rotation(v, left, rotating(operation), number)
+    if tag == SHIFT:
+        return halve_rotation_by(v, left, base0, rotating(operation))
+    if tag == ARITHMETIC || tag == COMMUTATIVE:
+        if operation == MULTIPLY:
+            return halve_product(v, left, base0)
+        if operation == ADD || operation == SUBTRACT:
+            return halve_sum(v, left, base0, operation, tag)
+        return halve_bits(v, left, base0, operation)
+    let low0 = low_of(left)
+    let upper = upper_of(left)
+    if tag == NEGATE:
+        let a = upper_value(left)
+        emit(NEGATE, v, low0, 0, 0, 0, 0)
+        return emit(NEGATE_CARRY, upper_result(v), a, 0, 0, 0, 0)
+    if tag == INVERT:
+        emit(INVERT, v, low0, 0, 0, 0, 0)
+        if upper == SIGNS:
+            return give_upper(v, SIGNS)
+        if upper == NONE:
+            return emit(CONSTANT, upper_result(v), 0, 0, 0, 0, -1)
+        return emit(INVERT, upper_result(v), upper, 0, 0, 0, 0)
+    if tag == REVERSE:
+        let first = make(REVERSE, upper_value(left), 0, 0, 0, 0)
+        emit(REVERSE, upper_result(v), low0, 0, 0, 0, 0)
+        return emit(MOVE, v, first, 0, 0, 0, 0)
+    return errors.fail("an operation with 64 bits has no nodes for 32 bits")
+
+func halve_node(n: Int, end: Int) -> Int
+uses io:
+    let tag = machine.node(n, machine.CODE)
+    let v = machine.node(n, machine.RESULT)
+    let left = machine.node(n, machine.LEFT)
+    let base0 = machine.node(n, machine.BASE)
+    let index = machine.node(n, machine.INDEX)
+    let kind = machine.node(n, machine.KIND)
+    let number = machine.node(n, machine.VALUE)
+    here = machine.node(n, machine.SITE)
+    let rule = machine.rule(n)
+    if rule & machine.BEFORE != 0:
+        if n > 0 && machine.rule(n - 1) & machine.BEFORE != 0:
+            return 0
+        return halve_words(n, end)
+    if rule & machine.BEHIND != 0:
+        if machine.rule(n - 1) & machine.BEHIND != 0:
+            return 0
+        return halve_arrivals(n, end)
+    if tag == MOVE:
+        let upper = upper_of(left)
+        give_lower(v, low_of(left))
+        return give_upper(v, upper)
+    if tag == LOAD || tag == FETCH || tag == STORE || tag == STORE_CONSTANT || tag == PUSH_MEMORY:
+        if kind & 7 == LONG:
+            return halve_access(tag, v, left, base0, low_of(index), kind, number)
+    if tag >= COMPARE && tag <= TEST:
+        return halve_comparison(n, end, tag, kind, left, base0, index, number)
+    if tag == CONSTANT:
+        return give_number(v, number, kind)
+    if tag == SIGN || tag == EXTEND:
+        if kind & 7 >= WORD:
+            give_lower(v, low_of(left))
+        else:
+            emit(EXTEND, v, low_of(left), 0, 0, kind, 0)
+        if form_of_kind(kind & 7) & abi.CLEAR != 0:
+            return give_upper(v, NONE)
+        return give_upper(v, SIGNS)
+    if tag == CALL || tag == CALL_VALUE:
+        return halve_call(tag, v, left, index, kind, number, form_of_node(n))
+    if tag == RETURN:
+        return halve_return(left)
+    if tag == PUSH:
+        return halve_push(left)
+    if tag == PUSH_CONSTANT:
+        emit(tag, 0, 0, 0, 0, 0, kind)
+        return emit(tag, 0, 0, 0, 0, 0, number)
+    if tag == POP:
+        emit(tag, v, 0, 0, 0, 0, 0)
+        return emit(tag, upper_result(v), 0, 0, 0, 0, 0)
+    if tag == SELECT:
+        return halve_select(v, left, base0, turned_condition(number))
+    if tag == VERDICT:
+        emit(tag, v, 0, 0, 0, 0, turned_condition(number))
+        return give_upper(v, NONE)
+    if tag == BRANCH:
+        return emit(tag, 0, 0, 0, 0, turned_condition(kind), number)
+    if tag == WITH_MEMORY && kind & 7 == LONG:
+        return halve_memory(v, left, low_of(base0), low_of(index), kind,
+                            place_offset(base0, number))
+    if kind & WIDE != 0 && calculates(tag):
+        return halve_wide(tag, v, left, base0, index, kind, number)
+    return halve_other(n, tag, v, left, base0, index, kind, number)
+
+// A node that works with lower halves only.
+func halve_other(n: Int, tag: Int, v: Int, left0: Int, base1: Int, index0: Int, kind0: Int,
+    number0: Int) -> Int
+uses io:
+    let rule = machine.rule(n)
+    var left = left0
+    var base0 = base1
+    var index = index0
+    var kind = kind0
+    var number = number0
+    if rule & machine.USES_LEFT != 0:
+        left = low_of(left0)
+        if left0 == ARGUMENTS:
+            // The first address of a copy.
+            index = index0 - 8
+    if rule & machine.USES_BASE != 0:
+        base0 = low_of(base1)
+        number = place_offset(base1, number0)
+    if rule & machine.USES_INDEX != 0:
+        index = low_of(index0)
+    if tag == ADDRESS:
+        kind = kind0 & ~7 | WORD
+    emit(tag, v, left, base0, index, kind, number)
+    if rule & machine.GIVES != 0:
+        let form = form_of_node(n)
+        if form == 0:
+            return errors.fail("a node for 32 bits needs an upper half")
+        if form & abi.CLEAR != 0:
+            return give_upper(v, NONE)
+        return give_upper(v, SIGNS)
+    return 0
+
+// Replace all nodes of the function.
+func halve_nodes() -> Int
+uses io:
+    find_forms(machine.values_count())
+    forget_places()
+    turned = 0
+    let first = machine.count()
+    for b in 0..<machine.blocks_count():
+        let from = machine.part(b, machine.FROM)
+        let to = machine.part(b, machine.TO)
+        let start = machine.count() - first
+        for n in from..<to:
+            halve_node(n, to)
+        machine.assign(b, machine.FROM, start)
+        machine.assign(b, machine.TO, machine.count() - first)
+    machine.pull(first, 0)
+    return first

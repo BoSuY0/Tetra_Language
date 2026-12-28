@@ -2278,6 +2278,601 @@ $ tetra check main.t4
 +     stir()
 +     return sum(l, i)
 . refuse cannot use consumed value 'l': its list has changed under another name
+= a list goes round through calls that can hand it on
+. common
++
++ func either(x: Shelf, y: Shelf, c: Int) -> Shelf
++ uses alloc, mem:
++     if c == 1:
++         return x
++     return y
++ func first(x: Shelf, y: Shelf, c: Int) -> Shelf
++ uses alloc, mem:
++     if look(y.name, c) > 1:
++         return x
++     return shelf(c)
++ func change(x: inout Shelf, i: Int) -> Int
++ uses alloc, mem:
++     x.rows[0] = text(i + 1)
++     return 0
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let x = shelf(i)
++     let w = shelf(i)
++     var v = first(w, x, i)
++     v = first(v, x, i)
++     v = first(v, x, i + 2)
++     change(v, i)
++     var u = either(v, x, i & 1)
++     v = shelf(i)
++     u = first(u, v, i)
++     change(v, i)
++     stir()
++     return look(x.rows[0], i)
+. run
+. narrow
+= a list has gone round through calls, and an older owner of it is read
+. common
++
++ func either(x: Shelf, y: Shelf, c: Int) -> Shelf
++ uses alloc, mem:
++     if c == 1:
++         return x
++     return y
++ func first(x: Shelf, y: Shelf, c: Int) -> Shelf
++ uses alloc, mem:
++     if look(y.name, c) == 1:
++         return x
++     return shelf(c)
++ func change(x: inout Shelf, i: Int) -> Int
++ uses alloc, mem:
++     x.rows[0] = text(i + 1)
++     return 0
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let w = shelf(i)
++     var v = shelf(i)
++     v = either(w, v, i & 1)
++     v = first(v, shelf(i), i)
++     if i > 4:
++         v = first(v, shelf(i), i)
++     change(v, i)
++     stir()
++     return look(w.rows[0], i)
+. refuse cannot use consumed value 'w': its list has changed under another name
+= a turn changes a list that the turn before has put into its source
+. common
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = shelf(i)
++     var b = shelf(i)
++     var c = shelf(i)
++     for q in 0..<2:
++         c = pass(b)
++         c.rows[0] = text(i + 1)
++         b = pass(a)
++     return look(a.rows[0], i)
+. refuse cannot use consumed value 'a': its list has changed under another name
+= a list goes through two variables before a turn changes it
+. common
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let e = shelf(i)
++     var a = shelf(i)
++     var b = shelf(i)
++     var c = shelf(i)
++     for q in 0..<4:
++         c = pass(b)
++         b = pass(a)
++         a = pass(e)
++         c.rows[0] = text(i + 1)
++     return look(e.rows[0], i)
+. refuse cannot use consumed value 'e': its list has changed under another name
+= a turn changes a list that comes back to its variable
+. common
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = shelf(i)
++     var b = shelf(i)
++     for q in 0..<3:
++         b = pass(b)
++         b.rows[0] = text(i + 1)
++         b = pass(a)
++     return look(a.rows[0], i)
+. refuse cannot use consumed value 'a': its list has changed under another name
+= a turn changes a list whose owner gets it back
+. common
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var a = shelf(i)
++     var b = shelf(i)
++     for q in 0..<3:
++         a = pass(a)
++         b.rows[0] = text(i + 1)
++         b = pass(a)
++     return look(a.rows[0], i)
+. refuse cannot use consumed value 'a': its list has changed under another name
+= a turn changes a list that moves from one variable to the next
+. common
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let e = shelf(i)
++     var a = shelf(i)
++     var b = shelf(i)
++     for q in 0..<3:
++         b = a
++         b.rows[0] = text(i + 1)
++         a = pass(e)
++     return look(e.rows[0], i)
+. refuse cannot use consumed value 'e': its list has changed under another name
+= a turn changes a list that a closure has captured
+. common
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func two(i: Int) -> Int
++ uses alloc, mem:
++     var b = shelf(i)
++     var c = shelf(i)
++     var bad = 0
++     for q in 0..<3:
++         let f = fn(k: Int) -> Int uses alloc, mem:
++             return look(c.rows[0], k)
++         b.rows[0] = text(i + 1)
++         bad += f(i)
++         c = shelf(i)
++         b = pass(c)
++     return bad
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     return two(i)
+. refuse cannot use consumed value 'c': its list has changed under another name
+= an inner loop changes a list that the outer one has taken
+. common
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var a = shelf(i)
++     var b = shelf(i)
++     var c = shelf(i)
++     for q in 0..<3:
++         c = pass(b)
++         for w in 0..<2:
++             c.rows[0] = text(i + 1)
++         b = shelf(i)
++         a = b
++         b = shelf(i)
++     stir()
++     return look(a.rows[0], i) + look(b.rows[0], i) + look(c.rows[0], i + 1)
+. run
+. narrow
+= turns change a list that no other owner has any more
+. common
++
++ struct Rack:
++     rows: []String
++
++ struct Pair:
++     a: Rack
++     b: Rack
++
++ func rack(i: Int) -> Rack
++ uses alloc, mem:
++     return Rack(rows: texts(i))
++
++ func lent(x: Rack) -> Rack:
++     return x
++
++ func bind(x: Rack) -> fn(Int) -> Int uses alloc, mem:
++     let w = lent(x)
++     return fn(k: Int) -> Int uses alloc, mem:
++         return look(w.rows[0], k)
++
++ func swapped(x: inout Rack, v: consume Rack) -> Rack
++ uses alloc, mem:
++     let old = x
++     x = v
++     return old
++
++ func element(i: Int) -> Int
++ uses alloc, mem:
++     var all = core.collection_new<Rack>(2)
++     all[0] = rack(i)
++     all[1] = rack(i)
++     var bad = 0
++     for q in 0..<3:
++         var b = all[0]
++         b.rows[0] = text(i + q)
++         all[0] = b
++         let f = bind(all[0])
++         stir()
++         bad += f(i + q)
++     return bad + look(all[0].rows[0], i) + look(all[1].rows[0], i)
++
++ func around(i: Int) -> Int
++ uses alloc, mem:
++     var a = rack(i)
++     var all = core.collection_new<Rack>(2)
++     all[0] = rack(i)
++     all[1] = rack(i)
++     for q in 0..<3:
++         a = swapped(a, rack(i + 1))
++         all[0] = lent(a)
++     stir()
++     return look(a.rows[0], i) + look(all[0].rows[0], i) + look(all[1].rows[0], i)
++
++ func beside(i: Int) -> Int
++ uses alloc, mem:
++     var a = rack(i)
++     var b = rack(i)
++     var bad = 0
++     for q in 0..<3:
++         let c = lent(a)
++         var p = Pair(a: lent(c), b: rack(i))
++         p.b.rows[1] = text(i + 1)
++         a = lent(b)
++         stir()
++         bad += look(p.a.rows[1], i) + look(p.b.rows[1], i + 1) + look(c.rows[1], i)
++     return bad + look(a.rows[1], i) + look(b.rows[1], i)
++
++ func itself(i: Int) -> Int
++ uses alloc, mem:
++     var a = rack(i)
++     for q in 0..<3:
++         a.rows = a.rows
++     a.rows[0] = text(i + 1)
++     stir()
++     return look(a.rows[0], i + 1) + look(a.rows[1], i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     return element(i) + around(i) + beside(i) + itself(i)
+. run
+. narrow
+
+= the result of a catch changes a list of the argument
+. common
++
++ func risky(x: Shelf, i: Int) -> Shelf throws Int:
++     if i % 3 == 0:
++         throw i
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = shelf(i)
++     var b = catch risky(a, i):
++     case _:
++         shelf(i)
++     b.rows[0] = text(i + 1)
++     return look(a.rows[0], i)
+. refuse cannot use consumed value 'a': its list has changed under another name
+
+= the result of a catch has a list of the argument that nobody reads after a change
+. common
++
++ func risky(x: Shelf, i: Int) -> Shelf throws Int:
++     if i % 3 == 0:
++         throw i
++     return x
++
++ func fresh(i: Int) -> Shelf throws Int
++ uses alloc, mem:
++     if i % 3 == 0:
++         throw i
++     return shelf(i)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = shelf(i)
++     var b = catch risky(a, i):
++     case _:
++         shelf(i)
++     let c = look(a.rows[0], i) + look(b.rows[1], i)
++     b.rows[0] = text(i + 1)
++     var d = catch fresh(i):
++     case let n:
++         shelf(n)
++     d.rows[1] = text(i + 1)
++     stir()
++     return c + look(b.rows[0], i + 1) + look(d.rows[0], i) + look(d.rows[1], i + 1)
+. run
+. narrow
+
+= a turn changes a list that a call has left in a global
+. common
++
++ var open: Shelf
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func store(x: Shelf) -> Int
++ uses alloc, mem:
++     open = pass(x)
++     return 0
++
++ func hand(x: Shelf) -> Int
++ uses alloc, mem:
++     return store(x)
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var all = core.collection_new<Shelf>(1)
++     all[0] = shelf(i)
++     for q in 0..<3:
++         var b = all[0]
++         b.rows[0] = text(i + q)
++         all[0] = b
++         hand(all[0])
++     return look(open.rows[0], i)
+. refuse 'b': the change would reach two lists of 'all', which can be the same one
+
+= a turn changes a list that its source has got in the same turn
+. common
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = shelf(i)
++     var b = shelf(i)
++     var c = shelf(i)
++     for q in 0..<2:
++         b = shelf(i)
++         c = pass(b)
++         c.rows[0] = text(i + 1)
++         b = pass(a)
++     stir()
++     return look(a.rows[0], i) + look(b.rows[1], i) + look(c.rows[0], i + 1)
+. run
+. narrow
+= a callee keeps a list of its argument in a global through a call
+. common
++
++ var open: Shelf
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func put(x: Shelf) -> Int
++ uses alloc, mem:
++     open = pass(x)
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     open = shelf(i)
++     let b = shelf(i)
++     put(b)
++     open.rows[0] = text(i + 1)
++     return look(b.rows[0], i)
+. refuse cannot use consumed value 'b': its list has changed under another name
+= a callee changes a list of a global that another name has, too
+. common
++
++ var open: Shelf
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func change(x: inout Shelf, i: Int) -> Int
++ uses alloc, mem:
++     x.rows[0] = text(i)
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     open = shelf(i)
++     let b = shelf(i)
++     open = pass(b)
++     change(open, i + 1)
++     return look(b.rows[0], i)
+. refuse cannot use consumed value 'b': its list has changed under another name
+= a list of a global comes back from a call and changes
+. common
++
++ var open: Shelf
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     open = shelf(i)
++     let r = open.rows
++     var b = pass(Shelf(name: text(i), rows: r))
++     b.rows[0] = text(i + 1)
++     return look(open.rows[0], i)
+. refuse the change would reach a list of the global 'open'; use .copy()
+= a list of a global comes back from a call before the global changes
+. common
++
++ var open: Shelf
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     open = shelf(i)
++     let r = open.rows
++     let b = pass(Shelf(name: text(i), rows: r))
++     open.rows[0] = text(i + 1)
++     return look(b.rows[0], i)
+. refuse a list of the global 'open' has changed under its own name; read it again or use .copy()
+= the next turn changes a list that an earlier one took from a global
+. common
++
++ var open: Shelf
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     open = shelf(i)
++     var b = shelf(i)
++     for q in 0..<2:
++         b.rows[0] = text(i + 1)
++         let r = open.rows
++         b = Shelf(name: text(i), rows: r)
++     return look(open.rows[0], i)
+. refuse the change would reach a list of the global 'open'; use .copy()
+= the next turn changes a list of a global through a second variable
+. common
++
++ var open: Shelf
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     open = shelf(i)
++     var a = shelf(i)
++     var b = shelf(i)
++     for q in 0..<3:
++         a = pass(b)
++         a.rows[0] = text(i + 1)
++         let r = open.rows
++         b = Shelf(name: text(i), rows: r)
++     return look(open.rows[0], i)
+. refuse the change would reach a list of the global 'open'; use .copy()
+= a consumer changes a list of a global
+. common
++
++ var open: Shelf
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func drain(x: consume Shelf) -> Int
++ uses alloc, mem:
++     var y = x
++     y.rows[0] = text(1)
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     open = shelf(i)
++     let r = open.rows
++     let b = pass(Shelf(name: text(i), rows: r))
++     drain(b)
++     return look(open.rows[0], i)
+. refuse the change would reach a list of the global 'open'; use .copy()
+= a list of a global stands in an element of a list
+. common
++
++ var open: Shelf
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     open = shelf(i)
++     var l = core.collection_new<Shelf>(1)
++     let r = open.rows
++     l[0] = pass(Shelf(name: text(i), rows: r))
++     l[0].rows[0] = text(i + 1)
++     return look(open.rows[0], i)
+. refuse the change would reach a list of the global 'open'; use .copy()
+= a function returns a list of a global and its caller changes it
+. common
++
++ var open: Shelf
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func current(i: Int) -> Shelf
++ uses alloc, mem:
++     let r = open.rows
++     return pass(Shelf(name: text(i), rows: r))
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     open = shelf(i)
++     var b = current(i)
++     b.rows[0] = text(i + 1)
++     return look(open.rows[0], i)
+. refuse the change would reach two lists of 'b', which can be the same one; use .copy()
+= a function leaves a list of a global in its inout argument, which changes
+. common
++
++ var open: Shelf
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func fill(x: inout Shelf, r: []String) -> Int
++ uses alloc, mem:
++     x = pass(Shelf(name: text(1), rows: r))
++     return 0
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     open = shelf(i)
++     var b = shelf(i)
++     let r = open.rows
++     fill(b, r)
++     b.rows[0] = text(i + 1)
++     return look(open.rows[0], i)
+. refuse the change would reach a list of the global 'open'; use .copy()
+= a list of a global changes after the global has got another one
+. common
++
++ var open: Shelf
++
++ func pass(x: Shelf) -> Shelf:
++     return x
++
++ func current(i: Int) -> Shelf
++ uses alloc, mem:
++     let r = open.rows
++     return pass(Shelf(name: text(i), rows: r))
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     open = shelf(i)
++     let c = current(i)
++     let r = open.rows
++     var b = pass(Shelf(name: text(i), rows: r))
++     open = shelf(i)
++     b.rows[0] = text(i + 1)
++     stir()
++     if look(b.rows[0], i + 1) != 0:
++         return 1
++     return look(open.rows[0], i) + look(c.rows[1], i)
+. run
+. narrow
 
 = a callee keeps a new text of its caller in a global
 : main.t4

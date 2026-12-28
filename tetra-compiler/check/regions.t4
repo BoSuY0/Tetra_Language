@@ -14,8 +14,8 @@ import check.places as places
 import check.resources as leases
 import check.symbols as sym
 
-var replacements: [4096]Int
-var levels: [4096]Int
+var replacements: column.Table
+var levels: column.Table
 
 pub func supported() -> Bool:
     return host.complete_runtime()
@@ -80,10 +80,10 @@ uses io:
 pub func prepare(id: Int, ty: Int) -> Int
 uses io:
     let key = id - 65536
-    replacements[key] = 0
+    column.put(replacements, key, 0)
     if sym.kind(id) == 5 && sym.island_fields(ty) != 0:
-        replacements[key] = headers.bundle(sym.token(id), sym.island_fields(ty))
-        levels[key] = leases.level()
+        column.put(replacements, key, headers.bundle(sym.token(id), sym.island_fields(ty)))
+        column.put(levels, key, leases.level())
     return id
 
 pub func rebind(id: Int, ty: Int) -> Int
@@ -91,10 +91,10 @@ uses io:
     if id <= 65536 || sym.inout_binding(id) || leases.region() == 0:
         return bind(id, ty)
     let key = id - 65536
-    let header = replacements[key]
+    let header = column.at(replacements, key)
     if header == 0 || key > leases.floor() || sym.island_fields(ty) == 0:
         return bind(id, ty)
-    leases.extend(sym.token(id), levels[key], header, ty)
+    leases.extend(sym.token(id), column.at(levels, key), header, ty)
     var i = 0
     while i < sym.island_fields(ty):
         ir.emit(ir.REF, header + i * 32, 0)

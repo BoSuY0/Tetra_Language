@@ -72,6 +72,11 @@ generated docs run.
   - **Example:** `examples/cli/stdlib/owned_heap.tetra`
   - **Effects:** `alloc, mem`
 
+- **Need:** A list with a value in every element, and one more element at its end
+  - **Import:** `import lib.core.collections.list as list`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `alloc, mem`
+
 - **Need:** Ascending, in-place heap sort
   - **Import:** `import lib.core.collections.order as order`
   - **Example:** `examples/cli/stdlib/owned_heap.tetra`
@@ -387,6 +392,11 @@ generated docs run.
   - **Example:** `examples/cli/stdlib/module_contracts.tetra`
   - **Effects:** `none`
 
+- **Need:** Methods of String: `trim`, `lower`, `upper`, `split`, `starts_with`, `contains`, `find`
+  - **Import:** `import lib.core.string.text as text`
+  - **Example:** `examples/cli/stdlib/module_contracts.tetra`
+  - **Effects:** `alloc, mem`
+
 - **Need:** UTF-8 scalar validation shared by slices and native wire buffers
   - **Import:** `import lib.core.string.utf8 as utf8`
   - **Example:** `examples/cli/stdlib/module_contracts.tetra`
@@ -535,7 +545,7 @@ generated docs run.
 - **Need:** Crypto interface helpers
   - **Import:** `import lib.core.crypto as crypto`
   - **Example:** `examples/cli/core/memory/core_crypto_smoke.tetra`
-  - **Effects:** `io, mem`
+  - **Effects:** `alloc, io, mem`
 
 - **Need:** JSON byte-buffer response helpers
   - **Import:** `import lib.core.json as json`
@@ -870,7 +880,7 @@ Entries:
 - Need: Crypto interface helpers
   - Import: `import lib.core.crypto as crypto`
   - Example: `examples/cli/core/memory/core_crypto_smoke.tetra`
-  - Effects: `io, mem`
+  - Effects: `alloc, io, mem`
 
 - Need: Planned Tetra Surface host/frame/event wrappers
   - Import: `import lib.core.surface as surface`
@@ -1148,6 +1158,8 @@ side in one list, and a table of `i32` finds them, so free room of the table cos
 The map moves entries when it grows, and a removal puts the last entry into the free place.
 `get` and `next` borrow an entry, and `remove` transfers the whole entry to the caller.
 Use `owned_hash.key` to read its key.
+`owned_hash.update(map, key, fn(value: inout V) -> R uses alloc, mem: ...)` changes a value in
+its place and gives the result of the function, or `none` without the key.
 `get_mut` runs a `ValueEditor` for an existing key. The editor borrows the old value and
 returns a replacement. The map drops the old value and leaves the key in place.
 `capacity` gives the number of entries the current table can hold before it grows.
@@ -1410,6 +1422,7 @@ serializes a TCP port field.
 
 ## Crypto Interface Contract
 
+`crypto.random_name(8)` gives a name that nobody can guess, here of 16 hexadecimal digits.
 `lib.core.crypto` is a stable interface-helper surface for deterministic byte-oriented examples,
 smoke coverage, and API docs. It does not expose keys, ciphers, signatures, random generation, host
 entropy, or authenticated encryption.
@@ -1522,6 +1535,7 @@ far as the caller chooses to evaluate them.
 
 ## Time Duration Helpers
 
+Use `time.unix_ms()` for the milliseconds since 1970.
 Use `import lib.core.time as time` for small duration arithmetic that stays in integer milliseconds
 or seconds and has no effects.
 

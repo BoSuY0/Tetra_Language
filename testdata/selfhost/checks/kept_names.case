@@ -771,3 +771,78 @@ _ main.t4:17:16: 'order': use after move: cannot use consumed value 'order.ids'
 +     return n + lent(a, text(i).copy(), i)
 . run
 . narrow
+= a function returns a literal with a text of its consumed record or optional
+. common
++
++ typealias Call = fn(Int) -> Int uses alloc, mem
++
++ func row(v: consume Row, i: Int) -> Call
++ uses alloc, mem:
++     return fn(q: Int) -> Int uses alloc, mem:
++         return gone(v.name, i) + v.count + q
++
++ func some(v: consume String?, i: Int) -> Call
++ uses alloc, mem:
++     return fn(q: Int) -> Int uses alloc, mem:
++         if let t = v:
++             return gone(t, i) + q
++         return 1
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let a = Row(name: text(i).copy(), count: 0)
++     let f = row(a, i)
++     let g = some(text(i).copy(), i)
++     stir()
++     return f(0) + f(0) + g(0) + g(0)
+. run
+. narrow
+= a statement in a function value names no hidden owner of the block around it
+. common
++
++ func shelves(i: Int) -> vec.Vec<[]String>
++ uses alloc, mem:
++     var all = vec.new<[]String>()
++     vec.push<[]String>(all, texts(i))
++     return all
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     var n = 0
++     var a = shelves(i)
++     var b = shelves(i)
++     if let l = vec.pop<[]String>(a):
++         let t = text(i)
++         let f = fn(q: Int) -> Int uses alloc, mem:
++             let m = gone(t, i)
++             return look(t, i) + m + q
++         n += f(0) + f(0) + look(l[0], i)
++     if let l = vec.pop<[]String>(b):
++         for k in 0..<3:
++             let t = text(i)
++             let f = fn(q: Int) -> Int uses alloc, mem:
++                 let m = gone(t, i)
++                 return look(t, i) + m + q
++             n += f(0) + f(0)
++     return n
+. run
+. narrow
+= a function value cannot give away the list that it has captured
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let l = texts(i)
++     let f = fn(q: Int) -> Int uses alloc, mem:
++         return keep(l).len - 2 + q
++     return f(0) + f(0)
+. refuse cannot consume a borrowed slice
+. common
++
++ func step(i: Int) -> Int
++ uses alloc, mem:
++     let h = house(i)
++     let f = fn(q: Int) -> Int uses alloc, mem:
++         return emptied(h) + q
++     return f(0) + f(0)
+. refuse cannot consume 'h': its storage belongs to another owner; use .copy()

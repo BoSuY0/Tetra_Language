@@ -1,0 +1,83 @@
+// A list can come from a binding on many ways: every step of these programs can hand on either
+// of two values. The compiler has to answer in a time that grows with the text of the program,
+// not with the number of the ways, which doubles in each step.
+//
+// Arguments: COMPILER DIRECTORY.
+module many_ways
+
+import backend_tool as t
+import base.output as bin
+import base.spelling as str
+
+const STEPS: Int = 40
+
+// Write the text with this number for every `#`.
+func line(text: borrow String, n: Int) -> Int:
+    for i in 0..<text.len:
+        if text[i] == 35u8:
+            bin.number(n)
+        else:
+            bin.byte0(text[i] as Int)
+    return n
+
+func write_helpers() -> Int:
+    bin.raw("module main\n\nstruct Row:\n    text: String\n\n")
+    bin.raw("struct Rec:\n    tag: Int\n    rows: []Row\n\nfunc new(i: Int) -> Rec\n")
+    bin.raw("uses alloc, mem:\n    var l = core.collection_new<Row>(1)\n")
+    bin.raw("    l[0] = Row(text: \"some text of a row\".copy())\n")
+    bin.raw("    return Rec(tag: i, rows: l)\n")
+    for k in 0..<STEPS:
+        line("\nfunc choose#(x: Rec, y: Rec, c: Int) -> Rec\nuses alloc, mem:\n", k)
+        line("    if c == #:\n        return x\n    return y\n", k)
+    bin.raw("\nfunc start(n: Int) -> Int\nuses alloc, mem:\n    let x = new(n)\n")
+    return bin.raw("    var v = new(2)\n    var w = new(3)\n")
+
+// Both variables get a value of the other one in turns.
+func turn(head: borrow String, k: Int) -> Int:
+    line(head, k)
+    if k & 1 == 0:
+        return line("v = choose#(w, v, n)\n", k)
+    return line("w = choose#(v, w, n)\n", k)
+
+func write_nested() -> Int:
+    bin.raw("    v = ")
+    for k in 0..<STEPS:
+        line("choose#(", k)
+    bin.raw("x")
+    for k in 0..<STEPS:
+        bin.raw(", w, n)")
+    return bin.raw("\n")
+
+func check(name: borrow String) -> Int
+uses io, link:
+    let mark = bin.pos()
+    write_helpers()
+    if name == "nested":
+        write_nested()
+    else:
+        for k in 0..<STEPS:
+            if name == "branches":
+                turn("    if n > #:\n        ", k)
+            else if name == "turns":
+                turn("    for q in 0..<n - #:\n        ", k)
+            else:
+                turn("    ", k)
+    bin.raw("    return v.tag + w.tag + x.tag\n\n")
+    bin.raw("func main() -> Int\nuses alloc, mem:\n    return start(0) & 0\n")
+    t.write("ways.t4", str.capture(mark))
+    bin.rewind(mark)
+    var command = t.command(t.cc())
+    t.arg(command, "check")
+    t.path(command, t.path_in("ways.t4"))
+    return t.run(command, 0)
+
+func main() -> Int
+uses io, link:
+    t.open("many_ways", 2)
+    check("steps")
+    check("branches")
+    check("turns")
+    check("nested")
+    bin.raw("PASS the compiler does not walk every way of a value\n")
+    bin.send(1)
+    return t.close()

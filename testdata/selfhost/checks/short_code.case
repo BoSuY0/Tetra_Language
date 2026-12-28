@@ -1,0 +1,1608 @@
+# Forms that make ordinary programs shorter: a name for the whole value of a match or a catch, and
+# function literals without the types that their place already says.
+( built TARGET FLAGS
+$ tetra build --target {TARGET} {FLAGS} -I @/. -o program main.t4
+$ program
+? 0
+"
+)
+( hosted
+. built linux-x64 --checking-heap
+. built linux-x86 --checking-heap
+. built linux-x64
+)
+( works
+. hosted
+$ tetra build --target linux-arm64 -I @/. -o program main.t4
+$ /usr/bin/qemu-aarch64 ./program
+? 0
+"
+$ tetra run --target wasm32-wasi -I @/. main.t4
+? 0
+"
+)
+( bounded TARGET
+$ tetra build --target {TARGET} -I @/. -o program main.t4
+$ /usr/bin/bash bounded.sh
+? 0
+"
+)
+( refused TEXT
+$ tetra check -I @/. main.t4
+? 1
+! {TEXT}
+)
+= case let names the whole value, which can go anywhere
+: main.t4
++ module main
++
++ enum Refusal:
++     case gone
++     case full(Int)
++     case said(String)
++     case rows([]String)
++     case both(String, []Int)
++
++ struct Note:
++     id: Int
++     text: String
++     list: []String
++
++ struct Box:
++     r: Refusal
++     n: Int
++
++ var kept: Refusal = Refusal.gone
++
++ func said(n: Int) -> Refusal
++ uses alloc, mem:
++     if n == 0:
++         return Refusal.said("x" + "y")
++     if n == 1:
++         return Refusal.rows(["a" + "b", "c" + "d"])
++     if n == 2:
++         return Refusal.both("p" + "q", [1, 2])
++     return Refusal.full(n)
++
++ func size(r: borrow Refusal) -> Int
++ uses alloc, mem:
++     match r:
++     case Refusal.gone:
++         return 1
++     case Refusal.full(n):
++         return n
++     case Refusal.said(s):
++         return 10 + s.len
++     case Refusal.rows(l):
++         return 100 + l[1].len + l.len
++     case Refusal.both(s, l):
++         return 1000 + s.len + l[1]
++
++ func eat(r: consume Refusal) -> Int
++ uses alloc, mem:
++     return size(r) + 1
++
++ // One arm takes the value on one way and reads it on the other.
++ func sometimes(k: Int) -> Int
++ uses alloc, mem:
++     match said(k):
++     case Refusal.full(n):
++         return n
++     case let r:
++         if size(r) > 100:
++             return eat(r)
++         return size(r)
++
++ func named(k: Int) -> Int
++ uses alloc, mem:
++     let x = said(k)
++     match x:
++     case let r:
++         if size(r) == 3:
++             return 2
++     return size(x)
++
++ func box(k: Int) -> Box
++ uses alloc, mem:
++     match said(k):
++     case let r:
++         return Box(r: r, n: 3)
++
++ func field(k: Int) -> Int
++ uses alloc, mem:
++     let b = box(k)
++     match b.r:
++     case Refusal.gone:
++         return 0
++     case let r:
++         return size(r) + size(b.r) + b.n
++
++ func guarded(k: Int) -> Int
++ uses alloc, mem:
++     return match said(k):
++     case let r if size(r) > 1000:
++         5
++     case Refusal.said(s):
++         s.len
++     case let r if eat(r) == 9:
++         6
++     case let r:
++         size(r)
++
++ func value(k: Int) -> Refusal
++ uses alloc, mem:
++     return match said(k):
++     case Refusal.full(n):
++         Refusal.gone
++     case let r:
++         r
++
++ func changed(x: inout Refusal, k: Int) -> Int
++ uses alloc, mem:
++     match x:
++     case let r:
++         let n = size(r)
++         x = said(k + 1)
++         return n
++
++ func global(k: Int) -> Int
++ uses alloc, mem:
++     match kept:
++     case Refusal.gone:
++         kept = said(k)
++         return 1
++     case let r:
++         let n = size(r)
++         kept = said(k + 1)
++         return n + size(kept)
++
++ func in_global(k: Int) -> Int
++ uses alloc, mem:
++     match said(k):
++     case let r:
++         kept = r
++     let n = size(kept)
++     kept = Refusal.gone
++     return n
++
++ func nested(k: Int) -> Int
++ uses alloc, mem:
++     match said(k):
++     case let r:
++         match r:
++         case Refusal.both(s, l):
++             return s.len + l[0]
++         case let q:
++             match q:
++             case let z:
++                 return size(z)
++
++ func later(f: fn() -> Int uses alloc, mem) -> Int
++ uses alloc, mem:
++     return f()
++
++ func captured(k: Int) -> Int
++ uses alloc, mem:
++     match said(k):
++     case let r:
++         return later(fn() -> Int uses alloc, mem = size(r))
++
++ func risky(k: Int) -> Int throws Refusal
++ uses alloc, mem:
++     if k == 3:
++         return 3
++     throw said(k)
++
++ func turned(k: Int) -> Int
++ uses alloc, mem:
++     var last = Refusal.gone
++     for j in 0..<4:
++         let q = catch risky(j):
++         case let e:
++             last = e
++             continue
++         if q == k:
++             break
++     return size(last)
++
++ func again(k: Int) -> Int throws Refusal
++ uses alloc, mem:
++     return catch risky(k):
++     case Refusal.rows(l):
++         l.len
++     case let e:
++         throw e
++
++ func thrown(k: Int) -> Int
++ uses alloc, mem:
++     return catch again(k):
++     case let e:
++         size(e)
++
++ func maybe(k: Int) -> Note?
++ uses alloc, mem:
++     if k == 2:
++         return none
++     return Note(id: k, text: "n" + "o", list: ["l" + "i"])
++
++ func give(k: Int) -> Note?
++ uses alloc, mem:
++     match maybe(k):
++     case none:
++         return none
++     case let o:
++         return o
++
++ func optional(k: Int) -> Int
++ uses alloc, mem:
++     match give(k):
++     case none:
++         return 0
++     case some(n):
++         return n.id + n.text.len + n.list[0].len
++
++ func list_error(k: Int) -> Int throws[]String
++ uses alloc, mem:
++     if k > 0:
++         throw["a" + "b", "k" + "l"]
++     return 7
++
++ func list_of(k: Int) -> []String
++ uses alloc, mem:
++     let n = catch list_error(k):
++     case let l:
++         return l
++     return ["o" + "k"]
++
++ func text_error(k: Int) -> Int throws String
++ uses alloc, mem:
++     if k > 1:
++         throw "a" + "b"
++     if k > 0:
++         throw "lit"
++     return 7
++
++ func text_again(k: Int) -> Int throws String
++ uses alloc, mem:
++     return catch text_error(k):
++     case let l:
++         throw l
++
++ func text_of(k: Int) -> Int
++ uses alloc, mem:
++     return catch text_again(k):
++     case let l:
++         l.len
++
++ func bytes_error(x: consume []u8, k: Int) -> Int throws[]u8
++ uses alloc, mem:
++     if k == 3:
++         return k
++     throw x
++
++ // The result is an argument, or the list of the error.
++ func bytes_of(x: consume []u8, y: consume []u8, k: Int) -> []u8
++ uses alloc, mem:
++     let n = catch bytes_error(x, k):
++     case let e:
++         let z = e
++         return z
++     return y
++
++ func note_error(k: Int) -> Int throws Note
++ uses alloc, mem:
++     if k > 0:
++         throw Note(id: k, text: "a" + "b", list: ["q" + "r"])
++     return 7
++
++ func note_of(k: Int) -> Note throws String
++ uses alloc, mem:
++     let n = catch note_error(k):
++     case let l:
++         if k == 2:
++             throw l.text
++         return l
++     return Note(id: 1, text: "k" + "k", list: ["z"])
++
++ func note_size(k: Int) -> Int
++ uses alloc, mem:
++     let z = catch note_of(k):
++     case let l:
++         return l.len
++     return z.id + z.text.len + z.list[0].len
++
++ func pair(k: Int) -> (Int, String)
++ uses alloc, mem:
++     return (k, "a" + "b")
++
++ func pair_size(k: Int) -> Int
++ uses alloc, mem:
++     match pair(k):
++     case (0, _):
++         return 9
++     case let p:
++         return p.0 + p.1.len
++
++ func plain(k: Int) -> Int:
++     let n = match k * 2:
++     case 2:
++         7
++     case let n if n > 5:
++         n + 100
++     case let n:
++         n
++     return n
++
++ func word(k: Int) -> Int
++ uses alloc, mem:
++     let t = "a" + "b"
++     let u = match t + "c":
++     case "abd":
++         t
++     case let s:
++         s
++     return u.len + k
++
++ func main() -> Int
++ uses alloc, mem:
++     let sizes = [12, 104, 1004, 3]
++     for k in 0..<4:
++         let n = sizes[k]
++         if sometimes(k) != [12, 105, 1005, 3][k] || named(k) != [12, 104, 1004, 2][k]:
++             return 1
++         if field(k) != n + n + 3 || guarded(k) != [2, 104, 5, 3][k]:
++             return 2
++         if size(value(k)) != [12, 104, 1004, 1][k] || in_global(k) != n:
++             return 3
++         var x = said(k)
++         if changed(x, k) != n || size(x) != size(said(k + 1)):
++             return 4
++         if nested(k) != [12, 104, 3, 3][k] || captured(k) != n || turned(k) != 1004:
++             return 5
++         if thrown(k) != [12, 2, 1004, 3][k] || optional(k) != [4, 5, 0, 7][k]:
++             return 6
++         if list_of(k)[0].len != 2 || text_of(k) != [7, 3, 2, 2][k]:
++             return 7
++         if note_size(k) != [4, 5, 2, 7][k] || pair_size(k) != [9, 3, 4, 5][k]:
++             return 8
++         if plain(k) != [0, 7, 4, 106][k] || word(k) != 3 + k:
++             return 9
++     for k in 0..<4:
++         if bytes_of([1u8], [1u8, 2u8], k).len != [1, 1, 1, 2][k]:
++             return 11
++     if global(0) != 1 || global(0) != 116 || global(1) != 1108:
++         return 10
++     return 0
+. works
+= the whole value takes its destructors along
+: main.t4
++ module main
++
++ struct Res:
++     id: Int
++     name: String
++
++ enum Way:
++     case one(Res)
++     case two(Int)
++
++ struct Pair:
++     a: Res
++     b: Res
++
++ enum Own:
++     case x(Int)
++     case y(String)
++
++ struct Row:
++     text: String
++     res: Res
++
++ struct Keep:
++     e: Res
++     n: Int
++
++ var opened: Int = 0
++
++ extension Res:
++     func drop(self: inout Res) -> void:
++         opened -= self.id * self.name.len
++
++ impl Res: Drop
++
++ extension Own:
++     func drop(self: inout Own) -> void:
++         opened -= 7
++
++ impl Own: Drop
++
++ func res(k: Int) -> Res
++ uses alloc, mem:
++     opened += k * 2
++     return Res(id: k, name: "a" + "b")
++
++ func way(k: Int) -> Way
++ uses alloc, mem:
++     if k > 2:
++         return Way.two(k)
++     return Way.one(res(k))
++
++ func own(k: Int) -> Own
++ uses alloc, mem:
++     opened += 7
++     if k == 1:
++         return Own.x(k)
++     return Own.y("a" + "b")
++
++ func fail(k: Int) -> Int throws Res
++ uses alloc, mem:
++     if k == 0:
++         return 1
++     throw res(k)
++
++ func fail_own(k: Int) -> Int throws Own
++ uses alloc, mem:
++     if k == 2:
++         return 2
++     throw own(k)
++
++ func maybe(k: Int) -> Pair?
++ uses alloc, mem:
++     if k == 0:
++         return none
++     return Pair(a: res(k), b: res(1))
++
++ func fail_row(x: consume Row, k: Int) -> Int throws Row
++ uses alloc, mem:
++     if k == 0:
++         return k
++     throw x
++
++ // A record with a destructor in one part and a text in the other.
++ func row_of(x: consume Row, y: consume Row, k: Int) -> Row
++ uses alloc, mem:
++     let n = catch fail_row(x, k):
++     case let e:
++         return e
++     return y
++
++ func rows(k: Int) -> Int
++ uses alloc, mem:
++     let row = row_of(Row(text: "r" + "o", res: res(1)), Row(text: "w" + "", res: res(2)), k)
++     return row.res.id * 10 + row.text.len
++
++ func eat(w: consume Way) -> Int:
++     return 5
++
++ func taken(k: Int) -> Int
++ uses alloc, mem:
++     match way(k):
++     case let v:
++         if k == 1:
++             return opened
++         return eat(v)
++
++ func named(k: Int) -> Int
++ uses alloc, mem:
++     let w = way(k)
++     match w:
++     case let v if k == 1:
++         return opened
++     case Way.one(r):
++         return r.id * 1000
++     case let v:
++         return opened + 100
++
++ func pass(k: Int) -> Pair?
++ uses alloc, mem:
++     match maybe(k):
++     case let v:
++         return v
++
++ func passed(k: Int) -> Int
++ uses alloc, mem:
++     match pass(k):
++     case let v if k == 1:
++         return opened
++     case some(p):
++         return p.a.id * 1000 + opened
++     case let v:
++         return opened + 100
++
++ func convert(k: Int) -> Int throws Pair
++ uses alloc, mem:
++     return catch fail(k):
++     case let e:
++         if k == 2:
++             return opened
++         throw Pair(a: e, b: res(4))
++
++ func converted(k: Int) -> Int
++ uses alloc, mem:
++     return catch convert(k):
++     case let e:
++         opened + e.b.name.len * 100
++
++ func stored(k: Int) -> Int
++ uses alloc, mem:
++     return catch fail(k):
++     case let e:
++         opened + Keep(e: e, n: 1).n
++
++ func pass_own(k: Int) -> Own
++ uses alloc, mem:
++     match own(k):
++     case let v:
++         if k == 3:
++             let z = v
++             return z
++         if k == 2:
++             return own(1)
++         return v
++
++ func again_own(k: Int) -> Int throws Own
++ uses alloc, mem:
++     return catch fail_own(k):
++     case let e:
++         throw e
++
++ func owned(k: Int) -> Int
++ uses alloc, mem:
++     let w = pass_own(k)
++     return catch again_own(k):
++     case let e:
++         opened
++
++ func main() -> Int
++ uses alloc, mem:
++     for k in 0..<4:
++         if taken(k) != [5, 2, 5, 5][k] || opened != 0:
++             return 1
++         if named(k) != [0, 2, 2000, 100][k] || opened != 0:
++             return 2
++         if passed(k) != [100, 4, 2006, 3008][k] || opened != 0:
++             return 3
++         if converted(k) != [1, 210, 4, 214][k] || opened != 0:
++             return 4
++         if stored(k) != [1, 3, 5, 7][k] || opened != 0:
++             return 5
++         if rows(k) != [21, 12, 12, 12][k] || opened != 0:
++             return 7
++         if owned(k) != [14, 14, 2, 14][k] || opened != 0:
++             return 6
++     return 0
+. works
+= no arm stands behind a name for the whole value
+: main.t4
++ enum E:
++     case a(Int)
++     case text(String)
++
++ func say(e: E) -> Int
++ uses alloc, mem:
++     match e:
++     case let all:
++         return 1
++     case E.a(n):
++         return n
++
++ func main() -> Int
++ uses alloc, mem:
++     return say(E.a(1))
+. refused main.t4:10:10: 'E': match default must be last: no value reaches this arm
+= a word alone is no pattern for an enum, and the message says what to write
+: main.t4
++ enum E:
++     case a(Int)
++     case text(String)
++
++ func say(e: E) -> Int
++ uses alloc, mem:
++     match e:
++     case all:
++         return 1
++
++ func main() -> Int
++ uses alloc, mem:
++     return say(E.a(1))
+. refused main.t4:8:10: 'all': case belongs to another enum; 'case let all:' names the whole value
+= a name with a condition does not complete the match
+: main.t4
++ enum E:
++     case a(Int)
++     case text(String)
++
++ func say(e: E) -> Int
++ uses alloc, mem:
++     match e:
++     case let all if 1 > 2:
++         return 1
++
++ func main() -> Int
++ uses alloc, mem:
++     return say(E.a(1))
+. refused main.t4:7:11: 'e': non-exhaustive match leaves a missing return
+= the subject has lost the value that the name has given away
+: main.t4
++ func size(e: consume []String) -> Int:
++     return e.len
++
++ func fail(x: consume []String) -> Int throws []String:
++     throw x
++
++ func main() -> Int
++ uses alloc, mem:
++     let n = catch fail(["a" + "b"]):
++     case let list:
++         size(list) + list.len
++     return n
+. refused main.t4:11:22: 'list': use after move: cannot use consumed value 'list'
+= a function literal takes its types, its error and its effects from its place
+: main.t4
++ enum Reply:
++     case polite(String)
++     case code(Int)
++
++ struct Pair:
++     name: String
++     marks: []Int
++
++ func answer(x: Int, run: fn(Int) -> Int throws Reply uses alloc, io, mem) -> Int throws Reply
++ uses alloc, io, mem:
++     return try run(x) + 1
++
++ func cook(d: Int) -> Int throws Reply
++ uses alloc, io, mem:
++     if d > 3:
++         throw Reply.polite("no \(d)")
++     return d * 2
++
++ func both(d: Int) -> Int throws Reply
++ uses alloc, io, mem:
++     return try answer(d, fn(x):
++         return try cook(x))
++
++ func short(d: Int) -> Int throws Reply
++ uses alloc, io, mem:
++     return try answer(d, fn(x) = try cook(x))
++
++ func change(p: inout Pair, run: fn(inout Pair, String) -> Int uses alloc, io, mem) -> Int
++ uses alloc, io, mem:
++     return run(p, "n\(p.name)")
++
++ func map<T, U>(x: T, run: fn(T) -> U uses alloc, io, mem) -> U
++ uses alloc, io, mem:
++     return run(x)
++
++ func pick<T>(x: T, y: T, run: fn(borrow T, borrow T) -> Bool) -> Int:
++     if run(x, y):
++         return 1
++     return 2
++
++ struct Table:
++     run: fn(Int, Int) -> Int
++
++ func made(n: Int) -> fn(Int) -> Int
++ uses alloc, mem:
++     return fn(x) = x + n
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var bad = 0
++     let one = catch both(2):
++     case let r:
++         0
++     if one != 5:
++         bad += 1
++     let two = catch short(9):
++     case let r:
++         match r:
++         case Reply.polite(text):
++             text.len
++         case Reply.code(n):
++             n
++     if two != 4:
++         bad += 2
++     var p = Pair(name: "ab", marks: [1, 2])
++     let d = 7
++     let got = change(p, fn(q, text):
++         q.name = text
++         q.marks[0] = d
++         return q.marks.len)
++     if got != 2 || p.name != "nab" || p.marks[0] != 7:
++         bad += 4
++     let text = map(3, fn(v) = "v\(v)")
++     if text != "v3":
++         bad += 8
++     let m = map(p, fn(q):
++         return q.marks)
++     if m[1] != 2:
++         bad += 16
++     if pick(3, 4, fn(a, b) = a < b) != 1:
++         bad += 32
++     let t = Table(run: fn(a, d) = a * d)
++     let run = t.run
++     if run(3, 4) != 12:
++         bad += 64
++     let f: fn(Int) -> Int = fn(x):
++         return x + 1
++     let g = made(5)
++     if f(1) + g(1) != 8:
++         bad += 128
++     return bad
+. hosted
+= literals without types change, give away and keep texts, lists and records
+: main.t4
++ const ROUNDS1: Int = 1
++
++ struct Note:
++     name: String
++     marks: []Int
++     parts: []String
++
++ enum Reply:
++     case polite(String)
++     case marks([]Int)
++
++ func edit(n: inout Note, f: fn(inout Note, borrow String) -> Int uses alloc, io, mem) -> Int
++ uses alloc, io, mem:
++     return f(n, "extra")
++
++ func give(n: consume Note, f: fn(consume Note) -> Note uses alloc, io, mem) -> Note
++ uses alloc, io, mem:
++     return f(n)
++
++ func ask(x: Int, f: fn(Int) -> Note throws Reply uses alloc, io, mem) -> Note throws Reply
++ uses alloc, io, mem:
++     return try f(x)
++
++ func map<T, U>(x: borrow T, f: fn(borrow T) -> U uses alloc, io, mem) -> U
++ uses alloc, io, mem:
++     return f(x)
++
++ func keep<T>(x: T, f: fn(T, T) -> T uses alloc, io, mem) -> T
++ uses alloc, io, mem:
++     return f(x, x)
++
++ func pass<T>(x: consume T, f: fn(consume T) -> T uses alloc, io, mem) -> T
++ uses alloc, io, mem:
++     return f(x)
++
++ func fresh(n: Int) -> Note
++ uses alloc, io, mem:
++     return Note(name: "n\(n)", marks: [n, n + 1], parts: ["p\(n)", "q\(n)"])
++
++ func story(n: Int) -> Int
++ uses alloc, io, mem:
++     var note = fresh(n)
++     let added = "own\(n)"
++     var total = edit(note, fn(target, word):
++         target.name = "\(target.name)\(word)\(added)"
++         target.marks[0] = 4
++         target.parts[1] = added
++         return target.marks[0])
++     var given = give(note, fn(x):
++         var y = x
++         y.parts[0] = "new"
++         return y)
++     total += given.parts[0].len + given.parts[1].len - 4
++     let got = catch ask(n, fn(k):
++         if k % 3 == 0:
++             throw Reply.polite("no\(k) \(added)")
++         if k % 3 == 1:
++             throw Reply.marks([k, 2])
++         return fresh(k)):
++     case let r:
++         match r:
++         case Reply.polite(text):
++             Note(name: text, marks: [1], parts: [])
++         case Reply.marks(list):
++             Note(name: "m", marks: list, parts: [])
++     total += got.marks.len
++     let name = map(given, fn(g) = "\(g.name)!")
++     let list = map(given, fn(g) -> []String uses alloc, io, mem:
++         return ["\(g.name)", "z"])
++     let both = keep(name, fn(a, b) = "\(a)\(b)")
++     let same = pass(list, fn(a) = a)
++     let maker: fn(Int) -> String uses alloc, io, mem = fn(k) = "\(added)\(k)"
++     return total + both.len - both.len + same.len + maker(3).len - maker(4).len
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var bad = 0
++     for i in 0..<ROUNDS1:
++         for n in 0..<3:
++             let t = story(n)
++             if t < 8 || t > 14:
++                 bad += 1
++     if bad > 100:
++         return 100
++     return bad
+. hosted
+= every place of a function type gives the types, and a name of a nested literal hides one outside
+: main.t4
++ const BIG: Int = 40
++
++ struct Tools:
++     add: fn(Int, Int) -> Int
++     spare: (fn(Int) -> Int)?
++
++ func run(x: Int, f: fn(Int) -> Int) -> Int:
++     return f(x)
++
++ func each<T>(x: T, f: fn(T) -> Int) -> Int:
++     return f(x)
++
++ func twice<T>(x: T) -> Int:
++     return each(x, fn(v) = 2)
++
++ func eat(x: consume []Int, f: fn(consume []Int) -> Int) -> Int:
++     return f(x)
++
++ func view(x: borrow []Int, f: fn(borrow []Int) -> borrow []Int) -> Int:
++     return f(x).len
++
++ func after(y: Int) -> Int:
++     return run(1, fn(a) = run(a, fn(y) = y + a) + y)
++
++ func inside(y: Int) -> Int:
++     return run(1, fn(a):
++         let q = run(a, fn(
++             y):
++             return y + a)
++         return q + y)
++
++ func adder(n: Int) -> fn(Int) -> Int
++ uses alloc, mem:
++     return fn(y) = y + n
++
++ func tell(f: fn(Int) -> void uses io) -> Int
++ uses io:
++     f(3)
++     return 1
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var bad = 0
++     if after(5) != 7 || inside(5) != 7:
++         bad += 1
++     if twice("a") + twice([1, 2]) + twice(3) != 6:
++         bad += 2
++     if eat([1, 2, 3], fn(v) = v.len) != 3 || view([1, 2], fn(v) = v) != 2:
++         bad += 4
++     let tools = Tools(add: fn(a, b) = a + b, spare: fn(a) = a * 2)
++     let add = tools.add
++     let spare = tools.spare
++     if let f = spare:
++         bad += f(4) - add(4, 4)
++     else:
++         bad += 8
++     var chosen = adder(2)
++     if chosen(1) != 3:
++         bad += 16
++     chosen = fn(k) = k + BIG
++     if chosen(1) != 41:
++         bad += 32
++     let told = tell(fn(k):
++         if k != 3:
++             print("wrong"))
++     return bad + told - 1
+. works
+= a literal without a place needs its types
+: main.t4
++ func run(x: Int, f: fn(Int) -> Int) -> Int:
++     return f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     let f = fn(x):
++         return x
++     return 0
+. refused main.t4:6:16: 'x': no place gives 'x' its type; write the type after ':'
+= a result that no place gives has to be written
+: main.t4
++ func run(x: Int, f: fn(Int) -> Int) -> Int:
++     return f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     let f = fn(x: Int):
++         return x
++     return 0
+. refused main.t4:6:23: ':': expected closure result type; write '-> Type'
+= a type that a later argument decides has to be written
+: main.t4
++ func late<T>(f: fn(T) -> Int, x: T) -> Int:
++     return f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return late(fn(a) = a + 1, 3)
+. refused main.t4:6:20: 'a': no place gives 'a' its type; write the type after ':'
+= the statements of a body do not decide an open result type
+: main.t4
++ func map<T, U>(x: T, f: fn(T) -> U) -> U:
++     return f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return map(1, fn(a):
++         let b = a + 1
++         return b)
+. refused main.t4:6:19: 'fn': no place gives the closure its result type; write '-> Type'
+= the body has to give the result of the place
+: main.t4
++ func run(x: Int, f: fn(Int) -> Int) -> Int:
++     return f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return run(1, fn(a) = true)
+. refused main.t4:6:27: 'true': type mismatch
+= a written type has to agree with the place
+: main.t4
++ func run(x: Int, f: fn(Int) -> Int) -> Int:
++     return f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return run(1, fn(a: String) = 1)
+. refused main.t4:6:12: 'run': function signature mismatch
+= a written result has to agree with the place
+: main.t4
++ func run(x: Int, f: fn(Int) -> Int) -> Int:
++     return f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return run(1, fn(a) -> Bool = true)
+. refused main.t4:6:12: 'run': function signature mismatch
+= a written error has to agree with the place
+: main.t4
++ enum Bad:
++     case two(Int)
++
++ func fails(x: Int, f: fn(Int) -> Int throws Bad) -> Int throws Bad:
++     return try f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return catch fails(1, fn(a) throws Int:
++         throw 3):
++     case let e:
++         3
+. refused main.t4:9:18: 'fails': function signature mismatch
+= a written result without an error does not agree with a place that has one
+: main.t4
++ enum Bad:
++     case two(Int)
++
++ func fails(x: Int, f: fn(Int) -> Int throws Bad) -> Int throws Bad:
++     return try f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return catch fails(1, fn(a) -> Int:
++         return a):
++     case let e:
++         3
+. refused main.t4:9:18: 'fails': function signature mismatch
+= the body has only the effects of the place
+: main.t4
++ func run(x: Int, f: fn(Int) -> Int) -> Int:
++     return f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return run(1, fn(a):
++         print("x")
++         return a)
+. refused main.t4:7:9: 'print': missing uses effect 'io'
+= written effects have to agree with the place
+: main.t4
++ func loud(x: Int, f: fn(Int) -> Int uses io) -> Int
++ uses io:
++     return f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return loud(1, fn(a) uses mem:
++         return a)
+. refused main.t4:7:12: 'loud': function signature mismatch: incompatible effects, missing 'mem'
+= the body throws only what the place allows
+: main.t4
++ func run(x: Int, f: fn(Int) -> Int) -> Int:
++     return f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return run(1, fn(a):
++         throw Bad.one)
+. refused main.t4:7:9: 'throw': throw type mismatch with the enclosing throws declaration
+= a literal has no more parameters than its place
+: main.t4
++ func run(x: Int, f: fn(Int) -> Int) -> Int:
++     return f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return run(1, fn(a, b) = a)
+. refused main.t4:6:25: 'b': function signature mismatch: too many parameters
+= a body on the line of its header starts with an equals sign
+: main.t4
++ func run(x: Int, f: fn(Int) -> Int) -> Int:
++     return f(x)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return run(1, fn(a): return a)
+. refused main.t4:6:26: 'return': write '= value' for a body on the line of its header
+= every new owner of a named value ends it once, and nothing stays behind
+: bounded.sh
++ ulimit -v 4096
++ exec ./program
+: main.t4
++ typealias Call = fn(Int) -> Int
++
++ struct Row:
++     text: String
++     n: Int
++
++ enum Part:
++     case bytes([]u8)
++     case rows([]String)
++
++ var kept: []u8 = make_u8(3)
++ var rows: []String = ["a"]
++
++ func words(i: Int) -> String
++ uses alloc, io, mem:
++     return "\(i) is the number of a text that is long enough to need a block of its own"
++
++ func text(s: consume String, i: Int) -> Int throws String:
++     if i < 0:
++         return i
++     throw s
++
++ func call(i: Int) -> Int throws Call
++ uses alloc, io, mem:
++     let held = words(i)
++     throw fn(x) = x + held.len
++
++ func bytes(i: Int) -> Int throws []u8
++ uses alloc, mem:
++     throw make_u8(90 + i % 3)
++
++ func part(i: Int) -> Part
++ uses alloc, io, mem:
++     if i % 2 == 0:
++         return Part.bytes(make_u8(90 + i % 3))
++     return Part.rows([words(i)])
++
++ func size(s: consume String) -> Int:
++     return s.len
++
++ func run(f: consume Call) -> Int:
++     return f(1)
++
++ func moved(i: Int) -> Int
++ uses alloc, io, mem:
++     return catch text(words(i), i):
++     case let s:
++         size(s)
++
++ func dropped(i: Int) -> Int
++ uses alloc, io, mem:
++     let n = catch text(words(i), i):
++     case let s:
++         drop(s)
++         return 1
++     return n
++
++ func stored(i: Int) -> Int
++ uses alloc, io, mem:
++     let n = catch text(words(i), i):
++     case let s:
++         let row = Row(text: s, n: 1)
++         return size(s) - row.text.len
++     return n
++
++ func called(i: Int) -> Int
++ uses alloc, io, mem:
++     return catch call(i):
++     case let f:
++         run(f)
++
++ func shared(i: Int) -> Int
++ uses alloc, io, mem:
++     let n = catch bytes(i):
++     case let b:
++         kept = b
++         return kept.len
++     return n
++
++ func matched(i: Int) -> Int
++ uses alloc, io, mem:
++     match part(i):
++     case Part.bytes(b):
++         kept = b
++         return kept.len
++     case Part.rows(r):
++         rows = r
++         return rows[0].len
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var bad = 0
++     for i in 0..<60000:
++         if moved(i) < 60 || dropped(i) != 1 || stored(i) != 0 || called(i) < 60:
++             bad += 1
++         if shared(i) < 90 || matched(i) < 60:
++             bad += 1
++     if bad > 100:
++         return 100
++     return bad
+. bounded linux-x64
+. bounded linux-x86
+. built linux-x64 --checking-heap
+. built linux-x86 --checking-heap
+= a function that throws gives a text away before another argument and ends it once
+: bounded.sh
++ ulimit -v 6000
++ exec ./program
+: main.t4
++ extension String:
++     func size(self: consume String, n: Int) -> Int:
++         return self.len + n
++
++ func words(i: Int) -> String
++ uses alloc, io, mem:
++     return "\(i) is the number of a text that is long enough to need a block of its own"
++
++ func risky(i: Int) -> Int throws Int:
++     if i % 2 == 1:
++         throw 1
++     return 1
++
++ func eat(a: consume String, n: Int) -> Int:
++     return a.len + n
++
++ func both(a: consume String, b: consume String, n: Int) -> Int:
++     return a.len - b.len + n
++
++ func pass(a: consume String, n: Int) -> String:
++     return a
++
++ func plain(i: Int) -> Int throws Int
++ uses alloc, io, mem:
++     var a = words(1)
++     return eat(a, i)
++
++ func thrown(i: Int) -> Int throws Int
++ uses alloc, io, mem:
++     var a = words(1)
++     throw eat(a, i)
++
++ func failing(i: Int) -> Int throws Int
++ uses alloc, io, mem:
++     var a = words(1)
++     var b = words(1)
++     if i % 4 < 2:
++         return both(a, b, try risky(i))
++     return eat(pass(a, i), eat(b, try risky(i)))
++
++ func called(i: Int) -> Int throws Int
++ uses alloc, io, mem:
++     let f: fn(consume String, Int) -> Int = eat
++     var a = words(1)
++     var b = words(1)
++     return f(a, try risky(i)) + b.size(n: try risky(i))
++
++ func later(i: Int) -> Int throws Int
++ uses alloc, io, mem:
++     var a = words(1) + "abc"
++     let n = eat(a, i)
++     return try risky(n)
++
++ func looped(i: Int) -> Int throws Int
++ uses alloc, io, mem:
++     var a = words(1)
++     var n = 0
++     defer:
++         n += a.len
++     for k in 0..<3:
++         n += eat(a, try risky(i))
++         a = words(k)
++         if k == i % 3:
++             break
++     return n
++
++ func put(a: inout String, i: Int) -> Int throws Int
++ uses alloc, io, mem:
++     var b = a + "x"
++     a = pass(words(1), try risky(eat(b, i)))
++     return a.len
++
++ func placed(i: Int) -> Int throws Int
++ uses alloc, io, mem:
++     var a = words(1)
++     return try put(a, i) + a.len
++
++ async func waits(a: consume String, n: Int) -> Int
++ uses actors, alloc, mem, runtime:
++     core.yield()
++     return a.len + n
++
++ async func waiting(i: Int) -> Int throws Int
++ uses actors, alloc, io, mem, runtime:
++     var a = words(1)
++     var b = words(1)
++     let n = await waits(a, 2)
++     return n + await waits(b, try risky(i))
++
++ async func main() -> Int
++ uses actors, alloc, io, mem, runtime:
++     var n = 0
++     for i in 0..<20000:
++         n += catch plain(i):
++         case _:
++             0
++         n += catch thrown(i):
++         case let e:
++             e
++         n += catch failing(i):
++         case _:
++             0
++         n += catch called(i):
++         case _:
++             0
++         n += catch later(i):
++         case _:
++             0
++         n += catch looped(i):
++         case _:
++             0
++         n += catch placed(i):
++         case _:
++             0
++         n += catch await waiting(i):
++         case _:
++             0
++     if n != 409429927:
++         return 1
++     return 0
+. bounded linux-x64
+. bounded linux-x86
+. built linux-x64 --checking-heap
+. built linux-x86 --checking-heap
+= a deferred statement does not read a text that a returned call has got
+: main.t4
++ func eat(a: consume String, n: Int) -> Int:
++     return a.len + n
++
++ func one(q: Int) -> Int throws Int
++ uses alloc, io, mem:
++     var a = "abc".copy()
++     defer:
++         print("\(a)\n")
++     return eat(a, 1)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return catch one(1):
++     case _:
++         9
+. refused main.t4:9:16: 'a': deferred cleanup would use a moved value
+= a deferred statement does not read a text that a thrown value has got
+: main.t4
++ func eat(a: consume String, n: Int) -> Int:
++     return a.len + n
++
++ func one(q: Int) -> Int throws Int
++ uses alloc, io, mem:
++     var a = "abc".copy()
++     defer:
++         print("\(a)\n")
++     throw eat(a, 1)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return catch one(1):
++     case _:
++         9
+. refused main.t4:9:15: 'a': deferred cleanup would use a moved value
+= a deferred statement does not read a text that one branch gives away
+: main.t4
++ func eat(a: consume String, n: Int) -> Int:
++     return a.len + n
++
++ func one(q: Int) -> Int throws Int
++ uses alloc, io, mem:
++     var a = "abc".copy()
++     defer:
++         print("\(a)\n")
++     if q > 2:
++         return eat(a, 1)
++     return 2
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return catch one(1):
++     case _:
++         9
+. refused main.t4:10:20: 'a': deferred cleanup would use a moved value
+= a text in a string does not read a name that a call has got
+: main.t4
++ func eat(a: consume String, n: Int) -> Int:
++     return a.len + n
++
++ func one(q: Int) -> Int throws Int
++ uses alloc, io, mem:
++     var a = "abc".copy()
++     let n = eat(a, 1)
++     print("\(a)\n")
++     return n
++
++ func main() -> Int
++ uses alloc, io, mem:
++     return catch one(1):
++     case _:
++         9
+. refused main.t4:8:14: 'a': use after move: cannot use consumed value 'a'
+= a name of a text in a list or behind an inout argument gives a share away
+: bounded.sh
++ ulimit -v 6000
++ exec ./program
+: main.t4
++ struct Row:
++     text: String
++     n: Int
++
++ struct Shelf:
++     row: Row
++     rows: []String
++
++ func words(i: Int) -> String
++ uses alloc, io, mem:
++     return "\(i) is the number of a text that is long enough to need a block of its own"
++
++ func eat(a: consume String) -> Int:
++     return a.len
++
++ func beside(a: borrow Row, n: Int, b: consume String) -> Int:
++     return a.text.len - n - b.len
++
++ func element(l: []String) -> Int:
++     let v = l[1]
++     return eat(v)
++
++ func changed(l: inout []String) -> Int:
++     let v = l[1]
++     return eat(v)
++
++ func later(l: []String) -> Int
++ uses alloc, io, mem:
++     let v = l[1]
++     return beside(Row(text: words(1), n: 1), 0, v)
++
++ func field(r: inout Row) -> Int:
++     let v = r.text
++     return eat(v)
++
++ func inner(s: inout Shelf) -> Int:
++     let v = s.row.text
++     let w = s.rows[0]
++     return eat(v) - eat(w)
++
++ func branch(s: Shelf, i: Int) -> Int:
++     let v = s.rows[1]
++     if i % 2 == 0:
++         return eat(v)
++     return 78
++
++ func own(i: Int) -> Int
++ uses alloc, io, mem:
++     let l = [words(i), words(2)]
++     let v = l[1]
++     return eat(v) - eat(l[1])
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var l = [words(1), words(2)]
++     var r = Row(text: words(3), n: 1)
++     var s = Shelf(row: Row(text: words(4), n: 1), rows: [words(5), words(6)])
++     var n = 0
++     for i in 0..<80000:
++         n += element(l) + changed(l) + field(r) + branch(s, i) - 4 * words(1).len
++         n += later(l) + inner(s) + own(1)
++     if l[1] != words(2) || r.text != words(3) || s.row.text != words(4):
++         return 1
++     if s.rows[0] != words(5) || s.rows[1] != words(6):
++         return 2
++     if n != 240000:
++         return 3
++     return 0
+. bounded linux-x64
+. bounded linux-x86
+. built linux-x64 --checking-heap
+. built linux-x86 --checking-heap
+= a consume parameter that goes on before a failing argument ends once
+: bounded.sh
++ ulimit -v 6000
++ exec ./program
+: main.t4
++ func words(i: Int) -> String
++ uses alloc, io, mem:
++     return "\(i) is the number of a text that is long enough to need a block of its own"
++
++ func risky(i: Int) -> Int throws Int:
++     if i % 2 == 1:
++         throw 1
++     return 1
++
++ func more(a: consume String, n: Int) -> Int:
++     return a.len + n
++
++ func given(a: consume String, i: Int) -> Int throws Int:
++     return more(a, try risky(i))
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var n = 0
++     for i in 0..<160000:
++         n += catch given(words(i % 10), i):
++         case _:
++             0
++     if n != 5840000:
++         return 3
++     return 0
+. bounded linux-x64
+. bounded linux-x86
+. built linux-x64 --checking-heap
+. built linux-x86 --checking-heap
+= a list that a consume parameter hands on before a failing argument ends once
+: bounded.sh
++ ulimit -v 6000
++ exec ./program
+: main.t4
++ func bytes(i: Int) -> []u8
++ uses alloc, io, mem:
++     return make_u8(90 + i)
++
++ func risky(i: Int) -> Int throws Int:
++     if i % 2 == 1:
++         throw 1
++     return 1
++
++ func more(a: consume []u8, n: Int) -> Int:
++     return a.len + n
++
++ func given(a: consume []u8, i: Int) -> Int throws Int:
++     return more(a, try risky(i))
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var n = 0
++     for i in 0..<160000:
++         n += catch given(bytes(i % 10), i):
++         case _:
++             0
++     if n != 7600000:
++         return 3
++     return 0
+. bounded linux-x64
+. bounded linux-x86
+. built linux-x64 --checking-heap
+. built linux-x86 --checking-heap
+= an argument that fails inside a text leaves the earlier one to its end
+: bounded.sh
++ ulimit -v 6000
++ exec ./program
+: main.t4
++ func words(i: Int) -> String
++ uses alloc, io, mem:
++     return "\(i) is the number of a text that is long enough to need a block of its own"
++
++ func risky(i: Int) -> Int throws Int:
++     if i % 2 == 1:
++         throw 1
++     return 1
++
++ func more(a: consume String, n: Int) -> Int:
++     return a.len + n
++
++ func in_text(a: consume String, i: Int) -> Int throws Int
++ uses alloc, io, mem:
++     return more(a, "\(try risky(i))".len)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var n = 0
++     for i in 0..<160000:
++         n += catch in_text(words(i % 10), i):
++         case _:
++             0
++     if n != 5840000:
++         return 3
++     return 0
+. bounded linux-x64
+. bounded linux-x86
+. built linux-x64 --checking-heap
+= parentheses change neither the owner of a value nor what an expression names
+: main.t4
++ enum Bad:
++     case one(String)
++
++ struct Row:
++     text: String
++     n: Int
++     f: fn(Int) -> Int
++
++ func words(i: Int) -> String
++ uses alloc, io, mem:
++     return "\(i) is the number of a text that is long enough to need a block of its own"
++
++ func eat(a: consume String, n: Int) -> Int:
++     return a.len + n
++
++ func grow(a: inout String) -> Int
++ uses alloc, mem:
++     a = (a) + "x"
++     return 1
++
++ func work(o: String?) -> Int:
++     if let v = o:
++         return eat((v), 1)
++     return 0
++
++ func matched(o: String?) -> Int:
++     match (o):
++     case some(v):
++         return eat(
++             (
++                 v // the text
++             ), 1)
++     case none:
++         return 0
++
++ func thrown(i: Int) -> Int throws String
++ uses alloc, io, mem:
++     let a = words(i)
++     throw (a)
++
++ func caught(i: Int) -> Int
++ uses alloc, io, mem:
++     return catch thrown(i):
++     case let e:
++         eat(((e)), (i) - (i))
++
++ func back(o: String?) -> String
++ uses alloc, io, mem:
++     if let v = o:
++         return (v)
++     return words(1)
++
++ func main() -> Int
++ uses alloc, io, mem:
++     var n = 0
++     var l = [words(1), words(2)]
++     for i in (0)..<1000:
++         var r = Row(text: (l)[(0)], n: (i), f: fn(x) = (x) + 1)
++         n += work(words(1)) + matched(words(1)) + caught(1) + eat(back(l[1]), 0)
++         n += (r.f)(1) + (r).n - (i) + ((r).text).len + grow((r.text))
++         n += "\((l)[1])\((r.n))".len
++     if n != 439890:
++         return 1
++     return 0
+. hosted
+= a name in parentheses ends with its move
+: main.t4
++ func eat(a: consume []Int, n: Int) -> Int:
++     return a.len + n
++
++ func main() -> Int
++ uses alloc, mem:
++     let a = [1, 2, 3]
++     let n = eat((a), 1)
++     return n + (a).len
+. refused main.t4:8:17: 'a': use after move: cannot use consumed value 'a'

@@ -53,11 +53,9 @@ uses io:
     if text.len <= 0 || text.len >= LIMIT - used:
         return errors.fail("generated source exceeds arena limit")
     let start = used
-    var i: Int = 0
-    while i < text.len:
-        source[used] = wire.view_byte(text, i) as u8
-        used += 1
-        i += 1
+    unsafe:
+        log.copy(__method.offset(source.ptr as *mut u8, used as isize), text)
+    used += text.len
     return start
 
 // Keep a text for text_at.

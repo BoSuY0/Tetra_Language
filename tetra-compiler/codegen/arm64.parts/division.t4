@@ -1,0 +1,109 @@
+// Division by a constant other than zero, with shifts and products. The dividend is in x0.
+module codegen.arm64
+
+// An integer constant whose only use is the division behind it.
+func divides(i: Int) -> Bool:
+    if ir.op(i) != ir.IMM && ir.op(i) != ir.WIDE || i + 1 >= ir.pc() || stack.targeted(i + 1):
+        return false
+    if ir.op(i + 1) != ir.BINARY || sym.floating(ir.aux(i + 1)) ||
+       ir.arg(i + 1) != ir.DIV && ir.arg(i + 1) != ir.REM:
+        return false
+    return divisor(i) != 0u64
+
+func positive(ty: Int) -> Bool:
+    return ty == 4 || ty == 6 || ty == 7 || ty == 8
+
+func divisor(i: Int) -> u64:
+    let low = ir.arg(i) as u32 as u64
+    if ir.op(i) == ir.WIDE:
+        return ir.aux(i) as u32 as u64 << 32u64 | low
+    if positive(ir.aux(i + 1)):
+        return low
+    return ir.arg(i) as i64 as u64
+
+// Shift a register right by a constant: with its sign, or without one.
+func shift_right(signed: Bool, to: Int, from: Int, count: Int) -> Int:
+    var op = 0xd340fc00u32
+    if signed:
+        op = 0x9340fc00u32
+    return emit(op | (count << 16 | from << 5 | to) as u32)
+
+func divide_by(i: Int) -> Int
+uses io:
+    let ty = ir.aux(i + 1)
+    let rest = ir.arg(i + 1) == ir.REM
+    let signed = !positive(ty)
+    var size = divisor(i)
+    let negative = signed && size >> 63u64 != 0u64
+    if negative:
+        size = 0u64 - size
+    let k = reciprocal.exponent(size)
+    pop(0)
+    if k == 0:
+        if rest:
+            return push(31)
+        if negative:
+            emit(0xcb0003e0u32) // neg x0, x0
+        return narrow(ty)
+    if k > 0 && !signed:
+        if rest:
+            emit(0xd3400000u32 | ((k - 1) << 10) as u32) // and x0, x0, #(2^k - 1)
+        else:
+            shift_right(false, 0, 0, k)
+        return push(0)
+    if k > 0:
+        // Add 2^k - 1 to a negative number, so the shift rounds towards zero.
+        shift_right(true, 2, 0, 63)
+        emit(0x8b420002u32 | ((64 - k) << 10) as u32) // add x2, x0, x2, lsr #(64 - k)
+        shift_right(true, 2, 2, k)
+        if rest:
+            emit(0xcb020000u32 | (k << 10) as u32) // sub x0, x0, x2, lsl #k
+            return push(0)
+        if negative:
+            emit(0xcb0203e0u32) // neg x0, x2
+            return narrow(ty)
+        return push(2)
+    if signed:
+        signed_quotient(size, negative && !rest)
+    else:
+        quotient(ty, size)
+    if !rest:
+        return push(2)
+    constant(1, size as u32 as Int, (size >> 32u64) as u32 as Int)
+    emit(0x9b018040u32) // msub x0, x2, x1, x0
+    return push(0)
+
+// The quotient goes to x2.
+func signed_quotient(size: u64, negative: Bool) -> Int:
+    let factor = reciprocal.find(size, 63, 64)
+    constant(1, factor as u32 as Int, (factor >> 32u64) as u32 as Int)
+    emit(0x9b417c02u32) // smulh x2, x0, x1
+    if factor >> 63u64 != 0u64:
+        // As a number with a sign the factor is too small by 2^64.
+        emit(0x8b000042u32) // add x2, x2, x0
+    if reciprocal.shift_behind() != 0:
+        shift_right(true, 2, 2, reciprocal.shift_behind())
+    if !negative:
+        return emit(0xcb80fc42u32) // sub x2, x2, x0, asr #63
+    shift_right(true, 1, 0, 63)
+    return emit(0xcb020022u32) // sub x2, x1, x2
+
+func quotient(ty: Int, size: u64) -> Int:
+    var bits = 32
+    if ty == 8:
+        bits = 64
+    let factor = reciprocal.find(size, bits, 64)
+    constant(1, factor as u32 as Int, (factor >> 32u64) as u32 as Int)
+    let count = reciprocal.shift_behind()
+    var from = 0
+    if reciprocal.shift_before() != 0:
+        from = 3
+        shift_right(false, 3, 0, reciprocal.shift_before())
+    emit(0x9bc17c02u32 | (from << 5) as u32) // umulh x2, x0 or x3, x1
+    if reciprocal.is_long():
+        emit(0xcb020003u32) // sub x3, x0, x2
+        emit(0x8b430442u32) // add x2, x2, x3, lsr #1
+        return shift_right(false, 2, 2, count - 1)
+    if count != 0:
+        shift_right(false, 2, 2, count)
+    return 2

@@ -1,0 +1,201 @@
+// A stopped actor ends from inside. The scheduler gives it an order at its wait. The code behind
+// each call that can wait takes the order, runs the cleanups of the function like after a throw
+// and returns with the order given again. So the caller does the same, up to the entry.
+module check.stops
+
+import check.actor as actors
+import check.catalog as catalog
+import check.lexer as lex
+import check.code as ir
+import base.corpus as corpus
+import base.host as host
+import base.output as bin
+import check.outcome as outcome
+import check.places as places
+import check.symbols as sym
+import check.threads as threads
+
+// The effects of a function that can wait.
+const WAITS: Int = 96
+// Where the present cleanup starts, and whether something in it can wait.
+var shielded: Int
+var waited: Bool
+// The functions that can come back with an order.
+var ordered: [65536]u8
+
+func possible() -> Bool:
+    let unit = catalog.actor_unit()
+    return unit != 0 && !host.has_provider() && !host.object() && !host.tsir() &&
+        sym.owner(sym.current()) != unit && sym.effect(sym.current()) & WAITS != 0
+
+// Whether the present function can end in the middle of an expression.
+pub func leaves() -> Bool:
+    return outcome.checked(sym.typ(sym.current())) || possible()
+
+func ask(name: borrow String) -> Int
+uses io:
+    return actors.invoke(actors.routine(catalog.actor_unit(), name))
+
+func tell(name: borrow String) -> Int
+uses io:
+    ask(name)
+    return ir.emit(ir.POP, 0, 0)
+
+// The scheduler counts the open orders. Nearly always there is none. Behind a call the detail
+// names the callee until settle knows whether that function can wait.
+func none_open(callee: Int) -> Int
+uses io:
+    let count = threads.readable(actors.variable(catalog.actor_unit(), "cuts"))
+    ir.emit(ir.GLOBAL, count, callee)
+    return ir.emit(ir.FALSE, 0, 0)
+
+// Leave the function if this actor has an order.
+pub func leave() -> Int
+uses io:
+    return leave_behind(0)
+
+func leave_behind(callee: Int) -> Int
+uses io:
+    if !possible():
+        return 0
+    waited = true
+    if places.in_cleanup():
+        return 0
+    let quiet = none_open(callee)
+    take()
+    return ir.patch(quiet, ir.pc())
+
+func take() -> Int
+uses io:
+    ask("unordered")
+    let calm = sym.reserve(8)
+    ir.emit(ir.SAVE, calm, 0)
+    ir.emit(ir.LOCAL, calm, 0)
+    let resume = ir.emit(ir.TRUE, 0, 0)
+    ir.emit(ir.UNWIND, 0, 0)
+    outcome.clean_up()
+    tell("cut")
+    outcome.nothing()
+    return ir.patch(resume, ir.pc())
+
+// The same behind a call whose result is on the stack.
+pub func behind(ty: Int) -> Int
+uses io:
+    return behind_call(ty, 0)
+
+func behind_call(ty: Int, callee: Int) -> Int
+uses io:
+    if !possible():
+        return ty
+    if sym.scalar(ty) && ty != 3:
+        leave_behind(callee)
+        return ty
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    leave_behind(callee)
+    ir.emit(ir.LOCAL, slot, ir.PENDING)
+    return ty
+
+pub func called(id: Int) -> Int
+uses io:
+    let ty = sym.typ(id)
+    if sym.effect(id) & WAITS == 0 || outcome.checked(ty):
+        return ty
+    // The callee of a pointer, of an interface or of a C callback is not known.
+    if sym.kind(id) != 3:
+        return behind(ty)
+    return behind_call(ty, id)
+
+// Behind a typed receive the order can also come from mail of another type.
+// The type stands between the two tokens.
+pub func received(ty: Int, first: Int, last: Int) -> Int
+uses io:
+    if !possible():
+        return ty
+    waited = true
+    let payload = sym.reserve(8)
+    ir.emit(ir.SAVE, payload, 0)
+    let quiet = none_open(0)
+    ask("mistyped")
+    let right = ir.emit(ir.FALSE, 0, 0)
+    let mark = bin.pos()
+    bin.raw("\"actor: received mail that is not of the type ")
+    bin.append(corpus.view(lex.begin(first), lex.end(last) - lex.begin(first)))
+    bin.raw("\\n\"")
+    let back = lex.at()
+    ir.emit(ir.TEXT, lex.scan(corpus.generated(bin.tail(mark))), 0)
+    lex.seek(back)
+    bin.rewind(mark)
+    tell("end_mistyped")
+    ir.patch(right, ir.pc())
+    if !places.in_cleanup():
+        take()
+    ir.patch(quiet, ir.pc())
+    ir.emit(ir.LOCAL, payload, ir.PENDING)
+    return ty
+
+// A cleanup waits as at a normal end, so a stop has to wait for it.
+pub func open_cleanup() -> Int
+uses io:
+    waited = false
+    shielded = ir.pc()
+    if possible():
+        tell("shield")
+    return shielded
+
+pub func close_cleanup(body: Int) -> Int
+uses io:
+    if !possible():
+        return body
+    if waited:
+        return tell("unshield")
+    for i in shielded..<body:
+        ir.erase(i)
+    return body
+
+// Whether something in the program can stop an actor or refuse its mail.
+func orders(unit: Int) -> Bool:
+    var inside = false
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.ENTER:
+            inside = sym.owner(ir.aux(i)) == unit
+        else if !inside && ir.op(i) == ir.CALL && sym.owner(ir.arg(i)) == unit:
+            let t = sym.token(ir.arg(i))
+            if lex.eq(t, "actor_stop") || lex.eq(t, "actor_link") || lex.eq(t, "recv_typed"):
+                return true
+    return false
+
+// Follow the calls from the waits up to the callers. A function without a body here can wait.
+func spread(count: Int) -> Int:
+    var grew = true
+    while grew:
+        grew = false
+        var id = 0
+        for i in 0..<ir.pc():
+            if ir.op(i) == ir.ENTER:
+                id = ir.aux(i)
+            else if ir.op(i) == ir.GLOBAL && ir.arg(i) == count && ordered[id] != 2 &&
+               ordered[ir.aux(i)] != 1:
+                ordered[id] = 2
+                grew = true
+    return count
+
+// Only a test behind something that can give an order stays. The others become a constant, and
+// the code behind them goes away.
+pub func settle() -> Int:
+    let count = threads.readable(0)
+    if count == 0:
+        return 0
+    let stoppable = orders(catalog.actor_unit())
+    if stoppable:
+        for i in 0..<ir.pc():
+            if ir.op(i) == ir.ENTER:
+                ordered[ir.aux(i)] = 1
+        spread(count)
+    for i in 0..<ir.pc():
+        if ir.op(i) == ir.GLOBAL && ir.arg(i) == count:
+            if !stoppable || ordered[ir.aux(i)] == 1:
+                ir.rewrite(i, ir.IMM, 0, 1)
+            else:
+                ir.detail(i, 0)
+    return 0

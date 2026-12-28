@@ -4,6 +4,7 @@ module main
 // Four letters for each kind of term.
 const TERM_NAMES: String =
     "numbnameframstatcodefunclow3zerosignsum op  shifunarquotsignreadcomptestif  choibytereal"
+const CARRY_NAMES: String = "carradc prodbothpair"
 
 // The functions whose failure comes with all details.
 const MOST_DETAILS: Int = 3
@@ -14,7 +15,10 @@ uses io:
         return bin.byte0(45)
     let what = piece(t, 0)
     for k in 0..<4:
-        bin.byte0(TERM_NAMES[what * 4 - 4 + k] as Int)
+        if what < CARRY:
+            bin.byte0(TERM_NAMES[what * 4 - 4 + k] as Int)
+        else:
+            bin.byte0(CARRY_NAMES[(what - CARRY) * 4 + k] as Int)
     if depth == 0:
         return bin.raw("...")
     bin.byte0(40)
@@ -36,9 +40,9 @@ func holds_term(what: Int, k: Int) -> Bool:
         return k == 2
     if what == TESTED:
         return k == 1
-    if what == PATCHED:
+    if what == PATCHED || what == BOTH:
         return k < 3
-    if what == CHOICE:
+    if what == CHOICE || what >= CARRY && what <= CARRIED || what == PAIR:
         return k > 1
     return k == 2 || k == 3
 
@@ -113,10 +117,10 @@ uses io:
     var k = part(b, PROMISES)
     while k < part(b, PROMISES + 1):
         bin.byte0(32)
-        bin.number(x64.journal_at(k))
+        bin.number(journal.journal_at(k))
         bin.byte0(58)
-        bin.number(x64.journal_at(k + 1))
-        if always_home(x64.journal_at(k)):
+        bin.number(journal.journal_at(k + 1))
+        if always_home(journal.journal_at(k)):
             bin.byte0(42)
         k += 2
     return bin.byte0(10)

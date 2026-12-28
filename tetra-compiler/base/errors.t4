@@ -15,6 +15,8 @@ const VARIABLES: Int = 4112
 // The arguments of the attempt that an error starts, or nothing.
 var retry: [2]usize
 var digits: [16]u8
+// The first argument of the next attempt.
+var name: [128]u8
 
 pub func message(text: borrow String) -> Int
 uses io:
@@ -66,6 +68,8 @@ uses io:
         if detail.len > 0:
             stream.write(2, detail)
         message("\n")
+        if status == 1:
+            next()
     return stream.terminate(status)
 
 // From now on an error starts the compiler again with these arguments and the name tetra-units.
@@ -96,9 +100,15 @@ pub func restart() -> Int
 uses io:
     if retry[1] == 0usize:
         return 0
+    let units = "tetra-units\x00"
+    for i in 0..<units.len:
+        name[i] = units[i]
+    return start(retry[0], retry[1])
+
+func start(arguments: usize, size0: usize) -> Int
+uses io:
     let exe = "/proc/self/exe\x00"
     let environ = "/proc/self/environ\x00"
-    let name = "tetra-units\x00"
     let space = (ENVIRONMENT + 65536) as usize
     unsafe:
         let block = linux.mmap(0usize, space + 65536usize, 3u64, 34u64, -1i64, 0u64)
@@ -107,13 +117,13 @@ uses io:
             let argv = (block as usize + space) as *mut usize
             argv.write(name.ptr as *const u8 as usize)
             // The first argument is the name of this attempt.
-            let line = retry[0] as *const u8
+            let words0 = arguments as *const u8
             var skip = 0
-            while line.offset(skip as isize).read() != 0u8:
+            while words0.offset(skip as isize).read() != 0u8:
                 skip += 1
             skip += 1
-            let words = line.offset(skip as isize)
-            let n = table(argv, 1, words, retry[1] as Int - skip, ARGUMENTS)
+            let words = words0.offset(skip as isize)
+            let n = table(argv, 1, words, size0 as Int - skip, ARGUMENTS)
             if n == ARGUMENTS:
                 return 0
             let fd = linux.openat(-100i64, environ.ptr as *const u8, 0u64, 0u32)

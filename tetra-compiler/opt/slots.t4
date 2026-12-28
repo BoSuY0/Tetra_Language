@@ -1,0 +1,299 @@
+// Places in the frame for objects by the time that they live. Two objects share bytes if nobody
+// can need both at the same moment. An object is a place that the checker reserved: a record, an
+// array, a buffer, or a word whose address somebody takes. Words that a target keeps in registers
+// have homes of their own and take no part.
+//
+// The pass knows no instruction set. It follows the addresses of the objects through a function
+// (flow), through the functions that it calls (calls), finds the part of the function in which
+// somebody can still read each object (life), and gives out the bytes (layout). An address that
+// leaves for memory that this function does not own pins its object: the place then belongs to it
+// for the whole function. That is also the answer for every operation without a rule in `flow`.
+module opt.slots
+
+import check.code as ir
+import check.elements as elements
+import check.members as members
+import check.stack as stack
+import check.symbols as sym
+import base.column.{ fitted, get, grown, release, reserve, set }
+import base.errors as errors
+import base.host as host
+
+// An object: its first byte and its size, its first and its last span of life, its new place
+// counted from the far end of the frame, the next object of its class, and its class.
+const START: Int = 0
+const BYTES: Int = 1
+const FIRST: Int = 2
+const LAST: Int = 3
+const PLACE: Int = 4
+const NEXT: Int = 5
+const CLASS: Int = 6
+const PINNED: Int = 7
+const OBJECT: Int = 8
+const NOWHERE: Int = -1
+// Objects with less bytes than this in one function cannot save enough to pay for the search. The
+// checks search them too.
+const WORTH_IT: Int = 192
+
+var objects: ptr
+var object_count: Int
+// The object of each word of the frame, or zero.
+var word_objects: ptr
+var frame_words: Int
+// Whether this word and the one below it belong to the same place, and whether any place has it.
+var joined: ptr
+var spare: ptr
+var spare_sources: ptr
+const TOGETHER: Int = 1
+const COVERED: Int = 2
+// The target keeps the word out of the frame.
+const PRIVATE: Int = 4
+// An operation names the word by its address.
+const ADDRESSED: Int = 8
+var room: Int
+var function: Int
+var head: Int
+var tail: Int
+
+// The word of the frame with this byte. Some operations keep a mark in the last bits of an offset,
+// and some code names a part of a word.
+func word_of(offset: Int) -> Int:
+    return 7 - offset >> 3
+
+func object(o: Int, name: Int) -> Int:
+    return get(objects, o * OBJECT + name)
+
+func assign(o: Int, name: Int, value: Int) -> Int:
+    return set(objects, o * OBJECT + name, value)
+
+func add_object(start: Int, bytes: Int, class0: Int) -> Int
+uses io:
+    object_count += 1
+    if (object_count + 1) * OBJECT > get(objects, -1):
+        objects = grown(objects, (object_count + 1) * OBJECT)
+    assign(object_count, START, start)
+    assign(object_count, BYTES, bytes)
+    assign(object_count, FIRST, 0)
+    assign(object_count, LAST, 0)
+    assign(object_count, PLACE, NOWHERE)
+    assign(object_count, NEXT, object_count)
+    assign(object_count, CLASS, class0)
+    assign(object_count, PINNED, 0)
+    return object_count
+
+// Learn the places of the function between these instructions. Those that overlap count as one, but
+// copies of small functions use the same bytes in many ways. So a place without any address in
+// use says nothing: its words are words of their own. Learn the branches too.
+func measure(id: Int, entry: Int, stop: Int) -> Int
+uses io:
+    source_of = fitted(source_of, stop - entry + 1)
+    for k in 0..<(stop - entry):
+        set(source_of, k, 0)
+    frame_words = ir.arg(entry) >> 3
+    joined = fitted(joined, frame_words + 2)
+    for word in 0..<(frame_words + 2):
+        set(joined, word, 0)
+    for i in (entry + 1)..<stop:
+        let block = ir.frame_block(i)
+        if block != 0 && block < 0:
+            set(joined, word_of(block), ADDRESSED)
+        else if ir.op(i) == ir.REF && ir.arg(i) < 0:
+            set(joined, word_of(ir.arg(i)), ADDRESSED)
+        else if ir.branches(ir.op(i)) && ir.arg(i) < stop:
+            let k = ir.arg(i) - entry
+            var source = get(source_of, k)
+            if source == 0:
+                source = i * 2
+            if ir.arg(i) <= i:
+                source = source | 1
+            set(source_of, k, source)
+    var at = sym.newest_place(id)
+    while at != 0:
+        let start = sym.place_start(at)
+        var words = sym.place_size(at) >> 3
+        var state = COVERED
+        if words < 0:
+            // Bytes that belong to nobody.
+            words = -words
+            state = 0
+        if start < 0:
+            cover((-start >> 3) - words + 1, words, state)
+        at = sym.earlier_place(at)
+    let own = ir.private_frame(id)
+    if own >= 0:
+        // The words of the call that arrive in registers.
+        for word in ((own >> 3) + 1)..<(frame_words + 1):
+            set(joined, word, COVERED)
+    return frame_words
+
+func cover(first: Int, words: Int, state: Int) -> Int:
+    var addressed = false
+    for word in first..<(first + words):
+        addressed = addressed || get(joined, word) & ADDRESSED != 0
+    for word in first..<(first + words):
+        var bits = get(joined, word) | state
+        if word > first && addressed:
+            bits = bits | TOGETHER
+        set(joined, word, bits)
+    return words
+
+// Start with the function between these instructions. The target names its private words next.
+pub func begin(entry: Int, stop: Int) -> Int
+uses io:
+    head = entry
+    tail = stop
+    function = ir.aux(entry)
+    object_count = 0
+    room = 0
+    summaries = fitted(summaries, 4096)
+    unsettled = fitted(unsettled, 4096)
+    known = fitted(known, FUNCTIONS * FACTS)
+    return measure(function, entry, stop)
+
+// The function has no objects.
+pub func skip() -> Int:
+    room = 0
+    return 0
+
+// The target keeps this word, the only one of its place or one of a small record, for itself.
+pub func leave_out(word: Int) -> Int:
+    return set(joined, word, get(joined, word) | PRIVATE)
+
+// Give every object that is left its place. Return the bytes that all of them need.
+pub func plan() -> Int
+uses io:
+    objects = fitted(objects, 4096)
+    word_objects = fitted(word_objects, frame_words + 2)
+    var total = 0
+    var word = 1
+    while word <= frame_words:
+        let last = group_end(word)
+        var o = 0
+        var stays = false
+        for k in word..<(last + 1):
+            stays = stays || get(joined, k) & PRIVATE == 0
+        if stays:
+            o = add_object(-last * 8, (last - word + 1) * 8, 0)
+            total += object(o, BYTES)
+            if get(joined, word) & COVERED == 0:
+                assign(o, PINNED, 1)
+        for k in word..<(last + 1):
+            set(word_objects, k, o)
+        word = last + 1
+    move_count = 0
+    if object_count > 1 && (total >= WORTH_IT || host.checking_registers()):
+        learn_all()
+        follow(true)
+        volunteer()
+        find_lives()
+    else:
+        for o in 1..<(object_count + 1):
+            assign(o, PINNED, 1)
+    return lay_out()
+
+// Where a byte of the frame is now, from the start of the frame. Zero stands for a private word.
+pub func moved(offset: Int) -> Int
+uses io:
+    let o = get(word_objects, word_of(offset))
+    if o == 0 || object(o, PLACE) == NOWHERE:
+        return 0
+    let inside = offset - object(o, START)
+    if inside < 0 || inside >= object(o, BYTES):
+        return errors.fail("an address lies outside of its object")
+    return object(o, PLACE) - room + inside
+
+pub func bytes() -> Int:
+    return room
+
+// The next object behind this one whose place holds nothing from then on: nobody reads it behind an
+// instruction between these two, and no other object has the place there. With the start of the
+// function as both, the next one that holds nothing yet. Zero behind the last one.
+pub func next_dead(o: Int, from: Int, last: Int) -> Int
+uses io:
+    for k in (o + 1)..<(object_count + 1):
+        var at = object(k, FIRST)
+        while at != 0 && last != head && (span(at, TO) < from || span(at, TO) > last):
+            at = span(at, LATER)
+        if at != 0 && !lasts(k, last) && !covered(k, last) && !covered(k, last + 1):
+            return k
+    return 0
+
+pub func start_of(o: Int) -> Int:
+    return object(o, START)
+
+pub func words_of(o: Int) -> Int:
+    return object(o, BYTES) >> 3
+
+// The operations of the function name the new places from now on, which all stand some bytes
+// further down. A caller can still ask what the function does with its arguments.
+pub func apply(down: Int) -> Int
+uses io:
+    learn(function, 0)
+    for i in (head + 1)..<tail:
+        let home = moved(ir.home_of(i))
+        let block = ir.frame_block(i)
+        if home != 0:
+            ir.move_home(i, home - down)
+        else if block != 0 && moved(block) != 0:
+            ir.detail(i, moved(block) - down)
+    for j in -1..<ir.arrived(function):
+        // Only a closure has the word with the number -1.
+        let place = ir.argument_place(j)
+        if place < 0 && place >= -frame_words * 8 && moved(place) != 0:
+            ir.rest_argument(j, moved(place) - down)
+    var header = sym.first_header(function)
+    while header != 0:
+        sym.place_header(header, moved(sym.header_offset(header)) - down)
+        header = sym.next_header(header)
+    return down
+
+// The same for every function at once, for a target whose code generator keeps all words of a
+// function in its frame.
+pub func rearrange() -> Int
+uses io:
+    if host.registers() || host.small() || host.debug() || host.memory_holders():
+        return 0
+    var entry = 0
+    while entry < ir.pc():
+        var stop = entry + 1
+        while stop < ir.pc() && ir.op(stop) != ir.ENTER:
+            stop += 1
+        if ir.op(entry) == ir.ENTER:
+            begin(entry, stop)
+            plan()
+            apply(0)
+            ir.move_home(entry, bytes())
+        entry = stop
+    return finish()
+
+pub func finish() -> Int
+uses io:
+    objects = release(objects)
+    word_objects = release(word_objects)
+    joined = release(joined)
+    spare = release(spare)
+    spare_sources = release(spare_sources)
+    nodes = release(nodes)
+    values = release(values)
+    exact = release(exact)
+    joins = release(joins)
+    join_of = release(join_of)
+    source_of = release(source_of)
+    versions = release(versions)
+    changes = release(changes)
+    returns = release(returns)
+    cells = release(cells)
+    events = release(events)
+    borders = release(borders)
+    unsettled = release(unsettled)
+    lent = release(lent)
+    spans = release(spans)
+    moves = release(moves)
+    blocks = release(blocks)
+    block_of = release(block_of)
+    sets = release(sets)
+    order = release(order)
+    by_place = release(by_place)
+    summaries = release(summaries)
+    known = release(known)
+    return 0

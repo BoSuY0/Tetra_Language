@@ -46,6 +46,8 @@ uses io:
         ir.emit(ir.IMM, 0, 0)
         ir.emit(ir.SAVE, header, 0)
         i += 1
+    // The others stand behind the last one, so they need one place together.
+    sym.note_place(header, count * 32)
     return header
 
 func address(offset: Int, index: Int) -> Int

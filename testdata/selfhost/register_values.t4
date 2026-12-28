@@ -3,9 +3,9 @@
 // that want fixed registers, large frames, records, arrays and lists of records between them. This
 // program computes every function itself, and the compiled program compares its results with that.
 //
-// Arguments: COMPILER DIRECTORY [ROUNDS [SEED [CHECKER]]]. One round is one program with 24
-// functions. The checker is the compiler of register_checker.t4, which then builds all programs
-// and proves their registers.
+// Arguments: COMPILER DIRECTORY [ROUNDS [SEED [linux-x86] [CHECKER]]]. One round is one program
+// with 24 functions. The checker is the compiler of register_checker.t4, which then builds all
+// programs and proves their registers.
 module register_values
 
 import backend_tool as t
@@ -70,8 +70,12 @@ var extras: [24]Int
 var styles: [24]Int
 // The compiler with the proof, or zero.
 var checker: Int
+// The programs are for linux-x86, which this computer can run too.
+var half: Bool
 // The program has no lists, so it needs no heap.
 var simple: Bool
+// It runs without a system, like the code of a kernel.
+var bare: Bool
 // The numbers that all functions share are a list. Then no function is a value or gives a record.
 var listed: Bool
 // How many numbers stand behind the fields of a record in the list, and whether it owns a String
@@ -92,6 +96,13 @@ func draw(n: Int) -> Int:
 
 func chance(percent: Int) -> Bool:
     return draw(100) < percent
+
+// A type for a value. A kernel has no i8.
+func draw_type() -> Int:
+    let ty = draw(TYPES)
+    if bare && ty == I8:
+        return I16
+    return ty
 
 func bits(ty: Int) -> Int:
     if ty == I64 || ty == U64:
@@ -153,6 +164,8 @@ uses io, link:
     random = seed as u64 * 2654435761u64 + 88172645463325252u64
     count = 0
     simple = seed % 3 == 0
+    bare = !half && seed % 9 == 0
+    model = seed / 9 % MODELS
     listed = !simple && seed % 2 == 0
     let sizes = [0, 0, 0, 3, 12, 40]
     rest_words = sizes[draw(6)]
@@ -169,14 +182,22 @@ uses io, link:
     var build = t.command(compiler)
     if checker != 0:
         // See register_proof.t4 for the reason.
-        let few = ["strained=5", "strained=6", "strained=8", ""]
+        var few = ["strained=5", "strained=6", "strained=8", ""]
+        if half:
+            few = ["strained=4", "strained=4", "strained=5", ""]
         let which = seed / 8 % few.len
         if few[which].len != 0:
             t.arg(build, few[which])
     t.arg(build, "build")
+    t.arg(build, "--no-incremental")
+    if half:
+        t.arg(build, "--target=linux-x86")
     if checker != 0:
         t.arg(build, "-I")
         t.arg(build, ".")
+    if bare:
+        build_bare(build)
+        return run_bare()
     choose_option(build, seed)
     t.arg(build, "-o")
     t.path(build, t.path_in("values"))
@@ -209,6 +230,15 @@ uses io:
         n = n * 10 + wire.view_byte(digits, i) - 48
     return n
 
+func argument_is(index: Int, wanted: borrow String) -> Bool
+uses io:
+    let end = argv.read()
+    var at = argv.next_arg(0)
+    for _ in 0..<index:
+        if at < end:
+            at = argv.next_arg(at)
+    return at < end && bin.compare(argv.view(at), wire.text_view(wanted)) == 0
+
 func main() -> Int
 uses io, link:
     var arguments = 0
@@ -220,8 +250,12 @@ uses io, link:
     t.open("register_values", arguments)
     let seed = number_of(3, 1)
     let rounds = number_of(2, 160)
-    if arguments > 4:
-        checker = t.parameter(4)
+    half = argument_is(4, "linux-x86")
+    var known = 4
+    if half:
+        known = 5
+    if arguments > known:
+        checker = t.parameter(known)
     var faults = 0
     for round in 0..<rounds:
         faults += one_round(seed + round)

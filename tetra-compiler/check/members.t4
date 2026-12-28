@@ -3,6 +3,7 @@
 // by a proven private allocation. User destructors keep their own policy.
 module check.members
 
+import base.column as column
 import check.lexer as lex
 import check.cleanup as cleanup
 import check.code as ir
@@ -14,6 +15,7 @@ import base.link_inputs as link_inputs
 import check.generic as gen
 import check.loans as loans
 import check.places as places
+import check.quoted as quoted
 import check.resources as leases
 import check.sensitive as sensitive
 import check.stored as stored
@@ -38,7 +40,11 @@ pub const OPERAND: Int = 143
 pub const OPERAND_FIELD: Int = 145
 pub const OMIT: Int = 256
 var needed: Bool
-var shared_source: [4097]u8
+// The words of the parts that LENT_PART names by number.
+var part_first: column.Table
+var part_end: column.Table
+var part_notes: Int
+var shared_source: column.Table
 var staged: Int
 var staged_in: Int
 var staging_at: Int
@@ -46,6 +52,9 @@ var vacant: Int
 var rotating: Bool
 var parked_flag: Int
 var parked_rest: Int
+
+pub func lends_word(note: Int, word: Int) -> Bool:
+    return word >= column.at(part_first, note) && word < column.at(part_end, note)
 
 pub func requested() -> Bool:
     return needed
@@ -1269,7 +1278,10 @@ uses io:
                 var words = 1
                 if sym.record(ty):
                     words = sym.returned(ty)
-                ir.emit(0, offset * 4096 + words, -ir.LENT_PART)
+                column.put(part_first, part_notes, offset)
+                column.put(part_end, part_notes, offset + words)
+                ir.emit(0, part_notes, -ir.LENT_PART)
+                part_notes += 1
             ir.emit(ir.LOCAL, places.guard_slot(id), 0)
             let live = ir.emit(ir.FALSE, 0, 0)
             emit(id, ty, offset, ends)
@@ -1537,14 +1549,15 @@ uses io:
 
 // A record field can share its buffer with the local it came from. Note
 // the live locals that this drop is about to invalidate.
-func staged_sources(id: Int) -> Int:
+func staged_sources(id: Int) -> Int
+uses io:
     var i = sym.depth()
     while i > 0:
-        shared_source[i] = 0u8
+        column.put(shared_source, i, 0)
         let local = 65536 + i
         if local != id && sym.slice(sym.typ(local)) && sym.derived(id, local) &&
            !places.gone(i) && leases.references(i, leases.value()):
-            shared_source[i] = 1u8
+            column.put(shared_source, i, 1)
         i -= 1
     return id
 
@@ -1555,7 +1568,7 @@ uses io:
     var i = sym.depth()
     while i > 0:
         let local = 65536 + i
-        if shared_source[i] != 0u8 && sym.value(local) < 0 &&
+        if column.at(shared_source, i) != 0 && sym.value(local) < 0 &&
            places.guard_slot(local) == 0 && sym.flat_slice(sym.typ(local)):
             release_candidate(sym.value(local))
         i -= 1

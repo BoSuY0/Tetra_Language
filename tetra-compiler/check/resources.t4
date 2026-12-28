@@ -3,6 +3,7 @@
 // the value of an expression. The branch journal owns all mutable state.
 module check.resources
 
+import base.column as column
 import check.lexer as lex
 import base.corpus as corpus
 import base.output as bin
@@ -28,10 +29,10 @@ pub const PARAMETER: Int = 1
 pub const OWNED: Int = 2
 pub const SCOPED: Int = 4
 pub const READ_ONLY: Int = 8
-var origins: [16384]u8
-var lifetimes: [16384]Int
-var headers: [16384]Int
-var moved: [16384]Int
+var origins: column.Table
+var lifetimes: column.Table
+var headers: column.Table
+var moved: column.Table
 var block_start: Int
 var deepest: Int
 var authority: Int
@@ -40,20 +41,21 @@ var returned: Int
 var recursion: Int
 var base_return: Bool
 var depends_on_self: Bool
-var recursive_alias: [16384]u8
-var loan_origin: [16384]u16
+var recursive_alias: column.Table
+var loan_origin: column.Table
 var aliased: Bool
-var writes: [4096]Int
-var targets: [4096]Int
-var target_types: [4096]Int
+var writes: column.Table
+var targets: column.Table
+var target_types: column.Table
 var write_count: Int
 var classes: [65536]u16
-var masks: [16384]u8
-var unnamed: [16384]u8
-var fields: [16384]Int
-var children: [16384]u16
-var tails: [16384]u16
-var visited: [16384]Int
+var masks: column.Table
+var unnamed: column.Table
+var fields: column.Table
+var children: column.Table
+var tails: column.Table
+var visited: column.Table
+var searched: column.Table
 var generation: Int
 var count: Int
 var current: Int
@@ -102,7 +104,7 @@ pub func value() -> Int:
 
 // Whether the value has lists, but no island, window or frame.
 pub func lists_only() -> Bool:
-    return masks[current] as Int == VIEW
+    return column.at(masks, current) == VIEW
 
 pub func set(node: Int) -> Int:
     current = node
@@ -113,37 +115,35 @@ pub func status(start: Int) -> Int:
     inquiry = start
     return before
 
-func node(t: Int, mask: Int, column: Int, item: Int, tail: Int) -> Int
+func node(t: Int, mask: Int, lane: Int, item: Int, tail: Int) -> Int
 uses io:
-    if count >= 16383:
-        return lex.ownership(t, "resource expression limit")
     count += 1
-    recursive_alias[count] = 0u8
-    loan_origin[count] = 0u16
-    masks[count] = mask as u8
-    fields[count] = column
-    children[count] = item as u16
-    tails[count] = tail as u16
+    column.put(recursive_alias, count, 0)
+    column.put(loan_origin, count, 0)
+    column.put(masks, count, mask)
+    column.put(fields, count, lane)
+    column.put(children, count, item)
+    column.put(tails, count, tail)
     if item == 0:
         places.fresh(count)
     return count
 
-func add(t: Int, tree: Int, column: Int, item: Int) -> Int
+func add(t: Int, tree: Int, lane: Int, item: Int) -> Int
 uses io:
     if item == 0:
         return tree
-    if column == CHOICE && (tree == 0 || tree == item):
+    if lane == CHOICE && (tree == 0 || tree == item):
         return item
-    return node(t, (masks[tree] | masks[item]) as Int, column, item, tree)
+    return node(t, (column.at(masks, tree) | column.at(masks, item)) as Int, lane, item, tree)
 
 // A non-consuming call can expose a handle that still belongs to its
 // input. The alias may be used in this frame, but it cannot transfer
 // that frame's cleanup obligation to the next caller.
 func alias(t: Int, tree: Int) -> Int
 uses io:
-    if masks[tree] as Int & ISLAND == 0 || fields[tree] == ALIAS:
+    if column.at(masks, tree) & ISLAND == 0 || column.at(fields, tree) == ALIAS:
         return tree
-    return node(t, masks[tree] as Int, ALIAS, tree, 0)
+    return node(t, column.at(masks, tree), ALIAS, tree, 0)
 
 func window(t: Int) -> Int
 uses io:
@@ -191,10 +191,10 @@ pub func block(mark: Int) -> Int:
 func island(t: Int, rules: Int, floor: Int) -> Int
 uses io:
     let result = node(t, ISLAND, 0, 0, 0)
-    origins[result] = rules as u8
-    unnamed[result] = 0u8
-    lifetimes[result] = floor
-    headers[result] = 0
+    column.put(origins, result, rules)
+    column.put(unnamed, result, 0)
+    column.put(lifetimes, result, floor)
+    column.put(headers, result, 0)
     return result
 
 pub func birth(t: Int, rules: Int) -> Int
@@ -204,13 +204,13 @@ uses io:
 pub func created(t: Int) -> Int
 uses io:
     let owner = birth(t, OWNED)
-    unnamed[owner] = 1u8
+    column.put(unnamed, owner, 1)
     return owner
 
 pub func message_owner(t: Int) -> Int
 uses io:
     let rights = unique(t)
-    if rights != 0 && unnamed[identity] != 0:
+    if rights != 0 && column.at(unnamed, identity) != 0:
         return lex.ownership(t, "island transfer payload must be a local value")
     return rights
 
@@ -224,7 +224,7 @@ pub func payload_loan(t: Int, source: Int) -> Int
 uses io:
     message_view(t)
     if source > 65536:
-        loan_origin[current] = (source - 65536) as u16
+        column.put(loan_origin, current, source - 65536)
     return current
 
 pub func projected_loan(id: Int) -> Int:
@@ -233,7 +233,7 @@ pub func projected_loan(id: Int) -> Int:
     let binding = places.binding(id - 65536)
     if places.alternative(binding) != 0:
         return 0
-    let slot = loan_origin[places.source(binding)] as Int
+    let slot = column.at(loan_origin, places.source(binding))
     if slot != 0 && sym.derived(id, 65536 + slot):
         return 65536 + slot
     return 0
@@ -243,6 +243,7 @@ uses io:
     current = 0
     inquiry = 0
     count = 0
+    forget_paths()
     block_start = 0
     returned = 0
     recursion = 0
@@ -256,13 +257,13 @@ uses io:
         if item != 0:
             while first < count:
                 first += 1
-                if masks[first] == ISLAND as u8 && children[first] == 0:
+                if column.at(masks, first) == ISLAND && column.at(children, first) == 0:
                     var rights = PARAMETER
                     if sym.mode(id, i) == 3:
                         rights = OWNED
                     else if sym.mode(id, i) == 1:
                         rights = PARAMETER | READ_ONLY
-                    origins[first] = rights as u8
+                    column.put(origins, first, rights)
                     sym.attach(65537 + i, rights)
             places.assign(i + 1, item, sym.argname(id, i))
         i += 1
@@ -296,21 +297,21 @@ uses io:
 func visit(tree: Int, t: Int, reason: Int, view: Bool, subject: Int) -> Int
 uses io:
     var row = tree
-    while row != 0 && visited[row] != generation:
-        visited[row] = generation
-        if reason < 0 && recursive_alias[row] != 0:
+    while row != 0 && column.at(visited, row) != generation:
+        column.put(visited, row, generation)
+        if reason < 0 && column.at(recursive_alias, row) != 0:
             depends_on_self = true
-        let item = children[row] as Int
+        let item = column.at(children, row)
         if item == 0:
             if reason < 0:
-                if masks[row] == ISLAND as u8:
+                if column.at(masks, row) == ISLAND:
                     if identity != 0 && identity != row:
                         identity = -1
                     else:
                         identity = row
-                    authority = authority | origins[row] as Int
-                    if deepest < lifetimes[row]:
-                        deepest = lifetimes[row]
+                    authority = authority | column.at(origins, row)
+                    if deepest < column.at(lifetimes, row):
+                        deepest = column.at(lifetimes, row)
             else if reason == 0:
                 if subject != 0:
                     let state = places.dropped(row)
@@ -320,10 +321,10 @@ uses io:
             else:
                 places.finalize(row, t, reason)
         else:
-            if fields[row] == ALIAS && reason < 0:
+            if column.at(fields, row) == ALIAS && reason < 0:
                 aliased = true
             visit(item, t, reason, view, subject)
-        row = tails[row] as Int
+        row = column.at(tails, row)
     return tree
 
 pub func region() -> Int
@@ -331,7 +332,7 @@ uses io:
     identity = 0
     depends_on_self = false
     aliased = false
-    if masks[current] as Int & ISLAND == 0:
+    if column.at(masks, current) & ISLAND == 0:
         return 0
     generation += 1
     deepest = 0
@@ -349,33 +350,33 @@ pub func level() -> Int:
 // A view-only record passed to a constructor is a borrow, not a move.
 func transfer(tree: Int, t: Int, header: Int, limit: Int) -> Int
 uses io:
-    if tree == 0 || masks[tree] as Int & ISLAND == 0:
+    if tree == 0 || column.at(masks, tree) & ISLAND == 0:
         return tree
-    if visited[tree] == generation:
-        return moved[tree]
-    visited[tree] = generation
-    let item = children[tree] as Int
+    if column.at(visited, tree) == generation:
+        return column.at(moved, tree)
+    column.put(visited, tree, generation)
+    let item = column.at(children, tree)
     if item == 0:
-        if origins[tree] != OWNED as u8:
+        if column.at(origins, tree) != OWNED:
             return lex.ownership(t, "cannot transfer an island held by another scope")
         places.finalize(tree, t, places.TRANSFER)
-        var floor0 = lifetimes[tree]
-        var holder = headers[tree]
+        var floor0 = column.at(lifetimes, tree)
+        var holder = column.at(headers, tree)
         if header != 0:
             floor0 = limit
             holder = header
         let next = island(t, OWNED, floor0)
-        headers[next] = holder
-        moved[tree] = next
-    else if fields[tree] == ALIAS:
+        column.put(headers, next, holder)
+        column.put(moved, tree, next)
+    else if column.at(fields, tree) == ALIAS:
         if header != 0:
             return lex.lifetime(t, "arena value cannot escape through an alias")
-        moved[tree] = alias(t, transfer(item, t, header, limit))
+        column.put(moved, tree, alias(t, transfer(item, t, header, limit)))
     else:
-        let tail = transfer(tails[tree] as Int, t, header, limit)
+        let tail = transfer(column.at(tails, tree), t, header, limit)
         let child = transfer(item, t, header, limit)
-        moved[tree] = add(t, tail, fields[tree], child)
-    return moved[tree]
+        column.put(moved, tree, add(t, tail, column.at(fields, tree), child))
+    return column.at(moved, tree)
 
 pub func extend(t: Int, limit: Int, header: Int, ty: Int) -> Int
 uses io:
@@ -385,7 +386,8 @@ uses io:
     // mapping, even after its binding is assigned an unrelated owner.
     var i = 1
     while i <= count:
-        if masks[i] == ISLAND as u8 && children[i] == 0 && headers[i] == header:
+        if column.at(masks, i) == ISLAND && column.at(children, i) == 0 &&
+           column.at(headers, i) == header:
             places.finalize(i, t, places.RELEASED)
         i += 1
     generation += 1
@@ -416,28 +418,28 @@ uses io:
 func columns(tree: Int, ty: Int, t: Int) -> Int
 uses io:
     var row = tree
-    while row != 0 && masks[row] as Int & ISLAND != 0:
-        let item = children[row] as Int
-        let tail = tails[row] as Int
+    while row != 0 && column.at(masks, row) & ISLAND != 0:
+        let item = column.at(children, row)
+        let tail = column.at(tails, row)
         if item == 0:
             if ty != 25:
                 return 0
-            if visited[row] == generation:
+            if column.at(visited, row) == generation:
                 return lex.ownership(t, "island owner occurs in more than one field")
-            visited[row] = generation
-        else if masks[item] as Int & ISLAND != 0:
-            let column = fields[row]
-            if column == CHOICE && masks[tail] as Int & ISLAND != 0:
+            column.put(visited, row, generation)
+        else if column.at(masks, item) & ISLAND != 0:
+            let lane = column.at(fields, row)
+            if lane == CHOICE && column.at(masks, tail) & ISLAND != 0:
                 return places.ambiguous(t)
-            if column == ALIAS && !owner_only(ty):
+            if lane == ALIAS && !owner_only(ty):
                 return 0
-            if column == CHOICE || column == ALIAS:
+            if lane == CHOICE || lane == ALIAS:
                 if columns(item, ty, t) == 0:
                     return 0
             else:
-                var index = column
+                var index = lane
                 if variants.tagged(ty):
-                    index = column & 255
+                    index = projections.member(lane)
                 if !sym.record(ty) || index < 0 || index >= sym.size(ty - 32):
                     return lex.ownership(t, "unresolved island owner field")
                 if columns(item, sym.argtype(ty - 32, index), t) == 0:
@@ -504,8 +506,8 @@ uses io:
     if !dynamic && id == sym.current() && sym.typ(id) == 25:
         if current == 0:
             return lex.ownership(t, "recursive island result has no input owner")
-        set(node(t, masks[current] as Int, ALIAS, current, 0))
-        recursive_alias[current] = 1u8
+        set(node(t, column.at(masks, current), ALIAS, current, 0))
+        column.put(recursive_alias, current, 1)
     return current
 
 pub func verify_returns() -> Int
@@ -520,13 +522,14 @@ uses io:
         return lex.ownership(name, "ambiguous resource provenance for recursive return")
     return returned
 
-func includes(tree: Int, owner: Int) -> Bool:
+func includes(tree: Int, owner: Int) -> Bool
+uses io:
     var row = tree
-    while row != 0 && visited[row] != generation:
-        visited[row] = generation
-        if row == owner || includes(children[row] as Int, owner):
+    while row != 0 && column.at(visited, row) != generation:
+        column.put(visited, row, generation)
+        if row == owner || includes(column.at(children, row), owner):
             return true
-        row = tails[row] as Int
+        row = column.at(tails, row)
     return false
 
 pub func resettable(t: Int) -> Int
@@ -560,14 +563,14 @@ uses io:
 // A slice can carry an existing island identity. An ordinary slice does
 // not create one, so no ownership journal is needed for a plain array.
 func accepts(mask: Int) -> Bool:
-    if mask & VIEW != 0 && masks[current] as Int & (ISLAND | PIXELS) != 0:
+    if mask & VIEW != 0 && column.at(masks, current) & (ISLAND | PIXELS) != 0:
         return true
-    return mask & masks[current] as Int != 0
+    return mask & column.at(masks, current) != 0
 
 pub func finish(t: Int, ty: Int) -> Int
 uses io:
     let mask = shape(ty)
-    if ty == 1 && masks[current] as Int == WINDOW:
+    if ty == 1 && column.at(masks, current) == WINDOW:
         return verify(t)
     if mask == 0:
         return set(0)
@@ -592,35 +595,54 @@ pub func read(id: Int) -> Int
 uses io:
     current = 0
     if id > 65536:
-        var at = places.binding(id - 65536)
-        while at != 0:
-            current = add(sym.token(id), current, CHOICE, places.source(at))
-            at = places.alternative(at)
+        current = whole_tree(places.binding(id - 65536), sym.token(id))
     return current
 
 // Compare leaf identities, including values that came from different
 // branches. A field projection need not have the same root as its owner.
-pub func intersects(tree: Int, other: Int) -> Bool:
-    if other == 0 || masks[tree] & masks[other] == 0:
+pub func intersects(tree: Int, other: Int) -> Bool
+uses io:
+    if other == 0 || column.at(masks, tree) & column.at(masks, other) == 0:
         return false
+    generation += 1
+    note(other)
+    return noted(tree)
+
+// Values that share a part lead to it more than once. One look at each part is enough.
+func note(tree: Int) -> Int
+uses io:
     var row = tree
-    while row != 0:
-        if children[row] == 0:
-            generation += 1
-            if includes(other, row):
-                return true
-        else if intersects(children[row] as Int, other):
+    while row != 0 && column.at(visited, row) != generation:
+        column.put(visited, row, generation)
+        note(column.at(children, row))
+        row = column.at(tails, row)
+    return tree
+
+func noted(tree: Int) -> Bool
+uses io:
+    var row = tree
+    while row != 0 && column.at(searched, row) != generation:
+        column.put(searched, row, generation)
+        let item = column.at(children, row)
+        if item == 0 && column.at(visited, row) == generation || noted(item):
             return true
-        row = tails[row] as Int
+        row = column.at(tails, row)
     return false
 
-pub func references(slot: Int, tree: Int) -> Bool:
+pub func references(slot: Int, tree: Int) -> Bool
+uses io:
     return value_references(places.binding(slot), tree)
 
-func value_references(state: Int, tree: Int) -> Bool:
+func value_references(state: Int, tree: Int) -> Bool
+uses io:
+    if state == 0 || tree == 0:
+        return false
+    generation += 1
+    note(tree)
     var index = state
     while index != 0:
-        if intersects(tree, places.source(index)):
+        let value = places.source(index)
+        if column.at(masks, tree) & column.at(masks, value) != 0 && noted(value):
             return true
         index = places.alternative(index)
     return false
@@ -641,13 +663,36 @@ uses io:
         ty = sym.argtype(ty - 32, i)
     return tree
 
+var states: column.Table
+var state_trees: column.Table
+
 func whole_tree(state: Int, t: Int) -> Int
 uses io:
-    var tree = 0
+    if state == 0:
+        return 0
+    if places.alternative(state) == 0:
+        return places.source(state)
+    // The states of a binding share their older ones, and so do the trees for them. The rows of
+    // the last tree stay good as long as they say the same.
+    var n = 0
     var index = state
     while index != 0:
-        tree = add(t, tree, CHOICE, places.source(index))
+        column.put(states, n, index)
+        n += 1
         index = places.alternative(index)
+    var tree = 0
+    while n > 0:
+        n -= 1
+        let at = column.at(states, n)
+        let item = places.source(at)
+        let known = column.at(state_trees, at)
+        if tree != 0 && item != 0 && item != tree && known <= count &&
+           column.at(fields, known) == CHOICE && column.at(children, known) == item &&
+           column.at(tails, known) == tree:
+            tree = known
+        else:
+            tree = add(t, tree, CHOICE, item)
+            column.put(state_trees, at, tree)
     return tree
 
 func part_known(state: Int, whole: Int, offset: Int, part: Int, t: Int) -> Bool
@@ -792,13 +837,12 @@ pub func formal_key(id: Int, index: Int) -> Int:
 pub func consumed(loan: Int, ty: Int, offset: Int, key: Int, t: Int) -> Int
 uses io:
     if sym.managed_collection(ty):
-        if !places.lender_stands(loan):
-            return offset
         consumed_list(loan, ty, writeback.field(key, offset, t), t)
         inner_count = 0
         collect_inner(sym.item(ty), t)
         for i in 0..<inner_count:
-            consumed_list(loan, inner_types[i], writeback.field(key, -inner_types[i], t), t)
+            consumed_list(loan, column.at(inner_types, i), writeback.field(key,
+                -column.at(inner_types, i), t), t)
         return offset
     if !sym.record(ty) || sym.fixed(ty):
         return offset
@@ -822,10 +866,13 @@ uses io:
         writeback.under_lists(writeback.lent_under(loan)))
     let kept = writeback.under(writeback.changing(field),
         writeback.under_shares(writeback.lent_under(loan)))
-    let before = places.replaced(owner, loan)
-    if !before && !places.wholly_gone(owner - 65536):
+    if owner <= 65536:
+        return writeback.claim(kept, t, writeback.lender_name(loan), writeback.GLOBAL_LIST)
+    let ended = !places.lender_stands(loan)
+    let before = !ended && places.replaced(owner, loan)
+    if !ended && !before && !places.wholly_gone(owner - 65536):
         end_lent(loan, part, kept, t)
-    return end_holders(0, owner, part, condition, kept, before, t)
+    return end_holders(0, owner, ended_loan(loan, ended), part, condition, kept, before, t)
 
 // The callee gets a value that can have one list twice, and can change it in one place.
 pub func twin_passed(loan: Int, ty: Int, offset: Int, key: Int, t: Int) -> Int
@@ -838,7 +885,7 @@ uses io:
         inner_count = 0
         collect_inner(sym.item(ty), t)
         for i in 0..<inner_count:
-            let part = inner_types[i]
+            let part = column.at(inner_types, i)
             if holds_list(writeback.twin_type(loan), part, 0):
                 let changing = writeback.changing(writeback.field(key, -part, t))
                 writeback.claim(writeback.under(changing,
@@ -858,7 +905,7 @@ func written_offset(depth: Int) -> Int
 uses io:
     var offset = 0
     for i in 0..<depth:
-        offset += sym.offset(path_names[i] / 65536, path_names[i] % 65536)
+        offset += sym.offset(path_names[i] >> 16 & 65535, path_names[i] & 65535)
     return offset
 
 // End the lists with this type in the binding, if the condition holds.
@@ -901,7 +948,7 @@ uses io:
 // The type of the part that a loan names. A part of an unknown kind has the type around it.
 pub func lent_type(loan: Int) -> Int
 uses io:
-    var ty = sym.typ(writeback.lender(loan))
+    var ty = lender_type(loan)
     var i = writeback.part_path(loan) + 1
     while i > 1:
         if lex.is(i, lex.DOT) && sym.record(ty) && !sym.fixed(ty):
@@ -923,6 +970,19 @@ uses io:
         else:
             break
     return ty
+
+// The type of a lender stays known after its end, when another binding can have its place.
+func lender_type(loan: Int) -> Int
+uses io:
+    let owner = writeback.lender(loan)
+    let name = writeback.lender_name(loan)
+    if owner <= 65536 || name <= 0 || name >= writeback.INSIDE:
+        return sym.typ(owner)
+    if places.owned_by(loan, owner):
+        return column.put(lender_types, name, sym.typ(owner))
+    return column.at(lender_types, name)
+
+var lender_types: column.Table
 
 // End the lists with this type in the part of its lender that a loan names.
 func end_lent(loan: Int, part: Int, condition: Int, t: Int) -> Int
@@ -1029,14 +1089,15 @@ uses io:
             writeback.claim(writeback.joined(writeback.under_lists(writeback.lent_under(loan)),
                 under), t, sym.token(id), writeback.TWIN_LIST)
         let owner = writeback.lender(loan)
-        if i > since && owner != id && places.lender_stands(loan) &&
+        let ended = !places.lender_stands(loan)
+        if i > since && owner > 65536 && (ended || owner != id) &&
            holds_list(lent_type(loan), part, 0):
             let condition = writeback.joined(writeback.under_lists(writeback.lent_under(loan)),
                 under)
             let kept = writeback.joined(writeback.under_shares(writeback.lent_under(loan)), under)
             // A lender that the text names itself has got its due already.
-            let gone = places.wholly_gone(owner - 65536)
-            let before = places.replaced(owner, loan)
+            let gone = ended || places.wholly_gone(owner - 65536)
+            let before = !ended && places.replaced(owner, loan)
             let taken = writeback.lent_under(loan) == 0 &&
                 places.whole_element(writeback.part_path(loan))
             if writeback.lent_under(loan) != 0 || gone || before || taken ||
@@ -1045,58 +1106,132 @@ uses io:
                 // A consumed argument can still have another owner outside of the function.
                 if !before && !taken && (!gone || owner <= 65536 + sym.size(sym.current())):
                     end_lent(loan, part, kept, t)
-                end_holders(id, owner, part, condition, kept, before, t)
+                end_holders(id, owner, ended_loan(loan, ended), part, condition, kept, before, t)
         i = next
-    return end_holders(id, id, part, under, under, false, t)
+    return end_holders(id, id, 0, part, under, under, false, t)
+
+func ended_loan(loan: Int, ended: Bool) -> Int:
+    if ended:
+        return loan
+    return 0
 
 // End the lists that other bindings can have from this owner through a call.
 // Without the present value of the owner they have one that it had before. The changed binding has
 // the list under the first condition, and the owner has it as well under the second one. Two
-// bindings that both took their lists out of the owner have none in common.
-func end_holders(id: Int, owner: Int, part: Int, condition: Int, kept: Int, before: Bool,
+// bindings that both took their lists out of the owner have none in common. An owner that has ended
+// is known by the loan from it.
+func end_holders(id: Int, owner: Int, ended: Int, part: Int, condition: Int, kept: Int,
+        before: Bool,
         t: Int) -> Int
 uses io:
     for slot in 1..=sym.depth():
-        if 65536 + slot == id || 65536 + slot == owner || places.wholly_gone(slot) ||
+        if 65536 + slot == id || ended == 0 && 65536 + slot == owner || places.wholly_gone(slot) ||
            !holds_list(sym.typ(65536 + slot), part, 0):
             continue
-        if owner != id && !before && sym.derived(65536 + slot, owner):
+        if ended == 0 && owner != id && !before && sym.derived(65536 + slot, owner):
             ending_under = condition
             end_lists(slot, sym.typ(65536 + slot), part, -1, 0, t)
             ending_under = 0
             continue
+        var n = 0
         var i = places.next_alias(slot, 0)
         while i != 0:
-            let next = places.next_alias(slot, i)
             let loan = places.loan_at(i)
-            if writeback.lender(loan) == owner &&
-               (owner != id || writeback.lent_under(loan) != 0 ||
-               !sym.derived(65536 + slot, owner)) && places.lender_stands(loan) &&
-               places.replaced(owner, loan) == before &&
+            if holds_from(loan, id, owner, ended, slot) &&
+               (ended != 0 || places.replaced(owner, loan) == before) &&
                holds_list(lent_type(loan), part, 0):
-                let lent = writeback.lent_under(loan)
-                end_holder(slot, part, writeback.joined(writeback.under_shares(lent), condition), t)
-                if owner != id && writeback.under_shares(lent) != writeback.under_lists(lent) &&
-                   (kept != condition || before):
-                    end_holder(slot, part, writeback.joined(writeback.under_lists(lent), kept), t)
-            i = next
+                column.put(holder_conditions, n, writeback.lent_under(loan))
+                n += 1
+            i = places.next_alias(slot, i)
+        if n == 0:
+            continue
+        // The binding has the list if it has got it on any of these ways. The oldest one comes
+        // first, so the next question finds the conditions of this one again.
+        var lent = column.at(holder_conditions, n - 1)
+        while n > 1:
+            n -= 1
+            lent = writeback.either(lent, column.at(holder_conditions, n - 1))
+        end_holder(slot, part, writeback.joined(writeback.under_shares(lent), condition), t)
+        if owner != id && writeback.under_shares(lent) != writeback.under_lists(lent) &&
+           (kept != condition || before):
+            end_holder(slot, part, writeback.joined(writeback.under_lists(lent), kept), t)
     return id
 
-// Write the names of these fields behind the program text, like a path from a name there.
+// Whether the binding in this slot can have a list of the owner through a call.
+func holds_from(loan: Int, id: Int, owner: Int, ended: Int, slot: Int) -> Bool
+uses io:
+    if ended != 0:
+        return places.same_lender(loan, ended)
+    return writeback.lender(loan) == owner && (owner != id || writeback.lent_under(loan) != 0 ||
+        !sym.derived(65536 + slot, owner)) && places.lender_stands(loan)
+
+var holder_conditions: column.Table
+
+// The names of these fields behind the program text, like a path from a name there.
 func written_path(depth: Int) -> Int
 uses io:
     return path_text(depth, -1)
 
+// The paths of the present body: every field has a row behind the one of the fields before it. A
+// path has one text, so two notes about the same part are the same note.
+const PATH_KEYS: Int = 1024
+var path_heads: column.Table
+var path_chain: column.Table
+var path_before: column.Table
+var path_steps: column.Table
+var path_texts: column.Table
+var path_count: Int
+
+func forget_paths() -> Int
+uses io:
+    late_count = 0
+    while path_count > 0:
+        column.put(path_heads, path_key(column.at(path_before, path_count),
+            column.at(path_steps, path_count)), 0)
+        path_count -= 1
+    return path_count
+
+func path_key(before: Int, step: Int) -> Int:
+    return (before * 31 + step) & PATH_KEYS - 1
+
+// The row of the path that goes on from this one with a field, or zero for the entire binding.
+func path_row(before: Int, step: Int) -> Int
+uses io:
+    let key = path_key(before, step)
+    var i = column.at(path_heads, key)
+    while i != 0:
+        if column.at(path_before, i) == before && column.at(path_steps, i) == step:
+            return i
+        i = column.at(path_chain, i)
+    path_count += 1
+    column.put(path_before, path_count, before)
+    column.put(path_steps, path_count, step)
+    column.put(path_texts, path_count, 0)
+    column.put(path_chain, path_count, column.at(path_heads, key))
+    column.put(path_heads, key, path_count)
+    return path_count
+
 // The fields from this number on belong to an element of the list that the ones before lead to.
 func path_text(depth: Int, inside: Int) -> Int
+uses io:
+    var row = path_row(0, 0)
+    for i in 0..<depth:
+        if i == inside:
+            row = path_row(row, -1)
+        row = path_row(row, path_names[i])
+    if column.at(path_texts, row) == 0:
+        column.put(path_texts, row, new_path(depth, inside))
+    return column.at(path_texts, row)
+
+func new_path(depth: Int, inside: Int) -> Int
 uses io:
     let first = lex.span(corpus.append("_"), 1, 1)
     for i in 0..<depth:
         if i == inside:
             lex.span(corpus.append("["), 1, lex.LEFT)
             lex.span(corpus.append("]"), 1, lex.RIGHT)
-        let id = path_names[i] / 65536
-        let index = path_names[i] % 65536
+        let id = path_names[i] >> 16 & 65535
+        let index = path_names[i] & 65535
         lex.span(corpus.append("."), 1, lex.DOT)
         if sym.kind(id) == sym.TUPLE:
             let start = bin.pos()
@@ -1114,6 +1249,9 @@ uses io:
 // The change happens if the condition holds, which is known when all bodies are.
 pub func unshare(id: Int, offset: Int, part: Int, condition: Int, t: Int) -> Int
 uses io:
+    if id <= 65536:
+        return writeback.hand_out(writeback.changing_outside(part), condition)
+    change_of_global(id, part, condition, t)
     changes_argument(id - 65536, offset, condition, t)
     let state = places.binding(id - 65536)
     let since = last_value(id, offset, part)
@@ -1138,7 +1276,7 @@ uses io:
         if (lender || !nameless(held) && part_known(state, sym.typ(id), offset, part, t)) &&
            names_part(held, state, sym.typ(id), offset, part, t):
             if places.aliasing():
-                end_holders(id, 65536 + slot, part, condition, condition, false, t)
+                end_holders(id, 65536 + slot, 0, part, condition, condition, false, t)
             ending_under = condition
             if (places.matched_in(id, slot) || end_shared(slot, id, offset, part, t) == 0) &&
                condition == 0:
@@ -1150,12 +1288,101 @@ uses io:
            id - 65536 <= places.outer_slots():
             places.change_late(id - 65536, slot, offset, part, condition, t)
     if places.aliasing():
+        change_lenders(id, offset, part, since, condition, t)
         unshare_results(id, part, since, condition, t)
     return id
 
+// The list can have come from another binding in this turn of a loop, and an earlier turn can have
+// put a list of a third one there.
+func change_lenders(id: Int, offset: Int, part: Int, since: Int, condition: Int, t: Int) -> Int
+uses io:
+    if !places.looping():
+        return 0
+    var event = 0
+    if id - 65536 <= places.outer_slots() && places.from_earlier(id - 65536, 0):
+        event = places.change_passed(id - 65536, 0, false, offset, part, condition, t, 0,
+            id - 65536)
+        for slot in 1..=places.outer_slots():
+            // The value of this binding has another owner now, such as a closure.
+            if places.wholly_gone(slot) && holds_list(sym.typ(65536 + slot), part, 0):
+                places.change_late(id - 65536, slot, offset, part, condition, t)
+    var i = places.next_alias(id - 65536, 0)
+    while i != 0:
+        let loan = places.loan_at(i)
+        let from = writeback.lender(loan) - 65536
+        if i > since && from > 0 && from <= places.outer_slots() && 65536 + from != id &&
+           places.lender_stands(loan) && holds_list(lent_type(loan), part, 0) &&
+           places.from_earlier(from, i):
+            var word = 0
+            if sym.typ(65536 + from) == sym.typ(id):
+                word = offset
+            let both = writeback.joined(writeback.under_lists(writeback.lent_under(loan)),
+                condition)
+            event = places.change_passed(from, event, true, word, part, both, t, i,
+                id - 65536)
+        i = places.next_alias(id - 65536, i)
+    return id
+
+// A change of a list with this type in a variable of a loop: the variable, the token, the type and
+// the condition. The variable can get a list of a global later in the loop.
+var late_name: column.Table
+var late_token: column.Table
+var late_part: column.Table
+var late_under: column.Table
+var late_count: Int
+
+// The list with this type changes in its place, and the binding can have got it from a global,
+// which would see the change.
+func change_of_global(id: Int, part: Int, condition: Int, t: Int) -> Int
+uses io:
+    var i = places.next_loan(id - 65536, 0)
+    while i != 0:
+        if !places.parted(id - 65536, i):
+            reaches_global(places.loan_at(i), part, condition, t)
+        i = places.next_loan(id - 65536, i)
+    changed_late(id, part, condition, t)
+    i = places.next_alias(id - 65536, 0)
+    while i != 0:
+        // The next turn can take the list of this variable again.
+        let loan = places.loan_at(i)
+        if writeback.lender(loan) > 65536 && places.lender_stands(loan) &&
+           holds_list(lent_type(loan), part, 0):
+            changed_late(writeback.lender(loan), part, writeback.joined(condition,
+                writeback.under_lists(writeback.lent_under(loan))), t)
+        i = places.next_alias(id - 65536, i)
+    return id
+
+func changed_late(id: Int, part: Int, condition: Int, t: Int) -> Int
+uses io:
+    if places.turn_start(sym.token(id)) != 0:
+        column.put(late_name, late_count, sym.token(id))
+        column.put(late_token, late_count, t)
+        column.put(late_part, late_count, part)
+        column.put(late_under, late_count, condition)
+        late_count += 1
+    return id
+
+func reaches_global(loan: Int, part: Int, condition: Int, t: Int) -> Int
+uses io:
+    if writeback.lender_name(loan) < writeback.INSIDE || !holds_list(lent_type(loan), part, 0):
+        return loan
+    return writeback.claim(writeback.joined(writeback.under_shares(writeback.lent_under(loan)),
+        condition), t, writeback.lender_name(loan), writeback.GLOBAL_LIST)
+
+// The variable gets this loan. An earlier change in the loop reaches it in the next turn.
+pub func changed_before(id: Int, loan: Int) -> Int
+uses io:
+    let start = places.turn_start(sym.token(id))
+    var i = late_count
+    while start != 0 && i > 0 && column.at(late_token, i - 1) >= start:
+        i -= 1
+        if column.at(late_name, i) == sym.token(id):
+            reaches_global(loan, column.at(late_part, i), column.at(late_under, i),
+                column.at(late_token, i))
+    return id
+
 // The types of the lists that a walk through the elements of a list has met.
-const INNER: Int = 256
-var inner_types: [INNER]Int
+var inner_types: column.Table
 var inner_count: Int
 
 // The callee gets this list and can change the lists in its elements. Without a parameter it does.
@@ -1164,7 +1391,7 @@ uses io:
     inner_count = 0
     collect_inner(sym.item(ty), t)
     for i in 0..<inner_count:
-        let part = inner_types[i]
+        let part = column.at(inner_types, i)
         var condition = 0
         if source > 0:
             condition = writeback.under(writeback.changing(writeback.field(source, -part, t)), 0)
@@ -1177,11 +1404,9 @@ uses io:
         return collect_inner(sym.argtype(ty - 32, 0), t)
     if sym.managed_collection(ty):
         for i in 0..<inner_count:
-            if inner_types[i] == ty:
+            if column.at(inner_types, i) == ty:
                 return ty
-        if inner_count >= INNER:
-            return lex.lifetime(t, "too many types of lists in one list")
-        inner_types[inner_count] = ty
+        column.put(inner_types, inner_count, ty)
         inner_count += 1
         return collect_inner(sym.item(ty), t)
     if !sym.record(ty) || sym.callable(ty):
@@ -1197,8 +1422,8 @@ uses io:
     inner_count = 0
     collect_inner(ty, 0)
     for i in 0..<inner_count:
-        let change = writeback.changing(writeback.field(from, -inner_types[i], 0))
-        writeback.hand_out(writeback.changing(writeback.field(to, -inner_types[i], 0)),
+        let change = writeback.changing(writeback.field(from, -column.at(inner_types, i), 0))
+        writeback.hand_out(writeback.changing(writeback.field(to, -column.at(inner_types, i), 0)),
             writeback.under(change, 0))
     return ty
 
@@ -1207,19 +1432,20 @@ uses io:
 pub func left_outside(loan: Int, condition: Int, t: Int) -> Int
 uses io:
     let owner = writeback.lender(loan)
-    if places.wholly_gone(owner - 65536):
+    let ended = !places.lender_stands(loan)
+    if !ended && places.wholly_gone(owner - 65536):
         return loan
     inner_count = 0
     collect_inner(lent_type(loan), t)
     for i in 0..<inner_count:
-        let part = inner_types[i]
+        let part = column.at(inner_types, i)
         let both = writeback.under(writeback.changing_outside(part), condition)
-        if lent_by_caller(owner - 65536):
+        if !ended && lent_by_caller(owner - 65536):
             // The caller learns the same from this call.
             places.change_under(owner - 65536, writeback.part_path(loan), both, t)
-        else:
+        else if !ended:
             end_lent(loan, part, both, t)
-        end_holders(0, owner, part, both, both, false, t)
+        end_holders(0, owner, ended_loan(loan, ended), part, both, both, false, t)
     return loan
 
 // Two parts of globals can have one list of this type. No function may change such a list there.
@@ -1228,7 +1454,8 @@ uses io:
     inner_count = 0
     collect_inner(ty, t)
     for i in 0..<inner_count:
-        writeback.claim(writeback.under(writeback.changing_outside(inner_types[i]), condition), t,
+        writeback.claim(writeback.under(writeback.changing_outside(column.at(inner_types, i)),
+            condition), t,
             name, writeback.TWIN_LIST)
     return ty
 
@@ -1238,7 +1465,7 @@ uses io:
     inner_count = 0
     collect_inner(lent, 0)
     for i in 0..<inner_count:
-        if places_for(ty, inner_types[i], 0) > 1:
+        if places_for(ty, column.at(inner_types, i), 0) > 1:
             return true
     return false
 
@@ -1261,6 +1488,7 @@ pub func change_inner(id: Int, part: Int, condition: Int, t: Int) -> Int
 uses io:
     if id <= 65536:
         return writeback.hand_out(writeback.changing_outside(part), condition)
+    change_of_global(id, part, condition, t)
     changes_argument(id - 65536, -part, condition, t)
     if places.looping() && id - 65536 <= places.outer_slots():
         for slot in 1..=places.outer_slots():
@@ -1268,6 +1496,7 @@ uses io:
                holds_list(sym.typ(65536 + slot), part, 0):
                 places.change_late(id - 65536, slot, 0, part, condition, t)
     if places.aliasing():
+        change_lenders(id, 0, part, 0, condition, t)
         unshare_results(id, part, 0, condition, t)
     return id
 
@@ -1300,7 +1529,8 @@ uses io:
         return sym.consume(id, t)
     let at = places.binding(id - 65536)
     let key = places.source(at)
-    if places.alternative(at) != 0 || masks[key] as Int != VIEW || children[key] != 0 ||
+    if places.alternative(at) != 0 || column.at(masks, key) != VIEW ||
+       column.at(children, key) != 0 ||
        !places.transferred(key):
         return sym.consume(id, t)
     sym.consume_field(id, t)
@@ -1322,7 +1552,7 @@ uses io:
     while at != 0:
         let old = places.source(at)
         at = places.alternative(at)
-        if masks[old] as Int == VIEW:
+        if column.at(masks, old) == VIEW:
             renew_lists(id, old, t)
     return id
 
@@ -1330,14 +1560,14 @@ func renew_lists(id: Int, tree: Int, t: Int) -> Int
 uses io:
     var row = tree
     while row != 0:
-        if children[row] != 0:
-            renew_lists(id, children[row] as Int, t)
+        if column.at(children, row) != 0:
+            renew_lists(id, column.at(children, row), t)
         else if places.transferred(row) && !intersects(current, row):
             for slot in 1..<sym.depth() + 1:
                 if slot + 65536 != id && !places.gone(slot) && references(slot, row):
                     places.invalidate(slot, t)
             places.revive(row, t)
-        row = tails[row] as Int
+        row = column.at(tails, row)
     return tree
 
 // Invalidate aliases, not the old resource itself. After a conditional
@@ -1353,7 +1583,8 @@ uses io:
         return id
     let incoming = current
     let old = read(id)
-    let owned = sym.slice(ty) && masks[old] as Int == VIEW || owner_only(ty) && region() == OWNED
+    let owned = sym.slice(ty) && column.at(masks, old) == VIEW || owner_only(ty) &&
+        region() == OWNED
     set(incoming)
     if old != 0 && incoming == old:
         return id
@@ -1373,7 +1604,7 @@ uses io:
 pub func escape(t: Int, ty: Int, returning: Bool) -> Int
 uses io:
     if turns.active():
-        turns.escape(t, ty, masks[current] as Int & PIXELS != 0, returning)
+        turns.escape(t, ty, column.at(masks, current) & PIXELS != 0, returning)
     return ty
 
 pub func capture(id: Int, t: Int) -> Int
@@ -1386,7 +1617,7 @@ uses io:
     return id
 
 func handle(ty: Int) -> Bool:
-    return ty == 1 && masks[current] as Int == WINDOW
+    return ty == 1 && column.at(masks, current) == WINDOW
 
 pub func bind(id: Int, ty: Int) -> Int
 uses io:
@@ -1394,7 +1625,7 @@ uses io:
         escape(sym.token(id), ty, false)
     if id > 65536 && (shape(ty) != 0 || handle(ty)):
         if ty == 25 && region() == OWNED && identity > 0:
-            unnamed[identity] = 0u8
+            column.put(unnamed, identity, 0)
         if current == 0 && sym.slice(ty):
             // Keep the original binding behind a field projection, so
             // dropping a record can revoke just that slice's aliases.
@@ -1407,40 +1638,40 @@ uses io:
             places.assign(slot, current, sym.token(id))
     return id
 
-pub func field(tree: Int, column: Int, t: Int) -> Int
+pub func field(tree: Int, lane: Int, t: Int) -> Int
 uses io:
     var row = tree
     var result: Int = 0
     while row != 0:
-        let item = children[row] as Int
+        let item = column.at(children, row)
         if item == 0:
             return add(t, result, CHOICE, row)
-        if fields[row] == column:
+        if column.at(fields, row) == lane:
             return add(t, result, CHOICE, item)
-        if fields[row] == CHOICE:
-            result = add(t, result, CHOICE, field(item, column, t))
-        if fields[row] == ALIAS:
-            result = add(t, result, CHOICE, alias(t, field(item, column, t)))
-        row = tails[row] as Int
+        if column.at(fields, row) == CHOICE:
+            result = add(t, result, CHOICE, field(item, lane, t))
+        if column.at(fields, row) == ALIAS:
+            result = add(t, result, CHOICE, alias(t, field(item, lane, t)))
+        row = column.at(tails, row)
     return result
 
-pub func project(tree: Int, column: Int, t: Int) -> Int
+pub func project(tree: Int, lane: Int, t: Int) -> Int
 uses io:
-    if masks[tree] as Int & WINDOW != 0:
+    if column.at(masks, tree) & WINDOW != 0:
         generation += 1
         visit(tree, t, 0, false, 0)
-    return set(field(tree, column, t))
+    return set(field(tree, lane, t))
 
-pub func member(tree: Int, column: Int, t: Int) -> Int
+pub func member(tree: Int, lane: Int, t: Int) -> Int
 uses io:
-    return add(t, tree, column, current)
+    return add(t, tree, lane, current)
 
 pub func optional(t: Int, ty: Int) -> Int
 uses io:
     // An ordinary record snapshot can still be backed by a live local
     // slice. It borrows that allocation independently of the record. For
     // owned leaves retain their identity so dropping the owner revokes it.
-    if sym.record(ty) && masks[current] as Int == VIEW:
+    if sym.record(ty) && column.at(masks, current) == VIEW:
         var i = sym.depth()
         while i > 0:
             let id = 65536 + i
@@ -1452,26 +1683,26 @@ uses io:
 
 // The physical ABI reuses a column for cases of equal type. Keep case
 // identity in the ownership tree until a pattern selects a single arm.
-pub func variant(tree: Int, tag: Int, column: Int, t: Int) -> Int
+pub func variant(tree: Int, tag: Int, lane: Int, t: Int) -> Int
 uses io:
-    return add(t, tree, projections.key(tag, column), current)
+    return add(t, tree, projections.key(tag, lane), current)
 
 func arm(tree: Int, tag: Int, t: Int) -> Int
 uses io:
     var row = tree
     var result = 0
     while row != 0:
-        let item = children[row] as Int
+        let item = column.at(children, row)
         if item == 0:
             return add(t, result, CHOICE, row)
-        let key = fields[row]
+        let key = column.at(fields, row)
         if key == CHOICE:
             result = add(t, result, CHOICE, arm(item, tag, t))
         else if key == ALIAS:
             result = add(t, result, CHOICE, alias(t, arm(item, tag, t)))
-        else if key < 256 || key / 256 == tag + 1:
-            result = add(t, result, key & 255, item)
-        row = tails[row] as Int
+        else if projections.belongs(key, tag):
+            result = add(t, result, projections.member(key), item)
+        row = column.at(tails, row)
     return result
 
 pub func select(tag: Int, t: Int) -> Int
@@ -1481,7 +1712,7 @@ uses io:
 pub func validate_message(t: Int, tag: Int) -> Int
 uses io:
     let tree = arm(current, tag, t)
-    if masks[tree] as Int & (ISLAND | VIEW) == (ISLAND | VIEW):
+    if column.at(masks, tree) & (ISLAND | VIEW) == (ISLAND | VIEW):
         return lex.ownership(t, "message slice must belong to its moved island")
     return tree
 
@@ -1491,8 +1722,6 @@ func update(tree: Int, ty: Int, path: Int, item: Int, depth: Int) -> Int
 uses io:
     if !lex.is(path + 1, lex.DOT):
         return item
-    if depth > 64:
-        return lex.ownership(path, "resource projection limit")
     let owner = ty - 32
     let index = sym.field(owner, path + 2)
     var result = 0
@@ -1530,13 +1759,11 @@ uses io:
         return tree
     let ty = sym.argtype(id, index)
     if mode == 2 && (ty < 0 || shape(ty) & VIEW != 0):
-        if write_count >= 4096:
-            return lex.ownership(t, "too many pending mutable arguments")
-        targets[write_count] = sym.lookup(sym.owner(sym.current()), t)
-        target_types[write_count] = ty
-        writes[write_count] = t
+        column.put(targets, write_count, sym.lookup(sym.owner(sym.current()), t))
+        column.put(target_types, write_count, ty)
+        column.put(writes, write_count, t)
         write_count += 1
-    if masks[current] as Int & ISLAND != 0 && shape(ty) & ISLAND == 0:
+    if column.at(masks, current) & ISLAND != 0 && shape(ty) & ISLAND == 0:
         // Distinct slice element types cannot be swapped. Keep alternatives
         // of the same type, including those arriving through a projection.
         if sym.slice(ty):
@@ -1552,10 +1779,10 @@ uses io:
     let saved = current
     while write_count > mark0:
         write_count -= 1
-        let target = targets[write_count]
-        let t = writes[write_count]
-        if sym.slice(target_types[write_count]):
-            set(field(tree, target_types[write_count], t))
+        let target = column.at(targets, write_count)
+        let t = column.at(writes, write_count)
+        if sym.slice(column.at(target_types, write_count)):
+            set(field(tree, column.at(target_types, write_count), t))
             if current == 0:
                 continue
         else:
@@ -1564,7 +1791,7 @@ uses io:
         if target <= 65536 + floor() || sym.inout_binding(target):
             return lex.lifetime(t, "cannot store an island view in an outer binding")
         if lex.is(t + 1, lex.DOT):
-            assign_field(target, t, target_types[write_count])
+            assign_field(target, t, column.at(target_types, write_count))
         else:
             bind(target, sym.typ(target))
         sym.attach(target, rights)
@@ -1573,11 +1800,11 @@ uses io:
 // Present consumes the pixel lease, never the window itself. A raw host
 // handle and a reconstructed Surface retain the same close identity.
 pub func surface_arg(name: Int, index: Int, pending: Int) -> Int:
-    let mask = masks[current] as Int
+    let mask = column.at(masks, current)
     if index == 0 && mask & WINDOW != 0 && lex.eq(name, "surface_close"):
         // The primitive ABI accepts an unowned Int and reports invalid
         // descriptors via its return code. Only a Surface owns a lease.
-        if fields[current] == RAW_HANDLE:
+        if column.at(fields, current) == RAW_HANDLE:
             return pending
         return current
     if index == 1 && mask & PIXELS != 0 && lex.eq(name, "surface_present_rgba"):
@@ -1611,9 +1838,9 @@ uses io:
             var i = 1
             while i <= paths.part(source):
                 let key = paths.part(source + i)
-                if key >= 256:
-                    item = arm(item, key / 256 - 1, t)
-                item = field(item, key & 255, t)
+                if projections.tag(key) >= 0:
+                    item = arm(item, projections.tag(key), t)
+                item = field(item, projections.member(key), t)
                 i += 1
             let dest = paths.output(row)
             i = paths.part(dest)
@@ -1633,7 +1860,7 @@ uses io:
     if turns.begin(id) && index == 0:
         return frame(t, current)
     if sym.kind(id) == 6 && turns.direct(id + 32) == turns.FRAME && index == 4:
-        if masks[current] as Int & PIXELS == 0:
+        if column.at(masks, current) & PIXELS == 0:
             set(add(t, current, CHOICE, node(t, PIXELS, 0, 0, 0)))
     if current == 0 && sym.kind(id) == 6 && sym.slice(sym.argtype(id, index)):
         message_view(t)
@@ -1641,10 +1868,11 @@ uses io:
         return tree
     if sym.kind(id) == 6:
         let ty = sym.argtype(id, index)
-        if index == 0 && fields[current] == RAW_HANDLE && turns.direct(id + 32) == turns.WINDOW:
+        if index == 0 && column.at(fields, current) == RAW_HANDLE &&
+           turns.direct(id + 32) == turns.WINDOW:
             // A constructed Surface and all copies of its Int share the
             // same leaf. Its close now invalidates the other projections.
-            fields[current] = 0
+            column.put(fields, current, 0)
         if sym.record(ty) && shape(ty) & ISLAND != 0:
             generation += 1
             set(transfer(current, t, 0, 0))
@@ -1673,10 +1901,10 @@ uses io:
         return tree
     if sym.kind(id) != 7 && !accepts(shape(sym.typ(id))):
         return tree
-    if masks[current] as Int == VIEW && mode == 1 && !sym.borrowed_result(id):
+    if column.at(masks, current) == VIEW && mode == 1 && !sym.borrowed_result(id):
         // The callee cannot export a borrowed parameter in an owning result.
         return tree
-    if sym.island_result(id) && masks[current] as Int & ISLAND != 0:
+    if sym.island_result(id) && column.at(masks, current) & ISLAND != 0:
         set(alias(t, current))
     let head = paths.first(id)
     if head != 0:

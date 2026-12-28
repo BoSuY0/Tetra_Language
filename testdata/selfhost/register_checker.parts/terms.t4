@@ -41,6 +41,16 @@ const CHOICE: Int = 20
 const PATCHED: Int = 21
 // opcode | width << 16, and both operands.
 const REAL: Int = 22
+// The flags of an operation for its carry: the operation, both operands and the carry before it.
+// And the result of an operation with a carry, with the same pieces.
+const CARRY: Int = 23
+const CARRIED: Int = 24
+// The upper half of a product: whether it has a sign, and both operands.
+const PRODUCT: Int = 25
+// Two comparisons, which only tell whether both found the same.
+const BOTH: Int = 26
+// A value whose bits moved, with bits of another one: the operation, both and the count.
+const PAIR: Int = 27
 
 // The names.
 const ENTERS: Int = 1
@@ -109,6 +119,8 @@ uses io:
 
 func number(low: Int, high: Int) -> Int
 uses io:
+    if narrow:
+        return term(NUMBER, low, 0, 0, 0)
     return term(NUMBER, low, high, 0, 0)
 
 func signed_number(n: Int) -> Int
@@ -146,7 +158,7 @@ uses io:
 
 func half(t: Int) -> Int
 uses io:
-    if t == 0 || short(t):
+    if narrow || t == 0 || short(t):
         return t
     let what = piece(t, 0)
     if what == NUMBER:
@@ -168,7 +180,7 @@ uses io:
 func extended(size: Int, signs: Bool, t0: Int) -> Int
 uses io:
     var t = t0
-    var again = size < 8
+    var again = size < word
     while again:
         let outer = piece(t, 0)
         again = false
@@ -184,7 +196,7 @@ uses io:
         else if outer == SUM && half(t) != t:
             t = half(t)
             again = true
-    if size >= 8:
+    if size >= word:
         return t
     let what = piece(t, 0)
     if what == NUMBER:
@@ -218,7 +230,7 @@ uses io:
     if base != 0 && index == 0 && piece(base, 0) == SUM && piece(base, 1) & 15 == width:
         // One sum with both offsets, if that is a number of 32 bits.
         let all = offset as i64 + piece(base, 4) as i64
-        if all as Int as i64 == all:
+        if narrow || all as Int as i64 == all:
             offset = all as Int
             index = piece(base, 3)
             scale = piece(base, 1) >> 4
@@ -264,6 +276,8 @@ uses io:
         b = kept
     if a == b && (operation == select.XOR || operation == select.SUBTRACT):
         return number(0, 0)
+    if operation == select.AND && width == 4 && constant(a) && constant(b):
+        return number(piece(a, 1) & piece(b, 1), 0)
     if operation == select.AND && width == 4 && constant(b) &&
        (piece(b, 1) == 255 || piece(b, 1) == 65535):
         if piece(b, 1) == 255:
@@ -286,7 +300,50 @@ func shifted(operation: Int, width: Int, a: Int, count: Int) -> Int
 uses io:
     if operation == select.SHIFT_LEFT && count > 0 && count < 4:
         return sum(width, 0, a, count, 0)
+    if narrow && operation == select.SHIFT_SIGNED && count == 31:
+        return signs(width, a)
     return term(SHIFT, operation | width << 8, sized(a, width), number(count, 0), 0)
+
+// The word above a number.
+func signs(width: Int, a: Int) -> Int
+uses io:
+    if narrow && constant(a):
+        return number(piece(a, 1) >> 31, 0)
+    return term(SIGNS, width, sized(a, width), 0, 0)
+
+const NEGATED: Int = 100
+
+func commutes(operation: Int) -> Bool:
+    return operation == select.ADD || operation == select.ADD_CARRY
+
+// The flags of a sum, a difference or a negation. Only the carry matters.
+func carry(operation: Int, a: Int, b: Int, before: Int) -> Int
+uses io:
+    if commutes(operation) && b < a:
+        return term(CARRY, operation, b, a, before)
+    return term(CARRY, operation, a, b, before)
+
+func carried(operation: Int, a: Int, b: Int, before: Int) -> Int
+uses io:
+    if commutes(operation) && b < a:
+        return term(CARRIED, operation, b, a, before)
+    return term(CARRIED, operation, a, b, before)
+
+func product(signed: Bool, a: Int, b: Int) -> Int
+uses io:
+    var how = 0
+    if signed:
+        how = 1
+    if b < a:
+        return term(PRODUCT, how, b, a, 0)
+    return term(PRODUCT, how, a, b, 0)
+
+func paired(left_way: Bool, a: Int, b: Int, count: Int) -> Int
+uses io:
+    var how = 0
+    if left_way:
+        how = 1
+    return term(PAIR, how, a, b, count)
 
 func shifted_by(operation: Int, width: Int, a: Int, count: Int) -> Int
 uses io:
@@ -305,6 +362,13 @@ uses io:
         how += 256
     return term(QUOTIENT, how, sized(a, width), sized(b, width), 0)
 
+// The upper half of a product with 128 bits.
+func upper_product(unsigned: Bool, a: Int, b: Int) -> Int
+uses io:
+    if unsigned:
+        return term(QUOTIENT, 768, a, b, 0)
+    return term(QUOTIENT, 512, a, b, 0)
+
 func read(size: Int, address: Int) -> Int
 uses io:
     return term(READ, size, address, present, 0)
@@ -322,8 +386,10 @@ uses io:
 // Only equality with zero holds for each way to test some bits.
 func decided(cc: Int, t: Int) -> Int
 uses io:
-    if piece(t, 0) == TESTED && cc & 14 != 4:
+    if (piece(t, 0) == TESTED || piece(t, 0) == BOTH) && cc & 14 != 4:
         complain("a test of bits decides about an order")
+    if piece(t, 0) == CARRY && cc & 14 != 12 && cc & 14 != 2:
+        complain("a carry decides about something else than an order")
     return t
 
 func verdict(cc: Int, flags: Int) -> Int

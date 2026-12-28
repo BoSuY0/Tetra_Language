@@ -16,7 +16,7 @@ uses io:
     bin.raw("    if core.fs_exists(\"README.md\", cap):\n")
     bin.raw("        return 0\n")
     bin.raw("    return 1\n")
-    return probe.reject(str.capture(at), "exe", "capability acquisition requires unsafe")
+    return probe.reject(str.capture(at), "exe", "'core.cap_io' is only allowed in unsafe blocks")
 
 pub func network_access() -> Int
 uses io:

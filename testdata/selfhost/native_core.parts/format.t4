@@ -168,7 +168,7 @@ uses io, link:
     require(includes(stdout(), "Checked"), "missing interface check")
     ok("build --interface-only core/fmt/src/lib.tetra")
     require(includes(stdout(), "Interface-only"), "missing interface build")
-    failed("check core/fmt/src/lib.tetra", "missing main")
+    ok("check core/fmt/src/lib.tetra")
     format_errors()
     format_writes()
     main_source(RAW)

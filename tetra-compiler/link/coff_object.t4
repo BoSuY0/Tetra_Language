@@ -33,7 +33,8 @@ func relocations() -> Int:
         i += 1
     return bin.pos()
 
-func symbols() -> Int:
+func symbols() -> Int
+uses io:
     let table = bin.pos()
     bin.patch(8, table)
     bin.patch(12, rel.count() + 1)

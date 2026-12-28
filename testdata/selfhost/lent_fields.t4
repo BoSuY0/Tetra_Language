@@ -1,0 +1,454 @@
+// Random loops over records and lists that a caller has lent: numbers and lists in one record,
+// arrays that are a part of it, lists of records with and without a list of their own, and lists
+// that change or change places while the loop runs. The compiler keeps the start and the length of
+// such a list in registers over a loop and a field over one block. A build with `-g` keeps nothing,
+// so its answers are the right ones. With the allocator `arena` nobody counts owners, so no call
+// tells the compiler that a list moves.
+//
+// Arguments: COMPILER DIRECTORY [ROUNDS [SEED]]. One round is one program with 12 functions.
+module lent_fields
+
+import backend_tool as t
+import base.output as bin
+import base.argv as argv
+import base.spelling as str
+import lib.core.wire as wire
+
+const FUNCTIONS: Int = 12
+const DEEPEST: Int = 3
+
+var random: u64
+var names: Int
+// The counters of the loops around the statement.
+var counters: [8]Int
+var loops: Int
+// The record of a list that the present block has taken out, or zero.
+var taken: Int
+// Lists change places in this function. The checker then refuses to lend both boxes to another one.
+var exchanging: Bool
+// Which function this is: its loops can call the earlier ones.
+var present: Int
+
+func draw(n: Int) -> Int:
+    random = random ^ random << 13
+    random = random ^ random >> 7
+    random = random ^ random << 17
+    return ((random >> 11) as Int & 2147483647) % n
+
+func chance(percent: Int) -> Bool:
+    return draw(100) < percent
+
+func name(letter: borrow String, n: Int) -> Int:
+    bin.raw(letter)
+    return bin.number(n)
+
+func line(level: Int) -> Int:
+    bin.byte0(10)
+    for _ in 0..<level:
+        bin.raw("    ")
+    return level
+
+func one_of(texts: borrow []String) -> Int:
+    return bin.raw(texts[draw(texts.len)])
+
+// The records and what every program does with them. The two boxes of `work` can have lists of
+// different lengths.
+func write_start() -> Int:
+    bin.raw("struct Row:\n    key: Int\n    small: u8\n    wide: i64\n")
+    bin.raw("\nstruct Inner:\n    count: Int\n    items: []Int\n    room: [4]Int\n")
+    bin.raw("\nstruct Box:\n    count: Int\n    items: []Int\n    bytes: []u8\n")
+    bin.raw("    room: [4]Int\n    last: Int\n    tiny: [4]u8\n")
+    bin.raw("    inner: Inner\n    flag: Bool\n")
+    bin.raw("\nstruct One:\n    x: Int\n\nstruct Bag:\n    key: Int\n    items: []Int\n")
+    bin.raw("    one: One\n    ones: [3]One\n")
+    bin.raw("\nfunc list(n: Int, size: Int) -> []Int\nuses alloc, mem:")
+    bin.raw("\n    var made = core.make_i32(size)\n    for i in 0..<size:")
+    bin.raw("\n        made[i] = n * 7 + i\n    return made\n")
+    bin.raw("\nfunc box(n: Int) -> Box\nuses alloc, mem:")
+    bin.raw("\n    let inner = Inner(count: n, items: list(n + 1, 8), room: [n, 1, 2, 3])")
+    bin.raw("\n    return Box(count: n, items: list(n, 8 + n % 3), bytes: core.make_u8(8),")
+    bin.raw("\n        room: [4, n, 6, 7], last: 3, tiny: [1u8, 2u8, 3u8, 4u8],")
+    bin.raw("\n        inner: inner, flag: n > 2)\n")
+    bin.raw("\nfunc ints(v: borrow []Int) -> Int\nuses mem:\n    var h = v.len")
+    bin.raw("\n    for i in 0..<v.len:\n        h = (h * 31 + v[i]) & 1048575\n    return h\n")
+    bin.raw("\nfunc sum(b: borrow Box) -> Int\nuses mem:")
+    bin.raw("\n    var h = ints(b.items) * 3 + ints(b.inner.items) + b.count + b.last * 5")
+    bin.raw("\n    for i in 0..<8:\n        h = (h * 33 + b.bytes[i] as Int) & 1048575")
+    bin.raw("\n    for i in 0..<4:")
+    bin.raw("\n        h = h * 5 + b.room[i] * 3 + b.inner.room[i] + b.tiny[i] as Int")
+    bin.raw("\n    if b.flag:\n        h += 1\n    return (h + b.inner.count) & 1048575\n")
+    bin.raw("\nfunc add(b: inout Box, c: Int) -> void\nuses mem:")
+    bin.raw("\n    b.items[b.count & 7] = c\n    b.count += 1\n")
+    bin.raw("\nfunc raise(n: inout Int, v: inout []Int, by: Int) -> void\nuses mem:")
+    bin.raw("\n    v[n & 7] = by\n    n = n + by & 1023\n    v[n & 7] += 1\n")
+    bin.raw("\nfunc renew(b: inout Box, n: Int) -> Int\nuses alloc, mem:")
+    bin.raw("\n    if n > 900:\n        return renew(b, n - 900)")
+    return bin.raw("\n    b.items = list(n, 9)\n    b.count = n & 15\n    return b.items[n & 7]\n")
+
+func box_text() -> Int:
+    if chance(70):
+        return bin.raw("b")
+    return bin.raw("c")
+
+func number_place() -> Int:
+    box_text()
+    return one_of([".count", ".last", ".inner.count", ".room[1]", ".room[2]", ".inner.room[3]"])
+
+func list_text(writes: Bool) -> Int:
+    if chance(20):
+        return bin.raw("v")
+    if !writes && chance(20):
+        return bin.raw("w")
+    box_text()
+    return one_of([".items", ".inner.items"])
+
+func room_text() -> Int:
+    box_text()
+    return one_of([".room", ".inner.room"])
+
+func index_text(limit: Int) -> Int:
+    if loops != 0 && chance(50):
+        name("i", counters[draw(loops)])
+    else if chance(50):
+        bin.raw("(")
+        number_place()
+        bin.raw(")")
+    else:
+        bin.raw("t")
+    return name(" & ", limit)
+
+func value_text(size: Int) -> Int:
+    if taken != 0 && chance(40):
+        name("r", taken)
+        if chance(60):
+            bin.raw(".items[")
+            index_text(7)
+            return bin.raw("]")
+        return one_of([".key", ".items.len", ".one.x", ".ones[1].x", ".ones[2].x"])
+    let way = draw(9)
+    if way == 0 && chance(30):
+        box_text()
+        return one_of([".tiny[0] as Int", ".tiny[1] as Int", ".tiny[3] as Int"])
+    if way < 2 || size == 0:
+        return number_place()
+    if way < 4:
+        list_text(false)
+        bin.raw("[")
+        index_text(7)
+        return bin.raw("]")
+    if way == 4:
+        room_text()
+        bin.raw("[")
+        index_text(3)
+        return bin.raw("]")
+    if way == 5:
+        list_text(false)
+        return bin.raw(".len")
+    if way == 6:
+        one_of(["rows[", "more["])
+        index_text(3)
+        return one_of(["].key", "].small as Int", "].wide as Int"])
+    bin.raw("(")
+    value_text(size - 1)
+    one_of([" + ", " - ", " ^ ", " * 3 + "])
+    value_text(size - 1)
+    return bin.raw(" & 4095)")
+
+func assign(level: Int) -> Int:
+    line(level)
+    let way = draw(8)
+    if way < 3:
+        number_place()
+    else if way < 6:
+        list_text(true)
+        bin.raw("[")
+        index_text(7)
+        bin.raw("]")
+    else:
+        room_text()
+        bin.raw("[")
+        index_text(3)
+        bin.raw("]")
+    one_of([" = ", " = ", " += "])
+    if chance(15):
+        return bin.number(draw(3))
+    return value_text(2)
+
+// Two lists change places.
+func exchange(level: Int) -> Int:
+    names += 1
+    line(level)
+    name("let x", names)
+    bin.raw(" = b.items")
+    line(level)
+    bin.raw("b.items = c.inner.items")
+    line(level)
+    return name("c.inner.items = x", names)
+
+// A loop that begins with a whole element, which has a list of its own.
+func take_elements(level: Int) -> Int:
+    names += 1
+    let n = names
+    line(level)
+    name("var k", n)
+    bin.raw(" = 0")
+    line(level)
+    bin.raw("while true:")
+    line(level + 1)
+    name("let j", n)
+    name(" = (k", n)
+    bin.raw(" + t) & 3")
+    line(level + 1)
+    name("var r", n)
+    name(" = bags[j", n)
+    bin.raw("]")
+    taken = n
+    for _ in 0..<draw(3) + 2:
+        line(level + 1)
+        if chance(50):
+            bin.raw("if ")
+            value_text(1)
+            bin.raw(" & 1 == 0:")
+            line(level + 2)
+        if chance(30):
+            name("r", n)
+            one_of([".key = ", ".one.x = ", ".ones[t & 1].x = ", ".ones[2].x = "])
+        else if chance(30):
+            name("r", n)
+            bin.raw(".items[")
+            index_text(7)
+            bin.raw("] = ")
+        else:
+            bin.raw("t = t * 3 & 65535 ^ ")
+        value_text(1)
+    taken = 0
+    line(level + 1)
+    name("bags[j", n)
+    name("] = r", n)
+    line(level + 1)
+    name("k", n)
+    bin.raw(" += 1")
+    line(level + 1)
+    name("if k", n)
+    name(" > ", draw(6))
+    bin.raw(":")
+    line(level + 2)
+    return bin.raw("break")
+
+// The lists change: a new one, two that change places, or one that a function changes.
+func change(level: Int) -> Int:
+    line(level)
+    let way = draw(6)
+    if way == 0:
+        box_text()
+        one_of([".items", ".inner.items"])
+        bin.raw(" = list(t & 63, ")
+        bin.number(draw(3) + 8)
+        return bin.raw(")")
+    if way == 1:
+        bin.raw("t += renew(")
+        box_text()
+        return bin.raw(", t & 255)")
+    if way == 2:
+        bin.raw("add(")
+        box_text()
+        bin.raw(", ")
+        value_text(1)
+        return bin.raw(")")
+    if way == 3:
+        let which = one_of(["raise(b.count, b.items, ", "raise(c.last, b.inner.items, ",
+            "raise(b.inner.count, v, "])
+        value_text(1)
+        bin.raw(")")
+        return which
+    if way == 4 && present != 0 && !exchanging:
+        name("t += work", draw(present))
+        return bin.raw("(b, c, v, w, rows, more, bags, t & 7)")
+    one_of(["v", "b.items", "c.inner.items"])
+    bin.raw(" = list(t & 31, 8)")
+    return way
+
+func write_row(level: Int) -> Int:
+    line(level)
+    bin.raw("rows[")
+    index_text(3)
+    bin.raw("] = ")
+    if chance(50):
+        bin.raw("more[")
+        index_text(3)
+        return bin.raw("]")
+    bin.raw("Row(key: ")
+    value_text(1)
+    bin.raw(", small: (")
+    value_text(1)
+    bin.raw(" & 255) as u8, wide: t as i64)")
+    return level
+
+func block(level: Int, size: Int, changing: Bool) -> Int:
+    for _ in 0..<size:
+        statement(level, changing)
+    return size
+
+func statement(level: Int, changing: Bool) -> Int:
+    if exchanging && chance(8):
+        return exchange(level)
+    if level < DEEPEST && chance(8):
+        return take_elements(level)
+    let way = draw(16)
+    if way < 6:
+        return assign(level)
+    if way < 8:
+        line(level)
+        bin.raw("t = (t * 5 + ")
+        value_text(2)
+        return bin.raw(") & 65535")
+    if way == 8:
+        return write_row(level)
+    if way == 9 && changing:
+        return change(level)
+    if way == 10:
+        line(level)
+        box_text()
+        if chance(50):
+            bin.raw(".tiny[")
+            index_text(3)
+        else:
+            bin.raw(".bytes[")
+            index_text(7)
+        bin.raw("] = (")
+        value_text(1)
+        return bin.raw(" & 255) as u8")
+    if way < 13 && level < DEEPEST + 2:
+        line(level)
+        bin.raw("if ")
+        value_text(1)
+        one_of([" > ", " < ", " != "])
+        value_text(1)
+        bin.raw(":")
+        block(level + 1, draw(3) + 1, changing)
+        if chance(40):
+            line(level)
+            bin.raw("else:")
+            block(level + 1, draw(3) + 1, changing)
+        return level
+    if way < 15 && loops < DEEPEST:
+        names += 1
+        line(level)
+        name("for i", names)
+        name(" in 0..<", draw(7) + 2)
+        bin.raw(":")
+        counters[loops] = names
+        loops += 1
+        // Most loops change no list, because only those keep something.
+        block(level + 1, draw(5) + 1, changing && chance(30))
+        loops -= 1
+        return level
+    if loops != 0 && chance(50):
+        line(level)
+        bin.raw("if ")
+        value_text(1)
+        bin.raw(" & 7 == 3:")
+        line(level + 1)
+        return one_of(["break", "continue"])
+    return assign(level)
+
+func write_program() -> Int
+uses io:
+    let mark = bin.pos()
+    write_start()
+    for f in 0..<FUNCTIONS:
+        present = f
+        exchanging = chance(40)
+        loops = 0
+        name("\nfunc work", f)
+        bin.raw("(b: inout Box, c: inout Box, v: inout []Int, w: borrow []Int, ")
+        bin.raw("rows: inout []Row, more: borrow []Row,\n        bags: inout []Bag, ")
+        bin.raw("n: Int) -> Int\nuses alloc, mem:")
+        bin.raw("\n    var t = n")
+        block(1, draw(8) + 3, true)
+        bin.raw("\n    return t & 65535\n")
+    bin.raw("\nfunc show(n: Int) -> Int\nuses io:\n    if n > 9:\n        show(n / 10)")
+    for digit in 0..<10:
+        name("\n    if n % 10 == ", digit)
+        name(":\n        print(\"", digit)
+        bin.raw("\")")
+    bin.raw("\n    return n\n")
+    bin.raw("\nfunc main() -> Int\nuses alloc, io, mem:")
+    for f in 0..<FUNCTIONS:
+        name("\n    var rows", f)
+        name(" = core.collection_new<Row>(4)\n    var more", f)
+        name(" = core.collection_new<Row>(4)\n    var bags", f)
+        bin.raw(" = core.collection_new<Bag>(4)")
+        bin.raw("\n    for n in 0..<5:\n        var b = box(n)\n        var c = box(n + 9)")
+        bin.raw("\n        var v = list(n, 8)\n        let w = list(n + 5, 9)")
+        name("\n        for i in 0..<4:\n            rows", f)
+        name("[i] = Row(key: i, small: 7u8, wide: 9i64)\n            more", f)
+        name("[i] = Row(key: i * n, small: 3u8, wide: 1i64)\n            bags", f)
+        bin.raw("[i] = Bag(key: i, items: list(i, 8 + i), one: One(x: i),")
+        bin.raw("\n                ones: [One(x: 5), One(x: 6), One(x: n)])")
+        name("\n        show(work", f)
+        name("(b, c, v, w, rows", f)
+        name(", more", f)
+        name(", bags", f)
+        bin.raw(", n) & 1048575)\n        print(\" \")")
+        name("\n        show((sum(b) * 3 + sum(c) + ints(v) + rows", f)
+        bin.raw("[2].key) & 1048575)\n        print(\"\\n\")")
+    bin.raw("\n    return 0\n")
+    t.write("lent.t4", str.capture(mark))
+    bin.rewind(mark)
+    return mark
+
+// What the program answers after a build with this option.
+func answers(option: borrow String) -> Int
+uses io, link:
+    var build = t.command(t.cc())
+    t.arg(build, "build")
+    t.arg(build, "--no-incremental")
+    if option.len != 0:
+        t.arg(build, option)
+    t.arg(build, "-o")
+    t.path(build, t.path_in("lent"))
+    t.path(build, t.path_in("lent.t4"))
+    t.run(build, 0)
+    var program = t.command(t.path_in("lent"))
+    t.run(program, 0)
+    return t.out()
+
+func number_of(index: Int, otherwise: Int) -> Int
+uses io:
+    let end = argv.read()
+    var at = argv.next_arg(0)
+    for _ in 0..<index:
+        if at < end:
+            at = argv.next_arg(at)
+    if at >= end:
+        return otherwise
+    let digits = argv.view(at)
+    var n = 0
+    for i in 0..<digits.len:
+        n = n * 10 + wire.view_byte(digits, i) - 48
+    return n
+
+func main() -> Int
+uses io, link:
+    var arguments = 0
+    let end = argv.read()
+    var at = argv.next_arg(0)
+    while at < end:
+        arguments += 1
+        at = argv.next_arg(at)
+    t.open("lent_fields", arguments)
+    let seed = number_of(3, 1)
+    for round in 0..<number_of(2, 40):
+        random = (seed + round) as u64 * 2654435761u64 + 88172645463325252u64
+        names = 0
+        write_program()
+        let right = answers("-g")
+        t.require(right != 0, "a random program says nothing")
+        if answers("") != right || answers("--allocator=arena") != right ||
+           answers("--checking-registers") != right:
+            t.log("round ", round)
+            t.require(false, "a loop keeps something that has changed")
+    bin.raw("PASS loops see every change of what a caller has lent\n")
+    bin.send(1)
+    return t.close()

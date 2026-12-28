@@ -111,15 +111,33 @@ uses io:
 
 // Give the value on the stack shares of all its texts, so it depends on no other value. Two
 // records with one list would see each other's changes, so a list needs a copy of its own.
-pub func copy_record(t: Int, ty: Int, before: u64) -> Int
+pub func copy_record(ty: Int, before: u64) -> Int
 uses io:
-    if !only_texts(ty):
-        return lex.error(t,
-            "copy requires a record of texts and numbers; copy its other parts one by one")
     if counts(ty):
         own_counted(ty, before)
         views.restore(before)
         join()
+    return ty
+
+// Copy the words of the record on the stack. The parts get owners of their own later.
+pub func copy_words(ty: Int) -> Int
+uses io:
+    let words = sym.returned(ty)
+    ir.emit(ir.COPY, share_buffer(words), words)
+    let base = sym.reserve(8)
+    ir.emit(ir.SAVE, base, 0)
+    return base
+
+pub func keep_part(base: Int, ty: Int, offset: Int) -> Int
+uses io:
+    return keep_fields(base, ty, offset, 0)
+
+pub func finish_copy(ty: Int, base: Int, before: u64) -> Int
+uses io:
+    ir.emit(ir.LOCAL, base, 0)
+    views.stand_alone(ty, before)
+    views.restore(before)
+    join()
     return ty
 
 // The value on the stack is the result of the present function.
@@ -325,7 +343,7 @@ uses io:
 // Whether the value of this binding stays the same for as long as the binding lives.
 func lasting(id: Int) -> Bool:
     return id > 65536 && sym.kind(id) != 5 && !sym.inout_binding(id) &&
-        !views.enclosed_local(id)
+        !views.enclosed_local(id) && !views.names_global_list(id)
 
 // Whether every lender of the value lives longer than its immutable name, and keeps it.
 func steady(id: Int) -> Bool

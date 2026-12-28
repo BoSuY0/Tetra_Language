@@ -143,8 +143,8 @@ uses io:
         i += 1
     return bin.pos()
 
-pub func bind(id: Int) -> Int:
-    addresses[id] = origin + bin.pos()
+pub func bind_at(id: Int, at: Int) -> Int:
+    addresses[id] = origin + at
     return addresses[id]
 
 pub func address(id: Int) -> Int:

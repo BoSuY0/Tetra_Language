@@ -2,13 +2,16 @@
 // ECX:EBX holds a second operand. Tetra arguments are pushed left to right.
 module codegen.i386_ops
 
-import codegen.x86_test as compare
+import codegen.abi as abi
+import codegen.reciprocal as reciprocal
+import base.column as column
 import check.faults as faults
-import check.lexer as lex
 import check.code as ir
 import link.fixups as links
 import base.output as bin
 import check.layout as layout
+import check.product as product
+import lib.core.wire as wire
 import base.host as host
 import base.errors as errors
 import check.symbols as sym
@@ -37,6 +40,29 @@ pub func reserve(bytes: Int) -> Int:
         left -= 4096
     return adjust(-left)
 
+// A value waits on the machine stack with its lower half on top. EDX:EAX has a whole one.
+pub func push() -> Int:
+    return bin.pair(0x52, 0x50)
+
+pub func pop() -> Int:
+    return bin.pair(0x58, 0x5a)
+
+// The lower half of the last value.
+pub func take(reg: Int) -> Int:
+    bin.byte0(0x58 + reg)
+    return adjust(4)
+
+// The value of a register, and zero for the upper half.
+pub func word(reg: Int) -> Int:
+    return bin.triple(0x6a, 0, 0x50 + reg)
+
+pub func zero() -> Int:
+    immediate(0)
+    return immediate(0)
+
+pub func drop(slots: Int) -> Int:
+    return adjust(slots * 8)
+
 pub func branch(cc: Int) -> Int:
     bin.pair(0xf, cc)
     return bin.word(0)
@@ -61,7 +87,9 @@ pub func append(words: Int) -> Int:
     move (1, words * 2)
     return bin.pair(0xf3, 0xa5)
 
+// All words of the call are on the machine stack.
 pub func call(id: Int) -> Int:
+    abi.load_words(id)
     bin.byte0(0xe8)
     return links.fix(sym.value(id))
 
@@ -70,7 +98,6 @@ pub func jump() -> Int:
     return bin.word(0)
 
 pub func bind(at: Int) -> Int:
-    forget()
     return bin.patch(at, bin.pos() - at - 4)
 
 pub func slot(offset: Int) -> Int:
@@ -82,13 +109,6 @@ pub func slot(offset: Int) -> Int:
 pub func local(reg: Int, offset: Int) -> Int:
     bin.pair(0x8d, 0x85 + reg * 8)
     return bin.word(slot(offset))
-
-// An instruction with one operand in the frame. A place near EBP takes one byte.
-pub func framed(code: Int, modrm: Int, place: Int) -> Int:
-    if place >= -128 && place < 128:
-        return bin.triple(code, 0x45 + modrm, place)
-    bin.pair(code, 0x85 + modrm)
-    return bin.word(place)
 
 pub func anchor() -> Int:
     bin.byte0(0xe8)
@@ -113,6 +133,11 @@ pub func data(offset: Int) -> Int:
 pub func fixed() -> Bool:
     return !host.object() && !host.native_object() && !host.system_link() && !host.kernel()
 
+func same(reg: Int, source: Int) -> Int:
+    if reg == source:
+        return bin.pos()
+    return bin.pair(0x89, 0xc0 + source * 8 + reg)
+
 // The address of data in a register. EAX can change.
 pub func data_to(reg: Int, offset: Int) -> Int:
     if !fixed():
@@ -125,40 +150,34 @@ func absolute(offset: Int) -> Int:
     links.i386_address(bin.pos(), offset)
     return bin.word(0)
 
-// A word of the static data, as a value on the stack.
-pub func load_static(offset: Int) -> Int:
-    if fixed():
-        bin.byte0(0xa1)
-        absolute(offset)
-        bin.pair(0x8b, 0x15)
-        absolute(offset + 4)
-    else:
-        data(offset)
-        bin.triple(0x8b, 0x50, 4)
-        bin.pair(0x8b, 0)
-    return push()
-
-pub func store_static(offset: Int) -> Int:
-    pop()
-    if fixed():
-        bin.byte0(0xa3)
-        absolute(offset)
-        bin.pair(0x89, 0x15)
-        return absolute(offset + 4)
-    bin.pair(0x89, 0xc1)
-    data(offset)
-    bin.pair(0x89, 8)
-    return bin.triple(0x89, 0x50, 4)
-
+// The address of a place in this image.
 pub func constant(start: Int) -> Int:
     if fixed():
         return move (0, links.I386_BASE + start)
-    let base = anchor()
-    return bin.word(start - base)
+    return address(start)
 
-pub func function(id: Int) -> Int:
+// An instruction that adds a distance to the address behind its first five bytes, in a register.
+// The distance follows and nothing changes the flags.
+pub func near_address(reg: Int) -> Int:
+    bin.byte0(0xe8)
+    bin.word(0)
+    return bin.triple(0x58 + reg, 0x8d, 0x80 + reg * 9)
+
+// The address of data in a register without a change of the flags or of another register.
+pub func data_address(reg: Int, offset: Int) -> Int:
+    if fixed() || host.object():
+        bin.byte0(0xb8 + reg)
+        if fixed():
+            return absolute(offset)
+        return links.data(offset)
+    near_address(reg)
+    // The place of the distance is one byte later than the one that `anchor` leaves.
+    return links.data(offset + 1)
+
+// The address of code of this image in EAX. The code around it can still move.
+pub func address(at: Int) -> Int:
     anchor()
-    links.fix(sym.value(id))
+    links.relative(at)
     return bin.triple(0x83, 0xc0, 6)
 
 pub func narrow(ty: Int) -> Int:
@@ -190,27 +209,15 @@ pub func narrow(ty: Int) -> Int:
         move (0, 65533)
     return word(0)
 
+// The value and the count have a word each. Only short types come here.
 func rotate(ty: Int, right: Int) -> Int:
     take(1)
     pop()
-    if ty == 5 || ty == 8:
-        bin.triple(0xf6, 0xc1, 32)
-        bin.triple(0x74, 1, 0x92)
-        bin.pair(0x89, 0xc3)
-        if right == 0:
-            bin.triple(0xf, 0xa5, 0xd0)
-            bin.triple(0xf, 0xa5, 0xda)
-        else:
-            bin.triple(0xf, 0xad, 0xd0)
-            bin.triple(0xf, 0xad, 0xda)
+    if ty == 7 || ty == 15:
+        bin.pair(0x66, 0xd3)
     else:
-        if ty == 7 || ty == 15:
-            bin.byte0(0x66)
-        if ty == 4 || ty == sym.I8:
-            bin.byte0(0xd2)
-        else:
-            bin.byte0(0xd3)
-        bin.byte0(0xc0 + right * 8)
+        bin.byte0(0xd2)
+    bin.byte0(0xc0 + right * 8)
     return narrow(ty)
 
 // Scan through carry so the baseline target needs neither POPCNT nor LZCNT.
@@ -239,47 +246,26 @@ uses io:
     bin.pair(0xe2, loop - bin.pos() - 2)
     return word(3)
 
+// The operations on integers that no node does.
 pub func lower(tag: Int, a: Int, b: Int, trap: Int) -> Int
 uses io:
     if tag == ir.ROTATE:
         return rotate(a, b)
     if tag == ir.COUNT_BITS:
         return count_bits(a, b)
-    if tag == ir.IMM:
-        if b == 6:
-            return constant_slot(a, 0)
-        return constant_slot(a, a >> 31)
-    if tag == ir.WIDE:
-        return constant_slot(a, b)
-    if tag == ir.BINARY:
-        return binary(a, b, trap)
-    if tag == ir.LESS:
-        return compare_pair(0x9c, false)
-    if tag == ir.NOT:
-        return invert()
+    if tag == ir.BINARY && ir.divides(a) && wide(b):
+        return divide(b, a == ir.REM, trap)
     pop()
-    if tag == ir.NEG:
-        negate()
-        return narrow(b)
-    if tag == ir.COMPLEMENT:
-        bin.pair(0xf7, 0xd0)
-        bin.pair(0xf7, 0xd2)
-    else if tag == ir.ALIGN_WORD:
+    if tag == ir.ALIGN_WORD:
         bin.triple(0x83, 0xc0, a - 1)
         bin.triple(0x83, 0xe0, -a)
         return word(0)
-    else if tag == ir.SWAP:
-        if a == 7:
-            bin.triple(0x66, 0xc1, 0xc8)
-            bin.byte0(8)
-        else:
-            bin.pair(0xf, 0xc8)
-            if a == 8:
-                bin.pair(0xf, 0xca)
-                bin.byte0(0x92)
-    else if tag != ir.CAST:
+    if tag == ir.SWAP && a == 7:
+        bin.triple(0x66, 0xc1, 0xc8)
+        bin.byte0(8)
+    else if tag != ir.CAST || a != sym.CHAR:
         return errors.fail("unsupported i386 integer operation")
-    else if a == sym.CHAR && (b == 5 || b == 8):
+    else if wide(b):
         bin.pair(0x85, 0xd2)
         bin.pair(0x74, 5)
         move (0, 65533)

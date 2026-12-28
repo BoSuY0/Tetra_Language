@@ -278,6 +278,7 @@ var ops: [1048576]u8
 var args: [1048576]Int
 var extra: [1048576]Int
 var count: Int
+const ENTERED: u8 = 4
 var queued: [65536]u8
 var queue: [65536]Int
 var pending: Int
@@ -354,6 +355,15 @@ pub func request(id: Int) -> Int:
         pending += 1
     return id
 
+// The generated code calls this function without an instruction that names it.
+pub func enter(id: Int) -> Int:
+    request(id)
+    queued[id] = queued[id] | ENTERED
+    return id
+
+pub func entered(id: Int) -> Bool:
+    return queued[id] & ENTERED != 0u8
+
 pub func needed(id: Int) -> Bool:
     return queued[id] != 0
 
@@ -361,7 +371,7 @@ pub func needed(id: Int) -> Bool:
 // the ordinary reachability set without parsing its source a second time.
 pub func defined(id: Int) -> Int:
     request(id)
-    queued[id] = 2u8
+    queued[id] = queued[id] & ENTERED | 2u8
     return id
 
 pub func queued_count() -> Int:
@@ -381,7 +391,7 @@ pub func next_function() -> Int:
     while done < pending:
         done += 1
         let id = queue[done - 1]
-        if queued[id] == 1u8:
+        if queued[id] & ~ENTERED == 1u8:
             return id
     return 0
 
@@ -531,6 +541,13 @@ pub func keeps(id: Int) -> Bool
 uses io:
     let nil: ptr = 0
     return keepers != nil && column.read(keepers, id) != 0
+
+// The next instruction that names this slot or copies one local to another one, or the limit.
+pub func next_mention(from: Int, limit: Int, slot: Int) -> Int:
+    var i = from
+    while i < limit && args[i] != slot && (ops[i] != LOCAL as u8 || ops[i + 1] != SAVE as u8):
+        i += 1
+    return i
 
 pub func erase(i: Int) -> Int:
     ops[i] = 0u8

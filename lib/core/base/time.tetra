@@ -87,6 +87,15 @@ uses alloc, io, mem:
         throw ClockError.system(-reading.status as Int)
     return reading.time
 
+// Milliseconds since 1970 in UTC, for records and names. A clock that cannot answer gives zero.
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
+pub func unix_ms() -> i64
+uses alloc, io, mem:
+    let now = catch system_time_now():
+        case _:
+            return 0i64
+    return now.unix_seconds * 1000i64 + (now.nanoseconds / 1000000) as i64
+
 @cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
 func nanosleep(delay: Duration) -> i64
 uses alloc, io, mem:

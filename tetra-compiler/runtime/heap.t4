@@ -402,9 +402,15 @@ uses mem:
         return 0usize
     return descriptor
 
+// Whether this block ends with its arena, although the present call makes its values outside.
+func leaves_arena(at: usize) -> Bool
+uses mem:
+    return active_arena() == 0usize && (has(state_of(at), INSIDE) || arena_span(span_of(at)))
+
 // One more owner of a String or a slice that also goes into a new owner. A String has its
 // bytes behind the count. One that is no block of its own gets a copy. A window gets a
-// descriptor with a share of its elements. The number one reports a failure.
+// descriptor with a share of its elements. A String of an arena that goes to an owner outside of
+// it gets a copy too. The number one reports a failure.
 pub func keep_value(descriptor: usize, text: usize) -> usize
 uses io, mem:
     if descriptor == 0usize:
@@ -415,7 +421,7 @@ uses io, mem:
        has(state_of(at), WINDOWED)):
         while true:
             let state = state_of(at)
-            if has(state, LENT) || has(state, EXPORTED):
+            if has(state, LENT) || has(state, EXPORTED) || text != 0usize && leaves_arena(at):
                 break
             if state & shares() == shares() || change_state(at, state, state + share()):
                 return descriptor

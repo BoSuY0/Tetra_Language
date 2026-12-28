@@ -1,16 +1,15 @@
-// The x64 code of the operations on elements of lists of records. All of it uses only AX, CX,
-// DX, SI and DI. A store or a take of an element with a box of its own can also call the heap.
-// A field in a list or in a box has the bytes of its type, so each read and store translates it.
-// The start of an element inside of a list says if the element is set, see check/stored.t4.
+// The x64 code of the operations on elements with a box of their own, whose stores and takes call
+// the heap, and whose reads can find no element. All other elements have nodes, see
+// codegen/x64_select.parts/elements.t4. The code uses only AX, CX, DX, SI and DI.
+// A field in a box has the bytes of its type, so each read and store translates it.
 module codegen.elements
 
-import codegen.addressing as addressing
+import codegen.abi as abi
 import codegen.cell_checks as cells
 import codegen.collections as collections
 import codegen.heap as heap
 import codegen.island_faults as faults
 import codegen.storage as storage
-import codegen.x64_fast as fast
 import check.allocator as plan
 import check.code as ir
 import check.elements as elements
@@ -18,134 +17,54 @@ import check.stored as stored
 import check.symbols as sym
 import base.host as host
 import base.output as bin
-import link.fixups as links
 
-// The list and the index are on the stack. Afterwards the element, or the cell of its box, is
-// at AX + CX.
-func find(detail: Int, inline: Bool, fail: Int) -> Int
+func reject(cc: Int, reports: Bool, fail: Int) -> Int:
+    if reports:
+        return cells.reject(cc, fail)
+    return abi.guard(cc, fail)
+
+// The list and the index are on the stack. Afterwards the cell of the box is at AX + CX * 8.
+func find(detail: Int, fail: Int) -> Int
 uses io:
-    let list = elements.list(detail)
-    let checked = elements.check(detail) >= 0
     bin.pair(0x59, 0x58)
-    if checked && elements.missing(detail) != elements.TRAPS:
+    if elements.check(detail) >= 0:
         bin.triple(0x48, 0x3b, 0x48)
         bin.byte0(0xf8)
-        cells.reject(0x83, fail)
-        fast.guard(list, false, fail)
-    else:
-        fast.guard(list, checked, fail)
-    if inline:
-        return addressing.multiply(1, stored.stride(list))
-    return bin.pos()
-
-func unset(detail: Int, fail: Int) -> Int
-uses io:
-    if elements.missing(detail) == elements.REPORTS:
-        return cells.reject(0x84, fail)
-    bin.pair(0xf, 0x84)
-    return links.relative(fail)
-
-// Compare the start of an element with zero. This ModRM byte names its address, and a scale byte
-// can follow.
-func test_mark(list: Int, address: Int, scale: Int) -> Int
-uses io:
-    if stored.mark(sym.item(list)) == 1:
-        bin.pair(0x80, address)
-    else:
-        bin.triple(0x48, 0x83, address)
-    if scale >= 0:
-        bin.byte0(scale)
-    return bin.byte0(0)
-
-func field(detail: Int, fail: Int) -> Int
-uses io:
-    let list = elements.list(detail)
-    let inline = stored.inside(list)
-    find(detail, inline, fail)
-    var address = 0
-    if inline:
-        test_mark(list, 0x3c, 8)
-        unset(detail, fail)
-        address = collections.SUM
-    else:
-        bin.triple(0x48, 0x8b, 4)
-        bin.byte0(0xc8)
-        bin.triple(0x48, 0x85, 0xc0)
-        unset(detail, fail)
-    let at = stored.offset(sym.item(list), elements.first(detail))
-    let unit = stored.unit_at(sym.item(list), elements.first(detail))
-    if unit == 8:
-        return collections.memory(0xff, 6, address, at)
-    collections.fetch(unit, 0, address, at, true)
-    return bin.byte0(0x50)
-
-// Put the address of the element into SI. Return the place of a branch for an element that is not
-// set, if that is no fault, with zero in SI.
-func reach(detail: Int, inline: Bool, fail: Int) -> Int
-uses io:
-    find(detail, inline, fail)
-    if inline && !elements.loose(detail):
-        test_mark(elements.list(detail), 0x3c, 8)
-        unset(detail, fail)
-        bin.triple(0x48, 0x8d, 0x34)
-        bin.byte0(8)
-        return 0
-    if inline:
-        bin.triple(0x48, 0x1, 0xc1)
-        bin.pair(0x31, 0xf6)
-        test_mark(elements.list(detail), 0x39, -1)
-    else:
-        bin.triple(0x48, 0x8b, 0x34)
-        bin.byte0(0xc8)
-        bin.triple(0x48, 0x85, 0xf6)
-    if !elements.loose(detail):
-        unset(detail, fail)
-        return 0
-    bin.pair(0xf, 0x84)
-    let empty = bin.word(0)
-    if inline:
-        bin.triple(0x48, 0x89, 0xce)
-    return empty
+        reject(0x83, elements.missing(detail) != elements.TRAPS, fail)
+    return bin.triple(0x48, 0x8b, 0)
 
 // The words that somebody needs go from the element at SI to the frame.
 func gather(detail: Int, block: Int) -> Int
 uses io:
     return collections.fields(detail, 5, block, true, true)
 
+// The result is the place of the words in the frame, or zero without an element.
 func load(block: Int, detail: Int, fail: Int) -> Int
 uses io:
-    let empty = reach(detail, stored.inside(elements.list(detail)), fail)
+    find(detail, fail)
+    bin.triple(0x48, 0x8b, 0x34)
+    bin.byte0(0xc8)
+    bin.triple(0x48, 0x85, 0xf6)
+    bin.pair(0xf, 0x84)
+    let empty = bin.word(0)
     gather(detail, block)
-    if empty == 0:
-        bin.byte0(0x48)
-        fast.frame(0x8d, 0x85, block)
-        return bin.byte0(0x50)
     bin.byte0(0x48)
-    fast.frame(0x8d, 0xb5, block)
+    abi.frame(0x8d, 0xb5, block)
     bin.patch(empty, bin.pos() - empty - 4)
     return bin.byte0(0x56)
 
 // The list, the index and the address of the record are on the stack.
 func store(detail: Int, fail: Int) -> Int
 uses io:
-    let list = elements.list(detail)
     bin.byte0(0x5e)
-    if stored.inside(list):
-        find(detail, true, fail)
-        if stored.mark(sym.item(list)) == 1:
-            bin.pair(0xc6, 4)
-            bin.pair(8, 1)
-        bin.triple(0x48, 0x8d, 0x3c)
-        bin.byte0(8)
-        return collections.fields(detail, 7, 0, false, true)
-    find(detail, false, fail)
+    find(detail, fail)
     bin.triple(0x48, 0x8d, 4)
     bin.byte0(0xc8)
     bin.triple(0x48, 0x8b, 0x38)
     bin.triple(0x48, 0x85, 0xff)
     bin.pair(0xf, 0x85)
     let present = bin.word(0)
-    let words = stored.words(sym.item(list))
+    let words = stored.words(sym.item(elements.list(detail)))
     bin.pair(0x56, 0x50)
     if host.managed_memory():
         bin.byte0(0x68)
@@ -162,28 +81,10 @@ uses io:
     bin.patch(present, bin.pos() - present - 4)
     return collections.fields(detail, 7, 0, false, true)
 
-// The words of an element inside of the list go to the frame, and its place is not set any more.
-func take_inside(block: Int, detail: Int, fail: Int) -> Int
-uses io:
-    let empty = reach(detail, true, fail)
-    gather(detail, block)
-    if stored.mark(sym.item(elements.list(detail))) == 1:
-        bin.triple(0xc6, 6, 0)
-    else:
-        bin.triple(0x48, 0xc7, 6)
-        bin.word(0)
-    bin.byte0(0x48)
-    fast.frame(0x8d, 0xb5, block)
-    if empty != 0:
-        bin.patch(empty, bin.pos() - empty - 4)
-    return bin.byte0(0x56)
-
-// The same for an element with a box. The heap gets the box back.
+// The element is not set any more. The heap gets its box back.
 func take(block: Int, detail: Int, fail: Int) -> Int
 uses io:
-    if stored.inside(elements.list(detail)):
-        return take_inside(block, detail, fail)
-    find(detail, false, fail)
+    find(detail, fail)
     bin.triple(0x48, 0x8d, 4)
     bin.byte0(0xc8)
     bin.triple(0x48, 0x8b, 0x30)
@@ -193,7 +94,7 @@ uses io:
         bin.pair(0xf, 0x84)
         empty = bin.word(0)
     else:
-        unset(detail, fail)
+        reject(0x84, elements.missing(detail) == elements.REPORTS, fail)
     // The heap expects the descriptor of the box in the cell, and empties the cell.
     gather(detail, block)
     bin.triple(0x48, 0x8b, 8)
@@ -203,24 +104,15 @@ uses io:
     bin.byte0(0x50)
     heap.invoke(plan.retire(), 1, faults.damage())
     bin.byte0(0x48)
-    fast.frame(0x8d, 0xb5, block)
+    abi.frame(0x8d, 0xb5, block)
     if empty != 0:
         bin.patch(empty, bin.pos() - empty - 4)
     return bin.byte0(0x56)
 
 pub func generate(tag: Int, block: Int, detail: Int, fail: Int) -> Int
 uses io:
-    if tag == ir.LOAD_FIELD:
-        return field(detail, fail)
     if tag == ir.LOAD_ELEMENT:
         return load(block, detail, fail)
     if tag == ir.STORE_ELEMENT:
         return store(detail, fail)
     return take(block, detail, fail)
-
-// Whether the code of the operation ends with a push of AX.
-pub func gives(tag: Int, detail: Int) -> Bool
-uses io:
-    if tag == ir.LOAD_FIELD:
-        return stored.unit_at(sym.item(elements.list(detail)), elements.first(detail)) != 8
-    return tag == ir.LOAD_ELEMENT && !elements.loose(detail)

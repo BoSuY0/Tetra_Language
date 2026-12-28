@@ -322,14 +322,3 @@ uses io:
     bin.pair(0x5b, 0x5d)
     addressing.finish()
     return start
-
-pub func callback(id: Int) -> Int
-uses io:
-    if abi.thunk(id) == 0:
-        bin.byte0(0xe9)
-        let skip = bin.word(0)
-        thunk(id)
-        bin.patch(skip, bin.pos() - skip - 4)
-    bin.triple(0x48, 0x8d, 5)
-    links.relative(abi.thunk(id))
-    return bin.byte0(0x50)

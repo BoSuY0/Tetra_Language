@@ -24,7 +24,8 @@ func way_of(n: Int, f: Int) -> Int:
     // A direct call of the function that runs becomes a jump.
     if way >= WAYS || f == present && way < PACKED || way >= WIDE && parameters[f] == 0:
         return DIRECT
-    if way == ENCLOSED && parameters[f] == 0:
+    // A kernel has no closures that know something, and its image makes no calls of C.
+    if way == ENCLOSED && (bare || parameters[f] == 0) || way == OUTSIDE && image():
         return VALUED
     return way
 

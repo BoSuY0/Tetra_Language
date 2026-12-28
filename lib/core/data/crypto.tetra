@@ -1,5 +1,5 @@
 // Stable v1 core crypto interface helpers promoted from lib.experimental.crypto.
-// Effects: io, mem
+// Effects: alloc, io, mem
 // ```tetra doctest
 // func crypto_doctest() -> Int
 // uses alloc, mem:
@@ -13,6 +13,7 @@
 module lib.core.crypto
 
 import lib.core.crypto.random as random
+import lib.core.string as string
 import lib.sys.linux as linux
 
 func interface_strength() -> Int:
@@ -53,3 +54,18 @@ uses io, mem:
     unsafe:
         let base = output.ptr as *mut u8
         return random.fill_raw(base.offset(start as isize), count)
+
+// A name that nobody can guess: so many random bytes in hexadecimal digits. The program ends if
+// the kernel has no random bytes, because a weak name would be worse.
+@cfg(target_os = "linux", target_abi = "sysv | i386-sysv")
+func random_name(count: Int) -> String
+uses alloc, io, mem:
+    var bytes = core.make_u8(count)
+    if fill_random(bytes, 0, count) != count:
+        core.panic("the system gives no random bytes")
+    let digits = "0123456789abcdef"
+    var name = core.make_u8(count * 2)
+    for i in 0..<count:
+        name[i * 2] = digits[bytes[i] as Int >> 4]
+        name[i * 2 + 1] = digits[bytes[i] as Int & 15]
+    return string.from_utf8(name).value

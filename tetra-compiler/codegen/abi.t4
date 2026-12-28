@@ -25,17 +25,81 @@ var initializer: Int
 pub const WORDS: Int = 6
 pub const ENVIRONMENT: Int = 10
 const WORD_REGISTERS: [6]i32 = [0, 1, 2, 6, 7, 8]
+// Those of x86. A result has its upper half in the second one, and a closure finds its
+// environment there. The others have the halves of the words of a call: a word whose upper half
+// its type tells has only one. Words from the first one that has no room are on the machine stack.
+const HALF_REGISTERS: [6]i32 = [0, 2, 1, 3, 6, 7]
+const HALVES: Int = 5
+const HALF_ENVIRONMENT: Int = 2
 
-pub func passes_registers() -> Bool:
-    return host.target_id() == 1
+// What a type tells about the upper half of a value: it is zero, or it has the sign of the lower
+// one. Without a bit it can be anything.
+pub const CLEAR: Int = 1
+pub const SIGNED: Int = 2
+
+pub func form_of_type(ty: Int) -> Int:
+    if ty == 5 || ty == 8 || ty == sym.F64 || ty == sym.ACTOR || sym.task_ticket(ty) ||
+       sym.callable(ty):
+        // An actor of another computer has more than an address there.
+        return 0
+    if ty == 1 || ty == sym.I8 || ty == 15:
+        return SIGNED
+    return CLEAR
+
+// The same for a word of a call of this function.
+pub func form_of_word(id: Int, j: Int) -> Int:
+    if id == 0 || j >= 0 && j < sym.size(id) && sym.asynchronous(id):
+        // The scheduler starts an async function without its types, so it gives whole words.
+        return 0
+    if j < 0 || j >= sym.size(id):
+        // The address of an environment or of a result.
+        return CLEAR
+    let form = form_of_type(sym.argtype(id, j))
+    if sym.mode(id, j) != 0:
+        // The address of a variable, or a value that moves.
+        return form & CLEAR
+    return form
+
+pub func environment() -> Int:
+    if host.i386():
+        return HALF_ENVIRONMENT
+    return ENVIRONMENT
+
+// How many halves the first words of a call have.
+func halves_of(id: Int, count: Int) -> Int:
+    var halves = count
+    for j in 0..<count:
+        if form_of_word(id, j) == 0:
+            halves += 1
+    return halves
+
+// The number of this half among the registers of x86.
+pub func half_place(id: Int, j: Int, upper: Bool) -> Int:
+    var k = halves_of(id, j)
+    if upper:
+        k += 1
+    if k == 0:
+        return 0
+    return k + 1
+
+// How many of the words of a call of this function are in registers, and how many are not. The
+// result is in registers too if it has a number of words here.
+pub func arrivals(id: Int, count: Int, results: Int) -> Int:
+    if !host.i386():
+        return passed_words(count, results)
+    var some = 0
+    while some < count && halves_of(id, some + 1) <= HALVES:
+        some += 1
+    return some
+
+pub func piled_words(id: Int, count: Int) -> Int:
+    return count - arrivals(id, count, 0)
 
 pub func words(id: Int) -> Int:
     return sym.parameter_base(id) - 1
 
 // How many words of a call are in registers.
-pub func register_words(count: Int) -> Int:
-    if !passes_registers():
-        return 0
+func register_words(count: Int) -> Int:
     if count > WORDS:
         return WORDS
     return count
@@ -45,25 +109,48 @@ pub func result_words(id: Int) -> Int:
     return small_result(sym.result_words(id))
 
 pub func small_result(words0: Int) -> Int:
-    if !passes_registers() || words0 > WORDS:
+    if host.i386() || words0 > WORDS:
         return 0
     return words0
 
 // The same for a call whose result has so many words in registers.
-pub func passed_words(count: Int, results: Int) -> Int:
+func passed_words(count: Int, results: Int) -> Int:
     if results != 0 && count <= WORDS:
         return register_words(count - 1)
     return register_words(count)
 
 pub func word_register(k: Int) -> Int:
+    if host.i386():
+        return HALF_REGISTERS[k] as Int
     return WORD_REGISTERS[k] as Int
+
+// Short displacements preserve the signed frame offset and the width
+// of the operation. RBP always requires a displacement, even at zero.
+pub func frame(op: Int, modrm: Int, offset: Int) -> Int:
+    if offset >= -128 && offset <= 127:
+        return bin.triple(op, modrm - 0x40, offset)
+    bin.pair(op, modrm)
+    return bin.word(offset)
 
 // A bridge for code that has all words of a call on the machine stack: the last one is on top.
 // The words stay there.
-pub func load_words(count: Int) -> Int:
-    for k in 0..<register_words(count):
-        load_top(word_register(k), count - 1 - k)
+pub func load_words(id: Int) -> Int:
+    let count = words(id)
+    for k in 0..<arrivals(id, count, 0):
+        let above = count - 1 - k
+        if !host.i386():
+            load_top(word_register(k), above)
+        else:
+            load_half(word_register(half_place(id, k, false)), above * 8)
+            if form_of_word(id, k) == 0:
+                load_half(word_register(half_place(id, k, true)), above * 8 + 4)
     return count
+
+func load_half(reg: Int, offset: Int) -> Int:
+    if offset == 0:
+        return bin.triple(0x8b, 4 | reg << 3, 0x24)
+    bin.triple(0x8b, 0x44 | reg << 3, 0x24)
+    return bin.byte0(offset)
 
 // A word of the machine stack with so many others above it.
 pub func load_top(reg: Int, above: Int) -> Int:
@@ -77,7 +164,7 @@ pub func load_top(reg: Int, above: Int) -> Int:
     return bin.word(above * 8)
 
 pub func call(id: Int) -> Int:
-    load_words(words(id))
+    load_words(id)
     bin.byte0(0xe8)
     links.fix(sym.value(id))
     return store_result(result_words(id))
@@ -171,16 +258,11 @@ pub func begin_thunk(id: Int) -> Int:
     entry_count += 1
     return thunks[id]
 
-// Such an entry stands in the function that needs it first, and this one can still move.
 pub func thunk_count() -> Int:
     return entry_count
 
 pub func thunk_function(k: Int) -> Int:
     return entries[k]
-
-pub func move_thunk(id: Int, at: Int) -> Int:
-    thunks[id] = at
-    return at
 
 pub func bind_initializer(at: Int) -> Int:
     initializer = at

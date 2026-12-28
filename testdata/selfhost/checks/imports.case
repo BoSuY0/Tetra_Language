@@ -258,7 +258,7 @@ $ tetra build -o bad app/main.t4
 + const data: []u32 = [-1]
 + func main() -> Int:
 +     return 0
-. refuse constant table element type mismatch
+. refuse -1 does not fit u32, which holds 0 to 4294967295
 : app/main.t4
 + module app.main
 + const data = [1, 2]
@@ -348,3 +348,39 @@ $ tetra {COMMAND} -I many many/main.t4
 ? 1
 ! 'part': module limit
 %
+= a call that loads a runtime leaves the paths of the program alone
+: late/clock.t4
++ module late.clock
++ pub func later() -> Int
++ uses actors, runtime:
++     return core.sleep_ms(1) + rest()
+: late/clock.parts/rest.t4
++ module late.clock
++ func rest() -> Int:
++     return 0
+: late/main.t4
++ module late.main
++ import late.clock as clock
++ func main() -> Int
++ uses actors, runtime:
++     return core.sleep_ms(1) + clock.later()
+$ tetra run late/main.t4
+# Here the module that asks for the runtime first has a part itself.
+: late/first.t4
++ module late.first
++ func main() -> Int
++ uses actors, runtime:
++     return core.sleep_ms(1) + rest()
+: late/first.parts/rest.t4
++ module late.first
++ func rest() -> Int:
++     return 0
+$ tetra run late/first.t4
+$ tetra build --debug late/main.t4 -o late/named
+$ late/named
+# The debug information names the files with code. The declarations of the builtins have none.
+$ /usr/bin/grep -c late/clock.t4 late/named
+" 1\n
+$ /usr/bin/grep -c builtins.t4 late/named
+? 1
+" 0\n

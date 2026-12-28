@@ -4,8 +4,10 @@ module main
 // All runs of this user share one directory and one budget. A directory belongs to a
 // process while that process holds its lock, so the kernel frees it after a kill.
 const CLAIMS: Int = 64
-// Without a record a test reserves this much. A record exists above it.
+// A test without a record reserves this much.
 const USUAL_MIB: Int = 256
+// Most tests need less than this. More is reserved as soon as a test grows.
+const LEAST_MIB: Int = 16
 // Reservations leave this much of the file system free.
 const SPARE_MIB: Int = 512
 
@@ -401,15 +403,15 @@ uses io:
     let path = weight_file(row)
     if !exists(path):
         return USUAL_MIB
-    return most(USUAL_MIB, natural(paths.bounded(path, 64)))
+    return most(LEAST_MIB, natural(paths.bounded(path, 64)))
 
 func save_weight(row: Int, mib: Int) -> Int
 uses io:
-    let wanted = mib + mib / 4
+    let wanted = most(LEAST_MIB, mib + mib / 4)
     let prior = known_weight(row)
-    if wanted <= prior && (wanted > prior / 2 || prior == USUAL_MIB):
-        return 0
     let path = weight_file(row)
+    if wanted <= prior && wanted > prior / 2 && exists(path):
+        return 0
     files.close(folder(paths.parent(path)))
     return publish(path, s.text(decimal(wanted as i64)))
 

@@ -1,0 +1,107 @@
+// One generated function with thousands of texts, lists, numbers, blocks and calls. No table of the
+// compiler may be too small for it. The program does the same steps in a loop with a small function
+// for each, and both answers have to be equal.
+//
+// Arguments: COMPILER DIRECTORY SIZE [TARGET]. SIZE is the number of steps in the large function.
+module large_function
+
+import backend_tool as t
+import base.output as bin
+import base.argv as argv
+import base.spelling as str
+import lib.core.wire as wire
+
+// One step out of so many also has a list.
+const LISTS: Int = 8
+const CASES: Int = 300
+
+// Write the text with this number for every `#`.
+func lines(text: borrow String, n: Int) -> Int:
+    for i in 0..<text.len:
+        if text[i] == 35u8:
+            bin.number(n)
+        else:
+            bin.byte0(text[i] as Int)
+    return n
+
+func write_helpers() -> Int:
+    lines("func text(n: Int) -> String\nuses alloc, mem:\n", 0)
+    lines("    return \"abcdefgh\".window(n & 3, (n & 3) + 2).copy()\n", 0)
+    lines("\nfunc add(a: Int, b: Int) -> Int:\n    if a > 1048576:\n", 0)
+    lines("        return add(a - 1, b)\n    return a * 5 + b\n", 0)
+    lines("\nfunc change(v: inout []Int, a: Int) -> Int\nuses mem:\n    v[0] = v[0] + a\n", 0)
+    return lines("    if a > 5:\n        return change(v, a - 1)\n    return v[1] & 1023\n", 0)
+
+func write_step(n: Int) -> Int:
+    lines("\n    let s# = text(t + #)\n    let k# = add(#, s#.len)\n", n)
+    lines("    if k# & 3 == 1:\n        let part = s#.window(1, 1)\n", n)
+    lines("        t += part[0] as Int\n    t = (t * 3 + k#) & 1048575", n)
+    if n % LISTS == 0:
+        lines("\n    var v# = [t & 255, #, 3]\n    t += change(v#, 5) + v#[0]\n", n)
+        lines("    if t & 1 == 0:\n        v# = [t, 4]\n    t += v#[0] & 15", n)
+    return n
+
+// The number of a case does not fit in one byte.
+func write_choice(cases: Int) -> Int:
+    lines("\nenum Choice:\n", 0)
+    for n in 0..<cases:
+        lines("    case c#(Int)\n", n)
+    lines("\nfunc chosen(choice: Choice) -> Int:\n    match choice:\n", 0)
+    for n in 0..<cases:
+        lines("    case Choice.c#(x):\n        return x + #\n", n)
+    lines("\nfunc choices() -> Int:\n    var wrong = 0\n", 0)
+    for n in 0..<cases:
+        lines("    if chosen(Choice.c#(1)) != # + 1:\n        wrong += 1\n", n)
+    return lines("    return wrong\n", 0)
+
+func write_program(size: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    write_helpers()
+    write_choice(CASES)
+    lines("\nfunc step(start: Int, i: Int) -> Int\nuses alloc, mem:\n    var t = start\n", 0)
+    lines("    let s = text(t + i)\n    let k = add(i, s.len)\n    if k & 3 == 1:\n", 0)
+    lines("        t += s[1] as Int\n    t = (t * 3 + k) & 1048575\n    if i % # != 0:\n", LISTS)
+    lines("        return t\n    var v = [t & 255, i, 3]\n    t += change(v, 5) + v[0]\n", 0)
+    lines("    if t & 1 == 0:\n        v = [t, 4]\n    return t + (v[0] & 15)\n", 0)
+    lines("\nfunc big(start: Int) -> Int\nuses alloc, mem:\n    var t = start", 0)
+    for n in 0..<size:
+        write_step(n)
+    // The first and the last owners are still there.
+    lines("\n    if s0.len + v0.len < 4 || s#.len < 2:\n        return -1\n", size - 1)
+    lines("    return t\n\nfunc main() -> Int\nuses alloc, mem:\n    var t = 7\n", 0)
+    lines("    for i in 0..<#:\n        t = step(t, i)\n    if big(7) != t:\n", size)
+    lines("        return 1\n    return choices()\n", 0)
+    t.write("large.t4", str.capture(mark))
+    return bin.rewind(mark)
+
+func main() -> Int
+uses io, link:
+    var count = 0
+    let end = argv.read()
+    var at = argv.next_arg(0)
+    while at < end:
+        count += 1
+        at = argv.next_arg(at)
+    t.open("large_function", count)
+    at = argv.next_arg(argv.next_arg(argv.next_arg(0)))
+    let digits = argv.view(at)
+    var size = 0
+    for i in 0..<digits.len:
+        size = size * 10 + wire.view_byte(digits, i) - 48
+    write_program(size)
+    var build = t.command(t.cc())
+    t.arg(build, "build")
+    t.arg(build, "--no-incremental")
+    if count > 3:
+        t.arg(build, "--target")
+        t.path(build, str.intern(argv.view(argv.next_arg(at))))
+    t.arg(build, "-o")
+    t.path(build, t.path_in("large"))
+    t.path(build, t.path_in("large.t4"))
+    t.run(build, 0)
+    var program = t.command(t.path_in("large"))
+    t.run(program, 0)
+    bin.raw("PASS a function has as many values as its frame has room for\n")
+    bin.send(1)
+    return t.close()

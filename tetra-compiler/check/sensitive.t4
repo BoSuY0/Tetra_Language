@@ -2,6 +2,7 @@
 // clause names a parameter, never a similarly spelled local or a freshly minted ID.
 module check.sensitive
 
+import base.column as column
 import check.lexer as lex
 import check.cleanup as cleanup
 import check.code as ir
@@ -16,9 +17,9 @@ var token_type: Int
 var wrappers: [65536]Int
 var counts: [65536]Int
 var wrapper_count: Int
-var names: [4096]Int
+var names: column.Table
 var consent_index: [65536]Int
-var protected: [4096]Int
+var protected: column.Table
 var origins: Int
 var binding: Int
 var direct: Int
@@ -26,7 +27,7 @@ var guard_parameter: Int
 var gate_unit: Int
 var used: Int
 var legacy_read: Bool
-var ancestors: [64]Int
+var ancestors: column.Table
 
 pub func needs_analysis() -> Bool:
     return legacy_read
@@ -110,21 +111,20 @@ pub func sealed(ty: Int, t: Int) -> Int
 uses io:
     var i: Int = 0
     while i < wrapper_count:
-        if wrappers[names[i]] == ty:
-            return names[i] + 32
+        if wrappers[column.at(names, i)] == ty:
+            return column.at(names, i) + 32
         i += 1
-    if wrapper_count >= 4096:
-        return lex.confidential(t, "secret type limit")
     let id = sym.fresh(0, t, 17, false)
     sym.parameter(id, 0, ty)
     wrappers[id] = ty
     counts[id] = extents(ty, t, 0)
-    names[wrapper_count] = id
+    column.put(names, wrapper_count, id)
     wrapper_count += 1
     return id + 32
 
 // Bit 0: consent. Bit 1: secret. Traverse only when the module uses these types.
-pub func contains(ty: Int, depth: Int) -> Int:
+pub func contains(ty: Int, depth: Int) -> Int
+uses io:
     if token_type == 0 && wrapper_count == 0 || ty <= 0:
         return 0
     if ty == token_type:
@@ -135,12 +135,12 @@ pub func contains(ty: Int, depth: Int) -> Int:
     // again. Its other fields are still visited by the outer walk.
     var parent = 0
     while parent < depth:
-        if ancestors[parent] == ty:
+        if column.at(ancestors, parent) == ty:
             return 0
         parent += 1
     if depth >= 64:
         return 3
-    ancestors[depth] = ty
+    column.put(ancestors, depth, ty)
     if sym.slice(ty):
         return contains(sym.item(ty), depth + 1)
     if sym.callable(ty):
@@ -335,7 +335,7 @@ uses io:
     return id
 
 pub func borrowed(id: Int) -> Bool:
-    return id > 65536 && protected[id - 65536] == sym.token(id)
+    return id > 65536 && column.at(protected, id - 65536) == sym.token(id)
 
 pub func argument(id: Int, name: Int, ty: Int) -> Int
 uses io:
@@ -433,11 +433,11 @@ uses io:
         let first = ir.pc()
         drop_local(id)
         cleanup.capture(first)
-    protected[id - 65536] = 0
+    column.put(protected, id - 65536, 0)
     if prior != origins:
         if sym.kind(id) != 4 && (ty == 3 || sym.record(ty) || sym.carries_view(ty, 0)):
             return lex.confidential(start, "declassified storage requires an immutable binding")
-        protected[id - 65536] = sym.token(id)
+        column.put(protected, id - 65536, sym.token(id))
     binding = 0
     return id
 

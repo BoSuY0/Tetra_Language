@@ -1,0 +1,133 @@
+// A word of the frame that nobody names by its address holds a new value after each SAVE, and
+// copies of small functions use the same word for things that have nothing in common. So it gets
+// a new version there. Where ways with different versions meet, it gets one that stands for both.
+// That one unites their classes when something reads it, and mostly nothing does.
+module opt.slots
+
+// The class of a version, or zero as long as it only stands for two others.
+const KIND: Int = 0
+const OLDER: Int = 1
+const NEWER: Int = 2
+// The last instruction that read it, and the versions that come back to it from the end of a loop.
+const READ_AT: Int = 3
+const RETURNING: Int = 4
+const VERSION: Int = 5
+var versions: ptr
+var version_count: Int
+// The changes since the start of the function: a word, the instruction, and the version before.
+const WORD: Int = 0
+const SITE: Int = 1
+const BEFORE: Int = 2
+const CHANGE: Int = 3
+var changes: ptr
+var change_count: Int
+// The lists of the returning versions: a version and the next entry.
+var returns: ptr
+var return_count: Int
+
+func open_versions() -> Int
+uses io:
+    versions = fitted(versions, 4096)
+    changes = fitted(changes, 4096)
+    returns = fitted(returns, 4096)
+    version_count = 0
+    change_count = 0
+    return_count = 0
+    return 0
+
+func version(v: Int, name: Int) -> Int:
+    return get(versions, v * VERSION + name)
+
+func fix(v: Int, name: Int, value0: Int) -> Int:
+    return set(versions, v * VERSION + name, value0)
+
+func add_version(kind: Int, older: Int, newer: Int) -> Int
+uses io:
+    version_count += 1
+    if (version_count + 1) * VERSION > get(versions, -1):
+        versions = grown(versions, (version_count + 1) * VERSION)
+    fix(version_count, KIND, kind)
+    fix(version_count, OLDER, older)
+    fix(version_count, NEWER, newer)
+    fix(version_count, READ_AT, 0)
+    fix(version_count, RETURNING, 0)
+    return version_count
+
+func read_version(v: Int) -> Int
+uses io:
+    if version(v, KIND) == 0:
+        // Another walk to the same place then finds the class.
+        fix(v, KIND, node())
+        let one = unite(version(v, KIND), read_version(version(v, OLDER)))
+        fix(v, KIND, unite(one, read_version(version(v, NEWER))))
+    fix(v, READ_AT, now)
+    var back = version(v, RETURNING)
+    fix(v, RETURNING, 0)
+    while back != 0:
+        unite(version(v, KIND), read_version(get(returns, back * 2)))
+        back = get(returns, back * 2 + 1)
+    return version(v, KIND)
+
+// The version of a word now. Its first one can have readers already.
+func version_of(word: Int) -> Int
+uses io:
+    var class0 = get(cells, word)
+    if class0 < 0:
+        return -class0
+    if class0 == 0:
+        class0 = node()
+    let v = add_version(class0, 0, 0)
+    fix(v, READ_AT, now)
+    set(cells, word, -v)
+    return v
+
+func has_versions(offset: Int) -> Bool:
+    let word = -offset >> 3
+    return offset < 0 && get(joined, word) & (ADDRESSED | TOGETHER) == 0 &&
+        (word == frame_words || get(joined, word + 1) & TOGETHER == 0)
+
+func save(i: Int, offset: Int, class0: Int) -> Int
+uses io:
+    if has_versions(offset):
+        let word = -offset >> 3
+        let at = change_count * CHANGE
+        if at + CHANGE > get(changes, -1):
+            changes = grown(changes, at + CHANGE)
+        set(changes, at + WORD, word)
+        set(changes, at + SITE, i)
+        set(changes, at + BEFORE, version_of(word))
+        change_count += 1
+        let v = add_version(node(), 0, 0)
+        set(cells, word, -v)
+        return put_into(version(v, KIND), class0)
+    return put_into(cell(offset), class0)
+
+// A way from this instruction ends here, so each word can also have the version that it had there.
+func merge_since(i: Int) -> Int
+uses io:
+    while change_count > 0 && get(changes, (change_count - 1) * CHANGE + SITE) > i:
+        change_count -= 1
+        let at = change_count * CHANGE
+        let word = get(changes, at + WORD)
+        set(cells, word, -add_version(0, get(changes, at + BEFORE), version_of(word)))
+    return change_count
+
+// The versions at the end of a loop come back to its start.
+func carry_back(start: Int) -> Int
+uses io:
+    var k = change_count
+    while k > 0 && get(changes, (k - 1) * CHANGE + SITE) >= start:
+        k -= 1
+        let at = k * CHANGE
+        let old = get(changes, at + BEFORE)
+        let last = version_of(get(changes, at + WORD))
+        if version(old, READ_AT) >= start:
+            unite(read_version(old), read_version(last))
+        else:
+            return_count += 1
+            if return_count * 2 + 1 >= get(returns, -1):
+                returns = grown(returns, return_count * 2 + 1)
+            set(returns, return_count * 2, last)
+            set(returns, return_count * 2 + 1, version(old, RETURNING))
+            fix(old, RETURNING, return_count)
+    return k

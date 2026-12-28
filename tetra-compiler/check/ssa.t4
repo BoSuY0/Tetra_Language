@@ -2,6 +2,7 @@
 // Entry block zero initializes the local state; all other blocks take it on their edges.
 module check.ssa
 
+import base.column as column
 import check.lexer as lex
 import check.code as ir
 import check.memory as graph
@@ -11,10 +12,12 @@ import base.errors as errors
 import check.symbols as sym
 
 pub const NUMERIC: Int = 64
-var first: [2048]Int
-var last: [2048]Int
-var yes: [2048]Int
-var no: [2048]Int
+var first: column.Table
+// The block that starts at an instruction, counted from the start of the function.
+var numbers: column.Table
+var last: column.Table
+var yes: column.Table
+var no: column.Table
 var state: [256]Int
 var codes: [8193]Int
 var data: [8193]Int
@@ -39,16 +42,17 @@ pub func block_count() -> Int:
     return blocks
 
 pub func start(b: Int) -> Int:
-    return first[b]
+    return column.at(first, b)
 
 pub func stop(b: Int) -> Int:
-    return last[b]
+    return column.at(last, b)
 
 pub func inside(b: Int, branch: Int) -> Bool:
     if branch == 0 || b == 0:
         return false
-    let guard = last[branch]
-    return ir.op(guard) == ir.FALSE && first[b] > guard && first[b] < ir.aux(guard)
+    let guard = column.at(last, branch)
+    return ir.op(guard) == ir.FALSE && column.at(first, b) > guard &&
+        column.at(first, b) < ir.aux(guard)
 
 pub func inputs() -> Int:
     return params
@@ -76,8 +80,8 @@ pub func result() -> Int:
 
 pub func target(b: Int, zero: Bool) -> Int:
     if zero:
-        return no[b]
-    return yes[b]
+        return column.at(no, b)
+    return column.at(yes, b)
 
 pub func outgoing() -> Int:
     return top
@@ -93,41 +97,39 @@ uses io:
         return 0
     if pc >= limit:
         return errors.fail("SSA: control leaves function")
-    var i: Int = 1
-    while i < blocks:
-        if first[i] == pc:
-            return i
-        i += 1
-    if blocks >= 2048:
-        return errors.fail("SSA: too many blocks")
-    first[blocks] = pc
+    let origin = sym.value(subject)
+    let known = column.at(numbers, pc - origin)
+    if known != 0:
+        return known
+    column.put(numbers, pc - origin, blocks)
+    column.put(first, blocks, pc)
     blocks += 1
     return blocks - 1
 
 func successors(b: Int) -> Int
 uses io:
-    var pc = first[b]
+    var pc = column.at(first, b)
     while pc < limit:
         let op0 = ir.op(pc)
-        last[b] = pc
+        column.put(last, b, pc)
         if op0 == ir.RET:
             return b
         if op0 == ir.JUMP:
-            yes[b] = discover(ir.arg(pc))
+            column.put(yes, b, discover(ir.arg(pc)))
             return b
         if op0 == ir.FALSE || op0 == ir.TRUE:
             let a = discover(ir.arg(pc))
             let c = discover(pc + 1)
             if op0 == ir.TRUE:
-                yes[b] = a
-                no[b] = c
+                column.put(yes, b, a)
+                column.put(no, b, c)
             else:
-                yes[b] = c
-                no[b] = a
+                column.put(yes, b, c)
+                column.put(no, b, a)
             return b
         pc += 1
         if pc < limit && stack.leader(pc):
-            yes[b] = discover(pc)
+            column.put(yes, b, discover(pc))
             return b
     return errors.fail("SSA: missing terminator")
 
@@ -138,23 +140,29 @@ uses io:
 pub func partition(id: Int, flows: Bool) -> Int
 uses io:
     checking_flows = flows
+    while blocks > 1:
+        blocks -= 1
+        column.put(numbers, column.at(first, blocks) - sym.value(subject), 0)
     subject = id
     let head = sym.value(id)
     effects = sym.effect(id)
     arity = sym.size(id)
     slots = arity + ir.arg(head) / 8
-    if slots >= 512 || slots >= 256 && !flows:
-        return lex.error(sym.token(id), "SSA local limit")
+    if slots >= 256 && !flows:
+        return lex.error(sym.token(id), "a function of a portable unit has at most 255 variables")
     limit = head + 1
     while limit < ir.pc() && ir.op(limit) != ir.ENTER:
         limit += 1
     blocks = 1
-    yes[0] = discover(head + 1)
+    column.put(yes, 0, discover(head + 1))
     var b: Int = 1
     while b < blocks:
         successors(b)
         b += 1
-    graph.prepare(blocks)
+    if !flows:
+        if blocks > 2048:
+            return lex.error(sym.token(id), "a function of a portable unit has at most 2048 blocks")
+        graph.prepare(blocks)
     return blocks
 
 func emit(op0: Int, arg: Int, n: Int) -> Int
@@ -400,9 +408,9 @@ uses io:
 
 func forward(b: Int) -> Int
 uses io:
-    if top != slots + stack.height(first[yes[b]]):
+    if top != slots + stack.height(column.at(first, column.at(yes, b))):
         return errors.fail("SSA: branch shape mismatch")
-    if terminal == 3 && top != slots + stack.height(first[no[b]]):
+    if terminal == 3 && top != slots + stack.height(column.at(first, column.at(no, b))):
         return errors.fail("SSA: conditional shape mismatch")
     let length0 = top
     var i: Int = 0
@@ -412,9 +420,9 @@ uses io:
         if i < length0 && graph.kind(ref0) >= 4:
             push(extent[ref0])
         i += 1
-    graph.transfer(yes[b], top)
+    graph.transfer(column.at(yes, b), top)
     if terminal == 3:
-        graph.transfer(no[b], top)
+        graph.transfer(column.at(no, b), top)
     return count
 
 pub func build(b: Int) -> Int
@@ -427,7 +435,7 @@ uses io:
     graph.enter()
     if b == 0:
         return entry()
-    let boundary = slots + stack.height(first[b])
+    let boundary = slots + stack.height(column.at(first, b))
     params = graph.width(b)
     if params > 256 || params < boundary:
         return errors.fail("SSA: too many block parameters")
@@ -445,8 +453,8 @@ uses io:
     while j < params:
         graph.parameter(b, j, 1)
         j += 1
-    var pc = first[b]
-    while pc <= last[b]:
+    var pc = column.at(first, b)
+    while pc <= column.at(last, b):
         lower(pc)
         pc += 1
     if terminal == 1:

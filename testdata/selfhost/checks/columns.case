@@ -55,6 +55,71 @@ q run2 \xf3\x0f\x7f\x84\xbe
 $ tetra build --no-sse rows.t4 -o run4
 $ run4
 q run4 \xf3\x0f\x7f\x84\xbe
+= vectors that change several columns
+: ships.t4
++ module ships
++
++ // Records whose numbers change together. Those that never change are narrow in memory.
++ struct Ship:
++     x: Int
++     y: Int
++     turns: Int
++     drift: Int
++     mass: Int
++     load: Int
++
++ const SHIPS: Int = 39
++ var fleet: [39]Ship
++ var single: [39]Ship
++
++ // Four records at a time, and the last three one by one.
++ func sail(by: Int) -> Int:
++     var sum = by
++     for i in 0..<fleet.len:
++         var ship = fleet[i]
++         ship.x = ship.x + ship.drift * 1027
++         ship.y = (ship.y ^ ship.x) - (ship.mass | 5)
++         ship.turns = ship.turns * ship.load + (ship.y & 65537)
++         fleet[i] = ship
++     return sum * 3
++
++ // The same for one record.
++ func sail_alone(i: Int) -> Int:
++     var ship = single[i]
++     ship.x = ship.x + ship.drift * 1027
++     ship.y = (ship.y ^ ship.x) - (ship.mass | 5)
++     ship.turns = ship.turns * ship.load + (ship.y & 65537)
++     single[i] = ship
++     return i
++
++ func sailed() -> Int:
++     for i in 0..<SHIPS:
++         let turns = i * 77773777
++         fleet[i] = Ship(x: turns, y: 9 - i, turns: turns ^ i, drift: (i & 15) - 8, mass: i & 255,
++                         load: i & 1023)
++         single[i] = Ship(x: turns, y: 9 - i, turns: turns ^ i, drift: (i & 15) - 8, mass: i & 255,
++                          load: i & 1023)
++     for round in 0..<5:
++         if sail(round) != round * 3:
++             return 7
++         for i in 0..<SHIPS:
++             sail_alone(i)
++         for i in 0..<SHIPS:
++             let one = fleet[i]
++             let other = single[i]
++             if one.x != other.x || one.y != other.y || one.turns != other.turns:
++                 return 8
++             if one.drift != (i & 15) - 8 || one.mass != i & 255 || one.load != i & 1023:
++                 return 9
++     return 0
++
++ func main() -> Int:
++     return sailed()
+$ tetra build ships.t4 -o ships
+$ ships
+i ships \xf3\x0f\x7f\x84\xbe
+$ tetra build --no-sse ships.t4 -o ships_plain
+$ ships_plain
 = a column widens with its range
 # 37 rows of 14 bytes and the changed column, rounded up to an 8-byte boundary.
 : growth.sh

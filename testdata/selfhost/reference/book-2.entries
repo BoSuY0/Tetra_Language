@@ -3809,8 +3809,6 @@ Habdfbc030173d145598684f7b81e1adfae617dc56b01a78ad8814a749621b8be
 =
 +%{ROOT}/t8/test.tetra|
 =
-+missing actor runtime|
-=
 +%{REPO}/lib/core/actors/actors.tetra|
 =
 +%{ROOT}/t1/lib/core|
@@ -4124,130 +4122,130 @@ NTestActorLifecycleStatusIsNamedV1Enum
 !w $31 $29 i420
 !x $3 $30 $4 i0 $5 $6 $7
 ?0 (eq o28.0 i0)
-?0 (not (contains (diagnostic o28.2) $32))
+?0 (not (contains (diagnostic o28.2) $26))
 NTestActorSystemReceiveEffectsAndOpaqueConstructionDiagnostics
 :TestLibCoreActorsSystemReceiveSurfaceChecksAgainstRawBuiltins
 @compiler/sema/semantics/array_mvp_test.go:583
-!r $33 i0
+!r $32 i0
 ?0 (not (eq o1.0 i0))
 !m $0
-!m $34
-!w $35 (join o1.1 $36) i420
-!x $3 $0 $4 i0 $5 $6 $37
+!m $33
+!w $34 (join o1.1 $35) i420
+!x $3 $0 $4 i0 $5 $6 $36
 ?0 (not (not (eq (json_text o5.2 $8) $9)))
 !m $10
-!m $38
-!w $39 $40 i420
-!x $3 $10 $4 i0 $5 $6 $41
+!m $37
+!w $38 $39 i420
+!x $3 $10 $4 i0 $5 $6 $40
 ?0 (not (not (eq (json_text o9.2 $8) $9)))
 !m $15
-!m $42
-!w $43 o1.1 i420
-!m $44
-!w $45 $40 i420
-!x $3 $15 $4 i0 $5 $6 $41
+!m $41
+!w $42 o1.1 i420
+!m $43
+!w $44 $39 i420
+!x $3 $15 $4 i0 $5 $6 $40
 ?0 (not (eq o15.0 i0))
 NTestLibCoreActorsSystemReceiveSurfaceChecksAgainstRawBuiltins
 :TestLibCoreActorsSystemReceiveResultPayloadsCanBePatternMatched
 @compiler/sema/semantics/array_mvp_test.go:623
-!r $33 i0
+!r $32 i0
 ?0 (not (eq o1.0 i0))
 !m $0
-!m $34
-!w $35 (join o1.1 $36) i420
-!x $3 $0 $4 i0 $5 $6 $37
+!m $33
+!w $34 (join o1.1 $35) i420
+!x $3 $0 $4 i0 $5 $6 $36
 ?0 (not (not (eq (json_text o5.2 $8) $9)))
 !m $10
-!m $38
-!w $39 $46 i420
-!x $3 $10 $4 i0 $5 $6 $41
+!m $37
+!w $38 $45 i420
+!x $3 $10 $4 i0 $5 $6 $40
 ?0 (not (not (eq (json_text o9.2 $8) $9)))
 !m $15
-!m $42
-!w $43 o1.1 i420
-!m $44
-!w $45 $46 i420
-!x $3 $15 $4 i0 $5 $6 $41
+!m $41
+!w $42 o1.1 i420
+!m $43
+!w $44 $45 i420
+!x $3 $15 $4 i0 $5 $6 $40
 ?0 (not (eq o15.0 i0))
 NTestLibCoreActorsSystemReceiveResultPayloadsCanBePatternMatched
 :TestLibCoreActorsLifecycleSurfaceChecksAgainstRawBuiltins
 @compiler/sema/semantics/array_mvp_test.go:684
-!r $33 i0
+!r $32 i0
 ?0 (not (eq o1.0 i0))
 !m $0
-!m $34
-!w $35 (join o1.1 $36) i420
-!x $3 $0 $4 i0 $5 $6 $37
+!m $33
+!w $34 (join o1.1 $35) i420
+!x $3 $0 $4 i0 $5 $6 $36
 ?0 (not (not (eq (json_text o5.2 $8) $9)))
 !m $10
-!m $38
-!w $39 $47 i420
-!x $3 $10 $4 i0 $5 $6 $41
+!m $37
+!w $38 $46 i420
+!x $3 $10 $4 i0 $5 $6 $40
 ?0 (not (not (eq (json_text o9.2 $8) $9)))
 !m $15
-!m $42
-!w $43 o1.1 i420
-!m $44
-!w $45 $47 i420
-!x $3 $15 $4 i0 $5 $6 $41
+!m $41
+!w $42 o1.1 i420
+!m $43
+!w $44 $46 i420
+!x $3 $15 $4 i0 $5 $6 $40
 ?0 (not (eq o15.0 i0))
 NTestLibCoreActorsLifecycleSurfaceChecksAgainstRawBuiltins
 :TestLibCoreActorsSystemMessageCannotUseOrdinaryActorMailbox
 @compiler/sema/semantics/array_mvp_test.go:786
-!r $33 i0
+!r $32 i0
 ?0 (not (eq o1.0 i0))
 !m $0
-!m $34
-!w $35 (join o1.1 $36) i420
-!x $3 $0 $4 i0 $5 $6 $37
+!m $33
+!w $34 (join o1.1 $35) i420
+!x $3 $0 $4 i0 $5 $6 $36
 ?0 (not (not (eq (json_text o5.2 $8) $9)))
 !m $10
-!m $38
-!w $39 $48 i420
-!x $3 $10 $4 i0 $5 $6 $41
+!m $37
+!w $38 $47 i420
+!x $3 $10 $4 i0 $5 $6 $40
 ?0 (not (not (eq (json_text o9.2 $8) $9)))
 !m $15
-!m $42
-!w $43 o1.1 i420
-!m $44
-!w $45 $48 i420
-!x $3 $15 $4 i0 $5 $6 $41
+!m $41
+!w $42 o1.1 i420
+!m $43
+!w $44 $47 i420
+!x $3 $15 $4 i0 $5 $6 $40
 ?0 (eq o15.0 i0)
-?0 (not (contains (diagnostic o15.2) $49))
+?0 (not (contains (diagnostic o15.2) $48))
 NTestLibCoreActorsSystemMessageCannotUseOrdinaryActorMailbox
 :TestLibCoreActorsSystemMessageCannotUseOrdinaryTypedReceive
 @compiler/sema/semantics/array_mvp_test.go:832
-!r $33 i0
+!r $32 i0
 ?0 (not (eq o1.0 i0))
 !m $0
-!m $34
-!w $35 (join o1.1 $36) i420
-!x $3 $0 $4 i0 $5 $6 $37
+!m $33
+!w $34 (join o1.1 $35) i420
+!x $3 $0 $4 i0 $5 $6 $36
 ?0 (not (not (eq (json_text o5.2 $8) $9)))
 !m $10
-!m $38
-!w $39 $50 i420
-!x $3 $10 $4 i0 $5 $6 $41
+!m $37
+!w $38 $49 i420
+!x $3 $10 $4 i0 $5 $6 $40
 ?0 (not (not (eq (json_text o9.2 $8) $9)))
 !m $15
-!m $42
-!w $43 o1.1 i420
-!m $44
-!w $45 $50 i420
-!x $3 $15 $4 i0 $5 $6 $41
+!m $41
+!w $42 o1.1 i420
+!m $43
+!w $44 $49 i420
+!x $3 $15 $4 i0 $5 $6 $40
 ?0 (eq o15.0 i0)
-?0 (not (contains (diagnostic o15.2) $49))
+?0 (not (contains (diagnostic o15.2) $48))
 NTestLibCoreActorsSystemMessageCannotUseOrdinaryTypedReceive
 :TestUserDefinedSystemMessageCanUseOrdinaryTypedActorMailbox
 @compiler/sema/semantics/array_mvp_test.go:878
 !m $0
-!w $51 $52 i420
-!x $3 $0 $4 i0 $5 $6 $53
+!w $50 $51 i420
+!x $3 $0 $4 i0 $5 $6 $52
 ?0 (not (not (eq (json_text o3.2 $8) $9)))
 !m $10
 !m $10
-!w $54 $52 i420
-!x $3 $10 $4 i0 $5 $6 $53
+!w $53 $51 i420
+!x $3 $10 $4 i0 $5 $6 $52
 ?0 (not (eq o7.0 i0))
 NTestUserDefinedSystemMessageCanUseOrdinaryTypedActorMailbox
 Fcompiler/sema/semantics/async_affine_handle_lifetime_test.go
@@ -53987,19 +53985,7 @@ NTestELFExecutableModeAndHeaderContract
 ?0 (eq (byte o5.1 i169) i184)
 ?1 (le i175 (len o5.1))
 ?0 (eq (byte o5.1 i170) i184)
-?1 (le i176 (len o5.1))
-?0 (eq (byte o5.1 i171) i184)
-?1 (le i177 (len o5.1))
-?0 (eq (byte o5.1 i172) i184)
-?1 (le i178 (len o5.1))
-?0 (eq (byte o5.1 i173) i184)
-?1 (le i179 (len o5.1))
-?0 (eq (byte o5.1 i174) i184)
-?1 (le i180 (len o5.1))
-?0 (eq (byte o5.1 i175) i184)
-?1 (le i181 (len o5.1))
-?0 (eq (byte o5.1 i176) i184)
-?0 (le i182 (len o5.1))
+?0 (le i176 (len o5.1))
 ~1
 NTestELF32LinuxX32ExecutableBuildHeaderContract
 :TestELF32LinuxX86ExecutableBuildHeaderContract
@@ -54336,7 +54322,7 @@ Ha8fca024022028b4021eeac5c0b6bfbec85e204817d9d46085a3a4f2fac84053
 =
 +%{REPO}|
 =
--tetra: bounds trap|
+-tetra: bounds trap: index out of range, or an element without a value|
 =
 +at fail +0x|
 =
@@ -93545,6 +93531,10 @@ Hd0c7ebd9b1dbd3c18704c8e056dd765fbc0eb3a62c3bb5467f4a551efca977e1
 +flow_source_of_truth_3.tetra|
 =
 +%{ROOT}/t6/flow_source_of_truth_3.tetra|
+=
++list.tetra|
+=
++text.tetra|
 %118-123 reviewed difference: the native formatter keeps this layout (NATIVE_CI.md, formatt
 + ing) compiler/tests/frontend/format_test.go
 %419-420 reviewed difference: the native formatter keeps this layout (NATIVE_CI.md, formatt
@@ -117706,7 +117696,8 @@ NTestFormatSourceExamplesAreIdempotent
 !x $4 $6997 $5 i0 $6 $7 $6996
 ?0 (not (eq o7028.0 i0))
 ?0 (not (eq o7028.1 o7024.1))
-?1 (eq (piece o6983.1 $197 i5) $7000)
+?1 (eq (piece o6983.1 $197 i5) $8042)
+?1 (eq (piece o6983.1 $197 i6) $7000)
 !r $7001 i0
 ?0 (not (eq o7029.0 i0))
 !m $7002
@@ -117720,7 +117711,7 @@ NTestFormatSourceExamplesAreIdempotent
 !x $4 $7006 $5 i0 $6 $7 $7005
 ?0 (not (eq o7037.0 i0))
 ?0 (not (eq o7037.1 o7033.1))
-?1 (eq (piece o6983.1 $197 i6) $7009)
+?1 (eq (piece o6983.1 $197 i7) $7009)
 !r $7010 i0
 ?0 (not (eq o7038.0 i0))
 !m $7011
@@ -117734,7 +117725,7 @@ NTestFormatSourceExamplesAreIdempotent
 !x $4 $7015 $5 i0 $6 $7 $7014
 ?0 (not (eq o7046.0 i0))
 ?0 (not (eq o7046.1 o7042.1))
-?1 (eq (piece o6983.1 $197 i7) $2493)
+?1 (eq (piece o6983.1 $197 i8) $2493)
 !r $7018 i0
 ?0 (not (eq o7047.0 i0))
 !m $7019
@@ -117748,7 +117739,7 @@ NTestFormatSourceExamplesAreIdempotent
 !x $4 $7023 $5 i0 $6 $7 $7022
 ?0 (not (eq o7055.0 i0))
 ?0 (not (eq o7055.1 o7051.1))
-?1 (eq (piece o6983.1 $197 i8) $3422)
+?1 (eq (piece o6983.1 $197 i9) $3422)
 !r $7026 i0
 ?0 (not (eq o7056.0 i0))
 !m $7027
@@ -117762,7 +117753,7 @@ NTestFormatSourceExamplesAreIdempotent
 !x $4 $7031 $5 i0 $6 $7 $7030
 ?0 (not (eq o7064.0 i0))
 ?0 (not (eq o7064.1 o7060.1))
-?1 (eq (piece o6983.1 $197 i9) $7034)
+?1 (eq (piece o6983.1 $197 i10) $7034)
 !r $7035 i0
 ?0 (not (eq o7065.0 i0))
 !m $7036
@@ -118862,7 +118853,8 @@ NTestFormatSourceExamplesAreIdempotent
 !x $4 $7726 $5 i0 $6 $7 $7725
 ?0 (not (eq o7766.0 i0))
 ?0 (not (eq o7766.1 o7762.1))
-?1 (eq (piece o7748.1 $197 i2) $7729)
+?1 (eq (piece o7748.1 $197 i2) $8043)
+?1 (eq (piece o7748.1 $197 i3) $7729)
 !r $7730 i0
 ?0 (not (eq o7767.0 i0))
 !m $7731
@@ -133771,7 +133763,7 @@ NTestAggregateRuntimeRegressionShapesV1
 ?1 (not (eq (json_text o8.1 $506) $507))
 ?1 (not (eq (json_text o8.1 $508) $507))
 ?0 (not (eq (json_text o8.1 $509) $507))
-?1 (eq (json_length o8.1 $510) i70)
+?1 (eq (json_length o8.1 $510) i67)
 ?1 (eq (json_length o8.1 $511) i0)
 ?1 (eq (json_length o8.1 $512) i0)
 ?1 (eq (json_length o8.1 $513) i0)
@@ -154369,8 +154361,6 @@ H8d510813ca47c095b5b6bc8bf6f351c9d1401b6211e8cef7368493a8a1956c42
 -func main() -> Int uses alloc, mem:|
 -    return step(1)|
 =
-+view method 'copy' expects []u8, []u16, []i32, []bool, or String receiver, got '[]str'|
-=
 -func step(i: Int) -> Int uses alloc, mem:|
 -    var a: String = "ab".copy()|
 -    let t: String = a|
@@ -154519,23 +154509,21 @@ NTestCollectionFormsNativeV15
 !w $1 $57 i420
 ?0 (not (eq o2.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $18 $11 $12 $13 $14 $1
-?0 (eq o3.0 i0)
-?1 (not (contains (diagnostic o3.2) $58))
-?1 (eq o3.0 i1)
+?1 (eq o3.0 i0)
 !m $16
-!w $17 $59 i420
+!w $17 $58 i420
 ?0 (not (eq o5.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $18 $11 $12 $13 $19 $17
 ?1 (eq o6.0 i0)
 !m $20
-!w $21 $60 i420
+!w $21 $59 i420
 ?0 (not (eq o8.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $18 $11 $12 $13 $23 $21
 ?1 (eq o9.0 i0)
 !x $23 $4 $5 i0
 ?1 (eq o10.0 i0)
 !m $24
-!w $25 $61 i420
+!w $25 $60 i420
 ?0 (not (eq o12.0 i0))
 !x $3 $4 $5 i0 $6 $7 $8 $9 $18 $11 $12 $13 $27 $25
 ?1 (eq o13.0 i0)

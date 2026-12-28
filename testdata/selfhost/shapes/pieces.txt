@@ -108,13 +108,24 @@ refusal borrow cannot survive an inout replacement
 refusal the String can belong to an argument of the call
 refusal capture requires a unique owner
 // These programs read a value that can have ended. The compiler refuses them or keeps the value.
+needs duplicated(
+refusal copy cannot give a second owner
+needs shut_
+refusal cannot overwrite
 needs dare(
 refusal use after move
 needs dare(
 refusal use after the storage
+needs dare(
+refusal a list of the global
+needs dare(
+refusal the call can replace the global
 // A String that a call returns can be a part of its argument. The function mixed_Text() returns
 // its argument every other time, so its result ends with the variable that it got.
 needs mixed_Text(
+refusal use after the storage
+// Another name can read a text as long as nobody drops the value that has the text.
+needs let_drop(
 refusal use after the storage
 needs dare(
 refusal unaliased collection ownership required: an earlier turn
@@ -132,6 +143,8 @@ needs dare(
 refusal the change would reach two lists
 needs dare(
 refusal the call would change two lists
+needs dare(
+refusal deferred cleanup would use a moved value
 
 type Own 100 $T
 func make_Own(k: Int) -> $T
@@ -350,7 +363,7 @@ type Fun 30 Call
 func make_Fun(k: Int) -> Call
 uses alloc, mem:
     let held = make(k)
-    return fn(x: Int) -> Int uses alloc, mem:
+    return fn(x):
         return weigh(held) + x
 
 func look_Fun(x: Call, m: Int) -> Int
@@ -400,6 +413,7 @@ unless lists callback
 value Fun 1 either_Fun({&Fun}, {!Fun}, {index})
 unless callback
 value any 1 last_{same.name}({!same}, {!same})
+value any 1 caught_{same.name}({!same}, {!same}, {index})
 unless callback [] :String Fun
 value any 1 mixed_{same.name}({&same}, {index}, {mark})
 unless callback [] :String Fun
@@ -490,11 +504,76 @@ uses alloc, mem:
     x = make_$y(m)
     return 0
 
+func fail_$y(x: consume $Y, c: Int) -> Int throws $Y
+uses alloc, mem:
+    if c & 3 == 3:
+        return c
+    throw x
+
 func risky_$y(x: consume $Y, c: Int) -> $Y throws String
 uses alloc, mem:
     if c & 3 == 3:
         throw pick(c) + ""
     return x
+
+// A function that throws gives a variable away: before an argument that can throw, as the value
+// that it returns or throws, and before another call that can throw.
+unless callback
+each
+func spent_$y(m: Int, c: Int) -> Int throws Int
+uses alloc, mem:
+    var x = make_$y(m)
+    if c & 12 == 0:
+        return seen_$y(x, m)
+    if c & 12 == 4:
+        throw seen_$y(x, m)
+    if c & 12 == 8:
+        return seen_$y(x, m + try risk(c))
+    let a = seen_$y(x, m)
+    return a + try risk(c + stir())
+
+// The same for a parameter.
+unless callback
+each
+func passes_$y(x: consume $Y, m: Int, c: Int) -> Int throws Int
+uses alloc, mem:
+    return seen_$y(x, m + try risk(c))
+
+// The error leaves as a whole, through a second call.
+unless callback
+each
+func caught_$y(x: consume $Y, y: consume $Y, c: Int) -> $Y
+uses alloc, mem:
+    let n = catch fail_$y(x, c):
+    case let e:
+        return e
+    if n > c:
+        stir()
+    return y
+
+unless callback
+each
+func lent_out_$y(x: $Y, m: Int, f: fn(borrow $Y, Int) -> Int uses alloc, mem) -> Int
+uses alloc, mem:
+    return f(x, m) + look_$y(x, m)
+
+unless callback
+each
+func handed_$y(x: consume $Y, c: Int, f: fn(consume $Y, Int) -> $Y throws $Y uses alloc, mem) -> $Y
+uses alloc, mem:
+    let y = catch f(x, c):
+    case let e:
+        return e
+    stir()
+    return y
+
+unless callback
+each
+func changed_$y(m: Int, f: fn(inout $Y, Int) -> void uses alloc, mem) -> Int
+uses alloc, mem:
+    var x = make_$y(m + 1)
+    f(x, m)
+    return look_$y(x, m)
 
 unless []
 each
@@ -565,6 +644,21 @@ uses alloc, mem:
     if true:
         let y = x
     return stir()
+
+// The variable gets other values after the statement that closes it.
+unless callback Couple Deep
+each
+func shut_$y(m: Int, c: Int) -> Int
+uses alloc, mem:
+    var x = make_$y(m + 1)
+    defer:
+        seen_$y(x, m)
+    for q in 0..<c:
+        x = make_$y(m)
+        if q == 2:
+            return look_$y(x, m)
+    x = make_$y(m)
+    return look_$y(x, m)
 
 unless [] :String owner callback Fun
 each
@@ -835,6 +929,60 @@ uses alloc, mem:
             n += look_Rec(leaf.value, m)
     return n
 
+// Functions change the values of a map in their places, part by part and as a whole.
+func updated(m: Int, c: Int) -> Int
+uses alloc, mem:
+    var h = hash.new<Int, Rec>()
+    for q in 0..<4:
+        hash.insert<Int, Rec>(h, hash.entry<Int, Rec>(q, make_Rec(m + c)))
+    var n = 0
+    for q in 0..<8:
+        let old = hash.update(h, q % 4, fn(r) -> Int uses alloc, mem:
+            if q > 3:
+                let last = look_Rec(r, m)
+                r = make_Rec(m)
+                return last
+            r.v = make(m)
+            r.o = make_Maybe(m)
+            r.s = r.s + "."
+            r.s = make_Text(m)
+            stir()
+            return 0)
+        n += old ?? 1
+    stir()
+    for q in 0..<4:
+        if let row = hash.get<Int, Rec>(h, q):
+            n += look_Rec(row.value, m)
+    return n
+
+// A copy shares nothing with the first value, which changes afterwards.
+functions
+struct Twin:
+    v: $T
+    l: []$T
+    s: String
+
+func duplicated(m: Int, c: Int) -> Int
+uses alloc, mem:
+    var t = Twin(v: make(m), l: make_List(m), s: make_Text(m))
+    let all = twins(t, 2 + c)
+    var u = t.copy()
+    t.l[1] = make(m + 1)
+    t.v = make(m + 1)
+    let l = u.l.copy()
+    u = t.copy()
+    stir()
+    let last = all[1]
+    return look_List(l, m) + look_List(last.l, m) + look_Text(last.s, m) + weigh(last.v) +
+        weigh(u.l[1]) - want(m) - want(m + 1)
+
+func twins(t: borrow Twin, c: Int) -> []Twin
+uses alloc, mem:
+    var all = core.collection_new<Twin>(c)
+    for q in 0..<c:
+        all[q] = t.copy()
+    return all
+
 // One argument is a part of another one, which the function changes.
 functions
 func change_list(l: inout []$T, k: Int, m: Int) -> Int
@@ -872,6 +1020,46 @@ func record_after(l: inout []Rec, v: borrow Rec, k: Int, m: Int, p: Int) -> Int
 uses alloc, mem:
     return change_records(l, k, p) + look_Rec(v, m)
 
+struct Cell:
+    at: Int
+    size: Int
+    kind: i64
+
+struct Shelf:
+    front: Cell
+    back: Cell
+
+struct Drawer:
+    name: Int
+    near: Shelf
+    far: Shelf
+
+func make_cell(m: Int) -> Cell:
+    return Cell(at: m, size: m * 2 + 1, kind: m as i64 - 5i64)
+
+func make_drawers(m: Int) -> []Drawer
+uses alloc, mem:
+    var l = core.collection_new<Drawer>(3)
+    for q in 0..<3:
+        let near = Shelf(front: make_cell(m + q), back: make_cell(m + q + 1))
+        let far = Shelf(front: make_cell(m + q + 2), back: make_cell(m + q + 3))
+        l[q] = Drawer(name: m, near: near, far: far)
+    return l
+
+// It calls itself, so no caller gets a copy of its code.
+func empty_cell(c: inout Cell, m: Int) -> Int:
+    if m < -1000000:
+        return empty_cell(c, m + 1)
+    let wrong = c.at - m + (c.size - m * 2 - 1) * 3 + (c.kind as Int - m + 5) * 7
+    c.at = 0
+    c.size = 0
+    c.kind = 0i64
+    return wrong
+
+func empty_drawer(d: inout Drawer, m: Int) -> Int:
+    return empty_cell(d.near.front, m) + empty_cell(d.near.back, m + 1) +
+        empty_cell(d.far.front, m + 2)
+
 func grow(l: inout vec.Vec<$T>, count: Int, m: Int) -> Int
 uses alloc, mem:
     for q in 0..<count:
@@ -895,6 +1083,26 @@ uses alloc, mem:
 
 // Programs around "dare" use a value that an earlier turn, a call or another name can have ended.
 functions
+func let_drop(n: Int) -> Int:
+    return n
+
+func risk(c: Int) -> Int throws Int:
+    if c & 3 == 3:
+        throw 0
+    return 0
+
+// A list, a record or a list of records of the caller keeps the text that a call gets by name.
+func lends_text(l: []String, r: Rec, s: inout []Rec, m: Int, c: Int) -> Int
+uses alloc, mem:
+    let a = l[1]
+    let b = r.s
+    let d = s[0].s
+    if c & 3 == 0:
+        return seen_Text(a, m)
+    if c & 3 == 1:
+        return seen_Text(b, m) + seen_Text(d, m)
+    return seen_Text(d, m) + stir() + seen_Text(a, m)
+
 func dare(n: Int) -> Int:
     return n
 
@@ -979,6 +1187,28 @@ uses alloc, mem:
     kept_$y_mark = k
     stir()
     return look_$y(v, m)
+
+// A global with a list, which can have other names.
+needs :String
+functions
+var shared_Many: Many<$T>
+
+func lost_Many(v: borrow Many<$T>, m: Int) -> Int
+uses alloc, mem:
+    let e = v.c[1]
+    lose_Many(m)
+    return look_Own(e, m) + look_Own(v.c[0], m)
+
+func lost_Own(v: borrow $T, m: Int) -> Int
+uses alloc, mem:
+    lose_Many(m)
+    return look_Own(v, m)
+
+func lose_Many(m: Int) -> Int
+uses alloc, mem:
+    shared_Many.c[1] = make(m + 1)
+    shared_Many.c[1] = make(m)
+    return stir()
 
 // Nobody gives this global a value.
 functions
@@ -1128,6 +1358,12 @@ step 4 a=open
     n += rename_{a.name}({a}, {a.mark}, {mark})
     {a.mark} = {mark}
 
+// The last argument changes the place that the first one names.
+unless [] callback
+step 4 a=open
+    n += rename_{a.name}({a}, {mark} + rename_{a.name}({a}, {a.mark}, {mark}), {mark})
+    {a.mark} = {mark}
+
 step 3 t=any
     renew_{t.name}(kept_{t.name}, {mark})
     kept_{t.name}_mark = {mark}
@@ -1225,6 +1461,150 @@ step 2 a=own f=name
     stir()
     n += {f}(0){end a}
 
+// A function that gives a captured variable away, and runs more than once. Its environment keeps
+// the value for the next call. The compiler refuses this for a list.
+functions
+struct Runs:
+    call: Call
+    n: Int
+
+func twice(g: Call) -> Int
+uses alloc, mem:
+    return g(0) + g(0)
+
+unless holder buffer callback owner pointers listed Fun
+step 6 a=fixed f=name
+    let {f}m = {a.mark}
+    let {f} = fn(q: Int) -> Int uses alloc, mem:
+        return seen_{a.name}({a}, {f}m) + q
+    stir()
+    n += {f}(0) + {f}(0)
+
+unless holder buffer callback owner pointers listed Fun
+step 4 a=fixed b=fixed:a f=name j=count
+    let {f}m = {a.mark}
+    let {f}o = {b.mark}
+    let {f} = fn(q: Int) -> Int uses alloc, mem:
+        let {f}n = seen_{a.name}({a}, {f}m)
+        return seen_{b.name}({b}, {f}o) + {f}n + q
+    for {j} in 0..<3:
+        n += {f}(0)
+        stir()
+
+unless holder buffer callback owner pointers listed Fun
+step 4 a=fixed f=name w=name
+    let {f}m = {a.mark}
+    let {f} = fn(q: Int) -> Int uses alloc, mem:
+        let {w} = keep_{a.name}({a})
+        stir()
+        return look_{a.name}({w}, {f}m) + q
+    n += twice({f}) + {f}(0)
+
+unless holder buffer callback owner pointers listed Fun
+step 4 a=fixed f=name w=name
+    let {f}m = {a.mark}
+    let {w} = Runs(call: fn(q: Int) -> Int uses alloc, mem:
+        return seen_{a.name}({a}, {f}m) + q
+    , n: 1)
+    stir()
+    n += {w}.call(0) + {w}.call(0) + twice({w}.call)
+
+unless holder buffer callback owner pointers listed Fun
+step 3 a=fixed f=name w=name
+    let {f}m = {a.mark}
+    let {f} = fn(q: Int) -> {a.type} uses alloc, mem:
+        return {a}
+    let {w} = {f}(0)
+    stir()
+    n += look_{a.name}({f}(1), {f}m) + look_{a.name}({w}, {f}m)
+
+unless holder buffer callback owner pointers listed Fun
+each
+func giver_$y(x: consume $Y, m: Int) -> Call
+uses alloc, mem:
+    return fn(q: Int) -> Int uses alloc, mem:
+        return seen_$y(x, m) + q
+
+unless holder buffer callback owner pointers listed Fun
+step 4 t=any f=name
+    let {f} = giver_{t.name}({new !t}, {mark})
+    stir()
+    n += {f}(0) + twice({f})
+
+// The same beside a value that ends with the function, and with a second name for the text.
+unless owner pointers
+step 5 a=fixed t=fixed:Text f=name j=count
+    let {f}m = {a.mark}
+    let {f}o = {t.mark}
+    let {f} = fn(q: Int) -> Int uses alloc, mem:
+        let {f}n = seen_Text({t}, {f}o)
+        return look_{a.name}({a}, {f}m) + {f}n + q
+    for {j} in 0..<3:
+        n += {f}(0)
+        stir()
+    n += twice({f}) + look_Text({t}, {f}o){end a}
+
+// A function gives a new text to a variable around it, and gives the text away, too.
+step 5 a=mine:Text f=name j=count
+    let {f} = fn(q: Int) -> Int uses alloc, mem:
+        {a} = make_Text(q)
+        stir()
+        return seen_Text({a}, q) + look_Text({a}, q)
+    for {j} in 1..<4:
+        n += {f}({j})
+        stir()
+    {a.mark} = 3
+
+// The call of such a function also gets the old text, which has a second name.
+step 4 a=mine:Text f=name x=name
+    let {f}m = {a.mark}
+    let {f} = fn(s: borrow String, q: Int) -> Int uses alloc, mem:
+        {a} = make_Text(q)
+        stir()
+        return look_Text(s, {f}m)
+    let {x} = {a}
+    n += {f}({a}, {mark}) + look_Text({x}, {f}m)
+    {a.mark} = {mark}
+
+// A function only reads the text of a variable, beside a value that ends with the function. It
+// keeps the text that the variable had.
+unless owner pointers
+step 5 a=fixed t=mine:Text f=name j=count
+    let {f}m = {a.mark}
+    let {f}o = {t.mark}
+    let {f} = fn(q: Int) -> Int uses alloc, mem:
+        let {f}n = look_Text({t}, {f}o)
+        return look_{a.name}({a}, {f}m) + {f}n + q
+    n += {f}(0)
+    {t} = make_Text({mark})
+    {t.mark} = {mark}
+    for {j} in 0..<3:
+        n += {f}(0)
+        stir()
+    {end a}
+
+// A literal takes its header from the function that it goes to.
+unless owner pointers callback
+step 4 t=any a=fixed x=name
+    n += lent_out_{t.name}({new !t}, {mark}, fn({x}, {x}m):
+        stir()
+        return look_{t.name}({x}, {x}m) + look_{a.name}({a}, {a.mark})){end a}
+
+unless owner pointers callback
+step 4 t=any x=name y=name
+    let {y}m = {mark}
+    let {y} = handed_{t.name}({new !t}, {index}, fn({x}, k):
+        if k & 1 == 0:
+            throw {x}
+        return {x})
+    n += look_{t.name}({y}, {y}m)
+
+unless owner pointers callback
+step 3 t=any x=name
+    n += changed_{t.name}({mark}, fn({x}, k):
+        stir()
+        {x} = make_{t.name}(k))
+
 // The address of a value as a number does not keep it, and reads it while the value lives.
 needs :String
 unless :String?
@@ -1255,6 +1635,7 @@ step 2 a=old f=name
 
 step 4 a=own
     drop({a}){end a}
+    n += let_drop(0)
 
 step 8 x=inner:Own
     let {x.mark} = {mark}
@@ -1299,6 +1680,48 @@ step 8 x=inner:Own y=inner:Maybe z=inner:List
         {block 2 y z}
     case _:
         n += 0
+
+// A name for the whole value, also behind an arm that names its parts.
+step 3 x=inner:Sum
+    let {x.mark} = {mark}
+    match {new =Sum}:
+    case let {x}:
+        {block 1 x}
+
+step 3 x=inner:Own y=inner:Maybe
+    let {x.mark} = {mark}
+    let {y.mark} = {mark}
+    match {new =Maybe}:
+    case some({x}) if ({index}) & 1 == 0:
+        {block 1 x}
+    case let {y}:
+        {block 1 y}
+
+step 2 a=own:Sum x=inner:Sum
+    let {x.mark} = {a.mark}
+    match {a}:{end a}
+    case let {x}:
+        {block 1 x}
+
+unless callback
+step 4 t=any x=inner:t
+    let {x.mark} = {mark}
+    let {x.mark}n = catch fail_{t.name}({new !t}, {index}):
+    case let {x}:
+        {block 1 x}
+        {stop}
+    n += {x.mark}n - {x.mark}n
+
+step 2 x=let:Maybe y=inner:Own z=inner:Maybe
+    let {x.mark} = {mark}
+    let {y.mark} = {mark}
+    let {z.mark} = {mark}
+    let {x} = match {new =Maybe}:
+    case some({y}) if ({index}) & 1 == 0:
+        {block 1 y}
+        {stop}
+    case let {z}:
+        {z}
 
 step 10
     if ({index}) & {1|2|3} == 0:
@@ -1395,6 +1818,15 @@ step 4 l=name
 unless callback owner
 step 4 l=name
     n += walked(vec.as_slice<$T>(inserted({mark}, {1|2|4|7}, {0|1|2})), {mark})
+
+// A part of an element, two levels deep, goes to a function that changes it. The function needs all
+// words of the part, also those that no other code names.
+step 4 l=name j=name d=name
+    var {l} = make_drawers({mark})
+    for {j} in 0..<3:
+        var {d} = {l}[{j}]
+        n += empty_drawer({d}, {mark} + {j})
+        n += empty_cell({d}.far.back, {mark} + {j} + 3)
 
 // A borrowed element lives over a call that cannot change its list.
 unless callback
@@ -1604,6 +2036,57 @@ step 3
 unless callback owner
 step 3
     n += mapped({mark}, {index} & 7)
+
+unless callback owner pointers
+step 3
+    n += updated({mark}, {index} & 7)
+
+unless callback owner
+step 3
+    n += duplicated({mark}, {0|1|2})
+
+unless callback
+step 6 t=any
+    n += catch spent_{t.name}({mark}, {index}):
+    case let e:
+        e
+
+unless callback
+step 3 t=any
+    n += catch passes_{t.name}(make_{t.name}({mark}), {mark}, {index}):
+    case let e:
+        e
+
+unless callback owner
+step 4 x=name
+    let {x}m = {mark}
+    let {x}l = [make_Text({x}m), make_Text({x}m)]
+    let {x} = make_Rec({x}m)
+    var {x}s = make_Recs({x}m)
+    n += lends_text({x}l, {x}, {x}s, {x}m, {index})
+    stir()
+    n += look_Text({x}l[1], {x}m) + look_Rec({x}, {x}m) + look_Recs({x}s, {x}m)
+
+// A deferred statement or a text in a string reads a variable that a call can have got.
+needs throws
+unless callback
+step 3 t=any x=name
+    let {x}m = {mark}
+    var {x} = make_{t.name}({x}m)
+    defer:
+        shown_{t.name}({x}, {x}m)
+    n += dare({seen|shown|shown}_{t.name}({x}, {x}m))
+
+needs throws
+step 2 x=name
+    let {x}m = {mark}
+    var {x} = make_Text({x}m)
+    n += dare({seen|shown|shown}_Text({x}, {x}m))
+    n += look_Text("\({x})", {x}m)
+
+unless callback Couple Deep
+step 3 t=any
+    n += shut_{t.name}({mark}, {index} & 3)
 
 unless callback owner
 step 2
@@ -1898,6 +2381,37 @@ step 2 t=any x=name
     let {x} = {mark}
     renew_{t.name}(kept_{t.name}, {x})
     n += dare(global_{t.name}(kept_{t.name}, {x}, {index}))
+
+// A global gives an element away while another name of its list is in use.
+needs :String
+step 2 x=name
+    let {x}m = {mark}
+    shared_Many = make_Many({x}m)
+    let {x} = shared_Many
+    let {x}e = {x}.c[1]
+    let {x}a = {x}.a
+    shared_Many.c[1] = make({x}m + 1)
+    stir()
+    n += look_Own({x}e, {x}m) + look_Own({x}a, {x}m)
+
+needs :String
+step 1 x=name j=count
+    let {x}m = {mark}
+    var {x} = make_Many({x}m)
+    for {j} in 0..<3:
+        shared_Many = make_Many({x}m)
+        n += dare({look_Many|look_Many|lost_Many}({x}, {x}m))
+        {x} = shared_Many
+
+needs :String
+step 1 x=name j=count
+    let {x}m = {mark}
+    shared_Many = make_Many({x}m)
+    let {x} = shared_Many
+    n += dare({look_Own|look_Own|lost_Own}({x}.c[1], {x}m))
+    for {j} in {x}.c:
+        {stir()|stir()|lose_Many(1)}
+        n += dare(look_Own({j}, {x}m))
 
 // One of two owners of a list gives an element away, or a call does it.
 unless callback

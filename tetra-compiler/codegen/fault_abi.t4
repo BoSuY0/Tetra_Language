@@ -27,9 +27,9 @@ var trap: Int
 // on. Without a frame, the address of the return is on top of the machine stack. The word of rbp
 // can be in front of it, and with a frame rbp has the address of that word. Most functions start
 // with "push rbp; mov rbp, rsp", so this needs no marks. Others have one at their start.
-const NO_FRAME: Int = 0
-const PUSHED: Int = 1
-const FRAMED: Int = 2
+pub const NO_FRAME: Int = 0
+pub const PUSHED: Int = 1
+pub const FRAMED: Int = 2
 var marks: ptr
 var count: Int
 // Functions whose code has another order than their instructions: for each piece of code its first
@@ -213,15 +213,6 @@ uses io:
     bin.byte0(0xe9)
     return links.relative(destination)
 
-// LEAVE has restored the caller's base pointer by the time RET or a tail
-// branch executes. Retain those exact intervals, including specialized paths.
-pub func leave(width: Int) -> Int
-uses io:
-    bin.byte0(0xc9)
-    mark(bin.pos(), NO_FRAME)
-    mark(bin.pos() + width, FRAMED)
-    return bin.pos()
-
 // A frame behind the first instruction of a function, and its end.
 pub func open() -> Int
 uses io:
@@ -276,7 +267,8 @@ func label(base: Int, n: Int, value: borrow String) -> Int:
     return bin.raw(value)
 
 func labels(base: Int) -> Int:
-    label(base, 0, "tetra: bounds trap\n")
+    label(base, 0,
+        "tetra: bounds trap: index out of range, or an element without a value\n")
     label(base, 1, "tetra: out of memory\n")
     label(base, 2, "tetra: panic: ")
     label(base, 3, "tetra: actor stack guard page fault\n")

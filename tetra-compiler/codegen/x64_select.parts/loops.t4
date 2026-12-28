@@ -6,8 +6,9 @@
 // the loop. So a number in memory is read again in every turn, whatever way leads to it: a lent
 // record, a box, a capture, a global variable, an item or a pointer.
 //
-// Only the first block of a loop names such words. It runs whenever the program comes there, so
-// the block in front reads nothing that the program would not read anyway.
+// The first block of a loop runs whenever the program comes there, so the block in front reads
+// nothing that the program would not read anyway. The other blocks only name the lists that the
+// caller has lent: those are there as long as the function runs.
 module codegen.x64_select
 
 const LOOPS: Int = 64
@@ -36,6 +37,9 @@ var term_kind: [32]Int
 var term_wanted: [32]Bool
 var term_count: Int
 var named: [32]Int
+// The search is behind the first block.
+var only_lent: Bool
+const LENT: Int = 1
 // The variables that the present loop changes have its number.
 var changed: ptr
 var loop_round: Int
@@ -108,10 +112,36 @@ uses io:
         return !stacked(i, tag)
     if tag == ir.LOAD_ELEMENT || tag == ir.TAKE_ELEMENT:
         fills_blocks = true
+        // The words of a small block are variables, and they get new values here.
+        for word in 0..<elements.count(ir.aux(i)):
+            set(changed, word_of(ir.arg(i) + word * 8), loop_round)
         return !stacked(i, tag)
     if tag == ir.READPTR:
         return !stacked(i, tag)
+    if (tag == ir.WRITE || tag == ir.SETFIELD) && calculated(i):
+        return !stacked(i, tag)
     return ir.effect(tag) & ir.WRITES == 0
+
+// The instruction stores one word that an operation in front of it has calculated. That is never
+// the address of a list, and no program writes the words of a header like that. A zero can take a
+// list away.
+func calculated(i: Int) -> Bool
+uses io:
+    if ir.aux(i) != 0:
+        return false
+    var k = i
+    while true:
+        if stack.targeted(k):
+            return false
+        k -= 1
+        let tag = ir.op(k)
+        if tag == ir.IMM:
+            return ir.arg(k) != 0
+        if tag == ir.BINARY || tag == ir.NOT || tag == ir.LESS || tag == ir.LENGTH:
+            return true
+        if tag != 0 && tag != ir.CAST:
+            return tag == ir.INDEX && number_items(ir.arg(k))
+    return false
 
 // The items of the slice are numbers, so none of them is the address of another object.
 func number_items(ty: Int) -> Bool
@@ -175,7 +205,9 @@ func term(base0: Int, parent: Int, offset: Int, kind: Int) -> Int:
 func keep_header(k: Int) -> Int:
     let owner = term_parent[k]
     if term_kind[owner] == ANYWHERE || term_kind[owner] == OWNER:
-        if fills_blocks || term_kind[term_parent[owner]] != VARIABLE:
+        let name = term_parent[owner]
+        // No block of this function is where the caller keeps the list.
+        if term_kind[name] != VARIABLE || fills_blocks && term_offset[name] != LENT:
             return 0
         // The address of a list: no item of a list can be there.
         term_kind[owner] = OWNER
@@ -204,6 +236,14 @@ func term_at(p: Int) -> Int:
         return 0
     return named[p]
 
+// The word of the call names a list of the caller.
+func lent_list(a: Int) -> Bool
+uses io:
+    for j in 0..<sym.size(caller):
+        if ir.argument_place(j) == a:
+            return sym.slice(sym.argtype(caller, j))
+    return false
+
 // The operand that this instruction makes.
 func new_term(i: Int, top: Int) -> Int
 uses io:
@@ -213,8 +253,12 @@ uses io:
         let v = variable(a)
         if v == 0 || get(changed, word_of(a)) == loop_round:
             return 0
+        if (only_lent || fills_blocks) && lent_list(a):
+            return term(v, 0, LENT, VARIABLE)
+        if only_lent:
+            return 0
         return term(v, 0, 0, VARIABLE)
-    if tag == ir.GLOBAL:
+    if tag == ir.GLOBAL && !addressing.far() && !only_lent:
         return term(STATIC, 0, a, GLOBAL)
     if tag == ir.LENGTH:
         return header_word(term_at(top), -8)
@@ -232,15 +276,29 @@ uses io:
     return 0
 
 func forget_terms() -> Int:
+    term_count = 1
+    only_lent = false
+    return forget_operands()
+
+func forget_operands() -> Int:
     for p in 0..<named.len:
         named[p] = 0
-    term_count = 1
     return named.len
 
-// Find the words that the first block reads.
-func find_terms(r: Int) -> Int
+// Find the words that the first block reads, and the lent lists of the others.
+func find_terms(first: Int, last: Int) -> Int
 uses io:
     forget_terms()
+    find_words(first)
+    only_lent = true
+    for r in (first + 1)..<(last + 1):
+        if run(r, NUMBER) != 0:
+            forget_operands()
+            find_words(r)
+    return term_count
+
+func find_words(r: Int) -> Int
+uses io:
     var height = run(r, HEIGHT)
     for i in run(r, BEGIN)..<run(r, TAIL):
         if ir.op(i) != 0:
@@ -259,8 +317,9 @@ func read_ahead(first: Int, last: Int, base0: Int, offset: Int) -> Int:
                     return ahead_value[k]
     return 0
 
-// Give numbers to the words of a loop. They live in the whole loop.
-func plan_loop(first: Int, last: Int) -> Int
+// Give numbers to the words of a loop. They live in the whole loop. A loop that starts with
+// vectors needs its block even without words.
+func plan_loop(first: Int, last: Int, with_vectors: Bool) -> Int
 uses io:
     let begin = loop_words[loop_count]
     var count = begin
@@ -283,7 +342,7 @@ uses io:
                 count += 1
             // From here on the term is a value.
             term_base[k] = v
-    if count == begin:
+    if count == begin && !with_vectors:
         return 0
     loop_from[loop_count] = first
     loop_to[loop_count] = last
@@ -292,7 +351,7 @@ uses io:
     return count - begin
 
 // Look at all loops, the outer ones first, and number the blocks again: each loop with such
-// words has a block in front.
+// words or with vectors has a block in front.
 func find_loop_words() -> Int
 uses io:
     loop_count = 0
@@ -302,11 +361,16 @@ uses io:
     find_latches()
     changed = fitted(changed, count_words())
     for r in 0..<run_count:
-        if run(r, LATCH) >= 0 && run(r, NUMBER) != 0 && loop_count < LOOPS:
-            let last = calm_loop(r)
-            if last >= 0:
-                find_terms(r)
-                plan_loop(r, last)
+        if run(r, NUMBER) == 0 || loop_count == LOOPS:
+            continue
+        let with_vectors = starts_vectors(r)
+        var last = -1
+        if run(r, LATCH) >= 0:
+            last = calm_loop(r)
+        forget_terms()
+        if last >= 0:
+            find_terms(r, last)
+        plan_loop(r, larger(last, r), with_vectors)
     if loop_count == 0:
         return 0
     var n = 0
@@ -333,10 +397,17 @@ uses io:
     let b = machine.block()
     block_start = machine.count()
     forget_places()
+    constant_round += 1
+    depth = 0
     here = run(loop_from[n], BEGIN)
     for k in loop_words[n]..<loop_words[n + 1]:
         ahead_node[k] = machine.count()
-        emit(LOAD, ahead_value[k], 0, ahead_base[k], 0, LONG, ahead_offset[k])
+        var kind = LONG
+        if ahead_kind[k] == HEADER:
+            kind = header_kind(ahead_offset[k])
+        emit(LOAD, ahead_value[k], 0, ahead_base[k], 0, kind, ahead_offset[k])
+    if starts_vectors(loop_from[n]):
+        slice_loop(here)
     emit(JUMP, 0, 0, 0, 0, 0, b + 1)
     machine.assign(b, machine.TO, machine.count())
     return link(b, b + 1, -1)

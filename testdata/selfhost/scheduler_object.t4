@@ -1,0 +1,110 @@
+// Write a runtime object whose scheduler runs one actor and only answers with numbers.
+// Usage: scheduler_object OUT
+// The first answer of a routine is its own number times 100 with its arguments, each of them
+// with a weight. The second and the third one follow it. Every other register that a routine
+// can change has rubbish in it.
+module scheduler_object
+
+import base.argv as argv
+import base.output as bin
+import base.paths as paths
+import base.spelling as s
+import check.actor_symbols as api
+import codegen.objects as objects
+
+const MOST: Int = 8
+
+var offsets: [128]Int
+
+func text(value: borrow String) -> Int:
+    bin.pair(value.len, 0)
+    return bin.raw(value)
+
+func inputs(op: Int) -> Int:
+    for n in 0..<MOST:
+        for m in 0..<MOST:
+            if api.accepts(op, n, m):
+                return n
+    return 0
+
+func routine(op: Int) -> Int:
+    let count = inputs(op)
+    bin.byte0(0xb8) // mov eax, number
+    bin.word(op * 100)
+    if count > 0:
+        bin.pair(0x1, 0xf8) // add eax, edi
+    if count > 1:
+        bin.triple(0x8d, 0x4, 0x70) // lea eax, [rax + rsi * 2]
+    if count > 2:
+        bin.triple(0x8d, 0x4, 0x90) // lea eax, [rax + rdx * 4]
+    if count > 3:
+        bin.triple(0x8d, 0x4, 0xc8) // lea eax, [rax + rcx * 8]
+    bin.triple(0x8d, 0x50, 1) // lea edx, [rax + 1]
+    bin.pair(0x44, 0x8d) // lea r8d, [rax + 2]
+    bin.pair(0x40, 2)
+    bin.triple(0x83, 0xc9, 0xff) // or ecx, -1
+    bin.pair(0x89, 0xce) // mov esi, ecx
+    bin.pair(0x89, 0xcf) // mov edi, ecx
+    bin.triple(0x41, 0x89, 0xc9) // mov r9d, ecx
+    bin.triple(0x41, 0x89, 0xca) // mov r10d, ecx
+    bin.triple(0x41, 0x89, 0xcb) // mov r11d, ecx
+    return bin.byte0(0xc3)
+
+func reference(offset: Int, label: borrow String) -> Int:
+    bin.byte0(1)
+    bin.word(offset)
+    text(label)
+    return bin.word(0)
+
+func main() -> Int
+uses io, link:
+    s.start()
+    argv.read()
+    let out = s.intern(argv.view(argv.next_arg(0)))
+    api.register()
+    let mark = bin.pos()
+    bin.raw("TOBJ")
+    bin.byte0(10)
+    text("linux-x64")
+    text("scheduler")
+    for i in 0..<64:
+        bin.byte0(i + 1)
+    for i in 0..<8:
+        text("")
+    while (bin.pos() - mark) & 7 != 0:
+        bin.byte0(0)
+    bin.word(4)
+    bin.word(0)
+    bin.word(0)
+    bin.word(0)
+    objects.profile(true, false, false, false)
+    let size = bin.word(0)
+    let code = bin.pos()
+    // The entry runs the actor of the program and gives its result back.
+    bin.pair(0x50, 0xe8) // push rax, call the number of the first actor
+    let number = bin.word(0)
+    bin.triple(0x89, 0xc7, 0xe8) // mov edi, eax, call the actor
+    let dispatch = bin.word(0)
+    bin.pair(0x59, 0xc3) // pop rcx, ret
+    for op in 1..<api.COUNT:
+        offsets[op] = bin.pos() - code
+        routine(op)
+    bin.patch(size, bin.pos() - code)
+    // No constants, no data and no storage.
+    for i in 0..<5:
+        bin.word(0)
+    bin.word(api.COUNT)
+    for op in 0..<api.COUNT:
+        let label = api.name(op)
+        bin.pair(label.len, 0)
+        bin.append(label)
+        bin.byte0(1)
+        bin.word(offsets[op])
+        for i in 0..<11:
+            bin.byte0(0)
+    bin.word(2)
+    reference(number - code, "__tetra_actor_main_entry_id")
+    reference(dispatch - code, "__tetra_actor_dispatch")
+    let object = s.capture(mark)
+    paths.install(out, paths.prior(out), s.text(object))
+    return 0

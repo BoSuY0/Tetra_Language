@@ -65,8 +65,8 @@ uses io:
         return strange("the machine stack has another depth on this way")
     var k = part(b, PROMISES)
     while k < part(b, PROMISES + 1):
-        let v = x64.journal_at(k)
-        let r = x64.journal_at(k + 1)
+        let v = journal.journal_at(k)
+        let r = journal.journal_at(k + 1)
         k += 2
         if column.read(present_blocks, v) != this_block + 1:
             return strange("a block expects a value that is not defined on this way")
@@ -89,10 +89,10 @@ uses io:
     lose_registers()
     decision = 0
     undo_count = 0
-    let words = (highest - lowest) >> 3
-    for word in 0..<words:
-        if column.read(homes, word) != 0:
-            column.write(cells, word, unknown())
+    let words = (highest - lowest) >> word_shift
+    for k in 0..<words:
+        if column.read(homes, k) != 0:
+            column.write(cells, k, unknown())
     height = 0
     frame = NO_FRAME
     reserved = 0
@@ -104,17 +104,17 @@ uses io:
         push(term(NAME, WAITS, b, height, 0))
     if frame == NO_FRAME && depth != 0:
         strange("words wait on the machine stack without a frame")
-    var k = part(b, PROMISES)
-    while k < part(b, PROMISES + 1):
-        let v = x64.journal_at(k)
-        let r = x64.journal_at(k + 1)
-        k += 2
+    var at = part(b, PROMISES)
+    while at < part(b, PROMISES + 1):
+        let v = journal.journal_at(at)
+        let r = journal.journal_at(at + 1)
+        at += 2
         let t = term(NAME, ENTERS, v, b, 0)
         give(v, t)
         // An argument, or a word of the frame that the program does not need on this way.
         if b == 0 && r != machine.MEMORY:
             return strange("the function starts with a value in a register")
-        if b == 0 && home(v) < 16:
+        if b == 0 && home(v) < word * 2:
             early += 1
         if r != machine.MEMORY:
             registers[r] = t
@@ -233,6 +233,22 @@ uses io:
         return goal
     return first
 
+// The registers in front of such a move.
+var before_skip: [16]Int
+
+// A processor without a choice between two registers jumps over a move into one of them.
+func skip_move(next: Int, cc: Int, goal: Int) -> Int
+uses io:
+    for r in 0..<16:
+        before_skip[r] = registers[r]
+    let effects = deed_counts[DONE]
+    changed = -1
+    if step(next) != ON || changed < 0 || where != goal || deed_counts[DONE] != effects:
+        return strange("a choice skips something else than one move")
+    let to = changed
+    put(to, choice(cc, flags, registers[to], before_skip[to]))
+    return goal
+
 // A jump in the middle of a node: to a trap, or over a special case.
 func leave_node(n: Int, tag: Int) -> Int
 uses io:
@@ -248,6 +264,8 @@ uses io:
     if checks(tag) && goal == next + 7 && byte(next) == 0x6a && byte(next + 2) == 0xe8:
         deed(DONE, GUARDS, cc ^ 1, flags, -1)
         return goal
+    if tag == select.SELECT && narrow && goal > next:
+        return skip_move(next, cc, goal)
     if tag == select.CALL_VALUE:
         return leave_call(n, next, cc, goal)
     if tag == select.FIELDS && cc == 5 && goal < next && piece(flags, 0) == TESTED &&
@@ -258,9 +276,18 @@ uses io:
         return goal
     if tag == select.TAKE_MARK && cc == 4:
         deed(DONE, SKIPS, cc, flags, 0)
-        let before = deed_counts[DONE]
-        if step(next) != ON || where != goal || deed_counts[DONE] != before + 1 ||
-           deeds[before * EFFECT] != STORES:
+        var stores = 1
+        if narrow && node(n, machine.KIND) & 7 == select.LONG:
+            stores = 2
+        let kept = flags
+        var at = next
+        for _ in 0..<stores:
+            let before = deed_counts[DONE]
+            if step(at) != ON || deed_counts[DONE] != before + 1 ||
+               deeds[before * EFFECT] != STORES:
+                return strange("a vacant element skips something else than one store")
+            at = where
+        if at != goal || flags != kept:
             return strange("a vacant element skips something else than one store")
         return goal
     if tag == select.REAL_SAME && cc == 11:
@@ -274,9 +301,28 @@ uses io:
         registers[kept] = term(PATCHED, piece(old, 1),
                                term(VERDICT, piece(t, 1), piece(t, 2), 1, 0), 0, 0)
         return goal
+    if narrow && tag >= select.COMPARE_BOTH && tag <= select.COMPARE_BOTH_PLACE && cc == 5 &&
+       goal > next:
+        // The upper halves matter if the lower ones are equal.
+        let first = flags
+        var at = next
+        while at < goal && !broken():
+            if step(at) != ON:
+                return strange("a comparison of two halves goes elsewhere")
+            at = where
+        flags = term(BOTH, first, flags, 0, 0)
+        registers[2] = unknown()
+        return goal
+    if narrow && (tag == select.DIVIDE || tag == select.REMAIN) && cc == 5 && goal == next + 6:
+        if flags != compared(word, value(node(n, machine.BASE)), signed_number(-1)) ||
+           !same_bytes(next, 0xd8f7, 2) ||
+           !same_bytes(next + 2, 0xd231, 2) || byte(next + 4) != 0xeb:
+            return strange("a division by minus one is wrong")
+        joins = next + 6 + byte(next + 5)
+        return goal
     if (tag == select.DIVIDE || tag == select.REMAIN) && cc == 5 && goal == next + 7:
         // The answer for minus one: the negated number without a rest.
-        if flags != compared(8, value(node(n, machine.BASE)), signed_number(-1)) ||
+        if flags != compared(word, value(node(n, machine.BASE)), signed_number(-1)) ||
            byte(next) != 0x48 || byte(next + 1) != 0xf7 || byte(next + 2) != 0xd8 ||
            byte(next + 3) != 0x31 || byte(next + 4) != 0xd2 || byte(next + 5) != 0xeb:
             return strange("a division by minus one is wrong")
@@ -329,6 +375,8 @@ uses io:
         return prove_call(n, tag, from, to)
     if tag == select.REAL_ROOT:
         return prove_root(n, from, to)
+    if tag == select.VECTORS:
+        return prove_vectors(n, from, to)
     if tag == select.LITERAL:
         run_node(n, tag, from, to)
         let v = node(n, machine.RESULT)
@@ -339,6 +387,14 @@ uses io:
         wanted(n, tag)
     let deep = height
     run_node(n, tag, from, to)
+    if tag == select.SIGN_HALF && deed_counts[DONE] != 0:
+        // It can keep a register on the machine stack.
+        if height != deep:
+            strange("the machine stack has another depth")
+        drop_pushes()
+    if tag == select.LONG_PRODUCT:
+        results = 2
+        giver = n
     if tag == select.FIELDS:
         // It keeps two registers on the machine stack during a row.
         if height != deep:
@@ -354,7 +410,8 @@ uses io:
 
 func compares(tag: Int) -> Bool:
     return tag >= select.COMPARE && tag <= select.TEST || tag == select.REAL_COMPARE ||
-        tag == select.TAKE_MARK
+        tag == select.TAKE_MARK ||
+        tag >= select.COMPARE_BOTH && tag <= select.COMPARE_CARRY_CONSTANT
 
 func compare_deeds(to: Int) -> Int
 uses io:
@@ -391,12 +448,18 @@ uses io:
     if tag != select.END_REGION:
         takes = node(n, MORE) & 65535
         gives = node(n, MORE) >> 16
+    if narrow:
+        takes *= 2
+        gives *= 2
     // Some instructions only know how many words less there are behind them.
     if gives < 0:
         takes -= gives
         if height > takes:
             takes += 1
             gives = 1
+            if narrow:
+                takes += 1
+                gives = 2
     for _ in 0..<takes:
         pop()
     for _ in 0..<gives:
@@ -510,7 +573,9 @@ uses io:
 
 func prove_return(n: Int, tag: Int, from: Int) -> Int
 uses io:
-    let words0 = abi.result_words(fact(ROUTINE))
+    var words0 = abi.result_words(fact(ROUTINE))
+    if narrow && tag == select.RETURN:
+        words0 = 2
     var result = 0
     if words0 == 0:
         result = value(node(n, machine.LEFT))
@@ -520,7 +585,7 @@ uses io:
     if tag == select.RETURN_RECORD:
         let words = node(n, machine.KIND)
         goal = value(node(n, machine.BASE))
-        if words <= 8:
+        if words <= 8 && (!narrow || words <= 3):
             copied(result, 0, goal, 0, words)
         else:
             block_copied(result, goal, words)
@@ -536,6 +601,8 @@ uses io:
         return_step()
     check_words()
     pass_count = 0
+    if narrow && words0 == 0 && registers[2] != number(0, 0):
+        return strange("the upper half of the result is wrong")
     if words0 == 0 && registers[0] != goal:
         return strange("the result of the function is wrong")
     return compare_deeds(at)

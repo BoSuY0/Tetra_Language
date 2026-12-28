@@ -645,6 +645,11 @@ book actor_lifetimes
     limit 180
     arg seed={seed}
 
+book clean_stops
+    groups self-check language
+    target linux-x86 x86 self-check
+    limit 180
+
 book capabilities
     groups quick
     groups self-check language
@@ -842,7 +847,7 @@ book moved_slices
 book record_slices
     groups self-check language
     limit 300
-    needs qemu-aarch64 /usr/bin/node
+    needs qemu-aarch64 /usr/bin/setarch /usr/bin/node
 
 book constant_ranges
     groups quick self-check language
@@ -857,6 +862,14 @@ book narrow_values
     needs cc qemu-aarch64
 
 book arms_and_names
+    groups self-check language
+    limit 300
+    needs qemu-aarch64 /usr/bin/node
+book smooth_backends
+    groups self-check language
+    limit 300
+    needs qemu-aarch64 /usr/bin/node
+book short_code
     groups self-check language
     limit 300
     needs qemu-aarch64 /usr/bin/node
@@ -887,7 +900,7 @@ book owned_maps
 book owned_records
     groups self-check language
     limit 300
-    needs jq qemu-aarch64 /usr/bin/node
+    needs jq qemu-aarch64 /usr/bin/setarch /usr/bin/node
 
 book turned_lists
     groups self-check language
@@ -958,6 +971,78 @@ suite register_values
     arg 1
     pass random functions compute what this program computes
 
+# Random functions with records, arrays and lists in their frames. A build with a place of its own
+# for each object knows the right answers. Arguments: ROUNDS SEED.
+suite frame_places
+    groups quick self-check native
+    limit 180
+    arg 25
+    arg 1
+    pass objects keep what somebody reads later
+
+suite frame_places_linux_x86
+    program testdata/selfhost/frame_places.t4
+    groups self-check native
+    limit 180
+    arg 25
+    arg 1
+    arg linux-x86
+    pass objects keep what somebody reads later
+
+suite frame_places_linux_arm64
+    program testdata/selfhost/frame_places.t4
+    groups self-check native
+    limit 180
+    needs qemu-aarch64
+    arg 25
+    arg 1
+    arg linux-arm64
+    arg /usr/bin/qemu-aarch64
+    pass objects keep what somebody reads later
+
+# Random loops over records and lists that a caller has lent. A build with `-g` knows the right
+# answers. Arguments: ROUNDS SEED.
+suite lent_fields
+    groups quick self-check native
+    limit 180
+    arg 80
+    arg 1
+    pass loops see every change of what a caller has lent
+
+# One generated function with 4,200 texts, 525 lists and 4,725 blocks. Arguments: STEPS [TARGET].
+suite large_function
+    groups quick self-check native
+    limit 60
+    arg 4200
+    pass a function has as many values as its frame has room for
+
+suite large_function_linux_x86
+    program testdata/selfhost/large_function.t4
+    groups self-check native
+    limit 60
+    arg 4200
+    arg linux-x86
+    pass a function has as many values as its frame has room for
+
+# Hidden owners beyond the first 30 arguments, 256 captured texts and 24 names of a loop.
+suite many_owners
+    groups quick self-check native
+    limit 60
+    pass a function ends as many values as it has
+
+suite many_owners_linux_x86
+    program testdata/selfhost/many_owners.t4
+    groups self-check native
+    limit 60
+    arg linux-x86
+    pass a function ends as many values as it has
+
+# Forty steps that each hand on one of two lists, in a row, in branches, in loops and nested.
+suite many_ways
+    groups self-check native
+    limit 60
+    pass the compiler does not walk every way of a value
+
 # Other programs of the same kind, built by the compiler with a proof of its registers.
 suite register_values_proof
     program testdata/selfhost/register_values.t4
@@ -965,6 +1050,25 @@ suite register_values_proof
     limit 180
     arg 200
     arg 100001
+    arg {program:testdata/selfhost/register_checker.t4}
+    pass random functions compute what this program computes
+
+suite register_values_linux_x86
+    program testdata/selfhost/register_values.t4
+    groups self-check native x86
+    limit 180
+    arg 160
+    arg 5000
+    arg linux-x86
+    pass random functions compute what this program computes
+
+suite register_values_proof_linux_x86
+    program testdata/selfhost/register_values.t4
+    groups self-check native x86
+    limit 180
+    arg 200
+    arg 100001
+    arg linux-x86
     arg {program:testdata/selfhost/register_checker.t4}
     pass random functions compute what this program computes
 
@@ -979,6 +1083,80 @@ suite register_proof
     arg 1
     pass every function of the compiler keeps its values
     pass every function of the test programs and examples keeps its values
+    pass every function for a kernel keeps its values
+    pass random functions with too many values keep them
+
+# The last argument is how many random numbers each divisor meets besides the border values.
+suite constant_divisions
+    groups quick
+    groups self-check native
+    limit 120
+    arg linux-x64
+    arg 200
+    pass every constant divisor gives the answers of a variable one
+
+suite constant_divisions_linux_x86
+    program testdata/selfhost/constant_divisions.t4
+    groups self-check native
+    limit 240
+    arg linux-x86
+    arg 10
+    pass every constant divisor gives the answers of a variable one
+
+suite constant_divisions_linux_arm64
+    program testdata/selfhost/constant_divisions.t4
+    groups self-check native
+    limit 240
+    needs qemu-aarch64
+    arg linux-arm64
+    arg 4
+    pass every constant divisor gives the answers of a variable one
+
+# The same proof for programs of the other x64 systems. They need not run for it.
+suite register_proof_windows_x64
+    program testdata/selfhost/register_proof.t4
+    groups self-check native
+    limit 180
+    arg {program:testdata/selfhost/register_checker.t4}
+    arg 60
+    arg 1
+    arg windows-x64
+    pass every function of the test programs keeps its values on the target
+    pass random functions with too many values keep them
+
+suite register_proof_macos_x64
+    program testdata/selfhost/register_proof.t4
+    groups self-check native
+    limit 180
+    arg {program:testdata/selfhost/register_checker.t4}
+    arg 60
+    arg 1
+    arg macos-x64
+    pass every function of the test programs keeps its values on the target
+    pass random functions with too many values keep them
+
+suite register_proof_linux_x32
+    program testdata/selfhost/register_proof.t4
+    groups self-check native
+    limit 180
+    arg {program:testdata/selfhost/register_checker.t4}
+    arg 60
+    arg 1
+    arg linux-x32
+    pass every function of the test programs keeps its values on the target
+    pass random functions with too many values keep them
+
+suite register_proof_linux_x86
+    program testdata/selfhost/register_proof.t4
+    groups self-check native x86
+    limit 240
+    arg {program:testdata/selfhost/register_checker.t4}
+    arg 60
+    arg 1
+    arg linux-x86
+    pass every function of the test programs keeps its values on the target
+    pass every function of the compiler keeps its values
+    pass every function for a kernel keeps its values
     pass random functions with too many values keep them
 
 # Programs run one instruction after the other. In front of each, the table that a report of a
@@ -1055,7 +1233,7 @@ book code_models
     groups self-check native
     limit 180
     arg seed={seed}
-    covers testdata/selfhost/code_models.t4
+    covers testdata/selfhost/code_models.t4 testdata/selfhost/kernel_image.t4
 
 book columns
     groups quick
@@ -1376,6 +1554,7 @@ book surface
 book browser
     groups self-check web
     limit 180
+    parts 3
     arg seed={seed}
     needs jq chromium
     arg page={program:testdata/selfhost/web_probe.t4}
@@ -1451,7 +1630,9 @@ book object_link
     limit 180
     arg seed={seed}
     arg object={program:testdata/selfhost/object_probe.t4}
+    arg scheduler={program:testdata/selfhost/scheduler_object.t4}
     covers testdata/selfhost/object_probe.t4
+    covers testdata/selfhost/scheduler_object.t4
 
 book history_transport
     groups quick
@@ -1566,6 +1747,7 @@ book wine
     arg values={program:testdata/selfhost/narrow/values.t4}
     arg shapes={program:testdata/selfhost/shapes/shapes.t4}
     needs wine clang lld-link llvm-dlltool
+    parts 3
     limit 600
 
 command many_names
@@ -1670,6 +1852,10 @@ suite backend_queue
     as probe
     link ssl crypto
     pass watches, deadlines, cancellation and refused connections
+
+suite backend_watches
+    as probe
+    pass random watches, reused and copied descriptors against a model
 
 suite backend_owned
     as probe

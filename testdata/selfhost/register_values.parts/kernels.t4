@@ -1,0 +1,123 @@
+// Programs without a system, like the code of a kernel. A few lines of assembly call the program as
+// C does and end the process, so this computer can run them as they are.
+module register_values
+
+// An image of the compiler's own linker, with near and with far addresses, and objects of the
+// three code models for a linker of the system.
+const IMAGE: Int = 0
+const FAR_IMAGE: Int = 1
+const SMALL_OBJECT: Int = 2
+const KERNEL_OBJECT: Int = 3
+const LARGE_OBJECT: Int = 4
+const MODELS: Int = 5
+var model: Int
+// The processor refuses the instruction behind a failed check.
+const REFUSED: Int = 132
+
+// C code has values in these registers. The program may use them, but it gives them back.
+func write_start() -> Int:
+    bin.raw(".section .text.start,\"ax\"\n.globl _start\n_start:\n")
+    bin.raw("    mov $21, %ebx\n    mov $22, %ebp\n    mov $23, %r12d\n")
+    bin.raw("    mov $24, %r13d\n    mov $25, %r14d\n    mov $26, %r15d\n")
+    bin.raw("    call kernel_main\n    mov %eax, %edi\n")
+    bin.raw("    sub $21, %rbx\n    sub $22, %rbp\n    sub $23, %r12\n")
+    bin.raw("    sub $24, %r13\n    sub $25, %r14\n    sub $26, %r15\n")
+    bin.raw("    or %rbp, %rbx\n    or %r12, %rbx\n    or %r13, %rbx\n")
+    bin.raw("    or %r14, %rbx\n    or %r15, %rbx\n    jz 1f\n    mov $62, %edi\n")
+    bin.raw("1:  mov $60, %eax\n    syscall\n")
+    return bin.raw(".globl __x86_return_thunk\n__x86_return_thunk:\n    ret\n")
+
+func write_script(far: Bool) -> Int:
+    bin.raw("ENTRY(_start)\nPHDRS {\n    text PT_LOAD FLAGS(5);\n")
+    bin.raw("    data PT_LOAD FLAGS(6);\n}\nSECTIONS {\n")
+    if far:
+        // No distance of 32 bits reaches from the code to this memory.
+        bin.raw("    .text 0x400000 : { *(.text*) *(.ltext*) *(.rodata*) *(.lrodata*) } :text\n")
+        bin.raw("    .bss 0x120000000 : { *(.data*) *(.ldata*) *(.bss*) *(.lbss*) } :data\n")
+        return bin.raw("}\n")
+    bin.raw("    . = 4M;\n    .text : { *(.text.start) *(.text .text.*) } :text\n")
+    bin.raw("    .rodata : { *(.rodata .rodata.*) } :text\n    . = ALIGN(4K);\n")
+    bin.raw("    .data : { *(.data .data.*) } :data\n")
+    return bin.raw("    .bss : { *(.bss .bss.*) } :data\n}\n")
+
+func save(name: borrow String, mark: Int) -> Int
+uses io:
+    t.write(name, str.capture(mark))
+    return bin.rewind(mark)
+
+func tool(name: borrow String) -> proc.Command
+uses io, link:
+    return t.command(str.literal(name))
+
+func prepare_start() -> Int
+uses io, link:
+    let mark = bin.pos()
+    write_start()
+    save("start.S", mark)
+    write_script(false)
+    save("near.ld", mark)
+    write_script(true)
+    save("far.ld", mark)
+    var build = tool("/usr/bin/as")
+    t.arg(build, "--64")
+    t.arg(build, "-o")
+    t.path(build, t.path_in("start.o"))
+    t.path(build, t.path_in("start.S"))
+    return t.run(build, 0)
+
+func image() -> Bool:
+    return bare && model < SMALL_OBJECT
+
+func build_bare(build: inout proc.Command) -> Int
+uses io, link:
+    prepare_start()
+    t.arg(build, "--target=x86_64-freestanding")
+    t.arg(build, "--no-red-zone")
+    if model == FAR_IMAGE || model == LARGE_OBJECT:
+        t.arg(build, "--code-model=large")
+    else if model == KERNEL_OBJECT:
+        t.arg(build, "--code-model=kernel")
+        t.arg(build, "--kernel-return-thunk")
+    t.path(build, t.path_in("values.t4"))
+    t.arg(build, "-o")
+    if image():
+        t.path(build, t.path_in("values"))
+        t.arg(build, "--link-obj")
+        t.path(build, t.path_in("start.o"))
+        t.arg(build, "--linker-script")
+        t.path(build, t.path_in("near.ld"))
+        return t.run(build, 0)
+    t.path(build, t.path_in("values.o"))
+    t.arg(build, "--emit")
+    t.arg(build, "obj")
+    t.run(build, 0)
+    var join = tool("/usr/bin/ld")
+    t.arg(join, "-static")
+    t.arg(join, "-T")
+    if model == LARGE_OBJECT:
+        t.path(join, t.path_in("far.ld"))
+    else:
+        t.path(join, t.path_in("near.ld"))
+    // The compiler replaces only its own files.
+    t.arg(join, "-o")
+    t.path(join, t.path_in("linked"))
+    t.path(join, t.path_in("start.o"))
+    t.path(join, t.path_in("values.o"))
+    return t.run(join, 0)
+
+// Return whether the program ended with a failed check.
+func run_bare() -> Int
+uses io, link:
+    // A shell turns the signal of the processor into a number.
+    var program = tool("/usr/bin/bash")
+    t.arg(program, "-c")
+    t.arg(program, "\"$0\"; exit $?")
+    if image():
+        t.path(program, t.path_in("values"))
+    else:
+        t.path(program, t.path_in("linked"))
+    if faulted:
+        t.run(program, REFUSED)
+        return 1
+    t.run(program, FINISHED)
+    return 0

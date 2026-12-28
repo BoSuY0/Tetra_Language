@@ -14,6 +14,9 @@ const OWNER: Int = 3
 const MARK: Int = 4
 // The node reads no memory: it calculates the distance of an item from the first one.
 const PRODUCT: Int = 5
+// A field of a record. No list contains such a record: its elements have a layout of their own, and
+// a field that is an array has no value of one word.
+const MEMBER: Int = 6
 
 // The nodes that read or wrote the places, their values, and what can change them.
 const READY: Int = 16
@@ -24,15 +27,16 @@ var ready_count: Int
 var ready_oldest: Int
 // Somebody else has the value of this node and of all earlier ones.
 var known_until: Int
-// What the next store writes: a number in an array, a variable of the program, a field of an
-// element in a list of records, a word of the block that an element comes to, or the mark of an
-// element that leaves its list.
+// What the next store writes: a number in a list, a variable of the program, a field of an
+// element in a list of records, a word of the block that an element comes to, the mark of an
+// element that leaves its list, or a calculated number in a record.
 var storing: Int
 const ITEMS: Int = 1
 const GLOBALS: Int = 2
 const ELEMENTS: Int = 3
 const BLOCK_WORDS: Int = 4
 const LEAVES: Int = 5
+const NUMBERS: Int = 6
 
 func forget_places() -> Int:
     ready_count = 0
@@ -124,7 +128,7 @@ func known_mark() -> Int:
 // The value is the address of a header.
 func name_header(v: Int) -> Int:
     for k in 0..<ready_count:
-        if ready_values[k] == v && ready_kinds[k] == ANYWHERE:
+        if ready_values[k] == v && (ready_kinds[k] == ANYWHERE || ready_kinds[k] == MEMBER):
             ready_kinds[k] = OWNER
     return v
 
@@ -170,11 +174,14 @@ func spoil(code: Int, base0: Int, index: Int, offset: Int) -> Int:
             continue
         if how == ITEMS:
             stays = kind != ANYWHERE
+        else if how == NUMBERS:
+            stays = kind == HEADER || kind == OWNER ||
+                index == 0 && apart(ready_nodes[k], base0, offset)
         else if how == ELEMENTS || how == LEAVES:
             // Nobody names a field of an element as a word of the frame, even if the list is there.
             // The mark can be the first field that owns something, for example a list.
-            stays = kind != ANYWHERE && kind != OWNER && (how == ELEMENTS || kind != MARK) ||
-                in_frame(ready_nodes[k])
+            stays = kind != ANYWHERE && kind != OWNER &&
+                (how == ELEMENTS || kind != MARK) || in_frame(ready_nodes[k])
         else if index == 0 && (how == GLOBALS || base0 == FRAME):
             stays = kind == MARK || base0 == FRAME && kind == GLOBAL ||
                 how == BLOCK_WORDS && kind == HEADER || apart(ready_nodes[k], base0, offset)

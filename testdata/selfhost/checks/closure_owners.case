@@ -363,6 +363,18 @@ $ tetra run main.t4
 +         print(" grows\n")
 +     return 0
 )
+( texts
++ func text(k: Int) -> String
++ uses alloc, mem:
++     let all = "abcdefghijklmnopqrstuvwxyz0123456789"
++     return all.window(k % 20, 13).copy()
++
++ func same(s: borrow String, k: Int) -> Int:
++     let all = "abcdefghijklmnopqrstuvwxyz0123456789"
++     if s.len == 13 && s[0] == all[k % 20] && s[12] == all[k % 20 + 12]:
++         return 0
++     return 1
+)
 = every holder of a closure owns it
 . counted
 + func same(f: Call) -> Call:
@@ -1684,4 +1696,800 @@ $ tetra run main.t4
 +     check("one text", texts)
 +     check("all parts", parts)
 +     return 0
+. run
+= the payload of an unnamed value belongs to its arm, also if the value is made of names
+. common
++
++ struct Guard:
++     tag: Int
++     value: Call
++
++ var dropped: Int
++
++ extension Guard:
++     func drop(self: inout Guard) -> void:
++         let held = self.value
++         dropped += 1
++         drop(held)
++
++ impl Guard: Drop
++
++ struct Named:
++     guard1: Guard
++     name: String
++
++ enum Sum:
++     case one(Guard)
++     case two(Guard, []Guard)
++
++ func make(i: Int) -> Guard
++ uses alloc, mem:
++     return Guard(tag: i, value: bind(i))
++
++ func list(i: Int) -> []Guard
++ uses alloc, mem:
++     var l = core.collection_new<Guard>(2)
++     l[0] = make(i)
++     l[1] = make(i)
++     return l
++
++ func named(i: Int) -> Named?
++ uses alloc, mem:
++     if i == 0:
++         return none
++     return Named(guard1: make(i), name: "a" + "b")
++
++ func renew(g: inout Guard, i: Int) -> Int
++ uses alloc, mem:
++     g = make(i)
++     return 0
++
++ func take(l: consume []Guard) -> Int:
++     return l[0].value(0) - 40
++
++ func renewed(i: Int) -> Int
++ uses alloc, mem:
++     guard let whole = named(i) else:
++         return 0
++     var g = whole.guard1
++     renew(g, i + 1)
++     return g.value(0) - 41 - i
++
++ func ended(i: Int) -> Int
++ uses alloc, mem:
++     let a = make(i)
++     let l = list(i)
++     match Sum.two(a, l):
++     case Sum.two(x, y):
++         drop(y)
++         return x.value(0) - 40 - i
++     case _:
++         return 7
++
++ func taken(i: Int) -> Int
++ uses alloc, mem:
++     let a = make(i)
++     match Sum.two(a, list(i)):
++     case Sum.two(x, y):
++         return take(y) - i
++     case _:
++         return 7
++
++ func main() -> Int
++ uses alloc, mem:
++     for i in 0..<5:
++         dropped = 0
++         if renewed(i) != 0 || i > 0 && dropped != 2:
++             return 1
++         dropped = 0
++         if ended(i) != 0 || dropped != 3:
++             return 2
++         dropped = 0
++         if taken(i) != 0 || dropped != 3:
++             return 3
++     return 0
+. run
+= a text and a record beside an arm that leaves end after a closure has named both
+. counted
+. texts
++
++ struct Words:
++     a: String
++     b: String
++
++ func words(i: Int) -> Words?
++ uses alloc, mem:
++     if i & 7 == 7:
++         return none
++     return Words(a: text(i), b: "x" + "y")
++
++ func leaves(i: Int) -> Int
++ uses alloc, mem:
++     let t = text(i)
++     let a = match words(i):
++     case some(w):
++         w
++     case none:
++         return 0
++     let f = fn(x: Int) -> Int uses alloc, mem:
++         return same(a.a, i) + same(t, i) + x
++     return f(0)
++
++ func throws_too(i: Int) -> Int throws Int
++ uses alloc, mem:
++     let t = text(i)
++     let a = match words(i):
++     case some(w):
++         w
++     case none:
++         throw 0
++     let f = fn(x: Int) -> Int uses alloc, mem:
++         return same(a.a, i) + same(t, i) + x
++     if i & 3 == 3:
++         return 0
++     return f(0)
++
++ func caught(i: Int) -> Int
++ uses alloc, mem:
++     return catch throws_too(i):
++     case _:
++         0
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("an arm that returns", leaves)
++     check("an arm that throws", caught)
++     return 0
+. run
+= a text that a function value gives to a variable around it stays there
+. counted
+. texts
++
++ func put(s: consume String, k: Int) -> Int
++ uses alloc, mem:
++     var l = core.collection_new<String>(1)
++     l[0] = s
++     let other = "zzzzzzzz" + "zzzzz"
++     return same(l[0], k) + other.len - 13
++
++ func renew(s: inout String, k: Int) -> Int
++ uses alloc, mem:
++     s = text(k)
++     return 0
++
++ func assigned(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     let old = t
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         t = text(i + x)
++         return x
++     let n = g(1) + g(2) - 3
++     let other = "zzzzzzzz" + "zzzzz"
++     return n + same(t, i + 2) + same(old, i) + other.len - 13
++
++ func given_away(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         t = text(i + x)
++         return put(t, i + x) + same(t, i + x)
++     return g(1) + g(2) + put(t, i + 2) + same(t, i + 2)
++
++ func handed_back(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     let g = fn(x: Int) -> String uses alloc, mem:
++         t = text(i + x)
++         return t
++     let a = g(1)
++     let b = g(2)
++     return same(a, i + 1) + same(b, i + 2) + put(b, i + 2) + same(t, i + 2)
++
++ func exchanged(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     var u = text(i + 1)
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         let k = t
++         t = u
++         u = k
++         return x
++     let n = g(0) + same(t, i + 1) + same(u, i) + g(0)
++     return n + same(t, i) + same(u, i + 1)
++
++ func through_inout(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         let h = fn(y: Int) -> Int uses alloc, mem:
++             return renew(t, i + y)
++         return h(x) + same(t, i + x)
++     return g(1) + g(2) + same(t, i + 2)
++
++ func beside_argument(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     let g = fn(s: borrow String, p: String, x: Int) -> Int uses alloc, mem:
++         t = text(i + x)
++         let other = "zzzzzzzz" + "zzzzz"
++         return same(s, i) + same(p, i) + other.len - 13
++     let old = t
++     return g(t, old, 1) + same(old, i) + same(t, i + 1)
++
++ func added(s: borrow String, n: Int, i: Int) -> Int:
++     return same(s, i) + n
++
++ func before_change(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         t = text(i + x)
++         let other = "zzzzzzzz" + "zzzzz"
++         return x + other.len - 13
++     return added(t, g(1), i) - 1 + same(t, i + 1)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("assigned", assigned)
++     check("beside an argument", beside_argument)
++     check("before the change", before_change)
++     check("given away", given_away)
++     check("handed back", handed_back)
++     check("exchanged", exchanged)
++     check("through inout", through_inout)
++     return 0
+. run
+= a function value cannot change a variable that its call also gets as inout
+. counted
++ func main() -> Int
++ uses alloc, mem:
++     var t = "a" + "b"
++     let g = fn(s: inout String) -> Int uses alloc, mem:
++         t = "c" + "d"
++         s = "e" + "f"
++         return s.len
++     return g(t)
+. refuse overlapping mutable borrow: the function value changes 't', too
+= a function value gives a new text to a variable that began with an argument
+. counted
+. texts
++
++ func of_argument(s: consume String, i: Int) -> Int
++ uses alloc, mem:
++     var t = s
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         t = text(i + x)
++         return x
++     return same(t, i) + g(1) - 1 + same(t, i + 1)
++
++ func argument(i: Int) -> Int
++ uses alloc, mem:
++     return of_argument(text(i), i)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("of an argument", argument)
++     return 0
+. run
+= a function value reads the text of a variable beside a list that it takes over
+. counted
+. texts
++
++ func list(k: Int) -> []Int
++ uses alloc, mem:
++     var l = core.collection_new<Int>(3)
++     l[0] = k
++     return l
++
++ func read(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     let l = list(i)
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         return same(t, i) + l[0] - i + x
++     let n = g(0)
++     t = text(i + 1)
++     return n + g(0) + same(t, i + 1)
++
++ func read_and_written(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     var u = text(i + 1)
++     let l = list(i)
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         t = text(i + x)
++         return same(u, i + 1) + l[0] - i
++     let n = g(1) + g(2) + same(t, i + 2)
++     u = text(i + 3)
++     return n + g(1) + same(t, i + 1) + same(u, i + 3)
++
++ func handed_out(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     let l = list(i)
++     let g = fn(x: Int) -> String uses alloc, mem:
++         if l[0] == x:
++             return text(x)
++         return t
++     let a = g(i)
++     let b = g(i + 1)
++     return same(a, i) + same(b, i) + same(t, i)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("read", read)
++     check("read beside a written one", read_and_written)
++     check("handed out", handed_out)
++     return 0
+. run
+= a function value inside another one reads the variables around both
+. counted
+. texts
++
++ func call(f: Call, x: Int) -> Int
++ uses alloc, mem:
++     return f(x)
++
++ func unchanged(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         return call(fn(y) = same(t, i) + y - x, x)
++     return g(1) + g(2) + same(t, i)
++
++ func three_deep(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         return call(fn(y: Int) -> Int uses alloc, mem:
++             return call(fn(z: Int) -> Int uses alloc, mem = same(t, i) + z - y, y)
++         , x)
++     return g(1) + g(2) + same(t, i)
++
++ func changed_between(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         t = text(i + x)
++         return call(fn(y) = same(t, i + y), x)
++     return g(1) + same(t, i + 1) + g(2) + same(t, i + 2)
++
++ func changed_later(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         let n = call(fn(y) = same(t, i + y), x)
++         t = text(i + x + 1)
++         return n
++     return g(0) + g(1) + same(t, i + 2)
++
++ func beside_a_list(i: Int) -> Int
++ uses alloc, mem:
++     var t = text(i)
++     var l = [text(i + 1), text(i + 2)]
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         let h = fn(y: Int) -> Int uses alloc, mem = same(t, i) + same(l[y], i + 1 + y)
++         return h(x)
++     return g(0) + g(1) + same(t, i)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("unchanged", unchanged)
++     check("three deep", three_deep)
++     check("changed between", changed_between)
++     check("changed later", changed_later)
++     check("beside a list", beside_a_list)
++     return 0
+. run
+( owners_in_use
++
++ struct Words:
++     l: []String
++     n: Int
++
++ struct Plain:
++     n: Int
++     m: Int
++
++ struct Pair:
++     l: []Int
++     n: Int
++
++ func with_one(f: Call) -> Int
++ uses alloc, mem:
++     return f(1)
++
++ func first_len(s: borrow String, n: Int) -> Int:
++     return s.len * 10 + n
++
++ func eat(p: consume Pair) -> Int
++ uses alloc, mem:
++     return p.l.len + p.n
++
++ extension Pair:
++     func plus(self: borrow Pair, n: Int) -> Int:
++         return self.l[0] + n
++
+)
+= a closure cannot take a list over that an earlier argument names
+. counted
+. owners_in_use
++
++ func main() -> Int
++ uses alloc, mem:
++     let o = ["a" + "b", "c" + "d"]
++     return first_len(o[0], with_one(fn(x: Int) -> Int uses alloc, mem = o[x].len))
+. refuse cannot consume 'o': an earlier argument still names it; use .copy()
+= a closure cannot take a list over while a name for its text waits
+. counted
+. owners_in_use
++
++ func main() -> Int
++ uses alloc, mem:
++     let o = ["a" + "b", "c" + "d"]
++     let q = o[0]
++     return first_len(q, with_one(fn(x: Int) -> Int uses alloc, mem = o[x].len))
+. refuse cannot consume 'o': an earlier argument still names it; use .copy()
+= a closure cannot take a record over that an earlier argument names
+. counted
+. owners_in_use
++
++ func main() -> Int
++ uses alloc, mem:
++     let w = Words(l: ["a" + "b", "c" + "d"], n: 1)
++     return first_len(w.l[0], with_one(fn(x: Int) -> Int uses alloc, mem = w.l[x].len))
+. refuse cannot consume 'w': an earlier argument still names it; use .copy()
+= a closure cannot take a record over that the receiver names
+. counted
+. owners_in_use
++
++ func main() -> Int
++ uses alloc, mem:
++     let w = Pair(l: [1, 2], n: 1)
++     return w.plus(with_one(fn(x: Int) -> Int uses alloc, mem = w.l[x]))
+. refuse cannot consume 'w': an earlier argument still names it; use .copy()
+= the new value of an element cannot take the list over
+. counted
+. owners_in_use
++
++ func main() -> Int
++ uses alloc, mem:
++     var o = [1, 2]
++     o[0] = with_one(fn(x: Int) -> Int uses alloc, mem = o[x])
++     return 0
+. refuse use after move: cannot use consumed value 'o'
+= the new value of an element cannot take the record over
+. counted
+. owners_in_use
++
++ func main() -> Int
++ uses alloc, mem:
++     var w = Pair(l: [1, 2], n: 1)
++     w.l[0] = with_one(fn(x: Int) -> Int uses alloc, mem = w.l[x])
++     return 0
+. refuse use after move: cannot use consumed value 'w'
+= the new value of a field of an element cannot take the list over
+. counted
+. owners_in_use
++
++ func main() -> Int
++ uses alloc, mem:
++     var o = core.collection_new<Plain>(2)
++     o[0].n = with_one(fn(x: Int) -> Int uses alloc, mem = o[x].n)
++     return 0
+. refuse use after move: cannot use consumed value 'o'
+= the new value of a field cannot take the record over
+. counted
+. owners_in_use
++
++ func main() -> Int
++ uses alloc, mem:
++     var w = Pair(l: [1, 2], n: 1)
++     w.n = eat(w)
++     return 0
+. refuse cannot repair an owner after a move
+= the new value of an element cannot take the list over and adds to it
+. counted
+. owners_in_use
++
++ func main() -> Int
++ uses alloc, mem:
++     var o = [1, 2]
++     o[0] += with_one(fn(x: Int) -> Int uses alloc, mem = o[x])
++     return 0
+. refuse use after move: cannot use consumed value 'o'
+= the new value of an element cannot take the record over and adds to it
+. counted
+. owners_in_use
++
++ func main() -> Int
++ uses alloc, mem:
++     var w = Pair(l: [1, 2], n: 1)
++     w.l[0] += with_one(fn(x: Int) -> Int uses alloc, mem = w.l[x])
++     return 0
+. refuse use after move: cannot use consumed value 'w'
+= the new value of a field of an element cannot take the list over and adds to it
+. counted
+. owners_in_use
++
++ func main() -> Int
++ uses alloc, mem:
++     var o = core.collection_new<Plain>(2)
++     o[0].n += with_one(fn(x: Int) -> Int uses alloc, mem = o[x].n)
++     return 0
+. refuse use after move: cannot use consumed value 'o'
+= the new value of a field cannot take the record over and adds to it
+. counted
+. owners_in_use
++
++ func main() -> Int
++ uses alloc, mem:
++     var w = Pair(l: [1, 2], n: 1)
++     w.n += eat(w)
++     return 0
+. refuse cannot repair an owner after a move
+= the new value of a place can read its list and change it
+. counted
+. texts
+. owners_in_use
++
++ func seen(l: borrow []Int, n: Int) -> Int:
++     return l[n] + 5
++
++ func changed(l: inout []Int) -> Int
++ uses mem:
++     l[0] = 9
++     return 1
++
++ func renewed(l: inout []Int) -> Int
++ uses alloc, mem:
++     l = [7, 8, 9]
++     return 1
++
++ func lent(p: borrow Pair) -> Int:
++     return p.l[0] + p.n
++
++ func places(i: Int) -> Int
++ uses alloc, mem:
++     var o = [1, 2]
++     o[0] = seen(o, 1) + o[0]
++     o[0] += seen(o, 1)
++     var n = o[0] - 15
++     o[1] += changed(o)
++     n += o[0] * 10 + o[1] - 93
++     o[1] = renewed(o)
++     n += o[0] * 100 + o[1] * 10 + o[2] - 719
++     var w = Pair(l: [3, 4], n: 5)
++     w.n = lent(w)
++     w.l[1] += lent(w)
++     n += w.n * 100 + w.l[1] - 815
++     o[0] = lent(Pair(l: o, n: 1))
++     let k = o
++     o = [4, 4]
++     o[0] = eat(Pair(l: k, n: 1))
++     return n + o[0] - 4
++
++ func operands(i: Int) -> Int
++ uses alloc, mem:
++     let o = [text(i), text(i + 1)]
++     let n = o[0].len + with_one(fn(x: Int) -> Int uses alloc, mem = o[x].len)
++     let p = [text(i), text(i + 1)]
++     let q = p[0].copy()
++     let m = first_len(q, with_one(fn(x: Int) -> Int uses alloc, mem = same(p[x], i + 1)))
++     return n + m - 156 + same(q, i)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("places", places)
++     check("operands", operands)
++     return 0
+. run
+= a call cannot end a text that its function value borrows
+. counted
+. texts
++
++ func eat(s: consume String) -> Int
++ uses alloc, mem:
++     return s.len
++
++ func main() -> Int
++ uses alloc, mem:
++     let a = text(1)
++     let f = fn(x: Int) -> Int uses alloc, mem = same(a, x)
++     return f(eat(a))
+. refuse 'f': use after the storage of 'a' ended; use .copy()
+= a function value keeps its text while another one changes the variable
+. counted
+. texts
++
++ func renew(s: inout String, k: Int) -> Int
++ uses alloc, mem:
++     s = text(k)
++     return 0
++
++ func before(i: Int) -> Int
++ uses alloc, mem:
++     var a = text(i)
++     let f = fn(x: Int) -> Int uses alloc, mem = same(a, i) + x
++     let g = fn(x: Int) -> Int uses alloc, mem:
++         a = text(i + 1)
++         return x
++     return f(g(0)) + g(0) + f(0) + same(a, i + 1)
++
++ func behind(i: Int) -> Int
++ uses alloc, mem:
++     var a = text(i)
++     let g = fn(x: Int) -> Int uses alloc, mem = renew(a, i + x)
++     let f = fn(x: Int) -> Int uses alloc, mem = same(a, i) + x
++     return g(1) + f(0) + g(2) + f(0) + same(a, i + 2)
++
++ func turns(i: Int) -> Int
++ uses alloc, mem:
++     var a = text(i)
++     var n = 0
++     for k in 0..<3:
++         let f = fn(x: Int) -> Int uses alloc, mem = same(a, i + k) + x
++         let g = fn(x: Int) -> Int uses alloc, mem:
++             a = text(i + k + 1)
++             return x
++         n += g(0) + f(0)
++     return n + same(a, i + 3)
++
++ func inside(i: Int) -> Int
++ uses alloc, mem:
++     var a = text(i)
++     let f = fn(x: Int) -> Int uses alloc, mem:
++         let k = fn(y: Int) -> Int uses alloc, mem = same(a, i) + y
++         let g = fn(y: Int) -> Int uses alloc, mem:
++             a = text(i + 1)
++             return y
++         return g(x) + k(0) + same(a, i + 1)
++     return f(0) + same(a, i + 1)
++
++ func main() -> Int
++ uses alloc, mem, io:
++     page = wire.allocate(4096)
++     check("before", before)
++     check("behind", behind)
++     check("turns", turns)
++     check("inside", inside)
++     return 0
+. run
+
+= a function value reads a constant name after a call has consumed its text
+: main.t4
++ module main
++
++ func eat(a: consume String, k: Int) -> Int uses alloc, mem:
++     return a.len + k
++
++ func step(i: Int) -> Int uses alloc, mem:
++     let a = "text " + "made here"
++     let f = fn(k: Int) -> Int uses alloc, mem:
++         return a[k] as Int + a[k + 1] as Int
++     let e = eat(a, 1)
++     let other = "qqqq " + "made here"
++     let r = f(1) - 101 - 120 + e - 15 + other[0] as Int - 113
++     return r
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<40:
++         let r = step(i)
++         if r != 0:
++             return r
++     return 0
+. gives 0
+= a function value reads a variable that is used again behind the call that consumed its text
+: main.t4
++ module main
++
++ func eat(a: consume String, k: Int) -> Int uses alloc, mem:
++     return a.len + k
++
++ func step(i: Int) -> Int uses alloc, mem:
++     var a = "text " + "made here"
++     let f = fn(k: Int) -> Int uses alloc, mem:
++         return a[k] as Int + a[k + 1] as Int
++     let e = eat(a, 1)
++     let other = "qqqq " + "made here"
++     let r = f(1) - 101 - 120 + e - 15 + other[0] as Int - 113
++     return r + a.len - 14
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<40:
++         let r = step(i)
++         if r != 0:
++             return r
++     return 0
+. gives 0
+= a function value only borrows a variable, so a call that consumes its last text ends it
+: main.t4
++ module main
++
++ func eat(a: consume String, k: Int) -> Int uses alloc, mem:
++     return a.len + k
++
++ func step(i: Int) -> Int uses alloc, mem:
++     var a = "text " + "made here"
++     let f = fn(k: Int) -> Int uses alloc, mem:
++         return a[k] as Int + a[k + 1] as Int
++     let e = eat(a, 1)
++     let other = "qqqq " + "made here"
++     let r = f(1) - 101 - 120 + e - 15 + other[0] as Int - 113
++     return r
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<40:
++         let r = step(i)
++         if r != 0:
++             return r
++     return 0
+. refuse 'f': use after the storage of 'a' ended; use .copy()
+= a call cannot replace an inout text that its function value borrows
+. counted
++
++ func renew(v: inout String) -> Int
++ uses alloc, mem:
++     v = "new" + "er"
++     return 0
++
++ func work(v: inout String) -> Int
++ uses alloc, mem:
++     let f = fn(x: Int) -> Int uses alloc, mem:
++         return v.len + x
++     return f(renew(v))
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = "new" + "er"
++     return work(v)
+. refuse borrow cannot survive an inout replacement
+= a call cannot replace an inout list that its function value borrows
+. counted
++
++ func renew(v: inout []Int) -> Int
++ uses alloc, mem:
++     v = [1, 2]
++     return 0
++
++ func work(v: inout []Int) -> Int
++ uses alloc, mem:
++     let f = fn(x: Int) -> Int uses alloc, mem:
++         return v[0] + x
++     return f(renew(v))
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = [1, 2]
++     return work(v)
+. refuse borrow cannot survive an inout replacement
+= a call can read an inout value and replace another one beside its function value
+. counted
++
++ func renew(v: inout String) -> Int
++ uses alloc, mem:
++     v = "new" + "er"
++     return 0
++
++ func size(v: borrow String) -> Int:
++     return v.len
++
++ func work(v: inout String, w: inout String) -> Int
++ uses alloc, mem:
++     let f = fn(x: Int) -> Int uses alloc, mem:
++         return v.len + x
++     return f(size(v)) + f(renew(w))
++
++ func main() -> Int
++ uses alloc, mem:
++     var v = "a" + "b"
++     var w = "c" + "d"
++     return work(v, w) + w.len - 11
 . run

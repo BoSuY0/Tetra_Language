@@ -42,7 +42,7 @@ func parameter_of(id: Int, offset: Int) -> Int:
 
 // Without a loop one look at every instruction is enough.
 var looped: Bool
-var release_at: [4096]Int
+var release_at: column.Table
 var release_count: Int
 
 // Collect the releases of every slot before the first value flows.
@@ -69,11 +69,9 @@ uses io:
             i += n
             continue
         let key = slot_at(ir.arg(i))
-        if release_count >= 4096:
-            refused = true
         if refused:
             return 0
-        release_at[release_count] = i
+        column.put(release_at, release_count, i)
         release_count += 1
         let param = parameter_of(subject, ir.arg(i))
         var state = state_of(key)
@@ -117,9 +115,9 @@ uses io:
     if ir.op(from) == ir.COPY:
         from -= 1
     for n in 0..<slot_count:
-        let key = place_key(slots_used[n])
+        let key = place_key(column.at(slots_used, n))
         if column.read(slot_flag, key) == ir.arg(i) && names_of(key) & PLACE != 0 &&
-           !(ir.op(from) == ir.LOCAL && ir.arg(from) == slots_used[n]):
+           !(ir.op(from) == ir.LOCAL && ir.arg(from) == column.at(slots_used, n)):
             mark_set(holder(key), MISSED)
     return from
 
@@ -151,12 +149,12 @@ var clock: Int
 func raise_flags(key: Int, flags: Int, params: Int) -> Int
 uses io:
     column.write(entry_flags, key, column.read(entry_flags, key) | flags)
-    return column.write(entry_params, key, column.read(entry_params, key) | params)
+    return column.write(entry_params, key, joined(column.read(entry_params, key), params))
 
 func raise_result(id: Int, flags: Int, params: Int) -> Int
 uses io:
     column.write(result_flags, id, column.read(result_flags, id) | flags)
-    return column.write(result_params, id, column.read(result_params, id) | params)
+    return column.write(result_params, id, joined(column.read(result_params, id), params))
 
 func gather(id: Int) -> Bool
 uses io:
@@ -168,7 +166,7 @@ uses io:
         if sym.same_abi(id, target):
             if callee_head(target) < 0:
                 raise_result(id, FOREIGN | RESULT_VIEW, 0)
-                column.write(result_params, id, -1)
+                column.write(result_params, id, ALL)
                 for p in 0..<sym.size(id):
                     let key = sym.key(id, p)
                     raise_flags(key, PUBLISHED | DERIVED | FOREIGN, 0)
@@ -231,7 +229,7 @@ func lent_place(depth: Int) -> Int
 uses io:
     if kind_at(depth) & PLACE == 0 || type_at(depth) != WORD:
         return 0
-    let offset = pile_from[top - 1 - depth]
+    let offset = column.at(pile_from, top - 1 - depth)
     let param = parameter_of(subject, offset)
     if param < 0 || sym.mode(subject, param) != 2:
         return 0
@@ -264,7 +262,7 @@ uses io:
             pass_on(depth, 0)
         else:
             pass_on(depth, HANDED)
-        given_type[given_count - 1] = sym.argtype(id, p)
+        column.put(given_type, given_count - 1, sym.argtype(id, p))
         return s
     if flags & RELEASED != 0 && ends_and_renews(id, p, depth):
         // The cell of the old value is empty before the call. The new one gets a cell after it.
@@ -276,8 +274,8 @@ uses io:
     else if flags & RELEASED != 0:
         if mode == 2 && (kind & SLOT != 0 || flags & WRITTEN != 0):
             return mark_set(s, OPAQUE)
-        if p < 30 && (kind & ALIEN != 0 || set_flags[root(s)] & FOREIGN != 0):
-            foreign_given = foreign_given | 1 << p
+        if (kind & ALIEN != 0 || column.at(set_flags, root(s)) & FOREIGN != 0):
+            foreign_given = joined(foreign_given, origin(p))
         // The value ends there, so no other name of it stays in use.
         return pass_on(depth, HANDED)
     if flags & PUBLISHED != 0:
@@ -312,13 +310,11 @@ uses io:
     // No cell can hold a list whose elements need releases. Its owner here ends it.
     if kind & SLOT != 0 && !flat(sym.argtype(id, p)):
         return s
-    if lent_count >= 32:
-        return mark_set(s, OPAQUE)
-    loaned[lent_count] = depth
-    lent_set[lent_count] = s
-    lent_type[lent_count] = type_at(depth)
+    column.put(loaned, lent_count, depth)
+    column.put(lent_set, lent_count, s)
+    column.put(lent_type, lent_count, type_at(depth))
     if kind & SLOT != 0:
-        lent_type[lent_count] = WORD
+        column.put(lent_type, lent_count, WORD)
     lent_count += 1
     return mark_set(s, birth_flags)
 
@@ -330,7 +326,7 @@ uses io:
         let s = argument_set(n - 1 - p)
         for q in 0..<sym.size(id):
             let depth = n - 1 - q
-            if s != 0 && q != p && q < 30 && others & 1 << q != 0:
+            if s != 0 && q != p && comes_from(others, q):
                 let from = argument_set(depth)
                 meet(s, from)
                 if from != 0 && kind_at(depth) & VIEW != 0:
@@ -422,7 +418,7 @@ uses io:
         if kind_at(0) & SLOT == 0:
             refused = true
             return 0
-        s = frame_set[frame_at(type_at(0), sym.returned(ty), ty)]
+        s = column.at(frame_set, frame_at(type_at(0), sym.returned(ty), ty))
         kind = PLACE
     else if sym.view_result(id):
         s = produce(i)
@@ -438,13 +434,13 @@ uses io:
     var parted = flags & RESULT_VIEW != 0
     for p in 0..<sym.size(id):
         let depth = n - 1 - p
-        if takes(id, p) && set_flags[root(argument_set(depth))] & DERIVED != 0:
+        if takes(id, p) && column.at(set_flags, root(argument_set(depth))) & DERIVED != 0:
             parted = true
             if kind == PLACE:
                 mark_set(s, DERIVED)
         if kind_at(depth) & (OBJECT | PLACE | SLOT) != 0 && argument_set(depth) != 0:
             tracked = true
-        if (sources == -1 || p < 30 && sources & 1 << p != 0) && kind_at(depth) != 0:
+        if comes_from(sources, p) && kind_at(depth) != 0:
             let from = argument_set(depth)
             if from != 0:
                 if s == 0:
@@ -513,7 +509,7 @@ uses io:
         take_off(1)
         if region0 >= 0 || inline || word != 0:
             if region0 >= 0:
-                mark_set(frame_set[region0], OPAQUE)
+                mark_set(column.at(frame_set, region0), OPAQUE)
             mark_set(holder(key), OPAQUE)
             return push(ALIEN, 0, UNKNOWN)
         return push(names_of(key), holder(key), column.read(slot_type, key))
@@ -535,7 +531,7 @@ uses io:
         return push(ALIEN, 0, part)
     if inline:
         return push(kind, s, part)
-    let derived = s != 0 && set_flags[root(s)] & DERIVED != 0
+    let derived = s != 0 && column.at(set_flags, root(s)) & DERIVED != 0
     if part != UNKNOWN && !carrier(part):
         if derived && ir.scalar_width(part) == 8:
             return push(VIEW, s, part)
@@ -619,7 +615,7 @@ uses io:
     let place0 = frame_at(ir.arg(i), sym.returned(shape + 32), shape + 32)
     if refused:
         return 0
-    let s = frame_set[place0]
+    let s = column.at(frame_set, place0)
     for p in 0..<n:
         if kind_at(n - 1 - p) != 0:
             let item = sym.argtype(shape, p)
@@ -644,7 +640,7 @@ uses io:
         // The Strings of a global get replaced by copies before anybody reads them.
         let place = frame_at(ir.arg(i), ir.aux(i), own)
         drain(i)
-        return push(PLACE, frame_set[place], own)
+        return push(PLACE, column.at(frame_set, place), own)
     if kind == 0:
         drain(i)
         return push(0, 0, 0)
@@ -655,16 +651,16 @@ uses io:
     let place0 = frame_at(ir.arg(i), ir.aux(i), ty)
     if refused:
         return 0
-    let copied = frame_set[place0]
+    let copied = column.at(frame_set, place0)
     if kind & PLACE != 0 && s != 0:
         meet(copied, s)
     if kind & PLACE == 0 || kind & ALIEN != 0:
         mark_set(copied, FOREIGN)
         drain(i)
         // Somebody else owns what the copy names.
-        return push(PLACE | ALIEN, copied, frame_type[place0])
+        return push(PLACE | ALIEN, copied, column.at(frame_type, place0))
     drain(i)
-    return push(PLACE, copied, frame_type[place0])
+    return push(PLACE, copied, column.at(frame_type, place0))
 
 // The word of the variable that the address on the stack names goes to another owner.
 func leave_slot() -> Bool
@@ -674,8 +670,9 @@ uses io:
         return false
     let key = slot_at(offset)
     let s = holder(key)
-    if s == 0 || names_of(key) != OBJECT || !give_slot(0, s):
+    if s == 0 || names_of(key) != OBJECT:
         return false
+    give_slot(0, s)
     mark_set(s, PUBLISHED)
     return true
 
@@ -689,10 +686,10 @@ uses io:
     let place0 = frame_at(ir.arg(i), elements.count(ir.aux(i)), UNKNOWN)
     if refused:
         return 0
-    let s = frame_set[place0]
+    let s = column.at(frame_set, place0)
     mark_set(s, FOREIGN)
     drain(i)
-    return push(PLACE | ALIEN, s, frame_type[place0])
+    return push(PLACE | ALIEN, s, column.at(frame_type, place0))
 
 func collection_step(i: Int) -> Int
 uses io:
@@ -781,7 +778,8 @@ uses io:
         return push(ALIEN, 0, UNKNOWN)
     return push(VIEW, s, UNKNOWN)
 
-func scalar_step(i: Int) -> Int:
+func scalar_step(i: Int) -> Int
+uses io:
     drain(i)
     return push(0, 0, 0)
 
@@ -790,14 +788,14 @@ uses io:
     let offset = ir.arg(i)
     let inside = covered(offset)
     if inside >= 0:
-        return push(OBJECT | VIEW, frame_set[inside], UNKNOWN)
+        return push(OBJECT | VIEW, column.at(frame_set, inside), UNKNOWN)
     if ir.aux(i) == ir.COPIED_MAIL:
         // The decoder has built this record from private parts.
         let mail = slot_at(offset)
         return push(names_of(mail), holder(mail), column.read(slot_type, mail))
     let key = slot_at(offset)
     push(names_of(key), holder(key), column.read(slot_type, key))
-    pile_from[top - 1] = offset
+    column.put(pile_from, top - 1, offset)
     return top
 
 func address_slot(i: Int) -> Int
@@ -805,22 +803,23 @@ uses io:
     let offset = ir.arg(i)
     if ir.op(i + 1) == ir.ZERO:
         let n = frame_at(offset, ir.arg(i + 1), UNKNOWN)
-        return push(PLACE, frame_set[n], frame_type[n])
+        return push(PLACE, column.at(frame_set, n), column.at(frame_type, n))
     if i > 1 && ir.op(i - 1) == ir.POP && ir.op(i - 2) == ir.BUFFER &&
        ir.arg(i - 2) + 16 == offset:
         if ir.op(i + 1) != ir.SAVE || stack.targeted(i + 1):
             // The empty value beside a value from another branch.
             return push(0, 0, 0)
         let n = frame_at(offset, ir.aux(i - 2) / 8, UNKNOWN)
-        return push(PLACE, frame_set[n], frame_type[n])
+        return push(PLACE, column.at(frame_set, n), column.at(frame_type, n))
     let inside = covered(offset)
-    if inside >= 0 && frame_slot[inside] != offset:
-        return push(PLACE, frame_set[inside], UNKNOWN)
+    if inside >= 0 && column.at(frame_slot, inside) != offset:
+        return push(PLACE, column.at(frame_set, inside), UNKNOWN)
     slot_at(offset)
     return push(SLOT, 0, offset)
 
 // The last values do more than move on to a record, a consumer or the caller.
-func touch(n: Int) -> Int:
+func touch(n: Int) -> Int
+uses io:
     for d in 0..<n:
         if d < top && set_at(d) != 0:
             mark_set(set_at(d), USED)
@@ -986,7 +985,7 @@ uses io:
         let known = kind_at(2) & VIEW == 0 || type_at(2) <= WINDOWED
         view_of(i)
         if known:
-            pile_type[top - 1] = window_type(ir.arg(i))
+            column.put(pile_type, top - 1, window_type(ir.arg(i)))
         return top
     if op == ir.RAW_SLICE:
         if ir.aux(i) == 1:

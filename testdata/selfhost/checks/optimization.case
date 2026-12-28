@@ -100,11 +100,12 @@ $ /usr/bin/bash pairs.sh joined
 " 0\n
 = instructions of every processor tier
 * linux-x64 --cpu is an option of x64
-# tier.sh TIER PRODUCT MULTIPLY FEATURE...: build three programs for a tier, run them and
-# look for its instructions. An older tier missing on the host also refuses the newer ones.
+# tier.sh TIER PRODUCT STORE COMPILER DIRECTORY FEATURE...: build three programs for a tier, run
+# them and look for its product and for the store of a loop that copies. An older tier missing on
+# the host also refuses the newer ones.
 : tier.sh
 + export PATH=/usr/bin
-+ tier=$1 product=$2 multiply=$3 cc=$4 from=$5; shift 5
++ tier=$1 product=$2 store=$3 cc=$4 from=$5; shift 5
 + host=yes; grep -q GenuineIntel /proc/cpuinfo || host=no
 + for f; do grep -m1 ^flags /proc/cpuinfo | grep -qw $f || host=no; done
 + [ $tier != baseline ] || host=yes
@@ -116,17 +117,16 @@ $ /usr/bin/bash pairs.sh joined
 + has() { od -An -v -tx1 $tier-$1 | tr -d ' \n' | grep -q $2 && echo $1 has $2; }
 + echo "$tier: host $host, compiler $seen"
 + [ $seen = runs ] || { cat $tier.err; exit 0; }
-+ has products $product; has vectors 0f58c1; has vectors 660fd4c1; has vectors $multiply
-( tier TIER PRODUCT MULTIPLY FEATURES
-$ /usr/bin/bash tier.sh {TIER} {PRODUCT} {MULTIPLY} {compiler} @/testdata/selfhost \
-  {FEATURES}
-^ : host yes, compiler runs\nproducts has {PRODUCT}\nvectors has 0f58c1\nvectors has 660fd4c1\n\
-  vectors has {MULTIPLY}|: host no, compiler refused\n.*(exceeds host tier|verified Intel)
++ has products $product; has lanes $store
+( tier TIER PRODUCT STORE FEATURES
+$ /usr/bin/bash tier.sh {TIER} {PRODUCT} {STORE} {compiler} @/testdata/selfhost {FEATURES}
+^ : host yes, compiler runs\nproducts has {PRODUCT}\nlanes has {STORE}|: host no, compiler refused\n\
+  .*(exceeds host tier|verified Intel)
 )
-. tier baseline 660ff4da 0f58c1
-. tier sse4.1 660f3840ca 660f3840c1 sse4_1
-. tier avx2 c4e27540ca c4e27d40c1 sse4_1 avx avx2 xsave
-. tier avx512f 62f2754840ca 62f27d4840c1 sse4_1 avx avx2 xsave avx512f
+. tier baseline 660ff4da f30f7f0c8f
+. tier sse4.1 660f3840ca f30f7f0c8f sse4_1
+. tier avx2 c4e27540ca c5fe7f0c8f sse4_1 avx avx2 xsave
+. tier avx512f 62f2754840ca 62f17e487f0c8f sse4_1 avx avx2 xsave avx512f
 = reports of the optimizer and a refused rebuild
 * linux-x64 --cpu is an option of x64
 : sample.t4

@@ -4,3 +4,6 @@ module base.limits
 pub const MODULES: Int = 1024
 // Every import of every module. The compiler has nine for each of its own modules.
 pub const IMPORTS: Int = 16384
+// The locals of a function, together with the places that the compiler adds. Each of them has eight
+// bytes in the frame, and a frame has at most 1 MiB, so only constants can come this far.
+pub const LOCALS: Int = 262144

@@ -1,0 +1,156 @@
+// Functions with more arguments, captured texts, names and values than a fixed table of the
+// ownership pass once had room for. Only the run knows who owns the texts here, so the function
+// keeps them in hidden cells. Each case runs often and may take no memory for good.
+//
+// Arguments: COMPILER DIRECTORY [TARGET].
+module many_owners
+
+import backend_tool as t
+import base.output as bin
+import base.argv as argv
+import base.spelling as str
+
+// Write the text for each number below the count, with this number for every `#`.
+func each(text: borrow String, count: Int) -> Int:
+    for n in 0..<count:
+        for i in 0..<text.len:
+            if text[i] == 35u8:
+                bin.number(n)
+            else if text[i] != 44u8 || i != 0 || n != 0:
+                // A list of arguments starts without its comma.
+                bin.byte0(text[i] as Int)
+    return count
+
+func write_helpers() -> Int:
+    bin.raw("module main\n\nimport lib.core.wire as wire\nimport lib.sys.linux as linux\n\n")
+    bin.raw("func text(k: Int) -> String\nuses alloc, mem:\n")
+    bin.raw("    return \"abcdefghijklmnopqrstuvwxyz0123456789\".window(k & 3, 32).copy()\n\n")
+    bin.raw("func pick(s: String, k: Int) -> String\nuses alloc, mem:\n    if k & 1 == 0:\n")
+    bin.raw("        return s\n    return text(k)\n\n")
+    bin.raw("func numbers(k: Int) -> []Int\nuses alloc, mem:\n    return [k, k, k, k]\n\n")
+    bin.raw("struct Lent:\n    a: []Int\n    b: Int\n\n")
+    bin.raw("func maker(l: inout []Int, k: Int) -> Lent\nuses alloc, mem:\n    if k & 1 == 0:\n")
+    bin.raw("        return Lent(a: l, b: k)\n    return Lent(a: numbers(k), b: k)\n\n")
+    bin.raw("func pages(page: inout wire.Buffer) -> Int\nuses io:\n    unsafe:\n")
+    bin.raw("        let name = wire.text_view(\"/proc/self/statm\\x00\")\n")
+    bin.raw("        let fd = linux.openat(-100i64, name.data, 0u64, 0u32)\n")
+    bin.raw("        let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int\n")
+    bin.raw("        linux.close(fd)\n        var total = 0\n        for k in 0..<n:\n")
+    bin.raw("            let c = wire.byte_at(page, k)\n            if c < 48:\n")
+    bin.raw("                return total\n            total = total * 10 + c - 48\n")
+    return bin.raw("        return total\n")
+
+// Every argument is new on one path only.
+func write_arguments(count: Int) -> Int:
+    bin.raw("\nfunc sum(")
+    each(", a#: String", count)
+    bin.raw(") -> Int:\n    return 0")
+    each(" + a#.len", count)
+    bin.raw("\n\nfunc arguments(i: Int) -> Int\n")
+    bin.raw("uses alloc, mem:\n    let s = text(i)\n    return sum(")
+    each(", pick(s, i + #)", count)
+    return bin.raw(")\n")
+
+// The callee ends every argument.
+func write_taken(count: Int) -> Int:
+    bin.raw("\nfunc take(")
+    each(", a#: consume String", count)
+    bin.raw(") -> Int\nuses alloc, mem:\n    return 0")
+    each(" + a#.len", count)
+    bin.raw("\n\nfunc taken(i: Int) -> Int\nuses alloc, mem:\n    return take(")
+    each(", text(i + #)", count)
+    return bin.raw(")\n")
+
+func write_captured(count: Int) -> Int:
+    bin.raw("\nfunc captured(i: Int) -> Int\nuses alloc, mem:\n    let s = text(i)")
+    each("\n    let v# = pick(s, i)", count)
+    bin.raw("\n    let f = fn(x: Int) -> Int uses alloc, mem:\n        return x")
+    each(" + v#.len", count)
+    return bin.raw("\n    return f(1) - 1\n")
+
+// A round of the loop moves each list to the next name.
+func write_moved(count: Int) -> Int:
+    bin.raw("\nfunc moved(i: Int) -> Int\nuses alloc, mem:\n    var s = numbers(i)")
+    each("\n    var v# = numbers(#)", count + 1)
+    bin.raw("\n    for j in 0..<3:")
+    for n in 0..<count:
+        bin.raw("\n        v")
+        bin.number(n)
+        bin.raw(" = v")
+        bin.number(n + 1)
+    bin.raw("\n        v")
+    bin.number(count)
+    bin.raw(" = maker(s, i + j).a\n    return 0")
+    each(" + v#.len", count + 1)
+    return bin.raw("\n")
+
+// Two names change in a loop beside many other values.
+func write_beside(count: Int) -> Int:
+    bin.raw("\nfunc beside(i: Int) -> Int\nuses alloc, mem:\n    let s = text(i)\n")
+    bin.raw("    var a = s\n    var b = s\n    var n = 0\n    for j in 0..<3:\n")
+    bin.raw("        a = pick(b, i + j)\n        b = pick(a, i + j + 1)\n")
+    bin.raw("        n += a.len + b.len")
+    each("\n    let q# = text(i)\n    n += q#.len", count)
+    return bin.raw("\n    return n\n")
+
+func write_check(name: borrow String, rounds: Int, sum: Int) -> Int:
+    bin.raw("    for i in 0..<")
+    bin.number(rounds)
+    bin.raw(":\n        if i == ")
+    bin.number(rounds / 5)
+    bin.raw(":\n            before = pages(page)\n        if ")
+    bin.raw(name)
+    bin.raw("(i) != ")
+    bin.number(sum)
+    bin.raw(":\n            print(\"wrong: ")
+    bin.raw(name)
+    bin.raw("\\n\")\n            return 1\n    if pages(page) - before > 8:\n")
+    bin.raw("        print(\"leak: ")
+    bin.raw(name)
+    return bin.raw("\\n\")\n        failed = 1\n")
+
+func write_program() -> Int
+uses io:
+    let mark = bin.pos()
+    write_helpers()
+    write_arguments(40)
+    write_taken(1030)
+    write_captured(270)
+    write_moved(30)
+    write_beside(4200)
+    bin.raw("\nfunc main() -> Int\nuses alloc, io, mem:\n    var page = wire.allocate(4096)\n")
+    bin.raw("    var before = 0\n    var failed = 0\n")
+    write_check("arguments", 2500, 40 * 32)
+    write_check("taken", 200, 1030 * 32)
+    write_check("captured", 1000, 270 * 32)
+    write_check("moved", 2500, 31 * 4)
+    write_check("beside", 2500, (4200 + 6) * 32)
+    bin.raw("    return failed\n")
+    t.write("owners.t4", str.capture(mark))
+    return bin.rewind(mark)
+
+func main() -> Int
+uses io, link:
+    var count = 0
+    let end = argv.read()
+    var at = argv.next_arg(0)
+    while at < end:
+        count += 1
+        at = argv.next_arg(at)
+    t.open("many_owners", count)
+    write_program()
+    var build = t.command(t.cc())
+    t.arg(build, "build")
+    t.arg(build, "--no-incremental")
+    if count > 2:
+        t.arg(build, "--target")
+        t.path(build, str.intern(argv.view(argv.next_arg(argv.next_arg(argv.next_arg(0))))))
+    t.arg(build, "-o")
+    t.path(build, t.path_in("owners"))
+    t.path(build, t.path_in("owners.t4"))
+    t.run(build, 0)
+    var program = t.command(t.path_in("owners"))
+    t.run(program, 0)
+    bin.raw("PASS a function ends as many values as it has\n")
+    bin.send(1)
+    return t.close()

@@ -2,6 +2,7 @@
 // relocations intact so references can cross between the two languages.
 module check.global_assembly
 
+import base.column as column
 import check.asm_check as checks
 import check.lexer as lex
 import check.assembly_data as data
@@ -14,7 +15,7 @@ import check.product as product
 import base.host as host
 import base.errors as errors
 
-var tokens: [4096]Int
+var tokens: column.Table
 var count: Int
 var bytes: Int
 
@@ -47,7 +48,7 @@ uses io:
 
 pub func declare(t: Int) -> Int
 uses io:
-    if lex.kind(t) != 3 || count >= 4096:
+    if lex.kind(t) != 3:
         return lex.syntax(t, "expected a global_asm string literal")
     if !host.check_only():
         host.assembly_link()
@@ -57,7 +58,7 @@ uses io:
     product.string_data(t)
     bytes += inspect(t, bin.tail(at)) + 1
     bin.rewind(at)
-    tokens[count] = t
+    column.put(tokens, count, t)
     count += 1
     return t
 
@@ -86,12 +87,12 @@ uses io:
         return errors.fail("assembly exceeds image capacity")
     var i = 0
     while i < count:
-        product.string_data(tokens[i])
+        product.string_data(column.at(tokens, i))
         bin.byte0(10)
         i += 1
-    assembler.assemble(tokens[0], mark)
+    assembler.assemble(column.at(tokens, 0), mark)
     let handle = data.store(bin.tail(mark))
     bin.rewind(mark)
     if host.no_sse() || host.no_red_zone():
-        verify(tokens[0], data.load(handle))
+        verify(column.at(tokens, 0), data.load(handle))
     return handle

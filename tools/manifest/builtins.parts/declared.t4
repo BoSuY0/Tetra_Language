@@ -21,14 +21,49 @@ uses io:
     written = 0
     for row in 1..<(outline.count() + 1):
         if outline.field(row, 0) == lex.IS_FUNCTION:
-            add_declared(row)
+            add_function(row)
     return known
 
-// A function with a condition can stand in the file twice, but only with one signature.
-func add_declared(function: Int) -> Int
+// A function with type parameters is one builtin for each type and memory order that fit.
+func add_function(function: Int) -> Int
 uses io:
     let name = outline.field(function, 1)
-    var t = name + 2
+    if !lex.is(name + 1, lex.LESS):
+        return add_declared(function, name + 2, str.intern(words_of(name, name + 1)), 0)
+    var at = name + 2
+    while !lex.is(at, lex.OPEN):
+        at += 1
+    var operation = at
+    while !lex.is(operation, lex.AS):
+        operation += 1
+    let op = lex.number(operation + 3)
+    let types = [1, 4, 5, 7, 19]
+    let typed = lex.is(name + 3, lex.COMMA)
+    for ty in types:
+        for order in 1..=5:
+            let size = atomic.width(ty)
+            // The release for x64 has every type and order.
+            if !typed && ty != 1 || !atomic.valid(1, op, size, size, order):
+                continue
+            let begin = bin.pos()
+            bin.append(words_of(name, name + 1))
+            bin.byte0(95)
+            if typed:
+                bin.raw(atomic.type_name(ty))
+                bin.byte0(95)
+            bin.raw(atomic.order_name(order))
+            add_declared(function, at + 1, str.capture(begin), str.literal(atomic.type_name(ty)))
+    return known
+
+// The type that T stands for.
+var held: Int
+
+// A function with a condition can stand in the file twice, but only with one signature.
+func add_declared(function: Int, first: Int, id: Int, ty: Int) -> Int
+uses io:
+    held = ty
+    let name = outline.field(function, 1)
+    var t = first
     let params = parameters(t)
     while !lex.is(t, lex.ARROW):
         t += 1
@@ -39,7 +74,6 @@ uses io:
     if lex.is(name, lex.MAKE_U8) || lex.is(name, lex.MAKE_U16) || lex.is(name, lex.MAKE_I32) ||
        lex.is(name, lex.MAKE_BOOL):
         policy = policy | ALIAS
-    let id = str.intern(words_of(name, name + 1))
     var at = known * 5
     while at > 0 && str.compare(declared[at - 5], id) > 0:
         at -= 5
@@ -70,7 +104,7 @@ uses io:
     var t = first
     while !lex.is(t, lex.CLOSE):
         t += 2
-        if lex.is(t, lex.INOUT):
+        if lex.is(t, lex.INOUT) || lex.is(t, lex.BORROW) || lex.is(t, lex.CONSUME):
             t += 1
         var end = t
         while !lex.is(end, lex.COMMA) && !lex.is(end, lex.CLOSE):
@@ -90,6 +124,11 @@ uses io:
     while end < limit && !lex.is(end, lex.USES):
         end += 1
     let name = str.intern(words_of(first, end))
+    if str.is(name, "T"):
+        return held
+    // The address of a value in raw memory.
+    if lex.is(first + 1, lex.LESS):
+        return str.literal("ptr")
     if str.is(name, "Int") || str.is(name, "net.connect"):
         return str.literal("i32")
     if str.is(name, "Bool"):

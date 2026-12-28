@@ -223,8 +223,6 @@ uses io:
             inside = true
             if half(18) == 183:
                 arm64_code(size_at(at + 8), size_at(at + 32))
-            if half(18) == 62:
-                x64_code(native(at + 4, at + 8), native(at + 16, at + 32))
     if inside:
         bin.raw("entry in executable segment\n")
     return 0
@@ -472,34 +470,6 @@ uses io:
     presence("fadd.4s", single)
     return presence("fmul.2d", double)
 
-func x64_code(start: Int, length: Int) -> Int
-uses io:
-    var single = 0
-    var wide_add = 0
-    var middle = 0
-    var widest = 0
-    for i in 2..<(length - 2):
-        let at = start + i
-        if byte(at) == 15 && byte(at + 2) >= 192:
-            var prefix = byte(at - 1)
-            if prefix >> 4 == 4:
-                prefix = byte(at - 2)
-            if byte(at + 1) == 88 && prefix != 102 && prefix != 242 && prefix != 243:
-                single += 1
-            if byte(at + 1) == 212 && prefix == 102:
-                wide_add += 1
-        // VPMULLD between registers, with a VEX or an EVEX prefix.
-        if byte(at) == 64 && byte(at + 1) >= 192 && byte(at - 2) & 31 == 2:
-            if byte(at - 1) & 135 == 5 && i > 2 && byte(at - 3) == 196:
-                middle += 1
-        if byte(at) == 72 && byte(at + 1) == 64 && byte(at - 2) & 15 == 2:
-            if byte(at - 1) & 135 == 5 && i > 2 && byte(at - 3) == 98:
-                widest += 1
-    presence("addps", single)
-    presence("vpmulld.ymm", middle)
-    presence("vpmulld.zmm", widest)
-    return presence("paddq", wide_add)
-
 func presence(name: borrow String, n: Int) -> Int
 uses io:
     if n > 0:
@@ -696,7 +666,7 @@ uses io:
         coff(0, false)
     else if magic == 0x213c6172:
         bin.raw("archive\n")
-    else if magic == 0x0061736d:
+    else if magic == 0x61736d:
         bin.raw("wasm")
         field("version", word(4))
         line()

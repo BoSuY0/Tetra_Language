@@ -59,7 +59,8 @@ func relocations(base: Int) -> Int:
                 bin.word(0x2d000000 | rel.symbol(target))
     return bin.pos()
 
-func symbols() -> Int:
+func symbols() -> Int
+uses io:
     let table = bin.align(8)
     bin.patch(288, 2)
     bin.patch(292, 24)

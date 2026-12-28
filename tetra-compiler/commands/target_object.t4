@@ -12,8 +12,6 @@ var cursor: Int
 var valid: Bool
 var start: Int
 var length: Int
-var constants: Int
-var readonly: Int
 var data: Int
 var zero: Int
 var total: Int
@@ -94,8 +92,9 @@ uses io:
         i += 1
     length = word()
     start = take(length)
-    readonly = word()
-    constants = take(readonly)
+    // Literals stand in the code of a function, so an object has no constants of its own.
+    if word() != 0:
+        return false
     data = word()
     take(data)
     word()
@@ -149,8 +148,6 @@ uses io:
         return name != 0 && addend == 0
     if name != 0:
         return false
-    if kind == 7:
-        return addend < readonly
     if kind == 5 || kind == 8:
         return addend < data
     return kind == 13 && addend < zero
@@ -257,7 +254,3 @@ uses io:
     if !native_text(probe.id()):
         return str.literal("missing native object text for the requested ABI")
     return 0
-
-pub func literal(value: borrow String) -> Bool:
-    let bytes = paths.slice(probe.bytes(), constants, constants + readonly)
-    return probe.find(bytes, wire.text_view(value)) >= 0

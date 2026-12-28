@@ -1,0 +1,654 @@
+// Random functions with objects in their frames: records of many sizes, arrays, optionals and
+// lists of records that live in blocks, in loops and across calls. The compiler gives objects that
+// never meet the same place. A build with `-g` gives every object a place of its own, so its
+// answers are the right ones. A build with `--checking-registers` fills every place with a pattern
+// as soon as its object ends: a read that the compiler overlooked then gives another answer.
+//
+// Arguments: COMPILER DIRECTORY [ROUNDS [SEED [TARGET [RUNNER]]]]. One round is one program with 16
+// functions. With a target, the programs for that system have to give the same answers.
+module frame_places
+
+import backend_tool as t
+import base.output as bin
+import base.argv as argv
+import base.spelling as str
+import lib.core.wire as wire
+
+const FUNCTIONS: Int = 16
+// The types of the variables: records with so many numbers, a record with two records of the
+// second type around a number, an array, and a union whose members are parts of one word.
+const SHAPES: Int = 7
+const NEST: Int = 4
+const ARRAY: Int = 5
+const UNION: Int = 6
+const VARIABLES: Int = 40
+const DEEPEST: Int = 4
+
+var random: u64
+var shape: [40]Int
+var changes: [40]Bool
+// A name says one thing in the whole function.
+var names: [40]Int
+var live: Int
+var named: Int
+var depth: Int
+var function: Int
+// How many loops are around the statement.
+var loops: Int
+
+func draw(n: Int) -> Int:
+    random = random ^ random << 13
+    random = random ^ random >> 7
+    random = random ^ random << 17
+    return ((random >> 11) as Int & 2147483647) % n
+
+func chance(percent: Int) -> Bool:
+    return draw(100) < percent
+
+func fields(ty: Int) -> Int:
+    let sizes = [2, 5, 17, 24, 0, 12, 0]
+    return sizes[ty]
+
+func name(letter: borrow String, n: Int) -> Int:
+    bin.raw(letter)
+    return bin.number(n)
+
+func type_name(ty: Int) -> Int:
+    if ty == ARRAY:
+        return bin.raw("[12]Int")
+    return name("R", ty)
+
+func line(level: Int) -> Int:
+    bin.byte0(10)
+    for _ in 0..<level:
+        bin.raw("    ")
+    return level
+
+func number_text(limit: Int) -> Int:
+    return bin.number(draw(limit) + 1)
+
+// The union has parts that start inside a word of the frame.
+func write_union() -> Int:
+    bin.raw("\nrepr(C, packed) struct Halves:\n    low: u8\n    high: u8\n")
+    bin.raw("\nunion R6:\n    bits: u16\n    halves: Halves\n")
+    bin.raw("\nfunc make6(n: Int) -> R6:\n    unsafe:")
+    bin.raw("\n        return R6(bits: (n & 65535) as u16)\n")
+    bin.raw("\nfunc mark6(v: borrow R6) -> Int:\n    unsafe:")
+    bin.raw("\n        return v.halves.high as Int * 5 + v.halves.low as Int\n")
+    bin.raw("\nfunc bump6(v: inout R6, n: Int) -> Int:\n    unsafe:")
+    bin.raw("\n        v.halves = Halves(low: 3u8, high: (n & 127) as u8)")
+    return bin.raw("\n    return n + 1\n")
+
+func write_type(ty: Int) -> Int
+uses io:
+    if ty == UNION:
+        write_union()
+    else:
+        write_own(ty)
+    return write_shared(ty)
+
+func write_own(ty: Int) -> Int
+uses io:
+    if ty != ARRAY:
+        bin.raw("\nstruct ")
+        type_name(ty)
+        bin.raw(":")
+        if ty == NEST:
+            bin.raw("\n    a: R1\n    n: Int\n    b: R1")
+        for k in 0..<fields(ty):
+            name("\n    f", k)
+            bin.raw(": Int")
+        bin.byte0(10)
+    name("\nfunc make", ty)
+    bin.raw("(n: Int) -> ")
+    type_name(ty)
+    bin.raw(":\n    return ")
+    if ty == NEST:
+        bin.raw("R4(a: make1(n + 3), n: n, b: make1(n * 5))")
+    else:
+        if ty == ARRAY:
+            bin.raw("[")
+        else:
+            type_name(ty)
+            bin.raw("(")
+        for k in 0..<fields(ty):
+            if k != 0:
+                bin.raw(", ")
+            if ty != ARRAY:
+                name("f", k)
+                bin.raw(": ")
+            name("n + ", k * k)
+        if ty == ARRAY:
+            bin.raw("]")
+        else:
+            bin.raw(")")
+    name("\n\nfunc mark", ty)
+    bin.raw("(v: borrow ")
+    type_name(ty)
+    bin.raw(") -> Int:\n    var h = 7")
+    for k in 0..<fields(ty):
+        bin.raw("\n    h = (h * 31 + ")
+        part_text("v", -1, ty, k)
+        bin.raw(") & 1048575")
+    if ty == NEST:
+        bin.raw("\n    h = mark1(v.a) * 3 + v.n + mark1(v.b)")
+    bin.raw("\n    return h & 1048575\n")
+    name("\nfunc bump", ty)
+    bin.raw("(v: inout ")
+    type_name(ty)
+    bin.raw(", n: Int) -> Int:\n    ")
+    part_text("v", -1, ty, 0)
+    bin.raw(" += n\n    ")
+    part_text("v", -1, ty, 1)
+    return bin.raw(" = n & 4095\n    return n + 1\n")
+
+// The functions that every program has for a type.
+func write_shared(ty: Int) -> Int
+uses io:
+    name("\nfunc pick", ty)
+    bin.raw("(a: ")
+    type_name(ty)
+    bin.raw(", b: ")
+    type_name(ty)
+    bin.raw(", n: Int) -> ")
+    type_name(ty)
+    bin.raw(":\n    if n & 1 == 0:\n        return a\n    return b\n")
+    // The result is the address that came in.
+    name("\nfunc look", ty)
+    bin.raw("(v: borrow ")
+    type_name(ty)
+    bin.raw(", n: Int) -> borrow ")
+    type_name(ty)
+    bin.raw(":\n    if n > 0:")
+    name("\n        return look", ty)
+    bin.raw("(v, n - 1)\n    return v\n")
+    // A call that waits in the middle keeps its own copy.
+    name("\nfunc deep", ty)
+    bin.raw("(v: ")
+    type_name(ty)
+    bin.raw(", n: Int) -> ")
+    type_name(ty)
+    bin.raw(":\n    var own = v\n    if n > 0:")
+    name("\n        let far = deep", ty)
+    bin.raw("(own, n - 1)")
+    name("\n        bump", ty)
+    bin.raw("(own, n)")
+    name("\n        return pick", ty)
+    bin.raw("(own, far, n)\n    return own\n")
+    if ty == NEST:
+        // The result can have a part of the place of the argument.
+        bin.raw("\nfunc half(v: borrow R4, n: Int) -> R1:\n    if n & 1 == 0:")
+        bin.raw("\n        return v.a\n    return v.b\n")
+        // Each half of the result comes from the other half of the argument.
+        bin.raw("\nfunc turn(v: R4, n: Int) -> R4:")
+        bin.raw("\n    return R4(a: v.b, n: n, b: v.a)\n")
+        // A record gets its parts at the moment at which their own places end.
+        bin.raw("\nstruct Pair:\n    x: R4\n    y: R4\n")
+        bin.raw("\nfunc mixed(p: Pair, n: Int) -> R4:\n    if n & 1 == 0:")
+        bin.raw("\n        return p.y\n    return R4(a: p.x.b, n: p.x.n + p.y.n, b: p.y.a)\n")
+    name("\nfunc risk", ty)
+    bin.raw("(v: inout ")
+    type_name(ty)
+    bin.raw(", n: Int) -> Int throws String\nuses alloc, mem:\n    if n % 5 == 0:")
+    name("\n        throw \"no\"\n    v = make", ty)
+    bin.raw("(n)\n    return n\n")
+    name("\nfunc maybe", ty)
+    bin.raw("(v: ")
+    type_name(ty)
+    bin.raw(", n: Int) -> ")
+    type_name(ty)
+    bin.raw("?:\n    if n % 3 == 0:\n        return none\n    return v\n")
+    return ty
+
+// A number in a variable of this type. Parameters have no number.
+func part_text(letter: borrow String, n: Int, ty: Int, k: Int) -> Int:
+    bin.raw(letter)
+    if n >= 0:
+        bin.number(n)
+    if ty == NEST:
+        if k == 0:
+            return bin.raw(".n")
+        return bin.raw(".b.f3")
+    if ty == ARRAY:
+        bin.raw("[")
+        bin.number(k)
+        return bin.raw("]")
+    return name(".f", k)
+
+func some_part(ty: Int) -> Int:
+    if ty == NEST:
+        return draw(2)
+    return draw(fields(ty))
+
+// Some variable of this type, or -1.
+func some_variable(ty: Int, open: Bool) -> Int:
+    if live == 0:
+        return -1
+    let start = draw(live)
+    for k in 0..<live:
+        let v = (start + k) % live
+        if shape[v] == ty && (!open || changes[v]):
+            return v
+    return -1
+
+func total_text() -> Int:
+    bin.raw("(total + ")
+    number_text(99)
+    return bin.raw(") % 97")
+
+func object_text(ty: Int, size: Int) -> Int:
+    let v = some_variable(ty, false)
+    let way = draw(8)
+    if ty == 1 && size != 0 && chance(30):
+        bin.raw("half(")
+        object_text(NEST, size - 1)
+        bin.raw(", ")
+        total_text()
+        return bin.raw(")")
+    if ty == NEST && size != 0 && chance(25):
+        bin.raw("mixed(Pair(x: ")
+        object_text(ty, size - 1)
+        bin.raw(", y: ")
+        object_text(ty, size - 1)
+        bin.raw("), ")
+        total_text()
+        return bin.raw(")")
+    if ty == NEST && size != 0 && chance(30):
+        if v < 0 || chance(50):
+            bin.raw("turn(")
+            object_text(ty, size - 1)
+            bin.raw(", ")
+            total_text()
+            return bin.raw(")")
+        name("R4(a: v", names[v])
+        bin.raw(".b, n: ")
+        total_text()
+        name(", b: v", names[v])
+        return bin.raw(".a)")
+    if v < 0 || way == 0 || size == 0 && way < 4:
+        name("make", ty)
+        bin.raw("(")
+        total_text()
+        return bin.raw(")")
+    if way < 4 || size == 0:
+        return name("v", names[v])
+    if way < 6:
+        name("pick", ty)
+        bin.raw("(")
+        object_text(ty, 0)
+        bin.raw(", ")
+        object_text(ty, size - 1)
+        bin.raw(", ")
+        total_text()
+        return bin.raw(")")
+    if way == 6:
+        name("deep", ty)
+        bin.raw("(")
+        object_text(ty, size - 1)
+        bin.raw(", ")
+        bin.number(draw(4))
+        return bin.raw(")")
+    name("(maybe", ty)
+    bin.raw("(")
+    name("v", names[v])
+    bin.raw(", ")
+    total_text()
+    bin.raw(") ?? ")
+    object_text(ty, 0)
+    return bin.raw(")")
+
+func add_total(level: Int) -> Int:
+    line(level)
+    return bin.raw("total = (total * 3 + ")
+
+func end_total() -> Int:
+    return bin.raw(") & 1048575")
+
+func new_variable(level: Int) -> Int:
+    let ty = draw(SHAPES)
+    line(level)
+    let open = chance(70)
+    if open:
+        bin.raw("var ")
+    else:
+        bin.raw("let ")
+    named += 1
+    names[live] = named
+    name("v", named)
+    if ty == ARRAY:
+        bin.raw(": ")
+        type_name(ty)
+    bin.raw(" = ")
+    if chance(40):
+        choice_text(level, ty)
+    else:
+        object_text(ty, 2)
+    shape[live] = ty
+    changes[live] = open
+    live += 1
+    return ty
+
+// One of several objects, whose address the code behind the choice gets.
+func choice_text(level: Int, ty: Int) -> Int:
+    let ways = draw(3) + 2
+    bin.raw("match ")
+    total_text()
+    bin.raw(" % ")
+    bin.number(ways)
+    bin.raw(":")
+    for k in 0..<ways:
+        line(level)
+        if k + 1 == ways:
+            bin.raw("case _:")
+        else:
+            name("case ", k)
+            bin.raw(":")
+        line(level + 1)
+        object_text(ty, 1)
+    return ways
+
+func condition_text() -> Int:
+    bin.raw("(total + ")
+    number_text(50)
+    bin.raw(") % ")
+    bin.number(draw(4) + 2)
+    return bin.raw(" == 1:")
+
+func block(level: Int, size: Int) -> Int
+uses io:
+    let before = live
+    depth += 1
+    for _ in 0..<size:
+        statement(level)
+    depth -= 1
+    live = before
+    return size
+
+// A list of records, which its loop fills, turns and reads.
+func list_text(level: Int) -> Int:
+    let ty = draw(NEST + 1)
+    named += 1
+    let l = named
+    line(level)
+    name("var l", l)
+    bin.raw(" = core.collection_new<")
+    type_name(ty)
+    bin.raw(">(3)")
+    line(level)
+    name("for i", l)
+    bin.raw(" in 0..<3:")
+    line(level + 1)
+    name("l", l)
+    name("[i", l)
+    bin.raw("] = ")
+    object_text(ty, 1)
+    line(level + 1)
+    bin.raw("total += 1")
+    line(level)
+    name("l", l)
+    bin.raw("[0] = ")
+    name("l", l)
+    bin.raw("[total % 3]")
+    add_total(level)
+    name("mark", ty)
+    name("(l", l)
+    bin.raw("[total % 3])")
+    return end_total()
+
+func statement(level: Int) -> Int
+uses io:
+    let way = draw(20)
+    if live == 0 || way < 5 && live < VARIABLES:
+        return new_variable(level)
+    let v = draw(live)
+    let ty = shape[v]
+    if way < 8 && changes[v]:
+        line(level)
+        name("v", names[v])
+        bin.raw(" = ")
+        if chance(30):
+            return choice_text(level, ty)
+        return object_text(ty, 2)
+    if way == 8 && changes[v] && chance(50):
+        named += 1
+        line(level)
+        name("let t", named)
+        name(" = catch risk", ty)
+        name("(v", names[v])
+        bin.raw(", ")
+        total_text()
+        bin.raw("):")
+        line(level)
+        bin.raw("case _:")
+        line(level + 1)
+        number_text(9)
+        line(level)
+        return name("total += t", named)
+    if way == 8 && changes[v]:
+        line(level)
+        name("total += bump", ty)
+        name("(v", names[v])
+        bin.raw(", ")
+        total_text()
+        return bin.raw(")")
+    if way == 9 && changes[v] && ty != UNION && (ty != NEST || chance(30)):
+        line(level)
+        part_text("v", names[v], ty, some_part(ty))
+        bin.raw(" = ")
+        return total_text()
+    if way == 9 && changes[v] && ty == NEST:
+        line(level)
+        name("v", names[v])
+        bin.raw(".b = ")
+        return object_text(1, 1)
+    if way == 10 && ty == UNION:
+        line(level)
+        named += 1
+        bin.raw("unsafe:")
+        line(level + 1)
+        name("let u", named)
+        bin.raw(" = R6(bits: (total & 65535) as u16)")
+        add_total(level + 1)
+        name("v", names[v])
+        name(".halves.high as Int + u", named)
+        bin.raw(".halves.high as Int")
+        return end_total()
+    if way == 10:
+        add_total(level)
+        part_text("v", names[v], ty, some_part(ty))
+        return end_total()
+    if way == 11 && ty != ARRAY:
+        line(level)
+        name("if let w", names[v])
+        name(" = maybe", ty)
+        name("(v", names[v])
+        bin.raw(", ")
+        total_text()
+        bin.raw("):")
+        add_total(level + 1)
+        name("mark", ty)
+        name("(w", names[v])
+        bin.raw(")")
+        return end_total()
+    if way == 12 && depth < DEEPEST:
+        return list_text(level)
+    if way < 15 && depth < DEEPEST:
+        line(level)
+        bin.raw("if ")
+        condition_text()
+        block(level + 1, draw(4) + 1)
+        if chance(50):
+            line(level)
+            bin.raw("else:")
+            block(level + 1, draw(4) + 1)
+        return level
+    if way < 18 && depth < DEEPEST && loops < 3:
+        loops += 1
+        named += 1
+        let counter = named
+        line(level)
+        name("for i", counter)
+        name(" in 0..<", draw(4) + 1)
+        bin.raw(":")
+        line(level + 1)
+        name("total += i", counter)
+        block(level + 1, draw(5) + 1)
+        loops -= 1
+        return level
+    if way == 18:
+        line(level)
+        bin.raw("if ")
+        condition_text()
+        line(level + 1)
+        if loops != 0 && chance(70):
+            if chance(50):
+                return bin.raw("continue")
+            return bin.raw("break")
+        bin.raw("return total + ")
+        name("mark", ty)
+        name("(v", names[v])
+        return bin.raw(")")
+    add_total(level)
+    name("mark", ty)
+    if chance(50):
+        name("(look", ty)
+        bin.raw("(")
+        object_text(ty, 1)
+        bin.raw(", ")
+        bin.number(draw(3))
+        bin.raw("))")
+    else:
+        bin.raw("(")
+        object_text(ty, 1)
+        bin.raw(")")
+    return end_total()
+
+func write_function(f: Int) -> Int
+uses io:
+    live = 0
+    named = 1
+    depth = 0
+    loops = 0
+    name("\nfunc work", f)
+    bin.raw("(n: Int, p: R1, q: R3) -> Int\nuses alloc, mem:\n    var total = n")
+    bin.raw("\n    let v0 = p\n    var v1 = q")
+    shape[0] = 1
+    changes[0] = false
+    names[0] = 0
+    names[1] = 1
+    shape[1] = 3
+    changes[1] = true
+    live = 2
+    block(1, draw(14) + 4)
+    add_total(1)
+    bin.raw("mark1(v0) + mark3(v1)")
+    end_total()
+    return bin.raw("\n    return total\n")
+
+func write_program() -> Int
+uses io:
+    let mark = bin.pos()
+    for ty in 0..<SHAPES:
+        write_type(ty)
+    for f in 0..<FUNCTIONS:
+        write_function(f)
+    bin.raw("\nfunc show(n: Int) -> Int\nuses io:\n    if n > 9:\n        show(n / 10)")
+    for digit in 0..<10:
+        name("\n    if n % 10 == ", digit)
+        name(":\n        print(\"", digit)
+        bin.raw("\")")
+    bin.raw("\n    return n\n\nfunc main() -> Int\nuses alloc, io, mem:")
+    for f in 0..<FUNCTIONS:
+        bin.raw("\n    for n in 0..<8:")
+        name("\n        show(work", f)
+        bin.raw("(n * 13, make1(n), make3(n + 4)))\n        print(\" \")\n    print(\"\\n\")")
+    bin.raw("\n    return 0\n")
+    t.write("places.t4", str.capture(mark))
+    bin.rewind(mark)
+    return mark
+
+// What the program answers after a build with this option.
+func answers(option: borrow String, target: Int, runner: Int) -> Int
+uses io, link:
+    var build = t.command(t.cc())
+    t.arg(build, "build")
+    t.arg(build, "--no-incremental")
+    if option.len != 0:
+        t.arg(build, option)
+    if target != 0:
+        t.path(build, target)
+    t.arg(build, "-o")
+    t.path(build, t.path_in("places"))
+    t.path(build, t.path_in("places.t4"))
+    t.run(build, 0)
+    let place = t.path_in("places")
+    var first = place
+    if runner != 0:
+        first = runner
+    var program = t.command(first)
+    if runner != 0:
+        t.path(program, place)
+    t.run(program, 0)
+    return t.out()
+
+// The place of an argument, or zero.
+func argument(index: Int) -> Int
+uses io:
+    let end = argv.read()
+    var at = argv.next_arg(0)
+    for _ in 0..<index:
+        if at < end:
+            at = argv.next_arg(at)
+    if at >= end:
+        return 0
+    return at
+
+func word_of(index: Int) -> Int
+uses io:
+    let at = argument(index)
+    if at == 0:
+        return 0
+    return str.intern(argv.view(at))
+
+func number_of(index: Int, otherwise: Int) -> Int
+uses io:
+    let at = argument(index)
+    if at == 0:
+        return otherwise
+    let digits = argv.view(at)
+    var n = 0
+    for i in 0..<digits.len:
+        n = n * 10 + wire.view_byte(digits, i) - 48
+    return n
+
+func main() -> Int
+uses io, link:
+    var arguments = 0
+    let end = argv.read()
+    var at = argv.next_arg(0)
+    while at < end:
+        arguments += 1
+        at = argv.next_arg(at)
+    t.open("frame_places", arguments)
+    let seed = number_of(3, 1)
+    let target = word_of(4)
+    let runner = word_of(5)
+    for round in 0..<number_of(2, 20):
+        random = (seed + round) as u64 * 2654435761u64 + 88172645463325252u64
+        write_program()
+        let right = answers("-g", 0, 0)
+        t.require(right != 0, "a random program says nothing")
+        if target != 0:
+            if answers("--target", target, runner) != right:
+                t.log("round ", round)
+                t.require(false, "an object of another system lost its place too early")
+            continue
+        if answers("--checking-registers", 0, 0) != right:
+            t.log("round ", round)
+            t.require(false, "somebody reads an object behind its end")
+        if answers("", 0, 0) != right:
+            t.log("round ", round)
+            t.require(false, "an object lost its place in the frame too early")
+    bin.raw("PASS objects keep what somebody reads later\n")
+    bin.send(1)
+    return t.close()

@@ -199,10 +199,6 @@ uses io, runtime:
         return abort()
     owner_index = i
     current = selected[i]
-    if current > 0 && get(current, STATE) == STOPPING:
-        terminate(current, get(current, REASON))
-        schedule()
-        return abort()
     return 0
 
 pub func leave_scheduler() -> Int
@@ -318,6 +314,10 @@ func publish_turn(slot: Int) -> Int:
     put(slot, LISTED, 1)
     queued += 1
     return slot
+
+// Whether the stack of this actor is in a wait of the scheduler.
+func parked(slot: Int) -> Bool:
+    return get(slot, CLAIMED) == 0
 
 func finished(slot: Int) -> Int
 uses io:

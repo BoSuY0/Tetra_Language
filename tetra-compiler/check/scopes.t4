@@ -1,6 +1,7 @@
 // Scope checks run on resolved calls, before optimization can hide a target expression.
 module check.scopes
 
+import base.column as column
 import check.lexer as lex
 import base.output as bin
 import base.corpus as corpus
@@ -14,9 +15,9 @@ pub const FS_READ: Int = 4
 pub const FS_WRITE: Int = 5
 pub const CONNECT: Int = 6
 var heads: [MODULES]Int
-var next: [4096]Int
-var op: [4096]Int
-var targets: [4096]Int
+var next: column.Table
+var op: column.Table
+var targets: column.Table
 var total: Int
 var active: Int
 
@@ -50,13 +51,13 @@ pub func first(id: Int) -> Int:
     return heads[id]
 
 pub func after(index: Int) -> Int:
-    return next[index]
+    return column.at(next, index)
 
 pub func operation(index: Int) -> Int:
-    return op[index]
+    return column.at(op, index)
 
 pub func target(index: Int) -> Int:
-    return targets[index]
+    return column.at(targets, index)
 
 pub func name(kind: Int) -> String:
     if kind == ENV_READ:
@@ -224,23 +225,23 @@ uses io:
         t = address(raw, true)
     var i = heads[id]
     var before: Int = 0
-    while i != 0 && op[i] <= kind:
-        if op[i] == kind:
-            let order = compare(kind, t, targets[i])
+    while i != 0 && column.at(op, i) <= kind:
+        if column.at(op, i) == kind:
+            let order = compare(kind, t, column.at(targets, i))
             if order == 0:
                 return lex.effects(at, "duplicate scoped permission")
             if order < 0:
                 break
         before = i
-        i = next[i]
+        i = column.at(next, i)
     total += 1
-    targets[total] = t
-    op[total] = kind
-    next[total] = i
+    column.put(targets, total, t)
+    column.put(op, total, kind)
+    column.put(next, total, i)
     if before == 0:
         heads[id] = total
     else:
-        next[before] = total
+        column.put(next, before, total)
     return total
 
 func contains(kind: Int, parent: Int, child: Int) -> Bool:
@@ -266,9 +267,9 @@ func contains(kind: Int, parent: Int, child: Int) -> Bool:
 pub func covers(owner: Int, kind: Int, t: Int) -> Bool:
     var i = heads[owner]
     while i != 0:
-        if op[i] == kind && contains(kind, targets[i], t):
+        if column.at(op, i) == kind && contains(kind, column.at(targets, i), t):
             return true
-        i = next[i]
+        i = column.at(next, i)
     return false
 
 // One argument of a builtin. Kind zero has no limit.
@@ -343,9 +344,9 @@ uses io:
         name0 = address(hostname, false)
     var i = heads[active]
     while i != 0:
-        if op[i] == CONNECT && matches_endpoint(targets[i], name0, number):
+        if column.at(op, i) == CONNECT && matches_endpoint(column.at(targets, i), name0, number):
             return 0
-        i = next[i]
+        i = column.at(next, i)
     let mark = bin.pos()
     bin.raw("net.connect(\"")
     if name0 == 0:

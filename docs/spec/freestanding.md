@@ -81,7 +81,9 @@ uses `pause`. The caller must arrange the hardware memory mapping and alignment.
 `@align(N)` sets a power-of-two alignment in bytes. `@used` retains the
 section at link time, and `@weak` declares a replaceable ELF symbol.
 `@no_mangle` publishes the declaration name. `@link_name("name")` supplies
-an explicit link name. `@cold` groups code in `.text.unlikely`.
+an explicit link name. A published function takes its arguments and gives its
+result as C does, in a relocatable object and in a linked image.
+`@cold` groups code in `.text.unlikely`.
 `@inline(never)` blocks inlining. `@inline(always)` requires the inliner to
 expand each direct Tetra call; the build reports a call it cannot expand.
 

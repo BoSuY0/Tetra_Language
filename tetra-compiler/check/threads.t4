@@ -16,6 +16,7 @@ var queue: [65536]Int
 var pending: Int
 var scheduler: Int
 var recorder: Int
+var shared: Int
 
 // The scheduler owns a flat copy until the scope drains. No copied slot may
 // carry a pointer, including fields in an inactive arm of a sum.
@@ -69,6 +70,12 @@ uses io:
         sym.parameter(response, lex.span(corpus.append("error"), 5, 1), 1)
         sym.parameter(response, lex.span(corpus.append("value"), 5, 1), 1)
     return response + 32
+
+// Every actor may read this number of the scheduler. Zero asks for its place.
+pub func readable(at: Int) -> Int:
+    if at != 0:
+        shared = at
+    return shared
 
 func enqueue(id: Int) -> Int:
     if reached[id] == 0:
@@ -132,7 +139,8 @@ uses io:
             let tag = ir.op(pc)
             if tag == ir.CHANNEL_OPEN:
                 return lex.ownership(sym.token(id), "only the scope owner may register a channel")
-            if tag == ir.GLOBAL || tag == ir.STORE || tag == ir.ROW_BASE ||
+            if tag == ir.GLOBAL && (shared == 0 || ir.arg(pc) != shared) ||
+               tag == ir.STORE || tag == ir.ROW_BASE ||
                tag == ir.ARRAY && (ir.aux(pc) == 0 || ir.aux(pc) == ir.PART_END):
                 return lex.ownership(sym.token(id),
                     "thread accesses shared mutable global storage")

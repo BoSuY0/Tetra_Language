@@ -39,17 +39,21 @@ const CHARGED: Int = 16 // one of its releases names a word that a cell can hold
 
 // The captured words of a closure travel like one more parameter.
 const CAPTURED: Int = 1 << 30
+// A set of parameters is one number: a bit for each of the first ones and one for the captured
+// words. With this bit, the low bits are the number of a row with a bit for every parameter.
+const ROW: Int = 1 << 29
+const FIRST_ONES: Int = 29
+// Every parameter, and what the closure has captured.
+const ALL: Int = -1
 const WORD: Int = -3 // one descriptor behind an address
 const UNKNOWN: Int = -1
 // This type and the ones below it stand for a slice with one element type each. The descriptor
 // can be a window: then its data lie in an object of the set, but it is not that object.
 const WINDOWED: Int = -16
-const SETS: Int = 16383
-const DEPTH: Int = 1024
 
-var next_set: [16384]Int
-var set_flags: [16384]Int
-var set_params: [16384]Int
+var next_set: column.Table
+var set_flags: column.Table
+var set_params: column.Table
 var sets: Int
 var altered: Bool
 var refused: Bool
@@ -60,34 +64,34 @@ var slot_kind: ptr
 var slot_type: ptr
 var slot_state: ptr
 var slot_flag: ptr
-var slots_used: [8192]Int
+var slots_used: column.Table
 var slot_count: Int
 
-var frame_slot: [4096]Int
-var frame_words: [4096]Int
-var frame_type: [4096]Int
-var frame_set: [4096]Int
+var frame_slot: column.Table
+var frame_words: column.Table
+var frame_type: column.Table
+var frame_set: column.Table
 var frame_count: Int
 var region_epoch: ptr
 var region: ptr
 
-var pile_kind: [1024]u8
-var pile_set: [1024]Int
-var pile_type: [1024]Int
+var pile_kind: column.Table
+var pile_set: column.Table
+var pile_type: column.Table
 // The slot that a value on the stack comes from, or zero.
-var pile_from: [1024]Int
+var pile_from: column.Table
 var top: Int
 
 var join_at: ptr
-var join_kind: [8192]u8
-var join_set: [8192]Int
-var join_type: [8192]Int
-var join_from: [8192]Int
+var join_kind: column.Table
+var join_set: column.Table
+var join_type: column.Table
+var join_from: column.Table
 var joins: Int
 var born_set: ptr
-var join_pc: [8192]Int
+var join_pc: column.Table
 var join_places: Int
-var born_pc: [16384]Int
+var born_pc: column.Table
 var born_places: Int
 var notes: ptr
 var visit: Int
@@ -107,34 +111,102 @@ var subject: Int
 var subject_head: Int
 var subject_limit: Int
 
+// The bits of all rows, the place and the length of each row, and the row of one parameter alone.
+var row_bits: column.Table
+var row_at: column.Table
+var row_words: column.Table
+var row_alone: column.Table
+var row_count: Int
+var row_end: Int
+
+func add_row(words: Int) -> Int
+uses io:
+    row_count += 1
+    column.put(row_at, row_count, row_end)
+    column.put(row_words, row_count, words)
+    row_end += words
+    return ROW | row_count
+
+func origin(param: Int) -> Int
+uses io:
+    if param < FIRST_ONES:
+        return 1 << param
+    if column.at(row_alone, param) == 0:
+        let row = add_row(param / 32 + 1)
+        column.put(row_bits, row_end - 1, 1 << param % 32)
+        column.put(row_alone, param, row)
+    return column.at(row_alone, param)
+
+func origin_words(origins: Int) -> Int:
+    if origins & ROW == 0:
+        return 1
+    return column.at(row_words, origins & ROW - 1)
+
+func origin_word(origins: Int, n: Int) -> Int:
+    if origins & ROW != 0:
+        let row = origins & ROW - 1
+        if n >= column.at(row_words, row):
+            return 0
+        return column.at(row_bits, column.at(row_at, row) + n)
+    if n > 0:
+        return 0
+    return origins & ROW - 1
+
+func comes_from(origins: Int, param: Int) -> Bool:
+    return origins == ALL || origin_word(origins, param / 32) >> param % 32 & 1 != 0
+
+func includes(origins: Int, others: Int) -> Bool:
+    if origins == ALL || others == ALL || (origins | others) & ROW == 0:
+        return origins | others == origins
+    for n in 0..<origin_words(others):
+        if origin_word(others, n) & ~origin_word(origins, n) != 0:
+            return false
+    return others & CAPTURED == 0 || origins & CAPTURED != 0
+
+// The first set again if it has all of the second one.
+func joined(origins: Int, others: Int) -> Int
+uses io:
+    if includes(origins, others):
+        return origins
+    if includes(others, origins):
+        return others
+    if (origins | others) & ROW == 0:
+        return origins | others
+    let words = max_of(origin_words(origins), origin_words(others))
+    let start = row_end
+    let row = add_row(words)
+    for n in 0..<words:
+        column.put(row_bits, start + n, origin_word(origins, n) | origin_word(others, n))
+    return row | (origins | others) & CAPTURED
+
 func root(s: Int) -> Int:
     var i = s
-    while next_set[i] != i:
-        next_set[i] = next_set[next_set[i]]
-        i = next_set[i]
+    while column.at(next_set, i) != i:
+        column.set(next_set.handle, i, column.at(next_set, column.at(next_set, i)))
+        i = column.at(next_set, i)
     return i
 
-func new_set(flags: Int, params: Int) -> Int:
-    if sets >= SETS:
-        refused = true
-        return 1
+func new_set(flags: Int, params: Int) -> Int
+uses io:
     sets += 1
-    next_set[sets] = sets
-    set_flags[sets] = flags
-    set_params[sets] = params
+    column.put(next_set, sets, sets)
+    column.put(set_flags, sets, flags)
+    column.put(set_params, sets, params)
     return sets
 
-func mark_set(s: Int, flags: Int) -> Int:
+func mark_set(s: Int, flags: Int) -> Int
+uses io:
     if s == 0:
         return 0
     let r = root(s)
-    if set_flags[r] & flags != flags:
-        set_flags[r] = set_flags[r] | flags
+    if column.at(set_flags, r) & flags != flags:
+        column.put(set_flags, r, column.at(set_flags, r) | flags)
         altered = true
     return r
 
 // Zero stands for a value without a set.
-func meet(a: Int, b: Int) -> Int:
+func meet(a: Int, b: Int) -> Int
+uses io:
     if a == 0 || b == 0:
         return a + b
     let x = root(a)
@@ -142,13 +214,17 @@ func meet(a: Int, b: Int) -> Int:
     if x == y:
         return x
     altered = true
-    next_set[y] = x
-    set_flags[x] = set_flags[x] | set_flags[y]
-    set_params[x] = set_params[x] | set_params[y]
+    column.put(next_set, y, x)
+    column.put(set_flags, x, column.at(set_flags, x) | column.at(set_flags, y))
+    column.put(set_params, x, joined(column.at(set_params, x), column.at(set_params, y)))
     return x
 
+// The 131,072 words of a frame of 1 MiB, then the place of the return and 65,535 parameters.
+const FRAME_WORDS: Int = 131072
+const SLOT_KEYS: Int = 200704
+
 func place_key(offset: Int) -> Int:
-    return 131072 + offset / 8
+    return FRAME_WORDS + offset / 8
 
 func state_of(key: Int) -> Int
 uses io:
@@ -169,7 +245,7 @@ uses io:
 func slot_at(offset: Int) -> Int
 uses io:
     let key = place_key(offset)
-    if key < 0 || key >= 132096:
+    if key < 0 || key >= SLOT_KEYS:
         refused = true
         return 0
     if column.read(slot_epoch, key) != visit:
@@ -179,17 +255,14 @@ uses io:
         column.write(slot_type, key, 0)
         column.write(slot_state, key, 0)
         column.write(slot_flag, key, 0)
-        if slot_count >= 8192:
-            refused = true
-            return key
-        slots_used[slot_count] = offset
+        column.put(slots_used, slot_count, offset)
         slot_count += 1
     return key
 
 func covered(offset: Int) -> Int
 uses io:
     let key = place_key(offset)
-    if key < 0 || key >= 132096 || column.read(region_epoch, key) != visit:
+    if key < 0 || key >= SLOT_KEYS || column.read(region_epoch, key) != visit:
         return -1
     return column.read(region, key)
 
@@ -197,41 +270,39 @@ uses io:
 func frame_at(offset: Int, words: Int, ty: Int) -> Int
 uses io:
     let known = covered(offset)
-    if known >= 0 && frame_slot[known] == offset:
-        if frame_type[known] == UNKNOWN && ty >= 0:
-            frame_type[known] = ty
+    if known >= 0 && column.at(frame_slot, known) == offset:
+        if column.at(frame_type, known) == UNKNOWN && ty >= 0:
+            column.put(frame_type, known, ty)
             altered = true
-        else if frame_type[known] != ty && ty >= 0:
-            mark_set(frame_set[known], OPAQUE)
-        if words > frame_words[known]:
-            mark_set(frame_set[known], OPAQUE)
+        else if column.at(frame_type, known) != ty && ty >= 0:
+            mark_set(column.at(frame_set, known), OPAQUE)
+        if words > column.at(frame_words, known):
+            mark_set(column.at(frame_set, known), OPAQUE)
         return known
-    if known >= 0 || frame_count >= 4096 || words < 0 || words > 4096:
+    if known >= 0 || words < 0:
         refused = true
         return 0
     let n = frame_count
     frame_count += 1
-    frame_slot[n] = offset
-    frame_words[n] = words
-    frame_type[n] = ty
-    frame_set[n] = new_set(0, 0)
+    column.put(frame_slot, n, offset)
+    column.put(frame_words, n, words)
+    column.put(frame_type, n, ty)
+    column.put(frame_set, n, new_set(0, 0))
     for i in 0..<words:
         let key = place_key(offset + i * 8)
-        if key < 0 || key >= 132096 || column.read(region_epoch, key) == visit:
+        if key < 0 || key >= SLOT_KEYS || column.read(region_epoch, key) == visit:
             refused = true
             return n
         column.write(region_epoch, key, visit)
         column.write(region, key, n)
     return n
 
-func push(kind: Int, s: Int, ty: Int) -> Int:
-    if top >= DEPTH:
-        refused = true
-        return top
-    pile_kind[top] = kind as u8
-    pile_set[top] = s
-    pile_type[top] = ty
-    pile_from[top] = 0
+func push(kind: Int, s: Int, ty: Int) -> Int
+uses io:
+    column.put(pile_kind, top, kind)
+    column.put(pile_set, top, s)
+    column.put(pile_type, top, ty)
+    column.put(pile_from, top, 0)
     top += 1
     return top
 
@@ -250,19 +321,19 @@ func kind_at(depth: Int) -> Int:
     if depth >= top:
         refused = true
         return 0
-    return pile_kind[top - 1 - depth] as Int
+    return column.at(pile_kind, top - 1 - depth)
 
 func set_at(depth: Int) -> Int:
     if depth >= top:
         refused = true
         return 0
-    return pile_set[top - 1 - depth]
+    return column.at(pile_set, top - 1 - depth)
 
 func type_at(depth: Int) -> Int:
     if depth >= top:
         refused = true
         return 0
-    return pile_type[top - 1 - depth]
+    return column.at(pile_type, top - 1 - depth)
 
 func joined_type(a: Int, b: Int) -> Int:
     if a == b || b == 0:
@@ -283,7 +354,8 @@ func either(a: Int, b: Int) -> Int:
     return a | b
 
 // The set of a mixed value also knows that a part of it is not its own.
-func blend(kind: Int, s: Int) -> Int:
+func blend(kind: Int, s: Int) -> Int
+uses io:
     if kind & ALIEN != 0 && s != 0:
         mark_set(s, FOREIGN)
     return kind
@@ -297,35 +369,33 @@ uses io:
     if height == 0:
         return 0
     if column.read(join_at, to) == 0:
-        if joins + height >= 8191:
-            refused = true
-            return 0
         column.write(join_at, to, joins + 1)
-        join_pc[join_places] = to
+        column.put(join_pc, join_places, to)
         join_places += 1
         for i in 0..<height:
-            join_kind[joins + i] = pile_kind[i]
-            join_set[joins + i] = pile_set[i]
-            join_type[joins + i] = pile_type[i]
-            join_from[joins + i] = pile_from[i]
+            column.put(join_kind, joins + i, column.at(pile_kind, i))
+            column.put(join_set, joins + i, column.at(pile_set, i))
+            column.put(join_type, joins + i, column.at(pile_type, i))
+            column.put(join_from, joins + i, column.at(pile_from, i))
         joins += height
         altered = true
         return height
     let first = column.read(join_at, to) - 1
     for i in 0..<height:
         let at = first + i
-        let kind = either(join_kind[at] as Int, pile_kind[i] as Int)
-        let s = meet(join_set[at], pile_set[i])
-        let ty = joined_type(join_type[at], pile_type[i])
-        if kind != join_kind[at] as Int || s != join_set[at] || ty != join_type[at]:
-            if kind != join_kind[at] as Int || ty != join_type[at] ||
-               s != 0 && join_set[at] == 0:
+        let kind = either(column.at(join_kind, at), column.at(pile_kind, i))
+        let s = meet(column.at(join_set, at), column.at(pile_set, i))
+        let ty = joined_type(column.at(join_type, at), column.at(pile_type, i))
+        if kind != column.at(join_kind, at) || s != column.at(join_set, at) ||
+           ty != column.at(join_type, at):
+            if kind != column.at(join_kind, at) || ty != column.at(join_type, at) ||
+               s != 0 && column.at(join_set, at) == 0:
                 altered = true
-            join_kind[at] = kind as u8
-            join_set[at] = s
-            join_type[at] = ty
-        if join_from[at] != 0 && join_from[at] != pile_from[i]:
-            join_from[at] = 0
+            column.put(join_kind, at, kind)
+            column.put(join_set, at, s)
+            column.put(join_type, at, ty)
+        if column.at(join_from, at) != 0 && column.at(join_from, at) != column.at(pile_from, i):
+            column.put(join_from, at, 0)
             altered = true
         blend(kind, s)
     return height
@@ -343,9 +413,9 @@ uses io:
     let first = column.read(join_at, i) - 1
     while top < height && !refused:
         let at = first + top
-        push(join_kind[at] as Int, join_set[at], join_type[at])
+        push(column.at(join_kind, at), column.at(join_set, at), column.at(join_type, at))
         if !refused:
-            pile_from[top - 1] = join_from[at]
+            column.put(pile_from, top - 1, column.at(join_from, at))
     return top
 
 func window_type(item: Int) -> Int:
@@ -353,7 +423,7 @@ func window_type(item: Int) -> Int:
 
 // Whether the data of a view in this set tell which object it needs.
 func located(ty: Int, s: Int) -> Bool:
-    return ty <= WINDOWED && set_flags[root(s)] & DERIVED == 0
+    return ty <= WINDOWED && column.at(set_flags, root(s)) & DERIVED == 0
 
 // Whether an address needs an object of its set, and nothing tells which one.
 func loose(kind: Int, ty: Int, s: Int) -> Bool:
@@ -388,7 +458,7 @@ uses io:
     return UNKNOWN
 
 // Name the words of a record that hold a releasable descriptor.
-var word_list: [64]Int
+var word_list: column.Table
 var word_count: Int
 
 // Zero for every word, one for those inside of a part with a destructor, and
@@ -398,7 +468,7 @@ var parts_only: Int
 func collect_words(ty: Int, base: Int, level: Int) -> Bool
 uses io:
     if ty <= WINDOWED:
-        word_list[0] = 0
+        column.put(word_list, 0, 0)
         word_count = 1
         return true
     // Such a value has its own share of each part.
@@ -414,9 +484,7 @@ uses io:
     if parts_only > 0 && (ty == WORD || flat(ty)):
         return level > 0
     if ty == WORD || flat(ty):
-        if word_count >= 32:
-            return false
-        word_list[word_count] = base
+        column.put(word_list, word_count, base)
         word_count += 1
         return true
     if !sym.record(ty) || sym.fixed(ty):
@@ -478,17 +546,17 @@ uses io:
 
 // The effects of the current instruction on owned values. The emission
 // reads them before it copies the instruction.
-var given: [64]Int
-var given_kind: [64]Int
-var given_set: [64]Int
-var given_type: [64]Int
-var given_parts: [64]Bool
+var given: column.Table
+var given_kind: column.Table
+var given_set: column.Table
+var given_type: column.Table
+var given_parts: column.Table
 var given_count: Int
-// One bit for each argument that a callee ends although this function does not own it.
+// The arguments that a callee ends although this function does not own them.
 var foreign_given: Int
-var loaned: [64]Int
-var lent_set: [64]Int
-var lent_type: [64]Int
+var loaned: column.Table
+var lent_set: column.Table
+var lent_type: column.Table
 var lent_count: Int
 var arrival: Int
 var arrival_kind: Int
@@ -508,28 +576,30 @@ uses io:
     if kind & SLOT != 0:
         return mark_set(holder(slot_at(type_at(depth))), OPAQUE)
     let s = set_at(depth)
-    if s == 0 || !give(depth, s, kind, type_at(depth)):
+    if s == 0:
         return 0
-    given_parts[given_count - 1] = how == PARTED
+    give(depth, s, kind, type_at(depth))
+    if how == PARTED:
+        column.put(given_parts, given_count - 1, 1)
     return mark_set(s, how)
 
-func give(depth: Int, s: Int, kind: Int, ty: Int) -> Bool:
-    if given_count >= 64:
-        mark_set(s, OPAQUE)
-        return false
-    given[given_count] = depth
-    given_kind[given_count] = kind
-    given_set[given_count] = s
-    given_type[given_count] = ty
-    given_parts[given_count] = false
+func give(depth: Int, s: Int, kind: Int, ty: Int) -> Int
+uses io:
+    column.put(given, given_count, depth)
+    column.put(given_kind, given_count, kind)
+    column.put(given_set, given_count, s)
+    column.put(given_type, given_count, ty)
+    column.put(given_parts, given_count, 0)
     given_count += 1
-    return true
+    return 0
 
 // The value of the variable that this address names.
-func give_slot(depth: Int, s: Int) -> Bool:
+func give_slot(depth: Int, s: Int) -> Int
+uses io:
     return give(depth, s, PLACE, WORD)
 
-func arrive_owned(s: Int, kind: Int, ty: Int, checked: Bool) -> Int:
+func arrive_owned(s: Int, kind: Int, ty: Int, checked: Bool) -> Int
+uses io:
     arrival = s
     arrival_kind = kind
     arrival_type = ty
@@ -573,8 +643,8 @@ uses io:
     let kind = kind_at(depth)
     let inside = covered(offset)
     if inside >= 0:
-        mark_set(frame_set[inside], OPAQUE)
-        return install(frame_set[inside], depth, false)
+        mark_set(column.at(frame_set, inside), OPAQUE)
+        return install(column.at(frame_set, inside), depth, false)
     if kind == 0:
         return 0
     let key = slot_at(offset)
@@ -613,6 +683,6 @@ uses io:
     if column.read(born_set, i) == 0:
         column.write(born_set, i, new_set(0, 0))
         if born_places < 16384:
-            born_pc[born_places] = i
+            column.put(born_pc, born_places, i)
             born_places += 1
     return column.read(born_set, i)

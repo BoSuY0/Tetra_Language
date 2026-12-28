@@ -436,7 +436,7 @@ uses io:
 pub func section(id: Int) -> wire.View:
     if sections[id] != 0:
         return literal(sections[id])
-    if sym.kind(id) == 2:
+    if sym.global_storage(id):
         return wire.text_view(".data")
     if flags[id] & COLD != 0:
         return wire.text_view(".text.unlikely")

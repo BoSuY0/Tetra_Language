@@ -54,7 +54,7 @@ func bytes_of(kind: Int) -> Int:
         return 2
     if kind <= select.SIGNED_WORD:
         return 4
-    return 8
+    return word
 
 func with_sign(kind: Int) -> Bool:
     return kind == select.SIGNED_BYTE || kind == select.SIGNED_HALF || kind == select.SIGNED_WORD
@@ -62,7 +62,7 @@ func with_sign(kind: Int) -> Bool:
 // The word or a part of it at the memory operand of the node.
 func fetched(n: Int, size: Int) -> Int
 uses io:
-    let at = node_address(n, 8)
+    let at = node_address(n, word)
     deed(WANTED, LOADS, size, at, 0)
     return read(size, at)
 
@@ -79,28 +79,47 @@ func wide(kind: Int) -> Int:
 func copied(from: Int, from_offset: Int, to: Int, to_offset: Int, words: Int) -> Int
 uses io:
     var k = 0
+    if narrow:
+        return copied_halves(sum(word, from, 0, 0, from_offset), sum(word, to, 0, 0, to_offset),
+                             words, false)
     while k < words:
         var size = 16
         if words <= 4 || k + 1 == words || host.no_sse():
             size = 8
-        let source = sum(8, from, 0, 0, from_offset + k * 8)
+        let source = sum(word, from, 0, 0, from_offset + k * 8)
         deed(WANTED, LOADS, size, source, 0)
-        deed(WANTED, STORES, size, sum(8, to, 0, 0, to_offset + k * 8), read(size, source))
+        deed(WANTED, STORES, size, sum(word, to, 0, 0, to_offset + k * 8), read(size, source))
         k += size / 8
     return k
+
+// All words with both of their halves, or from the last word on.
+func copied_halves(from: Int, to: Int, words: Int, back: Bool) -> Int
+uses io:
+    for k in 0..<(words * 2):
+        var at = k * 4
+        if back:
+            at = (words - 1 - (k >> 1)) * 8 + (k & 1) * 4
+        let source = sum(word, from, 0, 0, at)
+        deed(WANTED, LOADS, word, source, 0)
+        deed(WANTED, STORES, word, sum(word, to, 0, 0, at), read(word, source))
+    return words
 
 // A longer copy: word by word, from the end if the common row does it, or in one instruction.
 func block_copied(from: Int, to: Int, words: Int) -> Int
 uses io:
+    if narrow && words * 2 > collections.STRAIGHT:
+        return deed(WANTED, BLOCK_COPY, from, to, number(words * 2, 0))
+    if narrow:
+        return copied_halves(from, to, words, words > 3 && words <= collections.shared_words())
     if words > collections.STRAIGHT:
         return deed(WANTED, BLOCK_COPY, from, to, number(words, 0))
     for k in 0..<words:
         var at = k * 8
         if words <= collections.shared_words():
             at = (words - 1 - k) * 8
-        let source = sum(8, from, 0, 0, at)
+        let source = sum(word, from, 0, 0, at)
         deed(WANTED, LOADS, 8, source, 0)
-        deed(WANTED, STORES, 8, sum(8, to, 0, 0, at), read(8, source))
+        deed(WANTED, STORES, 8, sum(word, to, 0, 0, at), read(8, source))
     return words
 
 func same_literal(token: Int, t: Int) -> Int
@@ -128,6 +147,8 @@ uses io:
     let base = node(n, machine.BASE)
     let size = wide(kind)
     let operation = kind & 15
+    if narrow:
+        note_carry(n, tag, operation, left, base, n0)
     if tag == select.MOVE:
         return value(left)
     if tag == select.SIGN || tag == select.EXTEND:
@@ -137,7 +158,7 @@ uses io:
     if tag == select.ADDRESS:
         if kind & 7 == select.WORD:
             return node_address(n, 4)
-        return node_address(n, 8)
+        return node_address(n, word)
     if tag == select.ROUTINE:
         return term(FUNCTION, node(n, MORE), 0, 0, 0)
     if tag == select.LOAD || tag == select.FETCH:
@@ -149,7 +170,11 @@ uses io:
         return with_number(operation, size, value(left), n0)
     if tag == select.WITH_MEMORY:
         let bytes = bytes_of(kind & 7)
-        return binary(kind / select.OPERATION, bytes, value(left), fetched(n, bytes))
+        let k = kind / select.OPERATION
+        let t = fetched(n, bytes)
+        if narrow && (k == select.ADD || k == select.SUBTRACT):
+            last_flags = carry(k, value(left), t, 0)
+        return binary(k, bytes, value(left), t)
     if tag == select.SHIFT_BY:
         return shifted(operation, size, value(left), n0)
     if tag == select.SHIFT:
@@ -161,10 +186,14 @@ uses io:
             guarded(4, compared(size, value(base), number(0, 0)), fact(SCALAR))
         return quotient(tag == select.REMAIN, size, kind & select.UNSIGNED != 0, value(left),
                         value(base))
+    if tag == select.MULTIPLY_HIGH:
+        return upper_product(kind & select.UNSIGNED != 0, value(left), value(base))
     if tag == select.VERDICT:
         return verdict(n0, decision)
     if tag == select.SELECT:
         return choice(n0, decision, value(left), value(base))
+    if narrow:
+        return meant_half(n, tag, operation, left, base, n0)
     return meant_real(n, tag, size, n0, left, base)
 
 func meant_real(n: Int, tag: Int, size: Int, n0: Int, left: Int, base: Int) -> Int
@@ -192,6 +221,8 @@ uses io:
     let n0 = node(n, machine.VALUE)
     let left = node(n, machine.LEFT)
     let size = wide(kind)
+    if tag >= select.SIGN_HALF || narrow && kind & 7 == select.LONG && marks(tag):
+        return wanted_half(n, tag, kind, left, n0)
     if tag == select.COMPARE:
         decision = compared(size, value(left), value(node(n, machine.BASE)))
     else if tag == select.COMPARE_CONSTANT:
@@ -207,7 +238,7 @@ uses io:
         let bytes = bytes_of(kind & 7)
         decision = compared(bytes, fetched(n, bytes), number(0, 0))
         deed(WANTED, SKIPS, 4, decision, 0)
-        deed(WANTED, STORES, bytes, node_address(n, 8), number(0, 0))
+        deed(WANTED, STORES, bytes, node_address(n, word), number(0, 0))
     else if tag == select.TEST:
         var above = 0
         if size == 8:
@@ -218,29 +249,31 @@ uses io:
                         sized(value(node(n, machine.BASE)), size))
     else if tag == select.STORE:
         let bytes = bytes_of(kind & 7)
-        deed(WANTED, STORES, bytes, node_address(n, 8), extended(bytes, false, value(left)))
+        deed(WANTED, STORES, bytes, node_address(n, word), extended(bytes, false, value(left)))
     else if tag == select.STORE_CONSTANT:
         let bytes = bytes_of(kind & 7)
-        deed(WANTED, STORES, bytes, node_address(n, 8),
+        deed(WANTED, STORES, bytes, node_address(n, word),
              extended(bytes, false, signed_number(left)))
     else if tag == select.PUSH:
         deed(WANTED, PUSHES, value(left), 0, 0)
     else if tag == select.PUSH_CONSTANT:
         deed(WANTED, PUSHES, signed_number(n0), 0, 0)
     else if tag == select.PUSH_MEMORY:
-        deed(WANTED, PUSHES, fetched(n, 8), 0, 0)
+        deed(WANTED, PUSHES, fetched(n, word), 0, 0)
     else if tag == select.DROP:
         if n0 != 0:
-            deed(WANTED, POPS, n0, 0, 0)
+            deed(WANTED, POPS, n0 * 8 / word, 0, 0)
     else if tag == select.CHECK || tag == select.CHECK_CONSTANT:
         meant_check(n, tag, left)
     else if tag == select.CHECK_PLACE:
         let bytes = bytes_of(kind & 7)
         guarded(4, compared(bytes, fetched(n, bytes), number(0, 0)), refusal(n))
     else if tag == select.CHECK_SET:
-        guarded(4, compared(8, value(left), number(0, 0)), refusal(n))
+        guarded(4, compared(word, value(left), number(0, 0)), refusal(n))
     else:
         return meant_copy(n, tag, kind, left)
+    if tag >= select.COMPARE && tag <= select.TEST:
+        last_flags = decision
     return 0
 
 // Where a check goes that fails: to the common trap, or to a report behind it.
@@ -253,9 +286,9 @@ uses io:
 func meant_check(n: Int, tag: Int, left: Int) -> Int
 uses io:
     if tag == select.CHECK_CONSTANT:
-        return guarded(6, compared(8, fetched(n, 8), signed_number(left)), fact(BOUNDS))
+        return guarded(6, compared(word, fetched(n, word), signed_number(left)), fact(BOUNDS))
     let t = value(left)
-    return guarded(3, compared(8, t, fetched(n, 8)), refusal(n))
+    return guarded(3, compared(word, t, fetched(n, word)), refusal(n))
 
 // The fields of an element that a program needs, and the words of the frame. `from` and `to` are
 // the element and the first of these words, or the other way around.
@@ -272,37 +305,49 @@ uses io:
         var begin0 = -1
         var count = 0
         for k in 0..<stored.count(part0):
-            let word = stored.field(part0) + k * stored.step(part0) - first
-            if word >= 0 && word < elements.count(detail):
+            let field0 = stored.field(part0) + k * stored.step(part0) - first
+            if field0 >= 0 && field0 < elements.count(detail):
                 if begin0 < 0:
                     begin0 = k
                 count += 1
         // A long row is a loop that moves all of its fields.
         let row0 = all && count > 8
         if row0 && unit == 8 && stored.step(part0) == 1 && stored.spread(part0) == 8:
-            let word = (stored.field(part0) + begin0 - first) * 8
+            let field0 = (stored.field(part0) + begin0 - first) * 8
             let place0 = stored.place(part0) + begin0 * 8
             if widening:
-                block_copied(sum(8, from, 0, 0, place0), sum(8, to, 0, 0, word), count)
+                block_copied(sum(word, from, 0, 0, place0), sum(word, to, 0, 0, field0), count)
             else:
-                block_copied(sum(8, from, 0, 0, word), sum(8, to, 0, 0, place0), count)
+                block_copied(sum(word, from, 0, 0, field0), sum(word, to, 0, 0, place0), count)
             moved += count
             continue
         for k in begin0..<(begin0 + count):
-            let word = stored.field(part0) + k * stored.step(part0) - first
+            let field0 = stored.field(part0) + k * stored.step(part0) - first
             let place0 = stored.place(part0) + k * stored.spread(part0)
-            if row0 || elements.needed(detail, word):
+            if row0 || elements.needed(detail, field0):
                 moved += 1
-                if widening:
-                    let at = sum(8, from, 0, 0, place0)
+                if narrow && unit == 8:
+                    var source = sum(word, from, 0, 0, field0 * 8)
+                    var goal = sum(word, to, 0, 0, place0)
+                    if widening:
+                        source = sum(word, from, 0, 0, place0)
+                        goal = sum(word, to, 0, 0, field0 * 8)
+                    copied_halves(source, goal, 1, false)
+                else if widening:
+                    let at = sum(word, from, 0, 0, place0)
                     deed(WANTED, LOADS, bytes, at, 0)
-                    deed(WANTED, STORES, 8, sum(8, to, 0, 0, word * 8),
-                         extended(bytes, unit < 0, read(bytes, at)))
+                    let t = extended(bytes, unit < 0, read(bytes, at))
+                    deed(WANTED, STORES, word, sum(word, to, 0, 0, field0 * 8), t)
+                    if narrow:
+                        var upper = number(0, 0)
+                        if unit < 0:
+                            upper = signs(word, t)
+                        deed(WANTED, STORES, word, sum(word, to, 0, 0, field0 * 8 + 4), upper)
                 else:
-                    let at = sum(8, from, 0, 0, word * 8)
-                    deed(WANTED, LOADS, 8, at, 0)
-                    deed(WANTED, STORES, bytes, sum(8, to, 0, 0, place0),
-                         extended(bytes, false, read(8, at)))
+                    let at = sum(word, from, 0, 0, field0 * 8)
+                    deed(WANTED, LOADS, word, at, 0)
+                    deed(WANTED, STORES, bytes, sum(word, to, 0, 0, place0),
+                         extended(bytes, false, read(word, at)))
     return moved
 
 func meant_copy(n: Int, tag: Int, kind: Int, left: Int) -> Int
@@ -312,13 +357,16 @@ uses io:
         let to = place_of(node(n, machine.BASE))
         let first = node(n, machine.INDEX)
         let second = node(n, machine.VALUE)
+        if left == select.FRAME && node(n, machine.BASE) == left && first == second:
+            // Both objects have the same place, so nothing moves.
+            return 0
         if tag == select.COPY:
             return copied(from, first, to, second, kind)
-        return block_copied(sum(8, from, 0, 0, first), sum(8, to, 0, 0, second), kind)
+        return block_copied(sum(word, from, 0, 0, first), sum(word, to, 0, 0, second), kind)
     if tag == select.FIELDS:
-        return fields_moved(kind >> 1, sum(8, place_of(left), 0, 0, node(n, machine.INDEX)),
-                            sum(8, place_of(node(n, machine.BASE)), 0, 0, node(n, machine.VALUE)),
-                            kind & 1 != 0)
+        let base0 = place_of(node(n, machine.BASE))
+        return fields_moved(kind >> 1, sum(word, place_of(left), 0, 0, node(n, machine.INDEX)),
+                            sum(word, base0, 0, 0, node(n, machine.VALUE)), kind & 1 != 0)
     if tag == select.TRAP:
         return deed(WANTED, TRAPS, 0, 0, 0)
     complain("the checker does not know this node")

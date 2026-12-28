@@ -188,10 +188,17 @@ pub func view() -> wire.View:
         let data = __method.offset(base as *const u8, HEAD as isize)
         return wire.View(data: data, len: __method.read(base as *const Int))
 
-func copy(target: *mut u8, data: wire.View) -> Int:
-    for i in 0..<data.len:
-        unsafe:
+pub func copy(target: *mut u8, data: wire.View) -> Int:
+    var i = 0
+    unsafe:
+        while i + 8 <= data.len:
+            let source = data.data.offset(i as isize) as *const i64
+            let words = target.offset(i as isize) as *mut i64
+            words.write(source.read())
+            i += 8
+        while i < data.len:
             target.offset(i as isize).write(wire.view_byte(data, i) as u8)
+            i += 1
     return data.len
 
 func field(list: wire.View, at: Int) -> Int:

@@ -2,6 +2,7 @@
 // the slot. Never use a copied descriptor as an independent owner.
 module check.slots
 
+import base.column as column
 import check.lexer as lex
 import check.code as ir
 import check.elements as elements
@@ -16,8 +17,8 @@ import check.views as views
 var initializer: Int
 var inherited: Bool
 var recorded: Int
-var senders: [256]Int
-var lengths: [256]Int
+var senders: column.Table
+var lengths: column.Table
 
 pub func managed(ty: Int) -> Bool:
     return sym.managed_collection(ty)
@@ -92,6 +93,7 @@ uses io:
         if storing && lex.kind(t) == 1:
             let global = sym.lookup(sym.owner(sym.current()), t)
             views.stored_at(global, t)
+            unshare(global, t)
             if sym.ordinal(global) != 0:
                 return roots.use(global, t, true)
         if moving || storing:
@@ -296,11 +298,9 @@ uses io:
     if !places.movable(id) || sym.view(id) != 0 || sym.origin(id) != 0 ||
        ir.op(last) != ir.LOCAL || ir.arg(last) != sym.value(id):
         return 0
-    if recorded >= 256:
-        return lex.ownership(t, "enum length tracking limit")
     ir.rewind(last)
-    senders[recorded] = id
-    lengths[recorded] = size_of(id)
+    column.put(senders, recorded, id)
+    column.put(lengths, recorded, size_of(id))
     recorded += 1
     return ir.emit(ir.LOCAL, sym.value(id), 0)
 
@@ -320,7 +320,7 @@ uses io:
         if ir.op(result) == ir.RECORD && ir.aux(result) == ty - 32:
             while recorded > 0:
                 recorded -= 1
-                places.remember(senders[recorded], id, lengths[recorded])
+                places.remember(column.at(senders, recorded), id, column.at(lengths, recorded))
     return begin(0)
 
 pub func transfer(t: Int, source: Int, ty: Int) -> Int

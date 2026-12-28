@@ -1,0 +1,82 @@
+// `.copy()` of a list whose elements own something, and of a record with lists.
+module check.expression
+
+// Whether the next word copies such a value. A record can have a field or a method of this name.
+func copies_deeply(ty: Int) -> Bool
+uses io:
+    if !lex.eq(lex.at(), "copy"):
+        return false
+    if sym.slice(ty):
+        let item = sym.item(ty)
+        return sym.record(item) || sym.nested_slice(ty) || item == 3 || sym.callable(item)
+    return copies_record(ty) && !members.only_texts(ty) && !catalog.copies_fields()
+
+// A number is its own copy, so generic code can copy every element.
+func plain_copy(ty: Int) -> Bool
+uses io:
+    return lex.eq(lex.at(), "copy") && sym.scalar(ty) && ty != 3 && !sym.pointer(ty) &&
+        !gen.has_method(sym.owner(sym.current()), ty, lex.at())
+
+func copies_record(ty: Int) -> Bool
+uses io:
+    return sym.record(ty) && lex.eq(lex.at(), "copy") &&
+        (!variants.tagged(ty) || members.only_texts(ty)) &&
+        sym.field_index(ty - 32, lex.at()) < 0 &&
+        !gen.has_method(sym.owner(sym.current()), ty, lex.at())
+
+// The first part that has only one owner: its name, -1 without a name, or 0 if there is none.
+func lone_part(ty: Int, depth: Int) -> Int
+uses io:
+    if sym.scalar(ty) && !sym.pointer(ty):
+        return 0
+    if sym.slice(ty):
+        return lone_part(sym.item(ty), depth + 1)
+    if !sym.record(ty) || variants.tagged(ty) || sym.overlay(ty - 32) || depth > 32 ||
+       gen.destructor(ty) != 0:
+        if members.only_texts(ty):
+            return 0
+        return -1
+    for i in 0..<sym.size(ty - 32):
+        let part = lone_part(sym.argtype(ty - 32, i), depth + 1)
+        if part < 0:
+            return sym.argname(ty - 32, i)
+        if part > 0:
+            return part
+    return 0
+
+// The function of runtime/values.t4 for a value of this type.
+func copying(t: Int, ty: Int) -> Int
+uses io:
+    let part = lone_part(ty, 0)
+    if part > 0:
+        return lex.named(t, part, part, "copy cannot give a second owner to the part '", "'")
+    if part < 0:
+        return lex.error(t, "copy cannot give a second owner to this value")
+    if sym.record(ty):
+        return gen.single(catalog.value_function("fields"), ty)
+    let item = sym.item(ty)
+    if sym.record(item) || sym.nested_slice(ty) || item == 3:
+        return gen.single(catalog.value_function("owners"), item)
+    return gen.single(catalog.value_function("numbers"), item)
+
+// The argument of the function `fields` is on the stack.
+func copy_fields(t: Int, ty: Int, before: u64) -> Int
+uses io:
+    let base = members.copy_words(ty)
+    copy_parts(t, base, ty, 0)
+    return members.finish_copy(ty, base, before)
+
+func copy_parts(t: Int, base: Int, ty: Int, offset: Int) -> Int
+uses io:
+    if sym.slice(ty):
+        let id = copying(t, ty)
+        ir.emit(ir.LOCAL, base, 0)
+        ir.emit(ir.LOCAL, base, 0)
+        ir.emit(ir.FIELD, offset, 0)
+        ir.emit(ir.CALL, id, 1)
+        return ir.emit(ir.SETFIELD, offset, 0)
+    if members.only_texts(ty):
+        return members.keep_part(base, ty, offset)
+    for i in 0..<sym.size(ty - 32):
+        copy_parts(t, base, sym.argtype(ty - 32, i), offset + sym.offset(ty - 32, i))
+    return offset

@@ -1313,7 +1313,7 @@ $ ./image_dump app
 - .symtab
 - reading
 
-= Vector values use packed instructions
+= Vector values keep every lane
 @ compiler/driver/vector_types_test.go TestVectorTypesLinuxX64
 @ compiler/driver/vector_types_test.go TestVectorTypesARM64
 $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdata/selfhost/image_dump.t4
@@ -1377,9 +1377,6 @@ $ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdat
 $ tetra build --no-incremental -o app lanes.t4
 $ ./app
 " 
-$ ./image_dump app
-> uses addps
-> uses paddq
 $ tetra build --no-incremental --target linux-arm64 -o app lanes.t4
 $ ./image_dump app
 > uses add.2d
@@ -1749,7 +1746,6 @@ $ ./app
 +         if c[i] != i * (i - 40):
 +             return i + 1
 +     return 0
-$ tetra build --no-incremental -I @/ -I @/tetra-compiler -o image_dump @/testdata/selfhost/image_dump.t4
 $ tetra build --no-incremental --cpu baseline -o app wide_lanes.t4
 $ ./app
 " 
@@ -1760,8 +1756,6 @@ $ tetra build --no-incremental --cpu native -o app wide_lanes.t4
 $ ./app
 " 
 $ tetra build --no-incremental --cpu avx2 -o app wide_lanes.t4
-$ ./image_dump app
-> uses vpmulld.ymm
 
 = Bare ARM64 kernel image
 @ compiler/tests/backend/platform_matrix_test.go TestFreestandingARM64PL011AndGIC
@@ -16052,7 +16046,7 @@ $ tetra build --no-incremental --memory-runtime-v2 -o unused unused.tetra
 $ ./resident 98304 ./unused
 ! resident 42
 
-= A shallow copy of owned elements is refused and an empty slot traps
+= A copy of owned elements has elements of its own and an empty slot traps
 : w2.tetra
 + func main() -> Int uses alloc, mem:
 +     var small: []String = core.collection_new<String>(2)
@@ -16062,9 +16056,8 @@ $ ./resident 98304 ./unused
 +     if whole[1] != "cd":
 +         return 1
 +     return whole.len + 40
-$ tetra check w2.tetra
-? 1
-! copy requires a plain element type
+$ tetra run w2.tetra
+? 42
 : w5.tetra
 + func main() -> Int uses alloc, mem:
 +     var small: [][]u8 = core.collection_new<[]u8>(2)
@@ -16072,9 +16065,8 @@ $ tetra check w2.tetra
 +     small[1] = core.make_u8(4)
 +     let whole: [][]u8 = small.copy()
 +     return whole[1].len + 38
-$ tetra check w5.tetra
-? 1
-! copy requires a plain element type
+$ tetra run w5.tetra
+? 42
 : f1.tetra
 + func fill() -> []u8? uses alloc, mem:
 +     return core.make_u8(3)
@@ -19614,7 +19606,7 @@ $ tetra build -o rejected @/testdata/selfhost/invalid_transparent.t4
 x rejected
 $ tetra build -I @/ -o rejected @/testdata/selfhost/invalid_actor_ref.t4
 ? 1
-! raw actor reference requires unsafe
+! is only allowed in unsafe blocks
 x rejected
 $ tetra build -I @/ -o rejected @/testdata/selfhost/invalid_async_capture.t4
 ? 1

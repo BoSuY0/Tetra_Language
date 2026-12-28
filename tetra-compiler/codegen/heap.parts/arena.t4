@@ -1,6 +1,6 @@
 // Machine code for the regions of the statement `arena`. A pause only counts, so a
 // function that runs outside of the region costs two instructions more. Offsets are
-// those of runtime/heap.parts/arena.t4.
+// those of runtime/heap.parts/arena.t4 on x64.
 module codegen.heap
 
 import check.code as ir
@@ -12,7 +12,10 @@ const HOME: Int = 8
 const CURSOR: Int = 24
 const END: Int = 32
 const BITS: Int = 128
-const CHUNK_HEAD: Int = 648
+
+// Behind the words and the bits of a chunk.
+func chunk_head() -> Int:
+    return scaled(BITS) + 520
 
 // Add one to the pauses of this thread, or take one away. No register changes.
 func count_pause(done: Bool) -> Int:
@@ -81,7 +84,7 @@ func absent(kind: Int) -> Int:
 // Take a block of a small class from the active region of the book in r11. Every header
 // lies in the middle of 16 bytes, and they belong to it alone.
 func take_region(boxed: Bool) -> Int:
-    memory(LOAD, R10, R11, ACTIVE_ARENA)
+    field(LOAD, R10, R11, ACTIVE_ARENA)
     registers(0x85, R10, R10)
     let unpaused = ahead(EQUAL)
     against(R11, PAUSES, 0)
@@ -96,23 +99,21 @@ func take_region(boxed: Bool) -> Int:
     miss(BELOW)
     constant(7, DX, 3600)
     miss(ABOVE)
-    memory(LOAD, AX, R10, CURSOR)
+    field(LOAD, AX, R10, CURSOR)
     memory(LEA, CX, DX, 23)
     constant(4, CX, -16)
     registers(0x1, AX, CX)
-    memory(COMPARE, CX, R10, END)
+    field(COMPARE, CX, R10, END)
     miss(ABOVE)
-    memory(STORE, CX, R10, CURSOR)
+    field(STORE, CX, R10, CURSOR)
     var state = OCCUPIED
     if boxed:
         state = OCCUPIED | BOXED
-    wide(R8, 0, state)
-    registers(0x9, R8, DX)
-    memory(STORE, DX, AX, 0)
+    store_header(AX, DX, state, R8)
     registers(STORE, AX, DI)
     chunk_bit(0xab)
     constant(0, AX, 8)
-    bin.byte0(0xc3)
+    done()
     here(unpaused)
     return here(paused)
 
@@ -122,15 +123,19 @@ func chunk_bit(op: Int) -> Int:
     bin.triple(0xf, 0xb7, 0xcf)
     shift(5, CX, 4)
     constant(4, DI, -65536)
-    bin.byte0(0x48)
+    return bit(op)
+
+func bit(op: Int) -> Int:
+    rex(0, 0)
     bin.pair(0xf, op)
-    return operand(CX, DI, BITS)
+    return operand(CX, DI, scaled(BITS))
 
 // Look for a live header this far in front of the payload in rsi. Its address is then in r9
 // and its expected state in r8.
 func marked(distance: Int, state: Int) -> Int:
     memory(LEA, R9, SI, 0 - distance)
-    bin.pair(0x41, 0xb8) // mov r8d
+    rex_half(0, R8)
+    bin.byte0(0xb8 | real(R8) & 7)
     bin.word(state)
     registers(STORE, R9, DI)
     return chunk_bit(0xa3)
@@ -143,7 +148,7 @@ func give_region(retiring: Bool) -> Int:
     bin.triple(0xf6, 0xc1, 15)
     miss(UNEQUAL)
     bin.triple(0xf, 0xb7, 0xc9)
-    constant(7, CX, CHUNK_HEAD)
+    constant(7, CX, chunk_head())
     miss(BELOW)
     var found = 0
     if retiring:
@@ -153,20 +158,22 @@ func give_region(retiring: Bool) -> Int:
     miss(ABOVE_EQUAL)
     if retiring:
         // An empty text has more room than its size tells.
-        bin.triple(0x41, 0x83, 0x39) // cmp dword [r9]
+        rex_half(0, R9)
+        bin.byte0(0x83)
+        operand(7, R9, 0)
         bin.byte0(8)
         miss(EQUAL)
         here(found)
+    // The size replaces the payload.
     memory(LOAD, AX, R9, 0)
-    bin.triple(0x41, 0x89, 0xc2) // mov r10d, eax
-    registers(STORE, AX, DX)
-    shift(5, DX, 32)
+    load_size(SI, R9)
+    load_flags(DX, R9)
     registers(0x39, R8, DX)
     miss(UNEQUAL)
     if !retiring:
         given(LOAD, DX, 0)
         constant(0, DX, 16)
-        registers(0x39, R10, DX)
+        registers(0x39, SI, DX)
         miss(UNEQUAL)
     bin.pair(0x31, 0xd2)
     if plan.local():
@@ -178,66 +185,71 @@ func give_region(retiring: Bool) -> Int:
     if retiring:
         given(LOAD, AX, 0)
         memory(STORE, DX, AX, 0)
-    bin.byte0(0x48)
-    bin.pair(0xf, 0xb3)
-    operand(CX, DI, BITS)
-    memory(LEA, CX, R10, 23)
+    bit(0xb3)
+    memory(LEA, CX, SI, 23)
     constant(4, CX, -16)
-    memory(LOAD, R8, DI, HOME)
+    field(LOAD, R8, DI, HOME)
     registers(STORE, R9, DI)
     registers(STORE, R9, AX)
     registers(0x1, CX, AX)
-    memory(COMPARE, AX, R8, CURSOR)
+    field(COMPARE, AX, R8, CURSOR)
     let inner = ahead(UNEQUAL)
-    memory(STORE, DI, R8, CURSOR)
+    field(STORE, DI, R8, CURSOR)
     here(inner)
     clear(false)
     bin.byte0(0xb8)
     bin.word(1)
-    return bin.byte0(0xc3)
+    return done()
 
 // The header of the chunk that holds the address in rcx. The nearest set bit at or below
-// it leads there. Leaves the header in rdi. Keeps rcx and rsi.
+// it leads there. Leaves the header in rdi. Keeps rsi.
 func near() -> Int:
     registers(STORE, CX, DI)
     constant(4, DI, -65536)
     registers(STORE, CX, R8)
     registers(0x29, DI, R8)
-    constant(7, R8, CHUNK_HEAD)
+    constant(7, R8, chunk_head())
     miss(BELOW)
     constant(5, R8, 8)
-    registers(STORE, CX, R10)
     shift(5, R8, 4)
     registers(STORE, R8, R9)
-    shift(5, R9, 6)
+    // A word of the bits stands for 64 headers, on x86 for 32.
+    let row = scaled(64)
+    if long():
+        shift(5, R9, 6)
+    else:
+        shift(5, R9, 5)
     registers(STORE, R8, CX)
     bin.pair(0xf7, 0xd1)
     chunk_word()
-    bin.triple(0x48, 0xd3, 0xe2)
-    constant(4, R8, -64)
+    rex(0, 0)
+    bin.pair(0xd3, 0xe2)
+    constant(4, R8, -row)
     registers(0x85, DX, DX)
     let found = ahead(UNEQUAL)
     bin.pair(0x31, 0xc9)
     let again = bin.pos()
     constant(5, R9, 1)
     miss(BELOW)
-    constant(5, R8, 64)
+    constant(5, R8, row)
     chunk_word()
     registers(0x85, DX, DX)
     bin.pair(0x74, again - bin.pos() - 2)
     here(found)
-    bin.byte0(0x48)
+    rex(0, 0)
     bin.triple(0xf, 0xbd, 0xc2)
-    bin.triple(0x83, 0xe1, 63)
+    bin.triple(0x83, 0xe1, row - 1)
     registers(0x29, CX, AX)
     registers(0x1, R8, AX)
     shift(4, AX, 4)
     registers(0x1, AX, DI)
-    constant(0, DI, 8)
-    return registers(STORE, R10, CX)
+    return constant(0, DI, 8)
 
 // rdx = the word of bits with the number in r9.
 func chunk_word() -> Int:
-    bin.pair(0x4a, 0x8b)
-    bin.pair(0x94, 0xcf)
-    return bin.word(BITS)
+    if long():
+        bin.triple(0x4a, 0x8b, 0x94)
+        bin.byte0(0xcf)
+    else:
+        bin.triple(0x8b, 0x94, 0x9f)
+    return bin.word(scaled(BITS))

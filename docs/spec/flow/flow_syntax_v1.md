@@ -541,6 +541,9 @@ uses alloc, mem:
 
 `+` joins two Strings into a new one. Both sides can name the same text, as in `s + s`.
 
+`a < b`, `<=`, `>` and `>=` compare two Strings by their UTF-8 bytes, which is the order of the
+characters. `"job-\(count)"` puts the text of any value that implements `Display` into a String.
+
 A name belongs to the block that declares it. Behind the block it is free again, also for a value of
 another type. A block cannot declare a name that an outer block or the function still uses.
 
@@ -612,9 +615,40 @@ one-slot optionals, optional guards with `if`, and `_` default. The next-cycle
 `language.enum-payload-match` promotion is limited to this positional payload slice plus exhaustive
 enum match/catch coverage; richer ADT constructors, nested destructuring patterns, and expanded
 guard algebra remain future work. An enum match is treated as complete when every enum case is
-covered; integer matches still require `_` when used as a terminal returning statement. An optional
-match with both `none` and `some(name)` is treated as complete. Match expressions must be exhaustive
-and all case bodies must produce the same result type.
+covered; integer matches still require `_` or `case let name:` when used as a terminal returning
+statement. An optional match with both `none` and `some(name)` is treated as complete. Match
+expressions must be exhaustive and all case bodies must produce the same result type.
+
+`case let name:` stands for every value and gives the whole value a name. The name has the rules of
+a payload name: it reads the value in its place, and it can give the value to a new owner. Like `_`
+it completes the match and stands last. With a guard, `case let name if condition:`, it can stand
+anywhere and does not complete the match, and so can `case _ if condition:`. A `catch`
+can name an error of any type in this way:
+
+    enum Refusal:
+        case closed
+        case full(Int)
+
+    struct Reply:
+        status: Int
+
+    func cook(dish: Int) -> Int throws Refusal:
+        if dish > 9:
+            throw Refusal.full(dish)
+        return dish
+
+    func polite(refusal: Refusal) -> Reply:
+        match refusal:
+        case Refusal.closed:
+            return Reply(status: 404)
+        case Refusal.full(count):
+            return Reply(status: 400 + count)
+
+    func waiter(dish: Int) -> Int throws Reply:
+        let plate = catch cook(dish):
+        case let refusal:
+            throw polite(refusal)
+        return plate
 
 Optionals:
 
@@ -888,6 +922,46 @@ uses alloc, mem:
 ```
 
 The [island memory contract](../memory/islands.md#arena-statement) has the rules of the block.
+
+## Closure Literals
+
+A closure literal may leave out what the function type of its place already says. The place is a
+parameter, a declared variable, a field, an enum payload or a result:
+
+    enum Refusal:
+        case full(Int)
+
+    func twice(dish: Int, make: fn(Int) -> Int throws Refusal) -> Int throws Refusal:
+        return try make(dish) + try make(dish)
+
+    func cook(dish: Int) -> Int throws Refusal:
+        if dish > 9:
+            throw Refusal.full(dish)
+        return dish
+
+    func both(dish: Int) -> Int throws Refusal:
+        return try twice(dish, fn(d):
+            return try cook(d))
+
+    func main() -> Int:
+        let next: fn(Int) -> Int = fn(n) = n + 1
+        let sum = catch both(20):
+        case Refusal.full(count):
+            next(count)
+        return sum + 21
+
+- A parameter without a type has the type and the ownership marker of the parameter in the place.
+- A header without `-> Type` has the result, the error and the effects of the place. It may still
+  write `throws` or `uses` itself. A header with `-> Type` is complete as it stands: without
+  `throws` it has no error, and without `uses` no effects.
+- The checks stay the same: the body has to fit the header, and written parts have to agree with the
+  place. A body on the line of its header starts with `=`.
+- In a call of a generic function, the arguments before the literal and written type arguments
+  decide the types of its parameters. An open result type follows from a body that is one
+  expression or one `return`, if its type is clear without the rest of the check. Otherwise the
+  literal writes its header with `-> Type`.
+- Without such a place, for example in `let next = fn(n: Int) -> Int = n + 1`, the literal writes
+  its types.
 
 ## Surface Aliases
 

@@ -96,7 +96,9 @@
 $ tetra build --target {TARGET} -I @/. -o image main.t4
 %
 $ tetra build --target linux-arm64 -I @/. -o program main.t4
-$ /usr/bin/qemu-aarch64 ./program
+# The program measures how far its heap has grown. With random places it can jump over memory of
+# the emulator, which looks like growth.
+$ /usr/bin/setarch -R /usr/bin/qemu-aarch64 ./program
 ? {ARM64}
 "
 $ tetra run --target wasm32-wasi -I @/. main.t4

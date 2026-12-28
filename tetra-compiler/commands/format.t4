@@ -1,6 +1,7 @@
 // Flow token printer. Keep literal bytes and comments, including shader attributes.
 module commands.format
 
+import base.column as table
 import commands.format_scopes as scopes
 import check.lexer as lex
 import check.quoted as quoted
@@ -10,8 +11,8 @@ import base.corpus as corpus
 import base.errors as errors
 import base.diagnostic as diagnostic
 
-var columns: [256]Int
-var floors: [256]Int
+var columns: table.Table
+var floors: table.Table
 var depth: Int
 var brackets: Int
 var generic_depth: Int
@@ -20,7 +21,7 @@ var pattern: Bool
 var previous: Int
 var tight: Int
 var explicit_depth: Int
-var margins: [256]Int
+var margins: table.Table
 var separated: Bool
 
 func copy(first: Int, end: Int) -> Int:
@@ -50,10 +51,10 @@ func closes(next: Int) -> Bool:
 func indent(column: Int, next: Int) -> Int
 uses io:
     if explicit_depth > 0:
-        return margins[explicit_depth]
+        return table.at(margins, explicit_depth)
     let code = lex.at() < next
     var continued = brackets != 0
-    if column > columns[depth] && lex.at() > 1:
+    if column > table.at(columns, depth) && lex.at() > 1:
         let last = lex.at() - 1
         if lex.precedence(last) > 0 || lex.eq(last, "return") || lex.eq(last, "="):
             continued = true
@@ -70,20 +71,18 @@ uses io:
     // Scope is determined by the colon line, not by the first child.
     // A partial dedent must not move an assignment into the previous branch.
     var scope = depth
-    while scope > 0 && column < floors[scope]:
+    while scope > 0 && column < table.at(floors, scope):
         scope -= 1
     if lex.at() > 1 && lex.eq(lex.at() - 1, ":"):
         var floor = lex.body_margin(0)
         if column < floor && !lex.eq(lex.at(), "case"):
             // The last line of a wrapped signature may be further in.
-            floor = columns[scope] + 1
+            floor = table.at(columns, scope) + 1
         if column >= floor:
-            if scope == 255:
-                return errors.fail("indentation limit")
             scope += 1
             if code:
-                columns[scope] = column
-                floors[scope] = floor
+                table.put(columns, scope, column)
+                table.put(floors, scope, floor)
     if code:
         depth = scope
     return scope * 4
@@ -319,16 +318,16 @@ uses io:
         if action == scopes.OPEN || action == scopes.MATCH:
             bin.byte0(58)
             explicit_depth += 1
-            margins[explicit_depth - 1] = margin
+            table.put(margins, explicit_depth - 1, margin)
             if action != scopes.MATCH:
                 margin += 4
-            margins[explicit_depth] = margin
+            table.put(margins, explicit_depth, margin)
             previous = t
             pending = true
         else if delimiter:
             if action == scopes.CLOSE:
                 explicit_depth -= 1
-                margin = margins[explicit_depth]
+                margin = table.at(margins, explicit_depth)
                 separated = explicit_depth == 0 && margin == 0
             pending = true
         else if action == scopes.DECLARATION:

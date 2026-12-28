@@ -2,6 +2,7 @@
 // path reaches the guard and body with one common set of locals.
 module check.patterns
 
+import base.column as column
 import check.catalog as catalog
 import check.expression as expr
 import check.lexer as lex
@@ -43,8 +44,8 @@ var part_flags: Int
 var part_subject: Bool
 // The holder has no name, so nothing can change it while the names of its payloads are in use.
 var hidden: Bool
-var lows: [4096]Int
-var keys: [4096]Int
+var lows: column.Table
+var keys: column.Table
 var count: Int
 
 pub func subject(t: Int, stop: Int) -> Int
@@ -122,16 +123,15 @@ uses io:
         suffix = lex.literal_suffix(token)
     var i = base
     while i < count:
-        if lows[i] == low:
+        if column.at(lows, i) == low:
             if tag == NUMBER:
-                lex.wide(keys[i], 8)
-            if tag != NUMBER || lex.high_word() == high && lex.literal_suffix(keys[i]) == suffix:
+                lex.wide(column.at(keys, i), 8)
+            if tag != NUMBER || lex.high_word() == high &&
+               lex.literal_suffix(column.at(keys, i)) == suffix:
                 return lex.error(token, "duplicate match pattern")
         i += 1
-    if count >= 4096:
-        return lex.error(token, "too many match patterns")
-    lows[count] = low
-    keys[count] = token
+    column.put(lows, count, low)
+    column.put(keys, count, token)
     count += 1
     return tag
 
@@ -194,6 +194,12 @@ uses io:
         i += 1
     return true
 
+// Whether a name of such a payload has to know the place that keeps its storage.
+func storage(ty: Int) -> Bool
+uses io:
+    return sym.slice(ty) || ty == 3 || sym.callable(ty) ||
+        sym.record(ty) && !plain(ty, 0) && gen.destructor(ty) == 0
+
 func binding(t: Int) -> Bool:
     if lex.kind(t) != 1 || lex.is(t, lex.NONE) || lex.is(t, lex.TRUE) || lex.is(t, lex.FALSE):
         return false
@@ -216,17 +222,44 @@ uses io:
 func capture(id: Int, slot: Int, i: Int, name: Int) -> Int
 uses io:
     let ty = sym.argtype(id, i)
+    let prior = leases.value()
+    leases.project(prior, i, name)
     let local = declare(name, ty)
     if raw.pending(id + 32) && ty == raw.OWNER:
         owners.capture(local, slot)
-    let prior = leases.value()
-    leases.project(prior, i, name)
+    if storage(ty):
+        places.capture(local, slot, sym.offset(id, i))
+    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.FIELD, sym.offset(id, i), sym.returned(ty))
+    return bind(local, ty, prior)
+
+// Bind the whole value. It has the rules of a payload that fills its case.
+func whole(slot: Int, ty: Int) -> Int
+uses io:
+    lex.need("let")
+    let name = lex.ident()
+    if raw.pending(ty):
+        return lex.ownership(name, "a pending result has no name of its own; name its cases")
+    column_flags = 0
+    let local = declare(name, ty)
+    if sym.record(ty) && storage(ty):
+        places.capture(local, slot, 0)
+    else if hidden && storage(ty):
+        places.capture(local, sym.value(holder), places.ALONE)
+    if hidden && gen.destructor(ty) != 0:
+        // One place for both names: a move from either one keeps the destructor from running.
+        sym.bind(local, sym.value(holder))
+        places.own_parts(local, 0, 0)
+    ir.emit(ir.LOCAL, slot, 0)
+    bind(local, ty, leases.value())
+    return ANY
+
+// Give the value on the stack to the new name. The leases of the subject come back.
+func bind(local: Int, ty: Int, subject0: Int) -> Int
+uses io:
     leases.bind(local, ty)
     regions.bind(local, ty)
-    leases.set(prior)
-    if sym.slice(ty) || ty == 3 || sym.callable(ty) ||
-       sym.record(ty) && !plain(ty, 0) && gen.destructor(ty) == 0:
-        places.capture(local, slot, sym.offset(id, i))
+    leases.set(subject0)
     if places.part_flag(holder) != 0 && gen.destroys(ty):
         places.own_parts(local, places.part_flag(holder) + (part_flags + column_flags) * 8,
             members.parts(ty, false))
@@ -242,8 +275,6 @@ uses io:
             views.apart_from(holder, 0)
     views.attach(local, ty)
     views.set_loans(lent)
-    ir.emit(ir.LOCAL, slot, 0)
-    ir.emit(ir.FIELD, sym.offset(id, i), sym.returned(ty))
     if root > 65536 && (sym.slice(ty) || sym.callable(ty)):
         places.refer(local, root, places.NAMED)
     if shared && sym.record(ty):
@@ -303,6 +334,9 @@ uses io:
             if sym.lookup_from(sym.owner(sym.current()), unit, member) != id:
                 return lex.error(member, "case belongs to another enum")
         else if lex.name(t) != lex.name(sym.token(id)):
+            if lex.is(lex.at(), lex.COLON):
+                return lex.named(t, t, t, "case belongs to another enum; 'case let ",
+                    ":' names the whole value")
             return lex.error(t, "case belongs to another enum")
         lex.need(".")
     let tag = variants.lookup(id, lex.case_name())
@@ -399,6 +433,8 @@ func atom(slot: Int, ty: Int, top: Bool) -> Int
 uses io:
     if lex.accept("_"):
         return ANY
+    if top && lex.is(lex.at(), lex.LET):
+        return whole(slot, ty)
     let t = lex.at()
     if (!top || retrying || lex.is(t + 1, lex.BAR)) && binding(t):
         if !plain(ty, 0):

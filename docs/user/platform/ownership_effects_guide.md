@@ -77,6 +77,10 @@ uses alloc, mem, io:
   compiler refuses a later use of the old name, a call that can replace the global while an argument
   names its storage, and a global that a function gets as `inout` and also replaces by its name.
   Take a `.copy()` first, or read what you need before the replacement.
+- **Elements.** Another name of a list or an array of a global does not follow a change of an element.
+  After `let b = numbers` and `numbers[0] = 5`, the compiler refuses to read `b`, also if a function
+  that you call changes the element. Read the global again, or take a `.copy()` first. A String that
+  you read through such a name before the change stays correct.
 - **Loops.** A loop keeps the list that it started with. Leave the loop with `break` or `return`
   after you replace that list.
 - **State of a module.** A private variable can own a map, a list or a record of them, and its first
@@ -99,8 +103,10 @@ than one owner. The heap counts the owners of each of them.
 - **A String that you read again.** A String never changes, so `kept = text`, `Row(name: text)`,
   `list[i] = row.name`, `return kept` and a `consume` argument leave `text` as it is. Only a
   `borrow` parameter needs `.copy()` before it is stored or returned.
-- **A copy of a record.** `row.copy()` works for a record of texts and numbers. Copy the lists of
-  other records one by one.
+- **A copy.** `row.copy()` and `rows.copy()` give a value that shares nothing that can change. They
+  work for texts, numbers, lists, maps and records of them. A part with a destructor, a function
+  value or an optional list has no copy; the compiler names it. A function that keeps an argument
+  takes it with `consume` and needs no copy.
 - **The end.** A part goes back to the heap with its last owner: at the end of a block, at a
   replacement, at `drop`, or when an error leaves the function.
 - **A second name.** After `let k = h`, a new value for `h` does not touch the lists that `k` still
@@ -196,7 +202,10 @@ unsafe capability use. Capability and unsafe boundaries are specified in:
 
 - Forward borrowed values only to other borrowed parameters.
 - Pass `inout` only to mutable locals that are not simultaneously borrowed or consumed in the same
-  call.
+  call. A later argument may be a call that changes the same place, as in `add(cart, next(cart))`:
+  that call ends before `add` starts, and `add` gets the new value.
+- Give a value back with `defer:` and `close(tenant)` directly after taking it. Later changes and
+  even another value of `tenant` are allowed; the call gets the last value.
 - Move `consume` values exactly once and do not reuse or reassign the source local after the move.
 - Use scoped islands for safe region allocation, and keep returned slices inside the island scope.
 - Keep raw memory and capability creation inside small `unsafe` blocks with matching `uses` effects.

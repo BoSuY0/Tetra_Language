@@ -10,7 +10,7 @@ var frame_places: Int
 var place_room: Int
 
 func listing_places() -> Bool:
-    return host.small() || host.target_id() == 1
+    return true
 
 // Code from a portable file comes without a list.
 func listed() -> Bool:
@@ -29,7 +29,7 @@ uses io:
         place_before = column.reserve(place_room)
     return column.write(last_place, id, 0)
 
-func note_place(offset: Int, bytes: Int) -> Int
+pub func note_place(offset: Int, bytes: Int) -> Int
 uses io:
     if !listing_places() || bytes == 0:
         return offset

@@ -1,11 +1,13 @@
 // Pass one loads the import closure and binds names before checking calls.
 module check.catalog
 
+import base.column as column
 import check.lexer as lex
 import check.guards as guards
 import check.interfaces as interfaces
 import check.actor as actor_api
 import check.code as ir
+import check.atomic as atom
 import check.outcome as outcome
 import check.dynamic as dynamic
 import check.members as members_ir
@@ -31,6 +33,7 @@ import base.finder as finder
 import base.link_inputs as link_inputs
 import base.timing as timing
 import base.corpus as corpus
+import base.output as bin
 import base.errors as errors
 import base.limits.{ MODULES }
 import base.pins as pins
@@ -63,14 +66,14 @@ var ends: [MODULES]Int
 var routes: [MODULES]Int
 var declarations: [MODULES]Int
 var heads: [MODULES]Int
-var fragments: [4096]Int
+var fragments: column.Table
 var source_starts: [MODULES]Int
 var source_sizes: [MODULES]Int
-var part_offsets: [4096]Int
-var part_sizes: [4096]Int
+var part_offsets: column.Table
+var part_sizes: column.Table
 var part_start: [MODULES]Int
 var part_end: [MODULES]Int
-var part_bodies: [4096]Int
+var part_bodies: column.Table
 var part_count: Int
 var test_sources: [MODULES]Int
 var test_start: Int
@@ -86,6 +89,7 @@ var token_gate: Int
 var surface_unit: Int
 var execution_unit: Int
 var interpolation_unit: Int
+var value_unit: Int
 var required: [MODULES]Int
 var heap_unit: Int
 var heap_abilities: Int
@@ -163,14 +167,14 @@ pub func files(id: Int) -> Int:
 pub func unit_offset(id: Int, index: Int) -> Int:
     if index == 0:
         return source_starts[id]
-    return part_offsets[part_start[id] + index - 1]
+    return column.at(part_offsets, part_start[id] + index - 1)
 
 pub func unit_source(id: Int, index: Int) -> wire.View:
     let start = unit_offset(id, index)
     if index == 0:
         return corpus.view(start, source_sizes[id])
     let part = part_start[id] + index - 1
-    return corpus.view(start, part_sizes[part])
+    return corpus.view(start, column.at(part_sizes, part))
 
 pub func runtime_provider(id: Int) -> Bool:
     return id != 0 && (id == actors || id == token_gate || id == surface_unit ||
@@ -190,14 +194,15 @@ uses io:
     providers.verify(key, 0, source_starts[id], source_sizes[id])
     var i = part_start[id]
     while i < part_end[id]:
-        providers.verify(key, i - part_start[id] + 1, part_offsets[i], part_sizes[i])
+        providers.verify(key, i - part_start[id] + 1, column.at(part_offsets, i),
+            column.at(part_sizes, i))
         i += 1
     return key
 
 pub func tokens(id: Int, i: Int) -> Int:
     if i == 0:
         return heads[id]
-    return fragments[part_start[id] + i - 1]
+    return column.at(fragments, part_start[id] + i - 1)
 
 pub func endpoint(id: Int) -> Int:
     return services[id]
@@ -260,11 +265,6 @@ uses io:
         if lex.eq(name, "persistent_render_lane") || lex.eq(name, "persistent_preflight_at_scale"):
             return sym.reserve(16)
     return fallback
-
-pub func legacy_surface(t: Int) -> Bool:
-    return lex.prefix(t, "surface_") && !lex.prefix(t, "surface_v2_") &&
-        !lex.prefix(t, "surface_host_v2_") && !lex.prefix(t, "surface_text_") &&
-        !lex.eq(t, "surface_inspector_enabled")
 
 pub func futures() -> Bool:
     return async_tasks != 0
@@ -495,6 +495,7 @@ uses io:
 
 pub func specialize(id: Int) -> Int
 uses io:
+    let t = lex.at() - 1
     lex.need("<")
     let env = gen.arguments(id)
     var i = 0
@@ -504,7 +505,7 @@ uses io:
         gen.bind(env, i, type_id())
         i += 1
     lex.type_close()
-    return gen.apply(id, env)
+    return gen.apply(id, env, t)
 
 pub func parameter_mode() -> Int:
     if lex.skip(lex.BORROW):
@@ -987,7 +988,8 @@ uses io:
     lex.skip_block(braces, indent)
     return id
 
-pub func c_type(ty: Int, output: Bool) -> Bool:
+pub func c_type(ty: Int, output: Bool) -> Bool
+uses io:
     if sym.record(ty):
         if sensitive.contains(ty, 0) != 0:
             return false
@@ -1004,8 +1006,6 @@ uses io:
 
 func external(exported: Bool) -> Int
 uses io:
-    if unit == BUILTINS:
-        return builtin_block()
     manifest.external(lex.at())
     lex.need("\"C\"")
     lex.need(":")
@@ -1412,7 +1412,7 @@ uses io:
     if category == 1 && lex.skip(lex.ASSIGN):
         if lex.is(word, lex.CONST) && lex.is(lex.at(), lex.LEFT):
             return constant_table(id, 0, 0)
-        let initial = constants.read(unit, 0)
+        let initial = constants.keep(id, constants.read(unit, 0))
         return sym.variable(id, constants.result(), initial)
     lex.need(":")
     var n: Int = 0
@@ -1467,7 +1467,7 @@ uses io:
         else if ty == 2 && lex.is(lex.at(), lex.CORE) && imported(unit, "lib.core.tls"):
             n = tls_linked()
         else:
-            n = constants.read(unit, ty)
+            n = constants.keep(id, constants.read(unit, ty))
     else if sym.callable(ty) && n == 0:
         lex.need("=")
         // Resolve names after the last declaration so a global can point
@@ -1484,7 +1484,7 @@ uses io:
             return sym.variable(id, ty, 0)
         if n != 0 || ty < 1 || ty > 8 && ty != 19 && !widths.nominal(ty):
             return lex.syntax(name, "expected a scalar global initializer")
-        constants.initialize(id, constants.read(unit, ty))
+        constants.initialize(id, constants.keep(id, constants.read(unit, ty)))
     else if n == 0:
         constants.unset(id)
     return sym.variable(id, ty, n)
@@ -1587,6 +1587,8 @@ uses io:
 func register_at(offset: Int, tokens0: Int, pack: Int) -> Int
 uses io:
     unit += 1
+    if unit != BUILTINS:
+        finder.number_file(unit)
     source_starts[unit] = offset
     source_sizes[unit] = corpus.length() - 1 - offset
     if unit == 1:
@@ -1602,13 +1604,13 @@ uses io:
         // The scheduler and its verified parts have their own internal I/O.
         // Project code still needs authority for every actor/task operation.
         manifest.generated(unit)
-    if unit == BUILTINS:
-        if !finder.pinned(offset, pins.BUILTINS):
-            return errors.fail("unverified declarations of the builtins")
-        manifest.generated(unit)
     if unit == interpolation_unit:
         if !finder.pinned(offset, pins.INTERPOLATION):
             return errors.fail("unverified string interpolation runtime")
+        manifest.generated(unit)
+    if unit == value_unit:
+        if !finder.pinned(offset, pins.VALUES):
+            return errors.fail("unverified functions of values")
         manifest.generated(unit)
     if unit == execution_unit:
         if !finder.pinned(offset, pins.EXECUTION):
@@ -1644,7 +1646,10 @@ uses io:
         total = 1
     heads[unit] = tokens0
     if tokens0 == 0:
-        heads[unit] = lex.module_tokens(unit, offset)
+        if unit == BUILTINS:
+            heads[unit] = lex.passage(offset, note_lines(offset), 1)
+        else:
+            heads[unit] = lex.module_tokens(unit, offset)
     else if resident.active():
         resident.forget()
     lex.seek(heads[unit])
@@ -1680,7 +1685,7 @@ uses io:
         editor.begin(unit, provider)
         imports()
         editor.register()
-    let runtime = unit != actors && runtime_provider(unit)
+    let runtime = unit == BUILTINS || unit != actors && runtime_provider(unit)
     let pinned = runtime || presenter(unit) || intrinsic
     let handler = unit == fault_unit && signal_part
     let blocks = unit == heap_unit
@@ -1738,10 +1743,10 @@ uses io:
                 editor.codec(finder.pinned(source, part))
             if part_count >= 4096:
                 return lex.error(lex.at(), "module parts limit")
-            part_offsets[part_count] = source
-            part_sizes[part_count] = corpus.length() - 1 - source
-            fragments[part_count] = lex.module_tokens(unit, source)
-            lex.seek(fragments[part_count])
+            column.put(part_offsets, part_count, source)
+            column.put(part_sizes, part_count, corpus.length() - 1 - source)
+            column.put(fragments, part_count, lex.module_tokens(unit, source))
+            lex.seek(column.at(fragments, part_count))
             lex.need("module")
             let start = lex.begin(lex.at())
             let end = lex.end(path())
@@ -1750,7 +1755,7 @@ uses io:
                 at += 1
             if at != ends[unit] || end - start != ends[unit] - names[unit]:
                 return lex.error(lex.at() - 1, "module part has a different module name")
-            part_bodies[part_count] = imports()
+            column.put(part_bodies, part_count, imports())
             part_count += 1
             discover()
             more -= 1
@@ -1920,27 +1925,13 @@ uses io:
                     token_gate = runtime_module(path0, "privacy_token", 8)
                     sensitive.gate(token_gate)
             if core_call:
-                if execution_unit == 0 && lex.prefix(t, "exec_v1_"):
-                    if !targets.has(targets.RENDERER):
-                        return lex.error(t, "the Surface execution kernel requires Linux x64")
-                    let provider0 = "tetra-compiler/runtime/execution"
-                    execution_unit = runtime_module(provider0, "execution", 7)
-                if surface_unit == 0 && legacy_surface(t):
-                    let provider = "tetra-compiler/runtime/surface"
-                    surface_unit = runtime_module(provider, "surface", 7)
-                let clock = lex.eq(t, "time_now_ms") || lex.eq(t, "deadline_ms")
                 if lex.eq(t, "actor_node_connect") || lex.eq(t, "wait_fd"):
                     host.external_clock()
                 if lex.eq(t, "wait_fd") && host.descriptor_reactor():
                     scheduler = true
-                if (lex.eq(t, "shutdown_fd") || lex.eq(t, "live_tasks")) && host.linux_reactor():
-                    scheduler = true
-                if (host.deterministic_clock() || targets.has(targets.SWITCHED)) && clock:
-                    scheduler = true
-                if lex.eq(t, "task_spawn_i32") || lex.eq(t, "task_join_i32") ||
-                   actor_api.task(t) || actor_api.typed(t):
-                    scheduler = true
-                if lex.eq(t, "sleep_ms") || lex.eq(t, "sleep_until") || lex.eq(t, "timer_ready"):
+                // The other calls that enter the scheduler have no declaration yet.
+                if lex.eq(t, "task_spawn_i32") || lex.eq(t, "task_spawn_group_i32") ||
+                   actor_api.typed(t) || enters_scheduler(t):
                     scheduler = true
             if core_call && (lex.eq(t, "start_thread") || lex.eq(t, "__channel_open_internal")):
                 thread_scopes = true
@@ -1990,7 +1981,7 @@ uses io:
     var part = part_start[id]
     while lex.kind(lex.at()) != 0 || part < part_end[id]:
         if lex.kind(lex.at()) == 0:
-            lex.seek(part_bodies[part])
+            lex.seek(column.at(part_bodies, part))
             part += 1
             continue
         if lex.skip(lex.SEMICOLON):

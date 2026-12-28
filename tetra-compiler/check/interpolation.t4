@@ -1,5 +1,6 @@
 module check.interpolation
 
+import base.column as column
 import check.catalog as catalog
 import check.lexer as lex
 import check.code as ir
@@ -10,8 +11,8 @@ import check.symbols as sym
 
 // A positive piece names a literal token. A negative piece names a frame slot.
 // Nested interpolations use independent suffixes of the same work area.
-var pieces: [65536]Int
-var displays: [65536]Int
+var pieces: column.Table
+var displays: column.Table
 var count: Int
 var display_id: Int
 var join_id: Int
@@ -29,26 +30,22 @@ uses io:
 pub func text(piece: Int) -> Int
 uses io:
     if lex.end(piece) - lex.begin(piece) > 2:
-        if count >= 65536:
-            return lex.error(piece, "too many string fragments")
-        pieces[count] = piece
-        displays[count] = 0
+        column.put(pieces, count, piece)
+        column.put(displays, count, 0)
         count += 1
     return count
 
 pub func input(t: Int, ty: Int) -> Int
 uses io:
-    if count >= 65536:
-        return lex.error(t, "too many string fragments")
     if ty <= 0 || !gen.accepts(display_id, ty):
         return lex.error(t, "string interpolation requires Display")
-    displays[count] = gen.single(display_id, ty)
+    column.put(displays, count, gen.single(display_id, ty))
     let words = sym.returned(ty)
     if words > 0:
         ir.emit(ir.COPY, sym.reserve(words * 8), words)
     let slot = sym.reserve(8)
     ir.emit(ir.SAVE, slot, 0)
-    pieces[count] = slot
+    column.put(pieces, count, slot)
     count += 1
     return count
 
@@ -56,7 +53,7 @@ uses io:
 func pair(a: Int, b: Int) -> Int
 uses io:
     if b == a + 1:
-        let item = pieces[a]
+        let item = column.at(pieces, a)
         if item > 0:
             return ir.emit(ir.TEXT, item, 0)
         return ir.emit(ir.LOCAL, item, 0)
@@ -72,12 +69,12 @@ uses io:
         return errors.fail("missing interpolation expression")
     var i = first
     while i < count:
-        if displays[i] != 0:
-            ir.emit(ir.LOCAL, pieces[i], 0)
-            ir.emit(ir.CALL, displays[i], 1)
+        if column.at(displays, i) != 0:
+            ir.emit(ir.LOCAL, column.at(pieces, i), 0)
+            ir.emit(ir.CALL, column.at(displays, i), 1)
             let converted = sym.reserve(8)
             ir.emit(ir.SAVE, converted, 0)
-            pieces[i] = converted
+            column.put(pieces, i, converted)
         i += 1
     pair(first, count)
     count = first

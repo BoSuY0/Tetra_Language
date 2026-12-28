@@ -2,6 +2,7 @@
 // is linear. A read view keeps its owner across edges and cannot extend its range.
 module check.memory
 
+import base.column as column
 import base.errors as errors
 
 pub const MAX_BYTES: Int = 16777216
@@ -13,10 +14,10 @@ pub const WINDOW: Int = 23
 pub const LITERAL: Int = 24
 pub const EXCHANGE: Int = 25
 pub const WAIT: Int = 26
-var evidence: [262144]Int
+var evidence: column.Table
 var used: Int
 var widths: [2048]Int
-var entries: [524288]Int
+var entries: column.Table
 var incoming: [256]Int
 var lanes: [8449]Int
 var roots: [8449]Int
@@ -27,16 +28,16 @@ pub func facts() -> Int:
     return used / 4
 
 pub func word(index: Int) -> Int:
-    return evidence[index]
+    return column.at(evidence, index)
 
 pub func record(f: Int, b: Int, pc: Int, bytes: Int) -> Int
 uses io:
     if used == 262144 || bytes < 0 || bytes > MAX_BYTES:
         return errors.fail("TSIR: invalid memory fact or fact limit")
-    evidence[used] = f
-    evidence[used + 1] = b
-    evidence[used + 2] = pc
-    evidence[used + 3] = bytes
+    column.put(evidence, used, f)
+    column.put(evidence, used + 1, b)
+    column.put(evidence, used + 2, pc)
+    column.put(evidence, used + 3, bytes)
     used += 4
     return used
 
@@ -55,7 +56,7 @@ pub func width(block: Int) -> Int:
     return widths[block]
 
 pub func lane(block: Int, index: Int) -> Int:
-    return entries[block * 256 + index] & 15
+    return column.at(entries, block * 256 + index) & 15
 
 // The read view of a parameter type, one for a scalar, or zero.
 pub func carrier(ty: Int, borrowed: Bool) -> Int:
@@ -135,8 +136,8 @@ pub func parameter(b: Int, i: Int, declared: Int) -> Int
 uses io:
     let index = 256 * b + i
     if widths[b] < 0:
-        entries[index] = declared
-    let packed = entries[index]
+        column.put(entries, index, declared)
+    let packed = column.at(entries, index)
     let k = packed & 15
     if k != 1 && (k < 4 || k > 9) || declared != 0 && declared != k:
         return errors.fail("TSIR: inconsistent block parameter")
@@ -182,9 +183,9 @@ uses io:
         else if roots[ref0] != 0:
             packed += position(roots[ref0], n) * 16
         let at = 256 * b + i
-        if seen && entries[at] != packed:
+        if seen && column.at(entries, at) != packed:
             return errors.fail("TSIR: inconsistent type or buffer origin at join")
-        entries[at] = packed
+        column.put(entries, at, packed)
         i += 1
     if ordinal != live:
         return errors.fail("TSIR: owner lost on control-flow edge")

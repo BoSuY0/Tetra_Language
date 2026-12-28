@@ -204,6 +204,11 @@ T on the disk for lack of memory
 + until [ -e $ram/1/w/file ]; do sleep 0.02; done
 + $1 $2/store $2/second run where
 + $1 $2/store $2/second show last
++ echo 'a small test that is known fits beside it'
++ mkdir -p store/weight
++ printf 16 >store/weight/$(printf where | sha256sum | cut -d' ' -f1)
++ $1 $2/store $2/second run where --fresh
++ $1 $2/store $2/second show last | grep -c "lack of memory"
 + touch go
 + wait
 + cat first
@@ -213,6 +218,9 @@ T on the disk for lack of memory
 $ /usr/bin/bash session {verify} {dir}
 T ok      where
 T on the disk for lack of memory
+T a small test that is known fits beside it
+T ok      where
+T 0
 T ok      holds
 T ok      where
 T 0

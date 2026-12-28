@@ -27,9 +27,14 @@ const SPAN: Int = 8
 // A read: its position times two and whether it needs a register, and the read behind it.
 const READ: Int = 2
 
-// The sets of all blocks, and behind them the values that have more than one place.
+// The sets of all blocks. The same word of all sets stands together: a value is alive in few
+// blocks, so most pages of a large table stay empty and take no memory.
 var sets: ptr
 var width: Int
+// From one word of a set to the next one.
+var stride: Int
+// The entries of the largest table.
+const ROOM: Int = 2147483000
 var looping: Bool
 
 // The number of the lowest bit of a set.
@@ -111,21 +116,31 @@ func nest_loops() -> Int:
 
 // The sets of a block. In front of the first one stand those of no block, which are empty.
 func sets_of(b: Int, which: Int) -> Int:
-    return ((b + 1) * SETS + which) * width
+    return (b + 1) * SETS + which
+
+// A table of zeros. A large one gets new pages, and nobody has to touch them.
+func cleared(table: ptr, n: Int) -> ptr
+uses io:
+    let nil: ptr = 0
+    if n <= 1048576:
+        let ready = fitted(table, n)
+        for i in 0..<n:
+            set(ready, i, 0)
+        return ready
+    release(table)
+    return reserve(n)
 
 func need(v: Int, at: *mut Int) -> Int:
     if v <= 0 || v > shared:
         return 0
-    let word = v >> 5
+    let word = beside(at, (v >> 5) * stride)
     let bit = 1 << (v & 31)
-    if of(at, width + word) & bit == 0:
-        fill(at, word, of(at, word) | bit)
+    if of(word, WRITTEN) & bit == 0:
+        fill(word, NEEDED, of(word, NEEDED) | bit)
     return v
 
 // What each block needs from the ones in front of it, and what it gives itself.
 func collect() -> Int:
-    for i in 0..<(sets_of(block_count, NEEDED)):
-        set(sets, i, 0)
     for b in 0..<block_count:
         let sets0 = row(sets, sets_of(b, NEEDED))
         var at = row(nodes, part(b, FROM) * NODE)
@@ -140,14 +155,12 @@ func collect() -> Int:
             if rule0 & GIVES != 0:
                 let v = of(at, RESULT)
                 if v > 0 && v <= shared:
-                    let to = width + (v >> 5)
+                    let to = (v >> 5) * stride + WRITTEN
                     fill(sets0, to, of(sets0, to) | 1 << (v & 31))
             at = beside(at, NODE)
     return block_count
 
 func spread() -> Int:
-    let leaves = width * LEAVES
-    let enters = width * ENTERS
     var again = true
     while again:
         again = false
@@ -155,16 +168,20 @@ func spread() -> Int:
         while b > 0:
             b -= 1
             // The numbers of the ways count from one.
-            let next = row(sets, (part(b, NEXT) * SETS + ENTERS) * width)
-            let other = row(sets, (part(b, OTHER) * SETS + ENTERS) * width)
-            let at = row(sets, sets_of(b, NEEDED))
-            for word in 0..<width:
-                let out = of(next, word) | of(other, word)
-                let into = of(at, word) | out & ~of(at, width + word)
-                fill(at, leaves + word, out)
-                if into != of(at, enters + word):
-                    fill(at, enters + word, into)
+            var next = row(sets, part(b, NEXT) * SETS)
+            var other = row(sets, part(b, OTHER) * SETS)
+            var at = row(sets, sets_of(b, NEEDED))
+            for _ in 0..<width:
+                let out = of(next, ENTERS) | of(other, ENTERS)
+                let into = of(at, NEEDED) | out & ~of(at, WRITTEN)
+                if out != of(at, LEAVES):
+                    fill(at, LEAVES, out)
+                if into != of(at, ENTERS):
+                    fill(at, ENTERS, into)
                     again = true
+                next = beside(next, stride)
+                other = beside(other, stride)
+                at = beside(at, stride)
     return width
 
 func begin_span(v: Int, start: Int, end: Int) -> Int
@@ -194,7 +211,7 @@ uses io:
     if s == 0 || span(s, START) != start:
         s = begin_span(v, start, at + 1)
         if v <= shared:
-            let word = entering + (v >> 5)
+            let word = entering + (v >> 5) * stride
             set(sets, word, get(sets, word) | 1 << (v & 31))
     let one = row(spans, s * SPAN)
     // The same node can read it twice.
@@ -262,7 +279,7 @@ uses io:
     if s != 0 && span(s, START) == start:
         fix(s, START, at)
         if v <= shared:
-            let word = entering + (v >> 5)
+            let word = entering + (v >> 5) * stride
             set(sets, word, get(sets, word) & ~(1 << (v & 31)))
     else if faithful && v <= shared:
         begin_span(v, at, at + 1)
@@ -273,17 +290,22 @@ uses io:
 // The values that leave the block are alive in the whole block, until a definition is found.
 func leave_block(b: Int, start: Int, end: Int) -> Int
 uses io:
-    let out = sets_of(b, LEAVES)
     // The numbers of the ways count from one.
-    let next = (part(b, NEXT) * SETS + ENTERS) * width
-    let other = (part(b, OTHER) * SETS + ENTERS) * width
+    var next = row(sets, part(b, NEXT) * SETS)
+    var other = row(sets, part(b, OTHER) * SETS)
+    var own = row(sets, sets_of(b, NEEDED))
     entering = sets_of(b, ENTERS)
     for word in 0..<width:
         if !looping:
             // The blocks behind this one are ready.
-            set(sets, out + word, get(sets, next + word) | get(sets, other + word))
-            set(sets, entering + word, get(sets, out + word))
-        var bits = get(sets, out + word)
+            let out = of(next, ENTERS) | of(other, ENTERS)
+            if out != 0:
+                fill(own, LEAVES, out)
+                fill(own, ENTERS, out)
+        var bits = of(own, LEAVES)
+        next = beside(next, stride)
+        other = beside(other, stride)
+        own = beside(own, stride)
         while bits != 0:
             let v = word * 32 + lowest(bits)
             bits = bits & (bits - 1)
@@ -293,6 +315,14 @@ uses io:
             else:
                 begin_span(v, start, end)
     return end
+
+// Whether the next node reads the carry of this one.
+func leads(b: Int, n: Int) -> Bool:
+    return n + 1 < part(b, TO) && rules[node(n + 1, CODE)] & CHAINED != 0
+
+// The same for the code of the nodes, when the dead ones are gone.
+pub func carries(n: Int) -> Bool:
+    return n + 1 < node_count && rule(n + 1) & CHAINED != 0
 
 // The set of the values that the present block needs from the ones in front of it.
 var entering: Int
@@ -351,7 +381,7 @@ uses io:
                 acts = acting(n)
             if rule0 & GIVES != 0 && of(where, RESULT) > 0 &&
                !define(of(where, RESULT), acts, start, rule0):
-                if rule0 & PURE != 0:
+                if rule0 & PURE != 0 && !leads(b, n):
                     fill(where, CODE, 0)
                     continue
                 fill(where, RESULT, 0)
@@ -370,7 +400,11 @@ uses io:
                 touch(of(where, BASE), start, at + (rule0 >> (LATE + 1) & 1),
                       rule0 & NEEDS_BASE != 0)
             if rule0 & USES_INDEX != 0:
-                touch(of(where, INDEX), start, at + (rule0 >> (LATE + 2) & 1), true)
+                var last = at + (rule0 >> (LATE + 2) & 1)
+                if last != at && rule0 & AVOIDS != 0:
+                    // The result starts later too, and it takes another register.
+                    last += 1
+                touch(of(where, INDEX), start, last, true)
     // No node stands in front of the first one.
     set(barriers, barrier_at - 1, -1)
     for one in 1..<(span_count + 1):

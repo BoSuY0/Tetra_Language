@@ -140,7 +140,8 @@ operation that may fail by definition, so every trap is an error of the compiler
   no condition can express. A line `needs WORD` before `refusal` lets the compiler refuse only
   programs that have the word: such a piece uses a value that can have ended, and every program
   that the compiler takes must still be right. A piece that is in 24 programs and in none that the
-  compiler takes is a failure, too, and so are refusals of more than one in ten programs. Two
+  compiler takes is a failure, too. So are refusals of more than one in ten programs without
+  those behind `needs WORD`, which the pieces want; the last lines show both numbers. Two
   declarations with the same name stop the search at once.
 - A normal heap does not notice every second release: the block can have a new owner by then. The
   search therefore builds each program again with the hidden option `build --checking-heap`. That
@@ -303,7 +304,8 @@ The compiler writes every output with `fsync`, so the short-lived files of tests
 disk. The private directory of a test is therefore `/dev/shm/tetra-verify-UID/N/w`.
 
 - All runs of all checkouts share half of the memory that is available above 3 GiB. A test reserves
-  256 MiB, or what it needed last time. Without room it works on the disk.
+  what it needed last time, at least 16 MiB, and 256 MiB the first time. While it waits for its
+  turn it reserves 16 MiB. Without room it works on the disk.
 - Ten times per second the core looks whether a test outgrows its reservation. If no more memory is
   free, the core discards the attempt, says so, and starts the test again on the disk. It does the
   same if the file system in memory was full, and after a failure if less than 512 MiB of it were

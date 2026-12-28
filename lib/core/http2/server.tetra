@@ -38,6 +38,8 @@ struct Peer:
     socket: net.TcpStream
     secure: tls.Stream
     watch: u64
+    // The newest watch of the socket.
+    watched: u64
     phase: Int
     slot: Int
     limits: srv.Bounds
@@ -190,6 +192,7 @@ uses io, link:
         socket: sock,
         secure: tls.begin_accept(ctx, net.descriptor(sock)),
         watch: 0u64,
+        watched: 0u64,
         phase: TLS,
         slot: index,
         limits: b,

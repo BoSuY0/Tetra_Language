@@ -12,6 +12,8 @@ import commands.tests as tests
 import commands.watch as watch
 import check.catalog as catalog
 import base.analysis as analysis
+import base.argv as argv
+import base.diagnostic as diagnostic
 import base.files as files
 import base.host as host
 import base.cache_rules as cache_rules
@@ -72,6 +74,9 @@ uses alloc, io, islands, mem:
             return errors.fail("service builds require a Capsule directory")
         if capsule < 0 && !pipeline.configure():
             return 0
+    // Programs that build many inputs want only the first error of each, as soon as possible.
+    if command == host.CHECK && !resident.active() && !diagnostic.enabled():
+        errors.several(argv.line())
     let result = pipeline.compile(capsule)
     if host.testing() && result == 0:
         return tests.execute()

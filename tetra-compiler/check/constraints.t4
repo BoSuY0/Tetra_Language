@@ -13,12 +13,15 @@ import base.errors as errors
 import check.intervals as spans
 import check.symbols as sym
 
-var endpoints: ptr
-const FACTS: Int = 524288
-var constrained: [528384]u8
-var variables: [4096]Int
-var literal_names: [4096]Int
-var literals: [4096]Int
+// The two ends of each range and what they need besides, with the key of a parameter or a type.
+var ends: column.Table
+var constrained: column.Table
+// The same for the facts of the branches around the present place.
+var fact_ends: column.Table
+var fact_kinds: column.Table
+var variables: column.Table
+var literal_names: column.Table
+var literals: column.Table
 var depth: Int
 var obligations: Int
 var checking: Bool
@@ -39,7 +42,7 @@ uses io:
     return 0
 
 pub func active(key: Int) -> Bool:
-    return constrained[key] != 0
+    return column.at(constrained, key) != 0
 
 pub func callback(key: Int, t: Int) -> Int
 uses io:
@@ -47,32 +50,32 @@ uses io:
         return lex.error(t, "call the function directly to check its where contract")
     return 0
 
-func flags(r: spans.Span) -> u8:
+func flags(r: spans.Span) -> Int:
     var bits = 1
     if r.low.negative:
         bits += 2
     if r.high.negative:
         bits += 4
-    return bits as u8
+    return bits
 
-func unpack(lo: u64, hi: u64, bits: u8) -> spans.Span:
-    return spans.Span(low: spans.value(lo, bits as Int & 2 != 0),
-        high: spans.value(hi, bits as Int & 4 != 0))
+func unpack(lo: u64, hi: u64, bits: Int) -> spans.Span:
+    return spans.Span(low: spans.value(lo, bits & 2 != 0),
+        high: spans.value(hi, bits & 4 != 0))
 
 func save(key: Int, r: spans.Span) -> Int
 uses io:
-    let nil: ptr = 0
-    if endpoints == nil:
-        endpoints = column.wide(1056768)
-    constrained[key] = flags(r)
-    column.store(endpoints, key * 2, r.low.magnitude as i64)
-    column.store(endpoints, key * 2 + 1, r.high.magnitude as i64)
+    column.put(constrained, key, flags(r))
+    column.put64(ends, key * 2, r.low.magnitude as i64)
+    column.put64(ends, key * 2 + 1, r.high.magnitude as i64)
     return key
 
-func saved(key: Int) -> spans.Span
-uses io:
-    return unpack(column.load(endpoints, key * 2) as u64,
-        column.load(endpoints, key * 2 + 1) as u64, constrained[key])
+func saved(key: Int) -> spans.Span:
+    return unpack(column.at64(ends, key * 2) as u64, column.at64(ends, key * 2 + 1) as u64,
+        column.at(constrained, key))
+
+func known(i: Int) -> spans.Span:
+    return unpack(column.at64(fact_ends, i * 2) as u64, column.at64(fact_ends, i * 2 + 1) as u64,
+        column.at(fact_kinds, i))
 
 func limits(ty: Int) -> spans.Span
 uses io:
@@ -87,7 +90,7 @@ uses io:
         base = ty - 131072
     if active(base):
         return save(key, saved(base))
-    constrained[key] = 0
+    column.put(constrained, key, 0)
     return key
 
 func contract(key: Int, name: Int, ty: Int) -> Int
@@ -154,10 +157,10 @@ uses io:
 func fact(id: Int, r: spans.Span) -> Int
 uses io:
     depth += 1
-    if depth >= 4096:
-        return lex.error(sym.token(id), "too many nested conditions")
-    variables[depth] = id
-    save(FACTS + depth, r)
+    column.put(variables, depth, id)
+    column.put(fact_kinds, depth, flags(r))
+    column.put64(fact_ends, depth * 2, r.low.magnitude as i64)
+    column.put64(fact_ends, depth * 2 + 1, r.high.magnitude as i64)
     return depth
 
 pub func enter(id: Int) -> Int
@@ -187,7 +190,7 @@ uses io:
 pub func finish() -> Int
 uses io:
     resolved = column.release(resolved)
-    endpoints = column.release(endpoints)
+    ends.handle = column.release(ends.handle)
     return obligations
 
 func type_at(t: Int) -> Int
@@ -212,10 +215,11 @@ func grouped(start: Int, end: Int) -> Bool:
         i += 1
     return level == 1
 
-pub func binding(id: Int, first: Int) -> Int:
+pub func binding(id: Int, first: Int) -> Int
+uses io:
     if checking || host.proving():
         let slot = id - 65536
-        literal_names[slot] = 0
+        column.put(literal_names, slot, 0)
         if sym.kind(id) != 5 && !sym.refined(sym.typ(id)) && sym.integer(sym.typ(id)):
             var start = first
             var end = lex.at()
@@ -223,8 +227,8 @@ pub func binding(id: Int, first: Int) -> Int:
                 start += 1
                 end -= 1
             if start + 1 == end && lex.kind(start) == 2:
-                literal_names[slot] = sym.token(id)
-                literals[slot] = start
+                column.put(literal_names, slot, sym.token(id))
+                column.put(literals, slot, start)
     return id
 
 func variable(id: Int) -> spans.Span
@@ -232,13 +236,13 @@ uses io:
     if id <= 65536:
         return spans.unknown()
     let slot = id - 65536
-    if literal_names[slot] == sym.token(id) && literals[slot] != 0:
-        return spans.point(spans.read(literals[slot], false))
+    if column.at(literal_names, slot) == sym.token(id) && column.at(literals, slot) != 0:
+        return spans.point(spans.read(column.at(literals, slot), false))
     var r = limits(sym.typ(id))
     var i = depth
     while i > 0:
-        if variables[i] == id:
-            r = spans.intersect(r, saved(FACTS + i))
+        if column.at(variables, i) == id:
+            r = spans.intersect(r, known(i))
         i -= 1
     return r
 

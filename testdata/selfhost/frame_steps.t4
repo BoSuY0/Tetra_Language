@@ -251,6 +251,7 @@ uses io, link:
     for k in 2..<count:
         var build = t.command(t.cc())
         t.arg(build, "build")
+        t.arg(build, "--no-incremental")
         t.arg(build, "-o")
         t.path(build, t.path_in("stepped"))
         t.path(build, t.parameter(k))

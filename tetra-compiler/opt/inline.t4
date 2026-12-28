@@ -60,8 +60,9 @@ const TRAIL: Int = 6
 const TRAILS: Int = 7
 // The most stack below a call that stays in the template.
 const BELOW: Int = 8
-// The places of its frame.
+// The places of its frame, and its bytes if every copy has its own.
 const PLACES: Int = 9
+const WIDTH: Int = 10
 // Of each parameter: its uses, and what the template does in front of the last one.
 const USES: Int = 16
 const BEFORE: Int = 24
@@ -88,6 +89,9 @@ var states: ptr
 var calls: ptr
 var fixed: ptr
 var place: ptr
+// The round in which a way came to this instruction of the function that is being written.
+var reached: ptr
+var alive: Bool
 var spots: ptr
 var taken: ptr
 var plans: ptr
@@ -104,6 +108,10 @@ var count: Int
 var barrier: Int
 var base: Int
 var need: Int
+// The same for a target that lays the frame out again: there every copy has bytes of its own, which
+// start so many bytes behind the place that all copies could share.
+var width: Int
+var gap: Int
 var head: Int
 var stop: Int
 var still: Bool
@@ -124,6 +132,8 @@ var above: Int
 var room: Int
 // Where the input starts now.
 var input: Int
+// The first function of the runtime.
+var runtime: Int
 
 // Copies that a report of a fault has to name: the function, the first instruction and the one
 // behind the last. A copy stands in front of the copies inside of it.
@@ -189,8 +199,8 @@ func frame_record(tag: Int, detail: Int) -> Bool:
 // The generated start of a program or another file can name the function.
 func rooted(id: Int) -> Bool
 uses io:
-    return linked || get(fixed, id) != 0 || attrs.attributed(id) || id == sym.entry() ||
-        id == actors.linked_turn() || id == actors.reactor_entry() ||
+    return linked || ir.entered(id) || get(fixed, id) != 0 || attrs.attributed(id) ||
+        id == sym.entry() || id == actors.linked_turn() || id == actors.reactor_entry() ||
         id == constants.initializer_id() || attrs.exported(id).len != 0 ||
         sensitive.internal_gate(id)
 
@@ -200,7 +210,7 @@ uses io:
     let n = sym.size(id)
     if sym.kind(id) != 3 || n > PARAMETERS || sym.parameter_base(id) != n + 1 ||
        sym.first_header(id) != 0 || sym.asynchronous(id) || get(states, id) != 0 ||
-       attrs.attributed(id) && !attrs.inline_hint(id):
+       attrs.attributed(id) && !attrs.inline_hint(id) || allocator.shortened(id):
         return false
     let unit = sym.owner(id)
     return unit == 0 || unit != catalog.actor_unit() && unit != catalog.headless()
@@ -211,15 +221,18 @@ uses io:
         return SINGLE
     return LEAF
 
-// The flash of a chip is small: all copies together may not need more operations than their
-// calls and the function itself.
-func flash_grows(id: Int, n: Int, length: Int) -> Bool
+// The flash of a chip is small. All copies together may not need more operations there than their
+// calls and the function itself. The same holds for the functions of the runtime, which a program
+// did not ask for, on a target where every operation reads and writes the frame. With values in
+// registers a copy is about as long as its call.
+func grows(id: Int, n: Int, length: Int) -> Bool
 uses io:
     let times = get(calls, id)
     var saved = times * CALL
     if !rooted(id):
         saved += n + CALL
-    return host.small() && length * times > saved
+    let large = host.small() || sym.value(id) >= runtime && !carries()
+    return large && length * times > saved
 
 // How much code an operation is. A record between the frame and an address takes a move or two
 // for each word.
@@ -302,7 +315,7 @@ uses io:
     expand(first, end, true)
     let length = weight_of(begin, count)
     if !short(length + trail_count, n, nested, id) || made >= TEMPLATES - 2 || full ||
-       flash_grows(id, n, length):
+       grows(id, n, length):
         full = false
         count = begin
         return 1
@@ -313,7 +326,8 @@ uses io:
     set(templates, at + FRAME, need)
     set(templates, at + TRAIL, trail_top)
     set(templates, at + TRAILS, trail_count)
-    set(templates, at + PLACES, complete_places(need))
+    set(templates, at + PLACES, complete_places(width))
+    set(templates, at + WIDTH, width)
     trail_top += trail_count
     made += 1
     return set(known, id, made + 1)
@@ -415,8 +429,17 @@ uses io:
     ir.patch(count - 1, value)
     return true
 
+func lead(to: Int) -> Int
+uses io:
+    return set(reached, to - head, round)
+
+// A way in front of this instruction comes here. A copy that knows its answer can take the last
+// one away, and then the code up to the next target is gone too.
+func arrived(i: Int) -> Bool:
+    return get(reached, i - head) == round
+
 // Write the function from its ENTER to `end` to `count`, with a copy of each call that has a
-// template.
+// template and without the code that no way reaches.
 func expand(first: Int, end: Int, template: Bool) -> Int
 uses io:
     head = first
@@ -428,22 +451,34 @@ uses io:
     barrier = top
     base = ir.arg(first)
     need = base
+    width = base
+    gap = 0
     begin_places(ir.aux(first))
     room = allowed(first)
     round += 1
     if lined:
         line = ir.line(first)
     let last = last_of(end)
+    alive = true
+    for k in (first + 1)..<end:
+        if ir.branches(ir.op(k)) && ir.arg(k) <= k:
+            lead(ir.arg(k))
     var i = first + 1
     while i <= last:
         let tag = ir.op(i)
+        alive = alive || arrived(i)
         if stack.targeted(i):
             barrier = count
             set(place, i - first, count)
         else if proofs:
             set(place, i - first, count)
+        if !alive:
+            i += 1
+            continue
         if lined && ir.line(i) > 0:
             line = ir.line(i)
+        if ir.branches(tag) && ir.arg(i) <= end:
+            lead(ir.arg(i))
         if tag == ir.CALL && ready(i):
             i = splice(i, get(known, ir.arg(i)) - 2)
             continue
@@ -455,6 +490,7 @@ uses io:
             put(ir.POP, 0, 0, stack.height(i))
         else if tag != 0:
             own(i)
+        alive = tag != ir.RET && tag != ir.JUMP
         i += 1
     while i <= end:
         set(place, i - first, count)
@@ -500,6 +536,7 @@ func outcome(call: Int, branch: Int, value: Int) -> Int:
 func jump(to: Int, height: Int) -> Int
 uses io:
     branch_to(ir.JUMP, to, height, 0)
+    lead(to)
     return stack.mark_target(to)
 
 // One instruction of the template. Its frame starts behind the frame of the caller.
@@ -559,6 +596,7 @@ uses io:
         own(call)
         return call + 1
     need = greater(need, shift + row(template, FRAME))
+    move_apart(template)
     if host.function_list():
         ir.note_copy(ir.aux(head), id)
     let begin = count
@@ -577,7 +615,10 @@ uses io:
     // A template without instructions behind its start is such a path: it gives its argument back.
     var arrives = skip == length
     for i in (call + 1)..<(branch + 1):
-        arrives = arrives || stack.targeted(i)
+        arrives = arrives || arrived(i)
+    // The copy ends with a value, or with the answer that goes on right behind the test.
+    var falls = skip == length
+    var through = false
     for n in 0..<skip:
         set(spots, n, count)
     var t = skip
@@ -593,6 +634,8 @@ uses io:
             let to = outcome(call, branch, ir.arg(from))
             if t < length || arrives || to != branch + 1:
                 jump(to, ground + stack.height(from))
+            else:
+                through = true
             if t < length:
                 set(spots, t, count)
                 t += 1
@@ -602,11 +645,14 @@ uses io:
             continue
         if t == length || ir.branches(ir.op(from)) && ir.arg(from) == first + length:
             arrives = true
+            falls = true
     set(spots, length, count)
     settle(begin, branches_before, first, length)
     follow(template, id, begin)
     if branch == 0 || arrives:
+        alive = falls
         return call + 1
+    alive = falls || through
     for i in (call + 1)..<(branch + 1):
         set(place, i - head, count)
     return branch + 1
@@ -682,7 +728,7 @@ uses io:
     return 0
 
 // Count the calls and find the functions whose frame or whose memory must stay their own.
-func survey(user: Int) -> Int
+func survey() -> Int
 uses io:
     var holes = 0
     var seen = 0
@@ -724,13 +770,13 @@ uses io:
     return seen
 
 // Count the calls that can become copies, and what each function gains by them.
-func tally(user: Int) -> Int
+func tally() -> Int
 uses io:
-    for id in 0..<TEMPLATES:
+    for id in 0..=sym.count():
         set(wanted, id, 0)
     for n in 0..<functions:
         let first = span(n, START)
-        still = first >= user || get(states, ir.aux(first)) == STILL
+        still = get(states, ir.aux(first)) == STILL
         var growth = 0
         if !still:
             for k in span(n, SITE)..<span(n + 1, SITE):
@@ -744,13 +790,13 @@ uses io:
 
 // A copy without a place for its variables depends on its arguments. Try it now if a function
 // that has no other calls could go.
-func rehearse(user: Int) -> Int
+func rehearse() -> Int
 uses io:
     let used = count
     let known_places = sym.places_count()
     for n in 0..<functions:
         let first = span(n, START)
-        still = first >= user || get(states, ir.aux(first)) == STILL
+        still = get(states, ir.aux(first)) == STILL
         if still || span(n, GROWTH) == 0:
             continue
         let more = allowed(first) - ir.arg(first)
@@ -769,23 +815,22 @@ uses io:
     return used
 
 // Return how far the output can run ahead of the input.
-func measure(user: Int) -> Int
+func measure() -> Int
 uses io:
-    tally(user)
-    rehearse(user)
+    tally()
+    rehearse()
     var ahead = 0
     var most = 0
     for n in 0..<functions:
         let length = span(n + 1, START) - span(n, START)
-        if span(n, START) < user && gone(ir.aux(span(n, START))):
+        if gone(ir.aux(span(n, START))):
             ahead -= length
         else:
             // The output of a function never touches its input.
             ahead += span(n, GROWTH)
             if ahead + length > most:
                 most = ahead + length
-            if span(n, START) < user:
-                ahead -= span(n + 1, HOLES) - span(n, HOLES)
+            ahead -= span(n + 1, HOLES) - span(n, HOLES)
     return most
 
 // Every call of the function becomes a copy.
@@ -812,7 +857,7 @@ uses io:
     expand(first, end, false)
     if count > first:
         return errors.fail("a copy ran over its function")
-    ir.place(to, ir.ENTER, need, id)
+    ir.place(to, ir.ENTER, width, id)
     keep_places(id)
     stack.set_height(to, 0)
     copy_count += trail_count
@@ -866,6 +911,7 @@ uses io:
     open_frames()
     noted = column.reserve(4096)
     place = column.reserve(CAPACITY)
+    reached = column.reserve(CAPACITY)
     spots = column.reserve(CAPACITY)
     taken = column.reserve(8192)
     plans = column.reserve(TEMPLATES * PLAN)
@@ -890,6 +936,7 @@ uses io:
     close_frames()
     noted = column.release(noted)
     place = column.release(place)
+    reached = column.release(reached)
     spots = column.release(spots)
     taken = column.release(taken)
     plans = column.release(plans)
@@ -897,27 +944,27 @@ uses io:
     jumps = column.release(jumps)
     return 0
 
-// The functions in front of `user` belong to the program, the others to its runtime. Return the
-// new border.
+// The functions in front of `user` belong to the program, the others to its runtime. Copies go into
+// both. Return the new border.
 pub func run(user: Int) -> Int
 uses io:
     if host.debug() || host.memory_holders() || host.check_only() ||
        host.tsir() || host.pinning() || host.listing():
         return user
     open()
+    runtime = user
     let old = ir.pc()
     count = old
-    let seen = survey(user)
+    let seen = survey()
     shared = shared || handled || linked || catalog.actor_unit() != 0
     follow_calls()
     for n in 0..<seen:
-        if get(sites, n) < user:
-            prepare(ir.arg(get(sites, n)))
+        prepare(ir.arg(get(sites, n)))
     let used = count
-    var ahead = measure(user)
-    if used + ahead > WAITING || crowded(user):
-        select(user, WAITING - used)
-        ahead = measure(user)
+    var ahead = measure()
+    if used + ahead > WAITING || crowded():
+        select(WAITING - used)
+        ahead = measure()
     if made == 0 || used + ahead > WAITING:
         close()
         release_copies()
@@ -933,16 +980,15 @@ uses io:
         let first = span(n, START) + ahead
         let end = span(n + 1, START) + ahead
         let id = ir.aux(first)
-        let local = span(n, START) < user
-        if local && gone(id):
+        if gone(id):
             sym.bind(id, -1)
             continue
         sym.bind(id, to)
-        if local && (span(n, GROWTH) != 0 || span(n, HOLES) != span(n + 1, HOLES)):
+        if span(n, GROWTH) != 0 || span(n, HOLES) != span(n + 1, HOLES):
             to = rewrite(first, end, to)
         else:
             to = moved(first, end, to)
-        if local:
+        if span(n, START) < user:
             border = to
     ir.rewind(to)
     stack.set_height(to, 0)

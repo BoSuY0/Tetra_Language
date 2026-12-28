@@ -4,6 +4,7 @@ module codegen.arm64
 
 import codegen.storage as storage
 import codegen.neon as neon
+import codegen.reciprocal as reciprocal
 import opt.lanes as lanes
 import check.code as ir
 import check.scalar_trap as scalar
@@ -16,6 +17,7 @@ import link.tables as tables
 import check.lifetime as lifetime
 import base.host as host
 import base.errors as errors
+import check.stack as stack
 import check.stored as stored
 import check.symbols as sym
 
@@ -632,6 +634,18 @@ func copy(words: Int) -> Int:
     emit(0x54ffffa1u32)
     return emit(0xaa0403e0u32)
 
+// A function value without an environment stays. A tagged one gets a copy of its environment here.
+func snapshot(offset: Int, words: Int) -> Int:
+    let plain = bin.pos()
+    emit(0xb6f80000u32) // tbz x0, #63, plain
+    emit(0x9240f800u32)
+    slot(offset)
+    copy(words)
+    emit(0xb2410000u32) // orr x0, x0, #1 << 63
+    let distance = (bin.pos() - plain) / 4
+    bin.patch(plain, (0xb6f80000u32 | (distance << 5) as u32) as Int)
+    return push(0)
+
 func record(offset: Int, id: Int) -> Int
 uses io:
     var i = sym.size(id)
@@ -883,6 +897,8 @@ uses io:
         return record(a, b)
     if tag == ir.COPY:
         pop(0)
+        if b < 0:
+            return snapshot(a, -b)
         slot(a)
         copy(b)
         return push(0)
@@ -981,7 +997,7 @@ uses io:
         if (scoped || byte_scope) && i == restart:
             restore(byte_scope, byte_scope)
         if ir.op(i) == ir.LOCAL && ir.aux(i) < 0:
-            let count = lanes.group(i, false)
+            let count = lanes.group(i)
             if count != 0:
                 slot(ir.arg(i))
                 emit(0xf9400040u32) // ldr x0, [x2]
@@ -990,6 +1006,11 @@ uses io:
                 neon.generate(i, count)
                 i += count * lanes.STRIDE
                 continue
+        if i + 1 != restart && divides(i):
+            divide_by(i)
+            links.label(i + 1)
+            i += 2
+            continue
         instruction(ir.op(i), ir.arg(i), ir.aux(i))
         i += 1
     links.label(ir.pc())

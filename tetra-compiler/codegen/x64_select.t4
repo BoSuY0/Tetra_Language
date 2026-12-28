@@ -5,15 +5,18 @@
 module codegen.x64_select
 
 import codegen.abi as abi
+import codegen.addressing as addressing
 import codegen.actor_provider as provider
+import codegen.column_lanes as columns
 import codegen.field_moves as moved
+import codegen.reciprocal as reciprocal
 import codegen.x86_test as conditions
 import check.allocator as plan
 import check.code as ir
 import check.elements as elements
 import opt.machine as machine
+import opt.slots as slots
 import opt.vector as vector
-import opt.row_updates as updates
 import base.column.{ beside, fill, fitted, get, grown, of, release, row, set }
 import base.host as host
 import base.errors as errors
@@ -104,6 +107,8 @@ pub const TAKE_MARK: Int = 61
 pub const PASS: Int = 62
 pub const NUMBER_WORD: Int = 1
 pub const PLACE_WORD: Int = 2
+// The sign of the first word, for a result with 32 bits.
+pub const SIGN_WORD: Int = 3
 // A word that arrives in the first register, and in the others. The last one is the environment.
 pub const TAKE: Int = 68
 pub const TAKE_LAST: Int = 74
@@ -111,6 +116,39 @@ pub const TAKE_LAST: Int = 74
 // scheduler knows it, and so many times the number of the words.
 pub const CALL_VALUE: Int = 75
 pub const TYPES: Int = 65536
+// The vectors of a loop. The kind is the form that `opt.vector` found, with the number that the
+// loop adds or writes as constant, or ROWS, with the jump in front of its step as constant.
+pub const VECTORS: Int = 76
+pub const ROWS: Int = 0
+// Only with `--checking-registers`: fill words of the frame that hold nothing now. The code keeps
+// all registers and the flags. The kind is the number of the words.
+pub const WASH: Int = 77
+// The upper half of a product with 128 bits.
+pub const MULTIPLY_HIGH: Int = 78
+// The nodes for the halves of values on a processor with registers of 32 bits, see halves.t4. The
+// bits of the sign as a value, in a word of memory and on the machine stack.
+pub const SIGN_HALF: Int = 79
+pub const STORE_SIGN: Int = 80
+pub const PUSH_SIGN: Int = 81
+// The product of two words has two words, with a sign if the kind is not zero.
+pub const LONG_PRODUCT: Int = 82
+// The left operand moves, and bits of the other half come in. The second one has its count as
+// base, and the other half in the place of the index.
+pub const SHIFT_PAIR: Int = 83
+pub const SHIFT_PAIR_BY: Int = 84
+// An upper half for the comparison behind it, which only tells whether two values are the same.
+pub const UPPER: Int = 85
+pub const COMPARE_BOTH: Int = 86
+pub const COMPARE_BOTH_CONSTANT: Int = 87
+pub const COMPARE_BOTH_PLACE: Int = 88
+// The upper halves of what the node in front works with, and the carry of that one.
+pub const COMPARE_CARRY: Int = 89
+pub const COMPARE_CARRY_CONSTANT: Int = 90
+pub const PAIR_CARRY: Int = 91
+pub const CONSTANT_CARRY: Int = 92
+pub const PLACE_CARRY: Int = 93
+pub const NEGATE_CARRY: Int = 94
+pub const LAST_CODE: Int = NEGATE_CARRY
 
 // Bases that are no values.
 pub const FRAME: Int = -1
@@ -134,6 +172,8 @@ pub const OPERATION: Int = 256
 // The numbers of the operations are those of the machine code.
 pub const ADD: Int = 0
 pub const OR: Int = 1
+pub const ADD_CARRY: Int = 2
+pub const SUBTRACT_BORROW: Int = 3
 pub const AND: Int = 4
 pub const SUBTRACT: Int = 5
 pub const XOR: Int = 6
@@ -149,10 +189,17 @@ pub const WIDE: Int = 16
 const RAX: Int = 1
 const RCX: Int = 2
 const RDX: Int = 4
+const RBX: Int = 8
 const RSI: Int = 64
 const RDI: Int = 128
+const R8: Int = 256
+const R9: Int = 512
 
 var described: Bool
+// The bytes of the frame for objects.
+var object_bytes: Int
+// The checks fill the places of objects that end.
+var washing: Bool
 // The node changes memory that a program can read.
 var writes: [96]Bool
 // What the code of a node does with the frame: it moves the pointer of the machine stack until
@@ -211,6 +258,7 @@ func describe() -> Int:
     let divides = gives | both | late | machine.AFTER
     machine.describe(DIVIDE, divides, RAX | RDX, wishes(1, 1, 0))
     machine.describe(REMAIN, divides, RAX | RDX, wishes(3, 1, 0))
+    machine.describe(MULTIPLY_HIGH, divides | pure, RAX | RDX, wishes(3, 1, 0))
     machine.describe(COMPARE, both, 0, 0)
     machine.describe(COMPARE_CONSTANT, left, 0, 0)
     machine.describe(COMPARE_MEMORY, left | memory | must, 0, 0)
@@ -249,7 +297,7 @@ func describe() -> Int:
         machine.describe(PASS + k, left | machine.BEFORE, 0, wishes(0, r, 0))
         machine.describe(TAKE + k, gives | machine.AFTER | machine.BEHIND, 0, wishes(r, 0, 0))
     machine.describe(TAKE_LAST, gives | machine.AFTER | machine.BEHIND, 0,
-                     wishes(abi.ENVIRONMENT + 1, 0, 0))
+                     wishes(abi.environment() + 1, 0, 0))
     machine.describe(CALL_VALUE, gives | left | machine.AFTER | machine.CALLS, 0, wishes(1, 0, 0))
     machine.describe(OPEN_REGION, gives | machine.AFTER | machine.CALLS, 0, wishes(1, 0, 0))
     machine.describe(END_REGION, machine.CALLS, 0, 0)
@@ -259,12 +307,19 @@ func describe() -> Int:
     // The code for elements never uses more registers, unless it calls the heap.
     let few = RAX | RCX | RDX | RSI | RDI
     machine.describe(FIELDS, both | late | machine.NEEDS_LEFT | must, few & ~RAX, 0)
-    machine.describe(SPARING, 0, few, 0)
+    var sparing = few
+    if host.i386():
+        sparing = few | RBX
+    machine.describe(SPARING, 0, sparing, 0)
+    machine.describe(VECTORS, 0, few | R8 | R9, 0)
     machine.describe(SELECT, one | base0, 0, 0)
+    machine.describe(WASH, base0, 0, 0)
+    if host.i386():
+        describe_halves()
     for code in [STORE, STORE_CONSTANT, COPY, COPY_LONG, CALL, CALL_VALUE, STACKED, OPEN_REGION,
-       END_REGION, PAUSE, FIELDS, SPARING, TAKE_MARK]:
+       END_REGION, PAUSE, FIELDS, SPARING, TAKE_MARK, VECTORS, WASH]:
         writes[code] = true
-    for code in MOVE..<(CALL_VALUE + 1):
+    for code in MOVE..<(LAST_CODE + 1):
         let rule = machine.rule_of(code)
         if rule & (base0 | machine.BEFORE) != 0:
             frame_uses[code] = IN_BASE
@@ -274,52 +329,69 @@ func describe() -> Int:
         frame_uses[code] = frame_uses[code] | MOVES | LASTING
     for code in [STACKED, SPARING, OPEN_REGION, END_REGION, PAUSE]:
         frame_uses[code] = MOVES | LASTING | ALL_WORDS
-    for code in [CALL, CALL_VALUE, COPY_LONG, RETURN_RECORD]:
+    for code in [CALL, CALL_VALUE, COPY_LONG, RETURN_RECORD, WASH]:
         frame_uses[code] = frame_uses[code] | MOVES
-    // Short names first. r11 is free for the code of a node.
+    // Short names first. r11 is free for the code of a node, and edx on x86.
     machine.withdraw()
+    if host.i386():
+        for r in [0, 1, 3, 6, 7]:
+            machine.offer(r)
+        return 1
     let kept = kept_registers()
     for r in [0, 1, 2, 3, 6, 7, 8, 9, 10, 12, 13, 14, 15]:
         if kept >> r & 1 == 0:
             machine.offer(r)
     return 1
 
+func describe_halves() -> Int:
+    let left = machine.USES_LEFT
+    let one = machine.GIVES | left | machine.PURE | machine.FOLLOWS
+    let base0 = machine.USES_BASE
+    let memory = base0 | machine.USES_INDEX
+    let late = machine.LATE_BASE
+    let must = machine.NEEDS_BASE
+    let chained = machine.CHAINED
+    machine.describe(SIGN_HALF, one, 0, wishes(0, 1, 0))
+    machine.describe(STORE_SIGN, left | memory | must, 0, 0)
+    machine.describe(PUSH_SIGN, left, 0, wishes(0, 1, 0))
+    machine.describe(LONG_PRODUCT, left | base0 | late, RAX | RDX, wishes(0, 1, 0))
+    machine.describe(SHIFT_PAIR, one | base0 | late | must, 0, 0)
+    machine.describe(SHIFT_PAIR_BY, one | memory | machine.LATE_LEFT | machine.LATE_INDEX |
+                     machine.AVOIDS, RCX, wishes(0, 0, 2))
+    machine.describe(UPPER, left | machine.BEFORE, 0, 0)
+    machine.describe(COMPARE_BOTH, left | base0, 0, 0)
+    machine.describe(COMPARE_BOTH_CONSTANT, left, 0, 0)
+    machine.describe(COMPARE_BOTH_PLACE, memory, 0, 0)
+    machine.describe(COMPARE_CARRY, left | base0 | chained, 0, 0)
+    machine.describe(COMPARE_CARRY_CONSTANT, left | chained, 0, 0)
+    machine.describe(PAIR_CARRY, one | base0 | late | chained, 0, 0)
+    machine.describe(CONSTANT_CARRY, one | chained, 0, 0)
+    machine.describe(PLACE_CARRY, one | memory | late | machine.LATE_INDEX | must | chained, 0, 0)
+    machine.describe(NEGATE_CARRY, one | chained, 0, 0)
+    // Both halves of a mark go through the free register.
+    machine.describe(CHECK_PLACE, memory | must, 0, 0)
+    machine.describe(TAKE_MARK, memory | must, 0, 0)
+    // All words of a call are on the machine stack, also the function value.
+    // The base is the upper half of the function value, if it can have the mark of a closure.
+    machine.describe(CALL_VALUE, machine.GIVES | left | base0 | machine.AFTER | machine.CALLS, 0,
+                     wishes(1, 0, 0))
+    writes[STORE_SIGN] = true
+    return LAST_CODE
+
 // The registers that every function of Tetra keeps for its caller, one bit each: rsp and rbp. An
 // object also has its heap in r12 to r15, the scheduler of actors lives in r14 and r15, and the
 // bridges of both keep something in rbx. A function can change all others, so a bridge, a
 // routine of the runtime or added code may hold nothing there over a call.
 pub func kept_registers() -> Int:
-    if provider.active() || host.object():
+    if !host.i386() && (provider.active() || host.object()):
         return 0xf038
     return 0x30
 
-// Add the nodes of the function between these instructions. Zero means that it has an operation
-// that this stage does not know yet.
-// What happened to each function: nothing yet, the nodes, or two more than the operation that
-// they do not know.
-var outcomes: ptr
-pub const REGISTERS: Int = 1
-
-pub func outcome(id: Int) -> Int:
-    let nil: ptr = 0
-    if outcomes == nil || id >= get(outcomes, -1):
-        return 0
-    return get(outcomes, id)
-
-// How many instructions of each operation kept their stack code in such functions.
+// How many instructions of each operation have code that works on the machine stack.
 var stack_codes: [256]Int
 
 pub func stack_code(tag: Int) -> Int:
     return stack_codes[tag]
-
-pub func settle_outcome(id: Int, value: Int) -> Int
-uses io:
-    let nil: ptr = 0
-    if outcomes == nil:
-        outcomes = fitted(outcomes, 1024)
-    while id >= get(outcomes, -1):
-        outcomes = grown(outcomes, id)
-    return set(outcomes, id, value)
 
 // What the next function does with the regions of the heap.
 pub const BLOCKS: Int = 1
@@ -337,26 +409,57 @@ pub func regions(kind: Int, again: Int, pauses: Bool) -> Int:
     region_paused = pauses
     return kind
 
+// Add the nodes of the function between these instructions.
 pub func select(entry: Int, stop: Int) -> Int
 uses io:
     describe()
-    if !shape(entry, stop):
-        settle_outcome(caller, obstacle + 2)
-        return 0
-    settle_outcome(caller, REGISTERS)
+    shape(entry, stop)
+    object_bytes = place_objects(entry, stop)
+    washing = object_bytes != 0 && host.checking_registers() && !host.debug() &&
+        !host.memory_holders()
     return build(entry, stop)
 
-// The bytes at the start of the frame that only values have. Words that belong to no place of the
-// function can be part of any object.
-pub func free_bytes() -> Int:
-    var word = 1
-    while word <= frame_words && cell(word) & (SINGLE | OPEN) == SINGLE:
-        word += 1
-    return (word - 1) * 8
+// Give the objects that stay in the frame their places. All other words are values.
+func place_objects(entry: Int, stop: Int) -> Int
+uses io:
+    if host.debug() || host.memory_holders():
+        return ir.arg(entry)
+    var stays = false
+    for word in 1..<(frame_words + 1):
+        stays = stays || cell(word) & (SINGLE | OPEN) != SINGLE
+    if !stays:
+        slots.skip()
+        return 0
+    slots.begin(entry, stop)
+    for word in 1..<(frame_words + 1):
+        if cell(word) & (SINGLE | OPEN) == SINGLE:
+            slots.leave_out(word)
+    return slots.plan()
 
-// What these nodes do with the frame, whose objects move down by some bytes. `deepest` then knows
-// how far from the start of the frame the words begin that they use.
-pub func uses_frame(from: Int, to: Int, down: Int) -> Int:
+// Nobody needs what these objects hold behind the instructions. The checks replace it, so a read
+// that the pass overlooked goes wrong at once.
+func wash(from: Int, last: Int) -> Int
+uses io:
+    var o = slots.next_dead(0, from, last)
+    while o != 0:
+        emit(WASH, 0, 0, FRAME, 0, slots.words_of(o), slots.start_of(o))
+        o = slots.next_dead(o, from, last)
+    return last
+
+func new_place(offset: Int, down: Int) -> Int
+uses io:
+    if host.debug() || host.memory_holders():
+        return offset
+    let place = slots.moved(offset)
+    if place == 0:
+        return errors.fail("an object has no place in the frame")
+    return place - down
+
+// What these nodes do with the frame. They name the new places of its objects from now on, which
+// stand behind some bytes for values. `deepest` then knows how far from the start of the frame
+// the words begin that they use.
+pub func uses_frame(from: Int, to: Int, down: Int) -> Int
+uses io:
     var used = 0
     var one = machine.fields(from)
     for _ in from..<to:
@@ -366,7 +469,7 @@ pub func uses_frame(from: Int, to: Int, down: Int) -> Int:
             let base0 = of(one, machine.BASE)
             if how & IN_BASE != 0 && (base0 == FRAME || base0 == ARGUMENTS):
                 if base0 == FRAME:
-                    fill(one, machine.VALUE, of(one, machine.VALUE) - down)
+                    fill(one, machine.VALUE, new_place(of(one, machine.VALUE), down))
                 used = used | note_word(of(one, machine.VALUE))
                 let code = of(one, machine.CODE)
                 if code == ADDRESS || code >= PASS && code < TAKE:
@@ -375,7 +478,7 @@ pub func uses_frame(from: Int, to: Int, down: Int) -> Int:
             if how & IN_LEFT != 0 && (left == FRAME || left == ARGUMENTS):
                 // The first address of a copy.
                 if left == FRAME:
-                    fill(one, machine.INDEX, of(one, machine.INDEX) - down)
+                    fill(one, machine.INDEX, new_place(of(one, machine.INDEX), down))
                 used = used | note_word(of(one, machine.INDEX))
         one = beside(one, machine.NODE)
     return used
@@ -409,4 +512,8 @@ uses io:
     operands = release(operands)
     block_runs = release(block_runs)
     constants = release(constants)
+    forms = release(forms)
+    lowers = release(lowers)
+    uppers = release(uppers)
+    slots.finish()
     return machine.finish()

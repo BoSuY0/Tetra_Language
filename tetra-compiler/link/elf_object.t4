@@ -2,6 +2,7 @@
 // mutable storage use the section symbol; C calls use PC-relative PLT32.
 module link.elf_object
 
+import base.column as column
 import check.attributes as attrs
 import lib.core.wire as wire
 import link.elf_sections as elf
@@ -14,20 +15,18 @@ import base.errors as errors
 // Kernel objtool needs a function boundary at each internal call target,
 // including the Tetra bodies reached through the exported C ABI thunks.
 var bodies: Int
-var starts: [4096]Int
-var lengths: [4096]Int
-var names: [4096]Int
-var rows: [512]Int
-var code_names: [512]Int
-var data_names: [512]Int
-var variables: [512]Int
+var starts: column.Table
+var lengths: column.Table
+var names: column.Table
+var rows: column.Table
+var code_names: column.Table
+var data_names: column.Table
+var variables: column.Table
 
 pub func local_function(start: Int, end: Int) -> Int
 uses io:
-    if bodies == 4096:
-        return errors.fail("too many kernel functions")
-    starts[bodies] = start - rel.START
-    lengths[bodies] = end - start
+    column.put(starts, bodies, start - rel.START)
+    column.put(lengths, bodies, end - start)
     bodies += 1
     return bodies
 
@@ -94,11 +93,11 @@ func symbols() -> Int:
         value(0)
         value(0)
     for i in 0..<bodies:
-        let k = rel.place_piece(starts[i] + rel.START)
-        bin.word(names[i])
+        let k = rel.place_piece(column.at(starts, i) + rel.START)
+        bin.word(column.at(names, i))
         bin.word(rel.place_piece_section(k) << 16 | 2)
-        value(starts[i] + rel.START - rel.place_start(k))
-        value(lengths[i])
+        value(column.at(starts, i) + rel.START - rel.place_start(k))
+        value(column.at(lengths, i))
     for i in 0..<rel.count():
         bin.word(rel.offset(i))
         var info = 16
@@ -162,7 +161,7 @@ uses io:
     rel.strings(strings, false)
     var i = 0
     while i < bodies:
-        names[i] = bin.pos() - strings
+        column.put(names, i, bin.pos() - strings)
         bin.raw("tetra_body_")
         bin.number(i)
         bin.byte0(0)
@@ -171,10 +170,10 @@ uses io:
     let extra = rel.place_count() - 1
     let placed = rel.place_variables()
     for j in 0..<placed:
-        variables[j] = rel.place_emit_variable(j)
+        column.put(variables, j, rel.place_emit_variable(j))
     let reloc = bin.align(8)
     for k in 0..<rel.place_count():
-        rows[k] = relocations(k)
+        column.put(rows, k, relocations(k))
     let table = bin.pos()
     let start = symbols()
     bin.byte0(0)
@@ -188,9 +187,9 @@ uses io:
     let shstr = elf.section_name(start, ".shstrtab")
     let stack = elf.section_name(start, ".note.GNU-stack")
     for j in 0..<placed:
-        data_names[j] = view_name(start, "", attrs.section(rel.place_variable(j)))
+        column.put(data_names, j, view_name(start, "", attrs.section(rel.place_variable(j))))
     for k in 1..<(extra + 1):
-        code_names[k] = view_name(start, ".rela", rel.place_name(k))
+        column.put(code_names, k, view_name(start, ".rela", rel.place_name(k)))
     let end = bin.pos()
     if rel.place_retains():
         // SHF_GNU_RETAIN is defined for the GNU ABI.
@@ -202,14 +201,16 @@ uses io:
     elf.section(data, 1, 3, 0, strings, 0)
     header(bss, 8, 3, reloc, memory, 16)
     for j in 0..<placed:
-        header(data_names[j], 1, rel.place_variable_flags(j), variables[j],
+        header(column.at(data_names, j), 1, rel.place_variable_flags(j), column.at(variables, j),
                rel.place_variable_size(j), rel.place_variable_alignment(j))
     for k in 1..<(extra + 1):
-        header(code_names[k] + 5, 1, rel.place_flags(k), rel.place_start(k), rel.place_length(k),
+        header(column.at(code_names, k) + 5, 1, rel.place_flags(k), rel.place_start(k),
+            rel.place_length(k),
                rel.place_alignment(k))
-    entries(elf.section(rela, 4, 64, 0, reloc, rows[0] - reloc), index, 1)
+    entries(elf.section(rela, 4, 64, 0, reloc, column.at(rows, 0) - reloc), index, 1)
     for k in 1..<(extra + 1):
-        entries(elf.section(code_names[k], 4, 64, 0, rows[k - 1], rows[k] - rows[k - 1]),
+        entries(elf.section(column.at(code_names, k), 4, 64, 0, column.at(rows, k - 1),
+            column.at(rows, k) - column.at(rows, k - 1)),
                 index, rel.place_piece_section(k))
     entries(elf.section(symtab, 2, 0, 0, table, start - table), index + 1, globals())
     elf.section(strtab, 3, 0, 0, strings, size)

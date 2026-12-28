@@ -263,20 +263,24 @@ pub func enclose(words: Int, copy: Int, fail: Int) -> Int:
     bin.byte0(0x57)
     return moves.copy_halves(words)
 
-pub func checkpoint(bytes: Bool) -> Int:
+// A region for a function opens. Its mark is in eax.
+pub func open_region(bytes: Bool) -> Int:
     if plan.enabled():
-        ops.call(plan.checkpoint(bytes))
-        return ops.word(0)
+        return ops.call(plan.checkpoint(bytes))
     ops.data(sym.storage())
-    return bin.pair(0xff, 0x30)
+    return bin.pair(0x8b, 0)
 
-pub func restore(fail: Int, returning: Bool, bytes: Bool) -> Int:
+pub func pause(done: Bool) -> Int:
+    return heap.pause(done)
+
+// The region ends. The machine stack holds its mark, or zero for the heap at a repeated
+// allocation.
+pub func leave(fail: Int, bytes: Bool) -> Int:
     if plan.enabled():
-        return heap.reset(fail, returning, bytes)
+        return heap.invoke(plan.reset(bytes), 1, fail)
     // A private scope cannot return a reference into this range.
     ops.data(sym.storage())
-    bin.triple(0x8b, 0x54, 0x24)
-    bin.byte0(8)
+    ops.take(2)
     bin.pair(0x8b, 8)
     bin.pair(0x29, 0xd1)
     bin.pair(0x89, 0x10)

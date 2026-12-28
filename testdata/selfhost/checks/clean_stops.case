@@ -1,0 +1,922 @@
+# A stopped actor and a task that has no result to give end from inside: every `defer`, destructor
+# and release on the way out runs once, before anybody learns of the end.
+( everywhere FILE
+% FLAGS --actor-workers=1 --actor-workers=4 --checking-heap
+$ tetra run -I @/. {FLAGS} {FILE}
+%
+)
+= a hundred thousand stops keep memory and descriptors and end every value once
+: hold.t4
++ module hold
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ enum Mail:
++     case text(String)
++     case bytes([]u8)
++     case cell(i64)
++
++ enum Failure:
++     case code(Int)
++
++ struct Guard:
++     cell: *mut i32
++     id: Int
++
++ extension Guard:
++     func drop(self: inout Guard):
++         unsafe:
++             self.cell.write(self.cell.read() + self.id)
++
++ impl Guard: Drop
++
++ var page: wire.Buffer
++
++ func null_file() -> i64
++ uses io:
++     unsafe:
++         let name = wire.text_view("/dev/null\x00")
++         return linux.openat(-100i64, name.data, 0u64, 0u32)
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 break
++             total = total * 10 + c - 48
++         return total
++
++ func text() -> String
++ uses actors, io, runtime:
++     match core.recv_typed<Mail>():
++     case Mail.text(s):
++         return s
++     case _:
++         return ""
++
++ func bytes() -> []u8
++ uses actors, io, runtime:
++     match core.recv_typed<Mail>():
++     case Mail.bytes(b):
++         return b
++     case _:
++         return []
++
++ func guard(id: Int) -> Guard
++ uses actors, io, runtime:
++     unsafe:
++         match core.recv_typed<Mail>():
++         case Mail.cell(at):
++             return Guard(cell: at as usize as *mut i32, id: id)
++         case _:
++             return Guard(cell: 0usize as *mut i32, id: id)
++
++ func leaf(who: actor, one: consume String, two: Guard, how: Int) -> Int
++ uses actors, io, runtime:
++     let fd = null_file()
++     defer:
++         linux.close(fd)
++     core.send(who, how)
++     if how == 1:
++         core.sleep_ms(100000)
++     if how == 2:
++         core.actor_recv_system()
++     return core.recv() + one.len
++
++ func risky(who: actor, how: Int) -> Int throws Failure
++ uses actors, io, runtime:
++     let last = guard(100)
++     if how < 0:
++         throw Failure.code(how)
++     return leaf(who, text(), guard(10), how)
++
++ // The argument in front of the last one waits while the last one is made.
++ func both(one: consume String, two: Guard, number: Int) -> Int:
++     return one.len + number
++
++ func worker() -> Int
++ uses actors, io, runtime:
++     let who = core.sender()
++     let how = core.recv()
++     let name = text()
++     let list = bytes()
++     let first = guard(1)
++     if how == 3:
++         return both(text(), guard(10), leaf(who, text(), guard(100), how))
++     let got = catch risky(who, how):
++         case Failure.code(n):
++             core.send(who, 9) + n
++     return got + name.len + list.len + first.id
++
++ func note(a: actor, i: Int) -> Int
++ uses actors, alloc, mem, io, runtime:
++     return core.send_typed(a, Mail.text("text \(i) with some more words"))
++
++ func round(i: Int, at: i64) -> Int
++ uses actors, alloc, mem, io, runtime:
++     let a = core.spawn("worker")
++     let how = i % 4
++     core.send(a, how)
++     note(a, i)
++     let list = core.make_u8(40)
++     core.send_typed(a, Mail.bytes(list))
++     core.send_typed(a, Mail.cell(at))
++     if how == 3:
++         note(a, i)
++     core.send_typed(a, Mail.cell(at))
++     note(a, i)
++     core.send_typed(a, Mail.cell(at))
++     if core.recv() != how:
++         return 1
++     if how == 1 || how == 2:
++         // Mail that nobody reads.
++         note(a, i)
++     if core.actor_stop(a, 5) != 0 || core.actor_stop(a, 6) != 0:
++         return 2
++     if core.actor_wait(a).reason != 5 || core.recv_poll().error != 2:
++         return 3
++     return 0
++
++ func main() -> Int
++ uses actors, alloc, mem, io, runtime:
++     page = wire.allocate(4096)
++     var cells = wire.allocate(64)
++     var at = 0i64
++     unsafe:
++         at = wire.write_ptr(cells, 0, 64) as usize as i64
++     var before = 0
++     let file = null_file()
++     linux.close(file)
++     for i in 0..<100000:
++         wire.put_byte(cells, 0, 0u8)
++         let bad = round(i, at)
++         if bad != 0:
++             return bad
++         if wire.byte_at(cells, 0) != 111:
++             return 4
++         if i == 2000:
++             before = pages()
++     let last = null_file()
++     if last != file:
++         return 5
++     if before != 0 && pages() > before + 40:
++         return 6
++     return 0
+% FLAGS --actor-workers=1 --actor-workers=4
+$ tetra run -I @/. {FLAGS} hold.t4
+%
+~ hold.t4|0..<100000|0..<1500
+$ tetra run -I @/. --checking-heap hold.t4
+= cleanups end before the notice, and mail of another type ends only its receiver
+: order.t4
++ module order
++
++ enum Mail:
++     case text(String)
++     case stop
++
++ enum Other:
++     case number(Int)
++     case word(String)
++
++ func job(who: actor) -> Int
++ uses actors, io, runtime:
++     defer:
++         // A cleanup waits as at a normal end, and a stop does not cut it.
++         core.send(who, 1)
++         core.sleep_ms(2)
++         core.send(who, 2)
++     return core.recv()
++
++ func worker() -> Int
++ uses actors, io, runtime:
++     let who = core.sender()
++     let n = job(who)
++     core.send(who, 3)
++     return n
++
++ func reader() -> Int
++ uses actors, io, runtime:
++     let who = core.sender()
++     defer:
++         core.send(who, 7)
++     match core.recv_typed<Mail>():
++     case Mail.text(s):
++         return s.len
++     case Mail.stop:
++         return 40
++
++ func owner() -> Int
++ uses actors, io, runtime:
++     let child = core.spawn("worker")
++     core.actor_link(child)
++     core.send(core.sender(), core.recv())
++     core.sleep_ms(10000)
++     return 1
++
++ func expect_mail(value: Int) -> Int
++ uses actors, runtime:
++     let got = core.recv_poll()
++     if got.error != 0 || got.value != value:
++         return 100 + value
++     return 0
++
++ func stopped() -> Int
++ uses actors, io, runtime:
++     // The cleanup has sent everything before the notice of the end.
++     let a = core.spawn("worker")
++     core.yield()
++     core.sleep_ms(1)
++     let watch = core.actor_monitor(a)
++     core.actor_stop(a, 5)
++     let event = core.actor_recv_system()
++     if event.reason_code != 5:
++         return 1
++     if expect_mail(1) + expect_mail(2) != 0:
++         return 2
++     // A stop during the cleanup of a normal end. The value of the function is lost.
++     let b = core.spawn("worker")
++     core.send(b, 9)
++     if core.recv() != 1:
++         return 3
++     core.actor_stop(b, 6)
++     if core.actor_wait(b).reason != 6 || expect_mail(2) != 0:
++         return 4
++     core.recv_poll()
++     // An actor without a turn so far.
++     let c = core.spawn("worker")
++     core.actor_stop(c, 7)
++     if core.actor_wait(c).reason != 7:
++         return 5
++     while core.recv_poll().error == 0:
++         core.yield()
++     return 0
++
++ func typed() -> Int
++ uses actors, alloc, mem, io, runtime:
++     let a = core.spawn("reader")
++     core.send_typed(a, Other.word("word \(1) with some more words"))
++     if core.actor_wait(a).reason != 70 || expect_mail(7) != 0:
++         return 11
++     let g = core.task_group_open()
++     let t = core.task_spawn_group_i32(g, "reader")
++     let done = core.task_spawn_group_i32(g, "worker")
++     core.sleep_ms(1)
++     let stopped = core.task_group_cancel(g)
++     if core.task_join_result_i32(t).error != 1 || core.task_join_result_i32(done).error != 1:
++         return 12
++     core.task_group_close(stopped)
++     var sum = 0
++     while true:
++         let got = core.recv_poll()
++         if got.error != 0:
++             break
++         sum += got.value
++     if sum != 13:
++         return 13
++     return 0
++
++ func main() -> Int
++ uses actors, alloc, mem, io, runtime:
++     let first = stopped()
++     if first != 0:
++         return first
++     let second = typed()
++     if second != 0:
++         return second
++     print("ready\n")
++     let peer = core.self()
++     core.send(peer, 5)
++     defer:
++         print("cleaned\n")
++     match core.recv_typed<Mail>():
++     case Mail.text(s):
++         return s.len
++     case Mail.stop:
++         return 14
+% FLAGS --actor-workers=1 --actor-workers=4 --checking-heap
+$ tetra run -I @/. {FLAGS} order.t4
+? 70
+" ready\n
+' actor: received mail that is not of the type Mail\nactor: received mail that is not of the type Mail\n
+%
+= an actor that computes ends at its next wait
+: busy.t4
++ module busy
++
++ // An actor that computes on another worker ends at its next wait.
++ func worker() -> Int
++ uses actors, runtime:
++     let who = core.sender()
++     core.send(who, 1)
++     var sum = 0
++     var i = 0
++     while i < 3000000:
++         sum = sum * 31 + i
++         i += 1
++     core.send(who, 2)
++     core.yield()
++     core.send(who, 3)
++     return sum
++
++ func main() -> Int
++ uses actors, runtime:
++     let a = core.spawn("worker")
++     if core.recv() != 1:
++         return 1
++     core.actor_stop(a, 5)
++     if core.actor_wait(a).reason != 5:
++         return 2
++     let sent = core.recv_poll()
++     if sent.error == 0 && sent.value != 2 || core.recv_poll().error == 0:
++         return 3
++     return 0
+. everywhere busy.t4
+= futures of a stopped actor end before its reason is visible
+: jobs.t4
++ module jobs
++
++ enum Mail:
++     case text(String)
++
++ async func child(observer: actor) -> Int
++ uses actors, runtime, tasks:
++     defer:
++         core.send(observer, 18)
++     core.send(observer, 17)
++     match core.recv_typed<Mail>():
++     case Mail.text(s):
++         return s.len
++
++ func owner() -> Int
++ uses actors, io, runtime, tasks:
++     let who = core.sender()
++     let scope = core.task_scope_open(-1)
++     defer:
++         core.send(who, 20)
++     let pending = core.start_async(scope, child(who))
++     core.task_scope_close(scope)
++     core.send(who, 99)
++     return 0
++
++ func main() -> Int
++ uses actors, runtime:
++     for i in 0..<300:
++         let a = core.spawn("owner")
++         if core.recv() != 17:
++             return 1
++         core.actor_stop(a, 73)
++         if core.actor_wait(a).reason != 73:
++             return 2
++         if core.recv() + core.recv() != 38 || core.recv_poll().error != 2:
++             return 3
++     return 0
+. everywhere jobs.t4
+= a stop at each of 28 waits leaves nothing behind
+: holes.t4
++ module holes
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ enum Mail:
++     case text(String)
++     case more(String, String)
++     case list([]u8)
++
++ struct Pair:
++     left: String
++     right: String
++
++ struct Room:
++     pair: Pair
++     names: []String
++     maybe: String?
++
++ enum Fault:
++     case bad(String)
++
++ // Each wait of the worker asks for its mail first, so the main actor can stop it at any of them.
++ func mail(kind: Int) -> Mail
++ uses actors, io, runtime:
++     core.send(core.sender(), kind)
++     return core.recv_typed<Mail>()
++
++ func number() -> Int
++ uses actors, io, runtime:
++     core.send(core.sender(), 2)
++     return core.recv()
++
++ func text() -> String
++ uses actors, io, runtime:
++     match mail(1):
++     case Mail.text(s):
++         return s
++     case _:
++         return ""
++
++ func pair() -> Pair
++ uses actors, io, runtime:
++     return Pair(left: text(), right: text())
++
++ func swap(v: inout String, w: consume String) -> Int
++ uses actors, io, runtime:
++     let old = v
++     v = w
++     v = text()
++     return old.len
++
++ func fill(p: inout Pair) -> Int
++ uses actors, io, runtime:
++     p.left = text()
++     p.right = text()
++     let got = Pair(left: p.left, right: text())
++     p = got
++     return number()
++
++ func early(p: Pair) -> Pair throws Fault
++ uses actors, io, runtime:
++     if number() == 7:
++         throw Fault.bad(text())
++     return Pair(left: text(), right: p.left)
++
++ func optional() -> String?
++ uses actors, io, runtime:
++     let s = text()
++     if s.len == 0:
++         return none
++     return s
++
++ func deep(n: Int, s: String) -> Int
++ uses actors, io, runtime:
++     if n == 0:
++         return number() + s.len
++     let mine = text()
++     return deep(n - 1, mine) + mine.len
++
++ func worker() -> Int
++ uses actors, io, runtime:
++     var p = pair()
++     var total = swap(p.left, text())
++     total += fill(p)
++     for i in 0..<2:
++         let q = catch early(p):
++             case Fault.bad(s):
++                 Pair(left: s, right: text())
++         p = q
++         total += q.left.len
++     let maybe = optional()
++     if let one = maybe:
++         total += one.len + deep(2, one)
++     while total > 0:
++         let next = text()
++         if next.len > 50:
++             break
++         total -= next.len
++     match mail(3):
++     case Mail.more(a, b):
++         let sum = a.len + number() + b.len
++         return sum + deep(1, b)
++     case Mail.list(l):
++         return l.len + text().len
++     case Mail.text(s):
++         return number() + s.len
++
++ var page: wire.Buffer
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 break
++             total = total * 10 + c - 48
++         return total
++
++ func round(stop: Int) -> Int
++ uses actors, alloc, mem, io, runtime:
++     let a = core.spawn("worker")
++     var step = 0
++     while step < 60:
++         let status = core.actor_status_raw(a).status_code
++         if status == 7 || status == 8:
++             break
++         let kind = core.recv_until(core.deadline_ms(20))
++         if kind.error != 0:
++             break
++         if step == stop:
++             core.actor_stop(a, 5)
++             let reason = core.actor_wait(a).reason
++             if reason != 5 || core.recv_poll().error == 0:
++                 return -1
++             return step
++         if kind.value == 1:
++             if step > 38:
++                 core.send_typed(a, Mail.text(
++                     "text \(step) with many many many many more words to end the loop"))
++             else:
++                 core.send_typed(a, Mail.text("text \(step) with more words"))
++         else if kind.value == 2:
++             core.send(a, step % 8)
++         else:
++             core.send_typed(a, Mail.more("one \(step) and more words", "two \(step) and more"))
++         step += 1
++     core.actor_wait(a)
++     return step
++
++ func main() -> Int
++ uses actors, alloc, mem, io, runtime:
++     page = wire.allocate(4096)
++     let last = round(1000)
++     print("steps \(last)\n")
++     for stop in 0..<last:
++         var before = 0
++         for i in 0..<400:
++             let got = round(stop)
++             if got != stop:
++                 print("stop \(stop) ends at \(got)\n")
++                 return 1
++             if i == 400 / 4:
++                 before = pages()
++         if before != 0 && pages() > before + 2:
++             print("stop \(stop) keeps \(pages() - before) pages\n")
++             return 2
++     return 0
+$ tetra run -I @/. --actor-workers=1 holes.t4
+" steps 28\n
+~ holes.t4|0..<400|0..<3
+. everywhere holes.t4
+" steps 28\n
+= operands, loops, handlers, closures and generic calls of a stopped actor are released
+: deep.t4
++ module deep
++
++ import lib.core.wire as wire
++ import lib.sys.linux as linux
++
++ enum Mail:
++     case text(String)
++     case cell(i64)
++     case bytes([]u8)
++     case stop
++
++ enum Fault:
++     case bad(String)
++
++ const ROUNDS: Int = 60
++ const CHECK: Bool = true
++
++ struct Guard:
++     cell: *mut i32
++     name: String
++
++ extension Guard:
++     func drop(self: inout Guard):
++         unsafe:
++             self.cell.write(self.cell.read() - 1)
++
++ impl Guard: Drop
++
++ protocol Source:
++     func next(self: inout Self) -> String uses actors, io, runtime
++
++ struct Mails:
++     seen: Int
++     last: String
++
++ extension Mails:
++     func next(self: inout Mails) -> String
++     uses actors, io, runtime:
++         self.seen += 1
++         self.last = text()
++         return self.last
++
++ impl Mails: Source
++
++ func cell() -> *mut i32
++ uses actors, io, runtime:
++     match core.recv_typed<Mail>():
++     case Mail.cell(at):
++         unsafe:
++             return at as usize as *mut i32
++     case _:
++         unsafe:
++             return 0usize as *mut i32
++
++ func text() -> String
++ uses actors, io, runtime:
++     core.send(core.sender(), 1)
++     match core.recv_typed<Mail>():
++     case Mail.text(s):
++         return s
++     case _:
++         return ""
++
++ func number() -> Int
++ uses actors, io, runtime:
++     core.send(core.sender(), 1)
++     match core.recv_typed<Mail>():
++     case Mail.text(s):
++         return s.len
++     case _:
++         return 0
++
++ func guard(at: *mut i32) -> Guard
++ uses actors, io, runtime:
++     let name = text()
++     unsafe:
++         at.write(at.read() + 1)
++     let g = Guard(cell: at, name: name)
++     return g
++
++ func six(a: String, b: String, c: Int, d: String, e: Trio, f: Guard) -> Int:
++     return a.len + b.len + c + d.len + e.two.len + f.name.len
++
++ func bytes() -> []u8
++ uses actors, io, runtime:
++     core.send(core.sender(), 3)
++     match core.recv_typed<Mail>():
++     case Mail.bytes(b):
++         return b
++     case _:
++         return bytes()
++
++ struct Trio:
++     one: String
++     two: []u8
++     three: String?
++
++ func names() -> Trio
++ uses actors, io, runtime:
++     var all = Trio(one: text(), two: bytes(), three: none)
++     all.three = text()
++     all.one = text()
++     return all
++
++ func risky(n: Int, s: String) -> String throws Fault
++ uses actors, io, runtime:
++     if number() >= n:
++         throw Fault.bad(text())
++     return s
++
++ func drain<S: Source>(source: inout S, n: Int) -> Int
++ uses actors, io, runtime:
++     var sum = 0
++     for i in 0..<n:
++         sum += source.next().len
++     return sum
++
++ func apply(s: String, f: fn(String) -> Int uses actors, io, runtime) -> Int
++ uses actors, io, runtime:
++     return f(s) + f(text())
++
++ func pick(s: String, t: String, n: Int, g: Guard) -> String:
++     if n > 0:
++         return s
++     return t
++
++ func joined(s: String, g: Guard, t: String) -> String
++ uses actors, io, runtime:
++     return pick(s, t, number(), g)
++
++ func worker_at(at: *mut i32) -> Int
++ uses actors, io, runtime:
++     let who = core.sender()
++     var total = six(text(), text(), number(), text(), names(), guard(at))
++     let list = bytes()
++     for b in list:
++         let mine = guard(at)
++         total += b as Int + mine.name.len + text().len
++     for b in bytes():
++         total += b as Int + number()
++     let got = catch risky(1, text()):
++         case Fault.bad(s):
++             joined(s, guard(at), text())
++     total += got.len
++     defer:
++         core.send(who, 2)
++     if total > 0:
++         defer:
++             core.sleep_ms(0)
++             core.send(who, 2)
++         let kept = text()
++         let f = fn(s: String) -> Int uses actors, io, runtime:
++             return s.len + kept.len + number()
++         total += apply(text(), f)
++         total += [text().len, number(), text().len][1]
++     var source = Mails(seen: 0, last: "")
++     total += drain(source, 3)
++     let pair = (text(), guard(at), names())
++     return total + pair.0.len + pair.2.two.len
++
++ func worker() -> Int
++ uses actors, io, runtime:
++     return worker_at(cell())
++
++ var page: wire.Buffer
++
++ func pages() -> Int
++ uses io:
++     unsafe:
++         let name = wire.text_view("/proc/self/statm\x00")
++         let fd = linux.openat(-100i64, name.data, 0u64, 0u32)
++         let n = linux.read(fd, wire.write_ptr(page, 0, 256), 256usize) as Int
++         linux.close(fd)
++         var total = 0
++         for k in 0..<n:
++             let c = wire.byte_at(page, k)
++             if c < 48:
++                 break
++             total = total * 10 + c - 48
++         return total
++
++ // The count of guards has to be zero again. Return the number of steps.
++ func round(stop: Int, late: Bool) -> Int
++ uses actors, alloc, mem, io, runtime:
++     unsafe:
++         let count = wire.write_ptr(page, 512, 8) as *mut i32
++         count.write(0)
++         let a = core.spawn("worker")
++         core.send_typed(a, Mail.cell(count as usize as i64))
++         var step = 0
++         var ends = 0
++         while true:
++             let kind = core.recv_until(core.deadline_ms(2000))
++             if kind.error != 0:
++                 return -1
++             if kind.value == 2:
++                 ends += 1
++                 if ends == 2:
++                     break
++                 continue
++             if step == stop:
++                 if late:
++                     core.send_typed(a, Mail.text("mail \(step) that nobody reads, or somebody"))
++                 core.actor_stop(a, 5)
++                 break
++             if kind.value == 3:
++                 var list = core.collection_new<u8>(3)
++                 list[1] = 4u8
++                 core.send_typed(a, Mail.bytes(list))
++             else:
++                 core.send_typed(a, Mail.text("text \(step) with a few more words"))
++             step += 1
++         let reason = core.actor_wait(a).reason
++         if step == stop && reason != 5:
++             return -2
++         while core.recv_poll().error == 0:
++             core.yield()
++         if count.read() != 0:
++             print("guards \(count.read()) \(step)\n")
++             return -3
++         return step
++
++ func main() -> Int
++ uses actors, alloc, mem, io, runtime:
++     page = wire.allocate(4096)
++     let last = round(100000, false)
++     print("steps \(last)\n")
++     if last < 1:
++         return 1
++     for how in 0..<2:
++         // Late mail can answer the last question, and then the worker ends before its stop.
++         for stop in 0..<last - how:
++             var before = 0
++             for i in 0..<ROUNDS:
++                 let got = round(stop, how == 1)
++                 if got != stop:
++                     print("stop \(stop) \(how) ends at \(got)\n")
++                     return 2
++                 if i == ROUNDS / 4:
++                     before = pages()
++             if CHECK && pages() > before + 2:
++                 print("stop \(stop) keeps \(pages() - before) pages\n")
++                 return 3
++     return 0
+% FLAGS --actor-workers=1 --actor-workers=4
+$ tetra run -I @/. {FLAGS} deep.t4
+" steps 43\n
+%
+~ deep.t4|ROUNDS: Int = 60|ROUNDS: Int = 2
+~ deep.t4|CHECK: Bool = true|CHECK: Bool = false
+$ tetra run -I @/. --checking-heap deep.t4
+" steps 43\n
+= a chain of linked actors ends together, also while a library stops its first one twice
+: ender.t4
++ module ender
++
++ pub func finish(peer: actor, code: Int) -> Int
++ uses actors, io, runtime:
++     return core.actor_stop(peer, code)
+: chain.t4
++ module chain
++
++ import ender
++ import lib.core.wire as wire
++
++ const ROUNDS: Int = 2000
++
++ struct Guard:
++     cell: *mut i32
++     name: String
++
++ extension Guard:
++     func drop(self: inout Guard):
++         unsafe:
++             self.cell.write(self.cell.read() - 1)
++
++ impl Guard: Drop
++
++ enum Mail:
++     case go(i64, String, Int)
++
++ // Each depth has a cell of its own, so no two workers write to the same one.
++ func guard(at: i64, s: String) -> Guard:
++     unsafe:
++         let cell = at as usize as *mut i32
++         cell.write(cell.read() + 1)
++         return Guard(cell: cell, name: s)
++
++ // Each link of the chain starts the next one and waits. The last one fails.
++ func link() -> Int
++ uses actors, io, runtime:
++     match core.recv_typed<Mail>():
++     case Mail.go(at, s, depth):
++         let mine = guard(at + depth as i64 * 4i64, s)
++         if depth == 0:
++             return 9
++         let next = core.spawn("link")
++         core.actor_link(next)
++         core.send_typed(next, Mail.go(at, mine.name, depth - 1))
++         while true:
++             core.sleep_ms(1000)
++     return 1
++
++ func alive(cells: *mut i32) -> Int:
++     unsafe:
++         var sum = 0
++         for k in 0..<ROUNDS * 5:
++             sum += cells.offset(k as isize).read()
++         return sum
++
++ func main() -> Int
++ uses actors, alloc, mem, io, runtime:
++     var page = wire.allocate(ROUNDS * 20)
++     var by_stop = 0
++     var by_link = 0
++     unsafe:
++         let count = wire.write_ptr(page, 0, ROUNDS * 20) as *mut i32
++         for k in 0..<ROUNDS * 5:
++             count.offset(k as isize).write(0)
++         for i in 0..<ROUNDS:
++             let a = core.spawn("link")
++             core.send_typed(a, Mail.go(count.offset((i * 5) as isize) as usize as i64, "text \(i) with a few more words", 4))
++             if i % 3 == 0:
++                 core.sleep_ms(1)
++             for k in 0..<i % 5:
++                 core.yield()
++             if i % 2 == 0:
++                 ender.finish(a, 5)
++                 ender.finish(a, 6)
++             let reason = core.actor_wait(a).reason
++             if reason == 5:
++                 by_stop += 1
++             else if reason == 9:
++                 by_link += 1
++             else:
++                 print("round \(i) ends with \(reason)\n")
++                 return 1
++         // The tail of a chain ends on its own. Each link of each round has a cell.
++         var calm = 0
++         for k in 0..<5000:
++             calm += 1
++             if alive(count) != 0:
++                 calm = 0
++             if calm == 50:
++                 break
++             core.sleep_ms(1)
++         if calm != 50:
++             print("\(alive(count)) guards stay\n")
++             return 2
++     print("\(by_stop > 0) \(by_link > 0)\n")
++     if core.actor_stop(core.self(), 5) != -1:
++         return 3
++     return 0
+% FLAGS --actor-workers=1 --actor-workers=4 --checking-heap
+$ tetra run -I @/. -I . {FLAGS} chain.t4
+" true true\n
+%

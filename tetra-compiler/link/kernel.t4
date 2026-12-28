@@ -8,6 +8,7 @@ import check.code as ir
 import link.elf as elf
 import link.elf_sections as sections
 import link.fixups as links
+import lib.core.wire as wire
 import base.output as bin
 import check.product as product
 import link.relocatable as obj
@@ -23,78 +24,116 @@ var data_start: Int
 var reserved_end: Int
 var variables: [65536]Int
 var variable_count: Int
-var uses_at: [65536]Int
-var offsets: [65536]Int
-var pending: Int
+var code_written: Bool
+// The code that ends a program with a failed check. It is the end of the first section with
+// functions, so until then the jumps to it lead to NOWHERE.
+var trap: Int
+pub const NOWHERE: Int = 0
 
 pub func start() -> Int
 uses io:
+    links.track_relative()
     obj.load()
     elf.start_at(script.base() - 4096)
     elf.header(0)
     bin.fill_to(4096)
     var id: Int = 1
     while id <= sym.count():
-        if sym.kind(id) == 2 || sym.kind(id) == 3 && ir.needed(id):
+        let variable = sym.global_storage(id)
+        if variable || sym.kind(id) == 3 && ir.needed(id):
             let group = script.group(attrs.section(id))
             groups[id] = group
-            if script.writable(group) != (sym.kind(id) == 2):
+            if script.writable(group) != variable:
                 return lex.error(sym.token(id), "invalid symbol segment")
-            if sym.kind(id) == 2:
-                variables[variable_count] = id
-                variable_count += 1
+            if variable:
+                insert(id)
         id += 1
     return bin.pos()
 
-pub func reference(offset: Int) -> Int
-uses io:
-    if pending >= 65536:
-        return errors.fail("too many static address relocations")
-    uses_at[pending] = bin.word(0)
-    offsets[pending] = offset
-    pending += 1
-    return pending
-
-func address(offset: Int) -> Int
-uses io:
-    // Static offsets are assigned in declaration order, before section placement.
+// How many variables start at this offset of the static memory or in front of it.
+func before(offset: Int) -> Int:
     var low: Int = 0
     var high = variable_count
     while low < high:
         let mid = (low + high) / 2
-        let id = variables[mid]
-        let base = sym.value(id)
-        if offset == base || sym.size(id) > 0 && offset == base + 8:
-            return obj.address(id) + (offset - base)
-        if offset < base:
+        if offset < sym.value(variables[mid]):
             high = mid
         else:
             low = mid + 1
-    return errors.fail("unresolved static address")
+    return low
+
+// The front of the compiler gives out the static memory without holes, but a record can come
+// behind variables that are declared after it.
+func insert(id: Int) -> Int:
+    let at = before(sym.value(id))
+    var k = variable_count
+    while k > at:
+        variables[k] = variables[k - 1]
+        k -= 1
+    variables[at] = id
+    variable_count += 1
+    return at
+
+func extent(id: Int) -> Int:
+    let next = before(sym.value(id))
+    var end = sym.storage()
+    if next < variable_count:
+        end = sym.value(variables[next])
+    return end - sym.value(id)
+
+func address(offset: Int) -> Int
+uses io:
+    let next = before(offset)
+    if next == 0 || offset >= sym.storage():
+        return errors.fail("unresolved static address")
+    let id = variables[next - 1]
+    return obj.address(id) + (offset - sym.value(id))
+
+// The variables have their places now. The code of an instruction can end some bytes behind the
+// address in it, and their number stands there so far.
+func resolve_variables() -> Int
+uses io:
+    for i in 0..<links.count():
+        let at = links.site(i)
+        if links.near_target(i) == NOWHERE:
+            links.move_site(i, at, trap)
+        let offset = links.data_target(i)
+        if offset < 0:
+            continue
+        let tail = 256 - wire.view_byte(bin.view(), at) & 255
+        links.move_site(i, at, address(offset) - elf.start() - tail)
+    return links.resolve(0)
+
+// C and assembly code find the function here.
+pub func bind(id: Int, at: Int) -> Int:
+    return obj.bind_at(id, at)
+
+pub func align_function(id: Int) -> Int
+uses io:
+    let alignment = attrs.alignment(id)
+    if alignment != 0:
+        obj.pad(alignment)
+    return bin.pos()
 
 func variable(id: Int) -> Int
 uses io:
-    let count = sym.size(id)
-    if count == 0:
-        // No startup code runs before the entry, so the image holds the value.
-        for i in 0..<constants.size():
-            if constants.binding(i) == id:
-                if sym.typ(id) == 3 || sym.callable(sym.typ(id)):
-                    return lex.error(sym.token(id), "bare images need a scalar initial value")
-                bin.word(constants.source(i))
-                return bin.word(constants.source(i) >> 31)
+    let end = bin.pos() + extent(id)
+    if end - bin.pos() > 16777216 - bin.pos():
+        return lex.error(sym.token(id), "static data exceeds kernel image limit")
+    if sym.kind(id) == 2 && sym.size(id) > 0:
+        bin.word(sym.size(id))
         bin.word(0)
-        return bin.word(0)
-    var size = count
-    if sym.typ(id) == 11:
-        size *= 4
-    if size > 16777216 - bin.pos() - 16:
-        return lex.error(sym.token(id), "static array exceeds kernel image limit")
-    bin.word(count)
-    bin.word(0)
-    bin.word(elf.address() + 8)
-    bin.word(0)
-    return bin.fill_to(bin.pos() + size)
+        bin.word(elf.address() + 8)
+        bin.word(0)
+        return bin.fill_to(end)
+    // No startup code runs before the entry, so the image holds the value.
+    for i in 0..<constants.size():
+        if constants.binding(i) == id:
+            if sym.typ(id) == 3 || sym.callable(sym.typ(id)):
+                return lex.error(sym.token(id), "bare images need a scalar initial value")
+            bin.word(constants.source(i))
+            bin.word(constants.high(id, constants.source(i)))
+    return bin.fill_to(end)
 
 func step() -> Int
 uses io:
@@ -139,15 +178,16 @@ uses io:
             cursor += 1
             if groups[id] != current:
                 continue
-            let alignment = attrs.alignment(id)
-            if alignment != 0:
-                obj.pad(alignment)
-            else if sym.kind(id) == 2:
-                obj.pad(8)
-            obj.bind(id)
             if sym.kind(id) == 3:
+                code_written = true
                 return id
+            if attrs.alignment(id) == 0:
+                obj.pad(8)
+            obj.bind_at(id, align_function(id))
             variable(id)
+        if code_written && trap == NOWHERE:
+            trap = bin.pos()
+            bin.pair(0xf, 0xb)
         current += 1
         if current <= script.length():
             step()
@@ -171,11 +211,7 @@ func section_headers(base: Int, data: Int, end: Int) -> Int:
 
 pub func finish() -> Int
 uses io:
-    links.resolve(0)
-    var i: Int = 0
-    while i < pending:
-        bin.patch(uses_at[i], address(offsets[i]))
-        i += 1
+    resolve_variables()
     let entry = obj.resolve()
     let base = script.base()
     let data = base + data_start - 4096

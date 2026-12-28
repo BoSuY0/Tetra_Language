@@ -75,7 +75,7 @@ $ /usr/bin/bash run.sh ./main
 +     return index({ARGUMENT}) + 1
 . ran -g
 ? 1
-. traced bounds\strap index
+. traced bounds\strap:\sindex\sout\sof\srange,\sor\san\selement\swithout\sa\svalue index
 )
 . bounds 3 let _read = items[i]
 . bounds -1 items[i] = 1
@@ -95,7 +95,7 @@ $ /usr/bin/bash run.sh ./main
 $ tetra build -o main main.t4
 $ /usr/bin/bash run.sh ./main
 ? 1
-_ ^tetra: bounds\strap\n  at index \+0x
+_ ^tetra: bounds\strap:\sindex\sout\sof\srange,\sor\san\selement\swithout\sa\svalue\n  at index \+0x
 ^ ^$
 : main.t4
 + func fail() -> Int uses io:
@@ -295,7 +295,7 @@ $ /usr/bin/bash place.sh main
 " 1 1\n
 $ /usr/bin/bash run.sh ./main
 ? 1
-. traced bounds\strap last
+. traced bounds\strap:\sindex\sout\sof\srange,\sor\san\selement\swithout\sa\svalue last
 )
 . image 3
 . image 1500
@@ -339,7 +339,7 @@ _ ^$
 . recursion
 $ /usr/bin/sed -i "1i extern \x22C\x22:\n    func getpid() -> Int\n" main.t4
 a main.t4 func main() -> Int uses link, runtime:\n    unsafe:\n        if getpid() <= 0:\n
-a main.t4             return 1\n    return descend(500000) + core.time_now_ms()\n
+a main.t4             return 1\n    return descend(2000000) + core.time_now_ms()\n
 $ tetra build -g -lc -o main main.t4
 $ /usr/bin/bash run.sh ./main
 . guarded actor descend

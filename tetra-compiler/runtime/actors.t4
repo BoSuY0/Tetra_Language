@@ -103,7 +103,13 @@ const STARTED: Int = 39
 const GENERATION: Int = 40
 const REASON: Int = 41
 const GROUP: Int = 42
+// 1 to 3 in the low bits for a canceled task. The other bits are for an actor that ends early,
+// see cut. Above them stands the number of its cleanups that run.
 const CANCELED: Int = 43
+const ASKED: Int = 4
+const ORDER: Int = 8
+const WRONG: Int = 16
+const SHIELD: Int = 32
 // One bit for each group that this actor canceled since its last turn.
 const CANCELING: Int = 44
 const WIDTH: Int = 45
@@ -192,6 +198,8 @@ var connected: Int
 var logical_time: Int
 // Whether nothing had a turn since the last wait began.
 var quiet: Bool
+// How many actors have an open order to leave the function that waited.
+var cuts: Int
 var node: Int
 var epochs: [128]Int
 
@@ -587,7 +595,8 @@ uses io:
         if state == EXITED || state == STOPPING:
             return -4
         if channel == 0:
-            if mine.offset(CANCELED as isize).read() != 0:
+            let early = mine.offset(CANCELED as isize).read()
+            if early != 0 && early < SHIELD:
                 return -4
             if mine.offset(LENGTH as isize).read() >= DEPTH:
                 return -2
@@ -1210,7 +1219,68 @@ func release_waiters(slot: Int) -> Int:
         at = next
     return slot
 
+// A stopped actor and a canceled task that has no result to give end from inside. Its wait gives
+// it an order. The code behind each call that can wait takes the order, runs the cleanups of its
+// function and gives the order again to its caller. A cleanup waits as at a normal end.
+func order(slot: Int) -> Int:
+    let early = get(slot, CANCELED)
+    if early & ORDER == 0:
+        put(slot, CANCELED, early | ORDER)
+        cuts += 1
+    return 1
+
+func drop_order(slot: Int) -> Int:
+    let early = get(slot, CANCELED)
+    if early & ORDER != 0:
+        put(slot, CANCELED, early - ORDER)
+        cuts -= 1
+    return slot
+
+// Whether the present actor has no order. The cleanups that follow the order have a shield.
+pub func unordered() -> Bool:
+    if get(current, CANCELED) & ORDER == 0:
+        return true
+    drop_order(current)
+    shield()
+    return false
+
+pub func shield() -> Int:
+    return put(current, CANCELED, get(current, CANCELED) + SHIELD)
+
+pub func unshield() -> Int:
+    return put(current, CANCELED, get(current, CANCELED) - SHIELD)
+
+pub func cut() -> Int:
+    unshield()
+    return order(current)
+
+// Whether a wait gives no result, because the task is canceled or the actor has an order.
+func halted(slot: Int) -> Bool:
+    return get(slot, CANCELED) & (3 | ORDER) != 0
+
+func set_canceled(slot: Int, how: Int) -> Int:
+    return put(slot, CANCELED, get(slot, CANCELED) & -4 | how)
+
+@cfg(scheduler = "serial")
+func parked(slot: Int) -> Bool:
+    return slot != current
+
+// The first reason stays. An actor without a turn so far holds nothing and ends at once.
 func stopping(slot: Int, code: Int) -> Int:
+    let early = get(slot, CANCELED)
+    if get(slot, STATE) == STOPPING:
+        return 0
+    if get(slot, STARTED) != 0:
+        if early & ASKED != 0:
+            return 0
+        put(slot, CANCELED, early | ASKED)
+        put(slot, REASON, code)
+        if early < SHIELD && parked(slot):
+            order(slot)
+            if get(slot, STATE) != RUNNING:
+                leave_wait(slot)
+                runnable(slot)
+        return 0
     leave_wait(slot)
     clear_timer(slot)
     put(slot, STATE, STOPPING)
@@ -1292,10 +1362,12 @@ func run_entry() -> Int:
 func trampoline() -> Int
 uses io, runtime:
     let code = run_entry()
-    if get(current, STATE) == STOPPING:
-        terminate(current, get(current, REASON))
-    else:
-        terminate(current, code)
+    var reason = code
+    if get(current, CANCELED) != 0:
+        drop_order(current)
+        if get(current, CANCELED) & ASKED != 0:
+            reason = get(current, REASON)
+    terminate(current, reason)
     schedule()
     return abort()
 
@@ -1517,9 +1589,10 @@ pub func actor_status_raw(peer: actor) -> StatusCode:
     if slot < 0:
         return StatusCode(result: missing(peer), status_code: 11)
     var code = 2
-    if get(slot, CANCELED) != 0:
+    if get(slot, CANCELED) & 3 != 0:
         code = 9
-    else if get(slot, STATE) == STOPPING:
+    else if get(slot, STATE) == STOPPING ||
+       get(slot, CANCELED) & ASKED != 0 && get(slot, STATE) != EXITED:
         code = 6
     else if get(slot, STATE) == EXITED:
         code = 7
@@ -1987,8 +2060,12 @@ uses io, runtime:
 func park_at(reason: Int, until: i64, bounded: Bool) -> Int
 uses io, runtime:
     init()
-    if get(current, CANCELED) != 0 && reason != CHILD && reason != FUTURE:
-        return 1
+    let early = get(current, CANCELED)
+    if early != 0:
+        if early & ASKED != 0 && early < SHIELD:
+            return order(current)
+        if early & 3 != 0 && reason != CHILD && reason != FUTURE:
+            return 1
     put(current, STATE, reason)
     if bounded:
         arm_actor(current, until)
@@ -2057,7 +2134,7 @@ uses io, runtime:
 
 pub func recv_poll() -> Delivery
 uses io:
-    if get(current, CANCELED) != 0:
+    if get(current, CANCELED) != 0 && halted(current):
         return Delivery(error: 1, value: 0, tag: 0)
     let row = pop(0)
     if row < 0:
@@ -2090,24 +2167,75 @@ func message_word(row: Int, i: Int) -> i64:
     set_cargo(row + i, 0i64)
     return value
 
+func no_payload() -> Payload:
+    return Payload(tag: -1, a: 0i64, b: 0i64, c: 0i64, d: 0i64, e: 0i64, f: 0i64, g: 0i64,
+        h: 0i64,
+        backing: 0i64)
+
+// A typed receive has no value for a canceled task, so the task ends like a stopped actor. In a
+// cleanup it waits for mail.
+func takes_mail() -> Bool
+uses io, runtime:
+    if get(current, CANCELED) < SHIELD:
+        order(current)
+        return false
+    while get(current, LENGTH) == 0:
+        put(current, STATE, MESSAGE)
+        schedule()
+    return true
+
+// Mail of another type ends only its receiver. The code behind the receive names the type.
+func wrong_mail(row: Int) -> Payload
+uses io:
+    if row < 0:
+        abort()
+    abandon(row)
+    var early = get(current, CANCELED) | WRONG
+    if load(current, MAILBOX) != 0u64:
+        early = early | 3
+    else:
+        early = early | ASKED
+        put(current, REASON, 70)
+    put(current, CANCELED, early)
+    order(current)
+    return no_payload()
+
+pub func mistyped() -> Bool:
+    return get(current, CANCELED) & WRONG != 0
+
+@cfg(actor_host = "relay")
+func tell(line: borrow String) -> Int
+uses io:
+    unsafe:
+        core.fiber_syscall(1, 2, line.ptr, line.len)
+    return 0
+
+// Nothing is left of the program without its main actor, and a cleanup has no way out.
+pub func end_mistyped(line: borrow String) -> Int
+uses io, link:
+    tell(line)
+    let early = get(current, CANCELED)
+    if current == 0 || early >= SHIELD:
+        abort()
+    return put(current, CANCELED, early - WRONG)
+
 pub func recv_typed(shape: u64, schema: Int, transport: Int) -> Payload
 uses io, runtime:
     if get(current, LENGTH) == 0:
         park(MESSAGE, 0, false)
+    if get(current, CANCELED) != 0 && !takes_mail():
+        return no_payload()
     let row = pop(0)
-    if row < 0 || note(row + 2) != 7 || transport != 1 && address(origin(row)) != 0:
-        abort()
-    if transport < 0 && note(row + 5) != transport:
-        abort()
-    if transport >= 0 && note(row + 5) != 0:
-        abort()
+    if row < 0 || note(row + 2) != 7 || transport != 1 && address(origin(row)) != 0 ||
+       transport < 0 && note(row + 5) != transport || transport >= 0 && note(row + 5) != 0:
+        return wrong_mail(row)
     let tag = note(row + 3) - (schema & -256)
     let n = arity(shape, tag)
     var expected = schema & 255
     if transport < 0:
         expected = n
     if n < 0 || expected != note(row + 4):
-        abort()
+        return wrong_mail(row)
     let backing = snapshot_base(row)
     set_note(row + 6, 0)
     var i = n
@@ -2130,7 +2258,7 @@ uses io, runtime:
 func system_result(empty: Int) -> Event:
     var row: Int = -1
     var status = empty
-    if get(current, CANCELED) != 0:
+    if get(current, CANCELED) != 0 && halted(current):
         status = 3
     else:
         row = pop(1)
@@ -2196,9 +2324,9 @@ func settle_group(group: Int) -> Int:
     let now = canceled_now(group)
     var slot: Int = 1
     while group != 0 && slot < extent:
-        if get(slot, GROUP) == group && get(slot, CANCELED) == 1 &&
+        if get(slot, GROUP) == group && get(slot, CANCELED) & 3 == 1 &&
            (now || get(slot, STATE) != EXITED):
-            put(slot, CANCELED, 3)
+            set_canceled(slot, 3)
         slot += 1
     return group
 
@@ -2211,9 +2339,10 @@ uses io, runtime:
     if slot <= 0 || load(slot, PARENT) != owner && load(slot, COLLECTOR) != owner:
         return RawTaskResult(error: 3, value: 0)
     let group = get(slot, GROUP)
-    if mode != 2 && get(slot, CANCELED) == 1 && (get(slot, STATE) != EXITED || canceled_now(group)):
+    if mode != 2 && get(slot, CANCELED) & 3 == 1 &&
+       (get(slot, STATE) != EXITED || canceled_now(group)):
         if group == 0 || group_closing[group & 7] == 0:
-            put(slot, CANCELED, 3)
+            set_canceled(slot, 3)
             settle_group(group)
     if get(slot, STATE) != EXITED && mode != 2:
         await_actor(slot)
@@ -2224,7 +2353,7 @@ uses io, runtime:
         store(slot, PARENT, 0u64)
         release_slot(slot)
         store(slot, COLLECTOR, 0u64)
-    if get(slot, CANCELED) == 3:
+    if get(slot, CANCELED) & 3 == 3:
         return RawTaskResult(error: 1, value: 0)
     return RawTaskResult(error: 0, value: get(slot, REASON))
 
@@ -2253,7 +2382,7 @@ uses io, runtime:
     return task_result(ticket, 0, 2)
 
 pub func task_is_canceled() -> Int:
-    if get(current, CANCELED) != 0:
+    if get(current, CANCELED) & 3 != 0:
         return 1
     return 0
 
@@ -2327,11 +2456,11 @@ uses io, runtime:
         if result.error == 0:
             unsafe:
                 return result_area(slot) as usize as u64
-        if result.error != 1:
+        if result.error != 1 && get(current, CANCELED) & ORDER == 0:
             abort()
     else if ticket != -2i64:
         abort()
-    if stopped < 0:
+    if stopped < 0 && get(current, CANCELED) & ORDER == 0:
         abort()
     // Slot zero is the root, never a worker. A canceled join without a
     // launched worker still has a complete outcome with no stale payload.
@@ -2351,10 +2480,11 @@ pub func task_group_cancel(group: Int) -> Int:
     while slot < extent:
         // An actor that ended, was stopped or waits for its last futures never runs again.
         let state = get(slot, STATE)
-        if get(slot, GROUP) == group && state != EXITED && state != STOPPING:
-            put(slot, CANCELED, 1)
+        let lives = state != EXITED && state != STOPPING && get(slot, CANCELED) & ASKED == 0
+        if get(slot, GROUP) == group && lives:
+            set_canceled(slot, 1)
             if slot == current:
-                put(slot, CANCELED, 2)
+                set_canceled(slot, 2)
             if slot != current && state != CHILD && state != FUTURE:
                 runnable(slot)
         slot += 1
@@ -2380,6 +2510,9 @@ uses io, runtime:
             // A closed group's final result remains pollable until the ticket
             // is consumed or the slot generation changes.
             store(slot, COLLECTOR, identity(current))
+            if get(current, CANCELED) & ORDER != 0:
+                group_closing[group & 7] = 0
+                return 1
         slot += 1
     group_closing[group & 7] = 0
     forget_cancel(group)
@@ -2392,6 +2525,9 @@ pub func cooperate() -> Int
 uses io, runtime:
     init()
     put(current, CANCELING, 0)
+    let early = get(current, CANCELED)
+    if early & ASKED != 0 && early < SHIELD:
+        return order(current)
     return schedule()
 
 @cfg(futures = "disabled")

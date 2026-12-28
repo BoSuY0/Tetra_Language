@@ -28,7 +28,7 @@ import check.writeback as writeback
 var results: [65536]u8
 var indirect: [65536]u8
 var payloads: [131072]u8
-var allowed: [132096]u8
+var allowed: column.Table
 var epochs: ptr
 var epoch: Int
 var checking: [65536]u8
@@ -547,6 +547,14 @@ uses io:
     var cleanup = false
     var i = head + 1
     while i < limit:
+        if !in_island:
+            // Nothing between two mentions of the slot matters.
+            var until = limit
+            if i <= start:
+                until = start
+            i = ir.next_mention(i, until, slot)
+            if i == limit:
+                break
         let tag = ir.op(i)
         if in_island && stack.leader(i):
             return 0
@@ -1090,25 +1098,37 @@ uses io:
         return ir.arg(i) == 3 || ir.arg(i) == 14 || strings.concat(i)
     return ir.op(i) == ir.CALL && sym.typ(ir.arg(i)) == 3 && maker(ir.arg(i), depth)
 
-// A byte view needs a length prefix on this target. When its only use is
-// an immediate deep copy, give that copy the fresh storage directly.
-func copy_view(head: Int, limit: Int, i: Int) -> Int:
+// A String of its own whose only use is a copy at once: the copy gets that memory directly. A
+// byte view is one too, because it needs a length prefix on this target. A view without a name
+// gives its memory back right behind the copy.
+func copy_fresh(head: Int, limit: Int, i: Int) -> Int:
+    if ir.arg(i) != 14 && ir.arg(i) != 3 || ir.aux(i) != 0:
+        return i
     if i + 3 >= limit || ir.op(i + 1) != ir.SAVE || ir.arg(i + 1) >= 0 ||
        ir.op(i + 2) != ir.LOCAL || ir.arg(i + 2) != ir.arg(i + 1) ||
-       ir.op(i + 3) != ir.STRING_COPY || ir.arg(i + 3) != 3 || ir.aux(i + 3) != 0 ||
-       stack.targeted(i + 1) || stack.targeted(i + 2) || stack.targeted(i + 3):
+       ir.op(i + 3) != ir.STRING_COPY || ir.arg(i + 3) != 3 || ir.aux(i + 3) != 0:
         return i
     let temp = ir.arg(i + 1)
-    var p = head + 1
-    while p < limit:
-        if (p < i || p > i + 3) && ir.arg(p) == temp &&
+    var last = i + 3
+    if last + 3 < limit && ir.op(last + 1) == ir.REF && ir.arg(last + 1) == temp &&
+       ir.op(last + 2) == ir.COLLECTION && ir.arg(last + 2) == ir.RETIRE_TEXT &&
+       ir.op(last + 3) == ir.POP:
+        last += 3
+    for p in (i + 1)..<(last + 1):
+        if stack.targeted(p):
+            return i
+    for p in (head + 1)..<limit:
+        if (p < i || p > last) && ir.arg(p) == temp &&
            (ir.op(p) == ir.LOCAL || ir.op(p) == ir.SAVE ||
            ir.op(p) == ir.REF && !members.local_site(p + 1)):
             return i
-        p += 1
-    // Without a store the releases of the view find no owner and go too.
-    stack.remove(i, i + 3)
-    return ir.patch(i + 3, 14)
+    // Without a store the releases of a view with a name find no owner and go too.
+    let kind = ir.arg(i)
+    let depth = stack.height(i)
+    stack.remove(i, last)
+    ir.rewrite(last, ir.STRING_COPY, kind, 0)
+    stack.set_height(last, depth)
+    return last
 
 func operands(head: Int, i: Int) -> Int
 uses io:
@@ -1231,11 +1251,11 @@ uses io:
             let from = input(origin, base, index, head)
             if from <= head || ir.op(from) != ir.LOCAL || ir.arg(from) >= 0:
                 return i
-            let key = 131072 + ir.arg(from) / 8
-            if column.read(epochs, key) != epoch || allowed[key] != SHARED as u8:
+            let key = place_key(ir.arg(from))
+            if column.read(epochs, key) != epoch || column.at(allowed, key) != SHARED:
                 return i
-            let owner = 131072 + ir.arg(i - 2) / 8
-            if allowed[owner] == 1u8 && column.read(epochs, owner) == epoch &&
+            let owner = place_key(ir.arg(i - 2))
+            if column.at(allowed, owner) == 1 && column.read(epochs, owner) == epoch &&
                ir.share_site(from + 1):
                 ir.patch(from + 1, ir.RETAIN)
                 return i
@@ -1991,6 +2011,33 @@ func hands_on(id: Int) -> Bool:
             return true
     return false
 
+// The question that runs now, or zero, and the last one. For each value there is the depth at which
+// a question asked for it: the same value at a greater depth can only add what is known already.
+var question: Int
+var questions: Int
+var asked: ptr
+
+// The first time that this question comes to the value, or from less far away.
+func new_place(last: Int, depth: Int) -> Bool
+uses io:
+    let nil: ptr = 0
+    if asked == nil || last >= column.get(asked, -1):
+        asked = column.fitted(asked, ir.pc() + 2)
+    let known = column.get(asked, last)
+    if known >> 4 == question && known & 15 <= depth:
+        return false
+    column.set(asked, last, question << 4 | depth)
+    return true
+
+// The proof of a new value asks its own questions.
+func fresh_there(head: Int, last: Int) -> Bool
+uses io:
+    let kept = question
+    question = 0
+    let result = fresh(head, last, 0)
+    question = kept
+    return result
+
 // The function whose result is this value, or zero. The place for the value can already be
 // computed above it.
 func called(head: Int, last: Int) -> Int:
@@ -2009,6 +2056,16 @@ func foreign(head: Int, last: Int, slices: Bool, depth: Int) -> Bool
 uses io:
     if depth > 8 || last <= head || ir.op(last) == ir.TEXT:
         return false
+    if question != 0:
+        return new_place(last, depth) && foreign_here(head, last, slices, depth)
+    questions += 1
+    question = questions
+    let result = new_place(last, depth) && foreign_here(head, last, slices, depth)
+    question = 0
+    return result
+
+func foreign_here(head: Int, last: Int, slices: Bool, depth: Int) -> Bool
+uses io:
     let made = made_record(head, last)
     if made != 0 && ir.op(made) == ir.CALL && lends(ir.arg(made), slices) &&
        hands_on(ir.arg(made)):
@@ -2019,7 +2076,7 @@ uses io:
         return false
     if given_guard(last) != 0 && lent_under(head, given_guard(last), slices, depth + 1):
         return true
-    if !disarmed(last) && fresh(head, last, 0):
+    if !disarmed(last) && fresh_there(head, last):
         return false
     var i = value_start(head, last)
     while i <= last:
@@ -2041,14 +2098,21 @@ uses io:
         i += 1
     return false
 
-// Whether this value is another name for a String of an inout argument or of a global.
+// Whether this value is another name for a String of an inout argument, of a global, of a list
+// or of a record behind an address. A text that has left its place there has no other name.
 func names_outer(head: Int, last: Int, depth: Int) -> Bool:
     if depth > 8 || last <= head:
         return false
     if ir.op(last) == ir.GLOBAL:
         return true
     if ir.op(last) == ir.DEREF:
-        return ir.op(last - 1) == ir.LOCAL && ir.arg(last - 1) > 0
+        return ir.aux(last) != ir.HANDOFF
+    if ir.op(last) == ir.FIELD && ir.aux(last) == 0:
+        var base = last
+        while base > head && ir.op(base) == ir.FIELD:
+            base -= 1
+        return ir.op(base) == ir.DEREF && ir.aux(base) != ir.HANDOFF ||
+            ir.op(base) == ir.LOCAL && ir.arg(base) > 0 && ir.aux(base) != ir.HANDOFF
     if ir.op(last) != ir.LOCAL || ir.arg(last) >= 0 || ir.aux(last) != 0:
         return false
     for i in head + 2..<end(head):
@@ -2089,6 +2153,8 @@ uses io:
 
 func forwards(head: Int, slices: Bool) -> Bool
 uses io:
+    if catalog.copies(ir.aux(head)):
+        return false
     var i = head + 1
     while i < ir.pc() && ir.op(i) != ir.ENTER:
         if ir.op(i) == ir.RET && ir.aux(i) > head && ir.aux(i) <= i &&
@@ -2215,7 +2281,7 @@ uses io:
             break
         pc += 1
     forwarding = column.reserve(524288)
-    epochs = column.reserve(132096)
+    epochs = column.reserve(SLOT_KEYS)
     copy_global_names()
     notes = column.reserve(ir.pc() + 2)
     settle_results()
@@ -2273,8 +2339,11 @@ uses io:
                 continue
             if strings.concat(i):
                 operands(head, i)
-            else if ir.op(i) == ir.STRING_COPY && ir.arg(i) == 14:
-                copy_view(head, limit, i)
+            else if ir.op(i) == ir.STRING_COPY:
+                let last = copy_fresh(head, limit, i)
+                if last != i:
+                    i = last
+                    continue
             else if ir.op(i) == ir.COLLECTION && ir.arg(i) == members.TEXT_REPLACE:
                 if ir.op(i - 1) != ir.ARRAY && !incoming(head, ir.arg(i - 1), 0, true):
                     ir.patch(i, members.TEXT_REPLACE | members.OMIT)
@@ -2311,36 +2380,37 @@ uses io:
                 var offset = ir.arg(i - 2)
                 if members.local_site(i):
                     offset = ir.arg(i - 1)
-                let key = 131072 + offset / 8
+                let key = place_key(offset)
                 if column.read(epochs, key) != epoch:
                     column.write(epochs, key, epoch)
-                    allowed[key] = 0u8
+                    column.put(allowed, key, 0)
                     if members.local_site(i):
                         if offset < 0 || incoming(head, offset, 0, false):
-                            allowed[key] = private_buffer(head, limit, offset, 0, false) as u8
-                        if allowed[key] == SHARED as u8:
+                            column.put(allowed, key, private_buffer(head, limit, offset, 0, false))
+                        if column.at(allowed, key) == SHARED:
                             aliases = true
                     else if confined(head, limit, offset, 0):
-                        allowed[key] = 1u8
+                        column.put(allowed, key, 1)
                     else if moved_record(head, limit, offset):
-                        allowed[key] = 2u8
-                let unwind = allowed[key] == 0 && (members.local_site(i) ||
+                        column.put(allowed, key, 2)
+                let unwind = column.at(allowed, key) == 0 && (members.local_site(i) ||
                     ir.arg(i) == members.LEAVE) && early_exit(head, limit, offset, i)
-                let field = allowed[key] == 0 && ir.arg(i) == members.LEAVE &&
+                let field = column.at(allowed, key) == 0 && ir.arg(i) == members.LEAVE &&
                     pending_field(head, limit, offset, i)
                 // The island, not the local, owns storage before the
                 // unconditional transition to the first heap allocation.
                 var external = false
-                if members.local_site(i) && allowed[key] == ADOPTED as u8:
+                if members.local_site(i) && column.at(allowed, key) == ADOPTED:
                     let prior = stored_at(head, i + 1, offset)
                     external = prior > head && ir.op(prior - 1) == ir.ISLAND_TAKE
-                let text = allowed[key] == 0 && members.site(i) && replaced_text(head, offset, i)
-                if external || allowed[key] == 0 && !unwind && !field && !text ||
-                   allowed[key] == 2u8 && ir.arg(i) != members.REPLACE:
+                let text = column.at(allowed, key) == 0 && members.site(i) &&
+                    replaced_text(head, offset, i)
+                if external || column.at(allowed, key) == 0 && !unwind && !field && !text ||
+                   column.at(allowed, key) == 2 && ir.arg(i) != members.REPLACE:
                     ir.patch(i, ir.arg(i) | members.OMIT)
-                else if allowed[key] == PRIVATE as u8 && members.local_site(i):
+                else if column.at(allowed, key) == PRIVATE && members.local_site(i):
                     ir.patch(i, ir.PRIVATE_RELEASE)
-                else if allowed[key] == MUTABLE_TEXT as u8 && members.local_site(i):
+                else if column.at(allowed, key) == MUTABLE_TEXT && members.local_site(i):
                     ir.patch(i, ir.RETIRE_TEXT)
             i += 1
         if aliases:
@@ -2354,8 +2424,8 @@ uses io:
         i = head + 1
         while i + 3 < limit:
             if ir.op(i) == ir.LOCAL && ir.share_site(i + 2) && snapshot(head, limit, i, 0):
-                let record_key = 131072 + ir.arg(i) / 8
-                if column.read(epochs, record_key) == epoch && allowed[record_key] == 1u8:
+                let record_key = place_key(ir.arg(i))
+                if column.read(epochs, record_key) == epoch && column.at(allowed, record_key) == 1:
                     let slot = ir.arg(i + 3)
                     var k = i + 4
                     while k + 2 < limit:

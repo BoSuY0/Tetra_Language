@@ -81,14 +81,14 @@ uses io:
         return 0
     let signals = host.debug() || guarded()
     let unit = catalog.faults(signals)
-    reporter = ir.request(actors.adapter(unit, "report_failure"))
+    reporter = ir.enter(actors.adapter(unit, "report_failure"))
     if signals:
-        setup = ir.request(actors.adapter(unit, "install_signals"))
-        receive = ir.request(actors.adapter(unit, "on_signal"))
+        setup = ir.enter(actors.adapter(unit, "install_signals"))
+        receive = ir.enter(actors.adapter(unit, "on_signal"))
         if guards:
-            stack = ir.request(actors.adapter(unit, "main_stack"))
+            stack = ir.enter(actors.adapter(unit, "main_stack"))
         if children:
-            alternate = ir.request(actors.adapter(unit, "install_alt"))
+            alternate = ir.enter(actors.adapter(unit, "install_alt"))
         let scheduler = catalog.actor_unit()
         if scheduler != 0:
             fibers = table(scheduler, "tops")

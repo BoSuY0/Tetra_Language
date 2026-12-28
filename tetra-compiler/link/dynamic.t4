@@ -3,6 +3,7 @@
 // RELRO. An address has 8 or 4 bytes, and so have the rows of the tables their sizes.
 module link.dynamic
 
+import base.column as column
 import check.lexer as lex
 import lib.core.wire as wire
 import check.code as ir
@@ -24,9 +25,9 @@ var fixed: Bool
 const DATA: Int = 32505856
 const PROVIDER: Int = 32768000
 const STORAGE: Int = 33554432
-var ids: [4096]Int
-var offsets: [4096]Int
-var direct: [4096]Int
+var ids: column.Table
+var offsets: column.Table
+var direct: column.Table
 // Five CLI libraries, twelve desktop dependencies and Vulkan.
 var needed: [18]Int
 var count: Int
@@ -176,11 +177,8 @@ uses io:
                     return false
                 fixed = true
             if sym.value(id) == 0:
-                if count >= 4095:
-                    errors.fail("too many shared symbols")
-                    return false
                 count += 1
-                ids[count] = id
+                column.put(ids, count, id)
                 sym.bind(id, count)
         i += 1
     if !active():
@@ -344,7 +342,7 @@ func exports() -> Int:
 func resolved() -> Bool:
     var i: Int = 1
     while i <= count:
-        if direct[i] == 0:
+        if column.at(direct, i) == 0:
             return false
         i += 1
     return true
@@ -358,24 +356,24 @@ uses io:
     while kind <= 4:
         i = 1
         while i <= original:
-            let token = sym.body(ids[i])
+            let token = sym.body(column.at(ids, i))
             if provider(token) == kind:
                 let bit = 1 << kind
                 if providers & bit == 0:
                     count = obj.surface(base(), DATA, count, kind, PROVIDER)
                     providers = providers | bit
-                direct[i] = obj.exported(token)
+                column.put(direct, i, obj.exported(token))
             i += 1
         kind += 1
     i = 1
     while i <= count:
         if i > original:
             imports.require(i, 0, 0)
-        else if direct[i] == 0:
+        else if column.at(direct, i) == 0:
             var type0 = 2
-            if sym.kind(ids[i]) == sym.C_STATIC:
+            if sym.kind(column.at(ids, i)) == sym.C_STATIC:
                 type0 = 1
-            imports.require(i, sym.body(ids[i]), type0)
+            imports.require(i, sym.body(column.at(ids, i)), type0)
         i += 1
     let strings = bin.pos()
     bin.byte0(0)
@@ -405,11 +403,11 @@ uses io:
     imports.finish()
     i = 1
     while i <= count:
-        offsets[i] = bin.pos() - strings
+        column.put(offsets, i, bin.pos() - strings)
         if i > original:
             bin.append(obj.imported(i))
-        else if direct[i] == 0:
-            let symbol = sym.body(ids[i])
+        else if column.at(direct, i) == 0:
+            let symbol = sym.body(column.at(ids, i))
             bin.append(corpus.view(lex.begin(symbol), lex.end(symbol) - lex.begin(symbol)))
         bin.byte0(0)
         i += 1
@@ -419,9 +417,9 @@ uses io:
     i = 1
     while i <= count:
         var information = 0x12
-        if i <= original && sym.kind(ids[i]) == sym.C_STATIC:
+        if i <= original && sym.kind(column.at(ids, i)) == sym.C_STATIC:
             information = 0x11
-        symbol(offsets[i], information, 0, 0)
+        symbol(column.at(offsets, i), information, 0, 0)
         i += 1
     let total = count + exports()
     // A single SysV bucket chains imports and C definitions in dynsym order.
@@ -442,7 +440,7 @@ uses io:
     let rela = align(8)
     i = 1
     while i <= count:
-        if direct[i] == 0:
+        if column.at(direct, i) == 0:
             update(placed(DATA) + (i - 1) * word_bytes(), i)
         i += 1
     let relocations = bin.pos() - rela
@@ -450,7 +448,7 @@ uses io:
     let page = align(4096)
     i = 0
     while i < count:
-        addr(direct[i + 1])
+        addr(column.at(direct, i + 1))
         i += 1
     let table = bin.pos()
     i = 0

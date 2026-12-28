@@ -8,9 +8,9 @@
 // `strained=N` in front of the arguments lets the allocation use only N registers and store values
 // as late as it can. Then every program has the rare cases that the rules of cost avoid.
 //
-// It does not judge the nodes themselves, the code of STACKED nodes, and what other functions
-// write into the frame. `--checking-registers` looks for changes by the last two when a program
-// runs. See register_proof.t4, which runs the proof.
+// It does not judge the nodes themselves, the code of STACKED and VECTORS nodes, and what other
+// functions write into the frame. `--checking-registers` looks for changes by the last two when a
+// program runs. See register_proof.t4, which runs the proof.
 module main
 
 import base.argv as argv
@@ -33,7 +33,7 @@ import check.symbols as sym
 import codegen.abi as abi
 import codegen.collections as collections
 import codegen.storage as storage
-import codegen.x64 as x64
+import codegen.nodes as journal
 import codegen.x64_select as select
 import link.fixups as links
 import opt.machine as machine
@@ -67,35 +67,40 @@ var begin: Int
 var finish: Int
 // The node whose code runs now.
 var present: Int
+// The processor has registers of 32 bits: then all values are words of four bytes. And how many
+// bytes a register has, also as a shift.
+var narrow: Bool
+var word: Int = 8
+var word_shift: Int = 3
 var functions: Int
 var checked: Int
 var wrong: Int
 var last_wrong: Int
 
 func fact(name: Int) -> Int:
-    return x64.journal_at(head + name)
+    return journal.journal_at(head + name)
 
 func part(b: Int, name: Int) -> Int:
-    return x64.journal_at(block_table + b * x64.BLOCK_WORDS + name)
+    return journal.journal_at(block_table + b * journal.BLOCK_WORDS + name)
 
 func node(n: Int, name: Int) -> Int:
-    return x64.journal_at(node_table + n * x64.NODE_WORDS + name)
+    return journal.journal_at(node_table + n * journal.NODE_WORDS + name)
 
 func home(v: Int) -> Int:
-    return x64.journal_at(value_table + (v - 1) * x64.VALUE_WORDS)
+    return journal.journal_at(value_table + (v - 1) * journal.VALUE_WORDS)
 
 func always_home(v: Int) -> Bool:
-    return x64.journal_at(value_table + (v - 1) * x64.VALUE_WORDS + 1) != 0
+    return journal.journal_at(value_table + (v - 1) * journal.VALUE_WORDS + 1) != 0
 
 func byte(at: Int) -> Int
 uses io:
     if at < begin || at >= finish:
-        let one = x64.common_byte(at)
+        let one = journal.common_byte(at)
         if one < 0:
             complain("the code goes on outside of the function")
             return 0
         return one
-    return x64.journal_at(fact(CODE) + at - begin)
+    return journal.journal_at(fact(CODE) + at - begin)
 
 // One message for each function.
 func complain(message: borrow String) -> Int
@@ -131,8 +136,12 @@ func broken() -> Bool:
 
 func prove() -> Int
 uses io:
+    if host.i386():
+        narrow = true
+        word = 4
+        word_shift = 2
     var at = 0
-    let end = x64.journal_length()
+    let end = journal.journal_length()
     while at < end:
         head = at
         functions += 1
@@ -141,9 +150,9 @@ uses io:
         nodes = fact(NODES)
         begin = fact(BEGIN)
         finish = fact(END)
-        value_table = head + x64.HEAD
-        block_table = value_table + values * x64.VALUE_WORDS
-        node_table = block_table + blocks * x64.BLOCK_WORDS
+        value_table = head + journal.HEAD
+        block_table = value_table + values * journal.VALUE_WORDS
+        node_table = block_table + blocks * journal.BLOCK_WORDS
         prove_function()
         at = fact(LENGTH)
     return wrong
@@ -165,9 +174,9 @@ uses alloc, io, islands, mem:
     process.enter()
     read_strain()
     options.read()
-    if host.kind() != host.BUILD || host.multiple() || host.target_id() != 1:
-        return errors.fail("expected a build for linux-x64")
-    x64.keep_journal()
+    if host.kind() != host.BUILD || host.multiple() || !host.x64() && !host.i386():
+        return errors.fail("expected a build for x64 or x86")
+    journal.keep_journal()
     var capsule = -1
     if !context.prepare():
         capsule = finder.manifest()

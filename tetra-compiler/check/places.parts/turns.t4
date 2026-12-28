@@ -15,6 +15,9 @@ pub const CHANGED: Int = -3
 pub const HANDED: Int = -4
 // Nothing ends: on this path the binding has lenders up to the one that the offset names.
 const LENDERS: Int = -5
+// Nothing ends: a list of the binding changes, which an earlier turn can have put there. The name
+// is the number of the change and the owner is zero.
+const PASSED: Int = -6
 const OWNER: Int = 0
 const NAME: Int = 1
 const KEY: Int = 2
@@ -39,15 +42,28 @@ const LATE_LOOP: Int = 4
 const LATE_ROW: Int = 5
 var late_count: Int
 var late_table: column.Table
+// The reads of one binding, the oldest first.
+var late_heads: column.Table
+var late_tails: column.Table
+var late_chain: column.Table
+var event_count: Int
+var event_first: column.Table
+var fresh_count: Int
+var fresh_slots: column.Table
 // A binding that gives its value to the present expression, the token and the loop.
 var handed_count: Int
 var handed_table: column.Table
 // The assignment that gives its binding a value now, or zero for a new binding.
 var supplanting: Int
 
-func forget_turns() -> Int:
+func forget_turns() -> Int
+uses io:
     storage_count = 0
-    late_count = 0
+    event_count = 0
+    fresh_count = 0
+    while late_count > 0:
+        column.put(late_heads, late(late_count, READER), 0)
+        late_count -= 1
     handed_count = 0
     supplanting = 0
     return 0
@@ -78,12 +94,12 @@ pub func outlive(slot: Int, end: Int, t: Int) -> Int
 uses io:
     if reached(slot, 0) > loop_depth:
         return slot
-    var i = heads[slot] as Int
-    while i > loop_base && reasons[i] != RESTORE as u8:
-        if reasons[i] == STALE as u8 && same_end(-16384 - paths[i], end):
+    var i = head(slot)
+    while i > loop_base && column.at(reasons, i) != RESTORE:
+        if column.at(reasons, i) == STALE && same_end(LOAN - column.at(paths, i), end):
             return slot
-        i = previous[i] as Int
-    return record(slot, -16384 - end, STALE, t)
+        i = column.at(previous, i)
+    return record(slot, LOAN - end, STALE, t)
 
 // The value of the present expression comes from this binding. Find what earlier turns can have
 // left in it, because an assignment can give it another value at once.
@@ -94,12 +110,13 @@ uses io:
     let d = reached(source, 0)
     if d <= loop_depth:
         hand_over(source, d, t)
-    var i = heads[source] as Int
-    while i > loop_marks[1] && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
-        if reasons[i] == STALE as u8 && storage(-16384 - paths[i], KEY) == HANDED:
-            let end = -16384 - paths[i]
+    var i = head(source)
+    while i > column.at(loop_marks, 1) &&
+       !(column.at(reasons, i) == RESTORE && covers(column.at(paths, i), LOAN)):
+        if column.at(reasons, i) == STALE && storage(LOAN - column.at(paths, i), KEY) == HANDED:
+            let end = LOAN - column.at(paths, i)
             hand_over(storage(end, OWNER), storage(end, OFFSET), t)
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return source
 
 func hand_over(owner: Int, d: Int, t: Int) -> Int
@@ -118,12 +135,13 @@ uses io:
         add_lender(slot, lender, t)
     var from = supplanting
     if from == 0:
-        from = tokens[slot]
+        from = column.at(tokens, slot)
     supplanting = 0
     while handed_count != 0 && column.at(handed_table, handed_count * 3 + 2) > from:
         let owner = column.at(handed_table, handed_count * 3)
         let d = column.at(handed_table, handed_count * 3 + 1)
-        record(slot, -16384 - storage_ends(65536 + owner, tokens[owner], HANDED, d, 0, t), STALE, t)
+        record(slot, LOAN - storage_ends(65536 + owner, column.at(tokens, owner), HANDED, d, 0, t),
+            STALE, t)
         handed_count -= 1
     return slot
 
@@ -133,19 +151,19 @@ pub func add_lender(slot: Int, lender: Int, t: Int) -> Int
 uses io:
     if loop_depth == 0 || slot > repeated:
         return slot
-    return record(slot, -16384 - storage_ends(65536, 0, LENDERS, lender, 0, t), STALE, t)
+    return record(slot, LOAN - storage_ends(65536, 0, LENDERS, lender, 0, t), STALE, t)
 
 // The newest lender that the binding has got in this loop on the present path, or zero.
 pub func path_lender(slot: Int) -> Int
 uses io:
     var newest = 0
-    var i = heads[slot] as Int
+    var i = head(slot)
     while loop_depth != 0 && i > loop_base:
-        if reasons[i] == STALE as u8 && storage(-16384 - paths[i], KEY) == LENDERS:
-            let lender = storage(-16384 - paths[i], OFFSET)
+        if column.at(reasons, i) == STALE && storage(LOAN - column.at(paths, i), KEY) == LENDERS:
+            let lender = storage(LOAN - column.at(paths, i), OFFSET)
             if lender > newest:
                 newest = lender
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return newest
 
 // The value of the expression from this token on goes to a new owner.
@@ -164,9 +182,9 @@ uses io:
     if id <= 65536:
         return id
     supplanting = t
-    if loop_depth != 0 && id - 65536 <= repeated && heads[id - 65536] == 0:
+    if loop_depth != 0 && id - 65536 <= repeated && head(id - 65536) == 0:
         return record(id - 65536, t, RESTORE, t)
-    return replace(id, t)
+    return replace(id, t, false)
 
 func same_end(a: Int, b: Int) -> Bool
 uses io:
@@ -180,23 +198,32 @@ uses io:
     let d = reached(slot, t)
     if d > loop_depth:
         return slot
-    var i = heads[slot] as Int
-    while i > loop_marks[d] && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
-        if reasons[i] == STALE as u8 && storage(-16384 - paths[i], KEY) > HANDED:
-            note_late(slot, -16384 - paths[i], t, d)
-        i = previous[i] as Int
+    var i = head(slot)
+    while i > column.at(loop_marks, d) &&
+       !(column.at(reasons, i) == RESTORE && covers(column.at(paths, i), LOAN)):
+        if column.at(reasons, i) == STALE && storage(LOAN - column.at(paths, i), KEY) > HANDED:
+            note_late(slot, LOAN - column.at(paths, i), t, d)
+        i = column.at(previous, i)
     return slot
 
 func note_late(slot: Int, end: Int, t: Int, d: Int) -> Int
 uses io:
-    for i in 1..=late_count:
-        if late(i, READER) == slot && late(i, LATE_END) == end &&
-           late(i, READER_NAME) == tokens[slot] && late(i, LATE_LOOP) <= d:
+    var i = column.at(late_heads, slot)
+    while i != 0:
+        if late(i, LATE_END) == end && late(i, READER_NAME) == column.at(tokens, slot) &&
+           late(i, LATE_LOOP) <= d:
             return i
+        i = column.at(late_chain, i)
     late_count += 1
+    column.put(late_chain, late_count, 0)
+    if column.at(late_heads, slot) == 0:
+        column.put(late_heads, slot, late_count)
+    else:
+        column.put(late_chain, column.at(late_tails, slot), late_count)
+    column.put(late_tails, slot, late_count)
     let row = late_count * LATE_ROW
     column.put(late_table, row + READER, slot)
-    column.put(late_table, row + READER_NAME, tokens[slot])
+    column.put(late_table, row + READER_NAME, column.at(tokens, slot))
     column.put(late_table, row + LATE_END, end)
     column.put(late_table, row + LATE_TOKEN, t)
     column.put(late_table, row + LATE_LOOP, d)
@@ -209,11 +236,11 @@ uses io:
     var way = NEXT_TURN
     if leaves:
         way = WAY_OUT
-    var i = heads[slot] as Int
-    while i > loop_base && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
-        if reasons[i] == STALE as u8 && storage(-16384 - paths[i], KEY) != LENDERS:
-            note_late(slot, -16384 - paths[i], way, loop_depth)
-        i = previous[i] as Int
+    var i = head(slot)
+    while i > loop_base && !(column.at(reasons, i) == RESTORE && covers(column.at(paths, i), LOAN)):
+        if column.at(reasons, i) == STALE && storage(LOAN - column.at(paths, i), KEY) != LENDERS:
+            note_late(slot, LOAN - column.at(paths, i), way, loop_depth)
+        i = column.at(previous, i)
     return slot
 
 // A new owner takes a value that an earlier turn can have left in this binding or in another one.
@@ -224,23 +251,185 @@ uses io:
     let d = reached(slot, 0)
     if d <= loop_depth:
         note_late(slot, 0, t, d)
-    var i = heads[slot] as Int
-    while i > loop_marks[1] && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
-        if reasons[i] == STALE as u8 && storage(-16384 - paths[i], KEY) == HANDED:
-            let end = -16384 - paths[i]
+    var i = head(slot)
+    while i > column.at(loop_marks, 1) &&
+       !(column.at(reasons, i) == RESTORE && covers(column.at(paths, i), LOAN)):
+        if column.at(reasons, i) == STALE && storage(LOAN - column.at(paths, i), KEY) == HANDED:
+            let end = LOAN - column.at(paths, i)
             note_late(storage(end, OWNER), 0, t, storage(end, OFFSET))
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return slot
 
 // A list in this binding changes here. An earlier turn can have left it the list of the owner.
 pub func change_late(slot: Int, owner: Int, offset: Int, part: Int, condition: Int, t: Int) -> Int
 uses io:
-    let d = reached(slot, 0)
-    if d > loop_depth || reached(owner, 0) > loop_depth:
+    let d = from_loop(slot, 0)
+    if d > loop_depth || !from_earlier(owner, 0):
         return slot
-    let end = storage_ends(65536 + owner, tokens[owner], CHANGED, offset, part, t)
-    column.put(storage_table, end * END_ROW + CONDITION, condition)
+    let end = storage_ends(65536 + owner, column.at(tokens, owner), CHANGED, offset, part, t)
+    column.put(storage_table, end * END_ROW + CONDITION,
+        writeback.joined(condition, earlier_under(slot, 0)))
     return note_late(slot, end, t, d)
+
+// A binding that got its own value back from a call or from one of its parts in a loop, although
+// its name has a new value then: the outermost loop with a turn that can have left the value, the
+// token and the condition.
+var own_loop: column.Table
+var own_token: column.Table
+var own_under: column.Table
+// The last read of such a binding.
+var own_read: column.Table
+
+pub func keeps_own(slot: Int) -> Bool:
+    let t = column.at(own_token, slot)
+    return loop_depth != 0 && t > column.at(tokens, slot) &&
+        column.at(own_loop, slot) <= loop_depth &&
+        t >= column.at(loop_tokens, column.at(own_loop, slot))
+
+// The outermost loop with a turn that can have left the value that the binding had at this entry.
+func loop_before(slot: Int, note: Int) -> Int:
+    var i = head(slot)
+    while i > column.at(loop_marks, 1) && !(i < note && column.at(reasons, i) == RESTORE &&
+       covers(column.at(paths, i), LOAN)):
+        i = column.at(previous, i)
+    var d = 1
+    while d <= loop_depth && column.at(loop_marks, d) < i:
+        d += 1
+    return d
+
+// The same for the present value or, with an entry, for the one at that time. Without such a turn
+// the result is no loop around here.
+pub func from_loop(slot: Int, note: Int) -> Int:
+    var before = note
+    if before == 0:
+        before = changes + 1
+    let d = loop_before(slot, before)
+    if d > loop_depth && keeps_own(slot):
+        return column.at(own_loop, slot)
+    return d
+
+pub func from_earlier(slot: Int, note: Int) -> Bool:
+    return from_loop(slot, note) <= loop_depth
+
+// The condition under which the value comes from an earlier turn.
+pub func earlier_under(slot: Int, note: Int) -> Int:
+    var before = note
+    if before == 0:
+        before = changes + 1
+    if loop_before(slot, before) <= loop_depth || !keeps_own(slot):
+        return 0
+    return column.at(own_under, slot)
+
+// The new value of the binding is its old one if this condition holds.
+pub func returns_own(slot: Int, condition: Int, t: Int) -> Int
+uses io:
+    if loop_depth == 0 || slot > repeated:
+        return slot
+    var i = head(slot)
+    while i > loop_base &&
+       !(column.at(reasons, i) == RESTORE && covers(column.at(paths, i), LOAN)):
+        i = column.at(previous, i)
+    var d = loop_before(slot, i)
+    var under = condition
+    if keeps_own(slot):
+        under = writeback.either(under, column.at(own_under, slot))
+        if column.at(own_loop, slot) < d:
+            d = column.at(own_loop, slot)
+    if d > loop_depth:
+        return slot
+    column.put(own_loop, slot, d)
+    column.put(own_token, slot, t)
+    column.put(own_under, slot, under)
+    return slot
+
+// A change of a list in its place that a whole turn of a loop can see, and the bindings that have
+// got another value before it in that turn. The binding with the change keeps what it reads.
+func change_event(changed: Int) -> Int
+uses io:
+    event_count += 1
+    column.put(event_first, event_count, fresh_count)
+    for slot in 1..=repeated:
+        if slot == changed || !from_earlier(slot, 0):
+            column.put(fresh_slots, fresh_count, slot)
+            fresh_count += 1
+    column.put(event_first, event_count + 1, fresh_count)
+    return event_count
+
+func fresh_then(event: Int, slot: Int) -> Bool
+uses io:
+    for i in column.at(event_first, event)..<column.at(event_first, event + 1):
+        if column.at(fresh_slots, i) == slot:
+            return true
+    return false
+
+// The list that this binding had when the turn began changes. With the flag that happens under
+// another name, and any binding that shares the list with this one ends. The result is the number
+// of the event.
+pub func change_passed(slot: Int, event: Int, named: Bool, offset: Int, part: Int,
+        condition: Int,
+        t: Int,
+        note: Int,
+        changed: Int) -> Int
+uses io:
+    var at = event
+    if at == 0:
+        at = change_event(changed)
+    var key = PASSED
+    if named:
+        key = CHANGED
+    add_change(slot, at, key, offset, part,
+        writeback.joined(condition, earlier_under(slot, note)), t, from_loop(slot, note))
+    return at
+
+// The result tells whether the fact is new.
+func add_change(slot: Int, event: Int, key: Int, offset: Int, part: Int, condition: Int,
+        t: Int,
+        d: Int) -> Bool
+uses io:
+    var i = next_late(slot, 0)
+    while i != 0:
+        let old = late(i, LATE_END)
+        if old != 0 && storage(old, KEY) == key && storage(old, OWNER) == 0 &&
+           storage(old, NAME) == event && storage(old, PART) == part &&
+           storage(old, OFFSET) == offset:
+            if late(i, LATE_LOOP) > d:
+                column.put(late_table, i * LATE_ROW + LATE_LOOP, d)
+            let row = old * END_ROW + CONDITION
+            let before = column.at(storage_table, row)
+            column.put(storage_table, row, writeback.either(before, condition))
+            return column.at(storage_table, row) != before
+        i = next_late(slot, i)
+    let end = storage_ends(65536, event, key, offset, part, t)
+    column.put(storage_table, end * END_ROW + CONDITION, condition)
+    note_late(slot, end, t, d)
+    return true
+
+// Whether another binding can have left the changed list in this one.
+pub func passes_on(i: Int) -> Bool
+uses io:
+    let end = late(i, LATE_END)
+    return end != 0 && storage(end, OWNER) == 0 &&
+        (storage(end, KEY) == PASSED || storage(end, KEY) == CHANGED)
+
+// Only a note for the bindings that this one has its list from.
+pub func passed_late(i: Int) -> Bool
+uses io:
+    return passes_on(i) && storage(late(i, LATE_END), KEY) == PASSED
+
+// The next turn changes the value of a binding that this one has left in it.
+pub func pass_change(i: Int, slot: Int, offset: Int, condition: Int, d: Int) -> Bool
+uses io:
+    return add_change(slot, ended_name(i), CHANGED, offset, ended_part(i),
+        writeback.joined(change_condition(i), condition), ended_at(i), d)
+
+// Whether this note of a change ends the other binding if both have the list.
+pub func ends_other(i: Int, slot: Int) -> Bool
+uses io:
+    if !changed_late(i):
+        return false
+    if ended_owner(i) == 65536:
+        return !fresh_then(ended_name(i), slot)
+    return ended_owner(i) == 65536 + slot
 
 pub func change_condition(i: Int) -> Int
 uses io:
@@ -250,22 +439,29 @@ uses io:
 // Zero if there is none.
 pub func turn_read(slot: Int) -> Int
 uses io:
-    let t = note(TEXT_TOUCHED + slot)
-    if t < loop_tokens[loop_depth] || note(TEXT_REACH + slot) > loop_depth:
+    let t = column.at(text_touched, slot)
+    if t < column.at(loop_tokens, loop_depth) || column.at(text_reach, slot) > loop_depth:
+        let own = column.at(own_read, slot)
+        if keeps_own(slot) && own >= column.at(loop_tokens, loop_depth):
+            return own
         return 0
     return t
 
 // The next fact about this binding that belongs to the turns of the present loop.
 pub func next_late(slot: Int, after: Int) -> Int
 uses io:
-    let first = loop_tokens[loop_depth]
-    for i in after + 1..<late_count + 1:
+    let first = column.at(loop_tokens, loop_depth)
+    var i = column.at(late_heads, slot)
+    if after != 0:
+        i = column.at(late_chain, after)
+    while i != 0:
         let end = late(i, LATE_END)
         let t = late(i, LATE_TOKEN)
-        if late(i, READER) == slot && late(i, READER_NAME) == tokens[slot] &&
+        if late(i, READER_NAME) == column.at(tokens, slot) &&
            late(i, LATE_LOOP) <= loop_depth && (t <= NEXT_TURN || t >= first) &&
            (end == 0 || storage(end, TOKEN) >= first):
             return i
+        i = column.at(late_chain, i)
     return 0
 
 // The read behind the end, in the same turn or in the next one. Without a read it is zero.
@@ -273,9 +469,9 @@ pub func late_token(i: Int) -> Int
 uses io:
     let t = late(i, LATE_TOKEN)
     let slot = late(i, READER)
-    if t == NEXT_TURN && reach[slot] as Int <= loop_depth &&
-       touched[slot] >= loop_tokens[loop_depth]:
-        return touched[slot]
+    if t == NEXT_TURN && column.at(reach, slot) <= loop_depth &&
+       column.at(touched, slot) >= column.at(loop_tokens, loop_depth):
+        return column.at(touched, slot)
     if t == WAY_OUT:
         return 0
     return t

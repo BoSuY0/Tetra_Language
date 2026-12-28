@@ -2,6 +2,7 @@
 // their internal i64 slots, including bit patterns for f32 and f64.
 module link.web_exports
 
+import base.column as column
 import check.attributes as attrs
 import check.lexer as lex
 import check.kernel as sig
@@ -11,7 +12,7 @@ import base.output as bin
 import base.corpus as corpus
 import check.symbols as sym
 
-var exports: [1024]Int
+var exports: column.Table
 var n: Int
 // The public Web ABI flattens repr(C) records into field slots. The
 // internal convention takes pointers and a final result destination.
@@ -28,7 +29,7 @@ pub func count() -> Int:
     return n
 
 pub func function(i: Int) -> Int:
-    return exports[i]
+    return column.at(exports, i)
 
 func reserved(name: wire.View) -> Bool:
     if bin.compare(name, wire.text_view("memory")) == 0 ||
@@ -105,8 +106,6 @@ uses io:
     let t = sym.token(id)
     if reserved(name):
         return lex.error(t, "reserved WebAssembly export")
-    if n == 1024:
-        return lex.error(t, "too many WebAssembly exports")
     var j: Int = 0
     while j < name.len:
         let byte0 = wire.view_byte(name, j)
@@ -119,14 +118,14 @@ uses io:
         largest = frame
     var i = n
     while i > 0:
-        let order = bin.compare(name, attrs.exported(exports[i - 1]))
+        let order = bin.compare(name, attrs.exported(column.at(exports, i - 1)))
         if order == 0:
             return lex.error(t, "duplicate WebAssembly export")
         if order > 0:
             break
-        exports[i] = exports[i - 1]
+        column.put(exports, i, column.at(exports, i - 1))
         i -= 1
-    exports[i] = id
+    column.put(exports, i, id)
     n += 1
     return n
 
@@ -140,7 +139,7 @@ func kind(ty: Int) -> Int:
     return 0x7f
 
 pub func signature(i: Int) -> Int:
-    plan(exports[i])
+    plan(column.at(exports, i))
     bin.byte0(0x60)
     bin.uleb(inputs)
     var j: Int = 0
@@ -154,7 +153,7 @@ pub func signature(i: Int) -> Int:
     return bin.pos()
 
 pub func publish(i: Int, index: Int) -> Int:
-    let name = attrs.exported(exports[i])
+    let name = attrs.exported(column.at(exports, i))
     bin.uleb(name.len)
     bin.append(name)
     bin.byte0(0)
@@ -239,7 +238,7 @@ func argument(i: Int) -> Int:
     return address(offset[i])
 
 pub func wrapper(i: Int, target: Int, limit: Int) -> Int:
-    let id = exports[i]
+    let id = column.at(exports, i)
     plan(id)
     begin(limit)
     var j = 0
@@ -265,4 +264,4 @@ pub func wrapper(i: Int, target: Int, limit: Int) -> Int:
     if frame != 0:
         get(inputs)
         bin.pair(0x24, 1)
-    return bin.byte0(0x0b)
+    return bin.byte0(0xb)

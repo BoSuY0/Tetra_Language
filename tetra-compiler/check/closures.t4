@@ -4,6 +4,7 @@
 module check.closures
 
 import check.catalog as catalog
+import check.constants as constants
 import check.contextual as contextual
 import check.lexer as lex
 import check.quoted as quoted
@@ -24,6 +25,7 @@ import check.loans as loans
 import check.places as places
 import check.resources as leases
 import check.sensitive as sensitive
+import check.signature as sig
 import check.stored as stored
 import check.symbols as sym
 import check.views as views
@@ -41,6 +43,38 @@ var moved: Bool
 // Whether the literal takes over the owner of any value.
 var keeper: Bool
 
+// The Strings that a body can change through the variables around it. Each row has the
+// variable, the field of the environment, the literal, whether the environment has a share of the
+// String for a body that only reads the variable, and an inout argument with the same variable.
+const LENT: Int = 1 << 28
+const LENT_OWNER: Int = 0
+const LENT_FIELD: Int = 1
+const LENT_TO: Int = 2
+const LENT_SHARE: Int = 3
+const LENT_TWICE: Int = 4
+const LENT_WORDS: Int = 5
+var lent: column.Table
+var lent_rows: Int
+
+func lent_word(row: Int, word: Int) -> Int
+uses io:
+    return column.at(lent, row * LENT_WORDS + word)
+
+// The first row of this literal, or the number of rows.
+func first_lent(id: Int) -> Int
+uses io:
+    for row in 0..<lent_rows:
+        if lent_word(row, LENT_TO) == id:
+            return row
+    return lent_rows
+
+func last_lent(id: Int, first: Int) -> Int
+uses io:
+    var row = first
+    while row < lent_rows && lent_word(row, LENT_TO) == id:
+        row += 1
+    return row
+
 func pending() -> Bool:
     let nil: ptr = 0
     return first_load != nil
@@ -50,6 +84,11 @@ pub func captured(id: Int) -> Bool:
 
 // The logical signature includes each capture once, but not the function
 // pointer or any private release trailer in its physical environment.
+// Whether the body of a literal reads and changes this variable of the function around it.
+pub func changed(id: Int) -> Bool
+uses io:
+    return id > 65536 + sym.size(sym.current()) && sym.inout_binding(id)
+
 pub func capture_count(id: Int) -> Int:
     if capture_end[id] == 0:
         return 0
@@ -93,7 +132,8 @@ pub func local(t: Int, start: Int, ty: Int, mutable: Bool) -> Int:
         binding = 0
     return start
 
-pub func finish(id: Int) -> Int:
+pub func finish(id: Int) -> Int
+uses io:
     if direct != 0:
         sym.restrict(id)
         if direct == 2:
@@ -102,27 +142,46 @@ pub func finish(id: Int) -> Int:
     direct = 0
     return id
 
-func signature(id: Int, t: Int, indent: Int) -> Int
+// The header of a literal says what its place does not say: a parameter without a type has the type
+// and the mode of the parameter in the function type of its place, and a literal without a result
+// has the result, the error and the effects of that type.
+func signature(id: Int, t: Int, indent: Int, place: Int, env: Int) -> Int
 uses io:
+    sig.follow(id, place)
     lex.need("(")
     if !lex.skip(lex.CLOSE):
         while true:
             let name = lex.ident()
             if sym.field_index(id, name) >= 0:
                 return lex.error(name, "duplicate closure parameter")
-            lex.need(":")
-            let mode = catalog.parameter_mode()
-            if mode == sym.MOVE:
-                return lex.ownership(name, "move requires a bare function type parameter")
-            let ty = catalog.type_id()
+            var mode = 0
+            var ty = 0
+            if lex.skip(lex.COLON):
+                mode = catalog.parameter_mode()
+                if mode == sym.MOVE:
+                    return lex.ownership(name, "move requires a bare function type parameter")
+                ty = catalog.type_id()
+            else:
+                let index = sym.size(id)
+                if place != 0 && index >= sym.size(place):
+                    return lex.error(name, "function signature mismatch: too many parameters")
+                if place == 0 || gen.unbound(sym.argtype(place, index), env):
+                    return lex.named(name, name, name, "no place gives '",
+                        "' its type; write the type after ':'")
+                mode = sym.mode(place, index)
+                ty = gen.substitute(sym.argtype(place, index), env)
+                gen.hint_binding(name, ty)
             if ty == 0 || !safe_type(ty, 0) && ty != 19:
                 return lex.error(name, "invalid closure parameter")
             sym.pass(id, sym.parameter(id, name, ty), mode)
             if lex.skip(lex.CLOSE):
                 break
             lex.need(",")
+    if lex.is(lex.at(), lex.COLON) && lex.is(lex.at() + 1, lex.RETURN) &&
+       lex.line(lex.at() + 1) == lex.line(lex.at()):
+        return lex.syntax(lex.at() + 1, "write '= value' for a body on the line of its header")
     if !lex.result_marker():
-        return lex.syntax(lex.at(), "expected closure result type")
+        return taken(id, t, indent, place, env)
     if lex.skip(lex.BORROW):
         sym.borrow_result(id)
     var result = catalog.type_id()
@@ -130,16 +189,72 @@ uses io:
         result = outcome.declare(t, result, catalog.type_id())
     let mask = catalog.effects(id)
     let budget = sensitive.clauses(id, result, mask)
+    sym.signature(id, result, mask, opened(t, indent))
+    sym.policy(id, indent, budget)
+    return sensitive.exported(id)
+
+// Steps into the body and gives its first token.
+func opened(t: Int, indent: Int) -> Int
+uses io:
     let inline0 = lex.skip(lex.ASSIGN)
     let braces = !inline0 && lex.open_block()
     let first = lex.at()
     if lex.kind(first) == 0 || !inline0 && !lex.inside(braces, indent):
         return lex.error(t, "missing closure body")
+    return first
+
+// The rest of a header without a result. An error or effects that the literal writes stay its own.
+func taken(id: Int, t: Int, indent: Int, place: Int, env: Int) -> Int
+uses io:
+    if place == 0:
+        return lex.syntax(lex.at(), "expected closure result type; write '-> Type'")
+    var error_type = sig.raised(place)
+    if lex.skip(lex.THROWS):
+        error_type = catalog.type_id()
+    else if error_type != 0:
+        if gen.unbound(error_type, env):
+            return lex.error(t,
+                "no place gives the closure its error type; write '-> Type throws Error'")
+        error_type = gen.substitute(error_type, env)
+    var mask = sym.effect(place)
+    if lex.is(lex.at(), lex.USES):
+        mask = catalog.effects(id)
+    else:
+        sym.attenuate(id, sym.restricted(place))
+    if sym.borrowed_result(place):
+        sym.borrow_result(id)
+    let open = gen.unbound(sig.value(place), env)
+    var result = 0
+    if !open:
+        result = gen.substitute(sig.value(place), env)
+    let budget = sensitive.clauses(id, raising(t, result, error_type), mask)
+    let first = opened(t, indent)
     sym.policy(id, indent, budget)
-    sym.signature(id, result, mask, first)
+    if open:
+        sym.signature(id, 0, mask, first)
+        result = produced(id, first, end_of_body(id))
+        if result <= 0 || result == 9:
+            return lex.error(t, "no place gives the closure its result type; write '-> Type'")
+    sym.signature(id, raising(t, result, error_type), mask, first)
     return sensitive.exported(id)
 
-func safe_type(ty: Int, depth: Int) -> Bool:
+func raising(t: Int, result: Int, error_type: Int) -> Int
+uses io:
+    if error_type == 0:
+        return result
+    return outcome.declare(t, result, error_type)
+
+// The type of a body that is one expression or one return, or 0.
+func produced(id: Int, first: Int, stop: Int) -> Int
+uses io:
+    if lex.is(first, lex.RETURN):
+        return contextual.result(first + 1, stop, id)
+    if lex.is(first - 1, lex.ASSIGN) || lex.is(sym.token(id), lex.BEGIN):
+        return contextual.result(first, stop, id)
+    return 0
+
+func safe_type(ty: Int, depth: Int) -> Bool
+uses io:
     if sym.affine_editor(ty):
         return false
     if depth > 32 || sensitive.contains(ty, 0) != 0:
@@ -238,20 +353,127 @@ func copy_value(record: Int, field: Int, outer: Int) -> Int
 uses io:
     sym.pass(record, field, 3)
     ir.emit(ir.LOCAL, sym.value(outer), 0)
+    if sym.indirect(outer):
+        // The name has the address of a variable around this function.
+        ir.emit(ir.DEREF, 0, 0)
     return members.duplicate(sym.typ(outer))
 
 // The place behind the first token and the end of the function that captures.
 var body_start: Int
 var body_stop: Int
 
-// Whether the storage of a literal takes this value over from its name.
+// Whether the storage of a literal takes this value over from its name. A variable with a text
+// stays in use, so it keeps its own share.
 func owner(outer: Int, ty: Int) -> Bool
 uses io:
+    if ty == 3 && sym.kind(outer) == 5:
+        return false
     return sym.view(outer) == 0 && sym.origin(outer) == 0 && (sym.slice(ty) ||
         views.owns_text(outer) || views.environment(outer) ||
         sym.record(ty) && sym.carries_view(ty, 0))
 
-func capture(record: Int, token: Int, stack: Bool, snapshot: Bool) -> Int
+// The body of this literal can give a new String to the variable.
+func lend_variable(id: Int, field: Int, outer: Int) -> Int
+uses io:
+    column.put(lent, lent_rows * LENT_WORDS + LENT_OWNER, outer)
+    column.put(lent, lent_rows * LENT_WORDS + LENT_FIELD, field)
+    column.put(lent, lent_rows * LENT_WORDS + LENT_TO, id)
+    var share = 0
+    if keeper:
+        share = 1
+    column.put(lent, lent_rows * LENT_WORDS + LENT_SHARE, share)
+    column.put(lent, lent_rows * LENT_WORDS + LENT_TWICE, 0)
+    lent_rows += 1
+    return field
+
+// Behind the environment, each call lends such variables like inout arguments. Then the
+// ownership rules for these arguments hold for the variables too: the body ends the old String,
+// and the new one belongs to the variable. Until the body is known, a mark tells them apart.
+// The other arguments of the call take a share where they name the same String.
+pub func lend_variables(id: Int) -> Int
+uses io:
+    let first = first_lent(id)
+    for k in first..<last_lent(id, first):
+        let outer = lent_word(k, LENT_OWNER)
+        if sym.indirect(outer):
+            ir.emit(ir.LOCAL, sym.value(outer), -LENT - k)
+        else:
+            ir.emit(ir.REF, sym.value(outer), -LENT - k)
+        loans.lend(outer, sym.token(outer))
+    return id
+
+// The call that began with this mark has all arguments.
+pub func note_twice(id: Int, mark: Int) -> Int
+uses io:
+    let first = first_lent(id)
+    for k in first..<last_lent(id, first):
+        let twice = loans.lent_twice(lent_word(k, LENT_OWNER), mark)
+        if twice != 0:
+            column.put(lent, k * LENT_WORDS + LENT_TWICE, twice)
+    return id
+
+// The row for this field of the environment, or -1.
+func lent_field(id: Int, field: Int) -> Int
+uses io:
+    let first = first_lent(id)
+    for k in first..<last_lent(id, first):
+        if lent_word(k, LENT_FIELD) == field:
+            return k
+    return -1
+
+func shared_field(id: Int, field: Int) -> Bool
+uses io:
+    let row = lent_field(id, field)
+    return row >= 0 && lent_word(row, LENT_SHARE) != 0
+
+// The body is known. A variable that it changes becomes a parameter in front of the others.
+// One that it only reads has a snapshot in the environment, so no call lends it.
+func pass_variables(id: Int, record: Int, entry: Int, end: Int) -> Int
+uses io:
+    let first = first_lent(id)
+    let last = last_lent(id, first)
+    if first == last:
+        return 0
+    var added = 0
+    var k = last
+    while k > first:
+        k -= 1
+        if sym.mode(record, lent_word(k, LENT_FIELD)) == 2:
+            let twice = lent_word(k, LENT_TWICE)
+            if twice != 0:
+                return lex.named_owner(twice, twice, twice,
+                    "overlapping mutable borrow: the function value changes '", "', too")
+            sym.prepend(id, sym.token(id), 3, 2)
+            added += 1
+    for field in 1..<capture_end[id] as Int:
+        let load = entry + 3 * field - 3
+        ir.patch(load, ir.arg(load) + added * 8)
+    var param = 0
+    for row in first..<last:
+        let field = lent_word(row, LENT_FIELD)
+        if sym.mode(record, field) == 2:
+            let slot = ir.arg(entry + 3 * field - 1)
+            let place = (sym.parameter_base(id) - param) * 8
+            param += 1
+            for pc in entry + 3 * field - 3..<entry + 3 * field:
+                ir.erase(pc)
+            for pc in entry..<end:
+                if ir.op(pc) == ir.LOCAL && ir.arg(pc) == slot:
+                    ir.patch(pc, place)
+    for pc in 0..<ir.pc():
+        let row = -LENT - ir.aux(pc)
+        if (ir.op(pc) == ir.LOCAL || ir.op(pc) == ir.REF) && row >= first && row < last:
+            if sym.mode(record, lent_word(row, LENT_FIELD)) != 2:
+                ir.erase(pc)
+            ir.detail(pc, 0)
+        else if ir.op(pc) == ir.DYNAMIC && ir.arg(pc) == id:
+            ir.detail(pc, ir.aux(pc) + added)
+    for row in first..<last:
+        if sym.mode(record, lent_word(row, LENT_FIELD)) == 2:
+            sym.pass(record, lent_word(row, LENT_FIELD), 0)
+    return added
+
+func capture(id: Int, record: Int, token: Int, stack: Bool, snapshot: Bool) -> Int
 uses io:
     let outer = sym.lookup(sym.owner(sym.current()), token)
     let ty = sym.typ(outer)
@@ -311,6 +533,7 @@ uses io:
         if sym.aliases_storage(outer) || places.is_renamed(outer):
             return lex.ownership(token, "capture requires a unique owner")
         places.complete(outer, token)
+        views.still_named(views.loans_of(), outer, ty, token, token + 1, token)
         views.capture_owner(outer, token)
         if !members.supported() || members.leaves(ty, 0) <= 0 || !releasable(ty, 0):
             return lex.ownership(token, "capture has no supported release layout")
@@ -332,9 +555,9 @@ uses io:
             return cleanup.arm(outer, 1)
         // Reading a projection in the body transfers the complete binding.
         return loans.take(outer, sym.token(outer), 3, loans.mark())
-    views.lend(outer, 0)
     if copied && sym.kind(outer) != 1 && !views.constant_text(outer):
         return copy_value(record, field, outer)
+    views.lend(outer, 0)
     if sym.kind(outer) == 5:
         let erased = declared == 19 && initializer == sym.token(record)
         if erased && !stack:
@@ -346,6 +569,8 @@ uses io:
             return lex.lifetime(token, "mutable capture requires a direct local typed closure")
         places.expose(outer, sym.token(outer), sym.depth(), token)
         sym.pass(record, field, 2)
+        if ty == 3 && members.supported():
+            lend_variable(id, field, outer)
         if !pending():
             first_load = column.reserve(65536)
         var origin = field
@@ -353,17 +578,21 @@ uses io:
             origin = -field
         if sym.indirect(outer):
             ir.emit(ir.LOCAL, sym.value(outer), origin)
-            return ir.emit(ir.DEREF, 0, 0)
-        return ir.emit(ir.REF, sym.value(outer), origin)
+            ir.emit(ir.DEREF, 0, 0)
+        else:
+            ir.emit(ir.REF, sym.value(outer), origin)
+        if shared_field(id, field):
+            members.duplicate(ty)
+        return ir.pc() - 1
     if sym.kind(outer) == 1:
         if ty == 3:
             return ir.emit(ir.TEXT, sym.value(outer), 0)
-        return ir.emit(ir.IMM, sym.value(outer), ty)
+        return constants.load(outer, sym.value(outer), ty)
     if !stack && members.supported() && views.callable(ty, 0) && releasable(ty, 0):
         return copy_value(record, field, outer)
     return ir.emit(ir.LOCAL, sym.value(outer), 0)
 
-pub func literal(t: Int, expected: Int) -> Int
+pub func literal(t: Int, expected: Int, env: Int) -> Int
 uses io:
     var line = t
     while line > 1 && lex.line(line - 1) == lex.line(t):
@@ -373,11 +602,12 @@ uses io:
     let generic = lex.is(lex.at(), lex.LESS)
     if generic:
         gen.begin(id)
-    signature(id, t, lex.col(line))
+    signature(id, t, lex.col(line), expected, env)
     if generic:
         gen.finish()
         if expected != 0:
             id = gen.contextual(id, expected, t)
+            sig.follow(id, expected)
         else if t != initializer || binding == 0 || declared != 19:
             return lex.lifetime(t, "generic closure needs a function type or let-bound ptr")
     let result = build(t, id, expected, generic, end_of_body(id))
@@ -398,12 +628,12 @@ uses io:
     if sym.size(source) > 1:
         return lex.error(t, "trailing closure expects at most one parameter")
     let id = sym.fresh(sym.owner(sym.current()), t, 3, false)
-    var input: Int = 0
+    sig.follow(id, source)
     if sym.size(source) == 1:
         let formal = sym.argtype(source, 0)
         if gen.unbound(formal, env):
             return lex.error(t, "cannot infer type of 'it' in trailing closure")
-        input = gen.substitute(formal, env)
+        let input = gen.substitute(formal, env)
         if input <= 0 || !safe_type(input, 0) && input != 19:
             return lex.error(t, "invalid closure parameter")
         let it = lex.span(corpus.append("it"), 2, 1)
@@ -416,7 +646,7 @@ uses io:
     let formal_result = sym.typ(source)
     var output = formal_result
     if gen.unbound(formal_result, env):
-        output = contextual.result(first, stop, input)
+        output = produced(id, first, stop)
         if output <= 0 || output == 9:
             return lex.error(first, "cannot infer the trailing closure return type")
     else:
@@ -522,7 +752,7 @@ uses io:
         var borrowed = false
         while field < fields:
             let mode = sym.mode(record, field)
-            if mode == 3:
+            if mode == 3 || mode == 2 && shared_field(id, field):
                 trailer(record, sym.argtype(record, field), sym.offset(record, field))
             if mode == 1 || mode == 2:
                 borrowed = true
@@ -575,6 +805,7 @@ uses io:
                 settle(ir.aux(head), end)
                 end = head
         first_load = column.release(first_load)
+        lent_rows = 0
     if !snapshots:
         return 0
     var i = 0
@@ -610,6 +841,43 @@ uses io:
     snapshots = false
     return 0
 
+// The literal whose header has this token as the name of a parameter, or 0.
+func parameter_of(name: Int, first: Int) -> Int:
+    let after = lex.is(name - 1, lex.OPEN) || lex.is(name - 1, lex.COMMA)
+    if !after || !lex.is(name + 1, lex.COLON) && !lex.is(name + 1, lex.COMMA) &&
+       !lex.is(name + 1, lex.CLOSE):
+        return 0
+    var depth = 0
+    var i = name - 1
+    while i > first:
+        if lex.is(i, lex.CLOSE):
+            depth += 1
+        else if lex.is(i, lex.OPEN):
+            if depth == 0:
+                if lex.is(i - 1, lex.FN):
+                    return i - 1
+                return 0
+            depth -= 1
+        i -= 1
+    return 0
+
+// Whether the body of this literal still goes on at a later token.
+func holds(literal0: Int, use: Int) -> Bool:
+    var depth = 0
+    var inline0 = false
+    for i in literal0 + 1..<use:
+        if lex.is(i, lex.OPEN) || lex.is(i, lex.LEFT) || lex.is(i, lex.BEGIN):
+            depth += 1
+        else if lex.is(i, lex.CLOSE) || lex.is(i, lex.RIGHT) || lex.is(i, lex.END):
+            if depth == 0:
+                return false
+            depth -= 1
+        else if depth == 0 && inline0 && lex.is(i, lex.COMMA):
+            return false
+        else if depth == 0 && lex.is(i, lex.ASSIGN):
+            inline0 = true
+    return true
+
 // A declaration in the literal can hide a name in the enclosing function.
 // Only preceding statements in the same block or a parent are visible.
 // Do not acquire (and potentially move) an unrelated outer owner.
@@ -632,25 +900,23 @@ func shadowed(first: Int, use: Int) -> Bool:
         if lex.is(i - 1, lex.LET) || lex.is(i - 1, lex.VAR) || lex.is(i - 1, lex.CONST):
             if lex.line(i) < lex.line(use) && lex.col(i - 1) <= margin:
                 return true
-        if lex.is(i + 1, lex.COLON) && (lex.is(i - 1, lex.OPEN) || lex.is(i - 1, lex.COMMA)):
-            var j = i - 1
-            while j > first && !lex.is(j, lex.OPEN) && lex.line(j) == lex.line(i):
+        var j = parameter_of(i, first)
+        if j != 0 && holds(j, use):
+            while j > first && lex.line(j - 1) == lex.line(j):
                 j -= 1
-            if j > first && lex.is(j, lex.OPEN) && lex.is(j - 1, lex.FN):
-                while j > first && lex.line(j - 1) == lex.line(i):
-                    j -= 1
-                if lex.line(i) == lex.line(use) || lex.col(j) < margin:
-                    return true
+            if lex.line(i) == lex.line(use) || lex.col(j) < margin:
+                return true
     return false
 
 // Whether this token of a literal is the name of a local of the function around it.
 func outside(i: Int, first: Int) -> Bool
 uses io:
-    if lex.kind(i) != 1 || lex.is(i - 1, lex.DOT) || !sym.local_name(i):
+    // The hidden owner of an unnamed subject has a keyword as its name.
+    if lex.kind(i) != 1 || lex.reserved(i) || lex.is(i - 1, lex.DOT) || !sym.local_name(i):
         return false
     let label = lex.is(i + 1, lex.COLON) && (lex.is(i - 1, lex.OPEN) || lex.is(i - 1, lex.COMMA))
-    return !label && !lex.is(i - 1, lex.LET) && !lex.is(i - 1, lex.VAR) &&
-        !lex.is(i - 1, lex.CONST) && !shadowed(first, i)
+    let bound = lex.is(i - 1, lex.LET) || lex.is(i - 1, lex.VAR) || lex.is(i - 1, lex.CONST)
+    return !label && !bound && parameter_of(i, first) == 0 && !shadowed(first, i)
 
 // Whether the literal gets a value that ends with it.
 func takes_over(id: Int, first: Int, stop: Int) -> Bool
@@ -668,8 +934,51 @@ uses io:
             let outer = sym.lookup(sym.owner(sym.current()), i)
             if owner(outer, sym.typ(outer)):
                 return true
+            if sym.typ(outer) == 3 && sym.kind(outer) == 5 && members.supported() &&
+               changed_elsewhere(i, sym.token(id), stop):
+                // The text of this closure must outlast the one of the variable.
+                moved = true
+                return true
         i += 1
     return false
+
+// Whether another literal of this function can give the variable at this token a new text. The
+// call of such a closure ends the old one.
+func changed_elsewhere(use: Int, first: Int, stop: Int) -> Bool
+uses io:
+    let margin = sym.margin(sym.current())
+    var i = sym.body(sym.current())
+    var writer = 0
+    while lex.kind(i) != 0 && (lex.col(i) > margin || lex.line(i) == lex.line(first)):
+        let starts = lex.line(i) != lex.line(i - 1)
+        if writer != 0 && starts && lex.col(i) <= lex.col(line_start(writer)):
+            writer = 0
+        if i == first:
+            i = stop
+            continue
+        if writer == 0 && lex.is(i, lex.FN):
+            writer = i
+        if writer != 0 && lex.kind(i) == 1 && lex.name(i) == lex.name(use) && changes(i):
+            return true
+        i += 1
+    return false
+
+func line_start(t: Int) -> Int
+uses io:
+    var i = t
+    while i > 1 && lex.line(i - 1) == lex.line(t):
+        i -= 1
+    return i
+
+// Whether the name at this token gets a new value, goes to a call as a whole or has a method.
+func changes(t: Int) -> Bool
+uses io:
+    if lex.is(t - 1, lex.DOT):
+        return false
+    if lex.is(t + 1, lex.ASSIGN) || lex.is(t + 1, lex.DOT) && lex.is(t + 3, lex.OPEN):
+        return true
+    return (lex.is(t - 1, lex.OPEN) || lex.is(t - 1, lex.COMMA)) &&
+        (lex.is(t + 1, lex.CLOSE) || lex.is(t + 1, lex.COMMA))
 
 func captures(id: Int, first: Int, stop: Int, initial: Int, generic: Bool,
        stack: Bool,
@@ -691,7 +1000,7 @@ uses io:
                 if record == 0:
                     record = sym.fresh(sym.owner(id), sym.token(id), 6, false)
                     sym.parameter(record, sym.token(id), 1)
-                capture(record, i, stack, snapshot)
+                capture(id, record, i, stack, snapshot)
         i += 1
     return record
 
@@ -759,9 +1068,21 @@ uses io:
                     return lex.lifetime(sym.argname(record, field),
                         "mutable capture requires a function-typed snapshot, not ptr")
                 ir.snapshot(pc)
-                sym.pass(record, field, 0)
+                if shared_field(id, field):
+                    sym.pass(record, field, 3)
+                else:
+                    sym.pass(record, field, 0)
                 reads(slot, body, end, true)
-            else if ir.op(pc) == ir.LOCAL:
-                ir.erase(pc + 1)
+            else:
+                var last = pc
+                if ir.op(pc) == ir.LOCAL:
+                    last = pc + 1
+                    ir.erase(last)
+                if lent_field(id, field) >= 0:
+                    // Each call lends the variable, so the environment has no need of it.
+                    ir.rewrite(pc, ir.IMM, 0, 0)
+                if shared_field(id, field):
+                    ir.erase(last + 1)
         pc += 1
+    pass_variables(id, record, entry, end)
     return record

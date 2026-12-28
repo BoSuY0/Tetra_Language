@@ -1,0 +1,107 @@
+// What the nodes for the halves of values have to do, see codegen.x64_select.
+module main
+
+// The flags of the last node that gives a carry.
+var last_flags: Int
+// Both halves of the last product.
+var halves0: [2]Int
+
+func marks(tag: Int) -> Bool:
+    return tag == select.CHECK_PLACE || tag == select.TAKE_MARK
+
+// The carry that this node leaves for the one behind it.
+func note_carry(n: Int, tag: Int, operation: Int, left: Int, base: Int, n0: Int) -> Int
+uses io:
+    if tag == select.NEGATE:
+        last_flags = carry(NEGATED, value(left), number(0, 0), 0)
+        return last_flags
+    if operation != select.ADD && operation != select.SUBTRACT:
+        return 0
+    if tag == select.ARITHMETIC || tag == select.COMMUTATIVE:
+        last_flags = carry(operation, value(left), value(base), 0)
+    else if tag == select.WITH_CONSTANT:
+        last_flags = carry(operation, value(left), signed_number(n0), 0)
+    return last_flags
+
+// The result of an operation with the carry of the node in front.
+func with_carry(operation: Int, a: Int, b: Int) -> Int
+uses io:
+    let before = last_flags
+    last_flags = carry(operation, a, b, before)
+    return carried(operation, a, b, before)
+
+func meant_half(n: Int, tag: Int, operation: Int, left: Int, base: Int, n0: Int) -> Int
+uses io:
+    if tag == select.SIGN_HALF:
+        return signs(word, value(left))
+    if tag == select.SHIFT_PAIR:
+        return paired(operation == select.SHIFT_LEFT, value(left), value(base), number(n0, 0))
+    if tag == select.SHIFT_PAIR_BY:
+        return paired(operation == select.SHIFT_LEFT, value(left), value(node(n, machine.INDEX)),
+                      value(base))
+    if tag == select.PAIR_CARRY:
+        return with_carry(operation, value(left), value(base))
+    if tag == select.CONSTANT_CARRY:
+        return with_carry(operation, value(left), signed_number(n0))
+    if tag == select.PLACE_CARRY:
+        return with_carry(node(n, machine.KIND) / select.OPERATION, value(left), fetched(n, word))
+    if tag == select.NEGATE_CARRY:
+        return unary(select.NEGATE, word, with_carry(select.ADD_CARRY, value(left), number(0, 0)))
+    return 0
+
+// Both words of the memory operand.
+func fetched_both(n: Int) -> Int
+uses io:
+    let at = node_address(n, word)
+    deed(WANTED, LOADS, word, at, 0)
+    let above = sum(word, at, 0, 0, word)
+    deed(WANTED, LOADS, word, above, 0)
+    return binary(select.OR, word, read(word, at), read(word, above))
+
+func wanted_half(n: Int, tag: Int, kind: Int, left: Int, n0: Int) -> Int
+uses io:
+    if marks(tag):
+        let t = tested(fetched_both(n), -1, -1)
+        if tag == select.CHECK_PLACE:
+            return guarded(4, t, refusal(n))
+        decision = t
+        deed(WANTED, SKIPS, 4, decision, 0)
+        let at = node_address(n, word)
+        deed(WANTED, STORES, word, at, number(0, 0))
+        deed(WANTED, STORES, word, sum(word, at, 0, 0, word), number(0, 0))
+        return 0
+    if tag == select.STORE_SIGN:
+        deed(WANTED, STORES, word, node_address(n, word), signs(word, value(left)))
+    else if tag == select.PUSH_SIGN:
+        deed(WANTED, PUSHES, signs(word, value(left)), 0, 0)
+    else if tag == select.LONG_PRODUCT:
+        let b = value(node(n, machine.BASE))
+        halves0[0] = binary(select.MULTIPLY, word, value(left), b)
+        halves0[1] = product(kind != 0, value(left), b)
+    else if tag == select.COMPARE_BOTH:
+        let first = compared(word, value(left), value(node(n, machine.BASE)))
+        decision = term(BOTH, first, compared(word, value(node(n - 2, machine.LEFT)),
+                                              value(node(n - 1, machine.LEFT))), 0, 0)
+    else if tag == select.COMPARE_BOTH_CONSTANT && n0 == 0:
+        decision = tested(binary(select.OR, word, value(left), value(node(n - 1, machine.LEFT))),
+                          -1, -1)
+    else if tag == select.COMPARE_BOTH_CONSTANT:
+        let first = compared(word, value(left), signed_number(n0))
+        decision = term(BOTH, first, compared(word, value(node(n - 1, machine.LEFT)),
+                                              number(n0 >> 31, 0)), 0, 0)
+    else if tag == select.COMPARE_BOTH_PLACE:
+        let at = node_address(n, word)
+        let above = sum(word, at, 0, 0, word)
+        deed(WANTED, LOADS, word, at, 0)
+        deed(WANTED, LOADS, word, above, 0)
+        let first = compared(word, read(word, at), signed_number(left))
+        decision = term(BOTH, first, compared(word, read(word, above), number(left >> 31, 0)), 0, 0)
+    else if tag == select.COMPARE_CARRY:
+        with_carry(select.SUBTRACT_BORROW, value(left), value(node(n, machine.BASE)))
+        decision = last_flags
+    else if tag == select.COMPARE_CARRY_CONSTANT:
+        with_carry(select.SUBTRACT_BORROW, value(left), signed_number(n0))
+        decision = last_flags
+    else if tag != select.UPPER:
+        complain("the checker does not know this node")
+    return 0

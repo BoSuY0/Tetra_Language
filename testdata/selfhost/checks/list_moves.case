@@ -195,3 +195,20 @@ $ tetra check -I @/. main.t4
 +     l = rows(1)
 +     return l.len
 . refused cannot replace a borrowed collection; name the new list
+= a name keeps the captured values of a function value that a loop replaces
+: main.t4
++ module main
++
++ func inc(x: Int) -> Int:
++     return x + 1
++
++ func main() -> Int:
++     var current: fn(Int) -> Int = inc
++     var sum = 0
++     for i in 2..<5:
++         let prior = current
++         let n = i
++         current = fn(x: Int) -> Int = x + n
++         sum = sum * 10 + prior(2)
++     return sum - 345
+. works

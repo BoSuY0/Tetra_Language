@@ -1,5 +1,5 @@
 // The machine code of each node.
-module codegen.x64
+module codegen.nodes
 
 func write_node(n: Int, entry: Int) -> Int
 uses io:
@@ -40,6 +40,8 @@ uses io:
         return go_on(n0)
     if tag == select.PUSH_CONSTANT:
         return immediate(n0)
+    if tag >= select.SIGN_HALF:
+        return half_node(n, tag, left, kind, n0)
     if tag == select.WITH_CONSTANT:
         return constant_node(n, left, kind & 15, wide, n0)
     if tag == select.SIGN || tag == select.EXTEND:
@@ -65,7 +67,7 @@ uses io:
         return compare_constant(kind & 7, left)
     let base0 = column.of(one, machine.BASE)
     if tag == select.COMPARE:
-        let r = in_register(left, n, SCRATCH, wide)
+        let r = in_register(left, n, spare, wide)
         use_value(base0, n)
         return code(wide, 0x3b, r)
     if tag == select.STORE:
@@ -77,11 +79,6 @@ uses io:
         return code(false, 0xff, 6)
     if tag == select.ARITHMETIC || tag == select.COMMUTATIVE:
         return pair_node(n, left, base0, kind & 15, wide, tag == select.COMMUTATIVE)
-    if tag == select.STACKED || tag == select.SPARING:
-        plan.site(n0)
-        if kind & select.PAUSED != 0:
-            return outside(n0 - 1)
-        return instruction(ir.op(n0), ir.arg(n0), ir.aux(n0))
     if tag == select.POP:
         return pop_node(n)
     if tag == select.DROP:
@@ -106,36 +103,57 @@ func target_with_operand(n: Int) -> Int:
 
 func check_node(n: Int, left: Int) -> Int
 uses io:
-    let r = in_register(left, n, SCRATCH, true)
+    let r = in_register(left, n, spare, true)
     use_node(n)
     code(true, 0x3b, r)
     if field(n, machine.RESULT) != 0:
         return fault.require(0x72, 1)
-    return trap_on(0x83, bounds)
+    return short.trap_on(0x83, bounds)
 
 // The element is not set, with or without a report.
 func missing_node(n: Int) -> Int
 uses io:
     if field(n, machine.RESULT) != 0:
         return fault.require(0x75, 1)
-    return trap_on(0x84, bounds)
+    return short.trap_on(0x84, bounds)
+
+// Whether one of two words is not zero. The base of the operand is no free register.
+func both_words() -> Int:
+    code(false, 0x8b, spare)
+    rm_offset += 4
+    code(false, 0xb, spare)
+    rm_offset -= 4
+    return spare
 
 // The store has the memory operand of the comparison and keeps its flags.
 func take_mark(n: Int, kind: Int) -> Int
 uses io:
     use_node_constant(n)
-    compare_constant(kind, 0)
+    let halves0 = narrow && kind == select.LONG
+    if halves0:
+        both_words()
+    else:
+        compare_constant(kind, 0)
     bin.pair(0x74, 0)
     let vacant = bin.pos()
     store_constant(kind, 0)
+    if halves0:
+        rm_offset += 4
+        store_constant(kind, 0)
     return bin.put(vacant - 1, bin.pos() - vacant)
 
 func literal_node(n: Int, text: Int) -> Int
 uses io:
     let to = target(n)
-    bin.byte0(0x48 | high(to, 4))
-    bin.pair(0x8d, 5 | (to & 7) << 3)
-    literals = with_room(literals, literal_count * LITERAL + LITERAL)
+    if narrow && addressing.fixed():
+        ops.text_to(to, text)
+        return finish_node(n, to)
+    if narrow:
+        ops.near_address(to)
+    else:
+        bin.byte0(0x48 | high(to, 4))
+        bin.pair(0x8d, 5 | (to & 7) << 3)
+    literals = short.with_room(literals, literal_count * LITERAL + LITERAL)
     column.set(literals, literal_count * LITERAL + AT, bin.pos())
     column.set(literals, literal_count * LITERAL + TEXT, text)
     literal_count += 1
@@ -144,6 +162,8 @@ uses io:
 
 func region_node(n: Int, tag: Int, kind: Int) -> Int
 uses io:
+    if narrow:
+        return region_half(n, tag, kind)
     if tag == select.PAUSE:
         return heap.pause(kind != 0)
     if tag == select.END_REGION:
@@ -151,12 +171,45 @@ uses io:
     storage.checkpoint(kind == select.BYTES)
     return pop_node(n)
 
+// The loop goes on behind the vectors. The last word in front knows where their code ends, for the
+// proof.
+func vector_node(n: Int, known: Int, form: Int) -> Int
+uses io:
+    pass_words(n)
+    if journal_on:
+        note_position(n, 1)
+    if form == select.ROWS:
+        return column_lanes.write(known)
+    sse.write(form, known)
+    if journal_on:
+        note_position(n - 1, 1)
+    return end_call(n, 0)
+
+// The words get a number that is no address and no usual value.
+func wash_node(n: Int, words: Int) -> Int
+uses io:
+    bin.triple(0x50, 0x51, 0x57)
+    use_memory(select.FRAME, NO_INDEX, 0, field(n, machine.VALUE))
+    code(true, 0x8d, 7)
+    constant_register(0x5a5a5a5a, 0x5a5a5a5a, 0, false)
+    if narrow:
+        constant_register(words * 2, 0, 1, false)
+        bin.pair(0xf3, 0xab)
+    else:
+        constant_register(words, 0, 1, false)
+        bin.triple(0xf3, 0x48, 0xab)
+    return bin.triple(0x5f, 0x59, 0x58)
+
 func rare_node(n: Int, tag: Int, kind: Int, n0: Int, left: Int, base0: Int, wide: Bool) -> Int
 uses io:
+    if tag == select.WASH:
+        return wash_node(n, kind)
     if tag == select.SELECT:
         return select_node(n, left, base0, n0)
+    if tag == select.CALL_VALUE && narrow:
+        return call_half(n, left, base0)
     if tag == select.CALL_VALUE:
-        in_exact(left, n, SCRATCH, true)
+        in_exact(left, n, spare, true)
         pass_words(n)
         abi.call_value(storage.closures())
         return end_call(n, field(n, machine.INDEX))
@@ -164,6 +217,10 @@ uses io:
         return region_node(n, tag, kind)
     if tag == select.ADDRESS:
         return address_node(n, kind & 7 == select.WORD)
+    if tag == select.ROUTINE && narrow:
+        let r = target(n)
+        ops.function_to(r, n0)
+        return finish_node(n, r)
     if tag == select.ROUTINE:
         let to = target(n)
         bin.byte0(0x48 | high(to, 4))
@@ -174,12 +231,7 @@ uses io:
         use_node_constant(n)
         return store_constant(kind & 7, left)
     if tag == select.WITH_MEMORY:
-        let whole = kind & 7 == select.LONG
-        let to = target(n)
-        in_exact(left, n, to, whole)
-        use_node(n)
-        operation_code(whole, kind / select.OPERATION, to)
-        return finish_node(n, to)
+        return memory_node(n, left, kind)
     if tag == select.SHIFT_BY:
         return shift_node(n, left, kind & 15, wide, n0)
     if tag == select.SHIFT:
@@ -200,13 +252,24 @@ uses io:
         return finish_node(n, to)
     if tag == select.DIVIDE || tag == select.REMAIN:
         return divide_node(n, left, base0, kind, wide, tag == select.REMAIN)
+    if tag == select.MULTIPLY_HIGH:
+        in_exact(left, n, 0, true)
+        use_value(base0, n)
+        if kind & select.UNSIGNED != 0:
+            code(true, 0xf7, 4)
+        else:
+            code(true, 0xf7, 5)
+        return finish_from(n, 2, true)
     if tag == select.COMPARE_MEMORY:
         let whole = kind & 7 == select.LONG
-        let r = in_register(left, n, SCRATCH, whole)
+        let r = in_register(left, n, spare, whole)
         use_node(n)
         return code(whole, 0x3b, r)
     if tag == select.CHECK_PLACE:
         use_node_constant(n)
+        if narrow && kind & 7 == select.LONG:
+            both_words()
+            return missing_node(n)
         compare_constant(kind & 7, 0)
         return missing_node(n)
     if tag == select.TAKE_MARK:
@@ -215,21 +278,26 @@ uses io:
         return test_node(n, left, wide, n0)
     if tag == select.VERDICT:
         let to = target(n)
-        use_register(to)
-        encode(0, false, 0x100 + n0, 0, to >= 4)
-        use_register(to)
-        encode(0, false, 0x1b6, to, to >= 4)
+        let r = byte_register(to)
+        use_register(r)
+        encode(0, false, 0x100 + n0, 0, r >= 4)
+        use_register(r)
+        encode(0, false, 0x1b6, to, r >= 4)
         return finish_node(n, to)
     if tag == select.COPY || tag == select.COPY_LONG:
+        if left == select.FRAME && base0 == left &&
+           field(n, machine.INDEX) == field(n, machine.VALUE):
+            // Both objects share this place.
+            return 0
         return copy_node(n, left, base0, tag == select.COPY_LONG)
     if tag == select.FIELDS:
         return fields_node(n, left, base0, kind)
     if tag == select.CHECK_CONSTANT:
         use_node_constant(n)
         constant_code(true, 7, left)
-        return trap_on(0x86, bounds)
+        return short.trap_on(0x86, bounds)
     if tag == select.CHECK_SET:
-        let r = in_register(left, n, SCRATCH, true)
+        let r = in_register(left, n, spare, true)
         use_register(r)
         code(true, 0x85, r)
         return missing_node(n)
@@ -237,6 +305,8 @@ uses io:
         let to = target(n)
         in_exact(left, n, to, wide)
         let rex = high(to, 1) | 0x40
+        if narrow:
+            return reverse_half(n, to)
         if wide:
             bin.byte0(rex | 8)
         else if rex != 0x40:
@@ -247,6 +317,8 @@ uses io:
         return return_record(n, left, base0, kind)
     if tag == select.TRAP:
         return bin.pair(0xf, 0xb)
+    if tag == select.VECTORS:
+        return vector_node(n, n0, kind)
     return errors.fail("a node has no code")
 
 func move_node(n: Int, left: Int) -> Int
@@ -267,6 +339,8 @@ func select_node(n: Int, left: Int, right: Int, cc: Int) -> Int
 uses io:
     let to = target(n)
     let b = value_place(right, n)
+    if narrow && host.kernel():
+        return choose_node(n, left, right, cc, to)
     if to == b && right != left:
         use_value(left, n)
         code(true, (cc ^ 1) + 176, to)
@@ -295,7 +369,7 @@ func flags_wait(n: Int) -> Bool:
         if tag == select.BRANCH || tag == select.VERDICT || tag == select.SELECT:
             return true
         if tag != 0 && tag != select.MOVE && tag != select.SIGN && tag != select.CONSTANT &&
-           tag != select.ADDRESS:
+           tag != select.ADDRESS && tag != select.SIGN_HALF:
             return false
     return false
 
@@ -303,13 +377,32 @@ func address_node(n: Int, half: Bool) -> Int
 uses io:
     use_node(n)
     let to = target(n)
-    if rm_index < 0 && rm_offset == 0 && rm_base >= 0:
-        move_register(!half, to, rm_base)
-    else:
-        code(!half, 0x8d, to)
+    address_to(to, half)
     return finish_node(n, to)
 
+// The address of the memory operand.
+func address_to(to: Int, half: Bool) -> Int:
+    if rm_base == select.STATIC && narrow && rm_index < 0:
+        ops.data_address(to, rm_offset)
+    else if rm_base == select.STATIC && addressing.far():
+        // The address counts from nowhere, so it takes 64 bits.
+        bin.pair(0x48 | high(to, 1), 0xb8 | to & 7)
+        links.absolute(rm_offset)
+    else if rm_index < 0 && rm_offset == 0 && rm_base >= 0:
+        let from = rm_base
+        if half && to == from:
+            // The upper half becomes zero in the same register too.
+            use_register(from)
+            code(false, 0x8b, to)
+        else:
+            move_register(!half, to, from)
+    else:
+        code(!half, 0x8d, to)
+    return to
+
 func extend_code(kind: Int, to: Int, from: Int) -> Int:
+    if kind == select.BYTE || kind == select.SIGNED_BYTE:
+        use_bytes(from)
     let bytes = from >= 4
     if kind == select.BYTE:
         return encode(0, false, 0x1b6, to, bytes)
@@ -328,13 +421,16 @@ func read_code(kind: Int, to: Int) -> Int:
         return code(true, 0x1bf, to)
     if kind == select.WORD:
         return code(false, 0x8b, to)
-    if kind == select.SIGNED_WORD:
+    if kind == select.SIGNED_WORD && !narrow:
         return code(true, 0x63, to)
     return code(true, 0x8b, to)
 
 func store_node(n: Int, left: Int, kind: Int) -> Int
 uses io:
-    let r = in_register(left, n, SCRATCH, true)
+    var r = in_register(left, n, spare, true)
+    if narrow && r >= 4 && (kind == select.BYTE || kind == select.SIGNED_BYTE):
+        move_register(false, spare, r)
+        r = spare
     use_node(n)
     if kind == select.BYTE || kind == select.SIGNED_BYTE:
         return encode(0, false, 0x88, r, r >= 4)
@@ -390,14 +486,14 @@ func operation_code(wide: Bool, operation: Int, to: Int) -> Int:
 
 // The variable stays in its home, and one instruction can change it there.
 func stays_home(n: Int, left: Int, operation: Int, wide: Bool) -> Bool:
-    return wide && operation != select.MULTIPLY && field(n, machine.RESULT) == left &&
+    return (wide || narrow) && operation != select.MULTIPLY && field(n, machine.RESULT) == left &&
         value_place(left, n) == machine.MEMORY && machine.result_place(n) == machine.MEMORY
 
 func pair_node(n: Int, left: Int, right: Int, operation: Int, wide: Bool, commutes: Bool) -> Int
 uses io:
     let b = value_place(right, n)
     if right != left && stays_home(n, left, operation, wide):
-        let r = in_register(right, n, SCRATCH, wide)
+        let r = in_register(right, n, spare, wide)
         use_memory(select.FRAME, NO_INDEX, 0, machine.home(left))
         return code(wide, operation * 8 + 1, r)
     let a = value_place(left, n)
@@ -406,7 +502,8 @@ uses io:
         use_value(left, n)
         operation_code(wide, operation, to)
         return finish_node(n, to)
-    if operation == select.ADD && a != machine.MEMORY && b != machine.MEMORY && to != a:
+    if operation == select.ADD && a != machine.MEMORY && b != machine.MEMORY && to != a &&
+       !machine.carries(n):
         use_memory(a, b, 0, 0)
         code(wide, 0x8d, to)
         return finish_node(n, to)
@@ -433,12 +530,14 @@ uses io:
         return finish_node(n, to)
     if operation == select.AND && !wide && (number == 255 || number == 65535):
         use_value(left, n)
+        if number == 255 && a != machine.MEMORY:
+            use_bytes(a)
         if number == 255:
             encode(0, false, 0x1b6, to, a >= 4)
         else:
             code(false, 0x1b7, to)
         return finish_node(n, to)
-    if operation == select.ADD && a != machine.MEMORY && to != a:
+    if operation == select.ADD && a != machine.MEMORY && to != a && !machine.carries(n):
         use_memory(a, NO_INDEX, 0, number)
         code(wide, 0x8d, to)
         return finish_node(n, to)
@@ -473,15 +572,19 @@ uses io:
             constant_code(wide, 7, 0)
         else:
             code(wide, 0x85, b)
-        trap_on(0x84, scalar_fail)
+        short.trap_on(0x84, scalar_fail)
     in_exact(left, n, 0, wide)
     var done = 0
     if kind & select.NEGATES != 0:
         // IDIV traps on MIN / -1. Negation wraps, with a zero remainder.
         use_value(right, n)
         constant_code(true, 7, -1)
-        bin.pair(0x75, 7)
-        bin.triple(0x48, 0xf7, 0xd8)
+        if narrow:
+            bin.triple(0x75, 6, 0xf7)
+            bin.byte0(0xd8)
+        else:
+            bin.pair(0x75, 7)
+            bin.triple(0x48, 0xf7, 0xd8)
         bin.pair(0x31, 0xd2)
         bin.pair(0xeb, 0)
         done = bin.pos()
@@ -491,18 +594,21 @@ uses io:
         bin.pair(0x31, 0xd2)
         code(wide, 0xf7, 6)
     else:
-        if wide:
+        if wide && !narrow:
             bin.byte0(0x48)
         bin.byte0(0x99)
         code(wide, 0xf7, 7)
     if done != 0:
         bin.put(done - 1, bin.pos() - done)
-    var from = 0
     if rest:
-        from = 2
+        return finish_from(n, 2, wide)
+    return finish_from(n, 0, wide)
+
+func finish_from(n: Int, from: Int, wide: Bool) -> Int
+uses io:
     let to = target(n)
     let v = field(n, machine.RESULT)
-    if to == SCRATCH && v != 0:
+    if to == spare && v != 0:
         return store_home(v, from)
     // The upper half of a short result is already zero.
     move_register(wide, to, from)
@@ -512,7 +618,7 @@ func test_node(n: Int, left: Int, wide: Bool, mask: Int) -> Int
 uses io:
     let r = value_place(left, n)
     use_place(left, r)
-    if mask >= 0 && mask <= 255:
+    if mask >= 0 && mask <= 255 && (!narrow || r < 4):
         encode(0, false, 0xf6, 0, r >= 4)
         return bin.byte0(mask)
     code(wide && mask < 0, 0xf7, 0)
@@ -522,6 +628,11 @@ uses io:
 // registers can be the old places of values.
 func pass_words(n: Int) -> Int
 uses io:
+    return pass_all(n, false)
+
+// The same, perhaps without a change of the flags.
+func pass_all(n: Int, flags: Bool) -> Int
+uses io:
     if machine.operands(n) > 0:
         moves()
     var k = n - 1
@@ -529,10 +640,13 @@ uses io:
         let kind = field(k, machine.KIND)
         let to = abi.word_register(field(k, machine.CODE) - select.PASS)
         if kind == select.NUMBER_WORD:
-            constant_register(field(k, machine.VALUE), field(k, machine.INDEX), to, false)
+            constant_register(field(k, machine.VALUE), field(k, machine.INDEX), to, flags)
         else if kind == select.PLACE_WORD:
             use_memory(field(k, machine.BASE), NO_INDEX, 0, field(k, machine.VALUE))
-            code(true, 0x8d, to)
+            address_to(to, false)
+        else if kind == select.SIGN_WORD:
+            // The low half is in eax.
+            bin.byte0(0x99)
         k -= 1
     return k
 
@@ -553,6 +667,8 @@ uses io:
 func pop_node(n: Int) -> Int
 uses io:
     let v = field(n, machine.RESULT)
+    if v == 0 && narrow:
+        return pop_register(spare)
     if v == 0:
         return drop_words(1)
     let to = machine.result_place(n)
@@ -565,8 +681,10 @@ uses io:
 func copy_block(from: Int, from_offset: Int, to: Int, to_offset: Int, words: Int) -> Int:
     // A short record was often stored just before, one word after the other. A read of 16 bytes
     // then waits until both stores are in the cache; reads of 8 bytes do not wait.
+    if narrow:
+        return copy_halves(from, from_offset, to, to_offset, words)
     var k = 0
-    while words > 4 && k + 1 < words && !host.no_sse():
+    while words > 4 && k + 1 < words && host.vectors():
         use_memory(from, NO_INDEX, 0, from_offset + k * 8)
         code(false, 0x110, 0)
         use_memory(to, NO_INDEX, 0, to_offset + k * 8)
@@ -574,9 +692,9 @@ func copy_block(from: Int, from_offset: Int, to: Int, to_offset: Int, words: Int
         k += 2
     while k < words:
         use_memory(from, NO_INDEX, 0, from_offset + k * 8)
-        code(true, 0x8b, SCRATCH)
+        code(true, 0x8b, spare)
         use_memory(to, NO_INDEX, 0, to_offset + k * 8)
-        code(true, 0x89, SCRATCH)
+        code(true, 0x89, spare)
         k += 1
     return bin.pos()
 
@@ -599,6 +717,8 @@ uses io:
     code(true, 0x8d, 6)
     use_memory(to, NO_INDEX, 0, to_offset)
     code(true, 0x8d, 7)
+    if narrow:
+        return collections.copy_halves(words)
     return collections.copy_words(words)
 
 func fields_node(n: Int, left: Int, base0: Int, how: Int) -> Int
@@ -614,25 +734,30 @@ uses io:
     use_memory(from, NO_INDEX, 0, field(n, machine.INDEX))
     code(true, 0x8d, 6)
     if how & 1 != 0:
-        return collections.fields(how >> 1, 5, field(n, machine.VALUE), true, true)
+        return collections.fields(how >> 1, 5, field(n, machine.VALUE), true, !narrow)
     use_memory(to, NO_INDEX, 0, field(n, machine.VALUE))
     code(true, 0x8d, 7)
-    return collections.fields(how >> 1, 7, 0, false, true)
+    return collections.fields(how >> 1, 7, 0, false, !narrow)
 
 // Copy the record to the address that the caller gave, which is also the result.
 func return_record(n: Int, left: Int, base0: Int, words: Int) -> Int
 uses io:
     let from = value_place(left, n)
     let to = value_place(base0, n)
-    if words <= 8:
+    if words <= 8 && (!narrow || words <= 3):
         copy_block(from, 0, to, 0, words)
         move_register(true, 0, to)
     else:
-        move_register(true, SCRATCH, to)
+        move_register(true, spare, to)
         move_register(true, 6, from)
-        move_register(true, 0, SCRATCH)
+        move_register(true, 0, spare)
         move_register(true, 7, 0)
-        collections.copy_words(words)
+        if narrow:
+            collections.copy_halves(words)
+        else:
+            collections.copy_words(words)
+    if narrow:
+        constant_register(0, 0, 2, false)
     return close_frame()
 
 func real_prefix(wide: Bool) -> Int:

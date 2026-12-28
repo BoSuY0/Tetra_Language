@@ -7,7 +7,7 @@ module check.members
 // Whether the rest of the call, or an argument before this one, can change the binding.
 func changeable(id: Int, brackets: Bool) -> Bool
 uses io:
-    return mentioned(id, lex.at(), brackets) || loans.changing_now(id)
+    return mentioned(id, lex.at(), brackets) || loans.changing_now(id) || places.exposed(id)
 
 // The same for the binding or the value that it is a view of.
 func endangered(id: Int, brackets: Bool) -> Bool
@@ -108,7 +108,8 @@ uses io:
     if words > 0:
         // The copy stays only if an argument changes the value.
         let id = sym.local_id(first)
-        if cleanup.watch(id, ir.pc()) && !changing_owner(id):
+        cleanup.watch(id, ir.pc())
+        if !changing_owner(id):
             ir.emit(ir.IMM, ir.HELD_LOCALLY, ir.HOLD_PART)
         else:
             ir.emit(ir.IMM, ir.HELD_FIRMLY, ir.HOLD_PART)

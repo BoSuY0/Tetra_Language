@@ -156,9 +156,4 @@ pub func intrinsic(t: Int) -> Bool:
         return true
     if lex.eq(t, "allocate_raw") || lex.eq(t, "memrt_allocator") || lex.eq(t, "borrow_raw"):
         return true
-    if lex.eq(t, "ptr_add") || lex.eq(t, "load_ptr") || lex.eq(t, "store_ptr") ||
-       lex.eq(t, "store_arch_ptr"):
-        return true
-    if lex.eq(t, "load_i32") || lex.eq(t, "store_i32"):
-        return true
-    return lex.eq(t, "load_u8") || lex.eq(t, "store_u8") || lex.prefix(t, "atomic_")
+    return lex.eq(t, "ptr_add")

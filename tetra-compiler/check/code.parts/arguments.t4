@@ -12,6 +12,12 @@ var arriving: Int
 var private_bytes: Int
 var placed: Bool
 var enclosed: Bool
+// The places of the arriving words behind a new layout of the frame, or zero.
+var resting: [16]Int
+// Of each function that has such places: one more than the bytes in front of them, and how many
+// words arrive.
+var private_frames: [65536]Int
+var arrivals: [65536]u8
 
 // The function between these instructions gets up to `limit` words in registers. Its operations
 // name the new places from now on.
@@ -22,9 +28,8 @@ pub func place_arguments(entry: Int, stop: Int, words: Int, limit: Int) -> Int:
         arriving = limit
     placed = false
     enclosed = false
-    if limit == 0:
-        arriving = 0
-        return 0
+    for k in 0..<16:
+        resting[k] = 0
     let bytes = args[entry]
     for i in (entry + 1)..<stop:
         if args[i] > 0:
@@ -36,20 +41,31 @@ pub func place_arguments(entry: Int, stop: Int, words: Int, limit: Int) -> Int:
                 enclosed = enclosed || j < 0
     private_bytes = bytes
     placed = true
+    private_frames[extra[entry]] = bytes + 1
+    arrivals[extra[entry]] = arriving as u8
     args[entry] = bytes + 8 * arriving
     if enclosed:
         args[entry] = args[entry] + 8
     return arriving
 
-// The objects in the frame of this function move down by some bytes.
-pub func move_objects(entry: Int, stop: Int, down: Int) -> Int:
-    for i in (entry + 1)..<stop:
-        let tag = ops[i] as Int
-        if args[i] < 0 && (operands[tag] == HOME as u8 || operands[tag] == BLOCK as u8):
-            args[i] -= down
-        if extra[i] < 0 && details[tag] == BLOCK as u8:
-            extra[i] -= down
-    return down
+// The bytes of the frame of a function in front of the words that arrive in registers, or a
+// negative number as long as none has a place.
+pub func private_frame(id: Int) -> Int:
+    return private_frames[id] - 1
+
+pub func arrived(id: Int) -> Int:
+    return arrivals[id] as Int
+
+// The word of the frame of this function that the operand of an instruction names, or zero.
+pub func home_of(i: Int) -> Int:
+    let operand = operands[ops[i] as Int] as Int
+    if args[i] < 0 && (operand == HOME || operand == BLOCK):
+        return args[i]
+    return 0
+
+pub func move_home(i: Int, offset: Int) -> Int:
+    args[i] = offset
+    return offset
 
 func place_number(j: Int) -> Int:
     if j < 0:
@@ -60,7 +76,14 @@ func place_number(j: Int) -> Int:
 pub func argument_place(j: Int) -> Int:
     if !placed || j >= arriving:
         return 16 + 8 * (called - 1 - j)
+    if resting[place_number(j)] != 0:
+        return resting[place_number(j)]
     return -private_bytes - 8 * (place_number(j) + 1)
+
+// The operations that need all words of the call find this one here from now on.
+pub func rest_argument(j: Int, offset: Int) -> Int:
+    resting[place_number(j)] = offset
+    return offset
 
 // Whether this word of the frame has a value when the function starts.
 pub func argued(offset: Int) -> Bool:
@@ -76,9 +99,6 @@ pub func argument_word(offset: Int) -> Int:
 
 pub func arguments() -> Int:
     return called
-
-pub func arriving_words() -> Int:
-    return arriving
 
 pub func has_environment() -> Bool:
     return enclosed

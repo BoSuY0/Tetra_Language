@@ -6,46 +6,40 @@ module check.views
 
 // Each store into a global: the instruction, the global, the path, whether it can end
 // storage, and the fact under which the call of an inout argument does so.
-const STORE_LIMIT: Int = 131072
-const STORE_PC: Int = 0
-const STORE_ID: Int = 131072
-const STORE_PATH: Int = 262144
-const STORE_ENDS: Int = 393216
-const STORE_UNDER: Int = 524288
+var store_pc: column.Table
+var store_id: column.Table
+var store_path: column.Table
+var store_ends: column.Table
+var store_under: column.Table
 // Each question whether a callee can end storage of a global.
-const ASKED_LIMIT: Int = 65536
-const ASKED_KEY: Int = 655360
-const ASKED_CALLEE: Int = 720896
-const ASKED_ID: Int = 786432
-const ASKED_PATH: Int = 851968
-const ASKED_NEXT: Int = 917504
-const ASKED_HEADS: Int = 983040
+var asked_key: column.Table
+var asked_callee: column.Table
+var asked_id: column.Table
+var asked_path: column.Table
+var asked_uses: column.Table
+var asked_next: column.Table
+var asked_heads: column.Table
 // Copies of global records that go again if nothing stores while they are in use.
-const COPIES_LIMIT: Int = 65536
-const COPY_PC: Int = 987136
-const COPY_LAST: Int = 1052672
-const COPY_ID: Int = 1118208
-const COPY_PATH: Int = 1183744
-const COPY_LENT: Int = 1249280
+var copy_pc: column.Table
+var copy_last: column.Table
+var copy_id: column.Table
+var copy_path: column.Table
+var copy_lent: column.Table
 // Functions that a call passes to a parameter of its callee.
-const PASSED_LIMIT: Int = 65536
-const PASSED_PC: Int = 1314816
-const PASSED_TO: Int = 1380352
-const PASSED_KEY: Int = 1445888
+var passed_pc: column.Table
+var passed_to: column.Table
+var passed_key: column.Table
 // Parameters that a function passes on, from one key to a callee and its key.
-const FORWARD_LIMIT: Int = 16384
-const FORWARD_FROM: Int = 1511424
-const FORWARD_TO: Int = 1527808
-const FORWARD_KEY: Int = 1544192
-const FORWARD_SEEN: Int = 1560576
-const STORES_SIZE: Int = 1576960
+var forward_from: column.Table
+var forward_to: column.Table
+var forward_name: column.Table
+var forward_seen: column.Table
 var forward_count: Int
 var forward_at: Int
 var forward_callee: Int
 var forward_key: Int
 var passed_count: Int
 var passed_next: Int
-var stores_table: ptr
 var store_count: Int
 var asked_count: Int
 var copy_count: Int
@@ -53,17 +47,6 @@ var copy_count: Int
 var body_copies: Int
 var lent_globals: Bool
 var lent_loops: Bool
-
-func put(i: Int, value: Int) -> Int
-uses io:
-    let nil: ptr = 0
-    if stores_table == nil:
-        stores_table = column.reserve(STORES_SIZE)
-    return column.write(stores_table, i, value)
-
-func get(i: Int) -> Int
-uses io:
-    return column.read(stores_table, i)
 
 // Whether an old value of this type has storage that ends with it.
 func ends_storage(ty: Int) -> Bool
@@ -84,7 +67,7 @@ uses io:
                 return ty
             ty = sym.argtype(ty - 32, index)
             p += 2
-        else if (sym.slice(ty) || sym.fixed(ty)) && lex.is(p, lex.LEFT):
+        else if (sym.slice(ty) || sym.fixed(ty) || sym.rows(ty)) && lex.is(p, lex.LEFT):
             var depth = 1
             p += 1
             while depth > 0 && lex.kind(p) != 0:
@@ -93,7 +76,10 @@ uses io:
                 if lex.is(p, lex.RIGHT):
                     depth -= 1
                 p += 1
-            ty = sym.item(ty)
+            if sym.rows(ty):
+                ty = sym.element(ty - sym.ROW_TYPE)
+            else:
+                ty = sym.item(ty)
         else:
             return ty
     return ty
@@ -126,11 +112,95 @@ uses io:
         p += 2
     return gen.destroys(ty)
 
+// Whether the loan only follows the elements of the lists in this part of a global. A name has a
+// share of such a list, so a new value of the global leaves it alone.
+func inside(loan: Int) -> Bool
+uses io:
+    return writeback.lender_name(loan) >= writeback.INSIDE
+
+// Whether the loan names lists of a global whose elements can change in their place.
+func global_list(loan: Int) -> Bool
+uses io:
+    return inside(loan) && sym.listing(leases.lent_type(loan), 0)
+
+// This binding has got the lists of a global from a call or in one of its elements.
+func names_global(id: Int, loan: Int) -> Int
+uses io:
+    places.lend(id - 65536, loan, sym.token(id))
+    return late_name(id, loan)
+
+// A call or a store in a loop while a part of a variable from outside of the loop is in use: the
+// variable, the token, the callee, and for a store the global and the path. An assignment that
+// follows in the loop can give the variable a list of a global, and the next turn repeats the use.
+var risk_name: column.Table
+var risk_token: column.Table
+var risk_callee: column.Table
+var risk_id: column.Table
+var risk_path: column.Table
+var risk_count: Int
+
+func note_risk(loan: Int, callee: Int, id: Int, path: Int, t: Int) -> Int
+uses io:
+    let owner = writeback.lender(loan)
+    if owner <= UNKNOWN || inside(loan) || !places.lender_stands(loan) || sym.kind(owner) != 5 ||
+       !slicing(sym.typ(owner)) || places.turn_start(sym.token(owner)) == 0:
+        return 0
+    column.put(risk_name, risk_count, sym.token(owner))
+    column.put(risk_token, risk_count, t)
+    column.put(risk_callee, risk_count, callee)
+    column.put(risk_id, risk_count, id)
+    column.put(risk_path, risk_count, path)
+    risk_count += 1
+    return risk_count
+
+func note_risks(callee: Int, id: Int, path: Int, t: Int) -> Int
+uses io:
+    if !places.looping():
+        return 0
+    var i = first_loan()
+    while callee != 0 && i != 0:
+        note_risk(column.at(cell_loans, i), callee, id, path, t)
+        i = after(i)
+    for slot in 1..<sym.depth() + 1:
+        i = places.next_loan(slot, 0)
+        while i != 0:
+            note_risk(places.loan_at(i), callee, id, path, t)
+            i = places.next_loan(slot, i)
+    return risk_count
+
+// The variable gets the lists of this loan. An earlier part of the loop must not end elements of
+// them in the next turn while it uses the variable.
+func late_name(id: Int, loan: Int) -> Int
+uses io:
+    leases.changed_before(id, loan)
+    let start = places.turn_start(sym.token(id))
+    let owner = writeback.lender(loan)
+    let path = writeback.lent_path(loan)
+    var i = risk_count
+    while start != 0 && i > 0 && column.at(risk_token, i - 1) >= start:
+        i -= 1
+        if column.at(risk_name, i) != sym.token(id):
+            continue
+        let t = column.at(risk_token, i)
+        if column.at(risk_callee, i) != 0:
+            let fact = asked_use(column.at(risk_callee, i), owner, path, STORAGE_WITHIN)
+            writeback.claim(writeback.under(fact, writeback.lent_under(loan)), t,
+                sym.token(owner), writeback.REPLACED_GLOBAL)
+        else if column.at(risk_id, i) == owner && places.within(column.at(risk_path, i), path):
+            writeback.claim(writeback.lent_under(loan), t, writeback.lender_name(loan),
+                writeback.USED)
+    return id
+
 func lend_global(id: Int, t: Int) -> Int
 uses io:
     var path = 0
     if lex.kind(t) == 1 && lex.name(t) == lex.name(sym.token(id)):
         path = t
+    if sym.global_storage(id) && slicing(place_type(id, path)):
+        lent_globals = true
+        if sym.listing(place_type(id, path), 0):
+            state(sources | OF_GLOBAL_LIST)
+        push(writeback.loan(id, writeback.INSIDE + sym.token(id), path, 0), 0)
     if volatile_part(id, path):
         lent_globals = true
         push(writeback.loan(id, sym.token(id), path, 0), 0)
@@ -158,16 +228,29 @@ uses io:
         return writeback.installing(key, -70001)
     return writeback.installing(key, -70002)
 
+// The fact that the callee changes an element of a list in this inout argument.
+func filling(key: Int) -> Int
+uses io:
+    return writeback.installing(key, -70004)
+
 // An assignment to this path is complete.
 pub func stored_at(id: Int, path: Int) -> Int
 uses io:
     let ends = ends_storage(place_type(id, path))
     if id <= 65536:
-        if sym.kind(id) != 2:
+        if !sym.global_storage(id):
             return id
         note_store(id, path, ends, 0)
+        if ends:
+            note_risks(0, id, path, path)
         if ends && lent_globals:
             places.release(id, sym.token(id), path, sym.depth(), path, 0)
+        if lent_globals:
+            places.release(id, writeback.INSIDE + sym.token(id), path, sym.depth(), path, 0)
+            if !indexed_path(path):
+                places.part_names(id, writeback.INSIDE + sym.token(id), path, sym.depth(), path)
+    if sym.inout_binding(id) && indexed_path(path):
+        writeback.hand_out(filling(parameter_key(sym.current(), id - 65537)), 0)
     if !ends:
         return id
     if sym.inout_binding(id):
@@ -179,15 +262,13 @@ uses io:
 
 func note_store(id: Int, path: Int, ends: Bool, fact: Int) -> Int
 uses io:
-    if store_count >= STORE_LIMIT:
-        return lex.lifetime(path, "too many stores to globals")
-    put(STORE_PC + store_count, ir.pc())
-    put(STORE_ID + store_count, id)
-    put(STORE_PATH + store_count, path)
-    put(STORE_ENDS + store_count, 0)
+    column.put(store_pc, store_count, ir.pc())
+    column.put(store_id, store_count, id)
+    column.put(store_path, store_count, path)
+    column.put(store_ends, store_count, 0)
     if ends:
-        put(STORE_ENDS + store_count, 1)
-    put(STORE_UNDER + store_count, fact)
+        column.put(store_ends, store_count, 1)
+    column.put(store_under, store_count, fact)
     store_count += 1
     return id
 
@@ -203,13 +284,21 @@ pub func stored_by(id: Int, callee: Int, index: Int, path: Int, dynamic: Bool) -
 uses io:
     let ty = place_type(id, path)
     let ends = ends_storage(ty)
-    if id <= 65536 && sym.kind(id) != 2:
+    if id <= 65536 && !sym.global_storage(id):
         return id
     if dynamic:
         signature(callee)
     let key = parameter_key(callee, index)
     if id <= 65536:
         note_store(id, path, false, 0)
+        if lent_globals:
+            places.release(id, writeback.INSIDE + sym.token(id), path, sym.depth(), path, 0)
+        if slicing(ty):
+            note_store(id, path, false, filling(key))
+            column.put(store_ends, store_count - 1, WITHIN)
+            if lent_globals:
+                places.release(id, writeback.INSIDE + sym.token(id), places.inside_of(path),
+                    sym.depth(), path, filling(key))
         if ends:
             note_store(id, path, true, storing(key, false))
             if sym.size(id) == 0:
@@ -218,6 +307,12 @@ uses io:
                     writeback.TWO_NAMES)
             if lent_globals:
                 places.release(id, sym.token(id), path, sym.depth(), path, storing(key, false))
+    if sym.inout_binding(id):
+        let here = filling(parameter_key(sym.current(), id - 65537))
+        if indexed_path(path):
+            writeback.hand_out(here, 0)
+        else if slicing(ty):
+            writeback.hand_out(here, writeback.under(filling(key), 0))
     if !ends:
         return id
     if sym.inout_binding(id):
@@ -230,31 +325,27 @@ uses io:
 // The fact that a call of this function ends storage at this path of a global.
 func asked(callee: Int, id: Int, path: Int) -> Int
 uses io:
-    let bucket = ASKED_HEADS + ((callee * 31 + id * 7 + path) & 4095)
-    var i = get_asked(bucket)
+    return asked_use(callee, id, path, STORAGE)
+
+func asked_use(callee: Int, id: Int, path: Int, use: Int) -> Int
+uses io:
+    let bucket = (callee * 31 + id * 7 + path) & 4095
+    var i = column.at(asked_heads, bucket)
     while i != 0:
-        if get(ASKED_CALLEE + i) == callee && get(ASKED_ID + i) == id &&
-           get(ASKED_PATH + i) == path:
-            return get(ASKED_KEY + i)
-        i = get(ASKED_NEXT + i)
-    if asked_count >= ASKED_LIMIT - 1:
-        return lex.lifetime(lex.at(), "too many calls with storage of globals")
+        if column.at(asked_callee, i) == callee && column.at(asked_id, i) == id &&
+           column.at(asked_path, i) == path && column.at(asked_uses, i) == use:
+            return column.at(asked_key, i)
+        i = column.at(asked_next, i)
     asked_count += 1
     i = asked_count
-    put(ASKED_KEY + i, writeback.open_site(ir.pc()))
-    put(ASKED_CALLEE + i, callee)
-    put(ASKED_ID + i, id)
-    put(ASKED_PATH + i, path)
-    put(ASKED_NEXT + i, get(bucket))
-    put(bucket, i)
-    return get(ASKED_KEY + i)
-
-func get_asked(bucket: Int) -> Int
-uses io:
-    let nil: ptr = 0
-    if stores_table == nil:
-        return 0
-    return get(bucket)
+    column.put(asked_key, i, writeback.open_site(ir.pc()))
+    column.put(asked_callee, i, callee)
+    column.put(asked_id, i, id)
+    column.put(asked_path, i, path)
+    column.put(asked_uses, i, use)
+    column.put(asked_next, i, column.at(asked_heads, bucket))
+    column.put(asked_heads, bucket, i)
+    return column.at(asked_key, i)
 
 // The arguments of a call are complete. The callee can end the storage of a global that
 // an argument, an earlier operand or a binding names.
@@ -262,19 +353,25 @@ pub func called(id: Int, dynamic: Bool, first: Int, t: Int) -> Int
 uses io:
     var callee = id
     for k in first..<store_count:
-        put(STORE_PC + k, ir.pc())
-    if !lent_globals || sym.kind(id) == 6:
+        column.put(store_pc, k, ir.pc())
+    if sym.kind(id) == 6:
         return id
     if sym.kind(id) == 18 || sym.kind(id) == sym.C_CALLBACK:
         callee = FROM_C
-    if dynamic:
+    else if dynamic:
         signature(callee)
+    note_risks(callee, 0, 0, t)
+    if !lent_globals:
+        return id
     var i = first_loan()
     while i != 0:
-        let loan = column.read(lists, i)
+        let loan = column.at(cell_loans, i)
         let owner = writeback.lender(loan)
         if owner < UNKNOWN:
-            let fact = asked(callee, owner, writeback.lent_path(loan))
+            var use = STORAGE
+            if inside(loan):
+                use = STORAGE_WITHIN
+            let fact = asked_use(callee, owner, writeback.lent_path(loan), use)
             writeback.claim(writeback.under(fact, writeback.lent_under(loan)), t,
                 sym.token(owner), writeback.REPLACED_GLOBAL)
         i = after(i)
@@ -284,7 +381,12 @@ uses io:
             let next = places.next_loan(slot, i)
             let loan = places.loan_at(i)
             let owner = writeback.lender(loan)
-            if owner < UNKNOWN && writeback.lender_name(loan) > 0:
+            if owner < UNKNOWN && inside(loan):
+                let path = writeback.lent_path(loan)
+                places.release(owner, writeback.lender_name(loan), places.inside_of(path),
+                    sym.depth(), t,
+                    asked_use(callee, owner, path, ELEMENTS))
+            else if owner < UNKNOWN && writeback.lender_name(loan) > 0:
                 let path = writeback.lent_path(loan)
                 places.release(owner, sym.token(owner), path, sym.depth(), t,
                     asked(callee, owner, path))
@@ -325,7 +427,8 @@ func lent_by_global(before: Int) -> Bool
 uses io:
     var i = first_loan()
     while i > before:
-        if writeback.lender(column.read(lists, i)) < UNKNOWN:
+        let loan = column.at(cell_loans, i)
+        if writeback.lender(loan) < UNKNOWN && !inside(loan):
             return true
         i = after(i)
     return false
@@ -335,9 +438,9 @@ func keeps_global(ty: Int, t: Int) -> Int
 uses io:
     var i = first_loan()
     while lent_globals && holding(ty) && i != 0:
-        let loan = column.read(lists, i)
+        let loan = column.at(cell_loans, i)
         let owner = writeback.lender(loan)
-        if owner < UNKNOWN:
+        if owner < UNKNOWN && !inside(loan):
             writeback.claim(writeback.lent_under(loan), t, sym.token(owner), writeback.OF_GLOBAL)
         i = after(i)
     return t
@@ -347,15 +450,13 @@ uses io:
 // only if the record itself or storage in it can change, but not for a number in it.
 pub func copied_global(pc: Int, id: Int, path: Int, lent: Bool) -> Int
 uses io:
-    if copy_count >= COPIES_LIMIT:
-        return lex.lifetime(path, "too many copies of globals")
-    put(COPY_PC + copy_count, pc)
-    put(COPY_LAST + copy_count, 0)
-    put(COPY_ID + copy_count, id)
-    put(COPY_PATH + copy_count, path)
-    put(COPY_LENT + copy_count, 0)
+    column.put(copy_pc, copy_count, pc)
+    column.put(copy_last, copy_count, 0)
+    column.put(copy_id, copy_count, id)
+    column.put(copy_path, copy_count, path)
+    column.put(copy_lent, copy_count, 0)
     if lent:
-        put(COPY_LENT + copy_count, 1)
+        column.put(copy_lent, copy_count, 1)
     copy_count += 1
     return copy_count
 
@@ -365,8 +466,8 @@ pub func copies_so_far() -> Int:
 pub func end_copies(first: Int) -> Int
 uses io:
     for i in first..<copy_count:
-        if get(COPY_LAST + i) == 0:
-            put(COPY_LAST + i, ir.pc())
+        if column.at(copy_last, i) == 0:
+            column.put(copy_last, i, ir.pc())
     return first
 
 // A parameter that the callee only calls lets nobody else call the function in it. Any
@@ -376,11 +477,11 @@ uses io:
     if id <= 65536 || id > 65536 + sym.size(sym.current()) || !sym.callable(sym.typ(id)):
         return id
     let key = parameter_key(sym.current(), id - 65537)
-    if forward_at != lex.at() - 1 || forward_count >= FORWARD_LIMIT:
+    if forward_at != lex.at() - 1:
         return writeback.hand_out(hiding(key), 0)
-    put(FORWARD_FROM + forward_count, key)
-    put(FORWARD_TO + forward_count, forward_callee)
-    put(FORWARD_KEY + forward_count, forward_key)
+    column.put(forward_from, forward_count, key)
+    column.put(forward_to, forward_count, forward_callee)
+    column.put(forward_name, forward_count, forward_key)
     forward_count += 1
     return writeback.hand_out(hiding(key), writeback.under(hiding(forward_key), 0))
 
@@ -402,12 +503,12 @@ uses io:
 pub func passed_function(callee: Int, index: Int) -> Int
 uses io:
     let pc = ir.pc() - 1
-    if ir.op(pc) != ir.FUNCTION || sym.kind(callee) != 3 || passed_count >= PASSED_LIMIT ||
+    if ir.op(pc) != ir.FUNCTION || sym.kind(callee) != 3 ||
        !sym.callable(sym.argtype(callee, index)):
         return callee
-    put(PASSED_PC + passed_count, pc)
-    put(PASSED_TO + passed_count, callee)
-    put(PASSED_KEY + passed_count, parameter_key(callee, index))
+    column.put(passed_pc, passed_count, pc)
+    column.put(passed_to, passed_count, callee)
+    column.put(passed_key, passed_count, parameter_key(callee, index))
     passed_count += 1
     return callee
 
@@ -418,9 +519,9 @@ uses io:
         return anyone_calls(id)
     edge(callee, id)
     for i in 0..<forward_count:
-        if get(FORWARD_FROM + i) == key && get(FORWARD_SEEN + i) != pc:
-            put(FORWARD_SEEN + i, pc)
-            confine(id, get(FORWARD_TO + i), get(FORWARD_KEY + i), depth + 1, pc)
+        if column.at(forward_from, i) == key && column.at(forward_seen, i) != pc:
+            column.put(forward_seen, i, pc)
+            confine(id, column.at(forward_to, i), column.at(forward_name, i), depth + 1, pc)
     return id
 
 // A value of a function type can be any function with that signature.
@@ -428,7 +529,7 @@ func anyone_calls(id: Int) -> Int
 uses io:
     edge(ANYONE, id)
     for i in 0..<signature_count:
-        let ty = column.read(lists, SIGNATURES + i)
+        let ty = column.at(signatures, i)
         if ty != id && sym.same_abi(ty, id):
             edge(ty, id)
     return id
@@ -437,11 +538,12 @@ uses io:
 // does not hide it.
 func confined(pc: Int) -> Bool
 uses io:
-    while passed_next < passed_count && get(PASSED_PC + passed_next) < pc:
+    while passed_next < passed_count && column.at(passed_pc, passed_next) < pc:
         passed_next += 1
-    if passed_next < passed_count && get(PASSED_PC + passed_next) == pc &&
-       !writeback.settled(hiding(get(PASSED_KEY + passed_next))):
-        confine(ir.arg(pc), get(PASSED_TO + passed_next), get(PASSED_KEY + passed_next), 0,
+    if passed_next < passed_count && column.at(passed_pc, passed_next) == pc &&
+       !writeback.settled(hiding(column.at(passed_key, passed_next))):
+        confine(ir.arg(pc), column.at(passed_to, passed_next), column.at(passed_key, passed_next),
+            0,
             pc)
         return true
     return false
@@ -461,9 +563,9 @@ const EDGE_HEADS: Int = 0
 const MARKS: Int = 65538
 const QUEUE: Int = 131076
 const STARTS: Int = 196614
-const EDGE_FROM: Int = 262152
-const EDGE_NEXT: Int = 2359304
-const EDGES_LIMIT: Int = 2097152
+const CALLERS: Int = 262152
+var edge_from: column.Table
+var edge_next: column.Table
 var callers: ptr
 var edge_total: Int
 var body_count: Int
@@ -472,13 +574,11 @@ var round: Int
 func edge(from: Int, to: Int) -> Int
 uses io:
     let head = column.read(callers, EDGE_HEADS + to)
-    if head != 0 && column.read(callers, EDGE_FROM + head) == from:
+    if head != 0 && column.at(edge_from, head) == from:
         return to
-    if edge_total >= EDGES_LIMIT - 1:
-        return errors.fail("too many calls in the program")
     edge_total += 1
-    column.write(callers, EDGE_FROM + edge_total, from)
-    column.write(callers, EDGE_NEXT + edge_total, head)
+    column.put(edge_from, edge_total, from)
+    column.put(edge_next, edge_total, head)
     return column.write(callers, EDGE_HEADS + to, edge_total)
 
 func target(pc: Int) -> Int:
@@ -497,7 +597,7 @@ func target(pc: Int) -> Int:
 
 func draw_calls() -> Int
 uses io:
-    callers = column.reserve(EDGE_NEXT + EDGES_LIMIT)
+    callers = column.reserve(CALLERS)
     edge_total = 0
     body_count = 0
     round = 0
@@ -524,7 +624,7 @@ uses io:
 func known_signature(id: Int) -> Bool
 uses io:
     for i in 0..<signature_count:
-        if column.read(lists, SIGNATURES + i) == id:
+        if column.at(signatures, i) == id:
             return true
     return id <= 0
 
@@ -551,30 +651,43 @@ uses io:
     for i in 0..<store_count:
         if !changes_use(i, id, path, use):
             continue
-        count = enqueue(body_at(get(STORE_PC + i)), count)
+        count = enqueue(body_at(column.at(store_pc, i)), count)
     var next = 0
     while next < count:
         var e = column.read(callers, EDGE_HEADS + column.read(callers, QUEUE + next))
         while e != 0:
-            count = enqueue(column.read(callers, EDGE_FROM + e), count)
-            e = column.read(callers, EDGE_NEXT + e)
+            count = enqueue(column.at(edge_from, e), count)
+            e = column.at(edge_next, e)
         next += 1
     return count != 0
 
 // What the user of a part of a global relies on: that its storage stays, or that the
-// record stays as well, or that nothing in it changes.
+// record stays as well, or that nothing in it changes. A name of a list in it relies on the
+// elements, and an argument only on their storage.
 const STORAGE: Int = 0
 const RECORD: Int = 1
 const CONTENT: Int = 2
+const ELEMENTS: Int = 3
+const STORAGE_WITHIN: Int = 4
+// A callee can store something into the lists at this path.
+const WITHIN: Int = 2
 
 func changes_use(i: Int, id: Int, path: Int, use: Int) -> Bool
 uses io:
-    let at = get(STORE_PATH + i)
-    if get(STORE_ID + i) != id || !places.overlaps(at, path):
+    let at = column.at(store_path, i)
+    if column.at(store_id, i) != id || !places.overlaps(at, path):
         return false
+    let under = column.at(store_under, i)
+    let ends = column.at(store_ends, i) == 1 && writeback.settled(under)
     if use == CONTENT || use == RECORD && places.covers(at, path) && !indexed_path(at):
         return true
-    return get(STORE_ENDS + i) != 0 && writeback.settled(get(STORE_UNDER + i))
+    if use < ELEMENTS:
+        return ends
+    if places.within(at, path):
+        return use == ELEMENTS || ends
+    // The callee of an inout argument stores into it. The path leads to the argument only.
+    return column.at(store_ends, i) == WITHIN && writeback.settled(under) &&
+        (use == ELEMENTS || sym.listing(place_type(id, at), 0))
 
 func enqueue(id: Int, count: Int) -> Int
 uses io:
@@ -596,44 +709,46 @@ uses io:
     writeback.spread()
     draw_calls()
     for i in 1..<asked_count + 1:
-        let id = get(ASKED_ID + i)
+        let id = column.at(asked_id, i)
         if id == 0:
             continue
-        let path = get(ASKED_PATH + i)
-        let any = mark_stores(id, path, STORAGE)
+        let path = column.at(asked_path, i)
+        let any = mark_stores(id, path, column.at(asked_uses, i))
         for k in i..<asked_count + 1:
-            if get(ASKED_ID + k) == id && places.covers(path, get(ASKED_PATH + k)) &&
-               places.covers(get(ASKED_PATH + k), path):
-                if any && marked(get(ASKED_CALLEE + k)):
-                    writeback.hand_out(get(ASKED_KEY + k), 0)
-                put(ASKED_ID + k, 0)
+            if column.at(asked_id, k) == id &&
+               column.at(asked_uses, k) == column.at(asked_uses, i) &&
+               places.covers(path, column.at(asked_path, k)) &&
+               places.covers(column.at(asked_path, k), path):
+                if any && marked(column.at(asked_callee, k)):
+                    writeback.hand_out(column.at(asked_key, k), 0)
+                column.put(asked_id, k, 0)
     for i in 0..<copy_count:
-        let id = get(COPY_ID + i)
+        let id = column.at(copy_id, i)
         if id == 0:
             continue
-        let path = get(COPY_PATH + i)
-        let lent = get(COPY_LENT + i)
+        let path = column.at(copy_path, i)
+        let lent = column.at(copy_lent, i)
         let use = CONTENT - lent
         let any = mark_stores(id, path, use)
         for k in i..<copy_count:
-            if get(COPY_ID + k) == id && get(COPY_LENT + k) == lent &&
-               places.covers(path, get(COPY_PATH + k)) &&
-               places.covers(get(COPY_PATH + k), path):
-                let pc = get(COPY_PC + k)
+            if column.at(copy_id, k) == id && column.at(copy_lent, k) == lent &&
+               places.covers(path, column.at(copy_path, k)) &&
+               places.covers(column.at(copy_path, k), path):
+                let pc = column.at(copy_pc, k)
                 if ir.op(pc) == ir.COPY && !(any && stores_between(k, id, path, use)):
                     ir.erase(pc)
-                put(COPY_ID + k, 0)
+                column.put(copy_id, k, 0)
     callers = column.release(callers)
     return forget_stores()
 
 func stores_between(copy: Int, id: Int, path: Int, use: Int) -> Bool
 uses io:
-    let first = get(COPY_PC + copy)
-    var last = get(COPY_LAST + copy)
+    let first = column.at(copy_pc, copy)
+    var last = column.at(copy_last, copy)
     if last == 0:
         last = ir.pc()
     for i in 0..<store_count:
-        let pc = get(STORE_PC + i)
+        let pc = column.at(store_pc, i)
         if pc >= first && pc <= last && changes_use(i, id, path, use):
             return true
     for pc in first..<last:
@@ -643,9 +758,11 @@ uses io:
 
 func forget_stores() -> Int
 uses io:
-    let nil: ptr = 0
-    if stores_table != nil:
-        stores_table = column.release(stores_table)
+    for i in 0..<forward_count:
+        column.put(forward_seen, i, 0)
+    if asked_count != 0:
+        for i in 0..<4096:
+            column.put(asked_heads, i, 0)
     store_count = 0
     asked_count = 0
     copy_count = 0
@@ -653,6 +770,7 @@ uses io:
     passed_next = 0
     forward_count = 0
     body_copies = 0
+    risk_count = 0
     lent_globals = false
     lent_loops = false
     return 0

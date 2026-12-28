@@ -1,0 +1,116 @@
+// Classes of objects that an address can name. An address that can name two objects puts them into
+// one class, and so does memory that can hold the address of either. Every class knows the class
+// of what its memory holds, so a function needs only one walk, whatever the order of its code is.
+module opt.slots
+
+const PARENT: Int = 0
+// The class that the memory of this one names, or zero as long as it holds no address.
+const HOLDS: Int = 1
+// One of the objects in it, which name each other in a ring.
+const ITEM: Int = 2
+const COUNT: Int = 3
+const NODE: Int = 4
+
+var nodes: ptr
+var node_count: Int
+// Memory that somebody else can read at any time: static memory, the heap, and all that such
+// memory names.
+const OUTSIDE: Int = 1
+
+func node_part(n: Int, name: Int) -> Int:
+    return get(nodes, n * NODE + name)
+
+func node() -> Int
+uses io:
+    node_count += 1
+    let at = node_count * NODE
+    if at + NODE > get(nodes, -1):
+        nodes = grown(nodes, at + NODE)
+    set(nodes, at + PARENT, node_count)
+    set(nodes, at + HOLDS, 0)
+    set(nodes, at + ITEM, 0)
+    set(nodes, at + COUNT, 0)
+    return node_count
+
+func root(n: Int) -> Int:
+    var at = n
+    var up = node_part(at, PARENT)
+    while up != at:
+        let above = node_part(up, PARENT)
+        set(nodes, at * NODE + PARENT, above)
+        at = above
+        up = node_part(at, PARENT)
+    return at
+
+// The class that the memory of a class names. A word without a class only holds numbers.
+func content(n: Int) -> Int
+uses io:
+    if n == 0:
+        return 0
+    let own = root(n)
+    var held = node_part(own, HOLDS)
+    if held == 0:
+        held = node()
+        set(nodes, own * NODE + HOLDS, held)
+    return root(held)
+
+// Two classes become one, and so do all that they lead to.
+func unite(one: Int, other: Int) -> Int:
+    var a = root(one)
+    var b = root(other)
+    while a != b:
+        let first = node_part(a, HOLDS)
+        let second = node_part(b, HOLDS)
+        let item = node_part(a, ITEM)
+        let more = node_part(b, ITEM)
+        set(nodes, b * NODE + PARENT, a)
+        if item == 0:
+            set(nodes, a * NODE + ITEM, more)
+        else if more != 0:
+            let next = object(item, NEXT)
+            assign(item, NEXT, object(more, NEXT))
+            assign(more, NEXT, next)
+        if first == 0:
+            set(nodes, a * NODE + HOLDS, second)
+        if first == 0 || second == 0:
+            return root(one)
+        a = root(first)
+        b = root(second)
+    return root(one)
+
+func outside(n: Int) -> Bool:
+    return root(n) == root(OUTSIDE)
+
+// An address goes into the memory that another one names. Nobody knows what a constant names.
+func put_into(target: Int, value: Int) -> Int
+uses io:
+    if value == 0:
+        return 0
+    if target == 0:
+        return unite(OUTSIDE, value)
+    return unite(content(target), value)
+
+// What a word holds that this address names.
+func load(address: Int) -> Int
+uses io:
+    if address == 0:
+        return OUTSIDE
+    return content(address)
+
+func copy_into(target: Int, source: Int) -> Int
+uses io:
+    if source == 0:
+        return 0
+    return put_into(target, content(source))
+
+// Code that nobody follows can move addresses between everything that it can reach.
+func mingle(address: Int) -> Int
+uses io:
+    var at = content(address)
+    var next = node_part(at, HOLDS)
+    while next != 0 && root(next) != at:
+        // The two become one, which holds what the second one held.
+        set(nodes, at * NODE + HOLDS, 0)
+        at = unite(at, next)
+        next = node_part(at, HOLDS)
+    return at

@@ -1,0 +1,31 @@
+// The functions of runtime/values.t4. The first copy or comparison that needs one of them loads
+// the file.
+module check.catalog
+
+func load_values() -> Int
+uses io:
+    let back = lex.at()
+    let caller = unit
+    unit = total
+    value_unit = runtime_module("tetra-compiler/runtime/values", "values", 7)
+    let fd = finder.open_source(first[value_unit], last[value_unit], 7)
+    register(corpus.read_source(fd))
+    declare_module(value_unit)
+    unit = caller
+    manifest.activate(sym.owner(sym.current()))
+    lex.seek(back)
+    return value_unit
+
+pub func value_function(name: borrow String) -> Int
+uses io:
+    if value_unit == 0:
+        load_values()
+    return sym.lookup_from(0, value_unit, lex.span(corpus.append(name), name.len, 1))
+
+// Whether the result of this function shares nothing with its arguments.
+pub func copies(id: Int) -> Bool:
+    return value_unit != 0 && sym.owner(id) == value_unit
+
+// Whether the present function has to copy the fields of its argument.
+pub func copies_fields() -> Bool:
+    return copies(sym.current())

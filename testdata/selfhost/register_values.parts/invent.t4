@@ -9,7 +9,9 @@ const PAIR: Int = 5
 const QUOTIENT: Int = 6
 // One to eight, for a division.
 const SMALL: Int = 7
+// The bits move, or they turn around from the kind TURNS on.
 const SHIFTED: Int = 8
+const TURNS: Int = 2
 // Zero to seven, for a shift.
 const LITTLE: Int = 9
 const NEGATED: Int = 10
@@ -229,7 +231,7 @@ uses io:
             return add(PAIR, ty, left, choice(ty, less), draw(6), 0i64)
         return add(PAIR, ty, left, expression(ty, less), draw(6), 0i64)
     if form < 24:
-        let from = draw(TYPES)
+        let from = draw_type()
         return add(CAST, ty, expression(from, less), 0, 0, 0i64)
     if form < 27:
         let left = expression(ty, less)
@@ -247,13 +249,14 @@ uses io:
         if chance(50):
             distance = add(NUMBER, ty, 0, 0, 0, draw(bits(ty)) as i64)
         else:
-            distance = add(LITTLE, ty, expression(ty, less / 2), 0, 0, 0i64)
-        return add(SHIFTED, ty, left, distance, draw(2), 0i64)
+            // At most 7, or every distance that the type has.
+            distance = add(LITTLE, ty, expression(ty, less / 2), 0, draw(2) * bits(ty), 0i64)
+        return add(SHIFTED, ty, left, distance, draw(4), 0i64)
     if form == 31:
         return add(NEGATED, ty, expression(ty, less), 0, 0, 0i64)
     if form == 32:
         return add(INVERTED, ty, expression(ty, less), 0, 0, 0i64)
-    if form == 33 && ty == I64:
+    if form == 33 && ty == I64 && !bare:
         let left = expression(INT, less)
         return add(REAL, I64, left, expression(INT, less), 0, 0i64)
     if form < 36:
@@ -272,7 +275,7 @@ uses io:
         return add(EITHER, INT, left, condition(size - 1), 0, 0i64)
     if size > 0 && form == 4:
         return add(NOT, INT, condition(size - 1), 0, 0, 0i64)
-    let ty = draw(TYPES)
+    let ty = draw_type()
     let one = expression(ty, draw(2))
     return add(COMPARED, INT, one, expression(ty, draw(2)), draw(6), 0i64)
 
@@ -373,7 +376,7 @@ uses io:
         return add(GET_ROW, INT, at, 0, 0, 0i64)
     if form < 5:
         return add(PUT_ROW, INT, at, 0, 0, 0i64)
-    let ty = draw(TYPES)
+    let ty = draw_type()
     if form < 7:
         return add(SET_ALONE, ty, expression(ty, 2), 0, 0, 0i64)
     return add(NEW_ROW, INT, at, expression(ty, 2), 0, 0i64)
@@ -392,6 +395,10 @@ uses io:
 
 func assignment() -> Int
 uses io:
+    if chance(12):
+        let vectors = vector_statement()
+        if vectors != 0:
+            return vectors
     let v = target()
     if quiet && (v < 0 || chance(60)):
         return quiet_statement()
@@ -492,7 +499,7 @@ uses io:
         sum = add(PAIR, ty, sum, one, draw(6), 0i64)
     if extras[present] & HAS_ROWS != 0:
         for k in 0..<(ROWS * 2):
-            let from = draw(TYPES)
+            let from = draw_type()
             let at = add(NUMBER, INT, 0, 0, 0, (k % ROWS) as i64)
             let one = add(CAST, ty, add(IN_ROW, from, at, 0, 0, 0i64), 0, 0, 0i64)
             sum = add(PAIR, ty, sum, one, draw(2) * 5, 0i64)
@@ -521,7 +528,7 @@ uses io:
     counters = 0
     calls = 0
     loops = 0
-    result[f] = draw(TYPES)
+    result[f] = draw_type()
     alone[f] = chance(60)
     extras[f] = draw(8) & draw(8)
     if chance(40):
@@ -547,7 +554,7 @@ uses io:
     if chance(30):
         size = parameters[f] + draw(VARIABLES - parameters[f])
     for v in 0..<size:
-        variable_type[f * VARIABLES + v] = draw(TYPES)
+        variable_type[f * VARIABLES + v] = draw_type()
     if again:
         variable_type[f * VARIABLES + parameters[f] - 1] = INT
     // The first statements make the variables.

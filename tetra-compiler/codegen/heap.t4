@@ -9,6 +9,7 @@ import codegen.abi as abi
 import codegen.fault_abi as fault
 import link.dynamic as dynamic
 import link.fixups as links
+import base.errors as errors
 import base.output as bin
 import check.symbols as sym
 

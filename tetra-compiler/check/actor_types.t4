@@ -2,6 +2,7 @@
 // Closed result cases use the same construction and match checks as user enums.
 module check.actor_types
 
+import base.column as column
 import check.lexer as lex
 import check.outcome as outcome
 import base.output as bin
@@ -23,13 +24,13 @@ const JOIN: Int = 12
 const UNTIL: Int = 13
 const POLL: Int = 14
 
-var indices: [65536]u16
-var symbols: [4096]Int
-var first: [4096]Int
-var second: [4096]Int
-var kinds: [4096]Int
+var indices: [65536]Int
+var symbols: column.Table
+var first: column.Table
+var second: column.Table
+var kinds: column.Table
 var heads: [15]Int
-var links: [4096]Int
+var links: column.Table
 var entries: Int
 
 pub func schema(t: Int) -> Int:
@@ -73,15 +74,15 @@ pub func arity(kind: Int) -> Int:
 pub func index(ty: Int) -> Int:
     if !sym.record(ty):
         return 0
-    return indices[ty - 32] as Int
+    return indices[ty - 32]
 
 pub func kind_of(row: Int) -> Int:
-    return kinds[row]
+    return column.at(kinds, row)
 
 pub func arg(row: Int, i: Int) -> Int:
     if i == 0:
-        return first[row]
-    return second[row]
+        return column.at(first, row)
+    return column.at(second, row)
 
 func family(ty: Int) -> Int:
     if ty == sym.ACTOR || ty == sym.LEGACY_TASK || ty == sym.TASK_GROUP:
@@ -179,24 +180,22 @@ pub func instance(t: Int, kind: Int, a: Int, b: Int) -> Int
 uses io:
     var row = heads[kind]
     while row != 0:
-        if first[row] == a && second[row] == b:
-            return symbols[row] + 32
-        row = links[row]
-    if entries >= 4095:
-        return lex.error(t, "actor and task type limit")
+        if column.at(first, row) == a && column.at(second, row) == b:
+            return column.at(symbols, row) + 32
+        row = column.at(links, row)
     var form = 14
     if kind <= INSTANT || a < 0 || b < 0:
         form = sym.OPAQUE
     let id = sym.fresh(0, t, form, false)
     entries += 1
     row = entries
-    links[row] = heads[kind]
+    column.put(links, row, heads[kind])
     heads[kind] = row
-    symbols[row] = id
-    indices[id] = row as u16
-    kinds[row] = kind
-    first[row] = a
-    second[row] = b
+    column.put(symbols, row, id)
+    indices[id] = row
+    column.put(kinds, row, kind)
+    column.put(first, row, a)
+    column.put(second, row, b)
     if form == 14:
         cases(id, kind, a, b)
     else:

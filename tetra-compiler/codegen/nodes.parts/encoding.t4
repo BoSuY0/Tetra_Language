@@ -1,9 +1,12 @@
 // Instructions of x64 with any register and any memory operand.
-module codegen.x64
+module codegen.nodes
 
 // The operand of the next instruction: a register, or memory at a base with an index.
 const NO_INDEX: Int = -1
-const SCRATCH: Int = 11
+// The register that no value gets: r11, or edx on x86.
+var spare: Int
+// The processor has eight registers of 32 bits, and no prefix that says more.
+var narrow: Bool
 var direct: Bool
 var rm_base: Int
 var rm_index: Int
@@ -41,9 +44,11 @@ func operand_bytes(reg: Int, front: u64, bits: Int) -> Int:
     let size = bits >> 3
     if direct:
         return bin.piece(front | (0xc0 | middle | rm_base & 7) as u64 << bits, size + 1)
+    if rm_base == select.STATIC && narrow:
+        return static_bytes(reg, front, bits)
     if rm_base == select.STATIC:
         bin.piece(front | (5 | middle) as u64 << bits, size + 1)
-        return links.data(rm_offset - rm_tail)
+        return links.data_before(rm_offset, rm_tail)
     var base0 = rm_base
     if base0 == select.NOTHING:
         let index0 = rm_scale << 6 | (rm_index & 7) << 3 | 5
@@ -72,6 +77,25 @@ func operand_bytes(reg: Int, front: u64, bits: Int) -> Int:
         return bin.word(rm_offset)
     return bin.pos()
 
+// x86 names a place of the static memory by its address.
+func static_bytes(reg: Int, front: u64, bits: Int) -> Int:
+    let size = bits >> 3
+    let middle = (reg & 7) << 3
+    if rm_index < 0:
+        bin.piece(front | (5 | middle) as u64 << bits, size + 1)
+    else if rm_scale == 0:
+        bin.piece(front | (0x80 | middle | rm_index) as u64 << bits, size + 1)
+    else:
+        let index0 = rm_scale << 6 | rm_index << 3 | 5
+        bin.piece(front | (4 | middle | index0 << 8) as u64 << bits, size + 2)
+    return static_word(rm_offset)
+
+func static_word(offset: Int) -> Int:
+    if !addressing.fixed():
+        return links.data(offset)
+    links.i386_address(bin.pos(), offset)
+    return bin.word(0)
+
 // One instruction: an optional prefix, its opcode with 0x0f in front if it is above 0xff, a
 // register or a part of the opcode, and the operand. `bytes` names a register with eight bits.
 func encode(prefix: Int, wide: Bool, opcode: Int, reg: Int, bytes: Bool) -> Int:
@@ -86,7 +110,7 @@ func encode(prefix: Int, wide: Bool, opcode: Int, reg: Int, bytes: Bool) -> Int:
         rex += 1
     if !direct && rm_index >= 8:
         rex += 2
-    if rex != 0 || bytes:
+    if (rex != 0 || bytes) && !narrow:
         front = front | (0x40 | rex) << bits
         bits += 8
     if opcode > 255:
@@ -124,10 +148,10 @@ func constant_code(wide: Bool, operation: Int, n: Int) -> Int:
     return bin.word(n)
 
 func constant_register(low: Int, upper: Int, r: Int, flags: Bool) -> Int:
-    if low == 0 && upper == 0 && !flags:
+    if low == 0 && (upper == 0 || narrow) && !flags:
         use_register(r)
         return code(false, 0x33, r)
-    if upper == 0:
+    if upper == 0 || narrow:
         if r >= 8:
             bin.byte0(0x41)
         bin.byte0(0xb8 + (r & 7))
@@ -154,6 +178,8 @@ func pop_register(r: Int) -> Int:
 func drop_words(words: Int) -> Int:
     if words == 0:
         return bin.pos()
+    if narrow:
+        return ops.adjust(words * 8)
     if words < 16:
         return bin.piece((0xc48348 | words << 27) as u64, 4)
     use_register(4)

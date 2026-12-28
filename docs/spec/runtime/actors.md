@@ -356,6 +356,23 @@ with the deterministic clock.
   non-consuming
   poll drops payloads or reclaims task slots.
 
+### Actors and tasks that end early
+
+`core.actor_stop(peer, reason)`, the exit of a linked actor and the cancellation of a task that
+waits in `core.recv_typed` end their target from inside. The target wakes at its wait, or stops at
+its next one. Each function on its stack then runs its `defer` blocks and releases what it holds,
+destructors included, as after an error that nobody catches. No `catch` runs.
+
+- An actor that computes goes on until its next wait. `core.yield()` is a wait.
+- A `defer` block can still wait. A stop that comes during a `defer` block takes effect behind it.
+- The cleanups end before anybody learns of the end: monitors, links and `core.actor_wait` come
+  after them. There is no time limit. `lib.core.actors.supervisor` has `shutdown_ms` for that.
+- A second stop changes nothing: the first reason stays. An actor that had no turn yet ends at once.
+- The join of a task that was canceled in `core.recv_typed` reports the cancellation.
+- Mail of another type ends only its receiver and prints a line with the expected type to stderr.
+  An actor then has the exit reason 70, and the join of a task reports a cancellation. The program
+  ends with status 70 only if its main actor or a `defer` block receives such mail.
+
 ### macOS reactor validation
 
 The native `kqueue` test is **external CI pending**. Use `runs-on: macos-15-intel`

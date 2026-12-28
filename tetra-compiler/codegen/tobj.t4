@@ -290,7 +290,8 @@ pub func save(memory: Int) -> Int
 uses io:
     links.resolve(0)
     bin.patch(start - 4, bin.pos() - start)
-    links.object_constants()
+    // No constants stand outside of the code.
+    bin.word(0)
     if host.i386():
         // The i386 absolute relocation addresses Data, never NOBITS.
         if memory > 16773120 - bin.pos():

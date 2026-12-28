@@ -10,7 +10,7 @@ const BATCH: Int = 3
 const REDUCE_SECONDS: Int = 20
 const FAILURES: Int = 4096
 const REFUSED_FILE: String = "refused-"
-// So many programs show how much of its work the search loses to refusals.
+// So many programs show how much of its work the search loses to refusals that no piece wants.
 const ENOUGH: Int = 100
 
 var search_seed: Int
@@ -43,6 +43,7 @@ var found_more: [4096]Int
 var found_count: Int
 var tried_count: Int
 var refused_count: Int
+var purpose_count: Int
 var next_batch: Int
 var next_kept: Int
 var dropped_kept: Int
@@ -120,6 +121,9 @@ uses io:
 
 // ----- Jobs -----
 
+// The answer of a reducer that has seen the program pass alone and with its whole batch.
+const VANISHED: String = "vanished\n"
+
 func run_job(role: Int, value: Int) -> Int
 uses io:
     let begin = clock.now()
@@ -141,7 +145,7 @@ uses io:
             // Nothing else waits for the time.
             reduce_until = deadline
         if !reduce_tale(search_frame) && !reduce_together(n):
-            bin.raw("vanished\n")
+            bin.raw(VANISHED)
     else:
         try_batch(value, begin)
     publish(cat(job_home, ".res"), bin.tail(at))
@@ -556,9 +560,11 @@ uses io:
         let note = s.intern(column(line, i))
         if refused_fault(fault):
             refused_count += 1
+            if fault == fault_purpose:
+                purpose_count += 1
             if show_refused:
                 note_refusal(s.join(note, " | case ", decimal(n as i64)))
-        if fault != fault_refused && fail_count < FAILURES && !known_refusal(fault):
+        if !declared_fault(fault) && fail_count < FAILURES && !known_refusal(fault):
             fail_case[fail_count] = n
             fail_fault[fail_count] = fault
             fail_state[fail_count] = 0
@@ -685,11 +691,23 @@ uses io:
 
 func take_reduction(k: Int, value: Int) -> Int
 uses io:
-    fail_state[value] = 2
     let home = s.join(scratch, "/", decimal(k as i64))
     if exists(cat(home, ".small")):
+        fail_state[value] = 2
         add_failure(home, false)
         return 0
+    let answer = cat(home, ".res")
+    if !exists(answer) || !s.is(paths.bounded(answer, 64), VANISHED):
+        // The time was over before the reducer had seen the program alone. It says nothing about
+        // the failure, which stays without a reduction.
+        let mark = bin.pos()
+        bin.raw("open     case=")
+        bin.number(fail_case[value])
+        bin.raw(" failed, and the time was over before it could run alone: ")
+        s.emit(fail_fault[value])
+        bin.byte0(10)
+        return flush(1, mark)
+    fail_state[value] = 2
     // The reducer saw it pass. Growth is then no failure, but a crash needs a look.
     if s.is(fail_fault[value], "memory grows"):
         settled_count += 1
@@ -880,7 +898,9 @@ uses io:
     milliseconds(spent)
     bin.raw(", ")
     bin.number(refused_count)
-    bin.raw(" refused by the compiler, seed ")
+    bin.raw(" refused by the compiler, ")
+    bin.number(purpose_count)
+    bin.raw(" of them on purpose, seed ")
     bin.number(search_seed)
     bin.byte0(10)
     if found_count >= search_failures:
@@ -898,9 +918,11 @@ uses io:
         bin.byte0(10)
     if checker == 0:
         bin.raw("second releases were not checked: this compiler has no checking heap\n")
-    let blind = tried_count >= ENOUGH && refused_count * 10 > tried_count
+    let lost = refused_count - purpose_count
+    let blind = tried_count >= ENOUGH && lost * 10 > tried_count
     if blind:
-        bin.raw("the compiler refused more than one in ten programs; refused lists the reasons\n")
+        bin.raw("the compiler refused more than one in ten programs that should compile; ")
+        bin.raw("refused lists the reasons\n")
     flush(1, at)
     if found_count > 0 || fail_count > settled_count || blind:
         return 1
@@ -935,6 +957,7 @@ uses io, link:
     let given = compiler
     open_image()
     fault_refused = lit("refused")
+    fault_purpose = lit("refused on purpose")
     let place = cat(base, "/testdata/selfhost/shapes")
     load_pieces(cat(place, "/pieces.txt"))
     load_kinds(cat(place, "/kinds.txt"))

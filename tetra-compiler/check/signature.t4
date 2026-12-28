@@ -16,7 +16,16 @@ import check.widths as widths
 pub func token(t: Int) -> Int:
     return bin.append(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
 
+// A closure without written types has them where its place writes them.
+var places: [65536]u16
+
+pub func follow(id: Int, place: Int) -> Int:
+    places[id] = place as u16
+    return id
+
 pub func argument(id: Int, i: Int) -> Int:
+    if places[id] != 0u16 && !lex.is(sym.argname(id, i) + 1, lex.COLON):
+        return param_type(places[id] as Int, i)
     let first = sym.argname(id, i) + 2
     if sym.mode(id, i) != 0:
         return first + 1
@@ -140,7 +149,16 @@ pub func result(id: Int) -> Int:
                 return t + 2
             return t + 1
         t += 1
+    if places[id] != 0u16:
+        return result(places[id] as Int)
     return sym.token(id)
+
+// The token that a message about the result names: the written result, or this value.
+pub func blamed(id: Int, value0: Int) -> Int:
+    let at = result(id)
+    if places[id] != 0u16 && (at < sym.token(id) || at > sym.body(id)):
+        return value0
+    return at
 
 // Throws is a separate contract slot even when the internal ABI passes
 // the success and failure values together in an outcome record.
@@ -162,6 +180,8 @@ pub func error_at(id: Int) -> Int:
         if lex.is(t, lex.THROWS):
             return t + 1
         t += 1
+    if places[id] != 0u16:
+        return error_at(places[id] as Int)
     return sym.token(id)
 
 pub func type_params(id: Int) -> Int

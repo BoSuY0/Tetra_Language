@@ -258,6 +258,15 @@ pub func variant() -> Int:
 pub func no_sse() -> Bool:
     return has(NO_SSE) || kernel_model()
 
+// Whether code can use the registers for vectors on its own account. A kernel saves them only
+// where its author knows of them.
+pub func vectors() -> Bool:
+    return !no_sse() && !kernel()
+
+// An image of the compiler's own linker for a machine without a system.
+pub func bare_image() -> Bool:
+    return kernel() && !relocatable()
+
 pub func no_red_zone() -> Bool:
     return has(NO_RED_ZONE) || kernel_model()
 
@@ -583,8 +592,15 @@ pub func thumb() -> Bool:
 pub func i386() -> Bool:
     return targets.machine() == targets.X86
 
+pub func x64() -> Bool:
+    return targets.machine() == targets.X64
+
+// Whether the values of a function live in the registers of the processor, see opt.machine.
+pub func registers() -> Bool:
+    return x64() || i386()
+
 pub func x32() -> Bool:
-    return targets.machine() == targets.X64 && ilp32()
+    return x64() && ilp32()
 
 pub func windows() -> Bool:
     return targets.selected() == targets.WINDOWS

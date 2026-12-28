@@ -1,0 +1,160 @@
+// A kernel image that kernel_image.S runs as an ordinary program: static memory of every kind, a
+// handler of interrupts with values in all registers, functions for C and failed checks.
+module kernel_image
+
+repr(C) struct InterruptStackFrame:
+    instruction_pointer: u64
+    code_segment: u64
+    flags: u64
+    stack_pointer: u64
+    stack_segment: u64
+
+struct Sample:
+    small: u8
+    large: i64
+
+// The processor copies it with one instruction, in the direction of a flag.
+struct Block:
+    words: [24]i64
+
+// The names say what stands behind what: the record comes into the static memory last.
+var first: Int = 5
+var pair: Sample
+var letters: [5]u8
+var numbers: [40]Int
+var longs: [3]i64
+var samples: [6]Sample
+var last: Int = -700
+
+var frames: u64
+var codes: u64
+var mixed: i64
+var busy: [16]i64
+var given: Block
+var copied: Block
+
+@inline(never)
+func mix(a: i64, b: i64, c: i64, d: i64) -> i64
+noalloc
+noblock
+realtime:
+    var sum = 0i64
+    var x = a
+    var y = b
+    var z = c
+    var w = d
+    var u = a ^ d
+    var v = b ^ c
+    for i in 0..<16:
+        x = x * 31i64 + y
+        y = y ^ z << 3i64
+        z = z + w * 7i64
+        w = w - u
+        u = u + v * 3i64
+        v = v ^ x
+        busy[i] = x ^ y
+        sum = sum + busy[i] + z ^ w + u - v
+    return sum + x + y + z + w + u + v
+
+@no_mangle
+@interrupt
+func on_tick(frame: *const InterruptStackFrame) -> void
+noalloc
+noblock
+realtime:
+    unsafe:
+        let saved = frame.read()
+        frames += saved.code_segment + saved.stack_segment
+        mixed = mix(saved.flags as i64, 2i64, 3i64, 4i64)
+        copied = given
+
+@no_mangle
+@interrupt
+func on_fault(frame: *const InterruptStackFrame, code: u64) -> void
+noalloc
+noblock
+realtime:
+    unsafe:
+        let saved = frame.read()
+        frames += saved.code_segment
+        codes += code
+        mixed = mixed + mix(saved.instruction_pointer as i64, code as i64, mixed, 1i64)
+
+// Only these bytes.
+@naked
+@no_mangle
+func quiet() -> void:
+    unsafe:
+        asm("cld; ret")
+
+// A loop that programs with a system run with vectors.
+@inline(never)
+func sum_of_numbers() -> Int:
+    var total = 0
+    for i in 0..<numbers.len:
+        total += numbers[i]
+    return total
+
+// The words behind the sixth argument are on the stack of C.
+@export("weighted")
+func weighted(a: Int, b: i64, c: u8, d: u16, e: i64, f: Int, g: i64, h: Int) -> i64:
+    return a as i64 + b * 2i64 + (c as i64) * 3i64 + (d as i64) * 4i64 + e * 5i64 +
+        (f as i64) * 6i64 + g * 7i64 + (h as i64) * 8i64
+
+@export("halved")
+func halved(a: Int, by: Int) -> Int:
+    return a / by
+
+@export("numbered")
+func numbered(at: Int) -> Int:
+    return numbers[at]
+
+func name(which: Int) -> String:
+    if which == 0:
+        return "kernel"
+    return "a longer name"
+
+@export("memory_works")
+func memory_works() -> Int:
+    if first != 5 || last != -700 || pair.large != 0i64 || letters.len != 5:
+        return 1
+    for i in 0..<24:
+        given.words[i] = (i as i64) + 1000i64
+    pair = Sample(small: 200u8, large: -1i64)
+    first = 6
+    for i in 0..<40:
+        numbers[i] = i * i - 100
+        letters[i % 5] = (i * 7) as u8
+    for i in 0..<3:
+        longs[i] = (i as i64) - 5000000000i64
+    for i in 0..<6:
+        samples[i] = Sample(small: i as u8, large: longs[i % 3])
+    last = last + 1
+    var sum = 0i64
+    for i in 0..<6:
+        sum += samples[i].large + (samples[i].small as i64)
+    if sum != -29999999979i64:
+        return 2
+    if pair.small != 200u8 || pair.large != -1i64 || last != -699 || first != 6:
+        return 3
+    var total = 0
+    for i in 0..<40:
+        total += numbers[i] + (letters[i % 5] as Int)
+    quiet()
+    if sum_of_numbers() != 16540 || total != 16540 + 8 * (245 + 252 + 3 + 10 + 17):
+        return 4
+    if name(0).len != 6 || name(1)[2] != 108u8:
+        return 5
+    return 0
+
+@export("interrupts_seen")
+func interrupts_seen() -> Int:
+    for i in 0..<24:
+        if copied.words[i] != given.words[i] || given.words[i] == 0i64:
+            return 8
+    if codes != 119u64 * 3u64 || mixed == 0i64:
+        return 6
+    // The selectors of a program under Linux.
+    if frames != (0x33u64 * 2u64 + 0x2bu64) * 3u64:
+        return 7
+    return 0

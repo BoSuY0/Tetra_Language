@@ -122,11 +122,11 @@ func home_at(offset: Int, size: Int) -> Int
 uses io:
     if offset + size <= lowest || offset >= highest:
         return -1
-    let first = (offset - lowest) >> 3
-    let last = (offset + size - 1 - lowest) >> 3
+    let first = (offset - lowest) >> word_shift
+    let last = (offset + size - 1 - lowest) >> word_shift
     for k in first..<(last + 1):
-        if k >= 0 && k <= (highest - lowest) >> 3 && column.read(homes, k) != 0:
-            if k * 8 + lowest != offset || size > 8:
+        if k >= 0 && k <= (highest - lowest) >> word_shift && column.read(homes, k) != 0:
+            if k * word + lowest != offset || size > word:
                 complain("a part of a home, or more than it")
             return k
     return -1
@@ -153,7 +153,7 @@ uses io:
     return to
 
 func home_index(v: Int) -> Int:
-    return (home(v) - lowest) >> 3
+    return (home(v) - lowest) >> word_shift
 
 // The words of the frame that belong to values.
 func find_homes() -> Int
@@ -169,16 +169,16 @@ uses io:
     for v in 1..<(values + 1):
         let at = home(v)
         if at != 0:
-            if at & 7 != 0 || at < -fact(EXTENT) || at >= 0 && at < 16:
+            if at & word - 1 != 0 || at < -fact(EXTENT) || at >= 0 && at < word * 2:
                 complain("a home lies outside of the frame")
             if at < lowest:
                 lowest = at
-            if at + 8 > highest:
-                highest = at + 8
+            if at + word > highest:
+                highest = at + word
     homes = column.release(homes)
     cells = column.release(cells)
-    homes = column.reserve(((highest - lowest) >> 3) + 2)
-    cells = column.reserve(((highest - lowest) >> 3) + 2)
+    homes = column.reserve(((highest - lowest) >> word_shift) + 2)
+    cells = column.reserve(((highest - lowest) >> word_shift) + 2)
     for v in 1..<(values + 1):
         if home(v) != 0:
             column.write(homes, home_index(v), v)

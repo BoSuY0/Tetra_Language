@@ -7,15 +7,21 @@ import check.lexer as lex
 import check.code as ir
 import base.column as column
 
-var changed: ptr
-var edges: ptr
+var changed: column.Table
+var edges: column.Table
 var count: Int
-var fields: ptr
+// The words of a parameter that are not its first one: the last of each key, the offset and the
+// one before.
+var field_last: column.Table
+var field_offset: column.Table
+var field_before: column.Table
 var used: Int
-pub const SHARED: Int = 1048576
-const AUTHORITY: Int = 1048576
-const LATER_LOAN: Int = 2097152
-const PROBE: Int = 4194304
+// Keys of parameters are below FIELDS, those of further words follow.
+const FIELDS: Int = 524288
+pub const SHARED: Int = 67108864
+const AUTHORITY: Int = 67108864
+const LATER_LOAN: Int = 134217728
+const PROBE: Int = 268435456
 
 // The first word uses its parameter key. Intern further word offsets
 // only for aggregate arguments that can reach a descriptor write.
@@ -23,26 +29,22 @@ pub func field(key: Int, offset: Int, t: Int) -> Int
 uses io:
     if key <= 0 || offset == 0:
         return key
-    if used == 0:
-        fields = column.reserve(1572864)
-    let head = column.read(fields, key)
+    let head = column.at(field_last, key)
     var i = head
     while i != 0:
-        if column.read(fields, 524288 + i) == offset:
-            return 524288 + i
-        i = column.read(fields, 1048576 + i)
-    if used >= 524287:
-        return lex.ownership(t, "inout projection limit")
+        if column.at(field_offset, i) == offset:
+            return FIELDS + i
+        i = column.at(field_before, i)
     used += 1
-    column.write(fields, key, used)
-    column.write(fields, 524288 + used, offset)
-    column.write(fields, 1048576 + used, head)
-    return 524288 + used
+    column.put(field_last, key, used)
+    column.put(field_offset, used, offset)
+    column.put(field_before, used, head)
+    return FIELDS + used
 
 // Facts name the word of a field by its number, so the numbers stay until the last fact is known.
 func forget_fields() -> Int
 uses io:
-    fields = column.release(fields)
+    field_last.handle = column.release(field_last.handle)
     used = 0
     return used
 
@@ -51,11 +53,8 @@ uses io:
 // the old descriptor and therefore requires exclusive ownership.
 pub func change(key: Int, strength: Int) -> Int
 uses io:
-    let nil: ptr = 0
-    if changed == nil:
-        changed = column.reserve(1048576)
-    if column.read(changed, key) < strength:
-        column.write(changed, key, strength)
+    if column.at(changed, key) < strength:
+        column.put(changed, key, strength)
     return key
 
 pub func replace(key: Int) -> Int
@@ -66,12 +65,8 @@ uses io:
 // would outlive the old allocation if the callee replaced its input.
 pub func forward(source: Int, dest: Int, t: Int) -> Int
 uses io:
-    if count >= 1048576:
-        return lex.ownership(t, "inout dependency limit")
-    if count == 0:
-        edges = column.reserve(2097152)
-    column.write(edges, count * 2, source)
-    column.write(edges, count * 2 + 1, dest)
+    column.put(edges, count * 2, source)
+    column.put(edges, count * 2 + 1, dest)
     count += 1
     return dest
 
@@ -105,7 +100,7 @@ uses io:
 pub func verify() -> Int
 uses io:
     if count == 0:
-        changed = column.release(changed)
+        changed.handle = column.release(changed.handle)
         return 0
     // An indirect or external call has no proof that the cell survives.
     replace(0)
@@ -115,20 +110,20 @@ uses io:
         var i = count
         while i > 0:
             i -= 1
-            let dest = column.read(edges, i * 2 + 1)
+            let dest = column.at(edges, i * 2 + 1)
             if dest > 0:
-                let effect = column.read(changed, column.read(edges, i * 2))
-                if effect > column.read(changed, dest):
+                let effect = column.at(changed, column.at(edges, i * 2))
+                if effect > column.at(changed, dest):
                     change(dest, effect)
                     again = true
     var j = 0
     while j < count:
-        let at = -column.read(edges, j * 2 + 1)
+        let at = -column.at(edges, j * 2 + 1)
         if at > 0:
-            let key = column.read(edges, j * 2)
+            let key = column.at(edges, j * 2)
             if key < 0:
                 let proof = -key - 1
-                if column.read(changed, proof & (SHARED - 1)) == 2:
+                if column.at(changed, proof & (SHARED - 1)) == 2:
                     if proof >= PROBE:
                         hand_out(-at, 0)
                         j += 1
@@ -139,10 +134,10 @@ uses io:
                         return lex.ownership(at,
                             "owned slice inout writeback requires a named local owner")
                     return lex.lifetime(at, "borrow cannot survive an inout replacement")
-            else if column.read(changed, key) != 0:
+            else if column.at(changed, key) != 0:
                 return lex.lifetime(at, "borrow cannot survive an inout replacement")
         j += 1
-    edges = column.release(edges)
-    changed = column.release(changed)
+    edges.handle = column.release(edges.handle)
+    changed.handle = column.release(changed.handle)
     count = 0
     return 0

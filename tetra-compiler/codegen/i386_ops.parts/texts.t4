@@ -1,0 +1,105 @@
+// The texts of an executable. All of them stand behind the code, and equal ones have one place.
+module codegen.i386_ops
+
+// A use of a text: the position of its address in the code, and the text.
+const USE: Int = 2
+const SITE: Int = 0
+const TEXT: Int = 1
+var uses_of_texts: ptr
+var use_count: Int
+// The positions of the texts by the hash of their bytes. Zero is an empty place.
+const PLACES: Int = 8192
+const FACTOR: Int = 31
+var written: ptr
+
+func with_room(table: ptr, i: Int) -> ptr
+uses io:
+    let nil: ptr = 0
+    if table == nil || i >= column.get(table, -1):
+        return column.grown(table, i)
+    return table
+
+// The address of this text in a register. A negative number is the function that starts with the
+// instruction -1 - token.
+pub func text_to(reg: Int, token: Int) -> Int
+uses io:
+    uses_of_texts = with_room(uses_of_texts, use_count * USE + USE)
+    column.set(uses_of_texts, use_count * USE + SITE, bin.pos() + 1)
+    column.set(uses_of_texts, use_count * USE + TEXT, token)
+    use_count += 1
+    return move (reg, 0)
+
+// The address of a function in a register.
+pub func function_to(reg: Int, id: Int) -> Int
+uses io:
+    if fixed():
+        return text_to(reg, -1 - sym.value(id))
+    near_address(reg)
+    links.fix(sym.value(id))
+    // The distance counts from behind it, which is seven bytes from what the register has.
+    return bin.triple(0x8d, 0x40 + reg * 9, 7)
+
+pub func text_uses() -> Int:
+    return use_count
+
+pub func text_site(k: Int) -> Int:
+    return column.get(uses_of_texts, k * USE + SITE)
+
+pub func text_token(k: Int) -> Int:
+    return column.get(uses_of_texts, k * USE + TEXT)
+
+pub func move_text_site(k: Int, at: Int) -> Int:
+    return column.set(uses_of_texts, k * USE + SITE, at)
+
+func byte_at(at: Int) -> Int:
+    return wire.view_byte(bin.view(), at)
+
+func same_bytes(a: Int, b: Int, count: Int) -> Bool:
+    for i in 0..<count:
+        if byte_at(a + i) != byte_at(b + i):
+            return false
+    return true
+
+// Write a text behind its length, or find the same one.
+func place_text(token: Int) -> Int
+uses io:
+    let front = bin.pos()
+    bin.word(0)
+    bin.word(0)
+    let start = bin.pos()
+    product.string_data(token)
+    let size = bin.pos() - start
+    bin.patch(front, size)
+    var hash = size
+    for i in start..<bin.pos():
+        hash = (hash * FACTOR + byte_at(i)) & 0xffffff
+    var probe = hash % PLACES
+    while column.get(written, probe) != 0:
+        let other = column.get(written, probe)
+        if same_bytes(other - 8, front, size + 8):
+            bin.rewind(front)
+            return other
+        probe = (probe + 1) % PLACES
+        if probe == hash % PLACES:
+            return start
+    column.set(written, probe, start)
+    return start
+
+pub func write_texts() -> Int
+uses io:
+    if use_count == 0:
+        return 0
+    written = with_room(written, PLACES)
+    for i in 0..<PLACES:
+        column.set(written, i, 0)
+    for k in 0..<use_count:
+        let token = column.get(uses_of_texts, k * USE + TEXT)
+        var start = 0
+        if token < 0:
+            start = links.offset(-1 - token)
+        else:
+            start = place_text(token)
+        bin.patch(text_site(k), links.I386_BASE + start)
+    uses_of_texts = column.release(uses_of_texts)
+    written = column.release(written)
+    return bin.pos()

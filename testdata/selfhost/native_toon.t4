@@ -235,6 +235,8 @@ uses io, link:
         "--lock-format=both examples/cli/projects/hello_t4/Capsule.t4")
     written("eco seed export", "--out", "seed",
         "--format=both examples/cli/projects/hello_t4/Capsule.t4")
+    // Smoke puts its programs below the working directory. In the checkout that is the disk.
+    t.enter(t.path_in(""))
     written("smoke --target linux-x64 --run=false", "--report", "smoke", "--report-format=both")
     return pairs
 

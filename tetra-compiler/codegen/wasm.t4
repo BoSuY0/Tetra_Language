@@ -841,11 +841,26 @@ uses io:
         invoke(dest, b)
     else if op == ir.COPY:
         dest -= 1
+        var words = b
+        if b < 0:
+            // Only a tagged function value has an environment to copy.
+            words = -b
+            value(dest)
+            out.i64(0)
+            bin.byte0(0x53)
+            bin.pair(4, 0x7e)
         local(a)
         address(dest)
-        copy_words(b)
+        copy_words(words)
         local(a)
         bin.byte0(0xad)
+        if b < 0:
+            out.i64(1)
+            out.i64(63)
+            bin.pair(0x86, 0x84)
+            bin.byte0(5)
+            value(dest)
+            bin.byte0(0xb)
     else if op == ir.RECORD:
         dest -= sym.size(b)
         var field: Int = 0

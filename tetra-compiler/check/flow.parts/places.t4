@@ -5,14 +5,13 @@
 // the place of the old one, which ends afterwards from the frame.
 module check.flow
 
-const STEPS: Int = 512
 const INDEXED: Int = -1
 
 // The words in front of a field, or INDEXED with the variable of the index. Then the type of
 // what the step leads to.
-var offsets: [STEPS]Int
-var indices: [STEPS]Int
-var parts: [STEPS]Int
+var offsets: column.Table
+var indices: column.Table
+var parts: column.Table
 var steps: Int
 // The field that comes last, for its condition.
 var last_owner: Int
@@ -75,11 +74,9 @@ uses io:
 
 func step(t: Int, offset: Int, index: Int, ty: Int) -> Int
 uses io:
-    if steps >= STEPS:
-        return lex.error(t, "too many steps to one place")
-    offsets[steps] = offset
-    indices[steps] = index
-    parts[steps] = ty
+    column.put(offsets, steps, offset)
+    column.put(indices, steps, index)
+    column.put(parts, steps, ty)
     steps += 1
     return ty
 
@@ -113,13 +110,13 @@ uses io:
 func before_step(at: Int, first: Int, root: Int) -> Int:
     if at == first:
         return root
-    return parts[at - 1]
+    return column.at(parts, at - 1)
 
 // Whether this step enters a list. An array of texts, lists or functions has the cells of one.
 func from_list(at: Int, first: Int, root: Int) -> Bool
 uses io:
     let ty = before_step(at, first, root)
-    return offsets[at] == INDEXED &&
+    return column.at(offsets, at) == INDEXED &&
         (!sym.fixed(ty) || slots.managed(ty) && members.supported())
 
 // Go on from the value on the stack.
@@ -128,12 +125,12 @@ uses io:
     var ty = start
     var offset = 0
     for i in from..<stop:
-        if offsets[i] == INDEXED:
-            ty = enter_element(t, ty, indices[i])
+        if column.at(offsets, i) == INDEXED:
+            ty = enter_element(t, ty, column.at(indices, i))
             continue
-        offset += offsets[i]
-        ty = parts[i]
-        if i + 1 == stop || offsets[i + 1] == INDEXED:
+        offset += column.at(offsets, i)
+        ty = column.at(parts, i)
+        if i + 1 == stop || column.at(offsets, i + 1) == INDEXED:
             ir.emit(ir.FIELD, offset, sym.returned(ty))
             offset = 0
     return ty
@@ -188,7 +185,7 @@ uses io:
     let known = views.mark()
     let lease = leases.value()
     holder_list = sym.reserve(8)
-    holder_index = indices[list]
+    holder_index = column.at(indices, list)
     walk(t, expr.place(id), first, list)
     leases.verify(t)
     expr.indexed_type(t, before_step(list, first, sym.typ(id)))
@@ -206,22 +203,22 @@ uses io:
 func store_at(t: Int, base: Int, start: Int, from: Int, stop: Int, value: Int) -> Int
 uses io:
     let last = stop - 1
-    let ty = parts[last]
+    let ty = column.at(parts, last)
     ir.emit(ir.LOCAL, base, 0)
-    if offsets[last] == INDEXED:
+    if column.at(offsets, last) == INDEXED:
         let array = walk(t, start, from, last)
         if !expr.inline_record(array):
             let layout = expr.indexed_type(t, array)
-            ir.emit(ir.LOCAL, indices[last], 0)
+            ir.emit(ir.LOCAL, column.at(indices, last), 0)
             ir.emit(ir.LOCAL, value, 0)
             return expr.index_op(ir.PUT, layout, array)
-        expr.element_address(t, array, indices[last])
+        expr.element_address(t, array, column.at(indices, last))
         ir.emit(ir.LOCAL, value, 0)
         return ir.emit(ir.SETFIELD, 0, sym.returned(ty))
     var fields = last
     var offset = 0
-    while fields >= from && offsets[fields] != INDEXED:
-        offset += offsets[fields]
+    while fields >= from && column.at(offsets, fields) != INDEXED:
+        offset += column.at(offsets, fields)
         fields -= 1
     walk(t, start, from, fields + 1)
     ir.emit(ir.LOCAL, value, 0)
@@ -236,7 +233,7 @@ uses io:
 // The new value of an element of a list on the way of others.
 func store_element(t: Int, id: Int, first: Int, list: Int, source: Int, whole: Bool) -> Int
 uses io:
-    let ty = parts[list]
+    let ty = column.at(parts, list)
     if slots.managed(before_step(list, first, sym.typ(id))) && members.supported():
         let filled = ir.pc()
         find_list(t, id, first, list)
@@ -255,18 +252,18 @@ uses io:
 func store_part(t: Int, id: Int, first: Int, list: Int, stop: Int, owned: Bool,
     found: Bool) -> Int
 uses io:
-    let ty = parts[stop - 1]
+    let ty = column.at(parts, stop - 1)
     let array = before_step(list, first, sym.typ(id))
     let value = sym.reserve(8)
     ir.emit(ir.SAVE, value, 0)
     if !found:
         find_list(t, id, first, list)
     var offset = 0
-    var block_type = parts[list]
+    var block_type = column.at(parts, list)
     var next = list + 1
-    while next < stop && offsets[next] != INDEXED:
-        offset += offsets[next]
-        block_type = parts[next]
+    while next < stop && column.at(offsets, next) != INDEXED:
+        offset += column.at(offsets, next)
+        block_type = column.at(parts, next)
         next += 1
     let words = words_of(block_type)
     var missing = elements.TRAPS
@@ -304,7 +301,7 @@ uses io:
         ir.emit(ir.REF, value, 0)
     let stored = ir.emit(ir.STORE_ELEMENT, 0, detail)
     if owned:
-        members.end_former(old, ty, parts[list])
+        members.end_former(old, ty, column.at(parts, list))
     return stored
 
 // Take the operator. A compound one needs a number that no condition limits.
@@ -314,7 +311,7 @@ uses io:
         return lex.need("=")
     if !sym.integer(ty) && !sym.floating(ty):
         return lex.error(t, "compound assignment requires a number")
-    let named = offsets[stop - 1] != INDEXED
+    let named = column.at(offsets, stop - 1) != INDEXED
     if sym.refined(ty) || named && constraints.active(sym.key(last_owner, last_field)):
         return lex.error(t, "compound assignment needs a new where proof")
     return lex.take()
@@ -327,14 +324,14 @@ uses io:
     let stop = steps
     let owner = last_owner
     let field = last_field
-    let named = offsets[stop - 1] != INDEXED
+    let named = column.at(offsets, stop - 1) != INDEXED
     var list = stop - 1
     while list >= first && !from_list(list, first, root):
         list -= 1
     // Everything on the way must belong to the root, or it cannot change.
     var ours = false
     for i in first..<stop:
-        if offsets[i] == INDEXED && slots.managed(before_step(i, first, root)):
+        if column.at(offsets, i) == INDEXED && slots.managed(before_step(i, first, root)):
             ours = true
     let owned = members.supported() &&
         (gen.destroys(ty) || members.leaves(ty, 0) != 0 || sym.island_fields(ty) != 0)
@@ -342,7 +339,7 @@ uses io:
        sym.fixed(before_step(list, first, root)) && inside_array(first, list)):
         return lex.ownership(t,
             "an array in a record owns its elements for good, replace the whole array")
-    if list >= first && list + 1 < stop && elements.boxed_islands(parts[list]):
+    if list >= first && list + 1 < stop && elements.boxed_islands(column.at(parts, list)):
         return lex.ownership(t, "a record with an island changes only as a whole")
     let mark0 = loans.mark()
     if ours && members.supported():
@@ -375,6 +372,7 @@ uses io:
     views.restore(0)
     whole_value(0)
     expr.convert(t, ty, assignment_value(operation, lex.col(t), ty))
+    still_there(t)
     regions.assigned(id, source, ty)
     if named:
         constraints.argument(owner, field, source, lex.at())
@@ -446,7 +444,7 @@ uses io:
     let owner = last_owner
     whole_value(0)
     expr.convert(t, ty, assignment_value(operation, lex.col(t), ty))
-    if offsets[stop - 1] != INDEXED:
+    if column.at(offsets, stop - 1) != INDEXED:
         constraints.argument(owner, field, source, lex.at())
     sensitive.escape(t, origin, ty)
     if compound:
@@ -472,7 +470,7 @@ uses io:
 
 func inside_array(from: Int, stop: Int) -> Bool:
     for i in from..<stop:
-        if offsets[i] == INDEXED:
+        if column.at(offsets, i) == INDEXED:
             return true
     return false
 

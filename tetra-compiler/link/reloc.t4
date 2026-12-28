@@ -18,10 +18,10 @@ import check.code as ir
 import check.signature as sig
 
 pub const START: Int = 512
-var ids: [4096]Int
-var positions: [4096]Int
-var sizes: [4096]Int
-var offsets: [4096]Int
+var ids: column.Table
+var positions: column.Table
+var sizes: column.Table
+var offsets: column.Table
 var exposed: Int
 var n: Int
 var code: Int
@@ -74,16 +74,16 @@ pub func exports() -> Int:
     return exposed
 
 pub func position(i: Int) -> Int:
-    return positions[i]
+    return column.at(positions, i)
 
 pub func width(i: Int) -> Int:
-    return sizes[i]
+    return column.at(sizes, i)
 
 pub func weak(i: Int) -> Bool:
-    return ids[i] < SYSTEM && attrs.weak(ids[i])
+    return column.at(ids, i) < SYSTEM && attrs.weak(column.at(ids, i))
 
 pub func offset(i: Int) -> Int:
-    return offsets[i]
+    return column.at(offsets, i)
 
 func spelling(id: Int) -> wire.View:
     if id >= SYSTEM:
@@ -100,12 +100,13 @@ func spelling(id: Int) -> wire.View:
     return corpus.view(lex.begin(t), lex.end(t) - lex.begin(t))
 
 pub func name(i: Int) -> wire.View:
-    return spelling(ids[i])
+    return spelling(column.at(ids, i))
 
-pub func strings(base: Int, prefix: Bool) -> Int:
+pub func strings(base: Int, prefix: Bool) -> Int
+uses io:
     var i: Int = 0
     while i < n:
-        offsets[i] = bin.pos() - base
+        column.put(offsets, i, bin.pos() - base)
         if prefix:
             bin.byte0(95)
         bin.append(name(i))
@@ -116,8 +117,6 @@ pub func strings(base: Int, prefix: Bool) -> Int:
 pub func expose(id: Int, at: Int, end: Int) -> Int
 uses io:
     let t = sym.token(id)
-    if n >= 4096:
-        return lex.error(t, "too many native symbols")
     if sym.asynchronous(id) || !catalog.c_type(sym.typ(id), true):
         return lex.error(t, "unsupported C export result")
     var k: Int = 0
@@ -130,13 +129,11 @@ uses io:
 // A driver global with a link name belongs to a data section.
 pub func publish(id: Int) -> Int
 uses io:
-    if n >= 4096:
-        return lex.error(sym.token(id), "too many native symbols")
     return insert(id, START, 0)
 
 pub func data(i: Int) -> Int:
-    if ids[i] > 0 && ids[i] < SYSTEM && sym.global_storage(ids[i]):
-        return ids[i]
+    if column.at(ids, i) > 0 && column.at(ids, i) < SYSTEM && sym.global_storage(column.at(ids, i)):
+        return column.at(ids, i)
     return 0
 
 func insert(id: Int, at: Int, bytes: Int) -> Int
@@ -157,15 +154,15 @@ uses io:
             return lex.error(t, "duplicate native export")
         if order > 0:
             break
-        ids[i] = ids[i - 1]
-        positions[i] = positions[i - 1]
-        sizes[i] = sizes[i - 1]
+        column.put(ids, i, column.at(ids, i - 1))
+        column.put(positions, i, column.at(positions, i - 1))
+        column.put(sizes, i, column.at(sizes, i - 1))
         i -= 1
-    ids[i] = id
-    positions[i] = at - START
+    column.put(ids, i, id)
+    column.put(positions, i, at - START)
     if !host.relocatable():
-        positions[i] = at
-    sizes[i] = bytes
+        column.put(positions, i, at)
+    column.put(sizes, i, bytes)
     n += 1
     exposed = n
     return i
@@ -182,20 +179,18 @@ uses io:
     var i: Int = 0
     while i < n:
         if bin.compare(name(i), key) == 0:
-            if id == 0 || ids[i] == -1:
+            if id == 0 || column.at(ids, i) == -1:
                 return errors.fail("reserved kernel return symbol")
-            let same = sym.same_abi(sym.prototype(id), sym.prototype(ids[i]))
-            if sym.kind(id) != sym.kind(ids[i]) || !same ||
-               sym.variadic(id) != sym.variadic(ids[i]):
+            let same = sym.same_abi(sym.prototype(id), sym.prototype(column.at(ids, i)))
+            if sym.kind(id) != sym.kind(column.at(ids, i)) || !same ||
+               sym.variadic(id) != sym.variadic(column.at(ids, i)):
                 return lex.error(sym.token(id), "conflicting external symbols")
             return sym.bind(id, i + 1)
         i += 1
-    if n == 4096:
-        return errors.fail("too many native imports")
-    ids[n] = id
+    column.put(ids, n, id)
     n += 1
     if id == 0:
-        ids[n - 1] = -1
+        column.put(ids, n - 1, -1)
         linux_thunk = n
         return n
     return sym.bind(id, n)
@@ -208,14 +203,12 @@ uses io:
     var i = 0
     while i < n:
         if bin.compare(name(i), key) == 0:
-            if i < exposed || sym.kind(ids[i]) == sym.C_STATIC:
+            if i < exposed || sym.kind(column.at(ids, i)) == sym.C_STATIC:
                 return errors.fail("conflicting desktop runtime symbol")
             system_ids[slot] = i + 1
             return i + 1
         i += 1
-    if n == 4096:
-        return errors.fail("too many native imports")
-    ids[n] = SYSTEM + slot
+    column.put(ids, n, SYSTEM + slot)
     n += 1
     system_ids[slot] = n
     return n
@@ -271,14 +264,14 @@ uses io:
 // ELF sections requested by driver attributes. Machine code stays in one
 // buffer. A piece is a range of it that the object names as its own section,
 // so a displacement between two pieces becomes a relocation.
-const PLACE_PIECES: Int = 512
-const PLACE_GLOBALS: Int = 512
+// The section numbers of an object have 16 bits.
+const PLACE_PIECES: Int = 16000
 pub const PLACE_RETAIN: Int = 2097152
-var place_starts: [513]Int
-var place_owners: [512]Int
+var place_starts: column.Table
+var place_owners: column.Table
 var place_pieces: Int
 var place_split: Int
-var place_placed: [512]Int
+var place_placed: column.Table
 var place_globals: Int
 var place_retained: Int
 
@@ -295,9 +288,7 @@ uses io:
         if sym.kind(id) == 3 && ir.needed(id) && place_separate(id):
             place_split = 1
         if sym.kind(id) != 3 && attrs.attributed(id):
-            if place_globals == PLACE_GLOBALS:
-                return lex.error(sym.token(id), "too many placed globals")
-            place_placed[place_globals] = id
+            column.put(place_placed, place_globals, id)
             place_globals += 1
             if attrs.used(id):
                 place_retained = 1
@@ -310,20 +301,20 @@ uses io:
     // The first piece is ordinary .text, even when it stays empty.
     if place_pieces == 0:
         place_pieces = 1
-        place_starts[0] = bin.pos()
+        column.put(place_starts, 0, bin.pos())
     if place_split == 0:
         return 0
     var owner = id
     if owner != 0 && !place_separate(owner):
         owner = 0
-    if owner == 0 && place_owners[place_pieces - 1] == 0:
+    if owner == 0 && column.at(place_owners, place_pieces - 1) == 0:
         return place_pieces
     if place_pieces == PLACE_PIECES:
-        return errors.fail("too many object sections")
+        return errors.fail("an object has at most 16000 placed sections")
     if owner != 0 && attrs.used(owner):
         place_retained = 1
-    place_starts[place_pieces] = bin.align(16)
-    place_owners[place_pieces] = owner
+    column.put(place_starts, place_pieces, bin.align(16))
+    column.put(place_owners, place_pieces, owner)
     place_pieces += 1
     return place_pieces
 
@@ -337,19 +328,20 @@ pub func place_retains() -> Bool:
     return place_retained != 0
 
 pub func place_start(k: Int) -> Int:
-    return place_starts[k]
+    return column.at(place_starts, k)
 
-pub func place_close(end: Int) -> Int:
-    place_starts[place_pieces] = end
+pub func place_close(end: Int) -> Int
+uses io:
+    column.put(place_starts, place_pieces, end)
     return end
 
 pub func place_length(k: Int) -> Int:
-    return place_starts[k + 1] - place_starts[k]
+    return column.at(place_starts, k + 1) - column.at(place_starts, k)
 
 pub func place_name(k: Int) -> wire.View:
-    if place_owners[k] == 0:
+    if column.at(place_owners, k) == 0:
         return wire.text_view(".text")
-    return attrs.section(place_owners[k])
+    return attrs.section(column.at(place_owners, k))
 
 func place_retention(id: Int) -> Int:
     if id != 0 && attrs.used(id):
@@ -357,11 +349,11 @@ func place_retention(id: Int) -> Int:
     return 0
 
 pub func place_flags(k: Int) -> Int:
-    return 6 | place_retention(place_owners[k])
+    return 6 | place_retention(column.at(place_owners, k))
 
 pub func place_alignment(k: Int) -> Int:
-    if place_owners[k] != 0 && attrs.alignment(place_owners[k]) > 16:
-        return attrs.alignment(place_owners[k])
+    if column.at(place_owners, k) != 0 && attrs.alignment(column.at(place_owners, k)) > 16:
+        return attrs.alignment(column.at(place_owners, k))
     return 16
 
 pub func place_piece(at: Int) -> Int:
@@ -369,7 +361,7 @@ pub func place_piece(at: Int) -> Int:
     var high = place_pieces
     while high - low > 1:
         let middle = (low + high) / 2
-        if place_starts[middle] <= at:
+        if column.at(place_starts, middle) <= at:
             low = middle
         else:
             high = middle
@@ -407,24 +399,24 @@ pub func place_variables() -> Int:
     return place_globals
 
 pub func place_variable(j: Int) -> Int:
-    return place_placed[j]
+    return column.at(place_placed, j)
 
 pub func place_variable_flags(j: Int) -> Int:
-    return 3 | place_retention(place_placed[j])
+    return 3 | place_retention(column.at(place_placed, j))
 
 pub func place_variable_alignment(j: Int) -> Int:
-    if attrs.alignment(place_placed[j]) > 8:
-        return attrs.alignment(place_placed[j])
+    if attrs.alignment(column.at(place_placed, j)) > 8:
+        return attrs.alignment(column.at(place_placed, j))
     return 8
 
 // An array starts with its descriptor. Its elements carry the alignment.
 pub func place_lead(j: Int) -> Int:
-    if sym.size(place_placed[j]) == 0 || place_variable_alignment(j) <= 16:
+    if sym.size(column.at(place_placed, j)) == 0 || place_variable_alignment(j) <= 16:
         return 0
     return place_variable_alignment(j) - 16
 
 pub func place_extent(j: Int) -> Int:
-    let base = sym.value(place_placed[j])
+    let base = sym.value(column.at(place_placed, j))
     var end = sym.storage()
     for id in 1..<(sym.count() + 1):
         if sym.global_storage(id) && sym.value(id) > base && sym.value(id) < end:
@@ -435,12 +427,12 @@ pub func place_extent(j: Int) -> Int:
 pub func place_publish() -> Int
 uses io:
     for j in 0..<place_globals:
-        if attrs.exported(place_placed[j]).len != 0:
-            publish(place_placed[j])
+        if attrs.exported(column.at(place_placed, j)).len != 0:
+            publish(column.at(place_placed, j))
     return place_globals
 
 pub func place_symbol_offset(j: Int) -> Int:
-    if sym.size(place_placed[j]) == 0:
+    if sym.size(column.at(place_placed, j)) == 0:
         return 0
     return place_lead(j) + 16
 
@@ -448,11 +440,11 @@ pub func place_variable_size(j: Int) -> Int:
     return place_lead(j) + place_extent(j)
 
 pub func place_inside(j: Int, target: Int) -> Int:
-    return place_lead(j) + target - sym.value(place_placed[j])
+    return place_lead(j) + target - sym.value(column.at(place_placed, j))
 
 pub func place_find(target: Int) -> Int:
     for j in 0..<place_globals:
-        let base = sym.value(place_placed[j])
+        let base = sym.value(column.at(place_placed, j))
         if target >= base && target < base + place_extent(j):
             return j
     return -1
@@ -461,15 +453,16 @@ pub func place_index(id: Int) -> Int:
     return place_find(sym.value(id))
 
 // Scalars are complete at load time. Runtime entry fills array descriptors.
-pub func place_emit_variable(j: Int) -> Int:
+pub func place_emit_variable(j: Int) -> Int
+uses io:
     let at = bin.align(8)
-    let id = place_placed[j]
+    let id = column.at(place_placed, j)
     bin.fill_to(at + place_variable_size(j))
     if sym.size(id) == 0 && constants.static_data(id):
         for i in 0..<constants.size():
             if constants.binding(i) == id:
                 bin.patch(at, constants.source(i))
-                bin.patch(at + 4, constants.source(i) >> 31)
+                bin.patch(at + 4, constants.high(id, constants.source(i)))
     return at
 
 // C definitions in the TOBJ inputs of an executable. An extern "C"

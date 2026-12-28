@@ -2,7 +2,10 @@
 module codegen.x64_select
 
 // Types whose values have 32 bits, and those with fewer that the lower half can hold.
-func half_type(ty: Int) -> Bool:
+func half_type(ty: Int) -> Bool
+uses io:
+    if halved:
+        return form_of_type(ty) != 0
     return ty == 1 || ty == 6 || extension(ty) != 0
 
 // How the lower half becomes a value of the type. Zero for types with 64 bits.
@@ -26,9 +29,33 @@ func push_half(ty: Int, v: Int) -> Int
 uses io:
     if ty == 1:
         return push_short(v)
-    if ty == 6:
+    if ty == 6 || extension(ty) == 0:
         return push_held(v, false)
     return push_held(make(EXTEND, v, 0, 0, extension(ty), 0), true)
+
+// The same for a lower half that already is a value of the type.
+func push_low(ty: Int, v: Int) -> Int
+uses io:
+    if form_of_type(ty) == abi.SIGNED:
+        return push_short(v)
+    return push_held(v, bytes_of(extension(ty)) < 4)
+
+// Only the lower half of this constant matters.
+func shorten_number(p: Int) -> Int:
+    if operand(p, FORM) == FIXED:
+        fit(p, HIGH, operand(p, LOW) >> 31)
+        fit(p, FITS, 1)
+    return p
+
+// The upper half of a constant that is a value of its type again.
+func complete_number(p: Int, ty: Int) -> Int
+uses io:
+    if operand(p, FORM) == FIXED && single(ty) && form_of_type(ty) == abi.CLEAR:
+        fit(p, HIGH, 0)
+        fit(p, FITS, 0)
+        if operand(p, LOW) >= 0:
+            fit(p, FITS, 1)
+    return p
 
 func power(n: Int) -> Int:
     if n <= 0 || n & n - 1 != 0:
@@ -46,7 +73,7 @@ uses io:
         size = WIDE
     if fixed(right):
         return make(WITH_CONSTANT, side(left, wide), 0, 0, operator + size, operand(right, LOW))
-    let kind = fold_read(right, true, !wide)
+    let kind = fold_read(right, !halved || !wide || operator != MULTIPLY, !wide)
     if kind != 0:
         // The other operand can need a node of its own, which comes first.
         let base0 = folded_base
@@ -134,7 +161,7 @@ uses io:
         if wide:
             size += WIDE
         v = shifted(side(left, wide), size, k)
-    else if n == 3 || n == 5 || n == 9:
+    else if (n == 3 || n == 5 || n == 9) && !paired(ty):
         let x = side(left, wide)
         if wide:
             // A sum can still become a part of the address.
@@ -151,9 +178,62 @@ uses io:
         push_half(ty, v)
     return true
 
+// The count comes from a mask that leaves less than 32.
+func small_count(p: Int) -> Bool:
+    if !newest(p, WITH_CONSTANT):
+        return false
+    let one = machine.fields(machine.count() - 1)
+    return of(one, machine.KIND) & 15 == AND && of(one, machine.VALUE) >> 5 == 0
+
+// A shift of a type with 32 bits or less without registers of 64 bits.
+func shift_half(down: Bool, ty: Int, left: Int, right: Int) -> Int
+uses io:
+    let signed = form_of_type(ty) == abi.SIGNED
+    var how = SHIFT_LEFT
+    if down && signed:
+        how = SHIFT_SIGNED
+    else if down:
+        how = SHIFT_RIGHT
+    if fixed(right):
+        var count = operand(right, LOW) & 63
+        if count == 0:
+            depth = left + 1
+            return left
+        let v = low(left)
+        depth = left
+        if count > 31 && how != SHIFT_SIGNED:
+            return push_fixed(0, 0)
+        if count > 31:
+            count = 31
+        if ty == 1 && !down && count < 4:
+            return short_product(v, 1 << count)
+        let result = shifted(v, how, count)
+        if down:
+            return push_low(ty, result)
+        return push_half(ty, result)
+    let few = small_count(right)
+    let amount = low(right)
+    let whole0 = low(left)
+    var answer = make(SHIFT, whole0, amount, 0, how, 0)
+    if !few:
+        // The processor only looks at five bits of the count.
+        var rest = 0
+        if how == SHIFT_SIGNED:
+            rest = make(SHIFT_BY, whole0, 0, 0, SHIFT_SIGNED, 31)
+        else:
+            rest = make(CONSTANT, 0, 0, 0, 0, 0)
+        emit(TEST, 0, amount, 0, 0, 0, 32)
+        answer = make(SELECT, answer, rest, 0, 0, 0x95)
+    depth = left
+    if down:
+        return push_low(ty, answer)
+    return push_half(ty, answer)
+
 func shift(op: Int, ty: Int, left: Int, right: Int) -> Int
 uses io:
     let down = op == ir.SHIFT_RIGHT
+    if single(ty):
+        return shift_half(down, ty, left, right)
     var how = SHIFT_LEFT
     if down:
         how = SHIFT_SIGNED
@@ -203,6 +283,10 @@ uses io:
     lift(left)
     if sym.floating(ty):
         return real_binary(op, ty, left, right)
+    if single(ty):
+        shorten_number(right)
+        if operand(right, FORM) != FIXED:
+            shorten_number(left)
     if ir.compares(op):
         return compare(conditions.condition(op), ty, left, right)
     if ir.divides(op):
@@ -234,7 +318,7 @@ uses io:
             return push_half(ty, make(NEGATE, answer, 0, 0, 0, 0))
         return push_held(make(NEGATE, answer, 0, 0, WIDE, 0), false)
     let bitwise = op == ir.AND || op == ir.OR || op == ir.XOR
-    if halves && bitwise && !pending(left) && !pending(right):
+    if halves && bitwise && !halved && !pending(left) && !pending(right):
         // Two values with their upper halves give one with its upper half.
         let known = fits(left) && fits(right)
         let product = combine(plain(op), left, right, true, true)
@@ -246,6 +330,8 @@ uses io:
     depth = left
     if !halves:
         return push_held(outcome, false)
+    if bitwise && halved:
+        return push_low(ty, outcome)
     return push_half(ty, outcome)
 
 func binary_sum(ty: Int, left: Int, right: Int) -> Int
@@ -257,8 +343,8 @@ uses io:
         if operand(left, FORM) == PLACE && halves:
             full(left)
         depth = left + 1
-        return left
-    if !halves && sum_place(left, right):
+        return complete_number(left, ty)
+    if address_type(ty) && sum_place(left, right):
         return left
     if ty == 1:
         let n = operand(right, LOW)
@@ -271,6 +357,13 @@ uses io:
         return push_half(ty, v)
     return push_held(v, false)
 
+// A sum of this type can wait as an address.
+func address_type(ty: Int) -> Bool
+uses io:
+    if halved:
+        return extension(ty) == 0 && form_of_type(ty) == abi.CLEAR
+    return !half_type(ty)
+
 // The exchange of the operands changes the condition.
 func mirrored(cc: Int) -> Int:
     if cc == 0x9c:
@@ -281,6 +374,10 @@ func mirrored(cc: Int) -> Int:
         return 0x9e
     if cc == 0x9e:
         return 0x9d
+    if cc == 0x92 || cc == 0x97:
+        return cc ^ 5
+    if cc == 0x93 || cc == 0x96:
+        return cc ^ 5
     return cc
 
 func push_verdict(left: Int, cc: Int) -> Int
@@ -298,18 +395,17 @@ uses io:
         cc = mirrored(cc)
     if fixed(right):
         return compare_fixed(cc, ty, left, operand(right, LOW))
-    let halves = fits(left) && fits(right) && ty != 8
-    if ty == 8:
-        cc = conditions.unsigned(cc)
+    let halves = fits(left) && fits(right) && ty != 8 || single(ty)
+    cc = typed_condition(cc, ty)
     if operand(right, FORM) == HELD && newest(right, LOAD):
-        let kind = fold_read(right, true, halves)
+        let kind = fold_read(right, !paired(ty), halves)
         if kind != 0:
             let base0 = folded_base
             let index = folded_index
             let all = folded_kind
             let offset = folded_offset
             var how = LONG
-            if kind == SIGNED_WORD:
+            if kind == SIGNED_WORD || halved:
                 how = WORD
             let v = side(left, how == LONG)
             emit(COMPARE_MEMORY, 0, v, base0, index, all - kind + how, offset)
@@ -329,16 +425,16 @@ uses io:
     if n == 0 && equality && newest(left, WITH_CONSTANT):
         let at = machine.count() - 1
         let kind = machine.node(at, machine.KIND)
-        if kind & 15 == AND:
+        let value = machine.node(at, machine.VALUE)
+        if kind & 15 == AND && !(halved && kind & WIDE != 0 && value < 0):
             // The result of AND alone decides.
-            let value = machine.node(at, machine.VALUE)
             let v = machine.node(at, machine.LEFT)
             machine.drop()
             emit(TEST, 0, v, 0, 0, kind & WIDE, value)
             return push_verdict(left, cc)
     if operand(left, FORM) == HELD && newest(left, LOAD):
         let at = machine.count() - 1
-        let all = machine.node(at, machine.KIND)
+        var all = machine.node(at, machine.KIND)
         let kind = all & 7
         let index = machine.node(at, machine.INDEX)
         let base0 = machine.node(at, machine.BASE)
@@ -349,17 +445,18 @@ uses io:
             // Without a sign in memory the comparison has none either.
             fine = true
             cc = conditions.unsigned(cc)
-        if kind == LONG:
+        else if kind == LONG || kind >= WORD && single(ty):
             fine = true
-            if ty == 8:
-                cc = conditions.unsigned(cc)
+            cc = typed_condition(cc, ty)
+            if single(ty):
+                // Only the lower half decides.
+                all += WORD - kind
         if fine:
             machine.drop()
             emit(COMPARE_PLACE, 0, n, base0, index, all, offset)
             return push_verdict(left, cc)
-    if ty == 8:
-        cc = conditions.unsigned(cc)
-    let halves = fits(left) && ty != 8
+    cc = typed_condition(cc, ty)
+    let halves = fits(left) && ty != 8 || single(ty)
     let answer = side(left, !halves)
     if halves:
         emit(COMPARE_CONSTANT, 0, answer, 0, 0, 0, n)

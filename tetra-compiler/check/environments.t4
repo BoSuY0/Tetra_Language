@@ -9,12 +9,12 @@ import base.column as column
 
 pub const OWNED: Int = 65536
 pub const MUTABLE: Int = 65537
-var left: [131072]Int
-var right: [131072]Int
+var left: column.Table
+var right: column.Table
 var count: Int
-var copies: [131072]Int
-var globals: [131072]Int
-var pending: [131072]Int
+var copies: column.Table
+var globals: column.Table
+var pending: column.Table
 var depth: Int
 var constrained: Bool
 var owned: ptr
@@ -26,49 +26,47 @@ uses io:
         return b
     if b == 0:
         return a
-    if count == 65534:
-        return lex.error(lex.at(), "callback result graph limit")
     count += 1
     let id = MUTABLE + count
-    left[id] = a
-    right[id] = b
+    column.put(left, id, a)
+    column.put(right, id, b)
     return id
 
 // One literal whose number of owners is not known yet.
 pub func literal() -> Int
 uses io:
-    if count == 65534:
-        return lex.error(lex.at(), "callback result graph limit")
     count += 1
     return MUTABLE + count
 
 pub func returning(id: Int, origin: Int) -> Int
 uses io:
-    left[id] = join(left[id], origin)
+    column.put(left, id, join(column.at(left, id), origin))
     return id
 
-pub func require_copy(origin: Int, t: Int, global: Bool) -> Int:
+pub func require_copy(origin: Int, t: Int, global: Bool) -> Int
+uses io:
     if origin == 0:
         return 0
     constrained = true
     if global:
-        globals[origin] = t
+        column.put(globals, origin, t)
     else:
-        copies[origin] = t
+        column.put(copies, origin, t)
     return t
 
-func visit(node: Int, t: Int, global: Bool) -> Int:
+func visit(node: Int, t: Int, global: Bool) -> Int
+uses io:
     if node == 0:
         return 0
     if global:
-        if globals[node] != 0:
+        if column.at(globals, node) != 0:
             return node
-        globals[node] = t
+        column.put(globals, node, t)
     else:
-        if copies[node] != 0:
+        if column.at(copies, node) != 0:
             return node
-        copies[node] = t
-    pending[depth] = node
+        column.put(copies, node, t)
+    column.put(pending, depth, node)
     depth += 1
     return node
 
@@ -77,22 +75,22 @@ func trace(global: Bool) -> Int
 uses io:
     var i = 1
     while i <= MUTABLE + count:
-        if global && globals[i] != 0 || !global && copies[i] != 0:
-            pending[depth] = i
+        if global && column.at(globals, i) != 0 || !global && column.at(copies, i) != 0:
+            column.put(pending, depth, i)
             depth += 1
         i += 1
     while depth > 0:
         depth -= 1
-        let node = pending[depth]
-        var t = copies[node]
+        let node = column.at(pending, depth)
+        var t = column.at(copies, node)
         if global:
-            t = globals[node]
+            t = column.at(globals, node)
         if node == OWNED:
             return lex.ownership(t, "managed callback requires whole-root transfer")
         if node == MUTABLE && global:
             return lex.lifetime(t, "mutable capture cannot escape to a global")
-        visit(left[node], t, global)
-        visit(right[node], t, global)
+        visit(column.at(left, node), t, global)
+        visit(column.at(right, node), t, global)
     return 0
 
 // Whether a value from this node can own an environment. All bodies must be
@@ -101,14 +99,14 @@ pub func owns(node: Int) -> Bool
 uses io:
     let nil: ptr = 0
     if owned == nil:
-        owned = column.reserve(131072)
+        owned = column.reserve(MUTABLE + count + 1)
         column.write(owned, OWNED, 1)
         var again = true
         while again:
             again = false
             for i in 1..<MUTABLE + count + 1:
-                if column.read(owned, i) == 0 && (column.read(owned, left[i]) != 0 ||
-                   column.read(owned, right[i]) != 0):
+                if column.read(owned, i) == 0 && (column.read(owned, column.at(left, i)) != 0 ||
+                   column.read(owned, column.at(right, i)) != 0):
                     column.write(owned, i, 1)
                     again = true
     return column.read(owned, node) != 0
@@ -116,7 +114,7 @@ uses io:
 // After both traces, a result required by a global or a copied projection
 // must keep its shareable representation, even across forward calls.
 pub func exclusive(id: Int) -> Bool:
-    return copies[id] == 0 && globals[id] == 0
+    return column.at(copies, id) == 0 && column.at(globals, id) == 0
 
 pub func verify() -> Int
 uses io:

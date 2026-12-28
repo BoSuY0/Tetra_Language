@@ -9,7 +9,23 @@ var older: Int
 var noted: ptr
 
 func carries() -> Bool:
-    return host.target_id() == 1
+    return !host.small()
+
+// Copies that have nothing in common also share no bytes, so the layout of the frame sees what each
+// of them needs. Only a very large frame starts from the front again.
+const WIDEST: Int = 262144
+
+func move_apart(template: Int) -> Int:
+    if !carries() || host.debug() || host.memory_holders():
+        width = need
+        return 0
+    if shift + gap + row(template, WIDTH) > WIDEST:
+        gap = 0
+    above += gap
+    shift += gap
+    width = greater(width, shift + row(template, WIDTH))
+    gap = width - base
+    return gap
 
 func begin_places(id: Int) -> Int
 uses io:

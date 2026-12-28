@@ -145,6 +145,31 @@ pub func as_slice<T>(vec: borrow Vec<T>) -> borrow []T
 uses mem:
     return core.slice_prefix<T>(vec.items, vec.len)
 
+// Sort by ascending order. Equal elements can change places.
+pub func sort<T: order.Ord>(vec: inout Vec<T>) -> Int
+uses alloc, mem:
+    cut<T>(vec)
+    return order.sort<T>(vec.items)
+
+pub func sort_by<T>(vec: inout Vec<T>, less: fn(borrow T, borrow T) -> Bool) -> Int
+uses alloc, mem:
+    cut<T>(vec)
+    return order.sort_by<T>(vec.items, less)
+
+// Move all elements into a list of the same length. The vector is empty then.
+pub func take_list<T>(vec: inout Vec<T>) -> []T
+uses alloc, mem:
+    let items = storage.reallocate<T>(vec.items, vec.len, vec.len)
+    vec.len = 0
+    return items
+
+// Leave no room behind the last element.
+func cut<T>(vec: inout Vec<T>) -> Int
+uses alloc, mem:
+    if vec.items.len == vec.len:
+        return vec.len
+    return storage.resize<T>(vec.items, vec.len, vec.len)
+
 pub func iter() -> Iter:
     return Iter(index: 0)
 

@@ -8,7 +8,7 @@
 // one definition and end in their block.
 module opt.machine
 
-import base.column.{ beside, fill, fitted, get, grown, of, release, row, set }
+import base.column.{ beside, fill, fitted, get, grown, of, release, reserve, row, set }
 import base.errors as errors
 
 // The fields of a node. What the last three mean depends on its code.
@@ -55,6 +55,8 @@ pub const BEFORE: Int = 32768
 // It only names a result of the last node that is not like it, and its register. All of them
 // come at the same time.
 pub const BEHIND: Int = 65536
+// It reads the carry of the node in front of it, which stays as long as this one does.
+pub const CHAINED: Int = 131072
 
 // A block: its nodes, its loops, and where it goes to.
 pub const FROM: Int = 0
@@ -128,6 +130,8 @@ var shared: Int
 // the start of the frame, so their addresses are short, or behind the objects.
 var frame: Int
 var extra: Int
+// The bytes of a home, which are those of a register.
+var room: Int
 var fixed: Bool
 var faithful: Bool
 var rules: [96]Int
@@ -160,8 +164,8 @@ pub func withdraw() -> Int:
 
 // Start a function. The numbers up to `common` belong to values that can be alive in more than
 // one block. With `exact`, every definition reaches the frame. Without `stays`, only objects have
-// places in the first `bytes` of it, and `make_room` moves them.
-pub func open(common: Int, bytes: Int, exact: Bool, stays: Bool) -> Int
+// places in it, and they need so many bytes behind the homes. A register has `size` bytes.
+pub func open(common: Int, bytes: Int, exact: Bool, stays: Bool, size: Int) -> Int
 uses io:
     nodes = fitted(nodes, 4096)
     blocks = fitted(blocks, 4096)
@@ -172,6 +176,7 @@ uses io:
     shared = common
     frame = bytes
     extra = 0
+    room = size
     faithful = exact
     fixed = stays
     for _ in 0..<common:
@@ -199,13 +204,11 @@ pub func settle(v: Int, home: Int) -> Int:
         return 0
     return set(values, v * RECORD + HOME, home)
 
-// The objects move behind the homes. The first `unused` bytes in front of them are not in use.
-// Return how far they move.
-pub func make_room(unused: Int) -> Int:
+// The bytes in front of the objects. They have the homes of the values.
+pub func home_bytes() -> Int:
     if fixed:
         return 0
-    frame -= unused
-    return extra * 8 - unused
+    return homes()
 
 pub func values_count() -> Int:
     return value_count
@@ -216,9 +219,13 @@ pub func home(v: Int) -> Int:
 pub func common(v: Int) -> Bool:
     return v <= shared
 
+// The bytes of the homes. Those of the objects behind them start with a whole word of the frame.
+func homes() -> Int:
+    return extra * room + 7 & -8
+
 // The bytes of the frame with the homes of the values that wait there.
 pub func frame_bytes() -> Int:
-    return frame + extra * 8
+    return frame + homes()
 
 pub func count() -> Int:
     return node_count
@@ -298,10 +305,10 @@ pub func allocate() -> Int
 uses io:
     find_loops()
     width = (shared >> 5) + 1
-    sets = fitted(sets, ((block_count + 1) * SETS + 1) * width)
-    // The sets of no block.
-    for i in 0..<(SETS * width):
-        set(sets, i, 0)
+    stride = (block_count + 1) * SETS
+    if width > ROOM / stride:
+        return errors.fail("a function has too many branches for its variables")
+    sets = cleared(sets, stride * width)
     if looping:
         collect()
         spread()
@@ -324,5 +331,6 @@ uses io:
     sets = release(sets)
     ends = release(ends)
     moves = release(moves)
+    mixed = release(mixed)
     room_ends = release(room_ends)
     return 0

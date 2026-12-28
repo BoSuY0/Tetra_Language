@@ -39,86 +39,103 @@ const STALE: Int = 22
 const ALIAS: Int = 23
 // This part of the value of the binding has no other owner from the start.
 const OWN_PART: Int = 24
+// The global of this loan has another list now, and the binding still has the old one.
+const PARTED: Int = 25
+
+// A path below this one names the loan or the key that an entry is about, and not a part of the
+// binding. The numbers of the taken elements are between them.
+const LOAN: Int = -1073741824
 
 // Store bindings, resource state and slot initialization in the same
 // branch journal as moves. Positive facts require all paths to agree.
-const ALIASES: Int = 4096
-const RESOURCES: Int = 8192
-const CELLS: Int = 24576
-var heads: [28672]u16
-var branches: [16384]u16
-var parents: [4096]u16
+// The upper bits of a head tell which of the four kinds it is.
+const KIND: Int = 28
+const ALIASES: Int = 268435456
+const RESOURCES: Int = 536870912
+const CELLS: Int = 805306368
+var heads: column.Table
+var other_heads: column.Table
+var branches: column.Table
+var parents: column.Table
 // Diagnostic provenance only. A physical column may be shared between
 // different cases. Snapshot the matched path before its local is reused.
-var labels: [4096]Int
-var revoked: [16384]Int
+var labels: column.Table
+var revoked: column.Table
 const ELEMENT: Int = -1
 const MERGED: Int = -2
 const BREAK_MOVE: Int = -3
 var direct_argument: Int
 var call_mark: Int
-var guards: [4096]Int
-var owners: [4096]u8
-var bases: [4096]Int
+var guards: column.Table
+var owners: column.Table
+var bases: column.Table
 // The matched place that a record payload binding still refers to.
-var matched: [4096]u16
-var matched_at: [4096]Int
-var columns: [4096]Int
-var slots: [16384]u16
-var previous: [16384]u16
-var paths: [16384]Int
-var reasons: [16384]u8
+var matched: column.Table
+var matched_at: column.Table
+var columns: column.Table
+var slots: column.Table
+var previous: column.Table
+var paths: column.Table
+var reasons: column.Table
 var changes: Int
 // A table moved into a local table may still expose its scalar length.
 // A snapshot belongs to one move and expires on any change to the sink.
-var lengths: [16384]Int
-var sinks: [16384]u16
-var versions: [16384]Int
-var updates: [4096]Int
+var lengths: column.Table
+var sinks: column.Table
+var versions: column.Table
+var updates: column.Table
 // The token of each binding, and how the life of a slot has ended. A loan can last longer than
 // its owner, and another binding can have the slot by then.
 const ENDS: Int = 1
 const LEAVES: Int = 2
-var tokens: [4096]Int
-var closed: [4096]u8
+var tokens: column.Table
+var closed: column.Table
 // A negative journal path identifies a vacancy in a collection. Keep the
 // receiver path and the canonical index separate from ordinary field moves.
-var receivers: [16384]Int
-var indices: [16384]Int
-var unstable: [4096]u8
+var receivers: column.Table
+var indices: column.Table
+var unstable: column.Table
 var holes: Int
 var repeated: Int
 var loop_base: Int
 // How many loops begin with the condition that the checker reads now.
 var asked: Int
-var loop_slots: [16384]u16
-var loop_values: [16384]Int
-var loop_states: [16384]u8
+var loop_slots: column.Table
+var loop_values: column.Table
+var loop_states: column.Table
 // Whether the edge leads to the next turn and not out of the loop.
-var loop_turns: [16384]Bool
+var loop_turns: column.Table
 var edge_count: Int
 
 // A read that precedes the replacement of its owner runs again after the
 // back edge. Keep the last such read of each binding and the outermost
 // loop whose next iteration can reach it without a rebinding in between.
 var loop_depth: Int
-var loop_tokens: [128]Int
-var loop_marks: [128]Int
-var touched: [4096]Int
-var reach: [4096]u8
+var loop_tokens: column.Table
+var loop_marks: column.Table
+var touched: column.Table
+var reach: column.Table
 // The same for reads of a String or a closure, and which reads in a defer
 // are of that kind. Then the owners that ended while a loop was open, for
 // loans that the iteration before has made.
-const TEXT_TOUCHED: Int = 0
-const TEXT_REACH: Int = 4096
-const TEXT_HELD: Int = 8192
-const END_OWNER: Int = 16384
-const END_NAME: Int = 24576
-const END_PATH: Int = 32768
-const END_TOKEN: Int = 40960
-const END_FACT: Int = 49152
+var text_touched: column.Table
+var text_reach: column.Table
+var text_held: column.Table
+var end_owner: column.Table
+var end_name: column.Table
+var end_path: column.Table
+var end_token: column.Table
+var end_fact: column.Table
 // The fact that a function value of this binding has an environment.
-const CARRIES: Int = 57344
+var carries: column.Table
+// The flags of the parts of each binding that have a destructor, their number plus one, the
+// flags of its lists, their number, the gate of the flags and the flag for the rest.
+var part_flags: column.Table
+var parts: column.Table
+var owned_flags: column.Table
+var owned_lists: column.Table
+var gates: column.Table
+var rests: column.Table
 var end_count: Int
 var lends: Bool
 var frees: Bool
@@ -126,14 +143,14 @@ var dead: Bool
 
 // A defer holds each path it reads until that block's cleanup runs.
 // Consumption inside a defer takes effect at cleanup, not at registration.
-var held: [8192]u16
-var held_path: [8192]Int
-var held_write: [8192]Int
-var inherited: [4096]u8
-var renamed: [4096]u8
+var held: column.Table
+var held_path: column.Table
+var held_write: column.Table
+var inherited: column.Table
+var renamed: column.Table
 // How the leases follow the lists of the binding.
-var listed: [4096]u8
-var releases: [8192]u8
+var listed: column.Table
+var releases: column.Table
 var count: Int
 var registering: Bool
 var outer: Int
@@ -143,7 +160,8 @@ var conditional_drop: Int
 var alternative_drop: Int
 var cleanup_arm: Int
 
-pub func enter() -> Int:
+pub func enter() -> Int
+uses io:
     changes = 0
     direct_argument = 0
     holes = 0
@@ -164,118 +182,130 @@ pub func enter() -> Int:
 
 pub func declare(slot: Int, t: Int) -> Int
 uses io:
-    updates[slot] += 1
-    tokens[slot] = t
-    closed[slot] = 0u8
-    unstable[slot] = 0u8
-    touched[slot] = 0
-    set_note(TEXT_TOUCHED + slot, 0)
-    set_note(CARRIES + slot, 0)
-    heads[slot] = 0u16
-    heads[slot + ALIASES] = 0u16
-    heads[slot + CELLS] = 0u16
-    parents[slot] = 0u16
-    labels[slot] = 0
-    guards[slot] = 0
-    writeback.set_note(writeback.PARTS + slot, 0)
-    writeback.set_note(writeback.LISTS + slot, 0)
-    writeback.set_note(writeback.GATES + slot, 0)
-    writeback.set_note(writeback.RESTS + slot, 0)
-    owners[slot] = 0u8
-    bases[slot] = 0
-    matched[slot] = 0u16
-    inherited[slot] = 0u8
-    renamed[slot] = 0u8
+    column.put(updates, slot, column.at(updates, slot) + 1)
+    column.put(tokens, slot, t)
+    column.put(closed, slot, 0)
+    column.put(unstable, slot, 0)
+    column.put(touched, slot, 0)
+    column.put(text_touched, slot, 0)
+    column.put(carries, slot, 0)
+    lead(slot, 0)
+    lead(ALIASES + slot, 0)
+    lead(CELLS + slot, 0)
+    column.put(parents, slot, 0)
+    column.put(labels, slot, 0)
+    column.put(guards, slot, 0)
+    column.put(part_flags, slot, 0)
+    column.put(parts, slot, 0)
+    column.put(owned_flags, slot, 0)
+    column.put(owned_lists, slot, 0)
+    column.put(gates, slot, 0)
+    column.put(rests, slot, 0)
+    column.put(owners, slot, 0)
+    column.put(bases, slot, 0)
+    column.put(matched, slot, 0)
+    column.put(inherited, slot, 0)
+    column.put(renamed, slot, 0)
     return slot
 
-pub func lists(slot: Int, how: Int) -> Int:
-    listed[slot] = how as u8
+pub func lists(slot: Int, how: Int) -> Int
+uses io:
+    column.put(listed, slot, how)
     return slot
 
 // Whether the leases judge what the binding in the slot has of this owner. They know which of the
 // lists has gone where, and a loan does not.
 func judged(slot: Int, owner: Int) -> Bool:
-    return listed[slot] != 0 && owner > 65536 && listed[owner - 65536] == 3u8
+    return column.at(listed, slot) != 0 && owner > 65536 && column.at(listed, owner - 65536) == 3
 
 // The scope of this binding ends. Its entries belong to a path that is over, so its slot must
 // not lead to them any more. A loan can still ask whether the value had moved out.
-pub func close(slot: Int) -> Int:
-    updates[slot] += 1
+pub func close(slot: Int) -> Int
+uses io:
+    column.put(updates, slot, column.at(updates, slot) + 1)
     var end = ENDS
     if gone(slot):
         end = LEAVES
-    closed[slot] = end as u8
-    heads[slot] = 0u16
-    heads[slot + ALIASES] = 0u16
-    heads[slot + CELLS] = 0u16
+    column.put(closed, slot, end)
+    lead(slot, 0)
+    lead(ALIASES + slot, 0)
+    lead(CELLS + slot, 0)
     return slot
 
 // A mutable binding that starts as another name for the same storage has
 // no producer of its own. An erased closure must not adopt it.
-pub func rename(id: Int) -> Int:
-    renamed[id - 65536] = 1u8
+pub func rename(id: Int) -> Int
+uses io:
+    column.put(renamed, id - 65536, 1)
     return id
 
 pub func is_renamed(id: Int) -> Bool:
-    return id > 65536 && renamed[id - 65536] == 1u8
+    return id > 65536 && column.at(renamed, id - 65536) == 1
 
 // A record without a guard whose closures have a share for this binding.
-pub func own_share(id: Int) -> Int:
-    renamed[id - 65536] = 2u8
+pub func own_share(id: Int) -> Int
+uses io:
+    column.put(renamed, id - 65536, 2)
     return id
 
 pub func owns_share(id: Int) -> Bool:
-    return id > 65536 && renamed[id - 65536] == 2u8
+    return id > 65536 && column.at(renamed, id - 65536) == 2
 
-pub func inherit_backing(id: Int) -> Int:
-    inherited[id - 65536] = 1u8
+pub func inherit_backing(id: Int) -> Int
+uses io:
+    column.put(inherited, id - 65536, 1)
     return id
 
 pub func fresh_backing(id: Int) -> Bool:
-    return id > 65536 && inherited[id - 65536] == 0 && guards[id - 65536] != 0
+    return id > 65536 && column.at(inherited, id - 65536) == 0 && column.at(guards, id - 65536) != 0
 
-pub func protect(id: Int, flag: Int) -> Int:
-    guards[id - 65536] = flag
+pub func protect(id: Int, flag: Int) -> Int
+uses io:
+    column.put(guards, id - 65536, flag)
     owner(id)
     return flag
 
-pub func owner(id: Int) -> Int:
-    if owners[id - 65536] != 3u8:
-        owners[id - 65536] = 1u8
+pub func owner(id: Int) -> Int
+uses io:
+    if column.at(owners, id - 65536) != 3:
+        column.put(owners, id - 65536, 1)
     return id
 
 // The hidden binding of an unnamed value. Its flag is armed at this place in
 // the program, unless something can outlive the value.
-pub func shelter(id: Int, arm: Int) -> Int:
-    owners[id - 65536] = 2u8
-    columns[id - 65536] = arm
+pub func shelter(id: Int, arm: Int) -> Int
+uses io:
+    column.put(owners, id - 65536, 2)
+    column.put(columns, id - 65536, arm)
     return id
 
 pub func arm_of(id: Int) -> Int:
-    if id <= 65536 || owners[id - 65536] != 2u8:
+    if id <= 65536 || column.at(owners, id - 65536) != 2:
         return 0
-    if columns[id - 65536] < 0:
-        return 0 - columns[id - 65536]
-    return columns[id - 65536]
+    if column.at(columns, id - 65536) < 0:
+        return 0 - column.at(columns, id - 65536)
+    return column.at(columns, id - 65536)
 
 // Each new place takes a share of what this hidden binding holds, so that it keeps its own.
-pub func share_out(id: Int) -> Int:
-    columns[id - 65536] = 0 - columns[id - 65536]
+pub func share_out(id: Int) -> Int
+uses io:
+    column.put(columns, id - 65536, 0 - column.at(columns, id - 65536))
     return id
 
 pub func shares_out(id: Int) -> Bool:
-    return id > 65536 && owners[id - 65536] == 2u8 && columns[id - 65536] < 0
+    return id > 65536 && column.at(owners, id - 65536) == 2 && column.at(columns, id - 65536) < 0
 
 // The same for a binding with a name.
-pub func lend_shares(id: Int) -> Int:
-    owners[id - 65536] = 3u8
+pub func lend_shares(id: Int) -> Int
+uses io:
+    column.put(owners, id - 65536, 3)
     return id
 
 pub func lends_shares(id: Int) -> Bool:
-    return id > 65536 && owners[id - 65536] == 3u8
+    return id > 65536 && column.at(owners, id - 65536) == 3
 
 pub func movable(id: Int) -> Bool:
-    return id > 65536 && owners[id - 65536] != 0
+    return id > 65536 && column.at(owners, id - 65536) != 0
 
 pub func reinitializing(id: Int) -> Bool:
     return movable(id) && blocked(id - 65536, 0) == CONSUMED
@@ -283,107 +313,116 @@ pub func reinitializing(id: Int) -> Bool:
 pub func guard_slot(id: Int) -> Int:
     if id <= 65536:
         return 0
-    return guards[id - 65536]
+    return column.at(guards, id - 65536)
 
 // This binding owns the parts behind these flags in the frame. A payload uses
 // some of the flags of its owner. Without flags the binding itself keeps the
-// state of its value. One note holds the place of the flags and their number.
+// state of its value.
 pub func own_parts(id: Int, flags: Int, count: Int) -> Int
 uses io:
-    return writeback.set_note(writeback.PARTS + id - 65536, -flags * 512 + count + 1)
+    column.put(part_flags, id - 65536, flags)
+    return column.put(parts, id - 65536, count + 1)
 
 // The matched value has a new owner. A name of its payload stays readable but cannot move.
 pub func disown(slot: Int) -> Int
 uses io:
-    return writeback.set_note(writeback.PARTS + slot, 0)
+    column.put(part_flags, slot, 0)
+    return column.put(parts, slot, 0)
 
 pub func owns_parts(id: Int) -> Bool
 uses io:
-    return id > 65536 && writeback.note(writeback.PARTS + id - 65536) != 0
+    return id > 65536 && column.at(parts, id - 65536) != 0
 
 pub func part_flag(id: Int) -> Int
 uses io:
     if id <= 65536:
         return 0
-    return -(writeback.note(writeback.PARTS + id - 65536) >> 12) * 8
+    return column.at(part_flags, id - 65536)
 
 pub func part_count(id: Int) -> Int
 uses io:
     if part_flag(id) == 0:
         return 0
-    return (writeback.note(writeback.PARTS + id - 65536) & 4095) - 1
+    return column.at(parts, id - 65536) - 1
 
 // The flags in the frame for the lists that this binding can own, and the place in the
 // program that opens their gate.
 pub func flag_lists(id: Int, flags: Int, count: Int, gate: Int) -> Int
 uses io:
-    writeback.set_note(writeback.GATES + id - 65536, gate)
-    return writeback.set_note(writeback.LISTS + id - 65536, -flags * 16 + count)
+    column.put(gates, id - 65536, gate)
+    column.put(owned_flags, id - 65536, flags)
+    return column.put(owned_lists, id - 65536, count)
 
 pub func list_flags(id: Int) -> Int
 uses io:
     if id <= 65536:
         return 0
-    return -(writeback.note(writeback.LISTS + id - 65536) >> 7) * 8
+    return column.at(owned_flags, id - 65536)
 
 pub func flagged_lists(id: Int) -> Int
 uses io:
     if id <= 65536:
         return 0
-    return writeback.note(writeback.LISTS + id - 65536) & 127
+    return column.at(owned_lists, id - 65536)
 
 // The flag for everything in this binding beside its lists.
 pub func flag_rest(id: Int, flag: Int) -> Int
 uses io:
-    return writeback.set_note(writeback.RESTS + id - 65536, flag)
+    return column.put(rests, id - 65536, flag)
 
 pub func rest_flag(id: Int) -> Int
 uses io:
     if id <= 65536:
         return 0
-    return writeback.note(writeback.RESTS + id - 65536)
+    return column.at(rests, id - 65536)
 
 pub func gate_of(id: Int) -> Int
 uses io:
     if id <= 65536:
         return 0
-    return writeback.note(writeback.GATES + id - 65536)
+    return column.at(gates, id - 65536)
 
-pub func capture(id: Int, base: Int, field: Int) -> Int:
-    bases[id - 65536] = base
-    columns[id - 65536] = field
+// The column of a value that is no part of a record. Its base is the variable of its owner.
+pub const ALONE: Int = -1
+
+pub func capture(id: Int, base: Int, field: Int) -> Int
+uses io:
+    column.put(bases, id - 65536, base)
+    column.put(columns, id - 65536, field)
     return id
 
 // Such a binding only tells whose payload it names.
 pub const NAMED: Int = 1073741824
 
-pub func refer(id: Int, root: Int, path: Int) -> Int:
-    matched[id - 65536] = (root - 65536) as u16
-    matched_at[id - 65536] = path
+pub func refer(id: Int, root: Int, path: Int) -> Int
+uses io:
+    column.put(matched, id - 65536, root - 65536)
+    column.put(matched_at, id - 65536, path)
     return id
 
 // The payload of a matched field can move out. Then the field is gone. This
 // type of reference has a negative path.
-pub func leaves_subject(id: Int) -> Int:
-    matched_at[id - 65536] = -matched_at[id - 65536]
+pub func leaves_subject(id: Int) -> Int
+uses io:
+    column.put(matched_at, id - 65536, -column.at(matched_at, id - 65536))
     return id
 
 // Whether this binding is the payload of a value in the other one, or the name of a part of it.
 pub func matched_in(id: Int, slot: Int) -> Bool:
-    return id > 65536 && slot != 0 && matched[id - 65536] as Int == slot
+    return id > 65536 && slot != 0 && column.at(matched, id - 65536) == slot
 
 pub func leave_subject(id: Int, live: Int, t: Int) -> Int
 uses io:
-    if id <= 65536 || matched[id - 65536] == 0u16 || matched_at[id - 65536] >= 0:
+    if id <= 65536 || column.at(matched, id - 65536) == 0 || column.at(matched_at, id - 65536) >= 0:
         return id
-    let owner = matched[id - 65536] as Int
-    let path = -matched_at[id - 65536]
+    let owner = column.at(matched, id - 65536)
+    let path = -column.at(matched_at, id - 65536)
     // Another match of the field has bindings of the same payload.
     for i in owner + 1..<live + 1:
-        var at = matched_at[i]
+        var at = column.at(matched_at, i)
         if at < 0:
             at = -at
-        if matched[i] as Int == owner && at != path && at != NAMED && overlaps(at, path) &&
+        if column.at(matched, i) == owner && at != path && at != NAMED && overlaps(at, path) &&
            !gone(i):
             invalidate(i, t)
     return consume (owner, path, t)
@@ -395,10 +434,10 @@ uses io:
         return id
     var i = live
     while i > id - 65536:
-        var at = matched_at[i]
+        var at = column.at(matched_at, i)
         if at < 0:
             at = -at
-        if matched[i] as Int == id - 65536 && at != NAMED && overlaps(at, path) && !gone(i):
+        if column.at(matched, i) == id - 65536 && at != NAMED && overlaps(at, path) && !gone(i):
             invalidate(i, t)
         i -= 1
     return id
@@ -408,50 +447,53 @@ pub func end_names(id: Int, live: Int, t: Int) -> Int
 uses io:
     var i = live
     while id > 65536 && i > id - 65536:
-        if matched[i] as Int == id - 65536 && matched_at[i] == NAMED &&
+        if column.at(matched, i) == id - 65536 && column.at(matched_at, i) == NAMED &&
            !owns_share(65536 + i) && !gone(i):
             invalidate(i, t)
         i -= 1
     return id
 
 pub func refers(id: Int, owner: Int) -> Bool:
-    return matched[id - 65536] as Int == owner - 65536
+    return column.at(matched, id - 65536) == owner - 65536
 
 pub func pattern_binding(id: Int) -> Bool:
-    return id > 65536 && bases[id - 65536] != 0
+    return id > 65536 && column.at(bases, id - 65536) != 0
 
 pub func payload_base(id: Int) -> Int:
     if id <= 65536:
         return 0
     let i = id - 65536
-    if guards[parents[i] as Int] == 0:
+    if column.at(guards, column.at(parents, i)) == 0:
         return 0
-    return bases[i]
+    return column.at(bases, i)
 
 // The cleanup of a record payload belongs to its matched parent.
 pub func retired(id: Int) -> Bool:
     if id <= 65536:
         return false
     let i = id - 65536
-    return guards[i] != 0 || parents[i] != 0u16 && guards[parents[i] as Int] != 0
+    return column.at(guards, i) != 0 || column.at(parents, i) != 0 &&
+        column.at(guards, column.at(parents, i)) != 0
 
 pub func payload_field(id: Int) -> Int:
-    return columns[id - 65536]
+    return column.at(columns, id - 65536)
 
-pub func matched_path(slot: Int, optional: Bool, tag: Int, field: Int) -> Int:
+pub func matched_path(slot: Int, optional: Bool, tag: Int, field: Int) -> Int
+uses io:
     if optional:
-        labels[slot] = ELEMENT
+        column.put(labels, slot, ELEMENT)
     else:
         // Enum cases have fewer than 32 payloads. Zero means no path.
-        labels[slot] = tag * 32 + field + 1
+        column.put(labels, slot, tag * 32 + field + 1)
     return slot
 
-pub func payload(first: Int, last: Int, parent: Int) -> Int:
+pub func payload(first: Int, last: Int, parent: Int) -> Int
+uses io:
     if parent <= 65536:
         return 0
     var i = first + 1
     while i <= last:
-        parents[i] = (parent - 65536) as u16
+        column.put(parents, i, parent - 65536)
         i += 1
     return parent
 
@@ -471,7 +513,7 @@ pub func end(path: Int) -> Int:
 pub func covers(a: Int, b: Int) -> Bool:
     if a == 0:
         return true
-    if a > 0 && b <= -16384:
+    if a > 0 && b <= LOAN:
         return end(a) == a + 1
     if a < 0 || b < 0:
         return a == b
@@ -490,42 +532,54 @@ pub func overlaps(a: Int, b: Int) -> Bool:
 
 func record(slot: Int, path: Int, reason: Int, t: Int) -> Int
 uses io:
-    if changes == 16383:
-        return lex.ownership(t, "ownership path limit")
     changes += 1
-    slots[changes] = slot as u16
-    paths[changes] = path
-    reasons[changes] = reason as u8
-    revoked[changes] = 0
-    lengths[changes] = 0
-    sinks[changes] = 0u16
+    column.put(slots, changes, slot)
+    column.put(paths, changes, path)
+    column.put(reasons, changes, reason)
+    column.put(revoked, changes, 0)
+    column.put(lengths, changes, 0)
+    column.put(sinks, changes, 0)
+    if about_loans(changes):
+        column.put(last_notes, LOAN - path, changes)
     return link(changes, slot, t)
+
+// The newest entry of a place, or zero.
+func head(slot: Int) -> Int:
+    if slot < ALIASES:
+        return column.at(heads, slot)
+    return column.at(other_heads, (slot & ALIASES - 1) * 3 + (slot >> KIND) - 1)
+
+func lead(slot: Int, i: Int) -> Int
+uses io:
+    if slot < ALIASES:
+        return column.put(heads, slot, i)
+    return column.put(other_heads, (slot & ALIASES - 1) * 3 + (slot >> KIND) - 1, i)
 
 // Every loop over the journal follows such links. It ends because an entry leads only to an
 // older one and no entry has the number zero: the heads never point behind the last entry.
 func link(i: Int, slot: Int, t: Int) -> Int
 uses io:
-    if heads[slot] as Int >= i:
+    if head(slot) >= i:
         return lex.ownership(t, "the ownership paths do not end; simplify this function")
-    previous[i] = heads[slot]
-    heads[slot] = i as u16
+    column.put(previous, i, head(slot))
+    lead(slot, i)
     return slot
 
 func restored(at: Int) -> Bool:
-    var i = heads[slots[at] as Int] as Int
+    var i = head(column.at(slots, at))
     while i > at:
-        if reasons[i] == 0 && covers(paths[i], paths[at]):
+        if column.at(reasons, i) == 0 && covers(column.at(paths, i), column.at(paths, at)):
             return true
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return false
 
 pub func incomplete(slot: Int) -> Bool:
     if holes != 0:
-        var i = heads[slot] as Int
+        var i = head(slot)
         while i != 0:
-            if reasons[i] == EMPTY as u8 && !restored(i):
+            if column.at(reasons, i) == EMPTY && !restored(i):
                 return true
-            i = previous[i] as Int
+            i = column.at(previous, i)
     return false
 
 pub func complete(id: Int, t: Int) -> Int
@@ -538,15 +592,15 @@ uses io:
 // Bare slice parameters and multiple holes always require replacement.
 pub func removal(slot: Int) -> Int:
     var at = 0
-    var i = heads[slot] as Int
+    var i = head(slot)
     while i != 0:
-        if reasons[i] == EMPTY as u8 && !restored(i):
-            let path = -paths[i]
-            let token = receivers[path]
-            if at != 0 || indices[path] >= 0 || end(token) != token + 3:
+        if column.at(reasons, i) == EMPTY && !restored(i):
+            let path = -column.at(paths, i)
+            let token = column.at(receivers, path)
+            if at != 0 || column.at(indices, path) >= 0 || end(token) != token + 3:
                 return 0
             at = token
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return at
 
 pub func vacant(id: Int, t: Int) -> Int
@@ -557,7 +611,7 @@ uses io:
 // Keep the runtime LIVE_CELL guard for this and nonconstant indices.
 pub func forget_cells(id: Int, t: Int) -> Int
 uses io:
-    if id > 65536 && heads[CELLS + id - 65536] != 0:
+    if id > 65536 && head(CELLS + id - 65536) != 0:
         return record(CELLS + id - 65536, 0, UNCERTAIN, t)
     return id
 
@@ -566,7 +620,7 @@ uses io:
 func initialized(slot: Int, t: Int, key: Int, store: Bool) -> Int
 uses io:
     let cell = CELLS + slot
-    var i = heads[cell] as Int
+    var i = head(cell)
     if i == 0 || !lex.is(t + 1, lex.LEFT):
         return slot
     if store:
@@ -576,13 +630,14 @@ uses io:
             return record(cell, 0, FILLED, t)
         return record(cell, key, FILLED, t)
     while i != 0:
-        let reason = reasons[i] as Int
+        let reason = column.at(reasons, i)
         if reason == VACANT:
-            return lex.ownership(t, "read requires an initialized collection slot")
+            return lex.ownership(t,
+                "read requires an initialized collection slot; list.filled gives them all a value")
         if reason == UNCERTAIN || reason == FILLED &&
-           (key <= 0 || paths[i] <= 0 || paths[i] == key):
+           (key <= 0 || column.at(paths, i) <= 0 || column.at(paths, i) == key):
             return slot
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return slot
 
 // A live vacancy fixes both the collection descriptor and its index.
@@ -594,25 +649,25 @@ uses io:
         return t
     var slot = live
     while slot > mark:
-        var i = heads[slot] as Int
+        var i = head(slot)
         while i != 0:
-            if reasons[i] == EMPTY as u8:
-                let key = -indices[-paths[i]]
+            if column.at(reasons, i) == EMPTY:
+                let key = -column.at(indices, -column.at(paths, i))
                 if key > 0 && (key == token || token == 0 && lex.is(key - 1, lex.VAR)) &&
                    !restored(i):
                     return lex.ownership(t, "collection element take requires a stable index")
-            i = previous[i] as Int
+            i = column.at(previous, i)
         slot -= 1
     return t
 
 pub func expose(id: Int, token: Int, live: Int, t: Int) -> Int
 uses io:
     stable(0, live, token, t)
-    unstable[id - 65536] = 1u8
+    column.put(unstable, id - 65536, 1)
     return id
 
 pub func exposed(id: Int) -> Bool:
-    return id > 65536 && unstable[id - 65536] != 0
+    return id > 65536 && column.at(unstable, id - 65536) != 0
 
 // Only key() in check.slots admits these exact, bounded offsets.
 func displacement(t: Int) -> Int
@@ -627,39 +682,38 @@ uses io:
 pub func element(slot: Int, t: Int, key: Int, take: Bool, store: Bool) -> Int
 uses io:
     initialized(slot, t, key, store)
-    var i = heads[slot] as Int
+    var i = head(slot)
     while i != 0:
-        if reasons[i] == EMPTY as u8 && !restored(i):
-            let path = -paths[i]
-            let base = receivers[path]
+        if column.at(reasons, i) == EMPTY && !restored(i):
+            let path = -column.at(paths, i)
+            let base = column.at(receivers, path)
             if covers(base, t) && covers(t, base):
-                let other = indices[path]
+                let other = column.at(indices, path)
                 if key == other:
                     if key < 0 && displacement(t) != displacement(base):
-                        i = previous[i] as Int
+                        i = column.at(previous, i)
                         continue
                     if store:
                         return record(slot, -path, RESTORE, t)
                     return lex.ownership(t, "collection element is already empty")
                 if key <= 0 || other <= 0:
                     return lex.ownership(t, "collection element may alias a taken index")
-        i = previous[i] as Int
+        i = column.at(previous, i)
     if !take:
         return slot
     if key == 0:
         return lex.ownership(t, "collection element take requires a stable index")
-    if holes == 16383:
-        return lex.ownership(t, "collection element tracking limit")
     // A deferred read runs after any refill in the same scope. Check it
     // where that cleanup starts; a deferred release claims the slot now.
     var h = 0
     while h < count:
-        if releases[h] != 0 && held[h] as Int == slot && overlaps(held_path[h], t):
+        if column.at(releases, h) != 0 && column.at(held, h) == slot &&
+           overlaps(column.at(held_path, h), t):
             pending(slot, t, t)
         h += 1
     holes += 1
-    receivers[holes] = t
-    indices[holes] = key
+    column.put(receivers, holes, t)
+    column.put(indices, holes, key)
     return record(slot, -holes, EMPTY, t)
 
 pub func assign(slot: Int, tree: Int, t: Int) -> Int
@@ -667,18 +721,19 @@ uses io:
     return record(ALIASES + slot, tree, BIND, t)
 
 pub func binding(slot: Int) -> Int:
-    return heads[ALIASES + slot] as Int
+    return head(ALIASES + slot)
 
 pub func source(i: Int) -> Int:
-    return paths[i]
+    return column.at(paths, i)
 
 pub func alternative(i: Int) -> Int:
-    if reasons[i] == MAYBE as u8:
-        return previous[i] as Int
+    if column.at(reasons, i) == MAYBE:
+        return column.at(previous, i)
     return 0
 
-pub func fresh(node: Int) -> Int:
-    heads[RESOURCES + node] = 0u16
+pub func fresh(node: Int) -> Int
+uses io:
+    lead(RESOURCES + node, 0)
     return node
 
 // No name on this path has the old value any more.
@@ -687,7 +742,7 @@ uses io:
     return record(RESOURCES + node, 0, RESTORE, t)
 
 pub func transferred(node: Int) -> Bool:
-    return reasons[heads[RESOURCES + node] as Int] == TRANSFER as u8
+    return column.at(reasons, head(RESOURCES + node)) == TRANSFER
 
 // A direct consume argument cannot have a nested call. Only report a
 // duplicate transfer if this call retired the value or one of its aliases.
@@ -700,7 +755,7 @@ pub func taking(t: Int, mark: Int) -> Int:
 // finalization. Never treat a conditional finalization as a live resource.
 func unavailable(state: Int, t: Int, view: Bool) -> Int
 uses io:
-    let reason = reasons[state] as Int
+    let reason = column.at(reasons, state)
     if reason == TRANSFER && t == direct_argument && t > 0 && state > call_mark:
         return lex.named_owner(t, t, t, "resource '", "' consumed more than once in this call")
     var first = t
@@ -720,9 +775,9 @@ uses io:
                 return lex.named_owner(t, first, last, "cannot use consumed value '",
                     "': views cannot use dropped island storage")
             return lex.ownership(t, "cannot use dropped island storage through a view")
-        if paths[state] < 0:
+        if column.at(paths, state) < 0:
             return lex.ownership(t, "resource may have been dropped after control-flow merge")
-        let dropped = revoked[state]
+        let dropped = column.at(revoked, state)
         if named && dropped > 0 && lex.kind(dropped) == 1 && lex.same(dropped, first) &&
            end(dropped) - dropped > last - first + 1:
             return lex.named_owner(t, dropped, end(dropped) - 1,
@@ -732,7 +787,7 @@ uses io:
                 "': cannot use dropped island resource through any alias")
         return lex.ownership(t, "cannot use dropped island resource")
     if reason == CLOSED:
-        if paths[state] < 0:
+        if column.at(paths, state) < 0:
             if named:
                 return lex.named_owner(t, first, last, "cannot use closed resource '",
                     "': it may have been closed after control-flow merge")
@@ -741,7 +796,7 @@ uses io:
             return lex.named_owner(t, first, last, "cannot use closed resource '", "'")
         return lex.ownership(t, "cannot use closed resource")
     if reason == JOINED:
-        if paths[state] < 0:
+        if column.at(paths, state) < 0:
             if named:
                 return lex.named_owner(t, first, last, "cannot use joined resource '",
                     "': it may have been joined after control-flow merge")
@@ -774,29 +829,27 @@ uses io:
         "drop requires explicit consume ownership for parameter-derived value '", "'")
 
 pub func dropped(node: Int) -> Int:
-    let state = heads[RESOURCES + node] as Int
-    if reasons[state] != RELEASED as u8:
+    let state = head(RESOURCES + node)
+    if column.at(reasons, state) != RELEASED:
         return 0
-    if paths[state] < 0:
+    if column.at(paths, state) < 0:
         return -1
     return 1
 
 pub func verify(node: Int, t: Int, status: Bool, view: Bool) -> Int
 uses io:
     let encoded = RESOURCES + node
-    let state = heads[encoded] as Int
-    if state != 0 && reasons[state] != RESTORE as u8:
-        if reasons[state] == CLOSED as u8 && status:
+    let state = head(encoded)
+    if state != 0 && column.at(reasons, state) != RESTORE:
+        if column.at(reasons, state) == CLOSED && status:
             return node
         return unavailable(state, t, view)
     if registering:
-        if count >= 8192:
-            return lex.ownership(t, "deferred resource limit")
-        held[count] = encoded as u16
-        held_path[count] = 0
-        held_write[count] = 0
+        column.put(held, count, encoded)
+        column.put(held_path, count, 0)
+        column.put(held_write, count, 0)
         note_text(count, false)
-        releases[count] = 0u8
+        column.put(releases, count, 0)
         count += 1
     return node
 
@@ -805,42 +858,43 @@ uses io:
     let encoded = RESOURCES + node
     var i: Int = 0
     while i < count:
-        if held[i] as Int == encoded:
+        if column.at(held, i) == encoded:
             if !registering || i < prior:
-                if reason == RELEASED && releases[i] == RELEASED as u8:
+                if reason == RELEASED && column.at(releases, i) == RELEASED:
                     return lex.ownership(t, "deferred cleanup: already scheduled for drop by defer")
                 return lex.ownership(t, "deferred cleanup would reuse a finalized resource")
-            releases[i] = reason as u8
+            column.put(releases, i, reason)
         i += 1
     let result = record(encoded, 0, reason, t)
-    revoked[changes] = t
+    column.put(revoked, changes, t)
     return result
 
 func conflict(slot: Int, path: Int) -> Int:
-    var i = heads[slot] as Int
+    var i = head(slot)
     while i != 0:
         // An assignment to a field repairs that field only. The other
         // fields and reads of the whole record still see an older move.
-        if reasons[i] == RESTORE as u8 && covers(paths[i], path):
+        if column.at(reasons, i) == RESTORE && covers(column.at(paths, i), path):
             return 0
-        if paths[i] >= 0 && reasons[i] != 0 && overlaps(paths[i], path) && !restored(i):
+        if column.at(paths, i) >= 0 && column.at(reasons, i) != 0 &&
+           overlaps(column.at(paths, i), path) && !restored(i):
             return i
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return 0
 
 func blocked(slot: Int, path: Int) -> Int:
-    return reasons[conflict(slot, path)] as Int
+    return column.at(reasons, conflict(slot, path))
 
 // A read of the whole record can conflict with a move of just one field.
 // Report the path of that move, even if the read has no field selector.
 pub func moved(slot: Int, t: Int, name: Int) -> Int
 uses io:
     let entry = conflict(slot, t)
-    if t == direct_argument && t > 0 && entry > call_mark && reasons[entry] == CONSUMED as u8:
+    if t == direct_argument && t > 0 && entry > call_mark && column.at(reasons, entry) == CONSUMED:
         return lex.named_owner(t, name, name, "use after move: value '",
             "' consumed more than once in this call")
-    let path = paths[entry]
-    let part = revoked[entry]
+    let path = column.at(paths, entry)
+    let part = column.at(revoked, entry)
     if part == BREAK_MOVE:
         return lex.named_owner(t, name, name, "cannot use consumed value '",
             "' after loop (break: consumed)")
@@ -880,82 +934,87 @@ pub func known_owner(loan: Int) -> Bool
 uses io:
     let slot = writeback.lender(loan) - 65536
     let name = writeback.lender_name(loan)
-    return slot > 0 && (tokens[slot] == name || tokens[slot] == -name)
+    return slot > 0 && (column.at(tokens, slot) == name || column.at(tokens, slot) == -name)
 
 pub func gone(slot: Int) -> Bool:
-    if closed[slot] != 0:
-        return closed[slot] == LEAVES as u8
+    if column.at(closed, slot) != 0:
+        return column.at(closed, slot) == LEAVES
     return blocked(slot, 0) != 0
 
 // Whether no part of the binding can be read any more.
 pub func wholly_gone(slot: Int) -> Bool:
-    if closed[slot] != 0:
-        return closed[slot] == LEAVES as u8
-    var i = heads[slot] as Int
+    if column.at(closed, slot) != 0:
+        return column.at(closed, slot) == LEAVES
+    var i = head(slot)
     while i != 0:
-        let whole = paths[i] == 0 || paths[i] > 0 && end(paths[i]) == paths[i] + 1
-        if reasons[i] == RESTORE as u8 && whole:
+        let whole = column.at(paths, i) == 0 || column.at(paths, i) > 0 &&
+            end(column.at(paths, i)) == column.at(paths, i) + 1
+        if column.at(reasons, i) == RESTORE && whole:
             return false
-        if whole && reasons[i] != 0 && !restored(i):
+        if whole && column.at(reasons, i) != 0 && !restored(i):
             return true
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return false
 
-pub func mutate(id: Int) -> Int:
+pub func mutate(id: Int) -> Int
+uses io:
     if id > 65536:
-        updates[id - 65536] += 1
+        column.put(updates, id - 65536, column.at(updates, id - 65536) + 1)
     return id
 
-pub func remember(id: Int, target: Int, size: Int) -> Int:
-    let i = heads[id - 65536] as Int
-    if i != 0 && reasons[i] == CONSUMED as u8:
-        lengths[i] = size
-        sinks[i] = (target - 65536) as u16
-        versions[i] = updates[target - 65536]
+pub func remember(id: Int, target: Int, size: Int) -> Int
+uses io:
+    let i = head(id - 65536)
+    if i != 0 && column.at(reasons, i) == CONSUMED:
+        column.put(lengths, i, size)
+        column.put(sinks, i, target - 65536)
+        column.put(versions, i, column.at(updates, target - 65536))
     return id
 
 pub func recipient(id: Int) -> Int:
-    return sinks[heads[id - 65536] as Int] as Int
+    return column.at(sinks, head(id - 65536))
 
 pub func observation(slot: Int, t: Int) -> Int:
-    let size = lengths[heads[slot] as Int]
+    let size = column.at(lengths, head(slot))
     if size == 0 || !lex.is(t + 1, lex.DOT) || !lex.eq(t + 2, "len"):
         return 0
     var source = slot
     var depth = 0
     while gone(source):
-        let i = heads[source] as Int
-        source = sinks[i] as Int
-        if lengths[i] == 0 || versions[i] != updates[source] || depth >= 32:
+        let i = head(source)
+        source = column.at(sinks, i)
+        if column.at(lengths, i) == 0 || column.at(versions, i) != column.at(updates, source) ||
+           depth >= 32:
             return 0
         depth += 1
     return size
 
 pub func consumed(slot: Int) -> Bool:
-    var i = heads[slot] as Int
+    var i = head(slot)
     while i != 0:
-        if paths[i] == 0 || paths[i] > 0 && end(paths[i]) == paths[i] + 1:
-            return reasons[i] == CONSUMED as u8
-        i = previous[i] as Int
+        if column.at(paths, i) == 0 || column.at(paths, i) > 0 &&
+           end(column.at(paths, i)) == column.at(paths, i) + 1:
+            return column.at(reasons, i) == CONSUMED
+        i = column.at(previous, i)
     return false
 
 // A replacement for every direct field reconstructs a consumed value.
 // Earlier replacements cannot cross a whole move or a newer child move.
 pub func repaired(slot: Int, field: Int) -> Bool:
-    var i = heads[slot] as Int
+    var i = head(slot)
     while i != 0:
-        let path = paths[i]
+        let path = column.at(paths, i)
         if path < 0:
-            i = previous[i] as Int
+            i = column.at(previous, i)
             continue
         if path == 0 || end(path) == path + 1:
-            return reasons[i] == RESTORE as u8
+            return column.at(reasons, i) == RESTORE
         if lex.name(path + 2) == lex.name(field):
-            if reasons[i] != RESTORE as u8:
+            if column.at(reasons, i) != RESTORE:
                 return false
             if end(path) == path + 3:
                 return true
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return false
 
 // Keep a conditional revocation in the branch journal. Negative keys
@@ -965,20 +1024,21 @@ pub func watch(slot: Int, key: Int, t: Int) -> Int
 uses io:
     var i = 0
     while i < count:
-        if held[i] as Int == slot && (!registering || i < prior):
+        if column.at(held, i) == slot && (!registering || i < prior):
             writeback.preserve(key, t)
         i += 1
-    return record(slot, -16384 - key, WATCH, t)
+    return record(slot, LOAN - key, WATCH, t)
 
 // A deferred inout call runs after the rest of its scope, so it can
 // retire storage lent to a binding declared after registration.
-pub func delayed(slot: Int, key: Int) -> Int:
+pub func delayed(slot: Int, key: Int) -> Int
+uses io:
     if registering:
         var i = count
         while i > prior:
             i -= 1
-            if held[i] as Int == slot && held_write[i] == 0:
-                held_write[i] = key + 1
+            if column.at(held, i) == slot && column.at(held_write, i) == 0:
+                column.put(held_write, i, key + 1)
                 break
     return slot
 
@@ -987,9 +1047,19 @@ uses io:
     if !registering:
         var i = 0
         while i < count:
-            if held[i] as Int == slot && held_write[i] != 0:
-                writeback.later_loan(held_write[i] - 1, name)
+            if column.at(held, i) == slot && column.at(held_write, i) != 0:
+                writeback.later_loan(column.at(held_write, i) - 1, name)
             i += 1
+    return slot
+
+// A read at this token needs the loans of the binding that a call may have ended.
+func read_watched(slot: Int, t: Int) -> Int
+uses io:
+    var i = head(slot)
+    while i != 0 && !(column.at(reasons, i) == RESTORE && covers(column.at(paths, i), LOAN)):
+        if column.at(reasons, i) == WATCH:
+            writeback.preserve(LOAN - column.at(paths, i), t)
+        i = column.at(previous, i)
     return slot
 
 pub func read(slot: Int, t: Int, text: Bool) -> Int
@@ -1002,57 +1072,50 @@ uses io:
             touch_text(slot, t)
         if storage_count != 0:
             read_late(slot, t)
-    if heads[slot] != 0:
+    if head(slot) != 0:
         if !lex.is(t + 1, lex.ASSIGN):
-            var i = heads[slot] as Int
-            while i != 0:
-                if reasons[i] == RESTORE as u8 && covers(paths[i], -16384):
-                    break
-                if reasons[i] == WATCH as u8:
-                    writeback.preserve(-16384 - paths[i], t)
-                i = previous[i] as Int
+            read_watched(slot, t)
         if text && lends && !lex.is(end(t), lex.ASSIGN):
-            var k = heads[slot] as Int
-            while k != 0 && !(reasons[k] == RESTORE as u8 && covers(paths[k], -16384)):
-                if reasons[k] == ENDED as u8 && given_part(slot, k, t):
-                    writeback.outlived(loan_at(k), t)
-                k = previous[k] as Int
+            read_ended(slot, t)
         let cause = blocked(slot, t)
         if cause == SUSPEND:
             return -SUSPEND
-        let replaceable = (cause != CONDITIONAL || owners[slot] == 1u8 || owners[slot] == 3u8) &&
-            (cause != CONSUMED || lex.is(t + 1, lex.DOT) || owners[slot] != 0 ||
-            renamed[slot] == 2u8)
+        let replaceable = (cause != CONDITIONAL || column.at(owners, slot) == 1 ||
+            column.at(owners, slot) == 3) &&
+            (cause != CONSUMED || lex.is(t + 1, lex.DOT) || column.at(owners, slot) != 0 ||
+            column.at(renamed, slot) == 2)
         let repair = lex.is(end(t), lex.ASSIGN) && replaceable
         if cause != 0 && !repair && observation(slot, t) == 0:
             // The symbol table knows the source of a revoked loan.
             return 0
     if registering && slot <= outer:
-        if count >= 8192:
-            return lex.ownership(t, "deferred reference limit")
-        held[count] = slot as u16
-        held_path[count] = t
-        held_write[count] = 0
+        column.put(held, count, slot)
+        column.put(held_path, count, t)
+        column.put(held_write, count, 0)
         note_text(count, text)
-        releases[count] = 0u8
+        column.put(releases, count, 0)
         count += 1
     return slot
 
-pub func replace(id: Int, path: Int) -> Int
+// The cleanup of a defer reads the variable when it runs, so it gets a new number and also the new
+// value of a variable with a guard, which ends its old value itself.
+pub func replace(id: Int, path: Int, plain: Bool) -> Int
 uses io:
     if id > 65536:
         mutate(id)
         if path != 0:
-            reserved(id, path, path)
+            if !plain && guard_slot(id) == 0:
+                reserved(id, path, path)
             if holes != 0:
-                var i = heads[id - 65536] as Int
+                var i = head(id - 65536)
                 while i != 0:
-                    if reasons[i] == EMPTY as u8 && indices[-paths[i]] < 0 &&
-                       covers(path, receivers[-paths[i]]) && !restored(i):
+                    if column.at(reasons, i) == EMPTY &&
+                       column.at(indices, -column.at(paths, i)) < 0 &&
+                       covers(path, column.at(receivers, -column.at(paths, i))) && !restored(i):
                         return lex.ownership(path,
                             "collection element take requires a stable index")
-                    i = previous[i] as Int
-        if heads[id - 65536] != 0:
+                    i = column.at(previous, i)
+        if head(id - 65536) != 0:
             // Replacing a moved owner restores it. A view returned by
             // await is already suspended when the assignment completes.
             if blocked(id - 65536, path) == SUSPEND:
@@ -1060,13 +1123,13 @@ uses io:
             return record(id - 65536, path, RESTORE, path)
     return id
 
-// A deferred read can observe a new value. A deferred release, however,
-// has already claimed this particular owner and cannot be redirected.
+// A variable without a guard has one particular owner that the cleanup has already claimed.
 pub func reserved(id: Int, path: Int, t: Int) -> Int
 uses io:
     var i = 0
     while i < count:
-        if releases[i] != 0 && held[i] as Int == id - 65536 && overlaps(held_path[i], path):
+        if column.at(releases, i) != 0 && column.at(held, i) == id - 65536 &&
+           overlaps(column.at(held_path, i), path):
             if lex.kind(t) == 1 && lex.is(end(t), lex.ASSIGN):
                 return lex.named_owner(t, t, end(t) - 1, "cannot overwrite '",
                     "' because it is scheduled for drop by defer")
@@ -1105,7 +1168,7 @@ uses io:
     return t
 
 pub func payload_of(slot: Int, parent: Int) -> Bool:
-    return parents[slot] as Int == parent - 65536
+    return column.at(parents, slot) == parent - 65536
 
 pub func invalidate(slot: Int, t: Int) -> Int
 uses io:
@@ -1155,12 +1218,13 @@ func pending(slot: Int, path: Int, t: Int) -> Int
 uses io:
     var i: Int = 0
     while i < count:
-        if held[i] as Int == slot && overlaps(held_path[i], path):
+        if column.at(held, i) == slot && overlaps(column.at(held_path, i), path):
             if !registering || i < prior:
-                if releases[i] == MOVE as u8 && registering && t > 2 && lex.is(t - 2, lex.DROP):
+                if column.at(releases, i) == MOVE && registering && t > 2 &&
+                   lex.is(t - 2, lex.DROP):
                     return lex.ownership(t, "deferred cleanup: already scheduled for drop by defer")
                 return lex.ownership(t, "deferred cleanup would use a moved value")
-            releases[i] = MOVE as u8
+            column.put(releases, i, MOVE)
         i += 1
     return slot
 
@@ -1172,14 +1236,14 @@ uses io:
         return from
     var h = from
     while h < count:
-        let t = held_path[h]
-        var i = heads[held[h] as Int] as Int
+        let t = column.at(held_path, h)
+        var i = head(column.at(held, h))
         while i != 0 && !(lex.is(t + 1, lex.DOT) && lex.eq(t + 2, "len")):
-            if reasons[i] == EMPTY as u8 && !restored(i) && lex.kind(t) == 1:
-                let base = receivers[-paths[i]]
+            if column.at(reasons, i) == EMPTY && !restored(i) && lex.kind(t) == 1:
+                let base = column.at(receivers, -column.at(paths, i))
                 if covers(base, t) || covers(t, base):
                     return lex.ownership(t, "deferred cleanup would use a moved value")
-            i = previous[i] as Int
+            i = column.at(previous, i)
         h += 1
     return from
 
@@ -1214,10 +1278,11 @@ uses io:
         // Keep the move in the branch journal until we see the actual edge. A name that only
         // loses its storage counts there if the next iteration reads it.
         let whole = index == slot && !registering &&
-            (path == 0 && owners[index] == 0 || field == t && t != 0 && end(t) == t + 1 ||
+            (path == 0 && column.at(owners, index) == 0 || field == t && t != 0 &&
+                end(t) == t + 1 ||
             t != 0 && renewing(t))
         if index <= repeated && !exits && !whole &&
-           (field == 0 || owners[index] == 0 || !lex.is(t - 1, lex.ASSIGN)):
+           (field == 0 || column.at(owners, index) == 0 || !lex.is(t - 1, lex.ASSIGN)):
             if lex.kind(t) == 1:
                 return next_turn(t)
             return lex.ownership(t, "cannot consume an outer owner in a repeated block")
@@ -1226,11 +1291,11 @@ uses io:
         if field != 0 && end(field) == field + 1:
             reason = CONSUMED
         record(index, field, reason, t)
-        revoked[changes] = part
+        column.put(revoked, changes, part)
         if subject_stays:
             break
-        part = labels[index]
-        index = parents[index] as Int
+        part = column.at(labels, index)
+        index = column.at(parents, index)
         field = 0
     return slot
 
@@ -1248,11 +1313,9 @@ pub func loop_start(mark: Int, t: Int) -> Int
 uses io:
     let previous_base = loop_base
     loop_base = mark
-    if loop_depth >= 127:
-        return lex.ownership(t, "loop nesting limit")
     loop_depth += 1
-    loop_tokens[loop_depth] = t
-    loop_marks[loop_depth] = mark
+    column.put(loop_tokens, loop_depth, t)
+    column.put(loop_marks, loop_depth, mark)
     return previous_base
 
 // Reads after a statement that always leaves the block never run.
@@ -1260,14 +1323,6 @@ pub func unreachable(flag: Bool) -> Bool:
     let before = dead
     dead = flag
     return before
-
-func note(i: Int) -> Int
-uses io:
-    return writeback.note(writeback.NOTES + i)
-
-func set_note(i: Int, value: Int) -> Int
-uses io:
-    return writeback.set_note(writeback.NOTES + i, value)
 
 // Each turn of the next loop reads its condition again, so the condition belongs to the loop.
 pub func asks(value: Int) -> Int:
@@ -1277,36 +1332,41 @@ pub func asks(value: Int) -> Int:
 
 // The outermost loop whose next iteration reaches this read.
 func reached(slot: Int, t: Int) -> Int:
-    var i = heads[slot] as Int
-    while i > loop_marks[1] && !(reasons[i] == RESTORE as u8 && covers(paths[i], t)):
-        i = previous[i] as Int
+    var i = head(slot)
+    while i > column.at(loop_marks, 1) &&
+       !(column.at(reasons, i) == RESTORE && covers(column.at(paths, i), t)):
+        i = column.at(previous, i)
     var d = 1
-    while d <= loop_depth && loop_marks[d] < i:
+    while d <= loop_depth && column.at(loop_marks, d) < i:
         d += 1
     return d
 
-func touch(slot: Int, t: Int) -> Int:
+func touch(slot: Int, t: Int) -> Int
+uses io:
     var d = reached(slot, t)
     if d > loop_depth + asked:
         return slot
-    let old = reach[slot] as Int
-    if touched[slot] != 0 && old <= loop_depth && touched[slot] >= loop_tokens[old] && old < d:
+    let old = column.at(reach, slot)
+    if column.at(touched, slot) != 0 && old <= loop_depth &&
+       column.at(touched, slot) >= column.at(loop_tokens, old) && old < d:
         d = old
-    touched[slot] = t
-    reach[slot] = d as u8
+    column.put(touched, slot, t)
+    column.put(reach, slot, d)
     return slot
 
 func touch_text(slot: Int, t: Int) -> Int
 uses io:
     var d = reached(slot, t)
+    if keeps_own(slot):
+        column.put(own_read, slot, t)
     if d > loop_depth + asked:
         return slot
-    let old = note(TEXT_REACH + slot)
-    let last = note(TEXT_TOUCHED + slot)
-    if last != 0 && old <= loop_depth && last >= loop_tokens[old] && old < d:
+    let old = column.at(text_reach, slot)
+    let last = column.at(text_touched, slot)
+    if last != 0 && old <= loop_depth && last >= column.at(loop_tokens, old) && old < d:
         d = old
-    set_note(TEXT_TOUCHED + slot, t)
-    set_note(TEXT_REACH + slot, d)
+    column.put(text_touched, slot, t)
+    column.put(text_reach, slot, d)
     return slot
 
 func note_text(i: Int, text: Bool) -> Int
@@ -1314,37 +1374,100 @@ uses io:
     var kind = 0
     if text:
         kind = 1
-    return set_note(TEXT_HELD + i, kind)
+    return column.put(text_held, i, kind)
 
 pub func carrying(slot: Int) -> Int
 uses io:
-    return note(CARRIES + slot)
+    return column.at(carries, slot)
 
 pub func set_carrying(slot: Int, fact: Int) -> Int
 uses io:
-    return set_note(CARRIES + slot, fact)
+    return column.put(carries, slot, fact)
 
 pub func lending() -> Bool:
     return lends
 
 pub func parent(id: Int) -> Int:
-    if id <= 65536 || bases[id - 65536] == 0:
+    if id <= 65536 || column.at(bases, id - 65536) == 0:
         return 0
-    return 65536 + parents[id - 65536] as Int
+    return 65536 + column.at(parents, id - 65536)
 
 // The subject of a match that this payload can leave with its own destructor.
 pub func subject_of(id: Int) -> Int
 uses io:
-    if part_flag(id) == 0 || parents[id - 65536] == 0u16:
+    if part_flag(id) == 0 || column.at(parents, id - 65536) == 0:
         return parent(id)
-    return 65536 + parents[id - 65536] as Int
+    return 65536 + column.at(parents, id - 65536)
 
 // The value of this binding names storage of another one until the binding
 // gets a new value on this path.
 pub func lend(slot: Int, loan: Int, t: Int) -> Int
 uses io:
     lends = true
-    return record(slot, -16384 - loan, LEND, t)
+    return record_loan(slot, loan, LEND, t)
+
+// A loan that the notes already tell needs no other one. Every new value of a lender goes through
+// the notes with its loans, so repeated ones would double each time.
+func record_loan(slot: Int, loan: Int, reason: Int, t: Int) -> Int
+uses io:
+    let owner = writeback.lender(loan) - 65536
+    var i = head(slot)
+    while i > loop_base && about_loans(i):
+        if column.at(reasons, i) == reason && tells(loan_at(i), loan, reason == ALIAS) &&
+           (owner <= 0 || quiet_since(owner, i)):
+            return slot
+        i = column.at(previous, i)
+    return record(slot, LOAN - loan, reason, t)
+
+// No note of this loan stands behind this number. A join only moves notes to smaller numbers.
+var last_notes: column.Table
+
+func last_note(loan: Int) -> Int
+uses io:
+    var i = column.at(last_notes, loan)
+    if i > changes:
+        i = changes
+    while i > 0 && !(about_loans(i) && column.at(paths, i) == LOAN - loan):
+        i -= 1
+    return column.put(last_notes, loan, i)
+
+// Whether a note with the first loan says all that one with the second loan would. A share that
+// needs more conditions than another one adds nothing to it.
+func tells(loan: Int, other: Int, shares: Bool) -> Bool
+uses io:
+    return loan == other || shares && writeback.lender(loan) == writeback.lender(other) &&
+        writeback.lender_name(loan) == writeback.lender_name(other) &&
+        writeback.lent_path(loan) == writeback.lent_path(other) &&
+        writeback.lent_under(loan) != 0 &&
+        writeback.implied(writeback.lent_under(loan), writeback.lent_under(other))
+
+// No note of another kind came after this one.
+func quiet_since(slot: Int, at: Int) -> Bool:
+    var i = head(slot)
+    while i > at && about_loans(i):
+        i = column.at(previous, i)
+    return i <= at
+
+// Whether this loan names a value from before the last one that the owner had. The present value
+// is the newest one here.
+pub func outdated(owner: Int, loan: Int, at: Int) -> Bool
+uses io:
+    var i = head(owner - 65536)
+    while i > at && !renewed_whole(i):
+        i = column.at(previous, i)
+    while i > at:
+        i = column.at(previous, i)
+        if i > at && column.at(reasons, i) == RESTORE && column.at(paths, i) >= 0 &&
+           covers(column.at(paths, i), writeback.part_path(loan)):
+            return true
+    return false
+
+func renewed_whole(i: Int) -> Bool:
+    return column.at(reasons, i) == RESTORE && column.at(paths, i) >= 0 &&
+        covers(column.at(paths, i), LOAN)
+
+func about_loans(i: Int) -> Bool:
+    return column.at(reasons, i) == LEND || column.at(reasons, i) == ALIAS
 
 // The new owner of this binding releases it. The unnamed value that holds the
 // same storage must not do so again.
@@ -1369,26 +1492,27 @@ uses io:
 pub func next_loan(slot: Int, after: Int) -> Int:
     if !lends:
         return 0
-    var i = heads[slot] as Int
+    var i = head(slot)
     if after != 0:
-        i = previous[after] as Int
+        i = column.at(previous, after)
     while i != 0:
-        if reasons[i] == RESTORE as u8 && covers(paths[i], -16384):
+        if column.at(reasons, i) == RESTORE && covers(column.at(paths, i), LOAN):
             return 0
-        if reasons[i] == LEND as u8:
+        if column.at(reasons, i) == LEND:
             return i
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return 0
 
 // The next loan of a list of which the binding has its own share.
 pub func next_alias(slot: Int, after: Int) -> Int:
-    var i = heads[slot] as Int
+    var i = head(slot)
     if after != 0:
-        i = previous[after] as Int
-    while aliased && i != 0 && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
-        if reasons[i] == ALIAS as u8:
+        i = column.at(previous, after)
+    while aliased && i != 0 &&
+       !(column.at(reasons, i) == RESTORE && covers(column.at(paths, i), LOAN)):
+        if column.at(reasons, i) == ALIAS:
             return i
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return 0
 
 // Whether any binding has such a loan.
@@ -1400,15 +1524,15 @@ pub func aliasing() -> Bool:
 pub func lend_alias(slot: Int, loan: Int, t: Int) -> Int
 uses io:
     aliased = true
-    return record(slot, -16384 - loan, ALIAS, t)
+    return record_loan(slot, loan, ALIAS, t)
 
 pub func loan_at(i: Int) -> Int:
-    return -16384 - paths[i]
+    return LOAN - column.at(paths, i)
 
 // Whether this slot holds the owner with this name and its scope is still open.
 func stands(slot: Int, owner: Int, name: Int) -> Bool:
-    return owner == 65536 + slot && closed[slot] == 0 &&
-        (tokens[slot] == name || tokens[slot] == -name)
+    return owner == 65536 + slot && column.at(closed, slot) == 0 &&
+        (column.at(tokens, slot) == name || column.at(tokens, slot) == -name)
 
 // Two paths lead to different fields of an element, whatever its index is.
 func other_field(a: Int, b: Int) -> Bool:
@@ -1447,6 +1571,19 @@ pub func place_end(t: Int) -> Int:
         else:
             p += 2
     return p
+
+// Whether both paths have the same text, so they lead to the same part of the same binding.
+pub func same_place(a: Int, b: Int) -> Bool:
+    if a == b || a <= 0 || b <= 0:
+        return a == b
+    // A path can go on behind the place with the call of a method.
+    let n = place_end(a) - a
+    if place_end(b) - b != n || lex.is(a + n, lex.OPEN) != lex.is(b + n, lex.OPEN):
+        return false
+    for i in 1..<n:
+        if !lex.same(a + i, b + i):
+            return false
+    return true
 
 // The token behind the index that starts with this bracket.
 pub func behind(bracket: Int) -> Int:
@@ -1502,9 +1639,60 @@ uses io:
             return field || !looped
     return true
 
+// Whether the place at this path is an element of the part, or in one.
+pub func within(path: Int, part: Int) -> Bool
+uses io:
+    if !reaches(path, part, false):
+        return false
+    var p = part
+    var q = path
+    if part > 0:
+        p = after_step(part + 1)
+        q += 1
+        while p != 0:
+            p = after_step(p)
+            q = after_step(q)
+    else:
+        q += 1
+    while q != 0 && after_step(q) != 0:
+        if lex.is(q, lex.LEFT):
+            return true
+        q = after_step(q)
+    return false
+
+// The token behind this step of a path. Zero if the path ends here.
+func after_step(p: Int) -> Int:
+    if lex.is(p, lex.LEFT):
+        return behind(p)
+    if lex.member(p) && !lex.is(p + 2, lex.OPEN):
+        return p + 2
+    return 0
+
+// The elements of every list at a place, as the path of a call that can change them.
+const ANYWHERE: Int = -1
+
+pub func inside_of(path: Int) -> Int:
+    if path <= 0:
+        return ANYWHERE
+    return 0 - path
+
+// A store reaches the name of a list only if it changes an element. A call can do that to every
+// list at a path, which is negative then.
+func follows(loan: Int, path: Int) -> Bool
+uses io:
+    var part = writeback.lent_path(loan)
+    if part < 0:
+        part = 0
+    if path < 0:
+        return path == ANYWHERE || overlaps(part, 0 - path)
+    return within(path, part)
+
 pub func lent_by(loan: Int, owner: Int, name: Int, path: Int) -> Bool
 uses io:
     let part = writeback.lent_path(loan)
+    if name >= writeback.INSIDE:
+        return writeback.lender(loan) == owner && writeback.lender_name(loan) == name &&
+            follows(loan, path)
     if part == writeback.LIST || path == writeback.LIST:
         return part == path && writeback.lender(loan) == owner &&
             writeback.lender_name(loan) == name
@@ -1516,12 +1704,12 @@ uses io:
 // A release that is not certain depends on a fact.
 pub func release(owner: Int, name: Int, path: Int, limit: Int, t: Int, fact: Int) -> Int
 uses io:
-    if loop_depth != 0 && end_count < 8192:
-        set_note(END_OWNER + end_count, owner)
-        set_note(END_NAME + end_count, name)
-        set_note(END_PATH + end_count, path)
-        set_note(END_TOKEN + end_count, t)
-        set_note(END_FACT + end_count, fact)
+    if loop_depth != 0:
+        column.put(end_owner, end_count, owner)
+        column.put(end_name, end_count, name)
+        column.put(end_path, end_count, path)
+        column.put(end_token, end_count, t)
+        column.put(end_fact, end_count, fact)
         end_count += 1
     var slot = 0
     while lends && slot < limit:
@@ -1532,25 +1720,51 @@ uses io:
         while i != 0:
             let next = next_loan(slot, i)
             let loan = loan_at(i)
-            if lent_by(loan, owner, name, path):
+            if lent_by(loan, owner, name, path) && !parted(slot, i):
                 let last = writeback.ended_at(loan, fact)
                 var h = 0
                 while h < count:
-                    if held[h] as Int == slot && note(TEXT_HELD + h) != 0 &&
+                    if column.at(held, h) == slot && column.at(text_held, h) != 0 &&
                        (!registering || h < prior):
-                        writeback.outlived(last, held_path[h])
+                        writeback.outlived(last, column.at(held_path, h))
                     h += 1
                 if !ended_before(slot, last):
-                    record(slot, -16384 - last, ENDED, t)
+                    record(slot, LOAN - last, ENDED, t)
             i = next
     return owner
 
-func ended_before(slot: Int, loan: Int) -> Bool:
-    var i = heads[slot] as Int
-    while i > loop_base && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
-        if reasons[i] == ENDED as u8 && paths[i] == -16384 - loan:
+// This place of a global gets another value. Only the names have its old lists now, so a change of
+// the global does not reach them any more. Behind a join this holds no longer.
+pub func part_names(owner: Int, name: Int, path: Int, limit: Int, t: Int) -> Int
+uses io:
+    var slot = 0
+    while lends && slot < limit:
+        slot += 1
+        var i = next_loan(slot, 0)
+        while i != 0:
+            let next = next_loan(slot, i)
+            let loan = loan_at(i)
+            let part = writeback.lent_path(loan)
+            if writeback.lender(loan) == owner && writeback.lender_name(loan) == name &&
+               covers(path, part) && !parted(slot, i):
+                record(slot, LOAN - loan, PARTED, t)
+            i = next
+    return owner
+
+pub func parted(slot: Int, lent: Int) -> Bool:
+    var i = head(slot)
+    while i > lent:
+        if column.at(reasons, i) == PARTED && column.at(paths, i) == column.at(paths, lent):
             return true
-        i = previous[i] as Int
+        i = column.at(previous, i)
+    return false
+
+func ended_before(slot: Int, loan: Int) -> Bool:
+    var i = head(slot)
+    while i > loop_base && !(column.at(reasons, i) == RESTORE && covers(column.at(paths, i), LOAN)):
+        if column.at(reasons, i) == ENDED && column.at(paths, i) == LOAN - loan:
+            return true
+        i = column.at(previous, i)
     return false
 
 // Another owner took this part of the storage of a binding, if the condition
@@ -1568,64 +1782,65 @@ uses io:
     if !stands(id - 65536, id, writeback.lender_name(loan)):
         return id
     for h in 0..<count:
-        if held[h] as Int == id - 65536 && note(TEXT_HELD + h) != 0 &&
-           (!registering || h < prior) && shares(last, held_path[h]):
-            writeback.outlived(last, held_path[h])
-    return record(id - 65536, -16384 - last, ENDED, t)
+        if column.at(held, h) == id - 65536 && column.at(text_held, h) != 0 &&
+           (!registering || h < prior) && shares(last, column.at(held_path, h)):
+            writeback.outlived(last, column.at(held_path, h))
+    return record(id - 65536, LOAN - last, ENDED, t)
 
 // The list at this path of a binding changes under another name, if the condition holds.
 pub func change_under(slot: Int, path: Int, condition: Int, t: Int) -> Int
 uses io:
     lends = true
-    let last = writeback.loan(65536 + slot, tokens[slot], path, condition)
+    let last = writeback.loan(65536 + slot, column.at(tokens, slot), path, condition)
     for h in 0..<count:
-        if held[h] as Int == slot && note(TEXT_HELD + h) != 0 &&
-           (!registering || h < prior) && shares(last, held_path[h]):
-            writeback.outlived(last, held_path[h])
+        if column.at(held, h) == slot && column.at(text_held, h) != 0 &&
+           (!registering || h < prior) && shares(last, column.at(held_path, h)):
+            writeback.outlived(last, column.at(held_path, h))
     if ended_before(slot, last):
         return slot
-    return record(slot, -16384 - last, ENDED, t)
+    return record(slot, LOAN - last, ENDED, t)
 
 // The last note that a part of the binding with this path got a new value, or zero.
 pub func renewed_part(slot: Int, path: Int) -> Int:
-    var i = heads[slot] as Int
+    var i = head(slot)
     while i != 0 && !(renews_part(i) && covers(part_at(i), path)):
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return i
 
 func renews_part(i: Int) -> Bool:
-    return reasons[i] == RESTORE as u8 && paths[i] > 0 || reasons[i] == OWN_PART as u8
+    return column.at(reasons, i) == RESTORE && column.at(paths, i) > 0 ||
+        column.at(reasons, i) == OWN_PART
 
 func part_at(i: Int) -> Int:
-    if reasons[i] == OWN_PART as u8:
-        return -16384 - paths[i]
-    return paths[i]
+    if column.at(reasons, i) == OWN_PART:
+        return LOAN - column.at(paths, i)
+    return column.at(paths, i)
 
 pub func own_part(slot: Int, path: Int, t: Int) -> Int
 uses io:
-    return record(slot, -16384 - path, OWN_PART, t)
+    return record(slot, LOAN - path, OWN_PART, t)
 
 // Whether single fields of the binding got new values.
 pub func partly_renewed(slot: Int) -> Bool:
-    var i = heads[slot] as Int
+    var i = head(slot)
     while i != 0:
         if renews_part(i) && end(part_at(i)) != part_at(i) + 1:
             return true
-        if reasons[i] == RESTORE as u8 && covers(paths[i], -16384):
+        if column.at(reasons, i) == RESTORE && covers(column.at(paths, i), LOAN):
             return false
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return false
 
 // Whether the binding has something from this one since the note.
 pub func lent_since(slot: Int, owner: Int, note0: Int) -> Bool
 uses io:
-    var i = heads[slot] as Int
+    var i = head(slot)
     while i > note0:
-        if (reasons[i] == LEND as u8 || reasons[i] == ALIAS as u8) &&
+        if (column.at(reasons, i) == LEND || column.at(reasons, i) == ALIAS) &&
            (writeback.lender(loan_at(i)) == owner || writeback.lender(loan_at(i)) == 65536 &&
            writeback.lent_under(loan_at(i)) == 0):
             return true
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return false
 
 // The argument that the present function ends as its destructor, or zero.
@@ -1642,24 +1857,25 @@ uses io:
     if dead || slot == ending_argument:
         return slot
     if blocked(slot, 0) == MOVE:
-        return writeback.claim(0, t, tokens[slot], writeback.TAKEN_LIST)
-    var i = heads[slot] as Int
-    while i != 0 && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
-        if reasons[i] == ENDED as u8:
+        return writeback.claim(0, t, column.at(tokens, slot), writeback.TAKEN_LIST)
+    var i = head(slot)
+    while i != 0 && !(column.at(reasons, i) == RESTORE && covers(column.at(paths, i), LOAN)):
+        if column.at(reasons, i) == ENDED:
             let loan = loan_at(i)
             let part = writeback.lent_path(loan)
             if part > 0 && lex.eq(part, "_") && !given_back(slot, i, part):
-                writeback.claim(writeback.lent_under(loan), t, tokens[slot],
+                writeback.claim(writeback.lent_under(loan), t, column.at(tokens, slot),
                     writeback.TAKEN_LIST)
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return slot
 
 func given_back(slot: Int, at: Int, part: Int) -> Bool:
-    var i = heads[slot] as Int
+    var i = head(slot)
     while i > at:
-        if reasons[i] == RESTORE as u8 && paths[i] >= 0 && covers(paths[i], part):
+        if column.at(reasons, i) == RESTORE && column.at(paths, i) >= 0 &&
+           covers(column.at(paths, i), part):
             return true
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return false
 
 // Whether the binding that this loan names is still there.
@@ -1668,10 +1884,27 @@ uses io:
     let owner = writeback.lender(loan)
     return owner > 65536 && stands(owner - 65536, owner, writeback.lender_name(loan))
 
+// Whether this binding has lent the list. After the end of the lender another binding can have
+// its place.
+pub func owned_by(loan: Int, id: Int) -> Bool
+uses io:
+    if writeback.lender(loan) != id:
+        return false
+    if id <= 65536:
+        return true
+    let name = writeback.lender_name(loan)
+    return column.at(tokens, id - 65536) == name || column.at(tokens, id - 65536) == -name
+
+// Whether both lists come from the same binding.
+pub func same_lender(loan: Int, other: Int) -> Bool
+uses io:
+    return writeback.lender(loan) == writeback.lender(other) &&
+        writeback.lender_name(loan) == writeback.lender_name(other)
+
 // An assignment that found nothing to repair still ends the loans of slices.
 pub func renew(id: Int, path: Int) -> Int
 uses io:
-    if !lends || id <= 65536 || heads[id - 65536] != 0:
+    if !lends || id <= 65536 || head(id - 65536) != 0:
         return id
     return record(id - 65536, path, RESTORE, path)
 
@@ -1679,46 +1912,44 @@ uses io:
 pub func vacate(slot: Int, last: Int, t: Int) -> Int
 uses io:
     frees = true
-    return record(slot, -16384 - last, FREED, t)
+    return record(slot, LOAN - last, FREED, t)
 
 pub func freed(slot: Int) -> Int:
-    var i = heads[slot] as Int
+    var i = head(slot)
     while frees && i != 0:
-        if reasons[i] == FREED as u8:
+        if column.at(reasons, i) == FREED:
             return loan_at(i)
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return 0
 
 // A String that a global or the caller names as well has no single owner. It
 // keeps this state until the variable gets a new value.
 pub func share_text(id: Int, t: Int) -> Int
 uses io:
-    return record(id - 65536, -16384, SHARED, t)
+    return record(id - 65536, LOAN, SHARED, t)
 
 pub func shares_text(id: Int) -> Bool:
-    var i = heads[id - 65536] as Int
-    while i != 0 && !(reasons[i] == RESTORE as u8 && covers(paths[i], -16384)):
-        if reasons[i] == SHARED as u8:
+    var i = head(id - 65536)
+    while i != 0 && !(column.at(reasons, i) == RESTORE && covers(column.at(paths, i), LOAN)):
+        if column.at(reasons, i) == SHARED:
             return true
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return false
 
 // Whether the owner has got a new value for this part since the last binding
 // with the loan. The value of the loan has no other name then.
 pub func replaced(owner: Int, loan: Int) -> Bool
 uses io:
-    var last = changes
-    while last > 0 && (reasons[last] != LEND as u8 && reasons[last] != ALIAS as u8 ||
-       paths[last] != -16384 - loan):
-        last -= 1
+    let last = last_note(loan)
     var part = writeback.part_path(loan)
     if part == writeback.LIST:
         part = 0
-    var i = heads[owner - 65536] as Int
+    var i = head(owner - 65536)
     while last > 0 && i > last:
-        if reasons[i] == RESTORE as u8 && paths[i] >= 0 && covers(paths[i], part):
+        if column.at(reasons, i) == RESTORE && column.at(paths, i) >= 0 &&
+           covers(column.at(paths, i), part):
             return true
-        i = previous[i] as Int
+        i = column.at(previous, i)
     return false
 
 // Whether a loan of a binding shares storage with the path at this token.
@@ -1728,93 +1959,128 @@ uses io:
     return part == 0 || part == writeback.LIST || part > 0 && overlaps(part, t) &&
         !apart(part, t) && !other_field(part, t)
 
-// Whether a read at this token still sees the part that a binding gave away.
-func given_part(slot: Int, at: Int, t: Int) -> Bool
+var new_parts: column.Table
+
+// A read at this token sees the parts that the binding gave away and that got no new value since.
+func read_ended(slot: Int, t: Int) -> Int
 uses io:
-    let loan = loan_at(at)
-    let part = writeback.lent_path(loan)
-    if !stands(slot, writeback.lender(loan), writeback.lender_name(loan)):
+    let clear = blocked(slot, t) == 0
+    var renewed = false
+    var n = 0
+    var i = head(slot)
+    while i != 0 && !(column.at(reasons, i) == RESTORE && covers(column.at(paths, i), LOAN)):
+        if column.at(reasons, i) == RESTORE && column.at(paths, i) > 0:
+            renewed = renewed || covers(column.at(paths, i), t)
+            column.put(new_parts, n, column.at(paths, i))
+            n += 1
+        if column.at(reasons, i) == ENDED:
+            let loan = loan_at(i)
+            let mine = stands(slot, writeback.lender(loan), writeback.lender_name(loan))
+            if !mine || clear && !renewed && still_given(writeback.lent_path(loan), t, n):
+                writeback.outlived(loan, t)
+        i = column.at(previous, i)
+    return slot
+
+// The function value at this token runs now, after its arguments. They may have ended a text that
+// it only borrows.
+pub func called(id: Int, t: Int) -> Int
+uses io:
+    if id <= 65536 || dead || head(id - 65536) == 0:
+        return id
+    read_watched(id - 65536, t)
+    if lends:
+        read_ended(id - 65536, t)
+    return id
+
+func still_given(part: Int, t: Int, count: Int) -> Bool
+uses io:
+    if part <= 0:
         return true
-    if part > 0 && (!overlaps(part, t) || apart(part, t) || other_field(part, t)) ||
-       blocked(slot, t) != 0:
+    if !overlaps(part, t) || apart(part, t) || other_field(part, t):
         return false
-    var i = heads[slot] as Int
-    while i != 0 && i != at:
-        if reasons[i] == RESTORE as u8 && paths[i] > 0 &&
-           (covers(paths[i], t) || part > 0 && covers(paths[i], part)):
+    for i in 0..<count:
+        if covers(column.at(new_parts, i), part):
             return false
-        i = previous[i] as Int
     return true
 
 // Report a loan that the next iteration still uses. The owner ended in
 // this one, or it ends early in the next, before the read of the loan.
 func carried_loan(i: Int) -> Int
 uses io:
-    let slot = slots[i] as Int
-    let t = note(TEXT_TOUCHED + slot)
-    if slot > repeated || t < loop_tokens[loop_depth] || t == 0 || restored(i) ||
-       note(TEXT_REACH + slot) > loop_depth:
+    let slot = column.at(slots, i)
+    let t = column.at(text_touched, slot)
+    if slot > repeated || t < column.at(loop_tokens, loop_depth) || t == 0 || restored(i) ||
+       column.at(text_reach, slot) > loop_depth:
         return 0
     let loan = loan_at(i)
-    if reasons[i] == ENDED as u8:
+    if column.at(reasons, i) == ENDED:
         return writeback.outlived(loan, t)
     for k in 0..<end_count:
-        let token = note(END_TOKEN + k)
-        let owner = note(END_OWNER + k)
-        if token >= loop_tokens[loop_depth] && token < t && owner <= 65536 + repeated &&
-           !judged(slot, owner) && lent_by(loan, owner, note(END_NAME + k), note(END_PATH + k)):
-            writeback.outlived(writeback.ended_at(loan, note(END_FACT + k)), t)
+        let token = column.at(end_token, k)
+        let owner = column.at(end_owner, k)
+        if token >= column.at(loop_tokens, loop_depth) && token < t && owner <= 65536 + repeated &&
+           !judged(slot, owner) &&
+           lent_by(loan, owner, column.at(end_name, k), column.at(end_path, k)):
+            writeback.outlived(writeback.ended_at(loan, column.at(end_fact, k)), t)
     return 0
 
 // The replacement at journal entry i happened in this loop. Reject an
 // outer view that the next iteration reads before it is bound again.
 func carried(i: Int) -> Int
 uses io:
-    let slot = slots[i] as Int
-    if reasons[i] == ENDED as u8 || reasons[i] == LEND as u8:
+    let slot = column.at(slots, i)
+    if column.at(reasons, i) == ENDED || column.at(reasons, i) == LEND:
         return carried_loan(i)
-    let t = touched[slot]
-    if slot > repeated || t < loop_tokens[loop_depth] || t == 0 || restored(i) ||
-       reach[slot] as Int > loop_depth:
+    let t = column.at(touched, slot)
+    if slot > repeated || t < column.at(loop_tokens, loop_depth) || t == 0 || restored(i) ||
+       column.at(reach, slot) > loop_depth:
         return 0
-    if reasons[i] == WATCH as u8:
-        return writeback.preserve(-16384 - paths[i], t)
-    if reasons[i] == MOVE as u8 && paths[i] == 0 && owners[slot] == 0:
+    if column.at(reasons, i) == WATCH:
+        return writeback.preserve(LOAN - column.at(paths, i), t)
+    if column.at(reasons, i) == MOVE && column.at(paths, i) == 0 && column.at(owners, slot) == 0:
         return lex.disjoint(t, t)
     return 0
 
 // The resource that journal entry i of this loop finalized, or zero.
 pub func finalized(i: Int) -> Int:
-    let slot = slots[i] as Int
-    if slot < RESOURCES || slot >= CELLS || heads[slot] as Int != i:
+    let slot = column.at(slots, i)
+    if slot < RESOURCES || slot >= CELLS || head(slot) != i:
         return 0
-    if reasons[i] < JOINED as u8 || reasons[i] > RELEASED as u8:
+    if column.at(reasons, i) < JOINED || column.at(reasons, i) > RELEASED:
         return 0
     return slot - RESOURCES
 
 // The next iteration would finalize the resource of journal entry i again.
 pub func repeated_use(i: Int, t: Int, name: Int) -> Int
 uses io:
-    if reasons[i] == CLOSED as u8:
+    if column.at(reasons, i) == CLOSED:
         return lex.named_owner(t, name, name, "cannot use closed resource '",
             "': it may have been closed after control-flow merge")
-    if reasons[i] == JOINED as u8:
+    if column.at(reasons, i) == JOINED:
         return lex.named_owner(t, name, name, "cannot use joined resource '",
             "': it may have been joined after control-flow merge")
-    if reasons[i] == TRANSFER as u8:
+    if column.at(reasons, i) == TRANSFER:
         return lex.named_owner(t, name, name, "cannot use consumed value '",
             "' on the next iteration: cannot consume an outer owner in a repeated block")
     return lex.named_owner(t, name, name, "cannot use dropped resource '",
         "': it may have been dropped after control-flow merge")
 
 pub func source_token(i: Int) -> Int:
-    return revoked[i]
+    return column.at(revoked, i)
 
 pub func loop_mark() -> Int:
     return loop_base
 
 pub func looping() -> Bool:
     return loop_depth != 0
+
+// The first token of the outermost open loop behind this declaration. Zero if there is none.
+pub func turn_start(declared: Int) -> Int
+uses io:
+    for d in 1..=loop_depth:
+        if column.at(loop_tokens, d) > declared:
+            return column.at(loop_tokens, d)
+    return 0
 
 pub func outer_slots() -> Int:
     return repeated
@@ -1830,7 +2096,8 @@ uses io:
 // Whether the present loop has not read this binding. Then its next turn does not miss a value
 // that another name has given away.
 func unread(slot: Int) -> Bool:
-    return touched[slot] == 0 || touched[slot] < loop_tokens[loop_depth]
+    return column.at(touched, slot) == 0 ||
+        column.at(touched, slot) < column.at(loop_tokens, loop_depth)
 
 // A loop-local handoff can use an incoming owner only if every back
 // edge restores it. Checking at lookup alone misses a final continue.
@@ -1839,29 +2106,31 @@ uses io:
     var i = loop_base
     while i < changes:
         i += 1
-        let slot = slots[i] as Int
+        let slot = column.at(slots, i)
         if slot < ALIASES && !(explicit && lex.is(t, lex.BREAK)):
             carried(i)
-        if slot <= repeated && reasons[i] == CONSUMED as u8 && !restored(i) &&
+        if slot <= repeated && column.at(reasons, i) == CONSUMED && !restored(i) &&
            !(explicit && lex.is(t, lex.BREAK)):
-            let source = paths[i]
+            let source = column.at(paths, i)
             if explicit:
                 return lex.named_owner(t, source, source, "cannot use consumed value '",
                     "' on the next iteration (continue: consumed)")
             return next_turn(source)
-        if slot <= repeated && reasons[i] == EMPTY as u8 && !restored(i):
+        if slot <= repeated && column.at(reasons, i) == EMPTY && !restored(i):
             return lex.ownership(t, "collection element must be restored on every loop path")
-        if slot <= repeated && owners[slot] != 0 && gone(slot) && reasons[i] != STALE as u8 &&
-           !about_lenders(i) && !(paths[i] == 0 && unread(slot)):
-            if reasons[i] == CONSUMED as u8 && lex.kind(paths[i]) == 1:
-                return next_turn(paths[i])
+        if slot <= repeated && column.at(owners, slot) != 0 && gone(slot) &&
+           column.at(reasons, i) != STALE &&
+           !about_lenders(i) && !(column.at(paths, i) == 0 && unread(slot)):
+            if column.at(reasons, i) == CONSUMED && lex.kind(column.at(paths, i)) == 1:
+                return next_turn(column.at(paths, i))
             return lex.ownership(t, "outer owner must be reinitialized on every loop path")
     return t
 
 // Whether the note tells only whose storage the binding names.
 func about_lenders(i: Int) -> Bool:
-    let reason = reasons[i] as Int
-    return reason == LEND || reason == ENDED || reason == ALIAS || reason == OWN_PART
+    let reason = column.at(reasons, i)
+    return reason == LEND || reason == ENDED || reason == ALIAS || reason == OWN_PART ||
+        reason == PARTED
 
 // A break or continue leaves its current branch. Keep the states that
 // can reach the loop exit without applying them to a sibling branch.
@@ -1871,29 +2140,31 @@ uses io:
     var i = loop_base
     while i < changes:
         i += 1
-        let slot = slots[i] as Int
+        let slot = column.at(slots, i)
         if slot < ALIASES:
-            let moved = lex.is(t, lex.BREAK) && reasons[i] == CONSUMED as u8 ||
-                reasons[i] == MOVE as u8 && paths[i] == 0 && owners[slot] == 0
-            let kept = reasons[i] == WATCH as u8 || reasons[i] == LEND as u8 ||
-                reasons[i] == ENDED as u8 || reasons[i] == SHARED as u8 ||
-                reasons[i] == ALIAS as u8 ||
-                reasons[i] == STALE as u8
+            let moved = lex.is(t, lex.BREAK) && column.at(reasons, i) == CONSUMED ||
+                column.at(reasons, i) == MOVE && column.at(paths, i) == 0 &&
+                    column.at(owners, slot) == 0
+            let kept = column.at(reasons, i) == WATCH || column.at(reasons, i) == LEND ||
+                column.at(reasons, i) == ENDED || column.at(reasons, i) == SHARED ||
+                column.at(reasons, i) == ALIAS ||
+                column.at(reasons, i) == STALE
             if slot > repeated || !moved && !kept || restored(i):
                 continue
         else:
             if slot >= CELLS || slot < RESOURCES && slot - ALIASES > repeated:
                 continue
-            if heads[slot] as Int != i:
+            if head(slot) != i:
                 continue
-        if edge_count >= 16384:
-            return lex.ownership(t, "loop resource edge limit")
-        loop_slots[edge_count] = slots[i]
-        loop_values[edge_count] = paths[i]
-        loop_states[edge_count] = reasons[i]
-        loop_turns[edge_count] = !lex.is(t, lex.BREAK)
+        column.put(loop_slots, edge_count, column.at(slots, i))
+        column.put(loop_values, edge_count, column.at(paths, i))
+        column.put(loop_states, edge_count, column.at(reasons, i))
+        var turns = 1
+        if lex.is(t, lex.BREAK):
+            turns = 0
+        column.put(loop_turns, edge_count, turns)
         if slot >= ALIASES && slot < RESOURCES:
-            loop_states[edge_count] = MAYBE as u8
+            column.put(loop_states, edge_count, MAYBE)
         edge_count += 1
     return edge_count
 
@@ -1903,12 +2174,12 @@ pub func loop_end(base: Int, saved: Int, t: Int, repeats: Bool) -> Int
 uses io:
     while edge_count > saved:
         edge_count -= 1
-        let slot = loop_slots[edge_count] as Int
-        let reason = loop_states[edge_count] as Int
-        record(slot, loop_values[edge_count], reason, t)
+        let slot = column.at(loop_slots, edge_count)
+        let reason = column.at(loop_states, edge_count)
+        record(slot, column.at(loop_values, edge_count), reason, t)
         if slot < ALIASES && reason == CONSUMED:
-            revoked[changes] = BREAK_MOVE
-        if slot < ALIASES && repeats && loop_turns[edge_count]:
+            column.put(revoked, changes, BREAK_MOVE)
+        if slot < ALIASES && repeats && column.at(loop_turns, edge_count) != 0:
             carried(changes)
     loop_base = base
     loop_depth -= 1
@@ -1917,16 +2188,17 @@ uses io:
 // Whether this entry gives an incoming binding or resource a new life that lasts to the end of
 // the path, or is the last one that frees the binding from its lenders.
 func renews(i: Int, locals: Int) -> Int:
-    let slot = slots[i] as Int
-    if reasons[i] == FREED as u8 && slot <= locals && freed(slot) == loan_at(i):
+    let slot = column.at(slots, i)
+    if column.at(reasons, i) == FREED && slot <= locals && freed(slot) == loan_at(i):
         return 1
-    if reasons[i] != RESTORE as u8:
+    if column.at(reasons, i) != RESTORE:
         return 0
     if slot >= RESOURCES && slot < CELLS:
-        if reasons[heads[slot] as Int] == RESTORE as u8:
+        if column.at(reasons, head(slot)) == RESTORE:
             return 1
         return 0
-    if slot > locals || paths[i] < 0 || paths[i] > 0 && end(paths[i]) != paths[i] + 1 ||
+    if slot > locals || column.at(paths, i) < 0 || column.at(paths, i) > 0 &&
+       end(column.at(paths, i)) != column.at(paths, i) + 1 ||
        blocked(slot, 0) != 0:
         return 0
     return 1
@@ -1934,56 +2206,60 @@ func renews(i: Int, locals: Int) -> Int:
 // Whether the path began with notes about this binding or without this resource.
 func lost(slot: Int) -> Bool:
     if slot < ALIASES:
-        return heads[slot] != 0
-    return reasons[heads[slot] as Int] != RESTORE as u8
+        return head(slot) != 0
+    return column.at(reasons, head(slot)) != RESTORE
 
 // Unlink all local changes before checking a sibling path. Only unrepaired
 // moves of incoming bindings on reachable paths are replayed at the join.
-pub func next_path(mark: Int, locals: Int, reaches: Bool) -> Int:
+pub func next_path(mark: Int, locals: Int, reaches: Bool) -> Int
+uses io:
     var i = changes
     while i > mark:
-        let slot = slots[i] as Int
+        let slot = column.at(slots, i)
         let known = slot < ALIASES && slot <= locals || slot >= RESOURCES && slot < CELLS
-        if known && reasons[i] != 0 && reasons[i] != FREED as u8 && restored(i):
-            reasons[i] = 0u8
+        if known && column.at(reasons, i) != 0 && column.at(reasons, i) != FREED && restored(i):
+            column.put(reasons, i, 0)
         i -= 1
     i = mark
     while reaches && i < changes:
         i += 1
-        branches[i] = renews(i, locals) as u16
+        column.put(branches, i, renews(i, locals))
     // This takes back every entry of the path, also those of bindings that end with it. The
     // entries of a sibling that wait for the join are no heads.
     i = changes
     while i > mark:
-        let slot = slots[i] as Int
-        if heads[slot] as Int == i:
-            heads[slot] = previous[i]
+        let slot = column.at(slots, i)
+        if head(slot) == i:
+            lead(slot, column.at(previous, i))
         i -= 1
     var at = mark
     i = mark
     while reaches && i < changes:
         i += 1
-        let index = slots[i] as Int
-        if reasons[i] == RESTORE as u8 && branches[i] != 0 && lost(index):
-            reasons[i] = RENEWED as u8
-        if reasons[i] == FREED as u8 && branches[i] == 0:
-            reasons[i] = 0u8
-        if reasons[i] != 0 && (index <= locals || index >= RESOURCES && index <= CELLS + locals ||
+        let index = column.at(slots, i)
+        if column.at(reasons, i) == RESTORE && column.at(branches, i) != 0 && lost(index):
+            column.put(reasons, i, RENEWED)
+        if column.at(reasons, i) == PARTED || column.at(reasons, i) == FREED &&
+           column.at(branches, i) == 0:
+            column.put(reasons, i, 0)
+        if column.at(reasons, i) != 0 &&
+           (index <= locals || index >= RESOURCES && index <= CELLS + locals ||
            index >= ALIASES && index - ALIASES <= locals):
             at += 1
-            slots[at] = slots[i]
-            paths[at] = paths[i]
-            reasons[at] = reasons[i]
-            revoked[at] = revoked[i]
-            branches[at] = mark as u16
+            column.put(slots, at, column.at(slots, i))
+            column.put(paths, at, column.at(paths, i))
+            column.put(reasons, at, column.at(reasons, i))
+            column.put(revoked, at, column.at(revoked, i))
+            column.put(branches, at, mark)
             // The snapshot is not initialized on the sibling path.
-            lengths[at] = 0
-            if reasons[at] == BIND as u8:
-                reasons[at] = MAYBE as u8
+            column.put(lengths, at, 0)
+            if column.at(reasons, at) == BIND:
+                column.put(reasons, at, MAYBE)
                 // Every way through this path binds the variable again.
-                lengths[at] = 1
-            else if index <= locals && reasons[at] == CONSUMED as u8 && owners[index] != 0:
-                reasons[at] = CONDITIONAL as u8
+                column.put(lengths, at, 1)
+            else if index <= locals && column.at(reasons, at) == CONSUMED &&
+               column.at(owners, index) != 0:
+                column.put(reasons, at, CONDITIONAL)
     changes = at
     return changes
 
@@ -1994,9 +2270,11 @@ func all_filled(mark: Int, at: Int, ways: Int) -> Bool:
     var last = -1
     var i = mark + 1
     while i <= changes:
-        if slots[i] == slots[at] && reasons[i] == reasons[at] && lengths[i] == lengths[at] &&
-           (reasons[i] != FILLED as u8 || paths[i] == paths[at]):
-            let arm = branches[i] as Int
+        if column.at(slots, i) == column.at(slots, at) &&
+           column.at(reasons, i) == column.at(reasons, at) &&
+               column.at(lengths, i) == column.at(lengths, at) &&
+           (column.at(reasons, i) != FILLED || column.at(paths, i) == column.at(paths, at)):
+            let arm = column.at(branches, i)
             if arm != last:
                 last = arm
                 seen += 1
@@ -2007,18 +2285,18 @@ func all_filled(mark: Int, at: Int, ways: Int) -> Bool:
 // for the binding stands for all ways.
 func free_all(mark: Int, at: Int, ways: Int) -> Int
 uses io:
-    let slot = slots[at] as Int
+    let slot = column.at(slots, at)
     let filled = ways == 1 || all_filled(mark, at, ways)
     for i in at + 1..<changes + 1:
-        if slots[i] as Int == slot && reasons[i] == FREED as u8:
-            if paths[i] > paths[at]:
-                paths[at] = paths[i]
-            slots[i] = 0u16
-            reasons[i] = 0u8
+        if column.at(slots, i) == slot && column.at(reasons, i) == FREED:
+            if column.at(paths, i) > column.at(paths, at):
+                column.put(paths, at, column.at(paths, i))
+            column.put(slots, i, 0)
+            column.put(reasons, i, 0)
     if filled:
         return link(at, slot, lex.at())
-    slots[at] = 0u16
-    reasons[at] = 0u8
+    column.put(slots, at, 0)
+    column.put(reasons, at, 0)
     return 0
 
 pub func join_paths(mark: Int, ways: Int) -> Int
@@ -2026,41 +2304,43 @@ uses io:
     var i = mark
     while i < changes:
         i += 1
-        let slot = slots[i] as Int
+        let slot = column.at(slots, i)
         if slot == 0:
             // Another entry stands for this one, or it says nothing behind a join.
             continue
-        if reasons[i] == RENEWED as u8:
+        if column.at(reasons, i) == RENEWED:
             // One entry for all ways to the join. It hides what was before them.
             let filled = ways == 1 || all_filled(mark, i, ways)
-            reasons[i] = RESTORE as u8
+            column.put(reasons, i, RESTORE)
             if filled:
                 link(i, slot, lex.at())
             else:
-                slots[i] = 0u16
+                column.put(slots, i, 0)
             continue
-        if reasons[i] == FREED as u8:
+        if column.at(reasons, i) == FREED:
             free_all(mark, i, ways)
             continue
-        if reasons[i] == MAYBE as u8 && lengths[i] != 0 && ways > 1 && all_filled(mark, i, ways):
+        if column.at(reasons, i) == MAYBE && column.at(lengths, i) != 0 && ways > 1 &&
+           all_filled(mark, i, ways):
             // The old value of the variable reaches the join on no way.
             for k in i + 1..<changes + 1:
-                if slots[k] == slots[i]:
-                    lengths[k] = 0
-            reasons[i] = BIND as u8
-        if slot < ALIASES && ways > 1 && reasons[i] == CONSUMED as u8:
-            revoked[i] = MERGED
-        if reasons[i] == FILLED as u8 && paths[i] != 0 && ways > 1 && !all_filled(mark, i, ways):
-            if paths[i] < 0:
+                if column.at(slots, k) == column.at(slots, i):
+                    column.put(lengths, k, 0)
+            column.put(reasons, i, BIND)
+        if slot < ALIASES && ways > 1 && column.at(reasons, i) == CONSUMED:
+            column.put(revoked, i, MERGED)
+        if column.at(reasons, i) == FILLED && column.at(paths, i) != 0 && ways > 1 &&
+           !all_filled(mark, i, ways):
+            if column.at(paths, i) < 0:
                 // The name of an index says nothing about the element that a way has filled.
-                paths[i] = 0
+                column.put(paths, i, 0)
             else:
-                reasons[i] = 0u8
+                column.put(reasons, i, 0)
         // A finalization observed on an incoming path may reach the use.
         // There is no projection path in a resource entry. Keep this flag
         // for the diagnostic without scanning sibling arms at every join.
         if slot >= RESOURCES && slot < CELLS && ways > 1:
-            paths[i] = -1
+            column.put(paths, i, -1)
         link(i, slot, lex.at())
     return changes
 
@@ -2080,7 +2360,8 @@ pub func start(locals: Int) -> Int:
     prior = count
     return changes
 
-pub func finish(mark: Int) -> Int:
+pub func finish(mark: Int) -> Int
+uses io:
     registering = false
     return next_path(mark, outer, false)
 
@@ -2090,7 +2371,7 @@ uses io:
         return mark
     while count > mark:
         count -= 1
-        if releases[count] != 0:
-            let path = held_path[count]
-            record(held[count] as Int, path, releases[count] as Int, path)
+        if column.at(releases, count) != 0:
+            let path = column.at(held_path, count)
+            record(column.at(held, count), path, column.at(releases, count), path)
     return mark

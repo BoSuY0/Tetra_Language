@@ -1,73 +1,279 @@
-// The declarations of runtime/builtins.t4. The first call of any builtin reads their signatures,
-// and only a call looks at what its builtin becomes.
+// The declarations of runtime/builtins.t4. The first call of any builtin notes the line of each of
+// them. Only a call of a builtin reads the words of its declaration, then its effects, its types
+// and at last what it becomes. So a program does not pay for the builtins that it never calls.
 module check.catalog
 
 // The call becomes a call of a function in a runtime module. Its number is the operand.
 pub const ROUTINE: Int = 256
+// The call goes to the window host. The operand is the place of the argument that is one word.
+pub const HOST: Int = 257
+// The arguments are the parts of one packet for the window host.
+pub const PACKET: Int = 258
+// The token after the name, and the token of the effects or zero.
+var signatures: [1024]Int
+var effects_at: [1024]Int
+var described: [1024]u8
 // One more than the operation, or zero before the first call.
 var becoming: [1024]Int
 var operands: [1024]Int
 var details: [1024]Int
 var strict: [1024]u8
+// The actor can stop behind the call, because it waits there.
+var waiting: [1024]u8
+// It takes one argument more than the declaration has: zero.
+var completed: [1024]u8
+// The number of the argument that is an address in raw memory, plus one.
+var place_arguments: [1024]u8
+
+// Each declaration in the text: where it begins and ends, its line, its first word or zero before
+// a call, and the block that it stands in.
+const LINES: Int = 1024
+var line_begin: [1024]Int
+var line_end: [1024]Int
+var line_number: [1024]Int
+var line_words: [1024]Int
+var line_block: [1024]Int
+var line_name: [1024]Int
+var line_count: Int
+// The declarations by name: one more than the number of the line.
+var line_at: [2048]Int
+// The condition of a block, its line and its first word.
+var block_begin: [64]Int
+var block_number: [64]Int
+var block_words: [64]Int
+var block_count: Int
+
+// A function with type parameters stands for one builtin for each type and memory order, which
+// follow its name as in atomic_load_i32_acquire. A program gets those that it calls.
+var families: [32]Int
+var family_count: Int
+var variant_ids: [1024]Int
+var variant_count: Int
+var variant_types: [1024]Int
+// Where the memory order begins in the name.
+var variant_orders: [1024]Int
+// The number of the last builtin that has one.
+var last_builtin: Int
 // The kind of permission that limits an argument, and the number of that argument.
 var scope_kinds: [1024]u8
 var scope_places: [1024]u8
 
-// The first call loads the file, so a program without such a call never needs it.
+// The first call loads the file, so a program without such a call never needs it. This can happen
+// between two modules of the program, so the file gets no number among theirs.
 func load_builtins() -> Int
 uses io:
+    if line_count != 0:
+        return line_count
+    let back = lex.at()
+    let caller = unit
+    unit = BUILTINS - 1
+    runtime_name(BUILTINS, "tetra-compiler/runtime/builtins", "builtins", 7)
+    manifest.generated(BUILTINS)
+    register(finder.aside(pins.BUILTINS))
+    unit = caller
+    manifest.activate(unit)
+    lex.seek(back)
+    return line_count
+
+// The constants of the file.
+func declare_constants() -> Int
+uses io:
+    if states[BUILTINS] != 0:
+        return last_builtin
     let back = lex.at()
     let caller = unit
     let program = sym.continue_at(sym.APART)
-    unit = BUILTINS - 1
-    runtime_name(BUILTINS, "tetra-compiler/runtime/builtins", "builtins", 7)
-    let fd = finder.open_source(first[BUILTINS], last[BUILTINS], 7)
-    register(corpus.read_source(fd))
     declare_module(BUILTINS)
     manifest.activate(sym.owner(sym.current()))
     unit = caller
     lex.seek(back)
-    return sym.continue_at(program)
+    last_builtin = sym.continue_at(program)
+    return last_builtin
 
-func builtin_block() -> Int
+// Note the lines of the declarations. The constants stand in front of them, and the place where
+// they end is the answer.
+func note_lines(start: Int) -> Int
 uses io:
-    lex.need("\"tetra\"")
-    lex.need(":")
-    while lex.kind(lex.at()) != 0 && lex.col(lex.at()) > 1:
-        let guarded = lex.skip(lex.UNSAFE)
-        lex.need("func")
-        let name = lex.ident()
-        let id = sym.declare(unit, name, sym.BUILTIN, false)
-        let row = id - sym.APART
-        if guarded:
-            strict[row] = 1u8
-        lex.need("(")
-        while !lex.skip(lex.CLOSE):
-            if sym.size(id) != 0:
-                lex.need(",")
-            let argument = lex.ident()
-            lex.need(":")
-            let mode = parameter_mode()
-            sym.pass(id, sym.parameter(id, argument, builtin_type(row, sym.size(id))), mode)
-        lex.need("->")
-        let result = type_id()
-        var target = 0
-        if lex.skip(lex.AS):
-            target = lex.word()
-            if lex.skip(lex.DOT):
-                lex.word()
-            else if lex.is(lex.at(), lex.OPEN):
-                while !lex.skip(lex.CLOSE):
-                    lex.take()
-        sym.signature(id, result, effects(id), target)
-    return unit
+    let limit = corpus.length() - 1
+    var constants_end = 0
+    var condition = 0
+    var number = 0
+    var open = false
+    var at = start
+    while at < limit:
+        number += 1
+        let c = corpus.byte_at(at)
+        if c != 32 && c != 10:
+            if open:
+                line_end[line_count - 1] = at
+                open = false
+            if c == 64:
+                condition = at
+            else if corpus.byte_at(at + 1) == 120:
+                // The block after `extern`.
+                if block_count == 64:
+                    return errors.fail("too many blocks of builtins")
+                if condition == 0:
+                    condition = at
+                if constants_end == 0:
+                    constants_end = condition
+                block_begin[block_count] = condition
+                block_number[block_count] = number - 1
+                block_count += 1
+                condition = 0
+            else:
+                condition = 0
+        else if c == 32:
+            let word = corpus.byte_at(at + 4)
+            var name = 0
+            if word == 102:
+                name = at + 9
+            else if word == 117 && corpus.byte_at(at + 5) == 110:
+                name = at + 16
+            if name != 0:
+                if open:
+                    line_end[line_count - 1] = at
+                open = true
+                note_line(at + 4, name, number)
+        while corpus.byte_at(at) != 10:
+            at += 1
+        at += 1
+    if open:
+        line_end[line_count - 1] = limit
+    return constants_end
+
+func note_line(begin: Int, name: Int, number: Int) -> Int
+uses io:
+    if line_count == LINES:
+        return errors.fail("too many declared builtins")
+    var end = name
+    while corpus.byte_at(end) != 40 && corpus.byte_at(end) != 60:
+        end += 1
+    let i = line_count
+    line_count += 1
+    line_begin[i] = begin
+    line_number[i] = number
+    line_block[i] = block_count - 1
+    line_name[i] = lex.name(lex.span(name, end - name, 1))
+    if corpus.byte_at(end) == 60:
+        if family_count == 32:
+            return errors.fail("too many families of builtins")
+        families[family_count] = i
+        family_count += 1
+    var place = line_name[i] & 2047
+    while line_at[place] != 0:
+        place = place + 1 & 2047
+    line_at[place] = i + 1
+    return i
+
+// The line that declares this name for the target, or -1 if none does. A name can have one line
+// for each condition.
+func declaring(name: Int) -> Int
+uses io:
+    var place = name & 2047
+    while line_at[place] != 0:
+        let i = line_at[place] - 1
+        if line_name[i] == name && holds(line_block[i]):
+            return i
+        place = place + 1 & 2047
+    return -1
+
+func holds(block: Int) -> Bool
+uses io:
+    let begin = block_begin[block]
+    if corpus.byte_at(begin) != 64:
+        return true
+    if block_words[block] == 0:
+        // The condition needs a declaration behind it: the line with `extern`.
+        var end = begin
+        for _ in 0..<2:
+            end += 1
+            while corpus.byte_at(end) != 10:
+                end += 1
+        block_words[block] = lex.passage(begin, end, block_number[block])
+    let back = lex.at()
+    lex.seek(block_words[block] + 2)
+    let answer = guards.read(true, false, futures())
+    lex.seek(back)
+    return answer
+
+// The first word of this declaration.
+func words_of(i: Int) -> Int
+uses io:
+    if line_words[i] == 0:
+        line_words[i] = lex.passage(line_begin[i], line_end[i], line_number[i])
+    return line_words[i]
+
+func declare_line(i: Int) -> Int
+uses io:
+    var t = words_of(i)
+    let guarded = lex.is(t, lex.UNSAFE)
+    if guarded:
+        t += 1
+    if sym.defined(BUILTINS, t + 1):
+        return sym.lookup_from(BUILTINS, BUILTINS, t + 1)
+    let program = sym.continue_at(last_builtin)
+    let id = sym.declare(BUILTINS, t + 1, sym.BUILTIN, false)
+    last_builtin = sym.continue_at(program)
+    let row = id - sym.APART
+    if guarded:
+        strict[row] = 1u8
+    signatures[row] = t + 2
+    while lex.kind(t) != 0:
+        if lex.is(t, lex.USES):
+            effects_at[row] = t
+        t += 1
+    return id
+
+// The types of a declaration can need a runtime, so a call checks its effects before.
+pub func describe(id: Int) -> Int
+uses io:
+    let row = id - sym.APART
+    if described[row] != 0u8:
+        return id
+    described[row] = 1u8
+    let back = lex.at()
+    let caller = unit
+    unit = BUILTINS
+    lex.seek(signatures[row])
+    while !lex.skip(lex.OPEN):
+        lex.take()
+    while !lex.skip(lex.CLOSE):
+        if sym.size(id) != 0:
+            lex.need(",")
+        let argument = lex.ident()
+        lex.need(":")
+        let mode = parameter_mode()
+        sym.pass(id, sym.parameter(id, argument, builtin_type(row, sym.size(id))), mode)
+    lex.need("->")
+    let result = declared_type(row)
+    var target = 0
+    if lex.skip(lex.AS):
+        target = lex.at()
+    sym.signature(id, result, sym.effect(id), target)
+    unit = caller
+    lex.seek(back)
+    return id
+
+// The parameter T of a family is the type in the name of the call.
+func declared_type(row: Int) -> Int
+uses io:
+    if variant_types[row] != 0 && lex.accept("T"):
+        return variant_types[row]
+    return type_id()
 
 // The type fs.read or net.connect: the permission of the capsule has to cover this argument.
 func builtin_type(row: Int, place: Int) -> Int
 uses io:
+    if lex.accept("place"):
+        lex.need("<")
+        let held = declared_type(row)
+        lex.type_close()
+        place_arguments[row] = (place + 1) as u8
+        return held
     let kind = scopes.named(lex.at(), lex.at() + 2)
     if kind == 0 || !lex.is(lex.at() + 1, lex.DOT):
-        return type_id()
+        return declared_type(row)
     lex.seek(lex.at() + 3)
     scope_kinds[row] = kind as u8
     scope_places[row] = place as u8
@@ -75,14 +281,74 @@ uses io:
         return 1
     return 3
 
-// The declaration with this name, or zero.
+// The declaration with this name, or zero. Its effects are known.
 pub func builtin(t: Int) -> Int
 uses io:
-    if states[BUILTINS] == 0:
-        load_builtins()
+    load_builtins()
+    declare_constants()
     if !sym.defined(BUILTINS, t):
+        let i = declaring(lex.name(t))
+        if i < 0:
+            return variant(t)
+        declare_line(i)
+    let id = sym.lookup_from(BUILTINS, BUILTINS, t)
+    if lex.is(sym.token(id) + 1, lex.LESS):
+        // The name of a family alone has neither a type nor a memory order.
+        return atom.incomplete(t)
+    return announce(id)
+
+func announce(id: Int) -> Int
+uses io:
+    let row = id - sym.APART
+    if effects_at[row] != 0:
+        let back = lex.at()
+        lex.seek(effects_at[row])
+        effects_at[row] = 0
+        // The permissions of the program limit its own functions and not these declarations.
+        manifest.activate(BUILTINS)
+        sym.signature(id, 0, effects(id), 0)
+        manifest.activate(sym.owner(sym.current()))
+        lex.seek(back)
+    return id
+
+// The member of a family with this name, or zero.
+func variant(t: Int) -> Int
+uses io:
+    for i in 0..<variant_count:
+        if lex.name(sym.token(variant_ids[i])) == lex.name(t):
+            return variant_ids[i]
+    var line = -1
+    var length = 0
+    for i in 0..<family_count:
+        let name = line_name[families[i]]
+        let n = lex.end(name) - lex.begin(name)
+        if n > length && lex.end(t) - lex.begin(t) > n && corpus.byte_at(lex.begin(t) + n) == 95 &&
+           bin.compare(corpus.view(lex.begin(t), n), corpus.view(lex.begin(name), n)) == 0:
+            line = families[i]
+            length = n
+    if line < 0:
         return 0
-    return sym.lookup_from(BUILTINS, BUILTINS, t)
+    let family = declare_line(line) - sym.APART
+    let program = sym.continue_at(last_builtin)
+    let row = sym.fresh(BUILTINS, t, sym.BUILTIN, false) - sym.APART
+    last_builtin = sym.continue_at(program)
+    variant_ids[variant_count] = sym.APART + row
+    variant_count += 1
+    signatures[row] = signatures[family]
+    effects_at[row] = effects_at[family]
+    strict[row] = strict[family]
+    var at = length + 1
+    if lex.is(signatures[row] + 2, lex.COMMA):
+        variant_types[row] = atom.named_type(t, at)
+        at = atom.behind_type(variant_types[row], at)
+    else:
+        variant_types[row] = 1
+    variant_orders[row] = at
+    return announce(sym.APART + row)
+
+// Whether this argument is an address in raw memory. Its type is that of the value there.
+pub func raw_place(id: Int, place: Int) -> Bool:
+    return place_arguments[id - sym.APART] as Int == place + 1
 
 pub func needs_unsafe(id: Int) -> Bool:
     return strict[id - sym.APART] != 0
@@ -98,7 +364,40 @@ pub func operand(id: Int) -> Int:
 pub func detail(id: Int) -> Int:
     return details[id - sym.APART]
 
-// The operation of the declaration, ROUTINE, or zero if the call is only its argument.
+pub func completes(id: Int) -> Bool:
+    return completed[id - sym.APART] != 0u8
+
+// Load the runtime module that a call of this name needs. The scheduler is loaded by the caller.
+func enters_scheduler(t: Int) -> Bool
+uses io:
+    load_builtins()
+    let i = declaring(lex.name(t))
+    if i < 0:
+        return false
+    var at = words_of(i)
+    while !lex.is(at, lex.AS):
+        if lex.kind(at) == 0:
+            return false
+        at += 1
+    at += 1
+    if lex.eq(at, "await"):
+        at += 1
+    if !lex.is(at + 1, lex.DOT):
+        return false
+    if lex.eq(at, "surface") && surface_unit == 0:
+        surface_unit = runtime_module("tetra-compiler/runtime/surface", "surface", 7)
+    if lex.eq(at, "execution") && execution_unit == 0:
+        execution_unit = runtime_module("tetra-compiler/runtime/execution", "execution", 7)
+    return lex.eq(at, "actors")
+
+pub func waits(id: Int) -> Bool:
+    return waiting[id - sym.APART] != 0u8
+
+// Whether the call enters the scheduler. Another runtime module takes an ordinary call.
+pub func scheduled(target: Int) -> Bool:
+    return sym.owner(target) == actors
+
+// An operation, ROUTINE, HOST or PACKET, or zero if the call is only its argument.
 pub func becomes(id: Int) -> Int
 uses io:
     let row = id - sym.APART
@@ -113,44 +412,73 @@ uses io:
 func settle(id: Int, row: Int) -> Int
 uses io:
     lex.seek(sym.body(id))
-    let t = lex.word()
+    var t = lex.word()
+    if lex.eq(t, "await"):
+        waiting[row] = 1u8
+        t = lex.word()
     if lex.skip(lex.DOT):
-        operands[row] = runtime_function(t, lex.word())
-        return ROUTINE
-    let tag = ir.titled(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
-    if tag == 0:
-        return lex.syntax(t, "unknown operation")
-    if ir.names_type(tag):
-        operands[row] = sym.typ(id)
-        if sym.slice(sym.typ(id)):
-            operands[row] = sym.item(sym.typ(id))
+        let target = runtime_function(t, lex.word())
+        operands[row] = target
+        return completing(row, ROUTINE, t, sym.size(target) - sym.size(id))
+    if lex.eq(t, "packet"):
+        return PACKET
+    let foreign = lex.eq(t, "host")
+    var tag = HOST
+    if foreign:
+        operands[row] = -1
+    else:
+        tag = ir.titled(corpus.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+        if tag == 0:
+            return lex.syntax(t, "unknown operation")
+        if ir.names_type(tag):
+            operands[row] = sym.typ(id)
+            if sym.slice(sym.typ(id)):
+                operands[row] = sym.item(sym.typ(id))
+            else if variants.optional(sym.typ(id)):
+                operands[row] = sym.argtype(sym.typ(id) - 32, 1)
+            if ir.details_type(tag):
+                details[row] = sym.argtype(id, 0)
+            else if lex.skip(lex.OPEN):
+                details[row] = constants.read(BUILTINS, 1)
+                lex.need(")")
     if lex.skip(lex.OPEN):
         operands[row] = constants.read(BUILTINS, 1)
         if lex.skip(lex.COMMA):
             details[row] = constants.read(BUILTINS, 1)
         lex.need(")")
+    if foreign:
+        return HOST
+    if tag == ir.ATOMIC:
+        let name = sym.token(id)
+        operands[row] = atom.instruction(name, variant_orders[row], operands[row],
+            variant_types[row])
     let wanted = ir.wants(tag, details[row])
     let final = sym.size(id) - 1
-    let given = wanted < 0 || wanted == final + 1
-    if !given && (wanted != final || sym.argtype(id, final) != 18 &&
-       sym.argtype(id, final) != sym.CAP_MEM):
-        return lex.syntax(t, "the operation takes another number of operands")
+    if wanted == final && (sym.argtype(id, final) == 18 || sym.argtype(id, final) == sym.CAP_MEM):
+        return tag
+    if wanted < 0:
+        return tag
+    return completing(row, tag, t, wanted - sym.size(id))
+
+func completing(row: Int, tag: Int, t: Int, missing: Int) -> Int
+uses io:
+    if missing != 0 && missing != 1:
+        return lex.syntax(t, "it takes another number of arguments")
+    completed[row] = missing as u8
     return tag
 
 func runtime_function(name: Int, member: Int) -> Int
 uses io:
     for id in 1..<(total + 1):
         if routes[id] >= 7 && origins[id] == lex.name(name):
-            let target = sym.lookup_from(0, id, member)
+            let target = sym.lookup_from(id, id, member)
             if sym.kind(target) == 3:
                 return target
     return lex.error(name, "unsupported core operation or element")
 
 // Only a condition hides a declaration, so its name still stands in the file.
 pub func elsewhere(t: Int) -> Bool:
-    var at = heads[BUILTINS]
-    while lex.kind(at) != 0:
-        if lex.is(at, lex.FUNC) && lex.name(at + 1) == lex.name(t):
+    for i in 0..<line_count:
+        if line_name[i] == lex.name(t):
             return true
-        at += 1
     return false

@@ -1,5 +1,6 @@
 module check.actor
 
+import base.column as column
 import check.constants as constants
 import check.actor_state as state
 import check.lexer as lex
@@ -14,13 +15,13 @@ import check.threads as threads
 import check.turns as turns
 import check.variants as variants
 
-var fields: [8192]Int
-var types: [8192]Int
-var initial: [8192]Int
-var writable: [8192]u8
-var bases: [8192]Int
-var limits: [8192]Int
-var methods: [8192]Int
+var fields: column.Table
+var types: column.Table
+var initial: column.Table
+var writable: column.Table
+var bases: column.Table
+var limits: column.Table
+var methods: column.Table
 var field_count: Int
 var method_count: Int
 var external_turn: Int
@@ -36,18 +37,16 @@ pub func state_start() -> Int:
 
 pub func state_field(first: Int, name: Int, ty: Int, unit: Int, mutable: Bool) -> Int
 uses io:
-    if field_count == 8192 || first + 512 == field_count:
-        return lex.error(name, "actor state limit")
     var i = first
     while i < field_count:
-        if lex.name(fields[i]) == lex.name(name):
+        if lex.name(column.at(fields, i)) == lex.name(name):
             return lex.error(name, "duplicate actor state field")
         i += 1
-    fields[i] = name
-    initial[i] = state.read(unit, name, ty)
-    types[i] = ty
+    column.put(fields, i, name)
+    column.put(initial, i, state.read(unit, name, ty))
+    column.put(types, i, ty)
     if mutable:
-        writable[i] = 1u8
+        column.put(writable, i, 1)
     field_count += 1
     return i
 
@@ -55,11 +54,9 @@ pub func state_method(first: Int, id: Int) -> Int
 uses io:
     if first == field_count:
         return id
-    if method_count == 8192:
-        return lex.error(sym.token(id), "actor method limit")
-    methods[method_count] = id
-    bases[method_count] = first
-    limits[method_count] = field_count
+    column.put(methods, method_count, id)
+    column.put(bases, method_count, first)
+    column.put(limits, method_count, field_count)
     method_count += 1
     return id
 
@@ -69,13 +66,14 @@ pub func initialize(id: Int) -> Int
 uses io:
     var m: Int = 0
     while m < method_count:
-        if methods[m] == id:
-            var i = bases[m]
-            while i < limits[m]:
-                if sym.local_name(fields[i]):
-                    return lex.error(fields[i], "parameter shadows actor state")
-                let slot = sym.slot(fields[i], types[i], writable[i] != 0, 0)
-                state.emit(initial[i], types[i])
+        if column.at(methods, m) == id:
+            var i = column.at(bases, m)
+            while i < column.at(limits, m):
+                if sym.local_name(column.at(fields, i)):
+                    return lex.error(column.at(fields, i), "parameter shadows actor state")
+                let slot = sym.slot(column.at(fields, i), column.at(types, i), column.at(writable,
+                    i) != 0, 0)
+                state.emit(column.at(initial, i), column.at(types, i))
                 ir.emit(ir.SAVE, sym.value(slot), 0)
                 i += 1
             break
@@ -113,33 +111,10 @@ uses io:
         ir.patch(done, ir.pc())
     return 1
 
-pub func timer(t: Int) -> Bool:
-    return lex.eq(t, "sleep_ms") || lex.eq(t, "sleep_until") || lex.eq(t, "timer_ready")
-
 pub func effects(t: Int) -> Int:
-    if timer(t):
-        return 64
-    // Polling only reads the mailbox. Waiting on system events or a deadline
-    // also enters the scheduler, even if the caller supplied a literal deadline.
-    if lex.eq(t, "recv_until") || lex.eq(t, "recv_msg_until") ||
-       lex.eq(t, "actor_recv_system") || lex.eq(t, "actor_recv_system_until") ||
-       lex.eq(t, "actor_node_connect") || lex.eq(t, "actor_export") ||
-       lex.eq(t, "actor_node_status") || lex.eq(t, "spawn_remote"):
+    if lex.eq(t, "actor_export") || lex.eq(t, "spawn_remote"):
         return 96
     return 32
-
-pub func task(t: Int) -> Bool:
-    if lex.eq(t, "task_group_current") || lex.eq(t, "task_is_canceled"):
-        return true
-    if lex.eq(t, "task_group_open") || lex.eq(t, "task_group_cancel"):
-        return true
-    if lex.eq(t, "task_group_status") || lex.eq(t, "task_group_close"):
-        return true
-    if lex.eq(t, "task_join_result_i32") || lex.eq(t, "task_join_until_i32"):
-        return true
-    if lex.eq(t, "task_poll_i32") || lex.eq(t, "select2_i32"):
-        return true
-    return lex.eq(t, "task_checkpoint") || lex.eq(t, "task_spawn_group_i32")
 
 pub func builtin(t: Int) -> Bool:
     if lex.eq(t, "fiber_entry") ||
@@ -154,23 +129,9 @@ pub func builtin(t: Int) -> Bool:
        lex.eq(t, "fiber_time_ms") ||
        lex.eq(t, "fiber_logical_clock"):
         return true
-    if lex.eq(t, "sender") || timer(t) || lex.eq(t, "recv_msg"):
+    if lex.eq(t, "spawn") || lex.eq(t, "spawn_remote") || lex.eq(t, "actor_export"):
         return true
-    if lex.eq(t, "spawn") || lex.eq(t, "spawn_remote") || lex.eq(t, "send_typed"):
-        return true
-    if lex.eq(t, "send_msg") || lex.eq(t, "recv_typed"):
-        return true
-    if lex.eq(t, "recv_until") || lex.eq(t, "recv_poll") || lex.eq(t, "recv_msg_until"):
-        return true
-    let prefix = "actor_"
-    if lex.begin(t) + 6 > lex.end(t):
-        return false
-    var i: Int = 0
-    while i < 6:
-        if corpus.byte_at(lex.begin(t) + i) != prefix[i] as Int:
-            return false
-        i += 1
-    return true
+    return lex.eq(t, "send_typed") || lex.eq(t, "recv_typed") || lex.eq(t, "actor_demonitor")
 
 // Resolve the literal in its caller's scope. An unqualified name belongs
 // to that module, not necessarily to the root application.
@@ -249,6 +210,14 @@ pub func adapter(unit: Int, name: borrow String) -> Int
 uses io:
     return selected(unit, unit, name)
 
+// The place of a variable of the scheduler in the program data.
+pub func variable(unit: Int, name: borrow String) -> Int
+uses io:
+    let id = sym.lookup_from(unit, unit, lex.span(corpus.append(name), name.len, 1))
+    if sym.kind(id) != 2:
+        return errors.fail("missing scheduler variable")
+    return sym.value(id)
+
 func selected(caller: Int, unit: Int, name: borrow String) -> Int
 uses io:
     let t = lex.span(corpus.append(name), name.len, 1)
@@ -263,6 +232,8 @@ pub func invoke_with_copy(id: Int, words: Int) -> Int
 uses io:
     var n = sym.size(id)
     let unit = sym.owner(id)
+    if lex.eq(sym.token(id), "actor_node_connect"):
+        constants.finalizer(routine(unit, "finish_node"))
     let external = host.parallel_actors() && unit != sym.owner(sym.current())
     if external:
         constants.finalizer(routine(unit, "finish_node"))
@@ -312,8 +283,10 @@ uses io:
             var active = tag == ir.NOW
             if tag == ir.CALL && sym.owner(ir.arg(i)) == unit:
                 let t = sym.token(ir.arg(i))
-                active = timer(t) || lex.eq(t, "wait_descriptor") || lex.eq(t, "actor_node_connect")
-                active = active || lex.eq(t, "shutdown_descriptor") || lex.eq(t, "live_tasks")
+                active = lex.eq(t, "sleep_ms") || lex.eq(t, "sleep_until") ||
+                    lex.eq(t, "timer_ready") || lex.eq(t, "wait_descriptor") ||
+                    lex.eq(t, "actor_node_connect") || lex.eq(t, "shutdown_descriptor") ||
+                    lex.eq(t, "live_tasks")
             if active:
                 startup = ir.request(routine(unit, "start_reactor"))
                 return startup

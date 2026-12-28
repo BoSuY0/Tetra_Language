@@ -111,6 +111,28 @@ func moved(ty: Int, right: Bool, a: i64, n: i64) -> i64:
         return a >> n
     return ((a as u64) >> (n as u64)) as i64
 
+func turned(width: i64, right: Bool, a: i64, n: i64) -> i64:
+    var count0 = n
+    if right:
+        count0 = width - n & width - 1i64
+    if count0 == 0i64:
+        return a
+    let rest = (64i64 - width) as u64
+    let old = (a as u64) << rest >> rest
+    return (old << (count0 as u64) | old >> ((width - count0) as u64)) as i64
+
+func little_mask(n: Int) -> Int:
+    if third[n] == 0:
+        return 7
+    return third[n] - 1
+
+// What the numbers and bytes of a function are at its start. A list that grows starts with zeros.
+func first_number(k: Int) -> Int:
+    return k * 37 - 90
+
+func first_byte(k: Int) -> Int:
+    return k * 7 & 255
+
 func called(f: Int, list: Int) -> i64
 uses io:
     let next = frame + FRAME
@@ -135,6 +157,11 @@ uses io:
     stack[at_field(1)] = 2i64
     stack[at_field(2)] = 3i64
     stack[at_width()] = LONG as i64
+    if extras[f] & GROWS == 0:
+        for k in 0..<NUMBERS:
+            stack[at_number(k)] = first_number(k) as i64
+    for k in 0..<BYTES:
+        stack[at_byte(k)] = first_byte(k) as i64
     for row in 0..<ROWS:
         for k in 0..<(TYPES + 1):
             stack[at_row(row, k)] = row as i64
@@ -204,11 +231,15 @@ uses io:
     if what == QUOTIENT:
         return shaped(ty, divided(ty, third[n] != 0, a, compute(second[n])))
     if what == SHIFTED:
-        return shaped(ty, moved(ty, third[n] != 0, a, compute(second[n])))
+        let way = third[n]
+        let distance = compute(second[n])
+        if way >= TURNS:
+            return shaped(ty, turned(bits(ty) as i64, way != TURNS, a, distance))
+        return shaped(ty, moved(ty, way != 0, a, distance))
     if what == SMALL:
         return (a & 7i64) + 1i64
     if what == LITTLE:
-        return a & 7i64
+        return a & little_mask(n) as i64
     if what == NEGATED:
         return shaped(ty, 0i64 - a)
     if what == INVERTED:
@@ -293,6 +324,8 @@ uses io:
         return follow(third[n])
     if what == LOOP:
         return repeat(n)
+    if what == VECTOR:
+        return repeat_vectors(n)
     if what == BREAK:
         return LEAVES
     if what == CONTINUE:

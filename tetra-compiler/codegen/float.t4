@@ -1,5 +1,5 @@
-// The native value stack holds IEEE bits. XMM registers are scratch for each
-// operation, so calls keep the same single-slot ABI as integer code.
+// The steps between real numbers and integers that the nodes do not have, on the machine stack, and
+// the root. General registers hold the bits of a number, and XMM registers are scratch.
 module codegen.float
 
 import check.code as ir
@@ -24,21 +24,6 @@ func finish(ty: Int) -> Int:
         bin.byte0(0x48)
     bin.triple(0xf, 0x7e, 0xc0)
     return bin.byte0(0x50)
-
-// Clear the sign bit with BTR or complement it with BTC.
-func sign(ty: Int, bits: Int) -> Int:
-    bin.byte0(0x58)
-    if ty == sym.F64:
-        bin.byte0(0x48)
-    bin.triple(0xf, 0xba, bits)
-    if ty == sym.F64:
-        bin.byte0(63)
-    else:
-        bin.byte0(31)
-    return bin.byte0(0x50)
-
-pub func negate(ty: Int) -> Int:
-    return sign(ty, 0xf8)
 
 // Load or store the value on top of the stack without its address in a register.
 func top(ty: Int, op: Int, reg: Int) -> Int:
@@ -79,10 +64,6 @@ pub func root(ty: Int) -> Int:
     land(same)
     return land(number)
 
-pub func push_root(ty: Int) -> Int:
-    bin.triple(0xf, 0x28, 0xc1)
-    return finish(ty)
-
 // XMM1 = the largest number below one half, with the sign of the value on top of the stack.
 // Its sum with a tie rounds to the next integer, and no smaller fraction reaches it.
 func half(ty: Int) -> Int:
@@ -106,14 +87,8 @@ func half(ty: Int) -> Int:
     bin.pair(0x9, 0xc1)
     return load(ty, 1)
 
+// Round the value on top of the stack to an integer.
 pub func unary(operation: Int, ty: Int) -> Int:
-    if operation == ir.MAGNITUDE:
-        return sign(ty, 0xf0)
-    if operation == ir.ROOT:
-        bin.byte0(0x58)
-        load(ty, 0)
-        root(ty)
-        return push_root(ty)
     top(ty, 0x10, 0)
     unordered(ty, 0)
     let same = near(0x7a)
@@ -134,56 +109,6 @@ pub func unary(operation: Int, ty: Int) -> Int:
     top(ty, 0x11, 0)
     return land(same)
 
-func compare(t: Int, ty: Int) -> Int:
-    if ty == sym.F64:
-        bin.byte0(0x66)
-    // Reverse the operands for < and <=. Above and above-or-equal both
-    // exclude unordered comparisons. For equality, also test the parity flag.
-    if t == ir.BELOW || t == ir.AT_MOST:
-        bin.triple(0xf, 0x2e, 0xc8)
-    else:
-        bin.triple(0xf, 0x2e, 0xc1)
-    if t == ir.EQUAL:
-        bin.triple(0xf, 0x94, 0xc0)
-        bin.triple(0xf, 0x9b, 0xc1)
-        bin.pair(0x20, 0xc8)
-    else if t == ir.UNEQUAL:
-        bin.triple(0xf, 0x95, 0xc0)
-        bin.triple(0xf, 0x9a, 0xc1)
-        bin.pair(0x8, 0xc8)
-    else if t == ir.ABOVE || t == ir.BELOW:
-        bin.triple(0xf, 0x97, 0xc0)
-    else:
-        bin.triple(0xf, 0x93, 0xc0)
-    bin.triple(0xf, 0xb6, 0xc0)
-    return bin.byte0(0x50)
-
-pub func binary(t: Int, ty: Int) -> Int:
-    bin.pair(0x59, 0x58)
-    load(ty, 0)
-    load(ty, 1)
-    return combine(t, ty)
-
-// The right operand is in XMM1, and only the left one is on the stack.
-pub func binary_right(t: Int, ty: Int) -> Int:
-    bin.byte0(0x58)
-    load(ty, 0)
-    return combine(t, ty)
-
-func combine(t: Int, ty: Int) -> Int:
-    if ir.compares(t):
-        return compare(t, ty)
-    prefix(ty)
-    if t == ir.ADD:
-        bin.triple(0xf, 0x58, 0xc1)
-    else if t == ir.SUB:
-        bin.triple(0xf, 0x5c, 0xc1)
-    else if t == ir.MUL:
-        bin.triple(0xf, 0x59, 0xc1)
-    else:
-        bin.triple(0xf, 0x5e, 0xc1)
-    return finish(ty)
-
 func jump(cc: Int) -> Int:
     if cc == 0:
         bin.byte0(0xe9)
@@ -199,24 +124,21 @@ func signed_real(ty: Int) -> Int:
     bin.byte0(0x48)
     return bin.triple(0xf, 0x2a, 0xc0)
 
-func from_integer(ty: Int, unsigned: Bool) -> Int:
-    if unsigned:
-        bin.triple(0x48, 0x85, 0xc0)
-        let small = jump(0x89)
-        // Halve with a sticky low bit, round once, then scale by two.
-        bin.triple(0x48, 0x89, 0xc1)
-        bin.triple(0x83, 0xe1, 1)
-        bin.triple(0x48, 0xd1, 0xe8)
-        bin.triple(0x48, 0x9, 0xc8)
-        signed_real(ty)
-        prefix(ty)
-        bin.triple(0xf, 0x58, 0xc0)
-        let done = jump(0)
-        patch(small)
-        signed_real(ty)
-        patch(done)
-    else:
-        signed_real(ty)
+func from_unsigned(ty: Int) -> Int:
+    bin.triple(0x48, 0x85, 0xc0)
+    let small = jump(0x89)
+    // Halve with a sticky low bit, round once, then scale by two.
+    bin.triple(0x48, 0x89, 0xc1)
+    bin.triple(0x83, 0xe1, 1)
+    bin.triple(0x48, 0xd1, 0xe8)
+    bin.triple(0x48, 0x9, 0xc8)
+    signed_real(ty)
+    prefix(ty)
+    bin.triple(0xf, 0x58, 0xc0)
+    let done = jump(0)
+    patch(small)
+    signed_real(ty)
+    patch(done)
     return finish(ty)
 
 func truncate() -> Int:
@@ -287,16 +209,13 @@ func integer(ty: Int) -> Int:
         clamp(0, 0, 0x4c)
     return bin.byte0(0x50)
 
+// A u64 becomes a real number, or a real number becomes an integer.
 pub func cast(source: Int, target: Int) -> Int:
-    if source == target:
-        return 0
     bin.byte0(0x58)
-    if !sym.floating(source):
-        return from_integer(target, source == 8)
+    if source == 8:
+        return from_unsigned(target)
     load(source, 0)
-    if source == sym.F32 || target == sym.F32:
+    if source == sym.F32:
         prefix(source)
         bin.triple(0xf, 0x5a, 0xc0)
-    if sym.floating(target):
-        return finish(target)
     return integer(target)

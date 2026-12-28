@@ -2,6 +2,7 @@
 // through stdin; each benchmark loops inside that process.
 module check.suite
 
+import base.column as column
 import check.lexer as lex
 import check.code as ir
 import lib.core.wire as wire
@@ -16,12 +17,14 @@ import base.pattern as pattern
 import check.symbols as sym
 
 pub const TEST: Int = 23
-var tests: [4096]Int
-var ordinals: [4096]Int
-var sources: [4096]Int
+// Every test is a symbol, so the names never fill this table.
+const BUCKETS: Int = 131072
+var tests: column.Table
+var ordinals: column.Table
+var sources: column.Table
 var owner: Int
-var names: [8192]Int
-var scopes: [8192]Int
+var names: column.Table
+var scopes: column.Table
 var name_bytes: Int
 var count: Int
 var total: Int
@@ -30,38 +33,40 @@ pub func size() -> Int:
     return count
 
 pub func label(i: Int) -> Int:
-    return sym.token(tests[i])
+    return sym.token(column.at(tests, i))
 
 pub func ordinal(i: Int) -> Int:
-    return ordinals[i]
+    return column.at(ordinals, i)
 
 pub func source(i: Int) -> Int:
-    return sources[i]
+    return column.at(sources, i)
 
-func reverse(first: Int, end: Int) -> Int:
+func reverse(first: Int, end: Int) -> Int
+uses io:
     var i = first
     var j = end - 1
     while i < j:
-        let id = tests[i]
-        let index = ordinals[i]
-        let file = sources[i]
-        tests[i] = tests[j]
-        ordinals[i] = ordinals[j]
-        sources[i] = sources[j]
-        tests[j] = id
-        ordinals[j] = index
-        sources[j] = file
+        let id = column.at(tests, i)
+        let index = column.at(ordinals, i)
+        let file = column.at(sources, i)
+        column.put(tests, i, column.at(tests, j))
+        column.put(ordinals, i, column.at(ordinals, j))
+        column.put(sources, i, column.at(sources, j))
+        column.put(tests, j, id)
+        column.put(ordinals, j, index)
+        column.put(sources, j, file)
         i += 1
         j -= 1
     return end
 
 // The compiler declares the primary first. Source order puts .parts/
 // before .t4 and .tetra. Rotate once, before hashing or emitting selectors.
-pub func order() -> Int:
+pub func order() -> Int
+uses io:
     var i = 1
-    while i < count && sources[i] == sources[0]:
+    while i < count && column.at(sources, i) == column.at(sources, 0):
         i += 1
-    if i < count && sources[i] < sources[0]:
+    if i < count && column.at(sources, i) < column.at(sources, 0):
         reverse(0, i)
         reverse(i, count)
         reverse(0, count)
@@ -77,18 +82,18 @@ uses io:
     var slot = 0
     var i = 0
     while i < value.len:
-        slot = (slot * 127 + wire.view_byte(value, i)) & 8191
+        slot = (slot * 127 + wire.view_byte(value, i)) & BUCKETS - 1
         i += 1
-    while scopes[slot] == owner && names[slot] != 0:
+    while column.at(scopes, slot) == owner && column.at(names, slot) != 0:
         let at = bin.pos()
-        product.string_data(names[slot])
+        product.string_data(column.at(names, slot))
         let same = bin.compare(value, bin.tail(at)) == 0
         bin.rewind(at)
         if same:
             return lex.error(name, "duplicate test name")
-        slot = (slot + 1) & 8191
-    names[slot] = name
-    scopes[slot] = owner
+        slot = (slot + 1) & BUCKETS - 1
+    column.put(names, slot, name)
+    column.put(scopes, slot, owner)
     return slot
 
 pub func register(name: Int, mask: Int, benchmark: Bool, file: Int, unit: Int) -> Int
@@ -109,14 +114,12 @@ uses io:
         bin.rewind(at)
         if !keep:
             return 0
-    if count == 4096:
-        return lex.error(name, "test limit reached")
     let id = sym.fresh(unit, name, TEST, false)
     sym.policy(id, 1, 0)
     sym.signature(id, 1, mask, lex.at())
-    tests[count] = id
-    ordinals[count] = index
-    sources[count] = file - 1
+    column.put(tests, count, id)
+    column.put(ordinals, count, index)
+    column.put(sources, count, file - 1)
     count += 1
     return ir.request(id)
 
@@ -197,7 +200,7 @@ uses io:
         ir.emit(ir.IMM, index, 1)
         ir.emit(ir.BINARY, ir.EQUAL, 1)
         let skip = ir.emit(ir.FALSE, 0, 0)
-        invoke(tests[index])
+        invoke(column.at(tests, index))
         ir.patch(skip, ir.pc())
         index += 1
     ir.emit(ir.IMM, 2, 1)

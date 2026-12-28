@@ -1,0 +1,108 @@
+// Methods of String for everyday work. Offsets and lengths count UTF-8 bytes.
+// Effects: alloc, mem
+// ```tetra doctest
+// func sample(line: String) -> Bool
+// uses alloc, mem:
+//     return lib.core.string.text.join(line.trim().split(" "), "-").starts_with("get-")
+// ```
+module lib.core.string.text
+
+import lib.core.string as string
+
+func blank(byte: Int) -> Bool:
+    return byte == 32 || byte >= 9 && byte <= 13
+
+func same_at(text: borrow String, part: borrow String, at: Int) -> Bool:
+    if at < 0 || part.len > text.len - at:
+        return false
+    for i in 0..<part.len:
+        if text[at + i] != part[i]:
+            return false
+    return true
+
+func with_case(text: borrow String, first: Int, last: Int, change: Int) -> String
+uses alloc, mem:
+    var bytes = core.make_u8(text.len)
+    for i in 0..<text.len:
+        let byte = text[i] as Int
+        bytes[i] = byte as u8
+        if byte >= first && byte <= last:
+            bytes[i] = (byte + change) as u8
+    return string.from_utf8(bytes).value
+
+pub extension String:
+    func starts_with(self: borrow String, part: borrow String) -> Bool:
+        return same_at(self, part, 0)
+
+    func ends_with(self: borrow String, part: borrow String) -> Bool:
+        return same_at(self, part, self.len - part.len)
+
+    // The offset of the first place where the part stands, or -1.
+    func find(self: borrow String, part: borrow String) -> Int:
+        for at in 0..<self.len - part.len + 1:
+            if same_at(self, part, at):
+                return at
+        return -1
+
+    func contains(self: borrow String, part: borrow String) -> Bool:
+        return self.find(part) >= 0
+
+    // The text without ASCII blanks and line ends at both ends.
+    func trim(self: borrow String) -> String
+    uses alloc, mem:
+        var first = 0
+        var stop = self.len
+        while first < stop && blank(self[first] as Int):
+            first += 1
+        while stop > first && blank(self[stop - 1] as Int):
+            stop -= 1
+        return self.window(first, stop - first).copy()
+
+    // Change the letters A to Z. All other characters stay.
+    func lower(self: borrow String) -> String
+    uses alloc, mem:
+        return with_case(self, 65, 90, 32)
+
+    func upper(self: borrow String) -> String
+    uses alloc, mem:
+        return with_case(self, 97, 122, -32)
+
+    // The parts between the separators. A text without one, and an empty separator, give one part.
+    func split(self: borrow String, separator: borrow String) -> []String
+    uses alloc, mem:
+        var count = 1
+        var at = 0
+        while separator.len != 0 && at <= self.len - separator.len:
+            if same_at(self, separator, at):
+                count += 1
+                at += separator.len
+            else:
+                at += 1
+        var parts = core.collection_new<String>(count)
+        var first = 0
+        at = 0
+        for i in 0..<count - 1:
+            while !same_at(self, separator, at):
+                at += 1
+            parts[i] = self.window(first, at - first).copy()
+            at += separator.len
+            first = at
+        parts[count - 1] = self.window(first, self.len - first).copy()
+        return parts
+
+// The parts in their order with the separator between them.
+pub func join(parts: borrow []String, separator: borrow String) -> String
+uses alloc, mem:
+    if parts.len == 0:
+        return ""
+    var size = separator.len * (parts.len - 1)
+    for part in parts:
+        size += part.len
+    var all = string.with_capacity(size)
+    var first = true
+    for part in parts:
+        if !first:
+            string.push_str(all, separator)
+        first = false
+        string.push_str(all, part)
+    return string.to_string(all).value

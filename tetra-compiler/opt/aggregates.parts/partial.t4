@@ -94,7 +94,7 @@ uses io:
             for k in at + 2..<ir.arg(at + 1) - 3:
                 if ir.op(k) == ir.LOCAL && ir.arg(k) == slot && ir.op(k + 1) == ir.FIELD &&
                    ir.op(k + 2) == ir.COLLECTION && ir.arg(k + 2) == ir.RETIRE &&
-                   in_part(i, ir.arg(k + 1)):
+                   members.lends_word(ir.arg(i), ir.arg(k + 1)):
                     leave_word(k, ir.arg(k + 1))
         at += 1
     return i
@@ -126,10 +126,6 @@ uses io:
             return false
     return true
 
-func in_part(i: Int, word: Int) -> Bool:
-    let first = ir.arg(i) / 4096
-    return word >= first && word < first + (ir.arg(i) & 4095)
-
 // A hidden cell can take the place of this release.
 func leave_word(i: Int, word: Int) -> Int
 uses io:
@@ -143,7 +139,8 @@ uses io:
 func left_word(head: Int, slot: Int, word: Int) -> Bool
 uses io:
     for i in head + 1..<end(head):
-        if ir.op(i) == 0 && (lent_part(i) && ir.arg(i + 3) == slot && in_part(i, word) ||
+        if ir.op(i) == 0 && (lent_part(i) && ir.arg(i + 3) == slot &&
+           members.lends_word(ir.arg(i), word) ||
            ir.arg(i) == members.RESULT && column.read(notes, i) == LOST &&
            ir.arg(i - 1) == slot && ir.arg(i + 1) == -1 - word):
             return true

@@ -162,7 +162,7 @@ func interrupt(slot: Int, reason: Int) -> Int:
                 let active = job_slot(running - 1)
                 let target = active.read()
                 if target.scope == scope_ids[slot]:
-                    put(actor_slot, CANCELED, 1)
+                    set_canceled(actor_slot, 1)
                     let state = get(actor_slot, STATE)
                     let receiver = state == MESSAGE || state == SYSTEM || state == DESCRIPTOR_WAIT
                     if receiver || state == TIMER || state == CHILD:
@@ -218,8 +218,10 @@ uses io:
 @cfg(futures = "enabled")
 func finish_scopes() -> Int
 uses io, runtime:
+    shield()
     while !drain_scopes(current, get(current, JOB)):
         progress()
+    unshield()
     return 0
 
 func run_next() -> Int
@@ -234,16 +236,19 @@ uses io, runtime:
         let previous = get(current, JOB)
         let saved = get(current, CANCELED)
         put(current, JOB, index + 1)
-        put(current, CANCELED, 0)
+        put(current, CANCELED, saved & ASKED)
         let answer = execute_job(job)
+        let halts = get(current, CANCELED) & ORDER != 0
+        drop_order(current)
         // This job keeps its own scope live until publication. A nested
         // scope can exist only if at least one other scope is live.
         if live_scopes > 1:
             finish_scopes()
         put(current, JOB, previous)
-        put(current, CANCELED, saved)
+        // A stop during the job is for the actor that runs it.
+        put(current, CANCELED, saved | get(current, CANCELED) & ASKED)
         if previous != 0 && scope_stops[parent_scope(previous)] != 0:
-            put(current, CANCELED, 1)
+            set_canceled(current, 1)
         if scope_deadlines[slot] != -1i64:
             next_expiration(scheduler_time())
         if job.arity != 5:
@@ -253,6 +258,8 @@ uses io, runtime:
         completed_jobs += 1u64
         job.d = completed_jobs
         job.status = scope_stops[slot]
+        if halts && job.status == 0:
+            job.status = 1
         job.entry = 0u64
         address0.write(job)
         outstanding[slot] -= 1
@@ -284,7 +291,7 @@ uses io, runtime:
 pub func open_futures(deadline: Int) -> u64
 uses io, runtime:
     init()
-    if deadline < -1 || deadline == 2147483647 || get(current, CANCELED) != 0:
+    if deadline < -1 || deadline == 2147483647 || halted(current):
         return 0u64
     var end = -1i64
     if deadline >= 0:
@@ -438,6 +445,8 @@ uses io, runtime:
                 return best
             inline_wait = runner_count == 0
             progress()
+            if get(current, CANCELED) & ORDER != 0:
+                return 0
     return -1
 
 // Copy under the scheduler lock: a concurrent close must not retire a
@@ -449,6 +458,8 @@ uses io, runtime:
         while index >= 0 && job_slot(index).read().status < 0:
             progress()
             index = lookup_job(ticket)
+            if get(current, CANCELED) & ORDER != 0:
+                index = -1
         let row = dest as usize as *mut u64
         row.write(3u64)
         var i = 1
@@ -491,4 +502,6 @@ uses io, runtime:
     let slot = scope as Int & 127
     while outstanding[slot] != 0:
         progress()
+        if get(current, CANCELED) & ORDER != 0:
+            return 3
     return release_scope(slot)

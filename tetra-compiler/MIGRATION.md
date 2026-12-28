@@ -1728,6 +1728,8 @@ Every accepted program must still build, run and agree at -O0 and -O3.
 - trap statuses: a runtime trap exits 70 without output. A WebAssembly trap exits 1. A program
   whose heap refuses a release says so with a line `tetra: fatal memory MEMRT2006` and exits 70,
   on every target. A web module throws an error with that text if it has a host.
+- typed mail: mail of another type ends only its receiver, after its cleanups, and prints a line
+  with the expected type. The reference ended the program without a word.
 - capsule-scope: a Capsule grants each effect explicitly. A broad grant implies no other.
 - stricter refusal: the native check may refuse an ownership or lifetime form that the
   reference accepts. It never accepts a form with an unproven owner.
@@ -2484,4 +2486,14 @@ heap too. See module_state.case.
 ```cases
 1100 1389 2734 2925 4065 5748
 0100 4 3652 5787
+```
+
+### Decision type-from-the-place
+
+The place of a call decides a type parameter that no argument names. `return make()` in a function
+that gives an Int makes an Int, as `let n: Int = make()` does. Without such a place the call stays
+refused. Both programs exit with 0. See smooth_backends.case.
+
+```cases
+1100 372 543
 ```

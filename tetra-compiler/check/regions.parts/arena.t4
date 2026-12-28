@@ -8,15 +8,12 @@ module check.regions
 
 import base.column as column
 
-const NODES: Int = 65536
-const GIVEN: Int = 131072
-const DEEPEST: Int = 32
 // The source of a value: zero is a constant or an outer place, -n a binding of the arena
 // with depth n, a positive number a node.
-const CAPTIVE: Int = -1000
+const CAPTIVE: Int = -1000000
 
 var arena_depth: Int
-var arena_floors: [33]Int
+var arena_floors: column.Table
 var arena_owner: Int
 var arena_used: Bool
 var statement_at: Int
@@ -25,21 +22,21 @@ var owed: Int
 var callee_source: Int
 
 var nodes: Int
-var node_first: ptr
-var node_last: ptr
-var node_given: ptr
-var node_token: ptr
+var node_first: column.Table
+var node_last: column.Table
+var node_given: column.Table
+var node_token: column.Table
 // One: no result of this node may leave. Two: it runs outside of the region. Four: the
 // call has no name in the source, and the node only knows its statement.
-var node_marks: ptr
+var node_marks: column.Table
 var given: Int
-var given_source: ptr
-var given_token: ptr
-var given_next: ptr
+var given_source: column.Table
+var given_token: column.Table
+var given_next: column.Table
 
 var nest: Int
-var nest_given: [1024]Int
-var nest_level: [1024]Int
+var nest_given: column.Table
+var nest_level: column.Table
 
 pub func in_arena() -> Bool:
     return arena_depth > 0 && arena_owner == sym.current()
@@ -50,23 +47,12 @@ pub func separate() -> Bool:
 
 pub func enter_arena(t: Int) -> Int
 uses io:
-    if arena_depth == DEEPEST:
-        return lex.error(t, "too many nested arenas")
     if sym.asynchronous(sym.current()):
         return lex.lifetime(t, "an arena cannot be used in async code")
-    if !arena_used:
-        node_first = column.reserve(NODES)
-        node_last = column.reserve(NODES)
-        node_given = column.reserve(NODES)
-        node_token = column.reserve(NODES)
-        node_marks = column.reserve(NODES)
-        given_source = column.reserve(GIVEN)
-        given_token = column.reserve(GIVEN)
-        given_next = column.reserve(GIVEN)
     arena_owner = sym.current()
     arena_used = true
     arena_depth += 1
-    arena_floors[arena_depth] = sym.depth()
+    column.put(arena_floors, arena_depth, sym.depth())
     ir.sites(true)
     return arena_depth
 
@@ -120,7 +106,7 @@ pub func leave_arena() -> Int:
 // Zero for every binding from before the first block, and for a global.
 func arena_level(id: Int) -> Int:
     var level = arena_depth
-    while level > 0 && id - 65536 <= arena_floors[level]:
+    while level > 0 && id - 65536 <= column.at(arena_floors, level):
         level -= 1
     return level
 
@@ -142,13 +128,11 @@ pub func holds_memory(ty: Int, deep: Int) -> Bool:
 func new_node(first: Int, cells: Int) -> Int
 uses io:
     nodes += 1
-    if nodes == NODES:
-        return lex.error(first, "too many calls inside arenas")
-    column.write(node_first, nodes, first)
-    column.write(node_last, nodes, lex.at())
-    column.write(node_token, nodes, first)
-    column.write(node_given, nodes, cells)
-    column.write(node_marks, nodes, 0)
+    column.put(node_first, nodes, first)
+    column.put(node_last, nodes, lex.at())
+    column.put(node_token, nodes, first)
+    column.put(node_given, nodes, cells)
+    column.put(node_marks, nodes, 0)
     return nodes
 
 // A copy, a join and a new buffer hold nothing of their operands.
@@ -181,9 +165,9 @@ uses io:
     if !in_arena():
         return 0
     fresh(first)
-    if nodes != 0 && column.read(node_last, nodes) == lex.at() &&
-       column.read(node_first, nodes) > first:
-        column.write(node_first, nodes, first)
+    if nodes != 0 && column.at(node_last, nodes) == lex.at() &&
+       column.at(node_first, nodes) > first:
+        column.put(node_first, nodes, first)
     return project(first)
 
 // A field of a new value leaves with the value. A copy of the field also runs outside.
@@ -194,11 +178,11 @@ uses io:
     while lex.kind(name) == 1 && lex.is(name + 1, lex.DOT) && lex.kind(name + 2) == 1:
         name += 2
     var n = nodes
-    while n > 0 && column.read(node_first, n) > name:
+    while n > 0 && column.at(node_first, n) > name:
         n -= 1
-    if n == 0 || column.read(node_first, n) < first:
+    if n == 0 || column.at(node_first, n) < first:
         return nodes
-    var p = column.read(node_last, n)
+    var p = column.at(node_last, n)
     if p >= lex.at():
         return nodes
     while p < lex.at():
@@ -213,8 +197,8 @@ uses io:
             else if made && ir.aux(i) == 0 && ir.op(i + 1) != ir.CALL &&
                ir.op(i + 1) != ir.DYNAMIC:
                 ir.detail(i, n)
-    column.write(node_first, n, first)
-    column.write(node_last, n, p)
+    column.put(node_first, n, first)
+    column.put(node_last, n, p)
     return n
 
 func brackets(first: Int, stop: Int) -> Int:
@@ -249,8 +233,8 @@ uses io:
 func known(first: Int, stop: Int) -> Int
 uses io:
     var n = nodes
-    while n > 0 && column.read(node_first, n) >= first:
-        if column.read(node_first, n) == first && column.read(node_last, n) == stop:
+    while n > 0 && column.at(node_first, n) >= first:
+        if column.at(node_first, n) == first && column.at(node_last, n) == stop:
             return n
         n -= 1
     return 0
@@ -280,28 +264,28 @@ func leaves_to(from: Int, level: Int) -> Bool
 uses io:
     if from <= 0:
         return from != CAPTIVE && -from <= level
-    if column.read(node_marks, from) & 1 != 0:
+    if column.at(node_marks, from) & 1 != 0:
         return false
-    var i = column.read(node_given, from)
+    var i = column.at(node_given, from)
     while i != 0:
-        if !leaves_to(column.read(given_source, i), level):
+        if !leaves_to(column.at(given_source, i), level):
             return false
-        i = column.read(given_next, i)
+        i = column.at(given_next, i)
     return true
 
 func make_outside(from: Int) -> Int
 uses io:
     if from <= 0:
         return 0
-    column.write(node_marks, from, column.read(node_marks, from) | 2)
+    column.put(node_marks, from, column.at(node_marks, from) | 2)
     return make_given(from)
 
 func make_given(from: Int) -> Int
 uses io:
-    var i = column.read(node_given, from)
+    var i = column.at(node_given, from)
     while i != 0:
-        make_outside(column.read(given_source, i))
-        i = column.read(given_next, i)
+        make_outside(column.at(given_source, i))
+        i = column.at(given_next, i)
     return from
 
 func captive(t: Int) -> Int
@@ -367,7 +351,7 @@ uses io:
         if ir.op(i) == 0 && ir.arg(i) == ir.ARENA_SITE && ir.aux(i) == 0 &&
            ir.op(i + 1) == ir.CALL:
             ir.detail(i, new_node(statement_token, 0))
-            column.write(node_marks, nodes, 4)
+            column.put(node_marks, nodes, 4)
     return nodes
 
 pub func start_statement() -> Int
@@ -404,10 +388,8 @@ uses io:
 pub func begin_call(t: Int) -> Int
 uses io:
     nest += 1
-    if nest == 1024:
-        return lex.error(t, "too many nested calls")
-    nest_given[nest] = 0
-    nest_level[nest] = -1
+    column.put(nest_given, nest, 0)
+    column.put(nest_level, nest, -1)
     if callee_source != 0:
         give(callee_source, t)
     callee_source = 0
@@ -416,12 +398,10 @@ uses io:
 func give(from: Int, t: Int) -> Int
 uses io:
     given += 1
-    if given == GIVEN:
-        return lex.error(t, "too many arguments inside arenas")
-    column.write(given_source, given, from)
-    column.write(given_token, given, t)
-    column.write(given_next, given, nest_given[nest])
-    nest_given[nest] = given
+    column.put(given_source, given, from)
+    column.put(given_token, given, t)
+    column.put(given_next, given, column.at(nest_given, nest))
+    column.put(nest_given, nest, given)
     return given
 
 pub func argument(first: Int, stop: Int, ty: Int, mode: Int) -> Int
@@ -440,24 +420,25 @@ uses io:
     var level = 0
     if id != 0:
         level = arena_level(id)
-    if level < arena_depth && (nest_level[nest] < 0 || level < nest_level[nest]):
-        nest_level[nest] = level
+    if level < arena_depth &&
+       (column.at(nest_level, nest) < 0 || level < column.at(nest_level, nest)):
+        column.put(nest_level, nest, level)
     return give(-level, first)
 
 func check_given(from: Int, level: Int) -> Int
 uses io:
-    var i = column.read(node_given, from)
+    var i = column.at(node_given, from)
     while i != 0:
-        if !leaves_to(column.read(given_source, i), level):
-            return captive(column.read(given_token, i))
-        i = column.read(given_next, i)
+        if !leaves_to(column.at(given_source, i), level):
+            return captive(column.at(given_token, i))
+        i = column.at(given_next, i)
     return from
 
 // Called directly behind the instruction. A constructor has none.
 pub func finish_call(t: Int, id: Int, built: Bool) -> Int
 uses io:
-    let cells = nest_given[nest]
-    let level = nest_level[nest]
+    let cells = column.at(nest_given, nest)
+    let level = column.at(nest_level, nest)
     nest -= 1
     if !in_arena():
         return 0
@@ -468,7 +449,7 @@ uses io:
     if hole != 0:
         ir.detail(hole, node)
     if sym.borrowed_result(id):
-        column.write(node_marks, node, 1)
+        column.put(node_marks, node, 1)
     if level >= 0:
         check_given(node, level)
         make_outside(node)
@@ -504,8 +485,8 @@ uses io:
     if from == 0:
         return cells
     let i = give(from, first)
-    nest_given[nest] = column.read(given_next, i)
-    column.write(given_next, i, cells)
+    column.put(nest_given, nest, column.at(given_next, i))
+    column.put(given_next, i, cells)
     return i
 
 pub func joined(first: Int, cells: Int) -> Int
@@ -611,7 +592,7 @@ uses io:
     facts = column.release(facts)
     for i in 0..<(ir.pc() - 1):
         if ir.op(i) == 0 && ir.arg(i) == ir.ARENA_SITE:
-            if column.read(node_marks, ir.aux(i)) & 2 != 0 && separate():
+            if column.at(node_marks, ir.aux(i)) & 2 != 0 && separate():
                 ir.rewrite(i, ir.BARRIER, ir.ARENA_PAUSE, 0)
             else if separate():
                 // The hidden owners must know which values end with the region.
@@ -626,20 +607,20 @@ uses io:
         return suspended(node, id)
     if fact & KEEPS == 0 || !owner:
         return 0
-    if node == 0 || column.read(node_marks, node) & 4 != 0:
+    if node == 0 || column.at(node_marks, node) & 4 != 0:
         // Only the cleanup of a local value calls without a node.
         return lex.lifetime(sym.token(id), "a destructor keeps memory of an arena")
-    var i = column.read(node_given, node)
+    var i = column.at(node_given, node)
     while i != 0:
-        if !leaves_to(column.read(given_source, i), 0):
-            return lex.lifetime(column.read(given_token, i),
+        if !leaves_to(column.at(given_source, i), 0):
+            return lex.lifetime(column.at(given_token, i),
                 "region value cannot be given to a function that keeps it; use .copy()")
-        i = column.read(given_next, i)
+        i = column.at(given_next, i)
     return make_given(node)
 
 func suspended(node: Int, id: Int) -> Int
 uses io:
-    var t = column.read(node_token, node)
+    var t = column.at(node_token, node)
     if node == 0:
         t = sym.token(id)
     return lex.lifetime(t, "an arena cannot cover a suspension")

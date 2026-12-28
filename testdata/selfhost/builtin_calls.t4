@@ -11,10 +11,14 @@ import base.files as files
 import base.output as bin
 import base.paths as paths
 import base.spelling as str
+import check.atomic as atom
 import check.lexer as lex
 import commands.outline as outline
 import lib.core.process as proc
 import lib.core.wire as wire
+
+// Linux x64 with a runtime object. It uses the declarations of the condition `linked`.
+const LINKED: String = "linked"
 
 // One bit for each effect word.
 var words: [32]Int
@@ -45,7 +49,8 @@ func spelled(first: Int, end: Int) -> Int
 uses io:
     return str.intern(corpus.view(lex.begin(first), lex.end(end - 1) - lex.begin(first)))
 
-// A value for an argument of this type. `needs` are the effects of the value.
+// A value for an argument of this type. `needs` are the effects of the value. For `#` stands the
+// number of the argument, so each list has a variable of its own.
 struct Sample:
     text: String
     needs: String
@@ -54,6 +59,16 @@ func sample(ty: Int) -> Sample
 uses alloc, io, mem:
     if str.is(ty, "Int") || str.is(ty, "net.connect"):
         return Sample(text: "1", needs: "")
+    if str.is(ty, "i32"):
+        return Sample(text: "1", needs: "")
+    if str.is(ty, "u8"):
+        return Sample(text: "1u8", needs: "")
+    if str.is(ty, "u16"):
+        return Sample(text: "1u16", needs: "")
+    if str.is(ty, "i64"):
+        return Sample(text: "1i64", needs: "")
+    if str.is(ty, "cap.mem"):
+        return Sample(text: "core.cap_mem()", needs: "capability mem")
     if str.is(ty, "u32"):
         return Sample(text: "1u32", needs: "")
     if str.is(ty, "u64"):
@@ -67,13 +82,21 @@ uses alloc, io, mem:
     if str.is(ty, "String") || str.is(ty, "fs.read"):
         return Sample(text: "\"text\"", needs: "")
     if str.is(ty, "[]u8"):
-        return Sample(text: "bytes", needs: "alloc mem")
+        return Sample(text: "bytes#", needs: "alloc mem")
     if str.is(ty, "[]i32"):
-        return Sample(text: "items", needs: "alloc mem")
+        return Sample(text: "items#", needs: "alloc mem")
     if str.is(ty, "cap.io"):
         return Sample(text: "core.cap_io()", needs: "capability io")
     if str.is(ty, "actor"):
         return Sample(text: "core.self()", needs: "actors")
+    if str.is(ty, "actor.exit_reason"):
+        return Sample(text: "1", needs: "")
+    if str.is(ty, "task.i32"):
+        return Sample(text: "core.task_spawn_i32(\"work\")", needs: "runtime")
+    if str.is(ty, "task.group"):
+        return Sample(text: "core.task_group_open()", needs: "runtime")
+    if str.is(ty, "ptr"):
+        return Sample(text: "(0usize as ptr)", needs: "")
     errors.failure("no sample in builtin_calls.t4 for the type ", str.text(ty))
     return Sample(text: "", needs: "")
 
@@ -107,8 +130,42 @@ uses alloc, io, mem:
         // A function with a condition can stand in the file twice.
         if col.at(known, name) == 0:
             col.put(known, name, 1)
-            keep(name, at + 2, outline.field(row, 6))
+            if lex.is(at + 1, lex.LESS):
+                keep_family(at, outline.field(row, 6))
+            else:
+                keep(name, at + 2, outline.field(row, 6))
     col.release(known.handle)
+    return count
+
+// The type that T stands for.
+var held: Int
+
+// One call for each type and memory order that fit to the atomic operation.
+func keep_family(name: Int, end: Int) -> Int
+uses alloc, io, mem:
+    var first = name + 2
+    while !lex.is(first, lex.OPEN):
+        first += 1
+    var operation = first
+    while !lex.is(operation, lex.AS):
+        operation += 1
+    let op = lex.number(operation + 3)
+    let typed = lex.is(name + 3, lex.COMMA)
+    let kinds = [1, 4, 5, 7, 19]
+    for ty in kinds:
+        let size = atom.width(ty)
+        for order in 1..=5:
+            if !typed && ty != 1 || !atom.valid(1, op, size, size, order):
+                continue
+            held = str.literal(atom.type_name(ty))
+            let at = bin.pos()
+            str.emit(spelled(name, name + 1))
+            bin.byte0(95)
+            if typed:
+                str.emit(held)
+                bin.byte0(95)
+            bin.raw(atom.order_name(order))
+            keep(str.capture(at), first + 1, end)
     return count
 
 func keep(name: Int, first: Int, end: Int) -> Int
@@ -120,12 +177,16 @@ uses alloc, io, mem:
     var at = first
     while !lex.is(at, lex.CLOSE):
         at += 2
-        if lex.is(at, lex.INOUT):
+        if lex.is(at, lex.INOUT) || lex.is(at, lex.BORROW) || lex.is(at, lex.CONSUME):
             at += 1
         let begin = at
         while !lex.is(at, lex.COMMA) && !lex.is(at, lex.CLOSE):
             at += 1
         types[last] = spelled(begin, at)
+        if str.is(types[last], "T"):
+            types[last] = held
+        if lex.is(begin + 1, lex.LESS):
+            types[last] = str.literal("ptr")
         effects[count] = effects[count] | bits(sample(types[last]).needs)
         last += 1
         if lex.is(at, lex.COMMA):
@@ -146,8 +207,8 @@ uses alloc, io, mem:
 func write_call(i: Int) -> Int
 uses alloc, io, mem:
     let at = bin.pos()
-    var list = false
-    var numbers = false
+    var lists = 0
+    var numbers = 0
     bin.raw("        ")
     if !str.is(types[places[i]], "void"):
         bin.raw("let value = ")
@@ -156,22 +217,33 @@ uses alloc, io, mem:
     bin.byte0(40)
     let first = places[i] + 1
     for k in first..<places[i + 1]:
-        let value = sample(types[k])
-        list = list || value.text == "bytes"
-        numbers = numbers || value.text == "items"
+        let text = sample(types[k]).text
+        if text == "bytes#":
+            lists = lists | 1 << k - first
+        if text == "items#":
+            numbers = numbers | 1 << k - first
         if k != first:
             bin.raw(", ")
-        bin.raw(value.text)
+        for c in text:
+            if c == 35u8:
+                bin.number(k - first)
+            else:
+                bin.byte0(c as Int)
     bin.raw(")\n")
     let call = str.capture(at)
     bin.raw("func call_")
     str.emit(names[i])
     bin.raw("() -> Int")
     write_effects(effects[i])
-    if list:
-        bin.raw("    var bytes = core.make_u8(64)\n")
-    if numbers:
-        bin.raw("    var items = core.make_i32(64)\n")
+    for k in 0..<places[i + 1] - first:
+        if lists >> k & 1 != 0:
+            bin.raw("    var bytes")
+            bin.number(k)
+            bin.raw(" = core.make_u8(64)\n")
+        if numbers >> k & 1 != 0:
+            bin.raw("    var items")
+            bin.number(k)
+            bin.raw(" = core.make_i32(64)\n")
     bin.raw("    unsafe:\n")
     str.emit(call)
     return bin.raw("    return 0\n\n")
@@ -201,7 +273,7 @@ uses alloc, io, link, mem:
             needs = needs | effects[i]
             write_call(i)
             calls += 1
-    bin.raw("func main() -> Int")
+    bin.raw("func work() -> Int:\n    return 0\n\nfunc main() -> Int")
     write_effects(needs)
     bin.raw("    var sum = 0\n")
     for k in 0..<count:
@@ -212,6 +284,13 @@ uses alloc, io, link, mem:
     bin.raw("    return sum\n")
     t.write("calls.t4", str.capture(at))
     var cmd = t.command(t.cc())
+    if str.is(target, LINKED):
+        t.arg(cmd, "check")
+        t.arg(cmd, "--runtime-object")
+        t.path(cmd, paths.join(t.repo(), str.literal("testdata/selfhost/scheduler.object")))
+        t.arg(cmd, "calls.t4")
+        t.run(cmd, t.ANY)
+        return calls
     t.arg(cmd, "build")
     t.arg(cmd, "--target")
     t.path(cmd, target)
@@ -224,19 +303,29 @@ uses alloc, io, link, mem:
     t.run(cmd, t.ANY)
     return calls
 
-// The compiler says that a condition hides one of the names from this target.
+// The compiler says that a condition hides one of the names from this target, or that the runtime
+// object has no such function.
 func conceal() -> Bool
 uses io:
-    if t.occurrences(t.err(), "' is not available for this target") != 1:
+    if t.occurrences(t.err(), "' is not available for this target") != 0:
+        return conceal_named("'core.")
+    return conceal_named("missing required symbol '__tetra_")
+
+// The name begins behind the first place with this text and ends at the next quotation mark.
+func conceal_named(before: borrow String) -> Bool
+uses io:
+    if t.occurrences(t.err(), before) == 0:
         return false
     let text = str.text(t.err())
+    let mark = wire.text_view(before)
     var at = 0
-    while bin.compare(paths.slice(text, at, at + 6), wire.text_view("'core.")) != 0:
+    while bin.compare(paths.slice(text, at, at + mark.len), mark) != 0:
         at += 1
-    var end = at + 6
+    at += mark.len
+    var end = at
     while wire.view_byte(text, end) != 39:
         end += 1
-    let name = str.intern(paths.slice(text, at + 6, end))
+    let name = str.intern(paths.slice(text, at, end))
     for i in 0..<count:
         if names[i] == name && !hidden[i]:
             hidden[i] = true
@@ -250,42 +339,34 @@ uses alloc, io, link, mem:
     if !all:
         list = bits(served)
     for i in 0..<count:
-        hidden[i] = false
+        // Only the presenter of the package tetra-surface can map a frame. Its tests do.
+        hidden[i] = str.is(names[i], "surface_host_v2_frame_mapping")
     let name = str.literal(target)
     var calls = build(name, list, all)
-    while t.status() != 0 && !all && conceal():
+    while t.status() != 0 && (!all || str.is(name, LINKED)) && conceal():
         calls = build(name, list, all)
     if t.status() != 0:
         t.log(target, 0)
         errors.failure("the calls for this target do not build: ", str.text(t.err()))
     return t.log(target, calls)
 
-// A program with a runtime of its own uses the declarations of the condition `linked`.
-func linked() -> Int
-uses alloc, io, link, mem:
-    var cmd = t.command(t.cc())
-    t.arg(cmd, "check")
-    t.arg(cmd, "--runtime-object")
-    t.path(cmd, paths.join(t.repo(), str.literal("testdata/selfhost/scheduler.object")))
-    t.arg(cmd, "calls.t4")
-    return t.run(cmd, 0)
-
 func main() -> Int
 uses alloc, io, islands, link, mem:
     t.enter(t.open("builtin-calls", 2))
     load(paths.join(t.repo(), str.literal("tetra-compiler/runtime/builtins.t4")))
-    // The effects that a target serves. Linux serves everything.
+    // The effects that a target serves. Linux x64 serves everything.
     try_target("linux-x64", "*")
-    linked()
-    try_target("linux-x86", "*")
-    try_target("linux-x32", "*")
+    try_target(LINKED, "*")
+    let system = "actors alloc capability io mem runtime"
+    try_target("linux-x86", system)
+    try_target("linux-x32", system)
     try_target("windows-x64", "alloc mem actors runtime")
     try_target("macos-x64", "alloc mem actors runtime")
     try_target("linux-arm64", "alloc mem")
     try_target("macos-arm64", "alloc mem")
     try_target("linux-riscv64", "")
     try_target("wasm32-wasi", "alloc mem")
-    try_target("wasm32-web", "alloc mem")
+    try_target("wasm32-web", "alloc mem surface")
     try_target("x86_64-freestanding", "")
     try_target("i386-freestanding", "")
     try_target("aarch64-freestanding", "")

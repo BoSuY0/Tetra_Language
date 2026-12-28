@@ -3,8 +3,6 @@
 module opt.lanes
 
 import check.code as ir
-import base.cpu as cpu
-import base.host as host
 import check.symbols as sym
 
 pub const STRIDE: Int = 5
@@ -12,7 +10,7 @@ pub const STRIDE: Int = 5
 pub func wide(ty: Int) -> Bool:
     return ty == 5 || ty == 8 || ty == sym.F64
 
-func available(t: Int, ty: Int, x64: Bool) -> Int:
+func available(t: Int, ty: Int) -> Int:
     if sym.floating(ty):
         if wide(ty):
             return 2
@@ -25,24 +23,16 @@ func available(t: Int, ty: Int, x64: Bool) -> Int:
         return 4
     if wide(ty) || t != ir.MUL:
         return 0
-    if !x64:
-        return 4
-    if host.isa() >= cpu.AVX512:
-        return 16
-    if host.isa() == cpu.AVX2:
-        return 8
-    if host.isa() == cpu.SSE41:
-        return 4
-    return 0
+    return 4
 
-pub func group(pc: Int, x64: Bool) -> Int:
+pub func group(pc: Int) -> Int:
     let shape = -ir.aux(pc)
     if !sym.vector(shape) || pc + STRIDE * 2 > ir.pc() || ir.op(pc + 4) != ir.BINARY:
         return 0
     let lane = sym.argtype(shape - 32, 0)
     let op = ir.arg(pc + 4)
     let first = ir.arg(pc + 1)
-    var n = available(op, lane, x64)
+    var n = available(op, lane)
     while n > 0 && first + n > sym.size(shape - 32):
         n = n / 2
     if n < 2 || first < 0 || first & 1 != 0 || pc + STRIDE * n > ir.pc():

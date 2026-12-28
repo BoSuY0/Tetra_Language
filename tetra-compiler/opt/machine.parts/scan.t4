@@ -118,7 +118,7 @@ uses io:
     var from = 0
     if fixed:
         from = frame
-    return learn(v, HOME, -(from + (k + 1) * 8))
+    return learn(v, HOME, -(from + (k + 1) * room))
 
 // Several blocks go to this one, and the value waits in its home at the end of the first of them.
 // Bringing it back in front of the block would need code of its own on that way.
@@ -154,7 +154,8 @@ uses io:
         lowest = (from & -4) + 4
     var k = barrier_at
     let end = span(s, END)
-    var r = upcoming(s, from)
+    // A node that finds no register for the value now reads it from its home.
+    var r = upcoming(s, lowest)
     while r != 0 && read_at(r) < end:
         while barrier(k) < read_at(r):
             k += 1

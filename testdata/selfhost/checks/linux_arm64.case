@@ -67,5 +67,7 @@ $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes linux-arm64 1 {KIND} 0 {R
 . shapes option.function 102
 = stories of lists of records
 . shapes slice.record.text 90
-= stories of every type of the language
-. shapes types 83
+= stories of every type of the language, first half
+. shapes types.0 43
+= stories of every type of the language, second half
+. shapes types.1 40

@@ -1,0 +1,30 @@
+// Lists `[]T` that have a value in every element.
+// Effects: alloc, mem
+// ```tetra doctest
+// func sample() -> Int
+// uses alloc, mem:
+//     var names = lib.core.collections.list.filled<String>(2, "none")
+//     lib.core.collections.list.push(names, "last")
+//     return names.len
+// ```
+module lib.core.collections.list
+
+import lib.core.collections.storage as storage
+
+// Every element gets its own copy of the value. `core.collection_new<T>(count)` alone gives
+// elements without a value, and reading one of them ends the program.
+pub func filled<T>(count: Int, value: borrow T) -> []T
+uses alloc, mem:
+    var items = core.collection_new<T>(count)
+    for i in 0..<items.len:
+        items[i] = value.copy()
+    return items
+
+// Each call can move all elements. A list that grows by many elements is a `vector.Vec<T>`, and
+// `vector.take_list` ends its growth.
+pub func push<T>(items: inout []T, value: move T) -> Int
+uses alloc, mem:
+    let used = items.len
+    storage.resize<T>(items, used, used + 1)
+    items[used] = value
+    return items.len

@@ -5,8 +5,8 @@ module base.column
 import lib.sys.linux as linux
 import base.errors as errors
 
-// The size of a mapping is an Int.
-const MOST: Int = 536870910
+// The number of an entry is an Int.
+const MOST: Int = 2147483000
 
 pub func reserve(n: Int) -> ptr
 uses io:
@@ -19,13 +19,17 @@ uses io:
 func allocate(n: Int, mode: u64) -> ptr
 uses io:
     if n < 1 || n > MOST:
-        errors.fail("a table holds 1 to 536870910 entries")
-    let bytes = ((n + 1) * 4) as usize
+        errors.fail("a table holds 1 to 2147483000 entries")
+    let bytes = (n as usize + 1usize) * 4usize
     let flags = mode | linux.MAP_ANONYMOUS as u64
     let access = (linux.PROT_READ | linux.PROT_WRITE) as u64
     let rc = linux.mmap(0usize, bytes, access, flags, -1i64, 0u64)
     if rc <= 0i64:
         errors.fail("cannot allocate compiler column")
+    // A large table can be nearly empty. MADV_NOHUGEPAGE keeps one entry from taking 2 MiB. It is a
+    // hint, so its result does not matter.
+    if bytes >= 2097152usize:
+        linux.syscall3(28u64, rc as u64, bytes as u64, 15u64)
     unsafe:
         __method.write(rc as *mut Int, n)
         return rc as ptr
@@ -103,6 +107,8 @@ uses io:
             return table
         release(table)
     while room < n:
+        if room > MOST / 2:
+            return reserve(n)
         room *= 2
     return reserve(room)
 
@@ -130,7 +136,7 @@ pub func release(handle: ptr) -> ptr
 uses io:
     let nil: ptr = 0
     if handle != nil:
-        let bytes = ((count(handle) + 1) * 4) as usize
+        let bytes = (count(handle) as usize + 1usize) * 4usize
         unsafe:
             if linux.munmap(handle as usize, bytes) != 0i64:
                 errors.fail("cannot release compiler column")
@@ -141,22 +147,34 @@ uses io:
 pub struct Table:
     pub handle: ptr
 
-pub func at(table: Table, i: Int) -> Int
-uses io:
+pub func at(table: Table, i: Int) -> Int:
+    if holds(table.handle, i):
+        return get(table.handle, i)
+    return start[beyond(i)]
+
+func holds(handle: ptr, i: Int) -> Bool:
     let nil: ptr = 0
-    if table.handle == nil || i >= count(table.handle):
-        return 0
-    return read(table.handle, i)
+    unsafe:
+        return handle != nil && i as u32 < __method.read(handle as *const Int) as u32
+
+// Only a number below zero is wrong here, and it stops the program.
+var start: [1]Int
+
+func beyond(i: Int) -> Int:
+    if i < 0:
+        return i
+    return 0
 
 pub func put(table: inout Table, i: Int, value: Int) -> Int
 uses io:
-    let nil: ptr = 0
-    if table.handle == nil || i >= count(table.handle):
+    if holds(table.handle, i):
+        return set(table.handle, i, value)
+    if value != 0 || i < 0:
         table.handle = grown(table.handle, i)
-    return write(table.handle, i, value)
+        write(table.handle, i, value)
+    return value
 
-pub func at64(table: Table, i: Int) -> i64
-uses io:
+pub func at64(table: Table, i: Int) -> i64:
     return at(table, i * 2) as u32 as i64 | at(table, i * 2 + 1) as i64 << 32
 
 pub func put64(table: inout Table, i: Int, value: i64) -> i64
@@ -179,9 +197,12 @@ uses io:
             break
         room *= 2
     if room <= i || room <= n:
-        errors.fail("a table needs more than 536870910 entries")
+        errors.fail("a table needs more than 2147483000 entries")
     let next = reserve(room)
+    // An entry that is zero must not take memory.
     for k in 0..<n:
-        write(next, k, read(handle, k))
+        let value = get(handle, k)
+        if value != 0:
+            set(next, k, value)
     release(handle)
     return next

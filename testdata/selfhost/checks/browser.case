@@ -93,7 +93,7 @@ $ /usr/bin/cmp page.wasm "studio #1.wasm"
 + say('drawn', drawn.putImageData > 0, drawn.drawImage > 0, drawn.fill + drawn.fillRect > 0);
 $ {page} @/testdata/selfhost/web_probe.html "script page.js"
 ^ ^fetch page.surface-v2-text.wasm\nrun throws Error: .*SHA-256 mismatch.*\n\
-  instance 8 131072 0.125\n\
+  instance 8 65536 0.0625\n\
   tetra.runtime.scalar_trap_v1\n\
   tetra_surface_runtime_v2.__tetra_surface_v2_text_capabilities\n\
   tetra_surface_web_v1.tetra_surface_web\n\
@@ -304,18 +304,48 @@ x refused.wasm
 +     unsafe:
 +         return tetra_surface_web_poll_frame(0i64)
 . refused C calls require
-= the same memory after a million builds and drops of each kind, in each call
-$ tetra build --target wasm32-web -o values.wasm @/testdata/selfhost/constant_memory.t4
+# A page ends after a minute, so each page builds and drops one kind of value.
+( kind NUMBER
+: values.t4
++ module values
++
++ import testdata.selfhost.constant_memory as memory
++
++ @export("kind")
++ func kind(number: Int, count: Int) -> Int
++ uses alloc, io, mem:
++     return memory.measure_kind(number, count)
++
++ func main() -> Int:
++     return 0
+. web values.t4 values
 : values.js
 + const { instantiateTetra } = await load('values.mjs');
 + const sizes = [];
 + const adapter = await instantiateTetra(undefined, null, null, null, await bytes('values.wasm'),
 +   { stdout() {} });
 + const app = adapter.instance.exports;
++ // The large block that finds room can move once, behind the first small ones.
++ app.kind({NUMBER}, 2000);
 + for (let i = 0; i < 2; i++) {
-+   say('status', app.tetra_main());
++   say('status', app.kind({NUMBER}, 1000000));
 +   sizes.push(app.memory.buffer.byteLength);
 + }
 + say('same', sizes[0] === sizes[1], sizes[0] < 4194304);
 $ {page} @/testdata/selfhost/web_probe.html "script values.js"
 " status 0\nstatus 0\nsame true true\n
+)
+= the same memory after a million builds and drops of texts, in each call
+. kind 0
+= the same memory after a million builds and drops of lists, in each call
+. kind 1
+= the same memory after a million builds and drops of records, in each call
+. kind 2
+= the same memory after a million builds and drops of choices, in each call
+. kind 3
+= the same memory after a million builds and drops of closures, in each call
+. kind 4
+= the same memory after a million builds and drops of borrowed, in each call
+. kind 5
+= the same memory after a million builds and drops of addresses, in each call
+. kind 6

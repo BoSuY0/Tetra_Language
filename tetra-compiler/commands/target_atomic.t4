@@ -24,7 +24,7 @@ uses io:
     var width = 1
     while width <= maximum:
         var operation = 1
-        while operation <= atom.WEAK:
+        while operation <= atom.FENCE:
             var order = 1
             while order <= 5:
                 var expected = true
@@ -110,9 +110,9 @@ func narrow(opcode: Int, word: Bool) -> Bool:
     bin.triple(0x89, 0xc3, opcode)
     bin.pair(0xd9, 0xf0)
     if word:
-        bin.triple(0x66, 0x0f, 0xb1)
+        bin.triple(0x66, 0xf, 0xb1)
     else:
-        bin.pair(0x0f, 0xb0)
+        bin.pair(0xf, 0xb0)
     bin.pair(0x1a, 0x75)
     let found = probe.find(object.code(), bin.tail(mark)) >= 0
     bin.rewind(mark)
@@ -139,8 +139,8 @@ uses io:
     if !cas32 || !add32 || probe.id() != 14 && (!cas64 || !add64):
         return str.literal("missing atomic CAS or XADD")
     if !object.contains("\x86\x0a") || !object.contains("\x66\x87\x0a") ||
-       !narrow(0x23, false) || !narrow(0x0b, false) || !narrow(0x33, false) ||
-       !narrow(0x23, true) || !narrow(0x0b, true) || !narrow(0x33, true):
+       !narrow(0x23, false) || !narrow(0xb, false) || !narrow(0x33, false) ||
+       !narrow(0x23, true) || !narrow(0xb, true) || !narrow(0x33, true):
         return str.literal("missing narrow exchange or bitwise CAS loop")
     return 0
 
@@ -188,7 +188,7 @@ uses io:
         issue = invalid("fetch_add_i32_consume(p, 1, mem)",
             "unsupported atomic memory order 'consume'")
     if issue == 0:
-        issue = invalid("nand_i32_relaxed(p, 1, mem)", "unsupported atomic operation 'nand'")
+        issue = invalid("nand_i32_relaxed(p, 1, mem)", "unsupported core operation")
     if issue == 0 && probe.id() == 14:
         issue = invalid("load_i64_acquire(p, mem)", "unsupported atomic width 64 bits")
     return issue

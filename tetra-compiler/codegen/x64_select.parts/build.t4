@@ -126,8 +126,14 @@ func lower_run(r: Int) -> Int
 uses io:
     var i = run(r, BEGIN)
     let end = run(r, TAIL)
+    // Some objects end with the branch in front of this run.
+    if washing:
+        wash(i - 1, i - 1)
     while i < end:
-        i = lower(i) + 1
+        let next = lower(i) + 1
+        if washing:
+            wash(i, next - 1)
+        i = next
     here = end
     return i
 
@@ -225,6 +231,7 @@ uses io:
     var turn = run(r, TURN)
     var last = r
     if turn == GOES:
+        enter_loop(r)
         last = repeated_test(r)
         turn = run(last, TURN)
     if turn == RETURNS:
@@ -289,7 +296,7 @@ func take_words() -> Int
 uses io:
     let first = machine.count()
     let results = abi.result_words(caller)
-    for j in 0..<abi.passed_words(ir.arguments(), results):
+    for j in 0..<abi.arrivals(caller, ir.arguments(), results):
         take_word(j, TAKE + j)
     if ir.has_environment():
         take_word(-1, TAKE_LAST)
@@ -313,16 +320,22 @@ uses io:
             live = run(r, NUMBER)
             falls = falls || run(r, TO) == run_count || run(r, TAKEN) == run_count
     trap_block = live + 1
-    machine.open(commons, ir.arg(head), host.debug(), host.debug() || host.memory_holders())
+    let stays = host.debug() || host.memory_holders()
+    if halved:
+        machine.open(commons * 2, object_bytes, host.debug(), stays, 4)
+    else:
+        machine.open(commons, object_bytes, host.debug(), stays, 8)
     for k in 0..<touched_count:
         let word = get(touched, k)
         if cell(word) & VALUES == SINGLE | USED:
-            machine.settle(get(numbers, word), offset_of(word))
+            settle_word(get(numbers, word), offset_of(word))
     here = head
     machine.block()
     block_start = 0
     emit(START, 0, 0, 0, 0, 0, 0)
     take_words()
+    if washing:
+        wash(head, head)
     if region != 0:
         emit(OPEN_REGION, region_mark, 0, 0, 0, region, 0)
     if region_paused:
@@ -349,5 +362,15 @@ uses io:
         emit(TRAP, 0, 0, 0, 0, 0, 0)
         machine.assign(b, machine.TO, machine.count())
         link(b, -1, -1)
+    if halved:
+        halve_nodes()
     machine.allocate()
     return machine.count()
+
+// The home of a variable, which has two halves on x86.
+func settle_word(v: Int, at: Int) -> Int:
+    if !halved:
+        return machine.settle(v, at)
+    let home = place_offset(frame_base(at), at)
+    machine.settle(v + commons, home + 4)
+    return machine.settle(v, home)

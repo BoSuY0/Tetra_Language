@@ -89,73 +89,6 @@ func declare(
 uses io:
     return entry(str.literal(name), wire.text_view(params), result, effects, flags)
 
-func ordered(
-    op: Int,
-    verb: borrow String,
-    ty: borrow String,
-    size: Int,
-    order: Int,
-    suffix: borrow String
-) -> Int
-uses io:
-    // Use the release x64 model for the union of supported order/width pairs.
-    if !atomic.valid(1, op, size, size, order):
-        return 0
-    let at = bin.pos()
-    bin.raw("atomic_")
-    bin.raw(verb)
-    bin.byte0(95)
-    if op != atomic.FENCE:
-        bin.raw(ty)
-        bin.byte0(95)
-    bin.raw(suffix)
-    let name = str.capture(at)
-    if op != atomic.FENCE:
-        bin.raw("ptr ")
-        if op != atomic.LOAD:
-            bin.raw(ty)
-            bin.byte0(32)
-        if op == atomic.CAS || op == atomic.WEAK:
-            bin.raw(ty)
-            bin.byte0(32)
-    bin.raw("cap.mem")
-    let params = str.capture(at)
-    return entry(name, str.text(params), ty, "mem", ALWAYS)
-
-func orders(op: Int, verb: borrow String, ty: borrow String, size: Int) -> Int
-uses io:
-    ordered(op, verb, ty, size, 4, "acq_rel")
-    ordered(op, verb, ty, size, 2, "acquire")
-    ordered(op, verb, ty, size, 1, "relaxed")
-    ordered(op, verb, ty, size, 3, "release")
-    return ordered(op, verb, ty, size, 5, "seq_cst")
-
-func widths(op: Int, verb: borrow String) -> Int
-uses io:
-    orders(op, verb, "i32", 4)
-    orders(op, verb, "i64", 8)
-    orders(op, verb, "ptr", 8)
-    orders(op, verb, "u16", 2)
-    return orders(op, verb, "u8", 1)
-
-func atomics() -> Int
-uses io:
-    let before = count
-    widths(atomic.CAS, "compare_exchange")
-    widths(atomic.WEAK, "compare_exchange_weak")
-    widths(atomic.SWAP, "exchange")
-    orders(atomic.FENCE, "fence", "i32", 0)
-    widths(atomic.ADD, "fetch_add")
-    widths(atomic.AND, "fetch_and")
-    widths(atomic.OR, "fetch_or")
-    widths(atomic.SUB, "fetch_sub")
-    widths(atomic.XOR, "fetch_xor")
-    widths(atomic.LOAD, "load")
-    widths(atomic.STORE, "store")
-    if count - before != 235:
-        return errors.fail("unexpected atomic builtin coverage")
-    return count
-
 pub func emit() -> Int
 uses io:
     str.start()
@@ -165,6 +98,6 @@ uses io:
     load_declared()
     declarations()
     write_declared(0)
-    if count != 486:
+    if count != 488:
         return errors.fail("unexpected builtin coverage")
     return json.close()

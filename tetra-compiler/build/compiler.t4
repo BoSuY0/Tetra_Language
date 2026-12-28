@@ -43,7 +43,9 @@ import link.tsir as tsir
 import link.units as units
 import opt.aggregates as aggregates
 import opt.ranges as ranges
+import opt.slots as slots
 import check.stack as stack
+import check.stops as stops
 import opt.placement as placement
 import opt.columns as columns
 import opt.elements as elements
@@ -53,6 +55,7 @@ import base.launcher as launcher
 import base.timing as timing
 import base.corpus as corpus
 import base.errors as errors
+import base.finder as finder
 import base.generated as generated
 import base.reports as reports
 import base.targets as targets
@@ -108,13 +111,16 @@ uses io:
             app.validate()
         started = timing.tick()
         flow.check()
-        // The errors of a library come first, then the missing program.
+        // The errors of a library come first, then the missing program. A check of one named module
+        // that is no entry of a project ends here, as nothing is there to link.
         if sym.entry() == 0 && needs_main && standalone:
-            return errors.fail("missing main")
+            if !sym.named_unit(1) || finder.by_project() || !host.omit_link(false):
+                return errors.fail("missing main")
     if cases.listing():
         return 0
     stack.verify()
     selection.validate()
+    stops.settle()
     reachability.select()
     placement.descriptors()
     aggregates.plan()
@@ -183,6 +189,7 @@ uses io:
         cpu_receipt.prepare()
     if host.testing() && test_cache.load():
         return 0
+    slots.rearrange()
     let result = generate()
     if host.testing() && result == 0:
         test_cache.save()

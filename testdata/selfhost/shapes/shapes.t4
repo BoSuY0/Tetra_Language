@@ -8,7 +8,8 @@
 //   "bash WORK/run.sh PROGRAM" must start a program.
 //   KIND is one kind, like text or record.slice.text, "short" for all bases
 //   and all pairs with a wrapper, or "all" for chains of two wrappers too.
-//   "short.0" and "short.1" are the two halves of "short".
+//   "short.0" and "short.1" are the two halves of "short", "types.0" and
+//   "types.1" those of "types".
 //   Marks in kinds.txt: "=" a base, "+" a wrapper, "-" a base that belongs to
 //   no group. Such a base runs only by its name and has its own limits.
 //   Each story in stories.txt has the mark "=".
@@ -664,9 +665,9 @@ func enumerate() -> Int
 uses io, link:
     let complete = same(wanted, w.text_view("all"))
     half = -1
-    if same(wanted, w.text_view("short.0")):
+    if same(wanted, w.text_view("short.0")) || same(wanted, w.text_view("types.0")):
         half = 0
-    if same(wanted, w.text_view("short.1")):
+    if same(wanted, w.text_view("short.1")) || same(wanted, w.text_view("types.1")):
         half = 1
     let every = complete || same(wanted, w.text_view("types"))
     grouped = every || half >= 0 || same(wanted, w.text_view("short"))

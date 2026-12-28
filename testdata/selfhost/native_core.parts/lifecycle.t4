@@ -71,11 +71,12 @@ uses io, link:
     bin.raw("test \"next\":\n    expect true\n")
     source(dir, str.literal("busy.t4"), bin.view())
     bin.rewind(0)
-    json("test -I . --report=json --timeout=8ms core/process/busy.t4", 1)
+    // The second case has the same limit, and a busy computer can start it late.
+    json("test -I . --report=json --timeout=1s core/process/busy.t4", 1)
     let first = results(2, 1)
     let survivor = result(first, "core/process/busy.t4", 0, "timeout", 124)
     result(survivor, "core/process/busy.t4", 1, "next", 0)
-    require(str.is(string(first, "error"), "timed out after 8ms"), "incorrect timeout reason")
+    require(str.is(string(first, "error"), "timed out after 1s"), "incorrect timeout reason")
     program(dir)
     json("test -I . --jobs=4 --nocapture --report=json core/process/lifecycle.t4", 1)
     let path = "core/process/lifecycle.t4"

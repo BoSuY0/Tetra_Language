@@ -15,7 +15,8 @@ contract remains future scope. Check a source file with the native CLI:
 ## Modules And Functions
 
 Source files define modules, imports, functions, declarations, and tests. Use `./tetra check <file>`
-for fast feedback and `./tetra fmt --check <paths>` to verify formatting without rewriting files.
+for fast feedback: it reports the first error of each function, and also takes a named module
+without `main`. Use `./tetra fmt --check <paths>` to verify formatting without rewriting files.
 
 Module imports support namespace aliases and selective public imports:
 
@@ -40,6 +41,33 @@ v1.0 guarantees remain outside the current profile.
 The supported Flow surface includes ordinary blocks, conditionals, loops, test blocks, and
 release-covered match forms. Any syntax that still emits a planned-feature diagnostic is not part of
 the final v1.0 support claim until the release gate has evidence for it.
+
+In a `match` or a `catch`, `case let name:` names the whole value. It completes the arms, and the
+name can hand the value on:
+
+```tetra
+func half(n: Int) -> Int throws String:
+    if n % 2 != 0:
+        throw "odd"
+    return n / 2
+
+func quarter(n: Int) -> Int throws String:
+    let once = catch half(n):
+    case let error:
+        throw error
+    return try half(once)
+```
+
+A function literal takes its types, its error and its effects from the parameter that it goes to:
+
+```tetra
+func twice(n: Int, change: fn(Int) -> Int throws String) -> Int throws String:
+    return try change(try change(n))
+
+func quarters(n: Int) -> Int throws String:
+    return try twice(n, fn(part):
+        return try half(part))
+```
 
 ## Callable And Preview Boundaries
 

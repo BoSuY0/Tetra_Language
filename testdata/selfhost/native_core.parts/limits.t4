@@ -26,7 +26,7 @@ func width(file: Int, index: Int, bytes: Int) -> Int:
 func write_cases(dir: Int, file: Int, count: Int, bytes: Int) -> Int
 uses io:
     let name = str.join(number(file), ".t4", 0)
-    // Match the reference's below-limit suffix and above-limit extra row.
+    // A file with one test less or more than the old table of 4,096 tests works too.
     var first = 0
     if count == 4095:
         first = 1
@@ -59,7 +59,9 @@ uses io, link:
             bin.raw(".t4:")
             bin.number(i)
             bin.byte0(32)
-            if length == 4095:
+            if i == 4096:
+                bin.raw("extra")
+            else if length == 4095:
                 label(i + 1, 128)
             else:
                 label(i, width(f, i, bytes))
@@ -74,7 +76,7 @@ uses io, link:
     write_cases(dir, 0, 4095, 128)
     boundary(1, 4095, 128, "")
     write_cases(dir, 0, 4097, 128)
-    boundary(1, 4097, 128, "test limit reached")
+    boundary(1, 4097, 128, "")
     for i in 1..<8:
         write_cases(dir, i, 4096, 128)
     write_cases(dir, 0, 4095, 128)

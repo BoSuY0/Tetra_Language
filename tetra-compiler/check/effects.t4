@@ -41,12 +41,16 @@ pub func emit(mask: Int, json: Bool) -> Int:
         return bin.pos()
     if json:
         bin.byte0(91)
+        names(mask, true)
+        bin.byte0(93)
     else:
         bin.raw(" uses ")
-    var i: Int = 0
+        names(mask, false)
+    return bin.pos()
+
+pub func names(mask: Int, json: Bool) -> Int:
     var separator = false
-    while i < 14:
-        let bit = MASKS[i]
+    for bit in MASKS:
         if mask & bit != 0:
             if separator:
                 bin.byte0(44)
@@ -58,7 +62,4 @@ pub func emit(mask: Int, json: Bool) -> Int:
             bin.raw(effect(bit))
             if json:
                 bin.byte0(34)
-        i += 1
-    if json:
-        bin.byte0(93)
-    return bin.pos()
+    return mask

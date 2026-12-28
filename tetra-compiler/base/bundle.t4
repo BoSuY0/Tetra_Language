@@ -174,8 +174,11 @@ uses io:
     if load():
         let index = catalog()
         for i in 0..<count:
-            let item = entry(index, records[i])
-            if same(path, item.path):
+            // The path of a row begins at a fixed place, so most rows need one look at its end.
+            let start = records[i] + 74
+            if start + path.len < index.len && wire.view_byte(index, start + path.len) == 10 &&
+               same(path, region(index, start, path.len)):
+                let item = entry(index, records[i])
                 let data = payload(i, item)
                 if !valid(item, data):
                     stream.fail("corrupt bundled compiler asset")

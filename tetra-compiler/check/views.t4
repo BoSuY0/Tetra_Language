@@ -50,34 +50,78 @@ const ELEMENT: Int = 262144
 const LENT: Int = 16384
 const PAUSED: Int = 65536
 const LOCAL_LOAN: Int = 131072
-const FLAGS: Int = 16383 | LENT | SHARED | PAUSED | LOCAL_LOAN
-const INPUT_SHIFT: Int = 18
-const NODES: Int = 131071
+// The value has a list that a global has as well. Any function can change its elements. The flag
+// of a binding has the same bit.
+const OF_GLOBAL_LIST: Int = 524288
+const FLAGS: Int = 16383 | LENT | SHARED | PAUSED | LOCAL_LOAN | OF_GLOBAL_LIST
 var sources: Int
 var producer: Int
-// The low bits describe the result. The high bits are a stack mark
-// so that an index, scalar subexpression or deep copy can discard its inputs.
-var inputs: [4096]Int
+// The inputs of the expression form a stack, so that an index, a scalar subexpression or a deep
+// copy can discard its own.
+var input_count: Int
+var inputs: column.Table
 // The name of each input in the text, or zero.
-var input_names: [4096]Int
-var moved_fields: [256]Int
+var input_names: column.Table
+var moved_fields: column.Table
 var moved: Int
 var return_parameter: Int
 var adopting: Int
 var result_count: Int
-var result_inputs: [4096]u16
+var result_inputs: column.Table
 
-pub func mark() -> u64:
-    return carried as u64 << 49 | producer as u64 << 32 | sources as u64
+// The states of this function that a mark names. A state with flags alone is its own mark.
+var states: column.Table
+var state_count: Int
+const STATE: Int = 4
+
+pub func mark() -> u64
+uses io:
+    if carried == 0 && producer == 0 && input_count == 0:
+        return sources as u64
+    if state_count == 0 || !current_state(state_count):
+        state_count += 1
+        let row = state_count * STATE
+        column.put(states, row, sources)
+        column.put(states, row + 1, input_count)
+        column.put(states, row + 2, producer)
+        column.put(states, row + 3, carried)
+    return state_count as u64 << 32
+
+func current_state(n: Int) -> Bool:
+    let row = n * STATE
+    return column.at(states, row + 3) == carried && column.at(states, row) == sources &&
+        column.at(states, row + 1) == input_count && column.at(states, row + 2) == producer
+
+func known(value: u64, part: Int) -> Int:
+    let row = (value >> 32) as Int
+    if row == 0:
+        return 0
+    return column.at(states, row * STATE + part)
+
+func flags_at(value: u64) -> Int:
+    if value >> 32 == 0u64:
+        return value as Int
+    return known(value, 0)
+
+func unchanged(before: u64) -> Bool:
+    if before >> 32 == 0u64:
+        return carried == 0 && producer == 0 && input_count == 0 && sources == before as Int
+    return current_state((before >> 32) as Int)
 
 func state(value: Int) -> Int:
     sources = value
     return sources
 
 pub func restore(value: u64) -> Int:
-    producer = (value >> 32) as Int & NODES
-    carried = list(value)
-    return state(value as Int)
+    if value >> 32 == 0u64:
+        input_count = 0
+        producer = 0
+        carried = 0
+        return state(value as Int)
+    input_count = known(value, 1)
+    producer = known(value, 2)
+    carried = known(value, 3)
+    return state(known(value, 0))
 
 pub func borrow() -> Int:
     return state(sources | loans.BORROWED)
@@ -112,13 +156,14 @@ pub func taken() -> Bool:
 
 pub func extract(ty: Int) -> Int:
     let loans0 = carried
+    let listed = sources & OF_GLOBAL_LIST
     restore(0)
     carried = loans0
     if ty == 3:
         return text_copy()
     if sym.callable(ty):
         return owned_environment()
-    return state(TAKEN)
+    return state(TAKEN | listed)
 
 // The value will have shares of all its texts. It still tells where they come from.
 pub func own_texts() -> Int:
@@ -153,6 +198,10 @@ pub func adopt(value: Int) -> Int:
 pub func adopts() -> Int:
     return adopting
 
+// Whether a global can have a list of this binding as well.
+pub func names_global_list(id: Int) -> Bool:
+    return sym.source_flags(id) & OF_GLOBAL_LIST != 0
+
 pub func shared_text(id: Int) -> Bool:
     return sym.source_flags(id) & ALIASED_TEXT != 0 || places.shares_text(id)
 
@@ -167,7 +216,7 @@ pub func unknown_text(id: Int) -> Bool:
         sym.view(id) == 0 && sym.origin(id) == 0
 
 pub func private_result() -> Bool:
-    return sources & (REFERENCES | GLOBAL | LITERAL) == 0 && sources >> INPUT_SHIFT == 0
+    return sources & (REFERENCES | GLOBAL | LITERAL) == 0 && input_count == 0
 
 // The same, and no other owner has lent a part of it.
 pub func new_result() -> Bool:
@@ -187,7 +236,7 @@ pub func from_caller() -> Bool:
 
 // Program text needs no owner, so a literal can take an owned place.
 pub func private_text() -> Bool:
-    return sources & (REFERENCES | GLOBAL) == 0 && sources >> INPUT_SHIFT == 0
+    return sources & (REFERENCES | GLOBAL) == 0 && input_count == 0
 
 pub func new_text() -> Bool:
     return private_text() && sources & SHARED == 0
@@ -195,7 +244,7 @@ pub func new_text() -> Bool:
 // Whether the value since this mark names nothing. A value that has got storage of its own also
 // drops the inputs of the arguments before it, until combine() puts them back.
 func names_nothing(before: u64) -> Bool:
-    return sources >> INPUT_SHIFT <= before as Int >> INPUT_SHIFT
+    return input_count <= inputs_at(before)
 
 // The same for one argument, next to the inputs of the earlier ones.
 pub func unowned_text(before: u64) -> Bool:
@@ -203,8 +252,8 @@ pub func unowned_text(before: u64) -> Bool:
 
 // The record keeps the String that one of its fields names.
 pub func text_field() -> Int:
-    if sources & REFERENCES == loans.BORROWED && sources >> INPUT_SHIFT == 1 &&
-       sym.source_flags(inputs[0]) & ELEMENT != 0:
+    if sources & REFERENCES == loans.BORROWED && input_count == 1 &&
+       sym.source_flags(column.at(inputs, 0)) & ELEMENT != 0:
         // The variable of a loop has a list of its function. A new owner of the text gets a share.
         unborrow()
     if sources & REFERENCES != 0:
@@ -215,9 +264,9 @@ pub func text_field() -> Int:
 pub func lending(ty: Int) -> Int:
     let id = sym.current()
     if sym.record(ty) && sym.carries_view(ty, 0) && !sym.borrowed_result(id):
-        for i in 0..<sources >> INPUT_SHIFT:
+        for i in 0..<input_count:
             for k in 0..<sym.size(id):
-                if sym.mode(id, k) != 3 && sym.derived(inputs[i], 65537 + k):
+                if sym.mode(id, k) != 3 && sym.derived(column.at(inputs, i), 65537 + k):
                     sym.lend_slice(id)
     if !textual(ty, 0) || private_text():
         return 0
@@ -254,8 +303,8 @@ pub func holds_closures() -> Bool:
 
 pub func references(id: Int) -> Bool:
     var i = 0
-    while i < sources >> INPUT_SHIFT:
-        if sym.derived(inputs[i], id):
+    while i < input_count:
+        if sym.derived(column.at(inputs, i), id):
             return true
         i += 1
     return false
@@ -264,7 +313,7 @@ pub func references(id: Int) -> Bool:
 pub func names(id: Int, path: Int, start: Int, before: u64) -> Bool
 uses io:
     for k in inputs_at(before)..<inputs_now():
-        if inputs[k] != id && sym.derived(inputs[k], id):
+        if column.at(inputs, k) != id && sym.derived(column.at(inputs, k), id):
             return true
     var i = first_loan()
     while i > list(before):
@@ -294,16 +343,16 @@ uses io:
 pub func borrowed_input() -> Bool
 uses io:
     let id = sym.current()
-    for i in 0..<sources >> INPUT_SHIFT:
+    for i in 0..<input_count:
         for k in 0..<sym.size(id):
-            if sym.mode(id, k) == 1 && sym.derived(inputs[i], 65537 + k):
+            if sym.mode(id, k) == 1 && sym.derived(column.at(inputs, i), 65537 + k):
                 return true
     return false
 
 // A record that goes into a list cannot name one local value twice.
 pub func distinct_fields(t: Int) -> Int
 uses io:
-    let count = sources >> INPUT_SHIFT
+    let count = input_count
     if count == 0 || sources & (loans.BORROWED | INPUT | PARAMETER | ALLOCATION | LITERAL) != 0:
         return 0
     for id in 65537..<65537 + sym.depth():
@@ -312,7 +361,7 @@ uses io:
             continue
         var named = 0
         for i in 0..<count:
-            if sym.derived(inputs[i], id):
+            if sym.derived(column.at(inputs, i), id):
                 named += 1
         if named > 1 || named == 1 && sym.source_flags(id) & REPEATED != 0:
             return lex.ownership(t, "collection record contains aliased fields")
@@ -323,7 +372,7 @@ uses io:
 // Reject a duplicated leaf rather than retiring it through two fields.
 pub func claim_record(t: Int) -> Int
 uses io:
-    let count = sources >> INPUT_SHIFT
+    let count = input_count
     if count == 0 || sources & (loans.BORROWED | INPUT | PARAMETER | ALLOCATION | LITERAL) != 0:
         return 0
     var id = 65536 + sym.depth()
@@ -336,7 +385,7 @@ uses io:
             var matched = false
             var i = 0
             while i < count:
-                if sym.derived(inputs[i], id):
+                if sym.derived(column.at(inputs, i), id):
                     if matched || sym.source_flags(id) & REPEATED != 0:
                         return lex.ownership(t, "collection record contains aliased fields")
                     matched = true
@@ -347,18 +396,23 @@ uses io:
     return transferred()
 
 pub func transferred() -> Int:
+    input_count = 0
     return state(sources & (CALLABLES | COPIED_TEXT))
 
 // An owned sum lends the selected descriptor until it is moved. Its
 // guard and field address let the transfer empty exactly that column.
 // A loan of the sum, or an island-backed view, gives no such authority.
-pub func payload(first: Int, parent: Int) -> Int:
+pub func payload(first: Int, parent: Int) -> Int
+uses io:
     places.payload(first, sym.depth(), parent)
-    if places.guard_slot(parent) == 0 || sym.view(parent) != 0 || sym.origin(parent) != 0:
+    let parted = places.part_flag(parent) != 0
+    if places.guard_slot(parent) == 0 && !parted || sym.view(parent) != 0 ||
+       sym.origin(parent) != 0:
         return parent
     var id = 65537 + first
     while id <= 65536 + sym.depth():
-        if places.payload_base(id) != 0 && sym.slice(sym.typ(id)) &&
+        if (places.payload_base(id) != 0 || parted && sym.managed_collection(sym.typ(id))) &&
+           sym.slice(sym.typ(id)) &&
            sym.view(id) == INPUT && sym.origin(id) == 0:
             sym.set_view(id, 0)
         id += 1
@@ -366,19 +420,17 @@ pub func payload(first: Int, parent: Int) -> Int:
 
 pub func text_window(before: u64) -> Int:
     carried = list(before)
-    return state((sources & ~LITERAL) | (before as Int & LITERAL))
+    return state((sources & ~LITERAL) | (flags_at(before) & LITERAL))
 
 pub func allocation() -> Int:
     return state(sources | loans.BORROWED | LOCAL | ALLOCATION)
 
 pub func raw_owner(id: Int) -> Int
 uses io:
-    let count = sources >> INPUT_SHIFT
-    if count >= 4096:
-        return lex.error(sym.token(id), "too many inputs to a raw view")
-    inputs[count] = id
-    input_names[count] = 0
-    sources += 1 << INPUT_SHIFT
+    let count = input_count
+    column.put(inputs, count, id)
+    column.put(input_names, count, 0)
+    input_count += 1
     if id <= 65536 + sym.size(sym.current()) && sym.mode(sym.current(), id - 65537) == 1:
         sources = sources | PARAMETER
     return allocation()
@@ -476,7 +528,8 @@ pub func environment(id: Int) -> Bool:
 pub func captured(id: Int) -> Bool:
     return id > 65536 && sym.source_flags(id) & CAPTURE_INPUT != 0
 
-pub func captured_field(id: Int) -> Int:
+pub func captured_field(id: Int) -> Int
+uses io:
     sym.track_source(id, CAPTURE_INPUT)
     return sym.set_view(id, INPUT | PARAMETER)
 
@@ -484,12 +537,11 @@ pub func captured_field(id: Int) -> Int:
 // Capture its owner chain without changing the type of the callback.
 pub func borrow_capture(id: Int) -> Int
 uses io:
-    let count = sources >> INPUT_SHIFT
-    if count >= 4096:
-        return lex.error(sym.token(id), "too many closure inputs")
-    inputs[count] = id
-    input_names[count] = 0
-    return state((sources | loans.BORROWED) + (1 << INPUT_SHIFT))
+    let count = input_count
+    column.put(inputs, count, id)
+    column.put(input_names, count, 0)
+    input_count += 1
+    return state(sources | loans.BORROWED)
 
 // The next place of the value has its own share of every closure in it.
 pub func settle_callbacks() -> Int:
@@ -549,18 +601,16 @@ uses io:
         environment(id) || owns_text(id) || ty == 3 && sym.kind(id) == 5 || sym.fixed(ty) ||
         sym.record(ty) && sym.carries_view(ty, 0)
     if id > 65536 && track:
-        let count = sources >> INPUT_SHIFT
-        if count >= 4096:
-            return lex.error(sym.token(id), "too many inputs to a view")
-        inputs[count] = id
-        input_names[count] = lex.at() - 1
-        sources += 1 << INPUT_SHIFT
+        let count = input_count
+        column.put(inputs, count, id)
+        column.put(input_names, count, lex.at() - 1)
+        input_count += 1
     return id
 
 // The path from this input to its part that the value names, for the loan of a binding.
 func path_of(i: Int) -> Int:
-    let name = input_names[i]
-    if name == 0 || sym.local_id(name) != inputs[i]:
+    let name = column.at(input_names, i)
+    if name == 0 || sym.local_id(name) != column.at(inputs, i):
         return 0
     if lex.is(name - 1, lex.ASSIGN) && places.end(name) == lex.at():
         return name * 2 + 1
@@ -570,10 +620,11 @@ func path_of(i: Int) -> Int:
 
 // Check each argument or result arm with its own flags. Keep earlier
 // inputs on the stack so this expression cannot overwrite them.
-pub func argument() -> u64:
+pub func argument() -> u64
+uses io:
     let before = mark()
     producer = 0
-    sources = sources & ~FLAGS
+    sources = 0
     return before
 
 // Whether the value of the present expression can have storage of a global.
@@ -582,23 +633,23 @@ pub func of_global() -> Bool:
 
 // The local values that the expression since this mark names, one after the other.
 pub func inputs_at(before: u64) -> Int:
-    return before as Int >> INPUT_SHIFT
+    return known(before, 1)
 
 pub func inputs_now() -> Int:
-    return sources >> INPUT_SHIFT
+    return input_count
 
 pub func input(i: Int) -> Int:
-    return inputs[i]
+    return column.at(inputs, i)
 
 pub func combine(before: u64) -> Int
 uses io:
-    producer = environments.join(producer, (before >> 32) as Int & NODES)
+    producer = environments.join(producer, known(before, 2))
     join_loans(list(before))
     // Moving an owned field or match arm resets the input stack. Restore
     // the earlier dependencies after the move, including any borrowed arm.
-    if sources >> INPUT_SHIFT < before as Int >> INPUT_SHIFT:
-        return state(before as Int | (sources & FLAGS))
-    return state(sources | (before as Int & FLAGS))
+    if input_count < inputs_at(before):
+        input_count = inputs_at(before)
+    return state(sources | flags_at(before))
 
 // A returned snapshot can be installed directly. Crossing another call
 // with a captured environment loses the proof of which slots it owns.
@@ -657,13 +708,15 @@ func forwards(id: Int, ty: Int) -> Bool:
         lex.col(next) <= sym.margin(id)
 
 // The value goes to a global. A closure with storage in it needs an owner there.
-pub func global_callback(t: Int) -> Int:
+pub func global_callback(t: Int) -> Int
+uses io:
     return environments.require_copy(producer, t, true)
 
 // A non-consuming parameter may pass a callback through to a result only
 // if the caller supplied a shareable snapshot. A projection of that value
 // does not retain a borrow of unrelated fields in the parameter record.
-pub func callback_argument(id: Int, t: Int, ty: Int, mode: Int, dynamic: Bool) -> Int:
+pub func callback_argument(id: Int, t: Int, ty: Int, mode: Int, dynamic: Bool) -> Int
+uses io:
     if sym.kind(id) == 6:
         let parameter = PARAMETER | CALLBACK_INPUT
         if sym.callable(ty) && sources & parameter == parameter &&
@@ -683,8 +736,8 @@ uses io:
 func loan_source(first: Int, local: Int) -> Int:
     let id = sym.current()
     var binding = local
-    if binding == 0 && sources >> INPUT_SHIFT == first + 1:
-        binding = inputs[first]
+    if binding == 0 && input_count == first + 1:
+        binding = column.at(inputs, first)
     let projected = leases.projected_loan(binding)
     if projected != 0:
         return projected
@@ -698,8 +751,8 @@ func loan_source(first: Int, local: Int) -> Int:
                     return 0
                 owner = parameter
             var j = first
-            while local == 0 && j < sources >> INPUT_SHIFT:
-                if sym.derived(inputs[j], parameter):
+            while local == 0 && j < input_count:
+                if sym.derived(column.at(inputs, j), parameter):
                     if owner != 0:
                         return 0
                     owner = parameter
@@ -716,7 +769,7 @@ pub func argument_source(before: u64, local: Int, ty: Int) -> Int:
         flags = sym.view(local)
     if flags & (PARAMETER | LENT) == 0 || !contains(ty, 0):
         return 0
-    let first = before as Int >> INPUT_SHIFT
+    let first = inputs_at(before)
     let owner = loan_source(first, local)
     if owner != 0 || flags & LENT == 0:
         return owner
@@ -725,8 +778,8 @@ pub func argument_source(before: u64, local: Int, ty: Int) -> Int:
 // Follow an explicit borrow to the binding that owns the storage.
 func lender(first: Int, local: Int) -> Int:
     var binding = local
-    if binding == 0 && sources >> INPUT_SHIFT > first:
-        binding = inputs[first]
+    if binding == 0 && input_count > first:
+        binding = column.at(inputs, first)
     if binding <= 65536:
         return 0
     var i = 65537
@@ -768,7 +821,8 @@ uses io:
         i -= 1
     return t
 
-pub func capture(id: Int) -> Int:
+pub func capture(id: Int) -> Int
+uses io:
     return sym.set_view(id, loans.BORROWED)
 
 // The variable of a loop names an element that the collection still owns. The
@@ -781,17 +835,17 @@ uses io:
         return sym.track_source(id, ALIASED_TEXT)
     if !contains(ty, 0):
         return id
-    for i in 0..<sources >> INPUT_SHIFT:
-        sym.depend(id, inputs[i], 0)
+    for i in 0..<input_count:
+        sym.depend(id, column.at(inputs, i), 0)
     sym.track_source(id, ELEMENT)
     return sym.set_view(id, loans.BORROWED | sources & PARAMETER)
 
 // A loop reads every element, so none may be missing.
 pub func whole_items(t: Int) -> Int
 uses io:
-    for i in 0..<sources >> INPUT_SHIFT:
-        if sym.managed_collection(sym.typ(inputs[i])):
-            places.complete(inputs[i], t)
+    for i in 0..<input_count:
+        if sym.managed_collection(sym.typ(column.at(inputs, i))):
+            places.complete(column.at(inputs, i), t)
     return t
 
 // Whether only loop variables name elements of this collection.
@@ -811,7 +865,7 @@ uses io:
         return id
     var i: Int = 0
     while i < moved:
-        var p = moved_fields[i] + 1
+        var p = column.at(moved_fields, i) + 1
         var q = t + 1
         var disjoint = false
         while lex.is(p, lex.DOT) && lex.is(q, lex.DOT):
@@ -828,16 +882,13 @@ uses io:
 // A String that a destructor moves out of its value.
 pub func claim_field(name: Int) -> Bool
 uses io:
-    if moved == 256:
-        lex.error(name, "too many moved destructor fields")
-        return false
-    moved_fields[moved] = name
+    column.put(moved_fields, moved, name)
     moved += 1
     return true
 
 func transfer_field(name: Int, stop: Int) -> Int
 uses io:
-    if sources >> INPUT_SHIFT != 1 || inputs[0] != 65537 ||
+    if input_count != 1 || column.at(inputs, 0) != 65537 ||
        sources & (loans.BORROWED | PARAMETER) != 0:
         return 0
     let ty = sym.typ(65537)
@@ -850,9 +901,7 @@ uses io:
         next += 2
     if next != stop || next == name + 1:
         return 0
-    if moved == 256:
-        return lex.error(name, "too many moved destructor fields")
-    moved_fields[moved] = name
+    column.put(moved_fields, moved, name)
     moved += 1
     return restore(0)
 
@@ -898,18 +947,19 @@ uses io:
 
 pub func carries(ty: Int) -> Bool:
     return ty == 3 || ty == 19 || sym.slice(ty) || sym.record(ty) || sym.callable(ty) ||
-        raw.view(ty)
+        raw.view(ty) || sym.rows(ty)
 
 // Copying a callback from a borrowed record does not borrow the other
 // fields. Retain its capture policy without retaining the record's storage.
 pub func projected(before: u64, ty: Int) -> Int:
     if !carries(ty):
         return restore(before)
-    if mark() != before && !contains(ty, 0):
+    if !unchanged(before) && !contains(ty, 0) && !sym.rows(ty):
         if callable(ty, 0):
             if sources & (loans.BORROWED | PARAMETER | ENVIRONMENT) != 0:
                 return sources
-            return state(before as Int | (sources & CALLABLES))
+            input_count = inputs_at(before)
+            return state(flags_at(before) | (sources & CALLABLES))
         return restore(before)
     return sources
 
@@ -992,7 +1042,7 @@ uses io:
     let start = bin.pos()
     bin.raw(reason)
     let owner = loan_source(0, 0)
-    if sources >> INPUT_SHIFT == 1 && (variants.optional(ty) || sym.slice(sym.typ(inputs[0]))):
+    if input_count == 1 && (variants.optional(ty) || sym.slice(sym.typ(column.at(inputs, 0)))):
         let mark0 = bin.pos()
         bin.raw(": ")
         if slice_field(ty, 0):
@@ -1014,7 +1064,7 @@ uses io:
     if id > 65536 && !sym.inout_binding(id):
         return id
     let start = bin.pos()
-    let direct = sources >> INPUT_SHIFT == 1 && sym.slice(sym.typ(inputs[0]))
+    let direct = input_count == 1 && sym.slice(sym.typ(column.at(inputs, 0)))
     if id <= 65536 && (variants.optional(sym.typ(id)) || direct) && slice_field(sym.typ(id), 0):
         bin.raw("be stored in global '")
         sig.token(sym.token(id))
@@ -1022,12 +1072,12 @@ uses io:
         diagnostic.mark(2102)
         return lex.detail(t, "global assignment: ", bin.tail(start))
     let owner = loan_source(0, 0)
-    if owner != 0 || sources >> INPUT_SHIFT == 1:
+    if owner != 0 || input_count == 1:
         bin.raw("local '")
         if owner != 0:
             sig.token(sym.token(owner))
         else:
-            sig.token(sym.token(inputs[0]))
+            sig.token(sym.token(column.at(inputs, 0)))
         bin.raw("'")
     else:
         bin.raw("value")
@@ -1043,8 +1093,8 @@ uses io:
 // The value on the stack replaces the whole value of the binding.
 pub func rebind(id: Int, ty: Int) -> Int
 uses io:
-    for i in 0..<sources >> INPUT_SHIFT:
-        if inputs[i] == id:
+    for i in 0..<input_count:
+        if column.at(inputs, i) == id:
             return bind(id, ty)
     if id > 65536:
         sym.vacate(id, lex.at())
@@ -1055,9 +1105,9 @@ uses io:
 pub func give_inputs(from: Int) -> Int
 uses io:
     let t = lex.at() - 1
-    for i in 0..<sources >> INPUT_SHIFT:
-        if inputs[i] > 65536:
-            places.give_away(inputs[i] - 65536, t)
+    for i in 0..<input_count:
+        if column.at(inputs, i) > 65536:
+            places.give_away(column.at(inputs, i) - 65536, t)
     return places.give_taken(from, t)
 
 pub func bind(id: Int, ty: Int) -> Int
@@ -1072,13 +1122,15 @@ uses io:
     if sources & GLOBAL != 0 && (id <= 65536 || sym.inout_binding(id)):
         return lex.ownership(sym.token(id),
             "storage of a global cannot get a second owner; use .copy()")
+    if id > 65536 && sources & OF_GLOBAL_LIST != 0 && sym.listing(ty, 0):
+        sym.track_source(id, OF_GLOBAL_LIST)
     if id > 65536 && sources & (LITERAL | COPIED_TEXT) != 0 && contains(ty, 0):
         sym.track_source(id, sources & (LITERAL | COPIED_TEXT))
     if id > 65536 && sources & LITERAL == 0 && sources & LOCAL != 0 && textual(ty, 0):
         sym.track_source(id, ALIASED_TEXT)
     if sources & CALLABLES != 0 && callable(ty, 0):
         if !places.pattern_binding(id) && sources & ENVIRONMENT != 0 &&
-           sources >> INPUT_SHIFT != 0 && sources & loans.BORROWED == 0 &&
+           input_count != 0 && sources & loans.BORROWED == 0 &&
            (sym.callable(ty) || sym.record(ty) && second_owner()):
             environments.require_copy(producer, site, id <= 65536)
         if id > 65536 && sym.inout_binding(id) && sources & CALLBACK_INPUT != 0 &&
@@ -1111,15 +1163,16 @@ uses io:
     if id > 65536 && (sym.slice(ty) || sym.record(ty) ||
        sources & (INPUT | ALLOCATION | loans.BORROWED) != 0):
         var at: Int = 0
-        while at < sources >> INPUT_SHIFT:
-            if sym.record(ty) && sym.derived(id, inputs[at]) && id != inputs[at]:
+        while at < input_count:
+            if sym.record(ty) && sym.derived(id, column.at(inputs, at)) &&
+               id != column.at(inputs, at):
                 sym.track_source(id, REPEATED)
-            sym.depend(id, inputs[at], path_of(at))
+            sym.depend(id, column.at(inputs, at), path_of(at))
             if sym.flat_slice(ty):
-                places.take_over(inputs[at] - 65536, lex.at() - 1)
+                places.take_over(column.at(inputs, at) - 65536, lex.at() - 1)
             at += 1
     if sources & (loans.BORROWED | PARAMETER) == 0:
-        if sym.slice(ty) && id > 65536 && (sources & INPUT != 0 || sources > FLAGS):
+        if sym.slice(ty) && id > 65536 && (sources & INPUT != 0 || input_count != 0):
             return sym.set_view(id, sources & REFERENCES | INPUT)
         return id
     destination(id, ty, sym.token(id))
@@ -1136,8 +1189,8 @@ uses io:
 pub func throwing(t: Int, ty: Int) -> Int
 uses io:
     if sources & (PARAMETER | loans.BORROWED) != 0 && (contains(ty, 0) || callable(ty, 0)):
-        if sources >> INPUT_SHIFT == 1 && inputs[0] > 65536:
-            return lex.named_lifetime(t, sym.token(inputs[0]), "borrowed local '",
+        if input_count == 1 && column.at(inputs, 0) > 65536:
+            return lex.named_lifetime(t, sym.token(column.at(inputs, 0)), "borrowed local '",
                 "' cannot escape via throw")
         return lex.lifetime(t, "borrowed value cannot escape via throw")
     if callable(ty, 0):
@@ -1146,8 +1199,8 @@ uses io:
         return lex.lifetime(t, "pointer would outlive its source")
     if places.deferred() != 0 && (contains(ty, 0) || callable(ty, 0)):
         var i: Int = 0
-        while i < sources >> INPUT_SHIFT:
-            places.reserved(inputs[i], 0, t)
+        while i < input_count:
+            places.reserved(column.at(inputs, i), 0, t)
             i += 1
     return ty
 
@@ -1166,8 +1219,8 @@ uses io:
         if mode == 1 || mode == 2 || mode == 0 && sym.slice(sym.argtype(fn_id, i)):
             let owner = 65537 + i
             var j: Int = 0
-            while j < sources >> INPUT_SHIFT:
-                if sym.derived(inputs[j], owner):
+            while j < input_count:
+                if sym.derived(column.at(inputs, j), owner):
                     if !aggregate && return_parameter != 0 && return_parameter != owner:
                         return lex.lifetime(t, "borrowed return mixes parameter lifetimes")
                     return_parameter = owner
@@ -1176,8 +1229,8 @@ uses io:
         i += 1
     if !found:
         var index = 0
-        while index < sources >> INPUT_SHIFT:
-            let field = inputs[index]
+        while index < input_count:
+            let field = column.at(inputs, index)
             if sym.source_flags(field) & CAPTURE_INPUT != 0:
                 return field
             index += 1
@@ -1192,14 +1245,14 @@ func disjoint_result(t: Int) -> Int
 uses io:
     var ordinal = 0
     var i = 0
-    while i < sources >> INPUT_SHIFT:
-        let id = inputs[i]
+    while i < input_count:
+        let id = column.at(inputs, i)
         if sym.source_flags(id) & REPEATED != 0:
             return lex.ownership(t, "aggregate result contains aliased fields")
         if sym.slice(sym.typ(id)) && sym.origin(id) == 0 && sym.view(id) == 0:
             var j = 0
             while j < i:
-                if inputs[j] == id:
+                if column.at(inputs, j) == id:
                     return lex.ownership(t, "aggregate result contains aliased fields")
                 j += 1
         // The same output must not borrow different input buffers on
@@ -1208,11 +1261,9 @@ uses io:
             var arg = 0
             while arg < sym.size(sym.current()):
                 if sym.slice(sym.argtype(sym.current(), arg)) && sym.derived(id, 65537 + arg):
-                    if ordinal == 4096:
-                        return lex.lifetime(t, "too many aggregate result sources")
-                    if ordinal < result_count && result_inputs[ordinal] as Int != arg:
+                    if ordinal < result_count && column.at(result_inputs, ordinal) != arg:
                         return lex.lifetime(t, "return mixes region provenance")
-                    result_inputs[ordinal] = arg as u16
+                    column.put(result_inputs, ordinal, arg)
                     ordinal += 1
                 arg += 1
         i += 1
@@ -1230,8 +1281,8 @@ uses io:
     if lex.is(t, lex.RETURN):
         first += 1
     let fn_id = sym.current()
-    if sources >> INPUT_SHIFT == 1 && lex.at() == first + 1:
-        let arg = inputs[0] - 65537
+    if input_count == 1 && lex.at() == first + 1:
+        let arg = column.at(inputs, 0) - 65537
         if arg >= 0 && arg < sym.size(fn_id) && sym.mode(fn_id, arg) == 1 &&
            lex.same(first, sym.argname(fn_id, arg)):
             let name = bin.pos()
@@ -1244,14 +1295,15 @@ uses io:
     sig.spelling(ty, at, wire.text_view(""))
     bin.raw("' or '.copy()'")
     diagnostic.mark(2101)
-    return lex.detail(at, "borrowed slice return requires '-> borrow ", bin.tail(start))
+    return lex.detail(sig.blamed(fn_id, t), "borrowed slice return requires '-> borrow ",
+        bin.tail(start))
 
 // A by-value record shares its slices with the caller's record. A direct
 // projection of the parameter is therefore a borrow of the argument.
 func value_source(ty: Int) -> Bool:
-    if !sym.slice(ty) || sources >> INPUT_SHIFT != 1 || sources & LOCAL != 0:
+    if !sym.slice(ty) || input_count != 1 || sources & LOCAL != 0:
         return false
-    let owner = inputs[0]
+    let owner = column.at(inputs, 0)
     let index = owner - 65537
     let fn_id = sym.current()
     if index < 0 || index >= sym.size(fn_id) || sym.mode(fn_id, index) != 0 ||
@@ -1272,10 +1324,10 @@ uses io:
 pub func names_capture(before: u64) -> Bool
 uses io:
     let first = inputs_at(before)
-    if sources & PARAMETER == 0 || sources >> INPUT_SHIFT <= first:
+    if sources & PARAMETER == 0 || input_count <= first:
         return false
-    for i in first..<sources >> INPUT_SHIFT:
-        if !captured(inputs[i]):
+    for i in first..<input_count:
+        if !captured(column.at(inputs, i)):
             return false
     return true
 
@@ -1300,8 +1352,8 @@ uses io:
 pub func returning(t: Int, ty: Int) -> Int
 uses io:
     if host.explicit_memory_v2() && !sym.borrowed_result(sym.current()) && sym.carrier(ty):
-        if sources >> INPUT_SHIFT != 1 || sym.typ(inputs[0]) != ty ||
-           !places.fresh_backing(inputs[0]) || sym.aliased(inputs[0]):
+        if input_count != 1 || sym.typ(column.at(inputs, 0)) != ty ||
+           !places.fresh_backing(column.at(inputs, 0)) || sym.aliased(column.at(inputs, 0)):
             return lex.ownership(t, "aggregate with a collection field cannot be returned")
     if !sym.borrowed_result(sym.current()) && sym.record(ty) && sym.carries_view(ty, 0):
         if twins(0):
@@ -1311,13 +1363,13 @@ uses io:
         environments.returning(sym.current(), producer)
     if callable(ty, 0) && sources & (loans.BORROWED | PARAMETER) != 0:
         return lex.lifetime(t, "borrowed callback cannot escape via return")
-    if sym.callable(ty) && sources & ENVIRONMENT != 0 && sources >> INPUT_SHIFT != 0:
-        if sources >> INPUT_SHIFT != 1 || !sym.callable(sym.typ(inputs[0])):
+    if sym.callable(ty) && sources & ENVIRONMENT != 0 && input_count != 0:
+        if input_count != 1 || !sym.callable(sym.typ(column.at(inputs, 0))):
             return lex.ownership(t, "cannot return a managed callback through a field")
     if places.deferred() != 0 && contains(ty, 0):
         var n = 0
-        while n < sources >> INPUT_SHIFT:
-            places.reserved(inputs[n], 0, t)
+        while n < input_count:
+            places.reserved(column.at(inputs, n), 0, t)
             n += 1
     if sym.slice(ty) && !sym.borrowed_result(sym.current()) && t + 2 == lex.at() &&
        sym.local_name(t + 1):
@@ -1330,8 +1382,8 @@ uses io:
             if sources & (LOCAL | INPUT) != INPUT:
                 if value_source(ty):
                     return ty
-                if sym.slice(ty) && sources >> INPUT_SHIFT == 1:
-                    let root = inputs[0]
+                if sym.slice(ty) && input_count == 1:
+                    let root = column.at(inputs, 0)
                     var p = t
                     while p + 2 < lex.at():
                         if lex.same(p, sym.token(root)) && lex.is(p + 1, lex.DOT) &&

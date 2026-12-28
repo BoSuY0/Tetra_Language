@@ -1,10 +1,11 @@
 # `tetra check` is the whole build without its output. Both commands accept the same programs and
-# refuse the same programs with the same message, for the same target and options. There are two
-# differences: a check accepts a program whose native code nobody named, and it reads the tests.
+# refuse the same programs with the same message, for the same target and options. There are three
+# differences: a check accepts a program whose native code nobody named and a named module without
+# main, and it reads the tests.
 ( agree
 : agree.sh
 + # agree.sh COMPILER ROOT WANT OPTION SOURCES...: WANT is accepted, refused, both or unlinked:
-+ # the build misses only an input of the linker, so the check accepts. SOURCES are
++ # the build misses only an input of the linker or main, so the check accepts. SOURCES are
 + # patterns below ROOT or the own "texts". OPTION is one option for both commands, none, or
 + # build:NAME for the build only.
 + shopt -s globstar nullglob
@@ -26,6 +27,7 @@
 + mkdir -p out
 + accepted=0 refused=0 unlinked=0 status=0
 + missing='unresolved C symbol|exactly one --link-object|broker runtime object is required'
++ missing+='|missing main|owned globals require an executable entry'
 + for source in "${files[@]}"; do
 +   "$compiler" check "${both[@]}" "$source" >check.out 2>check.err
 +   check=$?

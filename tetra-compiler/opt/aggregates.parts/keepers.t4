@@ -3,15 +3,10 @@
 // name of the set holds it. A value that leaves the function leaves its cell.
 module opt.aggregates
 
+// The most cells of a set without whole records and without a loop over many names.
 const CELLS: Int = 6
-// The limit for a set that gets whole records.
-const RECORD_CELLS: Int = 256
-const ROOTS: Int = 256
-// A sweep without a loop compares each cell with each root in code of its own.
-const SWEPT: Int = 3200
 // From this number of cells on, the code goes through the cells in a loop.
 const STEPPED: Int = 8
-const COMPARED: Int = 64
 
 var left_pc: ptr
 var left_slot: ptr
@@ -24,21 +19,20 @@ var kept_count: Int
 var lives: ptr
 var moved: ptr
 var slot_bit: ptr
-var set_cell: [16384]Int
-var set_cells: [16384]Int
+var set_cell: column.Table
+var set_cells: column.Table
 var filled: Int
 var base_frame: Int
 var cell_words: Int
 var spare_words: Int
-// Five columns of MOST_ROOTS rows: how to load each root, its slot and its word, then the
-// branches of a sweep and those of a comparison.
-const MOST_ROOTS: Int = 320
+// How to load each root, its slot and its word, then a branch of a sweep and one of a comparison.
 const AT_WAY: Int = 0
-const AT_OFFSET: Int = 320
-const AT_WORD: Int = 640
-const AT_EQUAL: Int = 960
-const AT_KNOWN: Int = 1280
-var reached_words: ptr
+const AT_OFFSET: Int = 1
+const AT_WORD: Int = 2
+const AT_EQUAL: Int = 3
+const AT_KNOWN: Int = 4
+const ROOT_WORDS: Int = 5
+var reached_words: column.Table
 var root_count: Int
 var skip_jumps: [8]Int
 
@@ -85,16 +79,15 @@ func reserve_tables() -> Int
 uses io:
     join_at = column.reserve(ir.pc() + 2)
     born_set = column.reserve(ir.pc() + 2)
-    region = column.reserve(132096)
-    region_epoch = column.reserve(132096)
-    slot_epoch = column.reserve(132096)
-    slot_set = column.reserve(132096)
-    slot_type = column.reserve(132096)
-    slot_flag = column.reserve(132096)
-    slot_kind = column.reserve(132096)
-    slot_state = column.reserve(132096)
-    slot_bit = column.reserve(132096)
-    reached_words = column.reserve(5 * MOST_ROOTS)
+    region = column.reserve(SLOT_KEYS)
+    region_epoch = column.reserve(SLOT_KEYS)
+    slot_epoch = column.reserve(SLOT_KEYS)
+    slot_set = column.reserve(SLOT_KEYS)
+    slot_type = column.reserve(SLOT_KEYS)
+    slot_flag = column.reserve(SLOT_KEYS)
+    slot_kind = column.reserve(SLOT_KEYS)
+    slot_state = column.reserve(SLOT_KEYS)
+    slot_bit = column.reserve(SLOT_KEYS)
     gathered = column.reserve(65536)
     roster = column.reserve(65536)
     result_flags = column.reserve(65536)
@@ -362,17 +355,19 @@ func spare(n: Int) -> Int:
 
 func root_at(part: Int, n: Int) -> Int
 uses io:
-    return column.read(reached_words, part + n)
+    return column.at(reached_words, n * ROOT_WORDS + part)
 
-func add_root(way: Int, offset: Int, word: Int) -> Bool
+func set_root(part: Int, n: Int, value: Int) -> Int
 uses io:
-    if root_count >= MOST_ROOTS:
-        return false
-    column.write(reached_words, AT_WAY + root_count, way)
-    column.write(reached_words, AT_OFFSET + root_count, offset)
-    column.write(reached_words, AT_WORD + root_count, word)
+    return column.put(reached_words, n * ROOT_WORDS + part, value)
+
+func add_root(way: Int, offset: Int, word: Int) -> Int
+uses io:
+    set_root(AT_WAY, root_count, way)
+    set_root(AT_OFFSET, root_count, offset)
+    set_root(AT_WORD, root_count, word)
     root_count += 1
-    return true
+    return root_count
 
 func load_root(n: Int) -> Int
 uses io:
@@ -421,7 +416,7 @@ uses io:
     return inside
 
 func cell_slot(r: Int, n: Int) -> Int:
-    return -(base_frame + (set_cell[r] + n + 1) * 8)
+    return -(base_frame + (column.at(set_cell, r) + n + 1) * 8)
 
 func release_cell(slot: Int) -> Int
 uses io:
@@ -436,7 +431,7 @@ uses io:
 // Does the code go through the cells of this set in a loop? Such code reaches every cell only
 // through the address in the slot of the cursor.
 func stepped(r: Int) -> Bool:
-    return set_cells[r] >= STEPPED
+    return column.at(set_cells, r) >= STEPPED
 
 // Three words after the cells of a function with such a set: an empty cell, the address of the
 // present cell and its value.
@@ -451,7 +446,7 @@ func present() -> Int:
 
 func first_cell(r: Int) -> Int
 uses io:
-    put(ir.REF, cell_slot(r, set_cells[r] - 1), 0)
+    put(ir.REF, cell_slot(r, column.at(set_cells, r) - 1), 0)
     put(ir.SAVE, cursor(), 0)
     let start = ir.pc()
     stack.mark_target(start)
@@ -485,7 +480,7 @@ uses io:
         put(ir.LOCAL, cursor(), 0)
         release_named()
         return next_cell(r, start)
-    for n in 0..<set_cells[r]:
+    for n in 0..<column.at(set_cells, r):
         release_cell(cell_slot(r, n))
     return r
 
@@ -500,13 +495,13 @@ func on_pile(r: Int) -> Int
 uses io:
     var found = 0
     for i in 0..<top:
-        let kind = pile_kind[i] as Int
-        if pile_set[i] != 0 && root(pile_set[i]) == r:
+        let kind = column.at(pile_kind, i)
+        if column.at(pile_set, i) != 0 && root(column.at(pile_set, i)) == r:
             if kind & (OBJECT | VIEW) != 0 || kind & PLACE == 0:
                 return 2
             found = 1
         if kind & SLOT != 0:
-            let s = holder(slot_at(pile_type[i]))
+            let s = holder(slot_at(column.at(pile_type, i)))
             if s != 0 && root(s) == r:
                 found = 1
     return found
@@ -523,14 +518,16 @@ uses io:
 func find_roots(r: Int, mask: i64, held: Int) -> Bool
 uses io:
     root_count = 0
-    if held != 0 && (!words_of(arrival_type) || !add_words(arrival_kind, held)):
-        return false
+    if held != 0:
+        if !words_of(arrival_type):
+            return false
+        add_words(arrival_kind, held)
     let waiting = on_pile(r)
     if waiting == 2:
         return false
     var frames = waiting == 1
     for n in 0..<slot_count:
-        let offset = slots_used[n]
+        let offset = column.at(slots_used, n)
         let key = place_key(offset)
         let s = holder(key)
         if s == 0 || root(s) != r:
@@ -545,7 +542,7 @@ uses io:
             if ty <= WINDOWED:
                 // The old descriptor in this slot can be gone.
                 return false
-        if loose(kind, ty, r) || kind & PLACE != 0 && set_flags[r] & DERIVED != 0:
+        if loose(kind, ty, r) || kind & PLACE != 0 && column.at(set_flags, r) & DERIVED != 0:
             return false
         if kind & ENCLOSED != 0:
             // The record of the closure names what it has captured.
@@ -556,34 +553,29 @@ uses io:
                 if !words_of(column.read(slot_type, key)):
                     return false
                 for w in 0..<word_count:
-                    if !add_root(2, offset, word_list[w]):
-                        return false
+                    add_root(2, offset, column.at(word_list, w))
         else if ty <= WINDOWED:
-            if !add_root(WINDOW, offset, WINDOWED - ty):
-                return false
+            add_root(WINDOW, offset, WINDOWED - ty)
         else if kind & OBJECT != 0:
-            if !add_root(0, offset, 0):
-                return false
+            add_root(0, offset, 0)
     if frames:
         for n in 0..<frame_count:
-            if root(frame_set[n]) == r && !frame_roots(n):
+            if root(column.at(frame_set, n)) == r && !frame_roots(n):
                 return false
-    return root_count <= ROOTS && (stepped(r) || root_count * set_cells[r] <= SWEPT)
+    return true
 
 func frame_roots(n: Int) -> Bool
 uses io:
-    if frame_type[n] == UNKNOWN:
-        if frame_words[n] > 16:
+    if column.at(frame_type, n) == UNKNOWN:
+        if column.at(frame_words, n) > 16:
             return false
-        for w in 0..<frame_words[n]:
-            if !add_root(1, frame_slot[n], w):
-                return false
+        for w in 0..<column.at(frame_words, n):
+            add_root(1, column.at(frame_slot, n), w)
         return true
-    if !words_of(frame_type[n]):
+    if !words_of(column.at(frame_type, n)):
         return false
     for w in 0..<word_count:
-        if !add_root(1, frame_slot[n], word_list[w]):
-            return false
+        add_root(1, column.at(frame_slot, n), column.at(word_list, w))
     return true
 
 // The last sweep: its set, its place, the names and the values that it left at most.
@@ -660,7 +652,7 @@ uses io:
         load_present()
         let vacant = put(ir.FALSE, 0, 0)
         for w in 0..<root_count:
-            column.write(reached_words, AT_EQUAL + w, when_equal(w, present()))
+            set_root(AT_EQUAL, w, when_equal(w, present()))
         put(ir.LOCAL, cursor(), 0)
         release_named()
         for w in 0..<root_count:
@@ -668,12 +660,12 @@ uses io:
         land(vacant)
         next_cell(r, start)
         return true
-    for n in 0..<set_cells[r]:
+    for n in 0..<column.at(set_cells, r):
         let slot = cell_slot(r, n)
         put(ir.LOCAL, slot, 0)
         let empty = put(ir.FALSE, 0, 0)
         for w in 0..<root_count:
-            column.write(reached_words, AT_EQUAL + w, when_equal(w, slot))
+            set_root(AT_EQUAL, w, when_equal(w, slot))
         release_cell(slot)
         for w in 0..<root_count:
             land(root_at(AT_EQUAL, w))
@@ -724,7 +716,7 @@ uses io:
         let vacant = put(ir.FALSE, 0, 0)
         clear_cell(spare(0))
         clear_cell(spare(3))
-        put(ir.REF, cell_slot(r, set_cells[r] - 1), 0)
+        put(ir.REF, cell_slot(r, column.at(set_cells, r) - 1), 0)
         put(ir.SAVE, vacancy(), 0)
         let before = ir.pc()
         stack.mark_target(before)
@@ -746,7 +738,7 @@ uses io:
         land(vacant)
         next_cell(r, start)
         return true
-    for n in 0..<set_cells[r]:
+    for n in 0..<column.at(set_cells, r):
         let slot = cell_slot(r, n)
         put(ir.LOCAL, slot, 0)
         let empty = put(ir.FALSE, 0, 0)
@@ -776,7 +768,7 @@ uses io:
         land(full)
         next_cell(r, start)
         return land(kept)
-    for n in 0..<set_cells[r]:
+    for n in 0..<column.at(set_cells, r):
         let cell = cell_slot(r, n)
         put(ir.LOCAL, cell, 0)
         let taken = put(ir.TRUE, 0, 0)
@@ -784,7 +776,7 @@ uses io:
         put(ir.SAVE, cell, 0)
         skip_jumps[n] = put(ir.JUMP, 0, 0)
         land(taken)
-    for n in 0..<set_cells[r]:
+    for n in 0..<column.at(set_cells, r):
         land(skip_jumps[n])
     return r
 
@@ -820,16 +812,16 @@ func keep_unknown(r: Int, slot: Int, first: Int, last: Int, owned: Bool) -> Int
 uses io:
     var n = 0
     for w in first..<last:
-        column.write(reached_words, AT_KNOWN + n, when_equal(w, slot))
+        set_root(AT_KNOWN, n, when_equal(w, slot))
         n += 1
     let foreign_words = n
     if stepped(r):
-        column.write(reached_words, AT_KNOWN + n, keep_once(r, slot))
+        set_root(AT_KNOWN, n, keep_once(r, slot))
         n += 1
     else:
-        for c in 0..<set_cells[r]:
+        for c in 0..<column.at(set_cells, r):
             add_root(0, cell_slot(r, c), 0)
-            column.write(reached_words, AT_KNOWN + n, when_equal(root_count - 1, slot))
+            set_root(AT_KNOWN, n, when_equal(root_count - 1, slot))
             n += 1
         root_count = last
         keep_value(r, slot)
@@ -860,7 +852,7 @@ uses io:
         put(ir.IMM, 0, 0)
         put(ir.SETFIELD, 0, 0)
         return next_cell(r, start)
-    for n in 0..<set_cells[r]:
+    for n in 0..<column.at(set_cells, r):
         clear_cell(cell_slot(r, n))
     return r
 
@@ -882,7 +874,7 @@ uses io:
         land(other0)
         next_cell(r, start)
         return land(given0)
-    for c in 0..<set_cells[r]:
+    for c in 0..<column.at(set_cells, r):
         let cell = cell_slot(r, c)
         var vacant = 0
         if root_at(AT_WAY, n) == WINDOW:
@@ -896,6 +888,6 @@ uses io:
         land(next)
         if vacant != 0:
             land(vacant)
-    for c in 0..<set_cells[r]:
+    for c in 0..<column.at(set_cells, r):
         land(skip_jumps[c])
     return r

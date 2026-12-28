@@ -1,0 +1,180 @@
+// Parentheses around a place, which is a name, a field or an element, change nothing, and neither
+// do those around a whole argument or a whole value. The compiler gets no tokens for them. Then no
+// question about names, owners and loans can see "(v)" differently from "v". Tools that read a
+// document keep these tokens.
+module check.lexer
+
+const DEEPEST: Int = 64
+// The places of the closing parentheses that get no token.
+var omitted: [64]Int
+var omissions: Int
+
+// Whether an expression or a type begins behind this token, so a parenthesis there calls nothing.
+func begins_value(t: Int, first: Int) -> Bool:
+    if t < first:
+        return true
+    let n = tape.tag(t)
+    if n == RETURN || n == THROW || n == TRY || n == AWAIT || n == IF || n == WHILE ||
+       n == MATCH || n == CATCH || n == AS || n == ELSE:
+        return true
+    if n == IN:
+        // An operand of inline assembly begins with the same word.
+        return tape.kind(t - 1) == 1 || is(t - 1, CLOSE)
+    if n == QUESTION:
+        return is(t - 1, QUESTION)
+    // The kinds of numbers and texts are smaller than the first sign.
+    return n > 32 && n < WORDS && n != CLOSE && n != RIGHT && n != BEGIN && n != END &&
+        n != SEMICOLON && n != DOT && n != AT && n != MORE && n != SHIFT_RIGHT
+
+// Whether a line can break here, because the token opens or continues a list in brackets.
+func inside_brackets(t: Int) -> Bool:
+    return is(t, OPEN) || is(t, LEFT) || is(t, COMMA)
+
+// The next byte that is no space, no end of a line and no comment.
+func behind_space(start: Int, limit: Int) -> Int:
+    var i = start
+    while i < limit:
+        let c = corpus.byte_at(i)
+        if c == 32 || c == 10 || c == 13 || c == 9:
+            i += 1
+        else:
+            let stop = quoted.comment_end(i, limit)
+            if stop <= i:
+                return i
+            i = stop
+    return i
+
+// The end of the brackets that open here, or -1.
+func behind_index(start: Int, limit: Int) -> Int:
+    var depth = 0
+    var i = start
+    while i < limit:
+        let c = corpus.byte_at(i)
+        if c == 34 || c == 39 || c == 96:
+            i = quoted.literal(i, limit, 0)
+            if i < 0:
+                return -1
+            continue
+        if c == 47 && quoted.comment_end(i, limit) != i:
+            return -1
+        if c == LEFT || c == OPEN || c == BEGIN:
+            depth += 1
+        if c == RIGHT || c == CLOSE || c == END:
+            depth -= 1
+        i += 1
+        if depth == 0:
+            return i
+    return -1
+
+// The end of a name with its fields and elements, or -1. The name can have parentheses as well.
+func behind_place(start: Int, limit: Int, depth: Int) -> Int:
+    var i = behind_space(start, limit)
+    if i >= limit || depth >= DEEPEST:
+        return -1
+    if corpus.byte_at(i) == OPEN:
+        i = behind_place(i + 1, limit, depth + 1)
+        if i < 0:
+            return -1
+        i = behind_space(i, limit)
+        if i >= limit || corpus.byte_at(i) != CLOSE:
+            return -1
+        i += 1
+    else if letter(corpus.byte_at(i)):
+        i = behind_word(i, limit)
+    else:
+        return -1
+    while i > 0:
+        let next = behind_space(i, limit)
+        if next >= limit:
+            return i
+        if corpus.byte_at(next) == LEFT:
+            i = behind_index(next, limit)
+        else if corpus.byte_at(next) == DOT && next + 1 < limit &&
+           (letter(corpus.byte_at(next + 1)) || decimal(corpus.byte_at(next + 1))):
+            i = behind_word(next + 1, limit)
+        else:
+            return i
+    return -1
+
+func behind_word(start: Int, limit: Int) -> Int:
+    var i = start
+    while i < limit && (letter(corpus.byte_at(i)) || decimal(corpus.byte_at(i))):
+        i += 1
+    return i
+
+// Whether a whole value begins behind this token, and not only the next operand.
+func begins_whole(t: Int, first: Int) -> Bool:
+    if t < first:
+        return true
+    let n = tape.tag(t)
+    return n == RETURN || n == THROW || n == IF || n == WHILE || n == MATCH || n == ASSIGN ||
+        n == COLON || inside_brackets(t) || n == IN && begins_value(t, first)
+
+// The end of one value in parentheses, or -1. A comma or a colon makes something else of them,
+// and the effects of a function type can go on behind them.
+func behind_value(start: Int, limit: Int) -> Int:
+    let inner = behind_space(start + 1, limit)
+    if inner + 1 >= limit || corpus.byte_at(inner) == CLOSE ||
+       corpus.byte_at(inner) == 102 && corpus.byte_at(inner + 1) == 110:
+        return -1
+    var depth = 0
+    var i = start
+    while i < limit:
+        let c = corpus.byte_at(i)
+        if c == 34 || c == 39 || c == 96:
+            i = quoted.literal(i, limit, 0)
+            if i < 0:
+                return -1
+            continue
+        if depth == 1 && (c == COMMA || c == COLON || c == SEMICOLON) ||
+           c == SLASH && quoted.comment_end(i, limit) != i:
+            return -1
+        if c == LEFT || c == OPEN || c == BEGIN:
+            depth += 1
+        if c == RIGHT || c == CLOSE || c == END:
+            depth -= 1
+        i += 1
+        if depth == 0:
+            return i
+    return -1
+
+// Whether nothing can go on with the value that ends here.
+func ends_whole(at: Int, limit: Int, bracketed: Bool) -> Bool:
+    let next = behind_space(at, limit)
+    if next >= limit:
+        return true
+    let c = corpus.byte_at(next)
+    if c == COMMA || c == CLOSE || c == RIGHT || c == COLON:
+        return true
+    return !bracketed && letter(c) && breaks_line(at, next)
+
+func breaks_line(start: Int, stop: Int) -> Bool:
+    for i in start..<stop:
+        if corpus.byte_at(i) == 10:
+            return true
+    return false
+
+// Whether the parenthesis at this place and its partner get no tokens. The last token is t.
+func omits(start: Int, limit: Int, t: Int, first: Int, row: Int) -> Bool:
+    if omissions >= DEEPEST || !begins_value(t, first):
+        return false
+    let bracketed = t >= first && inside_brackets(t)
+    if t >= first && !bracketed && tape.line(t) != row:
+        return false
+    var stop = behind_place(start + 1, limit, 0)
+    if stop >= 0:
+        stop = behind_space(stop, limit)
+        // The value of a field can be a function, and a method can have the same name.
+        let next = behind_space(stop + 1, limit)
+        if stop >= limit || corpus.byte_at(stop) != CLOSE ||
+           next < limit && corpus.byte_at(next) == OPEN:
+            stop = -1
+    if stop < 0 && begins_whole(t, first):
+        let end0 = behind_value(start, limit)
+        if end0 > 0 && ends_whole(end0, limit, bracketed):
+            stop = end0 - 1
+    if stop < 0 || !bracketed && breaks_line(start, stop):
+        return false
+    omitted[omissions] = stop
+    omissions += 1
+    return true

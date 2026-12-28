@@ -1,24 +1,27 @@
 // Methods live in receiver namespaces. Check each explicit impl against its protocol.
 module check.methods
 
+import base.column as column
 import check.lexer as lex
 import check.symbols as sym
 
-var methods: [8192]Int
-var receivers: [8192]Int
+var methods: column.Table
+var receivers: column.Table
 var count: Int
-var protocols: [4096]Int
-var types: [4096]Int
+var protocols: column.Table
+var types: column.Table
 var pairs: Int
-var providers: [4096]Int
-var associated: [65536]u16
-var type_names: [8192]Int
-var type_links: [8192]u16
-var type_values: [8192]Int
+var providers: column.Table
+var associated: [65536]Int
+var type_names: column.Table
+var type_links: column.Table
+var type_values: column.Table
 var type_count: Int
-var defaults: [8192]u16
-var bindings: [4096]Int
-var places: [4096]Int
+// The number of an associated type stands in the codes of other types.
+const ASSOCIATED: Int = 500000
+var defaults: column.Table
+var bindings: column.Table
+var places: column.Table
 
 pub func destructor(ty: Int) -> Int:
     return sym.drop_method(ty)
@@ -29,8 +32,9 @@ uses io:
         return lex.error(t, "invalid or duplicate Drop implementation")
     var i: Int = 0
     while i < count:
-        let id = methods[i]
-        if receivers[i] == ty && sym.owner(id) == unit && lex.is(sym.token(id), lex.DROP):
+        let id = column.at(methods, i)
+        if column.at(receivers, i) == ty && sym.owner(id) == unit &&
+           lex.is(sym.token(id), lex.DROP):
             if sym.size(id) != 1 || sym.mode(id, 0) != 2 || sym.argtype(id, 0) != ty:
                 return lex.ownership(t, "drop requires an inout receiver")
             if sym.typ(id) != 0 || sym.asynchronous(id):
@@ -46,19 +50,19 @@ uses io:
 func locate(list: Int, t: Int) -> Int:
     var i = list
     while i != 0:
-        if lex.name(type_names[i]) == lex.name(t):
+        if lex.name(column.at(type_names, i)) == lex.name(t):
             return i
-        i = type_links[i] as Int
+        i = column.at(type_links, i)
     return 0
 
 func add_type(list: Int, t: Int, ty: Int) -> Int
 uses io:
-    if type_count >= 8191:
-        return lex.error(t, "associated type limit")
+    if type_count >= ASSOCIATED:
+        return lex.error(t, "a program has at most 500000 associated types")
     type_count += 1
-    type_links[type_count] = list as u16
-    type_names[type_count] = t
-    type_values[type_count] = ty
+    column.put(type_links, type_count, list)
+    column.put(type_names, type_count, t)
+    column.put(type_values, type_count, ty)
     return type_count
 
 pub func bind_type(list: Int, t: Int, ty: Int) -> Int
@@ -70,51 +74,51 @@ uses io:
     return add_type(list, t, ty)
 
 pub func next_type(slot: Int) -> Int:
-    return type_links[slot] as Int
+    return column.at(type_links, slot)
 
 pub func type_token(slot: Int) -> Int:
-    return type_names[slot]
+    return column.at(type_names, slot)
 
 pub func type_value(slot: Int) -> Int:
-    return type_values[slot]
+    return column.at(type_values, slot)
 
 pub func bound_type(list: Int, t: Int) -> Int
 uses io:
     let slot = locate(list, t)
     if slot == 0:
         return lex.error(t, "missing associated type binding")
-    return type_values[slot]
+    return column.at(type_values, slot)
 
 // A requirement can precede the declaration of Self.Member.
 pub func reference(id: Int, member: Int) -> Int
 uses io:
-    let first = associated[id] as Int
+    let first = associated[id]
     var slot = locate(first, member)
     if slot == 0:
         slot = add_type(first, member, 0)
-        associated[id] = slot as u16
+        associated[id] = slot
     return sym.ASSOCIATED_TYPE - slot
 
 pub func associate(id: Int, member: Int) -> Int
 uses io:
     let slot = sym.ASSOCIATED_TYPE - reference(id, member)
-    if type_values[slot] != 0:
+    if column.at(type_values, slot) != 0:
         return lex.error(member, "duplicate associated type")
-    type_values[slot] = id
+    column.put(type_values, slot, id)
     return id
 
 pub func complete(id: Int) -> Int
 uses io:
-    var slot = associated[id] as Int
+    var slot = associated[id]
     while slot != 0:
-        if type_values[slot] == 0:
-            return lex.error(type_names[slot], "unknown associated type")
-        slot = type_links[slot] as Int
+        if column.at(type_values, slot) == 0:
+            return lex.error(column.at(type_names, slot), "unknown associated type")
+        slot = column.at(type_links, slot)
     return id
 
 pub func projection(id: Int, member: Int) -> Int
 uses io:
-    let slot = locate(associated[id] as Int, member)
+    let slot = locate(associated[id], member)
     if slot == 0:
         return lex.error(member, "unknown associated type")
     return slot
@@ -123,19 +127,19 @@ func check_bindings(spec: Int, list: Int) -> Int
 uses io:
     var slot = list
     while slot != 0:
-        projection(spec, type_names[slot])
-        slot = type_links[slot] as Int
+        projection(spec, column.at(type_names, slot))
+        slot = column.at(type_links, slot)
     slot = associated[spec] as Int
     while slot != 0:
-        bound_type(list, type_names[slot])
-        slot = type_links[slot] as Int
+        bound_type(list, column.at(type_names, slot))
+        slot = column.at(type_links, slot)
     return list
 
 func find(unit: Int, ty: Int, name: Int) -> Int:
     var i: Int = 0
     while i < count:
-        let id = methods[i]
-        if receivers[i] == ty && sym.owner(id) == unit:
+        let id = column.at(methods, i)
+        if column.at(receivers, i) == ty && sym.owner(id) == unit:
             if lex.name(sym.token(id)) == lex.name(name):
                 return id
         i += 1
@@ -144,10 +148,10 @@ func find(unit: Int, ty: Int, name: Int) -> Int:
 pub func install(id: Int, ty: Int) -> Int
 uses io:
     let name = sym.token(id)
-    if count >= 8192 || find(sym.owner(id), ty, name) != 0:
-        return lex.error(name, "duplicate method or method limit")
-    receivers[count] = ty
-    methods[count] = id
+    if find(sym.owner(id), ty, name) != 0:
+        return lex.error(name, "duplicate method")
+    column.put(receivers, count, ty)
+    column.put(methods, count, id)
     count += 1
     return id
 
@@ -171,8 +175,8 @@ uses io:
     var id = 0
     var i = 0
     while i < count:
-        let candidate = methods[i]
-        if receivers[i] == ty && lex.name(sym.token(candidate)) == lex.name(name) &&
+        let candidate = column.at(methods, i)
+        if column.at(receivers, i) == ty && lex.name(sym.token(candidate)) == lex.name(name) &&
            sym.accessible(candidate) && sym.imported(unit, sym.owner(candidate)):
             if id != 0:
                 return lex.error(name, "ambiguous imported extension method")
@@ -184,8 +188,8 @@ uses io:
 // declaration of the type then satisfy the protocol, even private ones.
 func provided(pair: Int, name: Int) -> Int
 uses io:
-    let ty = types[pair]
-    let id = extension_method(providers[pair], ty, name)
+    let ty = column.at(types, pair)
+    let id = extension_method(column.at(providers, pair), ty, name)
     if id == 0 && sym.record(ty):
         return find(sym.owner(ty - 32), ty, name)
     return id
@@ -204,7 +208,8 @@ uses io:
     if id == 0:
         var i: Int = 0
         while i < pairs:
-            if types[i] == ty && find(sym.owner(protocols[i]), -protocols[i], name) != 0:
+            if column.at(types, i) == ty &&
+               find(sym.owner(column.at(protocols, i)), -column.at(protocols, i), name) != 0:
                 let actual = provided(i, name)
                 if id != 0 && id != actual:
                     return lex.error(name, "ambiguous protocol method")
@@ -216,7 +221,9 @@ pub func resolve(unit: Int, ty: Int, name: Int) -> Int
 uses io:
     let id = known(unit, ty, name)
     if id == 0:
-        return lex.error(name, "unknown method")
+        lex.look_near(name)
+        suggest(ty)
+        return lex.unknown("unknown method")
     if sym.owner(sym.current()) != sym.owner(id) && !sym.accessible(id):
         return lex.error(name, "private method")
     return id
@@ -225,10 +232,10 @@ uses io:
 pub func suggest(ty: Int) -> Int:
     let caller = sym.owner(sym.current())
     for i in 0..<count:
-        let id = methods[i]
+        let id = column.at(methods, i)
         let unit = sym.owner(id)
         let home = sym.record(ty) && unit == sym.owner(ty - 32)
-        if receivers[i] == ty && (unit == caller || sym.accessible(id) &&
+        if column.at(receivers, i) == ty && (unit == caller || sym.accessible(id) &&
            (home || sym.imported(caller, unit))):
             lex.suggest(sym.token(id), 2)
     return ty
@@ -238,7 +245,7 @@ pub func conforms(ty: Int, protocol_id: Int) -> Bool:
         return true
     var i: Int = 0
     while i < pairs:
-        if types[i] == ty && protocols[i] == protocol_id:
+        if column.at(types, i) == ty && column.at(protocols, i) == protocol_id:
             return true
         i += 1
     return false
@@ -246,21 +253,21 @@ pub func conforms(ty: Int, protocol_id: Int) -> Bool:
 pub func requirements(spec: Int, from: Int) -> Int:
     var i = from
     while i < count:
-        if receivers[i] == -spec:
+        if column.at(receivers, i) == -spec:
             return i + 1
         i += 1
     return 0
 
 pub func requirement(position: Int) -> Int:
-    return methods[position - 1]
+    return column.at(methods, position - 1)
 
 // A negative receiver identifies a protocol requirement. A free function
 // has no receiver. Do not infer either from the spelling of parameter zero.
 pub func receiver(id: Int) -> Int:
     var i = 0
     while i < count:
-        if methods[i] == id:
-            return receivers[i]
+        if column.at(methods, i) == id:
+            return column.at(receivers, i)
         i += 1
     return 0
 
@@ -268,20 +275,20 @@ pub func implementations() -> Int:
     return pairs
 
 pub func provider(pair: Int) -> Int:
-    return providers[pair - 1]
+    return column.at(providers, pair - 1)
 
 // The last name of the protocol in the source of the conformance.
 pub func statement(pair: Int) -> Int:
-    return places[pair - 1]
+    return column.at(places, pair - 1)
 
 pub func target_type(pair: Int) -> Int:
-    return types[pair - 1]
+    return column.at(types, pair - 1)
 
 pub func witness(ty: Int, spec: Int, name: Int) -> Int
 uses io:
     var i: Int = 0
     while i < pairs:
-        if types[i] == ty && protocols[i] == spec:
+        if column.at(types, i) == ty && column.at(protocols, i) == spec:
             let implementation = provided(i, name)
             if implementation != 0:
                 return implementation
@@ -293,34 +300,35 @@ pub func binding(ty: Int, slot: Int) -> Int
 uses io:
     var i = 0
     while i < pairs:
-        if types[i] == ty && protocols[i] == type_values[slot]:
-            return bound_type(bindings[i], type_names[slot])
+        if column.at(types, i) == ty && column.at(protocols, i) == column.at(type_values, slot):
+            return bound_type(column.at(bindings, i), column.at(type_names, slot))
         i += 1
-    return lex.error(type_names[slot], "missing associated type binding")
+    return lex.error(column.at(type_names, slot), "missing associated type binding")
 
 pub func concrete(pair: Int, ty: Int) -> Int
 uses io:
     if ty == sym.SELF_TYPE:
-        return types[pair - 1]
+        return column.at(types, pair - 1)
     if ty < sym.ASSOCIATED_TYPE && ty > sym.PROJECTION:
-        return bound_type(bindings[pair - 1], type_names[sym.ASSOCIATED_TYPE - ty])
+        return bound_type(column.at(bindings, pair - 1), column.at(type_names,
+            sym.ASSOCIATED_TYPE - ty))
     return ty
 
 pub func default_type(id: Int, member: Int) -> Int
 uses io:
     var i = 0
     while i < count:
-        if methods[i] == id && defaults[i] != 0:
+        if column.at(methods, i) == id && column.at(defaults, i) != 0:
             if member == 0:
-                return receivers[i]
-            return bound_type(bindings[(defaults[i] as Int) - 1], member)
+                return column.at(receivers, i)
+            return bound_type(column.at(bindings, (column.at(defaults, i)) - 1), member)
         i += 1
     return lex.error(sym.token(id), "Self requires a protocol method")
 
 pub func install_default(id: Int, pair: Int) -> Int
 uses io:
-    install(id, types[pair - 1])
-    defaults[count - 1] = pair as u16
+    install(id, column.at(types, pair - 1))
+    column.put(defaults, count - 1, pair)
     return id
 
 pub func candidate(pair: Int, t: Int) -> Int
@@ -328,17 +336,17 @@ uses io:
     return provided(pair - 1, t)
 
 pub func protocol_id(pair: Int) -> Int:
-    return protocols[pair - 1]
+    return column.at(protocols, pair - 1)
 
 pub func implement(unit: Int, target: Int, ty: Int, t: Int, list: Int) -> Int
 uses io:
     let spec = sym.lookup_from(unit, target, t)
-    if sym.kind(spec) != 11 || conforms(ty, spec) || pairs >= 4096:
+    if sym.kind(spec) != 11 || conforms(ty, spec):
         return lex.error(t, "invalid or duplicate protocol implementation")
-    types[pairs] = ty
-    providers[pairs] = unit
-    protocols[pairs] = spec
-    bindings[pairs] = check_bindings(spec, list)
-    places[pairs] = t
+    column.put(types, pairs, ty)
+    column.put(providers, pairs, unit)
+    column.put(protocols, pairs, spec)
+    column.put(bindings, pairs, check_bindings(spec, list))
+    column.put(places, pairs, t)
     pairs += 1
     return pairs

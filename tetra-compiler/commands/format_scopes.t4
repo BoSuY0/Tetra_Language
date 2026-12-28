@@ -19,15 +19,15 @@ pub const MATCH: Int = 6
 pub const MODIFIER: Int = 10
 
 var edits: ptr
-var scopes: [256]Int
+var scopes: column.Table
 var depth: Int
 var expressions: Int
 var pending: Int
 var first: Int
 var fields: Int
 var angles: Int
-var effects: [64]Int
-var separators: [64]Int
+var effects: column.Table
+var separators: column.Table
 
 func mark(t: Int, action: Int) -> Int
 uses io:
@@ -83,21 +83,17 @@ uses io:
     while true:
         if lex.kind(end) != 1 || lex.line(end) != lex.line(t):
             return errors.fail("expected an effect name")
-        if n == 64:
-            return errors.fail("too many effects")
         var at = n
-        while at > 0 && less(end, effects[at - 1]):
-            effects[at] = effects[at - 1]
+        while at > 0 && less(end, column.at(effects, at - 1)):
+            column.put(effects, at, column.at(effects, at - 1))
             at -= 1
             changed = true
-        effects[at] = end
+        column.put(effects, at, end)
         end = effect_end(end)
         n += 1
         if !lex.eq(end, ","):
             break
-        if n == 64:
-            return errors.fail("too many effects")
-        separators[n] = end
+        column.put(separators, n, end)
         end += 1
     if lex.eq(end, ":") || lex.eq(end, "{") || lex.eq(end, "budget") ||
        lex.eq(end, "privacy") || lex.eq(end, "consent") || lex.eq(end, "noalloc") ||
@@ -117,9 +113,9 @@ uses io:
     var i = 0
     while i < n:
         if i != 0:
-            mark(p, -separators[i])
+            mark(p, -column.at(separators, i))
             p += 1
-        var k = effects[i]
+        var k = column.at(effects, i)
         let limit = effect_end(k)
         while k < limit:
             mark(p, -k)
@@ -142,14 +138,12 @@ uses io:
            headed && (init || argument(t)):
             expressions += 1
             return 0
-        if depth == 255:
-            return errors.fail("indentation limit")
         depth += 1
-        scopes[depth] = pending
+        column.put(scopes, depth, pending)
         fields = 0
         first = t + 1
         pending = 0
-        if scopes[depth] == lex.OPENS_ARMS:
+        if column.at(scopes, depth) == lex.OPENS_ARMS:
             return mark(t, MATCH)
         return mark(t, OPEN)
     if lex.eq(t, "}"):
@@ -164,7 +158,7 @@ uses io:
         return mark(t, CLOSE)
     if expressions > 0 || brackets != 0:
         return 0
-    let record = depth > 0 && scopes[depth] == lex.OPENS_FIELDS
+    let record = depth > 0 && column.at(scopes, depth) == lex.OPENS_FIELDS
     if record && lex.eq(t, "<"):
         angles += 1
     if angles > 0:

@@ -60055,7 +60055,7 @@ H7b70b434476e3983d968569e8d8497dfdae85557cf3f1b5b192fb02fd71040aa
 -        return core.atomic_nand_i32_relaxed(p, 1, mem)|
 -    return 0|
 =
-+unsupported atomic operation 'nand'|
++unsupported core operation|
 =
 -|
 -func main() -> Int|
@@ -70393,7 +70393,7 @@ H8e21b2fee65b553867781c875044d496751b07237315e9ad45aacca583829111
 -func main() -> Int:|
 -    return 0|
 =
-+duplicate method or method limit|
++duplicate method|
 =
 +%{ROOT}/t1/engine|
 =
@@ -71587,7 +71587,8 @@ H2a728c9107aaf4be034eef2ba41767167a1f18dc888d7d8fe3c7774ec2720cf2
 -    return 0|
 -|
 -func main() -> Int:|
--    return zero()|
+-    zero()|
+-    return 0|
 =
 +unresolved type argument|
 =
@@ -71718,7 +71719,8 @@ H2a728c9107aaf4be034eef2ba41767167a1f18dc888d7d8fe3c7774ec2720cf2
 -    return 0|
 -|
 -func main() -> Int:|
--    return make()|
+-    make()|
+-    return 0|
 =
 +line 6:12|
 =
@@ -75606,7 +75608,8 @@ H5aaaec07e3d1ccf0743744319481bcec31f8363d907093beee63d68e37c3f639
 -    return 0|
 -|
 -func main() -> Int:|
--    return make()|
+-    make()|
+-    return 0|
 =
 +unresolved type argument|
 =
@@ -75730,7 +75733,7 @@ H5aaaec07e3d1ccf0743744319481bcec31f8363d907093beee63d68e37c3f639
 -func main() -> Int:|
 -    return 0|
 =
-+duplicate method or method limit|
++duplicate method|
 =
 -|
 -enum Color:|
@@ -76491,7 +76494,7 @@ H301d74d6d08ac2e4d268ac7f4a27be1b86b24d71bea879266cf798cc49d10cd4
 -func main() -> Int:|
 -    return 0|
 =
-+duplicate method or method limit|
++duplicate method|
 =
 -|
 -struct Vec2:|
@@ -103651,7 +103654,7 @@ H45724c71015a8091a8f80e785a1383539f7bf88477c5ebf66c1f8ca9df267638
 -    let p: Pair = Pair(x: 1)|
 -    return 0|
 =
-+expected identifier|
++missing field 'y'|
 =
 -|
 -struct Pair:|

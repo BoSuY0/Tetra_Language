@@ -4,17 +4,18 @@ module check.variants
 
 import check.lexer as lex
 import base.analysis as analysis
+import base.column as table
 import base.corpus as corpus
 import check.symbols as sym
 import check.threads as threads
 
 var counts: [65536]Int
 var bases: [65536]Int
-var names: [32768]Int
-var sizes: [32768]Int
-var columns: [1048576]u8
+var names: table.Table
+var sizes: table.Table
+var columns: table.Table
 var cases: Int
-var options: [4096]Int
+var options: table.Table
 var option_count: Int
 var responses: [65568]Int
 var actor_enums: [10]Int
@@ -154,64 +155,60 @@ pub func option(item: Int, token: Int) -> Int
 uses io:
     var i: Int = 0
     while i < option_count:
-        if sym.argtype(options[i], 1) == item:
-            return options[i] + 32
+        if sym.argtype(table.at(options, i), 1) == item:
+            return table.at(options, i) + 32
         i += 1
-    if option_count >= 4096:
-        return lex.error(token, "optional type limit")
     let id = sym.fresh(0, token, 15, false)
     sym.parameter(id, token, 1)
     sym.parameter(id, token, item)
-    options[option_count] = id
+    table.put(options, option_count, id)
     option_count += 1
     counts[id] = 2
     return id + 32
 
 pub func add(id: Int, t: Int) -> Int
 uses io:
-    if cases >= 32768:
-        return lex.error(t, "enum case limit")
     if counts[id] == 0:
         bases[id] = cases
         sym.parameter(id, sym.token(id), 1)
     var i = bases[id]
     while i < cases:
-        if lex.name(names[i]) == lex.name(t):
+        if lex.name(table.at(names, i)) == lex.name(t):
             return lex.error(t, "duplicate case")
         i += 1
-    names[cases] = t
+    table.put(names, cases, t)
     cases += 1
     counts[id] = counts[id] + 1
     return cases - 1
 
 pub func parameter(id: Int, index: Int, ty: Int) -> Int
 uses io:
-    let n = sizes[index] + 1
+    let n = table.at(sizes, index) + 1
     let abstract = sym.kind(id) == sym.ENUM_TEMPLATE && ty < 0
-    if n >= 32 || ty < 0 && !abstract || sym.rows(ty):
-        return lex.error(names[index], "invalid enum payload")
+    if n >= 32:
+        return lex.error(table.at(names, index), "an enum case has at most 31 values")
+    if ty < 0 && !abstract || sym.rows(ty):
+        return lex.error(table.at(names, index), "invalid enum payload")
     let base = index * 32
-    var field = columns[base + n - 1] as Int + 1
+    var field = table.at(columns, base + n - 1) + 1
     while field < sym.size(id) && sym.argtype(id, field) != ty:
         field += 1
     if field == sym.size(id):
-        sym.parameter(id, names[index], ty)
-    if field > 255:
-        return lex.error(names[index], "enum column limit")
-    columns[base + n] = field as u8
-    sizes[index] = n
+        sym.parameter(id, table.at(names, index), ty)
+    table.put(columns, base + n, field)
+    table.put(sizes, index, n)
     return n
 
 pub func column(id: Int, tag: Int, n: Int) -> Int:
     if sym.kind(id) == 15:
         return n
-    return columns[(bases[id] + tag) * 32 + n] as Int
+    return table.at(columns, (bases[id] + tag) * 32 + n)
 
 pub func lookup(id: Int, t: Int) -> Int
 uses io:
     if lex.completing(t) && sym.kind(id) != 15:
         for i in 0..<counts[id]:
-            lex.suggest(names[bases[id] + i], 20)
+            lex.suggest(table.at(names, bases[id] + i), 20)
         return analysis.finish("")
     if sym.kind(id) == 15:
         if lex.eq(t, "some"):
@@ -221,23 +218,27 @@ uses io:
     else:
         var i: Int = 0
         while i < counts[id]:
-            if lex.name(names[bases[id] + i]) == lex.name(t):
-                return lex.reference(t, names[bases[id] + i], i)
+            if lex.name(table.at(names, bases[id] + i)) == lex.name(t):
+                return lex.reference(t, table.at(names, bases[id] + i), i)
             i += 1
-    return lex.error(t, "unknown case")
+    lex.look_near(t)
+    if sym.kind(id) != 15:
+        for i in 0..<counts[id]:
+            lex.offer(table.at(names, bases[id] + i))
+    return lex.unknown("unknown case")
 
 pub func size(id: Int, tag: Int) -> Int:
     if sym.kind(id) == 15:
         return tag
-    return sizes[bases[id] + tag]
+    return table.at(sizes, bases[id] + tag)
 
 pub func name(id: Int, tag: Int) -> Int:
-    return names[bases[id] + tag]
+    return table.at(names, bases[id] + tag)
 
 pub func stopped(id: Int) -> Int:
     var i: Int = 0
     while i < counts[id]:
-        let t = names[bases[id] + i]
+        let t = table.at(names, bases[id] + i)
         if (lex.eq(t, "stopped") || lex.eq(t, "canceled")) && size(id, i) == 0:
             return i
         i += 1

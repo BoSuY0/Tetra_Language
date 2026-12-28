@@ -39,8 +39,9 @@ uses io:
     if client.watch != 0u64 && r.cancel(q, client.watch).status != r.CANCEL:
         return r.STALE
     let fd = http.descriptor(client.session)
-    let watch = r.watch(q, request.slot + 1, fd, interest, until)
+    let watch = r.resume(q, request.slot + 1, fd, interest, until, client.last)
     client.watch = watch.token
+    client.last = watch.token
     if interest != r.HANGUP:
         client.phase = DUPLEX
     save(server, request.slot, client)

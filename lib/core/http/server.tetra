@@ -48,8 +48,9 @@ struct Client:
     length: Int
     offset: Int
     phase: Int
-    ready: Bool
     watch: u64
+    // The newest watch of this socket, which stays open as long as the client.
+    last: u64
     request: Request
     idle: i64
 
@@ -61,9 +62,12 @@ pub struct Server:
     cursor: Int
     queued: Int
     listening: u64
+    last: u64
     serial: u64
     draining: Bool
     prefer_io: Bool
+    // Turns of buffered work until the kernel is asked again.
+    round: Int
     accepts: Int
     extra_bytes: Int
     multiplex: Bool
@@ -113,6 +117,7 @@ const FINISH: Int = 5
 const IDLE: Int = 6
 const STREAM: Int = 7
 const DUPLEX: Int = 8
+const ROUND: Int = 16
 const OUTPUT_BUDGET: Int = 67108864
 
 func at(table: inout wire.Buffer, index: Int) -> *mut Client:
@@ -130,6 +135,21 @@ func save(server: inout Server, index: Int, client: Client) -> void:
     unsafe:
         at(server.table, index).write(client)
 
+// Behind the clients stands one byte for each: it has work that needs no kernel event.
+func flag(server: borrow Server, index: Int) -> Int:
+    return server.options.clients * sizeof(Client) as Int + index
+
+func enqueue(server: inout Server, client: borrow Client) -> void:
+    let place = flag(server, client.request.slot)
+    if wire.byte_at(server.table, place) == 0:
+        server.queued += 1
+        wire.put_byte(server.table, place, 1u8)
+
+func dequeue(server: inout Server, index: Int) -> void:
+    if index >= 0 && wire.byte_at(server.table, flag(server, index)) != 0:
+        server.queued -= 1
+        wire.put_byte(server.table, flag(server, index), 0u8)
+
 func empty_request() -> Request:
     return Request(slot: -1, id: 0u64, until: 0i64)
 
@@ -146,8 +166,9 @@ uses io:
         return 0
     let until = r.now(q) + 1000i64
     let fd = net.listener_descriptor(server.listener)
-    let watch = r.watch(q, 0, fd, r.READ, until)
+    let watch = r.resume(q, 0, fd, r.READ, until, server.last)
     server.listening = watch.token
+    server.last = watch.token
     server.status = watch.status
     return watch.status
 
@@ -173,9 +194,11 @@ uses io:
         cursor: 0,
         queued: 0,
         listening: 0u64,
+        last: 0u64,
         serial: 0u64,
         draining: false,
         prefer_io: false,
+        round: 0,
         accepts: accepts,
         extra_bytes: 0,
         multiplex: false,
@@ -190,7 +213,7 @@ uses io:
         return server
     server.status = net.nonblocking_listener(server.listener)
     if server.status == 0:
-        server.table = wire.allocate(options.clients * sizeof(Client) as Int)
+        server.table = wire.allocate(options.clients * (sizeof(Client) as Int + 1))
         server.status = server.table.status
     if server.status == 0:
         admit(server, q)
@@ -217,14 +240,12 @@ func retire(server: inout Server, q: inout r.Queue, client: inout Client) -> voi
 uses io, link:
     if client.watch != 0u64:
         r.cancel(q, client.watch)
-    if client.ready:
-        server.queued -= 1
+    dequeue(server, client.request.slot)
     http.close(client.session)
     free_extra(server, client)
     wire.close(client.body)
     client.phase = NONE
     client.watch = 0u64
-    client.ready = false
     server.count -= 1
 
 // Drain only admitted handlers and queued responses. Do not start an
@@ -251,11 +272,6 @@ uses io, link:
             i += 1
         wire.close(server.table)
     server.status = http.END
-
-func enqueue(server: inout Server, client: inout Client) -> void:
-    if !client.ready:
-        server.queued += 1
-        client.ready = true
 
 func begin(server: inout Server, client: inout Client, index: Int, now: i64) -> Bool:
     if server.serial == 0xffffffffffffffffu64:
@@ -295,8 +311,8 @@ uses io, link:
                 length: 0,
                 offset: 0,
                 phase: HEAD,
-                ready: false,
                 watch: 0u64,
+                last: 0u64,
                 request: empty_request(),
                 idle: 0i64,
             )
@@ -319,8 +335,9 @@ uses io:
     if client.phase != HANDLER && client.idle < until:
         until = client.idle
     let fd = http.descriptor(client.session)
-    let watch = r.watch(q, client.request.slot + 1, fd, interest, until)
+    let watch = r.resume(q, client.request.slot + 1, fd, interest, until, client.last)
     client.watch = watch.token
+    client.last = watch.token
     return watch.status
 
 func reject(client: inout Client, status: Int) -> Int:
@@ -404,10 +421,10 @@ uses io, link:
     if client.phase == NONE || client.watch != event.token:
         return turn(NONE, request, event)
     client.watch = 0u64
-    if client.ready:
-        client.ready = false
-        server.queued -= 1
-    let time = r.now(q)
+    dequeue(server, index)
+    var time = r.turn_time(q)
+    if event.token == 0u64:
+        time = r.now(q)
     var status = event.status
     let streaming = client.phase == STREAM
     if client.phase == DUPLEX:
@@ -454,22 +471,28 @@ uses io, link:
     return turn(kind, request, event)
 
 // Alternate kernel events and already-buffered work. A pipeline or producer
-// cannot consume another ready connection's turn.
+// cannot consume another ready connection's turn. The kernel tells about all
+// ready connections at once; ask it again after one short round of the work.
 func ready(server: inout Server, q: inout r.Queue) -> r.Event
 uses io:
     if server.queued == 0:
         return r.poll_one(q)
-    if server.prefer_io:
+    if server.prefer_io && (server.round <= 0 || r.waiting(q)):
         server.prefer_io = false
+        if server.round <= 0:
+            server.round = server.queued
+            if server.round > ROUND:
+                server.round = ROUND
         let event = r.poll_one(q)
         if event.status != r.IDLE:
             return event
     server.prefer_io = true
+    server.round -= 1
     var i = 0
     while i < server.options.clients:
         let index = server.cursor
         server.cursor = (index + 1) % server.options.clients
-        if load(server, index).ready:
+        if wire.byte_at(server.table, flag(server, index)) != 0:
             return idle_event(index + 1)
         i += 1
     return idle_event(-1)

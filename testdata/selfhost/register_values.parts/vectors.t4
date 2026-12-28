@@ -1,0 +1,209 @@
+// Loops over the items of arrays and lists that the compiler can do with vectors, between other
+// values that stay in registers.
+module register_values
+
+const VECTOR: Int = 63
+
+// All items, or those from a number up to a limit; the products of two items; the same with a
+// loop whose number stays alive; a constant for every item; other items; and a sum of both.
+const EACH: Int = 0
+const SOME: Int = 1
+const PRODUCTS: Int = 2
+const COUNTED: Int = 3
+const FILLED: Int = 4
+const FILLED_BYTES: Int = 5
+const COPIED: Int = 6
+const RAISED: Int = 7
+const VECTOR_FORMS: Int = 8
+
+// The number holds where the loop starts and what it adds to both indexes: two bits each.
+func vector_start(n: Int) -> Int:
+    return number[n] as Int & 3
+
+func vector_offset(n: Int, side: Int) -> Int:
+    return (number[n] >> ((side * 2 + 2) as i64)) as Int & 3
+
+// Whether the numbers of the function are the target, or both sources of the products.
+func numbers_first(n: Int) -> Bool:
+    return number[n] & 64i64 != 0i64
+
+// Two ways lead to the loop, with different numbers.
+func starts_late(n: Int) -> Bool:
+    return third[n] == COUNTED && number[n] & 128i64 != 0i64
+
+func vector_statement() -> Int
+uses io:
+    let has = extras[present]
+    var form = draw(VECTOR_FORMS)
+    let v = target()
+    let sums = v >= 0 && type_of_variable(v) == INT
+    if sums && chance(70):
+        form = draw(COUNTED + 1)
+    if form <= COUNTED && !sums ||
+       form == FILLED_BYTES && has & HAS_BYTES == 0 ||
+       form != FILLED_BYTES && has & HAS_NUMBERS == 0:
+        return 0
+    var one = v
+    if form == FILLED || form == RAISED:
+        one = constant(INT)
+    if form == FILLED_BYTES:
+        one = constant(U8)
+    var bits0 = draw(3) + draw(4) * 64
+    var most = NUMBERS
+    if (form == PRODUCTS || form == COUNTED) && chance(60):
+        bits0 += draw(3) * 4 + draw(3) * 16
+        most = NUMBERS - 2
+    if form == FILLED_BYTES:
+        most = BYTES
+    // In the last function an item may not exist. Its numbers and bytes end the program alike.
+    if present == LAST && (form == SOME || form == FILLED || form == FILLED_BYTES) && chance(20):
+        most += 1
+    var limit = add(NUMBER, INT, 0, 0, 0, most as i64)
+    if chance(25):
+        limit = add(NUMBER, INT, 0, 0, 0, draw(most + 1) as i64)
+    else if chance(30) && bits0 & 60 == 0:
+        limit = add(LITTLE, INT, leaf(INT), 0, 0, 0i64)
+    return add(VECTOR, INT, one, limit, form, bits0 as i64)
+
+func number_item(at: Int) -> i64:
+    if at >= NUMBERS:
+        faulted = true
+        return 0i64
+    return stack[at_number(at)]
+
+func pool_item(at: Int) -> i64:
+    if at >= NUMBERS:
+        faulted = true
+        return 0i64
+    return pool[at]
+
+func repeat_vectors(n: Int) -> Int
+uses io:
+    let form = third[n]
+    let mine = numbers_first(n)
+    var sum = 0i64
+    if form <= COUNTED:
+        sum = stack[frame + first[n]]
+    var value = 0i64
+    if form == FILLED || form == FILLED_BYTES || form == RAISED:
+        value = compute(first[n])
+    if form == EACH:
+        for item in 0..<NUMBERS:
+            sum += stack[at_number(item)]
+        return change(first[n], shaped(INT, sum))
+    // A loop over all items has no limit in its text, and that one can end the program.
+    var limit = compute(second[n]) as Int
+    var k = vector_start(n)
+    if starts_late(n) && sum & 1i64 != 0i64:
+        k = 4
+        seen += 1i64
+    while k < limit:
+        if form == SOME:
+            sum += number_item(k)
+        else if form <= COUNTED:
+            let one = number_item(k + vector_offset(n, 0))
+            if mine:
+                sum += one * number_item(k + vector_offset(n, 1))
+            else:
+                sum += one * pool_item(k + vector_offset(n, 1))
+        else if form == FILLED_BYTES && k >= BYTES || form != FILLED_BYTES && k >= NUMBERS:
+            faulted = true
+        else if form == FILLED_BYTES:
+            stack[at_byte(k)] = value
+        else if form == FILLED:
+            stack[at_number(k)] = value
+        else if mine:
+            stack[at_number(k)] = shaped(INT, pool[k] + value)
+        else:
+            pool[k] = shaped(INT, stack[at_number(k)] + value)
+        k += 1
+        if form == COUNTED:
+            // The next test can read the sum.
+            change(first[n], shaped(INT, sum))
+            limit = compute(second[n]) as Int
+    if form == COUNTED:
+        sum += k as i64
+    if form > COUNTED:
+        return GOES_ON
+    return change(first[n], shaped(INT, sum))
+
+func vector_item(n: Int, name: borrow String, offset: Int) -> Int:
+    bin.raw(name)
+    if offset > 0 && offset % 2 == 0:
+        bin.number(offset)
+        bin.raw(" + ")
+    named("z", n)
+    if offset % 2 != 0:
+        named(" + ", offset)
+    return bin.raw("]")
+
+func write_vectors(n: Int, depth: Int) -> Int:
+    let form = third[n]
+    if form == EACH:
+        named("for z", n)
+        bin.raw(" in numbers:\n")
+    else if form == COUNTED:
+        named("var z", n)
+        named(" = ", vector_start(n))
+        bin.raw("\n")
+        indent(depth)
+        if starts_late(n):
+            bin.raw("if ")
+            variable_text(first[n])
+            bin.raw(" & 1 != 0:\n")
+            indent(depth + 1)
+            named("z", n)
+            bin.raw(" = 4\n")
+            indent(depth + 1)
+            bin.raw("seen += 1i64\n")
+            indent(depth)
+        named("while z", n)
+        bin.raw(" < ")
+    else:
+        named("for z", n)
+        named(" in ", vector_start(n))
+        bin.raw("..<")
+    if form != EACH:
+        write_value(second[n])
+        bin.raw(":\n")
+    indent(depth + 1)
+    if form <= COUNTED:
+        variable_text(first[n])
+        bin.raw(" += ")
+    if form == EACH:
+        named("z", n)
+    else if form == SOME:
+        vector_item(n, "numbers[", 0)
+    else if form <= COUNTED:
+        vector_item(n, "numbers[", vector_offset(n, 0))
+        bin.raw(" * ")
+        if numbers_first(n):
+            vector_item(n, "numbers[", vector_offset(n, 1))
+        else:
+            vector_item(n, "pool[", vector_offset(n, 1))
+    else if form == FILLED_BYTES:
+        vector_item(n, "bytes[", 0)
+    else if form == FILLED || numbers_first(n):
+        vector_item(n, "numbers[", 0)
+    else:
+        vector_item(n, "pool[", 0)
+    if form > COUNTED:
+        bin.raw(" = ")
+    if form == COPIED || form == RAISED:
+        if numbers_first(n):
+            vector_item(n, "pool[", 0)
+        else:
+            vector_item(n, "numbers[", 0)
+    if form == RAISED:
+        bin.raw(" + ")
+    if form == FILLED || form == FILLED_BYTES || form == RAISED:
+        write_value(first[n])
+    if form == COUNTED:
+        bin.raw("\n")
+        indent(depth + 1)
+        named("z", n)
+        bin.raw(" += 1\n")
+        indent(depth)
+        variable_text(first[n])
+        named(" += z", n)
+    return bin.raw("\n")

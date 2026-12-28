@@ -10,8 +10,9 @@ import base.diagnostic as diagnostic
 import base.host as host
 import base.link_inputs as link_inputs
 import base.corpus as corpus
-import base.limits.{ IMPORTS, MODULES }
+import base.limits.{ IMPORTS, LOCALS, MODULES }
 import check.code as ir
+import check.effects as effects
 import check.environments as environments
 import check.places as places
 import check.widths as widths
@@ -22,15 +23,17 @@ pub const REALTIME: Int = 4
 pub const NOTHROW: Int = 8
 const BLOCKING: Int = 1 | 32 | 64 | 128 | 256 | 1024 | 8192
 
-var ids: [69632]Int
-var owners: [69632]Int
-var types: [69632]Int
-var values: [69632]Int
-var lengths: [69632]Int
-var kinds: [69632]u8
+// The locals of the function come after all other symbols.
+const SYMBOLS: Int = 65536 + LOCALS
+var ids: [SYMBOLS]Int
+var owners: [SYMBOLS]Int
+var types: [SYMBOLS]Int
+var values: [SYMBOLS]Int
+var lengths: [SYMBOLS]Int
+var kinds: [SYMBOLS]u8
 var formal_starts: [65536]Int
 var formal_counts: [65536]u16
-var visible: [69632]u8
+var visible: [SYMBOLS]u8
 var unit_starts: [MODULES]Int
 var unit_sizes: [MODULES]Int
 var import_heads: [MODULES]u16
@@ -45,8 +48,8 @@ var restrictions: [65536]u8
 var bodies: [65536]Int
 var budgets: [65536]Int
 var guarantees: [65536]u8
-var callback_targets: [69632]Int
-var producers: [4096]Int
+var callback_targets: [SYMBOLS]Int
+var producers: column.Table
 var island_headers: [65536]Int
 var island_shapes: [65536]u16
 var link_header: [65536]Int
@@ -61,7 +64,7 @@ var next_base: Int
 var arguments: [524288]Int
 var argtypes: [524288]Int
 var modes: [524288]u8
-var access: [69632]Int
+var access: [SYMBOLS]Int
 var argcount: Int
 var globals: Int
 var live: Int
@@ -77,22 +80,32 @@ var process_roots: ptr
 var has_roots: Bool
 var explicit_public: [MODULES]Int
 var editor_module: Int
-var region_masks: [4096]Int
-var direct: [4096]u8
+var region_masks: column.Table
+var direct: column.Table
 var returns_view: [65536]u8
 const LENDS_TEXT: u8 = 1
 const SHARES_TEXT: u8 = 2
 const LENDS_SLICE: u8 = 4
 var text_lenders: [65536]u8
-var view_state: [4096]Int
-var provenance: [4096]u32
-var dependents: [4096]u16
-var borrowed_slot: [16384]u16
+var view_state: column.Table
+var provenance: column.Table
+var dependents: column.Table
+var borrowed_slot: column.Table
 // Twice the name of the owner in the text, if a path of fields follows it there. It is odd if the
 // whole value of that path went to the binding.
-var borrowed_path: [16384]Int
-var borrowed_token: [16384]Int
-var next_loan: [16384]u16
+var borrowed_path: column.Table
+var borrowed_token: column.Table
+var next_loan: column.Table
+// The binding of each loan, and how many loans there were at the start of its life. Loans of the
+// same binding and owner form a chain behind their hash.
+var borrower: column.Table
+var before_borrower: column.Table
+var loans_before: column.Table
+var pair_heads: column.Table
+var pair_next: column.Table
+const PAIRS: Int = 65536
+// A short list of lenders needs no hash.
+const NEAR_LENDERS: Int = 8
 var loans: Int
 // Declared, forward, visiting, or complete. Validate value layout even
 // for an unused type; its first projection must not trigger recursion.
@@ -139,7 +152,7 @@ pub const OPEN_SLICE: Int = -8192
 pub const OPEN_POINTER: Int = -12288
 pub const OPEN_MUTABLE: Int = -16384
 pub const ASSOCIATED_TYPE: Int = -20480
-pub const PROJECTION: Int = -32768
+pub const PROJECTION: Int = -1048576
 
 // Primitive and record slices have compact, reversible IDs. Intern only
 // composite items that cannot fit in that range. Keep the nesting depth
@@ -450,7 +463,8 @@ uses io:
             return lex.error(token(id), "invalid union storage size")
         return overlay_words(id)
     if depth0 > 32:
-        return lex.error(token(id), "recursive record layout")
+        return lex.error(token(id),
+            "recursive record layout, or records nested more than 32 deep")
     if fixed(id + 32):
         let item = argtype(id, 0)
         if !record(item):
@@ -781,9 +795,11 @@ pub func stack() -> Int:
 pub func depth() -> Int:
     return live
 
-pub func scope(mark: Int) -> Int:
+pub func scope(mark: Int) -> Int
+uses io:
     while live > mark:
         places.close(live)
+        leave_name(live)
         live -= 1
     return live
 
@@ -792,14 +808,14 @@ pub func scope(mark: Int) -> Int:
 // Whether this binding names something of an owner that ends with the scope.
 pub func leaves_owner(slot: Int, mark: Int) -> Bool
 uses io:
-    var p = dependents[slot] as Int
+    var p = column.at(dependents, slot)
     let last = replaced(slot)
     while p > last:
-        let owner0 = borrowed_slot[p] as Int
-        if owner0 > mark && owner0 <= live && borrowed_token[p] == ids[65536 + owner0] &&
+        let owner0 = column.at(borrowed_slot, p)
+        if owner0 > mark && owner0 <= live && column.at(borrowed_token, p) == ids[65536 + owner0] &&
            places.guard_slot(65536 + owner0) != 0:
             return true
-        p = next_loan[p] as Int
+        p = column.at(next_loan, p)
     return false
 
 pub func lending() -> Bool:
@@ -825,12 +841,26 @@ pub func selected(unit: Int, t: Int) -> Bool:
     return kind(table[bucket(unit, t)]) == SELECTED
 
 pub func local_id(t: Int) -> Int:
-    var i = live
-    while i > 0:
-        if lex.name(ids[65536 + i]) == lex.name(t):
-            return 65536 + i
-        i -= 1
-    return 0
+    let slot = column.at(newest_named, lex.name(t))
+    if slot == 0:
+        return 0
+    return 65536 + slot
+
+// The newest local with each name, and for each local the one before it with the same name.
+var newest_named: column.Table
+var name_of: column.Table
+var older_named: column.Table
+
+func enter_name(slot: Int, t: Int) -> Int
+uses io:
+    let name = lex.name(t)
+    column.put(name_of, slot, name)
+    column.put(older_named, slot, column.at(newest_named, name))
+    return column.put(newest_named, name, slot)
+
+func leave_name(slot: Int) -> Int
+uses io:
+    return column.put(newest_named, column.at(name_of, slot), column.at(older_named, slot))
 
 pub func local_name(t: Int) -> Bool:
     return local_id(t) != 0
@@ -855,6 +885,9 @@ func same_binding(a: Int, b: Int) -> Bool:
         y = -y - 1
     return equivalent(x, y)
 
+// Twice as many places as a function has locals.
+const NAMES: Int = 524287
+
 // Positive types denote pattern bindings, -1 denotes the root scope.
 // Other negative entries encode ordinary block locals.
 pub func pattern_name(t: Int, ty: Int, base: Int) -> Int
@@ -868,9 +901,9 @@ uses io:
         return lex.error(t, "local binding conflicts with a global")
     let nil: ptr = 0
     if declarations == nil:
-        declarations = column.reserve(393216)
+        declarations = column.reserve((NAMES + 1) * 3)
     let name = lex.name(t)
-    let start = name & 131071
+    let start = name & NAMES
     var h = start
     while column.read(declarations, h * 3) == local_epoch:
         if column.read(declarations, h * 3 + 1) == name:
@@ -885,7 +918,7 @@ uses io:
                     i -= 1
             column.write(declarations, h * 3 + 2, ty)
             return t
-        h = h + 1 & 131071
+        h = h + 1 & NAMES
         if h == start:
             return lex.error(t, "local name table exhausted")
     if local_name(t):
@@ -931,6 +964,10 @@ uses io:
         return suggest_unit(unit)
     var id = table[bucket(unit, t)]
     if id == 0:
+        lex.look_near(t)
+        if caller == unit:
+            offer_locals(unit)
+        offer_unit(unit)
         return lex.unresolved(t, caller == unit)
     if unit != caller && !accessible(id):
         return lex.error(t, "private declaration")
@@ -963,7 +1000,7 @@ uses io:
         return lex.error(t, "duplicate import path")
     edges += 1
     if edges >= IMPORTS:
-        return lex.error(t, "import limit")
+        return lex.error(t, "a program has too many imports")
     let prior = import_tails[unit] as Int
     if prior == 0:
         import_heads[unit] = edges as u16
@@ -1046,13 +1083,17 @@ uses io:
            lex.eq(t, "c_long") || lex.eq(t, "c_ulong"):
             let msg = "target-layout scalar type not supported in source-level Tetra yet"
             return lex.detail(t, msg, wire.text_view("; requires native-int/codegen support"))
-        return lex.error(ids[id], "unknown identifier")
+        lex.look_near(t)
+        offer_types(owners[id])
+        return lex.unknown("unknown identifier")
     if layout_state[id] == 3u8:
         return id
     let k = kind(id)
     if k != 6 && k != 9 && k != 14 && k != 15 && k != TUPLE && k != ENUM_TEMPLATE:
         return id
-    if layout_state[id] == 2u8 || depth0 > 32:
+    if depth0 > 32 && layout_state[id] != 2u8:
+        return lex.error(ids[id], "records are nested more than 32 deep")
+    if layout_state[id] == 2u8:
         if k == 14 || k == ENUM_TEMPLATE:
             return lex.error(ids[id], "recursive record layout: recursive enum payload")
         return lex.error(ids[id], "recursive record layout")
@@ -1110,7 +1151,7 @@ pub func fresh(unit: Int, t: Int, category: Int, public0: Bool) -> Int
 uses io:
     globals += 1
     if globals >= 65504 || globals == APART:
-        return lex.error(t, "symbol limit reached")
+        return lex.error(t, "a program has at most 65503 names and generic instances")
     let id = globals
     callback_targets[id] = 0
     ids[id] = t
@@ -1125,7 +1166,7 @@ pub func derive(source: Int, category: Int) -> Int
 uses io:
     globals += 1
     if globals >= 65504:
-        return lex.error(ids[source], "specialization limit reached")
+        return lex.error(ids[source], "a program has at most 65503 names and generic instances")
     let id = globals
     ids[id] = ids[source]
     owners[id] = owners[source]
@@ -1225,8 +1266,10 @@ uses io:
 pub func parameter(id: Int, t: Int, ty: Int) -> Int
 uses io:
     let i = lengths[id]
-    if i >= 4095 || argcount >= 458752 || next_base + i >= 1048576:
-        return lex.error(t, "parameter limit reached")
+    if i >= 65535:
+        return lex.error(t, "a function or record has at most 65535 parameters or fields")
+    if argcount >= 458752 || next_base + i >= 1048576:
+        return lex.error(t, "a program has at most 458752 parameters and fields")
     // A nested callback or generic instantiation can interleave its own
     // parameters with this signature. Move only the index, never a field's key.
     if i == 0:
@@ -1247,6 +1290,18 @@ uses io:
     argtypes[key] = ty
     lengths[id] = lengths[id] + 1
     return i
+
+// The same in front of all others, so the places of those in the frame stay as they are.
+pub func prepend(id: Int, t: Int, ty: Int, mode0: Int) -> Int
+uses io:
+    pass(id, parameter(id, t, ty), mode0)
+    var i = bases[id] + lengths[id] - 1
+    let first = keys[i]
+    while i > bases[id]:
+        keys[i] = keys[i - 1]
+        i -= 1
+    keys[i] = first
+    return id
 
 // A fixed array has a single element type and no individual field attributes.
 // Keep its logical arity without using one signature slot per element.
@@ -1392,12 +1447,12 @@ uses io:
     let sink = places.recipient(id)
     if sink != 0 && sink <= live && types[65536 + sink] == types[id] && carrier(types[id]):
         return lex.disjoint(t, ids[65536 + sink])
-    var p = dependents[id - 65536] as Int
+    var p = column.at(dependents, id - 65536)
     let last = replaced(id - 65536)
     var loan = false
     while p > last:
-        let source = 65536 + borrowed_slot[p] as Int
-        let token0 = borrowed_token[p]
+        let source = 65536 + column.at(borrowed_slot, p)
+        let token0 = column.at(borrowed_token, p)
         let ty = types[source]
         let collection0 = ty == 13 || nested_slice(ty)
         if source > 65536 + live || ids[source] != token0:
@@ -1409,7 +1464,7 @@ uses io:
                 "' borrows a collection element")
         else if collection0 || record(ty) && carries_view(ty, 0):
             loan = true
-        p = next_loan[p] as Int
+        p = column.at(next_loan, p)
     if loan && !places.consumed(id - 65536):
         return lex.disjoint(t, name)
     return places.moved(id - 65536, t, name)
@@ -1438,7 +1493,7 @@ uses io:
             break
         ty = argtype(ty - 32, index)
         p += 2
-    return borrowing(ty, 0) || slice(ty) || record(ty) && holds_slice(ty, 0)
+    return borrowing(ty, 0) || slice(ty) || rows(ty) || record(ty) && holds_slice(ty, 0)
 
 pub func require_live(id: Int, t: Int) -> Int
 uses io:
@@ -1510,12 +1565,12 @@ uses io:
 
 // The lenders up to this number lent the binding a value that it has no more on this path.
 func replaced(slot: Int) -> Int:
-    if dependents[slot] == 0u16:
+    if column.at(dependents, slot) == 0:
         return 0
     return places.freed(slot)
 
 func lent(slot: Int) -> Bool:
-    return dependents[slot] as Int > replaced(slot)
+    return column.at(dependents, slot) > replaced(slot)
 
 // The binding gets a value that comes from none of its old lenders.
 pub func vacate(id: Int, t: Int) -> Int
@@ -1528,32 +1583,33 @@ func add_loan(slot0: Int, owner0: Int, path: Int) -> Int
 uses io:
     if slot0 == owner0:
         return slot0
-    var p = dependents[slot0] as Int
-    let last = replaced(slot0)
-    while p > last:
-        if borrowed_slot[p] as Int == owner0 && borrowed_token[p] == ids[65536 + owner0]:
-            if borrowed_path[p] != path:
-                borrowed_path[p] = 0
-            return places.add_lender(slot0, p, ids[65536 + slot0])
-        p = next_loan[p] as Int
-    if loans == 16383:
-        return lex.error(ids[65536 + slot0], "view dependency limit")
+    let known = loan_from(column.at(dependents, slot0), replaced(slot0), owner0,
+        ids[65536 + owner0])
+    if known != 0:
+        if column.at(borrowed_path, known) != path:
+            column.put(borrowed_path, known, 0)
+        return places.add_lender(slot0, known, ids[65536 + slot0])
     loans += 1
     places.lent(owner0, ids[65536 + slot0])
-    next_loan[loans] = dependents[slot0]
-    borrowed_slot[loans] = owner0 as u16
-    borrowed_token[loans] = ids[65536 + owner0]
-    borrowed_path[loans] = path
-    dependents[slot0] = loans as u16
+    column.put(next_loan, loans, column.at(dependents, slot0))
+    column.put(borrowed_slot, loans, owner0)
+    column.put(borrowed_token, loans, ids[65536 + owner0])
+    column.put(borrowed_path, loans, path)
+    column.put(dependents, slot0, loans)
+    column.put(borrower, loans, slot0)
+    column.put(before_borrower, loans, column.at(loans_before, slot0))
+    let bucket = pair(slot0, owner0)
+    column.put(pair_next, loans, column.at(pair_heads, bucket))
+    column.put(pair_heads, bucket, loans)
     return places.add_lender(slot0, loans, ids[65536 + slot0])
 
 pub func depends_on(id: Int, owner: Int) -> Bool:
-    var p = dependents[id - 65536] as Int
+    var p = column.at(dependents, id - 65536)
     let last = replaced(id - 65536)
     while p > last:
-        if borrowed_slot[p] as Int == owner - 65536:
+        if column.at(borrowed_slot, p) == owner - 65536:
             return true
-        p = next_loan[p] as Int
+        p = column.at(next_loan, p)
     return false
 
 pub func aliases_storage(id: Int) -> Bool:
@@ -1568,46 +1624,46 @@ pub func derived(id: Int, source: Int) -> Bool:
 
 // Whether both bindings have their values from the same owner.
 pub func cousins(id: Int, other: Int) -> Bool:
-    var p = dependents[id - 65536] as Int
+    var p = column.at(dependents, id - 65536)
     let last = replaced(id - 65536)
     while p > last:
-        let source = 65536 + borrowed_slot[p] as Int
-        let name = borrowed_token[p]
+        let source = 65536 + column.at(borrowed_slot, p)
+        let name = column.at(borrowed_token, p)
         if lent_from(first_lender(other - 65536), replaced(other - 65536), source, name):
             return true
-        p = next_loan[p] as Int
+        p = column.at(next_loan, p)
     return false
 
 // The next loan of the first binding from an owner that has lent both a value, or zero.
 pub func common_loan(id: Int, other: Int, after: Int) -> Int:
-    var p = dependents[id - 65536] as Int
+    var p = column.at(dependents, id - 65536)
     if after != 0:
-        p = next_loan[after] as Int
+        p = column.at(next_loan, after)
     while p > replaced(id - 65536):
         if lent_from(first_lender(other - 65536), replaced(other - 65536),
-           65536 + borrowed_slot[p] as Int, borrowed_token[p]):
+           65536 + column.at(borrowed_slot, p), column.at(borrowed_token, p)):
             return p
-        p = next_loan[p] as Int
+        p = column.at(next_loan, p)
     return 0
 
 pub func loan_path(loan: Int) -> Int:
-    return borrowed_path[loan]
+    return column.at(borrowed_path, loan)
 
 pub func loan_owner(loan: Int) -> Int:
-    return 65536 + borrowed_slot[loan] as Int
+    return 65536 + column.at(borrowed_slot, loan)
 
 // The newest lender of the value of this binding, or zero, and the last one that lent it an
 // older value.
 pub func first_lender(slot: Int) -> Int:
-    return dependents[slot] as Int
+    return column.at(dependents, slot)
 
 // The newest one on the present path of a loop that began after this many loans.
 pub func path_lender(slot: Int, before: Int) -> Int
 uses io:
     let newest = places.path_lender(slot)
-    var p = dependents[slot] as Int
+    var p = column.at(dependents, slot)
     while p > before && p > newest:
-        p = next_loan[p] as Int
+        p = column.at(next_loan, p)
     return p
 
 pub func loan_count() -> Int:
@@ -1618,12 +1674,33 @@ pub func last_lender(slot: Int) -> Int:
 
 // Whether the owner with this name is one of these lenders.
 pub func lent_from(first: Int, last: Int, source: Int, name: Int) -> Bool:
+    return loan_from(first, last, source - 65536, name) != 0
+
+func pair(slot: Int, owner: Int) -> Int:
+    return (slot * 40503 + owner) & (PAIRS - 1)
+
+// The newest loan from the owner with this name in the list that starts here, or zero.
+func loan_from(first: Int, last: Int, owner: Int, name: Int) -> Int:
     var p = first
-    while p > last:
-        if borrowed_slot[p] as Int == source - 65536 && borrowed_token[p] == name:
-            return true
-        p = next_loan[p] as Int
-    return false
+    for _ in 0..<NEAR_LENDERS:
+        if p <= last:
+            return 0
+        if column.at(borrowed_slot, p) == owner && column.at(borrowed_token, p) == name:
+            return p
+        p = column.at(next_loan, p)
+    if p <= last:
+        return 0
+    let slot = column.at(borrower, first)
+    var oldest = column.at(before_borrower, first)
+    if last > oldest:
+        oldest = last
+    var i = column.at(pair_heads, pair(slot, owner))
+    while i > oldest:
+        if i <= p && column.at(borrower, i) == slot && column.at(borrowed_slot, i) == owner &&
+           column.at(borrowed_token, i) == name:
+            return i
+        i = column.at(pair_next, i)
+    return 0
 
 pub func depends(id: Int) -> Bool:
     return id > 65536 && lent(id - 65536)
@@ -1643,13 +1720,8 @@ pub func dependent(id: Int, after: Int) -> Int:
 
 // The path to the value that the owner lent to this binding, or zero if it can be any part.
 pub func lent_path(id: Int, owner: Int) -> Int:
-    var p = dependents[id - 65536] as Int
-    let last = replaced(id - 65536)
-    while p > last:
-        if borrowed_slot[p] as Int == owner - 65536 && borrowed_token[p] == ids[owner]:
-            return borrowed_path[p]
-        p = next_loan[p] as Int
-    return 0
+    return column.at(borrowed_path, loan_from(column.at(dependents, id - 65536),
+        replaced(id - 65536), owner - 65536, ids[owner]))
 
 pub func depend(id: Int, source: Int, path: Int) -> Int
 uses io:
@@ -1660,16 +1732,16 @@ uses io:
     let dest = id - 65536
     let owner0 = source - 65536
     add_loan(dest, owner0, path)
-    var p = dependents[owner0] as Int
+    var p = column.at(dependents, owner0)
     let last = replaced(owner0)
     while p > last:
-        let original = borrowed_slot[p] as Int
-        if borrowed_token[p] == ids[65536 + original]:
-            var lent = borrowed_path[p]
+        let original = column.at(borrowed_slot, p)
+        if column.at(borrowed_token, p) == ids[65536 + original]:
+            var lent = column.at(borrowed_path, p)
             if path & 1 == 0 || lex.is(path / 2 + 1, lex.DOT):
                 lent = lent & ~1
             add_loan(dest, original, lent)
-        p = next_loan[p] as Int
+        p = column.at(next_loan, p)
     return id
 
 pub func argtype(id: Int, i: Int) -> Int:
@@ -1760,11 +1832,29 @@ uses io:
         if owners[active] != owners[id] && hidden(id, i):
             return private_field(id, t)
         return lex.reference(t, argname(id, i), i)
-    return lex.error(t, "unknown field")
+    lex.look_near(t)
+    suggest_fields(id)
+    return lex.unknown("unknown field")
 
 // A qualified name can reach the accessible declarations of its module.
 func suggest_unit(unit: Int) -> Int
 uses io:
+    offer_unit(unit)
+    return analysis.finish("")
+
+// The names that only a function of the module itself can use.
+func offer_locals(unit: Int) -> Int:
+    var i = live
+    while i > 0:
+        lex.offer(ids[65536 + i])
+        i -= 1
+    i = first_import(unit)
+    while i != 0:
+        lex.offer(aliases[i])
+        i = next_import(i)
+    return unit
+
+func offer_unit(unit: Int) -> Int:
     for id in 1..<(globals + 1):
         if owners[id] != unit || ids[id] <= 0 || !accessible(id):
             continue
@@ -1773,7 +1863,16 @@ uses io:
             if kind(id) == SELECTED:
                 item = values[id]
             lex.suggest(ids[id], completion_kind(kind(item)))
-    return analysis.finish("")
+    return unit
+
+// Only the declared types. Another name without a declaration can wait here too.
+func offer_types(unit: Int) -> Int:
+    for id in 1..<(globals + 1):
+        let tag = kind(id)
+        if owners[id] == unit && ids[id] > 0 && layout_state[id] != 1u8 &&
+           (tag == 6 || tag == 9 || tag == 14 || tag == 15 || tag == ENUM_TEMPLATE):
+            lex.offer(ids[id])
+    return unit
 
 func completion_kind(tag: Int) -> Int:
     if tag == 3 || tag == 7 || tag == 9 || tag == 12:
@@ -1807,6 +1906,9 @@ pub func unit_name(unit: Int, start: Int, end: Int) -> Int:
     unit_starts[unit] = start
     unit_sizes[unit] = end - start
     return unit
+
+pub func named_unit(unit: Int) -> Bool:
+    return unit_sizes[unit] != 0
 
 pub func unit_is(unit: Int, name: borrow String) -> Bool:
     if unit_sizes[unit] != name.len:
@@ -1845,14 +1947,15 @@ uses io:
 pub func origin(id: Int) -> Int:
     if id <= 65536:
         return 0
-    return region_masks[id - 65536]
+    return column.at(region_masks, id - 65536)
 
-pub func attach(id: Int, mask: Int) -> Int:
-    region_masks[id - 65536] = mask
+pub func attach(id: Int, mask: Int) -> Int
+uses io:
+    column.put(region_masks, id - 65536, mask)
     return id
 
 pub func direct_only(id: Int) -> Bool:
-    return id > 65536 && direct[id - 65536] != 0u8
+    return id > 65536 && column.at(direct, id - 65536) != 0
 
 pub func borrow_result(id: Int) -> Int:
     returns_view[id] = 1u8
@@ -1888,10 +1991,11 @@ pub func result_words(id: Int) -> Int:
 pub func view(id: Int) -> Int:
     if id <= 65536:
         return 0
-    return view_state[id - 65536]
+    return column.at(view_state, id - 65536)
 
-pub func set_view(id: Int, state: Int) -> Int:
-    view_state[id - 65536] = state
+pub func set_view(id: Int, state: Int) -> Int
+uses io:
+    column.put(view_state, id - 65536, state)
     return id
 
 // The function can return a String that something else still owns.
@@ -1925,24 +2029,26 @@ pub func lends_slice(id: Int) -> Bool:
 pub func source_flags(id: Int) -> Int:
     if id <= 65536:
         return 0
-    return provenance[id - 65536] as Int
+    return column.at(provenance, id - 65536)
 
-pub func track_source(id: Int, state: Int) -> Int:
-    provenance[id - 65536] = (source_flags(id) | state) as u32
+pub func track_source(id: Int, state: Int) -> Int
+uses io:
+    column.put(provenance, id - 65536, source_flags(id) | state)
     return id
 
 pub func producer(id: Int) -> Int:
     if id <= 65536:
         return 0
-    return producers[id - 65536]
+    return column.at(producers, id - 65536)
 
 pub func track_producer(id: Int, origin0: Int) -> Int
 uses io:
-    producers[id - 65536] = environments.join(producer(id), origin0)
+    column.put(producers, id - 65536, environments.join(producer(id), origin0))
     return id
 
-pub func restrict(id: Int) -> Int:
-    direct[id - 65536] = 1u8
+pub func restrict(id: Int) -> Int
+uses io:
+    column.put(direct, id - 65536, 1)
     return id
 
 pub func reference_slot(id: Int) -> Int:
@@ -1954,20 +2060,22 @@ uses io:
     if has_roots && ordinal(table[bucket(owners[active], t)]) != 0:
         return lex.ownership(t, "binding shadows process-root storage")
     live += 1
-    if live >= 4096:
-        return lex.error(t, "local symbol limit")
+    if live == LOCALS:
+        return lex.error(t, "a function has at most 262143 variables and constants")
     let id = 65536 + live
     places.declare(live, t)
     places.lists(live, list_parts(ty))
     attach(id, 0)
-    direct[live] = 0u8
-    view_state[live] = 0
-    provenance[live] = 0u32
+    column.put(direct, live, 0)
+    column.put(view_state, live, 0)
+    column.put(provenance, live, 0)
     callback_targets[live + 65536] = 0
-    producers[live] = 0
-    dependents[live] = 0u16
+    column.put(producers, live, 0)
+    column.put(dependents, live, 0)
+    column.put(loans_before, live, loans)
     access[id] = 0
     ids[id] = t
+    enter_name(live, t)
     types[id] = ty
     owners[id] = owners[active]
     kinds[id] = 4u8
@@ -1997,7 +2105,7 @@ uses io:
 pub func reserve(bytes: Int) -> Int
 uses io:
     if bytes < 0 || bytes > 1048576 - frame:
-        return lex.error(ids[active], "stack arena limit")
+        return lex.error(ids[active], "a function has at most 1 MiB of variables")
     frame += bytes + 7 & -8
     return note_place(-frame, bytes + 7 & -8)
 
@@ -2064,19 +2172,19 @@ pub func next_header(index: Int) -> Int:
 pub func header_offset(index: Int) -> Int:
     return header_slots[index]
 
-// The headers in the frame of this function move down by some bytes.
-pub func move_headers(id: Int, down: Int) -> Int:
-    var header = island_headers[id]
-    while header != 0:
-        header_slots[header] -= down
-        header = link_header[header]
-    return down
+pub func place_header(index: Int, offset: Int) -> Int:
+    header_slots[index] = offset
+    return offset
 
 pub func enter(id: Int) -> Int
 uses io:
     local_epoch += 1
-    live = 0
-    loans = 0
+    while live > 0:
+        leave_name(live)
+        live -= 1
+    while loans > 0:
+        column.put(pair_heads, pair(column.at(borrower, loans), column.at(borrowed_slot, loans)), 0)
+        loans -= 1
     places.enter()
     frame = 0
     exit_cell = 0
@@ -2193,7 +2301,8 @@ uses io:
             if borrowed_result(a) != borrowed_result(b):
                 return lex.lifetime(t, "function signature mismatch: borrowed return")
             if same_abi(a, b) && effect(a) & effect(b) != effect(b):
-                return lex.effects(t, "function signature mismatch: incompatible effects")
+                let msg = "function signature mismatch: incompatible effects, missing '"
+                return lacks(t, msg, effect(b) & ~effect(a))
         return lex.error(t, "function signature mismatch")
     if expected == 19 && callable(actual):
         return lex.lifetime(t, "type mismatch: a function value cannot escape as a raw pointer")
@@ -2216,6 +2325,13 @@ uses io:
             return lex.error(t, "type mismatch: expected 'bool', got 'i32'")
     return lex.error(t, "type mismatch")
 
+func lacks(t: Int, msg: borrow String, mask: Int) -> Int
+uses io:
+    let start = image.pos()
+    effects.names(mask, false)
+    image.raw("'")
+    return lex.effects_detail(t, msg, image.tail(start))
+
 pub func require(t: Int, mask: Int) -> Int
 uses io:
     if actions[active] & mask != mask:
@@ -2227,9 +2343,5 @@ uses io:
                 analysis.missing_io(lex.begin(name), lex.end(name), insert, actions[active] != 0)
         if mask == 1:
             return lex.missing_io(t, ids[active])
-        if mask == 64:
-            return lex.effects(t, "missing uses effect 'runtime'")
-        if mask & 1 != 0 && actions[active] & 1 == 0:
-            return lex.effects(t, "missing uses effect 'io'")
-        return lex.effects(t, "missing uses effect")
+        return lacks(t, "missing uses effect '", mask & ~actions[active])
     return mask

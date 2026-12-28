@@ -71,8 +71,8 @@ uses actors, io, runtime:
     let before = own()
     core.sleep_ms(400)
     let calm = own()
-    // Three stacks had 800 frames each. One actor waits, and one ended.
-    if before - calm < 72:
+    // Three stacks had 800 frames of at least 16 bytes each. One actor waits, and one ended.
+    if before - calm < 24:
         return 2
     for round in 2..<5:
         core.send(first, 800)

@@ -305,3 +305,38 @@ $ tetra build -o bad --memory-runtime-v2 --link-object abi_async.tobj client.t4
 +     return 0
 $ tetra check client.t4
 . refused await suspension
+= a scheduler of a runtime object gives every word of its answers to the program
+$ {scheduler} scheduler.tobj
+: main.t4
++ module answers
++
++ func wrong(events: Bool, letters: Bool, peers: Bool) -> Int:
++     if !events:
++         return 1
++     if !letters:
++         return 2
++     if !peers:
++         return 3
++     return 0
++
++ func main() -> Int
++ uses actors, runtime:
++     unsafe:
++         let event = core.actor_recv_system_until(123)
++         let first = event.status == 5448 && core.actor_ref_slot(event.subject) == 5301
++         let events = first && event.reason_code == 5306
++         let letter = core.recv_msg()
++         let late = core.recv_msg_until(77)
++         let poll = core.recv_poll()
++         let plain = core.recv_until(9)
++         let read = letter.value == 800 && letter.tag == 801 && poll.value == 900
++         let letters = read && late.value == 1177 && late.tag == 1178 && plain.value == 1009
++         let peer = core.actor_ref_local(3, 4)
++         let sent = core.actor_ref_slot(peer) == 3 && core.send_msg(peer, 10, 20) == 511
++         let status = core.actor_status_raw(peer)
++         let known = status.result == 2412 && status.status_code == 2411
++         let slept = core.actor_ref_slot(core.self()) == 1500 && core.sleep_ms(6) == 1906
++         return wrong(events, letters, sent && known && slept)
++     return 4
+$ tetra run --runtime-object scheduler.tobj main.t4
+^ ^$

@@ -56,6 +56,16 @@ b unit 5 09006c696e75782d783332
 + grep -c -aP '\xb8\x01\x00\x00\x40\x0f\x05' hello
 + grep -c -aP '\xb8\x3c\x00\x00\x40\x0f\x05' hello
 $ /usr/bin/bash calls.sh
+# A pointer in memory has 32 bits, although a register has 64.
+: next.t4
++ @export("read_link")
++ func read_link(p: *const ptr) -> ptr
++ uses mem:
++     unsafe:
++         return p.offset(1isize).read()
+. build next linux-x32 obj next.t4
+$ /usr/bin/objdump -d --no-show-raw-insn next
+> mov    0x4(%rax),%eax
 = a freestanding kernel, a flat image and a C client
 ( bare NAME EMIT ARGS
 . build {NAME} i386-freestanding {EMIT} {ARGS} @/testdata/selfhost/bare_entry.t4

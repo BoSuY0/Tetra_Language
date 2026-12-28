@@ -37,7 +37,7 @@ uses io, link, runtime:
     if deadline < -1 || interests != 1 && interests != 4 && interests != 5:
         return -22
     let slot = init()
-    if get(slot, CANCELED) != 0:
+    if halted(slot):
         return -125
     var end = -1i64
     if deadline >= 0:
@@ -58,6 +58,6 @@ uses io, link, runtime:
     put(slot, IO_RESULT, -110)
     park_at(DESCRIPTOR_WAIT, end, deadline >= 0)
     unwatch(slot)
-    if get(slot, CANCELED) != 0:
+    if halted(slot):
         return -125
     return get(slot, IO_RESULT)

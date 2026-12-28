@@ -54,13 +54,25 @@ uses io:
         targets = column.reserve(targets_room)
     var k = fact(FIXES)
     while k < fact(CODE):
-        let at = x64.journal_at(k) - begin
+        let at = journal.journal_at(k) - begin
         if on && at < finish - begin:
             column.write(targets, at, k + 2)
         else if at < finish - begin:
             column.write(targets, at, 0)
         k += 2
     return k
+
+// Where the reference in the next bytes leads: the offset of a variable or the name of something
+// else. A negative number stands for code or for no reference.
+// No reference has this number.
+const NOWHERE: Int = -2147483648
+
+func destination() -> Int
+uses io:
+    let k = column.read(targets, where - begin)
+    if k == 0:
+        return NOWHERE
+    return journal.journal_at(k - 1)
 
 // The address that a distance reaches. `tail` bytes stand behind the distance.
 func reached(tail: Int) -> Int
@@ -70,12 +82,67 @@ uses io:
     let k = column.read(targets, at - begin)
     if k == 0:
         return term(HERE, where + distance + tail, 0, 0, 0)
-    let goal = x64.journal_at(k - 1)
+    let goal = journal.journal_at(k - 1)
     if goal <= -1 - links.NEAR:
         return term(HERE, -1 - goal - links.NEAR, 0, 0, 0)
     if goal < 0:
         return term(FUNCTION, -1 - goal, 0, 0, 0)
-    return sum(8, term(STATIC_BASE, 0, 0, 0, 0), 0, 0, goal + tail)
+    // The linker puts the variables of an image in another order. Then this distance is the rest
+    // of the instruction, which the linker has to take away.
+    return sum(word, term(STATIC_BASE, 0, 0, 0, 0), 0, 0,
+        goal - links.data_start() + distance + tail)
+
+// The offset of a memory operand of x86. A reference makes it an address of a variable.
+func far_word() -> Int
+uses io:
+    let k = destination()
+    let offset = take_word()
+    static0 = 0
+    reference0 = k
+    if !narrow || k < 0:
+        return offset
+    static0 = term(STATIC_BASE, 0, 0, 0, 0)
+    return k + offset
+
+// The constant of x86 for a register: a number, or the address of a variable, text or function.
+func far_number() -> Int
+uses io:
+    let k = destination()
+    let n = take_word()
+    if k == NOWHERE:
+        return number(n, 0)
+    if k >= 0:
+        return sum(word, term(STATIC_BASE, 0, 0, 0, 0), 0, 0, k + n)
+    if k <= -1 - journal.TEXTS:
+        return term(HERE, k, 0, 0, 0)
+    return term(FUNCTION, -1 - k, 0, 0, 0)
+
+var static0: Int
+var reference0: Int
+
+// Code without a fixed place calls the next instruction, which takes its own address. This is
+// what a register with that address has with the distance in front of `where`.
+func counted_from(t: Int, offset: Int) -> Int
+uses io:
+    let passed0 = where - 4 - piece(t, 1)
+    if reference0 == NOWHERE:
+        return term(HERE, piece(t, 1) + offset, 0, 0, 0)
+    if reference0 >= 0:
+        return sum(word, static0, 0, 0,
+            offset - links.data_start() - passed0 + ANCHOR)
+    return sum(word, term(FUNCTION, -1 - reference0, 0, 0, 0), 0, 0, offset - passed0 - 4)
+
+// What the linker adds to a distance to the data, see codegen.i386_ops.
+const ANCHOR: Int = 2
+
+func take_place() -> Int
+uses io:
+    let at = where + 4
+    if take_word() != 0 || byte(at) >> 3 != 0xb:
+        return strange("a call of the next instruction does not take its address")
+    where = at + 1
+    put(byte(at) & 7, term(HERE, at, 0, 0, 0))
+    return ON
 
 func get(r: Int) -> Int
 uses io:
@@ -121,21 +188,36 @@ uses io:
             index = get(i)
             plain = false
         if more & 7 == 5 && mode >> 6 == 0:
-            address0 = sum(8, 0, index, scale, take_word())
+            let far = far_word()
+            address0 = sum(word, static0, index, scale, far)
             return other
+    else if low == 5 && mode >> 6 == 0 && narrow:
+        let far = far_word()
+        address0 = sum(word, static0, 0, 0, far)
+        return other
     else if low == 5 && mode >> 6 == 0:
         address0 = reached(tail)
         return other
     var offset = 0
+    static0 = 0
     if mode >> 6 == 1:
         offset = take_small()
     else if mode >> 6 == 2:
-        offset = take_word()
+        offset = far_word()
+    if narrow && plain && mode >> 6 == 2 && base != 4 && base != 5 && registers[base] != 0 &&
+       piece(registers[base], 0) == HERE:
+        address0 = counted_from(registers[base], offset)
+        return other
+    if static0 != 0:
+        if !plain || base == 4 || base == 5:
+            strange("the address of a variable has too many parts")
+        address0 = sum(word, static0, get(base), 0, offset)
+        return other
     if base == 4:
         use_frame()
         form = PILE
-        slot = offset >> 3
-        if !plain || offset & 7 != 0 || offset < 0:
+        slot = offset >> word_shift
+        if !plain || offset & word - 1 != 0 || offset < 0:
             strange("a strange place on the machine stack")
         return other
     if base == 5:
@@ -143,13 +225,13 @@ uses io:
         if offset < -fact(EXTENT):
             strange("a word behind the end of the frame")
         if plain:
-            address0 = sum(8, term(FRAME_BASE, 0, 0, 0, 0), 0, 0, offset)
+            address0 = sum(word, term(FRAME_BASE, 0, 0, 0, 0), 0, 0, offset)
             slot = offset
             form = WORD
             return other
-        address0 = sum(8, term(FRAME_BASE, 0, 0, 0, 0), index, scale, offset)
+        address0 = sum(word, term(FRAME_BASE, 0, 0, 0, 0), index, scale, offset)
         return other
-    address0 = sum(8, get(base), index, scale, offset)
+    address0 = sum(word, get(base), index, scale, offset)
     return other
 
 // A word of the frame is a home or ordinary memory.
@@ -194,7 +276,7 @@ uses io:
         return put(slot, sized(t, size))
     settle_form(size)
     if form == HOME:
-        if size != 8:
+        if size != word:
             return strange("a home gets only a part of a value")
         return fill_home(slot, t)
     if form == PILE:
@@ -213,10 +295,13 @@ uses io:
     rex = 0
     var prefix = 0
     var op = take()
-    while op == 0x66 || op == 0xf2 || op == 0xf3 || op == 0x65:
+    while op == 0x66 || op == 0xf2 || op == 0xf3 || op == 0x65 || op == 0x64:
         prefix = op
+        // Only the pause of a region has a variable of the thread.
+        if op < 0x66 && node(present, machine.CODE) != select.PAUSE:
+            strange("a node uses a variable of the thread")
         op = take()
-    if op >> 4 == 4:
+    if op >> 4 == 4 && !narrow:
         rex = op
         op = take()
     if op == 0xf:
@@ -227,7 +312,7 @@ uses io:
         return push_base()
     if op == 0x5d && rex == 0:
         return close(true)
-    if op == 0x89 && rex == 0x48 && byte(where) == 0xe5:
+    if op == 0x89 && (rex == 0x48 || narrow) && byte(where) == 0xe5:
         return move_base()
     if op == 0x84 && byte(where) == 4 && byte(where + 1) == 0x24 && !opened():
         where += 2
@@ -248,21 +333,34 @@ uses io:
         return BRANCHES
     if op < 0x90 || op == 0xc6 || op == 0xc7:
         return move_step(op, prefix)
+    if op >> 3 == 0x17 && narrow:
+        put(op & 7, far_number())
+        return ON
     if op >> 3 == 0x17:
-        if rex & 8 != 0:
+        if rex & 8 != 0 && destination() >= 0:
+            // Memory that can be far away has an address of 64 bits.
+            let place = destination()
+            where += 8
+            put((op & 7) + high(1), sum(word, term(STATIC_BASE, 0, 0, 0, 0), 0, 0, place))
+        else if rex & 8 != 0:
             let low = take_word()
             put((op & 7) + high(1), number(low, take_word()))
         else:
             put((op & 7) + high(1), number(take_word(), 0))
         return ON
     if op == 0x99:
-        put(2, term(SIGNS, width(), sized(get(0), width()), 0, 0))
+        put(2, signs(width(), get(0)))
         return ON
-    if op == 0xa5 && prefix == 0xf3 && rex == 0x48:
+    if op == 0xa5 && prefix == 0xf3 && (rex == 0x48 || narrow):
         deed(DONE, BLOCK_COPY, get(6), get(7), get(1))
         put(6, unknown())
         put(7, unknown())
         put(1, number(0, 0))
+        return ON
+    if op > 0x90 && op < 0x98 && rex == 0:
+        let kept = get(0)
+        put(0, get(op & 7))
+        put(op & 7, kept)
         return ON
     return other_step(op)
 
@@ -270,7 +368,8 @@ func arithmetic_step(op: Int) -> Int
 uses io:
     let operation = op >> 3
     let how = op & 7
-    if how != 1 && how != 3 || operation == 2 || operation == 3:
+    if how != 1 && how != 3 ||
+       !narrow && (operation == 2 || operation == 3):
         strange("an instruction that no node has")
         return ENDS
     let r = operand(0)
@@ -284,13 +383,27 @@ uses io:
     if operation == 7:
         flags = compared(size, a, b)
         return ON
-    let result = binary(operation, size, a, b)
-    flags = unknown()
+    let result = calculated(operation, size, a, b)
     if how == 3:
         put(r, result)
     else:
         save(size, result)
     return ON
+
+// The result, and the flags that x86 needs behind it.
+func calculated(operation: Int, size: Int, a: Int, b: Int) -> Int
+uses io:
+    let before = flags
+    flags = unknown()
+    if narrow && size == 4 && (operation == 2 || operation == 3):
+        flags = carry(operation, a, b, before)
+        return carried(operation, a, b, before)
+    let result = binary(operation, size, a, b)
+    if narrow && size == 4 && (operation == select.ADD || operation == select.SUBTRACT):
+        flags = carry(operation, a, b, 0)
+    else if narrow && size == 4:
+        flags = tested(result, -1, -1)
+    return result
 
 func number_step(op: Int, prefix: Int) -> Int
 uses io:
@@ -318,11 +431,13 @@ uses io:
         n = take_word()
     if stack0 && operation == 5 && size == 8:
         return grow_frame(n)
+    if stack0 && operation == 0 && narrow && n < 0:
+        return grow_frame(-n)
     if stack0:
-        if operation != 0 || size != 8 || n <= 0 || n & 7 != 0:
+        if operation != 0 || size != word || n <= 0 || n & word - 1 != 0:
             strange("a strange move of the machine stack")
-        deed(DONE, POPS, n >> 3, 0, 0)
-        for _ in 0..<(n >> 3):
+        deed(DONE, POPS, n >> word_shift, 0, 0)
+        for _ in 0..<(n >> word_shift):
             pop()
         flags = unknown()
         return ON
@@ -331,8 +446,10 @@ uses io:
         return ON
     if size < 4:
         strange("arithmetic on a part of a value")
-    flags = unknown()
-    save(size, with_number(operation, size, a, n))
+    let kept = form
+    let result = calculated(operation, size, a, signed_number(n))
+    form = kept
+    save(size, result)
     return ON
 
 func move_step(op: Int, prefix: Int) -> Int
@@ -375,7 +492,7 @@ uses io:
         return ON
     if op == 0x87:
         let r = operand(0)
-        if form != REGISTER || size != 8:
+        if form != REGISTER || size != word:
             strange("a strange exchange")
         let kept = get(r)
         put(r, get(slot))
@@ -404,7 +521,7 @@ uses io:
     if op == 0x8f:
         operand(0)
         deed(DONE, POPS, 1, 0, 0)
-        save(8, pop())
+        save(word, pop())
         return ON
     if op == 0xc6:
         operand(1)
@@ -453,11 +570,17 @@ uses io:
         return ENDS
     if op == 0xc9:
         return close(false)
+    if op == 0xe8 && narrow && destination() == NOWHERE && byte(where) == 0 &&
+       same_bytes(where, 0, 4):
+        return take_place()
     if op == 0xe8:
         let goal = reached(0)
-        if piece(goal, 0) == HERE && x64.common_byte(piece(goal, 1)) >= 0:
+        if piece(goal, 0) == HERE && journal.common_byte(piece(goal, 1)) >= 0:
             return copy_step(piece(goal, 1))
         return call_step(goal)
+    if op == 0xe9 && destination() == links.EXTERNAL:
+        // A Linux kernel returns through this one place.
+        return return_step()
     if op == 0xe9:
         let distance = take_word()
         target = where + distance
@@ -471,7 +594,7 @@ uses io:
     if op == 0xff:
         let operation = operand(0) & 7
         if operation == 6:
-            let t = load(8)
+            let t = load(word)
             deed(DONE, PUSHES, t, 0, 0)
             push(t)
             return ON
@@ -527,7 +650,8 @@ uses io:
         else:
             flags = tested(whole, n, 0)
         return ON
-    if op == 0xf6 || operation == 1 || operation == 4 || operation == 5:
+    let long = operation == 4 || operation == 5
+    if op == 0xf6 || operation == 1 || !narrow && long && size != 8:
         strange("an instruction that no node has")
         return ENDS
     where = at
@@ -538,12 +662,23 @@ uses io:
         return ON
     flags = unknown()
     if operation == 3:
+        if narrow:
+            flags = carry(NEGATED, x, number(0, 0), 0)
         save(size, unary(select.NEGATE, size, x))
         return ON
+    if narrow && long:
+        let other = get(0)
+        put(0, binary(select.MULTIPLY, size, other, x))
+        put(2, product(operation == 5, other, x))
+        return ON
     let a = sized(get(0), size)
+    if long:
+        put(0, binary(select.MULTIPLY, size, a, x))
+        put(2, upper_product(operation == 4, a, x))
+        return ON
     var above = number(0, 0)
     if operation == 7:
-        above = term(SIGNS, size, a, 0, 0)
+        above = signs(size, a)
     if get(2) != above:
         strange("the upper half of a dividend is wrong")
     put(0, quotient(false, size, operation == 6, a, x))
@@ -585,6 +720,19 @@ uses io:
         let bytes = 1 + (op & 1)
         let t = extended(bytes, op > 0xbd, load(bytes))
         put(r, sized(t, size))
+        return ON
+    if op == 0xa4 || op == 0xa5 || op == 0xac || op == 0xad:
+        let r = operand(1 - (op & 1))
+        if form != REGISTER:
+            strange("the halves of a value are not in registers")
+        let other = get(r)
+        var count = 0
+        if op & 1 == 0:
+            count = number(take(), 0)
+        else:
+            count = get(1)
+        flags = unknown()
+        put(slot, paired(op < 0xa8, get(slot), other, count))
         return ON
     if op == 0xba:
         let how = operand(1) & 7

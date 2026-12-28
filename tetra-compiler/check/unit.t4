@@ -3,6 +3,7 @@
 // discarded definition is invalid without a recursive reachability walk.
 module check.unit
 
+import base.column as column
 import check.lexer as lex
 import base.errors as errors
 
@@ -44,14 +45,14 @@ pub const SELECT: Int = 34
 // A tree of n nodes uses at least n-1 edges and one module slot.
 // Labels and edges share the 250000-entry wire budget, growing inwards.
 var operations: [125002]u8
-var names: [125002]Int
-var types: [125002]Int
-var lows: [125002]Int
-var highs: [125002]Int
-var edges: [125002]Int
-var annotations: [125002]Int
-var operands: [250000]Int
-var first: [125002]Int
+var names: column.Table
+var types: column.Table
+var lows: column.Table
+var highs: column.Table
+var edges: column.Table
+var annotations: column.Table
+var operands: column.Table
+var first: column.Table
 var height: [125002]u8
 var refs: [65536]Int
 var tags: [65536]Int
@@ -140,20 +141,22 @@ uses io:
         k += 1
     return lex.error(t, "TSIR: unknown definition")
 
-pub func reset() -> Int:
+pub func reset() -> Int
+uses io:
     top = 0
     tagged = 0
     used = 0
-    edges[1] = 0
-    annotations[1] = 0
+    column.put(edges, 1, 0)
+    column.put(annotations, 1, 0)
     return 0
 
-pub func restart() -> Int:
+pub func restart() -> Int
+uses io:
     cost = 0
     return reset()
 
 pub func begin(i: Int) -> Int:
-    return first[i]
+    return column.at(first, i)
 
 pub func size() -> Int:
     return used
@@ -162,32 +165,32 @@ pub func op(i: Int) -> Int:
     return operations[i] as Int
 
 pub func name(i: Int) -> Int:
-    return names[i]
+    return column.at(names, i)
 
 pub func typ(i: Int) -> Int:
-    return types[i]
+    return column.at(types, i)
 
 pub func lo(i: Int) -> Int:
-    return lows[i]
+    return column.at(lows, i)
 
 pub func hi(i: Int) -> Int:
-    return highs[i]
+    return column.at(highs, i)
 
 pub func count(i: Int) -> Int:
-    return edges[i + 1] - edges[i]
+    return column.at(edges, i + 1) - column.at(edges, i)
 
 pub func arg(i: Int, j: Int) -> Int:
     if j < 0 || j >= count(i):
         return 0
-    return operands[edges[i] + j]
+    return column.at(operands, column.at(edges, i) + j)
 
 pub func arity(i: Int) -> Int:
-    return annotations[i + 1] - annotations[i]
+    return column.at(annotations, i + 1) - column.at(annotations, i)
 
 pub func label(i: Int, j: Int) -> Int:
     if j < 0 || j >= arity(i):
         return 0
-    return operands[249999 - annotations[i] - j]
+    return column.at(operands, 249999 - column.at(annotations, i) - j)
 
 pub func mark() -> Int:
     return top
@@ -224,34 +227,35 @@ uses io:
         return errors.fail("TSIR: invalid unit arity")
     if kind != BYTES && lex.end(t) - lex.begin(t) > 512 || lex.end(ty) - lex.begin(ty) > 512:
         return errors.fail("TSIR: unit identifier too long")
-    if i > 125000 || cost + i + 1 + edges[i] + rows + annotations[i] + cols > 250000:
+    if i > 125000 ||
+       cost + i + 1 + column.at(edges, i) + rows + column.at(annotations, i) + cols > 250000:
         return errors.fail("TSIR: unit storage exceeded")
     operations[i] = kind as u8
-    names[i] = t
-    types[i] = ty
-    lows[i] = low
-    highs[i] = high
-    edges[i + 1] = edges[i] + rows
-    annotations[i + 1] = annotations[i] + cols
+    column.put(names, i, t)
+    column.put(types, i, ty)
+    column.put(lows, i, low)
+    column.put(highs, i, high)
+    column.put(edges, i + 1, column.at(edges, i) + rows)
+    column.put(annotations, i + 1, column.at(annotations, i) + cols)
     var depth: Int = 0
     var root = i
     while top > base:
         top -= 1
         let child = refs[top]
-        operands[edges[i] + top - base] = child
+        column.put(operands, column.at(edges, i) + top - base, child)
         if child != 0:
             if child < 1 || child != root - 1:
                 return errors.fail("TSIR: invalid operand order")
-            root = first[child]
+            root = column.at(first, child)
             if height[child] as Int >= depth:
                 depth = height[child] as Int + 1
                 if depth > 128:
                     return errors.fail("TSIR: unit nesting exceeds 128")
     while tagged > start:
         tagged -= 1
-        operands[249999 - annotations[i] - tagged + start] = tags[tagged]
+        column.put(operands, 249999 - column.at(annotations, i) - tagged + start, tags[tagged])
     height[i] = depth as u8
-    first[i] = root
+    column.put(first, i, root)
     used = i
     return i
 
@@ -265,9 +269,9 @@ uses io:
 
 pub func finish() -> Int
 uses io:
-    if used == 0 || op(used) != MODULE || first[used] != 1 || top != 0 || tagged != 0:
+    if used == 0 || op(used) != MODULE || column.at(first, used) != 1 || top != 0 || tagged != 0:
         return errors.fail("TSIR: expected one complete module root")
-    cost += used + edges[used + 1] + annotations[used + 1] + 1
+    cost += used + column.at(edges, used + 1) + column.at(annotations, used + 1) + 1
     if cost > 250000:
         return errors.fail("TSIR: structured program exceeds node budget")
     return used

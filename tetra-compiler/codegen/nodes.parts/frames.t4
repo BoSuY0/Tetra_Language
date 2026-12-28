@@ -3,7 +3,7 @@
 // need it any more. So each way opens at most one frame. A block whose code calls, moves the
 // pointer of the machine stack or used a word of the frame needs it, and so does every block
 // between two of them.
-module codegen.x64
+module codegen.nodes
 
 // A block has an open frame, or its code starts with opening it.
 const OPEN: Int = 1
@@ -46,7 +46,7 @@ func goal(b: Int, name: Int) -> Int:
 func find_users(entry: Int, stop: Int) -> Int
 uses io:
     let blocks = machine.blocks_count()
-    let down = machine.make_room(select.free_bytes())
+    let down = machine.home_bytes()
     var used = 0
     for b in 0..<blocks:
         let from = machine.part(b, machine.FROM)
@@ -63,10 +63,9 @@ uses io:
     if home > extent:
         extent = home
     // The headers of lists start with zeros. Tools that read the frame need all of it.
-    if down != 0:
-        sym.move_headers(ir.aux(entry), down)
-        if used & select.ALL_WORDS != 0:
-            ir.move_objects(entry, stop, down)
+    if !host.debug() && !host.memory_holders() &&
+       slots.bytes() != 0 && (used & select.ALL_WORDS != 0 || sym.first_header(ir.aux(entry)) != 0):
+        slots.apply(down)
     var header = sym.first_header(ir.aux(entry))
     let whole = host.debug() || host.memory_holders() || host.checking_registers()
     if header != 0 || whole:
@@ -147,7 +146,7 @@ func count_way(from: Int) -> Int:
 func plan_frames(entry: Int, stop: Int) -> Int
 uses io:
     let blocks = machine.blocks_count()
-    frames = with_room(frames, blocks)
+    frames = short.with_room(frames, blocks)
     let used = find_users(entry, stop)
     piles = used & select.LASTING != 0
     var some = false
@@ -224,9 +223,17 @@ func enter_frame() -> Int
 uses io:
     bin.byte0(0x55)
     tell(PUSHED)
-    bin.triple(0x48, 0x89, 0xe5)
+    if narrow:
+        bin.pair(0x89, 0xe5)
+    else:
+        bin.triple(0x48, 0x89, 0xe5)
     tell(FRAMED)
-    return abi.reserve(extent)
+    return reserve(extent)
+
+func reserve(bytes: Int) -> Int:
+    if narrow:
+        return ops.reserve(bytes)
+    return abi.reserve(bytes)
 
 func leave_frame() -> Int
 uses io:

@@ -1,0 +1,87 @@
+// From the nodes of a function to its machine code, for x64 and for x86. codegen.x64_select makes
+// the nodes and opt.machine gives them their registers. The code of an operation that works on the
+// machine stack comes from the module of its target.
+module codegen.nodes
+
+import base.column as column
+import base.errors as errors
+import base.host as host
+import base.output as bin
+import check.allocator as plan
+import check.code as ir
+import check.product as product
+import check.stack as stack
+import check.symbols as sym
+import codegen.abi as abi
+import codegen.addressing as addressing
+import codegen.collections as collections
+import codegen.column_lanes as column_lanes
+import codegen.fault_abi as fault
+import codegen.float as floating
+import codegen.heap as heap
+import codegen.i386_ops as ops
+import codegen.i386_storage as half_storage
+import codegen.short_jumps as short
+import codegen.sse as sse
+import codegen.storage as storage
+import codegen.x64_select as select
+import lib.core.wire as wire
+import link.fixups as links
+import opt.inline as inliner
+import opt.machine as machine
+import opt.slots as slots
+
+// Where a wrong index and a wrong number end the program.
+var bounds: Int
+var scalar_fail: Int
+
+pub func end_at(index: Int, number: Int) -> Int:
+    bounds = index
+    scalar_fail = number
+    return index
+
+pub func immediate(n: Int) -> Int:
+    if small(n):
+        return bin.pair(0x6a, n)
+    bin.byte0(0x68)
+    return bin.word(n)
+
+// Code of the heap without a frame stands in front of the present function.
+var hurried: Bool
+
+pub func hurry(ahead: Bool) -> Bool
+uses io:
+    hurried = ahead
+    if ahead:
+        fault.mark(bin.pos(), NO_FRAME)
+    return ahead
+
+func open_frame(bytes: Int) -> Int
+uses io:
+    if hurried:
+        // The reports expect the frame at the start of a function.
+        fault.mark(bin.pos() + 1, PUSHED)
+        if narrow:
+            fault.mark(bin.pos() + 3, FRAMED)
+        else:
+            fault.mark(bin.pos() + 4, FRAMED)
+    if narrow:
+        bin.triple(0x55, 0x89, 0xe5)
+    else:
+        bin.triple(0x55, 0x48, 0x89)
+        bin.byte0(0xe5)
+    return reserve(bytes)
+
+// A branch can skip the allocation and still reach lexical cleanup.
+func clear_headers(id: Int) -> Int:
+    var header = sym.first_header(id)
+    while header != 0:
+        if !narrow:
+            bin.byte0(0x48)
+        bin.pair(0xc7, 0x85)
+        bin.word(sym.header_offset(header))
+        bin.word(0)
+        header = sym.next_header(header)
+    if host.checking_registers():
+        destroy_registers(id)
+    return header

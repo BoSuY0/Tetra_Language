@@ -137,6 +137,7 @@ pub func finish(memory: Int) -> Int
 uses io:
     if host.sharedlib() && !host.system_link():
         if host.windows():
+            win.unwind()
             return pe.save(memory)
         if host.macos():
             return darwin.save(memory)

@@ -3,26 +3,30 @@
 // recursively. A callee outside this subset keeps all input dependencies.
 module check.projections
 
+import base.column as table
 import check.lexer as lex
 import check.symbols as sym
 import check.variants as variants
 
-var inputs: [512]Int
-var columns: [512]Int
-var outputs: [512]Int
+// A record has fewer fields, and an enum fewer columns.
+const MEMBERS: Int = 65536
+var inputs: table.Table
+var columns: table.Table
+var outputs: table.Table
 var count: Int
 
 pub func input(row: Int) -> Int:
-    return inputs[row]
+    return table.at(inputs, row)
 
 pub func column(row: Int) -> Int:
-    return columns[row]
+    return table.at(columns, row)
 
 pub func output(row: Int) -> Int:
-    return outputs[row]
+    return table.at(outputs, row)
 
-func source(id: Int, start: Int, destination: Int) -> Int:
-    if count >= 512 || lex.kind(start) != 1:
+func source(id: Int, start: Int, destination: Int) -> Int
+uses io:
+    if lex.kind(start) != 1:
         return 0
     let index = sym.field_index(id, start)
     if index < 0 || sym.mode(id, index) != 1:
@@ -38,13 +42,14 @@ func source(id: Int, start: Int, destination: Int) -> Int:
     if lex.is(cursor, lex.DOT) && lex.is(cursor + 1, lex.BORROW) &&
        lex.is(cursor + 2, lex.OPEN) && lex.is(cursor + 3, lex.CLOSE):
         cursor += 4
-    inputs[count] = index
-    columns[count] = field
-    outputs[count] = destination
+    table.put(inputs, count, index)
+    table.put(columns, count, field)
+    table.put(outputs, count, destination)
     count += 1
     return cursor
 
-func constructor(id: Int, start: Int) -> Int:
+func constructor(id: Int, start: Int) -> Int
+uses io:
     let result = sym.typ(id) - 32
     if lex.name(start) != lex.name(sym.token(result)):
         return 0
@@ -90,7 +95,18 @@ func constructor(id: Int, start: Int) -> Int:
     return cursor + 1
 
 pub func key(tag: Int, field: Int) -> Int:
-    return 256 * (tag + 1) + field
+    return MEMBERS * (tag + 1) + field
+
+// The field of such a key, or of a key without a case.
+pub func member(name: Int) -> Int:
+    return name & MEMBERS - 1
+
+// The case of such a key, or -1.
+pub func tag(name: Int) -> Int:
+    return name / MEMBERS - 1
+
+pub func belongs(name: Int, number: Int) -> Bool:
+    return name < MEMBERS || tag(name) == number
 
 // Resolve a direct writeback in the same restricted, transparent subset
 // as constructor projections. Reject unknown paths rather than guessing
@@ -121,7 +137,8 @@ pub func destination(id: Int, input: Int) -> Int:
         return 0
     return last
 
-pub func describe(id: Int) -> Int:
+pub func describe(id: Int) -> Int
+uses io:
     let ty = sym.typ(id)
     var cursor = sym.body(id)
     if cursor == 0 || !sym.borrowed_result(id) || !sym.record(ty) || variants.optional(ty):

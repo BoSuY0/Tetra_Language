@@ -1,0 +1,45 @@
+// The code of a function moves together when all of its jumps are known. The positions that this
+// back end keeps follow it.
+module codegen.nodes
+
+// What existed in front of the function: references of the linker and marks of frames.
+var first_site: Int
+var first_mark: Int
+var first_use: Int
+
+func begin_jumps(blocks: Int) -> Int
+uses io:
+    first_site = links.watch_relative()
+    first_mark = fault.mark_count()
+    first_use = ops.text_uses()
+    return short.begin(blocks)
+
+// Everything that knows a position of the function: the references of the linker, the start
+// of each instruction of the IR in front of `labelled`, the literals, the ends of the frame and
+// the record for the proof.
+func move_positions(entry: Int, labelled: Int) -> Int
+uses io:
+    short.shorten()
+    short.move_sites(first_site)
+    // Instructions that have their code in the same node have the same position.
+    var last = -1
+    var place = -1
+    for i in (entry + 1)..<labelled:
+        let start = links.offset(i)
+        if start != last:
+            last = start
+            place = short.moved_to(start)
+        links.define(i, place)
+    for k in 0..<literal_count:
+        let one = column.row(literals, k * LITERAL)
+        column.fill(one, AT, short.moved_to(column.of(one, AT)))
+    for k in first_use..<ops.text_uses():
+        ops.move_text_site(k, short.moved_to(ops.text_site(k)))
+    for k in first_mark..<fault.mark_count():
+        fault.move_mark(k, short.moved_to(fault.marked(k)))
+    if journal_on:
+        for k in 0..<(machine.count() * 2):
+            cell_set(positions, k, short.moved_to(cell_get(positions, k)))
+        for b in 0..<machine.blocks_count():
+            machine.assign(b, machine.LABEL, short.new_goal(b))
+    return entry

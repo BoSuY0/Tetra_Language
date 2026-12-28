@@ -28,7 +28,8 @@ uses io:
 
 // Whether the rest of the function can give another value to the binding or to a part of it.
 func changes(id: Int) -> Bool:
-    if id <= 65536 || views.enclosed_local(id):
+    if id <= 65536 || views.enclosed_local(id) || places.exposed(id) ||
+       views.names_global_list(id):
         return true
     let name = lex.name(sym.token(id))
     var i = lex.at()
@@ -271,8 +272,8 @@ uses io:
             ir.emit(ir.IMM, ir.HELD_LOOSELY, ir.HOLD_PART)
         skip = ir.emit(ir.FALSE, 0, 0)
     else if !scoped:
-        let watched = cleanup.watch(id, ir.pc())
-        if watched && !loans.changing_now(id):
+        cleanup.watch(id, ir.pc())
+        if !loans.changing_now(id):
             ir.emit(ir.IMM, ir.HELD_LOCALLY, ir.HOLD_PART)
         else:
             ir.emit(ir.IMM, ir.HELD_FIRMLY, ir.HOLD_PART)
@@ -358,7 +359,7 @@ uses io:
     while i > stop:
         let owner = writeback.lender(views.loan_of(i))
         if owner > 65536 && (shares_parts(sym.typ(owner)) ||
-           sym.inout_binding(owner) && bare(sym.typ(owner))):
+           (sym.inout_binding(owner) || places.shares_out(owner)) && bare(sym.typ(owner))):
             part_lender = owner
             return true
         i = views.next_of(i)
@@ -381,19 +382,24 @@ pub func divides(ty: Int) -> Bool
 uses io:
     return ty == 3 || sym.record(ty) && counts(ty) && only_texts(ty)
 
+// The place of this String keeps it, and the next owner gets a share of its own.
+pub func leave_text(t: Int, before: u64) -> Int
+uses io:
+    if ir.keeping(ir.pc() - 1):
+        views.extract(3)
+    else:
+        own_text(t)
+    return views.own(3, before)
+
 // A global or the environment of a closure keeps the value on the stack. The next owner gets
 // shares of its texts.
 pub func leave_global(t: Int, ty: Int, before: u64) -> Int
 uses io:
     if ty == 3 && (views.of_global() || views.of_capture(before)) && keeps_elements():
-        if ir.keeping(ir.pc() - 1):
-            views.extract(ty)
-        else:
-            own_text(t)
-        views.own(ty, before)
+        leave_text(t, before)
     else if ty != 3 && divides(ty) &&
        (views.of_global() || views.names_capture(before)) && keeps_elements():
-        copy_record(t, ty, before)
+        copy_record(ty, before)
         views.extract(ty)
         views.own(ty, before)
     return ty
@@ -1058,6 +1064,27 @@ func text_read_again(id: Int) -> Bool
 uses io:
     return counting() && sym.typ(id) == 3 && id > 65536 && sym.view(id) == 0 &&
         leases.region() == 0 && read_again(id, lex.at())
+
+// Whether an argument behind this token can leave the function before the call.
+pub func fails_behind(at: Int) -> Bool:
+    var i = at
+    var open = 0
+    while open >= 0 && lex.kind(i) != 0:
+        // The names in a text do not stand among these tokens.
+        if lex.is(i, lex.TRY) || lex.is(i, lex.AWAIT) || lex.kind(i) == quoted.INTERPOLATION:
+            return true
+        open += nesting(i)
+        i += 1
+    return false
+
+// Whether a variable or a consume parameter can keep its text next to the share of another owner.
+pub func keeps_until(id: Int) -> Bool
+uses io:
+    if id <= 65536:
+        return false
+    let given = id <= 65536 + sym.size(sym.current()) && sym.mode(sym.current(), id - 65537) == 3
+    return counting() && sym.typ(id) == 3 && (sym.kind(id) == 5 || given) &&
+        sym.view(id) == 0 && leases.region() == 0 && !sym.inout_binding(id)
 
 // The same for a record of texts and for the text at a path of names, which can be a field of a
 // record with counted parts.

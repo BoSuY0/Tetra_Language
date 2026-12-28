@@ -12,6 +12,9 @@ extern "C":
     func os_quit(code: Int) -> void as ExitProcess uses io, link
     func os_milliseconds() -> u64 as GetTickCount64 uses io, link
     func os_delay(ms: u32) -> void as Sleep uses io, link
+    func os_stream(which: u32) -> usize as GetStdHandle uses io, link
+    func os_write(file: usize, data: usize, size: u32, done: ptr, more: usize) -> Int as WriteFile
+    uses io, link
 
 @cfg(target_os = "macos")
 extern "C":
@@ -23,6 +26,7 @@ extern "C":
     func os_nanoseconds(clock: Int) -> u64 as clock_gettime_nsec_np uses io, link
     func os_poll_events(fds: usize, count: u32, timeout: Int) -> Int as poll uses io, link
     func descriptor_flags(fd: Int, cmd: Int, arg: Int) -> Int as fcntl uses io, link
+    func os_write(fd: Int, data: usize, size: usize) -> isize as write uses io, link
     func os_close(fd: Int) -> Int as close uses io, link
     func errno_address() -> usize as __error uses link
     func kqueue_open() -> Int as kqueue uses io, link
@@ -87,6 +91,18 @@ func desktop_unmap(base: usize, bytes: usize) -> i64
 uses io, link:
     unsafe:
         return os_release(base, bytes) as i64
+
+@cfg(target_os = "windows")
+func tell(line: borrow String) -> Int
+uses io, link:
+    unsafe:
+        return os_write(os_stream(4294967284u32), line.ptr as usize, line.len as u32, pollfd.ptr, 0)
+
+@cfg(target_os = "macos")
+func tell(line: borrow String) -> Int
+uses io, link:
+    unsafe:
+        return os_write(2, line.ptr as usize, line.len as usize) as Int
 
 func desktop_exit(code: Int) -> i64
 uses io, link:

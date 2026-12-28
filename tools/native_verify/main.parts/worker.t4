@@ -888,9 +888,12 @@ uses io:
     return true
 
 // Choose the place of the private directory when the test may start: the reservation of
-// a test that still waits for its turn would keep others out of the memory.
-func settle_place(row: Int) -> Int
+// a test that still waits for its turn would keep others out of the memory. A worker that found
+// no memory at its start asks again.
+func settle_place(row: Int, job: Int) -> Int
 uses io:
+    if claim_dir == 0 && !has_field(row, "disk"):
+        claim_memory(known_weight(row), group_path(job))
     if claim_dir == 0:
         // This value marks a test that could not have memory.
         if !has_field(row, "disk") && !in_memory(root):
@@ -935,11 +938,14 @@ uses io, link:
                 result(FAILED, row, 0, reason)
             else:
                 input_key = short_hash(product_key(row, lane_view, used_programs), 16)
+                // The builds are done, and the turn can be minutes away.
+                if claim_dir != 0:
+                    resize_claim(LEAST_MIB)
                 let own_slot = acquire(row)
                 if !has_field(row, "live"):
                     open_lane(lane_view, own_slot)
                     sync_lane(compiler_hash != 0, group_path(job))
-                settle_place(row)
+                settle_place(row, job)
                 covering = wants_record(row)
                 if col.at(kinds, row) == SOURCE:
                     run_source(job)

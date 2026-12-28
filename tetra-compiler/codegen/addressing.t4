@@ -6,6 +6,23 @@ import link.fixups as links
 import base.output as bin
 import base.host as host
 
+// Whether static memory can be too far away for a distance of 32 bits. The image of the
+// compiler's own linker has everything together.
+pub func far() -> Bool:
+    if host.i386():
+        return !named()
+    return host.large_model() && !host.bare_image()
+
+// Whether the code for x86 can name a place of the static memory. Without an address that counts
+// from the instruction, that takes an image with a fixed place or an object for our own linker.
+pub func named() -> Bool:
+    return fixed() || host.object()
+
+// An executable of this compiler always has the same address. A linker or the loader chooses the
+// one of the other outputs.
+pub func fixed() -> Bool:
+    return !host.object() && !host.native_object() && !host.system_link() && !host.kernel()
+
 pub func finish() -> Int:
     if !host.thunk():
         return bin.byte0(0xc3)
@@ -15,7 +32,7 @@ pub func finish() -> Int:
 
 // Load a .bss address into a low register.
 pub func address(offset: Int, reg: Int) -> Int:
-    if host.large_model():
+    if far():
         bin.pair(0x48, 0xb8 + reg)
         return links.absolute(offset)
     bin.triple(0x48, 0x8d, reg * 8 + 5)
@@ -35,7 +52,7 @@ pub func multiply(reg: Int, width: Int) -> Int:
     return bin.word(width)
 
 pub func accumulator(offset: Int, operation: Int, full: Bool) -> Int:
-    if host.large_model():
+    if far():
         base(offset)
         if full:
             bin.byte0(0x49)
@@ -48,10 +65,10 @@ pub func accumulator(offset: Int, operation: Int, full: Bool) -> Int:
     return links.data(offset)
 
 pub func compare_exchange(offset: Int) -> Int:
-    if host.large_model():
+    if far():
         base(offset)
         bin.pair(0xf0, 0x41)
-        return bin.triple(0xf, 0xb1, 0x0b)
+        return bin.triple(0xf, 0xb1, 0xb)
     bin.triple(0xf0, 0xf, 0xb1)
-    bin.byte0(0x0d)
+    bin.byte0(0xd)
     return links.data(offset)

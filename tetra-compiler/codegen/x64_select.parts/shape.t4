@@ -84,7 +84,6 @@ var frame_words: Int
 var argument_words: Int
 var commons: Int
 // The operation that keeps a function on its stack code.
-var obstacle: Int
 // What this stage does with each operation. All others keep their stack code.
 const NODES: Int = 1
 const PERHAPS: Int = 2
@@ -360,7 +359,7 @@ uses io:
 // the return and the arguments.
 func word_of(offset: Int) -> Int:
     if offset < 0:
-        return -offset >> 3
+        return (7 - offset) >> 3
     return frame_words + (offset >> 3) + 1
 
 func offset_of(word: Int) -> Int:
@@ -456,14 +455,17 @@ func learn_ways() -> Int:
         ir.TABLE, ir.ROW_BASE, ir.INC, ir.POP, ir.INDEX, ir.PUT, ir.LENGTH, ir.DEREF, ir.DATA,
         ir.FIELD, ir.REF, ir.OFFSET, ir.TAG, ir.EQUAL_TAG, ir.NOT, ir.LESS, ir.COMPLEMENT,
         ir.WRITE, ir.SETFIELD, ir.RECORD, ir.JUMP, ir.FALSE, ir.TRUE, ir.RET, ir.CALL,
-        ir.DYNAMIC]
+        ir.DYNAMIC, ir.BINARY, ir.NEG]
     for i in 0..<nodes.len:
         ways[nodes[i]] = NODES as u8
-    let some = [ir.BINARY, ir.NEG, ir.CAST, ir.READPTR, ir.WRITEPTR,
+    let some = [ir.CAST, ir.READPTR, ir.WRITEPTR,
         ir.FUNCTION, ir.COPY, ir.REAL, ir.SWAP, ir.ROTATE, ir.LOAD_FIELD, ir.LOAD_ELEMENT,
         ir.STORE_ELEMENT, ir.TAKE_ELEMENT]
     for i in 0..<some.len:
         ways[some[i]] = PERHAPS as u8
+    if halved:
+        ways[ir.BINARY] = PERHAPS as u8
+        ways[ir.NEG] = PERHAPS as u8
     for tag in 0..<256:
         var habit = 0
         if ir.names_frame(tag) || ir.reads_arguments(tag):
@@ -498,10 +500,10 @@ uses io:
         return way == 0
     let a = ir.arg(i)
     let b = ir.aux(i)
-    if tag == ir.BINARY:
-        return b == sym.CHAR && !ir.compares(a)
-    if tag == ir.NEG:
-        return b == sym.CHAR
+    if halved && whole(i, tag, a, b):
+        return true
+    if tag == ir.BINARY || tag == ir.NEG:
+        return false
     if tag == ir.CAST:
         if sym.floating(a) || sym.floating(b):
             return a != b && (!sym.floating(a) || b == 8)
@@ -509,7 +511,7 @@ uses io:
     if tag == ir.READPTR || tag == ir.WRITEPTR:
         return b == 2 || sym.record(a) || a == sym.CHAR
     if tag == ir.FUNCTION:
-        return b != 0 && provider.active()
+        return b != 0 && provider.active() && !halved
     if tag == ir.COPY:
         return b < 0
     if ir.elements(tag):
@@ -522,13 +524,27 @@ uses io:
         return a != 6 && a != 8
     return a != 1 && a != 5 && a != 6 && a != 8
 
+// Operations that keep their stack code on x86: reals, and those of 64 bits that need all halves
+// at once.
+func whole(i: Int, tag: Int, a: Int, b: Int) -> Bool
+uses io:
+    if tag == ir.CAST:
+        return a != b && (sym.floating(a) || sym.floating(b))
+    if tag == ir.BINARY:
+        return sym.floating(b) || ir.divides(a) && paired(b) && !reciprocal.shifts(i)
+    if tag == ir.NEG:
+        return sym.floating(b)
+    if tag == ir.READPTR || tag == ir.WRITEPTR:
+        return b == 1 && paired(a)
+    return tag == ir.REAL
+
 // A pause of an arena belongs to the instruction behind it.
 func paused(i: Int) -> Bool:
     return ir.op(i) == ir.BARRIER && ir.arg(i) == ir.ARENA_PAUSE
 
-func refuse(tag: Int) -> Bool:
-    obstacle = tag
-    return false
+func lose_operands() -> Int
+uses io:
+    return errors.fail("the operands of a function do not fit together")
 
 func wait_for(k: Int) -> Int
 uses io:
@@ -560,25 +576,24 @@ func pile_up(first: Int, end: Int) -> Int:
     return first
 
 // An operation that looks behind its own operands, or that has none of its own.
-func strange(i: Int, tag: Int) -> Bool
+func strange(i: Int, tag: Int) -> Int
 uses io:
     if tag == 0:
-        return true
+        return depth
     if tag == ir.UNWIND:
         depth = 0
         addressed = NOBODY
-        return true
+        return depth
     pile_up(0, depth)
     let after = depth + stack.gives(i) - stack.takes(i)
     if after < 0:
-        return refuse(tag)
+        return lose_operands()
     while depth < after:
         wait_for(new_class(PUSHED))
     depth = after
-    return true
+    return depth
 
-// Follow the operands through one instruction. Return the last instruction that it covers, or a
-// negative number.
+// Follow the operands through one instruction. Return the last instruction that it covers.
 func pass_over(i0: Int) -> Int
 uses io:
     var i = i0
@@ -590,33 +605,28 @@ uses io:
         i += 1
         tag = ir.op(i)
         habit = habit_of(tag)
-        on_stack = 1
         if !ir.pausable(tag):
-            refuse(ir.BARRIER)
-            return -1
+            return errors.fail("a pause of an arena lost its instruction")
     var at = 0
     if habit & FRAMED != 0:
         at = watch_frame(i, tag)
     if habit & STRANGE != 0 && tag != ir.BARRIER:
         set(makers, i - head, 0)
-        if !strange(i, tag):
-            return -1
+        strange(i, tag)
         return i
     let calls = tag == ir.CALL || tag == ir.DYNAMIC
-    if calls:
-        on_stack = 0
-    else if on_stack != 0 || stacked(i, tag):
+    if !calls && stacked(i, tag):
         on_stack = 1
     set(makers, i - head, on_stack)
     let gives = stack.gives(i)
     let first = depth - stack.takes(i)
     if on_stack != 0:
         pile_up(first, depth)
-    else if calls && ir.aux(i) > abi.WORDS:
+    else if calls && abi.piled_words(ir.arg(i), ir.aux(i)) != 0:
         var end = depth
         if small_result(i, tag) != 0:
             end -= 1
-        pile_up(depth - ir.aux(i) + abi.WORDS, end)
+        pile_up(depth - abi.piled_words(ir.arg(i), ir.aux(i)), end)
     if addressed < depth:
         let given = take_addresses(i, tag, first)
         if given != 0:
@@ -633,7 +643,7 @@ uses io:
             wait_for(new_class(PUSHED))
     return i
 
-func walk() -> Bool
+func walk() -> Int
 uses io:
     // A run gives every instruction at most one class, and an entry its waiting operands.
     makers = fitted(makers, tail - head + 1)
@@ -657,7 +667,7 @@ uses io:
             for p in 0..<run(r, HEIGHT):
                 wait_for(get(lists, run(r, LIST) + p))
         if depth != stack.height(begin):
-            return refuse(ir.ENTER)
+            return lose_operands()
         let end = run(r, TAIL)
         if depth + end - begin >= get(waiting, -1):
             waiting = grown(waiting, depth + end - begin)
@@ -669,15 +679,11 @@ uses io:
             if form == 0 || form & DOUBTFUL != 0 && stacked(i, tag):
                 depth = top
                 i = pass_over(i)
-                if i < 0:
-                    return false
                 top = depth
             else:
                 var at = 0
                 set(makers, i - head, 0)
                 if form & NAMES != 0:
-                    if tag == ir.LOCAL && ir.aux(i) < 0:
-                        return refuse(tag)
                     let word = word_of(ir.arg(i))
                     if cell(word) & NAME != 0 || addressed < top && tag == ir.SAVE:
                         at = use_name(i, tag, word, top)
@@ -714,8 +720,8 @@ uses io:
             take_addresses(end, ir.TRUE, depth - 1)
             depth -= 1
         if !meet(run(r, TO)) || !meet(run(r, TAKEN)):
-            return refuse(ir.JUMP)
-    return true
+            return lose_operands()
+    return class_count
 
 // Give numbers to all values that can be alive in more than one block.
 func number_values() -> Int:
@@ -734,22 +740,6 @@ func number_values() -> Int:
         commons += 1
         region_mark = commons
     return commons
-
-// Vector code in front of a loop works with the variables in the frame.
-func vector_loops() -> Bool
-uses io:
-    if host.debug() || host.no_sse():
-        return false
-    for r in 0..<run_count:
-        let first = run(r, BEGIN)
-        if ir.op(first) == ir.LOCAL && stack.targeted(first) && vector.match_loop(first) != 0:
-            return true
-        // Counted loops start with a jump over their step.
-        let last = run(r, LIMIT) - 1
-        if ir.op(last) == ir.JUMP && ir.arg(last) == last + 2 &&
-           (vector.match_loop(last) != 0 || updates.full_loop(last) != 0):
-            return true
-    return false
 
 // The last call of a function to itself can start it again. Return the RET behind the call.
 func repeats(call: Int) -> Int
@@ -805,24 +795,20 @@ uses io:
             n += 1
     return n
 
-// Find out whether this stage can do the whole function, and what its nodes need to know.
-func shape(entry: Int, stop: Int) -> Bool
+// Find out what the nodes of a function need to know.
+func shape(entry: Int, stop: Int) -> Int
 uses io:
+    halved = host.i386()
     learn_ways()
     head = entry
     tail = stop
     caller = ir.aux(entry)
-    obstacle = 0
     classes = fitted(classes, (tail - head + 2) * CLASS * 2)
     find_places(caller)
     find_runs()
     find_repeats()
     number_runs()
-    if backwards && vector_loops():
-        return refuse(ir.LOCAL)
-    if !walk():
-        return false
+    walk()
     settle_names()
     number_values()
-    find_loop_words()
-    return true
+    return find_loop_words()

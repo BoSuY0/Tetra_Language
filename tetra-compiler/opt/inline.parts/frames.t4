@@ -238,13 +238,13 @@ func chosen(call: Int, template: Int) -> Bool:
     let length = row(template, LENGTH)
     return length <= short_enough || length == short_enough + 1 && call < last_call
 
-func crowded(user: Int) -> Bool
+func crowded() -> Bool
 uses io:
     var names = trail_top
     still = false
     for k in 0..<span(functions, SITE):
         let call = get(sites, k)
-        if call < user && ready(call):
+        if ready(call):
             names += names_of(call)
             if names > CAPACITY:
                 return true
@@ -252,7 +252,7 @@ uses io:
 
 // The tables have no place for all copies. The shortest templates win the most for their size,
 // so they come first, and of the last length the first calls.
-func select(user: Int, behind: Int) -> Int
+func select(behind: Int) -> Int
 uses io:
     var longest = 0
     for n in 0..<functions:
@@ -265,7 +265,7 @@ uses io:
         for k in 0..<span(functions, SITE):
             let call = get(sites, k)
             let known_as = get(known, ir.arg(call))
-            if call >= user || known_as < 2 || row(known_as - 2, LENGTH) != length:
+            if known_as < 2 || row(known_as - 2, LENGTH) != length:
                 continue
             if growth_of(call) > space || names_of(call) > names:
                 short_enough = length - 1

@@ -8,7 +8,6 @@ import codegen.i386_heap as heap
 import codegen.i386_ops as ops
 import codegen.i386_storage as storage
 import codegen.island_faults as faults
-import check.allocator as plan
 import check.code as ir
 import check.elements as elements
 import check.stored as stored
@@ -26,7 +25,8 @@ func reject(cc: Int, reports: Bool, fail: Int) -> Int:
 func find(detail: Int, fail: Int) -> Int
 uses io:
     let list = elements.list(detail)
-    ops.gather(false, false)
+    ops.take(1)
+    ops.take(7)
     if elements.check(detail) >= 0:
         bin.triple(0x3b, 0x4f, -8)
         reject(0x83, elements.missing(detail) != elements.TRAPS, fail)
@@ -38,47 +38,17 @@ uses io:
 // that is not set, if that is no fault, with zero in ESI.
 func reach(detail: Int, fail: Int) -> Int
 uses io:
-    let list = elements.list(detail)
-    let inline = stored.inside(list)
-    if inline && stored.mark(sym.item(list)) == 1:
-        bin.pair(0x31, 0xf6)
-        bin.triple(0x80, 0x3f, 0)
-    else if inline:
-        // A callable can have its address in either half.
-        bin.pair(0x8b, 0x37)
-        bin.triple(0xb, 0x77, 4)
-    else:
-        bin.pair(0x8b, 0x37)
-        bin.pair(0x85, 0xf6)
-    var empty = 0
+    bin.pair(0x8b, 0x37)
+    bin.pair(0x85, 0xf6)
     if elements.loose(detail):
-        empty = ops.branch(0x84)
-    else:
-        reject(0x84, elements.missing(detail) == elements.REPORTS, fail)
-    if inline:
-        bin.pair(0x89, 0xfe)
-    return empty
+        return ops.branch(0x84)
+    reject(0x84, elements.missing(detail) == elements.REPORTS, fail)
+    return 0
 
 // The words that somebody needs go from the element at ESI to the frame.
 func gather(detail: Int, block: Int) -> Int
 uses io:
     return moves.fields(detail, 5, ops.slot(block), true, false)
-
-func field(detail: Int, fail: Int) -> Int
-uses io:
-    find(detail, fail)
-    reach(detail, fail)
-    let item = sym.item(elements.list(detail))
-    let at = stored.offset(item, elements.first(detail))
-    let unit = stored.unit_at(item, elements.first(detail))
-    moves.fetch(unit, 0, 6, at, false)
-    if unit == 8:
-        moves.memory(0x8b, 2, 6, at + 4)
-        return ops.push()
-    if unit < 0:
-        bin.byte0(0x99)
-        return ops.push()
-    return ops.word(0)
 
 func finish(empty: Int, block: Int) -> Int:
     ops.local(6, block)
@@ -99,10 +69,6 @@ uses io:
     let list = elements.list(detail)
     ops.take(6)
     find(detail, fail)
-    if stored.inside(list):
-        if stored.mark(sym.item(list)) == 1:
-            bin.triple(0xc6, 7, 1)
-        return moves.fields(detail, 7, 0, false, false)
     let words = stored.words(sym.item(list))
     bin.pair(0x8b, 7)
     bin.pair(0x85, 0xc0)
@@ -124,26 +90,10 @@ uses io:
     bin.pair(0x89, 0xc7)
     return moves.fields(detail, 7, 0, false, false)
 
-// The words of an element inside of the list go to the frame, and its place is not set any more.
-func take_inside(block: Int, detail: Int, fail: Int) -> Int
-uses io:
-    let empty = reach(detail, fail)
-    gather(detail, block)
-    if stored.mark(sym.item(elements.list(detail))) == 1:
-        bin.triple(0xc6, 6, 0)
-    else:
-        bin.pair(0xc7, 6)
-        bin.word(0)
-        bin.triple(0xc7, 0x46, 4)
-        bin.word(0)
-    return finish(empty, block)
-
 // The same for an element with a box. The heap gets the box back.
 func take(block: Int, detail: Int, fail: Int) -> Int
 uses io:
     find(detail, fail)
-    if stored.inside(elements.list(detail)):
-        return take_inside(block, detail, fail)
     bin.pair(0x89, 0xf8)
     let empty = reach(detail, fail)
     gather(detail, block)
@@ -156,8 +106,6 @@ uses io:
 
 pub func generate(tag: Int, block: Int, detail: Int, fail: Int) -> Int
 uses io:
-    if tag == ir.LOAD_FIELD:
-        return field(detail, fail)
     if tag == ir.LOAD_ELEMENT:
         return load(block, detail, fail)
     if tag == ir.STORE_ELEMENT:

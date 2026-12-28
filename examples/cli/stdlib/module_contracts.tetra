@@ -5,6 +5,7 @@ module examples.cli.stdlib.module_contracts
 import lib.core.base.unicode as unicode
 import lib.core.base64 as base64
 import lib.core.collections.btree_pages as pages
+import lib.core.collections.list as list
 import lib.core.collections.owned_btree as tree
 import lib.core.crypto.aes256 as aes
 import lib.core.crypto.edwards25519 as point
@@ -38,6 +39,7 @@ import lib.core.net.transport as stream
 import lib.core.os.argv as argv
 import lib.core.process.admission as admission
 import lib.core.string.decimal_float as decimal
+import lib.core.string.text as text
 import lib.core.string.utf8 as utf8
 import lib.core.sync.futex_sys as futex
 import lib.core.sync.mpsc.ring as ring
@@ -45,6 +47,17 @@ import lib.core.sync.native_futex as gate
 import lib.core.time.calendar as calendar
 import lib.core.tls as tls
 import lib.core.wire as wire
+
+func names(last: String) -> []String
+uses alloc, mem:
+    var all = list.filled<String>(2, "none")
+    list.push(all, last)
+    return all
+
+func command(line: String) -> String
+uses alloc, mem:
+    let words = line.trim().lower().split(" ")
+    return text.join(words, "-")
 
 // The caller supplies a readable 32-byte key.
 func start_mac(key: *const u8) -> poly.State:

@@ -37280,7 +37280,7 @@ NTestActorTransferScalarSendExplainReportIncludesCopyEvidence
 !r $49 i0
 ?0 (not (eq o4.0 i0))
 ?0 (not (json_valid o4.1))
-?1 (eq (json_length o4.1 $50) i146)
+?1 (eq (json_length o4.1 $50) i150)
 ?0 (not (eq (json_text o4.1 $51) $52))
 ?0 (not (eq (json_text o4.1 $53) $54))
 ?1 (not (eq (json_text o4.1 $55) $56))
@@ -65590,7 +65590,7 @@ Hd706c67cabb5edaf68882df5eb844904e2db08c2f4c72ebea8db260971250f14
 =
 +%{ROOT}/t1/distributed-macos-x64|
 =
-+distributed actors require the Linux relay|
++is not available for this target|
 =
 +windows-x64|
 =
@@ -82666,7 +82666,7 @@ NTestTetraBug0033TypedTaskPublicHandleContainersAndGroup
 ?0 (not (eq (little (slice (slice o5.1 i18 i20) i0 i2)) i62))
 ?0 (eq (little (slice (slice o5.1 i24 i32) i0 i8)) i0)
 !x $11 $13 $5 i0
-?0 (not (eq (join o6.1 o6.2)))
+?1 (not (eq (join o6.1 o6.2)))
 ?1 (not (eq o6.0 i255))
 ~0
 NTestTetraBug0035TypedActorRejectsMismatchedEnumMessageType

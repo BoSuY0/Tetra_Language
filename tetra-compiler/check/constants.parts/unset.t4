@@ -4,7 +4,7 @@
 // program.
 module check.constants
 
-var blank: [4096]Int
+var blank: column.Table
 var blanks: Int
 var blank_text: Int
 var blank_function: Int
@@ -13,9 +13,7 @@ var blank_list: Int
 
 pub func unset(id: Int) -> Int
 uses io:
-    if blanks >= 4096:
-        return lex.error(sym.token(id), "too many globals without a value")
-    blank[blanks] = id
+    column.put(blank, blanks, id)
     blanks += 1
     return id
 
@@ -41,19 +39,19 @@ func select_unset() -> Int
 uses io:
     var kept = 0
     for i in 0..<blanks:
-        if incomplete(sym.typ(blank[i]), sym.ordinal(blank[i]) != 0, 0):
-            blank[kept] = blank[i]
+        if incomplete(sym.typ(column.at(blank, i)), sym.ordinal(column.at(blank, i)) != 0, 0):
+            column.put(blank, kept, column.at(blank, i))
             kept += 1
     blanks = kept
     var used = 0
     for pc in 0..<ir.pc():
         if used < blanks && (ir.op(pc) == ir.GLOBAL || ir.op(pc) == ir.ARRAY):
             for i in used..<blanks:
-                let id = blank[i]
+                let id = column.at(blank, i)
                 let at = ir.arg(pc) - sym.value(id)
                 if at == 0 || at > 0 && at < sym.returned(sym.typ(id)) * 8:
-                    blank[i] = blank[used]
-                    blank[used] = id
+                    column.put(blank, i, column.at(blank, used))
+                    column.put(blank, used, id)
                     used += 1
                     break
     blanks = used
@@ -62,7 +60,7 @@ uses io:
 // The function in every place that waits for one.
 func missing_function() -> Int
 uses io:
-    let id = sym.fresh(1, sym.token(blank[0]), 3, false)
+    let id = sym.fresh(1, sym.token(column.at(blank, 0)), 3, false)
     sym.signature(id, 1, 0, 0)
     sym.bind(id, ir.emit(ir.ENTER, 0, id))
     ir.emit(ir.IMM, 0, 0)
@@ -84,7 +82,8 @@ func store_unset() -> Int
 uses io:
     blank_list = -1
     for i in 0..<blanks:
-        store_empty(sym.value(blank[i]), sym.typ(blank[i]), sym.ordinal(blank[i]) != 0, 0)
+        store_empty(sym.value(column.at(blank, i)), sym.typ(column.at(blank, i)),
+            sym.ordinal(column.at(blank, i)) != 0, 0)
     return blanks
 
 func store_empty(at: Int, ty: Int, rooted: Bool, depth: Int) -> Int

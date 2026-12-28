@@ -121,7 +121,8 @@ uses io:
     let body = str.capture(at)
     if id == 14:
         // A C caller passes the place of a record in front of the arguments, and the function
-        // takes that word off the stack. A private call has the place there too.
+        // takes that word off the stack. A private function has the place in ECX, behind its only
+        // argument, and gives it back in EAX.
         let exported = object.native(body)
         if exported != 0:
             return exported
@@ -136,7 +137,7 @@ uses io:
         let failed = object.native(str.capture(first))
         if failed != 0:
             return failed
-        if !object.contains("\x8b\x7d\x08\x89\xf8\x8b\x0e\x89\x0f"):
+        if !object.contains("\x8b\xc1\x33\xd2\xc3"):
             return str.literal("missing i386 hidden result destination")
         return 0
     let issue = object.native(body)
@@ -340,8 +341,8 @@ uses io:
     if !object.exported("ffi_say_i32", 0, 1):
         return str.literal("missing console export")
     if id == 6 || id == 7:
-        if !object.literal(" abi\n") || !object.has(7, ""):
-            return str.literal("missing console literal or displacement")
+        if !object.contains(" abi\n"):
+            return str.literal("missing console literal")
         if id == 6:
             if !object.has(2, "kernel32.GetStdHandle") || !object.has(2, "kernel32.WriteFile"):
                 return str.literal("missing Windows console imports")

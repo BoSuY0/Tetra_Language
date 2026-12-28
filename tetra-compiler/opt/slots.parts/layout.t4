@@ -1,0 +1,151 @@
+// The bytes for each object. Large ones come first, and each one takes the first gap that no
+// object with a common moment uses. An object that only gets a copy of another one, which ends
+// with that, takes its place if it can: then nothing has to move.
+module opt.slots
+
+var order: ptr
+var by_place: ptr
+
+// The instruction copies all of one of these objects to the other one.
+func moves_between(i: Int, o: Int, other: Int) -> Bool:
+    for k in 0..<move_count:
+        if get(moves, k * MOVE) == i:
+            let from = get(moves, k * MOVE + 1)
+            let to = get(moves, k * MOVE + 2)
+            if from == o && to == other || from == other && to == o:
+                return true
+    return false
+
+// How two objects stand to each other: they never meet, or only where one of them ends and all its
+// words move to the other one, or they need places of their own.
+const APART: Int = 0
+const PASSED: Int = 1
+const TOGETHER_ALIVE: Int = 2
+
+func meeting(o: Int, other: Int) -> Int:
+    if object(o, PINNED) != 0 || object(other, PINNED) != 0:
+        return TOGETHER_ALIVE
+    var a = object(o, FIRST)
+    var b = object(other, FIRST)
+    var found = APART
+    while a != 0 && b != 0:
+        if span(a, TO) < span(b, FROM):
+            a = span(a, LATER)
+        else if span(b, TO) < span(a, FROM):
+            b = span(b, LATER)
+        else if span(a, TO) == span(b, FROM) && moves_between(span(a, TO), o, other):
+            found = PASSED
+            a = span(a, LATER)
+        else if span(b, TO) == span(a, FROM) && moves_between(span(b, TO), o, other):
+            found = PASSED
+            b = span(b, LATER)
+        else:
+            return TOGETHER_ALIVE
+    return found
+
+// The end of an object in the way of one that wants to start here, or zero.
+func obstacle(o: Int, at: Int, placed: Int) -> Int:
+    let end = at + object(o, BYTES)
+    for k in 0..<placed:
+        let other = get(order, k)
+        let from = object(other, PLACE)
+        let to = from + object(other, BYTES)
+        if from < end && at < to:
+            let how = meeting(o, other)
+            if how == TOGETHER_ALIVE || how == PASSED && from != at:
+                return to
+    return 0
+
+func place(o: Int, placed: Int) -> Int:
+    for k in 0..<move_count:
+        var other = 0
+        if get(moves, k * MOVE + 1) == o:
+            other = get(moves, k * MOVE + 2)
+        else if get(moves, k * MOVE + 2) == o:
+            other = get(moves, k * MOVE + 1)
+        if other != 0 && object(other, PLACE) != NOWHERE && meeting(o, other) == PASSED &&
+           obstacle(o, object(other, PLACE), placed) == 0:
+            return assign(o, PLACE, object(other, PLACE))
+    var at = first_gap(o, 0, placed)
+    var next = obstacle(o, at, placed)
+    while next != 0:
+        // It could share the start of another place in front of this one, but not the rest of it.
+        at = first_gap(o, next, placed)
+        next = obstacle(o, at, placed)
+    return assign(o, PLACE, at)
+
+// The first gap from here on. One look at each place in the order of their first bytes is enough.
+func first_gap(o: Int, start: Int, placed: Int) -> Int:
+    var at = start
+    for k in 0..<placed:
+        let other = get(by_place, k)
+        let from = object(other, PLACE)
+        if from >= at + object(o, BYTES):
+            return at
+        let to = from + object(other, BYTES)
+        if to > at:
+            let how = meeting(o, other)
+            if how == TOGETHER_ALIVE || how == PASSED && from != at:
+                at = to
+    return at
+
+// The objects with a place in the order of their first bytes.
+func rank(o: Int, placed: Int) -> Int:
+    var k = placed
+    while k > 0 && object(get(by_place, k - 1), PLACE) > object(o, PLACE):
+        set(by_place, k, get(by_place, k - 1))
+        k -= 1
+    return set(by_place, k, o)
+
+func sort_objects() -> Int
+uses io:
+    order = fitted(order, object_count + 1)
+    by_place = fitted(by_place, object_count + 1)
+    var n = 0
+    for o in 1..<(object_count + 1):
+        // Nobody names the others.
+        if object(o, FIRST) == 0 && object(o, PINNED) == 0:
+            continue
+        var k = n
+        while k > 0 && object(get(order, k - 1), BYTES) < object(o, BYTES):
+            set(order, k, get(order, k - 1))
+            k -= 1
+        set(order, k, o)
+        n += 1
+    return n
+
+// Somebody reads the object behind this instruction.
+func lasts(o: Int, i: Int) -> Bool:
+    var at = object(o, FIRST)
+    while at != 0:
+        if span(at, FROM) <= i && i < span(at, TO):
+            return true
+        at = span(at, LATER)
+    return false
+
+// Whether an object that shares bytes with this one has a value at the instruction.
+func covered(o: Int, i: Int) -> Bool:
+    for other in 1..<(object_count + 1):
+        let from = object(other, PLACE)
+        if other == o || from == NOWHERE || object(o, PLACE) >= from + object(other, BYTES) ||
+           from >= object(o, PLACE) + object(o, BYTES):
+            continue
+        var at = object(other, FIRST)
+        while at != 0:
+            if span(at, FROM) <= i && i <= span(at, TO):
+                return true
+            at = span(at, LATER)
+    return false
+
+func lay_out() -> Int
+uses io:
+    room = 0
+    let n = sort_objects()
+    for k in 0..<n:
+        let o = get(order, k)
+        place(o, k)
+        rank(o, k)
+        let end = object(o, PLACE) + object(o, BYTES)
+        if end > room:
+            room = end
+    return room

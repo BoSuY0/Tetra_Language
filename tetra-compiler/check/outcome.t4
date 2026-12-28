@@ -2,6 +2,7 @@
 // No exception unwinder, hidden global state or heap allocation is required.
 module check.outcome
 
+import base.column as column
 import check.lexer as lex
 import check.cleanup as cleanup
 import check.code as ir
@@ -11,7 +12,7 @@ import check.removal as removal
 import check.symbols as sym
 import check.variants as variants
 
-var signatures: [4096]Int
+var signatures: column.Table
 var count: Int
 
 pub func declare(t: Int, value: Int, error_type: Int) -> Int
@@ -28,14 +29,13 @@ uses io:
         return lex.error(t, "throws requires a value error type")
     var i: Int = 0
     while i < count:
-        let current = signatures[i]
-        if sym.argtype(current, 1) == value && sym.argtype(current, 2) == error_type:
+        let current = column.at(signatures, i)
+        if sym.same_type(sym.argtype(current, 1), value) &&
+           sym.same_type(sym.argtype(current, 2), error_type):
             return current + 32
         i += 1
-    if count >= 4096:
-        return lex.error(t, "throwing signature limit")
     let id = sym.fresh(0, t, sym.OUTCOME, false)
-    signatures[count] = id
+    column.put(signatures, count, id)
     count += 1
     sym.parameter(id, t, 1)
     sym.parameter(id, t, value)
@@ -132,6 +132,27 @@ uses io:
         return lex.error(t,
             "throw type mismatch: error does not match the enclosing throws declaration")
     return finish(true)
+
+// The function ends after a stop: its cleanups run.
+pub func clean_up() -> Int
+uses io:
+    places.settle(0)
+    return cleanup.emit(0)
+
+// Return a value that nobody reads.
+pub func nothing() -> Int
+uses io:
+    let ty = sym.typ(sym.current())
+    if sym.view_result(sym.current()):
+        return budget_denied(ty)
+    if checked(ty):
+        ir.emit(ir.IMM, 1, 0)
+        zero(result(ty))
+        zero(sym.argtype(ty - 32, 2))
+        ir.emit(ir.RECORD, sym.reserve(sym.returned(ty) * 8), ty - 32)
+    else:
+        zero(ty)
+    return ir.emit(ir.RET, sym.returned(ty), ir.pc())
 
 // Local budget guards. Each charged instruction takes one unit from a frame
 // counter immediately before it runs. The table is in the policy specification.

@@ -1,6 +1,7 @@
 // Reference arguments stay borrowed through evaluation of all later arguments.
 module check.loans
 
+import base.column as column
 import check.lexer as lex
 import check.cleanup as cleanup
 import check.code as ir
@@ -11,14 +12,16 @@ import check.resources as leases
 import check.symbols as sym
 import check.writeback as writeback
 
-var entries: [4096]Int
-var starts: [4096]Int
-var ends: [4096]Int
-var modes: [4096]Int
+var entries: column.Table
+var starts: column.Table
+var ends: column.Table
+var modes: column.Table
 // The type of the place that each inout argument takes.
-var kinds: [4096]Int
+var kinds: column.Table
 // Whether a view has a share of its storage. Only its own call can harm it then.
-var shared: [4096]Bool
+var shared: column.Table
+// The callee gets the address of this place, so a later argument can still change the value there.
+var steady: column.Table
 var depth: Int
 pub const BORROWED: Int = 1
 
@@ -28,7 +31,7 @@ pub func mark() -> Int:
 pub func held_since(first: Int, id: Int, mode: Int) -> Bool:
     var i = first
     while i < depth:
-        if entries[i] == id && modes[i] == mode:
+        if column.at(entries, i) == id && column.at(modes, i) == mode:
             return true
         i += 1
     return false
@@ -59,22 +62,20 @@ uses io:
         return t
     var i = 0
     while i < depth:
-        if entries[i] == 0 && (key >= 0 || modes[i] >= 0) &&
-           leases.intersects(tree, starts[i]):
-            if key >= 0 && modes[i] == -2:
+        if column.at(entries, i) == 0 && (key >= 0 || column.at(modes, i) >= 0) &&
+           leases.intersects(tree, column.at(starts, i)):
+            if key >= 0 && column.at(modes, i) == -2:
                 writeback.shared(key, t)
             else if key >= 0:
                 writeback.preserve(key, t)
-            if modes[i] >= 0 && key == -2:
-                writeback.shared(modes[i], t)
-            else if modes[i] >= 0:
-                writeback.preserve(modes[i], t)
+            if column.at(modes, i) >= 0 && key == -2:
+                writeback.shared(column.at(modes, i), t)
+            else if column.at(modes, i) >= 0:
+                writeback.preserve(column.at(modes, i), t)
         i += 1
-    if depth >= 4096:
-        return lex.lifetime(t, "too many simultaneous borrows")
-    entries[depth] = 0
-    modes[depth] = key
-    starts[depth] = tree
+    column.put(entries, depth, 0)
+    column.put(modes, depth, key)
+    column.put(starts, depth, tree)
     depth += 1
     return t
 
@@ -160,6 +161,10 @@ uses io:
                 own_lists(id, key, t)
             places.delayed(id - 65536, key)
         if source >= 0 && id <= 65536 && sym.managed_collection(ty):
+            var list = 0
+            if key > 0:
+                list = writeback.under(writeback.changing(key), 0)
+            leases.unshare(id, base + offset, ty, list, t)
             leases.unshare_inner(id, ty, source, t)
         if source >= 0 && sym.slice(ty):
             sym.ends_in_loop(id, key, base + offset, ty, t)
@@ -172,8 +177,6 @@ uses io:
         return leaf(id, t, tree, key, base + offset)
     if !sym.record(ty) || sym.kind(ty - 32) != 6 || sym.fixed(ty):
         return id
-    if level >= 32:
-        return lex.lifetime(t, "inout projection depth limit")
     var i = 0
     while i < sym.size(ty - 32):
         let item = sym.argtype(ty - 32, i)
@@ -201,7 +204,7 @@ uses io:
     var key = 0
     if !indirect && sym.body(fn_id) != 0:
         key = formal(fn_id, index)
-    return project(id, t, ty, leases.value(), key, starts[depth - 1], 0, 0)
+    return project(id, t, ty, leases.value(), key, column.at(starts, depth - 1), 0, 0)
 
 // Reserve a place until the call. Nested scalar queries such as fill(buf, capacity(buf))
 // finish before the mutable argument is activated. Disjoint fields are separate places.
@@ -209,6 +212,17 @@ pub func take(id: Int, t: Int, mode: Int, first: Int) -> Int
 uses io:
     changed_type = sym.typ(id)
     return region(id, t, mode, first, 0, 2147483647)
+
+// The same for a consume argument that leaves its share to the variable until the call returns.
+// The variable ends that share, and no name reads it again.
+pub func give_share(id: Int, t: Int, first: Int) -> Int
+uses io:
+    staying = true
+    take(id, t, 3, first)
+    staying = false
+    return id
+
+var staying: Bool
 
 // Record slots form half-open intervals, including all descendants of a field.
 // Borrowing a.b.x does not conflict with a.b.y; borrowing a.b covers both.
@@ -219,6 +233,12 @@ uses io:
         words = 1
     changed_type = ty
     return region(id, t, mode, first, offset, offset + words)
+
+// The last argument went to its callee as an address.
+pub func by_address() -> Int
+uses io:
+    column.put(steady, depth - 1, 1)
+    return depth
 
 pub func path(t: Int) -> Bool:
     return path_to(t, lex.at())
@@ -273,22 +293,28 @@ uses io:
         cleanup.disturb(id)
     var i: Int = 0
     while i < depth:
-        let same = entries[i] == id && starts[i] < end && begin < ends[i]
-        if modes[i] >= VIEW:
-            if mode == 2 && (i >= first || !shared[i]) &&
-               (modes[i] != PLAIN_VIEW || !sym.slice(changed_type)) &&
-               (same || behind(entries[i], id, end)):
-                return beside(id, t, modes[i])
+        let mine = column.at(entries, i) == id
+        let same = mine && column.at(starts, i) < end && begin < column.at(ends, i)
+        let kept = column.at(modes, i)
+        if kept >= VIEW:
+            if mode == 2 && kept == LENT && mine:
+                column.put(starts, i, t)
+            else if mode == 2 && kept != LENT && (i >= first || column.at(shared, i) == 0) &&
+               (kept != PLAIN_VIEW || !sym.slice(changed_type)) &&
+               (same || behind(column.at(entries, i), id, end)):
+                return beside(id, t, kept)
             i += 1
             continue
-        if same:
-            if mode != 1 || modes[i] != 1 && i >= first:
-                if modes[i] == 2 && i >= first:
+        // The inner call ends before the outer one starts, and both work in the same place.
+        let ended = mode == 2 && i < first && column.at(steady, i) != 0
+        if same && !ended:
+            if mode != 1 || kept != 1 && i >= first:
+                if kept == 2 && i >= first:
                     if mode == 2:
                         return lex.named_owner(t, t, t,
                             "overlapping mutable borrow: inout argument '", "' used more than once")
                     return lex.ownership(t, "overlapping mutable borrow: aliases inout argument")
-                if modes[i] == 1 && i >= first:
+                if column.at(modes, i) == 1 && i >= first:
                     return lex.ownership(t, "overlapping mutable borrow: aliases borrowed argument")
                 return lex.ownership(t, "overlapping mutable borrow: owner used more than once")
         i += 1
@@ -300,19 +326,19 @@ uses io:
         if gen.destructor(sym.typ(id)) != 0 && places.guard_slot(id) == 0:
             ir.emit(ir.IMM, 0, 0)
             ir.emit(ir.SAVE, sym.value(id), 0)
-        cleanup.transfer(id)
+        if !staying:
+            cleanup.transfer(id)
         return leases.consume(id, t)
-    if depth >= 4096:
-        return lex.lifetime(t, "too many simultaneous borrows")
     if mode == 2 && (sym.kind(id) != 2 && sym.kind(id) != 5 || sym.readonly_static(id)):
         return lex.ownership(t, "inout requires a mutable binding")
     if mode == 2 && id > 65536 && sym.integer(sym.typ(id)):
         places.stable(0, sym.depth(), sym.token(id), t)
-    entries[depth] = id
-    modes[depth] = mode
-    starts[depth] = begin
-    ends[depth] = end
-    kinds[depth] = changed_type
+    column.put(entries, depth, id)
+    column.put(modes, depth, mode)
+    column.put(starts, depth, begin)
+    column.put(ends, depth, end)
+    column.put(kinds, depth, changed_type)
+    column.put(steady, depth, 0)
     depth += 1
     return id
 
@@ -322,6 +348,8 @@ uses io:
 const VIEW: Int = 4
 const ELEMENT_VIEW: Int = 5
 const PLAIN_VIEW: Int = 6
+// A function value can change this variable around it, which is no argument.
+const LENT: Int = 7
 // The type of the place that an inout argument takes.
 var changed_type: Int
 
@@ -367,17 +395,20 @@ uses io:
                 end = begin + sym.returned(ty)
             p += 2
     for i in mark0..<depth:
-        let same = entries[i] == id && starts[i] < end && begin < ends[i]
-        if modes[i] == 2 && (same || behind(id, entries[i], ends[i])) &&
-           (!plain || !sym.slice(kinds[i])):
+        let same = column.at(entries, i) == id && column.at(starts, i) < end &&
+            begin < column.at(ends, i)
+        if column.at(modes, i) == 2 &&
+           (same || behind(id, column.at(entries, i), column.at(ends, i))) &&
+           (!plain || !sym.slice(column.at(kinds, i))):
             return beside(id, t, mode)
-    if depth >= 4096:
-        return lex.lifetime(t, "too many simultaneous borrows")
-    entries[depth] = id
-    modes[depth] = mode
-    shared[depth] = kept
-    starts[depth] = begin
-    ends[depth] = end
+    column.put(entries, depth, id)
+    column.put(modes, depth, mode)
+    var sharing = 0
+    if kept:
+        sharing = 1
+    column.put(shared, depth, sharing)
+    column.put(starts, depth, begin)
+    column.put(ends, depth, end)
     depth += 1
     return id
 
@@ -385,11 +416,12 @@ uses io:
 pub func check_views(first: Int, t: Int) -> Int
 uses io:
     for i in first..<depth:
-        if modes[i] >= VIEW && entries[i] > 65536 && sym.depends(entries[i]) &&
-           places.gone(entries[i] - 65536):
-            return lex.named_owner(t, sym.token(entries[i]), sym.token(entries[i]),
+        let owner = column.at(entries, i)
+        if column.at(modes, i) >= VIEW && column.at(modes, i) != LENT && owner > 65536 &&
+           sym.depends(owner) && places.gone(owner - 65536):
+            return lex.named_owner(t, sym.token(owner), sym.token(owner),
                 "overlapping mutable borrow: another argument changes the value behind '",
-                advice(modes[i]))
+                advice(column.at(modes, i)))
     return t
 
 // The first entry of the calls that can change the argument that is complete now. The calls
@@ -402,10 +434,30 @@ pub func within(first: Int, result: Int) -> Int:
         call_first = first
     return first
 
+// Until its call ends, the callee can change this variable.
+pub func lend(id: Int, t: Int) -> Int
+uses io:
+    cleanup.disturb(id)
+    column.put(entries, depth, id)
+    column.put(modes, depth, LENT)
+    column.put(shared, depth, 1)
+    column.put(starts, depth, 0)
+    column.put(ends, depth, 0)
+    depth += 1
+    return id
+
+// The inout argument of the present call that names this variable, too. Zero if there is none.
+pub func lent_twice(id: Int, first: Int) -> Int:
+    for i in first..<depth:
+        if column.at(entries, i) == id && column.at(modes, i) == LENT:
+            return column.at(starts, i)
+    return 0
+
 // Whether an earlier argument of such a call has the local value or a part of it as inout.
 pub func changing_now(id: Int) -> Bool:
     for i in call_first..<depth:
-        if entries[i] == id && modes[i] == 2:
+        let mode = column.at(modes, i)
+        if column.at(entries, i) == id && (mode == 2 || mode == LENT):
             return true
     return false
 
@@ -416,12 +468,13 @@ uses io:
     let id = sym.local_id(t)
     var begin = -1
     for i in 0..<depth:
-        if entries[i] != id || modes[i] != 2:
+        if column.at(entries, i) != id || column.at(modes, i) != 2:
             continue
         if begin < 0:
             begin = part_of(id, t, stop)
         let words = sym.returned(part_type)
-        if begin < 0 || begin < ends[i] && (starts[i] < begin + words || starts[i] == begin):
+        if begin < 0 || begin < column.at(ends, i) &&
+           (column.at(starts, i) < begin + words || column.at(starts, i) == begin):
             return true
     return false
 

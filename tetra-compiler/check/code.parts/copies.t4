@@ -1,20 +1,13 @@
 // Which functions have a copy of another one in their code. Only a list of functions asks for it.
 module check.code
 
-// The pages of the table get memory only when a copy uses them.
-const COPIES: Int = 1048576
-
-var copies: ptr
+var copies: column.Table
 var copy_total: Int
 
 pub func note_copy(host0: Int, id: Int) -> Int
 uses io:
-    if copy_total == COPIES:
-        return errors.fail("the list of functions has too many copies")
-    if copy_total == 0:
-        copies = column.reserve(COPIES * 2)
-    column.write(copies, copy_total * 2, host0)
-    column.write(copies, copy_total * 2 + 1, id)
+    column.put(copies, copy_total * 2, host0)
+    column.put(copies, copy_total * 2 + 1, id)
     copy_total += 1
     return copy_total
 
@@ -24,8 +17,8 @@ pub func copied() -> Int:
 // The function around copy n, and the function that it repeats.
 pub func copy_host(n: Int) -> Int
 uses io:
-    return column.read(copies, n * 2)
+    return column.at(copies, n * 2)
 
 pub func copy_of(n: Int) -> Int
 uses io:
-    return column.read(copies, n * 2 + 1)
+    return column.at(copies, n * 2 + 1)

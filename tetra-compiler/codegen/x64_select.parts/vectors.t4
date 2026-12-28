@@ -1,0 +1,101 @@
+// Loops whose turns do not depend on each other. A node with vector registers does as many whole
+// vectors as there are, and then the loop goes on with the next number. So the loop does what is
+// left, and all of it if the node finds that the slices are too short or overlap.
+//
+// The words of the node are the start of the first index, the first number of the loop, its
+// limit, the addresses of both slices, and the start of the second index. It gives a partial sum
+// and the next number.
+module codegen.x64_select
+
+const FIRST_START: Int = 0
+const NUMBER_NOW: Int = 1
+const LAST_NUMBER: Int = 2
+const SOURCE: Int = 3
+const TARGET: Int = 4
+const SECOND_START: Int = 5
+// Which word of the node each operand is.
+var vector_words: [6]Int
+
+// The node takes this instruction as an operand.
+func vector_word(pc: Int, first: Int, word: Int) -> Int
+uses io:
+    vector_words[depth - first] = word
+    return nodes_of(pc, ir.op(pc), ir.arg(pc), ir.aux(pc))
+
+func vector_operands(kind: Int, first: Int) -> Int
+uses io:
+    vector_words[0] = NUMBER_NOW
+    read_local(vector.index())
+    vector_word(vector.limit(), first, LAST_NUMBER)
+    if kind != vector.FILL:
+        vector_word(vector.source(), first, SOURCE)
+    if kind == vector.DOT:
+        vector_word(vector.second(), first, TARGET)
+        if vector.base(0) >= 0:
+            vector_word(vector.base(0), first, FIRST_START)
+        if vector.base(1) >= 0:
+            vector_word(vector.base(1), first, SECOND_START)
+    else if kind != vector.SUM:
+        vector_word(vector.destination(), first, TARGET)
+    return depth - first
+
+// The node for the loop over slices whose test starts with this instruction, or whose jump to the
+// test this is. Nothing happens for another one.
+func slice_loop(pc: Int) -> Int
+uses io:
+    let kind = vector.match_loop(pc)
+    if kind == 0:
+        return 0
+    let first = depth
+    vector_operands(kind, first)
+    for p in first..<depth:
+        ready_word(p)
+    for p in first..<depth:
+        pass_word(p, PASS + vector_words[p - first])
+    emit(VECTORS, 0, 0, 0, 0, vector.form(kind), vector.immediate())
+    depth = first
+    let part = machine.value()
+    let next = machine.value()
+    let adds = kind == vector.SUM || kind == vector.DOT
+    if adds:
+        emit(TAKE, part, 0, 0, 0, 0, 0)
+    emit(TAKE + 1, next, 0, 0, 0, 0, 0)
+    push_held(next, false)
+    depth = first
+    save_word(vector.index(), first)
+    if adds:
+        let total = ir.arg(vector.destination())
+        read_local(total)
+        push_held(part, false)
+        binary(ir.ADD, 1)
+        depth = first
+        save_word(total, first)
+    return kind
+
+// The same for a loop that changes every record of a global array.
+func row_loop(pc: Int) -> Int
+uses io:
+    let length = columns.vector_rows(pc)
+    if length == 0:
+        return 0
+    emit(VECTORS, 0, 0, 0, 0, ROWS, pc)
+    push_fixed(length, 0)
+    depth -= 1
+    return save_word(ir.arg(pc + 1), depth)
+
+func has_vectors() -> Bool:
+    return host.vectors() && !halved
+
+// Counted loops start with a jump over their step, which ends the run in front of them.
+func enter_loop(r: Int) -> Int
+uses io:
+    let last = run(r, TAIL)
+    if host.debug() || !has_vectors() || last >= run(r, LIMIT) || ir.op(last) != ir.JUMP ||
+       ir.arg(last) != last + 2 || slice_loop(last) != 0:
+        return 0
+    return row_loop(last)
+
+// Other loops start with their test. The node stands in the block in front of it.
+func starts_vectors(r: Int) -> Bool:
+    let first = run(r, BEGIN)
+    return has_vectors() && ir.op(first) == ir.LOCAL && vector.match_loop(first) != 0

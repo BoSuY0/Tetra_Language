@@ -1,13 +1,15 @@
 // A record of every function with values in registers: its nodes, their places and its code. The
 // test testdata/selfhost/register_checker.t4 asks for it and proves the code from it. No command
 // of the compiler does.
-module codegen.x64
+module codegen.nodes
 
 // The words in front of each function, and those of its values, blocks and nodes.
 pub const HEAD: Int = 16
 pub const VALUE_WORDS: Int = 2
 pub const BLOCK_WORDS: Int = 9
 pub const NODE_WORDS: Int = 12
+// A reference to a text has a number below this one.
+pub const TEXTS: Int = 1073741824
 var journal_on: Bool
 var journal: ptr
 var journal_size: Int
@@ -36,13 +38,13 @@ func note_common_row() -> Int
 uses io:
     let first = collections.shared_place(collections.shared_words())
     for at in first..<(collections.shared_place(0) + 1):
-        common_row = with_room(common_row, at - first)
+        common_row = short.with_room(common_row, at - first)
         cell_set(common_row, at - first, code_byte(at))
     return first
 
 func enter(value: Int) -> Int
 uses io:
-    journal = with_room(journal, journal_size)
+    journal = short.with_room(journal, journal_size)
     cell_set(journal, journal_size, value)
     journal_size += 1
     return journal_size - 1
@@ -55,7 +57,7 @@ func yes(fact: Bool) -> Int:
 // Where the moves in front of a node start, and where its own code does.
 func note_position(n: Int, own: Int) -> Int
 uses io:
-    positions = with_room(positions, n * 2 + 1)
+    positions = short.with_room(positions, n * 2 + 1)
     return cell_set(positions, n * 2 + own, bin.pos())
 
 // The place of the result, and what the number of the node means to the rest of the compiler.
@@ -116,6 +118,14 @@ uses io:
         i -= 1
         enter(links.site(i))
         enter(links.target_at(i))
+    // The addresses of texts and functions that x86 has in its instructions.
+    for k in first_use..<ops.text_uses():
+        let token = ops.text_token(k)
+        enter(ops.text_site(k))
+        if token < 0:
+            enter(token)
+        else:
+            enter(-1 - TEXTS - token)
     let code0 = journal_size
     for at in start..<bin.pos():
         enter(code_byte(at))

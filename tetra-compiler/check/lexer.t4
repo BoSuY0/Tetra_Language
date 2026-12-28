@@ -269,8 +269,10 @@ uses io:
     if analysis.active() && same_unit && is(t + 1, DOT):
         analysis.qualifier()
     if diagnostic.enabled() && same_unit && cursor == t + 1 && is(cursor, OPEN):
-        return named(t, t, t, "unknown function '", "'")
-    return error(t, "unknown identifier")
+        let start = corpus.generated(corpus.view(begin(t), end(t) - begin(t)))
+        corpus.append("'")
+        return unknown_behind("unknown function '", start)
+    return unknown("unknown identifier")
 
 pub func missing_io(t: Int, name: Int) -> Int
 uses io:
@@ -325,6 +327,7 @@ uses io:
 func position(t: Int) -> Int
 uses io:
     errors.restart()
+    errors.doubtful(diagnostic.number())
     if analysis.active():
         return analysis.location(begin(t), end(t), line(t), col(t), diagnostic.number())
     if diagnostic.enabled():
@@ -355,6 +358,8 @@ pub func completing(t: Int) -> Bool:
 
 // The detail of a completion item is the line that declares it.
 pub func suggest(t: Int, kind0: Int) -> Int:
+    if wanted != 0:
+        return offer(t)
     var first = begin(t)
     while first > 0 && corpus.byte_at(first - 1) != 10:
         first -= 1
@@ -856,6 +861,12 @@ uses io:
         return syntax(count, "invalid UTF-8 encoding")
     return scan_range(start, limit, 1, start)
 
+// The words of whole lines in the middle of a verified source. The first line has this number.
+pub func passage(start: Int, limit: Int, row: Int) -> Int
+uses io:
+    learn()
+    return scan_range(start, limit, row, start)
+
 // Retain the complete literal for formatting and source positions. Each
 // fragment links to the next one through its otherwise unused name slot.
 // Its following expression occupies a separate, EOF-terminated token range.
@@ -903,6 +914,7 @@ func scan_range(start: Int, limit: Int, line0: Int, base: Int) -> Int
 uses io:
     tape.prepare()
     let first = count + 1
+    omissions = 0
     var i = start
     var row = line0
     var margin = base
@@ -953,6 +965,13 @@ uses io:
                         i += 1
                 i = stop
                 continue
+        if c == CLOSE && omissions > 0 && omitted[omissions - 1] == i:
+            omissions -= 1
+            i += 1
+            continue
+        if c == OPEN && !preview && omits(i, limit, count, first, row):
+            i += 1
+            continue
         count += 1
         if count >= tape.LIMIT:
             return errors.fail("token arena exhausted")

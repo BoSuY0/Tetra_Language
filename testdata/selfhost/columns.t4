@@ -21,13 +21,13 @@ func adjust(index: Int) -> Int:
     return row.value
 
 func main() -> Int:
-    let alias = aliased
     for i in 0..<table.len:
         let n = i - 90
         let tick = 4294967296u64 + i as u64
         table[i] = Reading(kind: i as u8, value: n, stamp: tick)
         foreign[i] = Wire(kind: i as u8, value: n, stamp: tick)
         aliased[i] = table[i]
+    let alias = aliased
     for j in 0..<128:
         if adjust(j) != j - 60:
             return 1

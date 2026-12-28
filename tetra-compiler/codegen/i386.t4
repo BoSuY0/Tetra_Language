@@ -1,10 +1,12 @@
 module codegen.i386
 
+import codegen.abi as calls
 import codegen.i386_abi as abi
 import codegen.collections as moves
 import codegen.fault_abi as fault
 import codegen.i386_collections as collections
 import codegen.i386_float as floating
+import codegen.heap as quick
 import codegen.i386_heap as heap
 import codegen.i386_linux as linux
 import codegen.i386_memory as memory
@@ -16,18 +18,17 @@ import codegen.i386_storage as arena
 import codegen.i386_threads as threads
 import codegen.island_faults as island_faults
 import codegen.library as library
+import codegen.nodes as nodes
 import codegen.owner as owner
 import codegen.storage as storage
 import codegen.telemetry as telemetry
 import codegen.x86_atomic as atomic
 import check.actor as actors
 import check.attributes as attrs
-import check.lexer as lex
 import check.allocator as plan
 import check.code as ir
 import check.scalar_trap as scalar
 import check.assembly_data as assembly_data
-import lib.core.wire as wire
 import link.dwarf as dwarf
 import link.dynamic as dynamic
 import link.elf as image
@@ -37,8 +38,6 @@ import link.linux32 as elf
 import codegen.objects as objects
 import link.reloc as place
 import codegen.tobj as tobj
-import check.lifetime as lifetime
-import check.stack as stack
 import base.host as host
 import base.errors as errors
 import check.product as product
@@ -46,64 +45,11 @@ import check.symbols as sym
 
 var bounds: Int
 var memory_fail: Int
-var scalar_fail: Int
 var exhausted_fail: Int
-// The code behind the opening of the present function.
-var opened: Int
-
-func invoke(tag: Int, id: Int, args: Int) -> Int:
-    var count = args
-    if tag == ir.CALL:
-        ops.call(id)
-    else if tag == ir.INVOKE:
-        ops.take(0)
-        bin.pair(0xff, 0xd0)
-        count = 0
-    else:
-        bin.triple(0x8b, 0x84, 0x24)
-        bin.word(args * 8)
-        if storage.closures():
-            bin.triple(0x83, 0xbc, 0x24)
-            bin.word(args * 8 + 4)
-            bin.byte0(0)
-            let plain = ops.branch(0x89)
-            bin.triple(0xc7, 0x84, 0x24)
-            bin.word(args * 8 + 4)
-            bin.word(0)
-            bin.pair(0x8b, 0)
-            ops.bind(plain)
-        bin.pair(0xff, 0xd0)
-        count += 1
-    ops.adjust(count * 8)
-    return ops.push()
+var scalar_fail: Int
 
 func instruction(tag: Int, a: Int, b: Int) -> Int
 uses io:
-    if tag == 0:
-        return 0
-    if tag == ir.ENTER:
-        bin.triple(0x55, 0x89, 0xe5)
-        ops.reserve(a)
-        var header = sym.first_header(b)
-        while header != 0:
-            bin.pair(0xc7, 0x85)
-            bin.word(sym.header_offset(header))
-            bin.word(0)
-            header = sym.next_header(header)
-        return 0
-    if tag == ir.RET:
-        if a > 0:
-            ops.take(6)
-            bin.triple(0x8b, 0x7d, 8)
-            bin.pair(0x89, 0xf8)
-            moves.copy_halves(a)
-            bin.pair(0x31, 0xd2)
-        else:
-            ops.pop()
-        fault.leave(1)
-        return bin.byte0(0xc3)
-    if tag == ir.POP:
-        return ops.drop(1)
     if tag == ir.PANIC && a == ir.EXHAUSTED:
         bin.byte0(0xe9)
         return links.relative(exhausted_fail)
@@ -113,30 +59,12 @@ uses io:
         linux.write(2, false)
         bin.byte0(0xe9)
         return links.relative(bounds)
-    if tag == ir.UNWIND:
-        return ops.drop(a)
-    if tag == ir.LOCAL:
-        return ops.load(a)
-    if tag == ir.SAVE:
-        return ops.store(a)
-    if tag == ir.INC:
-        ops.framed(0x83, 0, ops.slot(a))
-        bin.byte0(1)
-        ops.framed(0x83, 0x10, ops.slot(a) + 4)
-        return bin.byte0(0)
-    if tag == ir.JUMP:
-        bin.byte0(0xe9)
-        return links.fix(a)
-    if tag == ir.TRUE || tag == ir.FALSE:
-        ops.decide(tag == ir.TRUE)
-        return links.fix(a)
     if tag == ir.ENCLOSE:
         return arena.enclose(a, b, bounds)
-    if tag == ir.FUNCTION:
-        ops.function(a)
-        return ops.word(0)
-    if tag == ir.CALL || tag == ir.DYNAMIC || tag == ir.INVOKE:
-        return invoke(tag, a, b)
+    if tag == ir.INVOKE:
+        ops.take(0)
+        bin.pair(0xff, 0xd0)
+        return ops.push()
     if tag == ir.SWITCH && a == 2:
         return threads.helper()
     if tag == ir.SWITCH && a == 3:
@@ -180,14 +108,9 @@ uses io:
     if tag == ir.CAST && sym.floating(a) || (tag == ir.CAST || tag == ir.NEG ||
        tag == ir.BINARY || tag == ir.REAL) && sym.floating(b):
         return floating.generate(tag, a, b)
-    if tag == ir.BINARY:
+    if tag == ir.BINARY || tag == ir.CAST || tag == ir.SWAP || tag == ir.ALIGN_WORD ||
+       tag == ir.ROTATE || tag == ir.COUNT_BITS:
         return ops.lower(tag, a, b, scalar_fail)
-    if tag == ir.IMM || tag == ir.WIDE || tag == ir.LESS:
-        return ops.lower(tag, a, b, bounds)
-    if tag == ir.CAST || tag == ir.NEG || tag == ir.COMPLEMENT || tag == ir.NOT:
-        return ops.lower(tag, a, b, bounds)
-    if tag == ir.SWAP || tag == ir.ALIGN_WORD || tag == ir.ROTATE || tag == ir.COUNT_BITS:
-        return ops.lower(tag, a, b, bounds)
     if tag == ir.SYSTEM || ir.output(tag) || tag == ir.RUN_TEST || tag == ir.EXISTS ||
        tag == ir.NOW || tag == ir.WAIT_FD:
         if host.kernel():
@@ -195,65 +118,72 @@ uses io:
         return linux.generate(tag, a, b, bounds)
     return memory.generate(tag, a, b, bounds)
 
-// The instruction took pushes back, so that it and those before it start at an earlier place.
-func settle(pc: Int) -> Int:
-    var i = pc
-    while i > 0 && links.offset(i) > ops.started() && ir.op(i) != ir.ENTER:
-        links.define(i, ops.started())
-        i -= 1
+const GENERAL: Int = 32
+
+// The processor calls such a function in the middle of any other one. This code keeps all
+// registers and calls the body like every other function, with the address of what the processor
+// pushed and with the code of an error.
+func open_interrupt(id: Int, error: Bool) -> Int
+uses io:
+    bin.pair(0x60, 0xfc)
+    var words = 1
+    if error:
+        words = 2
+    bin.triple(0x8d, 0x44, 0x24)
+    bin.byte0(GENERAL + words * 4 - 4)
+    ops.word(0)
+    if error:
+        bin.triple(0x8b, 0x44, 0x24)
+        bin.byte0(GENERAL + 8)
+        ops.word(0)
+    calls.load_words(id)
+    bin.byte0(0xe8)
+    let body = bin.word(0)
+    ops.adjust(words * 8)
+    bin.byte0(0x61)
+    if error:
+        ops.adjust(4)
+    bin.byte0(0xcf)
+    return ops.bind(body)
+
+// The code of an instruction that works on the machine stack, or of the one behind a pause.
+func stacked(i: Int, pauses: Bool) -> Int
+uses io:
+    plan.site(i)
+    if pauses:
+        heap.pause(false)
+    instruction(ir.op(i), ir.arg(i), ir.aux(i))
+    if pauses:
+        heap.pause(true)
     return i
 
-// The last action of a function calls itself. Its arguments go to the places of the present ones
-// and the function starts again behind its opening.
-func again(pc: Int, id: Int) -> Bool
+// The entries for C of the functions whose address these instructions take. They stand in front
+// of the code that needs them.
+func entries_for(from: Int, to: Int) -> Int
 uses io:
-    if !lifetime.reuses_frame(pc, id):
-        return false
-    for i in 0..<ir.aux(pc):
-        ops.store(16 + 8 * i)
-    bin.byte0(0xe9)
-    links.relative(opened)
-    return true
+    for i in from..<to:
+        if ir.op(i) == ir.C_ENTRY:
+            abi.callback_entry(ir.arg(i))
+    return to
 
-func raw(id: Int, start: Int) -> Int
+func write_function(entry: Int, stop: Int) -> Int
 uses io:
-    let at = bin.pos()
-    var pc = start
-    var last: Int = 0
-    let irq = attrs.interrupt(id)
-    if irq:
-        bin.triple(0x60, 0xfc, 0x55)
-        bin.pair(0x89, 0xe5)
-        ops.adjust(-ir.arg(pc))
-    while pc < ir.pc() && (pc == start || ir.op(pc) != ir.ENTER):
-        links.label(pc)
-        let tag = ir.op(pc)
-        if tag == ir.ASSEMBLY:
-            last = ir.arg(pc)
-            bin.byte0(last)
-        else if !irq && tag == ir.X86_TEMPLATE:
-            if last != 0:
-                return lex.error(sym.token(id), "naked functions accept one assembly template")
-            let body = assembly_data.load(ir.arg(pc))
-            last = wire.view_byte(body, body.len - 1)
-            bin.append(body)
-        else if irq:
-            if tag == ir.RET:
-                bin.triple(0xc9, 0x61, 0xcf)
-            else if tag != ir.ENTER:
-                instruction(tag, ir.arg(pc), ir.aux(pc))
-        else if tag != 0 && tag != ir.ENTER && tag != ir.POP && tag != ir.IMM && tag != ir.RET:
-            return lex.error(sym.token(id), "naked functions require raw assembly")
-        pc += 1
-    if !irq && last != 0xc3:
-        return lex.error(sym.token(id), "naked function must end with ret")
-    library.raw_entry(id, at)
-    return pc
+    let id = ir.aux(entry)
+    let start = bin.pos()
+    links.label(entry)
+    if attrs.naked(id):
+        nodes.naked(id, entry, stop)
+        return library.raw_entry(id, start)
+    if attrs.interrupt(id):
+        open_interrupt(id, sym.size(id) == 2)
+    if nodes.hurry(quick.shortens(id)):
+        quick.shorten(id)
+    nodes.body(entry, stop, heap.scope(nodes.scoped(entry)), stacked)
+    return library.raw_entry(id, start)
 
 pub func generate() -> Int
 uses io:
     moves.share_nothing()
-    ops.begin_code()
     var size = linux.reserve_clock(objects.prepare(owner.prepare(storage.bytes()), false))
     let embedded = host.native_object() || host.system_link()
     var leave = 0
@@ -319,63 +249,27 @@ uses io:
             exhausted_fail = island_faults.report(scalar.mismatch(), shutdown)
         if plan.refuses_blocks():
             island_faults.heap_damage(island_faults.report(plan.refusal(), shutdown))
+    nodes.end_at(bounds, scalar_fail)
     fault.emit()
     linux.emit_clock(bounds)
     objects.emit()
     moves.share_copies(false)
-    // Object allocations belong to the heap of the program that links them.
-    let serial = plan.sequential() && !host.object()
-    // The whole call of such a function runs outside of an active arena.
-    var paused = false
-    var scoped = false
-    var byte_scope = false
-    var restart = -1
-    var caller = 0
-    var i: Int = 0
-    while i < ir.pc():
-        let b = ir.aux(i)
-        if place.place_divided() && ir.op(i) == ir.ENTER:
-            place.place_enter(b)
-        if host.kernel() && ir.op(i) == ir.ENTER && (attrs.naked(b) || attrs.interrupt(b)):
-            i = raw(b, i)
-            continue
-        links.label(i)
-        ops.fresh(ir.op(i) == ir.ENTER || stack.targeted(i) || host.debug())
-        if ir.op(i) == ir.ENTER:
-            scoped = heap.scope(serial && lifetime.scoped(i))
-            byte_scope = plan.region_scope(i) || serial && lifetime.byte_scope(i)
-            if scoped || byte_scope:
-                restart = lifetime.restart(i)
-            paused = plan.keeps(b)
-            caller = b
-        plan.site(i)
-        if (scoped || byte_scope) && (ir.op(i) == ir.RET || i == restart):
-            arena.restore(bounds, byte_scope || i != restart, byte_scope)
-        if paused && ir.op(i) == ir.RET:
-            heap.pause(true)
-        if ir.op(i) == ir.BARRIER && ir.arg(i) == ir.ARENA_PAUSE:
-            // Only the next instruction runs outside of the region. An error of a callee is a
-            // result, so there is one way to continue.
+    var i = 0
+    let stop = entries_for(0, ir.pc())
+    while i < stop:
+        if ir.op(i) != ir.ENTER:
             i += 1
-            links.label(i)
-            ops.fresh(true)
-            plan.site(i)
-            heap.pause(false)
-            instruction(ir.op(i), ir.arg(i), ir.aux(i))
-            heap.pause(true)
-        else if ir.op(i) != ir.CALL || scoped || byte_scope || paused || !again(i, caller):
-            instruction(ir.op(i), ir.arg(i), b)
-        settle(i)
-        if (scoped || byte_scope) && ir.op(i) == ir.ENTER:
-            arena.checkpoint(byte_scope)
-        if paused && ir.op(i) == ir.ENTER:
-            heap.pause(false)
-        if ir.op(i) == ir.ENTER:
-            opened = bin.pos()
-        i += 1
+            continue
+        if place.place_divided():
+            place.place_enter(ir.aux(i))
+        let end = nodes.end_of_function(i)
+        write_function(i, end)
+        i = end
+    nodes.release()
     if host.relocatable():
         place.place_enter(0)
     links.label(ir.pc())
+    ops.write_texts()
     telemetry.finish()
     fault.finish()
     if embedded:

@@ -1,25 +1,26 @@
 // Keep a lexical stack of deferred IR ranges. Rebase internal branches at each scope exit.
 module check.cleanup
 
+import base.column as column
 import check.code as ir
 import base.host as host
 import base.errors as errors
 import check.places as places
 import check.symbols as sym
 
-var starts: [4097]Int
-var pending: [4096]u8
-var frames: [4096]u16
+var starts: column.Table
+var pending: column.Table
+var frames: column.Table
 var frame: Int
-var ops: [65536]u8
-var operands: [65536]Int
-var details: [65536]Int
+var ops: column.Table
+var operands: column.Table
+var details: column.Table
 var depth: Int
 
 // The uses of the present expression that name a part of a local value. A later operand can
 // replace or end that value.
-var used_owner: [256]Int
-var used_at: [256]Int
+var used_owner: column.Table
+var used_at: column.Table
 var uses_count: Int
 
 pub func watched() -> Int:
@@ -29,21 +30,20 @@ pub func unwatch(before: Int) -> Int:
     uses_count = before
     return before
 
-pub func watch(id: Int, at: Int) -> Bool:
-    if uses_count >= 256:
-        return false
-    used_owner[uses_count] = id
-    used_at[uses_count] = at
+pub func watch(id: Int, at: Int) -> Int
+uses io:
+    column.put(used_owner, uses_count, id)
+    column.put(used_at, uses_count, at)
     uses_count += 1
-    return true
+    return at
 
 // The value of this binding changes or goes away, and with it every view of the value.
 pub func disturb(id: Int) -> Int:
     for i in 0..<uses_count:
-        let at = used_at[i]
-        if sym.derived(used_owner[i], id) && at < ir.pc() && ir.op(at) == ir.IMM &&
+        let at = column.at(used_at, i)
+        if sym.derived(column.at(used_owner, i), id) && at < ir.pc() && ir.op(at) == ir.IMM &&
            ir.aux(at) == ir.HOLD_PART:
-            ir.patch(used_at[i], ir.HELD_FIRMLY)
+            ir.patch(column.at(used_at, i), ir.HELD_FIRMLY)
     return id
 
 // A transfer can be conditional. Keep the release decision on the
@@ -104,10 +104,15 @@ uses io:
             words = sym.returned(sym.typ(id))
             if !wrapped && dropping == 0:
                 ir.emit(ir.COPY, sym.reserve(words * 8), words)
+        let field = places.payload_field(id)
+        if field == places.ALONE:
+            ir.emit(ir.IMM, 0, 0)
+            ir.emit(ir.SAVE, base, 0)
+            words = 0
         for i in 0..<words:
             ir.emit(ir.LOCAL, base, ir.HANDOFF)
             ir.emit(ir.IMM, 0, 0)
-            ir.emit(ir.SETFIELD, places.payload_field(id) + i, 0)
+            ir.emit(ir.SETFIELD, field + i, 0)
         let ty = sym.typ(id)
         if (ty == 3 || sym.flat_slice(ty)) && !wrapped && dropping == 0 &&
            host.managed_memory() && !host.tsir():
@@ -166,7 +171,7 @@ uses io:
 pub func end_views(mark0: Int, falls: Bool) -> Int
 uses io:
     var j = depth
-    while j > mark0 && pending[j - 1] == 4u8:
+    while j > mark0 && column.at(pending, j - 1) == 4:
         j -= 1
         if falls:
             emit_one(j)
@@ -175,7 +180,7 @@ uses io:
 // Whether a loan waits for the end of the expression.
 pub func lent(mark0: Int) -> Bool:
     for i in mark0..<depth:
-        if pending[i] == 2u8:
+        if column.at(pending, i) == 2:
             return true
     return false
 
@@ -186,25 +191,25 @@ uses io:
     var j = depth
     while j > mark0:
         j -= 1
-        if pending[j] == 2u8:
+        if column.at(pending, j) == 2:
             emit_one(j)
     var retained = mark0
     var i = mark0
     while i < depth:
-        if pending[i] != 1u8 && pending[i] != 2u8:
-            var to = starts[retained]
-            var from = starts[i]
-            while from < starts[i + 1]:
+        if column.at(pending, i) != 1 && column.at(pending, i) != 2:
+            var to = column.at(starts, retained)
+            var from = column.at(starts, i)
+            while from < column.at(starts, i + 1):
                 if from != to:
-                    ops[to] = ops[from]
-                    operands[to] = operands[from]
-                    details[to] = details[from]
+                    column.put(ops, to, column.at(ops, from))
+                    column.put(operands, to, column.at(operands, from))
+                    column.put(details, to, column.at(details, from))
                 from += 1
                 to += 1
-            pending[retained] = pending[i]
-            frames[retained] = frames[i]
+            column.put(pending, retained, column.at(pending, i))
+            column.put(frames, retained, column.at(frames, i))
             retained += 1
-            starts[retained] = to
+            column.put(starts, retained, to)
         i += 1
     return leave(retained)
 
@@ -212,26 +217,24 @@ func store(first: Int, temporary: u8) -> Int
 uses io:
     let nil: ptr = 0
     var i = first
-    var j = starts[depth]
-    if depth >= 4096 || j + ir.pc() - first > 65536:
-        return errors.fail("deferred statement limit")
+    var j = column.at(starts, depth)
     ir.route(first, ir.pc(), 0, nil)
     while i < ir.pc():
         let op = ir.op(i)
         if ir.branches(op) && (ir.arg(i) < first || ir.arg(i) > ir.pc()):
             return errors.fail("jump out of defer")
         ir.relocate(i)
-        ops[j] = op as u8
-        operands[j] = ir.arg(i)
-        details[j] = ir.aux(i)
+        column.put(ops, j, op)
+        column.put(operands, j, ir.arg(i))
+        column.put(details, j, ir.aux(i))
         if op == 0 && ir.arg(i) == ir.CHARGE:
-            operands[j] = 0
+            column.put(operands, j, 0)
         j += 1
         i += 1
-    pending[depth] = temporary
-    frames[depth] = frame as u16
+    column.put(pending, depth, temporary)
+    column.put(frames, depth, frame)
     depth += 1
-    starts[depth] = j
+    column.put(starts, depth, j)
     if temporary != 3u8:
         ir.holding()
     return ir.rewind(first)
@@ -242,10 +245,10 @@ uses io:
     // The copy brings the guards and holes of its instructions.
     let charging = ir.charged(false)
     let regional = ir.sites(false)
-    let from = starts[index]
-    ir.route(0, starts[index + 1] - from, ir.pc(), nil)
-    for i in from..<starts[index + 1]:
-        ir.relocate(ir.emit(ops[i] as Int, operands[i], details[i]))
+    let from = column.at(starts, index)
+    ir.route(0, column.at(starts, index + 1) - from, ir.pc(), nil)
+    for i in from..<column.at(starts, index + 1):
+        ir.relocate(ir.emit(column.at(ops, i), column.at(operands, i), column.at(details, i)))
     ir.charged(charging)
     ir.sites(regional)
     return ir.pc()
@@ -256,21 +259,21 @@ uses io:
     while n > mark0:
         // A failed call owns its unfinished argument list before unwinding
         // the surrounding block. Within each block all defers precede locals.
-        if pending[n - 1] == 1u8 || pending[n - 1] == 2u8:
+        if column.at(pending, n - 1) == 1 || column.at(pending, n - 1) == 2:
             n -= 1
             emit_one(n)
             continue
-        let base = frames[n - 1] as Int
+        let base = column.at(frames, n - 1)
         if base >= n:
             return errors.fail("invalid cleanup frame")
         let stop = n
         while n > mark0 && n > base:
             n -= 1
-            if pending[n] == 3u8:
+            if column.at(pending, n) == 3:
                 emit_one(n)
         var p = stop
         while p > n:
             p -= 1
-            if pending[p] != 3u8:
+            if column.at(pending, p) != 3:
                 emit_one(p)
     return ir.pc()

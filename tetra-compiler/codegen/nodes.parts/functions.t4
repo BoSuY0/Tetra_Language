@@ -1,0 +1,79 @@
+// What both targets do with a whole function.
+module codegen.nodes
+
+import check.assembly_data as assembly_data
+import check.attributes as attrs
+import check.lexer as lex
+import check.lifetime as lifetime
+import check.widths as widths
+
+// Only the bytes of its author.
+pub func naked(id: Int, entry: Int, stop: Int) -> Int
+uses io:
+    var last: Int = 0
+    for i in entry..<stop:
+        let tag = ir.op(i)
+        if tag == ir.ASSEMBLY:
+            last = ir.arg(i)
+            if last != 0xc3:
+                bin.byte0(last)
+        else if tag == ir.X86_TEMPLATE:
+            if last != 0:
+                return lex.error(sym.token(id), "naked functions accept one assembly template")
+            let body = assembly_data.load(ir.arg(i))
+            last = wire.view_byte(body, body.len - 1)
+            if last == 0xc3:
+                bin.append(wire.View(data: body.data, len: body.len - 1))
+        else if tag != 0 && tag != ir.ENTER && tag != ir.POP && tag != ir.IMM && tag != ir.RET:
+            return lex.error(sym.token(id), "naked functions require raw assembly")
+        if last == 0xc3 && (tag == ir.ASSEMBLY || tag == ir.X86_TEMPLATE):
+            addressing.finish()
+    if last != 0xc3:
+        return lex.error(sym.token(id), "naked function must end with ret")
+    return stop
+
+pub func end_of_function(entry: Int) -> Int:
+    var end = entry + 1
+    while end < ir.pc() && ir.op(end) != ir.ENTER:
+        end += 1
+    return end
+
+// Object allocations belong to the consumer's heap. There is no private arena cursor to save or
+// restore around an internal scalar function.
+func sequential() -> Bool:
+    return plan.sequential() && !host.object()
+
+// Whether the function gives back all blocks that it takes from the heap at its end.
+pub func scoped(entry: Int) -> Bool
+uses io:
+    return sequential() && lifetime.scoped(entry)
+
+// The code of a function. `blocks` comes from the question before.
+pub func body(entry: Int, stop: Int, blocks: Bool, stacked: fn(Int, Bool) -> Int uses io) -> Int
+uses io:
+    let id = ir.aux(entry)
+    let byte_scope = plan.region_scope(entry) || sequential() && lifetime.byte_scope(entry)
+    var restart = -1
+    if blocks || byte_scope:
+        restart = lifetime.restart(entry)
+    // The decisions above need the arguments where the front of the compiler left them.
+    let words = abi.words(id)
+    ir.place_arguments(entry, stop, words, abi.arrivals(id, words, 0))
+    if host.debug():
+        move_arguments(id)
+    var region = 0
+    if byte_scope:
+        region = select.BYTES
+    else if blocks:
+        region = select.BLOCKS
+    // The whole call of a function that keeps memory runs outside of an active arena.
+    select.regions(region, restart, plan.keeps(id))
+    return write(entry, stop, stacked)
+
+func move_arguments(id: Int) -> Int
+uses io:
+    for k in widths.local_start(id)..<widths.local_end(id):
+        let at = widths.local_offset(k)
+        if at > 0:
+            widths.local_move(k, ir.argument_place(ir.argument_word(at)))
+    return id

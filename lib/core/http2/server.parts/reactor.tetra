@@ -29,7 +29,9 @@ uses io:
         let due = r.now(q)
         event = r.watch(q, p.slot + 1, -1, 0, due)
     else:
-        event = r.watch(q, p.slot + 1, net.descriptor(p.socket), interest, deadline(p))
+        let fd = net.descriptor(p.socket)
+        event = r.resume(q, p.slot + 1, fd, interest, deadline(p), p.watched)
+        p.watched = event.token
     p.watch = event.token
     if event.status != 0:
         p.phase = DEAD
@@ -271,7 +273,7 @@ uses io, link:
             if p.phase == FREE || p.watch != event.token:
                 return srv.signal(srv.ERROR)
             p.watch = 0u64
-            let interest = advance(p, r.now(q))
+            let interest = advance(p, r.turn_time(q))
             arm(p, q, interest)
             save(state, slot, p)
     return srv.signal(srv.ERROR)

@@ -43,9 +43,9 @@ books" below means these runs. They do not promote the target.
     `store_u8`/`load_u8`, raw pointer-slot base and direct-`ptr_add` offset `store_ptr`/`load_ptr`
     executables, and scoped island/free executables in normal and debug modes using i386
     `mmap2`/`munmap`/`mprotect` through `int 0x80` or x32 syscall-bit `mmap`/`munmap`/`mprotect`
-    through `syscall`. On x86 all threads share one heap behind a lock, and small blocks have no
-    short path in machine code: an allocation costs about 30 times as much as on x64. The
-    hardware shadow stack and the vector forms of columns (`--cpu`) are x64 only.
+    through `syscall`. On x86 all threads share one heap behind a lock. Small blocks have the
+    short path of x64: allocate plus release takes about 33 ns, with several threads 45 ns, and
+    17 ns on x64. The hardware shadow stack and the vector forms of columns (`--cpu`) are x64 only.
 
 - **Surface:** `core.sync` atomics
   - **`linux-x64`:** supported

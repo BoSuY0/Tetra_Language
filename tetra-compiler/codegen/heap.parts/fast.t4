@@ -1,8 +1,13 @@
-// Machine code for the common case of the Linux x64 block heap. Each sequence
-// stands in front of the Tetra routine that it shortens and takes the same stack
+// Machine code for the common case of the Linux block heap on x64 and x86. Each sequence
+// stands in front of the Tetra routine that it shortens and takes the same
 // arguments. It makes every check first. On any doubt it has changed nothing and
 // falls through to the routine. Builds with -g or with telemetry have only the
 // routines.
+//
+// Both processors share the sequences. The registers R8 to R11 name what a sequence keeps, and
+// `real` gives them a place on x86: the size of a block and its header share one, and so do the
+// account and the book, which are the same there. `field` names a word of the book or of a span
+// by its offset on x64. Offsets behind a header are the same on both.
 module codegen.heap
 
 import base.host as host
@@ -98,12 +103,30 @@ const MAX_BYTES: Int = 400
 var misses: [32]Int
 var missed: Int
 
+// Words of 64 bits, and the registers above seven.
+func long() -> Bool:
+    return !host.ilp32()
+
+func real(reg: Int) -> Int:
+    if long() || reg < R8:
+        return reg
+    if reg == R8:
+        return 5
+    if reg == R11:
+        return SI
+    return 3
+
+func rex(reg: Int, base: Int) -> Int:
+    if long():
+        bin.byte0(0x48 | reg >> 3 << 2 | base >> 3)
+    return bin.pos()
+
 func operand(reg: Int, base: Int, offset: Int) -> Int:
     let short = offset >= -128 && offset < 128
     var mode = 0x80
     if short:
         mode = 0x40
-    bin.byte0(mode | (reg & 7) << 3 | base & 7)
+    bin.byte0(mode | (real(reg) & 7) << 3 | real(base) & 7)
     if base & 7 == SP:
         bin.byte0(0x24)
     if short:
@@ -111,26 +134,87 @@ func operand(reg: Int, base: Int, offset: Int) -> Int:
     return bin.word(offset)
 
 func memory(op: Int, reg: Int, base: Int, offset: Int) -> Int:
-    bin.pair(0x48 | reg >> 3 << 2 | base >> 3, op)
+    rex(reg, base)
+    bin.byte0(op)
     return operand(reg, base, offset)
 
+// The offset of a word with this offset on x64.
+func scaled(offset: Int) -> Int:
+    if long():
+        return offset
+    return offset / 2
+
+func field(op: Int, reg: Int, base: Int, offset: Int) -> Int:
+    return memory(op, reg, base, scaled(offset))
+
 func registers(op: Int, reg: Int, other: Int) -> Int:
-    bin.pair(0x48 | reg >> 3 << 2 | other >> 3, op)
-    return bin.byte0(0xc0 | (reg & 7) << 3 | other & 7)
+    if op == STORE && real(reg) == real(other):
+        return bin.pos()
+    rex(reg, other)
+    return bin.pair(op, 0xc0 | (real(reg) & 7) << 3 | real(other) & 7)
 
 func global(op: Int, reg: Int, offset: Int) -> Int:
-    bin.triple(0x48 | reg >> 3 << 2, op, (reg & 7) << 3 | 5)
-    return links.data(offset)
+    rex(reg, 0)
+    bin.pair(op, (real(reg) & 7) << 3 | 5)
+    if long():
+        return links.data(offset)
+    links.i386_address(bin.pos(), offset)
+    return bin.word(0)
 
 // Group one: add is operation 0, subtract is 5 and compare is 7.
 func constant(op: Int, reg: Int, n: Int) -> Int:
-    bin.triple(0x48 | reg >> 3, 0x81, 0xc0 | op << 3 | reg & 7)
+    rex(0, reg)
+    if n >= -128 && n < 128:
+        return bin.triple(0x83, 0xc0 | op << 3 | real(reg) & 7, n)
+    bin.pair(0x81, 0xc0 | op << 3 | real(reg) & 7)
     return bin.word(n)
 
 func against(base: Int, offset: Int, n: Int) -> Int:
-    bin.pair(0x48 | base >> 3, 0x81)
+    return bare(base, scaled(offset), n)
+
+// The same for a word at this very place.
+func bare(base: Int, offset: Int, n: Int) -> Int:
+    rex(0, base)
+    if n >= -128 && n < 128:
+        bin.byte0(0x83)
+        operand(7, base, offset)
+        return bin.byte0(n)
+    bin.byte0(0x81)
     operand(7, base, offset)
     return bin.word(n)
+
+// A header has its size and then its flags, on x64 in one word and on x86 in one each.
+func load_size(reg: Int, at: Int) -> Int:
+    rex_half(reg, at)
+    bin.byte0(LOAD)
+    return operand(reg, at, 0)
+
+func load_flags(reg: Int, at: Int) -> Int:
+    rex_half(reg, at)
+    bin.byte0(LOAD)
+    return operand(reg, at, 4)
+
+// Half of a word on x64 and a whole one on x86.
+func rex_half(reg: Int, base: Int) -> Int:
+    if long() && (reg | base) & 8 != 0:
+        bin.byte0(0x40 | reg >> 3 << 2 | base >> 3)
+    return bin.pos()
+
+// Group one with a register that has 32 bits.
+func half(op: Int, reg: Int, n: Int) -> Int:
+    rex_half(0, reg)
+    bin.pair(0x81, 0xc0 | op << 3 | real(reg) & 7)
+    return bin.word(n)
+
+func store_header(at: Int, size: Int, flags: Int, spare: Int) -> Int:
+    if long():
+        wide(spare, 0, flags)
+        registers(0x9, size, spare)
+        return memory(STORE, spare, at, 0)
+    memory(STORE, size, at, 0)
+    bin.byte0(0xc7)
+    operand(0, at, 4)
+    return bin.word(flags)
 
 func wide(reg: Int, low_part: Int, high_part: Int) -> Int:
     bin.pair(0x48 | reg >> 3, 0xb8 | reg & 7)
@@ -138,36 +222,60 @@ func wide(reg: Int, low_part: Int, high_part: Int) -> Int:
     return bin.word(high_part)
 
 // The words of the call. Those that come in registers wait in rbx, r12 and r13, because the
-// routine behind the fast path can still need them.
+// routine behind the fast path can still need them. On x86 they wait on the machine stack, and all
+// of them are addresses or numbers with one half.
 const HELD: [3]i32 = [3, 12, 13]
 var given_words: Int
 
 // A word with so many others behind it.
 func given(op: Int, reg: Int, behind: Int) -> Int:
-    if abi.passes_registers():
+    if long():
         return registers(op, reg, HELD[given_words - 1 - behind])
-    return memory(op, reg, SP, 8 + behind * 8)
+    // One more register waits above them.
+    return memory(op, reg, SP, 4 + behind * 4)
 
-func hold_words(id: Int) -> Int:
+func hold_words(id: Int) -> Int
+uses io:
     given_words = abi.words(id)
-    for k in 0..<abi.register_words(given_words):
+    if !long():
+        for k in 0..<given_words:
+            if abi.form_of_word(id, k) == 0:
+                return errors.fail("a word for the heap has two halves")
+            bin.byte0(0x50 | abi.word_register(abi.half_place(id, k, false)))
+        return bin.byte0(0x55)
+    for k in 0..<given_words:
         registers(STORE, abi.word_register(k), HELD[k])
     return given_words
 
-func hand_words() -> Int:
-    for k in 0..<abi.register_words(given_words):
+func hand_words(id: Int) -> Int
+uses io:
+    if !long():
+        bin.byte0(0x5d)
+        for k in 0..<given_words:
+            bin.byte0(0x58 | abi.word_register(abi.half_place(id, given_words - 1 - k, false)))
+        return given_words
+    for k in 0..<given_words:
         registers(STORE, HELD[k], abi.word_register(k))
     return given_words
 
+// Return to the caller of the routine. On x86 every result has an upper half in edx, and the frame
+// register is one of those above.
+func done() -> Int:
+    if !long():
+        bin.triple(0x31, 0xd2, 0x5d)
+        bin.triple(0x83, 0xc4, given_words * 4)
+    return bin.byte0(0xc3)
+
 func step(base: Int, offset: Int, down: Bool) -> Int:
-    bin.pair(0x48 | base >> 3, 0xff)
+    rex(0, base)
+    bin.byte0(0xff)
     if down:
-        return operand(1, base, offset)
-    return operand(0, base, offset)
+        return operand(1, base, scaled(offset))
+    return operand(0, base, scaled(offset))
 
 func shift(op: Int, reg: Int, n: Int) -> Int:
-    bin.triple(0x48 | reg >> 3, 0xc1, 0xc0 | op << 3 | reg & 7)
-    return bin.byte0(n)
+    rex(0, reg)
+    return bin.triple(0xc1, 0xc0 | op << 3 | real(reg) & 7, n)
 
 func ahead(condition: Int) -> Int:
     bin.pair(0xf, condition)
@@ -189,7 +297,7 @@ func finish(value: Bool) -> Int:
     if value:
         bin.byte0(0xb8)
         bin.word(1)
-    bin.byte0(0xc3)
+    done()
     while missed > 0:
         missed -= 1
         here(misses[missed])
@@ -238,11 +346,12 @@ func class_of(small: Bool) -> Int:
         bin.pair(0x31, 0xc0)
         constant(7, CX, 16)
         smallest = ahead(BELOW)
-    bin.byte0(0x48)
+    rex(0, 0)
     bin.triple(0xf, 0xbd, 0xc1)
     registers(STORE, CX, DX)
     bin.triple(0x8d, 0x48, 0xfe)
-    bin.triple(0x48, 0xd3, 0xea)
+    rex(0, 0)
+    bin.pair(0xd3, 0xea)
     bin.triple(0x8d, 0x44, 0x82)
     bin.byte0(-19)
     if small:
@@ -295,11 +404,11 @@ func take(flags: Int, linked: Bool, boxed: Bool) -> Int:
             registers(STORE, CX, R10)
         if !in_root():
             registers(STORE, R11, SI)
-        memory(LOAD, R9, SI, place(OWNERS, LIVE))
-        memory(COMPARE, R9, SI, place(OWNER_ROOM, MAX_OWNERS))
+        field(LOAD, AX, SI, place(OWNERS, LIVE))
+        field(COMPARE, AX, SI, place(OWNER_ROOM, MAX_OWNERS))
         miss(ABOVE_EQUAL)
-        memory(LOAD, R8, SI, place(BYTES, LOGICAL))
-        memory(LOAD, AX, SI, place(BYTE_ROOM, MAX_BYTES))
+        field(LOAD, R8, SI, place(BYTES, LOGICAL))
+        field(LOAD, AX, SI, place(BYTE_ROOM, MAX_BYTES))
         registers(0x29, R8, AX)
         registers(0x39, AX, R10)
         miss(ABOVE)
@@ -307,30 +416,28 @@ func take(flags: Int, linked: Bool, boxed: Bool) -> Int:
     find_door(linked, boxed)
     memory(LOAD, DX, DI, 0)
     miss_empty(DX)
-    memory(LOAD, CX, DX, FREE)
+    field(LOAD, CX, DX, FREE)
     miss_empty(CX)
     if linked:
         global(LOAD, AX, plan.cell(plan.REGION_TICKET))
         constant(0, AX, 1)
         miss(EQUAL)
         global(STORE, AX, plan.cell(plan.REGION_TICKET))
-        memory(STORE, AX, CX, TICKET)
+        memory(STORE, AX, CX, link(TICKET))
         global(LOAD, AX, plan.cell(plan.REGION_HEAD))
         memory(STORE, AX, CX, OLDER)
         registers(0x85, AX, AX)
         let first = ahead(EQUAL)
-        memory(STORE, CX, AX, NEWER)
+        memory(STORE, CX, AX, link(NEWER))
         here(first)
         global(STORE, CX, plan.cell(plan.REGION_HEAD))
     memory(LOAD, AX, CX, 0)
-    memory(STORE, AX, DX, FREE)
+    field(STORE, AX, DX, FREE)
     step(DX, USED, false)
     if boxed:
-        wide(AX, 0, flags | OCCUPIED | BOXED)
+        store_header(CX, R9, flags | OCCUPIED | BOXED, AX)
     else:
-        wide(AX, 0, flags | OCCUPIED)
-    registers(0x9, R9, AX)
-    memory(STORE, AX, CX, 0)
+        store_header(CX, R9, flags | OCCUPIED, AX)
     if flags & CLAIMED != 0:
         charge()
     memory(LEA, AX, CX, 8)
@@ -343,28 +450,39 @@ func find_door(linked: Bool, boxed: Bool) -> Int:
     if linked:
         table = LINKED
     if boxed:
-        memory(LEA, DI, R11, BOXES)
+        field(LEA, DI, R11, BOXES)
     else:
-        memory(LEA, DI, R11, table)
+        field(LEA, DI, R11, table)
     memory(LEA, AX, CX, 15)
     shift(5, AX, 3)
     constant(7, AX, 12)
     let small = ahead(NOT_ABOVE)
     if boxed:
-        memory(LEA, DI, R11, table)
+        field(LEA, DI, R11, table)
     constant(5, CX, 25)
     class_of(false)
     constant(0, AX, 4)
     here(small)
-    bin.pair(0x48, LEA)
-    return bin.pair(0x3c, 0xc7)
+    return indexed(LEA, DI, DI, AX)
+
+// The operand is the word of a table with this number.
+func indexed(op: Int, reg: Int, table: Int, index: Int) -> Int:
+    rex(0, 0)
+    bin.pair(op, 4 | reg << 3)
+    if long():
+        return bin.byte0(0xc0 | index << 3 | table)
+    return bin.byte0(0x80 | index << 3 | table)
+
+// The offset of a link in front of a header.
+func link(offset: Int) -> Int:
+    return OLDER + scaled(offset - OLDER)
 
 // Count one more owner of r10 bytes in the account in rsi. Only a snapshot reads the
 // peak in the book in r11 and the rows of the classes. Keeps rcx.
 func charge() -> Int:
     registers(0x1, R10, R8)
     step(SI, place(OWNERS, LIVE), false)
-    memory(STORE, R8, SI, place(BYTES, LOGICAL))
+    field(STORE, R8, SI, place(BYTES, LOGICAL))
     if !plan.whole():
         return bin.pos()
     memory(COMPARE, R8, R11, TOP)
@@ -390,21 +508,50 @@ func record() -> Int:
     registers(STORE, CX, AX)
     global(XOR, AX, plan.cell(plan.ORIGIN))
     bin.pair(STORE, 0xc2) // mov edx, eax
-    shift(5, AX, 32)
-    constant(7, AX, 32767)
-    miss(ABOVE)
+    if long():
+        shift(5, AX, 32)
+        constant(7, AX, 32767)
+        miss(ABOVE)
     global(LOAD, DI, plan.cell(plan.MAP))
     miss_empty(DI)
-    bin.pair(0x48, LOAD)
-    bin.pair(0x3c, 0xc7)
+    if long():
+        indexed(LOAD, DI, DI, AX)
+    else:
+        // One leaf covers all addresses.
+        memory(LOAD, DI, DI, 0)
     miss_empty(DI)
     bin.triple(0xc1, 0xea, 16) // shr edx, 16
-    bin.pair(0x48, LOAD)
-    bin.pair(0x14, 0xd7) // mov rdx, [rdi + rdx * 8]
+    indexed(LOAD, DX, DI, DX)
     return miss_empty(DX)
 
+// The number of the slot at the distance in rax, in rdi. Changes no other register but R8 and,
+// on x86, R10.
+func number() -> Int:
+    if long():
+        registers(STORE, AX, DI)
+        bin.byte0(0x48)
+        bin.pair(0xf, 0xaf)
+        operand(DI, DX, SCALE)
+        return shift(5, DI, 35)
+    registers(STORE, AX, R8)
+    registers(STORE, DX, R10)
+    bin.byte0(0xf7) // mul
+    operand(4, DX, scaled(SCALE))
+    shift(5, DX, 3)
+    registers(STORE, DX, DI)
+    registers(STORE, R10, DX)
+    return registers(STORE, R8, AX)
+
+// The distance of the slot with the number in rdi from the first one.
+func spread() -> Int:
+    field(COMPARE, DI, DX, CARVED)
+    miss(ABOVE_EQUAL)
+    rex(0, 0)
+    bin.pair(0xf, 0xaf)
+    return operand(DI, DX, scaled(SLOT))
+
 // Find the slot of the payload in rcx through the page map. Only then read its header.
-// Leaves the address of the header in rcx, the header in r9 and the span in rdx. With a
+// Leaves the address of the header in rcx and the span in rdx, on x64 also the header in r9. With a
 // heap for each thread, r11 holds the book of the owner: this thread, or a foreign one that
 // only a lock holder accepts.
 // The header must be exactly that of a private or a claimed block, perhaps in a region:
@@ -434,31 +581,35 @@ func slot(foreign: Bool, retiring: Bool) -> Int:
     else:
         regional(retiring)
     memory(LEA, AX, CX, -8)
-    memory(SUB, AX, DX, FIRST)
-    registers(STORE, AX, DI)
-    bin.byte0(0x48)
-    bin.pair(0xf, 0xaf)
-    operand(DI, DX, SCALE)
-    shift(5, DI, 35)
-    memory(COMPARE, DI, DX, CARVED)
-    miss(ABOVE_EQUAL)
-    bin.byte0(0x48)
-    bin.pair(0xf, 0xaf)
-    operand(DI, DX, SLOT)
+    field(SUB, AX, DX, FIRST)
+    number()
+    spread()
     registers(0x29, DI, AX)
     registers(0x29, AX, CX)
     constant(5, CX, 8)
-    memory(LOAD, R9, CX, 0)
-    registers(STORE, R9, R8)
-    shift(5, R8, 32)
-    bin.triple(0x41, 0x81, 0xe0) // and r8d
-    bin.word(~(CLAIMED | REGION))
-    bin.triple(0x41, 0x81, 0xf0) // xor r8d
-    bin.word(OCCUPIED | BOXED)
-    bin.triple(0x41, 0xc1, 0xc8) // ror r8d, 20
-    bin.byte0(20)
+    flags_of_header(CX)
+    half(4, R8, ~(CLAIMED | REGION))
+    half(6, R8, OCCUPIED | BOXED)
+    rex_half(0, R8)
+    bin.triple(0xc1, 0xc8 | real(R8) & 7, 20) // ror r8d, 20
     registers(0x39, AX, R8)
     return miss(UNEQUAL)
+
+// The flags of the header at this address in r8. On x64 the whole header stays in r9.
+func flags_of_header(at: Int) -> Int:
+    if !long():
+        return load_flags(R8, at)
+    memory(LOAD, R9, at, 0)
+    registers(STORE, R9, R8)
+    return shift(5, R8, 32)
+
+// Skip what follows for a block that the account does not count.
+func unclaimed() -> Int:
+    if long():
+        registers(0x85, R9, R9)
+    else:
+        bare(CX, 4, 0)
+    return ahead(NOT_NEGATIVE)
 
 // The span in rdx can be a chunk of an arena. Then the rest of the code does not run.
 func regional(retiring: Bool) -> Int:
@@ -472,6 +623,8 @@ func regional(retiring: Bool) -> Int:
 // Clear rcx bytes at rdi, at least 16 and a multiple of eight. The last 16 bytes can overlap
 // the ones before them.
 func clear(large: Bool) -> Int:
+    if !long():
+        return clear_pairs()
     var big = 0
     if !large && !host.no_sse():
         constant(7, CX, 512)
@@ -497,7 +650,23 @@ func clear(large: Bool) -> Int:
         here(big)
     return bin.pos()
 
-// Leave the header in rcx, its span in rdx, its counted size in r10 and its state in r9.
+// The same for x86, which can lack SSE. The string instruction needs a long time to start.
+func clear_pairs() -> Int:
+    bin.pair(0x31, 0xc0)
+    constant(7, CX, 256)
+    let large = ahead(ABOVE)
+    let again = bin.pos()
+    for part in 1..<3:
+        bin.pair(STORE, 0x44) // mov [edi + ecx - 4 * part], eax
+        bin.pair(0xf, 0 - part * 4)
+    bin.triple(0x83, 0xe9, 8)
+    bin.pair(0x75, again - bin.pos() - 2)
+    bin.pair(0xeb, 5) // over the rest
+    here(large)
+    bin.triple(0xc1, 0xe9, 2)
+    return bin.pair(0xf3, 0xab)
+
+// Leave the header in rcx, its span in rdx and its counted size in r10. On x64 its state is in r9.
 func find(retiring: Bool, foreign: Bool) -> Int:
     if retiring:
         given(LOAD, AX, 0)
@@ -509,13 +678,16 @@ func find(retiring: Bool, foreign: Bool) -> Int:
             let filled = ahead(UNEQUAL)
             bin.byte0(0xb8)
             bin.word(1)
-            bin.byte0(0xc3)
+            done()
             here(filled)
         constant(0, CX, 8)
     else:
         given(LOAD, CX, 1)
     slot(foreign, retiring)
-    bin.triple(0x45, 0x89, 0xca) // mov r10d, r9d
+    if long():
+        bin.triple(0x45, 0x89, 0xca) // mov r10d, r9d
+    else:
+        load_size(R10, CX)
     if !retiring:
         // Only a slice goes back with the bytes of its elements.
         constant(7, AX, 16)
@@ -544,17 +716,16 @@ func give(retiring: Bool) -> Int:
     here(current)
     // The account stays zero for a block without a claim.
     bin.pair(0x31, 0xf6)
-    registers(0x85, R9, R9)
-    let private0 = ahead(NOT_NEGATIVE)
+    let private0 = unclaimed()
     if in_root():
         global(LOAD, SI, plan.cell(plan.ROOT))
     else:
         global(LOAD, SI, plan.cell(plan.BOOK))
     miss_empty(SI)
-    memory(LOAD, R8, SI, place(OWNERS, LIVE))
-    miss_empty(R8)
-    memory(LOAD, R11, SI, place(BYTES, LOGICAL))
-    registers(0x39, R10, R11)
+    field(LOAD, AX, SI, place(OWNERS, LIVE))
+    miss_empty(AX)
+    field(LOAD, R8, SI, place(BYTES, LOGICAL))
+    registers(0x29, R10, R8)
     miss(BELOW)
     here(private0)
     unlink()
@@ -562,26 +733,29 @@ func give(retiring: Bool) -> Int:
         given(LOAD, AX, 0)
         bin.pair(0x31, 0xff)
         memory(STORE, DI, AX, 0)
-    registers(STORE, CX, R8)
-    registers(STORE, DX, R9)
     registers(0x85, SI, SI)
     let uncounted = ahead(EQUAL)
     step(SI, place(OWNERS, LIVE), true)
-    registers(0x29, R10, R11)
-    memory(STORE, R11, SI, place(BYTES, LOGICAL))
+    field(STORE, R8, SI, place(BYTES, LOGICAL))
     if plan.whole():
+        registers(STORE, CX, R8)
+        registers(STORE, DX, R9)
         class_row()
         global(ADD, AX, plan.cell(plan.BOOK))
         step(AX, GIVEN, false)
         memory(0x29, R10, AX, LEVEL)
+        registers(STORE, R8, CX)
+        registers(STORE, R9, DX)
     here(uncounted)
-    registers(STORE, R8, DI)
-    memory(SUB, DI, R9, LEAD)
-    memory(LOAD, CX, R9, SLOT)
+    registers(STORE, CX, R8)
+    registers(STORE, DX, R9)
+    registers(STORE, CX, DI)
+    field(SUB, DI, R9, LEAD)
+    field(LOAD, CX, R9, SLOT)
     clear(false)
-    memory(LOAD, AX, R9, FREE)
+    field(LOAD, AX, R9, FREE)
     memory(STORE, AX, R8, 0)
-    memory(STORE, R8, R9, FREE)
+    field(STORE, R8, R9, FREE)
     step(R9, USED, true)
     return finish(true)
 
@@ -757,10 +931,10 @@ func unlink() -> Int:
         return bin.pos()
     against(DX, LEAD, 0)
     let plain = ahead(EQUAL)
-    against(CX, TICKET, 0)
+    bare(CX, link(TICKET), 0)
     let loose = ahead(EQUAL)
     memory(LOAD, AX, CX, OLDER)
-    memory(LOAD, DI, CX, NEWER)
+    memory(LOAD, DI, CX, link(NEWER))
     registers(0x85, DI, DI)
     let inner = ahead(UNEQUAL)
     global(COMPARE, CX, plan.cell(plan.REGION_HEAD))
@@ -773,7 +947,7 @@ func unlink() -> Int:
     here(joined)
     registers(0x85, AX, AX)
     let last = ahead(EQUAL)
-    memory(STORE, DI, AX, NEWER)
+    memory(STORE, DI, AX, link(NEWER))
     here(last)
     here(loose)
     return here(plain)
@@ -803,35 +977,30 @@ func within(offset: Bool, foreign: Bool) -> Int:
         against(DX, BIN, ARENA)
         let other = ahead(UNEQUAL)
         near()
+        if offset:
+            given(LOAD, CX, 2)
+        else:
+            given(LOAD, CX, 1)
         // No block is longer than a chunk.
-        wide(R11, UNIT, 0)
+        bin.byte0(0xba)
+        bin.word(UNIT)
         bin.byte0(0xe9)
         ready = bin.word(0)
         here(other)
     if plan.local() && !foreign:
         against(DX, BIN, ROOMY)
         miss(ABOVE)
-    registers(STORE, CX, DI)
-    memory(SUB, DI, DX, FIRST)
-    bin.byte0(0x48)
-    bin.pair(0xf, 0xaf)
-    operand(DI, DX, SCALE)
-    shift(5, DI, 35)
-    memory(COMPARE, DI, DX, CARVED)
-    miss(ABOVE_EQUAL)
-    bin.byte0(0x48)
-    bin.pair(0xf, 0xaf)
-    operand(DI, DX, SLOT)
-    memory(ADD, DI, DX, FIRST)
-    memory(LOAD, R11, DX, SLOT)
+    registers(STORE, CX, AX)
+    field(SUB, AX, DX, FIRST)
+    number()
+    spread()
+    field(ADD, DI, DX, FIRST)
+    field(LOAD, DX, DX, SLOT)
     if ready != 0:
         here(ready)
     // The payload starts eight bytes behind the header of a box and 24 behind any other.
-    memory(LOAD, R9, DI, 0)
-    registers(STORE, R9, R8)
-    shift(5, R8, 32)
-    bin.pair(0x44, 0x89)
-    bin.byte0(0xc0) // mov eax, r8d
+    flags_of_header(DI)
+    registers(STORE, R8, AX)
     bin.byte0(0x25)
     if plan.whole():
         bin.word(OCCUPIED | EXPORTED)
@@ -841,10 +1010,9 @@ func within(offset: Bool, foreign: Bool) -> Int:
     bin.word(OCCUPIED)
     miss(UNEQUAL)
     shift(5, R8, 20)
-    bin.triple(0x41, 0x83, 0xe0) // and r8d, 16
-    bin.byte0(16)
-    bin.triple(0x45, 0x89, 0xca) // mov r10d, r9d
-    registers(0x39, R11, R10)
+    half(4, R8, 16)
+    load_size(R10, DI)
+    registers(0x39, DX, R10)
     miss(ABOVE)
     registers(0x1, R8, R10)
     constant(5, R10, 16)
@@ -853,8 +1021,9 @@ func within(offset: Bool, foreign: Bool) -> Int:
     registers(0x29, DI, CX)
     constant(5, CX, 24)
     miss(BELOW)
-    memory(COMPARE, R9, DI, 0)
-    miss(UNEQUAL)
+    if plan.local():
+        memory(COMPARE, R9, DI, 0)
+        miss(UNEQUAL)
     registers(0x29, CX, R10)
     miss(BELOW)
     registers(0x39, R10, SI)
@@ -874,7 +1043,7 @@ func leave() -> Int:
     global(LOAD, CX, plan.cell(plan.REGION_HEAD))
     registers(0x85, CX, CX)
     let empty = ahead(EQUAL)
-    memory(0x39, AX, CX, TICKET)
+    memory(0x39, AX, CX, link(TICKET))
     miss(ABOVE)
     here(empty)
     return finish(true)
@@ -902,17 +1071,16 @@ func quick(id: Int) -> Bool:
 // time, so the reports need a frame around the words.
 func gate_words() -> Int
 uses io:
-    let some = abi.register_words(given_words)
-    if some != 0:
+    if given_words != 0:
         fault.open()
-    for k in 0..<some:
+    for k in 0..<given_words:
         abi.push(HELD[k])
     gate(enter_at)
-    for k in 0..<some:
-        abi.pop(HELD[some - 1 - k])
-    if some != 0:
+    for k in 0..<given_words:
+        abi.pop(HELD[given_words - 1 - k])
+    if given_words != 0:
         fault.close()
-    return some
+    return given_words
 
 // The body that follows runs under the lock. A caller that has it already is a
 // routine of the heap. For any other caller take it and pass the same arguments.
@@ -930,15 +1098,8 @@ uses io:
         within(false, true)
     else if id == plan.quick(plan.LOCATE):
         within(true, true)
-    let again = given_words - abi.register_words(given_words)
-    for _ in 0..<again:
-        bin.triple(0xff, 0x74, 0x24)
-        bin.byte0(again * 8)
     bin.byte0(0xe8)
     let body = bin.word(0)
-    if again != 0:
-        bin.triple(0x48, 0x83, 0xc4)
-        bin.byte0(again * 8)
     gate(leave_at)
     bin.byte0(0xc3)
     here(inside)
@@ -956,10 +1117,15 @@ func common(id: Int) -> Bool:
 pub func shortens(id: Int) -> Bool:
     if !plan.process_heap() || host.large_model():
         return false
-    return id == plan.quick(plan.WIPE) || shortened() && common(id)
+    // The routine for x86 also gives pages back.
+    if id == plan.quick(plan.WIPE):
+        return long()
+    return shortened() && common(id)
 
 pub func shorten(id: Int) -> Int
 uses io:
+    if !shortens(id):
+        return 0
     missed = 0
     hold_words(id)
     if id == plan.quick(plan.WIPE):
@@ -967,7 +1133,7 @@ uses io:
     shorten_common(id)
     if plan.local() && quick(id):
         fallback(id)
-    return hand_words()
+    return hand_words(id)
 
 func shorten_common(id: Int) -> Int:
     if id == plan.quick(plan.ACQUIRE):

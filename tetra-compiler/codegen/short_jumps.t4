@@ -1,7 +1,13 @@
 // The jumps of a function. Each one is written with a distance of 32 bits. When the function is
 // complete, all that reach their goal with eight bits become short, and the code behind them
 // moves down. A jump to a trap can also go to another one like it: the flags stay the same.
-module codegen.x64
+module codegen.short_jumps
+
+import base.column as column
+import base.output as bin
+import codegen.abi as abi
+import lib.core.wire as wire
+import link.fixups as links
 
 // A jump: the position of its first byte, its goal, how many bytes it can lose, how many the
 // jumps in front of it lose, and the other jump that a short one to a trap goes to. One more row
@@ -15,8 +21,8 @@ const LOST: Int = 3
 const NEAR: Int = 4
 // A piece of code with the moves between two blocks: these blocks and its place.
 const EDGE: Int = 4
-const EDGE_FROM: Int = 0
-const EDGE_TO: Int = 1
+const FROM: Int = 0
+const TO: Int = 1
 // A place that jumps go to: its position, and how many jumps stand in front of it.
 const PLACES: Int = 2
 const POINT: Int = 0
@@ -28,34 +34,48 @@ var edge_count: Int
 // The places of the blocks, and the edges have theirs in their rows.
 var points: ptr
 var point_count: Int
-// The start of the function and its end before the code moved, and what existed in front of it:
-// references of the linker, entries for C and marks of frames.
+// The start of the function and its end before the code moved.
 var beginning: Int
 var ending: Int
-var first_site: Int
-var first_thunk: Int
-var first_mark: Int
 // The present place in the list of jumps, for positions that come one after the other.
 var passed: Int
 
-func with_room(table: ptr, i: Int) -> ptr
+pub func with_room(table: ptr, i: Int) -> ptr
 uses io:
     let nil: ptr = 0
     if table == nil || i >= column.get(table, -1):
         return column.grown(table, i)
     return table
 
-func begin_jumps(blocks: Int) -> Int
+pub func begin(blocks: Int) -> Int
 uses io:
     jump_count = 0
     edge_count = 0
     point_count = blocks
     points = with_room(points, blocks * PLACES + 1)
     beginning = bin.pos()
-    first_site = links.watch_relative()
-    first_thunk = abi.thunk_count()
-    first_mark = fault.mark_count()
     return beginning
+
+// The code of a block starts here.
+pub func open_block(b: Int) -> Int:
+    return place_here(column.row(points, b * PLACES))
+
+// The code of a block starts earlier than it seemed. No jump lies between the two places.
+pub func move_block(b: Int, at: Int) -> Int:
+    return column.fill(column.row(points, b * PLACES), POINT, at)
+
+// The code between the two blocks of an edge starts here.
+pub func open_edge(k: Int) -> Int:
+    return place_here(edge_place(k))
+
+pub func edges_count() -> Int:
+    return edge_count
+
+pub func edge_from(k: Int) -> Int:
+    return column.get(edges, k * EDGE + FROM)
+
+pub func edge_to(k: Int) -> Int:
+    return column.get(edges, k * EDGE + TO)
 
 func place_here(place: *mut Int) -> Int:
     column.fill(place, POINT, bin.pos())
@@ -73,7 +93,7 @@ uses io:
     return goal
 
 // A jump to a block or an edge, always or on a condition.
-func jump_to(goal: Int, cc: Int) -> Int
+pub func jump_to(goal: Int, cc: Int) -> Int
 uses io:
     add_jump(goal)
     if cc == 0:
@@ -83,17 +103,17 @@ uses io:
     return bin.word(0)
 
 // A jump to code outside of the function that ends the program.
-func trap_on(cc: Int, fail: Int) -> Int
+pub func trap_on(cc: Int, fail: Int) -> Int
 uses io:
     add_jump(-1 - fail)
     return abi.guard(cc, fail)
 
-func add_edge(from: Int, to: Int) -> Int
+pub func add_edge(from: Int, to: Int) -> Int
 uses io:
     edges = with_room(edges, edge_count * EDGE + EDGE)
     let one = column.row(edges, edge_count * EDGE)
-    column.fill(one, EDGE_FROM, from)
-    column.fill(one, EDGE_TO, to)
+    column.fill(one, FROM, from)
+    column.fill(one, TO, to)
     edge_count += 1
     return point_count + edge_count - 1
 
@@ -172,7 +192,7 @@ uses io:
     return lost
 
 // The new place of a byte of the function.
-func moved_to(at: Int) -> Int:
+pub func moved_to(at: Int) -> Int:
     var k = passed
     while k < jump_count && column.of(jump_row(k), AT) < at:
         k += 1
@@ -181,7 +201,7 @@ func moved_to(at: Int) -> Int:
     passed = k
     return at - column.of(jump_row(k), LOST)
 
-func new_goal(goal: Int) -> Int:
+pub func new_goal(goal: Int) -> Int:
     let place = place_of_goal(goal)
     return column.of(place, POINT) - column.of(jump_row(column.of(place, AHEAD)), LOST)
 
@@ -222,13 +242,17 @@ func write_jumps(lost: Int) -> Int:
     bin.slide(from, from - lost, ending - from)
     return bin.rewind(ending - lost)
 
-// Everything else that knows a position of the function: the references of the linker, the start
-// of each instruction of the IR in front of `labelled`, the literals, the entries for C, the ends
-// of the frame and the record for the proof.
-func move_positions(entry: Int, labelled: Int) -> Int
+// All jumps are known. Move the code together.
+pub func shorten() -> Int
 uses io:
+    write_jumps(choose_short())
     passed = 0
-    for i in first_site..<links.count():
+    return ending
+
+// The references of the linker from this one on, which `links.watch_relative` gave.
+pub func move_sites(first: Int) -> Int
+uses io:
+    for i in first..<links.count():
         let site = links.site(i)
         let to = moved_to(site)
         let target = links.near_target(i)
@@ -240,26 +264,14 @@ uses io:
             links.move_site(i, to, moved_to(target))
         else:
             links.move_site(i, to, target)
-    // Instructions that have their code in the same node have the same position.
-    var last = -1
-    var place = -1
-    for i in (entry + 1)..<labelled:
-        let start = links.offset(i)
-        if start != last:
-            last = start
-            place = moved_to(start)
-        links.define(i, place)
-    for k in 0..<literal_count:
-        let one = column.row(literals, k * LITERAL)
-        column.fill(one, AT, moved_to(column.of(one, AT)))
-    for k in first_thunk..<abi.thunk_count():
-        let id = abi.thunk_function(k)
-        abi.move_thunk(id, moved_to(abi.thunk(id)))
-    for k in first_mark..<fault.mark_count():
-        fault.move_mark(k, moved_to(fault.marked(k)))
-    if journal_on:
-        for k in 0..<(machine.count() * 2):
-            cell_set(positions, k, moved_to(cell_get(positions, k)))
-        for b in 0..<point_count:
-            machine.assign(b, machine.LABEL, new_goal(b))
-    return links.keep_sites(first_site)
+    return links.keep_sites(first)
+
+func code_byte(at: Int) -> Int:
+    return wire.view_byte(bin.view(), at)
+
+pub func release() -> Int
+uses io:
+    jumps = column.release(jumps)
+    edges = column.release(edges)
+    points = column.release(points)
+    return 0

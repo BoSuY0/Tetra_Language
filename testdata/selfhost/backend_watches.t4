@@ -1,0 +1,449 @@
+// The reactor against a model: random watches, ends, bytes, hangups, closed and copied descriptors
+// and timers. Every event must be true, and an idle queue may have nothing to say.
+// Usage: backend_watches [SEED STEPS]
+module backend_watches
+
+import lib.core.net.reactor as r
+import lib.core.os as os
+import lib.core.string as string
+import lib.core.wire as w
+import lib.sys.linux as linux
+
+// More than the kernel reports with one call.
+const PAIRS: Int = 90
+const SLOTS: Int = 100
+const COPIES: Int = 8
+
+struct Pair:
+    near: Int
+    far: Int
+    unread: Int
+    ended: Bool
+    // The program took bytes while a watch waited for them. A report can be older than that.
+    taken: Bool
+    // The slot that waits for it, or -1.
+    slot: Int
+
+struct Slot:
+    token: u64
+    last: u64
+    // The pair of the last watch as long as it is open, or -1.
+    pair: Int
+    timer: Bool
+    events: Int
+    until: i64
+
+struct World:
+    q: r.Queue
+    pairs: []Pair
+    slots: []Slot
+    copies: []Int
+    data: w.Buffer
+    state: u64
+    wrong: Int
+
+func random(world: inout World, limit: Int) -> Int:
+    world.state = world.state * 6364136223846793005u64 + 1442695040888963407u64
+    return (world.state >> 33u64) as Int % limit
+
+func fault(world: inout World, code: Int) -> Int
+uses io:
+    if world.wrong == 0:
+        world.wrong = code
+    return code
+
+func close(fd: Int) -> Int
+uses io:
+    if fd < 0:
+        return 0
+    return linux.close(fd as i64) as Int
+
+func open_pair(world: inout World) -> Pair
+uses io:
+    let place = w.write_ptr(world.data, 0, 8)
+    // AF_UNIX, a stream that does not block.
+    unsafe:
+        if linux.syscall4(53u64, 1u64, 2049u64, 0u64, place as usize as u64) != 0i64:
+            fault(world, 1)
+        let first = place as *const i32
+        let near = first.read() as Int
+        let far = __method.read(first.offset(1isize)) as Int
+        return Pair(near: near, far: far, unread: 0, ended: false, taken: false, slot: -1)
+
+// 32 is dup.
+func copy(fd: Int) -> Int
+uses io:
+    unsafe:
+        return linux.syscall1(32u64, fd as u64) as Int
+
+func transfer(world: inout World, fd: Int, number: u64) -> i64
+uses io:
+    let place = w.write_ptr(world.data, 16, 1)
+    unsafe:
+        return linux.syscall3(number, fd as u64, place as usize as u64, 1u64)
+
+func ready(pair: borrow Pair, events: Int) -> Bool:
+    if pair.ended:
+        return true
+    return events & r.READ != 0 && pair.unread > 0 || events & r.WRITE != 0
+
+func begin(world: inout World, s: Int) -> Int
+uses io:
+    var slot = world.slots[s]
+    if slot.token != 0u64:
+        return 0
+    let p = random(world, PAIRS)
+    var pair = world.pairs[p]
+    slot.events = r.READ
+    let kind = random(world, 8)
+    if kind == 0:
+        slot.events = r.WRITE
+    else if kind == 1:
+        slot.events = r.READ | r.WRITE
+    else if kind < 4:
+        slot.events = r.HANGUP
+    slot.until = r.now(world.q) + 60000i64
+    if random(world, 6) == 0:
+        slot.until -= (59998 + random(world, 3)) as i64
+    if random(world, 9) == 0:
+        slot.timer = true
+        let timer = r.watch(world.q, s, -1, 0, slot.until)
+        slot.token = timer.token
+        world.slots[s] = slot
+        if timer.status != 0:
+            return fault(world, 2)
+        return 0
+    var mine = p
+    if slot.pair >= 0 && random(world, 3) != 0:
+        mine = slot.pair
+        pair = world.pairs[mine]
+    var event = r.Event(slot: -1, token: 0u64, status: 0, events: 0, delay: 0)
+    if mine == slot.pair:
+        event = r.resume(world.q, s, pair.near, slot.events, slot.until, slot.last)
+    else:
+        event = r.watch(world.q, s, pair.near, slot.events, slot.until)
+    if pair.slot >= 0:
+        // Another slot waits for this descriptor.
+        slot.pair = -1
+        world.slots[s] = slot
+        if event.status != -17:
+            return fault(world, 3)
+        return 0
+    if event.status != 0 || event.slot != s:
+        return fault(world, 4)
+    slot.timer = false
+    slot.token = event.token
+    slot.last = event.token
+    slot.pair = mine
+    world.slots[s] = slot
+    pair.slot = s
+    pair.taken = false
+    world.pairs[mine] = pair
+    return 0
+
+func finish(world: inout World, s: Int) -> Int:
+    var slot = world.slots[s]
+    if !slot.timer:
+        var pair = world.pairs[slot.pair]
+        pair.slot = -1
+        world.pairs[slot.pair] = pair
+    slot.token = 0u64
+    world.slots[s] = slot
+    return s
+
+func cancel(world: inout World, s: Int) -> Int
+uses io:
+    let slot = world.slots[s]
+    let event = r.cancel(world.q, slot.token)
+    if slot.token == 0u64:
+        if event.status != r.STALE:
+            return fault(world, 5)
+        return 0
+    if event.status != r.CANCEL || event.slot != s:
+        return fault(world, 6)
+    return finish(world, s)
+
+// A new pair gets the numbers of the old one. Sometimes a copy keeps the old file open.
+func exchange(world: inout World, p: Int) -> Int
+uses io:
+    var pair = world.pairs[p]
+    if pair.slot >= 0:
+        cancel(world, pair.slot)
+    for s in 0..<SLOTS:
+        var slot = world.slots[s]
+        if slot.pair == p:
+            slot.pair = -1
+            world.slots[s] = slot
+    if random(world, 4) == 0:
+        let place = random(world, COPIES)
+        close(world.copies[place])
+        world.copies[place] = copy(pair.near)
+    close(pair.near)
+    close(pair.far)
+    let fresh = open_pair(world)
+    world.pairs[p] = fresh
+    return p
+
+func act(world: inout World) -> Int
+uses io:
+    let p = random(world, PAIRS)
+    var pair = world.pairs[p]
+    let kind = random(world, 24)
+    let s = random(world, SLOTS)
+    if kind < 9:
+        return begin(world, s)
+    if kind < 12:
+        return cancel(world, s)
+    if kind == 12:
+        return exchange(world, p)
+    if kind == 13:
+        close(pair.far)
+        pair.far = -1
+        pair.ended = true
+    else if kind < 18 && !pair.ended && pair.unread < 100:
+        if transfer(world, pair.far, 1u64) != 1i64:
+            return fault(world, 7)
+        pair.unread += 1
+    else if kind >= 18 && pair.unread > 0:
+        if transfer(world, pair.near, 0u64) != 1i64:
+            return fault(world, 8)
+        pair.unread -= 1
+        pair.taken = true
+    world.pairs[p] = pair
+    return 0
+
+// One turn. Return whether the queue had an event.
+func turn(world: inout World) -> Bool
+uses io:
+    let before = r.now(world.q)
+    let count = r.active(world.q)
+    let event = r.poll_one(world.q)
+    if event.status == r.IDLE:
+        var waiting = 0
+        for s in 0..<SLOTS:
+            let slot = world.slots[s]
+            if slot.token != 0u64:
+                waiting += 1
+                if slot.until <= before || slot.until < before + event.delay as i64:
+                    fault(world, 9)
+                if !slot.timer && ready(world.pairs[slot.pair], slot.events):
+                    fault(world, 10)
+        if waiting != count:
+            fault(world, 11)
+        return false
+    if event.slot < 0 || event.slot >= SLOTS || event.token == 0u64 ||
+       world.slots[event.slot].token != event.token:
+        fault(world, 12)
+        return false
+    let owner = world.slots[event.slot]
+    if event.status == r.TIMEOUT:
+        if owner.until > r.now(world.q):
+            fault(world, 13)
+    else if event.status != 0 || owner.timer:
+        fault(world, 14)
+    else if !ready(world.pairs[owner.pair], owner.events) && !world.pairs[owner.pair].taken:
+        fault(world, 24)
+    else if event.events & ~(owner.events | 24) != 0 || event.events == 0 || owner.until <= before:
+        fault(world, 15)
+    finish(world, event.slot)
+    return true
+
+func run(world: inout World, steps: Int, cap: cap.io) -> Int
+uses io, runtime:
+    for p in 0..<PAIRS:
+        let fresh = open_pair(world)
+        world.pairs[p] = fresh
+    for s in 0..<SLOTS:
+        world.slots[s] = Slot(
+            token: 0u64,
+            last: 0u64,
+            pair: -1,
+            timer: false,
+            events: 0,
+            until: 0i64
+        )
+    for i in 0..<COPIES:
+        world.copies[i] = -1
+    for step in 0..<steps:
+        for _ in 0..<random(world, 40):
+            act(world)
+        // Most events of a call stay for later turns.
+        for _ in 0..<random(world, 12):
+            turn(world)
+        if step % 8 == 0:
+            var left = 1000
+            while left > 0 && turn(world):
+                left -= 1
+            if left == 0:
+                fault(world, 16)
+        if world.wrong != 0:
+            return world.wrong
+    return calm(world, cap)
+
+// Descriptors that are ready without a watch neither end the wait again and again nor keep it from
+// its deadline.
+func calm(world: inout World, cap: cap.io) -> Int
+uses io, runtime:
+    for s in 0..<SLOTS:
+        cancel(world, s)
+    for p in 0..<PAIRS:
+        exchange(world, p)
+        let pair = world.pairs[p]
+        let limit = r.now(world.q) + 60000i64
+        r.watch(world.q, p, pair.near, r.READ, limit)
+        if transfer(world, pair.far, 1u64) != 1i64:
+            return 17
+    for _ in 0..<PAIRS:
+        if r.next(world.q, cap).status != 0:
+            return 18
+    let until = r.now(world.q) + 40i64
+    let timer = r.watch(world.q, 95, -1, 0, until)
+    var turns = 0
+    while true:
+        let event = r.poll_one(world.q)
+        if event.status == r.TIMEOUT:
+            if event.token != timer.token || r.now(world.q) < until || turns > 20:
+                return 19
+            return 0
+        if event.status != r.IDLE:
+            return 20
+        turns += 1
+        let status = r.wait_process(world.q, event, cap)
+        if status != 0 && status != r.TIMEOUT:
+            return 21
+    return 22
+
+// Take every descriptor that the process may still open.
+func exhaust(copies: inout []Int) -> Int
+uses io:
+    for i in 0..<copies.len:
+        copies[i] = copy(1)
+    return copies[copies.len - 1]
+
+func watch_first(world: inout World, slot: Int) -> r.Event
+uses io:
+    let until = r.now(world.q) + 60000i64
+    return r.watch(world.q, slot, world.pairs[slot].near, r.READ, until)
+
+// A client ends behind the call that reported it, and a new one gets its number and its slot. With
+// `kept` a copy of the old descriptor lives on, and its reports cannot be stopped. Without a free
+// descriptor neither may end the queue or hide another client.
+func full(world: inout World, kept: Bool) -> Int
+uses alloc, io, mem:
+    var copies: []Int = core.make_i32(64)
+    var old = -1
+    for p in 0..<3:
+        let fresh = open_pair(world)
+        world.pairs[p] = fresh
+    let late = r.now(world.q) + 60000i64
+    r.watch(world.q, 3, -1, 0, late)
+    watch_first(world, 0)
+    let second = watch_first(world, 1)
+    for p in 0..<2:
+        transfer(world, world.pairs[p].far, 1u64)
+    let first = r.poll_one(world.q)
+    if first.status != 0 || first.slot != 0:
+        return 25
+    r.cancel(world.q, second.token)
+    let ended = world.pairs[1].near
+    if kept:
+        old = copy(ended)
+    close(ended)
+    if !kept:
+        close(world.pairs[1].far)
+    let far = world.pairs[1].far
+    if exhaust(copies) != -24 || r.poll_one(world.q).status != r.IDLE:
+        return 31
+    for i in 0..<copies.len:
+        close(copies[i])
+    let fresh = open_pair(world)
+    world.pairs[1] = fresh
+    if fresh.near != ended || watch_first(world, 1).status != 0 ||
+       watch_first(world, 2).status != 0 || exhaust(copies) != -24:
+        return 26
+    for _ in 0..<4:
+        if r.poll_one(world.q).status != r.IDLE:
+            return 27
+    transfer(world, world.pairs[2].far, 1u64)
+    let other = r.poll_one(world.q)
+    if other.status != 0 || other.slot != 2:
+        return 28
+    for i in 0..<copies.len:
+        close(copies[i])
+    // Now the set can be renewed. Behind that nothing ends a wait before its time.
+    for _ in 0..<2:
+        if r.poll_one(world.q).status != r.IDLE:
+            return 29
+    transfer(world, world.pairs[1].far, 1u64)
+    let last = r.poll_one(world.q)
+    if last.status != 0 || last.slot != 1:
+        return 30
+    close(old)
+    if kept:
+        close(far)
+    for p in 0..<3:
+        close(world.pairs[p].near)
+        close(world.pairs[p].far)
+    return 0
+
+func crowded(kept: Bool) -> Int
+uses alloc, io, mem:
+    var world = World(
+        q: r.open(8),
+        pairs: core.collection_new<Pair>(3),
+        slots: core.collection_new<Slot>(0),
+        copies: core.make_i32(0),
+        data: w.allocate(32),
+        state: 0u64,
+        wrong: 0,
+    )
+    let place = w.write_ptr(world.data, 0, 16)
+    unsafe:
+        // The soft limit of open files is 48 from now on.
+        linux.syscall2(97u64, 7u64, place as usize as u64)
+        let soft = place as *mut u64
+        soft.write(48u64)
+        linux.syscall2(160u64, 7u64, place as usize as u64)
+    let status = full(world, kept)
+    r.close(world.q)
+    w.close(world.data)
+    return status
+
+func number(args: borrow []String, at: Int, normal: Int) -> Int:
+    if args.len <= at:
+        return normal
+    return string.parse_i64(args[at]).value as Int
+
+func main() -> Int
+uses alloc, capability, io, mem, runtime:
+    let args = os.args()
+    let seed = number(args, 1, 1)
+    var status = 0
+    for turn in seed..<(seed + 4):
+        var world = World(
+            q: r.open(SLOTS),
+            pairs: core.collection_new<Pair>(PAIRS),
+            slots: core.collection_new<Slot>(SLOTS),
+            copies: core.make_i32(COPIES),
+            data: w.allocate(32),
+            state: turn as u64,
+            wrong: 0,
+        )
+        unsafe:
+            status = run(world, number(args, 2, 3000), core.cap_io())
+        for p in 0..<PAIRS:
+            close(world.pairs[p].near)
+            close(world.pairs[p].far)
+        for i in 0..<COPIES:
+            close(world.copies[i])
+        if r.close(world.q) != 0 && status == 0:
+            status = 23
+        w.close(world.data)
+        if status != 0:
+            return status
+    for kept in 0..<2:
+        status = crowded(kept == 1)
+        if status != 0:
+            return status
+    print("PASS random watches, reused and copied descriptors against a model\n")
+    return 0

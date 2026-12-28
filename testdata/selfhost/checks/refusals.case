@@ -68,7 +68,7 @@ $ tetra prove @/testdata/selfhost/invalid_divisor.t4 -o rejected
 . invalid capture plain scalar arguments
 . invalid record_capture plain scalar arguments
 . library testdata/selfhost/invalid_view_send.t4 cannot send borrowed view
-. library testdata/selfhost/invalid_actor_ref.t4 raw actor reference requires unsafe
+. library testdata/selfhost/invalid_actor_ref.t4 is only allowed in unsafe blocks
 . library testdata/selfhost/invalid_async_capture.t4 shared mutable global storage
 . library examples/actors/system_messages/system_forgery_negative.tetra \
   actor payload requires a sendable value

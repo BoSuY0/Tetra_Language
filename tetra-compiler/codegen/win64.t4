@@ -1,7 +1,9 @@
 // Adapt the native stack to the Windows x64 calling convention at the OS boundary.
 module codegen.win64
 
+import base.column as column
 import codegen.abi as abi
+import codegen.fault_abi as fault
 import codegen.foreign as foreign
 import check.attributes as attrs
 import check.lexer as lex
@@ -20,10 +22,14 @@ const RBX: Int = 3
 const RSP: Int = 4
 const RBP: Int = 5
 const RESULT: Int = 32
+// An entry for C keeps seven registers of its caller and one free word below rbp.
+const SAVED: Int = 64
 var physical: [33]Int
 var logical: [33]Int
 var scratch: Int
 var hidden: Int
+// How long the code of each entry for C is, in the order of these entries.
+var lengths: ptr
 
 func shadow(size: Int) -> Int:
     bin.triple(0x48, 0x83, 0xe4)
@@ -244,13 +250,16 @@ uses io:
         return abi.thunk(id)
     plan(id)
     abi.begin_thunk(id)
+    // The system unwinder knows each of these steps, see unwind_shapes of link.pe.
     bin.byte0(0x55)
-    bin.triple(0x48, 0x89, 0xe5)
     bin.triple(0x53, 0x56, 0x57)
     var reg: Int = 4
     while reg <= 7:
         bin.pair(0x41, 0x50 + reg)
         reg += 1
+    abi.reserve(8)
+    bin.triple(0x48, 0x8d, 0x6c)
+    bin.pair(0x24, SAVED)
     registers(id, false)
     abi.initialize()
     abi.reserve(scratch)
@@ -277,7 +286,7 @@ uses io:
         bin.byte0(0x50)
     abi.call(id)
     if sym.record(result):
-        abi.mem(0x8d, RCX, RBP, logical[RESULT] - scratch - 56)
+        abi.mem(0x8d, RCX, RBP, logical[RESULT] - scratch - SAVED)
         if hidden != 0:
             abi.mem(0x8b, RAX, RBP, 16)
         else:
@@ -287,27 +296,18 @@ uses io:
             abi.mem(0x8b, RAX, RBP, 16)
     else if sym.floating(result):
         fp_result(result, false)
-    abi.mem(0x8d, RSP, RBP, -56)
+    abi.mem(0x8d, RSP, RBP, 8 - SAVED)
     reg = 7
     while reg >= 4:
         bin.pair(0x41, 0x58 + reg)
         reg -= 1
     bin.triple(0x5f, 0x5e, 0x5b)
     bin.pair(0x5d, 0xc3)
-    if !host.object() && !host.relocatable():
-        pe.adapter(abi.thunk(id))
+    let k = abi.thunk_count() - 1
+    if k % 1024 == 0:
+        lengths = column.grown(lengths, k + 1024)
+    column.set(lengths, k, bin.pos() - abi.thunk(id))
     return abi.thunk(id)
-
-pub func callback(id: Int) -> Int
-uses io:
-    if abi.thunk(id) == 0:
-        bin.byte0(0xe9)
-        let skip = bin.word(0)
-        thunk(id)
-        bin.patch(skip, bin.pos() - skip - 4)
-    bin.triple(0x48, 0x8d, 5)
-    links.relative(abi.thunk(id))
-    return bin.byte0(0x50)
 
 pub func exports() -> Int
 uses io:
@@ -317,3 +317,50 @@ uses io:
             pe.expose(id, thunk(id))
         id += 1
     return 0
+
+// Tell the system unwinder about the entries for C from this one on that stand in front of this
+// position. The result is the first one behind it.
+func pass_entries(from: Int, to: Int) -> Int
+uses io:
+    var k = from
+    while k < abi.thunk_count():
+        let start = abi.thunk(abi.thunk_function(k))
+        if start >= to:
+            break
+        pe.unwind_row(start, start + column.get(lengths, k), pe.ENTRY)
+        k += 1
+    return k
+
+// Tell the system unwinder where a frame is open. `begin` is the first byte of the present piece
+// with a frame, or a negative number.
+pub func unwind() -> Int
+uses io:
+    var n = 0
+    var i = ir.first_function()
+    let entries = pass_entries(0, links.offset(i))
+    while i < ir.pc():
+        var begin = links.offset(i)
+        var shape = pe.OPENS
+        while n < fault.mark_count() && fault.marked(n) < begin:
+            n += 1
+        i += 1
+        while i < ir.pc() && ir.op(i) != ir.ENTER:
+            i += 1
+        let end = links.offset(i)
+        while n < fault.mark_count() && fault.marked(n) < end:
+            let at = fault.marked(n)
+            let rule = fault.rule(n)
+            n += 1
+            if begin >= 0 && rule == fault.NO_FRAME:
+                pe.unwind_row(begin, at, shape)
+                begin = -1
+            else if begin < 0 && rule == fault.PUSHED:
+                // The first instruction of the frame stands in front.
+                begin = at - 1
+                shape = pe.OPENS
+            else if begin < 0 && rule == fault.FRAMED:
+                begin = at
+                shape = pe.INSIDE
+        if begin >= 0:
+            pe.unwind_row(begin, end, shape)
+    return pass_entries(entries, bin.pos())

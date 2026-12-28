@@ -29,6 +29,8 @@ const CHECKED: String = "with checks: "
 var builds: Int
 var run_limit: Int = 10000
 var fault_refused: Int
+// The same for a rule that only some pieces break on purpose.
+var fault_purpose: Int
 
 const MARKER: String = "// ----- The program -----\n"
 
@@ -242,19 +244,28 @@ uses io:
             return true
     return piece_needs[p] == 0
 
-// A refusal of program k that the pieces declare is no failure. Any other one is.
+// A refusal of program k that the pieces declare is no failure. Any other one is. Pieces that
+// break the rule on purpose have a word for it.
 func refusal_fault(said: w.View, k: Int) -> Int
 uses io:
     let sort = refusal_sort(said)
+    var fault = 0
     for p in 1..<piece_count:
         if piece_role[p] == REFUSAL && find(s.text(sort), s.text(piece_name[p]), 0) == 0 &&
            refusal_holds(p, k):
-            return fault_refused
+            if piece_needs[p] != 0:
+                return fault_purpose
+            fault = fault_refused
+    if fault != 0:
+        return fault
     return s.join(lit(REFUSES), "", sort)
+
+func declared_fault(fault: Int) -> Bool:
+    return fault == fault_refused || fault == fault_purpose
 
 func refused_fault(fault: Int) -> Bool
 uses io:
-    return fault == fault_refused || starts(fault, REFUSES)
+    return declared_fault(fault) || starts(fault, REFUSES)
 
 // Drop the programs that the compiler refuses. False: the message names none of them.
 func drop_refused(v: w.View, from: Int) -> Bool

@@ -1,5 +1,6 @@
 // Surface ABI v2. Each source argument is evaluated once. A slice is passed as
-// (data, element count), except O: one output word, invalid for an empty slice.
+// (data, element count). One argument can be a single output word: only its address is
+// passed, and an empty slice has no valid address.
 module check.surface
 
 import check.lexer as lex
@@ -69,112 +70,6 @@ pub func web_import(id: Int) -> Int:
 // Whether the program can open a window through the packet host.
 pub func opens() -> Bool:
     return dispatcher != 0 || poller != 0
-
-pub func packet(t: Int) -> Bool:
-    return lex.eq(t, "surface_exchange") || lex.eq(t, "surface_exchange_text") ||
-        lex.eq(t, "surface_wait_frame")
-
-// i: Int; w/b: borrowed word/byte slice; W/B: mutable word/byte slice.
-pub func signature(t: Int) -> String
-uses io:
-    if lex.eq(t, "surface_exchange"):
-        return "wbB"
-    if lex.eq(t, "surface_exchange_text"):
-        return "wtB"
-    if lex.eq(t, "surface_wait_frame"):
-        return "w"
-    if lex.eq(t, "surface_now_ms"):
-        return ""
-    if lex.eq(t, "surface_open"):
-        return "tii"
-    if lex.eq(t, "surface_close") || lex.eq(t, "surface_begin_frame") ||
-       lex.eq(t, "surface_request_redraw") || lex.eq(t, "surface_poll_event_kind") ||
-       lex.eq(t, "surface_poll_event_x") || lex.eq(t, "surface_poll_event_y") ||
-       lex.eq(t, "surface_poll_event_button") || lex.eq(t, "surface_poll_event_text_len"):
-        return "i"
-    if lex.eq(t, "surface_poll_event_into") || lex.eq(t, "surface_poll_composition_into"):
-        return "iW"
-    if lex.eq(t, "surface_poll_event_text_into") || lex.eq(t, "surface_clipboard_read_text_into"):
-        return "iB"
-    if lex.eq(t, "surface_clipboard_write_text"):
-        return "ib"
-    if lex.eq(t, "surface_present_rgba"):
-        return "ibiii"
-    if lex.eq(t, "surface_v2_text_capabilities"):
-        return ""
-    if lex.eq(t, "surface_host_v2_abi_version") || lex.eq(t, "surface_v2_vulkan_abi_version"):
-        return ""
-    if lex.eq(t, "surface_host_v2_window_create"):
-        return "wO"
-    if lex.eq(t, "surface_host_v2_window_destroy") ||
-       lex.eq(t, "surface_host_v2_release_swapchain"):
-        return "i"
-    if lex.eq(t, "surface_host_v2_wait_events"):
-        return "WOi"
-    if lex.eq(t, "surface_host_v2_acquire_frame") || lex.eq(t, "surface_host_v2_metrics"):
-        return "iiW"
-    if lex.eq(t, "surface_host_v2_frame_mapping") || lex.eq(t, "surface_host_v2_cancel_frame"):
-        return "ii"
-    if lex.eq(t, "surface_host_v2_resource_release") || lex.eq(t, "surface_host_v2_set_cursor"):
-        return "ii"
-    if lex.eq(t, "surface_host_v2_resource_upload"):
-        return "iwbO"
-    if lex.eq(t, "surface_host_v2_present_damage"):
-        return "ib"
-    if lex.eq(t, "surface_host_v2_present_scene"):
-        return "ibw"
-    if lex.eq(t, "surface_host_v2_clipboard"):
-        return "iiBO"
-    if lex.eq(t, "surface_host_v2_settings"):
-        return "iibBO"
-    if lex.eq(t, "surface_host_v2_ime"):
-        return "iiwb"
-    if lex.eq(t, "surface_host_v2_accessibility"):
-        return "iib"
-    if lex.eq(t, "surface_v2_allocation_snapshot") || lex.eq(t, "surface_v2_vulkan_probe"):
-        return "W"
-    if lex.eq(t, "surface_v2_vulkan_device_create") ||
-       lex.eq(t, "surface_v2_vulkan_device_destroy"):
-        return "W"
-    if lex.eq(t, "surface_v2_vulkan_submit_empty") || lex.eq(t, "surface_v2_vulkan_shader_probe"):
-        return "W"
-    if lex.eq(t, "surface_v2_vulkan_compute_probe") || lex.eq(t, "surface_v2_vulkan_stats"):
-        return "WW"
-    if lex.eq(t, "surface_v2_vulkan_fill_bgra") || lex.eq(t, "surface_v2_vulkan_fill_bgra_batch"):
-        return "WwW"
-    if lex.eq(t, "surface_v2_register_font"):
-        return "biiO"
-    if lex.eq(t, "surface_v2_register_font_pack"):
-        return "iO"
-    if lex.eq(t, "surface_v2_release_font"):
-        sym.require(t, 8)
-        return "i"
-    if lex.eq(t, "surface_v2_shape_utf8"):
-        return "ibiWOi"
-    if lex.eq(t, "surface_v2_raster_glyph"):
-        return "iiiBWO"
-    if lex.eq(t, "surface_v2_asset_capabilities"):
-        return ""
-    if lex.eq(t, "surface_v2_asset_sha256"):
-        return "bW"
-    if lex.eq(t, "surface_v2_asset_probe"):
-        return "biiiiiiW"
-    if lex.eq(t, "surface_v2_asset_decode"):
-        return "biiiiiiBWW"
-    lex.error(t, "unknown Surface operation")
-    return ""
-
-pub func argument(k: u8) -> Int:
-    if k == 116u8:
-        return 3
-    if k == 105u8:
-        return 1
-    if k == 98u8 || k == 66u8:
-        return 14
-    return 11
-
-pub func mutable(k: u8) -> Bool:
-    return k >= 65u8 && k <= 90u8
 
 // The packet imports have a fixed C ABI. Browser frame waits alone need
 // the asynchronous poll import. Other packets always pass three spans.
@@ -259,14 +154,15 @@ uses io:
         ir.emit(ir.BINARY, ir.AT_MOST, 6)
     return ir.emit(ir.FALSE, 0, 0)
 
-pub func exchange(t: Int, args: borrow String, slot: Int) -> Int
+pub func exchange(t: Int, source: Int, slot: Int) -> Int
 uses io:
     if !targets.has(targets.SURFACE):
         return lex.error(t, "Surface exchange requires Linux x64 or wasm32-web")
-    let wait = args.len == 1
+    let total = sym.size(source)
+    let wait = total == 1
     if host.tsir():
         // The evaluated spans are operands. Each target adds its own host call.
-        ir.emit(ir.FOREIGN, packet_entry(t, false), args.len)
+        ir.emit(ir.FOREIGN, packet_entry(t, false), total)
         return 1
     let poll = wait && targets.has(targets.BROWSER)
     let id = packet_entry(t, poll)
@@ -279,9 +175,9 @@ uses io:
         word(slot, 1)
     else:
         for i in 0..=2:
-            if i < args.len:
+            if i < total:
                 ir.emit(ir.LOCAL, slot + i * 8, 0)
-                expand(args[i])
+                expand(sym.argtype(source, i), false)
             else:
                 ir.emit(ir.IMM, 0, 19)
                 ir.emit(ir.IMM, 0, 1)
@@ -295,7 +191,7 @@ uses io:
     ir.controlled_by(size)
     return 1
 
-pub func expand(k: u8) -> Int
+pub func expand(ty: Int, single: Bool) -> Int
 uses io:
     let slot = sym.reserve(8)
     // The provider consumes the length and address before returning. This
@@ -305,7 +201,7 @@ uses io:
         mode = ir.BORROW_SPAN
     ir.emit(ir.SAVE, slot, mode)
     ir.emit(ir.LOCAL, slot, 0)
-    if k == 79u8:
+    if single:
         ir.emit(ir.LENGTH, 0, 0)
         let empty = ir.emit(ir.FALSE, 0, 0)
         ir.emit(ir.LOCAL, slot, 0)
@@ -320,12 +216,12 @@ uses io:
         ir.emit(ir.IMM, missing, 19)
         ir.patch(stop, ir.pc())
         return ir.controlled_by(empty)
-    if k != 116u8:
+    if ty != 3:
         ir.emit(ir.DATA, 0, 0)
     ir.emit(ir.LOCAL, slot, 0)
     return ir.emit(ir.LENGTH, 0, 0)
 
-pub func provider(t: Int, args: borrow String, result: Int) -> Int
+pub func provider(t: Int, source: Int, single: Int) -> Int
 uses io:
     var i: Int = 0
     while i < count:
@@ -341,11 +237,10 @@ uses io:
     functions[count] = id
     count += 1
     i = 0
-    while i < args.len:
-        let k = args[i]
-        if argument(k) != 1:
+    while i < sym.size(source):
+        if sym.argtype(source, i) != 1:
             sym.parameter(id, t, 19)
-        if k != 79u8:
+        if i != single:
             sym.parameter(id, t, 1)
         i += 1
-    return sym.signature(id, result, 2048, symbol)
+    return sym.signature(id, sym.typ(source), 2048, symbol)

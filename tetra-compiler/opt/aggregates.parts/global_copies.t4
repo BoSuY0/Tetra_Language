@@ -279,7 +279,7 @@ uses io:
     column.write(moved, subject_limit - head, ir.pc())
     ir.patch(first, base_frame)
     if base_frame > 1048576:
-        return errors.fail("stack arena limit")
+        return errors.fail("a function has at most 1 MiB of variables")
     relocate(first)
     for i in head..<subject_limit:
         ir.rewrite(i, 0, 0, 0)

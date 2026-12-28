@@ -5,51 +5,44 @@
 // zero always holds. Any other is a list of parameters that must be handed out.
 module check.writeback
 
-const LOANS: Int = 32768
-const CONDITIONS: Int = 65536
-// All tables share one mapping, which holds no pages until they are used.
-const LOAN_OWNER: Int = 0
-const LOAN_NAME: Int = 32768
-const LOAN_PATH: Int = 65536
-const LOAN_CONDITION: Int = 98304
-const LOAN_NEXT: Int = 131072
-const LOAN_HEADS: Int = 163840
-const CONDITION_KEY: Int = 167936
-const CONDITION_NEXT: Int = 233472
-const RESULT_KEY: Int = 299008
-const RESULT_CONDITION: Int = 364544
-const CLAIM_CONDITION: Int = 430080
-const CLAIM_TOKEN: Int = 495616
-const CLAIM_NAME: Int = 561152
-const CLAIM_KIND: Int = 626688
-// Per function notes of check.places: the last reads, defers and ends.
-pub const NOTES: Int = 692224
+// The loans of the function.
+var loan_owner: column.Table
+var loan_name: column.Table
+var loan_path: column.Table
+var loan_condition: column.Table
+var loan_next: column.Table
+var loan_heads: column.Table
+// The conditions, the facts that depend on one and the uses that depend on one.
+var condition_key: column.Table
+var condition_next: column.Table
+var condition_chain: column.Table
+var condition_heads: column.Table
+var result_key: column.Table
+var result_condition: column.Table
+var claim_condition: column.Table
+var claim_token: column.Table
+var claim_name: column.Table
+var claim_kind: column.Table
+// The fact that settles a claim, such as that the owner got another value.
+var claim_unless: column.Table
 // The release instructions that the ownership pass can still omit.
-const SITE_FIRST: Int = 753664
-const SITE_LAST: Int = 819200
+var site_first: column.Table
+var site_last: column.Table
 // Facts that a condition can name. A site has a negative key, a parameter
 // that is handed out its own key. A parameter that is replaced and a pair of
 // parameters have later keys.
-const FACTS: Int = 950272
+var facts: column.Table
+var site_facts: column.Table
+var pair_facts: column.Table
 const REPLACED: Int = 524288
 // A fact that holds only while a release is tried.
 const TRIED: Int = 2
 const INSTALLED: Int = 1048576
-const CONDITION_CHAIN: Int = 2064384
-const CONDITION_HEADS: Int = 2129920
-// The fact that settles a claim, such as that the owner got another value.
-const CLAIM_UNLESS: Int = 2134016
-// The flags of the parts of each binding that have a destructor.
-pub const PARTS: Int = 2199552
 // The path of a loan of a whole list by a value that holds the list itself. A
 // change of an element does not end it.
 pub const LIST: Int = -3
-// The flags of the lists of each binding, and the gate of the flags.
-pub const LISTS: Int = 2203648
-pub const GATES: Int = 2207744
-pub const RESTS: Int = 2211840
-const TABLE: Int = 2215936
-var table: ptr
+// The name of a loan of the elements in the lists of a global, on top of the token of the global.
+pub const INSIDE: Int = 536870912
 var loans: Int
 var conditions: Int
 var results: Int
@@ -79,6 +72,7 @@ pub const LATE_LIST: Int = 18
 pub const CHANGED: Int = 19
 pub const TWIN_LIST: Int = 20
 pub const TWIN_ARGUMENT: Int = 21
+pub const GLOBAL_LIST: Int = 22
 // No parameter has this key.
 const ALIAS: Int = -16
 const FOREIGN: Int = 1073741824
@@ -88,54 +82,61 @@ const TWINNED: Int = 1073741827
 const PLACING: Int = 1073741828
 const RETAINED: Int = 1073741830
 const FIRST_CALL: Int = 1073741831
+const EITHER: Int = 1073741832
 // The place of a list that no binding names, such as an element of a global.
 pub const OUTSIDE: Int = 1073741829
+// Such a place that a global names. A function value can be the only owner of the others.
+pub const NAMED: Int = 1073741833
 
-pub func note(i: Int) -> Int
-uses io:
-    let nil: ptr = 0
-    if table == nil:
-        return 0
-    return column.read(table, i)
+func fact(key: Int) -> Int:
+    if key < 0:
+        return column.at(site_facts, -key)
+    if key >= INSTALLED:
+        return column.at(pair_facts, key - INSTALLED)
+    return column.at(facts, key)
 
-pub func set_note(i: Int, value: Int) -> Int
+func set_fact(key: Int, value: Int) -> Int
 uses io:
-    let nil: ptr = 0
-    if table == nil:
-        table = column.reserve(TABLE)
-    return column.write(table, i, value)
+    if key < 0:
+        return column.put(site_facts, -key, value)
+    if key >= INSTALLED:
+        return column.put(pair_facts, key - INSTALLED, value)
+    return column.put(facts, key, value)
 
 // The loans of one body refer to its locals. Conditions stay to the end.
 pub func open_body() -> Int
 uses io:
     while loans > 0:
-        set_note(LOAN_HEADS + (note(LOAN_OWNER + loans) & 4095), 0)
+        column.put(loan_heads, loan_bucket(column.at(loan_owner, loans),
+            column.at(loan_name, loans), column.at(loan_path, loans),
+            column.at(loan_condition, loans)), 0)
         loans -= 1
     return 0
 
+func loan_bucket(owner: Int, name: Int, path: Int, condition: Int) -> Int:
+    return (((owner * 31 + name) * 31 + path) * 31 + condition) & 4095
+
 pub func loan(owner: Int, name: Int, path: Int, condition: Int) -> Int
 uses io:
-    let bucket = owner & 4095
-    var i = note(LOAN_HEADS + bucket)
+    let bucket = loan_bucket(owner, name, path, condition)
+    var i = column.at(loan_heads, bucket)
     while i != 0:
-        if note(LOAN_OWNER + i) == owner && note(LOAN_NAME + i) == name &&
-           note(LOAN_PATH + i) == path && note(LOAN_CONDITION + i) == condition:
+        if column.at(loan_owner, i) == owner && column.at(loan_name, i) == name &&
+           column.at(loan_path, i) == path && column.at(loan_condition, i) == condition:
             return i
-        i = note(LOAN_NEXT + i)
-    if loans >= LOANS - 1:
-        return lex.lifetime(name, "too many loans of text")
+        i = column.at(loan_next, i)
     loans += 1
-    set_note(LOAN_OWNER + loans, owner)
-    set_note(LOAN_NAME + loans, name)
-    set_note(LOAN_PATH + loans, path)
-    set_note(LOAN_CONDITION + loans, condition)
-    set_note(LOAN_NEXT + loans, note(LOAN_HEADS + bucket))
-    set_note(LOAN_HEADS + bucket, loans)
+    column.put(loan_owner, loans, owner)
+    column.put(loan_name, loans, name)
+    column.put(loan_path, loans, path)
+    column.put(loan_condition, loans, condition)
+    column.put(loan_next, loans, column.at(loan_heads, bucket))
+    column.put(loan_heads, bucket, loans)
     return loans
 
 pub func lender(i: Int) -> Int
 uses io:
-    return note(LOAN_OWNER + i)
+    return column.at(loan_owner, i)
 
 // The value has a share of the lent list and not only its name. A change of an element in its
 // place still reaches both owners, and nothing else does. The path of such a loan is negative.
@@ -160,37 +161,35 @@ uses io:
 
 pub func lender_name(i: Int) -> Int
 uses io:
-    return note(LOAN_NAME + i)
+    return column.at(loan_name, i)
 
 pub func lent_path(i: Int) -> Int
 uses io:
-    return note(LOAN_PATH + i)
+    return column.at(loan_path, i)
 
 pub func lent_under(i: Int) -> Int
 uses io:
-    return note(LOAN_CONDITION + i)
+    return column.at(loan_condition, i)
 
 // The loan also needs the callee to hand out the parameter of this key.
 pub func under(key: Int, condition: Int) -> Int
 uses io:
     var i = condition
     while i != 0:
-        if note(CONDITION_KEY + i) == key:
+        if column.at(condition_key, i) == key:
             return condition
-        i = note(CONDITION_NEXT + i)
+        i = column.at(condition_next, i)
     let bucket = (key * 31 + condition) & 4095
-    i = note(CONDITION_HEADS + bucket)
+    i = column.at(condition_heads, bucket)
     while i != 0:
-        if note(CONDITION_KEY + i) == key && note(CONDITION_NEXT + i) == condition:
+        if column.at(condition_key, i) == key && column.at(condition_next, i) == condition:
             return i
-        i = note(CONDITION_CHAIN + i)
-    if conditions >= CONDITIONS - 1:
-        return lex.lifetime(lex.at(), "too many loans across calls")
+        i = column.at(condition_chain, i)
     conditions += 1
-    set_note(CONDITION_KEY + conditions, key)
-    set_note(CONDITION_NEXT + conditions, condition)
-    set_note(CONDITION_CHAIN + conditions, note(CONDITION_HEADS + bucket))
-    set_note(CONDITION_HEADS + bucket, conditions)
+    column.put(condition_key, conditions, key)
+    column.put(condition_next, conditions, condition)
+    column.put(condition_chain, conditions, column.at(condition_heads, bucket))
+    column.put(condition_heads, bucket, conditions)
     return conditions
 
 // The fact that the callee gives this inout parameter a new value.
@@ -248,10 +247,10 @@ uses io:
     if fact <= INSTALLED:
         return 0
     let pair = fact - INSTALLED
-    let next = note(CONDITION_NEXT + pair)
-    if next == 0 || note(CONDITION_KEY + next) != FIRST_CALL:
+    let next = column.at(condition_next, pair)
+    if next == 0 || column.at(condition_key, next) != FIRST_CALL:
         return 0
-    return note(CONDITION_KEY + pair)
+    return column.at(condition_key, pair)
 
 // The condition under which the value of such a loan has a list of its lender.
 pub func under_lists(condition: Int) -> Int
@@ -267,8 +266,31 @@ func under_calls(condition: Int, shares: Bool) -> Int
 uses io:
     if condition == 0:
         return 0
-    var key = note(CONDITION_KEY + condition)
-    let rest = under_calls(note(CONDITION_NEXT + condition), shares)
+    // The number of the answer and one, or zero before the first question.
+    var known = 0
+    if shares:
+        known = column.at(share_conditions, condition)
+    else:
+        known = column.at(list_conditions, condition)
+    if known == 0:
+        known = called_under(condition, shares) + 1
+        if shares:
+            column.put(share_conditions, condition, known)
+        else:
+            column.put(list_conditions, condition, known)
+    return known - 1
+
+var list_conditions: column.Table
+var share_conditions: column.Table
+
+func called_under(condition: Int, shares: Bool) -> Int
+uses io:
+    var key = column.at(condition_key, condition)
+    let rest = under_calls(column.at(condition_next, condition), shares)
+    let ways = two_ways(key)
+    if ways != 0:
+        return joined(rest, either(under_calls(column.at(condition_key, ways), shares),
+            under_calls(column.at(condition_key, column.at(condition_next, ways)), shares)))
     let first = called_first(key)
     if first != 0 && !shares:
         return rest
@@ -278,12 +300,93 @@ uses io:
         key = listed(key)
     return under(key, rest)
 
+// The condition that holds if one of these two does. A value that has come on several ways needs
+// only one loan of its lender then, however many calls each of them has.
+pub func either(condition: Int, other: Int) -> Int
+uses io:
+    if implied(condition, other):
+        return condition
+    if implied(other, condition):
+        return other
+    var a = condition
+    var b = other
+    if a > b:
+        a = other
+        b = condition
+    let pair = under(EITHER, under(a, under(b, 0)))
+    if column.at(either_known, pair) == 0:
+        column.put(either_known, pair, 1)
+        hand_out(INSTALLED + pair, condition)
+        hand_out(INSTALLED + pair, other)
+    return under(INSTALLED + pair, 0)
+
+var either_known: column.Table
+
+// The pair of conditions of such a fact, or zero.
+func two_ways(fact: Int) -> Int
+uses io:
+    if fact <= INSTALLED || column.at(condition_key, fact - INSTALLED) != EITHER:
+        return 0
+    return column.at(condition_next, fact - INSTALLED)
+
+// The condition under which the calls keep the list under a name, and not only in a function value.
+pub func under_names(condition: Int) -> Int
+uses io:
+    if condition == 0:
+        return 0
+    // The number of the answer and one, or zero before the first question.
+    var known = column.at(name_conditions, condition)
+    if known == 0:
+        known = named_under(condition) + 1
+        column.put(name_conditions, condition, known)
+    return known - 1
+
+var name_conditions: column.Table
+
+func named_under(condition: Int) -> Int
+uses io:
+    let key = column.at(condition_key, condition)
+    let rest = under_names(column.at(condition_next, condition))
+    let ways = two_ways(key)
+    if ways != 0:
+        return joined(rest, either(under_names(column.at(condition_key, ways)),
+            under_names(column.at(condition_key, column.at(condition_next, ways)))))
+    let source = hidden_source(key)
+    if source != 0:
+        return under(placing(source, NAMED), rest)
+    return under(key, rest)
+
+// The parameter whose list the callee keeps outside if the fact holds, or zero.
+func hidden_source(fact: Int) -> Int
+uses io:
+    if fact <= INSTALLED || column.at(condition_key, fact - INSTALLED) != PLACING:
+        return 0
+    let from = column.at(condition_next, fact - INSTALLED)
+    let source = column.at(condition_key, from)
+    if source == OUTSIDE || column.at(condition_key, column.at(condition_next, from)) != OUTSIDE:
+        return 0
+    return source
+
 // Both conditions hold.
 pub func joined(condition: Int, other: Int) -> Int
 uses io:
     if other == 0:
         return condition
-    return under(note(CONDITION_KEY + other), joined(condition, note(CONDITION_NEXT + other)))
+    return under(column.at(condition_key, other), joined(condition, column.at(condition_next,
+        other)))
+
+// The first condition holds whenever the second one does, which has all its facts.
+pub func implied(condition: Int, other: Int) -> Bool
+uses io:
+    var i = condition
+    while i != 0:
+        var k = other
+        while k != 0 && column.at(condition_key, k) != column.at(condition_key, i):
+            k = column.at(condition_next, k)
+        if k == 0:
+            return false
+        i = column.at(condition_next, i)
+    return true
 
 // The result has a list of this parameter if the condition holds.
 pub func hand_list(key: Int, condition: Int) -> Int
@@ -339,19 +442,29 @@ uses io:
 pub func hand_out(key: Int, condition: Int) -> Int
 uses io:
     if condition == 0:
-        set_note(FACTS + key, 1)
+        set_fact(key, 1)
     else if !holds(key):
-        if results >= CONDITIONS - 1:
-            return lex.lifetime(lex.at(), "too many loans across calls")
         results += 1
-        set_note(RESULT_KEY + results, key)
-        set_note(RESULT_CONDITION + results, condition)
+        column.put(result_key, results, key)
+        column.put(result_condition, results, condition)
     return key
 
-func expired(t: Int, name: Int, kind: Int) -> Int
+func expired(t: Int, lender: Int, kind: Int) -> Int
 uses io:
     if kind == KEPT:
         return ir.patch(t, 0)
+    var name = lender
+    if name >= INSIDE:
+        name -= INSIDE
+        if kind == GLOBAL_LIST:
+            return lex.named_owner(t, name, name, "the change would reach a list of the global '",
+                "'; use .copy()")
+        if kind != REPLACED_GLOBAL:
+            return lex.named_owner(t, name, name, "a list of the global '",
+                "' has changed under its own name; read it again or use .copy()")
+    if lex.reserved(lender) || lex.kind(lender) != 1:
+        // The owner of an unnamed subject has the token before it instead of a name.
+        name = t
     if kind == RETURNED:
         return lex.named_owner(t, name, name, "the result names storage of '",
             "', which ends here; use .copy()")
@@ -375,7 +488,7 @@ uses io:
             "' in an inout argument; use .copy()")
     if kind == GIVEN:
         return lex.named_owner(t, name, name, "cannot move the value: it has storage of '",
-            "', which belongs to the caller; use .copy()")
+            "', which belongs to the caller; take it with consume or use .copy()")
     if kind == OWNED:
         return lex.named_owner(t, name, name, "cannot move the value: it has storage of '",
             "', which still owns it")
@@ -393,7 +506,7 @@ uses io:
             "', which this binding does not own; use .copy()")
     if kind == LENT_LIST:
         return lex.named_owner(t, name, name, "the change would reach a list of '",
-            "', which belongs to the caller; use .copy()")
+            "', which belongs to the caller; take it with consume or use .copy()")
     if kind == LATE_LIST:
         return lex.named_owner(t, name, name,
             "unaliased collection ownership required: an earlier turn took the collection from '",
@@ -420,14 +533,12 @@ pub func claim(condition: Int, t: Int, name: Int, kind: Int) -> Int
 uses io:
     if condition == 0:
         return expired(t, name, kind)
-    if claims >= CONDITIONS - 1:
-        return lex.lifetime(t, "too many loans across calls")
     claims += 1
-    set_note(CLAIM_CONDITION + claims, condition)
-    set_note(CLAIM_TOKEN + claims, t)
-    set_note(CLAIM_NAME + claims, name)
-    set_note(CLAIM_KIND + claims, kind)
-    set_note(CLAIM_UNLESS + claims, 0)
+    column.put(claim_condition, claims, condition)
+    column.put(claim_token, claims, t)
+    column.put(claim_name, claims, name)
+    column.put(claim_kind, claims, kind)
+    column.put(claim_unless, claims, 0)
     return t
 
 // The callee stores the storage of one argument in another one. This is a
@@ -435,40 +546,38 @@ uses io:
 pub func claim_installed(condition: Int, moves: Int, t: Int, name: Int) -> Int
 uses io:
     claim(condition, t, name, INSTALLED_TEXT)
-    return set_note(CLAIM_UNLESS + claims, moves)
+    return column.put(claim_unless, claims, moves)
 
 pub func outlived(i: Int, t: Int) -> Int
 uses io:
-    if note(LOAN_NAME + i) < 0:
-        return claim(note(LOAN_CONDITION + i), t, -note(LOAN_NAME + i), LOOPED)
+    if column.at(loan_name, i) < 0:
+        return claim(column.at(loan_condition, i), t, -column.at(loan_name, i), LOOPED)
     if lent_path(i) > 0 && lex.eq(lent_path(i), "_"):
-        return claim(note(LOAN_CONDITION + i), t, note(LOAN_NAME + i), CHANGED)
-    return claim(note(LOAN_CONDITION + i), t, note(LOAN_NAME + i), USED)
+        return claim(column.at(loan_condition, i), t, column.at(loan_name, i), CHANGED)
+    return claim(column.at(loan_condition, i), t, column.at(loan_name, i), USED)
 
 // The releases from this instruction on belong to one drop or assignment.
 // Whether they stay is known when the ownership pass has seen all bodies.
 pub func open_site(first: Int) -> Int
 uses io:
-    if sites >= CONDITIONS - 1:
-        return lex.lifetime(lex.at(), "too many releases of text")
     sites += 1
-    set_note(SITE_FIRST + sites, first)
-    set_note(SITE_LAST + sites, first)
+    column.put(site_first, sites, first)
+    column.put(site_last, sites, first)
     return -sites
 
 pub func close_site(site: Int, last: Int) -> Int
 uses io:
     if site != 0:
-        set_note(SITE_LAST - site, last)
+        column.put(site_last, -site, last)
     return site
 
 // The release at this instruction stays. Ask in the order of the program.
 pub func kept_release(pc: Int) -> Int
 uses io:
-    while site_cursor < sites && note(SITE_LAST + site_cursor + 1) <= pc:
+    while site_cursor < sites && column.at(site_last, site_cursor + 1) <= pc:
         site_cursor += 1
-    if site_cursor < sites && note(SITE_FIRST + site_cursor + 1) <= pc:
-        set_note(FACTS - site_cursor - 1, 1)
+    if site_cursor < sites && column.at(site_first, site_cursor + 1) <= pc:
+        set_fact(-site_cursor - 1, 1)
     return pc
 
 pub func restart_releases() -> Int:
@@ -491,15 +600,15 @@ uses io:
 
 func holds(key: Int) -> Bool
 uses io:
-    return note(FACTS + key) != 0
+    return fact(key) != 0
 
 func exists(condition: Int) -> Bool
 uses io:
     var i = condition
     while i != 0:
-        if !holds(note(CONDITION_KEY + i)):
+        if !holds(column.at(condition_key, i)):
             return false
-        i = note(CONDITION_NEXT + i)
+        i = column.at(condition_next, i)
     return true
 
 pub func settled(fact: Int) -> Bool
@@ -516,22 +625,30 @@ uses io:
     var again = true
     while again:
         again = false
+        // A fact can follow from an older one and from a newer one, so go in both directions.
+        for i in 1..<results + 1:
+            again = follows(i, mark) || again
         var i = results
         while i > 0:
-            if !holds(note(RESULT_KEY + i)) && exists(note(RESULT_CONDITION + i)):
-                set_note(FACTS + note(RESULT_KEY + i), mark)
-                again = true
+            again = follows(i, mark) || again
             i -= 1
     return results
 
-func try_ended(fact: Int, stays: Bool) -> Int
+func follows(i: Int, mark: Int) -> Bool
 uses io:
-    if note(fact) == TRIED:
+    if holds(column.at(result_key, i)) || !exists(column.at(result_condition, i)):
+        return false
+    set_fact(column.at(result_key, i), mark)
+    return true
+
+func try_ended(key: Int, stays: Bool) -> Int
+uses io:
+    if fact(key) == TRIED:
         if stays:
-            set_note(fact, 1)
+            set_fact(key, 1)
         else:
-            set_note(fact, 0)
-    return fact
+            set_fact(key, 0)
+    return key
 
 // Whether the release at this instruction can stay without a use of the old storage.
 pub func released_unread(pc: Int) -> Bool
@@ -540,19 +657,19 @@ uses io:
         return true
     spread()
     for site in 1..<sites + 1:
-        if note(SITE_FIRST + site) <= pc && pc <= note(SITE_LAST + site):
-            set_note(FACTS - site, TRIED)
+        if column.at(site_first, site) <= pc && pc <= column.at(site_last, site):
+            set_fact(-site, TRIED)
     spread_as(TRIED)
     var unread = true
     for k in 1..<claims + 1:
-        let moves = note(CLAIM_UNLESS + k)
-        if exists(note(CLAIM_CONDITION + k)) && (moves == 0 || !holds(moves)):
+        let moves = column.at(claim_unless, k)
+        if exists(column.at(claim_condition, k)) && (moves == 0 || !holds(moves)):
             unread = false
     // Keep what follows from the release, or forget it.
     for i in 1..<results + 1:
-        try_ended(FACTS + note(RESULT_KEY + i), unread)
+        try_ended(column.at(result_key, i), unread)
     for site in 1..<sites + 1:
-        try_ended(FACTS - site, unread)
+        try_ended(-site, unread)
     return unread
 
 // All bodies are known. Judge the uses that depend on them.
@@ -561,7 +678,7 @@ uses io:
     if claims != 0:
         spread()
     for k in 1..<claims + 1:
-        let moves = note(CLAIM_UNLESS + k)
-        if exists(note(CLAIM_CONDITION + k)) && (moves == 0 || !holds(moves)):
-            expired(note(CLAIM_TOKEN + k), note(CLAIM_NAME + k), note(CLAIM_KIND + k))
+        let moves = column.at(claim_unless, k)
+        if exists(column.at(claim_condition, k)) && (moves == 0 || !holds(moves)):
+            expired(column.at(claim_token, k), column.at(claim_name, k), column.at(claim_kind, k))
     return forget_fields()

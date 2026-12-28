@@ -122,7 +122,9 @@ uses io, link:
     return positive
 
 func pair(index: Int, name: Int, origin: Int, helper: Int, expected: Int, src: Int,
-          earlier: borrow String, bad: Int, valid: Int) -> Int
+          earlier: borrow String,
+          bad: Int,
+          valid: Int) -> Int
 uses io, link:
     exercise(index, name, origin, helper, src, s.literal(earlier), true)
     exercise(1000 + index, name, origin, helper, bad, expected, false)

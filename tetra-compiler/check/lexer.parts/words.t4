@@ -306,7 +306,7 @@ func role(t: Int) -> Int:
 
 // The token tape retains every word, including keywords, for source tools.
 // Only identifier productions can introduce a name into a user scope.
-func reserved(t: Int) -> Bool:
+pub func reserved(t: Int) -> Bool:
     return role(t) & RESERVED != 0
 
 pub func modifier(t: Int) -> Bool:

@@ -55,16 +55,10 @@ const COSTS: Int = 1
 const PAUSES: Int = 2
 // It needs an operating system or a runtime.
 const HOSTED: Int = 4
-// Its x64 code can use registers that the register pass gives to variables.
-const HELPED: Int = 8
 // It means the same in the frame of a caller.
 const MOVES: Int = 16
-// The x64 code reads and writes a variable in its register.
-const HOMED: Int = 32
 // It keeps no address of the frame, so the function around it can end in a jump.
 const TAILED: Int = 64
-// A loop that remembers its state in a constant can have a copy of it for each state.
-const CLONED: Int = 128
 // It works with scalars and with slices that end with the function.
 const SCRATCHED: Int = 256
 // It gives no address of the heap to anybody else.
@@ -77,10 +71,10 @@ const LOOKS: Int = 2048
 const ARGUMENTS: Int = 4096
 // Its code uses operands on the machine stack that it does not count.
 const PEEKS: Int = 8192
-const LEAF: Int = MOVES | HOMED | TAILED
+const LEAF: Int = MOVES | TAILED
 const LOCAL_ONLY: Int = SCRATCHED | SEALED | PRIVATE
-const SIMPLE: Int = LEAF | CLONED | LOCAL_ONLY | LOOKS
-const SERVICE: Int = COSTS | HOSTED | HELPED
+const SIMPLE: Int = LEAF | LOCAL_ONLY | LOOKS
+const SERVICE: Int = COSTS | HOSTED
 
 var taken: [256]u8
 var left: [256]u8
@@ -120,18 +114,18 @@ pub func describe() -> Int:
     row(IMM, "imm", 0, 1, CONSTANTS, NONE, TYPE, 0, SIMPLE)
     row(LOCAL, "local", 0, 1, WORDS, HOME, NONE, 0, SIMPLE)
     row(SAVE, "save", 1, 0, WORDS, HOME, NONE, 0, SIMPLE)
-    row(GLOBAL, "global", 0, 1, STATICS, STATIC, NONE, READS, LEAF | CLONED)
+    row(GLOBAL, "global", 0, 1, STATICS, STATIC, NONE, READS, LEAF)
     row(STORE, "store", 1, 0, STATICS, STATIC, NONE, WRITES, LEAF)
-    row(ARRAY, "array", 0, 1, CONSTANTS, STATIC, NONE, 0, LEAF | CLONED)
+    row(ARRAY, "array", 0, 1, CONSTANTS, STATIC, NONE, 0, LEAF)
     row(INDEX, "index", 2, 1, MEMORY, TYPE, NONE, READS | TRAPS,
-        COSTS | LEAF | CLONED | SCRATCHED | SEALED | LOOKS)
+        COSTS | LEAF | SCRATCHED | SEALED | LOOKS)
     row(PUT, "put", 3, 0, MEMORY, TYPE, NONE, WRITES | TRAPS, COSTS | LEAF | SCRATCHED | SEALED)
     row(LENGTH, "length", 1, 1, MEMORY, NONE, NONE, READS,
-        LEAF | CLONED | SCRATCHED | SEALED | LOOKS)
+        LEAF | SCRATCHED | SEALED | LOOKS)
     row(TEXT, "text", 0, 1, CONSTANTS, TOKEN, NONE, 0, SIMPLE)
-    row(CAST, "cast", 1, 1, SCALARS, TYPE, TYPE, 0, LEAF | CLONED | LOCAL_ONLY)
+    row(CAST, "cast", 1, 1, SCALARS, TYPE, TYPE, 0, LEAF | LOCAL_ONLY)
     row(CALL, "call", DETAIL, 1, CALLS, FUNCTIONS, NONE, ANYTHING,
-        COSTS | PAUSES | HELPED | LEAF | LOCAL_ONLY)
+        COSTS | PAUSES | LEAF | LOCAL_ONLY)
     row(RET, "ret", 1, 0, OTHERS, NONE, CODE, 0, SIMPLE)
     row(POP, "pop", 1, 0, OTHERS, NONE, NONE, 0, SIMPLE)
     row(JUMP, "jump", 0, 0, BRANCHES, CODE, CODE, 0, SIMPLE)
@@ -146,106 +140,106 @@ pub func describe() -> Int:
     row(OUTPUT, "output", 1, 1, CALLS, NONE, NONE, ANYTHING, SERVICE | LOCAL_ONLY)
     row(OFFSET, "offset", 2, 1, MEMORY, TYPE, NONE, 0, COSTS | MOVES | SEALED)
     row(RECORD, "record", RECORD_WORDS, 1, MEMORY, BLOCK, NONE, WRITES,
-        HOMED | CLONED | SEALED | PRIVATE | LOOKS)
+        SEALED | PRIVATE | LOOKS)
     row(FIELD, "field", 1, 1, MEMORY, NONE, NONE, READS,
-        MOVES | HOMED | CLONED | SEALED | PRIVATE | LOOKS)
-    row(INC, "inc", 0, 0, WORDS, HOME, NONE, 0, LEAF | CLONED | LOCAL_ONLY)
-    row(LESS, "less", 2, 1, SCALARS, NONE, NONE, 0, LEAF | CLONED | LOCAL_ONLY)
-    row(REF, "ref", 0, 1, WORDS, HOME, NONE, 0, MOVES | HOMED | SEALED | PRIVATE | LOOKS)
+        MOVES | SEALED | PRIVATE | LOOKS)
+    row(INC, "inc", 0, 0, WORDS, HOME, NONE, 0, LEAF | LOCAL_ONLY)
+    row(LESS, "less", 2, 1, SCALARS, NONE, NONE, 0, LEAF | LOCAL_ONLY)
+    row(REF, "ref", 0, 1, WORDS, HOME, NONE, 0, MOVES | SEALED | PRIVATE | LOOKS)
     row(DEREF, "deref", 1, 1, MEMORY, NONE, NONE, READS, LEAF | SEALED | PRIVATE | LOOKS)
     row(WRITE, "write", 2, 0, MEMORY, NONE, NONE, WRITES, MOVES | SEALED | PRIVATE)
     row(SETFIELD, "setfield", 2, 0, MEMORY, NONE, NONE, WRITES, MOVES | SEALED | PRIVATE)
     row(WIDE, "wide", 0, 1, CONSTANTS, NONE, NONE, 0, SIMPLE)
     row(FUNCTION, "function", 0, 1, CONSTANTS, FUNCTIONS, NONE, 0, COSTS | PRIVATE)
     row(DYNAMIC, "dynamic", DETAIL_AND_ONE, 1, CALLS, NONE, NONE, ANYTHING,
-        COSTS | PAUSES | HELPED | MOVES)
+        COSTS | PAUSES | MOVES)
     row(READPTR, "readptr", 1, 1, MEMORY, TYPE, BLOCK, READS | WRITES, COSTS | MOVES | SEALED)
     row(WRITEPTR, "writeptr", 2, 1, MEMORY, TYPE, NONE, WRITES, COSTS | MOVES)
-    row(COMPLEMENT, "complement", 1, 1, SCALARS, TYPE, NONE, 0, LEAF | CLONED | LOCAL_ONLY)
-    row(SWAP, "swap", 1, 1, SCALARS, NONE, NONE, 0, MOVES | HOMED | SEALED | PRIVATE)
-    row(COPY, "copy", 1, 1, MEMORY, BLOCK, NONE, READS | WRITES, HOMED | SEALED | PRIVATE | LOOKS)
+    row(COMPLEMENT, "complement", 1, 1, SCALARS, TYPE, NONE, 0, LEAF | LOCAL_ONLY)
+    row(SWAP, "swap", 1, 1, SCALARS, NONE, NONE, 0, MOVES | SEALED | PRIVATE)
+    row(COPY, "copy", 1, 1, MEMORY, BLOCK, NONE, READS | WRITES, SEALED | PRIVATE | LOOKS)
     row(TAG, "tag", 1, 1, MEMORY, NONE, NONE, READS, MOVES | SEALED | PRIVATE | LOOKS)
     row(DATA, "data", 1, 1, MEMORY, NONE, NONE, 0, MOVES | SEALED)
-    row(NEW, "new", 1, 1, SLICES, TYPE, NONE, ANYTHING, SERVICE | PAUSES | HOMED | SEALED)
-    row(WINDOW, "window", 3, 1, SLICES, TYPE, BLOCK, ANYTHING, HOSTED | HELPED | SEALED)
+    row(NEW, "new", 1, 1, SLICES, TYPE, NONE, ANYTHING, SERVICE | PAUSES | SEALED)
+    row(WINDOW, "window", 3, 1, SLICES, TYPE, BLOCK, ANYTHING, HOSTED | SEALED)
     row(STRING_COPY, "string_copy", BY_FORM, 1, SLICES, NONE, NONE, ANYTHING,
         SERVICE | PAUSES | SEALED)
-    row(SCOPE, "scope", BY_FORM, 1, THREADS, NONE, NONE, ANYTHING, HOSTED | HELPED)
+    row(SCOPE, "scope", BY_FORM, 1, THREADS, NONE, NONE, ANYTHING, HOSTED)
     row(THREAD, "thread", DETAIL_AND_ONE, 1, THREADS, FUNCTIONS, NONE, ANYTHING, SERVICE)
     row(JOIN, "join", 2, 1, THREADS, BLOCK, NONE, ANYTHING, SERVICE)
     row(CLOSE, "close", 1, 1, THREADS, NONE, NONE, ANYTHING, SERVICE)
-    row(FOREIGN, "foreign", DETAIL, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
+    row(FOREIGN, "foreign", DETAIL, 1, CALLS, NONE, NONE, ANYTHING, COSTS)
     row(NOW, "now", 1, 1, CALLS, NONE, NONE, ANYTHING, SERVICE | ARGUMENTS)
     row(WAIT_FD, "wait_fd", 4, 1, CALLS, NONE, NONE, ANYTHING, SERVICE)
-    row(TABLE, "table", 0, 1, CONSTANTS, NONE, NONE, 0, HOSTED | HELPED)
-    row(SWITCH, "switch", BY_FORM, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
-    row(INVOKE, "invoke", 1, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
-    row(EQUAL_TAG, "equal_tag", 2, 1, MEMORY, OPERATOR, NONE, READS, HELPED | MOVES | SEALED)
-    row(ASSEMBLY, "assembly", BY_FORM, 0, OTHERS, NONE, NONE, ANYTHING, HELPED | PEEKS)
-    row(EXISTS, "exists", 1, 1, CALLS, NONE, NONE, ANYTHING, HELPED)
-    row(DESCRIPTOR, "descriptor", DETAIL, 1, CALLS, NONE, NONE, ANYTHING, HELPED | ARGUMENTS)
-    row(ROW_BASE, "row_base", 0, 1, CONSTANTS, NONE, NONE, 0, HELPED)
-    row(ROW, "row", 2, 1, MEMORY, NONE, BLOCK, ANYTHING, HELPED)
-    row(PROJECT, "project", 2, 1, MEMORY, NONE, NONE, ANYTHING, HELPED)
-    row(ROW_STORE, "row_store", 3, 0, MEMORY, NONE, NONE, ANYTHING, HELPED)
-    row(BOUND, "bound", 2, 0, SPANS, NONE, NONE, TRAPS, HELPED | SEALED)
-    row(ACQUIRE, "acquire", 1, 1, SPANS, NONE, NONE, ANYTHING, HELPED)
-    row(RELEASE, "release", 1, 0, SPANS, NONE, NONE, ANYTHING, HELPED)
-    row(TRANSFER, "transfer", 4, 1, CALLS, NONE, NONE, ANYTHING, HELPED)
-    row(ROTATE, "rotate", 2, 1, SCALARS, TYPE, NONE, 0, HELPED | LEAF | CLONED)
-    row(ALIGN_WORD, "align_word", 1, 1, SCALARS, NONE, NONE, 0, HELPED)
-    row(RAW_ALLOC, "raw_alloc", 1, 1, RAWS, BLOCK, NONE, ANYTHING, COSTS | HELPED)
-    row(RAW_DROP, "raw_drop", 1, 0, RAWS, NONE, NONE, ANYTHING, HELPED)
-    row(RAW_RANGE, "raw_range", 2, 1, RAWS, NONE, NONE, ANYTHING, HELPED)
-    row(RUN_TEST, "run_test", 0, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
-    row(COUNT_BITS, "count_bits", 1, 1, SCALARS, TYPE, OPERATOR, 0, HELPED | LEAF)
-    row(REPLACE_SLICE, "replace_slice", 2, 0, MEMORY, NONE, NONE, ANYTHING, HELPED)
+    row(TABLE, "table", 0, 1, CONSTANTS, NONE, NONE, 0, HOSTED)
+    row(SWITCH, "switch", BY_FORM, 1, CALLS, NONE, NONE, ANYTHING, COSTS)
+    row(INVOKE, "invoke", 1, 1, CALLS, NONE, NONE, ANYTHING, COSTS)
+    row(EQUAL_TAG, "equal_tag", 2, 1, MEMORY, OPERATOR, NONE, READS, MOVES | SEALED)
+    row(ASSEMBLY, "assembly", BY_FORM, 0, OTHERS, NONE, NONE, ANYTHING, PEEKS)
+    row(EXISTS, "exists", 1, 1, CALLS, NONE, NONE, ANYTHING, 0)
+    row(DESCRIPTOR, "descriptor", DETAIL, 1, CALLS, NONE, NONE, ANYTHING, ARGUMENTS)
+    row(ROW_BASE, "row_base", 0, 1, CONSTANTS, NONE, NONE, 0, 0)
+    row(ROW, "row", 2, 1, MEMORY, NONE, BLOCK, ANYTHING, 0)
+    row(PROJECT, "project", 2, 1, MEMORY, NONE, NONE, ANYTHING, 0)
+    row(ROW_STORE, "row_store", 3, 0, MEMORY, NONE, NONE, ANYTHING, 0)
+    row(BOUND, "bound", 2, 0, SPANS, NONE, NONE, TRAPS, SEALED)
+    row(ACQUIRE, "acquire", 1, 1, SPANS, NONE, NONE, ANYTHING, 0)
+    row(RELEASE, "release", 1, 0, SPANS, NONE, NONE, ANYTHING, 0)
+    row(TRANSFER, "transfer", 4, 1, CALLS, NONE, NONE, ANYTHING, 0)
+    row(ROTATE, "rotate", 2, 1, SCALARS, TYPE, NONE, 0, LEAF)
+    row(ALIGN_WORD, "align_word", 1, 1, SCALARS, NONE, NONE, 0, 0)
+    row(RAW_ALLOC, "raw_alloc", 1, 1, RAWS, BLOCK, NONE, ANYTHING, COSTS)
+    row(RAW_DROP, "raw_drop", 1, 0, RAWS, NONE, NONE, ANYTHING, 0)
+    row(RAW_RANGE, "raw_range", 2, 1, RAWS, NONE, NONE, ANYTHING, 0)
+    row(RUN_TEST, "run_test", 0, 1, CALLS, NONE, NONE, ANYTHING, COSTS)
+    row(COUNT_BITS, "count_bits", 1, 1, SCALARS, TYPE, OPERATOR, 0, LEAF)
+    row(REPLACE_SLICE, "replace_slice", 2, 0, MEMORY, NONE, NONE, ANYTHING, 0)
     row(COLLECTION, "collection", DETAIL, 1, CALLS, NONE, NONE, ANYTHING,
-        HELPED | HOMED | SEALED)
-    row(COPY_INTO, "copy_into", 2, 1, MEMORY, NONE, NONE, ANYTHING, HELPED)
-    row(C_ENTRY, "c_entry", 0, 1, CONSTANTS, FUNCTIONS, NONE, 0, COSTS | HELPED)
-    row(C_INDIRECT, "c_indirect", DETAIL_AND_ONE, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
-    row(ATOMIC, "atomic", DETAIL, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
-    row(PANIC, "panic", 0, 0, CALLS, NONE, NONE, TRAPS, HELPED | PEEKS)
-    row(CHANNEL_OPEN, "channel_open", DETAIL, 1, CHANNELS, NONE, NONE, ANYTHING, COSTS | HELPED)
+        SEALED)
+    row(COPY_INTO, "copy_into", 2, 1, MEMORY, NONE, NONE, ANYTHING, 0)
+    row(C_ENTRY, "c_entry", 0, 1, CONSTANTS, FUNCTIONS, NONE, 0, COSTS)
+    row(C_INDIRECT, "c_indirect", DETAIL_AND_ONE, 1, CALLS, NONE, NONE, ANYTHING, COSTS)
+    row(ATOMIC, "atomic", DETAIL, 1, CALLS, NONE, NONE, ANYTHING, COSTS)
+    row(PANIC, "panic", 0, 0, CALLS, NONE, NONE, TRAPS, PEEKS)
+    row(CHANNEL_OPEN, "channel_open", DETAIL, 1, CHANNELS, NONE, NONE, ANYTHING, COSTS)
     row(CHANNEL_CONTROL, "channel_control", DETAIL, 1, CHANNELS, NONE, NONE, ANYTHING,
-        COSTS | HELPED)
-    row(CHANNEL_SEND, "channel_send", DETAIL, 1, CHANNELS, NONE, NONE, ANYTHING, COSTS | HELPED)
+        COSTS)
+    row(CHANNEL_SEND, "channel_send", DETAIL, 1, CHANNELS, NONE, NONE, ANYTHING, COSTS)
     row(CHANNEL_RECEIVE, "channel_receive", DETAIL, 1, CHANNELS, NONE, NONE, ANYTHING,
-        COSTS | HELPED)
-    row(SHARED_RANGE, "shared_range", 1, 1, CALLS, NONE, NONE, ANYTHING, HELPED)
-    row(BROKER, "broker", DETAIL, 1, SECRETS, NONE, NONE, ANYTHING, HELPED)
-    row(PACK_TOKEN, "pack_token", 1, 1, SECRETS, NONE, NONE, ANYTHING, HELPED)
-    row(TAKE_TOKEN, "take_token", 1, 4, SECRETS, NONE, NONE, ANYTHING, HELPED)
-    row(REQUIRE_CONSENT, "require_consent", 1, 0, SECRETS, NONE, NONE, ANYTHING, HELPED)
-    row(SEAL, "seal", 1, 1, SECRETS, NONE, BLOCK, ANYTHING, HELPED)
-    row(WIPE, "wipe", 1, 0, SECRETS, NONE, NONE, ANYTHING, HELPED)
+        COSTS)
+    row(SHARED_RANGE, "shared_range", 1, 1, CALLS, NONE, NONE, ANYTHING, 0)
+    row(BROKER, "broker", DETAIL, 1, SECRETS, NONE, NONE, ANYTHING, 0)
+    row(PACK_TOKEN, "pack_token", 1, 1, SECRETS, NONE, NONE, ANYTHING, 0)
+    row(TAKE_TOKEN, "take_token", 1, 4, SECRETS, NONE, NONE, ANYTHING, 0)
+    row(REQUIRE_CONSENT, "require_consent", 1, 0, SECRETS, NONE, NONE, ANYTHING, 0)
+    row(SEAL, "seal", 1, 1, SECRETS, NONE, BLOCK, ANYTHING, 0)
+    row(WIPE, "wipe", 1, 0, SECRETS, NONE, NONE, ANYTHING, 0)
     row(SLICE_OUTPUT, "slice_output", 1, 1, CALLS, NONE, NONE, ANYTHING,
         SERVICE | SCRATCHED | SEALED)
-    row(RAW_LOOKUP, "raw_lookup", DETAIL_AND_ONE, 1, RAWS, NONE, NONE, ANYTHING, HELPED | SEALED)
-    row(ISLAND_OPEN, "island_open", 1, 1, ISLANDS, BLOCK, NONE, ANYTHING, COSTS | HELPED)
-    row(ISLAND_TAKE, "island_take", 2, 1, ISLANDS, NONE, BLOCK, ANYTHING, HELPED)
-    row(ISLAND_CLOSE, "island_close", 1, 0, ISLANDS, NONE, NONE, ANYTHING, HELPED)
-    row(ENCLOSE, "enclose", 1, 1, CALLS, NONE, STATIC, ANYTHING, HELPED)
+    row(RAW_LOOKUP, "raw_lookup", DETAIL_AND_ONE, 1, RAWS, NONE, NONE, ANYTHING, SEALED)
+    row(ISLAND_OPEN, "island_open", 1, 1, ISLANDS, BLOCK, NONE, ANYTHING, COSTS)
+    row(ISLAND_TAKE, "island_take", 2, 1, ISLANDS, NONE, BLOCK, ANYTHING, 0)
+    row(ISLAND_CLOSE, "island_close", 1, 0, ISLANDS, NONE, NONE, ANYTHING, 0)
+    row(ENCLOSE, "enclose", 1, 1, CALLS, NONE, STATIC, ANYTHING, 0)
     row(SLICE_COPY, "slice_copy", 1, 1, SLICES, NONE, BLOCK, ANYTHING,
-        COSTS | PAUSES | HELPED | SEALED)
-    row(TEXT_WINDOW, "text_window", 3, 1, SLICES, NONE, NONE, ANYTHING, PAUSES | HELPED | SEALED)
-    row(ZERO, "zero", 1, 1, MEMORY, NONE, NONE, WRITES, HELPED | SEALED | PRIVATE)
-    row(WASI, "wasi", 4, 1, CALLS, NONE, NONE, ANYTHING, COSTS | HELPED)
-    row(IMPORT, "import", 0, 1, CALLS, NONE, BLOCK, ANYTHING, HELPED | ARGUMENTS)
-    row(RAW_SLICE, "raw_slice", BY_FORM, 1, RAWS, TYPE, BLOCK, ANYTHING, HELPED | SEALED)
+        COSTS | PAUSES | SEALED)
+    row(TEXT_WINDOW, "text_window", 3, 1, SLICES, NONE, NONE, ANYTHING, PAUSES | SEALED)
+    row(ZERO, "zero", 1, 1, MEMORY, NONE, NONE, WRITES, SEALED | PRIVATE)
+    row(WASI, "wasi", 4, 1, CALLS, NONE, NONE, ANYTHING, COSTS)
+    row(IMPORT, "import", 0, 1, CALLS, NONE, BLOCK, ANYTHING, ARGUMENTS)
+    row(RAW_SLICE, "raw_slice", BY_FORM, 1, RAWS, TYPE, BLOCK, ANYTHING, SEALED)
     row(FRAME_SLICE, "frame_slice", 1, 1, OTHERS, BLOCK, NONE, ANYTHING,
-        HELPED | SCRATCHED | SEALED)
-    row(UNWIND, "unwind", 0, 0, OTHERS, NONE, NONE, 0, HELPED | SEALED | PRIVATE)
-    row(BARRIER, "barrier", BY_FORM, 0, OTHERS, NONE, NONE, ANYTHING, HELPED)
-    row(X86_TEMPLATE, "assembly", BY_FORM, 0, OTHERS, NONE, NONE, ANYTHING, HELPED | PEEKS)
-    row(AWAIT_TURN, "await_turn", 0, 0, CALLS, NONE, NONE, ANYTHING, HELPED)
-    row(REAL, "real", 1, 1, SCALARS, NONE, TYPE, 0, COSTS | HELPED | MOVES | LOCAL_ONLY)
+        SCRATCHED | SEALED)
+    row(UNWIND, "unwind", 0, 0, OTHERS, NONE, NONE, 0, SEALED | PRIVATE)
+    row(BARRIER, "barrier", BY_FORM, 0, OTHERS, NONE, NONE, ANYTHING, 0)
+    row(X86_TEMPLATE, "assembly", BY_FORM, 0, OTHERS, NONE, NONE, ANYTHING, PEEKS)
+    row(AWAIT_TURN, "await_turn", 0, 0, CALLS, NONE, NONE, ANYTHING, 0)
+    row(REAL, "real", 1, 1, SCALARS, NONE, TYPE, 0, COSTS | MOVES | LOCAL_ONLY)
     // Whether a store or a take calls the heap depends on the list: check.elements knows.
     row(LOAD_ELEMENT, "load_element", 2, 1, MEMORY, BLOCK, NONE, READS | WRITES | TRAPS,
-        COSTS | HOMED | CLONED | SEALED | LOOKS)
+        COSTS | SEALED | LOOKS)
     row(LOAD_FIELD, "load_field", 2, 1, MEMORY, NONE, NONE, READS | TRAPS,
-        COSTS | LEAF | CLONED | SEALED | LOOKS)
+        COSTS | LEAF | SEALED | LOOKS)
     row(STORE_ELEMENT, "store_element", 3, 0, MEMORY, NONE, NONE, ANYTHING,
         COSTS | PAUSES | SEALED)
     row(TAKE_ELEMENT, "take_element", 2, 1, MEMORY, BLOCK, NONE, ANYTHING, COSTS | SEALED)
@@ -292,6 +286,10 @@ pub func titled(name: wire.View) -> Int:
 // Its operand is a type.
 pub func names_type(tag: Int) -> Bool:
     return operands[tag] == TYPE as u8
+
+// Its detail is a type.
+pub func details_type(tag: Int) -> Bool:
+    return details[tag] == TYPE as u8
 
 // How many operands it takes, and 16 times how many it leaves, or -1 if that depends on more
 // than the operation.
@@ -373,20 +371,11 @@ pub func pausable(tag: Int) -> Bool:
 pub func hosted(tag: Int) -> Bool:
     return fact(tag, HOSTED)
 
-pub func helped(tag: Int) -> Bool:
-    return fact(tag, HELPED)
-
 pub func moves(tag: Int) -> Bool:
     return fact(tag, MOVES)
 
-pub func homed(tag: Int) -> Bool:
-    return fact(tag, HOMED)
-
 pub func tailed(tag: Int) -> Bool:
     return fact(tag, TAILED)
-
-pub func cloned(tag: Int) -> Bool:
-    return fact(tag, CLONED)
 
 pub func scratched(tag: Int) -> Bool:
     return fact(tag, SCRATCHED)

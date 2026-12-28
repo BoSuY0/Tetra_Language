@@ -5,37 +5,138 @@ func declared(t: Int, id: Int) -> Int
 uses io:
     if catalog.needs_unsafe(id) && unsafe_depth == 0:
         return lex.named_effect(t, t, "'core.", "' is only allowed in unsafe blocks")
-    sym.require(t, sym.effect(id))
+    let mask = sym.effect(id)
+    sym.require(t, mask)
+    catalog.describe(id)
+    // Without arguments it only asks for a version or a number and opens nothing.
+    if mask & 2048 != 0 && sym.size(id) != 0:
+        manifest.require(t, 2048)
+    let tag = catalog.becomes(id)
+    if tag == catalog.ROUTINE && !catalog.scheduled(catalog.operand(id)):
+        if !checking_unused && !host.complete_runtime():
+            return lex.error(t, "headless Surface requires Linux x64")
+        return call(t, catalog.operand(id), false)
+    if tag == catalog.HOST || tag == catalog.PACKET:
+        return hosted(t, id, tag)
     let result = sym.typ(id)
+    if result == 18 || result == sym.CAP_MEM:
+        // The capsule permits to acquire a capability, and a budget pays for it.
+        var bit = 1
+        if result == sym.CAP_MEM:
+            bit = 8
+        permission(t, bit)
+        ir.charge()
     let mark = loans.mark()
     let pending = cleanup.mark()
     lex.need("(")
     for i in 0..<sym.size(id):
-        if i > 0:
-            lex.need(",")
-        let start = lex.at()
-        let ty = sym.argtype(id, i)
-        if sym.mode(id, i) == 2:
-            sym.compatible(t, ty, reference(lex.ident(), mark))
-        else:
-            let before = views.mark()
-            fitted(t, ty, parse(1))
-            // A number cannot name the argument, so a value without a name ends with the call.
-            if (result == 0 || sym.scalar(result)) && (ty == 3 || sym.slice(ty)):
-                members.hold(ty, before)
-        scopes.argument(catalog.scope_of(id, i), start, lex.at())
+        given(t, id, i, mark)
+    lex.skip(lex.COMMA)
     lex.need(")")
     loans.release(mark)
-    let tag = catalog.becomes(id)
+    if catalog.completes(id):
+        ir.emit(ir.IMM, 0, 1)
     if tag == catalog.ROUTINE:
         actors.invoke(catalog.operand(id))
     else if tag != 0:
+        if tag == ir.ATOMIC && !host.complete_runtime():
+            return lex.error(t, "atomic operations require Linux x86")
         let detail = catalog.detail(id)
         // The capability at the end is a permission and no operand.
         if ir.wants(tag, detail) == sym.size(id) - 1:
             ir.emit(ir.POP, 0, 0)
+        if tag == ir.CAST && variants.optional(result):
+            cleanup.commit(pending)
+            return narrowed(t, detail, catalog.operand(id))
         ir.emit(tag, catalog.operand(id), detail)
         if ir.results(tag) == 0:
             ir.emit(ir.IMM, 0, 1)
+    cleanup.commit(pending)
+    if tag == catalog.ROUTINE && catalog.waits(id):
+        return stops.behind(result)
+    return result
+
+// One argument of a declared function.
+func given(t: Int, id: Int, i: Int, mark: Int) -> Int
+uses io:
+    if i > 0:
+        lex.need(",")
+    let start = lex.at()
+    let ty = sym.argtype(id, i)
+    let mode = sym.mode(id, i)
+    if catalog.raw_place(id, i):
+        let pointer = parse(1)
+        raw_range(raw_source(t, pointer), pointer, layout.size(ty))
+        return i
+    if mode == 2:
+        sym.compatible(t, ty, reference(lex.ident(), mark))
+    else:
+        let before = views.argument()
+        var asked = 0
+        if mode == 1:
+            // This argument is only looked at, so a handle can be at its end already.
+            asked = leases.status(start)
+        let actual = parse(1)
+        if raw.view(actual):
+            diagnostic.mark(2102)
+            return lex.named(t, t, t, "a raw allocation borrow cannot escape via ", "")
+        if !implicit_integer(start, ty, actual):
+            fitted(t, ty, actual)
+        if ty == sym.CAP_MEM:
+            permission(t, 8)
+        if mode == 1:
+            leases.status(asked)
+        if mode == 3:
+            // A call that consumes a group closes it. A task is joined.
+            var reason = places.JOINED
+            if ty == sym.TASK_GROUP:
+                reason = places.CLOSED
+            leases.finalize(t, reason)
+        if ty == 3 || sym.slice(ty):
+            if mode == 0 && sym.slice(ty):
+                let owner = views.argument_source(before, 0, ty)
+                if owner != 0:
+                    return argument_error(start, owner, mode, id, i, t, false)
+            if loans.path(start) && catalog.resolve(sym.owner(sym.current()), start) == 0:
+                loans.projected(sym.lookup(sym.owner(sym.current()), start), start, 1, mark)
+            // A number cannot name the argument, so a value without a name ends with the call.
+            if sym.typ(id) == 0 || sym.scalar(sym.typ(id)):
+                members.hold(ty, before)
+        views.combine(before)
+    return scopes.argument(catalog.scope_of(id, i), start, lex.at())
+
+// The window host gets each text and list as an address and a length, at once or in one packet.
+func hosted(t: Int, id: Int, tag: Int) -> Int
+uses io:
+    let packet = tag == catalog.PACKET
+    let portable = packet && host.tsir()
+    if !checking_unused && !targets.has(targets.BROWSER) && !portable && !host.complete_runtime():
+        return lex.error(t, "Surface provider requires Linux x64 or wasm32-web")
+    let result = sym.typ(id)
+    if sym.pointer(result) && !catalog.presenter(sym.owner(sym.current())):
+        return lex.error(t, "frame mapping requires a scoped Surface presenter")
+    var slots = 0
+    if packet && !portable:
+        slots = sym.reserve(sym.size(id) * 8)
+    let mark = loans.mark()
+    let pending = cleanup.mark()
+    var lease = 0
+    lex.need("(")
+    for i in 0..<sym.size(id):
+        given(t, id, i, mark)
+        lease = leases.surface_arg(t, i, lease)
+        if packet:
+            if !portable:
+                ir.emit(ir.SAVE, slots + 8 * i, 0)
+        else if sym.argtype(id, i) != 1:
+            surface.expand(sym.argtype(id, i), i == catalog.operand(id))
+    lex.need(")")
+    loans.release(mark)
+    if packet:
+        surface.exchange(t, id, slots)
+    else:
+        let foreign = surface.provider(t, id, catalog.operand(id))
+        ir.emit(ir.FOREIGN, foreign, sym.size(foreign))
+    leases.surface_result(t, lease)
     cleanup.commit(pending)
     return result

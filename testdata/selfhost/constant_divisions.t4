@@ -1,0 +1,172 @@
+// A division by a constant becomes shifts and products. Compare it with the division by a
+// variable, which is an instruction or a loop: for every type of integers, all divisors up to
+// 1000, the powers of two with their neighbours and random ones, all with both signs, at the
+// borders of the type, around multiples of the divisor and at random numbers.
+// Usage: constant_divisions COMPILER PRIVATE_DIR TARGET RANDOM_NUMBERS
+module constant_divisions
+
+import backend_tool as t
+import base.output as bin
+import base.paths as paths
+import base.spelling as str
+import lib.core.wire as wire
+
+const GROUP: Int = 100
+
+struct Kind:
+    name: String
+    suffix: String
+    bits: Int
+    signed: Bool
+
+var state: u64
+var target: Int
+
+func random() -> u64:
+    state = state * 6364136223846793005u64 + 1442695040888963407u64
+    return state ^ state >> 31u64
+
+func number(n: u64) -> Int:
+    var left = n
+    var scale = 1u64
+    while left / scale > 9u64:
+        scale = scale * 10u64
+    while scale != 0u64:
+        bin.byte0(48 + (left / scale % 10u64) as Int)
+        scale = scale / 10u64
+    return bin.pos()
+
+func literal(kind: borrow Kind, n: u64, negative: Bool) -> Int:
+    if negative:
+        bin.byte0(45)
+    number(n)
+    return bin.raw(kind.suffix)
+
+// One function for each divisor. Zero opens the program and closes it.
+func compare(kind: borrow Kind, n: u64, negative: Bool, count: Int) -> Int:
+    if count % GROUP == 0:
+        bin.raw("\nfunc group")
+        bin.number(count / GROUP)
+        bin.raw("(x: ")
+        bin.raw(kind.name)
+        bin.raw(", b: ")
+        bin.raw(kind.name)
+        bin.raw(") -> Int\nuses io:\n    var bad = 0\n")
+        for k in count..<(count + GROUP):
+            bin.raw("    bad += f")
+            bin.number(k)
+            bin.raw("(x, b)\n")
+        bin.raw("    return bad\n")
+    bin.raw("\nfunc f")
+    bin.number(count)
+    bin.raw("(first: ")
+    bin.raw(kind.name)
+    bin.raw(", b: ")
+    bin.raw(kind.name)
+    bin.raw(") -> Int\nuses io:\n    let d = b + ")
+    literal(kind, n, negative)
+    bin.raw("\n    let near = first - first % d\n    var x = first\n    var bad = 0\n")
+    bin.raw("    for i in 0..<4:\n        if x / ")
+    literal(kind, n, negative)
+    bin.raw(" != x / d || x % ")
+    literal(kind, n, negative)
+    bin.raw(" != x % d:\n            bad += 1\n        x = near + (i - 1) as ")
+    bin.raw(kind.name)
+    bin.raw("\n    if bad != 0:\n        print(\"")
+    bin.raw(kind.name)
+    bin.raw(" / ")
+    literal(kind, n, negative)
+    bin.raw("\\n\")\n    return bad\n")
+    return count + 1
+
+func both(kind: borrow Kind, n: u64, count: Int) -> Int:
+    var most = 18446744073709551615u64 >> (64 - kind.bits) as u64
+    if kind.signed:
+        most = most >> 1u64
+    var next = count
+    if n != 0u64 && n <= most:
+        next = compare(kind, n, false, next)
+        if kind.signed:
+            next = compare(kind, n, true, next)
+    return next
+
+func write_program(kind: borrow Kind, count: Int, numbers: Int) -> Int:
+    var next = count
+    // Fill the last group.
+    while next % GROUP != 0:
+        next = compare(kind, 3u64, false, next)
+    bin.raw("\nfunc main() -> Int\nuses alloc, io, mem:\n    let zeros = core.make_u8(8)\n")
+    // The compiler does not know this zero.
+    bin.raw("    let b = zeros[3] as ")
+    bin.raw(kind.name)
+    bin.raw("\n    var state = 1u64\n    var bad = 0\n    for i in 0..<")
+    bin.number(384 + numbers)
+    bin.raw(":\n        var wide = 1u64 << (i / 6 % 64) as u64\n")
+    bin.raw("        if i < 384:\n            wide = wide + (i % 3) as u64 - 1u64\n")
+    bin.raw("            if i % 6 > 2:\n                wide = 0u64 - wide\n        else:\n")
+    bin.raw("            state = state * 6364136223846793005u64 + 1442695040888963407u64\n")
+    bin.raw("            wide = (state ^ state >> 29u64) >> (state >> 58u64)\n")
+    bin.raw("            if i & 1 == 0:\n                wide = 0u64 - wide\n")
+    bin.raw("        let x = wide as ")
+    bin.raw(kind.name)
+    bin.byte0(10)
+    for k in 0..<(next / GROUP):
+        bin.raw("        bad += group")
+        bin.number(k)
+        bin.raw("(x, b)\n")
+    bin.raw("    if bad != 0:\n        return 1\n    return 0\n")
+    return next
+
+func prove(kind: borrow Kind, numbers: Int) -> Int
+uses io, link:
+    let start = bin.pos()
+    bin.raw("module divisions\n")
+    var count = 0
+    for n in 1..<1001:
+        count = both(kind, n as u64, count)
+    for k in 10..<kind.bits:
+        for n in 0..<3:
+            count = both(kind, (1u64 << k as u64) + n as u64 - 1u64, count)
+    for _ in 0..<100:
+        count = both(kind, random() >> (64 - kind.bits) as u64 >> (random() % 50u64), count)
+    write_program(kind, count, numbers)
+    let text = str.capture(start)
+    t.write("divisions.t4", text)
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "-I")
+    t.arg(cmd, ".")
+    t.arg(cmd, "--target")
+    t.path(cmd, target)
+    t.arg(cmd, "-o")
+    t.path(cmd, t.path_in("divisions"))
+    t.path(cmd, t.path_in("divisions.t4"))
+    t.run(cmd, 0)
+    let program = t.path_in("divisions")
+    var made = t.bare_command(program)
+    if str.is(target, "linux-arm64"):
+        made = t.bare_command(str.literal("/usr/bin/qemu-aarch64"))
+        t.path(made, program)
+    t.run(made, 0)
+    return count
+
+func main() -> Int
+uses alloc, io, link, mem:
+    t.open("divisions", 4)
+    target = paths.leaf(t.parameter(2))
+    let digits = str.text(paths.leaf(t.parameter(3)))
+    var numbers = 0
+    for i in 0..<digits.len:
+        numbers = numbers * 10 + wire.view_byte(digits, i) - 48
+    state = 7u64
+    prove(Kind(name: "i64", suffix: "i64", bits: 64, signed: true), numbers)
+    prove(Kind(name: "u64", suffix: "u64", bits: 64, signed: false), numbers)
+    prove(Kind(name: "Int", suffix: "", bits: 32, signed: true), numbers)
+    prove(Kind(name: "u32", suffix: "u32", bits: 32, signed: false), numbers)
+    prove(Kind(name: "i16", suffix: "i16", bits: 16, signed: true), numbers)
+    prove(Kind(name: "u16", suffix: "u16", bits: 16, signed: false), numbers)
+    prove(Kind(name: "i8", suffix: "i8", bits: 8, signed: true), numbers)
+    prove(Kind(name: "u8", suffix: "u8", bits: 8, signed: false), numbers)
+    print("PASS every constant divisor gives the answers of a variable one\n")
+    return t.close()

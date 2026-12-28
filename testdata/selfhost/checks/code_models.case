@@ -64,6 +64,22 @@ $ /usr/bin/bash -c "/usr/bin/readelf -Ws kernel-driver.o | \
 . object large driver examples/drivers/tetra-linux-drv/module/ring.t4
 . returns large driver
 . linked large -T far.ld
+= a kernel image that runs as a program of this computer
+$ /usr/bin/as --64 -o start.o @/testdata/selfhost/kernel_image.S
+% MODEL small large
+$ tetra build --target x86_64-freestanding --code-model={MODEL} --no-red-zone \
+  @/testdata/selfhost/kernel_image.t4 -o image-{MODEL} --link-obj start.o \
+  --linker-script @/testdata/selfhost/kernel_image.ld
+$ image-{MODEL}
+? 42
+# A division by zero and an index behind an array end with an invalid instruction.
+$ image-{MODEL} divide
+? signal
+$ image-{MODEL} reach far
+? signal
+$ /usr/bin/objdump -d image-{MODEL}
+- %xmm
+%
 = a kernel image and refused models
 : entry.t4
 + @export("kernel_main")

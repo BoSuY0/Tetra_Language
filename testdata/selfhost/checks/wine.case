@@ -1,13 +1,17 @@
-# Windows programs run by Wine without a display. All of them share one new prefix, because
-# Wine needs most of the time to make it.
+# Windows programs run by Wine without a display. All of one case share one new prefix, because
+# Wine needs seconds to make it. A step ends with its last process, and the server of Wine would
+# wait for seconds after each program.
 ( wine FILE
 : wine.sh
 + export PATH=/usr/bin HOME=$PWD WINEPREFIX=$PWD/prefix WINEDEBUG=-all
 + export XDG_CONFIG_HOME=$PWD/config XDG_DATA_HOME=$PWD/data XDG_CACHE_HOME=$PWD/cache
 + export WINEDLLOVERRIDES='winemenubuilder.exe,mshtml,mscoree=d'
 + unset DISPLAY WAYLAND_DISPLAY
-+ exec "$@"
-$ /usr/bin/bash wine.sh wine ./{FILE}.exe
++ wine "$@"
++ status=$?
++ wineserver -k
++ exit $status
+$ /usr/bin/bash wine.sh ./{FILE}.exe
 )
 ( says FILE TEXT
 . wine {FILE}
@@ -79,6 +83,14 @@ p client.c @/testdata/ffi/library_client.c
 . imports tetra.dll tetra_rotate_pair\ntetra_update_packet
 . client dynamic client.c imports.lib
 . wine dynamic
+# The system walks the stack from every instruction of a library.
+. build steps.dll @/testdata/selfhost/unwind_steps.t4 --emit=sharedlib
+. imports steps.dll tetra_steps
+$ /usr/bin/cp imports.lib steps.lib
+. imports kernel32.dll \
+  AddVectoredExceptionHandler\nRtlLookupFunctionEntry\nRtlVirtualUnwind\nExitProcess
+. client steps @/testdata/ffi/unwind_client.c steps.lib imports.lib
+. wine steps
 # Traps of a program and of a library without its entry.
 : divide.t4
 + @export("tetra_divide")
@@ -139,6 +151,7 @@ $ {READER} build --target windows-x64 --link-object math.tobj --link-object prin
 . linked tetra {seed}
 . linked {seed} tetra
 . linked tetra tetra
+= memory, owned values and stories of Windows
 # A list grows into the rest of its last unit, or moves.
 % NAME heap_growth heap_growth_plain
 . build {NAME}.exe @/testdata/selfhost/{NAME}.t4
@@ -152,9 +165,11 @@ $ {READER} build --target windows-x64 --link-object math.tobj --link-object prin
 . wine lent
 . build workers.exe @/testdata/selfhost/windows_workers.t4
 . says workers the workers passed
+. build early.exe @/testdata/selfhost/early_ends.t4
+. says early cleanups ran before each early end
 # Combinations of owned values and stories.
 : run.sh
-+ cd "${0%/*}" && /usr/bin/mv "$1" story.exe && . wine.sh wine ./story.exe
++ cd "${0%/*}" && /usr/bin/mv "$1" story.exe && . wine.sh ./story.exe
 ( shapes KIND REFUSED
 $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes windows-x64 1 {KIND} 0 {REFUSED}
 > 0 growing
@@ -164,11 +179,9 @@ $ {shapes} {compiler} {dir} @/testdata/selfhost/shapes windows-x64 1 {KIND} 0 {R
 . shapes option.function 102
 . shapes record.slice.text 65
 . shapes types.ptr 0
-# Every operation on every scalar type in every place that can hold its result.
+= every operation on every scalar type of Windows, in every place that can hold its result
 % PART arithmetic bits comparisons conversions folded
 $ {values} 64 {PART} {PART}.t4
 . build {PART}.exe {PART}.t4
 . says {PART} [1-9][0-9]+\svalues,\s0\swrong
 %
-$ /usr/bin/bash wine.sh wineserver -k
-? any

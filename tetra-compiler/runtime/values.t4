@@ -1,0 +1,32 @@
+// What `.copy()` of a list or a record with lists becomes, and `a < b` for texts. A copy shares no
+// storage that can change with the first value.
+module runtime.values
+
+// Less than zero if the left text comes first. The bytes of UTF-8 have the order of the characters,
+// and a text comes before a longer one that starts with it.
+pub func order(left: borrow String, right: borrow String) -> Int:
+    var shared = left.len
+    if right.len < shared:
+        shared = right.len
+    for i in 0..<shared:
+        if left[i] != right[i]:
+            return left[i] as Int - right[i] as Int
+    return left.len - right.len
+
+pub func numbers<T>(from: borrow []T) -> []T
+uses alloc, mem:
+    return from.copy()
+
+// An element without a value stays without one.
+pub func owners<T>(from: borrow []T) -> []T
+uses alloc, mem:
+    var to = core.collection_new<T>(from.len)
+    for i in 0..<to.len:
+        if core.__collection_slot_live_internal(from, i):
+            to[i] = from[i].copy()
+    return to
+
+// Here the compiler copies each field.
+pub func fields<T>(from: borrow T) -> T
+uses alloc, mem:
+    return from.copy()

@@ -3,14 +3,36 @@
 // all of them and knows no name of this file.
 //
 //     as OPERATION(operand, detail)   the call becomes this operation of the compiler; without an
-//                                     operand it is the type of the result
-//     as MODULE.NAME                  the call goes to this function of a runtime module
+//                                     operand it is the type of the result. A cast to a type
+//                                     like i32? gives nothing if the number does not fit.
+//                                     One number in brackets is then the detail
+//     as MODULE.NAME                  the call goes to this function of a runtime module, and
+//                                     the build includes that module
+//     as await MODULE.NAME            the same, and the actor can stop there while it waits
+//     as host(place)                  the call goes to the window host; the argument with this
+//                                     number is one word, so its length is not passed
+//     as packet                       the arguments are the parts of one packet for that host
 //     nothing                         the result is the argument, with another type
 //
+// `<T, ORDER>` behind a name stands for one function for each type and each memory order, as in
+// atomic_load_i32_acquire. `place<T>` is an address in raw memory with room for such a value.
+// An argument is lent for the call. After `borrow` it is only read, or a handle is only looked at.
+// After `consume` a handle ends with the call. What takes one argument more gets a zero for it.
 // The type cap.io or cap.mem asks for the capability. fs.read is a String and net.connect an Int
 // that a permission of the capsule has to cover.
 // An operation with one operand less than the function has does not get the capability at the end.
 module runtime.builtins
+
+// A linked runtime gets a capability as an argument of its own.
+@cfg(runtime = "own")
+const LINKED: Int = 0
+@cfg(runtime = "linked")
+const LINKED: Int = 1
+
+@cfg(inspector = "on")
+const INSPECTED: Int = 1
+@cfg(inspector = "off")
+const INSPECTED: Int = 0
 
 @cfg(target_os = "linux | macos | windows | wasi | web", target_arch = "x64 | x86 | arm64 | wasm32")
 extern "tetra":
@@ -20,8 +42,17 @@ extern "tetra":
     func f32_bits(value: f32) -> u32
     func f32_from_bits(bits: u32) -> f32
 
+@cfg(target_arch = "x64 | x86 | arm64 | riscv64 | wasm32")
+extern "tetra":
+    func i64_from_i32(value: Int) -> i64 as cast
+    func i64_from_u32(value: u32) -> i64 as cast
+    func i32_from_i64(value: i64) -> i32? as cast
+    func u32_from_i64(value: i64) -> u32? as cast
+
 extern "tetra":
     func bool_to_i32(value: Bool) -> Int as cast
+    func i32_from_u32(value: u32) -> i32? as cast
+    func u32_from_i32(value: Int) -> u32? as cast
 
     // Lists and text.
     func make_u8(count: Int) -> []u8 as new
@@ -32,17 +63,138 @@ extern "tetra":
     uses alloc, mem
     func make_bool(count: Int) -> []bool as new
     uses alloc, mem
-    unsafe func string_view_u8_unchecked(bytes: []u8) -> String as string_copy(14)
+    unsafe func string_view_u8_unchecked(bytes: borrow []u8) -> String as string_copy(14)
 
     // Actors.
     func self() -> actor as actors.self
     uses actors
+    func sender() -> actor as actors.sender
+    uses actors
     func send(peer: actor, value: Int) -> Int as actors.send
     uses actors
-    func recv() -> Int as actors.recv
+    func send_msg(peer: actor, value: Int, tag: Int) -> Int as actors.send_msg
     uses actors
-    func sleep_ms(delay: Int) -> Int as actors.sleep_ms
+    func recv() -> Int as await actors.recv
+    uses actors
+    func recv_msg() -> actor.msg as await actors.recv_msg
+    uses actors
+    func recv_poll() -> actor.recv_result_i32 as actors.recv_poll
+    uses actors
+    func recv_until(deadline: Int) -> actor.recv_result_i32 as await actors.recv_until
+    uses actors, runtime
+    func recv_msg_until(deadline: Int) -> actor.recv_msg_result as await actors.recv_msg_until
+    uses actors, runtime
+    func yield() -> Int as await actors.cooperate
+    uses actors, runtime
+    func actor_link(peer: actor) -> Int as actors.actor_link
+    uses actors
+    func actor_unlink(peer: actor) -> Int as actors.actor_unlink
+    uses actors
+    func actor_monitor(peer: actor) -> actor.monitor as actors.actor_monitor
+    uses actors
+    func actor_set_trap_exit(flag: Int) -> Int as actors.actor_set_trap_exit
+    uses actors
+    func actor_stop(peer: actor, reason: actor.exit_reason) -> Int as actors.actor_stop
+    uses actors
+    func actor_exit_reason(peer: actor) -> actor.exit_reason as actors.actor_exit_reason
+    uses actors
+    func actor_status(peer: actor) -> actor.status as actors.actor_status
+    uses actors
+    func actor_status_raw(peer: actor) -> actor.status_result_raw as actors.actor_status_raw
+    uses actors
+    func actor_wait(peer: actor) -> actor.wait_result as await actors.actor_wait
+    uses actors
+    func actor_wait_until(peer: actor, deadline: Int) -> actor.wait_result
+    as await actors.actor_wait_until
+    uses actors
+    func actor_reap(peer: actor) -> Int as actors.actor_reap
+    uses actors
+    func actor_recv_system() -> actor.system_recv_raw as await actors.actor_recv_system
+    uses actors, runtime
+    func actor_recv_system_poll() -> actor.system_recv_raw as actors.actor_recv_system_poll
+    uses actors
+    func actor_recv_system_until(deadline: Int) -> actor.system_recv_raw
+    as await actors.actor_recv_system_until
+    uses actors, runtime
+    func actor_supervisor_child(ordinal: Int) -> actor as actors.actor_supervisor_child
+    uses actors
+    func actor_supervisor_set(ordinal: Int, peer: actor) -> Int as actors.actor_supervisor_set
+    uses actors
+    unsafe func actor_ref_local(low: Int, high: Int) -> actor as actors.actor_ref_local
+    uses actors
+    unsafe func actor_ref_slot(peer: actor) -> Int as actors.actor_ref_slot
+    uses actors
+
+    // Tasks.
+    func task_join_i32(ticket: consume task.i32) -> Int as await actors.join_task
     uses runtime
+    func task_join_result_i32(ticket: consume task.i32) -> task.result_i32
+    as await actors.task_join_result_i32
+    uses runtime
+    func task_join_until_i32(ticket: task.i32, deadline: Int) -> task.result_i32
+    as await actors.task_join_until_i32
+    uses runtime
+    func task_poll_i32(ticket: task.i32) -> task.result_i32 as actors.task_poll_i32
+    uses runtime
+    func select2_i32(ticket: task.i32, deadline: Int) -> task.result_i32 as await actors.select2_i32
+    uses runtime
+    func task_is_canceled() -> Int as actors.task_is_canceled
+    uses runtime
+    func task_checkpoint() -> task.error as actors.task_checkpoint
+    uses runtime
+    func task_group_open() -> task.group as actors.task_group_open
+    uses runtime
+    func task_group_current() -> task.group as actors.task_group_current
+    uses runtime
+    func task_group_status(group: borrow task.group) -> Int as actors.task_group_status
+    uses runtime
+    func task_group_cancel(group: task.group) -> task.group as actors.task_group_cancel
+    uses runtime
+    func task_group_close(group: consume task.group) -> Int as await actors.task_group_close
+    uses runtime
+
+    // Time.
+    func sleep_ms(delay: Int) -> Int as await actors.sleep_ms
+    uses runtime
+    func sleep_until(deadline: Int) -> Int as await actors.sleep_until
+    uses runtime
+    func timer_ready(deadline: Int) -> Bool as actors.timer_ready
+    uses runtime
+
+@cfg(actor_host = "relay")
+extern "tetra":
+    func actor_node_connect(node: Int, port: Int) -> Int as actors.actor_node_connect
+    uses actors, runtime
+    func actor_node_status(node: Int) -> Int as actors.actor_node_status
+    uses actors, runtime
+
+@cfg(clock = "logical")
+extern "tetra":
+    func deadline_ms(delay: Int) -> Int as actors.logical_deadline
+    uses runtime
+    func time_now_ms() -> Int as actors.logical_deadline
+    uses runtime
+
+@cfg(clock = "desktop")
+extern "tetra":
+    func deadline_ms(delay: Int) -> Int as actors.desktop_deadline
+    uses runtime
+    func time_now_ms() -> Int as actors.desktop_deadline
+    uses runtime
+
+@cfg(clock = "system")
+extern "tetra":
+    func deadline_ms(delay: Int) -> Int as now
+    uses runtime
+    func time_now_ms() -> Int as now(LINKED)
+    uses runtime
+
+@cfg(reactor = "epoll")
+extern "tetra":
+    func live_tasks(access: cap.io) -> Int as actors.live_tasks
+    uses io, runtime
+    func shutdown_fd(access: cap.io) -> Int as actors.shutdown_descriptor
+    uses io, runtime
 
 // The order of memory accesses. The runtime of a WebAssembly program has no such operation.
 @cfg(target_arch = "x64 | x86 | arm64 | riscv64 | riscv32 | thumbv7em")
@@ -52,12 +204,7 @@ extern "tetra":
     unsafe func memory_barrier_write() -> void as barrier(2)
     unsafe func memory_barrier_full() -> void as barrier(3)
 
-// Files and sockets. A linked runtime gets the capability as an argument of its own.
-@cfg(runtime = "own")
-const TOKENS: Int = 0
-@cfg(runtime = "linked")
-const TOKENS: Int = 1
-
+// Files and sockets.
 @cfg(runtime = "own")
 extern "tetra":
     func fs_exists(path: fs.read, access: cap.io) -> Bool as exists
@@ -69,46 +216,409 @@ extern "tetra":
     uses io
 
 extern "tetra":
-    func net_socket_tcp4(access: cap.io) -> Int as descriptor(1, TOKENS)
+    func net_socket_tcp4(access: cap.io) -> Int as descriptor(1, LINKED)
     uses io
-    func net_epoll_create(access: cap.io) -> Int as descriptor(2, TOKENS)
+    func net_epoll_create(access: cap.io) -> Int as descriptor(2, LINKED)
     uses io
-    func net_close(socket: Int, access: cap.io) -> Int as descriptor(3, 1 + TOKENS)
+    func net_close(socket: Int, access: cap.io) -> Int as descriptor(3, 1 + LINKED)
     uses io
-    func net_set_nonblocking(socket: Int, access: cap.io) -> Int as descriptor(4, 1 + TOKENS)
+    func net_set_nonblocking(socket: Int, access: cap.io) -> Int as descriptor(4, 1 + LINKED)
     uses io
-    func net_set_reuseport(socket: Int, access: cap.io) -> Int as descriptor(5, 1 + TOKENS)
+    func net_set_reuseport(socket: Int, access: cap.io) -> Int as descriptor(5, 1 + LINKED)
     uses io
-    func net_set_tcp_nodelay(socket: Int, access: cap.io) -> Int as descriptor(6, 1 + TOKENS)
+    func net_set_tcp_nodelay(socket: Int, access: cap.io) -> Int as descriptor(6, 1 + LINKED)
     uses io
     func net_bind_tcp4_loopback(socket: Int, port: Int, access: cap.io) -> Int
-    as descriptor(7, 2 + TOKENS)
+    as descriptor(7, 2 + LINKED)
     uses io
     func net_connect_tcp4_loopback(socket: Int, port: net.connect, access: cap.io) -> Int
-    as descriptor(8, 2 + TOKENS)
+    as descriptor(8, 2 + LINKED)
     uses io
-    func net_listen(socket: Int, backlog: Int, access: cap.io) -> Int as descriptor(9, 2 + TOKENS)
+    func net_listen(socket: Int, backlog: Int, access: cap.io) -> Int as descriptor(9, 2 + LINKED)
     uses io
-    func net_accept4(socket: Int, flags: Int, access: cap.io) -> Int as descriptor(10, 2 + TOKENS)
+    func net_accept4(socket: Int, flags: Int, access: cap.io) -> Int as descriptor(10, 2 + LINKED)
     uses io
     func net_epoll_ctl_add_read(epoll: Int, socket: Int, access: cap.io) -> Int
-    as descriptor(11, 2 + TOKENS)
+    as descriptor(11, 2 + LINKED)
     uses io
     func net_epoll_ctl_add_read_write(epoll: Int, socket: Int, access: cap.io) -> Int
-    as descriptor(12, 2 + TOKENS)
+    as descriptor(12, 2 + LINKED)
     uses io
     func net_epoll_ctl_mod_read(epoll: Int, socket: Int, access: cap.io) -> Int
-    as descriptor(13, 2 + TOKENS)
+    as descriptor(13, 2 + LINKED)
     uses io
     func net_epoll_ctl_mod_read_write(epoll: Int, socket: Int, access: cap.io) -> Int
-    as descriptor(14, 2 + TOKENS)
+    as descriptor(14, 2 + LINKED)
     uses io
     func net_epoll_ctl_delete(epoll: Int, socket: Int, access: cap.io) -> Int
-    as descriptor(15, 2 + TOKENS)
+    as descriptor(15, 2 + LINKED)
     uses io
     func net_epoll_wait_one(epoll: Int, timeout: Int, access: cap.io) -> Int
-    as descriptor(16, 2 + TOKENS)
+    as descriptor(16, 2 + LINKED)
     uses io
     func net_epoll_wait_one_into(epoll: Int, event: inout []i32, timeout: Int, access: cap.io)
-    -> Int as descriptor(17, 3 + TOKENS)
+    -> Int as descriptor(17, 3 + LINKED)
+    uses io, mem
+
+// Windows. Without a browser these calls go to a window that nobody sees.
+@cfg(target_os = "linux | macos | windows | wasi | freestanding")
+extern "tetra":
+    func surface_open(title: String, width: Int, height: Int) -> Int as surface.surface_open
+    uses surface
+    func surface_close(window: Int) -> Int as surface.surface_close
+    uses surface
+    func surface_begin_frame(window: Int) -> Int as surface.surface_begin_frame
+    uses surface
+    func surface_present_rgba(
+        window: Int,
+        pixels: borrow []u8,
+        width: Int,
+        height: Int,
+        stride: Int
+    ) -> Int as surface.surface_present_rgba
+    uses mem, surface
+    func surface_request_redraw(window: Int) -> Int as surface.surface_request_redraw
+    uses surface
+    func surface_now_ms() -> Int as surface.surface_now_ms
+    uses surface
+    func surface_poll_event_kind(window: Int) -> Int as surface.surface_poll_event_kind
+    uses surface
+    func surface_poll_event_x(window: Int) -> Int as surface.surface_poll_event_x
+    uses surface
+    func surface_poll_event_y(window: Int) -> Int as surface.surface_poll_event_y
+    uses surface
+    func surface_poll_event_button(window: Int) -> Int as surface.surface_poll_event_button
+    uses surface
+    func surface_poll_event_text_len(window: Int) -> Int as surface.surface_poll_event_text_len
+    uses surface
+    func surface_poll_event_into(window: Int, target: []i32) -> Int
+    as surface.surface_poll_event_into
+    uses mem, surface
+    func surface_poll_event_text_into(window: Int, target: []u8) -> Int
+    as surface.surface_poll_event_text_into
+    uses mem, surface
+    func surface_poll_composition_into(window: Int, target: []i32) -> Int
+    as surface.surface_poll_composition_into
+    uses mem, surface
+    func surface_clipboard_read_text_into(window: Int, target: []u8) -> Int
+    as surface.surface_clipboard_read_text_into
+    uses mem, surface
+    func surface_clipboard_write_text(window: Int, text: borrow []u8) -> Int
+    as surface.surface_clipboard_write_text
+    uses mem, surface
+    func surface_v2_text_capabilities() -> Int as imm(7, 1)
+    uses surface
+
+@cfg(target_os = "web")
+extern "tetra":
+    func surface_open(title: String, width: Int, height: Int) -> Int as host
+    uses surface
+    func surface_close(window: Int) -> Int as host
+    uses surface
+    func surface_begin_frame(window: Int) -> Int as host
+    uses surface
+    func surface_present_rgba(
+        window: Int,
+        pixels: borrow []u8,
+        width: Int,
+        height: Int,
+        stride: Int
+    ) -> Int as host
+    uses mem, surface
+    func surface_request_redraw(window: Int) -> Int as host
+    uses surface
+    func surface_now_ms() -> Int as host
+    uses surface
+    func surface_poll_event_kind(window: Int) -> Int as host
+    uses surface
+    func surface_poll_event_x(window: Int) -> Int as host
+    uses surface
+    func surface_poll_event_y(window: Int) -> Int as host
+    uses surface
+    func surface_poll_event_button(window: Int) -> Int as host
+    uses surface
+    func surface_poll_event_text_len(window: Int) -> Int as host
+    uses surface
+    func surface_poll_event_into(window: Int, target: []i32) -> Int as host
+    uses mem, surface
+    func surface_poll_event_text_into(window: Int, target: []u8) -> Int as host
+    uses mem, surface
+    func surface_poll_composition_into(window: Int, target: []i32) -> Int as host
+    uses mem, surface
+    func surface_clipboard_read_text_into(window: Int, target: []u8) -> Int as host
+    uses mem, surface
+    func surface_clipboard_write_text(window: Int, text: borrow []u8) -> Int as host
+    uses mem, surface
+    func surface_v2_text_capabilities() -> Int as host
+    uses surface
+
+extern "tetra":
+    func surface_inspector_enabled() -> Bool as imm(INSPECTED, 2)
+    func surface_exchange(request: borrow []i32, source: borrow []u8, reply: inout []u8) -> Int
+    as packet
+    uses mem, surface
+    func surface_exchange_text(request: borrow []i32, source: String, reply: inout []u8) -> Int
+    as packet
+    uses mem, surface
+    func surface_wait_frame(request: borrow []i32) -> Int as packet
+    uses mem, surface
+    func surface_v2_abi_version() -> Int as imm(2, 1)
+    uses surface
+    func surface_host_v2_abi_version() -> Int as host
+    uses surface
+    func surface_host_v2_window_create(request: borrow []i32, window: inout []i32) -> Int as host(1)
+    uses mem, surface
+    func surface_host_v2_window_destroy(window: Int) -> Int as host
+    uses surface
+    func surface_host_v2_release_swapchain(window: Int) -> Int as host
+    uses surface
+    func surface_host_v2_wait_events(events: inout []i32, needed: inout []i32, timeout: Int) -> Int
+    as host(1)
+    uses mem, surface
+    func surface_host_v2_acquire_frame(window: Int, least: Int, lease: inout []i32) -> Int as host
+    uses mem, surface
+    func surface_host_v2_frame_mapping(window: Int, lease: Int) -> ptr as host
+    uses surface
+    func surface_host_v2_cancel_frame(window: Int, lease: Int) -> Int as host
+    uses surface
+    func surface_host_v2_present_damage(window: Int, packet: borrow []u8) -> Int as host
+    uses mem, surface
+    func surface_host_v2_present_scene(window: Int, packet: borrow []u8, scene: borrow []i32) -> Int
+    as host
+    uses mem, surface
+    func surface_host_v2_resource_upload(
+        window: Int,
+        about: borrow []i32,
+        bytes: borrow []u8,
+        resource: inout []i32
+    ) -> Int as host(3)
+    uses mem, surface
+    func surface_host_v2_resource_release(window: Int, resource: Int) -> Int as host
+    uses surface
+    func surface_host_v2_set_cursor(window: Int, cursor: Int) -> Int as host
+    uses surface
+    func surface_host_v2_clipboard(
+        window: Int,
+        operation: Int,
+        bytes: inout []u8,
+        needed: inout []i32
+    ) -> Int as host(3)
+    uses mem, surface
+    func surface_host_v2_settings(
+        window: Int,
+        operation: Int,
+        key: borrow []u8,
+        bytes: inout []u8,
+        needed: inout []i32
+    ) -> Int as host(4)
+    uses mem, surface
+    func surface_host_v2_ime(
+        window: Int,
+        operation: Int,
+        about: borrow []i32,
+        text: borrow []u8
+    ) -> Int as host
+    uses mem, surface
+    func surface_host_v2_accessibility(window: Int, generation: Int, tree: borrow []u8) -> Int
+    as host
+    uses mem, surface
+    func surface_host_v2_metrics(window: Int, flags: Int, out: inout []i32) -> Int as host
+    uses mem, surface
+    func surface_v2_allocation_snapshot(out: inout []i32) -> Int as host
+    uses mem, surface
+    func surface_v2_register_font(
+        font: borrow []u8,
+        face: Int,
+        flags: Int,
+        handle: inout []i32
+    ) -> Int as host(3)
+    uses mem, surface
+    func surface_v2_register_font_pack(pack: Int, handle: inout []i32) -> Int as host(1)
+    uses mem, surface
+    func surface_v2_release_font(font: Int) -> Int as host
+    uses mem, surface
+    func surface_v2_shape_utf8(
+        font: Int,
+        text: borrow []u8,
+        style: Int,
+        glyphs: inout []i32,
+        needed: inout []i32,
+        flags: Int
+    ) -> Int as host(4)
+    uses mem, surface
+    func surface_v2_raster_glyph(
+        font: Int,
+        glyph: Int,
+        size: Int,
+        pixels: inout []u8,
+        about: inout []i32,
+        needed: inout []i32
+    ) -> Int as host(5)
+    uses mem, surface
+    func surface_v2_asset_capabilities() -> Int as host
+    uses surface
+    func surface_v2_asset_sha256(bytes: borrow []u8, digest: inout []i32) -> Int as host
+    uses mem, surface
+    func surface_v2_asset_probe(
+        bytes: borrow []u8,
+        kind: Int,
+        most_bytes: Int,
+        most_width: Int,
+        most_height: Int,
+        most_decoded: Int,
+        most_ms: Int,
+        out: inout []i32
+    ) -> Int as host
+    uses mem, surface
+    func surface_v2_asset_decode(
+        bytes: borrow []u8,
+        kind: Int,
+        most_bytes: Int,
+        most_width: Int,
+        most_height: Int,
+        most_decoded: Int,
+        most_ms: Int,
+        pixels: inout []u8,
+        out: inout []i32,
+        needed: inout []i32
+    ) -> Int as host
+    uses mem, surface
+    func surface_v2_vulkan_abi_version() -> Int as host
+    uses surface
+    func surface_v2_vulkan_probe(device: inout []i32) -> Int as host
+    uses mem, surface
+    func surface_v2_vulkan_device_create(device: inout []i32) -> Int as host
+    uses mem, surface
+    func surface_v2_vulkan_device_destroy(device: inout []i32) -> Int as host
+    uses mem, surface
+    func surface_v2_vulkan_submit_empty(device: inout []i32) -> Int as host
+    uses mem, surface
+    func surface_v2_vulkan_shader_probe(device: inout []i32) -> Int as host
+    uses mem, surface
+    func surface_v2_vulkan_compute_probe(device: inout []i32, out: inout []i32) -> Int as host
+    uses mem, surface
+    func surface_v2_vulkan_stats(device: inout []i32, out: inout []i32) -> Int as host
+    uses mem, surface
+    func surface_v2_vulkan_fill_bgra(
+        device: inout []i32,
+        commands: borrow []i32,
+        pixels: inout []i32
+    ) -> Int as host
+    uses mem, surface
+    func surface_v2_vulkan_fill_bgra_batch(
+        device: inout []i32,
+        commands: borrow []i32,
+        pixels: inout []i32
+    ) -> Int as host
+    uses mem, surface
+
+// The parts of the drawing engine that work on several threads.
+@cfg(target_os = "linux", target_abi = "sysv")
+extern "tetra":
+    func exec_v1_domain_open(kind: Int, config: ptr, size: Int, result: ptr) -> Int
+    as execution.exec_v1_domain_open
+    uses mem, surface
+    func exec_v1_domain_close(handle: ptr) -> Int as execution.exec_v1_domain_close
+    uses mem, surface
+    func exec_v1_prepare_batch(handle: ptr, header: ptr, size: Int, result: ptr) -> Int
+    as execution.exec_v1_prepare_batch
+    uses mem, surface
+    func exec_v1_submit(handle: ptr) -> Int as execution.exec_v1_submit
+    uses mem, surface
+    func exec_v1_cancel(handle: ptr, reason: Int) -> Int as execution.exec_v1_cancel
+    uses mem, surface
+    func exec_v1_join(handle: ptr, deadline: ptr, result: ptr) -> Int as execution.exec_v1_join
+    uses mem, surface
+
+// Atomic access to raw memory. A weak exchange may fail without a reason; here it never does.
+extern "tetra":
+    unsafe func atomic_load<T, ORDER>(at: place<T>, access: cap.mem) -> T as atomic(1, 1)
+    uses mem
+    unsafe func atomic_store<T, ORDER>(at: place<T>, value: T, access: cap.mem) -> T as atomic(5, 2)
+    uses mem
+    unsafe func atomic_exchange<T, ORDER>(at: place<T>, value: T, access: cap.mem) -> T
+    as atomic(3, 2)
+    uses mem
+    unsafe func atomic_compare_exchange<T, ORDER>(
+        at: place<T>,
+        old: T,
+        new: T,
+        access: cap.mem
+    ) -> T as atomic(2, 3)
+    uses mem
+    unsafe func atomic_compare_exchange_weak<T, ORDER>(
+        at: place<T>,
+        old: T,
+        new: T,
+        access: cap.mem
+    ) -> T as atomic(2, 3)
+    uses mem
+    unsafe func atomic_fetch_add<T, ORDER>(at: place<T>, value: T, access: cap.mem) -> T
+    as atomic(4, 2)
+    uses mem
+    unsafe func atomic_fetch_sub<T, ORDER>(at: place<T>, value: T, access: cap.mem) -> T
+    as atomic(6, 2)
+    uses mem
+    unsafe func atomic_fetch_and<T, ORDER>(at: place<T>, value: T, access: cap.mem) -> T
+    as atomic(7, 2)
+    uses mem
+    unsafe func atomic_fetch_or<T, ORDER>(at: place<T>, value: T, access: cap.mem) -> T
+    as atomic(8, 2)
+    uses mem
+    unsafe func atomic_fetch_xor<T, ORDER>(at: place<T>, value: T, access: cap.mem) -> T
+    as atomic(9, 2)
+    uses mem
+    unsafe func atomic_fence<ORDER>(access: cap.mem) -> Int as atomic(10, 0)
+    uses mem
+
+// Raw memory. Both names for the store of an address mean the same.
+extern "tetra":
+    unsafe func cap_io() -> cap.io as imm(1, 1)
+    uses capability, io
+    unsafe func cap_mem() -> cap.mem as imm(1, 1)
+    uses capability, mem
+    unsafe func load_u8(at: place<u8>, access: cap.mem) -> u8 as readptr
+    uses mem
+    unsafe func load_i32(at: place<Int>, access: cap.mem) -> Int as readptr
+    uses mem
+    unsafe func load_ptr(at: place<ptr>, access: cap.mem) -> ptr as readptr
+    uses mem
+    unsafe func store_u8(at: place<u8>, value: u8, access: cap.mem) -> u8 as writeptr(3)
+    uses mem
+    unsafe func store_i32(at: place<Int>, value: Int, access: cap.mem) -> Int as writeptr(3)
+    uses mem
+    unsafe func store_ptr(at: place<ptr>, value: ptr, access: cap.mem) -> ptr as writeptr(3)
+    uses mem
+    unsafe func store_arch_ptr(at: place<ptr>, value: ptr, access: cap.mem) -> ptr as writeptr(3)
+    uses mem
+
+// Bytes between a list and a socket, `count` of them from the place `at`.
+@cfg(runtime = "own")
+extern "tetra":
+    func net_read(socket: Int, bytes: inout []u8, at: Int, count: Int, access: cap.io) -> Int
+    as transfer(0, 0)
+    uses io, mem
+    func net_recv(socket: Int, bytes: inout []u8, at: Int, count: Int, access: cap.io) -> Int
+    as transfer(0, 1)
+    uses io, mem
+    func net_write(socket: Int, bytes: borrow []u8, at: Int, count: Int, access: cap.io) -> Int
+    as transfer(1, 0)
+    uses io, mem
+    func net_send(socket: Int, bytes: borrow []u8, at: Int, count: Int, access: cap.io) -> Int
+    as transfer(1, 1)
+    uses io, mem
+
+@cfg(runtime = "linked")
+extern "tetra":
+    func net_read(socket: Int, bytes: inout []u8, at: Int, count: Int, access: cap.io) -> Int
+    as descriptor(18, 5)
+    uses io, mem
+    func net_recv(socket: Int, bytes: inout []u8, at: Int, count: Int, access: cap.io) -> Int
+    as descriptor(19, 5)
+    uses io, mem
+    func net_write(socket: Int, bytes: borrow []u8, at: Int, count: Int, access: cap.io) -> Int
+    as descriptor(20, 5)
+    uses io, mem
+    func net_send(socket: Int, bytes: borrow []u8, at: Int, count: Int, access: cap.io) -> Int
+    as descriptor(21, 5)
     uses io, mem

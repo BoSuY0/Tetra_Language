@@ -19,7 +19,7 @@ pub const ABSENT: Int = -2
 
 // The place of a value that enters a block.
 pub func entrance(b: Int, v: Int) -> Int:
-    if v > shared || get(sets, sets_of(b, ENTERS) + (v >> 5)) >> (v & 31) & 1 == 0:
+    if v > shared || get(sets, sets_of(b, ENTERS) + (v >> 5) * stride) >> (v & 31) & 1 == 0:
         return ABSENT
     let at = part(b, FROM) * 4
     var s = known(v, FIRST)

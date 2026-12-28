@@ -20,12 +20,16 @@ var thrown: [65536]Int
 var observable: [65536]Int
 var flags: [65536]u8
 var inputs: ptr
-var values: [512]Int
-var guards: [2048]Int
-var short_value: [2048]Int
+var values: column.Table
+var guards: column.Table
+var short_value: column.Table
 var arity: Int
 var hidden: Int
 var locals: Int
+// The most values that an instruction of the function leaves on the stack.
+var deepest: Int
+// Each block has a row with the sources of every local and operand.
+const PLACES: Int = 536870910
 var top: Int
 var control: Int
 // Interface summaries need 30 argument bits and one implicit-flow bit.
@@ -34,9 +38,9 @@ const SECRET: Int = ~2147483647
 var checking: Bool
 var private_bytes: Bool
 var prohibited: ptr
-var receivers: [512]Int
+var receivers: column.Table
 var aliases: ptr
-var targets: [512]Int
+var targets: column.Table
 pub const IMPLICIT: Int = 1073741824
 const PARAMETERS: Int = 1073741823
 const OUTPUT: Int = 1
@@ -88,9 +92,9 @@ uses io:
     var changed = false
     var j: Int = 0
     while j < top:
-        let slot = block * 512 + j
+        let slot = block * (locals + deepest) + j
         let current = column.read(inputs, slot)
-        var combined = current | values[j]
+        var combined = current | column.at(values, j)
         // A selected expression can cross the join on the stack,
         // without a SAVE. Do not mark independent constants passed to
         // helpers inside the arm as though they were the selected value.
@@ -101,7 +105,7 @@ uses io:
             column.write(inputs, slot, combined)
         if !checking && j >= locals:
             let prior = column.read(aliases, slot)
-            var next = receivers[j] + 1
+            var next = column.at(receivers, j) + 1
             if next == 0 || prior != 0 && prior != next:
                 next = -1
             if prior != next:
@@ -135,16 +139,14 @@ uses io:
     var i: Int = 0
     while i < n:
         if filter == -1 || filter & parameter(i) != 0:
-            mask = mask | values[top + i]
+            mask = mask | column.at(values, top + i)
         i += 1
     return mask
 
 func push(mask: Int) -> Int
 uses io:
-    if top >= 512:
-        return compiler_errors.fail("interface: expression limit")
-    values[top] = mask
-    receivers[top] = -1
+    column.put(values, top, mask)
+    column.put(receivers, top, -1)
     top += 1
     return mask
 
@@ -154,10 +156,10 @@ func assign(id: Int, n: Int) -> Int
 uses io:
     let source = pop(1, -1)
     pop(n - 1, -1)
-    let dest = receivers[top]
+    let dest = column.at(receivers, top)
     if dest < 0 || dest < arity && sym.mode(id, dest) == 2:
         return visible(id, source)
-    values[dest] = values[dest] | source | control
+    column.put(values, dest, column.at(values, dest) | source | control)
     return 0
 
 func invoke(id: Int, callee: Int, n: Int) -> Int
@@ -185,17 +187,17 @@ func callbacks(id: Int) -> Int
 uses io:
     var i = 0
     while i < locals:
-        targets[i] = 0
+        column.put(targets, i, 0)
         i += 1
     var pc = sym.value(id) + 1
     while pc < ir.pc() && ir.op(pc) != ir.ENTER:
         let op = ir.op(pc)
         if ir.arg(pc) < 0 && (op == ir.SAVE || op == ir.REF || op == ir.INC):
             let index = slot(ir.arg(pc))
-            if targets[index] == 0 && op == ir.SAVE && ir.op(pc - 1) == ir.FUNCTION:
-                targets[index] = ir.arg(pc - 1)
+            if column.at(targets, index) == 0 && op == ir.SAVE && ir.op(pc - 1) == ir.FUNCTION:
+                column.put(targets, index, ir.arg(pc - 1))
             else:
-                targets[index] = -1
+                column.put(targets, index, -1)
         pc += 1
     return pc
 
@@ -228,20 +230,20 @@ uses io:
         if a == 8 * (sym.parameter_base(id) + 1):
             return push(0)
         let local = slot(a)
-        push(values[local])
-        receivers[top - 1] = local
-        if receivers[local] >= 0:
-            receivers[top - 1] = receivers[local]
-        return values[local]
+        push(column.at(values, local))
+        column.put(receivers, top - 1, local)
+        if column.at(receivers, local) >= 0:
+            column.put(receivers, top - 1, column.at(receivers, local))
+        return column.at(values, local)
     if tag == ir.SAVE:
         let dest = slot(a)
-        values[dest] = pop(1, -1) | control
-        receivers[dest] = -1
+        column.put(values, dest, pop(1, -1) | control)
+        column.put(receivers, dest, -1)
         if b == ir.UPDATE_BASE:
-            receivers[dest] = receivers[top]
+            column.put(receivers, dest, column.at(receivers, top))
         return 0
     if tag == ir.INC:
-        values[slot(a)] = values[slot(a)] | control
+        column.put(values, slot(a), column.at(values, slot(a)) | control)
         return 0
     if tag == ir.IMM || tag == ir.TEXT || tag == ir.WIDE || tag == ir.BUFFER:
         return push(0)
@@ -293,9 +295,9 @@ uses io:
         if tag == ir.SETFIELD || tag == ir.REPLACE_SLICE:
             let updated = pop(1, -1)
             pop(1, -1)
-            let base0 = receivers[top]
+            let base0 = column.at(receivers, top)
             if base0 >= arity:
-                values[base0] |= updated | control
+                column.put(values, base0, column.at(values, base0) | (updated | control))
             return 0
         if tag == ir.RECORD && sym.kind(b) == sym.OUTCOME:
             // Only the error projection contributes to the throws contract.
@@ -308,9 +310,9 @@ uses io:
         if tag == ir.FUNCTION:
             return push(0)
         if tag == ir.DYNAMIC && top > locals + b:
-            let index = receivers[top - b - 1]
-            if index >= arity && targets[index] > 0:
-                let callee = targets[index]
+            let index = column.at(receivers, top - b - 1)
+            if index >= arity && column.at(targets, index) > 0:
+                let callee = column.at(targets, index)
                 if ir.needed(callee) && sym.size(callee) == b:
                     let result = invoke(id, callee, b)
                     pop(2, -1)
@@ -350,9 +352,9 @@ uses io:
         return push(drain(pc))
     if tag == ir.INDEX:
         let indexed = drain(pc) | IMPLICIT
-        let base = receivers[top]
+        let base = column.at(receivers, top)
         push(indexed)
-        receivers[top - 1] = base
+        column.put(receivers, top - 1, base)
         return indexed
     if tag == ir.BINARY || tag == ir.OFFSET || tag == ir.LESS || tag == ir.ROTATE ||
        tag == ir.EQUAL_TAG:
@@ -391,7 +393,7 @@ uses io:
     // Unclassified operations must not produce an optimistic public claim.
     note(id, UNKNOWN | OUTPUT)
     let next = locals + stack.height(pc + 1)
-    if next < locals || next > 512:
+    if next < locals || next > locals + deepest:
         return compiler_errors.fail("interface: invalid expression depth")
     if checking && tag != ir.WIPE && tag != ir.REQUIRE_CONSENT && tag != ir.TAKE_TOKEN &&
        tag != ir.PACK_TOKEN && tag != ir.FUNCTION && tag != ir.IMPORT:
@@ -420,28 +422,28 @@ uses io:
     control = 0
     var i: Int = 1
     while i < n:
-        if guards[i] & ~IMPLICIT != 0 && ssa.inside(b, i):
-            control = control | guards[i] | IMPLICIT
+        if column.at(guards, i) & ~IMPLICIT != 0 && ssa.inside(b, i):
+            control = control | column.at(guards, i) | IMPLICIT
         i += 1
     var pc = ssa.start(b)
     top = locals + stack.height(pc)
-    if top < locals || top > 512:
+    if top < locals || top > locals + deepest:
         compiler_errors.fail("interface: invalid entry stack")
     i = 0
     while i < top:
-        values[i] = column.read(inputs, b * 512 + i)
-        receivers[i] = -1
+        column.put(values, i, column.read(inputs, b * (locals + deepest) + i))
+        column.put(receivers, i, -1)
         if !checking && i >= locals:
-            let source = column.read(aliases, b * 512 + i)
+            let source = column.read(aliases, b * (locals + deepest) + i)
             if source > 0 && source <= locals:
-                receivers[i] = source - 1
+                column.put(receivers, i, source - 1)
         i += 1
     while pc < ssa.stop(b):
         step(id, pc)
         pc += 1
     let value = step(id, pc)
-    if short_value[b] != 0 && top > locals:
-        values[top - 1] = values[top - 1] | short_value[b]
+    if column.at(short_value, b) != 0 && top > locals:
+        column.put(values, top - 1, column.at(values, top - 1) | column.at(short_value, b))
     if ir.op(pc) == ir.RET:
         return false
     var changed = forward(ssa.target(b, false))
@@ -454,21 +456,32 @@ uses io:
             // Several paths can meet in one constant. Keep the sources of all of
             // them: with only the last one the walk would never settle.
             let child = ssa.target(b, ir.op(pc) == ir.FALSE)
-            if short_value[child] | value != short_value[child]:
-                short_value[child] |= value
+            if column.at(short_value, child) | value != column.at(short_value, child):
+                column.put(short_value, child, column.at(short_value, child) | value)
                 changed = true
-        if guards[b] != value:
-            guards[b] = value
+        if column.at(guards, b) != value:
+            column.put(guards, b, value)
             changed = true
         if forward(ssa.target(b, true)):
             changed = true
     return changed
 
+// The table without its old entries. A large one gets new pages, which are empty.
+func cleared(table: ptr, n: Int) -> ptr
+uses io:
+    let nil: ptr = 0
+    if n > 65536:
+        column.release(table)
+        return column.reserve(n)
+    if table == nil:
+        return column.reserve(65536)
+    for i in 0..<n:
+        column.set(table, i, 0)
+    return table
+
 func infer(id: Int) -> Bool
 uses io:
     arity = sym.size(id)
-    if arity > 30 && !checking:
-        compiler_errors.fail("interface: too many parameters")
     hidden = sym.parameter_base(id) - arity - 1
     locals = arity + ir.arg(sym.value(id)) / 8
     // Both privacy passes analyze flow, including exhaustive matches whose
@@ -479,18 +492,23 @@ uses io:
         callbacks(id)
     var i: Int = 0
     while i < n:
-        guards[i] = 0
-        short_value[i] = 0
+        column.put(guards, i, 0)
+        column.put(short_value, i, 0)
         i += 1
-    i = 0
-    while i < n * 512:
-        column.write(inputs, i, 0)
-        if !checking:
-            column.write(aliases, i, 0)
-        i += 1
+    deepest = 0
+    var pc = sym.value(id) + 1
+    while pc < ir.pc() && ir.op(pc) != ir.ENTER:
+        if stack.height(pc) > deepest:
+            deepest = stack.height(pc)
+        pc += 1
+    if n >= PLACES / (locals + deepest + 1):
+        return lex.error(sym.token(id), "the function is too large for a proof of its flows") != 0
+    inputs = cleared(inputs, n * (locals + deepest))
+    if !checking:
+        aliases = cleared(aliases, n * (locals + deepest))
     i = 0
     while i < arity:
-        column.write(inputs, 512 + i, parameter(i))
+        column.write(inputs, locals + deepest + i, parameter(i))
         i += 1
     let prior = results[id]
     let old_flags = flags[id]
@@ -511,9 +529,6 @@ uses io:
 
 pub func analyze() -> Int
 uses io:
-    inputs = column.reserve(1048576)
-    if !checking:
-        aliases = column.reserve(1048576)
     var changed = true
     while changed:
         changed = false

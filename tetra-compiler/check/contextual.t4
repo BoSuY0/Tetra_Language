@@ -1,4 +1,5 @@
-// Resolve only the result needed to specialize a generic trailing callback.
+// Resolve only the result needed to specialize a generic callback. The input is the literal, whose
+// parameters are known.
 // The regular expression pass checks the complete body in its own lexical
 // scope. Never emit speculative code or consume caller-owned values here.
 module check.contextual
@@ -99,10 +100,11 @@ uses io:
         return decimal.type_of(t)
     if lex.kind(t) == 5:
         return sym.CHAR
-    if input != 0 && lex.eq(t, "it"):
-        return input
-    if lex.kind(t) != 1 || lex.is(t, lex.NONE):
+    if lex.kind(t) != 1 || lex.is(t, lex.NONE) || lex.reserved(t):
         return 0
+    let given = sym.field_index(input, t)
+    if given >= 0:
+        return sym.argtype(input, given)
     var unit = sym.owner(sym.current())
     var name = t
     if lex.is(lex.at(), lex.DOT) && !sym.local_name(t) && catalog.resolve(unit, t) != 0:

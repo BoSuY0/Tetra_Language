@@ -2,6 +2,7 @@
 // Moves clear the source slot. Cleanup always runs, including on a throw.
 module check.raw_owners
 
+import base.column as column
 import check.lexer as lex
 import check.cleanup as cleanup
 import check.code as ir
@@ -11,13 +12,14 @@ import check.loans as loans
 import check.raw as raw
 import check.symbols as sym
 
-var returned: [4096]Int
-var parents: [4096]Int
+var returned: column.Table
+var parents: column.Table
 var temporary: Int
 
-pub func capture(local: Int, slot: Int) -> Int:
-    returned[local - 65536] = sym.token(local)
-    parents[local - 65536] = slot
+pub func capture(local: Int, slot: Int) -> Int
+uses io:
+    column.put(returned, local - 65536, sym.token(local))
+    column.put(parents, local - 65536, slot)
     return local
 
 func clear(slot: Int) -> Int
@@ -33,14 +35,14 @@ uses io:
     if id <= 65536 || !raw.handle(ty):
         return lex.ownership(t, "expected a local raw owner")
     let index = id - 65536
-    let rejected = returned[index] == sym.token(id)
+    let rejected = column.at(returned, index) == sym.token(id)
     if rejected && !retry:
         return lex.ownership(t, "a rejected owner may only be dropped or retried")
     loans.take(id, t, 3, mark)
     ir.emit(ir.LOCAL, sym.value(id), 0)
     clear(sym.value(id))
     if rejected:
-        ir.emit(ir.LOCAL, parents[index], 0)
+        ir.emit(ir.LOCAL, column.at(parents, index), 0)
         ir.emit(ir.IMM, 0, 0)
         ir.emit(ir.SETFIELD, 1, 0)
     return ty
@@ -145,7 +147,7 @@ uses io:
         ir.emit(ir.IMM, 0, 0)
         ir.emit(ir.SETFIELD, 1, 0)
     else:
-        move(id, t, true, loans.mark())
+        move (id, t, true, loans.mark())
         if ty == raw.OWNER:
             ir.emit(ir.RAW_DROP, 0, 0)
         else:
@@ -161,7 +163,7 @@ uses io:
     let token = sym.reserve(8)
     ir.emit(ir.SAVE, token, 0)
     let owner = sym.reserve(8)
-    move(id, t, true, loans.mark())
+    move (id, t, true, loans.mark())
     ir.emit(ir.SAVE, owner, 0)
     ir.emit(ir.LOCAL, token, 0)
     let denied = ir.emit(ir.FALSE, 0, 0)

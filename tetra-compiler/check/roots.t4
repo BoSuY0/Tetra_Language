@@ -105,11 +105,9 @@ uses io:
     var given = false
     while i < sym.size(factory):
         let item = sym.argtype(factory, i)
-        // A borrowed flat slice cannot leave through an owning result.
-        let flat = sym.flat_slice(item)
+        // A borrowed value cannot leave through an owning result.
         given = given || sym.callable(item)
-        if !sym.scalar(item) && !flat && !sym.callable(item) ||
-           (item == 3 || flat) && sym.mode(factory, i) != 1:
+        if sym.mode(factory, i) != 1 && !sym.callable(item) && (!sym.scalar(item) || item == 3):
             return lex.ownership(t, "global producer requires scalar or borrowed inputs")
         i += 1
     if given:
@@ -183,6 +181,8 @@ uses io:
     if count == 0:
         return 0
     let main_id = sym.entry()
+    if main_id == 0 && (host.check_only() || host.check_program()):
+        return 0
     if main_id == 0:
         return lex.ownership(sym.token(binding(1)), "owned globals require an executable entry")
     var caller = 0

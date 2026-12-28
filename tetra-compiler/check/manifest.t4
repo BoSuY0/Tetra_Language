@@ -454,7 +454,10 @@ uses io:
         var key = start
         while lex.kind(key) != 0 && !lex.eq(key, "entry"):
             key += 1
-        if lex.kind(key) == 0 || lex.kind(key + 1) != 3:
+        if lex.kind(key) == 0:
+            let msg = "Capsule.t4 has no entry, and the module name does not match the file: "
+            return errors.failure(msg, finder.entry_stem())
+        if lex.kind(key + 1) != 3:
             return errors.fail("invalid adjacent Capsule.t4 entry")
         if !finder.matches_entry(lex.begin(key + 1) + 1, lex.end(key + 1) - 1):
             return -1

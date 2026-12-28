@@ -1,0 +1,269 @@
+// Where somebody can still read an object: between an instruction that writes it and the last one
+// that can read this value, on every way. These places are a list of spans in the order of the
+// program. Two objects can share bytes if no instruction belongs to spans of both.
+module opt.slots
+
+// Of each block: its first instruction, and where it goes to.
+const BEGINS: Int = 0
+const GOES: Int = 1
+const TURNS: Int = 2
+const BLOCK: Int = 3
+var blocks: ptr
+var block_count: Int
+var block_of: ptr
+// The sets of each block: objects that it reads before it fills them, those that it fills, those
+// that a block behind it can read, those that it names, and those that a block in front of it
+// names. An operation that gets an address can write there, and nobody reads an object in front of
+// the first write.
+const NEEDS: Int = 0
+const GETS: Int = 1
+const WANTED: Int = 2
+const WRITES: Int = 3
+const ENTERS: Int = 4
+const SETS: Int = 5
+var sets: ptr
+var width: Int
+// A span: its first and its last instruction, and the next span of the object.
+const FROM: Int = 0
+const TO: Int = 1
+const LATER: Int = 2
+const SPAN: Int = 3
+var spans: ptr
+var span_count: Int
+// Copies of a whole object: the instruction, the source and the target.
+const MOVE: Int = 3
+var moves: ptr
+var move_count: Int
+// The events mark the sets of the blocks first, and then they make the spans.
+var spanning: Bool
+
+func member(b: Int, which: Int, o: Int) -> Bool:
+    return get(sets, (b * SETS + which) * width + (o >> 5)) >> (o & 31) & 1 != 0
+
+func include(b: Int, which: Int, o: Int) -> Int:
+    let at = (b * SETS + which) * width + (o >> 5)
+    return set(sets, at, get(sets, at) | 1 << (o & 31))
+
+func span(n: Int, name: Int) -> Int:
+    return get(spans, n * SPAN + name)
+
+// A new span at the end of the list.
+func open_span(o: Int, i: Int) -> Int
+uses io:
+    span_count += 1
+    if (span_count + 1) * SPAN > get(spans, -1):
+        spans = grown(spans, (span_count + 1) * SPAN)
+    set(spans, span_count * SPAN + FROM, i)
+    set(spans, span_count * SPAN + TO, i)
+    set(spans, span_count * SPAN + LATER, 0)
+    if object(o, FIRST) == 0:
+        assign(o, FIRST, span_count)
+    else:
+        set(spans, object(o, LAST) * SPAN + LATER, span_count)
+    assign(o, LAST, span_count)
+    return span_count
+
+// The value that the object has at this instruction came from the instruction in front of it, or it
+// starts here.
+func stay(o: Int, i: Int) -> Int
+uses io:
+    let last = object(o, LAST)
+    if last != 0 && span(last, TO) >= i - 1:
+        return set(spans, last * SPAN + TO, i)
+    return open_span(o, i)
+
+// Somebody needs what this block already had in the object.
+func reach(o: Int, b: Int, i: Int) -> Int
+uses io:
+    let last = object(o, LAST)
+    if last != 0 && span(last, TO) >= get(blocks, b * BLOCK + BEGINS) - 1:
+        return set(spans, last * SPAN + TO, i)
+    return open_span(o, i)
+
+// What the event does with one of its objects.
+func happen(kind: Int, i: Int, o: Int) -> Int
+uses io:
+    if object(o, PINNED) != 0:
+        return 0
+    let b = get(block_of, i - head)
+    if spanning && kind == FILLS:
+        return open_span(o, i)
+    if spanning:
+        return reach(o, b, i)
+    if kind == FILLS:
+        include(b, GETS, o)
+    else if !member(b, GETS, o):
+        include(b, NEEDS, o)
+    include(b, WRITES, o)
+    return i
+
+func happen_all(kind: Int, i: Int, n: Int) -> Int
+uses io:
+    let some = node_part(root(n), ITEM)
+    if some == 0:
+        return 0
+    happen(kind, i, some)
+    var o = object(some, NEXT)
+    while o != some:
+        happen(kind, i, o)
+        o = object(o, NEXT)
+    return o
+
+func replay_event(k: Int) -> Int
+uses io:
+    let i = get(events, k * EVENT)
+    let kind = get(events, k * EVENT + 1)
+    let what = get(events, k * EVENT + 2)
+    if kind != READS_CLASS && kind != READS_ALL:
+        return happen(kind, i, what)
+    var at = root(what)
+    happen_all(kind, i, at)
+    // The classes behind it end with one that names itself or nothing.
+    while kind == READS_ALL && node_part(at, HOLDS) != 0:
+        let next = root(node_part(at, HOLDS))
+        if next == at || next == root(OUTSIDE):
+            return i
+        at = next
+        happen_all(kind, i, at)
+    return i
+
+func find_blocks() -> Int
+uses io:
+    block_of = fitted(block_of, tail - head + 1)
+    blocks = fitted(blocks, 4096)
+    block_count = 0
+    var starts = true
+    for i in head..<tail:
+        if starts || get(source_of, i - head) != 0:
+            if (block_count + 1) * BLOCK > get(blocks, -1):
+                blocks = grown(blocks, (block_count + 1) * BLOCK)
+            set(blocks, block_count * BLOCK + BEGINS, i)
+            block_count += 1
+        set(block_of, i - head, block_count - 1)
+        starts = ir.leaves(ir.op(i))
+    for b in 0..<block_count:
+        var last = tail - 1
+        if b + 1 < block_count:
+            last = get(blocks, (b + 1) * BLOCK + BEGINS) - 1
+        let tag = ir.op(last)
+        var next = b + 1
+        var other = NOWHERE
+        if tag == ir.JUMP || tag == ir.RET || next == block_count:
+            next = NOWHERE
+        if ir.branches(tag) && ir.arg(last) < tail:
+            other = get(block_of, ir.arg(last) - head)
+        set(blocks, b * BLOCK + GOES, next)
+        set(blocks, b * BLOCK + TURNS, other)
+    return block_count
+
+func want(b: Int, next: Int, word: Int) -> Int:
+    if next == NOWHERE:
+        return 0
+    let at = next * SETS
+    return get(sets, (at + NEEDS) * width + word) |
+        get(sets, (at + WANTED) * width + word) & ~get(sets, (at + GETS) * width + word)
+
+// Follow the needs against the ways of the program and the writes along them.
+func spread() -> Int:
+    var again = true
+    while again:
+        again = false
+        var b = block_count
+        while b > 0:
+            b -= 1
+            for word in 0..<width:
+                let at = (b * SETS + WANTED) * width + word
+                let old = get(sets, at)
+                let next = old | want(b, get(blocks, b * BLOCK + GOES), word) |
+                    want(b, get(blocks, b * BLOCK + TURNS), word)
+                if next != old:
+                    set(sets, at, next)
+                    // Only a way back leads to a block that is done already.
+                    again = loops
+    again = true
+    while again:
+        again = false
+        for b in 0..<block_count:
+            for name in GOES..<(TURNS + 1):
+                let to = get(blocks, b * BLOCK + name)
+                if to == NOWHERE:
+                    continue
+                for word in 0..<width:
+                    let at = (to * SETS + ENTERS) * width + word
+                    let next = get(sets, at) | get(sets, (b * SETS + ENTERS) * width + word) |
+                        get(sets, (b * SETS + WRITES) * width + word)
+                    if next != get(sets, at):
+                        set(sets, at, next)
+                        again = loops
+    return width
+
+// The objects that have a value at the start of a block which somebody reads later, or at its end.
+func alive(b: Int, word: Int, ends: Bool) -> Int:
+    let at = b * SETS
+    let enters = get(sets, (at + ENTERS) * width + word)
+    let wanted = get(sets, (at + WANTED) * width + word)
+    if ends:
+        return wanted & (enters | get(sets, (at + WRITES) * width + word))
+    return enters & (get(sets, (at + NEEDS) * width + word) |
+        wanted & ~get(sets, (at + GETS) * width + word))
+
+func stay_all(b: Int, i: Int, ends: Bool) -> Int
+uses io:
+    for word in 0..<width:
+        var bits = alive(b, word, ends)
+        while bits != 0:
+            var bit = 0
+            while bits >> bit & 1 == 0:
+                bit += 1
+            bits = bits & (bits - 1)
+            if ends:
+                reach(word * 32 + bit, b, i)
+            else:
+                stay(word * 32 + bit, i)
+    return i
+
+func make_spans() -> Int
+uses io:
+    spans = fitted(spans, 4096)
+    span_count = 0
+    spanning = true
+    var k = 0
+    for b in 0..<block_count:
+        var last = tail - 1
+        if b + 1 < block_count:
+            last = get(blocks, (b + 1) * BLOCK + BEGINS) - 1
+        stay_all(b, get(blocks, b * BLOCK + BEGINS), false)
+        while k < event_count && get(events, k * EVENT) <= last:
+            replay_event(k)
+            k += 1
+        stay_all(b, last, true)
+    spanning = false
+    return span_count
+
+func pin_objects() -> Int:
+    var header = sym.first_header(function)
+    while header != 0:
+        // The headers of lists start with zeros, and tools can read them at any time.
+        assign(get(word_objects, -sym.header_offset(header) >> 3), PINNED, 1)
+        header = sym.next_header(header)
+    var loose = 0
+    for o in 1..<(object_count + 1):
+        if outside(object(o, CLASS)):
+            assign(o, PINNED, 1)
+        if object(o, PINNED) == 0:
+            loose += 1
+    return loose
+
+func find_lives() -> Int
+uses io:
+    if pin_objects() == 0:
+        return 0
+    find_blocks()
+    width = (object_count >> 5) + 1
+    sets = fitted(sets, block_count * SETS * width)
+    for k in 0..<(block_count * SETS * width):
+        set(sets, k, 0)
+    for k in 0..<event_count:
+        replay_event(k)
+    spread()
+    return make_spans()

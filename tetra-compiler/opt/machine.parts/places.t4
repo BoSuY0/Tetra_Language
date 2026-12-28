@@ -22,6 +22,9 @@ var step_from: Int
 var step_to: Int
 var step_value: Int
 
+// The values that have more than one place.
+var mixed: ptr
+
 // Whether a home gets its value at every definition or when the value leaves its register. In a
 // loop with a call on a rare path the second one is cheaper.
 func choose_homes() -> Int:
@@ -124,11 +127,10 @@ uses io:
     if end_count + shared > get(ends, -1):
         ends = grown(ends, end_count + shared)
     let from = row(sets, sets_of(b, which))
-    let mixed = row(sets, sets_of(block_count, NEEDED))
     let table = row(ends, 0)
     var n = begin
     for word in 0..<width:
-        var bits = of(from, word) & of(mixed, word)
+        var bits = of(from, word * stride) & get(mixed, word)
         while bits != 0:
             let one = span_at(word * 32 + lowest(bits), at)
             var where = NOWHERE
@@ -156,9 +158,7 @@ uses io:
     ends = fitted(ends, 1024)
     end_count = 0
     moves = fitted(moves, (value_count + 32) * STEP)
-    let mixed = row(sets, sets_of(block_count, NEEDED))
-    for word in 0..<width:
-        fill(mixed, word, 0)
+    mixed = cleared(mixed, width)
     var any = false
     var owner = row(values, 0)
     for v in 1..<(value_count + 1):
@@ -177,7 +177,7 @@ uses io:
             if v <= shared:
                 any = true
                 let word = v >> 5
-                fill(mixed, word, of(mixed, word) | 1 << (v & 31))
+                set(mixed, word, get(mixed, word) | 1 << (v & 31))
     if !any:
         return 0
     for b in 0..<block_count:
@@ -210,14 +210,13 @@ pub func cross(b: Int, to: Int) -> Int:
     move_count = 0
     if end_count == 0 || part(to, ENTRY) == QUIET:
         return 0
-    let mixed = row(sets, sets_of(block_count, NEEDED))
     let leaves = row(sets, sets_of(b, LEAVES))
     let enters = row(sets, sets_of(to, ENTERS))
     var here = row(ends, part(b, EXIT))
     var there = row(ends, part(to, ENTRY))
     for word in 0..<width:
-        var bits = of(leaves, word) & of(mixed, word)
-        let wanted = of(enters, word)
+        var bits = of(leaves, word * stride) & get(mixed, word)
+        let wanted = of(enters, word * stride)
         while bits != 0:
             // Every value that enters a block leaves the ones in front of it.
             if wanted & bits & -bits != 0:
@@ -240,7 +239,7 @@ pub func harmless(b: Int, to: Int) -> Bool:
     let enters = row(sets, sets_of(to, ENTERS))
     let at = part(b, TO) * 4 - 1
     for word in 0..<width:
-        var bits = of(enters, word)
+        var bits = of(enters, word * stride)
         while bits != 0:
             let r = whereabouts(word * 32 + lowest(bits), at)
             if r >= 0 && targets >> r & 1 != 0:

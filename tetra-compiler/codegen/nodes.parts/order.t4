@@ -2,7 +2,7 @@
 // ways that only choose a constant belong to rare cases: a wrong index, a missing table, an
 // empty list. Such a block does not stand in the middle of the other way but behind the next
 // jump, so the ordinary case runs on without a jump of its own.
-module codegen.x64
+module codegen.nodes
 
 // So many nodes can stand between a block and its new place. The jumps there stay short then.
 const NEAR_NODES: Int = 24
@@ -23,7 +23,7 @@ var firsts: ptr
 func find_firsts(entry: Int) -> Int
 uses io:
     let blocks = machine.blocks_count()
-    firsts = with_room(firsts, blocks + 1)
+    firsts = short.with_room(firsts, blocks + 1)
     var first = entry + 1
     for b in 0..<blocks:
         column.set(firsts, b, first)
@@ -142,12 +142,12 @@ uses io:
     sunk = false
     if host.debug() || host.memory_holders():
         return false
-    ranks = with_room(ranks, blocks)
+    ranks = short.with_room(ranks, blocks)
     for b in 0..<blocks:
         column.set(ranks, b, 0)
     if !find_rare() || !keep_far():
         return false
-    order = with_room(order, blocks)
+    order = short.with_room(order, blocks)
     var k = 0
     var waits = 0
     for b in 0..<blocks:

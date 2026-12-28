@@ -37,11 +37,14 @@ var dependency_origin: Int
 var prefix: Int
 var path_size: Int
 var root_scratch: [4096]u8
+var kept_paths: [8192]u8
 var adjacent: Bool
 var resolved: Int
 var opened: Int
 var virtual_input: Int
 var file_count: Int
+// The path of the source that was read last.
+var last_file: Int
 var filenames: [MODULES + 1]Int
 var test_path: [4096]u8
 var test_base: [4096]u8
@@ -436,6 +439,36 @@ uses io:
         return errors.failure("unexpected compiler asset digest: ", name)
     return start
 
+// Read a pinned file while a module of the program is being read. Its path stays the present one.
+pub func aside(row: borrow String) -> Int
+uses io:
+    // The caller can be an interface, but this file is none.
+    interface_file = false
+    let kept_resolved = resolved
+    keep(path, 0)
+    keep(module_path, 1)
+    let start = verified(row)
+    restore(path, 0)
+    restore(module_path, 1)
+    resolved = kept_resolved
+    return start
+
+func keep(text: borrow []u8, slot: Int) -> Int:
+    var i = 0
+    while text[i] != 0:
+        kept_paths[slot * 4096 + i] = text[i]
+        i += 1
+    kept_paths[slot * 4096 + i] = 0
+    return i
+
+func restore(text: inout []u8, slot: Int) -> Int:
+    var i = 0
+    while kept_paths[slot * 4096 + i] != 0:
+        text[i] = kept_paths[slot * 4096 + i]
+        i += 1
+    text[i] = 0
+    return i
+
 // Whether the source that was read last, from an offset on, is the pinned file of a row.
 pub func pinned(offset: Int, row: borrow String) -> Bool
 uses io:
@@ -456,6 +489,8 @@ uses io:
         data = bundle.lookup(name)
     if fd < 0 && data.len == 0:
         fd = nearby_source()
+    if host.debug():
+        last_file = corpus.stored(name)
     corpus.locate_file(name, wire.text_view(""))
     if fd >= 0:
         return corpus.read_source(fd)
@@ -878,6 +913,12 @@ uses io:
     if host.debug():
         if file_count == MODULES || corpus.length() > 16777216 - 4096:
             return errors.fail("debug source path limit")
-        file_count += 1
-        filenames[file_count] = corpus.stored(path_view())
-    return file_count
+        last_file = corpus.stored(path_view())
+    return last_file
+
+// A module has the same number in the debug information as in the compiler.
+pub func number_file(id: Int) -> Int:
+    if host.debug():
+        filenames[id] = last_file
+        file_count = id
+    return id

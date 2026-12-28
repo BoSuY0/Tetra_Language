@@ -164,7 +164,8 @@ func chained(got: Int) -> Int:
     let exports = bin.pos()
     return data_command(0x80000033u32 as Int, exports, trie.emit())
 
-func symbols() -> Int:
+func symbols() -> Int
+uses io:
     let table = command(2, 24)
     let at = bin.pos()
     bin.patch(table + 8, at)

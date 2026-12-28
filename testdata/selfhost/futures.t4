@@ -5,6 +5,23 @@ uses actors, runtime:
     let pause = core.yield()
     return 1000 * a + 100 * b + 10 * c + d + pause
 
+// Words of 32 and of 64 bits, and more of them than a processor with small registers can take.
+async func wide(n: Int, a: i64, k: u8, b: u64) -> i64
+uses actors, runtime:
+    var sum = a
+    for turn in 0..<n:
+        sum = sum * 3i64 + (k as i64)
+        if core.yield() != 0:
+            return 0i64
+    return sum ^ (b as i64)
+
+func read_wide(result: FutureResult<i64>) -> i64:
+    match result:
+    case FutureResult<i64>.ready(value):
+        return value
+    case _:
+        return -1i64
+
 func read(result: FutureResult<Int>) -> Int:
     match result:
     case FutureResult<Int>.ready(value):
@@ -26,6 +43,13 @@ uses actors, runtime, tasks:
         return 2
     if core.task_scope_close(second) != 0:
         return 3
+    let words = core.task_scope_open(-1)
+    let d = core.start_async(words, wide(2, -5000000000i64, 200u8, 0xf000000000000001u64))
+    let e = core.start_async(words, wide(0, 5000000000i64, 0u8, 0u64))
+    if read_wide(await d) != 1152921459606847777i64 || read_wide(await e) != 5000000000i64:
+        return 6
+    if core.task_scope_close(words) != 0:
+        return 7
     let third = core.task_scope_open(-1)
     let c = core.start_async(third, combine(9, 8, 7, 6))
     if read(await b) != -1 || read(await c) != 9876:

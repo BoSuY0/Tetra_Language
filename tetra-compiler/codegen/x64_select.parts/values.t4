@@ -72,8 +72,9 @@ uses io:
 
 func push_place(base0: Int, index: Int, scale: Int, offset: Int) -> Int
 uses io:
-    if base0 == STATIC && index != 0:
-        // A static address counts from the instruction. No index fits beside that.
+    if base0 == STATIC && (index != 0 && !halved || addressing.far()):
+        // A static address of x64 counts from the instruction. No index fits beside that, and it
+        // can be too far away.
         let v = make(ADDRESS, 0, STATIC, 0, 0, offset)
         return push_form(PLACE, v, index, scale, 0, 0)
     return push_form(PLACE, base0, index, scale, offset, 0)
@@ -261,6 +262,14 @@ uses io:
     return emit(code, result, left, operand(p, WHOLE), operand(p, PART),
                 operand(p, TIMES) * SCALE + kind, operand(p, PLUS) + offset)
 
+// How to read the first word of a header or, in front of it, the length.
+func header_kind(offset: Int) -> Int:
+    if !halved:
+        return LONG
+    if offset < 0:
+        return SIGNED_WORD
+    return WORD
+
 func load_place(p: Int, offset: Int, kind: Int, place: Int) -> Int
 uses io:
     let v = machine.value()
@@ -347,6 +356,8 @@ uses io:
 
 func pile(p: Int) -> Int
 uses io:
+    if halved && operand(p, FORM) == FIXED:
+        return emit(PUSH_CONSTANT, 0, 0, 0, 0, operand(p, HIGH), operand(p, LOW))
     if fixed(p):
         return emit(PUSH_CONSTANT, 0, 0, 0, 0, 0, operand(p, LOW))
     if fold_read(p, true, false) != 0:

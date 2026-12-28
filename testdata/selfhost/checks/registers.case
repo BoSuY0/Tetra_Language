@@ -461,3 +461,112 @@ $ small
 +     return 0
 $ tetra run vector.t4
 $ tetra run --checking-registers vector.t4
+= a loop reads a list again after a resize that moves it
+: resized.t4
++ module main
++
++ import lib.core.collections.storage as storage
++
++ func turns(numbers: inout []Int) -> Int
++ uses alloc, mem:
++     var sum = 0
++     for k in 1..<4:
++         sum += numbers[k] * 10 + numbers.len
++         storage.resize<Int>(numbers, numbers.len, numbers.len + 1)
++         numbers[k + 1] = k + 1
++     return sum
++
++ func main() -> Int
++ uses alloc, mem:
++     var numbers = core.make_i32(5)
++     numbers[1] = 1
++     let sum = turns(numbers)
++     if sum != 60 + 18 || numbers.len != 8:
++         return sum
++     return 0
+$ tetra run resized.t4
+= a member that starts inside a word keeps its place in the object
+: parts.t4
++ repr(C, packed) struct Halves:
++     low: u8
++     high: u8
++
++ union Word:
++     bits: u16
++     halves: Halves
++
++ struct Row:
++     a: Int
++     b: Int
++     c: Int
++     d: Int
++     e: Int
++     f: Int
++     g: Int
++     h: Int
++
++ func row(n: Int) -> Row:
++     return Row(a: n, b: n + 1, c: n + 2, d: n + 3, e: n + 4, f: n + 5, g: n + 6, h: n + 7)
++
++ func sum(r: borrow Row, again: Int) -> Int:
++     if again > 0:
++         return sum(row(r.a + 1), again - 1)
++     return r.a + r.b * 2 + r.c * 3 + r.d * 4 + r.e * 5 + r.f * 6 + r.g * 7 + r.h * 8
++
++ func work(n: Int) -> Int:
++     var total = n
++     let first = row(total)
++     unsafe:
++         var one = Word(bits: (total & 65535) as u16)
++         total += one.halves.high as Int
++         one.halves = Halves(low: 6u8, high: 7u8)
++         total += one.bits as Int
++     total += sum(first, 2)
++     let second = row(total)
++     unsafe:
++         var other = Word(bits: (total & 65535) as u16)
++         total += other.halves.high as Int * 1000
++         other.halves = Halves(low: 1u8, high: 2u8)
++         total += sum(second, 1)
++         total += other.bits as Int
++     return total
++
++ func main() -> Int:
++     if work(700) != 1143497:
++         return 1
++     return 0
+$ tetra run parts.t4
+$ tetra run --checking-registers parts.t4
+$ tetra build --target linux-x32 -o parts parts.t4
+= the result of a call that can fail keeps its place while a list ends
+: fails.t4
++ func filled(n: Int) -> []u8
++ uses alloc, mem:
++     if n > 1000:
++         return filled(n - 1)
++     var list = core.make_u8(n % 7 + 1)
++     list[0] = (n & 127) as u8
++     return list
++
++ func replace(v: inout []u8, n: Int) -> Int throws String
++ uses alloc, mem:
++     if n > 100:
++         return try replace(v, n - 1)
++     v = filled(n)
++     return n
++
++ func work(n: Int) -> Int
++ uses alloc, mem:
++     var v = filled(n)
++     let got = catch replace(v, n + 1):
++     case _:
++         0
++     return got
++
++ func main() -> Int
++ uses alloc, mem:
++     for n in 0..<30:
++         if work(n) != n + 1:
++             return 1
++     return 0
+$ tetra run --checking-registers fails.t4

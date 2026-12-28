@@ -2,11 +2,11 @@
 // in EDX:EAX and floating-point returns in ST(0). Tetra uses eight-byte slots.
 module codegen.i386_abi
 
+import codegen.abi as slots
 import codegen.i386_ops as ops
 import codegen.i386_float as floating
 import codegen.i386_linux as linux
 import codegen.i386_storage as arena
-import check.attributes as attrs
 import check.constants as constants
 import check.interfaces as interfaces
 import check.lexer as lex
@@ -109,12 +109,17 @@ uses io:
         bin.pair(0xc9, 0xc3)
     return at
 
-pub func callback(id: Int) -> Int
+// The entry for C of a function whose address the program takes.
+pub func callback_entry(id: Int) -> Int
 uses io:
-    let next = ops.jump()
-    let at = thunk(id, 0)
-    ops.bind(next)
-    ops.constant(at)
+    if slots.thunk(id) == 0:
+        bin.align(16)
+        slots.begin_thunk(id)
+        thunk(id, 0)
+    return slots.thunk(id)
+
+pub func callback(id: Int) -> Int:
+    ops.address(slots.thunk(id))
     return ops.word(0)
 
 // ESI points at the last word of the call, in the private eight-byte slot layout. For a record
@@ -177,8 +182,7 @@ func give(result: Int) -> Int:
 
 // Let EAX point at the cell where the loader puts the address of a C name.
 func cell(id: Int) -> Int:
-    let base = ops.anchor()
-    return bin.word(dynamic.slot(id) - base)
+    return ops.constant(dynamic.slot(id))
 
 // The stack of a new process holds the number of arguments, the arguments, an empty word and
 // then the environment. This is the first code of the image.
@@ -239,8 +243,16 @@ uses io:
     if target == 0:
         return lex.error(sym.token(id), "TOBJ implementation not linked")
     let result = sym.typ(id)
-    bin.triple(0x8d, 0x75, 8)
-    push_arguments(id, sym.size(id), true)
+    let words = slots.words(id)
+    for j in 0..<words:
+        // Some words of the call arrive in registers and have a place in the frame.
+        let place = ops.slot(ir.argument_place(j))
+        bin.pair(0xff, 0xb5)
+        bin.word(place + 4)
+        bin.pair(0xff, 0xb5)
+        bin.word(place)
+    bin.pair(0x89, 0xe6)
+    push_arguments(id, words, true)
     bin.byte0(0xe8)
     links.relative(target)
     receive(result)

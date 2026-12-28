@@ -2258,6 +2258,785 @@ $ tetra check main.t4
 +             return 3
 +     return 0
 . refuse use after the storage of 'kept' ended; use .copy()
+= a text of a list stays when the global gets another one there
+. globals
++ struct Shelf:
++     list: []String
++
++ var shelf: Shelf
++ var kept: []String
++ var table: []Row
++
++ func set() -> Int
++ uses alloc, mem:
++     shelf = Shelf(list: words(1))
++     kept = words(1)
++     table = rows(1)
++     return 0
++
++ func change() -> Int
++ uses alloc, mem:
++     shelf.list[0] = word(2)
++     kept[0] = word(2)
++     table[0].text = word(2)
++     junk()
++     return 0
++
++ func names() -> Int
++ uses alloc, mem, io:
++     let a = kept
++     let b = shelf
++     let c = b.list
++     let d = table
++     let e = c.window(0, 1)
++     var f = Shelf(list: words(2))
++     f = shelf
++     let g = (kept, 1)
++     let s0 = a[0]
++     let s1 = b.list[0]
++     let s2 = c[0]
++     let s3 = d[0].text
++     let s4 = e[0]
++     let s5 = f.list[0]
++     let s6 = g.0[0]
++     change()
++     if !ok(s0) || !ok(s1) || !ok(s2):
++         return 1
++     if !ok(s3) || !ok(s4) || !ok(s5) || !ok(s6):
++         return 2
++     return 0
++
++ func turns() -> Int
++ uses alloc, mem, io:
++     var c = Shelf(list: words(1))
++     var bad = 0
++     for i in 0..<3:
++         let s = c.list[0]
++         change()
++         if !ok(s):
++             bad += 1
++         set()
++         c = shelf
++     return bad
++
++ func main() -> Int
++ uses alloc, mem, io:
++     set()
++     let bad = names()
++     if bad != 0:
++         return bad
++     set()
++     return turns() + names()
+. gives 0
+= a called function changes an element of a global with another name
+. globals
++ struct Shelf:
++     list: []String
++
++ var shelf: Shelf
++ var kept: []String
++ var table: []Row
++
++ func set() -> Int
++ uses alloc, mem:
++     shelf = Shelf(list: words(1))
++     kept = words(1)
++     table = rows(1)
++     return 0
++
++ func change() -> Int
++ uses alloc, mem:
++     shelf.list[0] = word(2)
++     kept[0] = word(2)
++     table[0].text = word(2)
++     junk()
++     return 0
++
++ func story() -> Int
++ uses alloc, mem, io:
++     set()
++     let c = kept
++     change()
++     if ok(c[0]):
++         return 0
++     return 3
++
++ func main() -> Int
++ uses alloc, mem, io:
++     return story()
+. refuse a list of the global 'kept' has changed under its own name; read it again or use .copy()
+= an argument is an element under another name of a global
+. globals
++ struct Shelf:
++     list: []String
++
++ var shelf: Shelf
++ var kept: []String
++ var table: []Row
++
++ func set() -> Int
++ uses alloc, mem:
++     shelf = Shelf(list: words(1))
++     kept = words(1)
++     table = rows(1)
++     return 0
++
++ func change() -> Int
++ uses alloc, mem:
++     shelf.list[0] = word(2)
++     kept[0] = word(2)
++     table[0].text = word(2)
++     junk()
++     return 0
++
++ func story() -> Int
++ uses alloc, mem, io:
++     set()
++     let c = kept
++     return both(c[0], change())
++
++ func both(t: borrow String, n: Int) -> Int:
++     if ok(t):
++         return n
++     return 3
++
++ func main() -> Int
++ uses alloc, mem, io:
++     return story()
+. refuse the call can replace the global 'kept' while its storage is in use; use .copy()
+= a function gets another name of a global that it changes
+. globals
++ struct Shelf:
++     list: []String
++
++ var shelf: Shelf
++ var kept: []String
++ var table: []Row
++
++ func set() -> Int
++ uses alloc, mem:
++     shelf = Shelf(list: words(1))
++     kept = words(1)
++     table = rows(1)
++     return 0
++
++ func change() -> Int
++ uses alloc, mem:
++     shelf.list[0] = word(2)
++     kept[0] = word(2)
++     table[0].text = word(2)
++     junk()
++     return 0
++
++ func story() -> Int
++ uses alloc, mem, io:
++     set()
++     let c = shelf
++     return read(c)
++
++ func read(v: borrow Shelf) -> Int
++ uses alloc, mem, io:
++     let t = v.list[0]
++     change()
++     if ok(t):
++         return 0
++     return 3
++
++ func main() -> Int
++ uses alloc, mem, io:
++     return story()
+. refuse the call can replace the global 'shelf' while its storage is in use; use .copy()
+= a loop goes over another name of a global
+. globals
++ struct Shelf:
++     list: []String
++
++ var shelf: Shelf
++ var kept: []String
++ var table: []Row
++
++ func set() -> Int
++ uses alloc, mem:
++     shelf = Shelf(list: words(1))
++     kept = words(1)
++     table = rows(1)
++     return 0
++
++ func change() -> Int
++ uses alloc, mem:
++     shelf.list[0] = word(2)
++     kept[0] = word(2)
++     table[0].text = word(2)
++     junk()
++     return 0
++
++ func story() -> Int
++ uses alloc, mem, io:
++     set()
++     let c = table
++     for r in c:
++         change()
++         if !ok(r.text):
++             return 3
++         break
++     return 0
++
++ func main() -> Int
++ uses alloc, mem, io:
++     return story()
+. refuse a list of the global 'table' has changed under its own name; read it again or use .copy()
+= the next turn of a loop gives a function a list of a global
+. globals
++ struct Shelf:
++     list: []String
++
++ var shelf: Shelf
++ var kept: []String
++ var table: []Row
++
++ func set() -> Int
++ uses alloc, mem:
++     shelf = Shelf(list: words(1))
++     kept = words(1)
++     table = rows(1)
++     return 0
++
++ func change() -> Int
++ uses alloc, mem:
++     shelf.list[0] = word(2)
++     kept[0] = word(2)
++     table[0].text = word(2)
++     junk()
++     return 0
++
++ func story() -> Int
++ uses alloc, mem, io:
++     set()
++     var c = Shelf(list: words(1))
++     var bad = 0
++     for i in 0..<3:
++         bad += read(c)
++         set()
++         c = shelf
++     return bad
++
++ func read(v: borrow Shelf) -> Int
++ uses alloc, mem, io:
++     let t = v.list[0]
++     change()
++     if ok(t):
++         return 0
++     return 3
++
++ func main() -> Int
++ uses alloc, mem, io:
++     return story()
+. refuse the call can replace the global 'shelf' while its storage is in use; use .copy()
+= a list of numbers changes under its own name
+: main.t4
++ module main
++
++ struct Box:
++     n: []Int
++
++ struct P:
++     x: Int
++     y: Int
++
++ var list: []Int
++ var box: Box
++ var fixed: [4]Int
++ var pairs: [4]P
++
++ func change() -> Int
++ uses mem:
++     list[0] = 5
++     box.n[0] = 5
++     fixed[0] = 5
++     pairs[0].x = 5
++     return 0
++
++ func set() -> Int
++ uses alloc, mem:
++     list = [1, 2, 3]
++     box = Box(n: [1, 2, 3])
++     fixed[0] = 1
++     pairs[0] = P(x: 1, y: 2)
++     return 0
++
++ func first(v: borrow []Int) -> borrow []Int:
++     return v.window(0, 2)
++
++ func put(v: inout []Int) -> Int
++ uses mem:
++     v[0] = 5
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     set()
++     let b = list
++     list[0] = 5
++     return b[0]
+. refuse a list of the global 'list' has changed under its own name; read it again or use .copy()
+= a called function changes a list of numbers with another name
+: main.t4
++ module main
++
++ struct Box:
++     n: []Int
++
++ struct P:
++     x: Int
++     y: Int
++
++ var list: []Int
++ var box: Box
++ var fixed: [4]Int
++ var pairs: [4]P
++
++ func change() -> Int
++ uses mem:
++     list[0] = 5
++     box.n[0] = 5
++     fixed[0] = 5
++     pairs[0].x = 5
++     return 0
++
++ func set() -> Int
++ uses alloc, mem:
++     list = [1, 2, 3]
++     box = Box(n: [1, 2, 3])
++     fixed[0] = 1
++     pairs[0] = P(x: 1, y: 2)
++     return 0
++
++ func first(v: borrow []Int) -> borrow []Int:
++     return v.window(0, 2)
++
++ func put(v: inout []Int) -> Int
++ uses mem:
++     v[0] = 5
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     set()
++     let b = list
++     change()
++     return b[0]
+. refuse a list of the global 'list' has changed under its own name; read it again or use .copy()
+= a list in a record changes under its own name
+: main.t4
++ module main
++
++ struct Box:
++     n: []Int
++
++ struct P:
++     x: Int
++     y: Int
++
++ var list: []Int
++ var box: Box
++ var fixed: [4]Int
++ var pairs: [4]P
++
++ func change() -> Int
++ uses mem:
++     list[0] = 5
++     box.n[0] = 5
++     fixed[0] = 5
++     pairs[0].x = 5
++     return 0
++
++ func set() -> Int
++ uses alloc, mem:
++     list = [1, 2, 3]
++     box = Box(n: [1, 2, 3])
++     fixed[0] = 1
++     pairs[0] = P(x: 1, y: 2)
++     return 0
++
++ func first(v: borrow []Int) -> borrow []Int:
++     return v.window(0, 2)
++
++ func put(v: inout []Int) -> Int
++ uses mem:
++     v[0] = 5
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     set()
++     let b = box
++     box.n[0] = 5
++     return b.n[0]
+. refuse a list of the global 'box' has changed under its own name; read it again or use .copy()
+= a window changes under the name of its global
+: main.t4
++ module main
++
++ struct Box:
++     n: []Int
++
++ struct P:
++     x: Int
++     y: Int
++
++ var list: []Int
++ var box: Box
++ var fixed: [4]Int
++ var pairs: [4]P
++
++ func change() -> Int
++ uses mem:
++     list[0] = 5
++     box.n[0] = 5
++     fixed[0] = 5
++     pairs[0].x = 5
++     return 0
++
++ func set() -> Int
++ uses alloc, mem:
++     list = [1, 2, 3]
++     box = Box(n: [1, 2, 3])
++     fixed[0] = 1
++     pairs[0] = P(x: 1, y: 2)
++     return 0
++
++ func first(v: borrow []Int) -> borrow []Int:
++     return v.window(0, 2)
++
++ func put(v: inout []Int) -> Int
++ uses mem:
++     v[0] = 5
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     set()
++     let b = first(list)
++     list[1] = 5
++     return b[1]
+. refuse a list of the global 'list' has changed under its own name; read it again or use .copy()
+= a fixed array changes under its own name
+: main.t4
++ module main
++
++ struct Box:
++     n: []Int
++
++ struct P:
++     x: Int
++     y: Int
++
++ var list: []Int
++ var box: Box
++ var fixed: [4]Int
++ var pairs: [4]P
++
++ func change() -> Int
++ uses mem:
++     list[0] = 5
++     box.n[0] = 5
++     fixed[0] = 5
++     pairs[0].x = 5
++     return 0
++
++ func set() -> Int
++ uses alloc, mem:
++     list = [1, 2, 3]
++     box = Box(n: [1, 2, 3])
++     fixed[0] = 1
++     pairs[0] = P(x: 1, y: 2)
++     return 0
++
++ func first(v: borrow []Int) -> borrow []Int:
++     return v.window(0, 2)
++
++ func put(v: inout []Int) -> Int
++ uses mem:
++     v[0] = 5
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     set()
++     let b = fixed
++     fixed[0] = 5
++     return b[0]
+. refuse a list of the global 'fixed' has changed under its own name; read it again or use .copy()
+= a called function changes a fixed array with another name
+: main.t4
++ module main
++
++ struct Box:
++     n: []Int
++
++ struct P:
++     x: Int
++     y: Int
++
++ var list: []Int
++ var box: Box
++ var fixed: [4]Int
++ var pairs: [4]P
++
++ func change() -> Int
++ uses mem:
++     list[0] = 5
++     box.n[0] = 5
++     fixed[0] = 5
++     pairs[0].x = 5
++     return 0
++
++ func set() -> Int
++ uses alloc, mem:
++     list = [1, 2, 3]
++     box = Box(n: [1, 2, 3])
++     fixed[0] = 1
++     pairs[0] = P(x: 1, y: 2)
++     return 0
++
++ func first(v: borrow []Int) -> borrow []Int:
++     return v.window(0, 2)
++
++ func put(v: inout []Int) -> Int
++ uses mem:
++     v[0] = 5
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     set()
++     let b = fixed
++     change()
++     return b[0]
+. refuse a list of the global 'fixed' has changed under its own name; read it again or use .copy()
+= a function changes a fixed array that it gets as an inout argument
+: main.t4
++ module main
++
++ struct Box:
++     n: []Int
++
++ struct P:
++     x: Int
++     y: Int
++
++ var list: []Int
++ var box: Box
++ var fixed: [4]Int
++ var pairs: [4]P
++
++ func change() -> Int
++ uses mem:
++     list[0] = 5
++     box.n[0] = 5
++     fixed[0] = 5
++     pairs[0].x = 5
++     return 0
++
++ func set() -> Int
++ uses alloc, mem:
++     list = [1, 2, 3]
++     box = Box(n: [1, 2, 3])
++     fixed[0] = 1
++     pairs[0] = P(x: 1, y: 2)
++     return 0
++
++ func first(v: borrow []Int) -> borrow []Int:
++     return v.window(0, 2)
++
++ func put(v: inout []Int) -> Int
++ uses mem:
++     v[0] = 5
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     set()
++     let b = fixed
++     put(fixed)
++     return b[0]
+. refuse a list of the global 'fixed' has changed under its own name; read it again or use .copy()
+= a fixed array of records changes under its own name
+: main.t4
++ module main
++
++ struct Box:
++     n: []Int
++
++ struct P:
++     x: Int
++     y: Int
++
++ var list: []Int
++ var box: Box
++ var fixed: [4]Int
++ var pairs: [4]P
++
++ func change() -> Int
++ uses mem:
++     list[0] = 5
++     box.n[0] = 5
++     fixed[0] = 5
++     pairs[0].x = 5
++     return 0
++
++ func set() -> Int
++ uses alloc, mem:
++     list = [1, 2, 3]
++     box = Box(n: [1, 2, 3])
++     fixed[0] = 1
++     pairs[0] = P(x: 1, y: 2)
++     return 0
++
++ func first(v: borrow []Int) -> borrow []Int:
++     return v.window(0, 2)
++
++ func put(v: inout []Int) -> Int
++ uses mem:
++     v[0] = 5
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     set()
++     let b = pairs
++     pairs[0].x = 5
++     return b[0].x
+. refuse a list of the global 'pairs' has changed under its own name; read it again or use .copy()
+= a list of numbers changes in an earlier turn of a loop
+: main.t4
++ module main
++
++ struct Box:
++     n: []Int
++
++ struct P:
++     x: Int
++     y: Int
++
++ var list: []Int
++ var box: Box
++ var fixed: [4]Int
++ var pairs: [4]P
++
++ func change() -> Int
++ uses mem:
++     list[0] = 5
++     box.n[0] = 5
++     fixed[0] = 5
++     pairs[0].x = 5
++     return 0
++
++ func set() -> Int
++ uses alloc, mem:
++     list = [1, 2, 3]
++     box = Box(n: [1, 2, 3])
++     fixed[0] = 1
++     pairs[0] = P(x: 1, y: 2)
++     return 0
++
++ func first(v: borrow []Int) -> borrow []Int:
++     return v.window(0, 2)
++
++ func put(v: inout []Int) -> Int
++ uses mem:
++     v[0] = 5
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     set()
++     let b = list
++     var n = 0
++     for i in 0..<2:
++         n += b[0]
++         list[0] = 5
++     return n
+. refuse a list of the global 'list' has changed under its own name; read it again or use .copy()
+= a name of a list in a global works until the list changes
+: main.t4
++ module main
++
++ struct Box:
++     n: []Int
++
++ struct P:
++     x: Int
++     y: Int
++
++ var list: []Int
++ var box: Box
++ var fixed: [4]Int
++ var pairs: [4]P
++
++ func change() -> Int
++ uses mem:
++     list[0] = 5
++     box.n[0] = 5
++     fixed[0] = 5
++     pairs[0].x = 5
++     return 0
++
++ func set() -> Int
++ uses alloc, mem:
++     list = [1, 2, 3]
++     box = Box(n: [1, 2, 3])
++     fixed[0] = 1
++     pairs[0] = P(x: 1, y: 2)
++     return 0
++
++ func first(v: borrow []Int) -> borrow []Int:
++     return v.window(0, 2)
++
++ func put(v: inout []Int) -> Int
++ uses mem:
++     v[0] = 5
++     return 0
++
++ func main() -> Int
++ uses alloc, mem:
++     set()
++     let a = list
++     let b = box
++     let c = fixed
++     let d = pairs
++     let e = first(list)
++     let n = a[0] + b.n[0] + c[0] + d[0].x + e[0]
++     let own = list.copy()
++     change()
++     let again = list
++     return n * 10 + again[0] + own[0]
+. gives 56
+= a name keeps the old list of a global that gets a new one
+. globals
++ var kept: []String
++
++ func renew(v: inout []String) -> Int
++ uses alloc, mem:
++     v = words(2)
++     return 0
++
++ func main() -> Int
++ uses alloc, mem, io:
++     var bad = 0
++     for i in 0..<3:
++         kept = words(1)
++         let old = kept
++         kept = words(2)
++         kept[0] = word(2)
++         junk()
++         let next = kept
++         renew(kept)
++         junk()
++         if !ok(old[0]) || !ok(old[1]) || ok(next[0]):
++             bad += 1
++     return bad
+. gives 0
 = a long chain of copies of a global ends the optimization
 : main.t4
 + module main

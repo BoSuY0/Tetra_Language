@@ -1,0 +1,1670 @@
+# Forms that backends need every day. An inner call has ended before the outer one starts, and a
+# deferred call reads its variable when it runs.
+( built TARGET FLAGS
+$ tetra build --target {TARGET} {FLAGS} -I @/. -o program main.t4
+$ program
+? 0
+"
+)
+( works
+. built linux-x64 --checking-heap
+. built linux-x86 --checking-heap
+. built linux-x64
+$ tetra build --target linux-arm64 -I @/. -o program main.t4
+$ /usr/bin/qemu-aarch64 ./program
+? 0
+"
+$ tetra run --target wasm32-wasi -I @/. main.t4
+? 0
+"
+)
+( refused TEXT
+$ tetra check -I @/. main.t4
+? 1
+! {TEXT}
+)
+= a later argument changes the place that an earlier inout argument names
+: main.t4
++ module main
++
++ struct Box:
++     name: String
++     list: []String
++     n: Int
++
++ func next(x: inout Box, by: Int) -> Int uses alloc, mem:
++     x.n += by
++     x.name = x.name + "."
++     x.list = core.collection_new<String>(1)
++     x.list[0] = "new" + x.name
++     return x.n
++
++ func add(x: inout Box, k: Int, text: String) -> Int uses alloc, mem:
++     x.n += k
++     x.list[0] = text
++     return x.n
++
++ func label(x: inout Box) -> String uses alloc, mem:
++     x.name = "l" + x.name
++     return x.name
++
++ func hop(x: inout Box) -> Int throws Int uses alloc, mem:
++     if x.n > 1000:
++         throw 5
++     x.name = "h" + "op"
++     return 1
++
++ func up(n: inout Int) -> Int:
++     n += 1
++     return n
++
++ func both(n: inout Int, k: Int) -> Int:
++     n = n * 10 + k
++     return n
++
++ func push(l: inout []String, k: Int) -> Int uses alloc, mem:
++     l[0] = l[0] + "p"
++     return l.len + k
++
++ func renew(l: inout []String) -> Int uses alloc, mem:
++     l = core.collection_new<String>(3)
++     l[0] = "a" + "b"
++     return 4
++
++ func fill(b: inout []u8, k: Int) -> Int:
++     b[0] = k as u8
++     return b.len
++
++ func grow(b: inout []u8) -> Int uses alloc, mem:
++     b = core.make_u8(9)
++     return 7
++
++ extension Box:
++     func plus(self: inout Box, k: Int) -> Int:
++         self.n += k
++         return self.n
++
++ func inside(x: inout Box) -> Int throws Int uses alloc, mem:
++     return add(x, try hop(x), label(x))
++
++ func one(i: Int) -> Int throws Int uses alloc, mem:
++     var x = Box(name: "b", list: core.collection_new<String>(1), n: i)
++     x.list[0] = "first" + "one"
++     if add(x, next(x, 2), "t" + "u") != 2 * i + 4:
++         return 1
++     if add(x, try hop(x), label(x)) != 2 * i + 5 || x.name != "lhop" || x.list[0] != "lhop":
++         return 2
++     var n = 3
++     if both(n, up(n)) != 44 || n != 44:
++         return 3
++     var l = core.collection_new<String>(1)
++     l[0] = "z" + "y"
++     if push(l, renew(l)) != 7 || l[0] != "abp":
++         return 4
++     if push(x.list, renew(x.list)) != 7 || x.list[0] != "abp":
++         return 5
++     var b = core.make_u8(2)
++     if fill(b, grow(b)) != 9 || b[0] != 7:
++         return 6
++     x.n = 1
++     if both(x.n, up(x.n)) != 22 || x.n != 22:
++         return 7
++     if x.plus(up(x.n)) != 46:
++         return 8
++     if try inside(x) != 47:
++         return 9
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         let r = catch one(i):
++             case _:
++                 99
++         if r != 0:
++             return r
++     return 0
+. works
+= a method gets the value that its arguments have changed
+: main.t4
++ module main
++
++ struct Bag:
++     name: String
++     list: []String
++     n: Int
++
++ extension Bag:
++     func put(self: inout Bag, text: borrow String, more: Int) -> Int uses alloc, mem:
++         let old = self.name.len
++         self.name = text + "!"
++         self.list[0] = self.name + "?"
++         self.n += more
++         return self.n * 100 + old
++
++ func turn(b: inout Bag, k: Int) -> Int uses alloc, mem:
++     b.name = "turned" + "x"
++     b.list = core.collection_new<String>(2)
++     b.list[0] = "n" + "ew"
++     b.list[1] = "s" + "econd"
++     b.n = k
++     return k + 1
++
++ func text(b: inout Bag) -> String uses alloc, mem:
++     b.name = "lon" + "ger name"
++     return b.name + "-"
++
++ func both(b: inout Bag, text: borrow String, k: Int) -> Int uses alloc, mem:
++     return b.put(text, k)
++
++ struct Outer:
++     bag: Bag
++     size: Int
++
++ func one(i: Int) -> Int uses alloc, mem:
++     var b = Bag(name: "a" + "b", list: core.collection_new<String>(1), n: i)
++     b.list[0] = "f" + "irst"
++     if b.put("k", turn(b, 5)) != 1107:
++         return 1
++     if b.name != "k!" || b.list[0] != "k!?" || b.list[1] != "second" || b.n != 11:
++         return 2
++     if b.put(text(b), 1) != 1211:
++         return 3
++     if b.name != "longer name-!":
++         return 4
++     var o = Outer(bag: b, size: 1)
++     if both(o.bag, text(o.bag), turn(o.bag, 7)) != 1507:
++         return 5
++     if o.bag.name != "longer name-!" || o.bag.list[1] != "second":
++         return 6
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         let r = one(i)
++         if r != 0:
++             return r
++     return 0
+. works
+= a borrowed argument does not change before its call
+: main.t4
++ module main
++
++ struct Box:
++     name: String
++     n: Int
++
++ func see(x: inout Box) -> Int uses alloc, mem:
++     x.name = "a" + "c"
++     return 1
++
++ func f(k: borrow String, n: Int) -> Int:
++     return k.len
++
++ func main() -> Int uses alloc, mem:
++     var x = Box(name: "b" + "c", n: 0)
++     return f(x.name, see(x))
+. refused 'x': overlapping mutable borrow
+= two inout arguments of one call are different places
+: main.t4
++ module main
++
++ struct Box:
++     name: String
++     n: Int
++
++ func f(x: inout Box, y: inout Box, n: Int) -> Int:
++     return n
++
++ func main() -> Int uses alloc, mem:
++     var x = Box(name: "b" + "c", n: 0)
++     return f(x, x, 1)
+. refused used more than once
+= an inout argument does not go to another owner
+: main.t4
++ module main
++
++ struct Box:
++     name: String
++     n: Int
++
++ func eat(x: consume Box) -> Int uses mem:
++     return 1
++
++ func f(x: inout Box, k: Int) -> Int:
++     return k
++
++ func main() -> Int uses alloc, mem:
++     var x = Box(name: "b" + "c", n: 0)
++     return f(x, eat(x))
+. refused owner used more than once
+= a deferred call gets the last value of its variable
+: main.t4
++ module main
++
++ import lib.core.collections.owned_hash as hash
++
++ struct Tenant:
++     name: String
++     next: Int
++     left: i64
++     log: []String
++     docs: hash.HashMap<Int, String>
++
++ var tenants: hash.HashMap<String, Tenant> = hash.new<String, Tenant>()
++
++ enum No:
++     case absent
++     case full(Int)
++
++ func open(name: borrow String) -> Tenant throws No uses alloc, mem:
++     if let row = hash.remove(tenants, name):
++         return row.value
++     throw No.absent
++
++ func close(t: consume Tenant) -> Void uses alloc, mem:
++     hash.insert(tenants, hash.entry(t.name, t))
++
++ func create(name: String) -> Void uses alloc, mem:
++     let log = core.collection_new<String>(1)
++     var t = Tenant(name: name, next: 0, left: 0i64, log: log, docs: hash.new<Int, String>())
++     t.log[0] = "new" + "."
++     close(t)
++
++ func add(name: String, i: Int) -> Int throws No uses alloc, mem:
++     var t = try open(name)
++     defer:
++         close(t)
++     if i % 7 == 3:
++         throw No.full(i)
++     t.next += 1
++     t.left = 5i64
++     t.log = core.collection_new<String>(1)
++     t.log[0] = "log" + name
++     hash.insert(t.docs, hash.entry(t.next % 5, "doc" + name))
++     if i % 3 == 0:
++         return t.next
++     let old = t.name
++     t.name = "x" + "y"
++     t.name = old
++     if i % 5 == 1:
++         let fresh = core.collection_new<String>(1)
++         t = Tenant(name: name, next: t.next, left: 1i64, log: fresh, docs: t.docs)
++         t.log[0] = "r" + "s"
++     t.next += 1
++     return t.next
++
++ func text(i: Int) -> String uses alloc, mem:
++     var s = "first"
++     defer:
++         keep(s)
++     if i > 3:
++         s = "sec" + "ond"
++     return s + "!"
++
++ var kept: String
++ func keep(s: consume String) -> Void:
++     kept = s
++
++ func main() -> Int uses alloc, mem:
++     create("a" + "b")
++     for i in 0..<300:
++         let r = catch add("a" + "b", i):
++             case No.absent:
++                 return 1
++             case No.full(n):
++                 n - i
++         if r < 0 || hash.len(tenants) != 1:
++             return 2
++         if text(i).len != kept.len + 1:
++             return 3
++     if let row = hash.get(tenants, "ab"):
++         if row.value.next < 300 || row.value.docs.len != 5:
++             return 4
++         return 0
++     return 5
+. works
+= a defer closes a record of lists that changes after it
+: main.t4
++ module main
++
++ struct Line:
++     name: String
++     count: Int
++
++ struct T:
++     name: String
++     next: Int
++     log: []String
++     lines: []Line
++
++ var kept: String
++ var logs: Int
++ var ends: Int
++
++ func close(t: consume T) -> Void uses alloc, mem:
++     kept = t.name
++     logs = t.log.len + t.lines.len
++     ends += 1
++
++ func made(name: String, n: Int) -> T uses alloc, mem:
++     var t = T(name: name, next: 0, log: core.collection_new<String>(n),
++         lines: core.collection_new<Line>(n))
++     for i in 0..<n:
++         t.log[i] = name + "-log"
++         t.lines[i] = Line(name: name + "-line", count: i)
++     return t
++
++ func whole(i: Int) -> Int throws Int uses alloc, mem:
++     var t = made("a" + "b", 1)
++     defer:
++         close(t)
++     for k in 0..<3:
++         if i % 4 == k:
++             t = made("c" + "d", k + 1)
++         t.lines[0].count += 1
++         t.lines[0].name = "w" + "x"
++     if i % 5 == 4:
++         throw i
++     t.name = t.name + "!"
++     if i % 7 == 0:
++         let old = t.log.len
++         t = made("e" + "f", 3)
++         return old
++     t.log = core.collection_new<String>(5)
++     t.log[4] = "g" + "h"
++     return t.next
++
++ func size(i: Int) -> Int:
++     if i % 4 < 3:
++         return i % 4 + 1
++     return 1
++
++ func lists(i: Int) -> Int uses alloc, mem:
++     var l = core.collection_new<String>(2)
++     l[0] = "a" + "b"
++     defer:
++         count(l)
++     l[1] = "c" + "d"
++     if i % 2 == 0:
++         l = core.collection_new<String>(3)
++         l[2] = "e" + "f"
++     return l.len
++
++ func count(l: consume []String) -> Void uses alloc, mem:
++     logs = l.len
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         ends = 0
++         let r = catch whole(i):
++             case _:
++                 0 - 1
++         if r < 0 && (i % 5 != 4 || logs != size(i) * 2):
++             return 1
++         if ends != 1:
++             return 2
++         if i % 5 != 4 && i % 7 == 0 && (logs != 6 || kept != "ef"):
++             return 3
++         if i % 5 != 4 && i % 7 != 0 && logs != 5 + size(i):
++             return 4
++         if lists(i) != logs:
++             return 5
++     return 0
+. works
+= a buffer that a defer drops keeps its storage
+: main.t4
++ module main
++
++ func main() -> Int uses alloc, mem:
++     var b = core.make_u8(2)
++     defer:
++         drop(b)
++     b = core.make_u8(3)
++     return b.len
+. refused because it is scheduled for drop by defer
+= a value that a defer closes cannot move away
+: main.t4
++ module main
++
++ struct T:
++     name: String
++     log: []String
++
++ func close(t: consume T) -> Void:
++     let n = t.log.len
++
++ func main() -> Int uses alloc, mem:
++     var t = T(name: "a", log: core.collection_new<String>(1))
++     defer:
++         close(t)
++     close(t)
++     return 0
+. refused deferred cleanup would use a moved value
+= a window lent to a call that makes a list ends with the call
+: main.t4
++ module main
++
++ struct Row:
++     list: []String
++     n: Int
++
++ func dupl(t: borrow []String) -> []String uses alloc, mem:
++     var o = core.collection_new<String>(t.len)
++     for i in 0..<t.len:
++         o[i] = t[i]
++     return o
++
++ func row(t: []String) -> Row uses alloc, mem:
++     return Row(list: t.copy(), n: 1)
++
++ func back(t: borrow []String) -> borrow []String:
++     return t
++
++ func both(t: []String) -> []String uses alloc, mem:
++     let u = t
++     return u.copy()
++
++ func keep(t: []String) -> [][]String uses alloc, mem:
++     var g = core.collection_new<[]String>(2)
++     g[1] = t.copy()
++     return g
++
++ func one(i: Int) -> Int uses alloc, mem:
++     var b = core.collection_new<String>(3)
++     b[1] = "a" + "b"
++     let r = row(b.window(1, 1))
++     let k = both(b.window(1, 2))
++     let c = b.window(1, 1)
++     let d = back(c)
++     let e = dupl(c)
++     if r.list.len != 1 || r.list[0] != "ab" || k.len != 2 || k[0] != "ab" || d[0] != "ab":
++         return 1
++     if e[0] != "ab" || dupl(b.window(1, 1)).len != 1:
++         return 2
++     let g = keep(b.window(1, 2))
++     let h = keep(c)
++     if g[1].len != 2 || g[1][0] != "ab" || h[1].len != 1 || h[1][0] != "ab":
++         return 3
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         let r = one(i)
++         if r != 0:
++             return r
++     return 0
+. works
+= a copy of a record with lists shares nothing that can change
+: main.t4
++ module main
++
++ import lib.core.collections.vector as vector
++
++ enum State:
++     case open
++     case paid(String)
++
++ struct Line:
++     name: String
++     count: Int
++
++ struct Order:
++     id: Int
++     name: String
++     lines: []Line
++     tags: []String
++     sizes: []Int
++     state: State
++     note: String?
++
++ struct Shop:
++     first: Order
++     others: []Order
++     grid: [][]String
++
++ func order(i: Int) -> Order uses alloc, mem:
++     var o = Order(id: i, name: "or" + "der", lines: core.collection_new<Line>(3),
++         tags: core.collection_new<String>(3), sizes: core.collection_new<Int>(2),
++         state: State.paid("pa" + "id"), note: "no" + "te")
++     o.lines[0] = Line(name: "li" + "ne", count: i)
++     o.lines[2] = Line(name: "la" + "st", count: 7)
++     o.tags[1] = "ta" + "g"
++     o.sizes[1] = 9
++     return o
++
++ func same(o: borrow Order, i: Int) -> Bool uses alloc, mem:
++     if o.id != i || o.name != "order" || o.lines.len != 3 || o.tags.len != 3:
++         return false
++     if o.lines[0].name != "line" || o.lines[0].count != i || o.lines[2].count != 7:
++         return false
++     if o.tags[1] != "tag" || o.sizes[1] != 9 || o.sizes[0] != 0:
++         return false
++     if let n = o.note:
++         return n == "note"
++     return false
++
++ func one(i: Int) -> Int uses alloc, mem:
++     var a = order(i)
++     var b = a.copy()
++     b.lines[0].count = 100
++     b.lines[0].name = "ot" + "her"
++     b.tags[1] = "x" + "y"
++     b.tags[0] = "fi" + "rst"
++     b.sizes[1] = 1
++     b.name = "co" + "py"
++     if !same(a, i):
++         return 1
++     if b.tags[0] != "first" || b.lines[0].name != "other" || b.lines[2].name != "last":
++         return 2
++     var list = a.tags.copy()
++     list[1] = "c" + "hanged"
++     if a.tags[1] != "tag" || list.len != 3:
++         return 3
++     var shop = Shop(first: a, others: core.collection_new<Order>(2),
++         grid: core.collection_new<[]String>(2))
++     shop.others[1] = order(i + 1)
++     shop.grid[0] = list
++     var twin = shop.copy()
++     twin.first.lines[0].count = 5
++     twin.others[1].tags[1] = "ch" + "ange"
++     twin.others[1].id = 77
++     var row = twin.grid[0].copy()
++     row[1] = "ro" + "w"
++     twin.grid[0] = row
++     if !same(shop.first, i) || !same(shop.others[1], i + 1) || shop.grid[0][1] != "changed":
++         return 4
++     if twin.others[1].id != 77 || twin.others[1].tags[1] != "change" || twin.grid[0][1] != "row":
++         return 5
++     let third = shop.others[1].copy()
++     shop.others[1] = order(3)
++     if !same(third, i + 1):
++         return 6
++     var v = vector.new<Order>()
++     for k in 0..<3:
++         vector.push(v, order(k))
++     let w = v.copy()
++     if let gone = vector.pop(v):
++         if !same(gone, 2) || w.len != 3 || v.len != 2:
++             return 8
++     if let last = vector.get(w, 2):
++         if !same(last, 2):
++             return 9
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         let r = one(i)
++         if r != 0:
++             return r
++     return 0
+. works
+= a copy goes to a call, a global, a window and a map
+: main.t4
++ module main
++
++ import lib.core.collections.owned_hash as hash
++
++ struct Point:
++     x: Int
++     y: i64
++
++ struct Doc:
++     title: String
++     tags: []String
++
++ var docs: hash.HashMap<String, Doc> = hash.new<String, Doc>()
++ var kept: []String = core.collection_new<String>(1)
++
++ func tags(i: Int) -> []String uses alloc, mem:
++     var t = core.collection_new<String>(3)
++     t[0] = "zero" + "."
++     t[1] = "one" + "."
++     if i % 2 == 0:
++         t[2] = "two" + "."
++     return t
++
++ func twin(d: borrow Doc) -> Doc uses alloc, mem:
++     return d.copy()
++
++ func maybe(name: borrow String) -> Doc? uses alloc, mem:
++     if let row = hash.get(docs, name):
++         return row.value.copy()
++     return none
++
++ func renamed(d: borrow Doc) -> Doc uses alloc, mem:
++     return Doc(title: d.title + "'", tags: d.tags.copy())
++
++ func eat(t: consume []String) -> Int uses alloc, mem:
++     return t.len
++
++ func one(i: Int) -> Int uses alloc, mem:
++     hash.insert(docs, hash.entry("a" + "b", Doc(title: "do" + "c", tags: tags(i))))
++     var a = Doc(title: "none", tags: core.collection_new<String>(0))
++     if let found = maybe("ab"):
++         a = found
++     a.tags[1] = "chan" + "ged"
++     var b = twin(a)
++     b.tags[0] = "b" + "b"
++     if let row = hash.get(docs, "ab"):
++         if row.value.tags[1] != "one." || a.tags[0] != "zero." || b.tags[1] != "changed":
++             return 1
++     let cut = a.tags.window(1, 1).copy()
++     if cut.len != 1 || cut[0] != "changed":
++         return 2
++     if tags(i).copy().len != 3 || eat(a.tags.copy()) != 3 || renamed(a).title != "doc'":
++         return 3
++     var points = core.collection_new<Point>(2)
++     points[1] = Point(x: 3, y: 4i64)
++     var more = points.copy()
++     more[1].x = 5
++     if points[1].x != 3 || more[1].y != 4i64:
++         return 4
++     kept = a.tags.copy()
++     a.tags[1] = "again" + "."
++     if kept[1] != "changed":
++         return 5
++     let all = docs.copy()
++     hash.remove(docs, "ab")
++     if hash.len(all) != 1 || hash.len(docs) != 0:
++         return 6
++     if let row = hash.get(all, "ab"):
++         if row.value.title != "doc":
++             return 7
++     for k in 0..<3:
++         a = b.copy()
++         b = a.copy()
++     if a.tags[1] != "changed" || b.tags[0] != "bb":
++         return 8
++     let f = fn(n: Int) -> Int uses alloc, mem:
++         return n + a.tags.copy().len
++     if f(1) != 4:
++         return 9
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         let r = one(i)
++         if r != 0:
++             return r
++     return 0
+. works
+= a global gets the new value of a function that borrows records
+: main.t4
++ module main
++
++ struct Doc:
++     title: String
++     tags: []String
++
++ var kept: []String = core.collection_new<String>(1)
++ var last: Doc = Doc(title: "a", tags: core.collection_new<String>(1))
++
++ func pick(all: borrow []Doc, k: Int) -> Doc uses alloc, mem:
++     return all[k].copy()
++
++ func first(all: borrow []Doc) -> []String uses alloc, mem:
++     var t = core.collection_new<String>(1)
++     t[0] = all[0].title
++     return t
++
++ func one(i: Int) -> Int uses alloc, mem:
++     var all = core.collection_new<Doc>(2)
++     for k in 0..<2:
++         all[k] = Doc(title: "t" + "x", tags: core.collection_new<String>(1))
++         all[k].tags[0] = "g" + "h"
++     last = pick(all, 1)
++     kept = first(all)
++     all[1].tags[0] = "changed" + "."
++     all[0].title = "changed" + "!"
++     if last.title != "tx" || last.tags[0] != "gh" || kept[0] != "tx":
++         return 1
++     last = all[0].copy()
++     if last.title != "changed!":
++         return 2
++     kept = last.tags.copy()
++     last.tags[0] = "new" + "."
++     if kept[0] != "gh":
++         return 3
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         let r = one(i)
++         if r != 0:
++             return r
++     return 0
+. works
+= a copy leaves an arena
+: main.t4
++ module main
++
++ struct Doc:
++     name: String
++     tags: []String
++
++ func main() -> Int uses alloc, mem:
++     var kept = core.collection_new<String>(1)
++     kept[0] = "f" + "g"
++     var doc = Doc(name: "", tags: core.collection_new<String>(2))
++     for i in 0..<300:
++         arena(100000):
++             var u = core.collection_new<String>(9)
++             for k in 0..<9:
++                 u[k] = "zz" + "zzz"
++             if i > 0 && (doc.tags[0] != "abc"):
++                 return 1
++             var t = core.collection_new<String>(2)
++             t[0] = "ab" + "c"
++             t[1] = "ab" + "cd"
++             kept = t.copy()
++             var d = Doc(name: "n" + "m", tags: t)
++             doc = d.copy()
++         let other = "12" + "345"
++         if kept[1] != "abcd" || doc.tags[1] != "abcd" || doc.name != "nm":
++             return 2
++     return 0
+. works
+= a list gets copies of a borrowed record with lists
+: main.t4
++ module main
++
++ import lib.core.collections.list as list
++
++ struct Doc:
++     name: String
++     tags: []String
++
++ func twins(doc: borrow Doc) -> []Doc uses alloc, mem:
++     var docs = core.collection_new<Doc>(2)
++     docs[0] = doc.copy()
++     docs[1] = doc.copy()
++     return docs
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         let doc = Doc(name: "a" + "b", tags: list.filled<String>(1, "c" + "d"))
++         var docs = list.filled(2, doc)
++         let more = twins(doc)
++         var first = docs[0]
++         first.tags[0] = "new" + "."
++         docs[0] = first
++         if docs[1].tags[0] != "cd" || more[1].tags[0] != "cd" || doc.tags[0] != "cd":
++             return 1
++     return 0
+. works
+= a part with one owner has no copy
+: main.t4
++ module main
++
++ struct Doc:
++     name: String
++     tags: []String
++     action: fn(Int) -> Int
++
++ func plus(n: Int) -> Int:
++     return n + 1
++
++ func main() -> Int uses alloc, mem:
++     let a = Doc(name: "a", tags: core.collection_new<String>(1), action: plus)
++     let b = a.copy()
++     return b.action(1)
+. refused copy cannot give a second owner to the part 'action'
+= an optional list has no copy
+: main.t4
++ module main
++
++ struct Doc:
++     tags: []String?
++
++ func main() -> Int uses alloc, mem:
++     let a = Doc(tags: core.collection_new<String>(1))
++     let b = a.copy()
++     return 0
+. refused copy cannot give a second owner to the part 'tags'
+= lists are filled, extended, sorted and taken out of a vector
+: main.t4
++ module main
++
++ import lib.core.collections.list as list
++ import lib.core.collections.order as order
++ import lib.core.collections.vector as vector
++
++ struct Row:
++     name: String
++     score: Int
++     tags: []String
++
++ enum State:
++     case idle
++     case failed(String)
++
++ func higher(a: borrow Row, b: borrow Row) -> Bool:
++     return a.score > b.score
++
++ func row(i: Int) -> Row uses alloc, mem:
++     var r = Row(name: "ro" + "w", score: i * 7 % 5, tags: list.filled<String>(2, "none"))
++     list.push(r.tags, "la" + "st")
++     return r
++
++ func one(i: Int) -> Int uses alloc, mem:
++     var v = vector.new<Row>()
++     for k in 0..<5:
++         vector.push(v, row(k))
++     vector.sort_by(v, higher)
++     var last = 9
++     for r in vector.as_slice(v):
++         if r.score != last - 1 && last != 9 || r.tags.len != 3 || r.tags[2] != "last":
++             return 1
++         last = r.score
++     vector.push(v, row(1))
++     let rows = vector.take_list(v)
++     if rows.len != 6 || v.len != 0 || rows[0].score != 4 || rows[5].score != 2:
++         return 2
++     vector.push(v, row(2))
++     if v.len != 1 || rows.len != 6:
++         return 3
++     var names = vector.new<String>()
++     vector.push(names, "c" + "c")
++     vector.push(names, "a" + "a")
++     vector.push(names, "b" + "b")
++     vector.sort(names)
++     let sorted = vector.take_list(names)
++     if sorted[0] != "aa" || sorted[2] != "cc":
++         return 4
++     var numbers = list.filled(3, 7)
++     list.push(numbers, i)
++     if numbers.len != 4 || numbers[3] != i || numbers[2] != 7:
++         return 5
++     order.sort(numbers)
++     var states = list.filled(2, State.failed("wh" + "y"))
++     states[0] = State.idle
++     let copy = states[1].copy()
++     match copy:
++         case State.failed(why):
++             if why != "why":
++                 return 6
++         case State.idle:
++             return 6
++     var grid = list.filled(2, sorted)
++     grid[0][0] = "z" + "z"
++     if grid[1][0] != "aa" || sorted[0] != "aa":
++         return 7
++     let maybe: String? = "op" + "t"
++     let again = maybe.copy()
++     if let text = again:
++         if text != "opt":
++             return 8
++     let big = 7i64
++     if big.copy() != 7i64 || true.copy() != true:
++         return 9
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         let r = one(i)
++         if r != 0:
++             return r
++     return 0
+. works
+= texts have an order and methods
+: main.t4
++ module main
++
++ import lib.core.collections.order as order
++ import lib.core.string.text as text
++
++ func signs(a: borrow String, b: borrow String) -> Int:
++     var n = 0
++     if a < b:
++         n += 1
++     if a <= b:
++         n += 2
++     if a > b:
++         n += 4
++     if a >= b:
++         n += 8
++     return n
++
++ func words(line: borrow String) -> Int uses alloc, mem:
++     let parts = line.split(",")
++     if parts.len != 4 || parts[0] != "a" || parts[1] != " b" || parts[2] != "" || parts[3] != "cd":
++         return 1
++     if text.join(parts, "--") != "a-- b----cd":
++         return 2
++     let whole = line.split("")
++     let one = "abc".split(", ")
++     if whole.len != 1 || whole[0] != line || one.len != 1 || one[0] != "abc" || "".split("x").len != 1:
++         return 3
++     return 0
++
++ func one(i: Int) -> Int uses alloc, io, mem:
++     let n = "n" + "7"
++     if signs("a" + "b", "a" + "c") != 3 || signs("b" + "", "a" + "z") != 12 || signs(n, n) != 10:
++         return 1
++     if signs("ab", "abc") != 3 || signs("", "a") != 3 || signs("ä", "z") != 12 || signs("", "") != 10:
++         return 2
++     if "a" + n < "a" + "m" || !("x" > n + "x"):
++         return 3
++     let line = "  Get /Path \r\n"
++     if line.trim() != "Get /Path" || line.trim().lower() != "get /path" || n.upper() == n:
++         return 4
++     if !line.trim().starts_with("Get ") || line.starts_with("Get") || !n.starts_with("") || n.starts_with("n123"):
++         return 5
++     if !"a.t4".ends_with(".t4") || "4".ends_with(".t4") || "" .contains("a") || " \t ".trim() != "":
++         return 6
++     if "banana".find("nan") != 2 || "banana".find("x") != -1 || !"banana".contains("ana") || "ä".lower() != "ä":
++         return 7
++     if words("a, b,,cd") != 0:
++         return 8
++     if order.min("b" + n, "a") != "a" || order.max(3, 5) != 5 || order.min(7i64, 5i64) != 5i64:
++         return 9
++     return 0
++
++ func main() -> Int uses alloc, io, mem:
++     for i in 0..<300:
++         let r = one(i)
++         if r != 0:
++             return r
++     return 0
+. works
+= a random name and the milliseconds since 1970
+: main.t4
++ module main
++
++ import lib.core.crypto as crypto
++ import lib.core.time as time
++
++ func main() -> Int uses alloc, io, mem:
++     let a = crypto.random_name(8)
++     let b = crypto.random_name(8)
++     if a.len != 16 || a == b || time.unix_ms() < 1700000000000i64:
++         return 20
++     let n = 5000000000i64
++     if "id-\(n)/\(a)/\(7)" != "id-5000000000/" + a + "/7":
++         return 21
++     return 0
+. built linux-x64 --checking-heap
+. built linux-x86 --checking-heap
+= a function changes a value in its map
+: main.t4
++ module main
++
++ import lib.core.collections.list as list
++ import lib.core.collections.owned_hash as hash
++
++ struct Tenant:
++     name: String
++     next: Int
++     log: []String
++
++ var tenants: hash.HashMap<String, Tenant> = hash.new<String, Tenant>()
++
++ func opened(t: inout Tenant) -> Int uses alloc, mem:
++     t.next += 1
++     list.push(t.log, "opened" + ".")
++     return t.next
++
++ func one(i: Int) -> Int uses alloc, mem:
++     let name = "te" + "nant"
++     hash.insert(tenants, hash.entry(name, Tenant(name: name, next: i, log: list.filled(1, "new"))))
++     if let next = hash.update(tenants, name, opened):
++         if next != i + 1:
++             return 1
++     else:
++         return 2
++     let word = "ad" + "ded"
++     let size = hash.update(tenants, name, fn(t: inout Tenant) -> Int uses alloc, mem:
++         list.push(t.log, word)
++         t.name = t.name + "!"
++         return t.log.len)
++     if (size ?? 0) != 3:
++         return 3
++     if let nothing = hash.update(tenants, "nobody", opened):
++         return 4
++     let old = hash.update(tenants, name, fn(t: inout Tenant) -> String uses alloc, mem:
++         let before = t.name
++         t = Tenant(name: "fr" + "esh", next: 0, log: list.filled(1, "f" + "g"))
++         return before)
++     if (old ?? "") != "tenant!":
++         return 5
++     if let row = hash.get(tenants, name):
++         if row.value.name != "fresh" || row.value.log[0] != "fg":
++             return 6
++     var counts = hash.new<Int, Int>()
++     for k in 0..<20:
++         hash.insert(counts, hash.entry(k, k))
++     for k in 0..<20:
++         hash.update(counts, k, fn(n: inout Int) -> Int uses alloc, mem:
++             n += i
++             return n)
++     if let row = hash.get(counts, 7):
++         if row.value != 7 + i:
++             return 7
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         let r = one(i)
++         if r != 0:
++             return r
++     return 0
+. works
+= an entry that comes back into its list has one owner
+: main.t4
++ module main
++
++ import lib.core.collections.owned_hash as hash
++
++ struct Row:
++     name: String
++     log: []String
++
++ func touch(r: inout Row) -> Int uses alloc, mem:
++     r.log[0] = r.name + "."
++     return r.log.len
++
++ func swap(rows: inout []Row) -> Int uses alloc, mem:
++     var row = rows[0]
++     touch(row)
++     rows[0] = rows[1]
++     rows[1] = row
++     return 0
++
++ func row(name: String) -> Row uses alloc, mem:
++     return Row(name: name, log: core.collection_new<String>(2))
++
++ func one() -> Int uses alloc, mem:
++     var map = hash.new<String, Row>()
++     hash.insert(map, hash.entry("a" + "b", row("c" + "d")))
++     for i in 0..<3:
++         hash.update(map, "ab", touch)
++     hash.update(map, "ab", fn(r: inout Row) -> Int uses alloc, mem:
++         r.log[1] = "x" + "y"
++         return 0)
++     if let found = hash.get(map, "ab"):
++         if found.value.log[0] != "cd." || found.value.log[1] != "xy":
++             return 1
++     var rows = core.collection_new<Row>(2)
++     rows[0] = row("e" + "f")
++     rows[1] = row("g" + "h")
++     swap(rows)
++     swap(rows)
++     var first = rows[0]
++     first.log[0] = "new" + "."
++     rows[0] = first
++     if rows[1].log[0] != "gh." || rows[0].log[0] != "new.":
++         return 2
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<300:
++         let r = one()
++         if r != 0:
++             return r
++     return 0
+. works
+= a function that keeps one list in two entries still says so
+: main.t4
++ module main
++
++ struct Row:
++     a: []String
++     b: []String
++
++ func twice(rows: inout []Row) -> Int uses alloc, mem:
++     var row = rows[0]
++     rows[0] = Row(a: row.a, b: row.a)
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     var rows = core.collection_new<Row>(1)
++     rows[0] = Row(a: core.collection_new<String>(1), b: core.collection_new<String>(1))
++     twice(rows)
++     var first = rows[0]
++     first.a[0] = "x" + "y"
++     return 0
+. refused 'rows': the change would reach two lists of 'rows'
+= the message about an unknown field proposes the closest one
+: main.t4
++ struct Row:
++     name: String
++     amount: Int
++
++ func total(rows: []Row) -> Int:
++     var count = 0
++     for row in rows:
++         count += row.amuont
++     return count
++
++ func main() -> Int uses alloc, mem:
++     return total([Row(name: "a", amount: 1)])
+. refused unknown field; did you mean 'amount'?
+= the message about an unknown name proposes a local
+: main.t4
++ struct Row:
++     name: String
++     amount: Int
++
++ func total(rows: []Row) -> Int:
++     var count = 0
++     for row in rows:
++         count += row.amount
++     return cuont
++
++ func main() -> Int uses alloc, mem:
++     return total([Row(name: "a", amount: 1)])
+. refused unknown identifier; did you mean 'count'?
+= the message about an unknown name proposes a function
+: main.t4
++ struct Row:
++     name: String
++     amount: Int
++
++ func total(rows: []Row) -> Int:
++     var count = 0
++     for row in rows:
++         count += row.amount
++     return count
++
++ func main() -> Int uses alloc, mem:
++     return totla([Row(name: "a", amount: 1)])
+. refused did you mean 'total'?
+= the message about an unknown name proposes an import
+: main.t4
++ module main
++ import lib.core.collections.hash as hash
++ import lib.core.collections.vector as vector
++
++ func main() -> Int uses alloc, mem:
++     var v = vector.new<Int>()
++     return vectro.count(v)
+. refused unknown identifier; did you mean 'vector'?
+= the message about an unknown method proposes the closest one
+: main.t4
++ struct Row:
++     amount: Int
++
++ extension Row:
++     func doubled(self: Row) -> Int:
++         return self.amount * 2
++
++ func main() -> Int:
++     let r = Row(amount: 2)
++     return r.dobled()
+. refused unknown method; did you mean 'doubled'?
+= the message about an unknown type proposes a type
+: main.t4
++ struct Order:
++     amount: Int
++
++ func ordre(o: Oder) -> Int:
++     return o.amount
++
++ func main() -> Int:
++     return 0
+. refused 'Oder': unknown identifier; did you mean 'Order'?
+= the message about an unknown case proposes the closest one
+: main.t4
++ enum State:
++     case open
++     case closed
++
++ func main() -> Int:
++     let s = State.closd
++     return 0
+. refused unknown case; did you mean 'closed'?
+= the message names the missing argument
+: main.t4
++ func sum(first: Int, second: Int) -> Int:
++     return first + second
++
++ func main() -> Int:
++     return sum(first: 1)
+. refused missing required argument 'second'
+= the message names the missing field
+: main.t4
++ struct Row:
++     name: String
++     amount: Int
++
++ func main() -> Int:
++     let r = Row(name: "a")
++     return r.amount
+. refused missing field 'amount'
+= the message names the missing effects
+: main.t4
++ func make(n: Int) -> []u8 uses alloc, mem:
++     return core.make_u8(n)
++
++ func size(n: Int) -> Int uses mem:
++     return make(n).len
++
++ func main() -> Int uses alloc, mem:
++     return size(3)
+. refused missing uses effect 'alloc'
+= the message names the effects that a function type lacks
+: main.t4
++ func use(f: fn(Int) -> Int uses mem) -> Int uses mem:
++     return f(1)
++
++ func size(n: Int) -> Int uses alloc, mem:
++     let list: []u8 = core.make_u8(n)
++     return list.len
++
++ func main() -> Int uses alloc, mem:
++     return use(size)
+. refused incompatible effects, missing 'alloc'
+= constants and globals of 64-bit and unsigned types
+: main.t4
++ module main
++
++ const MAX: i64 = 9223372036854775807i64
++ const MIN: i64 = -9223372036854775808
++ const PLAIN = 5000000000i64
++ const FLAGS: u32 = 4000000000
++ const TOP: u64 = 18446744073709551615u64
++ const SMALL: i64 = -5
++ var next: i64 = 6000000000
++ var mask: u32 = 0xffffffffu32
++
++ func main() -> Int uses alloc, mem:
++     let twice = fn() -> i64:
++         return PLAIN * 2i64
++     if MAX != 9223372036854775807i64 || MIN + MAX != -1i64:
++         return 1
++     if PLAIN / 1000000000i64 != 5i64 || FLAGS / 1000000000u32 != 4u32 || FLAGS as i64 != 4000000000i64:
++         return 2
++     if TOP + 2u64 != 1u64 || SMALL != -5i64:
++         return 3
++     next += 1i64
++     if next != 6000000001i64 || mask as u64 != 4294967295u64:
++         return 4
++     if twice() != 10000000000i64:
++         return 5
++     return 0
+. works
+. built linux-x86
+= a wide constant is no operand of a constant expression
+: main.t4
++ const A: i64 = 5000000000
++ const B: i64 = A
++
++ func main() -> Int:
++     return 0
+. refused a constant expression cannot use a value of more than 32 bits
+= an unsigned constant is not negative
+: main.t4
++ const A: u32 = -1
++
++ func main() -> Int:
++     return 0
+. refused -1 does not fit u32, which holds 0 to 4294967295
+= a new value takes its types from a declared variable
+: main.t4
++ module main
++ import lib.core.collections.owned_hash as hash
++ import lib.core.collections.vector as vector
++
++ struct Job:
++     id: Int
++     name: String
++
++ func main() -> Int uses alloc, mem:
++     var jobs: hash.HashMap<String, Job> = hash.new()
++     var list: vector.Vec<Job> = vector.new()
++     hash.insert(jobs, hash.entry("a", Job(id: 1, name: "a")))
++     vector.push(list, Job(id: 2, name: "b"))
++     return hash.len(jobs) + list.len - 2
+. works
+= a new value takes its types from a field, a result and an argument
+: main.t4
++ module main
++ import lib.core.collections.owned_hash as hash
++ import lib.core.collections.vector as vector
++
++ struct Shop:
++     jobs: hash.HashMap<String, Int>
++     list: vector.Vec<Int>
++
++ func make() -> vector.Vec<Int> uses alloc, mem:
++     return vector.new()
++
++ func size(list: borrow vector.Vec<Int>) -> Int:
++     return list.len
++
++ func main() -> Int uses alloc, mem:
++     var s = Shop(jobs: hash.new(), list: vector.new())
++     s.list = vector.new()
++     vector.push(s.list, 4)
++     let l = make()
++     return s.list.len + l.len + size(vector.new()) - 1
+. works
+= a new value takes its types from a call behind try and from earlier arguments
+: main.t4
++ module main
++ import lib.core.collections.vector as vector
++
++ func some<T>(n: Int) -> vector.Vec<T> throws Int uses alloc, mem:
++     if n > 3:
++         throw n
++     return vector.new()
++
++ func filled(n: Int) -> vector.Vec<Int> throws Int uses alloc, mem:
++     var list: vector.Vec<Int> = try some(n)
++     vector.push(list, n)
++     return list
++
++ func main() -> Int uses alloc, mem:
++     var rows = vector.new<vector.Vec<Int>>()
++     vector.push(rows, vector.new())
++     let list = catch filled(2):
++         case _:
++             return 1
++     return list.len + rows.len - 2
+. works
+= the message about an open type names the call
+: main.t4
++ module main
++ import lib.core.collections.vector as vector
++
++ func main() -> Int uses alloc, mem:
++     let list = vector.new()
++     return list.len
+. refused main.t4:5:23: 'new': unresolved type argument; write the types in <...>
+= a named module without main is a whole input of a check
+: lone.t4
++ module lone
++
++ var names: []String
++
++ pub func add(name: String) -> Int uses alloc, mem:
++     names = [name.copy()]
++     return names.len
+$ tetra check lone.t4
+> Checked: lone.t4
+$ tetra build -o lone lone.t4
+? 1
+! owned globals require an executable entry
+: loose.t4
++ func add(a: Int) -> Int:
++     return a + 1
+$ tetra check loose.t4
+? 1
+! missing main
+= the formatter keeps the lines of a function literal in a call
+: closure.t4
++ func apply(n: Int, f: fn(Int) -> Int) -> Int:
++     return f(n)
++
++ func main() -> Int:
++     let known = apply(5, fn(n: Int) -> Int:
++         var m = 1
++         if n > 3:
++             m = 2
++         while m < 42:
++             m += 40
++         return m)
++     if (known > 40 &&
++         known < 50):
++         return known - 42
++     return 1
+$ tetra fmt --write closure.t4
+$ tetra run closure.t4
+= one run reports an error of each function
+: many.t4
++ struct Row:
++     amount: Int
++
++ func one(row: Row) -> Int:
++     return row.amuont
++
++ func two(n: Int) -> Int:
++     let text: String = n
++     return text.len
++
++ func pair<T>(a: T) -> T:
++     return b
++
++ func three(rows: borrow []Row) -> Int:
++     let f = fn(n: Int) -> Int:
++         return n + 1
++     return f(rows.len) + cuont(1)
++
++ func count(n: Int) -> Int:
++     return n + pair(3)
++
++ func main() -> Int:
++     return one(Row(amount: 1)) + two(2) + count(3)
+$ tetra check many.t4
+? 1
+! many.t4:5:16: 'amuont': unknown field
+! many.t4:8:9: 'text': type mismatch
+! many.t4:17:26: 'cuont': unknown identifier
+! many.t4:12:12: 'b': unknown identifier
+= an element that one of several calls gives moves on inside its list
+: main.t4
++ module main
++
++ struct Own:
++     l: []String
++     n: Int
++
++ func texts(n: Int) -> []String uses alloc, mem:
++     var l = core.collection_new<String>(2)
++     l[0] = "a" + "b"
++     l[1] = "c" + "d"
++     return l
++
++ func own(n: Int) -> Own uses alloc, mem:
++     return Own(l: texts(n), n: n)
++
++ func pair(n: Int) -> []Own uses alloc, mem:
++     var l = core.collection_new<Own>(2)
++     l[0] = own(n)
++     l[1] = own(n + 1)
++     return l
++
++ func mixed(x: Own, n: Int) -> Own uses alloc, mem:
++     if n & 1 == 0:
++         return x
++     return own(n)
++
++ struct Named:
++     s: String
++     n: Int
++
++ struct Box:
++     v: Own
++     n: Int
++
++ func swapped(x: inout Own, v: consume Own) -> Own uses alloc, mem:
++     let old = x
++     x = v
++     return old
++
++ func choose(x: Own, y: Own, n: Int) -> Own uses alloc, mem:
++     if n & 1 == 0:
++         return x
++     return y
++
++ func run(v: inout Own, i: Int) -> Int uses alloc, mem:
++     if i & 1 == 0:
++         let x = Box(v: own(i), n: 1)
++         v = choose(x.v, own(i), i)
++     var y = pair(i)
++     y[1] = choose(swapped(v, mixed(v, i)), v, i + 1)
++     y[0] = y[1]
++     return y[0].l[1].len - 2
++
++ func second(i: Int) -> Int uses alloc, mem:
++     var l = core.collection_new<Named>(2)
++     l[1] = Named(s: "e" + "f", n: i)
++     let a = l[1].s
++     if i & 1 == 0:
++         var b = l
++         b[0] = Named(s: "g" + "h", n: i)
++     return a.len - 2
++
++ func main() -> Int uses alloc, mem:
++     for i in 0..<40:
++         var w = own(i)
++         let r = run(w, i) + second(i) + w.l[0].len - 2
++         if r != 0:
++             return r
++     return 0
+. works
+= two variables keep one list of a variable that has ended
+: main.t4
++ module main
++
++ struct Own:
++     l: []String
++     n: Int
++
++ func texts(n: Int) -> []String uses alloc, mem:
++     var l = core.collection_new<String>(2)
++     l[0] = "a" + "b"
++     l[1] = "c" + "d"
++     return l
++
++ func own(n: Int) -> Own uses alloc, mem:
++     return Own(l: texts(n), n: n)
++
++ func pair(n: Int) -> []Own uses alloc, mem:
++     var l = core.collection_new<Own>(2)
++     l[0] = own(n)
++     l[1] = own(n + 1)
++     return l
++
++ func mixed(x: Own, n: Int) -> Own uses alloc, mem:
++     if n & 1 == 0:
++         return x
++     return own(n)
++
++ struct Box:
++     v: Own
++     n: Int
++
++ func look(v: borrow Own) -> Int:
++     return v.l[0].len + v.l[1].len - 4
++
++ func eat(v: consume Own) -> Int uses alloc, mem:
++     var q = v
++     q.l[0] = "long " + "text"
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     var v = own(1)
++     var w = own(2)
++     if pair(3).len == 2:
++         let x = Box(v: own(3), n: 1)
++         v = mixed(x.v, 2)
++         w = mixed(x.v, 2)
++     v.l[0] = "long " + "text"
++     return look(w)
+. refused its list has changed under another name; use .copy()
+= a call changes the list of a variable that has ended, which another one keeps
+: main.t4
++ module main
++
++ struct Own:
++     l: []String
++     n: Int
++
++ func texts(n: Int) -> []String uses alloc, mem:
++     var l = core.collection_new<String>(2)
++     l[0] = "a" + "b"
++     l[1] = "c" + "d"
++     return l
++
++ func own(n: Int) -> Own uses alloc, mem:
++     return Own(l: texts(n), n: n)
++
++ func pair(n: Int) -> []Own uses alloc, mem:
++     var l = core.collection_new<Own>(2)
++     l[0] = own(n)
++     l[1] = own(n + 1)
++     return l
++
++ func mixed(x: Own, n: Int) -> Own uses alloc, mem:
++     if n & 1 == 0:
++         return x
++     return own(n)
++
++ struct Box:
++     v: Own
++     n: Int
++
++ func look(v: borrow Own) -> Int:
++     return v.l[0].len + v.l[1].len - 4
++
++ func eat(v: consume Own) -> Int uses alloc, mem:
++     var q = v
++     q.l[0] = "long " + "text"
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     var v = own(1)
++     var w = own(2)
++     if pair(3).len == 2:
++         let x = Box(v: own(3), n: 1)
++         v = mixed(x.v, 2)
++         w = mixed(x.v, 2)
++     return eat(v) + look(w)
+. refused its list has changed under another name; use .copy()
+= two elements keep one list of a variable that has ended and whose place is taken
+: main.t4
++ module main
++
++ struct Own:
++     l: []String
++     n: Int
++
++ func texts(n: Int) -> []String uses alloc, mem:
++     var l = core.collection_new<String>(2)
++     l[0] = "a" + "b"
++     l[1] = "c" + "d"
++     return l
++
++ func own(n: Int) -> Own uses alloc, mem:
++     return Own(l: texts(n), n: n)
++
++ func pair(n: Int) -> []Own uses alloc, mem:
++     var l = core.collection_new<Own>(2)
++     l[0] = own(n)
++     l[1] = own(n + 1)
++     return l
++
++ func mixed(x: Own, n: Int) -> Own uses alloc, mem:
++     if n & 1 == 0:
++         return x
++     return own(n)
++
++ struct Box:
++     v: Own
++     n: Int
++
++ func look(v: borrow Own) -> Int:
++     return v.l[0].len + v.l[1].len - 4
++
++ func eat(v: consume Own) -> Int uses alloc, mem:
++     var q = v
++     q.l[0] = "long " + "text"
++     return 0
++
++ func main() -> Int uses alloc, mem:
++     var v = own(1)
++     var w = own(2)
++     if pair(3).len == 2:
++         let x = Box(v: own(3), n: 1)
++         v = mixed(x.v, 2)
++         w = mixed(x.v, 2)
++     let k = pair(3).len
++     var y = pair(k)
++     y[0] = v
++     y[1] = w
++     var q = y[0]
++     q.l[0] = "long " + "text"
++     y[0] = q
++     return look(y[1])
+. refused the change would reach two lists of 'q', which can be the same one

@@ -2,6 +2,7 @@
 // expressions use the same precedence and the same integer widths.
 module check.constants
 
+import base.column as column
 import check.attributes as attrs
 import check.lexer as lex
 import check.mutations as mutations
@@ -25,13 +26,37 @@ var on_exit: Int
 var initializer: Int
 var global_operand: Bool
 var upper: Int
+var low_word: Int
+// The values that need more than 32 bits, by the symbol. No such value is 0.
+var wide: column.Table
 
 pub func finalizer(id: Int) -> Int:
     on_exit = id
     return ir.request(id)
 
-pub func initialize(id: Int, n: Int) -> Int:
-    if n != 0:
+// The constant that read() has just returned becomes the value of this symbol.
+pub func keep(id: Int, n: Int) -> Int
+uses io:
+    if upper != n >> 31:
+        column.put64(wide, id, n as u32 as i64 | upper as i64 << 32)
+    return n
+
+pub func high(id: Int, n: Int) -> Int
+uses io:
+    let value = column.at64(wide, id)
+    if value == 0i64:
+        return n >> 31
+    return (value >> 32) as Int
+
+pub func load(id: Int, n: Int, ty: Int) -> Int
+uses io:
+    if high(id, n) == n >> 31:
+        return ir.emit(ir.IMM, n, ty)
+    return ir.emit(ir.WIDE, n, high(id, n))
+
+pub func initialize(id: Int, n: Int) -> Int
+uses io:
+    if n != 0 || high(id, n) != 0:
         initialized[count] = id
         values[count] = n
         count += 1
@@ -83,7 +108,7 @@ uses io:
     if origin == 0:
         origin = initialized[0]
         if count == 0:
-            origin = blank[0]
+            origin = column.at(blank, 0)
     let id = sym.fresh(1, sym.token(origin), 3, false)
     sym.signature(id, 1, sym.effect(main_id), 0)
     let standalone = targets.has(targets.MODULE) || library
@@ -103,7 +128,7 @@ uses io:
         else if sym.callable(sym.typ(variable)):
             ir.emit(ir.FUNCTION, witness.entry(values[i]), 0)
         else:
-            ir.emit(ir.IMM, values[i], sym.typ(variable))
+            load(variable, values[i], sym.typ(variable))
         ir.emit(ir.STORE, sym.value(variable), 0)
         i += 1
     store_unset()
@@ -220,7 +245,10 @@ uses io:
         // It cannot participate in the scalar constant evaluator.
         if sym.kind(id) == 1 && sym.typ(id) != 0 && !sym.callable(sym.typ(id)):
             current_type = sym.typ(id)
-            return sym.value(id)
+            let n = sym.value(id)
+            if high(id, n) != n >> 31:
+                return lex.error(t, "a constant expression cannot use a value of more than 32 bits")
+            return n
     return lex.syntax(t, "expected a constant initializer")
 
 func evaluate(unit: Int, level: Int) -> Int
@@ -287,43 +315,55 @@ uses io:
             return lex.syntax(op, "expected an integer constant operation")
     return n
 
-// Code generation can revisit a constant table after local scopes were checked.
-// Names in the initializer always refer to the table's declaring module.
-pub func element(unit: Int, expected: Int) -> Int
+// An initializer that is only one number of an unsigned or a 64-bit type. The evaluator works with
+// 32 bits, so such a number keeps its own words.
+func whole(expected: Int, mismatch: borrow String) -> Bool
 uses io:
     let start = lex.at()
     let negative = lex.is(start, lex.MINUS)
     var token = start
     if negative:
         token += 1
-    if lex.kind(token) == 2 && (lex.is(token + 1, lex.COMMA) || lex.is(token + 1, lex.RIGHT)):
-        let suffix = lex.literal_suffix(token)
-        var item = expected
-        if item == 0:
-            item = lex.literal_type(token)
-        let lane = widths.machine(item)
-        if lane == 5 || lane == 6 || lane == 8 || lane == 1 && widths.nominal(item):
-            let signed = lane == 5 || item == widths.ISIZE || item == widths.C_INT
-            if suffix != 0 && suffix != item || negative && !signed:
-                return lex.error(start, "constant table element type mismatch")
-            let low = lex.magnitude(token, lane, negative)
-            upper = lex.high_word()
-            if lane == 1:
-                let minimum = negative && low == 0x80000000u32 as Int
-                if upper != 0 || low < 0 && !minimum:
-                    return lex.error(start, "integer outside i32 range")
-            current_type = item
-            lex.seek(token + 1)
-            if negative:
-                upper = ~upper
-                if low == 0:
-                    upper += 1
-                return -low
-            return low
+    if lex.kind(token) != 2 || lex.precedence(token + 1) != 0:
+        return false
+    let suffix = lex.literal_suffix(token)
+    var item = expected
+    if item == 0:
+        item = lex.literal_type(token)
+    let lane = widths.machine(item)
+    if lane != 5 && lane != 6 && lane != 8 && (lane != 1 || !widths.nominal(item)):
+        return false
+    let signed = lane == 5 || item == widths.ISIZE || item == widths.C_INT
+    if negative && !signed:
+        return false
+    if suffix != 0 && suffix != item:
+        lex.error(start, mismatch)
+    let low = lex.magnitude(token, lane, negative)
+    upper = lex.high_word()
+    if lane == 1:
+        let minimum = negative && low == 0x80000000u32 as Int
+        if upper != 0 || low < 0 && !minimum:
+            lex.error(start, "integer outside i32 range")
+    current_type = item
+    lex.seek(token + 1)
+    low_word = low
+    if negative:
+        upper = ~upper
+        if low == 0:
+            upper += 1
+        low_word = -low
+    return true
+
+// Code generation can revisit a constant table after local scopes were checked.
+// Names in the initializer always refer to the table's declaring module.
+pub func element(unit: Int, expected: Int) -> Int
+uses io:
+    let start = lex.at()
+    if whole(expected, "constant table element type mismatch"):
+        return low_word
     global_operand = true
     let n = read(unit, expected)
     global_operand = false
-    upper = n >> 31
     return n
 
 pub func upper_word() -> Int:
@@ -355,7 +395,10 @@ uses io:
 pub func read(unit: Int, expected: Int) -> Int
 uses io:
     let start = lex.at()
+    if whole(expected, "constant type mismatch"):
+        return low_word
     let n = evaluate(unit, 1)
+    upper = n >> 31
     if expected != 0 && expected != current_type:
         if current_type != 1 || (expected < 4 || expected > 8) && !widths.nominal(expected):
             if expected != 19 || current_type != 1 || n != 0:

@@ -1,0 +1,52 @@
+// Mail of another type, a canceled group and a stop end an actor or a task with its cleanups.
+module testdata.selfhost.early_ends
+
+enum Mail:
+    case text(Int)
+    case stop
+
+enum Other:
+    case number(Int)
+    case word(Bool)
+
+func worker() -> Int
+uses actors, io, runtime:
+    let who = core.sender()
+    defer:
+        core.sleep_ms(3)
+        core.send(who, 7)
+    var sum = 0
+    while true:
+        let m = core.recv_typed<Mail>()
+        match m:
+        case Mail.text(s):
+            sum += s
+        case Mail.stop:
+            return sum
+    return 1
+
+func main() -> Int
+uses actors, io, runtime:
+    let a = core.spawn("worker")
+    core.send_typed(a, Mail.text(4))
+    core.send_typed(a, Other.word(true))
+    let r = core.actor_wait(a).reason
+    if r != 70 || core.recv() != 7:
+        return 1
+    let g = core.task_group_open()
+    let t = core.task_spawn_group_i32(g, "worker")
+    core.sleep_ms(1)
+    core.task_group_cancel(g)
+    let j = core.task_join_result_i32(t)
+    core.task_group_close(g)
+    if j.error != 1 || core.recv() != 7:
+        return 2
+    let b = core.spawn("worker")
+    core.send_typed(b, Mail.text(4))
+    core.sleep_ms(1)
+    core.actor_stop(b, 9)
+    let q = core.actor_wait(b).reason
+    if q != 9 || core.recv() != 7:
+        return 3
+    print("cleanups ran before each early end\n")
+    return 0

@@ -4,7 +4,6 @@ module link.fixups
 import check.code as ir
 import lib.core.wire as wire
 import base.output as bin
-import check.product as product
 import base.host as host
 import base.board as board
 import base.errors as errors
@@ -19,7 +18,6 @@ var pending: Int
 pub const EXTERNAL: Int = 536870912
 pub const AWAIT: Int = 3
 const PLATFORM: Int = 536870916
-const LITERAL: Int = 536870920
 const WIDE: Int = 1073741824
 pub const I386_BASE: Int = 0x8048000
 const IMAGE_SIZE: Int = 1048577
@@ -56,30 +54,6 @@ func platform_name(slot: Int) -> String:
     if slot == 1:
         return "kernel32.WriteFile"
     return "kernel32.ExitProcess"
-
-pub func literal(token: Int) -> Int:
-    return fix(-1 - LITERAL - token)
-
-// The desktop TOBJ linkers place read-only data independently of text.
-// Replace each deferred token with the offset after its length prefix.
-pub func object_constants() -> Int
-uses io:
-    let size = bin.word(0)
-    let base = bin.pos()
-    var i: Int = 0
-    while i < pending:
-        if destinations[i] < -LITERAL:
-            let token = -1 - LITERAL - destinations[i]
-            while (bin.pos() - base) & 7 != 0:
-                bin.byte0(0)
-            let length = bin.word(0)
-            bin.word(0)
-            destinations[i] = -1 - LITERAL - (bin.pos() - base)
-            bin.patch(length, product.string_data(token))
-            // Even an empty string must point inside the section.
-            bin.byte0(0)
-        i += 1
-    return bin.patch(size, bin.pos() - base)
 
 pub func runtime_symbol(id: Int) -> String:
     if id == AWAIT:
@@ -190,10 +164,14 @@ func record(at: Int, id: Int) -> Int:
     pending += 1
     return at
 
-pub func data_at(at: Int, displacement: Int) -> Int:
+// The table of the platform functions stands on a page in front of the data of a Mach-O program.
+pub func data_start() -> Int:
     if host.macos() && !host.relocatable() && !host.object():
-        return record(at, -1 - 4096 - displacement)
-    return record(at, -1 - displacement)
+        return 4096
+    return 0
+
+pub func data_at(at: Int, displacement: Int) -> Int:
+    return record(at, -1 - data_start() - displacement)
 
 pub func i386_address(at: Int, displacement: Int) -> Int:
     return record(at, -1 - WIDE - displacement)
@@ -220,14 +198,6 @@ uses io:
             let addend = -1 - destinations[i]
             if fixes[i] < start || fixes[i] > total - 4:
                 return errors.fail("TOBJ fixup exceeds section")
-            if addend >= LITERAL:
-                bin.byte0(7)
-                bin.word(fixes[i] - start)
-                bin.pair(0, 0)
-                bin.word(addend - LITERAL)
-                n += 1
-                i += 1
-                continue
             if addend >= EXTERNAL:
                 let offset = fixes[i] - start
                 if addend >= PLATFORM:
@@ -270,6 +240,20 @@ pub func data(displacement: Int) -> Int:
     // Negative destinations on x64 encode RIP-relative writable data instead of labels.
     data_at(bin.pos(), displacement)
     return bin.word(0)
+
+// The same for an instruction with this many bytes behind the address.
+pub func data_before(displacement: Int, tail: Int) -> Int:
+    if !host.bare_image():
+        return data(displacement - tail)
+    // The variables of an image do not stand in the order of their displacements.
+    data_at(bin.pos(), displacement)
+    return bin.word(-tail)
+
+// The displacement of the data that an address leads to, or a negative number.
+pub func data_target(i: Int) -> Int:
+    if destinations[i] >= 0 || target_at(i) >= EXTERNAL:
+        return -1
+    return target_at(i)
 
 pub func got(index: Int) -> Int:
     return fix(-1 - index * 8)

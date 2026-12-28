@@ -1,0 +1,561 @@
+// One walk over a function that follows every address through the operands, the words of the frame
+// and the memory behind them.
+module opt.slots
+
+// What happens to objects at an instruction: it reads one, or all of a class, or all that a
+// class leads to. It writes a part of one, or all of it, so nobody needs what was there.
+const READS: Int = 1
+const READS_CLASS: Int = 2
+const READS_ALL: Int = 3
+const TOUCHES: Int = 4
+const FILLS: Int = 5
+const EVENT: Int = 3
+
+var events: ptr
+var event_count: Int
+// Only a function whose objects need places lists the events.
+var listing: Bool
+// Some way leads back.
+var loops: Bool
+// The class of each operand, or zero if it names nothing, and the word of the frame that it is
+// the address of, or zero.
+var values: ptr
+var exact: ptr
+var depth: Int
+// The classes of the operands that wait at each place where ways meet, behind their number, and
+// where they start in that list for each instruction. The first branch to each instruction, twice,
+// and one more if a branch behind the instruction leads there too.
+var joins: ptr
+var join_count: Int
+var join_of: ptr
+var source_of: ptr
+// The class of each word of the frame, or minus its version, and behind them those of the words
+// of the call.
+var cells: ptr
+var walked: Int
+// The present instruction.
+var now: Int
+var first_argument: Int
+var base: Int
+var arrival: Int
+// What the function gives back.
+var result: Int
+
+func note(i: Int, kind: Int, what: Int) -> Int
+uses io:
+    if !listing || what == 0:
+        return 0
+    let at = event_count * EVENT
+    if at + EVENT > get(events, -1):
+        events = grown(events, at + EVENT)
+    set(events, at, i)
+    set(events, at + 1, kind)
+    set(events, at + 2, what)
+    event_count += 1
+    return what
+
+// All words of the first object go to the start of the second one.
+func note_move(i: Int, source: Int, target: Int) -> Int
+uses io:
+    moves = fitted(moves, 4096)
+    let at = move_count * MOVE
+    if at + MOVE > get(moves, -1):
+        moves = grown(moves, at + 3)
+    set(moves, at, i)
+    set(moves, at + 1, source)
+    set(moves, at + 2, target)
+    move_count += 1
+    return at
+
+func value(p: Int) -> Int:
+    return get(values, p)
+
+func push(class0: Int) -> Int
+uses io:
+    if depth + 1 >= get(values, -1):
+        values = grown(values, depth + 1)
+        exact = grown(exact, depth + 1)
+    set(values, depth, class0)
+    set(exact, depth, 0)
+    depth += 1
+    return class0
+
+func push_exact(class0: Int, at: Int) -> Int
+uses io:
+    push(class0)
+    return set(exact, depth - 1, at)
+
+// The number of a word of the call, or a negative one for the environment of a closure.
+func argument_of(offset: Int) -> Int:
+    var j = 0
+    if offset > 0:
+        j = base - offset / 8
+    else:
+        j = (-offset - arrival) / 8 - 1
+        if j >= ir.arrived(walked):
+            j = -1
+    if j < 0 || j >= base:
+        return -1
+    return j
+
+func cell(offset: Int) -> Int
+uses io:
+    if offset >= 0:
+        return get(cells, first_argument + 1 + argument_of(offset))
+    let class0 = get(cells, word_of(offset))
+    if class0 < 0:
+        return read_version(-class0)
+    return class0
+
+// The object with this word of the frame, or zero.
+func object_at(offset: Int) -> Int:
+    if !listing || offset >= 0:
+        return 0
+    return get(word_objects, word_of(offset))
+
+// So many bytes from this offset on are all of the object there.
+func whole(o: Int, offset: Int, bytes: Int) -> Bool:
+    return o != 0 && object(o, START) == offset && object(o, BYTES) == bytes + 7 & -8
+
+func write_block(i: Int, offset: Int, bytes: Int) -> Int
+uses io:
+    let o = object_at(offset)
+    if whole(o, offset, bytes):
+        return note(i, FILLS, o)
+    return note(i, TOUCHES, o)
+
+// Whether the next word belongs to the same place. Words without a place stay together.
+func attached(word: Int) -> Bool:
+    let next = get(joined, word + 1)
+    if next & TOGETHER != 0:
+        return true
+    return (get(joined, word) | next) & (COVERED | PRIVATE) == 0
+
+func group_end(first: Int) -> Int:
+    var last = first
+    while last < frame_words && attached(last):
+        last += 1
+    return last
+
+// The word of the call is a parameter that cannot be an address.
+func number(id: Int, j: Int) -> Bool:
+    return j >= 0 && j < sym.size(id) && sym.mode(id, j) != 2 && narrow(sym.argtype(id, j))
+
+func open_classes(id: Int) -> Int
+uses io:
+    node_count = 0
+    nodes = fitted(nodes, 4096)
+    set(nodes, OUTSIDE * NODE + HOLDS, 0)
+    node()
+    set(nodes, OUTSIDE * NODE + HOLDS, OUTSIDE)
+    walked = id
+    base = sym.parameter_base(id)
+    arrival = ir.private_frame(id)
+    first_argument = frame_words + 1
+    cells = fitted(cells, frame_words + base + 4)
+    var word = 1
+    while word <= frame_words:
+        let last = group_end(word)
+        let n = node()
+        for k in word..<(last + 1):
+            set(cells, k, n)
+        let o = object_at(-word * 8)
+        if o != 0:
+            assign(o, CLASS, n)
+            set(nodes, n * NODE + ITEM, o)
+        word = last + 1
+    // Each word of the call has a cell, the class that it names and what is behind that one.
+    for j in -1..<(base - 1):
+        let at = first_argument + 1 + j
+        if number(id, j):
+            set(cells, at, 0)
+            continue
+        set(cells, at, node())
+        let named = node()
+        set(nodes, get(cells, at) * NODE + HOLDS, named)
+        let behind = node()
+        set(nodes, named * NODE + HOLDS, behind)
+        set(nodes, behind * NODE + HOLDS, behind)
+    if arrival >= 0:
+        // Those that arrive in registers also have a word of the frame.
+        for k in ((arrival >> 3) + 1)..<(frame_words + 1):
+            let class0 = get(cells, first_argument + 1 + argument_of(-k * 8))
+            if class0 != 0:
+                unite(class0, get(cells, k))
+            else if get(joined, k) & ADDRESSED == 0:
+                set(cells, k, 0)
+            note(head, FILLS, object_at(-k * 8))
+    if base > 0:
+        // What a closure captured.
+        unite(OUTSIDE, content(get(cells, first_argument)))
+    result = node()
+    return node_count
+
+// The first class of the operands that wait at this instruction, behind their number.
+func join_at(i: Int, height: Int) -> Int
+uses io:
+    var first = get(join_of, i - head)
+    if first == 0:
+        join_count += 1
+        first = join_count
+        set(join_of, i - head, first)
+        join_count += height
+        if join_count >= get(joins, -1):
+            joins = grown(joins, join_count)
+        set(joins, first, height)
+        for k in (first + 1)..<(join_count + 1):
+            set(joins, k, node())
+    return first
+
+// The operands that wait here meet those of the other ways to that instruction.
+func meet(i: Int) -> Int
+uses io:
+    if i >= tail:
+        return 0
+    let at = join_at(i, depth)
+    if depth != get(joins, at):
+        return errors.fail("the operands of a function do not fit together")
+    for p in 0..<depth:
+        if value(p) != 0:
+            unite(content(get(joins, at + 1 + p)), value(p))
+    return depth
+
+// Whether some way leads to this instruction, which a branch names.
+func arrive(i: Int, falls: Bool) -> Bool
+uses io:
+    let source = get(source_of, i - head)
+    if !falls && source & 1 == 0 && get(join_of, i - head) == 0:
+        return false
+    if falls:
+        meet(i)
+    merge_since(source >> 1)
+    // Only the end of a loop leads to the start of some.
+    let at = join_at(i, stack.height(i))
+    depth = 0
+    for p in 0..<get(joins, at):
+        push(content(get(joins, at + 1 + p)))
+    return true
+
+// Follow the function whose places are open. Its calls are known.
+func follow(planning: Bool) -> Int
+uses io:
+    listing = planning
+    event_count = 0
+    events = fitted(events, 4096)
+    values = fitted(values, 4096)
+    exact = fitted(exact, get(values, -1))
+    joins = fitted(joins, 4096)
+    join_count = 0
+    depth = 0
+    join_of = fitted(join_of, tail - head + 1)
+    for k in 0..<(tail - head):
+        set(join_of, k, 0)
+    open_versions()
+    loops = false
+    open_classes(ir.aux(head))
+    var falls = true
+    for i in (head + 1)..<tail:
+        now = i
+        let tag = ir.op(i)
+        if get(source_of, i - head) != 0:
+            falls = arrive(i, falls)
+        if tag == 0 || !falls:
+            // Nothing happens here, or no way leads here.
+            continue
+        let first = depth - stack.takes(i)
+        if first < 0:
+            return errors.fail("the operands of a function do not fit together")
+        step(i, tag, first)
+        if ir.branches(tag):
+            meet(ir.arg(i))
+            if ir.arg(i) <= i:
+                loops = true
+                carry_back(ir.arg(i))
+        falls = tag != ir.JUMP && tag != ir.RET
+    return event_count
+
+// A number of this type is too small for an address.
+func narrow(ty: Int) -> Bool:
+    if ty == 2 || ty == 4 || ty == 7 || ty == 15 || ty == sym.I8 || sym.floating(ty):
+        return true
+    return !host.word32() && (ty == 1 || ty == 6 || ty == sym.CHAR)
+
+func pass_on(first: Int, narrows: Bool) -> Int
+uses io:
+    let class0 = value(first)
+    depth = first
+    if narrows:
+        return push(0)
+    return push(class0)
+
+// The word of this function with the address for its result.
+func goal_word() -> Int:
+    if !listing || arrival < 0:
+        return 0
+    return ir.argument_place(base - 2)
+
+func step(i: Int, tag: Int, first: Int) -> Int
+uses io:
+    let a = ir.arg(i)
+    let b = ir.aux(i)
+    if tag == ir.LOCAL:
+        note(i, READS, object_at(a))
+        return push(content(cell(a)))
+    if tag == ir.IMM || tag == ir.WIDE || tag == ir.TEXT || tag == ir.FUNCTION:
+        return push(0)
+    if tag == ir.SAVE:
+        depth = first
+        write_block(i, a, 8)
+        return save(i, a, value(first))
+    if tag == ir.BINARY:
+        if ir.compares(a) || narrow(b):
+            depth = first
+            return push(0)
+        var class0 = value(first)
+        let other = value(first + 1)
+        if class0 == 0:
+            class0 = other
+        else if other != 0:
+            class0 = unite(class0, other)
+        depth = first
+        return push(class0)
+    if tag == ir.CAST:
+        return pass_on(first, narrow(a))
+    if tag == ir.CALL:
+        return call(i, first)
+    if tag == ir.DYNAMIC:
+        return call_value(i, first)
+    if tag == ir.POP || tag == ir.TRUE || tag == ir.FALSE || tag == ir.JUMP:
+        depth = first
+        return depth
+    if tag == ir.UNWIND:
+        depth = 0
+        return depth
+    if tag == ir.REF:
+        return push_exact(cell(a), a)
+    if tag == ir.GLOBAL || tag == ir.ARRAY || tag == ir.TABLE || tag == ir.ROW_BASE:
+        return push(OUTSIDE)
+    if tag == ir.STORE:
+        depth = first
+        return put_into(OUTSIDE, value(first))
+    if tag == ir.RET:
+        depth = first
+        if a <= 0:
+            if narrow(sym.typ(walked)):
+                return depth
+            return put_into(result, value(first))
+        note(i, READS_CLASS, value(first))
+        note(i, READS, object_at(goal_word()))
+        let goal = content(cell(16))
+        copy_into(goal, value(first))
+        return put_into(result, goal)
+    if tag == ir.INC:
+        let o = object_at(a)
+        note(i, READS, o)
+        return note(i, TOUCHES, o)
+    return step_memory(i, tag, first)
+
+func step_memory(i: Int, tag: Int, first: Int) -> Int
+uses io:
+    let a = ir.arg(i)
+    let b = ir.aux(i)
+    var class0 = 0
+    var place = 0
+    if stack.takes(i) > 0:
+        class0 = value(first)
+        place = get(exact, first)
+    if tag == ir.FIELD && b != 0:
+        depth = first
+        if place != 0:
+            place += a * 8
+        return push_exact(class0, place)
+    if tag == ir.FIELD || tag == ir.DEREF || tag == ir.DATA:
+        note(i, READS_CLASS, class0)
+        depth = first
+        return push(load(class0))
+    if tag == ir.LENGTH || tag == ir.TAG:
+        note(i, READS_CLASS, class0)
+        depth = first
+        return push(0)
+    if tag == ir.NOT || tag == ir.LESS:
+        depth = first
+        return push(0)
+    if tag == ir.NEG || tag == ir.COMPLEMENT || tag == ir.SWAP:
+        return pass_on(first, false)
+    if tag == ir.OFFSET:
+        return pass_on(first, false)
+    if tag == ir.WRITE || tag == ir.SETFIELD:
+        depth = first
+        let from = value(first + 1)
+        if b != 0:
+            note(i, READS_CLASS, from)
+        if b != 0 && place != 0 && whole(object_at(place + a * 8), place + a * 8, b * 8):
+            note(i, FILLS, object_at(place + a * 8))
+        else if place != 0:
+            note(i, TOUCHES, object_at(place))
+        else:
+            note(i, READS_CLASS, class0)
+        if b != 0:
+            return copy_into(class0, from)
+        return put_into(class0, from)
+    if tag == ir.COPY && b > 0:
+        note(i, READS_CLASS, class0)
+        let source = object_at(place)
+        let o = object_at(a)
+        write_block(i, a, b * 8)
+        if source != 0 && o != 0 && object(source, START) == place && object(o, START) == a:
+            note_move(i, source, o)
+        depth = first
+        copy_into(cell(a), class0)
+        return push_exact(cell(a), a)
+    if tag == ir.RECORD:
+        for k in 0..<(depth - first):
+            let part = value(first + k)
+            if sym.returned(sym.argtype(b, k)) != 0:
+                note(i, READS_CLASS, part)
+                copy_into(cell(a), part)
+            else:
+                put_into(cell(a), part)
+        write_block(i, a, sym.returned(b + 32) * 8)
+        depth = first
+        return push_exact(cell(a), a)
+    if tag == ir.BUFFER:
+        write_block(i, a, b + 16)
+        put_into(cell(a), cell(a))
+        return push(cell(a))
+    if tag == ir.READPTR && !sym.record(a):
+        note(i, READS_CLASS, class0)
+        depth = first
+        if narrow(a):
+            return push(0)
+        return push(load(class0))
+    if tag == ir.READPTR && b < 0:
+        note(i, READS_CLASS, class0)
+        note(i, TOUCHES, object_at(b))
+        depth = first
+        copy_into(cell(b), class0)
+        return push_exact(cell(b), b)
+    if tag == ir.WRITEPTR:
+        let from = value(first + 1)
+        note(i, READS_CLASS, class0)
+        depth = first
+        if sym.record(a):
+            note(i, READS_CLASS, from)
+            copy_into(class0, from)
+        else:
+            put_into(class0, from)
+        return push(from)
+    if tag == ir.INDEX || tag == ir.PUT:
+        note(i, READS_ALL, class0)
+        depth = first
+        if tag == ir.PUT:
+            if class0 == 0:
+                class0 = OUTSIDE
+            return put_into(content(class0), value(first + 2))
+        if narrow(sym.item(a)):
+            return push(0)
+        return push(load(load(class0)))
+    if ir.elements(tag):
+        return step_element(i, tag, first)
+    if tag == ir.EQUAL_TAG:
+        note(i, READS_CLASS, class0)
+        note(i, READS_CLASS, value(first + 1))
+        depth = first
+        return push(0)
+    if tag == ir.ZERO:
+        note(i, READS_CLASS, class0)
+        return pass_on(first, false)
+    if tag == ir.COLLECTION && releases(a):
+        note(i, READS_ALL, class0)
+        depth = first
+        return push(0)
+    if tag == ir.WINDOW && b < 0:
+        note(i, READS_ALL, class0)
+        note(i, TOUCHES, object_at(b))
+        depth = first
+        copy_into(cell(b), class0)
+        return push(cell(b))
+    if tag == ir.DESCRIPTOR || tag == ir.NOW:
+        return ask(i, first)
+    return publish(i, first)
+
+// An element of a list of records can stand in the list or in a box behind it.
+func step_element(i: Int, tag: Int, first: Int) -> Int
+uses io:
+    let a = ir.arg(i)
+    var list = value(first)
+    note(i, READS_ALL, list)
+    if list == 0:
+        list = OUTSIDE
+    let inside = content(mingle(list))
+    if tag == ir.STORE_ELEMENT:
+        let from = value(first + 2)
+        note(i, READS_CLASS, from)
+        depth = first
+        return copy_into(inside, from)
+    depth = first
+    if tag == ir.LOAD_FIELD:
+        return push(inside)
+    note(i, TOUCHES, object_at(a))
+    put_into(cell(a), inside)
+    return push_exact(cell(a), a)
+
+// The operation ends a part of a value and keeps nothing.
+func releases(detail0: Int) -> Bool:
+    let detail = detail0 & ~members.OMIT
+    if detail == ir.RETIRE_PART:
+        return true
+    return detail >= members.LEAVE && detail <= members.OPERAND_FIELD && detail != ir.RETAIN &&
+        detail != ir.INTERNAL_BYTES
+
+// The operation needs the words of the call, also those that only hold numbers.
+func read_words(i: Int) -> Int
+uses io:
+    if !listing || arrival < 0:
+        return 0
+    for j in -1..<ir.arrived(walked):
+        let place = ir.argument_place(j)
+        if place < 0 && place >= -frame_words * 8:
+            note(i, READS, object_at(place))
+    return i
+
+// The operation asks the system something and comes back with a number. It can also read the words
+// of the call.
+func ask(i: Int, first: Int) -> Int
+uses io:
+    for p in first..<depth:
+        note(i, READS_ALL, value(p))
+    for j in 0..<(base - 1):
+        note(i, READS_ALL, named_by(j))
+    read_words(i)
+    depth = first
+    return push(0)
+
+// An operation without a rule: everything that it names can stay in use for ever.
+func publish(i: Int, first: Int) -> Int
+uses io:
+    var named = first
+    if ir.peeks(ir.op(i)):
+        // It can use operands that it does not count, or take more than it gives.
+        named = 0
+    for p in named..<depth:
+        if value(p) != 0:
+            note(i, READS_ALL, value(p))
+            unite(OUTSIDE, value(p))
+    let block = ir.frame_block(i)
+    if block != 0:
+        note(i, TOUCHES, object_at(block))
+        if cell(block) != 0:
+            unite(OUTSIDE, cell(block))
+    if ir.reads_arguments(ir.op(i)):
+        read_words(i)
+        for j in -1..<(base - 1):
+            let class0 = get(cells, first_argument + 1 + j)
+            if class0 != 0:
+                unite(OUTSIDE, class0)
+    let after = first + stack.gives(i)
+    depth = first
+    while depth < after:
+        push(OUTSIDE)
+    depth = after
+    return depth

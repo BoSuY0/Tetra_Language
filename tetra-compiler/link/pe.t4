@@ -9,6 +9,7 @@ import check.code as ir
 import check.scalar_trap as scalar
 import check.attributes as attrs
 import check.lexer as lex
+import base.column as column
 import base.host as host
 import base.corpus as corpus
 import base.errors as errors
@@ -22,13 +23,18 @@ var addresses: [128]Int
 var libraries: [128]Int
 var present: [4]Int
 var count: Int
-var exports: [1024]Int
-var entries: [1024]Int
+var exports: column.Table
+var entries: column.Table
 var published: Int
-// Entry adapters save every nonvolatile register, so they unwind apart.
-const ADAPTERS: Int = 1024
-var adapters: [2048]Int
-var adapted: Int
+// What the system unwinder knows about pieces of code, in the order of their addresses: the
+// first byte, the one behind the last, and the shape of the frame there. Code without a row has
+// the address of the return on top of its machine stack.
+pub const OPENS: Int = 0
+pub const INSIDE: Int = 8
+pub const ENTRY: Int = 16
+const ROW: Int = 3
+var rows: ptr
+var row_count: Int
 pub const GET_STD_HANDLE: Int = 0
 pub const WRITE_FILE: Int = 1
 pub const EXIT_PROCESS: Int = 2
@@ -233,21 +239,19 @@ uses io:
 // The PE name pointer table must be sorted for loader binary search.
 pub func expose(id: Int, entry: Int) -> Int
 uses io:
-    if published >= 1024:
-        return lex.error(sym.token(id), "too many Windows exports")
     let name = attrs.exported(id)
     var i = published
     while i > 0:
-        let order = bin.compare(name, attrs.exported(exports[i - 1]))
+        let order = bin.compare(name, attrs.exported(column.at(exports, i - 1)))
         if order == 0:
             return lex.error(sym.token(id), "duplicate Windows export")
         if order > 0:
             break
-        exports[i] = exports[i - 1]
-        entries[i] = entries[i - 1]
+        column.put(exports, i, column.at(exports, i - 1))
+        column.put(entries, i, column.at(entries, i - 1))
         i -= 1
-    exports[i] = id
-    entries[i] = entry
+    column.put(exports, i, id)
+    column.put(entries, i, entry)
     published += 1
     return published
 
@@ -273,26 +277,30 @@ func export_directory() -> Int:
     bin.patch(base + 36, ordinals)
     var i: Int = 0
     while i < published:
-        bin.patch(table + i * 4, entries[i])
+        bin.patch(table + i * 4, column.at(entries, i))
         bin.patch(names + i * 4, bin.pos())
         bin.put(ordinals + i * 2, i)
         bin.put(ordinals + i * 2 + 1, i >> 8)
-        bin.append(attrs.exported(exports[i]))
+        bin.append(attrs.exported(column.at(exports, i)))
         bin.byte0(0)
         i += 1
     return directory(0, base, bin.pos() - base)
 
-pub func adapter(start: Int) -> Int
+// Nothing happens for an empty piece.
+pub func unwind_row(begin: Int, end: Int, shape: Int) -> Int
 uses io:
-    if adapted >= ADAPTERS:
-        return errors.fail("too many Windows entry adapters")
-    adapters[adapted * 2] = start
-    adapters[adapted * 2 + 1] = bin.pos()
-    adapted += 1
-    return adapted
+    if end <= begin:
+        return row_count
+    if row_count % 1024 == 0:
+        rows = column.grown(rows, (row_count + 1024) * ROW)
+    column.set(rows, row_count * ROW, begin)
+    column.set(rows, row_count * ROW + 1, end)
+    column.set(rows, row_count * ROW + 2, shape)
+    row_count += 1
+    return row_count
 
-// Three shapes cover the image: a function from its prologue, the rest of a
-// function after an adapter inside it, and an adapter.
+// A frame that opens here, one that is open already, and the entry of a function for C, which
+// keeps every register that belongs to its caller.
 func unwind_shapes() -> Int:
     let first = bin.align(4096)
     // PUSH_NONVOL rbp at 1, SET_FPREG rbp at 4.
@@ -300,58 +308,27 @@ func unwind_shapes() -> Int:
     bin.word(0x50010304)
     bin.word(0x5020001)
     bin.word(0x50000300)
-    // The adapter keeps rbx, rsi, rdi and r12-r15 below rbp. Its frame base
-    // is rbp - 64; the save slots count up from there in eight-byte units.
-    bin.word(0x45110f01)
-    var slot = 7
-    while slot > 0:
-        var register = 3
-        if slot == 6:
-            register = 6
-        else if slot == 5:
-            register = 7
-        else if slot < 5:
-            register = 16 - slot
-        bin.pair(15, register * 16 + 4)
-        bin.pair(slot, 0)
-        slot -= 1
-    bin.pair(15, 3)
-    bin.pair(15, 0x72)
+    // PUSH_NONVOL rbp, rbx, rsi, rdi and r12 to r15, ALLOC_SMALL 8, SET_FPREG rbp at rsp + 64.
+    bin.word(0x450a1501)
+    bin.pair(21, 3)
+    bin.pair(16, 2)
+    for k in 0..<4:
+        bin.pair(12 - k * 2, (15 - k) << 4)
+    bin.pair(4, 0x70)
+    bin.pair(3, 0x60)
+    bin.pair(2, 0x30)
     bin.pair(1, 0x50)
-    bin.pair(0, 0)
     return first
 
-func unwind_row(begin: Int, end: Int, shape: Int) -> Int:
-    if end > begin:
-        bin.word(begin)
-        bin.word(end)
-        bin.word(shape)
-    return end
-
 // The system unwinder searches the rows by address.
-func unwind_rows(shapes: Int) -> Int:
+func unwind_rows(shapes: Int) -> Int
+uses io:
     let first = bin.align(4096)
-    var k = 0
-    var i = ir.first_function()
-    while i < ir.pc():
-        var begin = links.offset(i)
-        var shape = shapes
-        i += 1
-        while i < ir.pc() && ir.op(i) != ir.ENTER:
-            i += 1
-        let end = links.offset(i)
-        while k < adapted && adapters[k * 2] < end:
-            if adapters[k * 2] > begin:
-                unwind_row(begin, adapters[k * 2], shape)
-                shape = shapes + 8
-            unwind_row(adapters[k * 2], adapters[k * 2 + 1], shapes + 16)
-            if adapters[k * 2 + 1] > begin:
-                begin = adapters[k * 2 + 1]
-            k += 1
-        unwind_row(begin, end, shape)
-    while k < adapted:
-        unwind_row(adapters[k * 2], adapters[k * 2 + 1], shapes + 16)
-        k += 1
+    for k in 0..<row_count:
+        bin.word(column.get(rows, k * ROW))
+        bin.word(column.get(rows, k * ROW + 1))
+        bin.word(shapes + column.get(rows, k * ROW + 2))
+    rows = column.release(rows)
     return first
 
 pub func save(memory: Int) -> Int
@@ -360,9 +337,9 @@ uses io:
     let length = bin.pos() - TEXT
     let shapes = unwind_shapes()
     let shaped = bin.pos() - shapes
-    let rows = unwind_rows(shapes)
-    let listed = bin.pos() - rows
-    directory(3, rows, listed)
+    let table = unwind_rows(shapes)
+    let listed = bin.pos() - table
+    directory(3, table, listed)
     let reloc = bin.align(4096)
     let data = reloc + 4096
     links.resolve(data)
@@ -372,7 +349,7 @@ uses io:
     bin.patch(OPT + 56, data + size)
     section(1, ".text", TEXT, length, 0x60000020)
     section(2, ".xdata", shapes, shaped, 0x40000040)
-    section(3, ".pdata", rows, listed, 0x40000040)
+    section(3, ".pdata", table, listed, 0x40000040)
     section(4, ".reloc", reloc, 12, 0x42000040)
     section(5, ".bss", data, size, 0xc0000080u32 as Int)
     // The image contains no absolute addresses. A block of ABSOLUTE padding allows ASLR.

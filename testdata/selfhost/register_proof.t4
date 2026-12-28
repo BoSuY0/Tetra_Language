@@ -7,7 +7,9 @@
 // 7000 functions showed it. So the checker also builds everything with few registers and with
 // values that go to their homes as late as possible. A wrong rule is then wrong in many functions.
 //
-// Arguments: COMPILER DIRECTORY CHECKER [PROGRAMS [SEED]]. The checker is the compiler for all.
+// Arguments: COMPILER DIRECTORY CHECKER [PROGRAMS [SEED [TARGET]]]. The checker is the compiler for
+// all. With a target it builds the same programs for that system, whose code differs in the
+// calls of the system, in the width of a pointer and in the entries.
 module register_proof
 
 import backend_tool as t
@@ -23,11 +25,17 @@ import lib.core.wire as wire
 const MANY: Int = 5000
 // Not every test program can be built alone.
 const FEWEST_PROGRAMS: Int = 200
+// Nor can every test program be built for another system.
+const FEWEST_FOREIGN: Int = 60
 const WRONG: Int = 3
 // A node with fixed registers can need all of these at once.
 const FEWEST_REGISTERS: Int = 5
+// The code for x86 never fixes more than these, and has only one register more.
+const FEWEST_NARROW: Int = 4
 
 var checker: Int
+// The target of all programs, or zero for the system of this computer.
+var target: Int
 // How many registers the checker may use, or zero for the usual placement.
 var allowed: Int
 var functions: Int
@@ -39,6 +47,10 @@ uses io, link:
     if allowed != 0:
         t.path(cmd, strained(allowed))
     t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    if target != 0:
+        t.arg(cmd, "--target")
+        t.path(cmd, target)
     if option.len != 0:
         t.arg(cmd, option)
     if more.len != 0:
@@ -64,6 +76,18 @@ uses io, link:
         return false
     functions += count_after("register proof: ")
     return true
+
+func small_target() -> Bool
+uses io:
+    return target != 0 && (bin.compare(str.text(target), wire.text_view("linux-x86")) == 0 ||
+        bin.compare(str.text(target), wire.text_view("i386-freestanding")) == 0)
+
+// The number of registers for the k-th strained build.
+func few_registers(k: Int) -> Int
+uses io:
+    if small_target():
+        return FEWEST_NARROW + k % 2
+    return FEWEST_REGISTERS + k % 4
 
 func strained(registers: Int) -> Int
 uses io:
@@ -133,18 +157,18 @@ uses io, link:
     return say("PASS every function of the compiler keeps its values")
 
 // The programs of one directory.
-func prove_programs(folder: borrow String) -> Int
+func prove_programs(folder: borrow String, ending: borrow String) -> Int
 uses io, link:
     var programs = 0
     var index = 0
     while true:
-        let file = t.nth(str.literal(folder), ".t4", index)
+        let file = t.nth(str.literal(folder), ending, index)
         if file == 0:
             break
         index += 1
         if main_program(file) && proved(file, "", ""):
             programs += 1
-            allowed = FEWEST_REGISTERS + index % 4
+            allowed = few_registers(index)
             t.require(proved(file, "", ""), "a program cannot be built with few registers")
             allowed = 0
     return programs
@@ -164,15 +188,62 @@ uses io, link:
         bin.rewind(mark)
         let file = t.path_in("pressure.t4")
         for few in 0..<2:
-            allowed = few * (FEWEST_REGISTERS + k % 4)
-            if k % 3 == 1:
+            allowed = few * few_registers(k)
+            if (target == 0 || small_target()) && k % 3 == 1:
                 t.require(proved(file, "-g", ""), "a random program is refused")
             else:
                 t.require(proved(file, "", ""), "a random program is refused")
         allowed = 0
     return say("PASS random functions with too many values keep them")
 
-func argument(index: Int, otherwise: Int) -> Int
+// Code for a kernel, in all three code models. The handlers of interrupts are among it.
+func prove_kernels(system: borrow String, models: Int) -> Int
+uses io, link:
+    let users = target
+    let files0 = ["testdata/selfhost/kernel_image.t4", "testdata/selfhost/code_models.t4",
+        "examples/drivers/tetra-linux-drv/module/ring.t4",
+        "examples/os/tetra-os-mini/x86_64/kernel.t4"]
+    let options = ["--code-model=small", "--code-model=kernel", "--code-model=large"]
+    target = str.literal(system)
+    for k in 0..<files0.len:
+        for model in 0..<models:
+            for few in 0..<5:
+                allowed = few
+                if few != 0:
+                    allowed = few_registers(few - 1)
+                t.require(proved(str.literal(files0[k]), "--emit=obj", options[model]),
+                    "the checker cannot build code for a kernel")
+    allowed = 0
+    target = users
+    return say("PASS every function for a kernel keeps its values")
+
+// The compiler has the most functions of all programs, and it also runs on linux-x86.
+func prove_small_compiler() -> Int
+uses io, link:
+    let ways = ["", "-g", "--checking-heap", "--memory-holders", "", ""]
+    for way in 0..<ways.len:
+        if way > 3:
+            allowed = few_registers(way)
+        t.require(proved(str.literal("tetra-compiler/main.t4"), ways[way], ""),
+            "the checker cannot build the compiler for the target")
+    allowed = 0
+    return say("PASS every function of the compiler keeps its values")
+
+// Another system: its own calls are in the runtime, which every program has.
+func prove_target() -> Int
+uses io, link:
+    functions = 0
+    let programs = prove_programs("testdata/selfhost", ".t4") +
+        prove_programs("examples/cli/platforms", ".t4") +
+        prove_programs("examples/actors", ".tetra")
+    t.require(programs > FEWEST_FOREIGN, "too few programs can be built for the target")
+    t.require(functions > MANY, "the checker does not see the functions for the target")
+    let library = str.literal("examples/cli/ffi/c_boundary.tetra")
+    t.require(proved(library, "--emit", "obj"), "an object is refused")
+    t.require(proved(library, "--emit", "staticlib"), "an archive is refused")
+    return say("PASS every function of the test programs keeps its values on the target")
+
+func argument_at(index: Int) -> Int
 uses io:
     let end = argv.read()
     var at = argv.next_arg(0)
@@ -180,6 +251,13 @@ uses io:
         if at < end:
             at = argv.next_arg(at)
     if at >= end:
+        return -1
+    return at
+
+func argument(index: Int, otherwise: Int) -> Int
+uses io:
+    let at = argument_at(index)
+    if at < 0:
         return otherwise
     return number_at(argv.view(at), 0)
 
@@ -193,10 +271,20 @@ uses io, link:
         at = argv.next_arg(at)
     t.open("register_proof", arguments)
     checker = t.parameter(2)
-    prove_compiler()
-    let programs = prove_programs("testdata/selfhost") + prove_programs("examples/apps") +
-        prove_programs("examples/cli/platforms")
-    t.require(programs > FEWEST_PROGRAMS, "too few programs of the repository can be built")
-    say("PASS every function of the test programs and examples keeps its values")
+    if argument_at(5) >= 0:
+        target = str.intern(argv.view(argument_at(5)))
+        prove_target()
+        if small_target():
+            prove_small_compiler()
+            // The code of a kernel has only one model there.
+            prove_kernels("i386-freestanding", 1)
+    else:
+        prove_compiler()
+        let programs = prove_programs("testdata/selfhost", ".t4") +
+            prove_programs("examples/apps", ".t4") +
+            prove_programs("examples/cli/platforms", ".t4")
+        t.require(programs > FEWEST_PROGRAMS, "too few programs of the repository can be built")
+        say("PASS every function of the test programs and examples keeps its values")
+        prove_kernels("x86_64-freestanding", 3)
     prove_random(argument(3, 60), argument(4, 1))
     return t.close()

@@ -1,0 +1,228 @@
+// The nodes that only x86 has: they work with the halves of values that do not fit into one of
+// its registers. And what x86 does in another way than x64.
+module codegen.nodes
+
+// Only the first four registers of x86 have a name for their lowest byte.
+func byte_register(r: Int) -> Int:
+    if narrow && r >= 4:
+        return spare
+    return r
+
+// The operand is the lowest byte of this register. Another one gets it if need be.
+func use_bytes(r: Int) -> Int:
+    if !narrow || r < 4:
+        return r
+    move_register(false, spare, r)
+    return use_register(spare)
+
+func copy_halves(from: Int, from_offset: Int, to: Int, to_offset: Int, words: Int) -> Int:
+    for k in 0..<(words * 2):
+        use_memory(from, NO_INDEX, 0, from_offset + k * 4)
+        code(false, 0x8b, spare)
+        use_memory(to, NO_INDEX, 0, to_offset + k * 4)
+        code(false, 0x89, spare)
+    return bin.pos()
+
+func region_half(n: Int, tag: Int, kind: Int) -> Int
+uses io:
+    if tag == select.PAUSE:
+        return half_storage.pause(kind != 0)
+    if tag == select.END_REGION:
+        return half_storage.leave(bounds, kind == select.BYTES)
+    half_storage.open_region(kind == select.BYTES)
+    return end_call(n, 0)
+
+func reverse_half(n: Int, to: Int) -> Int
+uses io:
+    bin.pair(0xf, 0xc8 + to)
+    return finish_node(n, to)
+
+// A kernel can run on a processor that has no choice between two registers.
+func choose_node(n: Int, left: Int, right: Int, cc: Int, to: Int) -> Int
+uses io:
+    var other = right
+    var when = cc ^ 1
+    if to == value_place(right, n) && right != left:
+        other = left
+        when = cc
+    else:
+        in_exact(left, n, to, false)
+    let away = step_over(when)
+    in_exact(other, n, to, false)
+    land(away)
+    return finish_node(n, to)
+
+// A short way over a few bytes if this condition holds.
+func step_over(cc: Int) -> Int:
+    bin.pair(cc - 0x20, 0)
+    return bin.pos()
+
+func land(away: Int) -> Int:
+    return bin.put(away - 1, bin.pos() - away)
+
+const DIFFERENT: Int = 0x95
+
+// The bits of the sign in the free register.
+func sign_of(v: Int, n: Int) -> Int:
+    if value_place(v, n) == 0:
+        bin.byte0(0x99)
+        return spare
+    in_exact(v, n, spare, false)
+    return fill_sign(spare)
+
+func fill_sign(r: Int) -> Int:
+    use_register(r)
+    code(false, 0xc1, select.SHIFT_SIGNED)
+    bin.byte0(31)
+    return r
+
+func sign_node(n: Int, left: Int) -> Int
+uses io:
+    let from = value_place(left, n)
+    let to = target(n)
+    if from == 0:
+        bin.byte0(0x99)
+    else if !flags_wait(n):
+        in_exact(left, n, to, false)
+        fill_sign(to)
+        return finish_node(n, to)
+    else if from == machine.MEMORY:
+        push_register(0)
+        load_home(left, 0)
+        bin.byte0(0x99)
+        pop_register(0)
+    else:
+        // The exchange leaves the flags alone.
+        bin.triple(0x90 + from, 0x99, 0x90 + from)
+    move_register(false, to, spare)
+    return finish_node(n, to)
+
+func memory_node(n: Int, left: Int, kind: Int) -> Int
+uses io:
+    let whole = kind & 7 == select.LONG
+    let to = target(n)
+    in_exact(left, n, to, whole)
+    use_node(n)
+    operation_code(whole, kind / select.OPERATION, to)
+    return finish_node(n, to)
+
+func compare_both(n: Int, left: Int, right: Int) -> Int
+uses io:
+    let r = in_register(left, n, spare, false)
+    use_value(right, n)
+    code(false, 0x3b, r)
+    let away = step_over(DIFFERENT)
+    let upper = in_register(field(n - 2, machine.LEFT), n, spare, false)
+    use_value(field(n - 1, machine.LEFT), n)
+    code(false, 0x3b, upper)
+    return land(away)
+
+func compare_both_constant(n: Int, left: Int, number: Int) -> Int
+uses io:
+    let upper = field(n - 1, machine.LEFT)
+    if number == 0:
+        in_exact(left, n, spare, false)
+        use_value(upper, n)
+        return code(false, 0xb, spare)
+    use_value(left, n)
+    constant_code(false, 7, number)
+    let away = step_over(DIFFERENT)
+    use_value(upper, n)
+    constant_code(false, 7, number >> 31)
+    return land(away)
+
+func compare_both_place(n: Int, number: Int) -> Int
+uses io:
+    use_node(n)
+    constant_code(false, 7, number)
+    let away = step_over(DIFFERENT)
+    rm_offset += 4
+    constant_code(false, 7, number >> 31)
+    return land(away)
+
+func pair_shift(n: Int, tag: Int, left: Int, base0: Int, left_way: Bool, count: Int) -> Int
+uses io:
+    var opcode = 0x1ac
+    if left_way:
+        opcode = 0x1a4
+    var other = base0
+    if tag == select.SHIFT_PAIR_BY:
+        in_exact(base0, n, 1, false)
+        other = field(n, machine.INDEX)
+        opcode += 1
+    let to = target(n)
+    in_exact(left, n, to, false)
+    use_register(to)
+    code(false, opcode, value_place(other, n))
+    if tag == select.SHIFT_PAIR:
+        bin.byte0(count)
+    return finish_node(n, to)
+
+func half_node(n: Int, tag: Int, left: Int, kind: Int, number: Int) -> Int
+uses io:
+    let base0 = field(n, machine.BASE)
+    if tag == select.SIGN_HALF:
+        return sign_node(n, left)
+    if tag == select.PUSH_SIGN:
+        return push_register(sign_of(left, n))
+    if tag == select.STORE_SIGN:
+        sign_of(left, n)
+        use_node(n)
+        return code(false, 0x89, spare)
+    if tag == select.UPPER:
+        // The node behind it reads the value.
+        return 0
+    if tag == select.LONG_PRODUCT:
+        in_exact(left, n, 0, false)
+        use_value(base0, n)
+        code(false, 0xf7, 4 + kind)
+        if machine.results(n) > 0:
+            moves()
+        return bin.pos()
+    if tag == select.SHIFT_PAIR || tag == select.SHIFT_PAIR_BY:
+        return pair_shift(n, tag, left, base0, kind & 15 == select.SHIFT_LEFT, number)
+    if tag == select.COMPARE_BOTH:
+        return compare_both(n, left, base0)
+    if tag == select.COMPARE_BOTH_CONSTANT:
+        return compare_both_constant(n, left, number)
+    if tag == select.COMPARE_BOTH_PLACE:
+        return compare_both_place(n, left)
+    if tag == select.COMPARE_CARRY:
+        in_exact(left, n, spare, false)
+        use_value(base0, n)
+        return code(false, 0x1b, spare)
+    if tag == select.COMPARE_CARRY_CONSTANT:
+        in_exact(left, n, spare, false)
+        use_register(spare)
+        return constant_code(false, select.SUBTRACT_BORROW, number)
+    if tag == select.PAIR_CARRY:
+        return pair_node(n, left, base0, kind & 15, false, false)
+    if tag == select.CONSTANT_CARRY:
+        return constant_node(n, left, kind & 15, false, number)
+    if tag == select.PLACE_CARRY:
+        return memory_node(n, left, kind)
+    // The carry says that the lower half was not zero.
+    let to = target(n)
+    in_exact(left, n, to, false)
+    use_register(to)
+    constant_code(false, select.ADD_CARRY, 0)
+    use_register(to)
+    code(false, 0xf7, 3)
+    return finish_node(n, to)
+
+// The value waits in the free register, where a closure finds the address of its environment. That
+// starts with the address of the code. The upper half has the mark of such a value.
+func call_half(n: Int, left: Int, upper: Int) -> Int
+uses io:
+    in_exact(left, n, spare, false)
+    let marked = upper != 0 && storage.closures()
+    if marked:
+        use_value(upper, n)
+        constant_code(false, 7, 0)
+    pass_all(n, marked)
+    if marked:
+        bin.pair(0x79, 4)
+        bin.pair(0xff, 0x10 | spare)
+        bin.pair(0xeb, 2)
+    bin.pair(0xff, 0xd0 | spare)
+    return end_call(n, field(n, machine.INDEX))

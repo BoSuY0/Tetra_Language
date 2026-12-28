@@ -73,8 +73,8 @@ pub func deliver(
         length: size,
         offset: 0,
         phase: HANDLER,
-        ready: false,
         watch: 0u64,
+        last: 0u64,
         request: request,
         idle: 0i64
     )

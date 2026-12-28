@@ -177,7 +177,7 @@ $ tetra check main.t4
 . refuse range bound
 . base
 ~ main.t4|Item) ->|Int) ->
-~ main.t4|Item.one(x)|_ if false
+~ main.t4|Item.one(x)|_
 . refuse default must be last
 . base
 ~ main.t4|Item) ->|f64) ->

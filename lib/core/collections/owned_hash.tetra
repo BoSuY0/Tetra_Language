@@ -194,6 +194,31 @@ uses alloc, mem:
     rows[at] = row
     return true
 
+func change_at<K, V, R>(
+    rows: inout []Entry<K, V>,
+    at: Int,
+    change: fn(inout V) -> R uses alloc, mem
+) -> R
+uses alloc, mem:
+    var row: Entry<K, V> = rows[at]
+    let result: R = change(row.value)
+    rows[at] = row
+    return result
+
+// If the key exists, let the function change its value and give the result of the function. The
+// value is outside of the map until the function ends, so the function must not use the same map.
+pub func update<K: hash.HashKey, V, R>(
+    table: inout HashMap<K, V>,
+    key: borrow K,
+    change: fn(inout V) -> R uses alloc, mem
+) -> R?
+uses alloc, mem:
+    let found = locate<K, V>(table.rows, table.buckets, table.bits, key, digest<K>(key))
+    if found < 0:
+        return none
+    let at = number(table.buckets[found], table.bits)
+    return change_at<K, V, R>(table.rows, at, change)
+
 // If the key exists, compute a new value while borrowing the old value.
 // The map keeps the key and drops the old value before returning.
 pub func get_mut<K: hash.HashKey, V, E: ValueEditor>(

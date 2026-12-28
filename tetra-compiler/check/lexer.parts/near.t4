@@ -1,0 +1,79 @@
+// The declared name that is closest to an unknown one, for the message about it. The lists of
+// names are those that the editor gets for a completion.
+module check.lexer
+
+const REACH: Int = 40
+var wanted: Int
+var closest: Int
+var distance: Int
+var older: [42]Int
+var newer: [42]Int
+var oldest: [42]Int
+
+pub func look_near(t: Int) -> Int:
+    wanted = t
+    closest = 0
+    distance = 3
+    let size = end(t) - begin(t)
+    if size < 6:
+        distance = 2
+    if size < 3 || size > REACH:
+        distance = 0
+    return t
+
+// The count of letters that are wrong, missing, too many or changed places.
+func steps(a: Int, a_size: Int, b: Int, b_size: Int) -> Int:
+    for j in 0..<(b_size + 1):
+        newer[j] = j
+    for i in 1..<(a_size + 1):
+        for j in 0..<(b_size + 1):
+            oldest[j] = older[j]
+            older[j] = newer[j]
+        newer[0] = i
+        for j in 1..<(b_size + 1):
+            let same = corpus.byte_at(a + i - 1) == corpus.byte_at(b + j - 1)
+            var best = older[j - 1]
+            if !same:
+                best += 1
+            best = min(best, min(older[j], newer[j - 1]) + 1)
+            if i > 1 && j > 1 && corpus.byte_at(a + i - 1) == corpus.byte_at(b + j - 2) &&
+               corpus.byte_at(a + i - 2) == corpus.byte_at(b + j - 1):
+                best = min(best, oldest[j - 2] + 1)
+            newer[j] = best
+    return newer[b_size]
+
+func min(a: Int, b: Int) -> Int:
+    if a < b:
+        return a
+    return b
+
+pub func offer(t: Int) -> Int:
+    if t <= 0 || distance == 0:
+        return t
+    let size = end(t) - begin(t)
+    let own = end(wanted) - begin(wanted)
+    if size > REACH || size - own >= distance || own - size >= distance:
+        return t
+    let now = steps(begin(wanted), own, begin(t), size)
+    if now > 0 && now < distance:
+        closest = t
+        distance = now
+    return t
+
+// The message about the unknown name, with the closest one if there is any.
+pub func unknown(msg: borrow String) -> Int
+uses io:
+    return unknown_behind(msg, corpus.length())
+
+// The text behind 'start' in the generated source belongs to the message too.
+func unknown_behind(msg: borrow String, start: Int) -> Int
+uses io:
+    let t = wanted
+    wanted = 0
+    if closest != 0:
+        corpus.append("; did you mean '")
+        corpus.generated(corpus.view(begin(closest), end(closest) - begin(closest)))
+        corpus.append("'?")
+    let size = corpus.length() - start
+    position(t)
+    return errors.failure(msg, corpus.view(start, size))

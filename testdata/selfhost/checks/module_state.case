@@ -211,18 +211,6 @@ $ program
 + uses alloc, mem:
 +     return first.len
 . refused before initialization
-= a record with a list is no copy of its texts
-: main.t4
-+ module main
-+ struct Row:
-+     name: String
-+     cells: []Int
-+ func main() -> Int
-+ uses alloc, mem:
-+     let row = Row(name: "a", cells: core.make_i32(2))
-+     let other = row.copy()
-+     return other.cells.len
-. refused copy requires a record of texts and numbers; copy its other parts one by one
 = a function returns a text of a global
 : main.t4
 + module main

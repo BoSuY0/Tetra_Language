@@ -1,0 +1,118 @@
+// The factors that replace a division by a constant with a multiplication. For every number x of
+// the type, x / divisor is the upper half of x * factor, shifted right. A half has as many bits as
+// a register: 64 or 32.
+module codegen.reciprocal
+
+import check.code as ir
+import check.stack as stack
+
+// The factor fills one register. A shift in front of the product, and one behind it.
+var factor: u64
+var before: Int
+var distance: Int
+// One more bit than that: the quotient is ((x - high) / 2 + high) >> (distance - 1).
+var long: Bool
+
+var width: Int
+
+// 2^(width + distance) / divisor with its remainder. The quotient does not fit if `large`.
+var quotient: u64
+var rest: u64
+var large: Bool
+
+pub func shift_before() -> Int:
+    return before
+
+pub func shift_behind() -> Int:
+    return distance
+
+pub func is_long() -> Bool:
+    return long
+
+func most() -> u64:
+    return 18446744073709551615u64 >> (64 - width) as u64
+
+func double(divisor: u64) -> Bool:
+    let more = rest >= divisor - rest
+    large = quotient >> (width - 1) as u64 != 0u64
+    quotient = (quotient << 1u64) & most()
+    if more:
+        quotient += 1u64
+        rest -= divisor - rest
+    else:
+        rest += rest
+    return large
+
+// The factor is the quotient plus one. The product is then too large by less than one step for
+// every x below 2^bits, if the part that rounding adds is at most 2^(width + distance - bits).
+func exact(divisor: u64, bits: Int, limit: Int) -> Bool:
+    quotient = 0u64
+    rest = 1u64
+    for _ in 0..<width:
+        double(divisor)
+    if large || quotient == most():
+        return false
+    distance = 0
+    while distance <= limit:
+        let spare = width + distance - bits
+        if spare >= 64 || divisor - rest <= 1u64 << spare as u64:
+            factor = quotient + 1u64
+            return true
+        if double(divisor) || quotient == most():
+            return false
+        distance += 1
+    return false
+
+// Find the factor for numbers below 2^bits and registers with `size` bits. The divisor is no power
+// of two.
+pub func find(divisor: u64, bits: Int, size: Int) -> u64:
+    width = size
+    before = 0
+    long = false
+    if exact(divisor, bits, width - 1):
+        return factor
+    var odd = divisor
+    while odd & 1u64 == 0u64:
+        odd = odd >> 1u64
+        before += 1
+    if before > 0 && exact(odd, bits - before, width - 1):
+        return factor
+    before = 0
+    long = true
+    distance = 0
+    while distance < width - 1 && 1u64 << distance as u64 < divisor:
+        distance += 1
+    if 1u64 << distance as u64 < divisor:
+        distance = width
+    quotient = 0u64
+    rest = 1u64
+    for _ in 0..<(width + distance):
+        double(divisor)
+    factor = (quotient + 1u64) & most()
+    return factor
+
+// Whether shifts can do this division of 64 bits: the constant in front of it is a power of two.
+pub func shifts(i: Int) -> Bool:
+    if i == 0 || stack.targeted(i):
+        return false
+    let low = ir.arg(i - 1)
+    var high = low >> 31
+    if ir.op(i - 1) == ir.WIDE:
+        high = ir.aux(i - 1)
+    else if ir.op(i - 1) != ir.IMM:
+        return false
+    else if ir.aux(i - 1) == 6:
+        high = 0
+    var n = high as u32 as u64 << 32u64 | low as u32 as u64
+    if ir.aux(i) != 8 && high < 0:
+        n = 0u64 - n
+    return exponent(n) >= 0
+
+// The exponent of a power of two, or -1.
+pub func exponent(n: u64) -> Int:
+    if n == 0u64 || n & n - 1u64 != 0u64:
+        return -1
+    var k = 0
+    while n >> k as u64 != 1u64:
+        k += 1
+    return k

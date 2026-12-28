@@ -328,7 +328,10 @@ uses io:
 // owner and leave it on the stack.
 pub func keep(id: Int, ty: Int) -> Int
 uses io:
-    cleanup.capture(own(id, ty, proof_of(ty), 0))
+    var proof = proof_of(ty)
+    if single(ty):
+        proof = 2
+    cleanup.capture(own(id, ty, proof, 0))
     return ir.emit(ir.LOCAL, sym.value(id), 0)
 
 func proof_of(ty: Int) -> Int
@@ -378,7 +381,7 @@ uses io:
     release_parts(sym.value(id), ty, flags, beside, 0, 0)
     release_rest(sym.value(id), flag, ty, 0, 0)
     views.shelter(id, arm)
-    if counts(ty):
+    if counts(ty) || t == 0 && single(ty):
         places.share_out(id)
     return first
 
@@ -434,12 +437,18 @@ uses io:
             ir.patch(arm, 0)
     return cleanup.end_views(mark, false)
 
+// Whether a value of this type is one buffer or closure. A function that throws one gives it a
+// share of its own, whatever the value came from.
+func single(ty: Int) -> Bool
+uses io:
+    return counting() && (bare(ty) || sym.callable(ty))
+
 // The same for the error that a handler takes out of an outcome.
-pub func keeps_error(ty: Int) -> Bool
+pub func keeps_error(ty: Int, whole: Int) -> Bool
 uses io:
     let field = ir.pc() - 1
     ir.detail(field - 1, ir.PENDING)
-    if unnamed(ty, 0):
+    if unnamed(ty, 0) || single(ty) && counts(whole) && leases.region() == 0:
         return true
     ir.detail(field - 1, 0)
     return false

@@ -74,8 +74,8 @@ $ narrow
 . program heap_quiet
 > quiet
 = a pair is cheap and the release of many blocks takes linear time
-* linux-x64 The limits belong to the short path for small blocks, which only x64 has.
 . program heap_pace
+$ tetra run --target linux-x86 -I @/. @/testdata/selfhost/heap_pace.t4
 = large blocks keep their alignment and their mappings merge
 . program heap_maps
 = the first span can lie at the address whose number in the map is zero

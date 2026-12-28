@@ -10,6 +10,11 @@ pub const ADD: Int = 2
 pub const COPY: Int = 3
 pub const FILL: Int = 4
 pub const DOT: Int = 5
+// What `form` has besides one of these: whether the numbers are bytes, and which of the two
+// indexes start somewhere else than the number of the loop.
+pub const BYTES: Int = 8
+pub const FIRST_MOVED: Int = 16
+pub const SECOND_MOVED: Int = 32
 var input: Int
 var right_input: Int
 var displacement: [2]Int
@@ -29,8 +34,17 @@ pub func destination() -> Int:
 pub func immediate() -> Int:
     return constant
 
-pub func lanes() -> Int:
-    return step
+// All that the code of the loop has to know, in one number. Take it when the loop is found: the
+// words of the frame can get other places before its code is written.
+pub func form(kind: Int) -> Int:
+    var known = kind
+    if step == 16:
+        known = known | BYTES
+    if kind == DOT && displacement[0] >= 0:
+        known = known | FIRST_MOVED
+    if kind == DOT && displacement[1] >= 0:
+        known = known | SECOND_MOVED
+    return known
 
 pub func index() -> Int:
     return counter

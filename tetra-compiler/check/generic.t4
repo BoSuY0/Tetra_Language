@@ -1,6 +1,7 @@
 // Intern concrete instances by declaration and type arguments. Unbound types are negative.
 module check.generic
 
+import base.column as column
 import check.lexer as lex
 import check.outcome as outcome
 import base.output as bin
@@ -16,27 +17,28 @@ import check.actor_types as schemas
 import check.tuples as tuples
 import check.sensitive as sensitive
 
-var formals: [196608]Int
-var bounds: [196608]u16
+var formals: column.Table
+var bounds: column.Table
 var used_formals: Int
 var origins: [65536]Int
 var offsets: [65536]Int
-var bindings: [196608]Int
+var bindings: column.Table
+var passing: column.Table
 var used_bindings: Int
 var temporary: Int
 var chain: [65536]u16
 var head: [65536]u16
 var binder: Int
 var enclosing: Int
-var receivers: [8192]Int
-var templates: [8192]Int
-var requirements: [8192]Int
-var receiver_scopes: [8192]u16
-var type_lists: [8192]u16
+var receivers: column.Table
+var templates: column.Table
+var requirements: column.Table
+var receiver_scopes: column.Table
+var type_lists: column.Table
 var extensions: Int
-var expanded: [65536]u16
+var expanded: [65536]Int
 var drop_enabled: Bool
-var pending: [20480]Int
+var pending: column.Table
 var pending_count: Int
 
 func bound(id: Int, index: Int) -> Int
@@ -53,7 +55,7 @@ uses io:
         let requirement = sym.lookup_from(owner, target, t)
         if sym.kind(requirement) != 11:
             return lex.syntax(t, "expected a protocol bound")
-        bounds[index] = requirement as u16
+        column.put(bounds, index, requirement)
     return 0
 
 pub func begin(id: Int) -> Int
@@ -67,17 +69,17 @@ uses io:
     let first = used_formals + 1
     while true:
         let t = lex.ident()
-        if used_formals >= 196607 || used_formals - first + 1 + sym.arity(enclosing) >= 4095:
-            return lex.error(t, "too many generic parameters")
+        if used_formals - first + 1 + sym.arity(enclosing) >= 4095:
+            return lex.error(t, "a declaration has at most 4095 generic parameters")
         if enclosing != 0 && position_of(enclosing, t) >= 0:
             return lex.error(t, "duplicate type parameter")
         var i = first
         while i <= used_formals:
-            if formals[i] == lex.name(t):
+            if column.at(formals, i) == lex.name(t):
                 return lex.error(t, "duplicate type parameter")
             i += 1
         used_formals += 1
-        formals[used_formals] = lex.name(t)
+        column.put(formals, used_formals, lex.name(t))
         bound(id, used_formals)
         if !lex.skip(lex.COMMA):
             break
@@ -92,14 +94,27 @@ pub func template_id(id: Int) -> Int:
     return origins[id]
 
 pub func formal(id: Int, i: Int) -> Int:
-    return formals[sym.formal_start(origins[id]) + i]
+    return column.at(formals, sym.formal_start(origins[id]) + i)
 
 pub func argument(id: Int, i: Int) -> Int:
-    return bindings[offsets[id] + i]
+    return row_at(offsets[id] + i)
 
 // Permanent instances grow from the low end of the binding table.
-// Nested calls and composite types reserve temporary rows from the high
-// end. A row's length precedes its values; row zero means no substitution.
+// Nested calls and composite types reserve temporary rows in a table of
+// their own. A row's length precedes its values; row zero means no substitution.
+const TEMPORARY: Int = 1073741824
+
+func row_at(row: Int) -> Int:
+    if row >= TEMPORARY:
+        return column.at(passing, row - TEMPORARY)
+    return column.at(bindings, row)
+
+func set_row(row: Int, value: Int) -> Int
+uses io:
+    if row >= TEMPORARY:
+        return column.put(passing, row - TEMPORARY, value)
+    return column.put(bindings, row, value)
+
 pub func arguments(id: Int) -> Int
 uses io:
     return reserve(id, sym.arity(id))
@@ -108,33 +123,32 @@ func reserve(id: Int, n: Int) -> Int
 uses io:
     if n == 0:
         return 0
-    let row = 196608 - temporary - n
-    if row - 1 <= used_bindings:
-        return lex.error(sym.token(id), "generic argument storage exhausted")
+    let row = TEMPORARY + temporary + 1
     temporary += n + 1
-    bindings[row - 1] = n
+    set_row(row - 1, n)
     var i = 0
     while i < n:
-        bindings[row + i] = 0
+        set_row(row + i, 0)
         i += 1
     return row
 
 pub func release(row: Int, result: Int) -> Int:
     if row != 0:
-        temporary = 196608 - row - bindings[row - 1]
+        temporary = row - 1 - TEMPORARY
     return result
 
-pub func bind(row: Int, i: Int, ty: Int) -> Int:
-    bindings[row + i] = ty
+pub func bind(row: Int, i: Int, ty: Int) -> Int
+uses io:
+    set_row(row + i, ty)
     return ty
 
 func get(row: Int, i: Int) -> Int:
-    if row == 0 || i < 0 || i >= bindings[row - 1]:
+    if row == 0 || i < 0 || i >= row_at(row - 1):
         return 0
-    return bindings[row + i]
+    return row_at(row + i)
 
 func constraint(id: Int, i: Int) -> Int:
-    return bounds[sym.formal_start(id) + i] as Int
+    return column.at(bounds, sym.formal_start(id) + i)
 
 pub func extension_start(unit: Int) -> Int
 uses io:
@@ -169,12 +183,10 @@ uses io:
             while made != 0:
                 sym.declare_drop(made)
                 made = chain[made] as Int
-        if extensions >= 8192:
-            return lex.error(sym.token(id), "generic extension limit")
-        receivers[extensions] = origins[ty - 32]
-        receiver_scopes[extensions] = enclosing as u16
-        templates[extensions] = id
-        requirements[extensions] = protocol_id
+        column.put(receivers, extensions, origins[ty - 32])
+        column.put(receiver_scopes, extensions, enclosing)
+        column.put(templates, extensions, id)
+        column.put(requirements, extensions, protocol_id)
         extensions += 1
     return id
 
@@ -186,13 +198,11 @@ pub func extension_end() -> Int:
 // after all extension methods in this module, before any client uses it.
 pub func implementation(scope: Int, ty: Int, target: Int, t: Int, list: Int) -> Int
 uses io:
-    if pending_count >= 20480:
-        return lex.error(t, "too many protocol implementations")
-    pending[pending_count] = scope
-    pending[pending_count + 1] = ty
-    pending[pending_count + 2] = target
-    pending[pending_count + 3] = t
-    pending[pending_count + 4] = list
+    column.put(pending, pending_count, scope)
+    column.put(pending, pending_count + 1, ty)
+    column.put(pending, pending_count + 2, target)
+    column.put(pending, pending_count + 3, t)
+    column.put(pending, pending_count + 4, list)
     pending_count += 5
     return ty
 
@@ -200,11 +210,11 @@ pub func conformances(unit: Int) -> Int
 uses io:
     var i = 0
     while i < pending_count:
-        enclosing = pending[i]
-        let ty = pending[i + 1]
-        let target = pending[i + 2]
-        let t = pending[i + 3]
-        let list = pending[i + 4]
+        enclosing = column.at(pending, i)
+        let ty = column.at(pending, i + 1)
+        let target = column.at(pending, i + 2)
+        let t = column.at(pending, i + 3)
+        let list = column.at(pending, i + 4)
         if target == unit && lex.eq(t, "Drop") && !sym.defined(unit, t):
             if list != 0:
                 return lex.ownership(t, "Drop has no associated type")
@@ -217,7 +227,7 @@ uses io:
             let spec = conform(unit, target, ty, t, list)
             register(ty, enclosing, spec)
             if enclosing != 0:
-                type_lists[extensions - 1] = list as u16
+                column.put(type_lists, extensions - 1, list)
         enclosing = 0
         i += 5
     pending_count = 0
@@ -346,27 +356,27 @@ uses io:
     if !sym.record(ty) || extensions == 0:
         return ty
     let id = ty - 32
-    if origins[id] == 0 || expanded[id] as Int == extensions:
+    if origins[id] == 0 || expanded[id] == extensions:
         return ty
     let row = offsets[id]
     var j = 0
     while j < sym.arity(origins[id]):
-        if bindings[row + j] <= 0:
+        if row_at(row + j) <= 0:
             return ty
         j += 1
-    var i = expanded[id] as Int
-    expanded[id] = extensions as u16
+    var i = expanded[id]
+    expanded[id] = extensions
     while i < extensions:
-        let template = templates[i]
+        let template = column.at(templates, i)
         let entry = i
         i += 1
-        let scope = receiver_scopes[entry] as Int
-        if receivers[entry] != origins[id] || !allowed(scope, row):
+        let scope = column.at(receiver_scopes, entry)
+        if column.at(receivers, entry) != origins[id] || !allowed(scope, row):
             continue
-        let protocol_id = requirements[entry]
+        let protocol_id = column.at(requirements, entry)
         if protocol_id == 0:
             if sym.method_arity(template) == 0:
-                methods.install(instance(template, row), ty)
+                methods.install(instance(template, row, sym.token(template)), ty)
             else:
                 methods.install(partial_method(template, scope, row), ty)
         else if protocol_id == -1:
@@ -374,7 +384,7 @@ uses io:
         else:
             let provider = sym.owner(template)
             let target = sym.owner(protocol_id)
-            var list = type_lists[entry] as Int
+            var list = column.at(type_lists, entry)
             var concrete = 0
             while list != 0:
                 let value = substitute(methods.type_value(list), row)
@@ -392,7 +402,7 @@ uses io:
     let env = reserve(source, n + m)
     var i = 0
     while i < n:
-        bind(env, i, bindings[row + i])
+        bind(env, i, row_at(row + i))
         i += 1
     while i < n + m:
         bind(env, i, n - i - 1)
@@ -417,7 +427,7 @@ func position_of(id: Int, t: Int) -> Int:
     let start = sym.formal_start(id)
     var i = 0
     while i < sym.arity(id):
-        if formals[start + i] == lex.name(t):
+        if column.at(formals, start + i) == lex.name(t):
             return i
         i += 1
     return -1
@@ -522,6 +532,8 @@ uses io:
         let failure = substitute(sym.argtype(ty - 32, 2), env)
         return outcome.declare(sym.token(ty - 32), success, failure)
     if sym.callable(ty):
+        if !unbound(ty, 0):
+            return ty
         let source = ty - 65568
         let copy = sym.derive(source, 13)
         var i: Int = 0
@@ -551,7 +563,7 @@ uses io:
             while slot < sym.arity(base):
                 bind(args, slot, substitute(argument(id, slot), env))
                 slot += 1
-            return apply(base, args) + 32
+            return apply(base, args, sym.token(base)) + 32
     return ty
 
 // A trailing callback may introduce a new result variable. Its input
@@ -658,12 +670,23 @@ func infer(ty: Int, actual: Int, position: Int) -> Int:
 
 // Inference is local to the current call. A later argument checks the
 // existing choice instead of replacing a previously inferred type.
-pub func match_types(env: Int, formal0: Int, actual: Int) -> Int:
+pub func match_types(env: Int, formal0: Int, actual: Int) -> Int
+uses io:
     var i = 0
-    while i < bindings[env - 1]:
-        if bindings[env + i] == 0:
-            bindings[env + i] = infer(formal0, actual, i)
+    while i < row_at(env - 1):
+        if row_at(env + i) == 0:
+            set_row(env + i, infer(formal0, actual, i))
         i += 1
+    return env
+
+// A type argument that no argument has decided follows from the place that takes the result.
+pub func match_result(id: Int, env: Int, wanted: Int) -> Int
+uses io:
+    let result = outcome.result(sym.typ(id))
+    if wanted != 0:
+        match_types(env, result, wanted)
+        if variants.optional(wanted) && !variants.optional(result):
+            match_types(env, result, sym.argtype(wanted - 32, 1))
     return env
 
 // The expected fn type fixes a single ABI for a stored generic function.
@@ -677,7 +700,7 @@ uses io:
     while parameter < sym.size(id):
         match_types(env, sym.argtype(id, parameter), sym.argtype(signature, parameter))
         parameter += 1
-    return apply(id, env)
+    return apply(id, env, name)
 
 pub func single(source: Int, ty: Int) -> Int
 uses io:
@@ -685,58 +708,57 @@ uses io:
         return lex.error(sym.token(source), "expected one type parameter")
     let env = arguments(source)
     bind(env, 0, ty)
-    return apply(source, env)
+    return apply(source, env, sym.token(source))
 
-pub func apply(source: Int, env: Int) -> Int
+// The token is the place that needs the instance, for the messages.
+pub func apply(source: Int, env: Int, t: Int) -> Int
 uses io:
-    return release(env, instance(source, env))
+    return release(env, instance(source, env, t))
 
 // The instance that this call will use if its arguments up to now decide every type, or else the
 // template.
 pub func decided(source: Int, env: Int) -> Int
 uses io:
     for i in 0..<sym.arity(source):
-        if bindings[env + i] == 0:
+        if row_at(env + i) == 0:
             return source
     if !allowed(source, env):
         return source
-    return instance(source, env)
+    return instance(source, env, sym.token(source))
 
 func allowed(source: Int, env: Int) -> Bool
 uses io:
     var i = 0
     while i < sym.arity(source):
-        if !satisfies(bindings[env + i], constraint(source, i)):
+        if !satisfies(row_at(env + i), constraint(source, i)):
             return false
         i += 1
     return true
 
-func instance(source: Int, env: Int) -> Int
+func instance(source: Int, env: Int, t: Int) -> Int
 uses io:
     let n = sym.arity(source)
-    if env == 0 || n != bindings[env - 1]:
-        return lex.error(sym.token(source), "type parameter count mismatch")
+    if env == 0 || n != row_at(env - 1):
+        return lex.error(t, "type parameter count mismatch")
     var j = 0
     while j < n:
-        if bindings[env + j] == 0:
-            return lex.error(sym.token(source), "unresolved type argument")
+        if row_at(env + j) == 0:
+            return lex.error(t, "unresolved type argument; write the types in <...>")
         let spec = constraint(source, j)
         if spec != 0 && sym.current() != 0 && sym.owner(spec) != sym.owner(sym.current()) &&
            !sym.accessible(spec):
-            return lex.error(sym.token(source), "private protocol bound")
+            return lex.error(t, "private protocol bound")
         j += 1
     if !allowed(source, env):
-        return lex.error(sym.token(source), "type argument does not implement protocol")
+        return lex.error(t, "type argument does not implement protocol")
     var found = head[source] as Int
     while found != 0:
         j = 0
-        while j < n && argument(found, j) == bindings[env + j]:
+        while j < n && argument(found, j) == row_at(env + j):
             j += 1
         if j == n:
             return found
         found = chain[found] as Int
-    if used_bindings + n + 1 > 196608 - temporary:
-        return lex.error(sym.token(source), "too many generic specializations")
     var category: Int = 3
     if sym.kind(source) == 9:
         category = 6
@@ -751,12 +773,12 @@ uses io:
     origins[id] = source
     if sym.drops(source + 32, 0):
         sym.declare_drop(id)
-    bindings[used_bindings] = n
+    set_row(used_bindings, n)
     offsets[id] = used_bindings + 1
     used_bindings += n + 1
     j = 0
     while j < n:
-        bindings[offsets[id] + j] = bindings[env + j]
+        set_row(offsets[id] + j, row_at(env + j))
         j += 1
     return specialize_signature(source, id, env)
 
